@@ -198,7 +198,12 @@ v2CableSearchRouter.get('/search/facets', async (req, res) => {
     if (!actor.id && !actor.email && !actor.name) {
       return res.status(401).json({ error: 'Sign in is required to search Cable Master.', code: 'UNAUTHORIZED' });
     }
-    res.json({ facets: await listCableSearchFacets() });
+    res.json({
+      facets: await listCableSearchFacets({
+        customerMasterIds: actor.userType === 'customer' ? actor.customerMasterIds ?? [] : null,
+        excludeTestCables: actor.userType === 'customer',
+      }),
+    });
   } catch (err) {
     sendError(res, err);
   }

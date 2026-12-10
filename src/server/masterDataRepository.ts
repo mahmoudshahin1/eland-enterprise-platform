@@ -267,11 +267,15 @@ export async function advancedSearchCables(
   };
 }
 
-export async function listCableSearchFacets() {
+export async function listCableSearchFacets(options: { customerMasterIds?: string[] | null; excludeTestCables?: boolean } = {}) {
   const prisma = requirePrisma();
+  const visibility = cableVisibilityWhere(options.customerMasterIds);
+  const baseWhere: Prisma.CableMasterWhereInput[] = [{ status: 'ACTIVE' }];
+  if (visibility) baseWhere.push(visibility as Prisma.CableMasterWhereInput);
+  if (options.excludeTestCables) baseWhere.push(excludeTestCablesWhere());
   const distinct = async (field: 'family' | 'voltage' | 'standard' | 'conductor' | 'cores' | 'insulation' | 'screen' | 'armour' | 'sheath') => {
     const rows = await prisma.cableMaster.findMany({
-      where: { status: 'ACTIVE', [field]: { not: null } },
+      where: { AND: [...baseWhere, { [field]: { not: null } }] },
       distinct: [field],
       select: { [field]: true },
       take: 200,
@@ -512,17 +516,20 @@ export async function listCustomerCableProductFacets(query: CustomerCableProduct
   );
 
   const noTest = excludeTestCablesWhere();
+  const visibility = cableVisibilityWhere(query.customerMasterIds);
+  const scopedBase: Prisma.CableMasterWhereInput[] = [noTest];
+  if (visibility) scopedBase.push(visibility as Prisma.CableMasterWhereInput);
   const [totalActive, mappedLv, mappedMv, mappedControl, mappedInstrument, mappedSpecial, mappedPower] =
     await Promise.all([
-      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: [noTest] } }),
-      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: [noTest, customerCatalogCategoryWhere('LV')!] } }),
-      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: [noTest, customerCatalogCategoryWhere('MV')!] } }),
-      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: [noTest, customerCatalogCategoryWhere('CONTROL')!] } }),
+      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: scopedBase } }),
+      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: [...scopedBase, customerCatalogCategoryWhere('LV')!] } }),
+      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: [...scopedBase, customerCatalogCategoryWhere('MV')!] } }),
+      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: [...scopedBase, customerCatalogCategoryWhere('CONTROL')!] } }),
       prisma.cableMaster.count({
-        where: { status: 'ACTIVE', AND: [noTest, customerCatalogCategoryWhere('INSTRUMENTATION')!] },
+        where: { status: 'ACTIVE', AND: [...scopedBase, customerCatalogCategoryWhere('INSTRUMENTATION')!] },
       }),
-      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: [noTest, customerCatalogCategoryWhere('SPECIAL')!] } }),
-      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: [noTest, customerCatalogCategoryWhere('POWER')!] } }),
+      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: [...scopedBase, customerCatalogCategoryWhere('SPECIAL')!] } }),
+      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: [...scopedBase, customerCatalogCategoryWhere('POWER')!] } }),
     ]);
 
   return {
