@@ -48,6 +48,9 @@ function sendDomain(res: { status: (n: number) => { json: (b: unknown) => unknow
 cableAuthorityRouter.get('/search', async (req, res) => {
   try {
     const actor = await resolveRequestActor(req.headers.authorization);
+    if (!actor.id && !actor.email && !actor.name) {
+      return res.status(401).json({ error: 'Sign in is required to search Cable Master.', code: 'UNAUTHORIZED' });
+    }
     let customerCode = typeof req.query.customerCode === 'string' ? req.query.customerCode : undefined;
     if (actor.userType === 'customer' && actor.id) {
       const scope = await resolveCustomerScope(actor);

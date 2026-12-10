@@ -8,6 +8,7 @@ import { identityAuthRouter } from './identityAuthRoutes';
 import { adminIdentityRouter } from './adminIdentityRoutes';
 import { inquiriesRouter, quotationsRouter } from './commercialRoutes';
 import { masterDataRouter } from './masterDataRoutes';
+import { cableAuthorityRouter } from './cableAuthorityRoutes';
 import { postAiAssistant } from './aiAssistantHandler';
 import { seedDevelopmentUsers, isDevelopmentIdentitySeedAllowed, validateProductionAdminSeedPassword } from './identityService';
 import { DEV_JWT_SECRET_FALLBACK, validateProductionJwtSecret } from './auth';
@@ -57,6 +58,7 @@ describe('Increment 12 B1 — Hardening gate', () => {
     app.use('/api/inquiries', inquiriesRouter);
     app.use('/api/quotations', quotationsRouter);
     app.use('/api/master', masterDataRouter);
+    app.use('/api/cables', cableAuthorityRouter);
     app.post('/api/ai/assistant', postAiAssistant);
     const listening = await listen(app);
     server = listening.server;
@@ -401,6 +403,12 @@ describe('Increment 12 B1 — Hardening gate', () => {
     });
     assert.equal(authed.status, 200, authed.body.error);
     assert.ok(Array.isArray(authed.body.cables));
+  });
+
+  it('GET /api/cables/search requires JWT', async () => {
+    const unauth = await json(base, '/api/cables/search?q=10009487');
+    assert.equal(unauth.status, 401);
+    assert.equal(unauth.body.code, 'UNAUTHORIZED');
   });
 
   it('POST /api/ai/assistant requires JWT before Gemini', async () => {

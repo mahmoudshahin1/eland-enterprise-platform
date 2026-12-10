@@ -751,9 +751,14 @@ export async function transitionTechnicalOfficeRequest(input: {
   });
 }
 
-export async function getCable(materialNumber: string) {
+export async function getCable(materialNumber: string, options: { customerMasterIds?: string[] | null } = {}) {
   const prisma = requirePrisma();
-  const row = await prisma.cableMaster.findUnique({ where: { materialNumber } });
+  const visibility = cableVisibilityWhere(options.customerMasterIds);
+  const row = visibility
+    ? await prisma.cableMaster.findFirst({
+        where: { AND: [{ materialNumber }, visibility as Prisma.CableMasterWhereInput] },
+      })
+    : await prisma.cableMaster.findUnique({ where: { materialNumber } });
   return row ? cableFromRow(row) : null;
 }
 

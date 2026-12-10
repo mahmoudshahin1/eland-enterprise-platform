@@ -275,7 +275,9 @@ masterDataRouter.get('/cables/:materialNumber', async (req, res) => {
   const actor = await requireMasterReadAuth(req, res, 'Sign in is required to view Cable Master.');
   if (!actor) return;
   try {
-    const cable = await getCable(req.params.materialNumber);
+    const cable = await getCable(req.params.materialNumber, {
+      customerMasterIds: actor.userType === 'customer' ? actor.customerMasterIds ?? [] : null,
+    });
     if (!cable) return res.status(404).json({ error: 'Cable not found.' });
     res.json({ cable });
   } catch (err) {
