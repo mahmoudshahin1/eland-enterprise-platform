@@ -4729,3 +4729,60 @@ model SalesOrderReleaseEvent {
   @@index([releaseId, createdAt])
 }
 
+/// Platform-owned file metadata. Bytes are stored by the configured storage adapter.
+model StoredFile {
+  id           String   @id @default(cuid())
+  storageKey   String   @unique
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  sha256       String
+  ownerCustomerId String?
+  uploadedById String?
+  createdAt    DateTime @default(now())
+
+  @@index([sha256])
+  @@index([ownerCustomerId, createdAt])
+}
+
+enum BackgroundJobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+/// Durable work item claimed by the dedicated worker with a lease.
+model BackgroundJob {
+  id               String             @id @default(cuid())
+  type             String
+  payload          Json
+  status           BackgroundJobStatus @default(QUEUED)
+  priority         Int                @default(0)
+  runAfter         DateTime           @default(now())
+  leaseOwner       String?
+  leaseUntil       DateTime?
+  heartbeatAt      DateTime?
+  attempts         Int                @default(0)
+  maxAttempts      Int                @default(3)
+  lastError        String?
+  progressJson     Json?
+  cancelRequestedAt DateTime?
+  idempotencyKey   String?            @unique
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  @@index([status, runAfter, priority])
+  @@index([leaseUntil])
+}
+
+/// Typed settings are validated by the settings registry; values are never secrets.
+model AdminSetting {
+  key        String   @id
+  valueJson  Json
+  version    Int      @default(1)
+  updatedById String?
+  updatedAt  DateTime @updatedAt
+}
+
