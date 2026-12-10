@@ -9,7 +9,7 @@
     "dev:legacy-ui": "vite --port 5173",
     "dev:vip-ui": "vite --port 5173",
     "postinstall": "prisma generate",
-    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
+    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && esbuild src/server/jobs/worker.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/worker.cjs",
     "start": "node dist/server.cjs",
     "start:prod": "node scripts/deployStartup.mjs",
     "start:migrate": "node scripts/deployStartup.mjs",
