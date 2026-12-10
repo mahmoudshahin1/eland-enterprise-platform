@@ -20,9 +20,10 @@ export function normalizeDatabaseUrl(rawUrl: string | undefined): string | undef
     }
   }
 
-  // Ensure sslmode=require
+  // Local Docker/Postgres does not expose TLS; keep SSL enforcement for hosted databases.
   if (!url.includes('sslmode=')) {
-    url += (url.includes('?') ? '&' : '?') + 'sslmode=require';
+    const isLocal = /@(127\.0\.0\.1|localhost)([:/]|$)/i.test(url);
+    url += (url.includes('?') ? '&' : '?') + (isLocal ? 'sslmode=disable' : 'sslmode=require');
   }
 
   // Ensure connect_timeout=15 for serverless cold starts

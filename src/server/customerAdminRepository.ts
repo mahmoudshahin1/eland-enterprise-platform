@@ -69,6 +69,17 @@ export function toPublicCustomer(row: {
   remarks?: string | null;
   companyLogoUrl?: string | null;
   companyTagline?: string | null;
+  registrationNumber?: string | null;
+  contractStartDate?: Date | null;
+  contractEndDate?: Date | null;
+  brandPrimaryColor?: string | null;
+  brandSecondaryColor?: string | null;
+  commercialConditions?: string | null;
+  catalogPolicy?: string | null;
+  drumPolicy?: string | null;
+  shippingPolicy?: string | null;
+  accessoryPolicy?: string | null;
+  ownersCanManageUsers?: boolean;
   allowedQuotationCurrencies: unknown;
   customerGroupId?: string | null;
   classificationId?: string | null;
@@ -97,6 +108,17 @@ export function toPublicCustomer(row: {
     remarks: row.remarks ?? null,
     companyLogoUrl: row.companyLogoUrl ?? null,
     companyTagline: row.companyTagline ?? null,
+    registrationNumber: row.registrationNumber ?? null,
+    contractStartDate: row.contractStartDate ?? null,
+    contractEndDate: row.contractEndDate ?? null,
+    brandPrimaryColor: row.brandPrimaryColor ?? null,
+    brandSecondaryColor: row.brandSecondaryColor ?? null,
+    commercialConditions: row.commercialConditions ?? null,
+    catalogPolicy: row.catalogPolicy ?? 'OPEN',
+    drumPolicy: row.drumPolicy ?? 'STANDARD',
+    shippingPolicy: row.shippingPolicy ?? 'STANDARD',
+    accessoryPolicy: row.accessoryPolicy ?? 'STANDARD',
+    ownersCanManageUsers: row.ownersCanManageUsers ?? true,
     allowedQuotationCurrencies: row.allowedQuotationCurrencies,
     customerGroupId: row.customerGroupId ?? null,
     classificationId: row.classificationId ?? null,
@@ -274,6 +296,17 @@ function coreCustomerData(input: CustomerWriteInput, previous?: { defaultCurrenc
     remarks: input.remarks !== undefined ? text(input.remarks) : undefined,
     companyLogoUrl: input.companyLogoUrl !== undefined ? text(input.companyLogoUrl) : undefined,
     companyTagline: input.companyTagline !== undefined ? text(input.companyTagline) : undefined,
+    registrationNumber: input.registrationNumber !== undefined ? text(input.registrationNumber) : undefined,
+    contractStartDate: input.contractStartDate !== undefined ? (input.contractStartDate ? new Date(input.contractStartDate) : null) : undefined,
+    contractEndDate: input.contractEndDate !== undefined ? (input.contractEndDate ? new Date(input.contractEndDate) : null) : undefined,
+    brandPrimaryColor: input.brandPrimaryColor !== undefined ? text(input.brandPrimaryColor) : undefined,
+    brandSecondaryColor: input.brandSecondaryColor !== undefined ? text(input.brandSecondaryColor) : undefined,
+    commercialConditions: input.commercialConditions !== undefined ? text(input.commercialConditions) : undefined,
+    catalogPolicy: input.catalogPolicy !== undefined ? String(input.catalogPolicy).trim().toUpperCase() : undefined,
+    drumPolicy: input.drumPolicy !== undefined ? String(input.drumPolicy).trim().toUpperCase() : undefined,
+    shippingPolicy: input.shippingPolicy !== undefined ? String(input.shippingPolicy).trim().toUpperCase() : undefined,
+    accessoryPolicy: input.accessoryPolicy !== undefined ? String(input.accessoryPolicy).trim().toUpperCase() : undefined,
+    ownersCanManageUsers: input.ownersCanManageUsers !== undefined ? bool(input.ownersCanManageUsers, true) : undefined,
     allowedQuotationCurrencies:
       input.allowedQuotationCurrencies !== undefined ? parseCurrencies(input.allowedQuotationCurrencies) : undefined,
     customerGroupId: input.customerGroupId !== undefined ? text(input.customerGroupId) : undefined,
@@ -503,6 +536,17 @@ export async function createCustomer(actor: RequestActor, input: CustomerWriteIn
         remarks: text(input.remarks),
         companyLogoUrl: text(input.companyLogoUrl),
         companyTagline: text(input.companyTagline),
+        registrationNumber: text(input.registrationNumber),
+        contractStartDate: input.contractStartDate ? new Date(input.contractStartDate) : null,
+        contractEndDate: input.contractEndDate ? new Date(input.contractEndDate) : null,
+        brandPrimaryColor: text(input.brandPrimaryColor),
+        brandSecondaryColor: text(input.brandSecondaryColor),
+        commercialConditions: text(input.commercialConditions),
+        catalogPolicy: input.catalogPolicy ? String(input.catalogPolicy).trim().toUpperCase() : 'OPEN',
+        drumPolicy: input.drumPolicy ? String(input.drumPolicy).trim().toUpperCase() : 'STANDARD',
+        shippingPolicy: input.shippingPolicy ? String(input.shippingPolicy).trim().toUpperCase() : 'STANDARD',
+        accessoryPolicy: input.accessoryPolicy ? String(input.accessoryPolicy).trim().toUpperCase() : 'STANDARD',
+        ownersCanManageUsers: input.ownersCanManageUsers === undefined ? true : bool(input.ownersCanManageUsers, true),
         allowedQuotationCurrencies: parseCurrencies(input.allowedQuotationCurrencies),
         customerGroupId: text(input.customerGroupId),
         classificationId: text(input.classificationId),

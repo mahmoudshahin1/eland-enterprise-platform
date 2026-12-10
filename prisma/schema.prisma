@@ -2179,6 +2179,17 @@ model Customer {
   remarks                    String?
   companyLogoUrl             String?
   companyTagline             String?
+  registrationNumber         String?
+  contractStartDate          DateTime?
+  contractEndDate            DateTime?
+  brandPrimaryColor          String?
+  brandSecondaryColor        String?
+  commercialConditions       String?
+  catalogPolicy              String         @default("OPEN")
+  drumPolicy                 String         @default("STANDARD")
+  shippingPolicy             String         @default("STANDARD")
+  accessoryPolicy            String         @default("STANDARD")
+  ownersCanManageUsers       Boolean        @default(true)
   allowedQuotationCurrencies Json           @default("[\"USD\"]")
   defaultInquiryProcessCode  InquiryProcessCode?
   customerGroupId            String?
