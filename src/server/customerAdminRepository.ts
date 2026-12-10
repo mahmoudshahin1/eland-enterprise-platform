@@ -5,6 +5,7 @@ import { RequestActor } from './auth';
 import { requirePrisma, writeAudit, toSafeUser } from './identityService';
 import { resolveCustomerCommercialProfile } from '../domain/customerMasterProfile';
 import { assertCustomerPortalPermissionCode } from './customerPortalPermissions';
+import { normalizeCustomerPolicy } from './customerPolicies';
 
 function denyCustomerActors(actor: RequestActor) {
   if (actor.userType === 'customer') {
@@ -302,10 +303,10 @@ function coreCustomerData(input: CustomerWriteInput, previous?: { defaultCurrenc
     brandPrimaryColor: input.brandPrimaryColor !== undefined ? text(input.brandPrimaryColor) : undefined,
     brandSecondaryColor: input.brandSecondaryColor !== undefined ? text(input.brandSecondaryColor) : undefined,
     commercialConditions: input.commercialConditions !== undefined ? text(input.commercialConditions) : undefined,
-    catalogPolicy: input.catalogPolicy !== undefined ? String(input.catalogPolicy).trim().toUpperCase() : undefined,
-    drumPolicy: input.drumPolicy !== undefined ? String(input.drumPolicy).trim().toUpperCase() : undefined,
-    shippingPolicy: input.shippingPolicy !== undefined ? String(input.shippingPolicy).trim().toUpperCase() : undefined,
-    accessoryPolicy: input.accessoryPolicy !== undefined ? String(input.accessoryPolicy).trim().toUpperCase() : undefined,
+    catalogPolicy: input.catalogPolicy !== undefined ? normalizeCustomerPolicy('catalog', input.catalogPolicy, 'OPEN') : undefined,
+    drumPolicy: input.drumPolicy !== undefined ? normalizeCustomerPolicy('drum', input.drumPolicy, 'STANDARD') : undefined,
+    shippingPolicy: input.shippingPolicy !== undefined ? normalizeCustomerPolicy('shipping', input.shippingPolicy, 'STANDARD') : undefined,
+    accessoryPolicy: input.accessoryPolicy !== undefined ? normalizeCustomerPolicy('accessory', input.accessoryPolicy, 'STANDARD') : undefined,
     ownersCanManageUsers: input.ownersCanManageUsers !== undefined ? bool(input.ownersCanManageUsers, true) : undefined,
     allowedQuotationCurrencies:
       input.allowedQuotationCurrencies !== undefined ? parseCurrencies(input.allowedQuotationCurrencies) : undefined,
@@ -542,10 +543,10 @@ export async function createCustomer(actor: RequestActor, input: CustomerWriteIn
         brandPrimaryColor: text(input.brandPrimaryColor),
         brandSecondaryColor: text(input.brandSecondaryColor),
         commercialConditions: text(input.commercialConditions),
-        catalogPolicy: input.catalogPolicy ? String(input.catalogPolicy).trim().toUpperCase() : 'OPEN',
-        drumPolicy: input.drumPolicy ? String(input.drumPolicy).trim().toUpperCase() : 'STANDARD',
-        shippingPolicy: input.shippingPolicy ? String(input.shippingPolicy).trim().toUpperCase() : 'STANDARD',
-        accessoryPolicy: input.accessoryPolicy ? String(input.accessoryPolicy).trim().toUpperCase() : 'STANDARD',
+        catalogPolicy: normalizeCustomerPolicy('catalog', input.catalogPolicy, 'OPEN'),
+        drumPolicy: normalizeCustomerPolicy('drum', input.drumPolicy, 'STANDARD'),
+        shippingPolicy: normalizeCustomerPolicy('shipping', input.shippingPolicy, 'STANDARD'),
+        accessoryPolicy: normalizeCustomerPolicy('accessory', input.accessoryPolicy, 'STANDARD'),
         ownersCanManageUsers: input.ownersCanManageUsers === undefined ? true : bool(input.ownersCanManageUsers, true),
         allowedQuotationCurrencies: parseCurrencies(input.allowedQuotationCurrencies),
         customerGroupId: text(input.customerGroupId),
