@@ -1,9 +1,10 @@
-import { CustomerAssignmentStatus, CustomerStatus, CustomerType, Prisma } from '@prisma/client';
+import { CustomerAssignmentStatus, CustomerStatus, CustomerType, CustomerUserRole, Prisma } from '@prisma/client';
 import { issue } from '../platform/errors/domainError';
 import { hasPermission } from '../domain/rbacEngine';
 import { RequestActor } from './auth';
 import { requirePrisma, writeAudit, toSafeUser } from './identityService';
 import { resolveCustomerCommercialProfile } from '../domain/customerMasterProfile';
+import { assertCustomerPortalPermissionCode } from './customerPortalPermissions';
 
 function denyCustomerActors(actor: RequestActor) {
   if (actor.userType === 'customer') {
@@ -749,7 +750,12 @@ export async function assignUserToCustomer(actor: RequestActor, input: { custome
   return { id: link.id, status: link.status, customer: toPublicCustomer(customer), user: toSafeUser({ ...user, permissionCodes: [] }) };
 }
 
-export async function updateCustomerUser(actor: RequestActor, id: string, status: CustomerAssignmentStatus) {
+export async function updateCustomerUser(
+  actor: RequestActor,
+  id: string,
+  status: CustomerAssignmentStatus,
+  customerRole?: CustomerUserRole,
+) {
   denyCustomerActors(actor);
   const prisma = requirePrisma();
   const previous = await prisma.customerUser.findUnique({
@@ -757,17 +763,59 @@ export async function updateCustomerUser(actor: RequestActor, id: string, status
     include: { customer: true, userAccount: true },
   });
   if (!previous) throw issue('NOT_FOUND', 'Customer-user assignment not found.');
-  const link = await prisma.customerUser.update({ where: { id }, data: { status } });
+  const link = await prisma.customerUser.update({
+    where: { id },
+    data: { status, ...(customerRole ? { customerRole } : {}) },
+  });
   await writeAudit({
     actor,
     entity: 'CustomerUser',
     entityId: link.id,
     action: status === 'ACTIVE' ? 'ASSIGN_CUSTOMER_USER' : 'UNASSIGN_CUSTOMER_USER',
     oldValue: { status: previous.status, customerId: previous.customerId, userAccountId: previous.userAccountId },
-    newValue: { status: link.status },
+    newValue: { status: link.status, ...(customerRole ? { customerRole } : {}) },
     message: `Updated assignment ${previous.userAccount.email} / ${previous.customer.code} to ${status}`,
   });
   return link;
+}
+
+export async function updateCustomerUserPermissions(actor: RequestActor, id: string, permissionCodes: string[]) {
+  denyCustomerActors(actor);
+  const prisma = requirePrisma();
+  const link = await prisma.customerUser.findUnique({
+    where: { id },
+    include: { customer: true, permissions: true },
+  });
+  if (!link) throw issue('NOT_FOUND', 'Customer-user assignment not found.');
+
+  const next = [...new Set(permissionCodes.map((code) => String(code).trim()).filter(Boolean))];
+  next.forEach(assertCustomerPortalPermissionCode);
+  const previous = link.permissions.filter((permission) => permission.active).map((permission) => permission.permissionCode);
+
+  await prisma.$transaction([
+    prisma.customerUserPermission.deleteMany({ where: { customerUserId: id } }),
+    ...(next.length
+      ? [
+          prisma.customerUserPermission.createMany({
+            data: next.map((permissionCode) => ({
+              customerUserId: id,
+              permissionCode,
+              createdBy: actor.id || actor.email,
+            })),
+          }),
+        ]
+      : []),
+  ]);
+  await writeAudit({
+    actor,
+    entity: 'CustomerUserPermission',
+    entityId: id,
+    action: 'UPDATE_CUSTOMER_PORTAL_PERMISSIONS',
+    oldValue: { customerId: link.customerId, permissionCodes: previous },
+    newValue: { customerId: link.customerId, permissionCodes: next },
+    message: `Updated customer portal permissions for ${link.customer.code}`,
+  });
+  return prisma.customerUser.findUnique({ where: { id }, include: { permissions: true, customer: true, userAccount: true } });
 }
 
 export async function listCustomerAudit(customerId: string) {

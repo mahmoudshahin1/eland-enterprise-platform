@@ -13,6 +13,7 @@ import {
   listCustomerUsers,
   assignUserToCustomer,
   updateCustomerUser,
+  updateCustomerUserPermissions,
   listCustomerAudit,
   listCustomerReferenceMasters,
 } from './customerAdminRepository';
@@ -185,7 +186,20 @@ adminCustomerRouter.patch('/customer-users/:id', async (req, res) => {
     const actor = await actorOf(req);
     requirePermission(actor, 'ADMIN', 'CUSTOMER_USER', 'UPDATE');
     const status = req.body?.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
-    const assignment = await updateCustomerUser(actor, req.params.id, status);
+    const customerRole = req.body?.customerRole === 'OWNER' ? 'OWNER' : req.body?.customerRole === 'USER' ? 'USER' : undefined;
+    const assignment = await updateCustomerUser(actor, req.params.id, status, customerRole);
+    res.json({ assignment });
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+adminCustomerRouter.put('/customer-users/:id/permissions', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'ADMIN', 'CUSTOMER_USER', 'UPDATE');
+    const codes = Array.isArray(req.body?.permissionCodes) ? req.body.permissionCodes : [];
+    const assignment = await updateCustomerUserPermissions(actor, req.params.id, codes);
     res.json({ assignment });
   } catch (err) {
     sendErr(res, err);
