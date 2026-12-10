@@ -1,0 +1,65 @@
+import React from 'react';
+import { QuotationSectionV2 } from '../cable-configurator/v2/components/QuotationSectionV2';
+import { StaffApprovePricingControl } from './StaffApprovePricingControl';
+
+/**
+ * Staff-only V2 quotation actions on CommercialInquiryDetail.
+ * - Sales (salesQuotations): full QuotationSectionV2 (Price / Approve / Issue).
+ * - Costing (costingPricing without salesQuotations): Approve Pricing only — never mounts
+ *   QuotationSectionV2 (its GET /api/v2/inquiries/:id/quotation returns 401 for COSTING_MANAGER).
+ */
+export function StaffV2QuotationPanel(props: {
+  inquiryId: string;
+  jwtToken: string | null;
+  isCustomer: boolean;
+  isV2Inquiry: boolean;
+  canManageV2Quotation: boolean;
+  canApprovePricing: boolean;
+  quotationId: string | null | undefined;
+  commercialPricingStatus: string | null | undefined;
+  /** Visible before Issue when the customer overrode Cu/Al vs LME (UX-1a2). */
+  showCustomerMetalOverrideMarker?: boolean;
+  onPricingApproved?: () => void | Promise<void>;
+}) {
+  const {
+    inquiryId,
+    jwtToken,
+    isCustomer,
+    isV2Inquiry,
+    canManageV2Quotation,
+    canApprovePricing,
+    quotationId,
+    commercialPricingStatus,
+    showCustomerMetalOverrideMarker = false,
+    onPricingApproved,
+  } = props;
+
+  if (isCustomer || !isV2Inquiry) return null;
+
+  return (
+    <div className="space-y-3">
+      {canManageV2Quotation ? (
+        <div className="rounded-none border border-slate-200 bg-white p-3.5">
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">V2 quotation actions</p>
+          {showCustomerMetalOverrideMarker ? (
+            <div
+              data-testid="customer-metal-price-override-marker"
+              className="mb-3 rounded-none border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950"
+            >
+              Customer metal price override
+            </div>
+          ) : null}
+          <QuotationSectionV2 inquiryId={inquiryId} onChanged={onPricingApproved} />
+        </div>
+      ) : null}
+      {canApprovePricing ? (
+        <StaffApprovePricingControl
+          jwtToken={jwtToken}
+          quotationId={quotationId}
+          commercialPricingStatus={commercialPricingStatus}
+          onApproved={onPricingApproved}
+        />
+      ) : null}
+    </div>
+  );
+}

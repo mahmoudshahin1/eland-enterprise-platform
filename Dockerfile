@@ -1,0 +1,51 @@
+# Pinned to the project Node version (see docs/handoff/ENV_SETUP.md).
+# Alpine base avoids apt-get (Debian repos may be unreachable in restricted networks).
+FROM node:20.20.2-alpine AS build
+
+RUN apk add --no-cache openssl ca-certificates python3 make g++
+
+WORKDIR /app
+ENV NODE_OPTIONS=--max-old-space-size=4096
+# Do not set NODE_ENV here — vite.config.ts rejects a non-production NODE_ENV from .env;
+# .env is dockerignored, so the build stays clean.
+
+COPY package.json package-lock.json ./
+COPY prisma ./prisma
+RUN npm ci --maxsockets=3 --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 --fetch-timeout=600000
+
+COPY . .
+RUN npx prisma generate && npm run build
+
+FROM node:20.20.2-alpine AS runtime
+
+RUN apk add --no-cache openssl ca-certificates \
+  && addgroup -g 1001 -S eland \
+  && adduser -D -u 1001 -G eland -h /app -s /sbin/nologin eland
+
+WORKDIR /app
+ENV NODE_ENV=production
+ENV PORT=3847
+ENV HOST=0.0.0.0
+
+COPY package.json package-lock.json ./
+COPY prisma ./prisma
+RUN npm ci --omit=dev --maxsockets=3 --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 --fetch-timeout=600000 \
+  && npx prisma generate \
+  && chown -R eland:eland /app
+
+COPY --from=build --chown=eland:eland /app/dist ./dist
+COPY --chown=eland:eland scripts ./scripts
+COPY --chown=eland:eland data ./data
+COPY --chown=eland:eland public ./public
+COPY --chown=eland:eland src ./src
+COPY --chown=eland:eland database ./database
+COPY --chown=eland:eland docker/entrypoint.sh docker/dbcheck.cjs docker/applyCostingSeed.cjs ./docker/
+# Strip Windows line endings in case the package was unzipped or edited on Windows.
+RUN sed -i 's/\r$//' docker/entrypoint.sh && chmod +x docker/entrypoint.sh
+
+USER eland
+EXPOSE 3847
+
+# docker-compose.yml (3855 demo stack) keeps using scripts/deployStartup.mjs;
+# docker-compose.standalone.yml overrides the command with docker/entrypoint.sh.
+CMD ["node", "scripts/deployStartup.mjs"]

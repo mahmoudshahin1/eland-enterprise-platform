@@ -1,0 +1,87 @@
+import type { InquiryKpiBucket } from './customerListKpi';
+
+/**
+ * Which commercial document the detail banner presents for the inquiry version that is open, so the title,
+ * the document number, the breadcrumb and the reference line follow the lifecycle:
+ *   Draft / Submitted  -> Inquiry / INQ-...
+ *   Approved           -> Quotation / QUO...   (Inquiry Ref)
+ *   Order              -> Sales Order / SO...  (Quotation Ref, Inquiry Ref)
+ * A canceled or superseded version shows the highest document that was issued for that version itself.
+ */
+
+export interface BannerQuotationRef {
+  quotationNumber: string;
+  versionNo: number | null | undefined;
+  status: string;
+  issuedAt?: string | null;
+  createdAt?: string | null;
+}
+
+export interface BannerIdentityInput {
+  inquiryNumber: string;
+  versionNo: number;
+  lifecycle: InquiryKpiBucket;
+  quotations: ReadonlyArray<BannerQuotationRef>;
+  salesOrderNumber?: string | null;
+}
+
+export type BannerDocumentKind = 'INQUIRY' | 'QUOTATION' | 'SALES_ORDER';
+
+export interface BannerIdentity {
+  kind: BannerDocumentKind;
+  title: string;
+  documentNumber: string;
+  breadcrumbLeaf: 'Inquiry' | 'Quotation' | 'Sales Order';
+  secondaryRef: string | null;
+}
+
+const ISSUED_RANK: Record<string, number> = { ACCEPTED: 4, SUBMITTED: 3, SUPERSEDED: 2, CANCELLED: 2, REJECTED: 2 };
+
+function rankOf(q: BannerQuotationRef): number {
+  const byStatus = ISSUED_RANK[String(q.status).toUpperCase()];
+  if (byStatus) return byStatus;
+  return q.issuedAt ? 2 : 0;
+}
+
+/** The best issued quotation of exactly this version, never "the first in the list". */
+export function pickVersionQuotation(quotations: ReadonlyArray<BannerQuotationRef>, versionNo: number): BannerQuotationRef | null {
+  const candidates = quotations.filter((q) => (q.versionNo ?? 1) === versionNo && rankOf(q) > 0);
+  if (!candidates.length) return null;
+  return [...candidates].sort((a, b) => {
+    const byRank = rankOf(b) - rankOf(a);
+    if (byRank) return byRank;
+    return new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime();
+  })[0];
+}
+
+const inquiryIdentity = (n: string): BannerIdentity => ({ kind: 'INQUIRY', title: `Inquiry / ${n}`, documentNumber: n, breadcrumbLeaf: 'Inquiry', secondaryRef: null });
+const quotationIdentity = (q: string, inquiry: string): BannerIdentity => ({ kind: 'QUOTATION', title: `Quotation / ${q}`, documentNumber: q, breadcrumbLeaf: 'Quotation', secondaryRef: `Inquiry Ref: ${inquiry}` });
+const orderIdentity = (so: string, q: string | null, inquiry: string): BannerIdentity => ({
+  kind: 'SALES_ORDER',
+  title: `Sales Order / ${so}`,
+  documentNumber: so,
+  breadcrumbLeaf: 'Sales Order',
+  secondaryRef: q ? `Quotation Ref: ${q} · Inquiry Ref: ${inquiry}` : `Inquiry Ref: ${inquiry}`,
+});
+
+export function resolveBannerDocumentIdentity(input: BannerIdentityInput): BannerIdentity {
+  const { inquiryNumber, lifecycle } = input;
+  const quotation = pickVersionQuotation(input.quotations, input.versionNo);
+  const so = input.salesOrderNumber?.trim() || null;
+  const distinctSo = so && so !== quotation?.quotationNumber ? so : null;
+
+  switch (lifecycle) {
+    case 'DRAFT':
+    case 'SUBMITTED':
+      return inquiryIdentity(inquiryNumber);
+    case 'APPROVED':
+      return quotation ? quotationIdentity(quotation.quotationNumber, inquiryNumber) : inquiryIdentity(inquiryNumber);
+    case 'ORDERED':
+      if (distinctSo) return orderIdentity(distinctSo, quotation?.quotationNumber ?? null, inquiryNumber);
+      return quotation ? quotationIdentity(quotation.quotationNumber, inquiryNumber) : inquiryIdentity(inquiryNumber);
+    case 'CANCELED':
+    case 'SUPERSEDED':
+      if (distinctSo) return orderIdentity(distinctSo, quotation?.quotationNumber ?? null, inquiryNumber);
+      return quotation ? quotationIdentity(quotation.quotationNumber, inquiryNumber) : inquiryIdentity(inquiryNumber);
+  }
+}

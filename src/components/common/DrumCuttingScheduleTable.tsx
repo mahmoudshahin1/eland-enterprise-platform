@@ -1,0 +1,558 @@
+import React from 'react';
+import { Plus, Trash2, AlertCircle, AlertTriangle, Info, Calculator } from 'lucide-react';
+import { DrumMasterRecord } from '../../types';
+import { computeDrumScheduleRowMetrics, computeCableOrderLengthRange } from '../../domain/inquiryDrumSchedule';
+import {
+  calculateDrumCapacity,
+  lengthUtilizationPercent,
+  loadUtilizationPercent,
+  cableWeightOnDrumKg,
+  floorToNearest10,
+} from '../../domain/drumCapacityCalculator';
+import { maxFeasibleSingleDrumLength } from '../../domain/drumFeasibleLength';
+import { DrumMasterSelect } from './DrumMasterSelect';
+import { DrumDimensionTable, drumMaterialLabel } from './DrumDimensionTable';
+
+export interface DrumScheduleRow {
+  id: string;
+  drumCode: string;
+  noOfDrums: number | string;
+  cuttingLengthM: number | string;
+  drumTolerancePercent: number | string;
+  drumTolerancePositivePercent?: number | string;
+  drumToleranceNegativePercent?: number | string;
+}
+
+export interface DrumScheduleSelectOption {
+  drumCode: string;
+  label: string;
+}
+
+interface DrumCuttingScheduleTableProps {
+  rows: DrumScheduleRow[];
+  drums: DrumMasterRecord[];
+  approxWeightKgKm: number;
+  cableTolerancePercent: number | string;
+  onCableToleranceChange: (value: string) => void;
+  showCableTolerance?: boolean;
+  asymmetricDrumTolerance?: boolean;
+  showCableDescription?: boolean;
+  cableDescription?: string;
+  /** Outside diameter (mm) — enables native length/load utilization metrics. */
+  cableDiameterMm?: number;
+  /** Suitable-candidate options from the native capacity engine (manual mode). */
+  suitableSelectOptions?: DrumScheduleSelectOption[] | null;
+  /** Per-row suitable options (each line uses its own cutting length). */
+  suitableSelectOptionsForRow?: (row: DrumScheduleRow) => DrumScheduleSelectOption[] | null;
+  /** Placeholder when suitableSelectOptions is an empty/non-null list. */
+  suitableSelectEmptyLabel?: string;
+  suitableSelectEmptyLabelForRow?: (row: DrumScheduleRow) => string;
+  /** Suffix for a saved drum missing from the suitable list; null = capacity not evaluated (neutral label). */
+  orphanDrumSuffix?: string | null;
+  /** Disable Add Drum Line until a valid Drum Plan exists. */
+  addRowDisabled?: boolean;
+  /** Narrow inputs and drop repeated helper text for the inquiry modal. */
+  compact?: boolean;
+  disabled?: boolean;
+  onUpdateRow: (id: string, patch: Partial<DrumScheduleRow>) => void;
+  onAddRow: () => void;
+  onRemoveRow: (id: string) => void;
+}
+
+export function DrumCuttingScheduleTable({
+  rows,
+  drums,
+  approxWeightKgKm,
+  cableTolerancePercent,
+  onCableToleranceChange,
+  showCableTolerance = true,
+  asymmetricDrumTolerance = false,
+  showCableDescription = false,
+  cableDescription = '',
+  cableDiameterMm,
+  suitableSelectOptions = null,
+  suitableSelectOptionsForRow,
+  suitableSelectEmptyLabel = 'Select suitable drum',
+  suitableSelectEmptyLabelForRow,
+  orphanDrumSuffix,
+  addRowDisabled = false,
+  compact = false,
+  disabled = false,
+  onUpdateRow,
+  onAddRow,
+  onRemoveRow,
+}: DrumCuttingScheduleTableProps) {
+  const totalNominalM = rows.reduce((acc, row) => {
+    const drumsCount = Number(row.noOfDrums);
+    const cuttingM = Number(row.cuttingLengthM);
+    if (!Number.isFinite(drumsCount) || !Number.isFinite(cuttingM) || drumsCount <= 0 || cuttingM <= 0) {
+      return acc;
+    }
+    return acc + drumsCount * cuttingM;
+  }, 0);
+  const cableTolerance = Number(cableTolerancePercent);
+  const orderRange =
+    totalNominalM > 0 && Number.isFinite(cableTolerance) && cableTolerance >= 0
+      ? computeCableOrderLengthRange(totalNominalM, cableTolerance)
+      : null;
+
+  const maxFeasibleAcrossAllDrums = React.useMemo(
+    () => maxFeasibleSingleDrumLength(drums, { cableDiameterMm, approxWeightKgKm }),
+    [cableDiameterMm, approxWeightKgKm, drums]
+  );
+
+  return (
+    <div className="space-y-3">
+      {/* The compact (inquiry modal) layout renders its own header with the Add Drum Line action. */}
+      {!compact && (
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+        <div>
+          <h4 className="font-bold text-slate-900 text-sm">
+            Multi-Drum Cutting Schedule Lines
+          </h4>
+          <p className="text-[11px] text-slate-500 mt-0.5">
+            Define distinct drum sizes, drum quantities, cutting lengths, and drum tolerances per line.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onAddRow}
+          disabled={addRowDisabled || disabled}
+          title={addRowDisabled ? 'Complete a valid Drum Plan before adding another line.' : undefined}
+          className="px-4 py-2 rounded-none bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow flex items-center gap-1.5 self-start disabled:opacity-40 disabled:pointer-events-none transition-colors"
+        >
+          <Plus className="h-4 w-4" />
+          Add Drum Line
+        </button>
+      </div>
+      )}
+
+      {maxFeasibleAcrossAllDrums && (
+        <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-none border border-blue-200 bg-blue-50/70 text-xs text-blue-900">
+          <div className="flex items-center gap-2">
+            <Info className="h-4 w-4 text-blue-600 shrink-0" />
+            <span>
+              <strong>Cable Engineering Limit:</strong> Maximum feasible single-drum cutting length is{' '}
+              <span className="font-extrabold text-blue-700">
+                {maxFeasibleAcrossAllDrums.maxLen.toLocaleString()} m
+              </span>{' '}
+              (based on Ø {cableDiameterMm} mm and {approxWeightKgKm.toLocaleString()} kg/km).
+            </span>
+          </div>
+          <span className="text-[11px] text-blue-600 font-medium">
+            Lengths above this will exceed drum payload or volumetric capacity.
+          </span>
+        </div>
+      )}
+
+      {showCableTolerance && <div className="flex flex-wrap items-end gap-3 rounded-none border border-slate-200 bg-slate-50 p-3">
+        <label className="block space-y-1">
+          <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+            Cable Tolerance <span className="text-red-500">*</span>
+          </span>
+          <div className="relative w-36">
+            <input
+              type="number"
+              min={0}
+              max={20}
+              step={0.5}
+              required
+              value={cableTolerancePercent}
+              disabled={disabled}
+              onChange={(e) => onCableToleranceChange(e.target.value)}
+              className="w-full bg-white border border-slate-300 rounded-none pl-3 pr-7 py-2 font-mono font-bold text-sm text-brand-600 shadow-xs focus:ring-2 focus:ring-brand-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            />
+            <span className="absolute right-2.5 top-2.5 text-xs font-bold text-brand-500 pointer-events-none">%</span>
+          </div>
+        </label>
+        {orderRange && (
+          <div className="text-[11px] text-slate-600">
+            <span className="font-semibold text-slate-800">Total Length (m):</span>{' '}
+            {totalNominalM.toLocaleString()} m
+            <span className="text-slate-500"> (cutting length × number of drums)</span>
+            {' · '}
+            [{orderRange.minM.toLocaleString()} m – {orderRange.maxM.toLocaleString()} m] with cable
+            tolerance
+          </div>
+        )}
+      </div>}
+
+      <div className="overflow-x-auto border border-slate-200 rounded-none shadow-sm">
+        <table className={`${compact ? 'min-w-0 [&_th]:px-2! [&_th]:py-1.5! [&_td]:px-2! [&_td]:py-1.5! tabular-nums' : asymmetricDrumTolerance ? 'min-w-[1370px]' : 'min-w-[1134px]'} w-full text-left text-xs border-collapse`}>
+          <thead>
+            <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+              <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className="p-3 w-10 text-center align-bottom">#</th>
+              {showCableDescription && (
+                <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className="p-3 min-w-[180px] align-bottom">Cable Description</th>
+              )}
+              <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'min-w-[300px]' : 'min-w-[440px]'}`}>Drum Type &amp; Specs</th>
+              <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'w-24 min-w-[88px]' : 'w-36 min-w-[140px]'}`}>No. of Drums</th>
+              <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'w-28 min-w-[104px]' : 'w-56 min-w-[200px]'}`}>Cutting Length / Drum</th>
+              {asymmetricDrumTolerance ? (
+                <th colSpan={2} className="px-3 pt-3 pb-1 text-center">
+                  Drum Tolerance (%) <span className="text-red-500">*</span>
+                </th>
+              ) : (
+                <th className="p-3 w-36 min-w-[130px]">
+                  Drum Tolerance <span className="text-red-500">*</span>
+                </th>
+              )}
+              <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'w-20 min-w-[72px]' : 'w-28 min-w-[100px]'}`}>Max usable (m)</th>
+              <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'w-20 min-w-[64px]' : 'w-28 min-w-[95px]'}`}>Length util %</th>
+              <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'w-20 min-w-[64px]' : 'w-28 min-w-[95px]'}`}>Load util %</th>
+              <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'w-24 min-w-[84px]' : 'w-36 min-w-[130px]'}`}>Nominal Line (m)</th>
+              <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'w-24 min-w-[84px]' : 'w-36 min-w-[130px]'}`}>Total Line Wt (kg)</th>
+              <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className="p-3 text-center w-16 align-bottom">Actions</th>
+            </tr>
+            {asymmetricDrumTolerance && (
+              <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+                <th className={`px-3 pb-2 pt-0 text-center ${compact ? 'w-16 min-w-[64px]' : 'w-28 min-w-[108px]'}`}>+</th>
+                <th className={`px-3 pb-2 pt-0 text-center ${compact ? 'w-16 min-w-[64px]' : 'w-28 min-w-[108px]'}`}>−</th>
+              </tr>
+            )}
+          </thead>
+          <tbody className="divide-y divide-slate-200 font-medium">
+            {rows.map((row, index) => {
+              const cuttingM = Number(row.cuttingLengthM);
+              const drumCount = Number(row.noOfDrums);
+              const drumTolerance = Number(row.drumTolerancePercent);
+              const drumTolerancePositive = Number(row.drumTolerancePositivePercent ?? row.drumTolerancePercent);
+              const drumToleranceNegative = Number(row.drumToleranceNegativePercent ?? row.drumTolerancePercent);
+              const drumTolerancesReady = asymmetricDrumTolerance
+                ? Number.isFinite(drumTolerancePositive) &&
+                  drumTolerancePositive >= 0 &&
+                  Number.isFinite(drumToleranceNegative) &&
+                  drumToleranceNegative >= 0
+                : Number.isFinite(drumTolerance) && drumTolerance >= 0;
+              const master = drums.find((d) => d.drumCode === row.drumCode) || null;
+              const metrics =
+                Number.isFinite(cuttingM) &&
+                cuttingM > 0 &&
+                Number.isFinite(drumCount) &&
+                drumCount > 0 &&
+                drumTolerancesReady
+                  ? computeDrumScheduleRowMetrics(
+                      {
+                        noOfDrums: drumCount,
+                        cuttingLengthM: cuttingM,
+                        drumTolerancePercent: asymmetricDrumTolerance ? drumTolerancePositive : drumTolerance,
+                        drumTolerancePositivePercent: drumTolerancePositive,
+                        drumToleranceNegativePercent: drumToleranceNegative,
+                      },
+                      approxWeightKgKm,
+                      master?.capacity
+                    )
+                  : null;
+
+              const capacity =
+                master &&
+                cableDiameterMm != null &&
+                Number.isFinite(cableDiameterMm) &&
+                cableDiameterMm > 0 &&
+                Number.isFinite(cuttingM) &&
+                cuttingM > 0
+                  ? calculateDrumCapacity(
+                      {
+                        drumCode: master.drumCode,
+                        flange: master.flange,
+                        barrel: master.barrel,
+                        innerWidth: master.innerWidth,
+                        clearanceMm: master.clearanceMm ?? null,
+                        maxLoadKg: master.maxWeight ?? null,
+                        emptyDrumNetWeightKg: master.emptyDrumNetWeightKg ?? null,
+                      },
+                      { cableDiameterMm, approxWeightKgKm }
+                    )
+                  : null;
+
+              const lengthUtil =
+                capacity?.status === 'OK' && capacity.maximumUsableLengthMeters != null
+                  ? lengthUtilizationPercent(cuttingM, capacity.maximumUsableLengthMeters)
+                  : null;
+              const cableKg =
+                capacity?.cableWeightPerMeter != null
+                  ? cableWeightOnDrumKg(cuttingM, capacity.cableWeightPerMeter)
+                  : null;
+              const loadUtil =
+                cableKg != null && capacity?.permittedCablePayloadKg != null
+                  ? loadUtilizationPercent(cableKg, capacity.permittedCablePayloadKg)
+                  : null;
+
+              const rowMaxM = capacity?.maximumUsableLengthMeters ?? maxFeasibleAcrossAllDrums?.maxLen ?? null;
+              const isCriticalOverload = Boolean(rowMaxM && cuttingM > rowMaxM * 1.15);
+              const isMildOverload = Boolean(rowMaxM && cuttingM > rowMaxM && cuttingM <= rowMaxM * 1.15);
+
+              // Auto-split proposal if critical overload
+              const currentTotalM = (drumCount > 0 ? drumCount : 1) * (cuttingM > 0 ? cuttingM : 0);
+              const targetDrums =
+                rowMaxM && rowMaxM > 0 ? Math.max(drumCount + 1, Math.ceil(currentTotalM / rowMaxM)) : 2;
+              const targetCuttingM =
+                rowMaxM && rowMaxM > 0
+                  ? floorToNearest10(Math.floor(currentTotalM / targetDrums)) ||
+                    Math.floor(currentTotalM / targetDrums)
+                  : 0;
+
+              return (
+                <tr
+                  key={row.id}
+                  className="hover:bg-slate-50 transition-colors align-top"
+                >
+                  <td className="p-3 font-bold text-blue-600 text-center">{index + 1}</td>
+                  {showCableDescription && (
+                    <td className="p-3 text-slate-700 font-semibold">{cableDescription}</td>
+                  )}
+                  <td className="p-3">
+                    <DrumMasterSelect
+                      drums={drums}
+                      value={row.drumCode}
+                      disabled={disabled}
+                      onChange={(code) => onUpdateRow(row.id, { drumCode: code })}
+                      showSpecification={false}
+                      {...(orphanDrumSuffix !== undefined ? { orphanSuffix: orphanDrumSuffix } : {})}
+                      options={
+                        suitableSelectOptionsForRow ? suitableSelectOptionsForRow(row) : suitableSelectOptions
+                      }
+                      emptyLabel={
+                        suitableSelectEmptyLabelForRow
+                          ? suitableSelectEmptyLabelForRow(row)
+                          : suitableSelectEmptyLabel
+                      }
+                    />
+                    {master && (
+                      <div className={compact ? 'mt-1.5 space-y-1' : 'mt-2 overflow-x-auto space-y-1'}>
+                        {!compact && (
+                          <p className="text-[11px] font-semibold text-slate-600">
+                            Material: {drumMaterialLabel(master)}
+                          </p>
+                        )}
+                        <DrumDimensionTable drum={master} />
+                      </div>
+                    )}
+                  </td>
+                  <td className="p-3">
+                    <div className={`relative ${compact ? 'w-20' : 'min-w-[120px]'}`}>
+                      <input
+                        type="number"
+                        min={1}
+                        value={row.noOfDrums}
+                        disabled={disabled}
+                        onChange={(e) => onUpdateRow(row.id, { noOfDrums: e.target.value })}
+                        aria-label={`Number of drums for row ${index + 1}`}
+                        className={`w-full bg-white border-slate-400 text-center font-mono font-bold text-slate-900 focus:ring-2 focus:ring-amber-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${compact ? 'h-9 border rounded-none px-2 text-[13px]' : 'border-2 rounded-none px-3 py-2.5 text-base shadow-xs'}`}
+                        placeholder="1"
+                      />
+                    </div>
+                  </td>
+                  <td className="p-3">
+                    <div className={`relative ${compact ? 'w-24' : 'min-w-[180px]'}`}>
+                      <input
+                        type="number"
+                        min={1}
+                        value={row.cuttingLengthM}
+                        disabled={disabled}
+                        onChange={(e) => onUpdateRow(row.id, { cuttingLengthM: e.target.value })}
+                        className={`w-full bg-white font-mono font-black transition-all focus:outline-none focus:ring-2 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${compact ? 'h-9 border rounded-none pl-2 pr-7 text-[13px]' : 'border-2 rounded-none pl-3 pr-8 py-2.5 text-base shadow-xs'} ${
+                          isCriticalOverload
+                            ? 'border-red-500 text-red-600 bg-red-50/40 focus:ring-red-400'
+                            : isMildOverload
+                            ? 'border-amber-500 text-amber-600 bg-amber-50/40 focus:ring-amber-400'
+                            : 'border-slate-400 text-slate-900 focus:ring-blue-400'
+                        }`}
+                        placeholder="e.g. 1000"
+                      />
+                      <span className="absolute right-3 top-2.5 text-xs font-bold text-slate-400 pointer-events-none">m</span>
+                    </div>
+                    {isCriticalOverload && rowMaxM && (
+                      <div className="mt-2 p-2.5 rounded-none bg-red-50 border border-red-200 text-[11px] text-red-700 space-y-1.5 animate-fade-in">
+                        <div className="flex items-start gap-1.5 font-bold leading-tight">
+                          <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-600 mt-0.5" />
+                          <span>Exceeds max drum capacity ({rowMaxM.toLocaleString()} m).</span>
+                        </div>
+                        {approxWeightKgKm > 0 && (
+                          <p className="text-[10px] text-red-600/90 leading-tight">
+                            Cable weight ({Math.round((cuttingM * approxWeightKgKm) / 1000).toLocaleString()} kg) exceeds safe drum payload.
+                          </p>
+                        )}
+                        {targetCuttingM > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onUpdateRow(row.id, {
+                                noOfDrums: targetDrums,
+                                cuttingLengthM: targetCuttingM,
+                              });
+                            }}
+                            className="w-full mt-1 px-2.5 py-1.5 rounded-none bg-red-600 hover:bg-red-700 text-white font-bold text-[10px] flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                          >
+                            <Calculator className="h-3 w-3" />
+                            Auto-split into {targetDrums} drums ({targetCuttingM.toLocaleString()} m each)
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {isMildOverload && rowMaxM && (
+                      <div className="mt-2 p-2 rounded-none bg-amber-50 border border-amber-200 text-[11px] text-amber-800 animate-fade-in">
+                        <div className="flex items-start gap-1.5 font-semibold leading-tight">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 mt-0.5" />
+                          <span>
+                            Slightly exceeds standard capacity ({rowMaxM.toLocaleString()} m). Requires heavy-duty packaging confirmation.
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </td>
+                  {!asymmetricDrumTolerance && (
+                    <td className="p-3">
+                      <div className="relative min-w-[100px]">
+                        <input
+                          type="number"
+                          min={0}
+                          max={20}
+                          step={0.5}
+                          required
+                          aria-label={`Drum tolerance for row ${index + 1}`}
+                          value={row.drumTolerancePercent}
+                          disabled={disabled}
+                          onChange={(e) => onUpdateRow(row.id, { drumTolerancePercent: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-none pl-3 pr-7 py-2 text-sm font-mono font-bold text-amber-600 shadow-xs focus:ring-2 focus:ring-amber-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          placeholder="0"
+                        />
+                        {!compact && (
+                          <span className="absolute right-2.5 top-2.5 text-xs font-bold text-amber-500 pointer-events-none">%</span>
+                        )}
+                      </div>
+                    </td>
+                  )}
+                  {asymmetricDrumTolerance && (
+                    <>
+                      <td className="p-3">
+                        <div className={`relative ${compact ? 'w-16' : 'min-w-[88px]'}`}>
+                          {!compact && (
+                            <span className="absolute left-2.5 top-2.5 text-xs font-bold text-amber-600 pointer-events-none">+</span>
+                          )}
+                          <input
+                            type="number"
+                            min={0}
+                            max={20}
+                            step={0.5}
+                            required
+                            aria-label={`Positive drum tolerance for row ${index + 1}`}
+                            value={row.drumTolerancePositivePercent ?? row.drumTolerancePercent}
+                            disabled={disabled}
+                            onChange={(e) =>
+                              onUpdateRow(row.id, {
+                                drumTolerancePositivePercent: e.target.value,
+                                drumTolerancePercent: e.target.value,
+                              })
+                            }
+                            className={`w-full bg-white border border-slate-300 rounded-none ${compact ? 'px-2' : 'pl-6 pr-7'} py-2 text-sm font-mono font-bold text-amber-600 shadow-xs focus:ring-2 focus:ring-amber-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
+                            placeholder="0"
+                          />
+                          {!compact && (
+                            <span className="absolute right-2.5 top-2.5 text-xs font-bold text-amber-500 pointer-events-none">%</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="p-3">
+                        <div className={`relative ${compact ? 'w-16' : 'min-w-[88px]'}`}>
+                          {!compact && (
+                            <span className="absolute left-2.5 top-2.5 text-xs font-bold text-orange-600 pointer-events-none">−</span>
+                          )}
+                          <input
+                            type="number"
+                            min={0}
+                            max={20}
+                            step={0.5}
+                            required
+                            aria-label={`Negative drum tolerance for row ${index + 1}`}
+                            value={row.drumToleranceNegativePercent ?? row.drumTolerancePercent}
+                            disabled={disabled}
+                            onChange={(e) => onUpdateRow(row.id, { drumToleranceNegativePercent: e.target.value })}
+                            className={`w-full bg-white border border-slate-300 rounded-none ${compact ? 'px-2' : 'pl-6 pr-7'} py-2 text-sm font-mono font-bold text-orange-600 shadow-xs focus:ring-2 focus:ring-orange-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
+                            placeholder="0"
+                          />
+                          {!compact && (
+                            <span className="absolute right-2.5 top-2.5 text-xs font-bold text-orange-500 pointer-events-none">%</span>
+                          )}
+                        </div>
+                      </td>
+                    </>
+                  )}
+                  <td className="p-3 font-bold text-slate-900">
+                    {capacity?.maximumUsableLengthMeters != null
+                      ? `${capacity.maximumUsableLengthMeters.toLocaleString()} m`
+                      : '—'}
+                  </td>
+                  <td className="p-3">
+                    {lengthUtil == null ? (
+                      <span className="text-slate-400">—</span>
+                    ) : (
+                      <span className="font-bold">{lengthUtil.toFixed(1)}%</span>
+                    )}
+                  </td>
+                  <td className="p-3">
+                    {loadUtil == null ? (
+                      <span className="text-slate-400">—</span>
+                    ) : (
+                      <span className="font-bold">{loadUtil.toFixed(1)}%</span>
+                    )}
+                  </td>
+                  <td className="p-3 font-bold text-slate-900">
+                    {metrics ? (
+                      <>
+                        {metrics.nominalLineM.toLocaleString()} m
+                        <span className="block text-[10px] font-normal text-slate-500">
+                          [{metrics.minLineM.toLocaleString()} m – {metrics.maxLineM.toLocaleString()} m]
+                        </span>
+                      </>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                  <td className="p-3 font-bold text-slate-900">
+                    {metrics && metrics.totalLineWeightKg > 0 ? (
+                      <>
+                        {Math.round(metrics.totalLineWeightKg).toLocaleString()} kg
+                        <span className="block text-[10px] text-slate-500">
+                          ({Math.round(metrics.cableWeightPerDrumKg).toLocaleString()} kg/drum)
+                        </span>
+                      </>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                  <td className="p-3 text-center">
+                    <button
+                      type="button"
+                      onClick={() => onRemoveRow(row.id)}
+                      disabled={disabled || index === 0}
+                      aria-label={`Delete drum line ${index + 1}`}
+                      title={index === 0 ? 'The first drum line is required' : 'Delete drum line'}
+                      className="p-1 text-slate-400 hover:text-red-600 transition-colors disabled:opacity-30"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {approxWeightKgKm > 0 ? (
+        <p className="text-[10px] text-slate-400">
+          Cable weight = cutting length (m) × approx weight ({approxWeightKgKm.toLocaleString()} kg/km) ÷ 1000.
+          Length / load utilization use native drum capacity (geo + MaxLoad), not Excel Capacity UOM.{' '}
+          {asymmetricDrumTolerance
+            ? 'Drum Tolerance + raises the maximum line length. Drum Tolerance − lowers the minimum line length.'
+            : 'Drum tolerance applies to nominal line length; cable tolerance applies to the full order length.'}
+        </p>
+      ) : (
+        <p className="text-[10px] text-amber-600">
+          Approx weight (kg/km) not configured for this cable — weight and utilization cannot be calculated.
+        </p>
+      )}
+    </div>
+  );
+}
+

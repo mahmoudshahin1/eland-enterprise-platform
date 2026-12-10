@@ -1,0 +1,519 @@
+import { offerStatusLabel } from '../../domain/inquiryPortalLifecycle';
+import React, { useCallback, useEffect, useState } from 'react';
+import { AlertCircle } from 'lucide-react';
+import {
+  getSalesDetailApi,
+  salesQuotationStepApi,
+  type SalesDetailDto,
+} from '../../services/salesWorkbenchApiService';
+import { approveAndIssueQuotation, reviseThenIssueQuotation, fetchV2Quotation, returnV2Quotation, type V2QuotationDto } from '../../services/v2QuotationApiService';
+import { reviseQuotationIfOfferExistsApi, reviseQuotationWithReadyCustomCablesApi, transitionCustomCableRequestApi } from '../../services/customCableRequestApiService';
+import { createSalesOrderForInquiry } from '../../services/commercialInquiryApiService';
+import { TaskSection, TaskWorkspace } from '../ui/TaskWorkspace';
+import { ActionBar, type ActionBarAction } from '../ui/ActionBar';
+import { DrumScheduleButton } from '../inquiry-quotation/DrumScheduleButton';
+import type { SalesAction } from '../../domain/salesWorkbench';
+import { ProcessBadge } from '../technical-office/ProcessBadge';
+import { RequestMessageTabs } from '../technical-office/RequestMessageTabs';
+import { RequestCommentsPanel } from '../technical-office/RequestCommentsPanel';
+import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY } from '../custom-cable/customCableButtonStyles';
+import { BomSummary, CostingSection, InquiryFacts, LinesTable, OfferReadiness, TimelineView, offerReadiness } from './SalesDrawerSections';
+
+type ReasonAction = Extract<SalesAction, 'mark_lost' | 'return_to_costing' | 'return_to_technical_office'>;
+
+const REASON_LABEL: Record<ReasonAction, string> = {
+  mark_lost: 'Confirm lost',
+  return_to_costing: 'Confirm return to Costing',
+  return_to_technical_office: 'Confirm return to Technical Office',
+};
+
+interface Props {
+  requestId: string;
+  token: string | null;
+  onClose: () => void;
+  /** Runs an action through the workbench (reloads the list); resolves null when it failed. */
+  onAct: (id: string, action: SalesAction, body?: { userId?: string; reason?: string }) => Promise<SalesDetailDto | null>;
+  onChanged: () => void;
+  /** Opens the existing quotation workspace on this inquiry (pricing, margin and offer controls). */
+  onOpenQuotation?: (inquiryId: string) => void;
+  salesUsers?: Array<{ userId: string; name: string }>;
+}
+
+type SalesOrderRef = { id: string; salesOrderNumber: string; status: string; documentApprovedAt: string | null };
+
+async function findSalesOrderForInquiry(token: string, inquiryId: string): Promise<SalesOrderRef | null> {
+  const res = await fetch('/api/sales-orders', { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) return null;
+  const body = (await res.json()) as { salesOrders?: Array<Record<string, unknown>> };
+  const row = (body.salesOrders || []).find((o) => o.inquiryId === inquiryId);
+  return row
+    ? {
+        id: String(row.id),
+        salesOrderNumber: String(row.salesOrderNumber),
+        status: String(row.status || '').toUpperCase(),
+        documentApprovedAt: (row.documentApprovedAt as string | null) ?? null,
+      }
+    : null;
+}
+
+/** A secondary action with a one-line explanation of when to use it (rc8: replaces the unlabeled "More" buttons). */
+const MoreAction: React.FC<{
+  label: string;
+  hint: string;
+  onClick: () => void;
+  disabled?: boolean;
+  disabledHint?: string;
+  tone?: 'danger';
+}> = ({ label, hint, onClick, disabled, disabledHint, tone }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    disabled={disabled}
+    className={`flex flex-col items-start gap-0.5 border px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+      tone === 'danger' ? 'border-[#f6b6a8] bg-white hover:bg-[#fff4f1]' : 'border-[#99b9da] bg-white hover:bg-[#eef4fa]'
+    }`}
+  >
+    <span className={`text-[13px] font-bold ${tone === 'danger' ? 'text-[#9e2e19]' : 'text-[#0050a2]'}`}>{label}</span>
+    <span className="text-[12px] leading-snug text-slate-700">{disabled && disabledHint ? disabledHint : hint}</span>
+  </button>
+);
+
+/** Right-hand detail drawer of one Sales request. The request id may be an inquiry id or the id of one of its TCRs. */
+export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose, onAct, onChanged, onOpenQuotation, salesUsers = [] }) => {
+  const [quotation, setQuotation] = useState<V2QuotationDto | null>(null);
+  const [salesOrder, setSalesOrder] = useState<SalesOrderRef | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [detail, setDetail] = useState<SalesDetailDto | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [reason, setReason] = useState<{ action: ReasonAction; text: string } | null>(null);
+  const [returnReason, setReturnReason] = useState<string | null>(null);
+  const [threadId, setThreadId] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (!token) return;
+    try {
+      const next = await getSalesDetailApi(token, requestId);
+      setDetail(next);
+      const [q, so] = await Promise.all([
+        fetchV2Quotation(token, next.inquiry.id).then((r) => r.quotation).catch(() => null),
+        findSalesOrderForInquiry(token, next.inquiry.id).catch(() => null),
+      ]);
+      setQuotation(q);
+      setSalesOrder(so);
+      setThreadId((current) => (current && next.tcrs.some((t) => t.id === current) ? current : next.tcrs[0]?.id ?? null));
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load the request.');
+    }
+  }, [token, requestId]);
+
+  useEffect(() => {
+    setDetail(null);
+    setReason(null);
+    setReturnReason(null);
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const run = async (action: SalesAction, text?: string) => {
+    if (!detail) return;
+    setBusy(true);
+    setError(null);
+    const next = await onAct(detail.inquiry.id, action, text ? { reason: text } : {});
+    if (next) {
+      setReason(null);
+      setDetail(next);
+    } else {
+      await load();
+      setError('The action could not be completed. Close this drawer and check the notice on the list.');
+    }
+    setBusy(false);
+  };
+
+  const quotationStep = async (step: 'generate' | 'send') => {
+    if (!token || !detail) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setDetail(await salesQuotationStepApi(token, detail.inquiry.id, step));
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The quotation step failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReturnToCustomer = async (reasonText: string) => {
+    if (!token || !detail) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await returnV2Quotation(token, detail.inquiry.id, reasonText);
+      setReturnReason(null);
+      await load();
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Return to customer failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const a = detail?.actions;
+  const working = Boolean(a && (a.canMarkWon || a.canMarkLost));
+
+  const step = async (done: string, work: () => Promise<unknown>) => {
+    if (!token || !detail) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await work();
+      setNotice(done);
+      await load();
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The action failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const inquiryId = detail?.inquiry.id || '';
+  const issued = Boolean(quotation?.issuedAt || detail?.inquiry.quotation?.issuedAt);
+  const accepted = String(quotation?.status || detail?.inquiry.quotation?.status || '').toUpperCase() === 'ACCEPTED';
+  const readyTcrs = (detail?.tcrs || []).filter((t) => t.state === 'SALES_READY');
+  const soConfirmed = salesOrder?.status === 'CONFIRMED';
+  const confirmOnly = async () => {
+    await step('Sales Order confirmed. Approve and send its document when the order details are final.', async () => {
+      const created = await createSalesOrderForInquiry(token!, inquiryId);
+      setSalesOrder({ id: created.salesOrderId, salesOrderNumber: created.salesOrderNumber, status: 'CONFIRMED', documentApprovedAt: null });
+    });
+  };
+  const actions: ActionBarAction[] = !detail || !a
+    ? []
+    : [
+        { id: 'take', label: 'Take', kind: 'primary', hidden: !a.canTake, onClick: () => run('take') },
+        {
+          id: 'assign',
+          label: 'Assign',
+          hidden: !a.canAssign || salesUsers.length === 0,
+          render: (
+            <select
+              key="assign"
+              aria-label="Assign to Sales user"
+              className="min-h-[36px] border border-[#0050a2] bg-white px-2 text-[13px] font-semibold text-[#0050a2]"
+              value=""
+              disabled={busy}
+              onChange={(e) => {
+                const userId = e.target.value;
+                if (userId) void onAct(detail.inquiry.id, 'assign', { userId }).then(() => load());
+              }}
+            >
+              <option value="">Assign to…</option>
+              {salesUsers.map((u) => (
+                <option key={u.userId} value={u.userId}>
+                  {u.name}
+                </option>
+              ))}
+            </select>
+          ),
+        },
+        {
+          id: 'approve_issue',
+          label: 'Approve Pricing & Issue Offer',
+          kind: 'accent',
+          // With costed custom cables on an existing offer, Sales revises first (V2) and "Notify Customer" issues it.
+          hidden: issued || !working || (readyTcrs.length > 0 && Boolean(quotation)),
+          onClick: () =>
+            step('Offer approved and issued — the customer can open it in the portal now.', () => approveAndIssueQuotation(token!, inquiryId)),
+        },
+        {
+          id: 'revise_v2',
+          label: 'Revise Quotation (V2)',
+          kind: 'primary',
+          hidden: readyTcrs.length === 0 || !quotation,
+          onClick: () =>
+            step('Quotation revised with the costed custom cables.', () => reviseQuotationWithReadyCustomCablesApi(token!, inquiryId)),
+        },
+        {
+          id: 'notify_customer',
+          label: 'Notify Customer',
+          kind: 'accent',
+          hidden: readyTcrs.length === 0,
+          onClick: () =>
+            step('Revised offer issued and customer notified — the "Offer ready" bar is in their portal.', async () => {
+              // Issue the revised version first (price → approve → issue), then hand the custom cables to the customer.
+              await reviseThenIssueQuotation(token!, inquiryId, reviseQuotationIfOfferExistsApi);
+              for (const t of readyTcrs) await transitionCustomCableRequestApi(token!, t.id, 'notify_customer');
+            }),
+        },
+        {
+          // rc8: one click does both ERP steps in order — book the order (confirm SO), then approve its document and
+          // send it to the customer. A draft SO prepared at the customer's acceptance is confirmed first.
+          id: 'confirm_and_send_so',
+          label: soConfirmed ? `Approve & send SO document (${salesOrder!.salesOrderNumber})` : `Confirm Sales Order & send document${salesOrder ? ` (${salesOrder.salesOrderNumber})` : ''}`,
+          kind: 'accent',
+          hidden: !accepted || Boolean(salesOrder?.documentApprovedAt),
+          onClick: () =>
+            step(
+              soConfirmed
+                ? 'Sales Order document approved and sent to the customer.'
+                : 'Sales Order confirmed and its document sent to the customer. Order release (PO review) starts now.',
+              async () => {
+                let order = salesOrder;
+                if (!order || order.status !== 'CONFIRMED') {
+                  const created = await createSalesOrderForInquiry(token!, inquiryId);
+                  order = { id: created.salesOrderId, salesOrderNumber: created.salesOrderNumber, status: 'CONFIRMED', documentApprovedAt: null };
+                  setSalesOrder(order);
+                }
+                const res = await fetch(`/api/sales-orders/${encodeURIComponent(order.id)}/approve-document`, {
+                  method: 'POST',
+                  headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+                });
+                if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error || 'Approval failed.');
+              }
+            ),
+        },
+        {
+          id: 'open_release',
+          label: 'Open Order Release →',
+          kind: 'secondary',
+          hidden: !salesOrder,
+          onClick: () => window.location.assign(`/internal/order-release?order=${encodeURIComponent(salesOrder!.id)}`),
+        },
+        {
+          id: 'open_quotation',
+          label: 'Open quotation',
+          kind: 'secondary',
+          hidden: !onOpenQuotation,
+          onClick: () => onOpenQuotation!(inquiryId),
+        },
+      ];
+
+  return (
+    <TaskWorkspace
+      testId="sales-drawer"
+      ariaLabel="Sales request details"
+      kicker="Sales task"
+      title={detail?.inquiry.inquiryNumber ?? 'Request'}
+      subtitle={`${detail?.inquiry.customerName || ''}${quotation ? ` · ${quotation.quotationNumber} V${quotation.versionNo} · ${offerStatusLabel(quotation)}` : ''}`}
+      badges={detail ? <ProcessBadge processCode={detail.vip ? 'VIP_FAST_TRACK' : 'STANDARD_WORKFLOW'} /> : null}
+      onClose={onClose}
+      actionBar={
+        <ActionBar
+          title="What to do now · Sales"
+          status={detail ? `${detail.state.replace(/_/g, ' ').toLowerCase()}${detail.assigneeName ? ` · ${detail.assigneeName}` : ' · unassigned'}` : null}
+          actions={actions}
+          busy={busy}
+          error={detail ? error : null}
+          notice={notice}
+          testId="sales-action-bar"
+        />
+      }
+      sections={detail ? ['Offer readiness', 'Inquiry', 'Cable lines', 'Costing', 'Bill of materials (internal)', 'End-to-end timeline', 'Messages'] : undefined}
+      main={
+        <>
+          {detail && quotation && (
+            <div className="flex flex-wrap items-center gap-2 border border-[#ccdcec] bg-white px-4 py-2.5 text-[13px]">
+              <span className="font-semibold text-[#003d7c]">Offer documents</span>
+              <DrumScheduleButton inquiryId={detail.inquiry.id} fileStem={quotation.quotationNumber} />
+            </div>
+          )}
+          {error && !detail && (
+            <p role="alert" className="flex items-start gap-1.5 border border-[#f05335] bg-[#fcddd7] px-3 py-2 text-xs">
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              {error}
+            </p>
+          )}
+          {!detail && !error && <p className="text-xs text-[#3373b5]">Loading request details...</p>}
+          {detail && (
+            <>
+              <TaskSection title="Offer readiness">
+                <OfferReadiness
+                  items={offerReadiness(detail, {
+                    issued,
+                    accepted,
+                    soStatus: salesOrder?.status ?? null,
+                    soApproved: Boolean(salesOrder?.documentApprovedAt),
+                  })}
+                />
+              </TaskSection>
+              <TaskSection title="Inquiry">
+                <InquiryFacts detail={detail} />
+              </TaskSection>
+              <TaskSection title="Cable lines">
+                <LinesTable lines={detail.lines} />
+              </TaskSection>
+              <TaskSection title="Costing">
+                <CostingSection lines={detail.lines} />
+              </TaskSection>
+              <TaskSection title="Bill of materials (internal)">
+                <BomSummary lines={detail.lines} />
+              </TaskSection>
+            </>
+          )}
+        </>
+      }
+      side={
+        detail ? (
+          <>
+            <TaskSection title="End-to-end timeline">
+              <TimelineView detail={detail} />
+            </TaskSection>
+            <TaskSection title="Messages">
+              {threadId ? (
+                <div className="space-y-2">
+                  {detail.tcrs.length > 1 && (
+                    <label className="flex items-center gap-1.5 text-[12px] font-semibold text-[#003d7c]">
+                      Custom cable request
+                      <select value={threadId} onChange={(e) => setThreadId(e.target.value)} className="eq-input">
+                        {detail.tcrs.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.requestNumber}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <RequestMessageTabs requestId={threadId} token={token}>
+                    <RequestCommentsPanel requestId={threadId} token={token} />
+                  </RequestMessageTabs>
+                </div>
+              ) : (
+                <p className="text-xs text-[#3373b5]">Message threads exist for custom cable requests only. This inquiry has none.</p>
+              )}
+            </TaskSection>
+          </>
+        ) : undefined
+      }
+      footer={
+        detail && a ? (
+          <div className="space-y-2">
+            {reason && (
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-semibold text-slate-700">
+                  Reason (required)
+                  <textarea
+                    value={reason.text}
+                    onChange={(e) => setReason({ ...reason, text: e.target.value })}
+                    rows={2}
+                    className="mt-1 w-full rounded-none border border-slate-300 p-1.5 text-xs"
+                  />
+                </label>
+                <div className="flex gap-1.5">
+                  <button type="button" className={BTN_DANGER} disabled={busy || !reason.text.trim()} onClick={() => void run(reason.action, reason.text)}>
+                    {REASON_LABEL[reason.action]}
+                  </button>
+                  <button type="button" className={BTN_SECONDARY} onClick={() => setReason(null)}>
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+            {returnReason !== null && (
+              <div className="space-y-1.5 rounded-none border border-amber-200 bg-amber-50 p-3">
+                <p className="text-[11px] font-bold text-amber-800">Return quotation to customer</p>
+                <label className="block text-[11px] font-semibold text-slate-700">
+                  Message / reason for customer (required)
+                  <textarea
+                    value={returnReason}
+                    onChange={(e) => setReturnReason(e.target.value)}
+                    rows={3}
+                    placeholder="Explain what the customer should review or update…"
+                    className="mt-1 w-full rounded-none border border-slate-300 p-1.5 text-xs"
+                  />
+                </label>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    className={BTN_PRIMARY}
+                    disabled={busy || !returnReason.trim()}
+                    onClick={() => void handleReturnToCustomer(returnReason)}
+                  >
+                    Confirm — Return to Customer
+                  </button>
+                  <button type="button" className={BTN_SECONDARY} onClick={() => setReturnReason(null)}>
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+            <div data-testid="sales-more-actions">
+              <p className="mb-1.5 text-[12px] font-bold uppercase tracking-wide text-[#003d7c]">Other actions</p>
+              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                {!quotation && (
+                  <MoreAction
+                    label="Generate draft quotation"
+                    hint="Builds the offer document for review. The customer does not see it until you issue it."
+                    disabled={busy || !working}
+                    disabledHint="Take the request first."
+                    onClick={() => void quotationStep('generate')}
+                  />
+                )}
+                {working && returnReason === null && (
+                  <MoreAction
+                    label="Return to customer"
+                    hint="Sends the offer back with your message — e.g. to ask for a change of quantity or terms."
+                    disabled={busy}
+                    onClick={() => setReturnReason('')}
+                  />
+                )}
+                {accepted && !soConfirmed && (
+                  <MoreAction
+                    label="Confirm Sales Order only"
+                    hint="Books the order now and sends the order document later (e.g. when the PO details are still open)."
+                    disabled={busy}
+                    onClick={() => void confirmOnly()}
+                  />
+                )}
+                {a.canMarkWon && (
+                  <MoreAction
+                    label="Mark won"
+                    hint="The customer confirmed outside the portal (PO by e-mail or letter)."
+                    disabled={busy}
+                    onClick={() => void run('mark_won')}
+                  />
+                )}
+                {a.canReturnToCosting && (
+                  <MoreAction
+                    label="Send back to Costing"
+                    hint="The cost looks wrong or is missing something. A reason is required."
+                    tone="danger"
+                    disabled={busy}
+                    onClick={() => setReason({ action: 'return_to_costing', text: '' })}
+                  />
+                )}
+                {a.canReturnToTechnicalOffice && (
+                  <MoreAction
+                    label="Send back to Technical Office"
+                    hint="The cable design needs a change. A reason is required."
+                    tone="danger"
+                    disabled={busy}
+                    onClick={() => setReason({ action: 'return_to_technical_office', text: '' })}
+                  />
+                )}
+                {a.canMarkLost && (
+                  <MoreAction
+                    label="Mark lost"
+                    hint="Closes the inquiry (price, delivery, competitor…). A reason is required."
+                    tone="danger"
+                    disabled={busy}
+                    onClick={() => setReason({ action: 'mark_lost', text: '' })}
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+        ) : undefined
+      }
+    />
+  );
+};

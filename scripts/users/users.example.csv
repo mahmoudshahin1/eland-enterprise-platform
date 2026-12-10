@@ -1,0 +1,3 @@
+email,name,role,customerCode,password
+alice.example@demo.local,Alice Example,CUSTOMER_USER,DEMO-VIP,ChangeMe@2026!
+bob.example@demo.local,Bob Example,TECHNICAL_OFFICE_ENGINEER,,ChangeMe@2026!

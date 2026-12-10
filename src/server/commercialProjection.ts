@@ -1,0 +1,248 @@
+import { presentCustomerCostingFromLine } from '../domain/calculationCompleteness';
+import type { RequestActor } from './auth';
+
+type InquiryRecord = {
+  lines?: Array<Record<string, unknown>>;
+  quotations?: Array<Record<string, unknown>>;
+  commercialMetadata?: unknown;
+  [key: string]: unknown;
+};
+
+const CUSTOMER_HIDDEN_LINE_FIELDS = new Set([
+  'costingRunId',
+  'costingReadinessStatus',
+  'costingCalculationId',
+  'materialCost',
+  'materialCostCurrency',
+  'unitCost',
+  'totalCost',
+  'margin',
+  'marginPercent',
+  'internalComments',
+]);
+
+const CUSTOMER_VISIBLE_COMMERCIAL_METADATA_KEYS = new Set([
+  'transactionType',
+  'organization',
+  'exchangeRate',
+  'rawMaterialCurrency',
+  'rawMaterialExchangeRate',
+  'copperPriceRate',
+  'copperPriceUom',
+  'copperPriceSource',
+  'copperMarketQuoteDate',
+  'aluminiumPriceRate',
+  'aluminiumPriceUom',
+  'aluminiumPriceSource',
+  'aluminiumMarketQuoteDate',
+  'metalPriceDate',
+  'deliveryDestination',
+  'destinationPortCode',
+  'incoterms',
+  'inquiryProcessCode',
+  'inquiryProcessSource',
+  'inquiryProcessAssignedAt',
+  'workflowChannel',
+  'requestedFulfillmentType',
+  'submittedToSales',
+  'commercialApprovalStatus',
+  'productionStatus',
+  'releasedToProductionAt',
+  'releasedSalesOrderId',
+  'salesOrderNumber',
+  'submittedToSalesAt',
+  'preferredContainerType',
+  'salesApprovalStatus',
+  'salesApprovedAt',
+  'salesApprovedBy',
+  'containerStudy',
+  'cuttingPlan',
+  'portalLifecycle',
+  'displayInquiryNumber',
+  'acceptedAt',
+  'revisionDeadlineAt',
+  'revisionReason',
+  'copiedFromInquiryNumber',
+  'copiedFromVersion',
+  'contactPhone',
+  'destinationCountryCode',
+  'sourceQuotationId',
+  'sourceQuotationNumber',
+  'sourceQuotationVersion',
+  'cancelReason',
+  'canceledAt',
+  'supersededByVersion',
+  'supersededByInquiryId',
+  'supersededAt',
+  'versionChangeSummary',
+  'supersededChangeSummary',
+]);
+
+function projectCommercialMetadataForActor(metadata: unknown, actor: RequestActor): unknown {
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return metadata ?? null;
+  if (canViewInternalInquiryCosts(actor)) return metadata;
+  const source = metadata as Record<string, unknown>;
+  const visible: Record<string, unknown> = {};
+  for (const key of CUSTOMER_VISIBLE_COMMERCIAL_METADATA_KEYS) {
+    if (key in source) visible[key] = source[key];
+  }
+  return visible;
+}
+
+const CUSTOMER_HIDDEN_ORDER_FIELDS = [
+  'createdBy',
+  'idempotencyKey',
+  'integrationStatus',
+  'd365SyncStatus',
+  'd365SalesOrderId',
+  'd365Error',
+  'revisionNote',
+  'commitmentId',
+  'quotationId',
+  'supersedesSalesOrderId',
+  'availableStockQuantity',
+  'configurationId',
+  'bomVersion',
+];
+const CUSTOMER_HIDDEN_ORDER_LINE_FIELDS = [
+  'costingRunId',
+  'costingCalculationId',
+  'lineageSnapshot',
+  'materialCost',
+  'marginPercent',
+  'commitmentId',
+  'quotationId',
+  'supersedesSalesOrderId',
+  'availableStockQuantity',
+  'configurationId',
+  'bomVersion',
+];
+
+function isCustomerHiddenOrderKey(key: string, exact: readonly string[]): boolean {
+  return exact.includes(key) || /^d365/i.test(key);
+}
+
+function omitKeys<T extends Record<string, unknown>>(row: T, keys: readonly string[]): T {
+  const copy: Record<string, unknown> = { ...row };
+  for (const key of Object.keys(copy)) {
+    if (isCustomerHiddenOrderKey(key, keys)) delete copy[key];
+  }
+  return copy as T;
+}
+
+/** Sales Order for the actor: internal users get everything; customers lose costing lineage and ERP bookkeeping. */
+export function projectSalesOrderForActor<T extends { lines?: unknown }>(order: T, actor: RequestActor): T {
+  if (actor.userType !== 'customer' || !order || typeof order !== 'object') return order;
+  const projected = omitKeys(order as unknown as Record<string, unknown>, CUSTOMER_HIDDEN_ORDER_FIELDS);
+  // Until Sales approves the document the customer sees the preliminary order: system fields only.
+  if (!projected.documentApprovedAt) delete projected.formDetails;
+  delete projected.documentApprovedBy;
+  if (Array.isArray(projected.lines)) {
+    projected.lines = (projected.lines as Array<Record<string, unknown>>).map((line) => omitKeys(line, CUSTOMER_HIDDEN_ORDER_LINE_FIELDS));
+  }
+  return projected as unknown as T;
+}
+
+export function projectSalesOrderListForActor<T extends { lines?: unknown }>(orders: T[], actor: RequestActor): T[] {
+  return orders.map((order) => projectSalesOrderForActor(order, actor));
+}
+
+export function canViewCostBreakdown(actor: RequestActor): boolean {
+  if (actor.userType !== 'customer') return true;
+  const perms = actor.permissions as Record<string, boolean> | undefined;
+  return Boolean(perms?.costingPricing || perms?.salesQuotations);
+}
+
+export function projectLineCostingForActor<T>(payload: T, actor: RequestActor): T {
+  if (!payload || typeof payload !== 'object') return payload;
+  const copy = { ...(payload as Record<string, unknown>) };
+  if (actor.userType === 'customer') {
+    delete copy.unpricedMaterials;
+    delete copy.partial;
+  }
+  if (canViewCostBreakdown(actor)) {
+    return (actor.userType === 'customer' ? copy : payload) as T;
+  }
+  delete copy.materialBreakdown;
+  delete copy.layers;
+  delete copy.formulaTrace;
+  // CostSheet estimate internals (input rates, margin, price, gate reasons) are internal-only.
+  delete copy.costSheet;
+  delete copy.gates;
+  delete copy.assumedDrumPlan;
+  delete copy.freightIncluded;
+  if (copy.totals && typeof copy.totals === 'object') {
+    const totals = { ...(copy.totals as Record<string, unknown>) };
+    delete totals.layerTotals;
+    copy.totals = totals;
+  }
+  return copy as T;
+}
+
+export function canViewInternalInquiryCosts(actor: RequestActor): boolean {
+  if (actor.userType !== 'customer') return true;
+  return false;
+}
+
+export function projectInquiryForActor<T extends InquiryRecord>(
+  inquiry: T,
+  actor: RequestActor
+): T {
+  if (canViewInternalInquiryCosts(actor)) {
+    return inquiry;
+  }
+
+  const projected = { ...inquiry } as T;
+  projected.commercialMetadata = projectCommercialMetadataForActor(
+    inquiry.commercialMetadata,
+    actor
+  ) as T['commercialMetadata'];
+
+  if (Array.isArray(inquiry.lines)) {
+    projected.lines = inquiry.lines.map((line) => {
+      const next = { ...line };
+      const customerCosting = presentCustomerCostingFromLine({
+        costingCalculationId: line.costingCalculationId,
+        costingCalculated: line.costingCalculated,
+        costingReadinessStatus: line.costingReadinessStatus,
+        v2CurrentSnapshotId: line.v2CurrentSnapshotId,
+        importedEngineeringReady: Boolean(line.importedEngineeringReady),
+      });
+      next.costingCalculated = customerCosting.calculated;
+      next.customerCostingStatus = customerCosting.status;
+      for (const field of CUSTOMER_HIDDEN_LINE_FIELDS) {
+        delete next[field];
+      }
+      return next;
+    }) as T['lines'];
+  }
+
+  if (Array.isArray(inquiry.quotations)) {
+    projected.quotations = inquiry.quotations.map((q) => {
+      const next = { ...q };
+      delete next.materialCostTotal;
+      delete next.sellingPrice;
+      delete next.commercialPricingStatus;
+      return next;
+    }) as T['quotations'];
+  }
+
+  return projected;
+}
+
+export function projectInquiryListForActor<T extends InquiryRecord>(
+  inquiries: T[],
+  actor: RequestActor
+): T[] {
+  return inquiries.map((row) => projectInquiryForActor(row, actor));
+}
+
+export function projectQuotationListForActor<T extends { inquiry?: InquiryRecord | null }>(
+  quotations: T[],
+  actor: RequestActor
+): T[] {
+  return quotations.map((quotation) => {
+    if (!quotation?.inquiry) return quotation;
+    return { ...quotation, inquiry: projectInquiryForActor(quotation.inquiry, actor) };
+  });
+}

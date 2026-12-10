@@ -1,0 +1,515 @@
+/**
+ * Cross-role handoff notifications (pure planning).
+ *
+ * Every handoff between Customer, Technical Office, Costing and Sales produces BOTH an in-app
+ * notification and an email for the receiving audience. This module decides who is notified and
+ * what they read; the server executor (workflowNotificationService) does the delivery and never
+ * lets a delivery failure roll back the business transition.
+ *
+ * Customer-facing text never names costs, BOM components, prices or internal departments' notes.
+ */
+
+import type { CustomCableNotificationEvent } from './customCableWorkflow';
+
+export type WorkflowNotificationEvent =
+  | 'CUSTOMER_TO_SALES'
+  | 'CUSTOMER_ACCEPTED_TO_SALES'
+  | 'SALES_ORDER_CREATED'
+  /** Sales approved the printed Sales Order; the customer gets the PDF by e-mail and a portal notice. */
+  | 'SALES_ORDER_DOCUMENT_APPROVED'
+  | 'CUSTOMER_TO_TO_SALES_OWNER'
+  /** VIP request costed automatically after Tech Lead approval and handed to Sales. */
+  | 'VIP_AUTO_COSTED_TO_SALES'
+  /** VIP auto-costing was blocked: the request stays in the Costing queue for a manual run. */
+  | 'VIP_AUTO_COST_FALLBACK'
+  /** The customer wrote on a custom cable request: addressed to the leader of the holding department. */
+  | 'CUSTOMER_TCR_MESSAGE'
+  /** A department leader replied to the customer on a custom cable request. */
+  | 'STAFF_TCR_REPLY'
+  /** Sales workbench (inquiry-level; deep link /internal/quotations?request=<inquiryId>). */
+  | 'SALES_ASSIGNED'
+  | 'SALES_RELEASED'
+  | 'SALES_RETURNED_TO_COSTING'
+  | 'SALES_RETURNED_TO_TO'
+  | 'SALES_WON'
+  | 'SALES_LOST'
+  | CustomCableNotificationEvent;
+
+export const SALES_ROLE_CODES = ['SALES_REPRESENTATIVE', 'SALES_MANAGER'] as const;
+export const TECHNICAL_OFFICE_ROLE_CODES = ['TECHNICAL_OFFICE_ENGINEER', 'TECHNICAL_OFFICE_MANAGER'] as const;
+export const COSTING_ROLE_CODES = ['COSTING_USER', 'COSTING_MANAGER'] as const;
+export interface WorkflowNotificationContext {
+  inquiryId?: string | null;
+  inquiryNumber?: string | null;
+  customerName?: string | null;
+  customerMasterId?: string | null;
+  /** Cable material number, when one exists yet. */
+  materialNumber?: string | null;
+  /** Inquiry line number the handoff is about. */
+  lineNumber?: number | null;
+  /** Quotation the customer accepted, e.g. QUO26-00004 with its version. */
+  quotationNumber?: string | null;
+  quotationVersion?: number | null;
+  inquiryVersion?: number | null;
+  /** Fulfillment path label, e.g. Direct Sales Order or Sales Agreement. */
+  fulfillmentLabel?: string | null;
+  /** Commercial total of the accepted quotation, already formatted with its currency. */
+  grandTotalLabel?: string | null;
+  salesOrderNumber?: string | null;
+  /** Technical Office request reference, e.g. TCR-2026-000001. */
+  requestNumber?: string | null;
+  /** Technical Office request id (the deep-link target of internal notifications). */
+  requestId?: string | null;
+  /** Construction line of the requested cable, e.g. "Cu / XLPE/CWS / MDPE 6/10 kV 1X120/16 mm2 IEC 60502-2". */
+  constructionDescription?: string | null;
+  /** Who asked for the cable, e.g. "Jane Doe <jane@client.com>". */
+  requesterLabel?: string | null;
+  /** The full requested specification, one "label: value" per line. */
+  specificationLines?: readonly string[] | null;
+  /** Free-text reason (rejection / return). Never used for customer-visible cost detail. */
+  reason?: string | null;
+  /** Active users of the Sales teams linked to the customer (they get an information copy from the first step). */
+  salesOwnerUserIds?: readonly string[] | null;
+  /** The Technical Office engineer the request is assigned or returned to. */
+  engineerUserId?: string | null;
+  /** VIP_AUTO_COST_FALLBACK only: 'tech_lead' addresses the Tech Lead copy; default is the Costing team. */
+  recipientGroup?: 'costing' | 'tech_lead' | null;
+  /** CUSTOMER_TCR_MESSAGE: the department that currently holds the request (selects the deep link). */
+  holderDepartment?: 'TECHNICAL_OFFICE' | 'COSTING' | 'SALES' | null;
+  /** CUSTOMER_TCR_MESSAGE: resolved leaders of that department; falls back to `leaderRoleCodes` when empty. */
+  leaderUserIds?: readonly string[] | null;
+  leaderRoleCodes?: readonly string[] | null;
+  /** Short single-line preview of the customer message / staff reply (never the full text). */
+  messagePreview?: string | null;
+  /** SALES_ASSIGNED: the Sales user the request was assigned to. */
+  recipientUserIds?: readonly string[] | null;
+  /** Files attached to every e-mail of this notification (e.g. the approved Sales Order PDF). */
+  emailAttachments?: ReadonlyArray<{ filename: string; contentType: string; contentBase64: string }> | null;
+  /** e.g. APP_BASE_URL; when absent the email links are site-relative. */
+  baseUrl?: string | null;
+}
+
+export type NotificationAudience =
+  | { kind: 'roles'; roleCodes: readonly string[] }
+  | { kind: 'customer'; customerMasterId: string | null }
+  | { kind: 'users'; userIds: readonly string[] };
+
+/** A second, customer-worded notice sent with an internal handoff (bell + e-mail to the customer's own users). */
+export interface CustomerNotice {
+  customerMasterId: string | null;
+  title: string;
+  message: string;
+  emailSubject: string;
+  emailBody: string;
+  link: string;
+}
+
+/** What the stored in-app notification points at (the click handler navigates by `link`, then by this entity). */
+export type NotificationEntityType = 'CommercialInquiry' | 'TechnicalOfficeRequest';
+
+interface PlanTarget {
+  path: string;
+  entityType: NotificationEntityType;
+  entityId: string | null;
+}
+
+export interface WorkflowNotificationPlan {
+  eventCode: WorkflowNotificationEvent;
+  audience: NotificationAudience;
+  title: string;
+  /** In-app message. */
+  message: string;
+  emailSubject: string;
+  emailBody: string;
+  /** In-app path the recipient lands on, e.g. /internal/technical-office?tab=custom_cables&request=<id>. */
+  link: string;
+  /** Entity stored on the in-app notification. Customer rows keep the inquiry; Technical Office / Costing rows point at the request. */
+  entityType: NotificationEntityType;
+  entityId: string | null;
+  /** Present when the customer is told in its own words as well (Event 2: cable created). */
+  customerNotice?: CustomerNotice;
+}
+
+function ref(ctx: WorkflowNotificationContext): string {
+  return ctx.inquiryNumber || ctx.inquiryId || 'the inquiry';
+}
+
+function cableRef(ctx: WorkflowNotificationContext): string {
+  const parts: string[] = [];
+  if (ctx.lineNumber) parts.push(`line ${ctx.lineNumber}`);
+  if (ctx.materialNumber) parts.push(`cable ${ctx.materialNumber}`);
+  return parts.length ? ` (${parts.join(', ')})` : '';
+}
+
+function absolute(path: string, baseUrl?: string | null): string {
+  const base = (baseUrl || '').replace(/\/+$/, '');
+  return base ? `${base}${path}` : path;
+}
+
+export function planWorkflowNotification(
+  event: WorkflowNotificationEvent,
+  ctx: WorkflowNotificationContext
+): WorkflowNotificationPlan {
+  const customer = ctx.customerName || 'A customer';
+  const reason = (ctx.reason || '').trim();
+  const inquiryPath = ctx.inquiryId ? `/customer/inquiries/${encodeURIComponent(ctx.inquiryId)}` : '/customer/inquiries';
+
+  const inquiryTarget = (path: string): PlanTarget => ({ path, entityType: 'CommercialInquiry', entityId: ctx.inquiryId ?? null });
+  const requestId = (ctx.requestId || '').trim();
+  // With a request id the link opens that request; without one it is the department landing page.
+  const technicalOfficeTarget = (): PlanTarget =>
+    requestId
+      ? { path: `/internal/technical-office?tab=custom_cables&request=${encodeURIComponent(requestId)}`, entityType: 'TechnicalOfficeRequest', entityId: requestId }
+      : inquiryTarget('/internal/technical-office');
+  const costingTarget = (): PlanTarget =>
+    requestId
+      ? { path: `/internal/costing?request=${encodeURIComponent(requestId)}`, entityType: 'TechnicalOfficeRequest', entityId: requestId }
+      : inquiryTarget('/internal/costing');
+  // Sales rows keep the inquiry as their entity: the current Sales module opens inquiries; the workbench (later phase) reads `request`.
+  // rc6: without a TCR the inquiry id itself focuses the Sales workbench drawer (it accepts inquiry or TCR ids).
+  const salesFocusId = requestId || (ctx.inquiryId || '').trim();
+  const salesTarget = (): PlanTarget =>
+    inquiryTarget(salesFocusId ? `/internal/quotations?request=${encodeURIComponent(salesFocusId)}` : '/internal/quotations');
+
+  const build = (
+    audience: NotificationAudience,
+    title: string,
+    message: string,
+    target: string | PlanTarget,
+    extraBody = ''
+  ): WorkflowNotificationPlan => {
+    const resolved = typeof target === 'string' ? inquiryTarget(target) : target;
+    return {
+      eventCode: event,
+      audience,
+      title,
+      message,
+      emailSubject: title,
+      emailBody: [message, extraBody, `Open: ${absolute(resolved.path, ctx.baseUrl)}`, '— Energya Connect (automatic message)']
+        .filter(Boolean)
+        .join('\n\n'),
+      link: resolved.path,
+      entityType: resolved.entityType,
+      entityId: resolved.entityId,
+    };
+  };
+
+  switch (event) {
+    case 'CUSTOMER_TO_SALES':
+      return build(
+        { kind: 'roles', roleCodes: SALES_ROLE_CODES },
+        `Inquiry sent to Sales: ${ref(ctx)}`,
+        `${customer} sent inquiry ${ref(ctx)} to Sales for review and offer.`,
+        salesTarget()
+      );
+    case 'CUSTOMER_ACCEPTED_TO_SALES': {
+      const quotation = ctx.quotationNumber ? `${ctx.quotationNumber}${ctx.quotationVersion ? ` V${ctx.quotationVersion}` : ''}` : 'the quotation';
+      return build(
+        { kind: 'roles', roleCodes: SALES_ROLE_CODES },
+        `Quotation ${quotation} accepted by ${customer} — ready for Sales Order`,
+        `${customer} accepted ${quotation} on inquiry ${ref(ctx)} and chose ${ctx.fulfillmentLabel || 'Direct Sales Order'}. It is ready for Sales review and Sales Order creation.`,
+        salesTarget(),
+        [
+          `Customer: ${customer}`,
+          `Inquiry No.: ${ref(ctx)}${ctx.inquiryVersion ? ` (V${ctx.inquiryVersion})` : ''}`,
+          `Quotation: ${quotation}`,
+          `Fulfillment path: ${ctx.fulfillmentLabel || 'Direct Sales Order'}`,
+          ctx.grandTotalLabel ? `Grand total: ${ctx.grandTotalLabel}` : '',
+          'Next step: review and create the Sales Order.',
+        ].filter(Boolean).join('\n')
+      );
+    }
+    case 'SALES_ORDER_CREATED': {
+      const so = ctx.salesOrderNumber || 'the Sales Order';
+      const quotation = ctx.quotationNumber ? `${ctx.quotationNumber}${ctx.quotationVersion ? ` V${ctx.quotationVersion}` : ''}` : '';
+      return build(
+        { kind: 'customer', customerMasterId: ctx.customerMasterId ?? null },
+        `Sales Order ${so} confirmed — ${ref(ctx)}`,
+        `Sales confirmed Sales Order ${so} for your inquiry ${ref(ctx)}. Your order is now released for production planning.`,
+        inquiryPath,
+        [
+          `Sales Order No.: ${so}`,
+          quotation ? `Quotation: ${quotation}` : '',
+          `Inquiry No.: ${ref(ctx)}`,
+          `Customer: ${customer}`,
+          ctx.grandTotalLabel ? `Grand total: ${ctx.grandTotalLabel}` : '',
+          'Status: Confirmed',
+          'Next step: production planning. You can follow the order in the portal.',
+        ].filter(Boolean).join('\n')
+      );
+    }
+    case 'SALES_ORDER_DOCUMENT_APPROVED': {
+      const so = ctx.salesOrderNumber || 'your Sales Order';
+      return build(
+        { kind: 'customer', customerMasterId: ctx.customerMasterId ?? null },
+        `Sales Order ${so} approved — ${ref(ctx)}`,
+        `Sales approved Sales Order ${so} for your inquiry ${ref(ctx)}. The approved Sales Order is attached and available in the portal.`,
+        '/customer/sales-orders',
+        [
+          `Sales Order No.: ${so}`,
+          `Inquiry No.: ${ref(ctx)}`,
+          `Customer: ${customer}`,
+          ctx.grandTotalLabel ? `Grand total: ${ctx.grandTotalLabel}` : '',
+          'Status: Approved',
+          'The Sales Order PDF is attached to this e-mail.',
+        ].filter(Boolean).join('\n')
+      );
+    }
+    case 'CUSTOMER_TO_TO': {
+      const roles = { kind: 'roles', roleCodes: TECHNICAL_OFFICE_ROLE_CODES } as const;
+      if (!ctx.requestNumber) {
+        return build(
+          roles,
+          `New custom cable request: ${ref(ctx)}`,
+          `${customer} requested a custom cable on inquiry ${ref(ctx)}${cableRef(ctx)}. Technical Office review is required.`,
+          technicalOfficeTarget()
+        );
+      }
+      // OneFlow wording (cablereq.js tcr_new): "{TCR}: new cable request from {customer} — {construction}".
+      const construction = (ctx.constructionDescription || '').trim();
+      const headline = `${ctx.requestNumber}: new cable request from ${customer}${construction ? ` — ${construction}` : ''}`;
+      const details = [
+        `Request ref: ${ctx.requestNumber}`,
+        `Inquiry No.: ${ref(ctx)}${ctx.lineNumber ? ` (line ${ctx.lineNumber})` : ''}`,
+        `Customer: ${customer}`,
+        ctx.requesterLabel ? `Requester: ${ctx.requesterLabel}` : '',
+      ].filter(Boolean).join('\n');
+      const specification = ctx.specificationLines?.length ? ['Requested specification:', ...ctx.specificationLines].join('\n') : '';
+      return build(
+        roles,
+        headline,
+        headline,
+        technicalOfficeTarget(),
+        [details, specification, 'Next step: review the design and create the Cable Master.'].filter(Boolean).join('\n\n')
+      );
+    }
+    case 'TO_TO_COSTING': {
+      if (!ctx.requestNumber || !ctx.materialNumber) {
+        return build(
+          { kind: 'roles', roleCodes: COSTING_ROLE_CODES },
+          `Custom cable ready for costing: ${ref(ctx)}`,
+          `Technical Office approved the custom cable${cableRef(ctx)} for inquiry ${ref(ctx)}. Costing is required.`,
+          costingTarget()
+        );
+      }
+      // OneFlow wording (cablereq.js create): staff and the customer each read their own line.
+      const construction = (ctx.constructionDescription || '').trim();
+      const internal = `${ctx.requestNumber} created as material ${ctx.materialNumber} for ${customer}${construction ? ` — ${construction}` : ''}`;
+      const customerLine = `Your cable ${ctx.requestNumber} is created as material ${ctx.materialNumber} — you can calculate it now.`;
+      const plan = build(
+        { kind: 'roles', roleCodes: COSTING_ROLE_CODES },
+        internal,
+        internal,
+        costingTarget(),
+        [`Request ref: ${ctx.requestNumber}`, `Material: ${ctx.materialNumber}`, `Inquiry No.: ${ref(ctx)}`, `Customer: ${customer}`, 'Next step: run the costing and update the offer.'].join('\n')
+      );
+      const customerBody = [
+        customerLine,
+        construction ? `Cable: ${construction}` : '',
+        `Inquiry No.: ${ref(ctx)}`,
+        `Open: ${absolute(inquiryPath, ctx.baseUrl)}`,
+        '— Energya Connect (automatic message)',
+      ].filter(Boolean).join('\n\n');
+      return {
+        ...plan,
+        customerNotice: {
+          customerMasterId: ctx.customerMasterId ?? null,
+          title: customerLine,
+          message: customerLine,
+          emailSubject: customerLine,
+          emailBody: customerBody,
+          link: inquiryPath,
+        },
+      };
+    }
+    case 'CUSTOMER_TO_TO_SALES_OWNER': {
+      const requestRef = ctx.requestNumber || ref(ctx);
+      return build(
+        { kind: 'users', userIds: ctx.salesOwnerUserIds ?? [] },
+        `${requestRef}: ${customer} sent a custom cable request to Technical Office`,
+        `${customer} sent custom cable request ${requestRef} to Technical Office${cableRef(ctx)}. This is for your information; Technical Office owns the next step.`,
+        salesTarget()
+      );
+    }
+    case 'COSTING_TO_COSTING_APPROVAL':
+      return build(
+        { kind: 'roles', roleCodes: ['COSTING_MANAGER'] },
+        `Costing approval required: ${ctx.requestNumber || ref(ctx)}`,
+        `Costing completed the custom cable${cableRef(ctx)} for ${customer} (${ref(ctx)}). Costing manager approval is required before Sales and the customer are notified.`,
+        costingTarget()
+      );
+    case 'COSTING_APPROVAL_RETURNED':
+      return build(
+        { kind: 'roles', roleCodes: COSTING_ROLE_CODES },
+        `Costing returned by Costing manager: ${ctx.requestNumber || ref(ctx)}`,
+        `The Costing manager returned the costing of ${ctx.requestNumber || ref(ctx)}${cableRef(ctx)} for rework.${reason ? ` Reason: ${reason}` : ''}`,
+        costingTarget()
+      );
+    case 'COSTING_TO_SALES':
+      return build(
+        { kind: 'roles', roleCodes: SALES_ROLE_CODES },
+        `Custom cable costed: ${ref(ctx)}`,
+        `Costing completed the custom cable${cableRef(ctx)} for inquiry ${ref(ctx)}. Review and update the offer.`,
+        salesTarget()
+      );
+    case 'SALES_TO_CUSTOMER':
+      return build(
+        { kind: 'customer', customerMasterId: ctx.customerMasterId ?? null },
+        `Your cable and offer are ready: ${ref(ctx)}`,
+        `The cable${cableRef(ctx)} on inquiry ${ref(ctx)} is ready and your updated offer is available.`,
+        inquiryPath
+      );
+    case 'TO_REJECTED':
+      return build(
+        { kind: 'customer', customerMasterId: ctx.customerMasterId ?? null },
+        `Custom cable request could not be accepted: ${ref(ctx)}`,
+        `Technical Office could not accept the custom cable${cableRef(ctx)} on inquiry ${ref(ctx)}.${reason ? ` Reason: ${reason}` : ''}`,
+        inquiryPath
+      );
+    case 'TO_ASSIGNED_TO_ENGINEER': {
+      const requestRef = ctx.requestNumber || ref(ctx);
+      return build(
+        { kind: 'users', userIds: ctx.engineerUserId ? [ctx.engineerUserId] : [] },
+        `${requestRef} assigned to you`,
+        `The Tech Lead assigned custom cable request ${requestRef} from ${customer}${cableRef(ctx)} to you.`,
+        technicalOfficeTarget()
+      );
+    }
+    case 'TO_SUBMITTED_FOR_APPROVAL': {
+      const requestRef = ctx.requestNumber || ref(ctx);
+      return build(
+        { kind: 'roles', roleCodes: ['TECHNICAL_OFFICE_MANAGER'] },
+        `Cable awaiting approval: ${requestRef}`,
+        `A Technical Engineer submitted the custom cable${cableRef(ctx)} of ${requestRef} for ${customer}. Tech Lead approval is required before Costing.`,
+        technicalOfficeTarget()
+      );
+    }
+    case 'TO_RETURNED_TO_ENGINEER': {
+      const requestRef = ctx.requestNumber || ref(ctx);
+      return build(
+        { kind: 'users', userIds: ctx.engineerUserId ? [ctx.engineerUserId] : [] },
+        `${requestRef} returned to you by the Tech Lead`,
+        `The Tech Lead returned the custom cable${cableRef(ctx)} of ${requestRef} for rework.${reason ? ` Reason: ${reason}` : ''}`,
+        technicalOfficeTarget()
+      );
+    }
+    case 'VIP_AUTO_COSTED_TO_SALES': {
+      const requestRef = ctx.requestNumber || ref(ctx);
+      return build(
+        { kind: 'roles', roleCodes: ['SALES_MANAGER'] },
+        `VIP request costed automatically: ${requestRef}`,
+        `The VIP custom cable${cableRef(ctx)} of ${requestRef} for ${customer} (${ref(ctx)}) was costed automatically after Tech Lead approval. Review and update the offer.`,
+        salesTarget()
+      );
+    }
+    case 'VIP_AUTO_COST_FALLBACK': {
+      const requestRef = ctx.requestNumber || ref(ctx);
+      const why = reason ? ` Reason: ${reason}` : '';
+      if (ctx.recipientGroup === 'tech_lead') {
+        return build(
+          { kind: 'roles', roleCodes: ['TECHNICAL_OFFICE_MANAGER'] },
+          `VIP auto-costing blocked: ${requestRef}`,
+          `Automatic costing of the approved VIP cable${cableRef(ctx)} of ${requestRef} could not complete and it was sent to the Costing queue.${why}`,
+          technicalOfficeTarget()
+        );
+      }
+      return build(
+        { kind: 'roles', roleCodes: COSTING_ROLE_CODES },
+        `VIP auto-costing blocked, manual costing required: ${requestRef}`,
+        `Automatic costing of the VIP custom cable${cableRef(ctx)} of ${requestRef} for ${customer} (${ref(ctx)}) could not complete. Run costing manually.${why}`,
+        costingTarget()
+      );
+    }
+    case 'COSTING_RETURNED_TO_TO':
+      return build(
+        { kind: 'roles', roleCodes: TECHNICAL_OFFICE_ROLE_CODES },
+        `Custom cable returned from Costing: ${ref(ctx)}`,
+        `Costing returned the custom cable${cableRef(ctx)} on inquiry ${ref(ctx)} to Technical Office.${reason ? ` Reason: ${reason}` : ''}`,
+        technicalOfficeTarget()
+      );
+    case 'CUSTOMER_TCR_MESSAGE': {
+      const requestRef = ctx.requestNumber || 'a custom cable request';
+      const holder = ctx.holderDepartment ?? 'TECHNICAL_OFFICE';
+      const target = holder === 'COSTING' ? costingTarget() : holder === 'SALES' ? salesTarget() : technicalOfficeTarget();
+      const leaders = [...new Set(ctx.leaderUserIds ?? [])];
+      const audience: NotificationAudience =
+        leaders.length > 0
+          ? { kind: 'users', userIds: leaders }
+          : { kind: 'roles', roleCodes: ctx.leaderRoleCodes?.length ? ctx.leaderRoleCodes : TECHNICAL_OFFICE_ROLE_CODES };
+      const preview = (ctx.messagePreview || '').trim();
+      return build(
+        audience,
+        `Customer message on ${requestRef}`,
+        `${customer} wrote on custom cable request ${requestRef} (inquiry ${ref(ctx)})${preview ? `: "${preview}"` : '.'}`,
+        target
+      );
+    }
+    case 'STAFF_TCR_REPLY': {
+      const requestRef = ctx.requestNumber || 'your custom cable request';
+      const preview = (ctx.messagePreview || '').trim();
+      return build(
+        { kind: 'customer', customerMasterId: ctx.customerMasterId ?? null },
+        `New reply on ${requestRef}`,
+        `Energya replied on ${requestRef} (inquiry ${ref(ctx)})${preview ? `: "${preview}"` : '.'}`,
+        {
+          path: requestId ? `/customer/cable-requests?request=${encodeURIComponent(requestId)}` : '/customer/cable-requests',
+          entityType: 'TechnicalOfficeRequest',
+          entityId: requestId || null,
+        }
+      );
+    }
+    case 'SALES_ASSIGNED':
+      return build(
+        { kind: 'users', userIds: [...new Set(ctx.recipientUserIds ?? [])] },
+        `Sales request assigned to you: ${ref(ctx)}`,
+        `Inquiry ${ref(ctx)} for ${customer} was assigned to you in the Sales workbench.`,
+        salesTarget()
+      );
+    case 'SALES_RELEASED':
+      return build(
+        { kind: 'roles', roleCodes: ['SALES_MANAGER'] },
+        `Sales request released: ${ref(ctx)}`,
+        `Inquiry ${ref(ctx)} for ${customer} was released back to the Sales pool.`,
+        salesTarget()
+      );
+    case 'SALES_RETURNED_TO_COSTING':
+      return build(
+        { kind: 'roles', roleCodes: ['COSTING_MANAGER'] },
+        `Returned from Sales: ${ref(ctx)}`,
+        `Sales returned inquiry ${ref(ctx)} for ${customer} to Costing.${reason ? ` Reason: ${reason}` : ''}`,
+        costingTarget()
+      );
+    case 'SALES_RETURNED_TO_TO':
+      return build(
+        { kind: 'roles', roleCodes: ['TECHNICAL_OFFICE_MANAGER'] },
+        `Returned from Sales: ${ref(ctx)}`,
+        `Sales returned the custom cable${cableRef(ctx)} on inquiry ${ref(ctx)} to Technical Office.${reason ? ` Reason: ${reason}` : ''}`,
+        technicalOfficeTarget()
+      );
+    case 'SALES_WON':
+    case 'SALES_LOST': {
+      const won = event === 'SALES_WON';
+      return build(
+        { kind: 'roles', roleCodes: ['SALES_MANAGER', 'TECHNICAL_OFFICE_MANAGER', 'COSTING_MANAGER'] },
+        `Inquiry ${won ? 'won' : 'lost'}: ${ref(ctx)}`,
+        `Sales marked inquiry ${ref(ctx)} for ${customer} as ${won ? 'won' : 'lost'}.${reason ? ` Reason: ${reason}` : ''}`,
+        salesTarget()
+      );
+    }
+    default: {
+      const never: never = event;
+      throw new Error(`Unknown workflow notification event ${String(never)}`);
+    }
+  }
+}
+
+/** Distinct, trimmed, plausibly valid email addresses (invalid ones are dropped, never thrown on). */
+export function distinctEmailAddresses(addresses: Array<string | null | undefined>): string[] {
+  const seen = new Set<string>();
+  for (const raw of addresses) {
+    const value = (raw || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) continue;
+    seen.add(value.toLowerCase());
+  }
+  return [...seen];
+}

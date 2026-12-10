@@ -1,0 +1,376 @@
+@import "tailwindcss";
+
+/* ──────────────────────────────────────────────────────────────────────────
+   Energya Quotation · Energya Business Platform design system (rc4).
+   Source: the "Energya Quotation — SaaS Redesign" canvas (tokens in docs/design/ENERGYA_QUOTATION_TOKENS.md).
+   Electric Blue #0050a2 primary, deep navy #002f60 navigation, signal orange #f05335 accent,
+   square corners, 1px #ccdcec borders, flat surfaces, Segoe UI.
+   Existing utility class names are kept; only their values change, so every screen
+   picks up the system without changing behaviour.
+   ────────────────────────────────────────────────────────────────────────── */
+:root {
+  --brand-primary: #0050a2;
+  --brand-deep: #003d7c;
+  --brand-navy: #002f60;
+  --brand-accent: #f05335;
+  --brand-accent-dark: #c93a20;
+  --brand-surface: #f4f7fb;
+  --brand-line: #ccdcec;
+  --brand-line-strong: #99b9da;
+  --brand-muted: #3373b5;
+  --brand-tint: #eef4fa;
+}
+
+@theme {
+  --font-sans: "Segoe UI", "Segoe UI Web", Arial, system-ui, sans-serif;
+  --font-display: "Segoe UI", "Segoe UI Web", Arial, system-ui, sans-serif;
+  --font-weight-extrabold: 700;
+  --font-weight-black: 700;
+
+  /* Electric Blue — primary */
+  --color-brand-50: #eef4fa;
+  --color-brand-100: #dce8f4;
+  --color-brand-200: #ccdcec;
+  --color-brand-300: #99b9da;
+  --color-brand-400: #3373b5;
+  --color-brand-500: #0050a2;
+  --color-brand-600: #00488f;
+  --color-brand-700: #003d7c;
+  --color-brand-800: #00366e;
+  --color-brand-900: #002f60;
+
+  /* Signal orange — accent (active marker, primary call to action on blue) */
+  --color-accent-50: #fef1ee;
+  --color-accent-100: #fde0da;
+  --color-accent-200: #fac1b5;
+  --color-accent-300: #f69380;
+  --color-accent-400: #f37058;
+  --color-accent-500: #f05335;
+  --color-accent-600: #d8452a;
+  --color-accent-700: #c93a20;
+  --color-accent-800: #9e2e19;
+  --color-accent-900: #732212;
+
+  /* Blue families map onto the brand scale so no screen keeps a second blue */
+  --color-blue-50: #eef4fa;
+  --color-blue-100: #dce8f4;
+  --color-blue-200: #ccdcec;
+  --color-blue-300: #99b9da;
+  --color-blue-400: #3373b5;
+  --color-blue-500: #0050a2;
+  --color-blue-600: #00488f;
+  --color-blue-700: #003d7c;
+  --color-blue-800: #00366e;
+  --color-blue-900: #002f60;
+  --color-blue-950: #00203f;
+  --color-sky-50: #eef4fa;
+  --color-sky-100: #dce8f4;
+  --color-sky-200: #ccdcec;
+  --color-sky-300: #99b9da;
+  --color-sky-400: #3373b5;
+  --color-sky-500: #0050a2;
+  --color-sky-600: #00488f;
+  --color-sky-700: #003d7c;
+  --color-sky-800: #00366e;
+  --color-sky-900: #002f60;
+  --color-sky-950: #00203f;
+  --color-indigo-50: #eef4fa;
+  --color-indigo-100: #dce8f4;
+  --color-indigo-200: #ccdcec;
+  --color-indigo-300: #99b9da;
+  --color-indigo-400: #3373b5;
+  --color-indigo-500: #0050a2;
+  --color-indigo-600: #00488f;
+  --color-indigo-700: #003d7c;
+  --color-indigo-800: #00366e;
+  --color-indigo-900: #002f60;
+  --color-indigo-950: #00203f;
+
+  /* Neutrals: cool blue-grey surfaces and lines from the redesign */
+  --color-slate-50: #f4f7fb;
+  --color-slate-100: #eef4fa;
+  --color-slate-200: #ccdcec;
+  --color-slate-300: #99b9da;
+  --color-slate-400: #6c8db0;
+  --color-slate-500: #3373b5;
+  --color-slate-600: #2b5a8a;
+  --color-slate-700: #003d7c;
+  --color-slate-800: #002f60;
+  --color-slate-900: #0b1a2b;
+  --color-slate-950: #06101c;
+  --color-gray-50: #f4f7fb;
+  --color-gray-100: #eef4fa;
+  --color-gray-200: #ccdcec;
+  --color-gray-300: #99b9da;
+  --color-gray-400: #6c8db0;
+  --color-gray-500: #3373b5;
+  --color-gray-600: #2b5a8a;
+  --color-gray-700: #003d7c;
+  --color-gray-800: #002f60;
+  --color-gray-900: #0b1a2b;
+  --color-gray-950: #06101c;
+
+  --color-brand-surface: #f4f7fb;
+  --color-energya-navy: #0050a2;
+  --color-energya-navy-deep: #002f60;
+  --color-energya-coral: #f05335;
+  --color-energya-red: #f05335;
+
+  --color-success-50: #e6f4ea;
+  --color-success-100: #c6e6c6;
+  --color-success-500: #1e8e3e;
+  --color-success-600: #14742f;
+  --color-success-700: #0f5a24;
+  --color-warning-50: #fffbeb;
+  --color-warning-100: #fef3c7;
+  --color-warning-500: #d97706;
+  --color-warning-600: #b45309;
+  --color-warning-700: #92400e;
+  --color-error-50: #fef2f2;
+  --color-error-100: #fee2e2;
+  --color-error-500: #dc2626;
+  --color-error-600: #b91c1c;
+  --color-error-700: #991b1b;
+  --color-info-50: #eef4fa;
+  --color-info-100: #dce8f4;
+  --color-info-500: #0050a2;
+  --color-info-600: #00488f;
+  --color-info-700: #003d7c;
+
+  --color-surface-page: #f4f7fb;
+  --color-surface-muted: #eef4fa;
+  --color-surface-subtle: #f4f7fb;
+  --color-copper-500: #b45309;
+  --color-aluminium-500: #0284c7;
+
+  /* Square corners everywhere (rounded-full stays for avatars and status dots) */
+  --radius-xs: 0px;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-2xl: 0px;
+  --radius-3xl: 0px;
+  --radius-4xl: 0px;
+
+  /* Flat surfaces: borders carry the structure; only overlays keep a shadow */
+  --shadow-2xs: none;
+  --shadow-xs: none;
+  --shadow-sm: none;
+  --shadow: none;
+  --shadow-md: none;
+  --shadow-lg: 0 1px 0 rgba(0, 47, 96, 0.06);
+  --shadow-xl: 0 12px 32px rgba(0, 47, 96, 0.18);
+  --shadow-2xl: 0 16px 40px rgba(0, 47, 96, 0.22);
+  --shadow-card: none;
+  --shadow-raised: 0 1px 0 rgba(0, 47, 96, 0.06);
+  --shadow-overlay: 0 12px 32px rgba(0, 47, 96, 0.18);
+
+  --color-border-subtle: #ccdcec;
+  --color-border-default: #ccdcec;
+  --color-border-strong: #99b9da;
+}
+
+html {
+  font-size: 16px;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  background: #f4f7fb;
+  color: #000000;
+  font-family: "Segoe UI", "Segoe UI Web", Arial, system-ui, sans-serif;
+}
+
+body {
+  overflow-x: hidden;
+  max-width: 100vw;
+  -webkit-font-smoothing: antialiased;
+}
+
+.customer-portal {
+  font-family: "Segoe UI", "Segoe UI Web", Arial, system-ui, sans-serif;
+  background: var(--brand-surface);
+  color: #000000;
+  font-size: 16px;
+}
+
+.customer-portal .customer-home-card {
+  background: #ffffff;
+  border: 1px solid var(--brand-line);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.customer-portal .epc-card {
+  background: #ffffff;
+  border: 1px solid var(--brand-line);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.customer-portal .epc-link {
+  color: var(--brand-primary);
+}
+
+.customer-portal .epc-btn-primary {
+  background: var(--brand-primary);
+  color: #ffffff;
+  border-radius: 0;
+}
+
+.customer-portal .epc-btn-primary:hover {
+  background: var(--brand-deep);
+}
+
+@layer utilities {
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #eef4fa;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #99b9da;
+  border-radius: 0;
+}
+
+.login-pylon-bg {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 180' fill='none' stroke='%23dbe3ee' stroke-width='1.2'%3E%3Cpath d='M40 170 L80 40 L120 170 M80 40 L200 40 M160 170 L200 40 L240 170 M280 170 L340 20 L400 170 M340 20 L520 20 M480 170 L520 20 L560 170'/%3E%3Cpath d='M0 55 L1200 55 M0 70 L1200 70'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: bottom center;
+  background-size: 100% 140px;
+}
+
+/* ── Energya Quotation component classes (redesign) ───────────────────────── */
+@layer components {
+  /* Section title inside a card: "RECENT INQUIRIES" */
+  .eq-h2 {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.3;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    font-weight: 700;
+    color: #0050a2;
+  }
+  /* Page title: "PRODUCT CATALOG" */
+  .eq-h1 {
+    margin: 0;
+    font-size: 30px;
+    line-height: 1.2;
+    font-weight: 400;
+    text-transform: uppercase;
+    color: #0050a2;
+  }
+  .eq-card {
+    background: #ffffff;
+    border: 1px solid #ccdcec;
+  }
+  .eq-muted {
+    color: #3373b5;
+    font-size: 12px;
+  }
+  .eq-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 10px 16px;
+    border: 1px solid #0050a2;
+    background: #0050a2;
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .eq-btn:hover { background: #3373b5; border-color: #3373b5; }
+  .eq-btn2 {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 10px 16px;
+    border: 1px solid #0050a2;
+    background: #ffffff;
+    color: #0050a2;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .eq-btn2:hover { background: #eef4fa; }
+  .eq-btn3 {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 10px 16px;
+    border: 1px solid #f05335;
+    background: #f05335;
+    color: #000000;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .eq-btn3:hover { background: #f37058; }
+  .eq-btn:disabled, .eq-btn2:disabled, .eq-btn3:disabled { opacity: 0.55; cursor: not-allowed; }
+  .eq-chip {
+    display: inline-block;
+    padding: 3px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .eq-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .eq-table th {
+    background: #eef4fa;
+    color: #003d7c;
+    text-align: left;
+    padding: 9px 10px;
+    font-weight: 600;
+    font-size: 12px;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+  }
+  .eq-table td { padding: 9px 10px; border-top: 1px solid #ccdcec; vertical-align: top; }
+  .eq-input {
+    font-size: 14px;
+    border: 1px solid #99b9da;
+    padding: 8px 10px;
+    background: #ffffff;
+    color: #000000;
+    min-width: 0;
+  }
+  .eq-input:focus { outline: 2px solid #0050a2; outline-offset: -1px; }
+  .eq-label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #003d7c; }
+  .eq-tabs a, .eq-tabs button {
+    padding: 12px 14px;
+    font-size: 14px;
+    color: #000000;
+    border-bottom: 3px solid transparent;
+    white-space: nowrap;
+    background: none;
+  }
+  .eq-tabs [aria-selected="true"], .eq-tabs [aria-current="page"], .eq-tabs .is-on {
+    color: #0050a2;
+    font-weight: 700;
+    border-bottom-color: #f05335;
+  }
+}

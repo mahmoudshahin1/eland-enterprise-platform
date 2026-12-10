@@ -1,0 +1,319 @@
+import { Prisma } from '@prisma/client';
+import { getPrisma } from './db';
+import {
+  allocateNextCostingDocumentCode,
+  COSTING_FORMULA_SEQUENCE_PREFIX,
+  COSTING_FX_SEQUENCE_PREFIX,
+  COSTING_SCRAP_SEQUENCE_PREFIX,
+} from './costingDocumentSequence';
+import { appendServerAudit } from './serverAudit';
+import type { RequestActor } from './auth';
+import {
+  isVipInquirySequenceCode,
+  VIP_INQUIRY_NUMBER_FORMAT,
+  VIP_INQUIRY_NUMBER_PREFIX,
+  vipInquiryCalendarDate,
+  vipInquiryPeriod,
+} from '../domain/vipInquiryNumber';
+
+export const COSTING_WRAPPED_PREFIXES = new Set([
+  COSTING_SCRAP_SEQUENCE_PREFIX,
+  COSTING_FORMULA_SEQUENCE_PREFIX,
+  COSTING_FX_SEQUENCE_PREFIX,
+]);
+
+function requirePrisma() {
+  const prisma = getPrisma();
+  if (!prisma) throw new Error('PostgreSQL is not configured or not reachable.');
+  return prisma;
+}
+
+export function formatSequenceValue(
+  format: string,
+  prefix: string,
+  serial: number,
+  now = new Date()
+): string {
+  const yyyy = String(now.getFullYear());
+  const yy = yyyy.slice(-2);
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  return format
+    .replace(/\{PREFIX\}/gi, prefix)
+    .replace(/\{YYYY\}/g, yyyy)
+    .replace(/\{YY\}/g, yy)
+    .replace(/\{MM\}/g, mm)
+    .replace(/\{(#+)\}/g, (_m, hashes: string) => String(serial).padStart(hashes.length, '0'));
+}
+
+export const SEQUENCE_COLLISION_STEP_CAP = 10_000;
+
+/**
+ * Returns the first formatted serial that `isTaken` says is free, starting at nextSerial.
+ * Stops after SEQUENCE_COLLISION_STEP_CAP checks so a full table cannot hang allocation.
+ */
+export async function resolveUniqueSequenceValue(
+  seq: { format: string; prefix: string; nextSerial: number },
+  isTaken: (candidate: string) => Promise<boolean>,
+  now = new Date()
+): Promise<{ value: string; serial: number }> {
+  let serial = seq.nextSerial;
+  for (let steps = 0; steps < SEQUENCE_COLLISION_STEP_CAP; steps += 1) {
+    const value = formatSequenceValue(seq.format, seq.prefix, serial, now);
+    if (!(await isTaken(value))) return { value, serial };
+    serial += 1;
+  }
+  throw new Error(
+    `Number sequence could not find a free value after ${SEQUENCE_COLLISION_STEP_CAP} steps starting at ${seq.nextSerial}.`
+  );
+}
+
+async function sequenceValueIsTaken(
+  tx: Prisma.TransactionClient,
+  key: string,
+  candidate: string
+): Promise<boolean> {
+  if (isVipInquirySequenceCode(key)) {
+    const found = await tx.commercialInquiry.findFirst({
+      where: { inquiryNumber: candidate },
+      select: { id: true },
+    });
+    return Boolean(found);
+  }
+  switch (key) {
+    case 'QUO_COMMERCIAL': {
+      const found = await tx.commercialQuotation.findFirst({
+        where: { quotationNumber: candidate },
+        select: { id: true },
+      });
+      return Boolean(found);
+    }
+    case 'INQ_COMMERCIAL':
+    case 'INQ_PORTAL': {
+      const found = await tx.commercialInquiry.findFirst({
+        where: { inquiryNumber: candidate },
+        select: { id: true },
+      });
+      return Boolean(found);
+    }
+    case 'CONTAINER_STUDY': {
+      const found = await tx.containerStudy.findFirst({
+        where: { studyNumber: candidate },
+        select: { id: true },
+      });
+      return Boolean(found);
+    }
+    case 'SALES_ORDER':
+    case 'SO_PORTAL': {
+      const found = await tx.epcSalesOrder.findFirst({
+        where: { salesOrderNumber: candidate },
+        select: { id: true },
+      });
+      return Boolean(found);
+    }
+    case 'TCR': {
+      const found = await tx.technicalOfficeRequest.findFirst({
+        where: { requestNumber: candidate },
+        select: { id: true },
+      });
+      return Boolean(found);
+    }
+    case 'CUSTOMER_SERVICE_CASE': {
+      const found = await tx.customerServiceCase.findFirst({
+        where: { caseNumber: candidate },
+        select: { id: true },
+      });
+      return Boolean(found);
+    }
+    default:
+      return false;
+  }
+}
+
+export async function listNumberSequences(filter?: { moduleId?: string; active?: boolean }) {
+  const prisma = requirePrisma();
+  return prisma.numberSequence.findMany({
+    where: {
+      ...(filter?.moduleId ? { moduleId: filter.moduleId } : {}),
+      ...(filter?.active != null ? { active: filter.active } : {}),
+    },
+    orderBy: [{ moduleId: 'asc' }, { code: 'asc' }],
+  });
+}
+
+export async function upsertNumberSequence(
+  input: {
+    code: string;
+    name: string;
+    prefix: string;
+    format?: string;
+    nextSerial?: number;
+    active?: boolean;
+    scopeType?: string;
+    scopeValue?: string | null;
+    moduleId?: string | null;
+    description?: string | null;
+  },
+  actor?: RequestActor
+) {
+  const prisma = requirePrisma();
+  const code = input.code.trim().toUpperCase();
+  const prefix = input.prefix.trim().toUpperCase();
+  if (COSTING_WRAPPED_PREFIXES.has(prefix)) {
+    throw new Error(
+      `Prefix ${prefix} is owned by CostingDocumentSequence. Use allocate with costing codes SC/FM/FX wrappers.`
+    );
+  }
+  const row = await prisma.numberSequence.upsert({
+    where: { code },
+    create: {
+      code,
+      name: input.name.trim(),
+      prefix,
+      format: input.format || '{PREFIX}{YY}-{#####}',
+      nextSerial: input.nextSerial ?? 1,
+      active: input.active ?? true,
+      scopeType: input.scopeType || 'GLOBAL',
+      scopeValue: input.scopeValue ?? null,
+      moduleId: input.moduleId ?? null,
+      description: input.description ?? null,
+      createdBy: actor?.id || actor?.email || null,
+      updatedBy: actor?.id || actor?.email || null,
+    },
+    update: {
+      name: input.name.trim(),
+      prefix,
+      format: input.format || '{PREFIX}{YY}-{#####}',
+      ...(input.nextSerial != null ? { nextSerial: input.nextSerial } : {}),
+      ...(input.active != null ? { active: input.active } : {}),
+      scopeType: input.scopeType || 'GLOBAL',
+      scopeValue: input.scopeValue ?? null,
+      moduleId: input.moduleId ?? null,
+      description: input.description ?? null,
+      updatedBy: actor?.id || actor?.email || null,
+    },
+  });
+  await appendServerAudit({
+    actorId: actor?.id,
+    actorName: actor?.name || actor?.email,
+    entity: 'NumberSequence',
+    entityId: row.code,
+    action: 'UPSERT',
+    newValue: { code: row.code, prefix: row.prefix, nextSerial: row.nextSerial, active: row.active },
+    message: `Number sequence ${row.code} upserted`,
+  });
+  return row;
+}
+
+/**
+ * Concurrency-safe allocate.
+ * - Costing SC/FM/FX: delegates to CostingDocumentSequence (no dual cursor).
+ * - Other codes: transactional increment on NumberSequence.
+ */
+export async function allocateNextNumber(
+  codeOrPrefix: string,
+  actor?: RequestActor,
+  now = new Date()
+): Promise<{ value: string; code: string; serial: number; source: 'PLATFORM' | 'COSTING' }> {
+  const key = codeOrPrefix.trim().toUpperCase();
+
+  if (COSTING_WRAPPED_PREFIXES.has(key)) {
+    const value = await allocateNextCostingDocumentCode(key, now);
+    await appendServerAudit({
+      actorId: actor?.id,
+      actorName: actor?.name || actor?.email,
+      entity: 'NumberSequence',
+      entityId: `COSTING:${key}`,
+      action: 'ALLOCATE',
+      newValue: { value, source: 'COSTING' },
+      message: `Allocated costing sequence ${value}`,
+    });
+    const serial = Number(value.split('-').pop() || 0);
+    return { value, code: `COSTING_${key}`, serial, source: 'COSTING' };
+  }
+
+  const prisma = requirePrisma();
+  const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    const locked = await tx.$queryRaw<
+      Array<{ code: string; prefix: string; format: string; nextSerial: number; active: boolean }>
+    >`
+      SELECT code, prefix, format, "nextSerial", active
+      FROM "NumberSequence"
+      WHERE code = ${key}
+      FOR UPDATE
+    `;
+    const seq = locked[0];
+    if (!seq) {
+      throw new Error(`Number sequence '${key}' not found.`);
+    }
+    if (!seq.active) {
+      throw new Error(`Number sequence '${key}' is inactive.`);
+    }
+    const resolved = await resolveUniqueSequenceValue(
+      { format: seq.format, prefix: seq.prefix, nextSerial: Number(seq.nextSerial) },
+      (candidate) => sequenceValueIsTaken(tx, key, candidate),
+      now
+    );
+    await tx.numberSequence.update({
+      where: { code: key },
+      data: { nextSerial: resolved.serial + 1 },
+    });
+    return { value: resolved.value, code: seq.code, serial: resolved.serial, source: 'PLATFORM' as const };
+  });
+
+  await appendServerAudit({
+    actorId: actor?.id,
+    actorName: actor?.name || actor?.email,
+    entity: 'NumberSequence',
+    entityId: result.code,
+    action: 'ALLOCATE',
+    newValue: { value: result.value, serial: result.serial, source: 'PLATFORM' },
+    message: `Allocated ${result.value}`,
+  });
+
+  return result;
+}
+
+/**
+ * VIP Fast Track inquiry number: INQ-YY-MM-000001 (serial restarts every month).
+ *
+ * Uniqueness / concurrency:
+ *  1. One NumberSequence row per month (INQ_VIP_YYMM), created on first use (P2002-safe).
+ *  2. allocateNextNumber locks that row with SELECT ... FOR UPDATE inside a transaction,
+ *     so concurrent creates are serialised and never read the same serial.
+ *  3. Every candidate is checked against CommercialInquiry.inquiryNumber (skips taken values).
+ *  4. CommercialInquiry.inquiryNumber is @unique in the database as the last guard.
+ *
+ * Throws on failure — VIP never falls back to a random or differently formatted number.
+ */
+export async function allocateVipInquiryNumber(
+  actor?: RequestActor,
+  now: Date = new Date()
+): Promise<string> {
+  const prisma = requirePrisma();
+  const { yy, mm, sequenceCode } = vipInquiryPeriod(now);
+  const existing = await prisma.numberSequence.findUnique({ where: { code: sequenceCode } });
+  if (!existing) {
+    try {
+      await prisma.numberSequence.create({
+        data: {
+          code: sequenceCode,
+          name: `VIP inquiry 20${yy}-${mm}`,
+          prefix: VIP_INQUIRY_NUMBER_PREFIX,
+          format: VIP_INQUIRY_NUMBER_FORMAT,
+          nextSerial: 1,
+          active: true,
+          scopeType: 'MONTH',
+          scopeValue: `20${yy}-${mm}`,
+          description: 'VIP Fast Track inquiry numbers INQ-YY-MM-000001. One row per month; serial restarts monthly.',
+          createdBy: actor?.id || actor?.email || null,
+        },
+      });
+    } catch (err) {
+      // Another request created this month's row first — that is fine.
+      const known = err as { code?: string };
+      if (known.code !== 'P2002') throw err;
+    }
+  }
+  // Format with the Cairo calendar month so text and row code always match.
+  return (await allocateNextNumber(sequenceCode, actor, vipInquiryCalendarDate(now))).value;
+}

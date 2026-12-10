@@ -1,0 +1,102 @@
+/** Read models of the Sales workbench (internal projection only; customers never reach these endpoints). */
+
+import { getInquiryProcessCode } from '../domain/inquiryProcessCommands';
+import { deriveSalesState, salesActionsFor, type SalesActionFlags, type SalesActor, type SalesWorkbenchState } from '../domain/salesWorkbench';
+import type { SalesInquiryRow } from './salesWorkbenchRepository';
+
+export interface SalesRequestRow {
+  id: string;
+  inquiryNumber: string;
+  customerName: string;
+  vip: boolean;
+  tcrNumbers: string[];
+  /** Cable codes and descriptions of the lines, for search and the cable column. */
+  cableSummary: string;
+  cableCodes: string[];
+  lineCount: number;
+  value: number | null;
+  currency: string | null;
+  assigneeUserId: string | null;
+  assigneeName: string | null;
+  state: SalesWorkbenchState;
+  hasTechnicalOfficeLines: boolean;
+  /** When the inquiry reached Sales (falls back to the last update for older data). */
+  receivedAt: string;
+  updatedAt: string;
+  actions: SalesActionFlags;
+}
+
+const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
+
+export function latestQuotation(row: SalesInquiryRow) {
+  return row.quotations[0] ?? null;
+}
+
+export function isVipInquiry(row: SalesInquiryRow): boolean {
+  return (
+    row.technicalOfficeRequests.some((t) => t.processCode === 'VIP_FAST_TRACK') ||
+    getInquiryProcessCode({ commercialMetadata: row.commercialMetadata }) === 'VIP_FAST_TRACK'
+  );
+}
+
+export function stateOf(row: SalesInquiryRow): SalesWorkbenchState {
+  return deriveSalesState({
+    salesOutcome: row.salesOutcome,
+    assigneeUserId: row.salesAssigneeUserId,
+    quotationStatus: latestQuotation(row)?.status ?? null,
+  });
+}
+
+export function toSalesRequestRow(row: SalesInquiryRow, names: Map<string, string>, actor: SalesActor): SalesRequestRow {
+  const quotation = latestQuotation(row);
+  const state = stateOf(row);
+  const hasTcr = row.technicalOfficeRequests.length > 0;
+  const first = row.lines[0];
+  return {
+    id: row.id,
+    inquiryNumber: row.inquiryNumber,
+    customerName: row.customerName,
+    vip: isVipInquiry(row),
+    tcrNumbers: row.technicalOfficeRequests.map((t) => t.requestNumber),
+    cableSummary: first ? `${first.cableDescription}${row.lines.length > 1 ? ` (+${row.lines.length - 1} more)` : ''}` : '',
+    cableCodes: row.lines.map((l) => l.materialNumber).filter((m): m is string => Boolean(m)),
+    lineCount: row.lines.length,
+    value: quotation?.sellingPrice != null ? Number(quotation.sellingPrice) : null,
+    currency: quotation?.currency ?? row.currency ?? null,
+    assigneeUserId: row.salesAssigneeUserId,
+    assigneeName: row.salesAssigneeUserId ? names.get(row.salesAssigneeUserId) ?? null : null,
+    state,
+    hasTechnicalOfficeLines: hasTcr,
+    receivedAt: (row.salesReceivedAt ?? row.updatedAt).toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    actions: salesActionsFor(state, row.salesAssigneeUserId, actor, hasTcr),
+  };
+}
+
+export function inquiryHeader(row: SalesInquiryRow) {
+  return {
+    id: row.id,
+    inquiryNumber: row.inquiryNumber,
+    status: row.status,
+    customerName: row.customerName,
+    contactPerson: row.contactPerson,
+    currency: row.currency,
+    incoterms: row.incoterms,
+    paymentTerms: row.paymentTerms,
+    deliveryTerms: row.deliveryTerms,
+    projectName: row.projectName,
+    requestedDeliveryDate: iso(row.requestedDeliveryDate),
+    notes: row.notes,
+    outcome: row.salesOutcome,
+    outcomeReason: row.salesOutcomeReason,
+    quotation: latestQuotation(row)
+      ? {
+          id: latestQuotation(row)!.id,
+          quotationNumber: latestQuotation(row)!.quotationNumber,
+          versionNo: latestQuotation(row)!.versionNo,
+          status: latestQuotation(row)!.status,
+          issuedAt: iso(latestQuotation(row)!.issuedAt),
+        }
+      : null,
+  };
+}

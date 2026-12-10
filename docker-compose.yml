@@ -1,0 +1,56 @@
+# Self-contained demo stack: app + local Postgres.
+# Runtime secrets come from .env (env_file). Never bake .env into the image.
+services:
+  db:
+    image: postgres:18
+    container_name: eland-demo-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-eland}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-eland_demo}
+    volumes:
+      - eland_pgdata:/var/lib/postgresql
+    # Port is intentionally not published by default (app reaches db on the compose network).
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  app:
+    build: .
+    container_name: eland-demo-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: ${PORT:-3847}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-eland}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-eland_demo}?schema=public&sslmode=disable
+      DATABASE_URL_UNPOOLED: postgresql://${POSTGRES_USER:-eland}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-eland_demo}?schema=public&sslmode=disable
+      # Demo dump is the data source — do not reseed personas on container start.
+      ALLOW_DEMO_USERS: "false"
+      DEMO_SEED: "false"
+    ports:
+      - "${PORT:-3847}:${PORT:-3847}"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:'+(process.env.PORT||3847)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 40s
+
+volumes:
+  eland_pgdata:
