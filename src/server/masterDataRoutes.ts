@@ -50,7 +50,13 @@ import {
   listCableMasterAttachments,
   upsertCableMasterAttachment,
 } from './attachmentRepository';
-import { commitKind, memoryImportStores, previewKind } from '../services/importPipelineService';
+import {
+  commitKind,
+  memoryImportStores,
+  previewKind,
+  resolveWorkbookImportRows,
+  workbookFromArrayBuffer,
+} from '../services/importPipelineService';
 import { CableBomRawMaterial, MasterImportKind } from '../types';
 import {
   BOM_CONFLICT_CLASSIFICATIONS,
@@ -1658,13 +1664,32 @@ async function runImport(req: {
     kind?: MasterImportKind;
     rows?: Record<string, unknown>[];
     sourceFile?: string;
+    workbookBase64?: string;
+    sheetName?: string;
   };
   headers: { authorization?: string };
 }, persist: boolean) {
-  const kind = req.body.kind;
-  const rows = req.body.rows;
+  let kind = req.body.kind;
+  let rows = req.body.rows;
+  if ((!Array.isArray(rows) || !kind) && typeof req.body.workbookBase64 === 'string') {
+    const encoded = req.body.workbookBase64.replace(/^data:.*?;base64,/, '').trim();
+    const workbookBytes = Buffer.from(encoded, 'base64');
+    if (!encoded || workbookBytes.length === 0 || workbookBytes.length > 8 * 1024 * 1024) {
+      throw Object.assign(new Error('workbookBase64 must be a non-empty Excel file up to 8 MB.'), { http: 400 });
+    }
+    const workbook = workbookFromArrayBuffer(
+      workbookBytes.buffer.slice(workbookBytes.byteOffset, workbookBytes.byteOffset + workbookBytes.byteLength)
+    );
+    const resolved = resolveWorkbookImportRows(workbook, kind || 'cables');
+    kind = kind || resolved.kind;
+    rows = req.body.sheetName
+      ? (workbook.Sheets[req.body.sheetName]
+          ? (await import('xlsx')).utils.sheet_to_json(workbook.Sheets[req.body.sheetName], { defval: '' }) as Record<string, unknown>[]
+          : [])
+      : resolved.rows;
+  }
   if (!kind || !Array.isArray(rows)) {
-    throw Object.assign(new Error('kind and rows[] are required.'), { http: 400 });
+    throw Object.assign(new Error('kind and rows[] or workbookBase64 are required.'), { http: 400 });
   }
   const actor = await actorFromRequest(req);
   const importedBy = actor.name || 'api-user';
