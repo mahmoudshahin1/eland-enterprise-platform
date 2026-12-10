@@ -2074,6 +2074,11 @@ enum CustomerAssignmentStatus {
   INACTIVE
 }
 
+enum CustomerUserRole {
+  OWNER
+  USER
+}
+
 /// Task 05I-A — inquiry business process (orthogonal to workflowChannel / V2 tech).
 enum InquiryProcessCode {
   VIP_FAST_TRACK
@@ -2294,13 +2299,29 @@ model CustomerUser {
   userAccountId String
   userAccount   UserAccount              @relation(fields: [userAccountId], references: [id], onDelete: Cascade)
   status        CustomerAssignmentStatus @default(ACTIVE)
+  customerRole  CustomerUserRole         @default(USER)
   assignedAt    DateTime                 @default(now())
   assignedBy    String?
   updatedAt     DateTime                 @updatedAt
 
+  permissions   CustomerUserPermission[]
+
   @@unique([customerId, userAccountId])
   @@index([userAccountId])
   @@index([status])
+}
+
+model CustomerUserPermission {
+  id             String       @id @default(cuid())
+  customerUserId String
+  customerUser   CustomerUser @relation(fields: [customerUserId], references: [id], onDelete: Cascade)
+  permissionCode String
+  active         Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  createdBy      String?
+
+  @@unique([customerUserId, permissionCode])
+  @@index([customerUserId, active])
 }
 
 /// Documented when a historical commercial customerId cannot be mapped without guessing.

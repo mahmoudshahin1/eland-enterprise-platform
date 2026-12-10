@@ -11,6 +11,16 @@ export function permissionCode(p: { module: string; resource: string; action: st
 
 /** Controlled registry — administrators cannot invent unregistered permissions. */
 export const PERMISSION_CATALOG: PermissionTriple[] = [
+  { module: 'CUSTOMER_PORTAL', resource: 'CATALOG', action: 'VIEW', description: 'View assigned customer catalog' },
+  { module: 'CUSTOMER_PORTAL', resource: 'INQUIRY', action: 'VIEW', description: 'View customer inquiries' },
+  { module: 'CUSTOMER_PORTAL', resource: 'INQUIRY', action: 'CREATE', description: 'Create customer inquiries' },
+  { module: 'CUSTOMER_PORTAL', resource: 'INQUIRY', action: 'UPDATE', description: 'Update customer inquiries' },
+  { module: 'CUSTOMER_PORTAL', resource: 'QUOTATION', action: 'VIEW', description: 'View customer quotations' },
+  { module: 'CUSTOMER_PORTAL', resource: 'SERVICE_CASE', action: 'VIEW', description: 'View customer service cases' },
+  { module: 'CUSTOMER_PORTAL', resource: 'SERVICE_CASE', action: 'CREATE', description: 'Create customer service cases' },
+  { module: 'CUSTOMER_PORTAL', resource: 'SERVICE_CASE', action: 'UPDATE', description: 'Update customer service cases' },
+  { module: 'CUSTOMER_PORTAL', resource: 'USER', action: 'VIEW', description: 'View customer portal users' },
+  { module: 'CUSTOMER_PORTAL', resource: 'USER', action: 'UPDATE', description: 'Manage customer portal users' },
   { module: 'ADMIN', resource: 'USER', action: 'VIEW', description: 'View user accounts' },
   { module: 'ADMIN', resource: 'USER', action: 'CREATE', description: 'Create user accounts' },
   { module: 'ADMIN', resource: 'USER', action: 'UPDATE', description: 'Update user accounts' },
