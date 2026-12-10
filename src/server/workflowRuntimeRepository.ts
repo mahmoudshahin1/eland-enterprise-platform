@@ -251,6 +251,93 @@ export async function listWorkflowTemplates(actor: RequestActor) {
   return templates.map(toTemplateView);
 }
 
+export async function createWorkflowTemplate(input: {
+  code: string;
+  name: string;
+  description?: string | null;
+  inquiryProcessCode?: 'VIP_FAST_TRACK' | 'STANDARD_WORKFLOW' | null;
+  steps: Array<{
+    stepCode: string;
+    name: string;
+    sortOrder?: number;
+    isTerminal?: boolean;
+    allowCustomerAction?: boolean;
+    requiredPermission?: string | null;
+  }>;
+  transitions: Array<{
+    transitionCode: string;
+    fromStepCode: string;
+    toStepCode: string;
+    label?: string | null;
+    conditionJson?: unknown;
+  }>;
+  actor: RequestActor;
+}) {
+  assertCanAdminWorkflow(input.actor);
+  const code = input.code.trim().toUpperCase();
+  const name = input.name.trim();
+  if (!code || !name || !Array.isArray(input.steps) || input.steps.length === 0) {
+    throw Object.assign(new Error('Workflow code, name, and at least one step are required.'), { http: 400 });
+  }
+  const stepCodes = input.steps.map((step) => step.stepCode.trim().toUpperCase());
+  if (stepCodes.some((step) => !step) || new Set(stepCodes).size !== stepCodes.length) {
+    throw Object.assign(new Error('Workflow step codes must be non-empty and unique.'), { http: 400 });
+  }
+  const stepSet = new Set(stepCodes);
+  const transitions = input.transitions.map((transition) => ({
+    ...transition,
+    transitionCode: transition.transitionCode.trim().toUpperCase(),
+    fromStepCode: transition.fromStepCode.trim().toUpperCase(),
+    toStepCode: transition.toStepCode.trim().toUpperCase(),
+  }));
+  if (transitions.some((t) => !t.transitionCode || !stepSet.has(t.fromStepCode) || !stepSet.has(t.toStepCode))) {
+    throw Object.assign(new Error('Workflow transitions must use declared step codes.'), { http: 400 });
+  }
+  if (new Set(transitions.map((t) => `${t.fromStepCode}:${t.transitionCode}`)).size !== transitions.length) {
+    throw Object.assign(new Error('Workflow transition codes must be unique per source step.'), { http: 400 });
+  }
+  const prisma = requirePrisma();
+  const created = await prisma.$transaction(async (tx) => {
+    const latest = await tx.workflowTemplate.findFirst({ where: { code }, orderBy: { version: 'desc' }, select: { version: true } });
+    await tx.workflowTemplate.updateMany({ where: { code, isActive: true }, data: { isActive: false } });
+    return tx.workflowTemplate.create({
+      data: {
+        code,
+        version: (latest?.version ?? 0) + 1,
+        name,
+        description: input.description?.trim() || null,
+        inquiryProcessCode: input.inquiryProcessCode ?? null,
+        isActive: true,
+        steps: { create: input.steps.map((step, index) => ({
+          stepCode: stepCodes[index],
+          name: step.name.trim(),
+          sortOrder: step.sortOrder ?? index,
+          isTerminal: step.isTerminal ?? false,
+          allowCustomerAction: step.allowCustomerAction ?? false,
+          requiredPermission: step.requiredPermission?.trim() || null,
+        })) },
+        transitions: { create: transitions.map((transition) => ({
+          transitionCode: transition.transitionCode,
+          fromStepCode: transition.fromStepCode,
+          toStepCode: transition.toStepCode,
+          label: transition.label?.trim() || null,
+          conditionJson: transition.conditionJson == null ? undefined : transition.conditionJson as Prisma.InputJsonValue,
+        })) },
+      },
+      include: { steps: { orderBy: { sortOrder: 'asc' } }, transitions: true },
+    });
+  });
+  await appendServerAudit({
+    actorId: input.actor.id || input.actor.email || null,
+    actorName: input.actor.name || input.actor.email || null,
+    entity: 'WorkflowTemplate',
+    entityId: created.id,
+    action: 'CREATE_VERSION',
+    newValue: { code, version: created.version },
+  });
+  return toTemplateView(created);
+}
+
 export async function startWorkflow(input: {
   templateCode: string;
   entityType: string;

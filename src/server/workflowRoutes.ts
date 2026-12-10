@@ -4,6 +4,7 @@ import { resolveRequestActor } from './auth';
 import {
   assignTask,
   cancelWorkflow,
+  createWorkflowTemplate,
   completeTask,
   getCurrentStep,
   getTasks,
@@ -177,11 +178,9 @@ workflowRouter.get('/templates', async (req, res) => {
 workflowRouter.post('/templates', async (req, res) => {
   try {
     const actor = await actorFromRequest(req);
-    await listWorkflowTemplates(actor);
-    res.status(501).json({
-      error: 'Template authoring is read-only in 05I-B. Use migration seed for STANDARD_INQUIRY_V1.',
-      code: 'NOT_IMPLEMENTED',
-    });
+    const body = req.body || {};
+    const template = await createWorkflowTemplate({ ...body, actor });
+    res.status(201).json({ template });
   } catch (err) {
     handleErr(err, res);
   }

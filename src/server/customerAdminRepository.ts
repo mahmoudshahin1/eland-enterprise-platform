@@ -268,6 +268,17 @@ type CustomerWriteInput = {
   remarks?: string | null;
   companyLogoUrl?: string | null;
   companyTagline?: string | null;
+  registrationNumber?: string | null;
+  contractStartDate?: string | null;
+  contractEndDate?: string | null;
+  brandPrimaryColor?: string | null;
+  brandSecondaryColor?: string | null;
+  commercialConditions?: string | null;
+  catalogPolicy?: string;
+  drumPolicy?: string;
+  shippingPolicy?: string;
+  accessoryPolicy?: string;
+  ownersCanManageUsers?: boolean;
   allowedQuotationCurrencies?: unknown;
   customerGroupId?: string | null;
   classificationId?: string | null;
