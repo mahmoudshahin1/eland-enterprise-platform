@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
+    "worker": "tsx src/server/jobs/worker.ts",
     "dev:legacy-ui": "vite --port 5173",
     "dev:vip-ui": "vite --port 5173",
     "postinstall": "prisma generate",

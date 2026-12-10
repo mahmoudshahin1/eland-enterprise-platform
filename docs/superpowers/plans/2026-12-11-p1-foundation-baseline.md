@@ -27,5 +27,8 @@ Date: 2026-12-11 (Africa/Cairo)
 - `BackgroundJob` and lease-related fields with durable status and idempotency key.
 - `AdminSetting` model for non-secret typed settings.
 - Migration `20261211090000_p1_platform_foundation`.
+- Settings registry with validated defaults.
+- Dedicated worker loop with leases, heartbeats, retries, graceful shutdown, and a smoke-tested `HEALTHCHECK` handler.
+- `assertTargetDb.ts` guard requiring an explicit expected database name and destructive-operation opt-in.
 
-Next P1 work: add the settings registry and job queue service, then add worker process wiring and target-database guards before changing customer/catalog behavior.
+Next P1 work: wire import/data-quality handlers and the worker service into deployment, then complete the catalog leak fixes before changing customer/catalog behavior.
