@@ -1,0 +1,50 @@
+import type { Prisma } from '@prisma/client';
+import { getPrisma } from '../db';
+
+export const ADMIN_SETTING_DEFINITIONS = {
+  'security.autoUnlockMinutes': { defaultValue: 0, validate: (v: unknown) => Number.isInteger(v) && (v as number) >= 0 },
+  'notifications.emailEnabled': { defaultValue: false, validate: (v: unknown) => typeof v === 'boolean' },
+  'storage.maxImportBytes': { defaultValue: 50 * 1024 * 1024, validate: (v: unknown) => Number.isInteger(v) && (v as number) > 0 },
+  'storage.maxDocumentBytes': { defaultValue: 10 * 1024 * 1024, validate: (v: unknown) => Number.isInteger(v) && (v as number) > 0 },
+  'workflow.emergencyPublishEnabled': { defaultValue: false, validate: (v: unknown) => typeof v === 'boolean' },
+} as const;
+
+export type AdminSettingKey = keyof typeof ADMIN_SETTING_DEFINITIONS;
+
+function requirePrisma() {
+  const prisma = getPrisma();
+  if (!prisma) throw new Error('PostgreSQL is not configured or not reachable.');
+  return prisma;
+}
+
+export async function getAdminSetting<T>(key: AdminSettingKey): Promise<T> {
+  const definition = ADMIN_SETTING_DEFINITIONS[key];
+  const row = await requirePrisma().adminSetting.findUnique({ where: { key } });
+  return (row?.valueJson ?? definition.defaultValue) as T;
+}
+
+export async function setAdminSetting(
+  key: AdminSettingKey,
+  value: Prisma.InputJsonValue,
+  updatedById?: string,
+) {
+  const definition = ADMIN_SETTING_DEFINITIONS[key];
+  if (!definition.validate(value)) throw new Error(`Invalid value for admin setting ${key}`);
+
+  const prisma = requirePrisma();
+  return prisma.adminSetting.upsert({
+    where: { key },
+    create: { key, valueJson: value, updatedById },
+    update: { valueJson: value, version: { increment: 1 }, updatedById },
+  });
+}
+
+export async function listAdminSettings() {
+  const rows = await requirePrisma().adminSetting.findMany({ orderBy: { key: 'asc' } });
+  const persisted = new Map(rows.map((row) => [row.key, row.valueJson]));
+  return Object.entries(ADMIN_SETTING_DEFINITIONS).map(([key, definition]) => ({
+    key,
+    valueJson: persisted.get(key) ?? definition.defaultValue,
+    persisted: persisted.has(key),
+  }));
+}
