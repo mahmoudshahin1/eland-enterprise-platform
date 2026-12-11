@@ -3,6 +3,7 @@ import { resolveRequestActor, type RequestActor } from './auth';
 import { listInquiries, getInquiryById } from './commercialRepository';
 import { getPrisma } from './db';
 import { listDestinationPorts } from './shippingCostRepository';
+import { assertCustomerPortalPermission } from './customerPortalPermissions';
 
 export const customerPortalRouter = Router();
 
@@ -18,6 +19,72 @@ async function requireCustomerActor(authorization: string | undefined, res: Resp
   }
   return actor;
 }
+
+async function requireCustomerOwnerManager(actor: RequestActor, res: Response) {
+  const prisma = getPrisma();
+  const scope = actor.customerMasterIds?.length ? actor.customerMasterIds : actor.customerId ? [actor.customerId] : [];
+  if (!prisma || !actor.id || scope.length === 0) {
+    res.status(403).json({ error: 'Customer ownership scope is required.', code: 'FORBIDDEN' });
+    return null;
+  }
+  const link = await prisma.customerUser.findFirst({
+    where: { userAccountId: actor.id, customerId: { in: scope }, status: 'ACTIVE' },
+    include: { customer: { select: { id: true, code: true, ownersCanManageUsers: true } } },
+  });
+  if (!link || link.customerRole !== 'OWNER' || !link.customer.ownersCanManageUsers) {
+    res.status(403).json({ error: 'Only an active customer owner may manage portal users.', code: 'FORBIDDEN' });
+    return null;
+  }
+  return { prisma, scope };
+}
+
+customerPortalRouter.get('/users', async (req, res) => {
+  const actor = await requireCustomerActor(req.headers.authorization, res);
+  if (!actor) return;
+  try {
+    assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:USER:VIEW');
+    const prisma = getPrisma();
+    const scope = actor.customerMasterIds?.length ? actor.customerMasterIds : actor.customerId ? [actor.customerId] : [];
+    if (!prisma || scope.length === 0) return res.json({ users: [] });
+    const links = await prisma.customerUser.findMany({
+      where: { customerId: { in: scope } },
+      orderBy: [{ customerId: 'asc' }, { assignedAt: 'asc' }],
+      include: {
+        customer: { select: { id: true, code: true, name: true } },
+        userAccount: { select: { id: true, email: true, fullName: true, username: true, status: true } },
+        permissions: { where: { active: true }, select: { permissionCode: true } },
+      },
+    });
+    res.json({ users: links.map((link) => ({
+      id: link.id,
+      status: link.status,
+      customerRole: link.customerRole,
+      assignedAt: link.assignedAt,
+      customer: link.customer,
+      user: link.userAccount,
+      permissionCodes: link.permissions.map((permission) => permission.permissionCode),
+    })) });
+  } catch (err) {
+    res.status(403).json({ error: err instanceof Error ? err.message : 'Unable to list customer users.', code: 'FORBIDDEN' });
+  }
+});
+
+customerPortalRouter.patch('/users/:id', async (req, res) => {
+  const actor = await requireCustomerActor(req.headers.authorization, res);
+  if (!actor) return;
+  try {
+    const manager = await requireCustomerOwnerManager(actor, res);
+    if (!manager) return;
+    const link = await manager.prisma.customerUser.findFirst({ where: { id: req.params.id, customerId: { in: manager.scope } } });
+    if (!link) return res.status(404).json({ error: 'Customer user assignment not found.', code: 'NOT_FOUND' });
+    const status = req.body?.status === 'INACTIVE' ? 'INACTIVE' : req.body?.status === 'ACTIVE' ? 'ACTIVE' : null;
+    if (!status) return res.status(400).json({ error: 'status must be ACTIVE or INACTIVE.', code: 'VALIDATION_FAILED' });
+    const updated = await manager.prisma.customerUser.update({ where: { id: link.id }, data: { status }, include: { userAccount: true } });
+    res.json({ user: { id: updated.id, status: updated.status, customerRole: updated.customerRole, user: { id: updated.userAccount.id, email: updated.userAccount.email, fullName: updated.userAccount.fullName } } });
+  } catch (err) {
+    res.status(403).json({ error: err instanceof Error ? err.message : 'Unable to update customer user.', code: 'FORBIDDEN' });
+  }
+});
 
 /** List inquiries belonging to this customer. */
 customerPortalRouter.get('/inquiries', async (req, res) => {
