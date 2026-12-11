@@ -141,6 +141,7 @@ describe('Customer Master + Excel export', () => {
     assert.equal(created.status, 201, created.body.error);
     customerId = created.body.customer.id;
     assert.equal(created.body.customer.code, `CMX-${suffix}`.toUpperCase());
+    assert.equal(created.body.customer.defaultInquiryProcessCode, 'STANDARD_WORKFLOW');
     assert.equal(created.body.customer.defaultIncoterm, null);
 
     const dup = await json(base, '/api/admin/customers', {
@@ -158,6 +159,14 @@ describe('Customer Master + Excel export', () => {
     assert.equal(updated.status, 200, updated.body.error);
     assert.equal(updated.body.customer.remarks, 'Updated remarks');
     assert.equal(updated.body.customer.paymentTerms, 'Net 45');
+
+    const tierUpdated = await json(base, `/api/admin/customers/${customerId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ defaultInquiryProcessCode: 'VIP_FAST_TRACK' }),
+    });
+    assert.equal(tierUpdated.status, 200, tierUpdated.body.error);
+    assert.equal(tierUpdated.body.customer.defaultInquiryProcessCode, 'VIP_FAST_TRACK');
 
     const detail = await json(base, `/api/admin/customers/${customerId}`, {
       headers: { Authorization: `Bearer ${adminToken}` },

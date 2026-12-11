@@ -1,4 +1,4 @@
-import { CustomerAssignmentStatus, CustomerStatus, CustomerType, CustomerUserRole, Prisma } from '@prisma/client';
+import { CustomerAssignmentStatus, CustomerStatus, CustomerType, CustomerUserRole, InquiryProcessCode, Prisma } from '@prisma/client';
 import { issue } from '../platform/errors/domainError';
 import { hasPermission } from '../domain/rbacEngine';
 import { RequestActor } from './auth';
@@ -35,6 +35,13 @@ function bool(value: unknown, fallback = false): boolean {
   return fallback;
 }
 
+function normalizeInquiryProcess(value: unknown, fallback: InquiryProcessCode = InquiryProcessCode.STANDARD_WORKFLOW): InquiryProcessCode {
+  const code = String(value || '').trim().toUpperCase();
+  if (!code) return fallback;
+  if (code === InquiryProcessCode.VIP_FAST_TRACK || code === InquiryProcessCode.STANDARD_WORKFLOW) return code;
+  throw issue('VALIDATION_FAILED', 'Customer tier must be VIP_FAST_TRACK or STANDARD_WORKFLOW.');
+}
+
 const CUSTOMER_DETAIL_INCLUDE = {
   customerGroup: true,
   classification: true,
@@ -61,6 +68,7 @@ export function toPublicCustomer(row: {
   legalName?: string | null;
   countryCode?: string | null;
   type: CustomerType;
+  defaultInquiryProcessCode?: InquiryProcessCode | null;
   status: CustomerStatus;
   defaultCurrency: string;
   defaultIncoterm?: string | null;
@@ -100,6 +108,7 @@ export function toPublicCustomer(row: {
     legalName: row.legalName ?? null,
     countryCode: row.countryCode ?? null,
     type: row.type,
+    defaultInquiryProcessCode: row.defaultInquiryProcessCode ?? InquiryProcessCode.STANDARD_WORKFLOW,
     status: row.status,
     defaultCurrency: row.defaultCurrency,
     defaultIncoterm: row.defaultIncoterm ?? null,
@@ -285,6 +294,7 @@ type CustomerWriteInput = {
   segmentId?: string | null;
   paymentTermId?: string | null;
   paymentMethodId?: string | null;
+  defaultInquiryProcessCode?: InquiryProcessCode | string | null;
   addresses?: unknown;
   contacts?: unknown;
   deliveryPreferences?: unknown;
@@ -297,6 +307,9 @@ function coreCustomerData(input: CustomerWriteInput, previous?: { defaultCurrenc
     legalName: input.legalName !== undefined ? text(input.legalName) : undefined,
     countryCode: input.countryCode !== undefined ? text(input.countryCode)?.toUpperCase() || null : undefined,
     type: input.type !== undefined ? input.type : previous?.type,
+    defaultInquiryProcessCode: input.defaultInquiryProcessCode !== undefined
+      ? normalizeInquiryProcess(input.defaultInquiryProcessCode)
+      : undefined,
     defaultCurrency:
       input.defaultCurrency !== undefined
         ? String(input.defaultCurrency || previous?.defaultCurrency || 'USD').trim().toUpperCase()
@@ -535,6 +548,7 @@ export async function createCustomer(actor: RequestActor, input: CustomerWriteIn
         legalName: text(input.legalName),
         countryCode: text(input.countryCode)?.toUpperCase() || null,
         type: input.type || 'OTHER',
+        defaultInquiryProcessCode: normalizeInquiryProcess(input.defaultInquiryProcessCode),
         defaultCurrency: String(input.defaultCurrency || 'USD').trim().toUpperCase(),
         defaultIncoterm: text(input.defaultIncoterm)?.toUpperCase() || null,
         paymentTerms: text(input.paymentTerms),
