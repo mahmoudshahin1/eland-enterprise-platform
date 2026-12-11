@@ -5,6 +5,7 @@ import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor } from './auth';
 import { checkDatabase } from './db';
+import { enqueueJob } from './jobs/jobQueue';
 import { listConfiguratorCatalogForCustomer } from './configuratorCatalogRepository';
 import {
   assertCanApproveBomGovernance,
@@ -1766,30 +1767,37 @@ masterDataRouter.post('/imports/commit', async (req, res) => {
         message: 'Import rejected. No ERROR rows were written. Duplicate BOM weights were not auto-resolved.',
       });
     }
-    await persistImportTransaction({
-      kind,
-      batch: {
-        ...result.batch,
-        status: 'COMMITTED',
-        successCount:
-          result.cables?.length || result.boms?.length || result.drums?.length || result.rawMaterials?.length || 0,
-      },
-      cables: result.cables,
-      boms: result.boms,
-      drums: result.drums,
-      rawMaterials: result.rawMaterials,
-      duplicateObservations: result.duplicateObservations,
-      actor,
+    const batch = {
+      ...result.batch,
+      status: 'COMMITTED' as const,
+      successCount:
+        result.cables?.length || result.boms?.length || result.drums?.length || result.rawMaterials?.length || 0,
+    };
+    const job = await enqueueJob({
+      type: 'C2_IMPORT_EXECUTE',
+      payload: {
+        kind,
+        batch,
+        cables: result.cables,
+        boms: result.boms,
+        drums: result.drums,
+        rawMaterials: result.rawMaterials,
+        duplicateObservations: result.duplicateObservations,
+        actor: { id: actor.id, name: actor.name },
+      } as any,
+      idempotencyKey: String(req.body.idempotencyKey || `C2_IMPORT:${result.batch.batchNumber}`),
     });
-    res.json({
-      batch: { ...result.batch, status: 'COMMITTED' },
-      committed: true,
-      postgresql: true,
+    res.status(202).json({
+      batch,
+      committed: false,
+      queued: true,
+      jobId: job.id,
       valid: result.cables?.length || result.boms?.length || result.drums?.length || result.rawMaterials?.length || 0,
       errors: 0,
       warnings: result.batch.warningCount,
       duplicates: result.batch.duplicateCount || 0,
       skipped: result.batch.skippedCount || 0,
+      message: 'Import validated and queued for durable worker execution.',
     });
   } catch (err: any) {
     if (err.http === 400) return res.status(400).json({ error: err.message });
