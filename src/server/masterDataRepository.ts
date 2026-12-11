@@ -627,6 +627,7 @@ export async function evaluatePersistedCable(
         description: row.description,
         ...overlayApprovedMapping(row, approved),
         diameter: row.diameter != null ? Number(row.diameter) : null,
+        approxWeightKgKm: row.weight != null ? Number(row.weight) : null,
         status: row.status,
         approvalStatus: approved ? 'APPROVED_MAPPING' : row.approvalStatus,
       };

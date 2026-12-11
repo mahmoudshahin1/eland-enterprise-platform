@@ -679,12 +679,12 @@ async function buildPersistedValidation(
         cpr: 'No',
         approvedStatus: (decision.cable.approvalStatus as 'Released') || 'Released',
         outerDiameterMm: decision.cable.diameter ?? 0,
-        approxWeightKgKm: 0,
+        approxWeightKgKm: decision.cable.approxWeightKgKm ?? 0,
       } as import('../components/cable-configurator/v2/types').CableRecordV2,
       similarCables: [],
       summaryDescription: decision.cable.description || summaryDesc,
       estimatedDiameterMm: decision.cable.diameter ?? null,
-      estimatedWeightKgKm: null,
+      estimatedWeightKgKm: decision.cable.approxWeightKgKm ?? null,
     };
   }
   if (decision.code === 'TECHNICALLY_VALID_NOT_MASTER') {

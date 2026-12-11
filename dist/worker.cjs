@@ -997,7 +997,13 @@ function getValidRawMaterialPrice(rawMaterialCode, costingDate = /* @__PURE__ */
   const withUom = currencyMatched.filter((p) => canonicalizePriceUom(p.uom));
   const uomPool = withUom.length ? withUom : currencyMatched;
   const compatible = uomPool.filter((p) => priceUomsAreCompatible(p.uom, requiredUom));
-  const uomMatched = compatible.length ? compatible : uomPool;
+  if (!compatible.length) {
+    return {
+      code: "PRICE_UOM_INCOMPATIBLE",
+      message: `Approved price UOM ${uomPool[0]?.uom || "unknown"} is incompatible with required BOM UOM ${requiredUom}.`
+    };
+  }
+  const uomMatched = compatible;
   const exactUom = uomMatched.filter(
     (p) => canonicalizePriceUom(p.uom) === canonicalizePriceUom(requiredUom)
   );

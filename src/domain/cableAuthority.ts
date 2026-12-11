@@ -31,6 +31,7 @@ export interface CableMasterSnapshot {
   diameter?: number | null;
   status?: string | null;
   approvalStatus?: string | null;
+  approxWeightKgKm?: number | null;
 }
 
 export interface CableParameterSnapshot {

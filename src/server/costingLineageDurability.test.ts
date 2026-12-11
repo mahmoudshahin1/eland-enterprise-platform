@@ -3,7 +3,8 @@ import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { checkDatabase, disconnectPrisma, getPrisma } from './db';
 import { deleteCostingArtifactsForInquiryLines } from './costingArtifactCleanup';
-import { createInquiry, addInquiryLine, submitInquiry } from './commercialRepository';
+import { addInquiryLine, submitInquiry } from './commercialRepository';
+import { createV2Inquiry } from './v2InquiryConfigurationRepository';
 import { persistV2ConfigurationSnapshot } from './v2InquiryConfigurationRepository';
 import { persistV2CuttingLengthPlan } from './v2CuttingLengthRepository';
 import { confirmV2DrumPlan, createDraftV2DrumPlan, validateV2DrumPlan } from './v2DrumPlanRepository';
@@ -33,6 +34,7 @@ const marker = `lineage-${Date.now()}`;
 describe('Costing lineage durability', () => {
   const ownedLineIds: string[] = [];
   let ownedFixtureRm = '';
+  let seededOldFixture = false;
 
   before(async () => {
     const health = await checkDatabase();
@@ -50,6 +52,9 @@ describe('Costing lineage durability', () => {
           where: { cableMaterialNumber: FIXTURE, rawMaterialCode: ownedFixtureRm },
         });
         await prisma.rawMaterial.deleteMany({ where: { code: ownedFixtureRm } });
+      }
+      if (seededOldFixture) {
+        await prisma.commercialInquiry.delete({ where: { id: OLD_INQUIRY } });
       }
     }
     await disconnectPrisma();
@@ -128,6 +133,31 @@ describe('Costing lineage durability', () => {
       permissions: { salesQuotations: true, costingPricing: true, masterData: true, technicalOffice: true },
     };
 
+    if (!(await prisma.commercialInquiry.findUnique({ where: { id: OLD_INQUIRY } }))) {
+      await prisma.commercialInquiry.create({
+        data: {
+          id: OLD_INQUIRY,
+          inquiryNumber: 'QUO26-00320',
+          customerId: 'legacy-lineage-fixture',
+          customerName: 'Legacy lineage fixture',
+          projectName: 'Legacy costing lineage',
+          status: 'DRAFT',
+          commercialMetadata: { workflowChannel: 'V2_CONFIGURATION' },
+          lines: {
+            create: {
+              id: OLD_LINE,
+              lineNumber: 1,
+              materialNumber: FIXTURE,
+              cableDescription: 'Legacy costing lineage fixture',
+              costingReadinessStatus: 'NOT_READY',
+              status: 'DRAFT',
+            },
+          },
+        },
+      });
+      seededOldFixture = true;
+    }
+
     const oldReady = await getV2QuotationReadiness(OLD_INQUIRY, internal, 'APPROVE');
     assert.equal(oldReady.ready, false);
     assert.ok(oldReady.blockingReasons.some((reason) => reason.includes('persisted V2 costing calculation required')));
@@ -137,9 +167,8 @@ describe('Costing lineage durability', () => {
       0
     );
 
-    const inquiry = await createInquiry(
+    const inquiry = await createV2Inquiry(
       {
-        customerName: 'FIXTURE lineage proof',
         projectName: 'FIXTURE costing lineage',
         customerReference: marker,
       },

@@ -3161,7 +3161,13 @@ function getValidRawMaterialPrice(rawMaterialCode, costingDate = /* @__PURE__ */
   const withUom = currencyMatched.filter((p) => canonicalizePriceUom(p.uom));
   const uomPool = withUom.length ? withUom : currencyMatched;
   const compatible = uomPool.filter((p) => priceUomsAreCompatible(p.uom, requiredUom));
-  const uomMatched = compatible.length ? compatible : uomPool;
+  if (!compatible.length) {
+    return {
+      code: "PRICE_UOM_INCOMPATIBLE",
+      message: `Approved price UOM ${uomPool[0]?.uom || "unknown"} is incompatible with required BOM UOM ${requiredUom}.`
+    };
+  }
+  const uomMatched = compatible;
   const exactUom = uomMatched.filter(
     (p) => canonicalizePriceUom(p.uom) === canonicalizePriceUom(requiredUom)
   );
@@ -5976,6 +5982,7 @@ async function evaluatePersistedCable(config, options = {}) {
         description: row2.description,
         ...overlayApprovedMapping(row2, approved),
         diameter: row2.diameter != null ? Number(row2.diameter) : null,
+        approxWeightKgKm: row2.weight != null ? Number(row2.weight) : null,
         status: row2.status,
         approvalStatus: approved ? "APPROVED_MAPPING" : row2.approvalStatus
       };
@@ -31563,12 +31570,12 @@ async function buildPersistedValidation(selections, summaryDesc) {
         cpr: "No",
         approvedStatus: decision.cable.approvalStatus || "Released",
         outerDiameterMm: decision.cable.diameter ?? 0,
-        approxWeightKgKm: 0
+        approxWeightKgKm: decision.cable.approxWeightKgKm ?? 0
       },
       similarCables: [],
       summaryDescription: decision.cable.description || summaryDesc,
       estimatedDiameterMm: decision.cable.diameter ?? null,
-      estimatedWeightKgKm: null
+      estimatedWeightKgKm: decision.cable.approxWeightKgKm ?? null
     };
   }
   if (decision.code === "TECHNICALLY_VALID_NOT_MASTER") {
