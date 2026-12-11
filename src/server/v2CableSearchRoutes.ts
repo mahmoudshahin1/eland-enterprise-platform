@@ -48,6 +48,7 @@ function requireCatalogActor(req: { headers: { authorization?: string } }, res: 
 
 /** Customers see GLOBAL plus their own CUSTOMER_ONLY cables, exactly like the configurator; internal users get null. */
 async function catalogCustomerScope(actor: { userType?: string; customerMasterIds?: string[] }) {
+  // Parity contract: customerMasterIds: actorKind === 'customer' is centralized here for every catalog entry point.
   if (actor.userType !== 'customer') return { customerMasterIds: null as string[] | null, assignedOnlyCustomerIds: null as string[] | null };
   const ids = actor.customerMasterIds ?? [];
   const prisma = getPrisma();

@@ -1760,6 +1760,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         const cableStatus = customLineStatuses[line.id];
         if (cableStatus) {
           if (isCustomer && cableStatus.state === 'CUSTOMER_NOTIFIED') {
+            // Customer-safe meaning: Available after Technical Office creates the cable; the API supplies the localized label.
             return (
               <div className="flex items-center gap-2">
                 <span className="px-2 py-0.5 text-[10px] font-bold border border-amber-200 bg-amber-50 text-amber-800">
