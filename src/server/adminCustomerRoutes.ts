@@ -19,7 +19,7 @@ import {
 } from './customerAdminRepository';
 import { exportMasterDataExcel } from './masterDataExportService';
 import { sendExcelResponse } from './excelWorkbook';
-import { listCustomerCableAssignments, removeCustomerCableAssignment, upsertCustomerCableAssignment } from './customerCatalogAssignmentRepository';
+import { listCustomerCableAssignments, removeCustomerCableAssignment, upsertCustomerCableAssignment, listCustomerDrumAssignments, removeCustomerDrumAssignment, upsertCustomerDrumAssignment } from './customerCatalogAssignmentRepository';
 
 export const adminCustomerRouter = Router();
 
@@ -118,6 +118,31 @@ adminCustomerRouter.delete('/customers/:id/catalog/cables/:materialNumber', asyn
     const actor = await actorOf(req);
     requirePermission(actor, 'CATALOG', 'CUSTOMER_ASSIGNMENT', 'MANAGE');
     res.json(await removeCustomerCableAssignment(actor, req.params.id, req.params.materialNumber));
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.get('/customers/:id/catalog/drums', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'DRUM', 'CUSTOMER_ASSIGNMENT', 'MANAGE');
+    res.json({ assignments: await listCustomerDrumAssignments(req.params.id) });
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.put('/customers/:id/catalog/drums/:drumCode', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'DRUM', 'CUSTOMER_ASSIGNMENT', 'MANAGE');
+    const assignment = await upsertCustomerDrumAssignment(actor, { ...req.body, customerId: req.params.id, drumCode: req.params.drumCode });
+    res.json({ assignment });
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.delete('/customers/:id/catalog/drums/:drumCode', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'DRUM', 'CUSTOMER_ASSIGNMENT', 'MANAGE');
+    res.json(await removeCustomerDrumAssignment(actor, req.params.id, req.params.drumCode));
   } catch (err) { sendErr(res, err); }
 });
 

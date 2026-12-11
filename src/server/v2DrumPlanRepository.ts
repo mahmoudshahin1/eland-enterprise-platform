@@ -62,10 +62,21 @@ function mapDrumMasterRow(row: {
   };
 }
 
-async function loadActiveDrums(): Promise<DrumMasterForOptimization[]> {
+async function loadActiveDrums(actor?: RequestActor): Promise<DrumMasterForOptimization[]> {
   const prisma = requirePrisma();
+  let assignedOnlyCustomerIds: string[] | null = null;
+  if (actor?.userType === 'customer') {
+    const ids = actor.customerMasterIds ?? [];
+    const policies = ids.length
+      ? await prisma.customer.findMany({ where: { id: { in: ids }, status: 'ACTIVE' }, select: { drumPolicy: true } })
+      : [];
+    if (policies.length > 0 && policies.every((p) => p.drumPolicy === 'ASSIGNED_ONLY')) assignedOnlyCustomerIds = ids;
+  }
   const rows = await prisma.drumMaster.findMany({
-    where: { status: 'ACTIVE' },
+    where: {
+      status: 'ACTIVE',
+      ...(assignedOnlyCustomerIds ? { customerAssignments: { some: { customerId: { in: assignedOnlyCustomerIds }, allowed: true } } } : {}),
+    },
     orderBy: { drumCode: 'asc' },
   });
   return rows.map(mapDrumMasterRow);
@@ -335,7 +346,7 @@ export async function listV2DrumSelectionCandidatesForLine(
   opts?: { cuttingLengthRequirementId?: string; cuttingLengthPlanId?: string }
 ) {
   const { context } = await loadSelectionContext(inquiryId, lineId, actor, opts);
-  const drums = await loadActiveDrums();
+  const drums = await loadActiveDrums(actor);
   const candidates = listV2DrumSelectionCandidates(context, drums);
   return { handoff: context.handoff, candidates };
 }
@@ -356,7 +367,7 @@ export async function previewV2DrumPlan(
     cuttingLengthRequirementId: input.cuttingLengthRequirementId,
     cuttingLengthPlanId: input.cuttingLengthPlanId,
   });
-  const drums = await loadActiveDrums();
+  const drums = await loadActiveDrums(actor);
   const plan =
     input.selectionMethod === 'AUTOMATIC'
       ? previewAutomaticDrumPlan(context, drums, input.totalOrderLengthM)
@@ -381,7 +392,7 @@ export async function createDraftV2DrumPlan(
   });
   assertInquiryEditable(inquiry);
 
-  const drums = await loadActiveDrums();
+  const drums = await loadActiveDrums(actor);
   const authoritative = buildAuthoritativePlanFromInput(context, drums, input);
   const mapped = mapAuthoritativePlanToPersistData(context, authoritative, drums);
 
@@ -548,7 +559,7 @@ export async function validateV2DrumPlan(
     cuttingLengthPlanId: existing.cuttingLengthPlanId,
     cuttingLengthRequirementId: existing.cuttingLengthRequirementId ?? undefined,
   });
-  const drums = await loadActiveDrums();
+  const drums = await loadActiveDrums(actor);
   const rows: PersistDrumPlanRowInput[] = existing.lines.map((l) => ({
     drumCode: l.drumCode,
     numberOfDrums: l.numberOfDrums,

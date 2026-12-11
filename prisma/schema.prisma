@@ -414,6 +414,7 @@ model DrumMaster {
 
   packingProfiles DrumPackingProfile[]
   serviceCases    CustomerServiceCase[]
+  customerAssignments CustomerDrumAssignment[]
 }
 
 model DrumCompatibility {
@@ -430,6 +431,23 @@ model DrumCompatibility {
   status        RecordStatus @default(ACTIVE)
   effectiveFrom DateTime?
   effectiveTo   DateTime?
+}
+
+/// Customer-specific drum allow-list for ASSIGNED_ONLY policies.
+model CustomerDrumAssignment {
+  id         String    @id @default(cuid())
+  customerId String
+  drumCode   String
+  allowed    Boolean   @default(true)
+  preferred  Boolean   @default(false)
+  createdBy  String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  drum       DrumMaster @relation(fields: [drumCode], references: [drumCode], onDelete: Restrict)
+
+  @@unique([customerId, drumCode])
+  @@index([customerId, allowed, preferred])
 }
 
 model ImportBatch {
@@ -2249,6 +2267,7 @@ model Customer {
   crmFinanceSnapshots           CustomerFinanceSnapshot[]
   crmActivities                 CrmActivity[]
   cableAssignments              CustomerCableAssignment[]
+  drumAssignments               CustomerDrumAssignment[]
   orgTeamLinks                  OrgTeamCustomer[]
   technicalOfficeRequests       TechnicalOfficeRequest[]
   approvedCustomCables          ApprovedCustomCable[]

@@ -68,3 +68,39 @@ export async function removeCustomerCableAssignment(actor: RequestActor, custome
   await appendServerAudit({ actorId: actor.id, actorName: actor.name || actor.email, entity: 'CustomerCableAssignment', entityId: previous.id, action: 'DELETE', oldValue: previous, message: 'Customer catalog assignment removed.' });
   return { removed: true };
 }
+
+export async function listCustomerDrumAssignments(customerId: string) {
+  const prisma = requirePrisma();
+  return prisma.customerDrumAssignment.findMany({ where: { customerId }, orderBy: [{ preferred: 'desc' }, { drumCode: 'asc' }], include: { drum: true } });
+}
+
+export async function upsertCustomerDrumAssignment(actor: RequestActor, input: { customerId: string; drumCode: string; allowed?: boolean; preferred?: boolean }) {
+  const prisma = requirePrisma();
+  const customerId = String(input.customerId || '').trim();
+  const drumCode = String(input.drumCode || '').trim();
+  if (!customerId || !drumCode) throw issue('VALIDATION_FAILED', 'customerId and drumCode are required.');
+  const [customer, drum] = await Promise.all([
+    prisma.customer.findUnique({ where: { id: customerId }, select: { id: true, code: true } }),
+    prisma.drumMaster.findUnique({ where: { drumCode }, select: { drumCode: true } }),
+  ]);
+  if (!customer) throw issue('NOT_FOUND', 'Customer not found.');
+  if (!drum) throw issue('NOT_FOUND', 'Drum Master record not found.');
+  const previous = await prisma.customerDrumAssignment.findUnique({ where: { customerId_drumCode: { customerId, drumCode } } });
+  const assignment = await prisma.customerDrumAssignment.upsert({
+    where: { customerId_drumCode: { customerId, drumCode } },
+    create: { customerId, drumCode, allowed: input.allowed ?? true, preferred: input.preferred ?? false, createdBy: actor.id || actor.email || null },
+    update: { ...(input.allowed !== undefined ? { allowed: input.allowed } : {}), ...(input.preferred !== undefined ? { preferred: input.preferred } : {}) },
+    include: { drum: true },
+  });
+  await appendServerAudit({ actorId: actor.id, actorName: actor.name || actor.email, entity: 'CustomerDrumAssignment', entityId: assignment.id, action: previous ? 'UPDATE' : 'CREATE', oldValue: previous, newValue: assignment, message: `Customer drum assignment ${previous ? 'updated' : 'created'} for ${customer.code}` });
+  return assignment;
+}
+
+export async function removeCustomerDrumAssignment(actor: RequestActor, customerId: string, drumCode: string) {
+  const prisma = requirePrisma();
+  const previous = await prisma.customerDrumAssignment.findUnique({ where: { customerId_drumCode: { customerId, drumCode } } });
+  if (!previous) throw issue('NOT_FOUND', 'Customer drum assignment not found.');
+  await prisma.customerDrumAssignment.delete({ where: { id: previous.id } });
+  await appendServerAudit({ actorId: actor.id, actorName: actor.name || actor.email, entity: 'CustomerDrumAssignment', entityId: previous.id, action: 'DELETE', oldValue: previous, message: 'Customer drum assignment removed.' });
+  return { removed: true };
+}
