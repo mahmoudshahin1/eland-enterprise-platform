@@ -20,6 +20,7 @@ import {
 import { exportMasterDataExcel } from './masterDataExportService';
 import { sendExcelResponse } from './excelWorkbook';
 import { listCustomerCableAssignments, removeCustomerCableAssignment, upsertCustomerCableAssignment, listCustomerDrumAssignments, removeCustomerDrumAssignment, upsertCustomerDrumAssignment } from './customerCatalogAssignmentRepository';
+import { listAccessories, listCustomerAccessoryAssignments, removeCustomerAccessoryAssignment, upsertAccessory, upsertCustomerAccessoryAssignment } from './accessoryRepository';
 
 export const adminCustomerRouter = Router();
 
@@ -143,6 +144,46 @@ adminCustomerRouter.delete('/customers/:id/catalog/drums/:drumCode', async (req,
     const actor = await actorOf(req);
     requirePermission(actor, 'DRUM', 'CUSTOMER_ASSIGNMENT', 'MANAGE');
     res.json(await removeCustomerDrumAssignment(actor, req.params.id, req.params.drumCode));
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.get('/accessories', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'MASTER', 'ACCESSORY', 'MANAGE');
+    res.json({ accessories: await listAccessories(req.query.active === undefined ? undefined : req.query.active === 'true') });
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.put('/accessories/:code', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'MASTER', 'ACCESSORY', 'MANAGE');
+    res.json({ accessory: await upsertAccessory(actor, { ...req.body, code: req.params.code }) });
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.get('/customers/:id/catalog/accessories', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'ACCESSORY', 'CUSTOMER_ASSIGNMENT', 'MANAGE');
+    res.json({ assignments: await listCustomerAccessoryAssignments(req.params.id) });
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.put('/customers/:id/catalog/accessories/:code', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'ACCESSORY', 'CUSTOMER_ASSIGNMENT', 'MANAGE');
+    res.json({ assignment: await upsertCustomerAccessoryAssignment(actor, { ...req.body, customerId: req.params.id, accessoryCode: req.params.code }) });
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.delete('/customers/:id/catalog/accessories/:code', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'ACCESSORY', 'CUSTOMER_ASSIGNMENT', 'MANAGE');
+    res.json(await removeCustomerAccessoryAssignment(actor, req.params.id, req.params.code));
   } catch (err) { sendErr(res, err); }
 });
 

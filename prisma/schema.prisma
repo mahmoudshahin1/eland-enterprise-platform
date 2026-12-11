@@ -433,6 +433,36 @@ model DrumCompatibility {
   effectiveTo   DateTime?
 }
 
+model Accessory {
+  code        String   @id
+  name        String
+  category    String
+  uom         String
+  description String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  assignments CustomerAccessoryAssignment[]
+
+  @@index([category, active])
+}
+
+model CustomerAccessoryAssignment {
+  id          String    @id @default(cuid())
+  customerId  String
+  accessoryCode String
+  available   Boolean   @default(true)
+  preferred   Boolean   @default(false)
+  createdBy   String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  customer    Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  accessory  Accessory @relation(fields: [accessoryCode], references: [code], onDelete: Restrict)
+
+  @@unique([customerId, accessoryCode])
+  @@index([customerId, available, preferred])
+}
+
 /// Customer-specific drum allow-list for ASSIGNED_ONLY policies.
 model CustomerDrumAssignment {
   id         String    @id @default(cuid())
@@ -2268,6 +2298,7 @@ model Customer {
   crmActivities                 CrmActivity[]
   cableAssignments              CustomerCableAssignment[]
   drumAssignments               CustomerDrumAssignment[]
+  accessoryAssignments          CustomerAccessoryAssignment[]
   orgTeamLinks                  OrgTeamCustomer[]
   technicalOfficeRequests       TechnicalOfficeRequest[]
   approvedCustomCables          ApprovedCustomCable[]

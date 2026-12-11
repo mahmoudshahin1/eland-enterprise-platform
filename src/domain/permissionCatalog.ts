@@ -118,6 +118,8 @@ export const PERMISSION_CATALOG: PermissionTriple[] = [
   { module: 'PLATFORM', resource: 'NUMBER_SEQUENCE', action: 'ALLOCATE', description: 'Allocate number sequence values' },
   { module: 'CATALOG', resource: 'CUSTOMER_ASSIGNMENT', action: 'MANAGE', description: 'Manage customer cable catalog assignments' },
   { module: 'DRUM', resource: 'CUSTOMER_ASSIGNMENT', action: 'MANAGE', description: 'Manage customer drum assignments' },
+  { module: 'MASTER', resource: 'ACCESSORY', action: 'MANAGE', description: 'Manage accessory master data' },
+  { module: 'ACCESSORY', resource: 'CUSTOMER_ASSIGNMENT', action: 'MANAGE', description: 'Manage customer accessory assignments' },
   { module: 'PLATFORM', resource: 'EFFECTIVE_ACCESS', action: 'EXPLAIN', description: 'Explain effective access for a user' },
   { module: 'PLATFORM', resource: 'AUDIT', action: 'VIEW', description: 'View platform audit events' },
   { module: 'WORKFLOW', resource: 'WORKFLOW', action: 'VIEW', description: 'View workflow instances and tasks' },
