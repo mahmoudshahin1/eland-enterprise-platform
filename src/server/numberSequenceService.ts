@@ -10,10 +10,6 @@ import { appendServerAudit } from './serverAudit';
 import type { RequestActor } from './auth';
 import {
   isVipInquirySequenceCode,
-  VIP_INQUIRY_NUMBER_FORMAT,
-  VIP_INQUIRY_NUMBER_PREFIX,
-  vipInquiryCalendarDate,
-  vipInquiryPeriod,
 } from '../domain/vipInquiryNumber';
 
 export const COSTING_WRAPPED_PREFIXES = new Set([
@@ -32,11 +28,13 @@ export function formatSequenceValue(
   format: string,
   prefix: string,
   serial: number,
-  now = new Date()
+  now = new Date(),
+  timeZone = 'Africa/Cairo'
 ): string {
-  const yyyy = String(now.getFullYear());
+  const parts = calendarParts(now, timeZone);
+  const yyyy = parts.year;
   const yy = yyyy.slice(-2);
-  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const mm = parts.month;
   return format
     .replace(/\{PREFIX\}/gi, prefix)
     .replace(/\{YYYY\}/g, yyyy)
@@ -54,11 +52,12 @@ export const SEQUENCE_COLLISION_STEP_CAP = 10_000;
 export async function resolveUniqueSequenceValue(
   seq: { format: string; prefix: string; nextSerial: number },
   isTaken: (candidate: string) => Promise<boolean>,
-  now = new Date()
+  now = new Date(),
+  timeZone = 'Africa/Cairo'
 ): Promise<{ value: string; serial: number }> {
   let serial = seq.nextSerial;
   for (let steps = 0; steps < SEQUENCE_COLLISION_STEP_CAP; steps += 1) {
-    const value = formatSequenceValue(seq.format, seq.prefix, serial, now);
+    const value = formatSequenceValue(seq.format, seq.prefix, serial, now, timeZone);
     if (!(await isTaken(value))) return { value, serial };
     serial += 1;
   }
@@ -164,7 +163,7 @@ export async function upsertNumberSequence(
   const prisma = requirePrisma();
   const code = input.code.trim().toUpperCase();
   const prefix = input.prefix.trim().toUpperCase();
-  const resetPolicy = (input.resetPolicy || 'NEVER').toUpperCase();
+  const resetPolicy = normalizeResetPolicy(input.resetPolicy || 'NEVER');
   if (!['NEVER', 'YEARLY', 'MONTHLY'].includes(resetPolicy)) {
     throw Object.assign(new Error('resetPolicy must be NEVER, YEARLY, or MONTHLY.'), { code: 'VALIDATION_FAILED' });
   }
@@ -316,7 +315,7 @@ export async function allocateNextNumberTx(
     if (!seq.active) {
       throw new Error(`Number sequence '${key}' is inactive.`);
     }
-    const periodKey = sequencePeriodKey(seq.resetPolicy, now);
+    const periodKey = sequencePeriodKey(seq.resetPolicy, now, seq.periodTimeZone);
     let nextSerial = Number(seq.nextSerial);
     if (seq.resetPolicy !== 'NEVER') {
       const counter = await tx.numberSequenceCounter.upsert({
@@ -329,7 +328,8 @@ export async function allocateNextNumberTx(
     const resolved = await resolveUniqueSequenceValue(
       { format: seq.format, prefix: seq.prefix, nextSerial },
       (candidate) => sequenceValueIsTaken(tx, key, candidate),
-      now
+      now,
+      seq.periodTimeZone
     );
     if (seq.resetPolicy === 'NEVER') {
       await tx.numberSequence.update({ where: { code: key }, data: { nextSerial: resolved.serial + 1 } });
@@ -344,14 +344,31 @@ export async function allocateNextNumberTx(
   return result;
 }
 
-function sequencePeriodKey(resetPolicy: string, now: Date): string {
-  if (resetPolicy === 'MONTHLY') return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  if (resetPolicy === 'YEARLY') return String(now.getFullYear());
+function calendarParts(now: Date, timeZone: string) {
+  const values = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
+  const part = (type: string) => values.find((entry) => entry.type === type)?.value || '';
+  return { year: part('year'), month: part('month'), day: part('day') };
+}
+
+function normalizeResetPolicy(resetPolicy: string): 'NEVER' | 'YEARLY' | 'MONTHLY' {
+  const normalized = resetPolicy.toUpperCase();
+  if (normalized === 'YEAR') return 'YEARLY';
+  if (normalized === 'MONTH') return 'MONTHLY';
+  if (normalized === 'NEVER' || normalized === 'YEARLY' || normalized === 'MONTHLY') return normalized;
+  return normalized as 'NEVER' | 'YEARLY' | 'MONTHLY';
+}
+
+function sequencePeriodKey(resetPolicy: string, now: Date, timeZone = 'Africa/Cairo'): string {
+  const normalized = normalizeResetPolicy(resetPolicy);
+  const parts = calendarParts(now, timeZone);
+  if (normalized === 'MONTHLY') return `${parts.year}-${parts.month}`;
+  if (normalized === 'YEARLY') return parts.year;
   return 'ALL';
 }
 
 /**
- * VIP Fast Track inquiry number: INQ-YY-MM-000001 (serial restarts every month).
+ * VIP Fast Track inquiry number. VIP uses the same canonical yearly inquiry
+ * sequence as Standard; the process tier changes workflow, not numbering.
  *
  * Uniqueness / concurrency:
  *  1. One NumberSequence row per month (INQ_VIP_YYMM), created on first use (P2002-safe).
@@ -366,31 +383,5 @@ export async function allocateVipInquiryNumber(
   actor?: RequestActor,
   now: Date = new Date()
 ): Promise<string> {
-  const prisma = requirePrisma();
-  const { yy, mm, sequenceCode } = vipInquiryPeriod(now);
-  const existing = await prisma.numberSequence.findUnique({ where: { code: sequenceCode } });
-  if (!existing) {
-    try {
-      await prisma.numberSequence.create({
-        data: {
-          code: sequenceCode,
-          name: `VIP inquiry 20${yy}-${mm}`,
-          prefix: VIP_INQUIRY_NUMBER_PREFIX,
-          format: VIP_INQUIRY_NUMBER_FORMAT,
-          nextSerial: 1,
-          active: true,
-          scopeType: 'MONTH',
-          scopeValue: `20${yy}-${mm}`,
-          description: 'VIP Fast Track inquiry numbers INQ-YY-MM-000001. One row per month; serial restarts monthly.',
-          createdBy: actor?.id || actor?.email || null,
-        },
-      });
-    } catch (err) {
-      // Another request created this month's row first — that is fine.
-      const known = err as { code?: string };
-      if (known.code !== 'P2002') throw err;
-    }
-  }
-  // Format with the Cairo calendar month so text and row code always match.
-  return (await allocateNextNumber(sequenceCode, actor, vipInquiryCalendarDate(now))).value;
+  return (await allocateNextNumber('INQ_COMMERCIAL', actor, now)).value;
 }

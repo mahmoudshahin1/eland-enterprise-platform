@@ -15772,34 +15772,12 @@ var init_costingDocumentSequence = __esm({
 });
 
 // src/domain/vipInquiryNumber.ts
-function cairoYearMonth(now = /* @__PURE__ */ new Date()) {
-  const parts = cairoYearMonthFormatter.formatToParts(now);
-  const year = Number(parts.find((p) => p.type === "year")?.value);
-  const month = Number(parts.find((p) => p.type === "month")?.value);
-  if (!Number.isFinite(year) || !Number.isFinite(month)) {
-    throw new Error(`Cannot resolve ${VIP_INQUIRY_NUMBER_TIME_ZONE} date for ${now.toISOString()}.`);
-  }
-  return { year, month };
-}
-function vipInquiryPeriod(now = /* @__PURE__ */ new Date()) {
-  const { year, month } = cairoYearMonth(now);
-  const yy = String(year).slice(-2);
-  const mm = String(month).padStart(2, "0");
-  return { yy, mm, sequenceCode: `${VIP_INQUIRY_SEQUENCE_CODE_PREFIX}${yy}${mm}` };
-}
-function vipInquiryCalendarDate(now = /* @__PURE__ */ new Date()) {
-  const { year, month } = cairoYearMonth(now);
-  return new Date(year, month - 1, 15, 12, 0, 0);
-}
 function isVipInquirySequenceCode(code) {
   return /^INQ_VIP_\d{4}$/.test(code.trim().toUpperCase());
 }
-var VIP_INQUIRY_NUMBER_PREFIX, VIP_INQUIRY_NUMBER_FORMAT, VIP_INQUIRY_SEQUENCE_CODE_PREFIX, VIP_INQUIRY_NUMBER_TIME_ZONE, cairoYearMonthFormatter;
+var VIP_INQUIRY_NUMBER_TIME_ZONE, cairoYearMonthFormatter;
 var init_vipInquiryNumber = __esm({
   "src/domain/vipInquiryNumber.ts"() {
-    VIP_INQUIRY_NUMBER_PREFIX = "INQ-";
-    VIP_INQUIRY_NUMBER_FORMAT = "{PREFIX}{YY}-{MM}-{######}";
-    VIP_INQUIRY_SEQUENCE_CODE_PREFIX = "INQ_VIP_";
     VIP_INQUIRY_NUMBER_TIME_ZONE = "Africa/Cairo";
     cairoYearMonthFormatter = new Intl.DateTimeFormat("en-US", {
       timeZone: VIP_INQUIRY_NUMBER_TIME_ZONE,
@@ -15815,16 +15793,17 @@ function requirePrisma17() {
   if (!prisma4) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma4;
 }
-function formatSequenceValue(format, prefix, serial, now = /* @__PURE__ */ new Date()) {
-  const yyyy = String(now.getFullYear());
+function formatSequenceValue(format, prefix, serial, now = /* @__PURE__ */ new Date(), timeZone = "Africa/Cairo") {
+  const parts = calendarParts(now, timeZone);
+  const yyyy = parts.year;
   const yy = yyyy.slice(-2);
-  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const mm = parts.month;
   return format.replace(/\{PREFIX\}/gi, prefix).replace(/\{YYYY\}/g, yyyy).replace(/\{YY\}/g, yy).replace(/\{MM\}/g, mm).replace(/\{(#+)\}/g, (_m, hashes) => String(serial).padStart(hashes.length, "0"));
 }
-async function resolveUniqueSequenceValue(seq, isTaken, now = /* @__PURE__ */ new Date()) {
+async function resolveUniqueSequenceValue(seq, isTaken, now = /* @__PURE__ */ new Date(), timeZone = "Africa/Cairo") {
   let serial = seq.nextSerial;
   for (let steps = 0; steps < SEQUENCE_COLLISION_STEP_CAP; steps += 1) {
-    const value = formatSequenceValue(seq.format, seq.prefix, serial, now);
+    const value = formatSequenceValue(seq.format, seq.prefix, serial, now, timeZone);
     if (!await isTaken(value)) return { value, serial };
     serial += 1;
   }
@@ -15903,7 +15882,7 @@ async function upsertNumberSequence(input, actor) {
   const prisma4 = requirePrisma17();
   const code = input.code.trim().toUpperCase();
   const prefix = input.prefix.trim().toUpperCase();
-  const resetPolicy = (input.resetPolicy || "NEVER").toUpperCase();
+  const resetPolicy = normalizeResetPolicy(input.resetPolicy || "NEVER");
   if (!["NEVER", "YEARLY", "MONTHLY"].includes(resetPolicy)) {
     throw Object.assign(new Error("resetPolicy must be NEVER, YEARLY, or MONTHLY."), { code: "VALIDATION_FAILED" });
   }
@@ -16030,7 +16009,7 @@ async function allocateNextNumberTx(tx, codeOrPrefix, now = /* @__PURE__ */ new 
     if (!seq.active) {
       throw new Error(`Number sequence '${key2}' is inactive.`);
     }
-    const periodKey = sequencePeriodKey(seq.resetPolicy, now);
+    const periodKey = sequencePeriodKey(seq.resetPolicy, now, seq.periodTimeZone);
     let nextSerial = Number(seq.nextSerial);
     if (seq.resetPolicy !== "NEVER") {
       const counter = await tx.numberSequenceCounter.upsert({
@@ -16043,7 +16022,8 @@ async function allocateNextNumberTx(tx, codeOrPrefix, now = /* @__PURE__ */ new 
     const resolved = await resolveUniqueSequenceValue(
       { format: seq.format, prefix: seq.prefix, nextSerial },
       (candidate) => sequenceValueIsTaken(tx, key2, candidate),
-      now
+      now,
+      seq.periodTimeZone
     );
     if (seq.resetPolicy === "NEVER") {
       await tx.numberSequence.update({ where: { code: key2 }, data: { nextSerial: resolved.serial + 1 } });
@@ -16057,37 +16037,27 @@ async function allocateNextNumberTx(tx, codeOrPrefix, now = /* @__PURE__ */ new 
   })();
   return result;
 }
-function sequencePeriodKey(resetPolicy, now) {
-  if (resetPolicy === "MONTHLY") return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  if (resetPolicy === "YEARLY") return String(now.getFullYear());
+function calendarParts(now, timeZone) {
+  const values = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
+  const part = (type) => values.find((entry) => entry.type === type)?.value || "";
+  return { year: part("year"), month: part("month"), day: part("day") };
+}
+function normalizeResetPolicy(resetPolicy) {
+  const normalized2 = resetPolicy.toUpperCase();
+  if (normalized2 === "YEAR") return "YEARLY";
+  if (normalized2 === "MONTH") return "MONTHLY";
+  if (normalized2 === "NEVER" || normalized2 === "YEARLY" || normalized2 === "MONTHLY") return normalized2;
+  return normalized2;
+}
+function sequencePeriodKey(resetPolicy, now, timeZone = "Africa/Cairo") {
+  const normalized2 = normalizeResetPolicy(resetPolicy);
+  const parts = calendarParts(now, timeZone);
+  if (normalized2 === "MONTHLY") return `${parts.year}-${parts.month}`;
+  if (normalized2 === "YEARLY") return parts.year;
   return "ALL";
 }
 async function allocateVipInquiryNumber(actor, now = /* @__PURE__ */ new Date()) {
-  const prisma4 = requirePrisma17();
-  const { yy, mm, sequenceCode } = vipInquiryPeriod(now);
-  const existing = await prisma4.numberSequence.findUnique({ where: { code: sequenceCode } });
-  if (!existing) {
-    try {
-      await prisma4.numberSequence.create({
-        data: {
-          code: sequenceCode,
-          name: `VIP inquiry 20${yy}-${mm}`,
-          prefix: VIP_INQUIRY_NUMBER_PREFIX,
-          format: VIP_INQUIRY_NUMBER_FORMAT,
-          nextSerial: 1,
-          active: true,
-          scopeType: "MONTH",
-          scopeValue: `20${yy}-${mm}`,
-          description: "VIP Fast Track inquiry numbers INQ-YY-MM-000001. One row per month; serial restarts monthly.",
-          createdBy: actor?.id || actor?.email || null
-        }
-      });
-    } catch (err) {
-      const known = err;
-      if (known.code !== "P2002") throw err;
-    }
-  }
-  return (await allocateNextNumber(sequenceCode, actor, vipInquiryCalendarDate(now))).value;
+  return (await allocateNextNumber("INQ_COMMERCIAL", actor, now)).value;
 }
 var COSTING_WRAPPED_PREFIXES, SEQUENCE_COLLISION_STEP_CAP;
 var init_numberSequenceService = __esm({
@@ -34554,7 +34524,7 @@ async function createInquiry(input, actor) {
     aluminium: null
   });
   const resolvedProcess = await resolveInquiryProcess(customerMasterId);
-  let inquiryNumber = resolvedProcess.processCode === "VIP_FAST_TRACK" ? await allocateVipInquiryNumber(actor) : "";
+  let inquiryNumber = "";
   let groupKey = input.customerReference || inquiryNumber;
   const commercialMetadata = applyInquiryProcessToMetadata(baseMetadata, resolvedProcess);
   if (actor.userType !== "customer" && input.customerMasterId) {
@@ -34598,10 +34568,8 @@ async function createInquiry(input, actor) {
     activeMaster: activeIncoterms
   });
   const inquiry = await prisma4.$transaction(async (tx) => {
-    if (!inquiryNumber) {
-      inquiryNumber = (await allocateNextNumberTx(tx, "INQ_COMMERCIAL", /* @__PURE__ */ new Date())).value;
-      groupKey = input.customerReference || inquiryNumber;
-    }
+    inquiryNumber = (await allocateNextNumberTx(tx, "INQ_COMMERCIAL", /* @__PURE__ */ new Date())).value;
+    groupKey = input.customerReference || inquiryNumber;
     commercialMetadata.displayInquiryNumber = inquiryNumber;
     return tx.commercialInquiry.create({
       data: {

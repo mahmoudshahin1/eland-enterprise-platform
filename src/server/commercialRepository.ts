@@ -2,7 +2,7 @@ import { Prisma, InquiryStatus, InquiryLineStatus, QuotationStatus } from '@pris
 import { applyCostingOverrides, type CostingInputOverrides } from './costing/costingInputOverrides';
 import { getPrisma } from './db';
 import { isDemoFallbackAllowed } from './demoMode';
-import { allocateNextNumberTx, allocateVipInquiryNumber } from './numberSequenceService';
+import { allocateNextNumberTx } from './numberSequenceService';
 import { appendAudit } from '../platform/audit/auditLogService';
 import { evaluatePersistedCable, listDrums } from './masterDataRepository';
 import { sendToTechnicalOffice } from './customCableRequestService';
@@ -237,9 +237,9 @@ export async function createInquiry(
   });
   const resolvedProcess = await resolveInquiryProcess(customerMasterId);
 
-  // VIP keeps its legacy allocator until all entry points are migrated; standard
-  // inquiries allocate in the same transaction as the insert below.
-  let inquiryNumber = resolvedProcess.processCode === 'VIP_FAST_TRACK' ? await allocateVipInquiryNumber(actor) : '';
+  // Every inquiry tier shares the canonical yearly sequence and allocates inside
+  // the same transaction as the document insert.
+  let inquiryNumber = '';
   let groupKey = input.customerReference || inquiryNumber;
 
   const commercialMetadata = applyInquiryProcessToMetadata(baseMetadata, resolvedProcess);
@@ -290,10 +290,8 @@ export async function createInquiry(
   });
 
   const inquiry = await prisma.$transaction(async (tx) => {
-    if (!inquiryNumber) {
-      inquiryNumber = (await allocateNextNumberTx(tx, 'INQ_COMMERCIAL', new Date())).value;
-      groupKey = input.customerReference || inquiryNumber;
-    }
+    inquiryNumber = (await allocateNextNumberTx(tx, 'INQ_COMMERCIAL', new Date())).value;
+    groupKey = input.customerReference || inquiryNumber;
     commercialMetadata.displayInquiryNumber = inquiryNumber;
     return tx.commercialInquiry.create({
       data: {

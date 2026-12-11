@@ -83,6 +83,8 @@ async function main() {
       format: '{PREFIX}{YY}-{#####}',
       nextSerial: 1,
       active: true,
+      resetPolicy: 'YEARLY',
+      periodTimeZone: 'Africa/Cairo',
       moduleId: 'INQUIRY_QUOTATION',
       description: 'Server-generated inquiry numbers for V2 customer inquiry workflow (Task 05B).',
     },
