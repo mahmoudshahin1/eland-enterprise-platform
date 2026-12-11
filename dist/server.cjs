@@ -22508,54 +22508,61 @@ async function transitionWorkflow(instanceId, transitionCode, actor, context = {
     taskResult: context.taskResult ?? null
   });
   const terminal = transition.transitionCode === "COMPLETE" || isTerminalStep(templateView, transition.toStepCode);
-  await prisma4.$transaction(async (tx) => {
-    await tx.workflowTask.updateMany({
-      where: { instanceId, stepCode: instance.currentStepCode, status: { in: ["PENDING", "IN_PROGRESS"] } },
-      data: { status: "COMPLETED", completedAt: /* @__PURE__ */ new Date(), completedBy: actor.id || actor.email || null }
-    });
-    await recordStageExit(tx, instanceId, instance.currentStepCode, actor.name || actor.email || actor.id || null);
-    await appendWorkflowEvent(tx, {
-      instanceId,
-      eventType: "TRANSITION",
-      fromStepCode: instance.currentStepCode,
-      toStepCode: transition.toStepCode,
-      actor,
-      idempotencyKey,
-      payloadJson: { transitionCode, orchestrator: options?.orchestrator === true }
-    });
-    if (terminal) {
-      await tx.workflowInstance.update({
-        where: { id: instanceId },
-        data: {
-          currentStepCode: transition.toStepCode,
-          status: "COMPLETED",
-          completedAt: /* @__PURE__ */ new Date()
-        }
+  try {
+    await prisma4.$transaction(async (tx) => {
+      await tx.workflowTask.updateMany({
+        where: { instanceId, stepCode: instance.currentStepCode, status: { in: ["PENDING", "IN_PROGRESS"] } },
+        data: { status: "COMPLETED", completedAt: /* @__PURE__ */ new Date(), completedBy: actor.id || actor.email || null }
       });
+      await recordStageExit(tx, instanceId, instance.currentStepCode, actor.name || actor.email || actor.id || null);
       await appendWorkflowEvent(tx, {
         instanceId,
-        eventType: "INSTANCE_COMPLETED",
+        eventType: "TRANSITION",
+        fromStepCode: instance.currentStepCode,
         toStepCode: transition.toStepCode,
-        actor
+        actor,
+        idempotencyKey,
+        payloadJson: { transitionCode, orchestrator: options?.orchestrator === true }
       });
-      await recordStageEnter(tx, instanceId, transition.toStepCode, actor.name || actor.email || null);
-      await recordStageExit(tx, instanceId, transition.toStepCode, actor.name || actor.email || null);
-    } else {
-      await tx.workflowInstance.update({
-        where: { id: instanceId },
-        data: { currentStepCode: transition.toStepCode }
-      });
-      if (transition.toStepCode !== instance.currentStepCode) {
-        await createStepTask(tx, {
+      if (terminal) {
+        await tx.workflowInstance.update({
+          where: { id: instanceId },
+          data: {
+            currentStepCode: transition.toStepCode,
+            status: "COMPLETED",
+            completedAt: /* @__PURE__ */ new Date()
+          }
+        });
+        await appendWorkflowEvent(tx, {
           instanceId,
-          stepCode: transition.toStepCode,
-          actor,
-          assignRole: roleForStep(transition.toStepCode)
+          eventType: "INSTANCE_COMPLETED",
+          toStepCode: transition.toStepCode,
+          actor
         });
         await recordStageEnter(tx, instanceId, transition.toStepCode, actor.name || actor.email || null);
+        await recordStageExit(tx, instanceId, transition.toStepCode, actor.name || actor.email || null);
+      } else {
+        await tx.workflowInstance.update({
+          where: { id: instanceId },
+          data: { currentStepCode: transition.toStepCode }
+        });
+        if (transition.toStepCode !== instance.currentStepCode) {
+          await createStepTask(tx, {
+            instanceId,
+            stepCode: transition.toStepCode,
+            actor,
+            assignRole: roleForStep(transition.toStepCode)
+          });
+          await recordStageEnter(tx, instanceId, transition.toStepCode, actor.name || actor.email || null);
+        }
       }
+    });
+  } catch (error) {
+    if (idempotencyKey && error.code === "P2002") {
+      return getWorkflow(instanceId, actor);
     }
-  });
+    throw error;
+  }
   await appendServerAudit({
     actorId: actor.id,
     actorName: actor.name || actor.email,

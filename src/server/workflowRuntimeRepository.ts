@@ -863,7 +863,8 @@ export async function transitionWorkflow(
 
   const terminal = transition.transitionCode === 'COMPLETE' || isTerminalStep(templateView, transition.toStepCode);
 
-  await prisma.$transaction(async (tx) => {
+  try {
+    await prisma.$transaction(async (tx) => {
     await tx.workflowTask.updateMany({
       where: { instanceId, stepCode: instance.currentStepCode, status: { in: ['PENDING', 'IN_PROGRESS'] } },
       data: { status: 'COMPLETED', completedAt: new Date(), completedBy: actor.id || actor.email || null },
@@ -912,7 +913,13 @@ export async function transitionWorkflow(
         await recordStageEnter(tx, instanceId, transition.toStepCode, actor.name || actor.email || null);
       }
     }
-  });
+    });
+  } catch (error) {
+    if (idempotencyKey && (error as { code?: string }).code === 'P2002') {
+      return getWorkflow(instanceId, actor);
+    }
+    throw error;
+  }
 
   await appendServerAudit({
     actorId: actor.id,
