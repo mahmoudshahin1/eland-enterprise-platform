@@ -64,7 +64,8 @@ describe('InquiryHeaderForm delivery masters', () => {
     assert.equal(uniqueIncotermsFromCombinations(elandCombinations).some((row) => row.code === 'FOB'), false);
     assert.match(html, /DONCASTER/);
     assert.match(html, /ROTTERDAM/);
-    assert.match(html, /Select approved delivery option/);
+    assert.match(html, /Select country/);
+    assert.match(html, /Select destination port/);
   });
 
   it('does not invent FOB when it is absent from the approved Incoterm Master', () => {
@@ -205,10 +206,11 @@ describe('InquiryHeaderForm delivery masters', () => {
         deliveryCombinations: elandCombinations,
       })
     );
-    assert.match(html, /Select approved delivery option/);
-    assert.match(html, /value="NL\|CIF\|ROTTERDAM"/);
-    assert.doesNotMatch(html, /value="NL\|CIF\|ROTTERDAM"[^>]*selected/);
-    assert.match(html, /option value="" selected="">Select approved delivery option/);
+    assert.match(html, /Select country/);
+    assert.match(html, /value="NL"/);
+    assert.match(html, /Select destination port/);
+    assert.match(html, /value="ROTTERDAM"/);
+    assert.doesNotMatch(html, /value="ROTTERDAM"[^>]*selected/);
   });
 });
 

@@ -1019,7 +1019,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
             </button>
           </div>
           {headerExpanded && (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-4 items-start xl:grid-cols-4">
               <section className={customerCardClass}>
                 <div className={customerTitleClass}>
                   <User className="h-4 w-4 text-brand-500" />

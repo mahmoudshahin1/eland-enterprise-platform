@@ -12,6 +12,7 @@ import { SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
 import { DECISION5_STATUS } from '../domain/v2CostingRequestService';
 import { listServerAuditEvents } from '../server/serverAudit';
 import { V2_QUOTATION_WORKFLOW_CHANNEL } from '../domain/v2QuotationService';
+import { DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES } from '../server/customerPortalPermissions';
 
 dotenv.config();
 
@@ -162,11 +163,18 @@ describe('Task 05F — V2 quotation persistence', () => {
         status: 'ACTIVE',
       },
     });
-    await prisma.customerUser.createMany({
-      data: [
-        { customerId: custA.id, userAccountId: userA.id, status: 'ACTIVE' },
-        { customerId: custB.id, userAccountId: userB.id, status: 'ACTIVE' },
-      ],
+    const customerLinks = await Promise.all([
+      prisma.customerUser.create({ data: { customerId: custA.id, userAccountId: userA.id, status: 'ACTIVE' } }),
+      prisma.customerUser.create({ data: { customerId: custB.id, userAccountId: userB.id, status: 'ACTIVE' } }),
+    ]);
+    await prisma.customerUserPermission.createMany({
+      data: customerLinks.flatMap((link) =>
+        DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES.map((permissionCode) => ({
+          customerUserId: link.id,
+          permissionCode,
+          createdBy: 'v2-quotation-persistence-test',
+        }))
+      ),
     });
     await prisma.userRole.createMany({
       data: [

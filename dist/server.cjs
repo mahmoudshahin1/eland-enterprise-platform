@@ -99,13 +99,13 @@ async function checkDatabase() {
     return { ok: false, postgresql: false, prisma: false, error: "DATABASE_URL is not set" };
   }
   let lastError = "Database health check failed.";
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
     try {
       await client.$queryRaw`SELECT 1`;
       return { ok: true, postgresql: true, prisma: true };
     } catch (err) {
       lastError = err instanceof Error ? err.message : String(err);
-      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 100));
+      if (attempt < 7) await new Promise((resolve) => setTimeout(resolve, 250));
     }
   }
   logPlatform("error", "postgresql.health_failed", { error: lastError });
@@ -49257,11 +49257,11 @@ async function resolveCustomerPortalPermissions(actor) {
   if (actor.userType !== "customer" || !actor.id) return [];
   const prisma4 = getPrisma();
   if (!prisma4) return [];
-  const link = await prisma4.customerUser.findFirst({
+  const links = await prisma4.customerUser.findMany({
     where: { userAccountId: actor.id, status: "ACTIVE" },
     select: { permissions: { where: { active: true }, select: { permissionCode: true } } }
   });
-  return (link?.permissions ?? []).map((p) => p.permissionCode);
+  return [...new Set(links.flatMap((link) => link.permissions.map((permission) => permission.permissionCode)))];
 }
 async function assertCustomerPortalPermission(actor, code) {
   if (actor.userType !== "customer") return;

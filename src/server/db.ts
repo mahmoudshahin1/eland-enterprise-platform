@@ -64,13 +64,17 @@ export async function checkDatabase(): Promise<{
     return { ok: false, postgresql: false, prisma: false, error: 'DATABASE_URL is not set' };
   }
   let lastError = 'Database health check failed.';
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  // A local PostgreSQL container can be briefly unavailable while the
+  // connection pool is recovering from concurrent imports/tests. Keep the
+  // health endpoint truthful, but give transient startup/pool failures a
+  // bounded retry window before reporting the database as down.
+  for (let attempt = 0; attempt < 8; attempt += 1) {
     try {
       await client.$queryRaw`SELECT 1`;
       return { ok: true, postgresql: true, prisma: true };
     } catch (err) {
       lastError = err instanceof Error ? err.message : String(err);
-      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 100));
+      if (attempt < 7) await new Promise((resolve) => setTimeout(resolve, 250));
     }
   }
   logPlatform('error', 'postgresql.health_failed', { error: lastError });

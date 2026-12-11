@@ -43,11 +43,11 @@ export async function resolveCustomerPortalPermissions(actor: RequestActor): Pro
   if (actor.userType !== 'customer' || !actor.id) return [];
   const prisma = getPrisma();
   if (!prisma) return [];
-  const link = await prisma.customerUser.findFirst({
+  const links = await prisma.customerUser.findMany({
     where: { userAccountId: actor.id, status: 'ACTIVE' },
     select: { permissions: { where: { active: true }, select: { permissionCode: true } } },
   });
-  return (link?.permissions ?? []).map((p) => p.permissionCode);
+  return [...new Set(links.flatMap((link) => link.permissions.map((permission) => permission.permissionCode)))];
 }
 
 export async function assertCustomerPortalPermission(actor: RequestActor, code: CustomerPortalPermissionCode) {
