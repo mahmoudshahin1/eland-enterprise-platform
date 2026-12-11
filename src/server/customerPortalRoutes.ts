@@ -37,7 +37,7 @@ async function requireCustomerOwnerManager(actor: RequestActor, res: Response) {
     res.status(403).json({ error: 'Only an active customer owner may manage portal users.', code: 'FORBIDDEN' });
     return null;
   }
-  return { prisma, scope };
+  return { prisma, scope, customerId: link.customer.id };
 }
 
 customerPortalRouter.get('/users', async (req, res) => {
@@ -83,7 +83,7 @@ customerPortalRouter.post('/users', async (req, res) => {
     if (!email || !fullName || temporaryPassword.length < 12) {
       return res.status(400).json({ error: 'email, fullName, and a temporaryPassword of at least 12 characters are required.', code: 'VALIDATION_FAILED' });
     }
-    const customerId = manager.scope[0];
+    const customerId = manager.customerId;
     const existing = await manager.prisma.userAccount.findFirst({ where: { OR: [{ email }, { username: email }] }, select: { id: true } });
     if (existing) return res.status(409).json({ error: 'A user with this email already exists.', code: 'CONFLICT' });
     const passwordHash = await hashPassword(temporaryPassword);
