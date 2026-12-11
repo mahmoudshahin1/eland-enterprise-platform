@@ -24,6 +24,7 @@ import {
   vipUsesStandardInquiryTemplate,
   workflowQueues,
 } from '../platform/workflow/workflowPresentationMetadata';
+import { WORKFLOW_APPROVAL_LEVELS, WORKFLOW_HANDLER_CATALOG } from '../domain/workflowHandlerCatalog';
 
 export const workflowRouter = Router();
 
@@ -176,6 +177,14 @@ workflowRouter.get('/templates', async (req, res) => {
   } catch (err) {
     handleErr(err, res);
   }
+});
+
+workflowRouter.get('/templates/handler-catalog', async (req, res) => {
+  try {
+    const actor = await actorFromRequest(req);
+    await listWorkflowTemplates(actor);
+    res.json({ handlers: WORKFLOW_HANDLER_CATALOG, approvalLevels: WORKFLOW_APPROVAL_LEVELS });
+  } catch (err) { handleErr(err, res); }
 });
 
 workflowRouter.post('/templates', async (req, res) => {

@@ -31,6 +31,7 @@ import {
 } from '../domain/workflowRuntimeService';
 import { getInquiryProcessCode } from '../domain/inquiryProcessCommands';
 import { readInquiryProcessFromMetadata } from '../domain/inquiryProcessResolver';
+import { assertWorkflowHandlerCode, WORKFLOW_APPROVAL_LEVELS, WORKFLOW_HANDLER_CATALOG } from '../domain/workflowHandlerCatalog';
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -106,6 +107,15 @@ function toTemplateView(template: {
     isTerminal: boolean;
     allowCustomerAction: boolean;
     requiredPermission: string | null;
+    handlerCode?: string;
+    responsibleRoleCodes?: unknown;
+    departmentCode?: string | null;
+    approvalLevel?: string;
+    approverRoleCodes?: unknown;
+    slaHours?: number | null;
+    rejectTargetStepCode?: string | null;
+    returnTargetStepCode?: string | null;
+    optional?: boolean;
   }>;
   transitions: Array<{
     transitionCode: string;
@@ -126,7 +136,11 @@ function toTemplateView(template: {
     proposedById: template.proposedById,
     publishedById: template.publishedById,
     emergency: template.emergency,
-    steps: template.steps.map((s) => ({ ...s })),
+    steps: template.steps.map((s) => ({
+      ...s,
+      responsibleRoleCodes: Array.isArray(s.responsibleRoleCodes) ? s.responsibleRoleCodes.filter((x): x is string => typeof x === 'string') : [],
+      approverRoleCodes: Array.isArray(s.approverRoleCodes) ? s.approverRoleCodes.filter((x): x is string => typeof x === 'string') : [],
+    })),
     transitions: template.transitions.map((t) => ({
       ...t,
       conditionJson: parseTransitionCondition(t.conditionJson),
@@ -285,6 +299,15 @@ export async function createWorkflowTemplate(input: {
     isTerminal?: boolean;
     allowCustomerAction?: boolean;
     requiredPermission?: string | null;
+    handlerCode?: string;
+    responsibleRoleCodes?: string[];
+    departmentCode?: string | null;
+    approvalLevel?: string;
+    approverRoleCodes?: string[];
+    slaHours?: number | null;
+    rejectTargetStepCode?: string | null;
+    returnTargetStepCode?: string | null;
+    optional?: boolean;
   }>;
   transitions: Array<{
     transitionCode: string;
@@ -292,6 +315,7 @@ export async function createWorkflowTemplate(input: {
     toStepCode: string;
     label?: string | null;
     conditionJson?: unknown;
+    actionCode?: string | null;
   }>;
   actor: RequestActor;
 }) {
@@ -304,6 +328,17 @@ export async function createWorkflowTemplate(input: {
   const stepCodes = input.steps.map((step) => step.stepCode.trim().toUpperCase());
   if (stepCodes.some((step) => !step) || new Set(stepCodes).size !== stepCodes.length) {
     throw Object.assign(new Error('Workflow step codes must be non-empty and unique.'), { http: 400 });
+  }
+  for (const step of input.steps) {
+    const handlerCode = String(step.handlerCode || 'LEGACY_ORCHESTRATOR').trim().toUpperCase();
+    assertWorkflowHandlerCode(handlerCode);
+    const approvalLevel = String(step.approvalLevel || 'NONE').trim().toUpperCase();
+    if (!WORKFLOW_APPROVAL_LEVELS.includes(approvalLevel as typeof WORKFLOW_APPROVAL_LEVELS[number])) {
+      throw Object.assign(new Error(`Invalid workflow approval level: ${approvalLevel}.`), { http: 400, code: 'INVALID_WORKFLOW_APPROVAL' });
+    }
+    if (step.slaHours != null && (!Number.isInteger(Number(step.slaHours)) || Number(step.slaHours) < 0)) {
+      throw Object.assign(new Error('Workflow slaHours must be a non-negative integer.'), { http: 400, code: 'INVALID_WORKFLOW_SLA' });
+    }
   }
   const stepSet = new Set(stepCodes);
   const transitions = input.transitions.map((transition) => ({
@@ -328,6 +363,15 @@ export async function createWorkflowTemplate(input: {
       stepCode: stepCodes[index], name: step.name.trim(), sortOrder: step.sortOrder ?? index,
       isTerminal: step.isTerminal ?? false, allowCustomerAction: step.allowCustomerAction ?? false,
       requiredPermission: step.requiredPermission?.trim() || null,
+      handlerCode: String(step.handlerCode || 'LEGACY_ORCHESTRATOR').trim().toUpperCase(),
+      responsibleRoleCodes: (step.responsibleRoleCodes || []).map((r) => String(r).trim().toUpperCase()).filter(Boolean),
+      departmentCode: step.departmentCode?.trim() || null,
+      approvalLevel: String(step.approvalLevel || 'NONE').trim().toUpperCase(),
+      approverRoleCodes: (step.approverRoleCodes || []).map((r) => String(r).trim().toUpperCase()).filter(Boolean),
+      slaHours: step.slaHours == null ? null : Number(step.slaHours),
+      rejectTargetStepCode: step.rejectTargetStepCode?.trim().toUpperCase() || null,
+      returnTargetStepCode: step.returnTargetStepCode?.trim().toUpperCase() || null,
+      optional: step.optional ?? false,
     })),
     transitions: transitions.map((transition) => ({
       transitionCode: transition.transitionCode, fromStepCode: transition.fromStepCode,
@@ -356,12 +400,22 @@ export async function createWorkflowTemplate(input: {
           isTerminal: step.isTerminal ?? false,
           allowCustomerAction: step.allowCustomerAction ?? false,
           requiredPermission: step.requiredPermission?.trim() || null,
+          handlerCode: String(step.handlerCode || 'LEGACY_ORCHESTRATOR').trim().toUpperCase(),
+          responsibleRoleCodes: (step.responsibleRoleCodes || []).map((r) => String(r).trim().toUpperCase()).filter(Boolean) as Prisma.InputJsonValue,
+          departmentCode: step.departmentCode?.trim() || null,
+          approvalLevel: String(step.approvalLevel || 'NONE').trim().toUpperCase(),
+          approverRoleCodes: (step.approverRoleCodes || []).map((r) => String(r).trim().toUpperCase()).filter(Boolean) as Prisma.InputJsonValue,
+          slaHours: step.slaHours == null ? null : Number(step.slaHours),
+          rejectTargetStepCode: step.rejectTargetStepCode?.trim().toUpperCase() || null,
+          returnTargetStepCode: step.returnTargetStepCode?.trim().toUpperCase() || null,
+          optional: step.optional ?? false,
         })) },
         transitions: { create: transitions.map((transition) => ({
           transitionCode: transition.transitionCode,
           fromStepCode: transition.fromStepCode,
           toStepCode: transition.toStepCode,
           label: transition.label?.trim() || null,
+          actionCode: transition.actionCode?.trim().toUpperCase() || null,
           conditionJson: transition.conditionJson == null ? undefined : transition.conditionJson as Prisma.InputJsonValue,
         })) },
       },

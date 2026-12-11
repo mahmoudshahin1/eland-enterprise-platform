@@ -21463,6 +21463,50 @@ var init_workflowRuntimeService = __esm({
   }
 });
 
+// src/domain/workflowHandlerCatalog.ts
+function assertWorkflowHandlerCode(value) {
+  const code = String(value || "").trim().toUpperCase();
+  if (!WORKFLOW_HANDLER_CATALOG.includes(code)) {
+    throw Object.assign(new Error(`Unknown workflow handler code: ${code || "(empty)"}.`), { http: 400, code: "INVALID_WORKFLOW_HANDLER" });
+  }
+}
+var WORKFLOW_HANDLER_CATALOG, WORKFLOW_APPROVAL_LEVELS;
+var init_workflowHandlerCatalog = __esm({
+  "src/domain/workflowHandlerCatalog.ts"() {
+    WORKFLOW_HANDLER_CATALOG = [
+      "LEGACY_ORCHESTRATOR",
+      "VIP_CALCULATE_GATE",
+      "VIP_TO_APPROVAL",
+      "VIP_CUSTOMER_DECISION",
+      "VIP_SALES_REVISION",
+      "STANDARD_ENGINEERING_GATE",
+      "STANDARD_LINEAGE_GATE",
+      "STANDARD_CONTAINER_STUDY_GATE",
+      "STANDARD_COSTING_GATE",
+      "CUSTOM_CABLE_TAKE",
+      "CUSTOM_CABLE_ASSIGN",
+      "CUSTOM_CABLE_RELEASE",
+      "CUSTOM_CABLE_MARK_CREATED",
+      "CUSTOM_CABLE_APPROVE",
+      "CUSTOM_CABLE_RETURN_TO_ENGINEER",
+      "CUSTOM_CABLE_REJECT",
+      "CUSTOM_CABLE_COMPLETE_COSTING",
+      "CUSTOM_CABLE_APPROVE_COSTING",
+      "CUSTOM_CABLE_RETURN_COSTING",
+      "CUSTOM_CABLE_RETURN_TO_TO",
+      "CUSTOM_CABLE_NOTIFY_CUSTOMER",
+      "CUSTOMER_APPROVE",
+      "CUSTOMER_CANCEL",
+      "SALES_RETURN_TO_COSTING",
+      "SALES_RETURN_TO_TO",
+      "ORDER_RELEASE_VALIDATE",
+      "ORDER_RELEASE_APPROVE",
+      "ORDER_RELEASE_OVERRIDE"
+    ];
+    WORKFLOW_APPROVAL_LEVELS = ["NONE", "SINGLE", "TWO_LEVEL"];
+  }
+});
+
 // src/server/workflowRuntimeRepository.ts
 function requirePrisma24() {
   const prisma4 = getPrisma();
@@ -21512,7 +21556,11 @@ function toTemplateView(template) {
     proposedById: template.proposedById,
     publishedById: template.publishedById,
     emergency: template.emergency,
-    steps: template.steps.map((s) => ({ ...s })),
+    steps: template.steps.map((s) => ({
+      ...s,
+      responsibleRoleCodes: Array.isArray(s.responsibleRoleCodes) ? s.responsibleRoleCodes.filter((x) => typeof x === "string") : [],
+      approverRoleCodes: Array.isArray(s.approverRoleCodes) ? s.approverRoleCodes.filter((x) => typeof x === "string") : []
+    })),
     transitions: template.transitions.map((t) => ({
       ...t,
       conditionJson: parseTransitionCondition(t.conditionJson)
@@ -21632,6 +21680,17 @@ async function createWorkflowTemplate(input) {
   if (stepCodes.some((step) => !step) || new Set(stepCodes).size !== stepCodes.length) {
     throw Object.assign(new Error("Workflow step codes must be non-empty and unique."), { http: 400 });
   }
+  for (const step of input.steps) {
+    const handlerCode = String(step.handlerCode || "LEGACY_ORCHESTRATOR").trim().toUpperCase();
+    assertWorkflowHandlerCode(handlerCode);
+    const approvalLevel = String(step.approvalLevel || "NONE").trim().toUpperCase();
+    if (!WORKFLOW_APPROVAL_LEVELS.includes(approvalLevel)) {
+      throw Object.assign(new Error(`Invalid workflow approval level: ${approvalLevel}.`), { http: 400, code: "INVALID_WORKFLOW_APPROVAL" });
+    }
+    if (step.slaHours != null && (!Number.isInteger(Number(step.slaHours)) || Number(step.slaHours) < 0)) {
+      throw Object.assign(new Error("Workflow slaHours must be a non-negative integer."), { http: 400, code: "INVALID_WORKFLOW_SLA" });
+    }
+  }
   const stepSet = new Set(stepCodes);
   const transitions = input.transitions.map((transition) => ({
     ...transition,
@@ -21657,7 +21716,16 @@ async function createWorkflowTemplate(input) {
       sortOrder: step.sortOrder ?? index,
       isTerminal: step.isTerminal ?? false,
       allowCustomerAction: step.allowCustomerAction ?? false,
-      requiredPermission: step.requiredPermission?.trim() || null
+      requiredPermission: step.requiredPermission?.trim() || null,
+      handlerCode: String(step.handlerCode || "LEGACY_ORCHESTRATOR").trim().toUpperCase(),
+      responsibleRoleCodes: (step.responsibleRoleCodes || []).map((r) => String(r).trim().toUpperCase()).filter(Boolean),
+      departmentCode: step.departmentCode?.trim() || null,
+      approvalLevel: String(step.approvalLevel || "NONE").trim().toUpperCase(),
+      approverRoleCodes: (step.approverRoleCodes || []).map((r) => String(r).trim().toUpperCase()).filter(Boolean),
+      slaHours: step.slaHours == null ? null : Number(step.slaHours),
+      rejectTargetStepCode: step.rejectTargetStepCode?.trim().toUpperCase() || null,
+      returnTargetStepCode: step.returnTargetStepCode?.trim().toUpperCase() || null,
+      optional: step.optional ?? false
     })),
     transitions: transitions.map((transition) => ({
       transitionCode: transition.transitionCode,
@@ -21687,13 +21755,23 @@ async function createWorkflowTemplate(input) {
           sortOrder: step.sortOrder ?? index,
           isTerminal: step.isTerminal ?? false,
           allowCustomerAction: step.allowCustomerAction ?? false,
-          requiredPermission: step.requiredPermission?.trim() || null
+          requiredPermission: step.requiredPermission?.trim() || null,
+          handlerCode: String(step.handlerCode || "LEGACY_ORCHESTRATOR").trim().toUpperCase(),
+          responsibleRoleCodes: (step.responsibleRoleCodes || []).map((r) => String(r).trim().toUpperCase()).filter(Boolean),
+          departmentCode: step.departmentCode?.trim() || null,
+          approvalLevel: String(step.approvalLevel || "NONE").trim().toUpperCase(),
+          approverRoleCodes: (step.approverRoleCodes || []).map((r) => String(r).trim().toUpperCase()).filter(Boolean),
+          slaHours: step.slaHours == null ? null : Number(step.slaHours),
+          rejectTargetStepCode: step.rejectTargetStepCode?.trim().toUpperCase() || null,
+          returnTargetStepCode: step.returnTargetStepCode?.trim().toUpperCase() || null,
+          optional: step.optional ?? false
         })) },
         transitions: { create: transitions.map((transition) => ({
           transitionCode: transition.transitionCode,
           fromStepCode: transition.fromStepCode,
           toStepCode: transition.toStepCode,
           label: transition.label?.trim() || null,
+          actionCode: transition.actionCode?.trim().toUpperCase() || null,
           conditionJson: transition.conditionJson == null ? void 0 : transition.conditionJson
         })) }
       },
@@ -22329,6 +22407,7 @@ var init_workflowRuntimeRepository = __esm({
     init_workflowRuntimeService();
     init_inquiryProcessCommands();
     init_inquiryProcessResolver();
+    init_workflowHandlerCatalog();
     instanceInclude = {
       template: { include: { steps: true, transitions: true } },
       tasks: { include: { assignments: true }, orderBy: { createdAt: "asc" } },
@@ -69075,6 +69154,7 @@ function vipUsesStandardInquiryTemplate() {
 }
 
 // src/server/workflowRoutes.ts
+init_workflowHandlerCatalog();
 var workflowRouter = (0, import_express25.Router)();
 async function actorFromRequest6(req) {
   return resolveRequestActor(req.headers.authorization);
@@ -69210,6 +69290,15 @@ workflowRouter.get("/templates", async (req, res) => {
     const actor = await actorFromRequest6(req);
     const result = await listWorkflowTemplates(actor);
     res.json(result);
+  } catch (err) {
+    handleErr3(err, res);
+  }
+});
+workflowRouter.get("/templates/handler-catalog", async (req, res) => {
+  try {
+    const actor = await actorFromRequest6(req);
+    await listWorkflowTemplates(actor);
+    res.json({ handlers: WORKFLOW_HANDLER_CATALOG, approvalLevels: WORKFLOW_APPROVAL_LEVELS });
   } catch (err) {
     handleErr3(err, res);
   }

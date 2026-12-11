@@ -15,6 +15,15 @@ export interface WorkflowTemplateStepView {
   isTerminal: boolean;
   allowCustomerAction: boolean;
   requiredPermission: string | null;
+  handlerCode?: string;
+  responsibleRoleCodes?: string[];
+  departmentCode?: string | null;
+  approvalLevel?: string;
+  approverRoleCodes?: string[];
+  slaHours?: number | null;
+  rejectTargetStepCode?: string | null;
+  returnTargetStepCode?: string | null;
+  optional?: boolean;
 }
 
 export interface WorkflowTemplateTransitionView {

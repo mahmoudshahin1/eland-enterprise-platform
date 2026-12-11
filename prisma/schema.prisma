@@ -3477,6 +3477,15 @@ model WorkflowStep {
   isTerminal          Boolean          @default(false)
   allowCustomerAction Boolean          @default(false)
   requiredPermission  String?
+  handlerCode         String           @default("LEGACY_ORCHESTRATOR")
+  responsibleRoleCodes Json?
+  departmentCode      String?
+  approvalLevel       String           @default("NONE")
+  approverRoleCodes   Json?
+  slaHours            Int?
+  rejectTargetStepCode String?
+  returnTargetStepCode String?
+  optional            Boolean          @default(false)
 
   @@unique([templateId, stepCode])
   @@index([templateId])
@@ -3491,6 +3500,7 @@ model WorkflowTransition {
   toStepCode     String
   label          String?
   conditionJson  Json?
+  actionCode     String?
 
   @@unique([templateId, transitionCode])
   @@index([templateId, fromStepCode])
