@@ -77,6 +77,14 @@ platformAdminRouter.post('/jobs/:id/cancel', async (req, res) => {
     assertCanManagePlatformMetadata(actor);
     const result = await requestJobCancellation(req.params.id);
     if (result.count === 0) return res.status(404).json({ error: 'Job not found or already terminal.', code: 'NOT_FOUND' });
+    await appendServerAudit({
+      actorId: actor.id || actor.email || null,
+      actorName: actor.name || actor.email || null,
+      entity: 'BackgroundJob',
+      entityId: req.params.id,
+      action: 'CANCEL',
+      message: 'Background job cancellation requested by platform administrator.',
+    });
     res.json({ cancelled: true });
   } catch (err) {
     return handleAuthError(err, res);

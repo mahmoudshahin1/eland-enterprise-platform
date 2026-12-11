@@ -29,7 +29,12 @@ export async function setAdminSetting(
   updatedById?: string,
 ) {
   const definition = ADMIN_SETTING_DEFINITIONS[key];
-  if (!definition.validate(value)) throw new Error(`Invalid value for admin setting ${key}`);
+  if (!definition.validate(value)) {
+    throw Object.assign(new Error(`Invalid value for admin setting ${key}`), {
+      code: 'VALIDATION_FAILED',
+      http: 400,
+    });
+  }
 
   const prisma = requirePrisma();
   return prisma.adminSetting.upsert({
