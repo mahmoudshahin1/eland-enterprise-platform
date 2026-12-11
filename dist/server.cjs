@@ -21681,6 +21681,52 @@ var init_settingsRegistry = __esm({
 });
 
 // src/domain/workflowRuntimeService.ts
+function validateWorkflowDefinition(input) {
+  const fail18 = (message, code = "INVALID_WORKFLOW_DEFINITION") => {
+    throw Object.assign(new Error(message), { http: 400, code });
+  };
+  const stepCodes = input.steps.map((step) => step.stepCode.trim().toUpperCase());
+  const stepSet = new Set(stepCodes);
+  if (!stepSet.has("SUBMITTED")) fail18("Workflow definitions must declare a SUBMITTED entry step.");
+  const transitions = input.transitions.map((transition) => ({
+    ...transition,
+    transitionCode: transition.transitionCode.trim().toUpperCase(),
+    fromStepCode: transition.fromStepCode.trim().toUpperCase(),
+    toStepCode: transition.toStepCode.trim().toUpperCase()
+  }));
+  if (!transitions.some((transition) => transition.fromStepCode === "SUBMITTED" && transition.transitionCode === "START")) {
+    fail18("Workflow definitions must declare a START transition from SUBMITTED.");
+  }
+  for (const step of input.steps) {
+    const code = step.stepCode.trim().toUpperCase();
+    const approvalLevel = String(step.approvalLevel || "NONE").trim().toUpperCase();
+    const approverRoles = Array.isArray(step.approverRoleCodes) ? step.approverRoleCodes.map((role) => String(role).trim().toUpperCase()).filter(Boolean) : [];
+    if (approvalLevel !== "NONE" && approverRoles.length === 0) {
+      fail18(`Approval step ${code} must declare at least one approver role.`, "INVALID_WORKFLOW_APPROVAL");
+    }
+    for (const target of [step.rejectTargetStepCode, step.returnTargetStepCode]) {
+      if (target && !stepSet.has(target.trim().toUpperCase())) {
+        fail18(`Workflow step ${code} references an undeclared return target.`);
+      }
+    }
+    if (step.isTerminal && transitions.some((transition) => transition.fromStepCode === code)) {
+      fail18(`Terminal workflow step ${code} cannot have outgoing transitions.`);
+    }
+  }
+  const reachable = /* @__PURE__ */ new Set(["SUBMITTED"]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const transition of transitions) {
+      if (reachable.has(transition.fromStepCode) && !reachable.has(transition.toStepCode)) {
+        reachable.add(transition.toStepCode);
+        changed = true;
+      }
+    }
+  }
+  const unreachable = stepCodes.filter((code) => !reachable.has(code));
+  if (unreachable.length) fail18(`Workflow steps are unreachable from SUBMITTED: ${unreachable.join(", ")}.`);
+}
 function parseTransitionCondition(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const obj = raw;
@@ -22004,6 +22050,7 @@ async function createWorkflowTemplate(input) {
   if (new Set(transitions.map((t) => `${t.fromStepCode}:${t.transitionCode}`)).size !== transitions.length) {
     throw Object.assign(new Error("Workflow transition codes must be unique per source step."), { http: 400 });
   }
+  validateWorkflowDefinition({ steps: input.steps, transitions });
   const prisma4 = requirePrisma25();
   const contentHash = workflowContentHash({
     code,
@@ -22091,7 +22138,10 @@ async function createWorkflowTemplate(input) {
 async function proposeWorkflowTemplate(templateId, actor) {
   assertCanAdminWorkflow(actor);
   const prisma4 = requirePrisma25();
-  const template = await prisma4.workflowTemplate.findUnique({ where: { id: templateId } });
+  const template = await prisma4.workflowTemplate.findUnique({
+    where: { id: templateId },
+    include: { steps: true, transitions: true }
+  });
   if (!template) throw Object.assign(new Error("Workflow template not found."), { code: "NOT_FOUND" });
   if (template.status !== "DRAFT" && template.status !== "REJECTED") {
     throw Object.assign(new Error("Only draft or rejected workflow versions can be proposed."), { code: "INVALID_STATE", http: 409 });
@@ -22126,10 +22176,20 @@ async function publishWorkflowTemplate(templateId, actor, emergency = false, rea
     if (!reason || reason.trim().length < 10) throw Object.assign(new Error("Emergency publication requires a reason of at least 10 characters."), { code: "VALIDATION_FAILED", http: 400 });
   }
   const prisma4 = requirePrisma25();
-  const template = await prisma4.workflowTemplate.findUnique({ where: { id: templateId } });
+  const template = await prisma4.workflowTemplate.findUnique({
+    where: { id: templateId },
+    include: { steps: true, transitions: true }
+  });
   if (!template) throw Object.assign(new Error("Workflow template not found."), { code: "NOT_FOUND" });
   if (!emergency && template.status !== "APPROVED") throw Object.assign(new Error("Only approved workflow versions can be published."), { code: "INVALID_STATE", http: 409 });
   if (emergency && template.status !== "IN_REVIEW" && template.status !== "APPROVED") throw Object.assign(new Error("Emergency publication requires a workflow version in review or approved."), { code: "INVALID_STATE", http: 409 });
+  validateWorkflowDefinition({
+    steps: template.steps,
+    transitions: template.transitions.map((transition) => ({
+      ...transition,
+      conditionJson: parseTransitionCondition(transition.conditionJson)
+    }))
+  });
   const updated = await prisma4.$transaction(async (tx) => {
     await tx.workflowTemplate.updateMany({ where: { code: template.code, isActive: true }, data: { isActive: false } });
     return tx.workflowTemplate.update({ where: { id: templateId }, data: { isActive: true, status: "PUBLISHED", emergency, publishedById: actor.id || actor.email || null, publishedAt: /* @__PURE__ */ new Date() }, include: { steps: { orderBy: { sortOrder: "asc" } }, transitions: true } });

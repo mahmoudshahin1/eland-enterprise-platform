@@ -30,6 +30,7 @@ import {
   parseTransitionCondition,
   stepAllowsCustomerAction,
   taskTitleForStep,
+  validateWorkflowDefinition,
 } from '../domain/workflowRuntimeService';
 import { getInquiryProcessCode } from '../domain/inquiryProcessCommands';
 import { readInquiryProcessFromMetadata } from '../domain/inquiryProcessResolver';
@@ -355,6 +356,7 @@ export async function createWorkflowTemplate(input: {
   if (new Set(transitions.map((t) => `${t.fromStepCode}:${t.transitionCode}`)).size !== transitions.length) {
     throw Object.assign(new Error('Workflow transition codes must be unique per source step.'), { http: 400 });
   }
+  validateWorkflowDefinition({ steps: input.steps, transitions });
   const prisma = requirePrisma();
   const contentHash = workflowContentHash({
     code,
@@ -438,7 +440,10 @@ export async function createWorkflowTemplate(input: {
 export async function proposeWorkflowTemplate(templateId: string, actor: RequestActor) {
   assertCanAdminWorkflow(actor);
   const prisma = requirePrisma();
-  const template = await prisma.workflowTemplate.findUnique({ where: { id: templateId } });
+  const template = await prisma.workflowTemplate.findUnique({
+    where: { id: templateId },
+    include: { steps: true, transitions: true },
+  });
   if (!template) throw Object.assign(new Error('Workflow template not found.'), { code: 'NOT_FOUND' });
   if (template.status !== 'DRAFT' && template.status !== 'REJECTED') {
     throw Object.assign(new Error('Only draft or rejected workflow versions can be proposed.'), { code: 'INVALID_STATE', http: 409 });
@@ -475,10 +480,20 @@ export async function publishWorkflowTemplate(templateId: string, actor: Request
     if (!reason || reason.trim().length < 10) throw Object.assign(new Error('Emergency publication requires a reason of at least 10 characters.'), { code: 'VALIDATION_FAILED', http: 400 });
   }
   const prisma = requirePrisma();
-  const template = await prisma.workflowTemplate.findUnique({ where: { id: templateId } });
+  const template = await prisma.workflowTemplate.findUnique({
+    where: { id: templateId },
+    include: { steps: true, transitions: true },
+  });
   if (!template) throw Object.assign(new Error('Workflow template not found.'), { code: 'NOT_FOUND' });
   if (!emergency && template.status !== 'APPROVED') throw Object.assign(new Error('Only approved workflow versions can be published.'), { code: 'INVALID_STATE', http: 409 });
   if (emergency && template.status !== 'IN_REVIEW' && template.status !== 'APPROVED') throw Object.assign(new Error('Emergency publication requires a workflow version in review or approved.'), { code: 'INVALID_STATE', http: 409 });
+  validateWorkflowDefinition({
+    steps: template.steps,
+    transitions: template.transitions.map((transition) => ({
+      ...transition,
+      conditionJson: parseTransitionCondition(transition.conditionJson),
+    })),
+  });
   const updated = await prisma.$transaction(async (tx) => {
     await tx.workflowTemplate.updateMany({ where: { code: template.code, isActive: true }, data: { isActive: false } });
     return tx.workflowTemplate.update({ where: { id: templateId }, data: { isActive: true, status: 'PUBLISHED', emergency, publishedById: actor.id || actor.email || null, publishedAt: new Date() }, include: { steps: { orderBy: { sortOrder: 'asc' } }, transitions: true } });

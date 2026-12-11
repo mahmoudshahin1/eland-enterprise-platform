@@ -54,6 +54,68 @@ export interface WorkflowTransitionContext {
   taskResult?: string | null;
 }
 
+export interface WorkflowDefinitionValidationInput {
+  steps: Array<Pick<WorkflowTemplateStepView, 'stepCode'> & Partial<Pick<WorkflowTemplateStepView, 'isTerminal' | 'approvalLevel' | 'approverRoleCodes' | 'rejectTargetStepCode' | 'returnTargetStepCode'>>>;
+  transitions: Array<Pick<WorkflowTemplateTransitionView, 'transitionCode' | 'fromStepCode' | 'toStepCode'> & Partial<Pick<WorkflowTemplateTransitionView, 'conditionJson'>>>;
+}
+
+/**
+ * Validates the topology and approval metadata before a definition becomes
+ * executable. This intentionally stays pure so draft creation and publication
+ * can share the same guard and tests do not need a database.
+ */
+export function validateWorkflowDefinition(input: WorkflowDefinitionValidationInput): void {
+  const fail = (message: string, code = 'INVALID_WORKFLOW_DEFINITION'): never => {
+    throw Object.assign(new Error(message), { http: 400, code });
+  };
+  const stepCodes = input.steps.map((step) => step.stepCode.trim().toUpperCase());
+  const stepSet = new Set(stepCodes);
+  if (!stepSet.has('SUBMITTED')) fail('Workflow definitions must declare a SUBMITTED entry step.');
+
+  const transitions = input.transitions.map((transition) => ({
+    ...transition,
+    transitionCode: transition.transitionCode.trim().toUpperCase(),
+    fromStepCode: transition.fromStepCode.trim().toUpperCase(),
+    toStepCode: transition.toStepCode.trim().toUpperCase(),
+  }));
+  if (!transitions.some((transition) => transition.fromStepCode === 'SUBMITTED' && transition.transitionCode === 'START')) {
+    fail('Workflow definitions must declare a START transition from SUBMITTED.');
+  }
+
+  for (const step of input.steps) {
+    const code = step.stepCode.trim().toUpperCase();
+    const approvalLevel = String(step.approvalLevel || 'NONE').trim().toUpperCase();
+    const approverRoles = Array.isArray(step.approverRoleCodes)
+      ? step.approverRoleCodes.map((role) => String(role).trim().toUpperCase()).filter(Boolean)
+      : [];
+    if (approvalLevel !== 'NONE' && approverRoles.length === 0) {
+      fail(`Approval step ${code} must declare at least one approver role.`, 'INVALID_WORKFLOW_APPROVAL');
+    }
+    for (const target of [step.rejectTargetStepCode, step.returnTargetStepCode]) {
+      if (target && !stepSet.has(target.trim().toUpperCase())) {
+        fail(`Workflow step ${code} references an undeclared return target.`);
+      }
+    }
+    if (step.isTerminal && transitions.some((transition) => transition.fromStepCode === code)) {
+      fail(`Terminal workflow step ${code} cannot have outgoing transitions.`);
+    }
+  }
+
+  const reachable = new Set(['SUBMITTED']);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const transition of transitions) {
+      if (reachable.has(transition.fromStepCode) && !reachable.has(transition.toStepCode)) {
+        reachable.add(transition.toStepCode);
+        changed = true;
+      }
+    }
+  }
+  const unreachable = stepCodes.filter((code) => !reachable.has(code));
+  if (unreachable.length) fail(`Workflow steps are unreachable from SUBMITTED: ${unreachable.join(', ')}.`);
+}
+
 export function parseTransitionCondition(raw: unknown): WorkflowTransitionCondition | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
