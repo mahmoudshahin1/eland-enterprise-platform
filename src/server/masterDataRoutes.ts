@@ -65,6 +65,7 @@ import {
   workbookFromArrayBuffer,
 } from '../services/importPipelineService';
 import { CableBomRawMaterial, MasterImportKind } from '../types';
+import { ImportFileSecurityError, validateImportFile } from '../services/importFileSecurity';
 import {
   BOM_CONFLICT_CLASSIFICATIONS,
 } from '../services/engineeringMapping';
@@ -1606,9 +1607,7 @@ masterDataRouter.post('/imports/analyze', async (req, res) => {
       : '';
     if (!encoded) return res.status(400).json({ error: 'workbookBase64 is required.', code: 'VALIDATION_ERROR' });
     const workbookBytes = Buffer.from(encoded, 'base64');
-    if (workbookBytes.length === 0 || workbookBytes.length > MAX_IMPORT_BYTES) {
-      return res.status(400).json({ error: 'workbookBase64 must be a non-empty Excel file up to 50 MB.', code: 'VALIDATION_ERROR' });
-    }
+    validateImportFile(workbookBytes, typeof body.sourceFile === 'string' ? body.sourceFile : 'upload.xlsx');
     const workbook = workbookFromArrayBuffer(workbookBytes.buffer.slice(workbookBytes.byteOffset, workbookBytes.byteOffset + workbookBytes.byteLength));
     const analysis = analyzeWorkbook(workbook, {
       sourceFile: typeof body.sourceFile === 'string' ? body.sourceFile : 'upload.xlsx',
@@ -1739,8 +1738,11 @@ async function runImport(req: {
   if ((!Array.isArray(rows) || !kind) && typeof req.body.workbookBase64 === 'string') {
     const encoded = req.body.workbookBase64.replace(/^data:.*?;base64,/, '').trim();
     const workbookBytes = Buffer.from(encoded, 'base64');
-    if (!encoded || workbookBytes.length === 0 || workbookBytes.length > MAX_IMPORT_BYTES) {
-      throw Object.assign(new Error('workbookBase64 must be a non-empty Excel file up to 50 MB.'), { http: 400 });
+    try {
+      validateImportFile(workbookBytes, req.body.sourceFile || 'upload.xlsx');
+    } catch (error) {
+      if (error instanceof ImportFileSecurityError) throw Object.assign(error, { http: 400 });
+      throw error;
     }
     const workbook = workbookFromArrayBuffer(
       workbookBytes.buffer.slice(workbookBytes.byteOffset, workbookBytes.byteOffset + workbookBytes.byteLength)

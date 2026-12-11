@@ -45334,6 +45334,95 @@ function previewKind(kind, rows, sourceFile, importedBy, options = {}) {
   return commitKind(kind, rows, sourceFile, importedBy, { ...options, persist: false });
 }
 
+// src/services/importFileSecurity.ts
+var XLSX_MAGIC = [80, 75, 3, 4];
+var ZIP_CENTRAL_MAGIC = 33639248;
+var ZIP_END_MAGIC = 101010256;
+var IMPORT_FILE_LIMITS = {
+  maxBytes: 50 * 1024 * 1024,
+  maxZipEntries: 1e4,
+  maxUncompressedBytes: 300 * 1024 * 1024,
+  maxExpansionRatio: 100
+};
+var ImportFileSecurityError = class extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+    this.name = "ImportFileSecurityError";
+  }
+};
+function extensionOf(sourceFile) {
+  const clean3 = sourceFile.split(/[?#]/, 1)[0].toLowerCase();
+  const dot = clean3.lastIndexOf(".");
+  return dot >= 0 ? clean3.slice(dot) : "";
+}
+function isZip(bytes) {
+  return XLSX_MAGIC.every((value, index) => bytes[index] === value);
+}
+function readU16(bytes, offset) {
+  return bytes[offset] | bytes[offset + 1] << 8;
+}
+function readU32(bytes, offset) {
+  return (bytes[offset] | bytes[offset + 1] << 8 | bytes[offset + 2] << 16 | bytes[offset + 3] << 24) >>> 0;
+}
+function scanZip(bytes) {
+  const lowerBound = Math.max(0, bytes.length - 65557);
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= lowerBound; i -= 1) {
+    if (readU32(bytes, i) === ZIP_END_MAGIC) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw new ImportFileSecurityError("INVALID_ZIP", "The Excel file has no valid ZIP end record.");
+  const entries = readU16(bytes, eocd + 10);
+  const centralSize = readU32(bytes, eocd + 12);
+  const centralOffset = readU32(bytes, eocd + 16);
+  if (entries > IMPORT_FILE_LIMITS.maxZipEntries) {
+    throw new ImportFileSecurityError("ZIP_ENTRY_LIMIT", "The workbook contains too many ZIP entries.");
+  }
+  if (centralOffset + centralSize > bytes.length) {
+    throw new ImportFileSecurityError("INVALID_ZIP", "The workbook ZIP directory is truncated.");
+  }
+  let cursor = centralOffset;
+  let totalUncompressed = 0;
+  for (let index = 0; index < entries; index += 1) {
+    if (readU32(bytes, cursor) !== ZIP_CENTRAL_MAGIC) {
+      throw new ImportFileSecurityError("INVALID_ZIP", "The workbook ZIP directory is invalid.");
+    }
+    const compressed = readU32(bytes, cursor + 20);
+    const uncompressed = readU32(bytes, cursor + 24);
+    const nameLength = readU16(bytes, cursor + 28);
+    const extraLength = readU16(bytes, cursor + 30);
+    const commentLength = readU16(bytes, cursor + 32);
+    const recordSize = 46 + nameLength + extraLength + commentLength;
+    if (cursor + recordSize > bytes.length) throw new ImportFileSecurityError("INVALID_ZIP", "The workbook ZIP directory is truncated.");
+    totalUncompressed += uncompressed;
+    if (totalUncompressed > IMPORT_FILE_LIMITS.maxUncompressedBytes) {
+      throw new ImportFileSecurityError("ZIP_UNCOMPRESSED_LIMIT", "The workbook expands beyond the allowed size.");
+    }
+    if (compressed > 0 && uncompressed / compressed > IMPORT_FILE_LIMITS.maxExpansionRatio) {
+      throw new ImportFileSecurityError("ZIP_EXPANSION_LIMIT", "The workbook contains an unsafe compression ratio.");
+    }
+    cursor += recordSize;
+  }
+}
+function validateImportFile(bytes, sourceFile) {
+  if (!bytes.length || bytes.length > IMPORT_FILE_LIMITS.maxBytes) {
+    throw new ImportFileSecurityError("FILE_SIZE_LIMIT", "Import files must be non-empty and no larger than 50 MB.");
+  }
+  const extension = extensionOf(sourceFile);
+  if ([".xls", ".xlsm", ".xlsb"].includes(extension)) {
+    throw new ImportFileSecurityError("UNSUPPORTED_EXTENSION", "Only .xlsx and .csv imports are supported.");
+  }
+  if (extension && ![".xlsx", ".csv"].includes(extension)) {
+    throw new ImportFileSecurityError("UNSUPPORTED_EXTENSION", "Only .xlsx and .csv imports are supported.");
+  }
+  if (extension === ".csv") return;
+  if (!isZip(bytes)) throw new ImportFileSecurityError("INVALID_SIGNATURE", "The .xlsx file does not have a valid ZIP signature.");
+  scanZip(bytes);
+}
+
 // src/server/masterDataRoutes.ts
 init_engineeringMapping();
 init_governanceRepository();
@@ -47357,9 +47446,7 @@ masterDataRouter.post("/imports/analyze", async (req, res) => {
     const encoded = typeof body.workbookBase64 === "string" ? body.workbookBase64.replace(/^data:.*?;base64,/, "").trim() : "";
     if (!encoded) return res.status(400).json({ error: "workbookBase64 is required.", code: "VALIDATION_ERROR" });
     const workbookBytes = Buffer.from(encoded, "base64");
-    if (workbookBytes.length === 0 || workbookBytes.length > MAX_IMPORT_BYTES) {
-      return res.status(400).json({ error: "workbookBase64 must be a non-empty Excel file up to 50 MB.", code: "VALIDATION_ERROR" });
-    }
+    validateImportFile(workbookBytes, typeof body.sourceFile === "string" ? body.sourceFile : "upload.xlsx");
     const workbook = workbookFromArrayBuffer(workbookBytes.buffer.slice(workbookBytes.byteOffset, workbookBytes.byteOffset + workbookBytes.byteLength));
     const analysis = analyzeWorkbook(workbook, {
       sourceFile: typeof body.sourceFile === "string" ? body.sourceFile : "upload.xlsx",
@@ -47473,8 +47560,11 @@ async function runImport(req, persist) {
   if ((!Array.isArray(rows) || !kind) && typeof req.body.workbookBase64 === "string") {
     const encoded = req.body.workbookBase64.replace(/^data:.*?;base64,/, "").trim();
     const workbookBytes = Buffer.from(encoded, "base64");
-    if (!encoded || workbookBytes.length === 0 || workbookBytes.length > MAX_IMPORT_BYTES) {
-      throw Object.assign(new Error("workbookBase64 must be a non-empty Excel file up to 50 MB."), { http: 400 });
+    try {
+      validateImportFile(workbookBytes, req.body.sourceFile || "upload.xlsx");
+    } catch (error) {
+      if (error instanceof ImportFileSecurityError) throw Object.assign(error, { http: 400 });
+      throw error;
     }
     const workbook = workbookFromArrayBuffer(
       workbookBytes.buffer.slice(workbookBytes.byteOffset, workbookBytes.byteOffset + workbookBytes.byteLength)
@@ -78082,11 +78172,11 @@ function assertMagicBytes(mimeType, content) {
   const starts = (value) => content.subarray(0, value.length).toString("ascii") === value;
   const isPng = content.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
   const isJpeg = content.subarray(0, 3).equals(Buffer.from([255, 216, 255]));
-  const isZip = content.subarray(0, 2).toString("ascii") === "PK";
+  const isZip2 = content.subarray(0, 2).toString("ascii") === "PK";
   if (mimeType === "application/pdf" && !starts("%PDF-")) throw issue("VALIDATION_FAILED", "PDF content signature is invalid.");
   if (mimeType === "image/png" && !isPng) throw issue("VALIDATION_FAILED", "PNG content signature is invalid.");
   if (mimeType === "image/jpeg" && !isJpeg) throw issue("VALIDATION_FAILED", "JPEG content signature is invalid.");
-  if ((mimeType.includes("spreadsheet") || mimeType.includes("excel") || mimeType.includes("zip")) && !isZip) throw issue("VALIDATION_FAILED", "Workbook content signature is invalid.");
+  if ((mimeType.includes("spreadsheet") || mimeType.includes("excel") || mimeType.includes("zip")) && !isZip2) throw issue("VALIDATION_FAILED", "Workbook content signature is invalid.");
 }
 async function readStoredFile(actor, id) {
   const prisma4 = getPrisma();
