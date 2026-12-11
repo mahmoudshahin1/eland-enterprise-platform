@@ -43,7 +43,7 @@ Open `http://<server>:3860`.
 Start-up sequence (`docker/entrypoint.sh`), visible in the log:
 
 1. Wait for PostgreSQL.
-2. `prisma migrate deploy` — all 77 migrations (skip with `SKIP_MIGRATE=1`).
+2. `prisma migrate deploy` — all 91 migrations (skip with `SKIP_MIGRATE=1`).
 3. Base seed (`RUN_SEED=1`): cable parameters, number sequences, roles and permissions, incoterms; creates `admin` / `admin@energya.com` with `ADMIN_SEED_PASSWORD` once.
 4. Master data (`IMPORT_MASTERS=1`): only when `CableMaster` is empty, imports `data/source`:
    **432 cables, 4,822 BOM lines, 74 raw materials, 103 drums**. Re-running changes nothing.
@@ -58,7 +58,7 @@ Start-up sequence (`docker/entrypoint.sh`), visible in the log:
 
 The database volume is `energya-quotation-rc4_energya_quotation_pg18` (the rc4 volume). rc3's volume (`energya_quotation_pgdata`, PostgreSQL 16) is not used.
 
-**Upgrading a server that runs rc4–rc7:** stop it first, then start rc8. rc8 adds one data migration (`20261210090000_to_line_length_semantics`, 77 in total) that fixes Technical-Office lines whose km value sat in the drums column. Test data is kept; rc6 adds no migration (rc5 added one). On an existing database the costing seed is skipped when costing settings already exist.
+**Upgrading a server that runs rc4–rc7:** stop it first, then start this branch. The current branch applies additive customer, catalog, BOM, workflow, import-provenance, and file-storage migrations. Test data is kept; never delete the PostgreSQL volume during an upgrade. On an existing database the costing seed is skipped when costing settings already exist.
 
 ```bash
 cd energya-quotation-1.0.0-rc4 && docker compose -f docker-compose.standalone.yml down     # keeps the volume
@@ -110,7 +110,10 @@ docker compose -f docker-compose.standalone.yml ps
 docker compose -f docker-compose.standalone.yml restart app
 docker compose -f docker-compose.standalone.yml down          # keeps the data volume
 docker compose -f docker-compose.standalone.yml exec db pg_dump -U energya -d energya_quotation -Fc -f /backups/backup.dump
+docker compose -f docker-compose.standalone.yml exec db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f "/backups/backup-$(date +%Y%m%d-%H%M%S).dump"'
 ```
+
+Uploaded files are persisted in `docker/storage` and database dumps in `docker/backups`; back up both directories together.
 
 Server without internet: on a connected PC run `docker compose -f docker-compose.standalone.yml build`, then
 `docker save energya-quotation:1.0.0-rc5 postgres:18-alpine -o images.tar`; on the server `docker load -i images.tar`

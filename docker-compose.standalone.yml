@@ -38,6 +38,8 @@ services:
         condition: service_healthy
     env_file:
       - .env
+    volumes:
+      - ./docker/storage:/app/.storage
     command: ["sh", "docker/entrypoint.sh"]
     environment:
       APP_VERSION: 1.0.0-rc8
@@ -77,5 +79,5 @@ services:
 
 volumes:
   energya_quotation_pg18:
-    # Fixed name: the rc4/rc5 test database is reused (rc8 adds one data migration; 77).
+    # Fixed name: the existing demo database volume is reused across additive migrations.
     name: energya-quotation-rc4_energya_quotation_pg18
