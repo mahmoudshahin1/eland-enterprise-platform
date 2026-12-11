@@ -47,6 +47,13 @@ describe('Task 05I-DF-B4-B — Shipping Cost Master', () => {
     assert.equal(health.ok, true, health.error);
     await seedDevelopmentUsers();
     const prisma = getPrisma()!;
+    // The local demo database may not have the global country master seeded;
+    // this suite owns the EG country prerequisite for its shipping-port tests.
+    await prisma.country.upsert({
+      where: { code: 'EG' },
+      create: { code: 'EG', name: 'Egypt', active: true },
+      update: { name: 'Egypt', active: true },
+    });
     const adminRole = await prisma.role.findFirst({ where: { code: SYSTEM_ADMIN_ROLE_CODE } });
     const customerRole = await prisma.role.findFirst({ where: { code: 'CUSTOMER_USER' } });
     const salesRole = await prisma.role.findFirst({ where: { code: 'SALES_REPRESENTATIVE' } });
