@@ -21,6 +21,7 @@ import { exportMasterDataExcel } from './masterDataExportService';
 import { sendExcelResponse } from './excelWorkbook';
 import { listCustomerCableAssignments, removeCustomerCableAssignment, upsertCustomerCableAssignment, listCustomerDrumAssignments, removeCustomerDrumAssignment, upsertCustomerDrumAssignment } from './customerCatalogAssignmentRepository';
 import { listAccessories, listCustomerAccessoryAssignments, removeCustomerAccessoryAssignment, upsertAccessory, upsertCustomerAccessoryAssignment } from './accessoryRepository';
+import { createCustomerDocument, deleteCustomerDocument, listCustomerDocuments } from './customerDocumentRepository';
 
 export const adminCustomerRouter = Router();
 
@@ -184,6 +185,30 @@ adminCustomerRouter.delete('/customers/:id/catalog/accessories/:code', async (re
     const actor = await actorOf(req);
     requirePermission(actor, 'ACCESSORY', 'CUSTOMER_ASSIGNMENT', 'MANAGE');
     res.json(await removeCustomerAccessoryAssignment(actor, req.params.id, req.params.code));
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.get('/customers/:id/documents', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'CUSTOMER', 'PROFILE', 'MANAGE');
+    res.json({ documents: await listCustomerDocuments(req.params.id) });
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.post('/customers/:id/documents', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'CUSTOMER', 'PROFILE', 'MANAGE');
+    res.status(201).json({ document: await createCustomerDocument(actor, { ...req.body, customerId: req.params.id }) });
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.delete('/customers/:id/documents/:documentId', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'CUSTOMER', 'PROFILE', 'MANAGE');
+    res.json(await deleteCustomerDocument(actor, req.params.documentId));
   } catch (err) { sendErr(res, err); }
 });
 

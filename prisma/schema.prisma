@@ -2299,6 +2299,7 @@ model Customer {
   cableAssignments              CustomerCableAssignment[]
   drumAssignments               CustomerDrumAssignment[]
   accessoryAssignments          CustomerAccessoryAssignment[]
+  documents                     CustomerDocument[]
   orgTeamLinks                  OrgTeamCustomer[]
   technicalOfficeRequests       TechnicalOfficeRequest[]
   approvedCustomCables          ApprovedCustomCable[]
@@ -4877,9 +4878,29 @@ model StoredFile {
   ownerCustomerId String?
   uploadedById    String?
   createdAt       DateTime @default(now())
+  customerDocuments CustomerDocument[]
 
   @@index([sha256])
   @@index([ownerCustomerId, createdAt])
+}
+
+model CustomerDocument {
+  id              String   @id @default(cuid())
+  customerId      String
+  storedFileId    String
+  category        String
+  title           String
+  validFrom       DateTime?
+  validTo         DateTime?
+  visibleToCustomer Boolean @default(true)
+  createdBy       String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  customer        Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  storedFile      StoredFile @relation(fields: [storedFileId], references: [id], onDelete: Restrict)
+
+  @@index([customerId, category, visibleToCustomer])
+  @@index([storedFileId])
 }
 
 enum BackgroundJobStatus {

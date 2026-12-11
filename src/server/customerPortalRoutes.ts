@@ -8,6 +8,7 @@ import { hashPassword } from '../domain/passwordService';
 import { appendServerAudit } from './serverAudit';
 import { customerShippingIsRestricted } from './customerShippingPolicy';
 import { listAccessories } from './accessoryRepository';
+import { listCustomerDocuments } from './customerDocumentRepository';
 
 export const customerPortalRouter = Router();
 
@@ -94,6 +95,20 @@ customerPortalRouter.get('/accessories', async (req, res) => {
     if (!restricted) return res.json({ accessories: await listAccessories(true), restricted: false });
     const assignments = await prisma?.customerAccessoryAssignment.findMany({ where: { customerId: { in: ids }, available: true }, include: { accessory: true }, orderBy: { accessoryCode: 'asc' } });
     res.json({ accessories: (assignments || []).map((a) => a.accessory), restricted: true });
+  } catch (err) {
+    const error = err as Error & { code?: string };
+    res.status(error.code === 'UNAUTHORIZED' ? 403 : 500).json({ error: error.message, code: error.code || 'INTERNAL_ERROR' });
+  }
+});
+
+customerPortalRouter.get('/documents', async (req, res) => {
+  const actor = await requireCustomerActor(req.headers.authorization, res);
+  if (!actor) return;
+  try {
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:DOCUMENT:VIEW');
+    const ids = actor.customerMasterIds ?? [];
+    const documents = (await Promise.all(ids.map((id) => listCustomerDocuments(id, true)))).flat();
+    res.json({ documents: documents.map((document) => ({ ...document, storedFile: { id: document.storedFile.id, fileName: document.storedFile.fileName, mimeType: document.storedFile.mimeType, sizeBytes: document.storedFile.sizeBytes, createdAt: document.storedFile.createdAt } })) });
   } catch (err) {
     const error = err as Error & { code?: string };
     res.status(error.code === 'UNAUTHORIZED' ? 403 : 500).json({ error: error.message, code: error.code || 'INTERNAL_ERROR' });
