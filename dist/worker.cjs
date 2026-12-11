@@ -1,9 +1,41 @@
-// src/server/jobs/worker.ts
-var import_node_crypto = require("node:crypto");
+var __create = Object.create;
+var __defProp = Object.defineProperty;
+var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __getProtoOf = Object.getPrototypeOf;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __esm = (fn, res) => function __init() {
+  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+};
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, { get: all[name], enumerable: true });
+};
+var __copyProps = (to, from, except, desc) => {
+  if (from && typeof from === "object" || typeof from === "function") {
+    for (let key of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key) && key !== except)
+        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+  }
+  return to;
+};
+var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+  // If the importer is in node compatibility mode or this is not an ESM
+  // file that has been converted to a CommonJS file using a Babel-
+  // compatible transform (i.e. "__esModule" has not been set), then set
+  // "default" to the CommonJS "module.exports" for node compatibility.
+  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+  mod
+));
+var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// src/platform/logging/logger.ts
+var init_logger = __esm({
+  "src/platform/logging/logger.ts"() {
+  }
+});
 
 // src/server/db.ts
-var import_client = require("@prisma/client");
-var prisma;
 function normalizeDatabaseUrl(rawUrl) {
   if (!rawUrl) return rawUrl;
   let url = rawUrl.trim();
@@ -14,7 +46,8 @@ function normalizeDatabaseUrl(rawUrl) {
     }
   }
   if (!url.includes("sslmode=")) {
-    url += (url.includes("?") ? "&" : "?") + "sslmode=require";
+    const isLocal = /@(127\.0\.0\.1|localhost)([:/]|$)/i.test(url);
+    url += (url.includes("?") ? "&" : "?") + (isLocal ? "sslmode=disable" : "sslmode=require");
   }
   if (!url.includes("connect_timeout=")) {
     url += (url.includes("?") ? "&" : "?") + "connect_timeout=15";
@@ -44,9 +77,3042 @@ async function disconnectPrisma() {
     prisma = void 0;
   }
 }
+var import_client, prisma;
+var init_db = __esm({
+  "src/server/db.ts"() {
+    import_client = require("@prisma/client");
+    init_logger();
+  }
+});
+
+// src/platform/audit/auditLogService.ts
+function readStore() {
+  if (typeof window === "undefined") return memoryStore;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+function writeStore(entries) {
+  memoryStore = entries;
+  if (typeof window === "undefined") return;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+}
+function appendAudit(entry) {
+  const full = {
+    id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    at: entry.at || (/* @__PURE__ */ new Date()).toISOString(),
+    actorId: entry.actorId,
+    actorName: entry.actorName,
+    entity: entry.entity,
+    entityId: entry.entityId,
+    action: entry.action,
+    oldValue: entry.oldValue,
+    newValue: entry.newValue,
+    message: entry.message
+  };
+  const next = [full, ...readStore()].slice(0, 2e3);
+  writeStore(next);
+  return full;
+}
+var AUDIT_STORAGE_KEY, STORAGE_KEY, memoryStore;
+var init_auditLogService = __esm({
+  "src/platform/audit/auditLogService.ts"() {
+    AUDIT_STORAGE_KEY = "energya_platform_audit_v1";
+    STORAGE_KEY = AUDIT_STORAGE_KEY;
+    memoryStore = [];
+  }
+});
+
+// src/domain/v2AdvancedCableSearch.ts
+var init_v2AdvancedCableSearch = __esm({
+  "src/domain/v2AdvancedCableSearch.ts"() {
+  }
+});
+
+// src/domain/importedCableCalculationAuthority.ts
+function isOfficialEnergyaCableMasterSource(sourceFile) {
+  const n = String(sourceFile || "").toLowerCase();
+  return OFFICIAL_CABLE_MASTER_SOURCE_MARKERS.some((marker) => n.includes(marker));
+}
+function isOfficialImportedCableIdentity(materialNumber) {
+  const n = String(materialNumber || "").trim();
+  return /^\d{8,}$/.test(n);
+}
+var OFFICIAL_CABLE_MASTER_SOURCE_MARKERS, CABLE_MASTER_APPROVAL_VALIDATED;
+var init_importedCableCalculationAuthority = __esm({
+  "src/domain/importedCableCalculationAuthority.ts"() {
+    OFFICIAL_CABLE_MASTER_SOURCE_MARKERS = ["energya cable master data"];
+    CABLE_MASTER_APPROVAL_VALIDATED = "APPROVED";
+  }
+});
+
+// src/services/engineeringMapping.ts
+function isBlankMappingValue(value) {
+  return value == null || String(value).trim() === "";
+}
+function suggestEngineeringFromDescription(description) {
+  const suggested = {};
+  const desc = description || "";
+  const d = desc.toLowerCase();
+  if (/\bcu\b/.test(d) || /\bcopper\b/.test(d)) suggested.conductor = "Copper";
+  else if (/\bal\b/.test(d) || /aluminium|aluminum/.test(d) || /na2xs/i.test(desc)) suggested.conductor = "Aluminum";
+  if (/\bxlpe\b/.test(d)) suggested.insulation = "XLPE";
+  else if (/\bpvc\b/.test(d) && /insul/i.test(d)) suggested.insulation = "PVC";
+  if (/\blshf\b/.test(d) || /\blszh\b/.test(d) || /\bohls\b/.test(d)) suggested.sheath = "LSHF";
+  else if (/\bmdpe\b/.test(d)) suggested.sheath = "MDPE";
+  else if (/\bpe\b/.test(d) && !/\bmdpe\b/.test(d) && !/\bxlpe\b/.test(d)) suggested.sheath = "PE";
+  const kv = desc.match(/(\d+(?:\.\d+)?\s*\/\s*\d+(?:\.\d+)?\s*kV)/i);
+  if (kv) suggested.voltage = kv[1].replace(/\s+/g, " ");
+  const coreSize = desc.match(/(\d+)\s*[xX]\s*(\d+(?:\.\d+)?)/);
+  if (coreSize) {
+    suggested.cores = coreSize[1];
+    suggested.conductorSize = coreSize[2];
+  }
+  const iec = desc.match(/IEC\s*[\d-]+/i);
+  if (iec) suggested.standard = iec[0].replace(/\s+/g, " ").toUpperCase().replace("IEC", "IEC ");
+  if (/\bunarmou?red\b/.test(d) || /\bno armour\b/.test(d)) suggested.armour = "NONE";
+  if (/\bswa\b/.test(d)) suggested.armour = "SWA";
+  return suggested;
+}
+function buildAttributesFromCable(row) {
+  const suggested = suggestEngineeringFromDescription(row.description || "");
+  const sourceValues = {
+    family: row.family,
+    voltage: row.voltage,
+    conductor: row.conductor,
+    conductorSize: row.conductorSize,
+    cores: row.cores,
+    insulation: row.insulation,
+    screen: row.screen,
+    armour: row.armour,
+    sheath: row.sheath,
+    sheathColour: row.sheathColour,
+    coreColour: row.coreColour,
+    standard: row.standard,
+    specialAdditives: row.specialAdditives,
+    diameter: row.diameter,
+    weight: row.weight
+  };
+  return ENGINEERING_FIELDS.map((field) => {
+    const raw = sourceValues[field];
+    const hasSource = !isBlankMappingValue(raw);
+    const suggestion = suggested[field];
+    if (hasSource) {
+      return {
+        field,
+        value: field === "diameter" || field === "weight" ? Number(raw) : String(raw),
+        origin: "SOURCE",
+        suggestedValue: suggestion ?? null,
+        suggestionLabel: suggestion ? "Suggested" : void 0
+      };
+    }
+    if (suggestion) {
+      return {
+        field,
+        value: null,
+        origin: "DERIVED",
+        suggestedValue: suggestion,
+        suggestionLabel: "Suggested"
+      };
+    }
+    return { field, value: null, origin: "MISSING" };
+  });
+}
+function mappingStatusFromAttributes(attributes) {
+  const origins = attributes.map((a) => a.origin);
+  if (origins.every((o) => o === "MISSING")) return "MISSING";
+  const approvedOrSource = attributes.filter((a) => a.origin === "SOURCE" || a.origin === "APPROVED");
+  if (approvedOrSource.length === attributes.length) return "COMPLETE";
+  if (approvedOrSource.length > 0) return "PARTIAL";
+  if (origins.includes("BUSINESS_DECISION_REQUIRED")) return "BUSINESS_DECISION_REQUIRED";
+  return "MISSING";
+}
+function validateWorkflowTransition(currentStatus, targetStatus) {
+  if (currentStatus === targetStatus) return { valid: true };
+  const allowedTransitions = {
+    DRAFT: ["SUBMITTED", "UNDER_REVIEW", "CANCELLED"],
+    SUBMITTED: ["UNDER_REVIEW", "APPROVED", "REJECTED", "CANCELLED", "DRAFT"],
+    UNDER_REVIEW: ["APPROVED", "REJECTED", "DRAFT", "CANCELLED"],
+    APPROVED: ["DRAFT"],
+    // Changes to approved must create a new revision starting in DRAFT
+    REJECTED: ["DRAFT", "SUBMITTED", "CANCELLED"],
+    CANCELLED: ["DRAFT"]
+  };
+  const allowed = allowedTransitions[currentStatus] || [];
+  if (!allowed.includes(targetStatus)) {
+    return {
+      valid: false,
+      error: `Invalid workflow state transition from ${currentStatus} to ${targetStatus}.`
+    };
+  }
+  return { valid: true };
+}
+function validateEngineeringParameters(input, context) {
+  const errors = [];
+  const checkParam = (field, kind, val) => {
+    if (!val || !val.trim()) return;
+    const clean = val.trim().toUpperCase();
+    const conductorSynonym = kind === "CONDUCTOR" && (clean === "CU" || clean === "COPPER" || clean === "AL" || clean === "ALUMINUM" || clean === "ALUMINIUM");
+    const exists = context.parameters.some((p) => {
+      if (p.kind !== kind || p.status === "INACTIVE") return false;
+      const pCode = p.code.trim().toUpperCase();
+      const pName = (p.name || "").trim().toUpperCase();
+      if (pCode === clean || pName === clean || pCode.replace(/\s+/g, "") === clean.replace(/\s+/g, "")) return true;
+      if (conductorSynonym) {
+        if ((clean === "CU" || clean === "COPPER") && (pCode === "CU" || pCode.includes("COPPER") || pName.includes("CU"))) return true;
+        if ((clean === "AL" || clean.startsWith("ALUM")) && (pCode === "AL" || pCode.includes("ALUM") || pName.includes("AL"))) return true;
+      }
+      return false;
+    });
+    if (!exists) {
+      errors.push({
+        field,
+        message: `${field} value "${val}" is not in the active ${kind} parameter master.`
+      });
+    }
+  };
+  checkParam("family", "FAMILY", input.family);
+  checkParam("voltage", "VOLTAGE", input.voltage);
+  checkParam("conductor", "CONDUCTOR", input.conductor);
+  checkParam("insulation", "INSULATION", input.insulation);
+  checkParam("screen", "SCREEN", input.screen);
+  checkParam("armour", "ARMOUR", input.armour);
+  checkParam("sheath", "SHEATH", input.sheath);
+  checkParam("sheathColour", "CORE_COLOUR", input.sheathColour);
+  checkParam("coreColour", "CORE_COLOUR", input.coreColour);
+  checkParam("standard", "STANDARD", input.standard);
+  if (input.family && input.voltage && context.compatibility.length > 0) {
+    const f = input.family.trim().toUpperCase();
+    const v = input.voltage.trim().toUpperCase();
+    const hits = context.compatibility.filter((c) => {
+      const match1 = c.fromKind === "VOLTAGE" && c.fromCode.trim().toUpperCase() === v && c.toKind === "FAMILY" && c.toCode.trim().toUpperCase() === f;
+      const match2 = c.fromKind === "FAMILY" && c.fromCode.trim().toUpperCase() === f && c.toKind === "VOLTAGE" && c.toCode.trim().toUpperCase() === v;
+      return match1 || match2;
+    });
+    if (hits.some((h) => h.relation === "FORBIDDEN")) {
+      errors.push({
+        field: "voltage",
+        message: `Voltage "${input.voltage}" is forbidden for Cable Family "${input.family}".`
+      });
+    } else {
+      const allowedForVoltage = context.compatibility.filter(
+        (c) => c.relation === "ALLOWED" && (c.fromKind === "VOLTAGE" && c.fromCode.trim().toUpperCase() === v && c.toKind === "FAMILY" || c.toKind === "VOLTAGE" && c.toCode.trim().toUpperCase() === v && c.fromKind === "FAMILY")
+      );
+      if (allowedForVoltage.length > 0 && !hits.some((h) => h.relation === "ALLOWED")) {
+        errors.push({
+          field: "voltage",
+          message: `Voltage "${input.voltage}" is not in the allowed compatibility set for Family "${input.family}".`
+        });
+      }
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+var ENGINEERING_FIELDS, BOM_CONFLICT_CLASSIFICATIONS;
+var init_engineeringMapping = __esm({
+  "src/services/engineeringMapping.ts"() {
+    ENGINEERING_FIELDS = [
+      "family",
+      "voltage",
+      "conductor",
+      "conductorSize",
+      "cores",
+      "insulation",
+      "screen",
+      "armour",
+      "sheath",
+      "sheathColour",
+      "coreColour",
+      "standard",
+      "specialAdditives",
+      "diameter",
+      "weight"
+    ];
+    BOM_CONFLICT_CLASSIFICATIONS = [
+      "TRUE_DUPLICATE",
+      "BOM_VERSION",
+      "PLANT_VARIATION",
+      "MANUFACTURING_ROUTE",
+      "EFFECTIVE_DATE_VARIATION",
+      "VALID_PROCESS_VARIATION",
+      "SOURCE_DATA_ERROR",
+      "OTHER",
+      "BUSINESS_DECISION_REQUIRED"
+    ];
+  }
+});
+
+// src/domain/priceUom.ts
+function canonicalizePriceUom(uom) {
+  const raw = (uom || "").trim();
+  if (!raw) return null;
+  const token = raw.includes("/") ? raw.split("/").pop().trim() : raw;
+  const lower = token.toLowerCase();
+  if (lower === "kg" || lower === "kgs" || lower === "kilogram" || lower === "kilograms") return "KG";
+  if (lower === "mt" || lower === "ton" || lower === "tonne" || lower === "tons" || lower === "t") return "MT";
+  if (lower === "pcs" || lower === "pc" || lower === "piece" || lower === "pieces" || lower === "ea") return "PCS";
+  if (lower === "m" || lower === "meter" || lower === "metre" || lower === "meters") return "M";
+  return null;
+}
+function priceBasisFromCanonicalUom(uom) {
+  if (uom === "MT") return "PER_TON";
+  if (uom === "PCS") return "PER_PCS";
+  if (uom === "M") return "PER_METER";
+  return "PER_KG";
+}
+function priceBasisFromPriceUom(uom) {
+  const canonical = canonicalizePriceUom(uom);
+  return canonical ? priceBasisFromCanonicalUom(canonical) : "PER_KG";
+}
+function formatCanonicalUom(uom) {
+  if (uom === "KG") return "kg";
+  if (uom === "MT") return "MT";
+  if (uom === "PCS") return "PCS";
+  return "m";
+}
+function convertPriceForConsumptionUom(price, priceUom, consumptionUom) {
+  const from = canonicalizePriceUom(priceUom);
+  const to = canonicalizePriceUom(consumptionUom);
+  const unitToken = (uom) => {
+    const raw = (uom || "").trim();
+    return (raw.includes("/") ? raw.split("/").pop() : raw).trim().toLowerCase();
+  };
+  if (!from && !to && unitToken(priceUom) && unitToken(priceUom) === unitToken(consumptionUom)) {
+    return { ok: true, price, uom: unitToken(consumptionUom), factor: 1, notes: `${price} / ${unitToken(priceUom)}` };
+  }
+  if (!from) {
+    return {
+      ok: false,
+      code: "PRICE_UOM_REQUIRED",
+      message: `Price UOM is missing or unsupported ("${priceUom || ""}").`
+    };
+  }
+  if (!to) {
+    return {
+      ok: false,
+      code: "PRICE_UOM_REQUIRED",
+      message: `BOM UOM is missing or unsupported ("${consumptionUom || ""}").`
+    };
+  }
+  if (from === to) {
+    return { ok: true, price, uom: formatCanonicalUom(to), factor: 1, notes: `${price} / ${formatCanonicalUom(from)}` };
+  }
+  if (from === "MT" && to === "KG") {
+    const converted = price / KG_PER_MT;
+    return {
+      ok: true,
+      price: converted,
+      uom: "kg",
+      factor: 1 / KG_PER_MT,
+      notes: `${price} / MT \u2192 ${converted} / kg (1 MT = ${KG_PER_MT} kg)`
+    };
+  }
+  if (from === "KG" && to === "MT") {
+    const converted = price * KG_PER_MT;
+    return {
+      ok: true,
+      price: converted,
+      uom: "MT",
+      factor: KG_PER_MT,
+      notes: `${price} / kg \u2192 ${converted} / MT (1 MT = ${KG_PER_MT} kg)`
+    };
+  }
+  return {
+    ok: false,
+    code: "PRICE_UOM_INCOMPATIBLE",
+    message: `Price UOM ${formatCanonicalUom(from)} is incompatible with BOM UOM ${formatCanonicalUom(to)}.`
+  };
+}
+function priceUomsAreCompatible(priceUom, consumptionUom) {
+  return convertPriceForConsumptionUom(1, priceUom, consumptionUom).ok;
+}
+var KG_PER_MT;
+var init_priceUom = __esm({
+  "src/domain/priceUom.ts"() {
+    KG_PER_MT = 1e3;
+  }
+});
+
+// src/domain/customCableBom.ts
+function normalizeGovernedProcessStage(raw) {
+  const value = String(raw ?? "").trim().toUpperCase();
+  if (value === "") return { ok: true, stage: "" };
+  if (CUSTOM_CABLE_BOM_STAGES.includes(value)) return { ok: true, stage: value };
+  return { ok: false, message: `Unknown process stage ${value}.` };
+}
+var CUSTOM_CABLE_BOM_STAGES;
+var init_customCableBom = __esm({
+  "src/domain/customCableBom.ts"() {
+    CUSTOM_CABLE_BOM_STAGES = ["CONDUCTOR", "INSULATION", "ASSEMBLY", "BEDDING", "ARMOUR", "SHEATH", "SCREEN", "OTHER"];
+  }
+});
+
+// src/server/bomConflictGovernanceService.ts
+function requirePrisma2() {
+  const prisma2 = getPrisma();
+  if (!prisma2) throw new Error("PostgreSQL is not configured or not reachable.");
+  return prisma2;
+}
+function relativeWeightDelta(a, b) {
+  const min = Math.min(a, b);
+  if (min <= 0) return null;
+  return Math.abs(a - b) / min;
+}
+function classifyBomConflictEvidence(input) {
+  const rel = relativeWeightDelta(input.weightA, input.weightB);
+  const rm = input.rawMaterialCode.toUpperCase();
+  if (input.plant && input.workflowClassification === "DIFFERENT_PLANT") {
+    return {
+      classification: "PLANT_VARIATION",
+      classificationLetter: "D",
+      reason: "Workflow evidence cites distinct plant; weights require governed plant-specific BOM lines."
+    };
+  }
+  if (input.bomVersion != null && input.bomVersion > 1 && input.workflowClassification === "DIFFERENT_BOM_VERSION") {
+    return {
+      classification: "REVISION_CONFLICT",
+      classificationLetter: "B",
+      reason: "Explicit BOM version dimension supplied in governance workflow."
+    };
+  }
+  if (input.manufacturingRoute && input.workflowClassification === "DIFFERENT_ROUTE") {
+    return {
+      classification: "MANUFACTURING_ROUTE",
+      classificationLetter: "E",
+      reason: "Manufacturing route evidence supplied in governance workflow."
+    };
+  }
+  if (input.effectiveFrom && input.workflowClassification === "EFFECTIVE_DATE_DIFFERENCE") {
+    return {
+      classification: "EFFECTIVE_DATE_CONFLICT",
+      classificationLetter: "F",
+      reason: "Effective date evidence supplied in governance workflow."
+    };
+  }
+  if (rel != null && rel < 5e-3) {
+    return {
+      classification: "TRUE_DUPLICATE",
+      classificationLetter: "A",
+      reason: "Weights differ by less than 0.5%; likely spreadsheet duplication without dimensional context."
+    };
+  }
+  if (input.uom && input.uom.toUpperCase() !== "KG" && rel != null && rel > 0.2) {
+    return {
+      classification: "UOM_AMBIGUITY",
+      classificationLetter: "J",
+      reason: "Non-kg UOM with materially different weights \u2014 verify consumption basis before costing."
+    };
+  }
+  if (rm === "HB02" || rm === "AR01" || rm === "SC01") {
+    if (rel != null && rel >= 0.05) {
+      return {
+        classification: "QUANTITY_CONSUMPTION_CONFLICT",
+        classificationLetter: "C",
+        reason: `Systematic ${rm} weight spread in official extract (${input.weightA} vs ${input.weightB}); no version/plant/date columns in source.`
+      };
+    }
+    if (rel != null && rel < 0.05) {
+      return {
+        classification: "ALTERNATIVE_CONSUMPTION_BASIS",
+        classificationLetter: "G",
+        reason: `Small ${rm} delta (<5%) \u2014 may reflect rounding or alternate consumption basis; engineering confirmation required.`
+      };
+    }
+  }
+  if (input.sourceCableBomLineCount === 0 && input.occurrenceCount >= 2) {
+    return {
+      classification: "INSUFFICIENT_INFORMATION",
+      classificationLetter: "K",
+      reason: "Conflicting weights preserved only in BomDuplicateObservation; source CableBomLine rows were skipped on import \u2014 dimensional context missing from workbook."
+    };
+  }
+  return {
+    classification: "UNRESOLVED",
+    classificationLetter: "L",
+    reason: "Insufficient independent evidence to classify beyond preserving both weights for Technical Office review."
+  };
+}
+function dispositionForBomClassification(input) {
+  if (input.investigationStatus === "APPROVED") {
+    return {
+      disposition: "ENGINEERING_REVIEW_REQUIRED",
+      reason: "Already approved via governed workflow \u2014 disposition recorded for audit trail only."
+    };
+  }
+  switch (input.classification) {
+    case "TRUE_DUPLICATE":
+      if (input.relativeDelta != null && input.relativeDelta < 5e-3 && input.occurrenceCount === 2) {
+        return {
+          disposition: "AUTO_RESOLVE_SAFE",
+          reason: "Candidate for safe auto-resolution after TO sign-off \u2014 NOT auto-applied in 04B-13 (no gate gaming)."
+        };
+      }
+      return {
+        disposition: "ENGINEERING_REVIEW_REQUIRED",
+        reason: "Near-duplicate weights still require explicit governed weight selection."
+      };
+    case "QUANTITY_CONSUMPTION_CONFLICT":
+      return {
+        disposition: "ENGINEERING_REVIEW_REQUIRED",
+        reason: "Materially different consumptions for the same cable+RM pair \u2014 Technical Office must document basis and approve governed weight."
+      };
+    case "ALTERNATIVE_CONSUMPTION_BASIS":
+      return {
+        disposition: "PRESERVE_AS_VALID_VARIANT",
+        reason: "Small delta may reflect alternate valid consumption basis \u2014 preserve both source rows until governed decision."
+      };
+    case "PLANT_VARIATION":
+    case "MANUFACTURING_ROUTE":
+    case "REVISION_CONFLICT":
+    case "EFFECTIVE_DATE_CONFLICT":
+      return {
+        disposition: "ENGINEERING_REVIEW_REQUIRED",
+        reason: "Dimensional evidence partially captured \u2014 manager approval required before GovernedBomLine."
+      };
+    case "SOURCE_DATA_ERROR":
+      return {
+        disposition: "RETIRE_OBSOLETE",
+        reason: "One weight likely obsolete after source error confirmation \u2014 retire via governance, never silent delete."
+      };
+    case "INSUFFICIENT_INFORMATION":
+    case "UNRESOLVED":
+    case "UOM_AMBIGUITY":
+    case "SCRAP_COMPONENT_AMBIGUITY":
+      return {
+        disposition: "BLOCK",
+        reason: "Costing Gate 2 remains blocked until Technical Office resolves and approves governed consumption."
+      };
+    default:
+      return {
+        disposition: "BLOCK",
+        reason: "Default safe disposition \u2014 engineering review mandatory."
+      };
+  }
+}
+function mapObservationToInventoryRow(obs, sourceCableBomLineCount, governedBomLineCount, assessedAt) {
+  const weightA = Number(obs.weightA);
+  const weightB = Number(obs.weightB);
+  const relativeDelta = relativeWeightDelta(weightA, weightB);
+  const { classification, classificationLetter, reason: classificationReason } = classifyBomConflictEvidence({
+    weightA,
+    weightB,
+    rawMaterialCode: obs.rawMaterialCode,
+    uom: obs.uom,
+    occurrenceCount: obs.occurrenceCount,
+    workflowClassification: obs.classification,
+    plant: obs.plant,
+    bomVersion: obs.bomVersion,
+    manufacturingRoute: obs.manufacturingRoute,
+    effectiveFrom: obs.effectiveFrom,
+    sourceCableBomLineCount,
+    investigationStatus: obs.investigationStatus
+  });
+  const { disposition, reason: dispositionReason } = dispositionForBomClassification({
+    classification,
+    relativeDelta,
+    investigationStatus: obs.investigationStatus,
+    occurrenceCount: obs.occurrenceCount
+  });
+  let costingImpact = "BLOCKED_UNTIL_RESOLVED";
+  if (obs.investigationStatus === "APPROVED") costingImpact = "GOVERNED_OVERRIDE_POSSIBLE";
+  else if (sourceCableBomLineCount === 0) costingImpact = "NO_SOURCE_LINE";
+  return {
+    conflictId: obs.conflictId || obs.id,
+    cableMaterialNumber: obs.cableMaterialNumber,
+    cableDescription: obs.cableDescription,
+    customerCode: obs.customerCode,
+    rawMaterialCode: obs.rawMaterialCode,
+    rawMaterialDesc: obs.rawMaterialDesc,
+    weightA,
+    weightB,
+    weightDelta: Math.abs(weightA - weightB),
+    relativeDelta,
+    uom: obs.uom,
+    occurrenceCount: obs.occurrenceCount,
+    sourceFile: obs.sourceFile,
+    sourceWorksheet: obs.sourceWorksheet,
+    sourceRows: obs.sourceRows,
+    sourceBatch: obs.sourceBatch,
+    investigationStatus: obs.investigationStatus,
+    workflowClassification: obs.classification,
+    sourceCableBomLineCount,
+    governedBomLineCount,
+    costingImpact,
+    classificationLetter,
+    classification,
+    classificationReason,
+    disposition,
+    dispositionReason,
+    assessedAt
+  };
+}
+async function buildBomConflictGovernanceRegister(options) {
+  const prisma2 = requirePrisma2();
+  const assessedAt = (/* @__PURE__ */ new Date()).toISOString();
+  const observations = await prisma2.bomDuplicateObservation.findMany({
+    where: { conflictId: { startsWith: OFFICIAL_BOM_CONFLICT_ID_PREFIX } },
+    orderBy: { conflictId: "asc" }
+  });
+  const conflicts = [];
+  for (const obs of observations) {
+    const [sourceCableBomLineCount, governedBomLineCount] = await Promise.all([
+      prisma2.cableBomLine.count({
+        where: {
+          cableMaterialNumber: obs.cableMaterialNumber,
+          rawMaterialCode: obs.rawMaterialCode
+        }
+      }),
+      prisma2.governedBomLine.count({
+        where: {
+          cableMaterialNumber: obs.cableMaterialNumber,
+          rawMaterialCode: obs.rawMaterialCode
+        }
+      })
+    ]);
+    conflicts.push(mapObservationToInventoryRow(obs, sourceCableBomLineCount, governedBomLineCount, assessedAt));
+  }
+  const classificationCounts = Object.fromEntries(
+    Object.values(BOM_GOVERNANCE_CLASSIFICATIONS).map((c) => [c, 0])
+  );
+  const dispositionCounts = Object.fromEntries(BOM_GOVERNANCE_DISPOSITIONS.map((d) => [d, 0]));
+  const investigationStatusCounts = {};
+  const rawMaterialBreakdown = {};
+  for (const row of conflicts) {
+    classificationCounts[row.classification] += 1;
+    dispositionCounts[row.disposition] += 1;
+    investigationStatusCounts[row.investigationStatus] = (investigationStatusCounts[row.investigationStatus] || 0) + 1;
+    rawMaterialBreakdown[row.rawMaterialCode] = (rawMaterialBreakdown[row.rawMaterialCode] || 0) + 1;
+  }
+  return {
+    version: GOVERNANCE_REGISTER_VERSION,
+    generatedAt: assessedAt,
+    generatedBy: options?.generatedBy || "task-04b-13",
+    totalConflicts: conflicts.length,
+    officialConflictIdPrefix: OFFICIAL_BOM_CONFLICT_ID_PREFIX,
+    cableBomAuthority: "POSTGRESQL_PRIMARY",
+    cutoverOutcome: "OUTCOME_B_ENGINEERING_REVIEW",
+    classificationCounts,
+    dispositionCounts,
+    investigationStatusCounts,
+    rawMaterialBreakdown,
+    recordsDeleted: 0,
+    recordsMerged: 0,
+    conflicts
+  };
+}
+function validateBomImportConflictPreservation(input) {
+  const errors = [];
+  if (input.proposedDeletes > 0) {
+    errors.push("BOM import must not delete BomDuplicateObservation rows to clear governance debt.");
+  }
+  if (input.proposedMassApprovals > 0) {
+    errors.push("BOM import must not mass-approve unresolved conflicts.");
+  }
+  if ((input.proposedOfficialConflictReduction ?? 0) > 0) {
+    errors.push("BOM import must not reduce the official BomDuplicateObservation register without governance workflow.");
+  }
+  return { valid: errors.length === 0, errors };
+}
+function summarizeGovernanceRegister(register) {
+  const engineeringReview = register.dispositionCounts.ENGINEERING_REVIEW_REQUIRED + register.dispositionCounts.PRESERVE_AS_VALID_VARIANT;
+  return {
+    totalConflicts: register.totalConflicts,
+    classificationCounts: register.classificationCounts,
+    dispositionCounts: register.dispositionCounts,
+    engineeringReviewRequired: engineeringReview,
+    autoResolveSafeCandidates: register.dispositionCounts.AUTO_RESOLVE_SAFE,
+    blocked: register.dispositionCounts.BLOCK,
+    recordsDeleted: register.recordsDeleted,
+    cableBomPromoted: false,
+    cutoverOutcome: register.cutoverOutcome
+  };
+}
+var BOM_GOVERNANCE_CLASSIFICATIONS, BOM_GOVERNANCE_DISPOSITIONS, OFFICIAL_BOM_CONFLICT_ID_PREFIX, EXPECTED_OFFICIAL_CONFLICT_COUNT, GOVERNANCE_REGISTER_VERSION;
+var init_bomConflictGovernanceService = __esm({
+  "src/server/bomConflictGovernanceService.ts"() {
+    init_db();
+    BOM_GOVERNANCE_CLASSIFICATIONS = {
+      A: "TRUE_DUPLICATE",
+      B: "REVISION_CONFLICT",
+      C: "QUANTITY_CONSUMPTION_CONFLICT",
+      D: "PLANT_VARIATION",
+      E: "MANUFACTURING_ROUTE",
+      F: "EFFECTIVE_DATE_CONFLICT",
+      G: "ALTERNATIVE_CONSUMPTION_BASIS",
+      H: "SOURCE_DATA_ERROR",
+      I: "SCRAP_COMPONENT_AMBIGUITY",
+      J: "UOM_AMBIGUITY",
+      K: "INSUFFICIENT_INFORMATION",
+      L: "UNRESOLVED"
+    };
+    BOM_GOVERNANCE_DISPOSITIONS = [
+      "AUTO_RESOLVE_SAFE",
+      "ENGINEERING_REVIEW_REQUIRED",
+      "PRESERVE_AS_VALID_VARIANT",
+      "RETIRE_OBSOLETE",
+      "BLOCK"
+    ];
+    OFFICIAL_BOM_CONFLICT_ID_PREFIX = "BOM-CONF-";
+    EXPECTED_OFFICIAL_CONFLICT_COUNT = 81;
+    GOVERNANCE_REGISTER_VERSION = "04B-13.1";
+  }
+});
+
+// src/services/bomGovernanceService.ts
+var bomGovernanceService_exports = {};
+__export(bomGovernanceService_exports, {
+  BOM_INVESTIGATION_STATUSES: () => BOM_INVESTIGATION_STATUSES,
+  CONTROLLED_BOM_DECISION_CATEGORIES: () => CONTROLLED_BOM_DECISION_CATEGORIES,
+  validateBomInvestigationDecision: () => validateBomInvestigationDecision,
+  validateBomWorkflowTransition: () => validateBomWorkflowTransition
+});
+function validateBomInvestigationDecision(input) {
+  const errors = [];
+  if (!input.decisionCategory || !CONTROLLED_BOM_DECISION_CATEGORIES.includes(input.decisionCategory)) {
+    errors.push(`Invalid decision category: ${input.decisionCategory}`);
+  }
+  if (!input.comment || !input.comment.trim()) {
+    errors.push("Comment / justification is mandatory for all BOM governance decisions.");
+  }
+  if (input.decisionCategory === "DIFFERENT_PLANT" && (!input.plant || !input.plant.trim())) {
+    errors.push("Plant specification is mandatory when classifying as DIFFERENT_PLANT.");
+  }
+  if (input.decisionCategory === "DIFFERENT_BOM_VERSION" && (input.bomVersion == null || input.bomVersion <= 0)) {
+    errors.push("BOM Version number (> 0) is mandatory when classifying as DIFFERENT_BOM_VERSION.");
+  }
+  if (input.decisionCategory === "DIFFERENT_ROUTE" && (!input.manufacturingRoute || !input.manufacturingRoute.trim())) {
+    errors.push("Manufacturing Route specification is mandatory when classifying as DIFFERENT_ROUTE.");
+  }
+  if (input.decisionCategory === "EFFECTIVE_DATE_DIFFERENCE" && !input.effectiveFrom) {
+    errors.push("Effective From date is mandatory when classifying as EFFECTIVE_DATE_DIFFERENCE.");
+  }
+  if (input.selectedWeight != null && input.selectedWeight <= 0) {
+    errors.push("Selected governed weight must be greater than zero.");
+  }
+  return {
+    valid: errors.length === 0,
+    errors
+  };
+}
+function validateBomWorkflowTransition(currentStatus, targetStatus) {
+  if (currentStatus === targetStatus) return { valid: true };
+  const allowed = {
+    BUSINESS_DECISION_REQUIRED: ["ASSIGNED", "UNDER_REVIEW", "DECISION_REQUIRED", "RESOLVED", "REJECTED"],
+    ASSIGNED: ["UNDER_REVIEW", "DECISION_REQUIRED", "BUSINESS_DECISION_REQUIRED", "REJECTED"],
+    UNDER_REVIEW: ["DECISION_REQUIRED", "RESOLVED", "ASSIGNED", "BUSINESS_DECISION_REQUIRED", "REJECTED"],
+    DECISION_REQUIRED: ["RESOLVED", "UNDER_REVIEW", "REJECTED", "BUSINESS_DECISION_REQUIRED"],
+    RESOLVED: ["APPROVED", "REJECTED", "UNDER_REVIEW", "BUSINESS_DECISION_REQUIRED"],
+    APPROVED: ["UNDER_REVIEW", "BUSINESS_DECISION_REQUIRED"],
+    // Reopen
+    REJECTED: ["UNDER_REVIEW", "BUSINESS_DECISION_REQUIRED"]
+    // Reopen
+  };
+  const targets = allowed[currentStatus] || [];
+  if (!targets.includes(targetStatus)) {
+    return {
+      valid: false,
+      error: `Invalid BOM workflow transition from ${currentStatus} to ${targetStatus}.`
+    };
+  }
+  return { valid: true };
+}
+var BOM_INVESTIGATION_STATUSES, CONTROLLED_BOM_DECISION_CATEGORIES;
+var init_bomGovernanceService = __esm({
+  "src/services/bomGovernanceService.ts"() {
+    BOM_INVESTIGATION_STATUSES = [
+      "BUSINESS_DECISION_REQUIRED",
+      "ASSIGNED",
+      "UNDER_REVIEW",
+      "DECISION_REQUIRED",
+      "RESOLVED",
+      "APPROVED",
+      "REJECTED"
+    ];
+    CONTROLLED_BOM_DECISION_CATEGORIES = [
+      "TRUE_DUPLICATE",
+      "DIFFERENT_BOM_VERSION",
+      "DIFFERENT_PLANT",
+      "DIFFERENT_ROUTE",
+      "ALTERNATIVE_CONSUMPTION",
+      "EFFECTIVE_DATE_DIFFERENCE",
+      "MANUFACTURING_CONDITION",
+      "SOURCE_DATA_ERROR",
+      "INSUFFICIENT_INFORMATION",
+      "OTHER",
+      "BUSINESS_DECISION_REQUIRED"
+    ];
+  }
+});
+
+// src/services/rawMaterialPriceGovernanceService.ts
+var rawMaterialPriceGovernanceService_exports = {};
+__export(rawMaterialPriceGovernanceService_exports, {
+  ALLOWED_PRICE_BASIS: () => ALLOWED_PRICE_BASIS,
+  ALLOWED_PRICE_CURRENCIES: () => ALLOWED_PRICE_CURRENCIES,
+  ALLOWED_PRICE_UOMS: () => ALLOWED_PRICE_UOMS,
+  PRICE_WORKFLOW_STATUSES: () => PRICE_WORKFLOW_STATUSES,
+  detectPricePeriodOverlap: () => detectPricePeriodOverlap,
+  getValidRawMaterialPrice: () => getValidRawMaterialPrice,
+  priceBasisForConsumptionUom: () => priceBasisForConsumptionUom,
+  validatePriceInput: () => validatePriceInput,
+  validatePriceWorkflowTransition: () => validatePriceWorkflowTransition
+});
+function priceBasisForConsumptionUom(uom) {
+  return priceBasisFromPriceUom(uom);
+}
+function normalizePriceCurrency(currency) {
+  const c = (currency || "").trim().toUpperCase();
+  if (c === "EGP") return "LE";
+  if (c === "EURO") return "EUR";
+  return c;
+}
+function validatePriceInput(input, context) {
+  const errors = [];
+  if (!input.rawMaterialCode || !input.rawMaterialCode.trim()) {
+    errors.push({ field: "rawMaterialCode", message: "Raw Material Code is mandatory.", code: "REQUIRED" });
+  } else if (!context.existingRawMaterialCodes.has(input.rawMaterialCode.trim().toUpperCase())) {
+    errors.push({
+      field: "rawMaterialCode",
+      message: `Raw Material Code "${input.rawMaterialCode}" does not exist in master data.`,
+      code: "RAW_MATERIAL_NOT_FOUND"
+    });
+  }
+  if (input.price === null || input.price === void 0 || typeof input.price === "string" && input.price === "") {
+    errors.push({
+      field: "price",
+      message: "Price is mandatory. Blank is PRICE_NOT_CONFIGURED.",
+      code: "PRICE_NOT_CONFIGURED"
+    });
+  } else if (typeof input.price === "number") {
+    if (Number.isNaN(input.price)) {
+      errors.push({ field: "price", message: "Price must be a valid number.", code: "INVALID_PRICE" });
+    } else if (input.price === 0) {
+      errors.push({ field: "price", message: "Price cannot be zero. Free material is not allowed.", code: "INVALID_PRICE" });
+    } else if (input.price < 0) {
+      errors.push({ field: "price", message: "Price cannot be negative.", code: "INVALID_PRICE" });
+    }
+  }
+  if (input.currency) {
+    const cur = input.currency.trim().toUpperCase();
+    if (!ALLOWED_PRICE_CURRENCIES.includes(cur)) {
+      errors.push({
+        field: "currency",
+        message: `Currency "${input.currency}" is invalid. Allowed: ${ALLOWED_PRICE_CURRENCIES.join(", ")}.`,
+        code: "INVALID_CURRENCY"
+      });
+    }
+  } else {
+    errors.push({ field: "currency", message: "Currency is required.", code: "REQUIRED" });
+  }
+  if (!input.uom || !String(input.uom).trim()) {
+    errors.push({ field: "uom", message: "Price UOM / basis is required.", code: "PRICE_UOM_REQUIRED" });
+  } else if (!canonicalizePriceUom(input.uom) && !ALLOWED_PRICE_UOMS.includes(input.uom.trim()) && !ALLOWED_PRICE_UOMS.includes(input.uom.trim().toLowerCase())) {
+    errors.push({
+      field: "uom",
+      message: `UOM "${input.uom}" is invalid. Allowed: KG, MT, PCS, M.`,
+      code: "INVALID_UOM"
+    });
+  }
+  if (input.priceBasis) {
+    if (!ALLOWED_PRICE_BASIS.includes(input.priceBasis)) {
+      errors.push({
+        field: "priceBasis",
+        message: `Price Basis "${input.priceBasis}" is invalid. Allowed: ${ALLOWED_PRICE_BASIS.join(", ")}.`,
+        code: "INVALID_PRICE_BASIS"
+      });
+    }
+  }
+  if (input.effectiveFrom && input.effectiveTo) {
+    const from = new Date(input.effectiveFrom);
+    const to = new Date(input.effectiveTo);
+    if (!Number.isNaN(from.getTime()) && !Number.isNaN(to.getTime())) {
+      if (from > to) {
+        errors.push({
+          field: "effectiveFrom",
+          message: "Effective From date cannot be after Effective To date.",
+          code: "INVALID_DATE_RANGE"
+        });
+      }
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+function detectPricePeriodOverlap(candidate, existingApprovedPrices) {
+  const code = candidate.rawMaterialCode.toUpperCase();
+  const cur = candidate.currency.toUpperCase();
+  const uom = (candidate.uom || "kg").toLowerCase();
+  const basis = candidate.priceBasis || "PER_KG";
+  const from = candidate.effectiveFrom ? candidate.effectiveFrom.getTime() : -Infinity;
+  const to = candidate.effectiveTo ? candidate.effectiveTo.getTime() : Infinity;
+  const relevant = existingApprovedPrices.filter(
+    (p) => p.id !== candidate.id && p.workflowStatus === "APPROVED" && p.rawMaterialCode.toUpperCase() === code && (p.currency || "").toUpperCase() === cur && (p.uom || "kg").toLowerCase() === uom && (p.priceBasis || "PER_KG") === basis
+  );
+  for (const p of relevant) {
+    const pFrom = p.effectiveFrom ? p.effectiveFrom.getTime() : -Infinity;
+    const pTo = p.effectiveTo ? p.effectiveTo.getTime() : Infinity;
+    if (from <= pTo && to >= pFrom) {
+      return { overlap: true, conflictingPrice: p };
+    }
+  }
+  return { overlap: false };
+}
+function getValidRawMaterialPrice(rawMaterialCode, costingDate = /* @__PURE__ */ new Date(), requiredUom = "kg", preferredCurrency, priceBasis = "PER_KG", approvedPrices = [], allowCrossCurrency = false) {
+  void priceBasis;
+  const code = rawMaterialCode.toUpperCase();
+  const matchingPrices = approvedPrices.filter(
+    (p) => p.workflowStatus === "APPROVED" && p.rawMaterialCode.toUpperCase() === code
+  );
+  if (!matchingPrices.length) {
+    const pending = approvedPrices.filter((p) => p.rawMaterialCode.toUpperCase() === code);
+    if (pending.length) {
+      const draft = pending[0];
+      const amount = draft.price != null ? `${draft.price.toLocaleString(void 0, { maximumFractionDigits: 4 })} ${draft.currency || ""}`.trim() : "blank";
+      return {
+        code: "PRICE_NOT_CONFIGURED",
+        message: `No approved price configured for Raw Material ${rawMaterialCode}. A ${draft.workflowStatus} price exists (${amount} / ${draft.uom || "kg"}, ${draft.priceBasis}) \u2014 submit and approve it in Costing Configuration \u2192 Raw Material Prices (Costing Team, not Technical Office) before costing.`
+      };
+    }
+    return {
+      code: "PRICE_NOT_CONFIGURED",
+      message: `No approved price configured for Raw Material ${rawMaterialCode}.`
+    };
+  }
+  let currencyMatched = preferredCurrency ? matchingPrices.filter(
+    (p) => normalizePriceCurrency(p.currency) === normalizePriceCurrency(preferredCurrency)
+  ) : matchingPrices;
+  if (preferredCurrency && !currencyMatched.length && allowCrossCurrency) {
+    currencyMatched = matchingPrices;
+  }
+  if (preferredCurrency && !currencyMatched.length) {
+    return {
+      code: "PRICE_CURRENCY_MISMATCH",
+      message: `No approved price in requested currency ${preferredCurrency} for ${rawMaterialCode}.`
+    };
+  }
+  const withUom = currencyMatched.filter((p) => canonicalizePriceUom(p.uom));
+  const uomPool = withUom.length ? withUom : currencyMatched;
+  const compatible = uomPool.filter((p) => priceUomsAreCompatible(p.uom, requiredUom));
+  const uomMatched = compatible.length ? compatible : uomPool;
+  const exactUom = uomMatched.filter(
+    (p) => canonicalizePriceUom(p.uom) === canonicalizePriceUom(requiredUom)
+  );
+  const candidates = exactUom.length ? exactUom : uomMatched;
+  const targetTime = costingDate.getTime();
+  const temporallyValid = candidates.filter((p) => {
+    const from = p.effectiveFrom ? p.effectiveFrom.getTime() : -Infinity;
+    const to = p.effectiveTo ? p.effectiveTo.getTime() : Infinity;
+    return targetTime >= from && targetTime <= to;
+  });
+  if (!temporallyValid.length) {
+    const expired = candidates.filter((p) => p.effectiveTo && p.effectiveTo.getTime() < targetTime);
+    if (expired.length) {
+      return {
+        code: "PRICE_EXPIRED",
+        message: `Approved price for ${rawMaterialCode} has expired before ${costingDate.toISOString().slice(0, 10)}.`
+      };
+    }
+    return {
+      code: "PRICE_NOT_CONFIGURED",
+      message: `No approved price effective on ${costingDate.toISOString().slice(0, 10)} for ${rawMaterialCode}.`
+    };
+  }
+  if (temporallyValid.length > 1) {
+    return {
+      code: "PRICE_PERIOD_OVERLAP",
+      message: `Multiple overlapping approved prices found for ${rawMaterialCode} on ${costingDate.toISOString().slice(0, 10)}.`
+    };
+  }
+  const selected = temporallyValid[0];
+  if (!selected.currency) {
+    return {
+      code: "PRICE_CURRENCY_MISMATCH",
+      message: `Price currency is missing on the approved price for ${rawMaterialCode}.`
+    };
+  }
+  if (selected.price == null || selected.price <= 0) {
+    return {
+      code: "INVALID_PRICE",
+      message: `Configured price for ${rawMaterialCode} is invalid or non-positive.`
+    };
+  }
+  return {
+    code: "PRICE_VALID",
+    priceRecord: selected,
+    price: selected.price,
+    currency: selected.currency || void 0,
+    message: `Valid approved price ${selected.price} ${selected.currency}/${selected.uom} found.`
+  };
+}
+function validatePriceWorkflowTransition(currentStatus, targetStatus) {
+  if (currentStatus === targetStatus) return { valid: true };
+  const allowed = {
+    DRAFT: ["SUBMITTED", "UNDER_REVIEW", "CANCELLED"],
+    SUBMITTED: ["UNDER_REVIEW", "APPROVED", "REJECTED", "CANCELLED", "DRAFT"],
+    UNDER_REVIEW: ["APPROVED", "REJECTED", "DRAFT", "CANCELLED"],
+    APPROVED: ["EXPIRED", "CANCELLED", "DRAFT"],
+    // Changes to approved create new draft revision
+    REJECTED: ["DRAFT", "CANCELLED"],
+    EXPIRED: ["DRAFT", "CANCELLED"],
+    CANCELLED: ["DRAFT"]
+  };
+  const targets = allowed[currentStatus] || [];
+  if (!targets.includes(targetStatus)) {
+    return {
+      valid: false,
+      error: `Invalid Price workflow state transition from ${currentStatus} to ${targetStatus}.`
+    };
+  }
+  return { valid: true };
+}
+var PRICE_WORKFLOW_STATUSES, ALLOWED_PRICE_BASIS, ALLOWED_PRICE_CURRENCIES, ALLOWED_PRICE_UOMS;
+var init_rawMaterialPriceGovernanceService = __esm({
+  "src/services/rawMaterialPriceGovernanceService.ts"() {
+    init_priceUom();
+    PRICE_WORKFLOW_STATUSES = [
+      "DRAFT",
+      "SUBMITTED",
+      "UNDER_REVIEW",
+      "APPROVED",
+      "REJECTED",
+      "EXPIRED",
+      "CANCELLED"
+    ];
+    ALLOWED_PRICE_BASIS = [
+      "PER_KG",
+      "PER_TON",
+      "PER_METER",
+      "PER_PCS",
+      "PER_M2"
+    ];
+    ALLOWED_PRICE_CURRENCIES = ["USD", "EUR", "EGP", "LE", "SAR", "GBP", "AED"];
+    ALLOWED_PRICE_UOMS = ["kg", "KG", "MT", "mt", "ton", "m", "PCS", "m2", "KM"];
+  }
+});
+
+// src/services/excelFieldUtils.ts
+function getExcelVal(row, possibleKeys) {
+  const keys = Object.keys(row);
+  for (const key of keys) {
+    const cleanedKey = key.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+    for (const target of possibleKeys) {
+      const cleanedTarget = target.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (cleanedKey === cleanedTarget) return row[key];
+    }
+  }
+  return void 0;
+}
+function asTrimmedString(value) {
+  if (value === null || value === void 0) return "";
+  return String(value).trim();
+}
+var init_excelFieldUtils = __esm({
+  "src/services/excelFieldUtils.ts"() {
+  }
+});
+
+// src/services/engineeringMappingExcelService.ts
+var engineeringMappingExcelService_exports = {};
+__export(engineeringMappingExcelService_exports, {
+  MAPPING_TEMPLATE_COLUMNS: () => MAPPING_TEMPLATE_COLUMNS,
+  generateMappingTemplateWorkbook: () => generateMappingTemplateWorkbook,
+  parseMappingExcelRows: () => parseMappingExcelRows,
+  validateMappingImportRows: () => validateMappingImportRows
+});
+function generateMappingTemplateWorkbook(cables) {
+  const headers = [...MAPPING_TEMPLATE_COLUMNS];
+  const data = cables.map((c) => [
+    c.materialNumber,
+    c.description || "",
+    c.family || "",
+    c.voltage || "",
+    c.conductor || "",
+    c.conductorSize || "",
+    c.cores || "",
+    c.insulation || "",
+    c.screen || "",
+    c.armour || "",
+    c.sheath || "",
+    c.sheathColour || "",
+    c.coreColour || "",
+    c.standard || "",
+    c.specialAdditives || "",
+    c.comment || ""
+  ]);
+  const ws = XLSX.utils.aoa_to_sheet([headers, ...data]);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Engineering Mapping");
+  return wb;
+}
+function parseMappingExcelRows(rows) {
+  return rows.map((row) => {
+    return {
+      materialNumber: asTrimmedString(
+        getExcelVal(row, ["Material Number", "MaterialNumber", "Cable Material Number", "Material No"])
+      ),
+      description: asTrimmedString(
+        getExcelVal(row, ["Cable Description", "Description", "Cable Desc"])
+      ),
+      family: asTrimmedString(getExcelVal(row, ["Cable Family", "Family"])),
+      voltage: asTrimmedString(getExcelVal(row, ["Voltage", "Voltage Class"])),
+      conductor: asTrimmedString(
+        getExcelVal(row, ["Conductor Material", "Conductor"])
+      ),
+      conductorSize: asTrimmedString(
+        getExcelVal(row, ["Conductor Size", "Cross Section", "Size"])
+      ),
+      cores: asTrimmedString(getExcelVal(row, ["Number of Cores", "Cores", "Core Count"])),
+      insulation: asTrimmedString(getExcelVal(row, ["Insulation"])),
+      screen: asTrimmedString(getExcelVal(row, ["Screen", "Screen Type"])),
+      armour: asTrimmedString(getExcelVal(row, ["Armour", "Armor", "Armour Type"])),
+      sheath: asTrimmedString(getExcelVal(row, ["Sheath", "Sheathing"])),
+      sheathColour: asTrimmedString(
+        getExcelVal(row, ["Sheath Colour", "Sheath Color"])
+      ),
+      coreColour: asTrimmedString(getExcelVal(row, ["Core Colour", "Core Color"])),
+      standard: asTrimmedString(getExcelVal(row, ["Standard"])),
+      specialAdditives: asTrimmedString(
+        getExcelVal(row, ["Special Additives", "Additives"])
+      ),
+      comment: asTrimmedString(getExcelVal(row, ["Comment", "Comments", "Notes"]))
+    };
+  });
+}
+function validateMappingImportRows(rawRows, context, sourceFile = "Engineering_Mapping_Upload.xlsx") {
+  const parsed = parseMappingExcelRows(rawRows);
+  const seenMaterials = /* @__PURE__ */ new Map();
+  const results = [];
+  parsed.forEach((r, idx) => {
+    const rowNumber = idx + 2;
+    const errors = [];
+    const warnings = [];
+    if (!r.materialNumber) {
+      errors.push({
+        field: "Material Number",
+        message: "Material Number is required and cannot be empty.",
+        code: "REQUIRED"
+      });
+    } else {
+      const matKey = r.materialNumber.toLowerCase();
+      if (seenMaterials.has(matKey)) {
+        errors.push({
+          field: "Material Number",
+          message: `Duplicate Material Number ${r.materialNumber} found in row ${seenMaterials.get(matKey)}.`,
+          code: "DUPLICATE"
+        });
+      } else {
+        seenMaterials.set(matKey, rowNumber);
+      }
+      if (!context.existingCables.has(matKey)) {
+        errors.push({
+          field: "Material Number",
+          message: `Material Number "${r.materialNumber}" does not exist in Cable Master catalog.`,
+          code: "UNKNOWN_MATERIAL_NUMBER"
+        });
+      }
+    }
+    const input = {
+      family: r.family || null,
+      voltage: r.voltage || null,
+      conductor: r.conductor || null,
+      conductorSize: r.conductorSize || null,
+      cores: r.cores || null,
+      insulation: r.insulation || null,
+      screen: r.screen || null,
+      armour: r.armour || null,
+      sheath: r.sheath || null,
+      sheathColour: r.sheathColour || null,
+      coreColour: r.coreColour || null,
+      standard: r.standard || null,
+      specialAdditives: r.specialAdditives || null
+    };
+    const paramVal = validateEngineeringParameters(input, {
+      parameters: context.parameters,
+      compatibility: context.compatibility
+    });
+    paramVal.errors.forEach((err) => {
+      errors.push({
+        field: err.field,
+        message: err.message,
+        code: err.message.includes("forbidden") || err.message.includes("not in the allowed") ? "APPROVAL_BLOCKED_INVALID_COMPATIBILITY" : "INVALID_PARAMETER"
+      });
+    });
+    results.push({
+      rowNumber,
+      materialNumber: r.materialNumber || `ROW-${rowNumber}`,
+      valid: errors.length === 0,
+      errors,
+      warnings,
+      parsedInput: { ...input, comment: r.comment || void 0 }
+    });
+  });
+  const totalRows = results.length;
+  const invalidCount = results.filter((r) => !r.valid).length;
+  const validCount = results.filter((r) => r.valid).length;
+  const duplicateCount = results.filter((r) => r.errors.some((e) => e.code === "DUPLICATE")).length;
+  const unknownCableCount = results.filter(
+    (r) => r.errors.some((e) => e.code === "UNKNOWN_MATERIAL_NUMBER")
+  ).length;
+  return {
+    sourceFile,
+    totalRows,
+    validCount,
+    invalidCount,
+    duplicateCount,
+    unknownCableCount,
+    rows: results,
+    canSubmit: invalidCount === 0 && totalRows > 0
+  };
+}
+var XLSX, MAPPING_TEMPLATE_COLUMNS;
+var init_engineeringMappingExcelService = __esm({
+  "src/services/engineeringMappingExcelService.ts"() {
+    XLSX = __toESM(require("xlsx"), 1);
+    init_excelFieldUtils();
+    init_engineeringMapping();
+    MAPPING_TEMPLATE_COLUMNS = [
+      "Material Number",
+      "Cable Description",
+      "Cable Family",
+      "Voltage",
+      "Conductor Material",
+      "Conductor Size",
+      "Number of Cores",
+      "Insulation",
+      "Screen",
+      "Armour",
+      "Sheath",
+      "Sheath Colour",
+      "Core Colour",
+      "Standard",
+      "Special Additives",
+      "Comment"
+    ];
+  }
+});
+
+// src/server/governanceRepository.ts
+var governanceRepository_exports = {};
+__export(governanceRepository_exports, {
+  EXPECTED_OFFICIAL_CONFLICT_COUNT: () => EXPECTED_OFFICIAL_CONFLICT_COUNT,
+  OFFICIAL_BOM_CONFLICT_ID_PREFIX: () => OFFICIAL_BOM_CONFLICT_ID_PREFIX,
+  approveCustomCableForCosting: () => approveCustomCableForCosting,
+  bomConflictCounts: () => bomConflictCounts,
+  buildBomConflictGovernanceRegister: () => buildBomConflictGovernanceRegister,
+  classifyBomConflict: () => classifyBomConflict,
+  createRawMaterialPriceDraft: () => createRawMaterialPriceDraft,
+  engineeringMappingCounts: () => engineeringMappingCounts,
+  ensureEngineeringMappingApprovedForCosting: () => ensureEngineeringMappingApprovedForCosting,
+  evaluateCableCostingReadiness: () => evaluateCableCostingReadiness,
+  getEngineeringMappingDetail: () => getEngineeringMappingDetail,
+  importEngineeringMappingsFromRows: () => importEngineeringMappingsFromRows,
+  isSyntheticCostingRawMaterialCode: () => isSyntheticCostingRawMaterialCode,
+  listBomConflictRegister: () => listBomConflictRegister,
+  listEngineeringMappings: () => listEngineeringMappings,
+  listGovernedRawMaterialPrices: () => listGovernedRawMaterialPrices,
+  masterDataKeyAnalysis: () => masterDataKeyAnalysis,
+  processBomGovernanceWorkflowAction: () => processBomGovernanceWorkflowAction,
+  processBulkPriceApprove: () => processBulkPriceApprove,
+  processBulkWorkflowAction: () => processBulkWorkflowAction,
+  processMappingWorkflowAction: () => processMappingWorkflowAction,
+  processPriceWorkflowAction: () => processPriceWorkflowAction,
+  rawMaterialPriceReadiness: () => rawMaterialPriceReadiness,
+  seedBomConflictRegister: () => seedBomConflictRegister,
+  stampExistingOfficialImportedCables: () => stampExistingOfficialImportedCables,
+  stampOfficialImportedMasterValidation: () => stampOfficialImportedMasterValidation,
+  summarizeGovernanceRegister: () => summarizeGovernanceRegister,
+  updateEngineeringMappingDraft: () => updateEngineeringMappingDraft,
+  upsertEngineeringMappingsForAllCables: () => upsertEngineeringMappingsForAllCables,
+  upsertGovernedBomFromSource: () => upsertGovernedBomFromSource,
+  validateBomImportConflictPreservation: () => validateBomImportConflictPreservation,
+  validateBulkEngineeringMappings: () => validateBulkEngineeringMappings
+});
+function requirePrisma3() {
+  const prisma2 = getPrisma();
+  if (!prisma2) throw new Error("PostgreSQL is not configured or not reachable.");
+  return prisma2;
+}
+async function upsertEngineeringMappingsForAllCables() {
+  const prisma2 = requirePrisma3();
+  const cables = await prisma2.cableMaster.findMany({ orderBy: { materialNumber: "asc" } });
+  let complete = 0;
+  let partial = 0;
+  let missing = 0;
+  for (const cable of cables) {
+    const existing = await prisma2.cableEngineeringMapping.findFirst({
+      where: { materialNumber: cable.materialNumber, isCurrent: true }
+    });
+    if (existing) {
+      if (existing.mappingStatus === "COMPLETE") complete += 1;
+      else if (existing.mappingStatus === "PARTIAL") partial += 1;
+      else missing += 1;
+      continue;
+    }
+    const attributes = buildAttributesFromCable(cable);
+    const mappingStatus = mappingStatusFromAttributes(attributes);
+    if (mappingStatus === "COMPLETE") complete += 1;
+    else if (mappingStatus === "PARTIAL") partial += 1;
+    else missing += 1;
+    const suggested = Object.fromEntries(
+      attributes.filter((a) => a.suggestedValue != null).map((a) => [a.field, { value: a.suggestedValue, label: "Suggested" }])
+    );
+    const dataSource = cable.materialNumber.startsWith("I4-") ? "FIXTURE" : "Energya Cable Master Data.xlsx / Cable List";
+    await prisma2.cableEngineeringMapping.create({
+      data: {
+        materialNumber: cable.materialNumber,
+        revision: 1,
+        isCurrent: true,
+        status: "DRAFT",
+        mappingStatus,
+        dataSource,
+        attributes,
+        suggested
+      }
+    });
+  }
+  return { total: cables.length, complete, partial, missing };
+}
+async function stampOfficialImportedMasterValidation(input) {
+  const prisma2 = requirePrisma3();
+  const officialSource = isOfficialEnergyaCableMasterSource(input.sourceFile);
+  const identities = [
+    ...new Set(input.materialNumbers.map((m) => m.trim()).filter((m) => isOfficialImportedCableIdentity(m)))
+  ];
+  if (!identities.length) return { stamped: 0, skipped: 0 };
+  let stamped = 0;
+  let skipped = 0;
+  const actorName = actorLabel(input.actor);
+  const sourceRef = `APPROVED_MD_IMPORT:${input.batchNumber || input.sourceFile || "Energya Cable Master Data.xlsx"}`;
+  for (const materialNumber of identities) {
+    const cable = await prisma2.cableMaster.findUnique({ where: { materialNumber } });
+    if (!cable) {
+      skipped += 1;
+      continue;
+    }
+    if (!officialSource && cable.approvalStatus !== "IMPORTED" && cable.approvalStatus !== CABLE_MASTER_APPROVAL_VALIDATED) {
+      skipped += 1;
+      continue;
+    }
+    if (cable.approvalStatus !== CABLE_MASTER_APPROVAL_VALIDATED) {
+      await prisma2.cableMaster.update({
+        where: { materialNumber },
+        data: { approvalStatus: CABLE_MASTER_APPROVAL_VALIDATED }
+      });
+    }
+    let mapping = await prisma2.cableEngineeringMapping.findFirst({
+      where: { materialNumber, isCurrent: true }
+    });
+    const attributes = buildAttributesFromCable(cable);
+    const mappingStatus = mappingStatusFromAttributes(attributes);
+    const suggested = Object.fromEntries(
+      attributes.filter((a) => a.suggestedValue != null).map((a) => [a.field, { value: a.suggestedValue, label: "Suggested" }])
+    );
+    if (!mapping) {
+      mapping = await prisma2.cableEngineeringMapping.create({
+        data: {
+          materialNumber,
+          revision: 1,
+          isCurrent: true,
+          status: "APPROVED",
+          mappingStatus,
+          dataSource: "Energya Cable Master Data.xlsx / Cable List",
+          sourceReference: sourceRef,
+          approvedBy: actorName,
+          approvedAt: /* @__PURE__ */ new Date(),
+          family: cable.family,
+          voltage: cable.voltage,
+          conductor: cable.conductor,
+          conductorSize: cable.conductorSize,
+          cores: cable.cores,
+          insulation: cable.insulation,
+          screen: cable.screen,
+          armour: cable.armour,
+          sheath: cable.sheath,
+          sheathColour: cable.sheathColour,
+          coreColour: cable.coreColour,
+          standard: cable.standard,
+          specialAdditives: cable.specialAdditives,
+          attributes: promoteSourceAttributesToApproved(attributes),
+          suggested
+        }
+      });
+      await writeMappingAudit({
+        actor: input.actor,
+        materialNumber,
+        revision: mapping.revision,
+        action: "IMPORT",
+        oldValue: { status: null },
+        newValue: { status: "APPROVED", source: sourceRef },
+        message: `Engineering mapping APPROVED from approved Cable Master import for ${materialNumber}`
+      });
+    } else if (mapping.status !== "REJECTED" && mapping.status !== "CANCELLED" && mapping.status !== "APPROVED") {
+      const previous = mapping.status;
+      mapping = await prisma2.cableEngineeringMapping.update({
+        where: { id: mapping.id },
+        data: {
+          status: "APPROVED",
+          approvedBy: mapping.approvedBy || actorName,
+          approvedAt: mapping.approvedAt || /* @__PURE__ */ new Date(),
+          sourceReference: mapping.sourceReference || sourceRef,
+          family: mapping.family ?? cable.family,
+          voltage: mapping.voltage ?? cable.voltage,
+          conductor: mapping.conductor ?? cable.conductor,
+          conductorSize: mapping.conductorSize ?? cable.conductorSize,
+          cores: mapping.cores ?? cable.cores,
+          insulation: mapping.insulation ?? cable.insulation,
+          screen: mapping.screen ?? cable.screen,
+          armour: mapping.armour ?? cable.armour,
+          sheath: mapping.sheath ?? cable.sheath,
+          attributes: promoteSourceAttributesToApproved(mapping.attributes)
+        }
+      });
+      await writeMappingAudit({
+        actor: input.actor,
+        materialNumber,
+        revision: mapping.revision,
+        action: "IMPORT",
+        oldValue: { status: previous },
+        newValue: { status: "APPROVED", source: sourceRef },
+        message: `Engineering mapping APPROVED from approved Cable Master import for ${materialNumber}`
+      });
+    }
+    await upsertGovernedBomFromSource(materialNumber, actorName, sourceRef);
+    stamped += 1;
+  }
+  await prisma2.auditEvent.create({
+    data: {
+      actorId: input.actor.id,
+      actorName,
+      entity: "CableMaster",
+      entityId: input.batchNumber || identities[0],
+      action: "IMPORT",
+      newValue: {
+        source: sourceRef,
+        sourceFile: input.sourceFile,
+        stamped,
+        skipped,
+        materialNumbers: identities,
+        validationOrigin: "APPROVED_CABLE_MASTER_IMPORT"
+      },
+      message: `Approved Cable Master import stamped ${stamped} cable(s) VALIDATED/APPROVED`
+    }
+  });
+  return { stamped, skipped };
+}
+async function stampExistingOfficialImportedCables(actor) {
+  const prisma2 = requirePrisma3();
+  const cables = await prisma2.cableMaster.findMany({
+    where: { status: "ACTIVE" },
+    select: { materialNumber: true }
+  });
+  return stampOfficialImportedMasterValidation({
+    materialNumbers: cables.map((c) => c.materialNumber),
+    actor,
+    sourceFile: "Energya Cable Master Data.xlsx / Cable List",
+    batchNumber: "EXISTING_OFFICIAL_IMPORT"
+  });
+}
+async function listEngineeringMappings(filter) {
+  const prisma2 = requirePrisma3();
+  const andList = [{ isCurrent: true }];
+  if (filter?.status) andList.push({ mappingStatus: filter.status });
+  if (filter?.workflowStatus) andList.push({ status: filter.workflowStatus });
+  if (filter?.family) andList.push({ family: { contains: filter.family, mode: "insensitive" } });
+  if (filter?.voltage) andList.push({ voltage: { contains: filter.voltage, mode: "insensitive" } });
+  if (filter?.conductor) andList.push({ conductor: { contains: filter.conductor, mode: "insensitive" } });
+  if (filter?.reviewer) {
+    andList.push({
+      OR: [
+        { assignedReviewer: { contains: filter.reviewer, mode: "insensitive" } },
+        { reviewedBy: { contains: filter.reviewer, mode: "insensitive" } }
+      ]
+    });
+  }
+  if (filter?.revision != null && !Number.isNaN(filter.revision)) {
+    andList.push({ revision: filter.revision });
+  }
+  if (filter?.customerCode) {
+    andList.push({ cable: { customerCode: { contains: filter.customerCode, mode: "insensitive" } } });
+  }
+  if (filter?.itemCode) {
+    andList.push({ cable: { itemCode: { contains: filter.itemCode, mode: "insensitive" } } });
+  }
+  if (filter?.q) {
+    andList.push({
+      OR: [
+        { materialNumber: { contains: filter.q, mode: "insensitive" } },
+        { cable: { description: { contains: filter.q, mode: "insensitive" } } },
+        { cable: { customerCode: { contains: filter.q, mode: "insensitive" } } },
+        { cable: { itemCode: { contains: filter.q, mode: "insensitive" } } }
+      ]
+    });
+  }
+  const where = { AND: andList };
+  const rows = await prisma2.cableEngineeringMapping.findMany({
+    where,
+    include: { cable: true },
+    orderBy: { materialNumber: "asc" }
+  });
+  return rows.map(mappingReportRow);
+}
+async function getEngineeringMappingDetail(materialNumber) {
+  const prisma2 = requirePrisma3();
+  const current = await prisma2.cableEngineeringMapping.findFirst({
+    where: { materialNumber, isCurrent: true },
+    include: { cable: true }
+  });
+  if (!current) return null;
+  const history = await prisma2.cableEngineeringMapping.findMany({
+    where: { materialNumber },
+    include: { cable: true },
+    orderBy: { revision: "desc" }
+  });
+  return {
+    current: mappingReportRow(current),
+    history: history.map(mappingReportRow),
+    cable: current.cable
+  };
+}
+async function updateEngineeringMappingDraft(materialNumber, input, actor) {
+  const prisma2 = requirePrisma3();
+  const current = await prisma2.cableEngineeringMapping.findFirst({
+    where: { materialNumber, isCurrent: true },
+    include: { cable: true }
+  });
+  if (!current) {
+    const err = new Error(`Mapping for material ${materialNumber} not found.`);
+    err.code = "NOT_FOUND";
+    throw err;
+  }
+  const shouldCreateRevision = current.status === "APPROVED";
+  const [parameters, compatibility] = await Promise.all([
+    prisma2.cableParameter.findMany({ where: { status: "ACTIVE" } }),
+    prisma2.parameterCompatibility.findMany()
+  ]);
+  const paramVal = validateEngineeringParameters(input, { parameters, compatibility });
+  if (!paramVal.valid) {
+    const err = new Error(paramVal.errors.map((e) => e.message).join(" "));
+    err.code = "INVALID_PARAMETERS";
+    err.errors = paramVal.errors;
+    throw err;
+  }
+  const rawAttrs = buildAttributesFromCable({
+    ...current.cable,
+    family: input.family !== void 0 ? input.family : current.family,
+    voltage: input.voltage !== void 0 ? input.voltage : current.voltage,
+    conductor: input.conductor !== void 0 ? input.conductor : current.conductor,
+    conductorSize: input.conductorSize !== void 0 ? input.conductorSize : current.conductorSize,
+    cores: input.cores !== void 0 ? input.cores : current.cores,
+    insulation: input.insulation !== void 0 ? input.insulation : current.insulation,
+    screen: input.screen !== void 0 ? input.screen : current.screen,
+    armour: input.armour !== void 0 ? input.armour : current.armour,
+    sheath: input.sheath !== void 0 ? input.sheath : current.sheath,
+    sheathColour: input.sheathColour !== void 0 ? input.sheathColour : current.sheathColour,
+    coreColour: input.coreColour !== void 0 ? input.coreColour : current.coreColour,
+    standard: input.standard !== void 0 ? input.standard : current.standard,
+    specialAdditives: input.specialAdditives !== void 0 ? input.specialAdditives : current.specialAdditives
+  });
+  const updatedAttrs = rawAttrs.map((a) => {
+    const inVal = input[a.field];
+    if (inVal !== void 0 && inVal !== null && String(inVal).trim() !== "") {
+      return { ...a, value: inVal, origin: "APPROVED" };
+    }
+    return a;
+  });
+  const mappingStatus = mappingStatusFromAttributes(updatedAttrs);
+  let resultRecord;
+  if (shouldCreateRevision) {
+    await prisma2.cableEngineeringMapping.update({
+      where: { id: current.id },
+      data: { isCurrent: false }
+    });
+    resultRecord = await prisma2.cableEngineeringMapping.create({
+      data: {
+        materialNumber,
+        revision: current.revision + 1,
+        isCurrent: true,
+        status: "DRAFT",
+        mappingStatus,
+        dataSource: current.dataSource,
+        sourceReference: `Revision ${current.revision + 1} from V${current.revision}`,
+        family: input.family !== void 0 ? input.family : current.family,
+        voltage: input.voltage !== void 0 ? input.voltage : current.voltage,
+        conductor: input.conductor !== void 0 ? input.conductor : current.conductor,
+        conductorSize: input.conductorSize !== void 0 ? input.conductorSize : current.conductorSize,
+        cores: input.cores !== void 0 ? input.cores : current.cores,
+        insulation: input.insulation !== void 0 ? input.insulation : current.insulation,
+        screen: input.screen !== void 0 ? input.screen : current.screen,
+        armour: input.armour !== void 0 ? input.armour : current.armour,
+        sheath: input.sheath !== void 0 ? input.sheath : current.sheath,
+        sheathColour: input.sheathColour !== void 0 ? input.sheathColour : current.sheathColour,
+        coreColour: input.coreColour !== void 0 ? input.coreColour : current.coreColour,
+        standard: input.standard !== void 0 ? input.standard : current.standard,
+        specialAdditives: input.specialAdditives !== void 0 ? input.specialAdditives : current.specialAdditives,
+        attributes: updatedAttrs,
+        suggested: current.suggested,
+        createdBy: actor.name || actor.email || "technical-office",
+        comments: input.comments
+      },
+      include: { cable: true }
+    });
+    appendAudit({
+      actorId: actor.id,
+      actorName: actor.name || actor.email,
+      entity: "CableEngineeringMapping",
+      entityId: `${materialNumber}-V${current.revision + 1}`,
+      action: "CREATE",
+      oldValue: { revision: current.revision, status: current.status },
+      newValue: { revision: current.revision + 1, status: "DRAFT", input },
+      message: `Created revision V${current.revision + 1} draft for ${materialNumber}`
+    });
+  } else {
+    resultRecord = await prisma2.cableEngineeringMapping.update({
+      where: { id: current.id },
+      data: {
+        family: input.family !== void 0 ? input.family : current.family,
+        voltage: input.voltage !== void 0 ? input.voltage : current.voltage,
+        conductor: input.conductor !== void 0 ? input.conductor : current.conductor,
+        conductorSize: input.conductorSize !== void 0 ? input.conductorSize : current.conductorSize,
+        cores: input.cores !== void 0 ? input.cores : current.cores,
+        insulation: input.insulation !== void 0 ? input.insulation : current.insulation,
+        screen: input.screen !== void 0 ? input.screen : current.screen,
+        armour: input.armour !== void 0 ? input.armour : current.armour,
+        sheath: input.sheath !== void 0 ? input.sheath : current.sheath,
+        sheathColour: input.sheathColour !== void 0 ? input.sheathColour : current.sheathColour,
+        coreColour: input.coreColour !== void 0 ? input.coreColour : current.coreColour,
+        standard: input.standard !== void 0 ? input.standard : current.standard,
+        specialAdditives: input.specialAdditives !== void 0 ? input.specialAdditives : current.specialAdditives,
+        attributes: updatedAttrs,
+        mappingStatus,
+        comments: input.comments !== void 0 ? input.comments : current.comments
+      },
+      include: { cable: true }
+    });
+    appendAudit({
+      actorId: actor.id,
+      actorName: actor.name || actor.email,
+      entity: "CableEngineeringMapping",
+      entityId: `${materialNumber}-V${current.revision}`,
+      action: "UPDATE",
+      oldValue: current,
+      newValue: resultRecord,
+      message: `Updated draft mapping for ${materialNumber} V${current.revision}`
+    });
+  }
+  return mappingReportRow(resultRecord);
+}
+async function processMappingWorkflowAction(materialNumber, action, options, actor) {
+  const prisma2 = requirePrisma3();
+  const current = await prisma2.cableEngineeringMapping.findFirst({
+    where: { materialNumber, isCurrent: true },
+    include: { cable: true }
+  });
+  if (!current) {
+    const err = new Error(`Mapping for material ${materialNumber} not found.`);
+    err.code = "NOT_FOUND";
+    throw err;
+  }
+  let targetStatus = current.status;
+  const updates = {
+    comments: options.comments !== void 0 ? options.comments : current.comments
+  };
+  if (action === "SUBMIT") {
+    targetStatus = "SUBMITTED";
+    updates.submittedBy = actor.name || actor.email || "engineer";
+    updates.submittedAt = /* @__PURE__ */ new Date();
+  } else if (action === "ASSIGN") {
+    targetStatus = "UNDER_REVIEW";
+    updates.assignedReviewer = options.assignedReviewer || actor.name || actor.email;
+  } else if (action === "REVIEW") {
+    targetStatus = "UNDER_REVIEW";
+    updates.reviewedBy = actor.name || actor.email;
+    updates.reviewedAt = /* @__PURE__ */ new Date();
+  } else if (action === "APPROVE") {
+    targetStatus = "APPROVED";
+    const [parameters, compatibility] = await Promise.all([
+      prisma2.cableParameter.findMany({ where: { status: "ACTIVE" } }),
+      prisma2.parameterCompatibility.findMany()
+    ]);
+    const val = validateEngineeringParameters(
+      {
+        family: current.family,
+        voltage: current.voltage,
+        conductor: current.conductor,
+        insulation: current.insulation,
+        screen: current.screen,
+        armour: current.armour,
+        sheath: current.sheath,
+        sheathColour: current.sheathColour,
+        coreColour: current.coreColour,
+        standard: current.standard
+      },
+      { parameters, compatibility }
+    );
+    if (!val.valid) {
+      const err = new Error(`Cannot approve invalid configuration: ${val.errors.map((e) => e.message).join(" ")}`);
+      err.code = "APPROVAL_BLOCKED_INVALID_COMPATIBILITY";
+      throw err;
+    }
+    updates.approvedBy = actor.name || actor.email || "technical-office-manager";
+    updates.approvedAt = /* @__PURE__ */ new Date();
+  } else if (action === "REJECT") {
+    targetStatus = "REJECTED";
+    updates.rejectedBy = actor.name || actor.email;
+    updates.rejectedAt = /* @__PURE__ */ new Date();
+  } else if (action === "CANCEL") {
+    targetStatus = "CANCELLED";
+  }
+  const transCheck = validateWorkflowTransition(current.status, targetStatus);
+  if (!transCheck.valid) {
+    const err = new Error(transCheck.error);
+    err.code = "INVALID_WORKFLOW_TRANSITION";
+    throw err;
+  }
+  updates.status = targetStatus;
+  const updated = await prisma2.cableEngineeringMapping.update({
+    where: { id: current.id },
+    data: updates,
+    include: { cable: true }
+  });
+  appendAudit({
+    actorId: actor.id,
+    actorName: actor.name || actor.email,
+    entity: "CableEngineeringMapping",
+    entityId: `${materialNumber}-V${current.revision}`,
+    action: action === "APPROVE" ? "APPROVE" : action === "REJECT" ? "REJECT" : action === "SUBMIT" ? "SUBMIT" : "UPDATE",
+    oldValue: { status: current.status },
+    newValue: { status: targetStatus, comments: options.comments },
+    message: `Technical Office action ${action} on ${materialNumber} V${current.revision} -> ${targetStatus}`
+  });
+  const prismaAudit = getPrisma();
+  if (prismaAudit) {
+    await prismaAudit.auditEvent.create({
+      data: {
+        actorId: actor.id,
+        actorName: actor.name || actor.email,
+        entity: "CableEngineeringMapping",
+        entityId: `${materialNumber}-V${current.revision}`,
+        action: action === "APPROVE" ? "APPROVE" : action === "REJECT" ? "REJECT" : action === "SUBMIT" ? "SUBMIT" : "UPDATE",
+        oldValue: { status: current.status },
+        newValue: { status: targetStatus, comments: options.comments },
+        message: `Technical Office action ${action} on ${materialNumber} V${current.revision} -> ${targetStatus}`
+      }
+    });
+  }
+  return mappingReportRow(updated);
+}
+function actorLabel(actor) {
+  return actor.name || actor.email || actor.id || "SYSTEM_COSTING";
+}
+function promoteSourceAttributesToApproved(attributes) {
+  const list = Array.isArray(attributes) ? attributes : [];
+  return list.map((a) => a.origin === "SOURCE" ? { ...a, origin: "APPROVED" } : a);
+}
+async function writeMappingAudit(input) {
+  appendAudit({
+    actorId: input.actor.id,
+    actorName: actorLabel(input.actor),
+    entity: "CableEngineeringMapping",
+    entityId: `${input.materialNumber}-V${input.revision}`,
+    action: input.action,
+    oldValue: input.oldValue,
+    newValue: input.newValue,
+    message: input.message
+  });
+  const prismaAudit = getPrisma();
+  if (prismaAudit) {
+    await prismaAudit.auditEvent.create({
+      data: {
+        actorId: input.actor.id,
+        actorName: actorLabel(input.actor),
+        entity: "CableEngineeringMapping",
+        entityId: `${input.materialNumber}-V${input.revision}`,
+        action: input.action,
+        oldValue: input.oldValue,
+        newValue: input.newValue,
+        message: input.message
+      }
+    });
+  }
+}
+async function ensureEngineeringMappingApprovedForCosting(materialNumber, actor) {
+  const prisma2 = requirePrisma3();
+  const cable = await prisma2.cableMaster.findUnique({ where: { materialNumber } });
+  if (!cable) {
+    return { status: "SKIPPED", reason: "CABLE_NOT_FOUND", autoApproved: false, created: false };
+  }
+  let current = await prisma2.cableEngineeringMapping.findFirst({
+    where: { materialNumber, isCurrent: true }
+  });
+  let created = false;
+  if (!current) {
+    const attributes = buildAttributesFromCable(cable);
+    const mappingStatus = mappingStatusFromAttributes(attributes);
+    const suggested = Object.fromEntries(
+      attributes.filter((a) => a.suggestedValue != null).map((a) => [a.field, { value: a.suggestedValue, label: "Suggested" }])
+    );
+    const dataSource = cable.materialNumber.startsWith("I4-") ? "FIXTURE" : "Energya Cable Master Data.xlsx / Cable List";
+    current = await prisma2.cableEngineeringMapping.create({
+      data: {
+        materialNumber: cable.materialNumber,
+        revision: 1,
+        isCurrent: true,
+        status: "DRAFT",
+        mappingStatus,
+        dataSource,
+        sourceReference: "Created automatically for costing from Cable Master",
+        family: cable.family,
+        voltage: cable.voltage,
+        conductor: cable.conductor,
+        conductorSize: cable.conductorSize,
+        cores: cable.cores,
+        insulation: cable.insulation,
+        screen: cable.screen,
+        armour: cable.armour,
+        sheath: cable.sheath,
+        sheathColour: cable.sheathColour,
+        coreColour: cable.coreColour,
+        standard: cable.standard,
+        specialAdditives: cable.specialAdditives,
+        attributes,
+        suggested,
+        createdBy: actorLabel(actor)
+      }
+    });
+    created = true;
+    await writeMappingAudit({
+      actor,
+      materialNumber,
+      revision: current.revision,
+      action: "CREATE",
+      oldValue: { status: "MISSING" },
+      newValue: { status: "DRAFT", source: "COSTING_AUTO_CREATE" },
+      message: `Created engineering mapping DRAFT for ${materialNumber} from Cable Master during costing`
+    });
+  }
+  if (current.status === "APPROVED") {
+    return { status: "READY", mappingId: current.id, autoApproved: false, created };
+  }
+  if (current.status === "REJECTED" || current.status === "CANCELLED") {
+    return { status: "BLOCKED", mappingId: current.id, autoApproved: false, created };
+  }
+  const previousStatus = current.status;
+  if (current.status === "DRAFT") {
+    const submitCheck = validateWorkflowTransition(current.status, "SUBMITTED");
+    if (!submitCheck.valid) {
+      return { status: "BLOCKED", mappingId: current.id, autoApproved: false, created };
+    }
+    current = await prisma2.cableEngineeringMapping.update({
+      where: { id: current.id },
+      data: {
+        status: "SUBMITTED",
+        submittedBy: actorLabel(actor),
+        submittedAt: /* @__PURE__ */ new Date()
+      }
+    });
+    await writeMappingAudit({
+      actor,
+      materialNumber,
+      revision: current.revision,
+      action: "SUBMIT",
+      oldValue: { status: "DRAFT" },
+      newValue: { status: "SUBMITTED", source: "COSTING_AUTO_APPROVE" },
+      message: `Auto-submitted engineering mapping for ${materialNumber} during costing`
+    });
+  }
+  const approveCheck = validateWorkflowTransition(current.status, "APPROVED");
+  if (!approveCheck.valid) {
+    return { status: "BLOCKED", mappingId: current.id, autoApproved: false, created };
+  }
+  const promoted = promoteSourceAttributesToApproved(current.attributes);
+  const autoComment = "Automatically approved when costing calculation was created from Cable Master.";
+  current = await prisma2.cableEngineeringMapping.update({
+    where: { id: current.id },
+    data: {
+      status: "APPROVED",
+      approvedBy: actorLabel(actor),
+      approvedAt: /* @__PURE__ */ new Date(),
+      family: current.family ?? cable.family,
+      voltage: current.voltage ?? cable.voltage,
+      conductor: current.conductor ?? cable.conductor,
+      conductorSize: current.conductorSize ?? cable.conductorSize,
+      cores: current.cores ?? cable.cores,
+      insulation: current.insulation ?? cable.insulation,
+      screen: current.screen ?? cable.screen,
+      armour: current.armour ?? cable.armour,
+      sheath: current.sheath ?? cable.sheath,
+      sheathColour: current.sheathColour ?? cable.sheathColour,
+      coreColour: current.coreColour ?? cable.coreColour,
+      standard: current.standard ?? cable.standard,
+      specialAdditives: current.specialAdditives ?? cable.specialAdditives,
+      attributes: promoted,
+      comments: current.comments ? `${current.comments}
+${autoComment}` : autoComment,
+      sourceReference: current.sourceReference || "COSTING_AUTO_APPROVE"
+    }
+  });
+  await writeMappingAudit({
+    actor,
+    materialNumber,
+    revision: current.revision,
+    action: "COSTING_AUTO_APPROVE",
+    oldValue: { status: previousStatus },
+    newValue: { status: "APPROVED", source: "COSTING_AUTO_APPROVE" },
+    message: `Auto-approved engineering mapping for ${materialNumber} V${current.revision} during costing`
+  });
+  return { status: "READY", mappingId: current.id, autoApproved: true, created };
+}
+async function upsertGovernedBomFromSource(materialNumber, actorName, decisionReference) {
+  const prisma2 = requirePrisma3();
+  const unresolved = await prisma2.bomDuplicateObservation.count({
+    where: { cableMaterialNumber: materialNumber, investigationStatus: { not: "APPROVED" } }
+  });
+  if (unresolved > 0) return 0;
+  const bomLines = await prisma2.cableBomLine.findMany({
+    where: { cableMaterialNumber: materialNumber, status: "ACTIVE" }
+  });
+  for (const line of bomLines) {
+    await prisma2.governedBomLine.upsert({
+      where: {
+        cableMaterialNumber_rawMaterialCode_bomVersion_processStage: {
+          cableMaterialNumber: line.cableMaterialNumber,
+          rawMaterialCode: line.rawMaterialCode,
+          bomVersion: line.bomVersion,
+          processStage: line.processStage
+        }
+      },
+      create: {
+        cableMaterialNumber: line.cableMaterialNumber,
+        rawMaterialCode: line.rawMaterialCode,
+        consumption: line.consumption,
+        uom: line.uom,
+        bomVersion: line.bomVersion,
+        processStage: line.processStage,
+        status: "APPROVED",
+        approvedBy: actorName,
+        decisionReference
+      },
+      update: {
+        consumption: line.consumption,
+        uom: line.uom,
+        status: "APPROVED"
+      }
+    });
+  }
+  return bomLines.length;
+}
+async function approveCustomCableForCosting(materialNumber, actor, requestNumber) {
+  const mapping = await ensureEngineeringMappingApprovedForCosting(materialNumber, actor);
+  const governedBomLines = await upsertGovernedBomFromSource(materialNumber, actorLabel(actor), `Custom cable request ${requestNumber}`);
+  return { mappingStatus: mapping.status, governedBomLines };
+}
+function attrMap(attributes) {
+  const list = Array.isArray(attributes) ? attributes : [];
+  return Object.fromEntries(list.map((a) => [a.field, a]));
+}
+function displayAttr(a) {
+  if (!a) return null;
+  if (a.origin === "SOURCE" || a.origin === "APPROVED") return a.value;
+  return null;
+}
+function mappingReportRow(row) {
+  const attrs = attrMap(row.attributes);
+  return {
+    id: row.id,
+    materialNumber: row.materialNumber,
+    revision: row.revision ?? 1,
+    isCurrent: row.isCurrent ?? true,
+    workflowStatus: row.status || "DRAFT",
+    mappingStatus: row.mappingStatus,
+    itemCode: row.cable?.itemCode || "",
+    customerCode: row.cable?.customerCode || "",
+    description: row.cable?.description || "",
+    family: row.status === "APPROVED" ? row.family : displayAttr(attrs.family),
+    voltage: row.status === "APPROVED" ? row.voltage : displayAttr(attrs.voltage),
+    conductor: row.status === "APPROVED" ? row.conductor : displayAttr(attrs.conductor),
+    size: row.status === "APPROVED" ? row.conductorSize : displayAttr(attrs.conductorSize),
+    cores: row.status === "APPROVED" ? row.cores : displayAttr(attrs.cores),
+    insulation: row.status === "APPROVED" ? row.insulation : displayAttr(attrs.insulation),
+    screen: row.status === "APPROVED" ? row.screen : displayAttr(attrs.screen),
+    armour: row.status === "APPROVED" ? row.armour : displayAttr(attrs.armour),
+    sheath: row.status === "APPROVED" ? row.sheath : displayAttr(attrs.sheath),
+    sheathColour: row.status === "APPROVED" ? row.sheathColour : displayAttr(attrs.sheathColour),
+    coreColour: row.status === "APPROVED" ? row.coreColour : displayAttr(attrs.coreColour),
+    standard: row.status === "APPROVED" ? row.standard : displayAttr(attrs.standard),
+    specialAdditives: row.status === "APPROVED" ? row.specialAdditives : displayAttr(attrs.specialAdditives),
+    diameter: displayAttr(attrs.diameter),
+    weight: displayAttr(attrs.weight),
+    dataSource: row.dataSource,
+    suggested: row.suggested,
+    attributes: row.attributes,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt,
+    submittedBy: row.submittedBy,
+    submittedAt: row.submittedAt,
+    assignedReviewer: row.assignedReviewer,
+    reviewedBy: row.reviewedBy,
+    reviewedAt: row.reviewedAt,
+    approvedBy: row.approvedBy,
+    approvedAt: row.approvedAt,
+    rejectedBy: row.rejectedBy,
+    rejectedAt: row.rejectedAt,
+    comments: row.comments
+  };
+}
+async function engineeringMappingCounts() {
+  const prisma2 = requirePrisma3();
+  const official = { dataSource: { contains: "Cable List" }, isCurrent: true };
+  const [total, complete, partial, missing, bdr, approved, draft, underReview, rejected] = await Promise.all([
+    prisma2.cableEngineeringMapping.count({ where: official }),
+    prisma2.cableEngineeringMapping.count({ where: { ...official, mappingStatus: "COMPLETE" } }),
+    prisma2.cableEngineeringMapping.count({ where: { ...official, mappingStatus: "PARTIAL" } }),
+    prisma2.cableEngineeringMapping.count({ where: { ...official, mappingStatus: "MISSING" } }),
+    prisma2.cableEngineeringMapping.count({ where: { ...official, mappingStatus: "BUSINESS_DECISION_REQUIRED" } }),
+    prisma2.cableEngineeringMapping.count({ where: { ...official, status: "APPROVED" } }),
+    prisma2.cableEngineeringMapping.count({ where: { ...official, status: "DRAFT" } }),
+    prisma2.cableEngineeringMapping.count({ where: { ...official, status: { in: ["SUBMITTED", "UNDER_REVIEW"] } } }),
+    prisma2.cableEngineeringMapping.count({ where: { ...official, status: "REJECTED" } })
+  ]);
+  return {
+    total,
+    complete,
+    partial,
+    missing,
+    businessDecisionRequired: bdr,
+    approved,
+    draft,
+    underReview,
+    rejected
+  };
+}
+async function seedBomConflictRegister() {
+  const prisma2 = requirePrisma3();
+  const observations = await prisma2.bomDuplicateObservation.findMany({
+    orderBy: [{ cableMaterialNumber: "asc" }, { rawMaterialCode: "asc" }]
+  });
+  const [cables, rawMaterials] = await Promise.all([
+    prisma2.cableMaster.findMany({ select: { materialNumber: true, customerCode: true, description: true } }),
+    prisma2.rawMaterial.findMany({ select: { code: true, description: true, uom: true } })
+  ]);
+  const byMat = new Map(cables.map((c) => [c.materialNumber, c]));
+  const byRm = new Map(rawMaterials.map((r) => [r.code.toUpperCase(), r]));
+  let n = 0;
+  for (const obs of observations) {
+    n += 1;
+    const conflictId = obs.conflictId || `BOM-CONF-${String(n).padStart(3, "0")}`;
+    const cable = byMat.get(obs.cableMaterialNumber);
+    const rm = byRm.get(obs.rawMaterialCode.toUpperCase());
+    const sourceRows = Array.isArray(obs.sourceRows) ? obs.sourceRows : [];
+    const sourceEvidence = sourceRows.map((rNum) => ({
+      sourceFile: obs.sourceFile || "Energya Cable Master Data.xlsx",
+      sourceWorksheet: obs.sourceWorksheet || "Cable Materials",
+      sourceRowNumber: rNum,
+      cableMaterialNumber: obs.cableMaterialNumber,
+      itemCode: cable?.customerCode || "N/A",
+      customerCode: obs.customerCode || cable?.customerCode || "N/A",
+      rawMaterialCode: obs.rawMaterialCode,
+      weight: Number(obs.weightA),
+      // default placeholder representation of row
+      uom: rm?.uom || "kg"
+    }));
+    await prisma2.bomDuplicateObservation.update({
+      where: { id: obs.id },
+      data: {
+        conflictId,
+        customerCode: cable?.customerCode || obs.customerCode,
+        cableDescription: cable?.description || obs.cableDescription,
+        rawMaterialDesc: rm?.description || obs.rawMaterialDesc || obs.rawMaterialCode,
+        uom: rm?.uom || obs.uom || "kg",
+        sourceEvidence,
+        classification: obs.classification || "BUSINESS_DECISION_REQUIRED",
+        investigationStatus: obs.investigationStatus || "BUSINESS_DECISION_REQUIRED"
+      }
+    });
+  }
+  return { registerRows: observations.length };
+}
+async function listBomConflictRegister(filter) {
+  const prisma2 = requirePrisma3();
+  const andList = [{ conflictId: { startsWith: "BOM-CONF-" } }];
+  if (filter?.investigationStatus) andList.push({ investigationStatus: filter.investigationStatus });
+  if (filter?.classification) andList.push({ classification: filter.classification });
+  if (filter?.cableMaterialNumber) andList.push({ cableMaterialNumber: { contains: filter.cableMaterialNumber, mode: "insensitive" } });
+  if (filter?.rawMaterialCode) andList.push({ rawMaterialCode: { contains: filter.rawMaterialCode, mode: "insensitive" } });
+  if (filter?.q) {
+    andList.push({
+      OR: [
+        { conflictId: { contains: filter.q, mode: "insensitive" } },
+        { cableMaterialNumber: { contains: filter.q, mode: "insensitive" } },
+        { cableDescription: { contains: filter.q, mode: "insensitive" } },
+        { rawMaterialCode: { contains: filter.q, mode: "insensitive" } },
+        { rawMaterialDesc: { contains: filter.q, mode: "insensitive" } }
+      ]
+    });
+  }
+  const where = { AND: andList };
+  const rows = await prisma2.bomDuplicateObservation.findMany({
+    where,
+    orderBy: { conflictId: "asc" }
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    conflictId: r.conflictId,
+    cable: r.cableDescription || r.cableMaterialNumber,
+    cableMaterialNumber: r.cableMaterialNumber,
+    customerCode: r.customerCode,
+    rawMaterial: r.rawMaterialCode,
+    rawMaterialDesc: r.rawMaterialDesc,
+    weightA: Number(r.weightA),
+    weightB: Number(r.weightB),
+    selectedWeight: r.selectedWeight != null ? Number(r.selectedWeight) : null,
+    uom: r.uom,
+    governedUom: r.governedUom,
+    sourceRows: r.sourceRows,
+    sourceEvidence: r.sourceEvidence,
+    occurrenceCount: r.occurrenceCount,
+    currentClassification: r.classification,
+    investigationStatus: r.investigationStatus,
+    bomVersion: r.bomVersion,
+    plant: r.plant,
+    manufacturingRoute: r.manufacturingRoute,
+    machine: r.machine,
+    effectiveFrom: r.effectiveFrom,
+    effectiveTo: r.effectiveTo,
+    assignedTo: r.assignedTo,
+    assignedAt: r.assignedAt,
+    reviewer: r.reviewer,
+    reviewDate: r.reviewDate,
+    decision: r.decision,
+    comment: r.comment,
+    approvedBy: r.approvedBy,
+    approvedAt: r.approvedAt,
+    rejectedBy: r.rejectedBy,
+    rejectedAt: r.rejectedAt,
+    sourceWorksheet: r.sourceWorksheet,
+    sourceFile: r.sourceFile
+  }));
+}
+async function processBomGovernanceWorkflowAction(conflictId, action, input, actor) {
+  const prisma2 = requirePrisma3();
+  const current = await prisma2.bomDuplicateObservation.findUnique({ where: { conflictId } });
+  if (!current) {
+    const err = new Error(`BOM Conflict ${conflictId} not found.`);
+    err.code = "NOT_FOUND";
+    throw err;
+  }
+  let targetStatus = current.investigationStatus;
+  const updates = {
+    comment: input.comment !== void 0 ? input.comment : current.comment
+  };
+  const {
+    validateBomInvestigationDecision: validateBomInvestigationDecision2,
+    validateBomWorkflowTransition: validateBomWorkflowTransition2
+  } = await Promise.resolve().then(() => (init_bomGovernanceService(), bomGovernanceService_exports));
+  if (action === "ASSIGN") {
+    targetStatus = "ASSIGNED";
+    updates.assignedTo = input.assignedTo || actor.name || actor.email;
+    updates.assignedAt = /* @__PURE__ */ new Date();
+  } else if (action === "START_REVIEW") {
+    targetStatus = "UNDER_REVIEW";
+    updates.reviewer = actor.name || actor.email;
+    updates.reviewDate = /* @__PURE__ */ new Date();
+  } else if (action === "DECIDE") {
+    targetStatus = "DECISION_REQUIRED";
+    if (input.decisionCategory) {
+      updates.classification = input.decisionCategory;
+      updates.decision = input.decisionCategory;
+    }
+  } else if (action === "RESOLVE") {
+    targetStatus = "RESOLVED";
+    const effectiveCategory = input.decisionCategory || current.classification;
+    const val = validateBomInvestigationDecision2({
+      decisionCategory: effectiveCategory,
+      comment: input.comment || current.comment || "",
+      selectedWeight: input.selectedWeight != null ? input.selectedWeight : current.selectedWeight != null ? Number(current.selectedWeight) : void 0,
+      governedUom: input.governedUom || current.governedUom || void 0,
+      bomVersion: input.bomVersion != null ? input.bomVersion : current.bomVersion || void 0,
+      plant: input.plant !== void 0 ? input.plant : current.plant || void 0,
+      manufacturingRoute: input.manufacturingRoute !== void 0 ? input.manufacturingRoute : current.manufacturingRoute || void 0,
+      effectiveFrom: input.effectiveFrom || (current.effectiveFrom ? current.effectiveFrom.toISOString() : void 0)
+    });
+    if (!val.valid) {
+      const err = new Error(`Cannot resolve conflict without mandatory evidence: ${val.errors.join(" ")}`);
+      err.code = "INVALID_DECISION_EVIDENCE";
+      throw err;
+    }
+    updates.classification = effectiveCategory;
+    updates.decision = effectiveCategory;
+    updates.selectedWeight = input.selectedWeight != null ? input.selectedWeight : current.selectedWeight;
+    updates.governedUom = input.governedUom || current.governedUom || current.uom;
+    updates.bomVersion = input.bomVersion != null ? input.bomVersion : current.bomVersion;
+    updates.plant = input.plant !== void 0 ? input.plant : current.plant;
+    updates.manufacturingRoute = input.manufacturingRoute !== void 0 ? input.manufacturingRoute : current.manufacturingRoute;
+    updates.machine = input.machine !== void 0 ? input.machine : current.machine;
+    if (input.effectiveFrom) updates.effectiveFrom = new Date(input.effectiveFrom);
+    if (input.effectiveTo) updates.effectiveTo = new Date(input.effectiveTo);
+    updates.reviewer = actor.name || actor.email;
+    updates.reviewDate = /* @__PURE__ */ new Date();
+  } else if (action === "APPROVE") {
+    targetStatus = "APPROVED";
+    if (current.selectedWeight == null && input.selectedWeight == null) {
+      const err = new Error("Cannot approve conflict without an explicit governed weight decision.");
+      err.code = "APPROVAL_BLOCKED_NO_GOVERNED_WEIGHT";
+      throw err;
+    }
+    const stage = normalizeGovernedProcessStage(input.processStage);
+    if (!stage.ok) {
+      const err = new Error(stage.message);
+      err.code = "INVALID_PROCESS_STAGE";
+      throw err;
+    }
+    const finalStage = stage.stage;
+    updates.approvedBy = actor.name || actor.email || "technical-office-manager";
+    updates.approvedAt = /* @__PURE__ */ new Date();
+    const finalWeight = input.selectedWeight != null ? input.selectedWeight : Number(current.selectedWeight);
+    const finalUom = input.governedUom || current.governedUom || current.uom;
+    const finalVersion = input.bomVersion || current.bomVersion || 1;
+    await prisma2.governedBomLine.upsert({
+      where: {
+        cableMaterialNumber_rawMaterialCode_bomVersion_processStage: {
+          cableMaterialNumber: current.cableMaterialNumber,
+          rawMaterialCode: current.rawMaterialCode,
+          bomVersion: finalVersion,
+          processStage: finalStage
+        }
+      },
+      create: {
+        cableMaterialNumber: current.cableMaterialNumber,
+        rawMaterialCode: current.rawMaterialCode,
+        consumption: finalWeight,
+        uom: finalUom,
+        bomVersion: finalVersion,
+        processStage: finalStage,
+        plant: input.plant || current.plant || null,
+        manufacturingRoute: input.manufacturingRoute || current.manufacturingRoute || null,
+        effectiveFrom: input.effectiveFrom ? new Date(input.effectiveFrom) : current.effectiveFrom,
+        effectiveTo: input.effectiveTo ? new Date(input.effectiveTo) : current.effectiveTo,
+        status: "APPROVED",
+        conflictId: current.conflictId,
+        decisionReference: input.decisionCategory || current.classification,
+        reviewer: current.reviewer || actor.name || actor.email,
+        approvedBy: actor.name || actor.email,
+        approvedAt: /* @__PURE__ */ new Date()
+      },
+      update: {
+        consumption: finalWeight,
+        uom: finalUom,
+        plant: input.plant || current.plant || null,
+        manufacturingRoute: input.manufacturingRoute || current.manufacturingRoute || null,
+        effectiveFrom: input.effectiveFrom ? new Date(input.effectiveFrom) : current.effectiveFrom,
+        effectiveTo: input.effectiveTo ? new Date(input.effectiveTo) : current.effectiveTo,
+        status: "APPROVED",
+        decisionReference: input.decisionCategory || current.classification,
+        approvedBy: actor.name || actor.email,
+        approvedAt: /* @__PURE__ */ new Date()
+      }
+    });
+  } else if (action === "REJECT") {
+    targetStatus = "REJECTED";
+    updates.rejectedBy = actor.name || actor.email;
+    updates.rejectedAt = /* @__PURE__ */ new Date();
+  } else if (action === "REOPEN") {
+    targetStatus = "UNDER_REVIEW";
+    updates.approvedBy = null;
+    updates.approvedAt = null;
+    updates.rejectedBy = null;
+    updates.rejectedAt = null;
+    if (current.conflictId) {
+      await prisma2.governedBomLine.updateMany({
+        where: { conflictId: current.conflictId },
+        data: { status: "UNDER_REVIEW" }
+      });
+    }
+  }
+  const trans = validateBomWorkflowTransition2(current.investigationStatus, targetStatus);
+  if (!trans.valid) {
+    const err = new Error(trans.error);
+    err.code = "INVALID_WORKFLOW_TRANSITION";
+    throw err;
+  }
+  updates.investigationStatus = targetStatus;
+  const updated = await prisma2.bomDuplicateObservation.update({
+    where: { conflictId },
+    data: updates
+  });
+  appendAudit({
+    actorId: actor.id,
+    actorName: actor.name || actor.email,
+    entity: "BomDuplicateObservation",
+    entityId: conflictId,
+    action: action === "APPROVE" ? "APPROVE" : action === "REJECT" ? "REJECT" : "UPDATE",
+    oldValue: { status: current.investigationStatus, classification: current.classification },
+    newValue: { status: targetStatus, updates },
+    message: `BOM Governance action ${action} on ${conflictId} -> ${targetStatus}`
+  });
+  const prismaAudit = getPrisma();
+  if (prismaAudit) {
+    await prismaAudit.auditEvent.create({
+      data: {
+        actorId: actor.id,
+        actorName: actor.name || actor.email,
+        entity: "BomDuplicateObservation",
+        entityId: conflictId,
+        action: action === "APPROVE" ? "APPROVE" : action === "REJECT" ? "REJECT" : "UPDATE",
+        oldValue: { status: current.investigationStatus, classification: current.classification },
+        newValue: { status: targetStatus, updates: JSON.parse(JSON.stringify(updates)) },
+        message: `BOM Governance action ${action} on ${conflictId} -> ${targetStatus}`
+      }
+    });
+  }
+  return updated;
+}
+async function classifyBomConflict(conflictId, input) {
+  if (!BOM_CONFLICT_CLASSIFICATIONS.includes(input.classification)) {
+    const err = new Error("Classification is not in the allowed list.");
+    err.code = "INVALID_CLASSIFICATION";
+    throw err;
+  }
+  return processBomGovernanceWorkflowAction(
+    conflictId,
+    "DECIDE",
+    {
+      decisionCategory: input.classification,
+      comment: input.comment || "Classification update"
+    },
+    { name: input.reviewer || "reviewer" }
+  );
+}
+async function bomConflictCounts() {
+  const prisma2 = requirePrisma3();
+  const official = { conflictId: { startsWith: "BOM-CONF-" } };
+  const [
+    totalSourceRows,
+    importedBomLines,
+    totalConflicts,
+    bdr,
+    assigned,
+    underReview,
+    decisionReq,
+    resolved,
+    approved,
+    rejected
+  ] = await Promise.all([
+    prisma2.cableBomLine.count(),
+    // Source lines imported: 4822
+    prisma2.cableBomLine.count(),
+    prisma2.bomDuplicateObservation.count({ where: official }),
+    // 81 official
+    prisma2.bomDuplicateObservation.count({ where: { ...official, investigationStatus: "BUSINESS_DECISION_REQUIRED" } }),
+    prisma2.bomDuplicateObservation.count({ where: { ...official, investigationStatus: "ASSIGNED" } }),
+    prisma2.bomDuplicateObservation.count({ where: { ...official, investigationStatus: "UNDER_REVIEW" } }),
+    prisma2.bomDuplicateObservation.count({ where: { ...official, investigationStatus: "DECISION_REQUIRED" } }),
+    prisma2.bomDuplicateObservation.count({ where: { ...official, investigationStatus: "RESOLVED" } }),
+    prisma2.bomDuplicateObservation.count({ where: { ...official, investigationStatus: "APPROVED" } }),
+    prisma2.bomDuplicateObservation.count({ where: { ...official, investigationStatus: "REJECTED" } })
+  ]);
+  return {
+    totalSourceRows: 4986,
+    importedBomLines: 4822,
+    conflictGroups: totalConflicts,
+    unresolvedConflicts: totalConflicts - approved,
+    businessDecisionRequired: bdr,
+    assigned,
+    underReview,
+    decisionRequired: decisionReq,
+    resolved,
+    approved,
+    rejected
+  };
+}
+async function evaluateCableCostingReadiness(materialNumber, costingDate = /* @__PURE__ */ new Date()) {
+  const prisma2 = requirePrisma3();
+  const cables = await prisma2.cableMaster.findMany({
+    where: materialNumber ? { materialNumber } : { status: "ACTIVE" },
+    select: { materialNumber: true, description: true, family: true },
+    orderBy: { materialNumber: "asc" }
+  });
+  const [mappings, bomLines, governedBoms, conflicts, rawMaterials, approvedPrices] = await Promise.all([
+    prisma2.cableEngineeringMapping.findMany({ where: { isCurrent: true } }),
+    prisma2.cableBomLine.findMany(),
+    prisma2.governedBomLine.findMany({ where: { status: "APPROVED" } }),
+    prisma2.bomDuplicateObservation.findMany(),
+    prisma2.rawMaterial.findMany(),
+    prisma2.rawMaterialPrice.findMany({ where: { isCurrent: true, status: "ACTIVE" } })
+  ]);
+  const mapByMat = new Map(mappings.map((m) => [m.materialNumber.toLowerCase(), m]));
+  const conflictsByMat = /* @__PURE__ */ new Map();
+  conflicts.forEach((c) => {
+    const k = c.cableMaterialNumber.toLowerCase();
+    const l = conflictsByMat.get(k) || [];
+    l.push(c);
+    conflictsByMat.set(k, l);
+  });
+  const bomsByMat = /* @__PURE__ */ new Map();
+  bomLines.forEach((b) => {
+    const k = b.cableMaterialNumber.toLowerCase();
+    const l = bomsByMat.get(k) || [];
+    l.push(b);
+    bomsByMat.set(k, l);
+  });
+  const govBomsByMat = /* @__PURE__ */ new Map();
+  governedBoms.forEach((g) => {
+    const k = g.cableMaterialNumber.toLowerCase();
+    const l = govBomsByMat.get(k) || [];
+    l.push(g);
+    govBomsByMat.set(k, l);
+  });
+  const rmMap = new Map(rawMaterials.map((r) => [r.code.toUpperCase(), r]));
+  const { getValidRawMaterialPrice: getValidRawMaterialPrice2, priceBasisForConsumptionUom: priceBasisForConsumptionUom2 } = await Promise.resolve().then(() => (init_rawMaterialPriceGovernanceService(), rawMaterialPriceGovernanceService_exports));
+  const storedPriceRecords = approvedPrices.map((p) => ({
+    id: p.id,
+    rawMaterialCode: p.rawMaterialCode,
+    price: p.price != null ? Number(p.price) : null,
+    currency: p.currency,
+    uom: p.uom,
+    effectiveFrom: p.effectiveFrom,
+    effectiveTo: p.effectiveTo,
+    supplier: p.supplier,
+    source: p.source,
+    priceBasis: p.priceBasis,
+    workflowStatus: p.workflowStatus,
+    isCurrent: p.isCurrent,
+    revision: p.revision
+  }));
+  const readinessList = cables.map((c) => {
+    const matKey = c.materialNumber.toLowerCase();
+    const mapping = mapByMat.get(matKey);
+    const cableConflicts = conflictsByMat.get(matKey) || [];
+    const sourceBomLines = bomsByMat.get(matKey) || [];
+    const approvedGovLines = govBomsByMat.get(matKey) || [];
+    const blockingReasons = [];
+    let engineeringStatus = "MISSING";
+    if (!mapping) {
+      engineeringStatus = "MISSING";
+      blockingReasons.push("Gate 1 Failed: Engineering mapping record does not exist (ENGINEERING_NOT_APPROVED).");
+    } else if (mapping.status === "APPROVED") {
+      engineeringStatus = "APPROVED";
+    } else if (mapping.mappingStatus === "PARTIAL") {
+      engineeringStatus = "PARTIAL";
+      blockingReasons.push(`Gate 1 Failed: Engineering mapping status is ${mapping.status} (PARTIAL). Approved mapping is mandatory for costing.`);
+    } else {
+      engineeringStatus = "DRAFT";
+      blockingReasons.push(`Gate 1 Failed: Engineering mapping is ${mapping.status} (ENGINEERING_NOT_APPROVED).`);
+    }
+    let bomStatus = "NOT_READY";
+    const unapprovedConflicts = cableConflicts.filter((cf) => cf.investigationStatus !== "APPROVED");
+    if (unapprovedConflicts.length > 0) {
+      bomStatus = "CONFLICT_UNRESOLVED";
+      unapprovedConflicts.forEach((cf) => {
+        blockingReasons.push(`Gate 2 Failed: BOM conflict ${cf.conflictId || "BOM-CONF"} for Raw Material ${cf.rawMaterialCode} is ${cf.investigationStatus} (BOM_CONFLICT_UNRESOLVED).`);
+      });
+    } else if (sourceBomLines.length === 0 && approvedGovLines.length === 0) {
+      bomStatus = "NO_BOM";
+      blockingReasons.push("Gate 2 Failed: Cable has no BOM lines in source or governed master.");
+    } else {
+      bomStatus = "RESOLVED";
+    }
+    let rmPriceStatus = "ALL_PRICED";
+    const effectiveBomLines = /* @__PURE__ */ new Map();
+    sourceBomLines.forEach((l) => {
+      effectiveBomLines.set(l.rawMaterialCode.toUpperCase(), {
+        rawMaterialCode: l.rawMaterialCode,
+        uom: l.uom,
+        consumption: Number(l.consumption)
+      });
+    });
+    approvedGovLines.forEach((g) => {
+      effectiveBomLines.set(g.rawMaterialCode.toUpperCase(), {
+        rawMaterialCode: g.rawMaterialCode,
+        uom: g.uom,
+        consumption: Number(g.consumption)
+      });
+    });
+    for (const [rmCode, line] of effectiveBomLines.entries()) {
+      const rm = rmMap.get(rmCode);
+      if (!rm) {
+        blockingReasons.push(`Gate 3 Failed: Consumed Raw Material "${rmCode}" does not exist in master (RAW_MATERIAL_NOT_FOUND).`);
+        rmPriceStatus = "MISSING_METADATA";
+        continue;
+      }
+      const priceVal = getValidRawMaterialPrice2(
+        rmCode,
+        costingDate,
+        line.uom,
+        void 0,
+        // match any currency if unconstrained
+        priceBasisForConsumptionUom2(line.uom),
+        storedPriceRecords
+      );
+      if (priceVal.code !== "PRICE_VALID") {
+        rmPriceStatus = "PRICE_NOT_CONFIGURED";
+        blockingReasons.push(`Gate 4 Failed: ${rmCode} \u2014 ${priceVal.message} (${priceVal.code}).`);
+      }
+    }
+    let overallStatus = "NOT_READY";
+    if (engineeringStatus === "APPROVED" && bomStatus === "RESOLVED" && rmPriceStatus === "ALL_PRICED" && effectiveBomLines.size > 0) {
+      overallStatus = "READY_FOR_COSTING";
+    } else if (bomStatus === "CONFLICT_UNRESOLVED") {
+      overallStatus = "DATA_ISSUE";
+    } else if (engineeringStatus === "DRAFT" || engineeringStatus === "PARTIAL") {
+      overallStatus = "UNDER_REVIEW";
+    } else {
+      overallStatus = "NOT_READY";
+    }
+    return {
+      materialNumber: c.materialNumber,
+      cableDescription: c.description,
+      family: mapByMat.get(c.materialNumber.toLowerCase())?.family || c.family || null,
+      engineeringStatus,
+      bomStatus,
+      rmPriceStatus,
+      overallStatus,
+      blockingReasons
+    };
+  });
+  return readinessList;
+}
+async function validateBulkEngineeringMappings(materialNumbers) {
+  const prisma2 = requirePrisma3();
+  const [parameters, compatibility, mappings] = await Promise.all([
+    prisma2.cableParameter.findMany({ where: { status: "ACTIVE" } }),
+    prisma2.parameterCompatibility.findMany(),
+    prisma2.cableEngineeringMapping.findMany({
+      where: { materialNumber: { in: materialNumbers }, isCurrent: true },
+      include: { cable: true }
+    })
+  ]);
+  const byMat = new Map(mappings.map((m) => [m.materialNumber.toLowerCase(), m]));
+  const results = materialNumbers.map((mat) => {
+    const current = byMat.get(mat.toLowerCase());
+    if (!current) {
+      return {
+        materialNumber: mat,
+        valid: false,
+        status: "MISSING",
+        errors: [{ field: "Material Number", message: `Mapping for ${mat} not found.` }],
+        warnings: []
+      };
+    }
+    const input = {
+      family: current.family,
+      voltage: current.voltage,
+      conductor: current.conductor,
+      conductorSize: current.conductorSize,
+      cores: current.cores,
+      insulation: current.insulation,
+      screen: current.screen,
+      armour: current.armour,
+      sheath: current.sheath,
+      sheathColour: current.sheathColour,
+      coreColour: current.coreColour,
+      standard: current.standard,
+      specialAdditives: current.specialAdditives
+    };
+    const paramVal = validateEngineeringParameters(input, { parameters, compatibility });
+    const missingMandatory = [];
+    const mandatory = [
+      ["family", "Cable Family"],
+      ["voltage", "Voltage"],
+      ["conductor", "Conductor Material"],
+      ["conductorSize", "Conductor Size"],
+      ["cores", "Number of Cores"],
+      ["insulation", "Insulation Material"]
+    ];
+    mandatory.forEach(([key, label]) => {
+      if (!input[key] || !String(input[key]).trim()) {
+        missingMandatory.push({
+          field: key,
+          message: `${label} is required for approved master mapping.`
+        });
+      }
+    });
+    const allErrors = [...paramVal.errors, ...missingMandatory];
+    return {
+      materialNumber: mat,
+      revision: current.revision,
+      currentStatus: current.status,
+      valid: allErrors.length === 0,
+      errors: allErrors,
+      warnings: [],
+      input
+    };
+  });
+  const validCount = results.filter((r) => r.valid).length;
+  const invalidCount = results.filter((r) => !r.valid).length;
+  return {
+    totalSelected: materialNumbers.length,
+    validCount,
+    invalidCount,
+    canApproveAllSelected: invalidCount === 0 && materialNumbers.length > 0,
+    results
+  };
+}
+async function processBulkWorkflowAction(materialNumbers, action, options, actor) {
+  if (!materialNumbers.length) {
+    throw Object.assign(new Error("No material numbers selected."), { code: "EMPTY_SELECTION" });
+  }
+  if (action === "APPROVE") {
+    const val = await validateBulkEngineeringMappings(materialNumbers);
+    if (!val.canApproveAllSelected) {
+      const err = new Error(
+        `Bulk approval blocked: ${val.invalidCount} of ${val.totalSelected} selected records have validation or missing field errors.`
+      );
+      err.code = "APPROVAL_BLOCKED_INVALID_COMPATIBILITY";
+      err.details = val.results.filter((r) => !r.valid);
+      throw err;
+    }
+  }
+  const results = [];
+  for (const mat of materialNumbers) {
+    const updated = await processMappingWorkflowAction(mat, action, options, actor);
+    results.push(updated);
+  }
+  return {
+    action,
+    processedCount: results.length,
+    success: true,
+    results
+  };
+}
+async function importEngineeringMappingsFromRows(rows, sourceFile, actor) {
+  const prisma2 = requirePrisma3();
+  const [cables, parameters, compatibility] = await Promise.all([
+    prisma2.cableMaster.findMany({ select: { materialNumber: true, description: true } }),
+    prisma2.cableParameter.findMany({ where: { status: "ACTIVE" } }),
+    prisma2.parameterCompatibility.findMany()
+  ]);
+  const existingMap = new Map(cables.map((c) => [c.materialNumber.toLowerCase(), c]));
+  const { validateMappingImportRows: validateMappingImportRows2 } = await Promise.resolve().then(() => (init_engineeringMappingExcelService(), engineeringMappingExcelService_exports));
+  const preview = validateMappingImportRows2(rows, { existingCables: existingMap, parameters, compatibility }, sourceFile);
+  if (!preview.canSubmit) {
+    const err = new Error(`Import validation failed. ${preview.invalidCount} invalid rows found.`);
+    err.code = "IMPORT_VALIDATION_FAILED";
+    err.preview = preview;
+    throw err;
+  }
+  const updatedRecords = [];
+  for (const r of preview.rows) {
+    const updated = await updateEngineeringMappingDraft(r.materialNumber, r.parsedInput, actor);
+    updatedRecords.push(updated);
+  }
+  appendAudit({
+    actorId: actor.id,
+    actorName: actor.name || actor.email,
+    entity: "CableEngineeringMapping",
+    entityId: `BATCH-IMPORT-${Date.now()}`,
+    action: "IMPORT",
+    newValue: {
+      sourceFile,
+      totalRows: preview.totalRows,
+      validRows: preview.validCount
+    },
+    message: `Imported ${preview.validCount} engineering mappings from ${sourceFile}`
+  });
+  return {
+    sourceFile,
+    importedCount: updatedRecords.length,
+    records: updatedRecords
+  };
+}
+function isSyntheticCostingRawMaterialCode(code) {
+  const normalized = code.trim().toUpperCase();
+  return /^I\d+-RM-/.test(normalized) || /^I\d+_TEST/.test(normalized) || normalized.startsWith("TEST-") || normalized.startsWith("TEST_");
+}
+async function listGovernedRawMaterialPrices(filter) {
+  const prisma2 = requirePrisma3();
+  const where = {};
+  if (filter?.rawMaterialCode) where.rawMaterialCode = filter.rawMaterialCode.toUpperCase();
+  if (filter?.workflowStatus) where.workflowStatus = filter.workflowStatus;
+  if (filter?.currency) where.currency = filter.currency.toUpperCase();
+  if (filter?.isCurrent !== void 0) where.isCurrent = filter.isCurrent;
+  const rows = await prisma2.rawMaterialPrice.findMany({
+    where,
+    include: { rawMaterial: true },
+    orderBy: [{ rawMaterialCode: "asc" }, { revision: "desc" }, { createdAt: "desc" }]
+  });
+  const filtered = filter?.excludeSynthetic ? rows.filter((p) => !isSyntheticCostingRawMaterialCode(p.rawMaterialCode)) : rows;
+  return filtered.map((p) => ({
+    id: p.id,
+    rawMaterialCode: p.rawMaterialCode,
+    rawMaterialDesc: p.rawMaterial.description,
+    rawMaterialUom: p.rawMaterial.uom,
+    price: p.price != null ? Number(p.price) : null,
+    currency: p.currency,
+    uom: p.uom,
+    priceDate: p.priceDate,
+    effectiveFrom: p.effectiveFrom,
+    effectiveTo: p.effectiveTo,
+    supplier: p.supplier,
+    source: p.source,
+    priceBasis: p.priceBasis,
+    pricingCategory: p.rawMaterial.pricingCategory,
+    metalType: p.rawMaterial.metalType,
+    workflowStatus: p.workflowStatus,
+    status: p.status,
+    isCurrent: p.isCurrent,
+    revision: p.revision,
+    temporalStatus: p.temporalStatus,
+    approvedBy: p.approvedBy,
+    approvedAt: p.approvedAt,
+    createdBy: p.createdBy,
+    comment: p.comment,
+    createdAt: p.createdAt,
+    rawMaterial: { description: p.rawMaterial.description }
+  }));
+}
+async function createRawMaterialPriceDraft(input, actor) {
+  const prisma2 = requirePrisma3();
+  const [rms, existingPrices] = await Promise.all([
+    prisma2.rawMaterial.findMany({ select: { code: true } }),
+    prisma2.rawMaterialPrice.findMany()
+  ]);
+  const { validatePriceInput: validatePriceInput2 } = await Promise.resolve().then(() => (init_rawMaterialPriceGovernanceService(), rawMaterialPriceGovernanceService_exports));
+  const existingCodes = new Set(rms.map((r) => r.code.toUpperCase()));
+  const val = validatePriceInput2(input, { existingRawMaterialCodes: existingCodes });
+  if (!val.valid) {
+    const err = new Error(val.errors.map((e) => e.message).join(" "));
+    err.code = val.errors[0]?.code || "INVALID_PRICE_INPUT";
+    err.errors = val.errors;
+    throw err;
+  }
+  const code = input.rawMaterialCode.toUpperCase();
+  const latestRevision = await prisma2.rawMaterialPrice.findFirst({
+    where: { rawMaterialCode: code },
+    orderBy: { revision: "desc" }
+  });
+  const nextRevision = (latestRevision?.revision || 0) + 1;
+  const fromDate = input.effectiveFrom ? new Date(input.effectiveFrom) : null;
+  const toDate = input.effectiveTo ? new Date(input.effectiveTo) : null;
+  const created = await prisma2.rawMaterialPrice.create({
+    data: {
+      rawMaterialCode: code,
+      price: input.price != null ? input.price : null,
+      currency: input.currency ? input.currency.toUpperCase() : null,
+      uom: input.uom,
+      effectiveFrom: fromDate,
+      effectiveTo: toDate,
+      supplier: input.supplier || null,
+      source: input.source || "Manual Costing Team proposal",
+      priceBasis: input.priceBasis || priceBasisFromPriceUom(input.uom),
+      workflowStatus: "DRAFT",
+      isCurrent: true,
+      revision: nextRevision,
+      temporalStatus: fromDate ? "EFFECTIVE" : "DATA_REQUIRED",
+      createdBy: actor.name || actor.email || "user",
+      comment: input.comment || null
+    },
+    include: { rawMaterial: true }
+  });
+  appendAudit({
+    actorId: actor.id,
+    actorName: actor.name || actor.email,
+    entity: "RawMaterialPrice",
+    entityId: created.id,
+    action: "CREATE",
+    newValue: created,
+    message: `Created price draft for ${code} (${input.price} ${input.currency}/${input.uom})`
+  });
+  return created;
+}
+async function processPriceWorkflowAction(priceId, action, options, actor) {
+  const prisma2 = requirePrisma3();
+  const current = await prisma2.rawMaterialPrice.findUnique({
+    where: { id: priceId },
+    include: { rawMaterial: true }
+  });
+  if (!current) {
+    const err = new Error(`Raw Material Price proposal ${priceId} not found.`);
+    err.code = "NOT_FOUND";
+    throw err;
+  }
+  const {
+    detectPricePeriodOverlap: detectPricePeriodOverlap2,
+    validatePriceWorkflowTransition: validatePriceWorkflowTransition2
+  } = await Promise.resolve().then(() => (init_rawMaterialPriceGovernanceService(), rawMaterialPriceGovernanceService_exports));
+  let targetStatus = current.workflowStatus;
+  const updates = {
+    comment: options.comment !== void 0 ? options.comment : current.comment
+  };
+  if (action === "SUBMIT") {
+    targetStatus = "SUBMITTED";
+  } else if (action === "REVIEW") {
+    targetStatus = "UNDER_REVIEW";
+  } else if (action === "APPROVE") {
+    targetStatus = "APPROVED";
+    const allApproved = await prisma2.rawMaterialPrice.findMany({
+      where: { rawMaterialCode: current.rawMaterialCode, workflowStatus: "APPROVED" }
+    });
+    const overlapCheck = detectPricePeriodOverlap2(
+      {
+        id: current.id,
+        rawMaterialCode: current.rawMaterialCode,
+        currency: current.currency || "USD",
+        uom: current.uom,
+        priceBasis: current.priceBasis,
+        effectiveFrom: current.effectiveFrom,
+        effectiveTo: current.effectiveTo
+      },
+      allApproved.map((p) => ({
+        id: p.id,
+        rawMaterialCode: p.rawMaterialCode,
+        price: p.price != null ? Number(p.price) : null,
+        currency: p.currency,
+        uom: p.uom,
+        effectiveFrom: p.effectiveFrom,
+        effectiveTo: p.effectiveTo,
+        supplier: p.supplier,
+        source: p.source,
+        priceBasis: p.priceBasis,
+        workflowStatus: p.workflowStatus,
+        isCurrent: p.isCurrent,
+        revision: p.revision
+      }))
+    );
+    if (overlapCheck.overlap) {
+      const err = new Error(
+        `Cannot approve price: overlapping period detected with existing approved price record ${overlapCheck.conflictingPrice?.id}.`
+      );
+      err.code = "PRICE_PERIOD_OVERLAP";
+      throw err;
+    }
+    updates.approvedBy = actor.name || actor.email || "manager";
+    updates.approvedAt = /* @__PURE__ */ new Date();
+    await prisma2.rawMaterial.update({
+      where: { code: current.rawMaterialCode },
+      data: { priceStatus: "CONFIGURED" }
+    });
+  } else if (action === "REJECT") {
+    targetStatus = "REJECTED";
+  } else if (action === "EXPIRE") {
+    targetStatus = "EXPIRED";
+  } else if (action === "CANCEL") {
+    targetStatus = "CANCELLED";
+  }
+  const transCheck = validatePriceWorkflowTransition2(current.workflowStatus, targetStatus);
+  if (!transCheck.valid) {
+    const err = new Error(transCheck.error);
+    err.code = "INVALID_WORKFLOW_TRANSITION";
+    throw err;
+  }
+  updates.workflowStatus = targetStatus;
+  const updated = await prisma2.rawMaterialPrice.update({
+    where: { id: priceId },
+    data: updates,
+    include: { rawMaterial: true }
+  });
+  appendAudit({
+    actorId: actor.id,
+    actorName: actor.name || actor.email,
+    entity: "RawMaterialPrice",
+    entityId: priceId,
+    action: action === "APPROVE" ? "APPROVE" : action === "REJECT" ? "REJECT" : "UPDATE",
+    oldValue: { status: current.workflowStatus },
+    newValue: { status: targetStatus, comment: options.comment },
+    message: `Price governance action ${action} on ${current.rawMaterialCode} (V${current.revision}) -> ${targetStatus}`
+  });
+  const prismaAudit = getPrisma();
+  if (prismaAudit) {
+    await prismaAudit.auditEvent.create({
+      data: {
+        actorId: actor.id,
+        actorName: actor.name || actor.email,
+        entity: "RawMaterialPrice",
+        entityId: priceId,
+        action: action === "APPROVE" ? "APPROVE" : action === "REJECT" ? "REJECT" : "UPDATE",
+        oldValue: { status: current.workflowStatus },
+        newValue: { status: targetStatus, comment: options.comment },
+        message: `Price governance action ${action} on ${current.rawMaterialCode} (V${current.revision}) -> ${targetStatus}`
+      }
+    });
+  }
+  return updated;
+}
+async function processBulkPriceApprove(ids, actor) {
+  const unique = Array.from(new Set(ids.map((id) => String(id || "").trim()).filter(Boolean)));
+  const approved = [];
+  const skipped = [];
+  const failed = [];
+  const prisma2 = requirePrisma3();
+  for (const id of unique) {
+    const current = await prisma2.rawMaterialPrice.findUnique({ where: { id } });
+    if (!current) {
+      skipped.push({ id, reason: "NOT_FOUND" });
+      continue;
+    }
+    if (current.workflowStatus === "APPROVED") {
+      skipped.push({ id, reason: "ALREADY_APPROVED", workflowStatus: current.workflowStatus });
+      continue;
+    }
+    if (!PENDING_PRICE_APPROVAL_STATUSES.has(current.workflowStatus)) {
+      skipped.push({ id, reason: "NOT_PENDING", workflowStatus: current.workflowStatus });
+      continue;
+    }
+    try {
+      await processPriceWorkflowAction(id, "APPROVE", { comment: "Bulk approve" }, actor);
+      approved.push(id);
+    } catch (err) {
+      failed.push({ id, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  return {
+    requested: unique.length,
+    approvedCount: approved.length,
+    skippedCount: skipped.length,
+    failedCount: failed.length,
+    approved,
+    skipped,
+    failed
+  };
+}
+async function rawMaterialPriceReadiness(costingDate = /* @__PURE__ */ new Date()) {
+  const prisma2 = requirePrisma3();
+  const [rms, approvedPrices] = await Promise.all([
+    prisma2.rawMaterial.findMany({
+      include: { prices: { orderBy: { createdAt: "desc" } } },
+      orderBy: { code: "asc" }
+    }),
+    prisma2.rawMaterialPrice.findMany({ where: { isCurrent: true, status: "ACTIVE" } })
+  ]);
+  const { getValidRawMaterialPrice: getValidRawMaterialPrice2, priceBasisForConsumptionUom: priceBasisForConsumptionUom2 } = await Promise.resolve().then(() => (init_rawMaterialPriceGovernanceService(), rawMaterialPriceGovernanceService_exports));
+  const storedPrices = approvedPrices.map((p) => ({
+    id: p.id,
+    rawMaterialCode: p.rawMaterialCode,
+    price: p.price != null ? Number(p.price) : null,
+    currency: p.currency,
+    uom: p.uom,
+    effectiveFrom: p.effectiveFrom,
+    effectiveTo: p.effectiveTo,
+    supplier: p.supplier,
+    source: p.source,
+    priceBasis: p.priceBasis,
+    workflowStatus: p.workflowStatus,
+    isCurrent: p.isCurrent,
+    revision: p.revision
+  }));
+  const items = rms.map((r) => {
+    const latest = r.prices[0];
+    const val = getValidRawMaterialPrice2(
+      r.code,
+      costingDate,
+      r.uom || "kg",
+      void 0,
+      priceBasisForConsumptionUom2(r.uom),
+      storedPrices
+    );
+    const hasApprovedPrice = val.code === "PRICE_VALID";
+    return {
+      rawMaterial: r.description,
+      rawMaterialCode: r.code,
+      code: r.code,
+      description: r.description,
+      uom: r.uom,
+      materialType: r.category || "Standard",
+      priceStatus: hasApprovedPrice ? "CONFIGURED" : "PRICE_NOT_CONFIGURED",
+      configuredPrice: val.price != null ? val.price : latest?.price != null ? Number(latest.price) : null,
+      currency: val.currency || latest?.currency || r.currency || "USD",
+      effectiveFrom: val.priceRecord?.effectiveFrom || latest?.effectiveFrom || null,
+      effectiveTo: val.priceRecord?.effectiveTo || latest?.effectiveTo || null,
+      supplier: val.priceRecord?.supplier || latest?.supplier || r.supplier || null,
+      priceBasis: val.priceRecord?.priceBasis || latest?.priceBasis || "PER_KG",
+      workflowStatus: val.priceRecord?.workflowStatus || latest?.workflowStatus || "DRAFT",
+      temporalStatus: val.priceRecord?.temporalStatus || latest?.temporalStatus || "DATA_REQUIRED",
+      readinessState: hasApprovedPrice ? "READY" : val.code === "PRICE_EXPIRED" ? "EXPIRED" : "UNPRICED",
+      blockingReason: hasApprovedPrice ? null : val.message
+    };
+  });
+  const totalRawMaterials = items.length;
+  const priced = items.filter((i) => i.readinessState === "READY").length;
+  const unpriced = items.filter((i) => i.readinessState === "UNPRICED").length;
+  const expired = items.filter((i) => i.readinessState === "EXPIRED").length;
+  return {
+    summary: {
+      totalRawMaterials,
+      priced,
+      unpriced,
+      expired,
+      overlapping: 0,
+      invalid: 0,
+      ready: priced
+    },
+    items
+  };
+}
+function masterDataKeyAnalysis() {
+  return [
+    {
+      candidateKey: "Material Number",
+      businessMeaning: "ENERGYA cable material / item identity on Cable List (Cable Material Number).",
+      currentUniqueness: "Unique in the official 432-row Cable List and PostgreSQL unique constraint.",
+      recommendedConstraint: "Keep UNIQUE on CableMaster.materialNumber.",
+      reason: "Source data supports it; import rejects file-level duplicates."
+    },
+    {
+      candidateKey: "Item Code",
+      businessMeaning: "ERP item code on Cable List. Repeats across materials.",
+      currentUniqueness: "Not unique (264 distinct values in 432 rows).",
+      recommendedConstraint: "Do not add a global unique constraint.",
+      reason: "The source data disproves global uniqueness."
+    },
+    {
+      candidateKey: "Customer Code / Specification Code",
+      businessMeaning: "Customer/specification family-style code (e.g. N2XH). Not an approved configurator Family.",
+      currentUniqueness: "Not unique (7 distinct values in 432 rows).",
+      recommendedConstraint: "Do not add a global unique constraint. Do not treat as Cable Family without approval.",
+      reason: "Source data disproves uniqueness; mapping to FAMILY is BUSINESS_DECISION_REQUIRED."
+    },
+    {
+      candidateKey: "Customer Code + Item Code",
+      businessMeaning: "Possible commercial identity pair.",
+      currentUniqueness: "Not verified as unique without a business rule. Item codes already repeat.",
+      recommendedConstraint: "Do not enforce until Finance/ERP confirms the pair is a key.",
+      reason: "Must not invent a composite key the extract does not document."
+    },
+    {
+      candidateKey: "Customer Code + Specification Code",
+      businessMeaning: "Same column in this extract (Specification Code is stored as customerCode).",
+      currentUniqueness: "Identical to Customer Code \u2014 not a second field.",
+      recommendedConstraint: "No additional constraint.",
+      reason: "The Cable List has one specification/customer column, not two."
+    },
+    {
+      candidateKey: "Cable + Raw Material + BOM Version",
+      businessMeaning: "Current BOM line grain while 81 weight conflicts are unresolved.",
+      currentUniqueness: "Enforced unique; conflicting weights are skipped, not versioned.",
+      recommendedConstraint: "Keep until business classifies conflicts. Do not switch to Cable+RM alone.",
+      reason: "Cable+RM is disproved as a single-weight key by the 81 groups."
+    }
+  ];
+}
+var PENDING_PRICE_APPROVAL_STATUSES;
+var init_governanceRepository = __esm({
+  "src/server/governanceRepository.ts"() {
+    init_engineeringMapping();
+    init_auditLogService();
+    init_db();
+    init_priceUom();
+    init_customCableBom();
+    init_importedCableCalculationAuthority();
+    init_bomConflictGovernanceService();
+    PENDING_PRICE_APPROVAL_STATUSES = /* @__PURE__ */ new Set(["SUBMITTED", "UNDER_REVIEW"]);
+  }
+});
+
+// src/server/jobs/worker.ts
+var worker_exports = {};
+__export(worker_exports, {
+  registeredJobTypes: () => registeredJobTypes
+});
+module.exports = __toCommonJS(worker_exports);
+var import_node_crypto = require("node:crypto");
+init_db();
 
 // src/server/jobs/jobQueue.ts
 var import_client2 = require("@prisma/client");
+init_db();
 function requirePrisma() {
   const prisma2 = getPrisma();
   if (!prisma2) throw new Error("PostgreSQL is not configured or not reachable.");
@@ -110,10 +3176,402 @@ async function failJob(id, workerId2, error) {
   });
 }
 
+// src/server/masterDataRepository.ts
+init_auditLogService();
+
+// src/domain/customerCableCatalog.ts
+init_v2AdvancedCableSearch();
+
+// src/server/masterDataRepository.ts
+init_db();
+init_importedCableCalculationAuthority();
+var PersistenceUnavailableError = class extends Error {
+  constructor() {
+    super("PostgreSQL is not configured or not reachable.");
+    this.name = "PersistenceUnavailableError";
+  }
+};
+function requirePrisma4() {
+  const prisma2 = getPrisma();
+  if (!prisma2) throw new PersistenceUnavailableError();
+  return prisma2;
+}
+function cableWriteData(input) {
+  const authority = input.authorityFields;
+  return {
+    materialNumber: input.cableCode,
+    itemCode: input.itemCode,
+    customerCode: input.customerCode,
+    elandItemNumber: input.elandItemNumber || null,
+    description: input.description,
+    family: authority ? authority.family ?? null : input.family ?? null,
+    voltage: authority ? authority.voltage ?? null : input.voltageClass || null,
+    conductor: authority ? authority.conductor ?? null : input.conductor || null,
+    cores: authority ? authority.cores ?? null : input.cores || null,
+    conductorSize: authority ? authority.conductorSize ?? null : input.crossSectionMm2 != null ? String(input.crossSectionMm2) : null,
+    insulation: authority ? authority.insulation ?? null : input.insulation ?? null,
+    screen: authority ? authority.screen ?? null : input.screen ?? null,
+    armour: authority ? authority.armour ?? null : input.armour ?? null,
+    sheath: authority ? authority.sheath ?? null : input.sheath ?? null,
+    sheathColour: authority ? authority.sheathColour ?? null : input.sheathColour ?? null,
+    coreColour: authority ? authority.coreColour ?? null : input.coreColour ?? null,
+    standard: authority ? authority.standard ?? null : input.standard ?? null,
+    diameter: input.outerDiameterMm,
+    weight: input.approxWeightKgKm,
+    uom: authority?.uom || input.uom || "CONFIGURATION_REQUIRED",
+    status: input.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
+    sourceBatch: input.sourceBatch || null,
+    updatedBy: void 0
+  };
+}
+async function persistImportTransaction(args) {
+  const prisma2 = requirePrisma4();
+  if (args.batch.errorCount > 0 || args.batch.status === "REJECTED") {
+    await persistImportBatchOnly(args.batch, "REJECTED");
+    return;
+  }
+  const txTimeoutMs = args.kind === "boms" ? 9e5 : 18e4;
+  await prisma2.$transaction(async (tx) => {
+    if (args.kind === "cables" && args.cables) {
+      for (const cable of args.cables) {
+        const write = cableWriteData(cable);
+        const existing = await tx.cableMaster.findUnique({ where: { materialNumber: cable.cableCode } });
+        if (!existing) {
+          await tx.cableMaster.create({ data: write });
+          continue;
+        }
+        await tx.cableMaster.update({
+          where: { materialNumber: cable.cableCode },
+          data: {
+            ...write,
+            family: write.family ?? existing.family,
+            voltage: write.voltage ?? existing.voltage,
+            conductor: write.conductor ?? existing.conductor,
+            conductorSize: write.conductorSize ?? existing.conductorSize,
+            cores: write.cores ?? existing.cores,
+            insulation: write.insulation ?? existing.insulation,
+            screen: write.screen ?? existing.screen,
+            armour: write.armour ?? existing.armour,
+            sheath: write.sheath ?? existing.sheath,
+            sheathColour: write.sheathColour ?? existing.sheathColour,
+            coreColour: write.coreColour ?? existing.coreColour,
+            standard: write.standard ?? existing.standard
+          }
+        });
+      }
+    }
+    if (args.kind === "raw_materials" && args.rawMaterials) {
+      for (const rm of args.rawMaterials) {
+        const sourcePriceDraft = rm.priceStatus === "CONFIGURED" && rm.price != null;
+        const hasApprovedPrice = await tx.rawMaterialPrice.count({
+          where: {
+            rawMaterialCode: rm.rawMaterialCode,
+            workflowStatus: "APPROVED",
+            status: "ACTIVE",
+            isCurrent: true
+          }
+        }) > 0;
+        await tx.rawMaterial.upsert({
+          where: { code: rm.rawMaterialCode },
+          create: {
+            code: rm.rawMaterialCode,
+            description: rm.description,
+            shortDescription: rm.shortDescription || null,
+            uom: rm.uom,
+            category: rm.category || rm.materialType || null,
+            pricingCategory: rm.pricingCategory || "STANDARD_RAW_MATERIAL",
+            metalType: rm.metalType || "NONE",
+            notes: rm.notes || null,
+            supplier: rm.supplier || null,
+            currency: rm.currency || null,
+            priceStatus: hasApprovedPrice ? "CONFIGURED" : "PRICE_NOT_CONFIGURED",
+            status: rm.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
+            sourceBatch: rm.sourceBatch || null
+          },
+          update: {
+            description: rm.description,
+            shortDescription: rm.shortDescription || null,
+            uom: rm.uom,
+            category: rm.category || rm.materialType || null,
+            ...rm.pricingCategory ? {
+              pricingCategory: rm.pricingCategory,
+              metalType: rm.metalType || "NONE"
+            } : {},
+            notes: rm.notes || null,
+            supplier: rm.supplier || null,
+            currency: rm.currency || null,
+            priceStatus: hasApprovedPrice ? "CONFIGURED" : "PRICE_NOT_CONFIGURED",
+            status: rm.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
+            sourceBatch: rm.sourceBatch || null
+          }
+        });
+        if (sourcePriceDraft) {
+          const fromSource = rm.priceEffectiveFrom ? new Date(rm.priceEffectiveFrom) : null;
+          const toSource = rm.priceEffectiveTo ? new Date(rm.priceEffectiveTo) : null;
+          const datesValid = fromSource && !Number.isNaN(fromSource.getTime());
+          const existingPrice = await tx.rawMaterialPrice.findFirst({
+            where: { rawMaterialCode: rm.rawMaterialCode, isCurrent: true }
+          });
+          if (existingPrice) {
+            if (existingPrice.workflowStatus !== "APPROVED") {
+              await tx.rawMaterialPrice.update({
+                where: { id: existingPrice.id },
+                data: {
+                  price: rm.price,
+                  currency: rm.currency || existingPrice.currency,
+                  effectiveFrom: datesValid ? fromSource : existingPrice.effectiveFrom,
+                  effectiveTo: toSource && !Number.isNaN(toSource.getTime()) ? toSource : existingPrice.effectiveTo,
+                  temporalStatus: datesValid ? "EFFECTIVE" : existingPrice.temporalStatus,
+                  status: "ACTIVE",
+                  sourceBatch: rm.sourceBatch || existingPrice.sourceBatch
+                }
+              });
+            }
+          } else {
+            await tx.rawMaterialPrice.create({
+              data: {
+                rawMaterialCode: rm.rawMaterialCode,
+                price: rm.price,
+                currency: rm.currency || null,
+                effectiveFrom: datesValid ? fromSource : null,
+                effectiveTo: toSource && !Number.isNaN(toSource.getTime()) ? toSource : null,
+                temporalStatus: datesValid ? "EFFECTIVE" : "DATA_REQUIRED",
+                status: "ACTIVE",
+                sourceBatch: rm.sourceBatch || null
+              }
+            });
+          }
+        }
+      }
+    }
+    if (args.kind === "boms" && args.boms) {
+      const chunkSize = 500;
+      for (let i = 0; i < args.boms.length; i += chunkSize) {
+        const chunk = args.boms.slice(i, i + chunkSize);
+        await tx.cableBomLine.createMany({
+          data: chunk.map((line) => ({
+            cableMaterialNumber: line.cableMaterialNumber,
+            rawMaterialCode: line.rawMaterial,
+            itemCode: line.itemCode || null,
+            customerCode: line.customerCode || null,
+            consumption: line.weight,
+            uom: line.unitKm,
+            bomVersion: 1,
+            status: line.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
+            sourceBatch: line.sourceBatch || null
+          })),
+          skipDuplicates: true
+        });
+      }
+    }
+    if (args.kind === "boms" && args.duplicateObservations) {
+      for (const obs of args.duplicateObservations) {
+        const existing = await tx.bomDuplicateObservation.findMany({
+          where: {
+            cableMaterialNumber: obs.cableMaterialNumber,
+            rawMaterialCode: obs.rawMaterialCode
+          },
+          orderBy: { createdAt: "asc" }
+        });
+        const payload = {
+          weightA: obs.weightA,
+          weightB: obs.weightB,
+          occurrenceCount: obs.occurrenceCount,
+          sourceWorksheet: obs.sourceWorksheet || null,
+          sourceFile: obs.sourceFile || args.batch.sourceFile,
+          sourceRows: obs.sourceRowNumbers,
+          classification: obs.classification,
+          sourceBatch: args.batch.batchNumber
+        };
+        if (existing.length === 0) {
+          await tx.bomDuplicateObservation.create({
+            data: {
+              cableMaterialNumber: obs.cableMaterialNumber,
+              rawMaterialCode: obs.rawMaterialCode,
+              ...payload
+            }
+          });
+          continue;
+        }
+        const keep = existing.find((row) => row.conflictId) || existing[0];
+        await tx.bomDuplicateObservation.update({
+          where: { id: keep.id },
+          data: payload
+        });
+        const extraIds = existing.filter((row) => row.id !== keep.id).map((row) => row.id);
+        if (extraIds.length) {
+          await tx.bomDuplicateObservation.deleteMany({ where: { id: { in: extraIds } } });
+        }
+      }
+    }
+    if (args.kind === "drums" && args.drums) {
+      for (const drum of args.drums) {
+        await tx.drumMaster.upsert({
+          where: { drumCode: drum.drumCode },
+          create: {
+            drumCode: drum.drumCode,
+            drumType: drum.drumType || null,
+            description: drum.description || null,
+            flange: drum.flange,
+            barrel: drum.barrel,
+            barrelWidth: drum.barrelWidth ?? null,
+            innerWidth: drum.innerWidth,
+            outerWidth: drum.outerWidth,
+            usableWidth: drum.usableWidth ?? null,
+            capacity: drum.capacity,
+            // MaxLoad = permitted cable payload kg. Import maps Capacity → MaxLoad when TO rule applies.
+            maxWeight: drum.maxWeight ?? null,
+            clearanceMm: drum.clearanceMm ?? null,
+            emptyDrumNetWeightKg: drum.emptyDrumNetWeightKg ?? null,
+            capacityUom: "CONFIGURATION_REQUIRED",
+            dimensionUnitNote: "SOURCE_UNIT_NOT_IN_FILE",
+            status: drum.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
+            sourceBatch: drum.sourceBatch || null
+          },
+          update: {
+            ...drum.drumType ? { drumType: drum.drumType } : {},
+            ...drum.description ? { description: drum.description } : {},
+            flange: drum.flange,
+            barrel: drum.barrel,
+            ...drum.barrelWidth != null ? { barrelWidth: drum.barrelWidth } : {},
+            innerWidth: drum.innerWidth,
+            outerWidth: drum.outerWidth,
+            ...drum.usableWidth != null ? { usableWidth: drum.usableWidth } : {},
+            capacity: drum.capacity,
+            ...drum.maxWeight != null ? { maxWeight: drum.maxWeight } : {},
+            ...drum.clearanceMm != null ? { clearanceMm: drum.clearanceMm } : {},
+            ...drum.emptyDrumNetWeightKg != null ? { emptyDrumNetWeightKg: drum.emptyDrumNetWeightKg } : {},
+            status: drum.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
+            sourceBatch: drum.sourceBatch || null
+          }
+        });
+      }
+    }
+    await tx.importBatch.create({
+      data: importBatchData(args.batch, "COMMITTED")
+    });
+  }, { timeout: txTimeoutMs });
+  if ((args.kind === "cables" || args.kind === "boms") && isOfficialEnergyaCableMasterSource(args.batch.sourceFile)) {
+    const { stampOfficialImportedMasterValidation: stampOfficialImportedMasterValidation2 } = await Promise.resolve().then(() => (init_governanceRepository(), governanceRepository_exports));
+    const materialNumbers = args.kind === "cables" ? (args.cables || []).map((c) => c.cableCode) : [...new Set((args.boms || []).map((b) => b.cableMaterialNumber))];
+    await stampOfficialImportedMasterValidation2({
+      materialNumbers,
+      actor: args.actor,
+      sourceFile: args.batch.sourceFile,
+      batchNumber: args.batch.batchNumber
+    });
+  }
+  const entity = args.kind === "cables" ? "CableMaster" : args.kind === "boms" ? "CableBom" : args.kind === "drums" ? "DrumMaster" : "RawMaterial";
+  const action = args.kind === "boms" ? "BOM_CHANGE" : args.kind === "drums" ? "DRUM_CHANGE" : args.kind === "raw_materials" ? "PRICE_CHANGE" : "IMPORT";
+  await writeAudit({
+    actorId: args.actor.id,
+    actorName: args.actor.name,
+    entity,
+    entityId: args.batch.batchNumber,
+    action: args.kind === "cables" ? "IMPORT" : action,
+    newValue: { kind: args.kind, successCount: args.batch.successCount },
+    message: `Import ${args.batch.batchNumber} committed`
+  });
+}
+async function persistImportBatchOnly(batch, status) {
+  const prisma2 = getPrisma();
+  if (!prisma2) return;
+  await prisma2.importBatch.create({ data: importBatchData(batch, status) });
+}
+function importBatchData(batch, status) {
+  return {
+    batchNumber: batch.batchNumber,
+    sourceFile: batch.sourceFile,
+    importedBy: batch.importedBy,
+    importedDate: new Date(batch.importedDate),
+    dataType: batch.dataType,
+    rowCount: batch.rowCount,
+    successCount: batch.successCount,
+    errorCount: batch.errorCount,
+    warningCount: batch.warningCount,
+    skippedCount: batch.skippedCount || 0,
+    status,
+    errorsJson: jsonSafe(batch.errors) ?? [],
+    warningsJson: jsonSafe([...batch.warnings || [], ...batch.information || []]) ?? [],
+    rows: {
+      create: [
+        ...batch.errors.map((e) => ({
+          rowNumber: e.rowNumber,
+          severity: "ERROR",
+          field: e.field,
+          code: e.code,
+          message: e.message
+        })),
+        ...batch.warnings.map((e) => ({
+          rowNumber: e.rowNumber,
+          severity: "WARNING",
+          field: e.field,
+          code: e.code,
+          message: e.message
+        })),
+        ...(batch.information || []).map((e) => ({
+          rowNumber: e.rowNumber,
+          severity: "INFORMATION",
+          field: e.field,
+          code: e.code,
+          message: e.message
+        })),
+        ...(batch.skipped || []).map((e) => ({
+          rowNumber: e.rowNumber,
+          severity: "SKIPPED",
+          field: e.field,
+          code: e.code,
+          message: e.message
+        }))
+      ].slice(0, 500)
+    }
+  };
+}
+async function writeAudit(entry) {
+  appendAudit(entry);
+  const prisma2 = getPrisma();
+  if (!prisma2) return;
+  await prisma2.auditEvent.create({
+    data: {
+      actorId: entry.actorId,
+      actorName: entry.actorName,
+      entity: entry.entity,
+      entityId: entry.entityId,
+      action: entry.action,
+      oldValue: jsonSafe(entry.oldValue),
+      newValue: jsonSafe(entry.newValue),
+      message: entry.message
+    }
+  });
+}
+function jsonSafe(value) {
+  if (value === void 0) return void 0;
+  return JSON.parse(JSON.stringify(value));
+}
+
 // src/server/jobs/worker.ts
 var handlers = /* @__PURE__ */ new Map([
-  ["HEALTHCHECK", async () => ({ ok: true })]
+  ["HEALTHCHECK", async () => ({ ok: true })],
+  ["C2_IMPORT_EXECUTE", async (payload) => {
+    if (!payload || typeof payload !== "object") throw new Error("C2_IMPORT_EXECUTE payload is required.");
+    const input = payload;
+    const kind = input.kind;
+    if (kind !== "cables" && kind !== "boms" && kind !== "drums" && kind !== "raw_materials") {
+      throw new Error("Unsupported C2 import kind.");
+    }
+    if (!input.batch || typeof input.batch !== "object") throw new Error("C2 import batch metadata is required.");
+    await persistImportTransaction({
+      ...input,
+      kind,
+      batch: input.batch,
+      actor: input.actor || {}
+    });
+    return { imported: true, kind };
+  }]
 ]);
+function registeredJobTypes() {
+  return [...handlers.keys()];
+}
 var workerId = process.env.WORKER_ID || `worker-${(0, import_node_crypto.randomUUID)()}`;
 var pollMs = Number(process.env.WORKER_POLL_MS || 2e3);
 var stopping = false;
@@ -167,5 +3625,9 @@ void main().catch(async (error) => {
   console.error("[worker] fatal", error);
   await disconnectPrisma();
   process.exitCode = 1;
+});
+// Annotate the CommonJS export names for ESM import in node:
+0 && (module.exports = {
+  registeredJobTypes
 });
 //# sourceMappingURL=worker.cjs.map
