@@ -56,74 +56,74 @@ model CableParameter {
 }
 
 model CableMaster {
-  id               String       @id @default(cuid())
-  materialNumber   String       @unique
-  itemCode         String
-  customerCode     String
-  elandItemNumber  String?
-  description      String
-  family           String?
-  voltage          String?
-  conductor        String?
-  conductorSize    String?
-  cores            String?
-  insulation       String?
-  screen           String?
-  armour           String?
-  sheath           String?
-  sheathColour     String?
-  coreColour       String?
-  standard         String?
-  specialAdditives String?
-  diameter         Decimal
-  weight           Decimal
-  uom              String       @default("CONFIGURATION_REQUIRED")
-  status           RecordStatus @default(ACTIVE)
-  approvalStatus   String       @default("IMPORTED")
+  id                  String                    @id @default(cuid())
+  materialNumber      String                    @unique
+  itemCode            String
+  customerCode        String
+  elandItemNumber     String?
+  description         String
+  family              String?
+  voltage             String?
+  conductor           String?
+  conductorSize       String?
+  cores               String?
+  insulation          String?
+  screen              String?
+  armour              String?
+  sheath              String?
+  sheathColour        String?
+  coreColour          String?
+  standard            String?
+  specialAdditives    String?
+  diameter            Decimal
+  weight              Decimal
+  uom                 String                    @default("CONFIGURATION_REQUIRED")
+  status              RecordStatus              @default(ACTIVE)
+  approvalStatus      String                    @default("IMPORTED")
   /// Cable stock path eligibility — independent of Sales Order Origin / Order Fulfillment Mode.
   /// MTO = quotation path only; MTS / MTO_MTS = Direct MTS SO allowed.
-  fulfillmentPolicy CableFulfillmentPolicy @default(MTO)
+  fulfillmentPolicy   CableFulfillmentPolicy    @default(MTO)
   /// GLOBAL = visible to every customer catalog; CUSTOMER_ONLY = only the owning customer (custom cables).
-  visibilityScope  String       @default("GLOBAL")
-  ownerCustomerId  String?
-  effectiveFrom    DateTime?
-  effectiveTo      DateTime?
-  sourceBatch      String?
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @updatedAt
-  createdBy        String?
-  updatedBy        String?
-  bomLines         CableBomLine[]
-  governedBomLines GovernedBomLine[]
+  visibilityScope     String                    @default("GLOBAL")
+  ownerCustomerId     String?
+  effectiveFrom       DateTime?
+  effectiveTo         DateTime?
+  sourceBatch         String?
+  createdAt           DateTime                  @default(now())
+  updatedAt           DateTime                  @updatedAt
+  createdBy           String?
+  updatedBy           String?
+  bomLines            CableBomLine[]
+  governedBomLines    GovernedBomLine[]
   engineeringMappings CableEngineeringMapping[]
-  costingRuns      CostingRun[]
-  attachments      CableMasterAttachment[]
-  serviceCases     CustomerServiceCase[]
+  costingRuns         CostingRun[]
+  attachments         CableMasterAttachment[]
+  serviceCases        CustomerServiceCase[]
 
   @@index([fulfillmentPolicy])
   @@index([visibilityScope, ownerCustomerId])
 }
 
 model RawMaterial {
-  code        String      @id
-  description String
+  code             String                     @id
+  description      String
   shortDescription String?
-  category    String?
+  category         String?
   /// MARKET_METAL_COPPER | MARKET_METAL_ALUMINIUM | STANDARD_RAW_MATERIAL
-  pricingCategory String  @default("STANDARD_RAW_MATERIAL")
+  pricingCategory  String                     @default("STANDARD_RAW_MATERIAL")
   /// COPPER | ALUMINIUM | NONE — explicit market-metal classification (not inferred from code)
-  metalType   String      @default("NONE")
-  uom         String
-  supplier    String?
-  currency    String?
-  notes       String?
-  priceStatus PriceStatus @default(PRICE_NOT_CONFIGURED)
-  status      RecordStatus @default(ACTIVE)
-  sourceBatch String?
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
-  prices      RawMaterialPrice[]
-  bomLines    CableBomLine[]
+  metalType        String                     @default("NONE")
+  uom              String
+  supplier         String?
+  currency         String?
+  notes            String?
+  priceStatus      PriceStatus                @default(PRICE_NOT_CONFIGURED)
+  status           RecordStatus               @default(ACTIVE)
+  sourceBatch      String?
+  createdAt        DateTime                   @default(now())
+  updatedAt        DateTime                   @updatedAt
+  prices           RawMaterialPrice[]
+  bomLines         CableBomLine[]
   governedBomLines GovernedBomLine[]
   costParameters   RawMaterialCostParameter[]
 
@@ -187,25 +187,25 @@ model RawMaterialPrice {
 }
 
 model CableBomLine {
-  id                   String       @id @default(cuid())
-  cableMaterialNumber  String
-  cable                CableMaster? @relation(fields: [cableMaterialNumber], references: [materialNumber])
-  rawMaterialCode      String
-  rawMaterial          RawMaterial? @relation(fields: [rawMaterialCode], references: [code])
-  itemCode             String?
-  customerCode         String?
-  consumption          Decimal
-  uom                  String
-  scrap                Decimal?
-  bomVersion           Int          @default(1)
+  id                  String       @id @default(cuid())
+  cableMaterialNumber String
+  cable               CableMaster? @relation(fields: [cableMaterialNumber], references: [materialNumber])
+  rawMaterialCode     String
+  rawMaterial         RawMaterial? @relation(fields: [rawMaterialCode], references: [code])
+  itemCode            String?
+  customerCode        String?
+  consumption         Decimal
+  uom                 String
+  scrap               Decimal?
+  bomVersion          Int          @default(1)
   /// Process stage (CONDUCTOR, INSULATION, ASSEMBLY, BEDDING, ARMOUR, SHEATH, SCREEN, OTHER); empty for legacy lines.
-  processStage         String       @default("")
-  effectiveFrom        DateTime?
-  effectiveTo          DateTime?
-  status               RecordStatus @default(ACTIVE)
-  sourceBatch          String?
-  createdAt            DateTime     @default(now())
-  updatedAt            DateTime     @updatedAt
+  processStage        String       @default("")
+  effectiveFrom       DateTime?
+  effectiveTo         DateTime?
+  status              RecordStatus @default(ACTIVE)
+  sourceBatch         String?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
 
   /// The same raw material may repeat in different process stages (with different quantities).
   @@unique([cableMaterialNumber, rawMaterialCode, bomVersion, processStage])
@@ -222,50 +222,50 @@ enum BomInvestigationStatus {
 }
 
 model BomDuplicateObservation {
-  id                   String   @id @default(cuid())
-  cableMaterialNumber  String
-  rawMaterialCode      String
-  weightA              Decimal
-  weightB              Decimal
-  occurrenceCount      Int
-  sourceWorksheet      String?
-  sourceFile           String?
-  sourceRows           Json?
-  classification       String   @default("BUSINESS_DECISION_REQUIRED")
-  investigationStatus  BomInvestigationStatus @default(BUSINESS_DECISION_REQUIRED)
-  conflictId           String?  @unique
-  customerCode         String?
-  cableDescription     String?
-  rawMaterialDesc      String?
-  uom                  String   @default("kg")
-  sourceEvidence       Json?
-  
+  id                  String                 @id @default(cuid())
+  cableMaterialNumber String
+  rawMaterialCode     String
+  weightA             Decimal
+  weightB             Decimal
+  occurrenceCount     Int
+  sourceWorksheet     String?
+  sourceFile          String?
+  sourceRows          Json?
+  classification      String                 @default("BUSINESS_DECISION_REQUIRED")
+  investigationStatus BomInvestigationStatus @default(BUSINESS_DECISION_REQUIRED)
+  conflictId          String?                @unique
+  customerCode        String?
+  cableDescription    String?
+  rawMaterialDesc     String?
+  uom                 String                 @default("kg")
+  sourceEvidence      Json?
+
   // Dimensions required based on classification
-  selectedWeight       Decimal?
-  governedUom          String?
-  bomVersion           Int?
-  plant                String?
-  manufacturingRoute   String?
-  machine              String?
-  effectiveFrom        DateTime?
-  effectiveTo          DateTime?
+  selectedWeight     Decimal?
+  governedUom        String?
+  bomVersion         Int?
+  plant              String?
+  manufacturingRoute String?
+  machine            String?
+  effectiveFrom      DateTime?
+  effectiveTo        DateTime?
 
   // Review & Workflow Fields
-  assignedTo           String?
-  assignedAt           DateTime?
-  reviewer             String?
-  reviewDate           DateTime?
-  decision             String?
-  comment              String?
-  approvedBy           String?
-  approvedAt           DateTime?
-  rejectedBy           String?
-  rejectedAt           DateTime?
-  sourceBatch          String?
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  assignedTo  String?
+  assignedAt  DateTime?
+  reviewer    String?
+  reviewDate  DateTime?
+  decision    String?
+  comment     String?
+  approvedBy  String?
+  approvedAt  DateTime?
+  rejectedBy  String?
+  rejectedAt  DateTime?
+  sourceBatch String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
-  governedBomLines     GovernedBomLine[]
+  governedBomLines GovernedBomLine[]
 
   @@index([cableMaterialNumber])
   @@index([rawMaterialCode])
@@ -273,30 +273,30 @@ model BomDuplicateObservation {
 }
 
 model GovernedBomLine {
-  id                   String       @id @default(cuid())
-  cableMaterialNumber  String
-  cable                CableMaster  @relation(fields: [cableMaterialNumber], references: [materialNumber])
-  rawMaterialCode      String
-  rawMaterial          RawMaterial  @relation(fields: [rawMaterialCode], references: [code])
-  consumption          Decimal
-  uom                  String
-  scrapPercentage      Decimal?
-  bomVersion           Int          @default(1)
+  id                  String                   @id @default(cuid())
+  cableMaterialNumber String
+  cable               CableMaster              @relation(fields: [cableMaterialNumber], references: [materialNumber])
+  rawMaterialCode     String
+  rawMaterial         RawMaterial              @relation(fields: [rawMaterialCode], references: [code])
+  consumption         Decimal
+  uom                 String
+  scrapPercentage     Decimal?
+  bomVersion          Int                      @default(1)
   /// Same raw material may be governed separately per process stage; '' for legacy lines.
-  processStage         String       @default("")
-  plant                String?
-  manufacturingRoute   String?
-  effectiveFrom        DateTime?
-  effectiveTo          DateTime?
-  status               String       @default("APPROVED")
-  conflictId           String?
-  conflictObservation  BomDuplicateObservation? @relation(fields: [conflictId], references: [conflictId])
-  decisionReference    String?
-  reviewer             String?
-  approvedBy           String?
-  approvedAt           DateTime     @default(now())
-  createdAt            DateTime     @default(now())
-  updatedAt            DateTime     @updatedAt
+  processStage        String                   @default("")
+  plant               String?
+  manufacturingRoute  String?
+  effectiveFrom       DateTime?
+  effectiveTo         DateTime?
+  status              String                   @default("APPROVED")
+  conflictId          String?
+  conflictObservation BomDuplicateObservation? @relation(fields: [conflictId], references: [conflictId])
+  decisionReference   String?
+  reviewer            String?
+  approvedBy          String?
+  approvedAt          DateTime                 @default(now())
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
 
   @@unique([cableMaterialNumber, rawMaterialCode, bomVersion, processStage])
   @@index([cableMaterialNumber])
@@ -314,15 +314,15 @@ enum MappingWorkflowStatus {
 }
 
 model CableEngineeringMapping {
-  id               String                @id @default(cuid())
-  materialNumber   String
-  cable            CableMaster           @relation(fields: [materialNumber], references: [materialNumber])
-  revision         Int                   @default(1)
-  isCurrent        Boolean               @default(true)
-  status           MappingWorkflowStatus @default(DRAFT)
-  mappingStatus    String                @default("PARTIAL")
-  dataSource       String                @default("Energya Cable Master Data.xlsx / Cable List")
-  sourceReference  String?
+  id              String                @id @default(cuid())
+  materialNumber  String
+  cable           CableMaster           @relation(fields: [materialNumber], references: [materialNumber])
+  revision        Int                   @default(1)
+  isCurrent       Boolean               @default(true)
+  status          MappingWorkflowStatus @default(DRAFT)
+  mappingStatus   String                @default("PARTIAL")
+  dataSource      String                @default("Energya Cable Master Data.xlsx / Cable List")
+  sourceReference String?
 
   // Controlled Approved Engineering Attributes (null if not yet approved/configured)
   family           String?
@@ -340,12 +340,12 @@ model CableEngineeringMapping {
   specialAdditives String?
 
   // Full audited JSON state including suggested derivations and attribute origins
-  attributes       Json
-  suggested        Json?
+  attributes Json
+  suggested  Json?
 
   // Controlled Workflow Actors & Timestamps
   createdBy        String?
-  createdAt        DateTime              @default(now())
+  createdAt        DateTime  @default(now())
   submittedBy      String?
   submittedAt      DateTime?
   assignedReviewer String?
@@ -356,7 +356,7 @@ model CableEngineeringMapping {
   rejectedBy       String?
   rejectedAt       DateTime?
   comments         String?
-  updatedAt        DateTime              @updatedAt
+  updatedAt        DateTime  @updatedAt
 
   @@unique([materialNumber, revision])
   @@index([materialNumber, isCurrent])
@@ -364,65 +364,65 @@ model CableEngineeringMapping {
 }
 
 model DrumMaster {
-  id                 String       @id @default(cuid())
-  drumCode           String       @unique
-  drumType           String?
-  description        String?
-  flange             Decimal
-  barrel             Decimal
-  barrelWidth        Decimal?
-  innerWidth         Decimal
-  outerWidth         Decimal
-  usableWidth        Decimal?
-  capacity           Decimal
+  id                   String       @id @default(cuid())
+  drumCode             String       @unique
+  drumType             String?
+  description          String?
+  flange               Decimal
+  barrel               Decimal
+  barrelWidth          Decimal?
+  innerWidth           Decimal
+  outerWidth           Decimal
+  usableWidth          Decimal?
+  capacity             Decimal
   /// MaxLoad = permitted cable payload (kg). TO: set from Capacity when valid; empty weight excluded.
-  maxWeight          Decimal?
+  maxWeight            Decimal?
   /// Flange clearance (mm). TO default 50 for ACTIVE; used when cable diameter ≤ 50 mm.
-  clearanceMm        Decimal?
+  clearanceMm          Decimal?
   /// Empty / tare net weight (kg) — logistics WARNING only; never blocks suitability.
   emptyDrumNetWeightKg Decimal?
-  capacityUom        String       @default("CONFIGURATION_REQUIRED")
-  dimensionUnitNote  String       @default("SOURCE_UNIT_NOT_IN_FILE")
-  status             RecordStatus @default(ACTIVE)
-  sourceBatch        String?
+  capacityUom          String       @default("CONFIGURATION_REQUIRED")
+  dimensionUnitNote    String       @default("SOURCE_UNIT_NOT_IN_FILE")
+  status               RecordStatus @default(ACTIVE)
+  sourceBatch          String?
   /// CostSheet estimate: price of one empty drum in `priceCurrency` (OneFlow drum plan price). Null = not priced.
-  unitPrice          Decimal?
-  priceCurrency      String?
-  createdAt          DateTime     @default(now())
-  updatedAt          DateTime     @updatedAt
+  unitPrice            Decimal?
+  priceCurrency        String?
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
 
-  packingProfiles    DrumPackingProfile[]
-  serviceCases       CustomerServiceCase[]
+  packingProfiles DrumPackingProfile[]
+  serviceCases    CustomerServiceCase[]
 }
 
 model DrumCompatibility {
-  id           String       @id @default(cuid())
-  cableFamily  String?
-  voltage      String?
-  minDiameter  Decimal?
-  maxDiameter  Decimal?
-  maxLength    Decimal?
-  maxWeight    Decimal?
-  customerCode String?
-  drumCode     String?
-  priority     Int?
-  status       RecordStatus @default(ACTIVE)
+  id            String       @id @default(cuid())
+  cableFamily   String?
+  voltage       String?
+  minDiameter   Decimal?
+  maxDiameter   Decimal?
+  maxLength     Decimal?
+  maxWeight     Decimal?
+  customerCode  String?
+  drumCode      String?
+  priority      Int?
+  status        RecordStatus @default(ACTIVE)
   effectiveFrom DateTime?
   effectiveTo   DateTime?
 }
 
 model ImportBatch {
-  id           String       @id @default(cuid())
-  batchNumber  String       @unique
+  id           String           @id @default(cuid())
+  batchNumber  String           @unique
   sourceFile   String
   importedBy   String
-  importedDate DateTime     @default(now())
+  importedDate DateTime         @default(now())
   dataType     ImportKind
   rowCount     Int
   successCount Int
   errorCount   Int
   warningCount Int
-  skippedCount Int          @default(0)
+  skippedCount Int              @default(0)
   status       ImportStatus
   errorsJson   Json
   warningsJson Json
@@ -441,16 +441,16 @@ model ImportBatchRow {
 }
 
 model AuditEvent {
-  id         String   @id @default(cuid())
-  at         DateTime @default(now())
-  actorId    String?
-  actorName  String?
-  entity     String
-  entityId   String
-  action     String
-  oldValue   Json?
-  newValue   Json?
-  message    String?
+  id        String   @id @default(cuid())
+  at        DateTime @default(now())
+  actorId   String?
+  actorName String?
+  entity    String
+  entityId  String
+  action    String
+  oldValue  Json?
+  newValue  Json?
+  message   String?
 
   @@index([entity, at])
   @@index([actorId, at])
@@ -512,14 +512,14 @@ model TechnicalOfficeRequest {
   /// Set when a VIP custom cable was costed automatically by the CostSheet engine on Tech Lead approval.
   autoCostedAt          DateTime?
 
-  team                  OrgTeam?               @relation(fields: [teamId], references: [id], onDelete: SetNull)
-  customerRef           Customer?              @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  assignedTo            UserAccount?           @relation(fields: [assignedToUserId], references: [id], onDelete: SetNull)
-  inquiry               CommercialInquiry?     @relation(fields: [inquiryId], references: [id], onDelete: SetNull)
-  inquiryLine           CommercialInquiryLine? @relation(fields: [inquiryLineId], references: [id], onDelete: SetNull)
-  approvedCable         ApprovedCustomCable?
-  events                TechnicalOfficeRequestEvent[]
-  clarificationThreads  TechnicalClarificationThread[]
+  team                 OrgTeam?                       @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  customerRef          Customer?                      @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  assignedTo           UserAccount?                   @relation(fields: [assignedToUserId], references: [id], onDelete: SetNull)
+  inquiry              CommercialInquiry?             @relation(fields: [inquiryId], references: [id], onDelete: SetNull)
+  inquiryLine          CommercialInquiryLine?         @relation(fields: [inquiryLineId], references: [id], onDelete: SetNull)
+  approvedCable        ApprovedCustomCable?
+  events               TechnicalOfficeRequestEvent[]
+  clarificationThreads TechnicalClarificationThread[]
 
   @@index([customerId])
   @@index([inquiryId])
@@ -653,28 +653,28 @@ model TechnicalOfficeRequestEvent {
 }
 
 model TechnicalClarificationThread {
-  id              String                         @id @default(cuid())
-  inquiryId       String?
-  inquiryLineId   String?
-  quotationId     String?
-  customerId      String
-  topic           String
-  status          String                         @default("OPEN")
-  createdByUserId String
+  id                       String   @id @default(cuid())
+  inquiryId                String?
+  inquiryLineId            String?
+  quotationId              String?
+  customerId               String
+  topic                    String
+  status                   String   @default("OPEN")
+  createdByUserId          String
   /// Set for internal ticket comments on a Technical Office request.
   technicalOfficeRequestId String?
   /// CUSTOMER (visible to the customer) | INTERNAL (staff only).
-  visibility      String                         @default("CUSTOMER")
-  createdAt       DateTime                       @default(now())
-  updatedAt       DateTime                       @updatedAt
+  visibility               String   @default("CUSTOMER")
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
 
-  technicalOfficeRequest TechnicalOfficeRequest? @relation(fields: [technicalOfficeRequestId], references: [id], onDelete: SetNull)
-  customer        Customer                       @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  inquiry         CommercialInquiry?             @relation(fields: [inquiryId], references: [id], onDelete: SetNull)
-  inquiryLine     CommercialInquiryLine?         @relation(fields: [inquiryLineId], references: [id], onDelete: SetNull)
-  quotation       CommercialQuotation?           @relation(fields: [quotationId], references: [id], onDelete: SetNull)
-  createdByUser   UserAccount                    @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
-  messages        TechnicalClarificationMessage[]
+  technicalOfficeRequest TechnicalOfficeRequest?         @relation(fields: [technicalOfficeRequestId], references: [id], onDelete: SetNull)
+  customer               Customer                        @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  inquiry                CommercialInquiry?              @relation(fields: [inquiryId], references: [id], onDelete: SetNull)
+  inquiryLine            CommercialInquiryLine?          @relation(fields: [inquiryLineId], references: [id], onDelete: SetNull)
+  quotation              CommercialQuotation?            @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  createdByUser          UserAccount                     @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+  messages               TechnicalClarificationMessage[]
 
   @@index([inquiryId])
   @@index([quotationId])
@@ -684,15 +684,15 @@ model TechnicalClarificationThread {
 }
 
 model TechnicalClarificationMessage {
-  id           String                        @id @default(cuid())
+  id           String                       @id @default(cuid())
   threadId     String
-  thread       TechnicalClarificationThread  @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  thread       TechnicalClarificationThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
   authorUserId String
-  authorUser   UserAccount                   @relation(fields: [authorUserId], references: [id], onDelete: Restrict)
-  authorRole   String                        @default("CUSTOMER")
+  authorUser   UserAccount                  @relation(fields: [authorUserId], references: [id], onDelete: Restrict)
+  authorRole   String                       @default("CUSTOMER")
   content      String
   attachments  Json?
-  createdAt    DateTime                      @default(now())
+  createdAt    DateTime                     @default(now())
 
   @@index([threadId])
   @@index([authorUserId])
@@ -720,45 +720,45 @@ enum CostComponentType {
 }
 
 model CostingRun {
-  id                      String           @id @default(cuid())
-  costingRunNumber        String           @unique
-  materialNumber          String
-  cable                   CableMaster      @relation(fields: [materialNumber], references: [materialNumber])
-  costingDate             DateTime
-  currency                String           @default("USD")
-  quantity                Decimal          @default(1)
-  lengthMeters            Decimal          @default(1000)
-  lengthKm                Decimal          @default(1)
-  engineeringRevision     Int              @default(1)
-  bomVersion              Int              @default(1)
-  status                  CostingRunStatus @default(INCOMPLETE)
+  id                     String                       @id @default(cuid())
+  costingRunNumber       String                       @unique
+  materialNumber         String
+  cable                  CableMaster                  @relation(fields: [materialNumber], references: [materialNumber])
+  costingDate            DateTime
+  currency               String                       @default("USD")
+  quantity               Decimal                      @default(1)
+  lengthMeters           Decimal                      @default(1000)
+  lengthKm               Decimal                      @default(1)
+  engineeringRevision    Int                          @default(1)
+  bomVersion             Int                          @default(1)
+  status                 CostingRunStatus             @default(INCOMPLETE)
   /// Null = legacy Increment 10 material-only run (no published costing configuration).
-  configurationVersionId  String?
-  configurationVersion    CostingConfigurationVersion? @relation(fields: [configurationVersionId], references: [id], onDelete: SetNull)
+  configurationVersionId String?
+  configurationVersion   CostingConfigurationVersion? @relation(fields: [configurationVersionId], references: [id], onDelete: SetNull)
 
   // Cost Aggregates
-  materialCost        Decimal
-  processCostStatus   String           @default("NOT_CONFIGURED")
-  overheadCostStatus  String           @default("NOT_CONFIGURED")
-  scrapCostStatus     String           @default("NOT_CONFIGURED")
-  manufacturingCost   Decimal?
+  materialCost       Decimal
+  processCostStatus  String   @default("NOT_CONFIGURED")
+  overheadCostStatus String   @default("NOT_CONFIGURED")
+  scrapCostStatus    String   @default("NOT_CONFIGURED")
+  manufacturingCost  Decimal?
 
   // Provenance & Audit
-  isCurrent           Boolean          @default(true)
-  supersededById      String?
-  blockingReasons     Json?
-  inquiryLineId       String?
+  isCurrent              Boolean               @default(true)
+  supersededById         String?
+  blockingReasons        Json?
+  inquiryLineId          String?
   /// V2 drum plan lineage pin (Task 05E).
-  drumPlanId          String?
-  drumPlan            V2DrumPlan?      @relation(fields: [drumPlanId], references: [id], onDelete: SetNull)
+  drumPlanId             String?
+  drumPlan               V2DrumPlan?           @relation(fields: [drumPlanId], references: [id], onDelete: SetNull)
   /// 05I-DF-D: exact ContainerStudyResult consumed by this run. Never latest/currentResultId.
   containerStudyResultId String?
   containerStudyResult   ContainerStudyResult? @relation(fields: [containerStudyResultId], references: [id], onDelete: Restrict)
-  createdBy           String?
-  createdAt           DateTime         @default(now())
-  updatedAt           DateTime         @updatedAt
+  createdBy              String?
+  createdAt              DateTime              @default(now())
+  updatedAt              DateTime              @updatedAt
 
-  costingLines        CostingLine[]
+  costingLines CostingLine[]
 
   @@index([materialNumber, isCurrent])
   @@index([inquiryLineId])
@@ -770,40 +770,40 @@ model CostingRun {
 }
 
 model CostingLine {
-  id                  String            @id @default(cuid())
-  costingRunId        String
-  costingRun          CostingRun        @relation(fields: [costingRunId], references: [id], onDelete: Cascade)
-  componentType       CostComponentType @default(MATERIAL)
-  rawMaterialCode     String
-  rawMaterialDesc     String?
+  id              String            @id @default(cuid())
+  costingRunId    String
+  costingRun      CostingRun        @relation(fields: [costingRunId], references: [id], onDelete: Cascade)
+  componentType   CostComponentType @default(MATERIAL)
+  rawMaterialCode String
+  rawMaterialDesc String?
 
   // Quantities
-  consumptionPerKm    Decimal
-  totalConsumption    Decimal
-  consumptionUom      String
+  consumptionPerKm Decimal
+  totalConsumption Decimal
+  consumptionUom   String
 
   // Price Resolution Snapshot
-  price               Decimal
-  priceCurrency       String
-  priceUom            String
-  priceBasis          String            @default("PER_KG")
-  priceRevision       Int               @default(1)
-  priceId             String?
-  effectiveFrom       DateTime?
-  effectiveTo         DateTime?
+  price         Decimal
+  priceCurrency String
+  priceUom      String
+  priceBasis    String    @default("PER_KG")
+  priceRevision Int       @default(1)
+  priceId       String?
+  effectiveFrom DateTime?
+  effectiveTo   DateTime?
 
   /// INQUIRY_HEADER | RAW_MATERIAL_MASTER
-  pricingSource       String?
-  masterPrice         Decimal?
-  masterPriceCurrency String?
-  masterPriceUom      String?
-  inquiryHeaderPrice  Decimal?
+  pricingSource         String?
+  masterPrice           Decimal?
+  masterPriceCurrency   String?
+  masterPriceUom        String?
+  inquiryHeaderPrice    Decimal?
   inquiryHeaderPriceUom String?
 
   // Calculated Cost Line
-  lineCost            Decimal
-  calculationNotes    String?
-  createdAt           DateTime          @default(now())
+  lineCost         Decimal
+  calculationNotes String?
+  createdAt        DateTime @default(now())
 
   @@index([costingRunId])
   @@index([rawMaterialCode])
@@ -921,56 +921,56 @@ enum AgreementReleaseStatus {
 }
 
 model CommercialInquiry {
-  id                    String            @id @default(cuid())
-  inquiryNumber         String            @unique
+  id                    String        @id @default(cuid())
+  inquiryNumber         String        @unique
   customerId            String
   customerName          String
   contactPerson         String?
   customerReference     String?
-  inquiryDate           DateTime          @default(now())
+  inquiryDate           DateTime      @default(now())
   requestedDeliveryDate DateTime?
-  currency              String            @default("USD")
-  incoterms             String?           @default("FOB")
-  paymentTerms          String?           @default("LC at sight")
-  deliveryTerms         String?           @default("CIF Alexandria")
+  currency              String        @default("USD")
+  incoterms             String?       @default("FOB")
+  paymentTerms          String?       @default("LC at sight")
+  deliveryTerms         String?       @default("CIF Alexandria")
   projectName           String?
-  status                InquiryStatus     @default(DRAFT)
+  status                InquiryStatus @default(DRAFT)
   notes                 String?
   createdBy             String?
   modifiedBy            String?
   salesAgent            String?
   quotationOwner        String?
-  versionNo             Int               @default(1)
-  isCurrent             Boolean           @default(true)
+  versionNo             Int           @default(1)
+  isCurrent             Boolean       @default(true)
   supersedesInquiryId   String?
   inquiryGroupKey       String?
   commercialMetadata    Json?
-  createdAt             DateTime          @default(now())
-  updatedAt             DateTime          @updatedAt
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
 
-  customerMasterId      String?
-  customerMaster        Customer?         @relation("InquiryCustomerMaster", fields: [customerMasterId], references: [id], onDelete: SetNull)
+  customerMasterId String?
+  customerMaster   Customer? @relation("InquiryCustomerMaster", fields: [customerMasterId], references: [id], onDelete: SetNull)
 
   /// Sales workbench: assignee, lifecycle timestamps and outcome (WON | LOST).
-  salesAssigneeUserId   String?
-  salesReceivedAt       DateTime?
-  salesAssignedAt       DateTime?
-  quotedAt              DateTime?
-  salesClosedAt         DateTime?
-  salesOutcome          String?
-  salesOutcomeReason    String?
+  salesAssigneeUserId String?
+  salesReceivedAt     DateTime?
+  salesAssignedAt     DateTime?
+  quotedAt            DateTime?
+  salesClosedAt       DateTime?
+  salesOutcome        String?
+  salesOutcomeReason  String?
 
-  lines                 CommercialInquiryLine[]
-  quotations            CommercialQuotation[]
-  attachments           CommercialInquiryAttachment[]
-  containerShipmentGroups ContainerShipmentGroup[]
-  containerStudies        ContainerStudy[]
-  shipmentCostSnapshots   ShipmentCostSnapshot[]
-  financialOfferSnapshots FinancialOfferSnapshot[]
-  serviceCases            CustomerServiceCase[]
-  supportChatSessions     SupportChatSession[]
-  technicalOfficeRequests TechnicalOfficeRequest[]
-  approvedCustomCables    ApprovedCustomCable[]
+  lines                         CommercialInquiryLine[]
+  quotations                    CommercialQuotation[]
+  attachments                   CommercialInquiryAttachment[]
+  containerShipmentGroups       ContainerShipmentGroup[]
+  containerStudies              ContainerStudy[]
+  shipmentCostSnapshots         ShipmentCostSnapshot[]
+  financialOfferSnapshots       FinancialOfferSnapshot[]
+  serviceCases                  CustomerServiceCase[]
+  supportChatSessions           SupportChatSession[]
+  technicalOfficeRequests       TechnicalOfficeRequest[]
+  approvedCustomCables          ApprovedCustomCable[]
   technicalClarificationThreads TechnicalClarificationThread[]
 
   @@index([customerId])
@@ -998,18 +998,18 @@ model CommercialInquiryAttachment {
 }
 
 model CableMasterAttachment {
-  id             String      @id @default(cuid())
-  materialNumber String
-  cable          CableMaster @relation(fields: [materialNumber], references: [materialNumber], onDelete: Cascade)
-  kind           String
-  fileName       String
-  mimeType       String
-  byteSize       Int
-  content        Bytes
-  source         String      @default("MANUAL_UPLOAD")
-  uploadedBy     String?
-  createdAt      DateTime    @default(now())
-  updatedAt      DateTime    @updatedAt
+  id                String                            @id @default(cuid())
+  materialNumber    String
+  cable             CableMaster                       @relation(fields: [materialNumber], references: [materialNumber], onDelete: Cascade)
+  kind              String
+  fileName          String
+  mimeType          String
+  byteSize          Int
+  content           Bytes
+  source            String                            @default("MANUAL_UPLOAD")
+  uploadedBy        String?
+  createdAt         DateTime                          @default(now())
+  updatedAt         DateTime                          @updatedAt
   inquiryLineCopies CommercialInquiryLineAttachment[]
 
   @@unique([materialNumber, kind])
@@ -1017,77 +1017,81 @@ model CableMasterAttachment {
 }
 
 model CommercialInquiryLineAttachment {
-  id                      String               @id @default(cuid())
+  id                      String                 @id @default(cuid())
   inquiryLineId           String
-  inquiryLine             CommercialInquiryLine @relation(fields: [inquiryLineId], references: [id], onDelete: Cascade)
+  inquiryLine             CommercialInquiryLine  @relation(fields: [inquiryLineId], references: [id], onDelete: Cascade)
   kind                    String
   fileName                String
   mimeType                String
   byteSize                Int
   content                 Bytes
-  source                  String               @default("MANUAL_UPLOAD")
+  source                  String                 @default("MANUAL_UPLOAD")
   cableMasterAttachmentId String?
   cableMasterAttachment   CableMasterAttachment? @relation(fields: [cableMasterAttachmentId], references: [id], onDelete: SetNull)
   uploadedBy              String?
-  createdAt               DateTime             @default(now())
-  updatedAt               DateTime             @updatedAt
+  createdAt               DateTime               @default(now())
+  updatedAt               DateTime               @updatedAt
 
   @@index([inquiryLineId])
   @@index([inquiryLineId, kind])
 }
 
 model CommercialInquiryLine {
-  id                      String            @id @default(cuid())
-  inquiryId               String
-  inquiry                 CommercialInquiry @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
-  lineNumber              Int               @default(1)
+  id         String            @id @default(cuid())
+  inquiryId  String
+  inquiry    CommercialInquiry @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  lineNumber Int               @default(1)
 
   // Cable Master Link or Unmapped Configuration
-  materialNumber          String?
-  customerCode            String?
-  itemCode                String?
-  cableDescription        String
+  materialNumber   String?
+  customerCode     String?
+  itemCode         String?
+  cableDescription String
 
   // Requested Quantities
-  requestedQuantity       Decimal           @default(1)
-  quantityUom             String            @default("KM")
-  requestedLengthMeters   Decimal           @default(1000)
-  cuttingLengthMeters     Decimal?
-  drumType                String?           @default("Wood Reel 220")
-  /** Order-level cable length tolerance (%) for production / logistics. */
-  cableTolerancePercent   Decimal?
-  /** Multi-drum schedule rows with per-drum tolerance (%). */
-  drumSchedule            Json?
+  requestedQuantity     Decimal  @default(1)
+  quantityUom           String   @default("KM")
+  requestedLengthMeters Decimal  @default(1000)
+  cuttingLengthMeters   Decimal?
+  drumType              String?  @default("Wood Reel 220")
+  /**
+   * Order-level cable length tolerance (%) for production / logistics.
+   */
+  cableTolerancePercent Decimal?
+  /**
+   * Multi-drum schedule rows with per-drum tolerance (%).
+   */
+  drumSchedule          Json?
 
   // Technical Office & Governance
-  configurationPayload    Json?
-  cableAuthorityStatus    String            @default("CONFIGURATION_REQUIRED")
+  configurationPayload     Json?
+  cableAuthorityStatus     String  @default("CONFIGURATION_REQUIRED")
   technicalOfficeRequestId String?
 
   // Costing & Feasibility Link
-  costingReadinessStatus  String            @default("NOT_READY")
-  costingRunId            String?
-  costingCalculationId    String?
-  costingCalculation      CostingCalculation? @relation(fields: [costingCalculationId], references: [id], onDelete: SetNull)
-  materialCost            Decimal?
-  materialCostCurrency    String?           @default("USD")
+  costingReadinessStatus String              @default("NOT_READY")
+  costingRunId           String?
+  costingCalculationId   String?
+  costingCalculation     CostingCalculation? @relation(fields: [costingCalculationId], references: [id], onDelete: SetNull)
+  materialCost           Decimal?
+  materialCostCurrency   String?             @default("USD")
 
-  status                  InquiryLineStatus @default(DRAFT)
-  notes                   String?
-  createdAt               DateTime          @default(now())
-  updatedAt               DateTime          @updatedAt
+  status    InquiryLineStatus @default(DRAFT)
+  notes     String?
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
 
-  quotationLines          CommercialQuotationLine[]
-  financialOfferProductLines FinancialOfferProductLine[]
-  attachments             CommercialInquiryLineAttachment[]
-  v2CurrentSnapshotId     String?
-  v2CurrentCuttingPlanId  String?
-  v2CurrentDrumPlanId     String?
-  v2Snapshots             V2ConfigurationSnapshot[]
-  v2CuttingRequirements   V2CuttingLengthRequirement[]
-  v2CuttingPlans          V2CuttingLengthPlan[]
-  v2DrumPlans             V2DrumPlan[]
-  containerShipmentGroups ContainerShipmentGroup[]
+  quotationLines                CommercialQuotationLine[]
+  financialOfferProductLines    FinancialOfferProductLine[]
+  attachments                   CommercialInquiryLineAttachment[]
+  v2CurrentSnapshotId           String?
+  v2CurrentCuttingPlanId        String?
+  v2CurrentDrumPlanId           String?
+  v2Snapshots                   V2ConfigurationSnapshot[]
+  v2CuttingRequirements         V2CuttingLengthRequirement[]
+  v2CuttingPlans                V2CuttingLengthPlan[]
+  v2DrumPlans                   V2DrumPlan[]
+  containerShipmentGroups       ContainerShipmentGroup[]
   containerShipmentGroupMembers ContainerShipmentGroupLine[]
   serviceCases                  CustomerServiceCase[]
   technicalOfficeRequests       TechnicalOfficeRequest[]
@@ -1104,15 +1108,15 @@ model CommercialInquiryLine {
 
 /// Immutable V2 cable configuration evidence linked to inquiry lines (Task 05B).
 model V2ConfigurationSnapshot {
-  id                         String                @id @default(cuid())
-  snapshotId                 String                @unique
-  versionNo                  Int                   @default(1)
-  inquiryLineId              String
-  inquiryLine                CommercialInquiryLine   @relation(fields: [inquiryLineId], references: [id], onDelete: Cascade)
+  id            String                @id @default(cuid())
+  snapshotId    String                @unique
+  versionNo     Int                   @default(1)
+  inquiryLineId String
+  inquiryLine   CommercialInquiryLine @relation(fields: [inquiryLineId], references: [id], onDelete: Cascade)
 
-  cableMaterialNumber        String?
-  itemCode                   String?
-  customerCode               String?
+  cableMaterialNumber String?
+  itemCode            String?
+  customerCode        String?
 
   selections                 Json
   configInput                Json
@@ -1124,20 +1128,20 @@ model V2ConfigurationSnapshot {
   estimatedWeightKgKm        Decimal?
   catalogSource              String
   catalogAuthoritative       Boolean
-  bomGovernanceBlocked       Boolean               @default(false)
-  unresolvedBomConflictCount   Int                   @default(81)
+  bomGovernanceBlocked       Boolean  @default(false)
+  unresolvedBomConflictCount Int      @default(81)
   downstreamGates            Json?
 
-  actorId                    String?
-  actorEmail                 String?
-  actorRole                  String?
+  actorId    String?
+  actorEmail String?
+  actorRole  String?
 
-  capturedAt                 DateTime              @default(now())
-  createdAt                  DateTime              @default(now())
+  capturedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
 
-  cuttingRequirements        V2CuttingLengthRequirement[]
-  cuttingPlans               V2CuttingLengthPlan[]
-  costingCalculations        CostingCalculation[]
+  cuttingRequirements V2CuttingLengthRequirement[]
+  cuttingPlans        V2CuttingLengthPlan[]
+  costingCalculations CostingCalculation[]
 
   @@index([inquiryLineId])
   @@index([inquiryLineId, versionNo])
@@ -1147,41 +1151,41 @@ model V2ConfigurationSnapshot {
 /// Independent cutting-length requirement on a commercial inquiry line (05I-DRUM-REMEDIATION).
 /// One CommercialInquiryLine may have 1..N requirements; they are never aggregated before drum planning.
 model V2CuttingLengthRequirement {
-  id                      String                     @id @default(cuid())
-  requirementId           String                     @unique
-  sequenceNo              Int
+  id            String @id @default(cuid())
+  requirementId String @unique
+  sequenceNo    Int
 
-  inquiryLineId           String
-  inquiryLine             CommercialInquiryLine      @relation(fields: [inquiryLineId], references: [id], onDelete: Cascade)
+  inquiryLineId String
+  inquiryLine   CommercialInquiryLine @relation(fields: [inquiryLineId], references: [id], onDelete: Cascade)
 
   configurationSnapshotId String
-  configurationSnapshot   V2ConfigurationSnapshot    @relation(fields: [configurationSnapshotId], references: [id], onDelete: Restrict)
+  configurationSnapshot   V2ConfigurationSnapshot @relation(fields: [configurationSnapshotId], references: [id], onDelete: Restrict)
 
-  unit                    String                     @default("M")
-  nominalLengthM          Decimal
-  toleranceMode           CuttingLengthToleranceMode @default(SYMMETRIC)
-  positiveTolerancePercent Decimal                   @default(0)
-  negativeTolerancePercent Decimal                   @default(0)
-  minLengthM              Decimal
-  maxLengthM              Decimal
-  requestedDrumCount      Int                        @default(1)
+  unit                     String                     @default("M")
+  nominalLengthM           Decimal
+  toleranceMode            CuttingLengthToleranceMode @default(SYMMETRIC)
+  positiveTolerancePercent Decimal                    @default(0)
+  negativeTolerancePercent Decimal                    @default(0)
+  minLengthM               Decimal
+  maxLengthM               Decimal
+  requestedDrumCount       Int                        @default(1)
 
-  status                  String                     @default("ACTIVE")
-  versionNo               Int                        @default(1)
+  status    String @default("ACTIVE")
+  versionNo Int    @default(1)
 
-  currentCuttingPlanId    String?
-  currentDrumPlanId       String?
+  currentCuttingPlanId String?
+  currentDrumPlanId    String?
 
-  actorId                 String?
-  actorEmail              String?
-  actorRole               String?
+  actorId    String?
+  actorEmail String?
+  actorRole  String?
 
-  createdAt               DateTime                   @default(now())
-  updatedAt               DateTime                   @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  cuttingPlans            V2CuttingLengthPlan[]      @relation("RequirementCuttingPlans")
-  drumPlans               V2DrumPlan[]               @relation("RequirementDrumPlans")
-  drumPlanLines           V2DrumPlanLine[]           @relation("RequirementDrumPlanLines")
+  cuttingPlans  V2CuttingLengthPlan[] @relation("RequirementCuttingPlans")
+  drumPlans     V2DrumPlan[]          @relation("RequirementDrumPlans")
+  drumPlanLines V2DrumPlanLine[]      @relation("RequirementDrumPlanLines")
 
   @@unique([inquiryLineId, sequenceNo])
   @@index([inquiryLineId])
@@ -1191,44 +1195,44 @@ model V2CuttingLengthRequirement {
 
 /// Immutable V2 cutting-length evidence linked to inquiry line + configuration snapshot (Task 05C).
 model V2CuttingLengthPlan {
-  id                              String                  @id @default(cuid())
-  planId                          String                  @unique
-  versionNo                       Int                     @default(1)
+  id        String @id @default(cuid())
+  planId    String @unique
+  versionNo Int    @default(1)
 
-  inquiryLineId                   String
-  inquiryLine                     CommercialInquiryLine   @relation(fields: [inquiryLineId], references: [id], onDelete: Cascade)
+  inquiryLineId String
+  inquiryLine   CommercialInquiryLine @relation(fields: [inquiryLineId], references: [id], onDelete: Cascade)
 
-  cuttingLengthRequirementId      String?
-  cuttingLengthRequirement        V2CuttingLengthRequirement? @relation("RequirementCuttingPlans", fields: [cuttingLengthRequirementId], references: [id], onDelete: SetNull)
+  cuttingLengthRequirementId String?
+  cuttingLengthRequirement   V2CuttingLengthRequirement? @relation("RequirementCuttingPlans", fields: [cuttingLengthRequirementId], references: [id], onDelete: SetNull)
 
-  configurationSnapshotId         String
-  configurationSnapshot           V2ConfigurationSnapshot @relation(fields: [configurationSnapshotId], references: [id], onDelete: Restrict)
-  configurationSnapshotVersionNo  Int
-  configurationSnapshotIdString   String
+  configurationSnapshotId        String
+  configurationSnapshot          V2ConfigurationSnapshot @relation(fields: [configurationSnapshotId], references: [id], onDelete: Restrict)
+  configurationSnapshotVersionNo Int
+  configurationSnapshotIdString  String
 
-  nominalLengthM                  Decimal
-  tolerancePercent                Decimal                 @default(1)
-  toleranceMode                   CuttingLengthToleranceMode @default(SYMMETRIC)
-  positiveTolerancePercent        Decimal                 @default(0)
-  negativeTolerancePercent        Decimal                 @default(0)
-  requestedDrumCount              Int                     @default(1)
-  minLengthM                      Decimal
-  maxLengthM                      Decimal
+  nominalLengthM           Decimal
+  tolerancePercent         Decimal                    @default(1)
+  toleranceMode            CuttingLengthToleranceMode @default(SYMMETRIC)
+  positiveTolerancePercent Decimal                    @default(0)
+  negativeTolerancePercent Decimal                    @default(0)
+  requestedDrumCount       Int                        @default(1)
+  minLengthM               Decimal
+  maxLengthM               Decimal
 
-  validationStatus                String
-  validationMessages              Json?
+  validationStatus   String
+  validationMessages Json?
 
-  notes                           String?
+  notes String?
 
-  actorId                         String?
-  actorEmail                      String?
-  actorRole                       String?
+  actorId    String?
+  actorEmail String?
+  actorRole  String?
 
-  capturedAt                      DateTime                @default(now())
-  createdAt                       DateTime                @default(now())
+  capturedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
 
-  drumPlans                       V2DrumPlan[]
-  costingCalculations             CostingCalculation[]
+  drumPlans           V2DrumPlan[]
+  costingCalculations CostingCalculation[]
 
   @@index([inquiryLineId])
   @@index([inquiryLineId, versionNo])
@@ -1239,49 +1243,49 @@ model V2CuttingLengthPlan {
 
 /// Authoritative V2 drum packaging plan linked to cutting plan (Task 05D).
 model V2DrumPlan {
-  id                              String                  @id @default(cuid())
-  planId                          String                  @unique
-  versionNo                       Int                     @default(1)
+  id        String @id @default(cuid())
+  planId    String @unique
+  versionNo Int    @default(1)
 
-  inquiryLineId                   String
-  inquiryLine                     CommercialInquiryLine   @relation(fields: [inquiryLineId], references: [id], onDelete: Cascade)
+  inquiryLineId String
+  inquiryLine   CommercialInquiryLine @relation(fields: [inquiryLineId], references: [id], onDelete: Cascade)
 
-  cuttingLengthRequirementId      String?
-  cuttingLengthRequirement        V2CuttingLengthRequirement? @relation("RequirementDrumPlans", fields: [cuttingLengthRequirementId], references: [id], onDelete: SetNull)
+  cuttingLengthRequirementId String?
+  cuttingLengthRequirement   V2CuttingLengthRequirement? @relation("RequirementDrumPlans", fields: [cuttingLengthRequirementId], references: [id], onDelete: SetNull)
 
-  cuttingLengthPlanId             String
-  cuttingLengthPlan               V2CuttingLengthPlan     @relation(fields: [cuttingLengthPlanId], references: [id], onDelete: Restrict)
-  cuttingLengthPlanVersionNo      Int
-  cuttingLengthPlanIdString       String
+  cuttingLengthPlanId        String
+  cuttingLengthPlan          V2CuttingLengthPlan @relation(fields: [cuttingLengthPlanId], references: [id], onDelete: Restrict)
+  cuttingLengthPlanVersionNo Int
+  cuttingLengthPlanIdString  String
 
-  configurationSnapshotId         String
-  configurationSnapshotIdString   String
+  configurationSnapshotId       String
+  configurationSnapshotIdString String
 
-  lifecycleStatus                 String
-  validationStatus                String
-  selectionMethod                 String
+  lifecycleStatus  String
+  validationStatus String
+  selectionMethod  String
 
-  cableTolerancePercent           Decimal
-  totalPlannedLengthM             Decimal
-  drumCount                       Int
-  remainderLengthM                Decimal                 @default(0)
-  quantityReconciliationStatus    String?
-  quantityReconciliationMessages  Json?
+  cableTolerancePercent          Decimal
+  totalPlannedLengthM            Decimal
+  drumCount                      Int
+  remainderLengthM               Decimal @default(0)
+  quantityReconciliationStatus   String?
+  quantityReconciliationMessages Json?
 
-  engineeringSnapshot             Json?
+  engineeringSnapshot Json?
 
-  notes                           String?
-  actorId                         String?
-  actorEmail                      String?
-  actorRole                       String?
+  notes      String?
+  actorId    String?
+  actorEmail String?
+  actorRole  String?
 
-  capturedAt                      DateTime                @default(now())
-  createdAt                       DateTime                @default(now())
-  updatedAt                       DateTime                @updatedAt
+  capturedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
-  lines                           V2DrumPlanLine[]
-  costingCalculations             CostingCalculation[]
-  costingRuns                     CostingRun[]
+  lines               V2DrumPlanLine[]
+  costingCalculations CostingCalculation[]
+  costingRuns         CostingRun[]
 
   @@index([inquiryLineId])
   @@index([inquiryLineId, versionNo])
@@ -1292,24 +1296,24 @@ model V2DrumPlan {
 }
 
 model V2DrumPlanLine {
-  id                       String     @id @default(cuid())
-  drumPlanId               String
-  drumPlan                 V2DrumPlan @relation(fields: [drumPlanId], references: [id], onDelete: Cascade)
-  lineNo                   Int
+  id         String     @id @default(cuid())
+  drumPlanId String
+  drumPlan   V2DrumPlan @relation(fields: [drumPlanId], references: [id], onDelete: Cascade)
+  lineNo     Int
 
   cuttingLengthRequirementId String?
   cuttingLengthRequirement   V2CuttingLengthRequirement? @relation("RequirementDrumPlanLines", fields: [cuttingLengthRequirementId], references: [id], onDelete: SetNull)
 
-  drumCode                 String
-  drumMasterId             String?
-  numberOfDrums            Int
-  cuttingLengthM           Decimal
-  isRemainderDrum          Boolean    @default(false)
+  drumCode        String
+  drumMasterId    String?
+  numberOfDrums   Int
+  cuttingLengthM  Decimal
+  isRemainderDrum Boolean @default(false)
 
-  clearanceMm              Decimal?
-  capacityM                Decimal?
-  maxLoadKg                Decimal?
-  plannedCableLengthM      Decimal
+  clearanceMm         Decimal?
+  capacityM           Decimal?
+  maxLoadKg           Decimal?
+  plannedCableLengthM Decimal
 
   cableWeightKg            Decimal?
   emptyDrumNetWeightKg     Decimal?
@@ -1327,30 +1331,30 @@ model V2DrumPlanLine {
 }
 
 model CommercialQuotation {
-  id                      String            @id @default(cuid())
-  quotationNumber         String
-  inquiryId               String
-  inquiry                 CommercialInquiry @relation(fields: [inquiryId], references: [id])
-  customerId              String
-  customerName            String
-  contactPerson           String?
-  versionNo               Int               @default(1)
-  isCurrent               Boolean           @default(true)
-  supersedesQuotationId   String?
+  id                    String            @id @default(cuid())
+  quotationNumber       String
+  inquiryId             String
+  inquiry               CommercialInquiry @relation(fields: [inquiryId], references: [id])
+  customerId            String
+  customerName          String
+  contactPerson         String?
+  versionNo             Int               @default(1)
+  isCurrent             Boolean           @default(true)
+  supersedesQuotationId String?
 
-  status                  QuotationStatus   @default(DRAFT)
-  currency                String            @default("USD")
-  incoterms               String?           @default("FOB")
-  paymentTerms            String?           @default("LC at sight")
-  deliveryTerms           String?           @default("CIF Alexandria")
-  validUntil              DateTime?
-  billTo                  String?
-  shipTo                  String?
-  requestedDeliveryDate   DateTime?
+  status                QuotationStatus @default(DRAFT)
+  currency              String          @default("USD")
+  incoterms             String?         @default("FOB")
+  paymentTerms          String?         @default("LC at sight")
+  deliveryTerms         String?         @default("CIF Alexandria")
+  validUntil            DateTime?
+  billTo                String?
+  shipTo                String?
+  requestedDeliveryDate DateTime?
 
   // Commercial Boundary Notes
-  materialCostTotal       Decimal           @default(0)
-  commercialPricingStatus String            @default("NOT_CONFIGURED")
+  materialCostTotal       Decimal  @default(0)
+  commercialPricingStatus String   @default("NOT_CONFIGURED")
   sellingPrice            Decimal?
 
   /// Spec commercial approval — must not be conflated with commercialPricingStatus / Increment 12.
@@ -1360,45 +1364,45 @@ model CommercialQuotation {
   commerciallyApprovedAt   DateTime?
 
   /// V2 quotation boundary (Task 05F)
-  workflowChannel          String?
-  issuedAt                 DateTime?
-  issuedBy                 String?
-  inquiryVersionNo         Int?
-  inquirySnapshot          Json?
-  technicalOfferStatus     String                   @default("NOT_READY")
-  commercialOfferStatus    String                   @default("NOT_READY")
-  validityDays             Int?
-  supersededByQuotationId  String?
-  technicalOfferSnapshot   Json?
-  commercialOfferSnapshot  Json?
-  quotationApprovedBy      String?
-  quotationApprovedAt      DateTime?
+  workflowChannel         String?
+  issuedAt                DateTime?
+  issuedBy                String?
+  inquiryVersionNo        Int?
+  inquirySnapshot         Json?
+  technicalOfferStatus    String    @default("NOT_READY")
+  commercialOfferStatus   String    @default("NOT_READY")
+  validityDays            Int?
+  supersededByQuotationId String?
+  technicalOfferSnapshot  Json?
+  commercialOfferSnapshot Json?
+  quotationApprovedBy     String?
+  quotationApprovedAt     DateTime?
 
   /// STANDARD_WORKFLOW customer decision (Accept / Reject / Clarification). Additive — does not replace commitment.
-  customerDecision         String?
-  customerDecisionReason   String?
-  customerDecisionAt       DateTime?
-  customerDecisionBy       String?
-  quotationReturnedAt      DateTime?
-  quotationReturnedBy      String?
-  quotationReturnReason    String?
+  customerDecision       String?
+  customerDecisionReason String?
+  customerDecisionAt     DateTime?
+  customerDecisionBy     String?
+  quotationReturnedAt    DateTime?
+  quotationReturnedBy    String?
+  quotationReturnReason  String?
 
-  quotationOwner          String?
-  remarks                 String?
-  createdBy               String?
-  createdAt               DateTime          @default(now())
-  updatedAt               DateTime          @updatedAt
+  quotationOwner String?
+  remarks        String?
+  createdBy      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  customerMasterId        String?
-  customerMaster          Customer?         @relation("QuotationCustomerMaster", fields: [customerMasterId], references: [id], onDelete: SetNull)
+  customerMasterId String?
+  customerMaster   Customer? @relation("QuotationCustomerMaster", fields: [customerMasterId], references: [id], onDelete: SetNull)
 
-  lines                   CommercialQuotationLine[]
-  hostedFinancialOffers   FinancialOfferSnapshot[]
-  shippingCostSnapshot    ShippingCostTransactionSnapshot?
-  commitments             CommercialCommitment[]
-  salesOrders             EpcSalesOrder[]
-  salesAgreements         SalesAgreement[]
-  serviceCases            CustomerServiceCase[]
+  lines                         CommercialQuotationLine[]
+  hostedFinancialOffers         FinancialOfferSnapshot[]
+  shippingCostSnapshot          ShippingCostTransactionSnapshot?
+  commitments                   CommercialCommitment[]
+  salesOrders                   EpcSalesOrder[]
+  salesAgreements               SalesAgreement[]
+  serviceCases                  CustomerServiceCase[]
   technicalClarificationThreads TechnicalClarificationThread[]
 
   @@unique([quotationNumber, versionNo])
@@ -1412,64 +1416,64 @@ model CommercialQuotation {
 }
 
 model CommercialQuotationLine {
-  id                      String              @id @default(cuid())
-  quotationId             String
-  quotation               CommercialQuotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
-  lineNumber              Int                 @default(1)
-  inquiryLineId           String?
-  inquiryLine             CommercialInquiryLine? @relation(fields: [inquiryLineId], references: [id])
+  id            String                 @id @default(cuid())
+  quotationId   String
+  quotation     CommercialQuotation    @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  lineNumber    Int                    @default(1)
+  inquiryLineId String?
+  inquiryLine   CommercialInquiryLine? @relation(fields: [inquiryLineId], references: [id])
 
-  materialNumber          String?
-  itemDescription         String
-  quantity                Decimal             @default(1)
-  quantityUom             String              @default("KM")
-  lengthMeters            Decimal             @default(1000)
+  materialNumber  String?
+  itemDescription String
+  quantity        Decimal @default(1)
+  quantityUom     String  @default("KM")
+  lengthMeters    Decimal @default(1000)
 
   // Snapshot fields for SO / agreement copy (Spec §5.2 / §13) — copied scalars; no costing recompute
-  customerCableCode       String?
-  configurationId         String?
-  engineeringRevision     String?
-  bomVersion              String?
+  customerCableCode        String?
+  configurationId          String?
+  engineeringRevision      String?
+  bomVersion               String?
   technicalSpecificationId String?
-  cuttingLengthMeters     Decimal?
-  numberOfCuts            Int?
-  drumType                String?
-  drumSize                String?
-  drumQuantity            Decimal?
-  drumLengthMeters        Decimal?
-  drumWeightKg            Decimal?
+  cuttingLengthMeters      Decimal?
+  numberOfCuts             Int?
+  drumType                 String?
+  drumSize                 String?
+  drumQuantity             Decimal?
+  drumLengthMeters         Decimal?
+  drumWeightKg             Decimal?
 
   // Governed Costing Link
-  costingRunId            String?
-  costingCalculationId    String?
-  costingCalculation      CostingCalculation? @relation(fields: [costingCalculationId], references: [id], onDelete: SetNull)
-  materialCost            Decimal?
-  materialCostCurrency    String?             @default("USD")
+  costingRunId         String?
+  costingCalculationId String?
+  costingCalculation   CostingCalculation? @relation(fields: [costingCalculationId], references: [id], onDelete: SetNull)
+  materialCost         Decimal?
+  materialCostCurrency String?             @default("USD")
 
   // Commercial Line State
-  commercialStatus        String              @default("MATERIAL_COST_AVAILABLE")
-  sellingPrice            Decimal?
-  pricingSnapshotId       String?
-  pricingSnapshot         CommercialPricingSnapshot?
-  notes                   String?
+  commercialStatus  String                     @default("MATERIAL_COST_AVAILABLE")
+  sellingPrice      Decimal?
+  pricingSnapshotId String?
+  pricingSnapshot   CommercialPricingSnapshot?
+  notes             String?
 
   /// V2 lineage pins (Task 05F)
-  workflowChannel              String?
-  v2ConfigurationSnapshotId    String?
+  workflowChannel                 String?
+  v2ConfigurationSnapshotId       String?
   v2ConfigurationSnapshotIdString String?
-  v2CuttingLengthPlanId        String?
-  v2CuttingLengthPlanIdString  String?
-  v2DrumPlanId                 String?
-  v2DrumPlanVersionNo          Int?
-  v2DrumPlanIdString           String?
-  plannedLengthM               Decimal?
-  drumCount                    Int?
-  technicalOfferAttachmentIds  Json?
-  technicalSummarySnapshot     Json?
-  drumPlanLinesSnapshot        Json?
-  lineageSnapshot              Json?
+  v2CuttingLengthPlanId           String?
+  v2CuttingLengthPlanIdString     String?
+  v2DrumPlanId                    String?
+  v2DrumPlanVersionNo             Int?
+  v2DrumPlanIdString              String?
+  plannedLengthM                  Decimal?
+  drumCount                       Int?
+  technicalOfferAttachmentIds     Json?
+  technicalSummarySnapshot        Json?
+  drumPlanLinesSnapshot           Json?
+  lineageSnapshot                 Json?
 
-  createdAt               DateTime            @default(now())
+  createdAt DateTime @default(now())
 
   @@index([quotationId])
   @@index([v2DrumPlanId])
@@ -1477,37 +1481,37 @@ model CommercialQuotationLine {
 
 /// Bridge between approved quotation revision and fulfillment (Spec §10–11). One quotation → many SOs / one agreement.
 model CommercialCommitment {
-  id                       String                     @id @default(cuid())
-  commitmentNumber         String                     @unique
-  quotationId              String
-  quotation                CommercialQuotation        @relation(fields: [quotationId], references: [id])
-  quotationNumber          String
-  quotationVersionNo       Int
+  id                     String                     @id @default(cuid())
+  commitmentNumber       String                     @unique
+  quotationId            String
+  quotation              CommercialQuotation        @relation(fields: [quotationId], references: [id])
+  quotationNumber        String
+  quotationVersionNo     Int
   /// V2 inquiry lineage pin (Task 05H)
-  inquiryId                String?
-  workflowChannel          String?
-  customerId               String
-  customerMasterId         String?
-  customerName             String
-  fulfillmentType          FulfillmentType
-  currency                 String                     @default("USD")
-  totalCommittedQuantity   Decimal
-  totalCommittedAmount     Decimal?
-  quantityUom              String                     @default("KM")
-  orderedQuantity          Decimal                    @default(0)
-  remainingQuantity        Decimal
-  effectiveDate            DateTime                   @default(now())
-  expirationDate           DateTime?
-  status                   CommercialCommitmentStatus @default(ACTIVE)
-  d365DocumentNumber       String?
-  d365RecordId             String?
-  createdBy                String?
-  approvedAt               DateTime?
-  createdAt                DateTime                   @default(now())
-  updatedAt                DateTime                   @updatedAt
+  inquiryId              String?
+  workflowChannel        String?
+  customerId             String
+  customerMasterId       String?
+  customerName           String
+  fulfillmentType        FulfillmentType
+  currency               String                     @default("USD")
+  totalCommittedQuantity Decimal
+  totalCommittedAmount   Decimal?
+  quantityUom            String                     @default("KM")
+  orderedQuantity        Decimal                    @default(0)
+  remainingQuantity      Decimal
+  effectiveDate          DateTime                   @default(now())
+  expirationDate         DateTime?
+  status                 CommercialCommitmentStatus @default(ACTIVE)
+  d365DocumentNumber     String?
+  d365RecordId           String?
+  createdBy              String?
+  approvedAt             DateTime?
+  createdAt              DateTime                   @default(now())
+  updatedAt              DateTime                   @updatedAt
 
-  salesOrders              EpcSalesOrder[]
-  salesAgreements          SalesAgreement[]
+  salesOrders     EpcSalesOrder[]
+  salesAgreements SalesAgreement[]
 
   @@index([quotationId])
   @@index([inquiryId])
@@ -1518,54 +1522,54 @@ model CommercialCommitment {
 }
 
 model EpcSalesOrder {
-  id                      String              @id @default(cuid())
-  salesOrderNumber        String              @unique
+  id                     String                @id @default(cuid())
+  salesOrderNumber       String                @unique
   /// Null for DIRECT_MTS — Commercial Commitment is not required on that path.
-  commitmentId            String?
-  commitment              CommercialCommitment? @relation(fields: [commitmentId], references: [id])
+  commitmentId           String?
+  commitment             CommercialCommitment? @relation(fields: [commitmentId], references: [id])
   /// Null for DIRECT_MTS unless explicitly linked later.
-  quotationId             String?
-  quotation               CommercialQuotation? @relation(fields: [quotationId], references: [id])
-  inquiryId               String?
-  agreementReleaseId      String?             @unique
-  agreementRelease        AgreementRelease?   @relation(fields: [agreementReleaseId], references: [id], onDelete: SetNull)
+  quotationId            String?
+  quotation              CommercialQuotation?  @relation(fields: [quotationId], references: [id])
+  inquiryId              String?
+  agreementReleaseId     String?               @unique
+  agreementRelease       AgreementRelease?     @relation(fields: [agreementReleaseId], references: [id], onDelete: SetNull)
   /// Entry point: QUOTATION | AGREEMENT_RELEASE | DIRECT_MTS (not the same as fulfillment mode).
-  orderOrigin             SalesOrderOrigin
+  orderOrigin            SalesOrderOrigin
   /// MTO vs MTS stock/manufacturing path (not the same as order origin).
-  orderFulfillmentMode    OrderFulfillmentMode
-  customerId              String
-  customerMasterId        String?
-  customerName            String
-  customerReference       String?
-  currency                String              @default("USD")
-  paymentTerms            String?
-  deliveryTerms           String?
-  incoterms               String?
-  billTo                  String?
-  shipTo                  String?
-  requestedDeliveryDate   DateTime?
-  status                  EpcSalesOrderStatus @default(CONFIRMED)
+  orderFulfillmentMode   OrderFulfillmentMode
+  customerId             String
+  customerMasterId       String?
+  customerName           String
+  customerReference      String?
+  currency               String                @default("USD")
+  paymentTerms           String?
+  deliveryTerms          String?
+  incoterms              String?
+  billTo                 String?
+  shipTo                 String?
+  requestedDeliveryDate  DateTime?
+  status                 EpcSalesOrderStatus   @default(CONFIRMED)
   /// Revision of this order (V1, V2 ...). A revision supersedes the previous one; the latest is the approved one.
-  revisionNo              Int                 @default(1)
-  supersedesSalesOrderId  String?
-  integrationStatus       EpcIntegrationStatus @default(NOT_SENT)
-  d365SalesOrderNumber    String?
-  d365Company             String?
-  d365RecordId            String?
+  revisionNo             Int                   @default(1)
+  supersedesSalesOrderId String?
+  integrationStatus      EpcIntegrationStatus  @default(NOT_SENT)
+  d365SalesOrderNumber   String?
+  d365Company            String?
+  d365RecordId           String?
   /// Client-supplied key for duplicate Direct MTS create requests.
-  idempotencyKey          String?             @unique
+  idempotencyKey         String?               @unique
   /// Sales Order form fields Sales fills in (WF Code, NSO #, LG #, Bank, commercial %, remarks...). Keys: domain/salesOrderFormDetails.
-  formDetails             Json?
+  formDetails            Json?
   /// Sales approved the printed Sales Order; the customer then receives the full PDF by e-mail and in the portal.
-  documentApprovedAt      DateTime?
-  documentApprovedBy      String?
-  createdBy               String?
-  createdAt               DateTime            @default(now())
-  updatedAt               DateTime            @updatedAt
+  documentApprovedAt     DateTime?
+  documentApprovedBy     String?
+  createdBy              String?
+  createdAt              DateTime              @default(now())
+  updatedAt              DateTime              @updatedAt
 
-  lines                   EpcSalesOrderLine[]
-  serviceCases            CustomerServiceCase[]
-  release                 SalesOrderRelease?
+  lines        EpcSalesOrderLine[]
+  serviceCases CustomerServiceCase[]
+  release      SalesOrderRelease?
 
   @@index([commitmentId])
   @@index([quotationId])
@@ -1619,32 +1623,32 @@ model EpcSalesOrderLine {
 }
 
 model SalesAgreement {
-  id                       String               @id @default(cuid())
-  agreementNumber          String               @unique
-  commitmentId             String
-  commitment               CommercialCommitment @relation(fields: [commitmentId], references: [id])
-  quotationId              String
-  quotation                CommercialQuotation  @relation(fields: [quotationId], references: [id])
-  customerId               String
-  customerMasterId         String?
-  customerName             String
-  currency                 String               @default("USD")
-  validFrom                DateTime             @default(now())
-  validTo                  DateTime?
-  status                   SalesAgreementStatus @default(ACTIVE)
-  totalCommittedQuantity   Decimal
-  totalReleasedQuantity    Decimal              @default(0)
-  remainingQuantity        Decimal
-  quantityUom              String               @default("KM")
-  integrationStatus        EpcIntegrationStatus @default(NOT_SENT)
-  d365AgreementNumber      String?
-  d365RecordId             String?
-  createdBy                String?
-  createdAt                DateTime             @default(now())
-  updatedAt                DateTime             @updatedAt
+  id                     String               @id @default(cuid())
+  agreementNumber        String               @unique
+  commitmentId           String
+  commitment             CommercialCommitment @relation(fields: [commitmentId], references: [id])
+  quotationId            String
+  quotation              CommercialQuotation  @relation(fields: [quotationId], references: [id])
+  customerId             String
+  customerMasterId       String?
+  customerName           String
+  currency               String               @default("USD")
+  validFrom              DateTime             @default(now())
+  validTo                DateTime?
+  status                 SalesAgreementStatus @default(ACTIVE)
+  totalCommittedQuantity Decimal
+  totalReleasedQuantity  Decimal              @default(0)
+  remainingQuantity      Decimal
+  quantityUom            String               @default("KM")
+  integrationStatus      EpcIntegrationStatus @default(NOT_SENT)
+  d365AgreementNumber    String?
+  d365RecordId           String?
+  createdBy              String?
+  createdAt              DateTime             @default(now())
+  updatedAt              DateTime             @updatedAt
 
-  lines                    SalesAgreementLine[]
-  releases                 AgreementRelease[]
+  lines    SalesAgreementLine[]
+  releases AgreementRelease[]
 
   @@index([commitmentId])
   @@index([quotationId])
@@ -1686,41 +1690,41 @@ model SalesAgreementLine {
 }
 
 model AgreementRelease {
-  id                       String                 @id @default(cuid())
-  releaseNumber            String                 @unique
-  agreementId              String
-  agreement                SalesAgreement         @relation(fields: [agreementId], references: [id])
-  status                   AgreementReleaseStatus @default(CONFIRMED)
-  releaseDate              DateTime               @default(now())
-  requestedDeliveryDate    DateTime?
-  shipTo                   String?
-  totalReleasedQuantity    Decimal
-  quantityUom              String                 @default("KM")
-  notes                    String?
-  createdBy                String?
-  createdAt                DateTime               @default(now())
-  updatedAt                DateTime               @updatedAt
+  id                    String                 @id @default(cuid())
+  releaseNumber         String                 @unique
+  agreementId           String
+  agreement             SalesAgreement         @relation(fields: [agreementId], references: [id])
+  status                AgreementReleaseStatus @default(CONFIRMED)
+  releaseDate           DateTime               @default(now())
+  requestedDeliveryDate DateTime?
+  shipTo                String?
+  totalReleasedQuantity Decimal
+  quantityUom           String                 @default("KM")
+  notes                 String?
+  createdBy             String?
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
 
-  lines                    AgreementReleaseLine[]
-  salesOrder               EpcSalesOrder?
+  lines      AgreementReleaseLine[]
+  salesOrder EpcSalesOrder?
 
   @@index([agreementId])
   @@index([status])
 }
 
 model AgreementReleaseLine {
-  id                       String           @id @default(cuid())
-  releaseId                String
-  release                  AgreementRelease @relation(fields: [releaseId], references: [id], onDelete: Cascade)
-  agreementLineId          String?
-  lineNumber               Int              @default(1)
-  quotationLineId          String?
-  materialNumber           String?
-  itemDescription          String
-  quantity                 Decimal
-  quantityUom              String           @default("KM")
-  unitPrice                Decimal?
-  createdAt                DateTime         @default(now())
+  id              String           @id @default(cuid())
+  releaseId       String
+  release         AgreementRelease @relation(fields: [releaseId], references: [id], onDelete: Cascade)
+  agreementLineId String?
+  lineNumber      Int              @default(1)
+  quotationLineId String?
+  materialNumber  String?
+  itemDescription String
+  quantity        Decimal
+  quantityUom     String           @default("KM")
+  unitPrice       Decimal?
+  createdAt       DateTime         @default(now())
 
   @@index([releaseId])
   @@index([agreementLineId])
@@ -1755,27 +1759,27 @@ enum CommercialPricingStatus {
 }
 
 model CustomerPricingTier {
-  id                  String           @id @default(cuid())
-  tierCode            String           @unique
-  tierName            String
-  description         String?
-  defaultMarginType   PricingRuleType  @default(GROSS_MARGIN)
-  status              RecordStatus     @default(ACTIVE)
-  createdAt           DateTime         @default(now())
-  updatedAt           DateTime         @updatedAt
+  id                String          @id @default(cuid())
+  tierCode          String          @unique
+  tierName          String
+  description       String?
+  defaultMarginType PricingRuleType @default(GROSS_MARGIN)
+  status            RecordStatus    @default(ACTIVE)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
 }
 
 model CommercialPricingRule {
-  id                  String                 @id @default(cuid())
-  ruleCode            String                 @unique
-  ruleName            String
-  scope               PricingRuleScope       @default(GLOBAL)
-  ruleType            PricingRuleType        @default(GROSS_MARGIN)
+  id       String           @id @default(cuid())
+  ruleCode String           @unique
+  ruleName String
+  scope    PricingRuleScope @default(GLOBAL)
+  ruleType PricingRuleType  @default(GROSS_MARGIN)
 
   // Scope Targets — Customer Group is Customer.customerGroup; Cable Family is CableMaster.family
   customerId          String?
   customerGroupId     String?
-  customerGroup       CustomerGroup?         @relation(fields: [customerGroupId], references: [id], onDelete: Restrict)
+  customerGroup       CustomerGroup? @relation(fields: [customerGroupId], references: [id], onDelete: Restrict)
   customerTierCode    String?
   cableMaterialNumber String?
   cableFamily         String?
@@ -1783,32 +1787,32 @@ model CommercialPricingRule {
   scopeKey            String
 
   // Governed Parameters — one rule stores exactly one method (MARKUP or GROSS_MARGIN)
-  percentageValue     Decimal
-  currency            String                 @default("USD")
-  priority            Int                    @default(20)
+  percentageValue Decimal
+  currency        String  @default("USD")
+  priority        Int     @default(20)
 
   // Validity & Versioning (CustomerShippingCostRate pattern: insert version, close prior Effective To, SUPERSEDE)
-  effectiveFrom       DateTime?
-  effectiveTo         DateTime?
-  workflowStatus      PriceWorkflowStatus    @default(DRAFT)
-  status              RecordStatus           @default(ACTIVE)
-  isCurrent           Boolean                @default(true)
-  revision            Int                    @default(1)
+  effectiveFrom  DateTime?
+  effectiveTo    DateTime?
+  workflowStatus PriceWorkflowStatus @default(DRAFT)
+  status         RecordStatus        @default(ACTIVE)
+  isCurrent      Boolean             @default(true)
+  revision       Int                 @default(1)
 
   // Threshold Governance
-  minMarginThreshold  Decimal?
-  maxDiscountAllowed  Decimal?               @default(15.00)
+  minMarginThreshold Decimal?
+  maxDiscountAllowed Decimal? @default(15.00)
 
   // Audit & Provenance
-  approvedBy          String?
-  approvedAt          DateTime?
-  createdBy           String?
-  updatedBy           String?
-  comment             String?
-  createdAt           DateTime               @default(now())
-  updatedAt           DateTime               @updatedAt
+  approvedBy String?
+  approvedAt DateTime?
+  createdBy  String?
+  updatedBy  String?
+  comment    String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
 
-  snapshots           CommercialPricingSnapshot[]
+  snapshots CommercialPricingSnapshot[]
 
   @@unique([scopeKey, revision])
   @@index([scope])
@@ -1824,65 +1828,65 @@ model CommercialPricingRule {
 }
 
 model CommercialDiscountRule {
-  id                  String                 @id @default(cuid())
-  discountCode        String                 @unique
+  id                  String              @id @default(cuid())
+  discountCode        String              @unique
   discountName        String
   customerId          String?
   customerTierCode    String?
   cableMaterialNumber String?
   discountPercentage  Decimal
-  maxDiscountAllowed  Decimal                @default(15.00)
+  maxDiscountAllowed  Decimal             @default(15.00)
   effectiveFrom       DateTime?
   effectiveTo         DateTime?
-  workflowStatus      PriceWorkflowStatus    @default(DRAFT)
-  isCurrent           Boolean                @default(true)
-  revision            Int                    @default(1)
+  workflowStatus      PriceWorkflowStatus @default(DRAFT)
+  isCurrent           Boolean             @default(true)
+  revision            Int                 @default(1)
   approvedBy          String?
   approvedAt          DateTime?
   createdBy           String?
-  createdAt           DateTime               @default(now())
-  updatedAt           DateTime               @updatedAt
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
 }
 
 model CommercialPricingSnapshot {
-  id                  String                  @id @default(cuid())
-  quotationId         String
-  quotationLineId     String                  @unique
-  quotationLine       CommercialQuotationLine @relation(fields: [quotationLineId], references: [id], onDelete: Cascade)
-  quotationNumber     String
-  versionNo           Int
-  materialNumber      String
+  id              String                  @id @default(cuid())
+  quotationId     String
+  quotationLineId String                  @unique
+  quotationLine   CommercialQuotationLine @relation(fields: [quotationLineId], references: [id], onDelete: Cascade)
+  quotationNumber String
+  versionNo       Int
+  materialNumber  String
 
   // Frozen Costing & Pricing Inputs
-  costingRunId        String?
+  costingRunId           String?
   v2CostingCalculationId String?
-  drumPlanId          String?
-  materialCost        Decimal
-  currency            String
+  drumPlanId             String?
+  materialCost           Decimal
+  currency               String
 
   // Resolved Rule Snapshot — frozen at calculation time; later master versions must not rewrite this row
   pricingRuleId       String?
-  pricingRule         CommercialPricingRule?  @relation(fields: [pricingRuleId], references: [id])
-  pricingRuleRevision Int                     @default(1)
+  pricingRule         CommercialPricingRule? @relation(fields: [pricingRuleId], references: [id])
+  pricingRuleRevision Int                    @default(1)
   pricingRuleType     PricingRuleType
   pricingRuleScope    PricingRuleScope?
   percentageValue     Decimal
   resolutionReason    String?
 
   // Calculated Financial Outputs
-  baseSellingPrice    Decimal
-  discountPercentage  Decimal                 @default(0)
-  discountAmount      Decimal                 @default(0)
-  finalSellingPrice   Decimal
-  unitSellingPrice    Decimal
+  baseSellingPrice   Decimal
+  discountPercentage Decimal @default(0)
+  discountAmount     Decimal @default(0)
+  finalSellingPrice  Decimal
+  unitSellingPrice   Decimal
 
   // Status & Governance
-  pricingStatus       CommercialPricingStatus @default(PRICING_CALCULATED)
-  approvalRequired    Boolean                 @default(false)
-  approvalReason      String?
-  approvedBy          String?
-  approvedAt          DateTime?
-  createdAt           DateTime                @default(now())
+  pricingStatus    CommercialPricingStatus @default(PRICING_CALCULATED)
+  approvalRequired Boolean                 @default(false)
+  approvalReason   String?
+  approvedBy       String?
+  approvedAt       DateTime?
+  createdAt        DateTime                @default(now())
 
   financialOfferProductLines FinancialOfferProductLine[]
 
@@ -1908,41 +1912,41 @@ enum IdentityUserType {
 }
 
 model UserAccount {
-  id                   String           @id @default(cuid())
-  username             String           @unique
-  email                String           @unique
-  fullName             String
-  mobile               String?
-  employeeNumber       String?
-  jobTitle             String?
-  department           String?
+  id                  String           @id @default(cuid())
+  username            String           @unique
+  email               String           @unique
+  fullName            String
+  mobile              String?
+  employeeNumber      String?
+  jobTitle            String?
+  department          String?
   /// Legacy/denormalized customer key. Canonical scope is CustomerUser → Customer (B2).
-  customerId           String?
-  passwordHash         String
-  userType             IdentityUserType @default(internal)
-  status               IdentityStatus   @default(ACTIVE)
-  isActive             Boolean          @default(true)
-  isLocked             Boolean          @default(false)
-  failedLoginAttempts  Int              @default(0)
-  lockedUntil          DateTime?
-  lastLoginAt          DateTime?
-  passwordChangedAt    DateTime?
-  createdAt            DateTime         @default(now())
-  updatedAt            DateTime         @updatedAt
-  createdBy            String?
+  customerId          String?
+  passwordHash        String
+  userType            IdentityUserType @default(internal)
+  status              IdentityStatus   @default(ACTIVE)
+  isActive            Boolean          @default(true)
+  isLocked            Boolean          @default(false)
+  failedLoginAttempts Int              @default(0)
+  lockedUntil         DateTime?
+  lastLoginAt         DateTime?
+  passwordChangedAt   DateTime?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+  createdBy           String?
 
-  roles                UserRole[]
-  sessions             UserSession[]
-  resetTickets         PasswordResetTicket[]
-  customerUsers        CustomerUser[]
-  securityGroups       SecurityGroupMember[]
-  notifications        UserNotification[]
-  technicalOfficeAssignments TechnicalOfficeCustomerAssignment[]
-  orgTeamMemberships OrgTeamMember[]
+  roles                           UserRole[]
+  sessions                        UserSession[]
+  resetTickets                    PasswordResetTicket[]
+  customerUsers                   CustomerUser[]
+  securityGroups                  SecurityGroupMember[]
+  notifications                   UserNotification[]
+  technicalOfficeAssignments      TechnicalOfficeCustomerAssignment[]
+  orgTeamMemberships              OrgTeamMember[]
   assignedTechnicalOfficeRequests TechnicalOfficeRequest[]
-  approvedCustomCables       ApprovedCustomCable[]
-  createdClarificationThreads TechnicalClarificationThread[]
-  clarificationMessages      TechnicalClarificationMessage[]
+  approvedCustomCables            ApprovedCustomCable[]
+  createdClarificationThreads     TechnicalClarificationThread[]
+  clarificationMessages           TechnicalClarificationMessage[]
 
   @@index([customerId])
   @@index([status])
@@ -1950,18 +1954,18 @@ model UserAccount {
 }
 
 model Role {
-  id          String         @id @default(cuid())
-  code        String         @unique
+  id          String           @id @default(cuid())
+  code        String           @unique
   name        String
   description String?
   userType    IdentityUserType @default(internal)
-  isSystem    Boolean        @default(false)
-  isActive    Boolean        @default(true)
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
+  isSystem    Boolean          @default(false)
+  isActive    Boolean          @default(true)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
 
-  permissions RolePermission[]
-  users       UserRole[]
+  permissions    RolePermission[]
+  users          UserRole[]
   securityGroups SecurityGroupRole[]
 
   @@index([isActive])
@@ -1988,7 +1992,7 @@ model SecurityGroup {
 model SecurityGroupMember {
   groupId    String
   userId     String
-  assignedAt DateTime @default(now())
+  assignedAt DateTime      @default(now())
   assignedBy String?
   group      SecurityGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
   user       UserAccount   @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -2000,7 +2004,7 @@ model SecurityGroupMember {
 model SecurityGroupRole {
   groupId    String
   roleId     String
-  assignedAt DateTime @default(now())
+  assignedAt DateTime      @default(now())
   assignedBy String?
   group      SecurityGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
   role       Role          @relation(fields: [roleId], references: [id], onDelete: Restrict)
@@ -2010,14 +2014,14 @@ model SecurityGroupRole {
 }
 
 model Permission {
-  id          String   @id @default(cuid())
+  id          String  @id @default(cuid())
   module      String
   resource    String
   action      String
   description String?
-  isActive    Boolean  @default(true)
+  isActive    Boolean @default(true)
 
-  roles       RolePermission[]
+  roles RolePermission[]
 
   @@unique([module, resource, action])
   @@index([module])
@@ -2101,8 +2105,8 @@ model CustomerGroup {
   createdAt                 DateTime            @default(now())
   updatedAt                 DateTime            @updatedAt
 
-  customers                 Customer[]
-  commercialPricingRules    CommercialPricingRule[]
+  customers              Customer[]
+  commercialPricingRules CommercialPricingRule[]
 }
 
 model PaymentTerm {
@@ -2114,7 +2118,7 @@ model PaymentTerm {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  customers   Customer[]
+  customers Customer[]
 
   @@index([active])
 }
@@ -2128,7 +2132,7 @@ model PaymentMethod {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  customers   Customer[]
+  customers Customer[]
 
   @@index([active])
 }
@@ -2143,7 +2147,7 @@ model CustomerClassification {
   createdAt                 DateTime            @default(now())
   updatedAt                 DateTime            @updatedAt
 
-  customers   Customer[]
+  customers Customer[]
 
   @@index([active])
 }
@@ -2158,20 +2162,20 @@ model CustomerSegment {
   createdAt                 DateTime            @default(now())
   updatedAt                 DateTime            @updatedAt
 
-  customers   Customer[]
+  customers Customer[]
 
   @@index([active])
 }
 
 model Customer {
-  id                         String         @id @default(cuid())
-  code                       String         @unique
+  id                         String                  @id @default(cuid())
+  code                       String                  @unique
   name                       String
   legalName                  String?
   countryCode                String?
-  type                       CustomerType   @default(OTHER)
-  status                     CustomerStatus @default(ACTIVE)
-  defaultCurrency            String         @default("USD")
+  type                       CustomerType            @default(OTHER)
+  status                     CustomerStatus          @default(ACTIVE)
+  defaultCurrency            String                  @default("USD")
   defaultIncoterm            String?
   paymentTerms               String?
   deliveryTerms              String?
@@ -2185,47 +2189,47 @@ model Customer {
   brandPrimaryColor          String?
   brandSecondaryColor        String?
   commercialConditions       String?
-  catalogPolicy              String         @default("OPEN")
-  drumPolicy                 String         @default("STANDARD")
-  shippingPolicy             String         @default("STANDARD")
-  accessoryPolicy            String         @default("STANDARD")
-  ownersCanManageUsers       Boolean        @default(true)
-  allowedQuotationCurrencies Json           @default("[\"USD\"]")
+  catalogPolicy              String                  @default("OPEN")
+  drumPolicy                 String                  @default("STANDARD")
+  shippingPolicy             String                  @default("STANDARD")
+  accessoryPolicy            String                  @default("STANDARD")
+  ownersCanManageUsers       Boolean                 @default(true)
+  allowedQuotationCurrencies Json                    @default("[\"USD\"]")
   defaultInquiryProcessCode  InquiryProcessCode?
   customerGroupId            String?
-  customerGroup              CustomerGroup? @relation(fields: [customerGroupId], references: [id], onDelete: SetNull)
+  customerGroup              CustomerGroup?          @relation(fields: [customerGroupId], references: [id], onDelete: SetNull)
   classificationId           String?
   classification             CustomerClassification? @relation(fields: [classificationId], references: [id], onDelete: SetNull)
   segmentId                  String?
-  segment                    CustomerSegment? @relation(fields: [segmentId], references: [id], onDelete: SetNull)
+  segment                    CustomerSegment?        @relation(fields: [segmentId], references: [id], onDelete: SetNull)
   paymentTermId              String?
-  paymentTerm                PaymentTerm? @relation(fields: [paymentTermId], references: [id], onDelete: SetNull)
+  paymentTerm                PaymentTerm?            @relation(fields: [paymentTermId], references: [id], onDelete: SetNull)
   paymentMethodId            String?
-  paymentMethod              PaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
+  paymentMethod              PaymentMethod?          @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
   createdBy                  String?
   updatedBy                  String?
-  createdAt                  DateTime       @default(now())
-  updatedAt                  DateTime       @updatedAt
+  createdAt                  DateTime                @default(now())
+  updatedAt                  DateTime                @updatedAt
 
-  users                      CustomerUser[]
-  addresses                  CustomerAddress[]
-  contacts                   CustomerContact[]
-  externalMappings           CustomerExternalMapping[]
-  inquiries                  CommercialInquiry[]  @relation("InquiryCustomerMaster")
-  quotations                 CommercialQuotation[] @relation("QuotationCustomerMaster")
-  containerStudies           ContainerStudy[]
-  deliveryCombinations       CustomerDeliveryCombination[]
-  serviceCases               CustomerServiceCase[]
-  supportChatSessions        SupportChatSession[]
-  customerShippingCostRates  CustomerShippingCostRate[]
-  shippingCostSnapshots      ShippingCostTransactionSnapshot[]
-  technicalOfficeAssignments TechnicalOfficeCustomerAssignment[]
-  crmOpportunities           CrmOpportunity[]
-  crmFinanceSnapshots        CustomerFinanceSnapshot[]
-  crmActivities              CrmActivity[]
-  orgTeamLinks OrgTeamCustomer[]
-  technicalOfficeRequests    TechnicalOfficeRequest[]
-  approvedCustomCables       ApprovedCustomCable[]
+  users                         CustomerUser[]
+  addresses                     CustomerAddress[]
+  contacts                      CustomerContact[]
+  externalMappings              CustomerExternalMapping[]
+  inquiries                     CommercialInquiry[]                 @relation("InquiryCustomerMaster")
+  quotations                    CommercialQuotation[]               @relation("QuotationCustomerMaster")
+  containerStudies              ContainerStudy[]
+  deliveryCombinations          CustomerDeliveryCombination[]
+  serviceCases                  CustomerServiceCase[]
+  supportChatSessions           SupportChatSession[]
+  customerShippingCostRates     CustomerShippingCostRate[]
+  shippingCostSnapshots         ShippingCostTransactionSnapshot[]
+  technicalOfficeAssignments    TechnicalOfficeCustomerAssignment[]
+  crmOpportunities              CrmOpportunity[]
+  crmFinanceSnapshots           CustomerFinanceSnapshot[]
+  crmActivities                 CrmActivity[]
+  orgTeamLinks                  OrgTeamCustomer[]
+  technicalOfficeRequests       TechnicalOfficeRequest[]
+  approvedCustomCables          ApprovedCustomCable[]
   technicalClarificationThreads TechnicalClarificationThread[]
 
   @@index([status])
@@ -2239,24 +2243,24 @@ model Customer {
 }
 
 model CustomerAddress {
-  id           String   @id @default(cuid())
-  customerId   String
-  customer     Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  code         String
-  name         String?
-  addressType  String   @default("OTHER")
-  line1        String
-  line2        String?
-  city         String?
-  stateRegion  String?
-  countryCode  String?
-  postalCode   String?
-  isDefault    Boolean  @default(false)
-  active       Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  createdBy    String?
-  updatedBy    String?
+  id          String   @id @default(cuid())
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  code        String
+  name        String?
+  addressType String   @default("OTHER")
+  line1       String
+  line2       String?
+  city        String?
+  stateRegion String?
+  countryCode String?
+  postalCode  String?
+  isDefault   Boolean  @default(false)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  createdBy   String?
+  updatedBy   String?
 
   @@unique([customerId, code])
   @@index([customerId, active])
@@ -2315,7 +2319,7 @@ model CustomerUser {
   assignedBy    String?
   updatedAt     DateTime                 @updatedAt
 
-  permissions   CustomerUserPermission[]
+  permissions CustomerUserPermission[]
 
   @@unique([customerId, userAccountId])
   @@index([userAccountId])
@@ -2413,36 +2417,36 @@ model CostingConfiguration {
   createdBy   String?
   updatedBy   String?
 
-  versions    CostingConfigurationVersion[]
+  versions CostingConfigurationVersion[]
 
   @@index([status])
 }
 
 model CostingConfigurationVersion {
-  id               String              @id @default(cuid())
-  configurationId  String
-  configuration    CostingConfiguration @relation(fields: [configurationId], references: [id], onDelete: Cascade)
-  versionNo        Int
-  status           CostingConfigStatus @default(DRAFT)
-  workflowStatus   CostingConfigStatus @default(DRAFT)
-  effectiveFrom    DateTime?
-  effectiveTo      DateTime?
-  isCurrent        Boolean             @default(false)
-  revision         Int                 @default(1)
-  changeNotes      String?
-  createdAt        DateTime            @default(now())
-  updatedAt        DateTime            @updatedAt
-  createdBy        String?
-  updatedBy        String?
-  approvedBy       String?
-  approvedAt       DateTime?
-  activatedAt      DateTime?
-  deactivatedAt    DateTime?
-  supersededById   String?
+  id              String               @id @default(cuid())
+  configurationId String
+  configuration   CostingConfiguration @relation(fields: [configurationId], references: [id], onDelete: Cascade)
+  versionNo       Int
+  status          CostingConfigStatus  @default(DRAFT)
+  workflowStatus  CostingConfigStatus  @default(DRAFT)
+  effectiveFrom   DateTime?
+  effectiveTo     DateTime?
+  isCurrent       Boolean              @default(false)
+  revision        Int                  @default(1)
+  changeNotes     String?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  createdBy       String?
+  updatedBy       String?
+  approvedBy      String?
+  approvedAt      DateTime?
+  activatedAt     DateTime?
+  deactivatedAt   DateTime?
+  supersededById  String?
 
-  formulas         CostingFormula[]
-  costingRuns      CostingRun[]
-  calculations     CostingCalculation[]
+  formulas     CostingFormula[]
+  costingRuns  CostingRun[]
+  calculations CostingCalculation[]
 
   @@unique([configurationId, versionNo])
   @@index([configurationId, isCurrent])
@@ -2489,34 +2493,34 @@ model CostingComponent {
   createdBy      String?
   updatedBy      String?
 
-  formulas       CostingFormula[]
+  formulas CostingFormula[]
 
   @@index([kind])
   @@index([status])
 }
 
 model CostingFormula {
-  id                     String                    @id @default(cuid())
+  id                     String                      @id @default(cuid())
   configurationVersionId String
   configurationVersion   CostingConfigurationVersion @relation(fields: [configurationVersionId], references: [id], onDelete: Cascade)
   componentId            String?
-  component              CostingComponent?         @relation(fields: [componentId], references: [id], onDelete: SetNull)
+  component              CostingComponent?           @relation(fields: [componentId], references: [id], onDelete: SetNull)
   code                   String
   name                   String
   description            String?
   outputVariableCode     String
   /// GLOBAL (default, previous behaviour) | FAMILY | CABLE
-  assignmentScope        String                    @default("GLOBAL")
+  assignmentScope        String                      @default("GLOBAL")
   assignmentValue        String?
-  assignmentPriority     Int                       @default(100)
-  status                 CostingConfigStatus       @default(DRAFT)
-  sortOrder              Int                       @default(0)
-  createdAt              DateTime                  @default(now())
-  updatedAt              DateTime                  @updatedAt
+  assignmentPriority     Int                         @default(100)
+  status                 CostingConfigStatus         @default(DRAFT)
+  sortOrder              Int                         @default(0)
+  createdAt              DateTime                    @default(now())
+  updatedAt              DateTime                    @updatedAt
   createdBy              String?
   updatedBy              String?
 
-  versions               CostingFormulaVersion[]
+  versions CostingFormulaVersion[]
 
   @@unique([configurationVersionId, code])
   @@index([configurationVersionId])
@@ -2526,25 +2530,25 @@ model CostingFormula {
 }
 
 model CostingFormulaVersion {
-  id             String              @id @default(cuid())
-  formulaId      String
-  formula        CostingFormula      @relation(fields: [formulaId], references: [id], onDelete: Cascade)
-  versionNo      Int
-  expression     String
-  status         CostingConfigStatus @default(DRAFT)
-  effectiveFrom  DateTime?
-  effectiveTo    DateTime?
-  changeNotes    String?
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
-  createdBy      String?
-  updatedBy      String?
-  approvedBy     String?
-  approvedAt     DateTime?
-  activatedAt    DateTime?
-  deactivatedAt  DateTime?
+  id            String              @id @default(cuid())
+  formulaId     String
+  formula       CostingFormula      @relation(fields: [formulaId], references: [id], onDelete: Cascade)
+  versionNo     Int
+  expression    String
+  status        CostingConfigStatus @default(DRAFT)
+  effectiveFrom DateTime?
+  effectiveTo   DateTime?
+  changeNotes   String?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  createdBy     String?
+  updatedBy     String?
+  approvedBy    String?
+  approvedAt    DateTime?
+  activatedAt   DateTime?
+  deactivatedAt DateTime?
 
-  dependencies   CostingFormulaDependency[]
+  dependencies CostingFormulaDependency[]
 
   @@unique([formulaId, versionNo])
   @@index([formulaId])
@@ -2552,12 +2556,12 @@ model CostingFormulaVersion {
 }
 
 model CostingFormulaDependency {
-  id               String                 @id @default(cuid())
+  id               String                @id @default(cuid())
   formulaVersionId String
-  formulaVersion   CostingFormulaVersion  @relation(fields: [formulaVersionId], references: [id], onDelete: Cascade)
+  formulaVersion   CostingFormulaVersion @relation(fields: [formulaVersionId], references: [id], onDelete: Cascade)
   variableCode     String
-  variable         CostingVariable?       @relation(fields: [variableCode], references: [code], onDelete: Restrict)
-  dependencyType   String                 @default("VARIABLE")
+  variable         CostingVariable?      @relation(fields: [variableCode], references: [code], onDelete: Restrict)
+  dependencyType   String                @default("VARIABLE")
 
   @@unique([formulaVersionId, variableCode])
   @@index([formulaVersionId])
@@ -2565,36 +2569,36 @@ model CostingFormulaDependency {
 }
 
 model CostingCalculation {
-  id                     String   @id @default(cuid())
-  calculationNumber      String   @unique
-  configurationVersionId String?
-  configurationVersion   CostingConfigurationVersion? @relation(fields: [configurationVersionId], references: [id], onDelete: SetNull)
-  inquiryId              String?
-  inquiryLineId          String?
-  materialNumber         String?
-  costingDate            DateTime
-  status                 String   @default("DRAFT")
-  inputSnapshot          Json?
-  referenceSnapshot      Json?
-  outputSnapshot         Json?
+  id                      String                       @id @default(cuid())
+  calculationNumber       String                       @unique
+  configurationVersionId  String?
+  configurationVersion    CostingConfigurationVersion? @relation(fields: [configurationVersionId], references: [id], onDelete: SetNull)
+  inquiryId               String?
+  inquiryLineId           String?
+  materialNumber          String?
+  costingDate             DateTime
+  status                  String                       @default("DRAFT")
+  inputSnapshot           Json?
+  referenceSnapshot       Json?
+  outputSnapshot          Json?
   /// V2 inquiry lineage (Task 05E) — immutable pins at calculation time.
   configurationSnapshotId String?
-  configurationSnapshot   V2ConfigurationSnapshot? @relation(fields: [configurationSnapshotId], references: [id], onDelete: Restrict)
+  configurationSnapshot   V2ConfigurationSnapshot?     @relation(fields: [configurationSnapshotId], references: [id], onDelete: Restrict)
   cuttingLengthPlanId     String?
-  cuttingLengthPlan       V2CuttingLengthPlan? @relation(fields: [cuttingLengthPlanId], references: [id], onDelete: Restrict)
+  cuttingLengthPlan       V2CuttingLengthPlan?         @relation(fields: [cuttingLengthPlanId], references: [id], onDelete: Restrict)
   drumPlanId              String?
-  drumPlan                V2DrumPlan? @relation(fields: [drumPlanId], references: [id], onDelete: Restrict)
+  drumPlan                V2DrumPlan?                  @relation(fields: [drumPlanId], references: [id], onDelete: Restrict)
   drumPlanVersionNo       Int?
   workflowChannel         String?
   /// Propagated from the CostingRun pin (05I-DF-D). Not resolved from currentResultId.
-  containerStudyResultId String?
-  containerStudyResult   ContainerStudyResult? @relation(fields: [containerStudyResultId], references: [id], onDelete: Restrict)
-  createdAt              DateTime @default(now())
-  createdBy              String?
+  containerStudyResultId  String?
+  containerStudyResult    ContainerStudyResult?        @relation(fields: [containerStudyResultId], references: [id], onDelete: Restrict)
+  createdAt               DateTime                     @default(now())
+  createdBy               String?
 
-  inquiryLines           CommercialInquiryLine[]
-  quotationLines         CommercialQuotationLine[]
-  snapshots              CostingCalculationSnapshot[]
+  inquiryLines   CommercialInquiryLine[]
+  quotationLines CommercialQuotationLine[]
+  snapshots      CostingCalculationSnapshot[]
 
   @@index([configurationVersionId])
   @@index([inquiryId])
@@ -2609,13 +2613,13 @@ model CostingCalculation {
 }
 
 model CostingCalculationSnapshot {
-  id             String             @id @default(cuid())
-  calculationId  String
-  calculation    CostingCalculation @relation(fields: [calculationId], references: [id], onDelete: Cascade)
-  snapshotType   String
-  payload        Json
-  formulaTrace   Json?
-  createdAt      DateTime           @default(now())
+  id            String             @id @default(cuid())
+  calculationId String
+  calculation   CostingCalculation @relation(fields: [calculationId], references: [id], onDelete: Cascade)
+  snapshotType  String
+  payload       Json
+  formulaTrace  Json?
+  createdAt     DateTime           @default(now())
 
   @@index([calculationId])
   @@index([snapshotType])
@@ -2653,7 +2657,7 @@ model CostingScrapRule {
   approvedAt      DateTime?
   activatedAt     DateTime?
 
-  parts           CostingScrapRulePart[]
+  parts CostingScrapRulePart[]
 
   @@index([scopeType, scopeValue])
   @@index([workflowStatus])
@@ -2695,28 +2699,60 @@ model CostingDocumentSequence {
 /// Platform number sequence registry. Costing SC/FM/FX remain backed by CostingDocumentSequence
 /// via the platform allocate wrapper — do not dual-increment those prefixes here.
 model NumberSequence {
-  id          String   @id @default(cuid())
-  code        String   @unique
-  name        String
-  prefix      String
+  id             String                   @id @default(cuid())
+  code           String                   @unique
+  name           String
+  prefix         String
   /// Format tokens: {PREFIX} {YYYY} {YY} {#####} (serial padded by # count)
-  format      String   @default("{PREFIX}{YY}-{#####}")
-  nextSerial  Int      @default(1)
-  active      Boolean  @default(true)
+  format         String                   @default("{PREFIX}{YY}-{#####}")
+  nextSerial     Int                      @default(1)
+  active         Boolean                  @default(true)
   /// GLOBAL | YEAR | MODULE
-  scopeType   String   @default("GLOBAL")
-  scopeValue  String?
-  moduleId    String?
-  description String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  createdBy   String?
-  updatedBy   String?
+  scopeType      String                   @default("GLOBAL")
+  scopeValue     String?
+  resetPolicy    String                   @default("NEVER")
+  periodTimeZone String                   @default("Africa/Cairo")
+  branchCode     String?
+  departmentCode String?
+  startingNumber Int                      @default(1)
+  moduleId       String?
+  description    String?
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+  createdBy      String?
+  updatedBy      String?
+  counters       NumberSequenceCounter[]
+  revisions      NumberSequenceRevision[]
 
   @@index([prefix])
   @@index([moduleId])
   @@index([active])
   @@index([scopeType, scopeValue])
+}
+
+model NumberSequenceCounter {
+  id           String         @id @default(cuid())
+  sequenceCode String
+  periodKey    String
+  nextSerial   Int            @default(1)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  sequence     NumberSequence @relation(fields: [sequenceCode], references: [code], onDelete: Cascade)
+
+  @@unique([sequenceCode, periodKey])
+  @@index([sequenceCode, periodKey])
+}
+
+model NumberSequenceRevision {
+  id           String         @id @default(cuid())
+  sequenceCode String
+  snapshot     Json
+  reason       String
+  changedById  String?
+  createdAt    DateTime       @default(now())
+  sequence     NumberSequence @relation(fields: [sequenceCode], references: [code], onDelete: Cascade)
+
+  @@index([sequenceCode, createdAt])
 }
 
 enum MetalCostMetal {
@@ -2745,18 +2781,18 @@ enum MetalCostComponentStatus {
 
 /// Governed currency master for costing (replaces hardcoded currency lists in UI/engine validation).
 model CostingCurrency {
-  id              String       @id @default(cuid())
-  code            String       @unique
-  name            String
-  symbol          String?
-  isBaseCurrency  Boolean      @default(false)
-  decimalPlaces   Int          @default(2)
-  status          RecordStatus @default(ACTIVE)
-  notes           String?
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
-  createdBy       String?
-  updatedBy       String?
+  id             String       @id @default(cuid())
+  code           String       @unique
+  name           String
+  symbol         String?
+  isBaseCurrency Boolean      @default(false)
+  decimalPlaces  Int          @default(2)
+  status         RecordStatus @default(ACTIVE)
+  notes          String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  createdBy      String?
+  updatedBy      String?
 
   metalCostComponents CostingMetalCostComponent[]
   shippingCostRates   ShippingCostRate[]
@@ -2767,23 +2803,23 @@ model CostingCurrency {
 
 /// Master-data only. Not consumed by costingEngine Direct RM Cost (Option B — LME/Base only).
 model CostingMetalCostComponent {
-  id              String                    @id @default(cuid())
-  metal           MetalCostMetal
-  componentType   MetalCostComponentType
-  value           Decimal
-  currencyCode    String
-  priceBasis      MetalCostPriceBasis
-  effectiveFrom   DateTime
-  effectiveTo     DateTime?
-  status          MetalCostComponentStatus  @default(DRAFT)
-  reference       String?
-  notes           String?
-  createdAt       DateTime                  @default(now())
-  updatedAt       DateTime                  @updatedAt
-  createdBy       String?
-  updatedBy       String?
+  id            String                   @id @default(cuid())
+  metal         MetalCostMetal
+  componentType MetalCostComponentType
+  value         Decimal
+  currencyCode  String
+  priceBasis    MetalCostPriceBasis
+  effectiveFrom DateTime
+  effectiveTo   DateTime?
+  status        MetalCostComponentStatus @default(DRAFT)
+  reference     String?
+  notes         String?
+  createdAt     DateTime                 @default(now())
+  updatedAt     DateTime                 @updatedAt
+  createdBy     String?
+  updatedBy     String?
 
-  currency        CostingCurrency           @relation(fields: [currencyCode], references: [code])
+  currency CostingCurrency @relation(fields: [currencyCode], references: [code])
 
   @@index([metal, componentType, status])
   @@index([effectiveFrom, effectiveTo])
@@ -2821,21 +2857,21 @@ model MarketMetalInstrument {
 
 /// One imported LME sheet. OCR/extract stays DRAFT until an admin approves. Publish is a separate step.
 model MarketMetalImportBatch {
-  id             String                 @id @default(cuid())
+  id             String                  @id @default(cuid())
   status         MarketMetalImportStatus @default(DRAFT)
   sourceFileName String?
   mimeType       String?
   image          Bytes?
   extractedJson  Json
-  quoteDate      DateTime?              @db.Date
-  confidence     String                 @default("LOW")
+  quoteDate      DateTime?               @db.Date
+  confidence     String                  @default("LOW")
   createdBy      String?
   approvedBy     String?
   approvedAt     DateTime?
   publishedBy    String?
   publishedAt    DateTime?
-  createdAt      DateTime               @default(now())
-  updatedAt      DateTime               @updatedAt
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
   rows           MarketMetalPrice[]
 
   @@index([status])
@@ -2844,21 +2880,21 @@ model MarketMetalImportBatch {
 
 /// Cash ask and 3-month ask are stored separately. Published rows are the only ones copied onto new inquiries.
 model MarketMetalPrice {
-  id             String                  @id @default(cuid())
-  instrumentId   String
-  instrument     MarketMetalInstrument   @relation(fields: [instrumentId], references: [id], onDelete: Restrict)
-  importBatchId  String
-  importBatch    MarketMetalImportBatch  @relation(fields: [importBatchId], references: [id], onDelete: Cascade)
-  quoteDate      DateTime                @db.Date
-  cashAsk        Decimal?
-  threeMonthAsk  Decimal?
-  suspended      Boolean                 @default(false)
-  blankCash      Boolean                 @default(false)
-  status         MarketMetalImportStatus @default(DRAFT)
-  isCurrent      Boolean                 @default(false)
-  publishedAt    DateTime?
-  createdAt      DateTime                @default(now())
-  updatedAt      DateTime                @updatedAt
+  id            String                  @id @default(cuid())
+  instrumentId  String
+  instrument    MarketMetalInstrument   @relation(fields: [instrumentId], references: [id], onDelete: Restrict)
+  importBatchId String
+  importBatch   MarketMetalImportBatch  @relation(fields: [importBatchId], references: [id], onDelete: Cascade)
+  quoteDate     DateTime                @db.Date
+  cashAsk       Decimal?
+  threeMonthAsk Decimal?
+  suspended     Boolean                 @default(false)
+  blankCash     Boolean                 @default(false)
+  status        MarketMetalImportStatus @default(DRAFT)
+  isCurrent     Boolean                 @default(false)
+  publishedAt   DateTime?
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
 
   @@index([instrumentId, status, quoteDate])
   @@index([importBatchId])
@@ -3153,44 +3189,44 @@ model CostingPackingRule {
 
 /// Admin-configurable field metadata (low-code). Does not replace mandatory domain fields.
 model PlatformFieldDefinition {
-  id               String              @id @default(cuid())
-  entityCode       PlatformEntityCode
-  fieldCode        String
-  label            String
-  description      String?
-  dataType         String
-  unit             String?
-  section          String?
+  id                 String              @id @default(cuid())
+  entityCode         PlatformEntityCode
+  fieldCode          String
+  label              String
+  description        String?
+  dataType           String
+  unit               String?
+  section            String?
   /// UI tab grouping (metadata only — does not alter relational storage)
-  tab              String?
-  required         Boolean             @default(false)
-  readOnly         Boolean             @default(false)
-  searchable       Boolean             @default(false)
-  filterable       Boolean             @default(false)
-  sortable         Boolean             @default(false)
-  exportable       Boolean             @default(true)
-  visible          Boolean             @default(true)
-  customerVisible  Boolean             @default(false)
-  displayOrder     Int                 @default(100)
-  defaultValue     String?
-  minValue         String?
-  maxValue         String?
-  precision        Int?
-  helpText         String?
-  validationRules  Json?
-  roleVisibility   Json?
+  tab                String?
+  required           Boolean             @default(false)
+  readOnly           Boolean             @default(false)
+  searchable         Boolean             @default(false)
+  filterable         Boolean             @default(false)
+  sortable           Boolean             @default(false)
+  exportable         Boolean             @default(true)
+  visible            Boolean             @default(true)
+  customerVisible    Boolean             @default(false)
+  displayOrder       Int                 @default(100)
+  defaultValue       String?
+  minValue           String?
+  maxValue           String?
+  precision          Int?
+  helpText           String?
+  validationRules    Json?
+  roleVisibility     Json?
   /// Field-level security policy (hideFromCustomer, requiredPermissionCodes, etc.)
-  fieldSecurity    Json?
-  lookupEntity     String?
+  fieldSecurity      Json?
+  lookupEntity       String?
   lookupDisplayField String?
-  status           RecordStatus        @default(ACTIVE)
-  workflowStatus   CostingConfigStatus @default(DRAFT)
-  effectiveFrom    DateTime?
-  effectiveTo      DateTime?
-  createdAt        DateTime            @default(now())
-  updatedAt        DateTime            @updatedAt
-  createdBy        String?
-  updatedBy        String?
+  status             RecordStatus        @default(ACTIVE)
+  workflowStatus     CostingConfigStatus @default(DRAFT)
+  effectiveFrom      DateTime?
+  effectiveTo        DateTime?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  createdBy          String?
+  updatedBy          String?
 
   @@unique([entityCode, fieldCode])
   @@index([entityCode])
@@ -3221,24 +3257,24 @@ model NotificationRule {
 
 /// Controlled report definition — executes via approved entity queries, never arbitrary SQL.
 model ReportDefinition {
-  id               String              @id @default(cuid())
-  code             String              @unique
-  name             String
-  description      String?
-  entityCode       String
-  fieldCodes       Json
-  filters          Json?
-  sortConfig       Json?
-  grouping         Json?
-  aggregations     Json?
-  roleVisibility   Json?
-  customerVisible  Boolean             @default(false)
-  status           RecordStatus        @default(ACTIVE)
-  workflowStatus   CostingConfigStatus @default(DRAFT)
-  createdAt        DateTime            @default(now())
-  updatedAt        DateTime            @updatedAt
-  createdBy        String?
-  updatedBy        String?
+  id              String              @id @default(cuid())
+  code            String              @unique
+  name            String
+  description     String?
+  entityCode      String
+  fieldCodes      Json
+  filters         Json?
+  sortConfig      Json?
+  grouping        Json?
+  aggregations    Json?
+  roleVisibility  Json?
+  customerVisible Boolean             @default(false)
+  status          RecordStatus        @default(ACTIVE)
+  workflowStatus  CostingConfigStatus @default(DRAFT)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  createdBy       String?
+  updatedBy       String?
 
   @@index([entityCode])
   @@index([status])
@@ -3342,8 +3378,8 @@ model WorkflowInstance {
   createdAt        DateTime               @default(now())
   updatedAt        DateTime               @updatedAt
 
-  tasks  WorkflowTask[]
-  events WorkflowEvent[]
+  tasks        WorkflowTask[]
+  events       WorkflowEvent[]
   stageTimings WorkflowStageTiming[]
 
   @@index([entityType, entityId])
@@ -3385,9 +3421,9 @@ model WorkflowAssignment {
 }
 
 model WorkflowEvent {
-  id           String             @id @default(cuid())
+  id           String            @id @default(cuid())
   instanceId   String
-  instance     WorkflowInstance   @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+  instance     WorkflowInstance  @relation(fields: [instanceId], references: [id], onDelete: Cascade)
   eventType    WorkflowEventType
   fromStepCode String?
   toStepCode   String?
@@ -3395,7 +3431,7 @@ model WorkflowEvent {
   actorId      String?
   actorName    String?
   payloadJson  Json?
-  createdAt    DateTime           @default(now())
+  createdAt    DateTime          @default(now())
 
   @@index([instanceId])
   @@index([createdAt])
@@ -3403,16 +3439,16 @@ model WorkflowEvent {
 
 /// Server-side per-stage timing for STANDARD_WORKFLOW (not frontend-only).
 model WorkflowStageTiming {
-  id               String           @id @default(cuid())
-  instanceId       String
-  instance         WorkflowInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
-  stepCode         String
-  startedAt        DateTime
-  completedAt      DateTime?
-  durationSeconds  Int?
-  owner            String?
-  createdAt        DateTime         @default(now())
-  updatedAt        DateTime         @updatedAt
+  id              String           @id @default(cuid())
+  instanceId      String
+  instance        WorkflowInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+  stepCode        String
+  startedAt       DateTime
+  completedAt     DateTime?
+  durationSeconds Int?
+  owner           String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
 
   @@index([instanceId])
   @@index([instanceId, stepCode])
@@ -3427,32 +3463,32 @@ enum EmailOutboxStatus {
 
 /// Durable email queue. SMTP failure never rolls back the business transaction.
 model EmailOutbox {
-  id                  String            @id @default(cuid())
-  toAddress           String
-  subject             String
-  bodyText            String
-  eventCode           String
-  entityType          String?
-  entityId            String?
-  status              EmailOutboxStatus @default(QUEUED)
-  attempts            Int               @default(0)
-  lastError           String?
-  providerConfigured  Boolean           @default(false)
-  sentAt              DateTime?
+  id                 String            @id @default(cuid())
+  toAddress          String
+  subject            String
+  bodyText           String
+  eventCode          String
+  entityType         String?
+  entityId           String?
+  status             EmailOutboxStatus @default(QUEUED)
+  attempts           Int               @default(0)
+  lastError          String?
+  providerConfigured Boolean           @default(false)
+  sentAt             DateTime?
   /// HTML alternative of the body (plain text stays in bodyText).
-  bodyHtml            String?
+  bodyHtml           String?
   /// Next delivery attempt (retry back-off); null = due now.
-  nextAttemptAt       DateTime?
+  nextAttemptAt      DateTime?
   /// Outlook bridge lease: a mail handed to the bridge is not handed out again until this passes.
-  leaseUntil          DateTime?
+  leaseUntil         DateTime?
   /// Original recipient when test mode redirected the mail.
-  intendedAddress     String?
+  intendedAddress    String?
   /// Transport that delivered (or last tried) the mail: smtp | outlook.
-  transport           String?
+  transport          String?
   /// File attachments: [{ filename, contentType, contentBase64 }].
-  attachments         Json?
-  createdAt           DateTime          @default(now())
-  updatedAt           DateTime          @updatedAt
+  attachments        Json?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
 
   @@index([status])
   @@index([status, nextAttemptAt])
@@ -3462,19 +3498,19 @@ model EmailOutbox {
 
 /// In-app notification for the existing header bell.
 model UserNotification {
-  id              String       @id @default(cuid())
-  userAccountId   String?
-  userAccount     UserAccount? @relation(fields: [userAccountId], references: [id], onDelete: Cascade)
-  roleCode        String?
-  title           String
-  message         String
-  eventCode       String
-  entityType      String?
-  entityId        String?
+  id            String       @id @default(cuid())
+  userAccountId String?
+  userAccount   UserAccount? @relation(fields: [userAccountId], references: [id], onDelete: Cascade)
+  roleCode      String?
+  title         String
+  message       String
+  eventCode     String
+  entityType    String?
+  entityId      String?
   /// In-app deep link opened when the notification is clicked (null = legacy fallback navigation by entityType).
-  link            String?
-  readAt          DateTime?
-  createdAt       DateTime     @default(now())
+  link          String?
+  readAt        DateTime?
+  createdAt     DateTime     @default(now())
 
   @@index([userAccountId, readAt])
   @@index([roleCode])
@@ -3571,7 +3607,7 @@ model DestinationPort {
   createdBy   String?
   updatedBy   String?
 
-  shippingCostRates ShippingCostRate[]
+  shippingCostRates            ShippingCostRate[]
   customerDeliveryCombinations CustomerDeliveryCombination[]
 
   @@index([active])
@@ -3580,22 +3616,22 @@ model DestinationPort {
 
 /// B4-B — platform Incoterm master. Canonical identity is `code` (UPPER+trim).
 model Incoterm {
-  id          String   @id @default(cuid())
-  code        String   @unique
-  name        String
-  description String?
-  active      Boolean  @default(true)
+  id               String   @id @default(cuid())
+  code             String   @unique
+  name             String
+  description      String?
+  active           Boolean  @default(true)
   /// CostSheet estimate: true = insurance is added on the selling value for this incoterm; null = unknown (treated as charged).
   insuranceCharged Boolean?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  createdBy   String?
-  updatedBy   String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  createdBy        String?
+  updatedBy        String?
 
-  shippingCostRates ShippingCostRate[]
+  shippingCostRates            ShippingCostRate[]
   customerDeliveryCombinations CustomerDeliveryCombination[]
-  customerShippingCostRates CustomerShippingCostRate[]
-  shippingCostSnapshots ShippingCostTransactionSnapshot[]
+  customerShippingCostRates    CustomerShippingCostRate[]
+  shippingCostSnapshots        ShippingCostTransactionSnapshot[]
 
   @@index([active])
 }
@@ -3628,24 +3664,24 @@ model CustomerDeliveryCombination {
 /// B4-B — governed customer-shipment rate. Grain = dest + incoterm + container type + covering date.
 /// Amount/currency/grain/effectiveFrom are immutable after create. Do not reuse CostingLogisticsRule.
 model ShippingCostRate {
-  id                   String   @id @default(cuid())
-  destinationPortCode  String
-  destinationPort      DestinationPort @relation(fields: [destinationPortCode], references: [code], onDelete: Restrict)
-  incotermCode         String
-  incoterm             Incoterm        @relation(fields: [incotermCode], references: [code], onDelete: Restrict)
-  containerTypeCode    String
-  containerType        ContainerType   @relation(fields: [containerTypeCode], references: [code], onDelete: Restrict)
-  rateAmount           Decimal
-  currencyCode         String
-  currency             CostingCurrency @relation(fields: [currencyCode], references: [code], onDelete: Restrict)
-  effectiveFrom        DateTime @db.Date
-  effectiveTo          DateTime? @db.Date
-  active               Boolean  @default(true)
-  notes                String?
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
-  createdBy            String?
-  updatedBy            String?
+  id                  String          @id @default(cuid())
+  destinationPortCode String
+  destinationPort     DestinationPort @relation(fields: [destinationPortCode], references: [code], onDelete: Restrict)
+  incotermCode        String
+  incoterm            Incoterm        @relation(fields: [incotermCode], references: [code], onDelete: Restrict)
+  containerTypeCode   String
+  containerType       ContainerType   @relation(fields: [containerTypeCode], references: [code], onDelete: Restrict)
+  rateAmount          Decimal
+  currencyCode        String
+  currency            CostingCurrency @relation(fields: [currencyCode], references: [code], onDelete: Restrict)
+  effectiveFrom       DateTime        @db.Date
+  effectiveTo         DateTime?       @db.Date
+  active              Boolean         @default(true)
+  notes               String?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+  createdBy           String?
+  updatedBy           String?
 
   snapshotLines ShipmentCostSnapshotLine[]
 
@@ -3698,27 +3734,27 @@ model CustomerShippingCostRate {
 /// Does not write CostingRun or CommercialPricingSnapshot and does not reprice the offer.
 /// Hook: quotation issue copies an already applied amount into commercialOfferSnapshot.shippingCostSnapshot.
 model ShippingCostTransactionSnapshot {
-  id                     String    @id @default(cuid())
+  id                     String                    @id @default(cuid())
   resolutionCode         String
   customerId             String?
-  customer               Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  customer               Customer?                 @relation(fields: [customerId], references: [id], onDelete: Restrict)
   deliveryPoint          String?
   incotermId             String?
-  incoterm               Incoterm? @relation(fields: [incotermId], references: [id], onDelete: Restrict)
+  incoterm               Incoterm?                 @relation(fields: [incotermId], references: [id], onDelete: Restrict)
   containerType          String?
   shippingCostRateId     String?
   shippingCostRate       CustomerShippingCostRate? @relation(fields: [shippingCostRateId], references: [id], onDelete: Restrict)
   shippingRateVersion    Int?
-  amount                 Decimal?  @db.Decimal(18, 2)
+  amount                 Decimal?                  @db.Decimal(18, 2)
   currency               String?
-  appliedAt              DateTime  @default(now())
-  blocksPacking          Boolean   @default(false)
-  containerStudyResultId String?   @unique
-  containerStudyResult   ContainerStudyResult? @relation(fields: [containerStudyResultId], references: [id], onDelete: Cascade)
-  quotationId            String?   @unique
-  quotation              CommercialQuotation? @relation(fields: [quotationId], references: [id], onDelete: Cascade)
-  createdAt              DateTime  @default(now())
-  updatedAt              DateTime  @updatedAt
+  appliedAt              DateTime                  @default(now())
+  blocksPacking          Boolean                   @default(false)
+  containerStudyResultId String?                   @unique
+  containerStudyResult   ContainerStudyResult?     @relation(fields: [containerStudyResultId], references: [id], onDelete: Cascade)
+  quotationId            String?                   @unique
+  quotation              CommercialQuotation?      @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  createdAt              DateTime                  @default(now())
+  updatedAt              DateTime                  @updatedAt
 
   @@index([customerId])
   @@index([incotermId])
@@ -3727,9 +3763,9 @@ model ShippingCostTransactionSnapshot {
 }
 
 model ContainerTypeVersion {
-  id                String                     @id @default(cuid())
+  id                String                      @id @default(cuid())
   containerTypeId   String
-  containerType     ContainerType                @relation(fields: [containerTypeId], references: [id], onDelete: Restrict)
+  containerType     ContainerType               @relation(fields: [containerTypeId], references: [id], onDelete: Restrict)
   versionNo         Int
   parityLabel       String
   usableLengthMm    Decimal?
@@ -3754,13 +3790,13 @@ model ContainerTypeVersion {
 }
 
 model AlgorithmVersionRegistry {
-  id                   String                         @id @default(cuid())
-  code                 String                         @unique
+  id                   String                        @id @default(cuid())
+  code                 String                        @unique
   name                 String
-  implementationStatus AlgorithmImplementationStatus    @default(NOT_IMPLEMENTED)
+  implementationStatus AlgorithmImplementationStatus @default(NOT_IMPLEMENTED)
   notes                String?
-  createdAt            DateTime                       @default(now())
-  updatedAt            DateTime                       @updatedAt
+  createdAt            DateTime                      @default(now())
+  updatedAt            DateTime                      @updatedAt
 
   configurations AlgorithmConfiguration[]
 
@@ -3768,18 +3804,18 @@ model AlgorithmVersionRegistry {
 }
 
 model AlgorithmConfiguration {
-  id                   String                 @id @default(cuid())
-  configurationVersion String                 @unique
+  id                   String                   @id @default(cuid())
+  configurationVersion String                   @unique
   algorithmVersionId   String
   algorithmVersion     AlgorithmVersionRegistry @relation(fields: [algorithmVersionId], references: [id], onDelete: Restrict)
-  status               AlgorithmConfigStatus @default(DRAFT)
+  status               AlgorithmConfigStatus    @default(DRAFT)
   effectiveFrom        DateTime?
   effectiveTo          DateTime?
   activatedAt          DateTime?
   activatedBy          String?
   notes                String?
-  createdAt            DateTime               @default(now())
-  updatedAt            DateTime             @updatedAt
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @updatedAt
   createdBy            String?
 
   parameters AlgorithmConfigurationParameter[]
@@ -3790,30 +3826,30 @@ model AlgorithmConfiguration {
 }
 
 model AlgorithmConfigurationParameter {
-  id                 String                       @id @default(cuid())
-  configurationId    String
-  configuration      AlgorithmConfiguration          @relation(fields: [configurationId], references: [id], onDelete: Cascade)
-  name               String
-  value              String
-  numericValue       Decimal?
-  unit               String?
-  scope              String
-  ruleStatus         AlgorithmParameterRuleStatus  @default(ENABLED)
-  notes              String?
+  id              String                       @id @default(cuid())
+  configurationId String
+  configuration   AlgorithmConfiguration       @relation(fields: [configurationId], references: [id], onDelete: Cascade)
+  name            String
+  value           String
+  numericValue    Decimal?
+  unit            String?
+  scope           String
+  ruleStatus      AlgorithmParameterRuleStatus @default(ENABLED)
+  notes           String?
 
   @@unique([configurationId, name])
   @@index([name])
 }
 
 model DrumPackingProfile {
-  id           String       @id @default(cuid())
+  id           String      @id @default(cuid())
   drumMasterId String?
-  drumMaster   DrumMaster?  @relation(fields: [drumMasterId], references: [id], onDelete: Restrict)
+  drumMaster   DrumMaster? @relation(fields: [drumMasterId], references: [id], onDelete: Restrict)
   drumCode     String
   description  String?
-  active       Boolean      @default(true)
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
+  active       Boolean     @default(true)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
 
   versions DrumPackingProfileVersion[]
 
@@ -3823,20 +3859,20 @@ model DrumPackingProfile {
 }
 
 model DrumPackingProfileVersion {
-  id              String                     @id @default(cuid())
-  profileId       String
-  profile         DrumPackingProfile         @relation(fields: [profileId], references: [id], onDelete: Restrict)
-  versionNo       Int
-  packedLengthMm  Decimal?
-  packedWidthMm   Decimal?
-  packedHeightMm  Decimal?
-  status          ContainerMasterRecordStatus @default(ACTIVE)
-  isCurrent       Boolean                     @default(true)
-  effectiveFrom   DateTime                    @default(now())
-  effectiveTo     DateTime?
-  createdAt       DateTime                    @default(now())
-  updatedAt         DateTime                   @updatedAt
-  createdBy       String?
+  id             String                      @id @default(cuid())
+  profileId      String
+  profile        DrumPackingProfile          @relation(fields: [profileId], references: [id], onDelete: Restrict)
+  versionNo      Int
+  packedLengthMm Decimal?
+  packedWidthMm  Decimal?
+  packedHeightMm Decimal?
+  status         ContainerMasterRecordStatus @default(ACTIVE)
+  isCurrent      Boolean                     @default(true)
+  effectiveFrom  DateTime                    @default(now())
+  effectiveTo    DateTime?
+  createdAt      DateTime                    @default(now())
+  updatedAt      DateTime                    @updatedAt
+  createdBy      String?
 
   snapshotDrums ContainerStudyInputDrum[]
 
@@ -3852,7 +3888,7 @@ model ContainerShipmentGroup {
   inquiryLineId               String?
   inquiryLine                 CommercialInquiryLine? @relation(fields: [inquiryLineId], references: [id], onDelete: Restrict)
   groupCode                   String
-  deliveryAllocationMode      DeliveryAllocationMode  @default(ENTIRE_INQUIRY)
+  deliveryAllocationMode      DeliveryAllocationMode @default(ENTIRE_INQUIRY)
   destinationKey              String?
   destinationPortCode         String?
   incotermCode                String?
@@ -3860,13 +3896,13 @@ model ContainerShipmentGroup {
   status                      ShipmentGroupStatus    @default(ACTIVE)
   versionNo                   Int                    @default(1)
   notes                       String?
-  createdAt                   DateTime                @default(now())
-  updatedAt                   DateTime                @updatedAt
+  createdAt                   DateTime               @default(now())
+  updatedAt                   DateTime               @updatedAt
   createdBy                   String?
 
-  studies               ContainerStudy[]
-  memberLines           ContainerShipmentGroupLine[]
-  shipmentCostSnapshots ShipmentCostSnapshot[]
+  studies                     ContainerStudy[]
+  memberLines                 ContainerShipmentGroupLine[]
+  shipmentCostSnapshots       ShipmentCostSnapshot[]
   financialOfferShipmentLines FinancialOfferShipmentLine[]
   serviceCases                CustomerServiceCase[]
 
@@ -3890,31 +3926,31 @@ model ContainerShipmentGroupLine {
 }
 
 model ContainerStudy {
-  id                      String                 @id @default(cuid())
-  studyNumber              String
-  versionNo               Int                    @default(1)
-  inquiryId               String
-  inquiry                 CommercialInquiry      @relation(fields: [inquiryId], references: [id], onDelete: Restrict)
-  shipmentGroupId         String
-  shipmentGroup           ContainerShipmentGroup @relation(fields: [shipmentGroupId], references: [id], onDelete: Restrict)
-  customerId              String
+  id                     String                       @id @default(cuid())
+  studyNumber            String
+  versionNo              Int                          @default(1)
+  inquiryId              String
+  inquiry                CommercialInquiry            @relation(fields: [inquiryId], references: [id], onDelete: Restrict)
+  shipmentGroupId        String
+  shipmentGroup          ContainerShipmentGroup       @relation(fields: [shipmentGroupId], references: [id], onDelete: Restrict)
+  customerId             String
   customerMasterId       String?
-  customerMaster          Customer?               @relation(fields: [customerMasterId], references: [id], onDelete: Restrict)
-  status                  ContainerStudyStatus  @default(DRAFT)
-  stuffingMethod          ContainerStuffingMethod
-  region                  ContainerStudyRegion
+  customerMaster         Customer?                    @relation(fields: [customerMasterId], references: [id], onDelete: Restrict)
+  status                 ContainerStudyStatus         @default(DRAFT)
+  stuffingMethod         ContainerStuffingMethod
+  region                 ContainerStudyRegion
   deliveryAllocationMode DeliveryAllocationMode
-  currentSnapshotId      String?                 @unique
-  currentSnapshot         ContainerStudyInputSnapshot? @relation("StudyCurrentSnapshot", fields: [currentSnapshotId], references: [id], onDelete: Restrict)
-  currentResultId         String?                 @unique
-  currentResult           ContainerStudyResult?  @relation("StudyCurrentResult", fields: [currentResultId], references: [id], onDelete: Restrict)
+  currentSnapshotId      String?                      @unique
+  currentSnapshot        ContainerStudyInputSnapshot? @relation("StudyCurrentSnapshot", fields: [currentSnapshotId], references: [id], onDelete: Restrict)
+  currentResultId        String?                      @unique
+  currentResult          ContainerStudyResult?        @relation("StudyCurrentResult", fields: [currentResultId], references: [id], onDelete: Restrict)
   supersedesStudyId      String?
-  createdBy               String?
-  createdAt               DateTime               @default(now())
-  updatedAt               DateTime               @updatedAt
+  createdBy              String?
+  createdAt              DateTime                     @default(now())
+  updatedAt              DateTime                     @updatedAt
 
   snapshots             ContainerStudyInputSnapshot[] @relation("StudySnapshots")
-  results               ContainerStudyResult[]          @relation("StudyResults")
+  results               ContainerStudyResult[]        @relation("StudyResults")
   shipmentCostSnapshots ShipmentCostSnapshot[]
 
   @@unique([studyNumber, versionNo])
@@ -3927,31 +3963,31 @@ model ContainerStudy {
 }
 
 model ContainerStudyInputSnapshot {
-  id                       String                 @id @default(cuid())
-  snapshotId               String                 @unique
-  studyId                  String
-  study                    ContainerStudy        @relation("StudySnapshots", fields: [studyId], references: [id], onDelete: Restrict)
-  stuffingMethod           ContainerStuffingMethod
-  region                   ContainerStudyRegion
-  deliveryAllocationMode  DeliveryAllocationMode
-  algorithmVersionCode     String
-  configurationId          String
-  configuration            AlgorithmConfiguration @relation(fields: [configurationId], references: [id], onDelete: Restrict)
-  configurationVersion     String
-  containerMasterPinJson   Json
-  packingProfilePinJson   Json
+  id                        String                  @id @default(cuid())
+  snapshotId                String                  @unique
+  studyId                   String
+  study                     ContainerStudy          @relation("StudySnapshots", fields: [studyId], references: [id], onDelete: Restrict)
+  stuffingMethod            ContainerStuffingMethod
+  region                    ContainerStudyRegion
+  deliveryAllocationMode    DeliveryAllocationMode
+  algorithmVersionCode      String
+  configurationId           String
+  configuration             AlgorithmConfiguration  @relation(fields: [configurationId], references: [id], onDelete: Restrict)
+  configurationVersion      String
+  containerMasterPinJson    Json
+  packingProfilePinJson     Json
   algorithmParameterPinJson Json
-  lineageProvenanceJson    Json?
-  payloadUsedKg            Decimal?
-  containerWidthUsedMm     Decimal?
-  capturedAt               DateTime               @default(now())
-  capturedBy               String?
-  createdAt                DateTime               @default(now())
+  lineageProvenanceJson     Json?
+  payloadUsedKg             Decimal?
+  containerWidthUsedMm      Decimal?
+  capturedAt                DateTime                @default(now())
+  capturedBy                String?
+  createdAt                 DateTime                @default(now())
 
-  drums          ContainerStudyInputDrum[]
-  containerPins  ContainerStudyInputSnapshotContainerPin[]
-  currentFor     ContainerStudy?            @relation("StudyCurrentSnapshot")
-  results        ContainerStudyResult[]
+  drums         ContainerStudyInputDrum[]
+  containerPins ContainerStudyInputSnapshotContainerPin[]
+  currentFor    ContainerStudy?                           @relation("StudyCurrentSnapshot")
+  results       ContainerStudyResult[]
 
   @@index([studyId])
   @@index([configurationId])
@@ -3961,9 +3997,9 @@ model ContainerStudyInputSnapshot {
 model ContainerStudyInputSnapshotContainerPin {
   id                     String                      @id @default(cuid())
   snapshotId             String
-  snapshot               ContainerStudyInputSnapshot   @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  snapshot               ContainerStudyInputSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
   containerTypeVersionId String
-  containerTypeVersion   ContainerTypeVersion           @relation(fields: [containerTypeVersionId], references: [id], onDelete: Restrict)
+  containerTypeVersion   ContainerTypeVersion        @relation(fields: [containerTypeVersionId], references: [id], onDelete: Restrict)
   code                   String
   parityLabel            String
   usableLengthMm         Decimal?
@@ -3976,19 +4012,19 @@ model ContainerStudyInputSnapshotContainerPin {
 }
 
 model ContainerStudyInputDrum {
-  id                       String                      @id @default(cuid())
-  snapshotId               String
-  snapshot                 ContainerStudyInputSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
-  sourceLineId             String
-  quantity                 Int
-  drumCode                 String?
-  drumMasterId             String?
+  id                      String                      @id @default(cuid())
+  snapshotId              String
+  snapshot                ContainerStudyInputSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  sourceLineId            String
+  quantity                Int
+  drumCode                String?
+  drumMasterId            String?
   packingProfileVersionId String?
-  packingProfileVersion    DrumPackingProfileVersion?  @relation(fields: [packingProfileVersionId], references: [id], onDelete: Restrict)
-  packedLengthMm           Decimal?
-  packedWidthMm            Decimal?
-  packedHeightMm           Decimal?
-  grossWeightKg            Decimal?
+  packingProfileVersion   DrumPackingProfileVersion?  @relation(fields: [packingProfileVersionId], references: [id], onDelete: Restrict)
+  packedLengthMm          Decimal?
+  packedWidthMm           Decimal?
+  packedHeightMm          Decimal?
+  grossWeightKg           Decimal?
 
   @@unique([snapshotId, sourceLineId])
   @@index([snapshotId])
@@ -3997,32 +4033,32 @@ model ContainerStudyInputDrum {
 }
 
 model ContainerStudyResult {
-  id                   String                      @id @default(cuid())
-  resultId             String                      @unique
-  studyId              String
-  study                ContainerStudy             @relation("StudyResults", fields: [studyId], references: [id], onDelete: Restrict)
-  studyVersionNo       Int
-  inputSnapshotId      String
-  inputSnapshot        ContainerStudyInputSnapshot @relation(fields: [inputSnapshotId], references: [id], onDelete: Restrict)
-  algorithmVersionCode String
-  configurationVersion String
+  id                     String                      @id @default(cuid())
+  resultId               String                      @unique
+  studyId                String
+  study                  ContainerStudy              @relation("StudyResults", fields: [studyId], references: [id], onDelete: Restrict)
+  studyVersionNo         Int
+  inputSnapshotId        String
+  inputSnapshot          ContainerStudyInputSnapshot @relation(fields: [inputSnapshotId], references: [id], onDelete: Restrict)
+  algorithmVersionCode   String
+  configurationVersion   String
   containerMasterPinJson Json
-  packingProfilePinJson Json
-  summaryJson          Json?
-  warningsJson         Json?
-  errorsJson           Json?
-  calculatedAt         DateTime                    @default(now())
-  createdAt            DateTime                    @default(now())
+  packingProfilePinJson  Json
+  summaryJson            Json?
+  warningsJson           Json?
+  errorsJson             Json?
+  calculatedAt           DateTime                    @default(now())
+  createdAt              DateTime                    @default(now())
 
-  containers            ContainerStudyResultContainer[]
-  allocations           ContainerStudyResultAllocation[]
-  unallocated           ContainerStudyResultUnallocated[]
-  currentFor            ContainerStudy?                   @relation("StudyCurrentResult")
-  shipmentCostSnapshot  ShipmentCostSnapshot?
+  containers               ContainerStudyResultContainer[]
+  allocations              ContainerStudyResultAllocation[]
+  unallocated              ContainerStudyResultUnallocated[]
+  currentFor               ContainerStudy?                   @relation("StudyCurrentResult")
+  shipmentCostSnapshot     ShipmentCostSnapshot?
   /// Financial shipping application. Not part of the physical packing result.
   customerShippingSnapshot ShippingCostTransactionSnapshot?
-  costingRuns           CostingRun[]
-  costingCalculations   CostingCalculation[]
+  costingRuns              CostingRun[]
+  costingCalculations      CostingCalculation[]
 
   @@index([studyId])
   @@index([inputSnapshotId])
@@ -4030,21 +4066,21 @@ model ContainerStudyResult {
 }
 
 model ContainerStudyResultContainer {
-  id                  String               @id @default(cuid())
-  resultId            String
-  result              ContainerStudyResult @relation(fields: [resultId], references: [id], onDelete: Cascade)
-  containerIndex      Int
-  typeCode            String?
-  parityLabel         String?
-  usableLengthMm      Decimal?
-  loadedWeightKg      Decimal?
-  remainingWeightKg  Decimal?
-  remainingLengthMm  Decimal?
+  id                   String               @id @default(cuid())
+  resultId             String
+  result               ContainerStudyResult @relation(fields: [resultId], references: [id], onDelete: Cascade)
+  containerIndex       Int
+  typeCode             String?
+  parityLabel          String?
+  usableLengthMm       Decimal?
+  loadedWeightKg       Decimal?
+  remainingWeightKg    Decimal?
+  remainingLengthMm    Decimal?
   utilizationWeightPct Decimal?
   utilizationLengthPct Decimal?
-  utilizationWidthPct Decimal?
-  drumCountQ3         Int                   @default(0)
-  secondLayerEnabled  Boolean               @default(false)
+  utilizationWidthPct  Decimal?
+  drumCountQ3          Int                  @default(0)
+  secondLayerEnabled   Boolean              @default(false)
 
   allocations ContainerStudyResultAllocation[]
 
@@ -4053,16 +4089,16 @@ model ContainerStudyResultContainer {
 }
 
 model ContainerStudyResultAllocation {
-  id               String                         @id @default(cuid())
-  resultId         String
-  result           ContainerStudyResult           @relation(fields: [resultId], references: [id], onDelete: Cascade)
-  containerId      String
-  container        ContainerStudyResultContainer  @relation(fields: [containerId], references: [id], onDelete: Cascade)
-  physicalDrumKey  String
-  sourceLineId     String
-  instanceIndex    Int
-  allocationKind   String                           @default("PHYSICAL")
-  acceptReason     String?
+  id              String                        @id @default(cuid())
+  resultId        String
+  result          ContainerStudyResult          @relation(fields: [resultId], references: [id], onDelete: Cascade)
+  containerId     String
+  container       ContainerStudyResultContainer @relation(fields: [containerId], references: [id], onDelete: Cascade)
+  physicalDrumKey String
+  sourceLineId    String
+  instanceIndex   Int
+  allocationKind  String                        @default("PHYSICAL")
+  acceptReason    String?
 
   @@unique([resultId, physicalDrumKey])
   @@index([resultId])
@@ -4090,24 +4126,24 @@ model ContainerStudyResultUnallocated {
 /// B4-C — immutable customer-shipment proof for one CONFIRMED ContainerStudyResult.
 /// No status machine. Dest/incoterm are copied codes, not FKs to DestinationPort/Incoterm.
 model ShipmentCostSnapshot {
-  id                     String   @id @default(cuid())
+  id                     String                 @id @default(cuid())
   inquiryId              String
   inquiry                CommercialInquiry      @relation(fields: [inquiryId], references: [id], onDelete: Restrict)
   shipmentGroupId        String
   shipmentGroup          ContainerShipmentGroup @relation(fields: [shipmentGroupId], references: [id], onDelete: Restrict)
   containerStudyId       String
   containerStudy         ContainerStudy         @relation(fields: [containerStudyId], references: [id], onDelete: Restrict)
-  containerStudyResultId String   @unique
+  containerStudyResultId String                 @unique
   containerStudyResult   ContainerStudyResult   @relation(fields: [containerStudyResultId], references: [id], onDelete: Restrict)
   destinationPortCode    String
   incotermCode           String
-  rateAsOfDate           DateTime @db.Date
+  rateAsOfDate           DateTime               @db.Date
   totalAmount            Decimal
   currencyCode           String
   createdBy              String?
-  createdAt              DateTime @default(now())
+  createdAt              DateTime               @default(now())
 
-  lines ShipmentCostSnapshotLine[]
+  lines                       ShipmentCostSnapshotLine[]
   financialOfferShipmentLines FinancialOfferShipmentLine[]
 
   @@index([inquiryId])
@@ -4140,17 +4176,17 @@ model ShipmentCostSnapshotLine {
 /// One current row per inquiry is enforced by SQL partial unique index (D4-D-3), not Prisma @@unique.
 /// No status machine. No CostingRun FK. No FX. Does not write CommercialQuotation.commercialOfferSnapshot.
 model FinancialOfferSnapshot {
-  id                          String   @id @default(cuid())
+  id                          String                   @id @default(cuid())
   inquiryId                   String
-  inquiry                     CommercialInquiry @relation(fields: [inquiryId], references: [id], onDelete: Restrict)
+  inquiry                     CommercialInquiry        @relation(fields: [inquiryId], references: [id], onDelete: Restrict)
   versionNo                   Int
-  isCurrent                   Boolean  @default(true)
+  isCurrent                   Boolean                  @default(true)
   supersedesOfferId           String?
   supersedesOffer             FinancialOfferSnapshot?  @relation("FinancialOfferLineage", fields: [supersedesOfferId], references: [id], onDelete: Restrict)
   successors                  FinancialOfferSnapshot[] @relation("FinancialOfferLineage")
   /// D4-D-1 provenance: DRAFT quotation that hosted the consumed pricing snapshots. Not a financial SoT.
   hostQuotationId             String
-  hostQuotation               CommercialQuotation @relation(fields: [hostQuotationId], references: [id], onDelete: Restrict)
+  hostQuotation               CommercialQuotation      @relation(fields: [hostQuotationId], references: [id], onDelete: Restrict)
   currencyCode                String
   productsTotal               Decimal
   shipmentTotal               Decimal
@@ -4160,7 +4196,7 @@ model FinancialOfferSnapshot {
   pricingSnapshotIdsJson      Json
   shipmentCostSnapshotIdsJson Json
   createdBy                   String?
-  createdAt                   DateTime @default(now())
+  createdAt                   DateTime                 @default(now())
 
   productLines  FinancialOfferProductLine[]
   shipmentLines FinancialOfferShipmentLine[]
@@ -4172,11 +4208,11 @@ model FinancialOfferSnapshot {
 }
 
 model FinancialOfferProductLine {
-  id                          String @id @default(cuid())
+  id                          String                    @id @default(cuid())
   snapshotId                  String
-  snapshot                    FinancialOfferSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  snapshot                    FinancialOfferSnapshot    @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
   inquiryLineId               String
-  inquiryLine                 CommercialInquiryLine @relation(fields: [inquiryLineId], references: [id], onDelete: Restrict)
+  inquiryLine                 CommercialInquiryLine     @relation(fields: [inquiryLineId], references: [id], onDelete: Restrict)
   commercialPricingSnapshotId String
   commercialPricingSnapshot   CommercialPricingSnapshot @relation(fields: [commercialPricingSnapshotId], references: [id], onDelete: Restrict)
   materialNumber              String
@@ -4195,13 +4231,13 @@ model FinancialOfferProductLine {
 }
 
 model FinancialOfferShipmentLine {
-  id                     String @id @default(cuid())
+  id                     String                           @id @default(cuid())
   snapshotId             String
-  snapshot               FinancialOfferSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  snapshot               FinancialOfferSnapshot           @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
   shipmentGroupId        String
-  shipmentGroup          ContainerShipmentGroup @relation(fields: [shipmentGroupId], references: [id], onDelete: Restrict)
+  shipmentGroup          ContainerShipmentGroup           @relation(fields: [shipmentGroupId], references: [id], onDelete: Restrict)
   shipmentCostSnapshotId String?
-  shipmentCostSnapshot   ShipmentCostSnapshot? @relation(fields: [shipmentCostSnapshotId], references: [id], onDelete: Restrict)
+  shipmentCostSnapshot   ShipmentCostSnapshot?            @relation(fields: [shipmentCostSnapshotId], references: [id], onDelete: Restrict)
   destinationPortCode    String
   incotermCode           String
   currencyCode           String
@@ -4215,7 +4251,7 @@ model FinancialOfferShipmentLine {
 }
 
 model FinancialOfferShipmentTypeLine {
-  id                  String @id @default(cuid())
+  id                  String                     @id @default(cuid())
   offerShipmentLineId String
   offerShipmentLine   FinancialOfferShipmentLine @relation(fields: [offerShipmentLineId], references: [id], onDelete: Cascade)
   containerTypeCode   String
@@ -4318,34 +4354,34 @@ model ComplaintSubcategory {
 
 /// Customer Service / complaint case (CRM-lite). Numbered CS-YY-##### via CUSTOMER_SERVICE_CASE.
 model CustomerServiceCase {
-  id                         String                       @id @default(cuid())
-  caseNumber                 String                       @unique
+  id                         String                      @id @default(cuid())
+  caseNumber                 String                      @unique
   customerId                 String
-  customer                   Customer                     @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  customer                   Customer                    @relation(fields: [customerId], references: [id], onDelete: Restrict)
   subject                    String
   description                String
-  status                     CustomerServiceCaseStatus    @default(OPEN)
+  status                     CustomerServiceCaseStatus   @default(OPEN)
   caseType                   CustomerServiceCaseType?
-  priority                   CustomerServiceCasePriority  @default(MEDIUM)
-  issueDate                  DateTime                     @default(now())
+  priority                   CustomerServiceCasePriority @default(MEDIUM)
+  issueDate                  DateTime                    @default(now())
   categoryId                 String
-  category                   ComplaintCategory            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  category                   ComplaintCategory           @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   subcategoryId              String?
-  subcategory                ComplaintSubcategory?        @relation(fields: [subcategoryId], references: [id], onDelete: SetNull)
+  subcategory                ComplaintSubcategory?       @relation(fields: [subcategoryId], references: [id], onDelete: SetNull)
   inquiryId                  String?
-  inquiry                    CommercialInquiry?           @relation(fields: [inquiryId], references: [id], onDelete: SetNull)
+  inquiry                    CommercialInquiry?          @relation(fields: [inquiryId], references: [id], onDelete: SetNull)
   inquiryLineId              String?
-  inquiryLine                CommercialInquiryLine?       @relation(fields: [inquiryLineId], references: [id], onDelete: SetNull)
+  inquiryLine                CommercialInquiryLine?      @relation(fields: [inquiryLineId], references: [id], onDelete: SetNull)
   cableMaterialNumber        String?
-  cable                      CableMaster?                 @relation(fields: [cableMaterialNumber], references: [materialNumber], onDelete: SetNull)
+  cable                      CableMaster?                @relation(fields: [cableMaterialNumber], references: [materialNumber], onDelete: SetNull)
   quotationId                String?
-  quotation                  CommercialQuotation?         @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  quotation                  CommercialQuotation?        @relation(fields: [quotationId], references: [id], onDelete: SetNull)
   salesOrderId               String?
-  salesOrder                 EpcSalesOrder?               @relation(fields: [salesOrderId], references: [id], onDelete: SetNull)
+  salesOrder                 EpcSalesOrder?              @relation(fields: [salesOrderId], references: [id], onDelete: SetNull)
   shipmentGroupId            String?
-  shipmentGroup              ContainerShipmentGroup?      @relation(fields: [shipmentGroupId], references: [id], onDelete: SetNull)
+  shipmentGroup              ContainerShipmentGroup?     @relation(fields: [shipmentGroupId], references: [id], onDelete: SetNull)
   drumMasterId               String?
-  drumMaster                 DrumMaster?                  @relation(fields: [drumMasterId], references: [id], onDelete: SetNull)
+  drumMaster                 DrumMaster?                 @relation(fields: [drumMasterId], references: [id], onDelete: SetNull)
   drumType                   String?
   drumPlanId                 String?
   affectedQuantity           Decimal?
@@ -4355,8 +4391,8 @@ model CustomerServiceCase {
   assignedDepartment         CaseAssignmentDepartment?
   assignedRepresentativeName String?
   createdBy                  String?
-  createdAt                  DateTime                     @default(now())
-  updatedAt                  DateTime                     @updatedAt
+  createdAt                  DateTime                    @default(now())
+  updatedAt                  DateTime                    @updatedAt
 
   comments      CaseComment[]
   attachments   CaseAttachment[]
@@ -4378,32 +4414,32 @@ model CustomerServiceCase {
 }
 
 model CaseComment {
-  id            String                 @id @default(cuid())
+  id            String                @id @default(cuid())
   caseId        String
-  case          CustomerServiceCase    @relation(fields: [caseId], references: [id], onDelete: Cascade)
-  visibility    CaseCommentVisibility  @default(CUSTOMER)
+  case          CustomerServiceCase   @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  visibility    CaseCommentVisibility @default(CUSTOMER)
   body          String
   createdBy     String?
   createdByName String?
-  createdAt     DateTime               @default(now())
-  updatedAt     DateTime               @updatedAt
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
 
   @@index([caseId, createdAt])
   @@index([caseId, visibility])
 }
 
 model CaseAttachment {
-  id            String                 @id @default(cuid())
-  caseId        String
-  case          CustomerServiceCase    @relation(fields: [caseId], references: [id], onDelete: Cascade)
-  fileName      String
-  mimeType      String
-  byteSize      Int
-  content       Bytes
-  visibility    CaseCommentVisibility  @default(CUSTOMER)
-  uploadedBy    String?
-  createdAt     DateTime               @default(now())
-  updatedAt     DateTime               @updatedAt
+  id         String                @id @default(cuid())
+  caseId     String
+  case       CustomerServiceCase   @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  fileName   String
+  mimeType   String
+  byteSize   Int
+  content    Bytes
+  visibility CaseCommentVisibility @default(CUSTOMER)
+  uploadedBy String?
+  createdAt  DateTime              @default(now())
+  updatedAt  DateTime              @updatedAt
 
   @@index([caseId])
   @@index([caseId, visibility])
@@ -4429,53 +4465,53 @@ model CaseAssignment {
 
 /// Immutable status trail. Application never updates or deletes rows.
 model CaseStatusHistory {
-  id            String                    @id @default(cuid())
+  id            String                     @id @default(cuid())
   caseId        String
-  case          CustomerServiceCase       @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  case          CustomerServiceCase        @relation(fields: [caseId], references: [id], onDelete: Cascade)
   fromStatus    CustomerServiceCaseStatus?
   toStatus      CustomerServiceCaseStatus
   changedBy     String?
   changedByName String?
   note          String?
-  createdAt     DateTime                  @default(now())
-  updatedAt     DateTime                  @updatedAt
+  createdAt     DateTime                   @default(now())
+  updatedAt     DateTime                   @updatedAt
 
   @@index([caseId, createdAt])
 }
 
 model CaseResolution {
-  id                   String              @id @default(cuid())
-  caseId               String              @unique
-  case                 CustomerServiceCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
-  internalNotes        String?
-  resolutionSummary    String
-  resolvedBy           String?
-  resolvedAt           DateTime            @default(now())
-  customerConfirmed    Boolean             @default(false)
-  customerConfirmedAt  DateTime?
-  customerConfirmedBy  String?
-  reopenRequested      Boolean             @default(false)
-  reopenRequestedAt    DateTime?
-  reopenRequestedBy    String?
-  createdAt            DateTime            @default(now())
-  updatedAt            DateTime            @updatedAt
+  id                  String              @id @default(cuid())
+  caseId              String              @unique
+  case                CustomerServiceCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  internalNotes       String?
+  resolutionSummary   String
+  resolvedBy          String?
+  resolvedAt          DateTime            @default(now())
+  customerConfirmed   Boolean             @default(false)
+  customerConfirmedAt DateTime?
+  customerConfirmedBy String?
+  reopenRequested     Boolean             @default(false)
+  reopenRequestedAt   DateTime?
+  reopenRequestedBy   String?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
 }
 
 /// Customer Help & Support chat. One session per customer per channel.
 /// AI replies are scripted. Engineer channel persists a request + optional case link.
 model SupportChatSession {
-  id             String                     @id @default(cuid())
+  id             String                    @id @default(cuid())
   customerId     String
-  customer       Customer                   @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  customer       Customer                  @relation(fields: [customerId], references: [id], onDelete: Restrict)
   channel        SupportChatChannel
-  engineerStatus SupportChatEngineerStatus  @default(AVAILABLE)
+  engineerStatus SupportChatEngineerStatus @default(AVAILABLE)
   caseId         String?
-  case           CustomerServiceCase?       @relation(fields: [caseId], references: [id], onDelete: SetNull)
+  case           CustomerServiceCase?      @relation(fields: [caseId], references: [id], onDelete: SetNull)
   inquiryId      String?
-  inquiry        CommercialInquiry?         @relation(fields: [inquiryId], references: [id], onDelete: SetNull)
+  inquiry        CommercialInquiry?        @relation(fields: [inquiryId], references: [id], onDelete: SetNull)
   createdBy      String?
-  createdAt      DateTime                   @default(now())
-  updatedAt      DateTime                   @updatedAt
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @updatedAt
   messages       SupportChatMessage[]
 
   @@unique([customerId, channel])
@@ -4499,7 +4535,6 @@ model SupportChatMessage {
   @@index([sessionId, createdAt])
   @@index([sessionId, visibility])
 }
-
 
 /// Lean CRM (Energya Conductor): opportunities and activities per customer.
 /// Additive only. `inquiryId` / `quotationNumber` are loose links (no FK) so CRM never blocks quotation history.
@@ -4580,7 +4615,6 @@ model CrmActivity {
   @@index([dueAt])
 }
 
-
 /// CRM lead: a prospect or enquiry before it becomes an opportunity.
 model CrmLead {
   id                     String       @id @default(cuid())
@@ -4617,27 +4651,27 @@ model CrmLead {
 
 /// Project or tender followed by Sales (owner, consultant, EPC bidders, deadlines).
 model CrmProject {
-  id             String           @id @default(cuid())
-  number         String           @unique
-  name           String
-  country        String?
-  endClient      String?
-  consultant     String?
-  epc            String?
-  cableScope     String?
+  id                String           @id @default(cuid())
+  number            String           @unique
+  name              String
+  country           String?
+  endClient         String?
+  consultant        String?
+  epc               String?
+  cableScope        String?
   /// ANNOUNCED | DESIGN | TENDER_OPEN | EVALUATION | AWARDED | LOST | CANCELLED
-  phase          String           @default("ANNOUNCED")
-  estimatedValue Decimal?         @db.Decimal(18, 2)
-  currency       String           @default("USD")
-  nextDeadline   DateTime?
+  phase             String           @default("ANNOUNCED")
+  estimatedValue    Decimal?         @db.Decimal(18, 2)
+  currency          String           @default("USD")
+  nextDeadline      DateTime?
   nextDeadlineLabel String?
-  milestones     Json             @default("[]")
-  requirements   Json             @default("[]")
-  ownerName      String?
-  opportunities  CrmOpportunity[]
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
-  createdBy      String?
+  milestones        Json             @default("[]")
+  requirements      Json             @default("[]")
+  ownerName         String?
+  opportunities     CrmOpportunity[]
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  createdBy         String?
 
   @@index([phase])
   @@index([nextDeadline])
@@ -4705,7 +4739,6 @@ model CustomerFinanceSnapshot {
   @@index([customerId, asOfDate])
 }
 
-
 /// Sales order release after customer acceptance: PO review -> finance release -> production release.
 enum SalesOrderReleaseStage {
   PO_VALIDATION
@@ -4763,15 +4796,15 @@ model SalesOrderReleaseEvent {
 
 /// Platform-owned file metadata. Bytes are stored by the configured storage adapter.
 model StoredFile {
-  id           String   @id @default(cuid())
-  storageKey   String   @unique
-  fileName     String
-  mimeType     String
-  sizeBytes    Int
-  sha256       String
+  id              String   @id @default(cuid())
+  storageKey      String   @unique
+  fileName        String
+  mimeType        String
+  sizeBytes       Int
+  sha256          String
   ownerCustomerId String?
-  uploadedById String?
-  createdAt    DateTime @default(now())
+  uploadedById    String?
+  createdAt       DateTime @default(now())
 
   @@index([sha256])
   @@index([ownerCustomerId, createdAt])
@@ -4787,23 +4820,23 @@ enum BackgroundJobStatus {
 
 /// Durable work item claimed by the dedicated worker with a lease.
 model BackgroundJob {
-  id               String             @id @default(cuid())
-  type             String
-  payload          Json
-  status           BackgroundJobStatus @default(QUEUED)
-  priority         Int                @default(0)
-  runAfter         DateTime           @default(now())
-  leaseOwner       String?
-  leaseUntil       DateTime?
-  heartbeatAt      DateTime?
-  attempts         Int                @default(0)
-  maxAttempts      Int                @default(3)
-  lastError        String?
-  progressJson     Json?
+  id                String              @id @default(cuid())
+  type              String
+  payload           Json
+  status            BackgroundJobStatus @default(QUEUED)
+  priority          Int                 @default(0)
+  runAfter          DateTime            @default(now())
+  leaseOwner        String?
+  leaseUntil        DateTime?
+  heartbeatAt       DateTime?
+  attempts          Int                 @default(0)
+  maxAttempts       Int                 @default(3)
+  lastError         String?
+  progressJson      Json?
   cancelRequestedAt DateTime?
-  idempotencyKey   String?            @unique
-  createdAt        DateTime           @default(now())
-  updatedAt        DateTime           @updatedAt
+  idempotencyKey    String?             @unique
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
 
   @@index([status, runAfter, priority])
   @@index([leaseUntil])
@@ -4811,10 +4844,9 @@ model BackgroundJob {
 
 /// Typed settings are validated by the settings registry; values are never secrets.
 model AdminSetting {
-  key        String   @id
-  valueJson  Json
-  version    Int      @default(1)
+  key         String   @id
+  valueJson   Json
+  version     Int      @default(1)
   updatedById String?
-  updatedAt  DateTime @updatedAt
+  updatedAt   DateTime @updatedAt
 }
-

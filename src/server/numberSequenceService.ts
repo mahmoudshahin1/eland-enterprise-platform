@@ -150,19 +150,30 @@ export async function upsertNumberSequence(
     active?: boolean;
     scopeType?: string;
     scopeValue?: string | null;
+    resetPolicy?: string;
+    periodTimeZone?: string;
+    branchCode?: string | null;
+    departmentCode?: string | null;
+    startingNumber?: number;
     moduleId?: string | null;
     description?: string | null;
+    reason?: string;
   },
   actor?: RequestActor
 ) {
   const prisma = requirePrisma();
   const code = input.code.trim().toUpperCase();
   const prefix = input.prefix.trim().toUpperCase();
+  const resetPolicy = (input.resetPolicy || 'NEVER').toUpperCase();
+  if (!['NEVER', 'YEARLY', 'MONTHLY'].includes(resetPolicy)) {
+    throw Object.assign(new Error('resetPolicy must be NEVER, YEARLY, or MONTHLY.'), { code: 'VALIDATION_FAILED' });
+  }
   if (COSTING_WRAPPED_PREFIXES.has(prefix)) {
     throw new Error(
       `Prefix ${prefix} is owned by CostingDocumentSequence. Use allocate with costing codes SC/FM/FX wrappers.`
     );
   }
+  const previous = await prisma.numberSequence.findUnique({ where: { code } });
   const row = await prisma.numberSequence.upsert({
     where: { code },
     create: {
@@ -174,6 +185,11 @@ export async function upsertNumberSequence(
       active: input.active ?? true,
       scopeType: input.scopeType || 'GLOBAL',
       scopeValue: input.scopeValue ?? null,
+      resetPolicy,
+      periodTimeZone: input.periodTimeZone || 'Africa/Cairo',
+      branchCode: input.branchCode ?? null,
+      departmentCode: input.departmentCode ?? null,
+      startingNumber: input.startingNumber ?? 1,
       moduleId: input.moduleId ?? null,
       description: input.description ?? null,
       createdBy: actor?.id || actor?.email || null,
@@ -187,11 +203,35 @@ export async function upsertNumberSequence(
       ...(input.active != null ? { active: input.active } : {}),
       scopeType: input.scopeType || 'GLOBAL',
       scopeValue: input.scopeValue ?? null,
+      resetPolicy,
+      periodTimeZone: input.periodTimeZone || 'Africa/Cairo',
+      branchCode: input.branchCode ?? null,
+      departmentCode: input.departmentCode ?? null,
+      ...(input.startingNumber != null ? { startingNumber: input.startingNumber } : {}),
       moduleId: input.moduleId ?? null,
       description: input.description ?? null,
       updatedBy: actor?.id || actor?.email || null,
     },
   });
+  if (previous) {
+    await prisma.numberSequenceRevision.create({
+      data: {
+        sequenceCode: row.code,
+        reason: input.reason?.trim() || 'Number sequence configuration update',
+        changedById: actor?.id || actor?.email || null,
+        snapshot: {
+          code: row.code,
+          name: row.name,
+          prefix: row.prefix,
+          format: row.format,
+          resetPolicy: row.resetPolicy,
+          periodTimeZone: row.periodTimeZone,
+          startingNumber: row.startingNumber,
+          active: row.active,
+        },
+      },
+    });
+  }
   await appendServerAudit({
     actorId: actor?.id,
     actorName: actor?.name || actor?.email,
@@ -234,9 +274,9 @@ export async function allocateNextNumber(
   const prisma = requirePrisma();
   const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     const locked = await tx.$queryRaw<
-      Array<{ code: string; prefix: string; format: string; nextSerial: number; active: boolean }>
+      Array<{ code: string; prefix: string; format: string; nextSerial: number; active: boolean; resetPolicy: string; periodTimeZone: string; startingNumber: number }>
     >`
-      SELECT code, prefix, format, "nextSerial", active
+      SELECT code, prefix, format, "nextSerial", active, "resetPolicy", "periodTimeZone", "startingNumber"
       FROM "NumberSequence"
       WHERE code = ${key}
       FOR UPDATE
@@ -248,15 +288,29 @@ export async function allocateNextNumber(
     if (!seq.active) {
       throw new Error(`Number sequence '${key}' is inactive.`);
     }
+    const periodKey = sequencePeriodKey(seq.resetPolicy, now);
+    let nextSerial = Number(seq.nextSerial);
+    if (seq.resetPolicy !== 'NEVER') {
+      const counter = await tx.numberSequenceCounter.upsert({
+        where: { sequenceCode_periodKey: { sequenceCode: key, periodKey } },
+        create: { sequenceCode: key, periodKey, nextSerial: Number(seq.startingNumber) || 1 },
+        update: {},
+      });
+      nextSerial = counter.nextSerial;
+    }
     const resolved = await resolveUniqueSequenceValue(
-      { format: seq.format, prefix: seq.prefix, nextSerial: Number(seq.nextSerial) },
+      { format: seq.format, prefix: seq.prefix, nextSerial },
       (candidate) => sequenceValueIsTaken(tx, key, candidate),
       now
     );
-    await tx.numberSequence.update({
-      where: { code: key },
-      data: { nextSerial: resolved.serial + 1 },
-    });
+    if (seq.resetPolicy === 'NEVER') {
+      await tx.numberSequence.update({ where: { code: key }, data: { nextSerial: resolved.serial + 1 } });
+    } else {
+      await tx.numberSequenceCounter.update({
+        where: { sequenceCode_periodKey: { sequenceCode: key, periodKey } },
+        data: { nextSerial: resolved.serial + 1 },
+      });
+    }
     return { value: resolved.value, code: seq.code, serial: resolved.serial, source: 'PLATFORM' as const };
   });
 
@@ -271,6 +325,12 @@ export async function allocateNextNumber(
   });
 
   return result;
+}
+
+function sequencePeriodKey(resetPolicy: string, now: Date): string {
+  if (resetPolicy === 'MONTHLY') return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  if (resetPolicy === 'YEARLY') return String(now.getFullYear());
+  return 'ALL';
 }
 
 /**
