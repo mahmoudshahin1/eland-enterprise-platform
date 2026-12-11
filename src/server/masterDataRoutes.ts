@@ -1857,7 +1857,9 @@ masterDataRouter.post('/imports/commit', async (req, res) => {
         duplicateObservations: result.duplicateObservations,
         actor: { id: actor.id, name: actor.name },
       } as any,
-      idempotencyKey: String(req.body.idempotencyKey || `C2_IMPORT:${result.batch.batchNumber}`),
+      // The import fingerprint must also be the queue key; batch numbers are
+      // generated per request and would allow duplicate jobs during a race.
+      idempotencyKey: result.batch.idempotencyKey || `C2_IMPORT:${result.batch.workbookSha256}`,
     });
     res.status(202).json({
       batch,
