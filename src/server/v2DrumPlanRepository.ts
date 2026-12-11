@@ -18,6 +18,7 @@ import {
   type PersistDrumPlanRowInput,
 } from '../domain/v2DrumPlanService';
 import type { DrumMasterForOptimization } from '../domain/drumOptimizationService';
+import { filterDrumsByCompatibility } from '../domain/drumCompatibility';
 import {
   loadV2InquiryScoped,
   getV2Inquiry,
@@ -62,7 +63,7 @@ function mapDrumMasterRow(row: {
   };
 }
 
-async function loadActiveDrums(actor?: RequestActor): Promise<DrumMasterForOptimization[]> {
+async function loadActiveDrums(actor?: RequestActor, compatibilityContext?: { cableMaterialNumber: string | null; customerCode: string | null; cuttingLengthM: number; cableDiameterMm: number | null; cableWeightKgKm: number | null }) : Promise<DrumMasterForOptimization[]> {
   const prisma = requirePrisma();
   let assignedOnlyCustomerIds: string[] | null = null;
   if (actor?.userType === 'customer') {
@@ -79,7 +80,37 @@ async function loadActiveDrums(actor?: RequestActor): Promise<DrumMasterForOptim
     },
     orderBy: { drumCode: 'asc' },
   });
-  return rows.map(mapDrumMasterRow);
+  const drums = rows.map(mapDrumMasterRow);
+  if (!compatibilityContext?.cableMaterialNumber) return drums;
+  const cable = await prisma.cableMaster.findUnique({
+    where: { materialNumber: compatibilityContext.cableMaterialNumber },
+    select: { family: true, voltage: true },
+  });
+  const now = new Date();
+  const rules = await prisma.drumCompatibility.findMany({
+    where: {
+      status: 'ACTIVE',
+      OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: now } }],
+      AND: [{ OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }] }],
+    },
+  });
+  return filterDrumsByCompatibility(drums, rules.map((rule) => ({
+    cableFamily: rule.cableFamily,
+    voltage: rule.voltage,
+    minDiameter: rule.minDiameter == null ? null : Number(rule.minDiameter),
+    maxDiameter: rule.maxDiameter == null ? null : Number(rule.maxDiameter),
+    maxLength: rule.maxLength == null ? null : Number(rule.maxLength),
+    maxWeight: rule.maxWeight == null ? null : Number(rule.maxWeight),
+    customerCode: rule.customerCode,
+    drumCode: rule.drumCode,
+  })), {
+    cableFamily: cable?.family,
+    voltage: cable?.voltage,
+    customerCode: compatibilityContext.customerCode,
+    diameterMm: compatibilityContext.cableDiameterMm,
+    cuttingLengthM: compatibilityContext.cuttingLengthM,
+    cableWeightKgKm: compatibilityContext.cableWeightKgKm,
+  }).drums;
 }
 
 async function loadSelectionContext(
@@ -346,7 +377,13 @@ export async function listV2DrumSelectionCandidatesForLine(
   opts?: { cuttingLengthRequirementId?: string; cuttingLengthPlanId?: string }
 ) {
   const { context } = await loadSelectionContext(inquiryId, lineId, actor, opts);
-  const drums = await loadActiveDrums(actor);
+  const drums = await loadActiveDrums(actor, {
+    cableMaterialNumber: context.handoff.cableMaterialNumber,
+    customerCode: context.handoff.customerCode,
+    cuttingLengthM: context.handoff.cuttingLengthMeters,
+    cableDiameterMm: context.handoff.cableDiameterMm,
+    cableWeightKgKm: context.handoff.cableWeightKgKm,
+  });
   const candidates = listV2DrumSelectionCandidates(context, drums);
   return { handoff: context.handoff, candidates };
 }
@@ -367,7 +404,13 @@ export async function previewV2DrumPlan(
     cuttingLengthRequirementId: input.cuttingLengthRequirementId,
     cuttingLengthPlanId: input.cuttingLengthPlanId,
   });
-  const drums = await loadActiveDrums(actor);
+  const drums = await loadActiveDrums(actor, {
+    cableMaterialNumber: context.handoff.cableMaterialNumber,
+    customerCode: context.handoff.customerCode,
+    cuttingLengthM: context.handoff.cuttingLengthMeters,
+    cableDiameterMm: context.handoff.cableDiameterMm,
+    cableWeightKgKm: context.handoff.cableWeightKgKm,
+  });
   const plan =
     input.selectionMethod === 'AUTOMATIC'
       ? previewAutomaticDrumPlan(context, drums, input.totalOrderLengthM)
@@ -392,7 +435,13 @@ export async function createDraftV2DrumPlan(
   });
   assertInquiryEditable(inquiry);
 
-  const drums = await loadActiveDrums(actor);
+  const drums = await loadActiveDrums(actor, {
+    cableMaterialNumber: context.handoff.cableMaterialNumber,
+    customerCode: context.handoff.customerCode,
+    cuttingLengthM: context.handoff.cuttingLengthMeters,
+    cableDiameterMm: context.handoff.cableDiameterMm,
+    cableWeightKgKm: context.handoff.cableWeightKgKm,
+  });
   const authoritative = buildAuthoritativePlanFromInput(context, drums, input);
   const mapped = mapAuthoritativePlanToPersistData(context, authoritative, drums);
 

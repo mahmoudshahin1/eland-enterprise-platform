@@ -4858,8 +4858,8 @@ async function importEngineeringMappingsFromRows(rows, sourceFile, actor) {
   };
 }
 function isSyntheticCostingRawMaterialCode(code) {
-  const normalized = code.trim().toUpperCase();
-  return /^I\d+-RM-/.test(normalized) || /^I\d+_TEST/.test(normalized) || normalized.startsWith("TEST-") || normalized.startsWith("TEST_");
+  const normalized2 = code.trim().toUpperCase();
+  return /^I\d+-RM-/.test(normalized2) || /^I\d+_TEST/.test(normalized2) || normalized2.startsWith("TEST-") || normalized2.startsWith("TEST_");
 }
 async function listGovernedRawMaterialPrices(filter) {
   const prisma4 = requirePrisma3();
@@ -13278,12 +13278,12 @@ function normalizeResolveInput(input) {
   };
 }
 function resolveShippingRateFromRows(rows, input) {
-  const normalized = normalizeResolveInput(input);
-  if (!normalized.destinationPortCode || !normalized.incotermCode || !normalized.containerTypeCode || !normalized.asOfDate) {
+  const normalized2 = normalizeResolveInput(input);
+  if (!normalized2.destinationPortCode || !normalized2.incotermCode || !normalized2.containerTypeCode || !normalized2.asOfDate) {
     return { status: "RATE_NOT_FOUND", rate: null, matchCount: 0, matchIds: [] };
   }
   const matches = rows.filter(
-    (row2) => row2.active && canonicalizeCode(row2.destinationPortCode) === normalized.destinationPortCode && canonicalizeCode(row2.incotermCode) === normalized.incotermCode && canonicalizeCode(row2.containerTypeCode) === normalized.containerTypeCode && dateCovers(normalized.asOfDate, row2.effectiveFrom, row2.effectiveTo)
+    (row2) => row2.active && canonicalizeCode(row2.destinationPortCode) === normalized2.destinationPortCode && canonicalizeCode(row2.incotermCode) === normalized2.incotermCode && canonicalizeCode(row2.containerTypeCode) === normalized2.containerTypeCode && dateCovers(normalized2.asOfDate, row2.effectiveFrom, row2.effectiveTo)
   );
   if (matches.length === 0) {
     return { status: "RATE_NOT_FOUND", rate: null, matchCount: 0, matchIds: [] };
@@ -24101,6 +24101,44 @@ var init_v2DrumPlanService = __esm({
   }
 });
 
+// src/domain/drumCompatibility.ts
+function normalized(value) {
+  return String(value || "").trim().toUpperCase();
+}
+function equalsOrWildcard(ruleValue, inputValue) {
+  return !ruleValue || normalized(ruleValue) === normalized(inputValue);
+}
+function withinMin(value, min) {
+  return min == null || value != null && Number.isFinite(value) && value >= min;
+}
+function withinMax(value, max) {
+  return max == null || value != null && Number.isFinite(value) && value <= max;
+}
+function ruleMatchesContext(rule, input) {
+  return equalsOrWildcard(rule.cableFamily, input.cableFamily) && equalsOrWildcard(rule.voltage, input.voltage) && equalsOrWildcard(rule.customerCode, input.customerCode);
+}
+function ruleAllowsDrum(rule, drumCode, input) {
+  return (!rule.drumCode || normalized(rule.drumCode) === normalized(drumCode)) && withinMin(input.diameterMm, rule.minDiameter) && withinMax(input.diameterMm, rule.maxDiameter) && withinMax(input.cuttingLengthM, rule.maxLength) && withinMax(input.cableWeightKgKm, rule.maxWeight);
+}
+function filterDrumsByCompatibility(drums, rules, input) {
+  const applicableRules = rules.filter((rule) => ruleMatchesContext(rule, input));
+  if (applicableRules.length === 0) {
+    return { drums, applied: false, excludedDrumCodes: [] };
+  }
+  const allowedCodes = new Set(
+    drums.filter((drum) => applicableRules.some((rule) => ruleAllowsDrum(rule, drum.drumCode, input))).map((drum) => normalized(drum.drumCode))
+  );
+  return {
+    drums: drums.filter((drum) => allowedCodes.has(normalized(drum.drumCode))),
+    applied: true,
+    excludedDrumCodes: drums.filter((drum) => !allowedCodes.has(normalized(drum.drumCode))).map((drum) => drum.drumCode)
+  };
+}
+var init_drumCompatibility = __esm({
+  "src/domain/drumCompatibility.ts"() {
+  }
+});
+
 // src/server/v2DrumPlanRepository.ts
 function requirePrisma26() {
   const prisma4 = getPrisma();
@@ -24124,7 +24162,7 @@ function mapDrumMasterRow(row2) {
     status: row2.status
   };
 }
-async function loadActiveDrums(actor) {
+async function loadActiveDrums(actor, compatibilityContext) {
   const prisma4 = requirePrisma26();
   let assignedOnlyCustomerIds = null;
   if (actor?.userType === "customer") {
@@ -24139,7 +24177,37 @@ async function loadActiveDrums(actor) {
     },
     orderBy: { drumCode: "asc" }
   });
-  return rows.map(mapDrumMasterRow);
+  const drums = rows.map(mapDrumMasterRow);
+  if (!compatibilityContext?.cableMaterialNumber) return drums;
+  const cable = await prisma4.cableMaster.findUnique({
+    where: { materialNumber: compatibilityContext.cableMaterialNumber },
+    select: { family: true, voltage: true }
+  });
+  const now = /* @__PURE__ */ new Date();
+  const rules = await prisma4.drumCompatibility.findMany({
+    where: {
+      status: "ACTIVE",
+      OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: now } }],
+      AND: [{ OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }] }]
+    }
+  });
+  return filterDrumsByCompatibility(drums, rules.map((rule) => ({
+    cableFamily: rule.cableFamily,
+    voltage: rule.voltage,
+    minDiameter: rule.minDiameter == null ? null : Number(rule.minDiameter),
+    maxDiameter: rule.maxDiameter == null ? null : Number(rule.maxDiameter),
+    maxLength: rule.maxLength == null ? null : Number(rule.maxLength),
+    maxWeight: rule.maxWeight == null ? null : Number(rule.maxWeight),
+    customerCode: rule.customerCode,
+    drumCode: rule.drumCode
+  })), {
+    cableFamily: cable?.family,
+    voltage: cable?.voltage,
+    customerCode: compatibilityContext.customerCode,
+    diameterMm: compatibilityContext.cableDiameterMm,
+    cuttingLengthM: compatibilityContext.cuttingLengthM,
+    cableWeightKgKm: compatibilityContext.cableWeightKgKm
+  }).drums;
 }
 async function loadSelectionContext(inquiryId, lineId, actor, opts) {
   const inquiry = await loadV2InquiryScoped(inquiryId, actor);
@@ -24313,7 +24381,13 @@ async function getV2DrumSelectionContext(inquiryId, lineId, actor, opts) {
 }
 async function listV2DrumSelectionCandidatesForLine(inquiryId, lineId, actor, opts) {
   const { context } = await loadSelectionContext(inquiryId, lineId, actor, opts);
-  const drums = await loadActiveDrums(actor);
+  const drums = await loadActiveDrums(actor, {
+    cableMaterialNumber: context.handoff.cableMaterialNumber,
+    customerCode: context.handoff.customerCode,
+    cuttingLengthM: context.handoff.cuttingLengthMeters,
+    cableDiameterMm: context.handoff.cableDiameterMm,
+    cableWeightKgKm: context.handoff.cableWeightKgKm
+  });
   const candidates = listV2DrumSelectionCandidates(context, drums);
   return { handoff: context.handoff, candidates };
 }
@@ -24322,7 +24396,13 @@ async function previewV2DrumPlan(inquiryId, lineId, input, actor) {
     cuttingLengthRequirementId: input.cuttingLengthRequirementId,
     cuttingLengthPlanId: input.cuttingLengthPlanId
   });
-  const drums = await loadActiveDrums(actor);
+  const drums = await loadActiveDrums(actor, {
+    cableMaterialNumber: context.handoff.cableMaterialNumber,
+    customerCode: context.handoff.customerCode,
+    cuttingLengthM: context.handoff.cuttingLengthMeters,
+    cableDiameterMm: context.handoff.cableDiameterMm,
+    cableWeightKgKm: context.handoff.cableWeightKgKm
+  });
   const plan = input.selectionMethod === "AUTOMATIC" ? previewAutomaticDrumPlan(context, drums, input.totalOrderLengthM) : previewManualDrumPlan(context, drums, input.rows || []);
   const mapped = mapAuthoritativePlanToPersistData(context, plan, drums);
   return { handoff: context.handoff, plan, mapped };
@@ -24333,7 +24413,13 @@ async function createDraftV2DrumPlan(inquiryId, lineId, input, actor) {
     cuttingLengthRequirementId: input.cuttingLengthRequirementId
   });
   assertInquiryEditable(inquiry);
-  const drums = await loadActiveDrums(actor);
+  const drums = await loadActiveDrums(actor, {
+    cableMaterialNumber: context.handoff.cableMaterialNumber,
+    customerCode: context.handoff.customerCode,
+    cuttingLengthM: context.handoff.cuttingLengthMeters,
+    cableDiameterMm: context.handoff.cableDiameterMm,
+    cableWeightKgKm: context.handoff.cableWeightKgKm
+  });
   const authoritative = buildAuthoritativePlanFromInput(context, drums, input);
   const mapped = mapAuthoritativePlanToPersistData(context, authoritative, drums);
   const prisma4 = requirePrisma26();
@@ -24686,6 +24772,7 @@ var init_v2DrumPlanRepository = __esm({
     init_serverAudit();
     init_v2CuttingLengthService();
     init_v2DrumPlanService();
+    init_drumCompatibility();
     init_v2InquiryConfigurationRepository();
   }
 });
@@ -33110,12 +33197,12 @@ function resolveCurrentInquiryIncotermCode(input) {
 function matchIncotermMaster(requested, records, options) {
   const value = String(requested || "").trim();
   if (!value) return null;
-  const normalized = value.toUpperCase();
+  const normalized2 = value.toUpperCase();
   return (records || []).find((record3) => {
     if (options?.allowInactive !== true && record3.active === false) return false;
     const code = String(record3.code || "").trim().toUpperCase();
     const name = String(record3.name || "").trim().toUpperCase();
-    return code === normalized || name === normalized || normalized === `${code} - ${name}` || code && (normalized.startsWith(`${code} `) || normalized.startsWith(`${code}-`));
+    return code === normalized2 || name === normalized2 || normalized2 === `${code} - ${name}` || code && (normalized2.startsWith(`${code} `) || normalized2.startsWith(`${code}-`));
   }) || null;
 }
 function defaultNewInquiryIncoterm(input) {
@@ -44153,8 +44240,8 @@ function normalizeHeader(value) {
 }
 function validateApprovedDrumTemplateHeaders(rows) {
   const present2 = rows[0] ? Object.keys(rows[0]) : [];
-  const normalized = present2.map(normalizeHeader);
-  const missing = APPROVED_DRUM_TEMPLATE_HEADERS.filter((header) => !normalized.includes(normalizeHeader(header)));
+  const normalized2 = present2.map(normalizeHeader);
+  const missing = APPROVED_DRUM_TEMPLATE_HEADERS.filter((header) => !normalized2.includes(normalizeHeader(header)));
   return { ok: missing.length === 0 && present2.length > 0, missing, present: present2 };
 }
 function normCode(value) {
@@ -48398,11 +48485,11 @@ var CUSTOMER_POLICY_VALUES = {
   accessory: ["STANDARD", "RESTRICTED"]
 };
 function normalizeCustomerPolicy(kind, value, fallback) {
-  const normalized = String(value ?? fallback).trim().toUpperCase();
-  if (!CUSTOMER_POLICY_VALUES[kind].includes(normalized)) {
-    throw issue("VALIDATION_FAILED", `Invalid customer ${kind} policy: ${normalized}`);
+  const normalized2 = String(value ?? fallback).trim().toUpperCase();
+  if (!CUSTOMER_POLICY_VALUES[kind].includes(normalized2)) {
+    throw issue("VALIDATION_FAILED", `Invalid customer ${kind} policy: ${normalized2}`);
   }
-  return normalized;
+  return normalized2;
 }
 
 // src/server/customerAdminRepository.ts
@@ -55308,8 +55395,8 @@ init_db();
 
 // src/domain/costingSyntheticCodes.ts
 function isSyntheticRawMaterialCode(code) {
-  const normalized = code.trim().toUpperCase();
-  return /^I\d+-RM-/.test(normalized) || /^I\d+D-RM-/.test(normalized) || /^I\d+_TEST/.test(normalized) || /^I\d+-TEST/.test(normalized) || normalized.startsWith("TEST-") || normalized.startsWith("TEST_");
+  const normalized2 = code.trim().toUpperCase();
+  return /^I\d+-RM-/.test(normalized2) || /^I\d+D-RM-/.test(normalized2) || /^I\d+_TEST/.test(normalized2) || /^I\d+-TEST/.test(normalized2) || normalized2.startsWith("TEST-") || normalized2.startsWith("TEST_");
 }
 
 // src/server/costingLookupsService.ts
@@ -56062,8 +56149,8 @@ async function listCostingCurrencies(filter) {
   });
   const codes = new Set(rows.map((r) => r.code));
   return rows.filter((row2) => {
-    const normalized = normalizeCostingCurrency(row2.code);
-    return !(normalized && normalized !== row2.code && codes.has(normalized));
+    const normalized2 = normalizeCostingCurrency(row2.code);
+    return !(normalized2 && normalized2 !== row2.code && codes.has(normalized2));
   });
 }
 async function createCostingCurrency(input, actor) {
@@ -56090,14 +56177,14 @@ async function createCostingCurrency(input, actor) {
 }
 async function updateCostingCurrency(code, input, actor) {
   const prisma4 = requirePrisma46();
-  const normalized = normalizeCostingCurrency(code);
-  const existing = await prisma4.costingCurrency.findUnique({ where: { code: normalized } });
+  const normalized2 = normalizeCostingCurrency(code);
+  const existing = await prisma4.costingCurrency.findUnique({ where: { code: normalized2 } });
   if (!existing) return null;
   if (input.isBaseCurrency) {
     await prisma4.costingCurrency.updateMany({ data: { isBaseCurrency: false }, where: { isBaseCurrency: true } });
   }
   const updated = await prisma4.costingCurrency.update({
-    where: { code: normalized },
+    where: { code: normalized2 },
     data: {
       name: input.name?.trim() ?? existing.name,
       symbol: input.symbol !== void 0 ? input.symbol.trim() || null : existing.symbol,
@@ -56113,9 +56200,9 @@ async function updateCostingCurrency(code, input, actor) {
 }
 function usageCodesFor(code) {
   const raw = (code || "").trim().toUpperCase();
-  const normalized = normalizeCostingCurrency(raw);
-  const aliases = new Set([raw, normalized].filter(Boolean));
-  if (normalized === "LE" || raw === "EGP") {
+  const normalized2 = normalizeCostingCurrency(raw);
+  const aliases = new Set([raw, normalized2].filter(Boolean));
+  if (normalized2 === "LE" || raw === "EGP") {
     aliases.add("LE");
     aliases.add("EGP");
   }
@@ -56124,8 +56211,8 @@ function usageCodesFor(code) {
 async function deleteCostingCurrency(code, actor) {
   const prisma4 = requirePrisma46();
   const requested = (code || "").trim().toUpperCase();
-  const normalized = normalizeCostingCurrency(requested);
-  const existing = await prisma4.costingCurrency.findUnique({ where: { code: requested } }) || (normalized ? await prisma4.costingCurrency.findUnique({ where: { code: normalized } }) : null);
+  const normalized2 = normalizeCostingCurrency(requested);
+  const existing = await prisma4.costingCurrency.findUnique({ where: { code: requested } }) || (normalized2 ? await prisma4.costingCurrency.findUnique({ where: { code: normalized2 } }) : null);
   if (!existing) return null;
   if (existing.isBaseCurrency) {
     throw Object.assign(new Error("The base currency cannot be deleted."), { code: "CURRENCY_IN_USE" });
@@ -56186,15 +56273,15 @@ async function deleteCostingCurrency(code, actor) {
 }
 async function getCurrencyWithCurrentRate(code) {
   const prisma4 = requirePrisma46();
-  const normalized = normalizeCostingCurrency(code);
-  const currency = await prisma4.costingCurrency.findUnique({ where: { code: normalized } });
+  const normalized2 = normalizeCostingCurrency(code);
+  const currency = await prisma4.costingCurrency.findUnique({ where: { code: normalized2 } });
   if (!currency) return null;
   const base = await prisma4.costingCurrency.findFirst({ where: { isBaseCurrency: true, status: "ACTIVE" } });
   const baseCode = base?.code || "LE";
   const now = /* @__PURE__ */ new Date();
   const rate = await prisma4.costingExchangeRate.findFirst({
     where: {
-      fromCurrency: normalized,
+      fromCurrency: normalized2,
       toCurrency: baseCode,
       isCurrent: true,
       workflowStatus: { in: ["ACTIVE", "APPROVED"] },
@@ -56317,8 +56404,8 @@ function summarizeReadinessKpis(list) {
   const blockerCounts = /* @__PURE__ */ new Map();
   for (const cable of list) {
     for (const reason of cable.blockingReasons || []) {
-      const normalized = reason.replace(/^Gate \d Failed: /, "").slice(0, 120);
-      blockerCounts.set(normalized, (blockerCounts.get(normalized) || 0) + 1);
+      const normalized2 = reason.replace(/^Gate \d Failed: /, "").slice(0, 120);
+      blockerCounts.set(normalized2, (blockerCounts.get(normalized2) || 0) + 1);
     }
   }
   const topBlockers = [...blockerCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([reason, count]) => ({ reason, count }));
@@ -56790,8 +56877,8 @@ async function getMetalCostComponentById(id) {
 }
 async function assertActiveCurrency(code) {
   const prisma4 = requirePrisma48();
-  const normalized = normalizeCostingCurrency(code);
-  const currency = await prisma4.costingCurrency.findUnique({ where: { code: normalized } });
+  const normalized2 = normalizeCostingCurrency(code);
+  const currency = await prisma4.costingCurrency.findUnique({ where: { code: normalized2 } });
   if (!currency) fail13("Currency must exist on the Currency Master.");
   if (currency.status !== "ACTIVE") fail13("Currency must be an active Currency Master record.");
   return currency.code;
@@ -63457,8 +63544,8 @@ function classifyParityLabel(maxPackedLengthMm, config) {
 function findPin(pins, parityLabel) {
   const exact = pins.find((p) => p.parityLabel === parityLabel);
   if (exact) return exact;
-  const normalized = parityLabel.replace(/\s+/g, " ").trim();
-  return pins.find((p) => p.parityLabel.replace(/\s+/g, " ").trim() === normalized) ?? null;
+  const normalized2 = parityLabel.replace(/\s+/g, " ").trim();
+  return pins.find((p) => p.parityLabel.replace(/\s+/g, " ").trim() === normalized2) ?? null;
 }
 function validatePins(pins) {
   if (!pins.length) return "NO_CONTAINER_TYPE";
