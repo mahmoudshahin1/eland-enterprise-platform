@@ -2,7 +2,7 @@ import { Prisma, InquiryStatus, InquiryLineStatus, QuotationStatus } from '@pris
 import { applyCostingOverrides, type CostingInputOverrides } from './costing/costingInputOverrides';
 import { getPrisma } from './db';
 import { isDemoFallbackAllowed } from './demoMode';
-import { allocateVipInquiryNumber } from './numberSequenceService';
+import { allocateNextNumberTx, allocateVipInquiryNumber } from './numberSequenceService';
 import { appendAudit } from '../platform/audit/auditLogService';
 import { evaluatePersistedCable, listDrums } from './masterDataRepository';
 import { sendToTechnicalOffice } from './customCableRequestService';
@@ -237,17 +237,10 @@ export async function createInquiry(
   });
   const resolvedProcess = await resolveInquiryProcess(customerMasterId);
 
-  // Number is allocated once the process is known.
-  // VIP Fast Track: INQ-YY-MM-000001 (monthly, lock-safe, no fallback).
-  // Standard: the canonical yearly sequence is shared by every inquiry entry point.
-  let inquiryNumber: string;
-  if (resolvedProcess.processCode === 'VIP_FAST_TRACK') {
-    inquiryNumber = await allocateVipInquiryNumber(actor);
-  } else {
-    const { allocatePortalInquiryNumber } = await import('./inquiryPortalLifecycleRepository');
-    inquiryNumber = await allocatePortalInquiryNumber(actor);
-  }
-  const groupKey = input.customerReference || inquiryNumber;
+  // VIP keeps its legacy allocator until all entry points are migrated; standard
+  // inquiries allocate in the same transaction as the insert below.
+  let inquiryNumber = resolvedProcess.processCode === 'VIP_FAST_TRACK' ? await allocateVipInquiryNumber(actor) : '';
+  let groupKey = input.customerReference || inquiryNumber;
 
   const commercialMetadata = applyInquiryProcessToMetadata(baseMetadata, resolvedProcess);
   if (actor.userType !== 'customer' && input.customerMasterId) {
@@ -288,7 +281,6 @@ export async function createInquiry(
       if (contactPhone) commercialMetadata.contactPhone = contactPhone;
     }
   }
-  commercialMetadata.displayInquiryNumber = inquiryNumber;
   commercialMetadata.portalLifecycle = 'OPEN';
   if (!customerName) customerName = actor.userType === 'customer' ? actor.name || 'Customer' : 'Energya Client';
   const incoterms = defaultNewInquiryIncoterm({
@@ -297,8 +289,14 @@ export async function createInquiry(
     activeMaster: activeIncoterms,
   });
 
-  const inquiry = await prisma.commercialInquiry.create({
-    data: {
+  const inquiry = await prisma.$transaction(async (tx) => {
+    if (!inquiryNumber) {
+      inquiryNumber = (await allocateNextNumberTx(tx, 'INQ_COMMERCIAL', new Date())).value;
+      groupKey = input.customerReference || inquiryNumber;
+    }
+    commercialMetadata.displayInquiryNumber = inquiryNumber;
+    return tx.commercialInquiry.create({
+      data: {
       inquiryNumber,
       customerId,
       customerMasterId,
@@ -322,8 +320,9 @@ export async function createInquiry(
       isCurrent: true,
       createdBy: actor.name || actor.email || 'user',
       modifiedBy: actor.name || actor.email || 'user',
-    },
-    include: { lines: true, quotations: true },
+      },
+      include: { lines: true, quotations: true },
+    });
   });
 
   appendAudit({

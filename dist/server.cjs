@@ -15999,7 +15999,24 @@ async function allocateNextNumber(codeOrPrefix, actor, now = /* @__PURE__ */ new
     return { value, code: `COSTING_${key2}`, serial, source: "COSTING" };
   }
   const prisma4 = requirePrisma17();
-  const result = await prisma4.$transaction(async (tx) => {
+  const result = await prisma4.$transaction((tx) => allocateNextNumberTx(tx, key2, now));
+  await appendServerAudit({
+    actorId: actor?.id,
+    actorName: actor?.name || actor?.email,
+    entity: "NumberSequence",
+    entityId: result.code,
+    action: "ALLOCATE",
+    newValue: { value: result.value, serial: result.serial, source: "PLATFORM" },
+    message: `Allocated ${result.value}`
+  });
+  return result;
+}
+async function allocateNextNumberTx(tx, codeOrPrefix, now = /* @__PURE__ */ new Date()) {
+  const key2 = codeOrPrefix.trim().toUpperCase();
+  if (COSTING_WRAPPED_PREFIXES.has(key2)) {
+    throw new Error(`Costing sequence ${key2} cannot be allocated through a caller transaction.`);
+  }
+  const result = await (async () => {
     const locked = await tx.$queryRaw`
       SELECT code, prefix, format, "nextSerial", active, "resetPolicy", "periodTimeZone", "startingNumber"
       FROM "NumberSequence"
@@ -16037,16 +16054,7 @@ async function allocateNextNumber(codeOrPrefix, actor, now = /* @__PURE__ */ new
       });
     }
     return { value: resolved.value, code: seq.code, serial: resolved.serial, source: "PLATFORM" };
-  });
-  await appendServerAudit({
-    actorId: actor?.id,
-    actorName: actor?.name || actor?.email,
-    entity: "NumberSequence",
-    entityId: result.code,
-    action: "ALLOCATE",
-    newValue: { value: result.value, serial: result.serial, source: "PLATFORM" },
-    message: `Allocated ${result.value}`
-  });
+  })();
   return result;
 }
 function sequencePeriodKey(resetPolicy, now) {
@@ -34546,14 +34554,8 @@ async function createInquiry(input, actor) {
     aluminium: null
   });
   const resolvedProcess = await resolveInquiryProcess(customerMasterId);
-  let inquiryNumber;
-  if (resolvedProcess.processCode === "VIP_FAST_TRACK") {
-    inquiryNumber = await allocateVipInquiryNumber(actor);
-  } else {
-    const { allocatePortalInquiryNumber: allocatePortalInquiryNumber2 } = await Promise.resolve().then(() => (init_inquiryPortalLifecycleRepository(), inquiryPortalLifecycleRepository_exports));
-    inquiryNumber = await allocatePortalInquiryNumber2(actor);
-  }
-  const groupKey = input.customerReference || inquiryNumber;
+  let inquiryNumber = resolvedProcess.processCode === "VIP_FAST_TRACK" ? await allocateVipInquiryNumber(actor) : "";
+  let groupKey = input.customerReference || inquiryNumber;
   const commercialMetadata = applyInquiryProcessToMetadata(baseMetadata, resolvedProcess);
   if (actor.userType !== "customer" && input.customerMasterId) {
     commercialMetadata.originChannel = "SALES_RFQ";
@@ -34588,7 +34590,6 @@ async function createInquiry(input, actor) {
       if (contactPhone) commercialMetadata.contactPhone = contactPhone;
     }
   }
-  commercialMetadata.displayInquiryNumber = inquiryNumber;
   commercialMetadata.portalLifecycle = "OPEN";
   if (!customerName) customerName = actor.userType === "customer" ? actor.name || "Customer" : "Energya Client";
   const incoterms = defaultNewInquiryIncoterm({
@@ -34596,33 +34597,40 @@ async function createInquiry(input, actor) {
     customerPreferenceIncoterm,
     activeMaster: activeIncoterms
   });
-  const inquiry = await prisma4.commercialInquiry.create({
-    data: {
-      inquiryNumber,
-      customerId,
-      customerMasterId,
-      customerName,
-      contactPerson: input.contactPerson || masterContact || actor.name || null,
-      customerReference: input.customerReference || null,
-      inquiryDate: input.inquiryDate ? new Date(input.inquiryDate) : /* @__PURE__ */ new Date(),
-      requestedDeliveryDate: input.requestedDeliveryDate ? new Date(input.requestedDeliveryDate) : null,
-      currency: (input.currency || masterCurrency || "USD").toUpperCase(),
-      incoterms,
-      paymentTerms: input.paymentTerms || masterPaymentTerms,
-      deliveryTerms: input.deliveryTerms || masterDeliveryTerms,
-      projectName: input.projectName || null,
-      status: "DRAFT",
-      notes: input.notes || null,
-      salesAgent: input.salesAgent || null,
-      quotationOwner: input.quotationOwner || actor.name || actor.email || null,
-      commercialMetadata,
-      inquiryGroupKey: groupKey,
-      versionNo: 1,
-      isCurrent: true,
-      createdBy: actor.name || actor.email || "user",
-      modifiedBy: actor.name || actor.email || "user"
-    },
-    include: { lines: true, quotations: true }
+  const inquiry = await prisma4.$transaction(async (tx) => {
+    if (!inquiryNumber) {
+      inquiryNumber = (await allocateNextNumberTx(tx, "INQ_COMMERCIAL", /* @__PURE__ */ new Date())).value;
+      groupKey = input.customerReference || inquiryNumber;
+    }
+    commercialMetadata.displayInquiryNumber = inquiryNumber;
+    return tx.commercialInquiry.create({
+      data: {
+        inquiryNumber,
+        customerId,
+        customerMasterId,
+        customerName,
+        contactPerson: input.contactPerson || masterContact || actor.name || null,
+        customerReference: input.customerReference || null,
+        inquiryDate: input.inquiryDate ? new Date(input.inquiryDate) : /* @__PURE__ */ new Date(),
+        requestedDeliveryDate: input.requestedDeliveryDate ? new Date(input.requestedDeliveryDate) : null,
+        currency: (input.currency || masterCurrency || "USD").toUpperCase(),
+        incoterms,
+        paymentTerms: input.paymentTerms || masterPaymentTerms,
+        deliveryTerms: input.deliveryTerms || masterDeliveryTerms,
+        projectName: input.projectName || null,
+        status: "DRAFT",
+        notes: input.notes || null,
+        salesAgent: input.salesAgent || null,
+        quotationOwner: input.quotationOwner || actor.name || actor.email || null,
+        commercialMetadata,
+        inquiryGroupKey: groupKey,
+        versionNo: 1,
+        isCurrent: true,
+        createdBy: actor.name || actor.email || "user",
+        modifiedBy: actor.name || actor.email || "user"
+      },
+      include: { lines: true, quotations: true }
+    });
   });
   appendAudit({
     actorId: actor.id,

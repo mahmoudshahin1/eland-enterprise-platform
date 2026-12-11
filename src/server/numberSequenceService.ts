@@ -272,7 +272,35 @@ export async function allocateNextNumber(
   }
 
   const prisma = requirePrisma();
-  const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+  const result = await prisma.$transaction((tx: Prisma.TransactionClient) => allocateNextNumberTx(tx, key, now));
+
+  await appendServerAudit({
+    actorId: actor?.id,
+    actorName: actor?.name || actor?.email,
+    entity: 'NumberSequence',
+    entityId: result.code,
+    action: 'ALLOCATE',
+    newValue: { value: result.value, serial: result.serial, source: 'PLATFORM' },
+    message: `Allocated ${result.value}`,
+  });
+
+  return result;
+}
+
+/**
+ * Allocate inside the caller's transaction. Document creation paths must use this
+ * variant so a failed insert rolls the counter back and cannot leave a gap.
+ */
+export async function allocateNextNumberTx(
+  tx: Prisma.TransactionClient,
+  codeOrPrefix: string,
+  now = new Date()
+): Promise<{ value: string; code: string; serial: number; source: 'PLATFORM' }> {
+  const key = codeOrPrefix.trim().toUpperCase();
+  if (COSTING_WRAPPED_PREFIXES.has(key)) {
+    throw new Error(`Costing sequence ${key} cannot be allocated through a caller transaction.`);
+  }
+  const result = await (async () => {
     const locked = await tx.$queryRaw<
       Array<{ code: string; prefix: string; format: string; nextSerial: number; active: boolean; resetPolicy: string; periodTimeZone: string; startingNumber: number }>
     >`
@@ -312,18 +340,7 @@ export async function allocateNextNumber(
       });
     }
     return { value: resolved.value, code: seq.code, serial: resolved.serial, source: 'PLATFORM' as const };
-  });
-
-  await appendServerAudit({
-    actorId: actor?.id,
-    actorName: actor?.name || actor?.email,
-    entity: 'NumberSequence',
-    entityId: result.code,
-    action: 'ALLOCATE',
-    newValue: { value: result.value, serial: result.serial, source: 'PLATFORM' },
-    message: `Allocated ${result.value}`,
-  });
-
+  })();
   return result;
 }
 
