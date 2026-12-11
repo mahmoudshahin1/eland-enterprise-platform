@@ -1,5 +1,6 @@
 import path from 'path';
 import crypto from 'node:crypto';
+import * as XLSX from 'xlsx';
 import { assertCanApproveMappingInOrg, isMappingSupervisor, sanitizeRequestedMappingStatus } from './engineeringMappingApprovalGuard';
 import { listIdenticalBomPairs } from './bomIdenticalRepository';
 import { Router } from 'express';
@@ -36,6 +37,7 @@ import {
   listImportHistory,
   findImportByIdempotencyKey,
   findImportByBatchNumber,
+  getImportReport,
   approveImportBatch,
   listRawMaterialPrices,
   listRawMaterials,
@@ -1593,6 +1595,27 @@ masterDataRouter.get('/imports', async (req, res) => {
   if (!actor) return;
   try {
     res.json({ imports: await listImportHistory() });
+  } catch (err) {
+    pgError(res, err);
+  }
+});
+
+masterDataRouter.get('/imports/:batchNumber/report', async (req, res) => {
+  const actor = await requireMasterReadAuth(req, res);
+  if (!actor) return;
+  try {
+    const report = await getImportReport(req.params.batchNumber);
+    if (!report) return res.status(404).json({ error: 'Import batch not found.', code: 'NOT_FOUND' });
+    const workbook = XLSX.utils.book_new();
+    const addSheet = (name: string, rows: unknown[]) => XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows.length ? rows : [{ message: 'No rows' }]), name);
+    addSheet('Summary', [report.summary]);
+    addSheet('Issues', report.issues);
+    addSheet('Applied', report.applied);
+    addSheet('Rollback', report.rollback);
+    const bytes = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${req.params.batchNumber}-report.xlsx"`);
+    res.send(bytes);
   } catch (err) {
     pgError(res, err);
   }

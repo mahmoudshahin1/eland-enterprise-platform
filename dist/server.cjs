@@ -5503,6 +5503,7 @@ __export(masterDataRepository_exports, {
   findImportByBatchNumber: () => findImportByBatchNumber,
   findImportByIdempotencyKey: () => findImportByIdempotencyKey,
   getCable: () => getCable,
+  getImportReport: () => getImportReport,
   getTechnicalOfficeRequest: () => getTechnicalOfficeRequest,
   increment5Readiness: () => increment5Readiness,
   listBomDuplicateObservations: () => listBomDuplicateObservations,
@@ -6296,6 +6297,53 @@ async function findImportByBatchNumber(batchNumber) {
   const prisma4 = requirePrisma4();
   return prisma4.importBatch.findUnique({ where: { batchNumber }, include: { rows: true } });
 }
+async function getImportReport(batchNumber) {
+  const prisma4 = requirePrisma4();
+  const batch = await prisma4.importBatch.findUnique({
+    where: { batchNumber },
+    include: { rows: { orderBy: { rowNumber: "asc" } }, recordLinks: { orderBy: { createdAt: "asc" } } }
+  });
+  if (!batch) return null;
+  return {
+    summary: {
+      batchNumber: batch.batchNumber,
+      sourceFile: batch.sourceFile,
+      dataType: batch.dataType,
+      status: batch.status,
+      importedBy: batch.importedBy,
+      importedDate: batch.importedDate,
+      executedAt: batch.executedAt,
+      approvedBy: batch.approvedBy,
+      approvedAt: batch.approvedAt,
+      workbookSha256: batch.workbookSha256,
+      rowCount: batch.rowCount,
+      successCount: batch.successCount,
+      errorCount: batch.errorCount,
+      warningCount: batch.warningCount,
+      skippedCount: batch.skippedCount,
+      rollbackSummary: batch.rollbackSummary,
+      rolledBackAt: batch.rolledBackAt
+    },
+    issues: batch.rows,
+    applied: batch.recordLinks.map((link) => ({
+      entityType: link.entityType,
+      entityId: link.entityId,
+      sourceKey: link.sourceKey,
+      operation: link.operation,
+      afterSha256: link.afterSha256,
+      rolledBackAt: link.rolledBackAt
+    })),
+    rollback: batch.recordLinks.map((link) => ({
+      entityType: link.entityType,
+      entityId: link.entityId,
+      sourceKey: link.sourceKey,
+      operation: link.operation,
+      beforeJson: link.beforeJson,
+      afterSha256: link.afterSha256,
+      rolledBackAt: link.rolledBackAt
+    }))
+  };
+}
 async function approveImportBatch(batchNumber, actor, reason) {
   const prisma4 = requirePrisma4();
   const existing = await prisma4.importBatch.findUnique({ where: { batchNumber } });
@@ -6415,28 +6463,28 @@ async function persistImportTransaction(args) {
     });
     if (args.kind === "cables" && args.cables) {
       for (const cable of args.cables) {
-        const write3 = cableWriteData(cable);
+        const write4 = cableWriteData(cable);
         const existing = await tx.cableMaster.findUnique({ where: { materialNumber: cable.cableCode } });
         let written;
         if (!existing) {
-          written = await tx.cableMaster.create({ data: write3 });
+          written = await tx.cableMaster.create({ data: write4 });
         } else {
           written = await tx.cableMaster.update({
             where: { materialNumber: cable.cableCode },
             data: {
-              ...write3,
-              family: write3.family ?? existing.family,
-              voltage: write3.voltage ?? existing.voltage,
-              conductor: write3.conductor ?? existing.conductor,
-              conductorSize: write3.conductorSize ?? existing.conductorSize,
-              cores: write3.cores ?? existing.cores,
-              insulation: write3.insulation ?? existing.insulation,
-              screen: write3.screen ?? existing.screen,
-              armour: write3.armour ?? existing.armour,
-              sheath: write3.sheath ?? existing.sheath,
-              sheathColour: write3.sheathColour ?? existing.sheathColour,
-              coreColour: write3.coreColour ?? existing.coreColour,
-              standard: write3.standard ?? existing.standard
+              ...write4,
+              family: write4.family ?? existing.family,
+              voltage: write4.voltage ?? existing.voltage,
+              conductor: write4.conductor ?? existing.conductor,
+              conductorSize: write4.conductorSize ?? existing.conductorSize,
+              cores: write4.cores ?? existing.cores,
+              insulation: write4.insulation ?? existing.insulation,
+              screen: write4.screen ?? existing.screen,
+              armour: write4.armour ?? existing.armour,
+              sheath: write4.sheath ?? existing.sheath,
+              sheathColour: write4.sheathColour ?? existing.sheathColour,
+              coreColour: write4.coreColour ?? existing.coreColour,
+              standard: write4.standard ?? existing.standard
             }
           });
         }
@@ -44110,6 +44158,7 @@ function loginRateLimit(req, res, next) {
 // src/server/masterDataRoutes.ts
 var import_path = __toESM(require("path"), 1);
 var import_node_crypto5 = __toESM(require("node:crypto"), 1);
+var XLSX7 = __toESM(require("xlsx"), 1);
 
 // src/server/engineeringMappingApprovalGuard.ts
 init_domainError();
@@ -45911,7 +45960,7 @@ async function listCableScrapTemplateRows(options) {
   return rows;
 }
 async function buildCableScrapTemplateWorkbook(options) {
-  const XLSX10 = await import("xlsx");
+  const XLSX11 = await import("xlsx");
   const rows = await listCableScrapTemplateRows(options);
   const cableMasterData = [
     Array.from(CABLE_MASTER_EXPORT_HEADERS),
@@ -45927,7 +45976,7 @@ async function buildCableScrapTemplateWorkbook(options) {
       r.family
     ])
   ];
-  const cableMasterSheet = XLSX10.utils.aoa_to_sheet(cableMasterData);
+  const cableMasterSheet = XLSX11.utils.aoa_to_sheet(cableMasterData);
   cableMasterSheet["!cols"] = [
     { wch: 18 },
     { wch: 18 },
@@ -45948,19 +45997,19 @@ async function buildCableScrapTemplateWorkbook(options) {
       r.scrapPercent != null ? `${r.scrapPercent}%` : ""
     ])
   ];
-  const cableBomSheet = XLSX10.utils.aoa_to_sheet(cableBomData);
+  const cableBomSheet = XLSX11.utils.aoa_to_sheet(cableBomData);
   cableBomSheet["!cols"] = [{ wch: 18 }, { wch: 8 }, { wch: 8 }, { wch: 10 }];
   const costingRefData = [
     Array.from(COSTING_REFERENCE_HEADERS),
     ...rows.map((r) => [r.cableMaterialNumber, r.qtyMeters, "", "", "", ""])
   ];
-  const costingRefSheet = XLSX10.utils.aoa_to_sheet(costingRefData);
+  const costingRefSheet = XLSX11.utils.aoa_to_sheet(costingRefData);
   costingRefSheet["!cols"] = [{ wch: 18 }, { wch: 12 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 16 }];
-  const wb = XLSX10.utils.book_new();
-  XLSX10.utils.book_append_sheet(wb, cableMasterSheet, COSTING_WORKBOOK_SHEETS.cableMaster);
-  XLSX10.utils.book_append_sheet(wb, cableBomSheet, COSTING_WORKBOOK_SHEETS.cableBom);
-  XLSX10.utils.book_append_sheet(wb, costingRefSheet, COSTING_WORKBOOK_SHEETS.costingReference);
-  const instructions = XLSX10.utils.aoa_to_sheet([
+  const wb = XLSX11.utils.book_new();
+  XLSX11.utils.book_append_sheet(wb, cableMasterSheet, COSTING_WORKBOOK_SHEETS.cableMaster);
+  XLSX11.utils.book_append_sheet(wb, cableBomSheet, COSTING_WORKBOOK_SHEETS.cableBom);
+  XLSX11.utils.book_append_sheet(wb, costingRefSheet, COSTING_WORKBOOK_SHEETS.costingReference);
+  const instructions = XLSX11.utils.aoa_to_sheet([
     ["Costing Reference Workbook \u2014 Data Ownership"],
     [""],
     ["Sheet responsibilities"],
@@ -45974,8 +46023,8 @@ async function buildCableScrapTemplateWorkbook(options) {
     ["3. Scrap is not written to Cable Master and is not included in Direct RM Cost today."],
     ["4. Enter Scrap % as 1.5 or 1.5%. Leave blank to skip a row."]
   ]);
-  XLSX10.utils.book_append_sheet(wb, instructions, COSTING_WORKBOOK_SHEETS.instructions);
-  return XLSX10.write(wb, { type: "buffer", bookType: "xlsx" });
+  XLSX11.utils.book_append_sheet(wb, instructions, COSTING_WORKBOOK_SHEETS.instructions);
+  return XLSX11.write(wb, { type: "buffer", bookType: "xlsx" });
 }
 async function previewCableScrapImport(rows) {
   const prisma4 = requirePrisma9();
@@ -46614,7 +46663,7 @@ masterDataRouter.get("/raw-material-prices-export", async (req, res) => {
     const rawMaterialCode = typeof req.query.rawMaterialCode === "string" ? req.query.rawMaterialCode : void 0;
     const workflowStatus = typeof req.query.workflowStatus === "string" ? req.query.workflowStatus : void 0;
     const prices = await listGovernedRawMaterialPrices({ rawMaterialCode, workflowStatus });
-    const XLSX10 = await import("xlsx");
+    const XLSX11 = await import("xlsx");
     const headers = [
       "Raw Material Code",
       "Description",
@@ -46645,10 +46694,10 @@ masterDataRouter.get("/raw-material-prices-export", async (req, res) => {
       p.priceBasis || "PER_KG",
       p.comment || ""
     ]);
-    const ws = XLSX10.utils.aoa_to_sheet([headers, ...data]);
-    const wb = XLSX10.utils.book_new();
-    XLSX10.utils.book_append_sheet(wb, ws, "Raw Material Prices");
-    const buf = XLSX10.write(wb, { type: "buffer", bookType: "xlsx" });
+    const ws = XLSX11.utils.aoa_to_sheet([headers, ...data]);
+    const wb = XLSX11.utils.book_new();
+    XLSX11.utils.book_append_sheet(wb, ws, "Raw Material Prices");
+    const buf = XLSX11.write(wb, { type: "buffer", bookType: "xlsx" });
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", 'attachment; filename="Raw_Material_Prices_Template.xlsx"');
     res.send(buf);
@@ -47140,7 +47189,7 @@ masterDataRouter.get("/engineering-mappings-export", async (req, res) => {
         comment: m.comments != null ? String(m.comments) : void 0
       }))
     );
-    const buf = await import("xlsx").then((XLSX10) => XLSX10.write(wb, { type: "buffer", bookType: "xlsx" }));
+    const buf = await import("xlsx").then((XLSX11) => XLSX11.write(wb, { type: "buffer", bookType: "xlsx" }));
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", 'attachment; filename="Engineering_Mapping_Export.xlsx"');
     res.send(buf);
@@ -47384,7 +47433,7 @@ masterDataRouter.get("/bom-conflicts-export", async (req, res) => {
     const classification = typeof req.query.classification === "string" ? req.query.classification : void 0;
     const q = typeof req.query.q === "string" ? req.query.q : void 0;
     const conflicts = await listBomConflictRegister({ investigationStatus, classification, q });
-    const XLSX10 = await import("xlsx");
+    const XLSX11 = await import("xlsx");
     const headers = [
       "Conflict ID",
       "Cable Material Number",
@@ -47435,10 +47484,10 @@ masterDataRouter.get("/bom-conflicts-export", async (req, res) => {
       c.approvedBy || "",
       c.approvedAt ? new Date(c.approvedAt).toISOString().slice(0, 10) : ""
     ]);
-    const ws = XLSX10.utils.aoa_to_sheet([headers, ...data]);
-    const wb = XLSX10.utils.book_new();
-    XLSX10.utils.book_append_sheet(wb, ws, "BOM Conflicts");
-    const buf = XLSX10.write(wb, { type: "buffer", bookType: "xlsx" });
+    const ws = XLSX11.utils.aoa_to_sheet([headers, ...data]);
+    const wb = XLSX11.utils.book_new();
+    XLSX11.utils.book_append_sheet(wb, ws, "BOM Conflicts");
+    const buf = XLSX11.write(wb, { type: "buffer", bookType: "xlsx" });
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", 'attachment; filename="BOM_Conflicts_Register.xlsx"');
     res.send(buf);
@@ -47553,6 +47602,26 @@ masterDataRouter.get("/imports", async (req, res) => {
   if (!actor) return;
   try {
     res.json({ imports: await listImportHistory() });
+  } catch (err) {
+    pgError(res, err);
+  }
+});
+masterDataRouter.get("/imports/:batchNumber/report", async (req, res) => {
+  const actor = await requireMasterReadAuth(req, res);
+  if (!actor) return;
+  try {
+    const report = await getImportReport(req.params.batchNumber);
+    if (!report) return res.status(404).json({ error: "Import batch not found.", code: "NOT_FOUND" });
+    const workbook = XLSX7.utils.book_new();
+    const addSheet = (name, rows) => XLSX7.utils.book_append_sheet(workbook, XLSX7.utils.json_to_sheet(rows.length ? rows : [{ message: "No rows" }]), name);
+    addSheet("Summary", [report.summary]);
+    addSheet("Issues", report.issues);
+    addSheet("Applied", report.applied);
+    addSheet("Rollback", report.rollback);
+    const bytes = XLSX7.write(workbook, { type: "buffer", bookType: "xlsx" });
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="${req.params.batchNumber}-report.xlsx"`);
+    res.send(bytes);
   } catch (err) {
     pgError(res, err);
   }
@@ -49553,7 +49622,7 @@ async function listCustomerAudit(customerId) {
 init_shippingCostRepository();
 
 // src/server/excelWorkbook.ts
-var XLSX7 = __toESM(require("xlsx"), 1);
+var XLSX8 = __toESM(require("xlsx"), 1);
 var SECRET_FIELD = /password|passwd|token|secret|jwt|session|hash|authorization|refresh/i;
 function isSecretExportField(name) {
   return SECRET_FIELD.test(String(name || ""));
@@ -49575,25 +49644,25 @@ function appendFrozenSheet(workbook, name, headers, rows) {
   }
   const sheetName = name.slice(0, 31);
   const aoa = [headers, ...rows];
-  const ws = XLSX7.utils.aoa_to_sheet(aoa, { cellDates: true });
+  const ws = XLSX8.utils.aoa_to_sheet(aoa, { cellDates: true });
   ws["!freeze"] = { xSplit: 0, ySplit: 1 };
   const lastRow = Math.max(rows.length, 0);
   const lastCol = Math.max(headers.length - 1, 0);
   ws["!autofilter"] = {
-    ref: XLSX7.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: lastRow, c: lastCol } })
+    ref: XLSX8.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: lastRow, c: lastCol } })
   };
   ws["!cols"] = headers.map((h) => ({ wch: Math.min(Math.max(h.length + 2, 14), 40) }));
-  XLSX7.utils.book_append_sheet(workbook, ws, sheetName);
+  XLSX8.utils.book_append_sheet(workbook, ws, sheetName);
 }
 function appendAoaSheet(workbook, name, rows) {
-  const ws = XLSX7.utils.aoa_to_sheet(rows, { cellDates: true });
-  XLSX7.utils.book_append_sheet(workbook, ws, name.slice(0, 31));
+  const ws = XLSX8.utils.aoa_to_sheet(rows, { cellDates: true });
+  XLSX8.utils.book_append_sheet(workbook, ws, name.slice(0, 31));
 }
 function createWorkbook() {
-  return XLSX7.utils.book_new();
+  return XLSX8.utils.book_new();
 }
 function workbookToBuffer(workbook) {
-  return XLSX7.write(workbook, { type: "buffer", bookType: "xlsx", cellDates: true });
+  return XLSX8.write(workbook, { type: "buffer", bookType: "xlsx", cellDates: true });
 }
 function sendExcelResponse(res, filename2, buffer) {
   res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
@@ -56937,13 +57006,13 @@ async function listWorkbookPriceCandidates() {
   const prisma4 = requirePrisma47();
   const fs4 = await import("node:fs");
   const path6 = await import("node:path");
-  const XLSX10 = await import("xlsx");
+  const XLSX11 = await import("xlsx");
   const filePath = path6.resolve("data/source/Raw Material List.xlsx");
   if (!fs4.existsSync(filePath)) {
     return { sourceFile: "Raw Material List.xlsx", candidates: [], missingFile: true };
   }
-  const wb = XLSX10.read(fs4.readFileSync(filePath), { type: "buffer" });
-  const rows = XLSX10.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
+  const wb = XLSX11.read(fs4.readFileSync(filePath), { type: "buffer" });
+  const rows = XLSX11.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
   const codes = rows.map((r) => String(r["Raw Material Code"] || r.Code || "").trim()).filter(Boolean);
   const existing = await prisma4.rawMaterialPrice.findMany({
     where: { rawMaterialCode: { in: codes } },
@@ -57396,7 +57465,7 @@ async function listMetalCostComponentAudit(entityId) {
 init_marketMetalPriceDefaultRepository();
 
 // src/services/costingBulkImportService.ts
-var XLSX8 = __toESM(require("xlsx"), 1);
+var XLSX9 = __toESM(require("xlsx"), 1);
 var TEMPLATE_HEADERS = {
   raw_materials: [
     "Raw Material Code",
@@ -57465,7 +57534,7 @@ var TEMPLATE_SAMPLES = {
 function buildCostingBulkTemplateWorkbook(kind) {
   const headers = TEMPLATE_HEADERS[kind];
   const samples = TEMPLATE_SAMPLES[kind] || [];
-  const sheet = XLSX8.utils.aoa_to_sheet([headers, ...samples]);
+  const sheet = XLSX9.utils.aoa_to_sheet([headers, ...samples]);
   const instructionRows = [
     [`Costing Bulk Import \u2014 ${kind}`],
     [""],
@@ -57479,11 +57548,11 @@ function buildCostingBulkTemplateWorkbook(kind) {
       "5. Metal Cost Component uploads always enter Draft. They are not auto-approved and do not affect Direct RM Cost."
     ]);
   }
-  const instructions = XLSX8.utils.aoa_to_sheet(instructionRows);
-  const wb = XLSX8.utils.book_new();
-  XLSX8.utils.book_append_sheet(wb, sheet, kind);
-  XLSX8.utils.book_append_sheet(wb, instructions, "Instructions");
-  return XLSX8.write(wb, { type: "buffer", bookType: "xlsx" });
+  const instructions = XLSX9.utils.aoa_to_sheet(instructionRows);
+  const wb = XLSX9.utils.book_new();
+  XLSX9.utils.book_append_sheet(wb, sheet, kind);
+  XLSX9.utils.book_append_sheet(wb, instructions, "Instructions");
+  return XLSX9.write(wb, { type: "buffer", bookType: "xlsx" });
 }
 function templateFileName(kind) {
   const names = {
@@ -72348,7 +72417,7 @@ pricingMasterRouter.get("/export", async (req, res) => {
   }
   try {
     const rules = await listCommercialPricingRules();
-    const XLSX10 = await import("xlsx");
+    const XLSX11 = await import("xlsx");
     const headers = [
       "Rule Code",
       "Rule Name",
@@ -72393,10 +72462,10 @@ pricingMasterRouter.get("/export", async (req, res) => {
       r.maxDiscountAllowed != null ? Number(r.maxDiscountAllowed) : "",
       r.comment || ""
     ]);
-    const ws = XLSX10.utils.aoa_to_sheet([headers, ...data]);
-    const wb = XLSX10.utils.book_new();
-    XLSX10.utils.book_append_sheet(wb, ws, "Pricing Rules");
-    const buf = XLSX10.write(wb, { type: "buffer", bookType: "xlsx" });
+    const ws = XLSX11.utils.aoa_to_sheet([headers, ...data]);
+    const wb = XLSX11.utils.book_new();
+    XLSX11.utils.book_append_sheet(wb, ws, "Pricing Rules");
+    const buf = XLSX11.write(wb, { type: "buffer", bookType: "xlsx" });
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", 'attachment; filename="Commercial_Pricing_Rules.xlsx"');
     res.send(buf);
@@ -74583,7 +74652,7 @@ customerCableRequestRouter.post("/:id/messages", async (req, res) => {
 
 // src/server/rfqIntakeRoutes.ts
 var import_express36 = require("express");
-var XLSX9 = __toESM(require("xlsx"), 1);
+var XLSX10 = __toESM(require("xlsx"), 1);
 init_domainError();
 init_auth();
 init_rbac();
@@ -74922,10 +74991,10 @@ function readFileLines(file, warnings) {
   }
   const ext = name.toLowerCase().split(".").pop() || "";
   if (["xlsx", "xls", "xlsm", "csv"].includes(ext)) {
-    const wb = XLSX9.read(bytes, { type: "buffer" });
+    const wb = XLSX10.read(bytes, { type: "buffer" });
     const lines = [];
     for (const sheetName of wb.SheetNames) {
-      const rows = XLSX9.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, blankrows: false, raw: false });
+      const rows = XLSX10.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, blankrows: false, raw: false });
       const out = extractBoqLines(rows, wb.SheetNames.length > 1 ? `${name} \u203A ${sheetName}` : name);
       lines.push(...out.lines);
       warnings.push(...out.warnings.map((w) => `${name}${wb.SheetNames.length > 1 ? ` \u203A ${sheetName}` : ""}: ${w}`));

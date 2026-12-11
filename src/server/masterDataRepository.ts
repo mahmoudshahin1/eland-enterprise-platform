@@ -1038,6 +1038,54 @@ export async function findImportByBatchNumber(batchNumber: string) {
   return prisma.importBatch.findUnique({ where: { batchNumber }, include: { rows: true } });
 }
 
+export async function getImportReport(batchNumber: string) {
+  const prisma = requirePrisma();
+  const batch = await prisma.importBatch.findUnique({
+    where: { batchNumber },
+    include: { rows: { orderBy: { rowNumber: 'asc' } }, recordLinks: { orderBy: { createdAt: 'asc' } } },
+  });
+  if (!batch) return null;
+  return {
+    summary: {
+      batchNumber: batch.batchNumber,
+      sourceFile: batch.sourceFile,
+      dataType: batch.dataType,
+      status: batch.status,
+      importedBy: batch.importedBy,
+      importedDate: batch.importedDate,
+      executedAt: batch.executedAt,
+      approvedBy: batch.approvedBy,
+      approvedAt: batch.approvedAt,
+      workbookSha256: batch.workbookSha256,
+      rowCount: batch.rowCount,
+      successCount: batch.successCount,
+      errorCount: batch.errorCount,
+      warningCount: batch.warningCount,
+      skippedCount: batch.skippedCount,
+      rollbackSummary: batch.rollbackSummary,
+      rolledBackAt: batch.rolledBackAt,
+    },
+    issues: batch.rows,
+    applied: batch.recordLinks.map((link) => ({
+      entityType: link.entityType,
+      entityId: link.entityId,
+      sourceKey: link.sourceKey,
+      operation: link.operation,
+      afterSha256: link.afterSha256,
+      rolledBackAt: link.rolledBackAt,
+    })),
+    rollback: batch.recordLinks.map((link) => ({
+      entityType: link.entityType,
+      entityId: link.entityId,
+      sourceKey: link.sourceKey,
+      operation: link.operation,
+      beforeJson: link.beforeJson,
+      afterSha256: link.afterSha256,
+      rolledBackAt: link.rolledBackAt,
+    })),
+  };
+}
+
 export async function approveImportBatch(
   batchNumber: string,
   actor: { id?: string; name?: string },
