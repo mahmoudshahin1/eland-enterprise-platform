@@ -38,7 +38,7 @@ describe('Increment 3 PostgreSQL Cable Master authority', () => {
       data: { family: 'LV', voltage: '600/1000V', insulation: 'XLPE', conductorSize: '16', cores: '1' },
     });
 
-    const found = await searchCables({ q: materialNumber, pageSize: 10 });
+    const found = await searchCables({ materialNumber, pageSize: 10 });
     assert.ok(found.cables.some((c) => c.cableCode === materialNumber));
 
     const decision = await evaluatePersistedCable({
