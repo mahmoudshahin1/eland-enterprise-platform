@@ -2214,7 +2214,7 @@ model Customer {
   drumPolicy                 String                  @default("STANDARD")
   shippingPolicy             String                  @default("STANDARD")
   accessoryPolicy            String                  @default("STANDARD")
-  ownersCanManageUsers       Boolean                 @default(true)
+  ownersCanManageUsers       Boolean                 @default(false)
   allowedQuotationCurrencies Json                    @default("[\"USD\"]")
   defaultInquiryProcessCode  InquiryProcessCode?
   customerGroupId            String?
