@@ -35,6 +35,7 @@ import {
 import { getInquiryProcessCode } from '../domain/inquiryProcessCommands';
 import { readInquiryProcessFromMetadata } from '../domain/inquiryProcessResolver';
 import { assertWorkflowHandlerCode, WORKFLOW_APPROVAL_LEVELS, WORKFLOW_HANDLER_CATALOG } from '../domain/workflowHandlerCatalog';
+import { notifyWorkflowTransition } from './workflowNotificationService';
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -103,6 +104,11 @@ function toTemplateView(template: {
   proposedById?: string | null;
   publishedById?: string | null;
   emergency?: boolean;
+  emergencyReason?: string | null;
+  emergencyPublishedAt?: Date | null;
+  retrospectiveApprovalRequired?: boolean;
+  retrospectiveApprovedById?: string | null;
+  retrospectiveApprovedAt?: Date | null;
   steps: Array<{
     stepCode: string;
     name: string;
@@ -139,6 +145,11 @@ function toTemplateView(template: {
     proposedById: template.proposedById,
     publishedById: template.publishedById,
     emergency: template.emergency,
+    emergencyReason: template.emergencyReason,
+    emergencyPublishedAt: template.emergencyPublishedAt,
+    retrospectiveApprovalRequired: template.retrospectiveApprovalRequired,
+    retrospectiveApprovedById: template.retrospectiveApprovedById,
+    retrospectiveApprovedAt: template.retrospectiveApprovedAt,
     steps: template.steps.map((s) => ({
       ...s,
       responsibleRoleCodes: Array.isArray(s.responsibleRoleCodes) ? s.responsibleRoleCodes.filter((x): x is string => typeof x === 'string') : [],
@@ -477,6 +488,31 @@ export async function reviewWorkflowTemplate(templateId: string, actor: RequestA
   return toTemplateView(updated);
 }
 
+async function assertEmergencyApproverUnavailable(
+  template: { steps: Array<{ approvalLevel: string; approverRoleCodes: unknown }> },
+  actor: RequestActor,
+) {
+  const roleCodes = [...new Set(template.steps.flatMap((step) =>
+    step.approvalLevel !== 'NONE' && Array.isArray(step.approverRoleCodes)
+      ? step.approverRoleCodes.filter((value): value is string => typeof value === 'string').map((value) => value.trim().toUpperCase())
+      : []
+  ).filter(Boolean))];
+  if (roleCodes.length === 0) return;
+  const prisma = requirePrisma();
+  const holders = await prisma.userRole.findMany({
+    where: { role: { code: { in: roleCodes }, isActive: true }, user: { isActive: true, isLocked: false } },
+    select: { userId: true, user: { select: { email: true } } },
+  });
+  const actorKeys = new Set([actor.id, actor.email].filter((value): value is string => Boolean(value)));
+  const other = holders.find((holder) => !actorKeys.has(holder.userId) && !actorKeys.has(holder.user.email || ''));
+  if (other) {
+    throw Object.assign(new Error('Emergency publication is allowed only when no other active approver holds an approval role.'), {
+      code: 'EMERGENCY_APPROVER_AVAILABLE',
+      http: 409,
+    });
+  }
+}
+
 export async function publishWorkflowTemplate(templateId: string, actor: RequestActor, emergency = false, reason?: string | null) {
   if (emergency) assertCanEmergencyPublishWorkflow(actor);
   else assertCanAdminWorkflow(actor);
@@ -492,6 +528,13 @@ export async function publishWorkflowTemplate(templateId: string, actor: Request
   if (!template) throw Object.assign(new Error('Workflow template not found.'), { code: 'NOT_FOUND' });
   if (!emergency && template.status !== 'APPROVED') throw Object.assign(new Error('Only approved workflow versions can be published.'), { code: 'INVALID_STATE', http: 409 });
   if (emergency && template.status !== 'IN_REVIEW' && template.status !== 'APPROVED') throw Object.assign(new Error('Emergency publication requires a workflow version in review or approved.'), { code: 'INVALID_STATE', http: 409 });
+  if (!emergency) {
+    const pendingRetrospective = await prisma.workflowTemplate.findFirst({ where: { code: template.code, retrospectiveApprovalRequired: true } });
+    if (pendingRetrospective) {
+      throw Object.assign(new Error(`Normal publication is blocked until emergency version ${pendingRetrospective.code} v${pendingRetrospective.version} receives retrospective approval.`), { code: 'RETROSPECTIVE_APPROVAL_REQUIRED', http: 409 });
+    }
+  }
+  if (emergency) await assertEmergencyApproverUnavailable(template, actor);
   if (!emergency) {
     const approval = template.reviews.find((review) =>
       review.decision === 'APPROVED' &&
@@ -511,9 +554,37 @@ export async function publishWorkflowTemplate(templateId: string, actor: Request
   });
   const updated = await prisma.$transaction(async (tx) => {
     await tx.workflowTemplate.updateMany({ where: { code: template.code, isActive: true }, data: { isActive: false } });
-    return tx.workflowTemplate.update({ where: { id: templateId }, data: { isActive: true, status: 'PUBLISHED', emergency, publishedById: actor.id || actor.email || null, publishedAt: new Date() }, include: { steps: { orderBy: { sortOrder: 'asc' } }, transitions: true } });
+    return tx.workflowTemplate.update({ where: { id: templateId }, data: { isActive: true, status: 'PUBLISHED', emergency, emergencyReason: emergency ? reason?.trim() || null : null, emergencyPublishedAt: emergency ? new Date() : null, retrospectiveApprovalRequired: emergency, retrospectiveApprovedById: null, retrospectiveApprovedAt: null, publishedById: actor.id || actor.email || null, publishedAt: new Date() }, include: { steps: { orderBy: { sortOrder: 'asc' } }, transitions: true } });
   });
   await appendServerAudit({ actorId: actor.id || actor.email || null, actorName: actor.name || actor.email || null, entity: 'WorkflowTemplate', entityId: templateId, action: emergency ? 'EMERGENCY_PUBLISH_VERSION' : 'PUBLISH_VERSION', newValue: { version: template.version, emergency, reason: reason?.trim() || null }, message: emergency ? `Emergency publication reason: ${reason?.trim()}` : undefined });
+  if (emergency) {
+    await notifyWorkflowTransition('WORKFLOW_EMERGENCY_PUBLICATION', {
+      reason: reason?.trim() || null,
+      workflowTemplateCode: template.code,
+      workflowTemplateVersion: template.version,
+      baseUrl: process.env.APP_BASE_URL || process.env.PUBLIC_APP_URL || null,
+    });
+  }
+  return toTemplateView(updated);
+}
+
+export async function retrospectiveApproveWorkflowTemplate(templateId: string, actor: RequestActor, comment?: string | null) {
+  assertCanAdminWorkflow(actor);
+  const prisma = requirePrisma();
+  const template = await prisma.workflowTemplate.findUnique({ where: { id: templateId }, include: { steps: true, transitions: true } });
+  if (!template) throw Object.assign(new Error('Workflow template not found.'), { code: 'NOT_FOUND' });
+  if (template.status !== 'PUBLISHED' || !template.emergency || !template.retrospectiveApprovalRequired) {
+    throw Object.assign(new Error('Only an emergency-published version awaiting retrospective approval can be approved.'), { code: 'INVALID_STATE', http: 409 });
+  }
+  const reviewer = actor.id || actor.email || 'unknown';
+  if (template.publishedById && template.publishedById === reviewer) {
+    throw Object.assign(new Error('The emergency publisher cannot provide the retrospective approval.'), { code: 'INVALID_STATE', http: 409 });
+  }
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.workflowTemplateReview.create({ data: { templateId, version: template.version, contentHash: template.contentHash, reviewerId: reviewer, decision: 'RETROSPECTIVE_APPROVED', comment: comment?.trim() || null } });
+    return tx.workflowTemplate.update({ where: { id: templateId }, data: { retrospectiveApprovalRequired: false, retrospectiveApprovedById: reviewer, retrospectiveApprovedAt: new Date() }, include: { steps: { orderBy: { sortOrder: 'asc' } }, transitions: true } });
+  });
+  await appendServerAudit({ actorId: actor.id || actor.email || null, actorName: actor.name || actor.email || null, entity: 'WorkflowTemplate', entityId: templateId, action: 'RETROSPECTIVE_APPROVE_EMERGENCY_VERSION', newValue: { version: template.version, comment: comment?.trim() || null } });
   return toTemplateView(updated);
 }
 

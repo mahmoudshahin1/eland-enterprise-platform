@@ -280,3 +280,18 @@ describe('VIP auto-costing notifications', () => {
     assert.equal(leadPlan.link, '/internal/technical-office?tab=custom_cables&request=req_9');
   });
 });
+
+describe('Emergency workflow publication notifications', () => {
+  it('addresses administrators and explains the retrospective approval gate', () => {
+    const plan = planWorkflowNotification('WORKFLOW_EMERGENCY_PUBLICATION', {
+      reason: 'Production outage requires immediate controlled publication.',
+      workflowTemplateCode: 'STANDARD_INQUIRY_V1',
+      workflowTemplateVersion: 4,
+      baseUrl: 'https://app.example.com',
+    });
+    assert.deepEqual(plan.audience, { kind: 'roles', roleCodes: ['SYSTEM_ADMINISTRATOR'] });
+    assert.equal(plan.link, '/internal/administration?tab=workflows');
+    assert.match(plan.message, /retrospective approval/i);
+    assert.match(plan.emailBody, /Production outage requires immediate controlled publication/);
+  });
+});

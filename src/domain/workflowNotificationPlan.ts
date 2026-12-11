@@ -33,6 +33,7 @@ export type WorkflowNotificationEvent =
   | 'SALES_RETURNED_TO_TO'
   | 'SALES_WON'
   | 'SALES_LOST'
+  | 'WORKFLOW_EMERGENCY_PUBLICATION'
   | CustomCableNotificationEvent;
 
 export const SALES_ROLE_CODES = ['SALES_REPRESENTATIVE', 'SALES_MANAGER'] as const;
@@ -87,6 +88,8 @@ export interface WorkflowNotificationContext {
   emailAttachments?: ReadonlyArray<{ filename: string; contentType: string; contentBase64: string }> | null;
   /** e.g. APP_BASE_URL; when absent the email links are site-relative. */
   baseUrl?: string | null;
+  workflowTemplateCode?: string | null;
+  workflowTemplateVersion?: number | null;
 }
 
 export type NotificationAudience =
@@ -494,6 +497,16 @@ export function planWorkflowNotification(
         `Inquiry ${won ? 'won' : 'lost'}: ${ref(ctx)}`,
         `Sales marked inquiry ${ref(ctx)} for ${customer} as ${won ? 'won' : 'lost'}.${reason ? ` Reason: ${reason}` : ''}`,
         salesTarget()
+      );
+    }
+    case 'WORKFLOW_EMERGENCY_PUBLICATION': {
+      const version = ctx.workflowTemplateVersion ? ` v${ctx.workflowTemplateVersion}` : '';
+      const template = `${ctx.workflowTemplateCode || 'workflow'}${version}`;
+      return build(
+        { kind: 'roles', roleCodes: ['SYSTEM_ADMINISTRATOR'] },
+        `Emergency workflow publication: ${template}`,
+        `Workflow template ${template} was published under the emergency path. A second-person retrospective approval is required before normal workflow publication can continue.${reason ? ` Reason: ${reason}` : ''}`,
+        '/internal/administration?tab=workflows'
       );
     }
     default: {

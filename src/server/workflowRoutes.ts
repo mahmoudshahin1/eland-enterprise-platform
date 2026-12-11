@@ -15,6 +15,7 @@ import {
   proposeWorkflowTemplate,
   publishWorkflowTemplate,
   reviewWorkflowTemplate,
+  retrospectiveApproveWorkflowTemplate,
   startWorkflow,
   transitionWorkflow,
 } from './workflowRuntimeRepository';
@@ -42,7 +43,7 @@ function handleErr(err: unknown, res: { status: (n: number) => { json: (b: unkno
   if (e.code === 'UNAUTHORIZED' || e.http === 401) {
     return res.status(401).json({ error: e.message, code: 'UNAUTHORIZED' });
   }
-  if (e.code === 'INVALID_WORKFLOW_TRANSITION' || e.code === 'WORKFLOW_CONDITION_FAILED' || e.code === 'INVALID_STATE') {
+  if (e.code === 'INVALID_WORKFLOW_TRANSITION' || e.code === 'WORKFLOW_CONDITION_FAILED' || e.code === 'INVALID_STATE' || e.code === 'EMERGENCY_APPROVER_AVAILABLE' || e.code === 'RETROSPECTIVE_APPROVAL_REQUIRED') {
     return res.status(409).json({ error: e.message, code: e.code });
   }
   return res.status(e.http || 400).json({ error: e.message, code: e.code || 'BAD_REQUEST' });
@@ -219,6 +220,13 @@ workflowRouter.post('/templates/:templateId/review', async (req, res) => {
 workflowRouter.post('/templates/:templateId/publish', async (req, res) => {
   try {
     const result = await publishWorkflowTemplate(req.params.templateId, await actorFromRequest(req), req.body?.emergency === true, req.body?.reason);
+    res.json({ template: result });
+  } catch (err) { handleErr(err, res); }
+});
+
+workflowRouter.post('/templates/:templateId/retrospective-approve', async (req, res) => {
+  try {
+    const result = await retrospectiveApproveWorkflowTemplate(req.params.templateId, await actorFromRequest(req), req.body?.comment);
     res.json({ template: result });
   } catch (err) { handleErr(err, res); }
 });

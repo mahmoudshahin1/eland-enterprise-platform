@@ -874,7 +874,7 @@ export function assertCanAdminWorkflow(actor: RequestActor): void {
 
 export function assertCanEmergencyPublishWorkflow(actor: RequestActor): void {
   assertCanAdminWorkflow(actor);
-  if (actor.permissionCodes && actor.permissionCodes.length > 0 && denyIfMissingGranular(actor, [['WORKFLOW', 'WORKFLOW', 'EMERGENCY_PUBLISH']])) {
+  if (actor.permissionCodes && actor.permissionCodes.length > 0 && denyIfMissingGranular(actor, [['WORKFLOW', 'TEMPLATE', 'EMERGENCY_PUBLISH']])) {
     throw issue('UNAUTHORIZED', 'Your role is not authorized for emergency workflow publication.');
   }
 }

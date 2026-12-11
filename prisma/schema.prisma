@@ -3505,6 +3505,11 @@ model WorkflowTemplate {
   publishedById      String?
   publishedAt        DateTime?
   emergency          Boolean             @default(false)
+  emergencyReason    String?
+  emergencyPublishedAt DateTime?
+  retrospectiveApprovalRequired Boolean @default(false)
+  retrospectiveApprovedById String?
+  retrospectiveApprovedAt DateTime?
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 

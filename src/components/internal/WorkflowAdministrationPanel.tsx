@@ -27,6 +27,9 @@ type WorkflowTemplate = {
   proposedById?: string | null;
   publishedById?: string | null;
   emergency?: boolean;
+  emergencyReason?: string | null;
+  retrospectiveApprovalRequired?: boolean;
+  retrospectiveApprovedById?: string | null;
   steps: WorkflowStep[];
   transitions: WorkflowTransition[];
 };
@@ -99,6 +102,14 @@ export const WorkflowAdministrationPanel: React.FC<{ token: string | null }> = (
     });
   };
 
+  const retrospectiveApprove = () => {
+    if (!selected) return;
+    const comment = window.prompt('Retrospective approval comment (optional):', '') ?? '';
+    void action(async () => {
+      await api(`/api/v2/workflows/templates/${selected.id}/retrospective-approve`, { method: 'POST', body: JSON.stringify({ comment }) });
+    });
+  };
+
   if (!token) return <div className="bg-white border border-slate-200 p-4 text-sm text-slate-600">Sign in to manage workflow templates.</div>;
 
   return (
@@ -124,6 +135,7 @@ export const WorkflowAdministrationPanel: React.FC<{ token: string | null }> = (
         {error && <div className="border border-red-200 bg-red-50 text-red-800 px-3 py-2 text-xs font-semibold">{error}</div>}
         {!selected && <p className="text-sm text-slate-500">Select a workflow version to inspect it.</p>}
         {selected && <>
+          {selected.retrospectiveApprovalRequired ? <div className="border border-amber-300 bg-amber-50 text-amber-900 px-3 py-2 text-xs font-semibold">Emergency publication is active. Normal publication is blocked until a second administrator records retrospective approval.</div> : null}
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><h2 className="font-extrabold">{selected.name}</h2><p className="text-xs text-slate-500">{selected.code} · version {selected.version} · {selected.status}</p><p className="text-[10px] text-slate-400 break-all">Hash: {selected.contentHash || '—'}</p></div>
             <div className="flex flex-wrap gap-2 text-xs">
@@ -131,6 +143,7 @@ export const WorkflowAdministrationPanel: React.FC<{ token: string | null }> = (
               {selected.status === 'IN_REVIEW' ? <><button className="eq-btn2" disabled={busy} onClick={() => review('APPROVED')}>Approve</button><button className="eq-btn2" disabled={busy} onClick={() => review('REJECTED')}>Reject</button></> : null}
               {selected.status === 'APPROVED' ? <button className="eq-btn" disabled={busy} onClick={() => publish(false)}>Publish</button> : null}
               {selected.status === 'IN_REVIEW' || selected.status === 'APPROVED' ? <button className="eq-btn2" disabled={busy} onClick={() => publish(true)}>Emergency publish</button> : null}
+              {selected.retrospectiveApprovalRequired ? <button className="eq-btn" disabled={busy} onClick={retrospectiveApprove}>Retrospective approve</button> : null}
             </div>
           </div>
 

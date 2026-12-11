@@ -29,6 +29,11 @@ export const MINIMUM_NOTIFICATION_EVENTS = [
     checklist: 'released order',
     description: 'Fired when a sales-agreement release creates a confirmed sales order.',
   },
+  {
+    code: 'WORKFLOW_EMERGENCY_PUBLICATION',
+    checklist: 'security / audit',
+    description: 'Fired when a workflow template is published through the emergency path and retrospective approval is required.',
+  },
 ] as const;
 
 /**
