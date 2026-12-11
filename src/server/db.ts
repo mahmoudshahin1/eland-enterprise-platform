@@ -63,14 +63,18 @@ export async function checkDatabase(): Promise<{
   if (!client) {
     return { ok: false, postgresql: false, prisma: false, error: 'DATABASE_URL is not set' };
   }
-  try {
-    await client.$queryRaw`SELECT 1`;
-    return { ok: true, postgresql: true, prisma: true };
-  } catch (err) {
-    const error = err instanceof Error ? err.message : String(err);
-    logPlatform('error', 'postgresql.health_failed', { error });
-    return { ok: false, postgresql: false, prisma: true, error };
+  let lastError = 'Database health check failed.';
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await client.$queryRaw`SELECT 1`;
+      return { ok: true, postgresql: true, prisma: true };
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
   }
+  logPlatform('error', 'postgresql.health_failed', { error: lastError });
+  return { ok: false, postgresql: false, prisma: true, error: lastError };
 }
 
 export async function disconnectPrisma(): Promise<void> {
