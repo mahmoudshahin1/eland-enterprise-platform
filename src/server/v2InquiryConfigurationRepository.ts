@@ -403,16 +403,11 @@ export async function createV2Inquiry(input: CreateV2InquiryInput, actor: Reques
   const resolvedProcess = await resolveInquiryProcess(customerMasterId);
 
   const allocateInquiryNumber = async () => {
-    // VIP Fast Track: INQ-YY-MM-000001, lock-safe, no fallback. Standard: unchanged below.
+    // VIP Fast Track: INQ-YY-MM-000001, lock-safe. Standard uses the canonical yearly sequence.
     if (resolvedProcess.processCode === 'VIP_FAST_TRACK') {
       return allocateVipInquiryNumber(actor);
     }
-    try {
-      return (await allocateNextNumber('INQ_COMMERCIAL', actor)).value;
-    } catch {
-      const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
-      return `INQ-${stamp}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
-    }
+    return (await allocateNextNumber('INQ_COMMERCIAL', actor)).value;
   };
 
   const baseMetadata = applySystemMarketMetalDefaultsOnCreate(

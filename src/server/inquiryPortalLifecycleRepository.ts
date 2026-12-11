@@ -48,28 +48,9 @@ function metadataOf(value: unknown): Record<string, unknown> {
 }
 
 export async function allocatePortalInquiryNumber(actor?: RequestActor): Promise<string> {
-  const prisma = requirePrisma();
-  const code = 'INQ_PORTAL';
-  const existing = await prisma.numberSequence.findUnique({ where: { code } });
-  if (!existing) {
-    try {
-      await prisma.numberSequence.create({
-        data: {
-          code,
-          name: 'Portal inquiry',
-          prefix: 'INQ-',
-          format: '{PREFIX}{YY}-{###}',
-          nextSerial: 1,
-          active: true,
-          description: 'Short inquiry numbers such as INQ-26-001. Existing long numbers stay valid.',
-        },
-      });
-    } catch (err) {
-      const known = err as { code?: string };
-      if (known.code !== 'P2002') throw err;
-    }
-  }
-  const allocated = await allocateNextNumber(code, actor);
+  // New portal inquiries share the canonical yearly sequence with Sales/V2 inquiries.
+  // Existing INQ_PORTAL values remain valid historical identifiers but are never allocated again.
+  const allocated = await allocateNextNumber('INQ_COMMERCIAL', actor);
   return allocated.value;
 }
 

@@ -20393,28 +20393,7 @@ function metadataOf(value) {
   return { ...value };
 }
 async function allocatePortalInquiryNumber(actor) {
-  const prisma4 = requirePrisma21();
-  const code = "INQ_PORTAL";
-  const existing = await prisma4.numberSequence.findUnique({ where: { code } });
-  if (!existing) {
-    try {
-      await prisma4.numberSequence.create({
-        data: {
-          code,
-          name: "Portal inquiry",
-          prefix: "INQ-",
-          format: "{PREFIX}{YY}-{###}",
-          nextSerial: 1,
-          active: true,
-          description: "Short inquiry numbers such as INQ-26-001. Existing long numbers stay valid."
-        }
-      });
-    } catch (err) {
-      const known = err;
-      if (known.code !== "P2002") throw err;
-    }
-  }
-  const allocated = await allocateNextNumber(code, actor);
+  const allocated = await allocateNextNumber("INQ_COMMERCIAL", actor);
   return allocated.value;
 }
 async function loadInquiry(inquiryId) {
@@ -30694,12 +30673,7 @@ async function createV2Inquiry(input, actor) {
     if (resolvedProcess.processCode === "VIP_FAST_TRACK") {
       return allocateVipInquiryNumber(actor);
     }
-    try {
-      return (await allocateNextNumber("INQ_COMMERCIAL", actor)).value;
-    } catch {
-      const stamp2 = (/* @__PURE__ */ new Date()).toISOString().replace(/[-:TZ.]/g, "").slice(0, 14);
-      return `INQ-${stamp2}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
-    }
+    return (await allocateNextNumber("INQ_COMMERCIAL", actor)).value;
   };
   const baseMetadata = applySystemMarketMetalDefaultsOnCreate(
     {
@@ -34418,14 +34392,8 @@ async function createInquiry(input, actor) {
   if (resolvedProcess.processCode === "VIP_FAST_TRACK") {
     inquiryNumber = await allocateVipInquiryNumber(actor);
   } else {
-    const stamp2 = (/* @__PURE__ */ new Date()).toISOString().replace(/[-:TZ.]/g, "").slice(0, 8);
-    const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-    try {
-      const { allocatePortalInquiryNumber: allocatePortalInquiryNumber2 } = await Promise.resolve().then(() => (init_inquiryPortalLifecycleRepository(), inquiryPortalLifecycleRepository_exports));
-      inquiryNumber = await allocatePortalInquiryNumber2(actor);
-    } catch {
-      inquiryNumber = `INQ-${stamp2}-${rand}`;
-    }
+    const { allocatePortalInquiryNumber: allocatePortalInquiryNumber2 } = await Promise.resolve().then(() => (init_inquiryPortalLifecycleRepository(), inquiryPortalLifecycleRepository_exports));
+    inquiryNumber = await allocatePortalInquiryNumber2(actor);
   }
   const groupKey = input.customerReference || inquiryNumber;
   const commercialMetadata = applyInquiryProcessToMetadata(baseMetadata, resolvedProcess);

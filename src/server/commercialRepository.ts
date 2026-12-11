@@ -239,19 +239,13 @@ export async function createInquiry(
 
   // Number is allocated once the process is known.
   // VIP Fast Track: INQ-YY-MM-000001 (monthly, lock-safe, no fallback).
-  // Standard: unchanged — portal sequence with the existing fallback.
+  // Standard: the canonical yearly sequence is shared by every inquiry entry point.
   let inquiryNumber: string;
   if (resolvedProcess.processCode === 'VIP_FAST_TRACK') {
     inquiryNumber = await allocateVipInquiryNumber(actor);
   } else {
-    const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 8);
-    const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-    try {
-      const { allocatePortalInquiryNumber } = await import('./inquiryPortalLifecycleRepository');
-      inquiryNumber = await allocatePortalInquiryNumber(actor);
-    } catch {
-      inquiryNumber = `INQ-${stamp}-${rand}`;
-    }
+    const { allocatePortalInquiryNumber } = await import('./inquiryPortalLifecycleRepository');
+    inquiryNumber = await allocatePortalInquiryNumber(actor);
   }
   const groupKey = input.customerReference || inquiryNumber;
 
