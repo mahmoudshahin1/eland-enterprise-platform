@@ -1,0 +1,1 @@
+import{ad as m}from"./index-DU8dKJd5.js";async function n(a,o,c=m){return c(a,{customerName:(o==null?void 0:o.companyName)||(o==null?void 0:o.fullName)||void 0,contactPerson:(o==null?void 0:o.fullName)||void 0,projectName:"Customer Cable Inquiry",currency:"USD",notes:"Created from customer inquiry workspace."})}export{n as c};

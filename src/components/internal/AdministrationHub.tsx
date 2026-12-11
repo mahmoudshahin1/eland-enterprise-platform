@@ -13,12 +13,13 @@ import {
   Lock,
   UserX,
   KeyRound,
+  Settings,
 } from 'lucide-react';
 import { AdministrationCustomersPanel } from './AdministrationCustomersPanel';
 import { OrganizationAdmin } from './admin/OrganizationAdmin';
 import { DashboardStatCard } from '../common/DashboardStatCard';
 
-type AdminTab = 'overview' | 'users' | 'roles' | 'security' | 'customers' | 'customer_users' | 'organization';
+type AdminTab = 'overview' | 'users' | 'roles' | 'security' | 'customers' | 'customer_users' | 'organization' | 'settings';
 
 type SafeUser = {
   id: string;
@@ -49,6 +50,7 @@ type SafeRole = {
 };
 
 type PermissionRow = { module: string; resource: string; action: string; description: string };
+type AdminSettingRow = { key: string; valueJson: unknown; persisted: boolean };
 
 function authHeaders(token: string | null) {
   return {
@@ -83,6 +85,7 @@ export const AdministrationHub: React.FC = () => {
   const [roleDetail, setRoleDetail] = useState<any>(null);
   const [allowed, setAllowed] = useState<Set<string>>(new Set());
   const [canAssign, setCanAssign] = useState(false);
+  const [settings, setSettings] = useState<AdminSettingRow[]>([]);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [editUser, setEditUser] = useState<SafeUser | null>(null);
@@ -157,6 +160,12 @@ export const AdministrationHub: React.FC = () => {
     setCanAssign(Boolean(data.canAssign));
   }, [api, token]);
 
+  const loadSettings = useCallback(async () => {
+    if (!token) return;
+    const data = await api('/api/admin/settings');
+    setSettings(data.settings || []);
+  }, [api, token]);
+
   const loadRoleDetail = useCallback(
     async (id: string) => {
       if (!token) return;
@@ -173,13 +182,13 @@ export const AdministrationHub: React.FC = () => {
     setBusy(true);
     setError(null);
     try {
-      await Promise.all([loadSummary(), loadUsers(), loadRoles(), loadCatalog()]);
+      await Promise.all([loadSummary(), loadUsers(), loadRoles(), loadCatalog(), loadSettings()]);
     } catch (err: any) {
       setError(err.message);
     } finally {
       setBusy(false);
     }
-  }, [loadSummary, loadUsers, loadRoles, loadCatalog]);
+  }, [loadSummary, loadUsers, loadRoles, loadCatalog, loadSettings]);
 
   useEffect(() => {
     if (!token) {
@@ -221,6 +230,7 @@ export const AdministrationHub: React.FC = () => {
     { id: 'organization', label: 'Organization', icon: Users },
     { id: 'roles', label: 'Roles & Permissions', icon: ShieldCheck },
     { id: 'security', label: 'Security summary', icon: UserCog },
+    { id: 'settings', label: 'Platform settings', icon: Settings },
   ];
 
   const pageCount = Math.max(1, Math.ceil(totalUsers / take));
@@ -345,6 +355,46 @@ export const AdministrationHub: React.FC = () => {
         <div className="bg-white rounded-none border border-slate-200 p-4 text-xs space-y-2">
           <p className="font-bold">Figures above are counted from PostgreSQL (`UserAccount`, `Role`, `Permission`, `AuditEvent`). Nothing is fabricated.</p>
           <p className="text-slate-500">Passwords are stored as bcrypt hashes only. Reset uses a hashed ticket; the plaintext token is never written to AuditEvent.</p>
+        </div>
+      )}
+
+      {tab === 'settings' && (
+        <div className="space-y-3">
+          <div className="bg-white rounded-none border border-slate-200 p-4">
+            <h2 className="text-sm font-extrabold">Platform settings</h2>
+            <p className="text-xs text-slate-500 mt-1">Validated settings are stored in PostgreSQL and every change is audited.</p>
+          </div>
+          {settings.map((setting) => {
+            const isBoolean = typeof setting.valueJson === 'boolean';
+            const value = setting.valueJson as boolean | number;
+            return (
+              <div key={setting.key} className="bg-white rounded-none border border-slate-200 p-4 flex flex-wrap items-center gap-3">
+                <div className="min-w-[280px] flex-1">
+                  <p className="text-xs font-extrabold">{setting.key}</p>
+                  <p className="text-[11px] text-slate-500">{setting.persisted ? 'Persisted override' : 'Default value'}</p>
+                </div>
+                {isBoolean ? (
+                  <label className="text-xs font-semibold flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(value)}
+                      onChange={(e) => void runAction(async () => { await api(`/api/admin/settings/${encodeURIComponent(setting.key)}`, { method: 'PUT', body: JSON.stringify({ value: e.target.checked }) }); })}
+                    />
+                    {value ? 'Enabled' : 'Disabled'}
+                  </label>
+                ) : (
+                  <input
+                    type="number"
+                    value={Number(value)}
+                    min={0}
+                    onChange={(e) => setSettings((rows) => rows.map((row) => row.key === setting.key ? { ...row, valueJson: Number(e.target.value) } : row))}
+                    onBlur={(e) => void runAction(async () => { await api(`/api/admin/settings/${encodeURIComponent(setting.key)}`, { method: 'PUT', body: JSON.stringify({ value: Number(e.target.value) }) }); })}
+                    className="w-48 rounded-none border border-slate-300 px-2 py-1 text-xs"
+                  />
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 
