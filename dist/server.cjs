@@ -35238,9 +35238,8 @@ async function createInquiryRevision(inquiryId, actor) {
     err.code = "INVALID_STATE";
     throw err;
   }
-  const stamp2 = (/* @__PURE__ */ new Date()).toISOString().replace(/[-:TZ.]/g, "").slice(0, 8);
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-  const inquiryNumber = `INQ-${stamp2}-${rand}`;
+  const { allocatePortalInquiryNumber: allocatePortalInquiryNumber2 } = await Promise.resolve().then(() => (init_inquiryPortalLifecycleRepository(), inquiryPortalLifecycleRepository_exports));
+  const inquiryNumber = await allocatePortalInquiryNumber2(actor);
   const nextVersion = (current.versionNo || 1) + 1;
   const created = await prisma4.$transaction(async (tx) => {
     await tx.commercialInquiry.update({

@@ -1263,9 +1263,8 @@ export async function createInquiryRevision(inquiryId: string, actor: RequestAct
     throw err;
   }
 
-  const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 8);
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-  const inquiryNumber = `INQ-${stamp}-${rand}`;
+  const { allocatePortalInquiryNumber } = await import('./inquiryPortalLifecycleRepository');
+  const inquiryNumber = await allocatePortalInquiryNumber(actor);
   const nextVersion = (current.versionNo || 1) + 1;
 
   const created = await prisma.$transaction(async (tx) => {
