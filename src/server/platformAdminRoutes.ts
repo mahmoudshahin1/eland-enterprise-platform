@@ -19,7 +19,7 @@ import {
 import { getPlatformKpis } from './dashboardKpiService';
 import { runWhitelistedReport } from './reportRuntimeService';
 import { ADMIN_SETTING_DEFINITIONS, listAdminSettings, setAdminSetting, type AdminSettingKey } from './platform/settingsRegistry';
-import { listBackgroundJobs, requestJobCancellation } from './jobs/jobQueue';
+import { listBackgroundJobs, requestJobCancellation, retryFailedJob } from './jobs/jobQueue';
 import { appendServerAudit } from './serverAudit';
 
 export const platformAdminRouter = Router();
@@ -86,6 +86,26 @@ platformAdminRouter.post('/jobs/:id/cancel', async (req, res) => {
       message: 'Background job cancellation requested by platform administrator.',
     });
     res.json({ cancelled: true });
+  } catch (err) {
+    return handleAuthError(err, res);
+  }
+});
+
+platformAdminRouter.post('/jobs/:id/retry', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  try {
+    assertCanManagePlatformMetadata(actor);
+    const result = await retryFailedJob(req.params.id);
+    if (result.count === 0) return res.status(404).json({ error: 'Failed job not found or not eligible for retry.', code: 'NOT_FOUND' });
+    await appendServerAudit({
+      actorId: actor.id || actor.email || null,
+      actorName: actor.name || actor.email || null,
+      entity: 'BackgroundJob',
+      entityId: req.params.id,
+      action: 'RETRY',
+      message: 'Failed background job re-queued by platform administrator.',
+    });
+    res.json({ retried: true });
   } catch (err) {
     return handleAuthError(err, res);
   }

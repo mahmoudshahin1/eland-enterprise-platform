@@ -118,6 +118,23 @@ export async function requestJobCancellation(id: string) {
   });
 }
 
+/** Re-queue a terminal failure after an administrator has reviewed it. */
+export async function retryFailedJob(id: string) {
+  return requirePrisma().backgroundJob.updateMany({
+    where: { id, status: BackgroundJobStatus.FAILED },
+    data: {
+      status: BackgroundJobStatus.QUEUED,
+      runAfter: new Date(),
+      attempts: 0,
+      lastError: null,
+      cancelRequestedAt: null,
+      leaseUntil: null,
+      leaseOwner: null,
+      heartbeatAt: null,
+    },
+  });
+}
+
 export async function listBackgroundJobs(limit = 100) {
   return requirePrisma().backgroundJob.findMany({
     orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
