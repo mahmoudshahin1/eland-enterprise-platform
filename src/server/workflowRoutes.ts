@@ -210,6 +210,7 @@ workflowRouter.post('/templates/:templateId/review', async (req, res) => {
   try {
     const decision = String(req.body?.decision || '').toUpperCase();
     if (decision !== 'APPROVED' && decision !== 'REJECTED') return res.status(400).json({ error: 'Decision must be APPROVED or REJECTED.', code: 'BAD_REQUEST' });
+    if (decision === 'REJECTED' && !String(req.body?.comment || '').trim()) return res.status(400).json({ error: 'A rejection comment is required.', code: 'VALIDATION_FAILED' });
     const result = await reviewWorkflowTemplate(req.params.templateId, await actorFromRequest(req), decision, req.body?.comment);
     res.json({ template: result });
   } catch (err) { handleErr(err, res); }

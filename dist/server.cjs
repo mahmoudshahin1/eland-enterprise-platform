@@ -22180,6 +22180,9 @@ async function proposeWorkflowTemplate(templateId, actor) {
 }
 async function reviewWorkflowTemplate(templateId, actor, decision, comment) {
   assertCanAdminWorkflow(actor);
+  if (decision === "REJECTED" && !comment?.trim()) {
+    throw Object.assign(new Error("Rejecting a workflow version requires a review comment."), { code: "VALIDATION_FAILED", http: 400 });
+  }
   const prisma4 = requirePrisma25();
   const template = await prisma4.workflowTemplate.findUnique({ where: { id: templateId } });
   if (!template) throw Object.assign(new Error("Workflow template not found."), { code: "NOT_FOUND" });
@@ -22197,16 +22200,24 @@ async function publishWorkflowTemplate(templateId, actor, emergency = false, rea
   else assertCanAdminWorkflow(actor);
   if (emergency) {
     if (!await getAdminSetting("workflow.emergencyPublishEnabled")) throw Object.assign(new Error("Emergency workflow publication is disabled by platform policy."), { code: "INVALID_STATE", http: 409 });
-    if (!reason || reason.trim().length < 10) throw Object.assign(new Error("Emergency publication requires a reason of at least 10 characters."), { code: "VALIDATION_FAILED", http: 400 });
+    if (!reason || reason.trim().length < 20) throw Object.assign(new Error("Emergency publication requires a reason of at least 20 characters."), { code: "VALIDATION_FAILED", http: 400 });
   }
   const prisma4 = requirePrisma25();
   const template = await prisma4.workflowTemplate.findUnique({
     where: { id: templateId },
-    include: { steps: true, transitions: true }
+    include: { steps: true, transitions: true, reviews: { orderBy: { createdAt: "desc" } } }
   });
   if (!template) throw Object.assign(new Error("Workflow template not found."), { code: "NOT_FOUND" });
   if (!emergency && template.status !== "APPROVED") throw Object.assign(new Error("Only approved workflow versions can be published."), { code: "INVALID_STATE", http: 409 });
   if (emergency && template.status !== "IN_REVIEW" && template.status !== "APPROVED") throw Object.assign(new Error("Emergency publication requires a workflow version in review or approved."), { code: "INVALID_STATE", http: 409 });
+  if (!emergency) {
+    const approval = template.reviews.find(
+      (review) => review.decision === "APPROVED" && review.contentHash === template.contentHash && review.reviewerId !== template.proposedById
+    );
+    if (!approval) {
+      throw Object.assign(new Error("Publication requires an independent approval for the current workflow content."), { code: "WORKFLOW_APPROVAL_REQUIRED", http: 409 });
+    }
+  }
   validateWorkflowDefinition({
     steps: template.steps,
     transitions: template.transitions.map((transition) => ({
@@ -70175,6 +70186,7 @@ workflowRouter.post("/templates/:templateId/review", async (req, res) => {
   try {
     const decision = String(req.body?.decision || "").toUpperCase();
     if (decision !== "APPROVED" && decision !== "REJECTED") return res.status(400).json({ error: "Decision must be APPROVED or REJECTED.", code: "BAD_REQUEST" });
+    if (decision === "REJECTED" && !String(req.body?.comment || "").trim()) return res.status(400).json({ error: "A rejection comment is required.", code: "VALIDATION_FAILED" });
     const result = await reviewWorkflowTemplate(req.params.templateId, await actorFromRequest6(req), decision, req.body?.comment);
     res.json({ template: result });
   } catch (err) {
