@@ -130,6 +130,7 @@ export const PERMISSION_CATALOG: PermissionTriple[] = [
   { module: 'WORKFLOW', resource: 'WORKFLOW', action: 'TRANSITION', description: 'Transition workflow steps' },
   { module: 'WORKFLOW', resource: 'WORKFLOW', action: 'CANCEL', description: 'Cancel workflow instances' },
   { module: 'WORKFLOW', resource: 'WORKFLOW', action: 'ADMIN', description: 'Administer workflow templates' },
+  { module: 'WORKFLOW', resource: 'WORKFLOW', action: 'EMERGENCY_PUBLISH', description: 'Emergency publish an in-review workflow version when the platform setting permits it' },
   { module: 'LOGISTICS', resource: 'CONTAINER_STUDY', action: 'VIEW', description: 'View container studies' },
   { module: 'LOGISTICS', resource: 'CONTAINER_STUDY', action: 'CREATE', description: 'Create container studies' },
   { module: 'LOGISTICS', resource: 'CONTAINER_STUDY', action: 'VALIDATE', description: 'Validate container studies' },

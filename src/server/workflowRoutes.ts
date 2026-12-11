@@ -216,7 +216,7 @@ workflowRouter.post('/templates/:templateId/review', async (req, res) => {
 
 workflowRouter.post('/templates/:templateId/publish', async (req, res) => {
   try {
-    const result = await publishWorkflowTemplate(req.params.templateId, await actorFromRequest(req), req.body?.emergency === true);
+    const result = await publishWorkflowTemplate(req.params.templateId, await actorFromRequest(req), req.body?.emergency === true, req.body?.reason);
     res.json({ template: result });
   } catch (err) { handleErr(err, res); }
 });

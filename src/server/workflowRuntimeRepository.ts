@@ -17,7 +17,9 @@ import {
   assertCanTransitionWorkflow,
   assertCanViewWorkflow,
   assertCanAdminWorkflow,
+  assertCanEmergencyPublishWorkflow,
 } from './rbac';
+import { getAdminSetting } from './platform/settingsRegistry';
 import { assertCanAccessInquiryOwnership } from './rbac';
 import {
   STANDARD_INQUIRY_TEMPLATE_CODE,
@@ -465,8 +467,13 @@ export async function reviewWorkflowTemplate(templateId: string, actor: RequestA
   return toTemplateView(updated);
 }
 
-export async function publishWorkflowTemplate(templateId: string, actor: RequestActor, emergency = false) {
-  assertCanAdminWorkflow(actor);
+export async function publishWorkflowTemplate(templateId: string, actor: RequestActor, emergency = false, reason?: string | null) {
+  if (emergency) assertCanEmergencyPublishWorkflow(actor);
+  else assertCanAdminWorkflow(actor);
+  if (emergency) {
+    if (!(await getAdminSetting<boolean>('workflow.emergencyPublishEnabled'))) throw Object.assign(new Error('Emergency workflow publication is disabled by platform policy.'), { code: 'INVALID_STATE', http: 409 });
+    if (!reason || reason.trim().length < 10) throw Object.assign(new Error('Emergency publication requires a reason of at least 10 characters.'), { code: 'VALIDATION_FAILED', http: 400 });
+  }
   const prisma = requirePrisma();
   const template = await prisma.workflowTemplate.findUnique({ where: { id: templateId } });
   if (!template) throw Object.assign(new Error('Workflow template not found.'), { code: 'NOT_FOUND' });
@@ -476,7 +483,7 @@ export async function publishWorkflowTemplate(templateId: string, actor: Request
     await tx.workflowTemplate.updateMany({ where: { code: template.code, isActive: true }, data: { isActive: false } });
     return tx.workflowTemplate.update({ where: { id: templateId }, data: { isActive: true, status: 'PUBLISHED', emergency, publishedById: actor.id || actor.email || null, publishedAt: new Date() }, include: { steps: { orderBy: { sortOrder: 'asc' } }, transitions: true } });
   });
-  await appendServerAudit({ actorId: actor.id || actor.email || null, actorName: actor.name || actor.email || null, entity: 'WorkflowTemplate', entityId: templateId, action: emergency ? 'EMERGENCY_PUBLISH_VERSION' : 'PUBLISH_VERSION', newValue: { version: template.version, emergency } });
+  await appendServerAudit({ actorId: actor.id || actor.email || null, actorName: actor.name || actor.email || null, entity: 'WorkflowTemplate', entityId: templateId, action: emergency ? 'EMERGENCY_PUBLISH_VERSION' : 'PUBLISH_VERSION', newValue: { version: template.version, emergency, reason: reason?.trim() || null }, message: emergency ? `Emergency publication reason: ${reason?.trim()}` : undefined });
   return toTemplateView(updated);
 }
 
