@@ -73,6 +73,7 @@ import { AiAssistantWidget } from './components/ai/AiAssistantWidget';
 import { ENABLE_AI_QUOTATION_ASSISTANT } from './config/featureFlags';
 const UserProfilePage = lazy(() => import('./components/profile/UserProfilePage').then((m) => ({ default: m.UserProfilePage })));
 import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { resolveCustomerBranding, type CustomerBranding } from './app/customerBranding';
 
 type CustomerNavState = {
   inquiryId?: string;
@@ -347,6 +348,7 @@ function AuthenticatedShell() {
   const [darkMode, setDarkMode] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [notifications, setNotifications] = useState<SystemNotification[]>([]);
+  const [customerBranding, setCustomerBranding] = useState<CustomerBranding | null>(null);
   const [selectedCableCode, setSelectedCableCode] = useState(
     'MV-33KV-CU-3C-240-XLPE-PVC-SWA-PVC'
   );
@@ -355,6 +357,23 @@ function AuthenticatedShell() {
   const onProfile = isProfilePath(location.pathname);
   const customerTab = customerTabFromPath(location.pathname) ?? 'dashboard';
   const internalTab = internalTabFromPath(location.pathname) ?? 'overview';
+
+  useEffect(() => {
+    if (!jwtToken || currentUser?.userType !== 'customer') {
+      setCustomerBranding(null);
+      return;
+    }
+    let cancelled = false;
+    void fetch('/api/customer/profile', { headers: { Authorization: `Bearer ${jwtToken}` } })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body) => {
+        if (!cancelled) setCustomerBranding(resolveCustomerBranding(body?.profile));
+      })
+      .catch(() => {
+        if (!cancelled) setCustomerBranding(resolveCustomerBranding(null));
+      });
+    return () => { cancelled = true; };
+  }, [currentUser?.userType, jwtToken]);
 
   useEffect(() => {
     if (!currentUser || currentUser.userType !== 'internal') return;
@@ -470,6 +489,7 @@ function AuthenticatedShell() {
       notifications={notifications}
       onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
       onNotificationOpen={handleNotificationOpen}
+      customerBranding={customerBranding}
     />
   );
   const sidebar = (
@@ -514,6 +534,7 @@ function AuthenticatedShell() {
 
   return (
     <div
+      style={shellMode === 'customer' && customerBranding ? ({ '--customer-brand-primary': customerBranding.primary, '--customer-brand-secondary': customerBranding.secondary } as React.CSSProperties) : undefined}
       className={`min-h-screen ${
         shellMode === 'customer'
           ? 'customer-portal bg-brand-surface text-brand-800'

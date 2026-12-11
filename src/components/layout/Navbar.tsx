@@ -6,6 +6,7 @@ import { useAuth } from '../../context/AuthContext';
 import { UNIFIED_LOGIN_PATH } from '../../auth/loginRoutes';
 import { customerPathForTab, defaultHomePath, profilePathForUser } from '../../app/shellRoutes';
 import { customerHeaderName, customerInitials } from '../../app/customerPortalNav';
+import type { CustomerBranding } from '../../app/customerBranding';
 import { NotificationCenter } from './NotificationCenter';
 import {
   useCustomerTourGuideVisible,
@@ -36,6 +37,7 @@ interface NavbarProps {
   notifications?: SystemNotification[];
   onMarkAllNotificationsRead?: () => void;
   onNotificationOpen?: (notification: SystemNotification) => void;
+  customerBranding?: CustomerBranding | null;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -47,6 +49,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   notifications = [],
   onMarkAllNotificationsRead,
   onNotificationOpen,
+  customerBranding,
 }) => {
   const { currentUser, openLoginModal, logout } = useAuth();
   const navigate = useNavigate();
@@ -71,6 +74,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header
+      style={isCustomer && customerBranding ? { borderBottomColor: customerBranding.primary } : undefined}
       className={
         'sticky top-0 z-30 border-b border-[#ccdcec] bg-white text-black'
       }
@@ -94,16 +98,16 @@ export const Navbar: React.FC<NavbarProps> = ({
               title="Home"
             >
               <img
-                src="/brand/energya-logo-header.png"
-                alt="Energya Cables, Elsewedy Helal"
+                src={isCustomer && customerBranding?.logoUrl ? customerBranding.logoUrl : '/brand/energya-logo-header.png'}
+                alt={isCustomer && currentUser?.companyName ? currentUser.companyName : 'Energya Cables, Elsewedy Helal'}
                 draggable={false}
                 className="h-9 w-auto object-contain"
               />
             </Link>
 
             <div className="hidden sm:block border-s border-[#ccdcec] ps-3.5 min-w-0">
-              <p className="font-bold text-[15px] leading-tight text-[#0050a2] truncate">{PRODUCT_NAME}</p>
-              <p className="text-[12px] leading-tight text-[#3373b5] truncate">{PLATFORM_NAME}</p>
+              <p className="font-bold text-[15px] leading-tight truncate" style={isCustomer && customerBranding ? { color: customerBranding.primary } : undefined}>{isCustomer && currentUser?.companyName ? currentUser.companyName : PRODUCT_NAME}</p>
+              <p className="text-[12px] leading-tight truncate" style={isCustomer && customerBranding ? { color: customerBranding.secondary } : undefined}>{isCustomer && customerBranding?.tagline ? customerBranding.tagline : PLATFORM_NAME}</p>
             </div>
           </div>
 
@@ -183,7 +187,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                     aria-haspopup="menu"
                   >
                     <div
-                      className="w-8 h-8 flex items-center justify-center text-[12px] font-bold bg-[#0050a2] text-white"
+                        className="w-8 h-8 flex items-center justify-center text-[12px] font-bold text-white"
+                        style={isCustomer && customerBranding ? { backgroundColor: customerBranding.primary } : { backgroundColor: '#0050a2' }}
                     >
                       {currentUser.userType === 'customer'
                         ? customerInitials(currentUser.fullName)
