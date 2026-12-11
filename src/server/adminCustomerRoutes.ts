@@ -19,6 +19,7 @@ import {
 } from './customerAdminRepository';
 import { exportMasterDataExcel } from './masterDataExportService';
 import { sendExcelResponse } from './excelWorkbook';
+import { listCustomerCableAssignments, removeCustomerCableAssignment, upsertCustomerCableAssignment } from './customerCatalogAssignmentRepository';
 
 export const adminCustomerRouter = Router();
 
@@ -93,6 +94,31 @@ adminCustomerRouter.get('/customers/:id/audit', async (req, res) => {
   } catch (err) {
     sendErr(res, err);
   }
+});
+
+adminCustomerRouter.get('/customers/:id/catalog/cables', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'CATALOG', 'CUSTOMER_ASSIGNMENT', 'MANAGE');
+    res.json({ assignments: await listCustomerCableAssignments(req.params.id) });
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.put('/customers/:id/catalog/cables/:materialNumber', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'CATALOG', 'CUSTOMER_ASSIGNMENT', 'MANAGE');
+    const assignment = await upsertCustomerCableAssignment(actor, { ...req.body, customerId: req.params.id, cableMaterialNumber: req.params.materialNumber });
+    res.json({ assignment });
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.delete('/customers/:id/catalog/cables/:materialNumber', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'CATALOG', 'CUSTOMER_ASSIGNMENT', 'MANAGE');
+    res.json(await removeCustomerCableAssignment(actor, req.params.id, req.params.materialNumber));
+  } catch (err) { sendErr(res, err); }
 });
 
 adminCustomerRouter.get('/customers/:id', async (req, res) => {
