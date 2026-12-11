@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { disconnectPrisma } from '../db';
-import { claimNextJob, completeJob, failJob, heartbeatJob } from './jobQueue';
+import { claimNextJob, completeJob, failJob, heartbeatJob, reapExpiredJobs, requeueJob } from './jobQueue';
 import { persistImportTransaction } from '../masterDataRepository';
 import { drainEmailOutbox, scheduleEmailOutboxDrain } from '../emailOutboxService';
 import { getPrisma } from '../db';
@@ -71,7 +71,8 @@ async function runOnce() {
 
   try {
     const result = await handler(job.payload);
-    await completeJob(job.id, workerId, result as never);
+    if (stopping) await requeueJob(job.id, workerId);
+    else await completeJob(job.id, workerId, result as never);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     await failJob(job.id, workerId, message);
@@ -83,6 +84,9 @@ async function runOnce() {
 
 async function main() {
   console.log(`[worker] started: ${workerId}`);
+  const reaper = setInterval(() => {
+    void reapExpiredJobs().catch((error) => console.error('[worker] reaper failed', error));
+  }, 60_000);
   while (!stopping) {
     try {
       const hadWork = await runOnce();
@@ -92,6 +96,7 @@ async function main() {
       await new Promise((resolve) => setTimeout(resolve, pollMs));
     }
   }
+  clearInterval(reaper);
   await disconnectPrisma();
   console.log('[worker] stopped');
 }

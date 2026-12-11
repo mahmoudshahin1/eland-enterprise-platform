@@ -10,6 +10,13 @@ export type EnqueueJobInput = {
   idempotencyKey?: string;
 };
 
+export const JOB_RETRY_MINUTES = [1, 5, 15, 60] as const;
+
+export function retryDelayMs(attempts: number) {
+  const minutes = JOB_RETRY_MINUTES[Math.min(Math.max(attempts, 1), JOB_RETRY_MINUTES.length) - 1];
+  return minutes * 60_000;
+}
+
 function requirePrisma() {
   const prisma = getPrisma();
   if (!prisma) throw new Error('PostgreSQL is not configured or not reachable.');
@@ -28,7 +35,7 @@ export async function enqueueJob(input: EnqueueJobInput) {
       payload: input.payload,
       priority: input.priority ?? 0,
       runAfter: input.runAfter ?? new Date(),
-      maxAttempts: input.maxAttempts ?? 3,
+      maxAttempts: input.maxAttempts ?? 5,
       idempotencyKey: input.idempotencyKey,
     },
   });
@@ -45,7 +52,7 @@ export async function enqueueC2ImportJob(input: {
     type: 'C2_IMPORT_EXECUTE',
     payload: { kind: input.kind, batch: input.batch, rows: input.rows, actor: input.actor || {} },
     idempotencyKey: input.idempotencyKey,
-    maxAttempts: 3,
+    maxAttempts: 5,
   });
 }
 
@@ -105,9 +112,40 @@ export async function failJob(id: string, workerId: string, error: string) {
   const job = await prisma.backgroundJob.findFirst({ where: { id, leaseOwner: workerId } });
   if (!job) return { count: 0 };
   const terminal = job.attempts >= job.maxAttempts;
+  const nextRunAfter = new Date(Date.now() + retryDelayMs(job.attempts));
   return prisma.backgroundJob.updateMany({
     where: { id, leaseOwner: workerId },
-    data: { status: terminal ? BackgroundJobStatus.FAILED : BackgroundJobStatus.QUEUED, lastError: error, leaseUntil: null, leaseOwner: null },
+    data: {
+      status: terminal ? BackgroundJobStatus.FAILED : BackgroundJobStatus.QUEUED,
+      lastError: error,
+      runAfter: terminal ? job.runAfter : nextRunAfter,
+      leaseUntil: null,
+      leaseOwner: null,
+      heartbeatAt: null,
+    },
+  });
+}
+
+/** Return a running job to the queue after a graceful shutdown. */
+export async function requeueJob(id: string, workerId: string, runAfter = new Date()) {
+  return requirePrisma().backgroundJob.updateMany({
+    where: { id, status: BackgroundJobStatus.RUNNING, leaseOwner: workerId },
+    data: { status: BackgroundJobStatus.QUEUED, runAfter, leaseUntil: null, leaseOwner: null, heartbeatAt: null },
+  });
+}
+
+/** Recover jobs whose worker died without waiting for a new claim attempt. */
+export async function reapExpiredJobs(now = new Date()) {
+  return requirePrisma().backgroundJob.updateMany({
+    where: { status: BackgroundJobStatus.RUNNING, leaseUntil: { lt: now } },
+    data: {
+      status: BackgroundJobStatus.QUEUED,
+      runAfter: now,
+      leaseUntil: null,
+      leaseOwner: null,
+      heartbeatAt: null,
+      lastError: 'Worker lease expired; job re-queued for recovery.',
+    },
   });
 }
 

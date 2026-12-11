@@ -836,7 +836,7 @@ async function enqueueJob(input) {
       payload: input.payload,
       priority: input.priority ?? 0,
       runAfter: input.runAfter ?? /* @__PURE__ */ new Date(),
-      maxAttempts: input.maxAttempts ?? 3,
+      maxAttempts: input.maxAttempts ?? 5,
       idempotencyKey: input.idempotencyKey
     }
   });

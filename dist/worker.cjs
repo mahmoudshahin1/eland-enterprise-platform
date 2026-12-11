@@ -3113,6 +3113,11 @@ init_db();
 // src/server/jobs/jobQueue.ts
 var import_client2 = require("@prisma/client");
 init_db();
+var JOB_RETRY_MINUTES = [1, 5, 15, 60];
+function retryDelayMs(attempts) {
+  const minutes = JOB_RETRY_MINUTES[Math.min(Math.max(attempts, 1), JOB_RETRY_MINUTES.length) - 1];
+  return minutes * 6e4;
+}
 function requirePrisma() {
   const prisma2 = getPrisma();
   if (!prisma2) throw new Error("PostgreSQL is not configured or not reachable.");
@@ -3130,7 +3135,7 @@ async function enqueueJob(input) {
       payload: input.payload,
       priority: input.priority ?? 0,
       runAfter: input.runAfter ?? /* @__PURE__ */ new Date(),
-      maxAttempts: input.maxAttempts ?? 3,
+      maxAttempts: input.maxAttempts ?? 5,
       idempotencyKey: input.idempotencyKey
     }
   });
@@ -3187,9 +3192,36 @@ async function failJob(id, workerId2, error) {
   const job = await prisma2.backgroundJob.findFirst({ where: { id, leaseOwner: workerId2 } });
   if (!job) return { count: 0 };
   const terminal = job.attempts >= job.maxAttempts;
+  const nextRunAfter = new Date(Date.now() + retryDelayMs(job.attempts));
   return prisma2.backgroundJob.updateMany({
     where: { id, leaseOwner: workerId2 },
-    data: { status: terminal ? import_client2.BackgroundJobStatus.FAILED : import_client2.BackgroundJobStatus.QUEUED, lastError: error, leaseUntil: null, leaseOwner: null }
+    data: {
+      status: terminal ? import_client2.BackgroundJobStatus.FAILED : import_client2.BackgroundJobStatus.QUEUED,
+      lastError: error,
+      runAfter: terminal ? job.runAfter : nextRunAfter,
+      leaseUntil: null,
+      leaseOwner: null,
+      heartbeatAt: null
+    }
+  });
+}
+async function requeueJob(id, workerId2, runAfter = /* @__PURE__ */ new Date()) {
+  return requirePrisma().backgroundJob.updateMany({
+    where: { id, status: import_client2.BackgroundJobStatus.RUNNING, leaseOwner: workerId2 },
+    data: { status: import_client2.BackgroundJobStatus.QUEUED, runAfter, leaseUntil: null, leaseOwner: null, heartbeatAt: null }
+  });
+}
+async function reapExpiredJobs(now = /* @__PURE__ */ new Date()) {
+  return requirePrisma().backgroundJob.updateMany({
+    where: { status: import_client2.BackgroundJobStatus.RUNNING, leaseUntil: { lt: now } },
+    data: {
+      status: import_client2.BackgroundJobStatus.QUEUED,
+      runAfter: now,
+      leaseUntil: null,
+      leaseOwner: null,
+      heartbeatAt: null,
+      lastError: "Worker lease expired; job re-queued for recovery."
+    }
   });
 }
 
@@ -3849,7 +3881,8 @@ async function runOnce() {
   }, 2e4);
   try {
     const result = await handler(job.payload);
-    await completeJob(job.id, workerId, result);
+    if (stopping) await requeueJob(job.id, workerId);
+    else await completeJob(job.id, workerId, result);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     await failJob(job.id, workerId, message);
@@ -3860,6 +3893,9 @@ async function runOnce() {
 }
 async function main() {
   console.log(`[worker] started: ${workerId}`);
+  const reaper = setInterval(() => {
+    void reapExpiredJobs().catch((error) => console.error("[worker] reaper failed", error));
+  }, 6e4);
   while (!stopping) {
     try {
       const hadWork = await runOnce();
@@ -3869,6 +3905,7 @@ async function main() {
       await new Promise((resolve) => setTimeout(resolve, pollMs));
     }
   }
+  clearInterval(reaper);
   await disconnectPrisma();
   console.log("[worker] stopped");
 }
