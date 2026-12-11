@@ -164,7 +164,7 @@ export const AdministrationHub: React.FC = () => {
 
   const loadSettings = useCallback(async () => {
     if (!token) return;
-    const data = await api('/api/admin/settings');
+    const data = await api('/api/admin/platform/settings');
     setSettings(data.settings || []);
   }, [api, token]);
 
@@ -381,7 +381,7 @@ export const AdministrationHub: React.FC = () => {
                     <input
                       type="checkbox"
                       checked={Boolean(value)}
-                      onChange={(e) => void runAction(async () => { await api(`/api/admin/settings/${encodeURIComponent(setting.key)}`, { method: 'PUT', body: JSON.stringify({ value: e.target.checked }) }); })}
+                      onChange={(e) => void runAction(async () => { await api(`/api/admin/platform/settings/${encodeURIComponent(setting.key)}`, { method: 'PUT', body: JSON.stringify({ value: e.target.checked }) }); })}
                     />
                     {value ? 'Enabled' : 'Disabled'}
                   </label>
@@ -391,7 +391,7 @@ export const AdministrationHub: React.FC = () => {
                     value={Number(value)}
                     min={0}
                     onChange={(e) => setSettings((rows) => rows.map((row) => row.key === setting.key ? { ...row, valueJson: Number(e.target.value) } : row))}
-                    onBlur={(e) => void runAction(async () => { await api(`/api/admin/settings/${encodeURIComponent(setting.key)}`, { method: 'PUT', body: JSON.stringify({ value: Number(e.target.value) }) }); })}
+                    onBlur={(e) => void runAction(async () => { await api(`/api/admin/platform/settings/${encodeURIComponent(setting.key)}`, { method: 'PUT', body: JSON.stringify({ value: Number(e.target.value) }) }); })}
                     className="w-48 rounded-none border border-slate-300 px-2 py-1 text-xs"
                   />
                 )}
