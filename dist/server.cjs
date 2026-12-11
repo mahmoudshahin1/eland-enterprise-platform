@@ -5425,6 +5425,7 @@ __export(masterDataRepository_exports, {
   PersistenceUnavailableError: () => PersistenceUnavailableError,
   advancedSearchCables: () => advancedSearchCables,
   appendRawMaterialPrice: () => appendRawMaterialPrice,
+  approveImportBatch: () => approveImportBatch,
   cableFamilyFilterWhere: () => cableFamilyFilterWhere,
   cableSearchWhere: () => cableSearchWhere,
   cableUniquenessReport: () => cableUniquenessReport,
@@ -5435,6 +5436,7 @@ __export(masterDataRepository_exports, {
   customerCatalogWhere: () => customerCatalogWhere,
   evaluatePersistedCable: () => evaluatePersistedCable,
   exportCustomerCableProducts: () => exportCustomerCableProducts,
+  findImportByBatchNumber: () => findImportByBatchNumber,
   findImportByIdempotencyKey: () => findImportByIdempotencyKey,
   getCable: () => getCable,
   getTechnicalOfficeRequest: () => getTechnicalOfficeRequest,
@@ -6225,6 +6227,37 @@ async function findImportByIdempotencyKey(idempotencyKey) {
   const prisma4 = requirePrisma4();
   return prisma4.importBatch.findUnique({ where: { idempotencyKey }, include: { rows: true } });
 }
+async function findImportByBatchNumber(batchNumber) {
+  const prisma4 = requirePrisma4();
+  return prisma4.importBatch.findUnique({ where: { batchNumber }, include: { rows: true } });
+}
+async function approveImportBatch(batchNumber, actor, reason) {
+  const prisma4 = requirePrisma4();
+  const existing = await prisma4.importBatch.findUnique({ where: { batchNumber } });
+  if (!existing) return null;
+  if (existing.status !== "PREVIEWED") throw Object.assign(new Error("Only a PREVIEWED import can be approved."), { code: "IMPORT_NOT_PREVIEWED" });
+  if (existing.errorCount > 0) throw Object.assign(new Error("An import with validation errors cannot be approved."), { code: "IMPORT_HAS_ERRORS" });
+  const updated = await prisma4.importBatch.update({
+    where: { batchNumber },
+    data: {
+      approvedById: actor.id || null,
+      approvedBy: actor.name || actor.id || "api-user",
+      approvedAt: /* @__PURE__ */ new Date(),
+      approvalReason: reason || null
+    },
+    include: { rows: true }
+  });
+  appendAudit({
+    actorId: actor.id,
+    actorName: actor.name,
+    entity: "ImportBatch",
+    entityId: batchNumber,
+    action: "IMPORT",
+    newValue: { status: "APPROVED", reason: reason || null, workbookSha256: existing.workbookSha256 },
+    message: `Import ${batchNumber} approved for execution`
+  });
+  return updated;
+}
 async function createCable(input, actor) {
   const prisma4 = requirePrisma4();
   const existing = await prisma4.cableMaster.findUnique({ where: { materialNumber: input.cableCode } });
@@ -6573,6 +6606,10 @@ function importBatchData(batch, status) {
     idempotencyKey: batch.idempotencyKey || null,
     jobId: batch.jobId || null,
     executedAt: batch.executedAt ? new Date(batch.executedAt) : null,
+    approvedById: batch.approvedById || null,
+    approvedBy: batch.approvedBy || null,
+    approvedAt: batch.approvedAt ? new Date(batch.approvedAt) : null,
+    approvalReason: batch.approvalReason || null,
     errorsJson: jsonSafe(batch.errors) ?? [],
     warningsJson: jsonSafe([...batch.warnings || [], ...batch.information || []]) ?? [],
     rows: {
@@ -47194,6 +47231,19 @@ masterDataRouter.post("/imports/analyze", async (req, res) => {
     res.status(400).json({ error: message, code: "INVALID_WORKBOOK" });
   }
 });
+masterDataRouter.post("/imports/:batchNumber/approve", async (req, res) => {
+  const actor = await requireImportAuth(req, res);
+  if (!actor) return;
+  try {
+    const batch = await approveImportBatch(req.params.batchNumber, actor, typeof req.body?.reason === "string" ? req.body.reason : void 0);
+    if (!batch) return res.status(404).json({ error: "Import preview not found.", code: "NOT_FOUND" });
+    res.json({ batch, approved: true, message: "Import approved. Submit the same workbook with approvedBatchNumber to execute it." });
+  } catch (err) {
+    const code = err.code;
+    const status = code === "IMPORT_NOT_PREVIEWED" || code === "IMPORT_HAS_ERRORS" ? 409 : 500;
+    res.status(status).json({ error: err instanceof Error ? err.message : "Unable to approve import.", code });
+  }
+});
 masterDataRouter.post("/raw-materials", async (req, res) => {
   const actor = await requireBomRmAuth(req, res);
   if (!actor) return;
@@ -47343,6 +47393,21 @@ masterDataRouter.post("/imports/commit", async (req, res) => {
   if (!actor) return;
   try {
     const { result, kind } = await runImport(req, true);
+    const approvedBatchNumber = typeof req.body.approvedBatchNumber === "string" ? req.body.approvedBatchNumber.trim() : "";
+    if (!approvedBatchNumber) {
+      return res.status(409).json({ error: "A previously previewed and approved batch is required before execution.", code: "IMPORT_APPROVAL_REQUIRED" });
+    }
+    const approval = await findImportByBatchNumber(approvedBatchNumber);
+    if (!approval?.approvedAt) {
+      return res.status(409).json({ error: "The referenced import preview has not been approved.", code: "IMPORT_APPROVAL_REQUIRED" });
+    }
+    if (approval.workbookSha256 && approval.workbookSha256 !== result.batch.workbookSha256) {
+      return res.status(409).json({ error: "The uploaded workbook does not match the approved preview.", code: "IMPORT_FINGERPRINT_MISMATCH" });
+    }
+    result.batch.approvedById = approval.approvedById || void 0;
+    result.batch.approvedBy = approval.approvedBy || void 0;
+    result.batch.approvedAt = approval.approvedAt?.toISOString();
+    result.batch.approvalReason = approval.approvalReason || void 0;
     if (result.batch.idempotencyKey) {
       const previous = await findImportByIdempotencyKey(result.batch.idempotencyKey);
       if (previous) return res.status(200).json({ batch: previous, committed: previous.status === "COMMITTED", queued: false, duplicate: true, message: "This import fingerprint was already processed." });

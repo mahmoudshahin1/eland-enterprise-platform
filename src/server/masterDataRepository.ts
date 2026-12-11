@@ -1032,6 +1032,43 @@ export async function findImportByIdempotencyKey(idempotencyKey: string) {
   return prisma.importBatch.findUnique({ where: { idempotencyKey }, include: { rows: true } });
 }
 
+export async function findImportByBatchNumber(batchNumber: string) {
+  const prisma = requirePrisma();
+  return prisma.importBatch.findUnique({ where: { batchNumber }, include: { rows: true } });
+}
+
+export async function approveImportBatch(
+  batchNumber: string,
+  actor: { id?: string; name?: string },
+  reason?: string
+) {
+  const prisma = requirePrisma();
+  const existing = await prisma.importBatch.findUnique({ where: { batchNumber } });
+  if (!existing) return null;
+  if (existing.status !== 'PREVIEWED') throw Object.assign(new Error('Only a PREVIEWED import can be approved.'), { code: 'IMPORT_NOT_PREVIEWED' });
+  if (existing.errorCount > 0) throw Object.assign(new Error('An import with validation errors cannot be approved.'), { code: 'IMPORT_HAS_ERRORS' });
+  const updated = await prisma.importBatch.update({
+    where: { batchNumber },
+    data: {
+      approvedById: actor.id || null,
+      approvedBy: actor.name || actor.id || 'api-user',
+      approvedAt: new Date(),
+      approvalReason: reason || null,
+    },
+    include: { rows: true },
+  });
+  appendAudit({
+    actorId: actor.id,
+    actorName: actor.name,
+    entity: 'ImportBatch',
+    entityId: batchNumber,
+    action: 'IMPORT',
+    newValue: { status: 'APPROVED', reason: reason || null, workbookSha256: existing.workbookSha256 },
+    message: `Import ${batchNumber} approved for execution`,
+  });
+  return updated;
+}
+
 export async function createCable(input: MasterCableCatalogItem, actor: { id?: string; name?: string }) {
   const prisma = requirePrisma();
   const existing = await prisma.cableMaster.findUnique({ where: { materialNumber: input.cableCode } });
@@ -1439,6 +1476,10 @@ function importBatchData(batch: ImportBatchRecord, status: 'PREVIEWED' | 'COMMIT
     idempotencyKey: batch.idempotencyKey || null,
     jobId: batch.jobId || null,
     executedAt: batch.executedAt ? new Date(batch.executedAt) : null,
+    approvedById: batch.approvedById || null,
+    approvedBy: batch.approvedBy || null,
+    approvedAt: batch.approvedAt ? new Date(batch.approvedAt) : null,
+    approvalReason: batch.approvalReason || null,
     errorsJson: jsonSafe(batch.errors) ?? [],
     warningsJson: jsonSafe([...(batch.warnings || []), ...(batch.information || [])]) ?? [],
     rows: {

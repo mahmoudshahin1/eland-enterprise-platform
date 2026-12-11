@@ -534,6 +534,10 @@ model ImportBatch {
   idempotencyKey String? @unique
   jobId        String?
   executedAt   DateTime?
+  approvedById String?
+  approvedBy   String?
+  approvedAt   DateTime?
+  approvalReason String?
   errorsJson   Json
   warningsJson Json
   rows         ImportBatchRow[]

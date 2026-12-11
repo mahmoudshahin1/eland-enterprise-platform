@@ -35,6 +35,8 @@ import {
   listDrums,
   listImportHistory,
   findImportByIdempotencyKey,
+  findImportByBatchNumber,
+  approveImportBatch,
   listRawMaterialPrices,
   listRawMaterials,
   listReference,
@@ -1617,6 +1619,20 @@ masterDataRouter.post('/imports/analyze', async (req, res) => {
   }
 });
 
+masterDataRouter.post('/imports/:batchNumber/approve', async (req, res) => {
+  const actor = await requireImportAuth(req, res);
+  if (!actor) return;
+  try {
+    const batch = await approveImportBatch(req.params.batchNumber, actor, typeof req.body?.reason === 'string' ? req.body.reason : undefined);
+    if (!batch) return res.status(404).json({ error: 'Import preview not found.', code: 'NOT_FOUND' });
+    res.json({ batch, approved: true, message: 'Import approved. Submit the same workbook with approvedBatchNumber to execute it.' });
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    const status = code === 'IMPORT_NOT_PREVIEWED' || code === 'IMPORT_HAS_ERRORS' ? 409 : 500;
+    res.status(status).json({ error: err instanceof Error ? err.message : 'Unable to approve import.', code });
+  }
+});
+
 masterDataRouter.post('/raw-materials', async (req, res) => {
   const actor = await requireBomRmAuth(req, res);
   if (!actor) return;
@@ -1696,6 +1712,8 @@ async function runImport(req: {
     sourceFile?: string;
     workbookBase64?: string;
     sheetName?: string;
+    idempotencyKey?: string;
+    approvedBatchNumber?: string;
   };
   headers: { authorization?: string };
 }, persist: boolean) {
@@ -1793,6 +1811,21 @@ masterDataRouter.post('/imports/commit', async (req, res) => {
   if (!actor) return;
   try {
     const { result, kind } = await runImport(req, true);
+    const approvedBatchNumber = typeof req.body.approvedBatchNumber === 'string' ? req.body.approvedBatchNumber.trim() : '';
+    if (!approvedBatchNumber) {
+      return res.status(409).json({ error: 'A previously previewed and approved batch is required before execution.', code: 'IMPORT_APPROVAL_REQUIRED' });
+    }
+    const approval = await findImportByBatchNumber(approvedBatchNumber);
+    if (!approval?.approvedAt) {
+      return res.status(409).json({ error: 'The referenced import preview has not been approved.', code: 'IMPORT_APPROVAL_REQUIRED' });
+    }
+    if (approval.workbookSha256 && approval.workbookSha256 !== result.batch.workbookSha256) {
+      return res.status(409).json({ error: 'The uploaded workbook does not match the approved preview.', code: 'IMPORT_FINGERPRINT_MISMATCH' });
+    }
+    result.batch.approvedById = approval.approvedById || undefined;
+    result.batch.approvedBy = approval.approvedBy || undefined;
+    result.batch.approvedAt = approval.approvedAt?.toISOString();
+    result.batch.approvalReason = approval.approvalReason || undefined;
     if (result.batch.idempotencyKey) {
       const previous = await findImportByIdempotencyKey(result.batch.idempotencyKey);
       if (previous) return res.status(200).json({ batch: previous, committed: previous.status === 'COMMITTED', queued: false, duplicate: true, message: 'This import fingerprint was already processed.' });

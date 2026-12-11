@@ -3495,6 +3495,10 @@ function importBatchData(batch, status) {
     idempotencyKey: batch.idempotencyKey || null,
     jobId: batch.jobId || null,
     executedAt: batch.executedAt ? new Date(batch.executedAt) : null,
+    approvedById: batch.approvedById || null,
+    approvedBy: batch.approvedBy || null,
+    approvedAt: batch.approvedAt ? new Date(batch.approvedAt) : null,
+    approvalReason: batch.approvalReason || null,
     errorsJson: jsonSafe(batch.errors) ?? [],
     warningsJson: jsonSafe([...batch.warnings || [], ...batch.information || []]) ?? [],
     rows: {

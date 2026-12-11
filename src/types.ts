@@ -843,6 +843,10 @@ export interface ImportBatchRecord {
   idempotencyKey?: string;
   jobId?: string;
   executedAt?: string;
+  approvedById?: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  approvalReason?: string;
   errors: ImportRowError[];
   warnings: ImportRowError[];
   information?: ImportRowError[];
