@@ -21,6 +21,7 @@ import {
   sendExcelResponse,
   workbookToBuffer,
 } from './excelWorkbook';
+import { assertCustomerPortalPermission } from './customerPortalPermissions';
 
 export const v2CableSearchRouter = Router();
 
@@ -82,6 +83,7 @@ v2CableSearchRouter.get('/products/facets', async (req, res) => {
   try {
     const actor = await requireCatalogActor(req, res);
     if (!actor) return;
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:CATALOG:VIEW');
     const parsed = parseProductQuery(req.query as Record<string, unknown>);
     res.json({ facets: await listCustomerCableProductFacets({ ...parsed, customerMasterIds: catalogCustomerScope(actor) }) });
   } catch (err) {
@@ -93,6 +95,7 @@ v2CableSearchRouter.get('/products/export', async (req, res) => {
   try {
     const actor = await requireCatalogActor(req, res);
     if (!actor) return;
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:CATALOG:VIEW');
     const parsed = parseProductQuery(req.query as Record<string, unknown>);
     const exported = await exportCustomerCableProducts({ ...parsed, customerMasterIds: catalogCustomerScope(actor) });
     if (exported.cables.some((c) => catalogProductHasCostingLeak(c))) {
@@ -150,6 +153,7 @@ v2CableSearchRouter.get('/products', async (req, res) => {
   try {
     const actor = await requireCatalogActor(req, res);
     if (!actor) return;
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:CATALOG:VIEW');
     const result = await listCustomerCableProducts({
       ...parseProductQuery(req.query as Record<string, unknown>),
       customerMasterIds: catalogCustomerScope(actor),
@@ -174,6 +178,7 @@ v2CableSearchRouter.get('/search', async (req, res) => {
       return res.status(401).json({ error: 'Sign in is required to search Cable Master.', code: 'UNAUTHORIZED' });
     }
     const actorKind = actor.userType === 'customer' ? 'customer' : 'internal';
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:CATALOG:VIEW');
     const query = parseAdvancedCableSearchQuery(req.query as Record<string, unknown>, actorKind);
     const result = await advancedSearchCables(query, {
       excludeTestCables: actorKind === 'customer',
@@ -198,6 +203,7 @@ v2CableSearchRouter.get('/search/facets', async (req, res) => {
     if (!actor.id && !actor.email && !actor.name) {
       return res.status(401).json({ error: 'Sign in is required to search Cable Master.', code: 'UNAUTHORIZED' });
     }
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:CATALOG:VIEW');
     res.json({
       facets: await listCableSearchFacets({
         customerMasterIds: actor.userType === 'customer' ? actor.customerMasterIds ?? [] : null,

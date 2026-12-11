@@ -85,7 +85,7 @@ customerPortalRouter.get('/users', async (req, res) => {
   const actor = await requireCustomerActor(req.headers.authorization, res);
   if (!actor) return;
   try {
-    assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:USER:VIEW');
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:USER:VIEW');
     const prisma = getPrisma();
     const scope = actor.customerMasterIds?.length ? actor.customerMasterIds : actor.customerId ? [actor.customerId] : [];
     if (!prisma || scope.length === 0) return res.json({ users: [] });
@@ -207,6 +207,7 @@ customerPortalRouter.get('/inquiries', async (req, res) => {
   const actor = await requireCustomerActor(req.headers.authorization, res);
   if (!actor) return;
   try {
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:INQUIRY:VIEW');
     const customerMasterIds = actor.customerMasterIds?.length ? actor.customerMasterIds : undefined;
     const customerId = actor.customerId;
     const result = await listInquiries({
