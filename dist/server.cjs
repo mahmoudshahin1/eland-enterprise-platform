@@ -13552,6 +13552,9 @@ async function createDestinationPort(input, actor) {
   const name = requireNonEmptyName(input.name, "Destination port name");
   const countryCode = canonicalizeCountryCode(input.countryCode);
   if (!countryCode) fail("INVALID_COUNTRY_CODE", "countryCode must be an ISO 3166-1 alpha-2 code.");
+  const country = await prisma4.country.findUnique({ where: { code: countryCode }, select: { active: true } });
+  if (!country) fail("COUNTRY_NOT_FOUND", `Country ${countryCode} was not found in the country master.`);
+  if (!country.active) fail("COUNTRY_INACTIVE", `Country ${countryCode} is inactive.`);
   const active = input.active === void 0 ? true : Boolean(input.active);
   const notes = input.notes == null ? null : String(input.notes);
   try {
@@ -13591,6 +13594,9 @@ async function updateDestinationPort(idOrCode, input, actor) {
   if (input.countryCode !== void 0) {
     const countryCode = canonicalizeCountryCode(input.countryCode);
     if (!countryCode) fail("INVALID_COUNTRY_CODE", "countryCode must be an ISO 3166-1 alpha-2 code.");
+    const country = await prisma4.country.findUnique({ where: { code: countryCode }, select: { active: true } });
+    if (!country) fail("COUNTRY_NOT_FOUND", `Country ${countryCode} was not found in the country master.`);
+    if (!country.active) fail("COUNTRY_INACTIVE", `Country ${countryCode} is inactive.`);
     data.countryCode = countryCode;
   }
   if (input.notes !== void 0) data.notes = input.notes == null ? null : String(input.notes);
