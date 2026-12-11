@@ -2703,7 +2703,7 @@ async function importEngineeringMappingsFromRows(rows, sourceFile, actor) {
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: "CableEngineeringMapping",
-    entityId: `BATCH-IMPORT-${Date.now()}`,
+    entityId: `BATCH-IMPORT-${(0, import_node_crypto.randomUUID)()}`,
     action: "IMPORT",
     newValue: {
       sourceFile,
@@ -3087,9 +3087,10 @@ function masterDataKeyAnalysis() {
     }
   ];
 }
-var PENDING_PRICE_APPROVAL_STATUSES;
+var import_node_crypto, PENDING_PRICE_APPROVAL_STATUSES;
 var init_governanceRepository = __esm({
   "src/server/governanceRepository.ts"() {
+    import_node_crypto = require("node:crypto");
     init_engineeringMapping();
     init_auditLogService();
     init_db();
@@ -3107,7 +3108,7 @@ __export(worker_exports, {
   registeredJobTypes: () => registeredJobTypes
 });
 module.exports = __toCommonJS(worker_exports);
-var import_node_crypto2 = require("node:crypto");
+var import_node_crypto3 = require("node:crypto");
 init_db();
 
 // src/server/jobs/jobQueue.ts
@@ -3226,7 +3227,7 @@ async function reapExpiredJobs(now = /* @__PURE__ */ new Date()) {
 }
 
 // src/server/masterDataRepository.ts
-var import_node_crypto = __toESM(require("node:crypto"), 1);
+var import_node_crypto2 = __toESM(require("node:crypto"), 1);
 init_auditLogService();
 
 // src/domain/customerCableCatalog.ts
@@ -3619,7 +3620,7 @@ function jsonSafe(value) {
   return JSON.parse(JSON.stringify(value));
 }
 function recordSha256(value) {
-  return import_node_crypto.default.createHash("sha256").update(JSON.stringify(value === void 0 ? null : JSON.parse(JSON.stringify(value)))).digest("hex");
+  return import_node_crypto2.default.createHash("sha256").update(JSON.stringify(value === void 0 ? null : JSON.parse(JSON.stringify(value)))).digest("hex");
 }
 async function createImportRecordLink(tx, batchId, entityType, entityId, sourceKey, operation, before, after) {
   await tx.importRecordLink.create({
@@ -3890,7 +3891,7 @@ var handlers = /* @__PURE__ */ new Map([
 function registeredJobTypes() {
   return [...handlers.keys()];
 }
-var workerId = process.env.WORKER_ID || `worker-${(0, import_node_crypto2.randomUUID)()}`;
+var workerId = process.env.WORKER_ID || `worker-${(0, import_node_crypto3.randomUUID)()}`;
 var pollMs = Number(process.env.WORKER_POLL_MS || 2e3);
 var stopping = false;
 async function runOnce() {

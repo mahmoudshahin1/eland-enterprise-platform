@@ -3310,7 +3310,7 @@ function parseOptionalNumber(value) {
 function nextBatchNumber() {
   const d = /* @__PURE__ */ new Date();
   const stamp2 = d.toISOString().replace(/[-:TZ.]/g, "").slice(0, 14);
-  return `IMP-${stamp2}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+  return `IMP-${stamp2}-${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase()}`;
 }
 var init_excelFieldUtils = __esm({
   "src/services/excelFieldUtils.ts"() {
@@ -4905,7 +4905,7 @@ async function importEngineeringMappingsFromRows(rows, sourceFile, actor) {
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: "CableEngineeringMapping",
-    entityId: `BATCH-IMPORT-${Date.now()}`,
+    entityId: `BATCH-IMPORT-${(0, import_node_crypto.randomUUID)()}`,
     action: "IMPORT",
     newValue: {
       sourceFile,
@@ -5289,9 +5289,10 @@ function masterDataKeyAnalysis() {
     }
   ];
 }
-var PENDING_PRICE_APPROVAL_STATUSES;
+var import_node_crypto, PENDING_PRICE_APPROVAL_STATUSES;
 var init_governanceRepository = __esm({
   "src/server/governanceRepository.ts"() {
+    import_node_crypto = require("node:crypto");
     init_engineeringMapping();
     init_auditLogService();
     init_db();
@@ -6793,7 +6794,7 @@ function jsonSafe(value) {
   return JSON.parse(JSON.stringify(value));
 }
 function recordSha256(value) {
-  return import_node_crypto.default.createHash("sha256").update(JSON.stringify(value === void 0 ? null : JSON.parse(JSON.stringify(value)))).digest("hex");
+  return import_node_crypto2.default.createHash("sha256").update(JSON.stringify(value === void 0 ? null : JSON.parse(JSON.stringify(value)))).digest("hex");
 }
 async function createImportRecordLink(tx, batchId, entityType, entityId, sourceKey, operation, before, after) {
   await tx.importRecordLink.create({
@@ -7139,10 +7140,10 @@ async function increment5Readiness() {
     drumOptimization: "CONFIGURATION_REQUIRED"
   };
 }
-var import_node_crypto, PersistenceUnavailableError, CUSTOMER_CATALOG_SELECT, CUSTOMER_CATALOG_SCAN_CAP, ImportRollbackError;
+var import_node_crypto2, PersistenceUnavailableError, CUSTOMER_CATALOG_SELECT, CUSTOMER_CATALOG_SCAN_CAP, ImportRollbackError;
 var init_masterDataRepository = __esm({
   "src/server/masterDataRepository.ts"() {
-    import_node_crypto = __toESM(require("node:crypto"), 1);
+    import_node_crypto2 = __toESM(require("node:crypto"), 1);
     init_cableVisibility();
     init_auditLogService();
     init_customerCableCatalog();
@@ -7339,16 +7340,16 @@ async function verifyPassword(plain, passwordHash) {
   return false;
 }
 function hashOpaqueToken(token3) {
-  return import_node_crypto2.default.createHash("sha256").update(token3).digest("hex");
+  return import_node_crypto3.default.createHash("sha256").update(token3).digest("hex");
 }
 function randomOpaqueToken() {
-  return import_node_crypto2.default.randomBytes(32).toString("hex");
+  return import_node_crypto3.default.randomBytes(32).toString("hex");
 }
-var import_bcryptjs, import_node_crypto2, BCRYPT_COST;
+var import_bcryptjs, import_node_crypto3, BCRYPT_COST;
 var init_passwordService = __esm({
   "src/domain/passwordService.ts"() {
     import_bcryptjs = __toESM(require("bcryptjs"), 1);
-    import_node_crypto2 = __toESM(require("node:crypto"), 1);
+    import_node_crypto3 = __toESM(require("node:crypto"), 1);
     BCRYPT_COST = 10;
   }
 });
@@ -7469,7 +7470,7 @@ async function seedGovernedElandCustomer() {
   });
 }
 function generateStandardTestPassword() {
-  return `Std.${import_node_crypto3.default.randomBytes(16).toString("base64url")}.9!`;
+  return `Std.${import_node_crypto4.default.randomBytes(16).toString("base64url")}.9!`;
 }
 async function persistStandardTestCredentials(password) {
   const fs4 = await import("node:fs/promises");
@@ -7649,11 +7650,11 @@ async function seedStandardTestCustomer() {
     passwordReset
   };
 }
-var import_node_crypto3, STANDARD_TEST_CUSTOMER_CODE, STANDARD_TEST_CUSTOMER_NAME, STANDARD_TEST_USERNAME, STANDARD_TEST_EMAIL, STANDARD_TEST_FULL_NAME, STANDARD_TEST_CREDENTIALS_FILE;
+var import_node_crypto4, STANDARD_TEST_CUSTOMER_CODE, STANDARD_TEST_CUSTOMER_NAME, STANDARD_TEST_USERNAME, STANDARD_TEST_EMAIL, STANDARD_TEST_FULL_NAME, STANDARD_TEST_CREDENTIALS_FILE;
 var init_customerMigration = __esm({
   "src/server/customerMigration.ts"() {
     init_db();
-    import_node_crypto3 = __toESM(require("node:crypto"), 1);
+    import_node_crypto4 = __toESM(require("node:crypto"), 1);
     STANDARD_TEST_CUSTOMER_CODE = "TEST-STANDARD-001";
     STANDARD_TEST_CUSTOMER_NAME = "Energya Standard Test Customer";
     STANDARD_TEST_USERNAME = "standard.test";
@@ -21957,7 +21958,7 @@ function toTemplateView(template) {
   };
 }
 function workflowContentHash(input) {
-  return (0, import_node_crypto7.createHash)("sha256").update(JSON.stringify(input)).digest("hex");
+  return (0, import_node_crypto8.createHash)("sha256").update(JSON.stringify(input)).digest("hex");
 }
 async function appendWorkflowEvent(tx, input) {
   await tx.workflowEvent.create({
@@ -22831,10 +22832,10 @@ async function noteVipFastTrackWorkflowBoundary(inquiry, actor) {
     message: `VIP fast track boundary recorded for ${inquiry.inquiryNumber}`
   });
 }
-var import_node_crypto7, instanceInclude;
+var import_node_crypto8, instanceInclude;
 var init_workflowRuntimeRepository = __esm({
   "src/server/workflowRuntimeRepository.ts"() {
-    import_node_crypto7 = require("node:crypto");
+    import_node_crypto8 = require("node:crypto");
     init_db();
     init_serverAudit();
     init_rbac();
@@ -44282,7 +44283,7 @@ function loginRateLimit(req, res, next) {
 
 // src/server/masterDataRoutes.ts
 var import_path = __toESM(require("path"), 1);
-var import_node_crypto5 = __toESM(require("node:crypto"), 1);
+var import_node_crypto6 = __toESM(require("node:crypto"), 1);
 var XLSX7 = __toESM(require("xlsx"), 1);
 
 // src/server/engineeringMappingApprovalGuard.ts
@@ -46281,7 +46282,7 @@ async function commitCableScrapImport(rows, actor) {
 
 // src/services/importWorkbookAnalysis.ts
 var XLSX6 = __toESM(require("xlsx"), 1);
-var import_node_crypto4 = __toESM(require("node:crypto"), 1);
+var import_node_crypto5 = __toESM(require("node:crypto"), 1);
 var ALIASES = {
   cables: {
     materialNumber: ["material number", "material no", "materialnumber", "cable code", "sku"],
@@ -46377,7 +46378,7 @@ function analyzeWorkbook(wb, input = {}) {
     }
   }
   return {
-    workbookSha256: import_node_crypto4.default.createHash("sha256").update(input.fingerprint || JSON.stringify(wb.SheetNames)).digest("hex"),
+    workbookSha256: import_node_crypto5.default.createHash("sha256").update(input.fingerprint || JSON.stringify(wb.SheetNames)).digest("hex"),
     sourceFile: input.sourceFile || "upload.xlsx",
     requestedKind,
     detectedKind,
@@ -47933,7 +47934,7 @@ async function runImport(req, persist) {
     enforceForeignKeys: true
   });
   const fingerprintInput = typeof req.body.workbookBase64 === "string" ? req.body.workbookBase64.replace(/^data:.*?;base64,/, "").trim() : JSON.stringify(rows);
-  result.batch.workbookSha256 = import_node_crypto5.default.createHash("sha256").update(fingerprintInput || "").digest("hex");
+  result.batch.workbookSha256 = import_node_crypto6.default.createHash("sha256").update(fingerprintInput || "").digest("hex");
   if (persist) result.batch.idempotencyKey = String(req.body.idempotencyKey || `C2_IMPORT:${result.batch.workbookSha256}`);
   return { result, actor, kind };
 }
@@ -51321,7 +51322,7 @@ function createTechnicalOfficeRequestRouter(deps = { resolveActor: resolveReques
 var technicalOfficeRequestRouter = createTechnicalOfficeRequestRouter();
 
 // src/server/email/outlookBridgeRoutes.ts
-var import_node_crypto6 = __toESM(require("node:crypto"), 1);
+var import_node_crypto7 = __toESM(require("node:crypto"), 1);
 var import_express9 = require("express");
 init_emailDelivery();
 init_mailConfig();
@@ -51331,7 +51332,7 @@ function tokenMatches(supplied, expected) {
   if (!expected || typeof supplied !== "string") return false;
   const a = Buffer.from(supplied);
   const b = Buffer.from(expected);
-  return a.length === b.length && import_node_crypto6.default.timingSafeEqual(a, b);
+  return a.length === b.length && import_node_crypto7.default.timingSafeEqual(a, b);
 }
 function createOutlookBridgeRouter(deps = defaultDeps4) {
   const router = (0, import_express9.Router)();
@@ -63651,6 +63652,7 @@ async function requireCostingInquiryAuth(req, res, options = {}) {
 }
 
 // src/server/containerStudyRepository.ts
+var import_node_crypto9 = require("node:crypto");
 var import_client18 = require("@prisma/client");
 init_db();
 init_serverAudit();
@@ -65911,7 +65913,7 @@ async function captureInputSnapshot(studyId, input, actor) {
     where: { id: { in: versionIds } },
     include: { containerType: true }
   });
-  const snapshotId = `css-${study.studyNumber}-v${study.versionNo}-${Date.now()}`;
+  const snapshotId = `css-${study.studyNumber}-v${study.versionNo}-${(0, import_node_crypto9.randomUUID)()}`;
   const created = await prisma4.$transaction(async (tx) => {
     const snapshot = await tx.containerStudyInputSnapshot.create({
       data: {
@@ -78509,7 +78511,7 @@ init_auth();
 // src/server/fileStorage.ts
 var import_node_path3 = __toESM(require("node:path"), 1);
 var import_node_fs3 = require("node:fs");
-var import_node_crypto8 = __toESM(require("node:crypto"), 1);
+var import_node_crypto10 = __toESM(require("node:crypto"), 1);
 init_db();
 init_domainError();
 var STORAGE_ROOT = import_node_path3.default.resolve(process.env.STORAGE_ROOT || import_node_path3.default.join(process.cwd(), ".storage"));
@@ -78554,8 +78556,8 @@ async function writeStoredFile(actor, input) {
   const fileName = String(input.fileName || "upload.bin").replace(/[\\/\r\n\0]/g, "_").trim() || "upload.bin";
   const mimeType = String(input.mimeType || "application/octet-stream").split(";")[0].trim().toLowerCase();
   assertMagicBytes(mimeType, input.content);
-  const sha256 = import_node_crypto8.default.createHash("sha256").update(input.content).digest("hex");
-  const storageKey = `${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}/${import_node_crypto8.default.randomUUID()}-${fileName}`;
+  const sha256 = import_node_crypto10.default.createHash("sha256").update(input.content).digest("hex");
+  const storageKey = `${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}/${import_node_crypto10.default.randomUUID()}-${fileName}`;
   const target = safeStoragePath(storageKey);
   await import_node_fs3.promises.mkdir(import_node_path3.default.dirname(target), { recursive: true });
   await import_node_fs3.promises.writeFile(target, input.content, { flag: "wx" });

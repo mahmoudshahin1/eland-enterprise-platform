@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { ErpRequestHeader, ErpStatusLog, InquiryVersionSnapshot, UserAccount } from '../types';
 
 export function isInquirySubmitted(header: ErpRequestHeader): boolean {
@@ -22,7 +23,7 @@ function appendLog(
   header: ErpRequestHeader,
   log: Omit<ErpStatusLog, 'id'>
 ): ErpStatusLog[] {
-  return [{ id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, ...log }, ...(header.statusLogs || [])];
+  return [{ id: `log-${randomUUID()}`, ...log }, ...(header.statusLogs || [])];
 }
 
 export function buildVersionSnapshot(header: ErpRequestHeader): InquiryVersionSnapshot {

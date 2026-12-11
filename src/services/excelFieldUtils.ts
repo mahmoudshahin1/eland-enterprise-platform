@@ -48,5 +48,5 @@ export function parseOptionalNumber(value: unknown): { value: number | null; inv
 export function nextBatchNumber(): string {
   const d = new Date();
   const stamp = d.toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
-  return `IMP-${stamp}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+  return `IMP-${stamp}-${globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`;
 }

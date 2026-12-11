@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
@@ -764,7 +765,7 @@ export async function captureInputSnapshot(
     where: { id: { in: versionIds } },
     include: { containerType: true },
   });
-  const snapshotId = `css-${study.studyNumber}-v${study.versionNo}-${Date.now()}`;
+  const snapshotId = `css-${study.studyNumber}-v${study.versionNo}-${randomUUID()}`;
   const created = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     const snapshot = await tx.containerStudyInputSnapshot.create({
       data: {

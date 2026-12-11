@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Prisma, MappingWorkflowStatus } from '@prisma/client';
 import {
   BOM_CONFLICT_CLASSIFICATIONS,
@@ -1678,7 +1679,7 @@ export async function importEngineeringMappingsFromRows(
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: 'CableEngineeringMapping',
-    entityId: `BATCH-IMPORT-${Date.now()}`,
+    entityId: `BATCH-IMPORT-${randomUUID()}`,
     action: 'IMPORT',
     newValue: {
       sourceFile,
