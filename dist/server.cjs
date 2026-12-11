@@ -73121,6 +73121,13 @@ async function upsertCustomerCableAssignment(actor, input) {
   ]);
   if (!customer) throw issue("NOT_FOUND", "Customer not found.");
   if (!cable) throw issue("NOT_FOUND", "Cable Master record not found.");
+  const pinnedBomVersion = input.pinnedBomVersion == null ? null : Number(input.pinnedBomVersion);
+  if (pinnedBomVersion != null) {
+    if (!Number.isInteger(pinnedBomVersion) || pinnedBomVersion < 1) throw issue("VALIDATION_FAILED", "pinnedBomVersion must be a positive integer.");
+    const version = await prisma4.bomVersion.findUnique({ where: { cableMaterialNumber_versionNo: { cableMaterialNumber, versionNo: pinnedBomVersion } }, select: { status: true } });
+    if (!version) throw issue("NOT_FOUND", `BOM version ${pinnedBomVersion} was not found for ${cableMaterialNumber}.`);
+    if (!["APPROVED", "PUBLISHED"].includes(version.status)) throw issue("INVALID_STATE", `BOM version ${pinnedBomVersion} is not approved for customer assignment.`);
+  }
   const previous = await prisma4.customerCableAssignment.findUnique({ where: { customerId_cableMaterialNumber: { customerId, cableMaterialNumber } } });
   const assignment = await prisma4.customerCableAssignment.upsert({
     where: { customerId_cableMaterialNumber: { customerId, cableMaterialNumber } },
@@ -73131,13 +73138,15 @@ async function upsertCustomerCableAssignment(actor, input) {
       preferred: input.preferred ?? false,
       approved: input.approved ?? false,
       technicalNotes: input.technicalNotes ?? null,
+      pinnedBomVersion,
       createdBy: actor.id || actor.email || null
     },
     update: {
       ...input.available !== void 0 ? { available: input.available } : {},
       ...input.preferred !== void 0 ? { preferred: input.preferred } : {},
       ...input.approved !== void 0 ? { approved: input.approved } : {},
-      ...input.technicalNotes !== void 0 ? { technicalNotes: input.technicalNotes } : {}
+      ...input.technicalNotes !== void 0 ? { technicalNotes: input.technicalNotes } : {},
+      ...input.pinnedBomVersion !== void 0 ? { pinnedBomVersion } : {}
     },
     include: { cable: { select: { materialNumber: true, itemCode: true, description: true, family: true, voltage: true } } }
   });

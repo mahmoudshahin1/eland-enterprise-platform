@@ -25,6 +25,7 @@ export async function upsertCustomerCableAssignment(actor: RequestActor, input: 
   preferred?: boolean;
   approved?: boolean;
   technicalNotes?: string | null;
+  pinnedBomVersion?: number | null;
 }) {
   const prisma = requirePrisma();
   const customerId = String(input.customerId || '').trim();
@@ -36,6 +37,13 @@ export async function upsertCustomerCableAssignment(actor: RequestActor, input: 
   ]);
   if (!customer) throw issue('NOT_FOUND', 'Customer not found.');
   if (!cable) throw issue('NOT_FOUND', 'Cable Master record not found.');
+  const pinnedBomVersion = input.pinnedBomVersion == null ? null : Number(input.pinnedBomVersion);
+  if (pinnedBomVersion != null) {
+    if (!Number.isInteger(pinnedBomVersion) || pinnedBomVersion < 1) throw issue('VALIDATION_FAILED', 'pinnedBomVersion must be a positive integer.');
+    const version = await prisma.bomVersion.findUnique({ where: { cableMaterialNumber_versionNo: { cableMaterialNumber, versionNo: pinnedBomVersion } }, select: { status: true } });
+    if (!version) throw issue('NOT_FOUND', `BOM version ${pinnedBomVersion} was not found for ${cableMaterialNumber}.`);
+    if (!['APPROVED', 'PUBLISHED'].includes(version.status)) throw issue('INVALID_STATE', `BOM version ${pinnedBomVersion} is not approved for customer assignment.`);
+  }
   const previous = await prisma.customerCableAssignment.findUnique({ where: { customerId_cableMaterialNumber: { customerId, cableMaterialNumber } } });
   const assignment = await prisma.customerCableAssignment.upsert({
     where: { customerId_cableMaterialNumber: { customerId, cableMaterialNumber } },
@@ -46,6 +54,7 @@ export async function upsertCustomerCableAssignment(actor: RequestActor, input: 
       preferred: input.preferred ?? false,
       approved: input.approved ?? false,
       technicalNotes: input.technicalNotes ?? null,
+      pinnedBomVersion,
       createdBy: actor.id || actor.email || null,
     },
     update: {
@@ -53,6 +62,7 @@ export async function upsertCustomerCableAssignment(actor: RequestActor, input: 
       ...(input.preferred !== undefined ? { preferred: input.preferred } : {}),
       ...(input.approved !== undefined ? { approved: input.approved } : {}),
       ...(input.technicalNotes !== undefined ? { technicalNotes: input.technicalNotes } : {}),
+      ...(input.pinnedBomVersion !== undefined ? { pinnedBomVersion } : {}),
     },
     include: { cable: { select: { materialNumber: true, itemCode: true, description: true, family: true, voltage: true } } },
   });
