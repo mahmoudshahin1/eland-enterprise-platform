@@ -40,6 +40,46 @@ async function requireCustomerOwnerManager(actor: RequestActor, res: Response) {
   return { prisma, scope, customerId: link.customer.id };
 }
 
+customerPortalRouter.get('/profile', async (req, res) => {
+  const actor = await requireCustomerActor(req.headers.authorization, res);
+  if (!actor) return;
+  try {
+    const prisma = getPrisma();
+    const scope = actor.customerMasterIds?.length ? actor.customerMasterIds : actor.customerId ? [actor.customerId] : [];
+    if (!prisma || scope.length === 0) return res.status(404).json({ error: 'Customer profile not found.', code: 'NOT_FOUND' });
+    const customer = await prisma.customer.findFirst({
+      where: { id: { in: scope }, status: 'ACTIVE' },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        legalName: true,
+        countryCode: true,
+        defaultCurrency: true,
+        defaultIncoterm: true,
+        companyLogoUrl: true,
+        companyTagline: true,
+        registrationNumber: true,
+        contractStartDate: true,
+        contractEndDate: true,
+        brandPrimaryColor: true,
+        brandSecondaryColor: true,
+        commercialConditions: true,
+        catalogPolicy: true,
+        drumPolicy: true,
+        shippingPolicy: true,
+        accessoryPolicy: true,
+        ownersCanManageUsers: true,
+      },
+      orderBy: { code: 'asc' },
+    });
+    if (!customer) return res.status(404).json({ error: 'Customer profile not found.', code: 'NOT_FOUND' });
+    res.json({ profile: customer });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to load customer profile.', code: 'INTERNAL_ERROR' });
+  }
+});
+
 customerPortalRouter.get('/users', async (req, res) => {
   const actor = await requireCustomerActor(req.headers.authorization, res);
   if (!actor) return;
