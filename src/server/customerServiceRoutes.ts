@@ -27,6 +27,7 @@ import {
   summarizeCustomerServiceCases,
 } from './customerServiceRepository';
 import { getOrCreateSupportChatSession, postSupportChatMessage, requestEngineerSupport } from './supportChatRepository';
+import { assertCustomerPortalPermission } from './customerPortalPermissions';
 
 export const customerServiceRouter = Router();
 
@@ -41,10 +42,20 @@ async function requireServiceAuth(
     return null;
   }
   try {
-    if (mode === 'create') assertCanCreateServiceCase(actor);
-    else if (mode === 'update') assertCanUpdateServiceCase(actor);
-    else assertCanViewServiceCase(actor);
-    assertCustomerBusinessScope(actor);
+    if (actor.userType === 'customer') {
+      const permission = mode === 'create'
+        ? 'CUSTOMER_PORTAL:SERVICE_CASE:CREATE'
+        : mode === 'update'
+          ? 'CUSTOMER_PORTAL:SERVICE_CASE:UPDATE'
+          : 'CUSTOMER_PORTAL:SERVICE_CASE:VIEW';
+      await assertCustomerPortalPermission(actor, permission);
+      assertCustomerBusinessScope(actor);
+    } else {
+      if (mode === 'create') assertCanCreateServiceCase(actor);
+      else if (mode === 'update') assertCanUpdateServiceCase(actor);
+      else assertCanViewServiceCase(actor);
+      assertCustomerBusinessScope(actor);
+    }
   } catch (err) {
     if (err instanceof DomainError) {
       if (err.code === 'CONFIGURATION_REQUIRED') {
