@@ -14,12 +14,14 @@ import {
   UserX,
   KeyRound,
   Settings,
+  Workflow,
 } from 'lucide-react';
 import { AdministrationCustomersPanel } from './AdministrationCustomersPanel';
 import { OrganizationAdmin } from './admin/OrganizationAdmin';
 import { DashboardStatCard } from '../common/DashboardStatCard';
+import { WorkflowAdministrationPanel } from './WorkflowAdministrationPanel';
 
-type AdminTab = 'overview' | 'users' | 'roles' | 'security' | 'customers' | 'customer_users' | 'organization' | 'settings';
+type AdminTab = 'overview' | 'users' | 'roles' | 'security' | 'customers' | 'customer_users' | 'organization' | 'settings' | 'workflows';
 
 type SafeUser = {
   id: string;
@@ -231,6 +233,7 @@ export const AdministrationHub: React.FC = () => {
     { id: 'roles', label: 'Roles & Permissions', icon: ShieldCheck },
     { id: 'security', label: 'Security summary', icon: UserCog },
     { id: 'settings', label: 'Platform settings', icon: Settings },
+    { id: 'workflows', label: 'Workflow governance', icon: Workflow },
   ];
 
   const pageCount = Math.max(1, Math.ceil(totalUsers / take));
@@ -397,6 +400,8 @@ export const AdministrationHub: React.FC = () => {
           })}
         </div>
       )}
+
+      {tab === 'workflows' && <WorkflowAdministrationPanel token={token} />}
 
       {tab === 'organization' && <OrganizationAdmin token={token} />}
 
