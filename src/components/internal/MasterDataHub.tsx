@@ -23,6 +23,7 @@ import {
   fetchMasterCables,
   fetchMasterDrums,
   fetchMasterImportHistory,
+  rollbackMasterImport,
   fetchMasterRawMaterials,
   localMasterSnapshots,
   mirrorMasterDataToLocalStorage,
@@ -120,6 +121,7 @@ export const MasterDataHub: React.FC = () => {
   const [batches, setBatches] = useState<ImportBatchRecord[]>([]);
   const [dataSource, setDataSource] = useState<'POSTGRESQL' | 'LOCALSTORAGE_FALLBACK'>('LOCALSTORAGE_FALLBACK');
   const [actionError, setActionError] = useState<string | null>(null);
+  const [rollingBack, setRollingBack] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     const local = localMasterSnapshots();
@@ -176,6 +178,22 @@ export const MasterDataHub: React.FC = () => {
     if (result.ok === false) {
       setActionError(result.error);
       return;
+    }
+    await reload();
+  };
+
+  const onRollbackImport = async (batch: ImportBatchRecord) => {
+    if (!jwtToken || !window.confirm(`Rollback import ${batch.batchNumber}? Later edits will be preserved as conflicts.`)) return;
+    setActionError(null);
+    setRollingBack(batch.batchNumber);
+    const result = await rollbackMasterImport(batch.batchNumber, jwtToken);
+    setRollingBack(null);
+    if (result.ok === false) {
+      setActionError(result.error);
+      return;
+    }
+    if (result.conflicts.length) {
+      setActionError(`Rollback completed with ${result.conflicts.length} protected later edit(s).`);
     }
     await reload();
   };
@@ -337,7 +355,19 @@ export const MasterDataHub: React.FC = () => {
                       <td className="p-1">
                         {b.successCount}/{b.errorCount}
                       </td>
-                      <td className="p-1 font-bold">{b.status}</td>
+                      <td className="p-1 font-bold">
+                        <span>{b.status}</span>
+                        {b.status === 'COMMITTED' && jwtToken ? (
+                          <button
+                            type="button"
+                            className="ml-2 text-[11px] text-red-700 underline disabled:opacity-50"
+                            disabled={rollingBack === b.batchNumber}
+                            onClick={() => void onRollbackImport(b)}
+                          >
+                            {rollingBack === b.batchNumber ? 'Rolling back…' : 'Rollback'}
+                          </button>
+                        ) : null}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

@@ -110,6 +110,24 @@ export async function fetchMasterImportHistory(
   }
 }
 
+export async function rollbackMasterImport(
+  batchNumber: string,
+  jwtToken?: string | null,
+): Promise<{ ok: true; restored: number; conflicts: Array<{ entityType: string; entityId: string; reason: string }> } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`/api/master/imports/${encodeURIComponent(batchNumber)}/rollback`, {
+      method: 'POST',
+      headers: { ...authHeaders(jwtToken), 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, error: body.error || `rollback ${res.status}` };
+    return { ok: true, restored: Number(body.restored || 0), conflicts: Array.isArray(body.conflicts) ? body.conflicts : [] };
+  } catch (e: any) {
+    return { ok: false, error: e?.message || 'rollback unavailable' };
+  }
+}
+
 /** Resolve catalog for Hub: PG wins (including empty); LS only if PG read failed (non-authoritative). */
 export function resolveMasterListPreferringPostgres<T>(
   pg: { ok: true; data: T } | { ok: false; error?: string },
