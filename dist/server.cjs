@@ -48628,6 +48628,17 @@ var CUSTOMER_PORTAL_PERMISSION_CODES = [
   "CUSTOMER_PORTAL:USER:VIEW",
   "CUSTOMER_PORTAL:USER:UPDATE"
 ];
+var DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES = [
+  "CUSTOMER_PORTAL:CATALOG:VIEW",
+  "CUSTOMER_PORTAL:INQUIRY:VIEW",
+  "CUSTOMER_PORTAL:INQUIRY:CREATE",
+  "CUSTOMER_PORTAL:INQUIRY:UPDATE",
+  "CUSTOMER_PORTAL:QUOTATION:VIEW",
+  "CUSTOMER_PORTAL:DOCUMENT:VIEW",
+  "CUSTOMER_PORTAL:SERVICE_CASE:VIEW",
+  "CUSTOMER_PORTAL:SERVICE_CASE:CREATE",
+  "CUSTOMER_PORTAL:SERVICE_CASE:UPDATE"
+];
 function assertCustomerPortalPermissionCode(code) {
   if (!CUSTOMER_PORTAL_PERMISSION_CODES.includes(code)) {
     throw issue("VALIDATION_FAILED", `Unsupported customer portal permission: ${code}`);
@@ -48646,7 +48657,7 @@ async function resolveCustomerPortalPermissions(actor) {
 async function assertCustomerPortalPermission(actor, code) {
   if (actor.userType !== "customer") return;
   const permissions = await resolveCustomerPortalPermissions(actor);
-  if (permissions.length > 0 && !permissions.includes(code)) {
+  if (!permissions.includes(code)) {
     throw issue("UNAUTHORIZED", `Customer portal permission required: ${code}`);
   }
 }
@@ -49310,6 +49321,12 @@ async function assignUserToCustomer(actor, input) {
     },
     update: { status: "ACTIVE", assignedBy: actor.id || actor.email, assignedAt: /* @__PURE__ */ new Date() }
   });
+  const permissionCount = await prisma4.customerUserPermission.count({ where: { customerUserId: link.id, active: true } });
+  if (permissionCount === 0) {
+    await prisma4.customerUserPermission.createMany({
+      data: DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES.map((permissionCode2) => ({ customerUserId: link.id, permissionCode: permissionCode2, createdBy: actor.id || actor.email }))
+    });
+  }
   await writeAudit2({
     actor,
     entity: "CustomerUser",
@@ -77889,7 +77906,11 @@ customerPortalRouter.post("/users", async (req, res) => {
       const role = await tx.role.findUnique({ where: { code: "CUSTOMER_USER" } });
       if (!role) throw Object.assign(new Error("Customer user role is not configured."), { code: "CONFIGURATION_REQUIRED", http: 503 });
       await tx.userRole.create({ data: { userId: user.id, roleId: role.id, assignedBy: actor.id } });
-      return tx.customerUser.create({ data: { customerId, userAccountId: user.id, customerRole: "USER", assignedBy: actor.id } });
+      const link = await tx.customerUser.create({ data: { customerId, userAccountId: user.id, customerRole: "USER", assignedBy: actor.id } });
+      await tx.customerUserPermission.createMany({
+        data: DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES.map((permissionCode2) => ({ customerUserId: link.id, permissionCode: permissionCode2, createdBy: actor.id }))
+      });
+      return link;
     });
     await appendServerAudit({ actorId: actor.id, actorName: actor.name || actor.email, entity: "CustomerUser", entityId: created.id, action: "CREATE_PORTAL_USER", newValue: { customerId, email, userId: created.userAccountId } });
     res.status(201).json({ user: { id: created.id, status: created.status, customerRole: created.customerRole, userId: created.userAccountId, email, fullName } });

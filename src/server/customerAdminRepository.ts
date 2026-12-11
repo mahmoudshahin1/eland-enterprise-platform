@@ -4,7 +4,7 @@ import { hasPermission } from '../domain/rbacEngine';
 import { RequestActor } from './auth';
 import { requirePrisma, writeAudit, toSafeUser } from './identityService';
 import { resolveCustomerCommercialProfile } from '../domain/customerMasterProfile';
-import { assertCustomerPortalPermissionCode } from './customerPortalPermissions';
+import { assertCustomerPortalPermissionCode, DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES } from './customerPortalPermissions';
 import { normalizeCustomerPolicy } from './customerPolicies';
 
 function denyCustomerActors(actor: RequestActor) {
@@ -804,6 +804,12 @@ export async function assignUserToCustomer(actor: RequestActor, input: { custome
     },
     update: { status: 'ACTIVE', assignedBy: actor.id || actor.email, assignedAt: new Date() },
   });
+  const permissionCount = await prisma.customerUserPermission.count({ where: { customerUserId: link.id, active: true } });
+  if (permissionCount === 0) {
+    await prisma.customerUserPermission.createMany({
+      data: DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES.map((permissionCode) => ({ customerUserId: link.id, permissionCode, createdBy: actor.id || actor.email })),
+    });
+  }
   await writeAudit({
     actor,
     entity: 'CustomerUser',

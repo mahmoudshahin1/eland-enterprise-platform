@@ -3,7 +3,7 @@ import { resolveRequestActor, type RequestActor } from './auth';
 import { listInquiries, getInquiryById } from './commercialRepository';
 import { getPrisma } from './db';
 import { listCustomerDeliveryCombinations, listDestinationPorts } from './shippingCostRepository';
-import { assertCustomerPortalPermission, assertCustomerPortalPermissionCode } from './customerPortalPermissions';
+import { assertCustomerPortalPermission, assertCustomerPortalPermissionCode, DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES } from './customerPortalPermissions';
 import { hashPassword } from '../domain/passwordService';
 import { appendServerAudit } from './serverAudit';
 import { customerShippingIsRestricted } from './customerShippingPolicy';
@@ -188,7 +188,11 @@ customerPortalRouter.post('/users', async (req, res) => {
       const role = await tx.role.findUnique({ where: { code: 'CUSTOMER_USER' } });
       if (!role) throw Object.assign(new Error('Customer user role is not configured.'), { code: 'CONFIGURATION_REQUIRED', http: 503 });
       await tx.userRole.create({ data: { userId: user.id, roleId: role.id, assignedBy: actor.id } });
-      return tx.customerUser.create({ data: { customerId, userAccountId: user.id, customerRole: 'USER', assignedBy: actor.id } });
+      const link = await tx.customerUser.create({ data: { customerId, userAccountId: user.id, customerRole: 'USER', assignedBy: actor.id } });
+      await tx.customerUserPermission.createMany({
+        data: DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES.map((permissionCode) => ({ customerUserId: link.id, permissionCode, createdBy: actor.id })),
+      });
+      return link;
     });
     await appendServerAudit({ actorId: actor.id, actorName: actor.name || actor.email, entity: 'CustomerUser', entityId: created.id, action: 'CREATE_PORTAL_USER', newValue: { customerId, email, userId: created.userAccountId } });
     res.status(201).json({ user: { id: created.id, status: created.status, customerRole: created.customerRole, userId: created.userAccountId, email, fullName } });

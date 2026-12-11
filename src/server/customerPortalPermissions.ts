@@ -18,6 +18,19 @@ export const CUSTOMER_PORTAL_PERMISSION_CODES = [
   'CUSTOMER_PORTAL:USER:UPDATE',
 ] as const;
 
+/** Baseline access for a newly assigned customer user. User administration remains owner-only. */
+export const DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES: CustomerPortalPermissionCode[] = [
+  'CUSTOMER_PORTAL:CATALOG:VIEW',
+  'CUSTOMER_PORTAL:INQUIRY:VIEW',
+  'CUSTOMER_PORTAL:INQUIRY:CREATE',
+  'CUSTOMER_PORTAL:INQUIRY:UPDATE',
+  'CUSTOMER_PORTAL:QUOTATION:VIEW',
+  'CUSTOMER_PORTAL:DOCUMENT:VIEW',
+  'CUSTOMER_PORTAL:SERVICE_CASE:VIEW',
+  'CUSTOMER_PORTAL:SERVICE_CASE:CREATE',
+  'CUSTOMER_PORTAL:SERVICE_CASE:UPDATE',
+];
+
 export type CustomerPortalPermissionCode = (typeof CUSTOMER_PORTAL_PERMISSION_CODES)[number];
 
 export function assertCustomerPortalPermissionCode(code: string): asserts code is CustomerPortalPermissionCode {
@@ -40,7 +53,7 @@ export async function resolveCustomerPortalPermissions(actor: RequestActor): Pro
 export async function assertCustomerPortalPermission(actor: RequestActor, code: CustomerPortalPermissionCode) {
   if (actor.userType !== 'customer') return;
   const permissions = await resolveCustomerPortalPermissions(actor);
-  if (permissions.length > 0 && !permissions.includes(code)) {
+  if (!permissions.includes(code)) {
     throw issue('UNAUTHORIZED', `Customer portal permission required: ${code}`);
   }
 }
