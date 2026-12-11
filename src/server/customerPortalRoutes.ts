@@ -4,6 +4,8 @@ import { listInquiries, getInquiryById } from './commercialRepository';
 import { getPrisma } from './db';
 import { listDestinationPorts } from './shippingCostRepository';
 import { assertCustomerPortalPermission } from './customerPortalPermissions';
+import { hashPassword } from '../domain/passwordService';
+import { appendServerAudit } from './serverAudit';
 
 export const customerPortalRouter = Router();
 
@@ -66,6 +68,48 @@ customerPortalRouter.get('/users', async (req, res) => {
     })) });
   } catch (err) {
     res.status(403).json({ error: err instanceof Error ? err.message : 'Unable to list customer users.', code: 'FORBIDDEN' });
+  }
+});
+
+customerPortalRouter.post('/users', async (req, res) => {
+  const actor = await requireCustomerActor(req.headers.authorization, res);
+  if (!actor) return;
+  try {
+    const manager = await requireCustomerOwnerManager(actor, res);
+    if (!manager) return;
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const fullName = String(req.body?.fullName || '').trim();
+    const temporaryPassword = String(req.body?.temporaryPassword || '');
+    if (!email || !fullName || temporaryPassword.length < 12) {
+      return res.status(400).json({ error: 'email, fullName, and a temporaryPassword of at least 12 characters are required.', code: 'VALIDATION_FAILED' });
+    }
+    const customerId = manager.scope[0];
+    const existing = await manager.prisma.userAccount.findFirst({ where: { OR: [{ email }, { username: email }] }, select: { id: true } });
+    if (existing) return res.status(409).json({ error: 'A user with this email already exists.', code: 'CONFLICT' });
+    const passwordHash = await hashPassword(temporaryPassword);
+    const created = await manager.prisma.$transaction(async (tx) => {
+      const user = await tx.userAccount.create({
+        data: {
+          username: email,
+          email,
+          fullName,
+          passwordHash,
+          passwordChangedAt: new Date(),
+          userType: 'customer',
+          customerId,
+          createdBy: actor.id,
+        },
+      });
+      const role = await tx.role.findUnique({ where: { code: 'CUSTOMER_USER' } });
+      if (!role) throw Object.assign(new Error('Customer user role is not configured.'), { code: 'CONFIGURATION_REQUIRED', http: 503 });
+      await tx.userRole.create({ data: { userId: user.id, roleId: role.id, assignedBy: actor.id } });
+      return tx.customerUser.create({ data: { customerId, userAccountId: user.id, customerRole: 'USER', assignedBy: actor.id } });
+    });
+    await appendServerAudit({ actorId: actor.id, actorName: actor.name || actor.email, entity: 'CustomerUser', entityId: created.id, action: 'CREATE_PORTAL_USER', newValue: { customerId, email, userId: created.userAccountId } });
+    res.status(201).json({ user: { id: created.id, status: created.status, customerRole: created.customerRole, userId: created.userAccountId, email, fullName } });
+  } catch (err) {
+    const error = err as Error & { code?: string; http?: number };
+    res.status(error.http || (error.code === 'CONFLICT' ? 409 : 400)).json({ error: error.message, code: error.code || 'BAD_REQUEST' });
   }
 });
 
