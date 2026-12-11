@@ -35,9 +35,10 @@ export function normalizeDatabaseUrl(rawUrl: string | undefined): string | undef
 }
 
 export function getPrisma(): PrismaClient | null {
-  if (!process.env.DATABASE_URL) return null;
+  const configuredUrl = process.env.DATABASE_URL || process.env.DATABASE_URL_UNPOOLED;
+  if (!configuredUrl) return null;
   if (prisma === undefined) {
-    const normalizedUrl = normalizeDatabaseUrl(process.env.DATABASE_URL);
+    const normalizedUrl = normalizeDatabaseUrl(configuredUrl);
     if (normalizedUrl && normalizedUrl !== process.env.DATABASE_URL) {
       process.env.DATABASE_URL = normalizedUrl;
     }
