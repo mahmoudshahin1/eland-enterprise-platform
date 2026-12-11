@@ -39,4 +39,18 @@ describe('workflow definition validation', () => {
       transitions: [...base.transitions, { transitionCode: 'BAD', fromStepCode: 'DONE', toStepCode: 'REVIEW' }],
     }), /terminal/i);
   });
+
+  it('rejects invalid conditions and dead-end paths', () => {
+    assert.throws(() => validateWorkflowDefinition({
+      ...base,
+      transitions: base.transitions.map((transition) => transition.transitionCode === 'START'
+        ? { ...transition, conditionJson: { type: 'unknown' } }
+        : transition),
+    }), /invalid condition/i);
+    assert.throws(() => validateWorkflowDefinition({
+      ...base,
+      steps: [...base.steps, { stepCode: 'DEAD_END', isTerminal: false }],
+      transitions: [...base.transitions, { transitionCode: 'TO_DEAD_END', fromStepCode: 'REVIEW', toStepCode: 'DEAD_END' }],
+    }), /cannot reach a terminal/i);
+  });
 });

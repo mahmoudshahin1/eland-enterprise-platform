@@ -21694,8 +21694,14 @@ function validateWorkflowDefinition(input) {
     fromStepCode: transition.fromStepCode.trim().toUpperCase(),
     toStepCode: transition.toStepCode.trim().toUpperCase()
   }));
-  if (!transitions.some((transition) => transition.fromStepCode === "SUBMITTED" && transition.transitionCode === "START")) {
+  const starts = transitions.filter((transition) => transition.fromStepCode === "SUBMITTED" && transition.transitionCode === "START");
+  if (starts.length !== 1) {
     fail18("Workflow definitions must declare a START transition from SUBMITTED.");
+  }
+  for (const transition of transitions) {
+    if (transition.conditionJson != null && parseTransitionCondition(transition.conditionJson) == null) {
+      fail18(`Workflow transition ${transition.transitionCode} has an invalid condition.`, "INVALID_WORKFLOW_CONDITION");
+    }
   }
   for (const step of input.steps) {
     const code = step.stepCode.trim().toUpperCase();
@@ -21709,8 +21715,10 @@ function validateWorkflowDefinition(input) {
         fail18(`Workflow step ${code} references an undeclared return target.`);
       }
     }
-    if (step.isTerminal && transitions.some((transition) => transition.fromStepCode === code)) {
-      fail18(`Terminal workflow step ${code} cannot have outgoing transitions.`);
+    if (step.isTerminal && transitions.some(
+      (transition) => transition.fromStepCode === code && !(transition.toStepCode === code && transition.transitionCode === "COMPLETE")
+    )) {
+      fail18(`Terminal workflow step ${code} cannot have outgoing transitions except COMPLETE self-closure.`);
     }
   }
   const reachable = /* @__PURE__ */ new Set(["SUBMITTED"]);
@@ -21726,6 +21734,21 @@ function validateWorkflowDefinition(input) {
   }
   const unreachable = stepCodes.filter((code) => !reachable.has(code));
   if (unreachable.length) fail18(`Workflow steps are unreachable from SUBMITTED: ${unreachable.join(", ")}.`);
+  const terminalCodes = new Set(input.steps.filter((step) => step.isTerminal === true).map((step) => step.stepCode.trim().toUpperCase()));
+  if (terminalCodes.size === 0) fail18("Workflow definitions must declare at least one terminal step.");
+  const canReachTerminal = new Set(terminalCodes);
+  let canReachChanged = true;
+  while (canReachChanged) {
+    canReachChanged = false;
+    for (const transition of transitions) {
+      if (canReachTerminal.has(transition.toStepCode) && !canReachTerminal.has(transition.fromStepCode)) {
+        canReachTerminal.add(transition.fromStepCode);
+        canReachChanged = true;
+      }
+    }
+  }
+  const deadEnd = stepCodes.filter((code) => !canReachTerminal.has(code));
+  if (deadEnd.length) fail18(`Workflow steps cannot reach a terminal step: ${deadEnd.join(", ")}.`);
 }
 function parseTransitionCondition(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
