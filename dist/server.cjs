@@ -77334,6 +77334,14 @@ async function requireCustomerOwnerManager(actor, res) {
   }
   return { prisma: prisma4, scope, customerId: link.customer.id };
 }
+function requireCustomerScope(actor, res) {
+  const scope = actor.customerMasterIds?.length ? actor.customerMasterIds : actor.customerId ? [actor.customerId] : [];
+  if (scope.length === 0) {
+    res.status(403).json({ error: "An active customer assignment is required.", code: "CUSTOMER_SCOPE_REQUIRED" });
+    return null;
+  }
+  return scope;
+}
 customerPortalRouter.get("/profile", async (req, res) => {
   const actor = await requireCustomerActor(req.headers.authorization, res);
   if (!actor) return;
@@ -77379,7 +77387,8 @@ customerPortalRouter.get("/accessories", async (req, res) => {
   try {
     await assertCustomerPortalPermission(actor, "CUSTOMER_PORTAL:CATALOG:VIEW");
     const prisma4 = getPrisma();
-    const ids = actor.customerMasterIds ?? [];
+    const ids = requireCustomerScope(actor, res);
+    if (!ids) return;
     const policies = ids.length ? await prisma4?.customer.findMany({ where: { id: { in: ids }, status: "ACTIVE" }, select: { accessoryPolicy: true } }) : [];
     const restricted = policies && policies.length > 0 && policies.every((p) => p.accessoryPolicy === "RESTRICTED");
     if (!restricted) return res.json({ accessories: await listAccessories(true), restricted: false });
@@ -77525,11 +77534,11 @@ customerPortalRouter.get("/inquiries", async (req, res) => {
   if (!actor) return;
   try {
     await assertCustomerPortalPermission(actor, "CUSTOMER_PORTAL:INQUIRY:VIEW");
-    const customerMasterIds = actor.customerMasterIds?.length ? actor.customerMasterIds : void 0;
-    const customerId = actor.customerId;
+    const customerMasterIds = requireCustomerScope(actor, res);
+    if (!customerMasterIds) return;
     const result = await listInquiries({
       customerMasterIds,
-      customerId: customerMasterIds ? void 0 : customerId,
+      customerId: void 0,
       isCurrent: true,
       sortBy: "updatedAt",
       sortDir: "desc",
@@ -77628,7 +77637,8 @@ customerPortalRouter.get("/destination-ports", async (req, res) => {
   if (!actor) return;
   try {
     const prisma4 = getPrisma();
-    const scope = actor.customerMasterIds?.length ? actor.customerMasterIds : actor.customerId ? [actor.customerId] : [];
+    const scope = requireCustomerScope(actor, res);
+    if (!scope) return;
     const policies = prisma4 && scope.length ? await prisma4.customer.findMany({ where: { id: { in: scope }, status: "ACTIVE" }, select: { shippingPolicy: true } }) : [];
     const restricted = customerShippingIsRestricted(policies);
     if (restricted) {
