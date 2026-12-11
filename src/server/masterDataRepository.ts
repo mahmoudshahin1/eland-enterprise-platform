@@ -1183,6 +1183,12 @@ export async function persistImportTransaction(args: {
   actor: { id?: string; name?: string };
 }): Promise<void> {
   const prisma = requirePrisma();
+  // A worker can crash after this transaction commits but before completeJob.
+  // On lease recovery, the same payload must be treated as already applied.
+  const existingCommit = args.batch.idempotencyKey
+    ? await prisma.importBatch.findUnique({ where: { idempotencyKey: args.batch.idempotencyKey }, select: { status: true } })
+    : await prisma.importBatch.findUnique({ where: { batchNumber: args.batch.batchNumber }, select: { status: true } });
+  if (existingCommit?.status === 'COMMITTED') return;
   if (args.batch.errorCount > 0 || args.batch.status === 'REJECTED') {
     await persistImportBatchOnly(args.batch, 'REJECTED');
     return;

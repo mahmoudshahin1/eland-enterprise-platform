@@ -6342,6 +6342,8 @@ function cableWriteData(input) {
 }
 async function persistImportTransaction(args) {
   const prisma4 = requirePrisma4();
+  const existingCommit = args.batch.idempotencyKey ? await prisma4.importBatch.findUnique({ where: { idempotencyKey: args.batch.idempotencyKey }, select: { status: true } }) : await prisma4.importBatch.findUnique({ where: { batchNumber: args.batch.batchNumber }, select: { status: true } });
+  if (existingCommit?.status === "COMMITTED") return;
   if (args.batch.errorCount > 0 || args.batch.status === "REJECTED") {
     await persistImportBatchOnly(args.batch, "REJECTED");
     return;
