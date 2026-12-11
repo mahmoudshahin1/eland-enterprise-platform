@@ -493,7 +493,16 @@ const COSTING_AUDIT_ENTITIES = [
   'CommercialQuotation',
 ];
 
-export async function listCommercialAudit(actor: RequestActor, input: { q?: string; entity?: string; limit?: number }) {
+export async function listCommercialAudit(actor: RequestActor, input: {
+  q?: string;
+  entity?: string;
+  actorId?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+  pageSize?: number;
+  limit?: number;
+}) {
   if (actor.userType === 'customer') throw issue('UNAUTHORIZED', 'The audit trail is for internal users.');
   const allowed =
     hasPermission(actor, 'ADMIN', 'SECURITY', 'VIEW') ||
@@ -503,7 +512,8 @@ export async function listCommercialAudit(actor: RequestActor, input: { q?: stri
     // rc6: the Costing workspace's "Audit Trail" entry opens this global trail.
     hasPermission(actor, 'COSTING', 'COSTING_RUN', 'VIEW');
   if (!allowed) throw issue('UNAUTHORIZED', 'Your role cannot view the audit trail.');
-  const take = Math.min(Math.max(Number(input.limit) || 200, 1), 500);
+  const take = Math.min(Math.max(Number(input.pageSize) || Number(input.limit) || 50, 1), 300);
+  const page = Math.max(Number(input.page) || 1, 1);
   const q = (input.q || '').trim();
   const entityFilter =
     // "Costing" is a group filter: every costing master-data entity (CostingFormula, RawMaterialPrice, ...).
@@ -522,14 +532,28 @@ export async function listCommercialAudit(actor: RequestActor, input: { q?: stri
         ],
       }
     : {};
-  const events = await db().auditEvent.findMany({
-    where: { AND: [entityFilter, textFilter] },
-    orderBy: { at: 'desc' },
-    take,
-  });
+  const atFilter = input.from || input.to ? {
+    at: {
+      ...(input.from && !Number.isNaN(Date.parse(input.from)) ? { gte: new Date(input.from) } : {}),
+      ...(input.to && !Number.isNaN(Date.parse(input.to)) ? { lte: new Date(input.to) } : {}),
+    },
+  } : {};
+  const actorFilter = input.actorId ? { actorId: input.actorId } : {};
+  const where = { AND: [entityFilter, textFilter, atFilter, actorFilter] };
+  const [total, events] = await Promise.all([
+    db().auditEvent.count({ where }),
+    db().auditEvent.findMany({
+      where,
+      skip: (page - 1) * take,
+      take: take + 1,
+      orderBy: { at: 'desc' },
+    }),
+  ]);
+  const hasNext = events.length > take;
+  const pageEvents = events.slice(0, take);
   const entities = await db().auditEvent.groupBy({ by: ['entity'], _count: { _all: true }, orderBy: { _count: { entity: 'desc' } }, take: 30 });
   return {
-    events: events.map((e) => ({
+    events: pageEvents.map((e) => ({
       id: e.id,
       at: e.at,
       actorName: e.actorName,
@@ -539,5 +563,9 @@ export async function listCommercialAudit(actor: RequestActor, input: { q?: stri
       message: e.message,
     })),
     entities: entities.map((e) => ({ entity: e.entity, count: e._count._all })),
+    total,
+    page,
+    pageSize: take,
+    hasNext,
   };
 }

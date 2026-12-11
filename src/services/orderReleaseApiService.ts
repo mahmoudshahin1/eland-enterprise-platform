@@ -151,10 +151,14 @@ export const releaseTechnical = (
 export const returnStage = (token: string, id: string, reason: string) =>
   call<ReleaseDetail>(token, `/${encodeURIComponent(id)}/return`, { method: 'POST', body: JSON.stringify({ reason }) });
 
-export const fetchAudit = (token: string, q: string, entity: string) => {
+export const fetchAudit = (token: string, q: string, entity: string, filters: { actorId?: string; from?: string; to?: string; page?: number; pageSize?: number } = {}) => {
   const p = new URLSearchParams();
   if (q) p.set('q', q);
   if (entity) p.set('entity', entity);
-  p.set('limit', '300');
-  return call<{ events: AuditRow[]; entities: Array<{ entity: string; count: number }> }>(token, `/audit?${p.toString()}`);
+  if (filters.actorId) p.set('actorId', filters.actorId);
+  if (filters.from) p.set('from', filters.from);
+  if (filters.to) p.set('to', filters.to);
+  p.set('page', String(filters.page || 1));
+  p.set('pageSize', String(filters.pageSize || 50));
+  return call<{ events: AuditRow[]; entities: Array<{ entity: string; count: number }>; total: number; page: number; pageSize: number; hasNext: boolean }>(token, `/audit?${p.toString()}`);
 };

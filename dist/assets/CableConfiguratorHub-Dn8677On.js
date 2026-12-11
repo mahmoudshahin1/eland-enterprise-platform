@@ -1,1 +1,0 @@
-import{j as t}from"./react-CPdIhi-b.js";import{n as i}from"./index-B31UkdRB.js";import"./three-DuRPzorF.js";import"./xlsx-CkFp8p6R.js";const n=({onNavigateTab:o,onSetGeneratedCableCode:r})=>t.jsx(i,{onNavigateTab:o,onSetGeneratedCableCode:r});export{n as CableConfiguratorHub};
