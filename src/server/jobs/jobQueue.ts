@@ -34,6 +34,21 @@ export async function enqueueJob(input: EnqueueJobInput) {
   });
 }
 
+export async function enqueueC2ImportJob(input: {
+  kind: 'cables' | 'boms' | 'drums' | 'raw_materials';
+  batch: Prisma.InputJsonValue;
+  rows: Prisma.InputJsonValue;
+  actor?: { id?: string; name?: string };
+  idempotencyKey?: string;
+}) {
+  return enqueueJob({
+    type: 'C2_IMPORT_EXECUTE',
+    payload: { kind: input.kind, batch: input.batch, rows: input.rows, actor: input.actor || {} },
+    idempotencyKey: input.idempotencyKey,
+    maxAttempts: 3,
+  });
+}
+
 export async function claimNextJob(workerId: string, leaseMs = 60_000) {
   const prisma = requirePrisma();
   const now = new Date();
