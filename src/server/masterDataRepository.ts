@@ -171,7 +171,7 @@ export async function searchCables(query: CableSearchQuery) {
 
 export async function advancedSearchCables(
   query: import('../domain/v2AdvancedCableSearch').V2AdvancedCableSearchQuery,
-  options: { excludeTestCables?: boolean; customerMasterIds?: string[] | null } = {}
+  options: { excludeTestCables?: boolean; customerMasterIds?: string[] | null; assignedOnlyCustomerIds?: string[] | null } = {}
 ) {
   const prisma = requirePrisma();
   const {
@@ -182,6 +182,9 @@ export async function advancedSearchCables(
   const and: Prisma.CableMasterWhereInput[] = [{ status: 'ACTIVE' }];
   const advancedVisibility = cableVisibilityWhere(options.customerMasterIds);
   if (advancedVisibility) and.push(advancedVisibility as Prisma.CableMasterWhereInput);
+  if (options.assignedOnlyCustomerIds?.length) {
+    and.push({ customerAssignments: { some: { customerId: { in: options.assignedOnlyCustomerIds }, available: true, approved: true } } });
+  }
   if (options.excludeTestCables) and.push(excludeTestCablesWhere());
   const pushText = (field: keyof Prisma.CableMasterWhereInput, value?: string) => {
     const filter = prismaStringFilter(value, mode);
@@ -267,11 +270,14 @@ export async function advancedSearchCables(
   };
 }
 
-export async function listCableSearchFacets(options: { customerMasterIds?: string[] | null; excludeTestCables?: boolean } = {}) {
+export async function listCableSearchFacets(options: { customerMasterIds?: string[] | null; assignedOnlyCustomerIds?: string[] | null; excludeTestCables?: boolean } = {}) {
   const prisma = requirePrisma();
   const visibility = cableVisibilityWhere(options.customerMasterIds);
   const baseWhere: Prisma.CableMasterWhereInput[] = [{ status: 'ACTIVE' }];
   if (visibility) baseWhere.push(visibility as Prisma.CableMasterWhereInput);
+  if (options.assignedOnlyCustomerIds?.length) {
+    baseWhere.push({ customerAssignments: { some: { customerId: { in: options.assignedOnlyCustomerIds }, available: true, approved: true } } });
+  }
   if (options.excludeTestCables) baseWhere.push(excludeTestCablesWhere());
   const distinct = async (field: 'family' | 'voltage' | 'standard' | 'conductor' | 'cores' | 'insulation' | 'screen' | 'armour' | 'sheath') => {
     const rows = await prisma.cableMaster.findMany({
@@ -334,6 +340,8 @@ export type CustomerCableProductQuery = {
   sortDir?: string;
   /** Customer scope (GLOBAL + own CUSTOMER_ONLY cables). Omit for internal users (GLOBAL-only shared catalog). */
   customerMasterIds?: string[] | null;
+  /** When set, only explicitly assigned and approved cables are visible. */
+  assignedOnlyCustomerIds?: string[] | null;
 };
 
 function catalogTextContains(value?: string): Prisma.StringFilter | undefined {
@@ -378,6 +386,13 @@ export function customerCatalogWhere(query: CustomerCableProductQuery): Prisma.C
     // Without a customer scope (internal users) the shared catalog stays GLOBAL-only.
     (cableVisibilityWhere(query.customerMasterIds) ?? { visibilityScope: 'GLOBAL' }) as Prisma.CableMasterWhereInput,
   ];
+  if (query.assignedOnlyCustomerIds?.length) {
+    and.push({
+      customerAssignments: {
+        some: { customerId: { in: query.assignedOnlyCustomerIds }, available: true, approved: true },
+      },
+    });
+  }
   const categoryWhere = customerCatalogCategoryWhere(query.category);
   if (categoryWhere) and.push(categoryWhere);
   // Voltage class and construction filters run on normalized values in memory

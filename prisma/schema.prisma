@@ -99,9 +99,30 @@ model CableMaster {
   costingRuns         CostingRun[]
   attachments         CableMasterAttachment[]
   serviceCases        CustomerServiceCase[]
+  customerAssignments CustomerCableAssignment[]
 
   @@index([fulfillmentPolicy])
   @@index([visibilityScope, ownerCustomerId])
+}
+
+/// Explicit customer catalog allow-list used when Customer.catalogPolicy=ASSIGNED_ONLY.
+model CustomerCableAssignment {
+  id                  String      @id @default(cuid())
+  customerId          String
+  cableMaterialNumber String
+  available           Boolean     @default(true)
+  preferred           Boolean     @default(false)
+  approved            Boolean     @default(false)
+  technicalNotes      String?
+  createdBy           String?
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+  customer            Customer    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  cable               CableMaster @relation(fields: [cableMaterialNumber], references: [materialNumber], onDelete: Restrict)
+
+  @@unique([customerId, cableMaterialNumber])
+  @@index([customerId, available, approved])
+  @@index([cableMaterialNumber])
 }
 
 model RawMaterial {
@@ -2227,6 +2248,7 @@ model Customer {
   crmOpportunities              CrmOpportunity[]
   crmFinanceSnapshots           CustomerFinanceSnapshot[]
   crmActivities                 CrmActivity[]
+  cableAssignments              CustomerCableAssignment[]
   orgTeamLinks                  OrgTeamCustomer[]
   technicalOfficeRequests       TechnicalOfficeRequest[]
   approvedCustomCables          ApprovedCustomCable[]

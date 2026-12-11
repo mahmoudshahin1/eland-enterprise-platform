@@ -22,6 +22,7 @@ import {
   workbookToBuffer,
 } from './excelWorkbook';
 import { assertCustomerPortalPermission } from './customerPortalPermissions';
+import { getPrisma } from './db';
 
 export const v2CableSearchRouter = Router();
 
@@ -46,8 +47,15 @@ function requireCatalogActor(req: { headers: { authorization?: string } }, res: 
 }
 
 /** Customers see GLOBAL plus their own CUSTOMER_ONLY cables, exactly like the configurator; internal users get null. */
-function catalogCustomerScope(actor: { userType?: string; customerMasterIds?: string[] }): string[] | null {
-  return actor.userType === 'customer' ? actor.customerMasterIds ?? [] : null;
+async function catalogCustomerScope(actor: { userType?: string; customerMasterIds?: string[] }) {
+  if (actor.userType !== 'customer') return { customerMasterIds: null as string[] | null, assignedOnlyCustomerIds: null as string[] | null };
+  const ids = actor.customerMasterIds ?? [];
+  const prisma = getPrisma();
+  const policies = prisma && ids.length
+    ? await prisma.customer.findMany({ where: { id: { in: ids }, status: 'ACTIVE' }, select: { catalogPolicy: true } })
+    : [];
+  const assignedOnly = policies.length > 0 && policies.every((p) => p.catalogPolicy === 'ASSIGNED_ONLY');
+  return { customerMasterIds: ids, assignedOnlyCustomerIds: assignedOnly ? ids : null };
 }
 
 function parseProductQuery(query: Record<string, unknown>): CustomerCableProductQuery {
@@ -85,7 +93,7 @@ v2CableSearchRouter.get('/products/facets', async (req, res) => {
     if (!actor) return;
     await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:CATALOG:VIEW');
     const parsed = parseProductQuery(req.query as Record<string, unknown>);
-    res.json({ facets: await listCustomerCableProductFacets({ ...parsed, customerMasterIds: catalogCustomerScope(actor) }) });
+    res.json({ facets: await listCustomerCableProductFacets({ ...parsed, ...(await catalogCustomerScope(actor)) }) });
   } catch (err) {
     sendError(res, err);
   }
@@ -97,7 +105,7 @@ v2CableSearchRouter.get('/products/export', async (req, res) => {
     if (!actor) return;
     await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:CATALOG:VIEW');
     const parsed = parseProductQuery(req.query as Record<string, unknown>);
-    const exported = await exportCustomerCableProducts({ ...parsed, customerMasterIds: catalogCustomerScope(actor) });
+    const exported = await exportCustomerCableProducts({ ...parsed, ...(await catalogCustomerScope(actor)) });
     if (exported.cables.some((c) => catalogProductHasCostingLeak(c))) {
       return res.status(500).json({ error: 'Export contained forbidden costing fields.', code: 'VALIDATION_FAILED' });
     }
@@ -156,7 +164,7 @@ v2CableSearchRouter.get('/products', async (req, res) => {
     await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:CATALOG:VIEW');
     const result = await listCustomerCableProducts({
       ...parseProductQuery(req.query as Record<string, unknown>),
-      customerMasterIds: catalogCustomerScope(actor),
+      ...(await catalogCustomerScope(actor)),
     });
     if (result.cables.some((c) => catalogProductHasCostingLeak(c))) {
       return res.status(500).json({ error: 'Catalog result contained forbidden costing fields.', code: 'VALIDATION_FAILED' });
@@ -180,9 +188,10 @@ v2CableSearchRouter.get('/search', async (req, res) => {
     const actorKind = actor.userType === 'customer' ? 'customer' : 'internal';
     await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:CATALOG:VIEW');
     const query = parseAdvancedCableSearchQuery(req.query as Record<string, unknown>, actorKind);
+    const scope = await catalogCustomerScope(actor);
     const result = await advancedSearchCables(query, {
       excludeTestCables: actorKind === 'customer',
-      customerMasterIds: actorKind === 'customer' ? actor.customerMasterIds ?? [] : null,
+      ...scope,
     });
     if (result.cables.some((c) => cableSearchHitHasCostingLeak(c))) {
       return res.status(500).json({ error: 'Search result contained forbidden costing fields.', code: 'VALIDATION_FAILED' });
@@ -206,7 +215,7 @@ v2CableSearchRouter.get('/search/facets', async (req, res) => {
     await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:CATALOG:VIEW');
     res.json({
       facets: await listCableSearchFacets({
-        customerMasterIds: actor.userType === 'customer' ? actor.customerMasterIds ?? [] : null,
+        ...(await catalogCustomerScope(actor)),
         excludeTestCables: actor.userType === 'customer',
       }),
     });
