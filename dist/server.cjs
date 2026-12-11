@@ -818,6 +818,64 @@ var init_auth = __esm({
   }
 });
 
+// src/server/jobs/jobQueue.ts
+function requirePrisma() {
+  const prisma4 = getPrisma();
+  if (!prisma4) throw new Error("PostgreSQL is not configured or not reachable.");
+  return prisma4;
+}
+async function enqueueJob(input) {
+  const prisma4 = requirePrisma();
+  if (input.idempotencyKey) {
+    const existing = await prisma4.backgroundJob.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
+    if (existing) return existing;
+  }
+  return prisma4.backgroundJob.create({
+    data: {
+      type: input.type,
+      payload: input.payload,
+      priority: input.priority ?? 0,
+      runAfter: input.runAfter ?? /* @__PURE__ */ new Date(),
+      maxAttempts: input.maxAttempts ?? 3,
+      idempotencyKey: input.idempotencyKey
+    }
+  });
+}
+async function requestJobCancellation(id) {
+  return requirePrisma().backgroundJob.updateMany({
+    where: { id, status: { in: [import_client2.BackgroundJobStatus.QUEUED, import_client2.BackgroundJobStatus.RUNNING] } },
+    data: { cancelRequestedAt: /* @__PURE__ */ new Date(), status: import_client2.BackgroundJobStatus.CANCELLED, leaseUntil: null, leaseOwner: null }
+  });
+}
+async function retryFailedJob(id) {
+  return requirePrisma().backgroundJob.updateMany({
+    where: { id, status: import_client2.BackgroundJobStatus.FAILED },
+    data: {
+      status: import_client2.BackgroundJobStatus.QUEUED,
+      runAfter: /* @__PURE__ */ new Date(),
+      attempts: 0,
+      lastError: null,
+      cancelRequestedAt: null,
+      leaseUntil: null,
+      leaseOwner: null,
+      heartbeatAt: null
+    }
+  });
+}
+async function listBackgroundJobs(limit = 100) {
+  return requirePrisma().backgroundJob.findMany({
+    orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+    take: Math.min(Math.max(limit, 1), 250)
+  });
+}
+var import_client2;
+var init_jobQueue = __esm({
+  "src/server/jobs/jobQueue.ts"() {
+    import_client2 = require("@prisma/client");
+    init_db();
+  }
+});
+
 // src/domain/cableVisibility.ts
 function cableVisibleTo(cable, customerMasterIds) {
   if (customerMasterIds === null) return true;
@@ -14526,20 +14584,25 @@ async function drainEmailOutbox(limit = 20) {
   const config = readMailConfig();
   return drainDueEmails({ config, mailer: createSmtpMailer(config), store: prismaDeliveryStore }, limit);
 }
-function scheduleEmailDrain(outboxId, drain) {
-  pendingOutboxIds.add(outboxId);
-  if (drainScheduled) return;
-  drainScheduled = true;
-  drainChain = drainChain.then(
-    () => new Promise((resolve) => {
-      setImmediate(() => {
-        drainScheduled = false;
-        const ids = [...pendingOutboxIds];
-        pendingOutboxIds.clear();
-        Promise.resolve().then(() => drain()).catch((err) => console.error("[email] background delivery failed \u2014 mail stays queued for retry", { outboxIds: ids }, err)).finally(resolve);
-      });
-    })
-  );
+async function scheduleEmailOutboxDrain(runAfter = /* @__PURE__ */ new Date(), trigger) {
+  const minuteBucket = Math.floor(runAfter.getTime() / 6e4);
+  return enqueueJob({
+    type: "EMAIL_OUTBOX_DRAIN",
+    payload: { limit: 20, trigger: trigger ?? "scheduler" },
+    runAfter,
+    maxAttempts: 3,
+    // One drain job per minute is enough; the worker drains a batch.
+    idempotencyKey: `EMAIL_OUTBOX_DRAIN:${minuteBucket}`
+  });
+}
+function scheduleEmailDrain(outboxId, enqueueDrainJob) {
+  drainChain = drainChain.then(async () => {
+    try {
+      await enqueueDrainJob(outboxId);
+    } catch (err) {
+      console.error("[email] durable drain job enqueue failed \u2014 mail stays queued for retry", { outboxId }, err);
+    }
+  });
 }
 async function enqueueEmail(input, overrides = {}) {
   const deps = { ...defaultDeps, ...overrides };
@@ -14575,15 +14638,10 @@ async function enqueueEmail(input, overrides = {}) {
     return row2;
   }
   if (config.transport === "smtp") {
-    scheduleEmailDrain(row2.id, deps.drain);
+    scheduleEmailDrain(row2.id, deps.enqueueDrainJob);
     return row2;
   }
-  try {
-    await deps.drain();
-  } catch (err) {
-    console.warn("[email] delivery run failed \u2014 mail stays queued for retry", err);
-  }
-  return await prisma4.emailOutbox.findUnique({ where: { id: row2.id } }) ?? row2;
+  return row2;
 }
 async function retryFailedEmail(id) {
   const prisma4 = requirePrisma15();
@@ -14598,11 +14656,7 @@ async function retryFailedEmail(id) {
     where: { id },
     data: { status: "QUEUED", attempts: 0, lastError: null, nextAttemptAt: null, leaseUntil: null }
   });
-  try {
-    await drainEmailOutbox();
-  } catch (err) {
-    console.warn("[email] delivery run failed \u2014 mail stays queued for retry", err);
-  }
+  await scheduleEmailOutboxDrain(/* @__PURE__ */ new Date(), `retry:${id}`);
   return await prisma4.emailOutbox.findUnique({ where: { id } }) ?? row2;
 }
 async function listEmailOutbox(filter) {
@@ -14616,7 +14670,7 @@ async function listEmailOutbox(filter) {
     take: 100
   });
 }
-var defaultDeps, drainScheduled, drainChain, pendingOutboxIds;
+var defaultDeps, drainChain;
 var init_emailOutboxService = __esm({
   "src/server/emailOutboxService.ts"() {
     init_db();
@@ -14625,10 +14679,14 @@ var init_emailOutboxService = __esm({
     init_emailOutboxStore();
     init_mailConfig();
     init_smtpTransport();
-    defaultDeps = { getPrisma, readMailConfig, drain: drainEmailOutbox };
-    drainScheduled = false;
+    init_jobQueue();
+    defaultDeps = {
+      getPrisma,
+      readMailConfig,
+      drain: drainEmailOutbox,
+      enqueueDrainJob: (trigger) => scheduleEmailOutboxDrain(/* @__PURE__ */ new Date(), trigger)
+    };
     drainChain = Promise.resolve();
-    pendingOutboxIds = /* @__PURE__ */ new Set();
   }
 });
 
@@ -44084,61 +44142,7 @@ var import_express = require("express");
 init_domainError();
 init_auth();
 init_db();
-
-// src/server/jobs/jobQueue.ts
-var import_client2 = require("@prisma/client");
-init_db();
-function requirePrisma() {
-  const prisma4 = getPrisma();
-  if (!prisma4) throw new Error("PostgreSQL is not configured or not reachable.");
-  return prisma4;
-}
-async function enqueueJob(input) {
-  const prisma4 = requirePrisma();
-  if (input.idempotencyKey) {
-    const existing = await prisma4.backgroundJob.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
-    if (existing) return existing;
-  }
-  return prisma4.backgroundJob.create({
-    data: {
-      type: input.type,
-      payload: input.payload,
-      priority: input.priority ?? 0,
-      runAfter: input.runAfter ?? /* @__PURE__ */ new Date(),
-      maxAttempts: input.maxAttempts ?? 3,
-      idempotencyKey: input.idempotencyKey
-    }
-  });
-}
-async function requestJobCancellation(id) {
-  return requirePrisma().backgroundJob.updateMany({
-    where: { id, status: { in: [import_client2.BackgroundJobStatus.QUEUED, import_client2.BackgroundJobStatus.RUNNING] } },
-    data: { cancelRequestedAt: /* @__PURE__ */ new Date(), status: import_client2.BackgroundJobStatus.CANCELLED, leaseUntil: null, leaseOwner: null }
-  });
-}
-async function retryFailedJob(id) {
-  return requirePrisma().backgroundJob.updateMany({
-    where: { id, status: import_client2.BackgroundJobStatus.FAILED },
-    data: {
-      status: import_client2.BackgroundJobStatus.QUEUED,
-      runAfter: /* @__PURE__ */ new Date(),
-      attempts: 0,
-      lastError: null,
-      cancelRequestedAt: null,
-      leaseUntil: null,
-      leaseOwner: null,
-      heartbeatAt: null
-    }
-  });
-}
-async function listBackgroundJobs(limit = 100) {
-  return requirePrisma().backgroundJob.findMany({
-    orderBy: [{ status: "asc" }, { createdAt: "desc" }],
-    take: Math.min(Math.max(limit, 1), 250)
-  });
-}
-
-// src/server/masterDataRoutes.ts
+init_jobQueue();
 init_configuratorCatalogRepository();
 init_rbac();
 init_masterDataRepository();
@@ -59928,6 +59932,7 @@ async function executeAggregation(entityCode, aggregation) {
 
 // src/server/platformAdminRoutes.ts
 init_settingsRegistry();
+init_jobQueue();
 init_serverAudit();
 var platformAdminRouter = (0, import_express16.Router)();
 async function actorFromRequest4(req) {

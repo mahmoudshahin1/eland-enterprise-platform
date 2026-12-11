@@ -14,6 +14,7 @@ import { drainDueEmails, type EmailAttachment } from './email/emailDelivery';
 import { prismaDeliveryStore } from './email/emailOutboxStore';
 import { readMailConfig } from './email/mailConfig';
 import { createSmtpMailer } from './email/smtpTransport';
+import { enqueueJob } from './jobs/jobQueue';
 
 export type EmailEventCode =
   | 'INQUIRY_SUBMITTED'
@@ -52,43 +53,47 @@ export async function drainEmailOutbox(limit = 20) {
   return drainDueEmails({ config, mailer: createSmtpMailer(config), store: prismaDeliveryStore }, limit);
 }
 
+/** Enqueue a durable worker job for the next SMTP drain. */
+export async function scheduleEmailOutboxDrain(runAfter = new Date(), trigger?: string) {
+  const minuteBucket = Math.floor(runAfter.getTime() / 60_000);
+  return enqueueJob({
+    type: 'EMAIL_OUTBOX_DRAIN',
+    payload: { limit: 20, trigger: trigger ?? 'scheduler' },
+    runAfter,
+    maxAttempts: 3,
+    // One drain job per minute is enough; the worker drains a batch.
+    idempotencyKey: `EMAIL_OUTBOX_DRAIN:${minuteBucket}`,
+  });
+}
+
 /** Injectable collaborators (defaults are the real ones) so the enqueue/drain contract can be unit-tested. */
 export interface EmailOutboxDeps {
   getPrisma: typeof getPrisma;
   readMailConfig: typeof readMailConfig;
   drain: (limit?: number) => Promise<unknown>;
+  enqueueDrainJob: (trigger?: string) => Promise<unknown>;
 }
 
-const defaultDeps: EmailOutboxDeps = { getPrisma, readMailConfig, drain: drainEmailOutbox };
+const defaultDeps: EmailOutboxDeps = {
+  getPrisma,
+  readMailConfig,
+  drain: drainEmailOutbox,
+  enqueueDrainJob: (trigger) => scheduleEmailOutboxDrain(new Date(), trigger),
+};
 
 /**
- * Background drain for the SMTP transport. A send (or an SMTP outage) can take seconds, so it never runs inside the
- * caller's request: `enqueueEmail` returns once the row is stored and the drain starts on the next tick. Drains run one
- * after another, rows enqueued in the meantime share the next run, and a failure is logged with the outbox ids it was
- * meant to send; the rows stay QUEUED and the retry/backoff of the delivery store takes over.
+ * Durable scheduling for the SMTP transport. The web request only stores the outbox row and queues a BackgroundJob;
+ * the worker performs the send. A queueing failure never rolls back the business operation.
  */
-let drainScheduled = false;
 let drainChain: Promise<void> = Promise.resolve();
-const pendingOutboxIds = new Set<string>();
-
-function scheduleEmailDrain(outboxId: string, drain: EmailOutboxDeps['drain']): void {
-  pendingOutboxIds.add(outboxId);
-  if (drainScheduled) return;
-  drainScheduled = true;
-  drainChain = drainChain.then(
-    () =>
-      new Promise<void>((resolve) => {
-        setImmediate(() => {
-          drainScheduled = false;
-          const ids = [...pendingOutboxIds];
-          pendingOutboxIds.clear();
-          Promise.resolve()
-            .then(() => drain())
-            .catch((err) => console.error('[email] background delivery failed — mail stays queued for retry', { outboxIds: ids }, err))
-            .finally(resolve);
-        });
-      })
-  );
+function scheduleEmailDrain(outboxId: string, enqueueDrainJob: EmailOutboxDeps['enqueueDrainJob']): void {
+  drainChain = drainChain.then(async () => {
+    try {
+      await enqueueDrainJob(outboxId);
+    } catch (err) {
+      console.error('[email] durable drain job enqueue failed — mail stays queued for retry', { outboxId }, err);
+    }
+  });
 }
 
 /** Resolves when every drain scheduled so far has finished (tests and graceful shutdown); never rejects. */
@@ -132,17 +137,12 @@ export async function enqueueEmail(input: EnqueueEmailInput, overrides: Partial<
   }
 
   if (config.transport === 'smtp') {
-    scheduleEmailDrain(row.id, deps.drain);
+    scheduleEmailDrain(row.id, deps.enqueueDrainJob);
     return row;
   }
 
-  // `outlook`: the drain is a no-op (the bridge picks QUEUED mails up), so it stays inline as before.
-  try {
-    await deps.drain();
-  } catch (err) {
-    console.warn('[email] delivery run failed — mail stays queued for retry', err);
-  }
-  return (await prisma.emailOutbox.findUnique({ where: { id: row.id } })) ?? row;
+  // `outlook`: the bridge picks QUEUED mails up; no web-process delivery work is needed.
+  return row;
 }
 
 export async function retryFailedEmail(id: string) {
@@ -158,11 +158,7 @@ export async function retryFailedEmail(id: string) {
     where: { id },
     data: { status: 'QUEUED', attempts: 0, lastError: null, nextAttemptAt: null, leaseUntil: null },
   });
-  try {
-    await drainEmailOutbox();
-  } catch (err) {
-    console.warn('[email] delivery run failed — mail stays queued for retry', err);
-  }
+  await scheduleEmailOutboxDrain(new Date(), `retry:${id}`);
   return (await prisma.emailOutbox.findUnique({ where: { id } })) ?? row;
 }
 

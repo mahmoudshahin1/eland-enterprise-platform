@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { disconnectPrisma } from '../db';
 import { claimNextJob, completeJob, failJob, heartbeatJob } from './jobQueue';
 import { persistImportTransaction } from '../masterDataRepository';
+import { drainEmailOutbox, scheduleEmailOutboxDrain } from '../emailOutboxService';
+import { getPrisma } from '../db';
 
 type JobHandler = (payload: unknown) => Promise<unknown>;
 
@@ -22,6 +24,24 @@ const handlers = new Map<string, JobHandler>([
       actor: (input.actor as { id?: string; name?: string }) || {},
     });
     return { imported: true, kind };
+  }],
+  ['EMAIL_OUTBOX_DRAIN', async (payload) => {
+    const input = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
+    const result = await drainEmailOutbox(typeof input.limit === 'number' ? input.limit : 20);
+    const prisma = getPrisma();
+    let nextJobId: string | null = null;
+    if (prisma) {
+      const next = await prisma.emailOutbox.findFirst({
+        where: { status: 'QUEUED', providerConfigured: true },
+        orderBy: [{ nextAttemptAt: 'asc' }, { createdAt: 'asc' }],
+        select: { nextAttemptAt: true },
+      });
+      if (next) {
+        const job = await scheduleEmailOutboxDrain(next.nextAttemptAt ?? new Date(), 'worker-follow-up');
+        nextJobId = job.id;
+      }
+    }
+    return { ...result, nextJobId };
   }],
 ]);
 

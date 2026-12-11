@@ -3118,6 +3118,23 @@ function requirePrisma() {
   if (!prisma2) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma2;
 }
+async function enqueueJob(input) {
+  const prisma2 = requirePrisma();
+  if (input.idempotencyKey) {
+    const existing = await prisma2.backgroundJob.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
+    if (existing) return existing;
+  }
+  return prisma2.backgroundJob.create({
+    data: {
+      type: input.type,
+      payload: input.payload,
+      priority: input.priority ?? 0,
+      runAfter: input.runAfter ?? /* @__PURE__ */ new Date(),
+      maxAttempts: input.maxAttempts ?? 3,
+      idempotencyKey: input.idempotencyKey
+    }
+  });
+}
 async function claimNextJob(workerId2, leaseMs = 6e4) {
   const prisma2 = requirePrisma();
   const now = /* @__PURE__ */ new Date();
@@ -3559,7 +3576,221 @@ function jsonSafe(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
+// src/server/emailOutboxService.ts
+init_db();
+
+// src/server/email/emailDelivery.ts
+var RETRY_MINUTES = [1, 5, 15, 60];
+var MAX_TRIES = 5;
+function readEmailAttachments(value) {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (a) => !!a && typeof a === "object" && typeof a.filename === "string" && typeof a.contentBase64 === "string"
+  ).map((a) => ({ filename: a.filename, contentType: a.contentType || "application/octet-stream", contentBase64: a.contentBase64 }));
+}
+function nextAttemptAfter(attempts, now) {
+  const minutes = RETRY_MINUTES[Math.min(Math.max(attempts, 1), RETRY_MINUTES.length) - 1];
+  return new Date(now.getTime() + minutes * 6e4);
+}
+function applyTestMode(row, config) {
+  if (config.testTo.length === 0) return { to: [row.toAddress], subject: row.subject, intended: null };
+  return { to: config.testTo, subject: `[TEST for ${row.toAddress}] ${row.subject}`, intended: row.toAddress };
+}
+async function deliverOutboxRow(row, deps) {
+  const { config, mailer, store } = deps;
+  const now = (deps.now ?? (() => /* @__PURE__ */ new Date()))();
+  if (config.transport !== "smtp" || !mailer || !config.from) return "SKIPPED";
+  const attempts = row.attempts + 1;
+  const mode = applyTestMode(row, config);
+  try {
+    await mailer.send({
+      from: `${config.fromName} <${config.from}>`,
+      to: mode.to,
+      subject: mode.subject,
+      text: row.bodyText,
+      html: row.bodyHtml,
+      attachments: row.attachments ?? []
+    });
+    await store.markSent(row.id, { attempts, sentAt: now, transport: "smtp" });
+    return "SENT";
+  } catch (err) {
+    const lastError = (err instanceof Error ? err.message : String(err)).slice(0, 240);
+    if (attempts >= MAX_TRIES) {
+      await store.markFailed(row.id, { attempts, lastError });
+      return "FAILED";
+    }
+    await store.markRetry(row.id, { attempts, nextAttemptAt: nextAttemptAfter(attempts, now), lastError });
+    return "RETRY";
+  }
+}
+async function drainDueEmails(deps, limit = 20) {
+  if (deps.config.transport !== "smtp" || !deps.mailer) return { processed: 0, sent: 0 };
+  const now = (deps.now ?? (() => /* @__PURE__ */ new Date()))();
+  const due = await deps.store.findDue(limit, now);
+  let sent = 0;
+  for (const row of due) {
+    if (await deliverOutboxRow(row, deps) === "SENT") sent += 1;
+  }
+  return { processed: due.length, sent };
+}
+
+// src/server/email/emailOutboxStore.ts
+init_db();
+function requirePrisma5() {
+  const prisma2 = getPrisma();
+  if (!prisma2) {
+    const err = new Error("Database is not configured.");
+    err.code = "DB_UNAVAILABLE";
+    throw err;
+  }
+  return prisma2;
+}
+var toRow = (r) => ({
+  id: r.id,
+  toAddress: r.toAddress,
+  subject: r.subject,
+  bodyText: r.bodyText,
+  bodyHtml: r.bodyHtml,
+  attempts: r.attempts,
+  status: r.status,
+  intendedAddress: r.intendedAddress,
+  attachments: readEmailAttachments(r.attachments)
+});
+var dueWhere = (now) => ({
+  OR: [
+    { status: "QUEUED", providerConfigured: true, nextAttemptAt: null },
+    { status: "QUEUED", providerConfigured: true, nextAttemptAt: { lte: now } }
+  ]
+});
+var prismaDeliveryStore = {
+  async findDue(limit, now) {
+    const rows = await requirePrisma5().emailOutbox.findMany({ where: dueWhere(now), orderBy: { createdAt: "asc" }, take: limit });
+    return rows.map(toRow);
+  },
+  async markSent(id, data) {
+    await requirePrisma5().emailOutbox.update({
+      where: { id },
+      data: { status: "SENT", attempts: data.attempts, sentAt: data.sentAt, transport: data.transport, lastError: null, leaseUntil: null, nextAttemptAt: null }
+    });
+  },
+  async markRetry(id, data) {
+    await requirePrisma5().emailOutbox.update({
+      where: { id },
+      data: { status: "QUEUED", attempts: data.attempts, nextAttemptAt: data.nextAttemptAt, lastError: data.lastError, leaseUntil: null }
+    });
+  },
+  async markFailed(id, data) {
+    await requirePrisma5().emailOutbox.update({
+      where: { id },
+      data: { status: "FAILED", attempts: data.attempts, lastError: data.lastError, leaseUntil: null, nextAttemptAt: null }
+    });
+  },
+  async leaseNext(now, leaseUntil) {
+    const prisma2 = requirePrisma5();
+    const candidate = await prisma2.emailOutbox.findFirst({
+      where: { OR: [...dueWhere(now).OR, { status: "SENDING", leaseUntil: { lt: now } }] },
+      orderBy: { createdAt: "asc" }
+    });
+    if (!candidate) return null;
+    const claimed = await prisma2.emailOutbox.updateMany({
+      where: { id: candidate.id, status: candidate.status, attempts: candidate.attempts },
+      data: { status: "SENDING", leaseUntil, attempts: { increment: 1 }, transport: "outlook" }
+    });
+    if (claimed.count !== 1) return null;
+    return toRow({ ...candidate, status: "SENDING", attempts: candidate.attempts + 1 });
+  },
+  async findLeased(id) {
+    const row = await requirePrisma5().emailOutbox.findFirst({ where: { id, status: "SENDING" } });
+    return row ? toRow(row) : null;
+  }
+};
+
+// src/server/email/mailConfig.ts
+var MIN_BRIDGE_TOKEN_LENGTH = 32;
+function securityFrom(value) {
+  const v = (value ?? "").trim().toLowerCase();
+  if (v === "tls" || v === "true" || v === "ssl") return "tls";
+  if (v === "none") return "none";
+  return "starttls";
+}
+function readMailConfig(env = process.env) {
+  const host = env.SMTP_HOST?.trim() || null;
+  const from = (env.SMTP_FROM || env.SMTP_USER || "").trim() || null;
+  const requested = (env.MAIL_TRANSPORT ?? "").trim().toLowerCase();
+  const transport = requested === "outlook" ? "outlook" : requested === "off" ? "off" : host && from ? "smtp" : "off";
+  const security = securityFrom(env.SMTP_SECURE);
+  const token = env.MAIL_BRIDGE_TOKEN?.trim() ?? "";
+  return {
+    transport,
+    host,
+    port: Number(env.SMTP_PORT) || (security === "tls" ? 465 : 587),
+    security,
+    user: env.SMTP_USER?.trim() || null,
+    pass: env.SMTP_PASS || null,
+    from,
+    fromName: "Energya Connect",
+    timeoutMs: Number(env.SMTP_TIMEOUT_MS) || 15e3,
+    publicUrl: (env.APP_BASE_URL || env.PUBLIC_APP_URL || "").trim().replace(/\/+$/, "") || null,
+    testTo: (env.MAIL_TEST_TO ?? "").split(/[,;]/).map((entry) => entry.trim().toLowerCase()).filter(Boolean),
+    bridgeToken: token.length >= MIN_BRIDGE_TOKEN_LENGTH ? token : null
+  };
+}
+
+// src/server/email/smtpTransport.ts
+var import_nodemailer = __toESM(require("nodemailer"), 1);
+function createSmtpMailer(config) {
+  if (config.transport !== "smtp" || !config.host) return null;
+  const transporter = import_nodemailer.default.createTransport({
+    host: config.host,
+    port: config.port,
+    secure: config.security === "tls",
+    requireTLS: config.security === "starttls",
+    ignoreTLS: config.security === "none",
+    auth: config.user && config.pass ? { user: config.user, pass: config.pass } : void 0,
+    connectionTimeout: config.timeoutMs,
+    greetingTimeout: config.timeoutMs,
+    socketTimeout: config.timeoutMs
+  });
+  return {
+    async send(message) {
+      await transporter.sendMail({
+        from: message.from,
+        to: message.to,
+        subject: message.subject,
+        text: message.text,
+        ...message.html ? { html: message.html } : {},
+        ...message.attachments?.length ? {
+          attachments: message.attachments.map((a) => ({
+            filename: a.filename,
+            contentType: a.contentType,
+            content: Buffer.from(a.contentBase64, "base64")
+          }))
+        } : {}
+      });
+    }
+  };
+}
+
+// src/server/emailOutboxService.ts
+async function drainEmailOutbox(limit = 20) {
+  const config = readMailConfig();
+  return drainDueEmails({ config, mailer: createSmtpMailer(config), store: prismaDeliveryStore }, limit);
+}
+async function scheduleEmailOutboxDrain(runAfter = /* @__PURE__ */ new Date(), trigger) {
+  const minuteBucket = Math.floor(runAfter.getTime() / 6e4);
+  return enqueueJob({
+    type: "EMAIL_OUTBOX_DRAIN",
+    payload: { limit: 20, trigger: trigger ?? "scheduler" },
+    runAfter,
+    maxAttempts: 3,
+    // One drain job per minute is enough; the worker drains a batch.
+    idempotencyKey: `EMAIL_OUTBOX_DRAIN:${minuteBucket}`
+  });
+}
+var drainChain = Promise.resolve();
+
 // src/server/jobs/worker.ts
+init_db();
 var handlers = /* @__PURE__ */ new Map([
   ["HEALTHCHECK", async () => ({ ok: true })],
   ["C2_IMPORT_EXECUTE", async (payload) => {
@@ -3577,6 +3808,24 @@ var handlers = /* @__PURE__ */ new Map([
       actor: input.actor || {}
     });
     return { imported: true, kind };
+  }],
+  ["EMAIL_OUTBOX_DRAIN", async (payload) => {
+    const input = payload && typeof payload === "object" ? payload : {};
+    const result = await drainEmailOutbox(typeof input.limit === "number" ? input.limit : 20);
+    const prisma2 = getPrisma();
+    let nextJobId = null;
+    if (prisma2) {
+      const next = await prisma2.emailOutbox.findFirst({
+        where: { status: "QUEUED", providerConfigured: true },
+        orderBy: [{ nextAttemptAt: "asc" }, { createdAt: "asc" }],
+        select: { nextAttemptAt: true }
+      });
+      if (next) {
+        const job = await scheduleEmailOutboxDrain(next.nextAttemptAt ?? /* @__PURE__ */ new Date(), "worker-follow-up");
+        nextJobId = job.id;
+      }
+    }
+    return { ...result, nextJobId };
   }]
 ]);
 function registeredJobTypes() {
