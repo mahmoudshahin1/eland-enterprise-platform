@@ -15021,7 +15021,43 @@ async function notifyWorkflowTransition(event, context, overrides = {}) {
     console.warn("[workflow-notification] plan failed (business not rolled back)", event, err);
     return result;
   }
+  plan = await applyConfiguredNotificationRules(event, plan, context, deps, result);
   return deliverPlan(event, plan, context, deps, result);
+}
+function renderRuleTemplate(template, event, context, fallback) {
+  if (!template?.trim()) return fallback;
+  const values = {
+    eventCode: event,
+    inquiryNumber: context.inquiryNumber || context.inquiryId || "",
+    requestNumber: context.requestNumber || context.requestId || "",
+    customerName: context.customerName || "",
+    reason: context.reason || ""
+  };
+  return template.replace(/\{\{\s*([A-Za-z]+)\s*\}\}/g, (_match, key2) => values[key2] ?? "");
+}
+async function applyConfiguredNotificationRules(event, plan, context, deps, result) {
+  const prisma4 = deps.getPrisma();
+  if (!prisma4?.notificationRule) return plan;
+  try {
+    const rules = await prisma4.notificationRule.findMany({ where: { eventCode: event, active: true, status: "ACTIVE" }, orderBy: { code: "asc" } });
+    if (!rules.length) return plan;
+    const roleCodes = rules.filter((r) => ["ROLE", "ROLE_CODE", "ROLES"].includes(String(r.recipientType).toUpperCase())).map((r) => String(r.recipientValue).trim().toUpperCase()).filter(Boolean);
+    const userIds = rules.filter((r) => ["USER", "USER_ID", "USERS"].includes(String(r.recipientType).toUpperCase())).map((r) => String(r.recipientValue).trim()).filter(Boolean);
+    const customerUsers = rules.some((r) => ["CUSTOMER", "CUSTOMER_USERS"].includes(String(r.recipientType).toUpperCase()));
+    const overrideAudience = roleCodes.length ? { kind: "roles", roleCodes } : userIds.length ? { kind: "users", userIds } : customerUsers ? { kind: "customer", customerMasterId: context.customerMasterId ?? null } : plan.audience;
+    const first = rules[0];
+    return {
+      ...plan,
+      audience: overrideAudience,
+      title: renderRuleTemplate(first.titleTemplate, event, context, plan.title),
+      message: renderRuleTemplate(first.bodyTemplate, event, context, plan.message),
+      emailSubject: renderRuleTemplate(first.subjectTemplate, event, context, plan.emailSubject),
+      emailBody: renderRuleTemplate(first.bodyTemplate, event, context, plan.emailBody)
+    };
+  } catch (err) {
+    result.warnings.push(`notification rule lookup failed: ${err instanceof Error ? err.message : String(err)}`);
+    return plan;
+  }
 }
 async function notifySalesOwnersCopy(event, context, overrides = {}) {
   const deps = { ...defaultDeps2, ...overrides };

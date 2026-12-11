@@ -101,7 +101,51 @@ export async function notifyWorkflowTransition(
     console.warn('[workflow-notification] plan failed (business not rolled back)', event, err);
     return result;
   }
+  plan = await applyConfiguredNotificationRules(event, plan, context, deps, result);
   return deliverPlan(event, plan, context, deps, result);
+}
+
+function renderRuleTemplate(template: string | null | undefined, event: string, context: WorkflowNotificationContext, fallback: string) {
+  if (!template?.trim()) return fallback;
+  const values: Record<string, string> = {
+    eventCode: event,
+    inquiryNumber: context.inquiryNumber || context.inquiryId || '',
+    requestNumber: context.requestNumber || context.requestId || '',
+    customerName: context.customerName || '',
+    reason: context.reason || '',
+  };
+  return template.replace(/\{\{\s*([A-Za-z]+)\s*\}\}/g, (_match, key: string) => values[key] ?? '');
+}
+
+async function applyConfiguredNotificationRules(
+  event: WorkflowNotificationEvent,
+  plan: WorkflowNotificationPlan,
+  context: WorkflowNotificationContext,
+  deps: WorkflowNotificationDeps,
+  result: WorkflowNotificationResult,
+): Promise<WorkflowNotificationPlan> {
+  const prisma = deps.getPrisma() as (ReturnType<typeof getPrisma> & { notificationRule?: any }) | null;
+  if (!prisma?.notificationRule) return plan;
+  try {
+    const rules = await prisma.notificationRule.findMany({ where: { eventCode: event, active: true, status: 'ACTIVE' }, orderBy: { code: 'asc' } });
+    if (!rules.length) return plan;
+    const roleCodes = rules.filter((r: any) => ['ROLE', 'ROLE_CODE', 'ROLES'].includes(String(r.recipientType).toUpperCase())).map((r: any) => String(r.recipientValue).trim().toUpperCase()).filter(Boolean);
+    const userIds = rules.filter((r: any) => ['USER', 'USER_ID', 'USERS'].includes(String(r.recipientType).toUpperCase())).map((r: any) => String(r.recipientValue).trim()).filter(Boolean);
+    const customerUsers = rules.some((r: any) => ['CUSTOMER', 'CUSTOMER_USERS'].includes(String(r.recipientType).toUpperCase()));
+    const overrideAudience = roleCodes.length ? { kind: 'roles' as const, roleCodes } : userIds.length ? { kind: 'users' as const, userIds } : customerUsers ? { kind: 'customer' as const, customerMasterId: context.customerMasterId ?? null } : plan.audience;
+    const first = rules[0];
+    return {
+      ...plan,
+      audience: overrideAudience,
+      title: renderRuleTemplate(first.titleTemplate, event, context, plan.title),
+      message: renderRuleTemplate(first.bodyTemplate, event, context, plan.message),
+      emailSubject: renderRuleTemplate(first.subjectTemplate, event, context, plan.emailSubject),
+      emailBody: renderRuleTemplate(first.bodyTemplate, event, context, plan.emailBody),
+    };
+  } catch (err) {
+    result.warnings.push(`notification rule lookup failed: ${err instanceof Error ? err.message : String(err)}`);
+    return plan;
+  }
 }
 
 /**
