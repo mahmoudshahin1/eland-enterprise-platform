@@ -101,6 +101,7 @@ model CableMaster {
   serviceCases        CustomerServiceCase[]
   customerAssignments CustomerCableAssignment[]
   bomVersions         BomVersion[]
+  cableStandards      CableStandard[]
 
   @@index([fulfillmentPolicy])
   @@index([visibilityScope, ownerCustomerId])
@@ -482,6 +483,44 @@ model Accessory {
   assignments CustomerAccessoryAssignment[]
 
   @@index([category, active])
+}
+
+model Country {
+  code      String   @id
+  name      String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([active])
+}
+
+model TechnicalStandard {
+  code        String          @id
+  title       String
+  issuingBody String?
+  edition     String?
+  verified    Boolean         @default(false)
+  active      Boolean         @default(true)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  cableStandards CableStandard[]
+
+  @@index([active, verified])
+}
+
+model CableStandard {
+  id                  String            @id @default(cuid())
+  cableMaterialNumber String
+  standardCode        String
+  role                String            @default("PRIMARY")
+  cable               CableMaster       @relation(fields: [cableMaterialNumber], references: [materialNumber], onDelete: Restrict)
+  standard            TechnicalStandard @relation(fields: [standardCode], references: [code], onDelete: Restrict)
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  @@unique([cableMaterialNumber, standardCode])
+  @@index([standardCode, role])
 }
 
 model CustomerAccessoryAssignment {

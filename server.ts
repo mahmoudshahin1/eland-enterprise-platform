@@ -42,6 +42,7 @@ import {
 import { identityAuthRouter } from './src/server/identityAuthRoutes';
 import { adminIdentityRouter } from './src/server/adminIdentityRoutes';
 import { adminCustomerRouter } from './src/server/adminCustomerRoutes';
+import { masterReferenceRouter } from './src/server/masterReferenceRoutes';
 import { customerCableRequestRouter } from './src/server/customerCableRequestRoutes';
 import { rfqIntakeRouter } from './src/server/rfqIntakeRoutes';
 import { crmRouter } from './src/server/crmRoutes';
@@ -80,6 +81,7 @@ if (process.env.VERCEL) {
 app.use('/api/auth', identityAuthRouter);
 app.use('/api/admin', adminIdentityRouter);
 app.use('/api/admin', adminCustomerRouter);
+app.use('/api/master', masterReferenceRouter);
 
 app.post('/api/ai/assistant', postAiAssistant);
 

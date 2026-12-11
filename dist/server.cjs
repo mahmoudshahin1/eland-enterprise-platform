@@ -412,6 +412,11 @@ var init_permissionCatalog = __esm({
       { module: "CATALOG", resource: "CUSTOMER_ASSIGNMENT", action: "MANAGE", description: "Manage customer cable catalog assignments" },
       { module: "DRUM", resource: "CUSTOMER_ASSIGNMENT", action: "MANAGE", description: "Manage customer drum assignments" },
       { module: "MASTER", resource: "ACCESSORY", action: "MANAGE", description: "Manage accessory master data" },
+      { module: "MASTER", resource: "COUNTRY", action: "VIEW", description: "View country master data" },
+      { module: "MASTER", resource: "COUNTRY", action: "MANAGE", description: "Manage country master data" },
+      { module: "MASTER", resource: "TECHNICAL_STANDARD", action: "VIEW", description: "View technical standards" },
+      { module: "MASTER", resource: "TECHNICAL_STANDARD", action: "MANAGE", description: "Manage technical standards" },
+      { module: "MASTER", resource: "CABLE_STANDARD", action: "MANAGE", description: "Manage cable-to-standard assignments" },
       { module: "CUSTOMER", resource: "PROFILE", action: "MANAGE", description: "Manage customer profile documents and branding" },
       { module: "ACCESSORY", resource: "CUSTOMER_ASSIGNMENT", action: "MANAGE", description: "Manage customer accessory assignments" },
       { module: "PLATFORM", resource: "EFFECTIVE_ACCESS", action: "EXPLAIN", description: "Explain effective access for a user" },
@@ -13802,7 +13807,7 @@ async function updateShippingCostRate(id, input, actor) {
   });
   return serialized;
 }
-async function resolveShippingCostRateOn(db3, input) {
+async function resolveShippingCostRateOn(db4, input) {
   const destinationPortCode = canonicalizeCode(input.destinationPortCode);
   const incotermCode2 = canonicalizeCode(input.incotermCode);
   const containerTypeCode = canonicalizeCode(input.containerTypeCode);
@@ -13813,7 +13818,7 @@ async function resolveShippingCostRateOn(db3, input) {
   if (!asOfDate) {
     fail("INVALID_AS_OF_DATE", "asOfDate is required as a calendar date (YYYY-MM-DD). The resolver does not default the date.");
   }
-  const rows = await db3.shippingCostRate.findMany({
+  const rows = await db4.shippingCostRate.findMany({
     where: { destinationPortCode, incotermCode: incotermCode2, containerTypeCode, active: true }
   });
   return resolveShippingRateFromRows(rows.map(rateRowFromPersistence), {
@@ -20531,9 +20536,9 @@ function salesOrderLineData(lines) {
     costingCalculationId: line.costingCalculationId
   }));
 }
-async function createPortalSalesOrder(db3, input) {
+async function createPortalSalesOrder(db4, input) {
   const { current, quotation } = input;
-  return db3.epcSalesOrder.create({
+  return db4.epcSalesOrder.create({
     data: {
       salesOrderNumber: input.salesOrderNumber,
       quotationId: quotation.id,
@@ -20559,13 +20564,13 @@ async function createPortalSalesOrder(db3, input) {
 function draftOrderIdempotencyKey(quotationId) {
   return `accept-draft:${quotationId}`;
 }
-async function confirmDraftSalesOrder(db3, orderId) {
-  const updated = await db3.epcSalesOrder.updateMany({
+async function confirmDraftSalesOrder(db4, orderId) {
+  const updated = await db4.epcSalesOrder.updateMany({
     where: { id: orderId, status: "DRAFT" },
     data: { status: "CONFIRMED" }
   });
   if (updated.count === 0) return null;
-  const order = await db3.epcSalesOrder.findUnique({
+  const order = await db4.epcSalesOrder.findUnique({
     where: { id: orderId },
     select: { id: true, salesOrderNumber: true }
   });
@@ -31902,9 +31907,9 @@ function quotationPortalLink(inquiryId, baseUrl) {
   const base = (baseUrl || "").trim().replace(/\/$/, "");
   return base ? `${base}${path6}` : path6;
 }
-async function runEmailWithoutRollback(send4) {
+async function runEmailWithoutRollback(send5) {
   try {
-    await send4();
+    await send5();
     return true;
   } catch (err) {
     console.warn("[email] quotation issued enqueue failed \u2014 quotation remains issued", err);
@@ -43920,7 +43925,7 @@ __export(server_exports, {
   default: () => server_default
 });
 module.exports = __toCommonJS(server_exports);
-var import_express45 = __toESM(require("express"), 1);
+var import_express46 = __toESM(require("express"), 1);
 var import_path2 = __toESM(require("path"), 1);
 var import_dotenv = __toESM(require("dotenv"), 1);
 init_db();
@@ -52176,10 +52181,10 @@ function similarity(design, candidate) {
   }
   const attrScore = present2 ? equal / present2 : 0;
   const da = new Set(design.bomCodes.map(norm2));
-  const db3 = new Set(candidate.bomCodes.map(norm2));
-  const union = /* @__PURE__ */ new Set([...da, ...db3]);
+  const db4 = new Set(candidate.bomCodes.map(norm2));
+  const union = /* @__PURE__ */ new Set([...da, ...db4]);
   let shared = 0;
-  da.forEach((c) => db3.has(c) && (shared += 1));
+  da.forEach((c) => db4.has(c) && (shared += 1));
   const bomScore = union.size ? shared / union.size : 0;
   return Math.round((attrScore * 0.7 + bomScore * 0.3) * 1e3) / 1e3;
 }
@@ -52251,11 +52256,11 @@ async function getNearestCable(requestId, actor) {
   const detail = await getCustomCableDetail(requestId, actor);
   const materialNumber = detail.request.createdMaterialNumber || detail.cable?.materialNumber;
   if (!materialNumber) return { design: null, nearest: null, rows: [] };
-  const db3 = getPrisma();
-  const own = await db3.cableMaster.findUnique({ where: { materialNumber }, select: SELECT });
+  const db4 = getPrisma();
+  const own = await db4.cableMaster.findUnique({ where: { materialNumber }, select: SELECT });
   if (!own) return { design: null, nearest: null, rows: [] };
   const design = toSpec(own, detail.bom.map((b) => b.rawMaterialCode));
-  const candidates = await db3.cableMaster.findMany({
+  const candidates = await db4.cableMaster.findMany({
     where: { materialNumber: { not: materialNumber }, status: "ACTIVE", approvalStatus: { notIn: ["PENDING_TO_APPROVAL", "REJECTED"] } },
     select: SELECT,
     take: 5e3
@@ -52263,7 +52268,7 @@ async function getNearestCable(requestId, actor) {
   if (!candidates.length) return { design: { materialNumber, description: own.description }, nearest: null, rows: [] };
   const sameVoltage = candidates.filter((c) => toSpec(c, []).attributes.voltage === design.attributes.voltage);
   const pool = sameVoltage.length ? sameVoltage : candidates;
-  const bom = await db3.cableBomLine.findMany({
+  const bom = await db4.cableBomLine.findMany({
     where: { cableMaterialNumber: { in: pool.map((c) => c.materialNumber) }, status: "ACTIVE" },
     select: { cableMaterialNumber: true, rawMaterialCode: true }
   });
@@ -56626,12 +56631,12 @@ async function listWorkbookPriceCandidates() {
     const workbookPrice = r.Price === "" || r.Price == null ? null : Number(r.Price);
     const workbookCurrency = String(r.Currency || "");
     const workbookUom = String(r.UofM || r.UOM || "");
-    const db3 = byCode.get(code) || [];
-    const approved = db3.find((p) => p.workflowStatus === "APPROVED" && p.isCurrent);
-    const draft = db3.find((p) => p.workflowStatus !== "APPROVED" && p.isCurrent);
+    const db4 = byCode.get(code) || [];
+    const approved = db4.find((p) => p.workflowStatus === "APPROVED" && p.isCurrent);
+    const draft = db4.find((p) => p.workflowStatus !== "APPROVED" && p.isCurrent);
     let action = "UNCHANGED";
     if (workbookPrice == null || !Number.isFinite(workbookPrice)) action = "UNCHANGED";
-    else if (!db3.length) action = "WORKBOOK_ONLY";
+    else if (!db4.length) action = "WORKBOOK_ONLY";
     else if (!approved) action = "REVIEW_DRAFT";
     else if (Number(approved.price) !== workbookPrice) action = "REVIEW_DRAFT";
     return {
@@ -56683,10 +56688,10 @@ async function previewGovernedCostingBulk(kind, rows, sourceFile) {
         previewRows.push({ ...row2, action: "ERROR" });
         return;
       }
-      const db3 = byCode.get(code) || [];
-      const approved = db3.find((p) => p.workflowStatus === "APPROVED");
-      const draft = db3.find((p) => p.workflowStatus === "DRAFT" || p.workflowStatus === "SUBMITTED");
-      if (!db3.length) {
+      const db4 = byCode.get(code) || [];
+      const approved = db4.find((p) => p.workflowStatus === "APPROVED");
+      const draft = db4.find((p) => p.workflowStatus === "DRAFT" || p.workflowStatus === "SUBMITTED");
+      if (!db4.length) {
         insertCount += 1;
         warnings.push({
           rowNumber,
@@ -74062,8 +74067,128 @@ adminCustomerRouter.post("/customer-users/:id/unassign", async (req, res) => {
   }
 });
 
-// src/server/customerCableRequestRoutes.ts
+// src/server/masterReferenceRoutes.ts
 var import_express34 = require("express");
+init_auth();
+init_rbacEngine();
+
+// src/server/masterReferenceRepository.ts
+init_db();
+init_serverAudit();
+init_domainError();
+function db2() {
+  const prisma4 = getPrisma();
+  if (!prisma4) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
+  return prisma4;
+}
+async function listCountries(active) {
+  return db2().country.findMany({ where: active === void 0 ? void 0 : { active }, orderBy: { code: "asc" } });
+}
+async function upsertCountry(actor, input) {
+  const code = String(input.code || "").trim().toUpperCase();
+  const name = String(input.name || "").trim();
+  if (!/^[A-Z]{2}$/.test(code) || !name) throw issue("VALIDATION_FAILED", "Country code must be ISO-2 and name is required.");
+  const prisma4 = db2();
+  const previous = await prisma4.country.findUnique({ where: { code } });
+  const country = await prisma4.country.upsert({ where: { code }, create: { code, name, active: input.active ?? true }, update: { name, ...input.active === void 0 ? {} : { active: input.active } } });
+  await appendServerAudit({ actorId: actor.id, actorName: actor.name || actor.email, entity: "Country", entityId: code, action: previous ? "UPDATE" : "CREATE", oldValue: previous, newValue: country, message: `Country ${code} ${previous ? "updated" : "created"}` });
+  return country;
+}
+async function listTechnicalStandards(active) {
+  return db2().technicalStandard.findMany({ where: active === void 0 ? void 0 : { active }, orderBy: { code: "asc" } });
+}
+async function upsertTechnicalStandard(actor, input) {
+  const code = String(input.code || "").trim().toUpperCase();
+  const title = String(input.title || "").trim();
+  if (!code || !title) throw issue("VALIDATION_FAILED", "Technical standard code and title are required.");
+  const prisma4 = db2();
+  const previous = await prisma4.technicalStandard.findUnique({ where: { code } });
+  const standard = await prisma4.technicalStandard.upsert({ where: { code }, create: { code, title, issuingBody: input.issuingBody ?? null, edition: input.edition ?? null, verified: input.verified ?? false, active: input.active ?? true }, update: { title, issuingBody: input.issuingBody === void 0 ? void 0 : input.issuingBody, edition: input.edition === void 0 ? void 0 : input.edition, verified: input.verified === void 0 ? void 0 : input.verified, active: input.active === void 0 ? void 0 : input.active } });
+  await appendServerAudit({ actorId: actor.id, actorName: actor.name || actor.email, entity: "TechnicalStandard", entityId: code, action: previous ? "UPDATE" : "CREATE", oldValue: previous, newValue: standard, message: `Technical standard ${code} ${previous ? "updated" : "created"}` });
+  return standard;
+}
+async function listCableStandards(materialNumber) {
+  return db2().cableStandard.findMany({ where: { cableMaterialNumber: materialNumber }, include: { standard: true }, orderBy: [{ role: "asc" }, { standardCode: "asc" }] });
+}
+async function replaceCableStandards(actor, materialNumber, rows) {
+  const prisma4 = db2();
+  const cable = await prisma4.cableMaster.findUnique({ where: { materialNumber }, select: { materialNumber: true } });
+  if (!cable) throw issue("NOT_FOUND", `Cable ${materialNumber} was not found.`);
+  const normalized2 = rows.map((row2) => ({ standardCode: String(row2.standardCode || "").trim().toUpperCase(), role: String(row2.role || "ADDITIONAL").trim().toUpperCase() }));
+  if (normalized2.some((row2) => !row2.standardCode || !["PRIMARY", "ADDITIONAL"].includes(row2.role))) throw issue("VALIDATION_FAILED", "Each cable standard requires a code and PRIMARY or ADDITIONAL role.");
+  const standards = await prisma4.technicalStandard.findMany({ where: { code: { in: normalized2.map((row2) => row2.standardCode) }, active: true }, select: { code: true } });
+  const allowed = new Set(standards.map((row2) => row2.code));
+  const missing = normalized2.find((row2) => !allowed.has(row2.standardCode));
+  if (missing) throw issue("VALIDATION_FAILED", `Technical standard ${missing.standardCode} is missing or inactive.`);
+  const result = await prisma4.$transaction(async (tx) => {
+    await tx.cableStandard.deleteMany({ where: { cableMaterialNumber: materialNumber } });
+    return Promise.all(normalized2.map((row2) => tx.cableStandard.create({ data: { cableMaterialNumber: materialNumber, standardCode: row2.standardCode, role: row2.role }, include: { standard: true } })));
+  });
+  await appendServerAudit({ actorId: actor.id, actorName: actor.name || actor.email, entity: "CableStandard", entityId: materialNumber, action: "REPLACE", newValue: result, message: `Cable standards replaced for ${materialNumber}` });
+  return result;
+}
+
+// src/server/masterReferenceRoutes.ts
+var masterReferenceRouter = (0, import_express34.Router)();
+var actorOf3 = (req) => resolveRequestActor(req.headers.authorization);
+var send = (res, err) => res.status(err?.code === "NOT_FOUND" ? 404 : err?.code === "UNAUTHORIZED" ? 403 : err?.code === "DATA_REQUIRED" ? 503 : 400).json({ error: err?.message || "Master reference request failed.", code: err?.code || "VALIDATION_FAILED" });
+masterReferenceRouter.get("/reference/countries", async (req, res) => {
+  try {
+    const actor = await actorOf3(req);
+    requirePermission(actor, "MASTER", "COUNTRY", "VIEW");
+    res.json({ countries: await listCountries(req.query.active === void 0 ? void 0 : req.query.active === "true") });
+  } catch (err) {
+    send(res, err);
+  }
+});
+masterReferenceRouter.put("/reference/countries/:code", async (req, res) => {
+  try {
+    const actor = await actorOf3(req);
+    requirePermission(actor, "MASTER", "COUNTRY", "MANAGE");
+    res.json({ country: await upsertCountry(actor, { ...req.body, code: req.params.code }) });
+  } catch (err) {
+    send(res, err);
+  }
+});
+masterReferenceRouter.get("/reference/technical-standards", async (req, res) => {
+  try {
+    const actor = await actorOf3(req);
+    requirePermission(actor, "MASTER", "TECHNICAL_STANDARD", "VIEW");
+    res.json({ standards: await listTechnicalStandards(req.query.active === void 0 ? void 0 : req.query.active === "true") });
+  } catch (err) {
+    send(res, err);
+  }
+});
+masterReferenceRouter.put("/reference/technical-standards/:code", async (req, res) => {
+  try {
+    const actor = await actorOf3(req);
+    requirePermission(actor, "MASTER", "TECHNICAL_STANDARD", "MANAGE");
+    res.json({ standard: await upsertTechnicalStandard(actor, { ...req.body, code: req.params.code }) });
+  } catch (err) {
+    send(res, err);
+  }
+});
+masterReferenceRouter.get("/reference/cables/:materialNumber/standards", async (req, res) => {
+  try {
+    const actor = await actorOf3(req);
+    requirePermission(actor, "CABLE", "CABLE_MASTER", "VIEW");
+    res.json({ standards: await listCableStandards(req.params.materialNumber) });
+  } catch (err) {
+    send(res, err);
+  }
+});
+masterReferenceRouter.put("/reference/cables/:materialNumber/standards", async (req, res) => {
+  try {
+    const actor = await actorOf3(req);
+    requirePermission(actor, "MASTER", "CABLE_STANDARD", "MANAGE");
+    res.json({ standards: await replaceCableStandards(actor, req.params.materialNumber, Array.isArray(req.body?.standards) ? req.body.standards : []) });
+  } catch (err) {
+    send(res, err);
+  }
+});
+
+// src/server/customerCableRequestRoutes.ts
+var import_express35 = require("express");
 init_auth();
 
 // src/server/customerCableRequestErrors.ts
@@ -74084,7 +74209,7 @@ function sendCustomerCableError(res, err) {
 }
 
 // src/server/customerCableRequestRoutes.ts
-var customerCableRequestRouter = (0, import_express34.Router)();
+var customerCableRequestRouter = (0, import_express35.Router)();
 async function requireCustomer(authorization, res) {
   const actor = await resolveRequestActor(authorization);
   if (!actor.id && !actor.email && !actor.name) {
@@ -74126,7 +74251,7 @@ customerCableRequestRouter.post("/:id/messages", async (req, res) => {
 });
 
 // src/server/rfqIntakeRoutes.ts
-var import_express35 = require("express");
+var import_express36 = require("express");
 var XLSX9 = __toESM(require("xlsx"), 1);
 init_domainError();
 init_auth();
@@ -74397,7 +74522,7 @@ function extractTextLines(text10, sourceName = "Pasted text") {
 }
 
 // src/server/rfqIntakeRoutes.ts
-var rfqIntakeRouter = (0, import_express35.Router)();
+var rfqIntakeRouter = (0, import_express36.Router)();
 var MAX_FILES = 5;
 var MAX_FILE_BYTES = 8 * 1024 * 1024;
 var MAX_LINES = 500;
@@ -74413,7 +74538,7 @@ async function requireInternalSales(req) {
   assertCanManageInquiry(actor);
   return actor;
 }
-function send(res, err) {
+function send2(res, err) {
   if (err instanceof DomainError) {
     const status = err.code === "UNAUTHORIZED" ? 403 : err.code === "NOT_FOUND" ? 404 : err.code === "DATA_REQUIRED" ? 503 : 400;
     return res.status(status).json({ error: err.message, code: err.code, details: err.details });
@@ -74449,7 +74574,7 @@ rfqIntakeRouter.get("/customers", async (req, res) => {
       }))
     });
   } catch (err) {
-    send(res, err);
+    send2(res, err);
   }
 });
 function readFileLines(file, warnings) {
@@ -74526,7 +74651,7 @@ rfqIntakeRouter.post("/preview", async (req, res) => {
     const result = proposeLines(lines, catalogue);
     res.json({ ...result, warnings, catalogueSize: catalogue.length });
   } catch (err) {
-    send(res, err);
+    send2(res, err);
   }
 });
 rfqIntakeRouter.post("/inquiries/:id/commit", async (req, res) => {
@@ -74589,12 +74714,12 @@ rfqIntakeRouter.post("/inquiries/:id/commit", async (req, res) => {
     });
     res.status(201).json({ inquiryNumber: inquiry.inquiryNumber, added });
   } catch (err) {
-    send(res, err);
+    send2(res, err);
   }
 });
 
 // src/server/crmRoutes.ts
-var import_express37 = require("express");
+var import_express38 = require("express");
 init_domainError();
 init_auth();
 init_rbac();
@@ -74602,7 +74727,7 @@ init_db();
 init_serverAudit();
 
 // src/server/crmModuleRoutes.ts
-var import_express36 = require("express");
+var import_express37 = require("express");
 init_domainError();
 init_auth();
 init_rbac();
@@ -75030,7 +75155,7 @@ function creditStatus(s) {
 }
 
 // src/server/crmModuleRoutes.ts
-var crmModuleRouter = (0, import_express36.Router)();
+var crmModuleRouter = (0, import_express37.Router)();
 function requirePrisma69() {
   const prisma4 = getPrisma();
   if (!prisma4) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
@@ -75043,7 +75168,7 @@ async function requireInternal2(req) {
   assertCanManageInquiry(actor);
   return actor;
 }
-function send2(res, err) {
+function send3(res, err) {
   if (err instanceof DomainError) {
     const status = err.code === "UNAUTHORIZED" ? 403 : err.code === "NOT_FOUND" ? 404 : err.code === "DATA_REQUIRED" ? 503 : 400;
     return res.status(status).json({ error: err.message, code: err.code });
@@ -75114,7 +75239,7 @@ crmModuleRouter.get("/settings", async (req, res) => {
     const prisma4 = requirePrisma69();
     res.json({ settings: await loadCrmSettings(prisma4), automationRules: CRM_AUTOMATION_RULES });
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 crmModuleRouter.put("/settings", async (req, res) => {
@@ -75131,7 +75256,7 @@ crmModuleRouter.put("/settings", async (req, res) => {
     await appendServerAudit({ actorId: actor.id, actorName: actorName(actor), entity: "CrmSetting", entityId: SETTINGS_KEY, action: "UPDATE", oldValue: before, newValue: next });
     res.json({ settings: next });
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 async function opportunitiesWithActivity(prisma4, where) {
@@ -75176,7 +75301,7 @@ crmModuleRouter.get("/opportunities", async (req, res) => {
       settings
     });
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 crmModuleRouter.get("/opportunities/:id", async (req, res) => {
@@ -75208,7 +75333,7 @@ crmModuleRouter.get("/opportunities/:id", async (req, res) => {
       settings
     });
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 crmModuleRouter.get("/dashboard", async (req, res) => {
@@ -75280,7 +75405,7 @@ crmModuleRouter.get("/dashboard", async (req, res) => {
       currencyNote: "Values are shown as entered on each opportunity (mostly USD); they are not converted."
     });
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 crmModuleRouter.get("/leads", async (req, res) => {
@@ -75302,7 +75427,7 @@ crmModuleRouter.get("/leads", async (req, res) => {
       sources: bySource.map((s) => ({ source: s.source, count: s._count._all }))
     });
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 async function findDuplicates(prisma4, company2, email) {
@@ -75343,7 +75468,7 @@ crmModuleRouter.post("/leads", async (req, res) => {
     await appendServerAudit({ actorId: actor.id, actorName: actorName(actor), entity: "CrmLead", entityId: created.number, action: "CREATE", newValue: { company: v.company, source: v.source } });
     res.status(201).json({ lead: { ...created, estimatedValue: toNum3(created.estimatedValue) } });
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 crmModuleRouter.patch("/leads/:id", async (req, res) => {
@@ -75369,7 +75494,7 @@ crmModuleRouter.patch("/leads/:id", async (req, res) => {
     const updated = await prisma4.crmLead.update({ where: { id: cur.id }, data });
     res.json({ lead: { ...updated, estimatedValue: toNum3(updated.estimatedValue) } });
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 crmModuleRouter.post("/leads/:id/convert", async (req, res) => {
@@ -75439,7 +75564,7 @@ crmModuleRouter.post("/leads/:id/convert", async (req, res) => {
     await appendServerAudit({ actorId: actor.id, actorName: actorName(actor), entity: "CrmLead", entityId: lead.number, action: "CONVERT", newValue: { opportunity: result.opp.number, customerId: result.customerId, createdCustomer: result.createdCustomer } });
     res.status(201).json({ opportunity: { ...result.opp, estimatedValue: toNum3(result.opp.estimatedValue) }, customerId: result.customerId, createdProspectCustomer: result.createdCustomer });
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 crmModuleRouter.get("/activities", async (req, res) => {
@@ -75468,7 +75593,7 @@ crmModuleRouter.get("/activities", async (req, res) => {
       }
     });
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 function projectData(body, partial) {
@@ -75507,7 +75632,7 @@ crmModuleRouter.get("/projects", async (req, res) => {
     });
     res.json({ projects: rows.map((p) => ({ ...p, estimatedValue: toNum3(p.estimatedValue), opportunities: p.opportunities.map((o) => ({ ...o, estimatedValue: toNum3(o.estimatedValue) })) })) });
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 crmModuleRouter.post("/projects", async (req, res) => {
@@ -75518,7 +75643,7 @@ crmModuleRouter.post("/projects", async (req, res) => {
     const created = await prisma4.crmProject.create({ data: { ...data, number: nextCrmNumber("PRJ"), createdBy: actorName(actor), ownerName: data.ownerName || actorName(actor) } });
     res.status(201).json({ project: created });
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 crmModuleRouter.patch("/projects/:id", async (req, res) => {
@@ -75530,7 +75655,7 @@ crmModuleRouter.patch("/projects/:id", async (req, res) => {
     const updated = await prisma4.crmProject.update({ where: { id: cur.id }, data: projectData(req.body || {}, true) });
     res.json({ project: updated });
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 var CAMPAIGN_TYPES = ["EMAIL", "EVENT", "PRICE_LIST", "WEBINAR", "OTHER"];
@@ -75586,7 +75711,7 @@ crmModuleRouter.get("/campaigns", async (req, res) => {
       })
     });
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 crmModuleRouter.post("/campaigns", async (req, res) => {
@@ -75596,7 +75721,7 @@ crmModuleRouter.post("/campaigns", async (req, res) => {
     const created = await prisma4.crmCampaign.create({ data: { ...campaignData(req.body || {}, false), createdBy: actorName(actor) } });
     res.status(201).json({ campaign: created });
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 crmModuleRouter.patch("/campaigns/:id", async (req, res) => {
@@ -75607,7 +75732,7 @@ crmModuleRouter.patch("/campaigns/:id", async (req, res) => {
     if (!cur) throw issue("NOT_FOUND", "Campaign not found.");
     res.json({ campaign: await prisma4.crmCampaign.update({ where: { id: cur.id }, data: campaignData(req.body || {}, true) }) });
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 crmModuleRouter.get("/quotas", async (req, res) => {
@@ -75618,7 +75743,7 @@ crmModuleRouter.get("/quotas", async (req, res) => {
     const rows = await prisma4.crmQuota.findMany({ where: { period }, orderBy: { ownerName: "asc" } });
     res.json({ period, quotas: rows.map((q) => ({ ...q, amount: Number(q.amount) })) });
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 crmModuleRouter.put("/quotas", async (req, res) => {
@@ -75642,7 +75767,7 @@ crmModuleRouter.put("/quotas", async (req, res) => {
     const rows = await prisma4.crmQuota.findMany({ where: { period }, orderBy: { ownerName: "asc" } });
     res.json({ period, quotas: rows.map((q) => ({ ...q, amount: Number(q.amount) })) });
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 crmModuleRouter.get("/reports", async (req, res) => {
@@ -75679,7 +75804,7 @@ crmModuleRouter.get("/reports", async (req, res) => {
       leadSources: Object.entries(sourceRows).map(([source, v]) => ({ source, ...v }))
     });
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 crmModuleRouter.post("/sync", async (req, res) => {
@@ -75726,7 +75851,7 @@ crmModuleRouter.post("/sync", async (req, res) => {
     if (changes.length) await appendServerAudit({ actorId: actor.id, actorName: actorName(actor), entity: "CrmOpportunity", entityId: "sync", action: "AUTOMATION", newValue: changes.slice(0, 200) });
     res.json({ changes });
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 function financeView(s) {
@@ -75763,7 +75888,7 @@ crmModuleRouter.get("/finance", async (req, res) => {
       source: "Manual entry or Excel upload until D365 F&O is connected."
     });
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 crmModuleRouter.get("/finance/:customerId", async (req, res) => {
@@ -75773,7 +75898,7 @@ crmModuleRouter.get("/finance/:customerId", async (req, res) => {
     const rows = await prisma4.customerFinanceSnapshot.findMany({ where: { customerId: req.params.customerId }, orderBy: [{ asOfDate: "desc" }, { createdAt: "desc" }], take: 50 });
     res.json({ history: rows.map(financeView) });
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 async function saveFinanceRows(prisma4, actor, inputs, source, dryRun) {
@@ -75823,7 +75948,7 @@ crmModuleRouter.post("/finance", async (req, res) => {
     if (!out.saved) return res.status(400).json({ error: out.results[0]?.errors.join(" ") || "Not saved.", code: "VALIDATION_FAILED", ...out });
     res.status(201).json(out);
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 crmModuleRouter.post("/finance/import", async (req, res) => {
@@ -75836,12 +75961,12 @@ crmModuleRouter.post("/finance/import", async (req, res) => {
     if (rows.length > 5e3) throw issue("VALIDATION_FAILED", "Upload at most 5,000 rows at a time.");
     res.json(await saveFinanceRows(prisma4, actor, rows, "EXCEL", req.body?.dryRun !== false));
   } catch (err) {
-    send2(res, err);
+    send3(res, err);
   }
 });
 
 // src/server/crmRoutes.ts
-var crmRouter = (0, import_express37.Router)();
+var crmRouter = (0, import_express38.Router)();
 function requirePrisma70() {
   const prisma4 = getPrisma();
   if (!prisma4) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
@@ -75854,7 +75979,7 @@ async function requireInternal3(req) {
   assertCanManageInquiry(actor);
   return actor;
 }
-function send3(res, err) {
+function send4(res, err) {
   if (err instanceof DomainError) {
     const status = err.code === "UNAUTHORIZED" ? 403 : err.code === "NOT_FOUND" ? 404 : err.code === "DATA_REQUIRED" ? 503 : 400;
     return res.status(status).json({ error: err.message, code: err.code });
@@ -75870,7 +75995,7 @@ crmRouter.get("/meta", async (req, res) => {
     const settings = prisma4 ? await loadCrmSettings(prisma4) : null;
     res.json({ lossReasons: settings?.lossReasons || CRM_LOSS_REASONS, competitors: settings?.competitors || [] });
   } catch (err) {
-    send3(res, err);
+    send4(res, err);
   }
 });
 crmRouter.get("/accounts", async (req, res) => {
@@ -75908,7 +76033,7 @@ crmRouter.get("/accounts", async (req, res) => {
       }))
     });
   } catch (err) {
-    send3(res, err);
+    send4(res, err);
   }
 });
 crmRouter.get("/accounts/:customerId", async (req, res) => {
@@ -75949,7 +76074,7 @@ crmRouter.get("/accounts/:customerId", async (req, res) => {
       summary: summariseOpportunities(opportunities)
     });
   } catch (err) {
-    send3(res, err);
+    send4(res, err);
   }
 });
 crmRouter.post("/opportunities", async (req, res) => {
@@ -75965,7 +76090,7 @@ crmRouter.post("/opportunities", async (req, res) => {
     await appendServerAudit({ actorId: actor.id, actorName: actorName2(actor), entity: "CrmOpportunity", entityId: created.number, action: "CREATE", newValue: v });
     res.status(201).json({ opportunity: { ...created, estimatedValue: toNum4(created.estimatedValue) } });
   } catch (err) {
-    send3(res, err);
+    send4(res, err);
   }
 });
 crmRouter.post("/opportunities/:id/create-inquiry", async (req, res) => {
@@ -76000,7 +76125,7 @@ crmRouter.post("/opportunities/:id/create-inquiry", async (req, res) => {
     });
     res.status(201).json({ inquiry: { id: inquiry.id, inquiryNumber: inquiry.inquiryNumber }, created: true });
   } catch (err) {
-    send3(res, err);
+    send4(res, err);
   }
 });
 crmRouter.patch("/opportunities/:id", async (req, res) => {
@@ -76046,7 +76171,7 @@ crmRouter.patch("/opportunities/:id", async (req, res) => {
     });
     res.json({ opportunity: { ...updated, estimatedValue: toNum4(updated.estimatedValue) } });
   } catch (err) {
-    send3(res, err);
+    send4(res, err);
   }
 });
 crmRouter.post("/activities", async (req, res) => {
@@ -76065,7 +76190,7 @@ crmRouter.post("/activities", async (req, res) => {
     });
     res.status(201).json({ activity: created });
   } catch (err) {
-    send3(res, err);
+    send4(res, err);
   }
 });
 crmRouter.patch("/activities/:id/complete", async (req, res) => {
@@ -76077,12 +76202,12 @@ crmRouter.patch("/activities/:id/complete", async (req, res) => {
     const updated = await prisma4.crmActivity.update({ where: { id: current.id }, data: { completedAt: current.completedAt ?? /* @__PURE__ */ new Date() } });
     res.json({ activity: updated });
   } catch (err) {
-    send3(res, err);
+    send4(res, err);
   }
 });
 
 // src/server/salesOrderReleaseRoutes.ts
-var import_express38 = require("express");
+var import_express39 = require("express");
 init_domainError();
 init_auth();
 
@@ -76407,7 +76532,7 @@ var num10 = (v) => {
   const n2 = Number(v);
   return Number.isFinite(n2) ? n2 : null;
 };
-function db2() {
+function db3() {
   const prisma4 = getPrisma();
   if (!prisma4) throw issue("CONFIGURATION_REQUIRED", "Database is not configured.");
   return prisma4;
@@ -76456,7 +76581,7 @@ function orderFigures(order) {
 }
 async function latestFinance(customerMasterId) {
   if (!customerMasterId) return null;
-  const snap = await db2().customerFinanceSnapshot.findFirst({
+  const snap = await db3().customerFinanceSnapshot.findFirst({
     where: { customerId: customerMasterId },
     orderBy: [{ asOfDate: "desc" }, { createdAt: "desc" }]
   });
@@ -76473,11 +76598,11 @@ async function latestFinance(customerMasterId) {
 }
 async function technicalChecksFor(order) {
   const materials = [...new Set(order.lines.map((l) => (l.materialNumber || "").trim()).filter(Boolean))];
-  const cables = materials.length ? await db2().cableMaster.findMany({ where: { materialNumber: { in: materials } }, select: { materialNumber: true } }) : [];
+  const cables = materials.length ? await db3().cableMaster.findMany({ where: { materialNumber: { in: materials } }, select: { materialNumber: true } }) : [];
   const known = new Set(cables.map((c) => c.materialNumber));
   const bomCounts = /* @__PURE__ */ new Map();
   if (known.size) {
-    const grouped = await db2().cableBomLine.groupBy({
+    const grouped = await db3().cableBomLine.groupBy({
       by: ["cableMaterialNumber"],
       where: { cableMaterialNumber: { in: [...known] } },
       _count: { _all: true }
@@ -76564,7 +76689,7 @@ function presentRelease(order, extra) {
   };
 }
 async function loadOrder(salesOrderId) {
-  const order = await db2().epcSalesOrder.findUnique({ where: { id: salesOrderId }, include: orderInclude });
+  const order = await db3().epcSalesOrder.findUnique({ where: { id: salesOrderId }, include: orderInclude });
   if (!order) throw issue("NOT_FOUND", "Sales order not found.");
   return order;
 }
@@ -76573,7 +76698,7 @@ async function ensureRelease(order, actor) {
   if (order.status !== "CONFIRMED") {
     throw issue("CONFLICT", `Only confirmed sales orders enter release; ${order.salesOrderNumber} is ${order.status}.`);
   }
-  await db2().$transaction(async (tx) => {
+  await db3().$transaction(async (tx) => {
     const created = await tx.salesOrderRelease.create({
       data: { salesOrderId: order.id, stage: "PO_VALIDATION", createdBy: actorName3(actor) }
     });
@@ -76602,7 +76727,7 @@ async function present(order) {
 }
 async function listReleaseQueue(actor, stage) {
   assertCap(actor, "view", "view order release");
-  const orders = await db2().epcSalesOrder.findMany({
+  const orders = await db3().epcSalesOrder.findMany({
     where: { status: "CONFIRMED" },
     include: { lines: true, release: true },
     orderBy: { createdAt: "desc" },
@@ -76679,7 +76804,7 @@ async function savePurchaseOrder(actor, salesOrderId, input) {
   assertCap(actor, "po", "record purchase orders");
   const order = await ensureRelease(await loadOrder(salesOrderId), actor);
   assertStage(order.release.stage, "PO_VALIDATION");
-  await db2().$transaction(async (tx) => {
+  await db3().$transaction(async (tx) => {
     await tx.salesOrderRelease.update({ where: { id: order.release.id }, data: poData(input) });
     await record2(tx, actor, order, { action: "SAVE_PO", note: input.poNumber ? `PO ${input.poNumber}` : null });
   });
@@ -76692,7 +76817,7 @@ async function advance2(actor, salesOrderId, expected, action, checksFor, overri
   const { overridden } = assertCanAdvance(checks, overrideReason);
   const to = nextStage(expected);
   const checkField = expected === "PO_VALIDATION" ? "poCheckJson" : expected === "FINANCIAL_RELEASE" ? "financeCheckJson" : "technicalCheckJson";
-  await db2().$transaction(async (tx) => {
+  await db3().$transaction(async (tx) => {
     await tx.salesOrderRelease.update({
       where: { id: order.release.id },
       data: {
@@ -76722,7 +76847,7 @@ async function validatePurchaseOrder(actor, salesOrderId, input) {
   const order = await ensureRelease(await loadOrder(salesOrderId), actor);
   assertStage(order.release.stage, "PO_VALIDATION");
   if (input && Object.keys(input).some((k) => k.startsWith("po"))) {
-    await db2().salesOrderRelease.update({ where: { id: order.release.id }, data: poData(input) });
+    await db3().salesOrderRelease.update({ where: { id: order.release.id }, data: poData(input) });
   }
   return advance2(actor, salesOrderId, "PO_VALIDATION", "VALIDATE_PO", async (o) => {
     const r = o.release;
@@ -76776,7 +76901,7 @@ async function returnRelease(actor, salesOrderId, reason) {
   const text10 = (reason || "").trim();
   if (text10.length < 10) throw issue("VALIDATION_FAILED", "Give a reason of at least 10 characters.");
   const to = previousStage(stage);
-  await db2().$transaction(async (tx) => {
+  await db3().$transaction(async (tx) => {
     await tx.salesOrderRelease.update({ where: { id: order.release.id }, data: { stage: to, stageStartedAt: /* @__PURE__ */ new Date(), returnedReason: text10 } });
     await record2(tx, actor, order, { action: "RETURN", fromStage: stage, toStage: stage === "PO_VALIDATION" ? "SALES" : to, note: text10 });
   });
@@ -76833,8 +76958,8 @@ async function listCommercialAudit(actor, input) {
   const actorFilter = input.actorId ? { actorId: input.actorId } : {};
   const where = { AND: [entityFilter, textFilter, atFilter, actorFilter] };
   const [total, events] = await Promise.all([
-    db2().auditEvent.count({ where }),
-    db2().auditEvent.findMany({
+    db3().auditEvent.count({ where }),
+    db3().auditEvent.findMany({
       where,
       skip: (page - 1) * take,
       take: take + 1,
@@ -76843,7 +76968,7 @@ async function listCommercialAudit(actor, input) {
   ]);
   const hasNext = events.length > take;
   const pageEvents = events.slice(0, take);
-  const entities = await db2().auditEvent.groupBy({ by: ["entity"], _count: { _all: true }, orderBy: { _count: { entity: "desc" } }, take: 30 });
+  const entities = await db3().auditEvent.groupBy({ by: ["entity"], _count: { _all: true }, orderBy: { _count: { entity: "desc" } }, take: 30 });
   return {
     events: pageEvents.map((e) => ({
       id: e.id,
@@ -76863,7 +76988,7 @@ async function listCommercialAudit(actor, input) {
 }
 
 // src/server/salesOrderReleaseRoutes.ts
-var salesOrderReleaseRouter = (0, import_express38.Router)();
+var salesOrderReleaseRouter = (0, import_express39.Router)();
 function fail17(res, err) {
   if (err instanceof DomainError) {
     const status = err.code === "NOT_FOUND" ? 404 : err.code === "UNAUTHORIZED" ? 403 : err.code === "CONFLICT" ? 409 : 422;
@@ -76875,7 +77000,7 @@ function fail17(res, err) {
   console.error("[order-release]", err);
   return res.status(500).json({ error: "Unexpected error" });
 }
-async function actorOf3(req, res) {
+async function actorOf4(req, res) {
   const actor = await resolveRequestActor(req.headers.authorization);
   if (!actor.id && !actor.email && !actor.name) {
     res.status(401).json({ error: "Sign in is required.", code: "UNAUTHORIZED" });
@@ -76884,7 +77009,7 @@ async function actorOf3(req, res) {
   return actor;
 }
 salesOrderReleaseRouter.get("/", async (req, res) => {
-  const actor = await actorOf3(req, res);
+  const actor = await actorOf4(req, res);
   if (!actor) return;
   try {
     res.json(await listReleaseQueue(actor, typeof req.query.stage === "string" ? req.query.stage : void 0));
@@ -76893,7 +77018,7 @@ salesOrderReleaseRouter.get("/", async (req, res) => {
   }
 });
 salesOrderReleaseRouter.get("/audit", async (req, res) => {
-  const actor = await actorOf3(req, res);
+  const actor = await actorOf4(req, res);
   if (!actor) return;
   try {
     res.json(
@@ -76913,7 +77038,7 @@ salesOrderReleaseRouter.get("/audit", async (req, res) => {
   }
 });
 salesOrderReleaseRouter.get("/:salesOrderId", async (req, res) => {
-  const actor = await actorOf3(req, res);
+  const actor = await actorOf4(req, res);
   if (!actor) return;
   try {
     res.json(await getRelease(actor, req.params.salesOrderId));
@@ -76922,7 +77047,7 @@ salesOrderReleaseRouter.get("/:salesOrderId", async (req, res) => {
   }
 });
 salesOrderReleaseRouter.put("/:salesOrderId/po", async (req, res) => {
-  const actor = await actorOf3(req, res);
+  const actor = await actorOf4(req, res);
   if (!actor) return;
   try {
     res.json(await savePurchaseOrder(actor, req.params.salesOrderId, req.body || {}));
@@ -76931,7 +77056,7 @@ salesOrderReleaseRouter.put("/:salesOrderId/po", async (req, res) => {
   }
 });
 salesOrderReleaseRouter.post("/:salesOrderId/validate-po", async (req, res) => {
-  const actor = await actorOf3(req, res);
+  const actor = await actorOf4(req, res);
   if (!actor) return;
   try {
     res.json(await validatePurchaseOrder(actor, req.params.salesOrderId, req.body || {}));
@@ -76940,7 +77065,7 @@ salesOrderReleaseRouter.post("/:salesOrderId/validate-po", async (req, res) => {
   }
 });
 salesOrderReleaseRouter.post("/:salesOrderId/finance-release", async (req, res) => {
-  const actor = await actorOf3(req, res);
+  const actor = await actorOf4(req, res);
   if (!actor) return;
   try {
     res.json(await financeRelease(actor, req.params.salesOrderId, req.body?.overrideReason));
@@ -76949,7 +77074,7 @@ salesOrderReleaseRouter.post("/:salesOrderId/finance-release", async (req, res) 
   }
 });
 salesOrderReleaseRouter.post("/:salesOrderId/technical-release", async (req, res) => {
-  const actor = await actorOf3(req, res);
+  const actor = await actorOf4(req, res);
   if (!actor) return;
   try {
     res.json(await technicalRelease(actor, req.params.salesOrderId, req.body || {}));
@@ -76958,7 +77083,7 @@ salesOrderReleaseRouter.post("/:salesOrderId/technical-release", async (req, res
   }
 });
 salesOrderReleaseRouter.post("/:salesOrderId/return", async (req, res) => {
-  const actor = await actorOf3(req, res);
+  const actor = await actorOf4(req, res);
   if (!actor) return;
   try {
     res.json(await returnRelease(actor, req.params.salesOrderId, String(req.body?.reason || "")));
@@ -76968,10 +77093,10 @@ salesOrderReleaseRouter.post("/:salesOrderId/return", async (req, res) => {
 });
 
 // src/server/logisticsRoutes.ts
-var import_express39 = require("express");
+var import_express40 = require("express");
 init_auth();
 init_db();
-var logisticsRouter = (0, import_express39.Router)();
+var logisticsRouter = (0, import_express40.Router)();
 var num11 = (v) => {
   if (v == null) return null;
   const n2 = Number(v);
@@ -77100,7 +77225,7 @@ logisticsRouter.get("/overview", async (req, res) => {
 });
 
 // src/server/inquiryLifecycleRoutes.ts
-var import_express40 = require("express");
+var import_express41 = require("express");
 init_auth();
 init_db();
 init_rbac();
@@ -77254,7 +77379,7 @@ function buildInquiryLifecycle(f, opts = {}) {
 }
 
 // src/server/inquiryLifecycleRoutes.ts
-var inquiryLifecycleRouter = (0, import_express40.Router)();
+var inquiryLifecycleRouter = (0, import_express41.Router)();
 inquiryLifecycleRouter.get("/:inquiryId", async (req, res) => {
   const actor = await resolveRequestActor(req.headers.authorization);
   if (!actor.id && !actor.email && !actor.name) return res.status(401).json({ error: "Sign in is required.", code: "UNAUTHORIZED" });
@@ -77400,7 +77525,7 @@ inquiryLifecycleRouter.get("/:inquiryId", async (req, res) => {
 });
 
 // src/server/customerPortalRoutes.ts
-var import_express41 = require("express");
+var import_express42 = require("express");
 init_auth();
 init_commercialRepository();
 init_db();
@@ -77414,7 +77539,7 @@ function customerShippingIsRestricted(policies) {
 }
 
 // src/server/customerPortalRoutes.ts
-var customerPortalRouter = (0, import_express41.Router)();
+var customerPortalRouter = (0, import_express42.Router)();
 async function requireCustomerActor(authorization, res) {
   const actor = await resolveRequestActor(authorization);
   if (!actor.id && !actor.email) {
@@ -77846,7 +77971,7 @@ customerPortalRouter.get("/quotations/:id", async (req, res) => {
 });
 
 // src/server/fileRoutes.ts
-var import_express42 = __toESM(require("express"), 1);
+var import_express43 = __toESM(require("express"), 1);
 init_auth();
 
 // src/server/fileStorage.ts
@@ -77914,8 +78039,8 @@ async function writeStoredFile(actor, input) {
 // src/server/fileRoutes.ts
 init_domainError();
 init_rbacEngine();
-var fileRouter = (0, import_express42.Router)();
-fileRouter.post("/", import_express42.default.raw({ type: "*/*", limit: "10mb" }), async (req, res) => {
+var fileRouter = (0, import_express43.Router)();
+fileRouter.post("/", import_express43.default.raw({ type: "*/*", limit: "10mb" }), async (req, res) => {
   try {
     const actor = await resolveRequestActor(req.headers.authorization);
     requirePermission(actor, "CUSTOMER", "PROFILE", "MANAGE");
@@ -77947,12 +78072,12 @@ fileRouter.get("/:id", async (req, res) => {
 });
 
 // src/server/bomVersionRoutes.ts
-var import_express43 = require("express");
+var import_express44 = require("express");
 init_auth();
 init_rbac();
 init_bomVersionRepository();
 init_domainError();
-var bomVersionRouter = (0, import_express43.Router)();
+var bomVersionRouter = (0, import_express44.Router)();
 bomVersionRouter.get("/", async (req, res) => {
   try {
     const actor = await resolveRequestActor(req.headers.authorization);
@@ -77976,11 +78101,11 @@ bomVersionRouter.patch("/:id", async (req, res) => {
 });
 
 // src/server/technicalClarificationRoutes.ts
-var import_express44 = require("express");
+var import_express45 = require("express");
 init_auth();
 init_db();
 init_domainError();
-var technicalClarificationRouter = (0, import_express44.Router)();
+var technicalClarificationRouter = (0, import_express45.Router)();
 function sendErr4(res, err) {
   if (err instanceof DomainError) {
     return res.status(err.code === "UNAUTHORIZED" ? 403 : 400).json({ error: err.message, code: err.code });
@@ -78175,12 +78300,12 @@ User Question: ${prompt}`,
 
 // server.ts
 import_dotenv.default.config();
-var app = (0, import_express45.default)();
+var app = (0, import_express46.default)();
 var PORT = Number(process.env.PORT) || 3847;
 app.disable("x-powered-by");
 app.use(applySecurityHeaders);
 app.use(applyCors);
-app.use(import_express45.default.json({ limit: "70mb" }));
+app.use(import_express46.default.json({ limit: "70mb" }));
 if (process.env.VERCEL) {
   app.use((req, _res, next) => {
     if (req.url && !req.url.startsWith("/api") && !req.url.startsWith("/health")) {
@@ -78192,26 +78317,27 @@ if (process.env.VERCEL) {
 app.use("/api/auth", identityAuthRouter);
 app.use("/api/admin", adminIdentityRouter);
 app.use("/api/admin", adminCustomerRouter);
+app.use("/api/master", masterReferenceRouter);
 app.post("/api/ai/assistant", postAiAssistant);
 app.get(["/health", "/api/health", "/api/platform/health"], async (_req, res) => {
-  const db3 = await checkDatabase();
+  const db4 = await checkDatabase();
   res.status(200).json({
     ok: true,
     service: "energya-connect",
     architecture: "modular-monolith",
-    database: db3
+    database: db4
   });
 });
 app.get("/api/platform/status", async (_req, res) => {
-  const db3 = await checkDatabase();
+  const db4 = await checkDatabase();
   res.json({
-    persistence: db3.ok ? "POSTGRESQL_SOT_WITH_LOCALSTORAGE_COMPAT" : "BROWSER_LOCAL_AND_PROCESS_MEMORY",
-    postgresql: db3.ok,
+    persistence: db4.ok ? "POSTGRESQL_SOT_WITH_LOCALSTORAGE_COMPAT" : "BROWSER_LOCAL_AND_PROCESS_MEMORY",
+    postgresql: db4.ok,
     nestjs: false,
     prisma: Boolean(process.env.DATABASE_URL),
     d365DomainAdapters: "NOT_IMPLEMENTED",
     note: "GET /api/d365/sync-status remains a prototype stub and must not be treated as live ERP connectivity. localStorage remains until each domain is fully cut over.",
-    database: db3
+    database: db4
   });
 });
 app.use("/api/platform", platformDbRouter);
@@ -78308,7 +78434,7 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = import_path2.default.join(process.cwd(), "dist");
-    app.use(import_express45.default.static(distPath));
+    app.use(import_express46.default.static(distPath));
     app.get("*", (req, res) => {
       if (req.path.startsWith("/api/")) {
         return res.status(404).json({
