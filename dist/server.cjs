@@ -77352,12 +77352,13 @@ customerPortalRouter.get("/quotations/:id", async (req, res) => {
 });
 
 // src/server/fileRoutes.ts
-var import_express42 = require("express");
+var import_express42 = __toESM(require("express"), 1);
 init_auth();
 
 // src/server/fileStorage.ts
 var import_node_path3 = __toESM(require("node:path"), 1);
 var import_node_fs3 = require("node:fs");
+var import_node_crypto5 = __toESM(require("node:crypto"), 1);
 init_db();
 init_domainError();
 var STORAGE_ROOT = import_node_path3.default.resolve(process.env.STORAGE_ROOT || import_node_path3.default.join(process.cwd(), ".storage"));
@@ -77367,6 +77368,16 @@ function safeStoragePath(storageKey) {
   const resolved = import_node_path3.default.resolve(STORAGE_ROOT, key2);
   if (!resolved.startsWith(`${STORAGE_ROOT}${import_node_path3.default.sep}`)) throw issue("VALIDATION_FAILED", "Invalid storage key.");
   return resolved;
+}
+function assertMagicBytes(mimeType, content) {
+  const starts = (value) => content.subarray(0, value.length).toString("ascii") === value;
+  const isPng = content.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  const isJpeg = content.subarray(0, 3).equals(Buffer.from([255, 216, 255]));
+  const isZip = content.subarray(0, 2).toString("ascii") === "PK";
+  if (mimeType === "application/pdf" && !starts("%PDF-")) throw issue("VALIDATION_FAILED", "PDF content signature is invalid.");
+  if (mimeType === "image/png" && !isPng) throw issue("VALIDATION_FAILED", "PNG content signature is invalid.");
+  if (mimeType === "image/jpeg" && !isJpeg) throw issue("VALIDATION_FAILED", "JPEG content signature is invalid.");
+  if ((mimeType.includes("spreadsheet") || mimeType.includes("excel") || mimeType.includes("zip")) && !isZip) throw issue("VALIDATION_FAILED", "Workbook content signature is invalid.");
 }
 async function readStoredFile(actor, id) {
   const prisma4 = getPrisma();
@@ -77383,10 +77394,49 @@ async function readStoredFile(actor, id) {
   const content = await import_node_fs3.promises.readFile(safeStoragePath(file.storageKey));
   return { file, content };
 }
+async function writeStoredFile(actor, input) {
+  const prisma4 = getPrisma();
+  if (!prisma4) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
+  if (!actor.id && !actor.email && !actor.name) throw issue("UNAUTHORIZED", "Sign in is required.");
+  if (!Buffer.isBuffer(input.content) || input.content.byteLength === 0) throw issue("VALIDATION_FAILED", "File content is required.");
+  if (input.content.byteLength > 10 * 1024 * 1024) throw issue("VALIDATION_FAILED", "Files are limited to 10 MB.");
+  const fileName = String(input.fileName || "upload.bin").replace(/[\\/\r\n\0]/g, "_").trim() || "upload.bin";
+  const mimeType = String(input.mimeType || "application/octet-stream").split(";")[0].trim().toLowerCase();
+  assertMagicBytes(mimeType, input.content);
+  const sha256 = import_node_crypto5.default.createHash("sha256").update(input.content).digest("hex");
+  const storageKey = `${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}/${import_node_crypto5.default.randomUUID()}-${fileName}`;
+  const target = safeStoragePath(storageKey);
+  await import_node_fs3.promises.mkdir(import_node_path3.default.dirname(target), { recursive: true });
+  await import_node_fs3.promises.writeFile(target, input.content, { flag: "wx" });
+  try {
+    const stored = await prisma4.storedFile.create({ data: { storageKey, fileName, mimeType, sizeBytes: input.content.byteLength, sha256, ownerCustomerId: input.ownerCustomerId || null, uploadedById: actor.id || actor.email || null } });
+    return stored;
+  } catch (err) {
+    await import_node_fs3.promises.rm(target, { force: true });
+    throw err;
+  }
+}
 
 // src/server/fileRoutes.ts
 init_domainError();
+init_rbacEngine();
 var fileRouter = (0, import_express42.Router)();
+fileRouter.post("/", import_express42.default.raw({ type: "*/*", limit: "10mb" }), async (req, res) => {
+  try {
+    const actor = await resolveRequestActor(req.headers.authorization);
+    requirePermission(actor, "CUSTOMER", "PROFILE", "MANAGE");
+    if (actor.userType === "customer") return res.status(403).json({ error: "Customer users cannot upload platform files.", code: "UNAUTHORIZED" });
+    const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const mimeType = String(req.headers["x-file-mime-type"] || req.headers["content-type"] || "application/octet-stream");
+    const fileName = String(req.headers["x-file-name"] || "upload.bin");
+    const ownerCustomerId = typeof req.headers["x-owner-customer-id"] === "string" ? req.headers["x-owner-customer-id"] : null;
+    const stored = await writeStoredFile(actor, { fileName, mimeType, content: body, ownerCustomerId });
+    res.status(201).json({ file: stored, url: `/api/files/${stored.id}` });
+  } catch (err) {
+    if (err instanceof DomainError) return res.status(err.code === "UNAUTHORIZED" && /sign in/i.test(err.message) ? 401 : err.code === "NOT_FOUND" ? 404 : 403).json({ error: err.message, code: err.code });
+    res.status(400).json({ error: err instanceof Error ? err.message : "Unable to store file.", code: "BAD_REQUEST" });
+  }
+});
 fileRouter.get("/:id", async (req, res) => {
   try {
     const actor = await resolveRequestActor(req.headers.authorization);
