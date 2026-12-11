@@ -220,6 +220,7 @@ function pgError(res: { status: (n: number) => { json: (b: unknown) => unknown }
 
 export const masterDataRouter = Router();
 export const platformDbRouter = Router();
+const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 
 platformDbRouter.get('/db', async (_req, res) => {
   const health = await checkDatabase();
@@ -1603,8 +1604,8 @@ masterDataRouter.post('/imports/analyze', async (req, res) => {
       : '';
     if (!encoded) return res.status(400).json({ error: 'workbookBase64 is required.', code: 'VALIDATION_ERROR' });
     const workbookBytes = Buffer.from(encoded, 'base64');
-    if (workbookBytes.length === 0 || workbookBytes.length > 8 * 1024 * 1024) {
-      return res.status(400).json({ error: 'workbookBase64 must be a non-empty Excel file up to 8 MB.', code: 'VALIDATION_ERROR' });
+    if (workbookBytes.length === 0 || workbookBytes.length > MAX_IMPORT_BYTES) {
+      return res.status(400).json({ error: 'workbookBase64 must be a non-empty Excel file up to 50 MB.', code: 'VALIDATION_ERROR' });
     }
     const workbook = workbookFromArrayBuffer(workbookBytes.buffer.slice(workbookBytes.byteOffset, workbookBytes.byteOffset + workbookBytes.byteLength));
     const analysis = analyzeWorkbook(workbook, {
@@ -1722,8 +1723,8 @@ async function runImport(req: {
   if ((!Array.isArray(rows) || !kind) && typeof req.body.workbookBase64 === 'string') {
     const encoded = req.body.workbookBase64.replace(/^data:.*?;base64,/, '').trim();
     const workbookBytes = Buffer.from(encoded, 'base64');
-    if (!encoded || workbookBytes.length === 0 || workbookBytes.length > 8 * 1024 * 1024) {
-      throw Object.assign(new Error('workbookBase64 must be a non-empty Excel file up to 8 MB.'), { http: 400 });
+    if (!encoded || workbookBytes.length === 0 || workbookBytes.length > MAX_IMPORT_BYTES) {
+      throw Object.assign(new Error('workbookBase64 must be a non-empty Excel file up to 50 MB.'), { http: 400 });
     }
     const workbook = workbookFromArrayBuffer(
       workbookBytes.buffer.slice(workbookBytes.byteOffset, workbookBytes.byteOffset + workbookBytes.byteLength)

@@ -63,7 +63,9 @@ const PORT = Number(process.env.PORT) || 3847;
 app.disable('x-powered-by');
 app.use(applySecurityHeaders);
 app.use(applyCors);
-app.use(express.json({ limit: '10mb' }));
+// Workbook uploads are base64-encoded JSON, so the request envelope is larger than the
+// 50 MB binary import cap. File/document persistence still enforces its own 10 MB limit.
+app.use(express.json({ limit: '70mb' }));
 
 // Normalize URL path if serverless proxy or rewrite stripped the /api prefix (Vercel serverless only)
 if (process.env.VERCEL) {
