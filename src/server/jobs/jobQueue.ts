@@ -102,3 +102,10 @@ export async function requestJobCancellation(id: string) {
     data: { cancelRequestedAt: new Date(), status: BackgroundJobStatus.CANCELLED, leaseUntil: null, leaseOwner: null },
   });
 }
+
+export async function listBackgroundJobs(limit = 100) {
+  return requirePrisma().backgroundJob.findMany({
+    orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
+    take: Math.min(Math.max(limit, 1), 250),
+  });
+}

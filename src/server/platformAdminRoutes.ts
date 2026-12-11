@@ -18,12 +18,70 @@ import {
 } from './platformConfigurationRepository';
 import { getPlatformKpis } from './dashboardKpiService';
 import { runWhitelistedReport } from './reportRuntimeService';
+import { ADMIN_SETTING_DEFINITIONS, listAdminSettings, setAdminSetting, type AdminSettingKey } from './platform/settingsRegistry';
+import { listBackgroundJobs, requestJobCancellation } from './jobs/jobQueue';
+import { appendServerAudit } from './serverAudit';
 
 export const platformAdminRouter = Router();
 
 async function actorFromRequest(req: { headers: { authorization?: string } }) {
   return resolveRequestActor(req.headers.authorization);
 }
+
+platformAdminRouter.get('/settings', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  try {
+    assertCanViewPlatformMetadata(actor);
+    res.json({ settings: await listAdminSettings() });
+  } catch (err) {
+    return handleAuthError(err, res);
+  }
+});
+
+platformAdminRouter.put('/settings/:key', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  try {
+    assertCanManagePlatformMetadata(actor);
+    const key = req.params.key as AdminSettingKey;
+    if (!(key in ADMIN_SETTING_DEFINITIONS)) {
+      return res.status(404).json({ error: `Unknown platform setting ${key}`, code: 'NOT_FOUND' });
+    }
+    const setting = await setAdminSetting(key, req.body?.value, actor.id || actor.email || undefined);
+    await appendServerAudit({
+      actorId: actor.id || actor.email || null,
+      actorName: actor.name || actor.email || null,
+      entity: 'AdminSetting',
+      entityId: key,
+      action: 'UPDATE',
+      newValue: req.body?.value,
+    });
+    res.json({ setting });
+  } catch (err) {
+    return handleAuthError(err, res);
+  }
+});
+
+platformAdminRouter.get('/jobs', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  try {
+    assertCanViewPlatformMetadata(actor);
+    res.json({ jobs: await listBackgroundJobs(Number(req.query.limit) || 100) });
+  } catch (err) {
+    return handleAuthError(err, res);
+  }
+});
+
+platformAdminRouter.post('/jobs/:id/cancel', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  try {
+    assertCanManagePlatformMetadata(actor);
+    const result = await requestJobCancellation(req.params.id);
+    if (result.count === 0) return res.status(404).json({ error: 'Job not found or already terminal.', code: 'NOT_FOUND' });
+    res.json({ cancelled: true });
+  } catch (err) {
+    return handleAuthError(err, res);
+  }
+});
 
 function handleAuthError(err: unknown, res: { status: (n: number) => { json: (b: unknown) => unknown } }) {
   if (err instanceof DomainError) {
