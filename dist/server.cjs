@@ -44016,6 +44016,21 @@ async function requestJobCancellation(id) {
     data: { cancelRequestedAt: /* @__PURE__ */ new Date(), status: import_client2.BackgroundJobStatus.CANCELLED, leaseUntil: null, leaseOwner: null }
   });
 }
+async function retryFailedJob(id) {
+  return requirePrisma().backgroundJob.updateMany({
+    where: { id, status: import_client2.BackgroundJobStatus.FAILED },
+    data: {
+      status: import_client2.BackgroundJobStatus.QUEUED,
+      runAfter: /* @__PURE__ */ new Date(),
+      attempts: 0,
+      lastError: null,
+      cancelRequestedAt: null,
+      leaseUntil: null,
+      leaseOwner: null,
+      heartbeatAt: null
+    }
+  });
+}
 async function listBackgroundJobs(limit = 100) {
   return requirePrisma().backgroundJob.findMany({
     orderBy: [{ status: "asc" }, { createdAt: "desc" }],
@@ -59866,6 +59881,25 @@ platformAdminRouter.post("/jobs/:id/cancel", async (req, res) => {
       message: "Background job cancellation requested by platform administrator."
     });
     res.json({ cancelled: true });
+  } catch (err) {
+    return handleAuthError2(err, res);
+  }
+});
+platformAdminRouter.post("/jobs/:id/retry", async (req, res) => {
+  const actor = await actorFromRequest4(req);
+  try {
+    assertCanManagePlatformMetadata(actor);
+    const result = await retryFailedJob(req.params.id);
+    if (result.count === 0) return res.status(404).json({ error: "Failed job not found or not eligible for retry.", code: "NOT_FOUND" });
+    await appendServerAudit({
+      actorId: actor.id || actor.email || null,
+      actorName: actor.name || actor.email || null,
+      entity: "BackgroundJob",
+      entityId: req.params.id,
+      action: "RETRY",
+      message: "Failed background job re-queued by platform administrator."
+    });
+    res.json({ retried: true });
   } catch (err) {
     return handleAuthError2(err, res);
   }
