@@ -48829,16 +48829,6 @@ async function syncExternalMappings(tx, customerId, items, actor) {
 async function syncDeliveryPreferences(tx, customerId, items, actor) {
   if (!Array.isArray(items)) return;
   const existing = await tx.customerDeliveryCombination.findMany({ where: { customerId } });
-  const keep = new Set(items.map((item) => item.id).filter(Boolean));
-  for (const row2 of existing) {
-    if (!keep.has(row2.id)) {
-      await tx.customerDeliveryCombination.update({
-        where: { id: row2.id },
-        data: { active: false, isDefault: false }
-      });
-    }
-  }
-  let defaultAssigned = false;
   for (const raw of items) {
     const item = raw || {};
     const countryCode = text3(item.countryCode)?.toUpperCase();
@@ -48852,14 +48842,19 @@ async function syncDeliveryPreferences(tx, customerId, items, actor) {
     if (!incoterm) throw issue("VALIDATION_FAILED", `Incoterm ${incotermCode2} was not found in the global master.`);
     const port = await tx.destinationPort.findUnique({ where: { code: destinationPortCode } });
     if (!port) throw issue("VALIDATION_FAILED", `Destination port ${destinationPortCode} was not found.`);
-    const isDefault = !defaultAssigned && bool(item.isDefault);
-    if (isDefault) defaultAssigned = true;
+    const wantsDefault = item.isDefault !== void 0 && bool(item.isDefault);
+    if (wantsDefault) {
+      await tx.customerDeliveryCombination.updateMany({
+        where: { customerId, isDefault: true, ...text3(item.id) ? { id: { not: text3(item.id) } } : {} },
+        data: { isDefault: false }
+      });
+    }
     const data = {
       countryCode,
       countryLabel,
       incotermCode: incotermCode2,
       destinationPortCode,
-      isDefault,
+      ...item.isDefault !== void 0 ? { isDefault: bool(item.isDefault) } : {},
       active: item.active === void 0 ? true : bool(item.active, true),
       updatedBy: actor.id || actor.email
     };
