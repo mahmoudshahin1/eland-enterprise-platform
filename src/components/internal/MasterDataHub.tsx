@@ -5,6 +5,7 @@ import {
   Cable,
   CheckCircle2,
   Coins,
+  Download,
   Layers3,
   Search,
   ShieldAlert,
@@ -23,6 +24,7 @@ import {
   fetchMasterCables,
   fetchMasterDrums,
   fetchMasterImportHistory,
+  downloadMasterImportReport,
   fetchMasterQuality,
   rollbackMasterImport,
   fetchMasterRawMaterials,
@@ -203,6 +205,12 @@ export const MasterDataHub: React.FC = () => {
     await reload();
   };
 
+  const onDownloadImportReport = async (batch: ImportBatchRecord) => {
+    if (!jwtToken) return;
+    const result = await downloadMasterImportReport(batch.batchNumber, jwtToken);
+    if (result.ok === false) setActionError(result.error);
+  };
+
   const tabs: { id: HubTab; label: string; icon: React.ElementType }[] = [
     { id: 'quality', label: 'Data Quality', icon: ShieldAlert },
     { id: 'readiness', label: 'Readiness', icon: AlertTriangle },
@@ -349,6 +357,7 @@ export const MasterDataHub: React.FC = () => {
                     <th className="p-1">File</th>
                     <th className="p-1">OK / Err</th>
                     <th className="p-1">Status</th>
+                    <th className="p-1">Report</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -372,6 +381,13 @@ export const MasterDataHub: React.FC = () => {
                             {rollingBack === b.batchNumber ? 'Rolling back…' : 'Rollback'}
                           </button>
                         ) : null}
+                      </td>
+                      <td className="p-1">
+                        {jwtToken ? (
+                          <button type="button" className="inline-flex items-center gap-1 text-[11px] text-[#0050a2] underline" onClick={() => void onDownloadImportReport(b)}>
+                            <Download className="h-3 w-3" /> XLSX
+                          </button>
+                        ) : '—'}
                       </td>
                     </tr>
                   ))}

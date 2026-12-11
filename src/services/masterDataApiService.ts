@@ -111,6 +111,28 @@ export async function fetchMasterImportHistory(
   }
 }
 
+export async function downloadMasterImportReport(batchNumber: string, jwtToken?: string | null): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`/api/master/imports/${encodeURIComponent(batchNumber)}/report`, { headers: authHeaders(jwtToken) });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      return { ok: false, error: body.error || `report ${res.status}` };
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${batchNumber}-report.xlsx`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+    return { ok: true };
+  } catch (e: any) {
+    return { ok: false, error: e?.message || 'report unavailable' };
+  }
+}
+
 export async function rollbackMasterImport(
   batchNumber: string,
   jwtToken?: string | null,
