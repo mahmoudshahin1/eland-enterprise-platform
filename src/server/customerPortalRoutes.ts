@@ -2,7 +2,7 @@ import { Router, type Response } from 'express';
 import { resolveRequestActor, type RequestActor } from './auth';
 import { listInquiries, getInquiryById } from './commercialRepository';
 import { getPrisma } from './db';
-import { listDestinationPorts } from './shippingCostRepository';
+import { listCustomerDeliveryCombinations, listDestinationPorts } from './shippingCostRepository';
 import { assertCustomerPortalPermission, assertCustomerPortalPermissionCode } from './customerPortalPermissions';
 import { hashPassword } from '../domain/passwordService';
 import { appendServerAudit } from './serverAudit';
@@ -319,6 +319,17 @@ customerPortalRouter.get('/destination-ports', async (req, res) => {
   const actor = await requireCustomerActor(req.headers.authorization, res);
   if (!actor) return;
   try {
+    const prisma = getPrisma();
+    const scope = actor.customerMasterIds?.length ? actor.customerMasterIds : actor.customerId ? [actor.customerId] : [];
+    const policies = prisma && scope.length
+      ? await prisma.customer.findMany({ where: { id: { in: scope }, status: 'ACTIVE' }, select: { shippingPolicy: true } })
+      : [];
+    const restricted = policies.length > 0 && policies.every((customer) => customer.shippingPolicy === 'RESTRICTED');
+    if (restricted) {
+      const combinations = (await Promise.all(scope.map((customerId) => listCustomerDeliveryCombinations(customerId)))).flat();
+      const unique = new Map(combinations.map((row) => [row.destinationPortCode, { code: row.destinationPortCode, name: row.destinationPortName, countryCode: row.countryCode }]));
+      return res.json({ ports: [...unique.values()] });
+    }
     const ports = await listDestinationPorts({ active: true });
     res.json({ ports: ports.map((p) => ({ code: p.code, name: p.name, countryCode: p.countryCode })) });
   } catch (err) {
