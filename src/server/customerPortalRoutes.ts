@@ -3,7 +3,7 @@ import { resolveRequestActor, type RequestActor } from './auth';
 import { listInquiries, getInquiryById } from './commercialRepository';
 import { getPrisma } from './db';
 import { listDestinationPorts } from './shippingCostRepository';
-import { assertCustomerPortalPermission } from './customerPortalPermissions';
+import { assertCustomerPortalPermission, assertCustomerPortalPermissionCode } from './customerPortalPermissions';
 import { hashPassword } from '../domain/passwordService';
 import { appendServerAudit } from './serverAudit';
 
@@ -127,6 +127,37 @@ customerPortalRouter.patch('/users/:id', async (req, res) => {
     res.json({ user: { id: updated.id, status: updated.status, customerRole: updated.customerRole, user: { id: updated.userAccount.id, email: updated.userAccount.email, fullName: updated.userAccount.fullName } } });
   } catch (err) {
     res.status(403).json({ error: err instanceof Error ? err.message : 'Unable to update customer user.', code: 'FORBIDDEN' });
+  }
+});
+
+customerPortalRouter.put('/users/:id/permissions', async (req, res) => {
+  const actor = await requireCustomerActor(req.headers.authorization, res);
+  if (!actor) return;
+  try {
+    const manager = await requireCustomerOwnerManager(actor, res);
+    if (!manager) return;
+    const link = await manager.prisma.customerUser.findFirst({
+      where: { id: req.params.id, customerId: { in: manager.scope } },
+      include: { permissions: { where: { active: true }, select: { permissionCode: true } } },
+    });
+    if (!link) return res.status(404).json({ error: 'Customer user assignment not found.', code: 'NOT_FOUND' });
+    const rawCodes = Array.isArray(req.body?.permissionCodes) ? req.body.permissionCodes : [];
+    const permissionCodes = [...new Set(rawCodes.map((code: unknown) => String(code).trim()).filter(Boolean))];
+    permissionCodes.forEach(assertCustomerPortalPermissionCode);
+    const previous = link.permissions.map((permission) => permission.permissionCode);
+    await manager.prisma.$transaction(async (tx) => {
+      await tx.customerUserPermission.deleteMany({ where: { customerUserId: link.id } });
+      if (permissionCodes.length) {
+        await tx.customerUserPermission.createMany({
+          data: permissionCodes.map((permissionCode) => ({ customerUserId: link.id, permissionCode, createdBy: actor.id })),
+        });
+      }
+    });
+    await appendServerAudit({ actorId: actor.id, actorName: actor.name || actor.email, entity: 'CustomerUser', entityId: link.id, action: 'UPDATE_PORTAL_PERMISSIONS', oldValue: { permissionCodes: previous }, newValue: { permissionCodes } });
+    res.json({ userId: link.userAccountId, permissionCodes });
+  } catch (err) {
+    const error = err as Error & { code?: string };
+    res.status(error.code === 'VALIDATION_FAILED' ? 400 : 403).json({ error: error.message, code: error.code || 'FORBIDDEN' });
   }
 });
 
