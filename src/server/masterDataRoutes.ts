@@ -43,6 +43,8 @@ import {
   increment5Readiness,
   persistImportBatchOnly,
   persistImportTransaction,
+  rollbackImportBatch,
+  ImportRollbackError,
   persistCableBomExcelCommit,
   PersistenceUnavailableError,
   searchCables,
@@ -1631,6 +1633,20 @@ masterDataRouter.post('/imports/:batchNumber/approve', async (req, res) => {
     const code = (err as { code?: string }).code;
     const status = code === 'IMPORT_NOT_PREVIEWED' || code === 'IMPORT_HAS_ERRORS' ? 409 : 500;
     res.status(status).json({ error: err instanceof Error ? err.message : 'Unable to approve import.', code });
+  }
+});
+
+masterDataRouter.post('/imports/:batchNumber/rollback', async (req, res) => {
+  const actor = await requireImportAuth(req, res);
+  if (!actor) return;
+  try {
+    const result = await rollbackImportBatch(req.params.batchNumber, actor);
+    res.json({ batchNumber: req.params.batchNumber, rolledBack: true, ...result });
+  } catch (err) {
+    if (err instanceof ImportRollbackError) {
+      return res.status(err.code === 'IMPORT_ROLLBACK_UNAVAILABLE' ? 409 : 422).json({ error: err.message, code: err.code });
+    }
+    pgError(res, err);
   }
 });
 

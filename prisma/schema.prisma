@@ -42,6 +42,7 @@ enum ImportKind {
 enum ImportStatus {
   PREVIEWED
   COMMITTED
+  ROLLED_BACK
   REJECTED
 }
 
@@ -580,6 +581,9 @@ model ImportBatch {
   errorsJson   Json
   warningsJson Json
   rows         ImportBatchRow[]
+  recordLinks  ImportRecordLink[]
+  rollbackSummary Json?
+  rolledBackAt DateTime?
 }
 
 model ImportBatchRow {
@@ -591,6 +595,23 @@ model ImportBatchRow {
   field     String?
   code      String
   message   String
+}
+
+model ImportRecordLink {
+  id           String      @id @default(cuid())
+  batchId      String
+  batch        ImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  entityType   String
+  entityId     String
+  sourceKey    String
+  operation    String
+  beforeJson   Json?
+  afterSha256  String
+  rolledBackAt DateTime?
+  createdAt    DateTime    @default(now())
+
+  @@unique([batchId, entityType, sourceKey])
+  @@index([entityType, entityId])
 }
 
 model AuditEvent {

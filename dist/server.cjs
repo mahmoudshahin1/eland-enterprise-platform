@@ -5485,6 +5485,7 @@ var init_officialSourceInspector = __esm({
 // src/server/masterDataRepository.ts
 var masterDataRepository_exports = {};
 __export(masterDataRepository_exports, {
+  ImportRollbackError: () => ImportRollbackError,
   PersistenceUnavailableError: () => PersistenceUnavailableError,
   advancedSearchCables: () => advancedSearchCables,
   appendRawMaterialPrice: () => appendRawMaterialPrice,
@@ -5521,6 +5522,7 @@ __export(masterDataRepository_exports, {
   persistCableBomExcelCommit: () => persistCableBomExcelCommit,
   persistImportBatchOnly: () => persistImportBatchOnly,
   persistImportTransaction: () => persistImportTransaction,
+  rollbackImportBatch: () => rollbackImportBatch,
   searchCables: () => searchCables,
   transitionTechnicalOfficeRequest: () => transitionTechnicalOfficeRequest,
   updateCable: () => updateCable,
@@ -6408,32 +6410,37 @@ async function persistImportTransaction(args) {
   }
   const txTimeoutMs = args.kind === "boms" ? 9e5 : 18e4;
   await prisma4.$transaction(async (tx) => {
+    const committedBatch = await tx.importBatch.create({
+      data: importBatchData(args.batch, "COMMITTED")
+    });
     if (args.kind === "cables" && args.cables) {
       for (const cable of args.cables) {
         const write3 = cableWriteData(cable);
         const existing = await tx.cableMaster.findUnique({ where: { materialNumber: cable.cableCode } });
+        let written;
         if (!existing) {
-          await tx.cableMaster.create({ data: write3 });
-          continue;
+          written = await tx.cableMaster.create({ data: write3 });
+        } else {
+          written = await tx.cableMaster.update({
+            where: { materialNumber: cable.cableCode },
+            data: {
+              ...write3,
+              family: write3.family ?? existing.family,
+              voltage: write3.voltage ?? existing.voltage,
+              conductor: write3.conductor ?? existing.conductor,
+              conductorSize: write3.conductorSize ?? existing.conductorSize,
+              cores: write3.cores ?? existing.cores,
+              insulation: write3.insulation ?? existing.insulation,
+              screen: write3.screen ?? existing.screen,
+              armour: write3.armour ?? existing.armour,
+              sheath: write3.sheath ?? existing.sheath,
+              sheathColour: write3.sheathColour ?? existing.sheathColour,
+              coreColour: write3.coreColour ?? existing.coreColour,
+              standard: write3.standard ?? existing.standard
+            }
+          });
         }
-        await tx.cableMaster.update({
-          where: { materialNumber: cable.cableCode },
-          data: {
-            ...write3,
-            family: write3.family ?? existing.family,
-            voltage: write3.voltage ?? existing.voltage,
-            conductor: write3.conductor ?? existing.conductor,
-            conductorSize: write3.conductorSize ?? existing.conductorSize,
-            cores: write3.cores ?? existing.cores,
-            insulation: write3.insulation ?? existing.insulation,
-            screen: write3.screen ?? existing.screen,
-            armour: write3.armour ?? existing.armour,
-            sheath: write3.sheath ?? existing.sheath,
-            sheathColour: write3.sheathColour ?? existing.sheathColour,
-            coreColour: write3.coreColour ?? existing.coreColour,
-            standard: write3.standard ?? existing.standard
-          }
-        });
+        await createImportRecordLink(tx, committedBatch.id, "CableMaster", written.materialNumber, cable.cableCode, existing ? "UPDATE" : "CREATE", existing, written);
       }
     }
     if (args.kind === "raw_materials" && args.rawMaterials) {
@@ -6447,7 +6454,8 @@ async function persistImportTransaction(args) {
             isCurrent: true
           }
         }) > 0;
-        await tx.rawMaterial.upsert({
+        const existing = await tx.rawMaterial.findUnique({ where: { code: rm.rawMaterialCode } });
+        const written = await tx.rawMaterial.upsert({
           where: { code: rm.rawMaterialCode },
           create: {
             code: rm.rawMaterialCode,
@@ -6481,6 +6489,7 @@ async function persistImportTransaction(args) {
             sourceBatch: rm.sourceBatch || null
           }
         });
+        await createImportRecordLink(tx, committedBatch.id, "RawMaterial", written.code, rm.rawMaterialCode, existing ? "UPDATE" : "CREATE", existing, written);
         if (sourcePriceDraft) {
           const fromSource = rm.priceEffectiveFrom ? new Date(rm.priceEffectiveFrom) : null;
           const toSource = rm.priceEffectiveTo ? new Date(rm.priceEffectiveTo) : null;
@@ -6534,10 +6543,14 @@ async function persistImportTransaction(args) {
             uom: line.unitKm,
             bomVersion: 1,
             status: line.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
-            sourceBatch: line.sourceBatch || null
+            sourceBatch: args.batch.batchNumber
           })),
           skipDuplicates: true
         });
+        const importedBomLines = await tx.cableBomLine.findMany({ where: { sourceBatch: args.batch.batchNumber } });
+        for (const line of importedBomLines) {
+          await createImportRecordLink(tx, committedBatch.id, "CableBomLine", line.id, `${line.cableMaterialNumber}|${line.rawMaterialCode}|${line.itemCode || ""}`, "CREATE", null, line);
+        }
       }
     }
     if (args.kind === "boms" && args.duplicateObservations) {
@@ -6582,7 +6595,8 @@ async function persistImportTransaction(args) {
     }
     if (args.kind === "drums" && args.drums) {
       for (const drum of args.drums) {
-        await tx.drumMaster.upsert({
+        const existing = await tx.drumMaster.findUnique({ where: { drumCode: drum.drumCode } });
+        const written = await tx.drumMaster.upsert({
           where: { drumCode: drum.drumCode },
           create: {
             drumCode: drum.drumCode,
@@ -6621,11 +6635,9 @@ async function persistImportTransaction(args) {
             sourceBatch: drum.sourceBatch || null
           }
         });
+        await createImportRecordLink(tx, committedBatch.id, "DrumMaster", written.drumCode, drum.drumCode, existing ? "UPDATE" : "CREATE", existing, written);
       }
     }
-    await tx.importBatch.create({
-      data: importBatchData(args.batch, "COMMITTED")
-    });
   }, { timeout: txTimeoutMs });
   if ((args.kind === "cables" || args.kind === "boms") && isOfficialEnergyaCableMasterSource(args.batch.sourceFile)) {
     const { stampOfficialImportedMasterValidation: stampOfficialImportedMasterValidation2 } = await Promise.resolve().then(() => (init_governanceRepository(), governanceRepository_exports));
@@ -6731,6 +6743,80 @@ async function writeAudit(entry) {
 function jsonSafe(value) {
   if (value === void 0) return void 0;
   return JSON.parse(JSON.stringify(value));
+}
+function recordSha256(value) {
+  return import_node_crypto.default.createHash("sha256").update(JSON.stringify(value === void 0 ? null : JSON.parse(JSON.stringify(value)))).digest("hex");
+}
+async function createImportRecordLink(tx, batchId, entityType, entityId, sourceKey, operation, before, after) {
+  await tx.importRecordLink.create({
+    data: {
+      batchId,
+      entityType,
+      entityId,
+      sourceKey,
+      operation,
+      beforeJson: jsonSafe(before),
+      afterSha256: recordSha256(after)
+    }
+  });
+}
+function rollbackData(value) {
+  const parsed = value;
+  const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...data } = parsed;
+  return data;
+}
+async function rollbackImportBatch(batchNumber, actor) {
+  const prisma4 = requirePrisma4();
+  const batch = await prisma4.importBatch.findUnique({
+    where: { batchNumber },
+    include: { recordLinks: { orderBy: { createdAt: "asc" } } }
+  });
+  if (!batch || batch.status !== "COMMITTED" || batch.recordLinks.length === 0) {
+    throw new ImportRollbackError("IMPORT_ROLLBACK_UNAVAILABLE", `Import ${batchNumber} has no committed rollback record.`);
+  }
+  const result = await prisma4.$transaction(async (tx) => {
+    let restored = 0;
+    const conflicts = [];
+    for (const link of batch.recordLinks) {
+      const current = link.entityType === "CableMaster" ? await tx.cableMaster.findUnique({ where: { materialNumber: link.entityId } }) : link.entityType === "RawMaterial" ? await tx.rawMaterial.findUnique({ where: { code: link.entityId } }) : link.entityType === "DrumMaster" ? await tx.drumMaster.findUnique({ where: { drumCode: link.entityId } }) : await tx.cableBomLine.findUnique({ where: { id: link.entityId } });
+      if (!current || recordSha256(current) !== link.afterSha256) {
+        conflicts.push({ entityType: link.entityType, entityId: link.entityId, reason: "Record changed after import or no longer exists." });
+        continue;
+      }
+      if (link.operation === "CREATE") {
+        if (link.entityType === "CableMaster") await tx.cableMaster.delete({ where: { materialNumber: link.entityId } });
+        else if (link.entityType === "RawMaterial") await tx.rawMaterial.delete({ where: { code: link.entityId } });
+        else if (link.entityType === "DrumMaster") await tx.drumMaster.delete({ where: { drumCode: link.entityId } });
+        else await tx.cableBomLine.delete({ where: { id: link.entityId } });
+      } else if (link.beforeJson) {
+        const data = rollbackData(link.beforeJson);
+        if (link.entityType === "CableMaster") await tx.cableMaster.update({ where: { materialNumber: link.entityId }, data });
+        else if (link.entityType === "RawMaterial") await tx.rawMaterial.update({ where: { code: link.entityId }, data });
+        else if (link.entityType === "DrumMaster") await tx.drumMaster.update({ where: { drumCode: link.entityId }, data });
+      }
+      await tx.importRecordLink.update({ where: { id: link.id }, data: { rolledBackAt: /* @__PURE__ */ new Date() } });
+      restored += 1;
+    }
+    await tx.importBatch.update({
+      where: { id: batch.id },
+      data: {
+        status: "ROLLED_BACK",
+        rolledBackAt: /* @__PURE__ */ new Date(),
+        rollbackSummary: { restored, conflicts }
+      }
+    });
+    return { restored, conflicts };
+  });
+  await writeAudit({
+    actorId: actor.id,
+    actorName: actor.name,
+    entity: "ImportBatch",
+    entityId: batchNumber,
+    action: "IMPORT",
+    newValue: result,
+    message: `Import ${batchNumber} rollback completed`
+  });
+  return result;
 }
 async function createRawMaterial(input, actor) {
   const prisma4 = requirePrisma4();
@@ -7005,9 +7091,10 @@ async function increment5Readiness() {
     drumOptimization: "CONFIGURATION_REQUIRED"
   };
 }
-var PersistenceUnavailableError, CUSTOMER_CATALOG_SELECT, CUSTOMER_CATALOG_SCAN_CAP;
+var import_node_crypto, PersistenceUnavailableError, CUSTOMER_CATALOG_SELECT, CUSTOMER_CATALOG_SCAN_CAP, ImportRollbackError;
 var init_masterDataRepository = __esm({
   "src/server/masterDataRepository.ts"() {
+    import_node_crypto = __toESM(require("node:crypto"), 1);
     init_cableVisibility();
     init_auditLogService();
     init_customerCableCatalog();
@@ -7046,6 +7133,13 @@ var init_masterDataRepository = __esm({
       createdAt: true
     };
     CUSTOMER_CATALOG_SCAN_CAP = 2e4;
+    ImportRollbackError = class extends Error {
+      constructor(code, message) {
+        super(message);
+        this.code = code;
+        this.name = "ImportRollbackError";
+      }
+    };
   }
 });
 
@@ -7197,16 +7291,16 @@ async function verifyPassword(plain, passwordHash) {
   return false;
 }
 function hashOpaqueToken(token3) {
-  return import_node_crypto.default.createHash("sha256").update(token3).digest("hex");
+  return import_node_crypto2.default.createHash("sha256").update(token3).digest("hex");
 }
 function randomOpaqueToken() {
-  return import_node_crypto.default.randomBytes(32).toString("hex");
+  return import_node_crypto2.default.randomBytes(32).toString("hex");
 }
-var import_bcryptjs, import_node_crypto, BCRYPT_COST;
+var import_bcryptjs, import_node_crypto2, BCRYPT_COST;
 var init_passwordService = __esm({
   "src/domain/passwordService.ts"() {
     import_bcryptjs = __toESM(require("bcryptjs"), 1);
-    import_node_crypto = __toESM(require("node:crypto"), 1);
+    import_node_crypto2 = __toESM(require("node:crypto"), 1);
     BCRYPT_COST = 10;
   }
 });
@@ -7327,7 +7421,7 @@ async function seedGovernedElandCustomer() {
   });
 }
 function generateStandardTestPassword() {
-  return `Std.${import_node_crypto2.default.randomBytes(16).toString("base64url")}.9!`;
+  return `Std.${import_node_crypto3.default.randomBytes(16).toString("base64url")}.9!`;
 }
 async function persistStandardTestCredentials(password) {
   const fs4 = await import("node:fs/promises");
@@ -7507,11 +7601,11 @@ async function seedStandardTestCustomer() {
     passwordReset
   };
 }
-var import_node_crypto2, STANDARD_TEST_CUSTOMER_CODE, STANDARD_TEST_CUSTOMER_NAME, STANDARD_TEST_USERNAME, STANDARD_TEST_EMAIL, STANDARD_TEST_FULL_NAME, STANDARD_TEST_CREDENTIALS_FILE;
+var import_node_crypto3, STANDARD_TEST_CUSTOMER_CODE, STANDARD_TEST_CUSTOMER_NAME, STANDARD_TEST_USERNAME, STANDARD_TEST_EMAIL, STANDARD_TEST_FULL_NAME, STANDARD_TEST_CREDENTIALS_FILE;
 var init_customerMigration = __esm({
   "src/server/customerMigration.ts"() {
     init_db();
-    import_node_crypto2 = __toESM(require("node:crypto"), 1);
+    import_node_crypto3 = __toESM(require("node:crypto"), 1);
     STANDARD_TEST_CUSTOMER_CODE = "TEST-STANDARD-001";
     STANDARD_TEST_CUSTOMER_NAME = "Energya Standard Test Customer";
     STANDARD_TEST_USERNAME = "standard.test";
@@ -21726,7 +21820,7 @@ function toTemplateView(template) {
   };
 }
 function workflowContentHash(input) {
-  return (0, import_node_crypto6.createHash)("sha256").update(JSON.stringify(input)).digest("hex");
+  return (0, import_node_crypto7.createHash)("sha256").update(JSON.stringify(input)).digest("hex");
 }
 async function appendWorkflowEvent(tx, input) {
   await tx.workflowEvent.create({
@@ -22559,10 +22653,10 @@ async function noteVipFastTrackWorkflowBoundary(inquiry, actor) {
     message: `VIP fast track boundary recorded for ${inquiry.inquiryNumber}`
   });
 }
-var import_node_crypto6, instanceInclude;
+var import_node_crypto7, instanceInclude;
 var init_workflowRuntimeRepository = __esm({
   "src/server/workflowRuntimeRepository.ts"() {
-    import_node_crypto6 = require("node:crypto");
+    import_node_crypto7 = require("node:crypto");
     init_db();
     init_serverAudit();
     init_rbac();
@@ -44015,7 +44109,7 @@ function loginRateLimit(req, res, next) {
 
 // src/server/masterDataRoutes.ts
 var import_path = __toESM(require("path"), 1);
-var import_node_crypto4 = __toESM(require("node:crypto"), 1);
+var import_node_crypto5 = __toESM(require("node:crypto"), 1);
 
 // src/server/engineeringMappingApprovalGuard.ts
 init_domainError();
@@ -45805,7 +45899,7 @@ async function commitCableScrapImport(rows, actor) {
 
 // src/services/importWorkbookAnalysis.ts
 var XLSX6 = __toESM(require("xlsx"), 1);
-var import_node_crypto3 = __toESM(require("node:crypto"), 1);
+var import_node_crypto4 = __toESM(require("node:crypto"), 1);
 var ALIASES = {
   cables: {
     materialNumber: ["material number", "material no", "materialnumber", "cable code", "sku"],
@@ -45901,7 +45995,7 @@ function analyzeWorkbook(wb, input = {}) {
     }
   }
   return {
-    workbookSha256: import_node_crypto3.default.createHash("sha256").update(input.fingerprint || JSON.stringify(wb.SheetNames)).digest("hex"),
+    workbookSha256: import_node_crypto4.default.createHash("sha256").update(input.fingerprint || JSON.stringify(wb.SheetNames)).digest("hex"),
     sourceFile: input.sourceFile || "upload.xlsx",
     requestedKind,
     detectedKind,
@@ -47291,6 +47385,19 @@ masterDataRouter.post("/imports/:batchNumber/approve", async (req, res) => {
     res.status(status).json({ error: err instanceof Error ? err.message : "Unable to approve import.", code });
   }
 });
+masterDataRouter.post("/imports/:batchNumber/rollback", async (req, res) => {
+  const actor = await requireImportAuth(req, res);
+  if (!actor) return;
+  try {
+    const result = await rollbackImportBatch(req.params.batchNumber, actor);
+    res.json({ batchNumber: req.params.batchNumber, rolledBack: true, ...result });
+  } catch (err) {
+    if (err instanceof ImportRollbackError) {
+      return res.status(err.code === "IMPORT_ROLLBACK_UNAVAILABLE" ? 409 : 422).json({ error: err.message, code: err.code });
+    }
+    pgError(res, err);
+  }
+});
 masterDataRouter.post("/raw-materials", async (req, res) => {
   const actor = await requireBomRmAuth(req, res);
   if (!actor) return;
@@ -47408,7 +47515,7 @@ async function runImport(req, persist) {
     enforceForeignKeys: true
   });
   const fingerprintInput = typeof req.body.workbookBase64 === "string" ? req.body.workbookBase64.replace(/^data:.*?;base64,/, "").trim() : JSON.stringify(rows);
-  result.batch.workbookSha256 = import_node_crypto4.default.createHash("sha256").update(fingerprintInput || "").digest("hex");
+  result.batch.workbookSha256 = import_node_crypto5.default.createHash("sha256").update(fingerprintInput || "").digest("hex");
   if (persist) result.batch.idempotencyKey = String(req.body.idempotencyKey || `C2_IMPORT:${result.batch.workbookSha256}`);
   return { result, actor, kind };
 }
@@ -50779,7 +50886,7 @@ function createTechnicalOfficeRequestRouter(deps = { resolveActor: resolveReques
 var technicalOfficeRequestRouter = createTechnicalOfficeRequestRouter();
 
 // src/server/email/outlookBridgeRoutes.ts
-var import_node_crypto5 = __toESM(require("node:crypto"), 1);
+var import_node_crypto6 = __toESM(require("node:crypto"), 1);
 var import_express9 = require("express");
 init_emailDelivery();
 init_mailConfig();
@@ -50789,7 +50896,7 @@ function tokenMatches(supplied, expected) {
   if (!expected || typeof supplied !== "string") return false;
   const a = Buffer.from(supplied);
   const b = Buffer.from(expected);
-  return a.length === b.length && import_node_crypto5.default.timingSafeEqual(a, b);
+  return a.length === b.length && import_node_crypto6.default.timingSafeEqual(a, b);
 }
 function createOutlookBridgeRouter(deps = defaultDeps4) {
   const router = (0, import_express9.Router)();
@@ -77960,7 +78067,7 @@ init_auth();
 // src/server/fileStorage.ts
 var import_node_path3 = __toESM(require("node:path"), 1);
 var import_node_fs3 = require("node:fs");
-var import_node_crypto7 = __toESM(require("node:crypto"), 1);
+var import_node_crypto8 = __toESM(require("node:crypto"), 1);
 init_db();
 init_domainError();
 var STORAGE_ROOT = import_node_path3.default.resolve(process.env.STORAGE_ROOT || import_node_path3.default.join(process.cwd(), ".storage"));
@@ -78005,8 +78112,8 @@ async function writeStoredFile(actor, input) {
   const fileName = String(input.fileName || "upload.bin").replace(/[\\/\r\n\0]/g, "_").trim() || "upload.bin";
   const mimeType = String(input.mimeType || "application/octet-stream").split(";")[0].trim().toLowerCase();
   assertMagicBytes(mimeType, input.content);
-  const sha256 = import_node_crypto7.default.createHash("sha256").update(input.content).digest("hex");
-  const storageKey = `${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}/${import_node_crypto7.default.randomUUID()}-${fileName}`;
+  const sha256 = import_node_crypto8.default.createHash("sha256").update(input.content).digest("hex");
+  const storageKey = `${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}/${import_node_crypto8.default.randomUUID()}-${fileName}`;
   const target = safeStoragePath(storageKey);
   await import_node_fs3.promises.mkdir(import_node_path3.default.dirname(target), { recursive: true });
   await import_node_fs3.promises.writeFile(target, input.content, { flag: "wx" });

@@ -838,7 +838,7 @@ export interface ImportBatchRecord {
   warningCount: number;
   skippedCount?: number;
   duplicateCount?: number;
-  status: 'COMMITTED' | 'REJECTED' | 'PARTIAL' | 'PREVIEWED';
+  status: 'COMMITTED' | 'ROLLED_BACK' | 'REJECTED' | 'PARTIAL' | 'PREVIEWED';
   workbookSha256?: string;
   idempotencyKey?: string;
   jobId?: string;

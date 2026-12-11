@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import crypto from 'node:crypto';
 import { cableVisibilityWhere } from '../domain/cableVisibility';
 import { appendAudit } from '../platform/audit/auditLogService';
 import {
@@ -1197,32 +1198,37 @@ export async function persistImportTransaction(args: {
   // Remote Postgres (Render) needs long interactive tx windows; BOM upserts ~4.8k rows.
   const txTimeoutMs = args.kind === 'boms' ? 900_000 : 180_000;
   await prisma.$transaction(async (tx) => {
+    const committedBatch = await tx.importBatch.create({
+      data: importBatchData(args.batch, 'COMMITTED'),
+    });
     if (args.kind === 'cables' && args.cables) {
       for (const cable of args.cables) {
         const write = cableWriteData(cable);
         const existing = await tx.cableMaster.findUnique({ where: { materialNumber: cable.cableCode } });
+        let written;
         if (!existing) {
-          await tx.cableMaster.create({ data: write });
-          continue;
+          written = await tx.cableMaster.create({ data: write });
+        } else {
+          written = await tx.cableMaster.update({
+            where: { materialNumber: cable.cableCode },
+            data: {
+              ...write,
+              family: write.family ?? existing.family,
+              voltage: write.voltage ?? existing.voltage,
+              conductor: write.conductor ?? existing.conductor,
+              conductorSize: write.conductorSize ?? existing.conductorSize,
+              cores: write.cores ?? existing.cores,
+              insulation: write.insulation ?? existing.insulation,
+              screen: write.screen ?? existing.screen,
+              armour: write.armour ?? existing.armour,
+              sheath: write.sheath ?? existing.sheath,
+              sheathColour: write.sheathColour ?? existing.sheathColour,
+              coreColour: write.coreColour ?? existing.coreColour,
+              standard: write.standard ?? existing.standard,
+            },
+          });
         }
-        await tx.cableMaster.update({
-          where: { materialNumber: cable.cableCode },
-          data: {
-            ...write,
-            family: write.family ?? existing.family,
-            voltage: write.voltage ?? existing.voltage,
-            conductor: write.conductor ?? existing.conductor,
-            conductorSize: write.conductorSize ?? existing.conductorSize,
-            cores: write.cores ?? existing.cores,
-            insulation: write.insulation ?? existing.insulation,
-            screen: write.screen ?? existing.screen,
-            armour: write.armour ?? existing.armour,
-            sheath: write.sheath ?? existing.sheath,
-            sheathColour: write.sheathColour ?? existing.sheathColour,
-            coreColour: write.coreColour ?? existing.coreColour,
-            standard: write.standard ?? existing.standard,
-          },
-        });
+        await createImportRecordLink(tx, committedBatch.id, 'CableMaster', written.materialNumber, cable.cableCode, existing ? 'UPDATE' : 'CREATE', existing, written);
       }
     }
     if (args.kind === 'raw_materials' && args.rawMaterials) {
@@ -1237,7 +1243,8 @@ export async function persistImportTransaction(args: {
               isCurrent: true,
             },
           })) > 0;
-        await tx.rawMaterial.upsert({
+        const existing = await tx.rawMaterial.findUnique({ where: { code: rm.rawMaterialCode } });
+        const written = await tx.rawMaterial.upsert({
           where: { code: rm.rawMaterialCode },
           create: {
             code: rm.rawMaterialCode,
@@ -1273,6 +1280,7 @@ export async function persistImportTransaction(args: {
             sourceBatch: rm.sourceBatch || null,
           },
         });
+        await createImportRecordLink(tx, committedBatch.id, 'RawMaterial', written.code, rm.rawMaterialCode, existing ? 'UPDATE' : 'CREATE', existing, written);
         if (sourcePriceDraft) {
           const fromSource = rm.priceEffectiveFrom ? new Date(rm.priceEffectiveFrom) : null;
           const toSource = rm.priceEffectiveTo ? new Date(rm.priceEffectiveTo) : null;
@@ -1326,10 +1334,14 @@ export async function persistImportTransaction(args: {
             uom: line.unitKm,
             bomVersion: 1,
             status: line.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
-            sourceBatch: line.sourceBatch || null,
+            sourceBatch: args.batch.batchNumber,
           })),
           skipDuplicates: true,
         });
+      const importedBomLines = await tx.cableBomLine.findMany({ where: { sourceBatch: args.batch.batchNumber } });
+      for (const line of importedBomLines) {
+        await createImportRecordLink(tx, committedBatch.id, 'CableBomLine', line.id, `${line.cableMaterialNumber}|${line.rawMaterialCode}|${line.itemCode || ''}`, 'CREATE', null, line);
+      }
       }
     }
     if (args.kind === 'boms' && args.duplicateObservations) {
@@ -1374,7 +1386,8 @@ export async function persistImportTransaction(args: {
     }
     if (args.kind === 'drums' && args.drums) {
       for (const drum of args.drums) {
-        await tx.drumMaster.upsert({
+        const existing = await tx.drumMaster.findUnique({ where: { drumCode: drum.drumCode } });
+        const written = await tx.drumMaster.upsert({
           where: { drumCode: drum.drumCode },
           create: {
             drumCode: drum.drumCode,
@@ -1413,12 +1426,9 @@ export async function persistImportTransaction(args: {
             sourceBatch: drum.sourceBatch || null,
           },
         });
+        await createImportRecordLink(tx, committedBatch.id, 'DrumMaster', written.drumCode, drum.drumCode, existing ? 'UPDATE' : 'CREATE', existing, written);
       }
     }
-
-    await tx.importBatch.create({
-      data: importBatchData(args.batch, 'COMMITTED'),
-    });
   }, { timeout: txTimeoutMs });
 
   if (
@@ -1465,7 +1475,7 @@ export async function persistImportBatchOnly(batch: ImportBatchRecord, status: '
   await prisma.importBatch.create({ data: importBatchData(batch, status) });
 }
 
-function importBatchData(batch: ImportBatchRecord, status: 'PREVIEWED' | 'COMMITTED' | 'REJECTED') {
+function importBatchData(batch: ImportBatchRecord, status: 'PREVIEWED' | 'COMMITTED' | 'ROLLED_BACK' | 'REJECTED') {
   return {
     batchNumber: batch.batchNumber,
     sourceFile: batch.sourceFile,
@@ -1553,6 +1563,107 @@ async function writeAudit(entry: {
 function jsonSafe(value: unknown): Prisma.InputJsonValue | undefined {
   if (value === undefined) return undefined;
   return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+}
+
+function recordSha256(value: unknown): string {
+  return crypto.createHash('sha256').update(JSON.stringify(value === undefined ? null : JSON.parse(JSON.stringify(value)))).digest('hex');
+}
+
+async function createImportRecordLink(
+  tx: any,
+  batchId: string,
+  entityType: string,
+  entityId: string,
+  sourceKey: string,
+  operation: 'CREATE' | 'UPDATE',
+  before: unknown,
+  after: unknown,
+) {
+  await tx.importRecordLink.create({
+    data: {
+      batchId,
+      entityType,
+      entityId,
+      sourceKey,
+      operation,
+      beforeJson: jsonSafe(before),
+      afterSha256: recordSha256(after),
+    },
+  });
+}
+
+export class ImportRollbackError extends Error {
+  constructor(public readonly code: 'IMPORT_ROLLBACK_UNAVAILABLE' | 'IMPORT_ROLLBACK_CONFLICT', message: string) {
+    super(message);
+    this.name = 'ImportRollbackError';
+  }
+}
+
+function rollbackData(value: Prisma.JsonValue): Record<string, unknown> {
+  const parsed = value as Record<string, unknown>;
+  const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...data } = parsed;
+  return data;
+}
+
+export async function rollbackImportBatch(batchNumber: string, actor: { id?: string; name?: string }) {
+  const prisma = requirePrisma();
+  const batch = await prisma.importBatch.findUnique({
+    where: { batchNumber },
+    include: { recordLinks: { orderBy: { createdAt: 'asc' } } },
+  });
+  if (!batch || batch.status !== 'COMMITTED' || batch.recordLinks.length === 0) {
+    throw new ImportRollbackError('IMPORT_ROLLBACK_UNAVAILABLE', `Import ${batchNumber} has no committed rollback record.`);
+  }
+
+  const result = await prisma.$transaction(async (tx) => {
+    let restored = 0;
+    const conflicts: Array<{ entityType: string; entityId: string; reason: string }> = [];
+    for (const link of batch.recordLinks) {
+      const current = link.entityType === 'CableMaster'
+        ? await tx.cableMaster.findUnique({ where: { materialNumber: link.entityId } })
+        : link.entityType === 'RawMaterial'
+          ? await tx.rawMaterial.findUnique({ where: { code: link.entityId } })
+          : link.entityType === 'DrumMaster'
+            ? await tx.drumMaster.findUnique({ where: { drumCode: link.entityId } })
+            : await tx.cableBomLine.findUnique({ where: { id: link.entityId } });
+      if (!current || recordSha256(current) !== link.afterSha256) {
+        conflicts.push({ entityType: link.entityType, entityId: link.entityId, reason: 'Record changed after import or no longer exists.' });
+        continue;
+      }
+      if (link.operation === 'CREATE') {
+        if (link.entityType === 'CableMaster') await tx.cableMaster.delete({ where: { materialNumber: link.entityId } });
+        else if (link.entityType === 'RawMaterial') await tx.rawMaterial.delete({ where: { code: link.entityId } });
+        else if (link.entityType === 'DrumMaster') await tx.drumMaster.delete({ where: { drumCode: link.entityId } });
+        else await tx.cableBomLine.delete({ where: { id: link.entityId } });
+      } else if (link.beforeJson) {
+        const data = rollbackData(link.beforeJson);
+        if (link.entityType === 'CableMaster') await tx.cableMaster.update({ where: { materialNumber: link.entityId }, data: data as any });
+        else if (link.entityType === 'RawMaterial') await tx.rawMaterial.update({ where: { code: link.entityId }, data: data as any });
+        else if (link.entityType === 'DrumMaster') await tx.drumMaster.update({ where: { drumCode: link.entityId }, data: data as any });
+      }
+      await tx.importRecordLink.update({ where: { id: link.id }, data: { rolledBackAt: new Date() } });
+      restored += 1;
+    }
+    await tx.importBatch.update({
+      where: { id: batch.id },
+      data: {
+        status: 'ROLLED_BACK',
+        rolledBackAt: new Date(),
+        rollbackSummary: { restored, conflicts },
+      },
+    });
+    return { restored, conflicts };
+  });
+  await writeAudit({
+    actorId: actor.id,
+    actorName: actor.name,
+    entity: 'ImportBatch',
+    entityId: batchNumber,
+    action: 'IMPORT',
+    newValue: result,
+    message: `Import ${batchNumber} rollback completed`,
+  });
+  return result;
 }
 
 export async function createRawMaterial(
