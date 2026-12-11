@@ -9,6 +9,7 @@ import {
   assertCanViewCustomerQuotation,
 } from './rbac';
 import { assertCustomerBusinessScope, auditAmbiguousCustomerScope } from './customerScope';
+import { assertCustomerPortalPermission } from './customerPortalPermissions';
 import {
   addV2InquiryLine,
   createV2Inquiry,
@@ -177,6 +178,7 @@ v2InquiryConfigurationRouter.get('/', async (req, res) => {
   const actor = await requireV2InquiryAuth(req, res);
   if (!actor) return;
   try {
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:INQUIRY:VIEW');
     const result = await listV2Inquiries(actor, {
       page: req.query.page ? Number(req.query.page) : undefined,
       pageSize: req.query.pageSize ? Number(req.query.pageSize) : undefined,
@@ -192,6 +194,7 @@ v2InquiryConfigurationRouter.get('/:id', async (req, res) => {
   const actor = await requireV2InquiryAuth(req, res);
   if (!actor) return;
   try {
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:INQUIRY:VIEW');
     const inquiry = await getV2Inquiry(req.params.id, actor);
     res.json({ inquiry });
   } catch (err) {
@@ -606,6 +609,7 @@ v2InquiryConfigurationRouter.get('/:id/quotation', async (req, res) => {
   const actor = await requireV2InquiryAuth(req, res);
   if (!actor) return;
   try {
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:QUOTATION:VIEW');
     assertCanViewCustomerQuotation(actor);
     const quotation = await getV2CurrentQuotation(req.params.id, actor);
     if (actor.userType === 'customer') {

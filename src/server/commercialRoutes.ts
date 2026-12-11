@@ -70,6 +70,7 @@ import {
   projectQuotationListForActor,
 } from './commercialProjection';
 import { resolveCustomerScope, assertCustomerBusinessScope, auditAmbiguousCustomerScope } from './customerScope';
+import { assertCustomerPortalPermission } from './customerPortalPermissions';
 import {
   deleteInquiryLineAttachment,
   getInquiryLineAttachmentContent,
@@ -204,6 +205,7 @@ inquiriesRouter.get('/', async (req, res) => {
   if (!actor) return;
 
   try {
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:INQUIRY:VIEW');
     const query = parseListQuery(req);
     const bucket = parseBucketParam(req.query.bucket, isInquiryKpiBucket);
     if (bucket === null) {
@@ -1031,6 +1033,7 @@ quotationsRouter.get('/', async (req, res) => {
   const actor = await requireQuotationListActor(req, res);
   if (!actor) return;
   try {
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:QUOTATION:VIEW');
     const bucket = parseBucketParam(req.query.bucket, isQuotationKpiBucket);
     if (bucket === null) {
       return res.status(400).json({ error: 'Unknown quotation status bucket.', code: 'VALIDATION_FAILED' });
@@ -1047,6 +1050,7 @@ quotationsRouter.get('/kpis', async (req, res) => {
   const actor = await requireQuotationListActor(req, res);
   if (!actor) return;
   try {
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:QUOTATION:VIEW');
     res.json(getQuotationKpis(await loadScopedQuotations(actor, req), new Date()));
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -1069,6 +1073,7 @@ quotationsRouter.get('/:id', async (req, res) => {
   }
 
   try {
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:QUOTATION:VIEW');
     const versionRaw = req.query.versionNo;
     const parsedVersion = typeof versionRaw === 'string' && versionRaw.trim() !== '' ? Number(versionRaw) : undefined;
     const quotation = await getQuotationById(
