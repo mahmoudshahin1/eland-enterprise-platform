@@ -52,7 +52,7 @@ async function enqueueWorkflowEmails(addresses: string[], subject: string, body:
   }
 }
 
-export async function notifyStandardWorkflowEvent(input: {
+export interface StandardWorkflowNotificationInput {
   eventCode: string;
   title: string;
   message: string;
@@ -61,7 +61,9 @@ export async function notifyStandardWorkflowEvent(input: {
   customerMasterId?: string | null;
   notifyCustomer?: boolean;
   notifyRole?: string;
-}) {
+}
+
+export async function notifyStandardWorkflowEvent(input: StandardWorkflowNotificationInput) {
   try {
     if (input.notifyRole) {
       await createUserNotification({

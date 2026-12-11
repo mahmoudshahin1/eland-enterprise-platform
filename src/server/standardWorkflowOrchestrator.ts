@@ -27,7 +27,7 @@ import {
   type StandardLineEvidence,
 } from '../domain/standardWorkflowReadiness';
 import type { StandardContainerStudyWorkflowEvidence } from '../domain/standardContainerStudyWorkflowReadiness';
-import { notifyStandardWorkflowEvent } from './standardWorkflowNotifications';
+import { notifyEvent } from './notifications/notifyEvent';
 import { WORKFLOW_ENTITY_COMMERCIAL_INQUIRY } from '../domain/workflowRuntimeService';
 import { stampSalesReceived } from './salesReceivedStamp';
 
@@ -249,14 +249,16 @@ export async function runStandardWorkflowAfterSubmit(
   });
 
   if (!readiness.engineering.allApproved) {
-    await notifyStandardWorkflowEvent({
+    await notifyEvent({
       eventCode: 'STANDARD_TO_REQUIRED',
+      standard: {
       title: `Technical Office required: ${inquiry.inquiryNumber}`,
       message: readiness.blockingReasons.join('; ') || 'Engineering exception — TO queue.',
       inquiryId: inquiry.id,
       inquiryNumber: inquiry.inquiryNumber,
       customerMasterId: inquiry.customerMasterId,
       notifyRole: 'TECHNICAL_OFFICE_ENGINEER',
+      },
     });
     emitDomainEvent({
       type: 'STANDARD_TO_REQUIRED',
@@ -462,14 +464,16 @@ export async function runStandardWorkflowAfterSubmit(
       payload: { quotationNumber: priced.quotationNumber, created },
     });
 
-    await notifyStandardWorkflowEvent({
+    await notifyEvent({
       eventCode: 'STANDARD_QUOTATION_DRAFT_CREATED',
+      standard: {
       title: `Quotation draft ${priced.quotationNumber}`,
       message: `STANDARD_WORKFLOW reached internal review for ${inquiry.inquiryNumber}.`,
       inquiryId: inquiry.id,
       inquiryNumber: inquiry.inquiryNumber,
       customerMasterId: inquiry.customerMasterId,
       notifyRole: 'SALES_MANAGER',
+      },
     });
 
     await appendServerAudit({

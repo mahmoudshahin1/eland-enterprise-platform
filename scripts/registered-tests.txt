@@ -247,6 +247,7 @@ src/domain/inquiryAutoDrumSchedule.test.ts
 src/components/inquiry-quotation/inlineDrumOptimize.test.ts
 src/domain/workflowNotificationPlan.test.ts
 src/server/workflowNotificationService.test.ts
+src/server/notifications/notifyEvent.test.ts
 src/server/flowASendToSales.test.ts
 src/domain/customCableDomain.test.ts
 src/server/customCableFlow.test.ts

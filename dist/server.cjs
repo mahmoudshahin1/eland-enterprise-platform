@@ -30471,6 +30471,81 @@ var init_standardWorkflowReadiness = __esm({
   }
 });
 
+// src/platform/notificationCatalog.ts
+var MINIMUM_NOTIFICATION_EVENTS, WORKFLOW_HANDOFF_NOTIFICATION_EVENTS;
+var init_notificationCatalog = __esm({
+  "src/platform/notificationCatalog.ts"() {
+    MINIMUM_NOTIFICATION_EVENTS = [
+      {
+        code: "INQUIRY_SUBMITTED",
+        checklist: "new inquiry",
+        description: "Fired when a commercial inquiry is submitted."
+      },
+      {
+        code: "STANDARD_QUOTATION_ISSUED",
+        checklist: "important change / issued offer",
+        description: "Fired when a quotation is issued to the customer."
+      },
+      {
+        code: "STANDARD_QUOTATION_RETURNED",
+        checklist: "approval / rejection",
+        description: "Fired when a quotation is returned or commercially rejected."
+      },
+      {
+        code: "STANDARD_TO_REQUIRED",
+        checklist: "readiness",
+        description: "Fired when Technical Office work is required for STANDARD workflow."
+      },
+      {
+        code: "AGREEMENT_RELEASED",
+        checklist: "released order",
+        description: "Fired when a sales-agreement release creates a confirmed sales order."
+      },
+      {
+        code: "WORKFLOW_EMERGENCY_PUBLICATION",
+        checklist: "security / audit",
+        description: "Fired when a workflow template is published through the emergency path and retrospective approval is required."
+      }
+    ];
+    WORKFLOW_HANDOFF_NOTIFICATION_EVENTS = [
+      { code: "CUSTOMER_TO_SALES", checklist: "handoff", description: "Customer sent an inquiry to Sales." },
+      { code: "CUSTOMER_ACCEPTED_TO_SALES", checklist: "handoff", description: "Customer accepted a quotation; Sales can create the Sales Order." },
+      { code: "SALES_ORDER_CREATED", checklist: "handoff", description: "Sales created and confirmed the Sales Order; the customer is told." },
+      { code: "SALES_ORDER_DOCUMENT_APPROVED", checklist: "handoff", description: "Sales approved the Sales Order document; the customer receives the PDF by e-mail." },
+      { code: "CUSTOMER_TO_TO", checklist: "handoff", description: "Customer requested a custom cable; Technical Office review required." },
+      { code: "TO_TO_COSTING", checklist: "handoff", description: "Technical Office manager approved a custom cable; Costing required." },
+      { code: "COSTING_TO_SALES", checklist: "handoff", description: "Costing completed a custom cable; Sales can update the offer." },
+      { code: "SALES_TO_CUSTOMER", checklist: "handoff", description: "Sales released the cable and updated offer to the customer." },
+      { code: "TO_REJECTED", checklist: "approval / rejection", description: "Technical Office could not accept a custom cable request." },
+      { code: "COSTING_RETURNED_TO_TO", checklist: "handoff", description: "Costing returned a custom cable to the Technical Office." }
+    ];
+  }
+});
+
+// src/server/notifications/notifyEvent.ts
+function isDeclarativeWorkflowEvent(eventCode) {
+  return DECLARATIVE_WORKFLOW_EVENTS.has(eventCode);
+}
+async function notifyEvent(input) {
+  if ("workflowContext" in input || isDeclarativeWorkflowEvent(input.eventCode)) {
+    if (!("workflowContext" in input)) throw new Error(`Declarative notification ${input.eventCode} requires workflowContext.`);
+    return notifyWorkflowTransition(input.eventCode, input.workflowContext);
+  }
+  return notifyStandardWorkflowEvent({ eventCode: input.eventCode, ...input.standard });
+}
+var DECLARATIVE_WORKFLOW_EVENTS;
+var init_notifyEvent = __esm({
+  "src/server/notifications/notifyEvent.ts"() {
+    init_notificationCatalog();
+    init_workflowNotificationService();
+    init_standardWorkflowNotifications();
+    DECLARATIVE_WORKFLOW_EVENTS = /* @__PURE__ */ new Set([
+      ...WORKFLOW_HANDOFF_NOTIFICATION_EVENTS.map((event) => event.code),
+      "WORKFLOW_EMERGENCY_PUBLICATION"
+    ]);
+  }
+});
+
 // src/server/salesReceivedStamp.ts
 async function stampSalesReceived(inquiryId) {
   if (!inquiryId) return;
@@ -30659,14 +30734,16 @@ async function runStandardWorkflowAfterSubmit(inquiryId, actor) {
     payload: { toRequired: readiness.engineering.toRequired }
   });
   if (!readiness.engineering.allApproved) {
-    await notifyStandardWorkflowEvent({
+    await notifyEvent({
       eventCode: "STANDARD_TO_REQUIRED",
-      title: `Technical Office required: ${inquiry.inquiryNumber}`,
-      message: readiness.blockingReasons.join("; ") || "Engineering exception \u2014 TO queue.",
-      inquiryId: inquiry.id,
-      inquiryNumber: inquiry.inquiryNumber,
-      customerMasterId: inquiry.customerMasterId,
-      notifyRole: "TECHNICAL_OFFICE_ENGINEER"
+      standard: {
+        title: `Technical Office required: ${inquiry.inquiryNumber}`,
+        message: readiness.blockingReasons.join("; ") || "Engineering exception \u2014 TO queue.",
+        inquiryId: inquiry.id,
+        inquiryNumber: inquiry.inquiryNumber,
+        customerMasterId: inquiry.customerMasterId,
+        notifyRole: "TECHNICAL_OFFICE_ENGINEER"
+      }
     });
     emitDomainEvent({
       type: "STANDARD_TO_REQUIRED",
@@ -30859,14 +30936,16 @@ async function runStandardWorkflowAfterSubmit(inquiryId, actor) {
       actorId: actor.id,
       payload: { quotationNumber: priced.quotationNumber, created }
     });
-    await notifyStandardWorkflowEvent({
+    await notifyEvent({
       eventCode: "STANDARD_QUOTATION_DRAFT_CREATED",
-      title: `Quotation draft ${priced.quotationNumber}`,
-      message: `STANDARD_WORKFLOW reached internal review for ${inquiry.inquiryNumber}.`,
-      inquiryId: inquiry.id,
-      inquiryNumber: inquiry.inquiryNumber,
-      customerMasterId: inquiry.customerMasterId,
-      notifyRole: "SALES_MANAGER"
+      standard: {
+        title: `Quotation draft ${priced.quotationNumber}`,
+        message: `STANDARD_WORKFLOW reached internal review for ${inquiry.inquiryNumber}.`,
+        inquiryId: inquiry.id,
+        inquiryNumber: inquiry.inquiryNumber,
+        customerMasterId: inquiry.customerMasterId,
+        notifyRole: "SALES_MANAGER"
+      }
     });
     await appendServerAudit({
       actorId: actor.id,
@@ -30964,7 +31043,7 @@ var init_standardWorkflowOrchestrator = __esm({
     init_v2InquiryWorkflow();
     init_domainEventBus();
     init_standardWorkflowReadiness();
-    init_standardWorkflowNotifications();
+    init_notifyEvent();
     init_workflowRuntimeService();
     init_salesReceivedStamp();
   }
@@ -70318,49 +70397,7 @@ init_auth();
 init_userNotificationService();
 init_emailOutboxService();
 init_domainError();
-
-// src/platform/notificationCatalog.ts
-var MINIMUM_NOTIFICATION_EVENTS = [
-  {
-    code: "INQUIRY_SUBMITTED",
-    checklist: "new inquiry",
-    description: "Fired when a commercial inquiry is submitted."
-  },
-  {
-    code: "STANDARD_QUOTATION_ISSUED",
-    checklist: "important change / issued offer",
-    description: "Fired when a quotation is issued to the customer."
-  },
-  {
-    code: "STANDARD_QUOTATION_RETURNED",
-    checklist: "approval / rejection",
-    description: "Fired when a quotation is returned or commercially rejected."
-  },
-  {
-    code: "STANDARD_TO_REQUIRED",
-    checklist: "readiness",
-    description: "Fired when Technical Office work is required for STANDARD workflow."
-  },
-  {
-    code: "AGREEMENT_RELEASED",
-    checklist: "released order",
-    description: "Fired when a sales-agreement release creates a confirmed sales order."
-  }
-];
-var WORKFLOW_HANDOFF_NOTIFICATION_EVENTS = [
-  { code: "CUSTOMER_TO_SALES", checklist: "handoff", description: "Customer sent an inquiry to Sales." },
-  { code: "CUSTOMER_ACCEPTED_TO_SALES", checklist: "handoff", description: "Customer accepted a quotation; Sales can create the Sales Order." },
-  { code: "SALES_ORDER_CREATED", checklist: "handoff", description: "Sales created and confirmed the Sales Order; the customer is told." },
-  { code: "SALES_ORDER_DOCUMENT_APPROVED", checklist: "handoff", description: "Sales approved the Sales Order document; the customer receives the PDF by e-mail." },
-  { code: "CUSTOMER_TO_TO", checklist: "handoff", description: "Customer requested a custom cable; Technical Office review required." },
-  { code: "TO_TO_COSTING", checklist: "handoff", description: "Technical Office manager approved a custom cable; Costing required." },
-  { code: "COSTING_TO_SALES", checklist: "handoff", description: "Costing completed a custom cable; Sales can update the offer." },
-  { code: "SALES_TO_CUSTOMER", checklist: "handoff", description: "Sales released the cable and updated offer to the customer." },
-  { code: "TO_REJECTED", checklist: "approval / rejection", description: "Technical Office could not accept a custom cable request." },
-  { code: "COSTING_RETURNED_TO_TO", checklist: "handoff", description: "Costing returned a custom cable to the Technical Office." }
-];
-
-// src/server/notificationRoutes.ts
+init_notificationCatalog();
 var notificationRouter = (0, import_express26.Router)();
 async function actorFromRequest7(req) {
   return resolveRequestActor(req.headers.authorization);
