@@ -6,6 +6,7 @@ import { listCustomerDeliveryCombinations, listDestinationPorts } from './shippi
 import { assertCustomerPortalPermission, assertCustomerPortalPermissionCode } from './customerPortalPermissions';
 import { hashPassword } from '../domain/passwordService';
 import { appendServerAudit } from './serverAudit';
+import { customerShippingIsRestricted } from './customerShippingPolicy';
 
 export const customerPortalRouter = Router();
 
@@ -324,7 +325,7 @@ customerPortalRouter.get('/destination-ports', async (req, res) => {
     const policies = prisma && scope.length
       ? await prisma.customer.findMany({ where: { id: { in: scope }, status: 'ACTIVE' }, select: { shippingPolicy: true } })
       : [];
-    const restricted = policies.length > 0 && policies.every((customer) => customer.shippingPolicy === 'RESTRICTED');
+    const restricted = customerShippingIsRestricted(policies);
     if (restricted) {
       const combinations = (await Promise.all(scope.map((customerId) => listCustomerDeliveryCombinations(customerId)))).flat();
       const unique = new Map(combinations.map((row) => [row.destinationPortCode, { code: row.destinationPortCode, name: row.destinationPortName, countryCode: row.countryCode }]));
