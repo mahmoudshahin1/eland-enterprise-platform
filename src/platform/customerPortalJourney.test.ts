@@ -10,6 +10,7 @@ import { commercialCommitmentsRouter } from '../server/commercialCommitmentRoute
 import { seedDevelopmentUsers } from '../server/identityService';
 import { hashPassword } from '../domain/passwordService';
 import { SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
+import { DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES } from '../server/customerPortalPermissions';
 
 dotenv.config();
 
@@ -71,6 +72,17 @@ describe('Task 05G — customer portal journey', () => {
         { customerId: custA.id, userAccountId: userA.id, status: 'ACTIVE' },
         { customerId: custB.id, userAccountId: userB.id, status: 'ACTIVE' },
       ],
+    });
+    const portalLinks = await prisma.customerUser.findMany({
+      where: { userAccountId: { in: [userA.id, userB.id] } },
+      select: { id: true },
+    });
+    await prisma.customerUserPermission.createMany({
+      data: portalLinks.flatMap((link) => DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES.map((permissionCode) => ({
+        customerUserId: link.id,
+        permissionCode,
+        createdBy: 'customer-portal-journey-test',
+      }))),
     });
     await prisma.userRole.createMany({
       data: [

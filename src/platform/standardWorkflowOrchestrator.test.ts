@@ -14,6 +14,7 @@ import { hashPassword } from '../domain/passwordService';
 import { enqueueEmail, retryFailedEmail } from '../server/emailOutboxService';
 import { createUserNotification, listUserNotifications } from '../server/userNotificationService';
 import { evaluateStandardEngineering } from '../domain/standardWorkflowReadiness';
+import { DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES } from '../server/customerPortalPermissions';
 
 dotenv.config();
 
@@ -107,6 +108,17 @@ describe('STANDARD_WORKFLOW quotation V2', () => {
         { customerId: stdCustomer.id, userAccountId: stdUser.id, status: 'ACTIVE' },
         { customerId: otherCustomer.id, userAccountId: otherUser.id, status: 'ACTIVE' },
       ],
+    });
+    const portalLinks = await prisma.customerUser.findMany({
+      where: { userAccountId: { in: [stdUser.id, otherUser.id] } },
+      select: { id: true },
+    });
+    await prisma.customerUserPermission.createMany({
+      data: portalLinks.flatMap((link) => DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES.map((permissionCode) => ({
+        customerUserId: link.id,
+        permissionCode,
+        createdBy: 'standard-workflow-orchestrator-test',
+      }))),
     });
     await prisma.userRole.createMany({
       data: [

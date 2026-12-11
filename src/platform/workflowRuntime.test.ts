@@ -75,8 +75,19 @@ describe('Task 05I-B — workflow runtime foundation', () => {
     assert.ok(customerRole);
     await prisma.userRole.create({ data: { userId: customerUser.id, roleId: customerRole.id } });
 
-    const admin = await prisma.userAccount.findFirst({ where: { email: 'admin@energya.com' } });
-    assert.ok(admin);
+    // Keep the workflow fixture independent from the shared development admin
+    // password. The seed intentionally does not reset existing credentials.
+    const admin = await prisma.userAccount.create({
+      data: {
+        username: `wf-admin-${suffix}`,
+        email: `wf-admin-${suffix}@test.local`,
+        fullName: 'Workflow Runtime Admin',
+        userType: 'internal',
+        passwordHash: await hashPassword('Admin@2026!'),
+        status: 'ACTIVE',
+      },
+    });
+    await prisma.userRole.create({ data: { userId: admin.id, roleId: role.id } });
 
     const app = express();
     app.use(express.json());
@@ -90,7 +101,7 @@ describe('Task 05I-B — workflow runtime foundation', () => {
     const loginAdmin = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'admin@energya.com', password: 'Admin@2026!' }),
+      body: JSON.stringify({ email: admin.email, password: 'Admin@2026!' }),
     });
     const loginCust = await json(base, '/api/auth/login', {
       method: 'POST',
@@ -104,6 +115,14 @@ describe('Task 05I-B — workflow runtime foundation', () => {
   });
 
   after(async () => {
+    const prisma = getPrisma();
+    if (prisma) {
+      const admin = await prisma.userAccount.findUnique({ where: { email: `wf-admin-${suffix}@test.local` }, select: { id: true } });
+      if (admin) {
+        await prisma.userRole.deleteMany({ where: { userId: admin.id } });
+        await prisma.userAccount.delete({ where: { id: admin.id } });
+      }
+    }
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
