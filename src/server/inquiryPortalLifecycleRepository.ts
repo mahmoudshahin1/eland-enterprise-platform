@@ -9,7 +9,7 @@ import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
 import { assertCanAccessInquiryOwnership } from './rbac';
-import { allocateNextNumber, allocateVipInquiryNumber } from './numberSequenceService';
+import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
 import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
 import {
   commercialMetadataForCopy,
@@ -310,18 +310,18 @@ export async function copyInquiryAsNew(inquiryId: string, actor: RequestActor) {
   const current = await loadInquiry(inquiryId);
   assertCanAccessInquiryOwnership(actor, current.customerId, current.customerMasterId);
   const prisma = requirePrisma();
-  // "Copy as new" is a new inquiry: VIP gets the monthly INQ-YY-MM-000001 number, Standard is unchanged.
-  const inquiryNumber = canCalculateInquiry(current)
-    ? await allocateVipInquiryNumber(actor)
-    : await allocatePortalInquiryNumber(actor);
+  // "Copy as new" is a new inquiry and uses the canonical yearly sequence.
   const metadata = withPortalLifecycle(commercialMetadataForCopy(current.commercialMetadata), 'OPEN', {
-    displayInquiryNumber: inquiryNumber,
+    displayInquiryNumber: '',
     copiedFromInquiryId: current.id,
     copiedFromInquiryNumber: displayInquiryNumber(current),
     copiedFromVersion: current.versionNo || 1,
   });
-  const created = await prisma.commercialInquiry.create({
-    data: {
+  const created = await prisma.$transaction(async (tx) => {
+    const inquiryNumber = (await allocateNextNumberTx(tx, 'INQ_COMMERCIAL', new Date())).value;
+    metadata.displayInquiryNumber = inquiryNumber;
+    return tx.commercialInquiry.create({
+      data: {
       inquiryNumber,
       customerId: current.customerId,
       customerMasterId: current.customerMasterId,
@@ -346,8 +346,9 @@ export async function copyInquiryAsNew(inquiryId: string, actor: RequestActor) {
       createdBy: actor.name || actor.email || 'user',
       modifiedBy: actor.name || actor.email || 'user',
       lines: { create: lineCreates(current.lines, { clearCosting: true }) },
-    },
-    include: inquiryInclude(),
+      },
+      include: inquiryInclude(),
+    });
   });
   await appendServerAudit({
     actorId: actor.id,

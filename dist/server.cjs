@@ -16056,9 +16056,6 @@ function sequencePeriodKey(resetPolicy, now, timeZone = "Africa/Cairo") {
   if (normalized2 === "YEARLY") return parts.year;
   return "ALL";
 }
-async function allocateVipInquiryNumber(actor, now = /* @__PURE__ */ new Date()) {
-  return (await allocateNextNumber("INQ_COMMERCIAL", actor, now)).value;
-}
 var COSTING_WRAPPED_PREFIXES, SEQUENCE_COLLISION_STEP_CAP;
 var init_numberSequenceService = __esm({
   "src/server/numberSequenceService.ts"() {
@@ -20624,41 +20621,44 @@ async function copyInquiryAsNew(inquiryId, actor) {
   const current = await loadInquiry(inquiryId);
   assertCanAccessInquiryOwnership(actor, current.customerId, current.customerMasterId);
   const prisma4 = requirePrisma21();
-  const inquiryNumber = canCalculateInquiry(current) ? await allocateVipInquiryNumber(actor) : await allocatePortalInquiryNumber(actor);
   const metadata = withPortalLifecycle(commercialMetadataForCopy(current.commercialMetadata), "OPEN", {
-    displayInquiryNumber: inquiryNumber,
+    displayInquiryNumber: "",
     copiedFromInquiryId: current.id,
     copiedFromInquiryNumber: displayInquiryNumber(current),
     copiedFromVersion: current.versionNo || 1
   });
-  const created = await prisma4.commercialInquiry.create({
-    data: {
-      inquiryNumber,
-      customerId: current.customerId,
-      customerMasterId: current.customerMasterId,
-      customerName: current.customerName,
-      contactPerson: current.contactPerson,
-      customerReference: null,
-      inquiryDate: /* @__PURE__ */ new Date(),
-      requestedDeliveryDate: current.requestedDeliveryDate,
-      currency: current.currency,
-      incoterms: current.incoterms,
-      paymentTerms: current.paymentTerms,
-      deliveryTerms: current.deliveryTerms,
-      projectName: current.projectName,
-      status: "DRAFT",
-      notes: current.notes,
-      salesAgent: current.salesAgent,
-      quotationOwner: actor.name || actor.email || current.quotationOwner,
-      commercialMetadata: metadata,
-      inquiryGroupKey: inquiryNumber,
-      versionNo: 1,
-      isCurrent: true,
-      createdBy: actor.name || actor.email || "user",
-      modifiedBy: actor.name || actor.email || "user",
-      lines: { create: lineCreates(current.lines, { clearCosting: true }) }
-    },
-    include: inquiryInclude()
+  const created = await prisma4.$transaction(async (tx) => {
+    const inquiryNumber = (await allocateNextNumberTx(tx, "INQ_COMMERCIAL", /* @__PURE__ */ new Date())).value;
+    metadata.displayInquiryNumber = inquiryNumber;
+    return tx.commercialInquiry.create({
+      data: {
+        inquiryNumber,
+        customerId: current.customerId,
+        customerMasterId: current.customerMasterId,
+        customerName: current.customerName,
+        contactPerson: current.contactPerson,
+        customerReference: null,
+        inquiryDate: /* @__PURE__ */ new Date(),
+        requestedDeliveryDate: current.requestedDeliveryDate,
+        currency: current.currency,
+        incoterms: current.incoterms,
+        paymentTerms: current.paymentTerms,
+        deliveryTerms: current.deliveryTerms,
+        projectName: current.projectName,
+        status: "DRAFT",
+        notes: current.notes,
+        salesAgent: current.salesAgent,
+        quotationOwner: actor.name || actor.email || current.quotationOwner,
+        commercialMetadata: metadata,
+        inquiryGroupKey: inquiryNumber,
+        versionNo: 1,
+        isCurrent: true,
+        createdBy: actor.name || actor.email || "user",
+        modifiedBy: actor.name || actor.email || "user",
+        lines: { create: lineCreates(current.lines, { clearCosting: true }) }
+      },
+      include: inquiryInclude()
+    });
   });
   await appendServerAudit({
     actorId: actor.id,
@@ -30805,12 +30805,6 @@ async function createV2Inquiry(input, actor) {
   const prisma4 = requirePrisma32();
   const { customerId, customerMasterId, customerName } = await resolveV2Customer(actor);
   const resolvedProcess = await resolveInquiryProcess(customerMasterId);
-  const allocateInquiryNumber = async () => {
-    if (resolvedProcess.processCode === "VIP_FAST_TRACK") {
-      return allocateVipInquiryNumber(actor);
-    }
-    return (await allocateNextNumber("INQ_COMMERCIAL", actor)).value;
-  };
   const baseMetadata = applySystemMarketMetalDefaultsOnCreate(
     {
       workflowChannel: "V2_CONFIGURATION",
@@ -30818,37 +30812,29 @@ async function createV2Inquiry(input, actor) {
     },
     { copper: null, aluminium: null }
   );
-  let inquiry;
   let inquiryNumber = "";
-  for (let attempt = 0; attempt < 8; attempt++) {
-    inquiryNumber = await allocateInquiryNumber();
-    try {
-      inquiry = await prisma4.commercialInquiry.create({
-        data: {
-          inquiryNumber,
-          customerId,
-          customerMasterId,
-          customerName,
-          contactPerson: input.contactPerson || actor.name || null,
-          customerReference: input.customerReference || null,
-          requestedDeliveryDate: input.requestedDeliveryDate ? new Date(input.requestedDeliveryDate) : null,
-          projectName: input.projectName || null,
-          notes: input.notes || null,
-          status: "DRAFT",
-          commercialMetadata: applyInquiryProcessToMetadata(baseMetadata, resolvedProcess),
-          inquiryGroupKey: input.customerReference || inquiryNumber,
-          createdBy: actor.name || actor.email || actor.id || null,
-          modifiedBy: actor.name || actor.email || actor.id || null
-        },
-        include: inquiryInclude2
-      });
-      break;
-    } catch (err) {
-      const unique2 = err instanceof import_client8.Prisma.PrismaClientKnownRequestError && err.code === "P2002";
-      if (!unique2 || attempt === 7) throw err;
-    }
-  }
-  if (!inquiry) throw new Error("Failed to allocate a unique V2 inquiry number.");
+  const inquiry = await prisma4.$transaction(async (tx) => {
+    inquiryNumber = (await allocateNextNumberTx(tx, "INQ_COMMERCIAL", /* @__PURE__ */ new Date())).value;
+    return tx.commercialInquiry.create({
+      data: {
+        inquiryNumber,
+        customerId,
+        customerMasterId,
+        customerName,
+        contactPerson: input.contactPerson || actor.name || null,
+        customerReference: input.customerReference || null,
+        requestedDeliveryDate: input.requestedDeliveryDate ? new Date(input.requestedDeliveryDate) : null,
+        projectName: input.projectName || null,
+        notes: input.notes || null,
+        status: "DRAFT",
+        commercialMetadata: applyInquiryProcessToMetadata(baseMetadata, resolvedProcess),
+        inquiryGroupKey: input.customerReference || inquiryNumber,
+        createdBy: actor.name || actor.email || actor.id || null,
+        modifiedBy: actor.name || actor.email || actor.id || null
+      },
+      include: inquiryInclude2
+    });
+  });
   await appendServerAudit({
     actorId: actor.id,
     actorName: actor.name || actor.email,
@@ -31453,10 +31439,9 @@ async function listV2LineSnapshots(inquiryId, lineId, actor) {
   }
   return (line.v2Snapshots || []).map(mapSnapshotRow);
 }
-var import_client8, lineInclude, inquiryInclude2;
+var lineInclude, inquiryInclude2;
 var init_v2InquiryConfigurationRepository = __esm({
   "src/server/v2InquiryConfigurationRepository.ts"() {
-    import_client8 = require("@prisma/client");
     init_db();
     init_demoMode();
     init_serverAudit();
@@ -32180,7 +32165,7 @@ function parseAmount3(value) {
   if (!Number.isFinite(num12) || num12 <= 0) {
     fail7("INVALID_RATE_AMOUNT", "Shipping cost must be greater than zero.");
   }
-  return new import_client9.Prisma.Decimal(Number(num12).toFixed(2));
+  return new import_client8.Prisma.Decimal(Number(num12).toFixed(2));
 }
 function parseRequiredDate2(value, label) {
   const iso5 = parseDateOnly(value);
@@ -32558,7 +32543,7 @@ async function recordContainerStudyShippingSnapshot(input) {
       containerType: resolved.containerType,
       shippingCostRateId: applied ? resolved.shippingCostRateId : null,
       shippingRateVersion: applied ? resolved.shippingRateVersion : null,
-      amount: applied ? new import_client9.Prisma.Decimal(resolved.amount.toFixed(2)) : new import_client9.Prisma.Decimal(0),
+      amount: applied ? new import_client8.Prisma.Decimal(resolved.amount.toFixed(2)) : new import_client8.Prisma.Decimal(0),
       currency: applied ? resolved.currency : null,
       blocksPacking: false,
       containerStudyResultId: input.containerStudyResultId,
@@ -32610,7 +32595,7 @@ async function insertFrozenQuotationShippingSnapshot(tx, quotationId, facts) {
       containerType: facts.containerType,
       shippingCostRateId: facts.shippingCostRateId,
       shippingRateVersion: facts.shippingRateVersion,
-      amount: new import_client9.Prisma.Decimal(facts.amount.toFixed(2)),
+      amount: new import_client8.Prisma.Decimal(facts.amount.toFixed(2)),
       currency: facts.currency,
       appliedAt: Number.isNaN(appliedAt.getTime()) ? /* @__PURE__ */ new Date() : appliedAt,
       blocksPacking: false,
@@ -32637,10 +32622,10 @@ async function shippingFactsToFreezeOnIssue(inquiryId, effectiveDate) {
     appliedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
 }
-var import_client9, rateInclude;
+var import_client8, rateInclude;
 var init_customerShippingCostRepository = __esm({
   "src/server/customerShippingCostRepository.ts"() {
-    import_client9 = require("@prisma/client");
+    import_client8 = require("@prisma/client");
     init_db();
     init_serverAudit();
     init_domainError();
@@ -34650,9 +34635,9 @@ function jsonLifecycleEquals(value) {
 function jsonLifecycleMissing() {
   return {
     OR: [
-      { commercialMetadata: { equals: import_client10.Prisma.DbNull } },
-      { commercialMetadata: { equals: import_client10.Prisma.JsonNull } },
-      { commercialMetadata: { path: ["portalLifecycle"], equals: import_client10.Prisma.AnyNull } }
+      { commercialMetadata: { equals: import_client9.Prisma.DbNull } },
+      { commercialMetadata: { equals: import_client9.Prisma.JsonNull } },
+      { commercialMetadata: { path: ["portalLifecycle"], equals: import_client9.Prisma.AnyNull } }
     ]
   };
 }
@@ -35219,7 +35204,7 @@ async function updateInquiry(inquiryId, input, actor) {
       notes: input.notes ?? inquiry.notes,
       salesAgent: input.salesAgent ?? inquiry.salesAgent,
       quotationOwner: input.quotationOwner ?? inquiry.quotationOwner,
-      commercialMetadata: nextCommercialMetadata !== void 0 ? nextCommercialMetadata : inquiry.commercialMetadata === null ? import_client10.Prisma.JsonNull : inquiry.commercialMetadata,
+      commercialMetadata: nextCommercialMetadata !== void 0 ? nextCommercialMetadata : inquiry.commercialMetadata === null ? import_client9.Prisma.JsonNull : inquiry.commercialMetadata,
       modifiedBy: actor.name || actor.email || inquiry.modifiedBy
     },
     include: { lines: { orderBy: { lineNumber: "asc" } }, quotations: { where: { isCurrent: true } } }
@@ -35372,10 +35357,9 @@ async function createInquiryRevision(inquiryId, actor) {
     err.code = "INVALID_STATE";
     throw err;
   }
-  const { allocatePortalInquiryNumber: allocatePortalInquiryNumber2 } = await Promise.resolve().then(() => (init_inquiryPortalLifecycleRepository(), inquiryPortalLifecycleRepository_exports));
-  const inquiryNumber = await allocatePortalInquiryNumber2(actor);
   const nextVersion = (current.versionNo || 1) + 1;
   const created = await prisma4.$transaction(async (tx) => {
+    const inquiryNumber = (await allocateNextNumberTx(tx, "INQ_COMMERCIAL", /* @__PURE__ */ new Date())).value;
     await tx.commercialInquiry.update({
       where: { id: current.id },
       data: { isCurrent: false }
@@ -35399,7 +35383,7 @@ async function createInquiryRevision(inquiryId, actor) {
         notes: current.notes,
         salesAgent: current.salesAgent,
         quotationOwner: current.quotationOwner || actor.name || actor.email,
-        commercialMetadata: current.commercialMetadata ?? import_client10.Prisma.JsonNull,
+        commercialMetadata: current.commercialMetadata ?? import_client9.Prisma.JsonNull,
         inquiryGroupKey: current.inquiryGroupKey || current.customerReference || current.inquiryNumber,
         versionNo: nextVersion,
         isCurrent: true,
@@ -35419,8 +35403,8 @@ async function createInquiryRevision(inquiryId, actor) {
             cuttingLengthMeters: line.cuttingLengthMeters,
             drumType: line.drumType,
             cableTolerancePercent: line.cableTolerancePercent,
-            drumSchedule: line.drumSchedule === null ? import_client10.Prisma.JsonNull : line.drumSchedule,
-            configurationPayload: line.configurationPayload === null ? import_client10.Prisma.JsonNull : line.configurationPayload,
+            drumSchedule: line.drumSchedule === null ? import_client9.Prisma.JsonNull : line.drumSchedule,
+            configurationPayload: line.configurationPayload === null ? import_client9.Prisma.JsonNull : line.configurationPayload,
             cableAuthorityStatus: line.cableAuthorityStatus,
             technicalOfficeRequestId: line.technicalOfficeRequestId,
             costingReadinessStatus: line.costingReadinessStatus,
@@ -35517,8 +35501,8 @@ async function updateInquiryLine(inquiryId, lineId, input, actor) {
       cuttingLengthMeters,
       drumType: scheduleMetrics?.drumType ?? (cableIdentityChanged && input.drumType === void 0 ? null : input.drumType ?? line.drumType),
       cableTolerancePercent: input.cableTolerancePercent !== void 0 ? input.cableTolerancePercent : line.cableTolerancePercent,
-      drumSchedule: preserveManualSchedule ? line.drumSchedule === null ? import_client10.Prisma.JsonNull : line.drumSchedule : input.drumSchedule !== void 0 ? input.drumSchedule ? input.drumSchedule : import_client10.Prisma.JsonNull : cableIdentityChanged ? import_client10.Prisma.JsonNull : line.drumSchedule === null ? import_client10.Prisma.JsonNull : line.drumSchedule,
-      configurationPayload: input.configurationPayload !== void 0 ? input.configurationPayload : cableIdentityChanged ? import_client10.Prisma.JsonNull : line.configurationPayload === null ? import_client10.Prisma.JsonNull : line.configurationPayload,
+      drumSchedule: preserveManualSchedule ? line.drumSchedule === null ? import_client9.Prisma.JsonNull : line.drumSchedule : input.drumSchedule !== void 0 ? input.drumSchedule ? input.drumSchedule : import_client9.Prisma.JsonNull : cableIdentityChanged ? import_client9.Prisma.JsonNull : line.drumSchedule === null ? import_client9.Prisma.JsonNull : line.drumSchedule,
+      configurationPayload: input.configurationPayload !== void 0 ? input.configurationPayload : cableIdentityChanged ? import_client9.Prisma.JsonNull : line.configurationPayload === null ? import_client9.Prisma.JsonNull : line.configurationPayload,
       notes: input.notes ?? line.notes,
       lineNumber: input.lineNumber ?? line.lineNumber,
       ...cableIdentityChanged ? {
@@ -35828,8 +35812,8 @@ async function duplicateInquiryLine(inquiryId, lineId, actor) {
       cuttingLengthMeters: line.cuttingLengthMeters,
       drumType: line.drumType,
       cableTolerancePercent: line.cableTolerancePercent,
-      drumSchedule: line.drumSchedule === null ? import_client10.Prisma.JsonNull : line.drumSchedule,
-      configurationPayload: line.configurationPayload === null ? import_client10.Prisma.JsonNull : line.configurationPayload,
+      drumSchedule: line.drumSchedule === null ? import_client9.Prisma.JsonNull : line.drumSchedule,
+      configurationPayload: line.configurationPayload === null ? import_client9.Prisma.JsonNull : line.configurationPayload,
       cableAuthorityStatus: line.cableAuthorityStatus,
       technicalOfficeRequestId: line.technicalOfficeRequestId,
       costingReadinessStatus: line.costingReadinessStatus,
@@ -36596,10 +36580,10 @@ async function deleteInquiryAttachment(inquiryId, attachmentId, actor) {
   await prisma4.commercialInquiryAttachment.delete({ where: { id: attachmentId } });
   return { deleted: true, id: attachmentId };
 }
-var import_client10, inquiryLineAttachmentSelect, inquiryLineAttachmentsInclude, PORTAL_LIFECYCLE_FILTERS, MAX_INQUIRY_ATTACHMENT_BYTES;
+var import_client9, inquiryLineAttachmentSelect, inquiryLineAttachmentsInclude, PORTAL_LIFECYCLE_FILTERS, MAX_INQUIRY_ATTACHMENT_BYTES;
 var init_commercialRepository = __esm({
   "src/server/commercialRepository.ts"() {
-    import_client10 = require("@prisma/client");
+    import_client9 = require("@prisma/client");
     init_costingInputOverrides();
     init_db();
     init_demoMode();
@@ -36710,7 +36694,7 @@ function fail9(code, message) {
 function parsePercentage(value, ruleType) {
   let pct2;
   try {
-    pct2 = new import_client11.Prisma.Decimal(value);
+    pct2 = new import_client10.Prisma.Decimal(value);
   } catch {
     fail9("INVALID_PERCENTAGE", "percentageValue must be a valid decimal.");
   }
@@ -37338,10 +37322,10 @@ async function approveQuotationPricing(quotationId, options, actor) {
   });
   return updated;
 }
-var import_client11;
+var import_client10;
 var init_commercialPricingRepository = __esm({
   "src/server/commercialPricingRepository.ts"() {
-    import_client11 = require("@prisma/client");
+    import_client10 = require("@prisma/client");
     init_db();
     init_auditLogService();
     init_serverAudit();
@@ -40004,7 +39988,7 @@ async function createFinancialOfferSnapshot(input, actor) {
             destinationPortCode: String(group.destinationPortCode ?? "").trim() || "UNSET",
             incotermCode: String(group.incotermCode ?? "").trim() || "UNSET",
             currencyCode: inquiry.currency,
-            groupTotal: new import_client18.Prisma.Decimal(0),
+            groupTotal: new import_client17.Prisma.Decimal(0),
             warning: warning2,
             typeLines: []
           });
@@ -40021,7 +40005,7 @@ async function createFinancialOfferSnapshot(input, actor) {
           destinationPortCode: String(group.destinationPortCode ?? "").trim() || "UNSET",
           incotermCode: String(group.incotermCode ?? "").trim() || "UNSET",
           currencyCode: inquiry.currency,
-          groupTotal: new import_client18.Prisma.Decimal(0),
+          groupTotal: new import_client17.Prisma.Decimal(0),
           warning,
           typeLines: []
         });
@@ -40080,10 +40064,10 @@ async function createFinancialOfferSnapshot(input, actor) {
           )
         ).map((g) => g.id)
       );
-      const productsTotal = productLines.reduce((sum, line) => sum.add(line.lineTotal), new import_client18.Prisma.Decimal(0));
+      const productsTotal = productLines.reduce((sum, line) => sum.add(line.lineTotal), new import_client17.Prisma.Decimal(0));
       const shipmentTotal = shipmentLines.reduce(
         (sum, line) => costedGroupIds.has(line.shipmentGroupId) ? sum : sum.add(line.groupTotal),
-        new import_client18.Prisma.Decimal(0)
+        new import_client17.Prisma.Decimal(0)
       );
       const inquiryTotal = productsTotal.add(shipmentTotal);
       const pinSet = canonicalizePinSet({
@@ -40118,7 +40102,7 @@ async function createFinancialOfferSnapshot(input, actor) {
           productsTotal,
           shipmentTotal,
           inquiryTotal,
-          warningsJson: warnings.length ? warnings : import_client18.Prisma.JsonNull,
+          warningsJson: warnings.length ? warnings : import_client17.Prisma.JsonNull,
           pricingSnapshotIdsJson: pinSet.pricingSnapshotIds,
           shipmentCostSnapshotIdsJson: pinSet.shipmentCostSnapshotIds,
           createdBy: actorId3(actor),
@@ -40172,7 +40156,7 @@ async function createFinancialOfferSnapshot(input, actor) {
       return { snapshot: view, created: true };
     });
   } catch (err) {
-    if (err instanceof import_client18.Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+    if (err instanceof import_client17.Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       const winner = await prisma4.financialOfferSnapshot.findFirst({
         where: { inquiryId, isCurrent: true },
         include: offerInclude
@@ -40390,10 +40374,10 @@ async function getCustomerContainerStudyVisibility(inquiryId, actor) {
     groups: views
   });
 }
-var import_client18, OFFER_ENTITY, offerInclude;
+var import_client17, OFFER_ENTITY, offerInclude;
 var init_financialOfferSnapshotRepository = __esm({
   "src/server/financialOfferSnapshotRepository.ts"() {
-    import_client18 = require("@prisma/client");
+    import_client17 = require("@prisma/client");
     init_db();
     init_serverAudit();
     init_domainError();
@@ -50870,7 +50854,7 @@ init_auth();
 init_domainError();
 
 // src/server/customCableRequestRepository.ts
-var import_client12 = require("@prisma/client");
+var import_client11 = require("@prisma/client");
 init_db();
 init_serverAudit();
 init_rbac();
@@ -51668,8 +51652,8 @@ async function createCustomCableMaster(requestId, input, actor) {
     customerCode: row2.inquiry?.customerId || row2.customerId,
     description,
     ...attributeColumns,
-    diameter: new import_client12.Prisma.Decimal(Number(input.outerDiameterMm)),
-    weight: new import_client12.Prisma.Decimal(Number(input.weightKgKm)),
+    diameter: new import_client11.Prisma.Decimal(Number(input.outerDiameterMm)),
+    weight: new import_client11.Prisma.Decimal(Number(input.weightKgKm)),
     uom: "M",
     approvalStatus: "PENDING_TO_APPROVAL",
     visibilityScope: CABLE_VISIBILITY_CUSTOMER_ONLY,
@@ -51688,7 +51672,7 @@ async function createCustomCableMaster(requestId, input, actor) {
       data: bom.map((line) => ({
         cableMaterialNumber: materialNumber,
         rawMaterialCode: String(line.rawMaterialCode).trim(),
-        consumption: new import_client12.Prisma.Decimal(Number(line.consumption)),
+        consumption: new import_client11.Prisma.Decimal(Number(line.consumption)),
         uom: String(line.uom).toLowerCase(),
         bomVersion: 1,
         processStage: normalizeBomStage(line.stage)
@@ -54121,7 +54105,7 @@ orgStructureRouter.delete("/teams/:teamId/customers/:customerId", async (req, re
 
 // src/server/costingRoutes.ts
 var import_express13 = require("express");
-var import_client13 = require("@prisma/client");
+var import_client12 = require("@prisma/client");
 init_domainError();
 init_auth();
 init_rbac();
@@ -54350,7 +54334,7 @@ costingRouter.get("/", async (req, res) => {
   try {
     const materialNumber = typeof req.query.materialNumber === "string" ? req.query.materialNumber : void 0;
     const statusRaw = typeof req.query.status === "string" ? req.query.status : void 0;
-    const status = statusRaw && Object.values(import_client13.CostingRunStatus).includes(statusRaw) ? statusRaw : void 0;
+    const status = statusRaw && Object.values(import_client12.CostingRunStatus).includes(statusRaw) ? statusRaw : void 0;
     const isCurrent = req.query.isCurrent !== void 0 ? req.query.isCurrent === "true" : void 0;
     const runs = await listCostingRuns({ materialNumber, status, isCurrent });
     res.json({ costingRuns: runs });
@@ -54436,7 +54420,7 @@ init_rbac();
 init_decision5SignOff();
 
 // src/server/costingFormulaRepository.ts
-var import_client14 = require("@prisma/client");
+var import_client13 = require("@prisma/client");
 init_db();
 init_costingFormulaEngine();
 init_costingDocumentSequence();
@@ -54502,7 +54486,7 @@ async function createCostingVariable(data, actor) {
       dataType: data.dataType || "DECIMAL",
       unit: data.unit,
       sourceModule: data.sourceModule,
-      defaultValue: data.defaultValue != null ? new import_client14.Prisma.Decimal(String(data.defaultValue)) : null,
+      defaultValue: data.defaultValue != null ? new import_client13.Prisma.Decimal(String(data.defaultValue)) : null,
       metadata: data.metadata,
       createdBy: actorLabel7(actor)
     }
@@ -54529,7 +54513,7 @@ async function updateCostingVariable(id, data, actor) {
       ...data.name != null ? { name: data.name } : {},
       ...data.description != null ? { description: data.description } : {},
       ...data.status != null ? { status: data.status } : {},
-      ...data.defaultValue !== void 0 ? { defaultValue: data.defaultValue != null ? new import_client14.Prisma.Decimal(String(data.defaultValue)) : null } : {},
+      ...data.defaultValue !== void 0 ? { defaultValue: data.defaultValue != null ? new import_client13.Prisma.Decimal(String(data.defaultValue)) : null } : {},
       ...data.metadata !== void 0 ? { metadata: data.metadata } : {},
       updatedBy: actorLabel7(actor)
     }
@@ -55124,7 +55108,7 @@ async function evaluateCostingReadinessForCables(materialNumbers, actor, options
 }
 
 // src/server/costingScrapRuleRepository.ts
-var import_client15 = require("@prisma/client");
+var import_client14 = require("@prisma/client");
 init_db();
 init_costingDocumentSequence();
 function requirePrisma42() {
@@ -55180,7 +55164,7 @@ async function createCostingScrapRule(data, actor) {
           scopeType: data.scopeType || "GLOBAL",
           scopeValue: data.scopeValue,
           materialClass: data.materialClass,
-          scrapRate: data.scrapRate != null ? new import_client15.Prisma.Decimal(String(data.scrapRate)) : null,
+          scrapRate: data.scrapRate != null ? new import_client14.Prisma.Decimal(String(data.scrapRate)) : null,
           priority: data.priority ?? 100,
           effectiveFrom: data.effectiveFrom ? new Date(data.effectiveFrom) : null,
           effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : null,
@@ -55222,7 +55206,7 @@ async function updateCostingScrapRuleDraft(id, data, actor) {
       ...data.scopeType != null ? { scopeType: data.scopeType } : {},
       ...data.scopeValue !== void 0 ? { scopeValue: data.scopeValue } : {},
       ...data.materialClass !== void 0 ? { materialClass: data.materialClass } : {},
-      ...data.scrapRate !== void 0 ? { scrapRate: data.scrapRate != null ? new import_client15.Prisma.Decimal(String(data.scrapRate)) : null } : {},
+      ...data.scrapRate !== void 0 ? { scrapRate: data.scrapRate != null ? new import_client14.Prisma.Decimal(String(data.scrapRate)) : null } : {},
       ...data.priority != null ? { priority: data.priority } : {},
       ...data.effectiveFrom !== void 0 ? { effectiveFrom: data.effectiveFrom ? new Date(data.effectiveFrom) : null } : {},
       ...data.effectiveTo !== void 0 ? { effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : null } : {},
@@ -55508,7 +55492,7 @@ async function listCostingConfigurationLookups(filter) {
 }
 
 // src/server/costingExchangeRateRepository.ts
-var import_client16 = require("@prisma/client");
+var import_client15 = require("@prisma/client");
 init_db();
 init_costingDocumentSequence();
 init_currencyConversion();
@@ -55581,7 +55565,7 @@ async function createCostingExchangeRate(data, actor) {
           description: data.description,
           fromCurrency,
           toCurrency,
-          rate: new import_client16.Prisma.Decimal(String(rateNum)),
+          rate: new import_client15.Prisma.Decimal(String(rateNum)),
           effectiveFrom: data.effectiveFrom ? new Date(data.effectiveFrom) : null,
           effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : null,
           sourceReference: data.sourceReference,
@@ -55621,7 +55605,7 @@ async function updateCostingExchangeRateDraft(id, data, actor) {
       ...data.description !== void 0 ? { description: data.description } : {},
       ...data.fromCurrency !== void 0 ? { fromCurrency: normalizeCostingCurrency(data.fromCurrency) } : {},
       ...data.toCurrency !== void 0 ? { toCurrency: normalizeCostingCurrency(data.toCurrency) } : {},
-      ...data.rate !== void 0 ? { rate: new import_client16.Prisma.Decimal(String(data.rate)) } : {},
+      ...data.rate !== void 0 ? { rate: new import_client15.Prisma.Decimal(String(data.rate)) } : {},
       ...data.effectiveFrom !== void 0 ? { effectiveFrom: data.effectiveFrom ? new Date(data.effectiveFrom) : null } : {},
       ...data.effectiveTo !== void 0 ? { effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : null } : {},
       ...data.sourceReference !== void 0 ? { sourceReference: data.sourceReference } : {},
@@ -56823,7 +56807,7 @@ async function previewGovernedCostingBulk(kind, rows, sourceFile) {
 }
 
 // src/server/costingMetalCostComponentRepository.ts
-var import_client17 = require("@prisma/client");
+var import_client16 = require("@prisma/client");
 init_db();
 init_currencyConversion();
 init_metalCostComponents();
@@ -56910,7 +56894,7 @@ async function persistParsed2(parsed, actor, existingId, action) {
   const data = {
     metal: withCurrency.metal,
     componentType: withCurrency.componentType,
-    value: new import_client17.Prisma.Decimal(withCurrency.value),
+    value: new import_client16.Prisma.Decimal(withCurrency.value),
     currencyCode: currencyCode2,
     priceBasis: withCurrency.priceBasis,
     effectiveFrom: withCurrency.effectiveFrom,
@@ -63125,7 +63109,7 @@ async function requireCostingInquiryAuth(req, res, options = {}) {
 }
 
 // src/server/containerStudyRepository.ts
-var import_client19 = require("@prisma/client");
+var import_client18 = require("@prisma/client");
 init_db();
 init_serverAudit();
 init_numberSequenceService();
@@ -65279,7 +65263,7 @@ async function createContainerStudy(inquiryId, input, actor) {
       });
       break;
     } catch (err) {
-      const unique2 = err instanceof import_client19.Prisma.PrismaClientKnownRequestError && err.code === "P2002";
+      const unique2 = err instanceof import_client18.Prisma.PrismaClientKnownRequestError && err.code === "P2002";
       if (!unique2 || attempt === 7) throw err;
     }
   }
@@ -65422,7 +65406,7 @@ async function captureInputSnapshot(studyId, input, actor) {
           })),
           configuration.status
         ),
-        lineageProvenanceJson: input.lineageProvenanceJson != null ? input.lineageProvenanceJson : import_client19.Prisma.DbNull,
+        lineageProvenanceJson: input.lineageProvenanceJson != null ? input.lineageProvenanceJson : import_client18.Prisma.DbNull,
         payloadUsedKg: typeVersions.map((v) => toNumber3(v.payloadCapacityKg)).find((n2) => n2 != null) ?? null,
         containerWidthUsedMm: typeVersions.map((v) => toNumber3(v.internalWidthMm)).find((n2) => n2 != null) ?? null,
         capturedBy: actor.id || actor.email || null,
@@ -68985,7 +68969,7 @@ init_rbac();
 init_customerScope();
 
 // src/server/shipmentCostSnapshotRepository.ts
-var import_client20 = require("@prisma/client");
+var import_client19 = require("@prisma/client");
 init_db();
 init_serverAudit();
 init_domainError();
@@ -69185,7 +69169,7 @@ async function createShipmentCostSnapshot(input, actor) {
         if (!selected) fail16("RATE_NOT_FOUND", "Resolver returned SELECT without a rate.");
         const dbRate = await tx.shippingCostRate.findUnique({ where: { id: selected.id } });
         if (!dbRate) fail16("RATE_NOT_FOUND", "Selected shipping cost rate is no longer present.");
-        const quantity = new import_client20.Prisma.Decimal(line.containerQuantity);
+        const quantity = new import_client19.Prisma.Decimal(line.containerQuantity);
         const rateAmount = dbRate.rateAmount;
         resolvedLines.push({
           containerTypeCode: line.containerTypeCode,
@@ -69202,7 +69186,7 @@ async function createShipmentCostSnapshot(input, actor) {
       if (currency.ok === false) {
         fail16("CURRENCY_INCOMPATIBLE", "Selected shipping rates do not share one currency. No FX is performed.");
       }
-      const totalAmount = resolvedLines.reduce((sum, line) => sum.add(line.lineTotal), new import_client20.Prisma.Decimal(0));
+      const totalAmount = resolvedLines.reduce((sum, line) => sum.add(line.lineTotal), new import_client19.Prisma.Decimal(0));
       const created = await tx.shipmentCostSnapshot.create({
         data: {
           inquiryId: study.inquiryId,
@@ -69243,7 +69227,7 @@ async function createShipmentCostSnapshot(input, actor) {
       return { snapshot: view, created: true };
     });
   } catch (err) {
-    if (err instanceof import_client20.Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+    if (err instanceof import_client19.Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       const winner = await prisma4.shipmentCostSnapshot.findFirst({
         where: {
           containerStudyResult: {
@@ -72665,7 +72649,7 @@ init_auth();
 init_identityService();
 
 // src/server/identityAdminRepository.ts
-var import_client21 = require("@prisma/client");
+var import_client20 = require("@prisma/client");
 init_passwordService();
 init_rbacEngine();
 init_permissionCatalog();
@@ -72829,7 +72813,7 @@ async function setUserActive(id, active, actor) {
     where: { id },
     data: {
       isActive: active,
-      status: active ? previous.isLocked ? import_client21.IdentityStatus.LOCKED : import_client21.IdentityStatus.ACTIVE : import_client21.IdentityStatus.INACTIVE
+      status: active ? previous.isLocked ? import_client20.IdentityStatus.LOCKED : import_client20.IdentityStatus.ACTIVE : import_client20.IdentityStatus.INACTIVE
     }
   });
   if (!active) await revokeAllSessionsForUser(id);
@@ -72853,7 +72837,7 @@ async function setUserLocked(id, locked, actor) {
     where: { id },
     data: {
       isLocked: locked,
-      status: locked ? import_client21.IdentityStatus.LOCKED : previous.isActive ? import_client21.IdentityStatus.ACTIVE : import_client21.IdentityStatus.INACTIVE,
+      status: locked ? import_client20.IdentityStatus.LOCKED : previous.isActive ? import_client20.IdentityStatus.ACTIVE : import_client20.IdentityStatus.INACTIVE,
       failedLoginAttempts: locked ? previous.failedLoginAttempts : 0
     }
   });
@@ -72908,7 +72892,7 @@ async function consumePasswordReset(token3, newPassword) {
   await prisma4.$transaction([
     prisma4.userAccount.update({
       where: { id: ticket.userId },
-      data: { passwordHash, passwordChangedAt: /* @__PURE__ */ new Date(), failedLoginAttempts: 0, isLocked: false, status: import_client21.IdentityStatus.ACTIVE }
+      data: { passwordHash, passwordChangedAt: /* @__PURE__ */ new Date(), failedLoginAttempts: 0, isLocked: false, status: import_client20.IdentityStatus.ACTIVE }
     }),
     prisma4.passwordResetTicket.update({ where: { id: ticket.id }, data: { usedAt: /* @__PURE__ */ new Date() } }),
     prisma4.passwordResetTicket.updateMany({

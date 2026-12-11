@@ -1260,11 +1260,10 @@ export async function createInquiryRevision(inquiryId: string, actor: RequestAct
     throw err;
   }
 
-  const { allocatePortalInquiryNumber } = await import('./inquiryPortalLifecycleRepository');
-  const inquiryNumber = await allocatePortalInquiryNumber(actor);
   const nextVersion = (current.versionNo || 1) + 1;
 
   const created = await prisma.$transaction(async (tx) => {
+    const inquiryNumber = (await allocateNextNumberTx(tx, 'INQ_COMMERCIAL', new Date())).value;
     await tx.commercialInquiry.update({
       where: { id: current.id },
       data: { isCurrent: false },

@@ -3,7 +3,7 @@ import { getPrisma } from './db';
 import { isDemoFallbackAllowed } from './demoMode';
 import { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
-import { allocateNextNumber, allocateVipInquiryNumber } from './numberSequenceService';
+import { allocateNextNumberTx } from './numberSequenceService';
 import {
   assertCustomerBusinessScope,
   lookupCustomerMasterId,
@@ -402,14 +402,6 @@ export async function createV2Inquiry(input: CreateV2InquiryInput, actor: Reques
   const { customerId, customerMasterId, customerName } = await resolveV2Customer(actor);
   const resolvedProcess = await resolveInquiryProcess(customerMasterId);
 
-  const allocateInquiryNumber = async () => {
-    // VIP Fast Track: INQ-YY-MM-000001, lock-safe. Standard uses the canonical yearly sequence.
-    if (resolvedProcess.processCode === 'VIP_FAST_TRACK') {
-      return allocateVipInquiryNumber(actor);
-    }
-    return (await allocateNextNumber('INQ_COMMERCIAL', actor)).value;
-  };
-
   const baseMetadata = applySystemMarketMetalDefaultsOnCreate(
     {
       workflowChannel: 'V2_CONFIGURATION',
@@ -418,12 +410,10 @@ export async function createV2Inquiry(input: CreateV2InquiryInput, actor: Reques
     { copper: null, aluminium: null }
   );
 
-  let inquiry: Awaited<ReturnType<typeof prisma.commercialInquiry.create>> | undefined;
   let inquiryNumber = '';
-  for (let attempt = 0; attempt < 8; attempt++) {
-    inquiryNumber = await allocateInquiryNumber();
-    try {
-      inquiry = await prisma.commercialInquiry.create({
+  const inquiry = await prisma.$transaction(async (tx) => {
+    inquiryNumber = (await allocateNextNumberTx(tx, 'INQ_COMMERCIAL', new Date())).value;
+    return tx.commercialInquiry.create({
         data: {
           inquiryNumber,
           customerId,
@@ -441,14 +431,8 @@ export async function createV2Inquiry(input: CreateV2InquiryInput, actor: Reques
           modifiedBy: actor.name || actor.email || actor.id || null,
         },
         include: inquiryInclude,
-      });
-      break;
-    } catch (err) {
-      const unique = err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
-      if (!unique || attempt === 7) throw err;
-    }
-  }
-  if (!inquiry) throw new Error('Failed to allocate a unique V2 inquiry number.');
+    });
+  });
 
   await appendServerAudit({
     actorId: actor.id,
