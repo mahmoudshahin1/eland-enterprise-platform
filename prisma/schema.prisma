@@ -152,13 +152,13 @@ model BomVersion {
 }
 
 model BomVersionMigrationIssue {
-  id                  String   @id @default(cuid())
+  id                  String    @id @default(cuid())
   cableMaterialNumber String
   kind                String
   detail              String
   resolvedAt          DateTime?
   resolvedById        String?
-  createdAt           DateTime @default(now())
+  createdAt           DateTime  @default(now())
 
   @@index([cableMaterialNumber])
   @@index([resolvedAt])
@@ -451,8 +451,8 @@ model DrumMaster {
   createdAt            DateTime     @default(now())
   updatedAt            DateTime     @updatedAt
 
-  packingProfiles DrumPackingProfile[]
-  serviceCases    CustomerServiceCase[]
+  packingProfiles     DrumPackingProfile[]
+  serviceCases        CustomerServiceCase[]
   customerAssignments CustomerDrumAssignment[]
 }
 
@@ -473,14 +473,14 @@ model DrumCompatibility {
 }
 
 model Accessory {
-  code        String   @id
+  code        String                        @id
   name        String
   category    String
   uom         String
   description String?
-  active      Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  active      Boolean                       @default(true)
+  createdAt   DateTime                      @default(now())
+  updatedAt   DateTime                      @updatedAt
   assignments CustomerAccessoryAssignment[]
 
   @@index([category, active])
@@ -497,14 +497,14 @@ model Country {
 }
 
 model TechnicalStandard {
-  code        String          @id
-  title       String
-  issuingBody String?
-  edition     String?
-  verified    Boolean         @default(false)
-  active      Boolean         @default(true)
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
+  code           String          @id
+  title          String
+  issuingBody    String?
+  edition        String?
+  verified       Boolean         @default(false)
+  active         Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
   cableStandards CableStandard[]
 
   @@index([active, verified])
@@ -525,16 +525,16 @@ model CableStandard {
 }
 
 model CustomerAccessoryAssignment {
-  id          String    @id @default(cuid())
-  customerId  String
+  id            String    @id @default(cuid())
+  customerId    String
   accessoryCode String
-  available   Boolean   @default(true)
-  preferred   Boolean   @default(false)
-  createdBy   String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  customer    Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  accessory  Accessory @relation(fields: [accessoryCode], references: [code], onDelete: Restrict)
+  available     Boolean   @default(true)
+  preferred     Boolean   @default(false)
+  createdBy     String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  customer      Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  accessory     Accessory @relation(fields: [accessoryCode], references: [code], onDelete: Restrict)
 
   @@unique([customerId, accessoryCode])
   @@index([customerId, available, preferred])
@@ -542,15 +542,15 @@ model CustomerAccessoryAssignment {
 
 /// Customer-specific drum allow-list for ASSIGNED_ONLY policies.
 model CustomerDrumAssignment {
-  id         String    @id @default(cuid())
+  id         String     @id @default(cuid())
   customerId String
   drumCode   String
-  allowed    Boolean   @default(true)
-  preferred  Boolean   @default(false)
+  allowed    Boolean    @default(true)
+  preferred  Boolean    @default(false)
   createdBy  String?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
-  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+  customer   Customer   @relation(fields: [customerId], references: [id], onDelete: Restrict)
   drum       DrumMaster @relation(fields: [drumCode], references: [drumCode], onDelete: Restrict)
 
   @@unique([customerId, drumCode])
@@ -558,32 +558,32 @@ model CustomerDrumAssignment {
 }
 
 model ImportBatch {
-  id           String           @id @default(cuid())
-  batchNumber  String           @unique
-  sourceFile   String
-  importedBy   String
-  importedDate DateTime         @default(now())
-  dataType     ImportKind
-  rowCount     Int
-  successCount Int
-  errorCount   Int
-  warningCount Int
-  skippedCount Int              @default(0)
-  status       ImportStatus
-  workbookSha256 String?
-  idempotencyKey String? @unique
-  jobId        String?
-  executedAt   DateTime?
-  approvedById String?
-  approvedBy   String?
-  approvedAt   DateTime?
-  approvalReason String?
-  errorsJson   Json
-  warningsJson Json
-  rows         ImportBatchRow[]
-  recordLinks  ImportRecordLink[]
+  id              String             @id @default(cuid())
+  batchNumber     String             @unique
+  sourceFile      String
+  importedBy      String
+  importedDate    DateTime           @default(now())
+  dataType        ImportKind
+  rowCount        Int
+  successCount    Int
+  errorCount      Int
+  warningCount    Int
+  skippedCount    Int                @default(0)
+  status          ImportStatus
+  workbookSha256  String?
+  idempotencyKey  String?            @unique
+  jobId           String?
+  executedAt      DateTime?
+  approvedById    String?
+  approvedBy      String?
+  approvedAt      DateTime?
+  approvalReason  String?
+  errorsJson      Json
+  warningsJson    Json
+  rows            ImportBatchRow[]
+  recordLinks     ImportRecordLink[]
   rollbackSummary Json?
-  rolledBackAt DateTime?
+  rolledBackAt    DateTime?
 }
 
 model ImportBatchRow {
@@ -1158,15 +1158,17 @@ model CommercialInquiry {
 }
 
 model CommercialInquiryAttachment {
-  id         String            @id @default(cuid())
-  inquiryId  String
-  inquiry    CommercialInquiry @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
-  fileName   String
-  mimeType   String
-  byteSize   Int
-  content    Bytes
-  uploadedBy String?
-  createdAt  DateTime          @default(now())
+  id           String            @id @default(cuid())
+  inquiryId    String
+  inquiry      CommercialInquiry @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  fileName     String
+  mimeType     String
+  byteSize     Int
+  content      Bytes?
+  storedFileId String?
+  storedFile   StoredFile?       @relation(fields: [storedFileId], references: [id], onDelete: SetNull)
+  uploadedBy   String?
+  createdAt    DateTime          @default(now())
 
   @@index([inquiryId])
 }
@@ -1179,7 +1181,9 @@ model CableMasterAttachment {
   fileName          String
   mimeType          String
   byteSize          Int
-  content           Bytes
+  content           Bytes?
+  storedFileId      String?
+  storedFile        StoredFile?                       @relation(fields: [storedFileId], references: [id], onDelete: SetNull)
   source            String                            @default("MANUAL_UPLOAD")
   uploadedBy        String?
   createdAt         DateTime                          @default(now())
@@ -1198,7 +1202,9 @@ model CommercialInquiryLineAttachment {
   fileName                String
   mimeType                String
   byteSize                Int
-  content                 Bytes
+  content                 Bytes?
+  storedFileId            String?
+  storedFile              StoredFile?            @relation(fields: [storedFileId], references: [id], onDelete: SetNull)
   source                  String                 @default("MANUAL_UPLOAD")
   cableMasterAttachmentId String?
   cableMasterAttachment   CableMasterAttachment? @relation(fields: [cableMasterAttachmentId], references: [id], onDelete: SetNull)
@@ -3040,6 +3046,8 @@ model MarketMetalImportBatch {
   sourceFileName String?
   mimeType       String?
   image          Bytes?
+  storedFileId   String?
+  storedFile     StoredFile?             @relation(fields: [storedFileId], references: [id], onDelete: SetNull)
   extractedJson  Json
   quoteDate      DateTime?               @db.Date
   confidence     String                  @default("LOW")
@@ -3491,27 +3499,27 @@ enum WorkflowEventType {
 }
 
 model WorkflowTemplate {
-  id                 String              @id @default(cuid())
-  code               String
-  version            Int                 @default(1)
-  name               String
-  description        String?
-  inquiryProcessCode InquiryProcessCode?
-  isActive           Boolean             @default(true)
-  status             String              @default("PUBLISHED")
-  contentHash        String?
-  proposedById       String?
-  proposedAt         DateTime?
-  publishedById      String?
-  publishedAt        DateTime?
-  emergency          Boolean             @default(false)
-  emergencyReason    String?
-  emergencyPublishedAt DateTime?
-  retrospectiveApprovalRequired Boolean @default(false)
-  retrospectiveApprovedById String?
-  retrospectiveApprovedAt DateTime?
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @updatedAt
+  id                            String              @id @default(cuid())
+  code                          String
+  version                       Int                 @default(1)
+  name                          String
+  description                   String?
+  inquiryProcessCode            InquiryProcessCode?
+  isActive                      Boolean             @default(true)
+  status                        String              @default("PUBLISHED")
+  contentHash                   String?
+  proposedById                  String?
+  proposedAt                    DateTime?
+  publishedById                 String?
+  publishedAt                   DateTime?
+  emergency                     Boolean             @default(false)
+  emergencyReason               String?
+  emergencyPublishedAt          DateTime?
+  retrospectiveApprovalRequired Boolean             @default(false)
+  retrospectiveApprovedById     String?
+  retrospectiveApprovedAt       DateTime?
+  createdAt                     DateTime            @default(now())
+  updatedAt                     DateTime            @updatedAt
 
   steps       WorkflowStep[]
   transitions WorkflowTransition[]
@@ -3523,38 +3531,38 @@ model WorkflowTemplate {
 }
 
 model WorkflowTemplateReview {
-  id         String   @id @default(cuid())
-  templateId String
-  version    Int
+  id          String           @id @default(cuid())
+  templateId  String
+  version     Int
   contentHash String?
-  reviewerId String
-  decision   String
-  comment    String?
-  createdAt  DateTime @default(now())
-  template   WorkflowTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  reviewerId  String
+  decision    String
+  comment     String?
+  createdAt   DateTime         @default(now())
+  template    WorkflowTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
 
   @@index([templateId, version, createdAt])
 }
 
 model WorkflowStep {
-  id                  String           @id @default(cuid())
-  templateId          String
-  template            WorkflowTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
-  stepCode            String
-  name                String
-  sortOrder           Int              @default(0)
-  isTerminal          Boolean          @default(false)
-  allowCustomerAction Boolean          @default(false)
-  requiredPermission  String?
-  handlerCode         String           @default("LEGACY_ORCHESTRATOR")
+  id                   String           @id @default(cuid())
+  templateId           String
+  template             WorkflowTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  stepCode             String
+  name                 String
+  sortOrder            Int              @default(0)
+  isTerminal           Boolean          @default(false)
+  allowCustomerAction  Boolean          @default(false)
+  requiredPermission   String?
+  handlerCode          String           @default("LEGACY_ORCHESTRATOR")
   responsibleRoleCodes Json?
-  departmentCode      String?
-  approvalLevel       String           @default("NONE")
-  approverRoleCodes   Json?
-  slaHours            Int?
+  departmentCode       String?
+  approvalLevel        String           @default("NONE")
+  approverRoleCodes    Json?
+  slaHours             Int?
   rejectTargetStepCode String?
   returnTargetStepCode String?
-  optional            Boolean          @default(false)
+  optional             Boolean          @default(false)
 
   @@unique([templateId, stepCode])
   @@index([templateId])
@@ -3636,21 +3644,21 @@ model WorkflowAssignment {
 }
 
 model WorkflowEvent {
-  id           String            @id @default(cuid())
-  instanceId   String
-  instance     WorkflowInstance  @relation(fields: [instanceId], references: [id], onDelete: Cascade)
-  eventType    WorkflowEventType
-  fromStepCode String?
-  toStepCode   String?
-  taskId       String?
-  actorId      String?
-  actorName    String?
-  payloadJson  Json?
+  id             String            @id @default(cuid())
+  instanceId     String
+  instance       WorkflowInstance  @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+  eventType      WorkflowEventType
+  fromStepCode   String?
+  toStepCode     String?
+  taskId         String?
+  actorId        String?
+  actorName      String?
+  payloadJson    Json?
   idempotencyKey String?
-  createdAt    DateTime          @default(now())
+  createdAt      DateTime          @default(now())
 
-  @@index([instanceId])
   @@unique([instanceId, idempotencyKey])
+  @@index([instanceId])
   @@index([createdAt])
 }
 
@@ -4646,17 +4654,19 @@ model CaseComment {
 }
 
 model CaseAttachment {
-  id         String                @id @default(cuid())
-  caseId     String
-  case       CustomerServiceCase   @relation(fields: [caseId], references: [id], onDelete: Cascade)
-  fileName   String
-  mimeType   String
-  byteSize   Int
-  content    Bytes
-  visibility CaseCommentVisibility @default(CUSTOMER)
-  uploadedBy String?
-  createdAt  DateTime              @default(now())
-  updatedAt  DateTime              @updatedAt
+  id           String                @id @default(cuid())
+  caseId       String
+  case         CustomerServiceCase   @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  fileName     String
+  mimeType     String
+  byteSize     Int
+  content      Bytes?
+  storedFileId String?
+  storedFile   StoredFile?           @relation(fields: [storedFileId], references: [id], onDelete: SetNull)
+  visibility   CaseCommentVisibility @default(CUSTOMER)
+  uploadedBy   String?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
 
   @@index([caseId])
   @@index([caseId, visibility])
@@ -5013,35 +5023,40 @@ model SalesOrderReleaseEvent {
 
 /// Platform-owned file metadata. Bytes are stored by the configured storage adapter.
 model StoredFile {
-  id              String   @id @default(cuid())
-  storageKey      String   @unique
-  fileName        String
-  mimeType        String
-  sizeBytes       Int
-  sha256          String
-  ownerCustomerId String?
-  uploadedById    String?
-  createdAt       DateTime @default(now())
-  customerDocuments CustomerDocument[]
+  id                           String                            @id @default(cuid())
+  storageKey                   String                            @unique
+  fileName                     String
+  mimeType                     String
+  sizeBytes                    Int
+  sha256                       String
+  ownerCustomerId              String?
+  uploadedById                 String?
+  createdAt                    DateTime                          @default(now())
+  customerDocuments            CustomerDocument[]
+  commercialInquiryAttachments CommercialInquiryAttachment[]
+  cableMasterAttachments       CableMasterAttachment[]
+  inquiryLineAttachments       CommercialInquiryLineAttachment[]
+  caseAttachments              CaseAttachment[]
+  marketMetalImportBatches     MarketMetalImportBatch[]
 
   @@index([sha256])
   @@index([ownerCustomerId, createdAt])
 }
 
 model CustomerDocument {
-  id              String   @id @default(cuid())
-  customerId      String
-  storedFileId    String
-  category        String
-  title           String
-  validFrom       DateTime?
-  validTo         DateTime?
-  visibleToCustomer Boolean @default(true)
-  createdBy       String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
-  customer        Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  storedFile      StoredFile @relation(fields: [storedFileId], references: [id], onDelete: Restrict)
+  id                String     @id @default(cuid())
+  customerId        String
+  storedFileId      String
+  category          String
+  title             String
+  validFrom         DateTime?
+  validTo           DateTime?
+  visibleToCustomer Boolean    @default(true)
+  createdBy         String?
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+  customer          Customer   @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  storedFile        StoredFile @relation(fields: [storedFileId], references: [id], onDelete: Restrict)
 
   @@index([customerId, category, visibleToCustomer])
   @@index([storedFileId])

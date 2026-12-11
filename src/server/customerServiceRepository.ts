@@ -6,6 +6,7 @@ import { issue } from '../platform/errors/domainError';
 import { appendServerAudit } from './serverAudit';
 import { allocateNextNumber, upsertNumberSequence } from './numberSequenceService';
 import { decodeAttachmentContent, MAX_ATTACHMENT_BYTES } from './attachmentRepository';
+import { readStoredFile, writeStoredFile } from './fileStorage';
 import {
   assertCanAccessServiceCaseOwnership,
   assertCanAssignServiceCase,
@@ -886,13 +887,15 @@ export async function addCaseAttachment(
   }
   const visibility = resolveCommentVisibilityForActor(actor.userType, input.visibility);
   const prisma = requirePrisma();
+  const stored = await writeStoredFile(actor, { fileName: input.fileName || 'attachment', mimeType: input.mimeType || 'application/octet-stream', content, ownerCustomerId: existing.customerId });
   await prisma.caseAttachment.create({
     data: {
       caseId: existing.id,
       fileName: input.fileName || 'attachment',
       mimeType: input.mimeType || 'application/octet-stream',
       byteSize: content.length,
-      content,
+      content: null,
+      storedFileId: stored.id,
       visibility,
       uploadedBy: actorLabel(actor),
     },
@@ -921,6 +924,7 @@ export async function getCaseAttachmentContent(idOrNumber: string, attachmentId:
   if (actor.userType === 'customer' && attachment.visibility !== 'CUSTOMER') {
     throw issue('UNAUTHORIZED', 'This attachment is not visible to customer users.');
   }
+  if (attachment.storedFileId) return { ...attachment, content: (await readStoredFile(actor, attachment.storedFileId)).content };
   return attachment;
 }
 

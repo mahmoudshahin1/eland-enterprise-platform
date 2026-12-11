@@ -10,6 +10,7 @@ import {
   listMarketMetalImports,
   publishMarketMetalImport,
 } from './marketMetalImportRepository';
+import { readStoredFile } from './fileStorage';
 
 export const marketMetalImportRouter = Router();
 
@@ -45,7 +46,7 @@ marketMetalImportRouter.get('/market-metals/imports/:id', async (req, res) => {
       import: {
         ...batch,
         image: undefined,
-        hasImage: Boolean(batch.image),
+        hasImage: Boolean(batch.image || batch.storedFileId),
       },
     });
   } catch (err) {
@@ -58,9 +59,10 @@ marketMetalImportRouter.get('/market-metals/imports/:id/image', async (req, res)
     const actor = await resolveRequestActor(req.headers.authorization);
     assertCanViewMasterDataCatalog(actor);
     const batch = await getMarketMetalImport(req.params.id);
-    if (!batch?.image) return res.status(404).json({ error: 'No image stored.', code: 'NOT_FOUND' });
+    if (!batch?.image && !batch?.storedFileId) return res.status(404).json({ error: 'No image stored.', code: 'NOT_FOUND' });
+    const content = batch.storedFileId ? (await readStoredFile(actor, batch.storedFileId)).content : batch.image;
     res.setHeader('Content-Type', batch.mimeType || 'application/octet-stream');
-    return res.send(batch.image);
+    return res.send(content);
   } catch (err) {
     handle(err, res);
   }
@@ -72,7 +74,7 @@ marketMetalImportRouter.post('/market-metals/imports', async (req, res) => {
     assertCanManageCostingConfiguration(actor);
     const batch = await createMarketMetalImport(req.body || {}, actor);
     res.status(201).json({
-      import: { ...batch, image: undefined, hasImage: Boolean(batch.image) },
+        import: { ...batch, image: undefined, hasImage: Boolean(batch.image || batch.storedFileId) },
     });
   } catch (err) {
     handle(err, res);

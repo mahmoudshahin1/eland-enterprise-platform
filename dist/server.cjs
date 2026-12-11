@@ -9649,6 +9649,73 @@ var init_rbac = __esm({
   }
 });
 
+// src/server/fileStorage.ts
+function safeStoragePath(storageKey) {
+  const key2 = String(storageKey || "").trim();
+  if (!key2 || key2.includes("\\") || key2.includes("..") || import_node_path2.default.isAbsolute(key2)) throw issue("VALIDATION_FAILED", "Invalid storage key.");
+  const resolved = import_node_path2.default.resolve(STORAGE_ROOT, key2);
+  if (!resolved.startsWith(`${STORAGE_ROOT}${import_node_path2.default.sep}`)) throw issue("VALIDATION_FAILED", "Invalid storage key.");
+  return resolved;
+}
+function assertMagicBytes(mimeType, content) {
+  const starts = (value) => content.subarray(0, value.length).toString("ascii") === value;
+  const isPng = content.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  const isJpeg = content.subarray(0, 3).equals(Buffer.from([255, 216, 255]));
+  const isZip2 = content.subarray(0, 2).toString("ascii") === "PK";
+  if (mimeType === "application/pdf" && !starts("%PDF-")) throw issue("VALIDATION_FAILED", "PDF content signature is invalid.");
+  if (mimeType === "image/png" && !isPng) throw issue("VALIDATION_FAILED", "PNG content signature is invalid.");
+  if (mimeType === "image/jpeg" && !isJpeg) throw issue("VALIDATION_FAILED", "JPEG content signature is invalid.");
+  if ((mimeType.includes("spreadsheet") || mimeType.includes("excel") || mimeType.includes("zip")) && !isZip2) throw issue("VALIDATION_FAILED", "Workbook content signature is invalid.");
+}
+async function readStoredFile(actor, id) {
+  const prisma4 = getPrisma();
+  if (!prisma4) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
+  if (!actor.id && !actor.email && !actor.name) throw issue("UNAUTHORIZED", "Sign in is required.");
+  const file = await prisma4.storedFile.findUnique({ where: { id }, include: { customerDocuments: { select: { customerId: true, visibleToCustomer: true } } } });
+  if (!file) throw issue("NOT_FOUND", "Stored file not found.");
+  if (actor.userType === "customer") {
+    const ids = new Set(actor.customerMasterIds || (actor.customerId ? [actor.customerId] : []));
+    if (!(file.ownerCustomerId && ids.has(file.ownerCustomerId)) && !file.customerDocuments.some((document2) => document2.visibleToCustomer && ids.has(document2.customerId))) {
+      throw issue("UNAUTHORIZED", "You are not allowed to read this file.");
+    }
+  }
+  const content = await import_node_fs2.promises.readFile(safeStoragePath(file.storageKey));
+  return { file, content };
+}
+async function writeStoredFile(actor, input) {
+  const prisma4 = getPrisma();
+  if (!prisma4) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
+  if (!actor.id && !actor.email && !actor.name) throw issue("UNAUTHORIZED", "Sign in is required.");
+  if (!Buffer.isBuffer(input.content) || input.content.byteLength === 0) throw issue("VALIDATION_FAILED", "File content is required.");
+  if (input.content.byteLength > 10 * 1024 * 1024) throw issue("VALIDATION_FAILED", "Files are limited to 10 MB.");
+  const fileName = String(input.fileName || "upload.bin").replace(/[\\/\r\n\0]/g, "_").trim() || "upload.bin";
+  const mimeType = String(input.mimeType || "application/octet-stream").split(";")[0].trim().toLowerCase();
+  assertMagicBytes(mimeType, input.content);
+  const sha256 = import_node_crypto5.default.createHash("sha256").update(input.content).digest("hex");
+  const storageKey = `${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}/${import_node_crypto5.default.randomUUID()}-${fileName}`;
+  const target = safeStoragePath(storageKey);
+  await import_node_fs2.promises.mkdir(import_node_path2.default.dirname(target), { recursive: true });
+  await import_node_fs2.promises.writeFile(target, input.content, { flag: "wx" });
+  try {
+    const stored = await prisma4.storedFile.create({ data: { storageKey, fileName, mimeType, sizeBytes: input.content.byteLength, sha256, ownerCustomerId: input.ownerCustomerId || null, uploadedById: actor.id || actor.email || null } });
+    return stored;
+  } catch (err) {
+    await import_node_fs2.promises.rm(target, { force: true });
+    throw err;
+  }
+}
+var import_node_path2, import_node_fs2, import_node_crypto5, STORAGE_ROOT;
+var init_fileStorage = __esm({
+  "src/server/fileStorage.ts"() {
+    import_node_path2 = __toESM(require("node:path"), 1);
+    import_node_fs2 = require("node:fs");
+    import_node_crypto5 = __toESM(require("node:crypto"), 1);
+    init_db();
+    init_domainError();
+    STORAGE_ROOT = import_node_path2.default.resolve(process.env.STORAGE_ROOT || import_node_path2.default.join(process.cwd(), ".storage"));
+  }
+});
+
 // src/domain/inquiryLineAttachments.ts
 function lineHasRequiredTechnicalOffer(attachments) {
   return (attachments || []).some((a) => a.kind === LINE_ATTACHMENT_KIND_TECHNICAL_OFFER);
@@ -9730,6 +9797,7 @@ async function upsertCableMasterAttachment(materialNumber, input, actor) {
     throw err;
   }
   const content = decodeAttachmentContent(input.contentBase64);
+  const stored = await writeStoredFile(actor, { fileName, mimeType: input.mimeType?.trim() || "application/octet-stream", content });
   const row2 = await prisma4.cableMasterAttachment.upsert({
     where: { materialNumber_kind: { materialNumber, kind } },
     create: {
@@ -9738,7 +9806,8 @@ async function upsertCableMasterAttachment(materialNumber, input, actor) {
       fileName,
       mimeType: input.mimeType?.trim() || "application/octet-stream",
       byteSize: content.length,
-      content,
+      content: null,
+      storedFileId: stored.id,
       source: input.source?.trim() || ATTACHMENT_SOURCE_MANUAL,
       uploadedBy: actor.name || actor.email || actor.id
     },
@@ -9746,7 +9815,8 @@ async function upsertCableMasterAttachment(materialNumber, input, actor) {
       fileName,
       mimeType: input.mimeType?.trim() || "application/octet-stream",
       byteSize: content.length,
-      content,
+      content: null,
+      storedFileId: stored.id,
       source: input.source?.trim() || ATTACHMENT_SOURCE_MANUAL,
       uploadedBy: actor.name || actor.email || actor.id
     }
@@ -9763,6 +9833,7 @@ async function getCableMasterAttachmentContent(materialNumber, attachmentId) {
     err.code = "NOT_FOUND";
     throw err;
   }
+  if (row2.storedFileId) return { ...row2, content: (await readStoredFile(storageReader, row2.storedFileId)).content };
   return row2;
 }
 async function deleteCableMasterAttachment(materialNumber, attachmentId, actor) {
@@ -9795,6 +9866,7 @@ async function copyCableMasterAttachmentsToLine(inquiryLineId, materialNumber, a
         mimeType: master.mimeType,
         byteSize: master.byteSize,
         content: master.content,
+        storedFileId: master.storedFileId,
         source: ATTACHMENT_SOURCE_CABLE_MASTER,
         cableMasterAttachmentId: master.id,
         uploadedBy: actor.name || actor.email || actor.id
@@ -9819,6 +9891,7 @@ async function copyLineAttachmentsToLine(sourceLineId, targetLineId, actor) {
         mimeType: src.mimeType,
         byteSize: src.byteSize,
         content: src.content,
+        storedFileId: src.storedFileId,
         source: src.source,
         cableMasterAttachmentId: src.cableMasterAttachmentId,
         uploadedBy: actor.name || actor.email || actor.id
@@ -9857,6 +9930,7 @@ async function upsertInquiryLineAttachment(inquiryLineId, input, actor) {
     throw err;
   }
   const content = decodeAttachmentContent(input.contentBase64);
+  const stored = await writeStoredFile(actor, { fileName, mimeType: input.mimeType?.trim() || "application/octet-stream", content });
   const existing = await prisma4.commercialInquiryLineAttachment.findFirst({
     where: { inquiryLineId, kind }
   });
@@ -9866,7 +9940,8 @@ async function upsertInquiryLineAttachment(inquiryLineId, input, actor) {
       fileName,
       mimeType: input.mimeType?.trim() || "application/octet-stream",
       byteSize: content.length,
-      content,
+      content: null,
+      storedFileId: stored.id,
       source: input.source?.trim() || ATTACHMENT_SOURCE_MANUAL,
       uploadedBy: actor.name || actor.email || actor.id
     }
@@ -9877,7 +9952,8 @@ async function upsertInquiryLineAttachment(inquiryLineId, input, actor) {
       fileName,
       mimeType: input.mimeType?.trim() || "application/octet-stream",
       byteSize: content.length,
-      content,
+      content: null,
+      storedFileId: stored.id,
       source: input.source?.trim() || ATTACHMENT_SOURCE_MANUAL,
       uploadedBy: actor.name || actor.email || actor.id
     }
@@ -9894,6 +9970,7 @@ async function getInquiryLineAttachmentContent(inquiryLineId, attachmentId) {
     err.code = "NOT_FOUND";
     throw err;
   }
+  if (row2.storedFileId) return { ...row2, content: (await readStoredFile(storageReader, row2.storedFileId)).content };
   return row2;
 }
 async function deleteInquiryLineAttachment(inquiryLineId, attachmentId, actor) {
@@ -9925,12 +10002,14 @@ async function linesMissingTechnicalOffer(inquiryId) {
     )
   ).map((l) => l.lineNumber);
 }
-var MAX_ATTACHMENT_BYTES;
+var storageReader, MAX_ATTACHMENT_BYTES;
 var init_attachmentRepository = __esm({
   "src/server/attachmentRepository.ts"() {
     init_db();
     init_rbac();
+    init_fileStorage();
     init_inquiryLineAttachments();
+    storageReader = { userType: "internal", name: "attachment-reader" };
     MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
   }
 });
@@ -21706,7 +21785,13 @@ var init_settingsRegistry = __esm({
       "notifications.emailEnabled": { defaultValue: false, validate: (v) => typeof v === "boolean" },
       "storage.maxImportBytes": { defaultValue: 50 * 1024 * 1024, validate: (v) => Number.isInteger(v) && v > 0 },
       "storage.maxDocumentBytes": { defaultValue: 10 * 1024 * 1024, validate: (v) => Number.isInteger(v) && v > 0 },
-      "workflow.emergencyPublishEnabled": { defaultValue: false, validate: (v) => typeof v === "boolean" }
+      "workflow.emergencyPublishEnabled": { defaultValue: false, validate: (v) => typeof v === "boolean" },
+      // Flow switches are explicit rollout controls. STANDARD stays on for compatibility;
+      // the other flows remain opt-in until their parity transcripts are approved.
+      "workflow.engine.standard": { defaultValue: true, validate: (v) => typeof v === "boolean" },
+      "workflow.engine.vip": { defaultValue: false, validate: (v) => typeof v === "boolean" },
+      "workflow.engine.customCable": { defaultValue: false, validate: (v) => typeof v === "boolean" },
+      "workflow.engine.orderRelease": { defaultValue: false, validate: (v) => typeof v === "boolean" }
     };
   }
 });
@@ -21973,7 +22058,7 @@ function toTemplateView(template) {
   };
 }
 function workflowContentHash(input) {
-  return (0, import_node_crypto8.createHash)("sha256").update(JSON.stringify(input)).digest("hex");
+  return (0, import_node_crypto9.createHash)("sha256").update(JSON.stringify(input)).digest("hex");
 }
 async function appendWorkflowEvent(tx, input) {
   await tx.workflowEvent.create({
@@ -22873,6 +22958,18 @@ function serializeInstance(instance) {
   };
 }
 async function startStandardInquiryWorkflow(inquiry, actor) {
+  if (!await getAdminSetting("workflow.engine.standard")) {
+    await appendServerAudit({
+      actorId: actor.id,
+      actorName: actor.name || actor.email,
+      entity: "CommercialInquiry",
+      entityId: inquiry.inquiryNumber,
+      action: "STANDARD_WORKFLOW_ENGINE_DISABLED",
+      newValue: { flow: "standard" },
+      message: `STANDARD workflow engine switch is off for ${inquiry.inquiryNumber}`
+    });
+    return null;
+  }
   const process2 = readInquiryProcessFromMetadata(inquiry.commercialMetadata);
   if (process2?.processCode !== "STANDARD_WORKFLOW") {
     return null;
@@ -22900,10 +22997,10 @@ async function noteVipFastTrackWorkflowBoundary(inquiry, actor) {
     message: `VIP fast track boundary recorded for ${inquiry.inquiryNumber}`
   });
 }
-var import_node_crypto8, instanceInclude;
+var import_node_crypto9, instanceInclude;
 var init_workflowRuntimeRepository = __esm({
   "src/server/workflowRuntimeRepository.ts"() {
-    import_node_crypto8 = require("node:crypto");
+    import_node_crypto9 = require("node:crypto");
     init_db();
     init_serverAudit();
     init_rbac();
@@ -36923,13 +37020,20 @@ async function addInquiryAttachment(inquiryId, input, actor) {
     err.code = "INVALID_REQUEST_INPUTS";
     throw err;
   }
+  const stored = await writeStoredFile(actor, {
+    fileName,
+    mimeType: input.mimeType?.trim() || "application/octet-stream",
+    content,
+    ownerCustomerId: inquiry.customerMasterId || inquiry.customerId
+  });
   const row2 = await prisma4.commercialInquiryAttachment.create({
     data: {
       inquiryId: inquiry.id,
       fileName,
       mimeType: input.mimeType?.trim() || "application/octet-stream",
       byteSize: content.length,
-      content,
+      content: null,
+      storedFileId: stored.id,
       uploadedBy: actor.name || actor.email || actor.id
     }
   });
@@ -36969,6 +37073,7 @@ async function getInquiryAttachmentContent(inquiryId, attachmentId, actor) {
     err.code = "NOT_FOUND";
     throw err;
   }
+  if (row2.storedFileId) return { ...row2, content: (await readStoredFile(actor, row2.storedFileId)).content };
   return row2;
 }
 async function deleteInquiryAttachment(inquiryId, attachmentId, actor) {
@@ -37025,6 +37130,7 @@ var init_commercialRepository = __esm({
     init_standardWorkflowNotifications();
     init_rbac();
     init_domainError();
+    init_fileStorage();
     init_inquiryPortalLifecycle();
     init_customerScope();
     init_marketMetalPriceDefaults();
@@ -39396,10 +39502,10 @@ var init_commercialOfferPdfLayout = __esm({
 
 // src/server/commercialOfferPdfRenderer.ts
 function logoPath() {
-  return import_node_path2.default.join(process.cwd(), "public", "logo.png");
+  return import_node_path3.default.join(process.cwd(), "public", "logo.png");
 }
 function heroPath() {
-  return import_node_path2.default.join(process.cwd(), "public", "customer-home", "hero-drums.jpg");
+  return import_node_path3.default.join(process.cwd(), "public", "customer-home", "hero-drums.jpg");
 }
 function offerDateLabel(iso5) {
   const parsed = new Date(iso5);
@@ -39417,7 +39523,7 @@ function drawHeader2(doc, offer, compact) {
   const company2 = offer.company;
   doc.rect(0, 0, 595.28, compact ? 52 : 92).fill("#FFFFFF");
   const logo = logoPath();
-  if (import_node_fs2.default.existsSync(logo)) {
+  if (import_node_fs3.default.existsSync(logo)) {
     try {
       doc.image(logo, LEFT, compact ? 10 : 16, { fit: compact ? [86, 28] : [108, 40] });
     } catch {
@@ -39440,7 +39546,7 @@ function drawHeader2(doc, offer, compact) {
   const bannerW = 195;
   const bannerH = compact ? 40 : 78;
   const hero = heroPath();
-  if (import_node_fs2.default.existsSync(hero)) {
+  if (import_node_fs3.default.existsSync(hero)) {
     try {
       doc.save();
       doc.rect(bannerX, 0, bannerW, bannerH).clip();
@@ -39756,11 +39862,11 @@ ${offer.greeting.companyName}`,
     doc.end();
   });
 }
-var import_node_fs2, import_node_path2, import_pdfkit2, NAVY, NAVY_DEEP, RED, TEAL, MUTED, INK, RULE, BAND, PAGE_BOTTOM, COMPACT_PAGE_TOP, LEFT, RIGHT, WIDTH;
+var import_node_fs3, import_node_path3, import_pdfkit2, NAVY, NAVY_DEEP, RED, TEAL, MUTED, INK, RULE, BAND, PAGE_BOTTOM, COMPACT_PAGE_TOP, LEFT, RIGHT, WIDTH;
 var init_commercialOfferPdfRenderer = __esm({
   "src/server/commercialOfferPdfRenderer.ts"() {
-    import_node_fs2 = __toESM(require("node:fs"), 1);
-    import_node_path2 = __toESM(require("node:path"), 1);
+    import_node_fs3 = __toESM(require("node:fs"), 1);
+    import_node_path3 = __toESM(require("node:path"), 1);
     import_pdfkit2 = __toESM(require("pdfkit"), 1);
     init_commercialOfferDocument();
     init_commercialOfferTemplate();
@@ -43538,13 +43644,15 @@ async function addCaseAttachment(idOrNumber, input, actor) {
   }
   const visibility = resolveCommentVisibilityForActor(actor.userType, input.visibility);
   const prisma4 = requirePrisma63();
+  const stored = await writeStoredFile(actor, { fileName: input.fileName || "attachment", mimeType: input.mimeType || "application/octet-stream", content, ownerCustomerId: existing.customerId });
   await prisma4.caseAttachment.create({
     data: {
       caseId: existing.id,
       fileName: input.fileName || "attachment",
       mimeType: input.mimeType || "application/octet-stream",
       byteSize: content.length,
-      content,
+      content: null,
+      storedFileId: stored.id,
       visibility,
       uploadedBy: actorLabel15(actor)
     }
@@ -43572,6 +43680,7 @@ async function getCaseAttachmentContent(idOrNumber, attachmentId, actor) {
   if (actor.userType === "customer" && attachment.visibility !== "CUSTOMER") {
     throw issue("UNAUTHORIZED", "This attachment is not visible to customer users.");
   }
+  if (attachment.storedFileId) return { ...attachment, content: (await readStoredFile(actor, attachment.storedFileId)).content };
   return attachment;
 }
 async function changeCaseStatus(idOrNumber, input, actor) {
@@ -43778,6 +43887,7 @@ var init_customerServiceRepository = __esm({
     init_serverAudit();
     init_numberSequenceService();
     init_attachmentRepository();
+    init_fileStorage();
     init_rbac();
     init_customerScope();
     init_complaintCategorySeed();
@@ -44431,7 +44541,7 @@ function loginRateLimit(req, res, next) {
 
 // src/server/masterDataRoutes.ts
 var import_path = __toESM(require("path"), 1);
-var import_node_crypto6 = __toESM(require("node:crypto"), 1);
+var import_node_crypto7 = __toESM(require("node:crypto"), 1);
 var XLSX7 = __toESM(require("xlsx"), 1);
 
 // src/server/engineeringMappingApprovalGuard.ts
@@ -46430,7 +46540,7 @@ async function commitCableScrapImport(rows, actor) {
 
 // src/services/importWorkbookAnalysis.ts
 var XLSX6 = __toESM(require("xlsx"), 1);
-var import_node_crypto5 = __toESM(require("node:crypto"), 1);
+var import_node_crypto6 = __toESM(require("node:crypto"), 1);
 var ALIASES = {
   cables: {
     materialNumber: ["material number", "material no", "materialnumber", "cable code", "sku"],
@@ -46526,7 +46636,7 @@ function analyzeWorkbook(wb, input = {}) {
     }
   }
   return {
-    workbookSha256: import_node_crypto5.default.createHash("sha256").update(input.fingerprint || JSON.stringify(wb.SheetNames)).digest("hex"),
+    workbookSha256: import_node_crypto6.default.createHash("sha256").update(input.fingerprint || JSON.stringify(wb.SheetNames)).digest("hex"),
     sourceFile: input.sourceFile || "upload.xlsx",
     requestedKind,
     detectedKind,
@@ -48082,7 +48192,7 @@ async function runImport(req, persist) {
     enforceForeignKeys: true
   });
   const fingerprintInput = typeof req.body.workbookBase64 === "string" ? req.body.workbookBase64.replace(/^data:.*?;base64,/, "").trim() : JSON.stringify(rows);
-  result.batch.workbookSha256 = import_node_crypto6.default.createHash("sha256").update(fingerprintInput || "").digest("hex");
+  result.batch.workbookSha256 = import_node_crypto7.default.createHash("sha256").update(fingerprintInput || "").digest("hex");
   if (persist) result.batch.idempotencyKey = String(req.body.idempotencyKey || `C2_IMPORT:${result.batch.workbookSha256}`);
   return { result, actor, kind };
 }
@@ -48188,6 +48298,7 @@ init_rbac();
 
 // src/server/marketMetalImportRepository.ts
 init_db();
+init_fileStorage();
 
 // src/domain/lmeOfficialPriceImport.ts
 var LME_INSTRUMENTS = [
@@ -48304,12 +48415,14 @@ async function createMarketMetalImport(input, actor) {
   const prisma4 = requirePrisma10();
   const extracted = input.tableText?.trim() ? parseLmeOfficialPriceTable(input.tableText) : { sheetDate: null, confidence: "LOW", rows: [] };
   const image = input.imageBase64 ? Buffer.from(input.imageBase64, "base64") : null;
+  const stored = image ? await writeStoredFile(actor, { fileName: input.sourceFileName || "market-metal-import.bin", mimeType: input.mimeType || "application/octet-stream", content: image }) : null;
   const batch = await prisma4.marketMetalImportBatch.create({
     data: {
       status: "IN_REVIEW",
       sourceFileName: input.sourceFileName || null,
       mimeType: input.mimeType || null,
-      image,
+      image: null,
+      storedFileId: stored?.id || null,
       extractedJson: extracted,
       quoteDate: extracted.sheetDate ? new Date(extracted.sheetDate) : null,
       confidence: extracted.confidence,
@@ -48430,6 +48543,7 @@ async function publishMarketMetalImport(id, actor) {
 }
 
 // src/server/marketMetalImportRoutes.ts
+init_fileStorage();
 var marketMetalImportRouter = (0, import_express2.Router)();
 function handle(err, res) {
   const error = err;
@@ -48461,7 +48575,7 @@ marketMetalImportRouter.get("/market-metals/imports/:id", async (req, res) => {
       import: {
         ...batch,
         image: void 0,
-        hasImage: Boolean(batch.image)
+        hasImage: Boolean(batch.image || batch.storedFileId)
       }
     });
   } catch (err) {
@@ -48473,9 +48587,10 @@ marketMetalImportRouter.get("/market-metals/imports/:id/image", async (req, res)
     const actor = await resolveRequestActor(req.headers.authorization);
     assertCanViewMasterDataCatalog(actor);
     const batch = await getMarketMetalImport(req.params.id);
-    if (!batch?.image) return res.status(404).json({ error: "No image stored.", code: "NOT_FOUND" });
+    if (!batch?.image && !batch?.storedFileId) return res.status(404).json({ error: "No image stored.", code: "NOT_FOUND" });
+    const content = batch.storedFileId ? (await readStoredFile(actor, batch.storedFileId)).content : batch.image;
     res.setHeader("Content-Type", batch.mimeType || "application/octet-stream");
-    return res.send(batch.image);
+    return res.send(content);
   } catch (err) {
     handle(err, res);
   }
@@ -48486,7 +48601,7 @@ marketMetalImportRouter.post("/market-metals/imports", async (req, res) => {
     assertCanManageCostingConfiguration(actor);
     const batch = await createMarketMetalImport(req.body || {}, actor);
     res.status(201).json({
-      import: { ...batch, image: void 0, hasImage: Boolean(batch.image) }
+      import: { ...batch, image: void 0, hasImage: Boolean(batch.image || batch.storedFileId) }
     });
   } catch (err) {
     handle(err, res);
@@ -51470,7 +51585,7 @@ function createTechnicalOfficeRequestRouter(deps = { resolveActor: resolveReques
 var technicalOfficeRequestRouter = createTechnicalOfficeRequestRouter();
 
 // src/server/email/outlookBridgeRoutes.ts
-var import_node_crypto7 = __toESM(require("node:crypto"), 1);
+var import_node_crypto8 = __toESM(require("node:crypto"), 1);
 var import_express9 = require("express");
 init_emailDelivery();
 init_mailConfig();
@@ -51480,7 +51595,7 @@ function tokenMatches(supplied, expected) {
   if (!expected || typeof supplied !== "string") return false;
   const a = Buffer.from(supplied);
   const b = Buffer.from(expected);
-  return a.length === b.length && import_node_crypto7.default.timingSafeEqual(a, b);
+  return a.length === b.length && import_node_crypto8.default.timingSafeEqual(a, b);
 }
 function createOutlookBridgeRouter(deps = defaultDeps4) {
   const router = (0, import_express9.Router)();
@@ -63800,7 +63915,7 @@ async function requireCostingInquiryAuth(req, res, options = {}) {
 }
 
 // src/server/containerStudyRepository.ts
-var import_node_crypto9 = require("node:crypto");
+var import_node_crypto10 = require("node:crypto");
 var import_client18 = require("@prisma/client");
 init_db();
 init_serverAudit();
@@ -66061,7 +66176,7 @@ async function captureInputSnapshot(studyId, input, actor) {
     where: { id: { in: versionIds } },
     include: { containerType: true }
   });
-  const snapshotId = `css-${study.studyNumber}-v${study.versionNo}-${(0, import_node_crypto9.randomUUID)()}`;
+  const snapshotId = `css-${study.studyNumber}-v${study.versionNo}-${(0, import_node_crypto10.randomUUID)()}`;
   const created = await prisma4.$transaction(async (tx) => {
     const snapshot = await tx.containerStudyInputSnapshot.create({
       data: {
@@ -78621,70 +78736,7 @@ customerPortalRouter.get("/quotations/:id", async (req, res) => {
 // src/server/fileRoutes.ts
 var import_express43 = __toESM(require("express"), 1);
 init_auth();
-
-// src/server/fileStorage.ts
-var import_node_path3 = __toESM(require("node:path"), 1);
-var import_node_fs3 = require("node:fs");
-var import_node_crypto10 = __toESM(require("node:crypto"), 1);
-init_db();
-init_domainError();
-var STORAGE_ROOT = import_node_path3.default.resolve(process.env.STORAGE_ROOT || import_node_path3.default.join(process.cwd(), ".storage"));
-function safeStoragePath(storageKey) {
-  const key2 = String(storageKey || "").trim();
-  if (!key2 || key2.includes("\\") || key2.includes("..") || import_node_path3.default.isAbsolute(key2)) throw issue("VALIDATION_FAILED", "Invalid storage key.");
-  const resolved = import_node_path3.default.resolve(STORAGE_ROOT, key2);
-  if (!resolved.startsWith(`${STORAGE_ROOT}${import_node_path3.default.sep}`)) throw issue("VALIDATION_FAILED", "Invalid storage key.");
-  return resolved;
-}
-function assertMagicBytes(mimeType, content) {
-  const starts = (value) => content.subarray(0, value.length).toString("ascii") === value;
-  const isPng = content.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-  const isJpeg = content.subarray(0, 3).equals(Buffer.from([255, 216, 255]));
-  const isZip2 = content.subarray(0, 2).toString("ascii") === "PK";
-  if (mimeType === "application/pdf" && !starts("%PDF-")) throw issue("VALIDATION_FAILED", "PDF content signature is invalid.");
-  if (mimeType === "image/png" && !isPng) throw issue("VALIDATION_FAILED", "PNG content signature is invalid.");
-  if (mimeType === "image/jpeg" && !isJpeg) throw issue("VALIDATION_FAILED", "JPEG content signature is invalid.");
-  if ((mimeType.includes("spreadsheet") || mimeType.includes("excel") || mimeType.includes("zip")) && !isZip2) throw issue("VALIDATION_FAILED", "Workbook content signature is invalid.");
-}
-async function readStoredFile(actor, id) {
-  const prisma4 = getPrisma();
-  if (!prisma4) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
-  if (!actor.id && !actor.email && !actor.name) throw issue("UNAUTHORIZED", "Sign in is required.");
-  const file = await prisma4.storedFile.findUnique({ where: { id }, include: { customerDocuments: { select: { customerId: true, visibleToCustomer: true } } } });
-  if (!file) throw issue("NOT_FOUND", "Stored file not found.");
-  if (actor.userType === "customer") {
-    const ids = new Set(actor.customerMasterIds || (actor.customerId ? [actor.customerId] : []));
-    if (!file.customerDocuments.some((document2) => document2.visibleToCustomer && ids.has(document2.customerId))) {
-      throw issue("UNAUTHORIZED", "You are not allowed to read this file.");
-    }
-  }
-  const content = await import_node_fs3.promises.readFile(safeStoragePath(file.storageKey));
-  return { file, content };
-}
-async function writeStoredFile(actor, input) {
-  const prisma4 = getPrisma();
-  if (!prisma4) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
-  if (!actor.id && !actor.email && !actor.name) throw issue("UNAUTHORIZED", "Sign in is required.");
-  if (!Buffer.isBuffer(input.content) || input.content.byteLength === 0) throw issue("VALIDATION_FAILED", "File content is required.");
-  if (input.content.byteLength > 10 * 1024 * 1024) throw issue("VALIDATION_FAILED", "Files are limited to 10 MB.");
-  const fileName = String(input.fileName || "upload.bin").replace(/[\\/\r\n\0]/g, "_").trim() || "upload.bin";
-  const mimeType = String(input.mimeType || "application/octet-stream").split(";")[0].trim().toLowerCase();
-  assertMagicBytes(mimeType, input.content);
-  const sha256 = import_node_crypto10.default.createHash("sha256").update(input.content).digest("hex");
-  const storageKey = `${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}/${import_node_crypto10.default.randomUUID()}-${fileName}`;
-  const target = safeStoragePath(storageKey);
-  await import_node_fs3.promises.mkdir(import_node_path3.default.dirname(target), { recursive: true });
-  await import_node_fs3.promises.writeFile(target, input.content, { flag: "wx" });
-  try {
-    const stored = await prisma4.storedFile.create({ data: { storageKey, fileName, mimeType, sizeBytes: input.content.byteLength, sha256, ownerCustomerId: input.ownerCustomerId || null, uploadedById: actor.id || actor.email || null } });
-    return stored;
-  } catch (err) {
-    await import_node_fs3.promises.rm(target, { force: true });
-    throw err;
-  }
-}
-
-// src/server/fileRoutes.ts
+init_fileStorage();
 init_domainError();
 init_rbacEngine();
 var fileRouter = (0, import_express43.Router)();

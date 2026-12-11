@@ -40,6 +40,7 @@ import { notifyStandardWorkflowEvent } from './standardWorkflowNotifications';
 import { assertCanAccessInquiryOwnership } from './rbac';
 import { issue } from '../platform/errors/domainError';
 import { RequestActor } from './auth';
+import { readStoredFile, writeStoredFile } from './fileStorage';
 import { portalInquiryEditable, portalLifecycleFromInquiry, withPortalLifecycle } from '../domain/inquiryPortalLifecycle';
 import { lookupCustomerMasterId, resolveCustomerMasterIdForActor, assertCustomerBusinessScope } from './customerScope';
 import { applyMarketMetalSourceOnUpdate, applySystemMarketMetalDefaultsOnCreate } from '../domain/marketMetalPriceDefaults';
@@ -2721,13 +2722,20 @@ export async function addInquiryAttachment(
     (err as Error & { code: string }).code = 'INVALID_REQUEST_INPUTS';
     throw err;
   }
+  const stored = await writeStoredFile(actor, {
+    fileName,
+    mimeType: input.mimeType?.trim() || 'application/octet-stream',
+    content,
+    ownerCustomerId: inquiry.customerMasterId || inquiry.customerId,
+  });
   const row = await prisma.commercialInquiryAttachment.create({
     data: {
       inquiryId: inquiry.id,
       fileName,
       mimeType: input.mimeType?.trim() || 'application/octet-stream',
       byteSize: content.length,
-      content,
+      content: null,
+      storedFileId: stored.id,
       uploadedBy: actor.name || actor.email || actor.id,
     },
   });
@@ -2768,6 +2776,7 @@ export async function getInquiryAttachmentContent(inquiryId: string, attachmentI
     (err as Error & { code: string }).code = 'NOT_FOUND';
     throw err;
   }
+  if (row.storedFileId) return { ...row, content: (await readStoredFile(actor, row.storedFileId)).content };
   return row;
 }
 

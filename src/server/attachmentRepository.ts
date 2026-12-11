@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { RequestActor } from './auth';
 import { assertCanProcessTechnicalOffice } from './rbac';
+import { readStoredFile, writeStoredFile } from './fileStorage';
 import {
   ATTACHMENT_SOURCE_CABLE_MASTER,
   ATTACHMENT_SOURCE_MANUAL,
@@ -13,6 +14,8 @@ function requirePrisma() {
   if (!prisma) throw new Error('PostgreSQL is not configured or not reachable.');
   return prisma;
 }
+
+const storageReader = { userType: 'internal', name: 'attachment-reader' } as RequestActor;
 
 export const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
 
@@ -94,6 +97,7 @@ export async function upsertCableMasterAttachment(
     throw err;
   }
   const content = decodeAttachmentContent(input.contentBase64);
+  const stored = await writeStoredFile(actor, { fileName, mimeType: input.mimeType?.trim() || 'application/octet-stream', content });
   const row = await prisma.cableMasterAttachment.upsert({
     where: { materialNumber_kind: { materialNumber, kind } },
     create: {
@@ -102,7 +106,8 @@ export async function upsertCableMasterAttachment(
       fileName,
       mimeType: input.mimeType?.trim() || 'application/octet-stream',
       byteSize: content.length,
-      content,
+      content: null,
+      storedFileId: stored.id,
       source: input.source?.trim() || ATTACHMENT_SOURCE_MANUAL,
       uploadedBy: actor.name || actor.email || actor.id,
     },
@@ -110,7 +115,8 @@ export async function upsertCableMasterAttachment(
       fileName,
       mimeType: input.mimeType?.trim() || 'application/octet-stream',
       byteSize: content.length,
-      content,
+      content: null,
+      storedFileId: stored.id,
       source: input.source?.trim() || ATTACHMENT_SOURCE_MANUAL,
       uploadedBy: actor.name || actor.email || actor.id,
     },
@@ -128,6 +134,7 @@ export async function getCableMasterAttachmentContent(materialNumber: string, at
     (err as Error & { code: string }).code = 'NOT_FOUND';
     throw err;
   }
+  if (row.storedFileId) return { ...row, content: (await readStoredFile(storageReader, row.storedFileId)).content };
   return row;
 }
 
@@ -171,6 +178,7 @@ export async function copyCableMasterAttachmentsToLine(
         mimeType: master.mimeType,
         byteSize: master.byteSize,
         content: master.content,
+        storedFileId: master.storedFileId,
         source: ATTACHMENT_SOURCE_CABLE_MASTER,
         cableMasterAttachmentId: master.id,
         uploadedBy: actor.name || actor.email || actor.id,
@@ -200,6 +208,7 @@ export async function copyLineAttachmentsToLine(
         mimeType: src.mimeType,
         byteSize: src.byteSize,
         content: src.content,
+        storedFileId: src.storedFileId,
         source: src.source,
         cableMasterAttachmentId: src.cableMasterAttachmentId,
         uploadedBy: actor.name || actor.email || actor.id,
@@ -244,6 +253,7 @@ export async function upsertInquiryLineAttachment(
     throw err;
   }
   const content = decodeAttachmentContent(input.contentBase64);
+  const stored = await writeStoredFile(actor, { fileName, mimeType: input.mimeType?.trim() || 'application/octet-stream', content });
   const existing = await prisma.commercialInquiryLineAttachment.findFirst({
     where: { inquiryLineId, kind },
   });
@@ -254,7 +264,8 @@ export async function upsertInquiryLineAttachment(
           fileName,
           mimeType: input.mimeType?.trim() || 'application/octet-stream',
           byteSize: content.length,
-          content,
+          content: null,
+          storedFileId: stored.id,
           source: input.source?.trim() || ATTACHMENT_SOURCE_MANUAL,
           uploadedBy: actor.name || actor.email || actor.id,
         },
@@ -266,7 +277,8 @@ export async function upsertInquiryLineAttachment(
           fileName,
           mimeType: input.mimeType?.trim() || 'application/octet-stream',
           byteSize: content.length,
-          content,
+          content: null,
+          storedFileId: stored.id,
           source: input.source?.trim() || ATTACHMENT_SOURCE_MANUAL,
           uploadedBy: actor.name || actor.email || actor.id,
         },
@@ -284,6 +296,7 @@ export async function getInquiryLineAttachmentContent(inquiryLineId: string, att
     (err as Error & { code: string }).code = 'NOT_FOUND';
     throw err;
   }
+  if (row.storedFileId) return { ...row, content: (await readStoredFile(storageReader, row.storedFileId)).content };
   return row;
 }
 

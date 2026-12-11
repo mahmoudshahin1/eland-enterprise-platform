@@ -34,7 +34,7 @@ export async function readStoredFile(actor: RequestActor, id: string) {
   if (!file) throw issue('NOT_FOUND', 'Stored file not found.');
   if (actor.userType === 'customer') {
     const ids = new Set(actor.customerMasterIds || (actor.customerId ? [actor.customerId] : []));
-    if (!file.customerDocuments.some((document) => document.visibleToCustomer && ids.has(document.customerId))) {
+    if (!(file.ownerCustomerId && ids.has(file.ownerCustomerId)) && !file.customerDocuments.some((document) => document.visibleToCustomer && ids.has(document.customerId))) {
       throw issue('UNAUTHORIZED', 'You are not allowed to read this file.');
     }
   }
