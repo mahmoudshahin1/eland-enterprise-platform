@@ -3641,9 +3641,11 @@ model WorkflowEvent {
   actorId      String?
   actorName    String?
   payloadJson  Json?
+  idempotencyKey String?
   createdAt    DateTime          @default(now())
 
   @@index([instanceId])
+  @@unique([instanceId, idempotencyKey])
   @@index([createdAt])
 }
 

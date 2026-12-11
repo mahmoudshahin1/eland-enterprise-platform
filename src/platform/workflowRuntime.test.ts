@@ -264,6 +264,22 @@ describe('Task 05I-B — workflow runtime foundation', () => {
     assert.ok(audits.length >= 1);
   });
 
+  it('H2 — repeated transition idempotency key returns the first result', async () => {
+    const started = await start1Instance();
+    const key = `wf-idem-${suffix}-${Math.random()}`;
+    const init = {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transitionCode: 'REQUEST_INFORMATION', idempotencyKey: key }),
+    };
+    const first = await json(base, `/api/v2/workflows/instances/${started.body.id}/transition`, init);
+    const repeated = await json(base, `/api/v2/workflows/instances/${started.body.id}/transition`, init);
+    assert.equal(first.status, 200);
+    assert.equal(repeated.status, 200);
+    assert.equal(repeated.body.id, first.body.id);
+    assert.equal(repeated.body.currentStepCode, first.body.currentStepCode);
+  });
+
   it('I — getCurrentStep and getTasks endpoints', async () => {
     const started = await start1Instance();
     const step = await json(base, `/api/v2/workflows/instances/${started.body.id}/current-step`, {

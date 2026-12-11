@@ -124,7 +124,8 @@ workflowRouter.post('/instances/:instanceId/transition', async (req, res) => {
       req.params.instanceId,
       String(req.body.transitionCode || ''),
       actor,
-      { taskResult: req.body.taskResult ?? null }
+      { taskResult: req.body.taskResult ?? null },
+      { idempotencyKey: typeof req.body.idempotencyKey === 'string' ? req.body.idempotencyKey : null }
     );
     res.json(result);
   } catch (err) {

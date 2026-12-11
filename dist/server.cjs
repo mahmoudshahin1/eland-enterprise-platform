@@ -21949,7 +21949,8 @@ async function appendWorkflowEvent(tx, input) {
       taskId: input.taskId ?? null,
       actorId: input.actor?.id ?? null,
       actorName: input.actor?.name || input.actor?.email || null,
-      payloadJson: input.payloadJson === void 0 ? void 0 : input.payloadJson
+      payloadJson: input.payloadJson === void 0 ? void 0 : input.payloadJson,
+      idempotencyKey: input.idempotencyKey ?? null
     }
   });
 }
@@ -22464,6 +22465,13 @@ async function completeTask(taskId, input, actor) {
 }
 async function transitionWorkflow(instanceId, transitionCode, actor, context = {}, options) {
   const prisma4 = requirePrisma25();
+  const idempotencyKey = options?.idempotencyKey?.trim() || null;
+  if (idempotencyKey) {
+    const previous = await prisma4.workflowEvent.findFirst({
+      where: { instanceId, idempotencyKey }
+    });
+    if (previous) return getWorkflow(instanceId, actor);
+  }
   const instance = await prisma4.workflowInstance.findUnique({
     where: { id: instanceId },
     include: { template: { include: { steps: true, transitions: true } }, tasks: true }
@@ -22512,6 +22520,7 @@ async function transitionWorkflow(instanceId, transitionCode, actor, context = {
       fromStepCode: instance.currentStepCode,
       toStepCode: transition.toStepCode,
       actor,
+      idempotencyKey,
       payloadJson: { transitionCode, orchestrator: options?.orchestrator === true }
     });
     if (terminal) {
@@ -70077,7 +70086,8 @@ workflowRouter.post("/instances/:instanceId/transition", async (req, res) => {
       req.params.instanceId,
       String(req.body.transitionCode || ""),
       actor,
-      { taskResult: req.body.taskResult ?? null }
+      { taskResult: req.body.taskResult ?? null },
+      { idempotencyKey: typeof req.body.idempotencyKey === "string" ? req.body.idempotencyKey : null }
     );
     res.json(result);
   } catch (err) {

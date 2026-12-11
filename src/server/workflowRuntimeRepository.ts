@@ -172,6 +172,7 @@ async function appendWorkflowEvent(
     taskId?: string | null;
     actor?: RequestActor;
     payloadJson?: unknown;
+    idempotencyKey?: string | null;
   }
 ) {
   await tx.workflowEvent.create({
@@ -184,6 +185,7 @@ async function appendWorkflowEvent(
       actorId: input.actor?.id ?? null,
       actorName: input.actor?.name || input.actor?.email || null,
       payloadJson: input.payloadJson === undefined ? undefined : (input.payloadJson as Prisma.InputJsonValue),
+      idempotencyKey: input.idempotencyKey ?? null,
     },
   });
 }
@@ -803,9 +805,16 @@ export async function transitionWorkflow(
   transitionCode: string,
   actor: RequestActor,
   context: { taskResult?: string | null } = {},
-  options?: { orchestrator?: boolean }
+  options?: { orchestrator?: boolean; idempotencyKey?: string | null }
 ) {
   const prisma = requirePrisma();
+  const idempotencyKey = options?.idempotencyKey?.trim() || null;
+  if (idempotencyKey) {
+    const previous = await prisma.workflowEvent.findFirst({
+      where: { instanceId, idempotencyKey },
+    });
+    if (previous) return getWorkflow(instanceId, actor);
+  }
   const instance = await prisma.workflowInstance.findUnique({
     where: { id: instanceId },
     include: { template: { include: { steps: true, transitions: true } }, tasks: true },
@@ -867,6 +876,7 @@ export async function transitionWorkflow(
       fromStepCode: instance.currentStepCode,
       toStepCode: transition.toStepCode,
       actor,
+      idempotencyKey,
       payloadJson: { transitionCode, orchestrator: options?.orchestrator === true },
     });
 
