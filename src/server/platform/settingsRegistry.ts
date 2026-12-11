@@ -7,6 +7,12 @@ export const ADMIN_SETTING_DEFINITIONS = {
   'storage.maxImportBytes': { defaultValue: 50 * 1024 * 1024, validate: (v: unknown) => Number.isInteger(v) && (v as number) > 0 },
   'storage.maxDocumentBytes': { defaultValue: 10 * 1024 * 1024, validate: (v: unknown) => Number.isInteger(v) && (v as number) > 0 },
   'workflow.emergencyPublishEnabled': { defaultValue: false, validate: (v: unknown) => typeof v === 'boolean' },
+  // Flow switches are explicit rollout controls. STANDARD stays on for compatibility;
+  // the other flows remain opt-in until their parity transcripts are approved.
+  'workflow.engine.standard': { defaultValue: true, validate: (v: unknown) => typeof v === 'boolean' },
+  'workflow.engine.vip': { defaultValue: false, validate: (v: unknown) => typeof v === 'boolean' },
+  'workflow.engine.customCable': { defaultValue: false, validate: (v: unknown) => typeof v === 'boolean' },
+  'workflow.engine.orderRelease': { defaultValue: false, validate: (v: unknown) => typeof v === 'boolean' },
 } as const;
 
 export type AdminSettingKey = keyof typeof ADMIN_SETTING_DEFINITIONS;

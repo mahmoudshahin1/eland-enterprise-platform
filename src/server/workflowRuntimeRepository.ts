@@ -1310,6 +1310,18 @@ export async function startStandardInquiryWorkflow(
   inquiry: { id: string; inquiryNumber: string; customerMasterId: string | null; commercialMetadata?: unknown },
   actor: RequestActor
 ) {
+  if (!(await getAdminSetting<boolean>('workflow.engine.standard'))) {
+    await appendServerAudit({
+      actorId: actor.id,
+      actorName: actor.name || actor.email,
+      entity: 'CommercialInquiry',
+      entityId: inquiry.inquiryNumber,
+      action: 'STANDARD_WORKFLOW_ENGINE_DISABLED',
+      newValue: { flow: 'standard' },
+      message: `STANDARD workflow engine switch is off for ${inquiry.inquiryNumber}`,
+    });
+    return null;
+  }
   const process = readInquiryProcessFromMetadata(inquiry.commercialMetadata);
   if (process?.processCode !== 'STANDARD_WORKFLOW') {
     return null;
