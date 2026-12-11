@@ -125,7 +125,7 @@ describe('Increment 4 PostgreSQL readiness (fixture data only)', () => {
       cables: imported.cables,
       actor: { id: 'u-admin-1', name: 'tester' },
     });
-    const found = await searchCables({ q: I4_FIXTURE_EXISTING_MATERIAL });
+    const found = await searchCables({ materialNumber: I4_FIXTURE_EXISTING_MATERIAL });
     assert.ok(found.cables.some((c) => c.cableCode === I4_FIXTURE_EXISTING_MATERIAL));
     const row = await prisma.cableMaster.findUnique({ where: { materialNumber: I4_FIXTURE_EXISTING_MATERIAL } });
     assert.equal(row?.family, 'LV');
