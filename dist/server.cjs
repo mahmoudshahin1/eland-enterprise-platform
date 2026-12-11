@@ -25930,6 +25930,63 @@ var init_costingFormulaAssignment = __esm({
   }
 });
 
+// src/server/bomVersionRepository.ts
+function prismaOrThrow() {
+  const prisma4 = getPrisma();
+  if (!prisma4) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
+  return prisma4;
+}
+async function listBomVersions(materialNumber) {
+  const prisma4 = prismaOrThrow();
+  return prisma4.bomVersion.findMany({
+    where: materialNumber ? { cableMaterialNumber: materialNumber.trim() } : void 0,
+    orderBy: [{ cableMaterialNumber: "asc" }, { versionNo: "desc" }]
+  });
+}
+async function resolveEffectiveBomVersion(materialNumber, costingDate, requestedVersion) {
+  const prisma4 = prismaOrThrow();
+  const version = requestedVersion != null ? await prisma4.bomVersion.findFirst({ where: { cableMaterialNumber: materialNumber, versionNo: requestedVersion, status: { in: ["APPROVED", "PUBLISHED"] } } }) : await prisma4.bomVersion.findFirst({
+    where: {
+      cableMaterialNumber: materialNumber,
+      status: { in: ["APPROVED", "PUBLISHED"] },
+      OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: costingDate } }],
+      AND: [{ OR: [{ effectiveTo: null }, { effectiveTo: { gte: costingDate } }] }]
+    },
+    orderBy: { versionNo: "desc" }
+  });
+  if (requestedVersion != null && !version) throw issue("DATA_REQUIRED", `Approved BOM version ${requestedVersion} is not available for ${materialNumber}.`);
+  return version?.versionNo ?? null;
+}
+async function updateBomVersion(actor, input) {
+  const prisma4 = prismaOrThrow();
+  const existing = await prisma4.bomVersion.findUnique({ where: { id: input.id } });
+  if (!existing) throw issue("NOT_FOUND", "BOM version not found.");
+  const status = input.status?.toUpperCase();
+  if (status && !["DRAFT", "APPROVED", "SUPERSEDED", "RETIRED"].includes(status)) throw issue("VALIDATION_FAILED", "Invalid BOM version status.");
+  if (status === "APPROVED") {
+    const overlap = await prisma4.bomVersion.findFirst({ where: { cableMaterialNumber: existing.cableMaterialNumber, status: "APPROVED", id: { not: existing.id }, OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: input.effectiveTo ? new Date(input.effectiveTo) : /* @__PURE__ */ new Date("2999-12-31") } }] } });
+    if (overlap && !input.effectiveFrom && !input.effectiveTo) throw issue("INVALID_STATE", `BOM version ${overlap.versionNo} is already approved for this cable; retire or bound it before approving another.`);
+  }
+  const updated = await prisma4.bomVersion.update({
+    where: { id: input.id },
+    data: {
+      ...status ? { status, approvedById: status === "APPROVED" ? actor.id || actor.email || null : existing.approvedById, approvedAt: status === "APPROVED" ? /* @__PURE__ */ new Date() : existing.approvedAt } : {},
+      ...input.label !== void 0 ? { label: input.label?.trim() || null } : {},
+      ...input.effectiveFrom !== void 0 ? { effectiveFrom: input.effectiveFrom ? new Date(input.effectiveFrom) : null } : {},
+      ...input.effectiveTo !== void 0 ? { effectiveTo: input.effectiveTo ? new Date(input.effectiveTo) : null } : {}
+    }
+  });
+  await appendServerAudit({ actorId: actor.id || actor.email || null, actorName: actor.name || actor.email || null, entity: "BomVersion", entityId: updated.id, action: "UPDATE", oldValue: existing, newValue: updated });
+  return updated;
+}
+var init_bomVersionRepository = __esm({
+  "src/server/bomVersionRepository.ts"() {
+    init_db();
+    init_serverAudit();
+    init_domainError();
+  }
+});
+
 // src/server/costingExtensionLayers.ts
 function isEffective(effectiveFrom, effectiveTo, costingDate) {
   if (effectiveFrom && costingDate < effectiveFrom) return false;
@@ -27697,7 +27754,7 @@ var init_defaultDrumPlan = __esm({
 });
 
 // src/server/costing/costSheetReferenceLoaders.ts
-function prismaOrThrow() {
+function prismaOrThrow2() {
   const prisma4 = getPrisma();
   if (!prisma4) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma4;
@@ -27733,7 +27790,7 @@ function lmeUsdPerTonne(pricing, fx) {
   };
 }
 async function loadDrumPlan(args) {
-  const prisma4 = prismaOrThrow();
+  const prisma4 = prismaOrThrow2();
   const drums = await prisma4.drumMaster.findMany({ where: { status: "ACTIVE" } });
   const byCode = new Map(drums.map((d) => [d.drumCode.toUpperCase(), d]));
   const priceOf2 = (code) => {
@@ -27784,7 +27841,7 @@ async function loadShipping(args) {
   const none = { c20: 0, c40: 0, r20: null, r40: null, incoterm: null, freightIncluded: false, warnings: [] };
   const snapshotId = args.csPin?.shipping?.shipmentCostSnapshot?.id;
   if (!snapshotId) return none;
-  const prisma4 = prismaOrThrow();
+  const prisma4 = prismaOrThrow2();
   const snap = await prisma4.shipmentCostSnapshot.findUnique({
     where: { id: snapshotId },
     include: { lines: true, shipmentGroup: { include: { memberLines: true } } }
@@ -27827,13 +27884,13 @@ function usdPerUnit(ccy, fx) {
   return usd && from ? from / usd : NaN;
 }
 async function loadInsuranceMap() {
-  const rows = await prismaOrThrow().incoterm.findMany({ select: { code: true, insuranceCharged: true } });
+  const rows = await prismaOrThrow2().incoterm.findMany({ select: { code: true, insuranceCharged: true } });
   const map = {};
   for (const r of rows) if (r.insuranceCharged != null) map[r.code.trim().toUpperCase()] = r.insuranceCharged;
   return map;
 }
 async function loadMargin(args) {
-  const prisma4 = prismaOrThrow();
+  const prisma4 = prismaOrThrow2();
   try {
     const inquiry = args.inquiryId ? await prisma4.commercialInquiry.findUnique({
       where: { id: args.inquiryId },
@@ -27909,7 +27966,7 @@ var init_costSheetReferenceLoaders = __esm({
 });
 
 // src/server/costing/costSheetInputRepository.ts
-function prismaOrThrow2() {
+function prismaOrThrow3() {
   const prisma4 = getPrisma();
   if (!prisma4) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma4;
@@ -27930,7 +27987,7 @@ function readMetalBase(meta) {
   return { mode: "fixed", AL: pick3("AL"), CU: pick3("CU") };
 }
 async function loadCostSheetInput(args) {
-  const prisma4 = prismaOrThrow2();
+  const prisma4 = prismaOrThrow3();
   const { request, costingDate } = args;
   const matNo = request.materialNumber.trim();
   const meta = request.commercialMetadata || {};
@@ -27948,11 +28005,12 @@ async function loadCostSheetInput(args) {
     marginSource: "NONE",
     incoterm: null
   });
+  const effectiveBomVersion = await resolveEffectiveBomVersion(matNo, costingDate, request.bomVersion);
   const [cable, mapping, governed, source, settingRow] = await Promise.all([
     prisma4.cableMaster.findUnique({ where: { materialNumber: matNo } }),
     prisma4.cableEngineeringMapping.findFirst({ where: { materialNumber: matNo, isCurrent: true } }),
-    prisma4.governedBomLine.findMany({ where: { cableMaterialNumber: matNo, status: "APPROVED" } }),
-    prisma4.cableBomLine.findMany({ where: { cableMaterialNumber: matNo } }),
+    prisma4.governedBomLine.findMany({ where: { cableMaterialNumber: matNo, status: "APPROVED", ...effectiveBomVersion != null ? { bomVersion: effectiveBomVersion } : {} } }),
+    prisma4.cableBomLine.findMany({ where: { cableMaterialNumber: matNo, ...effectiveBomVersion != null ? { bomVersion: effectiveBomVersion } : {} } }),
     prisma4.costingEstimateSetting.findFirst({
       where: { status: "ACTIVE", isCurrent: true, workflowStatus: { in: [...ACTIVE_WORKFLOW] } },
       orderBy: { versionNo: "desc" }
@@ -28137,6 +28195,7 @@ var init_costSheetInputRepository = __esm({
     init_rawMaterialClassification();
     init_costSheetScrap();
     init_costSheetReferenceLoaders();
+    init_bomVersionRepository();
     effectiveOn = (r, d) => (!r.effectiveFrom || r.effectiveFrom <= d) && (!r.effectiveTo || r.effectiveTo >= d);
   }
 });
@@ -28360,6 +28419,7 @@ function buildFxContextForRequest(request, costingDate, governedRates) {
 async function executeCostingPreview(request) {
   const prisma4 = requirePrisma28();
   const matNo = request.materialNumber.trim();
+  const effectiveBomVersion = await resolveEffectiveBomVersion(matNo, new Date(request.costingDate), request.bomVersion);
   const costingReq = {
     materialNumber: matNo,
     costingDate: request.costingDate,
@@ -28372,8 +28432,8 @@ async function executeCostingPreview(request) {
   const [cable, mapping, governedBoms, sourceBoms, conflicts, rawMaterials, approvedPrices, scrapRules, governedExchangeRates] = await Promise.all([
     prisma4.cableMaster.findUnique({ where: { materialNumber: matNo } }),
     prisma4.cableEngineeringMapping.findFirst({ where: { materialNumber: matNo, isCurrent: true } }),
-    prisma4.governedBomLine.findMany({ where: { cableMaterialNumber: matNo, status: "APPROVED" } }),
-    prisma4.cableBomLine.findMany({ where: { cableMaterialNumber: matNo } }),
+    prisma4.governedBomLine.findMany({ where: { cableMaterialNumber: matNo, status: "APPROVED", ...effectiveBomVersion != null ? { bomVersion: effectiveBomVersion } : {} } }),
+    prisma4.cableBomLine.findMany({ where: { cableMaterialNumber: matNo, ...effectiveBomVersion != null ? { bomVersion: effectiveBomVersion } : {} } }),
     prisma4.bomDuplicateObservation.findMany({ where: { cableMaterialNumber: matNo } }),
     prisma4.rawMaterial.findMany(),
     prisma4.rawMaterialPrice.findMany({
@@ -29075,6 +29135,7 @@ var init_costingOrchestrationService = __esm({
     init_costingDecimal();
     init_costingFormulaEngine();
     init_costingFormulaAssignment();
+    init_bomVersionRepository();
     init_currencyConversion();
     init_costingExtensionLayers();
     init_governanceRepository();
@@ -43581,7 +43642,7 @@ __export(server_exports, {
   default: () => server_default
 });
 module.exports = __toCommonJS(server_exports);
-var import_express44 = __toESM(require("express"), 1);
+var import_express45 = __toESM(require("express"), 1);
 var import_path2 = __toESM(require("path"), 1);
 var import_dotenv = __toESM(require("dotenv"), 1);
 init_db();
@@ -77341,12 +77402,41 @@ fileRouter.get("/:id", async (req, res) => {
   }
 });
 
-// src/server/technicalClarificationRoutes.ts
+// src/server/bomVersionRoutes.ts
 var import_express43 = require("express");
+init_auth();
+init_rbac();
+init_bomVersionRepository();
+init_domainError();
+var bomVersionRouter = (0, import_express43.Router)();
+bomVersionRouter.get("/", async (req, res) => {
+  try {
+    const actor = await resolveRequestActor(req.headers.authorization);
+    assertCanWriteBomAndRawMaterials(actor);
+    res.json({ versions: await listBomVersions(typeof req.query.materialNumber === "string" ? req.query.materialNumber : void 0) });
+  } catch (err) {
+    const e = err;
+    res.status(err instanceof DomainError && err.code === "UNAUTHORIZED" ? 403 : e.http || 400).json({ error: e.message, code: e.code || "BAD_REQUEST" });
+  }
+});
+bomVersionRouter.patch("/:id", async (req, res) => {
+  try {
+    const actor = await resolveRequestActor(req.headers.authorization);
+    assertCanWriteBomAndRawMaterials(actor);
+    res.json({ version: await updateBomVersion(actor, { id: req.params.id, ...req.body }) });
+  } catch (err) {
+    const e = err;
+    const status = e.code === "NOT_FOUND" ? 404 : e.code === "INVALID_STATE" ? 409 : e.http || 400;
+    res.status(status).json({ error: e.message, code: e.code || "BAD_REQUEST" });
+  }
+});
+
+// src/server/technicalClarificationRoutes.ts
+var import_express44 = require("express");
 init_auth();
 init_db();
 init_domainError();
-var technicalClarificationRouter = (0, import_express43.Router)();
+var technicalClarificationRouter = (0, import_express44.Router)();
 function sendErr4(res, err) {
   if (err instanceof DomainError) {
     return res.status(err.code === "UNAUTHORIZED" ? 403 : 400).json({ error: err.message, code: err.code });
@@ -77541,12 +77631,12 @@ User Question: ${prompt}`,
 
 // server.ts
 import_dotenv.default.config();
-var app = (0, import_express44.default)();
+var app = (0, import_express45.default)();
 var PORT = Number(process.env.PORT) || 3847;
 app.disable("x-powered-by");
 app.use(applySecurityHeaders);
 app.use(applyCors);
-app.use(import_express44.default.json({ limit: "10mb" }));
+app.use(import_express45.default.json({ limit: "10mb" }));
 if (process.env.VERCEL) {
   app.use((req, _res, next) => {
     if (req.url && !req.url.startsWith("/api") && !req.url.startsWith("/health")) {
@@ -77593,6 +77683,7 @@ app.use("/api/technical-office", technicalOfficeRouter);
 app.use("/api/customer/cable-requests", customerCableRequestRouter);
 app.use("/api/customer", customerPortalRouter);
 app.use("/api/files", fileRouter);
+app.use("/api/admin/bom-versions", bomVersionRouter);
 app.use("/api/custom-cable-requests", customCableRouter);
 app.use("/api/sales-workbench", salesWorkbenchRouter);
 app.use("/api/org", orgStructureRouter);
@@ -77673,7 +77764,7 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = import_path2.default.join(process.cwd(), "dist");
-    app.use(import_express44.default.static(distPath));
+    app.use(import_express45.default.static(distPath));
     app.get("*", (req, res) => {
       if (req.path.startsWith("/api/")) {
         return res.status(404).json({

@@ -10,6 +10,8 @@ export interface StructuredCostingRequest {
   lengthMeters: number;
   currency: string;
   configurationVersionId?: string;
+  /** Optional approved BOM version pin; otherwise the effective approved version is resolved by date. */
+  bomVersion?: number;
   inquiryLineId?: string;
   /** Inquiry commercial metadata for FX and metal rates */
   commercialMetadata?: Record<string, unknown> | null;

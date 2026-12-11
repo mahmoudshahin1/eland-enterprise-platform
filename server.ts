@@ -51,6 +51,7 @@ import { logisticsRouter } from './src/server/logisticsRoutes';
 import { inquiryLifecycleRouter } from './src/server/inquiryLifecycleRoutes';
 import { customerPortalRouter } from './src/server/customerPortalRoutes';
 import { fileRouter } from './src/server/fileRoutes';
+import { bomVersionRouter } from './src/server/bomVersionRoutes';
 import { technicalClarificationRouter } from './src/server/technicalClarificationRoutes';
 import { postAiAssistant } from './src/server/aiAssistantHandler';
 
@@ -116,6 +117,7 @@ app.use('/api/technical-office', technicalOfficeRouter);
 app.use('/api/customer/cable-requests', customerCableRequestRouter);
 app.use('/api/customer', customerPortalRouter);
 app.use('/api/files', fileRouter);
+app.use('/api/admin/bom-versions', bomVersionRouter);
 app.use('/api/custom-cable-requests', customCableRouter);
 app.use('/api/sales-workbench', salesWorkbenchRouter);
 app.use('/api/org', orgStructureRouter);

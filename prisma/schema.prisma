@@ -100,6 +100,7 @@ model CableMaster {
   attachments         CableMasterAttachment[]
   serviceCases        CustomerServiceCase[]
   customerAssignments CustomerCableAssignment[]
+  bomVersions         BomVersion[]
 
   @@index([fulfillmentPolicy])
   @@index([visibilityScope, ownerCustomerId])
@@ -114,6 +115,7 @@ model CustomerCableAssignment {
   preferred           Boolean     @default(false)
   approved            Boolean     @default(false)
   technicalNotes      String?
+  pinnedBomVersion    Int?
   createdBy           String?
   createdAt           DateTime    @default(now())
   updatedAt           DateTime    @updatedAt
@@ -123,6 +125,41 @@ model CustomerCableAssignment {
   @@unique([customerId, cableMaterialNumber])
   @@index([customerId, available, approved])
   @@index([cableMaterialNumber])
+}
+
+model BomVersion {
+  id                  String      @id @default(cuid())
+  cableMaterialNumber String
+  versionNo           Int
+  label               String?
+  status              String      @default("DRAFT")
+  effectiveFrom       DateTime?
+  effectiveTo         DateTime?
+  source              String      @default("LEGACY")
+  sourceJobId         String?
+  approvedById        String?
+  approvedAt          DateTime?
+  supersededById      String?
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+  cable               CableMaster @relation(fields: [cableMaterialNumber], references: [materialNumber], onDelete: Restrict)
+
+  @@unique([cableMaterialNumber, versionNo])
+  @@index([cableMaterialNumber, status])
+  @@index([effectiveFrom, effectiveTo])
+}
+
+model BomVersionMigrationIssue {
+  id                  String   @id @default(cuid())
+  cableMaterialNumber String
+  kind                String
+  detail              String
+  resolvedAt          DateTime?
+  resolvedById        String?
+  createdAt           DateTime @default(now())
+
+  @@index([cableMaterialNumber])
+  @@index([resolvedAt])
 }
 
 model RawMaterial {

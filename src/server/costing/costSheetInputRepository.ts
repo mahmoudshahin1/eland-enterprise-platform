@@ -28,6 +28,7 @@ import {
   loadShipping,
   resolveFxTable,
 } from './costSheetReferenceLoaders';
+import { resolveEffectiveBomVersion } from '../bomVersionRepository';
 
 export interface CostSheetLoadArgs {
   request: StructuredCostingRequest;
@@ -91,12 +92,13 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
     input: null, loadErrors, warnings, assumedDrumPlan: false, drumPriceMissing: false, drumSource: 'DEFAULT_PLAN',
     freightIncluded: false, bomSource, marginSource: 'NONE', incoterm: null,
   });
+  const effectiveBomVersion = await resolveEffectiveBomVersion(matNo, costingDate, request.bomVersion);
 
   const [cable, mapping, governed, source, settingRow] = await Promise.all([
     prisma.cableMaster.findUnique({ where: { materialNumber: matNo } }),
     prisma.cableEngineeringMapping.findFirst({ where: { materialNumber: matNo, isCurrent: true } }),
-    prisma.governedBomLine.findMany({ where: { cableMaterialNumber: matNo, status: 'APPROVED' } }),
-    prisma.cableBomLine.findMany({ where: { cableMaterialNumber: matNo } }),
+    prisma.governedBomLine.findMany({ where: { cableMaterialNumber: matNo, status: 'APPROVED', ...(effectiveBomVersion != null ? { bomVersion: effectiveBomVersion } : {}) } }),
+    prisma.cableBomLine.findMany({ where: { cableMaterialNumber: matNo, ...(effectiveBomVersion != null ? { bomVersion: effectiveBomVersion } : {}) } }),
     prisma.costingEstimateSetting.findFirst({
       where: { status: 'ACTIVE', isCurrent: true, workflowStatus: { in: [...ACTIVE_WORKFLOW] } },
       orderBy: { versionNo: 'desc' },

@@ -13,6 +13,7 @@ import { CostingDecimal } from '../domain/costingDecimal';
 import { previewFormula } from '../domain/costingFormulaEngine';
 import { selectFormulasForCable } from '../domain/costingFormulaAssignment';
 import { StructuredCostingRequest } from '../services/costingRequestService';
+import { resolveEffectiveBomVersion } from './bomVersionRepository';
 import {
   buildFxContextFromCommercialMetadata,
   FxSnapshotEntry,
@@ -296,6 +297,7 @@ function buildFxContextForRequest(
 export async function executeCostingPreview(request: StructuredCostingRequest): Promise<CostingPreviewResult> {
   const prisma = requirePrisma();
   const matNo = request.materialNumber.trim();
+  const effectiveBomVersion = await resolveEffectiveBomVersion(matNo, new Date(request.costingDate), request.bomVersion);
 
   const costingReq: CostingRequest = {
     materialNumber: matNo,
@@ -312,8 +314,8 @@ export async function executeCostingPreview(request: StructuredCostingRequest): 
     await Promise.all([
       prisma.cableMaster.findUnique({ where: { materialNumber: matNo } }),
       prisma.cableEngineeringMapping.findFirst({ where: { materialNumber: matNo, isCurrent: true } }),
-      prisma.governedBomLine.findMany({ where: { cableMaterialNumber: matNo, status: 'APPROVED' } }),
-      prisma.cableBomLine.findMany({ where: { cableMaterialNumber: matNo } }),
+      prisma.governedBomLine.findMany({ where: { cableMaterialNumber: matNo, status: 'APPROVED', ...(effectiveBomVersion != null ? { bomVersion: effectiveBomVersion } : {}) } }),
+      prisma.cableBomLine.findMany({ where: { cableMaterialNumber: matNo, ...(effectiveBomVersion != null ? { bomVersion: effectiveBomVersion } : {}) } }),
       prisma.bomDuplicateObservation.findMany({ where: { cableMaterialNumber: matNo } }),
       prisma.rawMaterial.findMany(),
       prisma.rawMaterialPrice.findMany({
