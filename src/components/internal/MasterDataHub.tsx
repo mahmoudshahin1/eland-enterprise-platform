@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { WoodenDrumIcon } from '../common/WoodenDrumIcon';
 import { useAuth } from '../../context/AuthContext';
-import { computeMasterDataQuality } from '../../services/masterDataQualityService';
+import { computeMasterDataQuality, type MasterDataQualityResult } from '../../services/masterDataQualityService';
 import { DrumMasterAdminPanel } from './DrumMasterAdminPanel';
 import { CustomerMasterAdminPanel } from './CustomerMasterAdminPanel';
 import {
@@ -23,6 +23,7 @@ import {
   fetchMasterCables,
   fetchMasterDrums,
   fetchMasterImportHistory,
+  fetchMasterQuality,
   rollbackMasterImport,
   fetchMasterRawMaterials,
   localMasterSnapshots,
@@ -122,6 +123,7 @@ export const MasterDataHub: React.FC = () => {
   const [dataSource, setDataSource] = useState<'POSTGRESQL' | 'LOCALSTORAGE_FALLBACK'>('LOCALSTORAGE_FALLBACK');
   const [actionError, setActionError] = useState<string | null>(null);
   const [rollingBack, setRollingBack] = useState<string | null>(null);
+  const [serverQuality, setServerQuality] = useState<MasterDataQualityResult | null>(null);
 
   const reload = useCallback(async () => {
     const local = localMasterSnapshots();
@@ -131,15 +133,17 @@ export const MasterDataHub: React.FC = () => {
       setDrums(local.drums);
       setRms(local.rawMaterials);
       setBatches(local.importBatches);
+      setServerQuality(null);
       setDataSource('LOCALSTORAGE_FALLBACK');
       return;
     }
-    const [cRes, bRes, dRes, rRes, iRes] = await Promise.all([
+    const [cRes, bRes, dRes, rRes, iRes, qRes] = await Promise.all([
       fetchMasterCables(jwtToken),
       fetchMasterBoms(jwtToken),
       fetchMasterDrums(jwtToken),
       fetchMasterRawMaterials(jwtToken),
       fetchMasterImportHistory(jwtToken),
+      fetchMasterQuality(jwtToken),
     ]);
     const c = resolveMasterListPreferringPostgres(cRes, local.cables);
     const b = resolveMasterListPreferringPostgres(bRes, local.boms);
@@ -151,6 +155,7 @@ export const MasterDataHub: React.FC = () => {
     setDrums(d.data);
     setRms(r.data);
     setBatches(i.data);
+    setServerQuality(qRes.ok ? qRes.data : null);
     const anyPg =
       c.source === 'POSTGRESQL' ||
       b.source === 'POSTGRESQL' ||
@@ -168,8 +173,8 @@ export const MasterDataHub: React.FC = () => {
   }, [reload, tick]);
 
   const quality = useMemo(
-    () => computeMasterDataQuality({ cables, boms, drums, rawMaterials: rms }),
-    [cables, boms, drums, rms]
+    () => serverQuality || computeMasterDataQuality({ cables, boms, drums, rawMaterials: rms }),
+    [serverQuality, cables, boms, drums, rms]
   );
 
   const onDeactivateRm = async (code: string) => {

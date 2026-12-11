@@ -45423,6 +45423,125 @@ function validateImportFile(bytes, sourceFile) {
   scanZip(bytes);
 }
 
+// src/services/masterDataQualityService.ts
+init_cableBomService();
+init_cableCatalogService();
+init_drumMasterService();
+init_rawMaterialMasterService();
+function computeMasterDataQuality(snapshot) {
+  const usedSnapshot = Boolean(snapshot);
+  const cables = snapshot?.cables ?? getStoredCableCatalog();
+  const boms = snapshot?.boms ?? getStoredCableBoms();
+  const drums = snapshot?.drums ?? getStoredDrumMaster();
+  const rms = snapshot?.rawMaterials ?? getStoredRawMaterials();
+  const issues = [];
+  const bomByCable = new Set(boms.map((b) => b.cableMaterialNumber.toLowerCase()));
+  const rmCodes = new Set(rms.map((r) => r.rawMaterialCode.toUpperCase()));
+  const cableCodes = new Set(cables.map((c) => c.cableCode.toLowerCase()));
+  const cablesWithoutBom = cables.filter((c) => !bomByCable.has(c.cableCode.toLowerCase()));
+  cablesWithoutBom.forEach(
+    (c) => issues.push({
+      severity: "ERROR",
+      domain: "Cable",
+      key: c.cableCode,
+      message: "Cable has no BOM lines. Calculation must not run."
+    })
+  );
+  const missingRm = boms.filter((b) => rms.length > 0 && !rmCodes.has(b.rawMaterial.toUpperCase()));
+  missingRm.forEach(
+    (b) => issues.push({
+      severity: "ERROR",
+      domain: "BOM",
+      key: `${b.cableMaterialNumber}/${b.rawMaterial}`,
+      message: "BOM raw material is not in Raw Material Master."
+    })
+  );
+  const orphanBom = boms.filter((b) => cables.length > 0 && !cableCodes.has(b.cableMaterialNumber.toLowerCase()));
+  orphanBom.forEach(
+    (b) => issues.push({
+      severity: "ERROR",
+      domain: "BOM",
+      key: b.cableMaterialNumber,
+      message: "BOM references a cable that is not in Cable Master."
+    })
+  );
+  const unpriced = rms.filter((r) => r.priceStatus === "PRICE_NOT_CONFIGURED" || r.price === null);
+  unpriced.forEach(
+    (r) => issues.push({
+      severity: "ERROR",
+      domain: "RawMaterial",
+      key: r.rawMaterialCode,
+      message: "PRICE_NOT_CONFIGURED. Do not calculate using price 0."
+    })
+  );
+  const missingDia = cables.filter((c) => !c.outerDiameterMm);
+  const missingWt = cables.filter((c) => !c.approxWeightKgKm);
+  missingDia.forEach(
+    (c) => issues.push({ severity: "ERROR", domain: "Cable", key: c.cableCode, message: "Missing diameter." })
+  );
+  missingWt.forEach(
+    (c) => issues.push({ severity: "ERROR", domain: "Cable", key: c.cableCode, message: "Missing weight." })
+  );
+  const matCounts = /* @__PURE__ */ new Map();
+  cables.forEach((c) => matCounts.set(c.cableCode.toLowerCase(), (matCounts.get(c.cableCode.toLowerCase()) || 0) + 1));
+  let duplicateCables = 0;
+  matCounts.forEach((n2, k) => {
+    if (n2 > 1) {
+      duplicateCables += n2;
+      issues.push({ severity: "ERROR", domain: "Cable", key: k, message: "Duplicate Cable Material Number in store." });
+    }
+  });
+  const pairCounts = /* @__PURE__ */ new Map();
+  boms.forEach((b) => {
+    const k = `${b.cableMaterialNumber.toLowerCase()}::${b.rawMaterial.toUpperCase()}`;
+    const set = pairCounts.get(k) || /* @__PURE__ */ new Set();
+    set.add(b.weight);
+    pairCounts.set(k, set);
+  });
+  let duplicateBoms = 0;
+  pairCounts.forEach((weights, k) => {
+    if (weights.size > 1) {
+      duplicateBoms += 1;
+      issues.push({
+        severity: "ERROR",
+        domain: "BOM",
+        key: k,
+        message: "Duplicate BOM component with differing consumption."
+      });
+    }
+  });
+  const unpricedCables = cables.filter((c) => c.priceConfigured === false);
+  unpricedCables.forEach(
+    (c) => issues.push({
+      severity: "WARNING",
+      domain: "Costing",
+      key: c.cableCode,
+      message: "Catalog selling price is PRICE_NOT_CONFIGURED (source file has no price)."
+    })
+  );
+  const kpi = {
+    totalCables: cables.length,
+    activeCables: cables.filter((c) => c.status !== "INACTIVE").length,
+    cablesWithoutBom: cablesWithoutBom.length,
+    bomsWithMissingRawMaterials: new Set(missingRm.map((b) => b.rawMaterial)).size,
+    rawMaterialsWithoutPrice: unpriced.length,
+    activeDrums: drums.filter((d) => d.status === "ACTIVE").length,
+    inactiveDrums: drums.filter((d) => d.status !== "ACTIVE").length,
+    cablesMissingDiameter: missingDia.length,
+    cablesMissingWeight: missingWt.length,
+    duplicateCables,
+    duplicateBoms,
+    invalidReferences: missingRm.length + orphanBom.length,
+    missingCostingConfiguration: unpriced.length + unpricedCables.length
+  };
+  return {
+    kpi,
+    issues,
+    authoritative: usedSnapshot,
+    source: usedSnapshot ? "POSTGRESQL_SNAPSHOT" : "LOCALSTORAGE_FALLBACK"
+  };
+}
+
 // src/server/masterDataRoutes.ts
 init_engineeringMapping();
 init_governanceRepository();
@@ -47434,6 +47553,21 @@ masterDataRouter.get("/imports", async (req, res) => {
   if (!actor) return;
   try {
     res.json({ imports: await listImportHistory() });
+  } catch (err) {
+    pgError(res, err);
+  }
+});
+masterDataRouter.get("/quality", async (req, res) => {
+  const actor = await requireMasterReadAuth(req, res);
+  if (!actor) return;
+  try {
+    const [cables, boms, drums, rawMaterials] = await Promise.all([
+      listCables(),
+      listBoms(),
+      listDrums(),
+      listRawMaterials()
+    ]);
+    res.json({ quality: computeMasterDataQuality({ cables, boms, drums, rawMaterials }), generatedAt: (/* @__PURE__ */ new Date()).toISOString() });
   } catch (err) {
     pgError(res, err);
   }

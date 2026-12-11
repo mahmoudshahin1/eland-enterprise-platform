@@ -66,6 +66,7 @@ import {
 } from '../services/importPipelineService';
 import { CableBomRawMaterial, MasterImportKind } from '../types';
 import { ImportFileSecurityError, validateImportFile } from '../services/importFileSecurity';
+import { computeMasterDataQuality } from '../services/masterDataQualityService';
 import {
   BOM_CONFLICT_CLASSIFICATIONS,
 } from '../services/engineeringMapping';
@@ -1592,6 +1593,22 @@ masterDataRouter.get('/imports', async (req, res) => {
   if (!actor) return;
   try {
     res.json({ imports: await listImportHistory() });
+  } catch (err) {
+    pgError(res, err);
+  }
+});
+
+masterDataRouter.get('/quality', async (req, res) => {
+  const actor = await requireMasterReadAuth(req, res);
+  if (!actor) return;
+  try {
+    const [cables, boms, drums, rawMaterials] = await Promise.all([
+      listCables(),
+      listBoms(),
+      listDrums(),
+      listRawMaterials(),
+    ]);
+    res.json({ quality: computeMasterDataQuality({ cables, boms, drums, rawMaterials }), generatedAt: new Date().toISOString() });
   } catch (err) {
     pgError(res, err);
   }

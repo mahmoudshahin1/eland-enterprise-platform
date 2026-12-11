@@ -11,6 +11,7 @@ import {
   MasterCableCatalogItem,
   RawMaterialMasterRecord,
 } from '../types';
+import type { MasterDataQualityResult } from './masterDataQualityService';
 import { preferPostgresMasterData } from '../platform/masterDataSoT';
 import { getStoredCableCatalog, saveCableCatalog } from './cableCatalogService';
 import { getStoredCableBoms, saveCableBoms } from './cableBomService';
@@ -125,6 +126,19 @@ export async function rollbackMasterImport(
     return { ok: true, restored: Number(body.restored || 0), conflicts: Array.isArray(body.conflicts) ? body.conflicts : [] };
   } catch (e: any) {
     return { ok: false, error: e?.message || 'rollback unavailable' };
+  }
+}
+
+export async function fetchMasterQuality(
+  jwtToken?: string | null,
+): Promise<{ ok: true; data: MasterDataQualityResult; generatedAt?: string } | { ok: false; error: string }> {
+  try {
+    const res = await getJson('/api/master/quality', jwtToken);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.quality) return { ok: false, error: `quality ${res.status}` };
+    return { ok: true, data: body.quality as MasterDataQualityResult, generatedAt: body.generatedAt };
+  } catch (e: any) {
+    return { ok: false, error: e?.message || 'quality unavailable' };
   }
 }
 
