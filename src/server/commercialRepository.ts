@@ -2,7 +2,7 @@ import { Prisma, InquiryStatus, InquiryLineStatus, QuotationStatus } from '@pris
 import { applyCostingOverrides, type CostingInputOverrides } from './costing/costingInputOverrides';
 import { getPrisma } from './db';
 import { isDemoFallbackAllowed } from './demoMode';
-import { allocateNextNumberTx } from './numberSequenceService';
+import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
 import { appendAudit } from '../platform/audit/auditLogService';
 import { evaluatePersistedCable, listDrums } from './masterDataRepository';
 import { sendToTechnicalOffice } from './customCableRequestService';
@@ -1945,9 +1945,7 @@ export async function createQuotationFromInquiry(
     throw err;
   }
 
-  const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 8);
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-  const quotationNumber = input.quotationNumber || `QUO-${stamp}-${rand}`;
+  const quotationNumber = input.quotationNumber || (await allocateNextNumber('QUO_COMMERCIAL', actor)).value;
 
   // Aggregate Material Cost from valid lines
   let totalMaterialCost = 0;

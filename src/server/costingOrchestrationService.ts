@@ -23,6 +23,7 @@ import {
 import { resolveAllExtensionLayers } from './costingExtensionLayers';
 import type { ExtensionLayerResult } from './costingExtensionLayers';
 import { ensureEngineeringMappingApprovedForCosting } from './governanceRepository';
+import { allocateNextNumberTx } from './numberSequenceService';
 import { computeInquiryLineTotalValue } from '../domain/inquiryLineValue';
 import { readMetalPriceDate, resolveInquiryMetalPricingForCosting } from '../domain/cableMetalPriceResolution';
 import { getPublishedCableMetalQuotes, getPublishedCableMetalQuotesOnOrBefore, snapshotMissingInquiryMetalPrices } from './marketMetalPriceDefaultRepository';
@@ -884,11 +885,6 @@ export async function executeCostingForInquiryLine(
     return { ...preview, ...extensionStamp, persisted: false, containerStudyResultId: csPin?.containerStudyResultId ?? null };
   }
 
-  const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 8);
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-  const calculationNumber = `CC-${stamp}-${rand}`;
-  const costingRunNumber = `CR-${stamp}-${rand}`;
-
   const materialCost = Number.isFinite(materialCostNumber) ? materialCostNumber : 0;
   const manufacturingTotal = manufacturingNumber != null ? manufacturingNumber : materialCost;
 
@@ -973,6 +969,8 @@ export async function executeCostingForInquiryLine(
   };
 
   const created = await prisma.$transaction(async (tx) => {
+    const calculationNumber = (await allocateNextNumberTx(tx, 'COSTING_CALCULATION')).value;
+    const costingRunNumber = (await allocateNextNumberTx(tx, 'COSTING_RUN')).value;
     const calculation = await tx.costingCalculation.create({
       data: {
         calculationNumber,

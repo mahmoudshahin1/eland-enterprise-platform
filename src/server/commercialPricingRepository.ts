@@ -15,6 +15,7 @@ import {
 import { resolveCommercialQuotationId } from './commercialRepository';
 import { dateOnlyToUtc, dateRangesOverlap, formatDateOnlyUtc, parseDateOnly } from '../domain/shippingCostCanonical';
 import { dayBefore } from '../domain/customerShippingCost';
+import { allocateNextNumberTx } from './numberSequenceService';
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -186,9 +187,6 @@ export async function createCommercialPricingRule(
   actor: { id?: string; name?: string; email?: string }
 ) {
   const prisma = requirePrisma();
-  const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 8);
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-  const ruleCode = `PR-RULE-${stamp}-${rand}`;
 
   const ruleType = input.ruleType || 'GROSS_MARGIN';
   const pct = parsePercentage(input.percentageValue, ruleType);
@@ -223,6 +221,7 @@ export async function createCommercialPricingRule(
   });
 
   const created = await prisma.$transaction(async (tx) => {
+    const ruleCode = (await allocateNextNumberTx(tx, 'PRICING_RULE')).value;
     const latest = await tx.commercialPricingRule.findFirst({
       where: { scopeKey },
       orderBy: { revision: 'desc' },
@@ -285,8 +284,8 @@ export async function createCommercialPricingRule(
     entity: 'CommercialPricingRule',
     entityId: created.ruleCode,
     action: 'CREATE',
-    newValue: { ruleCode, ruleName: created.ruleName, scope: created.scope, ruleType: created.ruleType },
-    message: `Created pricing rule ${ruleCode} in DRAFT status`,
+    newValue: { ruleCode: created.ruleCode, ruleName: created.ruleName, scope: created.scope, ruleType: created.ruleType },
+    message: `Created pricing rule ${created.ruleCode} in DRAFT status`,
   });
 
   return created;
@@ -323,10 +322,8 @@ export async function createCommercialPricingRuleVersion(
     fail('INVALID_DATE_RANGE', 'Effective To cannot be before Effective From.');
   }
 
-  const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 8);
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-
   const created = await prisma.$transaction(async (tx) => {
+    const ruleCode = (await allocateNextNumberTx(tx, 'PRICING_RULE')).value;
     const family = await tx.commercialPricingRule.findMany({
       where: { scopeKey: current.scopeKey },
       orderBy: { revision: 'desc' },
@@ -381,7 +378,7 @@ export async function createCommercialPricingRuleVersion(
     const revision = (family[0]?.revision ?? predecessor.revision) + 1;
     const row = await tx.commercialPricingRule.create({
       data: {
-        ruleCode: `PR-RULE-${stamp}-${rand}`,
+        ruleCode,
         ruleName: current.ruleName,
         scope: current.scope,
         ruleType,

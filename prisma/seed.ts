@@ -108,6 +108,21 @@ async function main() {
   });
   console.log('Seeded QUO_COMMERCIAL number sequence for V2 quotations.');
 
+  for (const sequence of [
+    ['COMMERCIAL_COMMITMENT', 'Commercial commitment', 'CMT', '{PREFIX}{YY}-{#####}', 'QUOTE_TO_CASH'],
+    ['SALES_AGREEMENT', 'Sales agreement', 'SA', '{PREFIX}{YY}-{#####}', 'QUOTE_TO_CASH'],
+    ['AGREEMENT_RELEASE', 'Agreement release', 'REL', '{PREFIX}{YY}-{#####}', 'QUOTE_TO_CASH'],
+    ['COSTING_CALCULATION', 'Costing calculation', 'CC', '{PREFIX}{YY}-{######}', 'COSTING'],
+    ['COSTING_RUN', 'Costing run', 'CR', '{PREFIX}{YY}-{######}', 'COSTING'],
+    ['PRICING_RULE', 'Commercial pricing rule', 'PR-RULE', '{PREFIX}-{YYYY}-{#####}', 'PRICING'],
+  ] as const) {
+    await prisma.numberSequence.upsert({
+      where: { code: sequence[0] },
+      create: { code: sequence[0], name: sequence[1], prefix: sequence[2], format: sequence[3], nextSerial: 1, active: true, moduleId: sequence[4], description: `Server-generated ${sequence[1]} numbers.` },
+      update: {},
+    });
+  }
+
   await prisma.numberSequence.upsert({
     where: { code: 'CONTAINER_STUDY' },
     create: {

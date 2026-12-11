@@ -123,6 +123,30 @@ async function sequenceValueIsTaken(
       });
       return Boolean(found);
     }
+    case 'COMMERCIAL_COMMITMENT': {
+      const found = await tx.commercialCommitment.findFirst({ where: { commitmentNumber: candidate }, select: { id: true } });
+      return Boolean(found);
+    }
+    case 'SALES_AGREEMENT': {
+      const found = await tx.salesAgreement.findFirst({ where: { agreementNumber: candidate }, select: { id: true } });
+      return Boolean(found);
+    }
+    case 'AGREEMENT_RELEASE': {
+      const found = await tx.agreementRelease.findFirst({ where: { releaseNumber: candidate }, select: { id: true } });
+      return Boolean(found);
+    }
+    case 'COSTING_CALCULATION': {
+      const found = await tx.costingCalculation.findFirst({ where: { calculationNumber: candidate }, select: { id: true } });
+      return Boolean(found);
+    }
+    case 'COSTING_RUN': {
+      const found = await tx.costingRun.findFirst({ where: { costingRunNumber: candidate }, select: { id: true } });
+      return Boolean(found);
+    }
+    case 'PRICING_RULE': {
+      const found = await tx.commercialPricingRule.findFirst({ where: { ruleCode: candidate }, select: { id: true } });
+      return Boolean(found);
+    }
     default:
       return false;
   }

@@ -16006,6 +16006,30 @@ async function sequenceValueIsTaken(tx, key2, candidate) {
       });
       return Boolean(found);
     }
+    case "COMMERCIAL_COMMITMENT": {
+      const found = await tx.commercialCommitment.findFirst({ where: { commitmentNumber: candidate }, select: { id: true } });
+      return Boolean(found);
+    }
+    case "SALES_AGREEMENT": {
+      const found = await tx.salesAgreement.findFirst({ where: { agreementNumber: candidate }, select: { id: true } });
+      return Boolean(found);
+    }
+    case "AGREEMENT_RELEASE": {
+      const found = await tx.agreementRelease.findFirst({ where: { releaseNumber: candidate }, select: { id: true } });
+      return Boolean(found);
+    }
+    case "COSTING_CALCULATION": {
+      const found = await tx.costingCalculation.findFirst({ where: { calculationNumber: candidate }, select: { id: true } });
+      return Boolean(found);
+    }
+    case "COSTING_RUN": {
+      const found = await tx.costingRun.findFirst({ where: { costingRunNumber: candidate }, select: { id: true } });
+      return Boolean(found);
+    }
+    case "PRICING_RULE": {
+      const found = await tx.commercialPricingRule.findFirst({ where: { ruleCode: candidate }, select: { id: true } });
+      return Boolean(found);
+    }
     default:
       return false;
   }
@@ -19235,11 +19259,6 @@ function requirePrisma20() {
 function actorLabel4(actor) {
   return actor.name || actor.email || actor.id || "user";
 }
-function stampId(prefix) {
-  const stamp2 = (/* @__PURE__ */ new Date()).toISOString().replace(/[-:TZ.]/g, "").slice(0, 12);
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-  return `${prefix}-${stamp2}-${rand}`;
-}
 function toNum(v) {
   if (v == null) return 0;
   const n2 = Number(v);
@@ -19496,7 +19515,7 @@ async function createCommitmentFromQuotation(quotationId, actor, options) {
     return sum + price * toNum(l.quantity);
   }, 0);
   const uom = quotation.lines[0]?.quantityUom || "KM";
-  const commitmentNumber = stampId("CMT");
+  const commitmentNumber = (await allocateNextNumber("COMMERCIAL_COMMITMENT", actor)).value;
   const commitment = await prisma4.commercialCommitment.create({
     data: {
       commitmentNumber,
@@ -19819,7 +19838,7 @@ async function createSalesAgreementFromCommitment(commitmentId, input, actor) {
     throw issue("CONFLICT", `An active sales agreement already exists for commitment ${commitment.commitmentNumber}.`);
   }
   const totalQty = toNum(commitment.totalCommittedQuantity);
-  const agreementNumber = stampId("SA");
+  const agreementNumber = (await allocateNextNumber("SALES_AGREEMENT", actor)).value;
   const agreement = await prisma4.salesAgreement.create({
     data: {
       agreementNumber,
@@ -20033,7 +20052,6 @@ async function createAgreementRelease(agreementId, input, actor) {
       }
     );
   }
-  const releaseNumber = stampId("REL");
   const salesOrderNumber = await allocateSalesOrderNumber(actor);
   const commitment = agreement.commitment;
   const releaseLineCreates = lineUpdates.map((u) => ({
@@ -20047,9 +20065,10 @@ async function createAgreementRelease(agreementId, input, actor) {
     unitPrice: u.aLine.unitPrice != null ? toNum(u.aLine.unitPrice) : null
   }));
   const result = await prisma4.$transaction(async (tx) => {
+    const allocatedReleaseNumber = (await allocateNextNumberTx(tx, "AGREEMENT_RELEASE")).value;
     const release = await tx.agreementRelease.create({
       data: {
-        releaseNumber,
+        releaseNumber: allocatedReleaseNumber,
         agreementId: agreement.id,
         status: "CONFIRMED",
         requestedDeliveryDate: input.requestedDeliveryDate ? new Date(input.requestedDeliveryDate) : null,
@@ -20120,10 +20139,10 @@ async function createAgreementRelease(agreementId, input, actor) {
     actorId: actor.id,
     actorName: actorLabel4(actor),
     entity: "AgreementRelease",
-    entityId: releaseNumber,
+    entityId: result.release.releaseNumber,
     action: "CREATE",
     newValue: {
-      releaseNumber,
+      releaseNumber: result.release.releaseNumber,
       agreementNumber: agreement.agreementNumber,
       salesOrderNumber,
       releaseQty
@@ -20544,6 +20563,7 @@ var init_commercialCommitmentRepository = __esm({
     init_inquiryGrandTotal();
     init_serverAudit();
     init_salesOrderNumbering();
+    init_numberSequenceService();
     createReleaseFromSalesAgreement = createAgreementRelease;
   }
 });
@@ -29480,10 +29500,6 @@ async function executeCostingForInquiryLine(request, actor, options) {
     }
     return { ...preview, ...extensionStamp, persisted: false, containerStudyResultId: csPin?.containerStudyResultId ?? null };
   }
-  const stamp2 = (/* @__PURE__ */ new Date()).toISOString().replace(/[-:TZ.]/g, "").slice(0, 8);
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-  const calculationNumber = `CC-${stamp2}-${rand}`;
-  const costingRunNumber = `CR-${stamp2}-${rand}`;
   const materialCost = Number.isFinite(materialCostNumber) ? materialCostNumber : 0;
   const manufacturingTotal = manufacturingNumber != null ? manufacturingNumber : materialCost;
   const inquiryMetalPricing = await metalPricingForCosting(
@@ -29557,6 +29573,8 @@ async function executeCostingForInquiryLine(request, actor, options) {
     } : {}
   };
   const created = await prisma4.$transaction(async (tx) => {
+    const calculationNumber = (await allocateNextNumberTx(tx, "COSTING_CALCULATION")).value;
+    const costingRunNumber = (await allocateNextNumberTx(tx, "COSTING_RUN")).value;
     const calculation = await tx.costingCalculation.create({
       data: {
         calculationNumber,
@@ -29730,6 +29748,7 @@ var init_costingOrchestrationService = __esm({
     init_currencyConversion();
     init_costingExtensionLayers();
     init_governanceRepository();
+    init_numberSequenceService();
     init_inquiryLineValue();
     init_cableMetalPriceResolution();
     init_marketMetalPriceDefaultRepository();
@@ -36132,9 +36151,7 @@ async function createQuotationFromInquiry(input, actor) {
     err.code = "EMPTY_INQUIRY";
     throw err;
   }
-  const stamp2 = (/* @__PURE__ */ new Date()).toISOString().replace(/[-:TZ.]/g, "").slice(0, 8);
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-  const quotationNumber = input.quotationNumber || `QUO-${stamp2}-${rand}`;
+  const quotationNumber = input.quotationNumber || (await allocateNextNumber("QUO_COMMERCIAL", actor)).value;
   let totalMaterialCost = 0;
   inquiry.lines.forEach((l) => {
     if (l.materialCost != null) {
@@ -36994,9 +37011,6 @@ function actorLabel6(actor) {
 }
 async function createCommercialPricingRule(input, actor) {
   const prisma4 = requirePrisma35();
-  const stamp2 = (/* @__PURE__ */ new Date()).toISOString().replace(/[-:TZ.]/g, "").slice(0, 8);
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-  const ruleCode = `PR-RULE-${stamp2}-${rand}`;
   const ruleType = input.ruleType || "GROSS_MARGIN";
   const pct2 = parsePercentage(input.percentageValue, ruleType);
   const scope = input.scope || "GLOBAL";
@@ -37026,6 +37040,7 @@ async function createCommercialPricingRule(input, actor) {
     cableFamily
   });
   const created = await prisma4.$transaction(async (tx) => {
+    const ruleCode = (await allocateNextNumberTx(tx, "PRICING_RULE")).value;
     const latest2 = await tx.commercialPricingRule.findFirst({
       where: { scopeKey },
       orderBy: { revision: "desc" }
@@ -37087,8 +37102,8 @@ async function createCommercialPricingRule(input, actor) {
     entity: "CommercialPricingRule",
     entityId: created.ruleCode,
     action: "CREATE",
-    newValue: { ruleCode, ruleName: created.ruleName, scope: created.scope, ruleType: created.ruleType },
-    message: `Created pricing rule ${ruleCode} in DRAFT status`
+    newValue: { ruleCode: created.ruleCode, ruleName: created.ruleName, scope: created.scope, ruleType: created.ruleType },
+    message: `Created pricing rule ${created.ruleCode} in DRAFT status`
   });
   return created;
 }
@@ -37107,9 +37122,8 @@ async function createCommercialPricingRuleVersion(ruleId, input, actor) {
   if (effectiveToIso && effectiveToIso < effectiveFromIso) {
     fail9("INVALID_DATE_RANGE", "Effective To cannot be before Effective From.");
   }
-  const stamp2 = (/* @__PURE__ */ new Date()).toISOString().replace(/[-:TZ.]/g, "").slice(0, 8);
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
   const created = await prisma4.$transaction(async (tx) => {
+    const ruleCode = (await allocateNextNumberTx(tx, "PRICING_RULE")).value;
     const family = await tx.commercialPricingRule.findMany({
       where: { scopeKey: current.scopeKey },
       orderBy: { revision: "desc" }
@@ -37155,7 +37169,7 @@ async function createCommercialPricingRuleVersion(ruleId, input, actor) {
     const revision = (family[0]?.revision ?? predecessor.revision) + 1;
     const row2 = await tx.commercialPricingRule.create({
       data: {
-        ruleCode: `PR-RULE-${stamp2}-${rand}`,
+        ruleCode,
         ruleName: current.ruleName,
         scope: current.scope,
         ruleType,
@@ -37585,6 +37599,7 @@ var init_commercialPricingRepository = __esm({
     init_commercialRepository();
     init_shippingCostCanonical();
     init_customerShippingCost();
+    init_numberSequenceService();
   }
 });
 
@@ -74772,6 +74787,7 @@ init_db();
 init_serverAudit();
 init_commercialRepository();
 init_masterDataRepository();
+init_technicalOfficeRequestNumbering();
 
 // src/domain/rfqIntakeAgent.ts
 var CORE_PARAMS = ["conductor", "cores", "sizeMm2", "voltage"];
@@ -75189,7 +75205,7 @@ rfqIntakeRouter.post("/inquiries/:id/commit", async (req, res) => {
       const useCatalogue = (l.outcome === "EXISTS" || l.outcome === "CLOSE") && l.materialNumber;
       let tcrNumber;
       if (!useCatalogue && l.requestDesign) {
-        tcrNumber = `TCR-${Date.now()}-${l.lineNo ?? added.length + 1}`;
+        tcrNumber = await allocateTechnicalOfficeRequestNumber(actor);
         await createTechnicalOfficeRequest({
           requestNumber: tcrNumber,
           canonicalStatus: toCanonicalTcrStatus("Submitted"),

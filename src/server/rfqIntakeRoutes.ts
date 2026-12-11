@@ -18,6 +18,7 @@ import { appendServerAudit } from './serverAudit';
 import { addInquiryLine } from './commercialRepository';
 import { createTechnicalOfficeRequest } from './masterDataRepository';
 import { toCanonicalTcrStatus } from '../domain/tcrStatus';
+import { allocateTechnicalOfficeRequestNumber } from './technicalOfficeRequestNumbering';
 import {
   extractBoqLines,
   extractTextLines,
@@ -208,7 +209,7 @@ rfqIntakeRouter.post('/inquiries/:id/commit', async (req, res) => {
       const useCatalogue = (l.outcome === 'EXISTS' || l.outcome === 'CLOSE') && l.materialNumber;
       let tcrNumber: string | undefined;
       if (!useCatalogue && l.requestDesign) {
-        tcrNumber = `TCR-${Date.now()}-${l.lineNo ?? added.length + 1}`;
+        tcrNumber = await allocateTechnicalOfficeRequestNumber(actor);
         await createTechnicalOfficeRequest({
           requestNumber: tcrNumber,
           canonicalStatus: toCanonicalTcrStatus('Submitted'),

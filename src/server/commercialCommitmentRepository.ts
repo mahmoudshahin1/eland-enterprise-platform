@@ -17,6 +17,7 @@ import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import { resolveInquiryCommercialTotals } from '../domain/inquiryGrandTotal';
 import { appendServerAudit } from './serverAudit';
 import { allocateSalesOrderNumber } from './salesOrderNumbering';
+import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
 
 type Actor = { id?: string; name?: string; email?: string; userType?: string };
 
@@ -28,12 +29,6 @@ function requirePrisma() {
 
 function actorLabel(actor: Actor): string {
   return actor.name || actor.email || actor.id || 'user';
-}
-
-function stampId(prefix: string): string {
-  const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 12);
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-  return `${prefix}-${stamp}-${rand}`;
 }
 
 function toNum(v: unknown): number {
@@ -431,7 +426,7 @@ export async function createCommitmentFromQuotation(
     return sum + price * toNum(l.quantity);
   }, 0);
   const uom = quotation.lines[0]?.quantityUom || 'KM';
-  const commitmentNumber = stampId('CMT');
+  const commitmentNumber = (await allocateNextNumber('COMMERCIAL_COMMITMENT', actor)).value;
 
   const commitment = await prisma.commercialCommitment.create({
     data: {
@@ -833,7 +828,7 @@ export async function createSalesAgreementFromCommitment(
   }
 
   const totalQty = toNum(commitment.totalCommittedQuantity);
-  const agreementNumber = stampId('SA');
+  const agreementNumber = (await allocateNextNumber('SALES_AGREEMENT', actor)).value;
   const agreement = await prisma.salesAgreement.create({
     data: {
       agreementNumber,
@@ -1090,7 +1085,6 @@ export async function createAgreementRelease(
     );
   }
 
-  const releaseNumber = stampId('REL');
   const salesOrderNumber = await allocateSalesOrderNumber(actor);
   const commitment = agreement.commitment;
 
@@ -1106,9 +1100,10 @@ export async function createAgreementRelease(
   }));
 
   const result = await prisma.$transaction(async (tx) => {
+    const allocatedReleaseNumber = (await allocateNextNumberTx(tx, 'AGREEMENT_RELEASE')).value;
     const release = await tx.agreementRelease.create({
       data: {
-        releaseNumber,
+        releaseNumber: allocatedReleaseNumber,
         agreementId: agreement.id,
         status: 'CONFIRMED',
         requestedDeliveryDate: input.requestedDeliveryDate ? new Date(input.requestedDeliveryDate) : null,
@@ -1187,10 +1182,10 @@ export async function createAgreementRelease(
     actorId: actor.id,
     actorName: actorLabel(actor),
     entity: 'AgreementRelease',
-    entityId: releaseNumber,
+    entityId: result.release.releaseNumber,
     action: 'CREATE',
     newValue: {
-      releaseNumber,
+      releaseNumber: result.release.releaseNumber,
       agreementNumber: agreement.agreementNumber,
       salesOrderNumber,
       releaseQty,
