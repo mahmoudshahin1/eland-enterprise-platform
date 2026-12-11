@@ -86,6 +86,7 @@ import {
   commitCableScrapImport,
   previewCableScrapImport,
 } from '../services/cableScrapTemplateService';
+import { analyzeWorkbook } from '../services/importWorkbookAnalysis';
 
 async function actorFromRequest(req: { headers: { authorization?: string } }) {
   return resolveRequestActor(req.headers.authorization);
@@ -1587,6 +1588,32 @@ masterDataRouter.get('/imports', async (req, res) => {
     res.json({ imports: await listImportHistory() });
   } catch (err) {
     pgError(res, err);
+  }
+});
+
+masterDataRouter.post('/imports/analyze', async (req, res) => {
+  const actor = await requireImportAuth(req, res);
+  if (!actor) return;
+  try {
+    const body = req.body || {};
+    const encoded = typeof body.workbookBase64 === 'string'
+      ? body.workbookBase64.replace(/^data:.*?;base64,/, '').trim()
+      : '';
+    if (!encoded) return res.status(400).json({ error: 'workbookBase64 is required.', code: 'VALIDATION_ERROR' });
+    const workbookBytes = Buffer.from(encoded, 'base64');
+    if (workbookBytes.length === 0 || workbookBytes.length > 8 * 1024 * 1024) {
+      return res.status(400).json({ error: 'workbookBase64 must be a non-empty Excel file up to 8 MB.', code: 'VALIDATION_ERROR' });
+    }
+    const workbook = workbookFromArrayBuffer(workbookBytes.buffer.slice(workbookBytes.byteOffset, workbookBytes.byteOffset + workbookBytes.byteLength));
+    const analysis = analyzeWorkbook(workbook, {
+      sourceFile: typeof body.sourceFile === 'string' ? body.sourceFile : 'upload.xlsx',
+      requestedKind: body.kind,
+      fingerprint: encoded,
+    });
+    res.json({ analysis, analyzedBy: actor.id || actor.name });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unable to analyze workbook.';
+    res.status(400).json({ error: message, code: 'INVALID_WORKBOOK' });
   }
 });
 
