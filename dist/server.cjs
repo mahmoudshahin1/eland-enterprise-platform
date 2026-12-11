@@ -5434,6 +5434,7 @@ __export(masterDataRepository_exports, {
   customerCatalogWhere: () => customerCatalogWhere,
   evaluatePersistedCable: () => evaluatePersistedCable,
   exportCustomerCableProducts: () => exportCustomerCableProducts,
+  findImportByIdempotencyKey: () => findImportByIdempotencyKey,
   getCable: () => getCable,
   getTechnicalOfficeRequest: () => getTechnicalOfficeRequest,
   increment5Readiness: () => increment5Readiness,
@@ -6219,6 +6220,10 @@ async function listImportHistory() {
     include: { rows: true }
   });
 }
+async function findImportByIdempotencyKey(idempotencyKey) {
+  const prisma4 = requirePrisma4();
+  return prisma4.importBatch.findUnique({ where: { idempotencyKey }, include: { rows: true } });
+}
 async function createCable(input, actor) {
   const prisma4 = requirePrisma4();
   const existing = await prisma4.cableMaster.findUnique({ where: { materialNumber: input.cableCode } });
@@ -6563,6 +6568,10 @@ function importBatchData(batch, status) {
     warningCount: batch.warningCount,
     skippedCount: batch.skippedCount || 0,
     status,
+    workbookSha256: batch.workbookSha256 || null,
+    idempotencyKey: batch.idempotencyKey || null,
+    jobId: batch.jobId || null,
+    executedAt: batch.executedAt ? new Date(batch.executedAt) : null,
     errorsJson: jsonSafe(batch.errors) ?? [],
     warningsJson: jsonSafe([...batch.warnings || [], ...batch.information || []]) ?? [],
     rows: {
@@ -21511,7 +21520,7 @@ function toTemplateView(template) {
   };
 }
 function workflowContentHash(input) {
-  return (0, import_node_crypto4.createHash)("sha256").update(JSON.stringify(input)).digest("hex");
+  return (0, import_node_crypto5.createHash)("sha256").update(JSON.stringify(input)).digest("hex");
 }
 async function appendWorkflowEvent(tx, input) {
   await tx.workflowEvent.create({
@@ -22309,10 +22318,10 @@ async function noteVipFastTrackWorkflowBoundary(inquiry, actor) {
     message: `VIP fast track boundary recorded for ${inquiry.inquiryNumber}`
   });
 }
-var import_node_crypto4, instanceInclude;
+var import_node_crypto5, instanceInclude;
 var init_workflowRuntimeRepository = __esm({
   "src/server/workflowRuntimeRepository.ts"() {
-    import_node_crypto4 = require("node:crypto");
+    import_node_crypto5 = require("node:crypto");
     init_db();
     init_serverAudit();
     init_rbac();
@@ -43706,6 +43715,7 @@ function loginRateLimit(req, res, next) {
 
 // src/server/masterDataRoutes.ts
 var import_path = __toESM(require("path"), 1);
+var import_node_crypto3 = __toESM(require("node:crypto"), 1);
 
 // src/server/engineeringMappingApprovalGuard.ts
 init_domainError();
@@ -46989,6 +46999,9 @@ async function runImport(req, persist) {
     referenceParameters: parameters,
     enforceForeignKeys: true
   });
+  const fingerprintInput = typeof req.body.workbookBase64 === "string" ? req.body.workbookBase64.replace(/^data:.*?;base64,/, "").trim() : JSON.stringify(rows);
+  result.batch.workbookSha256 = import_node_crypto3.default.createHash("sha256").update(fingerprintInput || "").digest("hex");
+  if (persist) result.batch.idempotencyKey = String(req.body.idempotencyKey || `C2_IMPORT:${result.batch.workbookSha256}`);
   return { result, actor, kind };
 }
 masterDataRouter.post("/imports/preview", async (req, res) => {
@@ -47019,6 +47032,10 @@ masterDataRouter.post("/imports/commit", async (req, res) => {
   if (!actor) return;
   try {
     const { result, kind } = await runImport(req, true);
+    if (result.batch.idempotencyKey) {
+      const previous = await findImportByIdempotencyKey(result.batch.idempotencyKey);
+      if (previous) return res.status(200).json({ batch: previous, committed: previous.status === "COMMITTED", queued: false, duplicate: true, message: "This import fingerprint was already processed." });
+    }
     if (result.batch.errorCount > 0) {
       await persistImportBatchOnly(result.batch, "REJECTED").catch(() => void 0);
       return res.status(422).json({
@@ -50332,7 +50349,7 @@ function createTechnicalOfficeRequestRouter(deps = { resolveActor: resolveReques
 var technicalOfficeRequestRouter = createTechnicalOfficeRequestRouter();
 
 // src/server/email/outlookBridgeRoutes.ts
-var import_node_crypto3 = __toESM(require("node:crypto"), 1);
+var import_node_crypto4 = __toESM(require("node:crypto"), 1);
 var import_express9 = require("express");
 init_emailDelivery();
 init_mailConfig();
@@ -50342,7 +50359,7 @@ function tokenMatches(supplied, expected) {
   if (!expected || typeof supplied !== "string") return false;
   const a = Buffer.from(supplied);
   const b = Buffer.from(expected);
-  return a.length === b.length && import_node_crypto3.default.timingSafeEqual(a, b);
+  return a.length === b.length && import_node_crypto4.default.timingSafeEqual(a, b);
 }
 function createOutlookBridgeRouter(deps = defaultDeps4) {
   const router = (0, import_express9.Router)();
@@ -77367,7 +77384,7 @@ init_auth();
 // src/server/fileStorage.ts
 var import_node_path3 = __toESM(require("node:path"), 1);
 var import_node_fs3 = require("node:fs");
-var import_node_crypto5 = __toESM(require("node:crypto"), 1);
+var import_node_crypto6 = __toESM(require("node:crypto"), 1);
 init_db();
 init_domainError();
 var STORAGE_ROOT = import_node_path3.default.resolve(process.env.STORAGE_ROOT || import_node_path3.default.join(process.cwd(), ".storage"));
@@ -77412,8 +77429,8 @@ async function writeStoredFile(actor, input) {
   const fileName = String(input.fileName || "upload.bin").replace(/[\\/\r\n\0]/g, "_").trim() || "upload.bin";
   const mimeType = String(input.mimeType || "application/octet-stream").split(";")[0].trim().toLowerCase();
   assertMagicBytes(mimeType, input.content);
-  const sha256 = import_node_crypto5.default.createHash("sha256").update(input.content).digest("hex");
-  const storageKey = `${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}/${import_node_crypto5.default.randomUUID()}-${fileName}`;
+  const sha256 = import_node_crypto6.default.createHash("sha256").update(input.content).digest("hex");
+  const storageKey = `${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}/${import_node_crypto6.default.randomUUID()}-${fileName}`;
   const target = safeStoragePath(storageKey);
   await import_node_fs3.promises.mkdir(import_node_path3.default.dirname(target), { recursive: true });
   await import_node_fs3.promises.writeFile(target, input.content, { flag: "wx" });

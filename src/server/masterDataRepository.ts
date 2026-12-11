@@ -1027,6 +1027,11 @@ export async function listImportHistory() {
   });
 }
 
+export async function findImportByIdempotencyKey(idempotencyKey: string) {
+  const prisma = requirePrisma();
+  return prisma.importBatch.findUnique({ where: { idempotencyKey }, include: { rows: true } });
+}
+
 export async function createCable(input: MasterCableCatalogItem, actor: { id?: string; name?: string }) {
   const prisma = requirePrisma();
   const existing = await prisma.cableMaster.findUnique({ where: { materialNumber: input.cableCode } });
@@ -1430,6 +1435,10 @@ function importBatchData(batch: ImportBatchRecord, status: 'PREVIEWED' | 'COMMIT
     warningCount: batch.warningCount,
     skippedCount: batch.skippedCount || 0,
     status,
+    workbookSha256: batch.workbookSha256 || null,
+    idempotencyKey: batch.idempotencyKey || null,
+    jobId: batch.jobId || null,
+    executedAt: batch.executedAt ? new Date(batch.executedAt) : null,
     errorsJson: jsonSafe(batch.errors) ?? [],
     warningsJson: jsonSafe([...(batch.warnings || []), ...(batch.information || [])]) ?? [],
     rows: {

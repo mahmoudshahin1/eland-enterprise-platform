@@ -3491,6 +3491,10 @@ function importBatchData(batch, status) {
     warningCount: batch.warningCount,
     skippedCount: batch.skippedCount || 0,
     status,
+    workbookSha256: batch.workbookSha256 || null,
+    idempotencyKey: batch.idempotencyKey || null,
+    jobId: batch.jobId || null,
+    executedAt: batch.executedAt ? new Date(batch.executedAt) : null,
     errorsJson: jsonSafe(batch.errors) ?? [],
     warningsJson: jsonSafe([...batch.warnings || [], ...batch.information || []]) ?? [],
     rows: {

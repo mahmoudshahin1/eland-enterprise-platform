@@ -530,6 +530,10 @@ model ImportBatch {
   warningCount Int
   skippedCount Int              @default(0)
   status       ImportStatus
+  workbookSha256 String?
+  idempotencyKey String? @unique
+  jobId        String?
+  executedAt   DateTime?
   errorsJson   Json
   warningsJson Json
   rows         ImportBatchRow[]

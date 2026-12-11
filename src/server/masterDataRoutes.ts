@@ -1,4 +1,5 @@
 import path from 'path';
+import crypto from 'node:crypto';
 import { assertCanApproveMappingInOrg, isMappingSupervisor, sanitizeRequestedMappingStatus } from './engineeringMappingApprovalGuard';
 import { listIdenticalBomPairs } from './bomIdenticalRepository';
 import { Router } from 'express';
@@ -33,6 +34,7 @@ import {
   listCables,
   listDrums,
   listImportHistory,
+  findImportByIdempotencyKey,
   listRawMaterialPrices,
   listRawMaterials,
   listReference,
@@ -1724,6 +1726,11 @@ async function runImport(req: {
         referenceParameters: parameters,
         enforceForeignKeys: true,
       });
+  const fingerprintInput = typeof req.body.workbookBase64 === 'string'
+    ? req.body.workbookBase64.replace(/^data:.*?;base64,/, '').trim()
+    : JSON.stringify(rows);
+  result.batch.workbookSha256 = crypto.createHash('sha256').update(fingerprintInput || '').digest('hex');
+  if (persist) result.batch.idempotencyKey = String(req.body.idempotencyKey || `C2_IMPORT:${result.batch.workbookSha256}`);
   return { result, actor, kind };
 }
 
@@ -1759,6 +1766,10 @@ masterDataRouter.post('/imports/commit', async (req, res) => {
   if (!actor) return;
   try {
     const { result, kind } = await runImport(req, true);
+    if (result.batch.idempotencyKey) {
+      const previous = await findImportByIdempotencyKey(result.batch.idempotencyKey);
+      if (previous) return res.status(200).json({ batch: previous, committed: previous.status === 'COMMITTED', queued: false, duplicate: true, message: 'This import fingerprint was already processed.' });
+    }
     if (result.batch.errorCount > 0) {
       await persistImportBatchOnly(result.batch, 'REJECTED').catch(() => undefined);
       return res.status(422).json({
