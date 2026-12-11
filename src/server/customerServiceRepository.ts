@@ -722,6 +722,18 @@ export async function createCustomerServiceCase(
       };
   await requireCustomerMasterId(actor, scope);
 
+  const pendingAttachment = input.attachment?.contentBase64
+    ? await (async () => {
+        const content = decodeAttachmentContent(input.attachment!.contentBase64);
+        return writeStoredFile(actor, {
+          fileName: input.attachment!.fileName || 'attachment',
+          mimeType: input.attachment!.mimeType || 'application/octet-stream',
+          content,
+          ownerCustomerId: refs.customerId,
+        });
+      })()
+    : null;
+
   const allocated = await allocateNextNumber(CUSTOMER_SERVICE_CASE_SEQUENCE.code, actor);
   const created = await prisma.$transaction(async (tx) => {
     const row = await tx.customerServiceCase.create({
@@ -771,7 +783,7 @@ export async function createCustomerServiceCase(
         assignedBy: actorLabel(actor),
       },
     });
-    if (input.attachment?.contentBase64) {
+    if (input.attachment?.contentBase64 && pendingAttachment) {
       const content = decodeAttachmentContent(input.attachment.contentBase64);
       await tx.caseAttachment.create({
         data: {
@@ -779,7 +791,8 @@ export async function createCustomerServiceCase(
           fileName: input.attachment.fileName || 'attachment',
           mimeType: input.attachment.mimeType || 'application/octet-stream',
           byteSize: content.length,
-          content,
+          content: null,
+          storedFileId: pendingAttachment.id,
           visibility: 'CUSTOMER',
           uploadedBy: actorLabel(actor),
         },

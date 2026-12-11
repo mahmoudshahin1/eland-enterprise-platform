@@ -163,7 +163,7 @@ describe('customCableWorkflow', () => {
   it('customer-facing labels and drum-optimization gate', () => {
     assert.equal(customCableCustomerStatusLabel('SUBMITTED_TO_TO'), 'Pending Technical Office');
     assert.equal(customCableCustomerStatusLabel('COSTING_IN_PROGRESS'), 'In pricing');
-    assert.equal(customCableCustomerStatusLabel('CUSTOMER_NOTIFIED'), 'Ready');
+    assert.equal(customCableCustomerStatusLabel('CUSTOMER_NOTIFIED'), 'Ready — awaiting your approval');
     assert.equal(customCableIsApprovedForUse('CABLE_CREATED'), false);
     assert.equal(customCableIsApprovedForUse('COSTING_IN_PROGRESS'), true);
     assert.equal(customCableIsApprovedForUse('REJECTED'), false);

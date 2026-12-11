@@ -20,3 +20,4 @@ eland-demo-db-*.dump
 test-results/
 playwright-report/
 .sandbox/
+.storage/
