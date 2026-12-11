@@ -3393,15 +3393,37 @@ model WorkflowTemplate {
   description        String?
   inquiryProcessCode InquiryProcessCode?
   isActive           Boolean             @default(true)
+  status             String              @default("PUBLISHED")
+  contentHash        String?
+  proposedById       String?
+  proposedAt         DateTime?
+  publishedById      String?
+  publishedAt        DateTime?
+  emergency          Boolean             @default(false)
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 
   steps       WorkflowStep[]
   transitions WorkflowTransition[]
   instances   WorkflowInstance[]
+  reviews     WorkflowTemplateReview[]
 
   @@unique([code, version])
   @@index([code])
+}
+
+model WorkflowTemplateReview {
+  id         String   @id @default(cuid())
+  templateId String
+  version    Int
+  contentHash String?
+  reviewerId String
+  decision   String
+  comment    String?
+  createdAt  DateTime @default(now())
+  template   WorkflowTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@index([templateId, version, createdAt])
 }
 
 model WorkflowStep {

@@ -33,6 +33,11 @@ export interface WorkflowTemplateView {
   inquiryProcessCode: InquiryProcessCode | null;
   steps: WorkflowTemplateStepView[];
   transitions: WorkflowTemplateTransitionView[];
+  status?: string;
+  contentHash?: string | null;
+  proposedById?: string | null;
+  publishedById?: string | null;
+  emergency?: boolean;
 }
 
 export interface WorkflowTransitionContext {

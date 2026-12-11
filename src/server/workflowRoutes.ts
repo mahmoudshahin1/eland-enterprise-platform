@@ -12,6 +12,9 @@ import {
   getWorkflowForEntity,
   listMyWorkflowTasks,
   listWorkflowTemplates,
+  proposeWorkflowTemplate,
+  publishWorkflowTemplate,
+  reviewWorkflowTemplate,
   startWorkflow,
   transitionWorkflow,
 } from './workflowRuntimeRepository';
@@ -184,6 +187,29 @@ workflowRouter.post('/templates', async (req, res) => {
   } catch (err) {
     handleErr(err, res);
   }
+});
+
+workflowRouter.post('/templates/:templateId/propose', async (req, res) => {
+  try {
+    const result = await proposeWorkflowTemplate(req.params.templateId, await actorFromRequest(req));
+    res.json({ template: result });
+  } catch (err) { handleErr(err, res); }
+});
+
+workflowRouter.post('/templates/:templateId/review', async (req, res) => {
+  try {
+    const decision = String(req.body?.decision || '').toUpperCase();
+    if (decision !== 'APPROVED' && decision !== 'REJECTED') return res.status(400).json({ error: 'Decision must be APPROVED or REJECTED.', code: 'BAD_REQUEST' });
+    const result = await reviewWorkflowTemplate(req.params.templateId, await actorFromRequest(req), decision, req.body?.comment);
+    res.json({ template: result });
+  } catch (err) { handleErr(err, res); }
+});
+
+workflowRouter.post('/templates/:templateId/publish', async (req, res) => {
+  try {
+    const result = await publishWorkflowTemplate(req.params.templateId, await actorFromRequest(req), req.body?.emergency === true);
+    res.json({ template: result });
+  } catch (err) { handleErr(err, res); }
 });
 
 workflowRouter.get('/presentation', async (req, res) => {
