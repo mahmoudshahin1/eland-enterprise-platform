@@ -210,7 +210,7 @@ v2PlatformRouter.get('/number-sequences', async (req, res) => {
   const actor = await requireAuth(req, res);
   if (!actor) return;
   try {
-    requirePermission(actor, 'ADMIN', 'SECURITY', 'VIEW');
+    requirePermission(actor, 'PLATFORM', 'NUMBER_SEQUENCE', 'VIEW');
     const sequences = await listNumberSequences({
       moduleId: typeof req.query.moduleId === 'string' ? req.query.moduleId : undefined,
       active: req.query.active === 'true' ? true : req.query.active === 'false' ? false : undefined,
@@ -229,7 +229,7 @@ v2PlatformRouter.post('/number-sequences', async (req, res) => {
   const actor = await requireAuth(req, res);
   if (!actor) return;
   try {
-    requirePermission(actor, 'ADMIN', 'ROLE', 'MANAGE');
+    requirePermission(actor, 'PLATFORM', 'NUMBER_SEQUENCE', 'MANAGE');
     const row = await upsertNumberSequence(req.body || {}, actor);
     res.status(201).json({ sequence: row });
   } catch (err) {
@@ -241,7 +241,7 @@ v2PlatformRouter.post('/number-sequences/:code/allocate', async (req, res) => {
   const actor = await requireAuth(req, res);
   if (!actor) return;
   try {
-    requirePermission(actor, 'ADMIN', 'ROLE', 'MANAGE');
+    requirePermission(actor, 'PLATFORM', 'NUMBER_SEQUENCE', 'ALLOCATE');
     const allocated = await allocateNextNumber(req.params.code, actor);
     res.status(201).json({ allocated });
   } catch (err) {

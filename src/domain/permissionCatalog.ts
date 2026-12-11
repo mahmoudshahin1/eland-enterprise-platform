@@ -114,6 +114,7 @@ export const PERMISSION_CATALOG: PermissionTriple[] = [
   { module: 'PLATFORM', resource: 'METADATA', action: 'VIEW', description: 'View platform field metadata' },
   { module: 'PLATFORM', resource: 'METADATA', action: 'MANAGE', description: 'Manage platform field metadata' },
   { module: 'PLATFORM', resource: 'NUMBER_SEQUENCE', action: 'VIEW', description: 'View number sequences' },
+  { module: 'PLATFORM', resource: 'NUMBER_SEQUENCE', action: 'MANAGE', description: 'Create and edit number sequences' },
   { module: 'PLATFORM', resource: 'NUMBER_SEQUENCE', action: 'ALLOCATE', description: 'Allocate number sequence values' },
   { module: 'PLATFORM', resource: 'EFFECTIVE_ACCESS', action: 'EXPLAIN', description: 'Explain effective access for a user' },
   { module: 'PLATFORM', resource: 'AUDIT', action: 'VIEW', description: 'View platform audit events' },
