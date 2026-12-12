@@ -237,9 +237,9 @@ docker compose -f docker-compose.standalone.yml exec db \
 
 ## 8. الحزمة النهائية
 
-- ZIP: `eland-enterprise-platform-final-cloud-2026-12-12-v2.zip`
-- المسار المحلي: `C:\Users\mahmo\OneDrive\Desktop\eland-enterprise-platform-final-cloud-2026-12-12-v2.zip`
-- SHA256: `FB3F14AE0531529A2D2DF42D50F534415CEDFCF450A460FFCA7A4F3F2E99DE42`
-- الحزمة مبنية من Git `HEAD=556edf1`، وتشمل source وPrisma وmigrations وscripts وdocs وdist.
+- ZIP: `eland-enterprise-platform-final-cloud-2026-12-12-v3.zip`
+- المسار المحلي: `C:\Users\mahmo\OneDrive\Desktop\eland-enterprise-platform-final-cloud-2026-12-12-v3.zip`
+- SHA256: يُسلّم مع رسالة التسليم بعد إنشاء الحزمة النهائية.
+- الحزمة مبنية من Git `HEAD=eebbf9d`، وتشمل source وPrisma وmigrations وscripts وdocs وdist.
 - `.env` و`node_modules` و`.storage` وملفات logs غير مضمنة عمدًا؛ أنشئ `.env` على Cloud من المثال.
 
