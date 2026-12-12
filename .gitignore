@@ -23,4 +23,4 @@ playwright-report/
 .storage/
 docker/storage/*
 !docker/storage/.gitkeep
-data/c2-source/*.xlsx
+data/c2-source/**/*.xlsx
