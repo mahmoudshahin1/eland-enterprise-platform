@@ -6,8 +6,11 @@ import { DomainError } from '../../platform/errors/domainError';
 import { resolveRequestActor } from '../auth';
 import { hasPermission, requirePermission } from '../../domain/rbacEngine';
 import {
+  approveBatch,
+  cancelBatch,
   computeUnresolvedMapping,
   createBatch,
+  executeBatch,
   getBatchDetail,
   getMapping,
   getPreview,
@@ -15,7 +18,9 @@ import {
   listBatches,
   patchSheet,
   putMapping,
+  rejectBatch,
   startValidate,
+  submitBatch,
   uploadFileToBatch,
   type MappingColumnInput,
 } from './batchService';
@@ -30,6 +35,11 @@ const HTTP_STATUS_BY_CODE: Record<string, number> = {
   BATCH_NOT_EDITABLE: 409,
   MAPPING_INCOMPLETE: 409,
   MAPPING_INVALID: 422,
+  DUPLICATE_ACTIVE_IMPORT: 409,
+  EMPTY_BATCH: 409,
+  IMPORT_APPROVAL_REQUIRED: 409,
+  IMPORT_FINGERPRINT_MISMATCH: 409,
+  REASON_REQUIRED: 400,
   INVALID_DATA_TYPE: 400,
   UNSUPPORTED_FILE_TYPE: 400,
   FILE_TOO_LARGE: 400,
@@ -260,6 +270,60 @@ importCenterRouter.get('/batches/:id/relations', async (req, res) => {
     const actor = await actorOf(req);
     requireImportView(actor);
     res.json(await getRelationsSummary(req.params.id));
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.post('/batches/:id/submit', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requireImportCreate(actor);
+    res.json(await submitBatch(req.params.id, actor));
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.post('/batches/:id/approve', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'MASTER_DATA', 'IMPORT_BATCH', 'APPROVE');
+    res.json(await approveBatch(req.params.id, actor, typeof req.body?.reason === 'string' ? req.body.reason : undefined));
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.post('/batches/:id/reject', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'MASTER_DATA', 'IMPORT_BATCH', 'APPROVE');
+    res.json(await rejectBatch(req.params.id, actor, req.body?.reason));
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.post('/batches/:id/execute', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'MASTER_DATA', 'IMPORT_BATCH', 'EXECUTE');
+    const result = await executeBatch(req.params.id, actor, {
+      approvedBatchNumber: req.body?.approvedBatchNumber,
+      workbookSha256: req.body?.workbookSha256,
+    });
+    res.status(202).json(result);
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.post('/batches/:id/cancel', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requireImportCreate(actor);
+    res.json(await cancelBatch(req.params.id, actor));
   } catch (err) {
     sendErr(res, err);
   }

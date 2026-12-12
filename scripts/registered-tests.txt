@@ -123,6 +123,7 @@ src/server/importCenter/validation.test.ts
 src/server/importCenter/staging.persistence.test.ts
 src/server/importCenter/jobs.test.ts
 src/server/importCenter/routes.http.test.ts
+src/server/importCenter/approval.persistence.test.ts
 src/server/jobs/jobQueue.progress.test.ts
 src/services/importFileSecurity.test.ts
 src/platform/customerPortalJourney.test.ts

@@ -2,7 +2,6 @@
 // docs/superpowers/plans/2026-12-12-c2-import-center.md Task 7.
 
 import path from 'node:path';
-import os from 'node:os';
 import crypto from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { getPrisma } from '../db';
@@ -16,6 +15,7 @@ import type { WorkbookRow } from './workbookReader';
 import { proposeMapping, type ProposedColumn } from './columnMatcher';
 import { FIELD_CATALOG, IMPORT_DATA_TYPES, type ImportDataType } from './fieldCatalog';
 import { getProfile } from './profileRepository';
+import { appendServerAuditTx } from '../serverAudit';
 import type { Readable } from 'node:stream';
 
 function isImportDataType(v: unknown): v is ImportDataType {
@@ -401,4 +401,216 @@ export async function getRelationsSummary(batchId: string) {
     result[g.relationType] = { total: g._count._all, resolved: resolvedCount, unresolvedSample };
   }
   return result;
+}
+
+// --- Task 8: approval workflow ---------------------------------------------------------------
+
+/** sha256 of this batch's attached files' own sha256 values, sorted -- the same fingerprint
+ * `execute` later checks against, so it can refuse to run against a file set that changed after
+ * approval. */
+async function computeStagedFingerprint(batchId: string): Promise<string> {
+  const prisma = getPrisma()!;
+  const files = await prisma.importSourceFile.findMany({ where: { batchId }, select: { sha256: true } });
+  const sorted = files.map((f) => f.sha256).sort();
+  return crypto.createHash('sha256').update(sorted.join('|')).digest('hex');
+}
+
+async function findActiveDuplicate(fingerprint: string, excludeBatchId: string) {
+  const prisma = getPrisma()!;
+  return prisma.importBatch.findFirst({
+    where: {
+      stagedFingerprint: fingerprint,
+      id: { not: excludeBatchId },
+      lifecycleStatus: { in: ['AWAITING_APPROVAL', 'APPROVED', 'QUEUED', 'PROCESSING', 'COMPLETED'] },
+    },
+    select: { batchNumber: true },
+  });
+}
+
+export async function submitBatch(batchId: string, actor: RequestActor): Promise<{ batch: { id: string; lifecycleStatus: string } }> {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  const batch = await prisma.importBatch.findUnique({ where: { id: batchId } });
+  if (!batch || batch.lifecycleStatus === null) throw issue('NOT_FOUND', 'Import Center batch not found.');
+  assertTransition(batch.lifecycleStatus as never, 'AWAITING_APPROVAL');
+  if (!batch.rowCount || batch.rowCount <= 0) {
+    throw issue('CONFLICT', 'This batch has no staged rows to submit.', { code: 'EMPTY_BATCH' });
+  }
+
+  const fingerprint = await computeStagedFingerprint(batchId);
+  const duplicate = await findActiveDuplicate(fingerprint, batchId);
+  if (duplicate) {
+    throw issue('CONFLICT', `An identical file set is already active in batch "${duplicate.batchNumber}".`, {
+      code: 'DUPLICATE_ACTIVE_IMPORT',
+      batchNumber: duplicate.batchNumber,
+    });
+  }
+
+  try {
+    const updated = await prisma.$transaction(async (tx) => {
+      const row = await tx.importBatch.update({
+        where: { id: batchId },
+        data: { lifecycleStatus: 'AWAITING_APPROVAL', stagedFingerprint: fingerprint, submittedAt: new Date(), submittedById: actor.id || actor.email || null },
+      });
+      await appendServerAuditTx(tx, {
+        actorId: actor.id || actor.email || null,
+        actorName: actor.name || actor.email || null,
+        entity: 'ImportBatch',
+        entityId: row.batchNumber,
+        action: 'IMPORT_SUBMIT',
+        newValue: { lifecycleStatus: row.lifecycleStatus, stagedFingerprint: row.stagedFingerprint },
+      });
+      return row;
+    });
+    return { batch: { id: updated.id, lifecycleStatus: updated.lifecycleStatus as string } };
+  } catch (err) {
+    if (err && typeof err === 'object' && (err as { code?: string }).code === 'P2002') {
+      const again = await findActiveDuplicate(fingerprint, batchId);
+      throw issue('CONFLICT', `An identical file set is already active${again ? ` in batch "${again.batchNumber}"` : ''}.`, {
+        code: 'DUPLICATE_ACTIVE_IMPORT',
+        batchNumber: again?.batchNumber,
+      });
+    }
+    throw err;
+  }
+}
+
+export async function approveBatch(batchId: string, actor: RequestActor, reason?: string) {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  const batch = await prisma.importBatch.findUnique({ where: { id: batchId } });
+  if (!batch || batch.lifecycleStatus === null) throw issue('NOT_FOUND', 'Import Center batch not found.');
+  assertTransition(batch.lifecycleStatus as never, 'APPROVED');
+
+  // D6, locked and unconditional: the approver must differ from the uploader, for every role,
+  // with no bypass.
+  const approverId = actor.id || actor.email || null;
+  if (approverId && batch.submittedById && approverId === batch.submittedById) {
+    throw issue('UNAUTHORIZED', 'The approver must be a different person from whoever submitted this batch.', {
+      code: 'APPROVER_MUST_DIFFER',
+    });
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const row = await tx.importBatch.update({
+      where: { id: batchId },
+      data: {
+        lifecycleStatus: 'APPROVED',
+        approvedById: approverId,
+        approvedBy: actor.name || actor.email || approverId || undefined,
+        approvedAt: new Date(),
+        approvalReason: reason ?? null,
+      },
+    });
+    await appendServerAuditTx(tx, {
+      actorId: approverId,
+      actorName: actor.name || actor.email || null,
+      entity: 'ImportBatch',
+      entityId: row.batchNumber,
+      action: 'IMPORT_APPROVE',
+      newValue: { lifecycleStatus: row.lifecycleStatus, reason: reason ?? null },
+    });
+    return row;
+  });
+  return { batch: updated };
+}
+
+export async function rejectBatch(batchId: string, actor: RequestActor, reason: string) {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  if (!reason || !reason.trim()) {
+    throw issue('VALIDATION_FAILED', 'A reason is required to reject an import batch.', { code: 'REASON_REQUIRED' });
+  }
+  const batch = await prisma.importBatch.findUnique({ where: { id: batchId } });
+  if (!batch || batch.lifecycleStatus === null) throw issue('NOT_FOUND', 'Import Center batch not found.');
+  assertTransition(batch.lifecycleStatus as never, 'REJECTED');
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const row = await tx.importBatch.update({
+      where: { id: batchId },
+      data: { lifecycleStatus: 'REJECTED', rejectedAt: new Date(), rejectedById: actor.id || actor.email || null, rejectionReason: reason },
+    });
+    await appendServerAuditTx(tx, {
+      actorId: actor.id || actor.email || null,
+      actorName: actor.name || actor.email || null,
+      entity: 'ImportBatch',
+      entityId: row.batchNumber,
+      action: 'IMPORT_REJECT',
+      newValue: { lifecycleStatus: row.lifecycleStatus, reason },
+    });
+    return row;
+  });
+  return { batch: updated };
+}
+
+export interface ExecuteInput {
+  approvedBatchNumber: string;
+  workbookSha256: string;
+}
+
+/**
+ * Validates and queues an approved batch for execution (the actual promotion runs in Task 9's
+ * IMPORT_EXECUTE_BATCH handler; until that is registered in the worker, this only enqueues the
+ * job and transitions the batch to QUEUED -- nothing promotes yet).
+ */
+export async function executeBatch(batchId: string, actor: RequestActor, input: ExecuteInput): Promise<{ jobId: string }> {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  const batch = await prisma.importBatch.findUnique({ where: { id: batchId } });
+  if (!batch || batch.lifecycleStatus === null) throw issue('NOT_FOUND', 'Import Center batch not found.');
+
+  if (batch.batchNumber !== input.approvedBatchNumber) {
+    throw issue('CONFLICT', 'The approved batch number does not match this batch.', { code: 'IMPORT_APPROVAL_REQUIRED' });
+  }
+  assertTransition(batch.lifecycleStatus as never, 'QUEUED');
+  if (batch.stagedFingerprint !== input.workbookSha256) {
+    throw issue('CONFLICT', 'The workbook fingerprint no longer matches what was approved.', {
+      code: 'IMPORT_FINGERPRINT_MISMATCH',
+    });
+  }
+
+  const priorAttempts = await prisma.backgroundJob.count({ where: { idempotencyKey: { startsWith: `execute:${batchId}:` } } });
+  const idempotencyKey = `execute:${batchId}:${batch.stagedFingerprint}:${priorAttempts + 1}`;
+  const job = await enqueueJob({ type: 'IMPORT_EXECUTE_BATCH', payload: { batchId }, idempotencyKey });
+
+  await prisma.$transaction(async (tx) => {
+    await tx.importBatch.update({ where: { id: batchId }, data: { lifecycleStatus: 'QUEUED', queuedJobId: job.id } });
+    await appendServerAuditTx(tx, {
+      actorId: actor.id || actor.email || null,
+      actorName: actor.name || actor.email || null,
+      entity: 'ImportBatch',
+      entityId: batch.batchNumber,
+      action: 'IMPORT_EXECUTE',
+      newValue: { lifecycleStatus: 'QUEUED', jobId: job.id },
+    });
+  });
+
+  return { jobId: job.id };
+}
+
+export async function cancelBatch(batchId: string, actor: RequestActor) {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  const batch = await prisma.importBatch.findUnique({ where: { id: batchId } });
+  if (!batch || batch.lifecycleStatus === null) throw issue('NOT_FOUND', 'Import Center batch not found.');
+  assertTransition(batch.lifecycleStatus as never, 'CANCELLED');
+
+  if (batch.queuedJobId) {
+    const { requestJobCancellation } = await import('../jobs/jobQueue');
+    await requestJobCancellation(batch.queuedJobId);
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const row = await tx.importBatch.update({ where: { id: batchId }, data: { lifecycleStatus: 'CANCELLED' } });
+    await appendServerAuditTx(tx, {
+      actorId: actor.id || actor.email || null,
+      actorName: actor.name || actor.email || null,
+      entity: 'ImportBatch',
+      entityId: row.batchNumber,
+      action: 'IMPORT_CANCEL',
+      newValue: { lifecycleStatus: row.lifecycleStatus },
+    });
+    return row;
+  });
+  return { batch: updated };
 }
