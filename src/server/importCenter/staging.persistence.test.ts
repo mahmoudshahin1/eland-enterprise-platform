@@ -188,6 +188,39 @@ describe('Import Center Task 6: staging job (real C2 files)', () => {
     assert.ok(String(raw['Designation 2'] ?? '').startsWith('(N)A2XSY'));
   });
 
+  it('stages the real Put-up to Drums (1,615) and Drums Used per Cable (17,979) sheets, and PUTUP_DRUM relations resolve to Drums of the same batch', async (t) => {
+    if (!(await exists(FILE_1))) return t.skip(`fixture not found: ${FILE_1}`);
+
+    const batchId = await createBatch();
+    batchIds.push(batchId);
+    const { fileRowId, discovery } = await ingestFile(batchId, FILE_1);
+
+    const drumsDiscovery = discovery.sheets.find((s) => s.sheetName === 'Drums')!;
+    const drumsSheetId = await createSheetAndConfirmMapping(batchId, fileRowId, drumsDiscovery, 'c2_drum');
+    await stageSheet(batchId, drumsSheetId);
+
+    const putUpDiscovery = discovery.sheets.find((s) => s.sheetName === 'Put-up to Drums')!;
+    const putUpSheetId = await createSheetAndConfirmMapping(batchId, fileRowId, putUpDiscovery, 'c2_putup_drum');
+    const putUpCounts = await stageSheet(batchId, putUpSheetId);
+    assert.equal(putUpCounts.source, 1615);
+    assert.equal(putUpCounts.valid + putUpCounts.warning + putUpCounts.error, 1615);
+
+    const usageDiscovery = discovery.sheets.find((s) => s.sheetName === 'Drums Used per Cable')!;
+    const usageSheetId = await createSheetAndConfirmMapping(batchId, fileRowId, usageDiscovery, 'c2_drum_usage');
+    const usageCounts = await stageSheet(batchId, usageSheetId);
+    assert.equal(usageCounts.source, 17979);
+    assert.equal(usageCounts.valid + usageCounts.warning + usageCounts.error, 17979);
+
+    const relationCounts = await buildRelations(batchId);
+    assert.ok(relationCounts.PUTUP_DRUM.total > 0);
+    assert.equal(
+      relationCounts.PUTUP_DRUM.resolved,
+      relationCounts.PUTUP_DRUM.total,
+      'every drum a Put-up references should resolve to a drum staged in this same batch'
+    );
+    assert.ok(relationCounts.CABLE_DRUM_USAGE.total > 0);
+  });
+
   it('re-staging the same sheet is idempotent: row counts do not change and no unique-constraint error occurs', async (t) => {
     if (!(await exists(FILE_1))) return t.skip(`fixture not found: ${FILE_1}`);
     const batchId = await createBatch();
