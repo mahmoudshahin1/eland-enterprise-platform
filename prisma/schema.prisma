@@ -13,6 +13,9 @@ enum RecordStatus {
   ACTIVE
   INACTIVE
   SUPERSEDED
+  /// D5 (C2 import): source status is neither 'Valid'-and-not-Blocked nor explicitly Blocked.
+  /// Never set as a silent default; an explicit admin action elsewhere moves a record to ACTIVE.
+  REVIEW
 }
 
 enum PriceStatus {
@@ -37,6 +40,22 @@ enum ImportKind {
   boms
   drums
   raw_materials
+  /// Import Center (generic framework): batch content lives in ImportSourceSheet/Row, not rows[].
+  staged_workbook
+}
+
+enum ImportLifecycleStatus {
+  DRAFT
+  VALIDATED
+  AWAITING_APPROVAL
+  APPROVED
+  QUEUED
+  PROCESSING
+  COMPLETED
+  REJECTED
+  FAILED
+  CANCELLED
+  ROLLED_BACK
 }
 
 enum ImportStatus {
@@ -584,6 +603,36 @@ model ImportBatch {
   recordLinks     ImportRecordLink[]
   rollbackSummary Json?
   rolledBackAt    DateTime?
+
+  /// --- Import Center (generic framework) additive columns ---
+  /// Null on every legacy (pre-Import-Center) batch; a non-null value marks a batch created by the new flow.
+  lifecycleStatus    ImportLifecycleStatus?
+  profileId          String?
+  /// sha256 of the sorted list of this batch's ImportSourceFile.sha256 values.
+  stagedFingerprint  String?
+  submittedAt        DateTime?
+  submittedById      String?
+  rejectedAt         DateTime?
+  rejectedById       String?
+  rejectionReason    String?
+  queuedJobId        String?
+  startedAt          DateTime?
+  completedAt        DateTime?
+  failureJson        Json?
+  metricsJson        Json?
+  countsJson         Json?
+  stageLabel         String?
+  progressPercent    Int?
+
+  sourceFiles  ImportSourceFile[]
+  sheets       ImportSourceSheet[]
+  sourceRows   ImportSourceRow[]
+  mappings     SourceColumnMapping[]
+  issues       ValidationIssue[]
+  relations    ImportRelation[]
+
+  @@index([lifecycleStatus])
+  @@index([stagedFingerprint])
 }
 
 model ImportBatchRow {
@@ -612,6 +661,346 @@ model ImportRecordLink {
 
   @@unique([batchId, entityType, sourceKey])
   @@index([entityType, entityId])
+}
+
+/// --- Import Center (generic framework) staging layer: Task 1 of docs/superpowers/plans/2026-12-12-c2-import-center.md ---
+
+model ImportSourceFile {
+  id            String       @id @default(cuid())
+  batchId       String
+  batch         ImportBatch  @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  storedFileId  String
+  storedFile    StoredFile   @relation(fields: [storedFileId], references: [id], onDelete: Restrict)
+  fileName      String
+  sizeBytes     Int
+  sha256        String
+  /// { sheetNames: string[], rowCounts: Record<string, number>, headerHashes: Record<string, string> }
+  fingerprintJson Json
+  createdAt     DateTime     @default(now())
+  sheets        ImportSourceSheet[]
+
+  @@unique([batchId, sha256])
+  @@index([sha256])
+}
+
+model ImportSourceSheet {
+  id                   String            @id @default(cuid())
+  fileId               String
+  file                 ImportSourceFile  @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  batchId              String
+  batch                ImportBatch       @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  sheetName            String
+  sheetIndex           Int
+  rowCount             Int
+  maxColumns           Int
+  excludedReason       String?
+  detectedDataType     String?
+  detectionConfidence  Float?
+  headerRowNumber      Int?
+  headerConfidence     Float?
+  selectedDataType     String?
+  /// 'IMPORT' | 'RAW_ONLY' | 'IGNORE'
+  action               String            @default("IGNORE")
+  columnsJson          Json
+  sampleJson           Json
+  countsJson           Json?
+  stagedAt             DateTime?
+  rows                 ImportSourceRow[]
+  mappings             SourceColumnMapping[]
+  issues               ValidationIssue[]
+
+  @@unique([fileId, sheetIndex])
+  @@index([batchId])
+}
+
+model ImportSourceRow {
+  id             BigInt              @id @default(autoincrement())
+  batchId        String
+  batch          ImportBatch         @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  sheetId        String
+  sheet          ImportSourceSheet   @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  rowNumber      Int
+  /// Every source column, mapped or not, keyed by sourceColumnKey. Nothing is dropped (spec §1, §2).
+  rawJson        Json
+  /// Keyed by target field; only confirmed-mapped columns.
+  normalizedJson Json?
+  primaryKey     String?
+  /// 'VALID' | 'WARNING' | 'ERROR' | 'SKIPPED' | 'DUPLICATE'
+  status         String
+  issueCount     Int                 @default(0)
+  committedAt    DateTime?
+  issues         ValidationIssue[]
+  relationsFrom  ImportRelation[]    @relation("RelationSourceRow")
+
+  @@unique([sheetId, rowNumber])
+  @@index([batchId, status])
+  @@index([sheetId, primaryKey])
+}
+
+model SourceColumnMapping {
+  id              String             @id @default(cuid())
+  batchId         String
+  batch           ImportBatch        @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  sheetId         String
+  sheet           ImportSourceSheet  @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  sourceColumnKey String
+  sourceHeader    String
+  sourceIndex     Int
+  targetField     String?
+  confidence      Float
+  matchReason     String
+  ambiguous       Boolean            @default(false)
+  /// 'PROPOSED' | 'CONFIRMED' | 'REJECTED' | 'UNMAPPED'
+  status          String             @default("PROPOSED")
+  confirmedById   String?
+  confirmedAt     DateTime?
+  valueMapJson    Json?
+
+  @@unique([sheetId, sourceColumnKey])
+}
+
+model ValidationIssue {
+  id           BigInt             @id @default(autoincrement())
+  batchId      String
+  batch        ImportBatch        @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  sheetId      String
+  sheet        ImportSourceSheet  @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  rowId        BigInt?
+  row          ImportSourceRow?   @relation(fields: [rowId], references: [id], onDelete: Cascade)
+  rowNumber    Int?
+  /// 'ERROR' | 'WARNING' | 'INFO'
+  severity     String
+  code         String
+  field        String?
+  sourceColumn String?
+  value        String?
+  message      String
+
+  @@index([batchId, severity])
+  @@index([sheetId, rowNumber])
+}
+
+model ImportRelation {
+  id               BigInt           @id @default(autoincrement())
+  batchId          String
+  batch            ImportBatch      @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  relationType      String
+  fromType         String
+  fromKey          String
+  toType           String
+  toKey            String
+  sourceRowId      BigInt?
+  sourceRow        ImportSourceRow? @relation("RelationSourceRow", fields: [sourceRowId], references: [id], onDelete: SetNull)
+  resolved         Boolean          @default(false)
+  resolvedEntityId String?
+
+  @@index([batchId, relationType])
+  @@index([fromType, fromKey])
+  @@index([toType, toKey])
+}
+
+model ImportProfile {
+  id                     String    @id @default(cuid())
+  code                   String    @unique
+  name                   String
+  dataType               String
+  isBuiltIn              Boolean   @default(false)
+  version                Int       @default(1)
+  sheetNamePatternsJson  Json
+  headerAliasesJson      Json
+  mappingJson            Json
+  valueMapsJson          Json
+  requiredOverridesJson  Json?
+  createdById            String?
+  updatedById            String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+  archivedAt             DateTime?
+
+  @@index([dataType])
+}
+
+/// --- C2 promotion targets: dataset rows tagged by importBatchId, made visible only via ImportDatasetVersion ---
+
+model CablePutUp {
+  id                  String   @id @default(cuid())
+  importBatchId       String
+  sourceRowId         BigInt?
+  cableMaterialNumber String
+  putUpCode           String
+  createdAt           DateTime @default(now())
+
+  @@unique([importBatchId, cableMaterialNumber, putUpCode])
+  @@index([importBatchId])
+  @@index([cableMaterialNumber])
+}
+
+model PutUpDrum {
+  id               String   @id @default(cuid())
+  importBatchId    String
+  sourceRowId      BigInt?
+  putUpCode        String
+  drumCode         String
+  materialCount    Int?
+  drumClass        String?
+  drumCategory     String?
+  flangeDiameterMm Decimal?
+  usableWidthMm    Decimal?
+  maxLoadKg        Decimal?
+  createdAt        DateTime @default(now())
+
+  @@index([importBatchId])
+  @@index([drumCode])
+}
+
+model CableDrumUsage {
+  id             String    @id @default(cuid())
+  importBatchId  String
+  sourceRowId    BigInt?
+  materialNumber String
+  designation    String?
+  drumCode       String
+  lcTypeName     String?
+  drumClass      String?
+  timesUsed      Int?
+  totalQuantity  Decimal?
+  lastUsed       DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([importBatchId])
+  @@index([materialNumber])
+  @@index([drumCode])
+}
+
+model DesignBom {
+  id             String    @id @default(cuid())
+  importBatchId  String
+  sourceRowId    BigInt?
+  materialNumber String
+  sourceAltNo    String?
+  variant        String
+  designation    String?
+  type           String?
+  status         String?
+  itemCount      Int?
+  sourceCreated  DateTime?
+  sourceChanged  DateTime?
+  createdAt      DateTime  @default(now())
+  items          DesignBomItem[]
+
+  @@unique([importBatchId, materialNumber, variant])
+  @@index([materialNumber])
+}
+
+model DesignBomItem {
+  id                    String     @id @default(cuid())
+  designBomId           String
+  designBom             DesignBom  @relation(fields: [designBomId], references: [id], onDelete: Cascade)
+  importBatchId         String
+  sourceRowId           BigInt?
+  position              String
+  componentNo           String?
+  componentDesignation  String?
+  componentType         String?
+  layerPart             String?
+  elementCount          Decimal?
+  drumSpoolCount        Decimal?
+  materialType          String?
+  createdAt             DateTime   @default(now())
+
+  @@index([importBatchId])
+  @@index([componentNo])
+}
+
+model Routing {
+  id              String    @id @default(cuid())
+  importBatchId   String
+  sourceRowId     BigInt?
+  materialNumber  String
+  sourceAltNo     String?
+  variant         String
+  preferred       Boolean?
+  status          String?
+  lotSize         Decimal?
+  operationCount  Int?
+  sourceCreated   DateTime?
+  sourceChanged   DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@unique([importBatchId, materialNumber, variant])
+  @@index([materialNumber, variant])
+}
+
+model ManufacturingBomLine {
+  id                   String   @id @default(cuid())
+  importBatchId        String
+  sourceRowId          BigInt?
+  materialNumber       String
+  routingVariant       String
+  operationNo          String
+  machine              String?
+  operationType        String
+  item                 String
+  componentNo          String?
+  componentDesignation String?
+  componentType        String?
+  quantity             Decimal?
+  quantityInclScrap    Decimal?
+  scrapPercent         Decimal?
+  forQuantity          Decimal?
+  createdAt            DateTime @default(now())
+
+  @@index([importBatchId])
+  @@index([materialNumber, routingVariant])
+  @@index([componentNo])
+}
+
+/// D8: deliberately NOT related to CableMaster. isCableMaster is a plain boolean flag the UI reads,
+/// never a foreign key — DBOM/Routing/MBOM/put-up/drum-usage rows for a semi-finished material
+/// (e.g. "1000") never require a CableMaster row to exist.
+model SourceMaterial {
+  materialNumber  String   @id
+  sourceAltNo     String?
+  /// 'CABLE' | 'SEMI_FINISHED' | 'UNKNOWN'
+  kind            String   @default("UNKNOWN")
+  firstSeenBatchId String
+  isCableMaster   Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+/// Keeps every unmapped/extra column of a promoted cable or drum row, so nothing confirmed-unmapped is lost.
+model MasterSourceAttribute {
+  id             String   @id @default(cuid())
+  entityType     String
+  entityKey      String
+  importBatchId  String
+  sourceSystem   String
+  attributesJson Json
+  createdAt      DateTime @default(now())
+
+  @@unique([entityType, entityKey, importBatchId])
+}
+
+model ImportDatasetVersion {
+  dataType       String    @id
+  activeBatchId  String
+  previousBatchId String?
+  activatedAt    DateTime  @default(now())
+  activatedById  String?
+}
+
+/// D3: filled only from the companion customer-assignment UI; the import pipeline never writes here.
+model SourceCustomerGroupMapping {
+  id           String   @id @default(cuid())
+  sourceSystem String
+  sourceGroup  String
+  customerId   String
+  customer     Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdById  String?
+  createdAt    DateTime @default(now())
+
+  @@unique([sourceSystem, sourceGroup, customerId])
 }
 
 model AuditEvent {
@@ -2415,6 +2804,7 @@ model Customer {
   technicalOfficeRequests       TechnicalOfficeRequest[]
   approvedCustomCables          ApprovedCustomCable[]
   technicalClarificationThreads TechnicalClarificationThread[]
+  sourceGroupMappings           SourceCustomerGroupMapping[]
 
   @@index([status])
   @@index([name])
@@ -5038,6 +5428,7 @@ model StoredFile {
   inquiryLineAttachments       CommercialInquiryLineAttachment[]
   caseAttachments              CaseAttachment[]
   marketMetalImportBatches     MarketMetalImportBatch[]
+  importSourceFiles            ImportSourceFile[]
 
   @@index([sha256])
   @@index([ownerCustomerId, createdAt])

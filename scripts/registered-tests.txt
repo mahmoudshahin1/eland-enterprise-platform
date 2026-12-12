@@ -111,6 +111,8 @@ src/platform/standardWorkflowOrchestrator.test.ts
 src/domain/standardWorkflowReadiness.test.ts
 src/domain/importedCableCalculationAuthority.test.ts
 src/server/approvedMasterDataImport.test.ts
+src/server/importCenter/lifecycle.test.ts
+src/server/importCenter/schema.persistence.test.ts
 src/platform/customerPortalJourney.test.ts
 src/platform/v2PresentationPipeline.test.ts
 src/domain/v2CuttingLengthService.test.ts

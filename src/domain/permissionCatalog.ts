@@ -126,6 +126,13 @@ export const PERMISSION_CATALOG: PermissionTriple[] = [
   { module: 'MASTER', resource: 'CABLE_STANDARD', action: 'MANAGE', description: 'Manage cable-to-standard assignments' },
   { module: 'CUSTOMER', resource: 'PROFILE', action: 'MANAGE', description: 'Manage customer profile documents and branding' },
   { module: 'ACCESSORY', resource: 'CUSTOMER_ASSIGNMENT', action: 'MANAGE', description: 'Manage customer accessory assignments' },
+  // Import Center (generic import framework) — docs/superpowers/plans/2026-12-12-c2-import-center.md Task 1
+  { module: 'MASTER_DATA', resource: 'IMPORT_BATCH', action: 'CREATE', description: 'Upload and stage Import Center batches' },
+  { module: 'MASTER_DATA', resource: 'IMPORT_BATCH', action: 'VIEW', description: 'View Import Center batches and their staged rows' },
+  { module: 'MASTER_DATA', resource: 'IMPORT_BATCH', action: 'APPROVE', description: 'Approve or reject an Import Center batch (maker-checker: the approver must differ from the uploader)' },
+  { module: 'MASTER_DATA', resource: 'IMPORT_BATCH', action: 'EXECUTE', description: 'Queue an approved Import Center batch for promotion into master data' },
+  { module: 'MASTER_DATA', resource: 'IMPORT_BATCH', action: 'ROLLBACK', description: 'Roll back a completed Import Center batch' },
+  { module: 'MASTER_DATA', resource: 'IMPORT_PROFILE', action: 'MANAGE', description: 'Create and edit saved Import Center column-mapping profiles' },
   { module: 'PLATFORM', resource: 'EFFECTIVE_ACCESS', action: 'EXPLAIN', description: 'Explain effective access for a user' },
   { module: 'PLATFORM', resource: 'AUDIT', action: 'VIEW', description: 'View platform audit events' },
   { module: 'WORKFLOW', resource: 'WORKFLOW', action: 'VIEW', description: 'View workflow instances and tasks' },
@@ -186,7 +193,10 @@ export const INITIAL_ROLES: Array<{
     userType: 'internal',
     permissionFilter: (p) =>
       ['BOM', 'ENGINEERING', 'CABLE', 'LOGISTICS'].includes(p.module) ||
-      (p.module === 'REPORT' && p.action === 'VIEW'),
+      (p.module === 'REPORT' && p.action === 'VIEW') ||
+      (p.module === 'MASTER_DATA' &&
+        p.resource === 'IMPORT_BATCH' &&
+        ['VIEW', 'CREATE', 'APPROVE'].includes(p.action)),
   },
   {
     code: 'SALES_REPRESENTATIVE',
@@ -262,7 +272,8 @@ export const INITIAL_ROLES: Array<{
     userType: 'internal',
     permissionFilter: (p) =>
       ['COSTING', 'PRICE', 'RAW_MATERIAL', 'REPORT'].includes(p.module) ||
-      (p.module === 'COMMERCIAL' && p.resource === 'PRICING_RULE'),
+      (p.module === 'COMMERCIAL' && p.resource === 'PRICING_RULE') ||
+      (p.module === 'MASTER_DATA' && p.resource === 'IMPORT_BATCH' && p.action === 'VIEW'),
   },
   {
     code: 'CUSTOMER_USER',
