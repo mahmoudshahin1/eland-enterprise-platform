@@ -21,3 +21,6 @@ test-results/
 playwright-report/
 .sandbox/
 .storage/
+docker/storage/*
+!docker/storage/.gitkeep
+data/c2-source/*.xlsx
