@@ -114,6 +114,8 @@ src/server/approvedMasterDataImport.test.ts
 src/server/importCenter/lifecycle.test.ts
 src/server/importCenter/schema.persistence.test.ts
 src/server/importCenter/fileIntake.test.ts
+src/server/importCenter/workbookReader.test.ts
+src/server/importCenter/normalize.test.ts
 src/services/importFileSecurity.test.ts
 src/platform/customerPortalJourney.test.ts
 src/platform/v2PresentationPipeline.test.ts
