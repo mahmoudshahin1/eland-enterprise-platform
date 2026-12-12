@@ -1,6 +1,6 @@
 # التقرير النهائي للتنفيذ — Eland Enterprise Platform
 
-تاريخ التقرير: 2026-12-12 — الفرع: `feat/enterprise-admin` — آخر commit: `3bbe8f0`
+تاريخ التقرير: 2026-12-12 — الفرع: `feat/enterprise-admin` — يتضمن المشروع تاريخ Git الكامل.
 
 ## 1. الخلاصة التنفيذية
 
@@ -237,9 +237,9 @@ docker compose -f docker-compose.standalone.yml exec db \
 
 ## 8. الحزمة النهائية
 
-- ZIP: `eland-enterprise-platform-final-cloud-2026-12-12-v3.zip`
-- المسار المحلي: `C:\Users\mahmo\OneDrive\Desktop\eland-enterprise-platform-final-cloud-2026-12-12-v3.zip`
+- ZIP: `eland-enterprise-platform-final-cloud-2026-12-12-v4.zip`
+- المسار المحلي: `C:\Users\mahmo\OneDrive\Desktop\eland-enterprise-platform-final-cloud-2026-12-12-v4.zip`
 - SHA256: يُسلّم مع رسالة التسليم بعد إنشاء الحزمة النهائية.
-- الحزمة مبنية من Git `HEAD=eebbf9d`، وتشمل source وPrisma وmigrations وscripts وdocs وdist.
+- الحزمة مبنية من فرع Git `feat/enterprise-admin` وتشمل source وPrisma وmigrations وscripts وdocs وdist.
 - `.env` و`node_modules` و`.storage` وملفات logs غير مضمنة عمدًا؛ أنشئ `.env` على Cloud من المثال.
 
