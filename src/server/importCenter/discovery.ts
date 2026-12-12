@@ -226,6 +226,28 @@ function hashHeader(cells: CellValue[]): string {
   return crypto.createHash('sha256').update(JSON.stringify(cells.map((c) => (isBlank(c) ? '' : String(c))))).digest('hex');
 }
 
+/**
+ * Re-profiles a sheet's columns from an admin-chosen header row (PATCH .../sheets/:id,
+ * headerRowNumber) rather than the one detectHeaderRow guessed. `rows` must start at the chosen
+ * header row (the caller streams from exactly that row via readRows' `fromRow` option); a
+ * manually chosen row is always treated as fully confident, so this never rescales or second-
+ * guesses it against alternatives.
+ */
+export function profileColumnsAtHeaderRow(
+  rows: WorkbookRow[],
+  headerRowNumber: number,
+  sampleRows = 50
+): { columns: ColumnProfile[]; sample: { rowNumber: number; cells: CellValue[] }[] } {
+  const headerRow = rows.find((r) => r.rowNumber === headerRowNumber);
+  const dataRows = rows.filter((r) => r.rowNumber > headerRowNumber);
+  const maxColumns = Math.max(1, ...rows.map((r) => r.cells.length));
+  const columns = profileColumns(headerRow?.cells ?? [], dataRows, maxColumns);
+  return {
+    columns,
+    sample: dataRows.slice(0, sampleRows).map((r) => ({ rowNumber: r.rowNumber, cells: r.cells })),
+  };
+}
+
 export async function discoverWorkbook(file: WorkbookFile, opts?: { sampleRows?: number }): Promise<WorkbookDiscovery> {
   const sampleRows = opts?.sampleRows ?? 50;
   const sheetList = await listSheets(file);

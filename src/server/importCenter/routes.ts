@@ -1,0 +1,278 @@
+// Import Center (generic import framework): REST API.
+// docs/superpowers/plans/2026-12-12-c2-import-center.md Task 7.
+
+import { Router, type Request, type Response } from 'express';
+import { DomainError } from '../../platform/errors/domainError';
+import { resolveRequestActor } from '../auth';
+import { hasPermission, requirePermission } from '../../domain/rbacEngine';
+import {
+  computeUnresolvedMapping,
+  createBatch,
+  getBatchDetail,
+  getMapping,
+  getPreview,
+  getRelationsSummary,
+  listBatches,
+  patchSheet,
+  putMapping,
+  startValidate,
+  uploadFileToBatch,
+  type MappingColumnInput,
+} from './batchService';
+import { streamRejectedRowsReport, streamValidationReport } from './reports';
+import { archiveProfile, getProfile, listProfiles, saveProfile } from './profileRepository';
+import type { ImportDataType } from './fieldCatalog';
+
+export const importCenterRouter = Router();
+
+const HTTP_STATUS_BY_CODE: Record<string, number> = {
+  FILE_ALREADY_IN_BATCH: 409,
+  BATCH_NOT_EDITABLE: 409,
+  MAPPING_INCOMPLETE: 409,
+  MAPPING_INVALID: 422,
+  INVALID_DATA_TYPE: 400,
+  UNSUPPORTED_FILE_TYPE: 400,
+  FILE_TOO_LARGE: 400,
+  CORRUPT_WORKBOOK: 400,
+  ZIP_LIMIT_EXCEEDED: 400,
+  ZIP_RATIO_EXCEEDED: 400,
+};
+
+function sendErr(res: Response, err: unknown) {
+  if (err instanceof DomainError) {
+    const detailCode = (err.details as Record<string, unknown> | undefined)?.code as string | undefined;
+    if (err.code === 'UNAUTHORIZED') {
+      const status = err.message.includes('Sign in') ? 401 : 403;
+      return res.status(status).json({ error: err.message, code: detailCode || err.code });
+    }
+    if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message, code: detailCode || 'NOT_FOUND' });
+    const status = detailCode ? HTTP_STATUS_BY_CODE[detailCode] ?? 400 : err.code === 'CONFLICT' ? 409 : 400;
+    return res.status(status).json({ error: err.message, code: detailCode || err.code });
+  }
+  // eslint-disable-next-line no-console
+  console.error('[import-center]', err);
+  return res.status(500).json({ error: 'Internal error' });
+}
+
+async function actorOf(req: Request) {
+  return resolveRequestActor(req.headers.authorization);
+}
+
+function requireImportCreate(actor: Awaited<ReturnType<typeof actorOf>>) {
+  requirePermission(actor, 'MASTER_DATA', 'IMPORT_BATCH', 'CREATE');
+}
+function requireImportView(actor: Awaited<ReturnType<typeof actorOf>>) {
+  requirePermission(actor, 'MASTER_DATA', 'IMPORT_BATCH', 'VIEW');
+}
+
+importCenterRouter.get('/capabilities', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    res.json({
+      canCreate: hasPermission(actor, 'MASTER_DATA', 'IMPORT_BATCH', 'CREATE'),
+      canView: hasPermission(actor, 'MASTER_DATA', 'IMPORT_BATCH', 'VIEW'),
+      canApprove: hasPermission(actor, 'MASTER_DATA', 'IMPORT_BATCH', 'APPROVE'),
+      canExecute: hasPermission(actor, 'MASTER_DATA', 'IMPORT_BATCH', 'EXECUTE'),
+      canRollback: hasPermission(actor, 'MASTER_DATA', 'IMPORT_BATCH', 'ROLLBACK'),
+      canManageProfiles: hasPermission(actor, 'MASTER_DATA', 'IMPORT_PROFILE', 'MANAGE'),
+    });
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.post('/batches', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requireImportCreate(actor);
+    const batch = await createBatch(actor, typeof req.body?.name === 'string' ? req.body.name : undefined);
+    res.status(201).json({ batch });
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.get('/batches', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requireImportView(actor);
+    const { batches, total } = await listBatches({
+      status: typeof req.query.status === 'string' ? req.query.status : undefined,
+      page: req.query.page ? Number(req.query.page) : undefined,
+      pageSize: req.query.pageSize ? Number(req.query.pageSize) : undefined,
+    });
+    res.json({ batches, total });
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.get('/batches/:id', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requireImportView(actor);
+    const detail = await getBatchDetail(req.params.id);
+    res.json(detail);
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.put('/batches/:id/files', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requireImportCreate(actor);
+    const fileName = typeof req.query.name === 'string' ? req.query.name : 'upload.xlsx';
+    const result = await uploadFileToBatch(req.params.id, actor, req, fileName);
+    res.json(result);
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.patch('/batches/:id/sheets/:sheetId', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requireImportCreate(actor);
+    const result = await patchSheet(req.params.id, req.params.sheetId, {
+      action: req.body?.action,
+      selectedDataType: req.body?.selectedDataType,
+      headerRowNumber: req.body?.headerRowNumber ? Number(req.body.headerRowNumber) : undefined,
+      profileId: req.body?.profileId,
+    });
+    res.json(result);
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.put('/batches/:id/sheets/:sheetId/mapping', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requireImportCreate(actor);
+    const columns = (req.body?.columns ?? []) as MappingColumnInput[];
+    const result = await putMapping(req.params.id, req.params.sheetId, actor, columns);
+    res.json(result);
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.get('/batches/:id/sheets/:sheetId/unresolved', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requireImportView(actor);
+    res.json(await computeUnresolvedMapping(req.params.id, req.params.sheetId));
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.post('/batches/:id/sheets/:sheetId/save-profile', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'MASTER_DATA', 'IMPORT_PROFILE', 'MANAGE');
+    const { sheets } = await getBatchDetail(req.params.id);
+    const sheet = sheets.find((s) => s.id === req.params.sheetId);
+    if (!sheet) return res.status(404).json({ error: 'Sheet not found.', code: 'NOT_FOUND' });
+    const mapping = await getMapping(req.params.sheetId);
+    const mappingObject: Record<string, string> = {};
+    for (const m of mapping) {
+      if (m.targetField) mappingObject[m.sourceHeader] = m.targetField;
+    }
+    const profile = await saveProfile(actor, {
+      code: req.body?.code,
+      name: req.body?.name || `${sheet.sheetName} profile`,
+      dataType: (sheet.selectedDataType as ImportDataType) ?? 'c2_cable',
+      sheetNamePatterns: [],
+      headerAliases: {},
+      mapping: mappingObject,
+      valueMaps: {},
+    });
+    res.status(201).json({ profile });
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.get('/profiles', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requireImportView(actor);
+    const dataType = typeof req.query.dataType === 'string' ? (req.query.dataType as ImportDataType) : undefined;
+    res.json({ profiles: await listProfiles(dataType) });
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.get('/profiles/:id', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requireImportView(actor);
+    const profile = await getProfile(req.params.id);
+    if (!profile) return res.status(404).json({ error: 'Profile not found.', code: 'NOT_FOUND' });
+    res.json({ profile });
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.delete('/profiles/:id', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'MASTER_DATA', 'IMPORT_PROFILE', 'MANAGE');
+    res.json({ profile: await archiveProfile(req.params.id, actor) });
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.post('/batches/:id/validate', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requireImportCreate(actor);
+    const result = await startValidate(req.params.id, actor);
+    res.status(202).json(result);
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.get('/batches/:id/preview', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requireImportView(actor);
+    const result = await getPreview(req.params.id, {
+      sheetId: typeof req.query.sheetId === 'string' ? req.query.sheetId : undefined,
+      status: typeof req.query.status === 'string' ? req.query.status : undefined,
+      page: req.query.page ? Number(req.query.page) : undefined,
+      pageSize: req.query.pageSize ? Number(req.query.pageSize) : undefined,
+    });
+    res.json(result);
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.get('/batches/:id/relations', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requireImportView(actor);
+    res.json(await getRelationsSummary(req.params.id));
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.get('/batches/:id/report.csv', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requireImportView(actor);
+    const kind = req.query.kind === 'rejected' ? 'rejected' : 'validation';
+    if (kind === 'rejected') await streamRejectedRowsReport(req.params.id, res);
+    else await streamValidationReport(req.params.id, res);
+  } catch (err) {
+    sendErr(res, err);
+  }
+});

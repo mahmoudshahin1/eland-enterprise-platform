@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import { checkDatabase } from './src/server/db';
 import { applyCors, applySecurityHeaders } from './src/server/httpSecurity';
 import { masterDataRouter, platformDbRouter } from './src/server/masterDataRoutes';
+import { importCenterRouter } from './src/server/importCenter/routes';
 import { marketMetalImportRouter } from './src/server/marketMetalImportRoutes';
 import { masterDataCutoverRouter } from './src/server/masterDataCutoverRoutes';
 import { masterDataExportRouter } from './src/server/masterDataExportRoutes';
@@ -110,6 +111,7 @@ app.get('/api/platform/status', async (_req, res) => {
 
 app.use('/api/platform', platformDbRouter);
 app.use('/api/master', masterDataRouter);
+app.use('/api/import-center', importCenterRouter);
 app.use('/api/master', marketMetalImportRouter);
 app.use('/api/master', masterDataCutoverRouter);
 app.use('/api/master', masterDataExportRouter);

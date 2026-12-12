@@ -1,0 +1,404 @@
+// Import Center (generic import framework): batch, sheet and mapping operations.
+// docs/superpowers/plans/2026-12-12-c2-import-center.md Task 7.
+
+import path from 'node:path';
+import os from 'node:os';
+import crypto from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import { getPrisma } from '../db';
+import { issue } from '../../platform/errors/domainError';
+import type { RequestActor } from '../auth';
+import { enqueueJob } from '../jobs/jobQueue';
+import { assertTransition } from './lifecycle';
+import { inspectUpload, persistSourceFile, receiveUpload } from './fileIntake';
+import { discoverWorkbook, profileColumnsAtHeaderRow, type SheetDiscovery, type ColumnProfile } from './discovery';
+import type { WorkbookRow } from './workbookReader';
+import { proposeMapping, type ProposedColumn } from './columnMatcher';
+import { FIELD_CATALOG, IMPORT_DATA_TYPES, type ImportDataType } from './fieldCatalog';
+import { getProfile } from './profileRepository';
+import type { Readable } from 'node:stream';
+
+function isImportDataType(v: unknown): v is ImportDataType {
+  return typeof v === 'string' && (IMPORT_DATA_TYPES as string[]).includes(v);
+}
+
+export async function createBatch(actor: RequestActor, name?: string): Promise<{ id: string; batchNumber: string }> {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  const batchNumber = `IC-${new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)}-${crypto.randomBytes(3).toString('hex')}`;
+  const batch = await prisma.importBatch.create({
+    data: {
+      batchNumber,
+      sourceFile: name || '(no file uploaded yet)',
+      importedBy: actor.id || actor.email || 'unknown',
+      dataType: 'staged_workbook',
+      rowCount: 0,
+      successCount: 0,
+      errorCount: 0,
+      warningCount: 0,
+      status: 'PREVIEWED',
+      errorsJson: {},
+      warningsJson: {},
+      lifecycleStatus: 'DRAFT',
+    },
+  });
+  return { id: batch.id, batchNumber: batch.batchNumber };
+}
+
+export async function listBatches(filter: { status?: string; page?: number; pageSize?: number }) {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  const page = Math.max(1, filter.page ?? 1);
+  const pageSize = Math.min(100, Math.max(1, filter.pageSize ?? 20));
+  const where = {
+    lifecycleStatus: filter.status ? (filter.status as never) : { not: null },
+  };
+  const [batches, total] = await Promise.all([
+    prisma.importBatch.findMany({ where, orderBy: { importedDate: 'desc' }, skip: (page - 1) * pageSize, take: pageSize }),
+    prisma.importBatch.count({ where }),
+  ]);
+  return { batches, total };
+}
+
+export async function getBatchDetail(batchId: string) {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  const batch = await prisma.importBatch.findUnique({ where: { id: batchId } });
+  if (!batch || batch.lifecycleStatus === null) throw issue('NOT_FOUND', 'Import Center batch not found.');
+  const files = await prisma.importSourceFile.findMany({ where: { batchId } });
+  const sheets = await prisma.importSourceSheet.findMany({ where: { batchId }, orderBy: { sheetIndex: 'asc' } });
+  const job = batch.queuedJobId ? await prisma.backgroundJob.findUnique({ where: { id: batch.queuedJobId } }) : null;
+  return { batch, files, sheets, counts: batch.countsJson, job };
+}
+
+function assertMutableBatch(batch: { lifecycleStatus: string | null }) {
+  if (batch.lifecycleStatus !== 'DRAFT' && batch.lifecycleStatus !== 'VALIDATED') {
+    throw issue('CONFLICT', `Batch is ${batch.lifecycleStatus}; only DRAFT or VALIDATED batches can be edited.`, {
+      code: 'BATCH_NOT_EDITABLE',
+    });
+  }
+}
+
+/** Streams an uploaded file's body straight to disk, inspects it, and attaches it to the batch.
+ * Rejects (409 FILE_ALREADY_IN_BATCH) a file whose sha256 is already attached to this batch. */
+export async function uploadFileToBatch(
+  batchId: string,
+  actor: RequestActor,
+  body: Readable,
+  fileName: string
+): Promise<{ file: { id: string; fileName: string; sha256: string }; discovery: SheetDiscovery[] }> {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  const batch = await prisma.importBatch.findUnique({ where: { id: batchId } });
+  if (!batch || batch.lifecycleStatus === null) throw issue('NOT_FOUND', 'Import Center batch not found.');
+  assertMutableBatch(batch);
+
+  const { tempPath } = await receiveUpload(body);
+  try {
+    const inspected = await inspectUpload(tempPath, fileName);
+    const existing = await prisma.importSourceFile.findUnique({ where: { batchId_sha256: { batchId, sha256: inspected.sha256 } } });
+    if (existing) {
+      throw issue('CONFLICT', 'This exact file is already attached to this batch.', { code: 'FILE_ALREADY_IN_BATCH' });
+    }
+
+    const { storedFileId, storageKey } = await persistSourceFile(tempPath, inspected, fileName, actor);
+    const discovery = await discoverWorkbook({ path: path.join(process.cwd(), '.storage', storageKey), kind: inspected.kind });
+
+    const fileRow = await prisma.importSourceFile.create({
+      data: {
+        batchId,
+        storedFileId,
+        fileName,
+        sizeBytes: inspected.sizeBytes,
+        sha256: inspected.sha256,
+        fingerprintJson: discovery.fingerprint,
+      },
+    });
+
+    for (const sheet of discovery.sheets) {
+      const guesses = sheet.excludedReason
+        ? []
+        : (await import('./columnMatcher')).suggestDataType(sheet.columns);
+      const bestGuess = guesses.find((g) => g.confidence >= 0.5);
+      await prisma.importSourceSheet.create({
+        data: {
+          fileId: fileRow.id,
+          batchId,
+          sheetName: sheet.sheetName,
+          sheetIndex: sheet.sheetIndex,
+          rowCount: sheet.rowCount,
+          maxColumns: sheet.maxColumns,
+          excludedReason: sheet.excludedReason,
+          detectedDataType: bestGuess?.dataType ?? null,
+          detectionConfidence: bestGuess?.confidence ?? null,
+          headerRowNumber: sheet.header?.rowNumber ?? null,
+          headerConfidence: sheet.header?.confidence ?? null,
+          selectedDataType: sheet.excludedReason ? null : bestGuess?.dataType ?? null,
+          action: sheet.excludedReason ? 'IGNORE' : bestGuess ? 'IMPORT' : 'IGNORE',
+          columnsJson: sheet.columns as unknown as object,
+          sampleJson: sheet.sample as unknown as object,
+        },
+      });
+    }
+
+    if (batch.sourceFile === '(no file uploaded yet)') {
+      await prisma.importBatch.update({ where: { id: batchId }, data: { sourceFile: fileName } });
+    }
+
+    return { file: { id: fileRow.id, fileName, sha256: inspected.sha256 }, discovery: discovery.sheets };
+  } finally {
+    await fs.rm(tempPath, { force: true });
+  }
+}
+
+export interface PatchSheetInput {
+  action?: 'IMPORT' | 'RAW_ONLY' | 'IGNORE';
+  selectedDataType?: string;
+  headerRowNumber?: number;
+  profileId?: string;
+}
+
+export async function patchSheet(batchId: string, sheetId: string, input: PatchSheetInput) {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  const batch = await prisma.importBatch.findUnique({ where: { id: batchId } });
+  if (!batch || batch.lifecycleStatus === null) throw issue('NOT_FOUND', 'Import Center batch not found.');
+  assertMutableBatch(batch);
+  if (batch.lifecycleStatus === 'VALIDATED') {
+    assertTransition('VALIDATED', 'DRAFT');
+    await prisma.importBatch.update({ where: { id: batchId }, data: { lifecycleStatus: 'DRAFT' } });
+  }
+
+  const sheet = await prisma.importSourceSheet.findUnique({ where: { id: sheetId }, include: { file: { include: { storedFile: true } } } });
+  if (!sheet || sheet.batchId !== batchId) throw issue('NOT_FOUND', 'Import Center sheet not found.');
+
+  if (input.selectedDataType !== undefined && input.selectedDataType !== null && !isImportDataType(input.selectedDataType)) {
+    throw issue('VALIDATION_FAILED', `Unknown data type "${input.selectedDataType}".`, { code: 'INVALID_DATA_TYPE' });
+  }
+
+  let columns = sheet.columnsJson as unknown as ColumnProfile[];
+  let headerRowNumber = sheet.headerRowNumber;
+  let headerConfidence = sheet.headerConfidence;
+  let sample = sheet.sampleJson;
+
+  if (input.headerRowNumber && input.headerRowNumber !== sheet.headerRowNumber) {
+    const isCsv = sheet.file.storedFile.fileName.toLowerCase().endsWith('.csv');
+    const filePath = path.join(process.cwd(), '.storage', sheet.file.storedFile.storageKey);
+    const { readRows } = await import('./workbookReader');
+    const rows: WorkbookRow[] = [];
+    for await (const r of readRows({ path: filePath, kind: isCsv ? 'csv' : 'xlsx' }, sheet.sheetIndex, { fromRow: input.headerRowNumber, limit: 200 })) {
+      rows.push(r);
+    }
+    const reprofiled = profileColumnsAtHeaderRow(rows, input.headerRowNumber);
+    columns = reprofiled.columns;
+    headerRowNumber = input.headerRowNumber;
+    headerConfidence = 1; // a manually chosen header row is treated as fully confident.
+    sample = reprofiled.sample as unknown as object;
+  }
+
+  const dataType = (input.selectedDataType as ImportDataType | undefined) ?? (sheet.selectedDataType as ImportDataType | null) ?? undefined;
+
+  const updated = await prisma.importSourceSheet.update({
+    where: { id: sheetId },
+    data: {
+      action: input.action ?? sheet.action,
+      selectedDataType: dataType ?? null,
+      headerRowNumber: headerRowNumber ?? undefined,
+      headerConfidence: headerConfidence ?? undefined,
+      columnsJson: columns as unknown as object,
+      sampleJson: sample as unknown as object,
+    },
+  });
+
+  let proposals: ProposedColumn[] = [];
+  if (dataType) {
+    const profile = input.profileId ? await getProfile(input.profileId) : undefined;
+    proposals = proposeMapping(dataType, columns, profile ?? undefined);
+  }
+
+  return { sheet: updated, columns, proposals };
+}
+
+export interface MappingColumnInput {
+  sourceColumnKey: string;
+  targetField: string | null;
+  confirm: boolean;
+  valueMap?: Record<string, string>;
+}
+
+export async function putMapping(batchId: string, sheetId: string, actor: RequestActor, columns: MappingColumnInput[]) {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  const sheet = await prisma.importSourceSheet.findUnique({ where: { id: sheetId } });
+  if (!sheet || sheet.batchId !== batchId) throw issue('NOT_FOUND', 'Import Center sheet not found.');
+  const dataType = sheet.selectedDataType as ImportDataType | null;
+  if (!dataType || !FIELD_CATALOG[dataType]) {
+    throw issue('VALIDATION_FAILED', 'This sheet has no data type selected yet.', { code: 'MAPPING_INVALID' });
+  }
+  const catalog = FIELD_CATALOG[dataType];
+  const sheetColumns = sheet.columnsJson as unknown as ColumnProfile[];
+  const proposals = proposeMapping(dataType, sheetColumns);
+  const proposalByKey = new Map(proposals.map((p) => [p.sourceColumnKey, p]));
+
+  const seenTargets = new Map<string, string>();
+  for (const col of columns) {
+    if (col.targetField !== null) {
+      if (!catalog.fields.some((f) => f.key === col.targetField)) {
+        throw issue('VALIDATION_FAILED', `Unknown target field "${col.targetField}" for ${dataType}.`, { code: 'MAPPING_INVALID' });
+      }
+      const previousKey = seenTargets.get(col.targetField);
+      if (previousKey && previousKey !== col.sourceColumnKey) {
+        throw issue('VALIDATION_FAILED', `Both "${previousKey}" and "${col.sourceColumnKey}" target "${col.targetField}"; a target field accepts only one source column.`, {
+          code: 'MAPPING_INVALID',
+        });
+      }
+      seenTargets.set(col.targetField, col.sourceColumnKey);
+
+      const proposal = proposalByKey.get(col.sourceColumnKey);
+      if (proposal?.ambiguous && !col.confirm) {
+        throw issue('VALIDATION_FAILED', `"${col.sourceColumnKey}" is an ambiguous match; confirm it explicitly to map it to "${col.targetField}".`, {
+          code: 'MAPPING_INVALID',
+        });
+      }
+    }
+  }
+
+  for (const col of columns) {
+    const proposal = proposalByKey.get(col.sourceColumnKey);
+    await prisma.sourceColumnMapping.upsert({
+      where: { sheetId_sourceColumnKey: { sheetId, sourceColumnKey: col.sourceColumnKey } },
+      create: {
+        batchId,
+        sheetId,
+        sourceColumnKey: col.sourceColumnKey,
+        sourceHeader: sheetColumns.find((c) => c.key === col.sourceColumnKey)?.header ?? col.sourceColumnKey,
+        sourceIndex: sheetColumns.find((c) => c.key === col.sourceColumnKey)?.index ?? 0,
+        targetField: col.targetField,
+        confidence: col.targetField ? (proposal?.confidence ?? 1) : 0,
+        matchReason: col.targetField ? (proposal?.matchReason ?? 'PROFILE') : 'NONE',
+        ambiguous: Boolean(proposal?.ambiguous),
+        status: col.targetField ? 'CONFIRMED' : 'REJECTED',
+        confirmedById: actor.id || actor.email || null,
+        confirmedAt: new Date(),
+        valueMapJson: col.valueMap ?? undefined,
+      },
+      update: {
+        targetField: col.targetField,
+        status: col.targetField ? 'CONFIRMED' : 'REJECTED',
+        confirmedById: actor.id || actor.email || null,
+        confirmedAt: new Date(),
+        valueMapJson: col.valueMap ?? undefined,
+      },
+    });
+  }
+
+  const unresolved = await computeUnresolvedMapping(batchId, sheetId);
+  const mapping = await prisma.sourceColumnMapping.findMany({ where: { sheetId } });
+  return { mapping, unresolved };
+}
+
+export async function getMapping(sheetId: string) {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  return prisma.sourceColumnMapping.findMany({ where: { sheetId } });
+}
+
+export async function computeUnresolvedMapping(batchId: string, sheetId: string) {
+  const prisma = getPrisma()!;
+  const sheet = await prisma.importSourceSheet.findUnique({ where: { id: sheetId } });
+  if (!sheet) return { ambiguous: [], missingRequired: [] };
+  const dataType = sheet.selectedDataType as ImportDataType | null;
+  if (!dataType) return { ambiguous: [], missingRequired: [] };
+
+  const columns = sheet.columnsJson as unknown as ColumnProfile[];
+  const proposals = proposeMapping(dataType, columns);
+  const existing = await prisma.sourceColumnMapping.findMany({ where: { sheetId } });
+  const decidedKeys = new Set(existing.map((m) => m.sourceColumnKey));
+  const confirmedTargets = new Set(existing.filter((m) => m.status === 'CONFIRMED' && m.targetField).map((m) => m.targetField as string));
+
+  const ambiguous = proposals.filter((p) => p.ambiguous && !decidedKeys.has(p.sourceColumnKey)).map((p) => p.sourceColumnKey);
+  const requiredFields = FIELD_CATALOG[dataType].fields.filter((f) => f.requiredFor.includes('stage') || f.primaryKeyPart);
+  const missingRequired = requiredFields.filter((f) => !confirmedTargets.has(f.key)).map((f) => f.key);
+
+  return { ambiguous, missingRequired };
+}
+
+export async function startValidate(batchId: string, actor: RequestActor): Promise<{ jobId: string }> {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  const batch = await prisma.importBatch.findUnique({ where: { id: batchId }, include: { sheets: true } });
+  if (!batch || batch.lifecycleStatus === null) throw issue('NOT_FOUND', 'Import Center batch not found.');
+  assertMutableBatch(batch);
+
+  const importSheets = batch.sheets.filter((s) => s.action === 'IMPORT');
+  for (const sheet of importSheets) {
+    const unresolved = await computeUnresolvedMapping(batchId, sheet.id);
+    if (unresolved.ambiguous.length > 0 || unresolved.missingRequired.length > 0) {
+      throw issue('CONFLICT', `Sheet "${sheet.sheetName}" has an incomplete mapping (missing: ${unresolved.missingRequired.join(', ') || 'none'}; ambiguous: ${unresolved.ambiguous.join(', ') || 'none'}).`, {
+        code: 'MAPPING_INCOMPLETE',
+      });
+    }
+  }
+
+  const mappingRows = await prisma.sourceColumnMapping.findMany({
+    where: { batchId, status: 'CONFIRMED' },
+    orderBy: [{ sheetId: 'asc' }, { sourceColumnKey: 'asc' }],
+  });
+  const mappingVersion = crypto
+    .createHash('sha256')
+    .update(JSON.stringify(mappingRows.map((m) => [m.sheetId, m.sourceColumnKey, m.targetField])))
+    .digest('hex')
+    .slice(0, 16);
+
+  const job = await enqueueJob({
+    type: 'IMPORT_STAGE_SHEETS',
+    payload: { batchId },
+    idempotencyKey: `stage:${batchId}:${mappingVersion}`,
+  });
+
+  // The batch itself stays DRAFT until runStageSheetsJob (Task 6) actually finishes staging and
+  // moves it to VALIDATED; this call only records which job is now responsible for that.
+  await prisma.importBatch.update({ where: { id: batchId }, data: { queuedJobId: job.id } });
+  return { jobId: job.id };
+}
+
+export async function getPreview(batchId: string, filter: { sheetId?: string; status?: string; page?: number; pageSize?: number }) {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  const page = Math.max(1, filter.page ?? 1);
+  const pageSize = Math.min(200, Math.max(1, filter.pageSize ?? 50));
+  const where = {
+    batchId,
+    ...(filter.sheetId ? { sheetId: filter.sheetId } : {}),
+    ...(filter.status ? { status: filter.status } : {}),
+  };
+  const [rows, total] = await Promise.all([
+    prisma.importSourceRow.findMany({ where, orderBy: { rowNumber: 'asc' }, skip: (page - 1) * pageSize, take: pageSize }),
+    prisma.importSourceRow.count({ where }),
+  ]);
+  return {
+    rows: rows.map((r) => ({ rowNumber: r.rowNumber, status: r.status, normalized: r.normalizedJson, raw: r.rawJson, issues: [] as unknown[] })),
+    total,
+  };
+}
+
+export async function getRelationsSummary(batchId: string) {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  const grouped = await prisma.importRelation.groupBy({
+    by: ['relationType'],
+    where: { batchId },
+    _count: { _all: true },
+  });
+  const result: Record<string, { total: number; resolved: number; unresolvedSample: { fromKey: string; toKey: string }[] }> = {};
+  for (const g of grouped) {
+    const resolvedCount = await prisma.importRelation.count({ where: { batchId, relationType: g.relationType, resolved: true } });
+    const unresolvedSample = await prisma.importRelation.findMany({
+      where: { batchId, relationType: g.relationType, resolved: false },
+      take: 20,
+      select: { fromKey: true, toKey: true },
+    });
+    result[g.relationType] = { total: g._count._all, resolved: resolvedCount, unresolvedSample };
+  }
+  return result;
+}
