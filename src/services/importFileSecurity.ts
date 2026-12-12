@@ -16,13 +16,15 @@ export class ImportFileSecurityError extends Error {
   }
 }
 
-function extensionOf(sourceFile: string): string {
+/** Pure, reusable across callers with their own byte limits (e.g. Import Center's fileIntake.ts,
+ * which accepts larger files than this module's own 50 MB default). Never duplicate this parsing. */
+export function extensionOfFileName(sourceFile: string): string {
   const clean = sourceFile.split(/[?#]/, 1)[0].toLowerCase();
   const dot = clean.lastIndexOf('.');
   return dot >= 0 ? clean.slice(dot) : '';
 }
 
-function isZip(bytes: Uint8Array): boolean {
+export function hasZipSignature(bytes: Uint8Array): boolean {
   return XLSX_MAGIC.every((value, index) => bytes[index] === value);
 }
 
@@ -34,7 +36,21 @@ function readU32(bytes: Uint8Array, offset: number): number {
   return (bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16) | (bytes[offset + 3] << 24)) >>> 0;
 }
 
-function scanZip(bytes: Uint8Array): void {
+export interface ZipScanLimits {
+  maxZipEntries: number;
+  maxUncompressedBytes: number;
+  maxExpansionRatio: number;
+}
+
+export interface ZipScanResult {
+  entries: number;
+  uncompressedBytes: number;
+}
+
+/** Walks the ZIP central directory once; never inflates entry contents. Returns the counted
+ * entries and total uncompressed size so a caller can report them, as well as enforcing the
+ * limits while scanning (fails fast on the offending entry rather than after a full pass). */
+export function scanZipWithLimits(bytes: Uint8Array, limits: ZipScanLimits): ZipScanResult {
   const lowerBound = Math.max(0, bytes.length - 65_557);
   let eocd = -1;
   for (let i = bytes.length - 22; i >= lowerBound; i -= 1) {
@@ -47,7 +63,7 @@ function scanZip(bytes: Uint8Array): void {
   const entries = readU16(bytes, eocd + 10);
   const centralSize = readU32(bytes, eocd + 12);
   const centralOffset = readU32(bytes, eocd + 16);
-  if (entries > IMPORT_FILE_LIMITS.maxZipEntries) {
+  if (entries > limits.maxZipEntries) {
     throw new ImportFileSecurityError('ZIP_ENTRY_LIMIT', 'The workbook contains too many ZIP entries.');
   }
   if (centralOffset + centralSize > bytes.length) {
@@ -67,21 +83,22 @@ function scanZip(bytes: Uint8Array): void {
     const recordSize = 46 + nameLength + extraLength + commentLength;
     if (cursor + recordSize > bytes.length) throw new ImportFileSecurityError('INVALID_ZIP', 'The workbook ZIP directory is truncated.');
     totalUncompressed += uncompressed;
-    if (totalUncompressed > IMPORT_FILE_LIMITS.maxUncompressedBytes) {
+    if (totalUncompressed > limits.maxUncompressedBytes) {
       throw new ImportFileSecurityError('ZIP_UNCOMPRESSED_LIMIT', 'The workbook expands beyond the allowed size.');
     }
-    if (compressed > 0 && uncompressed / compressed > IMPORT_FILE_LIMITS.maxExpansionRatio) {
+    if (compressed > 0 && uncompressed / compressed > limits.maxExpansionRatio) {
       throw new ImportFileSecurityError('ZIP_EXPANSION_LIMIT', 'The workbook contains an unsafe compression ratio.');
     }
     cursor += recordSize;
   }
+  return { entries, uncompressedBytes: totalUncompressed };
 }
 
 export function validateImportFile(bytes: Uint8Array, sourceFile: string): void {
   if (!bytes.length || bytes.length > IMPORT_FILE_LIMITS.maxBytes) {
     throw new ImportFileSecurityError('FILE_SIZE_LIMIT', 'Import files must be non-empty and no larger than 50 MB.');
   }
-  const extension = extensionOf(sourceFile);
+  const extension = extensionOfFileName(sourceFile);
   if (['.xls', '.xlsm', '.xlsb'].includes(extension)) {
     throw new ImportFileSecurityError('UNSUPPORTED_EXTENSION', 'Only .xlsx and .csv imports are supported.');
   }
@@ -89,6 +106,6 @@ export function validateImportFile(bytes: Uint8Array, sourceFile: string): void 
     throw new ImportFileSecurityError('UNSUPPORTED_EXTENSION', 'Only .xlsx and .csv imports are supported.');
   }
   if (extension === '.csv') return;
-  if (!isZip(bytes)) throw new ImportFileSecurityError('INVALID_SIGNATURE', 'The .xlsx file does not have a valid ZIP signature.');
-  scanZip(bytes);
+  if (!hasZipSignature(bytes)) throw new ImportFileSecurityError('INVALID_SIGNATURE', 'The .xlsx file does not have a valid ZIP signature.');
+  scanZipWithLimits(bytes, IMPORT_FILE_LIMITS);
 }
