@@ -100,6 +100,44 @@ export async function heartbeatJob(id: string, workerId: string, leaseMs = 60_00
   });
 }
 
+export interface JobProgress {
+  stage: string;
+  percent: number;
+  processed: number;
+  total: number;
+}
+
+/**
+ * Records progress on a running job and extends its lease in the same write, so a long-running
+ * handler (Import Center's staging/execution jobs, Task 6/9) that keeps reporting progress never
+ * has its lease expire out from under it. Only ever applies when `workerId` still holds the
+ * lease (`updateMany`'s `leaseOwner` guard) -- a worker whose lease already expired and was
+ * reclaimed by another worker silently has no effect here, rather than clobbering the new
+ * owner's state.
+ */
+export async function updateJobProgress(
+  id: string,
+  workerId: string,
+  progress: JobProgress,
+  leaseMs = 60_000
+): Promise<void> {
+  await requirePrisma().backgroundJob.updateMany({
+    where: { id, status: BackgroundJobStatus.RUNNING, leaseOwner: workerId },
+    data: {
+      progressJson: progress as unknown as Prisma.InputJsonValue,
+      heartbeatAt: new Date(),
+      leaseUntil: new Date(Date.now() + leaseMs),
+    },
+  });
+}
+
+/** Whether cancellation has been requested for this job. A handler should check this between
+ * chunks of long-running work and stop cleanly rather than after the fact. */
+export async function isCancelRequested(id: string): Promise<boolean> {
+  const job = await requirePrisma().backgroundJob.findUnique({ where: { id }, select: { cancelRequestedAt: true } });
+  return Boolean(job?.cancelRequestedAt);
+}
+
 export async function completeJob(id: string, workerId: string, progressJson?: Prisma.InputJsonValue) {
   return requirePrisma().backgroundJob.updateMany({
     where: { id, status: BackgroundJobStatus.RUNNING, leaseOwner: workerId },

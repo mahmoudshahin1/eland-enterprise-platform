@@ -160,11 +160,11 @@ export async function receiveUpload(
   return { tempPath };
 }
 
-function storageRootDir(): string {
+export function storageRootDir(): string {
   return path.resolve(process.env.STORAGE_ROOT || path.join(process.cwd(), '.storage'));
 }
 
-function safeStoragePath(storageKey: string): string {
+export function safeStoragePath(storageKey: string): string {
   const root = storageRootDir();
   const resolved = path.resolve(root, storageKey);
   if (!resolved.startsWith(`${root}${path.sep}`)) {
