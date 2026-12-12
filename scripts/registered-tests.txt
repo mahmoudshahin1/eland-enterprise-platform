@@ -117,6 +117,8 @@ src/server/importCenter/fileIntake.test.ts
 src/server/importCenter/workbookReader.test.ts
 src/server/importCenter/normalize.test.ts
 src/server/importCenter/discovery.test.ts
+src/server/importCenter/columnMatcher.test.ts
+src/server/importCenter/profileRepository.persistence.test.ts
 src/services/importFileSecurity.test.ts
 src/platform/customerPortalJourney.test.ts
 src/platform/v2PresentationPipeline.test.ts
