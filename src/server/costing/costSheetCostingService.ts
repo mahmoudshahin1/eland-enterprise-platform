@@ -12,6 +12,7 @@ import type {
   CostSheetGateError,
 } from '../../domain/costing/costSheetTypes';
 import { roundMoney } from '../../domain/inquiryLineValue';
+import { normalizeCostingCurrency } from '../../domain/currencyConversion';
 import type { FxConversionContext, FxSnapshotEntry } from '../../domain/currencyConversion';
 import type { InquiryMetalPricing } from '../../domain/inquiryMetalPricing';
 import type { StructuredCostingRequest } from '../../services/costingRequestService';
@@ -148,6 +149,13 @@ export async function applyCostSheetEngine(
   preview.materialBreakdown = result.lines.map((l): MaterialLinePreview => {
     const m = rmByCode.get(l.materialCode);
     const lineCost = (l.lineValue / q) * km;
+    const sourceCurrency = m?.metal ? 'USD' : m?.currency;
+    const normalizedSourceCurrency = sourceCurrency ? normalizeCostingCurrency(sourceCurrency) : undefined;
+    const normalizedQuoteCurrency = normalizeCostingCurrency(request.currency);
+    const fxRate =
+      normalizedSourceCurrency && normalizedSourceCurrency !== normalizedQuoteCurrency
+        ? result.ratesUsed[normalizedSourceCurrency] ?? result.ratesUsed[String(sourceCurrency).trim().toUpperCase()]
+        : undefined;
     return {
       rawMaterialCode: l.materialCode,
       rawMaterialDesc: l.description || '',
@@ -160,6 +168,14 @@ export async function applyCostSheetEngine(
       unitPrice: l.costPerKg,
       priceCurrency: 'LE',
       lineCost,
+      originalLineCost:
+        fxRate != null && Number.isFinite(fxRate) && fxRate !== 0 ? lineCost / fxRate : undefined,
+      originalCurrency:
+        normalizedSourceCurrency && normalizedSourceCurrency !== normalizedQuoteCurrency
+          ? normalizedSourceCurrency
+          : undefined,
+      fxRate,
+      fxRateSource: fxRate != null ? 'COSTSHEET_RATES_USED' : undefined,
       priceId: priceIds.get(l.materialCode.toUpperCase()),
       pricingSource: COSTSHEET_ENGINE,
       metalType: m?.metal || 'NONE',

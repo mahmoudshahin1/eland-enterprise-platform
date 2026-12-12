@@ -15,6 +15,7 @@ import { DEV_JWT_SECRET_FALLBACK, validateProductionJwtSecret } from './auth';
 import { includeAdminResetTokenInResponse } from './identityAdminRepository';
 import { hashPassword, hashOpaqueToken } from '../domain/passwordService';
 import { SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
+import { DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES } from './customerPortalPermissions';
 
 dotenv.config();
 
@@ -319,6 +320,20 @@ describe('Increment 12 B1 — Hardening gate', () => {
         { customerId: custB.id, userAccountId: b.id, status: 'ACTIVE' },
       ],
     });
+    const portalLinks = await prisma.customerUser.findMany({
+      where: { userAccountId: { in: [a.id, b.id] }, status: 'ACTIVE' },
+      select: { id: true },
+    });
+    await prisma.customerUserPermission.createMany({
+      data: portalLinks.flatMap((link) =>
+        DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES.map((permissionCode) => ({
+          customerUserId: link.id,
+          permissionCode,
+          active: true,
+          createdBy: 'increment12b1-test',
+        }))
+      ),
+    });
     const loginA = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -348,7 +363,7 @@ describe('Increment 12 B1 — Hardening gate', () => {
     const stealList = await json(base, `/api/inquiries?customerId=${encodeURIComponent(a.id)}`, {
       headers: { Authorization: `Bearer ${loginB.body.accessToken}` },
     });
-    assert.equal(stealList.status, 200);
+    assert.equal(stealList.status, 200, JSON.stringify(stealList.body));
     const ids = (stealList.body.inquiries || []).map((i: any) => i.id);
     assert.equal(ids.includes(created.body.inquiry.id), false);
     const stealLine = await json(base, `/api/inquiries/${created.body.inquiry.id}/lines`, {

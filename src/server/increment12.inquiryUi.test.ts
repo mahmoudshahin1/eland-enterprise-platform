@@ -252,19 +252,14 @@ describe('Increment 12 — Inquiry UI persistence', () => {
     }
 
     await clearInquiryHeaderMetalRates(created.id);
-    await updateInquiry(created.id, { commercialMetadata: { copperPriceRate: 9500 } }, salesUser);
-    await assert.rejects(() => submitInquiry(created.id, salesUser), (err: Error & { codes?: string[] }) => {
-      if (!published.aluminium) {
-        return Array.isArray(err.codes) && err.codes.includes('ALUMINIUM_PRICE_REQUIRED') && !err.codes.includes('COPPER_PRICE_REQUIRED');
-      }
-      return !Array.isArray(err.codes) || !err.codes.includes('COPPER_PRICE_REQUIRED');
-    });
+    await assert.rejects(
+      () => updateInquiry(created.id, { commercialMetadata: { copperPriceRate: 9500 } }, salesUser),
+      (err: Error & { code?: string }) => err.code === 'METAL_OVERRIDE_VIP_ONLY'
+    );
     const kept = await getInquiryById(created.id);
     const keptMeta = (kept?.commercialMetadata || {}) as Record<string, unknown>;
-    assert.equal(Number(keptMeta.copperPriceRate), 9500);
-    if (published.aluminium) {
-      assert.equal(Number(keptMeta.aluminiumPriceRate), Number(published.aluminium.cashAsk));
-    }
+    assert.equal(keptMeta.copperPriceRate, undefined);
+    assert.equal(keptMeta.aluminiumPriceRate, undefined);
   });
 
   it('customer create stamps scoped Customer Master name and ignores leftover client customerName', async () => {

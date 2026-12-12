@@ -19724,7 +19724,7 @@ async function createSalesOrderFromCommitment(commitmentId, input, actor) {
     throw issue("BUSINESS_RULE_REQUIRED", `Commitment ${commitment.commitmentNumber} is not ACTIVE.`);
   }
   const qLines = commitment.quotation.lines;
-  const linePlan = input.lines?.length ? input.lines : qLines.map((l) => ({ quotationLineId: l.id, quantity: 1 }));
+  const linePlan = input.lines?.length ? input.lines : qLines.map((l) => ({ quotationLineId: l.id, quantity: toNum(l.quantity) }));
   let orderQty = 0;
   const soLineCreates = [];
   for (const plan of linePlan) {
@@ -29059,6 +29059,10 @@ async function applyCostSheetEngine(preview, args) {
   preview.materialBreakdown = result.lines.map((l) => {
     const m = rmByCode.get(l.materialCode);
     const lineCost = l.lineValue / q * km;
+    const sourceCurrency = m?.metal ? "USD" : m?.currency;
+    const normalizedSourceCurrency = sourceCurrency ? normalizeCostingCurrency(sourceCurrency) : void 0;
+    const normalizedQuoteCurrency = normalizeCostingCurrency(request.currency);
+    const fxRate = normalizedSourceCurrency && normalizedSourceCurrency !== normalizedQuoteCurrency ? result.ratesUsed[normalizedSourceCurrency] ?? result.ratesUsed[String(sourceCurrency).trim().toUpperCase()] : void 0;
     return {
       rawMaterialCode: l.materialCode,
       rawMaterialDesc: l.description || "",
@@ -29071,6 +29075,10 @@ async function applyCostSheetEngine(preview, args) {
       unitPrice: l.costPerKg,
       priceCurrency: "LE",
       lineCost,
+      originalLineCost: fxRate != null && Number.isFinite(fxRate) && fxRate !== 0 ? lineCost / fxRate : void 0,
+      originalCurrency: normalizedSourceCurrency && normalizedSourceCurrency !== normalizedQuoteCurrency ? normalizedSourceCurrency : void 0,
+      fxRate,
+      fxRateSource: fxRate != null ? "COSTSHEET_RATES_USED" : void 0,
       priceId: priceIds.get(l.materialCode.toUpperCase()),
       pricingSource: COSTSHEET_ENGINE,
       metalType: m?.metal || "NONE",
@@ -29102,6 +29110,7 @@ var init_costSheetCostingService = __esm({
     init_costSheetEstimate();
     init_costSheetGates();
     init_inquiryLineValue();
+    init_currencyConversion();
     init_costSheetInputRepository();
     COSTSHEET_ENGINE = "COSTSHEET";
     LEGACY_GATE = /Gate [123] Failed/;

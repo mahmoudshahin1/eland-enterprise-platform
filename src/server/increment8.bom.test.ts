@@ -20,6 +20,7 @@ describe('Increment 8 — BOM Governance & Material Consumption Review', { timeo
   // Self-contained fixture: a dedicated cable, raw material and conflict that this suite owns and removes.
   const fixtureCable = 'I8-CABLE-BOM-CONF-FIX';
   const fixtureRm = 'I8-RM-CONF-FIX';
+  const testRm = 'I8-RM-TEST-99';
   const conflictId = 'BOM-CONF-TEST-001';
   const extraConflictId = 'BOM-CONF-TEST-999';
   let importedMasters = false;
@@ -40,7 +41,8 @@ describe('Increment 8 — BOM Governance & Material Consumption Review', { timeo
       () => prisma.cableEngineeringMapping.deleteMany({ where: { materialNumber: { in: cables } } }),
       () => prisma.cableBomLine.deleteMany({ where: { cableMaterialNumber: { in: cables } } }),
       () => prisma.cableMaster.deleteMany({ where: { materialNumber: { in: cables } } }),
-      () => prisma.rawMaterial.deleteMany({ where: { code: fixtureRm } }),
+      () => prisma.rawMaterialPrice.deleteMany({ where: { rawMaterialCode: testRm } }),
+      () => prisma.rawMaterial.deleteMany({ where: { code: { in: [fixtureRm, testRm] } } }),
     ];
     let firstError: unknown;
     for (const step of steps) {
@@ -330,7 +332,6 @@ describe('Increment 8 — BOM Governance & Material Consumption Review', { timeo
 
     // 2. Add raw material and source BOM line with unconfigured price
     const prisma = getPrisma();
-    const testRm = 'I8-RM-TEST-99';
     await prisma!.rawMaterial.upsert({
       where: { code: testRm },
       create: { code: testRm, description: 'Copper conductor test', uom: 'kg', priceStatus: 'PRICE_NOT_CONFIGURED' },

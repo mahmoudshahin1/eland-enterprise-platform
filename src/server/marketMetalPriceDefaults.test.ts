@@ -35,6 +35,7 @@ describe('Market metal price defaults — admin + inquiry create', () => {
   let customerToken = '';
   const createdDefaultIds: string[] = [];
   const createdInquiryIds: string[] = [];
+  let vipCustomerId = '';
 
   const actorAdmin = {
     id: 'u-mmpd-admin',
@@ -72,6 +73,14 @@ describe('Market metal price defaults — admin + inquiry create', () => {
     assert.equal(health.ok, true, health.error);
     const prisma = getPrisma();
     assert.ok(prisma);
+    const vipCustomer = await prisma.customer.create({
+      data: {
+        code: `MMPD-VIP-${Date.now()}`,
+        name: 'MMPD VIP Customer',
+        defaultInquiryProcessCode: 'VIP_FAST_TRACK',
+      },
+    });
+    vipCustomerId = vipCustomer.id;
     await prisma.marketMetalPriceDefault.deleteMany({
       where: { createdBy: 'Market Metal Admin' },
     });
@@ -97,6 +106,7 @@ describe('Market metal price defaults — admin + inquiry create', () => {
         });
         await prisma.marketMetalPriceDefault.deleteMany({ where: { id: { in: createdDefaultIds } } });
       }
+      if (vipCustomerId) await prisma.customer.delete({ where: { id: vipCustomerId } });
     }
     await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
     await disconnectPrisma();
@@ -187,6 +197,7 @@ describe('Market metal price defaults — admin + inquiry create', () => {
     const inquiry = await createInquiry(
       {
         customerName: 'MMPD Override',
+        customerMasterId: vipCustomerId,
         currency: 'USD',
         commercialMetadata: { copperPriceRate: 14600, aluminiumPriceRate: 3300 },
       },

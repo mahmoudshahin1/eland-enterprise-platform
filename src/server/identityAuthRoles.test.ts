@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import express from 'express';
 import dotenv from 'dotenv';
-import { checkDatabase, getPrisma } from './db';
+import { checkDatabase, disconnectPrisma, getPrisma } from './db';
 import { identityAuthRouter } from './identityAuthRoutes';
 
 dotenv.config();
@@ -110,7 +110,10 @@ describe('GET /api/auth/roles - pure read (no identity seed)', () => {
 
     it('returns empty roles when Prisma is unavailable', async () => {
       const previous = process.env.DATABASE_URL;
+      const previousUnpooled = process.env.DATABASE_URL_UNPOOLED;
+      await disconnectPrisma();
       delete process.env.DATABASE_URL;
+      delete process.env.DATABASE_URL_UNPOOLED;
       try {
         const res = await fetch(`${base}/api/auth/roles`);
         assert.equal(res.status, 200);
@@ -119,6 +122,8 @@ describe('GET /api/auth/roles - pure read (no identity seed)', () => {
       } finally {
         if (previous === undefined) delete process.env.DATABASE_URL;
         else process.env.DATABASE_URL = previous;
+        if (previousUnpooled === undefined) delete process.env.DATABASE_URL_UNPOOLED;
+        else process.env.DATABASE_URL_UNPOOLED = previousUnpooled;
       }
     });
   });

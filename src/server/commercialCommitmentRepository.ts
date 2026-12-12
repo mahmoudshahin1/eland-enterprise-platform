@@ -568,7 +568,7 @@ export async function createSalesOrderFromCommitment(
   const qLines = commitment.quotation.lines;
   const linePlan: Array<{ quotationLineId: string; quantity: number }> = input.lines?.length
     ? input.lines
-    : qLines.map((l) => ({ quotationLineId: l.id, quantity: 1 }));
+    : qLines.map((l) => ({ quotationLineId: l.id, quantity: toNum(l.quantity) }));
 
   let orderQty = 0;
   const soLineCreates = [];

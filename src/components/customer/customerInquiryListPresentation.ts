@@ -117,7 +117,10 @@ export const CUSTOMER_INQUIRY_TIMELINE = [
 const COSTING_LEAK_RE = /costing|raw material|manufacturing cost|g&a|margin|formula/i;
 
 export function customerFacingInquiryStatusLabel(status: string, metadata?: unknown): string {
-  return portalLifecycleLabel(portalLifecycleFromInquiry({ status, commercialMetadata: metadata }));
+  const label = portalLifecycleLabel(portalLifecycleFromInquiry({ status, commercialMetadata: metadata }));
+  // Customer-facing list copy follows the portal KPI vocabulary (Canceled).
+  // Keep the shared lifecycle helper's existing operational spelling isolated here.
+  return label === 'Cancelled' ? 'Canceled' : label;
 }
 
 export function customerFacingInquiryStatusTone(status: string, metadata?: unknown): BadgeTone {

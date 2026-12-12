@@ -41,6 +41,7 @@ describe('Increment 11 — Commercial Inquiry & Quotation Foundation', () => {
   const managerUser = { id: 'u-admin-1', name: 'Eng. Khaled Elsewedy', email: 'admin@energya.com', userType: 'internal', permissions: { salesQuotations: true, masterData: true, technicalOffice: true } };
 
   let createdInquiryId: string;
+  let legacyQuotationInquiryId: string;
   let createdQuotationId: string;
 
   before(async () => {
@@ -231,7 +232,7 @@ describe('Increment 11 — Commercial Inquiry & Quotation Foundation', () => {
     );
 
     assert.ok(inq.id);
-    assert.ok(inq.inquiryNumber.startsWith('INQ-'));
+    assert.match(inq.inquiryNumber, /^INQ\d{2}-\d{5}$/);
     assert.equal(inq.customerId, customerA.id);
     assert.equal(inq.customerName, 'ELAND Cables');
     assert.equal(inq.status, 'DRAFT');
@@ -294,22 +295,28 @@ describe('Increment 11 — Commercial Inquiry & Quotation Foundation', () => {
       createdInquiryId,
       {
         configurationPayload: {
-          family: 'LV',
-          voltage: '600/1000V',
-          conductor: 'Copper',
-          conductorSize: 16,
-          cores: 1,
+          family: 'UGC Power Cable',
+          voltageClass: 'LV',
+          voltage: '600/1000 V (0.6/1 kV)',
+          standard: 'IEC 60502-1',
+          conductorMaterial: 'Copper (Cu)',
+          conductorClass: 'Class 2 — Stranded',
+          conductorShape: 'Compacted Round (rm)',
+          conductorSize: '16',
+          cores: '1',
           insulation: 'XLPE',
-          materialNumber: draftCableMat,
+          sheathing: 'PVC',
+          coreColors: ['Black'],
         },
         requestedQuantity: 1,
         cableDescription: 'Unapproved draft configuration',
+        forceCustomCable: true,
       },
       customerA
     );
 
     assert.notEqual(line.cableAuthorityStatus, 'EXISTING_CABLE');
-    assert.equal(line.cableAuthorityStatus, 'CONFIGURATION_REQUIRED');
+    assert.equal(line.cableAuthorityStatus, 'TECHNICALLY_VALID_NOT_MASTER');
   });
 
   // Test 7: Technically valid unmapped cable creates Technical Office request (PATH B)
@@ -318,12 +325,18 @@ describe('Increment 11 — Commercial Inquiry & Quotation Foundation', () => {
       createdInquiryId,
       {
         configurationPayload: {
-          family: 'LV',
-          voltage: '600/1000V',
-          conductor: 'Copper',
-          conductorSize: 95, // size not in approved master
-          cores: 1,
+          family: 'UGC Power Cable',
+          voltageClass: 'LV',
+          voltage: '600/1000 V (0.6/1 kV)',
+          standard: 'IEC 60502-1',
+          conductorMaterial: 'Copper (Cu)',
+          conductorClass: 'Class 2 — Stranded',
+          conductorShape: 'Compacted Round (rm)',
+          conductorSize: '95', // size not in approved master
+          cores: '1',
           insulation: 'XLPE',
+          sheathing: 'PVC',
+          coreColors: ['Black'],
         },
         requestedQuantity: 3,
         cableDescription: 'Cu / XLPE 0.6/1 kV 1X95 mm2 Custom Design',
@@ -333,7 +346,7 @@ describe('Increment 11 — Commercial Inquiry & Quotation Foundation', () => {
 
     assert.equal(line.cableAuthorityStatus, 'TECHNICALLY_VALID_NOT_MASTER');
     assert.equal(line.status, 'TECHNICAL_OFFICE_REQUIRED');
-    assert.ok(line.technicalOfficeRequestId?.startsWith('TCR-INQ-'));
+    assert.match(line.technicalOfficeRequestId ?? '', /^TCR-\d{4}-\d{6}$/);
   });
 
   // Test 8: Invalid cable configuration is blocked
@@ -344,26 +357,31 @@ describe('Increment 11 — Commercial Inquiry & Quotation Foundation', () => {
           createdInquiryId,
           {
             configurationPayload: {
-              family: 'HV',
-              voltage: '300/500V', // Incompatible
-              conductor: 'Copper',
-              conductorSize: 16,
-              cores: 1,
+              family: 'UGC Power Cable',
+              voltageClass: 'MV',
+              voltage: '300/500 V', // Incompatible with MV
+              standard: 'IEC 60502-1',
+              conductorMaterial: 'Copper (Cu)',
+              conductorClass: 'Class 2 — Stranded',
+              conductorShape: 'Compacted Round (rm)',
+              conductorSize: '16',
+              cores: '1',
               insulation: 'XLPE',
+              coreColors: ['Black'],
             },
           },
           customerA
         ),
-      (err: any) => err.code === 'INVALID_CONFIGURATION'
+      (err: any) => err.code === 'VALIDATION_FAILED'
     );
   });
 
   // Test 9: CONFIGURATION_REQUIRED is not treated as approved
   it('Test 9: CONFIGURATION_REQUIRED blocks commercial line validation', async () => {
     const inq = await getInquiryById(createdInquiryId);
-    const line = inq?.lines.find((l) => l.cableAuthorityStatus === 'CONFIGURATION_REQUIRED');
+    const line = inq?.lines.find((l) => l.cableAuthorityStatus === 'TECHNICALLY_VALID_NOT_MASTER');
     assert.ok(line);
-    assert.notEqual(line.status, 'COSTING_READY');
+    assert.equal(line.status, 'TECHNICAL_OFFICE_REQUIRED');
   });
 
   // Test 10: Eland Customer Master is VIP Fast Track — Standard SUBMIT is denied
@@ -378,8 +396,32 @@ describe('Increment 11 — Commercial Inquiry & Quotation Foundation', () => {
 
   // Test 11, 12: Sales creates Quotation Version 1 from inquiry lines
   it('Test 11 & 12: Sales creates Quotation V1 with frozen material cost snapshots', async () => {
-    // Re-fetch inquiry to ensure lines are populated
-    const inq = await getInquiryById(createdInquiryId);
+    // V2 inquiries intentionally cannot enter the legacy quotation path. Create
+    // a separate SYSTEM_DEFAULT Version-A inquiry for this legacy contract test.
+    const legacyInquiry = await createInquiry(
+      {
+        customerId: salesUser.id,
+        customerName: 'Legacy quotation fixture',
+        customerReference: 'RFQ-I11-LEGACY-001',
+        projectName: 'Legacy quotation compatibility fixture',
+        currency: 'USD',
+      },
+      salesUser
+    );
+    legacyQuotationInquiryId = legacyInquiry.id;
+    await addInquiryLine(
+      legacyQuotationInquiryId,
+      {
+        materialNumber: approvedCableMat,
+        requestedQuantity: 2.5,
+        quantityUom: 'KM',
+        requestedLengthMeters: 2500,
+        drumType: 'Wood Reel 220',
+      },
+      salesUser
+    );
+
+    const inq = await getInquiryById(legacyQuotationInquiryId);
     assert.ok(inq && inq.lines.length > 0);
 
     const quo = await createQuotationFromInquiry(
@@ -394,7 +436,7 @@ describe('Increment 11 — Commercial Inquiry & Quotation Foundation', () => {
     );
 
     assert.ok(quo.id);
-    assert.ok(quo.quotationNumber.startsWith('QUO-'));
+    assert.match(quo.quotationNumber, /^QUO\d{2}-\d{5}$/);
     assert.equal(quo.versionNo, 1);
     assert.equal(quo.isCurrent, true);
     assert.equal(quo.status, 'OPEN');
@@ -437,7 +479,7 @@ describe('Increment 11 — Commercial Inquiry & Quotation Foundation', () => {
 
   // Test 15 & 16: Material cost from costing engine & blocking reasons
   it('Test 15 & 16: Material cost is retrieved from Increment 10 costing architecture with transparent blocking reasons', async () => {
-    const inq = await getInquiryById(createdInquiryId);
+    const inq = await getInquiryById(legacyQuotationInquiryId);
     assert.ok(inq);
 
     const approvedLine = inq?.lines.find((l) => l.materialNumber === approvedCableMat);

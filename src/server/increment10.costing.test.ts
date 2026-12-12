@@ -410,16 +410,15 @@ describe('Increment 10 — Costing Engine Calculation Foundation', () => {
     );
 
     assert.ok(run.id);
-    assert.ok(run.costingRunNumber.startsWith('CR-'));
+    assert.match(run.costingRunNumber, /^CR\d{2}-\d{6}$/);
     assert.equal(run.costingStatus, 'CALCULATED');
     assert.equal(run.currency, 'USD');
 
     // Test 10 & 11: Multi-material lines calculation & aggregation
-    // Line 1: Copper 135.23 kg * 9.50 = 1284.69
-    // Line 2: XLPE 11.92 kg * 2.40 = 28.61
-    // Total Material Cost = 1313.30 USD
+    // The engine aggregates unrounded line products, then rounds the total:
+    // (135.23 * 9.50) + (11.92 * 2.40) = 1313.293 USD → 1313.29 USD.
     assert.equal(run.costingLines.length, 2);
-    assert.equal(run.materialCost, 1313.3);
+    assert.equal(run.materialCost, 1313.29);
 
     // Test 12, 13, 14, 15: Revisions & Dates captured
     assert.equal(run.engineeringRevision, 1);
