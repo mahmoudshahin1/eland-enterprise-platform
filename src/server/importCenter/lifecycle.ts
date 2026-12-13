@@ -22,8 +22,8 @@ export type ImportLifecycleStatus =
 
 /**
  * The full transition graph. A FAILED batch may be retried by re-queuing it (same approval,
- * no re-approval needed) or cancelled outright. COMPLETED is the only status a rollback can
- * start from. REJECTED, CANCELLED and ROLLED_BACK are terminal: once there, nothing moves a
+ * no re-approval needed) or cancelled outright. COMPLETED (and FAILED, which may hold partial
+ * promotion writes) are the statuses a rollback can start from. REJECTED, CANCELLED and ROLLED_BACK are terminal: once there, nothing moves a
  * batch forward again — a correction always starts a new batch.
  */
 export const ALLOWED_TRANSITIONS: Record<ImportLifecycleStatus, ImportLifecycleStatus[]> = {
@@ -33,7 +33,7 @@ export const ALLOWED_TRANSITIONS: Record<ImportLifecycleStatus, ImportLifecycleS
   APPROVED: ['QUEUED', 'CANCELLED'],
   QUEUED: ['PROCESSING', 'CANCELLED'],
   PROCESSING: ['COMPLETED', 'FAILED'],
-  FAILED: ['QUEUED', 'CANCELLED'],
+  FAILED: ['QUEUED', 'CANCELLED', 'ROLLED_BACK'],
   COMPLETED: ['ROLLED_BACK'],
   REJECTED: [],
   CANCELLED: [],

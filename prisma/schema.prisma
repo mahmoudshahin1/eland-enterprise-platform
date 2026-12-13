@@ -729,11 +729,16 @@ model ImportSourceRow {
   status         String
   issueCount     Int                 @default(0)
   committedAt    DateTime?
+  /// Promotion (Task 9): 'PLAN_INSERT' | 'PLAN_UNCHANGED' (dry run) | 'PROMOTED' | 'UNCHANGED' | 'HELD'. Null until planned.
+  promotionOutcome String?
+  /// Why a row was HELD, e.g. HELD_NEW_CABLE_NEEDS_CODES. Null when not held.
+  promotionReason  String?
   issues         ValidationIssue[]
   relationsFrom  ImportRelation[]    @relation("RelationSourceRow")
 
   @@unique([sheetId, rowNumber])
   @@index([batchId, status])
+  @@index([batchId, promotionOutcome])
   @@index([sheetId, primaryKey])
 }
 
@@ -851,6 +856,7 @@ model PutUpDrum {
   maxLoadKg        Decimal?
   createdAt        DateTime @default(now())
 
+  @@unique([importBatchId, sourceRowId])
   @@index([importBatchId])
   @@index([drumCode])
 }
@@ -869,6 +875,7 @@ model MaterialDrumUsage {
   lastUsed       DateTime?
   createdAt      DateTime  @default(now())
 
+  @@unique([importBatchId, sourceRowId])
   @@index([importBatchId])
   @@index([materialNumber])
   @@index([drumCode])
@@ -908,8 +915,11 @@ model DesignBomItem {
   elementCount          Decimal?
   drumSpoolCount        Decimal?
   materialType          String?
+  /// Set only when componentNo exactly equals RawMaterial.code (D4). Plain column, no FK to the master.
+  rawMaterialCode       String?
   createdAt             DateTime   @default(now())
 
+  @@unique([importBatchId, sourceRowId])
   @@index([importBatchId])
   @@index([componentNo])
 }
@@ -950,8 +960,11 @@ model ManufacturingBomLine {
   quantityInclScrap    Decimal?
   scrapPercent         Decimal?
   forQuantity          Decimal?
+  /// Set only when componentNo exactly equals RawMaterial.code (D4). Plain column, no FK to the master.
+  rawMaterialCode      String?
   createdAt            DateTime @default(now())
 
+  @@unique([importBatchId, sourceRowId])
   @@index([importBatchId])
   @@index([materialNumber, routingVariant])
   @@index([componentNo])
@@ -977,6 +990,8 @@ model MasterSourceAttribute {
   entityType     String
   entityKey      String
   importBatchId  String
+  /// Staged row (ImportSourceRow.id) these attributes came from; no FK so rollback/restage never blocks.
+  sourceRowId    BigInt?
   sourceSystem   String
   attributesJson Json
   createdAt      DateTime @default(now())

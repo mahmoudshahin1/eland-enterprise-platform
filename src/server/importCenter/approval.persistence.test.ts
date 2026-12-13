@@ -3,7 +3,14 @@ import crypto from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { checkDatabase, disconnectPrisma, getPrisma } from '../db';
-import { approveBatch, cancelBatch, executeBatch, rejectBatch, submitBatch } from './batchService';
+import { approveBatch, cancelBatch, executeBatch, rejectBatch, submitBatch as submitBatchRaw } from './batchService';
+import { runDryRunJob } from './jobs';
+
+/** Task 9 (P10): submit requires a dry run on the current fingerprint, so these Task 8 tests dry-run first. */
+async function submitBatch(batchId: string, actor: typeof actorA) {
+  await runDryRunJob({ batchId });
+  return submitBatchRaw(batchId, actor);
+}
 
 dotenv.config();
 

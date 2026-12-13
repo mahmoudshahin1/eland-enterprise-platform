@@ -2,7 +2,14 @@ import { claimNextJob, completeJob, failJob, heartbeatJob, requeueJob } from './
 import { persistImportTransaction } from '../masterDataRepository';
 import { drainEmailOutbox, scheduleEmailOutboxDrain } from '../emailOutboxService';
 import { getPrisma } from '../db';
-import { runStageSheetsJob, type StageSheetsPayload } from '../importCenter/jobs';
+import {
+  runDryRunJob,
+  runExecuteBatchJob,
+  runStageSheetsJob,
+  type DryRunPayload,
+  type ExecuteBatchPayload,
+  type StageSheetsPayload,
+} from '../importCenter/jobs';
 
 /** Context every handler receives; the first argument stays the bare payload so older handlers work unchanged. */
 export interface JobContext {
@@ -39,8 +46,17 @@ export const handlers = new Map<string, JobHandler>([
     const sheets = Object.keys(result.countsBySheet).length;
     return { stage: 'DONE', percent: 100, processed: sheets, total: sheets, countsBySheet: result.countsBySheet, relationCounts: result.relationCounts };
   }],
-  ['IMPORT_EXECUTE_BATCH', async () => {
-    throw new Error('NOT_IMPLEMENTED: promotion is Task 9 (IMPORT_EXECUTE_BATCH has no executor yet).');
+  ['IMPORT_EXECUTE_BATCH', async (payload, ctx) => {
+    const input = payload && typeof payload === 'object' ? (payload as Partial<ExecuteBatchPayload>) : {};
+    if (!input.batchId || typeof input.batchId !== 'string') throw new Error('IMPORT_EXECUTE_BATCH payload requires batchId.');
+    const result = await runExecuteBatchJob({ batchId: input.batchId }, { jobId: ctx.jobId, workerId: ctx.workerId });
+    return { stage: 'DONE', percent: 100, processed: result.totals?.toInsert ?? 0, total: result.totals?.toInsert ?? 0, ...result };
+  }],
+  ['IMPORT_DRY_RUN', async (payload, ctx) => {
+    const input = payload && typeof payload === 'object' ? (payload as Partial<DryRunPayload>) : {};
+    if (!input.batchId || typeof input.batchId !== 'string') throw new Error('IMPORT_DRY_RUN payload requires batchId.');
+    const result = await runDryRunJob(input as DryRunPayload, { jobId: ctx.jobId, workerId: ctx.workerId });
+    return { stage: 'DONE', percent: 100, processed: result.totals.toInsert, total: result.totals.toInsert, ...result };
   }],
   ['EMAIL_OUTBOX_DRAIN', async (payload) => {
     const input = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};

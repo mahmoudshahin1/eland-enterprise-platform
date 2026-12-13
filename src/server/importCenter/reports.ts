@@ -87,3 +87,38 @@ export async function streamRejectedRowsReport(batchId: string, res: Response): 
   if (!headerWritten) res.write(csvRow(['sheet', 'rowNumber', 'issues']));
   res.end();
 }
+
+/** Row-level dry-run / promotion report: where every staged row went (or would go) and why. */
+export async function streamDryRunReport(batchId: string, res: Response): Promise<void> {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+
+  const sheets = await prisma.importSourceSheet.findMany({
+    where: { batchId },
+    select: { id: true, sheetName: true, selectedDataType: true, file: { select: { fileName: true } } },
+  });
+  const sheetById = new Map(sheets.map((s) => [s.id, s]));
+
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="import-${batchId}-dry-run.csv"`);
+  res.write(csvRow(['file', 'sheet', 'dataType', 'rowNumber', 'primaryKey', 'status', 'outcome', 'reason']));
+
+  let cursor: bigint | undefined;
+  for (;;) {
+    const rows = await prisma.importSourceRow.findMany({
+      where: { batchId, promotionOutcome: { not: null } },
+      select: { id: true, sheetId: true, rowNumber: true, primaryKey: true, status: true, promotionOutcome: true, promotionReason: true },
+      orderBy: { id: 'asc' },
+      take: PAGE_SIZE,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    });
+    if (rows.length === 0) break;
+    for (const r of rows) {
+      const sheet = sheetById.get(r.sheetId);
+      res.write(csvRow([sheet?.file.fileName, sheet?.sheetName, sheet?.selectedDataType, r.rowNumber, r.primaryKey, r.status, r.promotionOutcome, r.promotionReason]));
+    }
+    cursor = rows[rows.length - 1].id;
+    if (rows.length < PAGE_SIZE) break;
+  }
+  res.end();
+}

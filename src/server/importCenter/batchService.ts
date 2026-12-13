@@ -409,7 +409,7 @@ export async function getRelationsSummary(batchId: string) {
 /** sha256 of this batch's attached files' own sha256 values, sorted -- the same fingerprint
  * `execute` later checks against, so it can refuse to run against a file set that changed after
  * approval. */
-async function computeStagedFingerprint(batchId: string): Promise<string> {
+export async function computeStagedFingerprint(batchId: string): Promise<string> {
   const prisma = getPrisma()!;
   const files = await prisma.importSourceFile.findMany({ where: { batchId }, select: { sha256: true } });
   const sorted = files.map((f) => f.sha256).sort();
@@ -428,6 +428,43 @@ async function findActiveDuplicate(fingerprint: string, excludeBatchId: string) 
   });
 }
 
+/** Dry-run gate (P10): the batch must carry a dry run computed on the current fingerprint and staged row count. */
+export function assertDryRunCurrent(
+  batch: { metricsJson: unknown; rowCount: number },
+  fingerprint: string
+): void {
+  const metrics = (batch.metricsJson && typeof batch.metricsJson === 'object' ? batch.metricsJson : {}) as Record<string, unknown>;
+  const dryRun = metrics.dryRun as { fingerprint?: string; rowCount?: number } | undefined;
+  if (!dryRun || !dryRun.fingerprint) {
+    throw issue('CONFLICT', 'Run a dry run on this batch before submitting or executing it.', { code: 'DRY_RUN_REQUIRED' });
+  }
+  if (dryRun.fingerprint !== fingerprint) {
+    throw issue('CONFLICT', 'The dry run was computed for a different file set than the batch now holds. Run it again.', {
+      code: 'DRY_RUN_FINGERPRINT_MISMATCH',
+    });
+  }
+  if (typeof dryRun.rowCount === 'number' && dryRun.rowCount !== batch.rowCount) {
+    throw issue('CONFLICT', 'The staged rows changed after the dry run. Run it again.', { code: 'DRY_RUN_REQUIRED' });
+  }
+}
+
+/** Enqueues a dry run (the same planner as execution, no promotion writes). The result is stored on the batch. */
+export async function startDryRun(batchId: string, actor: RequestActor): Promise<{ jobId: string }> {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  const batch = await prisma.importBatch.findUnique({ where: { id: batchId } });
+  if (!batch || batch.lifecycleStatus === null) throw issue('NOT_FOUND', 'Import Center batch not found.');
+  if (!['VALIDATED', 'AWAITING_APPROVAL', 'APPROVED'].includes(batch.lifecycleStatus)) {
+    throw issue('CONFLICT', `A dry run needs a validated batch (current status: ${batch.lifecycleStatus}).`, { code: 'BATCH_NOT_EDITABLE' });
+  }
+  const job = await enqueueJob({
+    type: 'IMPORT_DRY_RUN',
+    payload: { batchId, actorId: actor.id || actor.email || null, actorName: actor.name || actor.email || null },
+    idempotencyKey: `dryrun:${batchId}:${Date.now()}:${crypto.randomBytes(3).toString('hex')}`,
+  });
+  return { jobId: job.id };
+}
+
 export async function submitBatch(batchId: string, actor: RequestActor): Promise<{ batch: { id: string; lifecycleStatus: string } }> {
   const prisma = getPrisma();
   if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
@@ -439,6 +476,7 @@ export async function submitBatch(batchId: string, actor: RequestActor): Promise
   }
 
   const fingerprint = await computeStagedFingerprint(batchId);
+  assertDryRunCurrent(batch, fingerprint);
   const duplicate = await findActiveDuplicate(fingerprint, batchId);
   if (duplicate) {
     throw issue('CONFLICT', `An identical file set is already active in batch "${duplicate.batchNumber}".`, {
@@ -569,6 +607,7 @@ export async function executeBatch(batchId: string, actor: RequestActor, input: 
       code: 'IMPORT_FINGERPRINT_MISMATCH',
     });
   }
+  assertDryRunCurrent(batch, batch.stagedFingerprint as string);
 
   const priorAttempts = await prisma.backgroundJob.count({ where: { idempotencyKey: { startsWith: `execute:${batchId}:` } } });
   const idempotencyKey = `execute:${batchId}:${batch.stagedFingerprint}:${priorAttempts + 1}`;

@@ -19,12 +19,14 @@ import {
   patchSheet,
   putMapping,
   rejectBatch,
+  startDryRun,
   startValidate,
   submitBatch,
   uploadFileToBatch,
   type MappingColumnInput,
 } from './batchService';
-import { streamRejectedRowsReport, streamValidationReport } from './reports';
+import { streamDryRunReport, streamRejectedRowsReport, streamValidationReport } from './reports';
+import { rollbackBatch } from './rollback';
 import { archiveProfile, getProfile, listProfiles, saveProfile } from './profileRepository';
 import type { ImportDataType } from './fieldCatalog';
 
@@ -39,6 +41,9 @@ const HTTP_STATUS_BY_CODE: Record<string, number> = {
   EMPTY_BATCH: 409,
   IMPORT_APPROVAL_REQUIRED: 409,
   IMPORT_FINGERPRINT_MISMATCH: 409,
+  DRY_RUN_REQUIRED: 409,
+  DRY_RUN_FINGERPRINT_MISMATCH: 409,
+  MASTER_DATABASE_MISMATCH: 409,
   REASON_REQUIRED: 400,
   INVALID_DATA_TYPE: 400,
   UNSUPPORTED_FILE_TYPE: 400,
@@ -336,6 +341,38 @@ importCenterRouter.get('/batches/:id/report.csv', async (req, res) => {
     const kind = req.query.kind === 'rejected' ? 'rejected' : 'validation';
     if (kind === 'rejected') await streamRejectedRowsReport(req.params.id, res);
     else await streamValidationReport(req.params.id, res);
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.post('/batches/:id/dry-run', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    if (!hasPermission(actor, 'MASTER_DATA', 'IMPORT_BATCH', 'CREATE') && !hasPermission(actor, 'MASTER_DATA', 'IMPORT_BATCH', 'APPROVE')) {
+      requirePermission(actor, 'MASTER_DATA', 'IMPORT_BATCH', 'CREATE');
+    }
+    res.status(202).json(await startDryRun(req.params.id, actor));
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.get('/batches/:id/dry-run.csv', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requireImportView(actor);
+    await streamDryRunReport(req.params.id, res);
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.post('/batches/:id/rollback', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'MASTER_DATA', 'IMPORT_BATCH', 'ROLLBACK');
+    res.json({ summary: await rollbackBatch(req.params.id, actor) });
   } catch (err) {
     sendErr(res, err);
   }
