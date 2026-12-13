@@ -6,6 +6,10 @@ RUN apk add --no-cache openssl ca-certificates python3 make g++
 
 WORKDIR /app
 ENV NODE_OPTIONS=--max-old-space-size=4096
+# Optional npm registry/mirror (build configuration only). Unset => npm default registry.
+# With a mirror, npm's default replace-registry-host=npmjs rewrites registry.npmjs.org `resolved`
+# URLs in the lockfile to the mirror; integrity hashes are still verified. TLS stays on.
+ARG NPM_CONFIG_REGISTRY
 # Do not set NODE_ENV here — vite.config.ts rejects a non-production NODE_ENV from .env;
 # .env is dockerignored, so the build stays clean.
 
@@ -24,6 +28,8 @@ RUN --mount=type=secret,id=corp_ca,required=false \
   npx prisma generate && npm run build
 
 FROM node:20.20.2-alpine AS runtime
+
+ARG NPM_CONFIG_REGISTRY
 
 RUN apk add --no-cache openssl ca-certificates \
   && addgroup -g 1001 -S eland \
