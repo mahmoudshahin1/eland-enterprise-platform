@@ -11,10 +11,17 @@ ENV NODE_OPTIONS=--max-old-space-size=4096
 
 COPY package.json package-lock.json ./
 COPY prisma ./prisma
-RUN npm ci --maxsockets=3 --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 --fetch-timeout=600000
+# Optional corporate TLS-inspection root CA (never committed, never baked into the image):
+#   docker build --secret id=corp_ca,src=<path-to-root-ca.pem> ...
+# Absent => behaviour is unchanged. TLS verification is never disabled.
+RUN --mount=type=secret,id=corp_ca,required=false \
+  if [ -s /run/secrets/corp_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/corp_ca; fi; \
+  npm ci --maxsockets=3 --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 --fetch-timeout=600000
 
 COPY . .
-RUN npx prisma generate && npm run build
+RUN --mount=type=secret,id=corp_ca,required=false \
+  if [ -s /run/secrets/corp_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/corp_ca; fi; \
+  npx prisma generate && npm run build
 
 FROM node:20.20.2-alpine AS runtime
 
@@ -29,7 +36,9 @@ ENV HOST=0.0.0.0
 
 COPY package.json package-lock.json ./
 COPY prisma ./prisma
-RUN npm ci --omit=dev --maxsockets=3 --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 --fetch-timeout=600000 \
+RUN --mount=type=secret,id=corp_ca,required=false \
+  if [ -s /run/secrets/corp_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/corp_ca; fi; \
+  npm ci --omit=dev --maxsockets=3 --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 --fetch-timeout=600000 \
   && npx prisma generate \
   && chown -R eland:eland /app
 
