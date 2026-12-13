@@ -184,7 +184,9 @@ export const INITIAL_ROLES: Array<{
       (p.module === 'LOGISTICS' &&
         ((p.resource === 'CONTAINER_STUDY' && ['VIEW', 'CREATE', 'VALIDATE', 'CALCULATE'].includes(p.action)) ||
           p.resource === 'PACKING_PROFILE')) ||
-      (p.module === 'REPORT' && p.action === 'VIEW'),
+      (p.module === 'REPORT' && p.action === 'VIEW') ||
+      // Import Center (least privilege): prepares and submits only.
+      (p.module === 'MASTER_DATA' && p.resource === 'IMPORT_BATCH' && ['VIEW', 'CREATE'].includes(p.action)),
   },
   {
     code: 'TECHNICAL_OFFICE_MANAGER',
@@ -194,9 +196,11 @@ export const INITIAL_ROLES: Array<{
     permissionFilter: (p) =>
       ['BOM', 'ENGINEERING', 'CABLE', 'LOGISTICS'].includes(p.module) ||
       (p.module === 'REPORT' && p.action === 'VIEW') ||
+      // Import Center (least privilege): approve and execute, but never roll back.
       (p.module === 'MASTER_DATA' &&
         p.resource === 'IMPORT_BATCH' &&
-        ['VIEW', 'CREATE', 'APPROVE'].includes(p.action)),
+        ['VIEW', 'CREATE', 'APPROVE', 'EXECUTE'].includes(p.action)) ||
+      (p.module === 'MASTER_DATA' && p.resource === 'IMPORT_PROFILE' && p.action === 'MANAGE'),
   },
   {
     code: 'SALES_REPRESENTATIVE',
