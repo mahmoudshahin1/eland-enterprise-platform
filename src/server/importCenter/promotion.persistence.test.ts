@@ -323,6 +323,7 @@ describe('Import Center Task 9: promotion, dry run, checkpoint and rollback', ()
     assert.equal(aj.hasDifferences, true);
     assert.deepEqual(aj.differences.map((d: any) => d.field).sort(), ['description', 'weight']);
     assert.equal(aj.differences.find((d: any) => d.field === 'weight').master, 100);
+    assert.ok(aj.differences.every((d: any) => d.kind === 'VALUE'), 'description and weight are real differences');
     assert.equal(aj.raw['raw putUp'], 'PU1');
     const drumAttr = attr.find((a) => a.entityType === 'DrumMaster')!;
     assert.ok((drumAttr.attributesJson as any).differences.some((d: any) => d.field === 'flange'));
@@ -363,6 +364,8 @@ describe('Import Center Task 9: promotion, dry run, checkpoint and rollback', ()
     assert.equal(counts.routing, 1);
     assert.equal(counts.lines, 2);
     assert.equal(await outcomeOf(b.id, b.rowIds.c2_routing[1]), 'HELD:HELD_ROUTING_HAS_NEGATIVE_VALUE');
+    assert.equal(await outcomeOf(b.id, b.rowIds.c2_mbom[2]), 'HELD:HELD_MBOM_HAS_NEGATIVE_VALUE');
+    assert.equal(await outcomeOf(b.id, b.rowIds.c2_mbom[3]), 'HELD:HELD_MBOM_HAS_NEGATIVE_VALUE', 'the innocent sibling line is held with its routing');
     const lines = await prisma().manufacturingBomLine.findMany({ where: { importBatchId: b.id }, orderBy: { operationNo: 'asc' } });
     assert.deepEqual(lines.map((l) => l.rawMaterialCode), [`${P}RM1`, null]);
     assert.ok(lines.every((l) => l.sourceRowId !== null));

@@ -331,6 +331,7 @@ src/server/importCenter/masterSnapshot.test.ts
 src/server/importCenter/materialDrumUsage.schema.test.ts
 src/server/importCenter/rbac.test.ts
 src/server/jobs/worker.stageSheets.test.ts
+src/server/importCenter/promotion.differences.test.ts
 src/server/importCenter/promotion.persistence.test.ts
 src/server/importCenter/promotion.realDrums.persistence.test.ts
 src/server/importCenter/relations.sourceMaterial.persistence.test.ts
