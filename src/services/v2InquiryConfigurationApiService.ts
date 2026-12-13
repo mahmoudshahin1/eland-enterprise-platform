@@ -1,5 +1,6 @@
 import type { SelectionStateV2 } from '../components/cable-configurator/v2/types';
 import { httpClient } from '../api/httpClient';
+import { executeInquirySubmitWithRecovery } from './commercialInquiryApiService';
 
 export interface V2InquiryDto {
   id: string;
@@ -173,6 +174,19 @@ export async function submitV2Inquiry(token: string, inquiryId: string): Promise
     { token }
   );
   return data.inquiry;
+}
+
+export async function submitV2InquiryWithRecovery(
+  token: string,
+  inquiryId: string,
+  refreshInquiry: () => Promise<void>,
+  onWrongWorkflow?: () => void
+) {
+  return executeInquirySubmitWithRecovery({
+    submit: () => submitV2Inquiry(token, inquiryId),
+    refreshInquiry,
+    onWrongWorkflow,
+  });
 }
 
 export interface VipCalculateGateDto {

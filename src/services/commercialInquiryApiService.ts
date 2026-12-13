@@ -334,6 +334,30 @@ export async function updateCommercialInquiry(
   return data.inquiry;
 }
 
+export function isWrongWorkflowForSubmitError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const record = err as { code?: unknown; body?: { code?: unknown } };
+  return record.code === 'WRONG_WORKFLOW_FOR_ACTION' || record.body?.code === 'WRONG_WORKFLOW_FOR_ACTION';
+}
+
+export async function executeInquirySubmitWithRecovery<T>(opts: {
+  submit: () => Promise<T>;
+  refreshInquiry: () => Promise<void>;
+  onWrongWorkflow?: () => void;
+}): Promise<{ submitted: true; inquiry: T } | { submitted: false; refreshed: true }> {
+  try {
+    const inquiry = await opts.submit();
+    return { submitted: true, inquiry };
+  } catch (err) {
+    if (isWrongWorkflowForSubmitError(err)) {
+      await opts.refreshInquiry();
+      opts.onWrongWorkflow?.();
+      return { submitted: false, refreshed: true };
+    }
+    throw err;
+  }
+}
+
 export async function submitCommercialInquiry(token: string, inquiryId: string): Promise<CommercialInquiryDto> {
   const data = await httpClient.post<{ inquiry: CommercialInquiryDto }>(
     `/api/inquiries/${encodeURIComponent(inquiryId)}/submit`,

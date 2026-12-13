@@ -134,6 +134,7 @@ import {
   LineCostingResult,
   reorderCommercialInquiryLines,
   resolveInquiryLineTotalLengthMeters,
+  executeInquirySubmitWithRecovery,
   submitCommercialInquiry,
   updateCommercialInquiry,
   updateCommercialInquiryLine,
@@ -1261,7 +1262,18 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     }
     setSubmitting(true);
     try {
-      const updated = await submitCommercialInquiry(jwtToken, inquiry.id);
+      const outcome = await executeInquirySubmitWithRecovery({
+        submit: () => submitCommercialInquiry(jwtToken, inquiry.id),
+        refreshInquiry: async () => {
+          setShowSubmitModal(false);
+          await load();
+        },
+        onWrongWorkflow: () => {
+          notify('Workflow updated to VIP Fast Track — refreshed inquiry actions.');
+        },
+      });
+      if (!outcome.submitted) return;
+      const updated = outcome.inquiry;
       setInquiry(updated);
       setShowSubmitModal(false);
       notify('Inquiry submitted.');

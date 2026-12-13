@@ -38,6 +38,7 @@ import {
   resolveInquiryProcess,
 } from '../domain/inquiryProcessResolver';
 import { applySystemMarketMetalDefaultsOnCreate } from '../domain/marketMetalPriceDefaults';
+import { notifyWorkflowTransition } from './workflowNotificationService';
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -744,6 +745,8 @@ export async function persistV2ConfigurationSnapshot(
   const unresolvedBomConflictCount = await countUnresolvedBomConflicts(matchedMaterial);
   const snapshot = buildServerSnapshot(input, actor, snapshotId, validation, unresolvedBomConflictCount);
 
+  let createdToRequestNumber: string | null = null;
+
   const result = await prisma.$transaction(async (tx) => {
     const row = await tx.v2ConfigurationSnapshot.create({
       data: {
@@ -792,6 +795,7 @@ export async function persistV2ConfigurationSnapshot(
         reason: `V2 configuration snapshot ${snapshot.snapshotId} — Cable Master record not found.`,
       });
       technicalOfficeRequestId = toReq.requestNumber;
+      createdToRequestNumber = toReq.requestNumber;
     }
 
     await tx.commercialInquiryLine.update({
@@ -854,6 +858,17 @@ export async function persistV2ConfigurationSnapshot(
     },
     message: `Persisted V2 configuration snapshot ${result.snapshotId}`,
   });
+
+  if (createdToRequestNumber) {
+    await notifyWorkflowTransition('CUSTOMER_TO_TO', {
+      inquiryId: inquiry.id,
+      inquiryNumber: inquiry.inquiryNumber,
+      requestNumber: createdToRequestNumber,
+      customerName: inquiry.customerName,
+      customerMasterId: inquiry.customerMasterId,
+      constructionDescription: snapshot.summaryDescription || undefined,
+    });
+  }
 
   const refreshed = await getV2Inquiry(inquiry.id, actor);
   const refreshedLine = refreshed.lines.find((l) => l.id === lineId)!;

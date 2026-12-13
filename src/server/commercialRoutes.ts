@@ -787,11 +787,17 @@ inquiriesRouter.post('/:id/submit', async (req, res) => {
     res.json({ inquiry: projectInquiryForActor(inquiry, actor), message: 'Commercial inquiry submitted successfully.' });
   } catch (err: any) {
     if (err.code === 'EMPTY_INQUIRY') return res.status(400).json({ error: err.message });
+    if (err.code === 'INQUIRY_PROCESS_ACTION_DENIED') {
+      return res.status(409).json({
+        error: err.message,
+        code: 'WRONG_WORKFLOW_FOR_ACTION',
+        correctAction: 'CALCULATE',
+      });
+    }
     if (
       err.code === 'SNAPSHOT_REQUIRED' ||
       err.code === 'CONFIGURATION_REQUIRED' ||
-      err.code === 'INVALID_CONFIGURATION' ||
-      err.code === 'INQUIRY_PROCESS_ACTION_DENIED'
+      err.code === 'INVALID_CONFIGURATION'
     ) {
       return res.status(409).json({ error: err.message, code: err.code });
     }

@@ -258,6 +258,14 @@ v2InquiryConfigurationRouter.post('/:id/submit', async (req, res) => {
     const inquiry = await submitV2Inquiry(req.params.id, actor);
     res.json({ inquiry });
   } catch (err) {
+    const e = err as Error & { code?: string };
+    if (e?.code === 'INQUIRY_PROCESS_ACTION_DENIED') {
+      return res.status(409).json({
+        error: e.message,
+        code: 'WRONG_WORKFLOW_FOR_ACTION',
+        correctAction: 'CALCULATE',
+      });
+    }
     handleErr(err, res);
   }
 });

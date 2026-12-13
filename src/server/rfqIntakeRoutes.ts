@@ -19,6 +19,7 @@ import { addInquiryLine } from './commercialRepository';
 import { createTechnicalOfficeRequest } from './masterDataRepository';
 import { toCanonicalTcrStatus } from '../domain/tcrStatus';
 import { allocateTechnicalOfficeRequestNumber } from './technicalOfficeRequestNumbering';
+import { notifyWorkflowTransition } from './workflowNotificationService';
 import {
   extractBoqLines,
   extractTextLines,
@@ -190,7 +191,7 @@ rfqIntakeRouter.post('/inquiries/:id/commit', async (req, res) => {
     const prisma = requirePrisma();
     const inquiry = await prisma.commercialInquiry.findFirst({
       where: { OR: [{ id: req.params.id }, { inquiryNumber: req.params.id }] },
-      select: { id: true, inquiryNumber: true, customerName: true },
+      select: { id: true, inquiryNumber: true, customerName: true, customerMasterId: true },
     });
     if (!inquiry) throw issue('NOT_FOUND', `Inquiry ${req.params.id} not found.`);
 
@@ -234,6 +235,16 @@ rfqIntakeRouter.post('/inquiries/:id/commit', async (req, res) => {
         },
         actor
       );
+      if (tcrNumber) {
+        await notifyWorkflowTransition('CUSTOMER_TO_TO', {
+          inquiryId: inquiry.id,
+          inquiryNumber: inquiry.inquiryNumber,
+          requestNumber: tcrNumber,
+          customerName: inquiry.customerName,
+          customerMasterId: inquiry.customerMasterId,
+          constructionDescription: String(l.text || '').slice(0, 200),
+        });
+      }
       added.push({ lineNo: l.lineNo, materialNumber: useCatalogue ? String(l.materialNumber) : null, technicalOfficeRequest: tcrNumber });
     }
 
