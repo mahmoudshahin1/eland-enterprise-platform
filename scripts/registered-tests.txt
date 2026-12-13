@@ -330,3 +330,4 @@ src/server/importCenter/relations.provenance.test.ts
 src/server/importCenter/masterSnapshot.test.ts
 src/server/importCenter/materialDrumUsage.schema.test.ts
 src/server/importCenter/rbac.test.ts
+src/server/jobs/worker.stageSheets.test.ts
