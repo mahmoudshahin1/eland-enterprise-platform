@@ -39,12 +39,13 @@ describe('Import Center Task 9: real Drums slice', () => {
         await deleteBatchCascade([batchId]);
       }
       if (jobId) await prisma.backgroundJob.deleteMany({ where: { id: jobId } });
+      if (batchId) await prisma.backgroundJob.deleteMany({ where: { idempotencyKey: { contains: batchId } } });
       await prisma.drumMaster.deleteMany({ where: { sourceBatch: TAG } });
     }
     await disconnectPrisma();
   });
 
-  it('three real drum codes in the master are matched; the other drums are HELD; master unchanged; rollback restores', async (t) => {
+  it('real drum codes present in the master are matched; the other drums are HELD; master unchanged; rollback restores', async (t) => {
     if (!(await fileExists(FILE_1))) return t.skip(`fixture not found: ${FILE_1}`);
     const prisma = getPrisma()!;
     batchId = await createDrumsBatch(actorA);
@@ -72,15 +73,21 @@ describe('Import Center Task 9: real Drums slice', () => {
     const before = await prisma.drumMaster.findMany({ where: { sourceBatch: TAG }, select: { drumCode: true, updatedAt: true, flange: true }, orderBy: { drumCode: 'asc' } });
     const masterCount = await prisma.drumMaster.count();
 
+    // The DEV master may hold other drums too (e.g. a copy of the application master): compute what must match.
+    const masterCodes = new Set((await prisma.drumMaster.findMany({ select: { drumCode: true } })).map((d) => d.drumCode));
+    const stagedClean = await prisma.importSourceRow.findMany({ where: { batchId, status: { in: ['VALID', 'WARNING'] } }, select: { normalizedJson: true } });
+    const expectedMatched = stagedClean.filter((r) => masterCodes.has((r.normalizedJson as Record<string, string>).drumCode)).length;
+    assert.ok(expectedMatched >= 3);
+
     const dry = await runDryRunJob({ batchId });
     assert.equal(await prisma.masterSourceAttribute.count({ where: { importBatchId: batchId } }), 0, 'dry run wrote nothing');
     const b = (await prisma.importBatch.findUnique({ where: { id: batchId } }))!;
     const drumPlan = (b.metricsJson as any).dryRun.entities.c2_drum;
     assert.equal(drumPlan.rows, 1639);
-    assert.equal(drumPlan.toInsert, 3);
+    assert.equal(drumPlan.toInsert, expectedMatched);
     const heldTotal = Object.values(drumPlan.held as Record<string, number>).reduce((a, n) => a + n, 0);
     assert.equal(drumPlan.toInsert + drumPlan.unchanged + heldTotal, 1639);
-    assert.ok(drumPlan.held.HELD_NEW_DRUM_NEEDS_DIMENSIONS >= 1600);
+    assert.equal(drumPlan.held.HELD_NEW_DRUM_NEEDS_DIMENSIONS, 1639 - expectedMatched - (heldTotal - drumPlan.held.HELD_NEW_DRUM_NEEDS_DIMENSIONS));
     assert.ok(dry.durationMs >= 0);
 
     await submitBatch(batchId, actorA);
@@ -88,7 +95,7 @@ describe('Import Center Task 9: real Drums slice', () => {
     await executeBatch(batchId, actorB, { approvedBatchNumber: batch.batchNumber, workbookSha256: batch.stagedFingerprint! });
     const result = await runExecuteBatchJob({ batchId }, { workerId: 'real-test', chunkSize: 500 });
     assert.equal(result.status, 'COMPLETED');
-    assert.equal(await prisma.masterSourceAttribute.count({ where: { importBatchId: batchId, entityType: 'DrumMaster' } }), 3);
+    assert.equal(await prisma.masterSourceAttribute.count({ where: { importBatchId: batchId, entityType: 'DrumMaster' } }), expectedMatched);
     assert.deepEqual(await prisma.drumMaster.findMany({ where: { sourceBatch: TAG }, select: { drumCode: true, updatedAt: true, flange: true }, orderBy: { drumCode: 'asc' } }), before);
     assert.equal(await prisma.drumMaster.count(), masterCount);
     const attr = await prisma.masterSourceAttribute.findFirst({ where: { importBatchId: batchId } });

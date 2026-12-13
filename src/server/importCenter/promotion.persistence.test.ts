@@ -32,7 +32,6 @@ type Sheets = Partial<Record<'c2_cable' | 'c2_drum' | 'c2_putup_drum' | 'c2_drum
 
 const batchIds: string[] = [];
 const storedFileIds: string[] = [];
-const originalDatasetVersions: { dataType: string; activeBatchId: string; previousBatchId: string | null }[] = [];
 
 function prisma() {
   return getPrisma()!;
@@ -197,7 +196,6 @@ describe('Import Center Task 9: promotion, dry run, checkpoint and rollback', ()
       data: { drumCode: `${P}DR1`, description: 'Test drum (master)', flange: '1000', barrel: '500', innerWidth: '600', outerWidth: '700', capacity: '1000' },
     });
     await prisma().rawMaterial.create({ data: { code: `${P}RM1`, description: 'Test raw', uom: 'KG' } });
-    originalDatasetVersions.push(...(await prisma().importDatasetVersion.findMany()));
 
     const app = express();
     app.use(express.json({ limit: '5mb' }));
@@ -237,8 +235,8 @@ describe('Import Center Task 9: promotion, dry run, checkpoint and rollback', ()
         await p.sourceMaterial.deleteMany({ where: { firstSeenBatchId: id } });
       }
       await p.sourceMaterial.deleteMany({ where: { materialNumber: { startsWith: P } } });
-      await p.importDatasetVersion.deleteMany({});
-      if (originalDatasetVersions.length) await p.importDatasetVersion.createMany({ data: originalDatasetVersions as never });
+      // Only this file's dataset pointers: other test files (and real data) may own other rows concurrently.
+      await p.importDatasetVersion.deleteMany({ where: { OR: [{ activeBatchId: { in: [...batchIds, 'prev-active-batch'] } }, { previousBatchId: { in: batchIds } }] } });
       await p.auditEvent.deleteMany({ where: { entity: 'ImportBatch', entityId: { in: numbers } } });
       await p.backgroundJob.deleteMany({ where: { OR: batchIds.flatMap((id) => [{ idempotencyKey: { contains: id } }]) } });
       await p.importBatch.deleteMany({ where: { id: { in: batchIds } } });

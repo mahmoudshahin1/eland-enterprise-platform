@@ -920,6 +920,7 @@ model DesignBomItem {
   createdAt             DateTime   @default(now())
 
   @@unique([importBatchId, sourceRowId])
+  @@index([designBomId])
   @@index([importBatchId])
   @@index([componentNo])
 }
