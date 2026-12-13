@@ -90,6 +90,8 @@ export const StructureStep: React.FC<StepProps> = ({ token, batchId, detail, cap
                     <Badge tone={(s.detectionConfidence ?? 0) >= 0.8 ? 'success' : 'warning'}>
                       {s.detectedDataType} {percent(s.detectionConfidence)}
                     </Badge>
+                  ) : s.detectionConfidence !== null && s.detectionConfidence !== undefined ? (
+                    <Badge tone="warning">Ambiguous {percent(s.detectionConfidence)}: choose the data type</Badge>
                   ) : (
                     <span className="text-slate-500">none</span>
                   )}

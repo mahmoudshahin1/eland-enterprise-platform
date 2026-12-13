@@ -9,6 +9,7 @@
 // handler is called directly -- by Task 7's /validate route once it exists, and by this task's
 // own tests -- with an explicit {jobId, workerId} context.
 
+import { isRawSourceType } from './fieldCatalog';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from '../db';
 import { issue } from '../../platform/errors/domainError';
@@ -95,7 +96,7 @@ export async function runStageSheetsJob(
   const batch = await prisma.importBatch.findUnique({ where: { id: payload.batchId }, include: { sheets: true } });
   if (!batch) throw issue('NOT_FOUND', 'Import batch not found.');
 
-  const sheetsToStage = batch.sheets.filter((s) => s.action === 'IMPORT');
+  const sheetsToStage = batch.sheets.filter((s) => s.action === 'IMPORT' && !isRawSourceType(s.detectedDataType)); // D7: raw-source sheets are never staged/promoted
 
   try {
     await captureMasterSnapshot(batch.id);

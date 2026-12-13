@@ -337,6 +337,9 @@ src/server/importCenter/promotion.realDrums.persistence.test.ts
 src/server/importCenter/relations.sourceMaterial.persistence.test.ts
 src/server/jobs/jobQueue.claimTypes.test.ts
 src/server/importCenter/routes.wizard.http.test.ts
+src/server/importCenter/sheetTypeDetector.test.ts
+src/server/importCenter/batchService.detection.http.test.ts
+src/server/importCenter/promotion.crossChunk.persistence.test.ts
 src/services/importCenterApiService.test.ts
 src/components/internal/importCenter/importCenterLogic.test.ts
 src/components/internal/importCenter/importCenterComponents.test.tsx

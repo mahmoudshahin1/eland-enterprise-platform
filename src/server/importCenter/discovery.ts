@@ -26,6 +26,11 @@ export interface ColumnProfile {
   index: number;
   nonEmpty: number;
   distinctSample: number;
+  /** Distinct non-empty values over the WHOLE sheet, capped at DISTINCT_CAP + 1 (so "21" means
+   * "more than 20"). Only set by discoverWorkbook's full streaming pass; absent after a manual
+   * header-row re-profile. Used by sheet-type detection to tell a single-type sheet from a
+   * mixed-type one that has the same headers (Cables vs All Materials). */
+  distinctAll?: number;
   inferredType: ColumnValueType;
   samples: string[];
 }
@@ -55,6 +60,7 @@ export interface WorkbookDiscovery {
 const DETECTION_WINDOW = 200;
 const HEADER_CANDIDATE_ROWS = 30;
 const LOOKAHEAD_ROWS = 10;
+export const DISTINCT_CAP = 20;
 
 const NAME_EXCLUSIONS: { pattern: RegExp; reason: ExcludedReason }[] = [
   { pattern: /^read\s?me$/i, reason: 'README' },
@@ -190,7 +196,12 @@ function inferColumnType(values: CellValue[]): ColumnValueType {
   return 'text';
 }
 
-function profileColumns(headerCells: CellValue[], dataRows: WorkbookRow[], maxColumns: number): ColumnProfile[] {
+function profileColumns(
+  headerCells: CellValue[],
+  dataRows: WorkbookRow[],
+  maxColumns: number,
+  distinctAll?: Map<number, Set<string>>
+): ColumnProfile[] {
   const seenKeys = new Map<string, number>();
   const profiles: ColumnProfile[] = [];
   for (let index = 0; index < maxColumns; index++) {
@@ -215,6 +226,7 @@ function profileColumns(headerCells: CellValue[], dataRows: WorkbookRow[], maxCo
       index,
       nonEmpty: nonEmptyValues.length,
       distinctSample: distinctValues.length,
+      ...(distinctAll ? { distinctAll: distinctAll.get(index)?.size ?? 0 } : {}),
       inferredType: inferColumnType(columnValues),
       samples: distinctValues.slice(0, 5),
     });
@@ -258,11 +270,23 @@ export async function discoverWorkbook(file: WorkbookFile, opts?: { sampleRows?:
     const buffer: WorkbookRow[] = [];
     let totalNonEmptyRows = 0;
     let maxColumns = 0;
+    // Whole-sheet distinct-value tracking (capped). Rows inside the detection window are added
+    // after the header row is known; rows past it are added as they stream by.
+    const distinctAll = new Map<number, Set<string>>();
+    const track = (row: WorkbookRow) => {
+      row.cells.forEach((cell, index) => {
+        if (isBlank(cell)) return;
+        let set = distinctAll.get(index);
+        if (!set) distinctAll.set(index, (set = new Set()));
+        if (set.size <= DISTINCT_CAP) set.add(String(cell));
+      });
+    };
 
     for await (const row of readRows(file, sheet.index)) {
       totalNonEmptyRows += 1;
       maxColumns = Math.max(maxColumns, row.cells.length);
       if (buffer.length < DETECTION_WINDOW) buffer.push(row);
+      else track(row);
     }
 
     const excludedReason = classifyExclusion(sheet.name, buffer);
@@ -275,7 +299,8 @@ export async function discoverWorkbook(file: WorkbookFile, opts?: { sampleRows?:
       if (header) {
         const headerRow = buffer.find((r) => r.rowNumber === header!.rowNumber);
         const dataRowsInBuffer = buffer.filter((r) => r.rowNumber > header!.rowNumber);
-        columns = profileColumns(headerRow?.cells ?? [], dataRowsInBuffer, maxColumns);
+        for (const r of dataRowsInBuffer) track(r);
+        columns = profileColumns(headerRow?.cells ?? [], dataRowsInBuffer, maxColumns, distinctAll);
         const rowsAtOrBeforeHeaderInBuffer = buffer.filter((r) => r.rowNumber <= header!.rowNumber).length;
         dataRowCount = totalNonEmptyRows - rowsAtOrBeforeHeaderInBuffer;
         headerHashes[sheet.name] = hashHeader(headerRow?.cells ?? []);

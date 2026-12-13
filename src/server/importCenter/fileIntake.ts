@@ -129,7 +129,7 @@ export async function receiveUpload(
   opts?: { maxBytes?: number; tempDir?: string }
 ): Promise<{ tempPath: string }> {
   const maxBytes = opts?.maxBytes ?? importCenterLimits().maxBytes;
-  const tempDir = opts?.tempDir ?? path.join(process.cwd(), '.storage', 'tmp-uploads');
+  const tempDir = opts?.tempDir ?? path.join(storageRootDir(), 'tmp-uploads');
   await fs.mkdir(tempDir, { recursive: true });
   const tempPath = path.join(tempDir, `upload-${crypto.randomUUID()}.bin`);
 

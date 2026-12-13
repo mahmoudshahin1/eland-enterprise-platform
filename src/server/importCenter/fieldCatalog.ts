@@ -555,3 +555,16 @@ export const FIELD_CATALOG: Record<ImportDataType, DataTypeCatalog> = {
 };
 
 export const IMPORT_DATA_TYPES = Object.keys(FIELD_CATALOG) as ImportDataType[];
+
+/**
+ * D7: sheets that are kept as raw source data in this phase and never promoted to a canonical
+ * master. These are DETECTION labels only (stored in ImportSourceSheet.detectedDataType) -- they
+ * are deliberately NOT keys of FIELD_CATALOG, so no mapping, staging or promotion path can
+ * resolve them to a target table.
+ */
+export const RAW_SOURCE_TYPES = ['raw_all_materials', 'raw_customer_groups'] as const;
+export type RawSourceType = (typeof RAW_SOURCE_TYPES)[number];
+
+export function isRawSourceType(value: string | null | undefined): value is RawSourceType {
+  return !!value && (RAW_SOURCE_TYPES as readonly string[]).includes(value);
+}

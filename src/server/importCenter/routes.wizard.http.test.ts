@@ -126,8 +126,8 @@ describe('Import wizard read endpoints', () => {
     assert.ok(up2.body.duplicates.some((d: { batchId: string }) => d.batchId === first), 'duplicate warning names the earlier batch');
 
     const detail = await json(base, `/api/import-center/batches/${first}`, { headers: H(viewer) });
-    const sheet = detail.body.sheets.find((s: { sheetName: string }) => s.sheetName === 'All Materials');
-    await json(base, `/api/import-center/batches/${first}/sheets/${sheet.id}`, { method: 'PATCH', headers: HJ(admin), body: JSON.stringify({ action: 'IMPORT', selectedDataType: 'c2_cable' }) });
+    const sheet = detail.body.sheets.find((s: { sheetName: string }) => s.sheetName === 'Cables');
+    assert.equal(sheet.selectedDataType, 'c2_cable', 'Cables is auto-detected as c2_cable with no override');
 
     const view = await json(base, `/api/import-center/batches/${first}/sheets/${sheet.id}/mapping`, { headers: H(viewer) });
     assert.equal(view.status, 200, JSON.stringify(view.body));
@@ -180,7 +180,7 @@ describe('Import wizard read endpoints', () => {
     assert.deepEqual(all.body.byCode.map((c: { code: string; count: number }) => [c.code, c.count]), [['MISSING_REQUIRED', 3], ['NEGATIVE_VALUE', 2]]);
     assert.equal(all.body.rowStatusCounts.ERROR, 3);
     assert.equal(all.body.rowStatusCounts.VALID, 2);
-    assert.equal(all.body.issues[0].sheetName, 'All Materials');
+    assert.equal(all.body.issues[0].sheetName, 'Cables');
     const sev = await json(base, `/api/import-center/batches/${first}/issues?severity=WARNING`, { headers: H(viewer) });
     assert.equal(sev.body.total, 2);
     const code = await json(base, `/api/import-center/batches/${first}/issues?code=MISSING_REQUIRED&sheetId=${sheet.id}`, { headers: H(viewer) });

@@ -22,6 +22,7 @@ import { getPrisma } from '../db';
 import { issue } from '../../platform/errors/domainError';
 import { updateJobProgress } from '../jobs/jobQueue';
 import { mapRecordStatus } from './validation';
+import { isRawSourceType } from './fieldCatalog';
 
 export const PROMOTION_CHUNK_SIZE = 1000;
 const SOURCE_MATERIAL_CHUNK = 5000;
@@ -226,6 +227,14 @@ interface PlanEnv {
   drums: Map<string, DrumMasterLite>;
   dbomGroups: Map<string, GroupState>;
   routingGroups: Map<string, GroupState>;
+  /**
+   * `${table}\0${key}` of every write already planned as an INSERT earlier in THIS run, across
+   * all chunks and all sheets of the batch. A dry run writes nothing, so without this a key shared
+   * by two sheets (or two chunks) would count as a new insert each time in dry mode while execute
+   * (whose earlier chunks are committed and visible to existingKeys) counts the later ones as
+   * unchanged. Run-scoped, never chunk-local, and identical for both modes.
+   */
+  plannedKeys: Set<string>;
 }
 
 /**
@@ -353,9 +362,12 @@ async function loadSheetMaps(batchId: string) {
     where: { batchId, action: 'IMPORT' },
     include: { file: { select: { fileName: true } } },
   });
+  // D7 defense in depth: a raw-source sheet (All Materials / Customer Groups) is never read as
+  // cable/drum/BOM rows, even if its action or selectedDataType was set to something promotable.
   const sheetInfo = new Map<string, SheetInfo>();
   const sheetIdsByType = new Map<string, string[]>();
   for (const s of sheets) {
+    if (isRawSourceType(s.detectedDataType)) continue;
     sheetInfo.set(s.id, { sheetName: s.sheetName, fileName: s.file.fileName });
     const dt = s.selectedDataType || s.detectedDataType;
     if (!dt) continue;
@@ -957,7 +969,7 @@ async function processChunk(
   const entity = entityOf(result, stage);
   const outcomes = new Map<string, bigint[]>(); // `${outcome}\u0000${reason}` -> row ids
   const toCreate = new Map<WriteTable, PlannedWrite[]>();
-  const seenNew = new Set<string>();
+  const seenNew = env.plannedKeys; // run-scoped (see PlanEnv.plannedKeys), not chunk-local
   for (const p of planned) {
     entity.rows += 1;
     if (p.diffs && !p.reason) {
@@ -1133,7 +1145,7 @@ async function buildEnv(batchId: string, batchNumber: string, mode: PromotionMod
     loadGroups(ids('c2_dbom'), ids('c2_dbom_item'), 'variant', 'BOM'),
     loadGroups(ids('c2_routing'), ids('c2_mbom'), 'routingVariant', 'ROUTING'),
   ]);
-  return { batchId, batchNumber, mode, sheetInfo, sheetIdsByType, cables, drums, dbomGroups, routingGroups };
+  return { batchId, batchNumber, mode, sheetInfo, sheetIdsByType, cables, drums, dbomGroups, routingGroups, plannedKeys: new Set<string>() };
 }
 
 async function countStageRows(env: PlanEnv): Promise<Record<string, number>> {

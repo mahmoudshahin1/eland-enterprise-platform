@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import { getPrisma } from '../db';
-import { inspectUpload, persistSourceFile } from './fileIntake';
+import { inspectUpload, persistSourceFile, safeStoragePath } from './fileIntake';
 import { discoverWorkbook } from './discovery';
 import { proposeMapping } from './columnMatcher';
 
@@ -40,7 +40,7 @@ export async function createDrumsBatch(actor: { id: string; email: string }): Pr
   const inspected = await inspectUpload(tempPath, path.basename(FILE_1));
   const { storedFileId, storageKey } = await persistSourceFile(tempPath, inspected, path.basename(FILE_1), actor as never);
   await fs.rm(tempDir, { recursive: true, force: true });
-  const discovery = await discoverWorkbook({ path: path.join(process.cwd(), '.storage', storageKey), kind: 'xlsx' });
+  const discovery = await discoverWorkbook({ path: safeStoragePath(storageKey), kind: 'xlsx' });
   const fileRow = await prisma.importSourceFile.create({
     data: {
       batchId: batch.id, storedFileId, fileName: path.basename(FILE_1), sizeBytes: inspected.sizeBytes,

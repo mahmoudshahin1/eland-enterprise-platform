@@ -28,18 +28,19 @@ export async function streamValidationReport(batchId: string, res: Response): Pr
   res.setHeader('Content-Disposition', `attachment; filename="import-${batchId}-validation.csv"`);
   res.write(csvRow(['sheet', 'rowNumber', 'severity', 'code', 'field', 'sourceColumn', 'value', 'message']));
 
+  const sheetNames = new Map(
+    (await prisma.importSourceSheet.findMany({ where: { batchId }, select: { id: true, sheetName: true } })).map((s) => [s.id, s.sheetName])
+  );
   let cursor: bigint | undefined;
   for (;;) {
     const issues = await prisma.validationIssue.findMany({
-      where: { batchId },
-      include: { sheet: { select: { sheetName: true } } },
+      where: { batchId, ...(cursor ? { id: { gt: cursor } } : {}) },
       orderBy: { id: 'asc' },
       take: PAGE_SIZE,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
     if (issues.length === 0) break;
     for (const i of issues) {
-      res.write(csvRow([i.sheet.sheetName, i.rowNumber, i.severity, i.code, i.field, i.sourceColumn, i.value, i.message]));
+      res.write(csvRow([sheetNames.get(i.sheetId), i.rowNumber, i.severity, i.code, i.field, i.sourceColumn, i.value, i.message]));
     }
     cursor = issues[issues.length - 1].id;
     if (issues.length < PAGE_SIZE) break;
@@ -62,13 +63,24 @@ export async function streamRejectedRowsReport(batchId: string, res: Response): 
 
   for (;;) {
     const rows = await prisma.importSourceRow.findMany({
-      where: { batchId, status: { in: ['ERROR', 'DUPLICATE'] } },
+      where: { batchId, status: { in: ['ERROR', 'DUPLICATE'] }, ...(cursor ? { id: { gt: cursor } } : {}) },
       include: { sheet: { select: { sheetName: true } } },
       orderBy: { id: 'asc' },
       take: PAGE_SIZE,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
     if (rows.length === 0) break;
+
+    // One batched lookup per page instead of one query per rejected row.
+    const pageIssues = await prisma.validationIssue.findMany({
+      where: { batchId, rowId: { in: rows.map((r) => r.id) } },
+      select: { rowId: true, code: true, message: true },
+      orderBy: { id: 'asc' },
+    });
+    const issuesByRow = new Map<string, string[]>();
+    for (const i of pageIssues) {
+      const k = String(i.rowId);
+      (issuesByRow.get(k) ?? issuesByRow.set(k, []).get(k)!).push(`${i.code}: ${i.message}`);
+    }
 
     for (const row of rows) {
       const raw = (row.rawJson as Record<string, unknown>) ?? {};
@@ -77,8 +89,7 @@ export async function streamRejectedRowsReport(batchId: string, res: Response): 
         res.write(csvRow(['sheet', 'rowNumber', ...columnOrder, 'issues']));
         headerWritten = true;
       }
-      const issues = await prisma.validationIssue.findMany({ where: { rowId: row.id }, select: { code: true, message: true } });
-      const issueSummary = issues.map((i) => `${i.code}: ${i.message}`).join(' | ');
+      const issueSummary = (issuesByRow.get(String(row.id)) ?? []).join(' | ');
       res.write(csvRow([row.sheet.sheetName, row.rowNumber, ...columnOrder.map((c) => raw[c]), issueSummary]));
     }
     cursor = rows[rows.length - 1].id;
@@ -106,11 +117,10 @@ export async function streamDryRunReport(batchId: string, res: Response): Promis
   let cursor: bigint | undefined;
   for (;;) {
     const rows = await prisma.importSourceRow.findMany({
-      where: { batchId, promotionOutcome: { not: null } },
+      where: { batchId, promotionOutcome: { not: null }, ...(cursor ? { id: { gt: cursor } } : {}) },
       select: { id: true, sheetId: true, rowNumber: true, primaryKey: true, status: true, promotionOutcome: true, promotionReason: true },
       orderBy: { id: 'asc' },
       take: PAGE_SIZE,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
     if (rows.length === 0) break;
     for (const r of rows) {

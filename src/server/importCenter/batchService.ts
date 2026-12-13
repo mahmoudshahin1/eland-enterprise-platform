@@ -1,7 +1,6 @@
 // Import Center (generic import framework): batch, sheet and mapping operations.
 // docs/superpowers/plans/2026-12-12-c2-import-center.md Task 7.
 
-import path from 'node:path';
 import crypto from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { getPrisma } from '../db';
@@ -9,11 +8,12 @@ import { issue } from '../../platform/errors/domainError';
 import type { RequestActor } from '../auth';
 import { enqueueJob } from '../jobs/jobQueue';
 import { assertTransition } from './lifecycle';
-import { inspectUpload, persistSourceFile, receiveUpload } from './fileIntake';
+import { inspectUpload, persistSourceFile, receiveUpload, safeStoragePath } from './fileIntake';
 import { discoverWorkbook, profileColumnsAtHeaderRow, type SheetDiscovery, type ColumnProfile } from './discovery';
 import type { WorkbookRow } from './workbookReader';
 import { proposeMapping, type ProposedColumn } from './columnMatcher';
-import { FIELD_CATALOG, IMPORT_DATA_TYPES, type ImportDataType } from './fieldCatalog';
+import { detectSheetType } from './sheetTypeDetector';
+import { FIELD_CATALOG, IMPORT_DATA_TYPES, isRawSourceType, type ImportDataType } from './fieldCatalog';
 import { getProfile } from './profileRepository';
 import { appendServerAuditTx } from '../serverAudit';
 import { assertMastersMatchDryRun } from './promotion';
@@ -134,7 +134,7 @@ export async function uploadFileToBatch(
     }
 
     const { storedFileId, storageKey } = await persistSourceFile(tempPath, inspected, fileName, actor);
-    const discovery = await discoverWorkbook({ path: path.join(process.cwd(), '.storage', storageKey), kind: inspected.kind });
+    const discovery = await discoverWorkbook({ path: safeStoragePath(storageKey), kind: inspected.kind });
 
     const fileRow = await prisma.importSourceFile.create({
       data: {
@@ -148,10 +148,15 @@ export async function uploadFileToBatch(
     });
 
     for (const sheet of discovery.sheets) {
-      const guesses = sheet.excludedReason
-        ? []
-        : (await import('./columnMatcher')).suggestDataType(sheet.columns);
-      const bestGuess = guesses.find((g) => g.confidence >= 0.5);
+      // Detection is by column signature only (see sheetTypeDetector.ts). An ambiguous result
+      // stores NO type (so nothing can promote on a silent guess) but keeps its low confidence,
+      // which the Structure step shows as "needs a decision". D7: a raw-source type (All
+      // Materials / Customer Groups) is kept as source data: action RAW_ONLY, no selectable
+      // canonical data type.
+      const detection = sheet.excludedReason || !sheet.header ? null : detectSheetType(sheet.columns);
+      const detectedType = detection?.type ?? null;
+      const rawSource = isRawSourceType(detectedType);
+      const importable = detectedType !== null && !rawSource;
       await prisma.importSourceSheet.create({
         data: {
           fileId: fileRow.id,
@@ -161,12 +166,12 @@ export async function uploadFileToBatch(
           rowCount: sheet.rowCount,
           maxColumns: sheet.maxColumns,
           excludedReason: sheet.excludedReason,
-          detectedDataType: bestGuess?.dataType ?? null,
-          detectionConfidence: bestGuess?.confidence ?? null,
+          detectedDataType: detectedType,
+          detectionConfidence: detection && (detectedType !== null || detection.ambiguous) ? detection.confidence : null,
           headerRowNumber: sheet.header?.rowNumber ?? null,
           headerConfidence: sheet.header?.confidence ?? null,
-          selectedDataType: sheet.excludedReason ? null : bestGuess?.dataType ?? null,
-          action: sheet.excludedReason ? 'IGNORE' : bestGuess ? 'IMPORT' : 'IGNORE',
+          selectedDataType: importable ? detectedType : null,
+          action: sheet.excludedReason ? 'IGNORE' : rawSource ? 'RAW_ONLY' : importable ? 'IMPORT' : 'IGNORE',
           columnsJson: sheet.columns as unknown as object,
           sampleJson: sheet.sample as unknown as object,
         },
@@ -205,6 +210,17 @@ export async function patchSheet(batchId: string, sheetId: string, input: PatchS
   const sheet = await prisma.importSourceSheet.findUnique({ where: { id: sheetId }, include: { file: { include: { storedFile: true } } } });
   if (!sheet || sheet.batchId !== batchId) throw issue('NOT_FOUND', 'Import Center sheet not found.');
 
+  // D7 guard: a raw-source sheet (All Materials / Customer Groups) is never promotable, however
+  // it is mapped. Reject any attempt to import it or to give it a canonical data type, rather
+  // than quietly accept and hold rows later.
+  if (isRawSourceType(sheet.detectedDataType) && (input.action === 'IMPORT' || (input.selectedDataType && input.selectedDataType !== ''))) {
+    throw issue(
+      'VALIDATION_FAILED',
+      `Sheet "${sheet.sheetName}" is raw source data (${sheet.detectedDataType}); it is kept for reference only and cannot be imported or mapped to a master (decision D7).`,
+      { code: 'RAW_SOURCE_NOT_PROMOTABLE' }
+    );
+  }
+
   if (input.selectedDataType !== undefined && input.selectedDataType !== null && !isImportDataType(input.selectedDataType)) {
     throw issue('VALIDATION_FAILED', `Unknown data type "${input.selectedDataType}".`, { code: 'INVALID_DATA_TYPE' });
   }
@@ -216,7 +232,7 @@ export async function patchSheet(batchId: string, sheetId: string, input: PatchS
 
   if (input.headerRowNumber && input.headerRowNumber !== sheet.headerRowNumber) {
     const isCsv = sheet.file.storedFile.fileName.toLowerCase().endsWith('.csv');
-    const filePath = path.join(process.cwd(), '.storage', sheet.file.storedFile.storageKey);
+    const filePath = safeStoragePath(sheet.file.storedFile.storageKey);
     const { readRows } = await import('./workbookReader');
     const rows: WorkbookRow[] = [];
     for await (const r of readRows({ path: filePath, kind: isCsv ? 'csv' : 'xlsx' }, sheet.sheetIndex, { fromRow: input.headerRowNumber, limit: 200 })) {
@@ -371,6 +387,12 @@ export async function startValidate(batchId: string, actor: RequestActor): Promi
   assertMutableBatch(batch);
 
   const importSheets = batch.sheets.filter((s) => s.action === 'IMPORT');
+  const rawImport = importSheets.find((s) => isRawSourceType(s.detectedDataType));
+  if (rawImport) {
+    throw issue('VALIDATION_FAILED', `Sheet "${rawImport.sheetName}" is raw source data and cannot be imported (decision D7); set its action to RAW_ONLY or IGNORE.`, {
+      code: 'RAW_SOURCE_NOT_PROMOTABLE',
+    });
+  }
   for (const sheet of importSheets) {
     const unresolved = await computeUnresolvedMapping(batchId, sheet.id);
     if (unresolved.ambiguous.length > 0 || unresolved.missingRequired.length > 0) {

@@ -163,7 +163,19 @@ describe('Import Center Task 7: REST API', () => {
     assert.equal(detail.body.sheets.length, 7);
 
     const allMaterials = detail.body.sheets.find((s: { sheetName: string }) => s.sheetName === 'All Materials');
-    const patched = await json(base, `/api/import-center/batches/${batchId}/sheets/${allMaterials.id}`, {
+    // D7: All Materials is detected as raw source data and can never be switched to IMPORT / a master type.
+    assert.equal(allMaterials.detectedDataType, 'raw_all_materials');
+    assert.equal(allMaterials.action, 'RAW_ONLY');
+    const rejected = await json(base, `/api/import-center/batches/${batchId}/sheets/${allMaterials.id}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'IMPORT', selectedDataType: 'c2_cable' }),
+    });
+    assert.equal(rejected.status, 400, JSON.stringify(rejected.body));
+    assert.equal(rejected.body.code, 'RAW_SOURCE_NOT_PROMOTABLE');
+    const cablesSheet = detail.body.sheets.find((s: { sheetName: string }) => s.sheetName === 'Cables');
+    assert.equal(cablesSheet.detectedDataType, 'c2_cable', 'Cables is auto-detected with no override');
+    const patched = await json(base, `/api/import-center/batches/${batchId}/sheets/${cablesSheet.id}`, {
       method: 'PATCH',
       headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'IMPORT', selectedDataType: 'c2_cable' }),

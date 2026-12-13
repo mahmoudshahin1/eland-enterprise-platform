@@ -740,6 +740,8 @@ model ImportSourceRow {
   @@index([batchId, status])
   @@index([batchId, promotionOutcome])
   @@index([sheetId, primaryKey])
+  /// Keyset paging of one batch's rows in id order (CSV reports, promotion pager): without it the planner walks the whole PK across every batch.
+  @@index([batchId, id])
 }
 
 model SourceColumnMapping {
@@ -784,6 +786,7 @@ model ValidationIssue {
   @@index([batchId, severity])
   @@index([sheetId, rowNumber])
   @@index([rowId])
+  @@index([batchId, id])
 }
 
 model ImportRelation {
