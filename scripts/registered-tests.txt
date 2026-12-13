@@ -343,3 +343,4 @@ src/server/importCenter/promotion.crossChunk.persistence.test.ts
 src/services/importCenterApiService.test.ts
 src/components/internal/importCenter/importCenterLogic.test.ts
 src/components/internal/importCenter/importCenterComponents.test.tsx
+src/components/inquiry-quotation/commercialInquiryCableLinesBulkDelete.test.tsx

@@ -335,6 +335,222 @@ export function InquiryDetailRefreshStatus({ refreshing, refreshError }: { refre
   );
 }
 
+export async function executeDeleteSelectedLines(opts: {
+  jwtToken: string | null | undefined;
+  inquiryId: string | null | undefined;
+  lineIds: string[];
+  deleteLineApi: (token: string, inquiryId: string, lineId: string) => Promise<unknown>;
+  reload: () => Promise<void>;
+  clearSelection: () => void;
+  notify: (msg: string) => void;
+}): Promise<number> {
+  if (!opts.jwtToken || !opts.inquiryId || opts.lineIds.length === 0) return 0;
+  for (const id of opts.lineIds) {
+    await opts.deleteLineApi(opts.jwtToken, opts.inquiryId, id);
+  }
+  await opts.reload();
+  opts.clearSelection();
+  opts.notify(opts.lineIds.length === 1 ? 'Line deleted.' : `${opts.lineIds.length} lines deleted.`);
+  return opts.lineIds.length;
+}
+
+export function CableLinesToolbarLeft(props: {
+  isEditable: boolean;
+  isCustomer: boolean;
+  canExport: boolean;
+  hasSingleSelection: boolean;
+  onAddLine: () => void;
+  onExportExcel: () => void;
+  onEditSelected: () => void;
+  onDuplicateSelected: () => void;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <h3 className={`font-bold text-brand-800 ${props.isCustomer ? 'text-sm font-display flex items-center gap-1.5' : 'text-xs uppercase tracking-wider'}`}>
+        {props.isCustomer && <ClipboardList className="h-4 w-4 text-brand-500" />}
+        Cables & Requirements
+      </h3>
+      {props.isEditable && (
+        <button
+          type="button"
+          data-tour="inquiry-add-cable"
+          onClick={props.onAddLine}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none text-xs font-bold shadow-sm transition-colors ml-1 ${
+            props.isCustomer ? 'bg-brand-500 hover:bg-brand-600 text-white' : 'rounded-none bg-blue-600 hover:bg-blue-700 text-white'
+          }`}
+        >
+          <Plus className="h-3.5 w-3.5" />
+          <span>{props.isCustomer ? 'Add Cable Line' : 'Add Line'}</span>
+        </button>
+      )}
+      {props.canExport ? (
+        <button
+          type="button"
+          onClick={props.onExportExcel}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors"
+        >
+          <FileSpreadsheet className="h-3.5 w-3.5 text-slate-500" />
+          <span>Export Excel</span>
+        </button>
+      ) : null}
+      {props.hasSingleSelection && props.isEditable && (
+        <>
+          <button
+            type="button"
+            onClick={props.onEditSelected}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors"
+          >
+            <Pencil className="h-3.5 w-3.5 text-slate-500" />
+            <span>Edit Line</span>
+          </button>
+          <button
+            type="button"
+            onClick={props.onDuplicateSelected}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors"
+          >
+            <Copy className="h-3.5 w-3.5 text-slate-500" />
+            <span>Duplicate</span>
+          </button>
+          <button
+            type="button"
+            onClick={props.onMoveUp}
+            className="p-1.5 rounded-none border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors"
+            title="Move Up"
+          >
+            <ArrowUp className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={props.onMoveDown}
+            className="p-1.5 rounded-none border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors"
+            title="Move Down"
+          >
+            <ArrowDown className="h-3.5 w-3.5" />
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function CableLinesSelectionBar(props: {
+  selectedCount: number;
+  hasSingleSelection: boolean;
+  deleting: boolean;
+  onEditSelected: () => void;
+  onOpenCuttingDrums: () => void;
+  onDuplicateSelected: () => void;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+  onRequestTo: () => void;
+  onDeleteSelected: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-2 p-2.5 bg-blue-50/70 border border-blue-200 rounded-none text-xs">
+      <span className="font-bold text-blue-800 px-2">
+        {props.selectedCount} selected
+      </span>
+      {props.hasSingleSelection && (
+        <>
+          <button
+            type="button"
+            onClick={props.onEditSelected}
+            className="px-2.5 py-1.5 rounded-none bg-white border border-blue-200 font-bold text-blue-700 hover:bg-blue-50"
+          >
+            Edit Line
+          </button>
+          <button
+            type="button"
+            onClick={props.onOpenCuttingDrums}
+            className="px-2.5 py-1.5 rounded-none bg-blue-600 font-bold text-white hover:bg-blue-700 flex items-center gap-1.5 shadow-2xs"
+          >
+            <Ruler className="h-3.5 w-3.5" />
+            <span>Cutting & Drums</span>
+          </button>
+          <button
+            type="button"
+            onClick={props.onDuplicateSelected}
+            className="px-2.5 py-1.5 rounded-none bg-white border border-blue-200 font-bold text-blue-700 hover:bg-blue-50"
+          >
+            Duplicate
+          </button>
+          <button
+            type="button"
+            onClick={props.onMoveUp}
+            className="p-1.5 rounded-none bg-white border border-blue-200 text-blue-700 hover:bg-blue-50"
+            title="Move Up"
+          >
+            <ArrowUp className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={props.onMoveDown}
+            className="p-1.5 rounded-none bg-white border border-blue-200 text-blue-700 hover:bg-blue-50"
+            title="Move Down"
+          >
+            <ArrowDown className="h-3.5 w-3.5" />
+          </button>
+        </>
+      )}
+      <button
+        type="button"
+        onClick={props.onRequestTo}
+        className="px-2.5 py-1.5 rounded-none bg-white border border-blue-200 font-bold text-blue-700 hover:bg-blue-50"
+      >
+        Request TO
+      </button>
+      <button
+        type="button"
+        disabled={props.deleting}
+        onClick={props.onDeleteSelected}
+        className="px-2.5 py-1.5 rounded-none bg-white border border-red-200 font-bold text-red-600 hover:bg-red-50 ml-auto disabled:opacity-60"
+      >
+        Delete Selected
+      </button>
+    </div>
+  );
+}
+
+export function BulkDeleteLinesConfirmModal(props: {
+  count: number;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/40 p-4">
+      <div className="w-full max-w-md rounded-none border border-slate-200 bg-white p-5" role="dialog" aria-modal="true">
+        <h2 className="text-sm font-bold text-slate-900">
+          Delete {props.count} cable lines?
+        </h2>
+        <p className="mt-2 text-xs text-slate-600">
+          Delete {props.count} cable lines? This cannot be undone.
+        </p>
+        <div className="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            disabled={props.busy}
+            onClick={props.onCancel}
+            className="px-3 py-2 rounded-none text-xs font-bold border border-slate-200 text-slate-700 hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={props.busy}
+            onClick={props.onConfirm}
+            className="px-3 py-2 rounded-none text-xs font-bold text-white bg-red-600 hover:bg-red-700 disabled:opacity-60"
+          >
+            {props.busy ? 'Deleting…' : `Delete ${props.count} lines`}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = ({
   inquiryId,
   onBack,
@@ -388,6 +604,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+  const [confirmDeleteLinesOpen, setConfirmDeleteLinesOpen] = useState(false);
+  const [deletingLines, setDeletingLines] = useState(false);
   const [revisionDialogOpen, setRevisionDialogOpen] = useState(false);
   const [revisionReason, setRevisionReason] = useState('');
   const [revisionBusy, setRevisionBusy] = useState(false);
@@ -1554,17 +1772,42 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     }
   };
 
-  const deleteLine = async (lineId?: string) => {
-    const id = lineId || selectedLineId;
-    if (!jwtToken || !inquiry || !id) return;
+  const deleteSelectedLines = async (explicitIds?: string[]) => {
+    const ids = explicitIds ?? Array.from(selectedLineIds);
+    if (!jwtToken || !inquiry || ids.length === 0) return;
+    setDeletingLines(true);
     try {
-      await deleteCommercialInquiryLine(jwtToken, inquiry.id, id);
-      await load();
-      setSelectedLineIds(new Set());
-      notify('Line deleted.');
+      await executeDeleteSelectedLines({
+        jwtToken,
+        inquiryId: inquiry.id,
+        lineIds: ids,
+        deleteLineApi: deleteCommercialInquiryLine,
+        reload: load,
+        clearSelection: () => setSelectedLineIds(new Set()),
+        notify,
+      });
     } catch (err) {
+      await load();
       notify(err instanceof Error ? err.message : 'Delete line failed');
+    } finally {
+      setDeletingLines(false);
+      setConfirmDeleteLinesOpen(false);
     }
+  };
+
+  const requestBulkDeleteLines = () => {
+    if (selectedLineIds.size === 0) return;
+    if (selectedLineIds.size > 1) {
+      setConfirmDeleteLinesOpen(true);
+      return;
+    }
+    void deleteSelectedLines();
+  };
+
+  const deleteLine = async (lineId?: string) => {
+    const ids = lineId ? [lineId] : Array.from(selectedLineIds);
+    if (!jwtToken || !inquiry || ids.length === 0) return;
+    await deleteSelectedLines(ids);
   };
 
   const moveLine = async (direction: 'up' | 'down') => {
@@ -1901,6 +2144,14 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     <div className="space-y-4">
       <MessageNotice message={toast} onClose={() => setToast(null)} testId="inquiry-notice" />
       <InquiryDetailRefreshStatus refreshing={refreshing} refreshError={refreshError} />
+      {confirmDeleteLinesOpen && (
+        <BulkDeleteLinesConfirmModal
+          count={selectedLineIds.size}
+          busy={deletingLines}
+          onCancel={() => setConfirmDeleteLinesOpen(false)}
+          onConfirm={() => void deleteSelectedLines()}
+        />
+      )}
       {(confirmCancelOpen || confirmDiscardOpen) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/40 p-4">
           <div className="w-full max-w-md rounded-none border border-slate-200 bg-white p-5" role="dialog" aria-modal="true">
@@ -2654,115 +2905,26 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           <div className="p-4 sm:p-5 space-y-4">
             {/* Cables Header & Controls */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className={`font-bold text-brand-800 ${isCustomer ? 'text-sm font-display flex items-center gap-1.5' : 'text-xs uppercase tracking-wider'}`}>
-                  {isCustomer && <ClipboardList className="h-4 w-4 text-brand-500" />}
-                  Cables & Requirements
-                </h3>
-                {isEditable && (
-                  <button
-                    type="button"
-                    data-tour="inquiry-add-cable"
-                    onClick={() => void addLine()}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none text-xs font-bold shadow-sm transition-colors ml-1 ${
-                      isCustomer ? 'bg-brand-500 hover:bg-brand-600 text-white' : 'rounded-none bg-blue-600 hover:bg-blue-700 text-white'
-                    }`}
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>{isCustomer ? 'Add Cable Line' : 'Add Line'}</span>
-                  </button>
-                )}
-                {isCustomer && isEditable && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => void addLine()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors"
-                    >
-                      Add from Template
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const input = document.createElement('input');
-                        input.type = 'file';
-                        input.accept = '.xlsx, .xls, .csv';
-                        input.onchange = () => {
-                          notify('Excel import is ready. Select lines from template or file.');
-                        };
-                        input.click();
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors"
-                    >
-                      <Upload className="h-3.5 w-3.5 text-slate-500" />
-                      <span>Import from Excel</span>
-                    </button>
-                  </>
-                )}
-                {jwtToken && inquiry ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void exportInquiryExcel(jwtToken, inquiry.id).catch((err) =>
-                        notify(err instanceof Error ? err.message : 'Export failed')
-                      )
-                    }
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors"
-                  >
-                    <FileSpreadsheet className="h-3.5 w-3.5 text-slate-500" />
-                    <span>Export Excel</span>
-                  </button>
-                ) : null}
-                {selectedLineId && isEditable && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const line = filteredLines.find((l) => l.id === selectedLineId);
-                        if (line) openLineEditor(line);
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors"
-                    >
-                      <Pencil className="h-3.5 w-3.5 text-slate-500" />
-                      <span>Edit Line</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void duplicateLine()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors"
-                    >
-                      <Copy className="h-3.5 w-3.5 text-slate-500" />
-                      <span>Duplicate</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void moveLine('up')}
-                      className="p-1.5 rounded-none border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors"
-                      title="Move Up"
-                    >
-                      <ArrowUp className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void moveLine('down')}
-                      className="p-1.5 rounded-none border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors"
-                      title="Move Down"
-                    >
-                      <ArrowDown className="h-3.5 w-3.5" />
-                    </button>
-                  </>
-                )}
-                {selectedLineIds.size > 0 && isEditable && (
-                  <button
-                    type="button"
-                    onClick={() => void deleteLine()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-red-200 bg-red-50/50 text-red-600 font-semibold text-xs hover:bg-red-50 transition-colors"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Delete ({selectedLineIds.size})</span>
-                  </button>
-                )}
-              </div>
+              <CableLinesToolbarLeft
+                isEditable={isEditable}
+                isCustomer={isCustomer}
+                canExport={Boolean(jwtToken && inquiry)}
+                hasSingleSelection={Boolean(selectedLineId)}
+                onAddLine={() => void addLine()}
+                onExportExcel={() => {
+                  if (!jwtToken || !inquiry) return;
+                  void exportInquiryExcel(jwtToken, inquiry.id).catch((err) =>
+                    notify(err instanceof Error ? err.message : 'Export failed')
+                  );
+                }}
+                onEditSelected={() => {
+                  const line = filteredLines.find((l) => l.id === selectedLineId);
+                  if (line) openLineEditor(line);
+                }}
+                onDuplicateSelected={() => void duplicateLine()}
+                onMoveUp={() => void moveLine('up')}
+                onMoveDown={() => void moveLine('down')}
+              />
 
               <div className="flex items-center gap-2">
                 <div className="relative flex-1 sm:w-60">
@@ -2858,73 +3020,24 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
 
             {/* Line Selection Action Toolbar */}
             {selectedLineIds.size > 0 && isEditable && (
-              <div className="flex items-center gap-2 p-2.5 bg-blue-50/70 border border-blue-200 rounded-none text-xs">
-                <span className="font-bold text-blue-800 px-2">
-                  {selectedLineIds.size} selected
-                </span>
-                {selectedLineId && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const line = filteredLines.find((l) => l.id === selectedLineId);
-                        if (line) openLineEditor(line);
-                      }}
-                      className="px-2.5 py-1.5 rounded-none bg-white border border-blue-200 font-bold text-blue-700 hover:bg-blue-50"
-                    >
-                      Edit Line
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const line = filteredLines.find((l) => l.id === selectedLineId);
-                        if (line) setScheduleLineId(line.id);
-                      }}
-                      className="px-2.5 py-1.5 rounded-none bg-blue-600 font-bold text-white hover:bg-blue-700 flex items-center gap-1.5 shadow-2xs"
-                    >
-                      <Ruler className="h-3.5 w-3.5" />
-                      <span>Cutting & Drums</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void duplicateLine()}
-                      className="px-2.5 py-1.5 rounded-none bg-white border border-blue-200 font-bold text-blue-700 hover:bg-blue-50"
-                    >
-                      Duplicate
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void moveLine('up')}
-                      className="p-1.5 rounded-none bg-white border border-blue-200 text-blue-700 hover:bg-blue-50"
-                      title="Move Up"
-                    >
-                      <ArrowUp className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void moveLine('down')}
-                      className="p-1.5 rounded-none bg-white border border-blue-200 text-blue-700 hover:bg-blue-50"
-                      title="Move Down"
-                    >
-                      <ArrowDown className="h-3.5 w-3.5" />
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void handleBulkTechnicalOfficeRequest()}
-                  className="px-2.5 py-1.5 rounded-none bg-white border border-blue-200 font-bold text-blue-700 hover:bg-blue-50"
-                >
-                  Request TO
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void deleteLine()}
-                  className="px-2.5 py-1.5 rounded-none bg-white border border-red-200 font-bold text-red-600 hover:bg-red-50 ml-auto"
-                >
-                  Delete Selected
-                </button>
-              </div>
+              <CableLinesSelectionBar
+                selectedCount={selectedLineIds.size}
+                hasSingleSelection={Boolean(selectedLineId)}
+                deleting={deletingLines}
+                onEditSelected={() => {
+                  const line = filteredLines.find((l) => l.id === selectedLineId);
+                  if (line) openLineEditor(line);
+                }}
+                onOpenCuttingDrums={() => {
+                  const line = filteredLines.find((l) => l.id === selectedLineId);
+                  if (line) setScheduleLineId(line.id);
+                }}
+                onDuplicateSelected={() => void duplicateLine()}
+                onMoveUp={() => void moveLine('up')}
+                onMoveDown={() => void moveLine('down')}
+                onRequestTo={() => void handleBulkTechnicalOfficeRequest()}
+                onDeleteSelected={requestBulkDeleteLines}
+              />
             )}
 
             {/* Cable Lines Table */}
