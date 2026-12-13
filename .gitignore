@@ -28,3 +28,6 @@ data/c2-source/**/*.xlsx
 # Task 8.5 review exports contain business data; keep local only
 docs/import-center/task-8.5-final/data/
 docs/import-center/task-8.5-final/*.xlsx
+
+# E2 pending-decisions workbook contains business data
+docs/import-center/pending-decisions/*.xlsx
