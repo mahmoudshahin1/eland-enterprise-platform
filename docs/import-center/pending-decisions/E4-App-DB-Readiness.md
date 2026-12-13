@@ -1,0 +1,61 @@
+# E4 - App DB readiness for the Import Center migrations
+
+Date: 2026-12-13. Read-only assessment; no migration, seed or write was run against the app DB.
+
+## 1. Identity
+- App DB: docker container `energya-quotation-db`, database `energya_quotation`, PostgreSQL 18.7 (alpine), host port 5434.
+- `energya-quotation-app` (port 3860) uses `db:5432/energya_quotation` (DATABASE_URL host/db name only; credentials redacted). Same database.
+- Master counts: CableMaster 432, DrumMaster 103, RawMaterial 80 (as expected).
+
+## 2. Backup (taken before any change)
+- File: `C:\Users\mahmoud.mohamed\Downloads\eland-rc8-portable\docker\backups\energya_quotation-pre-import-center-20261213-124548.dump` (pg_dump -Fc, run inside the DB container)
+- Size: 1,188,183 bytes
+- sha256: f2b99f590e47f550f49d8a2cf25734f23f7606feb38f1120b797e10c8d95b49a
+- `pg_restore --list`: 1385 TOC entries. The dump is not committed. A restore test into a scratch DB was NOT run.
+
+## 3. Migration status
+- App DB `_prisma_migrations`: 102 rows, all finished, none rolled back.
+- Branch `prisma/migrations`: 108 migrations. Applied: 102. Drift (in app DB, absent from branch): none.
+- Pending (6):
+
+| # | Migration | Nature |
+|---|-----------|--------|
+| 1 | 20261213090000_import_center_staging | New enum values, new enum, 16 nullable columns on ImportBatch, 2 indexes (one partial unique), 13 new tables, 6 Permission rows |
+| 2 | 20261213120000_import_center_fk_indexes | 2 CREATE INDEX on new tables |
+| 3 | 20261213150000_rename_cable_drum_usage_to_material_drum_usage | RENAME of a table (and 4 indexes) created by #1 |
+| 4 | 20261214090000_import_center_promotion_provenance | Nullable columns on new ImportSourceRow, DesignBomItem, ManufacturingBomLine (all new tables), unique indexes on new tables |
+| 5 | 20261214091000_master_source_attribute_source_row | Nullable column on new MasterSourceAttribute |
+| 6 | 20261214093000_design_bom_item_fk_index | CREATE INDEX on new DesignBomItem |
+
+Current app DB state: none of the Import Center tables exist (CableDrumUsage, MaterialDrumUsage, ImportSource*, SourceColumnMapping, ValidationIssue, ImportRelation, ImportProfile, CablePutUp, PutUpDrum, DesignBom, DesignBomItem, Routing, ManufacturingBomLine, MasterSourceAttribute, SourceMaterial, ImportDatasetVersion, SourceCustomerGroupMapping). ImportBatch exists without lifecycleStatus/stagedFingerprint. Enums: RecordStatus = ACTIVE/INACTIVE/SUPERSEDED, ImportKind = cables/boms/drums/raw_materials. The 6 import-center Permission ids are absent.
+
+`prisma migrate diff --from-url <app db, read-only session> --to-schema-datamodel prisma/schema.prisma --script` ran without a shadow DB (exit 0, 622 lines, scratchpad only, not committed). Besides the Import Center objects it shows pre-existing cosmetic drift unrelated to these migrations: `updatedAt` DROP DEFAULT on about 14 tables, DECIMAL(65,30) type widening on DrumMaster (2 cols) and MarketMetalPrice (2 cols), drop/re-add of the EpcSalesOrder FKs (same definition), 4 DROP INDEX statements (BomDuplicateObservation_cable_rm_idx, CommercialInquiryLine/CommercialQuotationLine costingCalculationId_idx, ImportBatch_workbookSha256_idx) and several index renames. These come from schema.prisma vs migration-history differences, not from the 6 pending migrations; they must NOT be applied by `db push`. Use `migrate deploy` only.
+
+## 4. Compatibility with the live rc8 app
+rc8 sources: `eland-rc8-portable/prisma/schema.prisma`, `src/`, `server.ts`. rc8's own prisma/migrations ends at 20261212220000 (a strict prefix of the branch).
+- rc8 schema has none of the Import Center tables/columns/enum values (grep for CableDrumUsage, MaterialDrumUsage, ImportSource*, ImportProfile, DesignBom, PutUpDrum, CablePutUp, ManufacturingBomLine, MasterSourceAttribute, ImportDatasetVersion, SourceMaterial, stagedFingerprint, staged_workbook: no matches). Its ImportBatch model (schema.prisma:560) and RecordStatus/ImportKind enums (lines 12, 35) are the old shapes. Its only `lifecycleStatus` hit (line 1444) is an unrelated V2 model; `rawMaterialCode` hits are on other, existing models.
+- rc8 touches ImportBatch only through Prisma client calls in `src/server/masterDataRepository.ts` (findMany/findUnique/create/update, lines ~1025-1700). Prisma queries name columns explicitly, so extra nullable columns are ignored. No raw SQL against ImportBatch was found.
+- rc8 `docker/entrypoint.sh:12` runs `npx prisma migrate deploy` on boot with its own (shorter) migrations folder. `migrate deploy` does not fail because the DB holds extra applied migrations. Not tested here.
+
+| Migration | Classification | Evidence |
+|---|---|---|
+| 1 staging | ADDITIVE-SAFE for rc8 | Only adds enum values, nullable ImportBatch columns, new tables, a partial unique index that applies only when lifecycleStatus is non-null (legacy and rc8 rows are NULL), permission rows with ON CONFLICT. No rc8 code reads or writes any of these. Caveat: enum values REVIEW/staged_workbook only matter if a row ever holds them; only the new branch code writes them. After rc8 runs `prisma generate` the old enum lists stay valid for existing data. |
+| 2 fk_indexes | ADDITIVE-SAFE | Indexes on new tables only. |
+| 3 rename | ADDITIVE-SAFE for rc8 | Renames a table that rc8 does not know and that migration 1 creates in the same deploy run (hence "never deployed" is true). Requires migration 1 to be applied first, which migrate deploy guarantees by order. |
+| 4 promotion_provenance | ADDITIVE-SAFE | Nullable columns and unique indexes on tables created by migration 1 only. rc8's existing DesignBomItem-like models (it has no DesignBomItem) are unaffected. |
+| 5 source_row | ADDITIVE-SAFE | Nullable column on a new table. |
+| 6 design_bom_item_fk_index | ADDITIVE-SAFE | Index on a new table. |
+
+No migration is classified BREAKS rc8 or UNKNOWN. No NOT NULL additions on existing tables, no drops, no renames of rc8-visible objects.
+
+## 5. Data check (counts only)
+- Rows in tables the pending migrations touch: none of the new tables exist, so 0 rows by definition (CableDrumUsage, ImportSourceRow, DesignBom: tables absent).
+- ImportBatch (existing, only altered additively): 4 legacy rows, preserved by the migrations.
+- Permission rows with id like `master-data-import-%`: 0.
+
+## 6. Recommendation
+1. Backup exists (section 2). Optionally rehearse first: restore the dump into a scratch Postgres and run `prisma migrate deploy` from the branch there, then smoke-test rc8 against it.
+2. All 6 pending migrations are additive for rc8, so applying them to the live DB while rc8 keeps running is low risk. Apply with `prisma migrate deploy` from the branch (never `db push` or `migrate dev`, because of the cosmetic drift in section 3).
+3. Preferred rollout: deploy the branch build as a SECOND container (different port) against the same DB after the migrations, verify Import Center there, and leave rc8 on 3860 until satisfied. Do not point two app versions at the DB with RUN_SEED enabled for both without checking the seed's behavior.
+4. Rollback: restore from the dump (stop apps, pg_restore into a fresh DB, repoint), since migrations contain no down scripts. Untested.
+5. Not verified here: actual execution of the migrations, rc8 behavior after migration, restore of the dump.
