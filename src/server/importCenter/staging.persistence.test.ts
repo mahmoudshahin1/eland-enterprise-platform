@@ -218,7 +218,7 @@ describe('Import Center Task 6: staging job (real C2 files)', () => {
       relationCounts.PUTUP_DRUM.total,
       'every drum a Put-up references should resolve to a drum staged in this same batch'
     );
-    assert.ok(relationCounts.CABLE_DRUM_USAGE.total > 0);
+    assert.ok(relationCounts.MATERIAL_DRUM_USAGE.total > 0);
   });
 
   it('re-staging the same sheet is idempotent: row counts do not change and no unique-constraint error occurs', async (t) => {

@@ -7,13 +7,14 @@
 // batch's own staged rows first, then in the existing masters -- never invented, never silently
 // assumed. COMPONENT_RAW_MATERIAL only ever resolves on an exact RawMaterial.code match (D4).
 
+import type { Prisma } from '@prisma/client';
 import { getPrisma } from '../db';
 import { issue } from '../../platform/errors/domainError';
 
 export type RelationType =
   | 'CABLE_PUTUP'
   | 'PUTUP_DRUM'
-  | 'CABLE_DRUM_USAGE'
+  | 'MATERIAL_DRUM_USAGE'
   | 'MATERIAL_DBOM'
   | 'DBOM_ITEM_COMPONENT'
   | 'MATERIAL_ROUTING'
@@ -28,19 +29,28 @@ export interface RelationCounts {
 
 const PAGE_SIZE = 5000;
 
-async function* stagedNormalizedRows(batchId: string, selectedDataType: string): AsyncIterable<Record<string, unknown>> {
+interface StagedRow {
+  id: bigint;
+  sheetId: string;
+  rowNumber: number;
+  n: Record<string, unknown>;
+}
+
+async function* stagedNormalizedRows(batchId: string, selectedDataType: string): AsyncIterable<StagedRow> {
   const prisma = getPrisma()!;
   let cursor: bigint | undefined;
   for (;;) {
     const rows = await prisma.importSourceRow.findMany({
       where: { batchId, status: { not: 'DUPLICATE' }, sheet: { selectedDataType } },
-      select: { id: true, normalizedJson: true },
+      select: { id: true, sheetId: true, rowNumber: true, normalizedJson: true },
       orderBy: { id: 'asc' },
       take: PAGE_SIZE,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
     if (rows.length === 0) return;
-    for (const row of rows) yield (row.normalizedJson as Record<string, unknown>) ?? {};
+    for (const row of rows) {
+      yield { id: row.id, sheetId: row.sheetId, rowNumber: row.rowNumber, n: (row.normalizedJson as Record<string, unknown>) ?? {} };
+    }
     cursor = rows[rows.length - 1].id;
     if (rows.length < PAGE_SIZE) return;
   }
@@ -57,6 +67,8 @@ interface RelationDraft {
   toType: string;
   toKey: string;
   resolved: boolean;
+  /** The ImportSourceRow that produced this relation (R-1 provenance); for aggregated relations, the first contributing row. */
+  sourceRowId: bigint;
 }
 
 /**
@@ -84,6 +96,44 @@ async function upsertSourceMaterials(batchId: string, materialNumbers: Set<strin
   }
 }
 
+export const COMPONENT_NOT_IN_MASTER_CODE = 'COMPONENT_NOT_IN_RAW_MATERIAL_MASTER';
+
+/**
+ * D4, per row: every c2_dbom_item / c2_mbom row whose componentNo has no exact RawMaterial.code
+ * match gets one INFO ValidationIssue. Rebuild-safe (the batch's existing issues with this code are
+ * deleted first) and streamed in chunks so a ~350k-row batch never sits in memory. INFO never
+ * changes a row's VALID/WARNING/ERROR status, and ImportSourceRow.issueCount is left untouched.
+ */
+async function writeComponentNotInMasterIssues(batchId: string, rawMaterialCodes: Set<string>): Promise<void> {
+  const prisma = getPrisma()!;
+  await prisma.validationIssue.deleteMany({ where: { batchId, code: COMPONENT_NOT_IN_MASTER_CODE } });
+  let buffer: Prisma.ValidationIssueCreateManyInput[] = [];
+  const flush = async () => {
+    if (buffer.length === 0) return;
+    await prisma.validationIssue.createMany({ data: buffer });
+    buffer = [];
+  };
+  for (const dataType of ['c2_dbom_item', 'c2_mbom']) {
+    for await (const row of stagedNormalizedRows(batchId, dataType)) {
+      const componentNo = str(row.n.componentNo);
+      if (!componentNo || rawMaterialCodes.has(componentNo)) continue;
+      buffer.push({
+        batchId,
+        sheetId: row.sheetId,
+        rowId: row.id,
+        rowNumber: row.rowNumber,
+        severity: 'INFO',
+        code: COMPONENT_NOT_IN_MASTER_CODE,
+        field: 'componentNo',
+        value: componentNo,
+        message: `Component "${componentNo}" has no exact match in the Raw Material master (RawMaterial.code).`,
+      });
+      if (buffer.length >= PAGE_SIZE) await flush();
+    }
+  }
+  await flush();
+}
+
 export async function buildRelations(batchId: string): Promise<Record<RelationType, RelationCounts>> {
   const prisma = getPrisma();
   if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
@@ -93,21 +143,21 @@ export async function buildRelations(batchId: string): Promise<Record<RelationTy
   const routingKeys = new Set<string>(); // materialNumber|variant
 
   for await (const row of stagedNormalizedRows(batchId, 'c2_cable')) {
-    const materialNumber = str(row.materialNumber);
-    const putUp = str(row.putUp);
+    const materialNumber = str(row.n.materialNumber);
+    const putUp = str(row.n.putUp);
     if (materialNumber) materialNumbers.add(materialNumber);
     if (materialNumber && putUp) {
-      drafts.push({ relationType: 'CABLE_PUTUP', fromType: 'CABLE', fromKey: materialNumber, toType: 'PUTUP', toKey: putUp, resolved: false });
+      drafts.push({ relationType: 'CABLE_PUTUP', fromType: 'CABLE', fromKey: materialNumber, toType: 'PUTUP', toKey: putUp, resolved: false, sourceRowId: row.id });
     }
   }
 
   const stagedPutUpCodes = new Set<string>();
   for await (const row of stagedNormalizedRows(batchId, 'c2_putup_drum')) {
-    const putUpCode = str(row.putUpCode);
-    const drumCode = str(row.drumCode);
+    const putUpCode = str(row.n.putUpCode);
+    const drumCode = str(row.n.drumCode);
     if (putUpCode) stagedPutUpCodes.add(putUpCode);
     if (putUpCode && drumCode) {
-      drafts.push({ relationType: 'PUTUP_DRUM', fromType: 'PUTUP', fromKey: putUpCode, toType: 'DRUM', toKey: drumCode, resolved: false });
+      drafts.push({ relationType: 'PUTUP_DRUM', fromType: 'PUTUP', fromKey: putUpCode, toType: 'DRUM', toKey: drumCode, resolved: false, sourceRowId: row.id });
     }
   }
   for (const draft of drafts) {
@@ -115,17 +165,17 @@ export async function buildRelations(batchId: string): Promise<Record<RelationTy
   }
 
   for await (const row of stagedNormalizedRows(batchId, 'c2_drum_usage')) {
-    const materialNumber = str(row.materialNumber);
-    const drumCode = str(row.drumCode);
+    const materialNumber = str(row.n.materialNumber);
+    const drumCode = str(row.n.drumCode);
     if (materialNumber) materialNumbers.add(materialNumber);
     if (materialNumber && drumCode) {
-      drafts.push({ relationType: 'CABLE_DRUM_USAGE', fromType: 'CABLE', fromKey: materialNumber, toType: 'DRUM', toKey: drumCode, resolved: false });
+      drafts.push({ relationType: 'MATERIAL_DRUM_USAGE', fromType: 'MATERIAL', fromKey: materialNumber, toType: 'DRUM', toKey: drumCode, resolved: false, sourceRowId: row.id });
     }
   }
 
   for await (const row of stagedNormalizedRows(batchId, 'c2_dbom')) {
-    const materialNumber = str(row.materialNumber);
-    const variant = str(row.variant) ?? '0';
+    const materialNumber = str(row.n.materialNumber);
+    const variant = str(row.n.variant) ?? '0';
     if (materialNumber) {
       materialNumbers.add(materialNumber);
       drafts.push({
@@ -135,16 +185,18 @@ export async function buildRelations(batchId: string): Promise<Record<RelationTy
         toType: 'DBOM',
         toKey: `${materialNumber}|${variant}`,
         resolved: true, // the DBOM row itself is the target; always structurally resolved.
+        sourceRowId: row.id,
       });
     }
   }
 
-  const componentNosSeen = new Set<string>();
+  // componentNo -> first (lowest id) contributing row; COMPONENT_RAW_MATERIAL aggregates per distinct component.
+  const componentFirstRow = new Map<string, bigint>();
   for await (const row of stagedNormalizedRows(batchId, 'c2_dbom_item')) {
-    const materialNumber = str(row.materialNumber);
-    const variant = str(row.variant) ?? '0';
-    const position = str(row.position);
-    const componentNo = str(row.componentNo);
+    const materialNumber = str(row.n.materialNumber);
+    const variant = str(row.n.variant) ?? '0';
+    const position = str(row.n.position);
+    const componentNo = str(row.n.componentNo);
     if (materialNumber) materialNumbers.add(materialNumber);
     if (materialNumber && position) {
       drafts.push({
@@ -154,14 +206,15 @@ export async function buildRelations(batchId: string): Promise<Record<RelationTy
         toType: 'COMPONENT',
         toKey: componentNo ?? '',
         resolved: Boolean(componentNo),
+        sourceRowId: row.id,
       });
     }
-    if (componentNo) componentNosSeen.add(componentNo);
+    if (componentNo && !componentFirstRow.has(componentNo)) componentFirstRow.set(componentNo, row.id);
   }
 
   for await (const row of stagedNormalizedRows(batchId, 'c2_routing')) {
-    const materialNumber = str(row.materialNumber);
-    const variant = str(row.variant) ?? '0';
+    const materialNumber = str(row.n.materialNumber);
+    const variant = str(row.n.variant) ?? '0';
     if (materialNumber) {
       materialNumbers.add(materialNumber);
       routingKeys.add(`${materialNumber}|${variant}`);
@@ -172,16 +225,17 @@ export async function buildRelations(batchId: string): Promise<Record<RelationTy
         toType: 'ROUTING',
         toKey: `${materialNumber}|${variant}`,
         resolved: true,
+        sourceRowId: row.id,
       });
     }
   }
 
   for await (const row of stagedNormalizedRows(batchId, 'c2_mbom')) {
-    const materialNumber = str(row.materialNumber);
-    const routingVariant = str(row.routingVariant) ?? '0';
-    const operationNo = str(row.operationNo);
-    const item = str(row.item);
-    const componentNo = str(row.componentNo);
+    const materialNumber = str(row.n.materialNumber);
+    const routingVariant = str(row.n.routingVariant) ?? '0';
+    const operationNo = str(row.n.operationNo);
+    const item = str(row.n.item);
+    const componentNo = str(row.n.componentNo);
     if (materialNumber) materialNumbers.add(materialNumber);
     if (materialNumber && operationNo && item) {
       const mbomKey = `${materialNumber}|${routingVariant}|${operationNo}|${item}`;
@@ -192,6 +246,7 @@ export async function buildRelations(batchId: string): Promise<Record<RelationTy
         toType: 'MBOM_LINE',
         toKey: mbomKey,
         resolved: routingKeys.has(`${materialNumber}|${routingVariant}`),
+        sourceRowId: row.id,
       });
       drafts.push({
         relationType: 'MBOM_COMPONENT',
@@ -200,16 +255,17 @@ export async function buildRelations(batchId: string): Promise<Record<RelationTy
         toType: 'COMPONENT',
         toKey: componentNo ?? '',
         resolved: Boolean(componentNo),
+        sourceRowId: row.id,
       });
     }
-    if (componentNo) componentNosSeen.add(componentNo);
+    if (componentNo && !componentFirstRow.has(componentNo)) componentFirstRow.set(componentNo, row.id);
   }
 
-  // Same-batch-first, then masters: PUTUP_DRUM/CABLE_DRUM_USAGE resolve against drums staged in
+  // Same-batch-first, then masters: PUTUP_DRUM/MATERIAL_DRUM_USAGE resolve against drums staged in
   // this same batch before checking DrumMaster.
   const stagedDrumCodes = new Set<string>();
   for await (const row of stagedNormalizedRows(batchId, 'c2_drum')) {
-    const drumCode = str(row.drumCode);
+    const drumCode = str(row.n.drumCode);
     if (drumCode) stagedDrumCodes.add(drumCode);
   }
   const drumCodesNeeded = [
@@ -226,12 +282,16 @@ export async function buildRelations(batchId: string): Promise<Record<RelationTy
 
   // COMPONENT_RAW_MATERIAL: exact RawMaterial.code match only (D4). Added as its own relation
   // entries, separate from the structural DBOM_ITEM_COMPONENT / MBOM_COMPONENT links above.
-  const existingRawMaterials =
-    componentNosSeen.size > 0
-      ? await prisma.rawMaterial.findMany({ where: { code: { in: [...componentNosSeen] } }, select: { code: true } })
-      : [];
-  const rawMaterialCodes = new Set(existingRawMaterials.map((r) => r.code));
-  for (const componentNo of componentNosSeen) {
+  const componentCodes = [...componentFirstRow.keys()];
+  const rawMaterialCodes = new Set<string>();
+  for (let i = 0; i < componentCodes.length; i += PAGE_SIZE) {
+    const found = await prisma.rawMaterial.findMany({
+      where: { code: { in: componentCodes.slice(i, i + PAGE_SIZE) } },
+      select: { code: true },
+    });
+    for (const r of found) rawMaterialCodes.add(r.code);
+  }
+  for (const [componentNo, firstRowId] of componentFirstRow) {
     drafts.push({
       relationType: 'COMPONENT_RAW_MATERIAL',
       fromType: 'COMPONENT',
@@ -239,6 +299,7 @@ export async function buildRelations(batchId: string): Promise<Record<RelationTy
       toType: 'RAW_MATERIAL',
       toKey: componentNo,
       resolved: rawMaterialCodes.has(componentNo),
+      sourceRowId: firstRowId,
     });
   }
 
@@ -255,16 +316,19 @@ export async function buildRelations(batchId: string): Promise<Record<RelationTy
         toType: d.toType,
         toKey: d.toKey,
         resolved: d.resolved,
+        sourceRowId: d.sourceRowId,
       })),
     });
   }
+
+  await writeComponentNotInMasterIssues(batchId, rawMaterialCodes);
 
   await upsertSourceMaterials(batchId, materialNumbers);
 
   const counts: Record<RelationType, RelationCounts> = {
     CABLE_PUTUP: { total: 0, resolved: 0 },
     PUTUP_DRUM: { total: 0, resolved: 0 },
-    CABLE_DRUM_USAGE: { total: 0, resolved: 0 },
+    MATERIAL_DRUM_USAGE: { total: 0, resolved: 0 },
     MATERIAL_DBOM: { total: 0, resolved: 0 },
     DBOM_ITEM_COMPONENT: { total: 0, resolved: 0 },
     MATERIAL_ROUTING: { total: 0, resolved: 0 },
