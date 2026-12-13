@@ -139,4 +139,17 @@ describe('SO-1 accept / confirm race gates', () => {
     const order = await prisma.epcSalesOrder.findUniqueOrThrow({ where: { id: draft.id } });
     assert.equal(order.status, 'CONFIRMED');
   });
+
+  it('T2: REJECT decision transitions CommercialQuotation.status to REJECTED without creating an order', async () => {
+    const prisma = getPrisma()!;
+    const { inquiry, quotation } = await seedIssuedQuotation('REJ');
+    const updated = await recordCustomerQuotationDecision(inquiry.id, actor, {
+      decision: 'REJECT',
+      reason: 'Exceeds project budget',
+    });
+    assert.equal(updated?.status, 'REJECTED');
+    assert.equal(updated?.customerDecision, 'REJECT');
+    const orderCount = await prisma.epcSalesOrder.count({ where: { quotationId: quotation.id } });
+    assert.equal(orderCount, 0);
+  });
 });

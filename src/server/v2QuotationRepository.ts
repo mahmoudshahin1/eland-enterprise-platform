@@ -411,6 +411,7 @@ export async function createV2QuotationDraft(
       versionNo: options?.quotationIdentity?.versionNo ?? 1,
       isCurrent: true,
       supersedesQuotationId: options?.quotationIdentity?.supersedesQuotationId,
+      // Pre-issue V2 quotations stay OPEN until issued (SUBMITTED) or decided (ACCEPTED / REJECTED).
       status: 'OPEN',
       workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL,
       currency: inquiry.currency,
@@ -1306,6 +1307,7 @@ export async function reviseV2Quotation(
         versionNo: nextVersionNo,
         isCurrent: true,
         supersedesQuotationId: quotation.id,
+        // Pre-issue V2 quotations stay OPEN until issued (SUBMITTED) or decided (ACCEPTED / REJECTED).
         status: 'OPEN',
         workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL,
         currency: quotation.currency,

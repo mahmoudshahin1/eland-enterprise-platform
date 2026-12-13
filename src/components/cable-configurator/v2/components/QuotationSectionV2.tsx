@@ -16,6 +16,8 @@ import {
 import { Badge } from '../../../ui/Badge';
 import { AlertCircle, CheckCircle2, Download, FileText, Printer, RefreshCw } from 'lucide-react';
 
+export const V2_QUOTATION_APPROVE_PRICING_LABEL = 'Approve pricing';
+
 interface QuotationSectionV2Props {
   inquiryId: string;
   /** Called after a quotation action succeeds, so the surrounding screen can refresh its own copy. */
@@ -215,13 +217,13 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
               data-testid="v2-quotation-approve"
               disabled={loading}
               onClick={() =>
-                void runAction('Approve', async () => {
+                void runAction(V2_QUOTATION_APPROVE_PRICING_LABEL, async () => {
                   await approveV2Quotation(jwtToken, inquiryId);
                 })
               }
               className="rounded-none border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-50 disabled:opacity-50"
             >
-              Approve
+              {V2_QUOTATION_APPROVE_PRICING_LABEL}
             </button>
             <label className="inline-flex items-center gap-1">
               <span className="sr-only">Return reason</span>

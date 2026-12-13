@@ -845,4 +845,32 @@ describe('Task 05I-C — VIP calculate orchestrator (integration)', () => {
       }
     }
   });
+
+  it('32. T1: finishPortalCalculate and VIP calculate keep CommercialInquiry.status pre-QUOTED until Issue', async () => {
+    const { inquiryId } = await createVipInquiryReady({ bomBlocked: false });
+    const prisma = getPrisma()!;
+    const before = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } });
+    assert.notEqual(before.status, 'QUOTED');
+
+    const { finishPortalCalculate } = await import('../server/inquiryPortalLifecycleRepository');
+    await finishPortalCalculate({
+      inquiryId,
+      supersededInquiryId: null,
+      fingerprint: 'fp-t1-check',
+      acceptedAt: null,
+      completed: true,
+    });
+    const afterFinish = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } });
+    assert.equal(afterFinish.status, before.status, 'finishPortalCalculate must not prematurely set status=QUOTED');
+    assert.equal((afterFinish.commercialMetadata as Record<string, unknown>)?.portalLifecycle, 'NOT_SUBMITTED');
+
+    const res = await json(base, `/api/v2/inquiries/${inquiryId}/calculate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${vipToken}` },
+      body: '{}',
+    });
+    assert.ok([200, 409].includes(res.status));
+    const afterCalc = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } });
+    assert.equal(afterCalc.status, before.status, 'Calculate must leave inquiry status unchanged until Issue');
+  });
 });

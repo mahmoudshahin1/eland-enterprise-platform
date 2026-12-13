@@ -720,6 +720,16 @@ export async function listSalesOrders(
  * Project, sales rep, delivery date and Grand Total are not columns on EpcSalesOrder.
  * They are derived from the linked inquiry (and its quotation) for the list response only.
  */
+export function resolveOrderCustomerPoReference(
+  orderCustomerReference: string | null | undefined,
+  inquiryMetadata: Record<string, unknown>
+): string | null {
+  const explicitOrderRef = typeof orderCustomerReference === 'string' ? orderCustomerReference.trim() : '';
+  if (explicitOrderRef) return explicitOrderRef;
+  const poTender = typeof inquiryMetadata.customerPoTenderNo === 'string' ? inquiryMetadata.customerPoTenderNo.trim() : '';
+  return poTender || null;
+}
+
 async function decorateSalesOrdersForDisplay<
   T extends {
     inquiryId: string | null;
@@ -794,7 +804,7 @@ async function decorateSalesOrdersForDisplay<
       productsTotal: totals.productsTotal,
       freightTotal: totals.freightTotal,
       grandTotal: totals.grandTotal,
-      customerReference: order.customerReference || inquiry?.customerReference || null,
+      customerReference: resolveOrderCustomerPoReference(order.customerReference, meta),
       requestedDeliveryDate: order.requestedDeliveryDate || inquiry?.requestedDeliveryDate || null,
     };
   });

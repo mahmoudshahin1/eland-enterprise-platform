@@ -287,6 +287,7 @@ describe('Task 05F — V2 quotation persistence', () => {
       body: JSON.stringify({ validityDays: 30 }),
     });
     assert.equal(created.status, 201, created.body.error);
+    assert.equal(created.body.quotation.status, 'OPEN');
     assert.match(created.body.quotation.quotationNumber, /^QUO\d{2}-\d{5}$/);
     assert.equal(created.body.quotation.workflowChannel, V2_QUOTATION_WORKFLOW_CHANNEL);
     assert.equal(created.body.quotation.validityDays, 30);
