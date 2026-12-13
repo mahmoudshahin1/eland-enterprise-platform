@@ -20,13 +20,13 @@ import {
   putMapping,
   rejectBatch,
   startDryRun,
+  startRollback,
   startValidate,
   submitBatch,
   uploadFileToBatch,
   type MappingColumnInput,
 } from './batchService';
 import { streamDryRunReport, streamRejectedRowsReport, streamValidationReport } from './reports';
-import { rollbackBatch } from './rollback';
 import { archiveProfile, getProfile, listProfiles, saveProfile } from './profileRepository';
 import type { ImportDataType } from './fieldCatalog';
 
@@ -43,6 +43,8 @@ const HTTP_STATUS_BY_CODE: Record<string, number> = {
   IMPORT_FINGERPRINT_MISMATCH: 409,
   DRY_RUN_REQUIRED: 409,
   DRY_RUN_FINGERPRINT_MISMATCH: 409,
+  DRY_RUN_STALE_MASTERS: 409,
+  ROLLBACK_IN_PROGRESS: 409,
   MASTER_DATABASE_MISMATCH: 409,
   REASON_REQUIRED: 400,
   INVALID_DATA_TYPE: 400,
@@ -372,7 +374,7 @@ importCenterRouter.post('/batches/:id/rollback', async (req, res) => {
   try {
     const actor = await actorOf(req);
     requirePermission(actor, 'MASTER_DATA', 'IMPORT_BATCH', 'ROLLBACK');
-    res.json({ summary: await rollbackBatch(req.params.id, actor) });
+    res.status(202).json(await startRollback(req.params.id, actor));
   } catch (err) {
     sendErr(res, err);
   }

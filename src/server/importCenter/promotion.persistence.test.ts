@@ -10,7 +10,7 @@ import express from 'express';
 import { checkDatabase, disconnectPrisma, getPrisma } from '../db';
 import { signTestToken } from '../auth';
 import { runOnce } from '../jobs/jobRunner';
-import { approveBatch, executeBatch, submitBatch } from './batchService';
+import { approveBatch, executeBatch, startRollback, submitBatch } from './batchService';
 import { runDryRunJob, runExecuteBatchJob } from './jobs';
 import { rollbackBatch } from './rollback';
 import { runPromotion } from './promotion';
@@ -521,10 +521,90 @@ describe('Import Center Task 9: promotion, dry run, checkpoint and rollback', ()
     assert.equal((await call(`/batches/${b.id}/rollback`, tokens.engineer)).status, 403);
     assert.equal((await call(`/batches/${b.id}/rollback`, tokens.manager)).status, 403);
     assert.equal((await prisma().importBatch.findUnique({ where: { id: b.id } }))!.lifecycleStatus, 'COMPLETED');
+    assert.equal((await call(`/batches/${b.id}/rollback`, tokens.viewer)).status, 403);
     const rb = await call(`/batches/${b.id}/rollback`, tokens.admin);
-    assert.equal(rb.status, 200);
-    assert.equal(rb.body.summary.deleted.DesignBom, 1);
+    assert.equal(rb.status, 202);
+    assert.ok(rb.body.jobId);
+    // Nothing is rolled back until the worker runs the job; the batch is marked ROLLING_BACK meanwhile.
+    const mid = (await prisma().importBatch.findUnique({ where: { id: b.id } }))!;
+    assert.equal(mid.lifecycleStatus, 'COMPLETED');
+    assert.equal(mid.stageLabel, 'ROLLING_BACK');
+    const dup = await call(`/batches/${b.id}/rollback`, tokens.admin);
+    assert.equal(dup.status, 409);
+    assert.equal(dup.body.code, 'ROLLBACK_IN_PROGRESS');
+    await runOnceFor(rb.body.jobId);
+    const rolled = (await prisma().importBatch.findUnique({ where: { id: b.id } }))!;
+    assert.equal(rolled.lifecycleStatus, 'ROLLED_BACK');
+    assert.equal((rolled.rollbackSummary as any).deleted.DesignBom, 1);
+    const rbJob = await prisma().backgroundJob.findUnique({ where: { id: rb.body.jobId } });
+    assert.equal(rbJob?.type, 'IMPORT_ROLLBACK_BATCH');
+    assert.equal(rbJob?.status, 'SUCCEEDED');
+    // The audit names the requesting user, not the worker.
+    const audit = await prisma().auditEvent.findFirst({ where: { entity: 'ImportBatch', entityId: b.batchNumber, action: 'IMPORT_ROLLBACK' } });
+    assert.equal(audit?.actorId, actorA.id);
+    assert.equal((await call(`/batches/${b.id}/rollback`, tokens.admin)).status, 409, 'a rolled-back batch cannot be rolled back again');
+  });
+
+  it('F2: two concurrent rollback requests queue exactly one job and a finished one cannot be re-queued', async () => {
+    const b = await makeBatch(scenario('cc'));
+    await driveToQueued(b.id);
+    await runExecuteBatchJob({ batchId: b.id }, { workerId: 'test' });
+    const results = await Promise.allSettled([startRollback(b.id, actorA), startRollback(b.id, actorA)]);
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+    const lost = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+    assert.equal((lost.reason as any).details?.code, 'ROLLBACK_IN_PROGRESS');
+    const jobs = await prisma().backgroundJob.count({ where: { type: 'IMPORT_ROLLBACK_BATCH', payload: { path: ['batchId'], equals: b.id } } });
+    assert.equal(jobs, 1);
+    const won = (results.find((r) => r.status === 'fulfilled') as PromiseFulfilledResult<{ jobId: string }>).value;
+    await runOnceFor(won.jobId);
     assert.equal((await prisma().importBatch.findUnique({ where: { id: b.id } }))!.lifecycleStatus, 'ROLLED_BACK');
+    // Not rollbackable any more: refused up front.
+    await assert.rejects(startRollback(b.id, actorA), /IMPORT_INVALID_TRANSITION/);
+  });
+
+  it('F2: a dataset whose previousBatchId is a ROLLED_BACK batch is dropped, not re-pointed at the dead batch', async () => {
+    const dead = await makeBatch({ c2_cable: [{ n: { materialNumber: `${P}-CAB1` } }] });
+    await prisma().importBatch.update({ where: { id: dead.id }, data: { lifecycleStatus: 'ROLLED_BACK' } });
+    const b = await makeBatch(scenario('dp'));
+    await driveToQueued(b.id);
+    await runExecuteBatchJob({ batchId: b.id }, { workerId: 'test' });
+    await prisma().importDatasetVersion.update({ where: { dataType: 'c2_dbom' }, data: { previousBatchId: dead.id } });
+    const summary = await rollbackBatch(b.id, actorA as never);
+    assert.ok(summary.datasetsRemoved.includes('c2_dbom'));
+    assert.ok(!summary.datasetsRepointed.includes('c2_dbom'));
+    assert.equal(await prisma().importDatasetVersion.count({ where: { dataType: 'c2_dbom', activeBatchId: dead.id } }), 0);
+  });
+
+  it('F1: submit and execute refuse when the masters changed since the dry run (same counts, different content)', async () => {
+    const b = await makeBatch({ c2_cable: [{ n: { materialNumber: `${P}-CAB1`, description: 'x', weight: '1', diameter: '1' } }] });
+    await runDryRunJob({ batchId: b.id });
+    const stored = (await prisma().importBatch.findUnique({ where: { id: b.id } }))!.metricsJson as any;
+    assert.match(stored.dryRun.masterSnapshot.contentHash, /^[0-9a-f]{64}$/);
+    const code = (e: any) => e.details?.code === 'DRY_RUN_STALE_MASTERS';
+
+    // An edited master row: counts are identical, the content hash is not.
+    await prisma().cableMaster.update({ where: { materialNumber: `${P}-CAB2` }, data: { weight: '51' } });
+    await assert.rejects(submitBatch(b.id, actorA), code);
+    await prisma().cableMaster.update({ where: { materialNumber: `${P}-CAB2` }, data: { weight: '50' } });
+    await submitBatch(b.id, actorA);
+    const { batch } = await approveBatch(b.id, actorB);
+
+    // Execute is refused at the API, before QUEUED.
+    await prisma().cableMaster.update({ where: { materialNumber: `${P}-CAB2` }, data: { weight: '52' } });
+    await assert.rejects(executeBatch(b.id, actorB, { approvedBatchNumber: batch.batchNumber, workbookSha256: batch.stagedFingerprint! }), code);
+    assert.equal((await prisma().importBatch.findUnique({ where: { id: b.id } }))!.lifecycleStatus, 'APPROVED');
+
+    // Masters change between queueing and the worker run: the worker FAILs the batch, writing nothing.
+    await prisma().cableMaster.update({ where: { materialNumber: `${P}-CAB2` }, data: { weight: '50' } });
+    await executeBatch(b.id, actorB, { approvedBatchNumber: batch.batchNumber, workbookSha256: batch.stagedFingerprint! });
+    await prisma().cableMaster.update({ where: { materialNumber: `${P}-CAB2` }, data: { weight: '53' } });
+    await assert.rejects(runExecuteBatchJob({ batchId: b.id }, { workerId: 'test' }), code);
+    const failed = (await prisma().importBatch.findUnique({ where: { id: b.id } }))!;
+    assert.equal(failed.lifecycleStatus, 'FAILED');
+    assert.equal((failed.failureJson as any).code, 'DRY_RUN_STALE_MASTERS');
+    assert.match((failed.failureJson as any).message, /Re-run the dry run/);
+    assert.deepEqual(await promotionCounts(b.id), { attr: 0, cablePutUp: 0, putUpDrum: 0, usage: 0, bom: 0, items: 0, routing: 0, lines: 0 });
+    await prisma().cableMaster.update({ where: { materialNumber: `${P}-CAB2` }, data: { weight: '50' } });
   });
 });
 

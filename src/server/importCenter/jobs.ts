@@ -18,7 +18,9 @@ import { buildRelations } from './relations';
 import { updateJobProgress } from '../jobs/jobQueue';
 import { appendServerAuditTx } from '../serverAudit';
 import { computeStagedFingerprint } from './batchService';
+import { rollbackBatch, type RollbackSummary } from './rollback';
 import {
+  assertMastersMatchDryRun,
   currentMasterSnapshot,
   runPromotion,
   summarizeHeld,
@@ -281,7 +283,7 @@ export async function runExecuteBatchJob(
       throw issue('CONFLICT', 'The staged file set no longer matches the approved fingerprint.', { code: 'IMPORT_FINGERPRINT_MISMATCH' });
     }
     const metrics = (batch.metricsJson && typeof batch.metricsJson === 'object' ? batch.metricsJson : {}) as Record<string, any>;
-    const dryRun = metrics.dryRun as { fingerprint?: string; rowCount?: number; masterSnapshot?: { cableMasterCount: number; drumMasterCount: number; rawMaterialCount: number } } | undefined;
+    const dryRun = metrics.dryRun as { fingerprint?: string; rowCount?: number; masterSnapshot?: { cableMasterCount: number; drumMasterCount: number; rawMaterialCount: number; contentHash?: string } } | undefined;
     if (!dryRun?.fingerprint) throw issue('CONFLICT', 'No dry run exists for this batch.', { code: 'DRY_RUN_REQUIRED' });
     if (dryRun.fingerprint !== fingerprint || dryRun.rowCount !== batch.rowCount) {
       throw issue('CONFLICT', 'The dry run no longer matches the staged batch.', { code: 'DRY_RUN_FINGERPRINT_MISMATCH' });
@@ -295,12 +297,13 @@ export async function runExecuteBatchJob(
         code: 'MASTER_DATABASE_MISMATCH',
       });
     }
-    const mastersChangedSinceDryRun = Boolean(
-      dryRun.masterSnapshot &&
-        (dryRun.masterSnapshot.cableMasterCount !== snapshot.cableMasterCount ||
-          dryRun.masterSnapshot.drumMasterCount !== snapshot.drumMasterCount ||
-          dryRun.masterSnapshot.rawMaterialCount !== snapshot.rawMaterialCount)
-    );
+    // Content-hash gate (F1): the API refuses a stale dry run before queueing; this re-check covers
+    // the window between queueing and the worker picking the job up. The batch is already PROCESSING
+    // here (lifecycle has no QUEUED -> FAILED edge), so a mismatch FAILs it with DRY_RUN_STALE_MASTERS
+    // via the catch below, before any promotion write. Nothing has been written, so the user starts a
+    // fresh batch: re-stage, dry-run, submit, approve.
+    await assertMastersMatchDryRun(dryRun);
+    const mastersChangedSinceDryRun = false;
 
     const checkpoint = (metrics.promotion as Checkpoint | undefined) ?? null;
     const result: PlanResult = await runPromotion(batch.id, 'execute', ctx, checkpoint && checkpoint.version === 1 ? checkpoint : null);
@@ -345,6 +348,32 @@ export async function runExecuteBatchJob(
         actor
       ).catch(() => undefined);
     }
+    throw err;
+  }
+}
+
+// --- Task 9 / F2: rollback as a job ----------------------------------------------------------------
+
+export interface RollbackPayload {
+  batchId: string;
+  actorId?: string | null;
+  actorName?: string | null;
+  actorEmail?: string | null;
+}
+
+/** IMPORT_ROLLBACK_BATCH: the requesting actor (recorded by the route) is the audit actor, not the worker. */
+export async function runRollbackBatchJob(payload: RollbackPayload, ctx: { jobId?: string; workerId?: string } = {}): Promise<RollbackSummary> {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  try {
+    return await rollbackBatch(payload.batchId, {
+      id: payload.actorId ?? `worker:${ctx.workerId ?? 'inline'}`,
+      name: payload.actorName ?? 'Import worker',
+      email: payload.actorEmail ?? '',
+    } as never);
+  } catch (err) {
+    // Not rolled back: release the ROLLING_BACK marker so the user can retry.
+    await prisma.$executeRaw`UPDATE "ImportBatch" SET "stageLabel" = NULL WHERE id = ${payload.batchId} AND "stageLabel" = 'ROLLING_BACK'`.catch(() => undefined);
     throw err;
   }
 }

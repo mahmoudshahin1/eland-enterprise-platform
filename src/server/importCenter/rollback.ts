@@ -21,12 +21,17 @@ export interface RollbackSummary {
 export async function rollbackBatch(batchId: string, actor: RequestActor): Promise<RollbackSummary> {
   const prisma = getPrisma();
   if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
-  const batch = await prisma.importBatch.findUnique({ where: { id: batchId } });
-  if (!batch || batch.lifecycleStatus === null) throw issue('NOT_FOUND', 'Import Center batch not found.');
-  assertTransition(batch.lifecycleStatus as never, 'ROLLED_BACK');
+  const peek = await prisma.importBatch.findUnique({ where: { id: batchId }, select: { lifecycleStatus: true } });
+  if (!peek || peek.lifecycleStatus === null) throw issue('NOT_FOUND', 'Import Center batch not found.');
 
   return prisma.$transaction(
     async (tx) => {
+      // Concurrency guard: lock the batch row, then re-read its status under the lock. A second
+      // rollback (worker retry, double click) blocks here until the first commits, then finds the
+      // batch ROLLED_BACK and is refused by assertTransition -- it can never run twice.
+      await tx.$queryRaw`SELECT id FROM "ImportBatch" WHERE id = ${batchId} FOR UPDATE`;
+      const batch = (await tx.importBatch.findUnique({ where: { id: batchId } }))!;
+      assertTransition(batch.lifecycleStatus as never, 'ROLLED_BACK');
       const deleted: Record<string, number> = {};
       // Children first (DesignBomItem also cascades from DesignBom, but counting it explicitly is clearer).
       deleted.DesignBomItem = (await tx.designBomItem.deleteMany({ where: { importBatchId: batchId } })).count;
@@ -66,7 +71,12 @@ export async function rollbackBatch(batchId: string, actor: RequestActor): Promi
       const datasetsRemoved: string[] = [];
       const active = await tx.importDatasetVersion.findMany({ where: { activeBatchId: batchId } });
       for (const d of active) {
-        if (d.previousBatchId) {
+        // A previous pointer that names a batch which has itself been rolled back is a dead end:
+        // drop the dataset pointer instead of re-activating rolled-back data.
+        const prev = d.previousBatchId
+          ? await tx.importBatch.findUnique({ where: { id: d.previousBatchId }, select: { lifecycleStatus: true } })
+          : null;
+        if (d.previousBatchId && prev?.lifecycleStatus !== 'ROLLED_BACK') {
           await tx.importDatasetVersion.update({
             where: { dataType: d.dataType },
             data: { activeBatchId: d.previousBatchId, previousBatchId: null, activatedAt: new Date(), activatedById: actor.id || actor.email || null },
@@ -86,7 +96,7 @@ export async function rollbackBatch(batchId: string, actor: RequestActor): Promi
       const summary: RollbackSummary = { deleted, restoredSourceMaterials: links.length, datasetsRepointed, datasetsRemoved };
       const row = await tx.importBatch.update({
         where: { id: batchId },
-        data: { lifecycleStatus: 'ROLLED_BACK', rolledBackAt: new Date(), rollbackSummary: summary as unknown as object },
+        data: { lifecycleStatus: 'ROLLED_BACK', stageLabel: 'ROLLED_BACK', rolledBackAt: new Date(), rollbackSummary: summary as unknown as object },
       });
       await appendServerAuditTx(tx, {
         actorId: actor.id || actor.email || null,

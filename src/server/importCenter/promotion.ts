@@ -86,6 +86,8 @@ export interface MasterSnapshotNow {
   cableMasterCount: number;
   drumMasterCount: number;
   rawMaterialCount: number;
+  /** sha256 over the master content the planner reads (see computeMasterContentHash). */
+  contentHash?: string;
   capturedAt: string;
 }
 
@@ -325,15 +327,63 @@ async function loadMasters() {
   return { cables, drums };
 }
 
+const num = (v: unknown): string => (v === null || v === undefined ? '' : String(Number(v)));
+
+/**
+ * sha256 over the master content the planner reads: CableMaster (materialNumber, description,
+ * diameter, weight), DrumMaster (drumCode + every compared dimension field) and RawMaterial codes,
+ * each sorted by key. Row counts alone cannot see an edited or swapped master row; this can.
+ */
+export async function computeMasterContentHash(): Promise<string> {
+  const prisma = getPrisma()!;
+  const [cables, drums, raws] = await Promise.all([
+    prisma.cableMaster.findMany({ select: { materialNumber: true, description: true, diameter: true, weight: true }, orderBy: { materialNumber: 'asc' } }),
+    prisma.drumMaster.findMany({
+      select: {
+        drumCode: true, description: true, drumType: true, flange: true, barrel: true, innerWidth: true,
+        outerWidth: true, usableWidth: true, capacity: true, maxWeight: true, emptyDrumNetWeightKg: true,
+      },
+      orderBy: { drumCode: 'asc' },
+    }),
+    prisma.rawMaterial.findMany({ select: { code: true }, orderBy: { code: 'asc' } }),
+  ]);
+  const h = crypto.createHash('sha256');
+  // Byte-order sort in JS: the DB collation must not influence the digest.
+  const byKey = <T,>(rows: T[], key: (r: T) => string) => [...rows].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+  for (const c of byKey(cables, (r) => r.materialNumber)) h.update(`C|${c.materialNumber}|${c.description ?? ''}|${num(c.diameter)}|${num(c.weight)}\n`);
+  for (const d of byKey(drums, (r) => r.drumCode)) {
+    h.update(`D|${d.drumCode}|${d.description ?? ''}|${d.drumType ?? ''}|${num(d.flange)}|${num(d.barrel)}|${num(d.innerWidth)}|${num(d.outerWidth)}|${num(d.usableWidth)}|${num(d.capacity)}|${num(d.maxWeight)}|${num(d.emptyDrumNetWeightKg)}\n`);
+  }
+  for (const r of byKey(raws, (x) => x.code)) h.update(`R|${r.code}\n`);
+  return h.digest('hex');
+}
+
 export async function currentMasterSnapshot(): Promise<MasterSnapshotNow> {
   const prisma = getPrisma()!;
   const [db] = await prisma.$queryRaw<{ db: string }[]>`SELECT current_database() AS db`;
-  const [cableMasterCount, drumMasterCount, rawMaterialCount] = await Promise.all([
+  const [cableMasterCount, drumMasterCount, rawMaterialCount, contentHash] = await Promise.all([
     prisma.cableMaster.count(),
     prisma.drumMaster.count(),
     prisma.rawMaterial.count(),
+    computeMasterContentHash(),
   ]);
-  return { databaseName: db.db, cableMasterCount, drumMasterCount, rawMaterialCount, capturedAt: new Date().toISOString() };
+  return { databaseName: db.db, cableMasterCount, drumMasterCount, rawMaterialCount, contentHash, capturedAt: new Date().toISOString() };
+}
+
+/**
+ * Refuses (CONFLICT DRY_RUN_STALE_MASTERS) unless the masters are byte-for-byte what the dry run
+ * planned against. A dry run without a stored contentHash (older format) is treated as stale.
+ */
+export async function assertMastersMatchDryRun(dryRun: { masterSnapshot?: { contentHash?: string } } | undefined): Promise<MasterSnapshotNow> {
+  const now = await currentMasterSnapshot();
+  if (!dryRun?.masterSnapshot?.contentHash || dryRun.masterSnapshot.contentHash !== now.contentHash) {
+    throw issue(
+      'CONFLICT',
+      'The cable/drum/raw-material masters changed after this batch was dry-run. Re-run the dry run, re-submit the batch and obtain a new approval.',
+      { code: 'DRY_RUN_STALE_MASTERS' }
+    );
+  }
+  return now;
 }
 
 interface GroupFlagRow {

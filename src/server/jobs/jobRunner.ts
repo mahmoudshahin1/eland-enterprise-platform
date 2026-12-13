@@ -5,8 +5,10 @@ import { getPrisma } from '../db';
 import {
   runDryRunJob,
   runExecuteBatchJob,
+  runRollbackBatchJob,
   runStageSheetsJob,
   type DryRunPayload,
+  type RollbackPayload,
   type ExecuteBatchPayload,
   type StageSheetsPayload,
 } from '../importCenter/jobs';
@@ -51,6 +53,12 @@ export const handlers = new Map<string, JobHandler>([
     if (!input.batchId || typeof input.batchId !== 'string') throw new Error('IMPORT_EXECUTE_BATCH payload requires batchId.');
     const result = await runExecuteBatchJob({ batchId: input.batchId }, { jobId: ctx.jobId, workerId: ctx.workerId });
     return { stage: 'DONE', percent: 100, processed: result.totals?.toInsert ?? 0, total: result.totals?.toInsert ?? 0, ...result };
+  }],
+  ['IMPORT_ROLLBACK_BATCH', async (payload, ctx) => {
+    const input = payload && typeof payload === 'object' ? (payload as Partial<RollbackPayload>) : {};
+    if (!input.batchId || typeof input.batchId !== 'string') throw new Error('IMPORT_ROLLBACK_BATCH payload requires batchId.');
+    const summary = await runRollbackBatchJob(input as RollbackPayload, { jobId: ctx.jobId, workerId: ctx.workerId });
+    return { stage: 'DONE', percent: 100, processed: 1, total: 1, summary };
   }],
   ['IMPORT_DRY_RUN', async (payload, ctx) => {
     const input = payload && typeof payload === 'object' ? (payload as Partial<DryRunPayload>) : {};

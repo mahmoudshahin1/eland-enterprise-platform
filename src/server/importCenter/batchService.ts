@@ -16,6 +16,7 @@ import { proposeMapping, type ProposedColumn } from './columnMatcher';
 import { FIELD_CATALOG, IMPORT_DATA_TYPES, type ImportDataType } from './fieldCatalog';
 import { getProfile } from './profileRepository';
 import { appendServerAuditTx } from '../serverAudit';
+import { assertMastersMatchDryRun } from './promotion';
 import type { Readable } from 'node:stream';
 
 function isImportDataType(v: unknown): v is ImportDataType {
@@ -429,10 +430,10 @@ async function findActiveDuplicate(fingerprint: string, excludeBatchId: string) 
 }
 
 /** Dry-run gate (P10): the batch must carry a dry run computed on the current fingerprint and staged row count. */
-export function assertDryRunCurrent(
+export async function assertDryRunCurrent(
   batch: { metricsJson: unknown; rowCount: number },
   fingerprint: string
-): void {
+): Promise<void> {
   const metrics = (batch.metricsJson && typeof batch.metricsJson === 'object' ? batch.metricsJson : {}) as Record<string, unknown>;
   const dryRun = metrics.dryRun as { fingerprint?: string; rowCount?: number } | undefined;
   if (!dryRun || !dryRun.fingerprint) {
@@ -446,6 +447,8 @@ export function assertDryRunCurrent(
   if (typeof dryRun.rowCount === 'number' && dryRun.rowCount !== batch.rowCount) {
     throw issue('CONFLICT', 'The staged rows changed after the dry run. Run it again.', { code: 'DRY_RUN_REQUIRED' });
   }
+  // The dry run must also describe the masters as they are now (content hash, not just counts).
+  await assertMastersMatchDryRun(dryRun as { masterSnapshot?: { contentHash?: string } });
 }
 
 /** Enqueues a dry run (the same planner as execution, no promotion writes). The result is stored on the batch. */
@@ -476,7 +479,7 @@ export async function submitBatch(batchId: string, actor: RequestActor): Promise
   }
 
   const fingerprint = await computeStagedFingerprint(batchId);
-  assertDryRunCurrent(batch, fingerprint);
+  await assertDryRunCurrent(batch, fingerprint);
   const duplicate = await findActiveDuplicate(fingerprint, batchId);
   if (duplicate) {
     throw issue('CONFLICT', `An identical file set is already active in batch "${duplicate.batchNumber}".`, {
@@ -607,7 +610,7 @@ export async function executeBatch(batchId: string, actor: RequestActor, input: 
       code: 'IMPORT_FINGERPRINT_MISMATCH',
     });
   }
-  assertDryRunCurrent(batch, batch.stagedFingerprint as string);
+  await assertDryRunCurrent(batch, batch.stagedFingerprint as string);
 
   const priorAttempts = await prisma.backgroundJob.count({ where: { idempotencyKey: { startsWith: `execute:${batchId}:` } } });
   const idempotencyKey = `execute:${batchId}:${batch.stagedFingerprint}:${priorAttempts + 1}`;
@@ -653,4 +656,37 @@ export async function cancelBatch(batchId: string, actor: RequestActor) {
     return row;
   });
   return { batch: updated };
+}
+
+export const ROLLING_BACK_LABEL = 'ROLLING_BACK';
+
+/**
+ * Queues IMPORT_ROLLBACK_BATCH. ROLLING_BACK is a stageLabel (not a lifecycle status): the label is
+ * claimed with one conditional UPDATE, so two concurrent requests cannot both queue a rollback; the
+ * loser gets 409 ROLLBACK_IN_PROGRESS. The worker's row lock plus assertTransition is the second guard.
+ */
+export async function startRollback(batchId: string, actor: RequestActor): Promise<{ jobId: string }> {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  const batch = await prisma.importBatch.findUnique({ where: { id: batchId } });
+  if (!batch || batch.lifecycleStatus === null) throw issue('NOT_FOUND', 'Import Center batch not found.');
+  assertTransition(batch.lifecycleStatus as never, 'ROLLED_BACK');
+  const claimed = await prisma.$executeRaw`UPDATE "ImportBatch" SET "stageLabel" = ${ROLLING_BACK_LABEL}
+    WHERE id = ${batchId} AND "lifecycleStatus" IN ('COMPLETED', 'FAILED') AND "stageLabel" IS DISTINCT FROM ${ROLLING_BACK_LABEL}`;
+  if (claimed === 0) {
+    throw issue('CONFLICT', 'A rollback of this batch is already in progress.', { code: 'ROLLBACK_IN_PROGRESS' });
+  }
+  try {
+    const job = await enqueueJob({
+      type: 'IMPORT_ROLLBACK_BATCH',
+      payload: { batchId, actorId: actor.id || null, actorName: actor.name || null, actorEmail: actor.email || null },
+      idempotencyKey: `rollback:${batchId}:${Date.now()}:${crypto.randomBytes(3).toString('hex')}`,
+      maxAttempts: 1,
+    });
+    await prisma.importBatch.update({ where: { id: batchId }, data: { queuedJobId: job.id } });
+    return { jobId: job.id };
+  } catch (err) {
+    await prisma.$executeRaw`UPDATE "ImportBatch" SET "stageLabel" = NULL WHERE id = ${batchId} AND "stageLabel" = ${ROLLING_BACK_LABEL}`;
+    throw err;
+  }
 }
