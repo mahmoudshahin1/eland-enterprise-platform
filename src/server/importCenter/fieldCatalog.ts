@@ -218,7 +218,11 @@ export const FIELD_CATALOG: Record<ImportDataType, DataTypeCatalog> = {
       field({ key: 'property', label: 'Property', valueType: 'text', requiredFor: [], aliases: ['Property'] }),
       field({ key: 'extraInfo', label: 'Extra Info', valueType: 'text', requiredFor: [], aliases: ['Extra Info'] }),
       field({
-        key: 'materialStatus',
+        // Keyed as 'status' (not 'materialStatus'): D5's mapRecordStatus() looks for a generic
+        // 'status' field, and this is semantically the same concept as c2_cable's Status column
+        // (real C2 values are the same vocabulary: 'Valid', 'Defined', ...) feeding the same
+        // DrumMaster.status column c2_cable.status feeds on CableMaster.
+        key: 'status',
         label: 'Material Status',
         valueType: 'text',
         requiredFor: [],
