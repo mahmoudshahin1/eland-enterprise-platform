@@ -332,7 +332,17 @@ describe('Import Center Task 6: staging job (file 2 — DBOM, DBOM Items, Routin
     assert.ok(relationCounts.MATERIAL_ROUTING.total > 0);
 
     const prisma = getPrisma()!;
-    const sourceMaterialCount = await prisma.sourceMaterial.count({ where: { firstSeenBatchId: batchId } });
-    assert.ok(sourceMaterialCount > 0);
+    // SourceMaterial is a global identity (unique materialNumber, D8): firstSeenBatchId belongs to
+    // whichever batch saw a material first, possibly an earlier one. So assert coverage instead:
+    // every material this batch references has exactly one identity row.
+    const materialRows = await prisma.importRelation.findMany({
+      where: { batchId, relationType: { in: ['MATERIAL_DBOM', 'MATERIAL_ROUTING'] } },
+      select: { fromKey: true },
+      distinct: ['fromKey'],
+    });
+    const materials = materialRows.map((r) => r.fromKey);
+    assert.ok(materials.length > 0);
+    const identityCount = await prisma.sourceMaterial.count({ where: { materialNumber: { in: materials } } });
+    assert.equal(identityCount, materials.length);
   });
 });

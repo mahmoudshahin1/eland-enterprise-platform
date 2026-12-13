@@ -778,6 +778,7 @@ model ValidationIssue {
 
   @@index([batchId, severity])
   @@index([sheetId, rowNumber])
+  @@index([rowId])
 }
 
 model ImportRelation {
@@ -795,6 +796,7 @@ model ImportRelation {
   resolvedEntityId String?
 
   @@index([batchId, relationType])
+  @@index([sourceRowId])
   @@index([fromType, fromKey])
   @@index([toType, toKey])
 }
