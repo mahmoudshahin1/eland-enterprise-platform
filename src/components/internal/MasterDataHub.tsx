@@ -33,6 +33,8 @@ import {
   resolveMasterListPreferringPostgres,
 } from '../../services/masterDataApiService';
 import { MasterDataImport } from './MasterDataImport';
+import { ImportCenterPage } from './importCenter/ImportCenterPage';
+import { Tabs } from '../ui';
 import { TechnicalOfficeExcelPreImport } from '../cable-configurator/v2/components/TechnicalOfficeExcelPreImport';
 import { TechnicalOfficeMasterParams } from '../cable-configurator/v2/components/TechnicalOfficeMasterParams';
 import { isTechnicalOfficeTabHidden } from '../../domain/technicalOfficeHiddenModules';
@@ -117,6 +119,7 @@ export const MasterDataHub: React.FC = () => {
     return wanted && (known as string[]).includes(wanted) ? (wanted as HubTab) : 'quality';
   });
   const [q, setQ] = useState('');
+  const [importView, setImportView] = useState<'wizard' | 'legacy'>('wizard');
   const [cables, setCables] = useState<MasterCableCatalogItem[]>([]);
   const [boms, setBoms] = useState<CableBomRawMaterial[]>([]);
   const [drums, setDrums] = useState<DrumMasterRecord[]>([]);
@@ -262,17 +265,31 @@ export const MasterDataHub: React.FC = () => {
 
       {tab === 'import' && (
         <div className="space-y-5">
-          <MasterDataImport />
-          {/* Moved from Technical Office in rc6: bulk Excel pre-import (Method B) of engineering cable rows. */}
-          <section className="eq-card p-0" aria-label="Bulk Excel pre-import">
-            <header className="border-b border-[#ccdcec] px-4 py-3">
-              <h2 className="eq-h2">Bulk Excel pre-import (Method B)</h2>
-              <p className="text-[13px] text-[#3373b5]">Validate engineering cable rows from Excel before they are mapped and approved.</p>
-            </header>
-            <div className="p-4">
-              <TechnicalOfficeExcelPreImport />
-            </div>
-          </section>
+          <Tabs
+            items={[
+              { id: 'wizard', label: 'Import Wizard' },
+              { id: 'legacy', label: 'Legacy templates' },
+            ]}
+            activeId={importView}
+            onChange={(id) => setImportView(id as 'wizard' | 'legacy')}
+          />
+          {importView === 'wizard' ? (
+            <ImportCenterPage />
+          ) : (
+            <>
+              <MasterDataImport />
+              {/* Moved from Technical Office in rc6: bulk Excel pre-import (Method B) of engineering cable rows. */}
+              <section className="eq-card p-0" aria-label="Bulk Excel pre-import">
+                <header className="border-b border-[#ccdcec] px-4 py-3">
+                  <h2 className="eq-h2">Bulk Excel pre-import (Method B)</h2>
+                  <p className="text-[13px] text-[#3373b5]">Validate engineering cable rows from Excel before they are mapped and approved.</p>
+                </header>
+                <div className="p-4">
+                  <TechnicalOfficeExcelPreImport />
+                </div>
+              </section>
+            </>
+          )}
         </div>
       )}
       {tab === 'params' && !paramsHidden && <TechnicalOfficeMasterParams />}
