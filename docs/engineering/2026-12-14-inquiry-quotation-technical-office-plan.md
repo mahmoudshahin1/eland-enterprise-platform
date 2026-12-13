@@ -248,6 +248,7 @@ Phase 1 (independent, parallelizable):
   T9                — Customer PO wrong-field fix
   T11               — Submit routing robustness
   T5                — button-label clarity (trivial, anytime)
+  T20, T21          — Cable Lines grid bugs (§15, reported directly from the running app; trivial, do first)
 
 Phase 2 (depends on Phase 1 understanding, still independent of each other):
   T3, T4            — revision auto-trigger + snapshot refresh (needs T1 landed first: revision logic must not
@@ -283,8 +284,50 @@ All schema changes in this plan (`InquiryLineCableMatch`, `DesignBom.sourceInqui
 
 ## 14. Task categorization
 
-**Ready for implementation (no further approval needed):** T1–T19, all of them. Both genuine business questions this plan surfaced (D-A, D-B) were put to the user and answered before publishing this document.
+**Ready for implementation (no further approval needed):** T1–T21, all of them. Both genuine business questions this plan surfaced (D-A, D-B) were put to the user and answered before publishing this document.
 
 **Requires architectural decision:** none outstanding — all architectural calls above (data model for matching, revision trigger scope, PO sync model, assignment unification approach) are made and documented in-line; Antigravity should follow them as written, and flag back (not silently diverge) if an implementation detail makes a documented choice infeasible.
 
 **Requires business approval:** none outstanding for this batch of requirements.
+
+---
+
+## 15. Addendum — Cable Lines grid bugs (reported directly by the user from the running app, with screenshots)
+
+Confirmed in code, `src/components/inquiry-quotation/CommercialInquiryDetail.tsx` (the "Cables & Requirements" tab of the Inquiry screen):
+
+### 15.1 Checkbox bulk-delete is broken (two non-working delete buttons)
+
+Two separate delete buttons exist for the same multi-select checkbox state (`selectedLineIds`, a `Set`):
+- The header toolbar's **"Delete (N)"** button (`CommercialInquiryDetail.tsx:2755-2764`).
+- The blue selection-context bar's **"Delete Selected"** button (`CommercialInquiryDetail.tsx:2913-2926`), shown alongside Edit Line / Cutting & Drums / Duplicate / Request TO for the current selection.
+
+Both call the exact same handler, `() => void deleteLine()` with **no argument**. `deleteLine` (`:1557-1568`) is:
+```ts
+const deleteLine = async (lineId?: string) => {
+  const id = lineId || selectedLineId;   // <-- bug: falls back to the SINGULAR selectedLineId,
+  if (!jwtToken || !inquiry || !id) return;   //     never reads the selectedLineIds Set the checkboxes fill
+  ...
+};
+```
+`selectedLineId` (singular) is a *different* piece of state — the last row clicked/radio-selected — not the checkbox multi-select `Set`. So checking one or more row checkboxes and clicking either delete button silently does nothing (the `if (!id) return` guard swallows it) unless `selectedLineId` happens to coincidentally be set from an unrelated click. This matches exactly what the user reported: checking cables and clicking either delete button has no effect. There is also no bulk-delete API — only `deleteCommercialInquiryLine(token, inquiryId, lineId)` (`src/services/commercialInquiryApiService.ts:532`), one line at a time.
+
+**Fix (T20):**
+- Change `deleteLine` (or add a sibling `deleteSelectedLines`) to iterate `selectedLineIds` and call `deleteCommercialInquiryLine` once per id (sequentially, awaiting each — this is a low-volume, interactive action, not a bulk-import path, so a simple loop is correct and simplest), then a single `load()` + `setSelectedLineIds(new Set())` + one summary notify ("3 lines deleted.") at the end, not one per line. Add a confirmation dialog before deleting more than one line (none exists today — add a minimal "Delete N cable lines? This cannot be undone." confirm, consistent with the irreversible-delete pattern used elsewhere in the app).
+- **Remove the duplicate button** per the user's explicit instruction ("we want to keep one and remove the other"): **keep** the selection-context bar's **"Delete Selected"** (`:2913-2926`) — it already lives alongside every other bulk action for the current selection (Edit Line, Cutting & Drums, Duplicate, Request TO), which is the more coherent place for it. **Remove** the header toolbar's standalone **"Delete (N)"** button (`:2755-2764`) entirely.
+- Add a test (component or integration, following the repo's existing pattern for this component's tests) asserting: selecting 2 checkboxes and clicking "Delete Selected" removes exactly those 2 lines via 2 API calls, clears the selection, and the removed header "Delete (N)" button is no longer rendered anywhere in this tab.
+
+### 15.2 Remove two non-functional/misleading buttons: "Add from Template" and "Import from Excel"
+
+Both are customer-only (`isCustomer && isEditable`) buttons in the same toolbar (`CommercialInquiryDetail.tsx:2675-2701`):
+- **"Add from Template"** (`:2677-2683`) — its `onClick` is `() => void addLine()`, the **exact same handler** as the adjacent "Add Cable Line" button (`:2666`). It does not open any template picker; the label is misleading (it just adds a blank line, identically).
+- **"Import from Excel"** (`:2684-2699`) — its `onClick` opens a native file picker but the `input.onchange` handler only calls `notify('Excel import is ready. Select lines from template or file.')` (`:2690-2692`) — it never reads, parses, or uploads the selected file. It is a dead stub.
+
+**Fix (T21):** remove both buttons from this toolbar entirely, per the user's explicit instruction. This does not remove any real capability (neither button does anything beyond what "Add Cable Line" already does, or does nothing at all) and reduces confusion. Note for Antigravity: this is unrelated to, and does not replace, the genuinely new "single upload from ticket" capability specified in §5–7 Option 3 (T18) — that is a Technical-Office-side capability for building/matching a *missing/custom* cable from an inquiry line, not a customer-side bulk line-import affordance; do not conflate the two or treat T21's removal as satisfying T18.
+
+### Tasks (added)
+
+- **T20 (Ready).** Fix bulk delete to operate on `selectedLineIds` (not the stale singular `selectedLineId`); add a confirm dialog for multi-line delete; remove the redundant header "Delete (N)" button, keep "Delete Selected" in the selection-context bar. Add the test described above.
+- **T21 (Ready).** Remove the "Add from Template" and "Import from Excel" buttons from the Cables & Requirements toolbar (`CommercialInquiryDetail.tsx:2675-2701`). No backend change. Update/remove any existing test that asserts these buttons render.
+
+Both are independent, Phase-1-equivalent (no dependency on T1–T19), and may be implemented in the very first batch.
