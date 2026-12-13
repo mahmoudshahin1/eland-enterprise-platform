@@ -1,7 +1,9 @@
-// Task 9 realistic dry run on DEV: stages the real Drums / Put-up to Drums / Drums Used per Cable
-// sheets (file 1) and DBOM / DBOM Items / Routings (file 2) in a fresh batch via the worker job,
-// dry-runs, approves as a second user, executes via the worker, reports counts and timings, then
-// rolls back and verifies the promotion tables return to their prior counts.
+// Task 9 realistic run (dress rehearsal) on DEV: stages the real Cables / Drums / Put-up to Drums /
+// Drums Used per Cable sheets (file 1), DBOM / DBOM Items / Routings (file 2) and the MBOM (file 3,
+// streamed by the server-side reader) in a fresh batch via the worker job, dry-runs, submits,
+// approves as a second user, executes via the worker, reports counts and timings, then rolls back
+// through the IMPORT_ROLLBACK_BATCH worker job and verifies the promotion tables return to their
+// prior counts and the masters' content hash is unchanged. Source files are only ever copied.
 //
 // Writes only when current_database() = energya_dev. Run: npx tsx scripts/c2/realisticPromotionRun.ts
 
@@ -12,8 +14,8 @@ import { getPrisma, disconnectPrisma } from '../../src/server/db';
 import { inspectUpload, persistSourceFile } from '../../src/server/importCenter/fileIntake';
 import { discoverWorkbook } from '../../src/server/importCenter/discovery';
 import { proposeMapping } from '../../src/server/importCenter/columnMatcher';
-import { createBatch, submitBatch, approveBatch, executeBatch, startDryRun } from '../../src/server/importCenter/batchService';
-import { rollbackBatch } from '../../src/server/importCenter/rollback';
+import { createBatch, submitBatch, approveBatch, executeBatch, startDryRun, startRollback } from '../../src/server/importCenter/batchService';
+import { computeMasterContentHash } from '../../src/server/importCenter/promotion';
 import { enqueueJob } from '../../src/server/jobs/jobQueue';
 import { runOnce } from '../../src/server/jobs/jobRunner';
 import type { ImportDataType } from '../../src/server/importCenter/fieldCatalog';
@@ -21,6 +23,7 @@ import type { ImportDataType } from '../../src/server/importCenter/fieldCatalog'
 const FIXTURE_DIR = process.env.C2_FIXTURE_DIR || path.join(process.cwd(), 'data', 'c2-source');
 const FILES: { file: string; sheets: { name: string; dataType: ImportDataType }[] }[] = [
   { file: 'Energya_C2_Data_1_Cables_Drums.xlsx', sheets: [
+    { name: 'Cables', dataType: 'c2_cable' },
     { name: 'Drums', dataType: 'c2_drum' },
     { name: 'Put-up to Drums', dataType: 'c2_putup_drum' },
     { name: 'Drums Used per Cable', dataType: 'c2_drum_usage' },
@@ -30,7 +33,12 @@ const FILES: { file: string; sheets: { name: string; dataType: ImportDataType }[
     { name: 'DBOM Items', dataType: 'c2_dbom_item' },
     { name: 'Routings', dataType: 'c2_routing' },
   ] },
+  { file: 'Energya_C2_Data_3_MBOM.xlsx', sheets: [
+    { name: 'MBOM (Preferred Routing)', dataType: 'c2_mbom' },
+  ] },
 ];
+const stamp = () => new Date().toISOString().slice(11, 19);
+const log = (...a: unknown[]) => console.log(`[${stamp()}]`, ...a);
 const maker = { id: 'u-realrun-maker', name: 'Real run maker', email: 'realrun-maker@import.center' } as never;
 const checker = { id: 'u-realrun-checker', name: 'Real run checker', email: 'realrun-checker@import.center' } as never;
 
@@ -66,8 +74,11 @@ async function main() {
   if (db.db !== 'energya_dev') throw new Error(`ABORT: refusing to write to ${db.db}`);
 
   const before = await counts();
-  console.log('counts before', JSON.stringify(before));
-  const out: Record<string, unknown> = { database: db.db, before };
+  const hashBefore = await computeMasterContentHash();
+  log('counts before', JSON.stringify(before), 'master hash', hashBefore);
+  const out: Record<string, unknown> = { database: db.db, before, masterHashBefore: hashBefore };
+  const timings: Record<string, number> = {};
+  out.timings = timings;
 
   const resumeId = process.env.RESUME_BATCH_ID;
   let batchId: string;
@@ -84,7 +95,8 @@ async function main() {
     out.status = b.lifecycleStatus;
     out.afterExecute = await counts();
   } else {
-    ({ id: batchId, batchNumber } = await createBatch(maker, 'Task 9 realistic run'));
+    ({ id: batchId, batchNumber } = await createBatch(maker, 'Task 9 realistic run (dress rehearsal)'));
+    let tUpload = Date.now();
     for (const f of FILES) {
       const src = path.join(FIXTURE_DIR, f.file);
       const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ic-real-run-'));
@@ -116,39 +128,71 @@ async function main() {
         });
       }
     }
-    console.log('batch', batchNumber);
+    timings.uploadAndDiscoveryMs = Date.now() - tUpload;
+    log('batch', batchNumber, 'upload+discovery', timings.uploadAndDiscoveryMs, 'ms');
 
     const stageJob = await enqueueJob({ type: 'IMPORT_STAGE_SHEETS', payload: { batchId }, idempotencyKey: `realrun-stage:${batchId}` });
-    out.stagingMs = await runJob(stageJob.id);
-    console.log('staged in', out.stagingMs, 'ms');
+    timings.stagingMs = await runJob(stageJob.id);
+    const stagedBatch = await p.importBatch.findUnique({ where: { id: batchId } });
+    out.stageCountsBySheet = (stagedBatch?.countsJson as any)?.bySheet;
+    log('staged in', timings.stagingMs, 'ms', 'status', stagedBatch?.lifecycleStatus);
+    log('stage job progress/result', JSON.stringify((await p.backgroundJob.findUnique({ where: { id: stageJob.id } }))?.progressJson ?? null).slice(0, 600));
 
     const dryJob = await startDryRun(batchId, maker);
-    out.dryRunMs = await runJob(dryJob.jobId);
+    timings.dryRunMs = await runJob(dryJob.jobId);
     const staged = (await p.importBatch.findUnique({ where: { id: batchId } }))!;
     const dry = (staged.metricsJson as any).dryRun;
     out.stagedRows = staged.rowCount;
     out.dryRun = { entities: dry.entities, targets: dry.targets, totals: dry.totals, held: dry.held, datasets: dry.datasets };
-    console.log('dry run in', out.dryRunMs, 'ms; totals', JSON.stringify(dry.totals));
+    log('dry run in', timings.dryRunMs, 'ms; totals', JSON.stringify(dry.totals));
     out.afterDryRun = await counts();
 
+    let t1 = Date.now();
     await submitBatch(batchId, maker);
+    timings.submitMs = Date.now() - t1;
     const { batch } = await approveBatch(batchId, checker);
     const exec = await executeBatch(batchId, checker, { approvedBatchNumber: batch.batchNumber, workbookSha256: batch.stagedFingerprint! });
-    out.executeMs = await runJob(exec.jobId);
+    timings.executeMs = await runJob(exec.jobId);
     const done = (await p.importBatch.findUnique({ where: { id: batchId } }))!;
     const result = (done.metricsJson as any).promotionResult;
     out.status = done.lifecycleStatus;
     out.execute = { totals: result.totals, held: result.held, entities: result.entities, targets: result.targets, datasets: result.datasets, durationMs: result.durationMs };
     out.afterExecute = await counts();
-    console.log('executed in', out.executeMs, 'ms; status', done.lifecycleStatus, JSON.stringify(result.totals));
+    log('executed in', timings.executeMs, 'ms; status', done.lifecycleStatus, JSON.stringify(result.totals));
 
 
   }
 
+  // Evidence queries while the batch is still promoted.
+  if (!resumeId) {
+    const attrs = await p.$queryRaw<{ t: string; d: boolean | null; n: bigint }[]>`
+      SELECT "entityType" t, ("attributesJson"->>'hasDifferences')::boolean d, count(*) n
+      FROM "MasterSourceAttribute" WHERE "importBatchId" = ${batchId} GROUP BY 1, 2 ORDER BY 1, 2`;
+    out.masterSourceAttributes = attrs.map((x) => ({ entityType: x.t, hasDifferences: x.d, rows: Number(x.n) }));
+    const heldRows = await p.$queryRaw<{ o: string | null; r: string | null; n: bigint }[]>`
+      SELECT "promotionOutcome" o, "promotionReason" r, count(*) n FROM "ImportSourceRow" WHERE "batchId" = ${batchId} GROUP BY 1,2 ORDER BY 3 DESC`;
+    out.rowOutcomesAfterExecute = heldRows.map((x) => ({ outcome: x.o, reason: x.r, rows: Number(x.n) }));
+    out.masterHashAfterExecute = await computeMasterContentHash();
+    // dry run vs execute, per entity
+    const d = out.dryRun as any; const e = out.execute as any;
+    const mismatches: string[] = [];
+    for (const k of new Set([...Object.keys(d.entities), ...Object.keys(e.entities)])) {
+      if (JSON.stringify(d.entities[k]) !== JSON.stringify(e.entities[k])) mismatches.push(k);
+    }
+    for (const k of new Set([...Object.keys(d.targets), ...Object.keys(e.targets)])) {
+      if (JSON.stringify(d.targets[k]) !== JSON.stringify(e.targets[k])) mismatches.push(`target:${k}`);
+    }
+    out.dryRunVsExecuteMismatches = mismatches;
+    log('dry-run vs execute mismatches:', mismatches.length ? mismatches.join(',') : 'NONE');
+  }
+
   const t0 = Date.now();
-  const rb = await rollbackBatch(batchId, checker);
-  out.rollbackMs = Date.now() - t0;
-  out.rollback = rb;
+  const rbJob = await startRollback(batchId, checker);
+  await runJob(rbJob.jobId);
+  timings.rollbackMs = Date.now() - t0;
+  out.rollback = (await p.importBatch.findUnique({ where: { id: batchId }, select: { rollbackSummary: true } }))?.rollbackSummary;
+  out.masterHashAfter = await computeMasterContentHash();
+  out.masterHashUnchanged = out.masterHashAfter === hashBefore;
   out.afterRollback = await counts();
   out.finalStatus = (await p.importBatch.findUnique({ where: { id: batchId }, select: { lifecycleStatus: true } }))?.lifecycleStatus;
   const heldByOutcome = await p.$queryRaw<{ o: string | null; r: string | null; n: bigint }[]>`
@@ -156,7 +200,9 @@ async function main() {
   out.rowOutcomesAfterRollback = heldByOutcome.map((x) => ({ outcome: x.o, reason: x.r, rows: Number(x.n) }));
   out.batchNumber = batchNumber;
   out.batchId = batchId;
-  console.log('rollback in', out.rollbackMs, 'ms; after', JSON.stringify(out.afterRollback));
+  log('rollback in', timings.rollbackMs, 'ms; after', JSON.stringify(out.afterRollback));
+  const cmp = (a: Record<string, number>, b: Record<string, number>) => Object.keys(a).filter((k) => a[k] !== b[k]);
+  out.countsDiffAfterRollbackVsBefore = cmp(before as never, out.afterRollback as never);
   const file = path.join(process.env.REAL_RUN_OUT || os.tmpdir(), 'task9-realistic-run.json');
   await fs.writeFile(file, JSON.stringify(out, (_k, v) => (typeof v === 'bigint' ? Number(v) : v), 2));
   console.log('written', file);
