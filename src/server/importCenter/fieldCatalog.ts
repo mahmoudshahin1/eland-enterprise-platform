@@ -287,8 +287,11 @@ export const FIELD_CATALOG: Record<ImportDataType, DataTypeCatalog> = {
   },
 
   c2_drum_usage: {
-    label: 'Drums Used per Cable',
-    target: 'CableDrumUsage',
+    // The data type id stays `c2_drum_usage` (saved profiles and sheet rows reference it). The
+    // sheet is keyed by SAP material number -- a cable or a semi-finished material -- so the label
+    // and target say "material", not "cable" (R-4). The source sheet's own name is unchanged.
+    label: 'Material drum usage (Drums Used per Cable)',
+    target: 'MaterialDrumUsage',
     primaryKey: ['materialNumber', 'drumCode'],
     fields: [
       field({

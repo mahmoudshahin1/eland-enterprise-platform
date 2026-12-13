@@ -855,7 +855,7 @@ model PutUpDrum {
   @@index([drumCode])
 }
 
-model CableDrumUsage {
+model MaterialDrumUsage {
   id             String    @id @default(cuid())
   importBatchId  String
   sourceRowId    BigInt?

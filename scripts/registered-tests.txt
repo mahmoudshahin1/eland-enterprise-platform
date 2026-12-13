@@ -328,3 +328,4 @@ src/domain/rc8Domain.test.ts
 src/components/costing/costsheet/costWarnings.rc8.test.ts
 src/server/importCenter/relations.provenance.test.ts
 src/server/importCenter/masterSnapshot.test.ts
+src/server/importCenter/materialDrumUsage.schema.test.ts
