@@ -229,14 +229,17 @@ export async function markDuplicates(batchId: string, sheetId: string): Promise<
   const prisma = getPrisma();
   if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
 
+  // ROW_NUMBER() instead of `id NOT IN (SELECT MIN(id) ... GROUP BY)`: the NOT IN form falls back to a
+  // nested-loop subplan once the group list outgrows work_mem (3+ minutes for the 425k-row MBOM).
+  // Same rows: every row that is not the lowest id of its primaryKey within the sheet.
   const duplicateRows = await prisma.$queryRaw<{ id: bigint; rowNumber: number; primaryKey: string }[]>`
-    SELECT id, "rowNumber", "primaryKey" FROM "ImportSourceRow"
-    WHERE "sheetId" = ${sheetId} AND "primaryKey" IS NOT NULL AND status != 'DUPLICATE'
-    AND id NOT IN (
-      SELECT MIN(id) FROM "ImportSourceRow"
+    SELECT t.id, t."rowNumber", t."primaryKey" FROM (
+      SELECT id, "rowNumber", "primaryKey", status,
+             ROW_NUMBER() OVER (PARTITION BY "primaryKey" ORDER BY id) AS rn
+      FROM "ImportSourceRow"
       WHERE "sheetId" = ${sheetId} AND "primaryKey" IS NOT NULL
-      GROUP BY "primaryKey"
-    )
+    ) t
+    WHERE t.rn > 1 AND t.status != 'DUPLICATE'
   `;
   if (duplicateRows.length === 0) return 0;
 
