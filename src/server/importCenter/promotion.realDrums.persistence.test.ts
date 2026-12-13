@@ -98,6 +98,12 @@ describe('Import Center Task 9: real Drums slice', () => {
     assert.equal(await prisma.masterSourceAttribute.count({ where: { importBatchId: batchId, entityType: 'DrumMaster' } }), expectedMatched);
     assert.deepEqual(await prisma.drumMaster.findMany({ where: { sourceBatch: TAG }, select: { drumCode: true, updatedAt: true, flange: true }, orderBy: { drumCode: 'asc' } }), before);
     assert.equal(await prisma.drumMaster.count(), masterCount);
+    // The dry run's per-kind difference tally equals what the executed import recorded per row (UI master-difference summary).
+    const diffAttrs = await prisma.masterSourceAttribute.findMany({ where: { importBatchId: batchId, entityType: 'DrumMaster' }, select: { attributesJson: true } });
+    const tally: Record<string, number> = {};
+    for (const a of diffAttrs) for (const d of ((a.attributesJson as any).differences ?? []) as { kind: string }[]) tally[d.kind] = (tally[d.kind] ?? 0) + 1;
+    assert.ok(Object.keys(tally).length > 0, 'seeded masters differ from the source, so some differences exist');
+    assert.deepEqual(drumPlan.differences, tally);
     const attr = await prisma.masterSourceAttribute.findFirst({ where: { importBatchId: batchId } });
     assert.ok(Object.keys((attr!.attributesJson as any).raw).length >= 5, 'every raw source column is kept');
 

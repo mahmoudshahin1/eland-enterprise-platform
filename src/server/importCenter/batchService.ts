@@ -54,10 +54,21 @@ export async function listBatches(filter: { status?: string; page?: number; page
   const where = {
     lifecycleStatus: filter.status ? (filter.status as never) : { not: null },
   };
-  const [batches, total] = await Promise.all([
+  const [rows, total] = await Promise.all([
     prisma.importBatch.findMany({ where, orderBy: { importedDate: 'desc' }, skip: (page - 1) * pageSize, take: pageSize }),
     prisma.importBatch.count({ where }),
   ]);
+  // The list is a summary: drop the heavy JSON columns (dry-run entities, checkpoints, error blobs) and
+  // surface the master-snapshot database name (R-3: which DB the batch was staged against).
+  const batches = rows.map(({ metricsJson, errorsJson: _e, warningsJson: _w, failureJson, ...rest }) => {
+    const metrics = (metricsJson && typeof metricsJson === 'object' ? metricsJson : {}) as Record<string, any>;
+    return {
+      ...rest,
+      failureMessage: (failureJson as { message?: string } | null)?.message ?? null,
+      masterDatabase: (metrics.masterSnapshot?.databaseName as string | undefined) ?? null,
+      dryRunTotals: (metrics.dryRun?.totals as Record<string, number> | undefined) ?? null,
+    };
+  });
   return { batches, total };
 }
 
@@ -81,6 +92,25 @@ function assertMutableBatch(batch: { lifecycleStatus: string | null }) {
   }
 }
 
+export interface DuplicateFileMatch {
+  batchId: string;
+  batchNumber: string;
+  lifecycleStatus: string | null;
+  fileName: string;
+}
+
+/** Other Import Center batches that already hold a file with this exact sha256 (duplicate-fingerprint warning). */
+export async function findDuplicateFiles(sha256: string, excludeBatchId: string): Promise<DuplicateFileMatch[]> {
+  const prisma = getPrisma()!;
+  const found = await prisma.importSourceFile.findMany({
+    where: { sha256, batchId: { not: excludeBatchId }, batch: { lifecycleStatus: { not: null } } },
+    select: { fileName: true, batch: { select: { id: true, batchNumber: true, lifecycleStatus: true } } },
+    orderBy: { createdAt: 'desc' },
+    take: 10,
+  });
+  return found.map((f) => ({ batchId: f.batch.id, batchNumber: f.batch.batchNumber, lifecycleStatus: f.batch.lifecycleStatus, fileName: f.fileName }));
+}
+
 /** Streams an uploaded file's body straight to disk, inspects it, and attaches it to the batch.
  * Rejects (409 FILE_ALREADY_IN_BATCH) a file whose sha256 is already attached to this batch. */
 export async function uploadFileToBatch(
@@ -88,7 +118,7 @@ export async function uploadFileToBatch(
   actor: RequestActor,
   body: Readable,
   fileName: string
-): Promise<{ file: { id: string; fileName: string; sha256: string }; discovery: SheetDiscovery[] }> {
+): Promise<{ file: { id: string; fileName: string; sha256: string; sizeBytes: number }; discovery: SheetDiscovery[]; duplicates: DuplicateFileMatch[] }> {
   const prisma = getPrisma();
   if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
   const batch = await prisma.importBatch.findUnique({ where: { id: batchId } });
@@ -147,7 +177,8 @@ export async function uploadFileToBatch(
       await prisma.importBatch.update({ where: { id: batchId }, data: { sourceFile: fileName } });
     }
 
-    return { file: { id: fileRow.id, fileName, sha256: inspected.sha256 }, discovery: discovery.sheets };
+    const duplicates = await findDuplicateFiles(inspected.sha256, batchId);
+    return { file: { id: fileRow.id, fileName, sha256: inspected.sha256, sizeBytes: inspected.sizeBytes }, discovery: discovery.sheets, duplicates };
   } finally {
     await fs.rm(tempPath, { force: true });
   }
@@ -245,6 +276,13 @@ export async function putMapping(batchId: string, sheetId: string, actor: Reques
   const seenTargets = new Map<string, string>();
   for (const col of columns) {
     if (col.targetField !== null) {
+      // D1: a Material No. column is never itemCode/customerCode; those need an explicit admin-supplied source.
+      const header = sheetColumns.find((c) => c.key === col.sourceColumnKey)?.header ?? '';
+      if ((col.targetField === 'itemCode' || col.targetField === 'customerCode') && isMaterialNumberHeader(header)) {
+        throw issue('VALIDATION_FAILED', `"${header}" is a Material No. column and cannot be mapped to "${col.targetField}" (decision D1).`, {
+          code: 'MAPPING_INVALID',
+        });
+      }
       if (!catalog.fields.some((f) => f.key === col.targetField)) {
         throw issue('VALIDATION_FAILED', `Unknown target field "${col.targetField}" for ${dataType}.`, { code: 'MAPPING_INVALID' });
       }
@@ -689,4 +727,142 @@ export async function startRollback(batchId: string, actor: RequestActor): Promi
     await prisma.$executeRaw`UPDATE "ImportBatch" SET "stageLabel" = NULL WHERE id = ${batchId} AND "stageLabel" = ${ROLLING_BACK_LABEL}`;
     throw err;
   }
+}
+
+
+// --- Import wizard read endpoints (Task 11) ------------------------------------------------------
+
+export function getCatalog() {
+  return {
+    dataTypes: IMPORT_DATA_TYPES.map((key) => ({ key, label: FIELD_CATALOG[key].label, target: FIELD_CATALOG[key].target })),
+  };
+}
+
+/** Normalised header text, used to spot a "Material No." style column independent of its target mapping. */
+export function isMaterialNumberHeader(header: string): boolean {
+  return /^(material\s*(no|number|nr)\.?|mat\.?\s*(no|number)\.?|materialno)$/i.test(header.trim().replace(/\s+/g, ' '));
+}
+
+/**
+ * Everything the Mapping step shows for one sheet: columns with sample values, the matcher's
+ * proposals, the stored decisions, the unresolved summary and the target field catalog. D1: a
+ * Material No. column is flagged `materialNumberColumn`, and the catalog marks itemCode/customerCode
+ * as never auto-mapped from it.
+ */
+export async function getMappingView(batchId: string, sheetId: string) {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  const sheet = await prisma.importSourceSheet.findUnique({ where: { id: sheetId } });
+  if (!sheet || sheet.batchId !== batchId) throw issue('NOT_FOUND', 'Import Center sheet not found.');
+  const dataType = sheet.selectedDataType as ImportDataType | null;
+  const columns = sheet.columnsJson as unknown as ColumnProfile[];
+  const proposals = dataType && FIELD_CATALOG[dataType] ? proposeMapping(dataType, columns) : [];
+  const decisions = await prisma.sourceColumnMapping.findMany({ where: { sheetId } });
+  const unresolved = await computeUnresolvedMapping(batchId, sheetId);
+  const fields =
+    dataType && FIELD_CATALOG[dataType]
+      ? FIELD_CATALOG[dataType].fields.map((f) => ({
+          key: f.key,
+          label: f.label,
+          required: f.requiredFor.includes('stage') || Boolean(f.primaryKeyPart),
+          requiredFor: f.requiredFor,
+          valueType: f.valueType,
+        }))
+      : [];
+  return {
+    sheet: { id: sheet.id, sheetName: sheet.sheetName, selectedDataType: dataType, headerRowNumber: sheet.headerRowNumber },
+    columns: columns.map((c) => ({ ...c, materialNumberColumn: isMaterialNumberHeader(c.header) })),
+    proposals,
+    decisions: decisions.map((d) => ({
+      sourceColumnKey: d.sourceColumnKey,
+      targetField: d.targetField,
+      status: d.status,
+      confidence: d.confidence,
+      ambiguous: d.ambiguous,
+    })),
+    unresolved,
+    fields,
+  };
+}
+
+export interface IssueFilter {
+  sheetId?: string;
+  severity?: string;
+  code?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+/** Server-paged validation issues plus filter facets and per-status row counts for the Validate step. */
+export async function getIssues(batchId: string, filter: IssueFilter) {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  const page = Math.max(1, Math.floor(filter.page ?? 1) || 1);
+  const pageSize = Math.min(200, Math.max(1, Math.floor(filter.pageSize ?? 50) || 50));
+  const where = {
+    batchId,
+    ...(filter.sheetId ? { sheetId: filter.sheetId } : {}),
+    ...(filter.severity ? { severity: filter.severity } : {}),
+    ...(filter.code ? { code: filter.code } : {}),
+  };
+  const facetWhere = { batchId, ...(filter.sheetId ? { sheetId: filter.sheetId } : {}) };
+  const [rows, total, bySeverity, byCode, rowStatus] = await Promise.all([
+    prisma.validationIssue.findMany({
+      where,
+      orderBy: { id: 'asc' },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      include: { sheet: { select: { sheetName: true } } },
+    }),
+    prisma.validationIssue.count({ where }),
+    prisma.validationIssue.groupBy({ by: ['severity'], where: facetWhere, _count: { _all: true } }),
+    prisma.validationIssue.groupBy({ by: ['code'], where: facetWhere, _count: { _all: true }, orderBy: { _count: { code: 'desc' } }, take: 50 }),
+    prisma.importSourceRow.groupBy({ by: ['sheetId', 'status'], where: { batchId }, _count: { _all: true } }),
+  ]);
+  const rowStatusCounts: Record<string, number> = {};
+  const rowStatusBySheet: Record<string, Record<string, number>> = {};
+  for (const r of rowStatus) {
+    rowStatusCounts[r.status] = (rowStatusCounts[r.status] ?? 0) + r._count._all;
+    (rowStatusBySheet[r.sheetId] ??= {})[r.status] = r._count._all;
+  }
+  return {
+    issues: rows.map((i) => ({
+      id: i.id.toString(),
+      sheetId: i.sheetId,
+      sheetName: i.sheet.sheetName,
+      rowNumber: i.rowNumber,
+      severity: i.severity,
+      code: i.code,
+      field: i.field,
+      sourceColumn: i.sourceColumn,
+      value: i.value,
+      message: i.message,
+    })),
+    total,
+    page,
+    pageSize,
+    bySeverity: Object.fromEntries(bySeverity.map((g) => [g.severity, g._count._all])),
+    byCode: byCode.map((g) => ({ code: g.code, count: g._count._all })),
+    rowStatusCounts,
+    rowStatusBySheet,
+  };
+}
+
+/** Status of one Import Center job (validate/dry-run/execute/rollback) that belongs to this batch. */
+export async function getBatchJob(batchId: string, jobId: string) {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  const job = await prisma.backgroundJob.findUnique({ where: { id: jobId } });
+  const payloadBatch = job && job.payload && typeof job.payload === 'object' ? (job.payload as { batchId?: string }).batchId : undefined;
+  if (!job || !job.type.startsWith('IMPORT_') || payloadBatch !== batchId) throw issue('NOT_FOUND', 'Import job not found for this batch.');
+  return {
+    id: job.id,
+    type: job.type,
+    status: job.status,
+    attempts: job.attempts,
+    maxAttempts: job.maxAttempts,
+    lastError: job.lastError,
+    progressJson: job.progressJson,
+    createdAt: job.createdAt,
+  };
 }

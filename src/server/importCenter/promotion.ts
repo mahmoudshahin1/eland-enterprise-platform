@@ -74,6 +74,8 @@ export interface EntityCounts {
   toUpdate: number;
   unchanged: number;
   held: Record<string, number>;
+  /** Field-level differences against the masters, by DifferenceKind (cable/drum rows only; absent when none). */
+  differences?: Partial<Record<DifferenceKind, number>>;
 }
 export interface PlanResult {
   entities: Record<string, EntityCounts>;
@@ -192,6 +194,8 @@ interface PlannedRow {
   row: SourceRowLite;
   reason: string | null;
   writes: PlannedWrite[];
+  /** Field differences against the master record (cable/drum rows), tallied into EntityCounts.differences. */
+  diffs?: FieldDifference[];
 }
 
 interface GroupState {
@@ -553,7 +557,7 @@ function planCable(env: PlanEnv, row: SourceRowLite): PlannedRow {
       data: { importBatchId: env.batchId, sourceRowId: row.id, cableMaterialNumber: materialNumber, putUpCode: putUp },
     });
   }
-  return { row, reason: null, writes };
+  return { row, reason: null, writes, diffs };
 }
 
 function planDrum(env: PlanEnv, row: SourceRowLite): PlannedRow {
@@ -567,6 +571,7 @@ function planDrum(env: PlanEnv, row: SourceRowLite): PlannedRow {
   return {
     row,
     reason: null,
+    diffs,
     writes: [
       {
         table: 'attr',
@@ -955,6 +960,12 @@ async function processChunk(
   const seenNew = new Set<string>();
   for (const p of planned) {
     entity.rows += 1;
+    if (p.diffs && !p.reason) {
+      for (const d of p.diffs) {
+        entity.differences ??= {};
+        entity.differences[d.kind] = (entity.differences[d.kind] ?? 0) + 1;
+      }
+    }
     let outcome: string;
     let reason = '';
     if (p.reason) {

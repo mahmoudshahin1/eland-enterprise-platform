@@ -12,6 +12,10 @@ import {
   createBatch,
   executeBatch,
   getBatchDetail,
+  getBatchJob,
+  getCatalog,
+  getIssues,
+  getMappingView,
   getMapping,
   getPreview,
   getRelationsSummary,
@@ -98,6 +102,16 @@ importCenterRouter.get('/capabilities', async (req, res) => {
   }
 });
 
+importCenterRouter.get('/catalog', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requireImportView(actor);
+    res.json(getCatalog());
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
 importCenterRouter.post('/batches', async (req, res) => {
   try {
     const actor = await actorOf(req);
@@ -170,6 +184,16 @@ importCenterRouter.put('/batches/:id/sheets/:sheetId/mapping', async (req, res) 
     const columns = (req.body?.columns ?? []) as MappingColumnInput[];
     const result = await putMapping(req.params.id, req.params.sheetId, actor, columns);
     res.json(result);
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.get('/batches/:id/sheets/:sheetId/mapping', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requireImportView(actor);
+    res.json(await getMappingView(req.params.id, req.params.sheetId));
   } catch (err) {
     sendErr(res, err);
   }
@@ -267,6 +291,35 @@ importCenterRouter.get('/batches/:id/preview', async (req, res) => {
       pageSize: req.query.pageSize ? Number(req.query.pageSize) : undefined,
     });
     res.json(result);
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.get('/batches/:id/jobs/:jobId', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requireImportView(actor);
+    res.json({ job: await getBatchJob(req.params.id, req.params.jobId) });
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+importCenterRouter.get('/batches/:id/issues', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requireImportView(actor);
+    const q = req.query;
+    res.json(
+      await getIssues(req.params.id, {
+        sheetId: typeof q.sheetId === 'string' && q.sheetId ? q.sheetId : undefined,
+        severity: typeof q.severity === 'string' && q.severity ? q.severity : undefined,
+        code: typeof q.code === 'string' && q.code ? q.code : undefined,
+        page: q.page ? Number(q.page) : undefined,
+        pageSize: q.pageSize ? Number(q.pageSize) : undefined,
+      })
+    );
   } catch (err) {
     sendErr(res, err);
   }

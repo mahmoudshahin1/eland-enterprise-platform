@@ -336,3 +336,4 @@ src/server/importCenter/promotion.persistence.test.ts
 src/server/importCenter/promotion.realDrums.persistence.test.ts
 src/server/importCenter/relations.sourceMaterial.persistence.test.ts
 src/server/jobs/jobQueue.claimTypes.test.ts
+src/server/importCenter/routes.wizard.http.test.ts
