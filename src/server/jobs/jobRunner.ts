@@ -91,8 +91,13 @@ export function registeredJobTypes() {
 }
 
 /** Claims and runs at most one job. Returns false when the queue had nothing to claim. */
-export async function runOnce(workerId: string, isStopping: () => boolean = () => false): Promise<boolean> {
-  const job = await claimNextJob(workerId);
+export async function runOnce(
+  workerId: string,
+  isStopping: () => boolean = () => false,
+  types: string[] = registeredJobTypes(),
+): Promise<boolean> {
+  // Only claim job types this worker has a handler for (the rc8 and branch workers share the table).
+  const job = await claimNextJob(workerId, 60_000, types);
   if (!job) return false;
 
   const handler = handlers.get(job.type);

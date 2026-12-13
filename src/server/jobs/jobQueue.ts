@@ -56,8 +56,16 @@ export async function enqueueC2ImportJob(input: {
   });
 }
 
-export async function claimNextJob(workerId: string, leaseMs = 60_000) {
+/**
+ * Claims the next runnable job. `types` is an optional allowlist: when given, only jobs of those
+ * types are claimed (both fresh QUEUED jobs and expired-lease RUNNING ones), so a worker never
+ * claims a job type it has no handler for. Omitted = any type (unchanged behaviour). An empty
+ * array claims nothing.
+ */
+export async function claimNextJob(workerId: string, leaseMs = 60_000, types?: string[]) {
   const prisma = requirePrisma();
+  if (types && types.length === 0) return null;
+  const typeFilter: Prisma.BackgroundJobWhereInput = types ? { type: { in: types } } : {};
   const now = new Date();
   const leaseUntil = new Date(now.getTime() + leaseMs);
   return prisma.$transaction(async (tx) => {
@@ -68,6 +76,7 @@ export async function claimNextJob(workerId: string, leaseMs = 60_000) {
           { status: BackgroundJobStatus.RUNNING, leaseUntil: { lt: now } },
         ],
         cancelRequestedAt: null,
+        ...typeFilter,
       },
       orderBy: [{ priority: 'desc' }, { runAfter: 'asc' }, { createdAt: 'asc' }],
     });
