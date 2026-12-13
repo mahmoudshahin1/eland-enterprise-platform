@@ -31,15 +31,15 @@ describe('worker wiring for Import Center jobs', () => {
 
   it('registers the existing and the new job types', () => {
     const types = registeredJobTypes();
-    for (const t of ['HEALTHCHECK', 'C2_IMPORT_EXECUTE', 'EMAIL_OUTBOX_DRAIN', 'IMPORT_STAGE_SHEETS', 'IMPORT_EXECUTE_BATCH']) {
+    for (const t of ['HEALTHCHECK', 'C2_IMPORT_EXECUTE', 'EMAIL_OUTBOX_DRAIN', 'IMPORT_STAGE_SHEETS', 'IMPORT_EXECUTE_BATCH', 'IMPORT_DRY_RUN', 'IMPORT_ROLLBACK_BATCH']) {
       assert.ok(types.includes(t), `missing handler ${t}`);
     }
   });
 
-  it('IMPORT_EXECUTE_BATCH throws a clear NOT_IMPLEMENTED error (promotion is Task 9)', async () => {
+  it('IMPORT_EXECUTE_BATCH rejects an unknown batch with NOT_FOUND (promotion is implemented)', async () => {
     await assert.rejects(
       handlers.get('IMPORT_EXECUTE_BATCH')!({ batchId: 'x' }, { payload: {}, jobId: 'j', workerId: 'w' }),
-      /NOT_IMPLEMENTED: promotion is Task 9/
+      /not found/i
     );
   });
 
@@ -66,7 +66,7 @@ describe('worker wiring for Import Center jobs', () => {
     assert.ok((batch.metricsJson as { masterSnapshot?: unknown } | null)?.masterSnapshot, 'master snapshot recorded');
   });
 
-  it('an IMPORT_EXECUTE_BATCH job fails visibly through the worker instead of being silently dropped', async () => {
+  it('an IMPORT_EXECUTE_BATCH job for an unknown batch fails visibly through the worker', async () => {
     const prisma = getPrisma()!;
     const job = await enqueueJob({
       type: 'IMPORT_EXECUTE_BATCH', payload: { batchId: 'none' }, priority: HIGH_PRIORITY, maxAttempts: 1,
@@ -76,6 +76,6 @@ describe('worker wiring for Import Center jobs', () => {
     assert.equal(await runOnce(WORKER), true);
     const row = await prisma.backgroundJob.findUniqueOrThrow({ where: { id: job.id } });
     assert.equal(row.status, 'FAILED');
-    assert.match(row.lastError ?? '', /NOT_IMPLEMENTED: promotion is Task 9/);
+    assert.match(row.lastError ?? '', /not found/i);
   });
 });
