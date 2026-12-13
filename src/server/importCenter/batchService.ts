@@ -68,7 +68,8 @@ export async function getBatchDetail(batchId: string) {
   const files = await prisma.importSourceFile.findMany({ where: { batchId } });
   const sheets = await prisma.importSourceSheet.findMany({ where: { batchId }, orderBy: { sheetIndex: 'asc' } });
   const job = batch.queuedJobId ? await prisma.backgroundJob.findUnique({ where: { id: batch.queuedJobId } }) : null;
-  return { batch, files, sheets, counts: batch.countsJson, job };
+  const metrics = (batch.metricsJson && typeof batch.metricsJson === 'object' ? batch.metricsJson : {}) as Record<string, unknown>;
+  return { batch, files, sheets, counts: batch.countsJson, job, masterSnapshot: metrics.masterSnapshot ?? null };
 }
 
 function assertMutableBatch(batch: { lifecycleStatus: string | null }) {

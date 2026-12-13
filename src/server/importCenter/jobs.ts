@@ -16,6 +16,45 @@ import { markDuplicates, stageSheet } from './stagingService';
 import { buildRelations } from './relations';
 import { updateJobProgress } from '../jobs/jobQueue';
 
+export interface MasterSnapshot {
+  databaseName: string;
+  cableMasterCount: number;
+  drumMasterCount: number;
+  rawMaterialCount: number;
+  capturedAt: string;
+}
+
+/**
+ * R-3 preflight: records, on the batch, which database the engine resolved against and how many
+ * master rows it could see at staging time (stored under ImportBatch.metricsJson.masterSnapshot,
+ * which already exists, so no schema change). Relation resolution always runs in the database the
+ * engine is deployed in; this makes that target explicit and auditable.
+ */
+export async function captureMasterSnapshot(batchId: string): Promise<MasterSnapshot> {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  const [db] = await prisma.$queryRaw<{ db: string }[]>`SELECT current_database() AS db`;
+  const [cableMasterCount, drumMasterCount, rawMaterialCount] = await Promise.all([
+    prisma.cableMaster.count(),
+    prisma.drumMaster.count(),
+    prisma.rawMaterial.count(),
+  ]);
+  const snapshot: MasterSnapshot = {
+    databaseName: db.db,
+    cableMasterCount,
+    drumMasterCount,
+    rawMaterialCount,
+    capturedAt: new Date().toISOString(),
+  };
+  const batch = await prisma.importBatch.findUnique({ where: { id: batchId }, select: { metricsJson: true } });
+  const existing = (batch?.metricsJson && typeof batch.metricsJson === 'object' ? batch.metricsJson : {}) as Record<string, unknown>;
+  await prisma.importBatch.update({
+    where: { id: batchId },
+    data: { metricsJson: { ...existing, masterSnapshot: snapshot } as unknown as object },
+  });
+  return snapshot;
+}
+
 export interface StageSheetsPayload {
   batchId: string;
 }
@@ -45,6 +84,7 @@ export async function runStageSheetsJob(
   const sheetsToStage = batch.sheets.filter((s) => s.action === 'IMPORT');
 
   try {
+    await captureMasterSnapshot(batch.id);
     const countsBySheet: StageSheetsResult['countsBySheet'] = {};
 
     await updateJobProgress(ctx.jobId, ctx.workerId, { stage: 'READING', percent: 0, processed: 0, total: sheetsToStage.length || 1 });
