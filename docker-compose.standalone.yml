@@ -69,6 +69,10 @@ services:
         condition: service_healthy
     env_file:
       - .env
+    # Uploaded Import Center files live in .storage; the app writes them and the worker reads them
+    # (staging, dry run, execution), so both containers must mount the SAME directory.
+    volumes:
+      - ./docker/storage:/app/.storage
     command: ["node", "dist/worker.cjs"]
     environment:
       APP_VERSION: 1.0.0-rc8
