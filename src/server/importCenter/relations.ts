@@ -81,18 +81,30 @@ interface RelationDraft {
 async function upsertSourceMaterials(batchId: string, materialNumbers: Set<string>): Promise<void> {
   if (materialNumbers.size === 0) return;
   const prisma = getPrisma()!;
-  const existingCables = await prisma.cableMaster.findMany({
-    where: { materialNumber: { in: [...materialNumbers] } },
-    select: { materialNumber: true },
-  });
-  const cableSet = new Set(existingCables.map((c) => c.materialNumber));
-  for (const materialNumber of materialNumbers) {
-    const isCableMaster = cableSet.has(materialNumber);
-    await prisma.sourceMaterial.upsert({
-      where: { materialNumber },
-      create: { materialNumber, kind: isCableMaster ? 'CABLE' : 'UNKNOWN', firstSeenBatchId: batchId, isCableMaster },
-      update: isCableMaster ? { isCableMaster: true, kind: 'CABLE' } : {},
+  const all = [...materialNumbers];
+  // Chunked bulk upserts (F3): one INSERT ... SELECT FROM unnest per chunk instead of one round trip
+  // per material. Merge semantics are unchanged from the former per-row upsert:
+  //   - a new materialNumber is inserted with kind CABLE/UNKNOWN, isCableMaster, and firstSeenBatchId
+  //     = this batch (firstSeenBatchId is only ever set on insert);
+  //   - an existing row is touched only when the material is now a CableMaster (isCableMaster = true,
+  //     kind = 'CABLE'); a non-cable occurrence never changes an existing row.
+  // Within a chunk materialNumbers are distinct (Set), so ON CONFLICT never sees a row twice.
+  const CHUNK = 5000;
+  for (let i = 0; i < all.length; i += CHUNK) {
+    const slice = all.slice(i, i + CHUNK);
+    const existingCables = await prisma.cableMaster.findMany({
+      where: { materialNumber: { in: slice } },
+      select: { materialNumber: true },
     });
+    const cableSet = new Set(existingCables.map((c) => c.materialNumber));
+    const flags = slice.map((m) => cableSet.has(m));
+    await prisma.$executeRaw`
+      INSERT INTO "SourceMaterial" ("materialNumber", "kind", "firstSeenBatchId", "isCableMaster", "createdAt", "updatedAt")
+      SELECT t.mn, CASE WHEN t.cable THEN 'CABLE' ELSE 'UNKNOWN' END, ${batchId}, t.cable, now(), now()
+      FROM unnest(${slice}::text[], ${flags}::boolean[]) AS t(mn, cable)
+      ON CONFLICT ("materialNumber") DO UPDATE
+        SET "isCableMaster" = true, "kind" = 'CABLE', "updatedAt" = now()
+        WHERE EXCLUDED."isCableMaster"`;
   }
 }
 
