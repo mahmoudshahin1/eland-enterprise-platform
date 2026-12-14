@@ -68,7 +68,7 @@ import {
   stripClientInquiryProcessOverrides,
 } from '../domain/inquiryProcessResolver';
 import { appendServerAudit } from './serverAudit';
-import { assertStandardSubmitAllowed, getInquiryProcessCode } from '../domain/inquiryProcessCommands';
+import { assertStandardSubmitAllowed, canSubmitInquiry, getInquiryProcessCode } from '../domain/inquiryProcessCommands';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import {
   inquiryLineCableIdentityChanged,
@@ -893,8 +893,9 @@ export async function sendInquiryToSales(
     throw err;
   }
 
-  if (found.status === 'DRAFT' || found.status === 'UNDER_REVIEW') {
-    // Every existing submit rule applies (calculation done, technical offer, header). Errors propagate.
+  if (canSubmitInquiry(found) && (found.status === 'DRAFT' || found.status === 'UNDER_REVIEW')) {
+    // Only Standard Workflow inquiries submit here (calculation done, technical offer, header).
+    // VIP Fast Track inquiries stay DRAFT until quotation Issue (D-A) and proceed directly to Sales hand-off.
     await submitInquiry(found.id, actor);
   }
 

@@ -17,6 +17,18 @@ Every deploy after a code change **must** perform versioning as an integral part
 
 ---
 
+## [0.1.1] - 2026-12-14
+
+Patch release fixing a real-world post-T1 (`D-A`) workflow bug on VIP Fast Track `sendInquiryToSales`.
+
+### Fixed
+- **VIP `sendInquiryToSales` (`Submit as direct sales order` / `SALES_AGREEMENT` hand-off):** Guarded the draft auto-submit block in `src/server/commercialRepository.ts` (`sendInquiryToSales`) with `canSubmitInquiry(found)` so `submitInquiry` (which enforces Standard Workflow via `assertStandardSubmitAllowed`) is only called for Standard Workflow inquiries. VIP Fast Track inquiries remain in `DRAFT` after `Calculate` until quotation `Issue` per Decision `D-A`, and now complete `submittedToSales` + `CUSTOMER_TO_SALES` notification cleanly without throwing `"SUBMIT is only available for Standard Workflow inquiries... use CALCULATE instead"` / `WRONG_WORKFLOW_FOR_ACTION`.
+
+### Added
+- **Regression Integration Tests (`src/server/sendInquiryToSalesVipAndStandard.test.ts`):** Added database-backed tests verifying that (1) a calculated VIP Fast Track inquiry in `DRAFT` succeeds on `POST /api/inquiries/:id/send-to-sales` (`DIRECT_ORDER`) while keeping `status === 'DRAFT'`, and (2) a Standard Workflow inquiry in `DRAFT` still executes `submitInquiry` and transitions to `SUBMITTED`. Registered in `scripts/registered-tests.txt`.
+
+---
+
 ## [0.1.0] - 2026-12-14
 
 First versioned release covering the complete **Inquiry, Quotation, Order Release & Technical Office Matching Plan (`T1–T21`)** on branch `feat/enterprise-admin`.

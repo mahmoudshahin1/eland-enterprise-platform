@@ -36012,7 +36012,7 @@ async function sendInquiryToSales(inquiryId, input, actor) {
     err.code = "EMPTY_INQUIRY";
     throw err;
   }
-  if (found.status === "DRAFT" || found.status === "UNDER_REVIEW") {
+  if (canSubmitInquiry(found) && (found.status === "DRAFT" || found.status === "UNDER_REVIEW")) {
     await submitInquiry(found.id, actor);
   }
   const current = await prisma4.commercialInquiry.findUnique({ where: { id: found.id } });
