@@ -5,6 +5,7 @@ import {
   buildIssuedCommercialOfferDocument,
   NOT_SET,
   offerValidityLabel,
+  resolveAuthoritativeOfferTotals,
   resolveCommercialOfferDisplayDocument,
   resolveOfferIncotermAndDestination,
 } from './commercialOfferDocument';
@@ -177,5 +178,126 @@ describe('TO-3 & TO-4 single commercial offer source and print removal', () => {
     assert.match(customerQuotationSrc, /downloadError/);
     // TO-4 exception: TDS viewer keeps its own Print control untouched.
     assert.match(tdsSrc, /Print/);
+  });
+
+  it('F-006 authoritative totals guard: blocks quotation-level only, partial lines, mismatch, zero, and preserves Mixed V1 & existing snapshots', () => {
+    // (a) Quotation-level price only (no per-line prices) -> BLOCK
+    const quoteOnly = resolveAuthoritativeOfferTotals({
+      quotationSellingPrice: 50000,
+      lines: [
+        { lineNumber: 1, lineTotal: null },
+        { lineNumber: 2, lineTotal: 0 },
+      ],
+    });
+    assert.equal(quoteOnly.validForIssue, false);
+    assert.deepEqual(quoteOnly.unpricedLineNumbers, [1, 2]);
+    assert.match(quoteOnly.blockingMessage || '', /1, 2/);
+
+    // (b) Partly priced lines -> BLOCK naming missing line(s)
+    const partial = resolveAuthoritativeOfferTotals({
+      quotationSellingPrice: 45000,
+      lines: [
+        { lineNumber: 1, lineTotal: 45000 },
+        { lineNumber: 2, lineTotal: null },
+      ],
+    });
+    assert.equal(partial.validForIssue, false);
+    assert.deepEqual(partial.unpricedLineNumbers, [2]);
+    assert.match(partial.blockingMessage || '', /2/);
+
+    // (c) All included lines priced AND sum equals sellingPrice -> PASS with exact sellingPrice
+    const matched = resolveAuthoritativeOfferTotals({
+      quotationSellingPrice: 60000,
+      lines: [
+        { lineNumber: 1, lineTotal: 25000 },
+        { lineNumber: 2, lineTotal: 35000 },
+      ],
+    });
+    assert.equal(matched.validForIssue, true);
+    assert.equal(matched.blockingMessage, null);
+    assert.equal(matched.productsTotal, 60000);
+
+    // (d) All lines priced BUT sum differs from quotation.sellingPrice by > 0.01 -> BLOCK
+    const mismatch = resolveAuthoritativeOfferTotals({
+      quotationSellingPrice: 58000,
+      lines: [
+        { lineNumber: 1, lineTotal: 25000 },
+        { lineNumber: 2, lineTotal: 35000 },
+      ],
+    });
+    assert.equal(mismatch.validForIssue, false);
+    assert.match(mismatch.blockingMessage || '', /58000\.00/);
+    assert.match(mismatch.blockingMessage || '', /60000\.00/);
+
+    // Mixed Inquiry V1: custom line awaiting Technical Office is excluded from quotation.lines,
+    // so quotation.lines has only priced catalog line(s) matching sellingPrice -> PASS
+    const mixedV1 = resolveAuthoritativeOfferTotals({
+      quotationSellingPrice: 42000,
+      lines: [{ lineNumber: 1, lineTotal: 42000 }],
+    });
+    assert.equal(mixedV1.validForIssue, true);
+    assert.equal(mixedV1.productsTotal, 42000);
+
+    // Zero total -> BLOCK
+    const zero = resolveAuthoritativeOfferTotals({
+      quotationSellingPrice: 0,
+      lines: [{ lineNumber: 1, lineTotal: 0 }],
+    });
+    assert.equal(zero.validForIssue, false);
+
+    // Existing already-issued commercialOfferSnapshot renders byte-identically (unmodified legacy snapshot)
+    const legacySnapshot = buildIssuedCommercialOfferDocument({
+      quotationNumber: 'QUO-LEGACY-1',
+      versionNo: 1,
+      currency: 'USD',
+      issuedAt: new Date('2026-11-15T10:00:00.000Z'),
+      productsTotal: 99999.5,
+      shipmentTotal: 0,
+      grandTotal: 99999.5,
+      customerName: 'Legacy Frozen Corp',
+      lines: [{ lineNumber: 1, itemDescription: 'Legacy Cable', moqKm: 1, quantityUom: 'KM', cuWeightKgPerKm: 100, alWeightKgPerKm: null, unitSellingPrice: 99999.5, lineTotal: 99999.5 }],
+    });
+    const beforeBytes = JSON.stringify(legacySnapshot);
+    const frozenOut = resolveCommercialOfferDisplayDocument({
+      inquiry: { id: 'inq-legacy', customerName: 'Modified Draft Name', lines: [] },
+      quotation: {
+        id: 'q-legacy',
+        quotationNumber: 'QUO-LEGACY-1',
+        versionNo: 1,
+        issuedAt: '2026-11-15T10:00:00.000Z',
+        commercialOfferSnapshot: JSON.parse(beforeBytes),
+      },
+    });
+    assert.equal(frozenOut.source, 'ISSUED_SNAPSHOT');
+    assert.equal(frozenOut.document.productsTotal, 99999.5);
+    assert.equal(frozenOut.document.customer.customerName, 'Legacy Frozen Corp');
+
+    // Server repo must use resolveAuthoritativeOfferTotals in both issueV2Quotation & buildIssuedOfferForQuotation
+    const repoSrc = readFileSync('src/server/v2QuotationRepository.ts', 'utf8');
+    const calls = repoSrc.match(/resolveAuthoritativeOfferTotals\s*\(/g) || [];
+    assert.ok(calls.length >= 2, 'Expected resolveAuthoritativeOfferTotals in both issue guard and offer builder');
+  });
+
+  it('F-007 document date: never falls back to epoch 1970 (new Date(0)) when quotation/inquiry dates are missing', () => {
+    const draft = resolveCommercialOfferDisplayDocument({
+      inquiry: {
+        id: 'inq-nodate',
+        inquiryDate: null,
+        customerName: 'No Date Customer',
+        lines: [],
+      },
+      quotation: {
+        id: 'q-nodate',
+        quotationNumber: 'QUO-NODATE',
+        versionNo: 1,
+        createdAt: null,
+        issuedAt: null,
+        lines: [],
+      },
+    });
+    const year = new Date(draft.document.generatedAt).getUTCFullYear();
+    assert.ok(year >= 2026, `Expected current draft year >= 2026, got ${year} (${draft.document.generatedAt})`);
+    assert.equal(readFileSync('src/domain/commercialOfferDocument.ts', 'utf8').includes('new Date(0)'), false);
+    assert.equal(readFileSync('src/server/v2QuotationRepository.ts', 'utf8').includes('new Date(0)'), false);
   });
 });

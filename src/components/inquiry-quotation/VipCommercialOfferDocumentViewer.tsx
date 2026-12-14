@@ -266,7 +266,7 @@ export function resolveCableTdsSpecs(
 function formatOfferDate(isoValue: string | null | undefined): string {
   if (!isoValue) return NOT_SET;
   const parsed = new Date(isoValue);
-  if (!Number.isFinite(parsed.getTime()) || parsed.getTime() === 0) return NOT_SET;
+  if (!Number.isFinite(parsed.getTime())) return NOT_SET;
   return parsed.toLocaleDateString('en-GB', {
     day: '2-digit',
     month: 'short',

@@ -633,6 +633,75 @@ export interface CommercialOfferDisplayResolution {
   unpricedLineNumbers: number[];
 }
 
+export interface AuthoritativeQuotationTotalsResult {
+  productsTotal: number;
+  linesSum: number;
+  approvedSellingPrice: number | null;
+  unpricedLineNumbers: number[];
+  validForIssue: boolean;
+  blockingMessage: string | null;
+}
+
+/**
+ * Single authoritative products-total rule shared by issue validation (`issueV2Quotation`)
+ * and commercial-offer document generation (`buildIssuedOfferForQuotation`).
+ *
+ * Operates strictly on the quotation's included `quotation.lines` (so in Mixed Inquiry V1,
+ * pending custom lines excluded from `quotation.lines` do not block V1 issuance).
+ */
+export function resolveAuthoritativeOfferTotals(input: {
+  quotationSellingPrice?: unknown;
+  lines: ReadonlyArray<{
+    lineNumber: number;
+    lineTotal?: unknown;
+  }>;
+}): AuthoritativeQuotationTotalsResult {
+  const approvedRaw = num(input.quotationSellingPrice);
+  const approvedSellingPrice =
+    approvedRaw != null && approvedRaw > 0
+      ? Math.round(approvedRaw * 100) / 100
+      : null;
+
+  const lineEntries = input.lines.map((l) => {
+    const val = num(l.lineTotal);
+    return {
+      lineNumber: l.lineNumber,
+      lineTotal: val != null && val > 0 ? Math.round(val * 100) / 100 : null,
+    };
+  });
+
+  const unpricedLineNumbers = lineEntries
+    .filter((l) => l.lineTotal == null)
+    .map((l) => l.lineNumber);
+  const linesSum =
+    Math.round(lineEntries.reduce((sum, l) => sum + (l.lineTotal ?? 0), 0) * 100) / 100;
+
+  let blockingMessage: string | null = null;
+  if (unpricedLineNumbers.length > 0 && approvedSellingPrice != null && linesSum <= 0) {
+    blockingMessage = `Quotation has an approved total of ${approvedSellingPrice.toFixed(2)}, but line(s) ${unpricedLineNumbers.join(', ')} are missing per-line selling prices; price every included line before issuing.`;
+  } else if (unpricedLineNumbers.length > 0) {
+    blockingMessage = `Line(s) ${unpricedLineNumbers.join(', ')} are missing selling prices (included lines sum ${linesSum.toFixed(2)}${approvedSellingPrice != null ? ` vs approved total ${approvedSellingPrice.toFixed(2)}` : ''}); price every included cable before issuing.`;
+  } else if (!(linesSum > 0)) {
+    blockingMessage = 'The offer total is 0.00: price every cable (Costing) before issuing it to the customer.';
+  } else if (approvedSellingPrice != null && Math.abs(linesSum - approvedSellingPrice) > 0.01) {
+    blockingMessage = `Approved quotation total (${approvedSellingPrice.toFixed(2)}) does not match the sum of priced line totals (${linesSum.toFixed(2)}); reconcile pricing before issuing.`;
+  }
+
+  const productsTotal =
+    blockingMessage == null && approvedSellingPrice != null
+      ? approvedSellingPrice
+      : linesSum;
+
+  return {
+    productsTotal,
+    linesSum,
+    approvedSellingPrice,
+    unpricedLineNumbers,
+    validForIssue: blockingMessage == null,
+    blockingMessage,
+  };
+}
+
 function parseOfferDate(value: string | null | undefined): Date | null {
   if (!value) return null;
   const parsed = new Date(value);
@@ -674,7 +743,7 @@ export function resolveCommercialOfferDisplayDocument(
   const documentDate =
     parseOfferDate(quotation?.createdAt) ??
     parseOfferDate(inquiry.inquiryDate) ??
-    new Date(0);
+    new Date();
   const validUntilDate = parseOfferDate(quotation?.validUntil);
   const currency = text(inquiry.currency) || NOT_SET;
 

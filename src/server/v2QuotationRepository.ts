@@ -19,6 +19,7 @@ import {
   buildIssuedCommercialOfferDocument,
   conductorWeightsFromCostingOutput,
   extractConductorWeightFromDescription,
+  resolveAuthoritativeOfferTotals,
   resolveOfferIncotermAndDestination,
 } from '../domain/commercialOfferDocument';
 import { parseInquiryDrumSchedule } from '../domain/inquiryDrumSchedule';
@@ -903,8 +904,10 @@ async function buildIssuedOfferForQuotation(
     };
   });
 
-  const finalProductsTotal =
-    Math.round(mappedLines.reduce((sum, l) => sum + (l.lineTotal ?? 0), 0) * 100) / 100;
+  const finalProductsTotal = resolveAuthoritativeOfferTotals({
+    quotationSellingPrice: quotation.sellingPrice,
+    lines: mappedLines.map((l) => ({ lineNumber: l.lineNumber, lineTotal: l.lineTotal })),
+  }).productsTotal;
 
   const computedShipmentTotal =
     offer?.shipmentTotal != null && Number(offer.shipmentTotal) > 0
@@ -999,7 +1002,7 @@ export async function buildCurrentCommercialOfferDocument(quotationId: string, a
     },
   });
   if (!inquiry) throwCode('Inquiry not found.', 'NOT_FOUND');
-  const documentDate = quotation.createdAt ?? inquiry.inquiryDate ?? new Date(0);
+  const documentDate = quotation.createdAt ?? inquiry.inquiryDate ?? new Date();
   const doc = await buildIssuedOfferForQuotation(prisma, inquiry, quotation, documentDate);
   return { ...doc, draft: true as const };
 }
@@ -1025,13 +1028,21 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
   if (!readiness.ready) {
     throwCode(readiness.blockingReasons.join('; '), 'QUOTATION_NOT_READY');
   }
-  // rc7: an offer worth 0.00 is never sent to the customer (e.g. custom cables not costed yet).
-  const offerTotal = quotation.lines.reduce(
-    (sum, l) => sum + (Number((l as { pricingSnapshot?: { finalSellingPrice?: unknown } | null }).pricingSnapshot?.finalSellingPrice ?? (l as { sellingPrice?: unknown }).sellingPrice ?? 0) || 0),
-    0
-  );
-  if (!(offerTotal > 0) && !(Number(quotation.sellingPrice) > 0)) {
-    throwCode('The offer total is 0.00: price every cable (Costing) before issuing it to the customer.', 'QUOTATION_NOT_READY');
+  // Authoritative single totals rule (F-006 / rc7): identical check used by both issue guard & document builder.
+  const totalsCheck = resolveAuthoritativeOfferTotals({
+    quotationSellingPrice: quotation.sellingPrice,
+    lines: quotation.lines.map((l) => ({
+      lineNumber: l.lineNumber,
+      lineTotal:
+        (l as { pricingSnapshot?: { finalSellingPrice?: unknown } | null }).pricingSnapshot?.finalSellingPrice ??
+        (l as { sellingPrice?: unknown }).sellingPrice,
+    })),
+  });
+  if (!totalsCheck.validForIssue) {
+    throwCode(
+      totalsCheck.blockingMessage || 'Quotation totals are incomplete or inconsistent for issue.',
+      'QUOTATION_NOT_READY'
+    );
   }
 
   const prisma = requirePrisma();
