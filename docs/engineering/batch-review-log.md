@@ -24,6 +24,30 @@ One entry per reviewed batch, most recent at the bottom. Reviewer: Claude, again
 
 ---
 
+## 2026-12-14 — commit 2bf180b..1e2ceec — T7, T8, T10 (Phase 2 complete)
+
+**Tasks covered:** T7 (route the legacy `cableAuthorityRoutes.ts` status-patch assignment through the same event/notification path as the primary custom-cable `'assign'` action, instead of a silent `assignedToUserId` write), T8 (record the explicit previous holder in assignment event metadata; notify the displaced engineer on reassignment, not just the new holder), T10 (one-way, first-open PO pre-fill from the inquiry's `customerPoTenderNo` into `SalesOrderRelease.poNumber`, with an audit trail, never overwriting an existing or previously-handled value).
+
+**Files changed:** `src/components/fulfillment/OrderReleaseWorkspace.tsx`, `src/domain/notificationCenter.ts`, `src/domain/notificationNavigation.ts`, `src/domain/salesOrderRelease.ts` (+ test), `src/domain/workflowNotificationPlan.ts` (+ test), `src/server/cableAuthorityRoutes.ts`, `src/server/customCableRequestRepository.ts`, `src/server/salesOrderReleaseService.ts`, `src/server/t7T8T10BatchChecks.test.ts` (new). No production-stack reference, no `data/c2-source`/`docker/storage` touch.
+
+**Design review (read the actual diff):**
+- T7/T8: new shared helpers `buildAssignmentEventMetadata` and `notifyTechnicalOfficeAssignment` are used by BOTH the primary path (`transitionCustomCableRequest`'s `'assign'` action) and the new `applyLegacyRequestAssignment` (used by the legacy route) — no duplicated logic, matches the plan's "prefer unification" instruction. The legacy route (`cableAuthorityRoutes.ts`) no longer writes `assignedToUserId` directly; it now goes through the shared path, which both records a `TechnicalOfficeRequestEvent` and fires `TO_ASSIGNED_TO_ENGINEER`/new `TO_REASSIGNED_FROM_ENGINEER` notifications. Self-assignment and same-holder reassignment are correctly excluded from spurious notifications.
+- T10: `resolveInitialPoPrefill` is a pure function with clear immutability rules (checked both via an existing `poNumber` guard and via an events-history guard against `PREFILL_PO`/`SAVE_PO`/`VALIDATE_PO` ever having run) — reads the correct `customerPoTenderNo` field (consistent with T9's earlier fix), writes a `PREFILL_PO` audit event naming the exact source field, and is wired at both release-creation time and as a fallback for an already-existing release with no PO yet.
+
+**Tests (isolated worktree):** `t7T8T10BatchChecks.test.ts` + `salesOrderRelease.test.ts` + `workflowNotificationPlan.test.ts` — 58/58 pass, including "T7: cableAuthorityRoutes delegates legacy assignment through applyLegacyRequestAssignment (no silent assignedToUserId write)", "T8: reassignment notifies the displaced previous engineer without telling them it was assigned to them", "T8: self-assignment notifies displaced engineer without notifying actor; same-holder assignment does not displace", "T10: salesOrderReleaseService applies resolveInitialPoPrefill on first open and records PREFILL_PO audit event", "T10: editing inquiry customerPoTenderNo after SalesOrderRelease.poNumber exists never produces a pre-fill overwrite".
+
+**tsc:** 52 `error TS` lines, same baseline. One error landed in `workflowNotificationPlan.ts` (a file no prior batch had touched) — rather than assume, ran `tsc` against the prior commit (2bf180b) in a second isolated worktree for a true independent baseline: the identical error (`"CUSTOMER_APPROVED_TO_SALES" is not assignable to type 'never'`) already existed there at line 513, now at line 525 — shifted by this commit's insertion, not introduced by it.
+
+**Acceptance criteria check:** matches T7/T8/T10 exactly as specified in the plan.
+
+**Locked decisions / D-A / D-B:** no interaction, no violation.
+
+**Phase 2 is now fully complete** (T3, T4, T7, T8, T9, T10, plus T1/T2/T5/T6/T11/T20/T21 from Phase 1). Remaining: Phase 3 (T13-T19, cable-matching/Import-Center-integration), the largest remaining chunk.
+
+**Verdict: APPROVED TO CONTINUE.**
+
+---
+
 ## 2026-12-14 — commit e7d95bc..71b2c60 — T3, T4
 
 **Tasks covered:** T3 (auto-create an inquiry revision on meaningful post-calc/submit edits, reusing the existing `createPortalRevision` machinery rather than duplicating it), T4 (refresh `CommercialQuotation.inquiryVersionNo`/`inquirySnapshot` on recalculate, not just line quantities).
