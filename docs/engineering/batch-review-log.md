@@ -26,6 +26,24 @@ One entry per reviewed batch, most recent at the bottom. Reviewer: Claude, again
 
 ---
 
+## 2026-12-14 — commit 66f0c5e..db1437a — Post-release fix: VIP sendInquiryToSales regression (v0.1.1)
+
+**Context:** a real bug surfaced through live usage (reported by the user with a screenshot), not caught by the original T1 batch review: `sendInquiryToSales` (`src/server/commercialRepository.ts`) gated its call to the Standard-only `submitInquiry` purely on `found.status === 'DRAFT'`. Before T1 (D-A), VIP inquiries left Calculate already at `QUOTED`, so this branch never fired for them. After D-A correctly stopped that premature status write, VIP inquiries now legitimately stay `DRAFT` through Calculate — which meant this unrelated, untouched function started wrongly calling the Standard-only submit guard for VIP customers trying to place a direct sales order, surfacing the `WRONG_WORKFLOW_FOR_ACTION` error on a screen where it made no sense (the customer had already calculated and approved the offer).
+
+**Fix:** `src/server/commercialRepository.ts:896` — added `canSubmitInquiry(found) &&` to the existing condition, so `submitInquiry` is only ever called for genuine Standard Workflow inquiries. One-line change, reuses the existing helper (imported from `../domain/inquiryProcessCommands`, already used elsewhere in this file) — no new logic invented. A clear comment references D-A directly.
+
+**Tests (isolated worktree):** new `sendInquiryToSalesVipAndStandard.test.ts` — 2/2 pass: "VIP Fast Track inquiry in DRAFT sends to Sales as DIRECT_ORDER without calling submitInquiry or throwing WRONG_WORKFLOW_FOR_ACTION", "Standard Workflow inquiry in DRAFT still executes submitInquiry and transitions to SUBMITTED" — both exact scenarios requested, both passing.
+
+**tsc:** 52 `error TS` lines, same baseline. Zero errors in `commercialRepository.ts` or any other touched file.
+
+**Version/release discipline:** `package.json`/`package-lock.json` bumped to `0.1.1`; `CHANGELOG.md` has a dated `[0.1.1] - 2026-12-14` entry; git tag `v0.1.1` exists on this exact commit (`db1437a`). All three checked directly, not assumed.
+
+**Locked decisions / D-A / D-B:** this fix makes D-A's behavior consistent everywhere, correcting the one place that had assumed the old pre-D-A status semantics. No violation.
+
+**Verdict: APPROVED TO CONTINUE. This resolves the reported bug fully, version bumped correctly to v0.1.1. Nothing outstanding to monitor for this task.**
+
+---
+
 ## 2026-12-14 — commit d429e0f..da8d5c0 — T16, T17, T19 (Phase 3 complete — ALL 21 TASKS DONE)
 
 **Tasks covered:** T16 (new "Uploaded Cables / Matching" screen, and the per-ticket Suggest/Link/Dismiss/Upload panel), T17 (wiring the match-derived prefill into `CustomCableBomForm`'s actual fields), T19 (the component-level tests for both, plus the end-to-end suggest→explain→prefill flow).
