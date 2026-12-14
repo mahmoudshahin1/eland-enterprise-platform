@@ -15,6 +15,7 @@ import {
 import { RawMaterialCombobox } from './RawMaterialCombobox';
 import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY } from './customCableButtonStyles';
 import { getCustomCableDetailApi, type CreateCustomCableInput } from '../../services/customCableRequestApiService';
+import type { CustomCableMatchPrefill } from '../../domain/designBomCableMatch';
 
 interface BomRow {
   rawMaterialCode: string;
@@ -34,6 +35,7 @@ interface Props {
   requestId: string;
   requestNumber: string;
   initialMaterialNumber: string;
+  initialPrefill?: CustomCableMatchPrefill | null;
   jwtToken: string | null;
   busy: boolean;
   onSave: (input: CreateCustomCableInput) => void;
@@ -50,20 +52,46 @@ const parameterRows = (parameters: Record<string, string>): ParameterRow[] =>
  * Create / edit the customer-only cable from the engineering workbook: one file fills material number,
  * specifications and BOM, every value stays editable, and the reviewed data can be exported again.
  */
-export const CustomCableBomForm: React.FC<Props> = ({ requestId, requestNumber, initialMaterialNumber, jwtToken, busy, onSave, onCancel }) => {
-  const [materialNumber, setMaterialNumber] = useState(initialMaterialNumber);
+export const CustomCableBomForm: React.FC<Props> = ({
+  requestId,
+  requestNumber,
+  initialMaterialNumber,
+  initialPrefill,
+  jwtToken,
+  busy,
+  onSave,
+  onCancel,
+}) => {
+  const [materialNumber, setMaterialNumber] = useState(initialMaterialNumber || initialPrefill?.materialNumber || '');
   const [itemCode, setItemCode] = useState('');
   const [specificationCode, setSpecificationCode] = useState('');
-  const [description, setDescription] = useState('');
-  const [diameter, setDiameter] = useState('');
-  const [weight, setWeight] = useState('');
-  const [attributes, setAttributes] = useState<CableAttributes>({});
+  const [description, setDescription] = useState(initialMaterialNumber ? '' : initialPrefill?.description || '');
+  const [diameter, setDiameter] = useState(initialMaterialNumber ? '' : initialPrefill?.outerDiameterMm || '');
+  const [weight, setWeight] = useState(initialMaterialNumber ? '' : initialPrefill?.weightKgKm || '');
+  const [attributes, setAttributes] = useState<CableAttributes>(() => {
+    if (initialMaterialNumber || !initialPrefill?.attributes) return {};
+    return Object.fromEntries(CABLE_ATTRIBUTE_KEYS.map((k) => [k, initialPrefill.attributes[k] ?? ''])) as CableAttributes;
+  });
   const [parameters, setParameters] = useState<ParameterRow[]>([]);
-  const [bom, setBom] = useState<BomRow[]>(() => [newRow([])]);
+  const [bom, setBom] = useState<BomRow[]>(() => {
+    if (!initialMaterialNumber && initialPrefill?.bomLines?.length) {
+      return initialPrefill.bomLines.map((l) => ({
+        rawMaterialCode: l.rawMaterialCode,
+        consumption: l.consumption,
+        uom: l.uom || 'kg',
+        stage: l.stage || 'OTHER',
+      }));
+    }
+    return [newRow([])];
+  });
   const [rawMaterials, setRawMaterials] = useState<RawMaterialMasterRecord[]>([]);
   const [rawMaterialsError, setRawMaterialsError] = useState<string | null>(null);
   const [fileCables, setFileCables] = useState<CableWorkbookCable[]>([]);
-  const [fileMessage, setFileMessage] = useState<string | null>(null);
+  const [fileMessage, setFileMessage] = useState<string | null>(() =>
+    !initialMaterialNumber && initialPrefill
+      ? `Pre-filled from matched cable ${initialPrefill.materialNumber} (${initialPrefill.bomLines.length} BOM item(s)). Confirm Item Code & dimensions before saving.`
+      : null
+  );
   const [warnings, setWarnings] = useState<string[]>([]);
   const [problems, setProblems] = useState<string[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);

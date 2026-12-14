@@ -3,6 +3,7 @@ import type { CustomCableAction, CustomCableState } from '../domain/customCableW
 import type { RevisionDiff } from '../domain/quotationRevisionDiff';
 import type { CustomCableStatusCounts } from '../domain/customCableStatusGroups';
 import type { CableAttributes } from '../domain/cableWorkbook';
+import type { CustomCableMatchPrefill, MatchedFieldsBreakdown } from '../domain/designBomCableMatch';
 
 export type CustomCableStage = 'technical_office' | 'costing' | 'sales' | 'all';
 
@@ -242,4 +243,135 @@ export async function reviseQuotationIfOfferExistsApi(token: string, inquiryId: 
     if ((err as { status?: number })?.status === 404) return false;
     throw err;
   }
+}
+
+export interface UploadedCableRowDto {
+  id: string;
+  importBatchId: string;
+  materialNumber: string;
+  variant: string;
+  designation: string | null;
+  type: string | null;
+  status: string | null;
+  sourceInquiryLineId: string | null;
+  createdAt: string;
+  itemCount: number;
+  attributes: Record<string, string | undefined>;
+  statusChip: 'approved' | 'matched' | 'pending' | 'rejected' | 'unresolved';
+  linkedInquiries: Array<{
+    matchId: string;
+    matchStatus: string;
+    matchScore: number | null;
+    inquiryLineId: string;
+    inquiryId: string | null;
+    inquiryNumber: string | null;
+    lineNumber: number | null;
+    customerName: string | null;
+    requestId: string | null;
+    requestNumber: string | null;
+  }>;
+}
+
+export interface RequestCableMatchDto {
+  id: string;
+  inquiryLineId: string;
+  source: string;
+  designBomId: string | null;
+  cableMasterMaterialNumber: string | null;
+  materialNumber: string | null;
+  designation: string | null;
+  variant: string | null;
+  designBomStatus: string | null;
+  matchScore: number | null;
+  matchPercent: number | null;
+  matchedFields: MatchedFieldsBreakdown | null;
+  status: string;
+  linkedByUserId: string | null;
+  linkedAt: string | null;
+  bomItemCount: number;
+  prefill: CustomCableMatchPrefill | null;
+}
+
+export interface TicketUploadResultDto {
+  batch: { id: string; batchNumber: string; lifecycleStatus: string };
+  detectedTypes: string[];
+  promotedDesignBoms: Array<{ id: string; materialNumber: string; variant: string; designation: string | null; itemCount: number }>;
+  linkedMatch: RequestCableMatchDto | null;
+  skippedErrorRows: number;
+}
+
+export async function fetchUploadedDesignBomsApi(
+  token: string,
+  q: { q?: string; status?: string; from?: string; to?: string; page?: number; pageSize?: number } = {}
+): Promise<{ rows: UploadedCableRowDto[]; total: number; page: number; pageSize: number }> {
+  const params = new URLSearchParams();
+  if (q.q) params.set('q', q.q);
+  if (q.status && q.status !== 'all') params.set('status', q.status);
+  if (q.from) params.set('from', q.from);
+  if (q.to) params.set('to', q.to);
+  if (q.page) params.set('page', String(q.page));
+  if (q.pageSize) params.set('pageSize', String(q.pageSize));
+  const qs = params.toString();
+  return httpClient.get<{ rows: UploadedCableRowDto[]; total: number; page: number; pageSize: number }>(
+    `${BASE}/design-boms${qs ? `?${qs}` : ''}`,
+    { token }
+  );
+}
+
+export async function fetchRequestCableMatchesApi(token: string, requestId: string): Promise<RequestCableMatchDto[]> {
+  const data = await httpClient.get<{ matches: RequestCableMatchDto[] }>(
+    `${BASE}/${encodeURIComponent(requestId)}/matches`,
+    { token }
+  );
+  return data.matches;
+}
+
+export async function suggestRequestCableMatchesApi(
+  token: string,
+  requestId: string,
+  limit = 10
+): Promise<{ inquiryLineId: string; matches: RequestCableMatchDto[] }> {
+  return httpClient.post<{ inquiryLineId: string; matches: RequestCableMatchDto[] }>(
+    `${BASE}/${encodeURIComponent(requestId)}/matches/suggest`,
+    { limit },
+    { token }
+  );
+}
+
+export async function linkRequestCableMatchApi(token: string, requestId: string, matchId: string): Promise<RequestCableMatchDto> {
+  const data = await httpClient.post<{ match: RequestCableMatchDto }>(
+    `${BASE}/${encodeURIComponent(requestId)}/matches/${encodeURIComponent(matchId)}/link`,
+    {},
+    { token }
+  );
+  return data.match;
+}
+
+export async function rejectRequestCableMatchApi(token: string, requestId: string, matchId: string): Promise<RequestCableMatchDto> {
+  const data = await httpClient.post<{ match: RequestCableMatchDto }>(
+    `${BASE}/${encodeURIComponent(requestId)}/matches/${encodeURIComponent(matchId)}/reject`,
+    {},
+    { token }
+  );
+  return data.match;
+}
+
+export async function uploadSingleTicketWorkbookApi(
+  token: string,
+  requestId: string,
+  file: File
+): Promise<TicketUploadResultDto> {
+  const res = await fetch(`${BASE}/${encodeURIComponent(requestId)}/ticket-upload?name=${encodeURIComponent(file.name)}`, {
+    method: 'POST',
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      'Content-Type': 'application/octet-stream',
+    },
+    body: file,
+  });
+  const payload = (await res.json().catch(() => ({}))) as { error?: string } & Partial<TicketUploadResultDto>;
+  if (!res.ok) {
+    throw new Error(payload.error || `Single-ticket upload failed (${res.status}).`);
+  }
+  return payload as TicketUploadResultDto;
 }

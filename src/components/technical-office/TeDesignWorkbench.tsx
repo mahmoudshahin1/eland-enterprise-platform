@@ -11,6 +11,8 @@ import {
 import { CustomCableBomForm } from '../custom-cable/CustomCableBomForm';
 import { CableCrossSection, layersFromConstruction } from '../ui/CableCrossSection';
 import { CUSTOM_CABLE_BOM_STAGES } from '../../domain/customCableBom';
+import type { CustomCableMatchPrefill } from '../../domain/designBomCableMatch';
+import { TicketMatchingPanel, UploadedCablesCatalogPanel } from './DesignBomMatchingPanel';
 
 const LABEL: Record<string, string> = {
   family: 'Family', voltage: 'Voltage', standard: 'Standard', conductor: 'Conductor material', conductorSize: 'Cores × size',
@@ -40,6 +42,8 @@ export function TeDesignWorkbench({ requestId, onPick, onOpenRelease }: { reques
   const [list, setList] = useState<CustomCableRequestDto[]>([]);
   const [detail, setDetail] = useState<CustomCableDetailDto | null>(null);
   const [editing, setEditing] = useState(false);
+  const [matchPrefill, setMatchPrefill] = useState<CustomCableMatchPrefill | null>(null);
+  const [viewMode, setViewMode] = useState<'ticket' | 'uploaded'>('ticket');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -61,6 +65,7 @@ export function TeDesignWorkbench({ requestId, onPick, onOpenRelease }: { reques
   }, [token, requestId]);
   useEffect(() => {
     setEditing(false);
+    setMatchPrefill(null);
     void load();
   }, [load]);
 
@@ -95,22 +100,53 @@ export function TeDesignWorkbench({ requestId, onPick, onOpenRelease }: { reques
       <section className="bg-white border border-[#ccdcec] px-[22px] py-[18px] flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="eq-h1">Design workbench</h2>
-          <p className="text-[14px]">{r ? `${r.customerName || 'Customer'} · ${r.inquiryNumber ? `${r.inquiryNumber} line ${r.lineNumber ?? ''}` : 'direct request'} · ${r.requestNumber}` : 'Pick a ticket in technical design.'}</p>
+          <p className="text-[14px]">{r ? `${r.customerName || 'Customer'} · ${r.inquiryNumber ? `${r.inquiryNumber} line ${r.lineNumber ?? ''}` : 'direct request'} · ${r.requestNumber}` : 'Pick a ticket in technical design or browse uploaded cables.'}</p>
         </div>
-        <label className="eq-label min-w-[280px]">
-          Ticket
-          <select className="eq-input" value={requestId || ''} onChange={(e) => e.target.value && onPick(e.target.value)}>
-            <option value="">Choose a ticket…</option>
-            {(mine.length ? mine : list).map((x) => (
-              <option key={x.id} value={x.id}>{x.requestNumber} · {x.description.slice(0, 48)}</option>
-            ))}
-          </select>
-        </label>
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="flex gap-1" role="tablist" aria-label="Design workbench mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'ticket'}
+              className={viewMode === 'ticket' ? 'eq-btn' : 'eq-btn2'}
+              onClick={() => setViewMode('ticket')}
+            >
+              Ticket Design
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'uploaded'}
+              className={viewMode === 'uploaded' ? 'eq-btn' : 'eq-btn2'}
+              onClick={() => setViewMode('uploaded')}
+            >
+              Uploaded Cables &amp; Matching
+            </button>
+          </div>
+          <label className="eq-label min-w-[280px]">
+            Ticket
+            <select className="eq-input" value={requestId || ''} onChange={(e) => { if (e.target.value) { setViewMode('ticket'); onPick(e.target.value); } }}>
+              <option value="">Choose a ticket…</option>
+              {(mine.length ? mine : list).map((x) => (
+                <option key={x.id} value={x.id}>{x.requestNumber} · {x.description.slice(0, 48)}</option>
+              ))}
+            </select>
+          </label>
+        </div>
       </section>
       {error ? <div role="alert" className="border border-[#f05335] bg-[#fdeeea] px-3 py-2 text-[14px]">{error}</div> : null}
       {notice ? <div role="status" className="border border-[#99b9da] bg-[#eef4fa] px-3 py-2 text-[14px]">{notice}</div> : null}
 
-      {!r ? null : (
+      {viewMode === 'uploaded' ? (
+        <UploadedCablesCatalogPanel
+          token={token}
+          onOpenTicket={(id) => {
+            setViewMode('ticket');
+            onPick(id);
+          }}
+          onError={(msg) => setError(msg)}
+        />
+      ) : !r ? null : (
         <>
           <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] items-start">
             <section className="eq-card p-4">
@@ -152,12 +188,38 @@ export function TeDesignWorkbench({ requestId, onPick, onOpenRelease }: { reques
             </section>
           </div>
 
+          <TicketMatchingPanel
+            token={token}
+            requestId={r.id}
+            canEdit={canEdit}
+            busy={busy}
+            onStartFromMatch={(prefill) => {
+              setMatchPrefill(prefill);
+              setEditing(true);
+            }}
+            onNotice={(msg) => {
+              setError(null);
+              setNotice(msg);
+            }}
+            onError={(msg) => setError(msg)}
+            onUploaded={load}
+          />
+
           <section className="eq-card p-4 flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="eq-h2">Bill of materials by layer</h3>
               <div className="flex flex-wrap gap-2">
                 {canEdit ? (
-                  <button type="button" className="eq-btn2" onClick={() => setEditing((v) => !v)}>{editing ? 'Close editor' : cable ? 'Edit cable & BOM' : 'Build cable & BOM'}</button>
+                  <button
+                    type="button"
+                    className="eq-btn2"
+                    onClick={() => {
+                      setMatchPrefill(null);
+                      setEditing((v) => !v);
+                    }}
+                  >
+                    {editing ? 'Close editor' : cable ? 'Edit cable & BOM' : 'Build cable & BOM'}
+                  </button>
                 ) : null}
                 {canEdit && cable && detail.bom.length > 0 ? (
                   <button type="button" className="eq-btn" disabled={busy}
@@ -170,20 +232,26 @@ export function TeDesignWorkbench({ requestId, onPick, onOpenRelease }: { reques
             </div>
             {editing ? (
               <CustomCableBomForm
+                key={`${r.id}-${matchPrefill?.materialNumber || r.createdMaterialNumber || 'blank'}`}
                 requestId={r.id}
                 requestNumber={r.requestNumber}
                 initialMaterialNumber={r.createdMaterialNumber || ''}
+                initialPrefill={matchPrefill}
                 jwtToken={jwtToken}
                 busy={busy}
                 onSave={(input) =>
                   run('Cable and BOM saved. Send it for approval when ready.', async () => {
                     const res = await createCustomCableApi(token, r.id, input);
                     setEditing(false);
+                    setMatchPrefill(null);
                     const twins = res.warnings.filter((w) => w.code === 'IDENTICAL_BOM').map((w) => w.materialNumber);
                     if (twins.length) setNotice(`Saved. Warning: the BOM is identical to ${twins.join(', ')}.`);
                   })
                 }
-                onCancel={() => setEditing(false)}
+                onCancel={() => {
+                  setEditing(false);
+                  setMatchPrefill(null);
+                }}
               />
             ) : bomByStage.length === 0 ? (
               <p className="eq-muted">No BOM yet. Build the cable to add materials layer by layer.</p>
