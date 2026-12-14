@@ -885,23 +885,62 @@ model MaterialDrumUsage {
 }
 
 model DesignBom {
-  id             String    @id @default(cuid())
-  importBatchId  String
-  sourceRowId    BigInt?
-  materialNumber String
-  sourceAltNo    String?
-  variant        String
-  designation    String?
-  type           String?
-  status         String?
-  itemCount      Int?
-  sourceCreated  DateTime?
-  sourceChanged  DateTime?
-  createdAt      DateTime  @default(now())
-  items          DesignBomItem[]
+  id                  String    @id @default(cuid())
+  importBatchId       String
+  sourceRowId         BigInt?
+  materialNumber      String
+  sourceAltNo         String?
+  variant             String
+  designation         String?
+  type                String?
+  status              String?
+  itemCount           Int?
+  sourceCreated       DateTime?
+  sourceChanged       DateTime?
+  /// Option 3 (T18): nullable provenance link to the CommercialInquiryLine that originated a single-ticket upload.
+  sourceInquiryLineId String?
+  sourceInquiryLine   CommercialInquiryLine? @relation("DesignBomSourceInquiryLine", fields: [sourceInquiryLineId], references: [id], onDelete: SetNull)
+  createdAt           DateTime  @default(now())
+  items               DesignBomItem[]
+  cableMatches        InquiryLineCableMatch[]
 
   @@unique([importBatchId, materialNumber, variant])
   @@index([materialNumber])
+  @@index([sourceInquiryLineId])
+}
+
+enum InquiryLineCableMatchSource {
+  DESIGN_BOM_IMPORT
+  CABLE_MASTER
+  MANUAL_BUILD
+}
+
+enum InquiryLineCableMatchStatus {
+  SUGGESTED
+  LINKED
+  REJECTED
+}
+
+/// Option 1 / Option 2 / Option 3 link & similarity candidate between a CommercialInquiryLine and a DesignBom or CableMaster cable (T13).
+model InquiryLineCableMatch {
+  id                        String                      @id @default(cuid())
+  inquiryLineId             String
+  inquiryLine               CommercialInquiryLine       @relation(fields: [inquiryLineId], references: [id], onDelete: Cascade)
+  source                    InquiryLineCableMatchSource
+  designBomId               String?
+  designBom                 DesignBom?                  @relation(fields: [designBomId], references: [id], onDelete: SetNull)
+  cableMasterMaterialNumber String?
+  matchScore                Float?
+  matchedFields             Json?
+  status                    InquiryLineCableMatchStatus @default(SUGGESTED)
+  linkedByUserId            String?
+  linkedAt                  DateTime?
+  createdAt                 DateTime                    @default(now())
+  updatedAt                 DateTime                    @updatedAt
+
+  @@index([inquiryLineId])
+  @@index([designBomId])
+  @@index([status])
 }
 
 model DesignBomItem {
@@ -1687,6 +1726,8 @@ model CommercialInquiryLine {
   technicalOfficeRequests       TechnicalOfficeRequest[]
   approvedCustomCables          ApprovedCustomCable[]
   technicalClarificationThreads TechnicalClarificationThread[]
+  cableMatches                  InquiryLineCableMatch[]
+  uploadedDesignBoms            DesignBom[]                     @relation("DesignBomSourceInquiryLine")
 
   @@index([inquiryId])
   @@index([materialNumber])
