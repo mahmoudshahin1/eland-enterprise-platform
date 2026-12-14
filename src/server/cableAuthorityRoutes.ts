@@ -18,6 +18,7 @@ import { prismaTechnicalOfficeRequestScopeLookups } from './technicalOfficeReque
 import { isClosedForApprovalTcrStatus, toCanonicalTcrStatus } from '../domain/tcrStatus';
 import { TCR_CABLE_MASTER_PUBLISH_ENABLED } from '../domain/tcrCableMasterPublishPolicy';
 import { resolveCustomerScope } from './customerScope';
+import { applyLegacyRequestAssignment } from './customCableRequestRepository';
 import {
   createTechnicalOfficeRequest,
   evaluatePersistedCable,
@@ -355,11 +356,18 @@ technicalOfficeRouter.patch('/requests/:id/status', async (req, res) => {
       configurationPatch: Object.keys(configurationPatch).length ? configurationPatch : undefined,
     });
     if (!row) return res.status(404).json({ error: 'Technical Office request not found.', code: 'NOT_FOUND' });
-    if (assigneeId) {
-      const { getPrisma } = await import('./db');
-      await getPrisma()?.technicalOfficeRequest.update({ where: { id: row.id }, data: { assignedToUserId: assigneeId } });
-    }
-    res.json({ request: row });
+    // T7: Route assignment through customCableRequestRepository's shared event + notification path
+    // rather than writing assignedToUserId silently (legacy TCRs have customCableState == null so they
+    // cannot go through transitionCustomCableRequest directly).
+    const updated = assigneeId
+      ? await applyLegacyRequestAssignment({
+          requestId: row.id,
+          assigneeUserId: assigneeId,
+          actor,
+          notes: typeof body.comments === 'string' && body.comments.trim() ? body.comments.trim() : null,
+        })
+      : row;
+    res.json({ request: updated ?? row });
   } catch (err) {
     sendDomain(res, err);
   }

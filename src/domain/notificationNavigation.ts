@@ -51,6 +51,7 @@ export function sanitizeNotificationLink(link: unknown, audience: NotificationAu
 const TO_EVENT_CODES = new Set([
   'CUSTOMER_TO_TO',
   'TO_ASSIGNED_TO_ENGINEER',
+  'TO_REASSIGNED_FROM_ENGINEER',
   'TO_SUBMITTED_FOR_APPROVAL',
   'TO_RETURNED_TO_ENGINEER',
   'COSTING_RETURNED_TO_TO',

@@ -33,6 +33,7 @@ export type WorkflowNotificationEvent =
   | 'SALES_RETURNED_TO_TO'
   | 'SALES_WON'
   | 'SALES_LOST'
+  | 'TO_REASSIGNED_FROM_ENGINEER'
   | 'WORKFLOW_EMERGENCY_PUBLICATION'
   | CustomCableNotificationEvent;
 
@@ -73,6 +74,8 @@ export interface WorkflowNotificationContext {
   salesOwnerUserIds?: readonly string[] | null;
   /** The Technical Office engineer the request is assigned or returned to. */
   engineerUserId?: string | null;
+  /** The Technical Office engineer displaced when a request is reassigned to someone else. */
+  previousEngineerUserId?: string | null;
   /** VIP_AUTO_COST_FALLBACK only: 'tech_lead' addresses the Tech Lead copy; default is the Costing team. */
   recipientGroup?: 'costing' | 'tech_lead' | null;
   /** CUSTOMER_TCR_MESSAGE: the department that currently holds the request (selects the deep link). */
@@ -375,6 +378,15 @@ export function planWorkflowNotification(
         { kind: 'users', userIds: ctx.engineerUserId ? [ctx.engineerUserId] : [] },
         `${requestRef} assigned to you`,
         `The Tech Lead assigned custom cable request ${requestRef} from ${customer}${cableRef(ctx)} to you.`,
+        technicalOfficeTarget()
+      );
+    }
+    case 'TO_REASSIGNED_FROM_ENGINEER': {
+      const requestRef = ctx.requestNumber || ref(ctx);
+      return build(
+        { kind: 'users', userIds: ctx.previousEngineerUserId ? [ctx.previousEngineerUserId] : [] },
+        `${requestRef} reassigned to another engineer`,
+        `Custom cable request ${requestRef} from ${customer}${cableRef(ctx)} was reassigned from you to another Technical Office engineer.`,
         technicalOfficeTarget()
       );
     }

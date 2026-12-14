@@ -30,6 +30,7 @@ const JOURNEY = [
 const JOURNEY_INDEX: Record<ReleaseStage, number> = { PO_VALIDATION: 5, FINANCIAL_RELEASE: 6, TECHNICAL_RELEASE: 7, RELEASED: 8 };
 const ACTION_LABEL: Record<string, string> = {
   STARTED: 'Release started',
+  PREFILL_PO: 'PO number pre-filled',
   SAVE_PO: 'PO details saved',
   VALIDATE_PO: 'PO validated',
   FINANCE_RELEASE: 'Financial release',

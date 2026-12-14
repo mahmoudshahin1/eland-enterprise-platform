@@ -178,6 +178,18 @@ describe('Tech Lead and Technical Engineer handoffs', () => {
     assert.equal(plan.link, '/internal/technical-office');
     assert.match(plan.title, /TCR-2026-000003 assigned to you/);
   });
+  it('T8: reassignment notifies the displaced previous engineer without telling them it was assigned to them', () => {
+    const plan = planWorkflowNotification('TO_REASSIGNED_FROM_ENGINEER', {
+      requestNumber: 'TCR-2026-000003',
+      customerName: 'Acme',
+      engineerUserId: 'eng-2',
+      previousEngineerUserId: 'eng-1',
+    });
+    assert.deepEqual(plan.audience, { kind: 'users', userIds: ['eng-1'] });
+    assert.equal(plan.link, '/internal/technical-office');
+    assert.match(plan.title, /TCR-2026-000003 reassigned to another engineer/);
+    assert.match(plan.message, /reassigned from you/i);
+  });
   it('submission for approval notifies the Tech Lead (Technical Office manager) only', () => {
     const plan = planWorkflowNotification('TO_SUBMITTED_FOR_APPROVAL', { requestNumber: 'TCR-2026-000003', materialNumber: 'M1' });
     assert.deepEqual(plan.audience, { kind: 'roles', roleCodes: ['TECHNICAL_OFFICE_MANAGER'] });
@@ -197,7 +209,7 @@ describe('Tech Lead and Technical Engineer handoffs', () => {
 
 describe('Notification deep links and stored entity', () => {
   const REQ = 'ckreq0000000000000000001';
-  const base = { ...ctx, requestId: REQ, requestNumber: 'TCR-2026-000010', engineerUserId: 'eng-1', salesOwnerUserIds: ['s1'] };
+  const base = { ...ctx, requestId: REQ, requestNumber: 'TCR-2026-000010', engineerUserId: 'eng-1', previousEngineerUserId: 'eng-0', salesOwnerUserIds: ['s1'] };
   const technicalOffice = `/internal/technical-office?tab=custom_cables&request=${REQ}`;
   const costing = `/internal/costing?request=${REQ}`;
   const sales = `/internal/quotations?request=${REQ}`;
@@ -205,6 +217,7 @@ describe('Notification deep links and stored entity', () => {
   const expectations: Array<[WorkflowNotificationEvent, string, 'TechnicalOfficeRequest' | 'CommercialInquiry']> = [
     ['CUSTOMER_TO_TO', technicalOffice, 'TechnicalOfficeRequest'],
     ['TO_ASSIGNED_TO_ENGINEER', technicalOffice, 'TechnicalOfficeRequest'],
+    ['TO_REASSIGNED_FROM_ENGINEER', technicalOffice, 'TechnicalOfficeRequest'],
     ['TO_SUBMITTED_FOR_APPROVAL', technicalOffice, 'TechnicalOfficeRequest'],
     ['TO_RETURNED_TO_ENGINEER', technicalOffice, 'TechnicalOfficeRequest'],
     ['COSTING_RETURNED_TO_TO', technicalOffice, 'TechnicalOfficeRequest'],

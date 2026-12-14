@@ -537,6 +537,128 @@ export async function createCustomCableMaster(requestId: string, input: CreateCu
   return { request: toView(await loadRequest(row.id)), warnings };
 }
 
+export function buildAssignmentEventMetadata(params: {
+  fromState?: CustomCableState | null;
+  toState?: CustomCableState | null;
+  holderUserId: string | null;
+  previousHolderUserId: string | null;
+}): Prisma.InputJsonObject {
+  return {
+    action: 'assign',
+    ...(params.fromState ? { fromState: params.fromState } : {}),
+    ...(params.toState ? { toState: params.toState } : {}),
+    holderUserId: params.holderUserId,
+    previousHolderUserId: params.previousHolderUserId,
+  };
+}
+
+export async function notifyTechnicalOfficeAssignment(params: {
+  context: WorkflowNotificationContext;
+  actorId: string;
+  previousHolderUserId: string | null;
+  nextHolderUserId: string | null;
+  notifyFn?: typeof notifyWorkflowTransition;
+}): Promise<void> {
+  const notify = params.notifyFn ?? notifyWorkflowTransition;
+  if (params.nextHolderUserId && params.nextHolderUserId !== params.actorId) {
+    await notify('TO_ASSIGNED_TO_ENGINEER', {
+      ...params.context,
+      engineerUserId: params.nextHolderUserId,
+    });
+  }
+  if (
+    params.previousHolderUserId &&
+    params.previousHolderUserId !== params.nextHolderUserId &&
+    params.previousHolderUserId !== params.actorId
+  ) {
+    await notify('TO_REASSIGNED_FROM_ENGINEER', {
+      ...params.context,
+      engineerUserId: params.nextHolderUserId,
+      previousEngineerUserId: params.previousHolderUserId,
+    });
+  }
+}
+
+/**
+ * Legacy Technical Office assignment bridge (T7): routes PATCH /requests/:id/status
+ * assignment writes through the same TechnicalOfficeRequestEvent + notification path as
+ * `transitionCustomCableRequest('assign')`, without forcing legacy rows (`customCableState == null`)
+ * through the custom-cable state machine.
+ */
+export async function applyLegacyRequestAssignment(params: {
+  requestId: string;
+  assigneeUserId: string;
+  actor: RequestActor;
+  notes?: string | null;
+}) {
+  const prisma = requirePrisma();
+  const row = await loadRequest(params.requestId);
+  const previousHolderUserId = row.assignedToUserId ?? null;
+  const actorName = params.actor.name || params.actor.email || null;
+  const trimmedNotes = (params.notes || '').trim();
+  const notes = trimmedNotes ? `assign: ${trimmedNotes}` : 'assign';
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.technicalOfficeRequest.update({
+      where: { id: row.id },
+      data: { assignedToUserId: params.assigneeUserId },
+    });
+    await tx.technicalOfficeRequestEvent.create({
+      data: {
+        requestId: row.id,
+        fromCanonicalStatus: row.canonicalStatus,
+        toCanonicalStatus: row.canonicalStatus,
+        fromDisplayStatus: row.displayStatus,
+        toDisplayStatus: row.displayStatus,
+        changedByUserId: params.actor.id,
+        changedByUserName: actorName,
+        notes,
+        metadata: buildAssignmentEventMetadata({
+          holderUserId: params.assigneeUserId,
+          previousHolderUserId,
+        }),
+      },
+    });
+    return tx.technicalOfficeRequest.findUnique({
+      where: { id: row.id },
+      include: { events: { orderBy: { createdAt: 'desc' } } },
+    });
+  });
+
+  await appendServerAudit({
+    actorId: params.actor.id,
+    actorName,
+    entity: 'TechnicalOfficeRequest',
+    entityId: row.requestNumber,
+    action: 'LEGACY_TCR_ASSIGN',
+    oldValue: { assignedToUserId: previousHolderUserId },
+    newValue: { assignedToUserId: params.assigneeUserId },
+    message: `Technical Office request ${row.requestNumber}: assigned to ${params.assigneeUserId}`,
+  });
+
+  await notifyTechnicalOfficeAssignment({
+    context: {
+      inquiryId: row.inquiry?.id ?? row.inquiryId,
+      inquiryNumber: row.inquiry?.inquiryNumber,
+      customerName: row.inquiry?.customerName,
+      customerMasterId: row.inquiry?.customerMasterId ?? row.customerId,
+      materialNumber: row.createdMaterialNumber,
+      lineNumber: row.inquiryLine?.lineNumber,
+      requestId: row.id,
+      requestNumber: row.requestNumber,
+      constructionDescription: constructionOf(row),
+      reason: trimmedNotes || null,
+      engineerUserId: params.assigneeUserId,
+      previousEngineerUserId: previousHolderUserId,
+    },
+    actorId: params.actor.id,
+    previousHolderUserId,
+    nextHolderUserId: params.assigneeUserId,
+  });
+
+  return updated;
+}
+
 /** Applies one workflow action. Guards live in the pure state machine; this adds data preconditions + effects. */
 export async function transitionCustomCableRequest(
   requestId: string,
@@ -663,7 +785,15 @@ export async function transitionCustomCableRequest(
         changedByUserId: actor.id,
         changedByUserName: actorName,
         notes: reason ? `${action}: ${reason}` : action,
-        metadata: { action, fromState: current.state, toState: next.state, holderUserId: next.holderUserId },
+        metadata:
+          action === 'assign'
+            ? buildAssignmentEventMetadata({
+                fromState: current.state,
+                toState: next.state,
+                holderUserId: next.holderUserId,
+                previousHolderUserId: current.holderUserId,
+              })
+            : { action, fromState: current.state, toState: next.state, holderUserId: next.holderUserId },
       },
     });
   });
@@ -697,7 +827,7 @@ export async function transitionCustomCableRequest(
   if (next.state === 'SALES_READY') await stampSalesReceived(row.inquiryId);
 
   // After commit: in-app + email to the receiving role. Never throws and never rolls the transition back.
-  if (result.event) {
+  if (result.event || action === 'assign') {
     const context: WorkflowNotificationContext = {
       inquiryId: row.inquiry?.id ?? row.inquiryId,
       inquiryNumber: row.inquiry?.inquiryNumber,
@@ -710,16 +840,26 @@ export async function transitionCustomCableRequest(
       constructionDescription: constructionOf(row),
       reason,
       engineerUserId: next.holderUserId,
+      ...(action === 'assign' ? { previousEngineerUserId: current.holderUserId } : {}),
     };
-    await notifyWorkflowTransition(result.event, context);
-    // The customer's Sales owners get an information copy of the main handoffs.
-    if ((result.event === 'TO_TO_COSTING' || result.event === 'COSTING_TO_SALES') && row.customerId) {
-      const salesOwnerUserIds = await findSalesOwnerUserIds(row.customerId).catch(() => []);
-      await notifySalesOwnersCopy(result.event, { ...context, salesOwnerUserIds });
-    }
-    // VIP fast track: cost the approved cable right away (never throws; falls back to the Costing queue on any block).
-    if (action === 'approve' && isVipProcess(row.processCode)) {
-      await autoCostVipRequest({ requestId: row.id, actor, context });
+    if (action === 'assign') {
+      await notifyTechnicalOfficeAssignment({
+        context,
+        actorId: actor.id,
+        previousHolderUserId: current.holderUserId,
+        nextHolderUserId: next.holderUserId,
+      });
+    } else if (result.event) {
+      await notifyWorkflowTransition(result.event, context);
+      // The customer's Sales owners get an information copy of the main handoffs.
+      if ((result.event === 'TO_TO_COSTING' || result.event === 'COSTING_TO_SALES') && row.customerId) {
+        const salesOwnerUserIds = await findSalesOwnerUserIds(row.customerId).catch(() => []);
+        await notifySalesOwnersCopy(result.event, { ...context, salesOwnerUserIds });
+      }
+      // VIP fast track: cost the approved cable right away (never throws; falls back to the Costing queue on any block).
+      if (action === 'approve' && isVipProcess(row.processCode)) {
+        await autoCostVipRequest({ requestId: row.id, actor, context });
+      }
     }
   }
 

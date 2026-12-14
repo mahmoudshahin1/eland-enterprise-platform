@@ -19,8 +19,10 @@ import {
   evaluateTechnicalChecks,
   nextStage,
   previousStage,
+  resolveInitialPoPrefill,
   stageAge,
   type FinanceFigures,
+  type InquiryPoSource,
   type OrderFigures,
   type ReleaseCheck,
   type ReleaseStage,
@@ -211,21 +213,93 @@ async function loadOrder(salesOrderId: string): Promise<OrderWithRelease> {
   return order;
 }
 
-/** Creates the release record the first time a confirmed order is opened. */
-async function ensureRelease(order: OrderWithRelease, actor: RequestActor): Promise<OrderWithRelease> {
-  if (order.release) return order;
-  if (order.status !== 'CONFIRMED') {
-    throw issue('CONFLICT', `Only confirmed sales orders enter release; ${order.salesOrderNumber} is ${order.status}.`);
+async function loadInquiryPoSource(order: Pick<OrderWithRelease, 'inquiryId' | 'quotationId'>): Promise<InquiryPoSource | null> {
+  let inquiryId = order.inquiryId;
+  if (!inquiryId && order.quotationId) {
+    const quotation = await db().commercialQuotation.findUnique({
+      where: { id: order.quotationId },
+      select: { inquiryId: true },
+    });
+    inquiryId = quotation?.inquiryId ?? null;
   }
-  await db().$transaction(async (tx) => {
-    const created = await tx.salesOrderRelease.create({
-      data: { salesOrderId: order.id, stage: 'PO_VALIDATION', createdBy: actorName(actor) },
-    });
-    await tx.salesOrderReleaseEvent.create({
-      data: { releaseId: created.id, action: 'STARTED', toStage: 'PO_VALIDATION', actorId: actor.id, actorName: actorName(actor) },
-    });
+  if (!inquiryId) return null;
+  const inquiry = await db().commercialInquiry.findUnique({
+    where: { id: inquiryId },
+    select: { id: true, inquiryNumber: true, commercialMetadata: true },
   });
-  return loadOrder(order.id);
+  if (!inquiry) return null;
+  return {
+    inquiryId: inquiry.id,
+    inquiryNumber: inquiry.inquiryNumber,
+    commercialMetadata: inquiry.commercialMetadata,
+  };
+}
+
+/** Creates the release record the first time a confirmed order is opened, pre-filling PO once if present on the inquiry. */
+async function ensureRelease(order: OrderWithRelease, actor: RequestActor): Promise<OrderWithRelease> {
+  if (!order.release) {
+    if (order.status !== 'CONFIRMED') {
+      throw issue('CONFLICT', `Only confirmed sales orders enter release; ${order.salesOrderNumber} is ${order.status}.`);
+    }
+    const inquiry = await loadInquiryPoSource(order);
+    const prefill = resolveInitialPoPrefill(null, [], inquiry);
+    await db().$transaction(async (tx) => {
+      const created = await tx.salesOrderRelease.create({
+        data: {
+          salesOrderId: order.id,
+          stage: 'PO_VALIDATION',
+          createdBy: actorName(actor),
+          ...(prefill ? { poNumber: prefill.poNumber } : {}),
+        },
+      });
+      await tx.salesOrderReleaseEvent.create({
+        data: { releaseId: created.id, action: 'STARTED', toStage: 'PO_VALIDATION', actorId: actor.id, actorName: actorName(actor) },
+      });
+      if (prefill) {
+        await tx.salesOrderReleaseEvent.create({
+          data: {
+            releaseId: created.id,
+            action: 'PREFILL_PO',
+            toStage: 'PO_VALIDATION',
+            note: prefill.note,
+            payloadJson: prefill.payload as Prisma.InputJsonValue,
+            actorId: actor.id,
+            actorName: actorName(actor),
+          },
+        });
+      }
+    });
+    return loadOrder(order.id);
+  }
+
+  // One-way first-open pre-fill fallback if a release record already existed with no PO yet and no prior PO action.
+  if (!order.release.poNumber) {
+    const inquiry = await loadInquiryPoSource(order);
+    const prefill = resolveInitialPoPrefill(order.release.poNumber, order.release.events, inquiry);
+    if (prefill) {
+      await db().$transaction(async (tx) => {
+        await tx.salesOrderRelease.update({
+          where: { id: order.release!.id },
+          data: { poNumber: prefill.poNumber },
+        });
+        await tx.salesOrderReleaseEvent.create({
+          data: {
+            releaseId: order.release!.id,
+            action: 'PREFILL_PO',
+            fromStage: order.release!.stage,
+            toStage: order.release!.stage,
+            note: prefill.note,
+            payloadJson: prefill.payload as Prisma.InputJsonValue,
+            actorId: actor.id,
+            actorName: actorName(actor),
+          },
+        });
+      });
+      return loadOrder(order.id);
+    }
+  }
+
+  return order;
 }
 
 export async function getRelease(actor: RequestActor, salesOrderId: string) {
