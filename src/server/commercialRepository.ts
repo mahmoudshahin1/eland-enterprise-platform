@@ -41,7 +41,14 @@ import { assertCanAccessInquiryOwnership } from './rbac';
 import { issue } from '../platform/errors/domainError';
 import { RequestActor } from './auth';
 import { readStoredFile, writeStoredFile } from './fileStorage';
-import { portalInquiryEditable, portalLifecycleFromInquiry, withPortalLifecycle } from '../domain/inquiryPortalLifecycle';
+import {
+  isInquiryCalculatedOrSubmitted,
+  isRevisionWorthyHeaderPatch,
+  portalInquiryEditable,
+  portalLifecycleFromInquiry,
+  withPortalLifecycle,
+} from '../domain/inquiryPortalLifecycle';
+import { createAutoRevisionOnEdit } from './inquiryPortalLifecycleRepository';
 import { lookupCustomerMasterId, resolveCustomerMasterIdForActor, assertCustomerBusinessScope } from './customerScope';
 import { applyMarketMetalSourceOnUpdate, applySystemMarketMetalDefaultsOnCreate } from '../domain/marketMetalPriceDefaults';
 import { assertInquiryMetalOverridePatchAllowed } from '../domain/inquiryMetalOverridePolicy';
@@ -570,24 +577,10 @@ export async function addInquiryLine(
   actor: { id?: string; name?: string; email?: string; userType?: string; customerId?: string; customerMasterIds?: string[] }
 ) {
   const prisma = requirePrisma();
-  const inquiry = await prisma.commercialInquiry.findFirst({
-    where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
-    include: { lines: true },
+  const { inquiry } = await resolveMutableInquiryForEdit(inquiryId, actor as RequestActor, {
+    isLineWrite: true,
+    reason: 'Inquiry line added after calculation/submission',
   });
-
-  if (!inquiry) {
-    const err = new Error(`Inquiry ${inquiryId} not found.`);
-    (err as Error & { code: string }).code = 'NOT_FOUND';
-    throw err;
-  }
-
-  assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
-
-  if (inquiry.status !== 'DRAFT' && inquiry.status !== 'UNDER_REVIEW') {
-    const err = new Error(`Inquiry ${inquiry.inquiryNumber} must be in DRAFT to add lines.`);
-    (err as Error & { code: string }).code = 'INVALID_STATE';
-    throw err;
-  }
 
   const nextLineNumber = inquiry.lines.length > 0 ? Math.max(...inquiry.lines.map((l) => l.lineNumber)) + 1 : 1;
   const requestedQuantity = positiveNumber(input.requestedQuantity) ?? 1;
@@ -946,7 +939,7 @@ export async function sendInquiryToSales(
 
 async function loadMutableInquiry(inquiryId: string, actor: RequestActor) {
   const prisma = requirePrisma();
-  let inquiry = await prisma.commercialInquiry.findFirst({
+  const inquiry = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
     include: { lines: { orderBy: { lineNumber: 'asc' } } },
   });
@@ -971,52 +964,54 @@ async function loadMutableInquiry(inquiryId: string, actor: RequestActor) {
     (err as Error & { code: string }).code = 'INVALID_STATE';
     throw err;
   }
-
-  // Automatic Version Rollover:
-  // If the inquiry was calculated (QUOTED / NOT_SUBMITTED) and is now modified,
-  // roll it over to a new version (e.g. V1 -> V2) and reset to DRAFT / OPEN.
-  const lifecycle = portalLifecycleFromInquiry(inquiry);
-  if (inquiry.status === 'QUOTED' || lifecycle === 'NOT_SUBMITTED') {
-    const nextVersionNo = (inquiry.versionNo || 1) + 1;
-    const currentMeta = (inquiry.commercialMetadata && typeof inquiry.commercialMetadata === 'object' && !Array.isArray(inquiry.commercialMetadata))
-      ? (inquiry.commercialMetadata as Record<string, unknown>)
-      : {};
-    const updatedMeta = withPortalLifecycle(currentMeta, 'OPEN', {
-      commercialValueState: 'RECALCULATION_REQUIRED',
-      calculatedLineFingerprint: null,
-      calculatedSnapshot: null,
-      previousCalculatedVersion: inquiry.versionNo || 1,
-    });
-
-    inquiry = await prisma.commercialInquiry.update({
-      where: { id: inquiry.id },
-      data: {
-        versionNo: nextVersionNo,
-        status: 'DRAFT',
-        commercialMetadata: updatedMeta as Prisma.InputJsonValue,
-        modifiedBy: actor.name || actor.email || inquiry.modifiedBy,
-      },
-      include: { lines: { orderBy: { lineNumber: 'asc' } } },
-    });
-
-    appendAudit({
-      actorId: actor.id,
-      actorName: actor.name || actor.email,
-      entity: 'CommercialInquiry',
-      entityId: inquiry.inquiryNumber,
-      action: 'SUPERSEDE',
-      oldValue: { versionNo: (inquiry.versionNo || 1) - 1, status: 'QUOTED' },
-      newValue: { versionNo: inquiry.versionNo, status: 'DRAFT' },
-      message: `Inquiry ${inquiry.inquiryNumber} modified after calculation; advanced to V${inquiry.versionNo} in DRAFT.`,
-    });
-  }
-
-  if (inquiry.status !== 'DRAFT' && inquiry.status !== 'UNDER_REVIEW') {
-    const err = new Error(`Inquiry ${inquiry.inquiryNumber} must be in DRAFT to edit header/lines.`);
-    (err as Error & { code: string }).code = 'INVALID_STATE';
-    throw err;
-  }
   return inquiry;
+}
+
+async function resolveMutableInquiryForEdit(
+  inquiryId: string,
+  actor: RequestActor,
+  options: { isLineWrite: boolean; headerPatch?: UpdateInquiryInput; reason: string }
+) {
+  const inquiry = await loadMutableInquiry(inquiryId, actor);
+  if (!isInquiryCalculatedOrSubmitted(inquiry)) {
+    if (inquiry.status !== 'DRAFT' && inquiry.status !== 'UNDER_REVIEW') {
+      const err = new Error(`Inquiry ${inquiry.inquiryNumber} must be in DRAFT to edit header/lines.`);
+      (err as Error & { code: string }).code = 'INVALID_STATE';
+      throw err;
+    }
+    return {
+      inquiry,
+      revised: false,
+      priorLines: inquiry.lines,
+      allowInPlaceCosmeticOnly: false,
+    };
+  }
+  if (!options.isLineWrite && !isRevisionWorthyHeaderPatch(inquiry, (options.headerPatch || {}) as Record<string, unknown>)) {
+    return {
+      inquiry,
+      revised: false,
+      priorLines: inquiry.lines,
+      allowInPlaceCosmeticOnly: true,
+    };
+  }
+  const revisedInquiry = await createAutoRevisionOnEdit(inquiry.id, options.reason, actor);
+  return {
+    inquiry: revisedInquiry,
+    revised: true,
+    priorLines: inquiry.lines,
+    allowInPlaceCosmeticOnly: false,
+  };
+}
+
+function findTargetLineAfterRevision<T extends { id: string; lineNumber: number }>(
+  inquiryLines: T[],
+  priorLines: Array<{ id: string; lineNumber: number }>,
+  lineId: string,
+  revised: boolean
+): T | undefined {
+  if (!revised) return inquiryLines.find((l) => l.id === lineId);
+  const prior = priorLines.find((l) => l.id === lineId);
+  return prior ? inquiryLines.find((l) => l.lineNumber === prior.lineNumber) : undefined;
 }
 
 export async function updateInquiry(
@@ -1025,7 +1020,11 @@ export async function updateInquiry(
   actor: RequestActor
 ) {
   const prisma = requirePrisma();
-  const inquiry = await loadMutableInquiry(inquiryId, actor);
+  const { inquiry, allowInPlaceCosmeticOnly } = await resolveMutableInquiryForEdit(inquiryId, actor, {
+    isLineWrite: false,
+    headerPatch: input,
+    reason: 'Inquiry header edited after calculation/submission',
+  });
 
   let baseCommercialMetadata: Record<string, unknown> | undefined;
   if (input.commercialMetadata !== undefined) {
@@ -1049,7 +1048,7 @@ export async function updateInquiry(
 
   const nextCommercialMetadata =
     baseCommercialMetadata !== undefined
-      ? inquiry.status === 'DRAFT'
+      ? inquiry.status === 'DRAFT' && !allowInPlaceCosmeticOnly
         ? withPortalLifecycle(baseCommercialMetadata, 'OPEN', {
             commercialValueState: 'RECALCULATION_REQUIRED',
             calculatedLineFingerprint: null,
@@ -1060,32 +1059,47 @@ export async function updateInquiry(
 
   const updated = await prisma.commercialInquiry.update({
     where: { id: inquiry.id },
-    data: {
-      ...(input.customerName !== undefined && actor.userType !== 'customer'
-        ? { customerName: input.customerName }
-        : {}),
-      contactPerson: input.contactPerson ?? inquiry.contactPerson,
-      customerReference: input.customerReference ?? inquiry.customerReference,
-      inquiryDate: input.inquiryDate ? new Date(input.inquiryDate) : inquiry.inquiryDate,
-      requestedDeliveryDate: input.requestedDeliveryDate
-        ? new Date(input.requestedDeliveryDate)
-        : inquiry.requestedDeliveryDate,
-      currency: input.currency ? input.currency.toUpperCase() : inquiry.currency,
-      incoterms: input.incoterms ?? inquiry.incoterms,
-      paymentTerms: input.paymentTerms ?? inquiry.paymentTerms,
-      deliveryTerms: input.deliveryTerms ?? inquiry.deliveryTerms,
-      projectName: input.projectName ?? inquiry.projectName,
-      notes: input.notes ?? inquiry.notes,
-      salesAgent: input.salesAgent ?? inquiry.salesAgent,
-      quotationOwner: input.quotationOwner ?? inquiry.quotationOwner,
-      commercialMetadata:
-        nextCommercialMetadata !== undefined
-          ? (nextCommercialMetadata as Prisma.InputJsonValue)
-          : inquiry.commercialMetadata === null
-            ? Prisma.JsonNull
-            : inquiry.commercialMetadata,
-      modifiedBy: actor.name || actor.email || inquiry.modifiedBy,
-    },
+    data: allowInPlaceCosmeticOnly
+      ? {
+          contactPerson: input.contactPerson ?? inquiry.contactPerson,
+          customerReference: input.customerReference ?? inquiry.customerReference,
+          notes: input.notes ?? inquiry.notes,
+          salesAgent: input.salesAgent ?? inquiry.salesAgent,
+          quotationOwner: input.quotationOwner ?? inquiry.quotationOwner,
+          commercialMetadata:
+            nextCommercialMetadata !== undefined
+              ? (nextCommercialMetadata as Prisma.InputJsonValue)
+              : inquiry.commercialMetadata === null
+                ? Prisma.JsonNull
+                : inquiry.commercialMetadata,
+          modifiedBy: actor.name || actor.email || inquiry.modifiedBy,
+        }
+      : {
+          ...(input.customerName !== undefined && actor.userType !== 'customer'
+            ? { customerName: input.customerName }
+            : {}),
+          contactPerson: input.contactPerson ?? inquiry.contactPerson,
+          customerReference: input.customerReference ?? inquiry.customerReference,
+          inquiryDate: input.inquiryDate ? new Date(input.inquiryDate) : inquiry.inquiryDate,
+          requestedDeliveryDate: input.requestedDeliveryDate
+            ? new Date(input.requestedDeliveryDate)
+            : inquiry.requestedDeliveryDate,
+          currency: input.currency ? input.currency.toUpperCase() : inquiry.currency,
+          incoterms: input.incoterms ?? inquiry.incoterms,
+          paymentTerms: input.paymentTerms ?? inquiry.paymentTerms,
+          deliveryTerms: input.deliveryTerms ?? inquiry.deliveryTerms,
+          projectName: input.projectName ?? inquiry.projectName,
+          notes: input.notes ?? inquiry.notes,
+          salesAgent: input.salesAgent ?? inquiry.salesAgent,
+          quotationOwner: input.quotationOwner ?? inquiry.quotationOwner,
+          commercialMetadata:
+            nextCommercialMetadata !== undefined
+              ? (nextCommercialMetadata as Prisma.InputJsonValue)
+              : inquiry.commercialMetadata === null
+                ? Prisma.JsonNull
+                : inquiry.commercialMetadata,
+          modifiedBy: actor.name || actor.email || inquiry.modifiedBy,
+        },
     include: { lines: { orderBy: { lineNumber: 'asc' } }, quotations: { where: { isCurrent: true } } },
   });
 
@@ -1368,8 +1382,11 @@ export async function updateInquiryLine(
   actor: RequestActor
 ) {
   const prisma = requirePrisma();
-  const inquiry = await loadMutableInquiry(inquiryId, actor);
-  const line = inquiry.lines.find((l) => l.id === lineId);
+  const { inquiry, revised, priorLines } = await resolveMutableInquiryForEdit(inquiryId, actor, {
+    isLineWrite: true,
+    reason: 'Inquiry line updated after calculation/submission',
+  });
+  const line = findTargetLineAfterRevision(inquiry.lines, priorLines, lineId, revised);
   if (!line) {
     const err = new Error(`Inquiry line ${lineId} not found.`);
     (err as Error & { code: string }).code = 'NOT_FOUND';
@@ -1729,8 +1746,11 @@ function inquiryLineDeleteBlocked(lineNumber: number, detail: string): Error & {
 
 export async function deleteInquiryLine(inquiryId: string, lineId: string, actor: RequestActor) {
   const prisma = requirePrisma();
-  const inquiry = await loadMutableInquiry(inquiryId, actor);
-  const line = inquiry.lines.find((l) => l.id === lineId);
+  const { inquiry, revised, priorLines } = await resolveMutableInquiryForEdit(inquiryId, actor, {
+    isLineWrite: true,
+    reason: 'Inquiry line deleted after calculation/submission',
+  });
+  const line = findTargetLineAfterRevision(inquiry.lines, priorLines, lineId, revised);
   if (!line) {
     const err = new Error(`Inquiry line ${lineId} not found.`);
     (err as Error & { code: string }).code = 'NOT_FOUND';
@@ -1830,13 +1850,16 @@ export async function deleteInquiryLine(inquiryId: string, lineId: string, actor
     message: `Deleted line #${line.lineNumber} from inquiry ${inquiry.inquiryNumber}`,
   });
 
-  return { deleted: true, lineId: line.id };
+  return { deleted: true, lineId: line.id, inquiryId: inquiry.id, revised };
 }
 
 export async function duplicateInquiryLine(inquiryId: string, lineId: string, actor: RequestActor) {
   const prisma = requirePrisma();
-  const inquiry = await loadMutableInquiry(inquiryId, actor);
-  const line = inquiry.lines.find((l) => l.id === lineId);
+  const { inquiry, revised, priorLines } = await resolveMutableInquiryForEdit(inquiryId, actor, {
+    isLineWrite: true,
+    reason: 'Inquiry line duplicated after calculation/submission',
+  });
+  const line = findTargetLineAfterRevision(inquiry.lines, priorLines, lineId, revised);
   if (!line) {
     const err = new Error(`Inquiry line ${lineId} not found.`);
     (err as Error & { code: string }).code = 'NOT_FOUND';
@@ -1890,9 +1913,18 @@ export async function reorderInquiryLines(
   lineIdsInOrder: string[],
   actor: RequestActor
 ) {
-  const inquiry = await loadMutableInquiry(inquiryId, actor);
+  const { inquiry, revised, priorLines } = await resolveMutableInquiryForEdit(inquiryId, actor, {
+    isLineWrite: true,
+    reason: 'Inquiry lines reordered after calculation/submission',
+  });
+  const mappedOrder = revised
+    ? lineIdsInOrder.map((oldId) => {
+        const prior = priorLines.find((l) => l.id === oldId);
+        return prior ? inquiry.lines.find((l) => l.lineNumber === prior.lineNumber)?.id || oldId : oldId;
+      })
+    : lineIdsInOrder;
   const existingIds = inquiry.lines.map((l) => l.id).sort().join(',');
-  const requestedIds = [...lineIdsInOrder].sort().join(',');
+  const requestedIds = [...mappedOrder].sort().join(',');
   if (existingIds !== requestedIds) {
     const err = new Error('Line order payload must include all inquiry lines exactly once.');
     (err as Error & { code: string }).code = 'INVALID_STATE';
@@ -1900,7 +1932,7 @@ export async function reorderInquiryLines(
   }
   const prisma = requirePrisma();
   await prisma.$transaction(
-    lineIdsInOrder.map((id, index) =>
+    mappedOrder.map((id, index) =>
       prisma.commercialInquiryLine.update({
         where: { id },
         data: { lineNumber: index + 1 },

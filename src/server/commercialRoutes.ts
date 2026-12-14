@@ -431,9 +431,10 @@ inquiriesRouter.post('/:id/lines', async (req, res) => {
 
   try {
     const line = await addInquiryLine(req.params.id, req.body || {}, actor);
+    const targetInquiryId = line.inquiryId || req.params.id;
     // rc7: a released cable's Cable Master TDS becomes the line's technical offer at once.
-    await attachMissingLineTds(req.params.id, actor).catch(() => []);
-    const inquiry = await getInquiryById(req.params.id);
+    await attachMissingLineTds(targetInquiryId, actor).catch(() => []);
+    const inquiry = await getInquiryById(targetInquiryId);
     res.status(201).json({
       line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0] || line,
       inquiry: inquiry ? projectInquiryForActor(inquiry, actor) : undefined,
@@ -471,10 +472,15 @@ inquiriesRouter.patch('/:id/lines/:lineId', async (req, res) => {
   if (!actor) return;
   try {
     const line = await updateInquiryLine(req.params.id, req.params.lineId, req.body || {}, actor);
+    const targetInquiryId = line.inquiryId || req.params.id;
     if (req.body && typeof req.body === 'object' && 'materialNumber' in req.body) {
-      await attachMissingLineTds(req.params.id, actor).catch(() => []);
+      await attachMissingLineTds(targetInquiryId, actor).catch(() => []);
     }
-    res.json({ line, message: 'Inquiry line updated successfully.' });
+    res.json({
+      line,
+      revisedInquiryId: line.inquiryId !== req.params.id ? line.inquiryId : undefined,
+      message: 'Inquiry line updated successfully.',
+    });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
@@ -531,7 +537,10 @@ inquiriesRouter.delete('/:id/lines/:lineId', async (req, res) => {
   if (!actor) return;
   try {
     const result = await deleteInquiryLine(req.params.id, req.params.lineId, actor);
-    res.json(result);
+    res.json({
+      ...result,
+      revisedInquiryId: result.revised ? result.inquiryId : undefined,
+    });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });

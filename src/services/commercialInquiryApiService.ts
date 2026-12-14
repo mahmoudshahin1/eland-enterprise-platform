@@ -9,6 +9,7 @@ export type InquiryLineAttachmentDto = InquiryLineAttachmentSummary;
 
 export interface CommercialInquiryLineDto {
   id: string;
+  inquiryId?: string;
   lineNumber: number;
   materialNumber?: string | null;
   customerCode?: string | null;

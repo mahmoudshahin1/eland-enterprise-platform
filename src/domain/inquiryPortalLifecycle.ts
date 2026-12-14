@@ -167,6 +167,95 @@ export function portalRevisionWindowOpen(input: {
   return (input.now ?? Date.now()) <= end;
 }
 
+export const REVISION_TRIGGER_HEADER_FIELDS = [
+  'currency',
+  'incoterms',
+  'paymentTerms',
+  'deliveryTerms',
+  'requestedDeliveryDate',
+  'projectName',
+] as const;
+
+function normalizeDateDay(value: unknown): string {
+  if (value == null || value === '') return '';
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? '' : value.toISOString().slice(0, 10);
+  }
+  const str = String(value).trim();
+  if (!str) return '';
+  const parsed = new Date(str);
+  return Number.isNaN(parsed.getTime()) ? str : parsed.toISOString().slice(0, 10);
+}
+
+export function isInquiryCalculatedOrSubmitted(input: {
+  status?: string | null;
+  commercialMetadata?: unknown;
+}): boolean {
+  const status = String(input.status || '').toUpperCase();
+  if (status && status !== 'DRAFT') return true;
+  return portalLifecycleFromInquiry(input) === 'NOT_SUBMITTED';
+}
+
+export function isRevisionWorthyHeaderPatch(
+  current: {
+    currency?: string | null;
+    incoterms?: string | null;
+    paymentTerms?: string | null;
+    deliveryTerms?: string | null;
+    requestedDeliveryDate?: Date | string | null;
+    projectName?: string | null;
+  },
+  patch: Record<string, unknown>
+): boolean {
+  if (patch.currency !== undefined) {
+    const nextCurrency = String(patch.currency ?? '').trim().toUpperCase();
+    const prevCurrency = String(current.currency ?? '').trim().toUpperCase();
+    if (nextCurrency && nextCurrency !== prevCurrency) return true;
+  }
+  for (const field of ['incoterms', 'paymentTerms', 'deliveryTerms', 'projectName'] as const) {
+    if (patch[field] !== undefined) {
+      const nextVal = String(patch[field] ?? '').trim();
+      const prevVal = String(current[field] ?? '').trim();
+      if (nextVal !== prevVal) return true;
+    }
+  }
+  if (patch.requestedDeliveryDate !== undefined) {
+    const nextDay = normalizeDateDay(patch.requestedDeliveryDate);
+    const prevDay = normalizeDateDay(current.requestedDeliveryDate);
+    if (nextDay !== prevDay) return true;
+  }
+  return false;
+}
+
+export function canReviseEditableInquiry(input: {
+  status?: string | null;
+  commercialMetadata?: unknown;
+  isCurrent?: boolean | null;
+  salesOrderSent?: boolean;
+  agreementReleased?: boolean;
+}): { ok: true } | { ok: false; reason: string } {
+  if (input.isCurrent === false) return { ok: false, reason: 'Only the current inquiry revision can be revised.' };
+  const status = String(input.status || '').toUpperCase();
+  const lifecycle = portalLifecycleFromInquiry(input);
+  if (status === 'CANCELLED' || status === 'CLOSED' || lifecycle === 'CANCELED') {
+    return { ok: false, reason: `Inquiry is ${status || lifecycle} and cannot be revised.` };
+  }
+  if (lifecycle === 'ACCEPTED') {
+    return { ok: false, reason: 'Approved inquiries require an explicit Create Revision request.' };
+  }
+  const meta = metadataRecord(input.commercialMetadata);
+  const released =
+    input.agreementReleased === true ||
+    Boolean(meta.releasedAgreementId) ||
+    meta.productionStatus === 'RELEASED_TO_PRODUCTION';
+  if (released) return { ok: false, reason: 'This inquiry was released and can only be copied.' };
+  if (input.salesOrderSent) return { ok: false, reason: 'The sales order was already sent.' };
+  if (!isInquiryCalculatedOrSubmitted(input)) {
+    return { ok: false, reason: 'Inquiry is still in DRAFT.' };
+  }
+  return { ok: true };
+}
+
 export function portalCanCreateRevision(input: {
   status?: string | null;
   commercialMetadata?: unknown;
@@ -175,7 +264,11 @@ export function portalCanCreateRevision(input: {
   vip?: boolean;
   salesOrderSent?: boolean;
   agreementReleased?: boolean;
+  allowCalculatedOrSubmitted?: boolean;
 }): { ok: true } | { ok: false; reason: string } {
+  if (input.allowCalculatedOrSubmitted && isInquiryCalculatedOrSubmitted(input)) {
+    return canReviseEditableInquiry(input);
+  }
   if (input.vip === false) return { ok: false, reason: 'Revision is available for VIP inquiries only.' };
   if (input.isCurrent === false) return { ok: false, reason: 'Only the current inquiry revision can be revised.' };
   if (portalLifecycleFromInquiry(input) !== 'ACCEPTED') {

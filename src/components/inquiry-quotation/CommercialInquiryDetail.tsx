@@ -1215,10 +1215,14 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         ...(payload.commercialMetadata || {}),
       };
       const updated = await updateCommercialInquiry(jwtToken, inquiry.id, payload);
+      const revised = updated.id !== inquiry.id;
       setInquiry(updated);
       setHeaderForm(buildHeaderFormFromInquiry(updated));
-      notify('Inquiry header saved.');
+      notify(revised ? `Saved as Revision ${updated.versionNo}.` : 'Inquiry header saved.');
       notifyInquiryChanged(updated);
+      if (revised && isCustomer) {
+        navigate(customerInquiryDetailPath(updated.id));
+      }
       if (deliveryFocusSignal > 0) {
         setTab('container_study');
         setContainerStudyRefreshKey((n) => n + 1);
@@ -1664,16 +1668,24 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     }
     setCuttingError(null);
     try {
-      await updateCommercialInquiryLine(jwtToken, inquiry.id, editingLine.id, {
+      const updatedLine = await updateCommercialInquiryLine(jwtToken, inquiry.id, editingLine.id, {
         cableDescription: lineEditForm.cableDescription,
         requestedQuantity,
         requestedLengthMeters: lengthM,
         cuttingLengthMeters: cuttingM,
         drumType: lineEditForm.drumType,
       });
-      await load();
-      setEditingLineId(null);
-      notify('Line updated.');
+      const targetInquiryId = updatedLine.inquiryId || inquiry.id;
+      const revised = targetInquiryId !== inquiry.id;
+      if (revised && isCustomer) {
+        setEditingLineId(null);
+        notify('Saved as a new revision.');
+        navigate(customerInquiryDetailPath(targetInquiryId));
+      } else {
+        await load();
+        setEditingLineId(null);
+        notify(revised ? 'Saved as a new revision.' : 'Line updated.');
+      }
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Line update failed');
     }

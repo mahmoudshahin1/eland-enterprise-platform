@@ -601,6 +601,12 @@ export async function persistV2QuotationPricing(
   const updated = await prisma.commercialQuotation.update({
     where: { id: quotation.id },
     data: {
+      currency: inquiry.currency,
+      incoterms: inquiry.incoterms,
+      paymentTerms: inquiry.paymentTerms,
+      deliveryTerms: inquiry.deliveryTerms,
+      inquiryVersionNo: inquiry.versionNo,
+      inquirySnapshot: asJson(buildInquiryHeaderSnapshot(inquiry)),
       sellingPrice: totalSelling,
       materialCostTotal: totalMaterialCost,
       commercialPricingStatus: hasApprovalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
@@ -1500,6 +1506,17 @@ async function syncVipDraftLinesFromInquiry(
       },
     });
   }
+  await prisma.commercialQuotation.update({
+    where: { id: quotationId },
+    data: {
+      currency: inquiry.currency,
+      incoterms: inquiry.incoterms,
+      paymentTerms: inquiry.paymentTerms,
+      deliveryTerms: inquiry.deliveryTerms,
+      inquiryVersionNo: inquiry.versionNo,
+      inquirySnapshot: asJson(buildInquiryHeaderSnapshot(inquiry)),
+    },
+  });
 }
 
 /**
