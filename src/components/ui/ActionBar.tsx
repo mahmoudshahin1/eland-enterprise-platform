@@ -50,7 +50,7 @@ interface Props {
 }
 
 /**
- * Energya 1-click action bar ("القرار بزر واحد"): every decision a role can take on the open record,
+ * Energya 1-click action bar ("1-Click Decision"): every decision a role can take on the open record,
  * at the top of the drawer / page, with inline reasons for return and reject.
  */
 export const ActionBar: React.FC<Props> = ({ title, status, actions, busy, error, notice, emptyText, sticky = true, testId }) => {

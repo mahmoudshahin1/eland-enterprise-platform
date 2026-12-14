@@ -1,12 +1,10 @@
-import { ComponentType, FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { ComponentType, FormEvent, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
-  ChevronDown,
   Eye,
   EyeOff,
   Factory,
-  Globe,
   Loader2,
   Lock,
   Mail,
@@ -22,7 +20,6 @@ import { isPostLoginBlocked, resolvePostLoginDestination } from '../app/shellRou
 import { UserAccount } from '../types';
 
 const LOGIN_HERO_IMAGE = '/login-cables.jpg';
-const FUTURE_LANGUAGES = ['English', 'العربية'] as const;
 
 function safeRedirectFrom(from: unknown): string | null {
   if (typeof from !== 'string' || !from.startsWith('/') || from.startsWith('//')) return null;
@@ -53,10 +50,6 @@ export default function LoginPage() {
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [language, setLanguage] = useState<(typeof FUTURE_LANGUAGES)[number]>('English');
-  const [languageOpen, setLanguageOpen] = useState(false);
-  const languageMenuId = useId();
-  const languageRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!currentUser) return;
@@ -68,22 +61,6 @@ export default function LoginPage() {
       setError(message);
     })();
   }, [currentUser, logout]);
-
-  useEffect(() => {
-    if (!languageOpen) return;
-    const onPointer = (event: MouseEvent) => {
-      if (!languageRef.current?.contains(event.target as Node)) setLanguageOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setLanguageOpen(false);
-    };
-    document.addEventListener('mousedown', onPointer);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onPointer);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [languageOpen]);
 
   const finishLogin = async (user: UserAccount) => {
     const dest = resolvePostLoginDestination(user);
@@ -126,48 +103,6 @@ export default function LoginPage() {
   const showForgotPassword = activeAuthView === 'forgot_password';
   const fieldClass =
     'w-full h-11 rounded-none border border-slate-200 bg-slate-50/60 ps-10 pe-3 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-brand-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 disabled:bg-slate-50 transition-all';
-
-  const languageSelector = (
-    <div className="relative" ref={languageRef}>
-      <button
-        type="button"
-        className="inline-flex h-9 items-center gap-1.5 rounded-none border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 shadow-xs hover:border-slate-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30"
-        aria-haspopup="listbox"
-        aria-expanded={languageOpen}
-        aria-controls={languageMenuId}
-        onClick={() => setLanguageOpen((open) => !open)}
-      >
-        <Globe className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-        <span>{language}</span>
-        <ChevronDown className="h-3 w-3 text-slate-400" aria-hidden="true" />
-      </button>
-      {languageOpen && (
-        <ul
-          id={languageMenuId}
-          role="listbox"
-          aria-label="Language"
-          className="absolute end-0 z-20 mt-1 w-36 overflow-hidden rounded-none border border-slate-200 bg-white py-1 shadow-lg"
-        >
-          {FUTURE_LANGUAGES.map((lang) => (
-            <li key={lang} role="option" aria-selected={language === lang}>
-              <button
-                type="button"
-                className={`w-full px-3 py-2 text-left text-xs hover:bg-slate-50 ${
-                  language === lang ? 'font-semibold text-brand-700' : 'text-slate-700'
-                }`}
-                onClick={() => {
-                  setLanguage(lang);
-                  setLanguageOpen(false);
-                }}
-              >
-                {lang}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
 
   return (
     <div className="relative min-h-dvh overflow-x-hidden bg-white">
@@ -221,12 +156,11 @@ export default function LoginPage() {
 
         {/* RIGHT PANEL */}
         <main className="relative flex min-h-dvh flex-col justify-between p-6 sm:p-8 lg:p-12 bg-white">
-          {/* Header row: Mobile Logo + Language Selector */}
+          {/* Header row: Mobile Logo */}
           <div className="flex items-center justify-between lg:justify-end w-full">
             <div className="lg:hidden">
               <BrandLogo className="h-16 w-auto sm:h-20" alt="Energya Cables / elsewedy HELAL" />
             </div>
-            {languageSelector}
           </div>
 
           {/* Center Form: Placed directly on the white background without card container */}

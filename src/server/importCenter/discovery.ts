@@ -64,13 +64,13 @@ export const DISTINCT_CAP = 20;
 
 const NAME_EXCLUSIONS: { pattern: RegExp; reason: ExcludedReason }[] = [
   { pattern: /^read\s?me$/i, reason: 'README' },
-  { pattern: /^اقرأني$/, reason: 'README' },
+  { pattern: /^\u0627\u0642\u0631\u0623\u0646\u064a$/, reason: 'README' },
   { pattern: /^instructions?$/i, reason: 'INSTRUCTIONS' },
-  { pattern: /^تعليمات$/, reason: 'INSTRUCTIONS' },
+  { pattern: /^\u062a\u0639\u0644\u064a\u0645\u0627\u062a$/, reason: 'INSTRUCTIONS' },
   { pattern: /^metadata$/i, reason: 'METADATA' },
   { pattern: /^(about|info|cover)$/i, reason: 'METADATA' },
   { pattern: /^notes?$/i, reason: 'NOTES' },
-  { pattern: /^ملاحظات$/, reason: 'NOTES' },
+  { pattern: /^\u0645\u0644\u0627\u062d\u0638\u0627\u062a$/, reason: 'NOTES' },
 ];
 
 function isBlank(v: CellValue): boolean {

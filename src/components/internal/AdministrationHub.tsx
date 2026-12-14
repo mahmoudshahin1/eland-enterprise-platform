@@ -64,7 +64,6 @@ function authHeaders(token: string | null) {
 export const AdministrationHub: React.FC = () => {
   const { jwtToken } = useAuth();
   const token = jwtToken || readAccessToken();
-  const [adminLang, setAdminLang] = useState<'en' | 'ar'>('en');
   const [tab, setTab] = useState<AdminTab>('overview');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -262,13 +261,6 @@ export const AdministrationHub: React.FC = () => {
         </div>
         <div className="flex gap-2">
           <button
-            type="button"
-            onClick={() => setAdminLang(adminLang === 'en' ? 'ar' : 'en')}
-            className="eq-btn2"
-          >
-            {adminLang === 'en' ? 'العربية' : 'English'}
-          </button>
-          <button
             onClick={() => refreshAll()}
             className="eq-btn2"
           >
@@ -406,7 +398,7 @@ export const AdministrationHub: React.FC = () => {
       {tab === 'organization' && <OrganizationAdmin token={token} />}
 
       {(tab === 'customers' || tab === 'customer_users') && (
-        <AdministrationCustomersPanel api={api} jwtToken={token} lang={adminLang} initialSub={tab === 'customer_users' ? 'users' : 'customers'} />
+        <AdministrationCustomersPanel api={api} jwtToken={token} initialSub={tab === 'customer_users' ? 'users' : 'customers'} />
       )}
 
       {tab === 'users' && (

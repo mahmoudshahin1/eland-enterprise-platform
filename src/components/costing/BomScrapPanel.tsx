@@ -19,7 +19,6 @@ type BomScrapLine = {
 
 type Props = {
   token: string | null;
-  lang: 'en' | 'ar';
 };
 
 type ImportPreviewRow = {
@@ -48,8 +47,7 @@ function parseApiBody(text: string, path: string): Record<string, unknown> {
   }
 }
 
-export const BomScrapPanel: React.FC<Props> = ({ token, lang }) => {
-  const rtl = lang === 'ar';
+export const BomScrapPanel: React.FC<Props> = ({ token }) => {
   const [cables, setCables] = useState<CableOption[]>([]);
   const [cableSearch, setCableSearch] = useState('');
   const [selectedCable, setSelectedCable] = useState('');
@@ -164,7 +162,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token, lang }) => {
         draft[r.id] = r.scrapPercent != null ? String(r.scrapPercent) : '';
       });
       setDraftScrap(draft);
-      setSuccess(lang === 'en' ? 'Standard scrap saved for this cable BOM.' : 'تم حفظ نسب الهالك القياسية.');
+      setSuccess('Standard scrap saved for this cable BOM.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Save failed');
     } finally {
@@ -206,7 +204,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token, lang }) => {
       a.download = `Costing_Reference_Workbook_${templateMetal}_${templateFamily}.xlsx`;
       a.click();
       URL.revokeObjectURL(url);
-      setSuccess(lang === 'en' ? 'Template downloaded.' : 'تم تنزيل القالب.');
+      setSuccess('Template downloaded.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Download failed');
     }
@@ -221,16 +219,12 @@ export const BomScrapPanel: React.FC<Props> = ({ token, lang }) => {
       const wb = XLSX.read(buffer, { type: 'array' });
       const sheetName = resolveScrapImportSheetName(wb.SheetNames);
       if (!sheetName) {
-        throw new Error(
-          lang === 'en'
-            ? 'No importable sheet found. Use the Cable_BOM sheet from the downloaded template.'
-            : 'لم يتم العثور على ورقة قابلة للاستيراد. استخدم ورقة Cable_BOM من القالب.'
-        );
+        throw new Error('No importable sheet found. Use the Cable_BOM sheet from the downloaded template.');
       }
       const sheet = wb.Sheets[sheetName];
       const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
       if (rows.length === 0) {
-        throw new Error(lang === 'en' ? 'The uploaded file has no data rows.' : 'الملف المرفوع لا يحتوي على بيانات.');
+        throw new Error('The uploaded file has no data rows.');
       }
       setImportRows(rows);
       const previewData = await api('/api/master/cable-scrap-import/preview', {
@@ -246,11 +240,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token, lang }) => {
       } else if (applyImmediately && validCount === 0) {
         const errorRows = previewRows.filter((r) => r.status === 'ERROR').length;
         const skipped = previewRows.filter((r) => r.status === 'WARNING').length;
-        setError(
-          lang === 'en'
-            ? `No rows applied. ${errorRows} error(s), ${skipped} skipped (blank Scrap %). Review the preview table.`
-            : `لم يُطبَّق أي صف. ${errorRows} خطأ، ${skipped} تم تخطيه.`
-        );
+        setError(`No rows applied. ${errorRows} error(s), ${skipped} skipped (blank Scrap %). Review the preview table.`);
       }
     } catch (e) {
       setImportRows([]);
@@ -278,16 +268,10 @@ export const BomScrapPanel: React.FC<Props> = ({ token, lang }) => {
       .reduce((sum, r) => sum + r.bomLineCount, 0);
 
     if (errors.length > 0) {
-      setError(
-        lang === 'en'
-          ? `Applied scrap to ${updated} cable(s) (${bomLinesUpdated} BOM lines); ${errors.length} row(s) failed.`
-          : `تم تطبيق الهالك على ${updated} كابل؛ فشل ${errors.length} صف.`
-      );
+      setError(`Applied scrap to ${updated} cable(s) (${bomLinesUpdated} BOM lines); ${errors.length} row(s) failed.`);
     } else {
       setSuccess(
-        lang === 'en'
-          ? `Scrap % saved on ${bomLinesUpdated} governed BOM line(s) across ${updated} cable(s)${skipped ? ` (${skipped} row(s) skipped).` : '.'} Check Master Data → Cable BOM or select a cable below.`
-          : `تم حفظ الهالك على ${bomLinesUpdated} سطر BOM عبر ${updated} كابل.`
+        `Scrap % saved on ${bomLinesUpdated} governed BOM line(s) across ${updated} cable(s)${skipped ? ` (${skipped} row(s) skipped).` : '.'} Check Master Data → Cable BOM or select a cable below.`
       );
     }
     setImportRows([]);
@@ -313,30 +297,28 @@ export const BomScrapPanel: React.FC<Props> = ({ token, lang }) => {
   const importValidCount = importPreview.filter((r) => r.status === 'VALID').length;
 
   return (
-    <div className="space-y-4" dir={rtl ? 'rtl' : 'ltr'}>
+    <div className="space-y-4">
       <div className="rounded-none border border-slate-200 bg-white p-4 space-y-3">
         <h3 className="font-extrabold text-slate-800 flex items-center gap-2">
           <Upload className="h-5 w-5 text-red-600" />
-          {lang === 'en' ? 'Bulk upload — Cable scrap by Metal & Family' : 'رفع جماعي — هالك الكابلات حسب المعدن والعائلة'}
+          Bulk upload — Cable scrap by Metal & Family
         </h3>
         <p className="text-xs text-slate-600">
-          {lang === 'en'
-            ? 'Upload the Cable_BOM sheet (or full workbook). Only Scrap % is imported — it updates governed BOM scrap, not Cable Master. Cable_Master and Costing_Reference sheets are reference-only.'
-            : 'ارفع ورقة Cable_BOM (أو المصنف الكامل). يتم استيراد نسبة الهالك فقط — تحديث هالك BOM المعتمد وليس سجل الكابلات. أوراق Cable_Master و Costing_Reference للمرجع فقط.'}
+          Upload the Cable_BOM sheet (or full workbook). Only Scrap % is imported — it updates governed BOM scrap, not Cable Master. Cable_Master and Costing_Reference sheets are reference-only.
         </p>
         <div className="grid md:grid-cols-4 gap-2">
           <div>
-            <label className="text-xs font-bold text-slate-600 block mb-1">{lang === 'en' ? 'Metal' : 'المعدن'}</label>
+            <label className="text-xs font-bold text-slate-600 block mb-1">Metal</label>
             <select className="w-full border rounded-none px-2 py-1.5 text-sm" value={templateMetal} onChange={(e) => setTemplateMetal(e.target.value)}>
-              <option value="ALL">{lang === 'en' ? 'All metals' : 'كل المعادن'}</option>
+              <option value="ALL">All metals</option>
               <option value="CU">CU</option>
               <option value="AL">AL</option>
             </select>
           </div>
           <div>
-            <label className="text-xs font-bold text-slate-600 block mb-1">{lang === 'en' ? 'Family' : 'العائلة'}</label>
+            <label className="text-xs font-bold text-slate-600 block mb-1">Family</label>
             <select className="w-full border rounded-none px-2 py-1.5 text-sm" value={templateFamily} onChange={(e) => setTemplateFamily(e.target.value)}>
-              <option value="ALL">{lang === 'en' ? 'All families' : 'كل العائلات'}</option>
+              <option value="ALL">All families</option>
               <option value="LV">LV</option>
               <option value="MV">MV</option>
               <option value="HV">HV</option>
@@ -349,7 +331,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token, lang }) => {
               className="px-4 py-2 rounded-none border font-bold text-xs flex items-center gap-1.5"
             >
               <Download className="h-4 w-4" />
-              {lang === 'en' ? 'Download template' : 'تنزيل القالب'}
+              Download template
             </button>
             <button
               type="button"
@@ -358,7 +340,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token, lang }) => {
               className="px-4 py-2 rounded-none bg-brand-900 text-white font-bold text-xs flex items-center gap-1.5 disabled:opacity-50"
             >
               <Upload className="h-4 w-4" />
-              {importBusy ? (lang === 'en' ? 'Processing…' : 'جاري المعالجة…') : lang === 'en' ? 'Upload & apply' : 'رفع وتطبيق'}
+              {importBusy ? 'Processing…' : 'Upload & apply'}
             </button>
             <input
               ref={fileInputRef}
@@ -378,7 +360,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token, lang }) => {
                 onClick={() => void commitImport()}
                 className="px-4 py-2 rounded-none border font-bold text-xs disabled:opacity-50"
               >
-                {lang === 'en' ? `Re-apply ${importValidCount} row(s)` : `إعادة تطبيق ${importValidCount}`}
+                {`Re-apply ${importValidCount} row(s)`}
               </button>
             )}
           </div>
@@ -389,7 +371,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token, lang }) => {
               <thead>
                 <tr className="text-left bg-brand-900 text-white">
                   <th className="p-2">#</th>
-                  <th className="p-2">{lang === 'en' ? 'Material No.' : 'رقم المادة'}</th>
+                  <th className="p-2">Material No.</th>
                   <th className="p-2">Metal</th>
                   <th className="p-2">Family</th>
                   <th className="p-2">Scrap %</th>
@@ -429,12 +411,10 @@ export const BomScrapPanel: React.FC<Props> = ({ token, lang }) => {
       <div className="rounded-none border border-amber-200 bg-amber-50 p-4">
         <h3 className="font-extrabold text-amber-900 flex items-center gap-2">
           <Cable className="h-5 w-5" />
-          {lang === 'en' ? 'Step 1 — Set standard scrap per BOM item' : 'الخطوة 1 — تعيين الهالك القياسي لكل مادة'}
+          Step 1 — Set standard scrap per BOM item
         </h3>
         <p className="text-xs text-amber-800 mt-1">
-          {lang === 'en'
-            ? 'Select a cable, review consumption per km for each raw material, then enter the standard scrap % used in costing.'
-            : 'اختر الكابل، راجع الاستهلاك لكل كم، ثم أدخل نسبة الهالك القياسية المستخدمة في التكلفة.'}
+          Select a cable, review consumption per km for each raw material, then enter the standard scrap % used in costing.
         </p>
       </div>
 
@@ -454,12 +434,12 @@ export const BomScrapPanel: React.FC<Props> = ({ token, lang }) => {
       <div className="grid md:grid-cols-2 gap-3">
         <div>
           <label className="text-xs font-bold text-slate-600 block mb-1">
-            {lang === 'en' ? 'Search cable' : 'بحث عن كابل'}
+            Search cable
           </label>
           <div className="flex gap-2">
             <input
               className="flex-1 border rounded-none px-3 py-2 text-sm"
-              placeholder={lang === 'en' ? 'Code or name…' : 'الكود أو الاسم…'}
+              placeholder="Code or name…"
               value={cableSearch}
               onChange={(e) => setCableSearch(e.target.value)}
             />
@@ -470,14 +450,14 @@ export const BomScrapPanel: React.FC<Props> = ({ token, lang }) => {
         </div>
         <div>
           <label className="text-xs font-bold text-slate-600 block mb-1">
-            {lang === 'en' ? 'Cable' : 'الكابل'}
+            Cable
           </label>
           <select
             className="w-full border rounded-none px-3 py-2 text-sm font-semibold"
             value={selectedCable}
             onChange={(e) => setSelectedCable(e.target.value)}
           >
-            <option value="">{lang === 'en' ? '— Select cable —' : '— اختر كابل —'}</option>
+            <option value="">— Select cable —</option>
             {cables.map((c) => (
               <option key={c.materialNumber} value={c.materialNumber}>
                 {c.materialNumber} — {c.description}
@@ -496,7 +476,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token, lang }) => {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-1.5 px-2 py-1 rounded-none border bg-white text-xs font-bold">
-                <span className="text-slate-600 whitespace-nowrap">{lang === 'en' ? 'Set all' : 'تعيين الكل'}</span>
+                <span className="text-slate-600 whitespace-nowrap">Set all</span>
                 <input
                   type="number"
                   min={0}
@@ -507,7 +487,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token, lang }) => {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') applyBulkScrap(bulkScrapPercent);
                   }}
-                  aria-label={lang === 'en' ? 'Scrap percent for all rows' : 'نسبة الهالك لكل الصفوف'}
+                  aria-label="Scrap percent for all rows"
                 />
                 <span className="text-slate-400">%</span>
               </label>
@@ -516,7 +496,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token, lang }) => {
                 onClick={() => applyBulkScrap(bulkScrapPercent)}
                 className="px-3 py-1.5 rounded-none border text-xs font-bold"
               >
-                {lang === 'en' ? 'Apply' : 'تطبيق'}
+                Apply
               </button>
               <button
                 type="button"
@@ -524,7 +504,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token, lang }) => {
                 className="px-3 py-1.5 rounded-none border text-xs font-bold flex items-center gap-1"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-                {lang === 'en' ? 'Reload' : 'تحديث'}
+                Reload
               </button>
               <button
                 type="button"
@@ -533,7 +513,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token, lang }) => {
                 className="px-4 py-1.5 rounded-none bg-red-600 text-white text-xs font-bold flex items-center gap-1 disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" />
-                {saving ? (lang === 'en' ? 'Saving…' : 'جاري الحفظ…') : lang === 'en' ? 'Save scrap' : 'حفظ الهالك'}
+                {saving ? 'Saving…' : 'Save scrap'}
               </button>
             </div>
           </div>
@@ -542,24 +522,24 @@ export const BomScrapPanel: React.FC<Props> = ({ token, lang }) => {
             <table className="min-w-full text-xs">
               <thead>
                 <tr className="text-left text-slate-500 border-b bg-slate-50">
-                  <th className="p-3">{lang === 'en' ? 'Raw material' : 'المادة الخام'}</th>
-                  <th className="p-3">{lang === 'en' ? 'Description' : 'الوصف'}</th>
-                  <th className="p-3">{lang === 'en' ? 'Consumption / km' : 'الاستهلاك / كم'}</th>
-                  <th className="p-3">{lang === 'en' ? 'UOM' : 'الوحدة'}</th>
-                  <th className="p-3 w-36">{lang === 'en' ? 'Scrap %' : 'الهالك %'}</th>
+                  <th className="p-3">Raw material</th>
+                  <th className="p-3">Description</th>
+                  <th className="p-3">Consumption / km</th>
+                  <th className="p-3">UOM</th>
+                  <th className="p-3 w-36">Scrap %</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr>
                     <td colSpan={5} className="p-8 text-center text-slate-500">
-                      {lang === 'en' ? 'Loading BOM…' : 'جاري تحميل قائمة المواد…'}
+                      Loading BOM…
                     </td>
                   </tr>
                 ) : lines.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="p-8 text-center text-slate-500">
-                      {lang === 'en' ? 'No BOM lines for this cable.' : 'لا توجد مواد في قائمة المواد لهذا الكابل.'}
+                      No BOM lines for this cable.
                     </td>
                   </tr>
                 ) : (
@@ -595,9 +575,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token, lang }) => {
 
           {lines.some((l) => l.source === 'SOURCE') && (
             <p className="text-xs text-amber-700">
-              {lang === 'en'
-                ? 'Some lines are from source BOM only — saving will create governed BOM records with your scrap rates.'
-                : 'بعض الأسطر من قائمة المواد المصدر فقط — الحفظ سينشئ سجلات معتمدة بنسب الهالك.'}
+              Some lines are from source BOM only — saving will create governed BOM records with your scrap rates.
             </p>
           )}
         </>

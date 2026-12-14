@@ -129,7 +129,7 @@ function CustomerMasterEmbed({ sub }: { sub: 'customers' | 'users' }) {
         {CUSTOMER_MASTER_BOUNDARY.entities.join(', ')}. Writes via{' '}
         {CUSTOMER_MASTER_BOUNDARY.writeApiPrefixes.join(', ')}.
       </p>
-      <AdministrationCustomersPanel api={api} lang="en" initialSub={sub} />
+      <AdministrationCustomersPanel api={api} initialSub={sub} />
     </div>
   );
 }

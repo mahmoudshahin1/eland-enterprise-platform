@@ -136,4 +136,13 @@ describe('Import Center Task 4: workbook discovery', () => {
   it('detectHeaderRow returns null for an empty sheet', () => {
     assert.equal(detectHeaderRow([]), null);
   });
+
+  it('classifyExclusion preserves legacy instruction worksheet exclusion for Unicode-escaped names', () => {
+    const legacyReadMe = String.fromCodePoint(0x0627, 0x0642, 0x0631, 0x0623, 0x0646, 0x064a);
+    const legacyInstructions = String.fromCodePoint(0x062a, 0x0639, 0x0644, 0x064a, 0x0645, 0x0627, 0x062a);
+    const legacyNotes = String.fromCodePoint(0x0645, 0x0644, 0x0627, 0x062d, 0x0638, 0x0627, 0x062a);
+    assert.equal(classifyExclusion(legacyReadMe, []), 'README');
+    assert.equal(classifyExclusion(legacyInstructions, []), 'INSTRUCTIONS');
+    assert.equal(classifyExclusion(legacyNotes, []), 'NOTES');
+  });
 });

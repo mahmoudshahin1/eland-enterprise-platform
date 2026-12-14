@@ -352,3 +352,5 @@ src/server/t13CableMatchSchema.test.ts
 src/server/t14T15T18BatchChecks.test.ts
 src/components/technical-office/designBomMatchingPanel.test.tsx
 src/server/sendInquiryToSalesVipAndStandard.test.ts
+src/domain/englishOnlyValidation.test.ts
+src/domain/safeDisplayLabels.test.ts

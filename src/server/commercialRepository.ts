@@ -1122,8 +1122,8 @@ export async function updateInquiry(
     if (meta.submittedToSales === true && (!prevMeta.submittedToSales || meta.submittedToSalesAt !== prevMeta.submittedToSalesAt)) {
       const fType =
         meta.requestedFulfillmentType === 'SALES_AGREEMENT'
-          ? 'Sales Agreement (اتفاقية توريد)'
-          : 'Direct Sales Order (أمر بيع مباشر)';
+          ? 'Sales Agreement'
+          : 'Direct Sales Order';
 
       try {
         const { createUserNotification } = await import('./userNotificationService');
@@ -1141,7 +1141,7 @@ export async function updateInquiry(
           await notifyStandardWorkflowEvent({
             eventCode: 'COMMERCIAL_ORDER_SUBMITTED_TO_SALES',
             title: `Order Transmitted to Sales: ${quoteNo}`,
-            message: `Your contract request (${fType}) has been transmitted to Sales. You will receive an instant notification as soon as it is released to the Production Floor (صالة الإنتاج).`,
+            message: `Your contract request (${fType}) has been transmitted to Sales. You will receive an instant notification as soon as it is released to the Production Floor.`,
             inquiryId: inquiry.id,
             inquiryNumber: inquiry.inquiryNumber,
             customerMasterId: inquiry.customerMasterId,
@@ -1163,8 +1163,8 @@ export async function updateInquiry(
           const { notifyStandardWorkflowEvent } = await import('./standardWorkflowNotifications');
           await notifyStandardWorkflowEvent({
             eventCode: 'COMMERCIAL_ORDER_APPROVED',
-            title: '🎉 Contract Approved & Released to Production Floor!',
-            message: `Sales approved quotation ${quoteNo}! Your order has officially been released to the Production Floor (صالة الإنتاج) for cable manufacturing.`,
+            title: 'Contract Approved & Released to Production Floor',
+            message: `Sales approved quotation ${quoteNo}! Your order has officially been released to the Production Floor for cable manufacturing.`,
             inquiryId: inquiry.id,
             inquiryNumber: inquiry.inquiryNumber,
             customerMasterId: inquiry.customerMasterId,

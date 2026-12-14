@@ -33,7 +33,7 @@ async function main() {
         userAccountId: user.id,
         roleCode: 'SALES_MANAGER',
         title: `New VIP Order Submitted: ${inq.inquiryNumber}`,
-        message: `Customer ${inq.customerName || 'ELAND Cables'} submitted contract [Direct Sales Order (أمر بيع مباشر)] for quotation ${quoteNo}. Total: $31,192.29. Awaiting Sales review and release to production floor.`,
+        message: `Customer ${inq.customerName || 'ELAND Cables'} submitted contract [Direct Sales Order] for quotation ${quoteNo}. Total: $31,192.29. Awaiting Sales review and release to production floor.`,
         eventCode: 'COMMERCIAL_ORDER_SUBMITTED_TO_SALES',
         entityType: 'COMMERCIAL_INQUIRY',
         entityId: inq.id,

@@ -23,15 +23,12 @@ type AssignmentRow = {
 export function AdministrationCustomersPanel({
   api,
   jwtToken,
-  lang,
   initialSub = 'customers',
 }: {
   api: (path: string, init?: RequestInit) => Promise<any>;
   jwtToken?: string | null;
-  lang: 'en' | 'ar';
   initialSub?: 'customers' | 'users';
 }) {
-  const t = (en: string, ar: string) => (lang === 'ar' ? ar : en);
   const [sub, setSub] = useState<'customers' | 'users'>(initialSub);
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('all');
@@ -75,19 +72,19 @@ export function AdministrationCustomersPanel({
   };
 
   return (
-    <div className="space-y-4" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+    <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
         <button
           onClick={() => setSub('customers')}
           className={`px-3 py-1.5 rounded-none text-xs font-extrabold ${sub === 'customers' ? 'bg-brand-500 text-white' : 'border'}`}
         >
-          {t('Customers', 'العملاء')}
+          Customers
         </button>
         <button
           onClick={() => setSub('users')}
           className={`px-3 py-1.5 rounded-none text-xs font-extrabold ${sub === 'users' ? 'bg-brand-500 text-white' : 'border'}`}
         >
-          {t('Customer users', 'مستخدمو العملاء')}
+          Customer users
         </button>
       </div>
 
@@ -103,27 +100,27 @@ export function AdministrationCustomersPanel({
               <input
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder={t('Search code or name', 'بحث بالرمز أو الاسم')}
+                placeholder="Search code or name"
                 className="bg-slate-50 border rounded-none pl-9 pr-3 py-1.5 text-xs w-56"
               />
             </div>
             <select value={status} onChange={(e) => setStatus(e.target.value)} className="rounded-none border px-3 py-1.5 text-xs font-bold">
-              <option value="all">{t('All statuses', 'كل الحالات')}</option>
-              <option value="ACTIVE">{t('Active', 'نشط')}</option>
-              <option value="INACTIVE">{t('Inactive', 'غير نشط')}</option>
+              <option value="all">All statuses</option>
+              <option value="ACTIVE">Active</option>
+              <option value="INACTIVE">Inactive</option>
             </select>
           </div>
           <div className="bg-white rounded-none border p-4 flex flex-wrap gap-2 items-end">
             <input
               value={assignForm.customerId}
               onChange={(e) => setAssignForm({ ...assignForm, customerId: e.target.value })}
-              placeholder={t('Customer id or code', 'معرّف أو رمز العميل')}
+              placeholder="Customer id or code"
               className="rounded-none border px-3 py-1.5 text-xs w-48"
             />
             <input
               value={assignForm.userAccountId}
               onChange={(e) => setAssignForm({ ...assignForm, userAccountId: e.target.value })}
-              placeholder={t('User account id', 'معرّف المستخدم')}
+              placeholder="User account id"
               className="rounded-none border px-3 py-1.5 text-xs w-48"
             />
             <button
@@ -135,14 +132,14 @@ export function AdministrationCustomersPanel({
                 })
               }
             >
-              {t('Assign customer', 'ربط عميل')}
+              Assign customer
             </button>
           </div>
           <div className="overflow-x-auto bg-white rounded-none border">
             <table className="min-w-full text-xs">
               <thead className="bg-slate-50">
                 <tr>
-                  {[t('User', 'المستخدم'), t('Email', 'البريد'), t('Customer', 'العميل'), t('Roles', 'الأدوار'), t('User status', 'حالة المستخدم'), t('Assignment', 'الربط'), t('Actions', 'إجراءات')].map((h) => (
+                  {['User', 'Email', 'Customer', 'Roles', 'User status', 'Assignment', 'Actions'].map((h) => (
                     <th key={h} className="px-3 py-2 text-left font-extrabold">{h}</th>
                   ))}
                 </tr>
@@ -151,7 +148,7 @@ export function AdministrationCustomersPanel({
                 {assignments.length === 0 && (
                   <tr>
                     <td colSpan={7} className="px-3 py-8 text-center text-slate-500">
-                      {busy ? t('Loading assignments…', 'جاري التحميل…') : t('No customer-user assignments.', 'لا توجد ربطات.')}
+                      {busy ? 'Loading assignments…' : 'No customer-user assignments.'}
                     </td>
                   </tr>
                 )}
@@ -166,7 +163,7 @@ export function AdministrationCustomersPanel({
                     <td className="px-3 py-2">
                       {a.status === 'ACTIVE' && (
                         <button className="underline" onClick={() => run(async () => { await api(`/api/admin/customer-users/${a.id}/unassign`, { method: 'POST' }); })}>
-                          {t('Remove assignment', 'إلغاء الربط')}
+                          Remove assignment
                         </button>
                       )}
                     </td>

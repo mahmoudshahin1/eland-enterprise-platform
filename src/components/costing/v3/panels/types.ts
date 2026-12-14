@@ -11,7 +11,6 @@ export type PanelIntent = {
 
 export type CostingPanelProps = {
   token: string | null;
-  lang: 'en' | 'ar';
   data: WorkspaceData;
   loading: boolean;
   refresh: () => Promise<void>;
