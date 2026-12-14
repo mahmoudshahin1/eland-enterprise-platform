@@ -24,6 +24,28 @@ One entry per reviewed batch, most recent at the bottom. Reviewer: Claude, again
 
 ---
 
+## 2026-12-14 — commit 78c02e3..ec9cdd5 — T13 (Phase 3 begins)
+
+**Tasks covered:** T13 (additive schema: `InquiryLineCableMatch` table + `DesignBom.sourceInquiryLineId` provenance column, per the plan's §5–7 design).
+
+**Files changed:** `prisma/migrations/20261214110000_inquiry_line_cable_match/migration.sql` (new), `prisma/schema.prisma`, `scripts/registered-tests.txt`, `src/server/t13CableMatchSchema.test.ts` (new). No production-stack reference, no `data/c2-source`/`docker/storage` touch, no touch to `CableMaster`/`DrumMaster`/`RawMaterial`.
+
+**Migration review (read the SQL directly, did not apply it myself):** strictly additive — two new enums (`InquiryLineCableMatchSource`, `InquiryLineCableMatchStatus`), one new nullable `TEXT` column + index + FK (`ON DELETE SET NULL`) on the existing `DesignBom` table, and one brand-new table with its own FKs (`InquiryLineCableMatch`, cascading only from itself). No `DROP`, no `ALTER COLUMN`, no `RENAME`, no existing column changed. `schema.prisma`'s diff confirmed no change anywhere near `CableMaster`/`DrumMaster`/`RawMaterial`. Matches the plan's exact table design (fields, enum values, naming) verbatim.
+
+**Database state (informational, not an action I took):** read-only query against `energya_dev` confirms Antigravity already applied this migration there itself (`_prisma_migrations` shows it finished) — normal dev workflow, not something this review needed to do.
+
+**Tests (isolated worktree):** `t13CableMatchSchema.test.ts` — 2/2 pass: a static assertion that the migration SQL contains no destructive statements (`DROP`/`TRUNCATE`/`DELETE FROM`/`RENAME`/`ALTER COLUMN`), and that the generated Prisma client's scalar-field enums expose every expected field on both `DesignBom` and `InquiryLineCableMatch`. Neither test needs a live DB connection.
+
+**tsc:** 52 `error TS` lines, same baseline. Zero errors in any file this commit touched.
+
+**Acceptance criteria check:** matches T13 exactly.
+
+**Locked decisions / D-A / D-B:** no interaction, no violation. Confirms Import Center's D1 rule (masters stay read-only) is untouched by this schema addition.
+
+**Verdict: APPROVED TO CONTINUE.**
+
+---
+
 ## 2026-12-14 — commit 2bf180b..1e2ceec — T7, T8, T10 (Phase 2 complete)
 
 **Tasks covered:** T7 (route the legacy `cableAuthorityRoutes.ts` status-patch assignment through the same event/notification path as the primary custom-cable `'assign'` action, instead of a silent `assignedToUserId` write), T8 (record the explicit previous holder in assignment event metadata; notify the displaced engineer on reassignment, not just the new holder), T10 (one-way, first-open PO pre-fill from the inquiry's `customerPoTenderNo` into `SalesOrderRelease.poNumber`, with an audit trail, never overwriting an existing or previously-handled value).
