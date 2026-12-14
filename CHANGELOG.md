@@ -17,6 +17,22 @@ Every deploy after a code change **must** perform versioning as an integral part
 
 ---
 
+## [0.1.2] - 2026-12-14
+
+Operational release & side-by-side container deployment on port `3861` against `energya_quotation` without disturbing the existing `3860` (`energya-quotation-app`, `1.0.0-rc8`) container.
+
+### Added
+- **Side-by-Side Live Test Container (`port 3861`):** Built Docker image `energya-quotation:0.1.2` from `feat/enterprise-admin` HEAD (using `NPM_CONFIG_REGISTRY=https://registry.npmmirror.com`) and deployed it as an isolated container connected to `energya_quotation` (`energya-quotation-db`), keeping `energya-quotation-app` (`3860`) and `energya-quotation-worker` untouched.
+- **Updated Manual Testing Guide (`docs/engineering/admin-and-technical-office-status.md`):** Re-targeted all Admin, Technical Office (`DEMO-TO`), Option 1/2/3 matching/upload walkthroughs to `http://localhost:3861` (`energya_quotation`) and added an end-to-end **Standard Workflow Sales & Quotation** walkthrough (`C-TEST-STD`, `sales.rep@energya.local` / `sales.manager@energya.local`).
+
+### Database (`energya_quotation`)
+- Created pre-migration `pg_dump` backup (`energya_quotation_pre_3861_20261214-085911.dump`).
+- Verified `current_database() = energya_quotation` and audited the single pending migration (`20261214110000_inquiry_line_cable_match`) as strictly additive (2 new enums, nullable `DesignBom.sourceInquiryLineId`, new `InquiryLineCableMatch` table, indexes, and FKs — no `DROP` or destructive `ALTER COLUMN`).
+- Executed `npx prisma migrate deploy`, `ensureIdentitySeed()`, and `scripts/seedTestAccounts.ts` (all 15 role accounts including `sales.rep@energya.local`, `sales.manager@energya.local`, `to.engineer@energya.local`, `to.manager@energya.local`, `admin.test@energya.local`, `customer.vip@energya.local`, `customer.std@energya.local`; `DEMO-TO` team active with `to.manager` + `to.engineer`; zero secrets stored in repo).
+- Verified master table counts unchanged (`CableMaster = 432`, `DrumMaster = 103`, `RawMaterial = 80`).
+
+---
+
 ## [0.1.1] - 2026-12-14
 
 Patch release fixing a real-world post-T1 (`D-A`) workflow bug on VIP Fast Track `sendInquiryToSales`.
