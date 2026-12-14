@@ -33,6 +33,7 @@ import { V2CustomerProductShell } from './components/v2/V2CustomerProductShell';
 import { V2InternalProductShell } from './components/v2/V2InternalProductShell';
 import { Navbar } from './components/layout/Navbar';
 import { Sidebar } from './components/layout/Sidebar';
+import { BackButton } from './components/layout/BackButton';
 import { CustomerTourHost } from './components/customer/tour/CustomerTourHost';
 import { Footer } from './components/layout/Footer';
 import { RouteFallback } from './components/common/RouteFallback';
@@ -512,6 +513,10 @@ function AuthenticatedShell() {
       }`}
     >
       <div className={costingWorkspace ? '' : 'w-full mx-auto max-w-[1680px]'}>
+        <BackButton
+          platformMode={shellMode}
+          className={costingWorkspace && !onProfile ? 'px-4 pt-3 sm:px-5 lg:px-7' : 'mb-3'}
+        />
         <Suspense fallback={<RouteFallback />}>
         {onProfile ? (
           <UserProfilePage />

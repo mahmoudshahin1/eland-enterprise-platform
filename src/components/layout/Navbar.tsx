@@ -7,6 +7,7 @@ import { UNIFIED_LOGIN_PATH } from '../../auth/loginRoutes';
 import { customerPathForTab, defaultHomePath, profilePathForUser } from '../../app/shellRoutes';
 import { customerHeaderName, customerInitials } from '../../app/customerPortalNav';
 import type { CustomerBranding } from '../../app/customerBranding';
+import { UserIdentityText } from '../common/UserIdentityText';
 import { NotificationCenter } from './NotificationCenter';
 import {
   useCustomerTourGuideVisible,
@@ -194,15 +195,15 @@ export const Navbar: React.FC<NavbarProps> = ({
                         ? customerInitials(currentUser.fullName)
                         : currentUser.fullName.charAt(0)}
                     </div>
-                    <div className="text-left text-xs leading-tight max-w-[160px] truncate hidden sm:block">
-                      <p className="truncate text-[14px] text-black">
-                        {isCustomer ? customerHeaderName(currentUser.fullName) : currentUser.fullName}
-                      </p>
-                      <p className="truncate text-[12px] text-[#3373b5]">
-                        {isCustomer
-                          ? currentUser.companyName || 'Customer'
-                          : currentUser.department || currentUser.role}
-                      </p>
+                    <div className="text-left text-xs leading-tight max-w-[180px] truncate hidden sm:block">
+                      <UserIdentityText
+                        fullName={isCustomer ? customerHeaderName(currentUser.fullName) : currentUser.fullName}
+                        jobTitle={currentUser.jobTitle}
+                        role={currentUser.role}
+                        roles={currentUser.roles}
+                        nameClassName="text-[13px] font-semibold text-black"
+                        titleClassName="text-[11px] font-medium text-[#3373b5]"
+                      />
                     </div>
                     <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#3373b5]" />
                   </button>
@@ -213,13 +214,23 @@ export const Navbar: React.FC<NavbarProps> = ({
                       className="absolute end-0 top-full mt-2 w-72 bg-white rounded-none shadow-[0_12px_32px_rgba(10,31,66,0.18)] border border-slate-200 p-3 z-50 text-xs"
                     >
                       <div className="px-2 py-2 border-b border-slate-100 mb-2">
-                        <p className="font-extrabold text-slate-900 truncate">{currentUser.fullName}</p>
-                        <p className="text-[11px] text-slate-500 truncate">{currentUser.email}</p>
-                        <p className="text-[10px] font-semibold text-slate-400 mt-1">
-                          {currentUser.userType === 'customer'
-                            ? `Customer${currentUser.companyName ? ` · ${currentUser.companyName}` : ''}`
-                            : `Internal · ${currentUser.role}`}
-                        </p>
+                        <UserIdentityText
+                          fullName={currentUser.fullName}
+                          jobTitle={currentUser.jobTitle}
+                          role={currentUser.role}
+                          roles={currentUser.roles}
+                          className="w-full"
+                          nameClassName="font-extrabold text-slate-900 text-xs"
+                          titleClassName="text-[11px] font-medium text-slate-600 mt-0.5"
+                        />
+                        <p className="text-[11px] text-slate-500 truncate mt-1">{currentUser.email}</p>
+                        {currentUser.companyName || currentUser.department ? (
+                          <p className="text-[10px] font-semibold text-slate-400 mt-0.5">
+                            {currentUser.userType === 'customer'
+                              ? currentUser.companyName
+                              : currentUser.department}
+                          </p>
+                        ) : null}
                       </div>
                       <Link
                         to={profilePathForUser(currentUser)}

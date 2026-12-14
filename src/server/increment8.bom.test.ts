@@ -232,10 +232,10 @@ describe('Increment 8 — BOM Governance & Material Consumption Review', { timeo
   });
 
   // Test 5: Unauthorized approval blocked
-  it('Test 5: Customer cannot approve BOM governance decision (403 UNAUTHORIZED)', () => {
+  it('Test 5: Customer cannot approve BOM governance decision (403 FORBIDDEN)', () => {
     assert.throws(
       () => assertCanApproveBomGovernance(actorCustomer),
-      (err: unknown) => err instanceof DomainError && err.code === 'UNAUTHORIZED'
+      (err: unknown) => err instanceof DomainError && err.code === 'FORBIDDEN'
     );
   });
 

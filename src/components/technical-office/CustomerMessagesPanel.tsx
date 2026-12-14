@@ -6,6 +6,7 @@ import {
   type StaffCustomerMessageDto,
 } from '../../services/customerCableRequestApiService';
 import { staffRoleLabel } from '../../domain/staffRoleLabel';
+import { UserIdentityText } from '../common/UserIdentityText';
 import { CUSTOMER_MESSAGE_MAX_LENGTH } from '../../domain/customerCableRequestView';
 
 function relativeTime(iso: string): string {
@@ -67,14 +68,23 @@ export const CustomerMessagesPanel: React.FC<{ requestId: string; token: string 
       <ul className="space-y-1.5">
         {messages.map((m) => (
           <li key={m.id} className={`rounded-none px-2 py-1.5 text-xs ${m.from === 'customer' ? 'bg-amber-50' : 'bg-slate-50'}`}>
-            <p className="text-[10px] text-slate-500">
-              <span className="font-semibold text-slate-700">{m.from === 'customer' ? `${m.authorName} (customer)` : m.authorName}</span>
-              {m.from === 'staff' && (
-                <span className="ml-1 rounded-none border border-slate-200 bg-white px-1 text-[10px] font-semibold text-slate-600">{staffRoleLabel(m.authorRole)}</span>
-              )}{' '}
-              <span className="tabular-nums">· {relativeTime(m.createdAt)}</span>
-            </p>
-            <p className="whitespace-pre-wrap text-slate-800">{m.body}</p>
+            <div className="flex items-start justify-between gap-2 text-[10px] text-slate-500">
+              <UserIdentityText
+                fullName={m.from === 'customer' ? `${m.authorName} (customer)` : m.authorName}
+                role={m.from === 'customer' ? 'CUSTOMER_USER' : m.authorRole}
+                nameClassName="text-xs font-semibold text-slate-800"
+                titleClassName="text-[10px] font-medium text-slate-500"
+                suffix={
+                  m.from === 'staff' ? (
+                    <span className="rounded-none border border-slate-200 bg-white px-1 text-[10px] font-semibold text-slate-600">
+                      {staffRoleLabel(m.authorRole)}
+                    </span>
+                  ) : null
+                }
+              />
+              <span className="shrink-0 tabular-nums">{relativeTime(m.createdAt)}</span>
+            </div>
+            <p className="mt-1 whitespace-pre-wrap text-slate-800">{m.body}</p>
           </li>
         ))}
       </ul>

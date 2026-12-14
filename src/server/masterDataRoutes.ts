@@ -6,6 +6,7 @@ import { listIdenticalBomPairs } from './bomIdenticalRepository';
 import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor } from './auth';
+import { sendHttpError } from './httpErrorMapper';
 import { checkDatabase } from './db';
 import { enqueueJob } from './jobs/jobQueue';
 import { listConfiguratorCatalogForCustomer } from './configuratorCatalogRepository';
@@ -1092,8 +1093,41 @@ masterDataRouter.get('/readiness', async (req, res) => {
   }
 });
 
+async function requireGovernanceReadAuth(
+  req: { headers: { authorization?: string } },
+  res: import('express').Response,
+  message = 'Sign in is required to view master data.'
+) {
+  const actor = await actorFromRequest(req);
+  if (!actor.id && !actor.email && !actor.name) {
+    res.status(401).json({ error: message, code: 'UNAUTHORIZED' });
+    return null;
+  }
+  try {
+    assertCanViewMasterDataCatalog(actor);
+  } catch (err) {
+    sendHttpError(res, err, { fallbackMessage: message, authenticated: true });
+    return null;
+  }
+  return actor;
+}
+
+function sendGovernanceAuthError(res: import('express').Response, err: unknown) {
+  if (err instanceof DomainError) {
+    return sendHttpError(res, err, { fallbackMessage: 'Authorization failed.' });
+  }
+  return res.status(401).json({ error: 'Sign in required.', code: 'UNAUTHORIZED' });
+}
+
+function sendGovernanceError(res: import('express').Response, err: unknown) {
+  if (err instanceof PersistenceUnavailableError) {
+    return res.status(503).json({ error: err.message, code: 'DB_UNAVAILABLE', postgresql: false });
+  }
+  return sendHttpError(res, err, { fallbackMessage: 'Governance request failed.', authenticated: true });
+}
+
 masterDataRouter.get('/engineering-mappings', async (req, res) => {
-  const actor = await requireMasterReadAuth(req, res);
+  const actor = await requireGovernanceReadAuth(req, res);
   if (!actor) return;
   try {
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
@@ -1101,7 +1135,7 @@ masterDataRouter.get('/engineering-mappings', async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q : undefined;
     res.json({ mappings: await listEngineeringMappings({ status, workflowStatus, q }) });
   } catch (err) {
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
@@ -1110,8 +1144,7 @@ masterDataRouter.get('/engineering-mappings-export', async (req, res) => {
   try {
     assertCanEditEngineeringMapping(actor);
   } catch (err) {
-    if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-    return res.status(401).json({ error: 'Sign in required.', code: 'UNAUTHORIZED' });
+    return sendGovernanceAuthError(res, err);
   }
 
   try {
@@ -1147,19 +1180,19 @@ masterDataRouter.get('/engineering-mappings-export', async (req, res) => {
     res.setHeader('Content-Disposition', 'attachment; filename="Engineering_Mapping_Export.xlsx"');
     res.send(buf);
   } catch (err) {
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
 masterDataRouter.get('/engineering-mappings/:materialNumber', async (req, res) => {
-  const actor = await requireMasterReadAuth(req, res);
+  const actor = await requireGovernanceReadAuth(req, res);
   if (!actor) return;
   try {
     const detail = await getEngineeringMappingDetail(req.params.materialNumber);
-    if (!detail) return res.status(404).json({ error: 'Engineering mapping not found.' });
+    if (!detail) return res.status(404).json({ error: 'Engineering mapping not found.', code: 'NOT_FOUND' });
     res.json(detail);
   } catch (err) {
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
@@ -1168,8 +1201,7 @@ masterDataRouter.put('/engineering-mappings/:materialNumber', async (req, res) =
   try {
     assertCanEditEngineeringMapping(actor);
   } catch (err) {
-    if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-    return res.status(401).json({ error: 'Sign in required.', code: 'UNAUTHORIZED' });
+    return sendGovernanceAuthError(res, err);
   }
   try {
     const body = { ...(req.body || {}) };
@@ -1178,9 +1210,7 @@ masterDataRouter.put('/engineering-mappings/:materialNumber', async (req, res) =
     const mapping = await updateEngineeringMappingDraft(req.params.materialNumber, body, actor);
     res.json({ mapping, message: 'Draft engineering mapping updated successfully.' });
   } catch (err: any) {
-    if (err.code === 'INVALID_PARAMETERS') return res.status(400).json({ error: err.message, errors: err.errors, code: err.code });
-    if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
@@ -1189,15 +1219,14 @@ masterDataRouter.post('/engineering-mappings/bulk/validate', async (req, res) =>
   try {
     assertCanEditEngineeringMapping(actor);
   } catch (err) {
-    if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-    return res.status(401).json({ error: 'Sign in required.', code: 'UNAUTHORIZED' });
+    return sendGovernanceAuthError(res, err);
   }
   const materialNumbers = Array.isArray(req.body?.materialNumbers) ? req.body.materialNumbers : [];
   try {
     const report = await validateBulkEngineeringMappings(materialNumbers);
     res.json(report);
   } catch (err) {
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
@@ -1205,7 +1234,7 @@ masterDataRouter.post('/engineering-mappings/bulk/actions', async (req, res) => 
   const actor = await actorFromRequest(req);
   const action = String(req.body?.action || '').toUpperCase() as 'SUBMIT' | 'ASSIGN' | 'APPROVE' | 'REJECT' | 'CANCEL';
   if (!['SUBMIT', 'ASSIGN', 'APPROVE', 'REJECT', 'CANCEL'].includes(action)) {
-    return res.status(400).json({ error: `Invalid action "${action}". Allowed: SUBMIT, ASSIGN, APPROVE, REJECT, CANCEL` });
+    return res.status(422).json({ error: `Invalid action "${action}". Allowed: SUBMIT, ASSIGN, APPROVE, REJECT, CANCEL`, code: 'UNPROCESSABLE_ENTITY' });
   }
 
   try {
@@ -1216,8 +1245,7 @@ masterDataRouter.post('/engineering-mappings/bulk/actions', async (req, res) => 
       assertCanEditEngineeringMapping(actor);
     }
   } catch (err) {
-    if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-    return res.status(401).json({ error: 'Sign in required.', code: 'UNAUTHORIZED' });
+    return sendGovernanceAuthError(res, err);
   }
 
   const materialNumbers = Array.isArray(req.body?.materialNumbers) ? req.body.materialNumbers : [];
@@ -1234,11 +1262,7 @@ masterDataRouter.post('/engineering-mappings/bulk/actions', async (req, res) => 
     );
     res.json(outcome);
   } catch (err: any) {
-    if (err.code === 'APPROVAL_BLOCKED_INVALID_COMPATIBILITY') {
-      return res.status(422).json({ error: err.message, details: err.details, code: err.code });
-    }
-    if (err.code === 'EMPTY_SELECTION') return res.status(400).json({ error: err.message });
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
@@ -1247,8 +1271,7 @@ masterDataRouter.post('/engineering-mappings/import/preview', async (req, res) =
   try {
     assertCanEditEngineeringMapping(actor);
   } catch (err) {
-    if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-    return res.status(401).json({ error: 'Sign in required.', code: 'UNAUTHORIZED' });
+    return sendGovernanceAuthError(res, err);
   }
 
   const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
@@ -1256,7 +1279,7 @@ masterDataRouter.post('/engineering-mappings/import/preview', async (req, res) =
 
   const { getPrisma } = await import('./db');
   const prisma = getPrisma();
-  if (!prisma) return res.status(503).json({ error: 'Database unavailable' });
+  if (!prisma) return res.status(503).json({ error: 'Database unavailable', code: 'DB_UNAVAILABLE' });
 
   try {
     const [cables, parameters, compatibility] = await Promise.all([
@@ -1272,7 +1295,7 @@ masterDataRouter.post('/engineering-mappings/import/preview', async (req, res) =
     const preview = validateMappingImportRows(rows, { existingCables: existingMap, parameters, compatibility }, sourceFile);
     res.json({ preview });
   } catch (err) {
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
@@ -1281,8 +1304,7 @@ masterDataRouter.post('/engineering-mappings/import/commit', async (req, res) =>
   try {
     assertCanEditEngineeringMapping(actor);
   } catch (err) {
-    if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-    return res.status(401).json({ error: 'Sign in required.', code: 'UNAUTHORIZED' });
+    return sendGovernanceAuthError(res, err);
   }
 
   const supervisor = await isMappingSupervisor(actor);
@@ -1301,10 +1323,7 @@ masterDataRouter.post('/engineering-mappings/import/commit', async (req, res) =>
     const result = await importEngineeringMappingsFromRows(rows, sourceFile, actor);
     res.json(result);
   } catch (err: any) {
-    if (err.code === 'IMPORT_VALIDATION_FAILED') {
-      return res.status(422).json({ error: err.message, preview: err.preview, code: err.code });
-    }
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
@@ -1312,7 +1331,7 @@ masterDataRouter.post('/engineering-mappings/:materialNumber/actions', async (re
   const actor = await actorFromRequest(req);
   const action = String(req.body?.action || '').toUpperCase() as 'SUBMIT' | 'ASSIGN' | 'REVIEW' | 'APPROVE' | 'REJECT' | 'CANCEL';
   if (!['SUBMIT', 'ASSIGN', 'REVIEW', 'APPROVE', 'REJECT', 'CANCEL'].includes(action)) {
-    return res.status(400).json({ error: `Invalid action "${action}". Allowed: SUBMIT, ASSIGN, REVIEW, APPROVE, REJECT, CANCEL` });
+    return res.status(422).json({ error: `Invalid action "${action}". Allowed: SUBMIT, ASSIGN, REVIEW, APPROVE, REJECT, CANCEL`, code: 'UNPROCESSABLE_ENTITY' });
   }
 
   try {
@@ -1323,8 +1342,7 @@ masterDataRouter.post('/engineering-mappings/:materialNumber/actions', async (re
       assertCanEditEngineeringMapping(actor);
     }
   } catch (err) {
-    if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-    return res.status(401).json({ error: 'Sign in required.', code: 'UNAUTHORIZED' });
+    return sendGovernanceAuthError(res, err);
   }
 
   try {
@@ -1340,14 +1358,7 @@ masterDataRouter.post('/engineering-mappings/:materialNumber/actions', async (re
     );
     res.json({ mapping: updated, action, message: `Action ${action} completed successfully.` });
   } catch (err: any) {
-    if (err.code === 'APPROVAL_BLOCKED_INVALID_COMPATIBILITY') {
-      return res.status(422).json({ error: err.message, code: err.code });
-    }
-    if (err.code === 'INVALID_WORKFLOW_TRANSITION') {
-      return res.status(400).json({ error: err.message, code: err.code });
-    }
-    if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
@@ -1374,7 +1385,7 @@ masterDataRouter.get('/bom-identical-pairs', async (req, res) => {
 });
 
 masterDataRouter.get('/bom-conflicts', async (req, res) => {
-  const actor = await requireMasterReadAuth(req, res);
+  const actor = await requireGovernanceReadAuth(req, res);
   if (!actor) return;
   try {
     const investigationStatus = typeof req.query.investigationStatus === 'string' ? req.query.investigationStatus : undefined;
@@ -1394,7 +1405,7 @@ masterDataRouter.get('/bom-conflicts', async (req, res) => {
       ],
     });
   } catch (err) {
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
@@ -1403,8 +1414,7 @@ masterDataRouter.get('/bom-conflicts-export', async (req, res) => {
   try {
     assertCanInvestigateBomGovernance(actor);
   } catch (err) {
-    if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-    return res.status(401).json({ error: 'Sign in required.', code: 'UNAUTHORIZED' });
+    return sendGovernanceAuthError(res, err);
   }
 
   try {
@@ -1475,7 +1485,7 @@ masterDataRouter.get('/bom-conflicts-export', async (req, res) => {
     res.setHeader('Content-Disposition', 'attachment; filename="BOM_Conflicts_Register.xlsx"');
     res.send(buf);
   } catch (err) {
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
@@ -1484,7 +1494,7 @@ masterDataRouter.post('/bom-conflicts/:conflictId/actions', async (req, res) => 
   const action = String(req.body?.action || '').toUpperCase() as 'ASSIGN' | 'START_REVIEW' | 'DECIDE' | 'RESOLVE' | 'APPROVE' | 'REJECT' | 'REOPEN';
 
   if (!['ASSIGN', 'START_REVIEW', 'DECIDE', 'RESOLVE', 'APPROVE', 'REJECT', 'REOPEN'].includes(action)) {
-    return res.status(400).json({ error: `Invalid BOM governance action: "${action}"` });
+    return res.status(422).json({ error: `Invalid BOM governance action: "${action}"`, code: 'UNPROCESSABLE_ENTITY' });
   }
 
   try {
@@ -1494,8 +1504,7 @@ masterDataRouter.post('/bom-conflicts/:conflictId/actions', async (req, res) => 
       assertCanInvestigateBomGovernance(actor);
     }
   } catch (err) {
-    if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-    return res.status(401).json({ error: 'Sign in required.', code: 'UNAUTHORIZED' });
+    return sendGovernanceAuthError(res, err);
   }
 
   try {
@@ -1507,14 +1516,7 @@ masterDataRouter.post('/bom-conflicts/:conflictId/actions', async (req, res) => 
     );
     res.json({ conflict: updated, action, message: `BOM Governance action ${action} executed successfully.` });
   } catch (err: any) {
-    if (err.code === 'INVALID_DECISION_EVIDENCE' || err.code === 'APPROVAL_BLOCKED_NO_GOVERNED_WEIGHT' || err.code === 'INVALID_PROCESS_STAGE') {
-      return res.status(422).json({ error: err.message, code: err.code });
-    }
-    if (err.code === 'INVALID_WORKFLOW_TRANSITION') {
-      return res.status(400).json({ error: err.message, code: err.code });
-    }
-    if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 

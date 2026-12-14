@@ -170,15 +170,15 @@ describe('Increment 6 — Engineering Mapping & Technical Office Approval Workfl
     assert.equal(decision.code, 'CONFIGURATION_REQUIRED');
   });
 
-  // Test 6: Customer attempts mapping change -> 403 UNAUTHORIZED
-  it('Test 6: Customer role cannot edit or approve engineering mapping (403 UNAUTHORIZED)', () => {
+  // Test 6: Customer attempts mapping change -> 403 FORBIDDEN
+  it('Test 6: Customer role cannot edit or approve engineering mapping (403 FORBIDDEN)', () => {
     assert.throws(
       () => assertCanEditEngineeringMapping(actorCustomer),
-      (err: unknown) => err instanceof DomainError && err.code === 'UNAUTHORIZED'
+      (err: unknown) => err instanceof DomainError && err.code === 'FORBIDDEN'
     );
     assert.throws(
       () => assertCanApproveEngineeringMapping(actorCustomer),
-      (err: unknown) => err instanceof DomainError && err.code === 'UNAUTHORIZED'
+      (err: unknown) => err instanceof DomainError && err.code === 'FORBIDDEN'
     );
   });
 

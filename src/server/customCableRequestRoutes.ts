@@ -1,7 +1,7 @@
 import { attachMissingLineTds } from './lineTdsAttachment';
 import { Router, type Response } from 'express';
 import { resolveRequestActor, type RequestActor } from './auth';
-import { DomainError } from '../platform/errors/domainError';
+import { sendHttpError } from './httpErrorMapper';
 import {
   createCustomCableMaster,
   getCustomCableRequest,
@@ -53,30 +53,17 @@ async function requireActor(authorization: string | undefined, res: Response, op
     return null;
   }
   if (opts.internalOnly && actor.userType === 'customer') {
-    res.status(403).json({ error: 'Customer users cannot use internal custom cable queues.', code: 'UNAUTHORIZED' });
+    res.status(403).json({ error: 'Customer users cannot use internal custom cable queues.', code: 'FORBIDDEN' });
     return null;
   }
   return actor;
 }
 
 function sendError(res: Response, err: unknown) {
-  const e = err as { code?: string; message?: string; details?: unknown };
-  if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-  switch (e.code) {
-    case 'NOT_FOUND':
-      return res.status(404).json({ error: e.message, code: e.code });
-    case 'INVALID_STATE':
-    case 'CONFLICT':
-      return res.status(409).json({ error: e.message, code: e.code, details: e.details });
-    case 'VALIDATION_FAILED':
-      return res.status(422).json({ error: e.message, code: e.code, details: e.details });
-    case 'UNAUTHORIZED':
-      return res.status(403).json({ error: e.message, code: e.code });
-    case 'DB_UNAVAILABLE':
-      return res.status(503).json({ error: e.message, code: e.code });
-    default:
-      return res.status(500).json({ error: e.message || 'Custom cable request failed.', code: e.code || 'INTERNAL' });
-  }
+  return sendHttpError(res, err, {
+    fallbackMessage: 'Custom cable request failed.',
+    authenticated: true,
+  });
 }
 
 /** Internal queue (Technical Office / Costing / Sales see only their own stage). */
@@ -353,7 +340,7 @@ customCableRouter.post('/:id/customer_approve', async (req, res) => {
 customCableRouter.post('/:id/customer_cancel', async (req, res) => {
   const actor = await requireActor(req.headers.authorization, res, { internalOnly: false });
   if (!actor) return;
-  if (actor.userType !== 'customer') return res.status(403).json({ error: 'Only the customer can cancel their own cable request.', code: 'UNAUTHORIZED' });
+  if (actor.userType !== 'customer') return res.status(403).json({ error: 'Only the customer can cancel their own cable request.', code: 'FORBIDDEN' });
   try {
     res.json({ request: await transitionCustomCableRequest(req.params.id, 'customer_cancel', {}, actor) });
   } catch (err) {

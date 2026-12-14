@@ -1,4 +1,4 @@
-import { issue } from '../platform/errors/domainError';
+import { DomainError, issue } from '../platform/errors/domainError';
 import { assertCustomerBusinessScope } from './customerScope';
 import { hasPermission } from '../domain/rbacEngine';
 import { RequestActor } from './auth';
@@ -174,51 +174,62 @@ export function assertCanApproveCustomCable(actor: RequestActor): void {
   }
 }
 
+function assertNotTechnicalOfficeEngineerForGovernance(actor: RequestActor, what: string): void {
+  try {
+    assertNotTechnicalOfficeEngineer(actor, what);
+  } catch (err) {
+    if (err instanceof DomainError && err.code === 'UNAUTHORIZED') {
+      throw issue('FORBIDDEN', err.message, err.details);
+    }
+    throw err;
+  }
+}
+
 export function assertCanApproveEngineeringMapping(actor: RequestActor): void {
-  assertNotTechnicalOfficeEngineer(actor, 'engineering mapping approval');
   if (!actor.id && !actor.email && !actor.name) {
     throw issue('UNAUTHORIZED', 'Sign in is required for engineering mapping approval.');
   }
+  assertNotTechnicalOfficeEngineerForGovernance(actor, 'engineering mapping approval');
   if (actor.userType === 'customer') {
-    throw issue('UNAUTHORIZED', 'Customer users cannot approve engineering mappings.');
+    throw issue('FORBIDDEN', 'Customer users cannot approve engineering mappings.');
   }
   if (denyIfMissingGranular(actor, [['ENGINEERING', 'MAPPING', 'APPROVE']])) {
-    throw issue('UNAUTHORIZED', 'Your role is not authorized to approve engineering mappings.');
+    throw issue('FORBIDDEN', 'Your role is not authorized to approve engineering mappings.');
   }
   if (actor.permissions && actor.permissions.technicalOffice === false && actor.permissions.masterData === false) {
-    throw issue('UNAUTHORIZED', 'Your role is not authorized to approve engineering mappings.');
+    throw issue('FORBIDDEN', 'Your role is not authorized to approve engineering mappings.');
   }
 }
 
 export function assertCanEditEngineeringMapping(actor: RequestActor): void {
-  assertNotTechnicalOfficeEngineer(actor, 'engineering mapping changes');
   if (!actor.id && !actor.email && !actor.name) {
     throw issue('UNAUTHORIZED', 'Sign in is required to edit engineering mappings.');
   }
+  assertNotTechnicalOfficeEngineerForGovernance(actor, 'engineering mapping changes');
   if (actor.userType === 'customer') {
-    throw issue('UNAUTHORIZED', 'Customer users cannot create or edit engineering mappings.');
+    throw issue('FORBIDDEN', 'Customer users cannot create or edit engineering mappings.');
   }
   if (denyIfMissingGranular(actor, [['ENGINEERING', 'MAPPING', 'UPDATE']])) {
-    throw issue('UNAUTHORIZED', 'Your role is not authorized to edit engineering mappings.');
+    throw issue('FORBIDDEN', 'Your role is not authorized to edit engineering mappings.');
   }
   if (actor.permissions && actor.permissions.technicalOffice === false && actor.permissions.masterData === false) {
-    throw issue('UNAUTHORIZED', 'Your role is not authorized to edit engineering mappings.');
+    throw issue('FORBIDDEN', 'Your role is not authorized to edit engineering mappings.');
   }
 }
 
 export function assertCanApproveBomGovernance(actor: RequestActor): void {
-  assertNotTechnicalOfficeEngineer(actor, 'BOM governance approval');
   if (!actor.id && !actor.email && !actor.name) {
     throw issue('UNAUTHORIZED', 'Sign in is required for BOM governance approval.');
   }
+  assertNotTechnicalOfficeEngineerForGovernance(actor, 'BOM governance approval');
   if (actor.userType === 'customer') {
-    throw issue('UNAUTHORIZED', 'Customer users cannot approve BOM governance decisions.');
+    throw issue('FORBIDDEN', 'Customer users cannot approve BOM governance decisions.');
   }
   if (denyIfMissingGranular(actor, [['BOM', 'BOM_CONFLICT', 'APPROVE']])) {
-    throw issue('UNAUTHORIZED', 'Your role is not authorized to approve BOM governance decisions.');
+    throw issue('FORBIDDEN', 'Your role is not authorized to approve BOM governance decisions.');
   }
   if (actor.permissions && actor.permissions.technicalOffice === false && actor.permissions.masterData === false) {
-    throw issue('UNAUTHORIZED', 'Your role is not authorized to approve BOM governance decisions.');
+    throw issue('FORBIDDEN', 'Your role is not authorized to approve BOM governance decisions.');
   }
 }
 
@@ -227,13 +238,13 @@ export function assertCanInvestigateBomGovernance(actor: RequestActor): void {
     throw issue('UNAUTHORIZED', 'Sign in is required for BOM governance investigation.');
   }
   if (actor.userType === 'customer') {
-    throw issue('UNAUTHORIZED', 'Customer users cannot perform BOM governance actions.');
+    throw issue('FORBIDDEN', 'Customer users cannot perform BOM governance actions.');
   }
   if (denyIfMissingGranular(actor, [['BOM', 'BOM_CONFLICT', 'ASSIGN'], ['BOM', 'BOM_CONFLICT', 'RESOLVE'], ['BOM', 'BOM_CONFLICT', 'VIEW']])) {
-    throw issue('UNAUTHORIZED', 'Your role is not authorized for BOM governance.');
+    throw issue('FORBIDDEN', 'Your role is not authorized for BOM governance.');
   }
   if (actor.permissions && actor.permissions.technicalOffice === false && actor.permissions.masterData === false) {
-    throw issue('UNAUTHORIZED', 'Your role is not authorized for BOM governance.');
+    throw issue('FORBIDDEN', 'Your role is not authorized for BOM governance.');
   }
 }
 

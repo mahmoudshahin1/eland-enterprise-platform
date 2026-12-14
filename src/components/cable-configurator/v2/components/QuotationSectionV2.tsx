@@ -14,7 +14,7 @@ import {
   type V2QuotationReadinessDto,
 } from '../../../../services/v2QuotationApiService';
 import { Badge } from '../../../ui/Badge';
-import { AlertCircle, CheckCircle2, Download, FileText, Printer, RefreshCw } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Download, FileText, RefreshCw } from 'lucide-react';
 
 export const V2_QUOTATION_APPROVE_PRICING_LABEL = 'Approve pricing';
 
@@ -33,24 +33,20 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
   const [message, setMessage] = useState<string | null>(null);
   const [returnReason, setReturnReason] = useState('');
 
-  const openOffer = async (mode: 'print' | 'download', draft: boolean) => {
+  const downloadOffer = async (draft: boolean) => {
     if (!jwtToken) return;
     setLoading(true);
     setError(null);
     try {
       const blob = await fetchV2QuotationDocument(jwtToken, inquiryId, { draft });
       const objectUrl = URL.createObjectURL(blob);
-      if (mode === 'download') {
-        const anchor = document.createElement('a');
-        anchor.href = objectUrl;
-        anchor.download = `${draft ? 'DRAFT-' : ''}${quotation?.quotationNumber || 'commercial-offer'}-REV${quotation?.versionNo ?? 0}.pdf`;
-        anchor.click();
-        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-      } else {
-        window.open(objectUrl, '_blank', 'noopener');
-      }
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = `${draft ? 'DRAFT-' : ''}${quotation?.quotationNumber || 'commercial-offer'}-REV${quotation?.versionNo ?? 0}.pdf`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Commercial offer failed');
+      setError(err instanceof Error ? err.message : 'Commercial offer download failed.');
     } finally {
       setLoading(false);
     }
@@ -276,16 +272,7 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
             <button
               type="button"
               disabled={loading}
-              onClick={() => void openOffer('print', true)}
-              className="inline-flex items-center gap-1 rounded-none border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-50 disabled:opacity-50"
-            >
-              <Printer className="h-3.5 w-3.5" />
-              Print Commercial Offer
-            </button>
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => void openOffer('download', true)}
+              onClick={() => void downloadOffer(true)}
               className="inline-flex items-center gap-1 rounded-none border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-50 disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />
@@ -298,16 +285,7 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
             <button
               type="button"
               disabled={loading}
-              onClick={() => void openOffer('print', false)}
-              className="inline-flex items-center gap-1 rounded-none border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-50 disabled:opacity-50"
-            >
-              <Printer className="h-3.5 w-3.5" />
-              Print Final Commercial Offer
-            </button>
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => void openOffer('download', false)}
+              onClick={() => void downloadOffer(false)}
               className="inline-flex items-center gap-1 rounded-none border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-50 disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />

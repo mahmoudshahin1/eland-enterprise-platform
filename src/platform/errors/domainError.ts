@@ -8,6 +8,7 @@ export type DomainIssueCode =
   | 'VALIDATION_FAILED'
   | 'NOT_FOUND'
   | 'UNAUTHORIZED'
+  | 'FORBIDDEN'
   | 'CONFLICT'
   | 'EXISTING_CABLE'
   | 'TECHNICALLY_VALID_NOT_MASTER'

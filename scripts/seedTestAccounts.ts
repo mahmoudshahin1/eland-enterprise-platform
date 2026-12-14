@@ -31,21 +31,21 @@ export type TestAccount = {
 };
 
 export const TEST_ACCOUNTS: TestAccount[] = [
-  { email: 'admin.test@energya.local', username: 'admin.test', fullName: 'Test Administrator', role: 'SYSTEM_ADMINISTRATOR', department: 'Administration' },
-  { email: 'sales.rep@energya.local', username: 'sales.rep', fullName: 'Test Sales Representative', role: 'SALES_REPRESENTATIVE', department: 'Sales' },
-  { email: 'sales.manager@energya.local', username: 'sales.manager', fullName: 'Test Sales Manager', role: 'SALES_MANAGER', department: 'Sales' },
-  { email: 'to.engineer@energya.local', username: 'to.engineer', fullName: 'Test TO Engineer', role: 'TECHNICAL_OFFICE_ENGINEER', department: 'Technical Office', toPosition: 'ENGINEER' },
-  { email: 'to.manager@energya.local', username: 'to.manager', fullName: 'Test TO Manager', role: 'TECHNICAL_OFFICE_MANAGER', department: 'Technical Office', toPosition: 'MANAGER' },
-  { email: 'costing.user@energya.local', username: 'costing.user', fullName: 'Test Costing User', role: 'COSTING_USER', department: 'Costing' },
-  { email: 'costing.manager@energya.local', username: 'costing.manager', fullName: 'Test Costing Manager', role: 'COSTING_MANAGER', department: 'Costing' },
-  { email: 'procurement.user@energya.local', username: 'procurement.user', fullName: 'Test Procurement User', role: 'PROCUREMENT_USER', department: 'Procurement' },
-  { email: 'procurement.manager@energya.local', username: 'procurement.manager', fullName: 'Test Procurement Manager', role: 'PROCUREMENT_MANAGER', department: 'Procurement' },
-  { email: 'finance.user@energya.local', username: 'finance.user', fullName: 'Test Finance User', role: 'FINANCE_USER', department: 'Finance' },
-  { email: 'finance.manager@energya.local', username: 'finance.manager', fullName: 'Test Finance Manager', role: 'FINANCE_MANAGER', department: 'Finance' },
-  { email: 'reports.viewer@energya.local', username: 'reports.viewer', fullName: 'Test Report Viewer', role: 'REPORT_VIEWER', department: 'Management' },
-  { email: 'auditor@energya.local', username: 'auditor', fullName: 'Test Auditor', role: 'AUDITOR', department: 'Audit' },
-  { email: 'customer.vip@energya.local', username: 'customer.vip', fullName: 'Test VIP Customer (ELAND Cables)', role: 'CUSTOMER_USER', department: 'Commercial Procurement', customerCode: 'C-ELAND' },
-  { email: 'customer.std@energya.local', username: 'customer.std', fullName: 'Test Standard Customer', role: 'CUSTOMER_USER', department: 'Commercial Procurement', customerCode: 'C-TEST-STD' },
+  { email: 'admin.test@energya.local', username: 'admin.test', fullName: 'Sherif El-Naggar', role: 'SYSTEM_ADMINISTRATOR', department: 'Administration' },
+  { email: 'sales.rep@energya.local', username: 'sales.rep', fullName: 'Dalia Fouad', role: 'SALES_REPRESENTATIVE', department: 'Sales' },
+  { email: 'sales.manager@energya.local', username: 'sales.manager', fullName: 'Rania Sobhy', role: 'SALES_MANAGER', department: 'Sales' },
+  { email: 'to.engineer@energya.local', username: 'to.engineer', fullName: 'Karim El-Sayed', role: 'TECHNICAL_OFFICE_ENGINEER', department: 'Technical Office', toPosition: 'ENGINEER' },
+  { email: 'to.manager@energya.local', username: 'to.manager', fullName: 'Hany Gamal', role: 'TECHNICAL_OFFICE_MANAGER', department: 'Technical Office', toPosition: 'MANAGER' },
+  { email: 'costing.user@energya.local', username: 'costing.user', fullName: 'Salma Fathy', role: 'COSTING_USER', department: 'Costing' },
+  { email: 'costing.manager@energya.local', username: 'costing.manager', fullName: 'Adel Rashad', role: 'COSTING_MANAGER', department: 'Costing' },
+  { email: 'procurement.user@energya.local', username: 'procurement.user', fullName: 'Yara Nabil', role: 'PROCUREMENT_USER', department: 'Procurement' },
+  { email: 'procurement.manager@energya.local', username: 'procurement.manager', fullName: 'Omar Khalil', role: 'PROCUREMENT_MANAGER', department: 'Procurement' },
+  { email: 'finance.user@energya.local', username: 'finance.user', fullName: 'Mostafa Adel', role: 'FINANCE_USER', department: 'Finance' },
+  { email: 'finance.manager@energya.local', username: 'finance.manager', fullName: 'Hassan Ibrahim', role: 'FINANCE_MANAGER', department: 'Finance' },
+  { email: 'reports.viewer@energya.local', username: 'reports.viewer', fullName: 'Nourhan Hassan', role: 'REPORT_VIEWER', department: 'Management' },
+  { email: 'auditor@energya.local', username: 'auditor', fullName: 'Amr Soliman', role: 'AUDITOR', department: 'Audit' },
+  { email: 'customer.vip@energya.local', username: 'customer.vip', fullName: 'Eland', role: 'CUSTOMER_USER', department: 'Commercial Procurement', customerCode: 'C-ELAND' },
+  { email: 'customer.std@energya.local', username: 'customer.std', fullName: 'Hossam El-Din', role: 'CUSTOMER_USER', department: 'Commercial Procurement', customerCode: 'C-TEST-STD' },
 ];
 
 async function ensureStandardCustomer() {

@@ -29,9 +29,16 @@ export interface V2QuotationDto {
   quotationNumber: string;
   versionNo: number;
   status: string;
+  createdAt?: string | null;
   issuedAt?: string | null;
   validUntil?: string | null;
   validityDays?: number | null;
+  incoterms?: string | null;
+  shipTo?: string | null;
+  paymentTerms?: string | null;
+  deliveryTerms?: string | null;
+  quotationOwner?: string | null;
+  commercialOfferSnapshot?: unknown;
   commercialPricingStatus: string;
   technicalOfferStatus: string;
   commercialOfferStatus: string;

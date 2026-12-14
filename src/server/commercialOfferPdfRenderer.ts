@@ -219,11 +219,7 @@ export function renderCommercialOfferPdfWithGeometry(offerInput: IssuedCommercia
 
     const boxY = y;
     const boxW = 78;
-    const isVip = Boolean(
-      offer.validityLabel === '48 Hours' ||
-      (offer.customer?.customerName || '').toLowerCase().includes('eland')
-    );
-    const validityText = isVip ? '48 Hours' : presentText(offer.validityLabel || '48 Hours');
+    const validityText = presentText(offer.validityLabel);
     const boxes = [
       ['Quotation No.', `${presentText(offer.quotationNumber)} REV.${offer.versionNo}`, false],
       ['Date', offerDateLabel(offer.generatedAt), false],

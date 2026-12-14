@@ -354,3 +354,7 @@ src/components/technical-office/designBomMatchingPanel.test.tsx
 src/server/sendInquiryToSalesVipAndStandard.test.ts
 src/domain/englishOnlyValidation.test.ts
 src/domain/safeDisplayLabels.test.ts
+src/server/httpErrorMapper.test.ts
+src/components/layout/BackButton.test.ts
+src/domain/roleJobTitles.test.ts
+src/domain/commercialOfferSingleSource.test.ts

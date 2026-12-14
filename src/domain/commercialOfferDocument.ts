@@ -5,6 +5,7 @@
 
 import {
   ENERGYA_COMMERCIAL_OFFER_TEMPLATE,
+  NOT_SET,
   firstNameFromContact,
   presentNumeric,
   presentText,
@@ -226,11 +227,35 @@ export function cleanDeliveryDestination(destination?: string | null): string {
     .map((part) => part.trim())
     .filter((part) => part && !INCOTERM_CODES.has(part.toUpperCase()))
     .join(' / ');
-  return dest || 'Doncaster';
+  return dest;
+}
+
+export function resolveOfferIncotermAndDestination(input: {
+  quotationIncoterms?: string | null;
+  inquiryIncoterms?: string | null;
+  metaIncoterms?: string | null;
+  quotationShipTo?: string | null;
+  metaDestination?: string | null;
+  inquiryDeliveryTerms?: string | null;
+}): { incoterms: string | null; destination: string | null } {
+  const incoterms =
+    text(input.quotationIncoterms) ||
+    text(input.inquiryIncoterms) ||
+    text(input.metaIncoterms) ||
+    null;
+  const rawDest =
+    text(input.quotationShipTo) ||
+    text(input.metaDestination) ||
+    text(input.inquiryDeliveryTerms);
+  const cleaned = rawDest ? cleanDeliveryDestination(rawDest) : '';
+  return {
+    incoterms,
+    destination: cleaned || null,
+  };
 }
 
 export function grandTotalLabel(incoterm?: string | null, destination?: string | null): string {
-  const inc = text(incoterm) || 'DAP';
+  const inc = text(incoterm);
   const dest = cleanDeliveryDestination(destination);
   if (inc && dest) return `Grand Total ${inc} ${dest}`;
   if (inc) return `Grand Total ${inc}`;
@@ -239,7 +264,7 @@ export function grandTotalLabel(incoterm?: string | null, destination?: string |
 }
 
 export function shippingLabel(incoterm?: string | null, destination?: string | null): string {
-  const inc = text(incoterm) || 'DAP';
+  const inc = text(incoterm);
   const dest = cleanDeliveryDestination(destination);
   if (inc && dest) return `Shipping (${inc} ${dest})`;
   if (inc) return `Shipping (${inc})`;
@@ -248,10 +273,10 @@ export function shippingLabel(incoterm?: string | null, destination?: string | n
 }
 
 export function offerValidityLabel(issuedAt: Date, validUntil: Date | null): string {
-  if (!validUntil) return '48 Hours';
-  const hours = (validUntil.getTime() - issuedAt.getTime()) / 3_600_000;
-  if (!Number.isFinite(hours) || hours <= 0) return '48 Hours';
-  if (hours <= 72) return '48 Hours';
+  if (!validUntil) return NOT_SET;
+  const hours = Math.round((validUntil.getTime() - issuedAt.getTime()) / 3_600_000);
+  if (!Number.isFinite(hours) || hours <= 0) return NOT_SET;
+  if (hours <= 72) return `${hours} Hours`;
   const days = Math.round(hours / 24);
   return `${days} day${days === 1 ? '' : 's'}`;
 }
@@ -333,7 +358,7 @@ export function buildCommercialTerms(input: {
   template?: CommercialOfferTemplate;
 }): CommercialTermSnapshot[] {
   const template = input.template || ENERGYA_COMMERCIAL_OFFER_TEMPLATE;
-  const inc = text(input.incoterm) || 'DAP';
+  const inc = text(input.incoterm);
   const dest = cleanDeliveryDestination(input.destination);
   const deliveryPlace = [inc, dest].filter(Boolean).join(' ');
   const copper = moneyClause(
@@ -369,7 +394,12 @@ export function buildCommercialTerms(input: {
     ['PAYMENT', text(input.paymentTerms) || template.paymentDefault],
     ['MANUFACTURER', template.manufacturerDefault],
     ['COUNTRY_OF_ORIGIN', template.countryOfOriginDefault],
-    ['OFFER_VALIDITY', 'Our offer is valid for 48 hours from its date.'],
+    [
+      'OFFER_VALIDITY',
+      input.validityLabel && input.validityLabel !== NOT_SET
+        ? `Our offer is valid for ${input.validityLabel.toLowerCase()} from its date.`
+        : `Offer validity: ${NOT_SET}.`,
+    ],
     ['VAT', template.vatDefault],
     ['ACCEPTANCE', template.acceptanceDefault],
     ['WARRANTY', template.warrantyDefault],
@@ -536,6 +566,239 @@ export function commercialOfferHeading(draft: boolean | undefined): string {
 
 export function draftOfferDisclaimer(): string {
   return 'This draft is not an official issued quotation. It cannot be accepted as the customer offer.';
+}
+
+export interface CommercialOfferDisplayInput {
+  inquiry: {
+    id: string;
+    inquiryNumber?: string | null;
+    inquiryDate?: string | null;
+    customerName?: string | null;
+    contactPerson?: string | null;
+    customerReference?: string | null;
+    currency?: string | null;
+    incoterms?: string | null;
+    paymentTerms?: string | null;
+    deliveryTerms?: string | null;
+    salesAgent?: string | null;
+    quotationOwner?: string | null;
+    commercialMetadata?: Record<string, unknown> | null;
+    lines?: Array<{
+      id?: string;
+      lineNumber: number;
+      materialNumber?: string | null;
+      cableDescription?: string | null;
+      conductorMaterial?: string | null;
+      requestedQuantity?: number | string | null;
+      requestedLengthMeters?: number | string | null;
+      cuttingLengthMeters?: number | string | null;
+      cableTolerancePercent?: number | string | null;
+      commercialLineTotal?: number | string | null;
+      sellingPrice?: number | string | null;
+      drumSchedule?: {
+        rows?: Array<{ noOfDrums?: number; cuttingLengthM?: number }>;
+      } | null;
+    }> | null;
+  };
+  quotation?: {
+    id?: string;
+    quotationNumber?: string | null;
+    versionNo?: number | null;
+    createdAt?: string | null;
+    issuedAt?: string | null;
+    validUntil?: string | null;
+    validityDays?: number | null;
+    incoterms?: string | null;
+    shipTo?: string | null;
+    paymentTerms?: string | null;
+    deliveryTerms?: string | null;
+    quotationOwner?: string | null;
+    commercialOfferSnapshot?: unknown;
+    lines?: Array<{
+      id?: string;
+      inquiryLineId?: string | null;
+      lineNumber: number;
+      materialNumber?: string | null;
+      itemDescription?: string | null;
+      plannedLengthM?: number | null;
+      sellingPrice?: number | null;
+    }> | null;
+  } | null;
+  freightTotal?: number | null;
+}
+
+export interface CommercialOfferDisplayResolution {
+  source: 'ISSUED_SNAPSHOT' | 'LIVE_DRAFT';
+  document: HydratedCommercialOfferDocument;
+  unpricedLineNumbers: number[];
+}
+
+function parseOfferDate(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const parsed = new Date(value);
+  return Number.isFinite(parsed.getTime()) ? parsed : null;
+}
+
+/**
+ * Single client/shared resolution rule for Commercial Offer header & document body:
+ * - Issued quotation -> reads exclusively from the frozen `commercialOfferSnapshot`.
+ * - Draft quotation -> reads live from inquiry + quotation with zero invented defaults
+ *   and zero pro-rata redistribution of unpriced lines.
+ */
+export function resolveCommercialOfferDisplayDocument(
+  input: CommercialOfferDisplayInput
+): CommercialOfferDisplayResolution {
+  const { inquiry, quotation, freightTotal } = input;
+  const snapshot = quotation?.commercialOfferSnapshot as IssuedCommercialOfferDocument | null | undefined;
+  if (quotation?.issuedAt && snapshot && typeof snapshot === 'object' && Array.isArray(snapshot.lines)) {
+    const hydrated = hydrateCommercialOfferDocument({ ...snapshot, draft: false });
+    return {
+      source: 'ISSUED_SNAPSHOT',
+      document: hydrated,
+      unpricedLineNumbers: hydrated.lines
+        .filter((l) => l.lineTotal == null)
+        .map((l) => l.lineNumber),
+    };
+  }
+
+  const meta = (inquiry.commercialMetadata || {}) as Record<string, unknown>;
+  const { incoterms, destination } = resolveOfferIncotermAndDestination({
+    quotationIncoterms: quotation?.incoterms,
+    inquiryIncoterms: inquiry.incoterms,
+    metaIncoterms: typeof meta.incoterms === 'string' ? meta.incoterms : null,
+    quotationShipTo: quotation?.shipTo,
+    metaDestination: typeof meta.deliveryDestination === 'string' ? meta.deliveryDestination : null,
+    inquiryDeliveryTerms: inquiry.deliveryTerms,
+  });
+
+  const documentDate =
+    parseOfferDate(quotation?.createdAt) ??
+    parseOfferDate(inquiry.inquiryDate) ??
+    new Date(0);
+  const validUntilDate = parseOfferDate(quotation?.validUntil);
+  const currency = text(inquiry.currency) || NOT_SET;
+
+  const lines: IssuedCommercialOfferLine[] = (inquiry.lines || []).map((l, idx) => {
+    const scheduleTotalM = Array.isArray(l.drumSchedule?.rows)
+      ? l.drumSchedule!.rows.reduce(
+          (sum, r) => sum + (Number(r.noOfDrums) || 0) * (Number(r.cuttingLengthM) || 0),
+          0
+        )
+      : 0;
+    const totalM =
+      scheduleTotalM > 0
+        ? scheduleTotalM
+        : Number(l.requestedLengthMeters) > 0
+          ? Number(l.requestedLengthMeters)
+          : 0;
+    const moqKm = totalM > 0 ? Math.round((totalM / 1000) * 1000) / 1000 : null;
+    const drumsCount = Array.isArray(l.drumSchedule?.rows)
+      ? l.drumSchedule!.rows.reduce((sum, r) => sum + (Number(r.noOfDrums) || 0), 0)
+      : Number(l.requestedQuantity) > 0
+        ? Number(l.requestedQuantity)
+        : 0;
+    const cuttingM =
+      Array.isArray(l.drumSchedule?.rows) && Number(l.drumSchedule!.rows[0]?.cuttingLengthM) > 0
+        ? Number(l.drumSchedule!.rows[0].cuttingLengthM)
+        : Number(l.cuttingLengthMeters) > 0
+          ? Number(l.cuttingLengthMeters)
+          : 0;
+
+    const qLine =
+      quotation?.lines?.find((ql) => (l.id && ql.inquiryLineId === l.id) || ql.lineNumber === l.lineNumber) ??
+      quotation?.lines?.[idx];
+
+    const explicitTotal =
+      num(qLine?.sellingPrice) ??
+      num(l.commercialLineTotal) ??
+      num(l.sellingPrice);
+    const lineTotal = explicitTotal != null && explicitTotal > 0 ? explicitTotal : null;
+    const unitSellingPrice =
+      lineTotal != null && moqKm != null && moqKm > 0
+        ? Math.round((lineTotal / moqKm) * 100) / 100
+        : null;
+
+    const weights = extractConductorWeightFromDescription(l.cableDescription || '');
+    const matCode = text(l.materialNumber);
+    const descBase = text(l.cableDescription);
+    const subParts = [
+      matCode ? `Code: ${matCode}` : null,
+      drumsCount > 0 && cuttingM > 0 ? `${drumsCount} Drums x ${cuttingM} m` : null,
+    ].filter(Boolean);
+    const itemDescription =
+      descBase && subParts.length > 0
+        ? `${descBase}\n${subParts.join(' · ')}`
+        : descBase || NOT_SET;
+
+    return {
+      lineNumber: l.lineNumber,
+      itemDescription,
+      moqKm,
+      quantityUom: 'KM',
+      cuWeightKgPerKm: weights.cuWeightKgPerKm > 0 ? weights.cuWeightKgPerKm : null,
+      alWeightKgPerKm: weights.alWeightKgPerKm > 0 ? weights.alWeightKgPerKm : null,
+      unitSellingPrice,
+      lineTotal,
+      materialNumber: matCode || null,
+    };
+  });
+
+  const pricedTotal =
+    Math.round(lines.reduce((sum, line) => sum + (line.lineTotal ?? 0), 0) * 100) / 100;
+  const shipmentNum =
+    freightTotal != null && Number.isFinite(Number(freightTotal))
+      ? Number(freightTotal)
+      : num(meta.freightCost) ?? num(meta.shippingCost);
+  const grandTotal = Math.round((pricedTotal + (shipmentNum ?? 0)) * 100) / 100;
+
+  const customerCountry =
+    text(meta.customerCountry) ||
+    text(meta.destinationCountryName) ||
+    null;
+  const customerRef =
+    text(inquiry.customerReference) ||
+    text(meta.customerReference) ||
+    text(inquiry.inquiryNumber) ||
+    null;
+  const ownerName =
+    text(quotation?.quotationOwner) ||
+    text(inquiry.quotationOwner) ||
+    text(inquiry.salesAgent) ||
+    null;
+
+  const built = buildIssuedCommercialOfferDocument({
+    quotationNumber: text(quotation?.quotationNumber) || NOT_SET,
+    versionNo: quotation?.versionNo ?? 1,
+    currency,
+    validUntil: validUntilDate,
+    validityDays: quotation?.validityDays ?? null,
+    issuedAt: documentDate,
+    incoterms,
+    destination,
+    paymentTerms: text(quotation?.paymentTerms) || text(inquiry.paymentTerms) || null,
+    deliveryTerms: text(quotation?.deliveryTerms) || text(inquiry.deliveryTerms) || null,
+    copperBase: meta.copperPriceRate,
+    aluminiumBase: meta.aluminiumPriceRate,
+    metalCurrency: text(meta.copperPriceCurrency) || currency,
+    metalUnitBasis: text(meta.copperPriceUom) || null,
+    productsTotal: pricedTotal,
+    shipmentTotal: shipmentNum,
+    grandTotal,
+    customerName: text(inquiry.customerName) || NOT_SET,
+    customerCountry,
+    contactPerson: text(inquiry.contactPerson) || null,
+    customerReference: customerRef,
+    quotationOwner: ownerName,
+    lines,
+    draft: true,
+  });
+
+  const hydrated = hydrateCommercialOfferDocument(built);
+  return {
+    source: 'LIVE_DRAFT',
+    document: hydrated,
+    unpricedLineNumbers: lines.filter((l) => l.lineTotal == null).map((l) => l.lineNumber),
+  };
 }
 
 export function readIssuedCommercialOffer(value: unknown): IssuedCommercialOfferDocument | null {

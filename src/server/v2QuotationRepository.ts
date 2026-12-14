@@ -19,6 +19,7 @@ import {
   buildIssuedCommercialOfferDocument,
   conductorWeightsFromCostingOutput,
   extractConductorWeightFromDescription,
+  resolveOfferIncotermAndDestination,
 } from '../domain/commercialOfferDocument';
 import { parseInquiryDrumSchedule } from '../domain/inquiryDrumSchedule';
 import { buildQuotationIssuedEmail, quotationPortalLink, runEmailWithoutRollback } from '../domain/quotationIssuedEmail';
@@ -725,6 +726,10 @@ async function buildIssuedOfferForQuotation(
   inquiry: {
     id: string;
     inquiryNumber?: string | null;
+    inquiryDate?: Date | null;
+    incoterms?: string | null;
+    paymentTerms?: string | null;
+    deliveryTerms?: string | null;
     customerName: string;
     contactPerson: string | null;
     customerReference: string | null;
@@ -740,6 +745,9 @@ async function buildIssuedOfferForQuotation(
       cuttingLengthMeters?: unknown;
       drumSchedule?: unknown;
       drumType?: unknown;
+      commercialLineTotal?: unknown;
+      materialCost?: unknown;
+      materialNumber?: string | null;
     }>;
   },
   quotation: {
@@ -748,6 +756,7 @@ async function buildIssuedOfferForQuotation(
     quotationNumber: string;
     versionNo: number;
     currency: string;
+    createdAt?: Date | null;
     validUntil?: Date | null;
     validityDays?: number | null;
     incoterms?: string | null;
@@ -776,23 +785,25 @@ async function buildIssuedOfferForQuotation(
   issuedAt: Date
 ) {
   const meta = metaRecord(inquiry.commercialMetadata);
-  const rawDestination =
-    (typeof meta.deliveryDestination === 'string' && meta.deliveryDestination.trim()) ||
-    quotation.shipTo ||
-    'Doncaster';
-  const cleanDest = rawDestination
-    .replace(/^(?:UK\s*\/\s*|DAP\s*\/\s*)+/gi, '')
-    .trim() || 'Doncaster';
+  const { incoterms: resolvedIncoterms, destination: cleanDest } =
+    resolveOfferIncotermAndDestination({
+      quotationIncoterms: quotation.incoterms,
+      inquiryIncoterms: inquiry.incoterms,
+      metaIncoterms: typeof meta.incoterms === 'string' ? meta.incoterms : null,
+      quotationShipTo: quotation.shipTo,
+      metaDestination: typeof meta.deliveryDestination === 'string' ? meta.deliveryDestination : null,
+      inquiryDeliveryTerms: quotation.deliveryTerms ?? inquiry.deliveryTerms,
+    });
 
   const customerRef =
     inquiry.customerReference ||
     (typeof meta.customerReference === 'string' && meta.customerReference.trim()) ||
     inquiry.inquiryNumber ||
-    'INQ-20261025-FDVP';
+    null;
 
   const customerCountry =
     (typeof meta.customerCountry === 'string' && meta.customerCountry.trim()) ||
-    'United Kingdom';
+    null;
 
   const offer = await prisma.financialOfferSnapshot.findFirst({
     where: { inquiryId: inquiry.id, isCurrent: true },
@@ -820,11 +831,11 @@ async function buildIssuedOfferForQuotation(
     ) || 0;
     const drumQty = Number(
       parsedSchedule?.rows?.reduce((sum, r) => sum + (Number(r.noOfDrums) || 0), 0) ||
-      (inqLine?.requestedQuantity ?? line.drumQuantity ?? 1)
+      (inqLine?.requestedQuantity ?? line.drumQuantity ?? 0)
     );
     const cutM = Number(
       parsedSchedule?.rows?.[0]?.cuttingLengthM ||
-      (inqLine?.cuttingLengthMeters ?? line.drumLengthMeters ?? line.cuttingLengthMeters ?? 500)
+      (inqLine?.cuttingLengthMeters ?? line.drumLengthMeters ?? line.cuttingLengthMeters ?? 0)
     );
     const drumTotalM = scheduleTotalM > 0 ? scheduleTotalM : (drumQty > 0 && cutM > 0 ? drumQty * cutM : 0);
     const lengthM = drumTotalM > 0 ? drumTotalM : Number(line.plannedLengthM ?? line.lengthMeters);
@@ -844,9 +855,12 @@ async function buildIssuedOfferForQuotation(
     // Format itemDescription to include subtitle code & drums if not already present
     let itemDescription = line.itemDescription;
     const matNum = line.materialNumber || inqLine?.materialNumber;
-    const subtext = `Code: ${matNum || '10009489'} · ${drumQty} Drums x ${cutM} m`;
-    if (!itemDescription.includes('Code:')) {
-      itemDescription = `${itemDescription}\n${subtext}`;
+    const subParts = [
+      matNum ? `Code: ${matNum}` : null,
+      drumQty > 0 && cutM > 0 ? `${drumQty} Drums x ${cutM} m` : null,
+    ].filter(Boolean);
+    if (subParts.length > 0 && !itemDescription.includes('Code:')) {
+      itemDescription = `${itemDescription}\n${subParts.join(' · ')}`;
     }
 
     const kmNum = Math.max(0.001, moqKm || 1);
@@ -869,37 +883,8 @@ async function buildIssuedOfferForQuotation(
     };
   });
 
-  const hasAllExplicit = intermediateLines.length > 0 && intermediateLines.every((l) => l.explicitLineTotal != null && l.explicitLineTotal > 0);
-  const sumExplicit = intermediateLines.reduce((sum, l) => sum + (l.explicitLineTotal || 0), 0);
-
-  const computedProductsTotal =
-    hasAllExplicit && sumExplicit > 0
-      ? Math.round(sumExplicit * 100) / 100
-      : quotation.sellingPrice != null && Number(quotation.sellingPrice) > 0
-      ? Number(quotation.sellingPrice)
-      : offer?.productsTotal != null && Number(offer.productsTotal) > 0
-      ? Number(offer.productsTotal)
-      : Math.round(sumExplicit * 100) / 100;
-
-  const totalMatCost = intermediateLines.reduce((sum, l) => sum + l.matCost, 0);
-  const useMatCost = totalMatCost > 0;
-  const totalBasis = useMatCost
-    ? totalMatCost
-    : intermediateLines.reduce((sum, l) => sum + l.estimatedWeightCostBasis, 0);
-
   const mappedLines = intermediateLines.map((line) => {
-    let lineTotal: number | null;
-    if (hasAllExplicit && line.explicitLineTotal != null) {
-      lineTotal = line.explicitLineTotal;
-    } else if (computedProductsTotal > 0 && totalBasis > 0) {
-      const basis = useMatCost ? line.matCost : line.estimatedWeightCostBasis;
-      lineTotal = Math.round(((basis / totalBasis) * computedProductsTotal) * 100) / 100;
-    } else if (computedProductsTotal > 0 && intermediateLines.length > 0) {
-      lineTotal = Math.round((computedProductsTotal / intermediateLines.length) * 100) / 100;
-    } else {
-      lineTotal = line.explicitLineTotal;
-    }
-
+    const lineTotal = line.explicitLineTotal != null && line.explicitLineTotal > 0 ? line.explicitLineTotal : null;
     const unitSellingPrice =
       lineTotal != null && line.moqKm != null && line.moqKm > 0
         ? Math.round((lineTotal / line.moqKm) * 100) / 100
@@ -919,18 +904,8 @@ async function buildIssuedOfferForQuotation(
   });
 
   const finalProductsTotal =
-    mappedLines.length > 0 && mappedLines.every((l) => l.lineTotal != null)
-      ? Math.round(mappedLines.reduce((sum, l) => sum + (l.lineTotal || 0), 0) * 100) / 100
-      : computedProductsTotal;
+    Math.round(mappedLines.reduce((sum, l) => sum + (l.lineTotal ?? 0), 0) * 100) / 100;
 
-  const containerFreightMap: Record<string, number> = {
-    '20STD': 3100,
-    '40STD': 3300,
-    '40HQ': 3300,
-    '40OT': 3300,
-  };
-  const prefContainer = String(meta.preferredContainerType || '40HQ');
-  const fallbackFreight = containerFreightMap[prefContainer] || 3100;
   const computedShipmentTotal =
     offer?.shipmentTotal != null && Number(offer.shipmentTotal) > 0
       ? Number(offer.shipmentTotal)
@@ -938,33 +913,20 @@ async function buildIssuedOfferForQuotation(
       ? Number(meta.freightCost)
       : meta.shippingCost != null
       ? Number(meta.shippingCost)
-      : fallbackFreight;
+      : 0;
 
-  const isVipOffer = Boolean(
-    meta.inquiryProcessCode === 'VIP_FAST_TRACK' ||
-    (inquiry.customerName || '').toLowerCase().includes('eland')
-  );
-  const resolvedValidUntil = isVipOffer
-    ? new Date(issuedAt.getTime() + 48 * 3600 * 1000)
-    : quotation.validUntil;
-  const resolvedValidityDays = isVipOffer ? 2 : quotation.validityDays;
-
-  const rawIncoterm = quotation.incoterms || inquiry.incoterms || meta.incoterms;
-  const resolvedIncoterms =
-    rawIncoterm === 'FOB' && cleanDest.toLowerCase().includes('doncaster')
-      ? 'DAP'
-      : (rawIncoterm || 'DAP');
+  const resolvedValidUntil = quotation.validUntil ?? null;
+  const resolvedValidityDays = quotation.validityDays ?? null;
 
   const computedGrandTotal = Math.round((finalProductsTotal + computedShipmentTotal) * 100) / 100;
 
-  let ownerName = quotation.quotationOwner || inquiry.quotationOwner || inquiry.salesAgent;
-  if (!ownerName || ownerName.toLowerCase().includes('david')) {
-    ownerName = 'Eng. Ahmed Hassan';
-  }
-  const ownerTitle = (typeof meta.ownerTitle === 'string' && meta.ownerTitle) || 'Export Sales Manager';
-  const ownerEmail = (typeof meta.ownerEmail === 'string' && meta.ownerEmail && !meta.ownerEmail.includes('david'))
-    ? meta.ownerEmail
-    : 'info@energyacables.com';
+  const rawOwner = quotation.quotationOwner || inquiry.quotationOwner || inquiry.salesAgent || null;
+  const ownerName = rawOwner && !rawOwner.toLowerCase().includes('david') ? rawOwner : null;
+  const ownerTitle = (typeof meta.ownerTitle === 'string' && meta.ownerTitle) || null;
+  const ownerEmail =
+    typeof meta.ownerEmail === 'string' && meta.ownerEmail && !meta.ownerEmail.includes('david')
+      ? meta.ownerEmail
+      : null;
 
   return buildIssuedCommercialOfferDocument({
     quotationNumber: quotation.quotationNumber,
@@ -1008,6 +970,10 @@ export async function buildCurrentCommercialOfferDocument(quotationId: string, a
     select: {
       id: true,
       inquiryNumber: true,
+      inquiryDate: true,
+      incoterms: true,
+      paymentTerms: true,
+      deliveryTerms: true,
       customerName: true,
       contactPerson: true,
       customerReference: true,
@@ -1033,7 +999,8 @@ export async function buildCurrentCommercialOfferDocument(quotationId: string, a
     },
   });
   if (!inquiry) throwCode('Inquiry not found.', 'NOT_FOUND');
-  const doc = await buildIssuedOfferForQuotation(prisma, inquiry, quotation, new Date());
+  const documentDate = quotation.createdAt ?? inquiry.inquiryDate ?? new Date(0);
+  const doc = await buildIssuedOfferForQuotation(prisma, inquiry, quotation, documentDate);
   return { ...doc, draft: true as const };
 }
 

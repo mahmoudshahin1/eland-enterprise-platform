@@ -12,7 +12,7 @@ import {
 } from '../../services/customerPortalApiService';
 import { CustomerCommitmentPanel } from './CustomerCommitmentPanel';
 import { Card, Badge } from '../ui';
-import { Download, FileText, Printer } from 'lucide-react';
+import { Download, FileText } from 'lucide-react';
 
 interface CustomerQuotationViewProps {
   inquiryId: string;
@@ -32,6 +32,8 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
   const [commitment, setCommitment] = useState<CustomerCommitmentDto | null>(null);
   const [decisionBusy, setDecisionBusy] = useState(false);
   const [decisionError, setDecisionError] = useState<string | null>(null);
+  const [downloadBusy, setDownloadBusy] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [reason, setReason] = useState('');
 
   useEffect(() => {
@@ -71,20 +73,23 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
     };
   }, [jwtToken, inquiryId, quotation.id, issued]);
 
-  const openFinalOffer = async (mode: 'print' | 'download') => {
-    if (!jwtToken) return;
-    const blob = await fetchV2QuotationDocument(jwtToken, inquiryId);
-    const objectUrl = URL.createObjectURL(blob);
-    if (mode === 'download') {
+  const downloadFinalOffer = async () => {
+    if (!jwtToken || downloadBusy) return;
+    setDownloadBusy(true);
+    setDownloadError(null);
+    try {
+      const blob = await fetchV2QuotationDocument(jwtToken, inquiryId);
+      const objectUrl = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = objectUrl;
       anchor.download = `${view.quotationNumber || 'commercial-offer'}-REV${view.versionNo ?? 0}.pdf`;
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-      return;
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : 'Unable to download commercial offer PDF.');
+    } finally {
+      setDownloadBusy(false);
     }
-    window.open(objectUrl, '_blank', 'noopener');
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
   };
 
   return (
@@ -102,21 +107,20 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => void openFinalOffer('print')}
-                className="inline-flex items-center gap-1 rounded-none border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-800 hover:bg-brand-100"
+                disabled={downloadBusy}
+                onClick={() => void downloadFinalOffer()}
+                className="inline-flex items-center gap-1 rounded-none border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-800 hover:bg-brand-100 disabled:opacity-50"
               >
-                <Printer className="h-3.5 w-3.5" /> Print Final Commercial Offer
-              </button>
-              <button
-                type="button"
-                onClick={() => void openFinalOffer('download')}
-                className="inline-flex items-center gap-1 rounded-none border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-800 hover:bg-brand-100"
-              >
-                <Download className="h-3.5 w-3.5" /> Export Final Commercial Offer PDF
+                <Download className="h-3.5 w-3.5" /> {downloadBusy ? 'Preparing...' : 'Export Final Commercial Offer PDF'}
               </button>
             </div>
           )}
         </div>
+        {downloadError && (
+          <p role="alert" className="text-xs text-red-700">
+            {downloadError}
+          </p>
+        )}
 
         <div className="grid sm:grid-cols-2 gap-3 text-sm">
           <div>

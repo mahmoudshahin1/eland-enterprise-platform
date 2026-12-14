@@ -2113,6 +2113,34 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   if (!inquiry) return null;
 
   const tabsListResolved = tabsList;
+  const effectiveInquiryForOffer =
+    !headerForm || v2Quotation?.issuedAt
+      ? inquiry
+      : {
+          ...inquiry,
+          customerName: headerForm.customerName || inquiry.customerName,
+          contactPerson: headerForm.contactPerson || undefined,
+          customerReference: headerForm.customerReference || undefined,
+          salesAgent: headerForm.salesAgent || undefined,
+          quotationOwner: headerForm.quotationOwner || undefined,
+          incoterms: headerForm.incoterms || undefined,
+          paymentTerms: headerForm.paymentTerms || undefined,
+          deliveryTerms: headerForm.deliveryTerms || undefined,
+          currency: headerForm.currency || inquiry.currency,
+          commercialMetadata: {
+            ...(inquiry.commercialMetadata || {}),
+            deliveryDestination: headerForm.deliveryDestination || null,
+            copperPriceRate:
+              headerForm.copperPriceRate.trim() !== '' && Number.isFinite(Number(headerForm.copperPriceRate))
+                ? Number(headerForm.copperPriceRate)
+                : null,
+            aluminiumPriceRate:
+              headerForm.aluminiumPriceRate.trim() !== '' && Number.isFinite(Number(headerForm.aluminiumPriceRate))
+                ? Number(headerForm.aluminiumPriceRate)
+                : null,
+          },
+        };
+
   const commercialDestination =
     headerForm?.deliveryDestination ||
     (typeof inquiry.commercialMetadata?.deliveryDestination === 'string'
@@ -3207,7 +3235,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           <div className="p-4 sm:p-5 space-y-4 text-xs">
             {isVipV2Inquiry || inquiry.commercialMetadata?.inquiryProcessCode === 'VIP_FAST_TRACK' ? (
               <VipCommercialOfferDocumentViewer
-                inquiry={inquiry}
+                inquiry={effectiveInquiryForOffer}
                 quotation={v2Quotation}
                 jwtToken={jwtToken}
                 preferredContainerType={preferredContainerType}
@@ -3409,7 +3437,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             {marketPriceNotice ? <p className="text-xs text-slate-600">{marketPriceNotice}</p> : null}
             {(isVipV2Inquiry || inquiry.commercialMetadata?.inquiryProcessCode === 'VIP_FAST_TRACK') && (
               <VipCommercialOfferDocumentViewer
-                inquiry={inquiry}
+                inquiry={effectiveInquiryForOffer}
                 quotation={v2Quotation}
                 jwtToken={jwtToken}
                 preferredContainerType={preferredContainerType}
@@ -3713,7 +3741,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                           : 'Incomplete'}
                       </span>
                       <span className="text-slate-500 mt-1 block">
-                        {commercialDestination || 'Destination not configured'} ({headerForm?.incoterms || inquiry.incoterms || 'DAP'})
+                        {commercialDestination || 'Destination not configured'} ({headerForm?.incoterms || inquiry.incoterms || 'Not Set'})
                       </span>
                     </div>
                   </div>
@@ -4091,8 +4119,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 : formatCommercialMoney(commercialTotals.grandTotal)
           }
           totalsPending={commercialFiguresPending}
-          incoterm={headerForm?.incoterms || inquiry.incoterms || 'DAP'}
-          destination={commercialDestination || 'Doncaster'}
+          incoterm={headerForm?.incoterms || inquiry.incoterms || ''}
+          destination={commercialDestination || ''}
           containerType={preferredContainerType || '20STD'}
         />
       )}
@@ -4108,7 +4136,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           totalsPending={commercialFiguresPending}
           freightValue={commercialFiguresPending ? null : commercialTotals.freightTotal}
           grandTotalValue={commercialFiguresPending ? null : commercialTotals.grandTotal}
-          incoterm={headerForm?.incoterms || inquiry.incoterms || 'DAP'}
+          incoterm={headerForm?.incoterms || inquiry.incoterms || ''}
           containerType={preferredContainerType || '20STD'}
         />
       )}
