@@ -308,3 +308,17 @@ describe('Emergency workflow publication notifications', () => {
     assert.match(plan.emailBody, /Production outage requires immediate controlled publication/);
   });
 });
+
+describe('T15 — C2 Import Center promotion notification', () => {
+  it('C2_BATCH_PROMOTED targets TECHNICAL_OFFICE_ROLE_CODES and deep-links to Design Workbench', () => {
+    const plan = planWorkflowNotification('C2_BATCH_PROMOTED', {
+      batchNumber: 'IC-20261214-AABB',
+      promotedRowCount: 42,
+      baseUrl: 'https://app.example.com',
+    });
+    assert.deepEqual(plan.audience, { kind: 'roles', roleCodes: TECHNICAL_OFFICE_ROLE_CODES });
+    assert.equal(plan.link, '/internal/technical-office?tab=design');
+    assert.match(plan.title, /IC-20261214-AABB/);
+    assert.match(plan.message, /42 records promoted/);
+  });
+});

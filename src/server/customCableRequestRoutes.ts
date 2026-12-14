@@ -19,6 +19,14 @@ import { getTechnicalOfficeKpi } from './technicalOfficeKpiRepository';
 import { addRequestComment, listRequestComments } from './requestCommentRepository';
 import { prismaStaffCustomerMessageDeps } from './customerCableRequestRepository';
 import { listStaffCustomerMessages, postStaffCustomerReply } from './customerMessagesStaffService';
+import {
+  getMatchesForRequest,
+  linkMatchToRequest,
+  listUploadedDesignBoms,
+  rejectMatchForRequest,
+  suggestMatchesForRequest,
+} from './inquiryCableMatchRepository';
+import { uploadSingleTicketWorkbook } from './ticketCableUploadService';
 
 export const customCableRouter = Router();
 
@@ -225,6 +233,89 @@ customCableRouter.get('/:id/nearest', async (req, res) => {
     sendError(res, err);
   }
 });
+
+/** Read-only paged Uploaded Cables / DesignBom pool (BOM:VIEW, never requires masterData). Must stay above /:id. */
+customCableRouter.get('/design-boms', async (req, res) => {
+  const actor = await requireActor(req.headers.authorization, res, { internalOnly: true });
+  if (!actor) return;
+  try {
+    res.json(
+      await listUploadedDesignBoms(actor, {
+        q: typeof req.query.q === 'string' ? req.query.q : undefined,
+        status: typeof req.query.status === 'string' ? req.query.status : undefined,
+        from: typeof req.query.from === 'string' ? req.query.from : undefined,
+        to: typeof req.query.to === 'string' ? req.query.to : undefined,
+        page: req.query.page ? Number(req.query.page) : undefined,
+        pageSize: req.query.pageSize ? Number(req.query.pageSize) : undefined,
+      })
+    );
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+/** Option 1 (T14): read persisted candidate/linked cable matches for one Technical Office request. */
+customCableRouter.get('/:id/matches', async (req, res) => {
+  const actor = await requireActor(req.headers.authorization, res, { internalOnly: true });
+  if (!actor) return;
+  try {
+    res.json({ matches: await getMatchesForRequest(req.params.id, actor) });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+/** Option 1 (T14): compute and persist top-N scored DesignBom candidates with matchedFields breakdown. */
+customCableRouter.post('/:id/matches/suggest', async (req, res) => {
+  const actor = await requireActor(req.headers.authorization, res, { internalOnly: true });
+  if (!actor) return;
+  try {
+    const limit = typeof req.body?.limit === 'number' ? req.body.limit : undefined;
+    res.json(await suggestMatchesForRequest(req.params.id, actor, { limit }));
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+/** Option 1 (T14): link a suggested DesignBom match to the inquiry line. */
+customCableRouter.post('/:id/matches/:matchId/link', async (req, res) => {
+  const actor = await requireActor(req.headers.authorization, res, { internalOnly: true });
+  if (!actor) return;
+  try {
+    res.json({ match: await linkMatchToRequest(req.params.id, req.params.matchId, actor) });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+customCableRouter.post('/:id/matches/:matchId/reject', async (req, res) => {
+  const actor = await requireActor(req.headers.authorization, res, { internalOnly: true });
+  if (!actor) return;
+  try {
+    res.json({ match: await rejectMatchForRequest(req.params.id, req.params.matchId, actor) });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+/** Option 3 (T18): single-ticket workbook upload reusing Import Center stages, skipping maker-checker per D-B. Must stay above /:id/:action. */
+const handleTicketUpload = async (req: import('express').Request, res: import('express').Response) => {
+  const actor = await requireActor(req.headers.authorization, res, { internalOnly: true });
+  if (!actor) return;
+  try {
+    const fileName =
+      typeof req.query.name === 'string' && req.query.name.trim()
+        ? req.query.name.trim()
+        : typeof req.headers['x-file-name'] === 'string' && req.headers['x-file-name'].trim()
+          ? req.headers['x-file-name'].trim()
+          : 'ticket-upload.xlsx';
+    res.status(201).json(await uploadSingleTicketWorkbook(req.params.id, req, fileName, actor));
+  } catch (err) {
+    sendError(res, err);
+  }
+};
+customCableRouter.post('/:id/ticket-upload', handleTicketUpload);
+customCableRouter.put('/:id/ticket-upload', handleTicketUpload);
 
 /** One request, visible only inside the actor's stage and scope (otherwise 404). */
 customCableRouter.get('/:id', async (req, res) => {

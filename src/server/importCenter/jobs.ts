@@ -20,6 +20,7 @@ import { updateJobProgress } from '../jobs/jobQueue';
 import { appendServerAuditTx } from '../serverAudit';
 import { computeStagedFingerprint } from './batchService';
 import { rollbackBatch, type RollbackSummary } from './rollback';
+import { notifyWorkflowTransition } from '../workflowNotificationService';
 import {
   assertMastersMatchDryRun,
   currentMasterSnapshot,
@@ -335,6 +336,12 @@ export async function runExecuteBatchJob(
           WHERE id = ${batch.id}`;
       }
     );
+    await notifyWorkflowTransition('C2_BATCH_PROMOTED', {
+      batchNumber: batch.batchNumber,
+      promotedRowCount: totals.toInsert,
+    }).catch((err) => {
+      console.warn('[import-center] C2_BATCH_PROMOTED notification failed (batch kept COMPLETED)', batch.batchNumber, err);
+    });
     return { status: 'COMPLETED', totals, held, durationMs };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

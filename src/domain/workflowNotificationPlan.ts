@@ -34,6 +34,7 @@ export type WorkflowNotificationEvent =
   | 'SALES_WON'
   | 'SALES_LOST'
   | 'TO_REASSIGNED_FROM_ENGINEER'
+  | 'C2_BATCH_PROMOTED'
   | 'WORKFLOW_EMERGENCY_PUBLICATION'
   | CustomCableNotificationEvent;
 
@@ -93,6 +94,9 @@ export interface WorkflowNotificationContext {
   baseUrl?: string | null;
   workflowTemplateCode?: string | null;
   workflowTemplateVersion?: number | null;
+  /** C2_BATCH_PROMOTED: Import Center batch number and promoted row count. */
+  batchNumber?: string | null;
+  promotedRowCount?: number | null;
 }
 
 export type NotificationAudience =
@@ -519,6 +523,19 @@ export function planWorkflowNotification(
         `Emergency workflow publication: ${template}`,
         `Workflow template ${template} was published under the emergency path. A second-person retrospective approval is required before normal workflow publication can continue.${reason ? ` Reason: ${reason}` : ''}`,
         '/internal/administration?tab=workflows'
+      );
+    }
+    case 'C2_BATCH_PROMOTED': {
+      const batchRef = (ctx.batchNumber || 'Import batch').trim();
+      const countNote =
+        ctx.promotedRowCount != null && Number.isFinite(ctx.promotedRowCount)
+          ? ` (${ctx.promotedRowCount} record${ctx.promotedRowCount === 1 ? '' : 's'} promoted)`
+          : '';
+      return build(
+        { kind: 'roles', roleCodes: TECHNICAL_OFFICE_ROLE_CODES },
+        `New candidate cables uploaded (${batchRef})`,
+        `Import Center batch ${batchRef} completed promotion${countNote}. Open Technical Office → Design Workbench / Uploaded Cables to review and link matching candidates.`,
+        '/internal/technical-office?tab=design'
       );
     }
     default: {

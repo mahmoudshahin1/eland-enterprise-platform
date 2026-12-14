@@ -769,7 +769,21 @@ export async function transitionCustomCableRequest(
             costingReadinessStatus: 'NOT_READY',
           },
         });
+        await tx.designBom.updateMany({
+          where: { sourceInquiryLineId: row.inquiryLineId, status: { not: 'REJECTED' } },
+          data: { status: 'APPROVED' },
+        });
       }
+    }
+    if (action === 'reject' && row.inquiryLineId) {
+      await tx.designBom.updateMany({
+        where: { sourceInquiryLineId: row.inquiryLineId },
+        data: { status: 'REJECTED' },
+      });
+      await tx.inquiryLineCableMatch.updateMany({
+        where: { inquiryLineId: row.inquiryLineId, status: { in: ['SUGGESTED', 'LINKED'] } },
+        data: { status: 'REJECTED' },
+      });
     }
     // A cable the customer withdrew leaves the inquiry: its line is cancelled with it.
     if (action === 'customer_cancel' && row.inquiryLineId) {
