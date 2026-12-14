@@ -24,6 +24,30 @@ One entry per reviewed batch, most recent at the bottom. Reviewer: Claude, again
 
 ---
 
+## 2026-12-14 — commit e7d95bc..71b2c60 — T3, T4
+
+**Tasks covered:** T3 (auto-create an inquiry revision on meaningful post-calc/submit edits, reusing the existing `createPortalRevision` machinery rather than duplicating it), T4 (refresh `CommercialQuotation.inquiryVersionNo`/`inquirySnapshot` on recalculate, not just line quantities).
+
+**Files changed:** `scripts/registered-tests.txt`, `src/components/inquiry-quotation/CommercialInquiryDetail.tsx`, `src/domain/inquiryPortalLifecycle.ts`, `src/server/commercialRepository.ts`, `src/server/commercialRoutes.ts`, `src/server/inquiryPortalLifecycleRepository.ts`, `src/server/t3AndT4BatchChecks.test.ts` (new), `src/server/v2QuotationRepository.ts`, `src/services/commercialInquiryApiService.ts`. No production-stack reference, no `data/c2-source`/`docker/storage` touch.
+
+**Design review (read the actual diff, not just the tests):**
+- The trigger-field list (`REVISION_TRIGGER_HEADER_FIELDS`: currency, incoterms, paymentTerms, deliveryTerms, requestedDeliveryDate, projectName) matches the plan's §1.3 list exactly. Line writes always revision-trigger when calculated/submitted (per plan); header writes only revision-trigger via `isRevisionWorthyHeaderPatch`, else fall through to an in-place cosmetic-only write path (`contactPerson`, `customerReference`, `notes`, `salesAgent`, `quotationOwner`) that never silently drops a real field (fields excluded from the cosmetic branch are exactly the ones confirmed unchanged by the patch).
+- The old ad hoc "Automatic Version Rollover" (reset the *same row* to DRAFT + bump versionNo in place, no `supersedesInquiryId` link) is removed entirely and replaced by a true revision via a shared `createPortalRevisionInTx` helper — the same helper now backs both the manual "Create Revision" button (`createPortalRevision`, unchanged ACCEPTED-only gate) and the new automatic path (`createAutoRevisionOnEdit`, gated by the new `canReviseEditableInquiry`: blocks on cancelled/closed, blocks once released-to-production or a sales order was sent, requires calculated-or-submitted). No duplicated logic.
+- Race safety preserved: `SELECT ... FOR UPDATE` row lock before creating the revision, plus an "is there already an open revision in this family" guard — and that guard now also excludes `isCurrent === false` rows, a correctness fix over the prior version (superseded revisions could never have blocked a new one before, due to a gap in that check).
+- Every automatic revision writes a distinguishable `REVISION_CREATED` audit entry (`automatic: true`, previous/new version, reason).
+
+**Tests (isolated worktree):** `t3AndT4BatchChecks.test.ts` — 4/4 pass, including "T3: edit-while-DRAFT stays V1, cosmetic-only edit after submit stays V1, meaningful edit after submit creates V2 automatically", "T3: line add/update/delete after calculation auto-creates V2..V4 and race-safe FOR UPDATE prevents duplicate revision", "T4: recalculating against an existing quotation refreshes inquiryVersionNo and inquirySnapshot header fields". Plus 23 related regression tests (`inquiryVersionDiff`, `inquiryPortalLifecycle`, `quotationRevisionLookup`, `v2QuotationPersistence`) — all pass, no regression.
+
+**tsc:** 52 `error TS` lines, same baseline. 9 errors landed in files this commit touched (`CommercialInquiryDetail.tsx`, `v2QuotationRepository.ts`); every single one verified byte-for-byte identical to the already-confirmed pre-existing errors from the prior two batches, just shifted by this commit's insertions (verified line-by-line via `git show`, not assumed). None are new.
+
+**Acceptance criteria check:** matches T3/T4 and the plan's source-of-truth model (inquiry → quotation one-way, no reverse write, no circular-update risk introduced).
+
+**Locked decisions / D-A / D-B:** no interaction, no violation.
+
+**Verdict: APPROVED TO CONTINUE.**
+
+---
+
 ## 2026-12-14 — commit 3814d6c..01e2d0c — T6, T11
 
 **Tasks covered:** T6 (close the two silent `TechnicalOfficeRequest` creation gaps — `rfqIntakeRoutes.ts` and `v2InquiryConfigurationRepository.ts` now fire `notifyWorkflowTransition('CUSTOMER_TO_TO', ...)`), T11 (structured `WRONG_WORKFLOW_FOR_ACTION` recovery on both submit routes, with both frontend call sites auto-refreshing instead of showing a dead error toast).
