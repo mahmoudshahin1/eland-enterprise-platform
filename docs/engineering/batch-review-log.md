@@ -22,6 +22,47 @@ One entry per reviewed batch, most recent at the bottom. Reviewer: Claude, again
 
 **Verdict: APPROVED TO CONTINUE.**
 
+**This completes every task in the plan (T1–T21).** See the summary entry below.
+
+---
+
+## 2026-12-14 — commit d429e0f..da8d5c0 — T16, T17, T19 (Phase 3 complete — ALL 21 TASKS DONE)
+
+**Tasks covered:** T16 (new "Uploaded Cables / Matching" screen, and the per-ticket Suggest/Link/Dismiss/Upload panel), T17 (wiring the match-derived prefill into `CustomCableBomForm`'s actual fields), T19 (the component-level tests for both, plus the end-to-end suggest→explain→prefill flow).
+
+**Files changed:** `scripts/registered-tests.txt`, `src/components/custom-cable/CustomCableBomForm.tsx`, `src/components/technical-office/DesignBomMatchingPanel.tsx` (new, 420 lines), `src/components/technical-office/TeDesignWorkbench.tsx`, `src/components/technical-office/designBomMatchingPanel.test.tsx` (new), `src/services/customCableRequestApiService.ts`. No production-stack reference, no `data/c2-source`/`docker/storage` touch.
+
+**Design review (read the actual component code, not just the tests):**
+- Placement: `TicketMatchingPanel` and `UploadedCablesCatalogPanel` are mounted inside the existing `TeDesignWorkbench.tsx` (the Technical Office area), behind a view-mode tab toggle ("Ticket Design" / "Uploaded Cables & Matching") — not under admin Master Data. `UploadedCablesCatalogPanel`'s own doc comment confirms it is "Backed by BOM:VIEW endpoint GET /api/custom-cable-requests/design-boms (never requires masterData)", and the server route (`customCableRequestRoutes.ts`) comment matches exactly: "Read-only paged Uploaded Cables / DesignBom pool (BOM:VIEW, never requires masterData)". Confirmed server-paged (`page`/`pageSize: 25`) with search/status/date filters.
+- Honest scoring (explicit plan requirement, checked in the render logic itself, not just description): the match-percentage chip (`{m.matchPercent}% match (...)`) can only render when `mf` (the `matchedFields` breakdown) is also present (`m.matchPercent != null && mf ?`) — there is no code path that shows a bare percentage. An "Explain differences" toggle expands a per-attribute Requested/Candidate/Comparison table.
+- T17 prefill: `CustomCableBomForm` now accepts `initialPrefill`, populating material number, description, diameter, weight, attributes and BOM rows from the match — every field stays a normal editable input (no read-only lock), and a visible banner tells the engineer to "Confirm Item Code & dimensions before saving" — consistent with D1/D2 (no auto-invented codes, nothing auto-confirmed).
+- Three paths are all reachable from the same screen: "Suggest matches" (Option 1), "Start from this match" → opens the BOM form pre-filled (Option 2), "Upload cable file (single ticket)" (Option 3) — matching the plan's §8 end-to-end case table.
+
+**Tests (isolated worktree):** `designBomMatchingPanel.test.tsx` — 3/3 pass: "Option 1 end-to-end: suggest → differences explanation → prefill Build Cable (CustomCableBomForm)", "T16 Uploaded Cables screen renders status chips and reverse inquiry/ticket links", "TeDesignWorkbench wires TicketMatchingPanel, UploadedCablesCatalogPanel, and CustomCableBomForm initialPrefill".
+
+**tsc:** 52 `error TS` lines, same baseline. Zero errors in any file this commit touched.
+
+**Acceptance criteria check:** matches T16/T17/T19 exactly, including the plan's explicit "never show a percentage without the real score behind it" requirement, verified structurally rather than by inspection of a screenshot.
+
+**Locked decisions / D-A / D-B:** no interaction, no violation.
+
+**Verdict: APPROVED TO CONTINUE.**
+
+## Summary — all 21 tasks complete
+
+| Task | Commit | Verdict |
+|---|---|---|
+| T1, T2, T5, T9 | 3814d6c | APPROVED |
+| T6, T11 | 01e2d0c | APPROVED |
+| T3, T4 | 71b2c60 | APPROVED |
+| T7, T8, T10 | 1e2ceec | APPROVED |
+| T13 | ec9cdd5 | APPROVED |
+| T14, T15, T18 | 72eac6b | APPROVED |
+| T16, T17, T19 | da8d5c0 | APPROVED |
+| T20, T21 | 65a641d | APPROVED |
+
+Every task in `docs/engineering/2026-12-14-inquiry-quotation-technical-office-plan.md` is implemented, tested and reviewed. No locked decision was violated, D-A and D-B were implemented exactly as settled, no production-stack reference was ever made, and `CableMaster`/`DrumMaster`/`RawMaterial` were never written to across any batch. This is the final entry from the automated per-commit review loop; any further work on this repo is a new task, not a continuation of this plan.
+
 ---
 
 ## 2026-12-14 — commit 1a4a238..72eac6b — T14, T15, T18 (the core of Phase 3)
