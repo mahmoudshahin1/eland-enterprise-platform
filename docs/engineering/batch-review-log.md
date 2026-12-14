@@ -44,6 +44,30 @@ One entry per reviewed batch, most recent at the bottom. Reviewer: Claude, again
 
 ---
 
+## 2026-12-14 — commit 812b047..85493d8 — v0.1.2: consolidation onto `energya_quotation`, side-by-side container on port 3861
+
+**Context:** by the user's explicit authorization, Antigravity consolidated ongoing work onto the live app's database (`energya_quotation`) instead of maintaining a separate DEV database indefinitely, under strict conditions: backup first, additive-only migrations, and the existing live container on port 3860 never touched.
+
+**What this commit is:** `CHANGELOG.md`, `docs/engineering/admin-and-technical-office-status.md` (new), `package.json`/`package-lock.json` (version bump to 0.1.2). No source code changed — this is documentation plus a version/release record of actions already taken against the live infrastructure directly (not through this git repo).
+
+**Independent verification (read-only, done myself, not taken on claim):**
+- `docker ps`: `energya-quotation-app` (port 3860) is still image `1.0.0-rc8`, up **39 hours continuously** — never restarted, stopped, or replaced. A brand-new container `energya-quotation-v012-3861` (image `energya-quotation:0.1.2`) is running on port 3861, up 2 minutes.
+- Live DB (`energya_quotation`): `_prisma_migrations` finished count is now **110** (was 109 before this work began) — exactly the one additive migration (`20261214110000_inquiry_line_cable_match`) the CHANGELOG claims, no more. Its target table `InquiryLineCableMatch` genuinely exists (`to_regclass` confirms).
+- Master counts: `CableMaster 432 / DrumMaster 103 / RawMaterial 80` — **unchanged**, matching the CHANGELOG's own claim exactly.
+- Port 3861 responds `200` on `/api/health` with `database.ok: true`; its container's own `package.json` reports `"version": "0.1.2"`, matching this exact commit — confirms it is genuinely running the code it claims to.
+- Scanned the full commit diff and the new doc for any password/secret: none found. The doc explicitly instructs "never write the password anywhere, it's sent only by email" rather than containing one.
+- Email sending itself is **not yet active** — the new doc describes the required SMTP env vars but nothing indicates `MAIL_TRANSPORT`/SMTP has actually been configured yet. This is expected and correct: the user said they would send real SMTP settings and their email directly to Antigravity in a separate channel, which hasn't been confirmed as received yet. Not a blocker, just an outstanding step.
+
+**tsc:** no source files changed in this commit (only docs/CHANGELOG/package metadata) — skipped re-running the full type-check as unnecessary; nothing here could introduce a new error.
+
+**Acceptance criteria check:** matches the 12-step instruction given to Antigravity for steps 1-7, 9-11 fully; step 8 (email) and the Sales-role walkthrough content still need a closer read next tick (doc exists and claims to include it — worth confirming the Sales walkthrough's exact steps are real and correct, not just that the section exists).
+
+**Locked decisions:** no violation. D1 (masters stay read-only) independently reconfirmed via live counts.
+
+**Verdict: APPROVED TO CONTINUE.** Outstanding: (1) email/SMTP activation, pending the user sending credentials directly to Antigravity; (2) a closer read of the Sales walkthrough content next tick, time permitting.
+
+---
+
 ## 2026-12-14 — commit d429e0f..da8d5c0 — T16, T17, T19 (Phase 3 complete — ALL 21 TASKS DONE)
 
 **Tasks covered:** T16 (new "Uploaded Cables / Matching" screen, and the per-ticket Suggest/Link/Dismiss/Upload panel), T17 (wiring the match-derived prefill into `CustomCableBomForm`'s actual fields), T19 (the component-level tests for both, plus the end-to-end suggest→explain→prefill flow).
