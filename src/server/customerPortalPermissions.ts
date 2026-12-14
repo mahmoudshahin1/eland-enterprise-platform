@@ -50,6 +50,12 @@ export async function resolveCustomerPortalPermissions(actor: RequestActor): Pro
   return [...new Set(links.flatMap((link) => link.permissions.map((permission) => permission.permissionCode)))];
 }
 
+/** Exact AuditEvent filters written whenever an owner or admin sets customer portal permissions. */
+export const EXPLICIT_PORTAL_PERMISSION_AUDIT_FILTERS = [
+  { entity: 'CustomerUser', action: 'UPDATE_PORTAL_PERMISSIONS' },
+  { entity: 'CustomerUserPermission', action: 'UPDATE_CUSTOMER_PORTAL_PERMISSIONS' },
+] as const;
+
 export type CustomerPermissionDbClient = {
   customerUserPermission: {
     count: (args: { where: { customerUserId: string } }) => Promise<number>;

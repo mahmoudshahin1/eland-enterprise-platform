@@ -798,6 +798,10 @@ export async function assignUserToCustomer(actor: RequestActor, input: { custome
     }
   }
   const link = await prisma.$transaction(async (tx) => {
+    const existing = await tx.customerUser.findUnique({
+      where: { customerId_userAccountId: { customerId: customer.id, userAccountId: user.id } },
+      select: { id: true },
+    });
     const upserted = await tx.customerUser.upsert({
       where: { customerId_userAccountId: { customerId: customer.id, userAccountId: user.id } },
       create: {
@@ -808,7 +812,9 @@ export async function assignUserToCustomer(actor: RequestActor, input: { custome
       },
       update: { status: 'ACTIVE', assignedBy: actor.id || actor.email, assignedAt: new Date() },
     });
-    await ensureDefaultCustomerPortalPermissions(tx, upserted.id, actor.id || actor.email || 'admin');
+    if (!existing) {
+      await ensureDefaultCustomerPortalPermissions(tx, upserted.id, actor.id || actor.email || 'admin');
+    }
     return upserted;
   });
   await writeAudit({
