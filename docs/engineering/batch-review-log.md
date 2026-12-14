@@ -24,6 +24,24 @@ One entry per reviewed batch, most recent at the bottom. Reviewer: Claude, again
 
 ---
 
+## 2026-12-14 — commit 3814d6c..01e2d0c — T6, T11
+
+**Tasks covered:** T6 (close the two silent `TechnicalOfficeRequest` creation gaps — `rfqIntakeRoutes.ts` and `v2InquiryConfigurationRepository.ts` now fire `notifyWorkflowTransition('CUSTOMER_TO_TO', ...)`), T11 (structured `WRONG_WORKFLOW_FOR_ACTION` recovery on both submit routes, with both frontend call sites auto-refreshing instead of showing a dead error toast).
+
+**Files changed:** `scripts/registered-tests.txt`, `src/components/inquiry-quotation/CommercialInquiryDetail.tsx`, `src/server/commercialRoutes.ts`, `src/server/rfqIntakeRoutes.ts`, `src/server/t6AndT11BatchChecks.test.ts` (new), `src/server/v2InquiryConfigurationRepository.ts`, `src/server/v2InquiryConfigurationRoutes.ts`, `src/services/commercialInquiryApiService.ts`, `src/services/v2InquiryConfigurationApiService.ts`. No production-stack reference, no `data/c2-source`/`docker/storage` touch.
+
+**Tests (isolated worktree):** `t6AndT11BatchChecks.test.ts` — 4/4 pass, including "T6a: rfq-intake commit with requestDesign notifies Technical Office engineers", "T6b: V2 snapshot TECHNICALLY_VALID_NOT_MASTER notifies Technical Office engineers", "T11: both submit routes return structured WRONG_WORKFLOW_FOR_ACTION (409) for VIP inquiries", "T11: frontend submit recovery refreshes inquiry instead of surfacing raw error". Plus 13 related regression tests (custom cable flow / role-separated UI / legacy TCR route guards) — all pass, no regression.
+
+**tsc:** 52 `error TS` lines, same baseline. One error landed in `CommercialInquiryDetail.tsx` (this commit touched it); verified byte-identical to the already-confirmed pre-existing error from the prior batch's line, just shifted again by this commit's insertions. Not new.
+
+**Acceptance criteria check:** matches T6/T11 exactly — reuses the existing `notifyWorkflowTransition` plumbing rather than inventing new, and the structured-recovery code/auto-refresh behavior matches the plan's §4.2 design.
+
+**Locked decisions / D-A / D-B:** no interaction, no violation.
+
+**Verdict: APPROVED TO CONTINUE.**
+
+---
+
 ## 2026-12-14 — commit 65a641d..3814d6c — T1, T2, T5, T9
 
 **Tasks covered:** T1 (VIP Calculate no longer advances `CommercialInquiry.status` to QUOTED — D-A), T2 (quotation `status: 'OPEN'` creation semantics clarified with a comment, no behavior change), T5 (quotation "Approve" button relabeled "Approve pricing" via a new exported `V2_QUOTATION_APPROVE_PRICING_LABEL` constant), T9 (order PO fallback now reads `commercialMetadata.customerPoTenderNo` instead of the wrong `customerReference`/"Customer RFQ No." field, via a new `resolveOrderCustomerPoReference` helper).
