@@ -1,4 +1,14 @@
 import { spawn } from 'child_process';
+import { readFileSync } from 'fs';
+
+function readAppVersion() {
+  try {
+    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    return String(pkg.version || '0.0.0');
+  } catch {
+    return 'unknown';
+  }
+}
 
 function runCommand(command, args = []) {
   return new Promise((resolve, reject) => {
@@ -16,6 +26,8 @@ function runCommand(command, args = []) {
 }
 
 async function start() {
+  const appVersion = readAppVersion();
+  console.log(`🚀 [Deploy] Energya Connect v${appVersion}`);
   if (process.env.DATABASE_URL) {
     console.log('🔄 [Deploy] Applying database migrations (prisma migrate deploy)...');
     try {

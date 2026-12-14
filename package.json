@@ -1,7 +1,7 @@
 {
   "name": "energya-connect",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -16,6 +16,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "check:design": "node scripts/check-design-system.mjs",
+    "check:release": "node scripts/checkReleaseVersion.mjs",
     "test": "node scripts/runRegisteredTests.mjs",
     "verify:domain": "node scripts/parity/verify-domain-sync.mjs",
     "test:parity:phase2a": "node scripts/parity/run-phase2a-parity.mjs",
