@@ -15,6 +15,7 @@ import {
   ParsedMarketMetalPriceDefault,
   activePeriodIncludes,
   parseMarketMetalPriceDefaultInput,
+  resolveCreateTimeMarketMetalDefaults,
 } from '../domain/marketMetalPriceDefaults';
 
 function requirePrisma() {
@@ -128,6 +129,40 @@ export async function getPublishedCableMetalQuotes(): Promise<PublishedCableMeta
       threeMonthAsk: row.threeMonthAsk == null ? null : Number(row.threeMonthAsk),
     }))
   );
+}
+
+/**
+ * Latest published copper/aluminium cash asks, preferring current rows and otherwise
+ * selecting the newest published quote on or before asOf per metal.
+ */
+async function getLatestPublishedCableMetalQuotes(asOf = new Date()): Promise<PublishedCableMetalQuotes> {
+  const current = await getPublishedCableMetalQuotes();
+  if (current.copper && current.aluminium) return current;
+  const fallback = await getPublishedCableMetalQuotesOnOrBefore(asOf.toISOString().slice(0, 10));
+  return {
+    copper: current.copper ?? fallback.copper,
+    aluminium: current.aluminium ?? fallback.aluminium,
+  };
+}
+
+/**
+ * Resolve create-time inquiry metal defaults: active MarketMetalPriceDefault rows first,
+ * falling back to the latest PUBLISHED MarketMetalPrice cash ask per metal, otherwise null.
+ */
+export async function getEffectiveCreateTimeMarketMetalDefaults(
+  asOf = new Date(),
+  deps?: {
+    getActive?: typeof getActiveMarketMetalPriceDefaults;
+    getPublished?: typeof getLatestPublishedCableMetalQuotes;
+  }
+): Promise<{
+  copper: ActiveMarketMetalDefault | null;
+  aluminium: ActiveMarketMetalDefault | null;
+}> {
+  const active = await (deps?.getActive ?? getActiveMarketMetalPriceDefaults)(asOf);
+  if (active.copper && active.aluminium) return active;
+  const published = await (deps?.getPublished ?? getLatestPublishedCableMetalQuotes)(asOf);
+  return resolveCreateTimeMarketMetalDefaults(active, published);
 }
 
 function utcQuoteDate(isoDate: string): Date {

@@ -52,7 +52,11 @@ import { createAutoRevisionOnEdit } from './inquiryPortalLifecycleRepository';
 import { lookupCustomerMasterId, resolveCustomerMasterIdForActor, assertCustomerBusinessScope } from './customerScope';
 import { applyMarketMetalSourceOnUpdate, applySystemMarketMetalDefaultsOnCreate } from '../domain/marketMetalPriceDefaults';
 import { assertInquiryMetalOverridePatchAllowed } from '../domain/inquiryMetalOverridePolicy';
-import { requiredMetalsForStoredInquiry, snapshotMissingInquiryMetalPrices } from './marketMetalPriceDefaultRepository';
+import {
+  getEffectiveCreateTimeMarketMetalDefaults,
+  requiredMetalsForStoredInquiry,
+  snapshotMissingInquiryMetalPrices,
+} from './marketMetalPriceDefaultRepository';
 import {
   AddInquiryLineInput,
   CreateInquiryInput,
@@ -239,10 +243,8 @@ export async function createInquiry(
   const strippedInputMetadata = stripClientInquiryProcessOverrides(
     commercialMetadataRecord(input.commercialMetadata)
   );
-  const baseMetadata = applySystemMarketMetalDefaultsOnCreate(strippedInputMetadata, {
-    copper: null,
-    aluminium: null,
-  });
+  const systemMetalDefaults = await getEffectiveCreateTimeMarketMetalDefaults();
+  const baseMetadata = applySystemMarketMetalDefaultsOnCreate(strippedInputMetadata, systemMetalDefaults);
   const resolvedProcess = await resolveInquiryProcess(customerMasterId);
 
   // Every inquiry tier shares the canonical yearly sequence and allocates inside
