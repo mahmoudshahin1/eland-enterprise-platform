@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 
-const SCAN_ROOTS = ['src', 'scripts', 'server.ts', 'index.html', 'prisma', 'public'];
-const TEXT_EXT_RE = /\.(ts|tsx|js|jsx|mjs|cjs|html|css|json|prisma|md|txt|svg)$/i;
+const SCAN_ROOTS = ['src', 'scripts', 'server.ts', 'index.html', 'prisma', 'public', 'database', 'docker'];
+const TEXT_EXT_RE = /\.(ts|tsx|js|jsx|mjs|cjs|html|css|json|sql|prisma|md|txt|svg)$/i;
 
 // Detection regex ranges (line-level allow-listed below per Clarification C3).
 const RAW_ARABIC_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
@@ -28,6 +28,7 @@ const ALLOWED_LINE_KEYS = new Set([
   'scripts/check-english-only.mjs:17',
   'scripts/check-english-only.mjs:18',
   'scripts/check-english-only.mjs:19',
+  'prisma/migrations/20260828120000_costing_v3_workspace/migration.sql:40',
 ]);
 
 function collectFiles(target, out = []) {
