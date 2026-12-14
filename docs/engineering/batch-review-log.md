@@ -24,6 +24,34 @@ One entry per reviewed batch, most recent at the bottom. Reviewer: Claude, again
 
 ---
 
+## 2026-12-14 — commit 1a4a238..72eac6b — T14, T15, T18 (the core of Phase 3)
+
+**Tasks covered:** T14 (`CableSpec`-from-`DesignBom` builder + match-suggestion ranking), T15 (`C2_BATCH_PROMOTED` notification on Import Center batch completion), T18 (single-ticket cable upload reusing Import Center's pipeline, routed to the existing TO-Manager approval action per D-B). Also includes T17's actual pre-fill wiring (`designBomToCustomCablePrefill`).
+
+**Files changed:** `src/domain/designBomCableMatch.ts` (new, 229 lines), `src/domain/notificationCenter.ts`, `src/domain/notificationNavigation.ts`, `src/domain/workflowNotificationPlan.ts` (+test), `src/server/customCableRequestRepository.ts`, `src/server/customCableRequestRoutes.ts`, `src/server/importCenter/jobs.ts`, `src/server/inquiryCableMatchRepository.ts` (new, 558 lines), `src/server/t14T15T18BatchChecks.test.ts` (new), `src/server/ticketCableUploadService.ts` (new, 653 lines). No production-stack reference, no `data/c2-source`/`docker/storage` touch.
+
+**Design review — the two highest-risk reuse requirements, verified by reading the actual imports, not assumed:**
+- T14: `src/domain/designBomCableMatch.ts` imports `similarity`, `compareRows`, `mergedAttributes`, `COMPARED_ATTRIBUTES` directly from `./nearestCable` — genuinely reuses the existing weighted-scoring function; does not reimplement matching logic. Its own doc comment states this explicitly.
+- T18: `src/server/ticketCableUploadService.ts` imports `discoverWorkbook`/`detectHeaderRow`/`profileColumnsAtHeaderRow`/`classifyExclusion` from `importCenter/discovery`, `detectSheetType` from `importCenter/sheetTypeDetector`, `proposeMapping` from `importCenter/columnMatcher`, `validateRow`/`mapRecordStatus` from `importCenter/validation`, `readRows` from `importCenter/workbookReader`, plus `fileIntake` helpers — genuinely reuses the full existing pipeline; is not a second, disconnected import path. Its doc comment states the D-B bypass explicitly and correctly: Import Center's maker-checker gate (`submitBatch`/`approveBatch`) is bypassed for this path, with the Technical Office Manager's cable-approval action as the sole gate.
+
+**Approval wiring for T18 (confirmed, not assumed):** the diff to `customCableRequestRepository.ts`'s existing `transitionCustomCableRequest` function adds, on the SAME pre-existing `approve` action, `DesignBom.status → 'APPROVED'` for rows carrying `sourceInquiryLineId`; on `reject`, both the `DesignBom` and any `InquiryLineCableMatch` rows for that line flip to `REJECTED` (excluding them from the matching candidate pool per the plan's risk mitigation). No new/separate approval endpoint was added — this rides entirely on the existing TO-Manager approve/reject action, confirming D-B is implemented as settled, not as a new policy.
+
+**Masters confirmed untouched:** grepped all three new/changed server files for any `cableMaster`/`drumMaster`/`rawMaterial` create/update/upsert/delete call — none found.
+
+**T15 wiring:** `importCenter/jobs.ts` fires `notifyWorkflowTransition('C2_BATCH_PROMOTED', ...)` reusing the existing notification service, after the promotion transaction commits, with its failure caught and logged rather than rolling back the batch — consistent with the established "a notification failure never undoes the underlying action" pattern already proven elsewhere in this codebase.
+
+**Tests (isolated worktree):** `t14T15T18BatchChecks.test.ts` — 7/7 pass, including "rankDesignBomCandidates scores via nearestCable.similarity, requires matchedFields breakdown, and excludes REJECTED rows", "reuses discovery, sheetTypeDetector, columnMatcher, and validation against a real .xlsx workbook without maker-checker gate" (run against an actual workbook file, not a mock), "syncs TO reject → DesignBom REJECTED". Plus 62 related regression tests (`nearestCable`, `workflowNotificationPlan`, `customCableFlow`) — all pass, no regression.
+
+**tsc:** 52 `error TS` lines, same baseline. One error in `workflowNotificationPlan.ts`, verified byte-identical to the already-confirmed pre-existing error (same content, shifted from line 525 in the prior batch to 542 here, matching this commit's +17 lines to that file exactly). Not new.
+
+**Acceptance criteria check:** matches T14/T15/T18/T17 as specified in the plan, including the explicit requirement to reuse rather than duplicate.
+
+**Locked decisions / D-A / D-B:** D-B implemented exactly as settled. No violation of any locked decision.
+
+**Verdict: APPROVED TO CONTINUE.**
+
+---
+
 ## 2026-12-14 — commit 78c02e3..ec9cdd5 — T13 (Phase 3 begins)
 
 **Tasks covered:** T13 (additive schema: `InquiryLineCableMatch` table + `DesignBom.sourceInquiryLineId` provenance column, per the plan's §5–7 design).
