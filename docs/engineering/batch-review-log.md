@@ -66,6 +66,20 @@ One entry per reviewed batch, most recent at the bottom. Reviewer: Claude, again
 
 **Verdict: APPROVED TO CONTINUE.** Outstanding: (1) email/SMTP activation, pending the user sending credentials directly to Antigravity; (2) a closer read of the Sales walkthrough content next tick, time permitting.
 
+---
+
+## 2026-12-14 — commit 63b8c28..15b8d70 — port-3861 deploy report (email still deferred)
+
+**What this is:** `docs/engineering/2026-12-14-port-3861-deploy-report.md` (new), documentation only, no code/migration/container action in this commit itself (the deployment it describes was already applied and reviewed under v0.1.2).
+
+**Security check:** no SMTP password or any credential value appears anywhere in this file or commit — confirmed by direct read. Email sending is explicitly reported as still deferred/OFF, pending the user supplying real SMTP settings directly to Antigravity. This matches what was expected.
+
+**Flag — not a password, but a privacy point worth the user's own decision, not mine to silently approve:** the report writes the user's real personal email address in plain text, as the intended recipient of the (not-yet-sent) test-account password. This is now committed to the branch and already pushed to GitHub. Nothing in the user's original instruction said the email *address* itself must stay out of tracked files — only the *password* was required to stay out — so this is not a rule violation, but it is personal information now sitting in git history on a hosted repo, which the user may not have intended. Re-checked: the address appears in exactly this one file, nowhere else.
+
+**Independent re-verification (cheap, repeated for this tick):** `CableMaster/DrumMaster/RawMaterial` still `432/103/80`; `http://localhost:3861/api/health` still `200`.
+
+**Verdict: APPROVED TO CONTINUE on the technical/safety front (no secret leaked, no locked-decision violation).** Flagging the email-address-in-git-history point to the user directly rather than deciding for them — see the message sent alongside this review.
+
 **Follow-up spot-check (same day, no new commit yet):** read the "التجربة 1: مسار Sales" section of `admin-and-technical-office-status.md` in full. Cross-checked its claims against code already verified in this log: the V2 quotation action labels it names (Create draft / Price / Approve pricing / Issue) match `v2QuotationRepository.ts`'s actual lifecycle functions and T5's exact "Approve pricing" label; the single-ticket upload step's "bypasses Import Center's maker-checker, DesignBom status PENDING_APPROVAL" claim matches `ticketCableUploadService.ts`'s own doc comment (D-B); the matching panel button names (Suggest matches / Explain differences / Start from this match) match `DesignBomMatchingPanel.tsx` exactly; the TO-Manager approve/reject → DesignBom APPROVED/REJECTED claim matches the `customCableRequestRepository.ts` diff reviewed under T18. No inaccuracy found. One caveat noted, not a defect: the exact manual click-sequence for a Sales/Costing user creating a Standard quotation step-by-step was not independently traced UI-button-by-UI-button in this session (only the underlying API functions and the customer-cannot-create-quotation permission gate were directly verified) — the claim is consistent with everything else confirmed, but flagged here for transparency rather than overstating certainty.
 
 ---
