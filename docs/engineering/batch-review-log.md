@@ -66,6 +66,8 @@ One entry per reviewed batch, most recent at the bottom. Reviewer: Claude, again
 
 **Verdict: APPROVED TO CONTINUE.** Outstanding: (1) email/SMTP activation, pending the user sending credentials directly to Antigravity; (2) a closer read of the Sales walkthrough content next tick, time permitting.
 
+**Follow-up spot-check (same day, no new commit yet):** read the "التجربة 1: مسار Sales" section of `admin-and-technical-office-status.md` in full. Cross-checked its claims against code already verified in this log: the V2 quotation action labels it names (Create draft / Price / Approve pricing / Issue) match `v2QuotationRepository.ts`'s actual lifecycle functions and T5's exact "Approve pricing" label; the single-ticket upload step's "bypasses Import Center's maker-checker, DesignBom status PENDING_APPROVAL" claim matches `ticketCableUploadService.ts`'s own doc comment (D-B); the matching panel button names (Suggest matches / Explain differences / Start from this match) match `DesignBomMatchingPanel.tsx` exactly; the TO-Manager approve/reject → DesignBom APPROVED/REJECTED claim matches the `customCableRequestRepository.ts` diff reviewed under T18. No inaccuracy found. One caveat noted, not a defect: the exact manual click-sequence for a Sales/Costing user creating a Standard quotation step-by-step was not independently traced UI-button-by-UI-button in this session (only the underlying API functions and the customer-cannot-create-quotation permission gate were directly verified) — the claim is consistent with everything else confirmed, but flagged here for transparency rather than overstating certainty.
+
 ---
 
 ## 2026-12-14 — commit d429e0f..da8d5c0 — T16, T17, T19 (Phase 3 complete — ALL 21 TASKS DONE)
