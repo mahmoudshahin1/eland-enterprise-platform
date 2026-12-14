@@ -50,10 +50,46 @@ export async function resolveCustomerPortalPermissions(actor: RequestActor): Pro
   return [...new Set(links.flatMap((link) => link.permissions.map((permission) => permission.permissionCode)))];
 }
 
+export type CustomerPermissionDbClient = {
+  customerUserPermission: {
+    count: (args: { where: { customerUserId: string } }) => Promise<number>;
+    createMany: (args: {
+      data: Array<{ customerUserId: string; permissionCode: string; createdBy: string }>;
+      skipDuplicates?: boolean;
+    }) => Promise<unknown>;
+  };
+};
+
+/**
+ * Idempotently seeds DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES for a CustomerUser
+ * only when the link has zero permission rows (preserving intentionally narrowed sets).
+ */
+export async function ensureDefaultCustomerPortalPermissions(
+  client: CustomerPermissionDbClient,
+  customerUserId: string,
+  createdBy = 'system'
+): Promise<{ seeded: boolean; count: number }> {
+  const existingCount = await client.customerUserPermission.count({
+    where: { customerUserId },
+  });
+  if (existingCount > 0) {
+    return { seeded: false, count: 0 };
+  }
+  await client.customerUserPermission.createMany({
+    data: DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES.map((permissionCode) => ({
+      customerUserId,
+      permissionCode,
+      createdBy,
+    })),
+    skipDuplicates: true,
+  });
+  return { seeded: true, count: DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES.length };
+}
+
 export async function assertCustomerPortalPermission(actor: RequestActor, code: CustomerPortalPermissionCode) {
   if (actor.userType !== 'customer') return;
   const permissions = await resolveCustomerPortalPermissions(actor);
   if (!permissions.includes(code)) {
-    throw issue('UNAUTHORIZED', `Customer portal permission required: ${code}`);
+    throw issue('FORBIDDEN', `Customer portal permission required: ${code}`);
   }
 }

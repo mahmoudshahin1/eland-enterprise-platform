@@ -4,7 +4,10 @@ import { hasPermission } from '../domain/rbacEngine';
 import { RequestActor } from './auth';
 import { requirePrisma, writeAudit, toSafeUser } from './identityService';
 import { resolveCustomerCommercialProfile } from '../domain/customerMasterProfile';
-import { assertCustomerPortalPermissionCode, DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES } from './customerPortalPermissions';
+import {
+  assertCustomerPortalPermissionCode,
+  ensureDefaultCustomerPortalPermissions,
+} from './customerPortalPermissions';
 import { normalizeCustomerPolicy } from './customerPolicies';
 
 function denyCustomerActors(actor: RequestActor) {
@@ -794,22 +797,20 @@ export async function assignUserToCustomer(actor: RequestActor, input: { custome
       );
     }
   }
-  const link = await prisma.customerUser.upsert({
-    where: { customerId_userAccountId: { customerId: customer.id, userAccountId: user.id } },
-    create: {
-      customerId: customer.id,
-      userAccountId: user.id,
-      status: 'ACTIVE',
-      assignedBy: actor.id || actor.email,
-    },
-    update: { status: 'ACTIVE', assignedBy: actor.id || actor.email, assignedAt: new Date() },
-  });
-  const permissionCount = await prisma.customerUserPermission.count({ where: { customerUserId: link.id, active: true } });
-  if (permissionCount === 0) {
-    await prisma.customerUserPermission.createMany({
-      data: DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES.map((permissionCode) => ({ customerUserId: link.id, permissionCode, createdBy: actor.id || actor.email })),
+  const link = await prisma.$transaction(async (tx) => {
+    const upserted = await tx.customerUser.upsert({
+      where: { customerId_userAccountId: { customerId: customer.id, userAccountId: user.id } },
+      create: {
+        customerId: customer.id,
+        userAccountId: user.id,
+        status: 'ACTIVE',
+        assignedBy: actor.id || actor.email,
+      },
+      update: { status: 'ACTIVE', assignedBy: actor.id || actor.email, assignedAt: new Date() },
     });
-  }
+    await ensureDefaultCustomerPortalPermissions(tx, upserted.id, actor.id || actor.email || 'admin');
+    return upserted;
+  });
   await writeAudit({
     actor,
     entity: 'CustomerUser',

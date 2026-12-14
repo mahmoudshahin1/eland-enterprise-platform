@@ -153,7 +153,7 @@ function handleErr(err: unknown, res: { status: (n: number) => { json: (b: unkno
   if (e.code === 'VALIDATION') {
     return res.status(400).json({ error: e.message, code: e.code });
   }
-  if (e.code === 'UNAUTHORIZED') return res.status(403).json({ error: e.message, code: e.code });
+  if (e.code === 'UNAUTHORIZED' || e.code === 'FORBIDDEN') return res.status(403).json({ error: e.message, code: e.code });
   if (e.code === 'COSTING_LOCKED' || e.code === 'DRUM_PLAN_REQUIRED' || e.code === 'COSTING_REQUIRED' || e.code === 'INQUIRY_PROCESS_ACTION_DENIED') {
     return res.status(409).json({ error: e.message, code: e.code });
   }

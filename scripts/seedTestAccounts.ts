@@ -14,6 +14,7 @@ import { disconnectPrisma, getPrisma } from '../src/server/db';
 import { hashPassword } from '../src/domain/passwordService';
 import { ensureIdentitySeed, INSECURE_DEFAULT_SEED_PASSWORDS } from '../src/server/identityService';
 import { seedGovernedElandCustomer } from '../src/server/customerMigration';
+import { ensureDefaultCustomerPortalPermissions } from '../src/server/customerPortalPermissions';
 
 dotenv.config();
 
@@ -125,10 +126,13 @@ async function main() {
     const hasRole = await prisma.userRole.findFirst({ where: { userId: user.id, roleId: role.id } });
     if (!hasRole) await prisma.userRole.create({ data: { userId: user.id, roleId: role.id, assignedBy: CREATED_BY } });
     if (customer) {
-      await prisma.customerUser.upsert({
-        where: { customerId_userAccountId: { customerId: customer.id, userAccountId: user.id } },
-        create: { customerId: customer.id, userAccountId: user.id, status: 'ACTIVE', assignedBy: CREATED_BY },
-        update: { status: 'ACTIVE' },
+      await prisma.$transaction(async (tx) => {
+        const link = await tx.customerUser.upsert({
+          where: { customerId_userAccountId: { customerId: customer.id, userAccountId: user.id } },
+          create: { customerId: customer.id, userAccountId: user.id, status: 'ACTIVE', assignedBy: CREATED_BY },
+          update: { status: 'ACTIVE' },
+        });
+        await ensureDefaultCustomerPortalPermissions(tx, link.id, CREATED_BY);
       });
     }
     if (acc.toPosition) {

@@ -358,3 +358,4 @@ src/server/httpErrorMapper.test.ts
 src/components/layout/BackButton.test.ts
 src/domain/roleJobTitles.test.ts
 src/domain/commercialOfferSingleSource.test.ts
+src/server/customerPortalPermissions.test.ts

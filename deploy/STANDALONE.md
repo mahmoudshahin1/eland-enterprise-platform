@@ -54,7 +54,11 @@ Start-up sequence (`docker/entrypoint.sh`), visible in the log:
    NL CIF Rotterdam, PT CIF Sines, PT CIF Lisbon) for customer C-ELAND; idempotent, skipped when the customer is missing.
 7. Test accounts (`SEED_TEST_ACCOUNTS=1`): see section 4. rc6 creates the demo Technical Office team `DEMO-TO`
    when it is missing, so `to.manager` can assign `to.engineer`.
-8. Web server on port 3860. The log then says `[email] ON …` or `[email] OFF …` (see section 5 of `deploy/env.standalone.example`).
+8. Customer portal permissions backfill (`scripts/backfillCustomerPortalPermissions.ts`): idempotent, grants default
+   portal permissions only to `ACTIVE` `CustomerUser` links that currently have zero permission rows (never touches
+   users whose permissions were narrowed). Dry-run / manual check:
+   `npx tsx scripts/backfillCustomerPortalPermissions.ts --dry-run`
+9. Web server on port 3860. The log then says `[email] ON …` or `[email] OFF …` (see section 5 of `deploy/env.standalone.example`).
 
 The database volume is `energya-quotation-rc4_energya_quotation_pg18` (the rc4 volume). rc3's volume (`energya_quotation_pgdata`, PostgreSQL 16) is not used.
 

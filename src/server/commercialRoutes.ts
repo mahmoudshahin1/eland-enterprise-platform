@@ -225,6 +225,9 @@ inquiriesRouter.get('/', async (req, res) => {
       inquiries: projectInquiryListForActor(result.inquiries, actor),
     });
   } catch (err: any) {
+    if (err instanceof DomainError && (err.code === 'FORBIDDEN' || err.code === 'UNAUTHORIZED')) {
+      return res.status(403).json({ error: err.message, code: err.code });
+    }
     res.status(500).json({ error: err.message });
   }
 });
@@ -1057,6 +1060,9 @@ quotationsRouter.get('/', async (req, res) => {
     const quotations = bucket ? filterQuotationsByBucket(loaded, bucket, new Date()) : loaded;
     res.json({ quotations: projectQuotationListForActor(quotations, actor) });
   } catch (err: any) {
+    if (err instanceof DomainError && (err.code === 'FORBIDDEN' || err.code === 'UNAUTHORIZED')) {
+      return res.status(403).json({ error: err.message, code: err.code });
+    }
     res.status(500).json({ error: err.message });
   }
 });
@@ -1068,6 +1074,9 @@ quotationsRouter.get('/kpis', async (req, res) => {
     await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:QUOTATION:VIEW');
     res.json(getQuotationKpis(await loadScopedQuotations(actor, req), new Date()));
   } catch (err: any) {
+    if (err instanceof DomainError && (err.code === 'FORBIDDEN' || err.code === 'UNAUTHORIZED')) {
+      return res.status(403).json({ error: err.message, code: err.code });
+    }
     res.status(500).json({ error: err.message });
   }
 });
@@ -1107,6 +1116,9 @@ quotationsRouter.get('/:id', async (req, res) => {
 
     res.json({ quotation });
   } catch (err: any) {
+    if (err instanceof DomainError && (err.code === 'FORBIDDEN' || err.code === 'UNAUTHORIZED')) {
+      return res.status(403).json({ error: err.message, code: err.code });
+    }
     res.status(500).json({ error: err.message });
   }
 });

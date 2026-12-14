@@ -3,7 +3,11 @@ import { resolveRequestActor, type RequestActor } from './auth';
 import { listInquiries, getInquiryById } from './commercialRepository';
 import { getPrisma } from './db';
 import { listCustomerDeliveryCombinations, listDestinationPorts } from './shippingCostRepository';
-import { assertCustomerPortalPermission, assertCustomerPortalPermissionCode, DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES } from './customerPortalPermissions';
+import {
+  assertCustomerPortalPermission,
+  assertCustomerPortalPermissionCode,
+  ensureDefaultCustomerPortalPermissions,
+} from './customerPortalPermissions';
 import { hashPassword } from '../domain/passwordService';
 import { appendServerAudit } from './serverAudit';
 import { customerShippingIsRestricted } from './customerShippingPolicy';
@@ -107,7 +111,7 @@ customerPortalRouter.get('/accessories', async (req, res) => {
     res.json({ accessories: (assignments || []).map((a) => a.accessory), restricted: true });
   } catch (err) {
     const error = err as Error & { code?: string };
-    res.status(error.code === 'UNAUTHORIZED' ? 403 : 500).json({ error: error.message, code: error.code || 'INTERNAL_ERROR' });
+    res.status(error.code === 'UNAUTHORIZED' || error.code === 'FORBIDDEN' ? 403 : 500).json({ error: error.message, code: error.code || 'INTERNAL_ERROR' });
   }
 });
 
@@ -121,7 +125,7 @@ customerPortalRouter.get('/documents', async (req, res) => {
     res.json({ documents: documents.map((document) => ({ ...document, storedFile: { id: document.storedFile.id, fileName: document.storedFile.fileName, mimeType: document.storedFile.mimeType, sizeBytes: document.storedFile.sizeBytes, createdAt: document.storedFile.createdAt } })) });
   } catch (err) {
     const error = err as Error & { code?: string };
-    res.status(error.code === 'UNAUTHORIZED' ? 403 : 500).json({ error: error.message, code: error.code || 'INTERNAL_ERROR' });
+    res.status(error.code === 'UNAUTHORIZED' || error.code === 'FORBIDDEN' ? 403 : 500).json({ error: error.message, code: error.code || 'INTERNAL_ERROR' });
   }
 });
 
@@ -189,9 +193,7 @@ customerPortalRouter.post('/users', async (req, res) => {
       if (!role) throw Object.assign(new Error('Customer user role is not configured.'), { code: 'CONFIGURATION_REQUIRED', http: 503 });
       await tx.userRole.create({ data: { userId: user.id, roleId: role.id, assignedBy: actor.id } });
       const link = await tx.customerUser.create({ data: { customerId, userAccountId: user.id, customerRole: 'USER', assignedBy: actor.id } });
-      await tx.customerUserPermission.createMany({
-        data: DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES.map((permissionCode) => ({ customerUserId: link.id, permissionCode, createdBy: actor.id })),
-      });
+      await ensureDefaultCustomerPortalPermissions(tx, link.id, actor.id || actor.email || 'portal-owner');
       return link;
     });
     await appendServerAudit({ actorId: actor.id, actorName: actor.name || actor.email, entity: 'CustomerUser', entityId: created.id, action: 'CREATE_PORTAL_USER', newValue: { customerId, email, userId: created.userAccountId } });
@@ -231,7 +233,7 @@ customerPortalRouter.put('/users/:id/permissions', async (req, res) => {
     });
     if (!link) return res.status(404).json({ error: 'Customer user assignment not found.', code: 'NOT_FOUND' });
     const rawCodes = Array.isArray(req.body?.permissionCodes) ? req.body.permissionCodes : [];
-    const permissionCodes = [...new Set(rawCodes.map((code: unknown) => String(code).trim()).filter(Boolean))];
+    const permissionCodes = [...new Set<string>(rawCodes.map((code: unknown) => String(code).trim()).filter(Boolean))];
     permissionCodes.forEach(assertCustomerPortalPermissionCode);
     const previous = link.permissions.map((permission) => permission.permissionCode);
     await manager.prisma.$transaction(async (tx) => {
@@ -285,6 +287,10 @@ customerPortalRouter.get('/inquiries', async (req, res) => {
       pageSize: result.pageSize,
     });
   } catch (err) {
+    const error = err as Error & { code?: string };
+    if (error.code === 'FORBIDDEN' || error.code === 'UNAUTHORIZED') {
+      return res.status(403).json({ error: error.message, code: error.code });
+    }
     res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load inquiries.' });
   }
 });

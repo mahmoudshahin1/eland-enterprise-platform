@@ -31,7 +31,8 @@ function sendError(res: { status: (n: number) => { json: (b: unknown) => unknown
     return res.status(503).json({ error: 'Cable Master is temporarily unavailable.', code: 'DATA_REQUIRED' });
   }
   if (err instanceof DomainError) {
-    return res.status(err.code === 'UNAUTHORIZED' ? 403 : 400).json({ error: err.message, code: err.code });
+    const status = err.code === 'UNAUTHORIZED' || err.code === 'FORBIDDEN' ? 403 : 400;
+    return res.status(status).json({ error: err.message, code: err.code });
   }
   return res.status(500).json({ error: 'Cable search failed.', code: 'VALIDATION_FAILED' });
 }
