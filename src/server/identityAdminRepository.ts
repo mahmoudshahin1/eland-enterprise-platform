@@ -2,6 +2,13 @@ import { IdentityStatus, IdentityUserType } from '@prisma/client';
 import { hashPassword, hashOpaqueToken, randomOpaqueToken } from '../domain/passwordService';
 import { requirePermission } from '../domain/rbacEngine';
 import { SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
+import { assertEnglishOnlyText } from '../domain/englishOnlyValidation';
+import {
+  acquireDepartmentHierarchyLock,
+  assertNoReportingCycleTx,
+  lockUsersOrderedTx,
+} from './orgHierarchyConcurrency';
+import { rerouteOpenEscalationsOnDeactivationTx } from './escalationRepository';
 import { RequestActor } from './auth';
 import {
   requirePrisma,
@@ -170,32 +177,75 @@ export async function updateUser(
     employeeNumber?: string;
     jobTitle?: string;
     department?: string;
+    section?: string | null;
+    company?: string | null;
+    reportToUserId?: string | null;
+    isTechnicalOfficeDepartmentHead?: boolean;
     customerId?: string | null;
   },
   actor: RequestActor
 ) {
   requirePermission(actor, 'ADMIN', 'USER', 'UPDATE');
+  if (input.fullName !== undefined) assertEnglishOnlyText(input.fullName, 'Full Name');
+  if (input.jobTitle !== undefined && input.jobTitle !== null) assertEnglishOnlyText(input.jobTitle, 'Job Title');
+  if (input.department !== undefined) assertEnglishOnlyText(input.department, 'Department');
+  if (input.section !== undefined && input.section !== null) assertEnglishOnlyText(input.section, 'Section');
+  if (input.company !== undefined && input.company !== null) assertEnglishOnlyText(input.company, 'Company');
+
   const prisma = requirePrisma();
-  const previous = await prisma.userAccount.findUnique({ where: { id } });
-  if (!previous) throw Object.assign(new Error('User not found.'), { code: 'NOT_FOUND', http: 404 });
-  const updated = await prisma.userAccount.update({
-    where: { id },
-    data: {
-      fullName: input.fullName ?? previous.fullName,
-      mobile: input.mobile !== undefined ? input.mobile : previous.mobile,
-      employeeNumber: input.employeeNumber !== undefined ? input.employeeNumber : previous.employeeNumber,
-      jobTitle: input.jobTitle !== undefined ? input.jobTitle : previous.jobTitle,
-      department: input.department !== undefined ? input.department : previous.department,
-      customerId: input.customerId !== undefined ? input.customerId : previous.customerId,
-    },
+  const { previous, updated } = await prisma.$transaction(async (tx) => {
+    const prev = await tx.userAccount.findUnique({ where: { id } });
+    if (!prev) throw Object.assign(new Error('User not found.'), { code: 'NOT_FOUND', http: 404 });
+
+    const nextReportTo = input.reportToUserId !== undefined ? (input.reportToUserId || null) : prev.reportToUserId;
+    await acquireDepartmentHierarchyLock(tx, [prev.department, input.department], 'EXCLUSIVE');
+    await lockUsersOrderedTx(tx, [id, prev.reportToUserId, nextReportTo]);
+    if (input.reportToUserId !== undefined) {
+      await assertNoReportingCycleTx(tx, id, nextReportTo);
+    }
+
+    const next = await tx.userAccount.update({
+      where: { id },
+      data: {
+        fullName: input.fullName ?? prev.fullName,
+        mobile: input.mobile !== undefined ? input.mobile : prev.mobile,
+        employeeNumber: input.employeeNumber !== undefined ? input.employeeNumber : prev.employeeNumber,
+        jobTitle: input.jobTitle !== undefined ? input.jobTitle : prev.jobTitle,
+        department: input.department !== undefined ? input.department : prev.department,
+        section: input.section !== undefined ? input.section : prev.section,
+        company: input.company !== undefined ? input.company : prev.company,
+        reportToUserId: nextReportTo,
+        isTechnicalOfficeDepartmentHead:
+          input.isTechnicalOfficeDepartmentHead !== undefined
+            ? Boolean(input.isTechnicalOfficeDepartmentHead)
+            : prev.isTechnicalOfficeDepartmentHead,
+        customerId: input.customerId !== undefined ? input.customerId : prev.customerId,
+      },
+    });
+    return { previous: prev, updated: next };
   });
+
   await writeAudit({
     actor,
     entity: 'UserAccount',
     entityId: id,
     action: 'UPDATE_USER',
-    oldValue: { fullName: previous.fullName, department: previous.department },
-    newValue: { fullName: updated.fullName, department: updated.department },
+    oldValue: {
+      fullName: previous.fullName,
+      department: previous.department,
+      section: previous.section,
+      company: previous.company,
+      reportToUserId: previous.reportToUserId,
+      isTechnicalOfficeDepartmentHead: previous.isTechnicalOfficeDepartmentHead,
+    },
+    newValue: {
+      fullName: updated.fullName,
+      department: updated.department,
+      section: updated.section,
+      company: updated.company,
+      reportToUserId: updated.reportToUserId,
+      isTechnicalOfficeDepartmentHead: updated.isTechnicalOfficeDepartmentHead,
+    },
   });
   return getUserById(id);
 }
@@ -219,14 +269,31 @@ export async function setUserActive(id: string, active: boolean, actor: RequestA
   requirePermission(actor, 'ADMIN', 'USER', 'DEACTIVATE');
   if (!active) await protectLastAdmin(id);
   const prisma = requirePrisma();
-  const previous = await prisma.userAccount.findUnique({ where: { id } });
-  if (!previous) throw Object.assign(new Error('User not found.'), { code: 'NOT_FOUND', http: 404 });
-  await prisma.userAccount.update({
-    where: { id },
-    data: {
-      isActive: active,
-      status: active ? (previous.isLocked ? IdentityStatus.LOCKED : IdentityStatus.ACTIVE) : IdentityStatus.INACTIVE,
-    },
+  const previous = await prisma.$transaction(async (tx) => {
+    const prev = await tx.userAccount.findUnique({ where: { id } });
+    if (!prev) throw Object.assign(new Error('User not found.'), { code: 'NOT_FOUND', http: 404 });
+    await acquireDepartmentHierarchyLock(tx, [prev.department, 'Technical Office', 'Administration'], 'EXCLUSIVE');
+    await lockUsersOrderedTx(tx, [id]);
+    if (!active) {
+      await rerouteOpenEscalationsOnDeactivationTx(tx, id, actor);
+      await tx.userDelegation.updateMany({
+        where: { isActive: true, OR: [{ workOwnerUserId: id }, { delegateUserId: id }] },
+        data: {
+          isActive: false,
+          revokedAt: new Date(),
+          revokedByUserId: actor.id ?? null,
+          revokeReason: 'Automatically deactivated because participant account was deactivated.',
+        },
+      });
+    }
+    await tx.userAccount.update({
+      where: { id },
+      data: {
+        isActive: active,
+        status: active ? (prev.isLocked ? IdentityStatus.LOCKED : IdentityStatus.ACTIVE) : IdentityStatus.INACTIVE,
+      },
+    });
+    return prev;
   });
   if (!active) await revokeAllSessionsForUser(id);
   await writeAudit({

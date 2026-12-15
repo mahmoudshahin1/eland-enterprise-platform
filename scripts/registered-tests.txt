@@ -361,3 +361,4 @@ src/domain/commercialOfferSingleSource.test.ts
 src/server/customerPortalPermissions.test.ts
 src/server/phase3aMigrationSchema.test.ts
 src/server/phase3bOrgBackfill.test.ts
+src/server/phase4AuthDelegationEscalation.test.ts

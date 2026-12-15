@@ -19,6 +19,13 @@ import { isClosedForApprovalTcrStatus, toCanonicalTcrStatus } from '../domain/tc
 import { TCR_CABLE_MASTER_PUBLISH_ENABLED } from '../domain/tcrCableMasterPublishPolicy';
 import { resolveCustomerScope } from './customerScope';
 import { applyLegacyRequestAssignment } from './customCableRequestRepository';
+import { sendHttpError } from './httpErrorMapper';
+import {
+  getEngineerMyWork,
+  getManagerOverviewDashboard,
+  getSectionHeadDashboard,
+} from './technicalOfficeMetricsRepository';
+import { createDelegation, listDelegations, revokeDelegation } from './delegationRepository';
 import {
   createTechnicalOfficeRequest,
   evaluatePersistedCable,
@@ -409,6 +416,75 @@ technicalOfficeRouter.post('/requests/:id/approve', async (req, res) => {
     res.json({ request: row, cableMasterPublishEnabled: TCR_CABLE_MASTER_PUBLISH_ENABLED });
   } catch (err) {
     sendDomain(res, err);
+  }
+});
+
+/** S1 Section Head Dashboard (managers, supervisors, admins). */
+technicalOfficeRouter.get('/dashboard/section-head', async (req, res) => {
+  const actor = await resolveRequestActor(req.headers.authorization);
+  if (!actor.id) return res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
+  try {
+    res.json(await getSectionHeadDashboard(actor));
+  } catch (err) {
+    sendHttpError(res, err, { fallbackMessage: 'Failed to load Section Head Dashboard.', authenticated: true });
+  }
+});
+
+/** S5 Technical Manager View (confirmed Department Head or System Administrator only). */
+technicalOfficeRouter.get('/dashboard/manager', async (req, res) => {
+  const actor = await resolveRequestActor(req.headers.authorization);
+  if (!actor.id) return res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
+  try {
+    res.json(await getManagerOverviewDashboard(actor));
+  } catch (err) {
+    sendHttpError(res, err, { fallbackMessage: 'Failed to load Technical Manager View.', authenticated: true });
+  }
+});
+
+/** S6 Engineer My Work (assigned + active delegated requests only). */
+technicalOfficeRouter.get('/my-work', async (req, res) => {
+  const actor = await resolveRequestActor(req.headers.authorization);
+  if (!actor.id) return res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
+  try {
+    res.json(await getEngineerMyWork(actor));
+  } catch (err) {
+    sendHttpError(res, err, { fallbackMessage: 'Failed to load My Work.', authenticated: true });
+  }
+});
+
+/** Delegations list / create / revoke. */
+technicalOfficeRouter.get('/delegations', async (req, res) => {
+  const actor = await resolveRequestActor(req.headers.authorization);
+  if (!actor.id) return res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
+  try {
+    const activeOnly = req.query.activeOnly === 'true';
+    const workOwnerUserId = typeof req.query.workOwnerUserId === 'string' ? req.query.workOwnerUserId : undefined;
+    res.json({ delegations: await listDelegations(actor, { workOwnerUserId, activeOnly }) });
+  } catch (err) {
+    sendHttpError(res, err, { fallbackMessage: 'Failed to load delegations.', authenticated: true });
+  }
+});
+
+technicalOfficeRouter.post('/delegations', async (req, res) => {
+  const actor = await resolveRequestActor(req.headers.authorization);
+  if (!actor.id) return res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
+  try {
+    const delegation = await createDelegation(actor, req.body || {});
+    res.status(201).json({ delegation });
+  } catch (err) {
+    sendHttpError(res, err, { fallbackMessage: 'Failed to create delegation.', authenticated: true });
+  }
+});
+
+technicalOfficeRouter.post('/delegations/:id/revoke', async (req, res) => {
+  const actor = await resolveRequestActor(req.headers.authorization);
+  if (!actor.id) return res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
+  try {
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason : '';
+    const delegation = await revokeDelegation(actor, req.params.id, reason);
+    res.json({ delegation });
+  } catch (err) {
+    sendHttpError(res, err, { fallbackMessage: 'Failed to revoke delegation.', authenticated: true });
   }
 });
 

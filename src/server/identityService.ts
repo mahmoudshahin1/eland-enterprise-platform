@@ -26,6 +26,10 @@ export function toSafeUser(user: {
   employeeNumber?: string | null;
   jobTitle?: string | null;
   department?: string | null;
+  section?: string | null;
+  company?: string | null;
+  reportToUserId?: string | null;
+  isTechnicalOfficeDepartmentHead?: boolean | null;
   customerId?: string | null;
   userType: string;
   status: string;
@@ -50,6 +54,10 @@ export function toSafeUser(user: {
     employeeNumber: user.employeeNumber || undefined,
     jobTitle: user.jobTitle || undefined,
     department: user.department || '',
+    section: user.section || undefined,
+    company: user.company || undefined,
+    reportToUserId: user.reportToUserId || null,
+    isTechnicalOfficeDepartmentHead: Boolean(user.isTechnicalOfficeDepartmentHead),
     customerId: user.customerId || undefined,
     customerCode: user.customerId || undefined,
     userType: user.userType,

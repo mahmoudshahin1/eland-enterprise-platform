@@ -16,6 +16,14 @@ import { notifySalesOwnersCopy, notifyWorkflowTransition } from './workflowNotif
 import { findSalesCustomerIds, findSalesOwnerUserIds, resolveActorVisibility } from './orgStructureRepository';
 import { assertRequestInScope, technicalOfficeRequestWhere } from './technicalOfficeVisibilityWhere';
 import {
+  acquireDepartmentHierarchyLock,
+  getTechnicalOfficeDelegationScope,
+  lockRequestsOrderedTx,
+  lockUsersOrderedTx,
+} from './orgHierarchyConcurrency';
+import { resolveServerDelegationContextForRequest } from './delegationRepository';
+import { assertEnglishOnlyText } from '../domain/englishOnlyValidation';
+import {
   customCableActorFrom,
   customCableCustomerStatusLabel,
   customCableIsApprovedForUse,
@@ -44,7 +52,11 @@ import { customerOwnerKeys, customerOwnsRequest } from '../domain/customerCableR
 
 type CodedError = Error & { code: string; details?: unknown };
 
-function fail(code: 'NOT_FOUND' | 'VALIDATION_FAILED' | 'INVALID_STATE' | 'UNAUTHORIZED', message: string, details?: unknown): never {
+function fail(
+  code: 'NOT_FOUND' | 'VALIDATION_FAILED' | 'INVALID_STATE' | 'UNAUTHORIZED' | 'FORBIDDEN' | 'CONFLICT' | 'NOT_HOLDER' | 'NOT_IN_TEAM',
+  message: string,
+  details?: unknown
+): never {
   const err = new Error(message) as CodedError;
   err.code = code;
   if (details !== undefined) err.details = details;
@@ -208,13 +220,16 @@ export async function listCustomCableRequests(
   const stageClauses: Prisma.TechnicalOfficeRequestWhereInput[] = [];
   const wantedFor = (group: 'technical_office' | 'costing' | 'sales') => wanted.filter((s) => stateGroups[group].includes(s));
   if (wantedFor('technical_office').length > 0) {
-    const visibility = await resolveActorVisibility(actor);
+    const [visibility, delegationScope] = await Promise.all([
+      resolveActorVisibility(actor),
+      getTechnicalOfficeDelegationScope(actor.id),
+    ]);
     stageClauses.push({
       AND: [
         // The Technical Office workbench also lists (read-only) what happened after approval or rejection,
-        // inside the same org scope: an engineer still only sees the requests assigned to them.
+        // inside the same org scope: an engineer still only sees assigned or actively delegated requests.
         { customCableState: { in: [...wantedFor('technical_office'), ...(stage === 'technical_office' ? TECHNICAL_OFFICE_FOLLOW_UP_STATES : [])] } },
-        technicalOfficeRequestWhere(visibility, filter.coworkerUserId),
+        technicalOfficeRequestWhere(visibility, filter.coworkerUserId, delegationScope),
       ],
     });
   }
@@ -326,10 +341,15 @@ const TECHNICAL_OFFICE_ACTIONS: readonly CustomCableAction[] = [
   'approve',
   'return_to_engineer',
   'reject',
+  'cancel',
 ];
 
 async function assertTechnicalOfficeScope(row: RequestRow, actor: RequestActor): Promise<void> {
-  assertRequestInScope(await resolveActorVisibility(actor), row);
+  const [visibility, delegationScope] = await Promise.all([
+    resolveActorVisibility(actor),
+    getTechnicalOfficeDelegationScope(actor.id),
+  ]);
+  assertRequestInScope(visibility, row, delegationScope);
 }
 
 /** One request, only when the actor's stage and scope allow them to see it (otherwise NOT_FOUND). */
@@ -382,11 +402,20 @@ export async function createCustomCableMaster(requestId: string, input: CreateCu
   const row = await loadRequest(requestId);
   await assertTechnicalOfficeScope(row, actor);
   const state = row.customCableState as CustomCableState;
+  if (state === 'CABLE_CREATED') {
+    fail('CONFLICT', 'Technical editing is suspended while awaiting Tech Lead approval.');
+  }
   // rc7: the manager works directly on an unassigned pool request (no Take); everyone else needs it in review.
   const managerDirect = capabilities.canApproveCustomCable && (state === 'SUBMITTED_TO_TO' || state === 'RETURNED_TO_TO') && row.assignedToUserId == null;
-  if (state !== 'TO_IN_REVIEW' && !managerDirect) fail('INVALID_STATE', 'Take the request first; the cable can only be created while it is in review.');
+  if (state !== 'TO_IN_REVIEW' && !managerDirect) fail('INVALID_STATE', 'The cable can only be created while the request is in review.');
   const isHolder = capabilities.canWorkTechnicalOffice && row.assignedToUserId === capabilities.userId;
-  if (!isHolder && !capabilities.canApproveCustomCable) fail('UNAUTHORIZED', 'Only the holder or a Technical Office manager can create the cable.');
+  const activeDelegation =
+    !isHolder && !capabilities.canApproveCustomCable && state === 'TO_IN_REVIEW'
+      ? await resolveServerDelegationContextForRequest(prisma, actor.id, row)
+      : null;
+  if (!isHolder && !capabilities.canApproveCustomCable && !activeDelegation) {
+    fail('FORBIDDEN', 'Only the holder, an authorized active delegate, or a Technical Office manager can create the cable.');
+  }
 
   const materialNumber = String(input.materialNumber || '').trim();
   if (!MATERIAL_NUMBER_PATTERN.test(materialNumber)) {
@@ -670,8 +699,11 @@ export async function transitionCustomCableRequest(
   const row = await loadRequest(requestId);
   const capabilities = customCableActorFrom(actor);
   if (TECHNICAL_OFFICE_ACTIONS.includes(action)) {
-    const visibility = await resolveActorVisibility(actor);
-    assertRequestInScope(visibility, row);
+    const [visibility, delegationScope] = await Promise.all([
+      resolveActorVisibility(actor),
+      getTechnicalOfficeDelegationScope(actor.id),
+    ]);
+    assertRequestInScope(visibility, row, delegationScope);
     // Supervisors (team position, not an RBAC role) distribute work like the Tech Lead; plain engineers never do.
     if (capabilities.canWorkTechnicalOffice && visibility.kind !== 'own') capabilities.canDistributeWork = true;
   }
@@ -726,13 +758,28 @@ export async function transitionCustomCableRequest(
     }
   }
 
-  const result = transitionCustomCable(current, action, capabilities, { reason: input.reason, assigneeUserId: input.assigneeUserId });
+  if (action === 'cancel' && input.reason) {
+    assertEnglishOnlyText(input.reason, 'Cancellation reason');
+  }
+  if (action === 'reject' && input.reason) {
+    assertEnglishOnlyText(input.reason, 'Rejection reason');
+  }
+  if (action === 'return_to_engineer' && input.reason) {
+    assertEnglishOnlyText(input.reason, 'Return reason');
+  }
+
+  const delegationContext =
+    action === 'mark_cable_created'
+      ? await resolveServerDelegationContextForRequest(prisma, actor.id, row)
+      : null;
+
+  const result = transitionCustomCable(current, action, capabilities, { reason: input.reason, assigneeUserId: input.assigneeUserId }, delegationContext);
   if (result.ok === false) {
     fail(
       result.code === 'INVALID_STATE' || result.code === 'NOT_HOLDER'
-        ? 'INVALID_STATE'
+        ? result.code
         : result.code === 'FORBIDDEN' || result.code === 'NOT_IN_TEAM'
-          ? 'UNAUTHORIZED'
+          ? result.code
           : 'VALIDATION_FAILED',
       result.message,
       { code: result.code }
@@ -745,13 +792,18 @@ export async function transitionCustomCableRequest(
   const actorName = actor.name || actor.email || null;
 
   await prisma.$transaction(async (tx) => {
+    await acquireDepartmentHierarchyLock(tx, ['Technical Office'], 'SHARED');
+    await lockUsersOrderedTx(tx, [actor.id, next.holderUserId, current.holderUserId]);
+    await lockRequestsOrderedTx(tx, [row.id]);
     // Guarded write first: when someone else changed the request since it was read, nothing below runs.
-  await updateRequestIfUnchanged(tx, row, action, {
+    await updateRequestIfUnchanged(tx, row, action, {
       customCableState: next.state,
       canonicalStatus: status.canonical,
       displayStatus: status.display,
       assignedToUserId: next.holderUserId,
       lastReason: reason ?? row.lastReason,
+      ...(action === 'assign' ? { assignedByUserId: actor.id ?? null } : {}),
+      ...(action === 'cancel' ? { cancelledAt: new Date(), cancelledByUserId: actor.id ?? null, cancelReason: reason } : {}),
       ...(action === 'approve' ? { approvedByUserName: actorName, approvedAt: new Date() } : {}),
     });
     if (action === 'approve' && row.createdMaterialNumber) {
@@ -807,7 +859,20 @@ export async function transitionCustomCableRequest(
                 holderUserId: next.holderUserId,
                 previousHolderUserId: current.holderUserId,
               })
-            : { action, fromState: current.state, toState: next.state, holderUserId: next.holderUserId },
+            : {
+                action,
+                fromState: current.state,
+                toState: next.state,
+                holderUserId: next.holderUserId,
+                ...(delegationContext && delegationContext.delegateUserId === actor.id
+                  ? {
+                      executedViaDelegation: true,
+                      delegationId: delegationContext.delegationId,
+                      workOwnerUserId: delegationContext.workOwnerUserId,
+                      createdByUserId: delegationContext.createdByUserId,
+                    }
+                  : {}),
+              },
       },
     });
   });

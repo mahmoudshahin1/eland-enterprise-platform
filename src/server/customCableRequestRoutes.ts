@@ -27,6 +27,8 @@ import {
   suggestMatchesForRequest,
 } from './inquiryCableMatchRepository';
 import { uploadSingleTicketWorkbook } from './ticketCableUploadService';
+import { resolveActorVisibility } from './orgStructureRepository';
+import { chaseRequest, escalateRequest, resolveEscalation } from './escalationRepository';
 
 export const customCableRouter = Router();
 
@@ -44,6 +46,7 @@ const ACTIONS: readonly CustomCableAction[] = [
   'return_to_to',
   'notify_customer',
   'customer_approve',
+  'cancel',
 ];
 
 async function requireActor(authorization: string | undefined, res: Response, opts: { internalOnly: boolean }): Promise<RequestActor | null> {
@@ -72,6 +75,15 @@ customCableRouter.get('/', async (req, res) => {
   if (!actor) return;
   try {
     const stage = typeof req.query.stage === 'string' ? req.query.stage : 'all';
+    if (stage === 'technical_office') {
+      const vis = await resolveActorVisibility(actor);
+      if (vis.kind === 'own') {
+        return res.status(403).json({
+          error: 'Dispatch Queue is restricted to managers and supervisors; use My Work for assigned requests.',
+          code: 'FORBIDDEN',
+        });
+      }
+    }
     const requests = await listCustomCableRequests(actor, {
       stage: ['technical_office', 'costing', 'sales', 'all'].includes(stage) ? (stage as 'technical_office' | 'costing' | 'sales' | 'all') : 'all',
       inquiryId: typeof req.query.inquiryId === 'string' ? req.query.inquiryId : undefined,
@@ -343,6 +355,46 @@ customCableRouter.post('/:id/customer_cancel', async (req, res) => {
   if (actor.userType !== 'customer') return res.status(403).json({ error: 'Only the customer can cancel their own cable request.', code: 'FORBIDDEN' });
   try {
     res.json({ request: await transitionCustomCableRequest(req.params.id, 'customer_cancel', {}, actor) });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+/** S1 Manual Chase reminder (non-mutating event). */
+customCableRouter.post('/:id/chase', async (req, res) => {
+  const actor = await requireActor(req.headers.authorization, res, { internalOnly: true });
+  if (!actor) return;
+  try {
+    res.json(await chaseRequest(actor, req.params.id, typeof req.body?.note === 'string' ? req.body.note : undefined));
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+/** S1 Open Escalation cycle (201 Created, 409 CONFLICT if cycle already open, 422 if sole-admin). */
+customCableRouter.post('/:id/escalate', async (req, res) => {
+  const actor = await requireActor(req.headers.authorization, res, { internalOnly: true });
+  if (!actor) return;
+  try {
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason : '';
+    const escalatedToUserId = typeof req.body?.escalatedToUserId === 'string' ? req.body.escalatedToUserId : undefined;
+    const request = await escalateRequest(actor, req.params.id, { reason, escalatedToUserId });
+    res.status(201).json({ request });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+/** S5 Resolve open Escalation cycle (403 if self-resolution, 409 if already resolved). */
+customCableRouter.post('/:id/resolve-escalation', async (req, res) => {
+  const actor = await requireActor(req.headers.authorization, res, { internalOnly: true });
+  if (!actor) return;
+  try {
+    const outcome = req.body?.outcome;
+    const note = typeof req.body?.note === 'string' ? req.body.note : '';
+    const recoveryOverride = req.body?.recoveryOverride === true;
+    const request = await resolveEscalation(actor, req.params.id, { outcome, note, recoveryOverride });
+    res.json({ request });
   } catch (err) {
     sendError(res, err);
   }
