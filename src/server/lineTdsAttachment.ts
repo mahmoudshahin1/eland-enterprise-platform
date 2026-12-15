@@ -1,4 +1,5 @@
 import type { RequestActor } from './auth';
+import { inquiryWriteLockedReason } from '../domain/inquiryVersioning';
 
 /**
  * rc7: the Cable Master TDS of a released cable IS the technical offer of its inquiry line.
@@ -15,6 +16,12 @@ export async function attachMissingLineTds(
   const { getPrisma } = await import('./db');
   const prisma = getPrisma();
   if (!prisma) return [];
+  // Item 8: an approved, earlier or cancelled version is read-only, so nothing is attached to it.
+  const version = await prisma.commercialInquiry.findUnique({
+    where: { id: inquiryId },
+    select: { id: true, versionNo: true, isCurrent: true, status: true, commercialMetadata: true },
+  });
+  if (version && inquiryWriteLockedReason(version)) return [];
   const lines = await prisma.commercialInquiryLine.findMany({
     where: {
       inquiryId,

@@ -32,6 +32,8 @@ import { confirmV2DrumPlan, createDraftV2DrumPlan, validateV2DrumPlan } from './
 import { calculateV2CostingRun } from './v2CostingRunRepository';
 import { calculateInquiryContainerOptions, selectInquiryContainerOption } from './inquiryContainerStudyService';
 import { createContainerStudy, createShipmentGroup } from './containerStudyRepository';
+import { transitionV2InquiryEngineeringStatus } from './v2InquiryConfigurationRepository';
+import { attachMissingLineTds } from './lineTdsAttachment';
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 const PREFIX = `IVT-${Date.now().toString(36)}`;
@@ -245,6 +247,7 @@ describe('Inquiry versioning on PostgreSQL', { skip: !hasDb && 'DATABASE_URL not
         ['select container option', () => selectInquiryContainerOption(row.id, staff, { typeCode: '40HC', region: 'Europe' })],
         ['create shipment group', () => createShipmentGroup(row.id, { deliveryAllocationMode: 'ENTIRE_INQUIRY' } as any, staff)],
         ['create container study', () => createContainerStudy(row.id, { shipmentGroupId: 'none', stuffingMethod: 'Rolling', region: 'Europe' }, staff)],
+        ['engineering status', () => transitionV2InquiryEngineeringStatus(row.id, 'ENGINEERING_REVIEW' as any, staff)],
       ];
       const lockOnly = new Set(writes.slice(9).map(([name]) => name));
       for (const [name, write] of writes) {
@@ -269,6 +272,24 @@ describe('Inquiry versioning on PostgreSQL', { skip: !hasDb && 'DATABASE_URL not
       assert.equal(await prisma.costingCalculation.count({ where: { inquiryId: row.id } }), 0, 'no costing run');
       assert.equal(await prisma.containerShipmentGroup.count({ where: { inquiryId: row.id } }), 0, 'no shipment group');
       assert.equal(await prisma.containerStudy.count({ where: { inquiryId: row.id } }), 0, 'no container study');
+      assert.equal(after!.status, before!.status, 'status did not move');
+      await prisma.commercialInquiryLine.update({ where: { id: row.lines[0].id }, data: { materialNumber: 'IVT-TDS-MAT' } });
+      await prisma.commercialInquiryLineAttachment.deleteMany({ where: { inquiryLineId: row.lines[0].id } });
+      // Count line reads: the lock must stop the attach before it even looks for lines without an offer.
+      const lineDelegate = prisma.commercialInquiryLine as any;
+      const realFindMany = lineDelegate.findMany;
+      let lineReads = 0;
+      lineDelegate.findMany = (...args: unknown[]) => {
+        lineReads += 1;
+        return realFindMany.apply(lineDelegate, args);
+      };
+      try {
+        assert.deepEqual(await attachMissingLineTds(row.id, staff), [], 'the system TDS attach adds nothing to a locked version');
+      } finally {
+        lineDelegate.findMany = realFindMany;
+      }
+      assert.equal(lineReads, 0, 'the system TDS attach stops at the version lock');
+      assert.equal(await prisma.commercialInquiryLineAttachment.count({ where: { inquiryLineId: row.lines[0].id } }), 0);
     }
     const approvedFamily = await family(approvedSubmitted.inquiryGroupKey!);
     assert.equal(approvedFamily.length, 1, 'no write created a version');

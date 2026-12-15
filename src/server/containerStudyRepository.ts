@@ -521,6 +521,7 @@ export async function supersedeShipmentGroup(groupId: string, input: ShipmentGro
   });
   if (!existing) throw issue('NOT_FOUND', `Shipment group ${groupId} not found.`);
   assertCanAccessInquiryOwnership(actor, existing.inquiry.customerId, existing.inquiry.customerMasterId);
+  assertInquiryVersionWritableDomain(existing.inquiry);
   if (existing.status === 'SUPERSEDED') {
     throw issue('CONFLICT', 'Shipment group is already SUPERSEDED.');
   }

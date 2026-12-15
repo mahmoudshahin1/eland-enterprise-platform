@@ -40,6 +40,7 @@ import {
 import { applySystemMarketMetalDefaultsOnCreate } from '../domain/marketMetalPriceDefaults';
 import { notifyWorkflowTransition } from './workflowNotificationService';
 import { assertInquiryVersionWritable } from './inquiryVersionGuard';
+import { inquiryVersionState } from '../domain/inquiryVersioning';
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -1059,6 +1060,10 @@ export async function transitionV2InquiryEngineeringStatus(
     throw err;
   }
   const inquiry = await loadV2InquiryScoped(inquiryId, actor);
+  // Item 8: earlier and cancelled versions never move. An approved version may only be closed.
+  if (!(toStatus === 'CLOSED' && inquiry.isCurrent && inquiryVersionState(inquiry) === 'APPROVED')) {
+    assertInquiryVersionWritable(inquiry);
+  }
   assertV2StatusTransition(inquiry.status, toStatus);
 
   if (toStatus === 'READY_FOR_COMMERCIAL') {
