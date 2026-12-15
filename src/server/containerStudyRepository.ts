@@ -1,3 +1,4 @@
+import { assertInquiryVersionWritableDomain } from './inquiryVersionGuard';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
@@ -225,6 +226,7 @@ type ShipmentGroupWriteInput = {
 
 export async function createShipmentGroup(inquiryId: string, input: ShipmentGroupWriteInput, actor: RequestActor) {
   const inquiry = await loadContainerStudyInquiryScoped(inquiryId, actor);
+  assertInquiryVersionWritableDomain(inquiry);
   if (input.customerId && input.customerId !== inquiry.customerId && input.customerId !== inquiry.customerMasterId) {
     throw issue('VALIDATION_FAILED', 'customerId cannot override inquiry customer scope.');
   }
@@ -338,6 +340,7 @@ export async function updateShipmentGroup(groupId: string, input: ShipmentGroupW
     throw err;
   }
   const inquiry = await loadContainerStudyInquiryScoped(existing.inquiryId, actor);
+  assertInquiryVersionWritableDomain(inquiry);
   const mode = parseDeliveryAllocationMode(input.deliveryAllocationMode ?? existing.deliveryAllocationMode);
   const savedDelivery = readSavedInquiryDeliveryCombination(inquiry);
   const delivery = resolveShipmentGroupDeliveryIdentity({
@@ -580,6 +583,7 @@ export async function createContainerStudy(
   actor: RequestActor
 ) {
   const inquiry = await loadContainerStudyInquiryScoped(inquiryId, actor);
+  assertInquiryVersionWritableDomain(inquiry);
   if (input.customerId && input.customerId !== inquiry.customerId && input.customerId !== inquiry.customerMasterId) {
     throw issue('VALIDATION_FAILED', 'customerId cannot override inquiry customer scope.');
   }

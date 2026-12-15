@@ -1,3 +1,4 @@
+import { assertInquiryIdWritable } from './inquiryVersionGuard';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
@@ -98,6 +99,7 @@ export async function calculateV2CostingRun(
   actor: RequestActor,
   options?: { containerStudyResultId?: string | null }
 ) {
+  await assertInquiryIdWritable(inquiryId, actor);
   const { inquiry, line, handoff } = await resolveV2Handoff(inquiryId, lineId, actor);
   assertCostingAllowed(inquiry);
 

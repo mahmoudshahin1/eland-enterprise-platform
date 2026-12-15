@@ -1,3 +1,4 @@
+import { assertInquiryIdWritable, assertInquiryVersionWritable } from './inquiryVersionGuard';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { RequestActor } from './auth';
@@ -429,6 +430,7 @@ export async function createDraftV2DrumPlan(
   },
   actor: RequestActor
 ) {
+  await assertInquiryIdWritable(inquiryId, actor);
   const { inquiry, line, context } = await loadSelectionContext(inquiryId, lineId, actor, {
     cuttingLengthPlanId: input.cuttingLengthPlanId,
     cuttingLengthRequirementId: input.cuttingLengthRequirementId,
@@ -583,6 +585,7 @@ export async function validateV2DrumPlan(
     (err as Error & { code: string }).code = 'NOT_FOUND';
     throw err;
   }
+  assertInquiryVersionWritable(inquiry);
   assertInquiryEditable(inquiry);
 
   const prisma = requirePrisma();
@@ -671,6 +674,7 @@ export async function confirmV2DrumPlan(
     (err as Error & { code: string }).code = 'NOT_FOUND';
     throw err;
   }
+  assertInquiryVersionWritable(inquiry);
   assertInquiryEditable(inquiry);
 
   const prisma = requirePrisma();

@@ -1,3 +1,4 @@
+import { assertInquiryVersionWritable } from './inquiryVersionGuard';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { RequestActor } from './auth';
@@ -228,6 +229,7 @@ export async function persistV2CuttingLengthPlan(
   actor: RequestActor
 ) {
   const inquiry = await loadV2InquiryScoped(inquiryId, actor);
+  assertInquiryVersionWritable(inquiry);
   const line = inquiry.lines.find((l) => l.id === lineId);
   if (!line) {
     const err = new Error(`Line ${lineId} not found on inquiry ${inquiry.inquiryNumber}.`);

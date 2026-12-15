@@ -24,9 +24,14 @@ import { deleteInquiryLineAttachment, upsertInquiryLineAttachment } from './atta
 import { resolveV2QuotationNumberForInquiryVersion } from './v2QuotationRepository';
 import { V2_QUOTATION_WORKFLOW_CHANNEL } from '../domain/v2QuotationService';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
-import { INQUIRY_LOCKED_LINE } from '../domain/inquiryVersioning';
+import { INQUIRY_LOCKED_LINE, inquiryWriteLockedReason } from '../domain/inquiryVersioning';
 import { mapErrorToHttp } from './httpErrorMapper';
 import type { RequestActor } from './auth';
+import { persistV2CuttingLengthPlan } from './v2CuttingLengthRepository';
+import { confirmV2DrumPlan, createDraftV2DrumPlan, validateV2DrumPlan } from './v2DrumPlanRepository';
+import { calculateV2CostingRun } from './v2CostingRunRepository';
+import { calculateInquiryContainerOptions, selectInquiryContainerOption } from './inquiryContainerStudyService';
+import { createContainerStudy, createShipmentGroup } from './containerStudyRepository';
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 const PREFIX = `IVT-${Date.now().toString(36)}`;
@@ -231,11 +236,25 @@ describe('Inquiry versioning on PostgreSQL', { skip: !hasDb && 'DATABASE_URL not
         ['upload technical offer', () => upsertInquiryLineAttachment(row.lines[0].id, { kind: 'TECHNICAL_OFFER', fileName: 'b.pdf', contentBase64: Buffer.from('b').toString('base64') }, staff)],
         ['delete technical offer', () => deleteInquiryLineAttachment(row.lines[0].id, lineAttachment.id, staff)],
         ['calculate cost', () => calculateInquiryCost(row.id, staff)],
+        ['save cutting plan', () => persistV2CuttingLengthPlan(row.id, row.lines[0].id, { totalLengthM: 100 } as any, staff)],
+        ['create drum plan', () => createDraftV2DrumPlan(row.id, row.lines[0].id, { selectionMethod: 'AUTOMATIC', totalOrderLengthM: 100 } as any, staff)],
+        ['validate drum plan', () => validateV2DrumPlan(row.id, row.lines[0].id, 'no-plan', staff)],
+        ['confirm drum plan', () => confirmV2DrumPlan(row.id, row.lines[0].id, 'no-plan', staff)],
+        ['run costing', () => calculateV2CostingRun(row.id, row.lines[0].id, staff)],
+        ['calculate container options', () => calculateInquiryContainerOptions(row.id, staff, { region: 'Europe' })],
+        ['select container option', () => selectInquiryContainerOption(row.id, staff, { typeCode: '40HC', region: 'Europe' })],
+        ['create shipment group', () => createShipmentGroup(row.id, { deliveryAllocationMode: 'ENTIRE_INQUIRY' } as any, staff)],
+        ['create container study', () => createContainerStudy(row.id, { shipmentGroupId: 'none', stuffingMethod: 'Rolling', region: 'Europe' }, staff)],
       ];
+      const lockOnly = new Set(writes.slice(9).map(([name]) => name));
       for (const [name, write] of writes) {
         await assert.rejects(write(), (err: any) => {
           const mapped = mapErrorToHttp(err);
           assert.equal(mapped.status, 409, `${name} on V${row.versionNo} (${row.status}) should be 409, got ${mapped.status}: ${err?.message}`);
+          if (lockOnly.has(name)) {
+            // These routes have other 409 rules too (costing lock, missing plan), so check it was the version lock.
+            assert.equal(err?.message, inquiryWriteLockedReason(before as any), `${name} must be refused by the version lock, not another rule`);
+          }
           return true;
         });
       }
@@ -245,6 +264,11 @@ describe('Inquiry versioning on PostgreSQL', { skip: !hasDb && 'DATABASE_URL not
       assert.equal(after!.lines[0].requestedLengthMeters?.toString(), before!.lines[0].requestedLengthMeters?.toString());
       assert.equal(after!.attachments.length, before!.attachments.length);
       assert.equal(await prisma.commercialInquiryLineAttachment.count({ where: { inquiryLineId: row.lines[0].id } }), 1);
+      assert.equal(await prisma.v2CuttingLengthPlan.count({ where: { inquiryLineId: row.lines[0].id } }), 0, 'no cutting plan');
+      assert.equal(await prisma.v2DrumPlan.count({ where: { inquiryLineId: row.lines[0].id } }), 0, 'no drum plan');
+      assert.equal(await prisma.costingCalculation.count({ where: { inquiryId: row.id } }), 0, 'no costing run');
+      assert.equal(await prisma.containerShipmentGroup.count({ where: { inquiryId: row.id } }), 0, 'no shipment group');
+      assert.equal(await prisma.containerStudy.count({ where: { inquiryId: row.id } }), 0, 'no container study');
     }
     const approvedFamily = await family(approvedSubmitted.inquiryGroupKey!);
     assert.equal(approvedFamily.length, 1, 'no write created a version');

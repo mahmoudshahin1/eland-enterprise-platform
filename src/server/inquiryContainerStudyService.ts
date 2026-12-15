@@ -1,3 +1,4 @@
+import { assertInquiryIdWritable } from './inquiryVersionGuard';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
@@ -382,6 +383,7 @@ export async function calculateInquiryContainerOptions(
   actor: RequestActor,
   input: { region?: 'Europe' | 'Africa' | null } = {}
 ) {
+  await assertInquiryIdWritable(inquiryId, actor, { domainError: true });
   const workspace = await getInquiryContainerStudyWorkspace(inquiryId, actor, input);
   if (!workspace.readiness.ok) {
     throw issue('VALIDATION_FAILED', workspace.readiness.issues[0]?.message || 'Container Study is not ready to calculate.', {
@@ -522,6 +524,7 @@ export async function selectInquiryContainerOption(
   actor: RequestActor,
   input: { typeCode: string; region?: 'Europe' | 'Africa' | null }
 ) {
+  await assertInquiryIdWritable(inquiryId, actor, { domainError: true });
   const workspace = await getInquiryContainerStudyWorkspace(inquiryId, actor, { region: input.region });
   const option = workspace.options.find((row) => row.typeCode === input.typeCode);
   if (!option) {
