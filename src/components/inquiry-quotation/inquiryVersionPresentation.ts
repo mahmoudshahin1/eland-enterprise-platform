@@ -28,6 +28,7 @@ export type InquiryVersionView = {
   copyBlockedReason: string | null;
   /** The customer route keeps its rule that a revision needs a reason. */
   copyNeedsReason: boolean;
+  /** True on any earlier version (superseded, or cancelled and since replaced): read-only history. */
   isSuperseded: boolean;
   currentVersion: { id: string; versionNo: number } | null;
   versionsNewestFirst: Array<InquiryVersionRow & { id: string }>;
@@ -58,7 +59,8 @@ export function buildInquiryVersionView<
     canCopyToNewVersion: state !== 'DRAFT' && state !== 'CANCELED',
     copyBlockedReason: 'reason' in decision ? decision.reason : null,
     copyNeedsReason: isCustomer,
-    isSuperseded: state === 'SUPERSEDED',
+    // An earlier version reads as history even when it was cancelled before it was replaced.
+    isSuperseded: state === 'SUPERSEDED' || inquiry.isCurrent === false,
     currentVersion: current && current.id !== inquiry.id ? { id: current.id, versionNo: inquiryVersionNo(current) } : null,
     versionsNewestFirst: sortInquiryVersionsNewestFirst(withSelf),
   };

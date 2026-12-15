@@ -1,12 +1,9 @@
 import React, { useMemo } from 'react';
 import { StatusBadge } from '../ui/Badge';
 import { VersionLabel } from '../ui/VersionLabel';
-import { sortInquiryVersionsNewestFirst } from '../../domain/inquiryVersioning';
-import {
-  formatInquiryStatus,
-  inquiryEstimatedValue,
-  type CommercialInquiryDto,
-} from '../../services/commercialInquiryApiService';
+import { inquiryVersionState, sortInquiryVersionsNewestFirst } from '../../domain/inquiryVersioning';
+import { formatInquiryStatus, type CommercialInquiryDto } from '../../services/commercialInquiryApiService';
+import { inquiryVersionValue, inquiryVersionValueLabel } from './inquiryVersionValue';
 
 /**
  * Item 7: the Versions tab. Every version newest first with its label, state, value and date;
@@ -38,8 +35,8 @@ export const InquiryVersionsPanel: React.FC<{
     const a = versions.find((v) => v.id === compareVersionA);
     const b = versions.find((v) => v.id === compareVersionB);
     if (!a || !b) return null;
-    const valueA = inquiryEstimatedValue(a);
-    const valueB = inquiryEstimatedValue(b);
+    const valueA = inquiryVersionValue(a);
+    const valueB = inquiryVersionValue(b);
     const diff = valueA != null && valueB != null ? valueB - valueA : null;
     return { a, b, valueA, valueB, diff };
   }, [versions, compareVersionA, compareVersionB]);
@@ -65,12 +62,7 @@ export const InquiryVersionsPanel: React.FC<{
               </div>
               <p className="text-slate-500 font-mono text-[11px] mt-0.5">{version.inquiryNumber}</p>
               <p className="text-slate-600 mt-1">
-                Est. Value:{' '}
-                <span className="font-bold">
-                  {inquiryEstimatedValue(version) != null
-                    ? `${inquiryEstimatedValue(version)?.toLocaleString()} ${version.currency}`
-                    : '—'}
-                </span>
+                Value: <span className="font-bold">{inquiryVersionValueLabel(version)}</span>
               </p>
             </div>
             <div className="flex items-center gap-3 sm:text-right text-slate-400 text-[11px]">
@@ -87,6 +79,7 @@ export const InquiryVersionsPanel: React.FC<{
                   >
                     Open
                   </button>
+                  {inquiryVersionState(version) !== 'CANCELED' && (
                   <button
                     type="button"
                     onClick={() => compareWithShownVersion(version.id)}
@@ -94,6 +87,7 @@ export const InquiryVersionsPanel: React.FC<{
                   >
                     Compare
                   </button>
+                  )}
                 </div>
               )}
             </div>

@@ -366,3 +366,5 @@ src/domain/inquiryVersioning.test.ts
 src/server/inquiryVersioning.db.test.ts
 src/components/customer/customerListMemory.test.ts
 src/components/inquiry-quotation/inquiryHeaderNav.test.ts
+src/components/inquiry-quotation/inquiryVersionPresentation.test.ts
+src/components/inquiry-quotation/inquiryVersionValue.test.ts

@@ -322,7 +322,11 @@ inquiriesRouter.get('/:id/versions', async (req, res) => {
   if (!actor) return;
   try {
     const versions = await listInquiryVersions(req.params.id, actor);
-    res.json({ versions: projectInquiryListForActor(versions, actor) });
+    // Item 5: each version carries the customer-safe commercial value (its own offer/quotation total),
+    // so the register's nested rows and the Versions tab can show a value to every role.
+    const { attachInquiryCommercialPricing } = await import('./commercialLinePricingAttach');
+    const priced = await Promise.all(versions.map((version) => attachInquiryCommercialPricing(version)));
+    res.json({ versions: projectInquiryListForActor(priced, actor) });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });

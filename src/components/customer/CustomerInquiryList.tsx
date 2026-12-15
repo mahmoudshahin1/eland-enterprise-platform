@@ -206,6 +206,9 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
         });
         setRows(result.inquiries);
         setTotal(result.total);
+        // A page remembered from an earlier visit may now be past the end: go to the last page.
+        const lastPage = Math.max(1, Math.ceil(result.total / pageSize));
+        if (page > lastPage) setPage(lastPage);
         setQuotations([]);
       }
     } catch (err) {
@@ -763,6 +766,7 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
                                 <InquiryVersionExpander
                                   expanded={expandedId === row.id}
                                   inquiryNumber={row.inquiryNumber}
+                                  hasEarlierVersions={Boolean(inquiry && inquiryHasEarlierVersions(inquiry))}
                                   onToggle={() => setExpandedId((id) => (id === row.id ? null : row.id))}
                                 />
                                 <button
@@ -842,7 +846,14 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
                               onChange={() => toggleSelected(row.id)}
                               className="rounded-none border-slate-300 text-brand-600 focus:ring-brand-500"
                             />
-                            <span className="font-mono font-bold text-sm text-brand-600">{row.quotationNumber}</span>
+                            <button
+                              type="button"
+                              className="font-mono font-bold text-sm text-brand-600 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
+                              title={`Open ${row.quotationNumber}`}
+                              onClick={() => openInquiry(row.inquiryId, 'quotation')}
+                            >
+                              {row.quotationNumber}
+                            </button>
                             <span className="rounded-none bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">{row.versionLabel}</span>
                           </div>
                           <Badge tone={row.statusTone}>{row.statusLabel}</Badge>
@@ -907,10 +918,27 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
                             />
                           </td>
                           <td className="px-3 py-3 font-mono font-semibold text-brand-700 whitespace-nowrap">
-                            {row.quotationNumber}
+                            {/* Item 3: the number is the primary link into that quotation's inquiry. */}
+                            <button
+                              type="button"
+                              className="font-mono font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
+                              title={`Open ${row.quotationNumber}`}
+                              onClick={() => openInquiry(row.inquiryId, 'quotation')}
+                            >
+                              {row.quotationNumber}
+                            </button>
                             <span className="ms-1.5 rounded-none bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">{row.versionLabel}</span>
                           </td>
-                          <td className="px-3 py-3 font-mono">{row.inquiryNumber}</td>
+                          <td className="px-3 py-3 font-mono">
+                            <button
+                              type="button"
+                              className="font-mono text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
+                              title={`Open ${row.inquiryNumber}`}
+                              onClick={() => openInquiry(row.inquiryId)}
+                            >
+                              {row.inquiryNumber}
+                            </button>
+                          </td>
                           <td className="px-3 py-3 text-slate-700">{row.projectName}</td>
                           <td className="px-3 py-3 whitespace-nowrap">{row.issuedDate}</td>
                           <td className="px-3 py-3 whitespace-nowrap">{row.validUntil}</td>

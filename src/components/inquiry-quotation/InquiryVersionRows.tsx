@@ -2,18 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { VersionLabel } from '../ui/VersionLabel';
 import { earlierInquiryVersions, inquiryVersionState, inquiryVersionStateLabel } from '../../domain/inquiryVersioning';
-import {
-  fetchCommercialInquiryVersions,
-  inquiryEstimatedValue,
-  type CommercialInquiryDto,
-} from '../../services/commercialInquiryApiService';
+import { fetchCommercialInquiryVersions, type CommercialInquiryDto } from '../../services/commercialInquiryApiService';
+import { inquiryVersionValueLabel } from './inquiryVersionValue';
 
-/** The value shown for one version: the customer-safe products total, else the line estimate. */
-export function inquiryVersionValueLabel(version: CommercialInquiryDto): string {
-  const value = version.commercialProductsTotal ?? inquiryEstimatedValue(version);
-  if (value == null || !Number.isFinite(Number(value))) return '—';
-  return `${Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${version.currency || ''}`.trim();
-}
+export { inquiryVersionValueLabel };
 
 function versionDateLabel(version: CommercialInquiryDto): string {
   const raw = version.updatedAt || version.createdAt || version.inquiryDate;
@@ -27,11 +19,21 @@ export const InquiryVersionExpander: React.FC<{
   expanded: boolean;
   inquiryNumber: string;
   onToggle: () => void;
-}> = ({ expanded, inquiryNumber, onToggle }) => (
+  /** False when the row has only one version: the expander then opens its details only. */
+  hasEarlierVersions?: boolean;
+}> = ({ expanded, inquiryNumber, onToggle, hasEarlierVersions = true }) => (
   <button
     type="button"
     aria-expanded={expanded}
-    aria-label={expanded ? `Hide earlier versions of ${inquiryNumber}` : `Show earlier versions of ${inquiryNumber}`}
+    aria-label={
+      hasEarlierVersions
+        ? expanded
+          ? `Hide earlier versions of ${inquiryNumber}`
+          : `Show earlier versions of ${inquiryNumber}`
+        : expanded
+          ? `Hide details of ${inquiryNumber}`
+          : `Show details of ${inquiryNumber}`
+    }
     onClick={(event) => {
       event.stopPropagation();
       onToggle();

@@ -35,6 +35,7 @@ export const InquiryHeaderNav: React.FC<{
 }> = ({ versions, shownId, allowedTabs, activeTab, showOwner, onOpenVersion, onCompareVersion, onOpenTab }) => {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const entries = inquiryVersionMenuEntries(versions, shownId);
   const links = inquiryHeaderNavLinks(allowedTabs);
 
@@ -44,7 +45,10 @@ export const InquiryHeaderNav: React.FC<{
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape') {
+        setOpen(false);
+        toggleRef.current?.focus();
+      }
     };
     document.addEventListener('mousedown', onPointer);
     document.addEventListener('keydown', onKey);
@@ -63,9 +67,11 @@ export const InquiryHeaderNav: React.FC<{
     <div className="flex flex-wrap items-center gap-2" data-testid="inquiry-header-nav">
       <div className="relative" ref={rootRef}>
         <button
+          ref={toggleRef}
           type="button"
-          aria-haspopup="true"
+          aria-haspopup="dialog"
           aria-expanded={open}
+          aria-controls="inquiry-version-menu"
           onClick={() => setOpen((value) => !value)}
           className={buttonClass}
         >
@@ -74,7 +80,12 @@ export const InquiryHeaderNav: React.FC<{
           <ChevronDown className="h-3.5 w-3.5" />
         </button>
         {open && (
-          <div className="absolute right-0 z-40 mt-1.5 w-[22rem] max-w-[90vw] border border-slate-200 bg-white py-1.5 text-xs shadow-xl">
+          <div
+            id="inquiry-version-menu"
+            role="dialog"
+            aria-label="Versions of this inquiry"
+            className="absolute right-0 z-40 mt-1.5 w-[22rem] max-w-[90vw] border border-slate-200 bg-white py-1.5 text-xs shadow-xl"
+          >
             <ul className="max-h-80 overflow-y-auto">
               {entries.map(({ version, shown, canOpen, canCompare }) => (
                 <li key={version.id} className="flex items-center justify-between gap-3 px-3 py-2 border-b border-slate-100 last:border-b-0">
@@ -134,7 +145,7 @@ export const InquiryHeaderNav: React.FC<{
         <button
           key={link.tab}
           type="button"
-          aria-pressed={activeTab === link.tab}
+          aria-current={activeTab === link.tab ? 'page' : undefined}
           onClick={() => goToTab(link.tab)}
           className={`${buttonClass} ${activeTab === link.tab ? 'border-brand-300 bg-brand-50 text-brand-800' : ''}`}
         >
