@@ -1,0 +1,170 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import React from 'react';
+import { readFileSync } from 'node:fs';
+import { execSync } from 'node:child_process';
+import { renderToString } from 'react-dom/server';
+import { Card } from './Card';
+import { StatusBadge } from './Badge';
+import { Table, TBody, Td, Th, THead, Tr } from './Table';
+import { Tabs } from './Tabs';
+import { DashboardStatCard, countUpTarget } from '../common/DashboardStatCard';
+
+const css = readFileSync('src/index.css', 'utf8');
+const read = (path: string) => readFileSync(path, 'utf8');
+
+function block(selector: string): string {
+  const start = css.indexOf(`${selector} {`);
+  assert.ok(start >= 0, `${selector} is defined`);
+  return css.slice(start, css.indexOf('}', start));
+}
+
+describe('item 9.3: one radius, one panel padding, one shadow', () => {
+  it('defines the three panel tokens once', () => {
+    for (const token of ['--panel-radius:', '--panel-padding:', '--panel-shadow:']) {
+      assert.equal(css.split(token).length - 1, 1, `${token} is defined exactly once`);
+    }
+  });
+
+  it('every shared card and panel surface reads the tokens, not literals', () => {
+    for (const selector of ['.eq-card', '.eq-panel', '.customer-portal .customer-home-card', '.customer-portal .epc-card']) {
+      const body = block(selector);
+      assert.match(body, /border-radius: var\(--panel-radius\)/, `${selector} radius`);
+      assert.match(body, /box-shadow: var\(--panel-shadow\)/, `${selector} shadow`);
+    }
+    assert.match(block('.eq-panel-pad'), /padding: var\(--panel-padding\)/);
+    const card = renderToString(<Card title="T">Body</Card>);
+    assert.match(card, /class="eq-panel eq-panel-in"/);
+    assert.match(card, /class="eq-panel-pad"/);
+    assert.ok(!/rounded-|shadow-|\bp-4\b/.test(read('src/components/ui/Card.tsx').split('export const Card')[1]));
+    assert.match(renderToString(<Table><tbody /></Table>), /class="eq-panel overflow-auto/);
+    assert.match(renderToString(<DashboardStatCard label="Open" value="—" />), /eq-panel eq-panel-in/);
+  });
+});
+
+describe('item 9.4: the motion layer, CSS only', () => {
+  it('keeps every motion under 200ms through one duration token', () => {
+    const match = css.match(/--motion-fast:\s*(\d+)ms/);
+    assert.ok(match);
+    assert.ok(Number(match![1]) < 200);
+    assert.match(css, /@keyframes eq-panel-in[\s\S]*translateY\(8px\)/);
+    assert.match(block('.eq-panel-in'), /animation: eq-panel-in var\(--motion-fast\)/);
+    assert.match(block('.eq-lift'), /transition: transform var\(--motion-fast\)/);
+    assert.match(block('.eq-tab-indicator'), /transition: transform var\(--motion-fast\)/);
+    assert.match(block('.eq-countup'), /animation: eq-count-up var\(--motion-fast\)/);
+  });
+
+  it('turns all four off under prefers-reduced-motion', () => {
+    const start = css.indexOf('@media (prefers-reduced-motion: reduce)');
+    assert.ok(start >= 0);
+    const reduced = css.slice(start);
+    for (const cls of ['.eq-panel-in', '.eq-countup', '.eq-lift', '.eq-tab-indicator']) {
+      assert.ok(reduced.includes(cls), `${cls} is in the reduced-motion block`);
+    }
+    assert.match(reduced, /animation: none !important/);
+    assert.match(reduced, /transition: none !important/);
+  });
+
+  it('adds no dependency to package.json', () => {
+    const base = JSON.parse(execSync('git show 0df7c50:package.json', { encoding: 'utf8' }));
+    const now = JSON.parse(read('package.json'));
+    assert.deepEqual(Object.keys(now.dependencies || {}).sort(), Object.keys(base.dependencies || {}).sort());
+    assert.deepEqual(Object.keys(now.devDependencies || {}).sort(), Object.keys(base.devDependencies || {}).sort());
+  });
+
+  it('counts a whole number up and keeps the number in the page as text', () => {
+    assert.equal(countUpTarget(12), 12);
+    assert.equal(countUpTarget('1,200'), null);
+    assert.equal(countUpTarget(2.5), null);
+    const html = renderToString(<DashboardStatCard label="Open" value={12} />);
+    assert.match(html, /class="eq-countup"/);
+    assert.match(html, /--eq-count-to:12/);
+    assert.match(html, /<span class="sr-only">12<\/span>/);
+    assert.match(renderToString(<DashboardStatCard label="Value" value="1,200 EGP" />), /1,200 EGP/);
+  });
+
+  it('a clickable card lifts on hover and a plain one does not', () => {
+    assert.match(renderToString(<Card onClick={() => undefined}>x</Card>), /eq-lift/);
+    assert.ok(!/eq-lift/.test(renderToString(<Card>x</Card>)));
+  });
+
+  it('the tab bar draws the active underline before it is measured', () => {
+    const html = renderToString(
+      <Tabs items={[{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }]} activeId="b" onChange={() => undefined} />
+    );
+    assert.match(html, /aria-selected="true"[^>]*class="[^"]*border-accent-500/);
+    assert.ok(read('src/components/inquiry-quotation/CommercialInquiryDetail.tsx').includes('<Tabs'));
+  });
+});
+
+describe('item 9.2: stage colour on the card, the dot and the chart', () => {
+  it('defines the five stage tints once, from the existing palette', () => {
+    const pairs: Array<[string, string, string]> = [
+      ['cables', 'slate-100', 'slate-700'],
+      ['drums', 'info-50', 'info-700'],
+      ['calculate', 'warning-50', 'warning-700'],
+      ['offer', 'brand-50', 'brand-500'],
+      ['submit', 'success-50', 'success-500'],
+    ];
+    for (const [stage, bg, fg] of pairs) {
+      assert.match(css, new RegExp(`--stage-${stage}-bg: var\\(--color-${bg}\\);`));
+      assert.match(css, new RegExp(`--stage-${stage}-fg: var\\(--color-${fg}\\);`));
+    }
+    assert.ok(!/--stage-[a-z]+-(bg|fg): var\(--color-accent/.test(css), 'orange is not a stage tint');
+  });
+
+  it('the card band and the status dot carry the same stage attribute', () => {
+    assert.match(renderToString(<Card stage="drums">x</Card>), /eq-stage-band" data-stage="drums"/);
+    const badge = renderToString(<StatusBadge status="DRAFT" label="Draft" stage="drums" />);
+    assert.match(badge, /class="eq-stage-dot " data-stage="drums"/);
+    assert.ok(!/eq-stage-dot/.test(renderToString(<StatusBadge status="DRAFT" />)));
+  });
+
+  it('the dashboard chart series come from the same stage rule and tokens', () => {
+    const dash = read('src/components/internal/InternalDashboard.tsx');
+    assert.match(dash, /inquiryByStage/);
+    assert.match(dash, /inquiryStageColorVar\(row\.stage\)/);
+    assert.match(read('src/server/dashboardKpiService.ts'), /countInquiriesByStage/);
+    assert.match(read('src/server/commercialRoutes.ts'), /stage: inquiryStage\(inquiry\)/);
+  });
+});
+
+describe('item 9.5: calmer tables', () => {
+  it('defines one calm table: 36px rows, 11px uppercase labels, tabular right-aligned figures', () => {
+    const th = block('.eq-table th');
+    assert.match(th, /height: 36px/);
+    assert.match(th, /font-size: 11px/);
+    assert.match(th, /text-transform: uppercase/);
+    assert.match(th, /letter-spacing: 0\.06em/);
+    assert.match(block('.eq-table td'), /height: 36px/);
+    assert.match(css, /\.eq-table \.eq-num \{ text-align: right; font-variant-numeric: tabular-nums; \}/);
+  });
+
+  it('the shared primitives render the calm table and figure cells', () => {
+    const html = renderToString(
+      <Table>
+        <THead><Tr><Th>Name</Th><Th numeric>Value</Th></Tr></THead>
+        <TBody><Tr><Td>A</Td><Td numeric>1,000</Td></Tr></TBody>
+      </Table>
+    );
+    assert.match(html, /<table class="eq-table min-w-full"/);
+    assert.match(html, /<th scope="col" class="eq-num">Value<\/th>/);
+    assert.match(html, /<td class="eq-num text-slate-800">1,000<\/td>/);
+  });
+
+  it('the three registers use it without styling a table of their own', () => {
+    const files = [
+      'src/components/inquiry-quotation/CommercialInquiryList.tsx',
+      'src/components/v2/customer/V2CustomerQuotationsPage.tsx',
+      'src/components/technical-office/TechnicalOfficeDispatchQueueS2.tsx',
+    ];
+    for (const file of files) {
+      const src = read(file);
+      assert.ok(src.includes('className="eq-table"') || /<Table[\s>]/.test(src), `${file} uses the shared table`);
+      assert.ok(!/<th [^>]*className="[^"]*\bp[xy]-\d/.test(src), `${file} has no own header padding`);
+      assert.ok(!/<thead className=/.test(src), `${file} has no own header styling`);
+    }
+    assert.match(read(files[0]), /stage=\{inquiryRowStage\(row\)\}/);
+    assert.match(read(files[1]), /<Td numeric>/);
+  });
+});

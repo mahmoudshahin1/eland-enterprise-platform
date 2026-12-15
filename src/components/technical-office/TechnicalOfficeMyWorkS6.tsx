@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { ErrorState } from '../ui/ErrorState';
 import { useNavigate } from 'react-router-dom';
 import { Clock, Eye, RefreshCw, Wrench } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -42,7 +43,7 @@ export const TechnicalOfficeMyWorkS6: React.FC<{
 
   return (
     <div className="space-y-5">
-      {error && <div role="alert" className="border border-red-300 bg-red-50 px-4 py-2.5 text-[13px] text-red-700">{error}</div>}
+      {error && <ErrorState title="Your assigned work could not be loaded" message={error} next="Reload the page to try again." />}
 
       <section className="eq-card p-0">
         <header className="border-b border-[#ccdcec] px-4 py-3 flex items-center justify-between">
@@ -88,9 +89,10 @@ export const TechnicalOfficeMyWorkS6: React.FC<{
                     <Wrench className="h-3.5 w-3.5" aria-hidden /> Design Workbench
                   </button>
                 )}
+                {/* Item 10.2: one primary action per screen; opening a request is a row action. */}
                 <button
                   type="button"
-                  className="eq-btn"
+                  className="eq-btn2"
                   onClick={() => navigate(`/internal/technical-office/requests/${encodeURIComponent(item.id)}`)}
                 >
                   Open Request

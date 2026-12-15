@@ -19,6 +19,30 @@
   --brand-line-strong: #99b9da;
   --brand-muted: #3373b5;
   --brand-tint: #eef4fa;
+
+  /* Item 9.3: one corner radius, one panel padding and one shadow for every card and panel.
+     Card, Table, StatCard, DashboardStatCard, .eq-card, .customer-home-card and .epc-card read
+     these; change them here and every panel follows. */
+  --panel-radius: 0px;
+  --panel-padding: 1rem;
+  --panel-shadow: none;
+
+  /* Item 9.4: the motion layer. Every motion stays under 200ms. */
+  --motion-fast: 160ms;
+  --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Item 9.2: the five inquiry stage tints, defined once from the existing palette.
+     Approved keeps its orange pill and is not a stage tint. */
+  --stage-cables-bg: var(--color-slate-100);
+  --stage-cables-fg: var(--color-slate-700);
+  --stage-drums-bg: var(--color-info-50);
+  --stage-drums-fg: var(--color-info-700);
+  --stage-calculate-bg: var(--color-warning-50);
+  --stage-calculate-fg: var(--color-warning-700);
+  --stage-offer-bg: var(--color-brand-50);
+  --stage-offer-fg: var(--color-brand-500);
+  --stage-submit-bg: var(--color-success-50);
+  --stage-submit-fg: var(--color-success-500);
 }
 
 @theme {
@@ -200,15 +224,15 @@ body {
 .customer-portal .customer-home-card {
   background: #ffffff;
   border: 1px solid var(--brand-line);
-  border-radius: 0;
-  box-shadow: none;
+  border-radius: var(--panel-radius);
+  box-shadow: var(--panel-shadow);
 }
 
 .customer-portal .epc-card {
   background: #ffffff;
   border: 1px solid var(--brand-line);
-  border-radius: 0;
-  box-shadow: none;
+  border-radius: var(--panel-radius);
+  box-shadow: var(--panel-shadow);
 }
 
 .customer-portal .epc-link {
@@ -280,7 +304,17 @@ body {
   .eq-card {
     background: #ffffff;
     border: 1px solid #ccdcec;
+    border-radius: var(--panel-radius);
+    box-shadow: var(--panel-shadow);
   }
+  /* Item 9.3: the shared panel surface and its padding. */
+  .eq-panel {
+    background: #ffffff;
+    border: 1px solid #ccdcec;
+    border-radius: var(--panel-radius);
+    box-shadow: var(--panel-shadow);
+  }
+  .eq-panel-pad { padding: var(--panel-padding); }
   .eq-muted {
     color: #3373b5;
     font-size: 12px;
@@ -338,18 +372,31 @@ body {
     font-weight: 600;
     white-space: nowrap;
   }
+  /* Item 9.5: the one calm table. 36px rows, 11px uppercase labels with letter spacing,
+     figures right-aligned and tabular (td.eq-num / th.eq-num). The ui Table primitives use it too. */
   .eq-table { width: 100%; border-collapse: collapse; font-size: 13px; }
   .eq-table th {
     background: #eef4fa;
     color: #003d7c;
     text-align: left;
-    padding: 9px 10px;
+    height: 36px;
+    padding: 0 12px;
     font-weight: 600;
-    font-size: 12px;
-    letter-spacing: 0.03em;
+    font-size: 11px;
+    line-height: 1.2;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
     white-space: nowrap;
+    border-bottom: 1px solid #ccdcec;
   }
-  .eq-table td { padding: 9px 10px; border-top: 1px solid #ccdcec; vertical-align: top; }
+  .eq-table td {
+    height: 36px;
+    padding: 6px 12px;
+    border-top: 1px solid #ccdcec;
+    vertical-align: middle;
+  }
+  .eq-table tbody tr:first-child td { border-top: 0; }
+  .eq-table .eq-num { text-align: right; font-variant-numeric: tabular-nums; }
   .eq-input {
     font-size: 14px;
     border: 1px solid #99b9da;
@@ -372,5 +419,84 @@ body {
     color: #0050a2;
     font-weight: 700;
     border-bottom-color: #f05335;
+  }
+}
+
+/* ── Item 9.2: stage colour on the card band and the status dot ───────────── */
+@layer components {
+  [data-stage="cables"] { --stage-bg: var(--stage-cables-bg); --stage-fg: var(--stage-cables-fg); }
+  [data-stage="drums"] { --stage-bg: var(--stage-drums-bg); --stage-fg: var(--stage-drums-fg); }
+  [data-stage="calculate"] { --stage-bg: var(--stage-calculate-bg); --stage-fg: var(--stage-calculate-fg); }
+  [data-stage="offer"] { --stage-bg: var(--stage-offer-bg); --stage-fg: var(--stage-offer-fg); }
+  [data-stage="submit"] { --stage-bg: var(--stage-submit-bg); --stage-fg: var(--stage-submit-fg); }
+  .eq-stage-band[data-stage] { border-top: 4px solid var(--stage-fg); }
+  .eq-stage-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 9999px;
+    background: var(--stage-fg, #99b9da);
+    box-shadow: 0 0 0 2px var(--stage-bg, #eef4fa);
+    flex-shrink: 0;
+  }
+}
+
+/* ── Item 9.4: the motion layer, CSS only, every motion under 200ms ───────── */
+@property --eq-count {
+  syntax: "<integer>";
+  initial-value: 0;
+  inherits: false;
+}
+
+@keyframes eq-panel-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes eq-count-up {
+  from { --eq-count: 0; }
+}
+
+@layer components {
+  /* Panel mount: fade with an 8px rise. */
+  .eq-panel-in { animation: eq-panel-in var(--motion-fast) var(--motion-ease) both; }
+  /* Cards: a hover lift. */
+  .eq-lift {
+    transition: transform var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease);
+  }
+  .eq-lift:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-raised), 0 4px 12px rgba(0, 47, 96, 0.08);
+  }
+  /* Tabs: the underline slides between tabs (position set by the Tabs component). */
+  .eq-tab-indicator {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    height: 3px;
+    background: var(--color-accent-500);
+    transition: transform var(--motion-fast) var(--motion-ease), width var(--motion-fast) var(--motion-ease);
+    pointer-events: none;
+  }
+  /* KPI numbers: count up once on mount. The final value shows without the animation. */
+  .eq-countup {
+    --eq-count: var(--eq-count-to);
+    counter-reset: eq-count var(--eq-count);
+    animation: eq-count-up var(--motion-fast) ease-out;
+  }
+  .eq-countup::after { content: counter(eq-count); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eq-panel-in,
+  .eq-countup {
+    animation: none !important;
+  }
+  .eq-lift,
+  .eq-tab-indicator {
+    transition: none !important;
+  }
+  .eq-lift:hover {
+    transform: none !important;
   }
 }

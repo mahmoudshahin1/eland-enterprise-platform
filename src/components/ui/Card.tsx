@@ -1,8 +1,11 @@
 import React from 'react';
+import type { InquiryStage } from '../../domain/inquiryStage';
 
 /**
- * Design-system Card — white surface, subtle navy-tinted shadow, rounded-xl,
- * matching the UI Kit cards. Optional header (title/subtitle/action) and footer.
+ * Design-system Card. Its corner radius, padding and shadow come from the panel tokens in
+ * src/index.css (--panel-radius, --panel-padding, --panel-shadow), so every card follows them
+ * (item 9.3). It fades in with an 8px rise on mount, a clickable card lifts on hover (item 9.4),
+ * and a card for an inquiry can carry its stage tint as a top band (item 9.2).
  */
 export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   title?: React.ReactNode;
@@ -11,6 +14,10 @@ export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   footer?: React.ReactNode;
   /** Remove inner body padding (e.g. when embedding a full-bleed table). */
   flushBody?: boolean;
+  /** The inquiry stage whose tint runs along the top edge (item 9.2). */
+  stage?: InquiryStage | null;
+  /** Lift on hover. Defaults to true when the card itself is clickable. */
+  interactive?: boolean;
 }
 
 export const Card: React.FC<CardProps> = ({
@@ -19,15 +26,18 @@ export const Card: React.FC<CardProps> = ({
   action,
   footer,
   flushBody = false,
+  stage,
+  interactive,
   className = '',
   children,
   ...props
 }) => {
+  const lift = interactive ?? Boolean(props.onClick);
+  const classes = ['eq-panel', 'eq-panel-in', lift ? 'eq-lift' : '', stage ? 'eq-stage-band' : '', className]
+    .filter(Boolean)
+    .join(' ');
   return (
-    <div
-      className={`bg-white border border-slate-200 rounded-none ${className}`}
-      {...props}
-    >
+    <div className={classes} data-stage={stage || undefined} {...props}>
       {(title || action) && (
         <div className="px-4 py-3 border-b border-slate-100 flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -37,7 +47,7 @@ export const Card: React.FC<CardProps> = ({
           {action && <div className="shrink-0">{action}</div>}
         </div>
       )}
-      <div className={flushBody ? '' : 'p-4'}>{children}</div>
+      <div className={flushBody ? '' : 'eq-panel-pad'}>{children}</div>
       {footer && <div className="px-4 py-3 border-t border-slate-100">{footer}</div>}
     </div>
   );

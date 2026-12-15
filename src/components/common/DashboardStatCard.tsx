@@ -15,6 +15,30 @@ export interface DashboardStatCardProps {
   size?: 'default' | 'compact';
 }
 
+/**
+ * Item 9.4: a whole, non-negative number counts up once on mount (CSS only, under 200ms, off under
+ * reduced motion). The number stays in the page as text for screen readers and tests; the animated
+ * copy is decorative. Anything else (text, formatted figures, a dash) renders as it is.
+ */
+export function countUpTarget(value: React.ReactNode): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
+}
+
+const StatValue: React.FC<{ value: React.ReactNode }> = ({ value }) => {
+  const target = countUpTarget(value);
+  if (target == null) return <>{value ?? '\u2014'}</>;
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        className="eq-countup"
+        style={{ ['--eq-count-to' as string]: target } as React.CSSProperties}
+      />
+      <span className="sr-only">{target}</span>
+    </>
+  );
+};
+
 export const DashboardStatCard: React.FC<DashboardStatCardProps> = ({
   icon: Icon,
   label,
@@ -30,7 +54,7 @@ export const DashboardStatCard: React.FC<DashboardStatCardProps> = ({
 
   return (
     <div
-      className={`bg-white border border-t-4 border-t-[#0050a2] flex flex-col h-full w-full min-w-0 ${
+      className={`eq-panel eq-panel-in border-t-4 border-t-[#0050a2] flex flex-col h-full w-full min-w-0 ${
         compact ? 'px-3 py-2 min-h-[120px]' : 'px-4 py-3 min-h-[112px]'
       } ${selected ? 'border-[#0050a2] bg-[#eef4fa]' : 'border-[#ccdcec]'} ${className}`}
     >
@@ -56,13 +80,13 @@ export const DashboardStatCard: React.FC<DashboardStatCardProps> = ({
           onClick={onViewAll}
           className={`${compact ? 'text-[20px] mt-1' : 'text-[30px] mt-1'} leading-tight font-normal text-black text-left break-words tabular-nums hover:text-[#0050a2]`}
         >
-          {value ?? '—'}
+          <StatValue value={value} />
         </button>
       ) : (
         <p
           className={`${compact ? 'text-[20px] mt-1' : 'text-[30px] mt-1'} leading-tight font-normal text-black break-words tabular-nums`}
         >
-          {value ?? '—'}
+          <StatValue value={value} />
         </p>
       )}
       {subtitle ? (

@@ -9,11 +9,9 @@ import {
   FileText,
   ShoppingCart,
   Filter,
-  LayoutGrid,
   Loader2,
   Search,
   SlidersHorizontal,
-  Table2,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -49,6 +47,7 @@ import { Button, Drawer, Input, Modal, Select } from '../ui';
 import { CableCrossSectionIcon } from '../ui/icons';
 import { TdsViewerModal } from '../tds/TdsViewer';
 import type { V2CableSearchHit } from '../../domain/v2AdvancedCableSearch';
+import { QueueViewToggle, useQueueView } from '../technical-office/QueueViewToggle';
 
 const EMPTY_FILTERS = {
   voltageClass: '',
@@ -90,7 +89,9 @@ export function CustomerProductsPage() {
   const [page, setPage] = useState(Number(searchParams.get('page') || 1) || 1);
   const [pageSize, setPageSize] = useState(Number(searchParams.get('pageSize') || 50) || 50);
   const [sortBy, setSortBy] = useState(searchParams.get('sortBy') || 'material');
-  const [view, setView] = useState<'table' | 'card'>(searchParams.get('view') === 'card' ? 'card' : 'table');
+  // Item 11: the shared toggle opens on the table on every visit; the card choice is not stored.
+  const [queueView, setQueueView] = useQueueView();
+  const view: 'table' | 'card' = queueView === 'cards' ? 'card' : 'table';
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
@@ -640,28 +641,7 @@ export function CustomerProductsPage() {
 
         <section className="customer-home-card min-w-0 overflow-hidden">
           <div className="px-4 pt-3 pb-2 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100">
-            <div className="flex items-center gap-1 rounded-none bg-slate-50 p-0.5">
-              <button
-                type="button"
-                onClick={() => setView('table')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none text-[12px] font-semibold ${
-                  view === 'table' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500'
-                }`}
-              >
-                <Table2 className="h-3.5 w-3.5" />
-                Table View
-              </button>
-              <button
-                type="button"
-                onClick={() => setView('card')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none text-[12px] font-semibold ${
-                  view === 'card' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500'
-                }`}
-              >
-                <LayoutGrid className="h-3.5 w-3.5" />
-                Card View
-              </button>
-            </div>
+            <QueueViewToggle value={queueView} onChange={setQueueView} label="Products view" />
             <div className="flex flex-wrap items-center gap-2">
               <Button className="lg:hidden" variant="secondary" size="sm" leadingIcon={Filter} onClick={() => setFilterDrawerOpen(true)}>
                 Filters

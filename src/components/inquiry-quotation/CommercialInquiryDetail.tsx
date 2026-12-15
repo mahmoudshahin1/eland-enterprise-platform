@@ -6,6 +6,7 @@ import { InquiryVersionsPanel } from './InquiryVersionsPanel';
 import { InquiryTabVersionStrip } from './InquiryTabVersionStrip';
 import { QuotationVersionLabel, VersionLabel } from '../ui/VersionLabel';
 import { MessageNotice } from '../ui/NoticeDialog';
+import { Tabs } from '../ui/Tabs';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -2268,7 +2269,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         />
       )}
       {!isCustomer && v2Quotation && (
-        <div className="flex flex-wrap items-center gap-2 border border-[#ccdcec] bg-white px-4 py-2.5" data-testid="internal-offer-documents">
+        <div className="eq-panel flex flex-wrap items-center gap-2 px-4 py-2.5" data-testid="internal-offer-documents">
           <span className="text-[12px] font-bold uppercase tracking-[0.1em] text-[#003d7c]">
             Offer {v2Quotation.quotationNumber} · {offerStatusLabel(v2Quotation)}
           </span>
@@ -2382,7 +2383,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
 
       {/* Top Workspace Header Bar */}
       {!isCustomer && (
-      <div className="bg-white border border-slate-200 rounded-none p-4 sm:p-5 shadow-sm space-y-3">
+      <div className="eq-panel eq-panel-pad eq-panel-in space-y-3">
         <button
           onClick={onBack}
           className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline transition-colors"
@@ -2787,56 +2788,47 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         );
       })()}
 
-      <div id="inquiry-workspace" className="bg-white border border-slate-200 rounded-none overflow-hidden">
-        <div className="flex items-center gap-1 px-4 border-b border-slate-200 overflow-x-auto no-scrollbar scroll-smooth">
-          {(isCustomer ? customerInquiryPresentationTabs(tabsListResolved).filter((t) => !t.overflow) : tabsListResolved).map((t) => {
-            const active = isCustomer
-              ? presentationTabFromWorkspace(tab) === t.id
-              : tab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => {
-                  const nextTab = isCustomer
-                    ? workspaceTabForPresentation(t.id as Parameters<typeof workspaceTabForPresentation>[0])
-                    : (t.id as typeof tab);
-                  setTab(nextTab);
-                }}
-                className={`inline-flex items-center gap-2 px-3.5 py-3 text-[13px] font-semibold border-b-2 whitespace-nowrap transition-colors ${
-                  isCustomer
-                    ? active
-                      ? 'border-accent-500 text-brand-500 font-bold bg-transparent'
-                      : 'border-transparent text-slate-500 hover:text-slate-800'
-                    : active
-                      ? 'border-blue-600 text-blue-600 bg-blue-50/20'
-                      : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-50'
-                }`}
-              >
-                <span>{t.label}</span>
-                {!isCustomer && t.count !== undefined && (
-                  <span
-                    className={`px-1.5 py-0.5 text-[10px] font-bold ${
-                      active ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
+      <div id="inquiry-workspace" className="eq-panel eq-panel-in overflow-hidden">
+        {/* Item 9.4 / 10.7: the shared Tabs bar (sliding underline), the same for customer and staff. */}
+        <Tabs
+          className="px-4 scroll-smooth"
+          label="Inquiry sections"
+          activeId={isCustomer ? presentationTabFromWorkspace(tab) : tab}
+          onChange={(id) => {
+            const nextTab = isCustomer
+              ? workspaceTabForPresentation(id as Parameters<typeof workspaceTabForPresentation>[0])
+              : (id as typeof tab);
+            setTab(nextTab);
+          }}
+          items={(isCustomer
+            ? customerInquiryPresentationTabs(tabsListResolved).filter((t) => !t.overflow)
+            : tabsListResolved
+          ).map((t) => ({
+            id: t.id,
+            label:
+              t.count !== undefined ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <span>{t.label}</span>
+                  <span className="px-1.5 py-0.5 text-[10px] font-bold bg-slate-100 text-slate-600 tabular-nums">
                     {t.count}
                   </span>
-                )}
-                {isCustomer && t.count !== undefined && <span>({t.count})</span>}
+                </span>
+              ) : (
+                t.label
+              ),
+          }))}
+          trailing={
+            isCustomer ? (
+              <button
+                type="button"
+                onClick={() => setHeaderExpandSignal((n) => n + 1)}
+                className="text-[12px] font-semibold text-brand-600 hover:text-brand-700 hover:underline py-3"
+              >
+                Expand All
               </button>
-            );
-          })}
-          {isCustomer && (
-            <button
-              type="button"
-              onClick={() => setHeaderExpandSignal((n) => n + 1)}
-              className="ms-auto shrink-0 text-[12px] font-semibold text-brand-600 hover:text-brand-700 hover:underline py-3"
-            >
-              Expand All
-            </button>
-          )}
-        </div>
+            ) : undefined
+          }
+        />
 
         {/* Item 4: every tab, document and offer states which version it belongs to. */}
         <InquiryTabVersionStrip inquiry={inquiry} tab={tab} readOnlyEarlier={Boolean(versionView?.isSuperseded)} />
@@ -2845,21 +2837,21 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         {tab === 'overview' && (
           <div className="p-4 sm:p-5 space-y-4 text-xs">
             <div data-tour="inquiry-header-cards" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="p-4 rounded-none border border-slate-200 bg-white">
+              <div className="eq-panel eq-panel-pad">
                 <p className="text-slate-500 text-[11px] font-semibold uppercase tracking-wider">Inquiry Status</p>
                 <div className="mt-1.5">
                   <StatusBadge status={inquiry.status} label={formatInquiryStatus(inquiry.status, inquiry.commercialMetadata)} />
                 </div>
                 <p className="text-slate-400 text-[11px] mt-2 font-mono">Version V{inquiry.versionNo || 1}</p>
               </div>
-              <div className="p-4 rounded-none border border-slate-200 bg-white">
+              <div className="eq-panel eq-panel-pad">
                 <p className="text-slate-500 text-[11px] font-semibold uppercase tracking-wider">Commercial Terms</p>
                 <p className="font-bold text-sm text-slate-900 mt-1">{inquiry.incoterms || '—'}</p>
                 <p className="text-slate-500 text-[11px] truncate mt-0.5">
                   {inquiry.commercialMetadata?.deliveryDestination ? String(inquiry.commercialMetadata.deliveryDestination) : 'Destination not set'}
                 </p>
               </div>
-              <div data-tour="inquiry-metal-prices" className="p-4 rounded-none border border-slate-200 bg-white">
+              <div data-tour="inquiry-metal-prices" className="eq-panel eq-panel-pad">
                 <p className="text-slate-500 text-[11px] font-semibold uppercase tracking-wider">Metal Pricing Baseline</p>
                 <p className="font-bold text-sm text-slate-900 mt-1">
                   Cu: ${inquiry.commercialMetadata?.copperPriceRate ? Number(inquiry.commercialMetadata.copperPriceRate).toLocaleString() : '—'} / MT
@@ -2868,7 +2860,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   Al: ${inquiry.commercialMetadata?.aluminiumPriceRate ? Number(inquiry.commercialMetadata.aluminiumPriceRate).toLocaleString() : '—'} / MT
                 </p>
               </div>
-              <div className="p-4 rounded-none border border-slate-200 bg-white">
+              <div className="eq-panel eq-panel-pad">
                 <p className="text-slate-500 text-[11px] font-semibold uppercase tracking-wider">Requirements Summary</p>
                 <p className="font-bold text-sm text-brand-800 mt-1">
                   {inquiry.lines?.length || 0} line(s) · {summary?.totalLength.toLocaleString() || 0} m
@@ -3755,23 +3747,23 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 {costingBreakdown && (
                   <div className="space-y-3">
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                      <div className="p-3 rounded-none border border-slate-200 bg-white">
+                      <div className="eq-panel p-3">
                         <p className="text-slate-400 text-[11px]">Status</p>
                         <p className="font-bold text-base text-slate-800">{costingBreakdown.status}</p>
                       </div>
-                      <div className="p-3 rounded-none border border-slate-200 bg-white">
+                      <div className="eq-panel p-3">
                         <p className="text-slate-400 text-[11px]">Material Cost</p>
                         <p className="font-bold text-base text-brand-800">
                           {costingBreakdown.totals?.materialCost || '—'}
                         </p>
                       </div>
-                      <div className="p-3 rounded-none border border-slate-200 bg-white">
+                      <div className="eq-panel p-3">
                         <p className="text-slate-400 text-[11px]">Scrap Adjustment</p>
                         <p className="font-bold text-base text-slate-800">
                           {costingBreakdown.totals?.scrapAdjustmentCost || '0'}
                         </p>
                       </div>
-                      <div className="p-3 rounded-none border border-slate-200 bg-white">
+                      <div className="eq-panel p-3">
                         <p className="text-slate-400 text-[11px]">Manufacturing Total</p>
                         <p className="font-bold text-base text-brand-800">
                           {costingBreakdown.totals?.manufacturingTotal || costingBreakdown.totals?.materialCost || '—'}
@@ -3845,7 +3837,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   const range = computeCableOrderLengthRange(totalLineM, tol);
 
                   return (
-                    <div key={line.id} className="rounded-none border border-slate-200 p-4 bg-white space-y-3 shadow-2xs">
+                    <div key={line.id} className="eq-panel eq-panel-pad space-y-3">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
                         <div>
                           <div className="flex items-center gap-2">

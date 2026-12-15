@@ -368,3 +368,9 @@ src/components/customer/customerListMemory.test.ts
 src/components/inquiry-quotation/inquiryHeaderNav.test.ts
 src/components/inquiry-quotation/inquiryVersionPresentation.test.ts
 src/components/inquiry-quotation/inquiryVersionValue.test.ts
+src/components/technical-office/QueueViewToggle.test.tsx
+src/domain/inquiryStage.test.ts
+src/components/inquiry-quotation/inquiryCardLead.test.ts
+src/components/ui/designLayer.test.tsx
+src/components/technical-office/screenRules.test.tsx
+src/server/inquiryListPricing.db.test.ts

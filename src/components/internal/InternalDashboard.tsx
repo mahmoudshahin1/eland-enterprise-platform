@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { INQUIRY_STAGE_LABELS, inquiryStageColorVar, type InquiryStage } from '../../domain/inquiryStage';
 import { useNavigate } from 'react-router-dom';
 import { InternalPortalTab } from '../../types';
 import { fetchMyWorkflowTasks, type MyWorkflowTask } from '../../services/workflowApiService';
@@ -51,6 +52,7 @@ export const InternalDashboard: React.FC<InternalDashboardProps> = ({ onNavigate
     technicalOfficeRequests: number;
     pendingApprovals: number;
     inquiryByStatus: Array<{ status: string; count: number }>;
+    inquiryByStage?: Array<{ stage: InquiryStage; count: number }>;
   } | null>(null);
 
   const [tasks, setTasks] = useState<MyWorkflowTask[]>([]);
@@ -66,13 +68,17 @@ export const InternalDashboard: React.FC<InternalDashboardProps> = ({ onNavigate
     void fetchMyWorkflowTasks(jwtToken).then(setTasks).catch(() => setTasks([]));
   }, [jwtToken]);
 
-  const salesOrdersByStatus = (kpis?.inquiryByStatus || []).map((row, i) => ({
-    name: row.status,
-    value: row.count,
-    color: ['#1d4fa1', '#f59e0b', '#10b981', '#64748b', '#f04e30'][i % 5],
-  }));
+  // Item 9.2: the chart series are the five inquiry stages, in the same stage tints as the cards and
+  // the status dots (one rule: src/domain/inquiryStage.ts). Cancelled inquiries have left the journey.
+  const salesOrdersByStatus = (kpis?.inquiryByStage || [])
+    .filter((row) => row.count > 0)
+    .map((row) => ({
+      name: INQUIRY_STAGE_LABELS[row.stage],
+      value: row.count,
+      color: inquiryStageColorVar(row.stage),
+    }));
 
-  const inquiryTotal = (kpis?.inquiryByStatus || []).reduce((sum, row) => sum + row.count, 0);
+  const inquiryTotal = (kpis?.inquiryByStage || []).reduce((sum, row) => sum + row.count, 0);
 
   return (
     <div className="space-y-6">
@@ -196,7 +202,7 @@ export const InternalDashboard: React.FC<InternalDashboardProps> = ({ onNavigate
             title={
               <span className="flex items-center gap-2 uppercase tracking-wider text-xs">
                 <PieChartIcon className="h-4 w-4 text-brand-600" />
-                Inquiries by Status
+                Inquiries by Stage
               </span>
             }
             className="h-full flex flex-col justify-between"
@@ -233,14 +239,14 @@ export const InternalDashboard: React.FC<InternalDashboardProps> = ({ onNavigate
                   {inquiryTotal || '—'}
                 </span>
                 <span className="text-[10px] text-slate-500 uppercase font-semibold tracking-wider">
-                  Current inquiries
+                  Active inquiries
                 </span>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2 text-xs pt-3 border-t border-slate-100">
               {salesOrdersByStatus.map((s) => (
                 <div key={s.name} className="flex items-center gap-2 bg-slate-50/60 p-1.5 rounded-none border border-slate-100">
-                  <span className="w-2.5 h-2.5 rounded-none shrink-0" style={{ backgroundColor: s.color }} />
+                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: s.color }} />
                   <span className="text-slate-600 font-medium truncate text-[11px]">{s.name}:</span>
                   <span className="font-bold text-slate-900 ms-auto text-[11px] font-mono">{s.value}</span>
                 </div>

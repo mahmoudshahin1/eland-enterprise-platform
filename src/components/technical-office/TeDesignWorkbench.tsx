@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ErrorState } from '../ui/ErrorState';
+import { Tabs } from '../ui/Tabs';
 import { useAuth } from '../../context/AuthContext';
 import {
   createCustomCableApi,
@@ -103,26 +105,16 @@ export function TeDesignWorkbench({ requestId, onPick, onOpenRelease }: { reques
           <p className="text-[14px]">{r ? `${r.customerName || 'Customer'} · ${r.inquiryNumber ? `${r.inquiryNumber} line ${r.lineNumber ?? ''}` : 'direct request'} · ${r.requestNumber}` : 'Pick a ticket in technical design or browse uploaded cables.'}</p>
         </div>
         <div className="flex flex-wrap items-end gap-3">
-          <div className="flex gap-1" role="tablist" aria-label="Design workbench mode">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'ticket'}
-              className={viewMode === 'ticket' ? 'eq-btn' : 'eq-btn2'}
-              onClick={() => setViewMode('ticket')}
-            >
-              Ticket Design
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'uploaded'}
-              className={viewMode === 'uploaded' ? 'eq-btn' : 'eq-btn2'}
-              onClick={() => setViewMode('uploaded')}
-            >
-              Uploaded Cables &amp; Matching
-            </button>
-          </div>
+          {/* Item 10.2: the mode switch is the shared tab bar, not two primary buttons. */}
+          <Tabs
+            label="Design workbench mode"
+            activeId={viewMode}
+            onChange={(id) => setViewMode(id as typeof viewMode)}
+            items={[
+              { id: 'ticket', label: 'Ticket Design' },
+              { id: 'uploaded', label: 'Uploaded Cables & Matching' },
+            ]}
+          />
           <label className="eq-label min-w-[280px]">
             Ticket
             <select className="eq-input" value={requestId || ''} onChange={(e) => { if (e.target.value) { setViewMode('ticket'); onPick(e.target.value); } }}>
@@ -134,7 +126,7 @@ export function TeDesignWorkbench({ requestId, onPick, onOpenRelease }: { reques
           </label>
         </div>
       </section>
-      {error ? <div role="alert" className="border border-[#f05335] bg-[#fdeeea] px-3 py-2 text-[14px]">{error}</div> : null}
+      {error ? <ErrorState title="The design step did not complete" message={error} next="Check the request and try again." /> : null}
       {notice ? <div role="status" className="border border-[#99b9da] bg-[#eef4fa] px-3 py-2 text-[14px]">{notice}</div> : null}
 
       {viewMode === 'uploaded' ? (

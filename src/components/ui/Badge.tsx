@@ -1,4 +1,5 @@
 import React from 'react';
+import { INQUIRY_STAGE_LABELS, type InquiryStage } from '../../domain/inquiryStage';
 
 /**
  * Design-system Badge + StatusBadge.
@@ -61,10 +62,38 @@ export interface StatusBadgeProps {
   /** Override the displayed label (defaults to the raw status). */
   label?: React.ReactNode;
   className?: string;
+  /**
+   * Item 9.2 / 9.5: the inquiry stage, shown as a dot in the stage tint before the pill, so a status
+   * cell, a card and the dashboard chart read the same colour for the same inquiry.
+   */
+  stage?: InquiryStage | null;
 }
 
-export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, label, className }) => (
-  <Badge tone={statusToTone(status)} className={className}>
-    {label ?? status ?? '—'}
-  </Badge>
+/** Item 9.2: the stage dot, coloured by the stage tokens in src/index.css. */
+export const StageDot: React.FC<{ stage: InquiryStage | null | undefined; className?: string }> = ({
+  stage,
+  className = '',
+}) => (
+  <span
+    className={`eq-stage-dot ${className}`}
+    data-stage={stage || undefined}
+    role="img"
+    aria-label={stage ? `Stage: ${INQUIRY_STAGE_LABELS[stage]}` : 'No stage'}
+    title={stage ? INQUIRY_STAGE_LABELS[stage] : undefined}
+  />
 );
+
+export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, label, className, stage }) => {
+  const pill = (
+    <Badge tone={statusToTone(status)} className={className}>
+      {label ?? status ?? '\u2014'}
+    </Badge>
+  );
+  if (stage === undefined) return pill;
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <StageDot stage={stage} />
+      {pill}
+    </span>
+  );
+};

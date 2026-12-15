@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { inquiryRowStage } from '../../inquiry-quotation/inquiryCardLead';
+import { inquiryVersionValueLabel } from '../../inquiry-quotation/inquiryVersionValue';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
 import { v2CustomerInquiryDetailPath } from '../../../app/shellRoutes';
@@ -7,7 +9,7 @@ import {
   formatInquiryStatus,
   type CommercialInquiryDto,
 } from '../../../services/commercialInquiryApiService';
-import { Card, EmptyState, ErrorState, PageHeader, PermissionState, QuotationVersionLabel, StatusBadge, Table, TBody, Td, Th, THead, Tr } from '../../ui';
+import { EmptyState, ErrorState, PageHeader, PermissionState, QuotationVersionLabel, StatusBadge, Table, TBody, Td, Th, THead, Tr } from '../../ui';
 import { classifyCustomerInquiryError, customerInquiryListRow } from './v2CustomerInquiryPresentation';
 
 export function V2CustomerQuotationsPage() {
@@ -78,13 +80,13 @@ export function V2CustomerQuotationsPage() {
         />
       ) : null}
       {loadState === 'ready' ? (
-        <Card>
           <Table>
             <THead>
               <Tr>
                 <Th>Inquiry</Th>
                 <Th>Quotation</Th>
                 <Th>Status</Th>
+                <Th numeric>Value</Th>
                 <Th>Date</Th>
               </Tr>
             </THead>
@@ -110,15 +112,19 @@ export function V2CustomerQuotationsPage() {
                       </span>
                     </Td>
                     <Td>
-                      <StatusBadge status={inquiry.status} label={formatInquiryStatus(inquiry.status)} />
+                      <StatusBadge
+                        status={inquiry.status}
+                        label={formatInquiryStatus(inquiry.status)}
+                        stage={inquiryRowStage(inquiry)}
+                      />
                     </Td>
+                    <Td numeric>{inquiryVersionValueLabel(inquiry)}</Td>
                     <Td>{row.date}</Td>
                   </Tr>
                 );
               })}
             </TBody>
           </Table>
-        </Card>
       ) : null}
     </div>
   );

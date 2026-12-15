@@ -1,4 +1,6 @@
 import { InquiryVersionExpander, InquiryVersionRows } from './InquiryVersionRows';
+import { inquiryRowStage } from './inquiryCardLead';
+import { inquiryVersionValue } from './inquiryVersionValue';
 import { inquiryHasEarlierVersions } from '../../domain/inquiryVersioning';
 import { offerStatusLabel } from '../../domain/inquiryPortalLifecycle';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -22,7 +24,6 @@ import {
   fetchCommercialInquiries,
   fetchInquiryFieldDefinitions,
   formatInquiryStatus,
-  inquiryEstimatedValue,
   InquiryListQuery,
 } from '../../services/commercialInquiryApiService';
 import {
@@ -41,6 +42,11 @@ interface CommercialInquiryListProps {
   refreshKey?: number;
   initialStatus?: string;
   onInitialStatusConsumed?: () => void;
+}
+
+/** Item 9.5: figure columns are right-aligned in tabular digits. */
+function isFigureColumn(col: { id: string; dataType?: string }): boolean {
+  return col.dataType === 'number' || col.id === 'lineCount' || col.id === 'estimatedValue';
 }
 
 export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
@@ -237,7 +243,9 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
       case 'lineCount':
         return String(inquiry.lines?.length || 0);
       case 'estimatedValue': {
-        const value = inquiryEstimatedValue(inquiry);
+        // Item 9.1 / N-P2-17: the register's Value is the offer (selling) total, the same figure the
+        // nested version rows and the Versions tab show; no material-cost fallback.
+        const value = inquiryVersionValue(inquiry);
         return value == null ? '—' : value.toLocaleString(undefined, { maximumFractionDigits: 2 });
       }
       case 'updatedAt':
@@ -480,18 +488,19 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
       <div className="bg-white border border-[#ccdcec] rounded-none overflow-hidden">
         {/* Desktop Table View */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-[#eef4fa] text-[#003d7c] font-semibold border-b border-[#ccdcec] text-[12px]">
+          {/* Item 9.5: the shared calm table (.eq-table); this register adds no table styling of its own. */}
+          <table className="eq-table">
+            <thead>
               <tr>
                 {visibleColumns.map((col) => (
-                  <th key={col.id} className="px-4 py-3.5 whitespace-nowrap">
+                  <th key={col.id} scope="col" className={isFigureColumn(col) ? 'eq-num' : undefined}>
                     {col.label}
                   </th>
                 ))}
-                <th className="px-4 py-3.5 text-right">Actions</th>
+                <th scope="col" className="eq-num">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {loading ? (
                 <tr>
                   <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-slate-400">
@@ -517,14 +526,18 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                   <React.Fragment key={row.id}>
                   <tr
                     onClick={() => onOpen(row.id)}
-                    className={`cursor-pointer transition-colors hover:bg-[#eef4fa] ${
+                    className={`cursor-pointer hover:bg-[#eef4fa] ${
                       selectedId === row.id ? 'bg-[#eef4fa]' : ''
                     }`}
                   >
                     {visibleColumns.map((col) => (
-                      <td key={col.id} className="px-4 py-3.5 whitespace-nowrap">
+                      <td key={col.id} className={`whitespace-nowrap ${isFigureColumn(col) ? 'eq-num' : ''}`}>
                         {col.id === 'status' ? (
-                          <StatusBadge status={row.status} label={formatInquiryStatus(row.status)} />
+                          <StatusBadge
+                            status={row.status}
+                            label={formatInquiryStatus(row.status)}
+                            stage={inquiryRowStage(row)}
+                          />
                         ) : col.id === 'inquiryNumber' ? (
                           <span className="inline-flex items-center gap-1">
                           {inquiryHasEarlierVersions(row) ? (
@@ -558,7 +571,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                         )}
                       </td>
                     ))}
-                    <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                    <td className="eq-num whitespace-nowrap">
                       <button
                         type="button"
                         onClick={(e) => {

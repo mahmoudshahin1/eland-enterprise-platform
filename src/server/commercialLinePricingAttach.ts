@@ -24,33 +24,53 @@ type InquiryLineRow = {
   [key: string]: unknown;
 };
 
-export async function attachInquiryCommercialPricing<T extends { id: string; lines?: InquiryLineRow[] | null }>(
-  inquiry: T
-): Promise<T & { commercialProductsTotal: number | null; commercialValueState: CommercialPricingState }> {
+type QuotationWithLines = {
+  lines?: Array<{
+    inquiryLineId?: string | null;
+    quantity?: unknown;
+    plannedLengthM?: unknown;
+    lengthMeters?: unknown;
+    materialNumber?: string | null;
+    pricingSnapshot?: { unitSellingPrice?: unknown; finalSellingPrice?: unknown } | null;
+  }>;
+} | null;
+
+type OfferWithLines = {
+  productsTotal?: unknown;
+  productLines?: Array<{
+    inquiryLineId?: string | null;
+    unitPrice?: unknown;
+    lineTotal?: unknown;
+    quantity?: unknown;
+    lengthMeters?: unknown;
+    materialNumber?: string | null;
+  }>;
+} | null;
+
+type Attached<T> = T & { commercialProductsTotal: number | null; commercialValueState: CommercialPricingState };
+
+function blankPricing<T extends { id: string; lines?: InquiryLineRow[] | null }>(inquiry: T): Attached<T> {
   const lines = inquiry.lines || [];
-  const blank = lines.map((line) => ({
-    ...line,
-    commercialPricingState: 'UNPRICED' as CommercialPricingState,
-    commercialUnitPrice: null,
-    commercialLineTotal: null,
-  }));
+  return {
+    ...inquiry,
+    lines: lines.map((line) => ({
+      ...line,
+      commercialPricingState: 'UNPRICED' as CommercialPricingState,
+      commercialUnitPrice: null,
+      commercialLineTotal: null,
+    })),
+    commercialProductsTotal: null,
+    commercialValueState: 'UNPRICED',
+  };
+}
 
-  const prisma = getPrisma();
-  if (!prisma || lines.length === 0) {
-    return { ...inquiry, lines: blank, commercialProductsTotal: null, commercialValueState: 'UNPRICED' };
-  }
-
-  const [quotation, offer] = await Promise.all([
-    prisma.commercialQuotation.findFirst({
-      where: { inquiryId: inquiry.id, isCurrent: true },
-      include: { lines: { include: { pricingSnapshot: true } } },
-    }),
-    prisma.financialOfferSnapshot.findFirst({
-      where: { inquiryId: inquiry.id, isCurrent: true },
-      include: { productLines: true },
-    }),
-  ]);
-
+/** Pure: apply one inquiry's current quotation and offer snapshot to its lines. */
+export function applyCommercialPricing<T extends { id: string; lines?: InquiryLineRow[] | null }>(
+  inquiry: T,
+  quotation: QuotationWithLines,
+  offer: OfferWithLines
+): Attached<T> {
+  const lines = inquiry.lines || [];
   const quoteByLine = new Map((quotation?.lines || []).map((line) => [line.inquiryLineId, line]));
   const offerByLine = new Map((offer?.productLines || []).map((line) => [line.inquiryLineId, line]));
 
@@ -89,4 +109,60 @@ export async function attachInquiryCommercialPricing<T extends { id: string; lin
     commercialProductsTotal: summary.amount,
     commercialValueState: summary.recalculationRequired ? 'RECALCULATION_REQUIRED' : summary.amount == null ? 'UNPRICED' : 'PRICED',
   };
+}
+
+export async function attachInquiryCommercialPricing<T extends { id: string; lines?: InquiryLineRow[] | null }>(
+  inquiry: T
+): Promise<Attached<T>> {
+  const lines = inquiry.lines || [];
+  const prisma = getPrisma();
+  if (!prisma || lines.length === 0) return blankPricing(inquiry);
+
+  const [quotation, offer] = await Promise.all([
+    prisma.commercialQuotation.findFirst({
+      where: { inquiryId: inquiry.id, isCurrent: true },
+      include: { lines: { include: { pricingSnapshot: true } } },
+    }),
+    prisma.financialOfferSnapshot.findFirst({
+      where: { inquiryId: inquiry.id, isCurrent: true },
+      include: { productLines: true },
+    }),
+  ]);
+  return applyCommercialPricing(inquiry, quotation as QuotationWithLines, offer as OfferWithLines);
+}
+
+/**
+ * Item 9.1: the register pages show each inquiry's offer value on its card, so a list page gets the
+ * same selling figures as the detail, read in two queries for the whole page instead of two per row.
+ */
+export async function attachInquiryCommercialPricingMany<T extends { id: string; lines?: InquiryLineRow[] | null }>(
+  inquiries: T[]
+): Promise<Array<Attached<T>>> {
+  const prisma = getPrisma();
+  const ids = inquiries.filter((inquiry) => (inquiry.lines || []).length > 0).map((inquiry) => inquiry.id);
+  if (!prisma || ids.length === 0) return inquiries.map(blankPricing);
+
+  const [quotations, offers] = await Promise.all([
+    prisma.commercialQuotation.findMany({
+      where: { inquiryId: { in: ids }, isCurrent: true },
+      include: { lines: { include: { pricingSnapshot: true } } },
+    }),
+    prisma.financialOfferSnapshot.findMany({
+      where: { inquiryId: { in: ids }, isCurrent: true },
+      include: { productLines: true },
+    }),
+  ]);
+  const quotationByInquiry = new Map<string, QuotationWithLines>();
+  for (const quotation of quotations) {
+    if (!quotationByInquiry.has(quotation.inquiryId)) quotationByInquiry.set(quotation.inquiryId, quotation as QuotationWithLines);
+  }
+  const offerByInquiry = new Map<string, OfferWithLines>();
+  for (const offer of offers) {
+    if (offer.inquiryId && !offerByInquiry.has(offer.inquiryId)) offerByInquiry.set(offer.inquiryId, offer as OfferWithLines);
+  }
+  return inquiries.map((inquiry) =>
+    (inquiry.lines || []).length === 0
+      ? blankPricing(inquiry)
+      : applyCommercialPricing(inquiry, quotationByInquiry.get(inquiry.id) ?? null, offerByInquiry.get(inquiry.id) ?? null)
+  );
 }

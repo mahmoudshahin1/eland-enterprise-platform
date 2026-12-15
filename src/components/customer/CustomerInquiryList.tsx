@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { inquiryCardLead } from '../inquiry-quotation/inquiryCardLead';
 import { quotationRef } from '../../domain/documentNumbers';
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { QueueViewToggle, useQueueView } from '../technical-office/QueueViewToggle';
 import { rememberCustomerList, shouldRestoreCustomerList, readCustomerList } from './customerListMemory';
 import { InquiryVersionExpander, InquiryVersionRows } from '../inquiry-quotation/InquiryVersionRows';
 import { inquiryHasEarlierVersions } from '../../domain/inquiryVersioning';
@@ -34,8 +36,6 @@ import {
   FileText,
   Filter,
   Inbox,
-  LayoutGrid,
-  List,
   Loader2,
   MoreHorizontal,
   Plus,
@@ -115,7 +115,8 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
   const [menuId, setMenuId] = useState<string | null>(null);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
   // Item 2: the register always opens on the table; cards are a choice that is not remembered.
-  const [viewMode, setViewMode] = useState<'cards' | 'table'>('table');
+  // Items 2 and 11: the shared toggle opens on the table on every visit and stores nothing.
+  const [viewMode, setViewMode] = useQueueView();
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   // The route is the single source of truth for the active tab. Deriving the tab
@@ -493,34 +494,7 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
             >
               Filters
             </Button>
-            <div className="inline-flex items-center rounded-none border border-slate-200 p-0.5 bg-slate-50">
-              <button
-                type="button"
-                onClick={() => setViewMode('cards')}
-                className={`px-2.5 py-1.5 rounded-none text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                  viewMode === 'cards'
-                    ? 'bg-white text-brand-600 shadow-2xs font-bold'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-                aria-label="Cards view"
-              >
-                <LayoutGrid className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Cards</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('table')}
-                className={`px-2.5 py-1.5 rounded-none text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                  viewMode === 'table'
-                    ? 'bg-white text-brand-600 shadow-2xs font-bold'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-                aria-label="Table view"
-              >
-                <List className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Table</span>
-              </button>
-            </div>
+            <QueueViewToggle value={viewMode} onChange={setViewMode} label="Inquiries view" />
             <button
               type="button"
               disabled={creating}
@@ -628,11 +602,11 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 p-4">
                   {inquiryRows.map((row) => {
                     const inquiry = rows.find((item) => item.id === row.id);
+                    // Item 9.1 / 9.2: the card leads with value, drums and length, in its stage tint.
+                    const lead = inquiry ? inquiryCardLead(inquiry) : null;
                     return (
-                      <div
-                        key={row.id}
-                        className="rounded-none border border-slate-200 bg-white p-4 shadow-sm hover:border-slate-300 transition-all flex flex-col justify-between"
-                      >
+                      <Card key={row.id} stage={lead?.stage} interactive className="h-full [&>div]:h-full">
+                        <div className="h-full flex flex-col justify-between">
                         <div>
                           <div className="flex items-start justify-between gap-2 pb-3 mb-3 border-b border-slate-100">
                             <div className="flex items-center gap-2 min-w-0">
@@ -656,23 +630,18 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
                             </div>
                             <InquiryStatusBadge label={row.statusLabel} tone={row.statusTone} detail={row.statusDetail} />
                           </div>
-                          <div className="space-y-1.5">
-                            <p className="font-bold text-sm text-slate-800 truncate" title={row.projectName}>
-                              {row.projectName}
+                          <div className="space-y-1">
+                            <p className="text-[17px] font-semibold text-slate-900 tabular-nums" data-testid="inquiry-card-lead">
+                              {lead?.leadLine || row.quantityLabel}
                             </p>
-                            <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                              {row.cableType && (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-none bg-slate-100 text-slate-700 font-medium text-[11.5px]">
-                                  {row.cableType}
-                                </span>
-                              )}
-                              {row.application && (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-none bg-slate-100 text-slate-700 font-medium text-[11.5px]">
-                                  {row.application}
-                                </span>
-                              )}
-                              <span className="font-semibold text-slate-700">{row.quantityLabel}</span>
-                            </div>
+                            {lead?.materialLine ? (
+                              <p className="font-mono text-xs text-slate-700 truncate">{lead.materialLine}</p>
+                            ) : null}
+                            {lead?.descriptionLine ? (
+                              <p className="text-xs text-slate-500 truncate" title={lead.descriptionLine}>
+                                {lead.descriptionLine}
+                              </p>
+                            ) : null}
                             <p className="text-[11px] text-slate-400 pt-1">
                               Created {row.createdDate} · Updated {row.lastUpdated}
                             </p>
@@ -716,7 +685,8 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
                             onAction={(action) => runAction(action, row.id)}
                           />
                         </div>
-                      </div>
+                        </div>
+                      </Card>
                     );
                   })}
                 </div>

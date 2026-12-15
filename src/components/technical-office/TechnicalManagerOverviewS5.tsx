@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { ErrorState } from '../ui/ErrorState';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, BarChart3, CheckCircle2, RefreshCw, ShieldAlert, Users } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -108,7 +109,7 @@ export const TechnicalManagerOverviewS5: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {error && <div role="alert" className="border border-red-300 bg-red-50 px-4 py-2.5 text-[13px] text-red-700">{error}</div>}
+      {error && <ErrorState title="The manager view could not be loaded or updated" message={error} next="Reload the page to try again." />}
       {notice && <div className="border border-[#ccdcec] bg-[#f4f8fc] px-4 py-2.5 text-[13px] text-[#0050a2]">{notice}</div>}
 
       {/* Aggregate-only cross-department KPIs (zero Costing prices/margins, zero Assign controls) */}
@@ -170,7 +171,7 @@ export const TechnicalManagerOverviewS5: React.FC = () => {
                   <td className="px-3 py-2.5">{esc.escalatedBy?.fullName || 'Unknown'}</td>
                   <td className="px-3 py-2.5">
                     {esc.canResolveByCurrentActor ? (
-                      <button type="button" className="eq-btn px-2.5 py-1 text-[12px]" onClick={() => void handleResolveEscalation(esc.id)}>
+                      <button type="button" className="eq-btn2 px-2.5 py-1 text-[12px]" onClick={() => void handleResolveEscalation(esc.id)}>
                         Resolve
                       </button>
                     ) : (

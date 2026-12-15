@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { inquiryCardLead } from '../../inquiry-quotation/inquiryCardLead';
 import { Link } from 'react-router-dom';
 import {
   V2_CUSTOMER_INQUIRIES_PATH,
@@ -116,17 +117,27 @@ export function V2CustomerDashboardView(props: {
               <ul className="divide-y divide-slate-100">
                 {props.recent.map((inquiry) => {
                   const row = customerInquiryListRow(inquiry);
+                  // Item 9.1: each entry leads with value, drums and length; number and status sit under it.
+                  const lead = inquiryCardLead(inquiry);
                   return (
-                    <li key={inquiry.id} className="py-3 first:pt-0 last:pb-0 flex flex-wrap items-center gap-2">
-                      <Link
-                        to={v2CustomerInquiryDetailPath(inquiry.id)}
-                        className="font-mono text-sm font-semibold text-brand-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 rounded-none"
-                      >
-                        {row.inquiryNumber}
-                      </Link>
-                      <StatusBadge status={row.status} label={row.statusLabel} />
-                      <Badge tone="info">{row.processLabel}</Badge>
-                      <span className="text-xs text-slate-500 ms-auto">{row.date}</span>
+                    <li key={inquiry.id} className="py-3 first:pt-0 last:pb-0 space-y-1">
+                      <p className="text-[15px] font-semibold text-slate-900 tabular-nums">{lead.leadLine}</p>
+                      {lead.materialLine || lead.descriptionLine ? (
+                        <p className="text-xs text-slate-600 truncate">
+                          {[lead.materialLine, lead.descriptionLine].filter(Boolean).join(' · ')}
+                        </p>
+                      ) : null}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          to={v2CustomerInquiryDetailPath(inquiry.id)}
+                          className="font-mono text-xs font-semibold text-brand-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 rounded-none"
+                        >
+                          {row.inquiryNumber}
+                        </Link>
+                        <StatusBadge status={row.status} label={row.statusLabel} stage={lead.stage} />
+                        <Badge tone="info">{row.processLabel}</Badge>
+                        <span className="text-xs text-slate-500 ms-auto">{row.date}</span>
+                      </div>
                     </li>
                   );
                 })}

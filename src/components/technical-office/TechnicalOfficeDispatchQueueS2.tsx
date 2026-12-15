@@ -9,6 +9,7 @@ import {
 } from '../../services/customCableRequestApiService';
 import { createDelegationApi, fetchSectionHeadDashboard } from '../../services/technicalOfficeV3ApiService';
 import { UserIdentityText } from '../common/UserIdentityText';
+import { ErrorState } from '../ui/ErrorState';
 
 export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
   const { jwtToken } = useAuth();
@@ -105,7 +106,10 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {error && <div role="alert" className="border border-red-300 bg-red-50 px-4 py-2.5 text-[13px] text-red-700">{error}</div>}
+      {/* Item 10.5: errors use the shared ErrorState and say what to do next. */}
+      {error && (
+        <ErrorState title="The dispatch queue could not be loaded or updated" message={error} next="Press Refresh to try again." />
+      )}
       {notice && <div className="border border-[#ccdcec] bg-[#f4f8fc] px-4 py-2.5 text-[13px] text-[#0050a2]">{notice}</div>}
 
       <div className="eq-card p-4 flex flex-wrap items-center justify-between gap-3">
@@ -173,23 +177,24 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
 
       <div className="eq-card p-0 overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-[13px] text-left">
-            <thead className="bg-[#f4f8fc] border-b border-[#ccdcec]">
+          {/* Item 9.5: the shared calm table. */}
+          <table className="eq-table">
+            <thead>
               <tr>
-                <th className="px-3 py-2">Request</th>
-                <th className="px-3 py-2">Customer</th>
-                <th className="px-3 py-2">Description</th>
-                <th className="px-3 py-2">State</th>
-                <th className="px-3 py-2">Assigned Engineer</th>
-                <th className="px-3 py-2">Dispatch Actions</th>
+                <th scope="col">Request</th>
+                <th scope="col">Customer</th>
+                <th scope="col">Description</th>
+                <th scope="col">State</th>
+                <th scope="col">Assigned Engineer</th>
+                <th scope="col">Dispatch Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#e6eef7]">
+            <tbody>
               {loading && requests.length === 0 ? (
-                <tr><td colSpan={6} className="px-3 py-6 text-center">Loading queue...</td></tr>
+                <tr><td colSpan={6} className="text-center">Loading queue...</td></tr>
               ) : filtered.map((r) => (
                 <tr key={r.id}>
-                  <td className="px-3 py-2.5 font-semibold">
+                  <td className="font-semibold">
                     <button
                       type="button"
                       className="text-[#0050a2] hover:underline"
@@ -198,17 +203,17 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
                       {r.requestNumber}
                     </button>
                   </td>
-                  <td className="px-3 py-2.5">{safeCustomerDisplayName({ name: r.customerName })}</td>
-                  <td className="px-3 py-2.5 max-w-xs truncate">{r.description}</td>
-                  <td className="px-3 py-2.5">{r.state}</td>
-                  <td className="px-3 py-2.5">
+                  <td>{safeCustomerDisplayName({ name: r.customerName })}</td>
+                  <td className="max-w-xs truncate">{r.description}</td>
+                  <td>{r.state}</td>
+                  <td>
                     {r.holderName ? (
                       <UserIdentityText fullName={r.holderName} role="TECHNICAL_OFFICE_ENGINEER" />
                     ) : (
                       <span className="eq-muted">Unassigned</span>
                     )}
                   </td>
-                  <td className="px-3 py-2.5">
+                  <td>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {['SUBMITTED_TO_TO', 'TO_IN_REVIEW', 'RETURNED_TO_TO'].includes(r.state) && (
                         <>
@@ -242,7 +247,11 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
                 </tr>
               ))}
               {!loading && filtered.length === 0 && (
-                <tr><td colSpan={6} className="px-3 py-6 text-center eq-muted">No matching requests.</td></tr>
+                <tr><td colSpan={6} className="text-center eq-muted">
+                  {requests.length === 0
+                    ? 'No requests are waiting for dispatch.'
+                    : 'No requests match. Clear the search or choose All States.'}
+                </td></tr>
               )}
             </tbody>
           </table>

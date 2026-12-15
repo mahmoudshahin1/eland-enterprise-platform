@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { ErrorState } from '../ui/ErrorState';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Clock, RefreshCw, ShieldAlert, Wrench } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -104,7 +105,7 @@ export const TechnicalOfficeRequestDetailS3: React.FC<{ requestId: string }> = (
 
   return (
     <div className="space-y-5">
-      {error && <div role="alert" className="border border-red-300 bg-red-50 px-4 py-2.5 text-[13px] text-red-700">{error}</div>}
+      {error && <ErrorState title="This request could not be loaded or updated" message={error} next="Reload the page to try again." />}
       {notice && <div className="border border-[#ccdcec] bg-[#f4f8fc] px-4 py-2.5 text-[13px] text-[#0050a2]">{notice}</div>}
 
       <section className="eq-card p-5 space-y-4">

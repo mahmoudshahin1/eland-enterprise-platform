@@ -19,8 +19,9 @@ describe('Customer Cable Products page wiring', () => {
     assert.match(page, /createCommercialInquiry/);
     assert.match(page, /addCommercialInquiryLine/);
     assert.match(page, /Add to Inquiry/);
-    assert.match(page, /Table View/);
-    assert.match(page, /Card View/);
+    // Item 11: the table/card switch is the shared QueueViewToggle (opens on the table).
+    assert.match(page, /<QueueViewToggle/);
+    assert.match(page, /useQueueView\(\)/);
     assert.match(page, /Download Excel/);
     assert.match(page, /filterDrawerOpen/);
     assert.doesNotMatch(page, /Compare\(0\)/);

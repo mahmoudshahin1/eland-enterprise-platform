@@ -60,6 +60,8 @@ export interface CommercialInquiryLineDto {
 
 export interface CommercialInquiryDto {
   id: string;
+  /** Item 9.2: set by the list route from src/domain/inquiryStage.ts (null when cancelled). */
+  stage?: import('../domain/inquiryStage').InquiryStage | null;
   inquiryNumber: string;
   customerId: string;
   customerName: string;

@@ -10,11 +10,8 @@ import { TechnicalOfficeDispatchQueueS2 } from '../technical-office/TechnicalOff
 import { TechnicalManagerOverviewS5 } from '../technical-office/TechnicalManagerOverviewS5';
 import { TechnicalOfficeMyWorkS6 } from '../technical-office/TechnicalOfficeMyWorkS6';
 import { internalPathForTab } from '../../app/shellRoutes';
-
-const TAB_CLASS = (active: boolean) =>
-  `px-[14px] py-3 text-[14px] flex items-center gap-2 shrink-0 border-b-[3px] ${
-    active ? 'text-[#0050a2] font-bold border-[#f05335]' : 'text-black border-transparent hover:text-[#0050a2]'
-  }`;
+import { PageHeader } from '../ui/PageHeader';
+import { Tabs } from '../ui/Tabs';
 
 type V3Tab = 'dashboard' | 'queue' | 'overview' | 'my-work' | 'design';
 
@@ -68,48 +65,41 @@ export const TechnicalOffice: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <section className="bg-white border border-[#ccdcec] px-[22px] py-[18px] flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <span className="block text-[12px] tracking-[0.14em] text-[#3373b5]">
-            TECHNICAL OFFICE · {engineerOnly ? 'ENGINEER WORKSPACE' : 'OPERATIONS & DISPATCH'}
-          </span>
-          <h1 className="eq-h1 mt-1">Technical Office Workspace</h1>
-          <p className="mt-1.5 text-[15px] text-black max-w-4xl">
-            {engineerOnly
-              ? 'View and process custom cable requests assigned or actively delegated to you.'
-              : 'Monitor Technical Office SLAs, assign or delegate requests, and manage escalations.'}
-          </p>
-        </div>
-        {!engineerOnly && hasPermission('masterData') && (
-          <button type="button" className="eq-btn2" onClick={() => navigate(internalPathForTab('master_data'))}>
-            <Database className="h-4 w-4" aria-hidden /> Cable Master &amp; Governance
-          </button>
-        )}
-      </section>
+      {/* Item 10.1: the shared page skeleton (PageHeader, then the shared tab bar, then the page). */}
+      <PageHeader
+        className="mb-0"
+        breadcrumbs={[
+          { label: 'Technical Office' },
+          { label: engineerOnly ? 'Engineer workspace' : 'Operations & dispatch' },
+        ]}
+        title="Technical Office Workspace"
+        description={
+          engineerOnly
+            ? 'View and process custom cable requests assigned or actively delegated to you.'
+            : 'Monitor Technical Office SLAs, assign or delegate requests, and manage escalations.'
+        }
+        actions={
+          !engineerOnly && hasPermission('masterData') ? (
+            <button type="button" className="eq-btn2" onClick={() => navigate(internalPathForTab('master_data'))}>
+              <Database className="h-4 w-4" aria-hidden /> Cable Master &amp; Governance
+            </button>
+          ) : undefined
+        }
+      />
 
-      <div className="flex items-end bg-white border border-[#ccdcec] overflow-x-auto" role="tablist" aria-label="Technical Office sections">
-        {!engineerOnly && (
-          <button type="button" role="tab" aria-selected={activeTab === 'dashboard'} onClick={() => selectTab('dashboard')} className={TAB_CLASS(activeTab === 'dashboard')}>
-            <LayoutDashboard className="h-4 w-4" aria-hidden /> Dashboard (S1)
-          </button>
-        )}
-        {!engineerOnly && (
-          <button type="button" role="tab" aria-selected={activeTab === 'queue'} onClick={() => selectTab('queue')} className={TAB_CLASS(activeTab === 'queue')}>
-            <Inbox className="h-4 w-4" aria-hidden /> Dispatch Queue (S2)
-          </button>
-        )}
-        {canSeeS5 && (
-          <button type="button" role="tab" aria-selected={activeTab === 'overview'} onClick={() => selectTab('overview')} className={TAB_CLASS(activeTab === 'overview')}>
-            <ShieldAlert className="h-4 w-4" aria-hidden /> Manager View (S5)
-          </button>
-        )}
-        <button type="button" role="tab" aria-selected={activeTab === 'my-work'} onClick={() => selectTab('my-work')} className={TAB_CLASS(activeTab === 'my-work')}>
-          <Wrench className="h-4 w-4" aria-hidden /> My Work (S6)
-        </button>
-        <button type="button" role="tab" aria-selected={activeTab === 'design'} onClick={() => selectTab('design')} className={TAB_CLASS(activeTab === 'design')}>
-          Design Workbench
-        </button>
-      </div>
+      <Tabs
+        className="eq-panel px-1"
+        label="Technical Office sections"
+        activeId={activeTab}
+        onChange={(id) => selectTab(id as V3Tab)}
+        items={[
+          ...(!engineerOnly ? [{ id: 'dashboard', label: 'Dashboard (S1)', icon: LayoutDashboard }] : []),
+          ...(!engineerOnly ? [{ id: 'queue', label: 'Dispatch Queue (S2)', icon: Inbox }] : []),
+          ...(canSeeS5 ? [{ id: 'overview', label: 'Manager View (S5)', icon: ShieldAlert }] : []),
+          { id: 'my-work', label: 'My Work (S6)', icon: Wrench },
+          { id: 'design', label: 'Design Workbench' },
+        ]}
+      />
 
       {activeTab === 'dashboard' && !engineerOnly && <TechnicalOfficeDashboardS1 />}
       {activeTab === 'queue' && !engineerOnly && <TechnicalOfficeDispatchQueueS2 />}

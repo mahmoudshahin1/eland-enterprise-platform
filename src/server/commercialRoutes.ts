@@ -1,4 +1,5 @@
 import { attachMissingLineTds } from './lineTdsAttachment';
+import { inquiryStage } from '../domain/inquiryStage';
 import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor } from './auth';
@@ -220,9 +221,18 @@ inquiriesRouter.get('/', async (req, res) => {
             { loadKpiRows: listInquiryKpiRows, loadByIds: loadInquiriesByIds }
           )
         : await listInquiries({ ...scope, ...query });
+    // Item 9.1: each row carries its offer value (selling total), so the card can lead with it.
+    const { attachInquiryCommercialPricingMany } = await import('./commercialLinePricingAttach');
+    const priced = await attachInquiryCommercialPricingMany(result.inquiries as any[]).catch((err) => {
+      console.warn('[inquiries] list pricing attach failed; rows sent without values', err?.message || err);
+      return result.inquiries;
+    });
+    // Item 9.2: the stage is decided here, before the projection hides cost fields, so the customer
+    // card, the staff register and the dashboard chart all read one rule on the same data.
+    const staged = (priced as any[]).map((inquiry) => ({ ...inquiry, stage: inquiryStage(inquiry) }));
     res.json({
       ...result,
-      inquiries: projectInquiryListForActor(result.inquiries, actor),
+      inquiries: projectInquiryListForActor(staged as typeof result.inquiries, actor),
     });
   } catch (err: any) {
     if (err instanceof DomainError && (err.code === 'FORBIDDEN' || err.code === 'UNAUTHORIZED')) {

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { ErrorState } from '../ui/ErrorState';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, BellRing, CheckCircle2, Clock, RefreshCw, Users } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -85,7 +86,7 @@ export const TechnicalOfficeDashboardS1: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {error && <div role="alert" className="border border-red-300 bg-red-50 px-4 py-2.5 text-[13px] text-red-700">{error}</div>}
+      {error && <ErrorState title="The Technical Office dashboard could not be loaded" message={error} next="Reload the page to try again." />}
       {notice && <div className="border border-[#ccdcec] bg-[#f4f8fc] px-4 py-2.5 text-[13px] text-[#0050a2]">{notice}</div>}
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">

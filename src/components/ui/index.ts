@@ -19,7 +19,7 @@ export type { CardProps } from './Card';
 export { StatCard } from './StatCard';
 export type { StatCardProps, StatCardIcon } from './StatCard';
 
-export { Badge, StatusBadge, statusToTone } from './Badge';
+export { Badge, StageDot, StatusBadge, statusToTone } from './Badge';
 export type { BadgeProps, BadgeTone, StatusBadgeProps } from './Badge';
 
 export { Table, THead, TBody, Tr, Th, Td } from './Table';
