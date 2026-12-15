@@ -79,6 +79,17 @@ export function inquiryEditBlockedReason(row: InquiryVersionRow): string | null 
   }
 }
 
+/**
+ * The write lock every route shares (item 8): an approved, earlier (superseded) or cancelled version
+ * takes no change through any route. A calculated or submitted current version keeps each route's own
+ * status rule (header and line edits are refused by the inquiry repository; see inquiryEditBlockedReason).
+ */
+export function inquiryWriteLockedReason(row: InquiryVersionRow): string | null {
+  const state = inquiryVersionState(row);
+  if (state === 'APPROVED' || state === 'SUPERSEDED' || state === 'CANCELED') return inquiryEditBlockedReason(row);
+  return null;
+}
+
 export function inquiryVersionStateLabel(state: InquiryVersionState): string {
   switch (state) {
     case 'DRAFT':
@@ -104,6 +115,24 @@ export function inquiryVersionLabel(row: InquiryVersionRow): { text: string; ton
   if (state === 'SUPERSEDED') return { text: `${v} · Superseded`, tone: 'superseded', state };
   if (state === 'CANCELED') return { text: `${v} · Cancelled`, tone: 'canceled', state };
   return { text: `${v} · Current`, tone: 'current', state };
+}
+
+/**
+ * Item 6: a quotation reads as the inquiry version it hangs off. Its number is that version's number;
+ * on an earlier inquiry version it is history (Superseded); an accepted offer reads Approved.
+ */
+export function quotationVersionRow(
+  quotation: { versionNo?: number | null; isCurrent?: boolean | null; status?: string | null },
+  inquiry?: InquiryVersionRow | null
+): InquiryVersionRow {
+  const status = String(quotation.status || '').toUpperCase();
+  const inquiryIsHistory = inquiry ? inquiry.isCurrent === false : false;
+  return {
+    versionNo: quotation.versionNo,
+    isCurrent: !inquiryIsHistory && quotation.isCurrent !== false && status !== 'SUPERSEDED',
+    status: status === 'CANCELLED' ? 'CANCELLED' : 'DRAFT',
+    commercialMetadata: status === 'ACCEPTED' ? { portalLifecycle: 'ACCEPTED' } : {},
+  };
 }
 
 /** Newest first: the order every version list uses. */
@@ -155,7 +184,7 @@ export function decideCopyToNewVersion(input: {
     return {
       ok: false,
       conflict: true,
-      reason: `V${inquiryVersionNo(working)} of this inquiry is still a draft. Finish or discard it before copying to a new version.`,
+      reason: `V${inquiryVersionNo(working)} of this inquiry is still a draft. Only one draft can exist at a time: finish that draft first.`,
     };
   }
   const state = inquiryVersionState(source);
@@ -166,16 +195,22 @@ export function decideCopyToNewVersion(input: {
     return { ok: false, conflict: true, reason: `V${inquiryVersionNo(source)} is still a draft. Edit it in place instead.` };
   }
   const nextVersionNo = nextInquiryVersionNo(family.length ? family : [source]);
-  if (source.isCurrent === false) {
-    // Opening an older version is read-only; copying it makes the copy the newest, current version.
+  // Copying an older version (opened read-only) is gated by the inquiry's current version, so the
+  // customer's revision window and reason rules hold whichever version the copy starts from.
+  const gate = source.isCurrent === false ? currentInquiryVersion(family) ?? null : source;
+  if (!gate) {
+    if (mode === 'PORTAL') {
+      return { ok: false, conflict: false, reason: 'This inquiry has no current version to revise.' };
+    }
     return { ok: true, nextVersionNo };
   }
-  if (mode === 'PORTAL' && state === 'APPROVED') {
-    // Customer revision of an approved version: the VIP-only, revision-window rules stay as they were.
+  const gateState = inquiryVersionState(gate);
+  if (mode === 'PORTAL' && gateState === 'APPROVED') {
+    // Customer revision of an approved inquiry: the VIP-only, revision-window rules stay as they were.
     const decision = portalCanCreateRevision({
-      status: source.status,
-      commercialMetadata: source.commercialMetadata,
-      isCurrent: source.isCurrent,
+      status: gate.status,
+      commercialMetadata: gate.commercialMetadata,
+      isCurrent: gate.isCurrent,
       vip: input.vip,
       salesOrderSent: input.salesOrderSent,
       now: input.now,
@@ -185,11 +220,11 @@ export function decideCopyToNewVersion(input: {
   }
   // A calculated or submitted current version may be copied (this replaces the old automatic
   // revision on edit). STAFF may also copy an approved current version.
-  if (state === 'SUBMITTED') {
+  if (gateState === 'SUBMITTED') {
     const decision = canReviseEditableInquiry({
-      status: source.status,
-      commercialMetadata: source.commercialMetadata,
-      isCurrent: source.isCurrent,
+      status: gate.status,
+      commercialMetadata: gate.commercialMetadata,
+      isCurrent: gate.isCurrent,
       salesOrderSent: input.salesOrderSent,
     });
     if (decision.ok === false) return { ok: false, conflict: false, reason: decision.reason };

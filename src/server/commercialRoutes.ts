@@ -588,6 +588,7 @@ inquiriesRouter.post('/:id/lines/:lineId/attachments', async (req, res) => {
     res.status(201).json({ attachment });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
+    if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'INVALID_REQUEST_INPUTS') return res.status(400).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
@@ -617,6 +618,7 @@ inquiriesRouter.delete('/:id/lines/:lineId/attachments/:attachmentId', async (re
     res.json(result);
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
+    if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
   }
@@ -648,6 +650,7 @@ inquiriesRouter.post('/:id/calculate-cost', async (req, res) => {
     });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
+    if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'COSTING_LOCKED') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
@@ -683,6 +686,7 @@ inquiriesRouter.post('/:id/lines/:lineId/calculate-cost', async (req, res) => {
     });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
+    if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'COSTING_LOCKED') return res.status(409).json({ error: err.message, code: err.code });
     if (COSTING_UNPROCESSABLE.has(err.code)) {
       return res.status(422).json({
@@ -741,6 +745,7 @@ inquiriesRouter.post('/:id/attachments', async (req, res) => {
     res.status(201).json({ attachment });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
+    if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'INVALID_REQUEST_INPUTS') return res.status(400).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });

@@ -140,7 +140,13 @@ export function CustomerInquiryPrimaryActions({
   onCopy,
   onCreateRevision,
   onDiscardRevision,
+  editHidden = false,
+  editBlockedReason,
 }: {
+  /** Item 8: an approved or earlier version shows no Edit or Save at all. */
+  editHidden?: boolean;
+  /** Why Edit is disabled, shown on the button. */
+  editBlockedReason?: string | null;
   canEdit: boolean;
   canSave: boolean;
   canCalculate: boolean;
@@ -171,16 +177,24 @@ export function CustomerInquiryPrimaryActions({
           <Pencil className="h-3.5 w-3.5" />
           <span>Copy to new version</span>
         </button>
-      ) : (
-        <button type="button" className={heroEditButtonClass} onClick={onEdit} disabled={!canEdit}>
+      ) : editHidden ? null : (
+        <button
+          type="button"
+          className={heroEditButtonClass}
+          onClick={onEdit}
+          disabled={!canEdit}
+          title={!canEdit && editBlockedReason ? editBlockedReason : undefined}
+        >
           <Pencil className="h-3.5 w-3.5 text-slate-700" />
           <span>Edit</span>
         </button>
       )}
-      <button type="button" className={heroGhostButtonClass} onClick={onSave} disabled={!canSave || savingHeader}>
-        <Save className="h-3.5 w-3.5" />
-        <span>{savingHeader ? 'Saving…' : 'Save'}</span>
-      </button>
+      {editHidden ? null : (
+        <button type="button" className={heroGhostButtonClass} onClick={onSave} disabled={!canSave || savingHeader}>
+          <Save className="h-3.5 w-3.5" />
+          <span>{savingHeader ? 'Saving…' : 'Save'}</span>
+        </button>
+      )}
       <button
         type="button"
         data-tour="inquiry-calculate"

@@ -7,7 +7,7 @@ import {
   formatInquiryStatus,
   type CommercialInquiryDto,
 } from '../../../services/commercialInquiryApiService';
-import { Card, EmptyState, ErrorState, PageHeader, PermissionState, StatusBadge, Table, TBody, Td, Th, THead, Tr } from '../../ui';
+import { Card, EmptyState, ErrorState, PageHeader, PermissionState, QuotationVersionLabel, StatusBadge, Table, TBody, Td, Th, THead, Tr } from '../../ui';
 import { classifyCustomerInquiryError, customerInquiryListRow } from './v2CustomerInquiryPresentation';
 
 export function V2CustomerQuotationsPage() {
@@ -101,7 +101,14 @@ export function V2CustomerQuotationsPage() {
                         {row.inquiryNumber}
                       </Link>
                     </Td>
-                    <Td>{row.commercialState}</Td>
+                    <Td>
+                      <span className="inline-flex flex-wrap items-center gap-2">
+                        <span>{row.commercialState}</span>
+                        {inquiry.quotations?.[0]?.quotationNumber ? (
+                          <QuotationVersionLabel quotation={inquiry.quotations[0]} inquiry={inquiry} />
+                        ) : null}
+                      </span>
+                    </Td>
                     <Td>
                       <StatusBadge status={inquiry.status} label={formatInquiryStatus(inquiry.status)} />
                     </Td>

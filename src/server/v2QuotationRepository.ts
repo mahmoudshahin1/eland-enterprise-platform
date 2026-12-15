@@ -272,6 +272,43 @@ export async function getV2CurrentQuotation(inquiryId: string, actor: RequestAct
   return quotation;
 }
 
+/**
+ * Item 6: a quotation takes its inquiry version's number (inquiry V3 -> quotation V3). The quotation
+ * number of the version it was copied from is kept when that (number, version) pair is free;
+ * otherwise a new number is allocated. Issued quotations are never renumbered.
+ */
+export async function resolveV2QuotationNumberForInquiryVersion(
+  inquiry: { versionNo: number; supersedesInquiryId: string | null },
+  actor: RequestActor,
+  quotationIdentity?: { quotationNumber: string; versionNo: number; supersedesQuotationId: string }
+): Promise<{ value: string; versionNo: number; supersedesQuotationId: string | null }> {
+  const prisma = requirePrisma();
+  const previousQuotation = quotationIdentity
+    ? { id: quotationIdentity.supersedesQuotationId, quotationNumber: quotationIdentity.quotationNumber }
+    : inquiry.supersedesInquiryId
+      ? await prisma.commercialQuotation.findFirst({
+          where: { inquiryId: inquiry.supersedesInquiryId, workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL },
+          orderBy: [{ isCurrent: 'desc' }, { versionNo: 'desc' }],
+          select: { id: true, quotationNumber: true },
+        })
+      : null;
+  const takenVersionNos = previousQuotation
+    ? (
+        await prisma.commercialQuotation.findMany({
+          where: { quotationNumber: previousQuotation.quotationNumber },
+          select: { versionNo: true },
+        })
+      ).map((row) => row.versionNo)
+    : [];
+  const identity = resolveQuotationVersionIdentity({
+    inquiryVersionNo: inquiry.versionNo,
+    previousQuotationNumber: previousQuotation?.quotationNumber,
+    takenVersionNos,
+  });
+  const value = identity.reuseNumber ?? (await allocateNextNumber('QUO_COMMERCIAL', actor)).value;
+  return { value, versionNo: identity.versionNo, supersedesQuotationId: previousQuotation?.id ?? null };
+}
+
 export async function createV2QuotationDraft(
   inquiryId: string,
   actor: RequestActor,
@@ -303,32 +340,7 @@ export async function createV2QuotationDraft(
   }
 
   const prisma = requirePrisma();
-  // Item 6: the quotation takes the inquiry version's number (inquiry V3 -> quotation V3).
-  const previousQuotation = options?.quotationIdentity
-    ? { id: options.quotationIdentity.supersedesQuotationId, quotationNumber: options.quotationIdentity.quotationNumber }
-    : inquiry.supersedesInquiryId
-      ? await prisma.commercialQuotation.findFirst({
-          where: { inquiryId: inquiry.supersedesInquiryId, workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL },
-          orderBy: [{ isCurrent: 'desc' }, { versionNo: 'desc' }],
-          select: { id: true, quotationNumber: true },
-        })
-      : null;
-  const takenVersionNos = previousQuotation
-    ? (
-        await prisma.commercialQuotation.findMany({
-          where: { quotationNumber: previousQuotation.quotationNumber },
-          select: { versionNo: true },
-        })
-      ).map((row) => row.versionNo)
-    : [];
-  const identity = resolveQuotationVersionIdentity({
-    inquiryVersionNo: inquiry.versionNo,
-    previousQuotationNumber: previousQuotation?.quotationNumber,
-    takenVersionNos,
-  });
-  const allocated = identity.reuseNumber
-    ? { value: identity.reuseNumber }
-    : await allocateNextNumber('QUO_COMMERCIAL', actor);
+  const allocated = await resolveV2QuotationNumberForInquiryVersion(inquiry, actor, options?.quotationIdentity);
   const validityDays = options?.validityDays ?? getDefaultQuotationValidityDays();
   const validUntil = calculateValidUntil(new Date(), validityDays);
 
@@ -426,7 +438,8 @@ export async function createV2QuotationDraft(
     });
   }
 
-  const quotation = await prisma.commercialQuotation.create({
+  const quotation = await prisma.commercialQuotation
+    .create({
     data: {
       quotationNumber: allocated.value,
       inquiryId: inquiry.id,
@@ -434,9 +447,9 @@ export async function createV2QuotationDraft(
       customerMasterId: inquiry.customerMasterId,
       customerName: inquiry.customerName,
       contactPerson: inquiry.contactPerson,
-      versionNo: identity.versionNo,
+      versionNo: allocated.versionNo,
       isCurrent: true,
-      supersedesQuotationId: previousQuotation?.id ?? undefined,
+      supersedesQuotationId: allocated.supersedesQuotationId ?? undefined,
       // Pre-issue V2 quotations stay OPEN until issued (SUBMITTED) or decided (ACCEPTED / REJECTED).
       status: 'OPEN',
       workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL,
@@ -457,7 +470,14 @@ export async function createV2QuotationDraft(
       lines: { create: lineCreates as Prisma.CommercialQuotationLineCreateWithoutQuotationInput[] },
     },
     include: { lines: true, inquiry: true },
-  });
+    })
+    .catch((err: unknown) => {
+      // Two drafts for the same inquiry version at once: the (quotationNumber, versionNo) key refuses the second.
+      if ((err as { code?: string })?.code === 'P2002') {
+        throwCode('A quotation for this inquiry version was just created. Reload to see it.', 'CONFLICT');
+      }
+      throw err;
+    });
 
   await appendServerAudit({
     actorId: actor.id,

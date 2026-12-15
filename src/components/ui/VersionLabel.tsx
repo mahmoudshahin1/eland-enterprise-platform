@@ -1,6 +1,6 @@
 import React from 'react';
 import { Badge, type BadgeTone } from './Badge';
-import { inquiryVersionLabel, type InquiryVersionRow, type VersionLabelTone } from '../../domain/inquiryVersioning';
+import { inquiryVersionLabel, quotationVersionRow, type InquiryVersionRow, type VersionLabelTone } from '../../domain/inquiryVersioning';
 
 /**
  * Item 10.3: the one version label. Renders "V3 · Current", "V2 · Superseded" or "V3 · Approved"
@@ -28,17 +28,16 @@ export const VersionLabel: React.FC<VersionLabelProps> = ({ version, className =
   );
 };
 
-/** A quotation carries its inquiry version's number; it shows the same label as that version. */
+/**
+ * A quotation carries its inquiry version's number (item 6) and reads as that version: on an earlier
+ * inquiry version it is history (Superseded), an accepted offer reads Approved. Pass the inquiry
+ * version the quotation hangs off whenever it is known.
+ */
 export const QuotationVersionLabel: React.FC<{
   quotation: { versionNo?: number | null; isCurrent?: boolean | null; status?: string | null };
+  inquiry?: InquiryVersionRow | null;
   className?: string;
-}> = ({ quotation, className = '' }) => {
-  const status = String(quotation.status || '').toUpperCase();
-  const row: InquiryVersionRow = {
-    versionNo: quotation.versionNo,
-    isCurrent: quotation.isCurrent !== false && status !== 'SUPERSEDED',
-    status: status === 'CANCELLED' ? 'CANCELLED' : 'DRAFT',
-    commercialMetadata: status === 'ACCEPTED' ? { portalLifecycle: 'ACCEPTED' } : {},
-  };
+}> = ({ quotation, inquiry, className = '' }) => {
+  const row = quotationVersionRow(quotation, inquiry);
   return <VersionLabel version={row} className={className} />;
 };

@@ -39,6 +39,7 @@ import {
 } from '../domain/inquiryProcessResolver';
 import { applySystemMarketMetalDefaultsOnCreate } from '../domain/marketMetalPriceDefaults';
 import { notifyWorkflowTransition } from './workflowNotificationService';
+import { assertInquiryVersionWritable } from './inquiryVersionGuard';
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -531,6 +532,7 @@ export async function addV2InquiryLine(
   actor: RequestActor
 ) {
   const inquiry = await loadV2InquiryScoped(inquiryId, actor);
+  assertInquiryVersionWritable(inquiry);
   if (inquiry.status !== 'DRAFT') {
     const err = new Error(`Inquiry ${inquiry.inquiryNumber} must be DRAFT to add lines.`);
     (err as Error & { code: string }).code = 'INVALID_STATE';
@@ -728,6 +730,7 @@ export async function persistV2ConfigurationSnapshot(
     (err as Error & { code: string }).code = 'NOT_FOUND';
     throw err;
   }
+  assertInquiryVersionWritable(inquiry);
   if (inquiry.status !== 'DRAFT') {
     const err = new Error('Submitted inquiries are immutable — create a new inquiry revision for configuration changes.');
     (err as Error & { code: string }).code = 'INVALID_STATE';

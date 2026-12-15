@@ -382,7 +382,7 @@ function isUniqueViolation(err: unknown): boolean {
 }
 
 const NEW_VERSION_CONFLICT_MESSAGE =
-  'Another version of this inquiry is still a draft. Finish or discard it before copying to a new version.';
+  'Another version of this inquiry is still a draft. Only one draft can exist at a time: finish that draft first.';
 
 /**
  * Copy to new version: the only way an inquiry version is created.
@@ -708,9 +708,14 @@ export async function acceptPortalInquiry(
     });
   }
 
-  const previousQuotation = current.supersedesInquiryId
+  // The version this one replaced as current. When the copy was taken from an older version, that is
+  // the version that was current at the time (stored on the copy), not the copy's source.
+  const storedPrevious = metadataOf(current.commercialMetadata).previousCurrentInquiryId;
+  const previousInquiryId =
+    typeof storedPrevious === 'string' && storedPrevious ? storedPrevious : current.supersedesInquiryId;
+  const previousQuotation = previousInquiryId
     ? await prisma.commercialQuotation.findFirst({
-        where: { inquiryId: current.supersedesInquiryId, status: 'ACCEPTED', supersededByQuotationId: null },
+        where: { inquiryId: previousInquiryId, status: 'ACCEPTED', supersededByQuotationId: null },
         orderBy: { versionNo: 'desc' },
       })
     : null;
@@ -735,8 +740,8 @@ export async function acceptPortalInquiry(
         data: { status: 'SUPERSEDED', supersededByQuotationId: quotation.id },
       });
     }
-    if (current.supersedesInquiryId) {
-      const previous = await tx.commercialInquiry.findUnique({ where: { id: current.supersedesInquiryId } });
+    if (previousInquiryId) {
+      const previous = await tx.commercialInquiry.findUnique({ where: { id: previousInquiryId } });
       if (previous) {
         await tx.commercialInquiry.update({
           where: { id: previous.id },

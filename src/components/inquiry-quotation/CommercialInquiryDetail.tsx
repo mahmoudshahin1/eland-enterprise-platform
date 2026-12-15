@@ -1149,7 +1149,6 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   // isVipV2Inquiry is defined above for tabsList
   // Item 8: Copy to new version is the only way a version is created (staff and customer alike).
   const canCreateRevision = Boolean(versionView?.canCopyToNewVersion && !versionView.copyBlockedReason);
-  const canNewVersion = false;
   const portalLifecycle = inquiry ? portalLifecycleFromInquiry(inquiry) : 'OPEN';
   const isDraftRevision = Boolean(
     inquiry &&
@@ -1659,15 +1658,14 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     }
     setCuttingError(null);
     try {
-      const updatedLine = await updateCommercialInquiryLine(jwtToken, inquiry.id, editingLine.id, {
+      // An edit never creates a version: the line is saved in place on this version.
+      await updateCommercialInquiryLine(jwtToken, inquiry.id, editingLine.id, {
         cableDescription: lineEditForm.cableDescription,
         requestedQuantity,
         requestedLengthMeters: lengthM,
         cuttingLengthMeters: cuttingM,
         drumType: lineEditForm.drumType,
       });
-      // An edit never creates a version: the line is saved in place on this version.
-      void updatedLine;
       await load();
       setEditingLineId(null);
       notify('Line updated.');
@@ -2260,7 +2258,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           <span className="text-[12px] font-bold uppercase tracking-[0.1em] text-[#003d7c]">
             Offer {v2Quotation.quotationNumber} · {offerStatusLabel(v2Quotation)}
           </span>
-          <QuotationVersionLabel quotation={v2Quotation} />
+          <QuotationVersionLabel quotation={v2Quotation} inquiry={inquiry} />
           <DrumScheduleButton inquiryId={inquiry.id} fileStem={v2Quotation.quotationNumber} />
         </div>
       )}
@@ -2333,6 +2331,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             actions={
               <CustomerInquiryPrimaryActions
                 canEdit={isEditable}
+                editHidden={versionView?.state === 'APPROVED' || Boolean(versionView?.isSuperseded)}
+                editBlockedReason={versionView?.lockedLine}
                 canSave={Boolean(isEditable && headerIsDirty)}
                 canCalculate={Boolean(inquiry && portalInquiryEditable(inquiry) && canCalculate)}
                 canApprove={canApproveInquiry}
@@ -2695,7 +2695,6 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           isEditable={isEditable}
           quotationIssued={Boolean(v2Quotation?.issuedAt)}
           isCustomer={isCustomer}
-          canNewVersion={canNewVersion}
           expandSignal={deliveryFocusSignal + headerExpandSignal}
           destinationPorts={shipmentMasters.destinationPorts}
           allMasterPorts={allMasterPorts}
@@ -2730,7 +2729,6 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             })();
           }}
           onChange={(patch) => setHeaderForm((prev) => (prev ? { ...prev, ...patch } : prev))}
-          onNewVersion={() => setRevisionDialogOpen(true)}
         />
       )}
 
@@ -4296,7 +4294,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           line={scheduleLine}
           drums={drumMaster}
           jwtToken={jwtToken}
-          readOnly={!portalInquiryEditable(inquiry)}
+          readOnly={!portalInquiryEditable(inquiry) || Boolean(versionView?.isSuperseded)}
           onConfirmed={() => {
             void load();
           }}

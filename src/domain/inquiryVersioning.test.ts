@@ -8,7 +8,9 @@ import {
   inquiryVersionLabel,
   inquiryVersionState,
   isWorkingInquiryVersion,
+  inquiryWriteLockedReason,
   nextInquiryVersionNo,
+  quotationVersionRow,
   sortInquiryVersionsNewestFirst,
 } from './inquiryVersioning';
 import { resolveQuotationVersionIdentity } from './v2QuotationService';
@@ -70,8 +72,22 @@ describe('Copy to new version decision', () => {
   });
 
   it('copies an older version; the copy is numbered after the newest', () => {
-    const decision = decideCopyToNewVersion({ source: older, family: [older, approved], mode: 'PORTAL' });
+    const decision = decideCopyToNewVersion({ source: older, family: [older, approved], mode: 'STAFF' });
     assert.deepEqual(decision, { ok: true, nextVersionNo: 3 });
+  });
+
+  it('a customer copy of an older version keeps the revision window of the current version', () => {
+    const open = { ...approved, commercialMetadata: { portalLifecycle: 'ACCEPTED', acceptedAt: '2026-01-01T00:00:00Z' } };
+    const closed = { ...approved, commercialMetadata: { portalLifecycle: 'ACCEPTED', acceptedAt: '2020-01-01T00:00:00Z' } };
+    const now = Date.parse('2026-01-01T01:00:00Z');
+    const allowed = decideCopyToNewVersion({ source: older, family: [older, open], mode: 'PORTAL', vip: true, now });
+    assert.deepEqual(allowed, { ok: true, nextVersionNo: 3 });
+    const late = decideCopyToNewVersion({ source: older, family: [older, closed], mode: 'PORTAL', vip: true, now });
+    assert.equal(late.ok, false);
+    const notVip = decideCopyToNewVersion({ source: older, family: [older, open], mode: 'PORTAL', vip: false, now });
+    assert.equal(notVip.ok, false);
+    const ordered = decideCopyToNewVersion({ source: older, family: [older, open], mode: 'PORTAL', vip: true, salesOrderSent: true, now });
+    assert.equal(ordered.ok, false);
   });
 
   it('a Draft source is edited in place, not copied', () => {
@@ -104,5 +120,28 @@ describe('quotation version identity (item 6)', () => {
 
   it('a first quotation is V1 with a new number', () => {
     assert.deepEqual(resolveQuotationVersionIdentity({ inquiryVersionNo: 1 }), { versionNo: 1, reuseNumber: null });
+  });
+});
+
+describe('quotation version label (item 6)', () => {
+  it('a V3 quotation on the superseded inquiry V3 reads as history; the V4 quotation reads current', () => {
+    const v3Inquiry = { versionNo: 3, isCurrent: false, status: 'SUBMITTED', commercialMetadata: {} };
+    const v4Inquiry = { versionNo: 4, isCurrent: true, status: 'SUBMITTED', commercialMetadata: {} };
+    const v3Quote = { versionNo: 3, isCurrent: true, status: 'SUBMITTED' };
+    const v4Quote = { versionNo: 4, isCurrent: true, status: 'OPEN' };
+    assert.equal(inquiryVersionLabel(quotationVersionRow(v3Quote, v3Inquiry)).text, 'V3 · Superseded');
+    assert.equal(inquiryVersionLabel(quotationVersionRow(v4Quote, v4Inquiry)).text, 'V4 · Current');
+    assert.equal(inquiryVersionLabel(quotationVersionRow({ versionNo: 4, status: 'ACCEPTED' }, v4Inquiry)).text, 'V4 · Approved');
+  });
+});
+
+describe('the shared write lock (item 8)', () => {
+  it('locks approved, earlier and cancelled versions; leaves the current Draft open', () => {
+    assert.equal(inquiryWriteLockedReason(approved), INQUIRY_LOCKED_LINE);
+    assert.match(inquiryWriteLockedReason(older) || '', /earlier version/);
+    assert.match(inquiryWriteLockedReason({ ...draft, status: 'CANCELLED' }) || '', /cancelled/);
+    assert.equal(inquiryWriteLockedReason(draft), null);
+    // VIP approval keeps status DRAFT; the lifecycle still locks it.
+    assert.equal(inquiryWriteLockedReason({ ...draft, commercialMetadata: { portalLifecycle: 'ACCEPTED' } }), INQUIRY_LOCKED_LINE);
   });
 });

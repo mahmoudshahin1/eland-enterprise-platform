@@ -10,7 +10,19 @@ import { describe, it, after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { Prisma } from '@prisma/client';
 import { disconnectPrisma, getPrisma } from './db';
-import { createInquiryRevision, updateInquiry, updateInquiryLine } from './commercialRepository';
+import {
+  addInquiryAttachment,
+  addInquiryLine,
+  calculateInquiryCost,
+  createInquiryRevision,
+  deleteInquiryAttachment,
+  updateInquiry,
+  updateInquiryLine,
+} from './commercialRepository';
+import { addV2InquiryLine } from './v2InquiryConfigurationRepository';
+import { deleteInquiryLineAttachment, upsertInquiryLineAttachment } from './attachmentRepository';
+import { resolveV2QuotationNumberForInquiryVersion } from './v2QuotationRepository';
+import { V2_QUOTATION_WORKFLOW_CHANNEL } from '../domain/v2QuotationService';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
 import { INQUIRY_LOCKED_LINE } from '../domain/inquiryVersioning';
 import { mapErrorToHttp } from './httpErrorMapper';
@@ -28,6 +40,7 @@ async function seedInquiry(input: {
   isCurrent?: boolean;
   groupKey?: string;
   supersedesInquiryId?: string;
+  v2?: boolean;
 }) {
   const prisma = getPrisma()!;
   seq += 1;
@@ -43,9 +56,11 @@ async function seedInquiry(input: {
       inquiryGroupKey: input.groupKey ?? inquiryNumber,
       supersedesInquiryId: input.supersedesInquiryId ?? null,
       incoterms: 'FOB',
-      commercialMetadata: (input.portalLifecycle
-        ? { portalLifecycle: input.portalLifecycle, displayInquiryNumber: inquiryNumber }
-        : { displayInquiryNumber: inquiryNumber }) as Prisma.InputJsonValue,
+      commercialMetadata: {
+        displayInquiryNumber: inquiryNumber,
+        ...(input.portalLifecycle ? { portalLifecycle: input.portalLifecycle } : {}),
+        ...(input.v2 ? { workflowChannel: 'V2_CONFIGURATION' } : {}),
+      } as Prisma.InputJsonValue,
       lines: {
         create: [
           {
@@ -79,6 +94,11 @@ async function cleanup() {
     select: { id: true, inquiryNumber: true },
   });
   const ids = rows.map((r) => r.id);
+  const quotes = await prisma.commercialQuotation.findMany({ where: { inquiryId: { in: ids } }, select: { id: true } });
+  await prisma.commercialQuotationLine.deleteMany({ where: { quotationId: { in: quotes.map((q) => q.id) } } });
+  await prisma.commercialQuotation.deleteMany({ where: { inquiryId: { in: ids } } });
+  await prisma.commercialInquiryLineAttachment.deleteMany({ where: { inquiryLine: { inquiryId: { in: ids } } } });
+  await prisma.commercialInquiryAttachment.deleteMany({ where: { inquiryId: { in: ids } } });
   await prisma.commercialInquiryLine.deleteMany({ where: { inquiryId: { in: ids } } });
   await prisma.commercialInquiry.deleteMany({ where: { id: { in: ids } } });
   await prisma.auditEvent.deleteMany({ where: { entityId: { in: rows.map((r) => r.inquiryNumber) } } });
@@ -185,5 +205,76 @@ describe('Inquiry versioning on PostgreSQL', { skip: !hasDb && 'DATABASE_URL not
       seedInquiry({ status: 'DRAFT', groupKey: v1.inquiryGroupKey!, versionNo: 2 }),
       (err: any) => err.code === 'P2002'
     );
+  });
+  it('no write route changes an approved or earlier version (409 with the locked line, nothing changed)', async () => {
+    const prisma = getPrisma()!;
+    const approvedVip = await seedInquiry({ status: 'DRAFT', portalLifecycle: 'ACCEPTED', v2: true });
+    const approvedSubmitted = await seedInquiry({ status: 'SUBMITTED', portalLifecycle: 'ACCEPTED', v2: true });
+    const older = await seedInquiry({ status: 'SUBMITTED', portalLifecycle: 'ACCEPTED', v2: true });
+    await createInquiryRevision(older.id, staff);
+    for (const row of [approvedVip, approvedSubmitted, older]) {
+      // Seed one attachment of each kind directly, so the delete routes have something to refuse.
+      const attachment = await prisma.commercialInquiryAttachment.create({
+        data: { inquiryId: row.id, fileName: 'seed.txt', mimeType: 'text/plain', byteSize: 1, content: Buffer.from('x'), uploadedBy: 'seed' },
+      });
+      const lineAttachment = await prisma.commercialInquiryLineAttachment.create({
+        data: { inquiryLineId: row.lines[0].id, kind: 'TECHNICAL_OFFER', fileName: 'seed.pdf', mimeType: 'application/pdf', byteSize: 1, content: Buffer.from('x'), uploadedBy: 'seed' },
+      });
+      const before = await prisma.commercialInquiry.findUnique({ where: { id: row.id }, include: { lines: true, attachments: true } });
+      const writes: Array<[string, () => Promise<unknown>]> = [
+        ['header edit', () => updateInquiry(row.id, { notes: 'changed' } as any, staff)],
+        ['line edit', () => updateInquiryLine(row.id, row.lines[0].id, { requestedLengthMeters: 5 } as any, staff)],
+        ['add line', () => addInquiryLine(row.id, { materialNumber: 'IVT-MAT-2', requestedQuantity: 1 } as any, staff)],
+        ['add configured line', () => addV2InquiryLine(row.id, { materialNumber: 'IVT-MAT-2', quantity: 1 } as any, staff)],
+        ['upload document', () => addInquiryAttachment(row.id, { fileName: 'a.txt', contentBase64: Buffer.from('a').toString('base64') }, staff)],
+        ['delete document', () => deleteInquiryAttachment(row.id, attachment.id, staff)],
+        ['upload technical offer', () => upsertInquiryLineAttachment(row.lines[0].id, { kind: 'TECHNICAL_OFFER', fileName: 'b.pdf', contentBase64: Buffer.from('b').toString('base64') }, staff)],
+        ['delete technical offer', () => deleteInquiryLineAttachment(row.lines[0].id, lineAttachment.id, staff)],
+        ['calculate cost', () => calculateInquiryCost(row.id, staff)],
+      ];
+      for (const [name, write] of writes) {
+        await assert.rejects(write(), (err: any) => {
+          const mapped = mapErrorToHttp(err);
+          assert.equal(mapped.status, 409, `${name} on V${row.versionNo} (${row.status}) should be 409, got ${mapped.status}: ${err?.message}`);
+          return true;
+        });
+      }
+      const after = await prisma.commercialInquiry.findUnique({ where: { id: row.id }, include: { lines: true, attachments: true } });
+      assert.equal(after!.notes, before!.notes);
+      assert.equal(after!.lines.length, before!.lines.length);
+      assert.equal(after!.lines[0].requestedLengthMeters?.toString(), before!.lines[0].requestedLengthMeters?.toString());
+      assert.equal(after!.attachments.length, before!.attachments.length);
+      assert.equal(await prisma.commercialInquiryLineAttachment.count({ where: { inquiryLineId: row.lines[0].id } }), 1);
+    }
+    const approvedFamily = await family(approvedSubmitted.inquiryGroupKey!);
+    assert.equal(approvedFamily.length, 1, 'no write created a version');
+  });
+
+  it('inquiry V4 on an inquiry whose quotation is V3 takes quotation V4; the V3 quotation stays as history', async () => {
+    const prisma = getPrisma()!;
+    const v3 = await seedInquiry({ status: 'SUBMITTED', portalLifecycle: 'ACCEPTED', versionNo: 3 });
+    const quoteNumber = `${PREFIX}-Q`;
+    const q3 = await prisma.commercialQuotation.create({
+      data: {
+        quotationNumber: quoteNumber,
+        inquiryId: v3.id,
+        customerId: v3.customerId,
+        customerName: v3.customerName,
+        versionNo: 3,
+        inquiryVersionNo: 3,
+        isCurrent: true,
+        status: 'SUBMITTED',
+        issuedAt: new Date(),
+        workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL,
+      },
+    });
+    const v4 = await createInquiryRevision(v3.id, staff);
+    assert.equal(v4.versionNo, 4);
+    const identity = await resolveV2QuotationNumberForInquiryVersion(v4 as any, staff);
+    assert.deepEqual(identity, { value: quoteNumber, versionNo: 4, supersedesQuotationId: q3.id });
+    const history = await prisma.commercialQuotation.findUnique({ where: { id: q3.id } });
+    assert.equal(history!.quotationNumber, quoteNumber);
+    assert.equal(history!.versionNo, 3, 'the issued V3 quotation keeps its number and version');
+    assert.equal(history!.inquiryId, v3.id);
   });
 });

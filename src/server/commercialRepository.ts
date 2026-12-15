@@ -49,6 +49,7 @@ import {
   withPortalLifecycle,
 } from '../domain/inquiryPortalLifecycle';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
+import { assertInquiryVersionWritable } from './inquiryVersionGuard';
 import { INQUIRY_LOCKED_LINE, inquiryEditBlockedReason } from '../domain/inquiryVersioning';
 import { lookupCustomerMasterId, resolveCustomerMasterIdForActor, assertCustomerBusinessScope } from './customerScope';
 import { applyMarketMetalSourceOnUpdate, applySystemMarketMetalDefaultsOnCreate } from '../domain/marketMetalPriceDefaults';
@@ -1319,6 +1320,7 @@ export async function updateInquiryLine(
     const scheduleChanged =
       !inquiryDrumScheduleRowsEquivalent(existingSchedule?.rows, nextSchedule?.rows) ||
       nextSchedule?.lifecycleStatus !== 'CONFIRMED';
+    if (scheduleChanged) assertInquiryVersionWritable(inquiry);
     if (scheduleChanged && !portalInquiryEditable(inquiry)) {
       const err = new Error(
         'Confirmed drum plan cannot be edited in place. Create a new version to supersede it.'
@@ -1494,6 +1496,7 @@ export async function confirmInquiryDrumSchedule(
   if (stored?.lifecycleStatus === 'CONFIRMED' && rowsUnchanged) {
     return { line, schedule: stored, inquiry };
   }
+  assertInquiryVersionWritable(inquiry);
   if (!portalInquiryEditable(inquiry)) {
     const err = new Error('Confirmed drum plan cannot be edited in place. Create a new version to supersede it.');
     (err as Error & { code: string }).code = 'INVALID_STATE';
@@ -2270,6 +2273,7 @@ export async function calculateInquiryLineCost(
       where: { inquiryId: inquiry.id, inquiryLineId: lineId, customCableState: 'COSTING_IN_PROGRESS' },
     })) > 0;
 
+  if (!options?.allowSubmitted && !inCostingQueue) assertInquiryVersionWritable(inquiry);
   if (
     !options?.allowSubmitted &&
     !inCostingQueue &&
@@ -2403,6 +2407,7 @@ export async function calculateInquiryCost(
 
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
 
+  if (!options?.allowSubmitted) assertInquiryVersionWritable(inquiry);
   if (
     !options?.allowSubmitted &&
     inquiry.status !== 'DRAFT' &&
@@ -2648,6 +2653,7 @@ export async function addInquiryAttachment(
     throw err;
   }
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
+  assertInquiryVersionWritable(inquiry);
   const fileName = (input.fileName || '').trim();
   if (!fileName) {
     const err = new Error('fileName is required.');
@@ -2735,6 +2741,7 @@ export async function deleteInquiryAttachment(inquiryId: string, attachmentId: s
     throw err;
   }
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
+  assertInquiryVersionWritable(inquiry);
   if (inquiry.status !== 'DRAFT' && inquiry.status !== 'UNDER_REVIEW') {
     const err = new Error('Attachments can only be deleted while the inquiry is editable.');
     (err as Error & { code: string }).code = 'INVALID_STATE';
