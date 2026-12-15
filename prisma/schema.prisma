@@ -1133,22 +1133,78 @@ model TechnicalOfficeRequest {
   processCode           String?
   teamId                String?
   /// Set when a VIP custom cable was costed automatically by the CostSheet engine on Tech Lead approval.
-  autoCostedAt          DateTime?
+  autoCostedAt                DateTime?
+  assignedByUserId            String?
+  cancelledAt                 DateTime?
+  cancelledByUserId           String?
+  cancelReason                String?
+  escalationCycleId           String?
+  escalationCycleCount        Int       @default(0)
+  escalatedAt                 DateTime?
+  escalatedByUserId           String?
+  escalatedToUserId           String?
+  escalationReason            String?
+  escalationResolvedAt        DateTime?
+  escalationResolvedByUserId  String?
+  escalationResolutionOutcome String?
+  escalationResolutionNote    String?
 
   team                 OrgTeam?                       @relation(fields: [teamId], references: [id], onDelete: SetNull)
   customerRef          Customer?                      @relation(fields: [customerId], references: [id], onDelete: SetNull)
   assignedTo           UserAccount?                   @relation(fields: [assignedToUserId], references: [id], onDelete: SetNull)
+  assignedBy           UserAccount?                   @relation("TechnicalOfficeRequestAssignedBy", fields: [assignedByUserId], references: [id], onDelete: SetNull)
+  cancelledBy          UserAccount?                   @relation("TechnicalOfficeRequestCancelledBy", fields: [cancelledByUserId], references: [id], onDelete: SetNull)
+  escalatedBy          UserAccount?                   @relation("TechnicalOfficeRequestEscalatedBy", fields: [escalatedByUserId], references: [id], onDelete: SetNull)
+  escalatedTo          UserAccount?                   @relation("TechnicalOfficeRequestEscalatedTo", fields: [escalatedToUserId], references: [id], onDelete: SetNull)
+  escalationResolvedBy UserAccount?                   @relation("TechnicalOfficeRequestEscalationResolvedBy", fields: [escalationResolvedByUserId], references: [id], onDelete: SetNull)
   inquiry              CommercialInquiry?             @relation(fields: [inquiryId], references: [id], onDelete: SetNull)
   inquiryLine          CommercialInquiryLine?         @relation(fields: [inquiryLineId], references: [id], onDelete: SetNull)
   approvedCable        ApprovedCustomCable?
   events               TechnicalOfficeRequestEvent[]
   clarificationThreads TechnicalClarificationThread[]
+  delegations          UserDelegation[]
 
   @@index([customerId])
   @@index([inquiryId])
   @@index([assignedToUserId])
+  @@index([assignedByUserId])
   @@index([customCableState])
   @@index([teamId])
+  @@index([escalatedAt])
+  @@index([escalatedToUserId])
+  @@index([escalationCycleId])
+}
+
+model UserDelegation {
+  id                    String    @id @default(cuid())
+  workOwnerUserId       String
+  delegateUserId        String
+  createdByUserId       String
+  workOwnerNameSnapshot String
+  delegateNameSnapshot  String
+  createdByNameSnapshot String
+  scopeType             String
+  scopedRequestId       String?
+  startsAt              DateTime
+  endsAt                DateTime
+  reason                String
+  isActive              Boolean   @default(true)
+  revokedAt             DateTime?
+  revokedByUserId       String?
+  revokeReason          String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  workOwner     UserAccount             @relation("UserDelegationWorkOwner", fields: [workOwnerUserId], references: [id], onDelete: Restrict)
+  delegate      UserAccount             @relation("UserDelegationDelegate", fields: [delegateUserId], references: [id], onDelete: Restrict)
+  createdBy     UserAccount             @relation("UserDelegationCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  revokedBy     UserAccount?            @relation("UserDelegationRevokedBy", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+  scopedRequest TechnicalOfficeRequest? @relation(fields: [scopedRequestId], references: [id], onDelete: Restrict)
+
+  @@index([workOwnerUserId, isActive, endsAt])
+  @@index([delegateUserId, isActive, endsAt])
+  @@index([createdByUserId])
+  @@index([scopedRequestId])
 }
 
 model TechnicalOfficeCustomerAssignment {
@@ -1315,6 +1371,7 @@ model TechnicalClarificationMessage {
   authorRole   String                       @default("CUSTOMER")
   content      String
   attachments  Json?
+  metadata     Json?
   createdAt    DateTime                     @default(now())
 
   @@index([threadId])
@@ -2549,10 +2606,14 @@ model UserAccount {
   fullName            String
   mobile              String?
   employeeNumber      String?
-  jobTitle            String?
-  department          String?
+  jobTitle                        String?
+  department                      String?
+  section                         String?
+  company                         String?
+  reportToUserId                  String?
+  isTechnicalOfficeDepartmentHead Boolean @default(false)
   /// Legacy/denormalized customer key. Canonical scope is CustomerUser → Customer (B2).
-  customerId          String?
+  customerId                      String?
   passwordHash        String
   userType            IdentityUserType @default(internal)
   status              IdentityStatus   @default(ACTIVE)
@@ -2578,10 +2639,22 @@ model UserAccount {
   approvedCustomCables            ApprovedCustomCable[]
   createdClarificationThreads     TechnicalClarificationThread[]
   clarificationMessages           TechnicalClarificationMessage[]
+  reportTo                        UserAccount?                    @relation("UserReportingHierarchy", fields: [reportToUserId], references: [id], onDelete: SetNull)
+  directReports                   UserAccount[]                   @relation("UserReportingHierarchy")
+  assignedRequestsByMe            TechnicalOfficeRequest[]        @relation("TechnicalOfficeRequestAssignedBy")
+  cancelledRequests               TechnicalOfficeRequest[]        @relation("TechnicalOfficeRequestCancelledBy")
+  escalatedRequests               TechnicalOfficeRequest[]        @relation("TechnicalOfficeRequestEscalatedBy")
+  escalatedToRequests             TechnicalOfficeRequest[]        @relation("TechnicalOfficeRequestEscalatedTo")
+  resolvedEscalations             TechnicalOfficeRequest[]        @relation("TechnicalOfficeRequestEscalationResolvedBy")
+  workOwnerDelegations            UserDelegation[]                @relation("UserDelegationWorkOwner")
+  delegateDelegations             UserDelegation[]                @relation("UserDelegationDelegate")
+  createdDelegations              UserDelegation[]                @relation("UserDelegationCreatedBy")
+  revokedDelegations              UserDelegation[]                @relation("UserDelegationRevokedBy")
 
   @@index([customerId])
   @@index([status])
   @@index([userType])
+  @@index([reportToUserId])
 }
 
 model Role {

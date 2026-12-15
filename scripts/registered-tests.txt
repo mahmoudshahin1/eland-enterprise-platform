@@ -359,3 +359,4 @@ src/components/layout/BackButton.test.ts
 src/domain/roleJobTitles.test.ts
 src/domain/commercialOfferSingleSource.test.ts
 src/server/customerPortalPermissions.test.ts
+src/server/phase3aMigrationSchema.test.ts
