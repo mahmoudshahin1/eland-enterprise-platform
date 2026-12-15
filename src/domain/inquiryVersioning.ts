@@ -1,0 +1,198 @@
+import {
+  canReviseEditableInquiry,
+  isInquiryCalculatedOrSubmitted,
+  portalCanCreateRevision,
+  portalLifecycleFromInquiry,
+} from './inquiryPortalLifecycle';
+
+/**
+ * One inquiry = the rows that share inquiryGroupKey. Each CommercialInquiry row is one version.
+ * These rules decide the state of a version, whether it may be edited in place, and whether a
+ * new version may be copied from it. Screens and repositories both read them from here.
+ */
+
+export type InquiryVersionState = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'SUPERSEDED' | 'CANCELED';
+
+export type InquiryVersionRow = {
+  id?: string;
+  versionNo?: number | null;
+  isCurrent?: boolean | null;
+  status?: string | null;
+  commercialMetadata?: unknown;
+};
+
+export const INQUIRY_LOCKED_LINE = 'Approved and locked. Copy it to a new version to change anything.';
+
+function metadataRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+export function inquiryVersionNo(row: { versionNo?: number | null }): number {
+  const n = Number(row.versionNo);
+  return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 1;
+}
+
+/** The single source for a version's state. Draft is the only working state. */
+export function inquiryVersionState(row: InquiryVersionRow): InquiryVersionState {
+  const status = String(row.status || '').toUpperCase();
+  const lifecycle = portalLifecycleFromInquiry(row);
+  if (status === 'CANCELLED' || lifecycle === 'CANCELED') {
+    return metadataRecord(row.commercialMetadata).cancelReason === 'SUPERSEDED' ? 'SUPERSEDED' : 'CANCELED';
+  }
+  if (row.isCurrent === false) return 'SUPERSEDED';
+  if (lifecycle === 'ACCEPTED') return 'APPROVED';
+  if (isInquiryCalculatedOrSubmitted(row)) return 'SUBMITTED';
+  return 'DRAFT';
+}
+
+/** A version in its working state: current and Draft. At most one per inquiry. */
+export function isWorkingInquiryVersion(row: InquiryVersionRow): boolean {
+  return row.isCurrent !== false && inquiryVersionState(row) === 'DRAFT';
+}
+
+/** Approved versions are immutable snapshots; non-current versions are read-only history. */
+export function isInquiryVersionLocked(row: InquiryVersionRow): boolean {
+  const state = inquiryVersionState(row);
+  return state === 'APPROVED' || state === 'SUPERSEDED' || state === 'CANCELED';
+}
+
+/** Edit changes the current version in place, and only while it is Draft. */
+export function canEditInquiryVersionInPlace(row: InquiryVersionRow): boolean {
+  return isWorkingInquiryVersion(row);
+}
+
+/** Plain reason an edit is refused, or null when the edit may go ahead. */
+export function inquiryEditBlockedReason(row: InquiryVersionRow): string | null {
+  const state = inquiryVersionState(row);
+  const v = `V${inquiryVersionNo(row)}`;
+  switch (state) {
+    case 'DRAFT':
+      return null;
+    case 'APPROVED':
+      return INQUIRY_LOCKED_LINE;
+    case 'SUBMITTED':
+      return `${v} is already calculated or submitted. Copy it to a new version to change anything.`;
+    case 'SUPERSEDED':
+      return `${v} is an earlier version and is read-only. Open the current version, or copy this one to a new version.`;
+    case 'CANCELED':
+      return `${v} is cancelled and cannot be changed.`;
+  }
+}
+
+export function inquiryVersionStateLabel(state: InquiryVersionState): string {
+  switch (state) {
+    case 'DRAFT':
+      return 'Draft';
+    case 'SUBMITTED':
+      return 'Submitted';
+    case 'APPROVED':
+      return 'Approved';
+    case 'SUPERSEDED':
+      return 'Superseded';
+    case 'CANCELED':
+      return 'Cancelled';
+  }
+}
+
+export type VersionLabelTone = 'current' | 'approved' | 'superseded' | 'canceled';
+
+/** "V3 · Current", "V2 · Superseded", "V3 · Approved". One wording for every screen. */
+export function inquiryVersionLabel(row: InquiryVersionRow): { text: string; tone: VersionLabelTone; state: InquiryVersionState } {
+  const state = inquiryVersionState(row);
+  const v = `V${inquiryVersionNo(row)}`;
+  if (state === 'APPROVED') return { text: `${v} · Approved`, tone: 'approved', state };
+  if (state === 'SUPERSEDED') return { text: `${v} · Superseded`, tone: 'superseded', state };
+  if (state === 'CANCELED') return { text: `${v} · Cancelled`, tone: 'canceled', state };
+  return { text: `${v} · Current`, tone: 'current', state };
+}
+
+/** Newest first: the order every version list uses. */
+export function sortInquiryVersionsNewestFirst<T extends { versionNo?: number | null; createdAt?: Date | string | null }>(
+  rows: T[]
+): T[] {
+  return [...rows].sort((a, b) => {
+    const dv = inquiryVersionNo(b) - inquiryVersionNo(a);
+    if (dv !== 0) return dv;
+    const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+    const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+    return tb - ta;
+  });
+}
+
+export function nextInquiryVersionNo(family: Array<{ versionNo?: number | null }>): number {
+  return family.reduce((max, row) => Math.max(max, inquiryVersionNo(row)), 0) + 1;
+}
+
+export function currentInquiryVersion<T extends InquiryVersionRow>(family: T[]): T | undefined {
+  return family.find((row) => row.isCurrent === true && inquiryVersionState(row) !== 'CANCELED');
+}
+
+export type CopyToNewVersionMode =
+  /** Staff "Copy to new version" (POST /api/inquiries/:id/new-version). */
+  | 'STAFF'
+  /** Customer revision (POST /api/inquiries/:id/revisions): keeps the VIP window and reason rules. */
+  | 'PORTAL';
+
+export type CopyToNewVersionDecision =
+  | { ok: true; nextVersionNo: number }
+  | { ok: false; reason: string; conflict: boolean };
+
+/**
+ * The one rule for Copy to new version. It is the only way a version is created.
+ * conflict = true when another version of the same inquiry is still Draft (HTTP 409).
+ */
+export function decideCopyToNewVersion(input: {
+  source: InquiryVersionRow & { inquiryNumber?: string | null };
+  family: Array<InquiryVersionRow & { inquiryNumber?: string | null }>;
+  mode: CopyToNewVersionMode;
+  vip?: boolean;
+  salesOrderSent?: boolean;
+  now?: number;
+}): CopyToNewVersionDecision {
+  const { source, family, mode } = input;
+  const working = family.find((row) => isWorkingInquiryVersion(row));
+  if (working) {
+    return {
+      ok: false,
+      conflict: true,
+      reason: `V${inquiryVersionNo(working)} of this inquiry is still a draft. Finish or discard it before copying to a new version.`,
+    };
+  }
+  const state = inquiryVersionState(source);
+  if (state === 'CANCELED') {
+    return { ok: false, conflict: false, reason: `V${inquiryVersionNo(source)} is cancelled and cannot be copied to a new version.` };
+  }
+  if (state === 'DRAFT') {
+    return { ok: false, conflict: true, reason: `V${inquiryVersionNo(source)} is still a draft. Edit it in place instead.` };
+  }
+  const nextVersionNo = nextInquiryVersionNo(family.length ? family : [source]);
+  if (source.isCurrent === false) {
+    // Opening an older version is read-only; copying it makes the copy the newest, current version.
+    return { ok: true, nextVersionNo };
+  }
+  if (mode === 'PORTAL' && state === 'APPROVED') {
+    // Customer revision of an approved version: the VIP-only, revision-window rules stay as they were.
+    const decision = portalCanCreateRevision({
+      status: source.status,
+      commercialMetadata: source.commercialMetadata,
+      isCurrent: source.isCurrent,
+      vip: input.vip,
+      salesOrderSent: input.salesOrderSent,
+      now: input.now,
+    });
+    if (decision.ok === false) return { ok: false, conflict: false, reason: decision.reason };
+    return { ok: true, nextVersionNo };
+  }
+  // A calculated or submitted current version may be copied (this replaces the old automatic
+  // revision on edit). STAFF may also copy an approved current version.
+  if (state === 'SUBMITTED') {
+    const decision = canReviseEditableInquiry({
+      status: source.status,
+      commercialMetadata: source.commercialMetadata,
+      isCurrent: source.isCurrent,
+      salesOrderSent: input.salesOrderSent,
+    });
+    if (decision.ok === false) return { ok: false, conflict: false, reason: decision.reason };
+  }
+  return { ok: true, nextVersionNo };
+}

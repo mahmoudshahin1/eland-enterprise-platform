@@ -7,6 +7,7 @@ import { hashPassword } from '../domain/passwordService';
 import {
   addInquiryLine,
   createInquiry,
+  createInquiryRevision,
   deleteInquiryLine,
   getInquiryById,
   updateInquiry,
@@ -153,31 +154,47 @@ describe('Phase 2 T3 and T4 checks', () => {
     assert.equal(cosmetic.status, 'SUBMITTED');
     assert.equal(cosmetic.notes, 'Updated remark only');
 
-    // 3) Meaningful header edit after submit -> auto-creates V2, supersedes V1
-    const v2 = await updateInquiry(v1.id, { incoterms: 'CIF', projectName: 'Revised Project' }, actor);
-    assert.notEqual(v2.id, v1.id);
+    // 3) Meaningful header edit after submit -> refused (item 8: an edit never creates a version)
+    await assert.rejects(
+      updateInquiry(v1.id, { incoterms: 'CIF', projectName: 'Revised Project' }, actor),
+      (err: any) => err.code === 'INVALID_STATE' && /Copy it to a new version/.test(err.message)
+    );
+    const v1Still = await getInquiryById(v1.id);
+    assert.equal(v1Still?.isCurrent, true);
+    assert.equal(v1Still?.incoterms, 'FOB');
+    assert.equal(
+      await prisma.commercialInquiry.count({ where: { inquiryGroupKey: v1.inquiryGroupKey } }),
+      1,
+      'no version was created by the edit'
+    );
+
+    // 4) Copy to new version is the explicit way: V2 supersedes V1, then V2 is edited in place
+    const v2 = await createInquiryRevision(v1.id, actor);
     assert.equal(v2.versionNo, 2);
     assert.equal(v2.status, 'DRAFT');
     assert.equal(v2.supersedesInquiryId, v1.id);
     assert.equal(v2.isCurrent, true);
-    assert.equal(v2.incoterms, 'CIF');
-    assert.equal(v2.projectName, 'Revised Project');
+    const v2Edited = await updateInquiry(v2.id, { incoterms: 'CIF', projectName: 'Revised Project' }, actor);
+    assert.equal(v2Edited.id, v2.id);
+    assert.equal(v2Edited.incoterms, 'CIF');
+    assert.equal(v2Edited.projectName, 'Revised Project');
 
     const v1After = await getInquiryById(v1.id);
     assert.equal(v1After?.isCurrent, false);
   });
 
-  it('T3: line add/update/delete after calculation auto-creates V2..V4 and race-safe FOR UPDATE prevents duplicate revision', async () => {
+  it('T3: line add/update/delete after calculation are refused; concurrent Copy to new version creates exactly one V2', async () => {
     const prisma = getPrisma()!;
     const v1 = await createInquiry(
       {
         customerId: `C-${stamp}`,
         customerName: `T3 Customer ${stamp}`,
-        projectName: 'Line Auto Revision',
+        projectName: 'Line Edit Refused',
         currency: 'USD',
       },
       actor
     );
+    createdInquiryIds.push(v1.id);
     const l1 = await addInquiryLine(v1.id, { cableDescription: 'Cable Line 1', requestedQuantity: 2 }, actor);
 
     // Mark V1 as VIP-calculated (NOT_SUBMITTED)
@@ -191,60 +208,36 @@ describe('Phase 2 T3 and T4 checks', () => {
       },
     });
 
-    // Concurrent revision-worthy edits on V1 -> exactly one creates V2
-    const race = await Promise.allSettled([
-      updateInquiry(v1.id, { projectName: 'Race Winner A' }, actor),
-      updateInquiry(v1.id, { projectName: 'Race Winner B' }, actor),
-    ]);
+    const refused = (err: any) => err.code === 'INVALID_STATE';
+    await assert.rejects(updateInquiry(v1.id, { projectName: 'Changed' }, actor), refused);
+    await assert.rejects(addInquiryLine(v1.id, { cableDescription: 'Added', requestedQuantity: 5 }, actor), refused);
+    await assert.rejects(updateInquiryLine(v1.id, l1.id, { requestedQuantity: 9 }, actor), refused);
+    await assert.rejects(deleteInquiryLine(v1.id, l1.id, actor), refused);
+    assert.equal(await prisma.commercialInquiry.count({ where: { inquiryGroupKey: v1.inquiryGroupKey } }), 1);
+
+    // Concurrent Copy to new version -> exactly one V2 (race-safe FOR UPDATE + partial unique index)
+    const race = await Promise.allSettled([createInquiryRevision(v1.id, actor), createInquiryRevision(v1.id, actor)]);
     const wins = race.filter((r) => r.status === 'fulfilled');
-    const losses = race.filter((r) => r.status === 'rejected');
+    const losses = race.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
     assert.equal(wins.length, 1, `expected 1 winner, got ${JSON.stringify(race)}`);
     assert.equal(losses.length, 1);
-
-    const v2 = (wins[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof updateInquiry>>>).value;
+    assert.equal(losses[0].reason?.code, 'INVALID_STATE');
+    const v2 = (wins[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof createInquiryRevision>>>).value;
     assert.equal(v2.versionNo, 2);
+    assert.equal(v2.lines.length, 1);
 
-    // Mark V2 as SUBMITTED and add a line -> creates V3
-    await prisma.commercialInquiry.update({
-      where: { id: v2.id },
-      data: {
-        status: 'SUBMITTED',
-        commercialMetadata: {
-          ...(v2.commercialMetadata as Record<string, unknown>),
-          portalLifecycle: 'NOT_SUBMITTED',
-        },
-      },
-    });
-    const addedOnV3 = await addInquiryLine(v2.id, { cableDescription: 'Added on V3', requestedQuantity: 5 }, actor);
-    assert.notEqual(addedOnV3.inquiryId, v2.id);
-    const v3 = await getInquiryById(addedOnV3.inquiryId);
-    assert.equal(v3?.versionNo, 3);
-    assert.equal(v3?.lines.length, 2);
-
-    // Mark V3 as READY_FOR_COMMERCIAL and update line -> creates V4
-    await prisma.commercialInquiry.update({
-      where: { id: v3!.id },
-      data: { status: 'READY_FOR_COMMERCIAL' },
-    });
-    const v3Line1 = v3!.lines.find((l) => l.lineNumber === 1)!;
-    const updatedOnV4 = await updateInquiryLine(v3!.id, v3Line1.id, { requestedQuantity: 9 }, actor);
-    assert.notEqual(updatedOnV4.inquiryId, v3!.id);
-    const v4 = await getInquiryById(updatedOnV4.inquiryId);
-    assert.equal(v4?.versionNo, 4);
-    assert.equal(Number(v4?.lines.find((l) => l.lineNumber === 1)?.requestedQuantity), 9);
-
-    // Mark V4 as SUBMITTED and delete line 2 -> creates V5 with 1 line
-    await prisma.commercialInquiry.update({
-      where: { id: v4!.id },
-      data: { status: 'SUBMITTED' },
-    });
-    const v4Line2 = v4!.lines.find((l) => l.lineNumber === 2)!;
-    const delRes = await deleteInquiryLine(v4!.id, v4Line2.id, actor);
-    assert.equal(delRes.revised, true);
-    assert.notEqual(delRes.inquiryId, v4!.id);
-    const v5 = await getInquiryById(delRes.inquiryId);
-    assert.equal(v5?.versionNo, 5);
-    assert.equal(v5?.lines.length, 1);
+    // V2 is Draft: line edits happen in place
+    const added = await addInquiryLine(v2.id, { cableDescription: 'Added on V2', requestedQuantity: 5 }, actor);
+    assert.equal(added.inquiryId, v2.id);
+    const v2Line1 = (await getInquiryById(v2.id))!.lines.find((l) => l.lineNumber === 1)!;
+    const updated = await updateInquiryLine(v2.id, v2Line1.id, { requestedQuantity: 9 }, actor);
+    assert.equal(updated.inquiryId, v2.id);
+    const delRes = await deleteInquiryLine(v2.id, added.id, actor);
+    assert.equal(delRes.revised, false);
+    assert.equal(delRes.inquiryId, v2.id);
+    const v2After = await getInquiryById(v2.id);
+    assert.equal(v2After?.lines.length, 1);
+    assert.equal(Number(v2After?.lines[0].requestedQuantity), 9);
   });
 
   it('T4: recalculating against an existing quotation refreshes inquiryVersionNo and inquirySnapshot header fields', async () => {

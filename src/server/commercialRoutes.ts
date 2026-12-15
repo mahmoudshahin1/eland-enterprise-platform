@@ -875,13 +875,15 @@ inquiriesRouter.post('/:id/new-version', async (req, res) => {
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    const inquiry = await createInquiryRevision(req.params.id, actor);
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason : undefined;
+    const inquiry = await createInquiryRevision(req.params.id, actor, reason);
     res.status(201).json({
       inquiry: projectInquiryForActor(inquiry, actor),
-      message: `Inquiry version V${inquiry.versionNo} created successfully.`,
+      message: `Copied to new version V${inquiry.versionNo}.`,
     });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
+    if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
   }

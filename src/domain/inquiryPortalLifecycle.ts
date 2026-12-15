@@ -241,7 +241,7 @@ export function canReviseEditableInquiry(input: {
     return { ok: false, reason: `Inquiry is ${status || lifecycle} and cannot be revised.` };
   }
   if (lifecycle === 'ACCEPTED') {
-    return { ok: false, reason: 'Approved inquiries require an explicit Create Revision request.' };
+    return { ok: false, reason: 'Approved and locked. Copy it to a new version to change anything.' };
   }
   const meta = metadataRecord(input.commercialMetadata);
   const released =

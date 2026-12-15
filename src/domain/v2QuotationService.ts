@@ -451,3 +451,28 @@ export function buildCommercialOfferSnapshot(quotation: {
 export function isQuotationIssued(quotation: { issuedAt?: Date | null }): boolean {
   return quotation.issuedAt != null;
 }
+
+/**
+ * A quotation is generated for one inquiry version and takes that version's number:
+ * inquiry V3 gives quotation V3. The quotation number continues from the previous version's
+ * quotation when (number, version) is still free; otherwise a new number is allocated, so the
+ * unique (quotationNumber, versionNo) key stays valid and issued quotations are never renumbered.
+ */
+export function resolveQuotationVersionIdentity(input: {
+  inquiryVersionNo: number | null | undefined;
+  previousQuotationNumber?: string | null;
+  takenVersionNos?: number[];
+}): { versionNo: number; reuseNumber: string | null } {
+  const raw = Number(input.inquiryVersionNo);
+  const versionNo = Number.isFinite(raw) && raw > 0 ? Math.trunc(raw) : 1;
+  const previous = String(input.previousQuotationNumber || '').trim();
+  if (!previous) return { versionNo, reuseNumber: null };
+  const taken = new Set((input.takenVersionNos || []).map((n) => Math.trunc(Number(n))));
+  return { versionNo, reuseNumber: taken.has(versionNo) ? null : previous };
+}
+
+/** The version a quotation shows: the stored version, which equals its inquiry version for new quotations. */
+export function quotationVersionLabelNo(quotation: { versionNo?: number | null }): number {
+  const n = Number(quotation.versionNo);
+  return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 1;
+}

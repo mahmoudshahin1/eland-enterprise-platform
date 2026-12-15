@@ -48,7 +48,8 @@ import {
   portalLifecycleFromInquiry,
   withPortalLifecycle,
 } from '../domain/inquiryPortalLifecycle';
-import { createAutoRevisionOnEdit } from './inquiryPortalLifecycleRepository';
+import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
+import { INQUIRY_LOCKED_LINE, inquiryEditBlockedReason } from '../domain/inquiryVersioning';
 import { lookupCustomerMasterId, resolveCustomerMasterIdForActor, assertCustomerBusinessScope } from './customerScope';
 import { applyMarketMetalSourceOnUpdate, applySystemMarketMetalDefaultsOnCreate } from '../domain/marketMetalPriceDefaults';
 import { assertInquiryMetalOverridePatchAllowed } from '../domain/inquiryMetalOverridePolicy';
@@ -301,7 +302,8 @@ export async function createInquiry(
 
   const inquiry = await prisma.$transaction(async (tx) => {
     inquiryNumber = (await allocateNextNumberTx(tx, 'INQ_COMMERCIAL', new Date())).value;
-    groupKey = input.customerReference || inquiryNumber;
+    // The inquiry number is the stable parent key; a shared customer reference must not merge two inquiries.
+    groupKey = inquiryNumber;
     commercialMetadata.displayInquiryNumber = inquiryNumber;
     return tx.commercialInquiry.create({
       data: {
@@ -963,7 +965,7 @@ async function loadMutableInquiry(inquiryId: string, actor: RequestActor) {
     throw err;
   }
   if (portalLifecycleFromInquiry(inquiry) === 'ACCEPTED') {
-    const err = new Error(`Inquiry ${inquiry.inquiryNumber} is approved and cannot be edited. Create a revision instead.`);
+    const err = new Error(INQUIRY_LOCKED_LINE);
     (err as Error & { code: string }).code = 'INVALID_STATE';
     throw err;
   }
@@ -997,13 +999,14 @@ async function resolveMutableInquiryForEdit(
       allowInPlaceCosmeticOnly: true,
     };
   }
-  const revisedInquiry = await createAutoRevisionOnEdit(inquiry.id, options.reason, actor);
-  return {
-    inquiry: revisedInquiry,
-    revised: true,
-    priorLines: inquiry.lines,
-    allowInPlaceCosmeticOnly: false,
-  };
+  // An edit never creates a version. A calculated or submitted version is refused instead;
+  // Copy to new version (copyInquiryToNewVersion) is the only way to change it.
+  const err = new Error(
+    inquiryEditBlockedReason(inquiry) ||
+      `Inquiry ${inquiry.inquiryNumber} is calculated or submitted. Copy it to a new version to change anything.`
+  );
+  (err as Error & { code: string }).code = 'INVALID_STATE';
+  throw err;
 }
 
 function findTargetLineAfterRevision<T extends { id: string; lineNumber: number }>(
@@ -1255,108 +1258,13 @@ export async function cancelInquiry(inquiryId: string, actor: RequestActor) {
   return updated;
 }
 
-export async function createInquiryRevision(inquiryId: string, actor: RequestActor) {
-  const prisma = requirePrisma();
-  const current = await prisma.commercialInquiry.findFirst({
-    where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
-    include: { lines: { orderBy: { lineNumber: 'asc' } } },
-  });
-  if (!current) {
-    const err = new Error(`Inquiry ${inquiryId} not found.`);
-    (err as Error & { code: string }).code = 'NOT_FOUND';
-    throw err;
-  }
-  assertCanAccessInquiryOwnership(actor, current.customerId, current.customerMasterId);
-  if (current.status !== 'SUBMITTED') {
-    const err = new Error('Only submitted inquiries can be revised.');
-    (err as Error & { code: string }).code = 'INVALID_STATE';
-    throw err;
-  }
-  if (!current.isCurrent) {
-    const err = new Error('Only the current inquiry version can be revised.');
-    (err as Error & { code: string }).code = 'INVALID_STATE';
-    throw err;
-  }
-
-  const nextVersion = (current.versionNo || 1) + 1;
-
-  const created = await prisma.$transaction(async (tx) => {
-    const inquiryNumber = (await allocateNextNumberTx(tx, 'INQ_COMMERCIAL', new Date())).value;
-    await tx.commercialInquiry.update({
-      where: { id: current.id },
-      data: { isCurrent: false },
-    });
-
-    const next = await tx.commercialInquiry.create({
-      data: {
-        inquiryNumber,
-        customerId: current.customerId,
-        customerMasterId: current.customerMasterId,
-        customerName: current.customerName,
-        contactPerson: current.contactPerson,
-        customerReference: current.customerReference,
-        inquiryDate: current.inquiryDate,
-        requestedDeliveryDate: current.requestedDeliveryDate,
-        currency: current.currency,
-        incoterms: current.incoterms,
-        paymentTerms: current.paymentTerms,
-        deliveryTerms: current.deliveryTerms,
-        projectName: current.projectName,
-        status: 'DRAFT',
-        notes: current.notes,
-        salesAgent: current.salesAgent,
-        quotationOwner: current.quotationOwner || actor.name || actor.email,
-        commercialMetadata: current.commercialMetadata ?? Prisma.JsonNull,
-        inquiryGroupKey: current.inquiryGroupKey || current.customerReference || current.inquiryNumber,
-        versionNo: nextVersion,
-        isCurrent: true,
-        supersedesInquiryId: current.id,
-        createdBy: actor.name || actor.email || current.createdBy,
-        modifiedBy: actor.name || actor.email || current.modifiedBy,
-        lines: {
-          create: current.lines.map((line) => ({
-            lineNumber: line.lineNumber,
-            materialNumber: line.materialNumber,
-            customerCode: line.customerCode,
-            itemCode: line.itemCode,
-            cableDescription: line.cableDescription,
-            requestedQuantity: line.requestedQuantity,
-            quantityUom: line.quantityUom,
-            requestedLengthMeters: line.requestedLengthMeters,
-            cuttingLengthMeters: line.cuttingLengthMeters,
-            drumType: line.drumType,
-            cableTolerancePercent: line.cableTolerancePercent,
-            drumSchedule: line.drumSchedule === null ? Prisma.JsonNull : line.drumSchedule,
-            configurationPayload:
-              line.configurationPayload === null ? Prisma.JsonNull : line.configurationPayload,
-            cableAuthorityStatus: line.cableAuthorityStatus,
-            technicalOfficeRequestId: line.technicalOfficeRequestId,
-            costingReadinessStatus: line.costingReadinessStatus,
-            costingRunId: line.costingRunId,
-            materialCost: line.materialCost,
-            materialCostCurrency: line.materialCostCurrency,
-            status: 'DRAFT',
-            notes: line.notes,
-          })),
-        },
-      },
-      include: { lines: { orderBy: { lineNumber: 'asc' } }, quotations: true },
-    });
-    return next;
-  });
-
-  appendAudit({
-    actorId: actor.id,
-    actorName: actor.name || actor.email,
-    entity: 'CommercialInquiry',
-    entityId: created.inquiryNumber,
-    action: 'SUPERSEDE',
-    oldValue: { inquiryNumber: current.inquiryNumber, versionNo: current.versionNo },
-    newValue: { inquiryNumber: created.inquiryNumber, versionNo: created.versionNo },
-    message: `Created inquiry revision V${created.versionNo} from ${current.inquiryNumber} V${current.versionNo}`,
-  });
-
-  return created;
+/**
+ * Staff "Copy to new version" (POST /api/inquiries/:id/new-version). It runs through the same
+ * copyInquiryToNewVersion path as the customer revision, so there is one way a version is created.
+ * A new version still gets a new inquiry number, as before.
+ */
+export async function createInquiryRevision(inquiryId: string, actor: RequestActor, reason?: string) {
+  return copyInquiryToNewVersion(inquiryId, actor, { mode: 'STAFF', reason, numbering: 'ALLOCATE' });
 }
 
 export async function listInquiryVersions(inquiryId: string, actor: RequestActor) {
@@ -1374,7 +1282,8 @@ export async function listInquiryVersions(inquiryId: string, actor: RequestActor
   return prisma.commercialInquiry.findMany({
     where: { inquiryGroupKey: groupKey },
     include: { lines: { orderBy: { lineNumber: 'asc' } } },
-    orderBy: [{ versionNo: 'asc' }, { createdAt: 'asc' }],
+    // Newest first: every version list reads this order.
+    orderBy: [{ versionNo: 'desc' }, { createdAt: 'desc' }],
   });
 }
 

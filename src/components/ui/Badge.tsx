@@ -15,7 +15,9 @@ export type BadgeTone =
   | 'info'
   | 'brand'
   | 'copper'
-  | 'aluminium';
+  | 'aluminium'
+  /** Orange already means Approved; it is used for nothing else. */
+  | 'approved';
 
 const toneClasses: Record<BadgeTone, string> = {
   neutral: 'bg-slate-100 text-slate-700 border-slate-200',
@@ -26,6 +28,7 @@ const toneClasses: Record<BadgeTone, string> = {
   brand: 'bg-brand-50 text-brand-600 border-brand-200',
   copper: 'bg-orange-50 text-orange-800 border-orange-200',
   aluminium: 'bg-sky-50 text-sky-800 border-sky-200',
+  approved: 'bg-accent-50 text-accent-700 border-accent-200',
 };
 
 export interface BadgeProps {

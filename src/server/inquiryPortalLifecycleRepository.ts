@@ -12,15 +12,14 @@ import { assertCanAccessInquiryOwnership } from './rbac';
 import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
 import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
 import {
-  canReviseEditableInquiry,
   commercialMetadataForCopy,
   displayInquiryNumber,
   inquiryCalculationFingerprint,
-  portalCanCreateRevision,
   portalLifecycleFromInquiry,
   revisionDeadlineAtFrom,
   withPortalLifecycle,
 } from '../domain/inquiryPortalLifecycle';
+import { INQUIRY_LOCKED_LINE, decideCopyToNewVersion, type CopyToNewVersionMode } from '../domain/inquiryVersioning';
 import {
   buildInquiryVersionSnapshot,
   diffInquiryVersions,
@@ -110,10 +109,16 @@ export async function preparePortalCalculateTarget(inquiryId: string, actor: Req
   assertCanAccessInquiryOwnership(actor, current.customerId, current.customerMasterId);
   const lifecycle = portalLifecycleFromInquiry(current);
   if (lifecycle === 'ACCEPTED') {
-    throwCode('This inquiry is approved and cannot be recalculated. Create a revision instead.', 'INVALID_STATE');
+    throwCode(INQUIRY_LOCKED_LINE, 'INVALID_STATE');
   }
   if (lifecycle === 'CANCELED' || current.status === 'CANCELLED') {
     throwCode('A canceled inquiry cannot be calculated.', 'INVALID_STATE');
+  }
+  if (current.isCurrent === false) {
+    throwCode(
+      `V${current.versionNo || 1} is an earlier version and is read-only. Open the current version, or copy this one to a new version.`,
+      'INVALID_STATE'
+    );
   }
   return {
     inquiryId: current.id,
@@ -166,7 +171,8 @@ export async function finishPortalCalculate(input: {
   });
   await prisma.commercialInquiry.update({
     where: { id: input.inquiryId },
-    data: { isCurrent: true, commercialMetadata: metadata as Prisma.InputJsonValue },
+    // Calculation never changes which version is current and never creates a version.
+    data: { commercialMetadata: metadata as Prisma.InputJsonValue },
   });
 
   await appendServerAudit({
@@ -367,119 +373,142 @@ export async function copyInquiryAsNew(inquiryId: string, actor: RequestActor) {
   return created;
 }
 
-async function createPortalRevisionInTx(
-  tx: Prisma.TransactionClient,
-  locked: Awaited<ReturnType<typeof loadInquiry>>,
-  reason: string,
+function familyGroupKey(row: { inquiryGroupKey?: string | null; customerReference?: string | null; inquiryNumber: string }) {
+  return row.inquiryGroupKey || row.customerReference || row.inquiryNumber;
+}
+
+function isUniqueViolation(err: unknown): boolean {
+  return Boolean(err && typeof err === 'object' && (err as { code?: string }).code === 'P2002');
+}
+
+const NEW_VERSION_CONFLICT_MESSAGE =
+  'Another version of this inquiry is still a draft. Finish or discard it before copying to a new version.';
+
+/**
+ * Copy to new version: the only way an inquiry version is created.
+ * Clones the source version (current or an older one) into a new Draft row in the same inquiry
+ * (same inquiryGroupKey). The source row is not changed; the previous current row only stops
+ * being current. Refused with INVALID_STATE (HTTP 409) while another version is still Draft.
+ * Race-safe: every row of the inquiry is locked inside the transaction, and the partial unique
+ * index commercial_inquiry_one_working_version_per_group backs it up in the database.
+ */
+export async function copyInquiryToNewVersion(
+  inquiryId: string,
   actor: RequestActor,
-  options?: { allowCalculatedOrSubmitted?: boolean }
+  options: { mode: CopyToNewVersionMode; reason?: string; numbering?: 'DISPLAY_SUFFIX' | 'ALLOCATE' }
 ) {
-  const group = locked.inquiryGroupKey || locked.inquiryNumber;
-  const family = await tx.commercialInquiry.findMany({
-    where: { OR: [{ inquiryGroupKey: group }, { inquiryNumber: group }, { id: locked.id }] },
-  });
-  const active = family.find((row) => {
-    if (row.id === locked.id || row.isCurrent === false || row.status === 'CANCELLED') return false;
-    const lifecycle = portalLifecycleFromInquiry(row);
-    return lifecycle === 'OPEN' || lifecycle === 'NOT_SUBMITTED';
-  });
-  if (active) throwCode(`Revision ${active.inquiryNumber} is already open.`, 'INVALID_STATE');
-  const order = await tx.epcSalesOrder.findFirst({
-    where: { inquiryId: { in: family.map((row) => row.id) }, status: { not: 'CANCELLED' } },
-    orderBy: { createdAt: 'desc' },
-  });
-  const salesOrderSent = Boolean(order && order.integrationStatus !== 'NOT_SENT');
-  const decision = options?.allowCalculatedOrSubmitted
-    ? canReviseEditableInquiry({
-        status: locked.status,
-        commercialMetadata: locked.commercialMetadata,
-        isCurrent: locked.isCurrent,
-        salesOrderSent,
-      })
-    : portalCanCreateRevision({
-        status: locked.status,
-        commercialMetadata: locked.commercialMetadata,
-        isCurrent: locked.isCurrent,
+  const trimmed = String(options.reason || '').trim();
+  if (options.mode === 'PORTAL' && !trimmed) throwCode('A revision reason is required.', 'VALIDATION_FAILED');
+  const source = await loadInquiry(inquiryId);
+  assertCanAccessInquiryOwnership(actor, source.customerId, source.customerMasterId);
+  const prisma = requirePrisma();
+  const group = familyGroupKey(source);
+  let previousCurrent: { id: string; versionNo: number | null } | null = null;
+  let created;
+  try {
+    created = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${source.id} OR "inquiryGroupKey" = ${group} ORDER BY id FOR UPDATE`;
+      const locked = await tx.commercialInquiry.findUnique({
+        where: { id: source.id },
+        include: { lines: { orderBy: { lineNumber: 'asc' } } },
+      });
+      if (!locked) throwCode(`Inquiry ${inquiryId} not found.`, 'NOT_FOUND');
+      const family = await tx.commercialInquiry.findMany({
+        where: { OR: [{ inquiryGroupKey: group }, { id: locked.id }] },
+      });
+      const order = await tx.epcSalesOrder.findFirst({
+        where: { inquiryId: { in: family.map((row) => row.id) }, status: { not: 'CANCELLED' } },
+        orderBy: { createdAt: 'desc' },
+      });
+      const salesOrderSent = Boolean(order && order.integrationStatus !== 'NOT_SENT');
+      const decision = decideCopyToNewVersion({
+        source: locked,
+        family,
+        mode: options.mode,
         vip: canCalculateInquiry(locked),
         salesOrderSent,
       });
-  if (decision.ok === false) throwCode(decision.reason, 'INVALID_STATE');
-
-  const nextVersion = (locked.versionNo || 1) + 1;
-  const display = displayInquiryNumber(locked);
-  const inquiryNumber = `${display}-V${nextVersion}`;
-  const openedAt = new Date().toISOString();
-  const metadata = withPortalLifecycle(locked.commercialMetadata, 'OPEN', {
-    displayInquiryNumber: display,
-    calculatedLineFingerprint: null,
-    calculatedSnapshot: null,
-    calculatedAt: null,
-    acceptedAt: null,
-    revisionDeadlineAt: null,
-    sourceQuotationId: null,
-    sourceQuotationNumber: null,
-    sourceQuotationVersion: null,
-    releasedSalesOrderId: null,
-    releasedAgreementId: null,
-    requestedFulfillmentType: null,
-    productionStatus: null,
-    releasedToProductionAt: null,
-    supersededByVersion: null,
-    supersededByInquiryId: null,
-    supersededAt: null,
-    revisionReason: reason,
-    revisionOpenedAt: openedAt,
-    revisionOpenedBy: actor.name || actor.email || 'user',
-    revisionBaseSalesOrderId: order?.id ?? null,
-    revisionOfInquiryId: locked.id,
-  });
-  await tx.commercialInquiry.update({ where: { id: locked.id }, data: { isCurrent: false } });
-  return tx.commercialInquiry.create({
-    data: {
-      inquiryNumber,
-      customerId: locked.customerId,
-      customerMasterId: locked.customerMasterId,
-      customerName: locked.customerName,
-      contactPerson: locked.contactPerson,
-      customerReference: locked.customerReference,
-      inquiryDate: locked.inquiryDate,
-      requestedDeliveryDate: locked.requestedDeliveryDate,
-      currency: locked.currency,
-      incoterms: locked.incoterms,
-      paymentTerms: locked.paymentTerms,
-      deliveryTerms: locked.deliveryTerms,
-      projectName: locked.projectName,
-      status: 'DRAFT',
-      notes: locked.notes,
-      salesAgent: locked.salesAgent,
-      quotationOwner: locked.quotationOwner || actor.name || actor.email,
-      commercialMetadata: metadata as Prisma.InputJsonValue,
-      inquiryGroupKey: group,
-      versionNo: nextVersion,
-      isCurrent: true,
-      supersedesInquiryId: locked.id,
-      createdBy: actor.name || actor.email || locked.createdBy,
-      modifiedBy: actor.name || actor.email || locked.modifiedBy,
-      lines: { create: lineCreates(locked.lines) },
-    },
-    include: inquiryInclude(),
-  });
-}
-
-export async function createAutoRevisionOnEdit(inquiryId: string, reason: string, actor: RequestActor) {
-  const trimmed = String(reason || '').trim() || 'Edited after calculation/submission';
-  const current = await loadInquiry(inquiryId);
-  assertCanAccessInquiryOwnership(actor, current.customerId, current.customerMasterId);
-  const prisma = requirePrisma();
-  const created = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${current.id} FOR UPDATE`;
-    const locked = await tx.commercialInquiry.findUnique({
-      where: { id: current.id },
-      include: { lines: { orderBy: { lineNumber: 'asc' } } },
+      if (decision.ok === false) throwCode(decision.reason, 'INVALID_STATE');
+      const nextVersion = decision.nextVersionNo;
+      const display = displayInquiryNumber(locked);
+      const inquiryNumber =
+        options.numbering === 'ALLOCATE'
+          ? (await allocateNextNumberTx(tx, 'INQ_COMMERCIAL', new Date())).value
+          : `${display}-V${nextVersion}`;
+      const openedAt = new Date().toISOString();
+      const current = family.find((row) => row.isCurrent === true) || null;
+      previousCurrent = current ? { id: current.id, versionNo: current.versionNo } : null;
+      const metadata = withPortalLifecycle(locked.commercialMetadata, 'OPEN', {
+        displayInquiryNumber: display,
+        calculatedLineFingerprint: null,
+        calculatedSnapshot: null,
+        calculatedAt: null,
+        acceptedAt: null,
+        revisionDeadlineAt: null,
+        sourceQuotationId: null,
+        sourceQuotationNumber: null,
+        sourceQuotationVersion: null,
+        releasedSalesOrderId: null,
+        releasedAgreementId: null,
+        requestedFulfillmentType: null,
+        productionStatus: null,
+        releasedToProductionAt: null,
+        supersededByVersion: null,
+        supersededByInquiryId: null,
+        supersededAt: null,
+        cancelReason: null,
+        canceledAt: null,
+        canceledBy: null,
+        submittedToSales: null,
+        submittedToSalesAt: null,
+        revisionReason: trimmed || null,
+        revisionOpenedAt: openedAt,
+        revisionOpenedBy: actor.name || actor.email || 'user',
+        revisionBaseSalesOrderId: order?.id ?? null,
+        revisionOfInquiryId: locked.id,
+        copiedFromVersionNo: locked.versionNo || 1,
+        previousCurrentInquiryId: current?.id ?? null,
+      });
+      await tx.commercialInquiry.updateMany({
+        where: { id: { in: family.filter((row) => row.isCurrent).map((row) => row.id) } },
+        data: { isCurrent: false },
+      });
+      return tx.commercialInquiry.create({
+        data: {
+          inquiryNumber,
+          customerId: locked.customerId,
+          customerMasterId: locked.customerMasterId,
+          customerName: locked.customerName,
+          contactPerson: locked.contactPerson,
+          customerReference: locked.customerReference,
+          inquiryDate: locked.inquiryDate,
+          requestedDeliveryDate: locked.requestedDeliveryDate,
+          currency: locked.currency,
+          incoterms: locked.incoterms,
+          paymentTerms: locked.paymentTerms,
+          deliveryTerms: locked.deliveryTerms,
+          projectName: locked.projectName,
+          status: 'DRAFT',
+          notes: locked.notes,
+          salesAgent: locked.salesAgent,
+          quotationOwner: locked.quotationOwner || actor.name || actor.email,
+          commercialMetadata: metadata as Prisma.InputJsonValue,
+          inquiryGroupKey: group,
+          versionNo: nextVersion,
+          isCurrent: true,
+          supersedesInquiryId: locked.id,
+          createdBy: actor.name || actor.email || locked.createdBy,
+          modifiedBy: actor.name || actor.email || locked.modifiedBy,
+          lines: { create: lineCreates(locked.lines) },
+        },
+        include: inquiryInclude(),
+      });
     });
-    if (!locked) throwCode(`Inquiry ${inquiryId} not found.`, 'NOT_FOUND');
-    return createPortalRevisionInTx(tx, locked, trimmed, actor, { allowCalculatedOrSubmitted: true });
-  });
+  } catch (err) {
+    if (isUniqueViolation(err)) throwCode(NEW_VERSION_CONFLICT_MESSAGE, 'INVALID_STATE');
+    throw err;
+  }
+  const sourceVersion = source.versionNo || 1;
   await appendServerAudit({
     actorId: actor.id,
     actorName: actor.name || actor.email,
@@ -487,47 +516,29 @@ export async function createAutoRevisionOnEdit(inquiryId: string, reason: string
     entityId: created.inquiryNumber,
     action: 'REVISION_CREATED',
     newValue: {
-      reason: trimmed,
-      automatic: true,
-      previousInquiryId: current.id,
-      previousVersion: current.versionNo || 1,
+      reason: trimmed || null,
+      mode: options.mode,
+      previousInquiryId: source.id,
+      previousVersion: sourceVersion,
+      previousCurrentInquiryId: (previousCurrent as { id: string } | null)?.id ?? null,
       versionNo: created.versionNo,
     },
-    message: `Auto-created revision V${created.versionNo} from V${current.versionNo || 1}: ${trimmed}`,
+    message: `Copied V${sourceVersion} to new version V${created.versionNo}${trimmed ? `: ${trimmed}` : ''}`,
+  });
+  await appendServerAudit({
+    actorId: actor.id,
+    actorName: actor.name || actor.email,
+    entity: 'CommercialInquiry',
+    entityId: source.inquiryNumber,
+    action: 'COPIED_TO_NEW_VERSION',
+    newValue: { newInquiryId: created.id, newInquiryNumber: created.inquiryNumber, versionNo: created.versionNo },
+    message: `V${sourceVersion} copied to new version V${created.versionNo}. V${sourceVersion} is unchanged.`,
   });
   return created;
 }
 
 export async function createPortalRevision(inquiryId: string, reason: string, actor: RequestActor) {
-  const trimmed = String(reason || '').trim();
-  if (!trimmed) throwCode('A revision reason is required.', 'VALIDATION_FAILED');
-  const current = await loadInquiry(inquiryId);
-  assertCanAccessInquiryOwnership(actor, current.customerId, current.customerMasterId);
-  const prisma = requirePrisma();
-  const created = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${current.id} FOR UPDATE`;
-    const locked = await tx.commercialInquiry.findUnique({
-      where: { id: current.id },
-      include: { lines: { orderBy: { lineNumber: 'asc' } } },
-    });
-    if (!locked) throwCode(`Inquiry ${inquiryId} not found.`, 'NOT_FOUND');
-    return createPortalRevisionInTx(tx, locked, trimmed, actor);
-  });
-  await appendServerAudit({
-    actorId: actor.id,
-    actorName: actor.name || actor.email,
-    entity: 'CommercialInquiry',
-    entityId: created.inquiryNumber,
-    action: 'REVISION_CREATED',
-    newValue: {
-      reason: trimmed,
-      previousInquiryId: current.id,
-      previousVersion: current.versionNo || 1,
-      versionNo: created.versionNo,
-    },
-    message: `Opened V${created.versionNo} from V${current.versionNo || 1}: ${trimmed}`,
-  });
-  return created;
+  return copyInquiryToNewVersion(inquiryId, actor, { mode: 'PORTAL', reason, numbering: 'DISPLAY_SUFFIX' });
 }
 
 export async function discardPortalRevision(inquiryId: string, actor: RequestActor) {
@@ -542,6 +553,10 @@ export async function discardPortalRevision(inquiryId: string, actor: RequestAct
   }
   const prisma = requirePrisma();
   const discardedAt = new Date().toISOString();
+  // A copy taken from an older version restores the version that was current before the copy.
+  const previousCurrentId = metadataOf(current.commercialMetadata).previousCurrentInquiryId;
+  const restoreId =
+    typeof previousCurrentId === 'string' && previousCurrentId ? previousCurrentId : current.supersedesInquiryId!;
   await prisma.$transaction(async (tx) => {
     await tx.commercialInquiry.update({
       where: { id: current.id },
@@ -559,7 +574,7 @@ export async function discardPortalRevision(inquiryId: string, actor: RequestAct
       data: { status: 'CANCELLED', isCurrent: false },
     });
     await tx.commercialInquiry.update({
-      where: { id: current.supersedesInquiryId! },
+      where: { id: restoreId },
       data: { isCurrent: true },
     });
   });
@@ -569,10 +584,10 @@ export async function discardPortalRevision(inquiryId: string, actor: RequestAct
     entity: 'CommercialInquiry',
     entityId: current.inquiryNumber,
     action: 'REVISION_DISCARDED',
-    newValue: { restoredInquiryId: current.supersedesInquiryId },
+    newValue: { restoredInquiryId: restoreId },
     message: `Discarded V${current.versionNo || 1}`,
   });
-  return loadInquiry(current.supersedesInquiryId);
+  return loadInquiry(restoreId);
 }
 
 export async function acceptPortalInquiry(

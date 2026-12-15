@@ -1,4 +1,7 @@
 import { offerStatusLabel } from '../../domain/inquiryPortalLifecycle';
+import { buildInquiryVersionView } from './inquiryVersionPresentation';
+import { InquiryVersionBanner } from './InquiryVersionBanner';
+import { QuotationVersionLabel, VersionLabel } from '../ui/VersionLabel';
 import { MessageNotice } from '../ui/NoticeDialog';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -77,7 +80,7 @@ import {
 } from './inquiryWorkspaceTabs';
 import { isV2InquiryMetadata } from '../../domain/v2InquiryWorkflow';
 import { canCalculateInquiry, canSubmitInquiry } from '../../domain/inquiryProcessCommands';
-import { portalCanApprove, portalCanCreateRevision, portalCanceledSubtitle, portalInquiryEditable, portalLifecycleFromInquiry, portalVersionLabel } from '../../domain/inquiryPortalLifecycle';
+import { portalCanApprove, portalCanceledSubtitle, portalInquiryEditable, portalLifecycleFromInquiry, portalVersionLabel } from '../../domain/inquiryPortalLifecycle';
 import { formatVersionChangeLines, type VersionChangeItem } from '../../domain/inquiryVersionDiff';
 import { customerInquiryDetailPath } from '../../app/shellRoutes';
 import { fetchV2Quotation, v2QuotationPdfUrl, type V2QuotationDto } from '../../services/v2QuotationApiService';
@@ -553,7 +556,7 @@ export function BulkDeleteLinesConfirmModal(props: {
 }
 
 export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = ({
-  inquiryId,
+  inquiryId: routeInquiryId,
   onBack,
   onInquiryChanged,
   onAddNotification,
@@ -561,6 +564,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   initialTab,
 }) => {
   const { jwtToken, currentUser, hasPermission } = useAuth();
+  // Items 4 and 7: another version of the same inquiry opens in place; the route's id is the start.
+  const [inquiryId, setInquiryId] = useState(routeInquiryId);
+  useEffect(() => setInquiryId(routeInquiryId), [routeInquiryId]);
   const navigate = useNavigate();
   const location = useLocation();
   const requestedTab = (location.state as { tab?: DetailTab } | null)?.tab;
@@ -698,11 +704,12 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     // Only when a different inquiry is opened; later saves update the state directly.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inquiry?.id]);
-  const isEditable = isCustomer
-    ? Boolean(inquiry && portalInquiryEditable(inquiry))
-    : (inquiry?.status === 'DRAFT' || inquiry?.status === 'UNDER_REVIEW') &&
-      portalLifecycleFromInquiry(inquiry || {}) !== 'ACCEPTED' &&
-      portalLifecycleFromInquiry(inquiry || {}) !== 'CANCELED';
+  // Item 8: Edit changes the current version in place, and only while it is Draft.
+  const versionView = useMemo(
+    () => buildInquiryVersionView({ inquiry, versions, isCustomer }),
+    [inquiry, versions, isCustomer]
+  );
+  const isEditable = Boolean(versionView?.canEditInPlace);
   const editingLine = resolveOpenLine(inquiry?.lines, editingLineId);
   const scheduleLine = resolveOpenLine(inquiry?.lines, scheduleLineId);
 
@@ -1140,17 +1147,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     canShowInquiryCalculate(inquiry?.status, inquiry?.lines?.length || 0) &&
     (inquiry ? canCalculateInquiry(inquiry) : false);
   // isVipV2Inquiry is defined above for tabsList
-  const canNewVersion =
-    inquiry?.status === 'SUBMITTED' && inquiry.isCurrent !== false && !canCalculateInquiry(inquiry);
-  const revisionDecision = inquiry
-    ? portalCanCreateRevision({
-        status: inquiry.status,
-        commercialMetadata: inquiry.commercialMetadata,
-        isCurrent: inquiry.isCurrent !== false,
-        vip: canCalculateInquiry(inquiry),
-      })
-    : { ok: false as const, reason: 'Create a revision from an approved inquiry.' };
-  const canCreateRevision = revisionDecision.ok;
+  // Item 8: Copy to new version is the only way a version is created (staff and customer alike).
+  const canCreateRevision = Boolean(versionView?.canCopyToNewVersion && !versionView.copyBlockedReason);
+  const canNewVersion = false;
   const portalLifecycle = inquiry ? portalLifecycleFromInquiry(inquiry) : 'OPEN';
   const isDraftRevision = Boolean(
     inquiry &&
@@ -1214,15 +1213,12 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         ...(inquiry.commercialMetadata || {}),
         ...(payload.commercialMetadata || {}),
       };
+      // An edit never creates a version: the server saves in place or refuses.
       const updated = await updateCommercialInquiry(jwtToken, inquiry.id, payload);
-      const revised = updated.id !== inquiry.id;
       setInquiry(updated);
       setHeaderForm(buildHeaderFormFromInquiry(updated));
-      notify(revised ? `Saved as Revision ${updated.versionNo}.` : 'Inquiry header saved.');
+      notify('Inquiry header saved.');
       notifyInquiryChanged(updated);
-      if (revised && isCustomer) {
-        navigate(customerInquiryDetailPath(updated.id));
-      }
       if (deliveryFocusSignal > 0) {
         setTab('container_study');
         setContainerStudyRefreshKey((n) => n + 1);
@@ -1297,34 +1293,29 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     }
   };
 
-  const handleNewVersion = async () => {
-    if (!jwtToken || !inquiry) return;
-    try {
-      const updated = await createCommercialInquiryVersion(jwtToken, inquiry.id);
-      setInquiry(updated);
-      notify(`Opened version V${updated.versionNo}.`);
-      notifyInquiryChanged(updated);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'New version failed');
-    }
-  };
 
   const handleCreateRevision = async () => {
     if (!jwtToken || !inquiry) return;
     const reason = revisionReason.trim();
-    if (!reason) {
+    if (!reason && versionView?.copyNeedsReason) {
       notify('A revision reason is required.');
       return;
     }
     setRevisionBusy(true);
     try {
-      const created = await createPortalInquiryRevision(jwtToken, inquiry.id, reason);
+      // Copy to new version: the customer route keeps its reason rule; staff go through the same server path.
+      const created = isCustomer
+        ? await createPortalInquiryRevision(jwtToken, inquiry.id, reason)
+        : await createCommercialInquiryVersion(jwtToken, inquiry.id, reason || undefined);
       setRevisionDialogOpen(false);
       setRevisionReason('');
-      notify(`Opened revision V${created.versionNo}.`);
+      notify(`Copied V${versionView?.versionNo ?? inquiry.versionNo ?? 1} to new version V${created.versionNo}.`);
       notifyInquiryChanged(created);
       if (isCustomer) navigate(customerInquiryDetailPath(created.id));
-      else setInquiry(created);
+      else {
+        setInquiry(created);
+        onInquiryChangedRef.current?.(created);
+      }
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Revision failed');
     } finally {
@@ -1675,17 +1666,11 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         cuttingLengthMeters: cuttingM,
         drumType: lineEditForm.drumType,
       });
-      const targetInquiryId = updatedLine.inquiryId || inquiry.id;
-      const revised = targetInquiryId !== inquiry.id;
-      if (revised && isCustomer) {
-        setEditingLineId(null);
-        notify('Saved as a new revision.');
-        navigate(customerInquiryDetailPath(targetInquiryId));
-      } else {
-        await load();
-        setEditingLineId(null);
-        notify(revised ? 'Saved as a new revision.' : 'Line updated.');
-      }
+      // An edit never creates a version: the line is saved in place on this version.
+      void updatedLine;
+      await load();
+      setEditingLineId(null);
+      notify('Line updated.');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Line update failed');
     }
@@ -2273,8 +2258,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       {!isCustomer && v2Quotation && (
         <div className="flex flex-wrap items-center gap-2 border border-[#ccdcec] bg-white px-4 py-2.5" data-testid="internal-offer-documents">
           <span className="text-[12px] font-bold uppercase tracking-[0.1em] text-[#003d7c]">
-            Offer {v2Quotation.quotationNumber} · V{v2Quotation.versionNo} · {offerStatusLabel(v2Quotation)}
+            Offer {v2Quotation.quotationNumber} · {offerStatusLabel(v2Quotation)}
           </span>
+          <QuotationVersionLabel quotation={v2Quotation} />
           <DrumScheduleButton inquiryId={inquiry.id} fileStem={v2Quotation.quotationNumber} />
         </div>
       )}
@@ -2297,9 +2283,10 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       {revisionDialogOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/40 p-4">
           <div className="w-full max-w-md rounded-none bg-white p-5">
-            <h2 className="text-base font-bold text-slate-900">Create revision</h2>
+            <h2 className="text-base font-bold text-slate-900">Copy to new version</h2>
             <p className="mt-1 text-sm text-slate-600">
-              The approved inquiry stays locked. Describe why this revision is needed.
+              {`V${versionView?.versionNo ?? 1} stays unchanged as history. The copy becomes the newest, current version.`}
+              {versionView?.copyNeedsReason ? ' Describe why this new version is needed.' : ' A reason is optional.'}
             </p>
             <textarea
               className="mt-3 w-full rounded-none border border-slate-200 p-3 text-sm"
@@ -2315,10 +2302,10 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               <button
                 type="button"
                 className="rounded-none bg-brand-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
-                disabled={revisionBusy || !revisionReason.trim()}
+                disabled={revisionBusy || (Boolean(versionView?.copyNeedsReason) && !revisionReason.trim())}
                 onClick={() => void handleCreateRevision()}
               >
-                Create Revision
+                Copy to new version
               </button>
             </div>
           </div>
@@ -2345,8 +2332,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             }
             actions={
               <CustomerInquiryPrimaryActions
-                canEdit={Boolean(inquiry && portalInquiryEditable(inquiry))}
-                canSave={Boolean(inquiry && portalInquiryEditable(inquiry) && headerIsDirty)}
+                canEdit={isEditable}
+                canSave={Boolean(isEditable && headerIsDirty)}
                 canCalculate={Boolean(inquiry && portalInquiryEditable(inquiry) && canCalculate)}
                 canApprove={canApproveInquiry}
                 canSendToSales={canSendToSales}
@@ -2391,8 +2378,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-xl sm:text-2xl font-black text-brand-800 tracking-tight font-display">
-                {bannerIdentity?.title} - V{inquiry.versionNo || 1}
+                {bannerIdentity?.title}
               </h1>
+              <VersionLabel version={inquiry} />
               {!commercialFiguresPending &&
                 commercialTotals.grandTotal != null &&
                 inquiryFinancialTotalReady(headerForm?.copperPriceRate, headerForm?.aluminiumPriceRate, requiredMetals) && (
@@ -2604,25 +2592,16 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               </button>
             )}
 
-            {!isCustomer && canCreateRevision && (
+            {!isCustomer && versionView?.canCopyToNewVersion && (
               <button
                 type="button"
                 onClick={() => setRevisionDialogOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-none text-xs font-bold border border-brand-200 text-brand-700 bg-brand-50/50 hover:bg-brand-50 transition-colors"
+                disabled={!canCreateRevision}
+                title={versionView.copyBlockedReason || 'Copy this version to a new version'}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-none text-xs font-bold border border-brand-200 text-brand-700 bg-brand-50/50 hover:bg-brand-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>Create Revision</span>
-              </button>
-            )}
-
-            {canNewVersion && (
-              <button
-                type="button"
-                onClick={() => void handleNewVersion()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-none text-xs font-bold border border-brand-200 text-brand-700 bg-brand-50/50 hover:bg-brand-50 transition-colors"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>New Version</span>
+                <span>Copy to new version</span>
               </button>
             )}
 
@@ -2702,6 +2681,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         />
       )}
 
+      {inquiry && <InquiryVersionBanner inquiry={inquiry} view={versionView} onOpenVersion={setInquiryId} />}
+
       {Boolean(inquiry) && (
       <div className={isCustomer ? 'min-w-0 space-y-3' : 'contents'}>
 
@@ -2749,7 +2730,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             })();
           }}
           onChange={(patch) => setHeaderForm((prev) => (prev ? { ...prev, ...patch } : prev))}
-          onNewVersion={() => void handleNewVersion()}
+          onNewVersion={() => setRevisionDialogOpen(true)}
         />
       )}
 
@@ -3391,7 +3372,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           <VipContractStep
             inquiryId={inquiry.id}
             inquiryNumber={inquiry.inquiryNumber}
-            quotationLabel={v2Quotation ? `${v2Quotation.quotationNumber} · Rev ${v2Quotation.versionNo}` : null}
+            quotationLabel={v2Quotation ? `${v2Quotation.quotationNumber} · V${v2Quotation.versionNo}` : null}
             currency={inquiry.currency || 'USD'}
             productsTotal={commercialFiguresPending || commercialTotals.productsTotal == null ? null : Number(commercialTotals.productsTotal)}
             freightTotal={commercialFiguresPending || commercialTotals.freightTotal == null ? null : Number(commercialTotals.freightTotal)}

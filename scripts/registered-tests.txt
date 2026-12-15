@@ -362,3 +362,5 @@ src/server/customerPortalPermissions.test.ts
 src/server/phase3aMigrationSchema.test.ts
 src/server/phase3bOrgBackfill.test.ts
 src/server/phase4AuthDelegationEscalation.test.ts
+src/domain/inquiryVersioning.test.ts
+src/server/inquiryVersioning.db.test.ts

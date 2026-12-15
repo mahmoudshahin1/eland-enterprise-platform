@@ -39,6 +39,7 @@ import {
   evaluateQuotationReadiness,
   getDefaultQuotationValidityDays,
   isQuotationIssued,
+  resolveQuotationVersionIdentity,
   type V2LineReadinessInput,
   V2_QUOTATION_WORKFLOW_CHANNEL,
 } from '../domain/v2QuotationService';
@@ -302,8 +303,31 @@ export async function createV2QuotationDraft(
   }
 
   const prisma = requirePrisma();
-  const allocated = options?.quotationIdentity
-    ? { value: options.quotationIdentity.quotationNumber }
+  // Item 6: the quotation takes the inquiry version's number (inquiry V3 -> quotation V3).
+  const previousQuotation = options?.quotationIdentity
+    ? { id: options.quotationIdentity.supersedesQuotationId, quotationNumber: options.quotationIdentity.quotationNumber }
+    : inquiry.supersedesInquiryId
+      ? await prisma.commercialQuotation.findFirst({
+          where: { inquiryId: inquiry.supersedesInquiryId, workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL },
+          orderBy: [{ isCurrent: 'desc' }, { versionNo: 'desc' }],
+          select: { id: true, quotationNumber: true },
+        })
+      : null;
+  const takenVersionNos = previousQuotation
+    ? (
+        await prisma.commercialQuotation.findMany({
+          where: { quotationNumber: previousQuotation.quotationNumber },
+          select: { versionNo: true },
+        })
+      ).map((row) => row.versionNo)
+    : [];
+  const identity = resolveQuotationVersionIdentity({
+    inquiryVersionNo: inquiry.versionNo,
+    previousQuotationNumber: previousQuotation?.quotationNumber,
+    takenVersionNos,
+  });
+  const allocated = identity.reuseNumber
+    ? { value: identity.reuseNumber }
     : await allocateNextNumber('QUO_COMMERCIAL', actor);
   const validityDays = options?.validityDays ?? getDefaultQuotationValidityDays();
   const validUntil = calculateValidUntil(new Date(), validityDays);
@@ -410,9 +434,9 @@ export async function createV2QuotationDraft(
       customerMasterId: inquiry.customerMasterId,
       customerName: inquiry.customerName,
       contactPerson: inquiry.contactPerson,
-      versionNo: options?.quotationIdentity?.versionNo ?? 1,
+      versionNo: identity.versionNo,
       isCurrent: true,
-      supersedesQuotationId: options?.quotationIdentity?.supersedesQuotationId,
+      supersedesQuotationId: previousQuotation?.id ?? undefined,
       // Pre-issue V2 quotations stay OPEN until issued (SUBMITTED) or decided (ACCEPTED / REJECTED).
       status: 'OPEN',
       workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL,

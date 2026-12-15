@@ -427,7 +427,8 @@ export async function createV2Inquiry(input: CreateV2InquiryInput, actor: Reques
           notes: input.notes || null,
           status: 'DRAFT',
           commercialMetadata: applyInquiryProcessToMetadata(baseMetadata, resolvedProcess) as Prisma.InputJsonValue,
-          inquiryGroupKey: input.customerReference || inquiryNumber,
+          // The inquiry number is the stable parent key; a shared customer reference must not merge two inquiries.
+          inquiryGroupKey: inquiryNumber,
           createdBy: actor.name || actor.email || actor.id || null,
           modifiedBy: actor.name || actor.email || actor.id || null,
         },

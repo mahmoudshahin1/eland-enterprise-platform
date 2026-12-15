@@ -1,0 +1,65 @@
+import {
+  INQUIRY_LOCKED_LINE,
+  canEditInquiryVersionInPlace,
+  currentInquiryVersion,
+  decideCopyToNewVersion,
+  inquiryEditBlockedReason,
+  inquiryVersionNo,
+  inquiryVersionState,
+  sortInquiryVersionsNewestFirst,
+  type InquiryVersionRow,
+  type InquiryVersionState,
+} from '../../domain/inquiryVersioning';
+import { canCalculateInquiry } from '../../domain/inquiryProcessCommands';
+
+/**
+ * Presentation helper for the inquiry detail (items 4, 7, 8). The screen renders; the rules live in
+ * src/domain/inquiryVersioning.ts. Staff and customer read the same answer; only the copy mode differs.
+ */
+export type InquiryVersionView = {
+  state: InquiryVersionState;
+  versionNo: number;
+  /** Edit in place: only the current Draft. */
+  canEditInPlace: boolean;
+  /** The line shown on a locked version, and the reason a disabled Edit gives. */
+  lockedLine: string | null;
+  /** Copy to new version is offered (it may still be refused with the reason below). */
+  canCopyToNewVersion: boolean;
+  copyBlockedReason: string | null;
+  /** The customer route keeps its rule that a revision needs a reason. */
+  copyNeedsReason: boolean;
+  isSuperseded: boolean;
+  currentVersion: { id: string; versionNo: number } | null;
+  versionsNewestFirst: Array<InquiryVersionRow & { id: string }>;
+};
+
+export function buildInquiryVersionView<
+  T extends InquiryVersionRow & { id: string; inquiryNumber?: string | null; commercialMetadata?: unknown }
+>(input: { inquiry: T | null | undefined; versions: T[]; isCustomer: boolean }): InquiryVersionView | null {
+  const { inquiry, isCustomer } = input;
+  if (!inquiry) return null;
+  const family = input.versions.length ? input.versions : [inquiry];
+  const withSelf = family.some((v) => v.id === inquiry.id) ? family : [...family, inquiry];
+  const state = inquiryVersionState(inquiry);
+  const decision = decideCopyToNewVersion({
+    source: inquiry,
+    family: withSelf,
+    mode: isCustomer ? 'PORTAL' : 'STAFF',
+    vip: canCalculateInquiry(inquiry as Parameters<typeof canCalculateInquiry>[0]),
+  });
+  const current = currentInquiryVersion(withSelf);
+  const blocked = inquiryEditBlockedReason(inquiry);
+  return {
+    state,
+    versionNo: inquiryVersionNo(inquiry),
+    canEditInPlace: canEditInquiryVersionInPlace(inquiry),
+    lockedLine: state === 'APPROVED' ? INQUIRY_LOCKED_LINE : blocked,
+    // Offered on every version that is not the working Draft and not cancelled.
+    canCopyToNewVersion: state !== 'DRAFT' && state !== 'CANCELED',
+    copyBlockedReason: 'reason' in decision ? decision.reason : null,
+    copyNeedsReason: isCustomer,
+    isSuperseded: state === 'SUPERSEDED',
+    currentVersion: current && current.id !== inquiry.id ? { id: current.id, versionNo: inquiryVersionNo(current) } : null,
+    versionsNewestFirst: sortInquiryVersionsNewestFirst(withSelf),
+  };
+}

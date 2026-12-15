@@ -438,13 +438,15 @@ export async function discardPortalInquiryRevision(
   return data.inquiry;
 }
 
+/** Copy to new version (staff route). The original version is left unchanged. */
 export async function createCommercialInquiryVersion(
   token: string,
-  inquiryId: string
+  inquiryId: string,
+  reason?: string
 ): Promise<CommercialInquiryDto> {
   const data = await httpClient.post<{ inquiry: CommercialInquiryDto }>(
     `/api/inquiries/${encodeURIComponent(inquiryId)}/new-version`,
-    undefined,
+    reason ? { reason } : undefined,
     { token }
   );
   return data.inquiry;

@@ -22,7 +22,7 @@ import { Badge, Drawer } from '../ui';
 import { WoodenDrumIcon } from '../common/WoodenDrumIcon';
 import { SupportChatPanel } from './SupportChatPanel';
 import { customerFacingInquiryStatusLabel, customerFacingInquiryStatusTone } from './customerInquiryListPresentation';
-import { portalVersionLabel } from '../../domain/inquiryPortalLifecycle';
+import { inquiryVersionLabel } from '../../domain/inquiryVersioning';
 import {
   calculateInquiryPhaseProgress,
   customerBannerIdentity,
@@ -73,8 +73,8 @@ export function CustomerInquiryDetailHero({
           {/* Title, version, status and reference on one line */}
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <h1 className="text-[26px] font-normal uppercase leading-tight text-white">{identity.title}</h1>
-            <span className="text-[11px] font-bold px-2 py-0.5 bg-white/15 text-white font-mono">
-              {portalVersionLabel(inquiry.versionNo)}
+            <span data-testid="version-label" className="text-[11px] font-bold px-2 py-0.5 bg-white/15 text-white font-mono">
+              {inquiryVersionLabel(inquiry).text}
             </span>
             <span className="text-[11px] font-bold px-2 py-0.5 bg-white/15 text-white font-sans">
               {customerFacingInquiryStatusLabel(inquiry.status, inquiry.commercialMetadata)}
@@ -169,7 +169,7 @@ export function CustomerInquiryPrimaryActions({
       {canCreateRevision ? (
         <button type="button" className={heroGhostButtonClass} onClick={onCreateRevision}>
           <Pencil className="h-3.5 w-3.5" />
-          <span>Create Revision</span>
+          <span>Copy to new version</span>
         </button>
       ) : (
         <button type="button" className={heroEditButtonClass} onClick={onEdit} disabled={!canEdit}>

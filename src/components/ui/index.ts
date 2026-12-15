@@ -50,6 +50,8 @@ export { Stepper, resolveStepperState } from './Stepper';
 export type { StepperProps, StepperStep, StepperStageState } from './Stepper';
 
 export { SnapshotBanner, snapshotBannerFreezeCopy } from './SnapshotBanner';
+export { VersionLabel, QuotationVersionLabel } from './VersionLabel';
+export type { VersionLabelProps } from './VersionLabel';
 export type { SnapshotBannerProps, SnapshotLifecycle } from './SnapshotBanner';
 
 export { ValidationSummary } from './ValidationSummary';
