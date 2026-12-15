@@ -1,0 +1,242 @@
+# Inquiry versioning review
+
+## Phase 1: data and versions (commit fee6b0d)
+
+Reviewed `git diff 0df7c50 fee6b0d` against items 1, 6 and 8 of the plan and decisions A-E. Checks run on the scratch database (eland_scratch):
+- `src/server/inquiryVersioning.db.test.ts`: 7/7 pass.
+- `src/domain/inquiryVersioning.test.ts`: 12/12 pass.
+- `src/server/inquiryPortalStatusCounts.test.ts` and `src/domain/inquiryPortalLifecycle.test.ts` pass.
+- `src/server/t3AndT4BatchChecks.test.ts`: 3/4 pass. The one failure is "CableMaster row required", which is environmental.
+- `npx tsc --noEmit`: 40 errors, the same as the baseline.
+
+I also ran a throwaway probe against the scratch database. It lives outside the repo and cleaned up after itself. It confirmed findings 8.1 and O2 below.
+
+### Item 1: one inquiry, versions as children: APPROVED
+
+- There is no new table. `inquiryGroupKey` is the parent and each `CommercialInquiry` row is one version.
+- The partial unique index `commercial_inquiry_one_working_version_per_group` is added in a new migration, after the empty keys are backfilled. It follows the 20260911220000 pattern.
+- `copyInquiryToNewVersion` locks the family rows `FOR UPDATE` inside a transaction. It refuses with `INVALID_STATE`, which the route returns as 409 with a readable message. A P2002 from the index is also mapped to 409.
+- Done-when is met. In the DB test, three concurrent requests give one success and two 409s, and exactly one current Draft remains.
+
+### Item 6: the quotation carries the inquiry version number: FIX REQUIRED
+
+The server side is correct. `createV2QuotationDraft` (`src/server/v2QuotationRepository.ts` ~306-334) takes `inquiry.versionNo` and continues the previous version's quotation number when (number, version) is free. Otherwise it allocates a new number, so the unique key holds and issued quotations are never renumbered. The "labelled V4 / V3 as history" part of Done-when is not met yet:
+
+1. **History quotations are labelled "Current".** `QuotationVersionLabel` (`src/components/ui/VersionLabel.tsx` ~33-43) builds its state from `quotation.isCurrent` and `status`. Creating the V4 quotation does not touch the V3 quotation, which keeps `isCurrent = true` and stays not SUPERSEDED until V4 is approved. So opening inquiry V3 shows its issued, unaccepted offer as "V3 · Current" (CommercialInquiryDetail internal offer strip).
+   - What would satisfy it: derive the quotation label from the inquiry version it belongs to (an offer on a non-current inquiry row reads "V3 · Superseded", or Approved where accepted). Do not rely on the quotation's own `isCurrent`.
+2. **The customer quotations page shows no version.** `src/components/v2/customer/V2CustomerQuotationsPage.tsx` (a file listed in item 6) renders `customerInquiryListRow().commercialState` = "Quotation Q-1 · STATUS" (`src/components/v2/customer/v2CustomerInquiryPresentation.ts` ~155). Every inquiry version now reuses the same quotation number, so the customer cannot tell V3 from V4.
+   - What would satisfy it: render the shared version label (`QuotationVersionLabel`, or the inquiry `VersionLabel`) in that cell, from the same domain helper. No new wording.
+3. **No test covers the Done-when end to end.** Only the pure `resolveQuotationVersionIdentity` is unit-tested.
+   - What would satisfy it: a DB or repository test with inquiry V3 and quotation V3, then copy to V4 and create its quotation. Assert V4 with the same number, and that V3 is still readable and shows as history.
+
+### Item 8: edit in place, or copy to a new version: FIX REQUIRED
+
+Most of the item is in place:
+- The automatic revision on edit is gone. `resolveMutableInquiryForEdit` now refuses.
+- `/new-version` and `/revisions` both go through `copyInquiryToNewVersion`.
+- Calculation no longer sets `isCurrent`.
+- The locked line text is exact, and the source row is unchanged after a copy (DB-tested).
+
+Three gaps remain:
+
+1. **An approved version can still be edited through routes that do not use `loadMutableInquiry`.** A VIP version is approved with `status` still `DRAFT` and `portalLifecycle = ACCEPTED`: `acceptPortalInquiry` does not change `status`, and the existing fixtures seed it that way. The probe on scratch confirmed these writes:
+   - `addV2InquiryLine` (POST `/api/v2/inquiries/:id/lines`) added a line to an approved version. It did the same on a superseded `isCurrent = false` row. It checks only `status === 'DRAFT'` (`src/server/v2InquiryConfigurationRepository.ts` ~533). The same check is used by `persistV2ConfigurationSnapshot` (~731) and the cutting, drum and costing-run routes.
+   - `addInquiryAttachment` (POST `/api/inquiries/:id/attachments`) has no state check. `deleteInquiryAttachment` checks only `status` (`src/server/commercialRepository.ts` ~2636, ~2741). Both succeeded on the approved version.
+   - Line attachment upsert and delete have no inquiry state check. `calculateInquiryCost` and `calculateInquiryLineCost` check only `status` (~2273, ~2405).
+   - What would satisfy it: one shared guard based on `inquiryEditBlockedReason` (current, Draft, not ACCEPTED) on every inquiry and line write path, returning 409 with the locked line. Add a DB test that tries each write route on an approved version (status DRAFT + ACCEPTED, and SUBMITTED + ACCEPTED) and on a superseded version, and asserts 409 and no change.
+2. **The customer revision rules are bypassed when the copy is taken from an older version.** `decideCopyToNewVersion` (`src/domain/inquiryVersioning.ts` ~166-170) returns ok for any `isCurrent === false` source before the PORTAL checks run. A customer can therefore make a new version after the revision window has closed, on a non-VIP inquiry, or after the sales order was sent or the agreement was released. The plan says to keep the customer revision window and reason rules unless asked. The unit test "copies an older version" (PORTAL) currently asserts this bypass.
+   - What would satisfy it: in PORTAL mode, apply `portalCanCreateRevision` (VIP, window, released, sales order sent) to the family's current version whatever the source is. Change that test to expect a refusal when the window is closed.
+3. **Edit is not hidden on an approved version for the customer.** `CustomerInquiryPrimaryActions` (`src/components/customer/CustomerInquiryDetailChrome.tsx` ~168-179) still renders a disabled Edit button whenever Copy to new version is not offered, for example when the window is closed. The item says "Edit is disabled and hidden" on an approved version.
+   - What would satisfy it: do not render Edit (or Save) when the state is APPROVED. The locked line in `InquiryVersionBanner` already says why.
+
+### Further observations (non-blocking)
+
+- **O1, approving a copy taken from an older version supersedes the wrong rows.** `acceptPortalInquiry` (unchanged) uses `supersedesInquiryId`, which is the copy source, to supersede the previous ACCEPTED quotation and to write `supersededBy*` into that version's metadata. Take V3 copied from V1 while V2 is approved: approving V3 rewrites V1's metadata and leaves V2's ACCEPTED quotation not superseded. Use the stored `previousCurrentInquiryId`. Writing into an approved row's metadata also conflicts with "an approved version is never mutated". Please fix this before item 7 exposes copy-from-older in the UI.
+- **O2, legacy shared group keys.** Older rows were keyed by `customerReference || inquiryNumber`, so separate inquiries can share a key. In that case:
+  - the migration skips the index with only a `RAISE WARNING`, which is easy to miss during deploy;
+  - `copyInquiryToNewVersion` sets `isCurrent = false` on every current row of the group (the probe confirmed it un-currents the other inquiry);
+  - the guard can return a false 409.
+
+  Run a duplicate-key query on production data before deploy, and list this under OPEN DECISIONS. The change of the group key for new inquiries to `inquiryNumber` was not asked for and should be listed there too.
+- **O3, non-Draft current versions are still edited in place.** Cosmetic header edits (notes, contact, owner, `commercialMetadata`) and drum-schedule confirm/auto-optimise still save in place on calculated or submitted versions that are not approved (`allowInPlaceCosmeticOnly`; `loadMutableInquiry`). This disagrees with `canEditInquiryVersionInPlace` and with "only while that version is Draft". Either close it or record it as an open decision. The drum modal's `readOnly` still uses `portalInquiryEditable` (CommercialInquiryDetail ~4299), so it is editable on superseded or submitted rows where the server refuses.
+- **O4, quotation numbering outside the V2 draft path.** `reviseV2Quotation`, used by staff Revise and by custom-cable costing, still makes quotation V(n+1) on the same inquiry version. The legacy `createQuotationFromInquiry` ("Generate Quotation" on non-V2 inquiries) hardcodes `versionNo: 1`. Both break "inquiry V3 gives quotation V3". Routing a revise through Copy to new version would create versions as a side effect of costing, so the numbering of a revised quotation needs an owner decision; record it.
+- **O5, quotation draft race.** In `createV2QuotationDraft` the number-reuse check runs outside a transaction. Two concurrent creates can hit P2002 and return 500. The previous version's quotation is also not marked superseded when the new version's quotation is created (see 6.1).
+- **O6, discard from the staff screen.** The 409 text says "Finish or discard it", but the staff screen offers no Discard (`isCustomer && isDraftRevision`).
+- **O7, leftovers.** `const canNewVersion = false` and `void updatedLine` in CommercialInquiryDetail.tsx can go.
+
+## Phase 1 re-review (commit 010de1f)
+
+Reviewed `git diff fee6b0d 010de1f`, and the whole phase `git diff 0df7c50 010de1f`, against items 1, 6 and 8 and against the problems listed in the Phase 1 section above. Checks run on the scratch database (eland_scratch):
+- `src/server/inquiryVersioning.db.test.ts`: 9/9 pass. This includes the two new tests: the write lock, and quotation V3 -> V4.
+- `src/domain/inquiryVersioning.test.ts`: 15/15 pass.
+- `src/domain/inquiryPortalLifecycle.test.ts` 8/8 and `src/server/inquiryPortalStatusCounts.test.ts` 5/5 pass.
+- `npx tsc --noEmit`: 40 errors, the same as the baseline.
+- Some other DB tests fail on scratch: `t3AndT4BatchChecks` ("CableMaster row required"), `shippingCostMaster.e2e`, `decision5Issue` and `costingLineageDurability` (drum plan validation returns `BLOCKED_ENGINEERING_APPROVAL`, and a `costingRun.create` fixture fails). None of them goes through code this commit changed, so I treat them as environmental. Please confirm with `npm test` on a seeded database before the batch is pushed.
+- I ran a throwaway probe (an inline script, no file written, cleaned up after itself). It confirmed finding 8.1 below.
+
+### Item 1: one inquiry, versions as children: APPROVED
+
+Unchanged by the fixes apart from the wording of the 409 message. The concurrency test still passes: three concurrent requests give one success and two 409s, and exactly one Draft remains.
+
+### Item 6: the quotation carries the inquiry version number: APPROVED
+
+All three earlier findings are fixed:
+- **6.1 fixed.** `quotationVersionRow` (`src/domain/inquiryVersioning.ts`) builds the quotation's label from the inquiry version the quotation belongs to. `QuotationVersionLabel` takes `inquiry`, and both places that use it pass it. A V3 quotation on the superseded inquiry V3 now reads "V3 · Superseded". The V4 quotation reads "V4 · Current".
+- **6.2 fixed.** `V2CustomerQuotationsPage.tsx` renders the shared `QuotationVersionLabel` beside the quotation state. The customer projection keeps `versionNo`, `isCurrent` and `status` on quotations.
+- **6.3 fixed.** The DB test seeds inquiry V3 with issued quotation V3, copies it to V4, and resolves V4's quotation identity: same number, version 4, with `supersedesQuotationId` pointing to V3. The V3 quotation keeps its number, its version and its inquiry. The label half of Done-when is covered by the pure test in `inquiryVersioning.test.ts`.
+- **O5 is fixed too.** A concurrent second draft for the same version now returns CONFLICT (409 through `handleErr`) instead of 500.
+
+### Item 8: edit in place, or copy to a new version: FIX REQUIRED
+
+Fixed:
+- **8.2.** `decideCopyToNewVersion` now applies the PORTAL rules to the family's current version when the source is older. The test now expects a refusal when the window is closed, for a non-VIP customer, and after the sales order was sent.
+- **8.3.** `CustomerInquiryPrimaryActions` no longer renders Edit or Save when the version is APPROVED or superseded.
+- **8.1, in part.** The shared guard `assertInquiryVersionWritable` (`src/server/inquiryVersionGuard.ts`) is now applied to:
+  - the header and line routes, through `loadMutableInquiry`;
+  - `addV2InquiryLine` and `persistV2ConfigurationSnapshot`;
+  - inquiry documents (upload and delete);
+  - line technical-offer files (upsert and delete);
+  - legacy drum-schedule confirm;
+  - `calculateInquiryCost` and `calculateInquiryLineCost`.
+
+  Each of these returns 409, and the DB test proves it on DRAFT+ACCEPTED, on SUBMITTED+ACCEPTED and on a superseded row.
+- **O1.** Approval now supersedes the stored `previousCurrentInquiryId`, not the copy's source.
+
+Still open, so Done-when ("an approved version cannot be edited by any route") is not met:
+
+1. **The V2 cutting, drum-plan and costing-run write routes still check only `status`.** The earlier review named these routes explicitly. They have no version guard and no lifecycle check, so an approved VIP version (status DRAFT, lifecycle ACCEPTED), a SUBMITTED+ACCEPTED version and a superseded row all pass:
+   - `persistV2CuttingLengthPlan` (`src/server/v2CuttingLengthRepository.ts` ~237-242). It locks only READY_FOR_COMMERCIAL, QUOTED, CLOSED and CANCELLED. Routes: POST `/:id/lines/:lineId/cutting-plans` and `/cutting-requirements`.
+     - The probe confirmed it. On a DRAFT+ACCEPTED V2 inquiry the call passed the lock check and stopped only at SNAPSHOT_REQUIRED. A line with a configuration snapshot would have saved a new cutting plan on the approved version.
+   - `assertInquiryEditable` in `src/server/v2DrumPlanRepository.ts` ~237-246. It uses the same status-only list. It is used by `createDraftV2DrumPlan` (~436), `validateV2DrumPlan` (~586) and `confirmV2DrumPlan` (~674). Routes: POST `/drum-plans`, `/drum-plans/:planId/validate` and `/drum-plans/:planId/confirm`.
+   - `assertCostingAllowed` in `src/server/v2CostingRunRepository.ts` ~20-28. It allows any DRAFT or UNDER_REVIEW row. It is used by `calculateV2CostingRun` (~102). Route: POST `/:id/lines/:lineId/costing-runs/calculate`.
+   - What would satisfy Done-when:
+     - call `assertInquiryVersionWritable(inquiry)` in each of these functions, before any write;
+     - extend the DB test "no write route changes an approved or earlier version" to call them on the same three rows (DRAFT+ACCEPTED, SUBMITTED+ACCEPTED, superseded) and assert 409 with no new `V2CuttingLengthPlan`, `V2DrumPlan` or costing-run rows.
+
+     For the drum-plan and costing-run calls, the test needs a minimal snapshot or handoff fixture, or the guard has to run before `loadSelectionContext` / `resolveV2Handoff` so that it can be tested without one.
+   - **Also check the container study writes.** POST `/api/inquiries/:inquiryId/container-study-workspace/calculate` and `/select`, and POST `/inquiries/:inquiryId/shipment-groups`, also have no version check (`selectInquiryContainerOption` in `src/server/inquiryContainerStudyService.ts` ~520 updates the shipment group's container preference). Either guard them the same way, or, if logistics must still work on an approved version, list that exception under OPEN DECISIONS.
+
+### Non-blocking notes
+
+- **N1. A history quotation always reads "Superseded".** An accepted V3 quotation on a superseded inquiry V3 reads "V3 · Superseded", not "V3 · Approved", because `isCurrent = false` wins in `inquiryVersionState`. This matches the inquiry's own label and meets "labelled V3 as history". If accepted offers should read Approved in history, change it in `quotationVersionRow` only.
+- **N2. Approval still writes into the previous version.** `acceptPortalInquiry` still writes `portalLifecycle: ACCEPTED` and `supersededBy*` into the previous version's metadata (`inquiryPortalLifecycleRepository.ts` ~743-756).
+  - This was already the behaviour on the base commit.
+  - It is still a mutation of a locked row.
+  - Since the fix, the row written may be a previous current version that was never accepted, and it is then marked ACCEPTED.
+
+  Record it under OPEN DECISIONS, or write only the `supersededBy*` fields without changing the lifecycle.
+- **N3. Workflow costing skips the guard.** `calculateInquiryLineCost` skips the guard when `allowSubmitted` is set (`vipAutoCostService.ts` ~76) or when the line is in the custom-cable costing queue. That is a workflow path, not a user edit route. Add it to the O4 entry (quotation numbering outside the V2 draft path) under OPEN DECISIONS.
+- **N4. VIP is read from the source row.** `copyInquiryToNewVersion` passes `vip: canCalculateInquiry(locked)`, read from the source row, while the other gate inputs come from the current version. This is harmless if VIP is per customer. Otherwise read it from the same row as the gate.
+- **N5. Earlier notes still open.** O2, O3, O4 and O6 from the first review are unchanged and still belong under OPEN DECISIONS. O7 (leftovers) is done.
+
+## Phase 1 second re-review (aaec821)
+
+Reviewed `git show aaec821` and the whole phase `git diff 0df7c50 aaec821 -- src prisma` against items 1, 6 and 8. Checks run on the scratch database (eland_scratch, 127.0.0.1:5433):
+- `src/server/inquiryVersioning.db.test.ts` and `src/domain/inquiryVersioning.test.ts`: 24/24 pass (9 DB, 15 unit).
+- `npx tsc --noEmit`: 40 errors, the same as the baseline.
+- A throwaway probe (inline `tsx --eval`, no file written, cleaned up its rows) confirmed finding 8.4 below.
+
+### Item 1: one inquiry, versions as children: APPROVED
+
+Not touched by aaec821. The concurrency test still passes.
+
+### Item 6: the quotation carries the inquiry version number: APPROVED
+
+Not touched by aaec821. The V3 -> V4 quotation test still passes.
+
+### Item 8: edit in place, or copy to a new version: FIX REQUIRED (narrow)
+
+Every route the previous review listed is now guarded, and each refusal reaches HTTP 409 through the route's own error handler:
+
+| Route | Guard | Error | Handler -> 409 |
+|---|---|---|---|
+| POST `/:id/lines/:lineId/cutting-plans`, `/cutting-requirements` | `persistV2CuttingLengthPlan` (`v2CuttingLengthRepository.ts:232`), after load, before any write | INVALID_STATE | `handleErr` (`v2InquiryConfigurationRoutes.ts:134`) |
+| POST `/drum-plans` | `createDraftV2DrumPlan` (`v2DrumPlanRepository.ts:433`), `assertInquiryIdWritable` before `loadSelectionContext` | INVALID_STATE | `handleErr` |
+| POST `/drum-plans/:planId/validate`, `/confirm` | `v2DrumPlanRepository.ts:588`, `:677`, before the plan lookup and `assertInquiryEditable` | INVALID_STATE | `handleErr` |
+| POST `/costing-runs/calculate` | `calculateV2CostingRun` (`v2CostingRunRepository.ts:102`), before `resolveV2Handoff` | INVALID_STATE | `handleErr` |
+| POST `/inquiries/:inquiryId/container-study-workspace/calculate`, `/select` | `inquiryContainerStudyService.ts:386`, `:527` (`domainError: true`) | DomainError CONFLICT | `sendDomainError` (`containerStudyRoutes.ts:60`) |
+| POST `/shipment-groups`, `/inquiries/:inquiryId/shipment-groups`, V2 `/:id/shipment-groups` | `createShipmentGroup` (`containerStudyRepository.ts:229`) | DomainError CONFLICT | `sendDomainError`; `handleErr` (`:160`) for the V2 route |
+| POST `/container-studies`, `/inquiries/:inquiryId/container-studies`, V2 `/:id/container-studies` | `createContainerStudy` (`containerStudyRepository.ts:586`) | DomainError CONFLICT | as above |
+| PATCH shipment group (id-keyed) | `updateShipmentGroup` (`containerStudyRepository.ts:343`), added beyond the list | DomainError CONFLICT | `sendDomainError` |
+
+`mapErrorToHttp` (`httpErrorMapper.ts:106`) also maps both codes to 409, which is what the DB test asserts. The extra lookup in `assertInquiryIdWritable` keeps the ownership check (`assertCanAccessInquiryOwnership` throws a DomainError UNAUTHORIZED, so the container routes still answer 401 and not 500). `inquiryNumber` is unique, so the id-or-number lookup finds the same row as the later loader. Callers inside workflows (`vipCalculateService.ts:524`, `standardWorkflowOrchestrator.ts:396`) now hit the guard too; both run on a current, unapproved version, so nothing legitimate is blocked.
+
+The test "no write route changes an approved or earlier version" now calls all nine new writes on the three locked rows (DRAFT+ACCEPTED, SUBMITTED+ACCEPTED, superseded). It asserts 409, that the message is the version lock's own reason (so another 409 rule cannot make it pass), and that no cutting plan, drum plan, costing calculation, shipment group or container study row exists afterwards. That is a sound test of these routes. Two limits: it checks `mapErrorToHttp`, not the routers' own handlers (I checked those by reading, table above), and its superseded row is also ACCEPTED, so it does not cover a superseded row that was never approved. The guard treats `isCurrent = false` as locked regardless, so this is not a gap in the code.
+
+Copy, change log and "no version as a side effect" are unchanged and still hold (`approvedFamily.length === 1`).
+
+Still open, found by looking for other write routes on an inquiry version:
+
+4. **V2 engineering status transition writes to approved and earlier versions.** POST `/api/v2/inquiries/:id/engineering-status` -> `transitionV2InquiryEngineeringStatus` (`src/server/v2InquiryConfigurationRepository.ts:1051-1062`) checks only `assertV2StatusTransition(inquiry.status, toStatus)`, then updates `status` and `commercialMetadata` (`:1113`). The probe confirmed:
+   - SUBMITTED+ACCEPTED (approved) -> ENGINEERING_REVIEW: succeeded, status changed.
+   - Superseded SUBMITTED V1 (after a staff copy to V2) -> ENGINEERING_REVIEW: succeeded, status changed on the earlier version.
+
+   The superseded case is the realistic one: staff may copy a submitted version, and the old row can then keep moving through engineering review towards READY_FOR_COMMERCIAL.
+   - What would satisfy it: refuse with the shared guard when the row is superseded or cancelled, and on an approved row allow only the closing transition (QUOTED -> CLOSED), if the owner wants closing to stay possible. Add the route to the DB test's write list.
+5. **System TDS attach adds line attachments to locked versions.** POST `/api/custom-cable-requests/inquiry/:inquiryId/attach-tds` -> `attachMissingLineTds` (`src/server/lineTdsAttachment.ts:10-52`, create at `:36`) adds a TECHNICAL_OFFER attachment to every line that has none, with no version check. The manual line-attachment route is guarded, so this is the same write by another route.
+   - What would satisfy it: in `attachMissingLineTds`, return `[]` (attach nothing) when `inquiryWriteLockedReason` is set for the inquiry. The background and readiness callers then keep working, and the explicit route changes nothing. Add it to the DB test.
+
+### Container study routes keyed by study or group id
+
+I agree that leaving validate/confirm of shipment groups and validate/confirm/supersede/calculate of container studies unguarded is acceptable as an open decision for Phase 1:
+- None of them writes to `CommercialInquiry` or `CommercialInquiryLine` (I searched `containerStudyRepository.ts`, `inquiryContainerStudyService.ts` and `containerStudy*.ts` for inquiry or line writes; there are none). They change logistics records only.
+- No new group or study can now be created on a locked version, so they can only act on records made while the version was a Draft.
+- Costing on a locked version is blocked, so a study change cannot flow into a new costing run there.
+
+Record under OPEN DECISIONS that a confirmed study on an approved or earlier version can still be recalculated, confirmed or superseded. Note one side effect: `supersedeShipmentGroup` (`containerStudyRepository.ts:527-567`) marks the old group SUPERSEDED, then calls `createShipmentGroup`. On a locked version that call now returns 409 and the catch block restores the old status. The result is correct, but it is two writes, not a transaction. Prefer to check the version before the first update.
+
+### Non-blocking notes (add to OPEN DECISIONS)
+
+- **N6. Cancel on an earlier or approved version.** `cancelInquiry` (`commercialRepository.ts:1199-1239`, POST `/api/inquiries/:id/cancel`) cancels any non-cancelled row and its EPC sales orders. The probe cancelled a superseded V1, which turns its label from "Superseded" into "Cancelled". Cancelling an approved inquiry is a business action, so this is a decision, not a bug. Decide whether an earlier version may be cancelled at all.
+- **N7. Submit has no version guard.** `submitV2Inquiry` (`v2InquiryConfigurationRepository.ts:883-890`) and legacy `submitInquiry` (`commercialRepository.ts:727-760`) check only `status`. On a DRAFT+ACCEPTED V2 row the probe got past the status check and stopped only at CONFIGURATION_REQUIRED. In practice `assertStandardSubmitAllowed` refuses VIP rows, which are the only rows that are approved while still DRAFT, so I found no real path. Adding the shared guard costs one line.
+- **N8. Quotation draft and pricing on an earlier version.** `createV2QuotationDraft` and `persistV2QuotationPricing` (`v2QuotationRepository.ts:312`, `:499`) do not check `isCurrent`. A superseded row that reaches READY_FOR_COMMERCIAL (see 8.4) could take a new quotation draft. Fold this into the O4 decision on quotation numbering outside the V2 draft path.
+- N1-N5 from the previous section are unchanged.
+
+## Phase 1 third re-review (ab5c17f)
+
+Reviewed `git show ab5c17f` against the two fixes asked for in the second re-review (8.4, 8.5) and the note on `supersedeShipmentGroup`. Checks run on the scratch database (eland_scratch, 127.0.0.1:5433):
+- `src/server/inquiryVersioning.db.test.ts` and `src/domain/inquiryVersioning.test.ts`: 24/24 pass (9 DB, 15 unit).
+- `npx tsc --noEmit`: 40 errors, the same as the baseline; none in the four files the commit touches.
+- Each fix removed in turn (source restored with `git checkout --` afterwards): the DB test fails both times (details below).
+- A throwaway probe (script in /tmp, deleted; it removed its own rows, 0 left) checked the cases the DB test does not cover.
+
+### Item 1: one inquiry, versions as children: APPROVED
+
+Not touched by ab5c17f. The concurrency test still passes.
+
+### Item 6: the quotation carries the inquiry version number: APPROVED
+
+Not touched by ab5c17f. The V3 -> V4 quotation test still passes.
+
+### Item 8: edit in place, or copy to a new version: APPROVED
+
+**8.4 engineering status: fixed.** `transitionV2InquiryEngineeringStatus` (`v2InquiryConfigurationRepository.ts:1063-1066`) now runs the shared guard after the scoped load and before `assertV2StatusTransition`. Only one case skips the guard: `toStatus === 'CLOSED'` on a current, Approved row. `ALLOWED_TRANSITIONS` (`v2InquiryWorkflow.ts:13-20`) allows CLOSED only from QUOTED, so the exception is exactly QUOTED -> CLOSED, as asked. The refusal is INVALID_STATE, which `handleErr` (`v2InquiryConfigurationRoutes.ts:131-140`) answers with 409 for the route at `:273`. Probe results:
+
+| Row | Transition | Result |
+|---|---|---|
+| Current, Approved, QUOTED | -> CLOSED | allowed; afterwards status CLOSED, portalLifecycle still ACCEPTED, so the row stays Approved and locked |
+| Current, Approved, QUOTED | -> CANCELLED | 409, locked line |
+| Superseded (Approved), QUOTED | -> CLOSED | 409, "V1 is an earlier version and is read-only" |
+| Current, not approved, QUOTED | -> CLOSED | allowed (unchanged behaviour) |
+| Current, not approved, ENGINEERING_REVIEW | -> ENGINEERING_BLOCKED | allowed (the normal path is not blocked) |
+
+The DB test adds the route to its write list, so all three locked rows are covered, with the message check and `status did not move`. Without the guard the test fails on the first row: "Illegal V2 inquiry status transition DRAFT -> ENGINEERING_REVIEW" instead of the locked line. The test checks that the guard runs before the transition rule, not only that a 409 comes back.
+
+**8.5 system TDS attach: fixed.** `attachMissingLineTds` (`lineTdsAttachment.ts:19-24`) reads the version and returns `[]` when `inquiryWriteLockedReason` is set, before the line query. This was the requested shape: the explicit route `/inquiry/:inquiryId/attach-tds` (`customCableRequestRoutes.ts:123`) changes nothing, and the readiness and line callers (`commercialRoutes.ts:439`, `:480`; `v2QuotationRepository.ts:696`, `:1064`) carry on as before. No legitimate path is lost: an inquiry only becomes Approved when its quotation is accepted (`v2QuotationRepository.ts:1800`, `inquiryPortalLifecycleRepository.ts:760`), which is after quotation approve and issue.
+
+The lookup is `findUnique({ id })`. A caller that passes an inquiry number gets no row, so it skips the guard. The line query then filters on the same value as `inquiryId` and finds no lines, so nothing is attached. This was already the behaviour before the commit, so it is not a gap.
+
+About the test: its material number `IVT-TDS-MAT` has no Cable Master TDS. Without the guard, the attach would still create nothing and return `[]`. Only the line-read counter detects a missing guard. I removed the guard and the test failed at "the system TDS attach stops at the version lock" (expected 0, actual 1), so the counter works (the Prisma delegate patch takes effect). The test checks where the guard sits, not that an attachment is held back. That is enough here, because the counter shows the attach never reaches the line query.
+
+**supersedeShipmentGroup: fixed.** `assertInquiryVersionWritableDomain(existing.inquiry)` now runs at `containerStudyRepository.ts:524`, after the ownership check and before the first `update` (`:528`). The include loads the full inquiry row, so the guard has every field it reads. Probe: I created a group on a Draft, marked the inquiry Approved and called supersede. The result was CONFLICT with the locked line, 0 `containerShipmentGroup.update` calls, the group's status unchanged and still one group. The DB test has no case for it (non-blocking, see below).
+
+Done-when check for item 8:
+- No route edits an approved version, and refusals carry the locked line. Every write route found in the three reviews is guarded, with the open decisions below.
+- Copy produces V(n+1) and leaves the original unchanged. Unchanged since 010de1f, and the tests pass.
+- No route creates a version as a side effect. `approvedFamily.length === 1` still holds after 19 refused writes and the TDS attach.
+- The original's change log reads correctly. Not touched by this commit.
+
+### Non-blocking notes
+
+- **N9. Tests for the two probe-only cases.** Add a DB test for the QUOTED -> CLOSED exception (allowed on the current Approved row, refused on a superseded one) and one for `supersedeShipmentGroup` on a locked version (409, no update). Both pass in the probe today. Without tests, a later edit to the guard condition or the order of the supersede steps would go unnoticed.
+- N1-N8 and the study-keyed container routes stay as recorded under OPEN DECISIONS. I found nothing in ab5c17f that changes them.
