@@ -128,7 +128,6 @@ export const CustomCableRequestDrawer: React.FC<Props> = ({
   const awaiting = state === 'CABLE_CREATED';
   // rc7: managers assign or work directly (never Take); engineers Take from the pool.
   const assignable = Boolean(request && canOfferTakeOrAssign(request.state, request.holderUserId, { canDistribute }));
-  const takeable = Boolean(stage === 'technical_office' && request && canOfferTake(request.state, request.holderUserId, { isManager: canApprove }));
   const designable = state === 'TO_IN_REVIEW' || state === 'CABLE_CREATED' || state === 'SUBMITTED_TO_TO' || state === 'RETURNED_TO_TO';
   const salesReady = state === 'SALES_READY';
   const inquiryId = request?.inquiryId || null;
@@ -203,7 +202,6 @@ export const CustomCableRequestDrawer: React.FC<Props> = ({
               </select>
             ),
           },
-          { id: 'take', label: 'Take', kind: 'primary', hidden: !takeable, onClick: () => run('take', 'Request taken — it is yours now.') },
           {
             id: 'open_design',
             label: 'Open Design Workbench',

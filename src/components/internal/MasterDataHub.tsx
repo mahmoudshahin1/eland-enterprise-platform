@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   Building2,
@@ -37,6 +38,8 @@ import { ImportCenterPage } from './importCenter/ImportCenterPage';
 import { Tabs } from '../ui';
 import { TechnicalOfficeExcelPreImport } from '../cable-configurator/v2/components/TechnicalOfficeExcelPreImport';
 import { TechnicalOfficeMasterParams } from '../cable-configurator/v2/components/TechnicalOfficeMasterParams';
+import { TechnicalOfficeMappingQueue } from '../cable-configurator/v2/components/TechnicalOfficeMappingQueue';
+import { TechnicalOfficeBomGovernanceQueue } from '../cable-configurator/v2/components/TechnicalOfficeBomGovernanceQueue';
 import { isTechnicalOfficeTabHidden } from '../../domain/technicalOfficeHiddenModules';
 import { MarketMetalImportPanel } from './MarketMetalImportPanel';
 import { ShippingCostMasterPanel } from './ShippingCostMasterPanel';
@@ -52,7 +55,20 @@ import {
 } from '../../types';
 import { DashboardStatCard } from '../common/DashboardStatCard';
 
-type HubTab = 'quality' | 'readiness' | 'customers' | 'cables' | 'boms' | 'raw' | 'drums' | 'import' | 'metals' | 'shipping' | 'params';
+type HubTab =
+  | 'quality'
+  | 'readiness'
+  | 'customers'
+  | 'cables'
+  | 'boms'
+  | 'raw'
+  | 'drums'
+  | 'import'
+  | 'metals'
+  | 'shipping'
+  | 'params'
+  | 'engineering-mapping'
+  | 'bom-governance';
 
 function useMasterTick() {
   const [tick, setTick] = useState(0);
@@ -110,14 +126,23 @@ export const MasterDataHub: React.FC = () => {
     userType: currentUser?.userType,
     permissions: currentUser?.permissions,
   });
+  const [searchParams, setSearchParams] = useSearchParams();
   const tick = useMasterTick();
-  const paramsHidden = isTechnicalOfficeTabHidden('params', [...(currentUser?.roles || []), currentUser?.role || '']);
+  const roleCodes = [...(currentUser?.roles || []), currentUser?.role || ''];
+  const paramsHidden = isTechnicalOfficeTabHidden('params', roleCodes);
+  const governanceHidden =
+    roleCodes.some((r) => String(r).toUpperCase() === 'TECHNICAL_OFFICE_ENGINEER') &&
+    !roleCodes.some((r) => ['SYSTEM_ADMINISTRATOR', 'TECHNICAL_OFFICE_MANAGER'].includes(String(r).toUpperCase()));
   const [tab, setTab] = useState<HubTab>(() => {
-    // Deep links from other modules: /internal/master-data?tab=drums|shipping|import|cables|...
+    // Deep links from other modules: /internal/master-data?tab=drums|shipping|import|cables|engineering-mapping|bom-governance|...
     const wanted = new URLSearchParams(window.location.search).get('tab');
-    const known: HubTab[] = ['quality', 'readiness', 'customers', 'cables', 'boms', 'raw', 'drums', 'import', 'metals', 'shipping', 'params'];
+    const known: HubTab[] = ['quality', 'readiness', 'customers', 'cables', 'boms', 'raw', 'drums', 'import', 'metals', 'shipping', 'params', 'engineering-mapping', 'bom-governance'];
     return wanted && (known as string[]).includes(wanted) ? (wanted as HubTab) : 'quality';
   });
+  useEffect(() => {
+    const wanted = searchParams.get('tab') as HubTab | null;
+    if (wanted) setTab(wanted);
+  }, [searchParams]);
   const [q, setQ] = useState('');
   const [importView, setImportView] = useState<'wizard' | 'legacy'>('wizard');
   const [cables, setCables] = useState<MasterCableCatalogItem[]>([]);
@@ -225,6 +250,12 @@ export const MasterDataHub: React.FC = () => {
     { id: 'import', label: 'Import Center', icon: CheckCircle2 },
     { id: 'metals', label: 'LME Prices', icon: Coins },
     { id: 'shipping', label: 'Shipping Cost', icon: Ship },
+    ...(governanceHidden
+      ? []
+      : [
+          { id: 'engineering-mapping' as HubTab, label: 'Engineering Mapping', icon: SlidersHorizontal },
+          { id: 'bom-governance' as HubTab, label: 'BOM Governance', icon: Layers3 },
+        ]),
     // Master parameters stay administrator-only (hidden from Technical Office roles, decision D4).
     ...(paramsHidden ? [] : [{ id: 'params' as HubTab, label: 'Master Parameters', icon: SlidersHorizontal }]),
   ];
@@ -249,6 +280,7 @@ export const MasterDataHub: React.FC = () => {
             key={t.id}
             onClick={() => {
               setTab(t.id);
+              setSearchParams({ tab: t.id }, { replace: true });
               setQ('');
             }}
             role="tab"
@@ -295,6 +327,8 @@ export const MasterDataHub: React.FC = () => {
       {tab === 'params' && !paramsHidden && <TechnicalOfficeMasterParams />}
       {tab === 'metals' && <MarketMetalImportPanel />}
       {tab === 'shipping' && <ShippingCostMasterPanel />}
+      {tab === 'engineering-mapping' && !governanceHidden && <TechnicalOfficeMappingQueue />}
+      {tab === 'bom-governance' && !governanceHidden && <TechnicalOfficeBomGovernanceQueue />}
 
       {tab === 'readiness' && (
         <div className="bg-white rounded-none border border-slate-200 p-5">

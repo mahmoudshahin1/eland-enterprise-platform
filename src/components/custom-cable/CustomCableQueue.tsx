@@ -17,7 +17,6 @@ import { calculateInquiryLineCost } from '../../services/commercialInquiryApiSer
 import { approveAndIssueQuotation } from '../../services/v2QuotationApiService';
 import { QuotationRevisionDiffPanel } from './QuotationRevisionDiffPanel';
 import { requiresCostingApproval, type CustomCableAction } from '../../domain/customCableWorkflow';
-import { TechnicalOfficeMappingQueue } from '../cable-configurator/v2/components/TechnicalOfficeMappingQueue';
 import { CustomCableBomForm } from './CustomCableBomForm';
 import { CustomCableFilterBar } from './CustomCableFilterBar';
 import { CustomCableRequestDrawer } from './CustomCableRequestDrawer';
@@ -105,7 +104,6 @@ export const CustomCableQueue: React.FC<{
   // Co-worker filter value the current list was loaded with (the deep-link focus waits for a matching list).
   const [loadedFilter, setLoadedFilter] = useState('');
   const [identicalWith, setIdenticalWith] = useState<string[]>([]);
-  const [attributesFor, setAttributesFor] = useState<string | null>(null);
   const [createFor, setCreateFor] = useState<string | null>(null);
   const [statusCounts, setStatusCounts] = useState<CustomCableStatusCounts | null>(null);
   const [pill, setPill] = useState<CustomCableStatusPill>('all');
@@ -368,11 +366,6 @@ export const CustomCableQueue: React.FC<{
                 )}
                 {stage === 'technical_office' && (
                   <>
-                    {canOfferTakeOrAssign(request.state, request.holderUserId, { canDistribute }) && (
-                      <button type="button" className={primary} disabled={busy} onClick={() => void act(request, 'take', 'Request taken.')}>
-                        Take
-                      </button>
-                    )}
                     {request.state === 'TO_IN_REVIEW' && (isHolder || canApprove) && (
                       <>
                         <button type="button" className={primary} disabled={busy} onClick={() => openCreate(request)}>
@@ -386,9 +379,6 @@ export const CustomCableQueue: React.FC<{
                           onClick={() => void act(request, 'mark_cable_created', 'Submitted for manager approval.')}
                         >
                           Submit for approval
-                        </button>
-                        <button type="button" className={secondary} disabled={busy || !request.createdMaterialNumber} onClick={() => setAttributesFor(attributesFor === request.id ? null : request.id)}>
-                          Attributes
                         </button>
                       </>
                     )}
@@ -528,12 +518,6 @@ export const CustomCableQueue: React.FC<{
                   </button>
                 )}
               </div>
-
-              {attributesFor === request.id && request.createdMaterialNumber && (
-                <div className="rounded-none border border-slate-200 bg-white p-2">
-                  <TechnicalOfficeMappingQueue initialMaterialNumber={request.createdMaterialNumber} />
-                </div>
-              )}
 
               {commentsFor === request.id && <RequestCommentsPanel requestId={request.id} token={jwtToken} />}
 

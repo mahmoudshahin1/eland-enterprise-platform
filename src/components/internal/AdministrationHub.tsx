@@ -20,6 +20,7 @@ import { AdministrationCustomersPanel } from './AdministrationCustomersPanel';
 import { OrganizationAdmin } from './admin/OrganizationAdmin';
 import { DashboardStatCard } from '../common/DashboardStatCard';
 import { WorkflowAdministrationPanel } from './WorkflowAdministrationPanel';
+import { UserIdentityText } from '../common/UserIdentityText';
 
 type AdminTab = 'overview' | 'users' | 'roles' | 'security' | 'customers' | 'customer_users' | 'organization' | 'settings' | 'workflows';
 
@@ -28,7 +29,12 @@ type SafeUser = {
   username: string;
   email: string;
   fullName: string;
+  jobTitle?: string;
   department?: string;
+  section?: string;
+  company?: string;
+  reportToUserId?: string | null;
+  isTechnicalOfficeDepartmentHead?: boolean;
   customerId?: string;
   userType: string;
   status: string;
@@ -436,11 +442,37 @@ export const AdministrationHub: React.FC = () => {
             </button>
           </div>
 
-          <div className="overflow-x-auto bg-white rounded-none border border-slate-200">
+          <div className="md:hidden space-y-3">
+            {users.length === 0 && (
+              <div className="bg-white border border-slate-200 p-6 text-center text-xs text-slate-500">
+                {busy ? 'Loading users…' : 'No users match the current filters.'}
+              </div>
+            )}
+            {users.map((u) => (
+              <div key={`m-${u.id}`} className="bg-white border border-slate-200 p-3 space-y-2 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <UserIdentityText fullName={u.fullName} role={u.roles?.[0] || u.role} jobTitle={u.jobTitle} />
+                  <span className="px-2 py-0.5 border border-slate-200 text-[11px]">{u.status}</span>
+                </div>
+                <div className="text-slate-600 break-all">{u.email}</div>
+                <div className="text-slate-600">
+                  {u.department || '—'}{u.section ? ` / ${u.section}` : ''}{u.isTechnicalOfficeDepartmentHead ? ' · TO Dept Head' : ''}
+                </div>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button className="underline" onClick={() => setEditUser(u)}>Edit</button>
+                  <button className="underline" onClick={() => setConfirm({ title: u.isActive ? 'Deactivate user' : 'Activate user', body: `${u.email} will be ${u.isActive ? 'prevented from signing in' : 'allowed to sign in'}.`, onConfirm: () => runAction(async () => { await api(`/api/admin/users/${u.id}/${u.isActive ? 'deactivate' : 'activate'}`, { method: 'POST' }); }) })}>
+                    {u.isActive ? 'Deactivate' : 'Activate'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto bg-white rounded-none border border-slate-200">
             <table className="min-w-full text-xs">
               <thead className="bg-slate-50 text-left">
                 <tr>
-                  {['Name', 'Email', 'Department', 'Customer', 'Roles', 'Status', 'Last login', 'Actions'].map((h) => (
+                  {['Name', 'Email', 'Department / Section', 'Customer', 'Roles', 'Status', 'Last login', 'Actions'].map((h) => (
                     <th key={h} className="px-3 py-2 font-extrabold text-slate-600">{h}</th>
                   ))}
                 </tr>
@@ -455,9 +487,19 @@ export const AdministrationHub: React.FC = () => {
                 )}
                 {users.map((u) => (
                   <tr key={u.id} className="border-t border-slate-100">
-                    <td className="px-3 py-2 font-semibold">{u.fullName}</td>
+                    <td className="px-3 py-2">
+                      <UserIdentityText fullName={u.fullName} role={u.roles?.[0] || u.role} jobTitle={u.jobTitle} />
+                    </td>
                     <td className="px-3 py-2">{u.email}</td>
-                    <td className="px-3 py-2">{u.department || '—'}</td>
+                    <td className="px-3 py-2">
+                      {u.department || '—'}
+                      {u.section ? ` / ${u.section}` : ''}
+                      {u.isTechnicalOfficeDepartmentHead && (
+                        <span className="ml-1.5 px-1.5 py-0.5 text-[10px] bg-blue-50 border border-blue-200 text-blue-800 font-bold">
+                          TO Head
+                        </span>
+                      )}
+                    </td>
                     <td className="px-3 py-2">{u.customerId || '—'}</td>
                     <td className="px-3 py-2">{(u.roles || []).join(', ') || u.role || '—'}</td>
                     <td className="px-3 py-2">{u.status}</td>
@@ -660,6 +702,7 @@ export const AdministrationHub: React.FC = () => {
         <Modal title={`Edit ${editUser.fullName}`} onClose={() => setEditUser(null)}>
           <EditUserForm
             user={editUser}
+            users={users}
             roles={roles}
             onSave={(payload, roleCode) =>
               runAction(async () => {
@@ -724,28 +767,66 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 
 function EditUserForm({
   user,
+  users,
   roles,
   onSave,
 }: {
   user: SafeUser;
+  users: SafeUser[];
   roles: SafeRole[];
-  onSave: (payload: Record<string, string>, roleCode?: string) => void;
+  onSave: (payload: Record<string, unknown>, roleCode?: string) => void;
 }) {
   const [fullName, setFullName] = useState(user.fullName);
   const [department, setDepartment] = useState(user.department || '');
+  const [section, setSection] = useState(user.section || '');
+  const [company, setCompany] = useState(user.company || '');
+  const [reportToUserId, setReportToUserId] = useState(user.reportToUserId || '');
+  const [isDeptHead, setIsDeptHead] = useState(Boolean(user.isTechnicalOfficeDepartmentHead));
   const [customerId, setCustomerId] = useState(user.customerId || '');
   const [roleCode, setRoleCode] = useState(user.roles?.[0] || '');
   return (
     <div className="space-y-2 text-xs">
-      <input className="border rounded-none px-2 py-1.5 w-full" value={fullName} onChange={(e) => setFullName(e.target.value)} />
+      <input className="border rounded-none px-2 py-1.5 w-full" placeholder="Full Name" value={fullName} onChange={(e) => setFullName(e.target.value)} />
       <input className="border rounded-none px-2 py-1.5 w-full" placeholder="Department" value={department} onChange={(e) => setDepartment(e.target.value)} />
+      <input className="border rounded-none px-2 py-1.5 w-full" placeholder="Section" value={section} onChange={(e) => setSection(e.target.value)} />
+      <input className="border rounded-none px-2 py-1.5 w-full" placeholder="Company" value={company} onChange={(e) => setCompany(e.target.value)} />
+      <select className="border rounded-none px-2 py-1.5 w-full" value={reportToUserId} onChange={(e) => setReportToUserId(e.target.value)}>
+        <option value="">Reports to: None</option>
+        {users
+          .filter((candidate) => candidate.id !== user.id)
+          .map((candidate) => (
+            <option key={candidate.id} value={candidate.id}>
+              Reports to: {candidate.fullName} ({candidate.department || 'No dept'})
+            </option>
+          ))}
+      </select>
+      <label className="flex items-center gap-2 py-1 font-semibold">
+        <input type="checkbox" checked={isDeptHead} onChange={(e) => setIsDeptHead(e.target.checked)} />
+        Technical Office Department Head (S5 Director Access)
+      </label>
       <input className="border rounded-none px-2 py-1.5 w-full" placeholder="Customer id" value={customerId} onChange={(e) => setCustomerId(e.target.value)} />
       <select className="border rounded-none px-2 py-1.5 w-full" value={roleCode} onChange={(e) => setRoleCode(e.target.value)}>
         {roles.map((r) => (
           <option key={r.code} value={r.code}>{r.code}</option>
         ))}
       </select>
-      <button className="w-full bg-brand-500 text-white rounded-none py-2 font-extrabold" onClick={() => onSave({ fullName, department, customerId }, roleCode)}>
+      <button
+        className="w-full bg-brand-500 text-white rounded-none py-2 font-extrabold"
+        onClick={() =>
+          onSave(
+            {
+              fullName,
+              department,
+              section: section || null,
+              company: company || null,
+              reportToUserId: reportToUserId || null,
+              isTechnicalOfficeDepartmentHead: isDeptHead,
+              customerId: customerId || null,
+            },
+            roleCode
+          )
+        }
+      >
         Save
       </button>
     </div>

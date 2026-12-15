@@ -5,7 +5,7 @@
 
 import { customerTabFromFilter } from './components/common/salesOrdersViewModel';
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { PlatformMode, CustomerPortalTab, InternalPortalTab, SystemNotification, SalesOrderStatus } from './types';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { isInternalNavItemHidden } from './domain/technicalOfficeHiddenModules';
@@ -56,6 +56,7 @@ const CommercialFulfillmentWorkspace = lazy(() => import('./components/fulfillme
 
 const InternalDashboard = lazy(() => import('./components/internal/InternalDashboard').then((m) => ({ default: m.InternalDashboard })));
 const TechnicalOffice = lazy(() => import('./components/internal/TechnicalOffice').then((m) => ({ default: m.TechnicalOffice })));
+const TechnicalOfficeRequestDetailS3 = lazy(() => import('./components/technical-office/TechnicalOfficeRequestDetailS3').then((m) => ({ default: m.TechnicalOfficeRequestDetailS3 })));
 const CostingHub = lazy(() => import('./components/internal/CostingHub').then((m) => ({ default: m.CostingHub })));
 const ProductionMonitoring = lazy(() => import('./components/internal/ProductionMonitoring').then((m) => ({ default: m.ProductionMonitoring })));
 const SalesQuotations = lazy(() => import('./components/internal/SalesQuotations').then((m) => ({ default: m.SalesQuotations })));
@@ -183,6 +184,7 @@ function InternalPortalPages({
   };
 
   // Focused workspaces (Technical Office, Costing): a blocked module redirects to the role's home.
+  const s3Match = useMatch('/internal/technical-office/requests/:id');
   const workspaceRoles = [...(currentUser?.roles || []), currentUser?.role || ''];
   if (!isInternalTabAllowed(internalTab, workspaceRoles)) {
     const home = focusedHomeTab(workspaceRoles);
@@ -200,7 +202,11 @@ function InternalPortalPages({
 
       {internalTab === 'technical_office' &&
         (hasPermission('technicalOffice') ? (
-          <TechnicalOffice />
+          s3Match?.params?.id ? (
+            <TechnicalOfficeRequestDetailS3 requestId={s3Match.params.id} />
+          ) : (
+            <TechnicalOffice />
+          )
         ) : (
           <AccessRestricted moduleName="Technical Office & Cable Specs" />
         ))}
