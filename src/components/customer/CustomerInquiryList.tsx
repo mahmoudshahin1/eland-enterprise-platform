@@ -860,7 +860,17 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
                         </div>
                         <div className="space-y-1.5">
                           <p className="font-bold text-sm text-slate-800 truncate">{row.projectName}</p>
-                          <p className="text-xs text-slate-500 font-mono">Ref: {row.inquiryNumber}</p>
+                          <p className="text-xs text-slate-500 font-mono">
+                            Ref:{' '}
+                            <button
+                              type="button"
+                              className="font-mono text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
+                              title={`Open ${row.inquiryNumber}`}
+                              onClick={() => openInquiry(row.inquiryId)}
+                            >
+                              {row.inquiryNumber}
+                            </button>
+                          </p>
                           <div className="text-[11px] text-slate-400 space-y-0.5 pt-1">
                             <p>Issued: {row.issuedDate}</p>
                             <p>Valid until: {row.validUntil}</p>

@@ -98,7 +98,7 @@ export const InquiryVersionsPanel: React.FC<{
       {/* Version Diff Tool */}
       {versions.length >= 2 && (
         <div className="p-4 rounded-none border border-blue-200 bg-blue-50/50 space-y-3 mt-4">
-          <p className="font-bold text-blue-900">Compare versions (price diff)</p>
+          <p className="font-bold text-blue-900">Compare versions (offer value)</p>
           <div className="flex flex-wrap gap-2">
             <select
               value={compareVersionA}

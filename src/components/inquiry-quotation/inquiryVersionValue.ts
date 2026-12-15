@@ -1,11 +1,12 @@
 import { inquiryCommercialFiguresPending } from '../../domain/inquiryGrandTotal';
-import { inquiryEstimatedValue, type CommercialInquiryDto } from '../../services/commercialInquiryApiService';
+import type { CommercialInquiryDto } from '../../services/commercialInquiryApiService';
 
 /**
  * Item 5 / item 7: the value shown for one version, in the register's nested rows and on the
- * Versions tab. It is the version's own commercial total (offer or quotation, safe for the
- * customer); staff fall back to the line estimate. While the figures wait for a recalculation the
- * value is withheld, by the same rule the detail footer uses.
+ * Versions tab. It is the version's own commercial (selling) total from its offer or quotation, the
+ * same figure for the customer and for staff, so two versions always compare like with like. A
+ * version with no offer yet has no value (no fallback to material cost). While the figures wait for a
+ * recalculation the value is withheld, by the same rule the detail footer uses.
  */
 export function inquiryVersionValue(version: CommercialInquiryDto): number | null {
   if (
@@ -17,7 +18,7 @@ export function inquiryVersionValue(version: CommercialInquiryDto): number | nul
   ) {
     return null;
   }
-  const raw = version.commercialProductsTotal ?? inquiryEstimatedValue(version);
+  const raw = version.commercialProductsTotal;
   if (raw == null) return null;
   const value = Number(raw);
   return Number.isFinite(value) ? value : null;

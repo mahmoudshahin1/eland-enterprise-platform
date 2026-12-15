@@ -22,4 +22,15 @@ describe('version value (items 5 and 7)', () => {
   it('shows a dash when the version has no value yet', () => {
     assert.equal(inquiryVersionValueLabel(version({ commercialProductsTotal: null, commercialValueState: 'UNPRICED' })), '—');
   });
+
+  it('never mixes a cost into the value: a staff version with only line costs shows a dash', () => {
+    const unpriced = version({
+      commercialProductsTotal: null,
+      commercialValueState: 'UNPRICED',
+      lines: [{ id: 'l1', materialCost: 900 } as never],
+    });
+    const priced = version({ id: 'v2', commercialProductsTotal: 1500, commercialValueState: 'PRICED' });
+    assert.equal(inquiryVersionValue(unpriced), null);
+    assert.equal(inquiryVersionValue(priced), 1500);
+  });
 });

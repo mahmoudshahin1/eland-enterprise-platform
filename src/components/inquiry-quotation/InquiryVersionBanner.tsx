@@ -26,7 +26,9 @@ export const InquiryVersionBanner: React.FC<{
       <VersionLabel version={inquiry} />
       {view.isSuperseded ? (
         <span>
-          This is an earlier version and is read-only.
+          {view.currentVersion && view.versionNo > view.currentVersion.versionNo
+            ? 'This version was discarded and is read-only.'
+            : 'This is an earlier version and is read-only.'}
           {view.currentVersion ? (
             <>
               {' '}The current version is{' '}
