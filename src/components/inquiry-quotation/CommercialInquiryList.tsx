@@ -1,3 +1,5 @@
+import { InquiryVersionExpander, InquiryVersionRows } from './InquiryVersionRows';
+import { inquiryHasEarlierVersions } from '../../domain/inquiryVersioning';
 import { offerStatusLabel } from '../../domain/inquiryPortalLifecycle';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -61,6 +63,14 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showColumns, setShowColumns] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const toggleExpanded = (id: string) =>
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   const [kpiCounts, setKpiCounts] = useState({
     open: 0,
     submitted: 0,
@@ -504,8 +514,8 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                 </tr>
               ) : (
                 rows.map((row) => (
+                  <React.Fragment key={row.id}>
                   <tr
-                    key={row.id}
                     onClick={() => onOpen(row.id)}
                     className={`cursor-pointer transition-colors hover:bg-[#eef4fa] ${
                       selectedId === row.id ? 'bg-[#eef4fa]' : ''
@@ -516,6 +526,16 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                         {col.id === 'status' ? (
                           <StatusBadge status={row.status} label={formatInquiryStatus(row.status)} />
                         ) : col.id === 'inquiryNumber' ? (
+                          <span className="inline-flex items-center gap-1">
+                          {inquiryHasEarlierVersions(row) ? (
+                            <InquiryVersionExpander
+                              expanded={expandedIds.has(row.id)}
+                              inquiryNumber={row.inquiryNumber}
+                              onToggle={() => toggleExpanded(row.id)}
+                            />
+                          ) : (
+                            <span className="inline-block h-6 w-6" aria-hidden="true" />
+                          )}
                           <button
                             type="button"
                             onClick={(event) => {
@@ -528,6 +548,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                             {row.inquiryNumber}
                             {row.versionNo ? ` - V${row.versionNo}` : ''}
                           </button>
+                          </span>
                         ) : col.id === 'customerReference' ? (
                           <span className="font-mono font-medium text-slate-700">
                             {cellValue(row, col.id)}
@@ -551,6 +572,14 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                       </button>
                     </td>
                   </tr>
+                  {expandedIds.has(row.id) && (
+                    <tr>
+                      <td colSpan={visibleColumns.length + 1} className="bg-slate-50/70 p-0 ps-10">
+                        <InquiryVersionRows token={jwtToken} inquiryId={row.id} onOpen={onOpen} />
+                      </td>
+                    </tr>
+                  )}
+                  </React.Fragment>
                 ))
               )}
             </tbody>

@@ -364,3 +364,5 @@ src/server/phase3bOrgBackfill.test.ts
 src/server/phase4AuthDelegationEscalation.test.ts
 src/domain/inquiryVersioning.test.ts
 src/server/inquiryVersioning.db.test.ts
+src/components/customer/customerListMemory.test.ts
+src/components/inquiry-quotation/inquiryHeaderNav.test.ts

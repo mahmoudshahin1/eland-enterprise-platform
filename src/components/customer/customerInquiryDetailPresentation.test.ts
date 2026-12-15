@@ -54,6 +54,11 @@ describe('customerInquiryDetailPresentation', () => {
       { id: 'quotation', label: 'Quotation', count: 1 },
     ]);
     assert.equal(withQuotation.find((tab) => tab.id === 'quotation')?.overflow, false);
+    const withVersions = customerInquiryPresentationTabs([
+      { id: 'lines', label: 'Cables', count: 1 },
+      { id: 'history', label: 'Versions', count: 2 },
+    ]);
+    assert.deepEqual(withVersions.find((tab) => tab.id === 'history'), { id: 'history', label: 'Versions', count: 2 });
     assert.equal(tabs.find((tab) => tab.id === 'overview')?.overflow, true);
   });
 
@@ -62,6 +67,8 @@ describe('customerInquiryDetailPresentation', () => {
     assert.equal(workspaceTabForPresentation('lines'), 'lines');
     assert.equal(presentationTabFromWorkspace('cutting'), 'cutting_drums');
     assert.equal(presentationTabFromWorkspace('drum_plan'), 'cutting_drums');
+    assert.equal(workspaceTabForPresentation('history'), 'history');
+    assert.equal(presentationTabFromWorkspace('history'), 'history');
     assert.equal(isCustomerCuttingDrumsTab('drum_plan'), true);
     assert.equal(isCustomerCuttingDrumsTab('container_study' as InquiryWorkspaceTab), false);
   });

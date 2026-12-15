@@ -1,6 +1,9 @@
 import { offerStatusLabel } from '../../domain/inquiryPortalLifecycle';
 import { buildInquiryVersionView } from './inquiryVersionPresentation';
 import { InquiryVersionBanner } from './InquiryVersionBanner';
+import { InquiryHeaderNav } from './InquiryHeaderNav';
+import { InquiryVersionsPanel } from './InquiryVersionsPanel';
+import { InquiryTabVersionStrip } from './InquiryTabVersionStrip';
 import { QuotationVersionLabel, VersionLabel } from '../ui/VersionLabel';
 import { MessageNotice } from '../ui/NoticeDialog';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -1131,15 +1134,27 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     return status || 'not calculated';
   }, [costingBreakdown]);
 
-  const versionCompare = useMemo(() => {
-    const a = versions.find((v) => v.id === compareVersionA);
-    const b = versions.find((v) => v.id === compareVersionB);
-    if (!a || !b) return null;
-    const valueA = inquiryEstimatedValue(a);
-    const valueB = inquiryEstimatedValue(b);
-    const diff = valueA != null && valueB != null ? valueB - valueA : null;
-    return { a, b, valueA, valueB, diff };
-  }, [versions, compareVersionA, compareVersionB]);
+
+  // Item 7: Compare from the header puts the shown version beside the chosen one on the Versions tab.
+  const compareWithShownVersion = (versionId: string) => {
+    if (!inquiry) return;
+    setCompareVersionA(inquiry.id);
+    setCompareVersionB(versionId);
+    setTab('history');
+    document.getElementById('inquiry-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  const headerNav = inquiry ? (
+    <InquiryHeaderNav
+      versions={versions.length ? versions : [inquiry]}
+      shownId={inquiry.id}
+      allowedTabs={allowedTabIds}
+      activeTab={tab}
+      showOwner={!isCustomer}
+      onOpenVersion={setInquiryId}
+      onCompareVersion={compareWithShownVersion}
+      onOpenTab={setTab}
+    />
+  ) : null;
 
   const canSubmit =
     canShowInquirySubmit(inquiry?.status) && (inquiry ? canSubmitInquiry(inquiry) : false);
@@ -2329,6 +2344,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               ) : undefined
             }
             actions={
+              <div className="flex flex-col gap-2">
               <CustomerInquiryPrimaryActions
                 canEdit={isEditable}
                 editHidden={versionView?.state === 'APPROVED' || Boolean(versionView?.isSuperseded)}
@@ -2358,6 +2374,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 onCancel={() => setConfirmCancelOpen(true)}
                 onCopy={() => void handleCopyInquiry()}
               />
+              {headerNav}
+              </div>
             }
           />
         </div>
@@ -2605,6 +2623,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               </button>
             )}
 
+            {!isCustomer && headerNav}
+
             {canQuote && !isVipInquiry && (
               <button
                 type="button"
@@ -2818,6 +2838,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             </button>
           )}
         </div>
+
+        {/* Item 4: every tab, document and offer states which version it belongs to. */}
+        <InquiryTabVersionStrip inquiry={inquiry} tab={tab} readOnlyEarlier={Boolean(versionView?.isSuperseded)} />
 
         {/* Tab 0: Overview */}
         {tab === 'overview' && (
@@ -3514,113 +3537,17 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
 
         {/* Tab 6: History & Versions */}
         {tab === 'history' && (
-          <div className="p-4 sm:p-5 space-y-4 text-xs">
-            <h3 className="font-bold text-slate-800">Revision History</h3>
-            <div className="space-y-2.5">
-              {versions.map((version) => (
-                <div
-                  key={version.id}
-                  className="p-3.5 rounded-none border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-slate-900 font-mono">
-                        V{version.versionNo}
-                      </span>
-                      <StatusBadge status={version.status} label={formatInquiryStatus(version.status, version.commercialMetadata)} />
-                      {version.isCurrent && (
-                        <span className="px-2 py-0.5 rounded-none bg-blue-100 text-blue-700 text-[10px] font-bold">
-                          Current
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-slate-500 font-mono text-[11px] mt-0.5">{version.inquiryNumber}</p>
-                    <p className="text-slate-600 mt-1">
-                      Est. Value:{' '}
-                      <span className="font-bold">
-                        {inquiryEstimatedValue(version) != null
-                          ? `${inquiryEstimatedValue(version)?.toLocaleString()} ${version.currency}`
-                          : '—'}
-                      </span>
-                    </p>
-                  </div>
-                  <div className="sm:text-right text-slate-400 text-[11px]">
-                    <p>{version.modifiedBy || version.createdBy}</p>
-                    <p>{version.updatedAt ? new Date(version.updatedAt).toLocaleString() : '—'}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Version Diff Tool */}
-            {versions.length >= 2 && (
-              <div className="p-4 rounded-none border border-blue-200 bg-blue-50/50 space-y-3 mt-4">
-                <p className="font-bold text-blue-900">Compare versions (price diff)</p>
-                <div className="flex flex-wrap gap-2">
-                  <select
-                    value={compareVersionA}
-                    onChange={(e) => setCompareVersionA(e.target.value)}
-                    className="rounded-none border border-slate-300 px-2 py-1.5 bg-white text-xs"
-                  >
-                    <option value="">Version A</option>
-                    {versions.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        V{v.versionNo} — {formatInquiryStatus(v.status, v.commercialMetadata)}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={compareVersionB}
-                    onChange={(e) => setCompareVersionB(e.target.value)}
-                    className="rounded-none border border-slate-300 px-2 py-1.5 bg-white text-xs"
-                  >
-                    <option value="">Version B</option>
-                    {versions.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        V{v.versionNo} — {formatInquiryStatus(v.status, v.commercialMetadata)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {versionCompare && (
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <div className="p-3 rounded-none bg-white border border-slate-200">
-                      <p className="text-slate-500">V{versionCompare.a.versionNo}</p>
-                      <p className="font-bold text-lg text-slate-900">
-                        {versionCompare.valueA != null
-                          ? `${versionCompare.valueA.toLocaleString()} ${versionCompare.a.currency}`
-                          : '—'}
-                      </p>
-                    </div>
-                    <div className="p-3 rounded-none bg-white border border-slate-200">
-                      <p className="text-slate-500">V{versionCompare.b.versionNo}</p>
-                      <p className="font-bold text-lg text-slate-900">
-                        {versionCompare.valueB != null
-                          ? `${versionCompare.valueB.toLocaleString()} ${versionCompare.b.currency}`
-                          : '—'}
-                      </p>
-                    </div>
-                    <div className="p-3 rounded-none bg-white border border-slate-200">
-                      <p className="text-slate-500">Difference (B − A)</p>
-                      <p
-                        className={`font-bold text-lg ${
-                          versionCompare.diff != null && versionCompare.diff > 0
-                            ? 'text-red-600'
-                            : versionCompare.diff != null && versionCompare.diff < 0
-                              ? 'text-emerald-600'
-                              : 'text-slate-900'
-                        }`}
-                      >
-                        {versionCompare.diff != null
-                          ? `${versionCompare.diff >= 0 ? '+' : ''}${versionCompare.diff.toLocaleString()} ${versionCompare.b.currency}`
-                          : '—'}
-                      </p>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+          <InquiryVersionsPanel
+            versions={versions}
+            inquiry={inquiry}
+            isCustomer={isCustomer}
+            compareVersionA={compareVersionA}
+            compareVersionB={compareVersionB}
+            setCompareVersionA={setCompareVersionA}
+            setCompareVersionB={setCompareVersionB}
+            setInquiryId={setInquiryId}
+            compareWithShownVersion={compareWithShownVersion}
+          />
         )}
 
         {/* Tab 7 & 8: Audit Trail & Activity */}

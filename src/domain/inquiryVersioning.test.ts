@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  earlierInquiryVersions,
+  inquiryHasEarlierVersions,
   INQUIRY_LOCKED_LINE,
   canEditInquiryVersionInPlace,
   decideCopyToNewVersion,
@@ -143,5 +145,15 @@ describe('the shared write lock (item 8)', () => {
     assert.equal(inquiryWriteLockedReason(draft), null);
     // VIP approval keeps status DRAFT; the lifecycle still locks it.
     assert.equal(inquiryWriteLockedReason({ ...draft, commercialMetadata: { portalLifecycle: 'ACCEPTED' } }), INQUIRY_LOCKED_LINE);
+  });
+});
+
+describe('register nesting (item 5)', () => {
+  it('nests every earlier version newest first and leaves the current one out', () => {
+    const family = [1, 2, 3, 4, 5, 6].map((n) => ({ id: `v${n}`, versionNo: n, isCurrent: n === 6, status: 'DRAFT' }));
+    const nested = earlierInquiryVersions(family, 'v6');
+    assert.deepEqual(nested.map((row) => row.versionNo), [5, 4, 3, 2, 1]);
+    assert.equal(inquiryHasEarlierVersions({ versionNo: 6 }), true);
+    assert.equal(inquiryHasEarlierVersions({ versionNo: 1 }), false);
   });
 });

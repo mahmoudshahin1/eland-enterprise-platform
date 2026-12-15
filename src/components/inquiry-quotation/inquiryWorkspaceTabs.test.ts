@@ -40,8 +40,9 @@ describe('inquiryWorkspaceTabs', () => {
     assert.equal(tabs.some((t) => t.id === 'costing'), false);
     assert.deepEqual(
       tabs.map((t) => t.id),
-      CANONICAL_INTERNAL_TABS.filter((tab) => tab !== 'costing')
+      [...CANONICAL_INTERNAL_TABS.filter((tab) => tab !== 'costing'), 'history']
     );
+    assert.equal(tabs.find((t) => t.id === 'history')?.label, 'Versions');
     assert.equal(tabs.find((t) => t.id === 'container_study')?.label, 'Container Study');
   });
 
@@ -63,10 +64,10 @@ describe('inquiryWorkspaceTabs', () => {
       canViewExtendedInternal: false,
       counts: { lineCount: 0, documentCount: 0, quotationCount: 0 },
     });
-    assert.equal(tabs.length, 8);
+    assert.equal(tabs.length, 9);
     assert.deepEqual(
       tabs.map((t) => t.id),
-      ['overview', 'lines', 'drum_plan', 'cutting', 'container_study', 'documents', 'quotation', 'activity']
+      ['overview', 'lines', 'drum_plan', 'cutting', 'container_study', 'documents', 'quotation', 'activity', 'history']
     );
   });
 
@@ -77,7 +78,21 @@ describe('inquiryWorkspaceTabs', () => {
       canViewExtendedInternal: false,
       counts: { lineCount: 2, documentCount: 1, quotationCount: 0 },
     });
-    assert.deepEqual(tabs.map((t) => t.id), CANONICAL_INTERNAL_TABS);
+    assert.deepEqual(tabs.map((t) => t.id), [...CANONICAL_INTERNAL_TABS, 'history']);
+  });
+
+  it('item 7: versions are visible to the customer and to every internal role', () => {
+    for (const input of [
+      { isCustomer: true, canViewCosting: false, canViewExtendedInternal: false },
+      { isCustomer: false, canViewCosting: false, canViewExtendedInternal: false },
+      { isCustomer: false, canViewCosting: true, canViewExtendedInternal: false },
+      { isCustomer: false, canViewCosting: true, canViewExtendedInternal: true },
+    ]) {
+      const tabs = resolveInquiryWorkspaceTabs({ ...input, counts: { lineCount: 0, documentCount: 0, quotationCount: 0, historyCount: 3 } });
+      const history = tabs.filter((t) => t.id === 'history');
+      assert.equal(history.length, 1, JSON.stringify(input));
+      assert.equal(history[0].count, 3);
+    }
   });
 
   it('normalizes disallowed tab to first allowed tab', () => {

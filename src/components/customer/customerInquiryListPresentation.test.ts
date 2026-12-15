@@ -65,7 +65,7 @@ describe('customer inquiry list presentation', () => {
   it('builds the status dropdown of each tab from its KPI cards', () => {
     assert.deepEqual(
       CUSTOMER_INQUIRY_STATUS_FILTER_OPTIONS.map((option) => option.value),
-      ['', 'DRAFT', 'SUBMITTED', 'APPROVED', 'ORDERED', 'CANCELED', 'SUPERSEDED']
+      ['', 'DRAFT', 'SUBMITTED', 'APPROVED', 'ORDERED', 'CANCELED']
     );
     assert.deepEqual(
       CUSTOMER_QUOTATION_STATUS_FILTER_OPTIONS.map((option) => option.value),

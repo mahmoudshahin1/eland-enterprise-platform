@@ -231,3 +231,19 @@ export function decideCopyToNewVersion(input: {
   }
   return { ok: true, nextVersionNo };
 }
+
+/**
+ * Item 5: the rows nested under an inquiry in the register. Every version except the one the row
+ * shows (the current one), newest first.
+ */
+export function earlierInquiryVersions<T extends InquiryVersionRow & { createdAt?: Date | string | null }>(
+  family: T[],
+  shownId?: string | null
+): T[] {
+  return sortInquiryVersionsNewestFirst(family.filter((row) => row.id !== shownId && row.isCurrent !== true));
+}
+
+/** Item 5: an inquiry needs an expander only when it has more than one version. */
+export function inquiryHasEarlierVersions(row: { versionNo?: number | null }): boolean {
+  return inquiryVersionNo(row) > 1;
+}

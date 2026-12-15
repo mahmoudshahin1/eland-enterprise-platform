@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { quotationRef } from '../../domain/documentNumbers';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { rememberCustomerList, shouldRestoreCustomerList, readCustomerList } from './customerListMemory';
+import { InquiryVersionExpander, InquiryVersionRows } from '../inquiry-quotation/InquiryVersionRows';
+import { inquiryHasEarlierVersions } from '../../domain/inquiryVersioning';
 import { useAuth } from '../../context/AuthContext';
 import {
   copyCommercialInquiry,
@@ -80,6 +83,11 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
   const { jwtToken, currentUser } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const navigationType = useNavigationType();
+  // Item 3: coming Back from an inquiry restores the same filters and page.
+  const [restored] = useState(() =>
+    shouldRestoreCustomerList({ navigationType, state: location.state }) ? readCustomerList(location.pathname) : undefined
+  );
   const isQuotationsRoute = location.pathname === '/customer/quotations';
 
   const [tab, setTab] = useState<CustomerInquiryWorkspaceTab>(
@@ -88,24 +96,26 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
   const [rows, setRows] = useState<CommercialInquiryDto[]>([]);
   const [quotations, setQuotations] = useState<CommercialQuotationListDto[]>([]);
   const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
+  const [page, setPage] = useState(restored?.page ?? 1);
+  const [pageSize, setPageSize] = useState(restored?.pageSize ?? 5);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState(
-    initialStatus && initialStatus !== 'QUOTED' ? customerStatusFilterFromLegacyCode(initialStatus) : ''
+    restored?.statusFilter ??
+      (initialStatus && initialStatus !== 'QUOTED' ? customerStatusFilterFromLegacyCode(initialStatus) : '')
   );
-  const [searchInput, setSearchInput] = useState(initialSearch || '');
-  const [search, setSearch] = useState(initialSearch || '');
-  const [cableType, setCableType] = useState('');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const [searchInput, setSearchInput] = useState(restored?.search ?? (initialSearch || ''));
+  const [search, setSearch] = useState(restored?.search ?? (initialSearch || ''));
+  const [cableType, setCableType] = useState(restored?.cableType ?? '');
+  const [dateFrom, setDateFrom] = useState(restored?.dateFrom ?? '');
+  const [dateTo, setDateTo] = useState(restored?.dateTo ?? '');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [menuId, setMenuId] = useState<string | null>(null);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
-  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
+  // Item 2: the register always opens on the table; cards are a choice that is not remembered.
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('table');
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   // The route is the single source of truth for the active tab. Deriving the tab
@@ -193,7 +203,6 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
           dateTo: dateTo || undefined,
           sortBy: 'updatedAt',
           sortDir: 'desc',
-          includeVersions: true,
         });
         setRows(result.inquiries);
         setTotal(result.total);
@@ -241,8 +250,10 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const filtersActive = Boolean(statusFilter || searchInput || cableType || dateFrom || dateTo);
 
-  const openInquiry = (id: string, detailTab?: 'quotation') =>
+  const openInquiry = (id: string, detailTab?: 'quotation') => {
+    rememberCustomerList(location.pathname, { page, pageSize, statusFilter, search, cableType, dateFrom, dateTo });
     navigate(customerInquiryDetailPath(id), detailTab ? { state: { tab: detailTab } } : undefined);
+  };
 
   const handleCreate = async () => {
     if (!jwtToken) return;
@@ -748,16 +759,24 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
                                 />
                               </td>
                               <td className="px-3 py-3 whitespace-nowrap">
+                                <span className="inline-flex items-center gap-1">
+                                <InquiryVersionExpander
+                                  expanded={expandedId === row.id}
+                                  inquiryNumber={row.inquiryNumber}
+                                  onToggle={() => setExpandedId((id) => (id === row.id ? null : row.id))}
+                                />
                                 <button
                                   type="button"
-                                  className="font-mono font-semibold text-brand-700 hover:underline"
-                                  onClick={() => setExpandedId((id) => (id === row.id ? null : row.id))}
+                                  className="font-mono font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
+                                  title={`Open ${row.inquiryNumber}`}
+                                  onClick={() => openInquiry(row.id)}
                                 >
                                   {row.inquiryNumber}{' '}
                                   <span className="ms-1 rounded-none bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
                                     {row.versionLabel}
                                   </span>
                                 </button>
+                                </span>
                               </td>
                               <td className="px-3 py-3 whitespace-nowrap text-slate-600">{row.createdDate}</td>
                               <td className="px-3 py-3 text-slate-700 max-w-[12rem] truncate" title={row.projectName}>
@@ -784,6 +803,9 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
                             {expandedId === row.id && inquiry ? (
                               <tr>
                                 <td colSpan={10} className="bg-slate-50/70 p-0">
+                                  {inquiryHasEarlierVersions(inquiry) && (
+                                    <InquiryVersionRows token={jwtToken} inquiryId={inquiry.id} onOpen={(versionId) => openInquiry(versionId)} />
+                                  )}
                                   <InquiryExpandPanel
                                     inquiry={inquiry}
                                     onOpen={() => openInquiry(inquiry.id)}

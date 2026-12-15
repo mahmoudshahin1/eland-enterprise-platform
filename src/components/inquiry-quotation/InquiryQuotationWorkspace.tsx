@@ -86,8 +86,10 @@ export const InquiryQuotationWorkspace: React.FC<InquiryQuotationWorkspaceProps>
     setRefreshKey((k) => k + 1);
   }, []);
 
-  if (screen === 'home') {
-    return (
+  // Item 3: the register stays mounted while an inquiry is open, so Back returns to the same
+  // filters, page and expanded rows. Only its data refreshes.
+  const list = (
+    <div hidden={screen !== 'home'}>
       <CommercialInquiryList
         refreshKey={refreshKey}
         initialStatus={initialStatus}
@@ -98,24 +100,27 @@ export const InquiryQuotationWorkspace: React.FC<InquiryQuotationWorkspaceProps>
         }}
         onNew={() => (onNewInquiry ? onNewInquiry() : void handleNew())}
       />
-    );
-  }
+    </div>
+  );
 
-  if (!openId) {
-    return null;
+  if (screen === 'home' || !openId) {
+    return list;
   }
 
   return (
-    <CommercialInquiryDetail
-      inquiryId={openId}
-      portalMode="internal"
-      initialTab={openId === initialInquiryId ? initialTab : undefined}
-      onBack={() => {
-        setScreen('home');
-        setRefreshKey((k) => k + 1);
-      }}
-      onInquiryChanged={handleInquiryChanged}
-      onAddNotification={onAddNotification}
-    />
+    <>
+      {list}
+      <CommercialInquiryDetail
+        inquiryId={openId}
+        portalMode="internal"
+        initialTab={openId === initialInquiryId ? initialTab : undefined}
+        onBack={() => {
+          setScreen('home');
+          setRefreshKey((k) => k + 1);
+        }}
+        onInquiryChanged={handleInquiryChanged}
+        onAddNotification={onAddNotification}
+      />
+    </>
   );
 };

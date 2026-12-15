@@ -91,6 +91,10 @@ export interface KpiCardDefinition<B extends string> {
   tone: KpiTone;
 }
 
+/**
+ * Item 5: the register shows one row per inquiry (its current version), so no card counts
+ * superseded versions; earlier versions open from the row's expander instead.
+ */
 export const INQUIRY_KPI_CARDS: readonly KpiCardDefinition<InquiryKpiBucket>[] = [
   { bucket: 'TOTAL', label: 'Total Inquiries', tone: 'neutral' },
   { bucket: 'DRAFT', label: 'Draft', tone: 'neutral' },
@@ -98,7 +102,6 @@ export const INQUIRY_KPI_CARDS: readonly KpiCardDefinition<InquiryKpiBucket>[] =
   { bucket: 'APPROVED', label: 'Approved', tone: 'success' },
   { bucket: 'ORDERED', label: 'Converted to Order', tone: 'copper' },
   { bucket: 'CANCELED', label: 'Canceled', tone: 'error' },
-  { bucket: 'SUPERSEDED', label: 'Superseded', caption: 'Replaced by a newer version', tone: 'muted' },
 ];
 
 export const QUOTATION_KPI_CARDS: readonly KpiCardDefinition<QuotationKpiBucket>[] = [
@@ -119,6 +122,7 @@ export function isQuotationKpiBucket(value: unknown): value is QuotationKpiBucke
 }
 
 export function inquiryKpiBucketLabel(bucket: InquiryKpiBucket): string {
+  if (bucket === 'SUPERSEDED') return 'Superseded';
   return INQUIRY_KPI_CARDS.find((card) => card.bucket === bucket)?.label ?? bucket;
 }
 

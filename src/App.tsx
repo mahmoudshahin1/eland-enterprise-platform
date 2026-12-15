@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { lastCustomerListPath } from './components/customer/customerListMemory';
 import { customerTabFromFilter } from './components/common/salesOrdersViewModel';
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom';
@@ -127,7 +128,7 @@ function CustomerPortalPages({
         <ErrorBoundary fallbackTitle="Inquiry Workspace Notice">
           <CustomerInquiryDetail
             inquiryId={inquiryDetailId}
-            onBack={() => navigate(customerPathForTab('price_estimation'))}
+            onBack={() => navigate(lastCustomerListPath() || customerPathForTab('price_estimation'), { state: { restoreList: true } })}
           />
         </ErrorBoundary>
       ) : (

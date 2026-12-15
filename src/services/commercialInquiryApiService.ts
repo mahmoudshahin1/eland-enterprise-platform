@@ -227,12 +227,13 @@ function kpiQueryString(query: ListKpiFilters, extra: Record<string, string> = {
   return qs ? `?${qs}` : '';
 }
 
-/** Inquiry KPI cards. Counts every version, like the Inquiries list. */
+/** Inquiry KPI cards. Counts inquiries (current versions only), like the Inquiries list. */
 export async function fetchInquiryKpis(
   token: string,
   query: ListKpiFilters = {}
 ): Promise<KpiCounts<InquiryKpiBucket>> {
-  return httpClient.get(`/api/inquiries/kpis${kpiQueryString(query, { includeVersions: 'true' })}`, { token });
+  // Item 5: the KPI cards count inquiries (their current version), never earlier versions.
+  return httpClient.get(`/api/inquiries/kpis${kpiQueryString(query)}`, { token });
 }
 
 /** Quotation KPI cards. Counts every quotation version, like the Quotations list. */

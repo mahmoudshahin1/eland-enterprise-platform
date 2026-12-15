@@ -43,7 +43,7 @@ const TAB_LABELS: Record<InquiryWorkspaceTab, string> = {
   activity: 'Activity',
   technical_offer: 'Technical Offer',
   notes: 'Notes',
-  history: 'History',
+  history: 'Versions',
   audit: 'Audit Trail',
   contract: 'Submit & contract',
 };
@@ -86,6 +86,9 @@ export function resolveInquiryWorkspaceTabs(input: {
 
   if (!input.isCustomer && input.canViewExtendedInternal) {
     tabs.push('technical_offer', 'notes', 'history', 'audit');
+  } else {
+    // Item 7 (decision B): the customer and every internal role see the inquiry's versions.
+    tabs.push('history');
   }
   if (input.isCustomer && input.withContract) tabs.push('contract');
 

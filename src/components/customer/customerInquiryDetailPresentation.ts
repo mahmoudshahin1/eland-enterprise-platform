@@ -14,6 +14,7 @@ export type CustomerInquiryPresentationTabId =
   | 'activity'
   | 'quotation'
   | 'contract'
+  | 'history'
   | 'overview';
 
 export type CustomerInquiryPresentationTab = {
@@ -53,6 +54,9 @@ export function customerInquiryPresentationTabs(
       overflow: !(quotation.count && quotation.count > 0),
     });
   }
+  // Item 7: the customer sees every version of the inquiry.
+  const history = byId.get('history');
+  if (history) tabs.push({ id: 'history', label: 'Versions', count: history.count });
   if (byId.has('contract')) tabs.push({ id: 'contract', label: 'Submit & contract' });
   if (byId.has('overview')) {
     tabs.push({ id: 'overview', label: 'Overview', overflow: true });
@@ -78,6 +82,7 @@ export function presentationTabFromWorkspace(
   if (tab === 'documents') return 'documents';
   if (tab === 'container_study') return 'container_study';
   if (tab === 'activity' || tab === 'audit') return 'activity';
+  if (tab === 'history') return 'history';
   return 'lines';
 }
 
