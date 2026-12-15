@@ -327,7 +327,10 @@ inquiriesRouter.get('/:id/versions', async (req, res) => {
     const { attachInquiryCommercialPricing } = await import('./commercialLinePricingAttach');
     // One version's pricing error must not hide the whole list: that version then shows no value.
     const priced = await Promise.all(
-      versions.map((version) => attachInquiryCommercialPricing(version).catch(() => version))
+      versions.map((version) => attachInquiryCommercialPricing(version).catch((err) => {
+        console.warn(`[inquiries] could not price version ${version.id}:`, err instanceof Error ? err.message : err);
+        return version;
+      }))
     );
     res.json({ versions: projectInquiryListForActor(priced, actor) });
   } catch (err: any) {

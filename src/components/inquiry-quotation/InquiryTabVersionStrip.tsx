@@ -20,6 +20,6 @@ export const InquiryTabVersionStrip: React.FC<{
       <span className="font-mono">{inquiry.inquiryNumber}</span>
     </span>
     <VersionLabel version={inquiry} />
-    {readOnlyEarlier && <span className="font-semibold text-amber-700">Read-only earlier version</span>}
+    {readOnlyEarlier && <span className="font-semibold text-amber-700">Read-only version</span>}
   </div>
 );

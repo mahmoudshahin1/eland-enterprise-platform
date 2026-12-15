@@ -338,3 +338,46 @@ Checks run:
 - **N-P2-15. Popup focus.** Focus still does not move into the Version control popup on open (rest of N-P2-1). `aria-controls` points at an id that exists only while open; harmless. Acceptable as is.
 - **N-P2-16. Page clamp flash.** The clamp runs after the out-of-range page has loaded, so the empty state shows for one fetch before the last page loads. Cosmetic.
 - **Open decisions carried over, acceptable as open:** N-P2-2 (strip `createdBy`/`modifiedBy` for customers; still not stripped in `projectInquiryForActor`, UI hides them), N-P2-6 (material cost on the Versions tab for every internal role; settled if F3 drops the fallback), N-P2-7 (search by an older version's number), N-P2-8 (Back still PUSHes; only the page clamp was done), N-P2-9 (URL not updated on in-detail version switch), N-P2-10 (hidden staff list refetches), N-P2-11 (no test for the `CustomerInquiryList` restore wiring).
+
+## Phase 2 review (third pass)
+
+Range reviewed: the fix commit `1b2252c` ("Phase 2: second review fixes", diff `d1904ee..1b2252c`), and items 2, 3, 4, 5 and 7 taken together with the first and second passes.
+
+Checks run:
+- `npx tsx --test` on inquiryVersionValue (4 pass, one new), inquiryVersionPresentation (3), inquiryHeaderNav (3): 10 pass, 0 fail. inquiryWorkspaceTabs, inquiryVersioning and the related customer suites re-run as well: 37 pass, 0 fail. All three files are still registered in `scripts/registered-tests.txt` (`:368-370`).
+- `bash /tmp/tscheck.sh`: total 40.
+- `npx vite build --outDir /tmp/vite-review`: builds (only the existing chunk-size warning). `dist/` untouched, worktree clean before this note was added.
+
+### Verdicts
+
+| Item | Verdict |
+|---|---|
+| 2. Registers open on the table | APPROVED |
+| 3. Number is the primary link, Back restores filters and page | APPROVED (F1b fixed) |
+| 4. Version stated in the header, tab and offer; superseded banner | APPROVED |
+| 5. One row per inquiry, lazy nested versions, KPIs count inquiries | APPROVED |
+| 7. Version control, Activity and tab shortcuts in the header; versions for every role | APPROVED (F3 fixed) |
+
+**Item 2: APPROVED.** Not touched by `1b2252c`.
+
+**Item 3: APPROVED.** F1b is fixed. In the Quotations card view the inquiry number is now a `<button type="button">` (`CustomerInquiryList.tsx:863-873`) with the same focus ring as the table, `title="Open <number>"`, calling `openInquiry(row.inquiryId)`; "Ref:" stays outside the button. `openInquiry` (`:256-259`) writes `rememberCustomerList` first, so Back restores filters and page as for the other numbers. The card itself has no click handler, so there is no nested interactive element or double navigation. Every number in both customer registers, table and card view, is now a focusable button that opens the inquiry.
+
+**Item 4: APPROVED.** N-P2-12 is addressed in the banner: when the shown version's number is above the current one, it reads "This version was discarded and is read-only." (`InquiryVersionBanner.tsx:29-31`), with the same link to the current version. See N-P2-17 for the strip.
+
+**Item 5: APPROVED.** Unchanged in substance from the second pass. With the cost fallback gone, the nested rows' Value (`InquiryVersionRows.tsx:105`) is the version's offer total, gated by `inquiryCommercialFiguresPending`, or "—", for staff and customers alike. N-P2-13 is addressed in part: `commercialRoutes.ts:329-331` catches a pricing error per version and returns that version unpriced, so one bad version no longer fails `/versions`; the unpriced row still goes through `projectInquiryListForActor`, so nothing extra reaches a customer, and with no `commercialPricingState` on its lines the value is "—". The per-version queries are not batched; acceptable.
+
+**Item 7: APPROVED.** F3 is fixed by the simpler of the two accepted fixes: `inquiryVersionValue` (`inquiryVersionValue.ts:11-25`) returns only `commercialProductsTotal` and no longer falls back to `inquiryEstimatedValue`. Both sides of the Compare box (`InquiryVersionsPanel.tsx:38-40`) are therefore selling totals, and the difference is computed only when both versions have one; otherwise it shows "—". The heading now reads "Compare versions (offer value)" (`:101`). The Value line on each Versions tab row uses the same helper, so it no longer mixes kinds. This also settles N-P2-6: no role sees summed material cost on the Versions tab any more. The new test (`inquiryVersionValue.test.ts:26-35`) covers an unpriced staff version that has line costs (null) beside a priced one (1500).
+
+Regression check on the removed fallback: `inquiryVersionValue` and `inquiryVersionValueLabel` are used only by `InquiryVersionRows` and `InquiryVersionsPanel` (and re-exported from `InquiryVersionRows.tsx:8`, with no other importer). `inquiryEstimatedValue` itself is unchanged and still drives the staff register's top-level Value column (`CommercialInquiryList.tsx:239-241`) and `inquirySummary` (`commercialInquiryApiService.ts:843`), so nothing else relied on the old fallback. The only visible change for staff is that a version with no offer now shows "—" in the nested rows and on the Versions tab, where it used to show its line cost. That is intended.
+
+### FIX REQUIRED
+
+None.
+
+### Non-blocking notes
+
+- **N-P2-17. Two different figures under "Value" in the staff register.** The top-level column `estimatedValue` (label "Value", `inquiryFieldManifest.ts:77`; rendered at `CommercialInquiryList.tsx:239-241`) is the summed `materialCost` of the current version. The nested rows beneath it (`InquiryVersionRows.tsx:92`, `:105`) are now always the offer total. They sit in their own table with their own header, and the parent column predates Phase 2, so `1b2252c` did not cause this. Still, a reader can set the current row's cost beside an earlier version's price. Consider relabelling the parent column "Est. cost", or showing the offer total there too, in a later change.
+- **N-P2-18. Discarded draft wording elsewhere.** The banner is fixed, but the tab strip still says "Read-only earlier version" on a discarded later draft (`InquiryTabVersionStrip.tsx:23`). The nested register rows also list it under "Show earlier versions" (it is `isCurrent: false`). This is cosmetic. No test covers the new banner branch.
+- **N-P2-19. Silent pricing failure.** The per-version `.catch(() => version)` (`commercialRoutes.ts:330`) drops the error without logging it. Log it, with the version id, so a recurring pricing fault is visible on the server.
+- **N-P2-20. Dead import.** `inquiryEstimatedValue` is imported but unused in `CommercialInquiryDetail.tsx:135` (left over from moving the History tab in `ec9a76a`).
+- **Open decisions carried over, acceptable as open:** N-P2-2, N-P2-7, N-P2-8 (Back PUSH), N-P2-9, N-P2-10, N-P2-11, N-P2-13 (batching), N-P2-14, N-P2-15, N-P2-16, as recorded in the second pass. N-P2-6 is now closed by F3.

@@ -132,7 +132,6 @@ import {
   formatInquiryStatus,
   generateQuotationFromInquiry,
   inquiryDisplayRef,
-  inquiryEstimatedValue,
   inquirySummary,
   resolveInquiryLineCurrency,
   InquiryActivityEvent,
