@@ -90,3 +90,9 @@ Kept by the implementer. The review record (inquiry-versioning-review.md) is wri
 - Item 14: the button that creates the sales order was renamed from "Confirm Sales Order & send document" to
   "Create Sales Order & send document" (same action).
 - Item 14: notification links (?inquiry=…) still open Inquiries & Quotes, as before.
+- Item 15: "Copy to new version" keeps the process of the version it copies (a copy of an Eland-created VIP
+  version stays VIP; a copy of a sales-created version stays Standard), as Phase 1 already did.
+- Item 15: the offer PDF decides VIP from the inquiry's recorded process; only older inquiries with no
+  recorded process still fall back to the Eland-name rule.
+- Item 15: the CRM account card now says the VIP customer uses VIP self-service for its own inquiries and
+  sales-created inquiries run the Standard workflow.

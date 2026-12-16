@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { isVipFastTrackOffer } from '../domain/inquiryProcessCommands';
 import { InquiryStatus } from '@prisma/client';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor } from './auth';
@@ -867,11 +868,11 @@ v2InquiryConfigurationRouter.get('/:id/quotation/pdf', async (req, res) => {
     if (!quotation) {
       return res.status(404).json({ error: 'No quotation found.', code: 'NOT_FOUND' });
     }
-    const inqMeta = (quotation.inquiry?.commercialMetadata as any) || {};
-    const isVip =
-      inqMeta.inquiryProcessCode === 'VIP_FAST_TRACK' ||
-      (quotation.inquiry?.customerName || '').toLowerCase().includes('eland') ||
-      (quotation.customerName || '').toLowerCase().includes('eland');
+    // Item 15: the inquiry's recorded process decides (a sales-created Eland inquiry is Standard).
+    const isVip = isVipFastTrackOffer({
+      commercialMetadata: quotation.inquiry?.commercialMetadata,
+      customerNames: [quotation.inquiry?.customerName, quotation.customerName],
+    });
     const draft = req.query.draft === '1' || req.query.draft === 'true';
     if (draft && actor.userType === 'customer' && !isVip) {
       return res.status(403).json({

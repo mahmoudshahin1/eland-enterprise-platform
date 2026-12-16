@@ -883,3 +883,95 @@ The fixes also address pass 1 notes:
 None.
 
 Phase 4 (items 12, 13 and 16) is approved.
+
+## Phase 5 review (pass 1)
+
+Commit `5e356b7` (items 14 and 15), on `feature/inquiry-versioning`.
+
+**Checks run**
+- `npx tsx --test src/domain/salesPath.test.ts src/components/technical-office/technicalOfficeWork.test.tsx src/domain/inquiryProcessResolver.test.ts`: 44 pass, 0 fail.
+- `bash /tmp/tscheck.sh`: total 40, with no per-file change against the base.
+- `npx vite build --outDir /tmp/vite-review`: succeeds. The only warning is the usual chunk-size one.
+- `src/server/salesCreatedStandardPath.db.test.ts` was read, not run, because the full suite is using the scratch database. Its static part (no test-customer names in `src`, and `createInquiry` calling `inquiryProcessForCreator`) agrees with my own grep. The DB tests and the other DB tests that create inquiries (for example `t3AndT4BatchChecks.test.ts`) are covered by the full `npm test` run.
+
+### Item 15: the Standard path is "sales creates it". FIX REQUIRED
+
+**What I checked**
+- **The rule.** `inquiryProcessForCreator` (`src/domain/inquiryProcessResolver.ts:87-93`) returns `STANDARD_WORKFLOW` / `CREATED_BY_SALES` for any user who is not a customer. A customer keeps the process resolved for its customer.
+- **The create paths.** `createInquiry` (`src/server/commercialRepository.ts:253-254`) and `createV2Inquiry` (`src/server/v2InquiryConfigurationRepository.ts:408`) both use it. Every staff route that creates a new inquiry goes through these two:
+  - RFQ Intake and Inquiries & Quotes "New", through `POST /api/inquiries` (`commercialRoutes.ts:423`);
+  - CRM opportunity → inquiry (`crmRoutes.ts:176`);
+  - V2 create (`v2InquiryConfigurationRoutes.ts:170`).
+- **Other inserts.** The other `commercialInquiry.create` calls are copies, not new inquiries: copy-as-new (`inquiryPortalLifecycleRepository.ts:316-330`), copy to new version (`:476`) and the archive snapshot (`:836`). They keep the source's process.
+- **The configuration channel.** It still follows the customer's own resolution (`commercialRepository.ts:268-273`), so a sales-created Eland inquiry is `STANDARD_WORKFLOW` + `V2_CONFIGURATION`. That pairing already existed for customers with an explicit Standard classification. Nothing else reads `inquiryProcessSource` to make a decision: `CREATED_BY_SALES` is only stored, audited and labelled (`inquiryProcessResolver.ts:182,195`). `readInquiryProcessFromMetadata` accepts it.
+- **Screens.** `CommercialInquiryDetail.tsx:1008-1013` picks VIP from the inquiry, not the customer. The Sales Requests badge uses the TCR or inquiry process (`salesWorkbenchView.ts:37-38`).
+- **The test customer.** Its name, code and constants appear only in `customerMigration.ts` (seeding) and `safeDisplayLabels.ts`. No code picks a path from it, and its data is untouched, as decision E requires.
+- **Tests.** Both cases are covered. In `salesCreatedStandardPath.db.test.ts:79-108`, a sales user's inquiry for a VIP (Eland-like) customer runs Standard and a plain customer's does too, while the VIP customer's own inquiry still runs VIP fast track. A unit test without the database covers `inquiryProcessForCreator`.
+
+**P5-1 (blocking): the offer PDF still treats a sales-created Eland inquiry as VIP, by customer name.**
+
+`src/server/v2InquiryConfigurationRoutes.ts:871-874` sets:
+
+```
+isVip = inqMeta.inquiryProcessCode === 'VIP_FAST_TRACK' || customerName.includes('eland')
+```
+
+It then skips the two customer gates for VIP:
+- "Draft commercial offers are internal only" (`:876`);
+- "Quotation PDF is available after issue" (`:882`).
+
+It also renders the PDF with `vipFastTrack: true` (`:886-888`).
+
+Before Phase 5 every Eland inquiry was VIP, so the name test changed nothing. Now:
+- a sales-created Eland inquiry is `STANDARD_WORKFLOW`;
+- it is on the V2 channel, so `loadV2InquiryScoped` serves it;
+- it belongs to Eland's customer master, so an Eland customer user passes the ownership check.
+
+That user can therefore download the draft or unissued offer PDF before Sales has approved and issued it. This goes round the Standard path's Sales approval step, against "a sales user's New inquiry runs the Standard path for every customer, Eland included". It is also VIP behaviour picked from a customer's name.
+
+**Fix.** Decide `isVip` from the inquiry's recorded process, with `readInquiryProcessFromMetadata(inqMeta)?.processCode === 'VIP_FAST_TRACK'` or the same check `canCalculateInquiry` uses. Keep the Eland-name fallback only when the inquiry has no `inquiryProcessCode` (older records). Add a test: an inquiry with `STANDARD_WORKFLOW` / `CREATED_BY_SALES` and customer name "Eland …" must not count as VIP for this route. The route can be tested through a small exported helper, as `salesPath.ts` does.
+
+**Notes (non-blocking)**
+- **N-P5-1. Copy as new is not covered.** When a staff user copies a customer-created VIP inquiry as new, the new inquiry keeps VIP fast track: `commercialMetadataForCopy` keeps `inquiryProcessCode`/`Source`, `inquiryPortalLifecycleRepository.ts:321`. The same happens the other way round when a customer copies a sales-created one. That is the conservative reading ("New inquiry" means RFQ Intake or New), but it is not listed under the Phase 5 open decisions. Add one line there.
+- **N-P5-2. The CRM account card still describes a VIP customer as "Workflow A (VIP self-service)"** (`src/components/crm/CrmWorkspace.tsx:129`). The CRM "create inquiry" from that page now always runs Standard (`crmRoutes.ts:176`). The label describes the customer, so it is not wrong, but a hint like the one RFQ Intake now has would avoid confusion.
+- **N-P5-3. The metal-price test was changed.** `marketMetalPriceDefaults.test.ts:242-244` was switched from a sales actor to a customer actor to keep the VIP header-override case. This is correct under the new rule and is recorded as an open decision.
+- **Open decisions** (`inquiry-versioning-followups.md`, "Open decisions recorded in Phase 5", item 15 entries). All are reasonable and conservative:
+  - the channel still follows the customer;
+  - VIP-only features are no longer offered on sales-created VIP-customer inquiries, which is a direct consequence of the decided rule;
+  - the seeded Standard customer and its data are kept, as decision E says;
+  - the RFQ Intake wording changed.
+
+### Item 14: Sales, one path. APPROVED
+
+**What I checked**
+- **A row opens in place.** A Sales Requests row opens the drawer (`src/components/sales/SalesWorkbench.tsx:119-126`). Clicks on the row's own controls do not, and Enter does. `SalesQuotations.tsx` is unchanged, and no tab jump is needed for the path.
+- **One primary action that follows the state.** `salesPrimaryStep` (`src/domain/salesPath.ts:34-42`) picks it and the drawer applies it through `placed()` (`SalesRequestDrawer.tsx:206-217`). I checked every branch against the actions' `hidden` rules, and the chosen action is always visible:
+  - `take`: `hidden: !canTake`;
+  - `notify_customer`: shown when ready cables exist;
+  - `approve_issue`: its hide rule cannot fire once the `notify_customer` branch did not;
+  - `confirm_and_send_so`: shown when accepted and not yet sent;
+  - `open_sales_order`: shown whenever an order exists.
+  At most one primary button shows. `kind: 'accent'` is gone and the test counts one `kind: 'primary'`.
+- **Nothing became unreachable.**
+  - Take, Approve, Revise (V2), Notify, Create SO & send, Open Order Release and Open full inquiry are in the bar or in "More actions".
+  - Generate draft, Return to customer, Confirm SO only, Mark won/lost and Send back to Costing/TO are still in the footer (`:474-540`).
+  - The inquiry page's two Create Sales Order buttons are unchanged.
+- **One create flow.** `useSalesOrderCreate` (`src/components/inquiry-quotation/useCreateSalesOrder.ts:14-41`) is used by `useCreateSalesOrder` (`:54`) and by the drawer (`SalesRequestDrawer.tsx:96,201,291`). No component calls `createSalesOrderForInquiry` any more. `CommercialFulfillmentWorkspace.tsx` has no inquiry/quotation-to-order create, only Direct MTS. The unused `createSalesOrderFromQuotationApi` hits the same server use case (`salesOrderCreationService.ts:143-157`).
+- **Finding the order on Sales Orders.** `open_sales_order` navigates to `/internal/sales-orders?view=orders&id=<id>` (`salesPath.ts:45-47`, `SalesRequestDrawer.tsx:304-310`). Each step resolves:
+  - `/internal/sales-orders` maps to the `sales_orders` tab (`src/app/shellRoutes.ts:121`);
+  - `App.tsx:258-259` renders `CommercialFulfillmentWorkspace` for `salesQuotations` users;
+  - the page reads `view` and `id` from the URL (`CommercialFulfillmentWorkspace.tsx:60-61,98-100`);
+  - `OrdersPane` shows `SalesOrderDetailView` for that id (`:205-213`), which loads it with `getSalesOrderApi` (`:325`).
+- **Tabs (decision D).** No tab was removed. The tab list and the removal candidate (Custom Cables Ready for Sales) are recorded under open decisions. That is reasonable.
+
+**Notes (non-blocking)**
+- **N-P5-4. The drawer ignores the shared hook's own state.** It passes `onCreated: () => undefined` and does not read the hook's `busy`/`error`, relying on `step()` instead. This works, because `createFor` re-throws. It is a little redundant.
+- **N-P5-5. The return-to-customer confirm is styled primary.** The confirm button in that sub-form uses `BTN_PRIMARY` (`SalesRequestDrawer.tsx:438`), so while that form is open two primary-styled buttons can show. It is a confirm in a sub-form, so this is acceptable.
+- **N-P5-6. Approve on a Version A inquiry is unchanged.** On a Version A (non-V2) inquiry in the Sales list, `approve_issue` (now primary) still goes through the V2 quotation API (`approveAndIssueQuotation` creates a V2 draft). This behaviour was already there; only the button's prominence changed. It is worth a follow-up, since sales-created inquiries for customers with no classification stay on Version A (Phase 5 open decision).
+- **N-P5-7. Notification links still open Inquiries & Quotes.** `?inquiry=` links are recorded as an open decision. That is conservative and fine.
+
+### FIX REQUIRED
+
+1. **P5-1** (item 15), `src/server/v2InquiryConfigurationRoutes.ts:871-874`. Decide VIP for the offer-PDF gates from the inquiry's recorded process instead of the customer name "eland". Keep the name fallback only for inquiries that have no `inquiryProcessCode`. Add a test showing that a sales-created (`STANDARD_WORKFLOW` / `CREATED_BY_SALES`) Eland inquiry gets the Standard gates: no draft PDF for the customer, and no PDF before issue.
+
+Item 14 is approved. Item 15 needs fix P5-1.

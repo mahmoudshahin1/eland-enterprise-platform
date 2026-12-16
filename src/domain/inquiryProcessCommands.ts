@@ -40,3 +40,14 @@ export function assertStandardSubmitAllowed(inquiry: InquiryProcessCarrier): voi
     throw err;
   }
 }
+
+/**
+ * Item 15: whether an offer is a VIP fast-track offer (customer may see it before Sales issues it).
+ * The inquiry's recorded process decides. Only an older inquiry with no recorded process falls back to the
+ * old rule (an Eland customer name), so a sales-created Eland inquiry on the Standard path is never VIP.
+ */
+export function isVipFastTrackOffer(input: { commercialMetadata: unknown; customerNames: Array<string | null | undefined> }): boolean {
+  const recorded = readInquiryProcessFromMetadata(input.commercialMetadata);
+  if (recorded) return recorded.processCode === 'VIP_FAST_TRACK';
+  return input.customerNames.some((name) => String(name || '').toLowerCase().includes('eland'));
+}

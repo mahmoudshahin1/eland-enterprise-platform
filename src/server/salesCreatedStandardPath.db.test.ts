@@ -17,7 +17,7 @@ import {
   formatInquiryProcessSourceLabel,
   type ResolvedInquiryProcess,
 } from '../domain/inquiryProcessResolver';
-import { canCalculateInquiry, canSubmitInquiry } from '../domain/inquiryProcessCommands';
+import { canCalculateInquiry, canSubmitInquiry, isVipFastTrackOffer } from '../domain/inquiryProcessCommands';
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 const PREFIX = `SCS-${Date.now().toString(36)}`;
@@ -32,6 +32,21 @@ describe('item 15: who created the inquiry picks the path', () => {
       source: 'CREATED_BY_SALES',
     });
     assert.equal(formatInquiryProcessSourceLabel('CREATED_BY_SALES'), 'Created by sales');
+  });
+
+  it('the offer PDF treats a sales-created Eland inquiry as Standard (no draft or pre-issue PDF for the customer)', () => {
+    const salesCreated = { inquiryProcessCode: 'STANDARD_WORKFLOW', inquiryProcessSource: 'CREATED_BY_SALES', workflowChannel: 'V2_CONFIGURATION' };
+    assert.equal(isVipFastTrackOffer({ commercialMetadata: salesCreated, customerNames: ['ELAND Cables'] }), false);
+    assert.equal(
+      isVipFastTrackOffer({ commercialMetadata: { inquiryProcessCode: 'VIP_FAST_TRACK', inquiryProcessSource: 'CUSTOMER_OVERRIDE' }, customerNames: ['ELAND Cables'] }),
+      true,
+      'Eland\'s own inquiry stays VIP'
+    );
+    assert.equal(isVipFastTrackOffer({ commercialMetadata: {}, customerNames: ['ELAND Cables'] }), true, 'older inquiries with no recorded process keep the old rule');
+    assert.equal(isVipFastTrackOffer({ commercialMetadata: {}, customerNames: ['Acme'] }), false);
+    const route = readFileSync('src/server/v2InquiryConfigurationRoutes.ts', 'utf8');
+    assert.match(route, /const isVip = isVipFastTrackOffer\(/);
+    assert.doesNotMatch(route, /includes\('eland'\)/);
   });
 
   it('no code picks the path from the Standard test customer', () => {
