@@ -44,6 +44,8 @@ import { RequestActor } from './auth';
 import { readStoredFile, writeStoredFile } from './fileStorage';
 import {
   isInquirySentOrSubmitted,
+  CUSTOMER_FIXED_HEADER_METADATA_KEYS,
+  CUSTOMER_NEVER_WRITES_METADATA_KEYS,
   lockedHeaderFieldChanged,
   portalInquiryHeaderLocked,
   isRevisionWorthyHeaderPatch,
@@ -1159,6 +1161,20 @@ export async function updateInquiry(
       existingMeta,
       applyMarketMetalSourceOnUpdate(existingMeta, incomingMeta)
     );
+    if (actor.userType === 'customer') {
+      // A customer save keeps what the server priced; on a fixed header it keeps the header as approved.
+      const customerSentVip = allowInPlaceCosmeticOnly && getInquiryProcessCode(inquiry) === 'VIP_FAST_TRACK';
+      const keep = [
+        ...CUSTOMER_NEVER_WRITES_METADATA_KEYS,
+        ...(customerSentVip || portalInquiryHeaderLocked(inquiry) ? CUSTOMER_FIXED_HEADER_METADATA_KEYS : []),
+      ];
+      const merged: Record<string, unknown> = { ...baseCommercialMetadata };
+      for (const key of keep) {
+        if (key in existingMeta) merged[key] = existingMeta[key];
+        else delete merged[key];
+      }
+      baseCommercialMetadata = merged;
+    }
   }
 
   // A draft keeps its lifecycle here. When the save changes what Calculate priced (currency, Incoterms,
@@ -1170,11 +1186,13 @@ export async function updateInquiry(
     where: { id: inquiry.id },
     data: allowInPlaceCosmeticOnly
       ? {
-          contactPerson: input.contactPerson ?? inquiry.contactPerson,
+          contactPerson:
+            actor.userType === 'customer' ? inquiry.contactPerson : input.contactPerson ?? inquiry.contactPerson,
           customerReference: input.customerReference ?? inquiry.customerReference,
           notes: input.notes ?? inquiry.notes,
-          salesAgent: input.salesAgent ?? inquiry.salesAgent,
-          quotationOwner: input.quotationOwner ?? inquiry.quotationOwner,
+          salesAgent: actor.userType === 'customer' ? inquiry.salesAgent : input.salesAgent ?? inquiry.salesAgent,
+          quotationOwner:
+            actor.userType === 'customer' ? inquiry.quotationOwner : input.quotationOwner ?? inquiry.quotationOwner,
           commercialMetadata:
             nextCommercialMetadata !== undefined
               ? (nextCommercialMetadata as Prisma.InputJsonValue)

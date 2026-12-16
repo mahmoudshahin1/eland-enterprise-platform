@@ -168,6 +168,49 @@ describe('customer edit after Approve & Send to Sales', { skip: !hasDb && 'DATAB
     await assert.rejects(() => updateInquiry(v1.id, { incoterms: 'CIF' }, customer), code('INVALID_STATE'));
     const lines = await getPrisma()!.commercialInquiryLine.count({ where: { inquiryId: v1.id } });
     assert.equal(lines, 1);
+
+    const stored = (await getPrisma()!.commercialInquiry.findUniqueOrThrow({ where: { id: v1.id } }))
+      .commercialMetadata as Record<string, unknown>;
+    await assert.rejects(
+      () => updateInquiry(v1.id, { commercialMetadata: { ...stored, contactPhone: '+20 100 000 0000' } }, customer),
+      code('INVALID_STATE')
+    );
+    // A notes save keeps every priced and header key as stored, freight included.
+    await updateInquiry(
+      v1.id,
+      { notes: 'Please call before delivery.', commercialMetadata: { ...stored, freightCost: 999, endUser: 'Someone else' } },
+      customer
+    );
+    const after = await getPrisma()!.commercialInquiry.findUniqueOrThrow({ where: { id: v1.id } });
+    const afterMeta = after.commercialMetadata as Record<string, unknown>;
+    assert.equal(after.notes, 'Please call before delivery.');
+    assert.equal('freightCost' in afterMeta, false);
+    assert.equal('endUser' in afterMeta, false);
+  });
+
+  it('on the new version the customer form can save without touching the fixed header', async () => {
+    const v1 = await sentInquiry('V2SAVE');
+    const prisma = getPrisma()!;
+    await prisma.commercialInquiry.update({
+      where: { id: v1.id },
+      data: { commercialMetadata: { ...(v1.commercialMetadata as Record<string, unknown>), priceBasis: 'FIXED', endUser: 'Port Authority' } },
+    });
+    const v2 = await createPortalRevision(v1.id, REASON, customer);
+    const meta = v2.commercialMetadata as Record<string, unknown>;
+    await updateInquiry(
+      v2.id,
+      { notes: 'Two more drums.', commercialMetadata: { ...meta, priceBasis: 'LME', endUser: 'Changed', shippingCost: 5 } },
+      customer
+    );
+    const row = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: v2.id } });
+    const rowMeta = row.commercialMetadata as Record<string, unknown>;
+    assert.equal(rowMeta.priceBasis, 'FIXED');
+    assert.equal(rowMeta.endUser, 'Port Authority');
+    assert.equal('shippingCost' in rowMeta, false);
+    await assert.rejects(
+      () => updateInquiry(v2.id, { commercialMetadata: { ...meta, deliveryDestination: 'Elsewhere' } }, customer),
+      code('INVALID_STATE')
+    );
   });
 
   it('a new version that was sent cannot be discarded, an old version cannot be cancelled, and the customer sees the header lock', async () => {

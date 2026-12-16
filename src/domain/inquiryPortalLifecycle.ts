@@ -419,9 +419,25 @@ const LOCKED_HEADER_METADATA = [
   'destinationCountryCode',
   'copperPriceRate',
   'aluminiumPriceRate',
-  'priceBasis',
   'shippingAmount',
+  'contactPhone',
+  'deliveryDestination',
 ] as const;
+
+/**
+ * Metadata a customer never changes on a version whose header is fixed (sent to Sales, or a new version made
+ * after that): the header terms above plus the priced and delivery keys the customer form does not show.
+ */
+export const CUSTOMER_FIXED_HEADER_METADATA_KEYS: readonly string[] = [
+  ...LOCKED_HEADER_METADATA,
+  'priceBasis',
+  'deliveryAddress',
+  'endUser',
+  'customerPoTenderNo',
+];
+
+/** Freight amounts are set by the shipping and container services, never by a customer save. */
+export const CUSTOMER_NEVER_WRITES_METADATA_KEYS: readonly string[] = ['freightCost', 'shippingCost', 'shippingAmount'];
 
 function sameHeaderValue(a: unknown, b: unknown): boolean {
   const norm = (v: unknown) => (v == null ? '' : String(v).trim().toUpperCase());
