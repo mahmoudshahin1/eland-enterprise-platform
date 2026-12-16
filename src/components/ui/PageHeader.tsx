@@ -15,6 +15,8 @@ export interface PageHeaderProps {
   description?: React.ReactNode;
   actions?: React.ReactNode;
   className?: string;
+  /** How the title block and the actions line up vertically (default: their bottoms). */
+  align?: 'end' | 'center';
 }
 
 export const PageHeader: React.FC<PageHeaderProps> = ({
@@ -23,9 +25,10 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   description,
   actions,
   className = '',
+  align = 'end',
 }) => (
   <div
-    className={`eq-panel eq-panel-in px-[22px] py-[18px] flex flex-wrap items-end justify-between gap-3 ${/\bmb-/.test(className) ? '' : 'mb-4'} ${className}`}
+    className={`eq-panel eq-panel-in px-[22px] py-[18px] flex flex-wrap ${align === 'center' ? 'items-center' : 'items-end'} justify-between gap-3 ${/\bmb-/.test(className) ? '' : 'mb-4'} ${className}`}
   >
     <div className="min-w-0">
       {breadcrumbs && breadcrumbs.length > 0 && (

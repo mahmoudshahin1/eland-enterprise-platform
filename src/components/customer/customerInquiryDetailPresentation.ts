@@ -425,7 +425,7 @@ export type CustomerInquiryPrimaryAction = 'offer_decision' | 'copy_to_new_versi
 /**
  * Item 10.2: the one primary action of the customer inquiry screen. A locked version's next step is
  * Copy to new version; after calculation it is Approve & Send to Sales (or Approve Quotation);
- * otherwise it is Calculate. Every other action sits in the ActionBar's "More actions" menu.
+ * otherwise it is Calculate. Every other action sits on the ActionBar beside it as a secondary.
  * While an issued offer waits for the customer's decision, Accept Offer on the offer bar is the one
  * primary action, so the inquiry bar shows none ('offer_decision').
  */

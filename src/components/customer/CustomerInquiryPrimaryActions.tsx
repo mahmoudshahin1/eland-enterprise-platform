@@ -5,7 +5,8 @@ import { customerInquiryPrimaryAction } from './customerInquiryDetailPresentatio
 
 /**
  * The customer inquiry screen's actions on the shared ActionBar (item 10.2): one primary action, picked
- * by customerInquiryPrimaryAction; Save stays on the bar as a secondary; the rest sit in "More actions".
+ * by customerInquiryPrimaryAction; every other action sits on the bar beside it
+ * (no "More actions" menu), with Cancel set apart at the end.
  * The props are unchanged, so CommercialInquiryDetail passes the same rules as before.
  */
 export function CustomerInquiryPrimaryActions({
@@ -94,7 +95,6 @@ export function CustomerInquiryPrimaryActions({
       tour: 'inquiry-send-to-sales',
       label: 'Approve & Send to Sales',
       kind: primary === 'send_to_sales' ? 'primary' : 'secondary',
-      inMenu: primary !== 'send_to_sales',
       hidden: !(canSendToSales && !costingLoading),
       onClick: onSendToSales,
     },
@@ -103,7 +103,6 @@ export function CustomerInquiryPrimaryActions({
       tour: 'inquiry-quotation-approve',
       label: 'Approve Quotation',
       kind: primary === 'approve' ? 'primary' : 'secondary',
-      inMenu: primary !== 'approve',
       hidden: !canApprove,
       onClick: onApprove,
     },
@@ -112,7 +111,6 @@ export function CustomerInquiryPrimaryActions({
       tour: 'inquiry-calculate',
       label: costingLoading ? 'Processing…' : calculateLabel || 'Calculate',
       kind: primary === 'calculate' ? 'primary' : 'secondary',
-      inMenu: primary !== 'calculate',
       disabled: calculateDisabled,
       hint: calculateDisabled ? calculateHint : undefined,
       onClick: onCalculate,
@@ -130,23 +128,23 @@ export function CustomerInquiryPrimaryActions({
     {
       id: 'inquiry-edit',
       label: 'Edit',
-      inMenu: true,
       hidden: Boolean(canCreateRevision) || editHidden,
       disabled: !canEdit,
       hint: !canEdit && editBlockedReason ? editBlockedReason : undefined,
       onClick: onEdit,
     },
+    { id: 'inquiry-discard-revision', label: 'Discard Revision', hidden: !canDiscardRevision, onClick: onDiscardRevision },
+    { id: 'inquiry-copy', label: 'Copy as new inquiry', disabled: !canCopy, onClick: onCopy },
+    // Cancel ends the inquiry, so it sits apart at the end of the bar.
     {
       id: 'inquiry-cancel',
       label: 'Cancel',
       kind: 'danger',
-      inMenu: true,
+      pushRight: true,
       disabled: !canCancel,
       hint: !canCancel ? 'This inquiry cannot be cancelled now.' : undefined,
       onClick: onCancel,
     },
-    { id: 'inquiry-discard-revision', label: 'Discard Revision', inMenu: true, hidden: !canDiscardRevision, onClick: onDiscardRevision },
-    { id: 'inquiry-copy', label: 'Copy', inMenu: true, disabled: !canCopy, onClick: onCopy },
   ];
 
   return <CustomerActionBar title="Inquiry actions" testId="customer-inquiry-actions" actions={actions} error={offerError} />;

@@ -123,6 +123,16 @@ describe('item 10.1: the customer pages use the shared PageHeader', () => {
     assert.match(hero, /class="eq-h1/);
     assert.match(hero, /aria-label="Breadcrumb"/);
     assert.match(hero, /data-testid="version-label">V2 · Current</);
+    // The journey panel: phases and a slim progress bar; no total until the inquiry is priced.
+    assert.match(hero, /data-testid="inquiry-journey-summary"/);
+    assert.match(hero, /role="progressbar" aria-label="Inquiry progress"/);
+    assert.doesNotMatch(hero, /data-testid="total-contract-value"/);
+    const priced = render(
+      <CustomerInquiryDetailHero inquiry={inquiry()} totalContractValue={{ amount: '1,041,953.82 USD', caption: 'Products and freight (CIF), this version' }} />
+    );
+    // Once priced, the total sits in the same navy panel as the phases, not in a white box inside it.
+    assert.match(priced, /data-testid="total-contract-value"[\s\S]*Total contract value[\s\S]*1,041,953\.82 USD[\s\S]*Products and freight \(CIF\), this version/);
+    assert.doesNotMatch(priced, /eq-panel eq-panel-pad text-left/);
   });
 
   it('the V2 customer views render PageHeader; the V2 pages and the detail wrapper are documented wrappers', () => {
@@ -207,7 +217,7 @@ describe('item 10.2: one primary action per customer screen, in the shared Actio
     assert.match(list, /New Inquiry/);
   });
 
-  it('the inquiry screen shows one primary action whatever the state, the rest in More actions', () => {
+  it('the inquiry screen shows one primary action whatever the state, the rest on the bar beside it', () => {
     const states = [
       {},
       { canCreateRevision: true },
@@ -219,7 +229,11 @@ describe('item 10.2: one primary action per customer screen, in the shared Actio
       const html = render(<CustomerInquiryPrimaryActions {...primaryActionProps} {...state} />);
       assert.equal(countPrimaries(html), 1, JSON.stringify(state));
       assert.match(html, /aria-label="Inquiry actions"/);
-      assert.match(html, /data-action="more-actions"/);
+      // No "More actions" menu: every action is a button on the bar, Cancel set apart at the end.
+      assert.doesNotMatch(html, /data-action="more-actions"/);
+      assert.match(html, /data-action="inquiry-copy"[^>]*>Copy as new inquiry</);
+      assert.match(html, /class="[^"]*sm:ml-auto[^"]*"[^>]*data-action="inquiry-cancel"/);
+      assert.match(html, /data-action="inquiry-edit"|data-action="inquiry-copy-to-new-version"/);
     }
     assert.equal(customerInquiryPrimaryAction({ canCreateRevision: true, canSendToSales: true }), 'copy_to_new_version');
     assert.equal(customerInquiryPrimaryAction({ canSendToSales: true }), 'send_to_sales');
@@ -259,14 +273,15 @@ describe('item 10.2: one primary action per customer screen, in the shared Actio
       assert.equal(countPrimaries(html), 1, JSON.stringify(state));
       assert.match(html, /class="[^"]*bg-\[#0050a2\] text-white[^"]*"[^>]*data-action="accept-offer"/);
       assert.match(html, /data-action="download-offer"/);
-      // Request Clarification and Decline sit in "More actions" (closed in the first render).
-      assert.match(html, /data-action="more-actions"/);
-      assert.doesNotMatch(html, /data-action="decline-offer"|data-action="clarify-offer"/);
+      // Request Clarification and Decline sit on the bar too, with no "More actions" menu.
+      assert.doesNotMatch(html, /data-action="more-actions"/);
+      assert.match(html, /data-action="clarify-offer"/);
+      assert.match(html, /data-action="decline-offer"/);
     }
     const clarify = offerActions.find((a) => a.id === 'clarify-offer');
     const decline = offerActions.find((a) => a.id === 'decline-offer');
-    assert.ok(clarify?.inMenu && clarify.reason, 'Request Clarification asks for its reason, in the menu');
-    assert.ok(decline?.inMenu && decline.reason && decline.kind === 'danger', 'Decline asks for its reason, in the menu');
+    assert.ok(!clarify?.inMenu && clarify?.reason, 'Request Clarification asks for its reason, on the bar');
+    assert.ok(!decline?.inMenu && decline?.reason && decline.kind === 'danger', 'Decline asks for its reason, on the bar');
     // The offer strip under the header is information only.
     const strip = render(
       <CustomerOfferDecisionBar

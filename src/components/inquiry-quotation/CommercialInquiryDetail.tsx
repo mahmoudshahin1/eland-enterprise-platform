@@ -2327,18 +2327,15 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           <CustomerInquiryDetailHero
             inquiry={inquiry}
             headerForm={headerForm}
-            totalContractValueSlot={
+            totalContractValue={
               (portalLifecycle === 'NOT_SUBMITTED' || portalLifecycle === 'ACCEPTED') &&
               !commercialFiguresPending &&
-              commercialTotals.grandTotal != null ? (
-                <div className="w-full eq-panel eq-panel-pad text-left">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Contract Value</p>
-                  <p className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mt-0.5 whitespace-nowrap">
-                    {formatCommercialMoney(commercialTotals.grandTotal)}
-                  </p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">Commercial total for this inquiry version.</p>
-                </div>
-              ) : undefined
+              commercialTotals.grandTotal != null
+                ? {
+                    amount: formatCommercialMoney(commercialTotals.grandTotal),
+                    caption: `Products and freight${inquiry.incoterms ? ` (${String(inquiry.incoterms).trim().split(/\s+/)[0]})` : ''}, this version`,
+                  }
+                : undefined
             }
             actions={
               <div className="flex flex-col gap-2">

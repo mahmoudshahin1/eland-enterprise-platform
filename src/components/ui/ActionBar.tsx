@@ -27,6 +27,8 @@ export interface ActionBarAction {
    * shows one primary button. An action with `reason` still asks for its reason after it is picked.
    */
   inMenu?: boolean;
+  /** Starts a group pushed to the end of the bar (e.g. Cancel), so it sits apart from the other actions. */
+  pushRight?: boolean;
   /** Anchor for the customer product tour (rendered as data-tour on the button or menu item). */
   tour?: string;
 }
@@ -135,7 +137,7 @@ export const ActionBar: React.FC<Props> = ({
             <button
               key={a.id}
               type="button"
-              className={actionButtonClass(a.kind)}
+              className={`${actionButtonClass(a.kind)}${a.pushRight ? ' sm:ml-auto' : ''}`}
               disabled={busy || a.disabled}
               title={a.disabled ? a.hint : undefined}
               data-action={a.id}

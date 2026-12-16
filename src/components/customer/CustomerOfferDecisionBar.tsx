@@ -124,8 +124,8 @@ export function useCustomerOfferDecision(input: {
 
 /**
  * Item 10.2: the offer decision on the inquiry screen's ActionBar. Accept Offer is the one primary action;
- * Download Offer PDF and the Drum Schedule stay on the bar as secondaries; Request Clarification and
- * Decline sit in "More actions" and ask for their reason first.
+ * Download Offer PDF, the Drum Schedule, Request Clarification and Decline sit on the bar beside it;
+ * Request Clarification and Decline ask for their reason first.
  */
 export function customerOfferDecisionActions(
   offer: Pick<CustomerOfferDecisionState, 'busy' | 'download' | 'decide'>,
@@ -149,7 +149,6 @@ export function customerOfferDecisionActions(
     {
       id: 'clarify-offer',
       label: 'Request Clarification',
-      inMenu: true,
       disabled: offer.busy,
       reason: {
         label: 'What should Energya clarify?',
@@ -161,7 +160,6 @@ export function customerOfferDecisionActions(
       id: 'decline-offer',
       label: 'Decline',
       kind: 'danger',
-      inMenu: true,
       disabled: offer.busy,
       reason: {
         label: 'Why are you declining this offer?',
