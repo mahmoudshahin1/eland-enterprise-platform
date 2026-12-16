@@ -4,7 +4,7 @@ import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import { getQuotationFlow, listTechnicalOfficeQuotations, runQuotationFlowAction, setQuotationRouting } from './quotationFlowService';
-import { getTechnicalOfficeQuotation, uploadTechnicalOffer } from './quotationFlowTechnicalRepository';
+import { getTechnicalOfficeQuotation, searchTechnicalCables, uploadTechnicalOffer } from './quotationFlowTechnicalRepository';
 import { cancelInquiry, createQuotationFromInquiry, submitInquiry } from './commercialRepository';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
 import { createV2QuotationDraft } from './v2QuotationRepository';
@@ -236,5 +236,18 @@ describe('Technical Office path rules', { skip: !hasDb && 'DATABASE_URL not set'
     const v2 = await copyInquiryToNewVersion(row.id, people.sales, { mode: 'STAFF' });
     const told = await prisma.userNotification.count({ where: { userAccountId: people.costing.id, entityId: v2.id, eventCode: 'QUOTATION_FLOW_NEW_VERSION' } });
     assert.equal(told, 1);
+  });
+
+  it("cable search shows shared cables and never a customer's private cable", async () => {
+    const prisma = getPrisma()!;
+    const base = { itemCode: `IC-${stamp}`, customerCode: `CC-${stamp}`, description: `Search cable ${stamp}`, diameter: 20, weight: 1 };
+    await prisma.cableMaster.create({ data: { ...base, materialNumber: `MG-${stamp}` } });
+    await prisma.cableMaster.create({
+      data: { ...base, materialNumber: `MP-${stamp}`, visibilityScope: 'CUSTOMER_ONLY', ownerCustomerId: `C-${stamp}` },
+    });
+    const found = await searchTechnicalCables(stamp, people.eng1);
+    const numbers = found.cables.map((c) => c.materialNumber);
+    assert.ok(numbers.includes(`MG-${stamp}`));
+    assert.ok(!numbers.includes(`MP-${stamp}`));
   });
 });

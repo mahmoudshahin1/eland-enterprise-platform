@@ -309,8 +309,8 @@ export async function searchTechnicalCables(search: unknown, actor: RequestActor
   if (text.length < 2) return { cables: [], adverse: { status: adverseCableSourceEnabled() ? 'ready' : 'not_connected' } };
   const prisma = prismaOrThrow();
   const rows = await prisma.cableMaster.findMany({
-    // The catalog's own filter: active, shared visibility, test cables left out.
-    where: cableSearchWhere({ q: text }),
+    // The catalog's own filter: active, GLOBAL cables only (no customer's private cables), test cables left out.
+    where: cableSearchWhere({ q: text, customerMasterIds: [] }),
     take: 20,
     orderBy: { materialNumber: 'asc' },
     select: { materialNumber: true, itemCode: true, description: true, voltage: true, conductor: true, conductorSize: true, cores: true, diameter: true, weight: true },

@@ -368,7 +368,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
         {listError && <p className="m-3 border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{listError}</p>}
         {!listError && list && rows.length === 0 && (
           <p className="p-4 text-[13px] text-slate-600">
-            No match. Only sent quotations are listed; use Open by number for others.
+            No match. Only sent quotations are listed; use Open quotation above for others.
           </p>
         )}
         {rows.length > 0 && <SalesPathTable rows={rows} selectedId={selectedId} onSelect={select} />}
