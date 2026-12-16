@@ -1773,3 +1773,25 @@ Date: 2026-12-16. Branch `feature/inquiry-versioning` at `2270de0`; reviewed `gi
 
 - **Item 10: FIX REQUIRED** (finding 5, a one-line change plus a test).
 - **Overall: FIX REQUIRED.** Every other item stays APPROVED per passes 3 and 4, subject to N-F2-3, N-F2-5 and the owner items.
+
+## Final whole-branch review, pass 6
+
+Date: 2026-12-16. Branch `feature/inquiry-versioning` at `94b4fb0`; reviewed `git diff 2270de0..94b4fb0`. Checks: `tscheck` total 40 (baseline); `customerScreenRules`: 14 pass, 0 fail. Other items rely on passes 3 to 5.
+
+### Pass 5 findings
+
+5. **Fixed.** `customerOfferDecisionPendingFor` (`CustomerOfferDecisionBar.tsx:36-47`) counts only `status === 'DRAFT'` (case-insensitive) as a draft; the page uses it (`CommercialInquiryDetail.tsx:2180-2190`) with no `isDraftRevision`, portal flag or version number.
+   - A copy is created with `status: 'DRAFT'` (`inquiryPortalLifecycleRepository.ts:493`); issue sets QUOTED (`v2QuotationRepository.ts:1169-1174`); `QUOTED` may only go to `CLOSED` (`v2InquiryWorkflow.ts:19`). So a real draft or a draft revision never shows the decision, and a submitted, quoted V1 or V2 always does, whatever its stored OPEN / NOT_SUBMITTED flag. A copy has its own quotation (fetched by the new inquiry id), so it never inherits V1's offer.
+   - Zero total still hides it (`offerAwaitsCustomerDecision`, `:25`). One primary holds: pending gives `offer_decision`, so Accept is the only `primary` (`CustomerInquiryPrimaryActions.tsx:73-114`); otherwise the existing order applies.
+   - Behaviour test added (`customerScreenRules.test.tsx:295-313`). The helper takes no version or portal flag, so V1 and V2 with OPEN or NOT_SUBMITTED cannot differ; the source assertion (`:284`) pins the page to `inquiry.status`.
+6. **Fixed.** `busy` clears in a `finally` after `await onDecided()` (`CustomerOfferDecisionBar.tsx:111-117`). `load()` catches its own errors (`CommercialInquiryDetail.tsx:818-829`), and if `onDecided` did throw, `finally` still clears `busy`; the failure path before it clears `busy` too (`:100-102`).
+
+### New findings
+
+7. **Non-blocking: a short stale window after the reload.** `load()` resolves before the quotation effect refetches (`CommercialInquiryDetail.tsx:1081-1089`, keyed on `refreshGeneration`), so Accept is briefly enabled on the old quotation. The open success dialog covers it, and a repeat ACCEPT or REJECT gets CONFLICT from the server (`v2QuotationRepository.ts:1726`), so nothing is recorded twice.
+8. **Non-blocking, pre-existing on main: a superseded version with an undecided issued offer still shows Accept.** The server does not check `isCurrent` (`v2QuotationRepository.ts:1721-1728`). Owner follow-up.
+
+### Verdict
+
+- **Item 10: APPROVED.**
+- **Overall: APPROVED.** Every other item stays APPROVED per passes 3 to 5, subject to the pre-deploy checks N-F2-3 and N-F2-5 and the owner items N-F2-6, N-F2-7 and N-F2-10.
