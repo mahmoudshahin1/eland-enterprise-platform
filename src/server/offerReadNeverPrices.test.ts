@@ -64,8 +64,8 @@ describe('a header save keeps the server-owned lifecycle keys', () => {
     assert.deepEqual(out, { note: 'x' });
   });
 
-  it('covers the lifecycle, calculation, acceptance, cancellation and copy keys', () => {
-    for (const key of ['portalLifecycle', 'calculatedLineFingerprint', 'calculatedSnapshot', 'acceptedAt', 'submittedToSales', 'canceledAt', 'supersededByInquiryId', 'copiedFromInquiryId']) {
+  it('covers the lifecycle, calculation, acceptance, cancellation, copy, hand-off and revision keys', () => {
+    for (const key of ['portalLifecycle', 'calculatedLineFingerprint', 'calculatedSnapshot', 'acceptedAt', 'submittedToSales', 'canceledAt', 'supersededByInquiryId', 'copiedFromInquiryId', 'requestedFulfillmentType', 'productionStatus', 'releasedToProductionAt', 'releasedSalesOrderId', 'releasedAgreementId', 'salesOrderNumber', 'commercialApprovalStatus', 'revisionDeadlineAt', 'revisionOfInquiryId', 'salesHandoffNotifiedVersion', 'displayInquiryNumber']) {
       assert.ok((SERVER_OWNED_PORTAL_METADATA_KEYS as readonly string[]).includes(key), key);
     }
   });
