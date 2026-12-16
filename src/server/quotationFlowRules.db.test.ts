@@ -7,6 +7,7 @@ import { getQuotationFlow, listTechnicalOfficeQuotations, runQuotationFlowAction
 import { getTechnicalOfficeQuotation, uploadTechnicalOffer } from './quotationFlowTechnicalRepository';
 import { cancelInquiry, createQuotationFromInquiry, submitInquiry } from './commercialRepository';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
+import { createV2QuotationDraft } from './v2QuotationRepository';
 import type { RequestActor } from './auth';
 
 dotenv.config();
@@ -41,7 +42,7 @@ describe('Technical Office path rules', { skip: !hasDb && 'DATABASE_URL not set'
     return { id: user.id, name: user.fullName, email: user.email, userType: 'internal', roles: [role] };
   }
 
-  async function inquiry(options: { vip?: boolean; materials?: Array<string | null> } = {}) {
+  async function inquiry(options: { vip?: boolean; v2?: boolean; materials?: Array<string | null> } = {}) {
     seq += 1;
     const number = `INQ-${stamp}-${seq}`;
     const materials = options.materials ?? [null, null];
@@ -52,7 +53,11 @@ describe('Technical Office path rules', { skip: !hasDb && 'DATABASE_URL not set'
         customerName: `Customer ${stamp}`,
         inquiryGroupKey: number,
         createdBy: people.sales.name,
-        commercialMetadata: options.vip ? { inquiryProcessCode: 'VIP_FAST_TRACK', inquiryProcessSource: 'SYSTEM_DEFAULT' } : {},
+        commercialMetadata: options.vip
+          ? { inquiryProcessCode: 'VIP_FAST_TRACK', inquiryProcessSource: 'SYSTEM_DEFAULT' }
+          : options.v2
+            ? { workflowChannel: 'V2_CONFIGURATION' }
+            : {},
         lines: {
           create: materials.map((materialNumber, i) => ({
             lineNumber: i + 1,
@@ -190,5 +195,46 @@ describe('Technical Office path rules', { skip: !hasDb && 'DATABASE_URL not set'
     const byLine = new Map(view.lines.map((l) => [l.lineNumber, Boolean(l.technicalOffer)]));
     assert.equal(byLine.get(1), true, 'the Cable Master cable keeps its file');
     assert.equal(byLine.get(2), false, 'a free-text cable needs its file again');
+  });
+
+  it('a new version of a sent quotation is still not priced or submitted before release', async () => {
+    const row = await inquiry();
+    await runQuotationFlowAction(row.id, { action: 'send_to_technical_office', marketRegion: 'LOCAL' }, people.sales);
+    const v2 = await copyInquiryToNewVersion(row.id, people.sales, { mode: 'STAFF' });
+    await assert.rejects(createQuotationFromInquiry({ inquiryId: v2.id }, people.sales), /cannot be priced/);
+    await assert.rejects(submitInquiry(v2.id, people.sales), /cannot be priced/);
+    // Sales can still change the new version before sending it.
+    const flow = await getQuotationFlow(v2.id, people.sales);
+    assert.ok(flow.availableActions.includes('send_to_technical_office'));
+  });
+
+  it('the V2 configuration channel is not priced before release either', async () => {
+    const row = await inquiry({ v2: true });
+    await runQuotationFlowAction(row.id, { action: 'send_to_technical_office', marketRegion: 'LOCAL' }, people.sales);
+    await assert.rejects(createV2QuotationDraft(row.id, people.sales), /cannot be priced/);
+  });
+
+  it('after release the path no longer stops submit', async () => {
+    const row = await inquiry();
+    await runQuotationFlowAction(row.id, { action: 'send_to_technical_office', marketRegion: 'LOCAL' }, people.sales);
+    await runQuotationFlowAction(row.id, { action: 'take' }, people.eng1);
+    for (const line of row.lines) await uploadTechnicalOffer(row.id, line.id, pdf, people.eng1);
+    await runQuotationFlowAction(row.id, { action: 'release' }, people.eng1);
+    // Submit may still refuse for its own reasons, but never because of the Technical Office path.
+    await submitInquiry(row.id, people.sales).catch((err: Error) => {
+      assert.doesNotMatch(err.message, /Technical Office|cannot be priced/);
+    });
+  });
+
+  it('copying a released version tells Costing and Planning', async () => {
+    const prisma = getPrisma()!;
+    const row = await inquiry();
+    await runQuotationFlowAction(row.id, { action: 'send_to_technical_office', marketRegion: 'LOCAL' }, people.sales);
+    await runQuotationFlowAction(row.id, { action: 'take' }, people.eng1);
+    for (const line of row.lines) await uploadTechnicalOffer(row.id, line.id, pdf, people.eng1);
+    await runQuotationFlowAction(row.id, { action: 'release' }, people.eng1);
+    const v2 = await copyInquiryToNewVersion(row.id, people.sales, { mode: 'STAFF' });
+    const told = await prisma.userNotification.count({ where: { userAccountId: people.costing.id, entityId: v2.id, eventCode: 'QUOTATION_FLOW_NEW_VERSION' } });
+    assert.equal(told, 1);
   });
 });

@@ -56,6 +56,7 @@ import {
 } from '../domain/inquiryPortalLifecycle';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
 import { assertInquiryVersionWritable, quotationFlowLockedReason, quotationFlowPricingBlockedReason } from './inquiryVersionGuard';
+import { FLOW_LOCK_META_KEY } from '../domain/quotationFlow';
 import { INQUIRY_LOCKED_LINE, inquiryEditBlockedReason } from '../domain/inquiryVersioning';
 import { lookupCustomerMasterId, resolveCustomerMasterIdForActor, assertCustomerBusinessScope } from './customerScope';
 import { applyMarketMetalSourceOnUpdate, applySystemMarketMetalDefaultsOnCreate } from '../domain/marketMetalPriceDefaults';
@@ -764,8 +765,8 @@ export async function submitInquiry(
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
   assertStandardSubmitAllowed(inquiry);
   {
-    // Technical Office path: a version with the Technical Office (or locked after sending) is not submitted from here.
-    const flowReason = quotationFlowLockedReason(inquiry, actor as RequestActor);
+    // Technical Office path: a version on the path is submitted only after the Technical Office released it.
+    const flowReason = quotationFlowPricingBlockedReason(inquiry);
     if (flowReason) {
       const err = new Error(flowReason) as Error & { code: string };
       err.code = 'INVALID_STATE';
@@ -1213,7 +1214,27 @@ export async function updateInquiry(
 
   // On the customer's new version made after Approve & Send to Sales, the header stays as approved.
   const customerHeaderFixed = actor.userType === 'customer' && portalInquiryHeaderLocked(inquiry);
-  const updated = await prisma.commercialInquiry.update({
+  // Technical Office path: a Take, Return or Release may have committed while this save was in flight.
+  // Lock the row, check the path lock as it is now, and keep the stored lock (the source of truth).
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${inquiry.id} FOR UPDATE`;
+    const fresh = await tx.commercialInquiry.findUnique({ where: { id: inquiry.id }, select: { id: true, commercialMetadata: true } });
+    // With no metadata in the save, write back what is stored now, not the copy read at the start.
+    const storedMetadata = fresh ? fresh.commercialMetadata : inquiry.commercialMetadata;
+    if (fresh) {
+      const flowReason = quotationFlowLockedReason(fresh, actor);
+      if (flowReason) {
+        const err = new Error(flowReason) as Error & { code: string };
+        err.code = 'INVALID_STATE';
+        throw err;
+      }
+      if (nextCommercialMetadata) {
+        const freshMeta = commercialMetadataRecord(fresh.commercialMetadata);
+        if (FLOW_LOCK_META_KEY in freshMeta) nextCommercialMetadata[FLOW_LOCK_META_KEY] = freshMeta[FLOW_LOCK_META_KEY];
+        else delete nextCommercialMetadata[FLOW_LOCK_META_KEY];
+      }
+    }
+    return tx.commercialInquiry.update({
     where: { id: inquiry.id },
     data: allowInPlaceCosmeticOnly
       ? {
@@ -1227,9 +1248,9 @@ export async function updateInquiry(
           commercialMetadata:
             nextCommercialMetadata !== undefined
               ? (nextCommercialMetadata as Prisma.InputJsonValue)
-              : inquiry.commercialMetadata === null
+              : storedMetadata === null
                 ? Prisma.JsonNull
-                : inquiry.commercialMetadata,
+                : storedMetadata,
           modifiedBy: actor.name || actor.email || inquiry.modifiedBy,
         }
       : {
@@ -1254,12 +1275,13 @@ export async function updateInquiry(
           commercialMetadata:
             nextCommercialMetadata !== undefined
               ? (nextCommercialMetadata as Prisma.InputJsonValue)
-              : inquiry.commercialMetadata === null
+              : storedMetadata === null
                 ? Prisma.JsonNull
-                : inquiry.commercialMetadata,
+                : storedMetadata,
           modifiedBy: actor.name || actor.email || inquiry.modifiedBy,
         },
     include: { lines: { orderBy: { lineNumber: 'asc' } }, quotations: { where: { isCurrent: true } } },
+    });
   });
 
   if (input.incoterms !== undefined) {

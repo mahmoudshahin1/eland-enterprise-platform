@@ -536,7 +536,7 @@ export async function copyInquiryToNewVersion(
         previousCurrentInquiryId: current?.id ?? null,
         headerLocked: headerLocked || null,
         salesRequestCancelledByCustomer: null,
-        // The new version starts with Sales, off the Technical Office path until Sales sends it.
+        // The earlier version's path lock does not carry over; a lock for this version is written below.
         [FLOW_LOCK_META_KEY]: null,
       });
       await tx.commercialInquiry.updateMany({
@@ -568,7 +568,7 @@ export async function copyInquiryToNewVersion(
           },
         });
       }
-      return tx.commercialInquiry.create({
+      const made = await tx.commercialInquiry.create({
         data: {
           inquiryNumber,
           customerId: locked.customerId,
@@ -600,6 +600,17 @@ export async function copyInquiryToNewVersion(
         },
         include: inquiryInclude(),
       });
+      // Technical Office path: a new version of a quotation that was sent stays on the path. It starts with
+      // Sales (editable, not sent), and it is not submitted or priced until the Technical Office releases it.
+      if (family.some((row) => isSentOnTechnicalOfficePath(row))) {
+        const lock = { inquiryId: made.id, stage: 'SALES', toStatus: 'NOT_SENT', holderUserId: null, sentOnce: false };
+        return tx.commercialInquiry.update({
+          where: { id: made.id },
+          data: { commercialMetadata: { ...(metadata as Record<string, unknown>), [FLOW_LOCK_META_KEY]: lock } as Prisma.InputJsonValue },
+          include: inquiryInclude(),
+        });
+      }
+      return made;
     });
   } catch (err) {
     if (isUniqueViolation(err)) throwCode(NEW_VERSION_CONFLICT_MESSAGE, 'INVALID_STATE');
@@ -633,9 +644,14 @@ export async function copyInquiryToNewVersion(
   });
   const replaced = previousCurrent as { id: string } | null;
   if (replaced) {
-    // Technical Office path: the replaced version leaves the path and whoever held it is told.
-    const { closeQuotationFlowForNewVersion } = await import('./quotationFlowService');
-    await closeQuotationFlowForNewVersion(replaced.id, { id: created.id, versionNo: created.versionNo || 1 }, actor);
+    // Technical Office path: the replaced version leaves the path and whoever had it is told. The new
+    // version already exists, so a failure here is logged and does not fail the copy.
+    try {
+      const { closeQuotationFlowForNewVersion } = await import('./quotationFlowService');
+      await closeQuotationFlowForNewVersion(replaced.id, { id: created.id, versionNo: created.versionNo || 1 }, actor);
+    } catch (err) {
+      console.error('[quotation-flow] could not close the replaced version on the Technical Office path', { inquiryId: replaced.id, err });
+    }
   }
   return created;
 }

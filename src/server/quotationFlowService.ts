@@ -915,12 +915,15 @@ export async function getTechnicalOfficeManagerDashboard(actor: RequestActor) {
   const returnedToday = count('return_to_sales');
   const rejectedToday = count('reject');
   const finishedToday = releasedToday + returnedToday + rejectedToday;
-  const receivedTodayIds = new Set([...arrivals.keys()].map((k) => k.slice(0, k.lastIndexOf(':'))));
-  const finishedOfReceivedToday = new Set(
-    todayEvents
-      .filter((e) => (e.action === 'release' || e.action === 'return_to_sales' || e.action === 'reject') && receivedTodayIds.has(e.inquiryId))
-      .map((e) => e.inquiryId)
-  ).size;
+  // Per arrival: an arrival today is finished once a release, return or reject for that version follows it.
+  const finishEvents = todayEvents.filter((e) => e.action === 'release' || e.action === 'return_to_sales' || e.action === 'reject');
+  let finishedOfReceivedToday = 0;
+  for (const key of arrivals.keys()) {
+    const cut = key.lastIndexOf(':');
+    const inquiryId = key.slice(0, cut);
+    const arrivedAt = Number(key.slice(cut + 1));
+    if (finishEvents.some((e) => e.inquiryId === inquiryId && e.createdAt.getTime() > arrivedAt)) finishedOfReceivedToday += 1;
+  }
   const workedOnToday = new Set(todayEvents.filter((e) => e.action === 'take' || e.action === 'assign').map((e) => e.inquiryId)).size;
 
   const status = {
@@ -984,55 +987,63 @@ export async function getTechnicalOfficeManagerDashboard(actor: RequestActor) {
 export async function closeQuotationFlowForNewVersion(previousInquiryId: string, newInquiry: { id: string; versionNo: number }, actor: RequestActor) {
   const prisma = getPrisma();
   if (!prisma) return;
-  const flow = await prisma.quotationFlow.findUnique({
-    where: { inquiryId: previousInquiryId },
-    include: { inquiry: { select: { inquiryNumber: true, customerName: true, marketRegion: true, priority: true, commercialMetadata: true } } },
-  });
-  if (!flow || !flow.sentToTechnicalOfficeAt) return;
   const who = { id: actor.id || 'system', name: actor.name || actor.email || 'Someone' };
-  const now = new Date();
-  const previousHolder = flow.holderUserId;
-  const wasWithTechnicalOffice = flow.stage === 'TECHNICAL_OFFICE' || flow.stage === 'PROCUREMENT';
-  await prisma.$transaction([
-    prisma.quotationFlow.update({
-      where: { id: flow.id },
-      data: { stage: 'CLOSED', holderUserId: null, lastAction: 'new_version', lastActionAt: now, lastComment: null },
-    }),
-    prisma.quotationFlowEvent.create({
-      data: {
-        flowId: flow.id,
-        inquiryId: previousInquiryId,
-        inquiryGroupKey: flow.inquiryGroupKey,
-        versionNo: flow.versionNo,
-        action: 'new_version',
-        department: 'SALES',
-        fromStage: flow.stage,
-        // For the counters the quotation is with Sales again until the new version is sent.
-        toStage: 'SALES',
-        fromStatus: flow.toStatus,
-        toStatus: 'NOT_SENT',
-        actorUserId: who.id,
-        actorName: who.name,
-        comment: `Copied to V${newInquiry.versionNo}.`,
-      },
-    }),
-  ]);
-  if (!wasWithTechnicalOffice) return;
-  await notifyQuotationFlow({
-    action: 'new_version',
-    inquiryId: newInquiry.id,
-    inquiryNumber: flow.inquiry.inquiryNumber,
-    versionNo: newInquiry.versionNo,
-    customerName: flow.inquiry.customerName,
-    actorUserId: who.id,
-    actorName: who.name,
-    comment: '',
-    answer: null,
-    priority: flow.inquiry.priority,
-    marketRegion: flow.inquiry.marketRegion,
-    salesUserId: flow.salesUserId,
-    holderUserId: null,
-    previousHolderUserId: previousHolder,
-    targetUserId: null,
-  });
+  // A step by an engineer, Procurement or Costing may land at the same moment: write only over the
+  // state that was read, and read again if it moved.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const flow = await prisma.quotationFlow.findUnique({
+      where: { inquiryId: previousInquiryId },
+      include: { inquiry: { select: { inquiryNumber: true, customerName: true, marketRegion: true, priority: true } } },
+    });
+    if (!flow || !flow.sentToTechnicalOfficeAt || flow.stage === 'CLOSED') return;
+    const now = new Date();
+    const closed = await prisma.$transaction(async (tx) => {
+      const moved = await tx.quotationFlow.updateMany({
+        where: { id: flow.id, stage: flow.stage, toStatus: flow.toStatus, holderUserId: flow.holderUserId, lastActionAt: flow.lastActionAt },
+        data: { stage: 'CLOSED', holderUserId: null, lastAction: 'new_version', lastActionAt: now, lastComment: null },
+      });
+      if (moved.count === 0) return false;
+      await tx.quotationFlowEvent.create({
+        data: {
+          flowId: flow.id,
+          inquiryId: previousInquiryId,
+          inquiryGroupKey: flow.inquiryGroupKey,
+          versionNo: flow.versionNo,
+          action: 'new_version',
+          department: 'SALES',
+          fromStage: flow.stage,
+          // For the counters the quotation is with Sales again until the new version is sent.
+          toStage: 'SALES',
+          fromStatus: flow.toStatus,
+          toStatus: 'NOT_SENT',
+          actorUserId: who.id,
+          actorName: who.name,
+          comment: `Copied to V${newInquiry.versionNo}.`,
+        },
+      });
+      return true;
+    });
+    if (!closed) continue;
+    if (flow.stage === 'SALES') return;
+    await notifyQuotationFlow({
+      action: 'new_version',
+      inquiryId: newInquiry.id,
+      inquiryNumber: flow.inquiry.inquiryNumber,
+      versionNo: newInquiry.versionNo,
+      customerName: flow.inquiry.customerName,
+      actorUserId: who.id,
+      actorName: who.name,
+      comment: '',
+      answer: null,
+      priority: flow.inquiry.priority as QuotationPriority,
+      marketRegion: flow.inquiry.marketRegion as QuotationMarketRegion | null,
+      salesUserId: flow.salesUserId,
+      holderUserId: null,
+      previousHolderUserId: flow.holderUserId,
+      targetUserId: null,
+      previousStage: flow.stage,
+    });
+    return;
+  }
+  throw new Error('The earlier version kept changing while Sales copied it; it was not closed on the Technical Office path.');
 }

@@ -29,6 +29,8 @@ export interface QuotationFlowNotice {
   holderUserId: string | null;
   previousHolderUserId: string | null;
   targetUserId: string | null;
+  /** new_version only: where the replaced version was when Sales copied it. */
+  previousStage?: string | null;
 }
 
 export const TECHNICAL_OFFICE_ROLES = ['TECHNICAL_OFFICE_ENGINEER', 'TECHNICAL_OFFICE_MANAGER'];
@@ -147,18 +149,32 @@ export function planQuotationFlowNotice(n: QuotationFlowNotice): Recipients[] {
       return [{ users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `Costing finished ${label}`, message: withComment(`Costing finished ${label}. It is back with you.`), email: true }];
     case 'return_to_box':
       return [{ users: [], roles: ['TECHNICAL_OFFICE_MANAGER'], link: technicalOfficeQuotationLink(n.inquiryId), title: `${label} is back in the box`, message: withComment(`${n.actorName} put ${label} back in the box.`), email: false }];
-    case 'new_version':
-      // The version the Technical Office had leaves its lists; tell whoever held it (or the manager).
-      return [
-        {
+    case 'new_version': {
+      // The replaced version leaves every list; tell whoever had it.
+      const why = `${n.actorName} copied ${n.inquiryNumber} to a new version (V${n.versionNo}). The earlier version left your list.`;
+      const title = `Sales made a new version: ${label}`;
+      const out: Recipients[] = [];
+      if (n.previousHolderUserId || n.previousStage === 'TECHNICAL_OFFICE' || n.previousStage === 'PROCUREMENT') {
+        out.push({
           users: n.previousHolderUserId ? [n.previousHolderUserId] : [],
           roles: n.previousHolderUserId ? [] : ['TECHNICAL_OFFICE_MANAGER'],
           link: technicalOfficeQuotationLink(n.inquiryId),
-          title: `Sales made a new version: ${label}`,
-          message: withComment(`${n.actorName} copied ${n.inquiryNumber} to a new version (V${n.versionNo}). The earlier version left the Technical Office lists. It comes back when Sales sends the new version.`),
+          title,
+          message: `${why} It comes back to the Technical Office when Sales sends the new version.`,
           email: true,
-        },
-      ];
+        });
+      }
+      if (n.previousStage === 'PROCUREMENT') {
+        out.push({ users: [], roles: PROCUREMENT_ROLES, link: departmentBoxLink('procurement', n.inquiryId), title, message: `${why} The Technical Office question on it is closed.`, email: true });
+      }
+      if (n.previousStage === 'COSTING' || n.previousStage === 'COSTING_QUESTION') {
+        out.push({ users: [], roles: COSTING_ROLES, link: costingQuotationLink(n.inquiryId), title, message: `${why} The earlier version is closed.`, email: true });
+      }
+      if (n.previousStage === 'COSTING') {
+        out.push({ users: [], roles: PLANNING_ROLES, link: departmentBoxLink('planning', n.inquiryId), title, message: why, email: true });
+      }
+      return out;
+    }
     case 'take':
     case 'resume':
       return [];

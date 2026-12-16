@@ -57,6 +57,7 @@ import { evaluateMissingSnapshotForCalculation } from '../domain/importedCableCa
 import type { InquiryLineAttachmentSummary } from '../domain/inquiryLineAttachments';
 import type { VipCalculateSnapshot } from '../domain/vipOptionalComponents';
 import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from '../domain/salesWorkbench';
+import { quotationFlowPricingBlockedReason } from './inquiryVersionGuard';
 import {
   draftQuotationPlaceholderNumber,
   internalOfferNumberLabel,
@@ -411,6 +412,12 @@ export async function reserveVipQuotationNumberTx(
   return { quotationId: updated.id, quotationNumber: updated.quotationNumber, versionNo: updated.versionNo, reserved: true };
 }
 
+/** Technical Office path: a version on the path is priced only after the Technical Office released it. */
+function assertNotWaitingForTechnicalOffice(inquiry: { id: string; commercialMetadata?: unknown }) {
+  const reason = quotationFlowPricingBlockedReason(inquiry);
+  if (reason) throwCode(reason, 'INVALID_STATE');
+}
+
 export async function createV2QuotationDraft(
   inquiryId: string,
   actor: RequestActor,
@@ -430,6 +437,7 @@ export async function createV2QuotationDraft(
     throwCode('Inquiry is not a V2 configuration workflow.', 'INVALID_STATE');
   }
   assertSalesRequestNotCancelledByCustomer(inquiry);
+  assertNotWaitingForTechnicalOffice(inquiry);
 
   const readiness = evaluateQuotationReadiness(lines, 'CREATE_DRAFT');
   if (!readiness.ready) {
@@ -1188,6 +1196,7 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
   assertCanIssueQuotation(actor);
   const inquiry = await loadV2InquiryScoped(inquiryId, actor);
   assertSalesRequestNotCancelledByCustomer(inquiry);
+  assertNotWaitingForTechnicalOffice(inquiry);
   const quotation = await getV2CurrentQuotation(inquiry.id, actor);
   if (!quotation) throwCode('No V2 quotation found.', 'NOT_FOUND');
   if (isQuotationIssued(quotation)) throwCode('Quotation already issued.', 'CONFLICT');
