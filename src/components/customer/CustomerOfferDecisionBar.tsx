@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { customerOfferReference, offerFileStem } from '../../domain/quotationDraftNumber';
 import { NoticeDialog } from '../ui/NoticeDialog';
 import { BadgeCheck } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -80,7 +81,7 @@ export function useCustomerOfferDecision(input: {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `offer-${quotation?.quotationNumber || inquiryId}-V${quotation?.versionNo ?? ''}.pdf`;
+      a.download = `offer-${offerFileStem(quotation, inquiryId)}-V${quotation?.versionNo ?? ''}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -220,7 +221,7 @@ export const CustomerOfferDecisionBar: React.FC<{
           Offer ready — action required
         </span>
         <span className="text-[13px]">
-          {quotation.quotationNumber} · V{quotation.versionNo}
+          {customerOfferReference(quotation)}
         </span>
         {grandTotalLabel && (
           <span className="text-[13px]">

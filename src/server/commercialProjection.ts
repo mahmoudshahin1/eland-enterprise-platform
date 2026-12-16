@@ -1,5 +1,6 @@
 import { presentCustomerCostingFromLine } from '../domain/calculationCompleteness';
 import type { RequestActor } from './auth';
+import { customerOfferNumberLabel } from '../domain/quotationDraftNumber';
 
 type InquiryRecord = {
   lines?: Array<Record<string, unknown>>;
@@ -222,6 +223,10 @@ export function projectInquiryForActor<T extends InquiryRecord>(
   if (Array.isArray(inquiry.quotations)) {
     projected.quotations = inquiry.quotations.map((q) => {
       const next = { ...q };
+      // The customer reads the quotation number only once Sales issued the offer; before that it is "Draft".
+      if ('quotationNumber' in next) {
+        next.quotationNumber = customerOfferNumberLabel(next as { quotationNumber?: string | null; issuedAt?: Date | string | null });
+      }
       delete next.materialCostTotal;
       delete next.sellingPrice;
       delete next.commercialPricingStatus;

@@ -15,6 +15,7 @@ import {
   type CommercialOfferTemplate,
 } from './commercialOfferTemplate';
 import { resolveLineTolerance } from './drumScheduleSummary';
+import { DRAFT_OFFER_NOT_ISSUED_LABEL, DRAFT_OFFER_NUMBER_LABEL, issuedOfferNumber } from './quotationDraftNumber';
 
 
 export const PRICE_ADJUSTMENT_FORMULA ='F.P. = U.P. + ((LME2 - LME1) * C.W. / 1000)';
@@ -574,6 +575,21 @@ export function draftOfferDisclaimer(): string {
   return 'This draft is not an official issued quotation. It cannot be accepted as the customer offer.';
 }
 
+/** The marking printed on every draft offer, ahead of the disclaimer. */
+export function draftOfferMarking(): string {
+  return `${DRAFT_OFFER_NOT_ISSUED_LABEL}.`;
+}
+
+/**
+ * "Quotation No." of an offer document: the number and revision, or "Draft" when the document carries no
+ * number (a VIP offer before Sales issues it).
+ */
+export function offerQuotationNumberText(offer: { quotationNumber?: string | null; versionNo?: number | null }): string {
+  const value = String(offer.quotationNumber || '').trim();
+  if (!value || value === NOT_SET) return DRAFT_OFFER_NUMBER_LABEL;
+  return `${value} REV.${offer.versionNo ?? 1}`;
+}
+
 export interface CommercialOfferDisplayInput {
   inquiry: {
     id: string;
@@ -844,7 +860,8 @@ export function resolveCommercialOfferDisplayDocument(
     null;
 
   const built = buildIssuedCommercialOfferDocument({
-    quotationNumber: text(quotation?.quotationNumber) || NOT_SET,
+    // A live draft has no quotation number: the number appears once Sales issues the offer.
+    quotationNumber: issuedOfferNumber(quotation) ?? '',
     versionNo: quotation?.versionNo ?? 1,
     currency,
     validUntil: validUntilDate,

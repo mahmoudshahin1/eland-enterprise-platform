@@ -1,4 +1,5 @@
 import type { InquiryKpiBucket } from './customerListKpi';
+import { DRAFT_OFFER_NUMBER_LABEL, isDraftQuotationPlaceholder } from './quotationDraftNumber';
 
 /**
  * Which commercial document the detail banner presents for the inquiry version that is open, so the title,
@@ -35,6 +36,11 @@ export interface BannerIdentity {
   secondaryRef: string | null;
 }
 
+function hasShowableNumber(quotationNumber: string): boolean {
+  const value = String(quotationNumber || '').trim();
+  return Boolean(value) && value !== DRAFT_OFFER_NUMBER_LABEL && !isDraftQuotationPlaceholder(value);
+}
+
 const ISSUED_RANK: Record<string, number> = { ACCEPTED: 4, SUBMITTED: 3, SUPERSEDED: 2, CANCELLED: 2, REJECTED: 2 };
 
 function rankOf(q: BannerQuotationRef): number {
@@ -45,7 +51,10 @@ function rankOf(q: BannerQuotationRef): number {
 
 /** The best issued quotation of exactly this version, never "the first in the list". */
 export function pickVersionQuotation(quotations: ReadonlyArray<BannerQuotationRef>, versionNo: number): BannerQuotationRef | null {
-  const candidates = quotations.filter((q) => (q.versionNo ?? 1) === versionNo && rankOf(q) > 0);
+  // A draft offer without a quotation number (VIP, before Sales issues it) never names the banner.
+  const candidates = quotations.filter(
+    (q) => (q.versionNo ?? 1) === versionNo && rankOf(q) > 0 && hasShowableNumber(q.quotationNumber)
+  );
   if (!candidates.length) return null;
   return [...candidates].sort((a, b) => {
     const byRank = rankOf(b) - rankOf(a);

@@ -1,4 +1,5 @@
 import { offerStatusLabel } from '../../domain/inquiryPortalLifecycle';
+import { internalOfferReference } from '../../domain/quotationDraftNumber';
 import React from 'react';
 import type { SalesDetailDto, SalesLineDto } from '../../services/salesWorkbenchApiService';
 import { CostSheetBreakdownView } from '../costing/costsheet/CostSheetBreakdownView';
@@ -30,7 +31,7 @@ export const InquiryFacts: React.FC<{ detail: SalesDetailDto }> = ({ detail }) =
       <Fact label="Contact" value={dash(inquiry.contactPerson)} />
       <Fact label="Status" value={SALES_WORKBENCH_STATE_LABEL[detail.state]} />
       <Fact label="Sales Rep" value={detail.assigneeName ?? 'Unassigned'} />
-      <Fact label="Quotation" value={inquiry.quotation ? `${inquiry.quotation.quotationNumber} V${inquiry.quotation.versionNo} · ${offerStatusLabel(inquiry.quotation)}` : 'None yet'} />
+      <Fact label="Quotation" value={inquiry.quotation ? `${internalOfferReference(inquiry.quotation)} · ${offerStatusLabel(inquiry.quotation)}` : 'None yet'} />
       <Fact label="Currency" value={inquiry.currency} />
       <Fact label="Incoterms" value={dash(inquiry.incoterms)} />
       <Fact label="Payment terms" value={dash(inquiry.paymentTerms)} />

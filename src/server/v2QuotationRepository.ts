@@ -14,7 +14,7 @@ import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
-import { allocateNextNumber } from './numberSequenceService';
+import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
 import { loadV2InquiryScoped } from './v2InquiryConfigurationRepository';
 import { getV2DrumPlanHandoff } from './v2DrumPlanRepository';
 import { loadImportedCableCalculationEvidence } from './importedCableCalculationEvidence';
@@ -57,6 +57,12 @@ import { evaluateMissingSnapshotForCalculation } from '../domain/importedCableCa
 import type { InquiryLineAttachmentSummary } from '../domain/inquiryLineAttachments';
 import type { VipCalculateSnapshot } from '../domain/vipOptionalComponents';
 import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from '../domain/salesWorkbench';
+import {
+  draftQuotationPlaceholderNumber,
+  internalOfferNumberLabel,
+  isDraftQuotationPlaceholder,
+  realQuotationNumber,
+} from '../domain/quotationDraftNumber';
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -66,6 +72,17 @@ function requirePrisma() {
 
 function asJson(value: unknown): Prisma.InputJsonValue {
   return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+}
+
+/** Audit entity id of a quotation: number and version, or the row id while the draft has no number. */
+function quotationAuditId(quotation: { id: string; quotationNumber: string; versionNo: number }, versionNo = quotation.versionNo): string {
+  const real = realQuotationNumber(quotation);
+  return real ? `${real}-V${versionNo}` : quotation.id;
+}
+
+/** How internal messages name a quotation (never the draft placeholder). */
+function quotationLogRef(quotation: { quotationNumber: string; issuedAt?: Date | null }): string {
+  return internalOfferNumberLabel(quotation);
 }
 
 function throwCode(message: string, code: string): never {
@@ -293,28 +310,105 @@ export async function resolveV2QuotationNumberForInquiryVersion(
   const prisma = requirePrisma();
   const previousQuotation = quotationIdentity
     ? { id: quotationIdentity.supersedesQuotationId, quotationNumber: quotationIdentity.quotationNumber }
-    : inquiry.supersedesInquiryId
-      ? await prisma.commercialQuotation.findFirst({
-          where: { inquiryId: inquiry.supersedesInquiryId, workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL },
-          orderBy: [{ isCurrent: 'desc' }, { versionNo: 'desc' }],
-          select: { id: true, quotationNumber: true },
-        })
-      : null;
-  const takenVersionNos = previousQuotation
+    : await findPreviousVersionQuotation(prisma, inquiry.supersedesInquiryId);
+  const identity = await continuedQuotationIdentity(prisma, inquiry.versionNo, previousQuotation);
+  const value = identity.reuseNumber ?? (await allocateNextNumber('QUO_COMMERCIAL', actor)).value;
+  return { value, versionNo: identity.versionNo, supersedesQuotationId: previousQuotation?.id ?? null };
+}
+
+type QuotationReader = Pick<Prisma.TransactionClient, 'commercialQuotation'>;
+
+/** The quotation of the version this inquiry version was copied from (the current one first). */
+async function findPreviousVersionQuotation(db: QuotationReader, supersedesInquiryId: string | null) {
+  if (!supersedesInquiryId) return null;
+  return db.commercialQuotation.findFirst({
+    where: { inquiryId: supersedesInquiryId, workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL },
+    orderBy: [{ isCurrent: 'desc' }, { versionNo: 'desc' }],
+    select: { id: true, quotationNumber: true },
+  });
+}
+
+/**
+ * Item 6 identity: the inquiry version's number, and the previous version's quotation number when that
+ * (number, version) pair is free. A previous draft that never got a real number has nothing to continue.
+ */
+async function continuedQuotationIdentity(
+  db: QuotationReader,
+  inquiryVersionNo: number | null | undefined,
+  previousQuotation: { quotationNumber: string } | null
+) {
+  const previousNumber = realQuotationNumber(previousQuotation);
+  const takenVersionNos = previousNumber
     ? (
-        await prisma.commercialQuotation.findMany({
-          where: { quotationNumber: previousQuotation.quotationNumber },
+        await db.commercialQuotation.findMany({
+          where: { quotationNumber: previousNumber },
           select: { versionNo: true },
         })
       ).map((row) => row.versionNo)
     : [];
-  const identity = resolveQuotationVersionIdentity({
-    inquiryVersionNo: inquiry.versionNo,
-    previousQuotationNumber: previousQuotation?.quotationNumber,
+  return resolveQuotationVersionIdentity({
+    inquiryVersionNo,
+    previousQuotationNumber: previousNumber,
     takenVersionNos,
   });
-  const value = identity.reuseNumber ?? (await allocateNextNumber('QUO_COMMERCIAL', actor)).value;
-  return { value, versionNo: identity.versionNo, supersedesQuotationId: previousQuotation?.id ?? null };
+}
+
+/**
+ * VIP draft offer: Calculate makes the draft quotation without a real number. It carries the placeholder
+ * DRAFT-<inquiry id> (unique per inquiry row) and the inquiry version, and links the previous version's quotation.
+ */
+async function draftQuotationIdentityForInquiry(inquiry: {
+  id: string;
+  versionNo: number;
+  supersedesInquiryId: string | null;
+}): Promise<{ value: string; versionNo: number; supersedesQuotationId: string | null }> {
+  const previous = await findPreviousVersionQuotation(requirePrisma(), inquiry.supersedesInquiryId);
+  return {
+    value: draftQuotationPlaceholderNumber(inquiry.id),
+    versionNo: resolveQuotationVersionIdentity({ inquiryVersionNo: inquiry.versionNo }).versionNo,
+    supersedesQuotationId: previous?.id ?? null,
+  };
+}
+
+/**
+ * "Approve & Send to Sales" on a VIP inquiry reserves the real quotation number on its current draft
+ * quotation: the earlier version's number when this version continues one, otherwise the next
+ * QUO_COMMERCIAL number. Runs inside the caller's transaction (the hand-off write) and is idempotent:
+ * a quotation that already has a real number is returned unchanged.
+ */
+export async function reserveVipQuotationNumberTx(
+  tx: Prisma.TransactionClient,
+  inquiry: { id: string; versionNo: number; supersedesInquiryId: string | null }
+): Promise<{ quotationId: string; quotationNumber: string; versionNo: number; reserved: boolean } | null> {
+  const current = await tx.commercialQuotation.findFirst({
+    where: { inquiryId: inquiry.id, isCurrent: true, workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL },
+    orderBy: { versionNo: 'desc' },
+    select: { id: true },
+  });
+  if (!current) return null;
+  // Serialise two hand-offs of the same draft: the second reads the number the first reserved.
+  await tx.$queryRaw`SELECT id FROM "CommercialQuotation" WHERE id = ${current.id} FOR UPDATE`;
+  const quotation = await tx.commercialQuotation.findUnique({
+    where: { id: current.id },
+    select: { id: true, quotationNumber: true, versionNo: true, issuedAt: true },
+  });
+  if (!quotation) return null;
+  if (!isDraftQuotationPlaceholder(quotation.quotationNumber)) {
+    return { quotationId: quotation.id, quotationNumber: quotation.quotationNumber, versionNo: quotation.versionNo, reserved: false };
+  }
+  const previous = await findPreviousVersionQuotation(tx, inquiry.supersedesInquiryId);
+  const identity = await continuedQuotationIdentity(tx, inquiry.versionNo ?? quotation.versionNo, previous);
+  const quotationNumber = identity.reuseNumber ?? (await allocateNextNumberTx(tx, 'QUO_COMMERCIAL')).value;
+  const updated = await tx.commercialQuotation.update({
+    where: { id: quotation.id },
+    data: { quotationNumber, versionNo: identity.versionNo },
+    select: { id: true, quotationNumber: true, versionNo: true },
+  });
+  await tx.commercialPricingSnapshot.updateMany({
+    where: { quotationId: quotation.id },
+    data: { quotationNumber, versionNo: identity.versionNo },
+  });
+  return { quotationId: updated.id, quotationNumber: updated.quotationNumber, versionNo: updated.versionNo, reserved: true };
 }
 
 export async function createV2QuotationDraft(
@@ -324,6 +418,8 @@ export async function createV2QuotationDraft(
     validityDays?: number;
     vipOrchestratorBypassRbac?: boolean;
     quotationIdentity?: { quotationNumber: string; versionNo: number; supersedesQuotationId: string };
+    /** VIP Calculate: the draft carries a placeholder; the real number is reserved at "Approve & Send to Sales". */
+    draftPlaceholderNumber?: boolean;
   }
 ) {
   if (!options?.vipOrchestratorBypassRbac) {
@@ -342,13 +438,15 @@ export async function createV2QuotationDraft(
   const existing = await getV2CurrentQuotation(inquiry.id, actor);
   if (existing && !isQuotationIssued(existing)) {
     throwCode(
-      `Draft quotation ${existing.quotationNumber} V${existing.versionNo} already exists.`,
+      `Draft quotation ${quotationLogRef(existing)} V${existing.versionNo} already exists.`,
       'CONFLICT'
     );
   }
 
   const prisma = requirePrisma();
-  const allocated = await resolveV2QuotationNumberForInquiryVersion(inquiry, actor, options?.quotationIdentity);
+  const allocated = options?.draftPlaceholderNumber
+    ? await draftQuotationIdentityForInquiry(inquiry)
+    : await resolveV2QuotationNumberForInquiryVersion(inquiry, actor, options?.quotationIdentity);
   const validityDays = options?.validityDays ?? getDefaultQuotationValidityDays();
   const validUntil = calculateValidUntil(new Date(), validityDays);
 
@@ -491,14 +589,14 @@ export async function createV2QuotationDraft(
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: 'CommercialQuotation',
-    entityId: `${quotation.quotationNumber}-V${quotation.versionNo}`,
+    entityId: quotationAuditId(quotation),
     action: 'CREATE',
     newValue: {
       workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL,
       inquiryNumber: inquiry.inquiryNumber,
       lineCount: lineCreates.length,
     },
-    message: `Created V2 quotation draft ${quotation.quotationNumber} from ${inquiry.inquiryNumber}`,
+    message: `Created V2 quotation draft ${quotationLogRef(quotation)} from ${inquiry.inquiryNumber}`,
   });
 
   return quotation;
@@ -685,10 +783,10 @@ export async function persistV2QuotationPricing(
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: 'CommercialQuotation',
-    entityId: `${quotation.quotationNumber}-V${quotation.versionNo}`,
+    entityId: quotationAuditId(quotation),
     action: 'PRICE',
     newValue: { sellingPrice: totalSelling, commercialPricingStatus: updated.commercialPricingStatus },
-    message: `Priced V2 quotation ${quotation.quotationNumber}`,
+    message: `Priced V2 quotation ${quotationLogRef(quotation)}`,
   });
 
   return updated;
@@ -755,10 +853,10 @@ export async function approveV2Quotation(inquiryId: string, actor: RequestActor)
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: 'CommercialQuotation',
-    entityId: `${quotation.quotationNumber}-V${quotation.versionNo}`,
+    entityId: quotationAuditId(quotation),
     action: 'APPROVE_QUOTATION',
     newValue: { quotationApprovedAt: approvedAt.toISOString() },
-    message: `Approved V2 quotation ${quotation.quotationNumber} for issue`,
+    message: `Approved V2 quotation ${quotationLogRef(quotation)} for issue`,
   });
 
   try {
@@ -1077,7 +1175,11 @@ export async function buildCurrentCommercialOfferDocument(quotationId: string, a
   if (!inquiry) throwCode('Inquiry not found.', 'NOT_FOUND');
   const documentDate = quotation.createdAt ?? inquiry.inquiryDate ?? new Date();
   const doc = await buildIssuedOfferForQuotation(prisma, inquiry, quotation, documentDate);
-  return { ...doc, draft: true as const };
+  // A VIP offer shows its quotation number only once Sales issues it; before that it is a numberless draft.
+  // The placeholder a draft carries is never printed.
+  const hideNumber =
+    !isQuotationIssued(quotation) && (canCalculateInquiry(inquiry) || isDraftQuotationPlaceholder(quotation.quotationNumber));
+  return { ...doc, quotationNumber: hideNumber ? '' : doc.quotationNumber, draft: true as const };
 }
 
 export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
@@ -1087,6 +1189,13 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
   const quotation = await getV2CurrentQuotation(inquiry.id, actor);
   if (!quotation) throwCode('No V2 quotation found.', 'NOT_FOUND');
   if (isQuotationIssued(quotation)) throwCode('Quotation already issued.', 'CONFLICT');
+  // Safety net: a VIP draft gets its real number at "Approve & Send to Sales"; never issue the placeholder.
+  if (isDraftQuotationPlaceholder(quotation.quotationNumber)) {
+    throwCode(
+      'This offer has no quotation number yet. The customer must approve it and send it to Sales before it can be issued.',
+      'INVALID_STATE'
+    );
+  }
   if (!quotation.quotationApprovedAt) {
     throwCode('Quotation must be approved before issue.', 'BUSINESS_RULE_REQUIRED');
   }
@@ -1225,7 +1334,7 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: 'CommercialQuotation',
-    entityId: `${quotation.quotationNumber}-V${quotation.versionNo}`,
+    entityId: quotationAuditId(quotation),
     action: 'ISSUE',
     newValue: {
       issuedAt: issuedAt.toISOString(),
@@ -1449,10 +1558,10 @@ export async function reviseV2Quotation(
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: 'CommercialQuotation',
-    entityId: `${quotation.quotationNumber}-V${nextVersionNo}`,
+    entityId: quotationAuditId(quotation, nextVersionNo),
     action: 'REVISE',
     newValue: { supersedesVersionNo: quotation.versionNo, addedInquiryLineIds: additionalLines.map((l) => l.id) },
-    message: `Revised V2 quotation ${quotation.quotationNumber} to V${nextVersionNo}`,
+    message: `Revised V2 quotation ${quotationLogRef(quotation)} to V${nextVersionNo}`,
   });
 
   return revised;
@@ -1496,6 +1605,16 @@ export async function createV2QuotationDraftForVipCalculate(
   if (existing && !isQuotationIssued(existing)) {
     await syncVipDraftLinesFromInquiry(existing.id, inquiry, lines, actor);
     return (await getV2CurrentQuotation(inquiry.id, actor)) ?? existing;
+  }
+
+  // VIP Fast Track: the customer's draft offer has no quotation number yet. The real number is reserved
+  // at "Approve & Send to Sales" (continuing the earlier version's number) and shown once Sales issues it.
+  if (canCalculateInquiry(inquiry)) {
+    return createV2QuotationDraft(inquiryId, actor, {
+      ...options,
+      vipOrchestratorBypassRbac: true,
+      draftPlaceholderNumber: true,
+    });
   }
 
   if (inquiry.supersedesInquiryId) {
@@ -1694,10 +1813,10 @@ export async function returnV2Quotation(
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: 'CommercialQuotation',
-    entityId: `${quotation.quotationNumber}-V${quotation.versionNo}`,
+    entityId: quotationAuditId(quotation),
     action: 'RETURN_QUOTATION',
     newValue: { reason: trimmed, quotationReturnedAt: returnedAt.toISOString() },
-    message: `Returned V2 quotation ${quotation.quotationNumber}: ${trimmed}`,
+    message: `Returned V2 quotation ${quotationLogRef(quotation)}: ${trimmed}`,
   });
 
   try {
@@ -1711,7 +1830,7 @@ export async function returnV2Quotation(
     const { notifyStandardWorkflowEvent } = await import('./standardWorkflowNotifications');
     await notifyStandardWorkflowEvent({
       eventCode: 'STANDARD_QUOTATION_RETURNED',
-      title: `Quotation returned: ${quotation.quotationNumber}`,
+      title: `Quotation returned: ${quotationLogRef(quotation)}`,
       message: trimmed,
       inquiryId,
       notifyRole: 'SALES_MANAGER',
@@ -1726,7 +1845,7 @@ export async function returnV2Quotation(
         const { createUserNotification } = await import('./userNotificationService');
         await createUserNotification({
           userAccountId: owner.id,
-          title: `Quotation returned: ${quotation.quotationNumber}`,
+          title: `Quotation returned: ${quotationLogRef(quotation)}`,
           message: trimmed,
           eventCode: 'STANDARD_QUOTATION_RETURNED',
           entityType: 'CommercialInquiry',
@@ -1889,7 +2008,7 @@ export async function recordCustomerQuotationDecision(
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: 'CommercialQuotation',
-    entityId: `${quotation.quotationNumber}-V${quotation.versionNo}`,
+    entityId: quotationAuditId(quotation),
     action: `CUSTOMER_${decision}`,
     newValue: { decision, reason: reason || null },
     message: `Customer ${decision} on quotation ${quotation.quotationNumber}`,

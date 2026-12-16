@@ -1,4 +1,5 @@
 import { Router, type Response } from 'express';
+import { customerOfferNumberLabel } from '../domain/quotationDraftNumber';
 import { resolveRequestActor, type RequestActor } from './auth';
 import { listInquiries, getInquiryById } from './commercialRepository';
 import { getPrisma } from './db';
@@ -343,6 +344,7 @@ customerPortalRouter.get('/quotations', async (req, res) => {
       select: {
         id: true,
         quotationNumber: true,
+        issuedAt: true,
         status: true,
         versionNo: true,
         createdAt: true,
@@ -355,7 +357,7 @@ customerPortalRouter.get('/quotations', async (req, res) => {
     res.json({
       quotations: quotations.map((q) => ({
         id: q.id,
-        quotationNumber: q.quotationNumber,
+        quotationNumber: customerOfferNumberLabel(q),
         status: q.status,
         version: q.versionNo,
         currency: q.currency,
@@ -409,6 +411,7 @@ customerPortalRouter.get('/quotations/:id', async (req, res) => {
       select: {
         id: true,
         quotationNumber: true,
+        issuedAt: true,
         status: true,
         versionNo: true,
         createdAt: true,
@@ -455,7 +458,7 @@ customerPortalRouter.get('/quotations/:id', async (req, res) => {
     res.json({
       quotation: {
         id: q.id,
-        quotationNumber: q.quotationNumber,
+        quotationNumber: customerOfferNumberLabel(q),
         status: q.status,
         quotationDate: q.createdAt,
         currency: q.currency,

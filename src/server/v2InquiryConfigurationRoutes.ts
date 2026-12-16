@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { isVipFastTrackOffer } from '../domain/inquiryProcessCommands';
+import { customerOfferNumberLabel, issuedOfferNumber, offerFileStem } from '../domain/quotationDraftNumber';
 import { InquiryStatus } from '@prisma/client';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor } from './auth';
@@ -105,7 +106,8 @@ function projectCustomerQuotation(quotation: Record<string, unknown> | null) {
   const lines = Array.isArray(quotation.lines) ? quotation.lines : [];
   return {
     id: quotation.id,
-    quotationNumber: quotation.quotationNumber,
+    // "Draft" until Sales issues the offer: the customer never sees a reserved number or the draft placeholder.
+    quotationNumber: customerOfferNumberLabel(quotation as { quotationNumber?: string | null; issuedAt?: Date | null }),
     versionNo: quotation.versionNo,
     status: quotation.status,
     issuedAt: quotation.issuedAt,
@@ -834,7 +836,8 @@ v2InquiryConfigurationRouter.get('/:id/drum-schedule/pdf', async (req, res) => {
     }
     const inquiryRow = await prisma.commercialInquiry.findUnique({ where: { id: req.params.id }, select: { inquiryNumber: true } });
     const pdf = await renderDrumSchedulePdf({
-      quotationNumber: quotation.quotationNumber,
+      // The number appears once the offer is issued; a draft offer's schedule reads "Draft".
+      quotationNumber: issuedOfferNumber(quotation) ?? '',
       versionNo: quotation.versionNo,
       customerName: quotation.customerName || '',
       generatedAt: new Date().toISOString(),
@@ -844,7 +847,7 @@ v2InquiryConfigurationRouter.get('/:id/drum-schedule/pdf', async (req, res) => {
       cables,
     });
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="drum-schedule-${quotation.quotationNumber}-V${quotation.versionNo}.pdf"`);
+    res.setHeader('Content-Disposition', `inline; filename="drum-schedule-${offerFileStem(quotation, inquiryRow?.inquiryNumber)}-V${quotation.versionNo}.pdf"`);
     res.send(pdf);
   } catch (err) {
     handleErr(err, res);
@@ -888,7 +891,10 @@ v2InquiryConfigurationRouter.get('/:id/quotation/pdf', async (req, res) => {
           : '';
       return res.send(doc.html + printScript);
     }
-    const fileName = `${draft ? 'DRAFT-' : ''}${doc.quotationNumber}-REV${doc.versionNo}.pdf`;
+    // A numberless (pre-issue VIP) offer is named DRAFT-<inquiry>.pdf; never the draft placeholder.
+    const fileName = doc.quotationNumber
+      ? `${draft ? 'DRAFT-' : ''}${doc.quotationNumber}-REV${doc.versionNo}.pdf`
+      : `${offerFileStem(null, quotation.inquiry?.inquiryNumber)}.pdf`;
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
     return res.send(doc.pdf);

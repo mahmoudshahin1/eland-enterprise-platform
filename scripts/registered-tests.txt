@@ -385,3 +385,5 @@ src/components/common/phase6DrumToleranceAndRowOpen.test.tsx
 src/server/inquiryVersionGrouping.db.test.ts
 src/server/elandProcessBackfill.db.test.ts
 src/components/customer/customerScreenRules.test.tsx
+src/domain/quotationDraftNumber.test.ts
+src/server/vipDraftQuotationNumber.db.test.ts

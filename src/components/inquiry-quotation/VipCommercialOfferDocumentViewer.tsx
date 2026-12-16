@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { issuedOfferNumber, offerFileStem } from '../../domain/quotationDraftNumber';
 import {
   FileText,
   ShieldCheck,
@@ -18,6 +19,8 @@ import { TdsMultiDocumentPanel } from '../tds/TdsMultiDocumentPanel';
 import {
   ENERGYA_COMMERCIAL_OFFER_TEMPLATE,
   NOT_SET,
+  draftOfferMarking,
+  offerQuotationNumberText,
   presentText,
   resolveCommercialOfferDisplayDocument,
 } from '../../domain/commercialOfferDocument';
@@ -318,7 +321,7 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
       const objectUrl = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = objectUrl;
-      anchor.download = `drum-schedule-${quotation?.quotationNumber || inquiry.inquiryNumber}.pdf`;
+      anchor.download = `drum-schedule-${offerFileStem(quotation, inquiry.inquiryNumber)}.pdf`;
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
     } catch (err) {
@@ -333,8 +336,9 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
     setExpandedDocuments((current) => ({ ...current, commercialOffer: true }));
     setOfferDownloadBusy(true);
     setOfferDownloadError(null);
-    const prefix = quotation?.issuedAt ? '' : 'DRAFT-';
-    const fileName = `${prefix}${offerDoc.quotationNumber !== NOT_SET ? offerDoc.quotationNumber : inquiry.inquiryNumber || 'commercial-offer'}-REV${offerDoc.versionNo}.pdf`;
+    // Before issue: DRAFT-<inquiry>.pdf (no quotation number); once issued: <number>-REV<n>.pdf.
+    const issuedNumber = issuedOfferNumber(quotation);
+    const fileName = issuedNumber ? `${issuedNumber}-REV${offerDoc.versionNo}.pdf` : `${offerFileStem(null, inquiry.inquiryNumber)}.pdf`;
     try {
       const blob = await fetchV2QuotationDocument(jwtToken, inquiry.id, { draft: !quotation?.issuedAt });
       const objectUrl = URL.createObjectURL(blob);
@@ -350,8 +354,7 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
     }
   };
 
-  const quoteNumber = presentText(offerDoc.quotationNumber);
-  const revision = offerDoc.versionNo;
+  const quoteNumberText = offerQuotationNumberText(offerDoc);
   const quoteDate = formatOfferDate(offerDoc.generatedAt);
   const currency = presentText(offerDoc.currency);
   const resolvedProductsTotal = offerDoc.productsTotal ?? 0;
@@ -451,13 +454,18 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
               <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mt-0.5">
                 Technical &amp; Commercial Quotation
               </p>
+              {offerDoc.draft && (
+                <p data-testid="offer-draft-marking" className="mt-1 text-xs font-black uppercase tracking-wide text-red-700">
+                  {draftOfferMarking()} The quotation number is given when Sales issues the offer.
+                </p>
+              )}
             </div>
 
             <div className="flex border border-slate-300 rounded-none overflow-hidden divide-x divide-slate-300 text-xs bg-slate-50/60 shadow-sm">
               <div className="px-3.5 py-2 text-center">
                 <p className="text-[10px] uppercase font-bold text-slate-400">Quotation No.</p>
                 <p className="font-mono font-black text-[#003d7c] text-xs mt-0.5">
-                  {quoteNumber} REV.{revision}
+                  {quoteNumberText}
                 </p>
               </div>
               <div className="px-3.5 py-2 text-center">

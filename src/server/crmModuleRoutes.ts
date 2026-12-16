@@ -18,6 +18,7 @@
  * inquiries, quotations, orders, costing or pricing.
  */
 import { Router } from 'express';
+import { DRAFT_QUOTATION_NUMBER_PREFIX, internalOfferNumberLabel } from '../domain/quotationDraftNumber';
 import type { PrismaClient } from '@prisma/client';
 import { DomainError, issue } from '../platform/errors/domainError';
 import { resolveRequestActor, type RequestActor } from './auth';
@@ -242,14 +243,14 @@ crmModuleRouter.get('/opportunities/:id', async (req, res) => {
       ? await prisma.commercialQuotation.findMany({
           where: { inquiryId: o.inquiryId },
           orderBy: [{ versionNo: 'desc' }],
-          select: { id: true, quotationNumber: true, versionNo: true, status: true, currency: true, sellingPrice: true, createdAt: true },
+          select: { id: true, quotationNumber: true, versionNo: true, status: true, currency: true, sellingPrice: true, createdAt: true, issuedAt: true },
         })
       : [];
     const finance = await prisma.customerFinanceSnapshot.findFirst({ where: { customerId: o.customerId }, orderBy: [{ asOfDate: 'desc' }, { createdAt: 'desc' }] });
     res.json({
       opportunity: { ...o, estimatedValue: toNum(o.estimatedValue), priceGapPct: toNum(o.priceGapPct), effectiveProbability: stageProbability(o.stage, o.probability, settings) },
       inquiry,
-      quotations: quotations.map((q) => ({ ...q, sellingPrice: toNum(q.sellingPrice) })),
+      quotations: quotations.map((q) => ({ ...q, quotationNumber: internalOfferNumberLabel(q), sellingPrice: toNum(q.sellingPrice) })),
       finance: finance ? financeView(finance) : null,
       settings,
     });
@@ -799,7 +800,7 @@ crmModuleRouter.post('/sync', async (req, res) => {
         }
       }
       if (settings.automation.quotationIssued && rank(o.stage) < rank('NEGOTIATION')) {
-        const q = await prisma.commercialQuotation.findFirst({ where: { inquiryId: o.inquiryId!, status: { in: ['OPEN', 'SUBMITTED', 'ACCEPTED'] } }, orderBy: { versionNo: 'desc' }, select: { quotationNumber: true, versionNo: true } });
+        const q = await prisma.commercialQuotation.findFirst({ where: { inquiryId: o.inquiryId!, status: { in: ['OPEN', 'SUBMITTED', 'ACCEPTED'] }, NOT: { quotationNumber: { startsWith: DRAFT_QUOTATION_NUMBER_PREFIX } } }, orderBy: { versionNo: 'desc' }, select: { quotationNumber: true, versionNo: true } });
         if (q) {
           await prisma.crmOpportunity.update({ where: { id: o.id }, data: { stage: 'NEGOTIATION', quotationNumber: q.quotationNumber } });
           changes.push(`${o.number} → Negotiation (${q.quotationNumber} rev ${q.versionNo})`);

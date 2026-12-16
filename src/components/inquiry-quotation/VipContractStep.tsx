@@ -12,6 +12,7 @@ import { vipLiveJourney, type VipJourneyStep } from './vipContractModel';
 export interface VipContractStepProps {
   inquiryId: string;
   inquiryNumber: string;
+  /** The issued offer's "number · version"; null before Sales issues it (the offer is a numberless draft). */
   quotationLabel: string | null;
   currency: string;
   productsTotal: number | null;
@@ -248,7 +249,9 @@ export function VipContractStep(props: VipContractStepProps) {
             </Link>
           </div>
           <div className="border border-[#ccdcec] p-4">
-            <strong className="text-[14px] text-[#003d7c]">Official commercial offer {props.quotationLabel || ''}</strong>
+            <strong className="text-[14px] text-[#003d7c]">
+              {props.quotationLabel ? `Official commercial offer ${props.quotationLabel}` : 'Draft commercial offer (not yet issued)'}
+            </strong>
             <p className="mt-1 text-[13px]">Review and print the offer with unit rates, delivery terms and metal pricing indices.</p>
             <button type="button" className="eq-btn2 mt-2 w-full" onClick={props.onOpenOffer}>
               View commercial offer

@@ -25,6 +25,7 @@ export interface DrumScheduleCableFacts {
 }
 
 export interface DrumSchedulePdfInput {
+  /** The issued quotation number; empty for a draft offer (no number before Sales issues it). */
   quotationNumber: string;
   versionNo: number;
   customerName: string;
@@ -258,6 +259,7 @@ function drawDrum(
 }
 
 export function renderDrumSchedulePdf(input: DrumSchedulePdfInput): Promise<Buffer> {
+  const quoteRef = input.quotationNumber ? `${input.quotationNumber} REV.${input.versionNo}` : 'Draft (not yet issued)';
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 0, bufferPages: true });
     const chunks: Buffer[] = [];
@@ -354,7 +356,7 @@ export function renderDrumSchedulePdf(input: DrumSchedulePdfInput): Promise<Buff
       doc.roundedRect(px, 10, pw, 46, 5).fill(PALE);
       doc.rect(px, 10, 3, 46).fill(NAVY);
       const meta: Array<[string, string]> = [
-        ['Quotation', `${input.quotationNumber} REV.${input.versionNo}`],
+        ['Quotation', quoteRef],
         ['Customer', input.customerName || '—'],
         [input.inquiryNumber ? 'Inquiry · Date' : 'Date', `${input.inquiryNumber ? `${input.inquiryNumber} · ` : ''}${input.generatedAt.slice(0, 10)}`],
       ];
@@ -583,7 +585,7 @@ export function renderDrumSchedulePdf(input: DrumSchedulePdfInput): Promise<Buff
       doc.restore();
       doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(7.5).text('DRUM MARKING (each drum, both flanges)', LEFT + 10, y + 4.5, { width: boxW - 20, lineBreak: false, characterSpacing: 0.3 });
       const marks = [
-        `Customer / PO · ${input.customerName || 'customer'} · ${input.quotationNumber}`,
+        `Customer / PO · ${input.customerName || 'customer'} · ${input.quotationNumber || input.inquiryNumber || 'draft offer'}`,
         'Cable designation, standard, voltage and material no.',
         'Drum no. x / y · length (m) · net and gross weight (kg)',
         'Cable end positions (inner / outer) and sealing caps on both ends',
@@ -619,7 +621,7 @@ export function renderDrumSchedulePdf(input: DrumSchedulePdfInput): Promise<Buff
         .fillColor(MUTED)
         .font('Helvetica')
         .fontSize(6.8)
-        .text(`Energya Cables · Drum schedule · ${input.quotationNumber} REV.${input.versionNo}`, LEFT, 574, { width: 400, lineBreak: false });
+        .text(`Energya Cables · Drum schedule · ${quoteRef}`, LEFT, 574, { width: 400, lineBreak: false });
       doc.fillColor(NAVY).font('Helvetica-Bold').text(`Page ${i - range.start + 1} of ${range.count}`, LEFT + WIDTH - 120, 574, { width: 120, align: 'right', lineBreak: false });
     }
 

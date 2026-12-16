@@ -1,10 +1,11 @@
 import { InquiryVersionExpander, InquiryVersionRows } from './InquiryVersionRows';
+import { quotationRef } from '../../domain/documentNumbers';
+import { DRAFT_OFFER_NUMBER_LABEL, isOfferIssued, realQuotationNumber } from '../../domain/quotationDraftNumber';
 import { shouldOpenOnRowClick } from '../ui/rowClick';
 import { inquiryRowStage } from './inquiryCardLead';
 import { inquiryVersionValue } from './inquiryVersionValue';
 import { inquiryHasEarlierVersions, inquiryVersionLabel } from '../../domain/inquiryVersioning';
 import { offerStatusLabel } from '../../domain/inquiryPortalLifecycle';
-import { quotationRef } from '../../domain/documentNumbers';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -232,9 +233,12 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
         // rc7: latest quotation version and its readable state (approved & issued, accepted, draft …).
         const latest = [...(inquiry.quotations || [])].sort((a, b) => (b.versionNo || 0) - (a.versionNo || 0))[0];
         // Item 10.3: the number and version come from the shared document-number helper.
-        return latest
-          ? `${quotationRef({ quotationNumber: latest.quotationNumber || 'Quotation', versionNo: latest.versionNo || 1 })} · ${offerStatusLabel(latest)}`
-          : '—';
+        // Before issue the number is only reserved (or not given yet: "Draft").
+        if (!latest) return '—';
+        const reservedNumber = realQuotationNumber(latest);
+        const ref = quotationRef({ quotationNumber: reservedNumber || DRAFT_OFFER_NUMBER_LABEL, versionNo: latest.versionNo || 1 });
+        const note = reservedNumber && !isOfferIssued(latest) ? ' (reserved, not issued)' : '';
+        return `${ref}${note} · ${offerStatusLabel(latest)}`;
       }
       case 'currency':
         return inquiry.currency;

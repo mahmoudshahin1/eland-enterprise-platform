@@ -94,6 +94,8 @@ export interface CommercialInquiryDto {
     quotationNumber?: string;
     versionNo?: number;
     status?: string;
+    /** Set once Sales issued the offer; before that the number is shown as "Draft". */
+    issuedAt?: string | null;
     commercialApprovalStatus?: string | null;
     fulfillmentType?: string | null;
     costingCalculationId?: string | null;

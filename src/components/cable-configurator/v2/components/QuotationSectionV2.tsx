@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { internalOfferReference, offerFileStem, realQuotationNumber } from '../../../../domain/quotationDraftNumber';
 import { useAuth } from '../../../../context/AuthContext';
 import {
   approveV2Quotation,
@@ -42,7 +43,10 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
       const objectUrl = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = objectUrl;
-      anchor.download = `${draft ? 'DRAFT-' : ''}${quotation?.quotationNumber || 'commercial-offer'}-REV${quotation?.versionNo ?? 0}.pdf`;
+      const realNumber = realQuotationNumber(quotation);
+      anchor.download = realNumber
+        ? `${draft ? 'DRAFT-' : ''}${realNumber}-REV${quotation?.versionNo ?? 0}.pdf`
+        : `${offerFileStem(quotation, inquiryId)}.pdf`;
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
     } catch (err) {
@@ -158,7 +162,7 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
       {quotation ? (
         <div className="mb-4 rounded-none border border-slate-100 bg-slate-50 p-3 text-sm">
           <div className="font-medium text-slate-900">
-            {quotation.quotationNumber} V{quotation.versionNo}
+            {internalOfferReference(quotation)}
           </div>
           <div className="mt-1 text-xs text-slate-600">
             Pricing: {quotation.commercialPricingStatus} · Technical: {quotation.technicalOfferStatus}

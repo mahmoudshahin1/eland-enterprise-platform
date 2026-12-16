@@ -1,4 +1,5 @@
 import { offerStatusLabel } from '../../domain/inquiryPortalLifecycle';
+import { internalOfferReference, offerFileStem } from '../../domain/quotationDraftNumber';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertCircle } from 'lucide-react';
@@ -334,7 +335,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
       ariaLabel="Sales request details"
       kicker="Sales task"
       title={detail?.inquiry.inquiryNumber ?? 'Request'}
-      subtitle={`${detail?.inquiry.customerName || ''}${quotation ? ` · ${quotation.quotationNumber} V${quotation.versionNo} · ${offerStatusLabel(quotation)}` : ''}`}
+      subtitle={`${detail?.inquiry.customerName || ''}${quotation ? ` · ${internalOfferReference(quotation)} · ${offerStatusLabel(quotation)}` : ''}`}
       badges={detail ? <ProcessBadge processCode={detail.vip ? 'VIP_FAST_TRACK' : 'STANDARD_WORKFLOW'} /> : null}
       onClose={onClose}
       actionBar={
@@ -375,7 +376,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
           {detail && quotation && (
             <div className="flex flex-wrap items-center gap-2 border border-[#ccdcec] bg-white px-4 py-2.5 text-[13px]">
               <span className="font-semibold text-[#003d7c]">Offer documents</span>
-              <DrumScheduleButton inquiryId={detail.inquiry.id} fileStem={quotation.quotationNumber} />
+              <DrumScheduleButton inquiryId={detail.inquiry.id} fileStem={offerFileStem(quotation, detail.inquiry.inquiryNumber)} />
             </div>
           )}
           {error && !detail && (

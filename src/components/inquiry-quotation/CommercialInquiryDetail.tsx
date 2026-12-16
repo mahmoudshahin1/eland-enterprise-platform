@@ -165,6 +165,14 @@ import { InquiryLineAttachmentsCell, inquiryLinesMissingTechnicalOffer } from '.
 import { countInquiryWorkspaceDocuments } from '../../domain/inquiryDocuments';
 import { VipContainerStudyPlanner } from './VipContainerStudyPlanner';
 import { VipContractStep } from './VipContractStep';
+import {
+  customerOfferNumberLabel,
+  customerOfferReference,
+  internalOfferNumberLabel,
+  issuedOfferNumber,
+  offerFileStem,
+  realQuotationNumber,
+} from '../../domain/quotationDraftNumber';
 import { InquiryLifecyclePanel } from './InquiryLifecyclePanel';
 import { VipCommercialOfferDocumentViewer } from './VipCommercialOfferDocumentViewer';
 import { ContainerType } from '../customer/vipCableCatalogData';
@@ -1720,7 +1728,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             isCustomer
               ? 'Calculation complete — review your financial offer and approve when ready.'
               : result.quotation.created
-                ? `Quotation ${result.quotation.quotationNumber} created. Approval and issue remain governed.`
+                ? 'Draft quotation created. Its number is reserved when the customer sends it to Sales. Approval and issue remain governed.'
                 : 'Automatic processing complete — quotation draft updated.'
           );
         } else {
@@ -2266,10 +2274,10 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       {!isCustomer && v2Quotation && (
         <div className="eq-panel flex flex-wrap items-center gap-2 px-4 py-2.5" data-testid="internal-offer-documents">
           <span className="text-[12px] font-bold uppercase tracking-[0.1em] text-[#003d7c]">
-            Offer {v2Quotation.quotationNumber} · {offerStatusLabel(v2Quotation)}
+            Offer {internalOfferNumberLabel(v2Quotation)} · {offerStatusLabel(v2Quotation)}
           </span>
           <QuotationVersionLabel quotation={v2Quotation} inquiry={inquiry} />
-          <DrumScheduleButton inquiryId={inquiry.id} fileStem={v2Quotation.quotationNumber} />
+          <DrumScheduleButton inquiryId={inquiry.id} fileStem={offerFileStem(v2Quotation, inquiry.inquiryNumber)} />
         </div>
       )}
       {isCustomer && inquiry && portalLifecycle === 'ACCEPTED' && (
@@ -2346,7 +2354,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                       customerOfferDecisionPending && v2Quotation
                         ? customerOfferDecisionActions(offer, {
                             inquiryId: inquiry.id,
-                            quotationNumber: v2Quotation.quotationNumber,
+                            quotationNumber: offerFileStem(v2Quotation, inquiry.inquiryNumber),
                           })
                         : []
                     }
@@ -3269,7 +3277,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   jwtToken={jwtToken}
                   issued={Boolean(v2Quotation?.issuedAt)}
                   isCustomer={isCustomer}
-                  quotationNumber={v2Quotation?.quotationNumber}
+                  quotationNumber={v2Quotation ? (isCustomer ? issuedOfferNumber(v2Quotation) : realQuotationNumber(v2Quotation)) : null}
                   versionNo={v2Quotation?.versionNo}
                   hasOffer={Boolean(v2Quotation)}
                 />
@@ -3413,7 +3421,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           <VipContractStep
             inquiryId={inquiry.id}
             inquiryNumber={inquiry.inquiryNumber}
-            quotationLabel={v2Quotation ? `${v2Quotation.quotationNumber} · V${v2Quotation.versionNo}` : null}
+            quotationLabel={v2Quotation && issuedOfferNumber(v2Quotation) ? customerOfferReference(v2Quotation) : null}
             currency={inquiry.currency || 'USD'}
             productsTotal={commercialFiguresPending || commercialTotals.productsTotal == null ? null : Number(commercialTotals.productsTotal)}
             freightTotal={commercialFiguresPending || commercialTotals.freightTotal == null ? null : Number(commercialTotals.freightTotal)}
@@ -3520,7 +3528,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                     <div className="flex items-center justify-between">
                       <div>
                         <p className="font-bold text-brand-800 font-mono">
-                          {q.quotationNumber} · V{q.versionNo}
+                          {isCustomer ? customerOfferNumberLabel(q) : internalOfferNumberLabel(q)} · V{q.versionNo}
                         </p>
                         <p className="text-slate-400 text-[11px] mt-0.5">Status: {q.status}</p>
                       </div>

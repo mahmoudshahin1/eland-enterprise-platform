@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { customerOfferNumberLabel, issuedOfferNumber, offerFileStem } from '../../domain/quotationDraftNumber';
 import { useAuth } from '../../context/AuthContext';
 import type { V2QuotationDto } from '../../services/v2QuotationApiService';
 import { fetchV2QuotationDocument, recordCustomerQuotationDecision } from '../../services/v2QuotationApiService';
@@ -94,7 +95,8 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
       const objectUrl = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = objectUrl;
-      anchor.download = `${view.quotationNumber || 'commercial-offer'}-REV${view.versionNo ?? 0}.pdf`;
+      const issuedNumber = issuedOfferNumber(view);
+      anchor.download = issuedNumber ? `${issuedNumber}-REV${view.versionNo ?? 0}.pdf` : `${offerFileStem(view, inquiryId)}.pdf`;
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
     } catch (err) {
@@ -137,7 +139,7 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
             <p className="text-xs text-slate-500">Quotation</p>
             {/* Item 10.3: the version reads from the shared label, not text built here. */}
             <p className="font-mono font-semibold inline-flex flex-wrap items-center gap-2">
-              {view.quotationNumber}
+              {customerOfferNumberLabel(view)}
               <QuotationVersionLabel quotation={view} />
             </p>
           </div>

@@ -90,6 +90,7 @@ import {
 } from './workflowRuntimeRepository';
 import { defaultNewInquiryIncoterm } from '../domain/globalIncotermMaster';
 import { stampSalesReceived } from './salesReceivedStamp';
+import { realQuotationNumber } from '../domain/quotationDraftNumber';
 
 const inquiryLineAttachmentSelect = {
   id: true,
@@ -929,21 +930,51 @@ export async function sendInquiryToSales(
     await submitInquiry(found.id, actor);
   }
 
-  const current = await prisma.commercialInquiry.findUnique({ where: { id: found.id } });
   const sentAt = new Date().toISOString();
-  await prisma.commercialInquiry.update({
-    where: { id: found.id },
-    data: {
-      commercialMetadata: {
-        ...(((current?.commercialMetadata || existingMeta) as Record<string, unknown>) || {}),
-        requestedFulfillmentType: fulfillmentType,
-        submittedToSales: true,
-        submittedToSalesAt: sentAt,
-        productionStatus: 'AWAITING_SALES_SIGN_OFF',
-      } as Prisma.InputJsonValue,
-      modifiedBy: actor.name || actor.email || found.modifiedBy,
-    },
+  const isVip = getInquiryProcessCode(found) === 'VIP_FAST_TRACK';
+  const { reserveVipQuotationNumberTx } = await import('./v2QuotationRepository');
+  // One transaction: the hand-off and, for VIP, the quotation number reserved on the draft offer
+  // (the number shows on the offer once Sales issues it). Re-sending keeps the reserved number.
+  const reservedQuotation = await prisma.$transaction(async (tx) => {
+    const current = await tx.commercialInquiry.findUnique({ where: { id: found.id } });
+    const reserved = isVip
+      ? await reserveVipQuotationNumberTx(tx, {
+          id: found.id,
+          versionNo: found.versionNo || 1,
+          supersedesInquiryId: found.supersedesInquiryId,
+        })
+      : null;
+    await tx.commercialInquiry.update({
+      where: { id: found.id },
+      data: {
+        commercialMetadata: {
+          ...(((current?.commercialMetadata || existingMeta) as Record<string, unknown>) || {}),
+          requestedFulfillmentType: fulfillmentType,
+          submittedToSales: true,
+          submittedToSalesAt: sentAt,
+          productionStatus: 'AWAITING_SALES_SIGN_OFF',
+        } as Prisma.InputJsonValue,
+        modifiedBy: actor.name || actor.email || found.modifiedBy,
+      },
+    });
+    return reserved;
   });
+  if (reservedQuotation?.reserved) {
+    await appendServerAudit({
+      actorId: actor.id,
+      actorName: actor.name || actor.email,
+      entity: 'CommercialQuotation',
+      entityId: `${reservedQuotation.quotationNumber}-V${reservedQuotation.versionNo}`,
+      action: 'QUOTATION_NUMBER_RESERVED',
+      newValue: {
+        quotationId: reservedQuotation.quotationId,
+        quotationNumber: reservedQuotation.quotationNumber,
+        versionNo: reservedQuotation.versionNo,
+        inquiryNumber: found.inquiryNumber,
+      },
+      message: `Reserved quotation number ${reservedQuotation.quotationNumber} V${reservedQuotation.versionNo} for ${found.inquiryNumber} (not issued yet)`,
+    });
+  }
 
   await stampSalesReceived(found.id);
 
@@ -1160,7 +1191,7 @@ export async function updateInquiry(
   if (nextCommercialMetadata) {
     const meta = nextCommercialMetadata as Record<string, any>;
     const prevMeta = commercialMetadataRecord(inquiry.commercialMetadata);
-    const quoteNo = updated.quotations?.[0]?.quotationNumber || inquiry.inquiryNumber;
+    const quoteNo = realQuotationNumber(updated.quotations?.[0]) || inquiry.inquiryNumber;
 
     // 1. Customer submitted contract to Sales
     if (meta.submittedToSales === true && (!prevMeta.submittedToSales || meta.submittedToSalesAt !== prevMeta.submittedToSalesAt)) {

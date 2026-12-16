@@ -9,9 +9,11 @@ import {
   ENERGYA_COMMERCIAL_OFFER_TEMPLATE,
   commercialOfferHeading,
   draftOfferDisclaimer,
+  draftOfferMarking,
   formatDocumentMoney,
   formatDocumentNumber,
   hydrateCommercialOfferDocument,
+  offerQuotationNumberText,
   presentText,
   type IssuedCommercialOfferDocument,
 } from '../domain/commercialOfferDocument';
@@ -224,14 +226,19 @@ export function renderCommercialOfferPdfWithGeometry(offerInput: IssuedCommercia
       doc.fillColor(RED).fillOpacity(0.08).font('Helvetica-Bold').fontSize(72).text('DRAFT', 80, 360, { width: 500 });
       doc.restore();
       doc.fillOpacity(1);
-      doc.fillColor(RED).font('Helvetica-Bold').fontSize(8).text(draftOfferDisclaimer(), LEFT, y + 34, { width: 300 });
+      doc
+        .fillColor(RED)
+        .font('Helvetica-Bold')
+        .fontSize(8)
+        .text(`${draftOfferMarking()} `, LEFT, y + 34, { width: 300, continued: true })
+        .text(draftOfferDisclaimer());
     }
 
     const boxY = y;
     const boxW = 78;
     const validityText = presentText(offer.validityLabel);
     const boxes = [
-      ['Quotation No.', `${presentText(offer.quotationNumber)} REV.${offer.versionNo}`, false],
+      ['Quotation No.', offerQuotationNumberText(offer), false],
       ['Date', offerDateLabel(offer.generatedAt), false],
       ['Validity', validityText, true],
     ];

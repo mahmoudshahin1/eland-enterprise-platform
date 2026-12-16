@@ -34,6 +34,7 @@ import {
 import { emitDomainEvent } from '../domain/domainEventBus';
 import { DECISION5_STATUS } from '../domain/v2CostingRequestService';
 import { isQuotationIssued } from '../domain/v2QuotationService';
+import { customerOfferNumberLabel, realQuotationNumber } from '../domain/quotationDraftNumber';
 import { snapshotMissingInquiryMetalPrices } from './marketMetalPriceDefaultRepository';
 import { shouldSkipVipLineCosting, vipQuotationDraftWasCreated } from '../domain/vipLineCostingRefresh';
 import { isLineAwaitingTechnicalOffice } from '../domain/customCableWorkflow';
@@ -616,10 +617,11 @@ async function calculateInquiryOnTarget(
       actorId: actor.id,
       actorName: actor.name || actor.email,
       entity: 'CommercialQuotation',
-      entityId: `${draftQuotation.quotationNumber}-V${draftQuotation.versionNo}`,
+      // The draft has no quotation number yet (reserved at "Approve & Send to Sales"): audit it by id.
+      entityId: realQuotationNumber(draftQuotation) ? `${draftQuotation.quotationNumber}-V${draftQuotation.versionNo}` : draftQuotation.id,
       action: 'VIP_QUOTATION_DRAFT_CREATED',
       newValue: { inquiryNumber: inquiry.inquiryNumber, workflowChannel: draftQuotation.workflowChannel },
-      message: `VIP quotation draft ${draftQuotation.quotationNumber} created for ${inquiry.inquiryNumber}`,
+      message: `VIP quotation draft created for ${inquiry.inquiryNumber}`,
     });
 
     emitDomainEvent({
@@ -630,7 +632,7 @@ async function calculateInquiryOnTarget(
       actorName: actor.name || actor.email,
       payload: {
         quotationId: draftQuotation.id,
-        quotationNumber: draftQuotation.quotationNumber,
+        quotationNumber: realQuotationNumber(draftQuotation),
         versionNo: draftQuotation.versionNo,
       },
     });
@@ -665,7 +667,7 @@ async function calculateInquiryOnTarget(
       action: 'FINANCIAL_OFFER_GENERATED',
       newValue: {
         inquiryNumber: inquiry.inquiryNumber,
-        quotationNumber: pricedQuotation.quotationNumber,
+        quotationNumber: realQuotationNumber(pricedQuotation),
         inquiryTotal: offer.snapshot.inquiryTotal,
       },
       message: `Financial offer generated for ${inquiry.inquiryNumber}`,
@@ -736,7 +738,7 @@ async function calculateInquiryOnTarget(
     entityId: inquiry.inquiryNumber,
     action: 'VIP_CALCULATE_COMPLETED',
     newValue: {
-      quotationNumber: pricedQuotation.quotationNumber,
+      quotationNumber: realQuotationNumber(pricedQuotation),
       quotationCreated,
       financialOfferId: financialOffer.id,
       lineCount: lineOutcomes.length,
@@ -752,7 +754,7 @@ async function calculateInquiryOnTarget(
     actorId: actor.id,
     actorName: actor.name || actor.email,
     payload: {
-      quotationNumber: pricedQuotation.quotationNumber,
+      quotationNumber: realQuotationNumber(pricedQuotation),
       quotationCreated,
       financialOfferId: financialOffer.id,
     },
@@ -771,7 +773,8 @@ async function calculateInquiryOnTarget(
     partial: unpricedMaterials.length > 0,
     quotation: {
       id: pricedQuotation.id,
-      quotationNumber: pricedQuotation.quotationNumber,
+      // "Draft" until Sales issues the offer: Calculate never shows a quotation number.
+      quotationNumber: customerOfferNumberLabel(pricedQuotation),
       versionNo: pricedQuotation.versionNo,
       status: pricedQuotation.status,
       created: quotationCreated,
@@ -802,8 +805,8 @@ export async function calculateInquiry(
         const { createUserNotification } = await import('./userNotificationService');
         await createUserNotification({
           userAccountId: actor.id,
-          title: `Quotation ${result.quotation?.quotationNumber || ''} is ready`.trim(),
-          message: `A quotation was generated for ${settled.inquiryNumber}.`,
+          title: 'Your draft commercial offer is ready',
+          message: `A draft commercial offer was generated for ${settled.inquiryNumber}. Its quotation number appears once Sales issues the offer.`,
           eventCode: 'QUOTATION_GENERATED',
           entityType: 'CommercialInquiry',
           entityId: settled.inquiryId,
