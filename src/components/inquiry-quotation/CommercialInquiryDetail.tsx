@@ -3276,6 +3276,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   isCustomer={isCustomer}
                   quotationNumber={v2Quotation?.quotationNumber}
                   versionNo={v2Quotation?.versionNo}
+                  hasOffer={Boolean(v2Quotation)}
                 />
                 <TdsMultiDocumentPanel lines={inquiry.lines || []} />
               </>

@@ -50,6 +50,8 @@ export interface TechnicalOfficeWorkTableProps {
    * inquiries gets plain text.
    */
   onOpenInquiry?: (inquiryId: string) => void;
+  /** Opens the request details page from the TCR link. Defaults to onOpenRequest. */
+  onOpenRequestDetails?: (item: TechnicalOfficeWorkItem) => void;
   /** Row actions for one request (Assign, Escalate, the next step…); rendered on the row itself. */
   renderActions?: (item: TechnicalOfficeWorkItem) => React.ReactNode;
   /** "newest" (manager dashboard) or "urgent" (My work). */
@@ -64,7 +66,7 @@ export interface TechnicalOfficeWorkTableProps {
 
 /** The inquiry number and the request number (TCR) read as links: underlined on hover, focusable. */
 const WORK_LINK =
-  'font-mono font-semibold text-brand-700 hover:underline focus-visible:underline focus-visible:outline-none text-left';
+  'font-mono font-semibold text-brand-700 hover:underline focus-visible:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 text-left';
 
 const COLUMNS = ['Inquiry', 'Customer', 'Sent by', 'Sent', 'Status', 'SLA'];
 
@@ -72,6 +74,7 @@ export const TechnicalOfficeWorkTable: React.FC<TechnicalOfficeWorkTableProps> =
   items,
   onOpenRequest,
   onOpenInquiry,
+  onOpenRequestDetails,
   renderActions,
   order = 'newest',
   emptyText,
@@ -79,6 +82,7 @@ export const TechnicalOfficeWorkTable: React.FC<TechnicalOfficeWorkTableProps> =
   caption,
   defaultExpanded = false,
 }) => {
+  const openRequestDetails = onOpenRequestDetails ?? onOpenRequest;
   const groups = groupWorkByInquiry(items, order);
   // An inquiry the user has not toggled follows `defaultExpanded`, so groups that appear after a refresh
   // open the same way (My work opens them all, so any request is one click away).
@@ -177,7 +181,7 @@ export const TechnicalOfficeWorkTable: React.FC<TechnicalOfficeWorkTableProps> =
                                 data-testid="to-open-request"
                                 className={`${WORK_LINK} text-[12px] font-normal`}
                                 title={`Open request ${group.lead.requestNumber}`}
-                                onClick={() => onOpenRequest(group.lead)}
+                                onClick={() => openRequestDetails(group.lead)}
                               >
                                 {group.lead.requestNumber}
                               </button>
@@ -225,7 +229,7 @@ export const TechnicalOfficeWorkTable: React.FC<TechnicalOfficeWorkTableProps> =
                             data-testid="to-open-request"
                             className={WORK_LINK}
                             title={`Open request ${item.requestNumber}`}
-                            onClick={() => onOpenRequest(item)}
+                            onClick={() => openRequestDetails(item)}
                           >
                             {item.requestNumber}
                           </button>

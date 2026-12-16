@@ -10,6 +10,8 @@ interface CommercialOfferDocumentsPanelProps {
   isCustomer: boolean;
   quotationNumber?: string | null;
   versionNo?: number | null;
+  /** False until the inquiry has a commercial offer; the download stays off until then. */
+  hasOffer?: boolean;
 }
 
 async function triggerOfferPdfDownload(
@@ -34,6 +36,7 @@ export const CommercialOfferDocumentsPanel: React.FC<CommercialOfferDocumentsPan
   isCustomer,
   quotationNumber,
   versionNo,
+  hasOffer = true,
 }) => {
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
@@ -53,7 +56,7 @@ export const CommercialOfferDocumentsPanel: React.FC<CommercialOfferDocumentsPan
   const fileName = `${prefix}${quotationNumber || 'commercial-offer'}-REV${versionNo ?? 0}.pdf`;
 
   const handleDownload = async (actionId: string, draft: boolean) => {
-    if (!jwtToken || downloadingId) return;
+    if (!hasOffer || !jwtToken || downloadingId) return;
     setDownloadingId(actionId);
     setDownloadError(null);
     try {
@@ -78,7 +81,9 @@ export const CommercialOfferDocumentsPanel: React.FC<CommercialOfferDocumentsPan
           <button
             key={action.id}
             type="button"
-            disabled={!jwtToken || downloadingId === action.id}
+            data-testid="offer-documents-download"
+            disabled={!hasOffer || !jwtToken || downloadingId === action.id}
+            title={hasOffer ? '' : 'Available once the commercial offer is prepared'}
             onClick={() => void handleDownload(action.id, action.draft)}
             className="inline-flex items-center gap-1.5 rounded-none border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
           >

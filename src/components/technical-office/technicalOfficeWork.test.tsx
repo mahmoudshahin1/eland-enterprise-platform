@@ -102,6 +102,9 @@ describe('item 12: one row per inquiry with its requests nested', () => {
       assert.match(src, /const openInquiry = hasPermission\('salesQuotations'\)\s*\? \(inquiryId: string\) => navigate\(internalPathForTab\('sales_quotations'\), \{ state: \{ inquiryId \} \}\)/, page);
       assert.match(src, /onOpenInquiry=\{openInquiry\}/, page);
     }
+    // On My work the TCR link always opens the request details page, even when the row opens design.
+    const myWork = readFileSync('src/components/technical-office/TechnicalOfficeMyWorkS6.tsx', 'utf8');
+    assert.match(myWork, /onOpenRequestDetails=\{openRequestPage\}/);
   });
 
   it('collapsed, the nested rows are hidden behind the expander', () => {

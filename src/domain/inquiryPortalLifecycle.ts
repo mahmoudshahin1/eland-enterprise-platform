@@ -75,6 +75,27 @@ export const SERVER_OWNED_PORTAL_METADATA_KEYS = [
   'copiedFromInquiryId',
   'copiedFromInquiryNumber',
   'copiedFromVersion',
+  // Hand-off to Sales and production, revisions and numbering: written by the server only.
+  'requestedFulfillmentType',
+  'productionStatus',
+  'releasedToProductionAt',
+  'sourceQuotationId',
+  'sourceQuotationNumber',
+  'sourceQuotationVersion',
+  'releasedSalesOrderId',
+  'releasedAgreementId',
+  'salesOrderNumber',
+  'salesOrderCreatedBy',
+  'commercialApprovalStatus',
+  'revisionDeadlineAt',
+  'revisionReason',
+  'revisionOpenedAt',
+  'revisionOpenedBy',
+  'revisionBaseSalesOrderId',
+  'revisionOfInquiryId',
+  'salesHandoffNotifiedVersion',
+  'supersededChangeSummary',
+  'displayInquiryNumber',
 ] as const;
 
 /** The client's metadata with every server-owned key set back to the stored value (or left out). */

@@ -30,6 +30,10 @@ describe('the offer is never priced by opening it', () => {
     const viewer = read('components/inquiry-quotation/VipCommercialOfferDocumentViewer.tsx');
     assert.match(viewer, /data-testid="offer-download-pdf"\s+disabled=\{!quotation \|\| /);
     assert.match(viewer, /const downloadCommercialOffer = async \(\) => \{\s+if \(!quotation \|\| /);
+    const panel = read('components/inquiry-quotation/CommercialOfferDocumentsPanel.tsx');
+    assert.match(panel, /disabled=\{!hasOffer \|\| /);
+    const detail = read('components/inquiry-quotation/CommercialInquiryDetail.tsx');
+    assert.match(detail, /hasOffer=\{Boolean\(v2Quotation\)\}/);
   });
 });
 

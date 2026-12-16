@@ -96,6 +96,7 @@ export const TechnicalOfficeMyWorkS6: React.FC<{
         <TechnicalOfficeWorkTable
           items={items || []}
           onOpenRequest={open}
+          onOpenRequestDetails={openRequestPage}
           onOpenInquiry={openInquiry}
           renderActions={renderActions}
           order="urgent"

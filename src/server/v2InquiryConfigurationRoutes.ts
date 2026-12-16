@@ -860,7 +860,7 @@ v2InquiryConfigurationRouter.get('/:id/quotation/pdf', async (req, res) => {
     const quotation = await getV2CurrentQuotation(req.params.id, actor);
     if (!quotation) {
       return res.status(404).json({
-        error: 'There is no commercial offer yet. Press Calculate first to price the inquiry.',
+        error: 'There is no commercial offer for this inquiry yet.',
         code: 'NOT_FOUND',
       });
     }
