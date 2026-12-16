@@ -96,3 +96,8 @@ Kept by the implementer. The review record (inquiry-versioning-review.md) is wri
   recorded process still fall back to the Eland-name rule.
 - Item 15: the CRM account card now says the VIP customer uses VIP self-service for its own inquiries and
   sales-created inquiries run the Standard workflow.
+- Item 15: "Copy as new" (a new inquiry copied from an existing one, copyInquiryAsNew) also keeps the
+  process recorded on the inquiry it copies, whoever presses it. Re-deciding the process from the person who
+  copies is left open.
+- Item 15: older Eland inquiries with no recorded process still count as VIP for the offer PDF (the old
+  name rule). A one-off backfill of the recorded process would remove that last name-based rule; left open.

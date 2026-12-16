@@ -975,3 +975,78 @@ That user can therefore download the draft or unissued offer PDF before Sales ha
 1. **P5-1** (item 15), `src/server/v2InquiryConfigurationRoutes.ts:871-874`. Decide VIP for the offer-PDF gates from the inquiry's recorded process instead of the customer name "eland". Keep the name fallback only for inquiries that have no `inquiryProcessCode`. Add a test showing that a sales-created (`STANDARD_WORKFLOW` / `CREATED_BY_SALES`) Eland inquiry gets the Standard gates: no draft PDF for the customer, and no PDF before issue.
 
 Item 14 is approved. Item 15 needs fix P5-1.
+
+## Phase 5 review (pass 2)
+
+Commit `f0578cc` (fixes from pass 1) on top of `5e356b7`, on `feature/inquiry-versioning`.
+
+**Checks run**
+- `npx tsx --test src/domain/salesPath.test.ts src/domain/inquiryProcessResolver.test.ts`: 25 pass, 0 fail.
+- `source /tmp/dbenv-branch.sh && npx tsx --test --test-concurrency=1 src/server/salesCreatedStandardPath.db.test.ts` (scratch database): 6 pass, 0 fail, none skipped. This includes the three PostgreSQL cases and the new offer-PDF case.
+- `bash /tmp/tscheck.sh`: total 40 (limit 40).
+- Full suite, from the implementer's run (`/tmp/cmp-p5.txt`): 40 failed files before and after, no new failures and none fixed. These are the same environmental failures as the base.
+
+### Item 15: the Standard path is "sales creates it". APPROVED
+
+**P5-1 is fixed.**
+- `isVipFastTrackOffer` (`src/domain/inquiryProcessCommands.ts:44-53`) decides from `readInquiryProcessFromMetadata`. When the inquiry has a recorded process (`VIP_FAST_TRACK` or `STANDARD_WORKFLOW`), only that process counts. The Eland-name rule is used only when nothing is recorded (`inquiryProcessResolver.ts:175`).
+- The offer PDF route uses it (`src/server/v2InquiryConfigurationRoutes.ts:871-875`). A sales-created Eland inquiry (`STANDARD_WORKFLOW` / `CREATED_BY_SALES`) therefore gets the Standard rules:
+  - the customer is refused the draft (`:877`);
+  - the customer gets no PDF before issue (`:883`);
+  - the PDF is rendered without `vipFastTrack` (`:886-889`).
+- `quotation.inquiry` is always loaded: `getV2CurrentQuotation` includes `inquiry: true` (`v2QuotationRepository.ts:269`), so the metadata is there.
+- Recorded VIP inquiries behave as before. The old `inqMeta.inquiryProcessCode === 'VIP_FAST_TRACK'` case is kept.
+- The test `salesCreatedStandardPath.db.test.ts:37-50` covers four cases:
+  - sales-created "ELAND Cables" is not VIP;
+  - Eland's own VIP inquiry is VIP;
+  - an older inquiry with no recorded process falls back to the name;
+  - a non-Eland name is not VIP.
+  It also checks that the route calls the helper and no longer contains `includes('eland')`.
+
+**No other place grants VIP-only behaviour from an "eland" name.** I grepped `eland` case-insensitively across `src`, leaving out tests and seed or migration data. None of the hits picks an inquiry's process or opens a VIP-only gate for a sales-created Standard inquiry:
+- `inquiryProcessCommands.ts:52`: the legacy fallback above. It applies only when an inquiry has no recorded process. Every new inquiry records one (`commercialRepository.ts:254`, `v2InquiryConfigurationRepository.ts:408`).
+- `src/app/shellRoutes.ts:310-318` (`isElandCustomer`): the logged-in customer's tab allowlist. It restricts tabs and does not look at an inquiry. Unchanged since the base.
+- `src/services/inquiryQuotationHomeService.ts:64-119`: simplifies the status labels and filter list for the logged-in Eland customer. It only changes what is displayed and grants no action. Unchanged since the base.
+- `src/server/technicalClarificationRoutes.ts:30`: a fallback customer id for clarification threads. It has nothing to do with VIP. Unchanged since the base.
+- `customerShippingCostRepository.ts:659`, `customerDeliveryCombination.ts`, `customerShippingCost.ts`: Eland's delivery and shipping master data, keyed by customer. This is pricing data, not a process choice.
+- Identity and demo users (`identityService.ts`, `mockUsers.ts`, `loginRoutes.ts`), Cable Master "Eland Item Number" fields, cost-sheet import names, the costing regression list, the customer-tour storage keys, `ElandProcessFlowDiagram.tsx`, and comments (`inquiryProcessResolver.ts:82-83`, `v2InquiryConfigurationRoutes.ts:871`): names, data or text only.
+
+I also checked the VIP decisions that do not use the name. They all read the inquiry's recorded process or the TCR process:
+- `CommercialInquiryDetail.tsx:1008-1013`;
+- `salesWorkbenchView.ts:37-38`;
+- `commercialRepository.ts:2456`;
+- `vipCalculateService.ts:190,213`.
+
+The two places that read the customer default only label the customer: `RfqIntakeWorkspace.tsx:118,234` and `crmRoutes.ts:87,128`.
+
+**Done-when still holds.**
+- A staff user's new inquiry runs Standard for every customer (`inquiryProcessResolver.ts:87`, used at `commercialRepository.ts:254` and `v2InquiryConfigurationRepository.ts:408`).
+- The VIP customer's own inquiry stays VIP fast track.
+- No code picks the path from the Standard test customer. The static test at `:52` passes.
+- Both cases are tested (`:98`, `:109`, `:115`).
+- The test customer's data is untouched (decision E).
+
+**Open decisions.** The three added entries are reasonable:
+- copy to new version keeps the process;
+- older inquiries keep the Eland-name fallback for the offer PDF;
+- the CRM card wording changed.
+
+**Notes**
+- **N-P5-8 (non-blocking).** Pass 1's N-P5-1 was about "Copy as new" (`copyInquiryAsNew`, `inquiryPortalLifecycleRepository.ts:316-330`), which creates a new inquiry number and keeps the source's process. The entry that was added covers "Copy to new version", a different operation. The behaviour is the conservative reading and pass 1 accepted it. Still, add one line under the Phase 5 open decisions, for example: "Copy as new keeps the source inquiry's process; a staff user's copy of a VIP inquiry stays VIP."
+- **N-P5-9 (non-blocking).** The legacy fallback means an older Eland inquiry with no recorded process still counts as VIP for the offer PDF, even if sales created it. This is what happened before Phase 5, and it is recorded as an open decision. If such records exist, a one-off metadata backfill would remove the last name-based rule.
+- **N-P5-10 (non-blocking).** The CRM card text (`CrmWorkspace.tsx:129`) is long for a one-line subtitle. It is a wording matter only.
+
+### Item 14: Sales, one path. APPROVED (unchanged)
+
+`git diff --stat 5e356b7 f0578cc` touches none of the item 14 files:
+- `src/components/sales/*`;
+- `src/domain/salesPath.ts`;
+- `src/components/inquiry-quotation/*`.
+
+`salesPath.test.ts` still passes. The pass 1 approval and notes N-P5-4 to N-P5-7 stand.
+
+### Verdict
+
+- Item 14: **APPROVED**.
+- Item 15: **APPROVED**. P5-1 is fixed.
+- No fixes are required. N-P5-8 to N-P5-10 are non-blocking.
