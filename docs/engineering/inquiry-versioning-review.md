@@ -1908,3 +1908,46 @@ D. **Non-blocking (tidy-up): `offerTolerancePercent`'s comment is stale.** See `
 - **Decision 6: APPROVED.**
 - **Decision 8: APPROVED**, on condition that the pre-deploy listing runs on both inquiry and quotation names (finding C) and every listed name is Eland.
 - **Overall: APPROVED.** No blocking findings. The pre-deploy checks N-F2-3 and N-F2-5 still stand, plus the decision 8 listing.
+
+## Owner decisions review, pass 9
+
+Date: 2026-12-16. Branch `feature/inquiry-versioning`; reviewed the single commit `4f4c63a` (`git show 4f4c63a`), which answers the pass 8 findings A to D.
+
+### Checks run
+
+- `bash /tmp/tscheck.sh`: total 40, the same as the baseline.
+- Targeted tests against the local scratch database (`eland_branch` on port 5433), one file at a time:
+  - `src/server/salesOrderAcceptRace.test.ts`: 4 pass, 0 fail, 0 skipped.
+  - `src/domain/commercialOfferSingleSource.test.ts`: 6 pass, 0 fail.
+  - `src/components/common/phase6DrumToleranceAndRowOpen.test.tsx`: 14 pass, 0 fail.
+- Behaviour check for finding B, from a scratch script outside the repository against the scratch database. It seeded a current inquiry with an issued quotation, then wrapped the shared Prisma client so that the inquiry's `isCurrent` was set to false by a separate, committed statement after the pre-check had passed and just before the gated update (for ACCEPT, at the start of the interactive transaction, before `tx.commercialQuotation.updateMany`). Results:
+  - REJECT, CLARIFICATION and ACCEPT each failed with code CONFLICT and the message "This is an earlier version. Open the current version of the inquiry to decide on its offer."
+  - After each refusal the quotation still had no decision and status SUBMITTED, no sales order existed, and the inquiry's portal lifecycle was unchanged. So the CONFLICT thrown inside the ACCEPT transaction still rolls it back, and the `catch` around it passes the error through (it only remaps P2002).
+  - Control: two concurrent REJECTs on a current quotation in CLARIFICATION gave one success and one CONFLICT "Quotation already CLARIFICATION.", so the old message still shows when the version is current.
+  - All seeded rows, and the email outbox, audit and notification rows the control wrote, were deleted afterwards.
+- `offerToleranceClauseText` from a scratch script: no lines gives null; matched lines that agree give their one value ("+/- 5% per drum.", or "+/- 0% per drum." when unset); matched lines that differ give "As stated for each line in the Commercial Offer table." and `offerTolerancesDiffer` is true, so the labels print.
+- The migration's new header query, run read-only on the scratch database, is valid SQL and lists no names. The checksum in the scratch database's `_prisma_migrations` equals the edited file's, so the scratch database ran this version. The working tree is clean.
+
+### Pass 8 findings
+
+A. **Fixed.** `buildIssuedOfferForQuotation` now passes only `offerToleranceLines` (`v2QuotationRepository.ts:1004-1005`). When every quotation line matches, the list is the same as before, so the clause and the labels are unchanged, and when some match the behaviour is unchanged too. When none matches, the clause is null and the document builder's template text applies (`commercialOfferDocument.ts:379-383`), so it can no longer point to labels that are not printed. This goes a little further than the pass 8 suggestion: when no line matches but the inquiry lines agree, the offer now prints the template "+/- 5% per drum." instead of the inquiry's value (which could be 0%). The same applies to a quotation with no lines. This case needs every quotation line to have no matching inquiry line, so it is very rare, and the template text is the documented fallback; see new finding F.
+
+B. **Fixed.** `throwIfVersionSuperseded` (`v2QuotationRepository.ts:1734-1738`) runs only when the gated update claimed no row. In the ACCEPT branch it is given `tx` (`:1812`), so it reads through the transaction client, and in the other branch it is given `prisma` (`:1866`). Under READ COMMITTED its read is a new statement, so it sees a supersede committed after the update's snapshot. The quotation's `inquiryId` is the same id it reads (`getV2CurrentQuotation` filters on `inquiryId: inquiry.id`), and a missing row falls through to the old message. The pre-check and the helper share one message constant. The behaviour check above confirms the message, the code, and the rollback for all three decisions. See new finding E for the test.
+
+C. **Fixed.** The migration header (`migration.sql:9-11`) lists inquiry and quotation names with a UNION and warns that `\m` anchors only the start of a word. The lines are SQL comments, so the UPDATE is unchanged.
+
+D. **Fixed.** The comment on `offerTolerancePercent` (`commercialOfferDocument.ts:935-939`) now says what it returns, that offers use `offerToleranceClauseText`, and that the helper is kept for its tests.
+
+### New findings
+
+E. **Non-blocking (test quality): the new assertions in `salesOrderAcceptRace.test.ts:169-172` read the source file with regular expressions instead of exercising the code.** They prove the text is there, not that a version superseded between the pre-check and the update is refused with the right message, and they break on harmless reformatting. The path is also relative to the working directory, so the test fails if run from another folder. The behaviour check above shows the code is correct, so this does not block.
+   - **Fix (optional):** replace the regex checks with a behavioural test. One way that works with the current client: wrap `getPrisma().commercialQuotation.updateMany` and `getPrisma().$transaction` in the test so that the inquiry's `isCurrent` is set to false just before the gate runs, then assert CONFLICT with "earlier version", no decision and no sales order, and restore the originals afterwards.
+
+F. **Observation (decision 2): with no matched line, the clause is the template "+/- 5% per drum.", not the owner's "unset counts as 0%".** See finding A. This is acceptable for so rare a case, and it is the safe choice because it never contradicts the table. If the owner prefers the inquiry's value when the inquiry lines agree, use the pass 8 form: `offerToleranceLines.length ? offerToleranceClauseText(offerToleranceLines) : offerTolerancesDiffer(inquiryLines) ? null : offerToleranceClauseText(inquiryLines)`. The new comment above `toleranceText` (`v2QuotationRepository.ts:1004`) describes only the fallback, which is fine but could say "when no quotation line matched".
+
+Note, not a regression: on ACCEPT, `allocateSalesOrderNumber` runs before the transaction, so any refused ACCEPT (already decided, or now superseded) uses up a sales order number. That was so before this commit.
+
+### Verdict
+
+- **A: fixed. B: fixed. C: fixed. D: fixed.**
+- **Overall: APPROVED.** No blocking findings. E (a behavioural test in place of the source regex) and F (the no-match clause) are optional. The pre-deploy checks N-F2-3 and N-F2-5 still stand, plus the decision 8 listing over inquiry and quotation names.
