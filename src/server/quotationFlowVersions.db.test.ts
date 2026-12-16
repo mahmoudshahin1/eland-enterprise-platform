@@ -289,6 +289,22 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
     assert.deepEqual(list.rows[0].versions.map((v) => v.versionNo), [4, 3, 2, 1]);
   });
 
+  it('copying an earlier version makes the next number from its cables and closes the current one', async () => {
+    const prisma = getPrisma()!;
+    const row = await at('returned to Sales');
+    const v2 = await copy(row.id);
+    const v2Lines = await lines(v2.id);
+    await updateInquiryLine(v2.id, v2Lines[0].id, { requestedLengthMeters: 3000 }, people.sales);
+    await send(v2.id);
+    const v3 = await copy(row.id);
+    assert.equal(v3.versionNo, 3);
+    assert.equal(Number((await lines(v3.id))[0].requestedLengthMeters), 1000, 'V3 is a copy of V1, not of V2');
+    const v2Flow = await prisma.quotationFlow.findUniqueOrThrow({ where: { inquiryId: v2.id } });
+    assert.equal(v2Flow.stage, 'CLOSED');
+    const family = await prisma.commercialInquiry.findMany({ where: { inquiryGroupKey: row.inquiryGroupKey }, orderBy: { versionNo: 'asc' } });
+    assert.deepEqual(family.map((r) => [r.versionNo, r.isCurrent]), [[1, false], [2, false], [3, true]]);
+  });
+
   it('copies requested at the same moment make one new version; the others get a clear refusal', async () => {
     const prisma = getPrisma()!;
     const row = await at('taken');
