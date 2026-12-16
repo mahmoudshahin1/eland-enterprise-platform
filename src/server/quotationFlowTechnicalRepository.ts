@@ -4,9 +4,10 @@
  * functions Sales uses, so the version lock (only the engineer holding it may change it) applies.
  */
 
+import { createHash } from 'node:crypto';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
-import { flowActorRoles, flowWriteLockedReason, readFlowLockMeta } from '../domain/quotationFlow';
+import { containerStudyShownByDefault, flowActorRoles, flowWriteLockedReason, readFlowLockMeta } from '../domain/quotationFlow';
 import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER } from '../domain/inquiryLineAttachments';
 import {
   addInquiryLine,
@@ -22,7 +23,12 @@ import {
   upsertInquiryLineAttachment,
 } from './attachmentRepository';
 import { QuotationFlowError } from './quotationFlowService';
-import { cableSearchWhere } from './masterDataRepository';
+import { cableSearchWhere, listDrums } from './masterDataRepository';
+import { DEFAULT_ASSUMED_CLEARANCE_MM, optimizeDrumPlan } from '../domain/drumOptimizationService';
+import { autoDrumScheduleFromPlan, parseAutoOptimizeTotalLength } from '../domain/inquiryAutoDrumSchedule';
+import { inquiryDrumSchedulePlanSource, parseInquiryDrumSchedule } from '../domain/inquiryDrumSchedule';
+import { primaryStaffRole } from '../domain/staffRoleLabel';
+import { validateEnglishOnlyText } from '../domain/englishOnlyValidation';
 import { cableVisibilityWhere } from '../domain/cableVisibility';
 import type { Prisma } from '@prisma/client';
 import { lookupAdverseCable, adverseCableSourceEnabled } from './integrations/adverseCableSource';
@@ -56,6 +62,78 @@ function num(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** A cable the engineer built or designed (no Cable Master record): its design file is kept on the line. */
+export const LINE_ATTACHMENT_KIND_DESIGN_FILE = 'DESIGN_FILE';
+
+/** Where the Technical Office keeps the container study stamp in the inquiry's metadata. */
+export const CONTAINER_STUDY_STAMP_KEY = 'technicalOfficeContainerStudy';
+
+function isExWorks(incoterm: string | null | undefined): boolean {
+  const code = String(incoterm ?? '').trim().toUpperCase().replace(/[\s-]+/g, ' ');
+  return code === 'EXW' || code.startsWith('EXW ') || code.startsWith('EX WORKS');
+}
+
+/** Export quotations show the container study; Local and Ex-Works keep it behind a Show button. */
+export function technicalContainerStudyShownByDefault(region: string | null | undefined, incoterm: string | null | undefined): boolean {
+  if (isExWorks(incoterm)) return false;
+  return containerStudyShownByDefault(region as Parameters<typeof containerStudyShownByDefault>[0]);
+}
+
+/** Why the container study starts hidden (the incoterm itself is a commercial term and is not sent). */
+export function technicalContainerStudyHiddenReason(region: string | null | undefined, incoterm: string | null | undefined): 'EX_WORKS' | 'LOCAL' | null {
+  if (isExWorks(incoterm)) return 'EX_WORKS';
+  return technicalContainerStudyShownByDefault(region, incoterm) ? null : 'LOCAL';
+}
+
+/**
+ * What the container study depends on: each cable, its length and its drums. When this changes after
+ * the containers were calculated, the result is out of date.
+ */
+export function technicalDrumFingerprint(
+  lines: Array<{ id: string; materialNumber: string | null; requestedLengthMeters: unknown; drumSchedule: unknown }>
+): string {
+  const parts = [...lines]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((l) => {
+      const schedule = parseInquiryDrumSchedule(l.drumSchedule);
+      const rows = (schedule?.rows ?? []).map((r) => `${r.drumCode}x${Number(r.noOfDrums)}@${Number(r.cuttingLengthM)}`).join(',');
+      return `${l.id}|${l.materialNumber ?? ''}|${num(l.requestedLengthMeters) ?? ''}|${rows}`;
+    });
+  return createHash('sha1').update(parts.join(';')).digest('hex');
+}
+
+interface ContainerStudyStamp {
+  inquiryId: string;
+  fingerprint: string;
+  calculatedAt: string;
+  calculatedBy: string | null;
+}
+
+function readContainerStudyStamp(metadata: unknown, inquiryId: string): ContainerStudyStamp | null {
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return null;
+  const raw = (metadata as Record<string, unknown>)[CONTAINER_STUDY_STAMP_KEY];
+  if (!raw || typeof raw !== 'object') return null;
+  const stamp = raw as Partial<ContainerStudyStamp>;
+  // A new version copies the metadata; its stamp belongs to the version it was made on.
+  if (stamp.inquiryId !== inquiryId || typeof stamp.fingerprint !== 'string' || typeof stamp.calculatedAt !== 'string') return null;
+  return { inquiryId, fingerprint: stamp.fingerprint, calculatedAt: stamp.calculatedAt, calculatedBy: stamp.calculatedBy ?? null };
+}
+
+/** One line in the quotation's Activity tab. Never carries prices: only what was done and by whom. */
+const AUDIT_ENTITY = 'QuotationTechnical';
+
+async function recordTechnicalActivity(inquiryId: string, actor: RequestActor, action: string, message: string) {
+  const prisma = getPrisma();
+  if (!prisma) return;
+  try {
+    await prisma.auditEvent.create({
+      data: { actorId: actor.id ?? null, actorName: actor.name || actor.email || null, entity: AUDIT_ENTITY, entityId: inquiryId, action, message },
+    });
+  } catch {
+    // The change itself is saved; a missing activity line must not undo it.
+  }
+}
+
 async function loadInquiryForTechnical(inquiryId: string) {
   const prisma = prismaOrThrow();
   const inquiry = await prisma.commercialInquiry.findFirst({
@@ -71,6 +149,7 @@ async function loadInquiryForTechnical(inquiryId: string) {
       requestedDeliveryDate: true,
       marketRegion: true,
       priority: true,
+      incoterms: true,
       commercialMetadata: true,
       lines: {
         orderBy: { lineNumber: 'asc' },
@@ -91,8 +170,8 @@ async function loadInquiryForTechnical(inquiryId: string) {
           drumSchedule: true,
           notes: true,
           attachments: {
-            where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER },
-            select: { id: true, fileName: true, mimeType: true, byteSize: true, source: true, uploadedBy: true, updatedAt: true },
+            where: { kind: { in: [LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, LINE_ATTACHMENT_KIND_DESIGN_FILE] } },
+            select: { id: true, kind: true, fileName: true, mimeType: true, byteSize: true, source: true, uploadedBy: true, updatedAt: true },
           },
         },
       },
@@ -100,6 +179,11 @@ async function loadInquiryForTechnical(inquiryId: string) {
   });
   if (!inquiry) throw new QuotationFlowError(`Quotation ${inquiryId} was not found.`, 'NOT_FOUND');
   return inquiry;
+}
+
+function withoutKind<T extends { kind: string }>(file: T): Omit<T, 'kind'> {
+  const { kind: _kind, ...rest } = file;
+  return rest;
 }
 
 /** The technical view: no price, cost, currency, payment or delivery terms. */
@@ -127,6 +211,20 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
       })
     : [];
   const byMaterial = new Map(cables.map((c) => [c.materialNumber, c]));
+  const drumCodes = [
+    ...new Set(inquiry.lines.flatMap((l) => (parseInquiryDrumSchedule(l.drumSchedule)?.rows ?? []).map((r) => r.drumCode)).filter(Boolean)),
+  ];
+  // Drum type and empty weight only: the drum's price stays with Costing.
+  const drumRows = drumCodes.length
+    ? await prisma.drumMaster.findMany({
+        where: { drumCode: { in: drumCodes } },
+        select: { drumCode: true, drumType: true, description: true, emptyDrumNetWeightKg: true },
+      })
+    : [];
+  const drums: Record<string, { drumType: string | null; description: string | null; emptyWeightKg: number | null }> = {};
+  for (const d of drumRows) drums[d.drumCode] = { drumType: d.drumType, description: d.description, emptyWeightKg: num(d.emptyDrumNetWeightKg) };
+  const stamp = readContainerStudyStamp(inquiry.commercialMetadata, inquiry.id);
+  const fingerprint = technicalDrumFingerprint(inquiry.lines);
   const lock = readFlowLockMeta(inquiry.commercialMetadata, inquiry.id);
   const lockedReason = inquiry.isCurrent ? flowWriteLockedReason(lock, actor) : 'This is an earlier version and is read-only.';
   return {
@@ -140,12 +238,18 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
     requestedDeliveryDate: inquiry.requestedDeliveryDate,
     marketRegion: inquiry.marketRegion,
     priority: inquiry.priority,
+    containerStudyShownByDefault: technicalContainerStudyShownByDefault(inquiry.marketRegion, inquiry.incoterms),
+    containerStudyHiddenReason: technicalContainerStudyHiddenReason(inquiry.marketRegion, inquiry.incoterms),
+    containerStudy: stamp ? { calculatedAt: stamp.calculatedAt, calculatedBy: stamp.calculatedBy, stale: stamp.fingerprint !== fingerprint } : null,
+    drums,
     canEdit: lockedReason === null,
     lockedReason,
     adverseConnected: adverseCableSourceEnabled(),
     lines: inquiry.lines.map((l) => {
       const cable = l.materialNumber ? byMaterial.get(l.materialNumber) : undefined;
-      const engineerFile = l.attachments.find((a) => a.source === 'MANUAL_UPLOAD') ?? null;
+      const engineerFile =
+        l.attachments.find((a) => a.kind === LINE_ATTACHMENT_KIND_TECHNICAL_OFFER && a.source === 'MANUAL_UPLOAD') ?? null;
+      const designFile = l.attachments.find((a) => a.kind === LINE_ATTACHMENT_KIND_DESIGN_FILE) ?? null;
       return {
         id: l.id,
         lineNumber: l.lineNumber,
@@ -169,7 +273,9 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
         cableTolerancePercent: num(l.cableTolerancePercent),
         drumSchedule: l.drumSchedule,
         notes: l.notes,
-        technicalOffer: engineerFile,
+        isCustom: !l.materialNumber,
+        technicalOffer: engineerFile ? withoutKind(engineerFile) : null,
+        designFile: designFile ? withoutKind(designFile) : null,
       };
     }),
   };
@@ -179,7 +285,16 @@ async function assertLineOfInquiry(inquiryId: string, lineId: string) {
   const prisma = prismaOrThrow();
   const line = await prisma.commercialInquiryLine.findFirst({
     where: { id: lineId, inquiry: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] } },
-    select: { id: true, inquiryId: true, inquiry: { select: { id: true, isCurrent: true, commercialMetadata: true } } },
+    select: {
+      id: true,
+      inquiryId: true,
+      lineNumber: true,
+      materialNumber: true,
+      drumSchedule: true,
+      cableTolerancePercent: true,
+      requestedLengthMeters: true,
+      inquiry: { select: { id: true, isCurrent: true, commercialMetadata: true } },
+    },
   });
   if (!line) throw new QuotationFlowError('That cable line is not on this quotation.', 'NOT_FOUND');
   return line;
@@ -215,6 +330,16 @@ export function technicalLinePatch(body: Record<string, unknown>): { patch: Upda
   return result;
 }
 
+const fmtMetres = (n: number) => `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(n)} m`;
+
+function scheduleWords(schedule: unknown): string {
+  const parsed = parseInquiryDrumSchedule(schedule);
+  if (!parsed?.rows.length) return 'no drums';
+  const drums = parsed.rows.reduce((sum, r) => sum + Number(r.noOfDrums), 0);
+  const total = parsed.rows.reduce((sum, r) => sum + Number(r.noOfDrums) * Number(r.cuttingLengthM), 0);
+  return `${drums} drum${drums === 1 ? '' : 's'}, ${fmtMetres(total)}`;
+}
+
 export async function updateTechnicalOfficeLine(inquiryId: string, lineId: string, body: Record<string, unknown>, actor: RequestActor) {
   requireEngineer(actor);
   const line = await assertLineOfInquiry(inquiryId, lineId);
@@ -224,11 +349,18 @@ export async function updateTechnicalOfficeLine(inquiryId: string, lineId: strin
   if (description2 !== undefined) {
     await prismaOrThrow().commercialInquiryLine.update({ where: { id: lineId }, data: { description2 } });
   }
+  const changes: string[] = [];
+  if (patch.requestedLengthMeters !== undefined) changes.push(`required length ${fmtMetres(Number(patch.requestedLengthMeters))}`);
+  if (patch.drumSchedule !== undefined) changes.push(`drums: ${scheduleWords(patch.drumSchedule)}`);
+  if (description2 !== undefined) changes.push('Description 2');
+  if (patch.cableTolerancePercent !== undefined && patch.drumSchedule === undefined) changes.push(`tolerance ${patch.cableTolerancePercent ?? 0} %`);
+  if (changes.length) {
+    await recordTechnicalActivity(line.inquiryId, actor, patch.drumSchedule !== undefined ? 'DRUMS_SAVED' : 'LINE_CHANGED', `Line ${line.lineNumber}: ${changes.join(', ')}.`);
+  }
   return getTechnicalOfficeQuotation(line.inquiryId, actor);
 }
 
-export async function addTechnicalOfficeLine(inquiryId: string, body: Record<string, unknown>, actor: RequestActor) {
-  requireEngineer(actor);
+async function loadWritableInquiry(inquiryId: string, actor: RequestActor) {
   const prisma = prismaOrThrow();
   const inquiry = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
@@ -236,6 +368,61 @@ export async function addTechnicalOfficeLine(inquiryId: string, body: Record<str
   });
   if (!inquiry) throw new QuotationFlowError(`Quotation ${inquiryId} was not found.`, 'NOT_FOUND');
   assertWritable(inquiry, actor);
+  return inquiry;
+}
+
+function requiredLength(value: unknown): number {
+  const length = Number(value ?? 1000);
+  if (!Number.isFinite(length) || length <= 0) throw new QuotationFlowError('The required length must be more than zero.', 'VALIDATION_FAILED');
+  return length;
+}
+
+function englishText(value: unknown, label: string, max: number): string {
+  const checked = validateEnglishOnlyText(value, label);
+  if (checked.ok === false) throw new QuotationFlowError(checked.message, 'VALIDATION_FAILED');
+  const text = checked.value.trim();
+  if (text.length > max) throw new QuotationFlowError(`${label} can have at most ${max} characters.`, 'VALIDATION_FAILED');
+  return text;
+}
+
+/**
+ * Add Cable. A Cable Master cable by its material number; or, when nothing in the Cable Master fits, a
+ * cable the engineer built from parameters or designed (custom: true) with its description and, when
+ * given, the design file.
+ */
+export async function addTechnicalOfficeLine(inquiryId: string, body: Record<string, unknown>, actor: RequestActor) {
+  requireEngineer(actor);
+  const prisma = prismaOrThrow();
+  const inquiry = await loadWritableInquiry(inquiryId, actor);
+  const length = requiredLength(body.requestedLengthMeters);
+  if (body.custom === true) {
+    const description = englishText(body.description, 'The cable description', 500);
+    if (!description) throw new QuotationFlowError('Describe the cable before you add it.', 'VALIDATION_FAILED');
+    const source = body.source === 'PARAMETERS' ? 'Built via parameters' : 'Design file';
+    const notes = englishText(body.notes ?? '', 'The note', 1000);
+    const design = body.designFile && typeof body.designFile === 'object' ? (body.designFile as Record<string, unknown>) : null;
+    if (design && !String(design.fileName || '').trim()) throw new QuotationFlowError('Choose the design file.', 'VALIDATION_FAILED');
+    const added = await addInquiryLine(
+      inquiry.id,
+      { cableDescription: description, requestedLengthMeters: length, requestedQuantity: 1, notes: [source, notes].filter(Boolean).join(' · ') },
+      actor
+    );
+    if (design) {
+      await upsertInquiryLineAttachment(
+        added.id,
+        {
+          kind: LINE_ATTACHMENT_KIND_DESIGN_FILE,
+          fileName: String(design.fileName || ''),
+          mimeType: typeof design.mimeType === 'string' ? design.mimeType : undefined,
+          contentBase64: String(design.contentBase64 || ''),
+          source: 'MANUAL_UPLOAD',
+        },
+        actor
+      );
+    }
+    await recordTechnicalActivity(inquiry.id, actor, 'CABLE_ADDED', `Line ${added.lineNumber} added (${source.toLowerCase()}): ${description}, ${fmtMetres(length)}.`);
+    return getTechnicalOfficeQuotation(inquiry.id, actor);
+  }
   const materialNumber = typeof body.materialNumber === 'string' ? body.materialNumber.trim() : '';
   // Only an active cable this quotation's customer may see: shared, or that customer's own.
   const visibility = cableVisibilityWhere(inquiry.customerMasterId ? [inquiry.customerMasterId] : []);
@@ -246,9 +433,8 @@ export async function addTechnicalOfficeLine(inquiryId: string, body: Record<str
       })
     : null;
   if (!cable) throw new QuotationFlowError('Choose a cable from the Cable Master.', 'VALIDATION_FAILED');
-  const length = Number(body.requestedLengthMeters ?? 1000);
-  if (!Number.isFinite(length) || length <= 0) throw new QuotationFlowError('The required length must be more than zero.', 'VALIDATION_FAILED');
-  await addInquiryLine(inquiry.id, { materialNumber, requestedLengthMeters: length, requestedQuantity: 1 }, actor);
+  const added = await addInquiryLine(inquiry.id, { materialNumber, requestedLengthMeters: length, requestedQuantity: 1 }, actor);
+  await recordTechnicalActivity(inquiry.id, actor, 'CABLE_ADDED', `Line ${added.lineNumber} added: ${materialNumber}, ${fmtMetres(length)}.`);
   return getTechnicalOfficeQuotation(inquiry.id, actor);
 }
 
@@ -257,6 +443,7 @@ export async function deleteTechnicalOfficeLine(inquiryId: string, lineId: strin
   const line = await assertLineOfInquiry(inquiryId, lineId);
   assertWritable(line.inquiry, actor);
   await deleteInquiryLine(line.inquiryId, lineId, actor);
+  await recordTechnicalActivity(line.inquiryId, actor, 'CABLE_DELETED', `Line ${line.lineNumber} deleted${line.materialNumber ? ` (${line.materialNumber})` : ''}.`);
   return getTechnicalOfficeQuotation(line.inquiryId, actor);
 }
 
@@ -265,8 +452,124 @@ export async function recalculateTechnicalOfficeLine(inquiryId: string, lineId: 
   requireEngineer(actor);
   const line = await assertLineOfInquiry(inquiryId, lineId);
   assertWritable(line.inquiry, actor);
-  await autoOptimizeInquiryLineDrumSchedule(line.inquiryId, lineId, { totalLengthM: body.totalLengthM, cableTolerancePercent: body.cableTolerancePercent }, actor);
+  const result = await autoOptimizeInquiryLineDrumSchedule(line.inquiryId, lineId, { totalLengthM: body.totalLengthM, cableTolerancePercent: body.cableTolerancePercent }, actor);
+  await recordTechnicalActivity(line.inquiryId, actor, 'DRUMS_RECALCULATED', `Line ${line.lineNumber}: drums recalculated, ${result.summary?.expression ?? 'saved'}.`);
   return getTechnicalOfficeQuotation(line.inquiryId, actor);
+}
+
+export interface DrumSuggestion {
+  lineId: string;
+  totalLengthM: number;
+  cableTolerancePercent: number;
+  rows: Array<{ drumCode: string; noOfDrums: number; cuttingLengthM: number; drumTolerancePercent: number }>;
+  summary: { drumCount: number; totalLengthM: number; expression: string };
+  warnings: string[];
+}
+
+/** The drums the optimizer proposes for one cable and length. Reads only; nothing is saved. */
+async function proposeDrums(
+  line: { id: string; materialNumber: string | null; drumSchedule: unknown; cableTolerancePercent: unknown },
+  totalLengthInput: unknown,
+  toleranceInput: unknown
+): Promise<DrumSuggestion> {
+  const totalLengthM = parseAutoOptimizeTotalLength(totalLengthInput);
+  if (totalLengthM == null) throw new QuotationFlowError('Enter a required length above zero first.', 'VALIDATION_FAILED');
+  if (!line.materialNumber) throw new QuotationFlowError('This cable is not in the Cable Master, so its drums are set by hand.', 'VALIDATION_FAILED');
+  const cable = await prismaOrThrow().cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: { diameter: true, weight: true } });
+  const diameter = Number(cable?.diameter);
+  const weight = Number(cable?.weight);
+  if (!(diameter > 0) || !(weight > 0)) {
+    throw new QuotationFlowError('This cable has no diameter or weight in the Cable Master, so drums cannot be proposed.', 'VALIDATION_FAILED');
+  }
+  const stored = parseInquiryDrumSchedule(line.drumSchedule);
+  const override = toleranceInput != null && toleranceInput !== '' && Number.isFinite(Number(toleranceInput)) && Number(toleranceInput) >= 0 ? Number(toleranceInput) : null;
+  const cableTolerancePercent = override ?? stored?.cableTolerancePercent ?? num(line.cableTolerancePercent) ?? 1;
+  const plan = optimizeDrumPlan({
+    drums: await listDrums(),
+    cable: { cableDiameterMm: diameter, approxWeightKgKm: weight },
+    totalOrderLengthM: totalLengthM,
+    cableTolerancePercent,
+    assumeDefaultClearanceMm: DEFAULT_ASSUMED_CLEARANCE_MM,
+  });
+  const built = autoDrumScheduleFromPlan(plan, totalLengthM);
+  if (built.ok === false) throw new QuotationFlowError(built.reason, 'VALIDATION_FAILED');
+  return {
+    lineId: line.id,
+    totalLengthM,
+    cableTolerancePercent,
+    rows: built.rows.map((r) => ({ drumCode: r.drumCode, noOfDrums: r.noOfDrums, cuttingLengthM: r.cuttingLengthM, drumTolerancePercent: r.drumTolerancePercent })),
+    summary: built.summary,
+    warnings: built.warnings,
+  };
+}
+
+/**
+ * Suggest (dry run) for the cutting popup: the proposed drums for the length the engineer typed.
+ * Nothing is saved; the popup saves only when the engineer presses Save.
+ */
+export async function suggestTechnicalOfficeDrums(inquiryId: string, lineId: string, body: Record<string, unknown>, actor: RequestActor) {
+  requireEngineer(actor);
+  const line = await assertLineOfInquiry(inquiryId, lineId);
+  assertWritable(line.inquiry, actor);
+  return proposeDrums(line, body.totalLengthM ?? num(line.requestedLengthMeters), body.cableTolerancePercent);
+}
+
+export interface RecalculateLineResult {
+  lineId: string;
+  lineNumber: number;
+  status: 'UPDATED' | 'KEPT' | 'SKIPPED' | 'FAILED';
+  message: string;
+}
+
+/**
+ * One Recalculate for the whole quotation: every cable whose drums were not set by hand gets the drums
+ * the optimizer proposes for its required length. Drums the engineer saved by hand are kept.
+ */
+export async function recalculateTechnicalOfficeQuotation(inquiryId: string, actor: RequestActor) {
+  requireEngineer(actor);
+  const inquiry = await loadWritableInquiry(inquiryId, actor);
+  const lines = await prismaOrThrow().commercialInquiryLine.findMany({
+    where: { inquiryId: inquiry.id },
+    orderBy: { lineNumber: 'asc' },
+    select: { id: true, lineNumber: true, materialNumber: true, requestedLengthMeters: true, drumSchedule: true, cableTolerancePercent: true },
+  });
+  const results: RecalculateLineResult[] = [];
+  for (const line of lines) {
+    const base = { lineId: line.id, lineNumber: line.lineNumber };
+    const schedule = parseInquiryDrumSchedule(line.drumSchedule);
+    if (inquiryDrumSchedulePlanSource(schedule) === 'MANUAL') {
+      results.push({ ...base, status: 'KEPT', message: 'Drums set by hand were kept.' });
+      continue;
+    }
+    if (!line.materialNumber) {
+      results.push({ ...base, status: 'SKIPPED', message: 'Not in the Cable Master: set the drums by hand.' });
+      continue;
+    }
+    const length = num(line.requestedLengthMeters);
+    if (!length || length <= 0) {
+      results.push({ ...base, status: 'SKIPPED', message: 'No required length.' });
+      continue;
+    }
+    try {
+      const done = await autoOptimizeInquiryLineDrumSchedule(
+        inquiry.id,
+        line.id,
+        { totalLengthM: length, ...(schedule ? { cableTolerancePercent: schedule.cableTolerancePercent } : {}) },
+        actor
+      );
+      results.push({ ...base, status: 'UPDATED', message: done.summary?.expression ?? 'Drums updated.' });
+    } catch (e) {
+      results.push({ ...base, status: 'FAILED', message: e instanceof Error ? e.message : 'The drums could not be worked out.' });
+    }
+  }
+  const updated = results.filter((r) => r.status === 'UPDATED').length;
+  await recordTechnicalActivity(
+    inquiry.id,
+    actor,
+    'DRUMS_RECALCULATED',
+    `Drums recalculated for the quotation: ${updated} of ${lines.length} cable${lines.length === 1 ? '' : 's'} updated.`
+  );
+  return { results, technical: await getTechnicalOfficeQuotation(inquiry.id, actor) };
 }
 
 export async function uploadTechnicalOffer(inquiryId: string, lineId: string, body: Record<string, unknown>, actor: RequestActor) {
@@ -284,6 +587,7 @@ export async function uploadTechnicalOffer(inquiryId: string, lineId: string, bo
     },
     actor
   );
+  await recordTechnicalActivity(line.inquiryId, actor, 'TDS_UPLOADED', `Line ${line.lineNumber}: technical offer ${String(body.fileName || '')} uploaded.`);
   return getTechnicalOfficeQuotation(line.inquiryId, actor);
 }
 
@@ -292,6 +596,7 @@ export async function removeTechnicalOffer(inquiryId: string, lineId: string, at
   const line = await assertLineOfInquiry(inquiryId, lineId);
   assertWritable(line.inquiry, actor);
   await deleteInquiryLineAttachment(lineId, attachmentId, actor);
+  await recordTechnicalActivity(line.inquiryId, actor, 'TDS_REMOVED', `Line ${line.lineNumber}: technical offer removed.`);
   return getTechnicalOfficeQuotation(line.inquiryId, actor);
 }
 
@@ -329,5 +634,189 @@ export async function searchTechnicalCables(search: unknown, actor: RequestActor
   return {
     cables: rows.map((r) => ({ ...r, diameter: num(r.diameter), weight: num(r.weight) })),
     adverse: { status: adverse.status === 'not_connected' ? 'not_connected' : adverse.status },
+  };
+}
+
+/**
+ * Stamps the container study after the engineer calculated it, with what the drums looked like then.
+ * When a cable, its length or its drums change, the technical view reports the result as out of date.
+ */
+export async function stampTechnicalContainerStudy(inquiryId: string, actor: RequestActor) {
+  requireEngineer(actor);
+  const prisma = prismaOrThrow();
+  const inquiry = await loadWritableInquiry(inquiryId, actor);
+  const lines = await prisma.commercialInquiryLine.findMany({
+    where: { inquiryId: inquiry.id },
+    select: { id: true, materialNumber: true, requestedLengthMeters: true, drumSchedule: true },
+  });
+  const stamp: ContainerStudyStamp = {
+    inquiryId: inquiry.id,
+    fingerprint: technicalDrumFingerprint(lines),
+    calculatedAt: new Date().toISOString(),
+    calculatedBy: actor.name || actor.email || null,
+  };
+  // One key only, written in place, so a flow action saving the lock at the same moment is not lost.
+  await prisma.$executeRaw`
+    UPDATE "CommercialInquiry"
+    SET "commercialMetadata" = jsonb_set(COALESCE("commercialMetadata", '{}'::jsonb), ${[CONTAINER_STUDY_STAMP_KEY]}::text[], ${JSON.stringify(stamp)}::jsonb, true)
+    WHERE id = ${inquiry.id}`;
+  await recordTechnicalActivity(inquiry.id, actor, 'CONTAINERS_CALCULATED', 'Containers calculated.');
+  return getTechnicalOfficeQuotation(inquiry.id, actor);
+}
+
+/** A design file kept on a custom cable line (or any file of the line), for download. */
+export async function readTechnicalLineFile(inquiryId: string, lineId: string, attachmentId: string, actor: RequestActor) {
+  return readTechnicalOffer(inquiryId, lineId, attachmentId, actor);
+}
+
+// -------------------------------------------------------------------------------------------------
+// Inquiry chat: one internal thread per quotation (all its versions), for Sales, the Technical Office
+// and the other departments on the path. It reuses the clarification thread tables with visibility
+// INTERNAL, so the customer-facing clarification endpoints never list it.
+
+const CHAT_TOPIC = 'QUOTATION_CHAT';
+const CHAT_VISIBILITY = 'INTERNAL';
+export const CHAT_MAX_LENGTH = 2000;
+
+export interface QuotationChatMessage {
+  id: string;
+  authorName: string;
+  authorRole: string;
+  versionNo: number | null;
+  content: string;
+  createdAt: string;
+  mine: boolean;
+}
+
+async function chatScope(inquiryId: string) {
+  const prisma = prismaOrThrow();
+  const inquiry = await prisma.commercialInquiry.findFirst({
+    where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
+    select: { id: true, versionNo: true, inquiryGroupKey: true, customerId: true, customerMasterId: true, inquiryNumber: true },
+  });
+  if (!inquiry) throw new QuotationFlowError(`Quotation ${inquiryId} was not found.`, 'NOT_FOUND');
+  const versions = inquiry.inquiryGroupKey
+    ? await prisma.commercialInquiry.findMany({ where: { inquiryGroupKey: inquiry.inquiryGroupKey }, select: { id: true, versionNo: true } })
+    : [{ id: inquiry.id, versionNo: inquiry.versionNo }];
+  return { inquiry, versions };
+}
+
+export async function listQuotationChat(inquiryId: string, actor: RequestActor): Promise<{ messages: QuotationChatMessage[]; available: boolean; reason: string | null }> {
+  requireViewer(actor);
+  const prisma = prismaOrThrow();
+  const { inquiry, versions } = await chatScope(inquiryId);
+  const versionOf = new Map(versions.map((v) => [v.id, v.versionNo]));
+  const threads = await prisma.technicalClarificationThread.findMany({
+    where: { inquiryId: { in: versions.map((v) => v.id) }, visibility: CHAT_VISIBILITY, topic: CHAT_TOPIC },
+    select: {
+      inquiryId: true,
+      messages: {
+        orderBy: { createdAt: 'asc' },
+        take: 500,
+        select: { id: true, authorUserId: true, authorRole: true, content: true, metadata: true, createdAt: true, authorUser: { select: { fullName: true } } },
+      },
+    },
+  });
+  const messages = threads
+    .flatMap((t) =>
+      t.messages.map((m) => {
+        const meta = (m.metadata && typeof m.metadata === 'object' ? m.metadata : {}) as { versionNo?: unknown };
+        return {
+          id: m.id,
+          authorName: m.authorUser?.fullName || 'Unknown',
+          authorRole: m.authorRole,
+          versionNo: typeof meta.versionNo === 'number' ? meta.versionNo : (t.inquiryId ? versionOf.get(t.inquiryId) ?? null : null),
+          content: m.content,
+          createdAt: m.createdAt.toISOString(),
+          mine: Boolean(actor.id) && m.authorUserId === actor.id,
+        };
+      })
+    )
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const customerId = await chatCustomerId(inquiry);
+  return { messages, available: Boolean(customerId), reason: customerId ? null : 'This quotation has no Customer Master customer, so the chat is off.' };
+}
+
+async function chatCustomerId(inquiry: { customerId: string; customerMasterId: string | null }): Promise<string | null> {
+  const ids = [inquiry.customerMasterId, inquiry.customerId].filter((v): v is string => Boolean(v));
+  if (!ids.length) return null;
+  const rows = await prismaOrThrow().customer.findMany({ where: { id: { in: ids } }, select: { id: true } });
+  return ids.find((id) => rows.some((r) => r.id === id)) ?? null;
+}
+
+export async function postQuotationChat(inquiryId: string, body: Record<string, unknown>, actor: RequestActor): Promise<QuotationChatMessage> {
+  requireViewer(actor);
+  if (!actor.id) throw new QuotationFlowError('Sign in is required.', 'UNAUTHORIZED');
+  const content = englishText(body.content, 'The message', CHAT_MAX_LENGTH);
+  if (!content) throw new QuotationFlowError('Write a message first.', 'VALIDATION_FAILED');
+  const prisma = prismaOrThrow();
+  const { inquiry, versions } = await chatScope(inquiryId);
+  const customerId = await chatCustomerId(inquiry);
+  if (!customerId) throw new QuotationFlowError('This quotation has no Customer Master customer, so the chat is off.', 'INVALID_STATE');
+  // One thread per quotation: the first version that has one keeps it for every later version.
+  let thread = await prisma.technicalClarificationThread.findFirst({
+    where: { inquiryId: { in: versions.map((v) => v.id) }, visibility: CHAT_VISIBILITY, topic: CHAT_TOPIC },
+    orderBy: { createdAt: 'asc' },
+    select: { id: true },
+  });
+  if (!thread) {
+    thread = await prisma.technicalClarificationThread.create({
+      data: { inquiryId: inquiry.id, customerId, topic: CHAT_TOPIC, createdByUserId: actor.id, visibility: CHAT_VISIBILITY },
+      select: { id: true },
+    });
+  }
+  const message = await prisma.technicalClarificationMessage.create({
+    data: {
+      threadId: thread.id,
+      authorUserId: actor.id,
+      authorRole: primaryStaffRole([...(actor.roles || []), actor.role || ''].filter(Boolean)),
+      content,
+      metadata: { versionNo: inquiry.versionNo, inquiryId: inquiry.id },
+    },
+    select: { id: true, authorRole: true, content: true, createdAt: true, authorUser: { select: { fullName: true } } },
+  });
+  await prisma.technicalClarificationThread.update({ where: { id: thread.id }, data: { updatedAt: new Date() } });
+  return {
+    id: message.id,
+    authorName: message.authorUser?.fullName || actor.name || 'Unknown',
+    authorRole: message.authorRole,
+    versionNo: inquiry.versionNo,
+    content: message.content,
+    createdAt: message.createdAt.toISOString(),
+    mine: true,
+  };
+}
+
+// -------------------------------------------------------------------------------------------------
+// Activity: the technical changes made on the quotation (cables, drums, TDS, containers), every version.
+
+export interface TechnicalActivityItem {
+  id: string;
+  at: string;
+  versionNo: number | null;
+  actorName: string | null;
+  action: string;
+  message: string | null;
+}
+
+export async function listTechnicalActivity(inquiryId: string, actor: RequestActor): Promise<{ items: TechnicalActivityItem[] }> {
+  requireViewer(actor);
+  const { versions } = await chatScope(inquiryId);
+  const versionOf = new Map(versions.map((v) => [v.id, v.versionNo]));
+  const rows = await prismaOrThrow().auditEvent.findMany({
+    where: { entity: AUDIT_ENTITY, entityId: { in: versions.map((v) => v.id) } },
+    orderBy: { at: 'desc' },
+    take: 300,
+    select: { id: true, at: true, entityId: true, actorName: true, action: true, message: true },
+  });
+  return {
+    items: rows.map((r) => ({
+      id: r.id,
+      at: r.at.toISOString(),
+      versionNo: versionOf.get(r.entityId) ?? null,
+      actorName: r.actorName,
+      action: r.action,
+      message: r.message,
+    })),
   };
 }

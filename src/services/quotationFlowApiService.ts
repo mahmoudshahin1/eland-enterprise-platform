@@ -224,7 +224,25 @@ export interface TechnicalLine {
   cableTolerancePercent: number | null;
   drumSchedule: DrumScheduleValue | null;
   notes: string | null;
+  /** True for a cable built from parameters or designed by the engineer (not in the Cable Master). */
+  isCustom?: boolean;
   technicalOffer: TechnicalOfferFile | null;
+  /** The design file kept on a custom cable. */
+  designFile?: TechnicalOfferFile | null;
+}
+
+/** Drum type and empty weight from the Drum Master, by drum code (never the drum's price). */
+export interface TechnicalDrumInfo {
+  drumType: string | null;
+  description: string | null;
+  emptyWeightKg: number | null;
+}
+
+export interface TechnicalContainerStudyStamp {
+  calculatedAt: string;
+  calculatedBy: string | null;
+  /** True when a cable, its length or its drums changed after the containers were calculated. */
+  stale: boolean;
 }
 
 export interface TechnicalQuotation {
@@ -242,6 +260,60 @@ export interface TechnicalQuotation {
   lockedReason: string | null;
   adverseConnected: boolean;
   lines: TechnicalLine[];
+  /** Export, and not Ex-Works. */
+  containerStudyShownByDefault?: boolean;
+  containerStudyHiddenReason?: 'LOCAL' | 'EX_WORKS' | null;
+  containerStudy?: TechnicalContainerStudyStamp | null;
+  drums?: Record<string, TechnicalDrumInfo>;
+}
+
+export interface DrumSuggestion {
+  lineId: string;
+  totalLengthM: number;
+  cableTolerancePercent: number;
+  rows: Array<{ drumCode: string; noOfDrums: number; cuttingLengthM: number; drumTolerancePercent: number }>;
+  summary: { drumCount: number; totalLengthM: number; expression: string };
+  warnings: string[];
+}
+
+export interface RecalculateLineResult {
+  lineId: string;
+  lineNumber: number;
+  status: 'UPDATED' | 'KEPT' | 'SKIPPED' | 'FAILED';
+  message: string;
+}
+
+export interface QuotationChatMessage {
+  id: string;
+  authorName: string;
+  authorRole: string;
+  versionNo: number | null;
+  content: string;
+  createdAt: string;
+  mine: boolean;
+}
+
+export interface QuotationChat {
+  messages: QuotationChatMessage[];
+  available: boolean;
+  reason: string | null;
+}
+
+export interface TechnicalActivityItem {
+  id: string;
+  at: string;
+  versionNo: number | null;
+  actorName: string | null;
+  action: string;
+  message: string | null;
+}
+
+export interface CustomCableInput {
+  description: string;
+  requestedLengthMeters: number;
+  source: 'PARAMETERS' | 'DESIGN_FILE';
+  notes?: string;
+  designFile?: File | null;
 }
 
 export interface TechnicalOfficeEngineer {
@@ -398,6 +470,35 @@ export const quotationFlowApi = {
       { fileName: file.name, mimeType: file.type, contentBase64: await fileToBase64(file) },
       { token }
     ),
+  addCustomLine: async (token: string, inquiryId: string, input: CustomCableInput) =>
+    httpClient.post<TechnicalQuotation>(
+      `${BASE}/quotations/${id(inquiryId)}/technical/lines`,
+      {
+        custom: true,
+        description: input.description,
+        requestedLengthMeters: input.requestedLengthMeters,
+        source: input.source,
+        notes: input.notes ?? '',
+        ...(input.designFile
+          ? { designFile: { fileName: input.designFile.name, mimeType: input.designFile.type, contentBase64: await fileToBase64(input.designFile) } }
+          : {}),
+      },
+      { token }
+    ),
+  /** Dry run: the drums the optimizer proposes. Nothing is saved. */
+  suggestDrums: (token: string, inquiryId: string, lineId: string, input: { totalLengthM: number; cableTolerancePercent?: number }) =>
+    httpClient.post<DrumSuggestion>(`${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/suggest`, input, { token }),
+  recalculateQuotation: (token: string, inquiryId: string) =>
+    httpClient.post<{ results: RecalculateLineResult[]; technical: TechnicalQuotation }>(`${BASE}/quotations/${id(inquiryId)}/technical/recalculate`, {}, { token }),
+  stampContainerStudy: (token: string, inquiryId: string) =>
+    httpClient.post<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical/container-study/calculated`, {}, { token }),
+  activity: (token: string, inquiryId: string) =>
+    httpClient.get<{ items: TechnicalActivityItem[] }>(`${BASE}/quotations/${id(inquiryId)}/technical/activity`, { token }).then((r) => r.items),
+  chat: (token: string, inquiryId: string) => httpClient.get<QuotationChat>(`${BASE}/quotations/${id(inquiryId)}/chat`, { token }),
+  postChat: (token: string, inquiryId: string, content: string) =>
+    httpClient.post<QuotationChatMessage>(`${BASE}/quotations/${id(inquiryId)}/chat`, { content }, { token }),
+  downloadLineFile: (token: string, inquiryId: string, lineId: string, file: TechnicalOfferFile) =>
+    download(token, `${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/files/${id(file.id)}`, file.fileName),
   removeTechnicalOffer: (token: string, inquiryId: string, lineId: string, attachmentId: string) =>
     httpClient.del<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/technical-offer/${id(attachmentId)}`, { token }),
   downloadTechnicalOffer: (token: string, inquiryId: string, lineId: string, file: TechnicalOfferFile) =>
