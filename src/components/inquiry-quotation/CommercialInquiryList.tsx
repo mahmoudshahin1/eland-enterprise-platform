@@ -340,7 +340,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
       </div>
 
       {/* 3. Search & Filter Bar */}
-      <div className="bg-white border border-[#ccdcec] rounded-none p-3.5 space-y-3">
+      <div className="eq-panel eq-panel-pad space-y-3">
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
           {/* Search Input */}
           <div className="relative flex-1">
@@ -485,7 +485,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
       )}
 
       {/* 4. Inquiry Register Data Table */}
-      <div className="bg-white border border-[#ccdcec] rounded-none overflow-hidden">
+      <div className="eq-panel overflow-hidden">
         {/* Desktop Table View */}
         <div className="overflow-x-auto">
           {/* Item 9.5: the shared calm table (.eq-table); this register adds no table styling of its own. */}

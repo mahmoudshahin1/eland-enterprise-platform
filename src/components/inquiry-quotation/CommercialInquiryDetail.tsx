@@ -2334,7 +2334,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               (portalLifecycle === 'NOT_SUBMITTED' || portalLifecycle === 'ACCEPTED') &&
               !commercialFiguresPending &&
               commercialTotals.grandTotal != null ? (
-                <div className="w-full rounded-none bg-white p-3.5 sm:p-4 text-left shadow-sm">
+                <div className="w-full eq-panel eq-panel-pad text-left">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Contract Value</p>
                   <p className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mt-0.5 whitespace-nowrap">
                     {formatCommercialMoney(commercialTotals.grandTotal)}
@@ -2842,7 +2842,10 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 <div className="mt-1.5">
                   <StatusBadge status={inquiry.status} label={formatInquiryStatus(inquiry.status, inquiry.commercialMetadata)} />
                 </div>
-                <p className="text-slate-400 text-[11px] mt-2 font-mono">Version V{inquiry.versionNo || 1}</p>
+                {/* Item 10.3: the version reads from the one shared VersionLabel. */}
+                <div className="mt-2">
+                  <VersionLabel version={inquiry} />
+                </div>
               </div>
               <div className="eq-panel eq-panel-pad">
                 <p className="text-slate-500 text-[11px] font-semibold uppercase tracking-wider">Commercial Terms</p>
@@ -3086,12 +3089,13 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             )}
 
             {/* Cable Lines Table */}
-            <div className="border border-slate-200 rounded-none overflow-hidden">
+            {/* Item 9.5: the cable lines use the shared calm table (.eq-table), no styling of their own. */}
+            <div className="eq-panel overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs tabular-nums min-w-[900px]">
-                  <thead className="bg-slate-50/75 text-slate-600 font-bold border-b border-slate-200 uppercase text-[11px] tracking-wider">
+                <table className="eq-table min-w-[900px]">
+                  <thead>
                     <tr>
-                      <th className="px-3 py-2 w-10 text-center">
+                      <th scope="col" className="w-10 text-center">
                         <input
                           type="checkbox"
                           checked={filteredLines.length > 0 && selectedLineIds.size === filteredLines.length}
@@ -3102,17 +3106,17 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                       {visibleLineColumns
                         .filter((col) => col.id !== 'attachments')
                         .map((col) => (
-                          <th key={col.id} className="px-3 py-2 whitespace-nowrap">
+                          <th key={col.id} scope="col" className={col.dataType === 'number' ? 'eq-num' : undefined}>
                             {col.label}
                           </th>
                         ))}
                       {visibleLineColumns.some((col) => col.id === 'attachments') && (
-                        <th className="p-3 text-center w-36">TDS / Technical Offer</th>
+                        <th scope="col" className="text-center w-36">TDS / Technical Offer</th>
                       )}
-                      <th className="p-3 text-right w-20">Actions</th>
+                      <th scope="col" className="eq-num w-20">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody>
                     {filteredLines.length === 0 ? (
                       <tr>
                         <td colSpan={visibleLineColumns.length + 3} className="py-14 text-center">
@@ -3142,7 +3146,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                       filteredLines.map((line) => (
                         <tr
                           key={line.id}
-                          className={`transition-colors ${
+                          className={`${
                             isCustomer ? 'hover:bg-brand-50/40' : 'hover:bg-blue-50/40'
                           } ${
                             selectedLineIds.has(line.id)
@@ -3152,7 +3156,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                               : ''
                           }`}
                         >
-                          <td className="px-3 py-1.5 text-center">
+                          <td className="text-center">
                             <input
                               type="checkbox"
                               checked={selectedLineIds.has(line.id)}
@@ -3165,13 +3169,17 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                             .map((col) => (
                               <td
                                 key={col.id}
-                                className={col.id === 'cableDescription' ? 'px-3 py-1.5 min-w-[200px] max-w-[300px] whitespace-normal break-words' : 'px-3 py-1.5 whitespace-nowrap'}
+                                className={
+                                  col.id === 'cableDescription'
+                                    ? 'min-w-[200px] max-w-[300px] whitespace-normal break-words'
+                                    : `whitespace-nowrap ${col.dataType === 'number' ? 'eq-num' : ''}`
+                                }
                               >
                                 {lineCell(line, col.id)}
                               </td>
                             ))}
                           {visibleLineColumns.some((col) => col.id === 'attachments') && (
-                            <td className="px-3 py-1.5 text-center">
+                            <td className="text-center">
                               <InquiryLineAttachmentsCell
                                 inquiryId={inquiry.id}
                                 line={line}
@@ -3181,7 +3189,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                               />
                             </td>
                           )}
-                          <td className="p-3 text-right whitespace-nowrap">
+                          <td className="eq-num whitespace-nowrap">
                             {isEditable ? (
                               <div className="flex items-center justify-end gap-1">
                                 <button
@@ -3291,7 +3299,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 {(inquiry.attachments || []).map((att) => (
                   <div
                     key={att.id}
-                    className="flex items-center justify-between gap-3 rounded-none border border-slate-200 p-3 bg-white"
+                    className="eq-panel eq-panel-pad flex items-center justify-between gap-3"
                   >
                     <div className="min-w-0">
                       <p className="font-bold text-slate-800 truncate">{att.fileName}</p>
@@ -3485,7 +3493,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 {(inquiry.quotations || []).map((q, i) => (
                   <div
                     key={q.id || `${q.quotationNumber}-${i}`}
-                    className="p-3.5 rounded-none border border-slate-200 bg-white space-y-2"
+                    className="eq-panel eq-panel-pad space-y-2"
                   >
                     <div className="flex items-center justify-between">
                       <div>
@@ -3554,7 +3562,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 {activityEvents.map((event) => (
                   <div
                     key={event.id}
-                    className="p-3 rounded-none border border-slate-200 bg-white flex justify-between gap-3"
+                    className="eq-panel eq-panel-pad flex justify-between gap-3"
                   >
                     <div>
                       <p className="font-bold text-slate-800">
@@ -3616,7 +3624,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 </div>
 
                 {commercialTotals.productsTotal != null && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-none border border-slate-200 bg-white shadow-sm text-xs">
+                  <div className="eq-panel eq-panel-pad grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                     <div>
                       <span className="text-slate-400 block text-[11px]">Products Subtotal:</span>
                       <span className="font-bold text-base text-brand-800 font-mono">
@@ -3657,7 +3665,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                       return (
                         <div
                           key={line.id}
-                          className="flex flex-wrap items-center justify-between gap-3 rounded-none border border-slate-200 bg-white p-3"
+                          className="eq-panel eq-panel-pad flex flex-wrap items-center justify-between gap-3"
                         >
                           <div>
                             <p className="font-bold text-slate-900">
@@ -3747,23 +3755,23 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 {costingBreakdown && (
                   <div className="space-y-3">
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                      <div className="eq-panel p-3">
+                      <div className="eq-panel eq-panel-pad">
                         <p className="text-slate-400 text-[11px]">Status</p>
                         <p className="font-bold text-base text-slate-800">{costingBreakdown.status}</p>
                       </div>
-                      <div className="eq-panel p-3">
+                      <div className="eq-panel eq-panel-pad">
                         <p className="text-slate-400 text-[11px]">Material Cost</p>
                         <p className="font-bold text-base text-brand-800">
                           {costingBreakdown.totals?.materialCost || '—'}
                         </p>
                       </div>
-                      <div className="eq-panel p-3">
+                      <div className="eq-panel eq-panel-pad">
                         <p className="text-slate-400 text-[11px]">Scrap Adjustment</p>
                         <p className="font-bold text-base text-slate-800">
                           {costingBreakdown.totals?.scrapAdjustmentCost || '0'}
                         </p>
                       </div>
-                      <div className="eq-panel p-3">
+                      <div className="eq-panel eq-panel-pad">
                         <p className="text-slate-400 text-[11px]">Manufacturing Total</p>
                         <p className="font-bold text-base text-brand-800">
                           {costingBreakdown.totals?.manufacturingTotal || costingBreakdown.totals?.materialCost || '—'}

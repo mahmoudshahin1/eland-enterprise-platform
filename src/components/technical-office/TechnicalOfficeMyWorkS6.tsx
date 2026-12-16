@@ -38,7 +38,7 @@ export const TechnicalOfficeMyWorkS6: React.FC<{
   }, [load]);
 
   if (loading && !data) {
-    return <div className="eq-card p-5 text-[14px]">Loading assigned and delegated work...</div>;
+    return <div className="eq-card eq-panel-pad text-[14px]">Loading assigned and delegated work...</div>;
   }
 
   return (

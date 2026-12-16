@@ -79,7 +79,7 @@ export const Tabs: React.FC<TabsProps> = ({ items, activeId, onChange, className
               'inline-flex items-center gap-1.5 px-[14px] py-3 -mb-px text-[14px] border-b-[3px] whitespace-nowrap transition-colors',
               'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-500',
               'disabled:opacity-40 disabled:pointer-events-none',
-              active && !box ? 'border-accent-500' : 'border-transparent',
+              active && !box ? 'border-brand-500' : 'border-transparent',
               active ? 'text-brand-500 font-bold' : 'text-black hover:text-brand-500',
             ].join(' ')}
           >

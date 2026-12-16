@@ -104,7 +104,7 @@ export const TechnicalManagerOverviewS5: React.FC = () => {
   };
 
   if (loading && !data) {
-    return <div className="eq-card p-5 text-[14px]">Loading Technical Manager View...</div>;
+    return <div className="eq-card eq-panel-pad text-[14px]">Loading Technical Manager View...</div>;
   }
 
   return (
@@ -188,7 +188,7 @@ export const TechnicalManagerOverviewS5: React.FC = () => {
         </div>
       </section>
 
-      <section className="eq-card p-4 space-y-4">
+      <section className="eq-card eq-panel-pad space-y-4">
         <div className="flex items-center gap-2">
           <AlertTriangle className="h-4 w-4 text-[#0050a2]" aria-hidden />
           <h2 className="eq-h2">All-Owner Delegations (B1 Policy)</h2>

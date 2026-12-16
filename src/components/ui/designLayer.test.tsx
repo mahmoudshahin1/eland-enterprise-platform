@@ -66,7 +66,14 @@ describe('item 9.4: the motion layer, CSS only', () => {
   });
 
   it('adds no dependency to package.json', () => {
-    const base = JSON.parse(execSync('git show 0df7c50:package.json', { encoding: 'utf8' }));
+    let baseText: string;
+    try {
+      baseText = execSync('git show 0df7c50:package.json', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch {
+      // A shallow clone may not hold the base commit; the check then has nothing to compare against.
+      return;
+    }
+    const base = JSON.parse(baseText);
     const now = JSON.parse(read('package.json'));
     assert.deepEqual(Object.keys(now.dependencies || {}).sort(), Object.keys(base.dependencies || {}).sort());
     assert.deepEqual(Object.keys(now.devDependencies || {}).sort(), Object.keys(base.devDependencies || {}).sort());
@@ -92,7 +99,7 @@ describe('item 9.4: the motion layer, CSS only', () => {
     const html = renderToString(
       <Tabs items={[{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }]} activeId="b" onChange={() => undefined} />
     );
-    assert.match(html, /aria-selected="true"[^>]*class="[^"]*border-accent-500/);
+    assert.match(html, /aria-selected="true"[^>]*class="[^"]*border-brand-500/);
     assert.ok(read('src/components/inquiry-quotation/CommercialInquiryDetail.tsx').includes('<Tabs'));
   });
 });
@@ -100,8 +107,8 @@ describe('item 9.4: the motion layer, CSS only', () => {
 describe('item 9.2: stage colour on the card, the dot and the chart', () => {
   it('defines the five stage tints once, from the existing palette', () => {
     const pairs: Array<[string, string, string]> = [
-      ['cables', 'slate-100', 'slate-700'],
-      ['drums', 'info-50', 'info-700'],
+      ['cables', 'slate-50', 'slate-400'],
+      ['drums', 'sky-50', 'aluminium-500'],
       ['calculate', 'warning-50', 'warning-700'],
       ['offer', 'brand-50', 'brand-500'],
       ['submit', 'success-50', 'success-500'],
@@ -111,6 +118,8 @@ describe('item 9.2: stage colour on the card, the dot and the chart', () => {
       assert.match(css, new RegExp(`--stage-${stage}-fg: var\\(--color-${fg}\\);`));
     }
     assert.ok(!/--stage-[a-z]+-(bg|fg): var\(--color-accent/.test(css), 'orange is not a stage tint');
+    const fgs = pairs.map(([, , fg]) => fg);
+    assert.equal(new Set(fgs).size, fgs.length, 'each stage has its own colour');
   });
 
   it('the card band and the status dot carry the same stage attribute', () => {
@@ -166,5 +175,67 @@ describe('item 9.5: calmer tables', () => {
     }
     assert.match(read(files[0]), /stage=\{inquiryRowStage\(row\)\}/);
     assert.match(read(files[1]), /<Td numeric>/);
+  });
+});
+
+describe('review pass 1 fixes', () => {
+  it('9.4: the entrance animation does not hold its end state, so the hover lift can move the card', () => {
+    const rule = css.slice(css.indexOf('.eq-panel-in {'), css.indexOf('}', css.indexOf('.eq-panel-in {')));
+    assert.match(rule, /\bbackwards\b/);
+    assert.ok(!/\b(both|forwards)\b/.test(rule), 'the animation does not fill forwards');
+    assert.match(block('.eq-lift:hover'), /box-shadow: var\(--panel-shadow-hover\)/);
+  });
+
+  it('9.3: the screens in scope use the shared panel classes, not their own radius, shadow or padding', () => {
+    const files = [
+      'src/components/inquiry-quotation/CommercialInquiryDetail.tsx',
+      'src/components/inquiry-quotation/CommercialInquiryList.tsx',
+      'src/components/customer/CustomerInquiryList.tsx',
+      'src/components/customer/CustomerInquiryDetailChrome.tsx',
+      'src/components/technical-office/TicketCard.tsx',
+      'src/components/technical-office/TechnicalOfficeDispatchQueueS2.tsx',
+      'src/components/technical-office/TechnicalOfficeDashboardS1.tsx',
+      'src/components/technical-office/TechnicalOfficeRequestDetailS3.tsx',
+      'src/components/technical-office/TechnicalManagerOverviewS5.tsx',
+      'src/components/technical-office/TechnicalOfficeMyWorkS6.tsx',
+      'src/components/technical-office/TeDesignWorkbench.tsx',
+      'src/components/technical-office/CustomerMessagesPanel.tsx',
+      'src/components/technical-office/IdenticalBomsPanel.tsx',
+      'src/components/technical-office/RequestCommentsPanel.tsx',
+    ];
+    for (const file of files) {
+      const src = read(file);
+      // A panel is a white box with a border; it must take the shared panel class, not its own literals.
+      const panels = src.match(/className="[^"]*\bbg-white\b[^"]*\bborder\b[^"]*"|className="[^"]*\bborder\b[^"]*\bbg-white\b[^"]*"/g) || [];
+      for (const cls of panels) {
+        // Buttons (hover background) are controls and dialogs (max-w-md) are modals, not panels.
+        if (/hover:bg-|max-w-md/.test(cls)) continue;
+        if (/\b(rounded-none|shadow-sm)\b/.test(cls) && /\bp-\d/.test(cls)) {
+          assert.fail(`${file}: a panel with its own radius/shadow/padding: ${cls}`);
+        }
+      }
+      assert.ok(!/eq-card p-[45]\b/.test(src), `${file}: eq-card takes the shared padding`);
+    }
+  });
+
+  it('9.1: the customer card opens with value, drums and length', () => {
+    const src = read('src/components/customer/CustomerInquiryList.tsx');
+    const card = src.slice(src.indexOf('<Card key={row.id}'));
+    const lead = card.indexOf('data-testid="inquiry-card-lead"');
+    assert.ok(lead > 0);
+    assert.ok(lead < card.indexOf('type="checkbox"'), 'the lead line comes before the number row');
+    assert.ok(lead < card.indexOf('<InquiryStatusBadge'), 'the lead line comes before the status');
+  });
+
+  it('9.5: a status cell with no inquiry stage still shows a dot in its tone', () => {
+    const html = renderToString(<StatusBadge status="PENDING_ASSIGNMENT" label="PENDING_ASSIGNMENT" dot />);
+    assert.match(html, /class="eq-status-dot" data-tone="warning"/);
+    assert.match(read('src/components/technical-office/TechnicalOfficeDispatchQueueS2.tsx'), /<StatusBadge status=\{r\.state\}[^>]*dot/);
+    assert.match(read('src/components/inquiry-quotation/CommercialInquiryDetail.tsx'), /<table className="eq-table min-w-\[900px\]">/);
+  });
+
+  it('the tab underline is brand blue, since orange is kept for Approved', () => {
+    assert.match(block('.eq-tab-indicator'), /background: var\(--color-brand-500\)/);
+    assert.ok(!read('src/components/ui/Tabs.tsx').includes('accent-500'));
   });
 });

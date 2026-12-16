@@ -26,7 +26,7 @@ export const TicketCard: React.FC<TicketCardProps> = ({
   commentCount,
   actions,
 }) => (
-  <article className="flex flex-col gap-2 rounded-none border border-slate-200 bg-white p-3 text-xs shadow-sm">
+  <article className="eq-panel eq-panel-pad flex flex-col gap-2 text-xs">
     <header className="flex items-start justify-between gap-2">
       <p className="font-mono text-[11px] font-bold text-slate-900">{requestNumber}</p>
       <ProcessBadge processCode={processCode} />

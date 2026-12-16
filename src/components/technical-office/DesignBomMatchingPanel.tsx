@@ -146,7 +146,7 @@ export function TicketMatchingPanel({
   };
 
   return (
-    <section className="eq-card p-4 flex flex-col gap-3">
+    <section className="eq-card eq-panel-pad flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="eq-h2">Uploaded cable matches &amp; single-ticket import</h3>
@@ -329,7 +329,7 @@ export function UploadedCablesCatalogPanel({
   }, [load]);
 
   return (
-    <section className="eq-card p-4 flex flex-col gap-3">
+    <section className="eq-card eq-panel-pad flex flex-col gap-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h3 className="eq-h2">Uploaded Cables / DesignBOM Pool ({total})</h3>

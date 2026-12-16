@@ -67,6 +67,8 @@ export interface StatusBadgeProps {
    * cell, a card and the dashboard chart read the same colour for the same inquiry.
    */
   stage?: InquiryStage | null;
+  /** Item 9.5: show a dot in the status tone before the pill, for status cells with no inquiry stage. */
+  dot?: boolean;
 }
 
 /** Item 9.2: the stage dot, coloured by the stage tokens in src/index.css. */
@@ -83,12 +85,21 @@ export const StageDot: React.FC<{ stage: InquiryStage | null | undefined; classN
   />
 );
 
-export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, label, className, stage }) => {
+export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, label, className, stage, dot }) => {
+  const tone = statusToTone(status);
   const pill = (
-    <Badge tone={statusToTone(status)} className={className}>
+    <Badge tone={tone} className={className}>
       {label ?? status ?? '\u2014'}
     </Badge>
   );
+  if (stage === undefined && dot) {
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        <span className="eq-status-dot" data-tone={tone} aria-hidden="true" />
+        {pill}
+      </span>
+    );
+  }
   if (stage === undefined) return pill;
   return (
     <span className="inline-flex items-center gap-1.5">

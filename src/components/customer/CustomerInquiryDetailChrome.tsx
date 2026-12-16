@@ -300,7 +300,7 @@ export function CustomerInquiryAssistanceRail({
   const navigate = useNavigate();
   return (
     <>
-      <section className="rounded-none border border-slate-200 bg-white p-4">
+      <section className="eq-panel eq-panel-pad">
         <div className="flex items-start gap-3">
           <span className="h-9 w-9 rounded-none bg-sky-50 text-sky-700 flex items-center justify-center shrink-0">
             <Headphones className="h-4 w-4" />
@@ -451,7 +451,7 @@ export function CustomerInquiryFooterKpis({
         return (
           <div
             key={card.label}
-            className={`rounded-none border border-slate-200 bg-white p-4 shadow-sm min-w-0 transition-colors ${
+            className={`eq-panel eq-panel-pad min-w-0 transition-colors ${
               card.isGrandTotal ? 'bg-brand-500 from-white border-emerald-300' : ''
             }`}
           >

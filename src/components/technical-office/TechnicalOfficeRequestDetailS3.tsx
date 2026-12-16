@@ -90,12 +90,12 @@ export const TechnicalOfficeRequestDetailS3: React.FC<{ requestId: string }> = (
   };
 
   if (loading && !request) {
-    return <div className="eq-card p-5 text-[14px]">Loading Technical Office Request...</div>;
+    return <div className="eq-card eq-panel-pad text-[14px]">Loading Technical Office Request...</div>;
   }
 
   if (!request) {
     return (
-      <div className="eq-card p-5 space-y-2">
+      <div className="eq-card eq-panel-pad space-y-2">
         <p className="text-red-700 font-semibold">{error || 'Request not found.'}</p>
       </div>
     );
@@ -108,7 +108,7 @@ export const TechnicalOfficeRequestDetailS3: React.FC<{ requestId: string }> = (
       {error && <ErrorState title="This request could not be loaded or updated" message={error} next="Reload the page to try again." />}
       {notice && <div className="border border-[#ccdcec] bg-[#f4f8fc] px-4 py-2.5 text-[13px] text-[#0050a2]">{notice}</div>}
 
-      <section className="eq-card p-5 space-y-4">
+      <section className="eq-card eq-panel-pad space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <span className="block text-[12px] tracking-[0.14em] uppercase text-[#3373b5]">
@@ -213,7 +213,7 @@ export const TechnicalOfficeRequestDetailS3: React.FC<{ requestId: string }> = (
       </section>
 
       {/* Authoritative Run History from persisted TechnicalOfficeRequestEvent */}
-      <section className="eq-card p-5 space-y-3">
+      <section className="eq-card eq-panel-pad space-y-3">
         <h2 className="eq-h2">Authoritative Run History</h2>
         <div className="divide-y divide-[#e6eef7] text-[13px]">
           {(detail?.events || []).map((ev: any) => (

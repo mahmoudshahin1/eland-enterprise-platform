@@ -56,7 +56,7 @@ export const CustomerMessagesPanel: React.FC<{ requestId: string; token: string 
   };
 
   return (
-    <div className="space-y-2 rounded-none border border-slate-200 bg-white p-2.5" aria-label="Customer messages">
+    <div className="space-y-2 eq-panel eq-panel-pad" aria-label="Customer messages">
       <p className="text-[11px] text-slate-500">Visible to the customer. Do not include internal notes, costs or engineer names.</p>
       {error && (
         <p role="alert" className="flex items-start gap-1.5 text-[11px] text-red-700">

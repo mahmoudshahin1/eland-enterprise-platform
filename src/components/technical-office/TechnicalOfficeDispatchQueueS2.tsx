@@ -10,6 +10,7 @@ import {
 import { createDelegationApi, fetchSectionHeadDashboard } from '../../services/technicalOfficeV3ApiService';
 import { UserIdentityText } from '../common/UserIdentityText';
 import { ErrorState } from '../ui/ErrorState';
+import { StatusBadge } from '../ui/Badge';
 
 export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
   const { jwtToken } = useAuth();
@@ -112,7 +113,7 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
       )}
       {notice && <div className="border border-[#ccdcec] bg-[#f4f8fc] px-4 py-2.5 text-[13px] text-[#0050a2]">{notice}</div>}
 
-      <div className="eq-card p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="eq-card eq-panel-pad flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search className="h-4 w-4 absolute left-2.5 top-2.5 text-[#3373b5]" aria-hidden />
@@ -143,7 +144,7 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
       </div>
 
       {delegateTarget && (
-        <form onSubmit={handleCreateSingleDelegation} className="eq-card p-4 space-y-3 border-2 border-[#0050a2]">
+        <form onSubmit={handleCreateSingleDelegation} className="eq-card eq-panel-pad space-y-3 border-2 border-[#0050a2]">
           <h3 className="eq-h2">Create Single-Request Delegation</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <select
@@ -205,7 +206,9 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
                   </td>
                   <td>{safeCustomerDisplayName({ name: r.customerName })}</td>
                   <td className="max-w-xs truncate">{r.description}</td>
-                  <td>{r.state}</td>
+                  <td>
+                    <StatusBadge status={r.state} label={r.state} dot />
+                  </td>
                   <td>
                     {r.holderName ? (
                       <UserIdentityText fullName={r.holderName} role="TECHNICAL_OFFICE_ENGINEER" />

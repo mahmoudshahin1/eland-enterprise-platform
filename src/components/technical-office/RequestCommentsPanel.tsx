@@ -58,7 +58,7 @@ export const RequestCommentsPanel: React.FC<{ requestId: string; token: string |
   };
 
   return (
-    <div className="space-y-2 rounded-none border border-slate-200 bg-white p-2.5" aria-label="Internal comments">
+    <div className="space-y-2 eq-panel eq-panel-pad" aria-label="Internal comments">
       <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Internal comments</p>
       {error && (
         <p role="alert" className="flex items-start gap-1.5 text-[11px] text-red-700">

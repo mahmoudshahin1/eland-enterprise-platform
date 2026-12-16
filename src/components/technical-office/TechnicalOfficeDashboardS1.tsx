@@ -81,7 +81,7 @@ export const TechnicalOfficeDashboardS1: React.FC = () => {
   };
 
   if (loading && !data) {
-    return <div className="eq-card p-5 text-[14px]">Loading Technical Office Dashboard...</div>;
+    return <div className="eq-card eq-panel-pad text-[14px]">Loading Technical Office Dashboard...</div>;
   }
 
   return (

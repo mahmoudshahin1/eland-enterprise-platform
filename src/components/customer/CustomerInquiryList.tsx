@@ -507,7 +507,7 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
           </div>
         </div>
 
-        <div className="rounded-none border border-slate-200 bg-white p-3.5 shadow-sm hidden lg:block">
+        <div className="eq-panel eq-panel-pad hidden lg:block">
           <div>{filterControls}</div>
           <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -560,7 +560,7 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
           </div>
         )}
 
-        <div className="rounded-none border border-slate-200 bg-white shadow-sm overflow-hidden">
+        <div className="eq-panel overflow-hidden">
           {loading && (
             <div className="flex flex-col items-center py-14 text-slate-500">
               <Loader2 className="h-7 w-7 animate-spin mb-2 text-brand-500" />
@@ -605,9 +605,13 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
                     // Item 9.1 / 9.2: the card leads with value, drums and length, in its stage tint.
                     const lead = inquiry ? inquiryCardLead(inquiry) : null;
                     return (
-                      <Card key={row.id} stage={lead?.stage} interactive className="h-full [&>div]:h-full">
+                      <Card key={row.id} stage={lead?.stage} interactive={false} className="h-full [&>div]:h-full">
                         <div className="h-full flex flex-col justify-between">
                         <div>
+                          {/* Item 9.1: value, drums and length are the card's first line. */}
+                          <p className="text-[17px] font-semibold text-slate-900 tabular-nums mb-2" data-testid="inquiry-card-lead">
+                            {lead?.leadLine || row.quantityLabel}
+                          </p>
                           <div className="flex items-start justify-between gap-2 pb-3 mb-3 border-b border-slate-100">
                             <div className="flex items-center gap-2 min-w-0">
                               <input
@@ -631,9 +635,6 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
                             <InquiryStatusBadge label={row.statusLabel} tone={row.statusTone} detail={row.statusDetail} />
                           </div>
                           <div className="space-y-1">
-                            <p className="text-[17px] font-semibold text-slate-900 tabular-nums" data-testid="inquiry-card-lead">
-                              {lead?.leadLine || row.quantityLabel}
-                            </p>
                             {lead?.materialLine ? (
                               <p className="font-mono text-xs text-slate-700 truncate">{lead.materialLine}</p>
                             ) : null}
@@ -805,7 +806,7 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
                   {quotationRows.map((row) => (
                     <div
                       key={row.id}
-                      className="rounded-none border border-slate-200 bg-white p-4 shadow-sm hover:border-slate-300 transition-all flex flex-col justify-between"
+                      className="eq-panel eq-panel-pad hover:border-slate-300 transition-all flex flex-col justify-between"
                     >
                       <div>
                         <div className="flex items-start justify-between gap-2 pb-3 mb-3 border-b border-slate-100">
@@ -1116,7 +1117,7 @@ function InquiryExpandPanel({
   });
 
   return (
-    <div className="m-3 rounded-none border border-slate-200 bg-white p-4 space-y-4">
+    <div className="m-3 eq-panel eq-panel-pad space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0">
           <FileText className="h-4 w-4 text-brand-600 shrink-0" />

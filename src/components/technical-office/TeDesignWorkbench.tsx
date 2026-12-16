@@ -141,7 +141,7 @@ export function TeDesignWorkbench({ requestId, onPick, onOpenRelease }: { reques
       ) : !r ? null : (
         <>
           <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] items-start">
-            <section className="eq-card p-4">
+            <section className="eq-card eq-panel-pad">
               <div className="flex justify-between items-baseline mb-2">
                 <h3 className="eq-h2">Requested parameters</h3>
                 <span className="text-[12px] text-[#3373b5]">{params.length} shown</span>
@@ -159,7 +159,7 @@ export function TeDesignWorkbench({ requestId, onPick, onOpenRelease }: { reques
                 </dl>
               )}
             </section>
-            <section className="eq-card p-4">
+            <section className="eq-card eq-panel-pad">
               <h3 className="eq-h2 mb-2">Cross-section</h3>
               {cable ? (
                 <CableCrossSection layers={layersFromConstruction(cable.attributes)} size={200} />
@@ -167,7 +167,7 @@ export function TeDesignWorkbench({ requestId, onPick, onOpenRelease }: { reques
                 <p className="eq-muted">Drawn once the cable construction is saved.</p>
               )}
             </section>
-            <section className="eq-card p-4">
+            <section className="eq-card eq-panel-pad">
               <h3 className="eq-h2 mb-2">Calculated design values</h3>
               <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-y-1.5 text-[14px]">
                 <dt>Material number</dt><dd className="m-0 font-semibold tabular-nums">{cable?.materialNumber || r.createdMaterialNumber || '—'}</dd>
@@ -197,7 +197,7 @@ export function TeDesignWorkbench({ requestId, onPick, onOpenRelease }: { reques
             onUploaded={load}
           />
 
-          <section className="eq-card p-4 flex flex-col gap-3">
+          <section className="eq-card eq-panel-pad flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="eq-h2">Bill of materials by layer</h3>
               <div className="flex flex-wrap gap-2">

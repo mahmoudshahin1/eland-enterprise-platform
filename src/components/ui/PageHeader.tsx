@@ -25,7 +25,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   className = '',
 }) => (
   <div
-    className={`eq-panel eq-panel-in px-[22px] py-[18px] flex flex-wrap items-end justify-between gap-3 mb-4 ${className}`}
+    className={`eq-panel eq-panel-in px-[22px] py-[18px] flex flex-wrap items-end justify-between gap-3 ${/\bmb-/.test(className) ? '' : 'mb-4'} ${className}`}
   >
     <div className="min-w-0">
       {breadcrumbs && breadcrumbs.length > 0 && (
