@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Calculator, CheckCircle2, Package, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -14,6 +14,18 @@ interface InquiryContainerStudyPanelProps {
   isV2Inquiry: boolean;
   refreshToken?: number;
   onOpenDeliveryInformation?: () => void;
+  /** Region the panel starts with before the saved study says otherwise (default Europe). */
+  initialRegion?: 'Europe' | 'Africa';
+  /** Calculate and Select are off (the page is read-only). Default false. */
+  readOnly?: boolean;
+  /** Told after every load, calculate or select. */
+  onWorkspace?: (workspace: InquiryContainerStudyWorkspaceDto) => void;
+  /** Told after Calculate succeeded. */
+  onCalculated?: (workspace: InquiryContainerStudyWorkspaceDto) => void;
+  /** Label of the calculate button (default "Calculate Container Options"). */
+  calculateLabel?: string;
+  /** Leave out the shipping cost block (Technical Office pages). Default false. */
+  hideShippingCost?: boolean;
 }
 
 function statusClass(status: InquiryContainerStudyWorkspaceDto['options'][number]['allocationStatus']) {
@@ -28,10 +40,23 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
   inquiryId,
   refreshToken = 0,
   onOpenDeliveryInformation,
+  initialRegion = 'Europe',
+  readOnly = false,
+  onWorkspace,
+  onCalculated,
+  calculateLabel = 'Calculate Container Options',
+  hideShippingCost = false,
 }) => {
   const { jwtToken } = useAuth();
-  const [workspace, setWorkspace] = useState<InquiryContainerStudyWorkspaceDto | null>(null);
-  const [region, setRegion] = useState<'Europe' | 'Africa'>('Europe');
+  const [workspace, setWorkspaceState] = useState<InquiryContainerStudyWorkspaceDto | null>(null);
+  const [region, setRegion] = useState<'Europe' | 'Africa'>(initialRegion);
+  // A ref, so a new callback from the host never reloads the study.
+  const onWorkspaceRef = useRef(onWorkspace);
+  onWorkspaceRef.current = onWorkspace;
+  const setWorkspace = useCallback((next: InquiryContainerStudyWorkspaceDto) => {
+    setWorkspaceState(next);
+    onWorkspaceRef.current?.(next);
+  }, []);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +74,7 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
     } finally {
       setLoading(false);
     }
-  }, [jwtToken, inquiryId, region, refreshToken]);
+  }, [jwtToken, inquiryId, region, refreshToken, setWorkspace]);
 
   useEffect(() => {
     void load();
@@ -62,6 +87,7 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
     try {
       const next = await calculateInquiryContainerStudyWorkspace(jwtToken, inquiryId, region);
       setWorkspace(next);
+      onCalculated?.(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Container calculation failed.');
     } finally {
@@ -111,11 +137,11 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
           <button
             type="button"
             onClick={() => void runCalculate()}
-            disabled={busy || loading || Boolean(workspace && !workspace.readiness.ok)}
+            disabled={readOnly || busy || loading || Boolean(workspace && !workspace.readiness.ok)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-none bg-blue-600 text-white font-bold hover:bg-blue-700 disabled:opacity-50"
           >
             {busy ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Calculator className="h-3.5 w-3.5" />}
-            Calculate Container Options
+            {calculateLabel}
           </button>
         </div>
       </div>
@@ -127,7 +153,7 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
         </div>
       )}
 
-      {workspace?.shippingCostFinancial ? (
+      {!hideShippingCost && workspace?.shippingCostFinancial ? (
         <div className="rounded-none border border-slate-200 bg-slate-50 p-3 text-slate-700">
           <p className="font-bold text-slate-800">Shipping cost</p>
           {workspace.shippingCostFinancial.resolutionCode === 'APPLIED' && workspace.shippingCostFinancial.amount != null ? (
@@ -387,7 +413,7 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
                     ) : (
                       <button
                         type="button"
-                        disabled={!option.selectable || busy}
+                        disabled={readOnly || !option.selectable || busy}
                         onClick={() => void runSelect(option.typeCode)}
                         className="px-3 py-1.5 rounded-none border border-slate-200 font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
                       >

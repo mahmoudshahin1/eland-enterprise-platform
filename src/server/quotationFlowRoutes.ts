@@ -23,12 +23,19 @@ import {
   addTechnicalOfficeLine,
   deleteTechnicalOfficeLine,
   getTechnicalOfficeQuotation,
+  listQuotationChat,
   listQuotationFiles,
+  listTechnicalActivity,
+  postQuotationChat,
   readQuotationFile,
+  readTechnicalLineFile,
   readTechnicalOffer,
   recalculateTechnicalOfficeLine,
+  recalculateTechnicalOfficeQuotation,
   removeTechnicalOffer,
   searchTechnicalCables,
+  stampTechnicalContainerStudy,
+  suggestTechnicalOfficeDrums,
   updateTechnicalOfficeLine,
   uploadTechnicalOffer,
 } from './quotationFlowTechnicalRepository';
@@ -118,6 +125,22 @@ quotationFlowRouter.delete('/quotations/:id/technical/lines/:lineId', route((req
 quotationFlowRouter.post(
   '/quotations/:id/technical/lines/:lineId/recalculate',
   route((req, actor) => recalculateTechnicalOfficeLine(req.params.id, req.params.lineId, req.body || {}, actor))
+);
+quotationFlowRouter.post(
+  '/quotations/:id/technical/lines/:lineId/suggest',
+  route((req, actor) => suggestTechnicalOfficeDrums(req.params.id, req.params.lineId, req.body || {}, actor))
+);
+quotationFlowRouter.post('/quotations/:id/technical/recalculate', route((req, actor) => recalculateTechnicalOfficeQuotation(req.params.id, actor)));
+quotationFlowRouter.post('/quotations/:id/technical/container-study/calculated', route((req, actor) => stampTechnicalContainerStudy(req.params.id, actor)));
+quotationFlowRouter.get('/quotations/:id/technical/activity', route((req, actor) => listTechnicalActivity(req.params.id, actor)));
+quotationFlowRouter.get('/quotations/:id/chat', route((req, actor) => listQuotationChat(req.params.id, actor)));
+quotationFlowRouter.post('/quotations/:id/chat', route((req, actor) => postQuotationChat(req.params.id, req.body || {}, actor)));
+quotationFlowRouter.get(
+  '/quotations/:id/technical/lines/:lineId/files/:attachmentId',
+  route(async (req, actor, res) => {
+    const row = await readTechnicalLineFile(req.params.id, req.params.lineId, req.params.attachmentId, actor);
+    sendFile(res, row as { mimeType: string; fileName: string; content: Uint8Array | null });
+  })
 );
 quotationFlowRouter.post(
   '/quotations/:id/technical/lines/:lineId/technical-offer',

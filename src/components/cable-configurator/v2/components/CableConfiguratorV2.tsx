@@ -43,6 +43,8 @@ interface CableConfiguratorV2Props {
   onCancel?: () => void;
   /** When set, replaces "Send to Technical Office" with "Add to Queue" — parent handles bulk submission. */
   onAddToQueue?: (data: { selections: SelectionStateV2; construction: string; requestAnyway: boolean }) => void;
+  /** Labels for the onAddToQueue buttons (default "Add to Queue"). */
+  queueLabels?: { add: string; anyway: string };
 }
 
 export const CableConfiguratorV2: React.FC<CableConfiguratorV2Props> = ({
@@ -57,6 +59,7 @@ export const CableConfiguratorV2: React.FC<CableConfiguratorV2Props> = ({
   customerMode = false,
   onCancel,
   onAddToQueue,
+  queueLabels,
 }) => {
   const { jwtToken, currentUser } = useAuth();
   const isCustomerActor = customerMode || currentUser?.userType === 'customer';
@@ -187,7 +190,13 @@ export const CableConfiguratorV2: React.FC<CableConfiguratorV2Props> = ({
         <ConfiguratorParameterGrid state={state} />
       </div>
 
-      <CableResultPanelV2 state={state} onSelectMatch={handleSelectMatch} onSendToTechnicalOffice={sendAction} onAddToQueue={addToQueueAction} />
+      <CableResultPanelV2
+        state={state}
+        onSelectMatch={handleSelectMatch}
+        onSendToTechnicalOffice={sendAction}
+        onAddToQueue={addToQueueAction}
+        queueLabels={queueLabels}
+      />
       {notice && <p className="text-[12px] text-error-600">{notice}</p>}
 
       {technicalOfficeInquiryId && dialog && (

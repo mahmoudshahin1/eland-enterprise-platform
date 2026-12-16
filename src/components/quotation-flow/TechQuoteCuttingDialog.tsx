@@ -5,20 +5,23 @@ import { DrumMasterSelect, useDrumMasterList } from '../common/DrumMasterSelect'
 import {
   flowErrorMessage,
   quotationFlowApi,
+  type DrumSuggestion,
   type TechnicalLine,
   type TechnicalQuotation,
 } from '../../services/quotationFlowApiService';
 import {
-  DIFFERENCE_CLASS,
-  DIFFERENCE_WORD,
+  CUTTING_TONE_CLASS,
   blankCuttingRow,
+  cuttingProgress,
   cuttingRowsProblem,
   displayValue,
   formatMetres,
-  lengthDifference,
+  lineTolerancePercent,
   manualScheduleFromRows,
   rowLengthM,
   rowsFromSchedule,
+  rowsFromSuggestion,
+  rowsMatchSuggestion,
   scheduleDrumCount,
   scheduleTotalM,
   type TechQuoteCuttingRow,
@@ -30,49 +33,83 @@ export interface TechQuoteCuttingDialogProps {
   line: TechnicalLine | null;
   canEdit: boolean;
   onClose: () => void;
-  /** The server's new technical view after Recalculate or Save. */
+  /** The server's new technical view after Save. */
   onUpdated: (next: TechnicalQuotation) => void;
 }
-
-const startingTolerance = (line: TechnicalLine): string => {
-  const v = line.drumSchedule?.cableTolerancePercent ?? line.cableTolerancePercent ?? 0;
-  return Number.isFinite(Number(v)) ? String(v) : '0';
-};
 
 const inputClass =
   'w-full border border-[#ccdcec] bg-white px-1.5 py-1 text-right text-[12px] tabular-nums focus:border-[#0050a2] focus:outline-none disabled:bg-slate-50';
 
+const BAR_CLASS = {
+  complete: 'bg-green-600',
+  left: 'bg-[#f05335]',
+  over: 'bg-[#0050a2]',
+  unset: 'bg-slate-300',
+} as const;
+
+/** The live bar: cut X of Y, Z left, with a warning when the drums are over or under the required length. */
+export const TechQuoteCuttingProgress: React.FC<{ cutM: number; requiredM: number | null | undefined }> = ({ cutM, requiredM }) => {
+  const p = cuttingProgress(cutM, requiredM);
+  return (
+    <div className="space-y-1" data-testid="techquote-cutting-progress">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 text-[12px]">
+        <span className="font-semibold text-[#002f60] tabular-nums">
+          Cut {formatMetres(p.cutM)} of {formatMetres(p.requiredM)}
+        </span>
+        <span className={`font-semibold tabular-nums ${CUTTING_TONE_CLASS[p.tone]}`}>
+          {p.tone === 'left' ? `${formatMetres(p.leftM)} left` : p.tone === 'over' ? `${formatMetres(p.overM)} over` : p.label}
+        </span>
+      </div>
+      <div className="h-2 w-full border border-[#ccdcec] bg-white" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={p.percent}>
+        <div className={`h-full ${BAR_CLASS[p.tone]}`} style={{ width: `${p.percent}%` }} />
+      </div>
+      {p.tone === 'left' && p.cutM > 0 && (
+        <p className="text-[12px] text-[#f05335]" role="status">Under the required length: {formatMetres(p.leftM)} still to cut.</p>
+      )}
+      {p.tone === 'over' && (
+        <p className="text-[12px] text-[#0050a2]" role="status">Over the required length by {formatMetres(p.overM)}.</p>
+      )}
+    </div>
+  );
+};
+
 /**
- * Cutting lengths for one cable. The engineer adds rows by hand (drum code, drums, cutting length,
- * tolerance) and sees the total and how far it is over or under the required length. Recalculate asks
- * the server to propose the drums; it never runs by itself when the dialog opens.
+ * Cutting & Drums for one cable. The engineer types the required length first, then the drum rows
+ * (drum code, drums, cutting length, tolerance) and sees live how much is cut and what is left.
+ * Suggest asks the server for a proposal (a dry run, never on open); nothing is saved until Save.
  */
 export const TechQuoteCuttingDialog: React.FC<TechQuoteCuttingDialogProps> = ({ token, inquiryId, line, canEdit, onClose, onUpdated }) => {
   const drums = useDrumMasterList(Boolean(line) && canEdit);
   const [rows, setRows] = useState<TechQuoteCuttingRow[]>([]);
-  const [tolerance, setTolerance] = useState('0');
+  const [required, setRequired] = useState('');
   const [dirty, setDirty] = useState(false);
-  const [busy, setBusy] = useState<'save' | 'recalculate' | null>(null);
+  const [busy, setBusy] = useState<'save' | 'suggest' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirmRecalc, setConfirmRecalc] = useState(false);
+  const [confirmSuggest, setConfirmSuggest] = useState(false);
+  const [suggestion, setSuggestion] = useState<DrumSuggestion | null>(null);
 
   useEffect(() => {
     if (!line) return;
     setRows(rowsFromSchedule(line.drumSchedule));
-    setTolerance(startingTolerance(line));
+    setRequired(line.requestedLengthMeters == null ? '' : String(line.requestedLengthMeters));
     setDirty(false);
     setError(null);
-    setConfirmRecalc(false);
+    setConfirmSuggest(false);
+    setSuggestion(null);
     // Only when another line opens; a refresh of the same line keeps the engineer's edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [line?.id]);
 
   const total = useMemo(() => scheduleTotalM(rows), [rows]);
   const drumCount = useMemo(() => scheduleDrumCount(rows), [rows]);
-  const diff = lengthDifference(total, line?.requestedLengthMeters);
-  const problem = cuttingRowsProblem(rows, tolerance);
 
   if (!line) return null;
+
+  const tolerance = lineTolerancePercent(line) ?? 0;
+  const requiredNumber = Number(required);
+  const requiredOk = Number.isFinite(requiredNumber) && requiredNumber > 0;
+  const problem = !requiredOk ? 'Enter the required length first.' : cuttingRowsProblem(rows, tolerance);
+  const requiredChanged = requiredOk && requiredNumber !== line.requestedLengthMeters;
 
   const edit = (key: string, patch: Partial<TechQuoteCuttingRow>) => {
     setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
@@ -87,25 +124,21 @@ export const TechQuoteCuttingDialog: React.FC<TechQuoteCuttingDialogProps> = ({ 
     setDirty(true);
   };
 
-  const recalculate = async () => {
-    setConfirmRecalc(false);
-    setBusy('recalculate');
+  const suggest = async () => {
+    setConfirmSuggest(false);
+    if (!requiredOk) {
+      setError('Enter the required length first.');
+      return;
+    }
+    setBusy('suggest');
     setError(null);
     try {
-      const tol = Number(tolerance);
-      const next = await quotationFlowApi.recalculateLine(token, inquiryId, line.id, {
-        ...(line.requestedLengthMeters ? { totalLengthM: line.requestedLengthMeters } : {}),
-        ...(Number.isFinite(tol) && tol >= 0 ? { cableTolerancePercent: tol } : {}),
-      });
-      const updated = next.lines.find((l) => l.id === line.id);
-      if (updated) {
-        setRows(rowsFromSchedule(updated.drumSchedule));
-        setTolerance(startingTolerance(updated));
-      }
-      setDirty(false);
-      onUpdated(next);
+      const proposal = await quotationFlowApi.suggestDrums(token, inquiryId, line.id, { totalLengthM: requiredNumber, cableTolerancePercent: tolerance });
+      setSuggestion(proposal);
+      setRows(rowsFromSuggestion(proposal.rows));
+      setDirty(true);
     } catch (e) {
-      setError(flowErrorMessage(e, 'Recalculate did not go through.'));
+      setError(flowErrorMessage(e, 'No drums could be suggested.'));
     } finally {
       setBusy(null);
     }
@@ -116,10 +149,15 @@ export const TechQuoteCuttingDialog: React.FC<TechQuoteCuttingDialogProps> = ({ 
     setBusy('save');
     setError(null);
     try {
-      const next = await quotationFlowApi.updateLine(token, inquiryId, line.id, {
-        drumSchedule: manualScheduleFromRows(rows, tolerance),
-        cableTolerancePercent: Number(tolerance),
-      });
+      // Unchanged suggested rows stay AUTO, so the quotation's Recalculate may update them later.
+      const source = rowsMatchSuggestion(rows, suggestion?.rows ?? null) ? 'AUTO' : 'MANUAL';
+      // Only the required length changed: the drums stay exactly as they were saved.
+      const next = await quotationFlowApi.updateLine(
+        token,
+        inquiryId,
+        line.id,
+        dirty ? { drumSchedule: manualScheduleFromRows(rows, tolerance, source), requestedLengthMeters: requiredNumber } : { requestedLengthMeters: requiredNumber }
+      );
       setDirty(false);
       onUpdated(next);
       onClose();
@@ -132,13 +170,14 @@ export const TechQuoteCuttingDialog: React.FC<TechQuoteCuttingDialogProps> = ({ 
 
   const working = busy !== null;
   const editable = canEdit && !working;
+  const canSave = dirty || requiredChanged;
 
   return (
     <Modal
       open
       onClose={working ? () => undefined : onClose}
       widthClassName="max-w-4xl"
-      title={`Cutting length · line ${line.lineNumber}`}
+      title={`Cutting & Drums · line ${line.lineNumber}`}
       footer={
         canEdit ? (
           <>
@@ -146,18 +185,18 @@ export const TechQuoteCuttingDialog: React.FC<TechQuoteCuttingDialogProps> = ({ 
             <button
               type="button"
               className="eq-btn2"
-              disabled={working}
-              onClick={() => (dirty ? setConfirmRecalc(true) : void recalculate())}
-              title="The server proposes the drums for the required length and saves them"
-              data-testid="techquote-recalculate"
+              disabled={working || !requiredOk}
+              onClick={() => (rows.length > 0 ? setConfirmSuggest(true) : void suggest())}
+              title="Propose drums for the required length. Nothing is saved until you press Save."
+              data-testid="techquote-suggest"
             >
-              {busy === 'recalculate' ? 'Recalculating…' : 'Recalculate'}
+              {busy === 'suggest' ? 'Suggesting…' : 'Suggest'}
             </button>
             <button
               type="button"
               className="eq-btn"
-              disabled={working || Boolean(problem) || !dirty}
-              title={problem ?? (dirty ? undefined : 'Nothing changed yet')}
+              disabled={working || Boolean(problem) || !canSave}
+              title={problem ?? (canSave ? undefined : 'Nothing changed yet')}
               onClick={() => void save()}
               data-testid="techquote-save-cutting"
             >
@@ -170,24 +209,40 @@ export const TechQuoteCuttingDialog: React.FC<TechQuoteCuttingDialogProps> = ({ 
       }
     >
       <div className="space-y-3 text-[13px]">
-        <div className="grid grid-cols-2 gap-x-4 gap-y-1 border border-[#ccdcec] bg-[#f2f6fb] px-3 py-2 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-2 border border-[#ccdcec] bg-[#f2f6fb] px-3 py-2 sm:grid-cols-4">
           <div className="col-span-2 sm:col-span-4">
             <span className="font-semibold text-[#002f60]">{displayValue(line.itemCode ?? line.materialNumber)}</span>{' '}
             <span className="text-slate-600">{displayValue(line.description)}</span>
           </div>
+          <label className="block">
+            <span className="block text-[11px] uppercase text-slate-500">Required length (m)</span>
+            {canEdit ? (
+              <input
+                type="number"
+                min={1}
+                className={`${inputClass} max-w-[140px] font-semibold`}
+                value={required}
+                disabled={!editable}
+                aria-label="Required length (m)"
+                data-testid="techquote-cutting-required"
+                onChange={(e) => {
+                  setRequired(e.target.value);
+                }}
+                autoFocus
+              />
+            ) : (
+              <span className="font-semibold tabular-nums">{formatMetres(line.requestedLengthMeters)}</span>
+            )}
+          </label>
           <div>
-            <div className="text-[11px] uppercase text-slate-500">Required length</div>
-            <div className="font-semibold tabular-nums">{formatMetres(line.requestedLengthMeters)}</div>
+            <div className="text-[11px] uppercase text-slate-500">Tolerance</div>
+            <div className="font-semibold tabular-nums" title="From the cable line; read-only here" data-testid="techquote-cutting-tolerance">
+              {tolerance} %
+            </div>
           </div>
           <div>
             <div className="text-[11px] uppercase text-slate-500">Total on drums</div>
             <div className="font-semibold tabular-nums" data-testid="techquote-cutting-total">{formatMetres(total)}</div>
-          </div>
-          <div>
-            <div className="text-[11px] uppercase text-slate-500">Difference</div>
-            <div className={`font-semibold tabular-nums ${DIFFERENCE_CLASS[diff.tone]}`} data-testid="techquote-cutting-diff">
-              {diff.label} {DIFFERENCE_WORD[diff.tone]}
-            </div>
           </div>
           <div>
             <div className="text-[11px] uppercase text-slate-500">Drums</div>
@@ -195,21 +250,7 @@ export const TechQuoteCuttingDialog: React.FC<TechQuoteCuttingDialogProps> = ({ 
           </div>
         </div>
 
-        <label className="flex items-center gap-2">
-          <span className="font-semibold">Cable tolerance %</span>
-          <input
-            type="number"
-            min={0}
-            step="0.1"
-            className={`${inputClass} max-w-[100px]`}
-            value={tolerance}
-            disabled={!editable}
-            onChange={(e) => {
-              setTolerance(e.target.value);
-              setDirty(true);
-            }}
-          />
-        </label>
+        <TechQuoteCuttingProgress cutM={total} requiredM={requiredOk ? requiredNumber : null} />
 
         <div className="overflow-x-auto border border-[#ccdcec]">
           <table className="eq-table w-full text-[12px]">
@@ -227,7 +268,7 @@ export const TechQuoteCuttingDialog: React.FC<TechQuoteCuttingDialogProps> = ({ 
               {rows.length === 0 && (
                 <tr>
                   <td colSpan={canEdit ? 6 : 5} className="py-4 text-center text-slate-500">
-                    {canEdit ? 'No cutting lengths yet. Add one, or press Recalculate to have the drums proposed.' : 'No cutting lengths yet.'}
+                    {canEdit ? 'No cutting lengths yet. Add one, or press Suggest.' : 'No cutting lengths yet.'}
                   </td>
                 </tr>
               )}
@@ -308,16 +349,22 @@ export const TechQuoteCuttingDialog: React.FC<TechQuoteCuttingDialogProps> = ({ 
           </button>
         )}
 
-        {canEdit && problem && rows.length > 0 && <p className="text-[12px] text-[#f05335]">{problem}</p>}
+        {suggestion && dirty && (
+          <div className="border border-[#ccdcec] bg-[#f2f6fb] px-3 py-2 text-[12px] text-[#002f60]" role="status" data-testid="techquote-suggestion-note">
+            Suggested: {suggestion.summary.expression}. Not saved until you press Save.
+            {suggestion.warnings.length > 0 && <div className="mt-1 text-slate-600">{suggestion.warnings.join(' ')}</div>}
+          </div>
+        )}
+        {canEdit && problem && (rows.length > 0 || !requiredOk) && <p className="text-[12px] text-[#f05335]">{problem}</p>}
         {canEdit && rows.length === 0 && dirty && (
           <p className="text-[12px] text-slate-600">Saving with no rows clears the drums of this cable.</p>
         )}
 
-        {confirmRecalc && (
+        {confirmSuggest && (
           <div className="flex flex-wrap items-center gap-2 border border-[#f05335] bg-orange-50 px-3 py-2 text-[12px]">
-            <span>Recalculate replaces the rows you changed with the drums the server proposes.</span>
-            <button type="button" className="eq-btn2" onClick={() => void recalculate()}>Recalculate anyway</button>
-            <button type="button" className="eq-btn2" onClick={() => setConfirmRecalc(false)}>Keep my rows</button>
+            <span>Suggest replaces the rows above with a proposal. Nothing is saved until you press Save.</span>
+            <button type="button" className="eq-btn2" onClick={() => void suggest()}>Replace rows</button>
+            <button type="button" className="eq-btn2" onClick={() => setConfirmSuggest(false)}>Keep my rows</button>
           </div>
         )}
 

@@ -1,0 +1,280 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import dotenv from 'dotenv';
+import { disconnectPrisma, getPrisma } from './db';
+import { ensureIdentitySeed } from './identityService';
+import { runQuotationFlowAction } from './quotationFlowService';
+import {
+  addTechnicalOfficeLine,
+  getTechnicalOfficeQuotation,
+  listQuotationChat,
+  listTechnicalActivity,
+  postQuotationChat,
+  recalculateTechnicalOfficeQuotation,
+  stampTechnicalContainerStudy,
+  suggestTechnicalOfficeDrums,
+  technicalContainerStudyHiddenReason,
+  technicalContainerStudyShownByDefault,
+  updateTechnicalOfficeLine,
+} from './quotationFlowTechnicalRepository';
+import type { RequestActor } from './auth';
+
+dotenv.config();
+
+const hasDb = Boolean(process.env.DATABASE_URL);
+
+describe('container study shown by default', () => {
+  it('export shows it; Local and Ex-Works hide it', () => {
+    assert.equal(technicalContainerStudyShownByDefault('EXPORT_EUROPE', 'FOB'), true);
+    assert.equal(technicalContainerStudyShownByDefault('EXPORT_AFRICA', 'CIF'), true);
+    assert.equal(technicalContainerStudyShownByDefault('EXPORT_EUROPE', 'EXW'), false);
+    assert.equal(technicalContainerStudyShownByDefault('EXPORT_EUROPE', 'Ex Works'), false);
+    assert.equal(technicalContainerStudyShownByDefault('LOCAL', 'FOB'), false);
+    assert.equal(technicalContainerStudyHiddenReason('LOCAL', 'FOB'), 'LOCAL');
+    assert.equal(technicalContainerStudyHiddenReason('EXPORT_AFRICA', 'ex-works'), 'EX_WORKS');
+    assert.equal(technicalContainerStudyHiddenReason('EXPORT_AFRICA', 'DAP'), null);
+  });
+});
+
+/**
+ * The Technical Office quotation page: Suggest is a dry run, one Recalculate for the whole quotation
+ * keeps drums set by hand, custom cables with a design file, the container study's out-of-date mark,
+ * the inquiry chat and the activity list. Nothing here carries a price.
+ */
+describe('Technical Office quotation page', { skip: !hasDb && 'DATABASE_URL not set' }, () => {
+  const stamp = `TP${Date.now().toString(36)}`;
+  const people: Record<string, RequestActor> = {};
+  const material = `TPM-${stamp}`;
+  let customerId = '';
+  let seq = 0;
+
+  async function person(key: string, role: string): Promise<RequestActor> {
+    const prisma = getPrisma()!;
+    const roleRow = await prisma.role.findUniqueOrThrow({ where: { code: role } });
+    const user = await prisma.userAccount.create({
+      data: {
+        username: `${key}-${stamp}`.toLowerCase(),
+        email: `${key}-${stamp}@test.local`.toLowerCase(),
+        fullName: `${key} ${stamp}`,
+        passwordHash: 'x',
+        userType: 'internal',
+        roles: { create: { roleId: roleRow.id } },
+      },
+    });
+    return { id: user.id, name: user.fullName, email: user.email, userType: 'internal', roles: [role] };
+  }
+
+  /** A quotation sent to the Technical Office and taken by eng1, with one Cable Master cable per entry. */
+  async function takenQuotation(options: { lines?: number; withCustomer?: boolean; region?: 'LOCAL' | 'EXPORT_EUROPE' } = {}) {
+    seq += 1;
+    const number = `INQ-${stamp}-${seq}`;
+    const row = await getPrisma()!.commercialInquiry.create({
+      data: {
+        inquiryNumber: number,
+        customerId: `C-${stamp}`,
+        customerName: `Customer ${stamp}`,
+        customerMasterId: options.withCustomer ? customerId : null,
+        inquiryGroupKey: number,
+        createdBy: people.sales.name,
+        commercialMetadata: {},
+        lines: {
+          create: Array.from({ length: options.lines ?? 2 }, (_, i) => ({
+            lineNumber: i + 1,
+            materialNumber: material,
+            cableDescription: `NYY test ${i + 1}`,
+            requestedLengthMeters: 1000,
+          })),
+        },
+      },
+      include: { lines: { orderBy: { lineNumber: 'asc' } } },
+    });
+    await runQuotationFlowAction(row.id, { action: 'send_to_technical_office', marketRegion: options.region ?? 'EXPORT_EUROPE', priority: 'NORMAL' }, people.sales);
+    return row;
+  }
+
+  before(async () => {
+    await ensureIdentitySeed();
+    const prisma = getPrisma()!;
+    people.sales = await person('sales', 'SALES_REPRESENTATIVE');
+    people.eng1 = await person('eng1', 'TECHNICAL_OFFICE_ENGINEER');
+    people.eng2 = await person('eng2', 'TECHNICAL_OFFICE_ENGINEER');
+    await prisma.cableMaster.create({
+      data: { materialNumber: material, itemCode: `TPI-${stamp}`, customerCode: `TPC-${stamp}`, description: `Page cable ${stamp}`, diameter: 20, weight: 900 },
+    });
+    customerId = (await prisma.customer.create({ data: { code: `TPCUST-${stamp}`, name: `Chat customer ${stamp}` } })).id;
+  });
+
+  after(async () => {
+    const prisma = getPrisma()!;
+    const inquiries = await prisma.commercialInquiry.findMany({ where: { inquiryNumber: { startsWith: `INQ-${stamp}` } }, select: { id: true } });
+    const ids = inquiries.map((i) => i.id);
+    await prisma.auditEvent.deleteMany({ where: { entity: 'QuotationTechnical', entityId: { in: ids } } });
+    await prisma.technicalClarificationThread.deleteMany({ where: { inquiryId: { in: ids } } });
+    await prisma.commercialInquiry.deleteMany({ where: { id: { in: ids } } });
+    await prisma.customer.deleteMany({ where: { id: customerId } }).catch(() => undefined);
+    await prisma.cableMaster.deleteMany({ where: { materialNumber: material } }).catch(() => undefined);
+    const users = await prisma.userAccount.findMany({ where: { email: { endsWith: `${stamp}@test.local`.toLowerCase() } }, select: { id: true } });
+    await prisma.userNotification.deleteMany({ where: { userAccountId: { in: users.map((u) => u.id) } } });
+    await prisma.userAccount.deleteMany({ where: { id: { in: users.map((u) => u.id) } } });
+    await disconnectPrisma();
+  });
+
+  it('Suggest returns drums for the typed length and saves nothing; it needs the quotation taken', async () => {
+    const prisma = getPrisma()!;
+    const row = await takenQuotation({ lines: 1 });
+    const line = row.lines[0];
+    await assert.rejects(suggestTechnicalOfficeDrums(row.id, line.id, { totalLengthM: 1500 }, people.eng1), /Take/i);
+    await runQuotationFlowAction(row.id, { action: 'take' }, people.eng1);
+    await assert.rejects(suggestTechnicalOfficeDrums(row.id, line.id, { totalLengthM: 1500 }, people.eng2));
+    const proposal = await suggestTechnicalOfficeDrums(row.id, line.id, { totalLengthM: 1500 }, people.eng1);
+    assert.ok(proposal.rows.length > 0);
+    const total = proposal.rows.reduce((sum, r) => sum + r.noOfDrums * r.cuttingLengthM, 0);
+    assert.equal(total, 1500);
+    const stored = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: line.id } });
+    assert.equal(stored.drumSchedule, null, 'a suggestion is not saved');
+    assert.equal(Number(stored.requestedLengthMeters), 1000, 'the typed length is not saved either');
+    await assert.rejects(suggestTechnicalOfficeDrums(row.id, line.id, { totalLengthM: 0 }, people.eng1), /required length/);
+  });
+
+  it('one Recalculate updates every cable but keeps drums set by hand and skips custom cables', async () => {
+    const row = await takenQuotation({ lines: 2 });
+    await runQuotationFlowAction(row.id, { action: 'take' }, people.eng1);
+    const [auto, manual] = row.lines;
+    await updateTechnicalOfficeLine(
+      row.id,
+      manual.id,
+      { drumSchedule: { cableTolerancePercent: 0, source: 'MANUAL', rows: [{ drumCode: 'HAND-1', noOfDrums: 2, cuttingLengthM: 500, drumTolerancePercent: 0 }] } },
+      people.eng1
+    );
+    await addTechnicalOfficeLine(row.id, { custom: true, source: 'DESIGN_FILE', description: 'Special 3x95 design', requestedLengthMeters: 400 }, people.eng1);
+    const { results, technical } = await recalculateTechnicalOfficeQuotation(row.id, people.eng1);
+    const byId = new Map(results.map((r) => [r.lineId, r]));
+    assert.equal(byId.get(auto.id)?.status, 'UPDATED', byId.get(auto.id)?.message);
+    assert.equal(byId.get(manual.id)?.status, 'KEPT');
+    assert.equal(results.find((r) => r.lineNumber === 3)?.status, 'SKIPPED');
+    const autoLine = technical.lines.find((l) => l.id === auto.id)!;
+    assert.ok(autoLine.drumSchedule, 'the auto line has drums now');
+    const manualLine = technical.lines.find((l) => l.id === manual.id)!;
+    assert.equal((manualLine.drumSchedule as { rows: Array<{ drumCode: string }> }).rows[0].drumCode, 'HAND-1');
+    // A drum's type and empty weight only, never its price.
+    assert.ok(Object.keys(technical.drums).length > 0, 'the recalculated drums are described');
+    for (const info of Object.values(technical.drums)) {
+      assert.deepEqual(Object.keys(info).sort(), ['description', 'drumType', 'emptyWeightKg', 'flangeMm', 'widthMm']);
+    }
+    const activity = await listTechnicalActivity(row.id, people.sales);
+    assert.ok(activity.items.some((i) => i.action === 'DRUMS_RECALCULATED' && /1 of 3/.test(i.message ?? '')));
+    assert.ok(activity.items.some((i) => i.action === 'DRUMS_SAVED'));
+    assert.ok(activity.items.some((i) => i.action === 'CABLE_ADDED'));
+    assert.equal(activity.items[0].versionNo, 1);
+  });
+
+  it('saving drums keeps the required length, and a saved suggestion stays open to Recalculate', async () => {
+    const row = await takenQuotation({ lines: 1 });
+    await runQuotationFlowAction(row.id, { action: 'take' }, people.eng1);
+    const line = row.lines[0];
+    const saved = await updateTechnicalOfficeLine(
+      row.id,
+      line.id,
+      {
+        requestedLengthMeters: 1100,
+        drumSchedule: { cableTolerancePercent: 0, source: 'AUTO', rows: [{ drumCode: 'SUG-1', noOfDrums: 2, cuttingLengthM: 600, drumTolerancePercent: 0 }] },
+      },
+      people.eng1
+    );
+    const after = saved.lines[0];
+    assert.equal(after.requestedLengthMeters, 1100, 'the required length is what the engineer typed, not the 1,200 m cut');
+    assert.equal((after.drumSchedule as { source?: string } | null)?.source, 'AUTO');
+    const keepOld = await updateTechnicalOfficeLine(
+      row.id,
+      line.id,
+      { drumSchedule: { cableTolerancePercent: 0, source: 'MANUAL', rows: [{ drumCode: 'SUG-1', noOfDrums: 1, cuttingLengthM: 500, drumTolerancePercent: 0 }] } },
+      people.eng1
+    );
+    assert.equal(keepOld.lines[0].requestedLengthMeters, 1100, 'without a new length the old one stays');
+    await assert.rejects(updateTechnicalOfficeLine(row.id, line.id, { requestedLengthMeters: 0 }, people.eng1), /more than zero/);
+  });
+
+  it('a custom cable is added with its design file, and needs a description', async () => {
+    const row = await takenQuotation({ lines: 1 });
+    await runQuotationFlowAction(row.id, { action: 'take' }, people.eng1);
+    await assert.rejects(
+      addTechnicalOfficeLine(row.id, { custom: true, source: 'PARAMETERS', description: '  ', requestedLengthMeters: 100 }, people.eng1),
+      /Describe the cable/
+    );
+    const next = await addTechnicalOfficeLine(
+      row.id,
+      {
+        custom: true,
+        source: 'DESIGN_FILE',
+        description: 'Custom 4x240 Al XLPE',
+        requestedLengthMeters: 750,
+        designFile: { fileName: 'design.pdf', mimeType: 'application/pdf', contentBase64: Buffer.from('%PDF-1 design').toString('base64') },
+      },
+      people.eng1
+    );
+    assert.equal(next.lines.length, 2);
+    const line = next.lines[1];
+    assert.equal(line.isCustom, true);
+    assert.equal(line.description, 'Custom 4x240 Al XLPE');
+    assert.equal(line.requestedLengthMeters, 750);
+    assert.equal(line.designFile?.fileName, 'design.pdf');
+    assert.equal(line.technicalOffer, null, 'the design file is not the technical offer');
+  });
+
+  it('the container study is marked out of date when drums or lengths change after it was calculated', async () => {
+    const row = await takenQuotation({ lines: 1 });
+    const before = await getTechnicalOfficeQuotation(row.id, people.eng1);
+    assert.equal(before.containerStudy, null);
+    assert.equal(before.containerStudyShownByDefault, true);
+    await assert.rejects(stampTechnicalContainerStudy(row.id, people.eng1), /Take/i);
+    await runQuotationFlowAction(row.id, { action: 'take' }, people.eng1);
+    const stamped = await stampTechnicalContainerStudy(row.id, people.eng1);
+    assert.equal(stamped.containerStudy?.stale, false);
+    assert.ok(stamped.containerStudy?.calculatedAt);
+    // The flow lock in the same metadata is untouched.
+    const flowStillHeld = await getTechnicalOfficeQuotation(row.id, people.eng1);
+    assert.equal(flowStillHeld.canEdit, true);
+    const changed = await updateTechnicalOfficeLine(row.id, row.lines[0].id, { requestedLengthMeters: 1200 }, people.eng1);
+    assert.equal(changed.containerStudy?.stale, true);
+    const again = await stampTechnicalContainerStudy(row.id, people.eng1);
+    assert.equal(again.containerStudy?.stale, false);
+    const description2Only = await updateTechnicalOfficeLine(row.id, row.lines[0].id, { description2: 'Red sheath' }, people.eng1);
+    assert.equal(description2Only.containerStudy?.stale, false, 'Description 2 does not change the containers');
+  });
+
+  it('a Local quotation starts with the container study hidden', async () => {
+    const row = await takenQuotation({ lines: 1, region: 'LOCAL' });
+    const view = await getTechnicalOfficeQuotation(row.id, people.eng1);
+    assert.equal(view.containerStudyShownByDefault, false);
+    assert.equal(view.containerStudyHiddenReason, 'LOCAL');
+  });
+
+  it('the inquiry chat is shared by Sales and the Technical Office and stays internal', async () => {
+    const prisma = getPrisma()!;
+    const noCustomer = await takenQuotation({ lines: 1 });
+    const off = await listQuotationChat(noCustomer.id, people.eng1);
+    assert.equal(off.available, false);
+    await assert.rejects(postQuotationChat(noCustomer.id, { content: 'Hello' }, people.eng1), /chat is off/);
+
+    const row = await takenQuotation({ lines: 1, withCustomer: true });
+    await assert.rejects(postQuotationChat(row.id, { content: '   ' }, people.eng1), /Write a message/);
+    // Read-only before Take does not stop asking a question.
+    const sent = await postQuotationChat(row.id, { content: 'Which voltage for line 1?' }, people.eng1);
+    assert.equal(sent.mine, true);
+    await postQuotationChat(row.id, { content: '0.6/1 kV' }, people.sales);
+    const seenBySales = await listQuotationChat(row.id, people.sales);
+    assert.equal(seenBySales.available, true);
+    assert.deepEqual(
+      seenBySales.messages.map((m) => [m.content, m.mine]),
+      [
+        ['Which voltage for line 1?', false],
+        ['0.6/1 kV', true],
+      ]
+    );
+    assert.equal(seenBySales.messages[0].versionNo, 1);
+    const threads = await prisma.technicalClarificationThread.findMany({ where: { inquiryId: row.id } });
+    assert.equal(threads.length, 1);
+    assert.equal(threads[0].visibility, 'INTERNAL', 'the customer-facing clarification list never shows it');
+    await assert.rejects(listQuotationChat(row.id, { id: 'c', userType: 'customer', roles: [] }), /Customers/);
+  });
+});

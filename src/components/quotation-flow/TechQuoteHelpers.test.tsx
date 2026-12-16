@@ -3,10 +3,21 @@ import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { FlowCounters, QuotationFlowDetail, TechnicalLine } from '../../services/quotationFlowApiService';
+import type { FlowCounters, QuotationFlowDetail, TechnicalDrumInfo, TechnicalLine } from '../../services/quotationFlowApiService';
+import { MemoryRouter } from 'react-router-dom';
+import { AuthProvider } from '../../context/AuthContext';
 import {
   blankCuttingRow,
+  certifiedContainerKey,
+  containerDrumInputs,
+  cuttingProgress,
   cuttingRowsProblem,
+  flowStageSteps,
+  lineDrumCount,
+  lineTolerancePercent,
+  physicalDrumRows,
+  rowsFromSuggestion,
+  rowsMatchSuggestion,
   cuttingSummary,
   currentVersionOf,
   groupDecisions,
@@ -20,6 +31,11 @@ import {
 import { TechQuoteCableGrid } from './TechQuoteCableGrid';
 import { TechQuoteDecisions } from './TechQuoteDecisions';
 import { TechQuoteContainerStudy } from './TechQuoteContainerStudy';
+import { TechQuoteDrumRows } from './TechQuoteCableGrid';
+import { TechQuoteCuttingProgress } from './TechQuoteCuttingDialog';
+import { TechQuoteAddCable } from './TechQuoteAddCable';
+import { TechQuoteStageStrip, activityRows } from './TechQuotePanels';
+import { attachmentCount } from './TechnicalOfficeQuotationPage';
 
 const line = (over: Partial<TechnicalLine> = {}): TechnicalLine => ({
   id: 'l1',
@@ -176,12 +192,15 @@ describe('TechQuote components', () => {
 
   it('shows one row per cable with the technical columns and no prices', () => {
     const html = renderToStaticMarkup(<TechQuoteCableGrid lines={[line()]} canEdit={false} {...gridProps} />);
-    for (const col of ['Item Code', 'Description 2', 'Voltage', 'Conductor Material', 'Size', 'Cores', 'Color Coding', 'Diameter', 'Weight', 'Required length', 'Cutting length', 'TDS']) {
+    for (const col of ['Item Code', 'Description 2', 'Voltage', 'Conductor Material', 'Size', 'Cores', 'Color Coding', 'Diameter', 'Weight', 'Required length', 'Tolerance', 'No. of drums', 'Cutting', 'TDS']) {
       assert.ok(html.includes(col), col);
     }
     assert.equal((html.match(/data-testid="techquote-cable-row"/g) || []).length, 1);
     assert.ok(!/price|cost|currency/i.test(html));
-    assert.ok(html.includes('+50 m'), 'over the required length');
+    assert.ok(html.includes('50 m over'), 'over the required length');
+    assert.match(html, /data-testid="techquote-drum-count"[^>]*>3</, 'two rows of 2 and 1 drums = 3 drums');
+    assert.match(html, /data-testid="techquote-tolerance"[^>]*>1 ?%/);
+    assert.ok(html.includes('Cutting &amp; Drums'), 'the button reads Cutting & Drums even read-only');
     assert.ok(html.includes('Missing'));
     assert.ok(!html.includes('Upload TDS'), 'read-only until the engineer takes it');
     assert.ok(!html.includes('<input'), 'no inline editing when read-only');
@@ -191,7 +210,7 @@ describe('TechQuote components', () => {
     const html = renderToStaticMarkup(<TechQuoteCableGrid lines={[line()]} canEdit {...gridProps} />);
     assert.ok(html.includes('aria-label="Description 2 of line 1"'));
     assert.ok(html.includes('Upload TDS'));
-    assert.ok(html.includes('Cutting length'));
+    assert.ok(html.includes('Cutting &amp; Drums'));
   });
 
   it('disables Release until every cable has its TDS and keeps Reject apart', () => {
@@ -204,12 +223,25 @@ describe('TechQuote components', () => {
     assert.ok(!html.includes('techquote-action-take'));
   });
 
-  it('hides the container study for Local until asked, shows it for export', () => {
-    const local = renderToStaticMarkup(<TechQuoteContainerStudy inquiryId="q" shownByDefault={false} regionLabel="Local" />);
+  it('hides the container study for Local and Ex-Works until asked, shows it for export', () => {
+    const props = { inquiryId: 'q', canEdit: true, lines: [line()], drums: {}, onCalculated: noop };
+    const local = renderToStaticMarkup(<TechQuoteContainerStudy {...props} shownByDefault={false} hiddenReason="LOCAL" marketRegion="LOCAL" stamp={null} />);
     assert.ok(local.includes('Show container study'));
-    assert.ok(!local.includes('techquote-open-container'));
-    const exportHtml = renderToStaticMarkup(<TechQuoteContainerStudy inquiryId="q" shownByDefault regionLabel="Export Europe" />);
-    assert.ok(exportHtml.includes('techquote-open-container'));
+    assert.ok(local.includes('Local quotation'));
+    assert.ok(!local.includes('techquote-container-panel'));
+    const exw = renderToStaticMarkup(<TechQuoteContainerStudy {...props} shownByDefault={false} hiddenReason="EX_WORKS" marketRegion="EXPORT_EUROPE" stamp={null} />);
+    assert.ok(exw.includes('Ex-Works'));
+    const exportHtml = renderToStaticMarkup(
+      <MemoryRouter>
+        <AuthProvider>
+          <TechQuoteContainerStudy {...props} shownByDefault hiddenReason={null} marketRegion="EXPORT_EUROPE" stamp={{ calculatedAt: '2026-01-01T10:00:00Z', calculatedBy: 'Eng', stale: true }} />
+        </AuthProvider>
+      </MemoryRouter>
+    );
+    assert.ok(!exportHtml.includes('Show container study'));
+    assert.ok(exportHtml.includes('Out of date - Recalculate'), 'stale marker after the drums changed');
+    assert.ok(exportHtml.includes('Recalculate containers'));
+    assert.ok(!/shipping cost/i.test(exportHtml), 'no shipping cost for the Technical Office');
   });
 
   it('never calls a commercial endpoint and never auto-optimizes on open', () => {
@@ -219,7 +251,138 @@ describe('TechQuote components', () => {
       assert.ok(!/commercialInquiryApiService|autoOptimize|\/api\/commercial/.test(src), file);
     }
     const dialog = readFileSync(`${dir}TechQuoteCuttingDialog.tsx`, 'utf8');
-    assert.equal((dialog.match(/recalculateLine\(/g) || []).length, 1, 'one Recalculate call');
-    assert.ok(!/useEffect\([^)]*recalculate/s.test(dialog.split('const recalculate')[0]), 'Recalculate is not run from an effect');
+    assert.equal((dialog.match(/recalculateLine\(/g) || []).length, 0, 'the popup never saves an optimizer result by itself');
+    assert.equal((dialog.match(/suggestDrums\(/g) || []).length, 1, 'one Suggest call');
+    for (const effect of dialog.match(/useEffect\(\(\) => \{[\s\S]*?\}, \[/g) ?? []) {
+      assert.ok(!/suggestDrums|updateLine|recalculate/i.test(effect), 'Suggest and Save never run from an effect');
+    }
+  });
+});
+
+const drumInfo: Record<string, TechnicalDrumInfo> = {
+  EWD630: { drumType: 'Wooden', description: 'Drum 630', emptyWeightKg: 40, flangeMm: 630, widthMm: 400 },
+  EWD800: { drumType: 'Wooden', description: 'Drum 800', emptyWeightKg: 70, flangeMm: 800, widthMm: 500 },
+};
+
+describe('TechQuote page helpers', () => {
+  it('lights the current stage in Sales · Technical Office · Costing · Sales', () => {
+    const states = (stage: string, toStatus: string) => flowStageSteps({ stage, toStatus }).map((s) => s.state);
+    assert.deepEqual(states('SALES', 'NOT_SENT'), ['current', 'todo', 'todo', 'todo']);
+    assert.deepEqual(states('TECHNICAL_OFFICE', 'IN_PROGRESS'), ['done', 'current', 'todo', 'todo']);
+    assert.deepEqual(states('PROCUREMENT', 'IN_PROGRESS'), ['done', 'current', 'todo', 'todo']);
+    assert.deepEqual(states('COSTING_QUESTION', 'RELEASED'), ['done', 'done', 'current', 'todo']);
+    assert.deepEqual(states('SALES', 'RELEASED'), ['done', 'done', 'done', 'current']);
+    assert.deepEqual(states('CLOSED', 'REJECTED'), ['done', 'stopped', 'todo', 'todo']);
+    const html = renderToStaticMarkup(<TechQuoteStageStrip stage="TECHNICAL_OFFICE" toStatus="IN_PROGRESS" />);
+    assert.match(html, /aria-current="step"[^>]*>.*Technical Office/s);
+  });
+
+  it('shows cut X of Y and what is left or over', () => {
+    assert.deepEqual(
+      [cuttingProgress(600, 1000).tone, cuttingProgress(600, 1000).label, cuttingProgress(600, 1000).percent],
+      ['left', '400 m left', 60]
+    );
+    assert.equal(cuttingProgress(1000, 1000).label, 'Complete');
+    assert.equal(cuttingProgress(1100, 1000).label, '100 m over');
+    assert.equal(cuttingProgress(0, 1000).tone, 'unset');
+    assert.equal(cuttingProgress(500, null).requiredM, null);
+    const html = renderToStaticMarkup(<TechQuoteCuttingProgress cutM={600} requiredM={1000} />);
+    assert.ok(html.includes('400 m left'));
+    assert.ok(html.includes('techquote-cutting-progress'));
+    const over = renderToStaticMarkup(<TechQuoteCuttingProgress cutM={1100} requiredM={1000} />);
+    assert.ok(over.includes('100 m over'));
+  });
+
+  it('lists every physical drum with its weight (empty drum + cable)', () => {
+    const l = line();
+    assert.equal(lineDrumCount(l), 3);
+    assert.equal(lineTolerancePercent(l), 1);
+    const { rows, total } = physicalDrumRows(l, drumInfo);
+    assert.equal(total, 3);
+    assert.deepEqual(
+      rows.map((r) => [r.drumNo, r.drumCode, r.lengthM]),
+      [
+        [1, 'EWD630', 400],
+        [2, 'EWD630', 400],
+        [3, 'EWD800', 250],
+      ]
+    );
+    // 40 kg drum + 210 kg/km × 0.4 km = 124 kg
+    assert.equal(rows[0].weightKg, 124);
+    assert.equal(rows[2].weightKg, 123, "70 kg drum + 52.5 kg cable, rounded");
+    const html = renderToStaticMarkup(<TechQuoteDrumRows line={l} drums={drumInfo} />);
+    assert.equal((html.match(/data-testid="techquote-drum-row"/g) || []).length, 3);
+    assert.ok(html.includes('Wooden'));
+    assert.ok(!/price|cost/i.test(html));
+  });
+
+  it('marks rows that still match the suggestion so Save keeps them automatic', () => {
+    const suggestion = {
+      lineId: 'l1',
+      totalLengthM: 1000,
+      cableTolerancePercent: 1,
+      rows: [{ drumCode: 'EWD630', noOfDrums: 2, cuttingLengthM: 500, drumTolerancePercent: 1 }],
+      summary: { drumCount: 2, totalLengthM: 1000, expression: '2 × 500 m' },
+      warnings: [],
+    };
+    const rows = rowsFromSuggestion(suggestion.rows);
+    assert.ok(rowsMatchSuggestion(rows, suggestion.rows));
+    rows[0].cuttingLengthM = '450';
+    assert.ok(!rowsMatchSuggestion(rows, suggestion.rows));
+    assert.ok(!rowsMatchSuggestion(rows, null));
+  });
+
+  it('feeds the 3D view from the drums and their sizes', () => {
+    assert.equal(certifiedContainerKey('40HC'), '40HQ');
+    assert.equal(certifiedContainerKey('20GP'), '20STD');
+    const { inputs, missingSize } = containerDrumInputs([line()], drumInfo);
+    assert.equal(missingSize, 0);
+    assert.equal(inputs.reduce((n, i) => n + i.quantity, 0), 3);
+    const missing = containerDrumInputs([line()], {});
+    assert.ok(missing.missingSize > 0);
+  });
+
+  it('offers Build via Parameters and Upload design file when nothing matches', () => {
+    const html = renderToStaticMarkup(<TechQuoteAddCable token="t" inquiryId="q" adverseConnected={false} onClose={noop} onAdded={noop} />);
+    assert.ok(html.includes('techquote-not-in-master'));
+    assert.ok(html.includes('Build via Parameters'));
+    assert.ok(html.includes('Upload design file'));
+    assert.ok(!/price|cost/i.test(html));
+  });
+
+  it('counts Sales files and the cable files together', () => {
+    const withFiles = [line({ technicalOffer: { id: 'a', fileName: 'tds.pdf' } }), line({ id: 'l2', designFile: { id: 'b', fileName: 'd.pdf' } })];
+    assert.equal(attachmentCount([{ id: 'f', fileName: 'x.pdf' }], withFiles), 3);
+    assert.equal(attachmentCount(null, []), 0);
+  });
+
+  it('merges the path steps and the technical changes, newest first', () => {
+    const rows = activityRows(
+      [
+        {
+          id: 'e1',
+          versionNo: 1,
+          action: 'take',
+          actionLabel: 'Taken',
+          department: 'TECHNICAL_OFFICE',
+          fromStage: 'TECHNICAL_OFFICE',
+          toStage: 'TECHNICAL_OFFICE',
+          toStatus: 'IN_PROGRESS',
+          actorName: 'Eng',
+          targetName: null,
+          comment: null,
+          answer: null,
+          createdAt: '2026-01-01T09:00:00.000Z',
+        },
+      ],
+      [{ id: 'a1', at: '2026-01-01T10:00:00.000Z', versionNo: 1, actorName: 'Eng', action: 'DRUMS_SAVED', message: 'Line 1 drums saved.' }]
+    );
+    assert.deepEqual(
+      rows.map((r) => [r.kind, r.what]),
+      [
+        ['technical', 'Drums saved'],
+        ['flow', 'Taken'],
+      ]
+    );
   });
 });
