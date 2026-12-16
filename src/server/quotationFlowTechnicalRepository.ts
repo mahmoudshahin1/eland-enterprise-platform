@@ -345,10 +345,19 @@ export async function updateTechnicalOfficeLine(inquiryId: string, lineId: strin
   const line = await assertLineOfInquiry(inquiryId, lineId);
   assertWritable(line.inquiry, actor);
   const { patch, description2 } = technicalLinePatch(body);
-  if (Object.keys(patch).length > 0) await updateInquiryLine(line.inquiryId, lineId, patch, actor);
-  if (description2 !== undefined) {
-    await prismaOrThrow().commercialInquiryLine.update({ where: { id: lineId }, data: { description2 } });
+  if (patch.requestedLengthMeters !== undefined && !(Number(patch.requestedLengthMeters) > 0)) {
+    throw new QuotationFlowError('The required length must be more than zero.', 'VALIDATION_FAILED');
   }
+  if (Object.keys(patch).length > 0) await updateInquiryLine(line.inquiryId, lineId, patch, actor);
+  const data: Prisma.CommercialInquiryLineUpdateInput = {};
+  if (description2 !== undefined) data.description2 = description2;
+  // Saving drums must not quietly turn the required length into the cut total: the engineer sees the
+  // difference (over or under) instead. The required length is the one given, else the one before.
+  if (patch.drumSchedule !== undefined) {
+    const required = patch.requestedLengthMeters ?? num(line.requestedLengthMeters);
+    if (required != null && required > 0) data.requestedLengthMeters = required;
+  }
+  if (Object.keys(data).length > 0) await prismaOrThrow().commercialInquiryLine.update({ where: { id: lineId }, data });
   const changes: string[] = [];
   if (patch.requestedLengthMeters !== undefined) changes.push(`required length ${fmtMetres(Number(patch.requestedLengthMeters))}`);
   if (patch.drumSchedule !== undefined) changes.push(`drums: ${scheduleWords(patch.drumSchedule)}`);

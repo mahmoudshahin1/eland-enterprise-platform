@@ -167,6 +167,32 @@ describe('Technical Office quotation page', { skip: !hasDb && 'DATABASE_URL not 
     assert.equal(activity.items[0].versionNo, 1);
   });
 
+  it('saving drums keeps the required length, and a saved suggestion stays open to Recalculate', async () => {
+    const row = await takenQuotation({ lines: 1 });
+    await runQuotationFlowAction(row.id, { action: 'take' }, people.eng1);
+    const line = row.lines[0];
+    const saved = await updateTechnicalOfficeLine(
+      row.id,
+      line.id,
+      {
+        requestedLengthMeters: 1100,
+        drumSchedule: { cableTolerancePercent: 0, source: 'AUTO', rows: [{ drumCode: 'SUG-1', noOfDrums: 2, cuttingLengthM: 600, drumTolerancePercent: 0 }] },
+      },
+      people.eng1
+    );
+    const after = saved.lines[0];
+    assert.equal(after.requestedLengthMeters, 1100, 'the required length is what the engineer typed, not the 1,200 m cut');
+    assert.equal(after.drumSchedule?.source, 'AUTO');
+    const keepOld = await updateTechnicalOfficeLine(
+      row.id,
+      line.id,
+      { drumSchedule: { cableTolerancePercent: 0, source: 'MANUAL', rows: [{ drumCode: 'SUG-1', noOfDrums: 1, cuttingLengthM: 500, drumTolerancePercent: 0 }] } },
+      people.eng1
+    );
+    assert.equal(keepOld.lines[0].requestedLengthMeters, 1100, 'without a new length the old one stays');
+    await assert.rejects(updateTechnicalOfficeLine(row.id, line.id, { requestedLengthMeters: 0 }, people.eng1), /more than zero/);
+  });
+
   it('a custom cable is added with its design file, and needs a description', async () => {
     const row = await takenQuotation({ lines: 1 });
     await runQuotationFlowAction(row.id, { action: 'take' }, people.eng1);
