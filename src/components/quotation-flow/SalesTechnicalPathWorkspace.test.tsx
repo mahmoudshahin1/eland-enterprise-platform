@@ -4,7 +4,8 @@ import { describe, it } from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { FlowCounters, SalesFlowListRow } from '../../services/quotationFlowApiService';
-import { saveIntakeExtras } from '../inquiry-quotation/RfqIntakeWorkspace';
+import { intakeSendBlocker, saveIntakeExtras, sendCreatedQuotation } from '../inquiry-quotation/RfqIntakeWorkspace';
+import type { FlowActionInput } from '../../services/quotationFlowApiService';
 import { SALES_STAGE_FILTERS, SalesPathTable, canEditRouting, lastActionLabel, salesListQuery, salesWhereNow } from './SalesTechnicalPathWorkspace';
 
 const counters: FlowCounters = {
@@ -193,10 +194,59 @@ describe('Sales Technical Office path', () => {
       { marketRegion: '', priority: 'URGENT', files: [new File(['a'], 'boq.xlsx'), new File(['b'], 'big.pdf')] }
     );
     assert.ok(notice);
-    assert.match(notice, /inquiry was created/);
+    assert.match(notice, /quotation was created/);
     assert.match(notice, /Only Sales sets the region/);
     assert.match(notice, /big\.pdf \(File too large\)/);
     assert.doesNotMatch(notice, /boq\.xlsx/);
+  });
+
+  it('New Quotation: the send buttons need a region (Technical Office) or a question (Costing)', () => {
+    assert.equal(intakeSendBlocker('draft', { marketRegion: '', question: '' }), null);
+    assert.match(intakeSendBlocker('technical_office', { marketRegion: '', question: '' }) ?? '', /region/);
+    assert.equal(intakeSendBlocker('technical_office', { marketRegion: 'LOCAL', question: '' }), null);
+    assert.match(intakeSendBlocker('costing', { marketRegion: '', question: '   ' }) ?? '', /question/);
+    assert.equal(intakeSendBlocker('costing', { marketRegion: '', question: 'Copper price?' }), null);
+  });
+
+  it('New Quotation: after creating, sends to the Technical Office or to Costing; a failed send stays a draft', async () => {
+    const calls: Array<[string, FlowActionInput]> = [];
+    const runAction = async (id: string, input: FlowActionInput) => void calls.push([id, input]);
+    assert.deepEqual(await sendCreatedQuotation({ runAction }, 'inq-1', 'draft', { marketRegion: 'LOCAL', priority: 'NORMAL', question: '' }), { sent: false });
+    assert.equal(calls.length, 0, 'Save draft sends nothing');
+
+    assert.deepEqual(await sendCreatedQuotation({ runAction }, 'inq-1', 'technical_office', { marketRegion: 'EXPORT_EUROPE', priority: 'URGENT', question: '' }), { sent: true });
+    assert.deepEqual(calls[0], ['inq-1', { action: 'send_to_technical_office', marketRegion: 'EXPORT_EUROPE', priority: 'URGENT' }]);
+
+    assert.deepEqual(await sendCreatedQuotation({ runAction }, 'inq-2', 'costing', { marketRegion: '', priority: 'NORMAL', question: '  Copper price?  ' }), { sent: true });
+    assert.deepEqual(calls[1], ['inq-2', { action: 'send_to_costing', comment: 'Copper price?' }]);
+
+    const failed = await sendCreatedQuotation(
+      {
+        runAction: async () => {
+          throw new Error('Choose the market region before sending to the Technical Office.');
+        },
+      },
+      'inq-3',
+      'technical_office',
+      { marketRegion: '', priority: 'NORMAL', question: '' }
+    );
+    assert.equal(failed.sent, false);
+    assert.match(failed.notice ?? '', /^Saved as a draft, not sent to the Technical Office: Choose the market region/);
+  });
+
+  it('New Quotation screen: named New Quotation, with Save draft, Send to Costing and Send to Technical Office', () => {
+    const intake = readFileSync('src/components/inquiry-quotation/RfqIntakeWorkspace.tsx', 'utf8');
+    assert.match(intake, />NEW QUOTATION</);
+    assert.doesNotMatch(intake, /NEW REQUEST|Create request with/);
+    assert.match(intake, /data-testid="intake-save-draft"[\s\S]{0,120}Save draft/);
+    assert.match(intake, /className="eq-btn"[\s\S]{0,200}submit\('technical_office'\)[\s\S]{0,400}Send to Technical Office/);
+    assert.match(intake, /disabled=\{!ready \|\| !canSend \|\| !marketRegion/, 'Send to Technical Office needs the region');
+    assert.match(intake, /QUESTION FOR COSTING \*/);
+    const page = readFileSync('src/components/internal/SalesQuotations.tsx', 'utf8');
+    assert.doesNotMatch(page, /RFQ Intake|>\s*New Inquiry\s*</);
+    assert.match(page, /if \(mode !== 'draft'\)[\s\S]{0,600}setTab\('technical_path'\)/, 'a sent quotation opens on the Technical Office path');
+    const sidebar = readFileSync('src/components/layout/Sidebar.tsx', 'utf8');
+    assert.match(sidebar, /key: 'new_inquiry'[^\n]*label: 'New Quotation'/);
   });
 
   it('the Sales page has the Technical Office path tab and its deep link', () => {

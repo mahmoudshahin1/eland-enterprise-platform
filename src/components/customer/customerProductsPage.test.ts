@@ -46,8 +46,8 @@ describe('Customer Cable Products page wiring', () => {
     assert.doesNotMatch(nav, /New Inquiry/);
     const sidebar = readSrc('components/layout/Sidebar.tsx');
     assert.match(sidebar, /CUSTOMER_HOME_NAV_ITEMS/);
-    // The only New Inquiry in the sidebar is the internal staff entry (Sales, salesQuotations); the customer nav has none.
-    assert.equal((sidebar.match(/New Inquiry/g) || []).length, 1);
-    assert.match(sidebar, /key: 'new_inquiry'[^\n]*label: 'New Inquiry'[^\n]*permissionKey: 'salesQuotations'/);
+    // The sidebar has no New Inquiry: the internal staff entry (Sales, salesQuotations) is New Quotation; the customer nav has none.
+    assert.equal((sidebar.match(/New Inquiry/g) || []).length, 0);
+    assert.match(sidebar, /key: 'new_inquiry'[^\n]*label: 'New Quotation'[^\n]*permissionKey: 'salesQuotations'/);
   });
 });

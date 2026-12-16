@@ -129,7 +129,7 @@ export const InternalDashboard: React.FC<InternalDashboardProps> = ({ onNavigate
             {hasPermission('salesQuotations') && (
               <button type="button" className="eq-btn2" onClick={() => navigate(INTERNAL_NEW_INQUIRY_PATH)} data-testid="dashboard-new-inquiry">
                 <FilePlus2 className="h-4 w-4" aria-hidden />
-                New Inquiry
+                New Quotation
               </button>
             )}
             <button type="button" className="eq-btn2" onClick={() => onNavigateTab('master_data')}>

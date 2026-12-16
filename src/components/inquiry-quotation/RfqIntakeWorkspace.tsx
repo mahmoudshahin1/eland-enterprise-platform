@@ -5,9 +5,11 @@ import {
   MARKET_REGIONS,
   flowErrorMessage,
   quotationFlowApi,
+  type FlowActionInput,
   type MarketRegion,
   type QuotationPriority,
 } from '../../services/quotationFlowApiService';
+import { flowActorRoles } from '../../domain/quotationFlow';
 import {
   commitIntake,
   fileToBase64,
@@ -20,7 +22,8 @@ import {
 import type { IntakeOutcome } from '../../domain/rfqIntakeAgent';
 
 /**
- * Energya Quotation — sales-led request (Workflow B) with the RFQ intake agent.
+ * Energya Quotation — New Quotation: Sales makes a quotation for a customer (Standard path) with the RFQ
+ * intake agent, then saves it as a draft or sends it to the Technical Office or to Costing.
  * Internal users only. The VIP self-service flow in the customer portal is not changed by this screen.
  */
 
@@ -42,13 +45,48 @@ interface LineChoice {
   requestDesign: boolean;
 }
 
+/** What the New Quotation buttons do after the quotation is created. */
+export type IntakeSubmitMode = 'draft' | 'technical_office' | 'costing';
+
 interface Props {
   onCancel: () => void;
   /**
-   * Called once the inquiry and its lines exist. `notice` is set when the inquiry was created but the
-   * region/priority or some attached files could not be saved on it, so the page can tell Sales.
+   * Called once the quotation and its lines exist. `mode` is the button Sales pressed and `sent` whether
+   * the send went through. `notice` is set when something did not save or the send failed, so the page
+   * can tell Sales.
    */
-  onCreated: (inquiry: CommercialInquiryDto, notice?: string) => void;
+  onCreated: (inquiry: CommercialInquiryDto, result: { mode: IntakeSubmitMode; sent: boolean; notice?: string }) => void;
+}
+
+/** Why a send button cannot run yet, or null. The server checks the same rules again. */
+export function intakeSendBlocker(mode: IntakeSubmitMode, input: { marketRegion: MarketRegion | ''; question: string }): string | null {
+  if (mode === 'technical_office' && !input.marketRegion) return 'Choose the region before sending to the Technical Office.';
+  if (mode === 'costing' && !input.question.trim()) return 'Write the question for Costing.';
+  return null;
+}
+
+/**
+ * After the quotation exists: send it on. If the send fails the quotation stays with Sales as a draft,
+ * and the sentence returned says why, so Sales can send it from the Technical Office path tab.
+ */
+export async function sendCreatedQuotation(
+  deps: { runAction: (inquiryId: string, input: FlowActionInput) => Promise<unknown> },
+  inquiryId: string,
+  mode: IntakeSubmitMode,
+  input: { marketRegion: MarketRegion | ''; priority: QuotationPriority; question: string }
+): Promise<{ sent: boolean; notice?: string }> {
+  if (mode === 'draft') return { sent: false };
+  const action: FlowActionInput =
+    mode === 'technical_office'
+      ? { action: 'send_to_technical_office', ...(input.marketRegion ? { marketRegion: input.marketRegion } : {}), priority: input.priority }
+      : { action: 'send_to_costing', comment: input.question.trim() };
+  try {
+    await deps.runAction(inquiryId, action);
+    return { sent: true };
+  } catch (e) {
+    const where = mode === 'technical_office' ? 'the Technical Office' : 'Costing';
+    return { sent: false, notice: `Saved as a draft, not sent to ${where}: ${flowErrorMessage(e, 'unknown error')}` };
+  }
 }
 
 /**
@@ -85,11 +123,12 @@ export async function saveIntakeExtras(
   if (failed.length) {
     problems.push(`${failed.length === 1 ? 'This file was' : 'These files were'} not saved on the quotation: ${failed.join('; ')}. Attach ${failed.length === 1 ? 'it' : 'them'} again in Inquiries & Quotes.`);
   }
-  return problems.length ? `The inquiry was created, but: ${problems.join(' ')}` : undefined;
+  return problems.length ? `The quotation was created, but: ${problems.join(' ')}` : undefined;
 }
 
 export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => {
-  const { jwtToken } = useAuth();
+  const { jwtToken, currentUser } = useAuth();
+  const canSend = currentUser ? flowActorRoles(currentUser).sales : false;
   const [q, setQ] = useState('');
   const [options, setOptions] = useState<IntakeCustomerOption[]>([]);
   const [customer, setCustomer] = useState<IntakeCustomerOption | null>(null);
@@ -104,7 +143,9 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
   const [pasted, setPasted] = useState('');
   const [preview, setPreview] = useState<IntakePreviewDto | null>(null);
   const [choices, setChoices] = useState<Record<number, LineChoice>>({});
-  const [busy, setBusy] = useState<'none' | 'reading' | 'creating'>('none');
+  const [busy, setBusy] = useState<'none' | 'reading' | IntakeSubmitMode>('none');
+  const [askCosting, setAskCosting] = useState(false);
+  const [question, setQuestion] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -164,13 +205,19 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
     { ok: chosen.length > 0 && chosenMissingQty.length === 0, text: 'Every chosen line has a confirmed quantity' },
   ];
   const ready = checks.every((c) => c.ok);
+  const stillNeeded = ready ? undefined : `Still needed: ${checks.filter((c) => !c.ok).map((c) => c.text).join('; ')}`;
   // Item 15: an inquiry created here by sales always runs the Standard path, whatever the customer.
   const isVip = customer?.defaultInquiryProcessCode === 'VIP_FAST_TRACK';
 
-  const createRequest = async () => {
+  const submit = async (mode: IntakeSubmitMode) => {
     if (!customer || !ready || !jwtToken) return;
+    const blocked = intakeSendBlocker(mode, { marketRegion, question });
+    if (blocked) {
+      setError(blocked);
+      return;
+    }
     setError(null);
-    setBusy('creating');
+    setBusy(mode);
     try {
       const inquiry = await createCommercialInquiry(jwtToken, {
         customerMasterId: customer.id,
@@ -199,7 +246,7 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
         })
       );
       const token = jwtToken;
-      const notice = await saveIntakeExtras(
+      const extrasNotice = await saveIntakeExtras(
         {
           setRouting: (inquiryId, input) => quotationFlowApi.setRouting(token, inquiryId, input),
           upload: (inquiryId, file) => uploadInquiryAttachment(token, inquiryId, file),
@@ -207,9 +254,16 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
         inquiry.id,
         { marketRegion, priority, files }
       );
-      onCreated(inquiry, notice);
+      const sent = await sendCreatedQuotation(
+        { runAction: (inquiryId, input) => quotationFlowApi.runAction(token, inquiryId, input) },
+        inquiry.id,
+        mode,
+        { marketRegion, priority, question }
+      );
+      const notice = [extrasNotice, sent.notice].filter(Boolean).join(' ') || undefined;
+      onCreated(inquiry, { mode, sent: sent.sent, notice });
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'The request could not be created.');
+      setError(e instanceof Error ? e.message : 'The quotation could not be created.');
     } finally {
       setBusy('none');
     }
@@ -236,22 +290,72 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
           ← Back to quotes
         </button>
         <div className="flex-1" />
+        <span className="text-xs text-[#3373b5]">{chosen.length} line{chosen.length === 1 ? '' : 's'} chosen</span>
         <button
           type="button"
+          className="eq-btn2"
           disabled={!ready || busy !== 'none'}
-          onClick={() => void createRequest()}
-          title={ready ? undefined : `Still needed: ${checks.filter((c) => !c.ok).map((c) => c.text).join('; ')}`}
-          className="rounded-none px-5 py-2.5 text-sm font-semibold text-white disabled:bg-[#99b9da] disabled:text-black"
-          style={{ background: ready ? BLUE : undefined }}
+          onClick={() => void submit('draft')}
+          title={stillNeeded}
+          data-testid="intake-save-draft"
         >
-          {busy === 'creating' ? 'Creating…' : `Create request with ${chosen.length} line${chosen.length === 1 ? '' : 's'}`}
+          {busy === 'draft' ? 'Saving…' : 'Save draft'}
+        </button>
+        <button
+          type="button"
+          className="eq-btn2"
+          disabled={!ready || !canSend || busy !== 'none'}
+          onClick={() => {
+            setError(null);
+            setAskCosting((v) => !v);
+          }}
+          title={!canSend ? 'Only Sales sends quotations.' : stillNeeded}
+          aria-expanded={askCosting}
+          data-testid="intake-send-costing"
+        >
+          Send to Costing
+        </button>
+        <button
+          type="button"
+          className="eq-btn"
+          disabled={!ready || !canSend || !marketRegion || busy !== 'none'}
+          onClick={() => void submit('technical_office')}
+          title={!canSend ? 'Only Sales sends quotations.' : stillNeeded ?? (!marketRegion ? 'Choose the region first.' : undefined)}
+          data-testid="intake-send-technical-office"
+        >
+          {busy === 'technical_office' ? 'Sending…' : 'Send to Technical Office'}
         </button>
       </div>
 
+      {askCosting && (
+        <section className="flex flex-col gap-2 border border-[#ccdcec] bg-[#f4f8fc] p-4" data-testid="intake-costing-question">
+          <label className={labelCls}>
+            QUESTION FOR COSTING *
+            <textarea
+              rows={3}
+              className={fieldCls}
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              placeholder="What do you need Costing to answer?"
+            />
+          </label>
+          <p className="m-0 text-xs">Costing answers you. The quotation still goes to the Technical Office before pricing.</p>
+          <div className="flex gap-2">
+            <button type="button" className="eq-btn" disabled={!ready || !question.trim() || busy !== 'none'} onClick={() => void submit('costing')}>
+              {busy === 'costing' ? 'Sending…' : 'Create and send to Costing'}
+            </button>
+            <button type="button" className="eq-btn2" disabled={busy !== 'none'} onClick={() => setAskCosting(false)}>
+              Cancel
+            </button>
+          </div>
+        </section>
+      )}
+
       <div>
-        <h1 className="m-0 text-3xl font-normal tracking-wide" style={{ color: BLUE }}>NEW REQUEST</h1>
+        <h1 className="m-0 text-3xl font-normal tracking-wide" style={{ color: BLUE }}>NEW QUOTATION</h1>
         <p className="mt-1 text-sm">
           Record what the customer asked for. The Conductor agent reads the BOQ and proposes every line; nothing is added until you confirm it.
+          Save it as a draft, or send it to the Technical Office (region needed) or to Costing with a question.
         </p>
       </div>
 
@@ -287,7 +391,7 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
         <label className={labelCls}>NEEDED BY *<input type="date" className={fieldCls} value={neededBy} onChange={(e) => setNeededBy(e.target.value)} /></label>
         <label className={labelCls}>PROJECT<input className={fieldCls} value={project} onChange={(e) => setProject(e.target.value)} /></label>
         <label className={labelCls}>
-          REGION (needed before sending to the Technical Office)
+          REGION (needed to send to the Technical Office)
           <select aria-label="Region" className={fieldCls} value={marketRegion} onChange={(e) => setMarketRegion(e.target.value as MarketRegion | '')}>
             <option value="">Choose later…</option>
             {MARKET_REGIONS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
@@ -422,7 +526,7 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
 
         <aside className="flex flex-col gap-3.5" style={{ flex: '1 1 280px' }}>
           <section className="border border-[#ccdcec] p-4 flex flex-col gap-2.5">
-            <h2 className="m-0 text-sm tracking-widest" style={{ color: BLUE }}>READY TO CREATE</h2>
+            <h2 className="m-0 text-sm tracking-widest" style={{ color: BLUE }}>READY TO SAVE</h2>
             {checks.map((c) => (
               <div key={c.text} className="flex gap-2 text-sm items-start">
                 <span aria-hidden="true" className="w-[18px] h-[18px] flex-none text-white text-xs flex items-center justify-center" style={{ background: c.ok ? BLUE : ENERGY }}>{c.ok ? '✓' : '!'}</span>
