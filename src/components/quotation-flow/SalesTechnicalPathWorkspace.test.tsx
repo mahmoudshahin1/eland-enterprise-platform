@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { FlowCounters, FlowListRow } from '../../services/quotationFlowApiService';
+import type { FlowCounters, SalesFlowListRow } from '../../services/quotationFlowApiService';
 import { saveIntakeExtras } from '../inquiry-quotation/RfqIntakeWorkspace';
-import { SALES_STAGE_FILTERS, SalesPathTable, canEditRouting, salesListQuery } from './SalesTechnicalPathWorkspace';
+import { SALES_STAGE_FILTERS, SalesPathTable, canEditRouting, lastActionLabel, salesListQuery, salesWhereNow } from './SalesTechnicalPathWorkspace';
 
 const counters: FlowCounters = {
   totalWorkingDays: 4.5,
@@ -16,7 +16,7 @@ const counters: FlowCounters = {
   holdWorkingDays: 0,
 };
 
-const row = (patch: Partial<FlowListRow>): FlowListRow => ({
+const row = (patch: Partial<SalesFlowListRow>): SalesFlowListRow => ({
   inquiryId: 'inq-1',
   inquiryNumber: 'INQ-0001',
   versionNo: 2,
@@ -42,6 +42,12 @@ const row = (patch: Partial<FlowListRow>): FlowListRow => ({
   lastActionAt: '2026-12-15T09:00:00.000Z',
   releasedAt: null,
   counters,
+  versionCreatedAt: '2026-12-14T09:00:00.000Z',
+  departmentNow: { department: 'TECHNICAL_OFFICE', label: 'Technical Office', workingDays: 1.5 },
+  versions: [
+    { id: 'inq-1', inquiryNumber: 'INQ-0001', versionNo: 2, isCurrent: true, createdAt: '2026-12-14T09:00:00.000Z', stage: 'TECHNICAL_OFFICE', toStatus: 'IN_PROGRESS', whereNow: 'Technical Office · Eng. A' },
+    { id: 'inq-0', inquiryNumber: 'INQ-0001-old', versionNo: 1, isCurrent: false, createdAt: '2026-12-10T09:00:00.000Z', stage: 'CLOSED', toStatus: 'RETURNED_TO_SALES', whereNow: 'Replaced by a newer version' },
+  ],
   ...patch,
 });
 
@@ -92,6 +98,65 @@ describe('Sales Technical Office path', () => {
     assert.match(html, /Urgent/);
     assert.match(html, /Not set/);
     assert.match(html, /aria-selected="true"/);
+  });
+
+  it('shows the department it is in now, and a version never sent says so', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(SalesPathTable, {
+        rows: [
+          row({}),
+          row({
+            inquiryId: 'inq-3',
+            inquiryNumber: 'INQ-0003',
+            versionNo: 1,
+            isUpdate: false,
+            stage: 'SALES',
+            toStatus: 'NOT_SENT',
+            whereNow: 'With Sales',
+            lastAction: null,
+            lastActionAt: null,
+            departmentNow: { department: 'SALES', label: 'Sales', workingDays: 0.5 },
+            versions: [],
+          }),
+        ],
+        selectedId: null,
+        onSelect: () => undefined,
+      })
+    );
+    assert.match(html, /Department now/);
+    assert.match(html, /Technical Office<\/span> <span[^>]*>1.5 d/);
+    assert.match(html, /With Sales · Not sent/);
+    assert.match(html, /Sales<\/span> <span[^>]*>0.5 d/);
+    assert.match(html, /Created/, 'a row with no step yet shows when it was created');
+    assert.equal(salesWhereNow({ stage: 'SALES', toStatus: 'RETURNED_TO_SALES', whereNow: 'Returned to Sales' }), 'Returned to Sales');
+    assert.equal(lastActionLabel('send_to_technical_office'), 'Sent to the Technical Office');
+    assert.equal(lastActionLabel('new_version'), 'New version');
+    assert.equal(lastActionLabel(null), null);
+  });
+
+  it('the arrow opens the earlier versions under the row, newest first', () => {
+    const three = row({
+      versionNo: 3,
+      versions: [
+        { id: 'inq-1', inquiryNumber: 'INQ-0001-V3', versionNo: 3, isCurrent: true, createdAt: '2026-12-15T09:00:00.000Z', stage: 'SALES', toStatus: 'NOT_SENT', whereNow: 'With Sales' },
+        { id: 'inq-b', inquiryNumber: 'INQ-0001-V2', versionNo: 2, isCurrent: false, createdAt: '2026-12-14T09:00:00.000Z', stage: 'CLOSED', toStatus: 'RETURNED_TO_SALES', whereNow: 'Replaced by a newer version' },
+        { id: 'inq-a', inquiryNumber: 'INQ-0001', versionNo: 1, isCurrent: false, createdAt: '2026-12-10T09:00:00.000Z', stage: 'CLOSED', toStatus: 'RETURNED_TO_SALES', whereNow: 'Replaced by a newer version' },
+      ],
+    });
+    const closed = renderToStaticMarkup(React.createElement(SalesPathTable, { rows: [three], selectedId: null, onSelect: () => undefined }));
+    assert.match(closed, /aria-expanded="false"/);
+    assert.match(closed, /Show versions of INQ-0001/);
+    assert.doesNotMatch(closed, /sales-path-version-row/);
+    const open = renderToStaticMarkup(
+      React.createElement(SalesPathTable, { rows: [three], selectedId: 'inq-b', onSelect: () => undefined, defaultExpanded: ['inq-1'] })
+    );
+    assert.match(open, /aria-expanded="true"/);
+    assert.equal((open.match(/data-testid="sales-path-version-row"/g) || []).length, 2, 'the current version is the row itself');
+    assert.ok(open.indexOf('>V2<') < open.indexOf('>V1<'), 'newest first');
+    assert.match(open, /Replaced by a newer version/);
+    // A quotation with one version has no arrow.
+    const single = renderToStaticMarkup(React.createElement(SalesPathTable, { rows: [row({ versions: [] })], selectedId: null, onSelect: () => undefined }));
+    assert.doesNotMatch(single, /aria-expanded/);
   });
 
   it('after creating, saves region/priority and keeps every attached file, and reports what failed', async () => {
