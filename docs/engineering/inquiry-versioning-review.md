@@ -1319,3 +1319,142 @@ No change in this commit.
 - P6-3: **APPROVED**.
 - P6-4: **APPROVED**.
 - N-P6-13 to N-P6-18 are non-blocking.
+
+## Final whole-branch review
+
+Date: 2026-12-16. Branch `feature/inquiry-versioning` at `a02f1db`, reviewed as a whole against `feat/enterprise-admin` (`git diff feat/enterprise-admin..HEAD`, 138 files, 26 commits), against items 1 to 16 of the plan, decisions A to E, and the product owner's Phase 6 items P6-1 to P6-4. The earlier phase passes above and `inquiry-versioning-followups.md` were read and used; every verdict below is my own.
+
+**Checks run**
+- `npx tsx --test` on the 19 non-DB test files the branch adds or changes (phase6DrumToleranceAndRowOpen, customer presentation and list memory, inquiryCardLead, inquiryHeaderNav, inquiryVersionPresentation, inquiryVersionValue, inquiryWorkspaceTabs, QueueViewToggle, screenRules, technicalOfficeWork, designLayer, customerListKpi, inquiryStage, inquiryVersioning, salesPath, marketMetalPriceDefaults): 150 pass, 0 fail, 6 cancelled. The 6 cancelled are all in `marketMetalPriceDefaults.test.ts`, which needs a database; this is environmental.
+- `bash /tmp/tscheck.sh`: total 40, no per-file change against the baseline.
+- DB tests were not run (a full `npm test` was running on the scratch database). No database was connected to.
+- Read: the migration, the version guard and copy path, the versions endpoint, the tolerance path end to end (cell, PATCH route, `updateInquiryLine`, modal, `confirmInquiryDrumSchedule`), the Phase 6 row-click changes, and the base branch's group-key and confirm code for comparison.
+- The worktree was clean before this section was added.
+
+### Verdicts
+
+| Item | Verdict |
+|---|---|
+| 1. One inquiry, versions as children (409 guard) | FIX REQUIRED |
+| 2. Registers open on the table | APPROVED |
+| 3. The number opens the inquiry; Back restores filters and page | APPROVED |
+| 4. The open inquiry says which version you are in | APPROVED |
+| 5. One row per inquiry, earlier versions nested | APPROVED (see item 7 for the endpoint it reads) |
+| 6. The quotation carries the inquiry version number | APPROVED |
+| 7. Version control and Activity in the header; versions for every role | FIX REQUIRED |
+| 8. Edit in place or copy to a new version | APPROVED |
+| 9. Shared design layer (9.1 to 9.5) | APPROVED |
+| 10. Screen design rules | FIX REQUIRED |
+| 11. Every list-or-card screen opens on the list | APPROVED |
+| 12. Technical Office manager: every inquiry at a glance | APPROVED |
+| 13. Technical Office engineer: opens on My work | APPROVED |
+| 14. Sales: one path | APPROVED |
+| 15. Standard path is "sales creates it" | APPROVED |
+| 16. Technical Office request pages | APPROVED |
+| P6-1. Cable Type and Application columns removed | APPROVED |
+| P6-2. Line tolerance is every drum line's fixed tolerance | STOP |
+| P6-3. Rows open on click | APPROVED |
+| P6-4. One row per inquiry in the lists | APPROVED |
+
+### Item 1: FIX REQUIRED (legacy shared group keys merge unrelated inquiries)
+
+This is Phase 1's O2. It was recorded as "list under OPEN DECISIONS", but it is neither fixed nor listed in the follow-ups, and on production data it changes other inquiries.
+
+- On the base branch, every inquiry created with a customer reference got `inquiryGroupKey = customerReference` (base `createInquiry`: `groupKey = input.customerReference || inquiryNumber`; base `v2InquiryConfigurationRepository.ts:430` the same). This branch keys new inquiries by their number (`commercialRepository.ts:311-312`), but existing rows keep the shared key. Customer reference is free text typed by sales (RFQ Intake) and by customers (V2 create form), so separate inquiries, even of different customers, can share a key.
+- The migration's backfill extends this to rows with an empty key: `migration.sql:7-9` uses `COALESCE(NULLIF(TRIM("customerReference"), ''), "inquiryNumber")`.
+- `copyInquiryToNewVersion` treats the whole key as one inquiry:
+  - `inquiryPortalLifecycleRepository.ts:376-377` (`familyGroupKey`) and `:405-417` load every row of the key as the family;
+  - `:473` sets `isCurrent = false` on every current row of that family. Copying inquiry A to a new version therefore takes an unrelated inquiry B, which only shares A's legacy key, out of every register (they read `isCurrent = true`) and makes it read-only as "an earlier version". The base code un-currented only the source row. Phase 1's probe confirmed this.
+  - If B is a Draft, copying A is refused with a false 409, and A's new version number continues from B's.
+- **Fix:**
+  - Add a migration step that re-keys each version chain to its root: walk `supersedesInquiryId` with a recursive CTE, take the row with no predecessor as the root, and set every row of the chain to the root's `inquiryNumber`. Backfill empty keys with `inquiryNumber` only, not `customerReference`. Then the index check in step 2 no longer trips on unrelated inquiries.
+  - Drop the `customerReference` fallback from `familyGroupKey` (`inquiryPortalLifecycleRepository.ts:377`) and `listInquiryVersions` (`commercialRepository.ts:1287`).
+  - Add a DB test: two inquiries with one legacy shared key; copy one; the other stays current and unchanged.
+  - Before deploy, run the duplicate check on production (`SELECT "inquiryGroupKey", COUNT(*) FROM "CommercialInquiry" WHERE "isCurrent" GROUP BY 1 HAVING COUNT(*) > 1`) and record the result.
+- The rest of item 1 holds. There is no new table. The guard locks the family `FOR UPDATE` inside a transaction, maps P2002 to 409, and the DB test leaves exactly one Draft after concurrent requests.
+
+### Item 7: FIX REQUIRED (the versions list can show another customer's inquiry)
+
+- `listInquiryVersions` (`commercialRepository.ts:1276-1293`) checks ownership only on the requested inquiry. It then returns every row with the same group key. `GET /api/inquiries/:id/versions` (`commercialRoutes.ts:330-345`) passes them through `projectInquiryListForActor`, which strips costs but filters no rows.
+- Decision B opened this list to customers: the header Version control, the Versions panel and the register's expander (`InquiryVersionRows`) all call it. With the legacy shared keys from item 1, a customer receives another customer's inquiry rows: number, customer name, reference, lines and offer value. The record is in the response even where the screen shows only some of it.
+- **Fix:** keep only rows the actor may see (the same `customerMasterId`/`customerId` as the requested inquiry, or `assertCanAccessInquiryOwnership` per row, skipping failures), and drop the `customerReference` fallback. Add a test with two customers sharing a legacy key. The item 1 re-keying closes most of this on its own, but the endpoint should not depend on clean data.
+- The rest of item 7 holds. Version, Activity, Documents, Container study and the offer open from the header. Older versions open read-only, and Copy to new version is refused with 409 while a Draft exists.
+
+### Item 10: FIX REQUIRED (the customer half was deferred and not done)
+
+- Phase 3 approved item 10 on the understanding that the customer pages in scope would follow in a "Customer screen rules" batch "after Phase 6 and before the final report" (`inquiry-versioning-followups.md:9-16`). That batch is not on the branch.
+- What I found:
+  - `CustomerInquiryList.tsx` is 1266 lines. It still uses `CustomerPageHero` (2 places) and has no `ActionBar`.
+  - `CustomerInquiryDetailChrome.tsx` is 481 lines, and `V2CustomerInquiryViews.tsx` is 520. Neither has an `ActionBar` with one primary action.
+  - `CustomerDashboard.tsx`, `V2CustomerDashboardPage.tsx`, `V2CustomerInquiryListPage.tsx`, `V2CustomerInquiryDetailPage.tsx` and `CustomerQuotationView.tsx` use no shared `PageHeader` or `ActionBar`.
+  - The version wording listed at `followups.md:19` is still built outside the shared label: the staff Offer column, the copy dialog sentence and "Superseded by V{n}".
+  - S5 and the S2 loading row are still open (`followups.md:17`).
+- Done-when asks that every page in scope follows the 10.1 skeleton with one primary action in the ActionBar, with no page-local header, banner or empty state, and that touched components over about 300 lines are split. **Fix:** do the recorded batch, or have the product owner accept the deferral in writing.
+
+### P6-2: STOP (needs Mahmoud's decision before release)
+
+The mechanism is correct for new data:
+- The confirm never writes the line tolerance.
+- A set line tolerance is applied to the drum rows on every confirm route (`commercialRepository.ts:1468-1500`).
+- The inputs are read-only.
+- Read-only versions are never rewritten (`DrumSelectionWorkflowPanel.tsx:247`; `CommercialInquiryDetail.tsx:4223`, which matches the server's `portalInquiryEditable` and version guard).
+- The Phase 5 sales drawer does not edit drum plans.
+
+The problem is existing data:
+- On the base branch every drum-plan confirm wrote the panel's hard-coded `cableTol = 0` onto the line (base `DrumSelectionWorkflowPanel.tsx:352`, base `commercialRepository.ts:1627-1628`). Auto-optimize wrote the stored value or 1. So almost every line with a confirmed plan in production holds a line tolerance nobody set, and under Phase 6 it counts as set (`lineToleranceLocksDrumTolerance`).
+- After deploy, on any editable version, merely opening the Cutting Length and Drum Selection modal on such a line silently rewrites its drum tolerances to that value and confirms the plan again (`DrumSelectionWorkflowPanel.tsx:246-251` plus auto-confirm). Drum tolerances that a user entered by hand (for example +2/−1) are lost. The reconfirm is recorded against whoever opened the modal. Costing goes STALE. For a VIP version whose offer is issued and waiting for approval (status DRAFT, NOT_SUBMITTED), the calculated line fingerprint changes too, because it includes the drum tolerances (`inquiryPortalLifecycle.ts:69-83`).
+- `a02f1db` lets a user clear the line tolerance, but only by hand and only before opening the modal. After the rewrite the old drum values cannot be recovered.
+- The offer's Tolerance clause (N-P6-13) changes for every line without a tolerance, from "+/- 0%" to the template's "+/- 5% per drum". This is customer-facing and part of the same decision.
+
+The decision needed (pick one, or another):
+1. **A one-off data fix before release.** Clear `cableTolerancePercent` on lines that were never given a tolerance in the table. The Cables & Requirements cell has always written `configurationPayload.cableToleranceNegativePercent` (base `CommercialInquiryDetail.tsx:2008`), while the confirm never did. So "`cableTolerancePercent` set and no `cableToleranceNegativePercent` key" identifies the invented values well. Dry-run it on a copy of production first.
+2. **No silent rewrite on open.** Keep the lock, but when stored drum rows differ from the line tolerance, show the difference and an explicit "Apply line tolerance to all drum lines" action instead of rewriting and confirming on open.
+3. **Accept the current behaviour** with the manual clear.
+
+I recommend 1, together with 2 for anything the fix does not catch. Also decide the offer clause: keep 5%, print nothing, or require a tolerance before issue.
+
+### Commit a02f1db (line tolerance can be cleared)
+
+- **Correct.**
+  - Both boxes empty with a saved tolerance gives `onCommit(null, null)` (`LineToleranceCell.tsx:22-38`, `:57-61`).
+  - The caller PATCHes `cableTolerancePercent: null` and `configurationPayload.cableToleranceNegativePercent: null` (`CommercialInquiryDetail.tsx:1999-2009`).
+  - The route and `updateInquiryLine` write the null (`commercialRepository.ts:1376-1379`; the column is `Decimal?`).
+  - `resolveLineTolerance` then gives null/null, so the drum lines unlock after `load()`.
+  - The write goes through `resolveMutableInquiryForEdit`, so locked versions refuse it, and costing goes STALE on a Draft, as for any tolerance change.
+  - Invalid text is not treated as a clear.
+  - The `UpdateInquiryLineInput` type change is safe.
+- **Not blocking (N-F-1, N-F-2):** see the notes.
+
+### Cross-phase checks
+
+- **Phase 6 lock against Phase 1 read-only.** Consistent. Approved, earlier and cancelled versions are not rewritten: the modal is read-only, and the server early-returns on unchanged rows and otherwise refuses with the version guard. A Copy to new version copies the line tolerance and the `−` value (`inquiryPortalLifecycleRepository.ts:82`, configuration payload), so the new Draft keeps the lock.
+- **Phase 6 against Phase 5.** The Sales Requests drawer only views the drum schedule. VIP Calculate and Auto-optimize go through the confirm, so the line tolerance applies. Sales-created (Standard) inquiries behave the same.
+- **Phase 6 rows against Phase 2/3.**
+  - Row clicks call the same `openInquiry`/`onOpen` as the number, so Back still restores filters (item 3).
+  - The expander and menus are controls.
+  - `Tr` keeps the shared table styling.
+- **Item 11.** No list or card choice is stored. `customerListMemory` is in memory only.
+
+### Non-blocking notes
+
+- **N-F-1. Clearing an asymmetric tolerance takes a detour and writes an intermediate value.** Each box commits on its own blur (`LineToleranceCell.tsx:79`). With +2/−1 saved, emptying `+` and tabbing to `−` saves ±1 (`:34-35`, "a missing side takes the other one"). The effect at `:47-51` then refills the emptied box, and costing goes STALE. The user has to empty both boxes again. Commit only when focus leaves the cell (check `relatedTarget` against the cell's container).
+- **N-F-2. No test drives the clear end to end.** The new test covers only the pure function. Add a route/DB test: PATCH nulls, both stored values are cleared, and the following confirm keeps the sent drum tolerances.
+- **N-F-3. After a clear, the Cutting & Drums range preview reads the missing tolerance as 1%** (`CommercialInquiryDetail.tsx:3844`), while the drum rows show their own values and the table shows "—".
+- **N-F-4. A line tolerance set after the plan is confirmed reaches the stored drum rows only on the next modal open or confirm.** If the version is submitted or approved first, its frozen drum schedule (drum schedule PDF row tolerances) disagrees with the line tolerance and the offer clause. Apply the line tolerance to the stored schedule in `updateInquiryLine` when the tolerance changes (also closes N-P6-15).
+- **N-F-5. Migration.**
+  - The `RAISE WARNING` branch records the migration as applied with no database guard, and the warning is easy to miss in a deploy log. Run the duplicate check in item 1 first.
+  - The partial index is not in `schema.prisma`, so a later `prisma migrate dev` may generate a `DROP INDEX` for it, as for the existing `financial_offer_snapshot_one_current_per_inquiry`. Check generated migrations for it.
+  - `CREATE UNIQUE INDEX` is not `CONCURRENTLY`. It blocks writes to `CommercialInquiry` while it builds, which is acceptable at this table size.
+  - The backfill `UPDATE` and the index are additive. Nothing is dropped.
+- **N-F-6. Technical Office lists group requests by inquiry row id** (`technicalOfficeWorkPresentation.ts:169`). Requests on V1 and V2 of one inquiry are two rows with different numbers, because staff copies allocate a new number. If P6-4 ("one row per inquiry in the lists") was meant for S1/S6 too, group by `inquiryGroupKey`. This is recorded as a Phase 4 open decision.
+- **N-F-7.** Still open from Phase 6: N-P6-3 (`autoConfirmAttemptKey` without tolerances), N-P6-15 (a reconfirm on open turns an AUTO plan MANUAL), N-P6-16 (the optimizer sizes drums without the line tolerance), N-P6-17 (`drumTolerancePercent` stored as `+`, not max) and N-P6-18 (two untested confirm cases).
+- **N-F-8.** Still open from Phase 4: N-P4-9 (the customer approve and cancel responses carry `sentByName` and `inquiryVersion` through the staff view) and N-P4-13 / N-P6-9 (focusable rows have no accessible name).
+- **N-F-9. P6-1 leftovers, recorded.** The Cable Type filter stays, and the customer CSV export still has both columns. Both need the owner's word if the columns should go everywhere.
+- **N-F-10. Open decisions to confirm with the owner.** Stage colour pairs (9.2), "Custom Cables Ready for Sales" as a removal candidate (14), the Standard test customer data left as is (15, decision E), and the Phase 1 decisions N2, N6 and O4 (quotation numbering outside the V2 draft path).
+
+### Verdict
+
+- FIX REQUIRED: item 1 (legacy shared group keys; `inquiryPortalLifecycleRepository.ts:376-377`, `:473`; `migration.sql:7-9`), item 7 (`commercialRepository.ts:1276-1293`, `commercialRoutes.ts:330-345`: versions of other customers), and item 10 (the customer screen-rules batch not done).
+- STOP: P6-2. A decision is needed on the line tolerances that old confirms invented, which the modal now rewrites into the drum lines on open, and on the offer's Tolerance clause.
+- APPROVED: items 2, 3, 4, 5, 6, 8, 9, 11, 12, 13, 14, 15, 16, P6-1, P6-3 and P6-4.
+- `a02f1db` is correct, with N-F-1 and N-F-2 as non-blocking notes.

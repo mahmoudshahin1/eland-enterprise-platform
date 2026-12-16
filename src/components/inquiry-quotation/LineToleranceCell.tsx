@@ -76,7 +76,6 @@ export const LineToleranceCell: React.FC<LineToleranceCellProps> = ({ line, edit
         aria-label={`Tolerance ${sign === '+' ? 'plus' : 'minus'} percent for line ${line.lineNumber}`}
         value={value}
         onChange={(e) => set(e.target.value)}
-        onBlur={() => void commit()}
         onKeyDown={(e) => {
           if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
         }}
@@ -89,7 +88,14 @@ export const LineToleranceCell: React.FC<LineToleranceCellProps> = ({ line, edit
 
   return (
     <div className="min-w-[8rem]">
-      <div className="flex items-center gap-1.5">
+      <div
+        className="flex items-center gap-1.5"
+        // Saves once focus leaves the whole cell, so moving from + to − (or emptying both to clear)
+        // does not save an in-between value.
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) void commit();
+        }}
+      >
         {input(plus, setPlus, '+')}
         {input(minus, setMinus, '−')}
         <span className="text-[11px] text-slate-400">%</span>

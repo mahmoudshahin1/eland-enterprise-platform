@@ -2,6 +2,7 @@
  * V2 quotation persistence — create, price, approve, issue, revise (Task 05F).
  */
 
+import { offerTolerancePercent } from '../domain/commercialOfferDocument';
 import { attachMissingLineTds } from './lineTdsAttachment';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
@@ -757,14 +758,6 @@ function metaRecord(value: unknown): Record<string, unknown> {
   return {};
 }
 
-function positiveTolerance(lines: Array<{ cableTolerancePercent?: unknown }>): number | null {
-  const values = lines
-    .map((line) => (line.cableTolerancePercent == null ? null : Number(line.cableTolerancePercent)))
-    .filter((value): value is number => value != null && Number.isFinite(value));
-  if (!values.length) return null;
-  const first = values[0];
-  return values.every((value) => Math.abs(value - first) < 0.0001) ? first : null;
-}
 
 async function buildIssuedOfferForQuotation(
   prisma: ReturnType<typeof requirePrisma>,
@@ -986,7 +979,7 @@ async function buildIssuedOfferForQuotation(
     destination: cleanDest,
     paymentTerms: quotation.paymentTerms,
     deliveryTerms: quotation.deliveryTerms,
-    tolerancePercent: positiveTolerance(inquiry.lines || []),
+    tolerancePercent: offerTolerancePercent(inquiry.lines || []),
     copperBase: meta.copperPriceRate,
     aluminiumBase: meta.aluminiumPriceRate,
     metalCurrency: typeof meta.copperPriceCurrency === 'string' ? meta.copperPriceCurrency : quotation.currency,

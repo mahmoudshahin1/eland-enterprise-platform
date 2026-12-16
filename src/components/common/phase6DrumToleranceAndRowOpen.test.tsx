@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { DrumSelectionWorkflowPanel } from './DrumSelectionWorkflowPanel';
 import { DrumCuttingScheduleTable, LOCKED_DRUM_TOLERANCE_TITLE } from './DrumCuttingScheduleTable';
 import { lineToleranceCommitAction } from '../inquiry-quotation/LineToleranceCell';
+import { offerTolerancePercent } from '../../domain/commercialOfferDocument';
 import {
   applyLineToleranceToDrumRows,
   lineToleranceLocksDrumTolerance,
@@ -165,8 +166,46 @@ describe('Phase 6: the line tolerance is every drum line tolerance', () => {
     assert.deepEqual(lineToleranceCommitAction('0', '0', set), { kind: 'none' });
   });
 
+  it('a confirmed plan is not rewritten on open; it offers to apply the line tolerance instead', () => {
+    const render = (lifecycle: string) =>
+      renderToStaticMarkup(
+        React.createElement(DrumSelectionWorkflowPanel, {
+          cableCode: '10009487',
+          cableDescription: 'Test cable',
+          cableDiameterMm: 10.9,
+          approxWeightKgKm: 268,
+          drums: [],
+          rows: [row('r1', { drumTolerancePositivePercent: '4', drumToleranceNegativePercent: '4', drumTolerancePercent: '4' })],
+          cableTolerancePercent: '0',
+          onCableToleranceChange: () => undefined,
+          onRowsChange: () => undefined,
+          onPlanValidityChange: () => undefined,
+          error: null,
+          compact: true,
+          inquiryId: 'inq-1',
+          lineId: 'line-1',
+          initialLifecycleStatus: lifecycle,
+          tolerance: { plusPercent: 0, minusPercent: 0 },
+        } as never)
+      );
+    const confirmed = render('CONFIRMED');
+    assert.match(confirmed, /data-testid="drum-tolerance-mismatch"/);
+    assert.match(confirmed, /Apply line tolerance to all drum lines/);
+    assert.doesNotMatch(render('DRAFT'), /drum-tolerance-mismatch/);
+  });
+
   it('the inquiry modal passes the line tolerance to the panel', () => {
     assert.match(src('components/inquiry-quotation/InquiryDrumPlanWorkflow.tsx'), /tolerance=\{resolveLineTolerance\(line\)\}/);
+  });
+});
+
+describe('Offer tolerance clause (owner decision: no tolerance prints 0%)', () => {
+  it('lines without a tolerance count as 0%', () => {
+    assert.equal(offerTolerancePercent([{ cableTolerancePercent: null }, { cableTolerancePercent: undefined }]), 0);
+    assert.equal(offerTolerancePercent([{ cableTolerancePercent: 2 }, { cableTolerancePercent: '2' }]), 2);
+    // Lines that disagree fall back to the template text, as before.
+    assert.equal(offerTolerancePercent([{ cableTolerancePercent: 2 }, { cableTolerancePercent: null }]), null);
+    assert.equal(offerTolerancePercent([]), null);
   });
 });
 

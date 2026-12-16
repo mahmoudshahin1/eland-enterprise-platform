@@ -921,3 +921,19 @@ export function formatDocumentMoney(value: unknown, currency?: string | null): s
   const code = text(currency);
   return code ? `${code} ${amount}` : amount;
 }
+
+/**
+ * The offer's Tolerance clause value. A line with no tolerance set counts as 0% (the product
+ * owner's decision, 16 Dec 2026), so a quote whose lines have no tolerance prints "+/- 0% per drum".
+ * Lines that disagree give null, and the clause falls back to the template text, as before.
+ */
+export function offerTolerancePercent(lines: Array<{ cableTolerancePercent?: unknown }>): number | null {
+  if (!lines.length) return null;
+  const values = lines.map((line) => {
+    if (line.cableTolerancePercent == null || line.cableTolerancePercent === '') return 0;
+    const n = Number(line.cableTolerancePercent);
+    return Number.isFinite(n) ? n : 0;
+  });
+  const first = values[0];
+  return values.every((value) => Math.abs(value - first) < 0.0001) ? first : null;
+}

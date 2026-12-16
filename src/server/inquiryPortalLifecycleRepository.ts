@@ -373,8 +373,9 @@ export async function copyInquiryAsNew(inquiryId: string, actor: RequestActor) {
   return created;
 }
 
-function familyGroupKey(row: { inquiryGroupKey?: string | null; customerReference?: string | null; inquiryNumber: string }) {
-  return row.inquiryGroupKey || row.customerReference || row.inquiryNumber;
+function familyGroupKey(row: { inquiryGroupKey?: string | null; inquiryNumber: string }) {
+  // Never the customer reference: it is free text that unrelated inquiries can share.
+  return row.inquiryGroupKey || row.inquiryNumber;
 }
 
 function isUniqueViolation(err: unknown): boolean {
@@ -413,8 +414,9 @@ export async function copyInquiryToNewVersion(
         include: { lines: { orderBy: { lineNumber: 'asc' } } },
       });
       if (!locked) throwCode(`Inquiry ${inquiryId} not found.`, 'NOT_FOUND');
+      // Only this customer's rows: another customer's inquiry that shares an old key is not a version.
       const family = await tx.commercialInquiry.findMany({
-        where: { OR: [{ inquiryGroupKey: group }, { id: locked.id }] },
+        where: { OR: [{ inquiryGroupKey: group, customerId: locked.customerId }, { id: locked.id }] },
       });
       const order = await tx.epcSalesOrder.findFirst({
         where: { inquiryId: { in: family.map((row) => row.id) }, status: { not: 'CANCELLED' } },

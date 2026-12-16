@@ -241,14 +241,19 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
   };
   onRowsChangeRef.current = onRowsChange;
   drumsRef.current = drums;
-  // Phase 6: rows saved before the line tolerance was set (or with another value) take it on open.
+  // Phase 6: an unconfirmed schedule saved before the line tolerance was set (or with another value)
+  // takes it on open. A confirmed plan is never rewritten just by opening the modal: the user applies
+  // the line tolerance with the button shown above the drum lines (toleranceMismatch).
   const toleranceKey = drumToleranceLocked ? `${tolerance?.plusPercent ?? ''}/${tolerance?.minusPercent ?? ''}` : '';
+  const toleranceMismatch =
+    !readOnly && drumToleranceLocked && rows.length > 0 && applyLineToleranceToDrumRows(rows, tolerance) !== rows;
   useEffect(() => {
     if (readOnly || !drumToleranceLocked || rows.length === 0) return;
+    if (planLifecycle === 'CONFIRMED') return;
     const next = applyLineToleranceToDrumRows(rows, tolerance);
     if (next !== rows) onRowsChangeProp(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [readOnly, toleranceKey, rows]);
+  }, [readOnly, toleranceKey, rows, planLifecycle]);
   jwtTokenRef.current = jwtToken;
 
   const primaryCutting = useMemo(() => {
@@ -1262,6 +1267,24 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
         </div>
       )}
 
+      {toleranceMismatch && planLifecycle === 'CONFIRMED' && (
+        <div
+          data-testid="drum-tolerance-mismatch"
+          className="flex flex-wrap items-center justify-between gap-2 border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"
+        >
+          <span>
+            The confirmed drum lines use a different tolerance from the line tolerance (
+            {tolerance ? formatLineTolerance(tolerance) : '—'}).
+          </span>
+          <button
+            type="button"
+            onClick={() => onRowsChangeProp(applyLineToleranceToDrumRows(rows, tolerance))}
+            className="inline-flex items-center border border-amber-300 bg-white px-2.5 py-1 font-semibold text-amber-800 hover:bg-amber-100"
+          >
+            Apply line tolerance to all drum lines
+          </button>
+        </div>
+      )}
       <DrumCuttingScheduleTable
         rows={rows}
         drums={drums}

@@ -1284,12 +1284,24 @@ export async function listInquiryVersions(inquiryId: string, actor: RequestActor
     throw err;
   }
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
-  const groupKey = inquiry.inquiryGroupKey || inquiry.customerReference || inquiry.inquiryNumber;
-  return prisma.commercialInquiry.findMany({
-    where: { inquiryGroupKey: groupKey },
+  // The customer reference is free text shared by unrelated inquiries, so it never names an inquiry.
+  const groupKey = inquiry.inquiryGroupKey || inquiry.inquiryNumber;
+  const rows = await prisma.commercialInquiry.findMany({
+    // Versions of one inquiry always belong to its customer; a row of another customer that
+    // happens to share an old key is never part of this inquiry.
+    where: { inquiryGroupKey: groupKey, customerId: inquiry.customerId },
     include: { lines: { orderBy: { lineNumber: 'asc' } } },
     // Newest first: every version list reads this order.
     orderBy: [{ versionNo: 'desc' }, { createdAt: 'desc' }],
+  });
+  return rows.filter((row) => {
+    if (row.id === inquiry.id) return true;
+    try {
+      assertCanAccessInquiryOwnership(actor, row.customerId, row.customerMasterId);
+      return true;
+    } catch {
+      return false;
+    }
   });
 }
 
