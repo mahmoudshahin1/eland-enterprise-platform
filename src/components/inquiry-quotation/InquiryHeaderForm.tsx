@@ -44,6 +44,8 @@ interface InquiryHeaderFormProps {
   inquiry: CommercialInquiryDto;
   visibleFields: InquiryFieldDefinition[];
   isEditable: boolean;
+  /** The customer's header was fixed at Approve & Send to Sales: only the PO reference and notes stay open. */
+  headerLocked?: boolean;
   /** When true, Cu/Al rates are locked (quotation already issued). */
   quotationIssued?: boolean;
   isCustomer: boolean;
@@ -102,7 +104,8 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
   form,
   inquiry,
   visibleFields,
-  isEditable,
+  isEditable: canSave,
+  headerLocked = false,
   quotationIssued = false,
   isCustomer,
   canNewVersion,
@@ -117,6 +120,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
   onReturnToContainerStudy,
   customerProfile,
 }) => {
+  const isEditable = canSave && !headerLocked;
   // UX-1a2: only VIP Fast Track may edit Cu/Al; Standard always read-only; locked after Issue.
   const metalRatesEditable = isEditable && canCalculateInquiry(inquiry) && !quotationIssued;
   let jwtToken: string | null = null;
@@ -409,7 +413,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
                   </>
                 }
               >
-                {isEditable ? (
+                {canSave ? (
                   <input
                     type="text"
                     value={form.customerReference}
@@ -968,7 +972,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
 
             {show('notes') && (
               <HeaderField label="Remarks">
-                {isEditable ? (
+                {canSave ? (
                   <textarea
                     rows={2}
                     value={form.notes}

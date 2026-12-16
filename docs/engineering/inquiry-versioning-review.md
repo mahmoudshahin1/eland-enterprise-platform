@@ -2129,3 +2129,45 @@ Legitimate flows checked: a customer draft (not sent) still saves incoterms, con
    - **Fix:** keep two lists. Use the 6f6c53c list (`destinationPortCode`, `destinationCountryCode`, `copperPriceRate`, `aluminiumPriceRate`, `priceBasis`, `shippingAmount`) for the staff check, and the current list (with `contactPhone` and `deliveryDestination`, without `priceBasis`) only for the customer checks, for example with an `actor` argument or a second exported list for `lockedHeaderFieldChanged`. Add a staff case (contact phone saved in place on a sent version) to the DB test.
 
 Verdict: CHANGES REQUESTED (findings 1, 2)
+
+## Pass 15 (commit 354d00e)
+
+Scope: `git show 354d00e` against 96529b4 (answers to pass 14 findings 1 and 2), read with `updateInquiry` (`src/server/commercialRepository.ts:1089-1240`) and the header-lock helpers (`src/domain/inquiryPortalLifecycle.ts:400-480`), checked against the owner's rules (after Approve & Send to Sales the customer's header is fixed; Edit makes a new version where only the cable lines change; staff keep their own rules).
+
+### Checks run
+
+- DB test on `eland_branch`: `customerEditAfterApprove.db` 6/6.
+- Unit tests: `inquiryPortalLifecycle` 25/25. Type check total 40 (baseline, none in the changed files).
+- Scratch DB test outside the repository (rows removed afterwards, count checked as 0), calling `updateInquiry` directly as the customer and as a Sales manager. Results are quoted below.
+
+### Pass 14 findings
+
+1. **Fixed.** For a customer on a fixed header (`customerSentVip || portalInquiryHeaderLocked`) the merge now starts from the stored metadata (`commercialRepository.ts:1173-1182`). On a sent VIP version nothing in the metadata changes; on the new version only `preferredContainerType` and `preferredContainerCount` are copied from the save. Because the stored record is kept whole, server-owned keys, `headerLocked`, freight and every pricing input (`exchangeRate`, `rawMaterialExchangeRate`, `metalPriceDate`, metal rates, port) stay as approved, whatever the key name. The DB test now covers `exchangeRate` and `metalPriceDate` on V1 and `exchangeRate` on V2. Scratch: a V2 save with `commercialMetadata: {}` keeps `headerLocked` and the container choice.
+2. **Fixed.** The staff in-place check uses `STAFF_PRICED_METADATA_KEYS`, the same six keys as 6f6c53c, and still passes only the metadata, so staff top-level fields are not compared (`commercialRepository.ts:1107-1116`). Scratch as a Sales manager on a sent V1: `contactPerson`, `contactPhone` and `deliveryDestination` saved, `priceBasis` refused, as at 6f6c53c. The DB test covers the phone and the port.
+- Pass 13 finding 2 (DB test for the Calculate fingerprint): still a follow-up, as agreed.
+- Pass 13 finding 6 (`salesComments` wipe): now closed on a sent version and on V2 as a side effect (scratch: a save with `salesComments: ''` keeps "Sales note" on both). Still open on a draft (pre-existing).
+
+Legitimate flows checked (scratch):
+- Customer draft, not sent: incoterms, contact person, notes, PO reference, `contactPhone`, `deliveryDestination`, `endUser`, `deliveryAddress`, `customerPoTenderNo`, `priceBasis`, `exchangeRate`, `metalPriceDate`, `transactionType`, `requiredQuotationDate` and the container all saved; only `freightCost` dropped, as intended.
+- Customer V2: notes, PO reference and container type and count saved.
+- Customer sent V1: the PO reference save (no metadata) and a notes save work.
+- Staff V2: `exchangeRate` saved (staff keep their own rules).
+
+### Findings
+
+1. **minor (UX, follow-up): on V2 the customer's header form is still editable, and some header edits are now dropped without a word.** The screen enables the header from `canEditInPlace` only (`src/components/inquiry-quotation/CommercialInquiryDetail.tsx:737`, passed at `:2835`), and a header-locked V2 is a working Draft, so every customer header field is an input there. This includes `InquiryHeaderForm.tsx` transaction type, inquiry type, required quotation date, metal price date, end user, PO / tender number, delivery address and the metal rates. Auto-save (`CommercialInquiryDetail.tsx:922-955`) then behaves in two ways:
+   - Newly in this commit, `transactionType`, `inquiryKind`, `requiredQuotationDate` and `metalPriceDate` are dropped by the server. `endUser`, `customerPoTenderNo` and `deliveryAddress` were already dropped at 96529b4. In both cases auto-save shows "Saved", the field keeps the typed value, and the value is gone on reload. Scratch: V2 save with `transactionType: 'LOCAL'`, `requiredQuotationDate`, `metalPriceDate` and `inquiryKind` → none stored, no error.
+   - Changes to the compared fields (contact person, currency, Incoterms, port, phone, metal rates) get the 409 instead. Because the form keeps the change, every later auto-save, notes and PO reference included, fails until the page is reloaded.
+   - The server side is correct and follows the owner rule, so this does not block. The screen invites edits the rule forbids, though, and pass 13 finding 3's note that "the screen shows them fixed" does not hold for this form. **Fix:** for a customer, pass `isEditable && !portalInquiryHeaderLocked(inquiry)` to the header fields, and keep notes and the PO reference editable, for example with a separate `headerFixed` prop on `InquiryHeaderForm`. The container study and the lines keep `isEditable`.
+2. **minor (pre-existing): a customer can still change `inquiryDate`, `salesAgent` and `quotationOwner` on V2.** These top-level fields are not in `LOCKED_HEADER_FIELDS` (`src/domain/inquiryPortalLifecycle.ts:416`), and the full update path writes them for any actor (`commercialRepository.ts:1224, 1234-1235`). None of them is a pricing input, but they are header fields, and the header is fixed after Approve & Send to Sales. **Fix:** in the customer branch on a header-locked version, keep the stored values of these fields. Or compare `inquiryDate` (with `sameDay`), `salesAgent` and `quotationOwner` in the customer check only: the customer form sends the stored values back, so this would not refuse ordinary saves.
+3. **nit: the doc comment for `lockedHeaderFieldChanged` now sits above `STAFF_PRICED_METADATA_KEYS`** (`src/domain/inquiryPortalLifecycle.ts:447-451`). This leaves two doc blocks back to back and the function undocumented. **Fix:** move the constant above the comment.
+4. **nit: test gaps.** The V2 test saves notes but does not assert them, and no DB test pins that a customer draft that was not sent still saves header metadata freely (only the scratch check covers it). **Fix:** assert `row.notes === 'Two more drums.'`, and add a draft case (for example `exchangeRate` and `endUser` saved, `freightCost` dropped).
+
+Verdict: APPROVED
+
+### Pass 15 follow-up (developer)
+
+- Minor 1: the customer's header form on the new version is now read-only except the PO reference and notes (`InquiryHeaderForm` `headerLocked`), so no change is silently dropped.
+- Minor 2: on that version a customer save keeps the stored inquiry date, sales agent and quotation owner.
+- Nits 3 and 4: the doc comment sits on `lockedHeaderFieldChanged` again; the V2 test checks the saved notes.
+- Still follow-ups: a DB test for the Calculate fingerprint (Pass 13 finding 2), the `salesComments` wipe on a draft (Pass 13 finding 6), and the atomicity notes (Pass 12 findings 6 and 7).

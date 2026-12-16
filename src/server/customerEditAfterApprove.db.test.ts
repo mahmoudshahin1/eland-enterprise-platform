@@ -225,6 +225,7 @@ describe('customer edit after Approve & Send to Sales', { skip: !hasDb && 'DATAB
     );
     const row = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: v2.id } });
     const rowMeta = row.commercialMetadata as Record<string, unknown>;
+    assert.equal(row.notes, 'Two more drums.');
     assert.equal(rowMeta.priceBasis, 'FIXED');
     assert.equal(rowMeta.endUser, 'Port Authority');
     assert.equal('shippingCost' in rowMeta, false);

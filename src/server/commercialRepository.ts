@@ -1196,6 +1196,8 @@ export async function updateInquiry(
   // draft back to Draft until the customer recalculates (settleStaleInquiryCalculation).
   const nextCommercialMetadata = baseCommercialMetadata;
 
+  // On the customer's new version made after Approve & Send to Sales, the header stays as approved.
+  const customerHeaderFixed = actor.userType === 'customer' && portalInquiryHeaderLocked(inquiry);
   const updated = await prisma.commercialInquiry.update({
     where: { id: inquiry.id },
     data: allowInPlaceCosmeticOnly
@@ -1221,7 +1223,8 @@ export async function updateInquiry(
             : {}),
           contactPerson: input.contactPerson ?? inquiry.contactPerson,
           customerReference: input.customerReference ?? inquiry.customerReference,
-          inquiryDate: input.inquiryDate ? new Date(input.inquiryDate) : inquiry.inquiryDate,
+          inquiryDate:
+            input.inquiryDate && !customerHeaderFixed ? new Date(input.inquiryDate) : inquiry.inquiryDate,
           requestedDeliveryDate: input.requestedDeliveryDate
             ? new Date(input.requestedDeliveryDate)
             : inquiry.requestedDeliveryDate,
@@ -1231,8 +1234,8 @@ export async function updateInquiry(
           deliveryTerms: input.deliveryTerms ?? inquiry.deliveryTerms,
           projectName: input.projectName ?? inquiry.projectName,
           notes: input.notes ?? inquiry.notes,
-          salesAgent: input.salesAgent ?? inquiry.salesAgent,
-          quotationOwner: input.quotationOwner ?? inquiry.quotationOwner,
+          salesAgent: customerHeaderFixed ? inquiry.salesAgent : input.salesAgent ?? inquiry.salesAgent,
+          quotationOwner: customerHeaderFixed ? inquiry.quotationOwner : input.quotationOwner ?? inquiry.quotationOwner,
           commercialMetadata:
             nextCommercialMetadata !== undefined
               ? (nextCommercialMetadata as Prisma.InputJsonValue)

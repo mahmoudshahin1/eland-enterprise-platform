@@ -2833,6 +2833,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           inquiry={inquiry}
           visibleFields={visibleHeaderFields}
           isEditable={isEditable}
+          headerLocked={isCustomer && portalInquiryHeaderLocked(inquiry)}
           quotationIssued={Boolean(v2Quotation?.issuedAt)}
           isCustomer={isCustomer}
           expandSignal={deliveryFocusSignal + headerExpandSignal}

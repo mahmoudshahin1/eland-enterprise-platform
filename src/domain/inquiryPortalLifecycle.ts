@@ -444,10 +444,6 @@ function sameDay(a: unknown, b: unknown): boolean {
   return day(a) === day(b);
 }
 
-/**
- * The first header field a patch would change on a header-locked version, or null when the patch leaves
- * the header as it is (a PO reference, a container choice or notes are not header terms).
- */
 /** Priced terms kept in the metadata that staff do not change in place on a version sent to Sales. */
 export const STAFF_PRICED_METADATA_KEYS: readonly string[] = [
   'destinationPortCode',
@@ -458,6 +454,10 @@ export const STAFF_PRICED_METADATA_KEYS: readonly string[] = [
   'shippingAmount',
 ];
 
+/**
+ * The first header field a patch would change on a header-locked version, or null when the patch leaves
+ * the header as it is (a PO reference, a container choice or notes are not header terms).
+ */
 export function lockedHeaderFieldChanged(
   existing: Record<string, unknown> & { commercialMetadata?: unknown },
   patch: Record<string, unknown> & { commercialMetadata?: unknown },
