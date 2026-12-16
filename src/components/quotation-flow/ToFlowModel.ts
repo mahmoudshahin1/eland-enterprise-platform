@@ -5,7 +5,7 @@
  */
 import { HttpError } from '../../api/httpClient';
 import { availableFlowActions, flowActorRoles, type FlowActorRoles } from '../../domain/quotationFlow';
-import type { CounterTone, FlowAction, FlowListRow, MarketRegion, QuotationPriority } from '../../services/quotationFlowApiService';
+import type { CounterTone, FlowAction, FlowListQuery, FlowListRow, MarketRegion, QuotationPriority } from '../../services/quotationFlowApiService';
 
 export interface FlowUser {
   id?: string | null;
@@ -92,6 +92,189 @@ export interface FlowFilterValue {
   region: MarketRegion | '';
   priority: QuotationPriority | '';
   search: string;
+  /** The Technical Office box filters; other lists leave them out. */
+  customer?: string;
+  refNo?: string;
+  /** YYYY-MM-DD, Trx date (when the version was made), both ends included. */
+  dateFrom?: string;
+  dateTo?: string;
+  status?: string;
+  salesUserId?: string;
+  /** An engineer's id, or 'none' for quotations nobody holds. */
+  engineerId?: string;
+  hasAttachments?: boolean;
+  lateOnly?: boolean;
 }
 
-export const EMPTY_FILTER: FlowFilterValue = { region: '', priority: '', search: '' };
+export const EMPTY_FILTER: FlowFilterValue = {
+  region: '',
+  priority: '',
+  search: '',
+  customer: '',
+  refNo: '',
+  dateFrom: '',
+  dateTo: '',
+  status: '',
+  salesUserId: '',
+  engineerId: '',
+  hasAttachments: false,
+  lateOnly: false,
+};
+
+/** The query string fields for a filter (empty ones are dropped by the API client). */
+export function filterQuery(f: FlowFilterValue): FlowListQuery {
+  return {
+    region: f.region,
+    priority: f.priority,
+    search: f.search,
+    customer: f.customer || '',
+    refNo: f.refNo || '',
+    dateFrom: f.dateFrom || '',
+    dateTo: f.dateTo || '',
+    status: f.status || '',
+    salesUserId: f.salesUserId || '',
+    engineerId: f.engineerId || '',
+    hasAttachments: Boolean(f.hasAttachments),
+    lateOnly: Boolean(f.lateOnly),
+  };
+}
+
+/** A stable key of every filter value, for effect dependencies. */
+export function filterKey(f: FlowFilterValue): string {
+  return JSON.stringify(filterQuery(f));
+}
+
+export function filterIsSet(f: FlowFilterValue): boolean {
+  return filterKey(f) !== filterKey(EMPTY_FILTER);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The engineer box: tabs and the four counters
+
+export type BoxTab = 'box' | 'mine' | 'all' | 'done';
+
+export const BOX_TABS: Array<{ id: BoxTab; label: string; scope: string }> = [
+  { id: 'box', label: 'Box', scope: 'box' },
+  { id: 'mine', label: 'My work', scope: 'mine' },
+  { id: 'all', label: 'All', scope: 'all' },
+  { id: 'done', label: 'Done', scope: 'done' },
+];
+
+export function isBoxTab(value: unknown): value is BoxTab {
+  return value === 'box' || value === 'mine' || value === 'all' || value === 'done';
+}
+
+export type BoxCounter = 'inBox' | 'myWork' | 'onHold' | 'late';
+
+/** A click on one of the four counters: which tab opens, and which filter is set on it. */
+export function counterTarget(counter: BoxCounter, current: FlowFilterValue): { tab: BoxTab; filter: FlowFilterValue } {
+  const base: FlowFilterValue = { ...current, status: '', lateOnly: false, engineerId: '' };
+  switch (counter) {
+    case 'inBox':
+      return { tab: 'box', filter: base };
+    case 'myWork':
+      return { tab: 'mine', filter: base };
+    case 'onHold':
+      return { tab: 'all', filter: { ...base, status: 'ON_HOLD' } };
+    case 'late':
+      return { tab: 'all', filter: { ...base, lateOnly: true } };
+  }
+}
+
+/** Which counter is shown as selected for this tab and filter, if any. */
+export function selectedCounter(tab: BoxTab, f: FlowFilterValue): BoxCounter | null {
+  if (tab === 'all' && f.lateOnly && !f.status) return 'late';
+  if (tab === 'all' && f.status === 'ON_HOLD' && !f.lateOnly) return 'onHold';
+  if (tab === 'box' && !f.status && !f.lateOnly) return 'inBox';
+  if (tab === 'mine' && !f.status && !f.lateOnly) return 'myWork';
+  return null;
+}
+
+/** Statuses the Status filter offers on each tab. */
+export const TAB_STATUSES: Record<BoxTab, string[]> = {
+  box: [],
+  mine: ['IN_PROGRESS', 'ON_HOLD', 'AT_PROCUREMENT'],
+  all: ['IN_BOX', 'IN_PROGRESS', 'ON_HOLD', 'AT_PROCUREMENT'],
+  done: ['RELEASED', 'RETURNED_TO_SALES', 'REJECTED'],
+};
+
+/** Steps a list row offers besides Open and Take: Assign (manager), Delegate and Return to box (holder). */
+export const ROW_DIALOG_ACTIONS: FlowAction[] = ['assign', 'delegate', 'return_to_box'];
+
+export function rowDialogActions(row: Pick<FlowListRow, 'stage' | 'toStatus' | 'holderUserId'>, user: FlowUser | null | undefined): FlowAction[] {
+  const allowed = rowFlowActions(row, user);
+  // The manager may also delegate or return what someone else holds; the row keeps that to Assign.
+  const holder = Boolean(user?.id && row.holderUserId === user.id);
+  return ROW_DIALOG_ACTIONS.filter((a) => allowed.includes(a) && (a === 'assign' || holder));
+}
+
+/** Take is shown on every row; it is enabled only when the server rule allows it now. */
+export function canTakeRow(row: Pick<FlowListRow, 'stage' | 'toStatus' | 'holderUserId'>, user: FlowUser | null | undefined): boolean {
+  return rowFlowActions(row, user).includes('take');
+}
+
+// ---------------------------------------------------------------------------------------------
+// The manager dashboard: what a click on a ring, card or engineer shows in the table
+
+export type LiveScope = 'all' | 'box' | 'done_today' | 'returned';
+
+export interface LiveView {
+  scope: LiveScope;
+  filter: FlowFilterValue;
+  /** Plain words for the table heading. */
+  label: string;
+}
+
+export const LIVE_DEFAULT_VIEW: LiveView = { scope: 'all', filter: EMPTY_FILTER, label: 'All open quotations' };
+
+export type LiveTarget =
+  | { kind: 'region'; region: MarketRegion | ''; label: string }
+  | { kind: 'card'; card: 'inBox' | 'inProgress' | 'onHold' | 'atProcurement' | 'returnedToSales' | 'rejectedToday' | 'releasedToday' | 'late' | 'urgent' }
+  | { kind: 'engineer'; userId: string; name: string }
+  | { kind: 'teamBox'; region: MarketRegion | ''; label: string };
+
+export function liveView(target: LiveTarget): LiveView {
+  const f = EMPTY_FILTER;
+  switch (target.kind) {
+    case 'region':
+      return target.region ? { scope: 'all', filter: { ...f, region: target.region }, label: `Open quotations: ${target.label}` } : LIVE_DEFAULT_VIEW;
+    case 'teamBox':
+      return { scope: 'box', filter: { ...f, region: target.region }, label: `In the box: ${target.label}` };
+    case 'engineer':
+      return { scope: 'all', filter: { ...f, engineerId: target.userId }, label: `Held by ${target.name}` };
+    case 'card':
+      switch (target.card) {
+        case 'inBox':
+          return { scope: 'box', filter: f, label: 'In the box' };
+        case 'inProgress':
+          return { scope: 'all', filter: { ...f, status: 'IN_PROGRESS' }, label: 'In progress' };
+        case 'onHold':
+          return { scope: 'all', filter: { ...f, status: 'ON_HOLD' }, label: 'On hold' };
+        case 'atProcurement':
+          return { scope: 'all', filter: { ...f, status: 'AT_PROCUREMENT' }, label: 'At Procurement' };
+        case 'late':
+          return { scope: 'all', filter: { ...f, lateOnly: true }, label: 'Late' };
+        case 'urgent':
+          return { scope: 'all', filter: { ...f, priority: 'URGENT' }, label: 'Urgent open' };
+        case 'returnedToSales':
+          return { scope: 'returned', filter: f, label: 'Returned to Sales' };
+        case 'rejectedToday':
+          return { scope: 'done_today', filter: { ...f, status: 'REJECTED' }, label: 'Rejected today' };
+        case 'releasedToday':
+          return { scope: 'done_today', filter: { ...f, status: 'RELEASED' }, label: 'Released today' };
+      }
+  }
+}
+
+/** "just now", "25 s ago", "3 min ago", "2 h ago" since the dashboard was built. */
+export function agoText(at: string | Date | null | undefined, nowMs: number): string {
+  if (!at) return '';
+  const t = typeof at === 'string' ? new Date(at).getTime() : at.getTime();
+  if (Number.isNaN(t)) return '';
+  const s = Math.max(0, Math.round((nowMs - t) / 1000));
+  if (s < 5) return 'just now';
+  if (s < 60) return `${s} s ago`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min ago`;
+  return `${Math.floor(m / 60)} h ago`;
+}

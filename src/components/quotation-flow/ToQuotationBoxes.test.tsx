@@ -134,12 +134,14 @@ describe('Where the boxes live', () => {
     }
   });
 
-  it('the live dashboard refreshes every 30 seconds and has a Refresh button', () => {
+  it('the live dashboard refreshes every 30 seconds while visible and has a Refresh button', () => {
     const live = read('src/components/quotation-flow/TechnicalOfficeLiveDashboard.tsx');
     assert.match(live, /LIVE_REFRESH_MS = 30_000/);
-    assert.match(live, /setInterval\(/);
-    assert.match(live, /clearInterval\(/);
-    assert.match(live, /Updated \{clockTime\(data\.generatedAt\)\}/);
+    assert.match(live, /useVisibleInterval\(\(\) => void refresh\(\), LIVE_REFRESH_MS/);
+    assert.match(live, /Updated \{agoText\(data\.generatedAt, nowMs\)\}/);
+    const parts = read('src/components/quotation-flow/ToFlowParts.tsx');
+    assert.match(parts, /setInterval\(/);
+    assert.match(parts, /clearInterval\(/);
   });
 
   it('Costing keeps its workspace by default and opens the box with ?tab=quotation_box', () => {

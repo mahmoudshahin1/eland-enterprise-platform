@@ -67,18 +67,39 @@ export const FlowCountersPanel: React.FC<{ counters: FlowCounters }> = ({ counte
   </div>
 );
 
-export const StatusText: React.FC<{ label: string; tone?: 'neutral' | 'info' | 'warning' | 'success' | 'error' | 'brand' }> = ({ label, tone = 'brand' }) => (
+export const StatusText: React.FC<{ label: string; tone?: 'neutral' | 'info' | 'warning' | 'success' | 'error' | 'brand' | 'copper' }> = ({ label, tone = 'brand' }) => (
   <Badge tone={tone}>{label}</Badge>
 );
 
-export const toStatusTone = (toStatus: string): 'neutral' | 'info' | 'warning' | 'success' | 'error' | 'brand' => {
+/** Grey in the box, blue in progress, yellow on hold, orange returned to Sales, green released, red rejected. */
+export const toStatusTone = (toStatus: string): 'neutral' | 'info' | 'warning' | 'success' | 'error' | 'brand' | 'copper' => {
   if (toStatus === 'RELEASED') return 'success';
   if (toStatus === 'REJECTED') return 'error';
-  if (toStatus === 'ON_HOLD' || toStatus === 'AT_PROCUREMENT' || toStatus === 'RETURNED_TO_SALES') return 'warning';
-  if (toStatus === 'IN_BOX') return 'info';
-  if (toStatus === 'NOT_SENT') return 'neutral';
+  if (toStatus === 'RETURNED_TO_SALES') return 'copper';
+  if (toStatus === 'ON_HOLD') return 'warning';
+  if (toStatus === 'IN_PROGRESS') return 'info';
+  if (toStatus === 'IN_BOX' || toStatus === 'NOT_SENT') return 'neutral';
   return 'brand';
 };
+
+/** Dot colour per Technical Office status (the label beside it carries the meaning, not the colour alone). */
+export const STATUS_DOT_COLOR: Record<string, string> = {
+  NOT_SENT: '#cbd5e1',
+  IN_BOX: '#94a3b8',
+  IN_PROGRESS: '#0050a2',
+  ON_HOLD: '#eab308',
+  AT_PROCUREMENT: '#7c3aed',
+  RETURNED_TO_SALES: '#f97316',
+  RELEASED: '#16a34a',
+  REJECTED: '#dc2626',
+};
+
+export const StatusDot: React.FC<{ toStatus: string; label: string }> = ({ toStatus, label }) => (
+  <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] text-slate-800" data-status={toStatus}>
+    <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: STATUS_DOT_COLOR[toStatus] ?? '#94a3b8' }} aria-hidden />
+    {label}
+  </span>
+);
 
 /** Simple pager for the server-side paged lists. */
 export const Pager: React.FC<{ page: number; pageSize: number; total: number; onPage: (p: number) => void }> = ({ page, pageSize, total, onPage }) => {
