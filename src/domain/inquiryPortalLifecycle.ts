@@ -424,17 +424,8 @@ const LOCKED_HEADER_METADATA = [
   'deliveryDestination',
 ] as const;
 
-/**
- * Metadata a customer never changes on a version whose header is fixed (sent to Sales, or a new version made
- * after that): the header terms above plus the priced and delivery keys the customer form does not show.
- */
-export const CUSTOMER_FIXED_HEADER_METADATA_KEYS: readonly string[] = [
-  ...LOCKED_HEADER_METADATA,
-  'priceBasis',
-  'deliveryAddress',
-  'endUser',
-  'customerPoTenderNo',
-];
+/** On a new version whose header is fixed, the only metadata a customer save may still change. */
+export const CUSTOMER_V2_EDITABLE_METADATA_KEYS: readonly string[] = ['preferredContainerType', 'preferredContainerCount'];
 
 /** Freight amounts are set by the shipping and container services, never by a customer save. */
 export const CUSTOMER_NEVER_WRITES_METADATA_KEYS: readonly string[] = ['freightCost', 'shippingCost', 'shippingAmount'];
@@ -457,9 +448,20 @@ function sameDay(a: unknown, b: unknown): boolean {
  * The first header field a patch would change on a header-locked version, or null when the patch leaves
  * the header as it is (a PO reference, a container choice or notes are not header terms).
  */
+/** Priced terms kept in the metadata that staff do not change in place on a version sent to Sales. */
+export const STAFF_PRICED_METADATA_KEYS: readonly string[] = [
+  'destinationPortCode',
+  'destinationCountryCode',
+  'copperPriceRate',
+  'aluminiumPriceRate',
+  'priceBasis',
+  'shippingAmount',
+];
+
 export function lockedHeaderFieldChanged(
   existing: Record<string, unknown> & { commercialMetadata?: unknown },
-  patch: Record<string, unknown> & { commercialMetadata?: unknown }
+  patch: Record<string, unknown> & { commercialMetadata?: unknown },
+  metadataKeys: readonly string[] = LOCKED_HEADER_METADATA
 ): string | null {
   for (const field of LOCKED_HEADER_FIELDS) {
     if (patch[field] !== undefined && !sameHeaderValue(patch[field], existing[field])) return field;
@@ -470,7 +472,7 @@ export function lockedHeaderFieldChanged(
   if (patch.commercialMetadata !== undefined && patch.commercialMetadata !== null) {
     const before = metadataRecord(existing.commercialMetadata);
     const after = metadataRecord(patch.commercialMetadata);
-    for (const key of LOCKED_HEADER_METADATA) {
+    for (const key of metadataKeys) {
       if (key in after && !sameHeaderValue(after[key], before[key])) return key;
     }
   }

@@ -44,8 +44,9 @@ import { RequestActor } from './auth';
 import { readStoredFile, writeStoredFile } from './fileStorage';
 import {
   isInquirySentOrSubmitted,
-  CUSTOMER_FIXED_HEADER_METADATA_KEYS,
   CUSTOMER_NEVER_WRITES_METADATA_KEYS,
+  CUSTOMER_V2_EDITABLE_METADATA_KEYS,
+  STAFF_PRICED_METADATA_KEYS,
   lockedHeaderFieldChanged,
   portalInquiryHeaderLocked,
   isRevisionWorthyHeaderPatch,
@@ -1102,12 +1103,17 @@ export async function updateInquiry(
   if (allowInPlaceCosmeticOnly && getInquiryProcessCode(inquiry) === 'VIP_FAST_TRACK') {
     // The customer's header is fixed whole; staff may still correct contact details and notes in place,
     // but not the priced terms kept in the metadata.
-    const priced = lockedHeaderFieldChanged(
-      inquiry as unknown as Record<string, unknown>,
-      (actor.userType === 'customer'
-        ? input
-        : { commercialMetadata: input.commercialMetadata }) as unknown as Record<string, unknown>
-    );
+    const priced =
+      actor.userType === 'customer'
+        ? lockedHeaderFieldChanged(
+            inquiry as unknown as Record<string, unknown>,
+            input as unknown as Record<string, unknown>
+          )
+        : lockedHeaderFieldChanged(
+            inquiry as unknown as Record<string, unknown>,
+            { commercialMetadata: input.commercialMetadata } as unknown as Record<string, unknown>,
+            STAFF_PRICED_METADATA_KEYS
+          );
     const before = commercialMetadataRecord(inquiry.commercialMetadata);
     const after = input.commercialMetadata !== undefined ? commercialMetadataRecord(input.commercialMetadata) : null;
     const containerChanged =
@@ -1164,16 +1170,24 @@ export async function updateInquiry(
     if (actor.userType === 'customer') {
       // A customer save keeps what the server priced; on a fixed header it keeps the header as approved.
       const customerSentVip = allowInPlaceCosmeticOnly && getInquiryProcessCode(inquiry) === 'VIP_FAST_TRACK';
-      const keep = [
-        ...CUSTOMER_NEVER_WRITES_METADATA_KEYS,
-        ...(customerSentVip || portalInquiryHeaderLocked(inquiry) ? CUSTOMER_FIXED_HEADER_METADATA_KEYS : []),
-      ];
-      const merged: Record<string, unknown> = { ...baseCommercialMetadata };
-      for (const key of keep) {
-        if (key in existingMeta) merged[key] = existingMeta[key];
-        else delete merged[key];
+      if (customerSentVip || portalInquiryHeaderLocked(inquiry)) {
+        // A fixed header keeps the stored metadata whole. On the new version the customer may still pick the
+        // container; on a version sent to Sales nothing in the metadata changes in place.
+        const merged: Record<string, unknown> = { ...existingMeta };
+        if (!customerSentVip) {
+          for (const key of CUSTOMER_V2_EDITABLE_METADATA_KEYS) {
+            if (key in incomingMeta) merged[key] = incomingMeta[key];
+          }
+        }
+        baseCommercialMetadata = merged;
+      } else {
+        const merged: Record<string, unknown> = { ...baseCommercialMetadata };
+        for (const key of CUSTOMER_NEVER_WRITES_METADATA_KEYS) {
+          if (key in existingMeta) merged[key] = existingMeta[key];
+          else delete merged[key];
+        }
+        baseCommercialMetadata = merged;
       }
-      baseCommercialMetadata = merged;
     }
   }
 

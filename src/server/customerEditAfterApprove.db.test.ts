@@ -186,6 +186,27 @@ describe('customer edit after Approve & Send to Sales', { skip: !hasDb && 'DATAB
     assert.equal(after.notes, 'Please call before delivery.');
     assert.equal('freightCost' in afterMeta, false);
     assert.equal('endUser' in afterMeta, false);
+
+    // Keys that feed the price stay as stored on the sent version, even when not named in any list.
+    await updateInquiry(
+      v1.id,
+      { commercialMetadata: { ...stored, exchangeRate: 99, metalPriceDate: '2020-01-01' } },
+      customer
+    );
+    const priced = (await getPrisma()!.commercialInquiry.findUniqueOrThrow({ where: { id: v1.id } }))
+      .commercialMetadata as Record<string, unknown>;
+    assert.equal('exchangeRate' in priced, false);
+    assert.equal('metalPriceDate' in priced, false);
+
+    // Staff can still correct the contact phone in place; the priced terms stay closed to them too.
+    await updateInquiry(v1.id, { commercialMetadata: { ...stored, contactPhone: '+20 100 000 0001' } }, manager);
+    const staffSaved = (await getPrisma()!.commercialInquiry.findUniqueOrThrow({ where: { id: v1.id } }))
+      .commercialMetadata as Record<string, unknown>;
+    assert.equal(staffSaved.contactPhone, '+20 100 000 0001');
+    await assert.rejects(
+      () => updateInquiry(v1.id, { commercialMetadata: { ...staffSaved, destinationPortCode: 'NLRTM' } }, manager),
+      code('INVALID_STATE')
+    );
   });
 
   it('on the new version the customer form can save without touching the fixed header', async () => {
@@ -207,6 +228,15 @@ describe('customer edit after Approve & Send to Sales', { skip: !hasDb && 'DATAB
     assert.equal(rowMeta.priceBasis, 'FIXED');
     assert.equal(rowMeta.endUser, 'Port Authority');
     assert.equal('shippingCost' in rowMeta, false);
+    await updateInquiry(
+      v2.id,
+      { commercialMetadata: { ...rowMeta, exchangeRate: 42, preferredContainerType: '40HC' } },
+      customer
+    );
+    const v2Meta = (await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: v2.id } }))
+      .commercialMetadata as Record<string, unknown>;
+    assert.equal('exchangeRate' in v2Meta, false, 'a price input stays as approved on the new version');
+    assert.equal(v2Meta.preferredContainerType, '40HC', 'the container can still be chosen on the new version');
     await assert.rejects(
       () => updateInquiry(v2.id, { commercialMetadata: { ...meta, deliveryDestination: 'Elsewhere' } }, customer),
       code('INVALID_STATE')

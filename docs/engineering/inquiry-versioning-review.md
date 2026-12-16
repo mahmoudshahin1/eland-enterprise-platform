@@ -2096,3 +2096,36 @@ Scope: `git show 6f6c53c` against 193f620 (answers to pass 12 findings 1 to 11),
 6. **note (not from this commit):** a customer header save on a draft writes `salesComments: ''`, because the key is hidden from the customer and the form sends an empty string. This wipes Sales' comments copied into a new version. Take it up together with finding 1(b), for example by dropping hidden keys from a customer's metadata patch.
 
 Verdict: CHANGES REQUESTED (finding 1)
+
+## Pass 14 (commit 96529b4)
+
+Scope: `git show 96529b4` against 6f6c53c (answers to pass 13 findings 1, 3, 4 and 5), checked against the owner's rules (after Approve & Send to Sales the customer's header is fixed; Edit makes a new version where only the cable lines change; staff keep their own rules).
+
+### Checks run
+
+- DB tests on `eland_branch`, one file at a time: `customerEditAfterApprove.db` 6/6, `inquiryCancelRequest.db` 7/7, `inquiryVersioning.db` 10/10.
+- Unit tests: `inquiryPortalLifecycle`, `inquiryCancelRequest`, `inquiryVersioning`, `offerReadNeverPrices` 35/35; `customerScreenRules` 14/14. Type check total 40 (baseline).
+- Scratch DB test outside the repository (rows removed afterwards), calling `updateInquiry` directly as the customer and as a Sales manager. Results are quoted below.
+
+### Pass 13 findings
+
+1. **Partly fixed.** Freight is closed: `freightCost`, `shippingCost` and `shippingAmount` are dropped from every customer save (`commercialRepository.ts:1164-1177`), and nothing in `src` writes these keys except staff saves, so the container study and shipping services are not affected (they write shipment snapshots, not these metadata keys). The header keys pass 13 named (`contactPhone`, `deliveryDestination`, `endUser`, `deliveryAddress`, `customerPoTenderNo`, `priceBasis`) are kept as stored on a sent VIP version. The fix is still a key list rather than "take no incoming metadata", so other priced keys still go through (finding 1 below).
+2. **Left as a follow-up (agreed).** The fingerprint fix is still correct; the DB test is still missing.
+3. **Fixed for the keys named.** `contactPhone` and `deliveryDestination` are now compared on the header-locked V2 and refused; `endUser`, `deliveryAddress`, `customerPoTenderNo` and `priceBasis` are kept as stored. Scratch check: V2 save with `deliveryDestination` changed → refused; the DB test covers it.
+4. **Fixed.** `priceBasis` is no longer compared, and a customer save keeps the stored value (DB test: stored `FIXED`, form sends `LME` → save succeeds, `FIXED` kept).
+5. **Fixed.** `cancelRequest` is out of the raw visible set; only the filtered object is added (`commercialProjection.ts:95-105`).
+6. **Left as a follow-up (pre-existing).** Still open on drafts and on V2 (scratch: a V2 save with `salesComments: ''` is accepted). Finding 1's fix would close it on V2 as a side effect.
+
+Legitimate flows checked: a customer draft (not sent) still saves incoterms, contact person, `contactPhone`, `deliveryDestination`, `priceBasis`, `endUser`, `deliveryAddress` and `customerPoTenderNo` freely (scratch: all saved; only the three freight keys were dropped, as intended). A V2 customer still saves notes, the PO reference and a container choice. Staff saves on a draft still write freight keys (scratch: `freightCost` 9 and `shippingAmount` 4 saved).
+
+### Findings
+
+1. **major: on a sent VIP version and on the header-locked V2, a customer save still changes priced header keys outside the list, and they reach the price.** `src/server/commercialRepository.ts:1164-1177` keeps only `CUSTOMER_NEVER_WRITES_METADATA_KEYS` and `CUSTOMER_FIXED_HEADER_METADATA_KEYS`; every other incoming key is taken. Scratch DB check as the customer:
+   - Sent V1 (`submittedToSales: true`): `{ exchangeRate: 0.5, rawMaterialExchangeRate: 0.5, metalPriceDate: '2020-01-01' }` with a notes save → all three saved.
+   - V2 (`headerLocked: true`): `{ exchangeRate: 0.5, metalPriceDate: '2020-01-01' }` → both saved.
+   - These are pricing inputs: `vipCalculateService` passes the inquiry metadata into the costing request, `buildFxContextFromCommercialMetadata` (`src/domain/currencyConversion.ts:272-300`) uses `exchangeRate` and `rawMaterialExchangeRate` as the inquiry FX rates, and `readMetalPriceDate` (`src/domain/cableMetalPriceResolution.ts:116`, used at `costingOrchestrationService.ts:274`) picks the published metal quote on or before that date. So on V2 the customer can change the price through header terms, not only through the cable lines, and on a sent version Sales' re-pricing reads the changed values. The customer screen does not offer these edits on a fixed header; the gap is through the API, like pass 13 finding 1.
+   - **Fix:** turn the list into an allow list for a customer on a fixed header. In the merge at `:1164-1177`, when `customerSentVip || portalInquiryHeaderLocked(inquiry)`, start from `existingMeta` and copy from the incoming metadata only `preferredContainerType` and `preferredContainerCount` (V2 only; on a sent VIP version the container change is already refused at `:1113-1117`, so take nothing there). Server-owned keys stay as stored either way. Keep the current behaviour for a draft (all keys except the freight keys). Add `exchangeRate` and `metalPriceDate` cases for V1 and V2 to `customerEditAfterApprove.db.test.ts`. This also stops the V2 `salesComments` wipe (pass 13 finding 6).
+2. **minor (staff regression): the staff in-place check on a sent VIP version changed with the customer list.** `LOCKED_HEADER_METADATA` (`src/domain/inquiryPortalLifecycle.ts:417-425`) is shared by the customer V2 lock and the staff check at `commercialRepository.ts:1105-1110`. Scratch DB check as a Sales manager on a sent V1: `contactPhone` change → refused (it was saved at 6f6c53c), `deliveryDestination` change → refused (saved before), `priceBasis` change → saved (refused before). The comment at `:1103` says staff may still correct contact details in place, and the owner rule says staff keep their own rules; `contactPerson` is still allowed for staff, so the phone and the person now disagree. Impact of the `priceBasis` side is low (it is not a pricing input; it is only in the fingerprint and the version diff).
+   - **Fix:** keep two lists. Use the 6f6c53c list (`destinationPortCode`, `destinationCountryCode`, `copperPriceRate`, `aluminiumPriceRate`, `priceBasis`, `shippingAmount`) for the staff check, and the current list (with `contactPhone` and `deliveryDestination`, without `priceBasis`) only for the customer checks, for example with an `actor` argument or a second exported list for `lockedHeaderFieldChanged`. Add a staff case (contact phone saved in place on a sent version) to the DB test.
+
+Verdict: CHANGES REQUESTED (findings 1, 2)
