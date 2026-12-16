@@ -36,6 +36,7 @@ import {
   applyInquiryProcessToMetadata,
   commercialMetadataRecord,
   resolveInquiryProcess,
+  inquiryProcessForCreator,
 } from '../domain/inquiryProcessResolver';
 import { applySystemMarketMetalDefaultsOnCreate } from '../domain/marketMetalPriceDefaults';
 import { notifyWorkflowTransition } from './workflowNotificationService';
@@ -403,7 +404,8 @@ export async function createV2Inquiry(input: CreateV2InquiryInput, actor: Reques
   assertCanManageInquiry(actor);
   const prisma = requirePrisma();
   const { customerId, customerMasterId, customerName } = await resolveV2Customer(actor);
-  const resolvedProcess = await resolveInquiryProcess(customerMasterId);
+  // Item 15: the same rule as every other create — sales-created runs the Standard path.
+  const resolvedProcess = inquiryProcessForCreator(actor.userType, await resolveInquiryProcess(customerMasterId));
 
   const baseMetadata = applySystemMarketMetalDefaultsOnCreate(
     {

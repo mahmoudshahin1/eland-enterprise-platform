@@ -12,6 +12,7 @@ import { salesPillMatches, type SalesStatusCounts, type SalesStatusPill } from '
 import { requestMatchesSearch } from '../../domain/customCableStatusGroups';
 import { formatDuration } from '../../domain/requestSlaTimeline';
 import type { SalesRequestDto } from '../../services/salesWorkbenchApiService';
+import { shouldOpenOnRowClick } from '../ui/rowClick';
 
 const ageOf = (iso: string) => formatDuration(Date.now() - new Date(iso).getTime());
 const money = (r: SalesRequestDto) =>
@@ -115,7 +116,14 @@ export const SalesWorkbench: React.FC<{
                 <tr
                   key={r.id}
                   id={`sales-request-${r.id}`}
-                  onClick={() => setDrawerId(r.id)}
+                  tabIndex={0}
+                  // Item 14: a row opens its request in place (the drawer); clicks on the row's own controls do not.
+                  onClick={(event) => {
+                    if (shouldOpenOnRowClick(event)) setDrawerId(r.id);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.target === event.currentTarget && event.key === 'Enter') setDrawerId(r.id);
+                  }}
                   className={`cursor-pointer hover:bg-slate-50 ${drawerId === r.id ? 'bg-blue-50/60' : ''}`}
                 >
                   <td className="px-2 py-2 font-mono font-bold text-slate-900">{r.inquiryNumber}</td>

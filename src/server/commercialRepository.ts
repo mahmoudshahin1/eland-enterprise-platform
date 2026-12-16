@@ -71,6 +71,7 @@ import {
   commercialMetadataRecord,
   preserveImmutableInquiryProcess,
   resolveInquiryProcess,
+  inquiryProcessForCreator,
   stripClientInquiryProcessOverrides,
 } from '../domain/inquiryProcessResolver';
 import { appendServerAudit } from './serverAudit';
@@ -247,7 +248,10 @@ export async function createInquiry(
   );
   const systemMetalDefaults = await getEffectiveCreateTimeMarketMetalDefaults();
   const baseMetadata = applySystemMarketMetalDefaultsOnCreate(strippedInputMetadata, systemMetalDefaults);
-  const resolvedProcess = await resolveInquiryProcess(customerMasterId);
+  // Item 15: a sales-created inquiry runs the Standard path for every customer; a customer's own inquiry
+  // keeps the customer's process. The configuration channel below still follows the customer, as before.
+  const customerProcess = await resolveInquiryProcess(customerMasterId);
+  const resolvedProcess = inquiryProcessForCreator(actor.userType, customerProcess);
 
   // Every inquiry tier shares the canonical yearly sequence and allocates inside
   // the same transaction as the document insert.
@@ -262,8 +266,8 @@ export async function createInquiry(
   // VIP Fast Track and explicit Standard assignments enter the V2 configuration path.
   // SYSTEM_DEFAULT Version A creates stay off that channel and keep the existing submit contract.
   if (
-    resolvedProcess.processCode === 'VIP_FAST_TRACK' ||
-    (resolvedProcess.processCode === 'STANDARD_WORKFLOW' && resolvedProcess.source !== 'SYSTEM_DEFAULT')
+    customerProcess.processCode === 'VIP_FAST_TRACK' ||
+    (customerProcess.processCode === 'STANDARD_WORKFLOW' && customerProcess.source !== 'SYSTEM_DEFAULT')
   ) {
     commercialMetadata.workflowChannel = 'V2_CONFIGURATION';
   }

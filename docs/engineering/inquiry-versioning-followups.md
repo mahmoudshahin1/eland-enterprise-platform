@@ -61,3 +61,32 @@ Kept by the implementer. The review record (inquiry-versioning-review.md) is wri
   the whitelisted customer view (src/domain/customerCableRequestView.ts), and the customer approve/cancel
   answers drop both fields (withoutStaffWorkFields in customCableRequestRoutes.ts).
 - Inquiry and request rows open with Enter or Space as well as a click.
+
+## Open decisions recorded in Phase 5
+- Item 15: a staff (sales) user's new inquiry runs STANDARD_WORKFLOW for every customer, Eland included,
+  recorded in the inquiry metadata as source CREATED_BY_SALES (metadata only, no database change). An
+  inquiry a customer creates itself keeps the customer's process (Eland: VIP fast track).
+- Item 15: the configuration channel (V2_CONFIGURATION or the older Version A path) still follows the
+  customer's own setting, as before, so a sales-created inquiry for a customer with no classification keeps
+  the Version A screens. Only the process changes. Moving every sales-created inquiry to one channel is left open.
+- Item 15: a consequence of the decision — VIP-only features (for example the header copper/aluminium price
+  override and VIP calculate) are no longer offered on inquiries sales creates for a VIP customer.
+- Item 15: the seeded "Energya Standard Test Customer" (TEST-STANDARD-001), its STANDARD classification and
+  segment, its test user and all inquiries that use them are left as they are. No code picks a path from it;
+  only the seeding (customerMigration.ts) and the display-name cleanup (safeDisplayLabels.ts) name it.
+- Item 15: the RFQ Intake screen now always says "Standard sales-led workflow"; for a VIP customer it adds that
+  VIP fast track applies only to inquiries the customer creates itself.
+- Item 14: the Sales Requests drawer is the one place: a row opens the request in place; one primary action
+  follows the state (Take, Approve Pricing & Issue Offer or Notify Customer, Create Sales Order & send document,
+  Open the order on Sales Orders); everything else is in "More actions". Nothing was removed.
+- Item 14: both places that create a sales order from an inquiry (the inquiry page and the Sales Requests
+  drawer) use one flow, useSalesOrderCreate. The Sales Orders page's own "direct MTS order" form creates orders
+  without an inquiry and is a different flow; it is unchanged.
+- Item 14: Sales tabs after the one path (none removed):
+  - Sales Requests: the starting point.
+  - RFQ Intake: still needed (sales creates a new inquiry: the Standard path).
+  - Custom Cables Ready for Sales: candidate for removal; ready custom cables are revised and issued from the request.
+  - Inquiries & Quotes: still needed for full editing, versions and documents; also reachable from the request menu.
+- Item 14: the button that creates the sales order was renamed from "Confirm Sales Order & send document" to
+  "Create Sales Order & send document" (same action).
+- Item 14: notification links (?inquiry=…) still open Inquiries & Quotes, as before.

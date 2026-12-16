@@ -114,6 +114,7 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
     { ok: chosen.length > 0 && chosenMissingQty.length === 0, text: 'Every chosen line has a confirmed quantity' },
   ];
   const ready = checks.every((c) => c.ok);
+  // Item 15: an inquiry created here by sales always runs the Standard path, whatever the customer.
   const isVip = customer?.defaultInquiryProcessCode === 'VIP_FAST_TRACK';
 
   const createRequest = async () => {
@@ -229,7 +230,8 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
         <label className={labelCls + ' col-span-full'}>NOTES FOR THE TEAM<input className={fieldCls} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
         {customer && (
           <p className="col-span-full m-0 text-sm">
-            Workflow: <strong>{isVip ? 'A · VIP self-service rules (resolved from this customer)' : 'B · Standard sales-led workflow'}</strong>
+            Workflow: <strong>Standard sales-led workflow</strong>
+            {isVip ? ' (this customer uses VIP fast track only for inquiries it creates itself)' : ''}
             {customer.paymentTerms ? ` · ${customer.paymentTerms}` : ''}{customer.defaultCurrency ? ` · ${customer.defaultCurrency}` : ''}
           </p>
         )}

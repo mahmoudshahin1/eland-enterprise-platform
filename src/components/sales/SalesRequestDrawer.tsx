@@ -1,5 +1,6 @@
 import { offerStatusLabel } from '../../domain/inquiryPortalLifecycle';
 import React, { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { AlertCircle } from 'lucide-react';
 import {
   getSalesDetailApi,
@@ -8,7 +9,8 @@ import {
 } from '../../services/salesWorkbenchApiService';
 import { approveAndIssueQuotation, reviseThenIssueQuotation, fetchV2Quotation, returnV2Quotation, type V2QuotationDto } from '../../services/v2QuotationApiService';
 import { reviseQuotationIfOfferExistsApi, reviseQuotationWithReadyCustomCablesApi, transitionCustomCableRequestApi } from '../../services/customCableRequestApiService';
-import { createSalesOrderForInquiry } from '../../services/commercialInquiryApiService';
+import { useSalesOrderCreate } from '../inquiry-quotation/useCreateSalesOrder';
+import { salesOrderPagePath, salesPrimaryStep, type SalesPrimaryStep } from '../../domain/salesPath';
 import { TaskSection, TaskWorkspace } from '../ui/TaskWorkspace';
 import { ActionBar, type ActionBarAction } from '../ui/ActionBar';
 import { DrumScheduleButton } from '../inquiry-quotation/DrumScheduleButton';
@@ -89,6 +91,9 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
   const [reason, setReason] = useState<{ action: ReasonAction; text: string } | null>(null);
   const [returnReason, setReturnReason] = useState<string | null>(null);
   const [threadId, setThreadId] = useState<string | null>(null);
+  const navigate = useNavigate();
+  // Item 14: the same "create a sales order from an inquiry" flow as the inquiry page.
+  const salesOrderFlow = useSalesOrderCreate({ jwtToken: token, onCreated: () => undefined });
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -193,14 +198,26 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
   const soConfirmed = salesOrder?.status === 'CONFIRMED';
   const confirmOnly = async () => {
     await step('Sales Order confirmed. Approve and send its document when the order details are final.', async () => {
-      const created = await createSalesOrderForInquiry(token!, inquiryId);
+      const created = await salesOrderFlow.createFor(inquiryId);
       setSalesOrder({ id: created.salesOrderId, salesOrderNumber: created.salesOrderNumber, status: 'CONFIRMED', documentApprovedAt: null });
     });
   };
+  // Item 14: one primary action that follows the request's state; the rest go to the "More actions" menu.
+  const primary: SalesPrimaryStep = salesPrimaryStep({
+    canTake: Boolean(a?.canTake),
+    working,
+    issued,
+    accepted,
+    readyCustomCables: readyTcrs.length,
+    hasQuotation: Boolean(quotation),
+    salesOrder: salesOrder ? { id: salesOrder.id, documentApprovedAt: salesOrder.documentApprovedAt } : null,
+  });
+  const placed = (id: SalesPrimaryStep) =>
+    primary === id ? ({ kind: 'primary' } as const) : ({ kind: 'secondary', inMenu: true } as const);
   const actions: ActionBarAction[] = !detail || !a
     ? []
     : [
-        { id: 'take', label: 'Take', kind: 'primary', hidden: !a.canTake, onClick: () => run('take') },
+        { id: 'take', label: 'Take', ...placed('take'), hidden: !a.canTake, onClick: () => run('take') },
         {
           id: 'assign',
           label: 'Assign',
@@ -229,7 +246,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
         {
           id: 'approve_issue',
           label: 'Approve Pricing & Issue Offer',
-          kind: 'accent',
+          ...placed('approve_issue'),
           // With costed custom cables on an existing offer, Sales revises first (V2) and "Notify Customer" issues it.
           hidden: issued || !working || (readyTcrs.length > 0 && Boolean(quotation)),
           onClick: () =>
@@ -238,7 +255,8 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
         {
           id: 'revise_v2',
           label: 'Revise Quotation (V2)',
-          kind: 'primary',
+          kind: 'secondary',
+          inMenu: true,
           hidden: readyTcrs.length === 0 || !quotation,
           onClick: () =>
             step('Quotation revised with the costed custom cables.', () => reviseQuotationWithReadyCustomCablesApi(token!, inquiryId)),
@@ -246,7 +264,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
         {
           id: 'notify_customer',
           label: 'Notify Customer',
-          kind: 'accent',
+          ...placed('notify_customer'),
           hidden: readyTcrs.length === 0,
           onClick: () =>
             step('Revised offer issued and customer notified — the "Offer ready" bar is in their portal.', async () => {
@@ -259,8 +277,8 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
           // rc8: one click does both ERP steps in order — book the order (confirm SO), then approve its document and
           // send it to the customer. A draft SO prepared at the customer's acceptance is confirmed first.
           id: 'confirm_and_send_so',
-          label: soConfirmed ? `Approve & send SO document (${salesOrder!.salesOrderNumber})` : `Confirm Sales Order & send document${salesOrder ? ` (${salesOrder.salesOrderNumber})` : ''}`,
-          kind: 'accent',
+          label: soConfirmed ? `Approve & send SO document (${salesOrder!.salesOrderNumber})` : `Create Sales Order & send document${salesOrder ? ` (${salesOrder.salesOrderNumber})` : ''}`,
+          ...placed('confirm_and_send_so'),
           hidden: !accepted || Boolean(salesOrder?.documentApprovedAt),
           onClick: () =>
             step(
@@ -270,7 +288,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
               async () => {
                 let order = salesOrder;
                 if (!order || order.status !== 'CONFIRMED') {
-                  const created = await createSalesOrderForInquiry(token!, inquiryId);
+                  const created = await salesOrderFlow.createFor(inquiryId);
                   order = { id: created.salesOrderId, salesOrderNumber: created.salesOrderNumber, status: 'CONFIRMED', documentApprovedAt: null };
                   setSalesOrder(order);
                 }
@@ -283,16 +301,26 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
             ),
         },
         {
+          // Item 14: after the order exists, follow it on the Sales Orders page.
+          id: 'open_sales_order',
+          label: salesOrder ? `Open ${salesOrder.salesOrderNumber} on Sales Orders` : 'Open on Sales Orders',
+          ...placed('open_sales_order'),
+          hidden: !salesOrder,
+          onClick: () => navigate(salesOrderPagePath(salesOrder!.id)),
+        },
+        {
           id: 'open_release',
-          label: 'Open Order Release →',
+          label: 'Open Order Release',
           kind: 'secondary',
+          inMenu: true,
           hidden: !salesOrder,
           onClick: () => window.location.assign(`/internal/order-release?order=${encodeURIComponent(salesOrder!.id)}`),
         },
         {
           id: 'open_quotation',
-          label: 'Open quotation',
+          label: 'Open full inquiry (Inquiries & Quotes)',
           kind: 'secondary',
+          inMenu: true,
           hidden: !onOpenQuotation,
           onClick: () => onOpenQuotation!(inquiryId),
         },

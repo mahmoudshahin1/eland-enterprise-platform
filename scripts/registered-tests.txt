@@ -376,3 +376,5 @@ src/components/technical-office/screenRules.test.tsx
 src/server/inquiryListPricing.db.test.ts
 src/components/technical-office/technicalOfficeWork.test.tsx
 src/server/technicalOfficeDashboard.db.test.ts
+src/server/salesCreatedStandardPath.db.test.ts
+src/domain/salesPath.test.ts

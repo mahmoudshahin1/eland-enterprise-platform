@@ -8,6 +8,39 @@ import {
 } from '../../services/commercialInquiryApiService';
 
 /**
+ * Item 14: the one "create a sales order from an inquiry" flow. The inquiry page (through
+ * useCreateSalesOrder below) and the Sales Requests drawer both create orders through it.
+ */
+export function useSalesOrderCreate(options: {
+  jwtToken: string | null;
+  onCreated: (order: CreatedSalesOrderDto) => void | Promise<void>;
+}) {
+  const { jwtToken, onCreated } = options;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  /** Creates (or returns the existing) sales order for the inquiry; throws so callers can show their own error. */
+  const createFor = useCallback(
+    async (inquiryId: string): Promise<CreatedSalesOrderDto> => {
+      if (!jwtToken) throw new Error('You are signed out. Sign in again to create the Sales Order.');
+      setBusy(true);
+      setError(null);
+      try {
+        const order = await createSalesOrderForInquiry(jwtToken, inquiryId);
+        await onCreated(order);
+        return order;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'The Sales Order could not be created.');
+        throw err;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [jwtToken, onCreated]
+  );
+  return { busy, error, createFor };
+}
+
+/**
  * State of the "Create Sales Order" action for the inquiry version that is open. One hook feeds both the header
  * button and the Quotation tab button, so they always show the same label, availability and result.
  */
@@ -18,8 +51,7 @@ export function useCreateSalesOrder(options: {
   onCreated: (order: CreatedSalesOrderDto) => void | Promise<void>;
 }) {
   const { inquiry, jwtToken, isCustomer, onCreated } = options;
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const flow = useSalesOrderCreate({ jwtToken, onCreated });
 
   const readiness: SalesOrderReadiness | null = useMemo(() => {
     if (!inquiry) return null;
@@ -33,18 +65,11 @@ export function useCreateSalesOrder(options: {
     });
   }, [inquiry]);
 
+  const { createFor } = flow;
   const create = useCallback(async () => {
     if (!inquiry || !jwtToken) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await onCreated(await createSalesOrderForInquiry(jwtToken, inquiry.id));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'The Sales Order could not be created.');
-    } finally {
-      setBusy(false);
-    }
-  }, [inquiry, jwtToken, onCreated]);
+    await createFor(inquiry.id).catch(() => undefined);
+  }, [inquiry, jwtToken, createFor]);
 
   const metadata = (inquiry?.commercialMetadata || {}) as Record<string, unknown>;
   const existingNumber = typeof metadata.salesOrderNumber === 'string' ? metadata.salesOrderNumber : null;
@@ -54,8 +79,8 @@ export function useCreateSalesOrder(options: {
     /** Only internal users with a ready inquiry see the button. */
     canCreate: !isCustomer && readiness?.ready === true,
     existingNumber,
-    busy,
-    error,
+    busy: flow.busy,
+    error: flow.error,
     create,
   };
 }

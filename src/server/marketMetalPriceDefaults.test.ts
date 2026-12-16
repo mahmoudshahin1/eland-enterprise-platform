@@ -239,7 +239,9 @@ describe('Market metal price defaults — admin + inquiry create', () => {
         currency: 'USD',
         commercialMetadata: { copperPriceRate: 14600, aluminiumPriceRate: 3300 },
       },
-      salesActor as never
+      // Item 15: only an inquiry the VIP customer creates itself runs VIP fast track (where the header
+      // metal override is allowed); a sales-created inquiry runs the Standard path.
+      { id: 'u-mmpd-vip-cust', name: 'VIP Customer User', userType: 'customer', customerMasterIds: [vipCustomerId] } as never
     );
     createdInquiryIds.push(inquiry.id);
     const updated = await updateInquiry(

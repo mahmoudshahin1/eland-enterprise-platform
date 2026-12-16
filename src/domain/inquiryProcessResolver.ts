@@ -7,9 +7,16 @@ export const INQUIRY_PROCESS_METADATA_KEYS = [
   'inquiryProcessAssignedAt',
 ] as const;
 
+/**
+ * Item 15: where an inquiry's process came from. CREATED_BY_SALES means a sales (staff) user created the
+ * inquiry, so it runs the Standard path whatever the customer's own default is. It lives only in the
+ * inquiry's metadata, so it needs no database change.
+ */
+export type InquiryProcessSourceCode = InquiryProcessSource | 'CREATED_BY_SALES';
+
 export interface ResolvedInquiryProcess {
   processCode: InquiryProcessCode;
-  source: InquiryProcessSource;
+  source: InquiryProcessSourceCode;
 }
 
 export interface CustomerProcessRecord {
@@ -68,6 +75,21 @@ export function resolveInquiryProcessFromCustomer(
   }
 
   return SYSTEM_DEFAULT_INQUIRY_PROCESS;
+}
+
+/**
+ * Item 15: the Standard path is "a sales user created it", not a customer called Standard.
+ * - A staff (sales) user's new inquiry runs STANDARD_WORKFLOW for every customer, Eland included.
+ * - A customer's own new inquiry keeps the customer's process (Eland's VIP fast track).
+ * The customer's own resolution is still returned, so callers that decide other things from it (such as
+ * the configuration channel) keep working as before.
+ */
+export function inquiryProcessForCreator(
+  creatorUserType: string | null | undefined,
+  customerProcess: ResolvedInquiryProcess
+): ResolvedInquiryProcess {
+  if (creatorUserType === 'customer') return customerProcess;
+  return { processCode: 'STANDARD_WORKFLOW', source: 'CREATED_BY_SALES' };
 }
 
 export async function resolveInquiryProcess(
@@ -156,7 +178,8 @@ export function readInquiryProcessFromMetadata(
     source !== 'CUSTOMER_GROUP' &&
     source !== 'CUSTOMER_CLASSIFICATION' &&
     source !== 'CUSTOMER_SEGMENT' &&
-    source !== 'SYSTEM_DEFAULT'
+    source !== 'SYSTEM_DEFAULT' &&
+    source !== 'CREATED_BY_SALES'
   ) {
     return { processCode: code, source: 'SYSTEM_DEFAULT' };
   }
@@ -168,7 +191,8 @@ export function formatInquiryProcessLabel(code: InquiryProcessCode): string {
   return 'Standard Workflow';
 }
 
-export function formatInquiryProcessSourceLabel(source: InquiryProcessSource): string {
+export function formatInquiryProcessSourceLabel(source: InquiryProcessSourceCode): string {
+  if (source === 'CREATED_BY_SALES') return 'Created by sales';
   if (source === 'CUSTOMER_OVERRIDE') return 'Customer override';
   if (source === 'CUSTOMER_GROUP') return 'Customer group';
   if (source === 'CUSTOMER_CLASSIFICATION') return 'Customer classification';
