@@ -215,7 +215,7 @@ describe('Costing box (plan screen 10)', () => {
     assert.match(html, /Copper basis for this week\?/);
     assert.match(html, /Reply to Sales/);
     assert.match(html, /No container study/);
-    assert.match(html, /No files on this quotation/);
+    assert.match(html, /Sales attached no files/);
     assert.doesNotMatch(html, /Engineer comment/);
   });
 

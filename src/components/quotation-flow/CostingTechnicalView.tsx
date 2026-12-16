@@ -114,11 +114,11 @@ export const CostingTechnicalPanel: React.FC<CostingTechnicalPanelProps> = ({ fl
       </div>
 
       <div>
-        <h4 className="mb-2 font-semibold text-[#002f60]">Attachments</h4>
+        <h4 className="mb-2 font-semibold text-[#002f60]">Files from Sales</h4>
         {files === null ? (
           <p className="text-[13px] text-slate-500">{loading ? 'Loading…' : 'The files could not be loaded.'}</p>
         ) : files.length === 0 ? (
-          <p className="text-[13px] text-slate-500">No files on this quotation.</p>
+          <p className="text-[13px] text-slate-500">Sales attached no files. The engineer's TDS for each cable is in the TDS column above.</p>
         ) : (
           <ul className="divide-y divide-[#ccdcec] border border-[#ccdcec]" data-testid="costing-files">
             {files.map((f) => (
