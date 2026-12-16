@@ -2170,6 +2170,21 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     typeof inquiry.commercialMetadata?.releasedAgreementId === 'string'
       ? inquiry.commercialMetadata.releasedAgreementId
       : null;
+  // Item 10: while an issued offer waits for the customer's decision, the offer bar's Accept is the
+  // screen's one primary action, so the inquiry bar and the quotation tab show none of their own.
+  const customerOfferDecisionPending = Boolean(
+    isCustomer &&
+      v2Quotation &&
+      offerAwaitsCustomerDecision(v2Quotation, {
+        draft: portalLifecycle === 'OPEN' || isDraftRevision,
+        grandTotal:
+          !commercialFiguresPending && commercialTotals.grandTotal != null
+            ? Number(commercialTotals.grandTotal)
+            : v2Quotation.sellingPrice != null
+              ? Number(v2Quotation.sellingPrice)
+              : null,
+      })
+  );
   const formatCommercialMoney = (amount: number) =>
     `${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${inquiry.currency || 'USD'}`;
   const hasCalculatedQuotation = Boolean(v2Quotation?.id || inquiry.quotations?.some((row) => row.id));
@@ -2244,17 +2259,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         </div>
       )}
 
-      {isCustomer &&
-        v2Quotation &&
-        offerAwaitsCustomerDecision(v2Quotation, {
-          draft: portalLifecycle === 'OPEN' || isDraftRevision,
-          grandTotal:
-            !commercialFiguresPending && commercialTotals.grandTotal != null
-              ? Number(commercialTotals.grandTotal)
-              : v2Quotation.sellingPrice != null
-                ? Number(v2Quotation.sellingPrice)
-                : null,
-        }) && (
+      {customerOfferDecisionPending && v2Quotation && (
         <CustomerOfferDecisionBar
           inquiryId={inquiry.id}
           quotation={v2Quotation}
@@ -2348,6 +2353,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             actions={
               <div className="flex flex-col gap-2">
               <CustomerInquiryPrimaryActions
+                offerDecisionPending={customerOfferDecisionPending}
                 canEdit={isEditable}
                 editHidden={versionView?.state === 'APPROVED' || Boolean(versionView?.isSuperseded)}
                 editBlockedReason={versionView?.lockedLine}
@@ -3489,6 +3495,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   <CustomerQuotationView
                     inquiryId={inquiry.id}
                     quotation={v2Quotation}
+                    decisionOnOfferBar={customerOfferDecisionPending}
                     onUpdated={() => void load()}
                   />
                 )}

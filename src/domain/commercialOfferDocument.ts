@@ -846,6 +846,8 @@ export function resolveCommercialOfferDisplayDocument(
     destination,
     paymentTerms: text(quotation?.paymentTerms) || text(inquiry.paymentTerms) || null,
     deliveryTerms: text(quotation?.deliveryTerms) || text(inquiry.deliveryTerms) || null,
+    // Same Tolerance clause as the issued offer (lines with no tolerance count as 0%).
+    tolerancePercent: offerTolerancePercent((inquiry.lines || []) as Array<{ cableTolerancePercent?: unknown }>),
     copperBase: meta.copperPriceRate,
     aluminiumBase: meta.aluminiumPriceRate,
     metalCurrency: text(meta.copperPriceCurrency) || currency,

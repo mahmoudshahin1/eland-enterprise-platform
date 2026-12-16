@@ -27,6 +27,8 @@ export interface ActionBarAction {
    * shows one primary button. An action with `reason` still asks for its reason after it is picked.
    */
   inMenu?: boolean;
+  /** Anchor for the customer product tour (rendered as data-tour on the button or menu item). */
+  tour?: string;
 }
 
 const KIND_CLASS: Record<ActionKind, string> = {
@@ -137,6 +139,7 @@ export const ActionBar: React.FC<Props> = ({
               disabled={busy || a.disabled}
               title={a.disabled ? a.hint : undefined}
               data-action={a.id}
+              data-tour={a.tour}
               onClick={() => run(a)}
             >
               {a.label}
@@ -168,6 +171,7 @@ export const ActionBar: React.FC<Props> = ({
                     type="button"
                     role="menuitem"
                     data-action={a.id}
+                    data-tour={a.tour}
                     disabled={busy || a.disabled}
                     title={a.disabled ? a.hint : undefined}
                     className={`block w-full px-3 py-2 text-left text-[13px] font-semibold disabled:cursor-not-allowed disabled:opacity-50 hover:bg-[#eef4fa] ${

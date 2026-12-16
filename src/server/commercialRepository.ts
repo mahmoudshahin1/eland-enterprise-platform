@@ -2602,9 +2602,14 @@ export async function listInquiryActivity(inquiryId: string, actor: RequestActor
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
 
   const groupKey = inquiry.inquiryGroupKey || inquiry.inquiryNumber;
+  // The activity of the other versions is the same customer's only (same scope as listInquiryVersions).
   const family = await prisma.commercialInquiry.findMany({
     where: {
-      OR: [{ id: inquiry.id }, { inquiryGroupKey: groupKey }, { inquiryNumber: groupKey }],
+      OR: [
+        { id: inquiry.id },
+        { inquiryGroupKey: groupKey, customerId: inquiry.customerId },
+        { inquiryNumber: groupKey, customerId: inquiry.customerId },
+      ],
     },
     select: {
       id: true,

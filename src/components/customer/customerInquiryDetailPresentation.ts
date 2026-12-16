@@ -420,19 +420,23 @@ export function resolveVipJourneyStep(input: {
   return 5;
 }
 
-export type CustomerInquiryPrimaryAction = 'copy_to_new_version' | 'send_to_sales' | 'approve' | 'calculate';
+export type CustomerInquiryPrimaryAction = 'offer_decision' | 'copy_to_new_version' | 'send_to_sales' | 'approve' | 'calculate';
 
 /**
  * Item 10.2: the one primary action of the customer inquiry screen. A locked version's next step is
  * Copy to new version; after calculation it is Approve & Send to Sales (or Approve Quotation);
  * otherwise it is Calculate. Every other action sits in the ActionBar's "More actions" menu.
+ * While an issued offer waits for the customer's decision, Accept Offer on the offer bar is the one
+ * primary action, so the inquiry bar shows none ('offer_decision').
  */
 export function customerInquiryPrimaryAction(input: {
+  offerDecisionPending?: boolean;
   canCreateRevision?: boolean;
   canSendToSales?: boolean;
   canApprove?: boolean;
   costingLoading?: boolean;
 }): CustomerInquiryPrimaryAction {
+  if (input.offerDecisionPending) return 'offer_decision';
   if (input.canCreateRevision) return 'copy_to_new_version';
   if (input.canSendToSales && !input.costingLoading) return 'send_to_sales';
   if (input.canApprove) return 'approve';

@@ -115,6 +115,12 @@ export function lineToleranceLocksDrumTolerance(tolerance: LineTolerance | null 
   return tolerance != null && (tolerance.plusPercent != null || tolerance.minusPercent != null);
 }
 
+/** True when a stored drum tolerance holds the same number ("4.0" and 4 match; an empty value never does). */
+function sameTolerance(value: number | string | undefined | null, expected: string): boolean {
+  if (value === undefined || value === null || String(value).trim() === '') return false;
+  return Number(value) === Number(expected);
+}
+
 export function applyLineToleranceToDrumRows<
   T extends {
     drumTolerancePercent: number | string;
@@ -129,9 +135,9 @@ export function applyLineToleranceToDrumRows<
   let changed = false;
   const next = rows.map((row) => {
     if (
-      String(row.drumTolerancePercent) === plus &&
-      String(row.drumTolerancePositivePercent ?? '') === plus &&
-      String(row.drumToleranceNegativePercent ?? '') === minus
+      sameTolerance(row.drumTolerancePercent, plus) &&
+      sameTolerance(row.drumTolerancePositivePercent, plus) &&
+      sameTolerance(row.drumToleranceNegativePercent, minus)
     ) {
       return row;
     }

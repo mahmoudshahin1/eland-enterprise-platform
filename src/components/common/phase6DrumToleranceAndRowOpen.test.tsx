@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { DrumSelectionWorkflowPanel } from './DrumSelectionWorkflowPanel';
 import { DrumCuttingScheduleTable, LOCKED_DRUM_TOLERANCE_TITLE } from './DrumCuttingScheduleTable';
 import { lineToleranceCommitAction } from '../inquiry-quotation/LineToleranceCell';
-import { offerTolerancePercent } from '../../domain/commercialOfferDocument';
+import { offerTolerancePercent, resolveCommercialOfferDisplayDocument } from '../../domain/commercialOfferDocument';
 import {
   applyLineToleranceToDrumRows,
   lineToleranceLocksDrumTolerance,
@@ -59,6 +59,12 @@ describe('Phase 6: the line tolerance is every drum line tolerance', () => {
   it('leaves rows untouched when nothing changes or no line tolerance is set', () => {
     const rows = [row('a', { drumTolerancePercent: '3', drumTolerancePositivePercent: '3', drumToleranceNegativePercent: '2' })];
     assert.equal(applyLineToleranceToDrumRows(rows, { plusPercent: 3, minusPercent: 2 }), rows);
+    // The same number written differently ("4.0" against 4) is not a mismatch.
+    const written = [row('a', { drumTolerancePercent: '4.0', drumTolerancePositivePercent: '4.00', drumToleranceNegativePercent: '4' })];
+    assert.equal(applyLineToleranceToDrumRows(written, { plusPercent: 4, minusPercent: 4 }), written);
+    // An empty value still counts as different.
+    const blank = [row('a', { drumTolerancePercent: '4', drumTolerancePositivePercent: '', drumToleranceNegativePercent: '4' })];
+    assert.notEqual(applyLineToleranceToDrumRows(blank, { plusPercent: 4, minusPercent: 4 }), blank);
     const free = [row('a', { drumTolerancePositivePercent: '7' })];
     assert.equal(applyLineToleranceToDrumRows(free, null), free);
   });
@@ -206,6 +212,33 @@ describe('Offer tolerance clause (owner decision: no tolerance prints 0%)', () =
     // Lines that disagree fall back to the template text, as before.
     assert.equal(offerTolerancePercent([{ cableTolerancePercent: 2 }, { cableTolerancePercent: null }]), null);
     assert.equal(offerTolerancePercent([]), null);
+  });
+
+  it('the draft offer prints 0% when no line has a tolerance, and the line value when one does', () => {
+    const draftTerms = (tolerances: Array<number | null>) =>
+      JSON.stringify(
+        resolveCommercialOfferDisplayDocument({
+          inquiry: {
+            id: 'inq-tol',
+            inquiryNumber: 'INQ-TOL',
+            customerName: 'Tolerance Test',
+            commercialMetadata: {},
+            lines: tolerances.map((t, i) => ({
+              id: `l-${i}`,
+              lineNumber: i + 1,
+              materialNumber: `MAT-${i}`,
+              cableDescription: 'Test cable',
+              requestedQuantity: 1,
+              requestedLengthMeters: 100,
+              cableTolerancePercent: t,
+              commercialLineTotal: 100,
+            })),
+          },
+          quotation: null,
+        } as unknown as Parameters<typeof resolveCommercialOfferDisplayDocument>[0]).document
+      );
+    assert.match(draftTerms([null, null]), /\+\/- 0% per drum\./);
+    assert.match(draftTerms([3, 3]), /\+\/- 3% per drum\./);
   });
 });
 

@@ -16,19 +16,41 @@ WHERE "inquiryGroupKey" IS NULL OR TRIM("inquiryGroupKey") = '';
 WITH RECURSIVE chain AS (
   SELECT c."id", c."inquiryNumber" AS root_number, 1 AS depth
   FROM "CommercialInquiry" c
-  WHERE c."supersedesInquiryId" IS NULL
-     OR NOT EXISTS (SELECT 1 FROM "CommercialInquiry" p WHERE p."id" = c."supersedesInquiryId")
+  WHERE (c."supersedesInquiryId" IS NULL
+     OR NOT EXISTS (SELECT 1 FROM "CommercialInquiry" p WHERE p."id" = c."supersedesInquiryId"))
+    AND COALESCE(c."commercialMetadata"->>'portalSnapshot', 'false') <> 'true'
   UNION ALL
   SELECT c."id", chain.root_number, chain.depth + 1
   FROM "CommercialInquiry" c
   JOIN chain ON c."supersedesInquiryId" = chain."id"
   WHERE chain.depth < 200
+    AND COALESCE(c."commercialMetadata"->>'portalSnapshot', 'false') <> 'true'
 )
 UPDATE "CommercialInquiry" t
 SET "inquiryGroupKey" = chain.root_number
 FROM chain
 WHERE t."id" = chain."id"
   AND t."inquiryGroupKey" IS DISTINCT FROM chain.root_number;
+
+-- 1c. History snapshots (commercialMetadata.portalSnapshot = true) are copies of an inquiry's row with
+--     no supersedes link. They join the inquiry they were copied from: same customer and the same
+--     displayed inquiry number, preferring its current row. A snapshot with no match keeps its key.
+UPDATE "CommercialInquiry" snap
+SET "inquiryGroupKey" = src."inquiryGroupKey"
+FROM (
+  SELECT DISTINCT ON (s."id") s."id" AS snap_id, o."inquiryGroupKey"
+  FROM "CommercialInquiry" s
+  JOIN "CommercialInquiry" o
+    ON o."customerId" = s."customerId"
+   AND o."id" <> s."id"
+   AND COALESCE(o."commercialMetadata"->>'portalSnapshot', 'false') <> 'true'
+   AND COALESCE(o."commercialMetadata"->>'displayInquiryNumber', o."inquiryNumber")
+       = COALESCE(s."commercialMetadata"->>'displayInquiryNumber', s."inquiryNumber")
+  WHERE COALESCE(s."commercialMetadata"->>'portalSnapshot', 'false') = 'true'
+  ORDER BY s."id", o."isCurrent" DESC, o."versionNo" DESC, o."createdAt" DESC
+) src
+WHERE snap."id" = src.snap_id
+  AND snap."inquiryGroupKey" IS DISTINCT FROM src."inquiryGroupKey";
 
 -- 2. Database-level guard, following the partial-index pattern of
 --    20260911220000_financial_offer_snapshot_b4d. The server checks the same rule inside a

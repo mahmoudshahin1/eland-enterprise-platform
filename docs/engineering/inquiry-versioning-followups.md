@@ -148,9 +148,10 @@ Presentation only: no data fetching, route, permission or business rule changed.
 
 Open after this batch:
 
-- On the customer inquiry screen, the Quotation tab of an issued offer without a decision shows the offer's
-  Accept next to the header's primary action, so two primaries can show at once. Fixing it needs the header's
-  primary rule to know the offer's decision state; left open.
+- (Fixed in the final review) While an issued offer waits for the customer's decision, Accept Offer on the
+  offer bar is the screen's one primary action: the inquiry bar shows no primary (customerInquiryPrimaryAction
+  returns 'offer_decision') and the Quotation tab's Accept is secondary. The offer bar keeps Request
+  Clarification and Decline as visible buttons, as before.
 - Other version text built on screens, outside the three named items: CommercialInquiryDetail ("Copied V… to
   new version V…", the accepted note "Superseded by V…", "Revision of V…", the staff quotation rows and the
   quotation label), CustomerOfferDecisionBar, InquiryVersionsPanel, InquiryVersionBanner, QuotationSectionV2
@@ -160,6 +161,17 @@ Open after this batch:
   lose their icons; the mobile-only "New" button and the register empty state's New Inquiry button are gone
   (New Inquiry is on the ActionBar at every width); the expanded row's Open button is secondary; the Excel
   export's data-testid="quotations-export-excel" is now data-action="quotations-export-excel" (no test used
-  it); the old data-tour names on the inquiry actions survive as data-action ids (no tour reads them).
+  it). The product tour's anchors (data-tour="inquiry-calculate", "inquiry-quotation-approve",
+  "inquiry-send-to-sales") are back on the ActionBar buttons through the action's `tour` field. A tour step
+  whose button sits in "More actions" is skipped, as the tour already skips any missing anchor.
 - useCustomerInquiryList.ts holds the register's state and loading moved as they were (374 lines); it can be
   split further. CommercialInquiryDetail.tsx is unchanged apart from the copy dialog sentence.
+
+## Final review fixes (pass 2)
+
+- The migration (not yet deployed, so edited in place) leaves history snapshots out of the version-chain
+  re-key and then gives each snapshot the key of the same customer's inquiry with the same display number.
+- The activity list of an inquiry reads the other versions of the same customer only, like the versions list.
+- The drum-line tolerance check compares numbers, so "4.0" and 4 match and no Apply banner shows for them.
+- The draft offer uses the same tolerance clause as the issued offer: 0% when no line has a tolerance, the
+  line value when all lines agree, and the template's +/- 5% when lines differ (needs the owner's word).

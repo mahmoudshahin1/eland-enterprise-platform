@@ -33,7 +33,10 @@ export function CustomerInquiryPrimaryActions({
   onDiscardRevision,
   editHidden = false,
   editBlockedReason,
+  offerDecisionPending = false,
 }: {
+  /** An issued offer waits for the customer's decision: its Accept is the screen's one primary action. */
+  offerDecisionPending?: boolean;
   /** Item 8: an approved or earlier version shows no Edit or Save at all. */
   editHidden?: boolean;
   /** Why Edit is disabled, shown on the button. */
@@ -61,7 +64,7 @@ export function CustomerInquiryPrimaryActions({
   onCreateRevision?: () => void;
   onDiscardRevision?: () => void;
 }) {
-  const primary = customerInquiryPrimaryAction({ canCreateRevision, canSendToSales, canApprove, costingLoading });
+  const primary = customerInquiryPrimaryAction({ offerDecisionPending, canCreateRevision, canSendToSales, canApprove, costingLoading });
   const calculateDisabled = !canCalculate || costingLoading || !hasLines;
   const calculateHint = !hasLines
     ? 'Add a cable line first.'
@@ -70,16 +73,17 @@ export function CustomerInquiryPrimaryActions({
       : 'This version cannot be calculated now.';
 
   const actions: ActionBarAction[] = [
-    // The one primary action (the ids keep the old data-tour names for the product tour).
+    // The one primary action. `tour` keeps the product tour's anchors (tourSteps.ts) on these buttons.
     {
       id: 'inquiry-copy-to-new-version',
       label: 'Copy to new version',
-      kind: 'primary',
+      kind: primary === 'copy_to_new_version' ? 'primary' : 'secondary',
       hidden: !canCreateRevision,
       onClick: onCreateRevision,
     },
     {
       id: 'inquiry-send-to-sales',
+      tour: 'inquiry-send-to-sales',
       label: 'Approve & Send to Sales',
       kind: primary === 'send_to_sales' ? 'primary' : 'secondary',
       inMenu: primary !== 'send_to_sales',
@@ -88,6 +92,7 @@ export function CustomerInquiryPrimaryActions({
     },
     {
       id: 'inquiry-quotation-approve',
+      tour: 'inquiry-quotation-approve',
       label: 'Approve Quotation',
       kind: primary === 'approve' ? 'primary' : 'secondary',
       inMenu: primary !== 'approve',
@@ -96,6 +101,7 @@ export function CustomerInquiryPrimaryActions({
     },
     {
       id: 'inquiry-calculate',
+      tour: 'inquiry-calculate',
       label: costingLoading ? 'Processing…' : calculateLabel || 'Calculate',
       kind: primary === 'calculate' ? 'primary' : 'secondary',
       inMenu: primary !== 'calculate',

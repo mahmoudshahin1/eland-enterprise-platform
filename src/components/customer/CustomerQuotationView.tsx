@@ -19,6 +19,11 @@ interface CustomerQuotationViewProps {
   inquiryId: string;
   quotation: V2QuotationDto;
   onUpdated?: () => void;
+  /**
+   * The page's offer bar is showing this offer's decision. Its Accept Offer is then the screen's one
+   * primary action, so Accept here is a secondary button.
+   */
+  decisionOnOfferBar?: boolean;
 }
 
 /**
@@ -30,6 +35,7 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
   inquiryId,
   quotation,
   onUpdated,
+  decisionOnOfferBar = false,
 }) => {
   const { jwtToken } = useAuth();
   const view = sanitizeCustomerQuotation(quotation);
@@ -225,7 +231,14 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
             actions={(['ACCEPT', 'REJECT', 'CLARIFICATION'] as const).map((decision) => ({
               id: `decision-${decision.toLowerCase()}`,
               label: decision === 'ACCEPT' ? 'Accept' : decision === 'REJECT' ? 'Reject' : 'Request Clarification',
-              kind: decision === 'ACCEPT' ? ('primary' as const) : decision === 'REJECT' ? ('danger' as const) : ('secondary' as const),
+              kind:
+                decision === 'ACCEPT'
+                  ? decisionOnOfferBar
+                    ? ('secondary' as const)
+                    : ('primary' as const)
+                  : decision === 'REJECT'
+                    ? ('danger' as const)
+                    : ('secondary' as const),
               inMenu: decision !== 'ACCEPT',
               disabled: decisionBusy || !jwtToken,
               onClick: () => {

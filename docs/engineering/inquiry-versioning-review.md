@@ -1458,3 +1458,223 @@ I recommend 1, together with 2 for anything the fix does not catch. Also decide 
 - STOP: P6-2. A decision is needed on the line tolerances that old confirms invented, which the modal now rewrites into the drum lines on open, and on the offer's Tolerance clause.
 - APPROVED: items 2, 3, 4, 5, 6, 8, 9, 11, 12, 13, 14, 15, 16, P6-1, P6-3 and P6-4.
 - `a02f1db` is correct, with N-F-1 and N-F-2 as non-blocking notes.
+
+## Final whole-branch review pass 2
+
+Date: 2026-12-16. Branch `feature/inquiry-versioning` at `bf2881a`. This pass reviews the two commits that answer the final whole-branch review at `a02f1db`: `db5ad04` (items 1 and 7, P6-2, N-F-1) and `bf2881a` (item 10, the customer screen-rules batch). It also re-checks every item approved earlier for regressions. The plan file was read as a specification only (items 1 to 16, item 10 at lines 95 to 106). The product owner's decision of today on the offer was taken as given: "lines without a tolerance show 0%".
+
+**Checks run**
+- `npx tsx --test` on the 19 non-DB test files the branch adds or changes, plus `CustomerHomeHero.test.tsx`, `customerInquiryChromeGuard.test.ts`, `v2CustomerInquiry.test.tsx`, `commercialOfferSingleSource.test.ts` and `customCableFlow.test.ts`, which read the files `bf2881a` split. Results: 162 + 30 + 13 pass, 0 fail.
+- `bash /tmp/tscheck.sh`: total 40, no per-file change against the baseline.
+- Not run:
+  - DB tests, because a full `npm test` was running on the scratch database. This includes the new `inquiryVersionGrouping.db.test.ts`, `marketMetalPriceDefaults`, `drumScheduleReconfirm` and `t3AndT4BatchChecks`.
+  - No database was touched.
+- Read:
+  - the whole `db5ad04` diff and the migration as it now stands;
+  - every remaining reader of `inquiryGroupKey` and `supersedesInquiryId`, on this branch and on `feat/enterprise-admin`;
+  - the old `CustomerInquiryList.tsx` and `CustomerInquiryDetailChrome.tsx` (at `db5ad04`) against `useCustomerInquiryList.ts` and the split files, line by line with `diff -w`;
+  - the old and new `V2CustomerInquiryViews`;
+  - the `bf2881a` changes to Home, quotations, the offer decision, the TO loading pieces and the staff Offer column;
+  - the customer product tour's anchors.
+
+### Verdicts
+
+| Item | Verdict |
+|---|---|
+| 1. One inquiry, versions as children (409 guard) | APPROVED |
+| 2. Registers open on the table | APPROVED |
+| 3. The number opens the inquiry; Back restores filters and page | APPROVED |
+| 4. The open inquiry says which version you are in | APPROVED |
+| 5. One row per inquiry, earlier versions nested | APPROVED |
+| 6. The quotation carries the inquiry version number | APPROVED |
+| 7. Version control and Activity in the header; versions for every role | APPROVED |
+| 8. Edit in place or copy to a new version | APPROVED |
+| 9. Shared design layer (9.1 to 9.5) | APPROVED |
+| 10. Screen design rules | FIX REQUIRED |
+| 11. Every list-or-card screen opens on the list | APPROVED |
+| 12. Technical Office manager: every inquiry at a glance | APPROVED |
+| 13. Technical Office engineer: opens on My work | APPROVED |
+| 14. Sales: one path | APPROVED |
+| 15. Standard path is "sales creates it" | APPROVED |
+| 16. Technical Office request pages | APPROVED |
+| P6-1. Cable Type and Application columns removed | APPROVED |
+| P6-2. Line tolerance is every drum line's fixed tolerance | FIX REQUIRED |
+| P6-3. Rows open on click | APPROVED |
+| P6-4. One row per inquiry in the lists | APPROVED |
+
+### Item 1: APPROVED
+
+Every part of the fix the first pass asked for is in.
+- `familyGroupKey` no longer falls back to the customer reference (`inquiryPortalLifecycleRepository.ts:376-379`).
+- The copy family is limited to the locked row's customer (`:417-420`). So `isCurrent = false`, the Draft check, the sales-order check and the next version number no longer reach another customer's inquiry that shares an old key.
+- `listInquiryVersions` dropped the fallback (`commercialRepository.ts:1288`).
+- The migration backfills empty keys with `inquiryNumber` only (`migration.sql:7-9`) and re-keys every version chain to its first version's number (`:16-31`).
+- The DB test covers two inquiries sharing one key: copying one leaves the other current. It also covers the re-key on a V1/V2 chain plus an unrelated row.
+- Every path that makes a version sets `supersedesInquiryId`, on this branch and on the base: base `createInquiryRevision` and both `copyInquiryToNewVersion`. `copyInquiryAsNew` (a new inquiry) sets no link and keys by its own number. So the chain walk is the right source.
+- Within one customer, two unrelated inquiries that share an old key are still one family in code. Only the migration separates them, which it does for every row it reaches. This is acceptable, because the migration runs before the new code.
+
+**Migration safety on an existing production database**
+- **Recursion and termination.**
+  - The anchor is every row with no link, or with a link to a row that no longer exists.
+  - The recursive step only follows a link from a row already in the result.
+  - A row is in the anchor or reached through its single parent, never both. So each row appears at most once, and `UPDATE … FROM chain` is deterministic.
+- **Cycles.**
+  - A row in a pure loop (A→B→A), or one that names itself, always has an existing parent. So it is never an anchor, and no anchor can reach it, because every row has only one parent.
+  - Such rows are left with their old key and the statement still ends.
+  - The depth cap of 200 is not needed for termination. Rows past depth 200 would keep their old key, but no real chain is that long.
+- **Missing root.** A row whose predecessor was deleted becomes the root of its own chain and takes its own number. This is correct.
+- **No supersedes link.**
+  - Such a row is a root and takes its own `inquiryNumber`, which is unique.
+  - One exception needs a pre-deploy check. `archiveInquirySnapshot` (`inquiryPortalLifecycleRepository.ts:824-878`, also on the base) creates a non-current copy with the live row's key and no link. Nothing calls it today, but if production holds such rows (`commercialMetadata->>'portalSnapshot' = 'true'`), the re-key moves each one to its own key, and it drops out of its inquiry's version list (N-F2-3).
+- **Branches.** Two versions made from the same predecessor both take the root's number, which is correct.
+- **Unique index after the re-key.**
+  - After 1b, two current Drafts can share a key only inside one real chain, or among unreached loop rows.
+  - In either case the `DO` block skips the index with `RAISE WARNING`, and the deploy still succeeds. The first pass's N-F-5 still applies.
+  - The production duplicate check that pass asked for is not recorded (N-F2-5).
+- **Additive.** Only `inquiryGroupKey` changes, and no row or column is dropped. No other table stores the key; the screens read `displayInquiryNumber`, not the key.
+- The migration was edited in place rather than added as a new one (N-F2-2).
+
+### Item 7: APPROVED
+
+- `listInquiryVersions` (`commercialRepository.ts:1276-1306`) now returns only rows of the requested inquiry's `customerId`. It also runs `assertCanAccessInquiryOwnership` on every other row and drops the ones that fail. So a customer never receives another customer's row, even on unclean data.
+- The DB test checks this for a customer and for staff.
+- The header Version control, the Versions panel and the register expander all read this one endpoint.
+- `listInquiryActivity` (`commercialRepository.ts:2604-2608`) still builds its family by key alone. This is the base code, unchanged by the branch, and it is clean after the migration (N-F2-1).
+
+### Item 10: FIX REQUIRED
+
+Most of the batch is done and correct.
+- Home, the register, the inquiry screen, the V2 dashboard, list and detail, and the quotations page use `PageHeader`.
+- Every page with actions has one `CustomerActionBar` with one primary action.
+- Loading, empty and error use the shared `LoadingState`, `EmptyState` and `ErrorState`. S5 and the S2 row now use `LoadingState`.
+- The three version texts named in the first pass now go through the shared helpers.
+- `CustomerInquiryList.tsx` (206 lines), `V2CustomerInquiryViews.tsx` (re-exports) and `CustomerInquiryDetailChrome.tsx` (78 lines) are split. Every old export still resolves.
+
+Two things fail the Done-when check or change behaviour:
+
+1. **More than one primary action on the customer inquiry screen while an offer awaits the customer's decision.** 10.2 asks for exactly one, in the ActionBar.
+   - `customerInquiryPrimaryAction` (`customerInquiryDetailPresentation.ts:430-440`) does not know about the offer. So the header ActionBar keeps its own primary (`CustomerInquiryPrimaryActions.tsx:64`): Calculate, Approve Quotation or Copy to new version.
+   - At the same time, the Standard path's Quotation tab renders a second ActionBar whose primary is Accept (`CustomerQuotationView.tsx:221-245`). The batch notes record this case as open.
+   - The VIP path also shows `CustomerOfferDecisionBar` at the top of the page (`CommercialInquiryDetail.tsx:2247-2269`). It has its own page-local button row with an accent "Accept offer" button (`CustomerOfferDecisionBar.tsx:116-142`), beside the header ActionBar. The notes do not mention this one.
+   - Neither case needs a product decision. **Fix:**
+     - when `offerAwaitsCustomerDecision` holds, make the offer decision the header ActionBar's one primary action;
+     - move Reject and Request Clarification into its "More actions" menu, keeping the reason box;
+     - render the decision through that ActionBar instead of a second bar or a page-local row;
+     - add the case to `customerScreenRules.test.tsx`.
+2. **The customer product tour lost two steps.**
+   - `tourSteps.ts:96` and `:107` anchor the "Calculate" and "Approve quotation" steps on `[data-tour="inquiry-calculate"]` and `[data-tour="inquiry-quotation-approve"]`.
+   - Before `bf2881a` the customer header buttons carried these attributes (`CustomerInquiryDetailChrome.tsx:200` and `:222` at `db5ad04`). The ActionBar writes only `data-action` (`ActionBar.tsx:139`, `:170`), and the other `inquiry-calculate` anchor (`CommercialInquiryDetail.tsx:2489`) is inside the staff-only block.
+   - `filterVisibleTourSteps` (`runCustomerTour.ts:22-27`) drops missing anchors silently. So customers no longer get these two steps.
+   - The batch note "no tour reads them" (`inquiry-versioning-followups.md:163`) is wrong.
+   - **Fix:** let `ActionBarAction` carry a tour id rendered as `data-tour` on the bar button. Set it on Calculate and Approve Quotation, and add a test that every `data-tour` selector in `tourSteps.ts` exists in a customer component.
+
+The rest of item 10 holds; see N-F2-9 to N-F2-12 for what stays open.
+
+**bf2881a beyond presentation: what I compared**
+- **`useCustomerInquiryList.ts` against the old `CustomerInquiryList.tsx`.** The state, effects and handlers moved unchanged; `diff -w` differs only in the function signature and `switchTab`, whose body is the old tab button's `onClick` unchanged. Everything listed below is the same as before:
+  - **Fetches:** the same `fetchCommercialInquiries` and `fetchCommercialQuotations` calls with the same arguments and sort, the same KPI filters, and the same refresh on `portal-inquiry-changed` and when the tab becomes visible.
+  - **Filters and memory:** the same filters, debounce and restore from memory.
+  - **Pagination:** the same page size options and the same clamp to the last page.
+  - **Actions:**
+    - row click and Enter;
+    - the expander, which only shows earlier versions when they exist;
+    - the expanded panel's Copy, Edit and Open;
+    - the row menu's Edit, Continue, Copy as new draft and View Quotation;
+    - the select-all box;
+    - the CSV and Excel export handlers.
+  - **Views:** the filter controls and footer are identical, and so are both quotation views.
+  - `useQueueView` moved into the page component, and still opens on the table.
+- **Customer inquiry detail actions.** Each old button keeps its handler and its show and disable rules:
+  - Copy to new version, Edit, Save, Calculate, Approve & Send to Sales, Approve Quotation, Cancel, Discard Revision and Copy.
+  - `CommercialInquiryDetail` passes the same props, and every handler is a closure that ignores its argument, so dropping the click event changes nothing.
+  - What moves is placement: non-primary actions go into "More actions", and the ActionBar still applies `disabled` inside the menu.
+  - What is new is the explanatory titles on disabled actions.
+- **Offer decision.** Accept, Reject and Request Clarification call `recordCustomerQuotationDecision` exactly as before, with the same reason rule and disabled rule.
+- **Nothing new is shown to a customer.**
+  - The header's `VersionLabel` and status badge use the same helpers and fields as before. `QuotationVersionLabel` reads fields already in the customer quotation view.
+  - The copy dialog's `VersionLabel` reads the open inquiry.
+  - Export CSV and Export Excel are now also reachable at phone width. Their data is unchanged.
+- **Staff side.** The staff Offer column produces the same text through `quotationRef`. `portalCanceledSubtitle` produces the same "Superseded by V{n}" through `portalVersionLabel`.
+
+### P6-2: FIX REQUIRED (one place still prints the old clause)
+
+What the commit decides and does is correct:
+- **No rewrite on open.**
+  - Opening the modal on a CONFIRMED plan no longer rewrites or re-confirms it (`DrumSelectionWorkflowPanel.tsx:249-256`).
+  - `planLifecycle` comes from the stored schedule on mount, so there is no race.
+  - A mismatch shows "Apply line tolerance to all drum lines" (`:1270-1287`). The button changes the rows, `rowsNeedPersist` turns true (the row signature includes both tolerances), and the existing auto-confirm then saves the plan. The plan is confirmed only on that press.
+  - An unconfirmed schedule still takes the line tolerance on open, as Phase 6 approved.
+  - Read-only versions are untouched.
+- **The cell saves on leaving.** It now saves once focus leaves the whole cell (`LineToleranceCell.tsx:91-98`), which closes N-F-1. Enter blurs to a target outside the cell, so it still saves.
+- **The issued offer.** It prints 0% for lines with no tolerance (`offerTolerancePercent`, `commercialOfferDocument.ts:925-939`, used at `v2QuotationRepository.ts:982`). Issued snapshots are not changed.
+
+The problem:
+- The draft offer the VIP customer and staff read before issue still prints the template text for those same lines. `resolveCommercialOfferDisplayDocument` builds the LIVE_DRAFT document without a tolerance (`commercialOfferDocument.ts:838-862`), so `buildCommercialTerms` falls back to "+/- 5% per drum." (`:376-379`). It is shown in `VipCommercialOfferDocumentViewer` (Documents and Quotation tabs, `CommercialInquiryDetail.tsx:3240`, `:3442`).
+- So under the owner's decision a quote whose lines have no tolerance shows ±5% on the draft and ±0% once issued.
+- **Fix:**
+  - pass `tolerancePercent: offerTolerancePercent(inquiry.lines || [])` in that call;
+  - widen the `lines` input type, which already carries `cableTolerancePercent`;
+  - add a test that the draft and the issued document print the same clause.
+
+Still open for the owner: N-F2-6 (mixed lines) and N-F2-7 (the one-off data fix). Neither blocks this verdict.
+
+### Regressions in items approved earlier
+
+None found.
+- **Items 2, 3, 11.** The register still opens on the table with the shared toggle, nothing stored. The number and row open through `openInquiry`, which remembers filters and page. Breadcrumbs are now buttons that `navigate()`, a PUSH as before, so Back still restores.
+- **Items 4, 5, 6.** The header shows `VersionLabel`. The register expander and `InquiryVersionRows` are unchanged and now read the scoped versions endpoint. The quotation version wording is unchanged.
+- **Item 8.** Edit and Save stay hidden on approved or earlier versions (`editHidden`), and Copy to new version still replaces Edit.
+- **Item 9.** `LoadingState` is added to `ui` and exported. `designLayer.test.tsx` passes.
+- **Items 12, 13, 16.** `TechnicalOfficeLoading` now renders the shared `LoadingState`, with the same markup. S2 and S5 only changed their loading line.
+- **Items 14, 15.** These were untouched.
+- **P6-1, P6-3, P6-4.**
+  - The columns are still gone.
+  - Row click, Enter and text selection behave as before in the customer, quotation and V2 lists. `CustomerInquiryTable` and `CustomerQuotationListViews` are verbatim moves.
+  - There is still one row per inquiry.
+
+### Non-blocking notes
+
+- **N-F2-1. `listInquiryActivity` builds the family by key alone.** See `commercialRepository.ts:2604-2608`. This is base code, and customers can read it through the header Activity tab. It is clean after the re-key, but it should get the same customer scope as `listInquiryVersions`, so that it does not depend on clean data either.
+- **N-F2-2. The migration `20261215220000_inquiry_one_working_version` was edited in place.**
+  - Any database that already applied the earlier text (the scratch database, any staging) will not run step 1b.
+  - `prisma migrate dev` will report the migration as modified.
+  - Either confirm that no shared environment applied it, or move 1b into a new migration.
+- **N-F2-3. Pre-deploy check for snapshot rows.** Run `SELECT COUNT(*) FROM "CommercialInquiry" WHERE "commercialMetadata"->>'portalSnapshot' = 'true'`. If it is not 0, link those rows to their live row before the re-key; otherwise each leaves its inquiry's version list.
+- **N-F2-4. The DB tests of this commit were not run in this pass.** This covers `inquiryVersionGrouping.db.test.ts`. Confirm that they pass in the running `npm test`.
+- **N-F2-5. Production duplicate check.** The first pass's check is still not recorded. After a dry run of the migration on a copy of production, `SELECT "inquiryGroupKey", COUNT(*) FROM "CommercialInquiry" WHERE "isCurrent" AND "status" = 'DRAFT' GROUP BY 1 HAVING COUNT(*) > 1` must be empty, or the unique index is skipped with only a warning.
+- **N-F2-6. Mixed tolerances on one quote.** A quote with one line at ±2% and the rest without a tolerance now gives `[2, 0]`, so the clause falls back to "+/- 5% per drum". `a02f1db` printed ±2%. Under the owner's decision, 5% is wrong for every line of that quote. The owner should say what the clause says when lines differ: per line, the largest value, or a tolerance required before issue.
+- **N-F2-7. Invented line tolerances on existing data are still there.**
+  - Option 1 (the one-off data fix) was neither decided nor run.
+  - Option 2 removed the silent rewrite on open. But any row edit in the modal (`DrumSelectionWorkflowPanel.tsx:184`), the Apply button, VIP Calculate or Auto-optimize on such a line still sets every drum row to the invented 0% (or 1%). The new value shows on screen after the edit.
+  - Confirm with the owner whether to run option 1 before release.
+- **N-F2-8. The mismatch banner compares strings** (`drumScheduleSummary.ts:131-135`).
+  - Old rows without the `+`/`−` fields, or with "4.0" against "4", show the banner although the values agree.
+  - Pressing Apply then changes the rows but not their signature, so nothing is saved.
+  - Compare numbers instead.
+- **N-F2-9. Version text still built on screens.** The batch lists this as open:
+  - `InquiryVersionsPanel.tsx:111`, `:123`, `:131` and `:139`;
+  - `InquiryVersionBanner.tsx:40`;
+  - `CustomerOfferDecisionBar.tsx:104`;
+  - the `CommercialInquiryDetail` notes.
+  The `<option>` texts can use the string helper (`inquiryVersionLabel(...).text`) where the component cannot render.
+- **N-F2-10. Owner sign-off on visible changes.** These are listed at `inquiry-versioning-followups.md:157-161`:
+  - the Home photo banner and the navy hero are gone;
+  - the mobile-only New button and the empty state's New Inquiry button are gone;
+  - the breadcrumbs are buttons;
+  - the action icons are gone.
+- **N-F2-11. `useCustomerInquiryList.ts` is 374 lines,** over the "about 300" of 10.6. The fetch and the export handlers could move out.
+- **N-F2-12. `V2CustomerInquiryDetailView` has two ways back to the same place.** It has both a "Back to My Inquiries" link and a breadcrumb to the same page. Its header shows no version label, which 10.1 asks for "where there is one". The old view had none either.
+- **N-F2-13. Still open from the first pass.**
+  - N-F-2: no end-to-end test of clearing the line tolerance.
+  - N-F-3, N-F-4, N-F-5 and N-F-6.
+  - N-F-7: N-P6-3; N-P6-15, which matters less now that open no longer reconfirms; N-P6-16 to N-P6-18.
+  - N-F-8, N-F-9 and N-F-10.
+  - N-F-1 is closed by `db5ad04`.
+
+### Verdict
+
+- **FIX REQUIRED: item 10.**
+  - The customer inquiry screen shows two primary actions while an offer awaits the decision: `customerInquiryDetailPresentation.ts:430-440`, `CustomerQuotationView.tsx:221-245`, `CustomerOfferDecisionBar.tsx:116-142`.
+  - The customer tour lost its Calculate and Approve quotation anchors: `tourSteps.ts:96`, `:107` against `ActionBar.tsx:139`.
+- **FIX REQUIRED: P6-2.** The draft offer still prints "+/- 5% per drum" for lines with no tolerance (`commercialOfferDocument.ts:838-862`).
+- **APPROVED:** items 1 to 9, 11 to 16, P6-1, P6-3 and P6-4. Items 1 and 7 are now approved; the migration is safe as written, given the pre-deploy checks in N-F2-3 and N-F2-5.

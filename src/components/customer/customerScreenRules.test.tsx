@@ -242,6 +242,32 @@ describe('item 10.2: one primary action per customer screen, in the shared Actio
     assert.equal((quotation.match(/'primary'/g) || []).length, 1, 'Accept is the decision primary');
     assert.match(quotation, /inMenu: decision !== 'ACCEPT'/);
   });
+
+  it('while an offer waits for a decision, the offer bar holds the one primary action', () => {
+    assert.equal(customerInquiryPrimaryAction({ offerDecisionPending: true, canApprove: true }), 'offer_decision');
+    assert.equal(customerInquiryPrimaryAction({ offerDecisionPending: true, canCreateRevision: true }), 'offer_decision');
+    for (const state of [{}, { canApprove: true }, { canSendToSales: true }, { canCreateRevision: true }]) {
+      const html = render(<CustomerInquiryPrimaryActions {...primaryActionProps} {...state} offerDecisionPending />);
+      assert.equal(countPrimaries(html), 0, JSON.stringify(state));
+    }
+    const detail = read('src/components/inquiry-quotation/CommercialInquiryDetail.tsx');
+    assert.match(detail, /offerDecisionPending=\{customerOfferDecisionPending\}/);
+    assert.match(detail, /decisionOnOfferBar=\{customerOfferDecisionPending\}/);
+    assert.match(detail, /\{customerOfferDecisionPending && v2Quotation && \(\s*<CustomerOfferDecisionBar/);
+    // The quotation tab's Accept steps down to secondary while the offer bar shows the decision.
+    assert.match(read(`${C}/CustomerQuotationView.tsx`), /decisionOnOfferBar\s*\?\s*\('secondary' as const\)/);
+  });
+
+  it('the product tour still finds Calculate and Approve quotation on the action bar', () => {
+    const steps = read(`${C}/tour/tourSteps.ts`);
+    for (const anchor of ['inquiry-calculate', 'inquiry-quotation-approve']) {
+      assert.ok(steps.includes(`[data-tour="${anchor}"]`), anchor);
+    }
+    const calculate = render(<CustomerInquiryPrimaryActions {...primaryActionProps} />);
+    assert.match(calculate, /data-action="inquiry-calculate" data-tour="inquiry-calculate"/);
+    const approve = render(<CustomerInquiryPrimaryActions {...primaryActionProps} canApprove />);
+    assert.match(approve, /data-action="inquiry-quotation-approve" data-tour="inquiry-quotation-approve"/);
+  });
 });
 
 describe('item 10.5: shared loading, empty and error pieces', () => {
