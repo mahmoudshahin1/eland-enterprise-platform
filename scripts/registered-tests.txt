@@ -408,4 +408,5 @@ src/server/quotationFlowCore.db.test.ts
 src/components/quotation-flow/CoreFlowViews.test.tsx
 src/server/quotationFlowEland.db.test.ts
 src/server/quotationFlowVersions.db.test.ts
+src/components/quotation-flow/VersionViews.test.tsx
 src/components/customer/elandPathIsolation.test.tsx

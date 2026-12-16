@@ -731,8 +731,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   }, [inquiry?.id]);
   // Item 8: Edit changes the current version in place, and only while it is Draft.
   const versionView = useMemo(
-    () => buildInquiryVersionView({ inquiry, versions, isCustomer }),
-    [inquiry, versions, isCustomer]
+    () => buildInquiryVersionView({ inquiry, versions, isCustomer, actor: currentUser }),
+    [inquiry, versions, isCustomer, currentUser]
   );
   const isEditable = Boolean(versionView?.canEditInPlace);
   const editingLine = resolveOpenLine(inquiry?.lines, editingLineId);
