@@ -502,10 +502,16 @@ const HOUR_MS = 60 * 60 * 1000;
 const CAIRO = 'Africa/Cairo';
 
 const offsetFormatter = new Intl.DateTimeFormat('en-US', { timeZone: CAIRO, timeZoneName: 'shortOffset' });
-const weekdayFormatter = new Intl.DateTimeFormat('en-US', { timeZone: CAIRO, weekday: 'short' });
 
-/** Cairo offset from UTC in ms at that moment (+2h in winter, +3h in summer). */
-export function cairoOffsetMs(at: Date): number {
+/**
+ * The offset only changes on whole hours (daylight saving), so it is looked up once per UTC hour.
+ * Intl formatting costs microseconds per call, and the counters ask once per day of a quotation's
+ * life for every row of a list; without this a list of year-old quotations spent most of its time here.
+ */
+const offsetByHour = new Map<number, number>();
+const OFFSET_CACHE_LIMIT = 200_000;
+
+function readCairoOffsetMs(at: Date): number {
   const part = offsetFormatter.formatToParts(at).find((p) => p.type === 'timeZoneName')?.value || 'GMT+2';
   const m = /GMT([+-])(\d{1,2})(?::(\d{2}))?/.exec(part);
   if (!m) return 2 * HOUR_MS;
@@ -513,10 +519,26 @@ export function cairoOffsetMs(at: Date): number {
   return sign * (Number(m[2]) * HOUR_MS + Number(m[3] || 0) * 60 * 1000);
 }
 
+/** Cairo offset from UTC in ms at that moment (+2h in winter, +3h in summer). */
+export function cairoOffsetMs(at: Date): number {
+  const hour = Math.floor(at.getTime() / HOUR_MS);
+  const cached = offsetByHour.get(hour);
+  if (cached !== undefined) return cached;
+  const offset = readCairoOffsetMs(at);
+  if (offsetByHour.size >= OFFSET_CACHE_LIMIT) offsetByHour.clear();
+  offsetByHour.set(hour, offset);
+  return offset;
+}
+
+/** Cairo weekday (0 = Sunday) from the moment and its Cairo offset: plain arithmetic, no Intl call. */
+function cairoWeekday(ms: number, offset: number): number {
+  return new Date(ms + offset).getUTCDay();
+}
+
 /** Friday and Saturday are the weekend. */
 export function isCairoWorkingDay(at: Date): boolean {
-  const day = weekdayFormatter.format(at);
-  return day !== 'Fri' && day !== 'Sat';
+  const day = cairoWeekday(at.getTime(), cairoOffsetMs(at));
+  return day !== 5 && day !== 6;
 }
 
 /** Working milliseconds between two moments: the parts that fall on Sunday to Thursday, Cairo time. */
@@ -534,7 +556,8 @@ export function workingMsBetween(from: Date, to: Date): number {
     let boundary = nextLocalMidnight - offset;
     if (boundary <= cursor) boundary = cursor + HOUR_MS;
     const stop = Math.min(boundary, end);
-    if (isCairoWorkingDay(at)) total += stop - cursor;
+    const weekday = cairoWeekday(cursor, offset);
+    if (weekday !== 5 && weekday !== 6) total += stop - cursor;
     cursor = stop;
   }
   return total;
