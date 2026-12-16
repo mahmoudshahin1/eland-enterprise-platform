@@ -183,7 +183,7 @@ export function masterEntityLinksForModule(moduleId: string): ModuleMasterEntity
           ownerModuleId: 'CABLE_MASTER',
           permissions: ['CABLE:CABLE_MASTER:VIEW'],
           scope: 'GLOBAL',
-          v1Path: '/internal/cable-parameters',
+          v1Path: '/internal/master-data',
         },
         {
           entityCode: 'DrumMaster',

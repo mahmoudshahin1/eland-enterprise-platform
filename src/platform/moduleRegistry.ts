@@ -376,7 +376,7 @@ export const PLATFORM_MODULE_REGISTRY: PlatformModuleDefinition[] = [
     ownedApis: ['/api/cables', '/api/master/cables', '/api/master/drums'],
     dependencies: ['MASTER_DATA'],
     workspaceEntry: '/v2/modules/cable_master',
-    legacyWorkspaceEntry: '/internal/cable-parameters',
+    legacyWorkspaceEntry: '/internal/master-data',
     surfaces: surfaces({
       workspace: 'IMPLEMENTED',
       master: 'IMPLEMENTED',

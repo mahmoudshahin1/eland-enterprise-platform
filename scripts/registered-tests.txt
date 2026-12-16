@@ -30,6 +30,7 @@ src/platform/containerStudy05i.e2e.test.ts
 src/platform/containerStudyVersionACompatibility.test.ts
 src/auth/loginRoutes.test.ts
 src/app/shellRoutes.test.ts
+src/app/internalNavigation.test.ts
 src/app/customerPortalNav.test.ts
 src/domain/customerServiceCase.test.ts
 src/domain/supportChat.test.ts

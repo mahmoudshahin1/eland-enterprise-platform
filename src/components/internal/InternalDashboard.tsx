@@ -6,7 +6,6 @@ import { fetchMyWorkflowTasks, type MyWorkflowTask } from '../../services/workfl
 import { useAuth } from '../../context/AuthContext';
 import { internalPathForTab } from '../../app/shellRoutes';
 import {
-  Sliders,
   FileText,
   FileCheck,
   Users,
@@ -125,10 +124,6 @@ export const InternalDashboard: React.FC<InternalDashboardProps> = ({ onNavigate
             <button type="button" className="eq-btn3" onClick={() => onNavigateTab('sales_quotations')}>
               <FileText className="h-4 w-4" aria-hidden />
               Quotations
-            </button>
-            <button type="button" className="eq-btn2" onClick={() => onNavigateTab('cable_configurator')}>
-              <Sliders className="h-4 w-4" aria-hidden />
-              Cable parameters
             </button>
             <button type="button" className="eq-btn2" onClick={() => onNavigateTab('master_data')}>
               <FileSpreadsheet className="h-4 w-4" aria-hidden />

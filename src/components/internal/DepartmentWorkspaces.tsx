@@ -37,10 +37,7 @@ const DEPARTMENTS: Dept[] = [
     icon: Cpu,
     purpose: 'Custom cable requests (TCR): review, design, assign an existing cable or release a new one.',
     permission: 'technicalOffice',
-    links: [
-      { label: 'Technical Office', tab: 'technical_office' },
-      { label: 'Cable parameters', tab: 'cable_configurator' },
-    ],
+    links: [{ label: 'Technical Office', tab: 'technical_office' }],
     countKey: 'tcrOpen',
     countLabel: 'open requests',
   },

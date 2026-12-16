@@ -12,7 +12,6 @@ import { BrandLogo } from '../BrandLogo';
 import { ENABLE_AI_QUOTATION_ASSISTANT } from '../../config/featureFlags';
 import {
   LayoutDashboard,
-  Sliders,
   Calculator,
   Box,
   CreditCard,
@@ -163,7 +162,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'overview', label: 'Internal Dashboard', icon: BarChart3, permissionKey: 'overview', group: 'Overview' },
     { id: 'departments', label: 'Department Workspaces', icon: LayoutGrid, permissionKey: 'overview', group: 'Overview' },
     { id: 'technical_office', label: 'Technical Office', icon: Cpu, permissionKey: 'technicalOffice', group: 'Engineering' },
-    { id: 'cable_configurator', label: 'Cable Parameters', icon: Sliders, permissionKey: 'technicalOffice', group: 'Engineering' },
     { id: 'costing_pricing', label: 'Costing Configuration', icon: DollarSign, permissionKey: 'costingPricing', group: 'Commercial' },
     { id: 'sales_quotations', label: 'Sales Quotations', icon: FileSpreadsheet, permissionKey: 'salesQuotations', group: 'Commercial' },
     { id: 'crm', label: 'CRM', icon: Users, permissionKey: 'salesQuotations', group: 'Commercial' },
@@ -179,7 +177,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'user_management', label: 'Administration', icon: Users, permissionKey: 'userManagement', group: 'Administration' },
   ];
 
-  // Filter internal items based on user's authorized access claims (Cable Configurator and Overview always accessible)
+  // Filter internal items based on user's authorized access claims (Overview always accessible)
   const sidebarRoleCodes = [...(currentUser?.roles || []), currentUser?.role || ''];
   const authorizedInternalNavItems = internalNavItems.filter(
     (item) =>
@@ -187,7 +185,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       isInternalTabAllowed(item.id as InternalNavTab, sidebarRoleCodes) &&
       (item.anyOf
         ? item.anyOf.some((k) => hasPermission(k))
-        : item.id === 'cable_configurator' || item.permissionKey === 'overview' || hasPermission(item.permissionKey))
+        : item.permissionKey === 'overview' || hasPermission(item.permissionKey))
   );
 
   return (

@@ -9,7 +9,6 @@ import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { PlatformMode, CustomerPortalTab, InternalPortalTab, SystemNotification, SalesOrderStatus } from './types';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { isInternalNavItemHidden } from './domain/technicalOfficeHiddenModules';
 import { focusedHomeTab, isInternalTabAllowed } from './domain/internalNavPolicy';
 import { resolveNotificationTarget } from './domain/notificationNavigation';
 import { LoginModal } from './components/auth/LoginModal';
@@ -44,7 +43,6 @@ import { LayoutDashboard, Calculator, Menu as MenuIcon } from 'lucide-react';
 
 const CustomerDashboard = lazy(() => import('./components/customer/CustomerDashboard').then((m) => ({ default: m.CustomerDashboard })));
 const CustomerInquiryDetail = lazy(() => import('./components/customer/CustomerInquiryDetail').then((m) => ({ default: m.CustomerInquiryDetail })));
-const CableConfiguratorHub = lazy(() => import('./components/cable-configurator/CableConfiguratorHub').then((m) => ({ default: m.CableConfiguratorHub })));
 const PriceEstimation = lazy(() => import('./components/customer/PriceEstimation').then((m) => ({ default: m.PriceEstimation })));
 const TdsDocumentLibrary = lazy(() => import('./components/customer/TdsDocumentLibrary').then((m) => ({ default: m.TdsDocumentLibrary })));
 const SupportCenter = lazy(() => import('./components/customer/SupportCenter').then((m) => ({ default: m.SupportCenter })));
@@ -170,10 +168,8 @@ function CustomerPortalPages({
 
 function InternalPortalPages({
   onAddNotification,
-  onSetGeneratedCableCode,
 }: {
   onAddNotification: (notif: SystemNotification) => void;
-  onSetGeneratedCableCode: (code: string) => void;
 }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -212,20 +208,9 @@ function InternalPortalPages({
           <AccessRestricted moduleName="Technical Office & Cable Specs" />
         ))}
 
-      {internalTab === 'cable_configurator' && isInternalNavItemHidden('cable_configurator', [...(currentUser?.roles || []), currentUser?.role || '']) && (
-        <AccessRestricted moduleName="Cable Parameters" />
-      )}
-
-      {internalTab === 'cable_configurator' && !isInternalNavItemHidden('cable_configurator', [...(currentUser?.roles || []), currentUser?.role || '']) && (
-        <CableConfiguratorHub
-          onNavigateTab={(tab) => {
-            if (tab === 'price_estimation') {
-              goInternalTab('sales_quotations');
-            }
-          }}
-          onSetGeneratedCableCode={onSetGeneratedCableCode}
-        />
-      )}
+      {/* The internal Cable Parameters (cable builder) page is retired: its old links open the inquiries page.
+          The customer "Build via Parameters" flow is separate and unchanged. */}
+      {internalTab === 'cable_configurator' && <Navigate to={internalPathForTab('sales_quotations')} replace />}
 
       {internalTab === 'costing_pricing' &&
         (hasPermission('costingPricing') ? (
@@ -534,10 +519,7 @@ function AuthenticatedShell() {
             notifications={notifications}
           />
         ) : (
-          <InternalPortalPages
-            onAddNotification={handleAddNotification}
-            onSetGeneratedCableCode={setSelectedCableCode}
-          />
+          <InternalPortalPages onAddNotification={handleAddNotification} />
         )}
         </Suspense>
       </div>
