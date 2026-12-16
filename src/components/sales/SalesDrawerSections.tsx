@@ -35,7 +35,12 @@ export const InquiryFacts: React.FC<{ detail: SalesDetailDto }> = ({ detail }) =
       <Fact label="Incoterms" value={dash(inquiry.incoterms)} />
       <Fact label="Payment terms" value={dash(inquiry.paymentTerms)} />
       <Fact label="Delivery date" value={inquiry.requestedDeliveryDate ? new Date(inquiry.requestedDeliveryDate).toLocaleDateString() : '—'} />
-      {inquiry.outcome && <Fact label="Outcome" value={`${inquiry.outcome}${inquiry.outcomeReason ? `: ${inquiry.outcomeReason}` : ''}`} />}
+      {inquiry.outcome && (
+        <Fact
+          label="Outcome"
+          value={`${inquiry.outcome === 'CANCELLED_BY_CUSTOMER' ? 'Cancelled by the customer' : inquiry.outcome}${inquiry.outcomeReason ? `: ${inquiry.outcomeReason}` : ''}`}
+        />
+      )}
     </dl>
   );
 };

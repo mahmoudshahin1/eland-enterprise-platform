@@ -32,6 +32,7 @@ import { allocateSalesOrderNumber } from './salesOrderNumbering';
 import { notifyWorkflowTransition } from './workflowNotificationService';
 import { shouldEmitSalesHandoff, withSalesHandoffMarker } from '../domain/salesHandoff';
 import { isQuotationIssued } from '../domain/v2QuotationService';
+import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from '../domain/salesWorkbench';
 
 
 function requirePrisma() {
@@ -426,6 +427,7 @@ function isUniqueViolation(err: unknown): boolean {
   return Boolean(err && typeof err === 'object' && (err as { code?: string }).code === 'P2002');
 }
 
+
 const NEW_VERSION_CONFLICT_MESSAGE =
   'Another version of this inquiry is still a draft. Only one draft can exist at a time: finish that draft first.';
 
@@ -484,6 +486,11 @@ export async function copyInquiryToNewVersion(
       const openedAt = new Date().toISOString();
       const current = family.find((row) => row.isCurrent === true) || null;
       previousCurrent = current ? { id: current.id, versionNo: current.versionNo } : null;
+      // Owner decision (16 Dec): once the customer pressed Approve & Send to Sales, the header is fixed.
+      // A customer's new version after that changes the cable lines only.
+      const headerLocked =
+        options.mode === 'PORTAL' &&
+        (isInquirySentOrSubmitted(locked) || metadataOf(locked.commercialMetadata).headerLocked === true);
       const metadata = withPortalLifecycle(locked.commercialMetadata, 'OPEN', {
         displayInquiryNumber: display,
         calculatedLineFingerprint: null,
@@ -514,11 +521,38 @@ export async function copyInquiryToNewVersion(
         revisionOfInquiryId: locked.id,
         copiedFromVersionNo: locked.versionNo || 1,
         previousCurrentInquiryId: current?.id ?? null,
+        headerLocked: headerLocked || null,
+        salesRequestCancelledByCustomer: null,
       });
       await tx.commercialInquiry.updateMany({
         where: { id: { in: family.filter((row) => row.isCurrent).map((row) => row.id) } },
         data: { isCurrent: false },
       });
+      // The request Sales holds for the replaced version closes as "Cancelled by the customer", with the
+      // customer's reason. Sales sees the new version only after the customer approves and sends it again.
+      if (options.mode === 'PORTAL' && current && current.salesReceivedAt) {
+        const currentMeta = metadataOf(current.commercialMetadata);
+        await tx.commercialInquiry.update({
+          where: { id: current.id },
+          data: {
+            salesOutcome: SALES_OUTCOME_CANCELLED_BY_CUSTOMER,
+            salesOutcomeReason: trimmed,
+            salesClosedAt: new Date(openedAt),
+            commercialMetadata: {
+              ...currentMeta,
+              salesRequestCancelledByCustomer: {
+                at: openedAt,
+                by: actor.name || actor.email || 'customer',
+                reason: trimmed,
+                replacedByVersion: nextVersion,
+                previousSalesOutcome: current.salesOutcome ?? null,
+                previousSalesOutcomeReason: current.salesOutcomeReason ?? null,
+                previousSalesClosedAt: current.salesClosedAt ? current.salesClosedAt.toISOString() : null,
+              },
+            } as Prisma.InputJsonValue,
+          },
+        });
+      }
       return tx.commercialInquiry.create({
         data: {
           inquiryNumber,
@@ -619,9 +653,28 @@ export async function discardPortalRevision(inquiryId: string, actor: RequestAct
       where: { inquiryId: current.id, status: { notIn: ['ACCEPTED', 'SUPERSEDED'] } },
       data: { status: 'CANCELLED', isCurrent: false },
     });
+    const restored = await tx.commercialInquiry.findUnique({ where: { id: restoreId } });
+    const restoredMeta = metadataOf(restored?.commercialMetadata);
+    const cancelled = restoredMeta.salesRequestCancelledByCustomer;
+    const cancelledRecord =
+      cancelled && typeof cancelled === 'object' ? (cancelled as Record<string, unknown>) : null;
     await tx.commercialInquiry.update({
       where: { id: restoreId },
-      data: { isCurrent: true },
+      data: {
+        isCurrent: true,
+        // Discarding the new version reopens the request Sales held, as it was.
+        ...(cancelledRecord && restored?.salesOutcome === SALES_OUTCOME_CANCELLED_BY_CUSTOMER
+          ? {
+              salesOutcome: (cancelledRecord.previousSalesOutcome as string | null) ?? null,
+              salesOutcomeReason: (cancelledRecord.previousSalesOutcomeReason as string | null) ?? null,
+              salesClosedAt:
+                typeof cancelledRecord.previousSalesClosedAt === 'string'
+                  ? new Date(cancelledRecord.previousSalesClosedAt)
+                  : null,
+              commercialMetadata: { ...restoredMeta, salesRequestCancelledByCustomer: null } as Prisma.InputJsonValue,
+            }
+          : {}),
+      },
     });
   });
   await appendServerAudit({

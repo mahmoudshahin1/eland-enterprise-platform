@@ -17,6 +17,8 @@ export interface SalesRequestDto {
   assigneeUserId: string | null;
   assigneeName: string | null;
   state: SalesWorkbenchState;
+  /** The customer's reason when the state is "Cancelled by the customer". */
+  customerCancelReason?: string | null;
   hasTechnicalOfficeLines: boolean;
   receivedAt: string;
   updatedAt: string;

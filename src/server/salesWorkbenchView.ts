@@ -19,6 +19,8 @@ export interface SalesRequestRow {
   assigneeUserId: string | null;
   assigneeName: string | null;
   state: SalesWorkbenchState;
+  /** The customer's reason when the state is "Cancelled by the customer". */
+  customerCancelReason: string | null;
   hasTechnicalOfficeLines: boolean;
   /** When the inquiry reached Sales (falls back to the last update for older data). */
   receivedAt: string;
@@ -66,6 +68,7 @@ export function toSalesRequestRow(row: SalesInquiryRow, names: Map<string, strin
     assigneeUserId: row.salesAssigneeUserId,
     assigneeName: row.salesAssigneeUserId ? names.get(row.salesAssigneeUserId) ?? null : null,
     state,
+    customerCancelReason: state === 'CANCELLED_BY_CUSTOMER' ? row.salesOutcomeReason ?? null : null,
     hasTechnicalOfficeLines: hasTcr,
     receivedAt: (row.salesReceivedAt ?? row.updatedAt).toISOString(),
     updatedAt: row.updatedAt.toISOString(),

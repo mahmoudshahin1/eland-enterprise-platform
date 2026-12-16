@@ -2276,11 +2276,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         <div className="rounded-none border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
           {typeof revisionMeta.supersededByVersion === 'number' || typeof revisionMeta.supersededByVersion === 'string'
             ? `Superseded by V${revisionMeta.supersededByVersion}.`
-            : canCreateRevision && typeof revisionMeta.revisionDeadlineAt === 'string'
-              ? `Revision available until ${new Date(String(revisionMeta.revisionDeadlineAt)).toLocaleString()}.`
-              : typeof revisionMeta.revisionDeadlineAt === 'string'
-                ? `Revision window closed on ${new Date(String(revisionMeta.revisionDeadlineAt)).toLocaleString()}.`
-                : 'This inquiry is approved and locked.'}
+            : canCreateRevision
+              ? 'Approved. Press Edit to change the cables or drums: that makes a new version, until the sales order is created.'
+              : 'This inquiry is approved and locked.'}
         </div>
       )}
       {isCustomer && isDraftRevision && (

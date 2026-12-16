@@ -56,6 +56,7 @@ import { V2_COSTING_WORKFLOW_CHANNEL } from '../domain/v2CostingRequestService';
 import { evaluateMissingSnapshotForCalculation } from '../domain/importedCableCalculationAuthority';
 import type { InquiryLineAttachmentSummary } from '../domain/inquiryLineAttachments';
 import type { VipCalculateSnapshot } from '../domain/vipOptionalComponents';
+import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from '../domain/salesWorkbench';
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -693,8 +694,19 @@ export async function persistV2QuotationPricing(
   return updated;
 }
 
+/** A version the customer replaced is closed for Sales: no pricing approval or issue on it. */
+function assertSalesRequestNotCancelledByCustomer(inquiry: { salesOutcome?: string | null }) {
+  if (inquiry.salesOutcome === SALES_OUTCOME_CANCELLED_BY_CUSTOMER) {
+    throwCode(
+      'The customer cancelled this request and made a new version. Sales gets the new version when the customer approves and sends it.',
+      'CONFLICT'
+    );
+  }
+}
+
 export async function approveV2Quotation(inquiryId: string, actor: RequestActor) {
   assertCanApproveQuotation(actor);
+  assertSalesRequestNotCancelledByCustomer(await loadV2InquiryScoped(inquiryId, actor));
   const quotation = await getV2CurrentQuotation(inquiryId, actor);
   if (!quotation) throwCode('No V2 quotation found.', 'NOT_FOUND');
   if (isQuotationIssued(quotation)) throwCode('Issued quotations are immutable.', 'BUSINESS_RULE_REQUIRED');
@@ -1071,6 +1083,7 @@ export async function buildCurrentCommercialOfferDocument(quotationId: string, a
 export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
   assertCanIssueQuotation(actor);
   const inquiry = await loadV2InquiryScoped(inquiryId, actor);
+  assertSalesRequestNotCancelledByCustomer(inquiry);
   const quotation = await getV2CurrentQuotation(inquiry.id, actor);
   if (!quotation) throwCode('No V2 quotation found.', 'NOT_FOUND');
   if (isQuotationIssued(quotation)) throwCode('Quotation already issued.', 'CONFLICT');

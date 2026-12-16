@@ -138,9 +138,22 @@ export const SalesWorkbench: React.FC<{
                   <td className="px-2 py-2 text-right tabular-nums text-slate-700">{money(r)}</td>
                   <td className="px-2 py-2 text-slate-700">{r.assigneeName ?? 'Unassigned'}</td>
                   <td className="px-2 py-2">
-                    <span className=" border border-slate-300 bg-slate-50 px-2 py-0.5 text-[10px] font-bold text-slate-700">
-                      {SALES_WORKBENCH_STATE_LABEL[r.state]}
-                    </span>
+                    {r.state === 'CANCELLED_BY_CUSTOMER' ? (
+                      <span className="block max-w-[220px]" data-testid="sales-row-cancelled-by-customer">
+                        <span className="border border-[#f05335] bg-[#fcddd7] px-2 py-0.5 text-[10px] font-bold text-[#7a1f0f]">
+                          {SALES_WORKBENCH_STATE_LABEL[r.state]}
+                        </span>
+                        {r.customerCancelReason ? (
+                          <span className="mt-1 block truncate text-[11px] text-slate-600" title={r.customerCancelReason}>
+                            Reason: {r.customerCancelReason}
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : (
+                      <span className=" border border-slate-300 bg-slate-50 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                        {SALES_WORKBENCH_STATE_LABEL[r.state]}
+                      </span>
+                    )}
                   </td>
                   <td className="px-2 py-2 text-right tabular-nums text-slate-500">{ageOf(r.receivedAt)}</td>
                   <td className="px-2 py-2">{actionsFor(r)}</td>

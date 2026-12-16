@@ -44,6 +44,8 @@ import { RequestActor } from './auth';
 import { readStoredFile, writeStoredFile } from './fileStorage';
 import {
   isInquirySentOrSubmitted,
+  lockedHeaderFieldChanged,
+  portalInquiryHeaderLocked,
   isRevisionWorthyHeaderPatch,
   keepServerOwnedPortalMetadata,
   portalInquiryEditable,
@@ -1055,6 +1057,21 @@ export async function updateInquiry(
     headerPatch: input,
     reason: 'Inquiry header edited after calculation/submission',
   });
+
+  if (actor.userType === 'customer' && portalInquiryHeaderLocked(inquiry)) {
+    const changed = lockedHeaderFieldChanged(
+      inquiry as unknown as Record<string, unknown>,
+      input as unknown as Record<string, unknown>
+    );
+    if (changed) {
+      const err = new Error(
+        'The header was fixed when this inquiry was approved and sent to Sales. Only the cable lines can change in this version.'
+      ) as Error & { code: string; field?: string };
+      err.code = 'INVALID_STATE';
+      err.field = changed;
+      throw err;
+    }
+  }
 
   let baseCommercialMetadata: Record<string, unknown> | undefined;
   if (input.commercialMetadata !== undefined) {

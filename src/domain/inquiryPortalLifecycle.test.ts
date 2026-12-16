@@ -47,7 +47,7 @@ describe('portal inquiry lifecycle', () => {
     assert.equal(portalVersionLabel(2), 'V2');
   });
 
-  it('keeps an approved inquiry locked and opens a revision only inside the window', () => {
+  it('keeps an approved inquiry locked and opens a revision until the sales order (no window)', () => {
     const acceptedAt = '2026-11-01T00:00:00.000Z';
     const deadline = revisionDeadlineAtFrom(acceptedAt, 7);
     const inside = new Date(acceptedAt).getTime() + 7 * 24 * 60 * 60 * 1000;
@@ -62,8 +62,8 @@ describe('portal inquiry lifecycle', () => {
     assert.equal(portalRevisionWindowOpen({ ...approved, now: inside }), true);
     assert.equal(portalRevisionWindowOpen({ ...approved, now: outside }), false);
     assert.equal(portalCanCreateRevision({ ...approved, vip: true, now: inside }).ok, true);
-    const closed = portalCanCreateRevision({ ...approved, vip: true, now: outside });
-    assert.equal(closed.ok, false);
+    const late = portalCanCreateRevision({ ...approved, vip: true, now: outside });
+    assert.equal(late.ok, true);
     assert.equal(portalCanCreateRevision({ ...approved, vip: true, now: inside, salesOrderSent: true }).ok, false);
     assert.equal(
       portalCanCreateRevision({

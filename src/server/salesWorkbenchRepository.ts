@@ -7,6 +7,7 @@ import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { updateRequestIfUnchanged } from './customCableAtomicTransition';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
+import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from '../domain/salesWorkbench';
 
 export const SALES_ROLE_CODES_FOR_ASSIGNMENT = ['SALES_REPRESENTATIVE', 'SALES_MANAGER'] as const;
 const SALES_TCR_STATES = ['SALES_READY', 'CUSTOMER_NOTIFIED'] as const;
@@ -60,14 +61,24 @@ function requirePrisma() {
   return prisma;
 }
 
-/** The inquiries that have reached Sales: stamped on entry, or (older data) ready for commercial / quoted / with a costed custom cable. */
+/**
+ * The inquiries that have reached Sales: stamped on entry, or (older data) ready for commercial / quoted / with a
+ * costed custom cable. A VIP inquiry stays DRAFT until its offer is issued, so a stamped DRAFT counts too.
+ * A version the customer replaced stays on the list, closed, as "Cancelled by the customer" with the reason.
+ */
 const IN_SALES_STAGE: Prisma.CommercialInquiryWhereInput = {
-  isCurrent: true,
-  status: { notIn: ['DRAFT', 'CANCELLED'] },
   OR: [
-    { salesReceivedAt: { not: null } },
-    { status: { in: ['READY_FOR_COMMERCIAL', 'QUOTED'] } },
-    { technicalOfficeRequests: { some: { customCableState: { in: [...SALES_TCR_STATES] } } } },
+    {
+      isCurrent: true,
+      status: { notIn: ['CANCELLED'] },
+      OR: [
+        { salesReceivedAt: { not: null } },
+        { status: { in: ['READY_FOR_COMMERCIAL', 'QUOTED'] } },
+        { technicalOfficeRequests: { some: { customCableState: { in: [...SALES_TCR_STATES] } } } },
+      ],
+      NOT: { status: 'DRAFT', salesReceivedAt: null },
+    },
+    { salesReceivedAt: { not: null }, salesOutcome: SALES_OUTCOME_CANCELLED_BY_CUSTOMER },
   ],
 };
 

@@ -96,6 +96,10 @@ export const SERVER_OWNED_PORTAL_METADATA_KEYS = [
   'salesHandoffNotifiedVersion',
   'supersededChangeSummary',
   'displayInquiryNumber',
+  'headerLocked',
+  'salesRequestCancelledByCustomer',
+  'cancelRequest',
+  'cancelNote',
 ] as const;
 
 /** The client's metadata with every server-owned key set back to the stored value (or left out). */
@@ -216,7 +220,10 @@ export function revisionDeadlineAtFrom(acceptedAtIso: string, days = inquiryRevi
   return new Date(new Date(acceptedAtIso).getTime() + days * DAY_MS).toISOString();
 }
 
-/** Inclusive deadline. Stored revisionDeadlineAt wins over a later change of the setting. */
+/**
+ * Inclusive deadline. Stored revisionDeadlineAt wins over a later change of the setting.
+ * No longer gates a revision (owner decision, 16 Dec): kept for older stored metadata and reports.
+ */
 export function portalRevisionWindowOpen(input: {
   commercialMetadata?: unknown;
   now?: number;
@@ -371,9 +378,11 @@ export function portalCanCreateRevision(input: {
     input.agreementReleased === true ||
     Boolean(meta.releasedAgreementId) ||
     meta.productionStatus === 'RELEASED_TO_PRODUCTION';
-  if (released) return { ok: false, reason: 'This inquiry was released and can only be copied.' };
+  if (released || Boolean(meta.releasedSalesOrderId)) {
+    return { ok: false, reason: 'The sales order was created, so this inquiry can no longer change. Cancel it instead.' };
+  }
   if (input.salesOrderSent) return { ok: false, reason: 'The sales order was already sent.' };
-  if (!portalRevisionWindowOpen(input)) return { ok: false, reason: 'The revision window is closed.' };
+  // Owner decision (16 Dec): no revision window. An approved inquiry can change until its sales order exists.
   return { ok: true };
 }
 
@@ -385,6 +394,70 @@ export function portalCanceledSubtitle(metadata: unknown): string | null {
     return Number.isFinite(version) && version > 0 ? `Superseded by ${portalVersionLabel(version)}` : 'Superseded';
   }
   if (meta.cancelReason === 'USER') return 'By User';
+  return null;
+}
+
+/**
+ * Owner decision (16 Dec): after "Approve & Send to Sales" the header is fixed. A new version the customer
+ * makes after that keeps the header of the approved version and changes the cable lines only.
+ */
+export function portalInquiryHeaderLocked(input: { commercialMetadata?: unknown }): boolean {
+  return metadataRecord(input.commercialMetadata).headerLocked === true;
+}
+
+/** The customer may edit the header fields of this version. */
+export function portalInquiryHeaderEditable(input: {
+  status?: string | null;
+  commercialMetadata?: unknown;
+}): boolean {
+  return portalInquiryEditable(input) && !portalInquiryHeaderLocked(input);
+}
+
+const LOCKED_HEADER_FIELDS = ['currency', 'incoterms', 'paymentTerms', 'deliveryTerms', 'projectName', 'contactPerson'] as const;
+const LOCKED_HEADER_METADATA = [
+  'destinationPortCode',
+  'destinationCountryCode',
+  'copperPriceRate',
+  'aluminiumPriceRate',
+  'priceBasis',
+  'shippingAmount',
+] as const;
+
+function sameHeaderValue(a: unknown, b: unknown): boolean {
+  const norm = (v: unknown) => (v == null ? '' : String(v).trim().toUpperCase());
+  return norm(a) === norm(b);
+}
+
+function sameDay(a: unknown, b: unknown): boolean {
+  const day = (v: unknown) => {
+    if (v == null || v === '') return '';
+    const d = new Date(v as string);
+    return Number.isNaN(d.getTime()) ? String(v) : d.toISOString().slice(0, 10);
+  };
+  return day(a) === day(b);
+}
+
+/**
+ * The first header field a patch would change on a header-locked version, or null when the patch leaves
+ * the header as it is (a PO reference, a container choice or notes are not header terms).
+ */
+export function lockedHeaderFieldChanged(
+  existing: Record<string, unknown> & { commercialMetadata?: unknown },
+  patch: Record<string, unknown> & { commercialMetadata?: unknown }
+): string | null {
+  for (const field of LOCKED_HEADER_FIELDS) {
+    if (patch[field] !== undefined && !sameHeaderValue(patch[field], existing[field])) return field;
+  }
+  if (patch.requestedDeliveryDate !== undefined && !sameDay(patch.requestedDeliveryDate, existing.requestedDeliveryDate)) {
+    return 'requestedDeliveryDate';
+  }
+  if (patch.commercialMetadata !== undefined && patch.commercialMetadata !== null) {
+    const before = metadataRecord(existing.commercialMetadata);
+    const after = metadataRecord(patch.commercialMetadata);
+    for (const key of LOCKED_HEADER_METADATA) {
+      if (key in after && !sameHeaderValue(after[key], before[key])) return key;
+    }
+  }
   return null;
 }
 
@@ -430,6 +503,10 @@ export function portalVersionLabel(versionNo?: number | null): string {
 }
 
 const COPY_METADATA_DENY = new Set([
+  'headerLocked',
+  'salesRequestCancelledByCustomer',
+  'cancelRequest',
+  'cancelNote',
   'acceptedAt',
   'revisionDeadlineAt',
   'revisionReason',

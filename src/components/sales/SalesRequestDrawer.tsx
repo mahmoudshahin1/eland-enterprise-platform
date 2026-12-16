@@ -194,7 +194,9 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
   const inquiryId = detail?.inquiry.id || '';
   const issued = Boolean(quotation?.issuedAt || detail?.inquiry.quotation?.issuedAt);
   const accepted = String(quotation?.status || detail?.inquiry.quotation?.status || '').toUpperCase() === 'ACCEPTED';
-  const readyTcrs = (detail?.tcrs || []).filter((t) => t.state === 'SALES_READY');
+  // The customer replaced this version with a new one: the request is closed here and nothing more is done on it.
+  const cancelledByCustomer = detail?.state === 'CANCELLED_BY_CUSTOMER';
+  const readyTcrs = cancelledByCustomer ? [] : (detail?.tcrs || []).filter((t) => t.state === 'SALES_READY');
   const soConfirmed = salesOrder?.status === 'CONFIRMED';
   const confirmOnly = async () => {
     await step('Sales Order confirmed. Approve and send its document when the order details are final.', async () => {
@@ -279,7 +281,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
           id: 'confirm_and_send_so',
           label: soConfirmed ? `Approve & send SO document (${salesOrder!.salesOrderNumber})` : `Create Sales Order & send document${salesOrder ? ` (${salesOrder.salesOrderNumber})` : ''}`,
           ...placed('confirm_and_send_so'),
-          hidden: !accepted || Boolean(salesOrder?.documentApprovedAt),
+          hidden: cancelledByCustomer || !accepted || Boolean(salesOrder?.documentApprovedAt),
           onClick: () =>
             step(
               soConfirmed
@@ -349,6 +351,27 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
       sections={detail ? ['Offer readiness', 'Inquiry', 'Cable lines', 'Costing', 'Bill of materials (internal)', 'End-to-end timeline', 'Messages'] : undefined}
       main={
         <>
+          {detail && cancelledByCustomer && (
+            <div
+              role="status"
+              data-testid="sales-request-cancelled-by-customer"
+              className="flex items-start gap-2 border border-[#f05335] bg-[#fcddd7] px-4 py-3 text-[13px] text-[#7a1f0f]"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <div>
+                <p className="font-bold">Cancelled by the customer</p>
+                <p className="mt-0.5">
+                  The customer changed this inquiry and made a new version, so this request is closed. You will get the new
+                  version when the customer approves and sends it.
+                </p>
+                {detail.inquiry.outcomeReason ? (
+                  <p className="mt-1">
+                    <span className="font-semibold">Customer's reason:</span> {detail.inquiry.outcomeReason}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          )}
           {detail && quotation && (
             <div className="flex flex-wrap items-center gap-2 border border-[#ccdcec] bg-white px-4 py-2.5 text-[13px]">
               <span className="font-semibold text-[#003d7c]">Offer documents</span>

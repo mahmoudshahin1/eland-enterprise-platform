@@ -83,14 +83,14 @@ describe('Copy to new version decision', () => {
     assert.deepEqual(decision, { ok: true, nextVersionNo: 3 });
   });
 
-  it('a customer copy of an older version keeps the revision window of the current version', () => {
+  it('a customer copy of an older version follows the rules of the current version (no revision window)', () => {
     const open = { ...approved, commercialMetadata: { portalLifecycle: 'ACCEPTED', acceptedAt: '2026-01-01T00:00:00Z' } };
     const closed = { ...approved, commercialMetadata: { portalLifecycle: 'ACCEPTED', acceptedAt: '2020-01-01T00:00:00Z' } };
     const now = Date.parse('2026-01-01T01:00:00Z');
     const allowed = decideCopyToNewVersion({ source: older, family: [older, open], mode: 'PORTAL', vip: true, now });
     assert.deepEqual(allowed, { ok: true, nextVersionNo: 3 });
     const late = decideCopyToNewVersion({ source: older, family: [older, closed], mode: 'PORTAL', vip: true, now });
-    assert.equal(late.ok, false);
+    assert.deepEqual(late, { ok: true, nextVersionNo: 3 });
     const notVip = decideCopyToNewVersion({ source: older, family: [older, open], mode: 'PORTAL', vip: false, now });
     assert.equal(notVip.ok, false);
     const ordered = decideCopyToNewVersion({ source: older, family: [older, open], mode: 'PORTAL', vip: true, salesOrderSent: true, now });
@@ -102,11 +102,14 @@ describe('Copy to new version decision', () => {
     assert.equal(decision.ok, false);
   });
 
-  it('keeps the customer revision window for an approved current version', () => {
-    const closed = { ...approved, commercialMetadata: { portalLifecycle: 'ACCEPTED', acceptedAt: '2020-01-01T00:00:00Z' } };
-    const decision = decideCopyToNewVersion({ source: closed, family: [closed], mode: 'PORTAL', vip: true, now: Date.parse('2026-01-01') });
-    assert.equal(decision.ok, false);
-    assert.match(decision.ok === false ? decision.reason : '', /window/);
+  it('an approved current version can be revised long after approval, until its sales order exists', () => {
+    const old = { ...approved, commercialMetadata: { portalLifecycle: 'ACCEPTED', acceptedAt: '2020-01-01T00:00:00Z' } };
+    const decision = decideCopyToNewVersion({ source: old, family: [old], mode: 'PORTAL', vip: true, now: Date.parse('2026-01-01') });
+    assert.equal(decision.ok, true);
+    const ordered = { ...approved, commercialMetadata: { portalLifecycle: 'ACCEPTED', acceptedAt: '2020-01-01T00:00:00Z', releasedSalesOrderId: 'so-1' } };
+    const blocked = decideCopyToNewVersion({ source: ordered, family: [ordered], mode: 'PORTAL', vip: true });
+    assert.equal(blocked.ok, false);
+    assert.match(blocked.ok === false ? blocked.reason : '', /sales order was created/);
   });
 });
 
