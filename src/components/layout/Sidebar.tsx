@@ -166,8 +166,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'overview', label: 'Internal Dashboard', icon: BarChart3, permissionKey: 'overview', group: 'Overview' },
     { id: 'departments', label: 'Department Workspaces', icon: LayoutGrid, permissionKey: 'overview', group: 'Overview' },
     { id: 'technical_office', label: 'Technical Office', icon: Cpu, permissionKey: 'technicalOffice', group: 'Engineering' },
-    // Sales starts an inquiry for a customer (RFQ intake, Standard path); replaces the retired Cable Parameters entry.
-    { id: 'sales_quotations', key: 'new_inquiry', path: INTERNAL_NEW_INQUIRY_PATH, label: 'New Inquiry', icon: FilePlus2, permissionKey: 'salesQuotations', group: 'Commercial' },
+    // Sales starts a quotation for a customer (New Quotation, Standard path); replaces the retired Cable Parameters entry.
+    { id: 'sales_quotations', key: 'new_inquiry', path: INTERNAL_NEW_INQUIRY_PATH, label: 'New Quotation', icon: FilePlus2, permissionKey: 'salesQuotations', group: 'Commercial' },
     { id: 'costing_pricing', label: 'Costing Configuration', icon: DollarSign, permissionKey: 'costingPricing', group: 'Commercial' },
     { id: 'sales_quotations', label: 'Sales Quotations', icon: FileSpreadsheet, permissionKey: 'salesQuotations', group: 'Commercial' },
     { id: 'crm', label: 'CRM', icon: Users, permissionKey: 'salesQuotations', group: 'Commercial' },

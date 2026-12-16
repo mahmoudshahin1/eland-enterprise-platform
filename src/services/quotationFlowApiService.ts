@@ -121,6 +121,29 @@ export interface FlowPage {
   rows: FlowListRow[];
 }
 
+/** One version of a quotation in the Sales list, newest first. */
+export interface SalesRowVersion {
+  id: string;
+  inquiryNumber: string;
+  versionNo: number;
+  isCurrent: boolean;
+  createdAt: string;
+  stage: FlowStage;
+  toStatus: FlowToStatus;
+  whereNow: string;
+}
+
+/** A Sales list row: the current version, its versions, and the counter of the department it is in now. */
+export interface SalesFlowListRow extends FlowListRow {
+  versionCreatedAt: string;
+  departmentNow: { department: 'SALES' | 'TECHNICAL_OFFICE' | 'PROCUREMENT' | 'COSTING' | null; label: string | null; workingDays: number };
+  versions: SalesRowVersion[];
+}
+
+export interface SalesFlowPage extends Omit<FlowPage, 'rows'> {
+  rows: SalesFlowListRow[];
+}
+
 export interface FlowEvent {
   id: string;
   versionNo: number;
@@ -391,7 +414,7 @@ export const quotationFlowApi = {
   technicalOfficeList: (token: string, query: FlowListQuery) => httpClient.get<FlowPage>(`${BASE}/technical-office/quotations${qs(query)}`, { token }),
   engineerDashboard: (token: string) => httpClient.get<EngineerDashboard>(`${BASE}/technical-office/dashboard`, { token }),
   managerDashboard: (token: string) => httpClient.get<ManagerDashboard>(`${BASE}/technical-office/manager-dashboard`, { token }),
-  salesList: (token: string, query: FlowListQuery) => httpClient.get<FlowPage>(`${BASE}/sales/quotations${qs(query)}`, { token }),
+  salesList: (token: string, query: FlowListQuery) => httpClient.get<SalesFlowPage>(`${BASE}/sales/quotations${qs(query)}`, { token }),
   departmentList: (token: string, department: 'procurement' | 'costing' | 'planning', query: FlowListQuery) =>
     httpClient.get<FlowPage>(`${BASE}/departments/${department}/quotations${qs(query)}`, { token }),
 

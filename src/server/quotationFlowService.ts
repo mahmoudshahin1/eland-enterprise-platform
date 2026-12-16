@@ -15,6 +15,8 @@ import {
   availableFlowActions,
   compareBoxRows,
   computeFlowCounters,
+  COUNTER_DEPARTMENT_LABEL,
+  currentDepartmentCounter,
   containerStudyShownByDefault,
   FLOW_LOCK_META_KEY,
   flowActorRoles,
@@ -806,27 +808,191 @@ export async function listTechnicalOfficeQuotations(filter: FlowListFilter, acto
   return { page, pageSize, total, rows: await decorateRows(rows, who.roles) };
 }
 
-/** Sales: every quotation version on this path, with where it is now and the counters. */
+/**
+ * Sales list rows: the current version of every quotation Sales works on. That is every current version
+ * already on the path (it has a path row), and every current version that was never sent: one Sales
+ * created (Standard path) or a new version copied from one that was on the path. VIP (Eland) inquiries
+ * are created by the customer, never get a path row, and so are not listed. Cancelled or closed
+ * quotations that never went on the path are left out.
+ */
+const SALES_NEVER_SENT: Prisma.CommercialInquiryWhereInput = {
+  quotationFlow: { is: null },
+  status: { notIn: ['CANCELLED', 'CLOSED'] },
+  OR: [
+    { commercialMetadata: { path: ['inquiryProcessSource'], equals: 'CREATED_BY_SALES' } },
+    { commercialMetadata: { path: [FLOW_LOCK_META_KEY, 'stage'], equals: 'SALES' } },
+  ],
+};
+
+const SALES_LIST_SELECT = {
+  id: true,
+  inquiryNumber: true,
+  inquiryGroupKey: true,
+  versionNo: true,
+  customerName: true,
+  projectName: true,
+  customerReference: true,
+  marketRegion: true,
+  priority: true,
+  createdAt: true,
+  _count: { select: { lines: true } },
+  quotationFlow: { select: LIST_SELECT },
+} satisfies Prisma.CommercialInquirySelect;
+
+type SalesInquiryRow = Prisma.CommercialInquiryGetPayload<{ select: typeof SALES_LIST_SELECT }>;
+
+/** A version that was never sent has no path row yet: it reads as "With Sales, not sent". */
+function salesListRow(r: SalesInquiryRow): ListRow {
+  if (r.quotationFlow) return r.quotationFlow;
+  return {
+    id: '',
+    inquiryId: r.id,
+    stage: 'SALES',
+    toStatus: 'NOT_SENT',
+    holderUserId: null,
+    salesUserId: null,
+    stageEnteredAt: r.createdAt,
+    lastComment: null,
+    lastAction: null,
+    lastActionAt: null,
+    releasedAt: null,
+    roundNo: 0,
+    versionNo: r.versionNo,
+    inquiryGroupKey: r.inquiryGroupKey,
+    inquiry: {
+      inquiryNumber: r.inquiryNumber,
+      customerName: r.customerName,
+      projectName: r.projectName,
+      customerReference: r.customerReference,
+      marketRegion: r.marketRegion,
+      priority: r.priority,
+      createdAt: r.createdAt,
+      _count: r._count,
+    },
+  };
+}
+
+/** Sales: every quotation (current version), sent or not, with where it is now, the counters and its versions. */
 export async function listSalesQuotationFlows(filter: FlowListFilter, actor: RequestActor) {
   const who = requireActor(actor);
   if (!who.roles.sales) throw new QuotationFlowError('Only Sales sees this list.', 'FORBIDDEN');
   const prisma = prismaOrThrow();
   const { page, pageSize, skip, take } = pageArgs(filter);
-  const and: Prisma.QuotationFlowWhereInput[] = [{ inquiry: { isCurrent: true } }];
-  if (filter.scope === 'mine') and.push({ salesUserId: who.id });
+  const and: Prisma.CommercialInquiryWhereInput[] = [{ isCurrent: true }, { OR: [{ quotationFlow: { isNot: null } }, SALES_NEVER_SENT] }];
+  if (filter.scope === 'mine') {
+    // On the path Sales is the one who sent it; before that, the one who created it or is assigned to it.
+    const creatorNames = [actor.name, actor.email].filter((v): v is string => Boolean(v));
+    and.push({
+      OR: [
+        { quotationFlow: { is: { salesUserId: who.id } } },
+        {
+          quotationFlow: { is: null },
+          OR: [{ salesAssigneeUserId: who.id }, ...(creatorNames.length ? [{ createdBy: { in: creatorNames } }] : [])],
+        },
+      ],
+    });
+  }
   if (typeof filter.status === 'string' && filter.status) {
-    if (['SALES', 'TECHNICAL_OFFICE', 'PROCUREMENT', 'COSTING', 'COSTING_QUESTION', 'CLOSED'].includes(filter.status)) and.push({ stage: filter.status });
+    if (filter.status === 'SALES') and.push({ OR: [{ quotationFlow: { is: null } }, { quotationFlow: { is: { stage: 'SALES' } } }] });
+    else if (['TECHNICAL_OFFICE', 'PROCUREMENT', 'COSTING', 'COSTING_QUESTION', 'CLOSED'].includes(filter.status)) {
+      and.push({ quotationFlow: { is: { stage: filter.status } } });
+    }
   }
   const region = regionFilter(filter.region);
-  if (region) and.push({ inquiry: { marketRegion: region } });
+  if (region) and.push({ marketRegion: region });
   const search = searchFilter(filter.search);
-  if (search) and.push(search);
-  const where: Prisma.QuotationFlowWhereInput = { AND: and };
-  const [total, rows] = await Promise.all([
-    prisma.quotationFlow.count({ where }),
-    prisma.quotationFlow.findMany({ where, orderBy: [{ lastActionAt: 'desc' }], skip, take, select: LIST_SELECT }),
+  if (search?.inquiry) and.push(search.inquiry as Prisma.CommercialInquiryWhereInput);
+  const where: Prisma.CommercialInquiryWhereInput = { AND: and };
+  // Every path step and every new version touches the version, so the newest activity comes first.
+  const [total, inquiries] = await Promise.all([
+    prisma.commercialInquiry.count({ where }),
+    prisma.commercialInquiry.findMany({ where, orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }], skip, take, select: SALES_LIST_SELECT }),
   ]);
-  return { page, pageSize, total, rows: await decorateRows(rows, who.roles) };
+  const rows = inquiries.map(salesListRow);
+  const decorated = await decorateRows(rows, who.roles);
+  const extras = await salesRowExtras(rows);
+  return {
+    page,
+    pageSize,
+    total,
+    rows: decorated.map((r, i) => ({ ...r, ...extras[i] })),
+  };
+}
+
+/**
+ * For each Sales row: the counter of the department it is in now, when this version was created, and
+ * every version of the quotation (newest first) with where each one is.
+ */
+async function salesRowExtras(rows: ListRow[]) {
+  const prisma = prismaOrThrow();
+  const groupKeys = [...new Set(rows.map((r) => r.inquiryGroupKey).filter((v): v is string => Boolean(v)))];
+  const loneIds = rows.filter((r) => !r.inquiryGroupKey).map((r) => r.inquiryId);
+  const or: Prisma.CommercialInquiryWhereInput[] = [
+    ...(groupKeys.length ? [{ inquiryGroupKey: { in: groupKeys } }] : []),
+    ...(loneIds.length ? [{ id: { in: loneIds } }] : []),
+  ];
+  const eventOr: Prisma.QuotationFlowEventWhereInput[] = [
+    ...(groupKeys.length ? [{ inquiryGroupKey: { in: groupKeys } }] : []),
+    ...(loneIds.length ? [{ inquiryId: { in: loneIds } }] : []),
+  ];
+  const [versions, events] = or.length
+    ? await Promise.all([
+        prisma.commercialInquiry.findMany({
+          where: { OR: or },
+          orderBy: [{ versionNo: 'desc' }, { createdAt: 'desc' }],
+          select: {
+            id: true,
+            inquiryNumber: true,
+            inquiryGroupKey: true,
+            versionNo: true,
+            isCurrent: true,
+            createdAt: true,
+            quotationFlow: { select: { stage: true, toStatus: true, holderUserId: true, lastAction: true } },
+          },
+        }),
+        prisma.quotationFlowEvent.findMany({
+          where: { OR: eventOr },
+          select: { inquiryGroupKey: true, inquiryId: true, action: true, toStage: true, toStatus: true, createdAt: true },
+        }),
+      ])
+    : [[], []];
+  const holderNames = await userNames(versions.map((v) => v.quotationFlow?.holderUserId));
+  const now = new Date();
+  return rows.map((r) => {
+    const own = versions.filter((v) => (r.inquiryGroupKey ? v.inquiryGroupKey === r.inquiryGroupKey : v.id === r.inquiryId));
+    const ownEvents = events.filter((e) => (r.inquiryGroupKey ? e.inquiryGroupKey === r.inquiryGroupKey : e.inquiryId === r.inquiryId));
+    const firstCreated = own.reduce<Date>((min, v) => (v.createdAt < min ? v.createdAt : min), r.inquiry.createdAt);
+    const departmentNow = currentDepartmentCounter({ createdAt: firstCreated, events: ownEvents, now });
+    return {
+      versionCreatedAt: r.inquiry.createdAt,
+      departmentNow: {
+        department: departmentNow.department,
+        label: departmentNow.department ? COUNTER_DEPARTMENT_LABEL[departmentNow.department] : null,
+        workingDays: departmentNow.workingDays,
+      },
+      versions: own.map((v) => {
+        const state = {
+          stage: ((v.quotationFlow?.stage as FlowStage | undefined) ?? 'SALES') as FlowStage,
+          toStatus: ((v.quotationFlow?.toStatus as FlowToStatus | undefined) ?? 'NOT_SENT') as FlowToStatus,
+        };
+        const replaced = v.quotationFlow?.lastAction === 'new_version' && state.stage === 'CLOSED';
+        return {
+          id: v.id,
+          inquiryNumber: v.inquiryNumber,
+          versionNo: v.versionNo,
+          isCurrent: v.isCurrent,
+          createdAt: v.createdAt,
+          stage: state.stage,
+          toStatus: state.toStatus,
+          whereNow: replaced
+            ? 'Replaced by a newer version'
+            : !v.quotationFlow && !v.isCurrent
+              ? 'Not sent'
+              : whereNowLabel(state, v.quotationFlow?.holderUserId ? holderNames.get(v.quotationFlow.holderUserId) : null),
+        };
+      }),
+    };
+  });
 }
 
 /** Department boxes: Procurement (waiting for an answer), Costing (released and questions), Planning (released). */

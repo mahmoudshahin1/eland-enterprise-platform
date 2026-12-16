@@ -8,7 +8,8 @@ import {
   quotationFlowApi,
   type FlowAction,
   type FlowListRow,
-  type FlowPage,
+  type SalesFlowListRow,
+  type SalesFlowPage,
   type FlowStage,
   type MarketRegion,
   type QuotationFile,
@@ -67,65 +68,150 @@ const fmtDays = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)} d`;
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—');
 const fieldCls = 'border border-[#ccdcec] bg-white px-2 py-1.5 text-[13px]';
 
-/** The paged list table. Urgent rows carry an orange edge and tint. */
-export const SalesPathTable: React.FC<{ rows: FlowListRow[]; selectedId: string | null; onSelect: (inquiryId: string) => void }> = ({ rows, selectedId, onSelect }) => (
-  <div className="overflow-x-auto">
-    <table className="eq-table w-full text-[13px]" data-testid="sales-path-table">
-      <thead>
-        <tr>
-          <th className="text-left">Quotation</th>
-          <th className="text-left">Customer</th>
-          <th className="text-left">Project</th>
-          <th className="text-left">Region</th>
-          <th className="text-left">Priority</th>
-          <th className="text-left">Where now</th>
-          <th className="text-left">Technical Office</th>
-          <th className="text-right">Total</th>
-          <th className="text-left">Last action</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r) => {
-          const urgent = r.priority === 'URGENT';
-          const selected = r.inquiryId === selectedId;
-          return (
-            <tr
-              key={r.inquiryId}
-              data-urgent={urgent ? 'true' : undefined}
-              aria-selected={selected}
-              tabIndex={0}
-              onClick={() => onSelect(r.inquiryId)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onSelect(r.inquiryId);
-                }
-              }}
-              className={`cursor-pointer ${selected ? 'bg-[#e6eef7]' : urgent ? 'bg-[#fdf0ed] hover:bg-[#fbe3dd]' : 'hover:bg-[#f2f6fb]'}`}
-              style={urgent ? { boxShadow: 'inset 4px 0 0 #f05335' } : undefined}
-            >
-              <td className="whitespace-nowrap font-semibold text-[#002f60]">
-                {r.inquiryNumber} <span className="font-normal text-slate-500">V{r.versionNo}</span>
-                {r.isUpdate && <span className="ml-1 text-[11px] font-normal text-[#0050a2]">update</span>}
-              </td>
-              <td>{r.customerName ?? '—'}</td>
-              <td>{r.projectName ?? '—'}</td>
-              <td className="whitespace-nowrap">{r.marketRegionLabel ?? <span className="text-[#f05335]">Not set</span>}</td>
-              <td><PriorityBadge priority={r.priority} /></td>
-              <td><StatusText label={r.whereNow} tone={toStatusTone(r.toStatus)} /></td>
-              <td><TechnicalOfficeCounter counters={r.counters} compact /></td>
-              <td className="text-right tabular-nums">{fmtDays(r.counters.totalWorkingDays)}</td>
-              <td className="whitespace-nowrap text-slate-600">
-                {r.lastAction && <span className="block text-[12px] text-slate-700">{r.lastAction}</span>}
-                <span className="text-[12px]">{when(r.lastActionAt)}</span>
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
-  </div>
-);
+/** Plain label for the last step on a row (the server sends the step's code). */
+export function lastActionLabel(action: string | null): string | null {
+  if (!action) return null;
+  if (action === 'new_version') return 'New version';
+  return (ACTION_DONE_LABEL as Record<string, string>)[action] ?? action;
+}
+
+/** "Where now" for Sales: a version never sent says so. */
+export function salesWhereNow(row: Pick<FlowListRow, 'whereNow' | 'toStatus' | 'stage'>): string {
+  return row.stage === 'SALES' && row.toStatus === 'NOT_SENT' ? 'With Sales · Not sent' : row.whereNow;
+}
+
+const COLUMNS = 10;
+
+/**
+ * The paged list table: one row per quotation (its current version). The arrow opens the earlier
+ * versions under it, newest first. Urgent rows carry an orange edge and tint.
+ */
+export const SalesPathTable: React.FC<{
+  rows: SalesFlowListRow[];
+  selectedId: string | null;
+  onSelect: (inquiryId: string) => void;
+  /** Rows whose versions start open (by inquiry id). */
+  defaultExpanded?: string[];
+}> = ({ rows, selectedId, onSelect, defaultExpanded }) => {
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(defaultExpanded ?? []));
+  const toggle = (inquiryId: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(inquiryId)) next.delete(inquiryId);
+      else next.add(inquiryId);
+      return next;
+    });
+  const rowKeys = (id: string) => (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onSelect(id);
+    }
+  };
+  return (
+    <div className="overflow-x-auto">
+      <table className="eq-table w-full text-[13px]" data-testid="sales-path-table">
+        <thead>
+          <tr>
+            <th className="text-left">Quotation</th>
+            <th className="text-left">Customer</th>
+            <th className="text-left">Project</th>
+            <th className="text-left">Region</th>
+            <th className="text-left">Priority</th>
+            <th className="text-left">Where now</th>
+            <th className="text-left">Department now</th>
+            <th className="text-left">Technical Office</th>
+            <th className="text-right">Total</th>
+            <th className="text-left">Last action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const urgent = r.priority === 'URGENT';
+            const selected = r.inquiryId === selectedId;
+            const older = (r.versions ?? []).filter((v) => v.id !== r.inquiryId);
+            const open = expanded.has(r.inquiryId);
+            const action = lastActionLabel(r.lastAction);
+            return (
+              <React.Fragment key={r.inquiryId}>
+                <tr
+                  data-urgent={urgent ? 'true' : undefined}
+                  aria-selected={selected}
+                  tabIndex={0}
+                  onClick={() => onSelect(r.inquiryId)}
+                  onKeyDown={rowKeys(r.inquiryId)}
+                  className={`cursor-pointer ${selected ? 'bg-[#e6eef7]' : urgent ? 'bg-[#fdf0ed] hover:bg-[#fbe3dd]' : 'hover:bg-[#f2f6fb]'}`}
+                  style={urgent ? { boxShadow: 'inset 4px 0 0 #f05335' } : undefined}
+                >
+                  <td className="whitespace-nowrap font-semibold text-[#002f60]">
+                    {older.length > 0 ? (
+                      <button
+                        type="button"
+                        className="mr-1 inline-flex h-5 w-5 items-center justify-center border border-[#ccdcec] bg-white text-[11px] text-[#0050a2] hover:border-[#0050a2]"
+                        aria-expanded={open}
+                        aria-label={`${open ? 'Hide' : 'Show'} versions of ${r.inquiryNumber}`}
+                        title={`${older.length + 1} versions`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggle(r.inquiryId);
+                        }}
+                        onKeyDown={(e) => e.stopPropagation()}
+                      >
+                        {open ? '▾' : '▸'}
+                      </button>
+                    ) : (
+                      <span className="mr-1 inline-block w-5" aria-hidden />
+                    )}
+                    {r.inquiryNumber} <span className="font-normal text-slate-500">V{r.versionNo}</span>
+                    {r.isUpdate && <span className="ml-1 text-[11px] font-normal text-[#0050a2]">update</span>}
+                  </td>
+                  <td>{r.customerName ?? '—'}</td>
+                  <td>{r.projectName ?? '—'}</td>
+                  <td className="whitespace-nowrap">{r.marketRegionLabel ?? <span className="text-[#f05335]">Not set</span>}</td>
+                  <td><PriorityBadge priority={r.priority} /></td>
+                  <td><StatusText label={salesWhereNow(r)} tone={toStatusTone(r.toStatus)} /></td>
+                  <td className="whitespace-nowrap tabular-nums">
+                    {r.departmentNow?.label ? (
+                      <>
+                        <span className="text-slate-600">{r.departmentNow.label}</span>{' '}
+                        <span className="font-semibold text-[#002f60]">{fmtDays(r.departmentNow.workingDays)}</span>
+                      </>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                  <td><TechnicalOfficeCounter counters={r.counters} compact /></td>
+                  <td className="text-right tabular-nums">{fmtDays(r.counters.totalWorkingDays)}</td>
+                  <td className="whitespace-nowrap text-slate-600">
+                    <span className="block text-[12px] text-slate-700">{action ?? 'Created'}</span>
+                    <span className="text-[12px]">{when(r.lastActionAt ?? r.versionCreatedAt ?? null)}</span>
+                  </td>
+                </tr>
+                {open &&
+                  older.map((v) => (
+                    <tr
+                      key={v.id}
+                      data-testid="sales-path-version-row"
+                      aria-selected={v.id === selectedId}
+                      tabIndex={0}
+                      onClick={() => onSelect(v.id)}
+                      onKeyDown={rowKeys(v.id)}
+                      className={`cursor-pointer text-slate-600 ${v.id === selectedId ? 'bg-[#e6eef7]' : 'bg-[#f7f9fc] hover:bg-[#f2f6fb]'}`}
+                    >
+                      <td className="whitespace-nowrap pl-8">
+                        <span className="border-l-2 border-[#ccdcec] pl-2">V{v.versionNo}</span>
+                      </td>
+                      <td colSpan={4} className="text-[12px]">Created {when(v.createdAt)}</td>
+                      <td colSpan={COLUMNS - 5} className="text-[12px]">{v.whereNow}</td>
+                    </tr>
+                  ))}
+              </React.Fragment>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+};
 
 export interface SalesTechnicalPathWorkspaceProps {
   /** Opens this inquiry on load, e.g. from a notification link ?tab=technical_path&inquiry=<id>. */
@@ -143,7 +229,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
   const [filters, setFilters] = useState<SalesPathFilters>({ scope: 'mine', status: '', region: '', search: '' });
   const [searchText, setSearchText] = useState('');
   const [page, setPage] = useState(1);
-  const [list, setList] = useState<FlowPage | null>(null);
+  const [list, setList] = useState<SalesFlowPage | null>(null);
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const listSeq = useRef(0);
@@ -352,7 +438,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
           </label>
           <form onSubmit={openByNumber} className="flex items-end gap-2 border-l border-[#ccdcec] pl-3">
             <label className="text-[12px] text-slate-600">
-              <span className="mb-1 block">Open quotation (also never sent)</span>
+              <span className="mb-1 block">Open by number</span>
               <input
                 className={`${fieldCls} w-44`}
                 placeholder="Inquiry number"
@@ -368,7 +454,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
         {listError && <p className="m-3 border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{listError}</p>}
         {!listError && list && rows.length === 0 && (
           <p className="p-4 text-[13px] text-slate-600">
-            No match. Only sent quotations are listed; use Open quotation above for others.
+            No quotations match.
           </p>
         )}
         {rows.length > 0 && <SalesPathTable rows={rows} selectedId={selectedId} onSelect={select} />}

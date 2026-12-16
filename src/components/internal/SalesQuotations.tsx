@@ -68,7 +68,7 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  // /internal/new-inquiry opens this page on RFQ Intake: Sales starts an inquiry for a chosen customer.
+  // /internal/new-inquiry opens this page on New Quotation: Sales starts a quotation for a chosen customer.
   const onNewInquiryPath = isInternalNewInquiryPath(location.pathname);
   const stateInquiryId = (location.state as { inquiryId?: string } | null)?.inquiryId;
   // Deep links: ?inquiry=<id> opens Inquiries & Quotes; ?request=<id> focuses Sales Requests / TCR;
@@ -83,7 +83,7 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
   );
   const [quotationInquiryId, setQuotationInquiryId] = useState<string | undefined>(deepInquiryId);
   const [pathInquiryId, setPathInquiryId] = useState<string | undefined>(pathDeepLink ? inquiryParam : undefined);
-  const [intakeNotice, setIntakeNotice] = useState<string | null>(null);
+  const [intakeNotice, setIntakeNotice] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null);
   const [counts, setCounts] = useState<SalesStatusCounts | null>(null);
   const [cableCounts, setCableCounts] = useState<number | null>(null);
 
@@ -103,7 +103,7 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
     setTab('technical_path');
   };
 
-  /** Switching away from RFQ Intake leaves the New Inquiry address, so the sidebar shows the right entry. */
+  /** Switching away from New Quotation leaves its address, so the sidebar shows the right entry. */
   const selectTab = (next: Tab) => {
     setTab(next);
     if (onNewInquiryPath && next !== 'rfq_intake') navigate(internalPathForTab('sales_quotations'), { replace: true });
@@ -123,7 +123,7 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
         actions={
           <button type="button" className="eq-btn" onClick={openNewInquiry} data-testid="sales-new-inquiry">
             <FilePlus2 className="h-4 w-4" aria-hidden />
-            New Inquiry
+            New Quotation
           </button>
         }
       />
@@ -132,7 +132,7 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
           Sales Requests{counts ? ` (${counts.all})` : ''}
         </button>
         <button type="button" role="tab" aria-selected={tab === 'rfq_intake'} className={tabClass(tab === 'rfq_intake')} onClick={() => selectTab('rfq_intake')}>
-          RFQ Intake
+          New Quotation
         </button>
         <button type="button" role="tab" aria-selected={tab === 'custom_cables'} className={tabClass(tab === 'custom_cables')} onClick={() => selectTab('custom_cables')}>
           Custom Cables Ready for Sales{cableCounts !== null ? ` (${cableCounts})` : ''}
@@ -158,8 +158,24 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
       {tab === 'rfq_intake' && (
         <RfqIntakeWorkspace
           onCancel={() => selectTab('requests')}
-          onCreated={(inquiry, notice) => {
-            setIntakeNotice(notice ?? null);
+          onCreated={(inquiry, { mode, sent, notice }) => {
+            if (mode !== 'draft') {
+              // Sent (or the send did not go through): open it on the Technical Office path, where Sales sees
+              // where it is now and can send it again.
+              const where = mode === 'costing' ? 'Costing' : 'the Technical Office';
+              setIntakeNotice(
+                notice || !sent
+                  ? { text: notice ?? `${inquiry.inquiryNumber} was saved but not sent.`, tone: 'warn' }
+                  : { text: `${inquiry.inquiryNumber} was sent to ${where}.`, tone: 'ok' }
+              );
+              setPathInquiryId(inquiry.id);
+              setTab('technical_path');
+              if (onNewInquiryPath) {
+                navigate(`${internalPathForTab('sales_quotations')}?tab=technical_path&inquiry=${encodeURIComponent(inquiry.id)}`, { replace: true });
+              }
+              return;
+            }
+            setIntakeNotice(notice ? { text: notice, tone: 'warn' } : null);
             setQuotationInquiryId(inquiry.id);
             setTab('quotations');
             if (onNewInquiryPath) {
@@ -171,9 +187,14 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
       <div hidden={tab !== 'custom_cables'}>
         <CustomCableQueue stage="sales" onStatusCounts={(c) => setCableCounts(c.all)} />
       </div>
-      {tab === 'quotations' && intakeNotice && (
-        <div role="alert" className="flex items-start gap-3 border border-[#f05335] bg-[#fdf0ed] px-3 py-2 text-[13px]">
-          <span className="flex-1">{intakeNotice}</span>
+      {(tab === 'quotations' || tab === 'technical_path') && intakeNotice && (
+        <div
+          role={intakeNotice.tone === 'warn' ? 'alert' : 'status'}
+          className={`flex items-start gap-3 border px-3 py-2 text-[13px] ${
+            intakeNotice.tone === 'warn' ? 'border-[#f05335] bg-[#fdf0ed]' : 'border-[#0050a2] bg-[#f4f8fc] text-[#002f60]'
+          }`}
+        >
+          <span className="flex-1">{intakeNotice.text}</span>
           <button type="button" className="text-[#0050a2] hover:underline" onClick={() => setIntakeNotice(null)}>Dismiss</button>
         </div>
       )}

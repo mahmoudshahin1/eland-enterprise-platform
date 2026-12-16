@@ -655,6 +655,56 @@ export function computeFlowCounters(input: { createdAt: Date | string; events: F
   };
 }
 
+export type CounterDepartment = 'SALES' | 'TECHNICAL_OFFICE' | 'PROCUREMENT' | 'COSTING';
+
+export const COUNTER_DEPARTMENT_LABEL: Record<CounterDepartment, string> = {
+  SALES: 'Sales',
+  TECHNICAL_OFFICE: 'Technical Office',
+  PROCUREMENT: 'Procurement',
+  COSTING: 'Costing',
+};
+
+export interface DepartmentNowCounter {
+  /** The department that has the quotation now; null once it is closed. */
+  department: CounterDepartment | null;
+  /** Working days since it reached that department this time (hold time left out). */
+  workingDays: number;
+}
+
+/**
+ * The counter of the department the quotation is in now. It starts when the quotation reaches the
+ * department and restarts each time it comes back. Time on hold is not counted, like the other counters.
+ */
+export function currentDepartmentCounter(input: { createdAt: Date | string; events: FlowEventLike[]; now: Date }): DepartmentNowCounter {
+  const events = [...input.events]
+    .map((e) => ({ at: new Date(e.createdAt), toStage: e.toStage, toStatus: e.toStatus }))
+    .sort((a, b) => a.at.getTime() - b.at.getTime());
+  const segments: Array<{ from: Date; to: Date; stage: string; status: string }> = [];
+  let start = new Date(input.createdAt);
+  let stage = 'SALES';
+  let status = 'NOT_SENT';
+  for (const e of events) {
+    segments.push({ from: start, to: e.at, stage, status });
+    start = e.at;
+    stage = e.toStage;
+    status = e.toStatus;
+  }
+  segments.push({ from: start, to: input.now, stage, status });
+  const departmentOf = (s: { stage: string; status: string }): CounterDepartment | null => {
+    const d = departmentOfState(s.stage, s.status);
+    return d === 'HOLD' ? 'TECHNICAL_OFFICE' : d;
+  };
+  const department = departmentOf(segments[segments.length - 1]);
+  if (!department) return { department: null, workingDays: 0 };
+  let ms = 0;
+  for (let i = segments.length - 1; i >= 0 && departmentOf(segments[i]) === department; i -= 1) {
+    const s = segments[i];
+    if (departmentOfState(s.stage, s.status) === 'HOLD' || s.to.getTime() <= s.from.getTime()) continue;
+    ms += workingMsBetween(s.from, s.to);
+  }
+  return { department, workingDays: Math.round((ms / DAY_MS) * 100) / 100 };
+}
+
 /** Box order: urgent first, then the oldest arrival first. */
 export function compareBoxRows(
   a: { priority: QuotationPriority; stageEnteredAt: Date | string },

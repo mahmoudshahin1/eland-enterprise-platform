@@ -3,9 +3,10 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { FlowCounters, FlowListRow } from '../../services/quotationFlowApiService';
-import { saveIntakeExtras } from '../inquiry-quotation/RfqIntakeWorkspace';
-import { SALES_STAGE_FILTERS, SalesPathTable, canEditRouting, salesListQuery } from './SalesTechnicalPathWorkspace';
+import type { FlowCounters, SalesFlowListRow } from '../../services/quotationFlowApiService';
+import { intakeSendBlocker, saveIntakeExtras, sendCreatedQuotation } from '../inquiry-quotation/RfqIntakeWorkspace';
+import type { FlowActionInput } from '../../services/quotationFlowApiService';
+import { SALES_STAGE_FILTERS, SalesPathTable, canEditRouting, lastActionLabel, salesListQuery, salesWhereNow } from './SalesTechnicalPathWorkspace';
 
 const counters: FlowCounters = {
   totalWorkingDays: 4.5,
@@ -16,7 +17,7 @@ const counters: FlowCounters = {
   holdWorkingDays: 0,
 };
 
-const row = (patch: Partial<FlowListRow>): FlowListRow => ({
+const row = (patch: Partial<SalesFlowListRow>): SalesFlowListRow => ({
   inquiryId: 'inq-1',
   inquiryNumber: 'INQ-0001',
   versionNo: 2,
@@ -42,6 +43,12 @@ const row = (patch: Partial<FlowListRow>): FlowListRow => ({
   lastActionAt: '2026-12-15T09:00:00.000Z',
   releasedAt: null,
   counters,
+  versionCreatedAt: '2026-12-14T09:00:00.000Z',
+  departmentNow: { department: 'TECHNICAL_OFFICE', label: 'Technical Office', workingDays: 1.5 },
+  versions: [
+    { id: 'inq-1', inquiryNumber: 'INQ-0001', versionNo: 2, isCurrent: true, createdAt: '2026-12-14T09:00:00.000Z', stage: 'TECHNICAL_OFFICE', toStatus: 'IN_PROGRESS', whereNow: 'Technical Office · Eng. A' },
+    { id: 'inq-0', inquiryNumber: 'INQ-0001-old', versionNo: 1, isCurrent: false, createdAt: '2026-12-10T09:00:00.000Z', stage: 'CLOSED', toStatus: 'RETURNED_TO_SALES', whereNow: 'Replaced by a newer version' },
+  ],
   ...patch,
 });
 
@@ -94,6 +101,65 @@ describe('Sales Technical Office path', () => {
     assert.match(html, /aria-selected="true"/);
   });
 
+  it('shows the department it is in now, and a version never sent says so', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(SalesPathTable, {
+        rows: [
+          row({}),
+          row({
+            inquiryId: 'inq-3',
+            inquiryNumber: 'INQ-0003',
+            versionNo: 1,
+            isUpdate: false,
+            stage: 'SALES',
+            toStatus: 'NOT_SENT',
+            whereNow: 'With Sales',
+            lastAction: null,
+            lastActionAt: null,
+            departmentNow: { department: 'SALES', label: 'Sales', workingDays: 0.5 },
+            versions: [],
+          }),
+        ],
+        selectedId: null,
+        onSelect: () => undefined,
+      })
+    );
+    assert.match(html, /Department now/);
+    assert.match(html, /Technical Office<\/span> <span[^>]*>1.5 d/);
+    assert.match(html, /With Sales · Not sent/);
+    assert.match(html, /Sales<\/span> <span[^>]*>0.5 d/);
+    assert.match(html, /Created/, 'a row with no step yet shows when it was created');
+    assert.equal(salesWhereNow({ stage: 'SALES', toStatus: 'RETURNED_TO_SALES', whereNow: 'Returned to Sales' }), 'Returned to Sales');
+    assert.equal(lastActionLabel('send_to_technical_office'), 'Sent to the Technical Office');
+    assert.equal(lastActionLabel('new_version'), 'New version');
+    assert.equal(lastActionLabel(null), null);
+  });
+
+  it('the arrow opens the earlier versions under the row, newest first', () => {
+    const three = row({
+      versionNo: 3,
+      versions: [
+        { id: 'inq-1', inquiryNumber: 'INQ-0001-V3', versionNo: 3, isCurrent: true, createdAt: '2026-12-15T09:00:00.000Z', stage: 'SALES', toStatus: 'NOT_SENT', whereNow: 'With Sales' },
+        { id: 'inq-b', inquiryNumber: 'INQ-0001-V2', versionNo: 2, isCurrent: false, createdAt: '2026-12-14T09:00:00.000Z', stage: 'CLOSED', toStatus: 'RETURNED_TO_SALES', whereNow: 'Replaced by a newer version' },
+        { id: 'inq-a', inquiryNumber: 'INQ-0001', versionNo: 1, isCurrent: false, createdAt: '2026-12-10T09:00:00.000Z', stage: 'CLOSED', toStatus: 'RETURNED_TO_SALES', whereNow: 'Replaced by a newer version' },
+      ],
+    });
+    const closed = renderToStaticMarkup(React.createElement(SalesPathTable, { rows: [three], selectedId: null, onSelect: () => undefined }));
+    assert.match(closed, /aria-expanded="false"/);
+    assert.match(closed, /Show versions of INQ-0001/);
+    assert.doesNotMatch(closed, /sales-path-version-row/);
+    const open = renderToStaticMarkup(
+      React.createElement(SalesPathTable, { rows: [three], selectedId: 'inq-b', onSelect: () => undefined, defaultExpanded: ['inq-1'] })
+    );
+    assert.match(open, /aria-expanded="true"/);
+    assert.equal((open.match(/data-testid="sales-path-version-row"/g) || []).length, 2, 'the current version is the row itself');
+    assert.ok(open.indexOf('>V2<') < open.indexOf('>V1<'), 'newest first');
+    assert.match(open, /Replaced by a newer version/);
+    // A quotation with one version has no arrow.
+    const single = renderToStaticMarkup(React.createElement(SalesPathTable, { rows: [row({ versions: [] })], selectedId: null, onSelect: () => undefined }));
+    assert.doesNotMatch(single, /aria-expanded/);
+  });
+
   it('after creating, saves region/priority and keeps every attached file, and reports what failed', async () => {
     const calls: string[] = [];
     const ok = await saveIntakeExtras(
@@ -128,10 +194,59 @@ describe('Sales Technical Office path', () => {
       { marketRegion: '', priority: 'URGENT', files: [new File(['a'], 'boq.xlsx'), new File(['b'], 'big.pdf')] }
     );
     assert.ok(notice);
-    assert.match(notice, /inquiry was created/);
+    assert.match(notice, /quotation was created/);
     assert.match(notice, /Only Sales sets the region/);
     assert.match(notice, /big\.pdf \(File too large\)/);
     assert.doesNotMatch(notice, /boq\.xlsx/);
+  });
+
+  it('New Quotation: the send buttons need a region (Technical Office) or a question (Costing)', () => {
+    assert.equal(intakeSendBlocker('draft', { marketRegion: '', question: '' }), null);
+    assert.match(intakeSendBlocker('technical_office', { marketRegion: '', question: '' }) ?? '', /region/);
+    assert.equal(intakeSendBlocker('technical_office', { marketRegion: 'LOCAL', question: '' }), null);
+    assert.match(intakeSendBlocker('costing', { marketRegion: '', question: '   ' }) ?? '', /question/);
+    assert.equal(intakeSendBlocker('costing', { marketRegion: '', question: 'Copper price?' }), null);
+  });
+
+  it('New Quotation: after creating, sends to the Technical Office or to Costing; a failed send stays a draft', async () => {
+    const calls: Array<[string, FlowActionInput]> = [];
+    const runAction = async (id: string, input: FlowActionInput) => void calls.push([id, input]);
+    assert.deepEqual(await sendCreatedQuotation({ runAction }, 'inq-1', 'draft', { marketRegion: 'LOCAL', priority: 'NORMAL', question: '' }), { sent: false });
+    assert.equal(calls.length, 0, 'Save draft sends nothing');
+
+    assert.deepEqual(await sendCreatedQuotation({ runAction }, 'inq-1', 'technical_office', { marketRegion: 'EXPORT_EUROPE', priority: 'URGENT', question: '' }), { sent: true });
+    assert.deepEqual(calls[0], ['inq-1', { action: 'send_to_technical_office', marketRegion: 'EXPORT_EUROPE', priority: 'URGENT' }]);
+
+    assert.deepEqual(await sendCreatedQuotation({ runAction }, 'inq-2', 'costing', { marketRegion: '', priority: 'NORMAL', question: '  Copper price?  ' }), { sent: true });
+    assert.deepEqual(calls[1], ['inq-2', { action: 'send_to_costing', comment: 'Copper price?' }]);
+
+    const failed = await sendCreatedQuotation(
+      {
+        runAction: async () => {
+          throw new Error('Choose the market region before sending to the Technical Office.');
+        },
+      },
+      'inq-3',
+      'technical_office',
+      { marketRegion: '', priority: 'NORMAL', question: '' }
+    );
+    assert.equal(failed.sent, false);
+    assert.match(failed.notice ?? '', /^Saved as a draft, not sent to the Technical Office: Choose the market region/);
+  });
+
+  it('New Quotation screen: named New Quotation, with Save draft, Send to Costing and Send to Technical Office', () => {
+    const intake = readFileSync('src/components/inquiry-quotation/RfqIntakeWorkspace.tsx', 'utf8');
+    assert.match(intake, />NEW QUOTATION</);
+    assert.doesNotMatch(intake, /NEW REQUEST|Create request with/);
+    assert.match(intake, /data-testid="intake-save-draft"[\s\S]{0,120}Save draft/);
+    assert.match(intake, /className="eq-btn"[\s\S]{0,200}submit\('technical_office'\)[\s\S]{0,400}Send to Technical Office/);
+    assert.match(intake, /disabled=\{!ready \|\| !canSend \|\| !marketRegion/, 'Send to Technical Office needs the region');
+    assert.match(intake, /QUESTION FOR COSTING \*/);
+    const page = readFileSync('src/components/internal/SalesQuotations.tsx', 'utf8');
+    assert.doesNotMatch(page, /RFQ Intake|>\s*New Inquiry\s*</);
+    assert.match(page, /if \(mode !== 'draft'\)[\s\S]{0,600}setTab\('technical_path'\)/, 'a sent quotation opens on the Technical Office path');
+    const sidebar = readFileSync('src/components/layout/Sidebar.tsx', 'utf8');
+    assert.match(sidebar, /key: 'new_inquiry'[^\n]*label: 'New Quotation'/);
   });
 
   it('the Sales page has the Technical Office path tab and its deep link', () => {

@@ -23,8 +23,8 @@ export function v2CustomerInquiryIdFromPath(pathname: string): string | null {
 }
 
 /**
- * Staff "New Inquiry": Sales starts an inquiry for a customer chosen from Customer Master (RFQ intake,
- * the Standard path). It is the RFQ Intake tab of the Sales quotations page, reachable at its own path.
+ * Staff "New Quotation": Sales starts a quotation for a customer chosen from Customer Master (RFQ intake,
+ * the Standard path). It is the New Quotation tab of the Sales quotations page, reachable at its own path.
  */
 export const INTERNAL_NEW_INQUIRY_PATH = '/internal/new-inquiry';
 

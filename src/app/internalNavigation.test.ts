@@ -22,7 +22,7 @@ describe('internal navigation: the Cable Parameters page is retired', () => {
   });
 });
 
-describe('internal navigation: New Inquiry for Sales', () => {
+describe('internal navigation: New Quotation for Sales', () => {
   it('has its own path that opens the Sales quotations page (permission salesQuotations)', async () => {
     const { INTERNAL_NEW_INQUIRY_PATH, INTERNAL_TAB_PERMISSION, internalTabFromPath, isInternalNewInquiryPath } = await import('./shellRoutes');
     assert.equal(INTERNAL_NEW_INQUIRY_PATH, '/internal/new-inquiry');
@@ -35,15 +35,15 @@ describe('internal navigation: New Inquiry for Sales', () => {
 
   it('takes the Cable Parameters place: a sidebar entry and a dashboard button, both gated on salesQuotations', () => {
     const sidebar = read('src/components/layout/Sidebar.tsx');
-    assert.match(sidebar, /key: 'new_inquiry', path: INTERNAL_NEW_INQUIRY_PATH, label: 'New Inquiry', icon: FilePlus2, permissionKey: 'salesQuotations'/);
+    assert.match(sidebar, /key: 'new_inquiry', path: INTERNAL_NEW_INQUIRY_PATH, label: 'New Quotation', icon: FilePlus2, permissionKey: 'salesQuotations'/);
     const dash = read('src/components/internal/InternalDashboard.tsx');
-    assert.match(dash, /hasPermission\('salesQuotations'\) && \([\s\S]{0,200}navigate\(INTERNAL_NEW_INQUIRY_PATH\)[\s\S]{0,200}New Inquiry/);
+    assert.match(dash, /hasPermission\('salesQuotations'\) && \([\s\S]{0,200}navigate\(INTERNAL_NEW_INQUIRY_PATH\)[\s\S]{0,200}New Quotation/);
   });
 
-  it('the new-inquiry path opens RFQ Intake (customer chosen from Customer Master) on the Sales page, which has a New Inquiry header button', () => {
+  it('the new-inquiry path opens New Quotation (customer chosen from Customer Master) on the Sales page, which has a New Quotation header button', () => {
     const page = read('src/components/internal/SalesQuotations.tsx');
     assert.match(page, /onNewInquiryPath \? 'rfq_intake'/);
-    assert.match(page, /data-testid="sales-new-inquiry"/);
+    assert.match(page, /data-testid="sales-new-inquiry"[^>]*>[\s\S]{0,120}New Quotation/);
     assert.match(page, /onNewInquiry=\{openNewInquiry\}/);
   });
 });
