@@ -262,6 +262,11 @@ export function normaliseUom(raw: string | null | undefined): string | null {
 }
 
 /** Classify one requested line against the released catalogue. */
+/** The metres a confirmed intake line asks for: kilometres times 1000, metres as they are. */
+export function intakeLineLengthMeters(quantity: number, uom: string | null | undefined): number {
+  return String(uom || 'KM').toUpperCase() === 'M' ? quantity : quantity * 1000;
+}
+
 export function proposeLine(input: IntakeLineInput, catalogue: CableMasterCandidate[]): IntakeProposal {
   const parsed = parseCableRequest(input.text);
   const quantity = typeof input.quantity === 'number' && Number.isFinite(input.quantity) && input.quantity > 0 ? input.quantity : null;

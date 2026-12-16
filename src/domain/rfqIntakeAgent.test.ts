@@ -4,6 +4,7 @@ import {
   extractBoqLines,
   extractTextLines,
   normaliseVoltage,
+  intakeLineLengthMeters,
   parseCableRequest,
   proposeLine,
   proposeLines,
@@ -138,5 +139,13 @@ describe('extractTextLines and proposeLines', () => {
     assert.equal(result.summary.exists, 1);
     assert.equal(result.summary.newDesign, 1);
     assert.equal(result.summary.missingQuantity, 0);
+  });
+});
+
+describe('intakeLineLengthMeters', () => {
+  it('turns the confirmed quantity into the required metres', () => {
+    assert.equal(intakeLineLengthMeters(2, 'KM'), 2000);
+    assert.equal(intakeLineLengthMeters(2.5, 'km'), 2500);
+    assert.equal(intakeLineLengthMeters(750, 'M'), 750);
   });
 });

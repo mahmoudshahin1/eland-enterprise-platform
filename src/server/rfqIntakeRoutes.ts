@@ -22,6 +22,7 @@ import { allocateTechnicalOfficeRequestNumber } from './technicalOfficeRequestNu
 import { notifyWorkflowTransition } from './workflowNotificationService';
 import {
   extractBoqLines,
+  intakeLineLengthMeters,
   extractTextLines,
   proposeLines,
   type CableMasterCandidate,
@@ -231,6 +232,8 @@ rfqIntakeRouter.post('/inquiries/:id/commit', async (req, res) => {
           cableDescription: String(l.text || '').slice(0, 500),
           requestedQuantity: Number(l.quantity),
           quantityUom: uom,
+          // The required length the Technical Office cuts drums for: 2 km is 2000 m, not the 1000 m default.
+          requestedLengthMeters: intakeLineLengthMeters(Number(l.quantity), uom),
           notes: [l.source ? `From ${l.source}` : null, tcrNumber ? `Design requested: ${tcrNumber}` : null].filter(Boolean).join(' · ') || undefined,
         },
         actor
