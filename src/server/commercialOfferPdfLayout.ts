@@ -195,26 +195,41 @@ export function layoutPartyCards(metrics: TextMetrics, input: PartyCardsInput): 
 
 // ---- terms & conditions -------------------------------------------------------------------------------------
 
-export const TERM_TEXT_STYLE: TextStyle = { font: 'Helvetica', size: 6.5 };
-export const TERM_DEFS_STYLE: TextStyle = { font: 'Helvetica', size: 5.8 };
-export const TERMS_HEADING_HEIGHT = 20;
-const TERM_TEXT_INDENT = 16;
-const TERM_GAP = 5;
-const TERM_TITLE_HEIGHT = 11;
-const ADJUSTMENT_BOX = 28;
+export const TERM_TEXT_STYLE: TextStyle = { font: 'Helvetica', size: 7.5, lineGap: 0.8 };
+export const TERM_TITLE_STYLE: TextStyle = { font: 'Helvetica-Bold', size: 8.5 };
+export const TERM_DEFS_STYLE: TextStyle = { font: 'Helvetica', size: 6 };
+export const TERMS_HEADING_HEIGHT = 22;
+/** Inner padding of a clause card. */
+export const TERM_CARD_PAD = 9;
+/** Room taken by the numbered disc left of the clause title. */
+const TERM_TITLE_INDENT = 18;
+const TERM_ROW_GAP = 9;
+const TERM_COLUMN_GAP = 10;
+const TERM_HEAD_MIN = 14;
+const TERM_TEXT_GAP = 3;
+const ADJUSTMENT_BOX = 22;
 
 export interface TermInput {
   text: string;
   code: string;
+  /** Clause title; measured so a long title wraps inside its card. */
+  title?: string;
 }
 
 export interface TermPlacement {
   index: number;
   /** 0 = the page the section was asked to start on; 1 = the next page, and so on. */
   page: number;
+  /** Card box: left edge and width in points; `top` / `bottom` are the card's top and bottom edges. */
+  x: number;
+  width: number;
+  /** 0 = left column, 1 = right column; a full-width card is column 0 with `fullWidth` set. */
+  column: number;
+  fullWidth: boolean;
   top: number;
   titleTop: number;
   textTop: number;
+  /** Width of the clause text inside the card. */
   textWidth: number;
   /** Price-adjustment clause only: the formula box and the legend under it. */
   adjustment?: { boxTop: number; boxHeight: number; defsTop: number; defsWidth: number };
@@ -231,23 +246,59 @@ export interface TermsLayout {
 }
 
 /**
- * Terms & Conditions as one full-width vertical stack. The section stays together: when it does not fit in the
- * space left on the current page it starts at the top of the next page. Only a section longer than a whole page
- * continues onto further pages, always from the top-left margin.
+ * Terms & Conditions as cards on a two-column grid, read row by row (2.2 | 2.3, 2.4 | 2.5 …). The price
+ * adjustment clause, which carries the formula and its legend, takes a full-width card. Cards in one row share
+ * the height of the taller one; an odd card left at the end takes the full width. The section stays together: when it does not fit in the space left on the
+ * current page it starts at the top of the next page. Only a section longer than a whole page continues onto
+ * further pages, a whole row at a time, always from the top margin.
  */
 export function layoutTerms(
   metrics: TextMetrics,
   terms: readonly TermInput[],
-  opts: { startY: number; pageTop: number; pageBottom: number; width: number; defsText: string }
+  opts: { startY: number; pageTop: number; pageBottom: number; width: number; defsText: string; left?: number }
 ): TermsLayout {
-  const textWidth = opts.width - TERM_TEXT_INDENT;
-  const heightOf = (term: TermInput) => {
-    let h = TERM_TITLE_HEIGHT + metrics.height(term.text, textWidth, TERM_TEXT_STYLE) + 3;
-    if (term.code === 'PRICE_ADJUSTMENT') h += ADJUSTMENT_BOX + 4 + metrics.height(opts.defsText, textWidth, TERM_DEFS_STYLE) + 3;
-    return h + TERM_GAP;
+  const left = opts.left ?? 0;
+  const halfWidth = (opts.width - TERM_COLUMN_GAP) / 2;
+  const isFull = (term: TermInput) => term.code === 'PRICE_ADJUSTMENT';
+
+  /** Card content measured at a given card width. */
+  const measure = (term: TermInput, cardWidth: number) => {
+    const inner = cardWidth - 2 * TERM_CARD_PAD;
+    const titleHeight = term.title ? metrics.height(term.title, inner - TERM_TITLE_INDENT, TERM_TITLE_STYLE) : 10;
+    const headHeight = Math.max(TERM_HEAD_MIN, titleHeight + 2);
+    const textHeight = metrics.height(term.text, inner, TERM_TEXT_STYLE);
+    let height = TERM_CARD_PAD + headHeight + TERM_TEXT_GAP + textHeight + TERM_CARD_PAD;
+    let defsHeight = 0;
+    if (isFull(term)) {
+      defsHeight = metrics.height(opts.defsText, inner, TERM_DEFS_STYLE);
+      height += 4 + ADJUSTMENT_BOX + 4 + defsHeight;
+    }
+    return { inner, headHeight, textHeight, height };
   };
-  const heights = terms.map(heightOf);
-  const total = TERMS_HEADING_HEIGHT + heights.reduce((a, b) => a + b, 0);
+
+  // Rows of the grid: a full-width card alone, otherwise two cards side by side.
+  type Cell = { index: number; column: number; full: boolean; width: number; x: number };
+  const rows: Cell[][] = [];
+  let pending: Cell | null = null;
+  terms.forEach((term, index) => {
+    if (isFull(term)) {
+      if (pending) rows.push([pending]);
+      pending = null;
+      rows.push([{ index, column: 0, full: true, width: opts.width, x: left }]);
+      return;
+    }
+    if (!pending) {
+      pending = { index, column: 0, full: false, width: halfWidth, x: left };
+    } else {
+      rows.push([pending, { index, column: 1, full: false, width: halfWidth, x: left + halfWidth + TERM_COLUMN_GAP }]);
+      pending = null;
+    }
+  });
+  // A card left alone at the end takes the full width.
+  if (pending) rows.push([{ ...(pending as Cell), full: false, width: opts.width }]);
+
+  const rowHeights = rows.map((row) => Math.max(...row.map((cell) => measure(terms[cell.index], cell.width).height)));
+  const total = TERMS_HEADING_HEIGHT + rowHeights.reduce((a, b) => a + b + TERM_ROW_GAP, 0) - TERM_ROW_GAP;
   const startsOnNewPage = opts.startY + total > opts.pageBottom && opts.startY > opts.pageTop;
 
   let page = startsOnNewPage ? 1 : 0;
@@ -256,22 +307,39 @@ export function layoutTerms(
   const headingTop = y;
   y += TERMS_HEADING_HEIGHT;
 
-  const placements = terms.map((term, index): TermPlacement => {
-    if (y + heights[index] - TERM_GAP > opts.pageBottom && y > opts.pageTop) {
+  const placements: TermPlacement[] = [];
+  rows.forEach((row, r) => {
+    const height = rowHeights[r];
+    if (y + height > opts.pageBottom && y > opts.pageTop) {
       page += 1;
       y = opts.pageTop;
     }
     const top = y;
-    const titleTop = top + 1;
-    const textTop = top + TERM_TITLE_HEIGHT + 2;
-    const textHeight = metrics.height(term.text, textWidth, TERM_TEXT_STYLE);
-    let adjustment: TermPlacement['adjustment'];
-    if (term.code === 'PRICE_ADJUSTMENT') {
-      const boxTop = textTop + textHeight + 3;
-      adjustment = { boxTop, boxHeight: ADJUSTMENT_BOX, defsTop: boxTop + ADJUSTMENT_BOX + 4, defsWidth: textWidth };
-    }
-    y = top + heights[index];
-    return { index, page, top, titleTop, textTop, textWidth, adjustment, bottom: y - TERM_GAP };
+    row.forEach((cell) => {
+      const m = measure(terms[cell.index], cell.width);
+      const titleTop = top + TERM_CARD_PAD + 2;
+      const textTop = top + TERM_CARD_PAD + m.headHeight + TERM_TEXT_GAP;
+      let adjustment: TermPlacement['adjustment'];
+      if (cell.full) {
+        const boxTop = textTop + m.textHeight + 4;
+        adjustment = { boxTop, boxHeight: ADJUSTMENT_BOX, defsTop: boxTop + ADJUSTMENT_BOX + 4, defsWidth: m.inner };
+      }
+      placements[cell.index] = {
+        index: cell.index,
+        page,
+        x: cell.x,
+        width: cell.width,
+        column: cell.column,
+        fullWidth: cell.width === opts.width,
+        top,
+        titleTop,
+        textTop,
+        textWidth: m.inner,
+        adjustment,
+        bottom: top + height,
+      };
+    });
+    y = top + height + TERM_ROW_GAP;
   });
   return { startsOnNewPage, headingPage, headingTop, placements, pageCount: page + 1 };
 }
