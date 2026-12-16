@@ -35,7 +35,6 @@ import {
 } from '../../services/inquiryFieldManifest';
 import { StatCard } from '../ui/StatCard';
 import { StatusBadge } from '../ui/Badge';
-import { VersionLabel } from '../ui/VersionLabel';
 
 interface CommercialInquiryListProps {
   onOpen: (id: string) => void;

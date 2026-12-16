@@ -697,3 +697,49 @@ The open-decision list also records N-P3-20. Every deferred part of item 10 now 
 - **N-P3-29. The S2 guard reads the source.** Like N-P3-25, a render check would be sturdier. It is enough for now.
 - N-P3-23 is closed. N-P3-24 is half closed: the Excel width is fixed, and the CSV still has no BOM.
 - Still open and non-blocking: N-P3-2, -3, -5, -6, -8, -9, -10, -11, -12, -15, -16, -17, -18, -21, -22, -25 (owned in the follow-up record or below the bar), N-P3-14 and N-P3-20 (recorded as open decisions).
+
+## Phase 3 review (pass 5)
+
+Reviewer: independent reviewer (opus).
+Commit reviewed: `d80477c` ("Phase 3: fixes from fourth review"), checked against F1 and notes N-P3-26/27/28 from pass 4, and for regressions.
+
+Checks run:
+- `npx tsc --noEmit`: 40 errors, the same as the baseline. The only one in a touched file is the known `CommercialInquiryDetail.tsx(3465)` (`commercialPricingStatus`).
+- `npx tsx --test src/components/ui/designLayer.test.tsx`: 23 pass, 0 fail. The F1 assertion was added inside the existing S2 test, so the count is unchanged.
+- The diff touches only the two screen files (one line each), the guard test, the follow-up list and this review file. Its edit here only adds the pass 4 section, unchanged. No server, `package.json` or `dist/` change. Working tree clean.
+
+### Verdicts
+
+| Item | Verdict |
+|---|---|
+| 9.1 The card leads with the number | APPROVED |
+| 9.2 Stage colour on the card, not only the pill | APPROVED (open decision on the token pairs still recorded) |
+| 9.3 One radius, one panel padding, one shadow | APPROVED |
+| 9.4 The motion layer, CSS only | APPROVED |
+| 9.5 Calmer tables | APPROVED |
+| 10 Screen design rules | APPROVED |
+| 11 Every list-or-card screen opens on the list | APPROVED |
+
+**F1: closed.**
+- `CommercialInquiryList.tsx:545-567`: the Inquiry No. cell now holds only the expander and the number button. The Version column (`inquiryFieldManifest.ts:70`, default visible, order 2) still renders `inquiryVersionLabel(inquiry).text` (`CommercialInquiryList.tsx:213`), so each row shows the version once and the CSV/Excel export is unchanged.
+- `designLayer.test.tsx:285-288` slices the `inquiryNumber` branch up to the `customerReference` branch (both markers exist once, at `:545` and `:568`) and asserts no `VersionLabel` in it, with a non-empty check so a renamed marker fails the test rather than passing it.
+- `inquiry-versioning-followups.md:18` says what was done.
+
+**Notes from pass 4:**
+- N-P3-26 closed: `CustomerInquiryDetail.tsx (wrapper)` is added to the row at `:16` (now ten files).
+- N-P3-27 partly closed: the cancelled note now reads "cancelled", matching the shared label. See N-P3-31.
+- N-P3-28 closed: the Offer column, the copy dialog sentence and "Superseded by V{n}" are recorded at `:19` with a target.
+
+**Regression check:** nothing else in the register cell changed; the row click, expander and number button behave as before. The cancelled banner change is a single word in text.
+
+### FIX REQUIRED
+
+None.
+
+### Non-blocking notes
+
+- **N-P3-30. Unused import.** `CommercialInquiryList.tsx:38` still imports `VersionLabel`, which is no longer used in that file. F1 asked for it to go if unused. `noUnusedLocals` is off, so it costs no tsc error; remove it with the next touch of the file.
+- **N-P3-31. "Canceled" still appears on staff screens.** `CommercialInquiryDetail.tsx:2213` (cancel dialog) and `:2427`, `:2435` (lifecycle tag "Canceled · …") keep the US spelling, while the shared label and the cancelled note say "Cancelled". Fold into the N-P3-28 wording batch.
+- Still open and non-blocking: N-P3-2, -3, -5, -6, -8, -9, -10, -11, -12, -15, -16, -17, -18, -21, -22, -24 (CSV BOM), -25, -29 (owned in the follow-up record or below the bar), N-P3-14 and N-P3-20 (recorded as open decisions).
+
+Phase 3 (items 9, 10 and 11) is approved.
