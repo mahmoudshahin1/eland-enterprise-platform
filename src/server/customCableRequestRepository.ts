@@ -120,8 +120,10 @@ function cleanParameters(input: unknown): Record<string, string> {
   );
 }
 
+import { INQUIRY_VERSION_REF_SELECT, inquiryVersionRef, type InquiryVersionRef } from './inquiryVersionRef';
+
 const requestInclude = {
-  inquiry: { select: { id: true, inquiryNumber: true, customerName: true, customerMasterId: true, customerId: true } },
+  inquiry: { select: { id: true, inquiryNumber: true, customerName: true, customerMasterId: true, customerId: true, ...INQUIRY_VERSION_REF_SELECT } },
   inquiryLine: {
     select: {
       id: true,
@@ -164,6 +166,10 @@ export interface CustomCableRequestView {
   approvedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Item 16: the inquiry version the request belongs to (for the shared VersionLabel). */
+  inquiryVersion: InquiryVersionRef | null;
+  /** Item 16: who sent the request to the Technical Office (the requester recorded on the request). */
+  sentByName: string | null;
 }
 
 function toView(row: RequestRow): CustomCableRequestView {
@@ -190,6 +196,8 @@ function toView(row: RequestRow): CustomCableRequestView {
     approvedAt: row.approvedAt ? row.approvedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    inquiryVersion: inquiryVersionRef(row.inquiry),
+    sentByName: row.requesterName ?? null,
   };
 }
 

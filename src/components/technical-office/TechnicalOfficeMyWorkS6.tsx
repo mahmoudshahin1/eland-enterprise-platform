@@ -1,18 +1,24 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ErrorState } from '../ui/ErrorState';
 import { useNavigate } from 'react-router-dom';
-import { Clock, Eye, RefreshCw, Wrench } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { fetchEngineerMyWork } from '../../services/technicalOfficeV3ApiService';
-import { safeCustomerDisplayName } from '../../domain/safeDisplayLabels';
-import { UserIdentityText } from '../common/UserIdentityText';
+import { TechnicalOfficeWorkTable } from './TechnicalOfficeWorkTable';
+import { TechnicalOfficeLoading } from './TechnicalOfficeLoading';
+import { engineerNextAction, type TechnicalOfficeWorkItem } from './technicalOfficeWorkPresentation';
 
+/**
+ * Item 13: the engineer lands here. Every item assigned or delegated to them, most urgent first, in the
+ * same row design as the manager dashboard (item 12). The next step sits on each row, and a click on a
+ * row opens it (the design workbench for work in progress, the request page otherwise).
+ */
 export const TechnicalOfficeMyWorkS6: React.FC<{
   onOpenDesign?: (requestId: string) => void;
 }> = ({ onOpenDesign }) => {
   const { jwtToken } = useAuth();
   const navigate = useNavigate();
-  const [data, setData] = useState<{ activeEditing: any[]; awaitingApprovalReadOnly: any[] } | null>(null);
+  const [items, setItems] = useState<TechnicalOfficeWorkItem[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -22,10 +28,7 @@ export const TechnicalOfficeMyWorkS6: React.FC<{
     setError(null);
     try {
       const res = await fetchEngineerMyWork(jwtToken);
-      setData({
-        activeEditing: res.activeEditing || [],
-        awaitingApprovalReadOnly: res.awaitingApprovalReadOnly || [],
-      });
+      setItems([...(res.activeEditing || []), ...(res.awaitingApprovalReadOnly || [])]);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load My Work.');
     } finally {
@@ -37,111 +40,63 @@ export const TechnicalOfficeMyWorkS6: React.FC<{
     void load();
   }, [load]);
 
-  if (loading && !data) {
-    return <div className="eq-card eq-panel-pad text-[14px]">Loading assigned and delegated work...</div>;
-  }
+  const openRequestPage = (item: TechnicalOfficeWorkItem) => navigate(`/internal/technical-office/requests/${encodeURIComponent(item.id)}`);
+
+  const open = (item: TechnicalOfficeWorkItem) => {
+    const next = engineerNextAction(item);
+    if (next.target === 'design' && onOpenDesign) onOpenDesign(item.id);
+    else openRequestPage(item);
+  };
+
+  const renderActions = (item: TechnicalOfficeWorkItem) => {
+    const next = engineerNextAction(item);
+    return (
+      <div className="flex flex-wrap items-center gap-1.5" data-row-click="ignore">
+        {item.isDelegated && (
+          <span className="border border-[#f05335] bg-[#fff4eb] px-2 py-0.5 text-[11px] font-semibold text-[#f05335]">Delegated</span>
+        )}
+        {/* Item 10.2: no primary on a list; the next step is a row action. */}
+        <button type="button" className="eq-btn2 px-2 py-1 text-[12px]" data-action="next-step" onClick={() => open(item)}>
+          {next.label}
+        </button>
+        {next.target === 'design' && (
+          <button type="button" className="eq-btn2 px-2 py-1 text-[12px]" onClick={() => openRequestPage(item)}>
+            Request details
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  if (loading && !items) return <TechnicalOfficeLoading text="Loading your assigned and delegated work…" />;
 
   return (
     <div className="space-y-5">
-      {error && <ErrorState title="Your assigned work could not be loaded" message={error} next="Reload the page to try again." />}
+      {error && <ErrorState title="Your assigned work could not be loaded" message={error} next="Press Refresh to try again." />}
 
-      <section className="eq-card p-0">
-        <header className="border-b border-[#ccdcec] px-4 py-3 flex items-center justify-between">
+      <section className="eq-panel p-0 overflow-visible" aria-labelledby="to-my-work-title">
+        <header className="border-b border-[#ccdcec] px-4 py-3 flex items-center justify-between gap-3">
           <div>
-            <h2 className="eq-h2">Active Editing Queue</h2>
-            <p className="text-[12px] text-[#3373b5]">Assigned requests and active delegated work</p>
+            <h2 id="to-my-work-title" className="eq-h2">
+              My work
+            </h2>
+            <p className="text-[12px] text-[#3373b5]">
+              Everything assigned or delegated to you, most urgent first. Requests waiting for Tech Lead approval are read-only.
+            </p>
           </div>
           <button type="button" className="eq-btn2" onClick={() => void load()}>
             <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Refresh
           </button>
         </header>
-        <div className="divide-y divide-[#e6eef7]">
-          {(data?.activeEditing || []).map((item) => (
-            <div key={item.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    className="font-bold text-[#0050a2] hover:underline"
-                    onClick={() => navigate(`/internal/technical-office/requests/${encodeURIComponent(item.id)}`)}
-                  >
-                    {item.requestNumber}
-                  </button>
-                  <span className="px-2 py-0.5 text-[11px] bg-[#f4f8fc] border border-[#ccdcec] text-[#0050a2]">
-                    {item.displayStatus}
-                  </span>
-                  {item.isDelegated && (
-                    <span className="px-2 py-0.5 text-[11px] bg-[#fff4eb] border border-[#f05335] text-[#f05335] font-semibold">
-                      Delegated
-                    </span>
-                  )}
-                </div>
-                <p className="text-[13px] text-black">
-                  Customer: {safeCustomerDisplayName({ name: item.customerName })} · SLA: {item.sla?.elapsedHours ?? 0}h / 24h
-                </p>
-                {item.assignedToName && (
-                  <UserIdentityText fullName={item.assignedToName} role={item.assignedToRole} jobTitle={item.assignedToJobTitle} />
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                {onOpenDesign && (
-                  <button type="button" className="eq-btn2" onClick={() => onOpenDesign(item.id)}>
-                    <Wrench className="h-3.5 w-3.5" aria-hidden /> Design Workbench
-                  </button>
-                )}
-                {/* Item 10.2: one primary action per screen; opening a request is a row action. */}
-                <button
-                  type="button"
-                  className="eq-btn2"
-                  onClick={() => navigate(`/internal/technical-office/requests/${encodeURIComponent(item.id)}`)}
-                >
-                  Open Request
-                </button>
-              </div>
-            </div>
-          ))}
-          {(data?.activeEditing || []).length === 0 && (
-            <p className="p-6 text-center text-[13px] eq-muted">No active editing requests assigned or delegated to you.</p>
-          )}
-        </div>
-      </section>
-
-      <section className="eq-card p-0">
-        <header className="border-b border-[#ccdcec] px-4 py-3 flex items-center gap-2">
-          <Clock className="h-4 w-4 text-[#3373b5]" aria-hidden />
-          <div>
-            <h2 className="eq-h2">Submitted — awaiting Tech Lead approval</h2>
-            <p className="text-[12px] text-[#3373b5]">Technical content is read-only until Tech Lead approval or return</p>
-          </div>
-        </header>
-        <div className="divide-y divide-[#e6eef7]">
-          {(data?.awaitingApprovalReadOnly || []).map((item) => (
-            <div key={item.id} className="p-4 flex flex-wrap items-center justify-between gap-3 bg-[#f9fbfd]">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-[#0050a2]">{item.requestNumber}</span>
-                  <span className="px-2 py-0.5 text-[11px] bg-[#f4f8fc] border border-[#ccdcec]">Read-Only</span>
-                  {item.isDelegated && (
-                    <span className="px-2 py-0.5 text-[11px] bg-[#fff4eb] border border-[#f05335] text-[#f05335]">
-                      Delegated
-                    </span>
-                  )}
-                </div>
-                <p className="text-[13px] text-black">Customer: {safeCustomerDisplayName({ name: item.customerName })}</p>
-              </div>
-              <button
-                type="button"
-                className="eq-btn2"
-                onClick={() => navigate(`/internal/technical-office/requests/${encodeURIComponent(item.id)}`)}
-              >
-                <Eye className="h-3.5 w-3.5" aria-hidden /> View Request (Read-Only)
-              </button>
-            </div>
-          ))}
-          {(data?.awaitingApprovalReadOnly || []).length === 0 && (
-            <p className="p-5 text-center text-[13px] eq-muted">No submitted requests awaiting Tech Lead approval.</p>
-          )}
-        </div>
+        <TechnicalOfficeWorkTable
+          items={items || []}
+          onOpenRequest={open}
+          renderActions={renderActions}
+          order="urgent"
+          showAssignee={false}
+          caption="My work"
+          emptyText="Nothing is assigned or delegated to you right now."
+        />
       </section>
     </div>
   );

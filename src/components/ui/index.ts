@@ -54,6 +54,9 @@ export { VersionLabel, QuotationVersionLabel } from './VersionLabel';
 export type { VersionLabelProps } from './VersionLabel';
 export type { SnapshotBannerProps, SnapshotLifecycle } from './SnapshotBanner';
 
+export { ActionBar, actionButtonClass } from './ActionBar';
+export type { ActionBarAction, ActionKind } from './ActionBar';
+
 export { ValidationSummary } from './ValidationSummary';
 export type { ValidationSummaryProps, ValidationSummaryTone } from './ValidationSummary';
 

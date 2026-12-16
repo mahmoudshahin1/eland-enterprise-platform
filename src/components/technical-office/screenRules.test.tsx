@@ -40,10 +40,13 @@ describe('item 10: screen design rules on the Technical Office pages', () => {
     assert.match(workbench, /<Tabs/);
     const queue = read('src/components/technical-office/TechnicalOfficeDispatchQueueS2.tsx');
     assert.equal((queue.match(/className="eq-btn"/g) || []).length, 1, 'only the delegation confirm is primary');
-    // S3: the two primary buttons belong to different request states, so only one ever shows.
+    // S3 (item 16): the primary actions are each shown only for the one primary the state picks, so only
+    // one ever shows; every other action sits in the ActionBar's "More actions" menu.
     const detail = read('src/components/technical-office/TechnicalOfficeRequestDetailS3.tsx');
-    assert.match(detail, /request\.state === 'TO_IN_REVIEW' && \(\s*<button type="button" className="eq-btn"/);
-    assert.match(detail, /request\.state === 'CABLE_CREATED' && \(\s*<>\s*<button type="button" className="eq-btn"/);
+    assert.equal((detail.match(/className="eq-btn"/g) || []).length, 0, 'no page-local primary button');
+    for (const kind of ['assign', 'approve', 'submit_for_approval']) {
+      assert.match(detail, new RegExp(`kind: 'primary', hidden: primary\\.kind !== '${kind}'|kind: 'primary',\\s*hidden: primary\\.kind !== '${kind}'`), kind);
+    }
   });
 
   it('10.4 / 10.6: the stage and the card lead are decided in helpers, not in JSX', () => {

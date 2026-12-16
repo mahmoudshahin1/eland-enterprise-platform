@@ -8,6 +8,7 @@ import {
   isS1AuthorizedActor,
   isS5DirectorAuthorizedActor,
 } from './orgHierarchyConcurrency';
+import { INQUIRY_VERSION_REF_SELECT, inquiryVersionRef } from './inquiryVersionRef';
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -32,7 +33,16 @@ function projectWorkItem(r: any, delegatedOwnerIds?: Set<string>, delegatedReque
     state: r.customCableState,
     displayStatus: r.displayStatus,
     customerName: r.customerRef?.name || r.customer || 'Customer name unverified',
+    inquiryId: r.inquiryId || null,
     inquiryNumber: r.inquiry?.inquiryNumber || null,
+    // Item 12: the version the request belongs to, who sent it to the Technical Office and when.
+    inquiryVersion: inquiryVersionRef(r.inquiry),
+    sentByName: r.requesterName || null,
+    sentAt: r.createdAt,
+    description: r.inquiryLine?.cableDescription || r.freeTextSpecification || r.reason || null,
+    lineNumber: r.inquiryLine?.lineNumber ?? null,
+    requestedLengthMeters: r.inquiryLine?.requestedLengthMeters != null ? Number(r.inquiryLine.requestedLengthMeters) : null,
+    requestedQuantity: r.inquiryLine?.requestedQuantity != null ? Number(r.inquiryLine.requestedQuantity) : null,
     assignedToUserId: r.assignedToUserId,
     assignedToName: r.assignedTo?.fullName || null,
     assignedToRole: r.assignedTo?.roles?.[0]?.role?.code || null,
@@ -48,25 +58,36 @@ function projectWorkItem(r: any, delegatedOwnerIds?: Set<string>, delegatedReque
   };
 }
 
-export async function getSectionHeadDashboard(actor: RequestActor) {
+/**
+ * Item 12: `scope: 'all'` lists every request ever sent to the Technical Office (any custom-cable state),
+ * newest first, so the manager sees each inquiry that reached the office. The KPI cards and engineer load
+ * keep counting only the requests that are with the office now (`scope: 'open'`, the default).
+ */
+export type SectionHeadDashboardScope = 'open' | 'all';
+
+const WORK_ITEM_INCLUDE = {
+  customerRef: { select: { name: true } },
+  inquiry: { select: { inquiryNumber: true, ...INQUIRY_VERSION_REF_SELECT } },
+  inquiryLine: { select: { lineNumber: true, cableDescription: true, requestedLengthMeters: true, requestedQuantity: true } },
+  assignedTo: {
+    select: {
+      id: true,
+      fullName: true,
+      jobTitle: true,
+      roles: { include: { role: { select: { code: true } } }, take: 1 },
+    },
+  },
+} as const;
+
+export async function getSectionHeadDashboard(actor: RequestActor, options: { scope?: SectionHeadDashboardScope } = {}) {
   if (!(await isS1AuthorizedActor(actor))) {
     throw issue('FORBIDDEN', 'Only Section Heads, Technical Office Managers, or Administrators can view the Technical Office Dashboard.');
   }
+  const scope: SectionHeadDashboardScope = options.scope === 'all' ? 'all' : 'open';
   const prisma = requirePrisma();
   const requests = await prisma.technicalOfficeRequest.findMany({
     where: { customCableState: { in: [...TO_STATES] } },
-    include: {
-      customerRef: { select: { name: true } },
-      inquiry: { select: { inquiryNumber: true } },
-      assignedTo: {
-        select: {
-          id: true,
-          fullName: true,
-          jobTitle: true,
-          roles: { include: { role: { select: { code: true } } }, take: 1 },
-        },
-      },
-    },
+    include: WORK_ITEM_INCLUDE,
     orderBy: { updatedAt: 'asc' },
     take: 300,
   });
@@ -92,6 +113,17 @@ export async function getSectionHeadDashboard(actor: RequestActor) {
   });
 
   const items = requests.map((r) => projectWorkItem(r));
+  const listed =
+    scope === 'all'
+      ? (
+          await prisma.technicalOfficeRequest.findMany({
+            where: { customCableState: { not: null } },
+            include: WORK_ITEM_INCLUDE,
+            orderBy: { createdAt: 'desc' },
+            take: 300,
+          })
+        ).map((r) => projectWorkItem(r))
+      : items;
   const unassignedCount = items.filter((i) => !i.assignedToUserId).length;
   const awaitingApprovalCount = items.filter((i) => i.state === 'CABLE_CREATED').length;
   const breachedCount = items.filter((i) => i.sla.status === 'BREACHED').length;
@@ -114,7 +146,8 @@ export async function getSectionHeadDashboard(actor: RequestActor) {
       roleCode: e.roles[0]?.role.code || null,
       activeLoad: items.filter((i) => i.assignedToUserId === e.id).length,
     })),
-    requests: items,
+    scope,
+    requests: listed,
   };
 }
 
@@ -232,18 +265,7 @@ export async function getEngineerMyWork(actor: RequestActor) {
         { customCableState: { in: [...TO_STATES] } },
       ],
     },
-    include: {
-      customerRef: { select: { name: true } },
-      inquiry: { select: { inquiryNumber: true } },
-      assignedTo: {
-        select: {
-          id: true,
-          fullName: true,
-          jobTitle: true,
-          roles: { include: { role: { select: { code: true } } }, take: 1 },
-        },
-      },
-    },
+    include: WORK_ITEM_INCLUDE,
     orderBy: { updatedAt: 'asc' },
     take: 200,
   });

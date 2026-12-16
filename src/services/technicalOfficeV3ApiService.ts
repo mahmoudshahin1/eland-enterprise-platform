@@ -15,8 +15,10 @@ async function readJson<T>(res: Response): Promise<T> {
   return data as T;
 }
 
-export async function fetchSectionHeadDashboard(token: string | null) {
-  const res = await fetch(`${API_BASE}/technical-office/dashboard/section-head`, {
+/** Item 12: `scope: 'all'` lists every request sent to the Technical Office; the default lists the open ones. */
+export async function fetchSectionHeadDashboard(token: string | null, options: { scope?: 'open' | 'all' } = {}) {
+  const qs = options.scope === 'all' ? '?scope=all' : '';
+  const res = await fetch(`${API_BASE}/technical-office/dashboard/section-head${qs}`, {
     headers: authHeaders(token),
   });
   return readJson<any>(res);

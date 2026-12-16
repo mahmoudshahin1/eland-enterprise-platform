@@ -374,3 +374,5 @@ src/components/inquiry-quotation/inquiryCardLead.test.ts
 src/components/ui/designLayer.test.tsx
 src/components/technical-office/screenRules.test.tsx
 src/server/inquiryListPricing.db.test.ts
+src/components/technical-office/technicalOfficeWork.test.tsx
+src/server/technicalOfficeDashboard.db.test.ts

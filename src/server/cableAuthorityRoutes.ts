@@ -424,7 +424,7 @@ technicalOfficeRouter.get('/dashboard/section-head', async (req, res) => {
   const actor = await resolveRequestActor(req.headers.authorization);
   if (!actor.id) return res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
   try {
-    res.json(await getSectionHeadDashboard(actor));
+    res.json(await getSectionHeadDashboard(actor, { scope: req.query.scope === 'all' ? 'all' : 'open' }));
   } catch (err) {
     sendHttpError(res, err, { fallbackMessage: 'Failed to load Section Head Dashboard.', authenticated: true });
   }

@@ -230,7 +230,9 @@ describe('review pass 1 fixes', () => {
   it('9.5: a status cell with no inquiry stage still shows a dot in its tone', () => {
     const html = renderToString(<StatusBadge status="PENDING_ASSIGNMENT" label="PENDING_ASSIGNMENT" dot />);
     assert.match(html, /class="eq-status-dot" data-tone="warning"/);
-    assert.match(read('src/components/technical-office/TechnicalOfficeDispatchQueueS2.tsx'), /<StatusBadge status=\{r\.state\}[^>]*dot/);
+    // Item 12 moved the queue's State cell to the Technical Office status dot with a plain label.
+    assert.match(read('src/components/technical-office/TechnicalOfficeDispatchQueueS2.tsx'), /<WorkStatusDot tone=\{technicalOfficeStateLabel\(r\.state\)\.tone\}/);
+    assert.match(read('src/components/technical-office/TechnicalOfficeWorkTable.tsx'), /className="eq-status-dot" data-tone=\{tone\}/);
     assert.match(read('src/components/inquiry-quotation/CommercialInquiryDetail.tsx'), /<table className="eq-table min-w-\[900px\]">/);
   });
 

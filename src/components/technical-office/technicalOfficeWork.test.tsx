@@ -1,0 +1,228 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import React from 'react';
+import { readFileSync } from 'node:fs';
+import { renderToString } from 'react-dom/server';
+import { TechnicalOfficeWorkTable } from './TechnicalOfficeWorkTable';
+import { TechnicalOfficeRequestHeader } from './TechnicalOfficeRequestHeader';
+import { TechnicalOfficeKeyFacts } from './TechnicalOfficeKeyFacts';
+import { TechnicalOfficeSection } from './TechnicalOfficeSection';
+import { ActionBar, splitActionBarActions, type ActionBarAction } from '../ui/ActionBar';
+import {
+  engineerNextAction,
+  groupWorkByInquiry,
+  requestKeyFacts,
+  requestPrimaryAction,
+  sortMyWork,
+  technicalOfficeSlaLabel,
+  technicalOfficeStateLabel,
+  type TechnicalOfficeWorkItem,
+} from './technicalOfficeWorkPresentation';
+
+const read = (path: string) => readFileSync(path, 'utf8');
+const lines = (path: string) => read(path).split('\n').length;
+
+const v2 = { versionNo: 2, isCurrent: true, status: 'SUBMITTED', commercialMetadata: {} };
+const item = (over: Partial<TechnicalOfficeWorkItem>): TechnicalOfficeWorkItem => ({
+  id: 'r',
+  requestNumber: 'TCR-1',
+  state: 'SUBMITTED_TO_TO',
+  customerName: 'ELAND Cables',
+  inquiryId: 'inq-a',
+  inquiryNumber: 'INQ26-00007',
+  inquiryVersion: v2,
+  sentByName: 'Sara Sales',
+  sentAt: '2026-12-10T08:00:00.000Z',
+  updatedAt: '2026-12-10T08:00:00.000Z',
+  sla: { status: 'ON_TRACK', elapsedHours: 2, remainingHours: 22, targetHours: 24 },
+  assignedToUserId: null,
+  assignedToName: null,
+  ...over,
+});
+
+const three = [
+  item({ id: 'a1', requestNumber: 'TCR-11', sentAt: '2026-12-10T08:00:00.000Z' }),
+  item({ id: 'a2', requestNumber: 'TCR-12', state: 'TO_IN_REVIEW', assignedToUserId: 'e1', assignedToName: 'Omar Engineer', sla: { status: 'BREACHED', elapsedHours: 30, targetHours: 24 } }),
+  item({ id: 'a3', requestNumber: 'TCR-13', state: 'CABLE_CREATED', assignedToUserId: 'e1', assignedToName: 'Omar Engineer', sentAt: '2026-12-11T09:00:00.000Z' }),
+];
+const other = item({ id: 'b1', requestNumber: 'TCR-21', inquiryId: 'inq-b', inquiryNumber: 'INQ26-00009', sentAt: '2026-12-12T10:00:00.000Z' });
+
+describe('item 12: one row per inquiry with its requests nested', () => {
+  it('groups three requests of one inquiry into one row, newest inquiry first', () => {
+    const groups = groupWorkByInquiry([...three, other]);
+    assert.equal(groups.length, 2);
+    assert.equal(groups[0].inquiryNumber, 'INQ26-00009', 'newest first');
+    const inq7 = groups[1];
+    assert.equal(inq7.requestCount, 3);
+    assert.deepEqual(inq7.requests.map((r) => r.requestNumber)[0], 'TCR-12', 'the late request leads its inquiry');
+    assert.equal(inq7.sentAt, '2026-12-11T09:00:00.000Z', 'sent time is the latest request sent');
+    assert.equal(inq7.assigneeSummary, 'Omar Engineer · 1 unassigned');
+    assert.equal(inq7.sentByName, 'Sara Sales');
+  });
+
+  it('renders the inquiry row with count, sender, sent time, status, SLA, assignee and its three nested rows', () => {
+    const html = renderToString(
+      <TechnicalOfficeWorkTable items={[...three, other]} onOpenRequest={() => undefined} defaultExpanded emptyText="none" renderActions={(r) => <span>{`act-${r.requestNumber}`}</span>} />
+    );
+    assert.equal((html.match(/data-testid="to-inquiry-row"/g) || []).length, 2, 'one row per inquiry');
+    assert.equal((html.match(/data-testid="to-request-row"/g) || []).length, 3, 'three nested request rows');
+    assert.match(html, /3 requests/);
+    assert.match(html, /INQ26-00007/);
+    assert.match(html, /V2 · Current/);
+    assert.match(html, /Sara Sales/);
+    assert.match(html, /Late by 6h/);
+    assert.match(html, /Unassigned/);
+    assert.match(html, /Omar Engineer/);
+    assert.match(html, /cursor-pointer/);
+    for (const n of ['TCR-11', 'TCR-12', 'TCR-13', 'TCR-21']) assert.match(html, new RegExp(`act-${n}`), `actions on ${n}`);
+    for (const header of ['Inquiry', 'Customer', 'Sent by', 'Sent', 'Status', 'SLA', 'Assigned to', 'Actions']) {
+      assert.match(html, new RegExp(`<th scope="col">${header}</th>`));
+    }
+  });
+
+  it('collapsed, the nested rows are hidden behind the expander', () => {
+    const html = renderToString(<TechnicalOfficeWorkTable items={three} onOpenRequest={() => undefined} emptyText="none" />);
+    assert.equal((html.match(/data-testid="to-request-row"/g) || []).length, 0);
+    assert.match(html, /aria-expanded="false"/);
+  });
+
+  it('S1 uses the shared table, the shared Assign control and the existing endpoint with the "all" scope', () => {
+    const s1 = read('src/components/technical-office/TechnicalOfficeDashboardS1.tsx');
+    assert.match(s1, /<TechnicalOfficeWorkTable/);
+    assert.match(s1, /<TechnicalOfficeAssignControl/);
+    assert.match(s1, /fetchSectionHeadDashboard\(jwtToken, \{ scope \}\)/);
+    assert.match(s1, /useState<Scope>\('all'\)/);
+    assert.doesNotMatch(s1, /window\.prompt/);
+    const s2 = read('src/components/technical-office/TechnicalOfficeDispatchQueueS2.tsx');
+    assert.match(s2, /<TechnicalOfficeAssignControl/, 'the queue reuses the same Assign control');
+    assert.match(s2, /useAssignRequest\(/);
+  });
+});
+
+describe('item 13: My work', () => {
+  it('uses the same table, most urgent first, with the next step on the row', () => {
+    const s6 = read('src/components/technical-office/TechnicalOfficeMyWorkS6.tsx');
+    assert.match(s6, /<TechnicalOfficeWorkTable/);
+    assert.match(s6, /order="urgent"/);
+    assert.match(s6, /engineerNextAction\(item\)/);
+    const sorted = sortMyWork([three[0], three[2], three[1]]);
+    assert.equal(sorted[0].requestNumber, 'TCR-12', 'late first');
+    assert.equal(engineerNextAction({ state: 'TO_IN_REVIEW' }).label, 'Continue the design');
+    assert.equal(engineerNextAction({ state: 'CABLE_CREATED' }).target, 'request');
+    const shell = read('src/components/internal/TechnicalOffice.tsx');
+    assert.match(shell, /'my-work'/, 'engineers still land on My work');
+  });
+});
+
+describe('item 16: request pages', () => {
+  it('plain status and SLA words', () => {
+    assert.equal(technicalOfficeStateLabel('CABLE_CREATED').label, 'Waiting for Tech Lead approval');
+    assert.equal(technicalOfficeSlaLabel({ status: 'AT_RISK', elapsedHours: 20, remainingHours: 4, targetHours: 24 }).label, 'Due soon · 4h left');
+    assert.equal(technicalOfficeSlaLabel({ status: 'ON_TRACK' }, 'COSTING_IN_PROGRESS').label, 'Left the office');
+  });
+
+  it('one primary action that follows the state', () => {
+    assert.equal(requestPrimaryAction({ state: 'SUBMITTED_TO_TO', holderUserId: null, canManage: true }).kind, 'assign');
+    assert.equal(requestPrimaryAction({ state: 'CABLE_CREATED', holderUserId: 'e1', canManage: true }).kind, 'approve');
+    assert.equal(requestPrimaryAction({ state: 'TO_IN_REVIEW', holderUserId: 'e1', canManage: false }).kind, 'submit_for_approval');
+    assert.equal(requestPrimaryAction({ state: 'CABLE_CREATED', holderUserId: 'e1', canManage: false }).kind, 'none');
+    assert.equal(requestPrimaryAction({ state: 'SUBMITTED_TO_TO', holderUserId: null, canManage: false }).kind, 'none');
+  });
+
+  it('the shared header shows inquiry and request number, version, status, SLA and "Unassigned"', () => {
+    const html = renderToString(
+      <TechnicalOfficeRequestHeader
+        requestNumber="TCR-12"
+        inquiryNumber="INQ26-00007"
+        inquiryVersion={v2}
+        customerName="ELAND Cables"
+        state="TO_IN_REVIEW"
+        sla={{ status: 'ON_TRACK', remainingHours: 10, targetHours: 24 }}
+        assigneeName={null}
+      />
+    );
+    for (const text of ['INQ26-00007', 'TCR-12', 'V2 · Current', 'In design', 'On track · 10h left', 'Unassigned', 'ELAND Cables']) {
+      assert.ok(html.includes(text), text);
+    }
+  });
+
+  it('the key facts: cable, quantity and length, sender and time, deadline', () => {
+    const facts = requestKeyFacts({ description: 'NA2XS(F)2Y 1x240', requestedQuantity: 3, requestedLengthMeters: 500, sentByName: 'Sara Sales', sentAt: '2026-12-10T08:00:00.000Z', deadline: null });
+    assert.deepEqual(facts.map((f) => f.label), ['Cable asked for', 'Quantity and length', 'Sent by', 'Deadline']);
+    assert.equal(facts[1].value, 'Qty 3 · 500 m');
+    const html = renderToString(<TechnicalOfficeKeyFacts facts={{ description: 'X', sentByName: 'Sara Sales' }} />);
+    assert.match(html, /data-testid="to-key-facts"/);
+    assert.match(html, /Sara Sales/);
+  });
+
+  it('the ActionBar shows one primary and puts the rest in the "More actions" menu', () => {
+    const actions: ActionBarAction[] = [
+      { id: 'approve', label: 'Approve & send to costing', kind: 'primary', onClick: () => undefined },
+      { id: 'submit', label: 'Submit', kind: 'primary', hidden: true },
+      { id: 'reject', label: 'Reject', kind: 'danger', inMenu: true, reason: { label: 'r', confirmLabel: 'Reject', onConfirm: () => undefined } },
+      { id: 'chase', label: 'Chase', inMenu: true, onClick: () => undefined },
+    ];
+    const split = splitActionBarActions(actions);
+    assert.deepEqual(split.inBar.map((a) => a.id), ['approve']);
+    assert.deepEqual(split.inMenu.map((a) => a.id), ['reject', 'chase']);
+    const html = renderToString(<ActionBar title="t" actions={actions} />);
+    assert.match(html, /data-action="approve"/);
+    assert.match(html, /data-action="more-actions"/);
+    assert.doesNotMatch(html, /data-action="reject"/, 'the menu is closed until opened');
+  });
+
+  it('S3: shared header, key facts and sections in the manager order; secondary actions in the menu with reasons', () => {
+    const s3 = read('src/components/technical-office/TechnicalOfficeRequestDetailS3.tsx');
+    for (const c of ['<TechnicalOfficeRequestHeader', '<TechnicalOfficeKeyFacts', '<ActionBar', '<TechnicalOfficeSection']) assert.ok(s3.includes(c), c);
+    const order = ['title="Summary"', 'title="Assignment"', 'title="Approval"', 'title="History and messages"'].map((t) => s3.indexOf(t));
+    assert.ok(order.every((i) => i > 0) && order.every((i, k) => k === 0 || i > order[k - 1]), 'Summary, Assignment, Approval, History');
+    for (const id of ['reject', 'chase', 'escalate', 'cancel', 'resolve']) {
+      assert.match(s3, new RegExp(`id: '${id}',[\\s\\S]{0,80}inMenu: true`), `${id} is in the menu`);
+    }
+    assert.doesNotMatch(s3, /window\.prompt/);
+    assert.match(s3, /<RequestHistoryList/);
+    assert.match(s3, /<RequestCommentsPanel/);
+  });
+
+  it('the workbench: the same header, key facts and section components, in the engineer order', () => {
+    const wb = read('src/components/technical-office/TeDesignWorkbench.tsx');
+    for (const c of ['<TechnicalOfficeRequestHeader', '<TechnicalOfficeKeyFacts', '<ActionBar', '<TechnicalOfficeSection']) assert.ok(wb.includes(c), c);
+    const order = ['title="Requested parameters"', 'title="Design"', 'title="Bill of materials"', 'title="Matching existing cables"', 'title="Messages"'].map((t) =>
+      wb.indexOf(t)
+    );
+    assert.ok(order.every((i) => i > 0) && order.every((i, k) => k === 0 || i > order[k - 1]), 'engineer section order');
+    assert.equal((wb.match(/className="eq-btn"/g) || []).length, 0, 'the primary lives in the ActionBar only');
+  });
+
+  it('neither the workbench nor the matching panel stays over about 300 lines', () => {
+    for (const f of [
+      'TeDesignWorkbench.tsx',
+      'DesignBomMatchingPanel.tsx',
+      'TicketMatchingPanel.tsx',
+      'UploadedCablesCatalogPanel.tsx',
+      'MatchCandidateCard.tsx',
+      'useTicketMatching.ts',
+      'useDesignWorkbench.ts',
+      'TechnicalOfficeRequestDetailS3.tsx',
+    ]) {
+      assert.ok(lines(`src/components/technical-office/${f}`) <= 300, `${f} is ${lines(`src/components/technical-office/${f}`)} lines`);
+    }
+  });
+
+  it('a section panel is a collapsible shared Card that can start collapsed', () => {
+    const closed = renderToString(
+      <TechnicalOfficeSection title="History" defaultOpen={false}>
+        <p>inside</p>
+      </TechnicalOfficeSection>
+    );
+    assert.match(closed, /aria-expanded="false"/);
+    assert.doesNotMatch(closed, /inside/);
+    assert.match(closed, /eq-panel/);
+    const open = renderToString(
+      <TechnicalOfficeSection title="Summary">
+        <p>inside</p>
+      </TechnicalOfficeSection>
+    );
+    assert.match(open, /inside/);
+  });
+});

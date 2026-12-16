@@ -30,6 +30,10 @@ export interface CustomCableRequestDto {
   approvedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Item 16: the inquiry version the request belongs to. */
+  inquiryVersion?: { versionNo: number; isCurrent: boolean; status: string | null; commercialMetadata: { portalLifecycle?: string } } | null;
+  /** Item 16: who sent the request to the Technical Office. */
+  sentByName?: string | null;
 }
 
 export interface CustomerCableLineStatusDto {

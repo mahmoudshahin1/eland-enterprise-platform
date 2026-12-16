@@ -3,14 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import { RefreshCw, Search, UserPlus } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { safeCustomerDisplayName } from '../../domain/safeDisplayLabels';
-import {
-  assignCustomCableRequestApi,
-  listCustomCableWorkbench,
-} from '../../services/customCableRequestApiService';
+import { listCustomCableWorkbench } from '../../services/customCableRequestApiService';
 import { createDelegationApi, fetchSectionHeadDashboard } from '../../services/technicalOfficeV3ApiService';
 import { UserIdentityText } from '../common/UserIdentityText';
 import { ErrorState } from '../ui/ErrorState';
-import { StatusBadge } from '../ui/Badge';
+import { TechnicalOfficeAssignControl, useAssignRequest } from './TechnicalOfficeAssignControl';
+import { WorkStatusDot } from './TechnicalOfficeWorkTable';
+import { canAssignFromRow, technicalOfficeStateLabel } from './technicalOfficeWorkPresentation';
 
 export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
   const { jwtToken } = useAuth();
@@ -19,7 +18,6 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
   const [engineers, setEngineers] = useState<any[]>([]);
   const [query, setQuery] = useState('');
   const [stateFilter, setStateFilter] = useState('ALL');
-  const [assigneeByReq, setAssigneeByReq] = useState<Record<string, string>>({});
   const [delegateTarget, setDelegateTarget] = useState<{ reqId: string; ownerId: string } | null>(null);
   const [delegateUserId, setDelegateUserId] = useState('');
   const [delegateReason, setDelegateReason] = useState('');
@@ -63,21 +61,8 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
     });
   }, [requests, query, stateFilter]);
 
-  const handleAssign = async (reqId: string) => {
-    const assigneeUserId = assigneeByReq[reqId];
-    if (!assigneeUserId) {
-      setError('Select an engineer to assign.');
-      return;
-    }
-    setError(null);
-    try {
-      await assignCustomCableRequestApi(jwtToken, reqId, assigneeUserId);
-      setNotice('Request assigned.');
-      await load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Assignment failed.');
-    }
-  };
+  // Item 12: the same Assign logic as the dashboard (S1) and the request page (S3).
+  const assignment = useAssignRequest(jwtToken, load);
 
   const handleCreateSingleDelegation = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -108,10 +93,10 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
   return (
     <div className="space-y-4">
       {/* Item 10.5: errors use the shared ErrorState and say what to do next. */}
-      {error && (
-        <ErrorState title="The dispatch queue could not be loaded or updated" message={error} next="Press Refresh to try again." />
+      {(error || assignment.error) && (
+        <ErrorState title="The dispatch queue could not be loaded or updated" message={error || assignment.error || ''} next="Press Refresh to try again." />
       )}
-      {notice && <div className="border border-[#ccdcec] bg-[#f4f8fc] px-4 py-2.5 text-[13px] text-[#0050a2]">{notice}</div>}
+      {(notice || assignment.notice) && <div className="border border-[#ccdcec] bg-[#f4f8fc] px-4 py-2.5 text-[13px] text-[#0050a2]">{notice || assignment.notice}</div>}
 
       <div className="eq-card eq-panel-pad flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -132,10 +117,11 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
             className="border border-[#ccdcec] px-2.5 py-1.5 text-[13px]"
           >
             <option value="ALL">All States ({requests.length})</option>
-            <option value="SUBMITTED_TO_TO">Submitted</option>
-            <option value="TO_IN_REVIEW">In review</option>
-            <option value="CABLE_CREATED">Awaiting Tech Lead approval</option>
-            <option value="RETURNED_TO_TO">Returned from Costing</option>
+            {['SUBMITTED_TO_TO', 'TO_IN_REVIEW', 'CABLE_CREATED', 'RETURNED_TO_TO'].map((state) => (
+              <option key={state} value={state}>
+                {technicalOfficeStateLabel(state).label}
+              </option>
+            ))}
           </select>
         </div>
         <button type="button" className="eq-btn2" onClick={() => void load()}>
@@ -207,7 +193,7 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
                   <td>{safeCustomerDisplayName({ name: r.customerName })}</td>
                   <td className="max-w-xs truncate">{r.description}</td>
                   <td>
-                    <StatusBadge status={r.state} label={r.state} dot />
+                    <WorkStatusDot tone={technicalOfficeStateLabel(r.state).tone} label={technicalOfficeStateLabel(r.state).label} />
                   </td>
                   <td>
                     {r.holderName ? (
@@ -218,23 +204,15 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
                   </td>
                   <td>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {['SUBMITTED_TO_TO', 'TO_IN_REVIEW', 'RETURNED_TO_TO'].includes(r.state) && (
-                        <>
-                          <select
-                            aria-label={`Assignee for ${r.requestNumber}`}
-                            className="border border-[#ccdcec] px-2 py-1 text-[12px]"
-                            value={assigneeByReq[r.id] || ''}
-                            onChange={(e) => setAssigneeByReq((prev) => ({ ...prev, [r.id]: e.target.value }))}
-                          >
-                            <option value="">Select engineer...</option>
-                            {engineers.map((eng) => (
-                              <option key={eng.id} value={eng.id}>{eng.fullName}</option>
-                            ))}
-                          </select>
-                          <button type="button" className="eq-btn2 px-2 py-1 text-[12px]" onClick={() => void handleAssign(r.id)}>
-                            Assign
-                          </button>
-                        </>
+                      {canAssignFromRow(r.state) && (
+                        <TechnicalOfficeAssignControl
+                          requestId={r.id}
+                          requestLabel={r.requestNumber}
+                          engineers={engineers}
+                          currentAssigneeId={r.holderUserId}
+                          busy={assignment.busyId === r.id}
+                          onAssign={(engineerId) => assignment.assign(r.id, engineerId, r.requestNumber)}
+                        />
                       )}
                       {r.holderUserId && r.state === 'TO_IN_REVIEW' && (
                         <button

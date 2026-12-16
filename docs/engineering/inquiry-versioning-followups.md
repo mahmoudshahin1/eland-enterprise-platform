@@ -6,14 +6,14 @@ Kept by the implementer. The review record (inquiry-versioning-review.md) is wri
 
 | Follow-up | Target |
 |---|---|
-| Technical Office pages adopt the shared ActionBar (one primary action per screen) | Phase 4, item 12 |
-| Split TeDesignWorkbench into smaller parts | Phase 4, item 13 |
-| Technical Office State cell shows plain labels, and every TO state has a tone (N-P3-18) | Phase 4, item 12 |
+| Technical Office pages adopt the shared ActionBar (one primary action per screen) | Done in Phase 4: S3 and the design workbench use the ActionBar with one primary and a "More actions" menu; S1, S2 and S6 have no primary (row actions only) |
+| Split TeDesignWorkbench into smaller parts | Done in Phase 4 (item 16): hook, section components and the matching panels one per file |
+| Technical Office State cell shows plain labels, and every TO state has a tone (N-P3-18) | Done in Phase 4: technicalOfficeStateLabel on S1, S2, S3, S6 and the workbench |
 | Customer pages in scope (inquiry list, inquiry detail, quotations) move from CustomerPageHero / page-local notice and loading boxes to the shared PageHeader, notice and loading pieces | Batch "Customer screen rules", after Phase 6 and before the final report |
 | Split CustomerInquiryList.tsx (about 1240 lines) and V2CustomerInquiryViews.tsx (about 507 lines) | Batch "Customer screen rules", after Phase 6 and before the final report |
 | Customer pages adopt the shared ActionBar, with one primary action per screen | Batch "Customer screen rules", after Phase 6 and before the final report |
 | The customer files in item 10's scope follow the screen rules (shared header, notice, loading and error pieces): CustomerDashboard.tsx, V2CustomerDashboardPage.tsx, V2CustomerInquiryListPage.tsx, V2CustomerInquiryDetailPage.tsx, V2CustomerQuotationsPage.tsx, CustomerQuotationView.tsx, CustomerInquiryDetail.tsx (wrapper), CustomerInquiryList.tsx, CustomerInquiryDetailChrome.tsx, V2CustomerInquiryViews.tsx | Batch "Customer screen rules", after Phase 6 and before the final report |
-| Technical Office loading cards and notices use shared pieces (10.5): S1, S3, S5, S6 loading cards and the S2 "Loading queue..." row | Phase 4, item 12 |
+| Technical Office loading cards and notices use shared pieces (10.5): S1, S3, S5, S6 loading cards and the S2 "Loading queue..." row | S1, S3 and S6 done in Phase 4 (TechnicalOfficeLoading); S5 and the S2 row stay for the customer/screen-rules batch |
 | Version text built on screens: staff register " - V{n}" and the "Version V{n} was canceled" note | Done in Phase 3: the register's number cell drops its own " - V{n}" (the Version column, shown by default, carries the shared label); the cancelled note uses VersionLabel |
 | Other version wording outside the shared label: the staff Offer column ("… V{n} · status"), the copy dialog sentence, and "Superseded by V{n}" in portalCanceledSubtitle | Batch "Customer screen rules", after Phase 6 and before the final report |
 
@@ -28,3 +28,25 @@ Kept by the implementer. The review record (inquiry-versioning-review.md) is wri
 - The panel padding token (1rem) slightly changes the spacing of some Technical Office and customer panels.
 - Customer quotation rows read the shared quotation label (for example "V1 · Current" beside a Rejected
   status), the same as the V2 quotations page, because the quotation list has no inquiry isCurrent to pass.
+
+## Open decisions recorded in Phase 4
+
+- S1 lists every request ever sent to the Technical Office by default ("All sent to the office", newest
+  first, up to 300), with a "With the office now" switch. The KPI cards and the engineer load still count
+  only the open requests. Assign shows on a row only while the request can be assigned (the dispatch
+  queue's rule: Waiting, In design, Returned from costing).
+- A click on an inquiry row with several requests opens its nested requests (there is no Technical Office
+  page for a whole inquiry); a click on a single-request row or a nested row opens the request page (S3).
+- "Sent by" is the requester recorded on the request (requesterName) and "Sent" is when the request was
+  created. An inquiry's row shows the latest request's sent time and the most urgent request's status and SLA.
+- The deadline is the 24-hour Technical Office target counted from the request's last stage change, the
+  same basis the SLA uses.
+- On S3, "Submit for Tech Lead approval" stays available to anyone viewing a request in design, as before
+  (the server decides who may submit); for a manager it is the primary only when no Assign or Approve applies.
+- The S3 history shows the engineer history (taken, assigned, submitted…) because the detail endpoint
+  never sent the "events" the old "Authoritative Run History" read; it always showed "no events". The
+  events list is still drawn if the endpoint sends them.
+- S3 now shows customer messages (RequestMessageTabs) next to internal comments for non-engineer users,
+  as the Technical Office request drawer already does for approvers.
+- Inside the workbench, "Link match" is a secondary row action (it was a second primary button).
+- S5 (manager overview) is unchanged in this phase.
