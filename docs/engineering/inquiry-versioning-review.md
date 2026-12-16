@@ -1750,3 +1750,26 @@ Date: 2026-12-16. Branch `feature/inquiry-versioning` at `2815bd9`; reviewed `gi
 
 - **Item 10: FIX REQUIRED** (findings 1 and 2, both small).
 - **Overall: FIX REQUIRED.** Every other item stays APPROVED per pass 3, subject to N-F2-3, N-F2-5 and the owner items.
+
+## Final whole-branch review, pass 5
+
+Date: 2026-12-16. Branch `feature/inquiry-versioning` at `2270de0`; reviewed `git diff 2815bd9..2270de0`. Checks: `tscheck` total 40 (baseline); `customerScreenRules`: 13 pass, 0 fail. Other items rely on passes 3 and 4.
+
+### Pass 4 findings
+
+1. **Fixed.** The reason confirm reads the live action's `disabled` (`ActionBar.tsx:208`, `reasonAction` from `visible` at `:88`), so `offer.busy` blocks a double Clarification or Decline.
+2. **Fixed for V1.** `draft: inquiry.status === 'DRAFT' || isDraftRevision` (`CommercialInquiryDetail.tsx:2185`). Issue sets status QUOTED (`v2QuotationRepository.ts:1169-1173`) and a copy starts as DRAFT, so a real draft or draft revision never shows the decision. The rc7 zero-total clause is unchanged.
+3. **Fixed.** The wrapper is always mounted (`CommercialInquiryDetail.tsx:2348`). A reload after a decision takes the refresh path, so the page and the notice stay. With a null quotation it does nothing: `offerActions` is `[]`, the dialog is closed, and staff never mount it.
+4. **Fixed.** One `CustomerInquiryPrimaryActions` block. One primary still holds: Accept while the offer waits, otherwise `customerInquiryPrimaryAction`.
+
+### New findings
+
+5. **FIX REQUIRED: a customer cannot decide any issued V2+ offer.** `isDraftRevision` (`CommercialInquiryDetail.tsx:1173-1178`) is true whenever `versionNo > 1`, `supersedesInquiryId` is set (every copy, `inquiryPortalLifecycleRepository.ts:501`) and the lifecycle is OPEN **or NOT_SUBMITTED**. A submitted, quoted V2 reads NOT_SUBMITTED (calculate writes it, `:149`; QUOTED maps to it) or OPEN. So `customerOfferDecisionPending` is false: there is no strip and no Accept, Clarify or Decline. The Quotation tab card is gone (`showDecision={false}`, 2815bd9). Only Approve Quotation remains, and only when the lifecycle reads NOT_SUBMITTED. This is a branch regression from 2815bd9 that pass 4 missed. The new test asserts `|| isDraftRevision` (`customerScreenRules.test.tsx:285`), so it locks the bug in.
+   - **Fix:** `draft: inquiry.status === 'DRAFT'`. That covers real drafts and draft revisions, because issue always sets QUOTED.
+   - Add a behavioural test: V2, `supersedesInquiryId` set, QUOTED, NOT_SUBMITTED or explicit OPEN, issued offer gives pending true. Pass 4's requested behavioural test for V1 is also still missing; the tests check the source with regex only.
+6. **Non-blocking: a second clarification can still be sent during the reload.** `decide` clears `busy` before `await onDecided()` (`CustomerOfferDecisionBar.tsx:92-93`). The reason box closes only after the reload, and Clarification stays pending. A customer who closes the notice before the reload ends meets an enabled confirm. **Fix:** clear `busy` after `onDecided`, in a `finally`.
+
+### Verdict
+
+- **Item 10: FIX REQUIRED** (finding 5, a one-line change plus a test).
+- **Overall: FIX REQUIRED.** Every other item stays APPROVED per passes 3 and 4, subject to N-F2-3, N-F2-5 and the owner items.

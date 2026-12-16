@@ -27,6 +27,25 @@ export function offerAwaitsCustomerDecision(
   return decision !== 'ACCEPT' && decision !== 'REJECT';
 }
 
+/**
+ * Item 10: does the customer inquiry screen show the offer decision (Accept Offer as the ActionBar's one
+ * primary action)? Only the inquiry's DRAFT status counts as a draft. The stored portal flag (OPEN /
+ * NOT_SUBMITTED) and the version number do not: a submitted, quoted V1 or V2 can still read OPEN or
+ * NOT_SUBMITTED, and issuing an offer always sets the status to QUOTED.
+ */
+export function customerOfferDecisionPendingFor(input: {
+  isCustomer: boolean;
+  quotation: V2QuotationDto | null | undefined;
+  inquiryStatus: string | null | undefined;
+  grandTotal: number | null;
+}): boolean {
+  if (!input.isCustomer || !input.quotation) return false;
+  return offerAwaitsCustomerDecision(input.quotation, {
+    draft: String(input.inquiryStatus || '').toUpperCase() === 'DRAFT',
+    grandTotal: input.grandTotal,
+  });
+}
+
 export interface CustomerOfferDecisionState {
   busy: boolean;
   error: string | null;
@@ -89,8 +108,12 @@ export function useCustomerOfferDecision(input: {
           ? 'Offer declined. Energya Sales has been notified.'
           : 'Clarification sent to Energya Sales.'
     );
-    setBusy(false);
-    await onDecided();
+    try {
+      // Stay busy until the page has reloaded, so the decision cannot be sent twice meanwhile.
+      await onDecided();
+    } finally {
+      setBusy(false);
+    }
   };
 
   return { busy, error, notice, clearNotice: () => setNotice(null), download, decide };

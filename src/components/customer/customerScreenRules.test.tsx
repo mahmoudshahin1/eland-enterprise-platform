@@ -8,7 +8,7 @@ import type { CommercialInquiryDto } from '../../services/commercialInquiryApiSe
 import { CustomerHomeHero } from './CustomerHomeHero';
 import { CustomerInquiryDetailHero, CustomerInquiryPrimaryActions } from './CustomerInquiryDetailChrome';
 import { customerInquiryPrimaryAction } from './customerInquiryDetailPresentation';
-import { CustomerOfferDecisionBar, customerOfferDecisionActions } from './CustomerOfferDecisionBar';
+import { CustomerOfferDecisionBar, customerOfferDecisionActions, customerOfferDecisionPendingFor } from './CustomerOfferDecisionBar';
 import {
   V2CustomerDashboardView,
   V2CustomerInquiryDetailView,
@@ -281,9 +281,7 @@ describe('item 10.2: one primary action per customer screen, in the shared Actio
     // The wrapper stays mounted (no condition), so its success notice outlives the reload after a decision.
     assert.match(detail, /\n\s*<CustomerOfferDecision inquiryId=\{inquiry\.id\} quotation=\{v2Quotation\}/);
     assert.equal((detail.match(/<CustomerInquiryPrimaryActions\b/g) || []).length, 1, 'one actions block');
-    // Only a real draft hides the offer: the stored portal flag can read OPEN on a submitted, quoted inquiry.
-    assert.match(detail, /draft: inquiry\.status === 'DRAFT' \|\| isDraftRevision/);
-    assert.doesNotMatch(detail, /draft: portalLifecycle === 'OPEN'/);
+    assert.match(detail, /customerOfferDecisionPendingFor\(\{\s*isCustomer,\s*quotation: v2Quotation,\s*inquiryStatus: inquiry\.status,/);
     // A reason confirm is disabled while its action is disabled (no double clarification or decline).
     assert.match(read('src/components/ui/ActionBar.tsx'), /disabled=\{busy \|\| reasonAction\.disabled \|\|/);
     assert.match(detail, /\{customerOfferDecisionPending && v2Quotation && \(\s*<CustomerOfferDecisionBar/);
@@ -292,6 +290,26 @@ describe('item 10.2: one primary action per customer screen, in the shared Actio
     // The Quotation tab shows no decision of its own on the inquiry screen.
     assert.match(detail, /<CustomerQuotationView[\s\S]*?showDecision=\{false\}/);
     assert.match(read(`${C}/CustomerQuotationView.tsx`), /\{showDecision && issued && !view\.customerDecision && \(/);
+  });
+
+  it('the offer decision shows on every submitted, quoted version, and never on a draft or a zero total', () => {
+    const issued = { id: 'q', quotationNumber: 'QUO-1', versionNo: 1, issuedAt: '2026-12-01T00:00:00Z' } as never;
+    const pending = (inquiryStatus: string, extra: Partial<{ isCustomer: boolean; grandTotal: number | null; quotation: unknown }> = {}) =>
+      customerOfferDecisionPendingFor({ isCustomer: true, quotation: issued, inquiryStatus, grandTotal: 100, ...extra } as never);
+    // V1 or V2 (a copy, whatever its stored portal flag reads): the status is QUOTED once the offer is issued.
+    assert.equal(pending('QUOTED'), true);
+    assert.equal(pending('quoted'), true);
+    assert.equal(pending('SUBMITTED'), true);
+    // A real draft (also a draft revision, which starts as DRAFT) and a zero total never show it.
+    assert.equal(pending('DRAFT'), false);
+    assert.equal(pending('QUOTED', { grandTotal: 0 }), false);
+    // Staff, no offer, an unissued offer or a decided offer: no decision.
+    assert.equal(pending('QUOTED', { isCustomer: false }), false);
+    assert.equal(pending('QUOTED', { quotation: null }), false);
+    assert.equal(pending('QUOTED', { quotation: { id: 'q', issuedAt: null } }), false);
+    assert.equal(pending('QUOTED', { quotation: { id: 'q', issuedAt: '2026-12-01T00:00:00Z', customerDecision: 'ACCEPT' } }), false);
+    // A clarification request keeps the offer waiting.
+    assert.equal(pending('QUOTED', { quotation: { id: 'q', issuedAt: '2026-12-01T00:00:00Z', customerDecision: 'CLARIFICATION' } }), true);
   });
 
   it('the product tour still finds Calculate and Approve quotation on the action bar', () => {

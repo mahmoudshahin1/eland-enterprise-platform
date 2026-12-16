@@ -93,7 +93,7 @@ import {
   CustomerOfferDecision,
   CustomerOfferDecisionBar,
   customerOfferDecisionActions,
-  offerAwaitsCustomerDecision,
+  customerOfferDecisionPendingFor,
 } from '../customer/CustomerOfferDecisionBar';
 import { DrumScheduleButton } from './DrumScheduleButton';
 import { InquiryAutomaticProcessingPanel } from './InquiryAutomaticProcessingPanel';
@@ -2177,20 +2177,17 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       : null;
   // Item 10: while an issued offer waits for the customer's decision, the offer bar's Accept is the
   // screen's one primary action, so the inquiry bar and the quotation tab show none of their own.
-  const customerOfferDecisionPending = Boolean(
-    isCustomer &&
-      v2Quotation &&
-      offerAwaitsCustomerDecision(v2Quotation, {
-        // A real draft only: the stored portal flag can still read OPEN on a submitted, quoted inquiry.
-        draft: inquiry.status === 'DRAFT' || isDraftRevision,
-        grandTotal:
-          !commercialFiguresPending && commercialTotals.grandTotal != null
-            ? Number(commercialTotals.grandTotal)
-            : v2Quotation.sellingPrice != null
-              ? Number(v2Quotation.sellingPrice)
-              : null,
-      })
-  );
+  const customerOfferDecisionPending = customerOfferDecisionPendingFor({
+    isCustomer,
+    quotation: v2Quotation,
+    inquiryStatus: inquiry.status,
+    grandTotal:
+      !commercialFiguresPending && commercialTotals.grandTotal != null
+        ? Number(commercialTotals.grandTotal)
+        : v2Quotation?.sellingPrice != null
+          ? Number(v2Quotation.sellingPrice)
+          : null,
+  });
   const formatCommercialMoney = (amount: number) =>
     `${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${inquiry.currency || 'USD'}`;
   const hasCalculatedQuotation = Boolean(v2Quotation?.id || inquiry.quotations?.some((row) => row.id));
