@@ -1487,8 +1487,30 @@ export async function closeQuotationFlowForNewVersion(previousInquiryId: string,
       where: { inquiryId: previousInquiryId },
       include: { inquiry: { select: { inquiryNumber: true, customerName: true, marketRegion: true, priority: true } } },
     });
-    if (!flow || !flow.sentToTechnicalOfficeAt || flow.stage === 'CLOSED') return;
+    if (!flow || !flow.sentToTechnicalOfficeAt) return;
     const now = new Date();
+    if (flow.stage === 'CLOSED') {
+      // Rejected (or already replaced): the version keeps its state, but the quotation is open again
+      // with Sales. Without this step the counters and the tracker would stay stopped at the reject.
+      await prisma.quotationFlowEvent.create({
+        data: {
+          flowId: flow.id,
+          inquiryId: previousInquiryId,
+          inquiryGroupKey: flow.inquiryGroupKey,
+          versionNo: flow.versionNo,
+          action: 'new_version',
+          department: 'SALES',
+          fromStage: flow.stage,
+          toStage: 'SALES',
+          fromStatus: flow.toStatus,
+          toStatus: 'NOT_SENT',
+          actorUserId: who.id,
+          actorName: who.name,
+          comment: `Copied to V${newInquiry.versionNo}.`,
+        },
+      });
+      return;
+    }
     const closed = await prisma.$transaction(async (tx) => {
       const moved = await tx.quotationFlow.updateMany({
         where: { id: flow.id, stage: flow.stage, toStatus: flow.toStatus, holderUserId: flow.holderUserId, lastActionAt: flow.lastActionAt },
