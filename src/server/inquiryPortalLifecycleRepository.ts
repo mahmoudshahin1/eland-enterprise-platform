@@ -15,6 +15,8 @@ import {
   commercialMetadataForCopy,
   displayInquiryNumber,
   inquiryCalculationFingerprint,
+  inquiryCalculationIsStale,
+  isInquirySentOrSubmitted,
   portalLifecycleFromInquiry,
   revisionDeadlineAtFrom,
   withPortalLifecycle,
@@ -104,12 +106,54 @@ function inquiryInclude() {
   };
 }
 
+/**
+ * Calculate does not lock the version: the customer keeps editing it. When the cables, the drum cutting
+ * or a priced header field changed after the last Calculate, the stored prices are out of date, so the
+ * version goes back to Draft (OPEN, "recalculation required") until the customer recalculates. Every
+ * screen reads the inquiry through getInquiryById, which settles this first, and "Approve & Send to
+ * Sales" settles it again before it checks the calculation. Returns the metadata to show.
+ */
+export async function settleStaleInquiryCalculation<
+  T extends {
+    id: string;
+    status: string;
+    isCurrent: boolean | null;
+    commercialMetadata: Prisma.JsonValue | null;
+    incoterms?: string | null;
+    currency?: string | null;
+    paymentTerms?: string | null;
+    deliveryTerms?: string | null;
+    lines: Parameters<typeof inquiryCalculationIsStale>[0]['lines'];
+  },
+>(inquiry: T): Promise<T> {
+  if (!inquiryCalculationIsStale(inquiry)) return inquiry;
+  const prisma = getPrisma();
+  if (!prisma) return inquiry;
+  const next = withPortalLifecycle(inquiry.commercialMetadata, 'OPEN', {
+    commercialValueState: 'RECALCULATION_REQUIRED',
+    calculatedLineFingerprint: null,
+    calculatedSnapshot: null,
+  });
+  // Only a still-calculated, unsent draft moves; a concurrent Calculate or send wins.
+  const moved = await prisma.commercialInquiry.updateMany({
+    where: { id: inquiry.id, status: 'DRAFT', isCurrent: true, commercialMetadata: { equals: inquiry.commercialMetadata as Prisma.InputJsonValue } },
+    data: { commercialMetadata: next as Prisma.InputJsonValue },
+  });
+  return moved.count === 1 ? { ...inquiry, commercialMetadata: next as Prisma.JsonValue } : inquiry;
+}
+
 export async function preparePortalCalculateTarget(inquiryId: string, actor: RequestActor) {
   const current = await loadInquiry(inquiryId);
   assertCanAccessInquiryOwnership(actor, current.customerId, current.customerMasterId);
   const lifecycle = portalLifecycleFromInquiry(current);
   if (lifecycle === 'ACCEPTED') {
     throwCode(INQUIRY_LOCKED_LINE, 'INVALID_STATE');
+  }
+  if (isInquirySentOrSubmitted(current) && String(current.status || '').toUpperCase() === 'DRAFT') {
+    throwCode(
+      `V${current.versionNo || 1} was approved and sent to Sales. Copy it to a new version to change anything.`,
+      'INVALID_STATE'
+    );
   }
   if (lifecycle === 'CANCELED' || current.status === 'CANCELLED') {
     throwCode('A canceled inquiry cannot be calculated.', 'INVALID_STATE');

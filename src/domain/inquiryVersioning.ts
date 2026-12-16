@@ -1,6 +1,6 @@
 import {
   canReviseEditableInquiry,
-  isInquiryCalculatedOrSubmitted,
+  isInquirySentOrSubmitted,
   portalCanCreateRevision,
   portalLifecycleFromInquiry,
 } from './inquiryPortalLifecycle';
@@ -41,7 +41,7 @@ export function inquiryVersionState(row: InquiryVersionRow): InquiryVersionState
   }
   if (row.isCurrent === false) return 'SUPERSEDED';
   if (lifecycle === 'ACCEPTED') return 'APPROVED';
-  if (isInquiryCalculatedOrSubmitted(row)) return 'SUBMITTED';
+  if (isInquirySentOrSubmitted(row)) return 'SUBMITTED';
   return 'DRAFT';
 }
 
@@ -71,7 +71,7 @@ export function inquiryEditBlockedReason(row: InquiryVersionRow): string | null 
     case 'APPROVED':
       return INQUIRY_LOCKED_LINE;
     case 'SUBMITTED':
-      return `${v} is already calculated or submitted. Copy it to a new version to change anything.`;
+      return `${v} was approved and sent to Sales. Copy it to a new version to change anything.`;
     case 'SUPERSEDED':
       return `${v} is an earlier version and is read-only. Open the current version, or copy this one to a new version.`;
     case 'CANCELED':

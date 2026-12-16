@@ -43,12 +43,11 @@ import { issue } from '../platform/errors/domainError';
 import { RequestActor } from './auth';
 import { readStoredFile, writeStoredFile } from './fileStorage';
 import {
-  isInquiryCalculatedOrSubmitted,
+  isInquirySentOrSubmitted,
   isRevisionWorthyHeaderPatch,
   keepServerOwnedPortalMetadata,
   portalInquiryEditable,
   portalLifecycleFromInquiry,
-  withPortalLifecycle,
 } from '../domain/inquiryPortalLifecycle';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
 import { assertInquiryVersionWritable } from './inquiryVersionGuard';
@@ -555,6 +554,10 @@ export async function getInquiryById(id: string) {
     },
   });
   if (!inquiry) return inquiry;
+  // A calculated draft whose cables, drums or priced header changed goes back to Draft before anyone reads it.
+  const { settleStaleInquiryCalculation } = await import('./inquiryPortalLifecycleRepository');
+  const settled = await settleStaleInquiryCalculation(inquiry);
+  if (settled !== inquiry) inquiry.commercialMetadata = settled.commercialMetadata;
   const materialNumbers = inquiry.lines
     .map((line) => line.materialNumber)
     .filter((value): value is string => Boolean(value));
@@ -903,6 +906,20 @@ export async function sendInquiryToSales(
     err.code = 'EMPTY_INQUIRY';
     throw err;
   }
+  if (getInquiryProcessCode(found) === 'VIP_FAST_TRACK') {
+    // The customer approves what Calculate priced: the current version, calculated, with nothing changed since.
+    const { settleStaleInquiryCalculation } = await import('./inquiryPortalLifecycleRepository');
+    const settled = await settleStaleInquiryCalculation(found);
+    if (found.isCurrent === false || portalLifecycleFromInquiry(settled) !== 'NOT_SUBMITTED') {
+      const err = new Error(
+        found.isCurrent === false
+          ? 'This is an earlier version. Open the current version to send it to Sales.'
+          : 'Calculate the inquiry first: the cables, drums or terms changed after the last Calculate.'
+      ) as Error & { code: string };
+      err.code = 'INVALID_STATE';
+      throw err;
+    }
+  }
 
   if (canSubmitInquiry(found) && (found.status === 'DRAFT' || found.status === 'UNDER_REVIEW')) {
     // Only Standard Workflow inquiries submit here (calculation done, technical offer, header).
@@ -985,7 +1002,7 @@ async function resolveMutableInquiryForEdit(
   options: { isLineWrite: boolean; headerPatch?: UpdateInquiryInput; reason: string }
 ) {
   const inquiry = await loadMutableInquiry(inquiryId, actor);
-  if (!isInquiryCalculatedOrSubmitted(inquiry)) {
+  if (!isInquirySentOrSubmitted(inquiry)) {
     if (inquiry.status !== 'DRAFT' && inquiry.status !== 'UNDER_REVIEW') {
       const err = new Error(`Inquiry ${inquiry.inquiryNumber} must be in DRAFT to edit header/lines.`);
       (err as Error & { code: string }).code = 'INVALID_STATE';
@@ -1063,16 +1080,10 @@ export async function updateInquiry(
     );
   }
 
-  const nextCommercialMetadata =
-    baseCommercialMetadata !== undefined
-      ? inquiry.status === 'DRAFT' && !allowInPlaceCosmeticOnly
-        ? withPortalLifecycle(baseCommercialMetadata, 'OPEN', {
-            commercialValueState: 'RECALCULATION_REQUIRED',
-            calculatedLineFingerprint: null,
-            calculatedSnapshot: null,
-          })
-        : baseCommercialMetadata
-      : undefined;
+  // A draft keeps its lifecycle here. When the save changes what Calculate priced (currency, Incoterms,
+  // terms, port, metal prices, freight), the calculation reads as stale and getInquiryById moves the
+  // draft back to Draft until the customer recalculates (settleStaleInquiryCalculation).
+  const nextCommercialMetadata = baseCommercialMetadata;
 
   const updated = await prisma.commercialInquiry.update({
     where: { id: inquiry.id },

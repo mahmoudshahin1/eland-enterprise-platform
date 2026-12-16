@@ -55,6 +55,11 @@ describe('customer inquiry list presentation', () => {
     assert.equal(customerFacingInquiryStatusLabel('READY_FOR_COMMERCIAL'), 'Submitted');
     assert.equal(customerFacingInquiryStatusLabel('QUOTED'), 'Submitted');
     assert.equal(customerFacingInquiryStatusLabel('DRAFT'), 'Draft');
+    assert.equal(customerFacingInquiryStatusLabel('DRAFT', { portalLifecycle: 'NOT_SUBMITTED' }), 'Calculated');
+    assert.equal(
+      customerFacingInquiryStatusLabel('DRAFT', { portalLifecycle: 'NOT_SUBMITTED', submittedToSales: true }),
+      'Sent to Sales'
+    );
     assert.equal(customerFacingInquiryStatusLabel('CANCELLED'), 'Canceled');
     assert.equal(customerFacingInquiryStatusLabel('CLOSED'), 'Approved');
     assert.equal(customerFacingLineStatusLabel('COSTING_NOT_READY'), 'In Progress');

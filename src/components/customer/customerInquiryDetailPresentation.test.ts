@@ -342,12 +342,19 @@ describe('customer Cutting & Drums workspace', () => {
     assert.equal(quotedSteps[1].state, 'current');
     assert.equal(quotedSteps[2].state, 'upcoming');
 
+    // Calculate keeps the version a Draft; Approve & Send to Sales makes it Submitted.
     const notSubmittedSteps = resolveInquiryLifecycleSteps({
       status: 'DRAFT',
       commercialMetadata: { portalLifecycle: 'NOT_SUBMITTED' },
     });
-    assert.equal(notSubmittedSteps[0].state, 'complete');
-    assert.equal(notSubmittedSteps[1].state, 'current');
+    assert.equal(notSubmittedSteps[0].state, 'current');
+    assert.equal(notSubmittedSteps[1].state, 'upcoming');
+    const sentSteps = resolveInquiryLifecycleSteps({
+      status: 'DRAFT',
+      commercialMetadata: { portalLifecycle: 'NOT_SUBMITTED', submittedToSales: true },
+    });
+    assert.equal(sentSteps[0].state, 'complete');
+    assert.equal(sentSteps[1].state, 'current');
 
     const acceptedLifecycleSteps = resolveInquiryLifecycleSteps({
       status: 'QUOTED',
@@ -357,9 +364,11 @@ describe('customer Cutting & Drums workspace', () => {
     assert.equal(acceptedLifecycleSteps[1].state, 'complete');
     assert.equal(acceptedLifecycleSteps[2].state, 'current');
 
+    // Sent to Sales and the offer issued: Approved is current.
     const customerApprovedSteps = resolveInquiryLifecycleSteps({
       status: 'QUOTED',
       commercialMetadata: { portalLifecycle: 'NOT_SUBMITTED', submittedToSales: true },
+      quotations: [{ status: 'SUBMITTED' }] as never,
     });
     assert.equal(customerApprovedSteps[1].state, 'complete');
     assert.equal(customerApprovedSteps[2].state, 'current');

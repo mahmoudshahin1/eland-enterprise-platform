@@ -2,6 +2,7 @@ import type { BadgeTone } from '../ui';
 import {
   displayInquiryNumber,
   portalInquiryEditable,
+  isInquirySentOrSubmitted,
   portalCanceledSubtitle,
   portalLifecycleFromInquiry,
   portalLifecycleLabel,
@@ -117,7 +118,13 @@ export const CUSTOMER_INQUIRY_TIMELINE = [
 const COSTING_LEAK_RE = /costing|raw material|manufacturing cost|g&a|margin|formula/i;
 
 export function customerFacingInquiryStatusLabel(status: string, metadata?: unknown): string {
-  const label = portalLifecycleLabel(portalLifecycleFromInquiry({ status, commercialMetadata: metadata }));
+  const lifecycle = portalLifecycleFromInquiry({ status, commercialMetadata: metadata });
+  // A VIP draft is "Calculated" after Calculate (still the customer's to edit) and "Sent to Sales" once the
+  // customer pressed Approve & Send to Sales. Other statuses keep the shared label.
+  if (lifecycle === 'NOT_SUBMITTED' && String(status || '').toUpperCase() === 'DRAFT') {
+    return isInquirySentOrSubmitted({ status, commercialMetadata: metadata }) ? 'Sent to Sales' : 'Calculated';
+  }
+  const label = portalLifecycleLabel(lifecycle);
   // Customer-facing list copy follows the portal KPI vocabulary (Canceled).
   // Keep the shared lifecycle helper's existing operational spelling isolated here.
   return label === 'Cancelled' ? 'Canceled' : label;

@@ -1,5 +1,5 @@
 import type { CommercialInquiryDto, CommercialInquiryLineDto } from '../../services/commercialInquiryApiService';
-import { displayInquiryNumber, portalLifecycleFromInquiry } from '../../domain/inquiryPortalLifecycle';
+import { displayInquiryNumber, isInquirySentOrSubmitted, portalLifecycleFromInquiry } from '../../domain/inquiryPortalLifecycle';
 import { resolveBannerDocumentIdentity, type BannerIdentity } from '../../domain/bannerDocumentIdentity';
 import { inquiryKpiBucketOf } from '../../domain/customerListKpi';
 import { isInquiryOrdered } from '../../domain/inquiryOrderState';
@@ -358,7 +358,10 @@ export function resolveInquiryLifecycleSteps(
     rawStatus === 'WON' ||
     isInquiryOrdered(inquiry?.commercialMetadata);
 
-  let activeIndex = 0; // 0 = Draft, 1 = Submitted, 2 = Approved, 3 = Order
+  // 0 = Draft (editing and calculating), 1 = Submitted (the customer pressed "Approve & Send to Sales",
+  // or the inquiry was submitted), 2 = Approved (the final offer was issued or accepted), 3 = Order.
+  // Calculate alone keeps the version a Draft: the customer still edits and recalculates it.
+  let activeIndex = 0;
   if (isOrder) {
     activeIndex = 3;
   } else if (
@@ -366,17 +369,11 @@ export function resolveInquiryLifecycleSteps(
     rawStatus === 'APPROVED' ||
     rawStatus === 'ACCEPTED' ||
     rawStatus === 'CLOSED' ||
-    // The customer pressed "Approve & Send to Sales".
-    (inquiry?.commercialMetadata as Record<string, unknown> | undefined)?.submittedToSales === true ||
     // rc7: Sales approved and issued the offer (approval done at Sales).
     (inquiry?.quotations || []).some((q) => OFFER_ISSUED_STATUSES.has(String(q.status || '').toUpperCase()))
   ) {
     activeIndex = 2;
-  } else if (
-    lifecycle === 'NOT_SUBMITTED' ||
-    rawStatus === 'SUBMITTED' ||
-    rawStatus === 'QUOTED'
-  ) {
+  } else if (inquiry && isInquirySentOrSubmitted(inquiry)) {
     activeIndex = 1;
   } else {
     activeIndex = 0;

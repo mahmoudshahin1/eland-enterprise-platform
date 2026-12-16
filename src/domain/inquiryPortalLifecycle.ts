@@ -249,13 +249,43 @@ function normalizeDateDay(value: unknown): string {
   return Number.isNaN(parsed.getTime()) ? str : parsed.toISOString().slice(0, 10);
 }
 
-export function isInquiryCalculatedOrSubmitted(input: {
+/**
+ * The point where a version stops being the customer's working draft: the customer pressed
+ * "Approve & Send to Sales" (VIP), or the inquiry was submitted (any status past DRAFT, Standard path).
+ * Calculate alone does not lock: the customer keeps editing and recalculating the same version.
+ */
+export function isInquirySentOrSubmitted(input: {
   status?: string | null;
   commercialMetadata?: unknown;
 }): boolean {
   const status = String(input.status || '').toUpperCase();
   if (status && status !== 'DRAFT') return true;
-  return portalLifecycleFromInquiry(input) === 'NOT_SUBMITTED';
+  return metadataRecord(input.commercialMetadata).submittedToSales === true;
+}
+
+/**
+ * A calculated working draft whose cables, drum cutting or priced header fields changed after the last
+ * Calculate: its prices are out of date, so it goes back to Draft until the customer recalculates.
+ * Unknown (no stored fingerprint, older data) reads as not stale.
+ */
+export function inquiryCalculationIsStale(input: {
+  status?: string | null;
+  isCurrent?: boolean | null;
+  commercialMetadata?: unknown;
+  lines: FingerprintLine[];
+  incoterms?: string | null;
+  currency?: string | null;
+  paymentTerms?: string | null;
+  deliveryTerms?: string | null;
+}): boolean {
+  if (String(input.status || '').toUpperCase() !== 'DRAFT' || input.isCurrent === false) return false;
+  if (portalLifecycleFromInquiry(input) !== 'NOT_SUBMITTED' || isInquirySentOrSubmitted(input)) return false;
+  const stored = metadataRecord(input.commercialMetadata).calculatedLineFingerprint;
+  if (typeof stored !== 'string' || !stored) return false;
+  if (stored === inquiryCalculationFingerprint(input)) return false;
+  // Fingerprints stored before the schedule rows were normalised hashed the whole schedule JSON.
+  const legacyHeader = inquiryCalculationFingerprint({ ...input, lines: [] }).split('::')[0];
+  return stored !== `${legacyHeader}::${legacyInquiryLineFingerprint(input.lines)}`;
 }
 
 export function isRevisionWorthyHeaderPatch(
@@ -312,7 +342,7 @@ export function canReviseEditableInquiry(input: {
     meta.productionStatus === 'RELEASED_TO_PRODUCTION';
   if (released) return { ok: false, reason: 'This inquiry was released and can only be copied.' };
   if (input.salesOrderSent) return { ok: false, reason: 'The sales order was already sent.' };
-  if (!isInquiryCalculatedOrSubmitted(input)) {
+  if (!isInquirySentOrSubmitted(input)) {
     return { ok: false, reason: 'Inquiry is still in DRAFT.' };
   }
   return { ok: true };
@@ -328,7 +358,7 @@ export function portalCanCreateRevision(input: {
   agreementReleased?: boolean;
   allowCalculatedOrSubmitted?: boolean;
 }): { ok: true } | { ok: false; reason: string } {
-  if (input.allowCalculatedOrSubmitted && isInquiryCalculatedOrSubmitted(input)) {
+  if (input.allowCalculatedOrSubmitted && isInquirySentOrSubmitted(input)) {
     return canReviseEditableInquiry(input);
   }
   if (input.vip === false) return { ok: false, reason: 'Revision is available for VIP inquiries only.' };
@@ -365,6 +395,8 @@ export function portalInquiryEditable(input: {
 }): boolean {
   const lifecycle = portalLifecycleFromInquiry(input);
   if (lifecycle === 'CANCELED' || lifecycle === 'ACCEPTED') return false;
+  // "Approve & Send to Sales" ends the customer's editing of this version (a change makes a new version).
+  if (metadataRecord(input.commercialMetadata).submittedToSales === true) return false;
   const status = String(input.status || '').toUpperCase();
   return status === 'DRAFT' || status === 'UNDER_REVIEW' || lifecycle === 'OPEN' || lifecycle === 'NOT_SUBMITTED';
 }

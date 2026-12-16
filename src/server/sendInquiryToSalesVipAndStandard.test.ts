@@ -171,6 +171,8 @@ describe('sendInquiryToSales — VIP Fast Track vs Standard Workflow (v0.1.1)', 
         commercialMetadata: {
           inquiryProcessCode: 'VIP_FAST_TRACK',
           inquiryProcessSource: 'CUSTOMER_OVERRIDE',
+          // The customer approves what Calculate priced.
+          portalLifecycle: 'NOT_SUBMITTED',
         },
         lines: {
           create: [
@@ -199,6 +201,32 @@ describe('sendInquiryToSales — VIP Fast Track vs Standard Workflow (v0.1.1)', 
     assert.equal(res.body.inquiry.commercialMetadata.submittedToSales, true);
     assert.equal(res.body.inquiry.commercialMetadata.requestedFulfillmentType, 'DIRECT_ORDER');
     assert.equal(res.body.inquiry.commercialMetadata.productionStatus, 'AWAITING_SALES_SIGN_OFF');
+  });
+
+  it('a VIP inquiry that was never calculated cannot be sent to Sales', async () => {
+    const prisma = getPrisma()!;
+    const inquiry = await prisma.commercialInquiry.create({
+      data: {
+        inquiryNumber: `INQ-${stamp}-VIPNC`,
+        customerId: `C-VIP-${stamp}`,
+        customerMasterId: vipCustomerId,
+        customerName: `VIP Customer ${stamp}`,
+        status: 'DRAFT',
+        currency: 'USD',
+        isCurrent: true,
+        versionNo: 1,
+        commercialMetadata: { inquiryProcessCode: 'VIP_FAST_TRACK', inquiryProcessSource: 'CUSTOMER_OVERRIDE' },
+        lines: { create: [{ lineNumber: 1, cableDescription: 'Cu / XLPE / PVC 0.6/1 kV 4X16 mm2', requestedQuantity: 2 }] },
+      },
+    });
+    createdInquiryIds.push(inquiry.id);
+    const res = await json(base, `/api/inquiries/${inquiry.id}/send-to-sales`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${vipCustomerToken}` },
+      body: JSON.stringify({ fulfillmentType: 'DIRECT_ORDER' }),
+    });
+    assert.equal(res.status, 409, JSON.stringify(res.body));
+    assert.match(String(res.body.error || ''), /Calculate the inquiry first/);
   });
 
   it('Standard Workflow inquiry in DRAFT still executes submitInquiry and transitions to SUBMITTED', async () => {

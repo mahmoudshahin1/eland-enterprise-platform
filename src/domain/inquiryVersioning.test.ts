@@ -33,8 +33,13 @@ describe('inquiry version state', () => {
       inquiryVersionState({ ...draft, status: 'CANCELLED', commercialMetadata: { cancelReason: 'SUPERSEDED' } }),
       'SUPERSEDED'
     );
-    // VIP inquiries keep status DRAFT after calculation; the lifecycle says it is calculated.
-    assert.equal(inquiryVersionState({ ...draft, commercialMetadata: { portalLifecycle: 'NOT_SUBMITTED' } }), 'SUBMITTED');
+    // VIP inquiries keep status DRAFT after calculation and stay the customer's working Draft; the version
+    // locks when the customer presses Approve & Send to Sales.
+    assert.equal(inquiryVersionState({ ...draft, commercialMetadata: { portalLifecycle: 'NOT_SUBMITTED' } }), 'DRAFT');
+    assert.equal(
+      inquiryVersionState({ ...draft, commercialMetadata: { portalLifecycle: 'NOT_SUBMITTED', submittedToSales: true } }),
+      'SUBMITTED'
+    );
   });
 
   it('only the current Draft is working and editable in place', () => {
