@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { inquiryCardLead } from '../../inquiry-quotation/inquiryCardLead';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { shouldOpenOnRowClick } from '../../ui/rowClick';
 import {
   V2_CUSTOMER_INQUIRIES_PATH,
   v2CustomerInquiryDetailPath,
@@ -171,6 +172,7 @@ export function V2CustomerInquiryListView(props: {
   onCustomerReferenceChange: (value: string) => void;
   onCreate: () => void;
 }) {
+  const navigate = useNavigate();
   const pageCount = Math.max(1, Math.ceil(props.total / props.pageSize));
   const rows = useMemo(() => props.rows.map(customerInquiryListRow), [props.rows]);
 
@@ -289,7 +291,18 @@ export function V2CustomerInquiryListView(props: {
             </THead>
             <TBody>
               {rows.map((row) => (
-                <Tr key={row.id}>
+                <Tr
+                  key={row.id}
+                  tabIndex={0}
+                  // Phase 6: a click anywhere on the row opens the inquiry.
+                  className="cursor-pointer"
+                  onClick={(event) => {
+                    if (shouldOpenOnRowClick(event)) navigate(v2CustomerInquiryDetailPath(row.id));
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.target === event.currentTarget && event.key === 'Enter') navigate(v2CustomerInquiryDetailPath(row.id));
+                  }}
+                >
                   <Td>
                     <Link
                       to={v2CustomerInquiryDetailPath(row.id)}

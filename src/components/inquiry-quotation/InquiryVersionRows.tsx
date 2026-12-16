@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { shouldOpenOnRowClick } from '../ui/rowClick';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { VersionLabel } from '../ui/VersionLabel';
 import { earlierInquiryVersions, inquiryVersionState, inquiryVersionStateLabel } from '../../domain/inquiryVersioning';
@@ -95,7 +96,14 @@ export const InquiryVersionRows: React.FC<{
       </thead>
       <tbody className="divide-y divide-slate-100">
         {state.rows.map((version) => (
-          <tr key={version.id} className="bg-white/60">
+          <tr
+            key={version.id}
+            className="cursor-pointer bg-white/60 hover:bg-brand-50/40"
+            // Phase 6: a click anywhere on an earlier version's row opens it (read-only).
+            onClick={(event) => {
+              if (shouldOpenOnRowClick(event)) onOpen(version.id);
+            }}
+          >
             <td className="px-4 py-2">
               <VersionLabel version={version} />
             </td>

@@ -1,4 +1,5 @@
 import { InquiryVersionExpander, InquiryVersionRows } from './InquiryVersionRows';
+import { shouldOpenOnRowClick } from '../ui/rowClick';
 import { inquiryRowStage } from './inquiryCardLead';
 import { inquiryVersionValue } from './inquiryVersionValue';
 import { inquiryHasEarlierVersions, inquiryVersionLabel } from '../../domain/inquiryVersioning';
@@ -528,7 +529,14 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                 rows.map((row) => (
                   <React.Fragment key={row.id}>
                   <tr
-                    onClick={() => onOpen(row.id)}
+                    tabIndex={0}
+                    // Phase 6: the row opens the inquiry; its own controls (the version expander) keep their action.
+                    onClick={(event) => {
+                      if (shouldOpenOnRowClick(event)) onOpen(row.id);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.target === event.currentTarget && event.key === 'Enter') onOpen(row.id);
+                    }}
                     className={`cursor-pointer hover:bg-[#eef4fa] ${
                       selectedId === row.id ? 'bg-[#eef4fa]' : ''
                     }`}

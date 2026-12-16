@@ -28,6 +28,8 @@ export interface DrumScheduleSelectOption {
   label: string;
 }
 
+export const LOCKED_DRUM_TOLERANCE_TITLE = 'Set by the line tolerance. Change it in the Cables & Requirements table.';
+
 interface DrumCuttingScheduleTableProps {
   rows: DrumScheduleRow[];
   drums: DrumMasterRecord[];
@@ -36,6 +38,8 @@ interface DrumCuttingScheduleTableProps {
   onCableToleranceChange: (value: string) => void;
   showCableTolerance?: boolean;
   asymmetricDrumTolerance?: boolean;
+  /** Phase 6: the drum tolerance comes from the line tolerance set outside, so the inputs are read-only. */
+  drumToleranceLocked?: boolean;
   showCableDescription?: boolean;
   cableDescription?: string;
   /** Outside diameter (mm) — enables native length/load utilization metrics. */
@@ -67,6 +71,7 @@ export function DrumCuttingScheduleTable({
   onCableToleranceChange,
   showCableTolerance = true,
   asymmetricDrumTolerance = false,
+  drumToleranceLocked = false,
   showCableDescription = false,
   cableDescription = '',
   cableDiameterMm,
@@ -439,13 +444,15 @@ export function DrumCuttingScheduleTable({
                             aria-label={`Positive drum tolerance for row ${index + 1}`}
                             value={row.drumTolerancePositivePercent ?? row.drumTolerancePercent}
                             disabled={disabled}
+                            readOnly={drumToleranceLocked}
+                            title={drumToleranceLocked ? LOCKED_DRUM_TOLERANCE_TITLE : undefined}
                             onChange={(e) =>
                               onUpdateRow(row.id, {
                                 drumTolerancePositivePercent: e.target.value,
                                 drumTolerancePercent: e.target.value,
                               })
                             }
-                            className={`w-full bg-white border border-slate-300 rounded-none ${compact ? 'px-2' : 'pl-6 pr-7'} py-2 text-sm font-mono font-bold text-amber-600 shadow-xs focus:ring-2 focus:ring-amber-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
+                            className={`w-full ${drumToleranceLocked ? 'cursor-not-allowed bg-slate-50' : 'bg-white'} border border-slate-300 rounded-none ${compact ? 'px-2' : 'pl-6 pr-7'} py-2 text-sm font-mono font-bold text-amber-600 shadow-xs focus:ring-2 focus:ring-amber-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
                             placeholder="0"
                           />
                           {!compact && (
@@ -467,8 +474,10 @@ export function DrumCuttingScheduleTable({
                             aria-label={`Negative drum tolerance for row ${index + 1}`}
                             value={row.drumToleranceNegativePercent ?? row.drumTolerancePercent}
                             disabled={disabled}
+                            readOnly={drumToleranceLocked}
+                            title={drumToleranceLocked ? LOCKED_DRUM_TOLERANCE_TITLE : undefined}
                             onChange={(e) => onUpdateRow(row.id, { drumToleranceNegativePercent: e.target.value })}
-                            className={`w-full bg-white border border-slate-300 rounded-none ${compact ? 'px-2' : 'pl-6 pr-7'} py-2 text-sm font-mono font-bold text-orange-600 shadow-xs focus:ring-2 focus:ring-orange-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
+                            className={`w-full ${drumToleranceLocked ? 'cursor-not-allowed bg-slate-50' : 'bg-white'} border border-slate-300 rounded-none ${compact ? 'px-2' : 'pl-6 pr-7'} py-2 text-sm font-mono font-bold text-orange-600 shadow-xs focus:ring-2 focus:ring-orange-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
                             placeholder="0"
                           />
                           {!compact && (

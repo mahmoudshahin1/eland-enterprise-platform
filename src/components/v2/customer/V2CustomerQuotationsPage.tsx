@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { inquiryRowStage } from '../../inquiry-quotation/inquiryCardLead';
 import { inquiryVersionValueLabel } from '../../inquiry-quotation/inquiryVersionValue';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { shouldOpenOnRowClick } from '../../ui/rowClick';
 import { useAuth } from '../../../context/AuthContext';
 import { v2CustomerInquiryDetailPath } from '../../../app/shellRoutes';
 import {
@@ -13,6 +14,7 @@ import { EmptyState, ErrorState, PageHeader, PermissionState, QuotationVersionLa
 import { classifyCustomerInquiryError, customerInquiryListRow } from './v2CustomerInquiryPresentation';
 
 export function V2CustomerQuotationsPage() {
+  const navigate = useNavigate();
   const { jwtToken } = useAuth();
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'empty' | 'error' | 'unauthorized' | 'forbidden'>(
     'loading'
@@ -94,7 +96,18 @@ export function V2CustomerQuotationsPage() {
               {rows.map((inquiry) => {
                 const row = customerInquiryListRow(inquiry);
                 return (
-                  <Tr key={inquiry.id}>
+                  <Tr
+                    key={inquiry.id}
+                    tabIndex={0}
+                    // Phase 6: a click anywhere on the row opens the quotation's inquiry.
+                    className="cursor-pointer"
+                    onClick={(event) => {
+                      if (shouldOpenOnRowClick(event)) navigate(v2CustomerInquiryDetailPath(inquiry.id));
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.target === event.currentTarget && event.key === 'Enter') navigate(v2CustomerInquiryDetailPath(inquiry.id));
+                    }}
+                  >
                     <Td>
                       <Link
                         to={v2CustomerInquiryDetailPath(inquiry.id)}

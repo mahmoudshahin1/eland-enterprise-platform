@@ -378,3 +378,4 @@ src/components/technical-office/technicalOfficeWork.test.tsx
 src/server/technicalOfficeDashboard.db.test.ts
 src/server/salesCreatedStandardPath.db.test.ts
 src/domain/salesPath.test.ts
+src/components/common/phase6DrumToleranceAndRowOpen.test.tsx

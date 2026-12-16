@@ -718,8 +718,6 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
                         <th className="px-3 py-3">Inquiry No.</th>
                         <th className="px-3 py-3">Created Date</th>
                         <th className="px-3 py-3">Project Name / Reference</th>
-                        <th className="px-3 py-3">Cable Type</th>
-                        <th className="px-3 py-3">Application</th>
                         <th className="px-3 py-3">Quantity</th>
                         <th className="px-3 py-3">Status</th>
                         <th className="px-3 py-3">Last Updated</th>
@@ -731,7 +729,18 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
                         const inquiry = rows.find((item) => item.id === row.id);
                         return (
                           <React.Fragment key={row.id}>
-                            <tr className={`hover:bg-brand-50/40 ${expandedId === row.id ? 'bg-brand-50/30' : ''}`}>
+                            <tr
+                              data-testid="customer-inquiry-row"
+                              tabIndex={0}
+                              // Phase 6: a click anywhere on the row opens the inquiry (its own controls keep their action).
+                              onClick={(event) => {
+                                if (shouldOpenOnRowClick(event)) openInquiry(row.id);
+                              }}
+                              onKeyDown={(event) => {
+                                if (event.target === event.currentTarget && event.key === 'Enter') openInquiry(row.id);
+                              }}
+                              className={`cursor-pointer hover:bg-brand-50/40 ${expandedId === row.id ? 'bg-brand-50/30' : ''}`}
+                            >
                               <td className="px-3 py-3">
                                 <input
                                   type="checkbox"
@@ -763,8 +772,6 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
                               <td className="px-3 py-3 text-slate-700 max-w-[12rem] truncate" title={row.projectName}>
                                 {row.projectName}
                               </td>
-                              <td className="px-3 py-3 text-slate-700">{row.cableType}</td>
-                              <td className="px-3 py-3">{row.application}</td>
                               <td className="px-3 py-3 whitespace-nowrap">{row.quantityLabel}</td>
                               <td className="px-3 py-3">
                                 <InquiryStatusBadge label={row.statusLabel} tone={row.statusTone} detail={row.statusDetail} />
@@ -783,7 +790,7 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
                             </tr>
                             {expandedId === row.id && inquiry ? (
                               <tr>
-                                <td colSpan={10} className="bg-slate-50/70 p-0">
+                                <td colSpan={8} className="bg-slate-50/70 p-0">
                                   {inquiryHasEarlierVersions(inquiry) && (
                                     <InquiryVersionRows token={jwtToken} inquiryId={inquiry.id} onOpen={(versionId) => openInquiry(versionId)} />
                                   )}
@@ -896,7 +903,19 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {quotationRows.map((row) => (
-                        <tr key={row.id} className="hover:bg-brand-50/40">
+                        <tr
+                          key={row.id}
+                          data-testid="customer-quotation-row"
+                          tabIndex={0}
+                          // Phase 6: a click anywhere on the row opens the quotation.
+                          onClick={(event) => {
+                            if (shouldOpenOnRowClick(event)) openInquiry(row.inquiryId, 'quotation');
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.target === event.currentTarget && event.key === 'Enter') openInquiry(row.inquiryId, 'quotation');
+                          }}
+                          className="cursor-pointer hover:bg-brand-50/40"
+                        >
                           <td className="px-3 py-3">
                             <input
                               type="checkbox"

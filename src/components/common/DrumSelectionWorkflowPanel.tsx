@@ -53,7 +53,13 @@ import { DrumDimensionTable, drumMaterialLabel } from './DrumDimensionTable';
 import { resolveDrumDescription } from '../../services/drumMasterService';
 import { drumPlanRowsSignature, evaluateAutoConfirmDrumPlan, evaluateDrumPlanConfirmReadiness, DRUM_PLAN_CONFIRMED_STATUS_LABEL, DRUM_PLAN_NOT_CONFIRMED_STATUS_LABEL } from '../../domain/drumPlanConfirmReadiness';
 import { autoConfirmInquiryDrumPlanFromSchedule } from '../../services/confirmInquiryDrumPlanFromSchedule';
-import { formatLineTolerance, summarizeDrumSchedule, type LineTolerance } from '../../domain/drumScheduleSummary';
+import {
+  applyLineToleranceToDrumRows,
+  formatLineTolerance,
+  lineToleranceLocksDrumTolerance,
+  summarizeDrumSchedule,
+  type LineTolerance,
+} from '../../domain/drumScheduleSummary';
 
 export type DrumSelectionMode = 'MANUAL' | 'AUTOMATIC';
 
@@ -157,7 +163,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
   rows,
   cableTolerancePercent,
   onCableToleranceChange,
-  onRowsChange,
+  onRowsChange: onRowsChangeProp,
   onPlanValidityChange,
   error,
   inquiryId = null,
@@ -172,6 +178,10 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
   controlRef,
   tolerance = null,
 }) => {
+  // Phase 6: the line tolerance set outside this modal is every drum line's +/− drum tolerance and
+  // stays fixed here, so every schedule the panel emits carries it.
+  const drumToleranceLocked = lineToleranceLocksDrumTolerance(tolerance);
+  const onRowsChange = (next: DrumScheduleRow[]) => onRowsChangeProp(applyLineToleranceToDrumRows(next, tolerance));
   // Total Length First: a new line (no cutting lengths yet) opens in Automatic mode.
   // Lines that already have a schedule keep opening in Manual so nothing saved is replaced.
   const [mode, setMode] = useState<DrumSelectionMode>(() =>
@@ -231,6 +241,14 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
   };
   onRowsChangeRef.current = onRowsChange;
   drumsRef.current = drums;
+  // Phase 6: rows saved before the line tolerance was set (or with another value) take it on open.
+  const toleranceKey = drumToleranceLocked ? `${tolerance?.plusPercent ?? ''}/${tolerance?.minusPercent ?? ''}` : '';
+  useEffect(() => {
+    if (readOnly || !drumToleranceLocked || rows.length === 0) return;
+    const next = applyLineToleranceToDrumRows(rows, tolerance);
+    if (next !== rows) onRowsChangeProp(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readOnly, toleranceKey, rows]);
   jwtTokenRef.current = jwtToken;
 
   const primaryCutting = useMemo(() => {
@@ -1253,6 +1271,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
         showCableTolerance={false}
         compact={compact}
         asymmetricDrumTolerance
+        drumToleranceLocked={drumToleranceLocked}
         cableDiameterMm={cableDiameterMm}
         suitableSelectOptionsForRow={mode === 'MANUAL' ? suitableSelectOptionsForRow : undefined}
         suitableSelectEmptyLabelForRow={mode === 'MANUAL' ? suitableSelectEmptyLabelForRow : undefined}

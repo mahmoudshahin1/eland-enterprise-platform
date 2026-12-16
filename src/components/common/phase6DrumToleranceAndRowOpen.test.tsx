@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { DrumSelectionWorkflowPanel } from './DrumSelectionWorkflowPanel';
+import { DrumCuttingScheduleTable, LOCKED_DRUM_TOLERANCE_TITLE } from './DrumCuttingScheduleTable';
+import {
+  applyLineToleranceToDrumRows,
+  lineToleranceLocksDrumTolerance,
+  resolveLineTolerance,
+} from '../../domain/drumScheduleSummary';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const src = (rel: string) => readFileSync(join(here, '..', '..', rel), 'utf8');
+
+const row = (id: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  drumCode: 'D1',
+  noOfDrums: 1,
+  cuttingLengthM: '500',
+  drumTolerancePercent: '0',
+  drumTolerancePositivePercent: '0',
+  drumToleranceNegativePercent: '0',
+  ...extra,
+});
+
+describe('Phase 6: the line tolerance is every drum line tolerance', () => {
+  it('locks only when the line has a tolerance set', () => {
+    assert.equal(lineToleranceLocksDrumTolerance(null), false);
+    assert.equal(lineToleranceLocksDrumTolerance({ plusPercent: null, minusPercent: null }), false);
+    assert.equal(lineToleranceLocksDrumTolerance({ plusPercent: 0, minusPercent: 0 }), true);
+    assert.equal(lineToleranceLocksDrumTolerance(resolveLineTolerance({ cableTolerancePercent: 2 })), true);
+    assert.equal(lineToleranceLocksDrumTolerance(resolveLineTolerance({ cableTolerancePercent: null })), false);
+  });
+
+  it('copies the line + and − tolerance into every drum line', () => {
+    const rows = [row('a'), row('b', { drumTolerancePositivePercent: '5', drumToleranceNegativePercent: '1' })];
+    const next = applyLineToleranceToDrumRows(rows, { plusPercent: 3, minusPercent: 2 });
+    for (const r of next) {
+      assert.equal(r.drumTolerancePositivePercent, '3');
+      assert.equal(r.drumToleranceNegativePercent, '2');
+      assert.equal(r.drumTolerancePercent, '3');
+    }
+    // A symmetric line tolerance (only + stored) gives the same value both ways.
+    const sym = applyLineToleranceToDrumRows([row('c')], resolveLineTolerance({ cableTolerancePercent: 4 }));
+    assert.equal(sym[0].drumTolerancePositivePercent, '4');
+    assert.equal(sym[0].drumToleranceNegativePercent, '4');
+  });
+
+  it('leaves rows untouched when nothing changes or no line tolerance is set', () => {
+    const rows = [row('a', { drumTolerancePercent: '3', drumTolerancePositivePercent: '3', drumToleranceNegativePercent: '2' })];
+    assert.equal(applyLineToleranceToDrumRows(rows, { plusPercent: 3, minusPercent: 2 }), rows);
+    const free = [row('a', { drumTolerancePositivePercent: '7' })];
+    assert.equal(applyLineToleranceToDrumRows(free, null), free);
+  });
+
+  it('the panel sends drum lines it creates with the line tolerance', () => {
+    let emitted: Array<Record<string, unknown>> | null = null;
+    const controlRef: { current: { distributeRest: () => void } | null } = { current: null };
+    renderToStaticMarkup(
+      React.createElement(DrumSelectionWorkflowPanel, {
+        cableCode: '10009487',
+        cableDescription: 'Test cable',
+        cableDiameterMm: 10.9,
+        approxWeightKgKm: 268,
+        drums: [],
+        rows: [row('r1', { cuttingLengthM: '400' })],
+        cableTolerancePercent: '0',
+        onCableToleranceChange: () => undefined,
+        onRowsChange: (next: Array<Record<string, unknown>>) => {
+          emitted = next;
+        },
+        onPlanValidityChange: () => undefined,
+        error: null,
+        compact: true,
+        initialTotalRequiredM: 1000,
+        tolerance: { plusPercent: 2.5, minusPercent: 1 },
+        controlRef: controlRef as never,
+      } as never)
+    );
+    controlRef.current!.distributeRest();
+    assert.ok(emitted, 'rows were emitted');
+    const out = emitted as unknown as Array<Record<string, unknown>>;
+    assert.ok(out.length >= 2, 'the rest became a new drum line');
+    for (const r of out) {
+      assert.equal(r.drumTolerancePositivePercent, '2.5');
+      assert.equal(r.drumToleranceNegativePercent, '1');
+    }
+  });
+
+  it('the panel keeps a hand-picked drum tolerance when the line has none', () => {
+    let emitted: Array<Record<string, unknown>> | null = null;
+    const controlRef: { current: { distributeRest: () => void } | null } = { current: null };
+    renderToStaticMarkup(
+      React.createElement(DrumSelectionWorkflowPanel, {
+        cableCode: '10009487',
+        cableDescription: 'Test cable',
+        cableDiameterMm: 10.9,
+        approxWeightKgKm: 268,
+        drums: [],
+        rows: [row('r1', { cuttingLengthM: '400', drumTolerancePositivePercent: '6', drumToleranceNegativePercent: '6', drumTolerancePercent: '6' })],
+        cableTolerancePercent: '0',
+        onCableToleranceChange: () => undefined,
+        onRowsChange: (next: Array<Record<string, unknown>>) => {
+          emitted = next;
+        },
+        onPlanValidityChange: () => undefined,
+        error: null,
+        compact: true,
+        initialTotalRequiredM: 1000,
+        tolerance: { plusPercent: null, minusPercent: null },
+        controlRef: controlRef as never,
+      } as never)
+    );
+    controlRef.current!.distributeRest();
+    const out = emitted as unknown as Array<Record<string, unknown>>;
+    assert.equal(out[0].drumTolerancePositivePercent, '6');
+  });
+
+  it('the drum tolerance inputs are read-only when the line tolerance is set', () => {
+    const render = (locked: boolean) =>
+      renderToStaticMarkup(
+        React.createElement(DrumCuttingScheduleTable, {
+          rows: [row('a')],
+          drums: [],
+          approxWeightKgKm: 268,
+          cableTolerancePercent: 0,
+          onCableToleranceChange: () => undefined,
+          showCableTolerance: false,
+          asymmetricDrumTolerance: true,
+          drumToleranceLocked: locked,
+          compact: true,
+          onUpdateRow: () => undefined,
+          onAddRow: () => undefined,
+          onRemoveRow: () => undefined,
+        })
+      );
+    const locked = render(true);
+    const inputs = locked.match(/<input[^>]*drum tolerance for row 1[^>]*>/g) || [];
+    assert.equal(inputs.length, 2);
+    for (const input of inputs) {
+      assert.match(input, /readOnly=""|readonly=""/);
+      assert.ok(input.includes(LOCKED_DRUM_TOLERANCE_TITLE.replace(/&/g, '&amp;')));
+    }
+    const free = render(false);
+    for (const input of free.match(/<input[^>]*drum tolerance for row 1[^>]*>/g) || []) {
+      assert.doesNotMatch(input, /readOnly=""|readonly=""/);
+    }
+  });
+
+  it('the inquiry modal passes the line tolerance to the panel', () => {
+    assert.match(src('components/inquiry-quotation/InquiryDrumPlanWorkflow.tsx'), /tolerance=\{resolveLineTolerance\(line\)\}/);
+  });
+});
+
+describe('Phase 6: inquiry list columns and rows that open on click', () => {
+  const customerList = src('components/customer/CustomerInquiryList.tsx');
+
+  it('the customer inquiry table has no Cable Type or Application column', () => {
+    assert.doesNotMatch(customerList, /<th[^>]*>\s*Cable Type\s*<\/th>/);
+    assert.doesNotMatch(customerList, /<th[^>]*>\s*Application\s*<\/th>/);
+  });
+
+  it('the customer list shows one row per inquiry (no earlier versions as their own rows)', () => {
+    assert.doesNotMatch(customerList, /includeVersions/);
+  });
+
+  it('inquiry and quotation rows open on a click outside their controls', () => {
+    for (const testId of ['customer-inquiry-row', 'customer-quotation-row']) {
+      const at = customerList.indexOf(`data-testid="${testId}"`);
+      assert.ok(at > 0, testId);
+      const tag = customerList.slice(customerList.lastIndexOf('<tr', at), customerList.indexOf('>\n', at + 200));
+      assert.match(tag, /shouldOpenOnRowClick\(event\)/, testId);
+    }
+    for (const rel of [
+      'components/inquiry-quotation/CommercialInquiryList.tsx',
+      'components/inquiry-quotation/InquiryVersionRows.tsx',
+      'components/v2/customer/V2CustomerQuotationsPage.tsx',
+      'components/v2/customer/V2CustomerInquiryViews.tsx',
+    ]) {
+      assert.match(src(rel), /if \(shouldOpenOnRowClick\(event\)\)/, rel);
+    }
+  });
+});

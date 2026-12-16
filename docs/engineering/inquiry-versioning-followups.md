@@ -101,3 +101,13 @@ Kept by the implementer. The review record (inquiry-versioning-review.md) is wri
   copies is left open.
 - Item 15: older Eland inquiries with no recorded process still count as VIP for the offer PDF (the old
   name rule). A one-off backfill of the recorded process would remove that last name-based rule; left open.
+
+## Open decisions recorded in Phase 6
+
+- Cable Type and Application columns are gone from the customer inquiry table. The Cable Type filter above the table is kept, because it still narrows the list; it can go too if the columns' removal was meant to drop it.
+- The staff Inquiries & Quotes register never had Cable Type or Application columns, so it is unchanged.
+- The customer list's Export CSV still includes Cable Type and Application (the export is a full record, not the on-screen table). Drop them there too if the columns should go everywhere.
+- Drum tolerance: when the line has a tolerance set in the Cables & Requirements table (the "Tolerance" figure next to Add Drum Line), every drum line takes it as its +/− Drum Tolerance and the two inputs are read-only. A line tolerance of 0% counts as set, so drum lines are fixed at 0%. A line with no tolerance at all leaves the drum lines editable as before.
+- Drum lines saved before the line tolerance was set take it when the modal opens (the line is then saved with it); read-only (older) versions are never rewritten.
+- Rows open on a click anywhere outside their controls (checkbox, buttons, links, menus) in: the customer inquiry and quotation tables, the staff Inquiries & Quotes register, the earlier-version rows under an inquiry, and the V2 customer inquiry and quotation lists. Enter opens a focused row. Text selection inside a row does not open it.
+- One row per inquiry: the customer list no longer asks the server for every version (the screenshot of INQ26-00007 V1 and V2 as two rows came from the earlier build, which listed all versions). Earlier versions sit behind the version expander on the inquiry's row.
