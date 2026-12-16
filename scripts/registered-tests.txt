@@ -401,3 +401,5 @@ src/server/containerStudyTechnicalOfficeView.test.ts
 src/server/quotationFlowNotifications.test.ts
 src/server/quotationFlowCore.db.test.ts
 src/components/quotation-flow/CoreFlowViews.test.tsx
+src/server/quotationFlowEland.db.test.ts
+src/components/customer/elandPathIsolation.test.tsx
