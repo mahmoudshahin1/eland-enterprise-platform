@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
+import { readFileSync } from 'node:fs';
 import { checkDatabase, disconnectPrisma, getPrisma } from './db';
 import { recordCustomerQuotationDecision } from './v2QuotationRepository';
 import { confirmDraftSalesOrder, draftOrderIdempotencyKey } from './inquiryPortalLifecycleRepository';
@@ -165,5 +166,9 @@ describe('SO-1 accept / confirm race gates', () => {
     const quote = await prisma.commercialQuotation.findUniqueOrThrow({ where: { id: quotation.id } });
     assert.equal(quote.customerDecision, null);
     assert.equal(await prisma.epcSalesOrder.count({ where: { quotationId: quotation.id } }), 0);
+    // The check also holds inside the update, and a refused update names the earlier version as the reason.
+    const repo = readFileSync('src/server/v2QuotationRepository.ts', 'utf8');
+    assert.match(repo, /OR: \[\{ customerDecision: null \}, \{ customerDecision: 'CLARIFICATION' as const \}\],\s*\/\/[^\n]*\n\s*inquiry: \{ isCurrent: true \},/);
+    assert.equal((repo.match(/if \(gated\.count === 0\) \{\s*await throwIfVersionSuperseded\(/g) || []).length, 2);
   });
 });

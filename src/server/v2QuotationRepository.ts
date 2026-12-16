@@ -1001,9 +1001,8 @@ async function buildIssuedOfferForQuotation(
     destination: cleanDest,
     paymentTerms: quotation.paymentTerms,
     deliveryTerms: quotation.deliveryTerms,
-    toleranceText: offerToleranceClauseText(
-      offerToleranceLines.length ? offerToleranceLines : ((inquiry.lines || []) as OfferToleranceLine[])
-    ),
+    // No quotation line matched an inquiry line: the template's clause applies.
+    toleranceText: offerToleranceClauseText(offerToleranceLines),
     copperBase: meta.copperPriceRate,
     aluminiumBase: meta.aluminiumPriceRate,
     metalCurrency: typeof meta.copperPriceCurrency === 'string' ? meta.copperPriceCurrency : quotation.currency,
@@ -1729,6 +1728,15 @@ export async function returnV2Quotation(
   return updated;
 }
 
+const EARLIER_VERSION_DECISION_MESSAGE =
+  'This is an earlier version. Open the current version of the inquiry to decide on its offer.';
+
+/** When a decision update claimed no row, says so plainly if the version was superseded meanwhile. */
+async function throwIfVersionSuperseded(db: Pick<Prisma.TransactionClient, 'commercialInquiry'>, inquiryId: string) {
+  const row = await db.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { isCurrent: true } });
+  if (row && row.isCurrent === false) throwCode(EARLIER_VERSION_DECISION_MESSAGE, 'CONFLICT');
+}
+
 export async function recordCustomerQuotationDecision(
   inquiryId: string,
   actor: RequestActor,
@@ -1747,7 +1755,7 @@ export async function recordCustomerQuotationDecision(
   // Owner decision (16 Dec 2026): an offer is decided only on the inquiry's current version. An earlier
   // version (or a history snapshot) keeps its offer as history, even when nobody decided on it.
   if (inquiry.isCurrent === false) {
-    throwCode('This is an earlier version. Open the current version of the inquiry to decide on its offer.', 'CONFLICT');
+    throwCode(EARLIER_VERSION_DECISION_MESSAGE, 'CONFLICT');
   }
   const quotation = await getV2CurrentQuotation(inquiry.id, actor);
   if (!quotation || !isQuotationIssued(quotation)) {
@@ -1801,6 +1809,7 @@ export async function recordCustomerQuotationDecision(
           },
         });
         if (gated.count === 0) {
+          await throwIfVersionSuperseded(tx, inquiry.id);
           throwCode('Quotation already ACCEPT.', 'CONFLICT');
         }
 
@@ -1854,6 +1863,7 @@ export async function recordCustomerQuotationDecision(
       },
     });
     if (gated.count === 0) {
+      await throwIfVersionSuperseded(prisma, inquiry.id);
       throwCode(`Quotation already ${quotation.customerDecision || 'decided'}.`, 'CONFLICT');
     }
     updated = await prisma.commercialQuotation.findUniqueOrThrow({

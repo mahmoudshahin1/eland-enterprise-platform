@@ -6,7 +6,9 @@
 -- Eland inquiries on the Standard path) are untouched. Running it again changes nothing.
 -- "Eland" must start a word (ELAND Cables, (ELAND Cables), Eland-UK), so names such as Zeeland or Cleland
 -- never match. Before deploying, list the names it will match (read only):
---   SELECT DISTINCT "customerName" FROM "CommercialInquiry" WHERE "customerName" ~* '\meland';
+--   SELECT DISTINCT "customerName" FROM "CommercialInquiry" WHERE "customerName" ~* '\meland'
+--   UNION SELECT DISTINCT "customerName" FROM "CommercialQuotation" WHERE "customerName" ~* '\meland';
+-- "\m" checks only the start of a word, so a name such as "Elandia" would match too: check the list.
 UPDATE "CommercialInquiry" i
 SET "commercialMetadata" =
   (CASE WHEN jsonb_typeof(i."commercialMetadata") = 'object' THEN i."commercialMetadata" ELSE '{}'::jsonb END)

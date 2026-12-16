@@ -1854,3 +1854,57 @@ Date: 2026-12-16. Branch `feature/inquiry-versioning`; reviewed the single commi
 - **Decision 6: APPROVED** (finding 4 is a visual judgement for the owner; `aluminium-50` is acceptable).
 - **Decision 8: APPROVED**, on condition that the pre-deploy query in findings 5 and 6 runs before deployment and its result is checked.
 - **Overall: APPROVED.** No blocking findings. The pre-deploy checks N-F2-3 and N-F2-5 still stand, plus the decision 8 query above.
+
+## Owner decisions review, pass 8
+
+Date: 2026-12-16. Branch `feature/inquiry-versioning`; reviewed the single commit `177da08` (`git show 177da08`), which answers the pass 7 findings 1 to 8.
+
+### Checks run
+
+- `bash /tmp/tscheck.sh`: total 40, the same as the baseline, with no new files in the error list.
+- Targeted tests against the local scratch database (`eland_branch` on port 5433), one file at a time:
+  - `src/components/common/phase6DrumToleranceAndRowOpen.test.tsx`: 14 pass, 0 fail.
+  - `src/domain/commercialOfferDocument.test.ts`: 13 pass, 0 fail.
+  - `src/domain/commercialOfferSingleSource.test.ts`: 6 pass, 0 fail.
+  - `src/server/commercialOfferPdfLayout.test.ts`: 8 pass, 0 fail.
+  - `src/components/ui/designLayer.test.tsx`: 23 pass, 0 fail.
+  - `src/components/customer/customerScreenRules.test.tsx`: 14 pass, 0 fail.
+  - `src/server/salesOrderAcceptRace.test.ts`: 4 pass, 0 fail, 0 skipped.
+  - `src/server/elandProcessBackfill.db.test.ts`: 2 pass, 0 fail, 0 skipped.
+  - `src/server/salesCreatedStandardPath.db.test.ts`: 6 pass, 0 fail, 0 skipped.
+- Prisma 6.16.2 with query logging, run from a scratch script outside the repository inside a transaction that was rolled back: the `updateMany` with `inquiry: { isCurrent: true }` is sent as one `UPDATE "CommercialQuotation" ... WHERE id = $1 AND (customerDecision IS NULL OR customerDecision = $2) AND EXISTS (SELECT ... FROM "CommercialInquiry" t0 WHERE t0."isCurrent" = true AND "CommercialQuotation"."inquiryId" = t0."id")`. Prisma does not read the ids first, so the gate stays a single atomic statement. In the same rolled-back transaction, a quotation on a current inquiry gave a count of 1 and a quotation on a superseded inquiry gave a count of 0. No rows were left behind.
+- PostgreSQL 16, read-only `SELECT` over literal strings with `~* '\meland'` (`standard_conforming_strings` is on, so `'\m'` reaches the regex engine as written, and `prisma migrate deploy` sends the file unchanged). These match: "ELAND Cables", "Test VIP Customer (ELAND Cables)", "Eland-UK", "elandcables", "eland_cables", "ELAND123", "Sun Eland", "Elandia Ltd". These do not match: "Zeeland Wire", "Cleland Power", "Freeland", "Leland", "xeland", "1eland", "_eland", "ÉLAND". The scratch database has no inquiry or quotation names that match.
+- The migration checksum recorded in the scratch database's `_prisma_migrations` equals the checksum of the edited file, so the scratch database ran the new version.
+
+### Pass 7 findings
+
+1. **Fixed.** `toleranceLineFor` (`v2QuotationRepository.ts:869-871`) resolves each quotation line by `inquiryLineId`, then by `lineNumber`. The "lines differ" test, the labels and the clause all read only the resolved lines (`:872-875`, `:921-924`, `:1004-1006`), and a quotation line with no inquiry line gets no label instead of a false 0%. The draft PDF uses the same builder, so it follows. See new finding A for the fallback when no line resolves.
+2. **Fixed.** `withOfferLineTolerance` (`commercialOfferDocument.ts:1009-1017`) now appends to the last line only when it starts with "Code:". The new test checks a two-line description with no code, and `splitDescription` returns the tolerance as the muted sub-line. This also fixes a case pass 7 did not name: an issued line with drums but no material number has the sub-line "6 Drums x 1000 m", which `splitDescription` treats as main text. Before, the tolerance was appended to it and printed bold. Now it gets its own muted line.
+3. **Fixed.** `decisionWhere` (`v2QuotationRepository.ts:1767-1772`) carries `inquiry: { isCurrent: true }`. The relation is a required many-to-one (`schema.prisma:2024-2025`), so the filter is valid, and the checks above show it compiles to one atomic UPDATE and still lets the race test pass (one winner, one CONFLICT). Two small points remain, both non-blocking: the race test was not extended with a version superseded between the pre-check and the update (the existing "earlier version" test only reaches the pre-check), and see new finding B for the error message.
+4. **Fixed.** Cables is back to `slate-400` (`index.css:43`), the comment says why, and only drums has the new `aluminium-50` background. The design-layer test matches.
+5. **Fixed.** The migration matches `~* '\meland'` on both the inquiry and the quotation name, so Eland must start a word. The DB test seeds "Zeeland Wire" and "Cleland Power" and proves both are untouched. See new finding C for the header query.
+6. **Addressed by documentation.** The followups note now says that an older Eland inquiry moving on the Standard path switches to VIP, and that the owner called this old data test data. With the owner's word, the extra count is not needed. It is still worth telling the owner, as planned.
+7. **Mostly fixed.** The superseded followups sentence is marked (`inquiry-versioning-followups.md:185-187`) and the test title now says "current". `offerTolerancePercent` is kept for its tests, which is fine, but its comment is stale (new finding D).
+8. **Observation, unchanged.** `isElandCustomer` still decides only the portal's tabs and labels.
+
+### New findings
+
+A. **Non-blocking (decision 2): when no quotation line resolves to an inquiry line, the clause can point to labels that are not printed.** See `v2QuotationRepository.ts:1004-1006`. With `offerToleranceLines` empty, the clause falls back to every inquiry line. If those differ, it reads "As stated for each line in the Commercial Offer table.", but `perLineTolerance` is false (it was computed on the empty list), so no line carries a label. When the inquiry lines agree, the fallback prints their one value, which is sensible: the offer is for that inquiry. This needs every quotation line to have neither a valid `inquiryLineId` nor a matching `lineNumber`, so it is very rare.
+   - **Fix:** in the fallback, use the inquiry lines' value only when they agree, and otherwise pass null so the template clause applies, for example `offerToleranceLines.length ? offerToleranceClauseText(offerToleranceLines) : offerTolerancesDiffer(inquiryLines) ? null : offerToleranceClauseText(inquiryLines)`. The same reasoning leaves one accepted edge: when some lines resolve and their tolerances differ, a quotation line that does not resolve shows no label under a clause that points to the table. That follows the pass 7 recommendation and needs no change.
+
+B. **Non-blocking (decision 4): when the new gate refuses because the version was superseded meanwhile, the message says the quotation is already decided.** See `v2QuotationRepository.ts:1804` ("Quotation already ACCEPT.") and `:1857` ("Quotation already decided." when there was no earlier decision). The code is CONFLICT, which is right, but the customer is told the wrong reason.
+   - **Fix:** when `gated.count === 0`, re-read the inquiry's `isCurrent`; if it is false, throw the same "This is an earlier version..." message as the pre-check. Add the superseded-in-between case to `salesOrderAcceptRace.test.ts` (seed a current inquiry, flip `isCurrent` to false after `getV2CurrentQuotation` by calling the gate directly, or assert on the update's count as the scratch check above did).
+
+C. **Non-blocking, pre-deploy (decision 8): the header's read-only SELECT lists only inquiry names.** See `migration.sql:9`. The UPDATE also matches an inquiry through any of its quotations' names (`:24-27`), so a non-Eland inquiry whose quotation carries a matching name would not show in the list. Note also that `\m` anchors only the start of the word, so a name such as "Elandia Ltd" matches; the listing is what catches that.
+   - **Fix:** extend the header query with `UNION SELECT DISTINCT "customerName" FROM "CommercialQuotation" WHERE "customerName" ~* '\meland'`, or run that second query as part of the pre-deploy check.
+
+D. **Non-blocking (tidy-up): `offerTolerancePercent`'s comment is stale.** See `commercialOfferDocument.ts:936-938`. It still says the clause falls back to the template text when lines disagree, which decision 2 replaced.
+   - **Fix:** say that the clause now uses `offerToleranceClauseText` and that this helper is kept for its tests.
+
+### Verdict
+
+- **Decision 2: APPROVED** (finding A is a rare edge case with a one-line fix, recommended).
+- **Decision 4: APPROVED** (the gate is atomic and correct; finding B is a message and test improvement).
+- **Decision 6: APPROVED.**
+- **Decision 8: APPROVED**, on condition that the pre-deploy listing runs on both inquiry and quotation names (finding C) and every listed name is Eland.
+- **Overall: APPROVED.** No blocking findings. The pre-deploy checks N-F2-3 and N-F2-5 still stand, plus the decision 8 listing.
