@@ -10,6 +10,7 @@ import {
   blankCuttingRow,
   certifiedContainerKey,
   containerDrumInputs,
+  containerDrumsRefreshToken,
   cuttingProgress,
   cuttingRowsProblem,
   flowStageSteps,
@@ -340,6 +341,15 @@ describe('TechQuote page helpers', () => {
     assert.equal(inputs.reduce((n, i) => n + i.quantity, 0), 3);
     const missing = containerDrumInputs([line()], {});
     assert.ok(missing.missingSize > 0);
+  });
+
+  it('reloads the container study when the drums are saved', () => {
+    const before = containerDrumsRefreshToken([line({ drumSchedule: null })]);
+    const after = containerDrumsRefreshToken([line()]);
+    assert.notEqual(before, after, 'saving drums changes the token');
+    assert.equal(after, containerDrumsRefreshToken([line()]), 'same drums, same token: no extra reload');
+    const src = readFileSync(new URL('./TechQuoteContainerStudy.tsx', import.meta.url), 'utf8');
+    assert.match(src, /refreshToken=\{drumsToken\}/, 'the panel gets the token');
   });
 
   it('offers Build via Parameters and Upload design file when nothing matches', () => {

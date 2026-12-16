@@ -9,7 +9,7 @@ import type {
   TechnicalDrumInfo,
   TechnicalLine,
 } from '../../services/quotationFlowApiService';
-import { certifiedContainerKey, containerDrumInputs } from './TechQuoteHelpers';
+import { certifiedContainerKey, containerDrumInputs, containerDrumsRefreshToken } from './TechQuoteHelpers';
 
 // The 3D view (three.js) loads only when there is a container to show.
 const VipContainerVisualizer = lazy(() => import('../inquiry-quotation/VipContainerVisualizer').then((m) => ({ default: m.VipContainerVisualizer })));
@@ -69,6 +69,9 @@ export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = (
   // result left (options cleared) is not "out of date" any more, just empty.
   const stale = Boolean(stamp?.stale) && (workspace === null || hasContainerResult(workspace));
 
+  // Saving cutting and drums changes the lines: the study loads the drum plan again.
+  const drumsToken = useMemo(() => containerDrumsRefreshToken(lines), [lines]);
+
   const typeCode = shownContainerType(workspace);
   const key = certifiedContainerKey(typeCode);
   const plan = useMemo(() => {
@@ -117,6 +120,7 @@ export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = (
             initialRegion={marketRegion === 'EXPORT_AFRICA' ? 'Africa' : 'Europe'}
             readOnly={!canEdit}
             hideShippingCost
+            refreshToken={drumsToken}
             calculateLabel={stale ? 'Recalculate containers' : 'Calculate Containers'}
             onWorkspace={setWorkspace}
             onCalculated={onCalculated}

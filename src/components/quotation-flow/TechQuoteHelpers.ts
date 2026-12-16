@@ -471,3 +471,14 @@ export function containerDrumInputs(
   }
   return { inputs, missingSize };
 }
+
+/**
+ * A number that changes whenever a cable's drums change, so the container study loads the drum plan
+ * again after the engineer saves cutting and drums (its "Physical drums" and Calculate follow the save).
+ */
+export function containerDrumsRefreshToken(lines: Array<Pick<TechnicalLine, 'id' | 'drumSchedule'>>): number {
+  const text = JSON.stringify(lines.map((l) => [l.id, l.drumSchedule ?? null]));
+  let hash = 5381;
+  for (let i = 0; i < text.length; i += 1) hash = ((hash * 33) ^ text.charCodeAt(i)) >>> 0;
+  return hash;
+}
