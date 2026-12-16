@@ -35,7 +35,7 @@ import {
   type FlowToStatus,
 } from '../domain/quotationFlow';
 import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER } from '../domain/inquiryLineAttachments';
-import { notifyQuotationFlow } from './quotationFlowNotifications';
+import { TECHNICAL_OFFICE_ROLES, notifyQuotationFlow } from './quotationFlowNotifications';
 
 type Code = 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT' | 'INVALID_STATE' | 'VALIDATION_FAILED' | 'REASON_REQUIRED' | 'ASSIGNEE_REQUIRED' | 'UNAUTHORIZED' | 'DB_UNAVAILABLE';
 
@@ -114,7 +114,7 @@ async function userNames(ids: Array<string | null | undefined>): Promise<Map<str
   return new Map(rows.map((r) => [r.id, r.fullName || r.email || r.id]));
 }
 
-const ENGINEER_ROLES = ['TECHNICAL_OFFICE_ENGINEER', 'TECHNICAL_OFFICE_MANAGER'];
+const ENGINEER_ROLES = TECHNICAL_OFFICE_ROLES;
 
 async function isActiveTechnicalOfficeUser(userId: string): Promise<boolean> {
   const prisma = prismaOrThrow();
@@ -197,18 +197,6 @@ function stateOf(version: LoadedVersion): FlowState {
   };
 }
 
-/** The first version's creation time (the big counter starts there). */
-async function groupCreatedAt(version: LoadedVersion): Promise<Date> {
-  if (!version.inquiryGroupKey) return version.createdAt;
-  const prisma = prismaOrThrow();
-  const first = await prisma.commercialInquiry.findFirst({
-    where: { inquiryGroupKey: version.inquiryGroupKey },
-    orderBy: [{ versionNo: 'asc' }, { createdAt: 'asc' }],
-    select: { createdAt: true },
-  });
-  return first?.createdAt ?? version.createdAt;
-}
-
 /** The engineer who held the earlier round (this version or an earlier one), if still in the Technical Office. */
 async function previousEngineer(version: LoadedVersion): Promise<string | null> {
   const prisma = prismaOrThrow();
@@ -250,7 +238,8 @@ async function carryTechnicalOffersFromPreviousVersion(tx: Prisma.TransactionCli
         select: {
           lineNumber: true,
           materialNumber: true,
-          attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, source: 'MANUAL_UPLOAD' } },
+          // Ids only: the file bytes are read just for the lines that match.
+          attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, source: 'MANUAL_UPLOAD' }, select: { id: true } },
         },
       },
     },
@@ -267,7 +256,9 @@ async function carryTechnicalOffersFromPreviousVersion(tx: Prisma.TransactionCli
     const material = (line.materialNumber || '').trim();
     if (!material) continue;
     const match = previous.lines.find((p) => p.lineNumber === line.lineNumber && (p.materialNumber || '').trim() === material);
-    const file = match?.attachments[0];
+    const fileId = match?.attachments[0]?.id;
+    if (!fileId) continue;
+    const file = await tx.commercialInquiryLineAttachment.findUnique({ where: { id: fileId } });
     if (!file) continue;
     await tx.commercialInquiryLineAttachment.create({
       data: {
@@ -384,7 +375,7 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
   const now = new Date();
   const sentOnce = action === 'send_to_technical_office' || (version.quotationFlow?.sentToTechnicalOfficeAt ?? null) !== null;
 
-  const result = await prisma.$transaction(async (tx) => {
+  await prisma.$transaction(async (tx) => {
     let flowId = version.quotationFlow?.id;
     if (!flowId) {
       // Two first steps at the same moment (a double click on Send): the second one finds the row
@@ -494,20 +485,20 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     targetUserId,
   });
 
-  return getQuotationFlow(version.id, actor, { flowId: result.flowId });
+  return getQuotationFlow(version.id, actor);
 }
 
 // ---------------------------------------------------------------------------------------------
 // Reading the path (tracker)
 
-export async function getQuotationFlow(inquiryId: string, actor: RequestActor, _opts: { flowId?: string } = {}) {
+export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
   const who = requireActor(actor);
   if (!anyFlowRole(who.roles)) throw new QuotationFlowError('Your role does not take part in the quotation path.', 'FORBIDDEN');
   const prisma = prismaOrThrow();
   const version = await loadVersion(inquiryId);
   const state = stateOf(version);
   const groupWhere = version.inquiryGroupKey ? { inquiryGroupKey: version.inquiryGroupKey } : { inquiryId: version.id };
-  const [events, versions, createdAt] = await Promise.all([
+  const [events, versions] = await Promise.all([
     prisma.quotationFlowEvent.findMany({ where: groupWhere, orderBy: { createdAt: 'asc' } }),
     version.inquiryGroupKey
       ? prisma.commercialInquiry.findMany({
@@ -516,8 +507,9 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor, _
           select: { id: true, inquiryNumber: true, versionNo: true, isCurrent: true, createdAt: true, quotationFlow: { select: { stage: true, toStatus: true } } },
         })
       : Promise.resolve([]),
-    groupCreatedAt(version),
   ]);
+  // The big counter starts at the first version (the versions come newest first).
+  const createdAt = versions.length ? versions[versions.length - 1].createdAt : version.createdAt;
   const names = await userNames([state.holderUserId, version.quotationFlow?.salesUserId, ...events.map((e) => e.targetUserId)]);
   const counters = computeFlowCounters({ createdAt, events, now: new Date() });
   const onPath = !isVipInquiry(version);
@@ -666,9 +658,19 @@ async function decorateRows(rows: ListRow[], roles: FlowActorRoles) {
       : Promise.resolve([] as Array<{ inquiryGroupKey: string | null; _min: { createdAt: Date | null } }>),
   ]);
   const firstCreated = new Map(firstVersions.map((g) => [g.inquiryGroupKey, g._min.createdAt]));
+  // Group the events once: by inquiry group, or by version for a version with no group.
+  const eventsByKey = new Map<string, typeof events>();
+  for (const e of events) {
+    for (const key of [e.inquiryGroupKey ? `g:${e.inquiryGroupKey}` : null, `i:${e.inquiryId}`]) {
+      if (!key) continue;
+      const list = eventsByKey.get(key);
+      if (list) list.push(e);
+      else eventsByKey.set(key, [e]);
+    }
+  }
   const now = new Date();
   return rows.map((r) => {
-    const own = events.filter((e) => (r.inquiryGroupKey ? e.inquiryGroupKey === r.inquiryGroupKey : e.inquiryId === r.inquiryId));
+    const own = eventsByKey.get(r.inquiryGroupKey ? `g:${r.inquiryGroupKey}` : `i:${r.inquiryId}`) ?? [];
     const createdAt = (r.inquiryGroupKey ? firstCreated.get(r.inquiryGroupKey) : null) ?? r.inquiry.createdAt;
     const counters = computeFlowCounters({ createdAt, events: own, now });
     const state = { stage: r.stage as FlowStage, toStatus: r.toStatus as FlowToStatus };

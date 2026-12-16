@@ -1713,6 +1713,8 @@ model QuotationFlow {
   @@index([stage, toStatus])
   @@index([holderUserId])
   @@index([salesUserId])
+  @@index([lastActionAt])
+  @@index([releasedAt])
 }
 
 /// One step on a quotation's path (who did what, from where to where, with the comment).
@@ -1739,6 +1741,7 @@ model QuotationFlowEvent {
 
   @@index([flowId, createdAt])
   @@index([inquiryGroupKey, createdAt])
+  @@index([inquiryId, createdAt])
   @@index([createdAt])
 }
 

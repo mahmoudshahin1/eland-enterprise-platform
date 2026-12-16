@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { TECHNICAL_OFFICE_DUE_WORKING_DAYS, TO_STATUS_LABEL } from '../../domain/quotationFlow';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Hand, Inbox, PauseCircle, RefreshCw, ShoppingCart, Zap } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -161,7 +162,7 @@ export const TechnicalOfficeLiveDashboard: React.FC = () => {
               icon={AlertTriangle}
               label="Late"
               value={data.status.late}
-              subtitle={data.status.late > 0 ? <span className="text-red-700">Over 3 working days</span> : undefined}
+              subtitle={data.status.late > 0 ? <span className="text-red-700">Over {TECHNICAL_OFFICE_DUE_WORKING_DAYS} working days</span> : undefined}
             />
           </div>
 
@@ -176,7 +177,7 @@ export const TechnicalOfficeLiveDashboard: React.FC = () => {
           <section className="eq-panel p-0" aria-label="Engineers">
             <header className="border-b border-[#ccdcec] px-4 py-3">
               <h2 className="eq-h2">Engineers</h2>
-              <p className="text-[12px] text-[#3373b5]">What each engineer holds now. Red is late, green is done. Click a quotation to open it.</p>
+              <p className="text-[12px] text-[#3373b5]">Red: late. Green: done.</p>
             </header>
             {data.engineers.length === 0 ? (
               <p className="px-4 py-6 text-center text-[13px] text-slate-500">No Technical Office engineers found.</p>
@@ -208,7 +209,7 @@ export const TechnicalOfficeLiveDashboard: React.FC = () => {
                             type="button"
                             onClick={() => open(q.inquiryId)}
                             className={`flex items-center justify-between gap-2 border px-2 py-1 text-left text-[12px] hover:shadow-sm ${chipToneClass(q.tone)} ${priorityEdgeClass(q.priority)}`}
-                            title={`${q.inquiryNumber} V${q.versionNo} · ${q.priority === 'URGENT' ? 'Urgent' : 'Normal'} · ${q.toStatus.replace(/_/g, ' ').toLowerCase()} · ${workingDays(q.days)} at the Technical Office`}
+                            title={`${q.inquiryNumber} V${q.versionNo} · ${q.priority === 'URGENT' ? 'Urgent' : 'Normal'} · ${TO_STATUS_LABEL[q.toStatus].toLowerCase()} · ${workingDays(q.days)} at the Technical Office`}
                           >
                             <span className="truncate font-semibold">
                               {q.inquiryNumber} <span className="font-normal">V{q.versionNo}</span>
@@ -235,7 +236,6 @@ export const TechnicalOfficeLiveDashboard: React.FC = () => {
         <header className="space-y-3 border-b border-[#ccdcec] px-4 py-3">
           <div>
             <h2 className="eq-h2">All open quotations</h2>
-            <p className="text-[12px] text-[#3373b5]">Everything at the Technical Office or at Procurement. Assign from the row.</p>
           </div>
           <ToFlowFilters value={filter} onChange={setFilter} />
         </header>
@@ -292,7 +292,7 @@ const FinishedBar: React.FC<{ released: number; returned: number; rejected: numb
   ];
   return (
     <div className="space-y-2">
-      <div className="flex h-4 w-full overflow-hidden border border-[#ccdcec] bg-[#f4f8fc]" role="img" aria-label={parts.map((p) => `${p.label} ${p.value}`).join(', ')}>
+      <div className="flex h-4 w-full gap-[2px] overflow-hidden border border-[#ccdcec] bg-white" role="img" aria-label={parts.map((p) => `${p.label} ${p.value}`).join(', ')}>
         {total > 0 && parts.map((p) => (p.value > 0 ? <div key={p.label} style={{ width: `${(p.value / total) * 100}%`, background: p.color }} title={`${p.label}: ${p.value}`} /> : null))}
       </div>
       <div className="flex flex-wrap gap-4">

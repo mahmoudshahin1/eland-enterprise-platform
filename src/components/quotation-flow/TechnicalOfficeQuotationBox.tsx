@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { TECHNICAL_OFFICE_DUE_WORKING_DAYS } from '../../domain/quotationFlow';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, CornerUpLeft, Hand, Inbox, PauseCircle, RefreshCw, ShoppingCart, XCircle, Zap } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -136,7 +137,7 @@ export const TechnicalOfficeQuotationBox: React.FC = () => {
         <DashboardStatCard size="compact" icon={CheckCircle2} label="Released today" value={s?.releasedToday ?? '—'} />
         <DashboardStatCard size="compact" icon={CornerUpLeft} label="Returned today" value={s?.returnedToday ?? '—'} />
         <DashboardStatCard size="compact" icon={XCircle} label="Rejected today" value={s?.rejectedToday ?? '—'} />
-        <DashboardStatCard size="compact" icon={AlertTriangle} label="Mine late" value={s?.mineLate ?? '—'} subtitle={s && s.mineLate > 0 ? <span className="text-red-700">Over 3 working days</span> : undefined} />
+        <DashboardStatCard size="compact" icon={AlertTriangle} label="Mine late" value={s?.mineLate ?? '—'} subtitle={s && s.mineLate > 0 ? <span className="text-red-700">Over {TECHNICAL_OFFICE_DUE_WORKING_DAYS} working days</span> : undefined} />
       </div>
 
       <div className="eq-panel px-4 py-3">
@@ -151,7 +152,7 @@ export const TechnicalOfficeQuotationBox: React.FC = () => {
         />
       </div>
 
-      <Section title="The box" subtitle="Waiting for an engineer. Urgent first, then the oldest. Take one to start; it stays read-only until someone takes it." error={box.error}>
+      <Section title="The box" subtitle="Urgent first, then oldest." error={box.error}>
         <ToFlowTable
           testId="to-box-table"
           caption="Quotations waiting in the Technical Office box"
@@ -165,7 +166,7 @@ export const TechnicalOfficeQuotationBox: React.FC = () => {
         />
       </Section>
 
-      <Section title="My quotations" subtitle="Quotations you hold: in progress, on hold or waiting for Procurement." error={mine.error}>
+      <Section title="My quotations" error={mine.error}>
         <ToFlowTable
           testId="to-mine-table"
           caption="Quotations I hold"
@@ -178,7 +179,7 @@ export const TechnicalOfficeQuotationBox: React.FC = () => {
         />
       </Section>
 
-      <Section title="Done today" subtitle="Released, returned to Sales or rejected today." error={doneToday.error}>
+      <Section title="Done today" error={doneToday.error}>
         <ToFlowTable
           testId="to-done-table"
           caption="Quotations finished today"
@@ -204,11 +205,11 @@ export const TechnicalOfficeQuotationBox: React.FC = () => {
   );
 };
 
-const Section: React.FC<{ title: string; subtitle: string; error: string | null; children: React.ReactNode }> = ({ title, subtitle, error, children }) => (
+const Section: React.FC<{ title: string; subtitle?: string; error: string | null; children: React.ReactNode }> = ({ title, subtitle, error, children }) => (
   <section className="eq-panel p-0" aria-label={title}>
     <header className="border-b border-[#ccdcec] px-4 py-3">
       <h2 className="eq-h2">{title}</h2>
-      <p className="text-[12px] text-[#3373b5]">{subtitle}</p>
+      {subtitle && <p className="text-[12px] text-[#3373b5]">{subtitle}</p>}
     </header>
     {error ? <ErrorState className="m-3" title={`${title} could not be loaded`} message={error} next="Press Refresh to try again." /> : null}
     {children}

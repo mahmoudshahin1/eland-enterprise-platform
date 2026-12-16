@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { flowActorRoles } from '../../domain/quotationFlow';
+import { ACTION_LABEL as ACTION_DONE_LABEL, flowActorRoles } from '../../domain/quotationFlow';
 import {
   ACTION_LABEL,
   MARKET_REGIONS,
@@ -287,7 +287,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
 
   const onActionDone = (done: FlowAction) => {
     setAction(null);
-    setNotice(`${ACTION_LABEL[done]}: done.`);
+    setNotice(`${ACTION_DONE_LABEL[done]}.`);
     if (detail) void loadDetail(detail.inquiryId);
     void loadList();
   };
@@ -335,7 +335,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
           <label className="text-[12px] text-slate-600">
             <span className="mb-1 block">Region</span>
             <select className={fieldCls} value={filters.region} onChange={(e) => updateFilter({ region: e.target.value as MarketRegion | '' })}>
-              <option value="">Every region</option>
+              <option value="">All regions</option>
               {MARKET_REGIONS.map((r) => (
                 <option key={r.value} value={r.value}>{r.label}</option>
               ))}
@@ -368,7 +368,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
         {listError && <p className="m-3 border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{listError}</p>}
         {!listError && list && rows.length === 0 && (
           <p className="p-4 text-[13px] text-slate-600">
-            No quotation matches. Only quotations sent to the Technical Office at least once are listed; open a new one by its number above.
+            No match. Only sent quotations are listed; use Open by number for others.
           </p>
         )}
         {rows.length > 0 && <SalesPathTable rows={rows} selectedId={selectedId} onSelect={select} />}
@@ -409,7 +409,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
               )}
               {!detail.isCurrent && (
                 <p className="border border-[#f05335] bg-[#fdf0ed] px-3 py-2 text-[13px] text-[#002f60]" role="note">
-                  You are looking at V{detail.versionNo}, which is not the current version. Nothing can be done on it here; open the current version from the list below.
+                  V{detail.versionNo} is an old version and read-only.
                 </p>
               )}
               {detail.isCurrent && detail.toStatus === 'RETURNED_TO_SALES' && (
@@ -421,7 +421,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
               )}
               {detail.isCurrent && detail.toStatus !== 'NOT_SENT' && detail.stage !== 'SALES' && (
                 <p className="text-[12px] text-slate-600">
-                  This version has been sent and is read-only for Sales. Any change means copying it to a new version in Inquiries &amp; Quotes.
+                  Sent and read-only. To change it, copy it to a new version in Inquiries &amp; Quotes.
                 </p>
               )}
 
@@ -485,7 +485,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
         </section>
       )}
       {!selectedId && rows.length > 0 && (
-        <p className="text-[13px] text-slate-500">Pick a quotation to see its path, counters and the steps you can take.</p>
+        <p className="text-[13px] text-slate-500">Pick a quotation.</p>
       )}
     </div>
   );

@@ -151,7 +151,7 @@ const COLUMN_HEAD: Record<ToFlowColumn, string> = {
   where: 'Where now',
   holder: 'Engineer',
   sales: 'Sales',
-  counter: 'TO days',
+  counter: 'Technical Office days',
   arrived: 'Arrived',
   released: 'Released',
   lastAction: 'Last step',
@@ -277,10 +277,12 @@ export const ToDonut: React.FC<{
   size?: number;
   label: string;
 }> = ({ segments, center, sub, size = 132, label }) => {
-  const stroke = 14;
+  const stroke = 12;
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const arcs = donutArcs(segments, c);
+  // A 2px surface gap between segments, so two parts never read as one.
+  const gap = arcs.length > 1 ? 2 : 0;
   return (
     <figure className="flex flex-col items-center gap-1" aria-label={label}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={label}>
@@ -295,7 +297,7 @@ export const ToDonut: React.FC<{
               fill="none"
               stroke={a.color}
               strokeWidth={stroke}
-              strokeDasharray={`${a.length} ${c - a.length}`}
+              strokeDasharray={`${Math.max(0, a.length - gap)} ${c - Math.max(0, a.length - gap)}`}
               strokeDashoffset={a.offset}
             >
               <title>{`${a.label}: ${a.value}`}</title>

@@ -9,6 +9,7 @@ import { getPrisma } from './db';
 import { createUserNotification } from './userNotificationService';
 import { enqueueEmail } from './emailOutboxService';
 import { resolveNotificationEmailRecipients } from './email/notificationRecipients';
+import { TECHNICAL_OFFICE_ROLE_CODES, COSTING_ROLE_CODES, absolute } from '../domain/workflowNotificationPlan';
 import { sendWhatsAppMessage } from './integrations/whatsAppNotifier';
 import { REGION_LABEL, type FlowAction } from '../domain/quotationFlow';
 
@@ -33,8 +34,8 @@ export interface QuotationFlowNotice {
   previousStage?: string | null;
 }
 
-export const TECHNICAL_OFFICE_ROLES = ['TECHNICAL_OFFICE_ENGINEER', 'TECHNICAL_OFFICE_MANAGER'];
-export const COSTING_ROLES = ['COSTING_USER', 'COSTING_MANAGER'];
+export const TECHNICAL_OFFICE_ROLES: string[] = [...TECHNICAL_OFFICE_ROLE_CODES];
+export const COSTING_ROLES: string[] = [...COSTING_ROLE_CODES];
 export const PROCUREMENT_ROLES = ['PROCUREMENT_USER', 'PROCUREMENT_MANAGER'];
 export const PLANNING_ROLES = ['PLANNING_USER'];
 
@@ -210,7 +211,7 @@ export async function notifyQuotationFlow(notice: QuotationFlowNotice): Promise<
             await enqueueEmail({
               toAddress,
               subject: r.title,
-              bodyText: `${r.message}\n\nOpen in Energya Quotation: ${r.link}`,
+              bodyText: `${r.message}\n\nOpen in Energya Quotation: ${absolute(r.link, process.env.APP_BASE_URL ?? process.env.PUBLIC_APP_URL ?? null)}`,
               eventCode,
               entityType: 'CommercialInquiry',
               entityId: notice.inquiryId,

@@ -3,6 +3,7 @@
  * Every screen of the path (Sales, Technical Office, Procurement, Costing, Planning) uses this file.
  */
 import { HttpError, httpClient } from '../api/httpClient';
+import { fileToBase64 } from './rfqIntakeApiService';
 
 export type MarketRegion = 'LOCAL' | 'EXPORT_EUROPE' | 'EXPORT_AFRICA';
 export type QuotationPriority = 'NORMAL' | 'URGENT';
@@ -352,18 +353,6 @@ export function flowErrorMessage(err: unknown, fallback = 'Something went wrong.
     return body?.error || err.error || err.message || fallback;
   }
   return err instanceof Error ? err.message : fallback;
-}
-
-export function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('The file could not be read.'));
-    reader.onload = () => {
-      const result = String(reader.result || '');
-      resolve(result.includes(',') ? result.slice(result.indexOf(',') + 1) : result);
-    };
-    reader.readAsDataURL(file);
-  });
 }
 
 async function download(token: string, url: string, fileName: string) {

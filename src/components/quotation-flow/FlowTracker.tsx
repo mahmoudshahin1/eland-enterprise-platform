@@ -1,4 +1,5 @@
 import React from 'react';
+import { TO_STATUS_LABEL } from '../../domain/quotationFlow';
 import type { QuotationFlowDetail } from '../../services/quotationFlowApiService';
 import { FlowCountersPanel, PriorityBadge, StatusText, toStatusTone } from './FlowBits';
 
@@ -51,7 +52,7 @@ export const FlowTracker: React.FC<{ flow: QuotationFlowDetail; onOpenVersion?: 
                     ? 'Superseded by a newer version'
                     : v.toStatus === 'NOT_SENT'
                       ? 'With Sales'
-                      : v.toStatus.replace(/_/g, ' ').toLowerCase()}
+                      : TO_STATUS_LABEL[v.toStatus]}
                 </td>
                 <td className="text-right">
                   {onOpenVersion && v.id !== flow.inquiryId && (

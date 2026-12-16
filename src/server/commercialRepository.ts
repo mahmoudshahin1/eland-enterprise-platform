@@ -55,7 +55,7 @@ import {
   portalLifecycleFromInquiry,
 } from '../domain/inquiryPortalLifecycle';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
-import { assertInquiryVersionWritable, quotationFlowLockedReason, quotationFlowPricingBlockedReason } from './inquiryVersionGuard';
+import { assertInquiryVersionWritable, assertVersionPriceable, quotationFlowLockedReason } from './inquiryVersionGuard';
 import { FLOW_LOCK_META_KEY } from '../domain/quotationFlow';
 import { INQUIRY_LOCKED_LINE, inquiryEditBlockedReason } from '../domain/inquiryVersioning';
 import { lookupCustomerMasterId, resolveCustomerMasterIdForActor, assertCustomerBusinessScope } from './customerScope';
@@ -764,15 +764,8 @@ export async function submitInquiry(
 
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
   assertStandardSubmitAllowed(inquiry);
-  {
-    // Technical Office path: a version on the path is submitted only after the Technical Office released it.
-    const flowReason = quotationFlowPricingBlockedReason(inquiry);
-    if (flowReason) {
-      const err = new Error(flowReason) as Error & { code: string };
-      err.code = 'INVALID_STATE';
-      throw err;
-    }
-  }
+  // Technical Office path: a version on the path is submitted or priced only after release.
+  assertVersionPriceable(inquiry);
 
   // V2 configuration inquiries cannot fall through to the Version A submit contract.
   // Version A inquiries (workflowChannel is not V2_CONFIGURATION) keep that contract.
@@ -2223,15 +2216,8 @@ export async function createQuotationFromInquiry(
   }
 
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
-  {
-    // Technical Office path: pricing waits until the Technical Office released this version.
-    const pricingReason = quotationFlowPricingBlockedReason(inquiry);
-    if (pricingReason) {
-      const err = new Error(pricingReason) as Error & { code: string };
-      err.code = 'INVALID_STATE';
-      throw err;
-    }
-  }
+  // Technical Office path: a version on the path is submitted or priced only after release.
+  assertVersionPriceable(inquiry);
 
   if (isV2InquiryMetadata(inquiry.commercialMetadata)) {
     const err = new Error(
@@ -2354,6 +2340,7 @@ export async function createQuotationRevision(
     (err as Error & { code: string }).code = 'NOT_FOUND';
     throw err;
   }
+  assertVersionPriceable(current.inquiry);
 
   const nextVersionNo = current.versionNo + 1;
 

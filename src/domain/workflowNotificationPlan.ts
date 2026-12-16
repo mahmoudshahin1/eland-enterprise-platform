@@ -159,7 +159,8 @@ function cableRef(ctx: WorkflowNotificationContext): string {
   return parts.length ? ` (${parts.join(', ')})` : '';
 }
 
-function absolute(path: string, baseUrl?: string | null): string {
+/** A link that works from an email: the app's base URL in front of a path inside the app. */
+export function absolute(path: string, baseUrl?: string | null): string {
   const base = (baseUrl || '').replace(/\/+$/, '');
   return base ? `${base}${path}` : path;
 }

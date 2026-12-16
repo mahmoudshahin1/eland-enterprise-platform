@@ -22,6 +22,7 @@ import {
   upsertInquiryLineAttachment,
 } from './attachmentRepository';
 import { QuotationFlowError } from './quotationFlowService';
+import { cableSearchWhere } from './masterDataRepository';
 import { lookupAdverseCable, adverseCableSourceEnabled } from './integrations/adverseCableSource';
 import type { UpdateInquiryLineInput } from '../domain/commercialDomain';
 
@@ -308,15 +309,8 @@ export async function searchTechnicalCables(search: unknown, actor: RequestActor
   if (text.length < 2) return { cables: [], adverse: { status: adverseCableSourceEnabled() ? 'ready' : 'not_connected' } };
   const prisma = prismaOrThrow();
   const rows = await prisma.cableMaster.findMany({
-    where: {
-      status: 'ACTIVE',
-      visibilityScope: 'GLOBAL',
-      OR: [
-        { materialNumber: { contains: text, mode: 'insensitive' } },
-        { itemCode: { contains: text, mode: 'insensitive' } },
-        { description: { contains: text, mode: 'insensitive' } },
-      ],
-    },
+    // The catalog's own filter: active, shared visibility, test cables left out.
+    where: cableSearchWhere({ q: text }),
     take: 20,
     orderBy: { materialNumber: 'asc' },
     select: { materialNumber: true, itemCode: true, description: true, voltage: true, conductor: true, conductorSize: true, cores: true, diameter: true, weight: true },

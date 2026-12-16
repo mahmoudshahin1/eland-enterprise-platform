@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ACTION_LABEL as ACTION_DONE_LABEL } from '../../domain/quotationFlow';
 import { useNavigate } from 'react-router-dom';
 import { Download, Lock, Plus } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -163,7 +164,7 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
 
   const onDecision = (action: FlowAction | null) => {
     setOpError(null);
-    setNotice(action ? `${ACTION_LABEL[action]} done.` : null);
+    setNotice(action ? `${ACTION_DONE_LABEL[action]}.` : null);
     void load(false);
   };
 

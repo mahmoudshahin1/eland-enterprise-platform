@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { ACTION_LABEL as ACTION_DONE_LABEL } from '../../domain/quotationFlow';
 import { RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ErrorState } from '../ui/ErrorState';
@@ -85,7 +86,7 @@ export const DepartmentQuotationBox: React.FC<{
 
   const onDone = async (done: FlowAction) => {
     setAction(null);
-    setNotice(`${ACTION_LABEL[done]}: done for ${detail?.inquiryNumber ?? 'the quotation'} V${detail?.versionNo ?? ''}. ${text.doneHint}`);
+    setNotice(`${ACTION_DONE_LABEL[done]}: ${detail?.inquiryNumber ?? 'the quotation'} V${detail?.versionNo ?? ''}. ${text.doneHint}`.trim());
     await Promise.all([list.reload(), loadDetail(selectedId)]);
   };
 

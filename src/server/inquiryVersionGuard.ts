@@ -39,6 +39,16 @@ export function quotationFlowPricingBlockedReason(row: InquiryVersionRow): strin
   return flowPricingBlockedReason(readFlowLockMeta(row.commercialMetadata, row.id));
 }
 
+/** Refuses (INVALID_STATE) to submit, price, approve or issue a version still waiting for the Technical Office. */
+export function assertVersionPriceable(row: InquiryVersionRow | null | undefined): void {
+  if (!row) return;
+  const reason = quotationFlowPricingBlockedReason(row);
+  if (!reason) return;
+  const err = new Error(reason) as Error & { code: string };
+  err.code = 'INVALID_STATE';
+  throw err;
+}
+
 export function assertInquiryVersionWritable(row: InquiryVersionRow, actor?: RequestActor | null): void {
   const reason = inquiryWriteLockedReason(row) ?? customerSentVersionLockedReason(row, actor) ?? quotationFlowLockedReason(row, actor);
   if (!reason) return;
