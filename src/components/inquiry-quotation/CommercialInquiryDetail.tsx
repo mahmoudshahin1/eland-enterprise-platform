@@ -4242,7 +4242,7 @@ function CanceledVersionBanner({ inquiry }: { inquiry: CommercialInquiryDto }) {
     <div className="rounded-none border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
       <p className="font-semibold">
         <VersionLabel version={inquiry} className="me-1.5" />
-        This version was canceled
+        This version was cancelled
         {subtitle ? ` (${subtitle}${dateLabel})` : ''}.
       </p>
       {lines.length > 0 && (

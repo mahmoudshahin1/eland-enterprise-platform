@@ -12,9 +12,10 @@ Kept by the implementer. The review record (inquiry-versioning-review.md) is wri
 | Customer pages in scope (inquiry list, inquiry detail, quotations) move from CustomerPageHero / page-local notice and loading boxes to the shared PageHeader, notice and loading pieces | Batch "Customer screen rules", after Phase 6 and before the final report |
 | Split CustomerInquiryList.tsx (about 1240 lines) and V2CustomerInquiryViews.tsx (about 507 lines) | Batch "Customer screen rules", after Phase 6 and before the final report |
 | Customer pages adopt the shared ActionBar, with one primary action per screen | Batch "Customer screen rules", after Phase 6 and before the final report |
-| The customer files in item 10's scope follow the screen rules (shared header, notice, loading and error pieces): CustomerDashboard.tsx, V2CustomerDashboardPage.tsx, V2CustomerInquiryListPage.tsx, V2CustomerInquiryDetailPage.tsx, V2CustomerQuotationsPage.tsx, CustomerQuotationView.tsx, CustomerInquiryList.tsx, CustomerInquiryDetailChrome.tsx, V2CustomerInquiryViews.tsx | Batch "Customer screen rules", after Phase 6 and before the final report |
+| The customer files in item 10's scope follow the screen rules (shared header, notice, loading and error pieces): CustomerDashboard.tsx, V2CustomerDashboardPage.tsx, V2CustomerInquiryListPage.tsx, V2CustomerInquiryDetailPage.tsx, V2CustomerQuotationsPage.tsx, CustomerQuotationView.tsx, CustomerInquiryDetail.tsx (wrapper), CustomerInquiryList.tsx, CustomerInquiryDetailChrome.tsx, V2CustomerInquiryViews.tsx | Batch "Customer screen rules", after Phase 6 and before the final report |
 | Technical Office loading cards and notices use shared pieces (10.5): S1, S3, S5, S6 loading cards and the S2 "Loading queue..." row | Phase 4, item 12 |
-| Version text built on screens: staff register " - V{n}" and the "Version V{n} was canceled" note | Done in Phase 3 (both use the shared VersionLabel) |
+| Version text built on screens: staff register " - V{n}" and the "Version V{n} was canceled" note | Done in Phase 3: the register's number cell drops its own " - V{n}" (the Version column, shown by default, carries the shared label); the cancelled note uses VersionLabel |
+| Other version wording outside the shared label: the staff Offer column ("… V{n} · status"), the copy dialog sentence, and "Superseded by V{n}" in portalCanceledSubtitle | Batch "Customer screen rules", after Phase 6 and before the final report |
 
 ## Open decisions recorded in Phase 3
 

@@ -564,7 +564,6 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                           >
                             {row.inquiryNumber}
                           </button>
-                          <VersionLabel version={row} className="ms-1.5" />
                           </span>
                         ) : col.id === 'customerReference' ? (
                           <span className="font-mono font-medium text-slate-700">

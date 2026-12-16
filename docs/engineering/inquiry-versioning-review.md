@@ -621,3 +621,79 @@ So nothing breaks. Two leftovers and one alignment point are in S2 and the notes
   - The staff CSV is written without a UTF-8 BOM, so Excel on Windows may show "·" as "Â·". The Offer column already had this.
 - **N-P3-25. The R2 test reads the source.** It checks the JSX text of the card tag and the helper in isolation. A `renderToString` of the cards view with a click simulation would be sturdier (same family as N-P3-9 and N-P3-16).
 - Still open and non-blocking: N-P3-2, N-P3-3, N-P3-5, N-P3-6, N-P3-8, N-P3-9, N-P3-10, N-P3-11, N-P3-12, N-P3-15, N-P3-16, N-P3-17, N-P3-18 (owned in the follow-up record) and N-P3-14 (recorded as an open decision). N-P3-19 is closed with R1.
+
+## Phase 3 review (pass 4)
+
+Reviewer: independent reviewer (opus).
+Commit reviewed: `9ac0364` ("Phase 3: fixes from third review"), checked against S1 and S2 from pass 3. I also checked that it breaks nothing approved earlier. Plan: item 10 and its "Done when" checks, with items 9 and 11 for context.
+
+Checks run:
+- `npx tsc --noEmit`: 40 errors, the same as the baseline. One is in a file this commit touches, `CommercialInquiryDetail.tsx(3465)` (`commercialPricingStatus`). It is far from the changed lines (87 and 4244) and the count did not move, so it is a baseline error.
+- `npx tsx --test` passed with no failures:
+  - designLayer: 23 pass, including the new S2 guard
+  - customerInquiryListPresentation: 10
+  - customerInquiryDetailPresentation: 14
+  - inlineDrumOptimize: 5
+  - screenRules: 4
+  - flowASendToSales: 3
+  - customCableFlow: 13
+  - confirmInquiryDrumPlanFromSchedule: 11
+
+  These are all the tests that grep `CommercialInquiryList.tsx` or `CommercialInquiryDetail.tsx`.
+- The commit has no server change and does not change `package.json`. Its edit to this review file only adds the pass 3 section; no reviewer text was changed. I did not build, and `dist/` was not touched.
+
+### Verdicts
+
+| Item | Verdict |
+|---|---|
+| 9.1 The card leads with the number | APPROVED |
+| 9.2 Stage colour on the card, not only the pill | APPROVED (open decision on the token pairs still recorded) |
+| 9.3 One radius, one panel padding, one shadow | APPROVED |
+| 9.4 The motion layer, CSS only | APPROVED |
+| 9.5 Calmer tables | APPROVED (see F1: the fix there also keeps the register calm) |
+| 10 Screen design rules | FIX REQUIRED (one line: F1) |
+| 11 Every list-or-card screen opens on the list | APPROVED |
+
+**S2: closed.**
+- `CustomerInquiryList.tsx:1131`: the expand panel now renders `<VersionLabel version={inquiry} />`, so it matches the row's "V2 · Current".
+- The `portalVersionLabel` import is gone from `CustomerInquiryList.tsx` and `CommercialInquiryDetail.tsx`. No screen file calls `portalVersionLabel(` any more; only its definition in `inquiryPortalLifecycle.ts` and its own test remain.
+- The new guard test (`designLayer.test.tsx`, "S2: no screen in scope builds its own version text") checks the three files for `portalVersionLabel(` and for the `V${row.versionNo` suffix.
+
+**S1: closed, with one wrong filename (non-blocking, N-P3-26).** `inquiry-versioning-followups.md:14-17` adds rows with targets for:
+- (a) the customer ActionBar with one primary action
+- (b) the customer files in item 10's scope
+- (c) the Technical Office S1, S3, S5 and S6 loading cards and the S2 "Loading queue..." row, owned by Phase 4 item 12
+- (d) the two version-text spots, now marked done
+
+The open-decision list also records N-P3-20. Every deferred part of item 10 now has an owner and a target.
+
+**Regression check on the two extra version changes in this commit:**
+- **Cancelled-version note (`CommercialInquiryDetail.tsx:4244-4245`): no regression.** The banner renders only when `portalLifecycleFromInquiry(inquiry) === 'CANCELED'` (`:2759`). It now reads, for example, "[V2 · Superseded] This version was canceled (Superseded by V3 on …)." or "[V2 · Cancelled] This version was canceled (By User).". `Badge` renders a `span`, so the markup inside `<p>` is valid. The badge reads Superseded or Cancelled from `inquiryVersionState`, which matches the subtitle. One wording point is in N-P3-27.
+- **Staff register number cell (`CommercialInquiryList.tsx:567`): regression. See F1.** The old " - V{n}" suffix is now a full `VersionLabel` badge after the number button. In `INQUIRY_LIST_COLUMNS`, the Version column (`versionNo`) is `defaultVisible: true` at `displayOrder: 2`, directly after Inquiry No. (`inquiryFieldManifest.ts:70`), and it renders `inquiryVersionLabel(inquiry).text` (`CommercialInquiryList.tsx:211-213`). So every row of the staff register now shows "V2 · Current" twice, side by side: once as a coloured pill in the number cell and once as text in the Version column. The number column also gets wider (`whitespace-nowrap`). Pass 3 offered two options for this spot: drop the suffix because the Version column already shows the label, or record it. The commit made the label appear twice instead.
+- The `isFigureColumn` change (`versionNo` is text now, so it is left-aligned) closes N-P3-23. The Excel Version width of 16 closes the first half of N-P3-24. Both are correct.
+- The card click (R2), the expand panel and `shouldOpenOnRowClick` are unchanged. The badge in the register cell is a plain `span`, so a click on it opens the row, the same as a click on any other text in the cell.
+
+**10: FIX REQUIRED (one line).**
+- The "Done when" check "the version label comes from one shared piece" now holds on every screen in scope.
+- The skeleton, ActionBar and loading parts are deferred, each with an owner and a target, as agreed in pass 2.
+- What stops approval is F1 only. It is a 10.4 ("simple to scan") and 9.5 regression that this commit introduced.
+
+**9.1-9.5 and 11:** unchanged by this commit apart from the register cell in F1. All are restated APPROVED.
+
+### FIX REQUIRED
+
+1. **F1** `src/components/inquiry-quotation/CommercialInquiryList.tsx:567`: remove `<VersionLabel version={row} className="ms-1.5" />` from the Inquiry No. cell, and the `VersionLabel` import at `:38` if it is then unused. The Version column beside it already gives the shared label, so the S2 guard still holds. If the owner would rather keep the pill in the number cell, the alternative is `defaultVisible: false` on `versionNo` in `inquiryFieldManifest.ts:70`. In that case, check that the CSV export still carries the version (it uses `visibleColumns`). Update the "Version text built on screens" row in `inquiry-versioning-followups.md:17` to say what was done. One assertion would hold this: the `inquiryNumber` branch contains no `VersionLabel`.
+
+### Non-blocking notes
+
+- **N-P3-26. Wrong file in the S1 row.** `inquiry-versioning-followups.md:15` lists `CustomerInquiryList.tsx`. The plan's nine customer files include `src/components/customer/CustomerInquiryDetail.tsx` instead. That file is an 18-line wrapper around `CommercialInquiryDetail` with `portalMode="customer"`, so the row at `:12` ("inquiry detail") and the ActionBar row already cover it in practice. Swap the name, or add it so the list has ten files.
+- **N-P3-27. Two spellings in one line.** The cancelled note reads "[V2 · Cancelled] This version was canceled". The shared label says "Cancelled" (`inquiryVersioning.ts:104`, `:116`) and the sentence says "canceled". Pick one spelling for the app. The rest of the shared text uses "Cancelled".
+- **N-P3-28. Version text the guard does not catch.**
+  - `CommercialInquiryList.tsx:233`: the Offer column builds `${quotationNumber} V${latest.versionNo} · ${status}`. This predates Phase 3 (`e0f6ef2`).
+  - `CommercialInquiryDetail.tsx:2301`: the copy dialog's sentence "V{n} stays unchanged as history…".
+  - `portalCanceledSubtitle` builds "Superseded by V{n}" in the domain.
+
+  These are sentences or composite cells, not version labels, so they do not break 10.3. The guard regex only matches `row.versionNo`. Record them in the follow-up list, or route the Offer cell through `quotationVersionRow` and `inquiryVersionLabel`.
+- **N-P3-29. The S2 guard reads the source.** Like N-P3-25, a render check would be sturdier. It is enough for now.
+- N-P3-23 is closed. N-P3-24 is half closed: the Excel width is fixed, and the CSV still has no BOM.
+- Still open and non-blocking: N-P3-2, -3, -5, -6, -8, -9, -10, -11, -12, -15, -16, -17, -18, -21, -22, -25 (owned in the follow-up record or below the bar), N-P3-14 and N-P3-20 (recorded as open decisions).

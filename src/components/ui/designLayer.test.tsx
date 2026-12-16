@@ -281,5 +281,10 @@ describe('review pass 2 fixes', () => {
       assert.ok(!src.includes('portalVersionLabel('), `${file} uses the shared VersionLabel`);
       assert.ok(!/V\$\{row\.versionNo/.test(src), `${file} writes no " - V{n}" of its own`);
     }
+    // The staff register shows the version once, in its Version column, not again beside the number.
+    const register = read('src/components/inquiry-quotation/CommercialInquiryList.tsx');
+    const numberCell = register.slice(register.indexOf("col.id === 'inquiryNumber'"), register.indexOf("col.id === 'customerReference'"));
+    assert.ok(numberCell.length > 0);
+    assert.ok(!numberCell.includes('VersionLabel'));
   });
 });
