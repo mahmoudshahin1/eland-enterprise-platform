@@ -429,6 +429,7 @@ export async function createV2QuotationDraft(
   if (!isV2InquiryMetadata(inquiry.commercialMetadata)) {
     throwCode('Inquiry is not a V2 configuration workflow.', 'INVALID_STATE');
   }
+  assertSalesRequestNotCancelledByCustomer(inquiry);
 
   const readiness = evaluateQuotationReadiness(lines, 'CREATE_DRAFT');
   if (!readiness.ready) {
@@ -621,6 +622,7 @@ export async function persistV2QuotationPricing(
   }
 
   const { lines: readinessLines, inquiry } = await loadLineReadinessInputs(inquiryId, actor);
+  assertSalesRequestNotCancelledByCustomer(inquiry);
   const readiness = evaluateQuotationReadiness(readinessLines, 'PRICE', {
     ...vipQuotationReadinessOptions(inquiry, false),
     allowPartialQuotation: true,

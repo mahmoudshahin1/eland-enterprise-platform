@@ -208,8 +208,13 @@ export async function finishPortalCalculate(input: {
   });
   const before = parseInquiryVersionSnapshot(metadataOf(current?.commercialMetadata).calculatedSnapshot);
   const changes = diffInquiryVersions(before, after);
+  // The fingerprint is taken from the row as Calculate left it: Calculate itself fills blank metal prices and
+  // creates drum schedules, and a fingerprint from before would read as "changed since Calculate" at once.
+  const calculatedFingerprint = current
+    ? inquiryCalculationFingerprint({ ...current, lines: current.lines })
+    : input.fingerprint;
   const metadata = withPortalLifecycle(current?.commercialMetadata, nextLifecycle, {
-    calculatedLineFingerprint: input.fingerprint,
+    calculatedLineFingerprint: calculatedFingerprint,
     calculatedAt,
     calculatedSnapshot: after,
     ...(changes.length ? { versionChangeSummary: changes } : {}),
@@ -488,8 +493,11 @@ export async function copyInquiryToNewVersion(
       previousCurrent = current ? { id: current.id, versionNo: current.versionNo } : null;
       // Owner decision (16 Dec): once the customer pressed Approve & Send to Sales, the header is fixed.
       // A customer's new version after that changes the cable lines only.
+      // Both rules belong to the VIP journey (Approve & Send to Sales); Standard inquiries keep their own flow.
+      const vipJourney = canCalculateInquiry(locked);
       const headerLocked =
         options.mode === 'PORTAL' &&
+        vipJourney &&
         (isInquirySentOrSubmitted(locked) || metadataOf(locked.commercialMetadata).headerLocked === true);
       const metadata = withPortalLifecycle(locked.commercialMetadata, 'OPEN', {
         displayInquiryNumber: display,
@@ -532,7 +540,7 @@ export async function copyInquiryToNewVersion(
       });
       // The request Sales holds for the replaced version closes as "Cancelled by the customer", with the
       // customer's reason. Sales sees the new version only after the customer approves and sends it again.
-      if (options.mode === 'PORTAL' && current && current.salesReceivedAt) {
+      if (options.mode === 'PORTAL' && vipJourney && current && current.salesReceivedAt) {
         const currentMeta = metadataOf(current.commercialMetadata);
         await tx.commercialInquiry.update({
           where: { id: current.id },
@@ -633,6 +641,9 @@ export async function discardPortalRevision(inquiryId: string, actor: RequestAct
   if (lifecycle !== 'OPEN' && lifecycle !== 'NOT_SUBMITTED') {
     throwCode('An approved revision cannot be discarded.', 'INVALID_STATE');
   }
+  if (metadataOf(current.commercialMetadata).submittedToSales === true) {
+    throwCode('This version was approved and sent to Sales, so it can no longer be discarded. Cancel it instead.', 'INVALID_STATE');
+  }
   const prisma = requirePrisma();
   const discardedAt = new Date().toISOString();
   // A copy taken from an older version restores the version that was current before the copy.
@@ -656,6 +667,10 @@ export async function discardPortalRevision(inquiryId: string, actor: RequestAct
       data: { status: 'CANCELLED', isCurrent: false },
     });
     const restored = await tx.commercialInquiry.findUnique({ where: { id: restoreId } });
+    if (!restored || restored.status === 'CANCELLED') {
+      // A cancelled version never comes back as the current one.
+      throwCode('The version before this one was cancelled, so this version cannot be discarded. Cancel it instead.', 'INVALID_STATE');
+    }
     const restoredMeta = metadataOf(restored?.commercialMetadata);
     const cancelled = restoredMeta.salesRequestCancelledByCustomer;
     const cancelledRecord =

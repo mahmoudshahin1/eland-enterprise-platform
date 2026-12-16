@@ -585,7 +585,7 @@ export async function validateV2DrumPlan(
     (err as Error & { code: string }).code = 'NOT_FOUND';
     throw err;
   }
-  assertInquiryVersionWritable(inquiry);
+  assertInquiryVersionWritable(inquiry, actor);
   assertInquiryEditable(inquiry);
 
   const prisma = requirePrisma();
@@ -674,7 +674,7 @@ export async function confirmV2DrumPlan(
     (err as Error & { code: string }).code = 'NOT_FOUND';
     throw err;
   }
-  assertInquiryVersionWritable(inquiry);
+  assertInquiryVersionWritable(inquiry, actor);
   assertInquiryEditable(inquiry);
 
   const prisma = requirePrisma();

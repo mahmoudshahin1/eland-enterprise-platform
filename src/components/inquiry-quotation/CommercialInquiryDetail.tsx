@@ -1191,7 +1191,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     inquiry &&
       (inquiry.versionNo || 1) > 1 &&
       inquiry.supersedesInquiryId &&
-      (portalLifecycle === 'OPEN' || portalLifecycle === 'NOT_SUBMITTED')
+      (portalLifecycle === 'OPEN' || portalLifecycle === 'NOT_SUBMITTED') &&
+      // A version already approved and sent to Sales is no longer a draft to throw away.
+      (inquiry.commercialMetadata as Record<string, unknown> | null | undefined)?.submittedToSales !== true
   );
   const revisionMeta =
     inquiry?.commercialMetadata && typeof inquiry.commercialMetadata === 'object'

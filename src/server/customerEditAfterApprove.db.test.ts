@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { checkDatabase, disconnectPrisma, getPrisma } from './db';
-import { updateInquiry } from './commercialRepository';
+import { addInquiryLine, cancelInquiry, updateInquiry } from './commercialRepository';
+import { projectInquiryForActor } from './commercialProjection';
 import { createPortalRevision, discardPortalRevision } from './inquiryPortalLifecycleRepository';
 import { getSalesRequestDetail, listSalesWorkbench } from './salesWorkbenchService';
 import { approveV2Quotation } from './v2QuotationRepository';
@@ -157,5 +158,33 @@ describe('customer edit after Approve & Send to Sales', { skip: !hasDb && 'DATAB
     assert.equal(row.salesClosedAt, null);
     const list = await listSalesWorkbench(manager);
     assert.equal(list.requests.find((r) => r.id === v1.id)?.state, 'READY_FOR_SALES');
+  });
+  it('a sent version is closed to customer changes in place; Edit is the way to change it', async () => {
+    const v1 = await sentInquiry('INPLACE');
+    await assert.rejects(
+      () => addInquiryLine(v1.id, { cableDescription: 'Extra cable', requestedQuantity: 1 } as never, customer),
+      (err: unknown) => ['INVALID_STATE', 'INQUIRY_LOCKED', 'CONFLICT'].includes(String((err as { code?: string }).code))
+    );
+    await assert.rejects(() => updateInquiry(v1.id, { incoterms: 'CIF' }, customer), code('INVALID_STATE'));
+    const lines = await getPrisma()!.commercialInquiryLine.count({ where: { inquiryId: v1.id } });
+    assert.equal(lines, 1);
+  });
+
+  it('a new version that was sent cannot be discarded, an old version cannot be cancelled, and the customer sees the header lock', async () => {
+    const v1 = await sentInquiry('SENTV2');
+    const v2 = await createPortalRevision(v1.id, REASON, customer);
+    const projected = projectInquiryForActor(v2 as never, customer) as { commercialMetadata?: Record<string, unknown> };
+    assert.equal(projected.commercialMetadata?.headerLocked, true, 'the customer screen can read the header lock');
+
+    await assert.rejects(() => cancelInquiry(v1.id, customer, { reason: 'We no longer need the old version.' }), code('INVALID_STATE'));
+
+    const meta = v2.commercialMetadata as Record<string, unknown>;
+    await getPrisma()!.commercialInquiry.update({
+      where: { id: v2.id },
+      data: { commercialMetadata: { ...meta, submittedToSales: true } },
+    });
+    await assert.rejects(() => discardPortalRevision(v2.id, customer), code('INVALID_STATE'));
+    const still = await getPrisma()!.commercialInquiry.findUniqueOrThrow({ where: { id: v2.id } });
+    assert.equal(still.isCurrent, true);
   });
 });

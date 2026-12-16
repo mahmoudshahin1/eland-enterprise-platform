@@ -74,6 +74,8 @@ const CUSTOMER_VISIBLE_COMMERCIAL_METADATA_KEYS = new Set([
   'cancelReason',
   'canceledAt',
   'cancelNote',
+  'headerLocked',
+  'cancelRequest',
   'supersededByVersion',
   'supersededByInquiryId',
   'supersededAt',

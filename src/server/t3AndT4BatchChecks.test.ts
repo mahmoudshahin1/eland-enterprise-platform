@@ -102,11 +102,20 @@ describe('Phase 2 T3 and T4 checks', () => {
 
     assert.equal(canReviseEditableInquiry({ status: 'DRAFT', commercialMetadata: { portalLifecycle: 'OPEN' } }).ok, false);
     assert.equal(canReviseEditableInquiry({ status: 'SUBMITTED', isCurrent: true }).ok, true);
+    // Owner decision (16 Dec): Calculate does not lock; Approve & Send to Sales does.
     assert.equal(
       canReviseEditableInquiry({
         status: 'DRAFT',
         isCurrent: true,
         commercialMetadata: { portalLifecycle: 'NOT_SUBMITTED' },
+      }).ok,
+      false
+    );
+    assert.equal(
+      canReviseEditableInquiry({
+        status: 'DRAFT',
+        isCurrent: true,
+        commercialMetadata: { portalLifecycle: 'NOT_SUBMITTED', submittedToSales: true },
       }).ok,
       true
     );
@@ -143,12 +152,13 @@ describe('Phase 2 T3 and T4 checks', () => {
       },
     });
 
-    // 2) Cosmetic-only edit after submit -> stays V1, keeps status SUBMITTED
-    const cosmetic = await updateInquiry(
-      v1.id,
-      { notes: 'Updated remark only', contactPerson: 'Eng. Ali' },
-      actor
+    // 2) Notes-only edit after submit -> stays V1, keeps status SUBMITTED. The header (contact person included)
+    // is fixed for the customer once the inquiry went to Sales (owner decision, 16 Dec).
+    await assert.rejects(
+      updateInquiry(v1.id, { contactPerson: 'Eng. Ali' }, actor),
+      (err: any) => err.code === 'INVALID_STATE'
     );
+    const cosmetic = await updateInquiry(v1.id, { notes: 'Updated remark only' }, actor);
     assert.equal(cosmetic.id, v1.id);
     assert.equal(cosmetic.versionNo, 1);
     assert.equal(cosmetic.status, 'SUBMITTED');
@@ -183,7 +193,7 @@ describe('Phase 2 T3 and T4 checks', () => {
     assert.equal(v1After?.isCurrent, false);
   });
 
-  it('T3: line add/update/delete after calculation are refused; concurrent Copy to new version creates exactly one V2', async () => {
+  it('T3: line add/update/delete after Approve & Send to Sales are refused; concurrent Copy to new version creates exactly one V2', async () => {
     const prisma = getPrisma()!;
     const v1 = await createInquiry(
       {
@@ -197,13 +207,14 @@ describe('Phase 2 T3 and T4 checks', () => {
     createdInquiryIds.push(v1.id);
     const l1 = await addInquiryLine(v1.id, { cableDescription: 'Cable Line 1', requestedQuantity: 2 }, actor);
 
-    // Mark V1 as VIP-calculated (NOT_SUBMITTED)
+    // Mark V1 as VIP-calculated and sent to Sales (Calculate alone no longer locks: owner decision, 16 Dec).
     await prisma.commercialInquiry.update({
       where: { id: v1.id },
       data: {
         commercialMetadata: {
           ...(v1.commercialMetadata as Record<string, unknown>),
           portalLifecycle: 'NOT_SUBMITTED',
+          submittedToSales: true,
         },
       },
     });

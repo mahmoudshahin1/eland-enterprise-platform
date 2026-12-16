@@ -535,7 +535,7 @@ export async function addV2InquiryLine(
   actor: RequestActor
 ) {
   const inquiry = await loadV2InquiryScoped(inquiryId, actor);
-  assertInquiryVersionWritable(inquiry);
+  assertInquiryVersionWritable(inquiry, actor);
   if (inquiry.status !== 'DRAFT') {
     const err = new Error(`Inquiry ${inquiry.inquiryNumber} must be DRAFT to add lines.`);
     (err as Error & { code: string }).code = 'INVALID_STATE';
@@ -733,7 +733,7 @@ export async function persistV2ConfigurationSnapshot(
     (err as Error & { code: string }).code = 'NOT_FOUND';
     throw err;
   }
-  assertInquiryVersionWritable(inquiry);
+  assertInquiryVersionWritable(inquiry, actor);
   if (inquiry.status !== 'DRAFT') {
     const err = new Error('Submitted inquiries are immutable — create a new inquiry revision for configuration changes.');
     (err as Error & { code: string }).code = 'INVALID_STATE';
@@ -1064,7 +1064,7 @@ export async function transitionV2InquiryEngineeringStatus(
   const inquiry = await loadV2InquiryScoped(inquiryId, actor);
   // Item 8: earlier and cancelled versions never move. An approved version may only be closed.
   if (!(toStatus === 'CLOSED' && inquiry.isCurrent && inquiryVersionState(inquiry) === 'APPROVED')) {
-    assertInquiryVersionWritable(inquiry);
+    assertInquiryVersionWritable(inquiry, actor);
   }
   assertV2StatusTransition(inquiry.status, toStatus);
 

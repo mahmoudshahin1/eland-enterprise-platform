@@ -1,4 +1,5 @@
 import { inquiryWriteLockedReason, type InquiryVersionRow } from '../domain/inquiryVersioning';
+import { getInquiryProcessCode } from '../domain/inquiryProcessCommands';
 import { issue } from '../platform/errors/domainError';
 import type { RequestActor } from './auth';
 import { getPrisma } from './db';
@@ -8,8 +9,23 @@ import { assertCanAccessInquiryOwnership } from './rbac';
  * Item 8: one guard for every write on an inquiry version. Throws INVALID_STATE (HTTP 409) with the
  * locked line when the version is approved, an earlier version, or cancelled.
  */
-export function assertInquiryVersionWritable(row: InquiryVersionRow): void {
-  const reason = inquiryWriteLockedReason(row);
+/**
+ * Owner decision (16 Dec): a VIP version the customer approved and sent to Sales is fixed for the customer.
+ * Any change is made in a new version (Edit). Staff and Sales keep their own work on it (TDS, pricing, issue).
+ */
+export function customerSentVersionLockedReason(row: InquiryVersionRow, actor?: RequestActor | null): string | null {
+  if (!actor || actor.userType !== 'customer') return null;
+  const meta =
+    row.commercialMetadata && typeof row.commercialMetadata === 'object'
+      ? (row.commercialMetadata as Record<string, unknown>)
+      : {};
+  if (meta.submittedToSales !== true) return null;
+  if (getInquiryProcessCode({ commercialMetadata: row.commercialMetadata }) !== 'VIP_FAST_TRACK') return null;
+  return `V${row.versionNo || 1} was approved and sent to Sales. Press Edit to make a new version for any change.`;
+}
+
+export function assertInquiryVersionWritable(row: InquiryVersionRow, actor?: RequestActor | null): void {
+  const reason = inquiryWriteLockedReason(row) ?? customerSentVersionLockedReason(row, actor);
   if (!reason) return;
   const err = new Error(reason) as Error & { code: string };
   err.code = 'INVALID_STATE';
@@ -20,8 +36,8 @@ export function assertInquiryVersionWritable(row: InquiryVersionRow): void {
  * Same guard for routes whose error mapper only understands DomainError (container study routes).
  * CONFLICT maps to HTTP 409 there and in the V2 route mapper.
  */
-export function assertInquiryVersionWritableDomain(row: InquiryVersionRow): void {
-  const reason = inquiryWriteLockedReason(row);
+export function assertInquiryVersionWritableDomain(row: InquiryVersionRow, actor?: RequestActor | null): void {
+  const reason = inquiryWriteLockedReason(row) ?? customerSentVersionLockedReason(row, actor);
   if (!reason) return;
   throw issue('CONFLICT', reason, { versionLocked: true });
 }
@@ -60,6 +76,6 @@ export async function assertInquiryIdWritable(
     status: row.status,
     commercialMetadata: row.commercialMetadata as Record<string, unknown> | null,
   };
-  if (options.domainError) assertInquiryVersionWritableDomain(versionRow);
-  else assertInquiryVersionWritable(versionRow);
+  if (options.domainError) assertInquiryVersionWritableDomain(versionRow, actor);
+  else assertInquiryVersionWritable(versionRow, actor);
 }

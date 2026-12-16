@@ -226,7 +226,7 @@ type ShipmentGroupWriteInput = {
 
 export async function createShipmentGroup(inquiryId: string, input: ShipmentGroupWriteInput, actor: RequestActor) {
   const inquiry = await loadContainerStudyInquiryScoped(inquiryId, actor);
-  assertInquiryVersionWritableDomain(inquiry);
+  assertInquiryVersionWritableDomain(inquiry, actor);
   if (input.customerId && input.customerId !== inquiry.customerId && input.customerId !== inquiry.customerMasterId) {
     throw issue('VALIDATION_FAILED', 'customerId cannot override inquiry customer scope.');
   }
@@ -340,7 +340,7 @@ export async function updateShipmentGroup(groupId: string, input: ShipmentGroupW
     throw err;
   }
   const inquiry = await loadContainerStudyInquiryScoped(existing.inquiryId, actor);
-  assertInquiryVersionWritableDomain(inquiry);
+  assertInquiryVersionWritableDomain(inquiry, actor);
   const mode = parseDeliveryAllocationMode(input.deliveryAllocationMode ?? existing.deliveryAllocationMode);
   const savedDelivery = readSavedInquiryDeliveryCombination(inquiry);
   const delivery = resolveShipmentGroupDeliveryIdentity({
@@ -521,7 +521,7 @@ export async function supersedeShipmentGroup(groupId: string, input: ShipmentGro
   });
   if (!existing) throw issue('NOT_FOUND', `Shipment group ${groupId} not found.`);
   assertCanAccessInquiryOwnership(actor, existing.inquiry.customerId, existing.inquiry.customerMasterId);
-  assertInquiryVersionWritableDomain(existing.inquiry);
+  assertInquiryVersionWritableDomain(existing.inquiry, actor);
   if (existing.status === 'SUPERSEDED') {
     throw issue('CONFLICT', 'Shipment group is already SUPERSEDED.');
   }
@@ -584,7 +584,7 @@ export async function createContainerStudy(
   actor: RequestActor
 ) {
   const inquiry = await loadContainerStudyInquiryScoped(inquiryId, actor);
-  assertInquiryVersionWritableDomain(inquiry);
+  assertInquiryVersionWritableDomain(inquiry, actor);
   if (input.customerId && input.customerId !== inquiry.customerId && input.customerId !== inquiry.customerMasterId) {
     throw issue('VALIDATION_FAILED', 'customerId cannot override inquiry customer scope.');
   }

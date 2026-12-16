@@ -240,13 +240,13 @@ export async function listInquiryLineAttachments(inquiryLineId: string) {
 }
 
 /** Item 8: a technical-offer file cannot be added to or removed from an approved, earlier or cancelled version. */
-async function assertLineVersionWritable(inquiryLineId: string) {
+async function assertLineVersionWritable(inquiryLineId: string, actor?: RequestActor) {
   const prisma = requirePrisma();
   const line = await prisma.commercialInquiryLine.findUnique({
     where: { id: inquiryLineId },
     select: { inquiry: { select: { versionNo: true, isCurrent: true, status: true, commercialMetadata: true } } },
   });
-  if (line?.inquiry) assertInquiryVersionWritable(line.inquiry);
+  if (line?.inquiry) assertInquiryVersionWritable(line.inquiry, actor);
 }
 
 export async function upsertInquiryLineAttachment(
@@ -255,7 +255,7 @@ export async function upsertInquiryLineAttachment(
   actor: RequestActor
 ) {
   assertCanProcessTechnicalOffice(actor);
-  await assertLineVersionWritable(inquiryLineId);
+  await assertLineVersionWritable(inquiryLineId, actor);
   const prisma = requirePrisma();
   const kind = (input.kind || LINE_ATTACHMENT_KIND_TECHNICAL_OFFER).trim();
   const fileName = (input.fileName || '').trim();
@@ -318,7 +318,7 @@ export async function deleteInquiryLineAttachment(
   actor: RequestActor
 ) {
   assertCanProcessTechnicalOffice(actor);
-  await assertLineVersionWritable(inquiryLineId);
+  await assertLineVersionWritable(inquiryLineId, actor);
   const prisma = requirePrisma();
   const existing = await prisma.commercialInquiryLineAttachment.findFirst({
     where: { id: attachmentId, inquiryLineId },

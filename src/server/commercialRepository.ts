@@ -1095,6 +1095,33 @@ export async function updateInquiry(
     reason: 'Inquiry header edited after calculation/submission',
   });
 
+  // A VIP version sent to Sales keeps what was priced: an in-place save there may change notes or the PO
+  // reference, never the port, the container or other priced terms kept in the metadata.
+  if (allowInPlaceCosmeticOnly && getInquiryProcessCode(inquiry) === 'VIP_FAST_TRACK') {
+    // The customer's header is fixed whole; staff may still correct contact details and notes in place,
+    // but not the priced terms kept in the metadata.
+    const priced = lockedHeaderFieldChanged(
+      inquiry as unknown as Record<string, unknown>,
+      (actor.userType === 'customer'
+        ? input
+        : { commercialMetadata: input.commercialMetadata }) as unknown as Record<string, unknown>
+    );
+    const before = commercialMetadataRecord(inquiry.commercialMetadata);
+    const after = input.commercialMetadata !== undefined ? commercialMetadataRecord(input.commercialMetadata) : null;
+    const containerChanged =
+      after != null &&
+      (['preferredContainerType', 'preferredContainerCount'] as const).some(
+        (key) => key in after && String(after[key] ?? '') !== String(before[key] ?? '')
+      );
+    if (priced || containerChanged) {
+      const err = new Error(
+        `V${inquiry.versionNo || 1} was approved and sent to Sales. Press Edit to make a new version for any change.`
+      ) as Error & { code: string };
+      err.code = 'INVALID_STATE';
+      throw err;
+    }
+  }
+
   if (actor.userType === 'customer' && portalInquiryHeaderLocked(inquiry)) {
     const changed = lockedHeaderFieldChanged(
       inquiry as unknown as Record<string, unknown>,
@@ -1400,6 +1427,9 @@ export async function cancelInquiry(inquiryId: string, actor: RequestActor, inpu
   }
 
   const byCustomer = actor.userType === 'customer';
+  if (byCustomer && inquiry.isCurrent === false) {
+    throw cancelCodedError('Only the current version can be cancelled. Open the latest version to cancel it.', 'INVALID_STATE');
+  }
   const reason = normalizeCancelReason(input.reason) || null;
   if (byCustomer) {
     const problem = cancelReasonProblem(input.reason);
@@ -1547,7 +1577,7 @@ export async function updateInquiryLine(
     const scheduleChanged =
       !inquiryDrumScheduleRowsEquivalent(existingSchedule?.rows, nextSchedule?.rows) ||
       nextSchedule?.lifecycleStatus !== 'CONFIRMED';
-    if (scheduleChanged) assertInquiryVersionWritable(inquiry);
+    if (scheduleChanged) assertInquiryVersionWritable(inquiry, actor);
     if (scheduleChanged && !portalInquiryEditable(inquiry)) {
       const err = new Error(
         'Confirmed drum plan cannot be edited in place. Create a new version to supersede it.'
@@ -1737,7 +1767,7 @@ export async function confirmInquiryDrumSchedule(
   if (stored?.lifecycleStatus === 'CONFIRMED' && rowsUnchanged) {
     return { line, schedule: stored, inquiry };
   }
-  assertInquiryVersionWritable(inquiry);
+  assertInquiryVersionWritable(inquiry, actor);
   if (!portalInquiryEditable(inquiry)) {
     const err = new Error('Confirmed drum plan cannot be edited in place. Create a new version to supersede it.');
     (err as Error & { code: string }).code = 'INVALID_STATE';
@@ -2516,7 +2546,7 @@ export async function calculateInquiryLineCost(
       where: { inquiryId: inquiry.id, inquiryLineId: lineId, customCableState: 'COSTING_IN_PROGRESS' },
     })) > 0;
 
-  if (!options?.allowSubmitted && !inCostingQueue) assertInquiryVersionWritable(inquiry);
+  if (!options?.allowSubmitted && !inCostingQueue) assertInquiryVersionWritable(inquiry, actor);
   if (
     !options?.allowSubmitted &&
     !inCostingQueue &&
@@ -2650,7 +2680,7 @@ export async function calculateInquiryCost(
 
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
 
-  if (!options?.allowSubmitted) assertInquiryVersionWritable(inquiry);
+  if (!options?.allowSubmitted) assertInquiryVersionWritable(inquiry, actor);
   if (
     !options?.allowSubmitted &&
     inquiry.status !== 'DRAFT' &&
@@ -2901,7 +2931,7 @@ export async function addInquiryAttachment(
     throw err;
   }
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
-  assertInquiryVersionWritable(inquiry);
+  assertInquiryVersionWritable(inquiry, actor);
   const fileName = (input.fileName || '').trim();
   if (!fileName) {
     const err = new Error('fileName is required.');
@@ -2989,7 +3019,7 @@ export async function deleteInquiryAttachment(inquiryId: string, attachmentId: s
     throw err;
   }
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
-  assertInquiryVersionWritable(inquiry);
+  assertInquiryVersionWritable(inquiry, actor);
   if (inquiry.status !== 'DRAFT' && inquiry.status !== 'UNDER_REVIEW') {
     const err = new Error('Attachments can only be deleted while the inquiry is editable.');
     (err as Error & { code: string }).code = 'INVALID_STATE';
