@@ -104,6 +104,11 @@ export interface FlowListRow {
   whereNow: string;
   holderUserId: string | null;
   holderName: string | null;
+  /** Who holds it, or for a finished or returned one who worked on it last; null in the box. */
+  engineerName?: string | null;
+  /** When this version was made. */
+  trxDate?: string | null;
+  attachmentCount?: number;
   salesUserName: string | null;
   stageEnteredAt: string | null;
   lastComment: string | null;
@@ -118,6 +123,8 @@ export interface FlowPage {
   pageSize: number;
   total: number;
   rows: FlowListRow[];
+  /** "Late only" checked the most candidates it may; narrow the filters to be sure nothing is missed. */
+  lateScanLimited?: boolean;
 }
 
 export interface FlowEvent {
@@ -255,13 +262,34 @@ export interface TechnicalOfficeEngineer {
 export interface EngineerDashboard {
   inBox: number;
   urgentInBox: number;
+  /** Everything I hold: in progress, on hold and at Procurement. */
+  myWork: number;
   mineInProgress: number;
   mineOnHold: number;
   mineAtProcurement: number;
+  /** Everyone's quotations on hold at the Technical Office. */
+  onHold: number;
+  /** Every open quotation past the due working days. */
+  late: number;
+  mineLate: number;
   releasedToday: number;
   returnedToday: number;
   rejectedToday: number;
-  mineLate: number;
+}
+
+export interface ManagerEngineerColumn {
+  userId: string;
+  name: string;
+  teamName: string | null;
+  marketRegion: MarketRegion | null;
+  isManager: boolean;
+  open: number;
+  inProgress: number;
+  onHold: number;
+  atProcurement: number;
+  late: number;
+  finishedToday: number;
+  oldestDays: number | null;
 }
 
 export interface ManagerDashboard {
@@ -273,23 +301,29 @@ export interface ManagerDashboard {
   returnedToday: number;
   rejectedToday: number;
   completionPercent: number | null;
+  finishedOfReceivedToday: number;
   receivedByRegion: Record<MarketRegion, { new: number; updates: number }>;
   newToday: number;
   updatesToday: number;
-  status: { inBox: number; inProgress: number; onHold: number; atProcurement: number; urgentOpen: number; late: number };
-  engineers: Array<{
-    userId: string;
-    name: string;
-    teamName: string | null;
-    marketRegion: MarketRegion | null;
-    isManager: boolean;
+  openTotal: number;
+  status: {
+    inBox: number;
     inProgress: number;
     onHold: number;
     atProcurement: number;
+    returnedToSales: number;
+    releasedToday: number;
+    rejectedToday: number;
+    urgentOpen: number;
     late: number;
-    finishedToday: number;
-    quotations: Array<{ inquiryId: string; inquiryNumber: string; versionNo: number; priority: QuotationPriority; toStatus: FlowToStatus; tone: CounterTone; days: number }>;
-  }>;
+  };
+  teams: Array<{ marketRegion: MarketRegion | null; label: string; inBox: number; engineers: ManagerEngineerColumn[] }>;
+  engineers: ManagerEngineerColumn[];
+}
+
+export interface TechnicalOfficeFilterOptions {
+  salesAgents: Array<{ id: string; name: string }>;
+  engineers: Array<{ id: string; name: string; marketRegion: MarketRegion | null; teamName: string | null }>;
 }
 
 export interface CableSearchResult {
@@ -323,6 +357,14 @@ export interface FlowListQuery {
   priority?: QuotationPriority | '';
   status?: string;
   search?: string;
+  customer?: string;
+  refNo?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  salesUserId?: string;
+  engineerId?: string;
+  hasAttachments?: boolean;
+  lateOnly?: boolean;
 }
 
 export interface FlowActionInput {
@@ -340,7 +382,7 @@ const id = (v: string) => encodeURIComponent(v);
 function qs(query: FlowListQuery = {}): string {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(query)) {
-    if (v !== undefined && v !== null && v !== '') p.set(k, String(v));
+    if (v !== undefined && v !== null && v !== '' && v !== false) p.set(k, String(v));
   }
   const s = p.toString();
   return s ? `?${s}` : '';
@@ -372,6 +414,7 @@ export const quotationFlowApi = {
   searchCables: (token: string, search: string) => httpClient.get<CableSearchResult>(`${BASE}/cables?search=${id(search)}`, { token }),
 
   technicalOfficeList: (token: string, query: FlowListQuery) => httpClient.get<FlowPage>(`${BASE}/technical-office/quotations${qs(query)}`, { token }),
+  technicalOfficeFilterOptions: (token: string) => httpClient.get<TechnicalOfficeFilterOptions>(`${BASE}/technical-office/filter-options`, { token }),
   engineerDashboard: (token: string) => httpClient.get<EngineerDashboard>(`${BASE}/technical-office/dashboard`, { token }),
   managerDashboard: (token: string) => httpClient.get<ManagerDashboard>(`${BASE}/technical-office/manager-dashboard`, { token }),
   salesList: (token: string, query: FlowListQuery) => httpClient.get<FlowPage>(`${BASE}/sales/quotations${qs(query)}`, { token }),

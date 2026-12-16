@@ -13,6 +13,7 @@ import {
   listDepartmentQuotations,
   listSalesQuotationFlows,
   listTechnicalOfficeEngineers,
+  listTechnicalOfficeFilterOptions,
   listTechnicalOfficeQuotations,
   QuotationFlowError,
   runQuotationFlowAction,
@@ -100,6 +101,7 @@ quotationFlowRouter.get('/engineers', route((_req, actor) => listTechnicalOffice
 quotationFlowRouter.get('/cables', route((req, actor) => searchTechnicalCables(req.query.search, actor)));
 
 quotationFlowRouter.get('/technical-office/quotations', route((req, actor) => listTechnicalOfficeQuotations(req.query, actor)));
+quotationFlowRouter.get('/technical-office/filter-options', route((_req, actor) => listTechnicalOfficeFilterOptions(actor)));
 quotationFlowRouter.get('/technical-office/dashboard', route((_req, actor) => getTechnicalOfficeEngineerDashboard(actor)));
 quotationFlowRouter.get('/technical-office/manager-dashboard', route((_req, actor) => getTechnicalOfficeManagerDashboard(actor)));
 quotationFlowRouter.get('/sales/quotations', route((req, actor) => listSalesQuotationFlows(req.query, actor)));
