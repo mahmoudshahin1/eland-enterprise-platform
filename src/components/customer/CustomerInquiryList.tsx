@@ -1092,7 +1092,7 @@ function RowActions({
             <MoreHorizontal className="h-4 w-4" />
           </IconButton>
           {open && (
-            <div className="absolute end-0 top-9 z-20 min-w-[11rem] rounded-none border border-slate-200 bg-white py-1 shadow-lg">
+            <div data-row-click="ignore" className="absolute end-0 top-9 z-20 min-w-[11rem] rounded-none border border-slate-200 bg-white py-1 shadow-lg">
               {extra.includes('edit') && (
                 <button type="button" className="w-full text-start px-3 py-2 text-xs hover:bg-slate-50" onClick={() => onAction('edit')}>
                   Edit

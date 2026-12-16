@@ -123,7 +123,8 @@ export function applyLineToleranceToDrumRows<
   },
 >(rows: T[], tolerance: LineTolerance | null | undefined): T[] {
   if (!lineToleranceLocksDrumTolerance(tolerance)) return rows;
-  const plus = String(tolerance!.plusPercent ?? tolerance!.minusPercent ?? 0);
+  // A missing + side reads as 0, as formatLineTolerance shows it.
+  const plus = String(tolerance!.plusPercent ?? 0);
   const minus = String(tolerance!.minusPercent ?? tolerance!.plusPercent ?? 0);
   let changed = false;
   const next = rows.map((row) => {

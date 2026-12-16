@@ -1541,7 +1541,9 @@ export async function confirmInquiryDrumSchedule(
     data: {
       drumSchedule: confirmed as unknown as Prisma.InputJsonValue,
       // Persist schedule cable tolerance on the line for this plan; Cable Master is never written.
-      cableTolerancePercent,
+      // Phase 6: a line tolerance set in the Cables & Requirements table is the drum lines' fixed
+      // tolerance, so confirming a plan never overwrites it; it is only filled in when the line has none.
+      ...(line.cableTolerancePercent == null ? { cableTolerancePercent } : {}),
       ...(metrics.requestedQuantity != null ? { requestedQuantity: metrics.requestedQuantity } : {}),
       ...(metrics.requestedLengthMeters != null ? { requestedLengthMeters: metrics.requestedLengthMeters } : {}),
       ...(metrics.cuttingLengthMeters != null ? { cuttingLengthMeters: metrics.cuttingLengthMeters } : {}),

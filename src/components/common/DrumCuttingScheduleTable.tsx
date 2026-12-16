@@ -418,6 +418,8 @@ export function DrumCuttingScheduleTable({
                           aria-label={`Drum tolerance for row ${index + 1}`}
                           value={row.drumTolerancePercent}
                           disabled={disabled}
+                          readOnly={drumToleranceLocked}
+                          title={drumToleranceLocked ? LOCKED_DRUM_TOLERANCE_TITLE : undefined}
                           onChange={(e) => onUpdateRow(row.id, { drumTolerancePercent: e.target.value })}
                           className="w-full bg-white border border-slate-300 rounded-none pl-3 pr-7 py-2 text-sm font-mono font-bold text-amber-600 shadow-xs focus:ring-2 focus:ring-amber-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                           placeholder="0"

@@ -1050,3 +1050,96 @@ The two places that read the customer default only label the customer: `RfqIntak
 - Item 14: **APPROVED**.
 - Item 15: **APPROVED**. P5-1 is fixed.
 - No fixes are required. N-P5-8 to N-P5-10 are non-blocking.
+
+## Phase 6 review pass 1
+
+Date: 2026-12-16. Commit `d905251` ("Phase 6"), on `feature/inquiry-versioning`.
+
+**Checks run**
+- `npx tsx --test src/components/common/phase6DrumToleranceAndRowOpen.test.tsx`: 10 pass, 0 fail.
+- `bash /tmp/tscheck.sh`: total 40, with no per-file change against the base.
+- Mutation check, run in a scratch copy and not in the repo: the `onRowsChange` wrapper in `DrumSelectionWorkflowPanel.tsx:184` was replaced with a plain pass-through. "the panel sends drum lines it creates with the line tolerance" then fails, so that test does exercise the fix.
+- The full `npm test` was not run, because another run was in progress.
+
+### P6-1: Cable Type and Application columns removed. APPROVED
+
+- `CustomerInquiryList.tsx:705-725`: the header now has 8 cells (checkbox, Inquiry No., Created Date, Project, Quantity, Status, Last Updated, Actions). Each row has 8 cells.
+- The expanded row's `colSpan` is 8 (`:793`), so the layout stays consistent. No other `colSpan` in that table needed a change.
+- The card view never showed these columns. The open decisions are accurate:
+  - the Cable Type filter is kept (`:383-389`);
+  - the CSV export still includes both columns (`customerInquiryListPresentation.ts:375-376`);
+  - the staff register (`INQUIRY_LIST_COLUMNS`, `inquiryFieldManifest.ts:68-83`) never had either column.
+
+### P6-2: drum tolerance follows the line tolerance. FIX REQUIRED
+
+**What works**
+- Every schedule the panel emits goes through the wrapper at `DrumSelectionWorkflowPanel.tsx:184`. That covers:
+  - add line (`:1096`);
+  - automatic plan (`:764`, `:841`, via `onRowsChangeRef`);
+  - equal drums and distribute rest (`:885`, `:898`, `:1024`);
+  - row edit and remove (`:1289`, `:1296`);
+  - the manual drum auto-pick (`:619`).
+- Saved rows are rewritten on open by the effect at `:246-251`. That effect is skipped when `readOnly` is true, and the modal passes `readOnly` for non-editable and superseded versions (`CommercialInquiryDetail.tsx:4223`).
+- The two inputs are `readOnly` and show a tooltip (`DrumCuttingScheduleTable.tsx:447-448`, `:477-478`).
+- A line with no tolerance returns its rows unchanged and stays editable.
+- **No render loop.** `applyLineToleranceToDrumRows` returns the same array when nothing changes. The parent (`InquiryDrumPlanWorkflow.tsx:180-184`) stores what it is given, and `toleranceKey` absorbs the new `tolerance` object the parent creates on each render. The server round trip also converges: confirm stores `drumTolerancePercent = max(+,−)`, and `scheduleToRows` maps it back to `+`, which is the value the helper writes.
+
+**FIX REQUIRED: the modal's own confirm overwrites the line tolerance it is meant to follow.**
+- The panel confirms with `cableTolerancePercent: cableTol`, and `cableTol` is a hard-coded 0 (`DrumSelectionWorkflowPanel.tsx:370`, `:445`).
+- `confirmInquiryDrumSchedule` takes any finite value it receives (`src/server/commercialRepository.ts:1486-1489`). It then writes that value onto the line itself (`:1543-1544`, "Persist schedule cable tolerance on the line").
+- So every confirm from this modal with changed rows sets the line's `+` tolerance to 0. The `−` value in `configurationPayload.cableToleranceNegativePercent` is kept.
+- Phase 6 makes this happen when the modal is simply opened:
+  1. A line has line tolerance ±2% and a confirmed plan saved at 0%.
+  2. The effect at `:246` rewrites the rows to 2/2, so `rowsNeedPersist` is true.
+  3. Auto-confirm fires once `technicalPlanValid` is true.
+  4. The server writes `cableTolerancePercent = 0` on the line.
+  5. After the reload, the line shows "+0% / −2%" in the Cables & Requirements table, and the drum lines are rewritten to +0/−2.
+- The user's line tolerance is lost and the drum lines do not carry the value they set. This breaks "carries into every drum line … and stays fixed once set there". The bug existed before Phase 6 for confirms after a manual edit, but Phase 6 now triggers it just by opening the modal.
+- **Fix, either of:**
+  - the panel sends the line's `tolerance.plusPercent` when it is set and omits the field otherwise;
+  - or `confirmInquiryDrumSchedule` stops writing `cableTolerancePercent` onto the line when the line already has one.
+- Add a test that confirming from the modal leaves the line tolerance (`+` and `−`) unchanged.
+
+### P6-3: rows open on click. APPROVED
+
+All rows use `shouldOpenOnRowClick`:
+- customer inquiry table (`CustomerInquiryList.tsx:732-743`);
+- customer quotation table (`:906-918`);
+- staff register (`CommercialInquiryList.tsx:531-540`);
+- earlier-version rows (`InquiryVersionRows.tsx:99-106`);
+- V2 inquiry list (`V2CustomerInquiryViews.tsx:294-305`);
+- V2 quotation list (`V2CustomerQuotationsPage.tsx:99-110`).
+
+Focusable rows open on Enter only when the row itself has focus. `Tr` passes the props through (`ui/Table.tsx:26`).
+
+Regressions checked:
+- The version expander is a `<button>` that also calls `stopPropagation`, so it still only toggles.
+- A V2 row's `<Link>` is an `a`, so the row ignores the click and the link navigates once.
+- Checkboxes, buttons and the row menu items are controls.
+- The earlier-version table sits in a separate `<tr>` with no handler, so a click on a version row does not also open the parent inquiry.
+
+### P6-4: one row per inquiry. APPROVED
+
+- The change was made in Phase 2 (`ec9a76a` removed `includeVersions: true` from the customer fetch). The server defaults to `isCurrent = true` (`commercialRoutes.ts:139-140`).
+- Both version-creating paths clear `isCurrent` on the old row (`inquiryPortalLifecycleRepository.ts:474`, `:858`).
+- Phase 6 adds only a regression guard and the open-decision note. The note's explanation of the screenshot (an earlier build) fits the code, but it is an inference and was not checked on the deployed build.
+
+### Non-blocking notes
+
+- **N-P6-1.** `applyLineToleranceToDrumRows` (`drumScheduleSummary.ts:126`) uses `plus = plusPercent ?? minusPercent`. `formatLineTolerance` and `summarizeDrumSchedule` treat a missing `+` as 0. A line with only `−` stored (which the editor never produces, but old data can) would show "+0% / −2%" while its drum lines get +2. Using `plusPercent ?? 0` would match the display.
+- **N-P6-2.** Opening the modal on an editable inquiry now reconfirms a confirmed plan whose drum tolerances differ from the line's. That marks the line's costing `STALE` (see `drumScheduleReconfirm.test.ts:112`). The open decision says the line "is then saved with it" but does not mention the costing effect. Add that so the product owner knows.
+- **N-P6-3.** `autoConfirmAttemptKey` (`DrumSelectionWorkflowPanel.tsx:468`) does not include the drum tolerances. A change to the tolerance alone therefore does not start a new auto-confirm attempt for a drum code, length and count that were already attempted. In practice the open-time rewrite lands before `technicalPlanValid` turns true, so this is latent.
+- **N-P6-4.** The on-open effect is not tested: `renderToStaticMarkup` does not run effects, and the tests cover only the wrapper. The row-click tests are source regexes. They show that the guard is wired in but do not click anything. `rowClick.ts` behaviour is covered by its earlier tests.
+- **N-P6-5.** The row action dropdown panel (`CustomerInquiryList.tsx:1095`) has no `role="menu"` and no `data-row-click="ignore"`. A click on its padding, between the items, bubbles to the row and opens the inquiry. Add `role="menu"` to that `div`.
+- **N-P6-6.** The symmetric drum tolerance input (`DrumCuttingScheduleTable.tsx:419`) ignores `drumToleranceLocked`. No caller uses that combination today, because the panel always passes `asymmetricDrumTolerance`.
+- **N-P6-7.** The earlier-version rows are not focusable. Keyboard users still have their Open button. The open decision "Enter opens a focused row" is accurate, since these rows never take focus.
+- **N-P6-8.** The quotation cards in the customer card view do not open on click, unlike the inquiry cards. The spec names rows only.
+- **N-P6-9.** Focusable `<tr>` elements have no role or accessible name. A screen reader announces a focusable row without saying that it opens anything.
+
+### Verdict
+
+- P6-1: **APPROVED**.
+- P6-2: **FIX REQUIRED**. The confirm overwrites the line tolerance with 0 (`DrumSelectionWorkflowPanel.tsx:370`/`:445` → `commercialRepository.ts:1486-1489`, `:1543-1544`), and Phase 6 triggers this when the modal is opened.
+- P6-3: **APPROVED**.
+- P6-4: **APPROVED**.
+- N-P6-1 to N-P6-9 are non-blocking.

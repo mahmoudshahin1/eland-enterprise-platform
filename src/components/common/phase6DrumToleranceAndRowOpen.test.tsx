@@ -48,6 +48,10 @@ describe('Phase 6: the line tolerance is every drum line tolerance', () => {
     const sym = applyLineToleranceToDrumRows([row('c')], resolveLineTolerance({ cableTolerancePercent: 4 }));
     assert.equal(sym[0].drumTolerancePositivePercent, '4');
     assert.equal(sym[0].drumToleranceNegativePercent, '4');
+    // Only − stored: + reads as 0, matching what the modal shows (+0% / −1.5%).
+    const minusOnly = applyLineToleranceToDrumRows([row('d')], { plusPercent: null, minusPercent: 1.5 });
+    assert.equal(minusOnly[0].drumTolerancePositivePercent, '0');
+    assert.equal(minusOnly[0].drumToleranceNegativePercent, '1.5');
   });
 
   it('leaves rows untouched when nothing changes or no line tolerance is set', () => {
