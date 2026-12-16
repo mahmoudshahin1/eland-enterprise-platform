@@ -201,6 +201,7 @@ import { StatusBadge } from '../ui/Badge';
 import { WoodenDrumIcon } from '../common/WoodenDrumIcon';
 import { OrderJourneyBar } from '../ui/OrderJourneyBar';
 import { isInquiryOrdered } from '../../domain/inquiryOrderState';
+import { CANCEL_REASON_MIN_LENGTH, cancelReasonProblem, customerCancelRequestNotice, isCancelRequestPending } from '../../domain/inquiryCancelRequest';
 import {
   CustomerInquiryDetailHero,
   CustomerInquiryFooterKpis,
@@ -626,6 +627,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   const [scheduleLineId, setScheduleLineId] = useState<string | null>(null);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const [confirmDeleteLinesOpen, setConfirmDeleteLinesOpen] = useState(false);
   const [deletingLines, setDeletingLines] = useState(false);
@@ -1188,7 +1190,12 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     inquiry?.commercialMetadata && typeof inquiry.commercialMetadata === 'object'
       ? (inquiry.commercialMetadata as Record<string, unknown>)
       : {};
-  const canCancel = inquiry && inquiry.status !== 'CANCELLED' && inquiry.status !== 'CLOSED';
+  // A cancel request already waiting for Sales cannot be sent twice.
+  const cancelRequestPending = Boolean(inquiry && isCancelRequestPending(inquiry.commercialMetadata));
+  const canCancel = inquiry && inquiry.status !== 'CANCELLED' && inquiry.status !== 'CLOSED' && !cancelRequestPending;
+  // Once the sales order exists a cancel is only a request that Sales confirms or declines.
+  const cancelNeedsSales = Boolean(inquiry && isInquiryOrdered(inquiry.commercialMetadata));
+  const cancelRequestNotice = inquiry && inquiry.status !== 'CANCELLED' ? customerCancelRequestNotice(inquiry.commercialMetadata) : null;
   const headerIsDirty = useMemo(() => {
     if (!inquiry || !headerForm) return false;
     return JSON.stringify(headerForm) !== JSON.stringify(buildHeaderFormFromInquiry(inquiry));
@@ -1397,14 +1404,15 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     }
   };
 
-  const handleCancel = async () => {
+  const handleCancel = async (reason: string) => {
     if (!jwtToken || !inquiry) return;
     try {
-      const updated = await cancelCommercialInquiry(jwtToken, inquiry.id);
-      setInquiry(updated);
+      const result = await cancelCommercialInquiry(jwtToken, inquiry.id, reason);
+      setInquiry(result.inquiry);
       setIsEditing(false);
-      notify('Inquiry cancelled.');
-      notifyInquiryChanged(updated);
+      setCancelReason('');
+      notify(result.cancelRequested ? 'Cancel requested. Sales will confirm or decline it.' : 'Inquiry cancelled.');
+      notifyInquiryChanged(result.inquiry);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Cancel failed');
     }
@@ -2229,24 +2237,74 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           onConfirm={() => void deleteSelectedLines()}
         />
       )}
-      {(confirmCancelOpen || confirmDiscardOpen) && (
+      {confirmCancelOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/40 p-4">
+          <div
+            className="w-full max-w-md rounded-none border border-slate-200 bg-white p-5"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="inquiry-cancel-title"
+            data-testid="inquiry-cancel-dialog"
+          >
+            <h2 id="inquiry-cancel-title" className="text-sm font-bold text-slate-900">
+              {cancelNeedsSales ? 'Ask Sales to cancel this inquiry?' : 'Cancel this inquiry?'}
+            </h2>
+            <p className="mt-2 text-xs text-slate-600">
+              {cancelNeedsSales
+                ? 'The sales order for this inquiry already exists, so it is not cancelled yet. Sales receives your request with your reason and confirms or declines it. You will see their answer on this inquiry.'
+                : 'The inquiry will be marked Canceled at once and cannot be reopened. If it was already sent to Sales, the Sales request is closed and Sales sees your reason.'}
+            </p>
+            <label htmlFor="inquiry-cancel-reason" className="mt-3 block text-xs font-semibold text-slate-800">
+              Reason for cancelling (required)
+            </label>
+            <textarea
+              id="inquiry-cancel-reason"
+              data-testid="inquiry-cancel-reason"
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              rows={3}
+              maxLength={1000}
+              className="mt-1 w-full rounded-none border border-slate-300 px-2 py-1.5 text-xs text-slate-900"
+              placeholder="For example: the project was postponed by the end client."
+            />
+            <p className="mt-1 text-[11px] text-slate-500">At least {CANCEL_REASON_MIN_LENGTH} characters.</p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmCancelOpen(false)}
+                className="px-3 py-2 rounded-none text-xs font-bold border border-slate-200 text-slate-700 hover:bg-slate-50"
+              >
+                Keep inquiry
+              </button>
+              <button
+                type="button"
+                data-testid="inquiry-cancel-confirm"
+                disabled={cancelReasonProblem(cancelReason) !== null}
+                onClick={() => {
+                  setConfirmCancelOpen(false);
+                  void handleCancel(cancelReason);
+                }}
+                className="px-3 py-2 rounded-none text-xs font-bold text-white bg-red-600 hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {cancelNeedsSales ? 'Send cancel request' : 'Cancel inquiry'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {confirmDiscardOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/40 p-4">
           <div className="w-full max-w-md rounded-none border border-slate-200 bg-white p-5" role="dialog" aria-modal="true">
             <h2 className="text-sm font-bold text-slate-900">
-              {confirmCancelOpen ? 'Cancel this inquiry?' : 'Discard unsaved changes?'}
+              Discard unsaved changes?
             </h2>
             <p className="mt-2 text-xs text-slate-600">
-              {confirmCancelOpen
-                ? 'The inquiry will be marked Canceled. Linked sales orders will be marked Canceled as well.'
-                : 'The header will return to the last saved values.'}
+              The header will return to the last saved values.
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  setConfirmCancelOpen(false);
-                  setConfirmDiscardOpen(false);
-                }}
+                onClick={() => setConfirmDiscardOpen(false)}
                 className="px-3 py-2 rounded-none text-xs font-bold border border-slate-200 text-slate-700 hover:bg-slate-50"
               >
                 Keep editing
@@ -2254,17 +2312,12 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               <button
                 type="button"
                 onClick={() => {
-                  if (confirmCancelOpen) {
-                    setConfirmCancelOpen(false);
-                    void handleCancel();
-                    return;
-                  }
                   setConfirmDiscardOpen(false);
                   handleDiscardHeader();
                 }}
-                className={`px-3 py-2 rounded-none text-xs font-bold text-white ${confirmCancelOpen ? 'bg-red-600 hover:bg-red-700' : 'bg-brand-900 hover:bg-brand-900'}`}
+                className="px-3 py-2 rounded-none text-xs font-bold text-white bg-brand-900 hover:bg-brand-900"
               >
-                {confirmCancelOpen ? 'Cancel inquiry' : 'Discard changes'}
+                Discard changes
               </button>
             </div>
           </div>
@@ -2287,6 +2340,18 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             : canCreateRevision
               ? 'Approved. Press Edit to change the cables or drums: that makes a new version, until the sales order is created.'
               : 'This inquiry is approved and locked.'}
+        </div>
+      )}
+      {isCustomer && cancelRequestNotice && (
+        <div
+          role="status"
+          data-testid="inquiry-cancel-request-notice"
+          className={`rounded-none border px-4 py-3 text-sm ${
+            cancelRequestNotice.tone === 'pending' ? 'border-amber-300 bg-amber-50 text-amber-950' : 'border-slate-300 bg-slate-50 text-slate-800'
+          }`}
+        >
+          <p className="font-bold">{cancelRequestNotice.title}</p>
+          <p className="mt-0.5">{cancelRequestNotice.body}</p>
         </div>
       )}
       {isCustomer && isDraftRevision && (

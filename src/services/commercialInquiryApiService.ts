@@ -373,13 +373,21 @@ export async function submitCommercialInquiry(token: string, inquiryId: string):
   return data.inquiry;
 }
 
-export async function cancelCommercialInquiry(token: string, inquiryId: string): Promise<CommercialInquiryDto> {
-  const data = await httpClient.post<{ inquiry: CommercialInquiryDto }>(
+/**
+ * Cancel an inquiry with the customer's reason. Before a sales order exists it is cancelled at once; after that
+ * the answer is a cancel request waiting for Sales (`cancelRequested`), and the inquiry is not cancelled yet.
+ */
+export async function cancelCommercialInquiry(
+  token: string,
+  inquiryId: string,
+  reason: string
+): Promise<{ inquiry: CommercialInquiryDto; cancelRequested: boolean; message: string }> {
+  const data = await httpClient.post<{ inquiry: CommercialInquiryDto; cancelRequested?: boolean; message?: string }>(
     `/api/inquiries/${encodeURIComponent(inquiryId)}/cancel`,
-    undefined,
+    { reason },
     { token }
   );
-  return data.inquiry;
+  return { inquiry: data.inquiry, cancelRequested: Boolean(data.cancelRequested), message: data.message || '' };
 }
 
 export async function copyCommercialInquiry(token: string, inquiryId: string): Promise<CommercialInquiryDto> {

@@ -154,6 +154,14 @@ export const SalesWorkbench: React.FC<{
                         {SALES_WORKBENCH_STATE_LABEL[r.state]}
                       </span>
                     )}
+                    {r.cancelRequestPending ? (
+                      <span
+                        className="mt-1 block w-fit border border-amber-400 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900"
+                        data-testid="sales-row-cancel-requested"
+                      >
+                        Cancel requested
+                      </span>
+                    ) : null}
                   </td>
                   <td className="px-2 py-2 text-right tabular-nums text-slate-500">{ageOf(r.receivedAt)}</td>
                   <td className="px-2 py-2">{actionsFor(r)}</td>

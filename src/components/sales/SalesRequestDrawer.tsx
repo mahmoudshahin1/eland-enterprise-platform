@@ -20,6 +20,7 @@ import { ProcessBadge } from '../technical-office/ProcessBadge';
 import { RequestMessageTabs } from '../technical-office/RequestMessageTabs';
 import { RequestCommentsPanel } from '../technical-office/RequestCommentsPanel';
 import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY } from '../custom-cable/customCableButtonStyles';
+import { SalesCancelRequestBanner } from './SalesCancelRequestBanner';
 import { BomSummary, CostingSection, InquiryFacts, LinesTable, OfferReadiness, TimelineView, offerReadiness } from './SalesDrawerSections';
 
 type ReasonAction = Extract<SalesAction, 'mark_lost' | 'return_to_costing' | 'return_to_technical_office'>;
@@ -352,6 +353,16 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
       sections={detail ? ['Offer readiness', 'Inquiry', 'Cable lines', 'Costing', 'Bill of materials (internal)', 'End-to-end timeline', 'Messages'] : undefined}
       main={
         <>
+          {detail && detail.customerCancel?.request && detail.customerCancel.request.status !== 'CONFIRMED' && (
+            <SalesCancelRequestBanner
+              detail={detail}
+              token={token}
+              onDecided={(next) => {
+                setDetail(next);
+                onChanged();
+              }}
+            />
+          )}
           {detail && cancelledByCustomer && (
             <div
               role="status"
@@ -362,8 +373,9 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
               <div>
                 <p className="font-bold">Cancelled by the customer</p>
                 <p className="mt-0.5">
-                  The customer changed this inquiry and made a new version, so this request is closed. You will get the new
-                  version when the customer approves and sends it.
+                  {detail.customerCancel?.inquiryCancelled
+                    ? 'The customer cancelled this inquiry, so this request is closed.'
+                    : 'The customer changed this inquiry and made a new version, so this request is closed. You will get the new version when the customer approves and sends it.'}
                 </p>
                 {detail.inquiry.outcomeReason ? (
                   <p className="mt-1">
