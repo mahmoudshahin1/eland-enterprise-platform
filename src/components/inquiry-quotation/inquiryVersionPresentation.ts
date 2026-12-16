@@ -10,6 +10,7 @@ import {
   type InquiryVersionRow,
   type InquiryVersionState,
 } from '../../domain/inquiryVersioning';
+import { isSentOnTechnicalOfficePath } from '../../domain/quotationFlow';
 import { canCalculateInquiry } from '../../domain/inquiryProcessCommands';
 
 /**
@@ -47,6 +48,7 @@ export function buildInquiryVersionView<
     family: withSelf,
     mode: isCustomer ? 'PORTAL' : 'STAFF',
     vip: canCalculateInquiry(inquiry as Parameters<typeof canCalculateInquiry>[0]),
+    sentOnPath: isSentOnTechnicalOfficePath,
   });
   const current = currentInquiryVersion(withSelf);
   const blocked = inquiryEditBlockedReason(inquiry);
@@ -56,7 +58,8 @@ export function buildInquiryVersionView<
     canEditInPlace: canEditInquiryVersionInPlace(inquiry),
     lockedLine: state === 'APPROVED' ? INQUIRY_LOCKED_LINE : blocked,
     // Offered on every version that is not the working Draft and not cancelled.
-    canCopyToNewVersion: state !== 'DRAFT' && state !== 'CANCELED',
+    // A version already sent to the Technical Office stays Draft but is locked for Sales: copy it instead.
+    canCopyToNewVersion: state !== 'CANCELED' && (state !== 'DRAFT' || (!isCustomer && isSentOnTechnicalOfficePath(inquiry))),
     copyBlockedReason: 'reason' in decision ? decision.reason : null,
     copyNeedsReason: isCustomer,
     // An earlier version reads as history even when it was cancelled before it was replaced.

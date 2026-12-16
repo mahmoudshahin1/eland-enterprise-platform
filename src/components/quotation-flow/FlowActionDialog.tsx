@@ -35,6 +35,8 @@ export interface FlowActionDialogProps {
   /** Current region and priority, used as the starting values when Sales sends. */
   marketRegion?: MarketRegion | null;
   priority?: QuotationPriority;
+  /** True once the version was sent before: a resend keeps the region and priority it was sent with. */
+  routingFixed?: boolean;
   onClose: () => void;
   onDone: (action: FlowAction) => void;
 }
@@ -43,7 +45,7 @@ export interface FlowActionDialogProps {
  * One dialog for every step of the path that needs more than a click: a comment, a person,
  * Procurement's answer, or the region and priority when Sales sends.
  */
-export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inquiryId, action, marketRegion, priority, onClose, onDone }) => {
+export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inquiryId, action, marketRegion, priority, routingFixed, onClose, onDone }) => {
   const [comment, setComment] = useState('');
   const [targetUserId, setTargetUserId] = useState('');
   const [answer, setAnswer] = useState<'AVAILABLE' | 'NOT_AVAILABLE' | ''>('');
@@ -115,7 +117,13 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
       }
     >
       {HINT[action] && <p className="text-[13px] text-slate-600">{HINT[action]}</p>}
-      {isSend && (
+      {isSend && routingFixed && (
+        <p className="text-[13px] text-[#002f60]" data-testid="flow-routing-fixed">
+          It goes back with the region and priority it was first sent with:{' '}
+          <b>{MARKET_REGIONS.find((r) => r.value === region)?.label ?? 'No region'}</b>, <b>{prio === 'URGENT' ? 'Urgent' : 'Normal'}</b>. To change them, copy it to a new version.
+        </p>
+      )}
+      {isSend && !routingFixed && (
         <div className="grid grid-cols-2 gap-3">
           <label className="text-[13px]">
             <span className="mb-1 block font-semibold">Region</span>

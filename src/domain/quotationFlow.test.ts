@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { decideCopyToNewVersion } from './inquiryVersioning';
+import { keepServerOwnedPortalMetadata } from './inquiryPortalLifecycle';
 import {
   availableFlowActions,
   compareBoxRows,
@@ -11,6 +13,8 @@ import {
   isCairoWorkingDay,
   planFlowTransition,
   readFlowLockMeta,
+  flowPricingBlockedReason,
+  isSentOnTechnicalOfficePath,
   workingDaysBetween,
   type FlowState,
 } from './quotationFlow';
@@ -200,5 +204,45 @@ describe('box and region helpers', () => {
     assert.equal(containerStudyShownByDefault('LOCAL'), false);
     assert.equal(containerStudyShownByDefault('EXPORT_AFRICA'), true);
     assert.equal(containerStudyShownByDefault(null), false);
+  });
+
+  it('a copy to a new version by Sales stops the round like a return', () => {
+    const at = (iso: string) => new Date(iso);
+    const events = [
+      { action: 'send_to_technical_office', toStage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', createdAt: '2026-12-13T06:00:00Z' },
+      { action: 'new_version', toStage: 'SALES', toStatus: 'NOT_SENT', createdAt: '2026-12-14T06:00:00Z' },
+    ];
+    const c = computeFlowCounters({ createdAt: '2026-12-13T06:00:00Z', events, now: at('2026-12-16T06:00:00Z') });
+    // The round stopped at 1 day when Sales copied it, and does not grow while the new version is with Sales.
+    assert.equal(c.technicalOfficeWorkingDays, 1);
+    assert.equal(c.departmentWorkingDays.TECHNICAL_OFFICE, 1);
+    assert.equal(c.departmentWorkingDays.SALES, 2);
+  });
+
+  it('pricing waits for the release; versions never on the path are not affected', () => {
+    assert.equal(flowPricingBlockedReason(null), null);
+    const lock = { inquiryId: 'i1', stage: 'TECHNICAL_OFFICE' as const, toStatus: 'IN_PROGRESS' as const, holderUserId: 'u1', sentOnce: true };
+    assert.match(flowPricingBlockedReason(lock) ?? '', /cannot be priced/);
+    assert.equal(flowPricingBlockedReason({ ...lock, stage: 'COSTING', toStatus: 'RELEASED' }), null);
+  });
+
+  it('the client cannot write or clear the path lock in the inquiry metadata', () => {
+    const lock = { inquiryId: 'i1', stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', holderUserId: null, sentOnce: true };
+    const kept = keepServerOwnedPortalMetadata({ quotationFlowLock: lock }, { quotationFlowLock: null, notes: 'x' });
+    assert.deepEqual(kept.quotationFlowLock, lock);
+    const added = keepServerOwnedPortalMetadata({}, { quotationFlowLock: lock });
+    assert.equal('quotationFlowLock' in added, false);
+  });
+
+  it('a sent version is copied to a new version even though its status is still Draft', () => {
+    const sent = { id: 'v1', versionNo: 1, isCurrent: true, status: 'DRAFT', commercialMetadata: { quotationFlowLock: { inquiryId: 'v1', stage: 'SALES', toStatus: 'RETURNED_TO_SALES', holderUserId: null, sentOnce: true } } };
+    assert.equal(isSentOnTechnicalOfficePath(sent), true);
+    const plain = decideCopyToNewVersion({ source: sent, family: [sent], mode: 'STAFF' });
+    assert.equal(plain.ok, false, 'without the path rule a Draft is edited in place');
+    const onPath = decideCopyToNewVersion({ source: sent, family: [sent], mode: 'STAFF', sentOnPath: isSentOnTechnicalOfficePath });
+    assert.deepEqual(onPath, { ok: true, nextVersionNo: 2 });
+    // A Draft never sent is still edited in place.
+    const draft = { id: 'v1', versionNo: 1, isCurrent: true, status: 'DRAFT', commercialMetadata: {} };
+    assert.equal(decideCopyToNewVersion({ source: draft, family: [draft], mode: 'STAFF', sentOnPath: isSentOnTechnicalOfficePath }).ok, false);
   });
 });

@@ -392,6 +392,7 @@ src/server/inquiryCancelRequest.db.test.ts
 src/server/customerEditAfterApprove.db.test.ts
 src/domain/quotationFlow.test.ts
 src/server/quotationFlow.db.test.ts
+src/server/quotationFlowRules.db.test.ts
 src/server/quotationFlowAccounts.db.test.ts
 src/components/quotation-flow/SalesTechnicalPathWorkspace.test.tsx
 src/components/quotation-flow/TechQuoteHelpers.test.tsx

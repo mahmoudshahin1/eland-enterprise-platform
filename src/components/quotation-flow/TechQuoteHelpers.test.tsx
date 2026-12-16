@@ -87,6 +87,8 @@ const detail = (over: Partial<QuotationFlowDetail> = {}): QuotationFlowDetail =>
   counters,
   availableActions: [],
   containerStudyShownByDefault: false,
+  sentToTechnicalOfficeAt: null,
+  onTechnicalOfficePath: true,
   versions: [],
   events: [],
   ...over,

@@ -13,7 +13,8 @@ import { sendWhatsAppMessage } from './integrations/whatsAppNotifier';
 import { REGION_LABEL, type FlowAction } from '../domain/quotationFlow';
 
 export interface QuotationFlowNotice {
-  action: FlowAction;
+  /** A path step, or new_version: Sales copied a version that was on the path to a new version. */
+  action: FlowAction | 'new_version';
   inquiryId: string;
   inquiryNumber: string;
   versionNo: number;
@@ -146,6 +147,18 @@ export function planQuotationFlowNotice(n: QuotationFlowNotice): Recipients[] {
       return [{ users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `Costing finished ${label}`, message: withComment(`Costing finished ${label}. It is back with you.`), email: true }];
     case 'return_to_box':
       return [{ users: [], roles: ['TECHNICAL_OFFICE_MANAGER'], link: technicalOfficeQuotationLink(n.inquiryId), title: `${label} is back in the box`, message: withComment(`${n.actorName} put ${label} back in the box.`), email: false }];
+    case 'new_version':
+      // The version the Technical Office had leaves its lists; tell whoever held it (or the manager).
+      return [
+        {
+          users: n.previousHolderUserId ? [n.previousHolderUserId] : [],
+          roles: n.previousHolderUserId ? [] : ['TECHNICAL_OFFICE_MANAGER'],
+          link: technicalOfficeQuotationLink(n.inquiryId),
+          title: `Sales made a new version: ${label}`,
+          message: withComment(`${n.actorName} copied ${n.inquiryNumber} to a new version (V${n.versionNo}). The earlier version left the Technical Office lists. It comes back when Sales sends the new version.`),
+          email: true,
+        },
+      ];
     case 'take':
     case 'resume':
       return [];

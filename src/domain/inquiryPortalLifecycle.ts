@@ -100,6 +100,8 @@ export const SERVER_OWNED_PORTAL_METADATA_KEYS = [
   'salesRequestCancelledByCustomer',
   'cancelRequest',
   'cancelNote',
+  // Technical Office path: who may write this version. Written by the path's steps only.
+  'quotationFlowLock',
 ] as const;
 
 /** The client's metadata with every server-owned key set back to the stored value (or left out). */

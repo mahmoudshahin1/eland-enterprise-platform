@@ -46,7 +46,13 @@ export const FlowTracker: React.FC<{ flow: QuotationFlowDetail; onOpenVersion?: 
                   V{v.versionNo} {v.isCurrent && <span className="ml-1 text-[11px] font-normal text-green-700">current</span>}
                 </td>
                 <td>{when(v.createdAt)}</td>
-                <td>{v.toStatus === 'NOT_SENT' ? 'With Sales' : v.toStatus.replace(/_/g, ' ').toLowerCase()}</td>
+                <td>
+                  {!v.isCurrent && v.stage === 'CLOSED'
+                    ? 'Superseded by a newer version'
+                    : v.toStatus === 'NOT_SENT'
+                      ? 'With Sales'
+                      : v.toStatus.replace(/_/g, ' ').toLowerCase()}
+                </td>
                 <td className="text-right">
                   {onOpenVersion && v.id !== flow.inquiryId && (
                     <button type="button" className="eq-btn2" onClick={() => onOpenVersion(v.id)}>Open</button>

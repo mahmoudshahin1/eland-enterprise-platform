@@ -402,6 +402,11 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
                 </button>
               </div>
 
+              {detail.onTechnicalOfficePath === false && (
+                <p className="border border-[#ccdcec] bg-[#f4f8fc] px-3 py-2 text-[13px] text-[#002f60]" role="note" data-testid="sales-path-vip-note">
+                  This is a VIP (Eland) inquiry. It keeps its own flow and does not go to the Technical Office.
+                </p>
+              )}
               {!detail.isCurrent && (
                 <p className="border border-[#f05335] bg-[#fdf0ed] px-3 py-2 text-[13px] text-[#002f60]" role="note">
                   You are looking at V{detail.versionNo}, which is not the current version. Nothing can be done on it here; open the current version from the list below.
@@ -471,6 +476,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
                 action={action}
                 marketRegion={detail.marketRegion}
                 priority={detail.priority}
+                routingFixed={Boolean(detail.sentToTechnicalOfficeAt)}
                 onClose={() => setAction(null)}
                 onDone={onActionDone}
               />

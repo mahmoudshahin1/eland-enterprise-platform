@@ -426,6 +426,16 @@ export interface FlowLockMeta {
 
 export const FLOW_LOCK_META_KEY = 'quotationFlowLock';
 
+/**
+ * Pricing waits for the Technical Office: a version on the path can be priced (a quotation made from it)
+ * only after the Technical Office released it. Versions never on the path are not affected.
+ */
+export function flowPricingBlockedReason(lock: FlowLockMeta | null): string | null {
+  if (!lock) return null;
+  if (lock.toStatus === 'RELEASED') return null;
+  return 'This version is on the Technical Office path and has not been released yet, so it cannot be priced.';
+}
+
 export function readFlowLockMeta(commercialMetadata: unknown, inquiryId: string | null | undefined): FlowLockMeta | null {
   if (!inquiryId || !commercialMetadata || typeof commercialMetadata !== 'object' || Array.isArray(commercialMetadata)) return null;
   const raw = (commercialMetadata as Record<string, unknown>)[FLOW_LOCK_META_KEY];
@@ -441,6 +451,11 @@ export function readFlowLockMeta(commercialMetadata: unknown, inquiryId: string 
     holderUserId: lock.holderUserId ?? null,
     sentOnce: lock.sentOnce === true,
   };
+}
+
+/** True for a version Sales has already sent to the Technical Office: Sales changes it only in a new version. */
+export function isSentOnTechnicalOfficePath(row: { id?: string | null; commercialMetadata?: unknown }): boolean {
+  return readFlowLockMeta(row.commercialMetadata, row.id)?.sentOnce === true;
 }
 
 /**
@@ -603,7 +618,7 @@ export function computeFlowCounters(input: { createdAt: Date | string; events: F
     if (e.action === 'release' || e.action === 'reject') {
       roundDone = true;
     }
-    if (e.action === 'return_to_sales') {
+    if (e.action === 'return_to_sales' || e.action === 'new_version') {
       roundOpen = false;
     }
     if (roundDone) roundOpen = false;

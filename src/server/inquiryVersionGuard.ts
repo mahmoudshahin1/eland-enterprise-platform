@@ -1,6 +1,6 @@
 import { inquiryWriteLockedReason, type InquiryVersionRow } from '../domain/inquiryVersioning';
 import { getInquiryProcessCode } from '../domain/inquiryProcessCommands';
-import { flowWriteLockedReason, readFlowLockMeta } from '../domain/quotationFlow';
+import { flowPricingBlockedReason, flowWriteLockedReason, readFlowLockMeta } from '../domain/quotationFlow';
 import { issue } from '../platform/errors/domainError';
 import type { RequestActor } from './auth';
 import { getPrisma } from './db';
@@ -32,6 +32,11 @@ export function customerSentVersionLockedReason(row: InquiryVersionRow, actor?: 
  */
 export function quotationFlowLockedReason(row: InquiryVersionRow, actor?: RequestActor | null): string | null {
   return flowWriteLockedReason(readFlowLockMeta(row.commercialMetadata, row.id), actor ?? null);
+}
+
+/** Plain reason a quotation cannot be made from this version yet (Technical Office path), or null. */
+export function quotationFlowPricingBlockedReason(row: InquiryVersionRow): string | null {
+  return flowPricingBlockedReason(readFlowLockMeta(row.commercialMetadata, row.id));
 }
 
 export function assertInquiryVersionWritable(row: InquiryVersionRow, actor?: RequestActor | null): void {

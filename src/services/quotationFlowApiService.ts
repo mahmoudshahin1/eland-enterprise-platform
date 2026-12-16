@@ -168,6 +168,10 @@ export interface QuotationFlowDetail {
   counters: FlowCounters;
   availableActions: FlowAction[];
   containerStudyShownByDefault: boolean;
+  /** When Sales first sent this version to the Technical Office; region and priority are fixed from then on. */
+  sentToTechnicalOfficeAt: string | null;
+  /** False for VIP (Eland) inquiries, which keep their own flow and never go to the Technical Office. */
+  onTechnicalOfficePath: boolean;
   versions: FlowVersion[];
   events: FlowEvent[];
 }

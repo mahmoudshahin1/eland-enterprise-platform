@@ -6,6 +6,7 @@
  * notifications (bell + email, and WhatsApp once it is set up).
  */
 
+import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
 import { Prisma, type QuotationMarketRegion, type QuotationPriority } from '@prisma/client';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
@@ -55,6 +56,26 @@ function requireActor(actor: RequestActor): { id: string; roles: FlowActorRoles;
   if (!actor.id) throw new QuotationFlowError('Sign in is required.', 'UNAUTHORIZED');
   if (actor.userType === 'customer') throw new QuotationFlowError('Customers cannot use the Technical Office path.', 'FORBIDDEN');
   return { id: actor.id, roles: flowActorRoles(actor), name: actor.name || actor.email || actor.username || 'Someone' };
+}
+
+/**
+ * Costing's questions and answers are about prices. Only Sales, Costing and admins read them;
+ * the Technical Office, Procurement and Planning see that the step happened, without the text.
+ */
+const COSTING_TALK_ACTIONS = new Set(['send_to_costing', 'costing_reply', 'costing_complete']);
+function seesCostingTalk(roles: FlowActorRoles): boolean {
+  return roles.sales || roles.costing || roles.admin;
+}
+function visibleComment(roles: FlowActorRoles, action: string | null | undefined, comment: string | null | undefined): string | null {
+  if (!comment) return null;
+  if (action && COSTING_TALK_ACTIONS.has(action) && !seesCostingTalk(roles)) return null;
+  return comment;
+}
+
+/** Eland (VIP Fast Track) inquiries keep their own flow and never enter the Technical Office path. */
+const VIP_NOT_ON_PATH = 'This is a VIP Fast Track (Eland) inquiry. It keeps its own flow and does not go through the Technical Office path.';
+function isVipInquiry(version: { commercialMetadata: unknown }): boolean {
+  return canCalculateInquiry(version);
 }
 
 function anyFlowRole(roles: FlowActorRoles) {
@@ -241,7 +262,11 @@ async function carryTechnicalOffersFromPreviousVersion(tx: Prisma.TransactionCli
   });
   for (const line of lines) {
     if (line.attachments.length > 0) continue;
-    const match = previous.lines.find((p) => p.lineNumber === line.lineNumber && (p.materialNumber || null) === (line.materialNumber || null));
+    // Only the same Cable Master cable on the same line keeps its file. A free-text cable has no
+    // material number to prove it is the same cable, so the engineer uploads its file again.
+    const material = (line.materialNumber || '').trim();
+    if (!material) continue;
+    const match = previous.lines.find((p) => p.lineNumber === line.lineNumber && (p.materialNumber || '').trim() === material);
     const file = match?.attachments[0];
     if (!file) continue;
     await tx.commercialInquiryLineAttachment.create({
@@ -295,6 +320,7 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
   if (version.status === 'CANCELLED' || version.status === 'CLOSED') {
     throw new QuotationFlowError(`This quotation is ${version.status.toLowerCase()}.`, 'INVALID_STATE');
   }
+  if (isVipInquiry(version)) throw new QuotationFlowError(VIP_NOT_ON_PATH, 'INVALID_STATE');
   const comment = typeof request.comment === 'string' ? request.comment.trim() : '';
   const targetUserId = typeof request.targetUserId === 'string' && request.targetUserId.trim() ? request.targetUserId.trim() : null;
   const answer = request.answer === 'AVAILABLE' || request.answer === 'NOT_AVAILABLE' ? request.answer : null;
@@ -303,12 +329,20 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
   let priority = version.priority;
   if (action === 'send_to_technical_office') {
     // Sales picks the region and the priority; the Technical Office works by what Sales set.
+    // Once this version was sent, they are fixed: changing them means a new version.
+    const alreadySent = Boolean(version.quotationFlow?.sentToTechnicalOfficeAt);
     if (request.marketRegion !== undefined && request.marketRegion !== null && request.marketRegion !== '') {
       if (!isMarketRegion(request.marketRegion)) throw new QuotationFlowError('Choose Local, Export Europe or Export Africa.', 'VALIDATION_FAILED');
+      if (alreadySent && request.marketRegion !== version.marketRegion) {
+        throw new QuotationFlowError('This version was already sent, so its region is fixed. Copy it to a new version to change it.', 'INVALID_STATE');
+      }
       region = request.marketRegion;
     }
     if (request.priority !== undefined && request.priority !== null && request.priority !== '') {
       if (!isPriority(request.priority)) throw new QuotationFlowError('Choose Normal or Urgent.', 'VALIDATION_FAILED');
+      if (alreadySent && request.priority !== version.priority) {
+        throw new QuotationFlowError('This version was already sent, so its priority is fixed. Copy it to a new version to change it.', 'INVALID_STATE');
+      }
       priority = request.priority;
     }
     if (!region) throw new QuotationFlowError('Choose the market region before sending to the Technical Office.', 'VALIDATION_FAILED');
@@ -349,14 +383,16 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
   const next = transition.next;
   const now = new Date();
   const sentOnce = action === 'send_to_technical_office' || (version.quotationFlow?.sentToTechnicalOfficeAt ?? null) !== null;
-  const metadata = metadataRecord(version.commercialMetadata);
-  metadata[FLOW_LOCK_META_KEY] = lockMetaFor(version.id, next, sentOnce);
 
   const result = await prisma.$transaction(async (tx) => {
     let flowId = version.quotationFlow?.id;
     if (!flowId) {
-      const created = await tx.quotationFlow.create({
-        data: {
+      // Two first steps at the same moment (a double click on Send): the second one finds the row
+      // the first made and then loses the conditional update below with a clear message.
+      const created = await tx.quotationFlow.upsert({
+        where: { inquiryId: version.id },
+        update: {},
+        create: {
           inquiryId: version.id,
           inquiryGroupKey: version.inquiryGroupKey,
           versionNo: version.versionNo,
@@ -418,6 +454,12 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
         answer,
       },
     });
+    // Change only the lock key, on the metadata as it is now (read under a row lock), so nothing
+    // another screen saved since this step started is lost.
+    await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${version.id} FOR UPDATE`;
+    const fresh = await tx.commercialInquiry.findUnique({ where: { id: version.id }, select: { commercialMetadata: true } });
+    const metadata = metadataRecord(fresh?.commercialMetadata);
+    metadata[FLOW_LOCK_META_KEY] = lockMetaFor(version.id, next, sentOnce);
     await tx.commercialInquiry.update({
       where: { id: version.id },
       data: {
@@ -427,6 +469,11 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     });
     if (action === 'send_to_technical_office') await carryTechnicalOffersFromPreviousVersion(tx, version, who.id);
     return { flowId };
+  }).catch((err: unknown) => {
+    if ((err as { code?: string })?.code === 'P2002') {
+      throw new QuotationFlowError('This quotation was changed by someone else. Refresh and try again.', 'CONFLICT');
+    }
+    throw err;
   });
 
   await notifyQuotationFlow({
@@ -473,7 +520,8 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor, _
   ]);
   const names = await userNames([state.holderUserId, version.quotationFlow?.salesUserId, ...events.map((e) => e.targetUserId)]);
   const counters = computeFlowCounters({ createdAt, events, now: new Date() });
-  const actions = version.isCurrent ? availableFlowActions(state, who.id, who.roles) : [];
+  const onPath = !isVipInquiry(version);
+  const actions = version.isCurrent && onPath && version.status !== 'CANCELLED' && version.status !== 'CLOSED' ? availableFlowActions(state, who.id, who.roles) : [];
   return {
     inquiryId: version.id,
     inquiryNumber: version.inquiryNumber,
@@ -492,8 +540,11 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor, _
     holderUserId: state.holderUserId,
     holderName: state.holderUserId ? names.get(state.holderUserId) ?? null : null,
     salesUserName: version.quotationFlow?.salesUserId ? names.get(version.quotationFlow.salesUserId) ?? null : null,
-    lastComment: version.quotationFlow?.lastComment ?? null,
+    lastComment: visibleComment(who.roles, version.quotationFlow?.lastAction, version.quotationFlow?.lastComment),
     stageEnteredAt: version.quotationFlow?.stageEnteredAt ?? null,
+    sentToTechnicalOfficeAt: version.quotationFlow?.sentToTechnicalOfficeAt ?? null,
+    /** False for Eland (VIP Fast Track) inquiries, which keep their own flow. */
+    onTechnicalOfficePath: onPath,
     counters,
     availableActions: actions,
     containerStudyShownByDefault: containerStudyShownByDefault(version.marketRegion),
@@ -514,14 +565,14 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor, _
         id: e.id,
         versionNo: e.versionNo,
         action: e.action,
-        actionLabel: isFlowAction(e.action) ? ACTION_LABEL[e.action] : e.action,
+        actionLabel: isFlowAction(e.action) ? ACTION_LABEL[e.action] : e.action === 'new_version' ? 'New version by Sales' : e.action,
         department: e.department,
         fromStage: e.fromStage,
         toStage: e.toStage,
         toStatus: e.toStatus,
         actorName: e.actorName,
         targetName: e.targetUserId ? names.get(e.targetUserId) ?? null : null,
-        comment: e.comment,
+        comment: visibleComment(who.roles, e.action, e.comment),
         answer: e.answer,
         createdAt: e.createdAt,
       })),
@@ -535,6 +586,7 @@ export async function setQuotationRouting(inquiryId: string, input: { marketRegi
   const who = requireActor(actor);
   if (!who.roles.sales) throw new QuotationFlowError('Only Sales sets the region and the priority.', 'FORBIDDEN');
   const version = await loadVersion(inquiryId);
+  if (isVipInquiry(version)) throw new QuotationFlowError(VIP_NOT_ON_PATH, 'INVALID_STATE');
   const state = stateOf(version);
   if (!version.isCurrent || state.stage !== 'SALES' || (version.quotationFlow?.sentToTechnicalOfficeAt && state.toStatus !== 'NOT_SENT')) {
     throw new QuotationFlowError('The region and the priority can change only before the version is sent. Copy it to a new version to change them.', 'INVALID_STATE');
@@ -598,7 +650,7 @@ const LIST_SELECT = {
 
 type ListRow = Prisma.QuotationFlowGetPayload<{ select: typeof LIST_SELECT }>;
 
-async function decorateRows(rows: ListRow[]) {
+async function decorateRows(rows: ListRow[], roles: FlowActorRoles) {
   const prisma = prismaOrThrow();
   const names = await userNames(rows.flatMap((r) => [r.holderUserId, r.salesUserId]));
   const groupKeys = [...new Set(rows.map((r) => r.inquiryGroupKey).filter((v): v is string => Boolean(v)))];
@@ -642,7 +694,7 @@ async function decorateRows(rows: ListRow[]) {
       holderName,
       salesUserName: r.salesUserId ? names.get(r.salesUserId) ?? null : null,
       stageEnteredAt: r.stageEnteredAt,
-      lastComment: r.lastComment,
+      lastComment: visibleComment(roles, r.lastAction, r.lastComment),
       lastAction: r.lastAction,
       lastActionAt: r.lastActionAt,
       releasedAt: r.releasedAt,
@@ -671,6 +723,9 @@ function searchFilter(value: unknown): Prisma.QuotationFlowWhereInput | undefine
 }
 
 /** Urgent first, then the oldest arrival. Done in the database so paging stays right. */
+/** Current versions that are still alive: a cancelled or closed inquiry leaves every box. */
+const LIVE_INQUIRY = { isCurrent: true, status: { notIn: ['CANCELLED', 'CLOSED'] } } satisfies Prisma.CommercialInquiryWhereInput;
+
 const BOX_ORDER: Prisma.QuotationFlowOrderByWithRelationInput[] = [{ inquiry: { priority: 'desc' } }, { stageEnteredAt: 'asc' }];
 
 /**
@@ -686,7 +741,7 @@ export async function listTechnicalOfficeQuotations(filter: FlowListFilter, acto
   const prisma = prismaOrThrow();
   const { page, pageSize, skip, take } = pageArgs(filter);
   const scope = typeof filter.scope === 'string' ? filter.scope : 'all';
-  const base: Prisma.QuotationFlowWhereInput = { inquiry: { isCurrent: true } };
+  const base: Prisma.QuotationFlowWhereInput = { inquiry: LIVE_INQUIRY };
   let where: Prisma.QuotationFlowWhereInput;
   if (scope === 'box') where = { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX' };
   else if (scope === 'mine') where = { holderUserId: who.id, stage: { in: ['TECHNICAL_OFFICE', 'PROCUREMENT'] } };
@@ -710,7 +765,7 @@ export async function listTechnicalOfficeQuotations(filter: FlowListFilter, acto
     prisma.quotationFlow.count({ where: finalWhere }),
     prisma.quotationFlow.findMany({ where: finalWhere, orderBy: BOX_ORDER, skip, take, select: LIST_SELECT }),
   ]);
-  return { page, pageSize, total, rows: await decorateRows(rows) };
+  return { page, pageSize, total, rows: await decorateRows(rows, who.roles) };
 }
 
 /** Sales: every quotation version on this path, with where it is now and the counters. */
@@ -733,7 +788,7 @@ export async function listSalesQuotationFlows(filter: FlowListFilter, actor: Req
     prisma.quotationFlow.count({ where }),
     prisma.quotationFlow.findMany({ where, orderBy: [{ lastActionAt: 'desc' }], skip, take, select: LIST_SELECT }),
   ]);
-  return { page, pageSize, total, rows: await decorateRows(rows) };
+  return { page, pageSize, total, rows: await decorateRows(rows, who.roles) };
 }
 
 /** Department boxes: Procurement (waiting for an answer), Costing (released and questions), Planning (released). */
@@ -756,7 +811,7 @@ export async function listDepartmentQuotations(department: unknown, filter: Flow
   } else {
     throw new QuotationFlowError('Unknown department.', 'NOT_FOUND');
   }
-  const and: Prisma.QuotationFlowWhereInput[] = [{ inquiry: { isCurrent: true } }, where];
+  const and: Prisma.QuotationFlowWhereInput[] = [{ inquiry: LIVE_INQUIRY }, where];
   const region = regionFilter(filter.region);
   if (region) and.push({ inquiry: { marketRegion: region } });
   const search = searchFilter(filter.search);
@@ -766,7 +821,7 @@ export async function listDepartmentQuotations(department: unknown, filter: Flow
     prisma.quotationFlow.count({ where: finalWhere }),
     prisma.quotationFlow.findMany({ where: finalWhere, orderBy: order, skip, take, select: LIST_SELECT }),
   ]);
-  return { page, pageSize, total, rows: await decorateRows(rows) };
+  return { page, pageSize, total, rows: await decorateRows(rows, who.roles) };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -787,17 +842,17 @@ export async function getTechnicalOfficeEngineerDashboard(actor: RequestActor) {
   if (!who.roles.technicalOffice) throw new QuotationFlowError('Only the Technical Office sees this dashboard.', 'FORBIDDEN');
   const prisma = prismaOrThrow();
   const since = cairoStartOfToday();
-  const current = { inquiry: { isCurrent: true } };
+  const current = { inquiry: LIVE_INQUIRY };
   const [inBox, urgentInBox, mineInProgress, mineOnHold, mineAtProcurement, myDoneToday, mineOpen] = await Promise.all([
     prisma.quotationFlow.count({ where: { ...current, stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX' } }),
-    prisma.quotationFlow.count({ where: { ...current, stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', inquiry: { isCurrent: true, priority: 'URGENT' } } }),
+    prisma.quotationFlow.count({ where: { ...current, stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', inquiry: { ...LIVE_INQUIRY, priority: 'URGENT' } } }),
     prisma.quotationFlow.count({ where: { ...current, holderUserId: who.id, stage: 'TECHNICAL_OFFICE', toStatus: 'IN_PROGRESS' } }),
     prisma.quotationFlow.count({ where: { ...current, holderUserId: who.id, stage: 'TECHNICAL_OFFICE', toStatus: 'ON_HOLD' } }),
     prisma.quotationFlow.count({ where: { ...current, holderUserId: who.id, stage: 'PROCUREMENT' } }),
     prisma.quotationFlowEvent.groupBy({ by: ['action'], where: { actorUserId: who.id, createdAt: { gte: since }, action: { in: ['release', 'return_to_sales', 'reject'] } }, _count: { _all: true } }),
     prisma.quotationFlow.findMany({ where: { ...current, holderUserId: who.id, stage: { in: ['TECHNICAL_OFFICE', 'PROCUREMENT'] } }, select: LIST_SELECT }),
   ]);
-  const decorated = await decorateRows(mineOpen);
+  const decorated = await decorateRows(mineOpen, who.roles);
   const done = (a: string) => myDoneToday.find((g) => g.action === a)?._count._all ?? 0;
   return {
     inBox,
@@ -824,13 +879,13 @@ export async function getTechnicalOfficeManagerDashboard(actor: RequestActor) {
       select: { action: true, inquiryId: true, inquiryGroupKey: true, versionNo: true, actorUserId: true, createdAt: true, fromStatus: true },
     }),
     prisma.quotationFlow.findMany({
-      where: { inquiry: { isCurrent: true }, stage: { in: ['TECHNICAL_OFFICE', 'PROCUREMENT'] } },
+      where: { inquiry: LIVE_INQUIRY, stage: { in: ['TECHNICAL_OFFICE', 'PROCUREMENT'] } },
       select: LIST_SELECT,
     }),
     listTechnicalOfficeEngineers(actor),
   ]);
   const regions = await regionOfInquiries([...new Set(todayEvents.map((e) => e.inquiryId))]);
-  const decoratedOpen = await decorateRows(open);
+  const decoratedOpen = await decorateRows(open, who.roles);
 
   // "Received today" counts each arrival once per version; a version that came back again is an update.
   const arrivals = new Map<string, { region: QuotationMarketRegion | null; isUpdate: boolean }>();
@@ -860,6 +915,12 @@ export async function getTechnicalOfficeManagerDashboard(actor: RequestActor) {
   const returnedToday = count('return_to_sales');
   const rejectedToday = count('reject');
   const finishedToday = releasedToday + returnedToday + rejectedToday;
+  const receivedTodayIds = new Set([...arrivals.keys()].map((k) => k.slice(0, k.lastIndexOf(':'))));
+  const finishedOfReceivedToday = new Set(
+    todayEvents
+      .filter((e) => (e.action === 'release' || e.action === 'return_to_sales' || e.action === 'reject') && receivedTodayIds.has(e.inquiryId))
+      .map((e) => e.inquiryId)
+  ).size;
   const workedOnToday = new Set(todayEvents.filter((e) => e.action === 'take' || e.action === 'assign').map((e) => e.inquiryId)).size;
 
   const status = {
@@ -901,7 +962,8 @@ export async function getTechnicalOfficeManagerDashboard(actor: RequestActor) {
     releasedToday,
     returnedToday,
     rejectedToday,
-    completionPercent: receivedToday > 0 ? Math.round((finishedToday / receivedToday) * 100) : null,
+    // Of the quotations that reached the box today, the share already finished today (never above 100%).
+    completionPercent: receivedToday > 0 ? Math.min(100, Math.round((finishedOfReceivedToday / receivedToday) * 100)) : null,
     receivedByRegion,
     newToday: Object.values(receivedByRegion).reduce((n, r) => n + r.new, 0),
     updatesToday: Object.values(receivedByRegion).reduce((n, r) => n + r.updates, 0),
@@ -909,4 +971,68 @@ export async function getTechnicalOfficeManagerDashboard(actor: RequestActor) {
     engineers: engineerColumns,
     openStatuses: OPEN_TO_STATUSES,
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Copy to a new version while the earlier version is on the path
+
+/**
+ * Sales copied a version that was on the Technical Office path to a new version. The earlier version
+ * leaves the path: its round ends (the time from now until Sales sends again counts as Sales time),
+ * nobody holds it, and whoever held it (or the manager) hears about the new version.
+ */
+export async function closeQuotationFlowForNewVersion(previousInquiryId: string, newInquiry: { id: string; versionNo: number }, actor: RequestActor) {
+  const prisma = getPrisma();
+  if (!prisma) return;
+  const flow = await prisma.quotationFlow.findUnique({
+    where: { inquiryId: previousInquiryId },
+    include: { inquiry: { select: { inquiryNumber: true, customerName: true, marketRegion: true, priority: true, commercialMetadata: true } } },
+  });
+  if (!flow || !flow.sentToTechnicalOfficeAt) return;
+  const who = { id: actor.id || 'system', name: actor.name || actor.email || 'Someone' };
+  const now = new Date();
+  const previousHolder = flow.holderUserId;
+  const wasWithTechnicalOffice = flow.stage === 'TECHNICAL_OFFICE' || flow.stage === 'PROCUREMENT';
+  await prisma.$transaction([
+    prisma.quotationFlow.update({
+      where: { id: flow.id },
+      data: { stage: 'CLOSED', holderUserId: null, lastAction: 'new_version', lastActionAt: now, lastComment: null },
+    }),
+    prisma.quotationFlowEvent.create({
+      data: {
+        flowId: flow.id,
+        inquiryId: previousInquiryId,
+        inquiryGroupKey: flow.inquiryGroupKey,
+        versionNo: flow.versionNo,
+        action: 'new_version',
+        department: 'SALES',
+        fromStage: flow.stage,
+        // For the counters the quotation is with Sales again until the new version is sent.
+        toStage: 'SALES',
+        fromStatus: flow.toStatus,
+        toStatus: 'NOT_SENT',
+        actorUserId: who.id,
+        actorName: who.name,
+        comment: `Copied to V${newInquiry.versionNo}.`,
+      },
+    }),
+  ]);
+  if (!wasWithTechnicalOffice) return;
+  await notifyQuotationFlow({
+    action: 'new_version',
+    inquiryId: newInquiry.id,
+    inquiryNumber: flow.inquiry.inquiryNumber,
+    versionNo: newInquiry.versionNo,
+    customerName: flow.inquiry.customerName,
+    actorUserId: who.id,
+    actorName: who.name,
+    comment: '',
+    answer: null,
+    priority: flow.inquiry.priority,
+    marketRegion: flow.inquiry.marketRegion,
+    salesUserId: flow.salesUserId,
+    holderUserId: null,
+    previousHolderUserId: previousHolder,
+    targetUserId: null,
+  });
 }

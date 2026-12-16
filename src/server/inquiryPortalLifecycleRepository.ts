@@ -22,6 +22,7 @@ import {
   withPortalLifecycle,
 } from '../domain/inquiryPortalLifecycle';
 import { INQUIRY_LOCKED_LINE, decideCopyToNewVersion, type CopyToNewVersionMode } from '../domain/inquiryVersioning';
+import { FLOW_LOCK_META_KEY, isSentOnTechnicalOfficePath } from '../domain/quotationFlow';
 import {
   buildInquiryVersionSnapshot,
   diffInquiryVersions,
@@ -481,6 +482,7 @@ export async function copyInquiryToNewVersion(
         mode: options.mode,
         vip: canCalculateInquiry(locked),
         salesOrderSent,
+        sentOnPath: isSentOnTechnicalOfficePath,
       });
       if (decision.ok === false) throwCode(decision.reason, 'INVALID_STATE');
       const nextVersion = decision.nextVersionNo;
@@ -534,6 +536,8 @@ export async function copyInquiryToNewVersion(
         previousCurrentInquiryId: current?.id ?? null,
         headerLocked: headerLocked || null,
         salesRequestCancelledByCustomer: null,
+        // The new version starts with Sales, off the Technical Office path until Sales sends it.
+        [FLOW_LOCK_META_KEY]: null,
       });
       await tx.commercialInquiry.updateMany({
         where: { id: { in: family.filter((row) => row.isCurrent).map((row) => row.id) } },
@@ -627,6 +631,12 @@ export async function copyInquiryToNewVersion(
     newValue: { newInquiryId: created.id, newInquiryNumber: created.inquiryNumber, versionNo: created.versionNo },
     message: `V${sourceVersion} copied to new version V${created.versionNo}. V${sourceVersion} is unchanged.`,
   });
+  const replaced = previousCurrent as { id: string } | null;
+  if (replaced) {
+    // Technical Office path: the replaced version leaves the path and whoever held it is told.
+    const { closeQuotationFlowForNewVersion } = await import('./quotationFlowService');
+    await closeQuotationFlowForNewVersion(replaced.id, { id: created.id, versionNo: created.versionNo || 1 }, actor);
+  }
   return created;
 }
 

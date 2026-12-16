@@ -177,9 +177,16 @@ export function decideCopyToNewVersion(input: {
   vip?: boolean;
   salesOrderSent?: boolean;
   now?: number;
+  /**
+   * Technical Office path: true for a version Sales has already sent to the Technical Office. Such a
+   * version is locked for Sales even while its status is still Draft, so it is not a working draft and
+   * Sales changes it by copying it to a new version.
+   */
+  sentOnPath?: (row: InquiryVersionRow) => boolean;
 }): CopyToNewVersionDecision {
   const { source, family, mode } = input;
-  const working = family.find((row) => isWorkingInquiryVersion(row));
+  const sentOnPath = input.sentOnPath ?? (() => false);
+  const working = family.find((row) => isWorkingInquiryVersion(row) && !sentOnPath(row));
   if (working) {
     return {
       ok: false,
@@ -191,7 +198,7 @@ export function decideCopyToNewVersion(input: {
   if (state === 'CANCELED') {
     return { ok: false, conflict: false, reason: `V${inquiryVersionNo(source)} is cancelled and cannot be copied to a new version.` };
   }
-  if (state === 'DRAFT') {
+  if (state === 'DRAFT' && !(mode === 'STAFF' && sentOnPath(source))) {
     return { ok: false, conflict: true, reason: `V${inquiryVersionNo(source)} is still a draft. Edit it in place instead.` };
   }
   const nextVersionNo = nextInquiryVersionNo(family.length ? family : [source]);

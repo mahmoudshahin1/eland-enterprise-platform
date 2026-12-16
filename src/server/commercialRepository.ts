@@ -55,7 +55,7 @@ import {
   portalLifecycleFromInquiry,
 } from '../domain/inquiryPortalLifecycle';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
-import { assertInquiryVersionWritable, quotationFlowLockedReason } from './inquiryVersionGuard';
+import { assertInquiryVersionWritable, quotationFlowLockedReason, quotationFlowPricingBlockedReason } from './inquiryVersionGuard';
 import { INQUIRY_LOCKED_LINE, inquiryEditBlockedReason } from '../domain/inquiryVersioning';
 import { lookupCustomerMasterId, resolveCustomerMasterIdForActor, assertCustomerBusinessScope } from './customerScope';
 import { applyMarketMetalSourceOnUpdate, applySystemMarketMetalDefaultsOnCreate } from '../domain/marketMetalPriceDefaults';
@@ -763,6 +763,15 @@ export async function submitInquiry(
 
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
   assertStandardSubmitAllowed(inquiry);
+  {
+    // Technical Office path: a version with the Technical Office (or locked after sending) is not submitted from here.
+    const flowReason = quotationFlowLockedReason(inquiry, actor as RequestActor);
+    if (flowReason) {
+      const err = new Error(flowReason) as Error & { code: string };
+      err.code = 'INVALID_STATE';
+      throw err;
+    }
+  }
 
   // V2 configuration inquiries cannot fall through to the Version A submit contract.
   // Version A inquiries (workflowChannel is not V2_CONFIGURATION) keep that contract.
@@ -2192,6 +2201,15 @@ export async function createQuotationFromInquiry(
   }
 
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
+  {
+    // Technical Office path: pricing waits until the Technical Office released this version.
+    const pricingReason = quotationFlowPricingBlockedReason(inquiry);
+    if (pricingReason) {
+      const err = new Error(pricingReason) as Error & { code: string };
+      err.code = 'INVALID_STATE';
+      throw err;
+    }
+  }
 
   if (isV2InquiryMetadata(inquiry.commercialMetadata)) {
     const err = new Error(

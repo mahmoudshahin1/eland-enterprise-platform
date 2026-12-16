@@ -43,7 +43,8 @@ const TechnicalPathBar: React.FC<{ inquiryId: string; onOpenPath: (inquiryId: st
       live = false;
     };
   }, [jwtToken, inquiryId]);
-  if (!flow) return null;
+  // VIP (Eland) inquiries keep their own flow: no Technical Office bar on them.
+  if (!flow || !flow.onTechnicalOfficePath) return null;
   return (
     <div className="flex flex-wrap items-center gap-2 border border-[#ccdcec] bg-white px-3 py-1.5 text-[13px]" data-testid="sales-technical-path-bar">
       <span className="font-semibold text-[#002f60]">
