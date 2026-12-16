@@ -329,7 +329,7 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
   };
 
   const downloadCommercialOffer = async () => {
-    if (!jwtToken || offerDownloadBusy) return;
+    if (!quotation || !jwtToken || offerDownloadBusy) return;
     setExpandedDocuments((current) => ({ ...current, commercialOffer: true }));
     setOfferDownloadBusy(true);
     setOfferDownloadError(null);
@@ -390,7 +390,9 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              disabled={!jwtToken || offerDownloadBusy}
+              data-testid="offer-download-pdf"
+              disabled={!quotation || !jwtToken || offerDownloadBusy}
+              title={quotation ? '' : 'Available after Calculate'}
               onClick={() => void downloadCommercialOffer()}
               className="inline-flex items-center gap-1.5 rounded-none border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
             >

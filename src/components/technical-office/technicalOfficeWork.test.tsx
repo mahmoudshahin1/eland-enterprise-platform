@@ -81,6 +81,29 @@ describe('item 12: one row per inquiry with its requests nested', () => {
     }
   });
 
+  it('the inquiry number opens the inquiry and the TCR opens the request, as links on the row', () => {
+    const html = renderToString(
+      <TechnicalOfficeWorkTable items={[...three, other]} onOpenRequest={() => undefined} onOpenInquiry={() => undefined} defaultExpanded emptyText="none" />
+    );
+    // Both inquiry numbers are links to their inquiry.
+    assert.match(html, /<button type="button" data-testid="to-open-inquiry"[^>]*title="Open inquiry INQ26-00009"[^>]*>INQ26-00009<\/button>/);
+    assert.match(html, /data-testid="to-open-inquiry"[^>]*>INQ26-00007<\/button>/);
+    // The single-request row's TCR and every nested TCR are links to the request.
+    for (const n of ['TCR-11', 'TCR-12', 'TCR-13', 'TCR-21']) {
+      assert.match(html, new RegExp(`data-testid="to-open-request"[^>]*title="Open request ${n}"[^>]*>${n}</button>`), n);
+    }
+    // A user who may not open inquiries gets the number as plain text; the TCR still opens the request.
+    const plain = renderToString(<TechnicalOfficeWorkTable items={[other]} onOpenRequest={() => undefined} emptyText="none" />);
+    assert.doesNotMatch(plain, /to-open-inquiry/);
+    assert.match(plain, /data-testid="to-open-request"[^>]*>TCR-21<\/button>/);
+    // Both pages pass the inquiry link only with the permission to open inquiries.
+    for (const page of ['TechnicalOfficeDashboardS1.tsx', 'TechnicalOfficeMyWorkS6.tsx']) {
+      const src = readFileSync(`src/components/technical-office/${page}`, 'utf8');
+      assert.match(src, /const openInquiry = hasPermission\('salesQuotations'\)\s*\? \(inquiryId: string\) => navigate\(internalPathForTab\('sales_quotations'\), \{ state: \{ inquiryId \} \}\)/, page);
+      assert.match(src, /onOpenInquiry=\{openInquiry\}/, page);
+    }
+  });
+
   it('collapsed, the nested rows are hidden behind the expander', () => {
     const html = renderToString(<TechnicalOfficeWorkTable items={three} onOpenRequest={() => undefined} emptyText="none" />);
     assert.equal((html.match(/data-testid="to-request-row"/g) || []).length, 0);

@@ -171,6 +171,38 @@ describe('Inquiry versioning on PostgreSQL', { skip: !hasDb && 'DATABASE_URL not
     assert.equal(rows[0].incoterms, 'CIF');
   });
 
+  it('a header save from the screen keeps a calculated inquiry calculated, even when it carries a stale lifecycle', async () => {
+    const v1 = await seedInquiry({ status: 'DRAFT', portalLifecycle: 'NOT_SUBMITTED' });
+    const prisma = getPrisma()!;
+    await prisma.commercialInquiry.update({
+      where: { id: v1.id },
+      data: {
+        commercialMetadata: {
+          ...((v1.commercialMetadata || {}) as Record<string, unknown>),
+          calculatedLineFingerprint: 'fp-1',
+          commercialValueState: 'CALCULATED',
+        } as Prisma.InputJsonValue,
+      },
+    });
+    // The screen still holds the copy it loaded before Calculate: lifecycle OPEN, no fingerprint.
+    await updateInquiry(
+      v1.id,
+      {
+        notes: 'cosmetic note',
+        commercialMetadata: { portalLifecycle: 'OPEN', commercialValueState: 'RECALCULATION_REQUIRED', destinationPort: 'Alexandria' },
+      } as any,
+      staff
+    );
+    const row = await prisma.commercialInquiry.findUnique({ where: { id: v1.id } });
+    const meta = (row!.commercialMetadata || {}) as Record<string, unknown>;
+    assert.equal(meta.portalLifecycle, 'NOT_SUBMITTED');
+    assert.equal(meta.calculatedLineFingerprint, 'fp-1');
+    assert.equal(meta.commercialValueState, 'CALCULATED');
+    assert.equal(meta.destinationPort, 'Alexandria', 'the screen-owned field is saved');
+    assert.equal(row!.notes, 'cosmetic note');
+    assert.equal(row!.versionNo, 1);
+  });
+
   it('an approved version is locked; Copy to new version gives V(n+1) and leaves the original unchanged', async () => {
     const v1 = await seedInquiry({ status: 'SUBMITTED', portalLifecycle: 'ACCEPTED' });
     const beforeRow = await getPrisma()!.commercialInquiry.findUnique({ where: { id: v1.id }, include: { lines: true } });

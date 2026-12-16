@@ -44,6 +44,12 @@ export interface TechnicalOfficeWorkTableProps {
   items: TechnicalOfficeWorkItem[];
   /** Opens a request's details (S3) or design. */
   onOpenRequest: (item: TechnicalOfficeWorkItem) => void;
+  /**
+   * Opens the inquiry's own details (staff inquiry screen). When given, the inquiry number is a link to the
+   * inquiry and the request number (TCR) under it a link to the request; a user who may not open
+   * inquiries gets plain text.
+   */
+  onOpenInquiry?: (inquiryId: string) => void;
   /** Row actions for one request (Assign, Escalate, the next step…); rendered on the row itself. */
   renderActions?: (item: TechnicalOfficeWorkItem) => React.ReactNode;
   /** "newest" (manager dashboard) or "urgent" (My work). */
@@ -56,11 +62,16 @@ export interface TechnicalOfficeWorkTableProps {
   defaultExpanded?: boolean;
 }
 
+/** The inquiry number and the request number (TCR) read as links: underlined on hover, focusable. */
+const WORK_LINK =
+  'font-mono font-semibold text-brand-700 hover:underline focus-visible:underline focus-visible:outline-none text-left';
+
 const COLUMNS = ['Inquiry', 'Customer', 'Sent by', 'Sent', 'Status', 'SLA'];
 
 export const TechnicalOfficeWorkTable: React.FC<TechnicalOfficeWorkTableProps> = ({
   items,
   onOpenRequest,
+  onOpenInquiry,
   renderActions,
   order = 'newest',
   emptyText,
@@ -143,13 +154,38 @@ export const TechnicalOfficeWorkTable: React.FC<TechnicalOfficeWorkTableProps> =
                       )}
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono font-semibold text-brand-700">{group.inquiryNumber || group.lead.requestNumber}</span>
+                          {onOpenInquiry && group.inquiryId && group.inquiryNumber ? (
+                            <button
+                              type="button"
+                              data-testid="to-open-inquiry"
+                              className={WORK_LINK}
+                              title={`Open inquiry ${group.inquiryNumber}`}
+                              onClick={() => onOpenInquiry(group.inquiryId as string)}
+                            >
+                              {group.inquiryNumber}
+                            </button>
+                          ) : (
+                            <span className="font-mono font-semibold text-brand-700">{group.inquiryNumber || group.lead.requestNumber}</span>
+                          )}
                           {group.inquiryVersion && <VersionLabel version={group.inquiryVersion} />}
                         </div>
                         <span className="text-[12px] text-slate-500" data-testid="to-request-count">
-                          {single
-                            ? `${group.lead.requestNumber}${group.lead.description ? ` · ${group.lead.description}` : ''}`
-                            : `${group.requestCount} requests`}
+                          {single ? (
+                            <>
+                              <button
+                                type="button"
+                                data-testid="to-open-request"
+                                className={`${WORK_LINK} text-[12px] font-normal`}
+                                title={`Open request ${group.lead.requestNumber}`}
+                                onClick={() => onOpenRequest(group.lead)}
+                              >
+                                {group.lead.requestNumber}
+                              </button>
+                              {group.lead.description ? ` · ${group.lead.description}` : ''}
+                            </>
+                          ) : (
+                            `${group.requestCount} requests`
+                          )}
                         </span>
                       </div>
                     </div>
@@ -184,7 +220,15 @@ export const TechnicalOfficeWorkTable: React.FC<TechnicalOfficeWorkTableProps> =
                         }}
                       >
                         <td className="py-3 ps-12">
-                          <span className="font-mono font-semibold text-brand-700">{item.requestNumber}</span>
+                          <button
+                            type="button"
+                            data-testid="to-open-request"
+                            className={WORK_LINK}
+                            title={`Open request ${item.requestNumber}`}
+                            onClick={() => onOpenRequest(item)}
+                          >
+                            {item.requestNumber}
+                          </button>
                           {item.description && <span className="block text-[12px] text-slate-500">{item.description}</span>}
                         </td>
                         <td>{safeCustomerDisplayName({ name: item.customerName || undefined })}</td>

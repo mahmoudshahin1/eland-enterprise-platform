@@ -855,18 +855,14 @@ v2InquiryConfigurationRouter.get('/:id/quotation/pdf', async (req, res) => {
   const actor = await requireV2InquiryAuth(req, res);
   if (!actor) return;
   try {
-    let quotation = await getV2CurrentQuotation(req.params.id, actor);
+    // Opening or downloading the offer only reads it. It never prices the inquiry: before Calculate
+    // (or, on the Standard path, before Sales prepares the quotation) there is no offer to show.
+    const quotation = await getV2CurrentQuotation(req.params.id, actor);
     if (!quotation) {
-      try {
-        const { calculateInquiry } = await import('./vipCalculateService');
-        await calculateInquiry(req.params.id, actor, { recalculate: true });
-        quotation = await getV2CurrentQuotation(req.params.id, actor);
-      } catch (autoErr) {
-        console.warn('Auto-calculate quotation for PDF draft encountered:', autoErr);
-      }
-    }
-    if (!quotation) {
-      return res.status(404).json({ error: 'No quotation found.', code: 'NOT_FOUND' });
+      return res.status(404).json({
+        error: 'There is no commercial offer yet. Press Calculate first to price the inquiry.',
+        code: 'NOT_FOUND',
+      });
     }
     // Item 15: the inquiry's recorded process decides (a sales-created Eland inquiry is Standard).
     const isVip = isVipFastTrackOffer({ commercialMetadata: quotation.inquiry?.commercialMetadata });

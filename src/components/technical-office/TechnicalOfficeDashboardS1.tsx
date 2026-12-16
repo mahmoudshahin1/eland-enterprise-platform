@@ -3,6 +3,7 @@ import { ErrorState } from '../ui/ErrorState';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, BellRing, CheckCircle2, Clock, RefreshCw, Users } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { internalPathForTab } from '../../app/shellRoutes';
 import { UserIdentityText } from '../common/UserIdentityText';
 import { DashboardStatCard } from '../common/DashboardStatCard';
 import { chaseRequestApi, escalateRequestApi, fetchSectionHeadDashboard } from '../../services/technicalOfficeV3ApiService';
@@ -21,7 +22,7 @@ type Scope = 'all' | 'open';
  * the row; Assign, Escalate and Chase on the row itself; a click on a row opens its details (S3).
  */
 export const TechnicalOfficeDashboardS1: React.FC = () => {
-  const { jwtToken } = useAuth();
+  const { jwtToken, hasPermission } = useAuth();
   const navigate = useNavigate();
   const [data, setData] = useState<any | null>(null);
   const [scope, setScope] = useState<Scope>('all');
@@ -68,6 +69,10 @@ export const TechnicalOfficeDashboardS1: React.FC = () => {
   };
 
   const openRequest = (item: TechnicalOfficeWorkItem) => navigate(`/internal/technical-office/requests/${encodeURIComponent(item.id)}`);
+  // The inquiry number opens the inquiry's own screen, for a user who may open inquiries.
+  const openInquiry = hasPermission('salesQuotations')
+    ? (inquiryId: string) => navigate(internalPathForTab('sales_quotations'), { state: { inquiryId } })
+    : undefined;
 
   const renderActions = (item: TechnicalOfficeWorkItem) => (
     <div className="flex flex-wrap items-center gap-1.5" data-row-click="ignore">
@@ -161,6 +166,7 @@ export const TechnicalOfficeDashboardS1: React.FC = () => {
         <TechnicalOfficeWorkTable
           items={data?.requests || []}
           onOpenRequest={openRequest}
+          onOpenInquiry={openInquiry}
           renderActions={renderActions}
           order="newest"
           caption="Inquiries sent to the Technical Office"

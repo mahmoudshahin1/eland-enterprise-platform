@@ -3,6 +3,7 @@ import { ErrorState } from '../ui/ErrorState';
 import { useNavigate } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { internalPathForTab } from '../../app/shellRoutes';
 import { fetchEngineerMyWork } from '../../services/technicalOfficeV3ApiService';
 import { TechnicalOfficeWorkTable } from './TechnicalOfficeWorkTable';
 import { TechnicalOfficeLoading } from './TechnicalOfficeLoading';
@@ -16,8 +17,12 @@ import { engineerNextAction, type TechnicalOfficeWorkItem } from './technicalOff
 export const TechnicalOfficeMyWorkS6: React.FC<{
   onOpenDesign?: (requestId: string) => void;
 }> = ({ onOpenDesign }) => {
-  const { jwtToken } = useAuth();
+  const { jwtToken, hasPermission } = useAuth();
   const navigate = useNavigate();
+  // The inquiry number opens the inquiry's own screen, for a user who may open inquiries.
+  const openInquiry = hasPermission('salesQuotations')
+    ? (inquiryId: string) => navigate(internalPathForTab('sales_quotations'), { state: { inquiryId } })
+    : undefined;
   const [items, setItems] = useState<TechnicalOfficeWorkItem[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -91,6 +96,7 @@ export const TechnicalOfficeMyWorkS6: React.FC<{
         <TechnicalOfficeWorkTable
           items={items || []}
           onOpenRequest={open}
+          onOpenInquiry={openInquiry}
           renderActions={renderActions}
           order="urgent"
           defaultExpanded

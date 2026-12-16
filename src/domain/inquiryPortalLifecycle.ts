@@ -49,6 +49,47 @@ export function portalLifecycleLabel(status: PortalLifecycleStatus): string {
   }
 }
 
+/**
+ * Metadata keys only the server writes (the version's lifecycle, its calculation, acceptance, cancellation,
+ * supersession and copy links). A header save sends the whole metadata back from the screen, which can be
+ * older than the server's: these keys keep the server's value, so a stale screen can never move a calculated
+ * version back to "Open" (or undo an acceptance) by saving the delivery port or a metal price.
+ */
+export const SERVER_OWNED_PORTAL_METADATA_KEYS = [
+  'portalLifecycle',
+  'calculatedLineFingerprint',
+  'calculatedAt',
+  'calculatedSnapshot',
+  'versionChangeSummary',
+  'commercialValueState',
+  'acceptedAt',
+  'submittedToSales',
+  'submittedToSalesAt',
+  'canceledAt',
+  'canceledBy',
+  'cancelReason',
+  'supersededAt',
+  'supersededByInquiryId',
+  'supersededByVersion',
+  'portalSnapshot',
+  'copiedFromInquiryId',
+  'copiedFromInquiryNumber',
+  'copiedFromVersion',
+] as const;
+
+/** The client's metadata with every server-owned key set back to the stored value (or left out). */
+export function keepServerOwnedPortalMetadata(
+  existing: Record<string, unknown>,
+  incoming: Record<string, unknown>
+): Record<string, unknown> {
+  const next = { ...incoming };
+  for (const key of SERVER_OWNED_PORTAL_METADATA_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(existing, key)) next[key] = existing[key];
+    else delete next[key];
+  }
+  return next;
+}
+
 export function withPortalLifecycle(
   metadata: unknown,
   lifecycle: PortalLifecycleStatus,

@@ -221,3 +221,23 @@ The owner answered the eight open decisions.
   migration's header.
 - 4 also holds inside the update that records the decision, so a version superseded in the meantime
   cannot decide.
+
+## Owner notes, 16 Dec 2026 (Technical Office links, prices without Calculate)
+
+- Technical Office (S1 and My work): on each row the inquiry number opens the inquiry (sales quotations
+  screen, for users who may open it; otherwise it stays plain text) and the TCR number opens the request
+  details. A click elsewhere on the row keeps opening the request, as before.
+- Prices without Calculate (INQ26-00009): the offer PDF route ran Calculate by itself when the inquiry had
+  no offer yet, and the customer's Download PDF button in the Documents and Quotation tabs was on before
+  Calculate. A download therefore priced the inquiry. Now the route only reads the offer (404 "There is no
+  commercial offer yet. Press Calculate first…" when there is none) and the button stays off until there is
+  an offer. Pricing happens on Calculate alone.
+- A header save (auto-save or Save) sent back the screen's copy of the inquiry's metadata, including the
+  lifecycle it loaded before Calculate. On a calculated inquiry that save could move it back to Draft (OPEN).
+  The server now keeps its own lifecycle, calculation, acceptance, submission, cancellation, supersession
+  and copy keys and ignores the screen's copy of them (keepServerOwnedPortalMetadata).
+- Prices disappearing after adding lines: a new line has no price until Calculate, so the totals hide until
+  the inquiry is calculated again (intended). Right after a header save the price columns can show "—" until
+  the screen reloads; the stored prices are not lost.
+- The version stays V1: a Draft is edited in place. A new version is made only by Copy to new version after
+  the offer was issued and decided, so V1 stays V1 while it is a Draft (by design).

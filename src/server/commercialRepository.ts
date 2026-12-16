@@ -45,6 +45,7 @@ import { readStoredFile, writeStoredFile } from './fileStorage';
 import {
   isInquiryCalculatedOrSubmitted,
   isRevisionWorthyHeaderPatch,
+  keepServerOwnedPortalMetadata,
   portalInquiryEditable,
   portalLifecycleFromInquiry,
   withPortalLifecycle,
@@ -1041,7 +1042,11 @@ export async function updateInquiry(
   let baseCommercialMetadata: Record<string, unknown> | undefined;
   if (input.commercialMetadata !== undefined) {
     const existingMeta = commercialMetadataRecord(inquiry.commercialMetadata);
-    const incomingMeta = stripClientInquiryProcessOverrides(commercialMetadataRecord(input.commercialMetadata));
+    // The screen's copy of server-owned keys (lifecycle, calculation, acceptance…) may be stale: keep the stored ones.
+    const incomingMeta = keepServerOwnedPortalMetadata(
+      existingMeta,
+      stripClientInquiryProcessOverrides(commercialMetadataRecord(input.commercialMetadata))
+    );
     const currentQuote = await prisma.commercialQuotation.findFirst({
       where: { inquiryId: inquiry.id, isCurrent: true },
       select: { issuedAt: true },
