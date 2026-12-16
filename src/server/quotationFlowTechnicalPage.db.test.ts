@@ -157,8 +157,9 @@ describe('Technical Office quotation page', { skip: !hasDb && 'DATABASE_URL not 
     const manualLine = technical.lines.find((l) => l.id === manual.id)!;
     assert.equal((manualLine.drumSchedule as { rows: Array<{ drumCode: string }> }).rows[0].drumCode, 'HAND-1');
     // A drum's type and empty weight only, never its price.
+    assert.ok(Object.keys(technical.drums).length > 0, 'the recalculated drums are described');
     for (const info of Object.values(technical.drums)) {
-      assert.deepEqual(Object.keys(info).sort(), ['description', 'drumType', 'emptyWeightKg']);
+      assert.deepEqual(Object.keys(info).sort(), ['description', 'drumType', 'emptyWeightKg', 'flangeMm', 'widthMm']);
     }
     const activity = await listTechnicalActivity(row.id, people.sales);
     assert.ok(activity.items.some((i) => i.action === 'DRUMS_RECALCULATED' && /1 of 3/.test(i.message ?? '')));
@@ -182,7 +183,7 @@ describe('Technical Office quotation page', { skip: !hasDb && 'DATABASE_URL not 
     );
     const after = saved.lines[0];
     assert.equal(after.requestedLengthMeters, 1100, 'the required length is what the engineer typed, not the 1,200 m cut');
-    assert.equal(after.drumSchedule?.source, 'AUTO');
+    assert.equal((after.drumSchedule as { source?: string } | null)?.source, 'AUTO');
     const keepOld = await updateTechnicalOfficeLine(
       row.id,
       line.id,

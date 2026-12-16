@@ -218,11 +218,22 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
   const drumRows = drumCodes.length
     ? await prisma.drumMaster.findMany({
         where: { drumCode: { in: drumCodes } },
-        select: { drumCode: true, drumType: true, description: true, emptyDrumNetWeightKg: true },
+        select: { drumCode: true, drumType: true, description: true, emptyDrumNetWeightKg: true, flange: true, outerWidth: true },
       })
     : [];
-  const drums: Record<string, { drumType: string | null; description: string | null; emptyWeightKg: number | null }> = {};
-  for (const d of drumRows) drums[d.drumCode] = { drumType: d.drumType, description: d.description, emptyWeightKg: num(d.emptyDrumNetWeightKg) };
+  const drums: Record<
+    string,
+    { drumType: string | null; description: string | null; emptyWeightKg: number | null; flangeMm: number | null; widthMm: number | null }
+  > = {};
+  for (const d of drumRows) {
+    drums[d.drumCode] = {
+      drumType: d.drumType,
+      description: d.description,
+      emptyWeightKg: num(d.emptyDrumNetWeightKg),
+      flangeMm: num(d.flange),
+      widthMm: num(d.outerWidth),
+    };
+  }
   const stamp = readContainerStudyStamp(inquiry.commercialMetadata, inquiry.id);
   const fingerprint = technicalDrumFingerprint(inquiry.lines);
   const lock = readFlowLockMeta(inquiry.commercialMetadata, inquiry.id);

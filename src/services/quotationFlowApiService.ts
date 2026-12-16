@@ -236,6 +236,8 @@ export interface TechnicalDrumInfo {
   drumType: string | null;
   description: string | null;
   emptyWeightKg: number | null;
+  flangeMm?: number | null;
+  widthMm?: number | null;
 }
 
 export interface TechnicalContainerStudyStamp {
