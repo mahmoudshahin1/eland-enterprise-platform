@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type PDFKit from 'pdfkit';
 import type { GradientPaint, Paint } from '../../domain/tds/tdsDiagramGeometry';
 
@@ -38,7 +40,7 @@ export interface PdfCanvas {
   textWidth(text: string, options: Omit<TextOptions, 'color'>): number;
   /** 24x24 outline icon scaled to `size` mm. */
   icon(paths: readonly string[], x: number, y: number, size: number, style: { fill?: string; stroke?: string; strokeWidth?: number }): void;
-  /** Energya Cables logo, `height` mm tall; returns its width. */
+  /** Energya Cables logo (white, for the navy header band), `height` mm tall; returns its width. */
   logo(x: number, y: number, height: number): number;
 }
 
@@ -54,8 +56,23 @@ export function pdfSafeText(text: string): string {
     .replace(/[^\u0000-ÿ–—‘’“”•…€]/g, '?');
 }
 
-const LOGO_BLUE = '#004A99';
-const LOGO_RED = '#E23B2B';
+/**
+ * Energya Cables logo in white on a transparent background, for the navy header band. Made from the brand logo
+ * the company supplied (white wordmark and swoosh, orange CABLES); 712 x 272 px.
+ */
+const LOGO_FILE = path.join(process.cwd(), 'public', 'brand', 'energya-cables-logo-white.png');
+const LOGO_ASPECT = 712 / 272;
+let logoCache: Buffer | null | undefined;
+function logoImage(): Buffer | null {
+  if (logoCache === undefined) {
+    try {
+      logoCache = fs.readFileSync(LOGO_FILE);
+    } catch {
+      logoCache = null;
+    }
+  }
+  return logoCache;
+}
 
 type Box = { x: number; y: number; w: number; h: number };
 
@@ -159,34 +176,16 @@ export function createPdfKitCanvas(doc: PDFKit.PDFDocument): PdfCanvas {
       doc.restore();
     },
     logo(x, y, height) {
-      // Vector redraw of public/brand/energya-cables-logo.svg (viewBox 360x150) with standard PDF fonts.
-      doc.save();
-      doc.translate(pt(x), pt(y)).scale(pt(height) / 150);
-      doc.save();
-      doc.translate(8, 8);
-      const mark = doc.linearGradient(0, 0, 100, 100);
-      mark.stop(0, '#1E5BB8').stop(1, LOGO_BLUE);
-      doc.path('M18 58 C10 28 28 6 58 8 C86 10 96 34 84 54 C72 74 34 78 18 58 Z').fill(mark);
-      const swoosh: Array<[string, number, number]> = [
-        ['M28 50 C34 28 56 20 74 30', 3.2, 0.9],
-        ['M32 54 C40 34 58 28 72 40', 2.5, 0.75],
-        ['M36 58 C44 40 58 36 68 48', 2, 0.6],
-      ];
-      for (const [d, w, o] of swoosh) {
-        doc.save();
-        doc.strokeOpacity(o).lineWidth(w).lineCap('round').path(d).stroke('#ffffff');
-        doc.restore();
+      const width = height * LOGO_ASPECT;
+      const image = logoImage();
+      if (image) {
+        doc.image(image, pt(x), pt(y), { width: pt(width), height: pt(height) });
+        return width;
       }
-      doc.restore();
-      doc.font('Helvetica-Bold').fillColor(LOGO_BLUE).fontSize(48).text('energya', 108, 58 - 48 * 0.8, { lineBreak: false });
-      doc.font('Helvetica-Bold').fillColor(LOGO_RED).fontSize(16).text('CABLES', 148, 86 - 16 * 0.8, { characterSpacing: 6, lineBreak: false });
-      doc.rect(108, 102, 118, 28).fill(LOGO_BLUE);
-      doc.rect(226, 102, 86, 28).fill(LOGO_RED);
-      doc.font('Helvetica-Bold').fillColor('#ffffff');
-      doc.fontSize(15).text('elsewedy', 108, 102 + 6, { width: 118, align: 'center', lineBreak: false });
-      doc.fontSize(14).text('HELAL', 226, 102 + 7, { width: 86, align: 'center', characterSpacing: 1.5, lineBreak: false });
-      doc.restore();
-      return (height * 360) / 150;
+      // Fallback when the image file is missing: the wordmark in white and orange on the navy band.
+      doc.font('Helvetica-Bold').fillColor('#ffffff').fontSize(pt(height * 0.46)).text('energya', pt(x), pt(y + height * 0.18), { lineBreak: false });
+      doc.font('Helvetica-Bold').fillColor('#f0703a').fontSize(pt(height * 0.17)).text('CABLES', pt(x + height * 0.3), pt(y + height * 0.7), { characterSpacing: pt(height * 0.03), lineBreak: false });
+      return width;
     },
   };
 }

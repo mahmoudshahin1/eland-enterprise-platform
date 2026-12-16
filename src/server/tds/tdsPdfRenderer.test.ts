@@ -65,6 +65,18 @@ describe('TDS PDF layout', () => {
     assert.ok(bands.length >= 8, 'eight card title bands plus the strip');
   });
 
+  it('headerBand_logoAndElsewedyHelal: navy band across the top with the white logo and the Elsewedy Helal lockup', () => {
+    const rec = recordingCanvas();
+    renderTdsPdf(buildTdsSheet(lv, { issuedOn }), rec.canvas);
+    const band = rec.rects.find((r) => r.y === 0 && r.width === 210 && r.style.fill === P.navy);
+    assert.ok(band, 'navy band at the top of the page');
+    assert.ok(rec.logos.length === 1 && rec.logos[0].y + rec.logos[0].height <= band.height, 'logo inside the band');
+    for (const word of ['ELSEWEDY', 'HELAL', 'TECHNICAL DATA SHEET']) {
+      const t = rec.texts.find((x) => x.text === word);
+      assert.ok(t && t.y < band.height, `${word} in the band`);
+    }
+  });
+
   it('draws the accent rule under every card title', () => {
     const rec = recordingCanvas();
     renderTdsPdf(buildTdsSheet(lv, { issuedOn }), rec.canvas);
