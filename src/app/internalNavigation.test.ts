@@ -21,3 +21,29 @@ describe('internal navigation: the Cable Parameters page is retired', () => {
     assert.match(read('src/App.tsx'), /BuildViaParametersPage/);
   });
 });
+
+describe('internal navigation: New Inquiry for Sales', () => {
+  it('has its own path that opens the Sales quotations page (permission salesQuotations)', async () => {
+    const { INTERNAL_NEW_INQUIRY_PATH, INTERNAL_TAB_PERMISSION, internalTabFromPath, isInternalNewInquiryPath } = await import('./shellRoutes');
+    assert.equal(INTERNAL_NEW_INQUIRY_PATH, '/internal/new-inquiry');
+    assert.equal(internalTabFromPath('/internal/new-inquiry'), 'sales_quotations');
+    assert.equal(internalTabFromPath('/internal/new-inquiry/'), 'sales_quotations');
+    assert.equal(INTERNAL_TAB_PERMISSION.sales_quotations, 'salesQuotations');
+    assert.equal(isInternalNewInquiryPath('/internal/new-inquiry'), true);
+    assert.equal(isInternalNewInquiryPath('/internal/quotations'), false);
+  });
+
+  it('takes the Cable Parameters place: a sidebar entry and a dashboard button, both gated on salesQuotations', () => {
+    const sidebar = read('src/components/layout/Sidebar.tsx');
+    assert.match(sidebar, /key: 'new_inquiry', path: INTERNAL_NEW_INQUIRY_PATH, label: 'New Inquiry', icon: FilePlus2, permissionKey: 'salesQuotations'/);
+    const dash = read('src/components/internal/InternalDashboard.tsx');
+    assert.match(dash, /hasPermission\('salesQuotations'\) && \([\s\S]{0,200}navigate\(INTERNAL_NEW_INQUIRY_PATH\)[\s\S]{0,200}New Inquiry/);
+  });
+
+  it('the new-inquiry path opens RFQ Intake (customer chosen from Customer Master) on the Sales page, which has a New Inquiry header button', () => {
+    const page = read('src/components/internal/SalesQuotations.tsx');
+    assert.match(page, /onNewInquiryPath \? 'rfq_intake'/);
+    assert.match(page, /data-testid="sales-new-inquiry"/);
+    assert.match(page, /onNewInquiry=\{openNewInquiry\}/);
+  });
+});

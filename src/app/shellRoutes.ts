@@ -22,6 +22,16 @@ export function v2CustomerInquiryIdFromPath(pathname: string): string | null {
   return id ? decodeURIComponent(id) : null;
 }
 
+/**
+ * Staff "New Inquiry": Sales starts an inquiry for a customer chosen from Customer Master (RFQ intake,
+ * the Standard path). It is the RFQ Intake tab of the Sales quotations page, reachable at its own path.
+ */
+export const INTERNAL_NEW_INQUIRY_PATH = '/internal/new-inquiry';
+
+export function isInternalNewInquiryPath(pathname: string): boolean {
+  return normalizeAppPath(pathname) === INTERNAL_NEW_INQUIRY_PATH;
+}
+
 export const CUSTOMER_PROFILE_PATH = '/customer/profile';
 export const INTERNAL_PROFILE_PATH = '/internal/profile';
 export const CUSTOMER_INQUIRIES_PATH = '/customer/inquiries';
@@ -118,6 +128,7 @@ const INTERNAL_PATH_ALIASES: Record<string, InternalPortalTab> = {
   '/internal/costing-calculator': 'costing_pricing',
   '/internal/quotations': 'sales_quotations',
   '/internal/sales-quotations': 'sales_quotations',
+  [INTERNAL_NEW_INQUIRY_PATH]: 'sales_quotations',
   '/internal/sales-orders': 'sales_orders',
   '/internal/sales-agreements': 'sales_orders',
   '/internal/fulfillment': 'sales_orders',

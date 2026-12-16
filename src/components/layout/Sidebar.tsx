@@ -4,7 +4,7 @@ import { PlatformMode, CustomerPortalTab, InternalPortalTab, ModulePermissions }
 import { useAuth } from '../../context/AuthContext';
 import { isInternalNavItemHidden } from '../../domain/technicalOfficeHiddenModules';
 import { isInternalTabAllowed, isV2PlatformAllowed, type InternalNavTab } from '../../domain/internalNavPolicy';
-import { customerPathForTab, internalPathForTab, profilePathForUser } from '../../app/shellRoutes';
+import { INTERNAL_NEW_INQUIRY_PATH, customerPathForTab, internalPathForTab, profilePathForUser } from '../../app/shellRoutes';
 import { CUSTOMER_HOME_NAV_ITEMS } from '../../app/customerPortalNav';
 import { isFocusedWorkspaceUser } from '../../domain/internalNavPolicy';
 import { COSTING_NAV_GROUPS, COSTING_TAB_EVENT, CostingTabNavigation, CostingV3Page, costingNavKeyFor, isCostingV3Page, parseCostingTabEvent } from '../costing/v3/costingV3Nav';
@@ -24,6 +24,7 @@ import {
   Cpu,
   DollarSign,
   FileSpreadsheet,
+  FilePlus2,
   Factory,
   Coins,
   FileUp,
@@ -158,10 +159,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
     group: string;
     /** Shown when the user holds ANY of these permissions (instead of permissionKey). */
     anyOf?: (keyof ModulePermissions)[];
+    /** Entries that open a page inside a module (the staff new-inquiry page) carry their own key and path. */
+    key?: string;
+    path?: string;
   }[] = [
     { id: 'overview', label: 'Internal Dashboard', icon: BarChart3, permissionKey: 'overview', group: 'Overview' },
     { id: 'departments', label: 'Department Workspaces', icon: LayoutGrid, permissionKey: 'overview', group: 'Overview' },
     { id: 'technical_office', label: 'Technical Office', icon: Cpu, permissionKey: 'technicalOffice', group: 'Engineering' },
+    // Sales starts an inquiry for a customer (RFQ intake, Standard path); replaces the retired Cable Parameters entry.
+    { id: 'sales_quotations', key: 'new_inquiry', path: INTERNAL_NEW_INQUIRY_PATH, label: 'New Inquiry', icon: FilePlus2, permissionKey: 'salesQuotations', group: 'Commercial' },
     { id: 'costing_pricing', label: 'Costing Configuration', icon: DollarSign, permissionKey: 'costingPricing', group: 'Commercial' },
     { id: 'sales_quotations', label: 'Sales Quotations', icon: FileSpreadsheet, permissionKey: 'salesQuotations', group: 'Commercial' },
     { id: 'crm', label: 'CRM', icon: Users, permissionKey: 'salesQuotations', group: 'Commercial' },
@@ -445,11 +451,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
             !costingNavy &&
             authorizedInternalNavItems.map((item, idx) => {
               const Icon = item.icon;
-              const path = internalPathForTab(item.id);
+              const path = item.path || internalPathForTab(item.id);
               const showGroupHeader =
                 !isCollapsed && (idx === 0 || authorizedInternalNavItems[idx - 1].group !== item.group);
               return (
-                <div key={item.id}>
+                <div key={item.key || item.id}>
                 {showGroupHeader && (
                   <div className="px-[22px] pt-3.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#99b9da]">
                     {item.group}

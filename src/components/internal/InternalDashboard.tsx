@@ -4,9 +4,10 @@ import { useNavigate } from 'react-router-dom';
 import { InternalPortalTab } from '../../types';
 import { fetchMyWorkflowTasks, type MyWorkflowTask } from '../../services/workflowApiService';
 import { useAuth } from '../../context/AuthContext';
-import { internalPathForTab } from '../../app/shellRoutes';
+import { INTERNAL_NEW_INQUIRY_PATH, internalPathForTab } from '../../app/shellRoutes';
 import {
   FileText,
+  FilePlus2,
   FileCheck,
   Users,
   Wrench,
@@ -40,7 +41,7 @@ interface InternalDashboardProps {
 }
 
 export const InternalDashboard: React.FC<InternalDashboardProps> = ({ onNavigateTab }) => {
-  const { jwtToken, currentUser } = useAuth();
+  const { jwtToken, currentUser, hasPermission } = useAuth();
   const navigate = useNavigate();
   const [kpis, setKpis] = useState<{
     activeCustomers: number;
@@ -125,6 +126,12 @@ export const InternalDashboard: React.FC<InternalDashboardProps> = ({ onNavigate
               <FileText className="h-4 w-4" aria-hidden />
               Quotations
             </button>
+            {hasPermission('salesQuotations') && (
+              <button type="button" className="eq-btn2" onClick={() => navigate(INTERNAL_NEW_INQUIRY_PATH)} data-testid="dashboard-new-inquiry">
+                <FilePlus2 className="h-4 w-4" aria-hidden />
+                New Inquiry
+              </button>
+            )}
             <button type="button" className="eq-btn2" onClick={() => onNavigateTab('master_data')}>
               <FileSpreadsheet className="h-4 w-4" aria-hidden />
               Master data import
