@@ -20,10 +20,10 @@ interface CustomerQuotationViewProps {
   quotation: V2QuotationDto;
   onUpdated?: () => void;
   /**
-   * The page's offer bar is showing this offer's decision. Its Accept Offer is then the screen's one
-   * primary action, so Accept here is a secondary button.
+   * False on the customer inquiry screen: there the offer decision is on the screen's ActionBar (Accept
+   * Offer is its one primary action), only while the offer waits for the decision.
    */
-  decisionOnOfferBar?: boolean;
+  showDecision?: boolean;
 }
 
 /**
@@ -35,7 +35,7 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
   inquiryId,
   quotation,
   onUpdated,
-  decisionOnOfferBar = false,
+  showDecision = true,
 }) => {
   const { jwtToken } = useAuth();
   const view = sanitizeCustomerQuotation(quotation);
@@ -213,7 +213,7 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
         </p>
       </Card>
 
-      {issued && !view.customerDecision && (
+      {showDecision && issued && !view.customerDecision && (
         <Card className="p-5 border border-slate-200 space-y-3">
           <h3 className="text-sm font-bold text-slate-900">Your decision</h3>
           <textarea
@@ -231,14 +231,7 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
             actions={(['ACCEPT', 'REJECT', 'CLARIFICATION'] as const).map((decision) => ({
               id: `decision-${decision.toLowerCase()}`,
               label: decision === 'ACCEPT' ? 'Accept' : decision === 'REJECT' ? 'Reject' : 'Request Clarification',
-              kind:
-                decision === 'ACCEPT'
-                  ? decisionOnOfferBar
-                    ? ('secondary' as const)
-                    : ('primary' as const)
-                  : decision === 'REJECT'
-                    ? ('danger' as const)
-                    : ('secondary' as const),
+              kind: decision === 'ACCEPT' ? ('primary' as const) : decision === 'REJECT' ? ('danger' as const) : ('secondary' as const),
               inMenu: decision !== 'ACCEPT',
               disabled: decisionBusy || !jwtToken,
               onClick: () => {

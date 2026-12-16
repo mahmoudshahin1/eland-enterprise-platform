@@ -209,8 +209,12 @@ export const ActionBar: React.FC<Props> = ({
               data-action={`${reasonAction.id}-confirm`}
               onClick={async () => {
                 const text = reasonFor.text.trim();
-                await reasonAction.reason!.onConfirm(text);
-                setReasonFor(null);
+                try {
+                  await reasonAction.reason!.onConfirm(text);
+                  setReasonFor(null);
+                } catch {
+                  // The action shows its own error; the reason box keeps the typed text for another try.
+                }
               }}
             >
               {reasonAction.reason.confirmLabel}

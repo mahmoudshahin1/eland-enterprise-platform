@@ -62,6 +62,10 @@ describe('Phase 6: the line tolerance is every drum line tolerance', () => {
     // The same number written differently ("4.0" against 4) is not a mismatch.
     const written = [row('a', { drumTolerancePercent: '4.0', drumTolerancePositivePercent: '4.00', drumToleranceNegativePercent: '4' })];
     assert.equal(applyLineToleranceToDrumRows(written, { plusPercent: 4, minusPercent: 4 }), written);
+    // An old row without the +/- fields reads them from the single tolerance, like the plan signature.
+    const old = [{ id: 'old', drumTolerancePercent: '4' }];
+    assert.equal(applyLineToleranceToDrumRows(old, { plusPercent: 4, minusPercent: 4 }), old);
+    assert.notEqual(applyLineToleranceToDrumRows(old, { plusPercent: 4, minusPercent: 2 }), old);
     // An empty value still counts as different.
     const blank = [row('a', { drumTolerancePercent: '4', drumTolerancePositivePercent: '', drumToleranceNegativePercent: '4' })];
     assert.notEqual(applyLineToleranceToDrumRows(blank, { plusPercent: 4, minusPercent: 4 }), blank);

@@ -44,8 +44,8 @@ FROM (
     ON o."customerId" = s."customerId"
    AND o."id" <> s."id"
    AND COALESCE(o."commercialMetadata"->>'portalSnapshot', 'false') <> 'true'
-   AND COALESCE(o."commercialMetadata"->>'displayInquiryNumber', o."inquiryNumber")
-       = COALESCE(s."commercialMetadata"->>'displayInquiryNumber', s."inquiryNumber")
+   AND COALESCE(NULLIF(TRIM(o."commercialMetadata"->>'displayInquiryNumber'), ''), o."inquiryNumber")
+       = COALESCE(NULLIF(TRIM(s."commercialMetadata"->>'displayInquiryNumber'), ''), s."inquiryNumber")
   WHERE COALESCE(s."commercialMetadata"->>'portalSnapshot', 'false') = 'true'
   ORDER BY s."id", o."isCurrent" DESC, o."versionNo" DESC, o."createdAt" DESC
 ) src

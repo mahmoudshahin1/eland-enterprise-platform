@@ -89,7 +89,12 @@ import { formatVersionChangeLines, type VersionChangeItem } from '../../domain/i
 import { customerInquiryDetailPath } from '../../app/shellRoutes';
 import { fetchV2Quotation, v2QuotationPdfUrl, type V2QuotationDto } from '../../services/v2QuotationApiService';
 import { CustomerQuotationView } from '../customer/CustomerQuotationView';
-import { CustomerOfferDecisionBar, offerAwaitsCustomerDecision } from '../customer/CustomerOfferDecisionBar';
+import {
+  CustomerOfferDecision,
+  CustomerOfferDecisionBar,
+  customerOfferDecisionActions,
+  offerAwaitsCustomerDecision,
+} from '../customer/CustomerOfferDecisionBar';
 import { DrumScheduleButton } from './DrumScheduleButton';
 import { InquiryAutomaticProcessingPanel } from './InquiryAutomaticProcessingPanel';
 import { StaffV2QuotationPanel } from './StaffV2QuotationPanel';
@@ -2259,20 +2264,6 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         </div>
       )}
 
-      {customerOfferDecisionPending && v2Quotation && (
-        <CustomerOfferDecisionBar
-          inquiryId={inquiry.id}
-          quotation={v2Quotation}
-          grandTotalLabel={
-            !commercialFiguresPending && commercialTotals.grandTotal != null
-              ? formatCommercialMoney(commercialTotals.grandTotal)
-              : v2Quotation.sellingPrice != null
-                ? `${Number(v2Quotation.sellingPrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${inquiry.currency || 'USD'}`
-                : null
-          }
-          onDecided={() => load()}
-        />
-      )}
       {!isCustomer && v2Quotation && (
         <div className="eq-panel flex flex-wrap items-center gap-2 px-4 py-2.5" data-testid="internal-offer-documents">
           <span className="text-[12px] font-bold uppercase tracking-[0.1em] text-[#003d7c]">
@@ -2352,41 +2343,95 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             }
             actions={
               <div className="flex flex-col gap-2">
-              <CustomerInquiryPrimaryActions
-                offerDecisionPending={customerOfferDecisionPending}
-                canEdit={isEditable}
-                editHidden={versionView?.state === 'APPROVED' || Boolean(versionView?.isSuperseded)}
-                editBlockedReason={versionView?.lockedLine}
-                canSave={Boolean(isEditable && headerIsDirty)}
-                canCalculate={Boolean(inquiry && portalInquiryEditable(inquiry) && canCalculate)}
-                canApprove={canApproveInquiry}
-                canSendToSales={canSendToSales}
-                canCancel={Boolean(canCancel)}
-                canCopy={Boolean(inquiry)}
-                canCreateRevision={canCreateRevision}
-                canDiscardRevision={isDraftRevision}
-                calculateLabel={portalLifecycle === 'NOT_SUBMITTED' ? 'Recalculate' : 'Calculate'}
-                savingHeader={savingHeader}
-                costingLoading={costingLoading}
-                hasLines={(inquiry.lines || []).length > 0}
-                onCreateRevision={() => setRevisionDialogOpen(true)}
-                onDiscardRevision={() => void handleDiscardRevision()}
-                onEdit={() => {
-                  setHeaderExpandSignal((n) => n + 1);
-                  document.getElementById('inquiry-header')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }}
-                onSave={() => void saveHeader()}
-                onCalculate={() => void runCalculateInquiry()}
-                onApprove={() => openContractStep()}
-                onSendToSales={() => openContractStep()}
-                onCancel={() => setConfirmCancelOpen(true)}
-                onCopy={() => void handleCopyInquiry()}
-              />
+              {customerOfferDecisionPending && v2Quotation ? (
+                <CustomerOfferDecision inquiryId={inquiry.id} quotation={v2Quotation} onDecided={() => load()}>
+                  {(offer) => (
+                    <CustomerInquiryPrimaryActions
+                      offerDecisionPending
+                      offerActions={customerOfferDecisionActions(offer, {
+                        inquiryId: inquiry.id,
+                        quotationNumber: v2Quotation.quotationNumber,
+                      })}
+                      offerError={offer.error}
+                        canEdit={isEditable}
+                        editHidden={versionView?.state === 'APPROVED' || Boolean(versionView?.isSuperseded)}
+                        editBlockedReason={versionView?.lockedLine}
+                        canSave={Boolean(isEditable && headerIsDirty)}
+                        canCalculate={Boolean(inquiry && portalInquiryEditable(inquiry) && canCalculate)}
+                        canApprove={canApproveInquiry}
+                        canSendToSales={canSendToSales}
+                        canCancel={Boolean(canCancel)}
+                        canCopy={Boolean(inquiry)}
+                        canCreateRevision={canCreateRevision}
+                        canDiscardRevision={isDraftRevision}
+                        calculateLabel={portalLifecycle === 'NOT_SUBMITTED' ? 'Recalculate' : 'Calculate'}
+                        savingHeader={savingHeader}
+                        costingLoading={costingLoading}
+                        hasLines={(inquiry.lines || []).length > 0}
+                        onCreateRevision={() => setRevisionDialogOpen(true)}
+                        onDiscardRevision={() => void handleDiscardRevision()}
+                        onEdit={() => {
+                          setHeaderExpandSignal((n) => n + 1);
+                          document.getElementById('inquiry-header')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }}
+                        onSave={() => void saveHeader()}
+                        onCalculate={() => void runCalculateInquiry()}
+                        onApprove={() => openContractStep()}
+                        onSendToSales={() => openContractStep()}
+                        onCancel={() => setConfirmCancelOpen(true)}
+                        onCopy={() => void handleCopyInquiry()}
+                    />
+                  )}
+                </CustomerOfferDecision>
+              ) : (
+                <CustomerInquiryPrimaryActions
+                  canEdit={isEditable}
+                  editHidden={versionView?.state === 'APPROVED' || Boolean(versionView?.isSuperseded)}
+                  editBlockedReason={versionView?.lockedLine}
+                  canSave={Boolean(isEditable && headerIsDirty)}
+                  canCalculate={Boolean(inquiry && portalInquiryEditable(inquiry) && canCalculate)}
+                  canApprove={canApproveInquiry}
+                  canSendToSales={canSendToSales}
+                  canCancel={Boolean(canCancel)}
+                  canCopy={Boolean(inquiry)}
+                  canCreateRevision={canCreateRevision}
+                  canDiscardRevision={isDraftRevision}
+                  calculateLabel={portalLifecycle === 'NOT_SUBMITTED' ? 'Recalculate' : 'Calculate'}
+                  savingHeader={savingHeader}
+                  costingLoading={costingLoading}
+                  hasLines={(inquiry.lines || []).length > 0}
+                  onCreateRevision={() => setRevisionDialogOpen(true)}
+                  onDiscardRevision={() => void handleDiscardRevision()}
+                  onEdit={() => {
+                    setHeaderExpandSignal((n) => n + 1);
+                    document.getElementById('inquiry-header')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                  onSave={() => void saveHeader()}
+                  onCalculate={() => void runCalculateInquiry()}
+                  onApprove={() => openContractStep()}
+                  onSendToSales={() => openContractStep()}
+                  onCancel={() => setConfirmCancelOpen(true)}
+                  onCopy={() => void handleCopyInquiry()}
+                />
+              )}
               {headerNav}
               </div>
             }
           />
         </div>
+      )}
+
+      {customerOfferDecisionPending && v2Quotation && (
+        <CustomerOfferDecisionBar
+          quotation={v2Quotation}
+          grandTotalLabel={
+            !commercialFiguresPending && commercialTotals.grandTotal != null
+              ? formatCommercialMoney(commercialTotals.grandTotal)
+              : v2Quotation.sellingPrice != null
+                ? `${Number(v2Quotation.sellingPrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${inquiry.currency || 'USD'}`
+                : null
+          }
+        />
       )}
 
       {/* Top Workspace Header Bar */}
@@ -3495,7 +3540,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   <CustomerQuotationView
                     inquiryId={inquiry.id}
                     quotation={v2Quotation}
-                    decisionOnOfferBar={customerOfferDecisionPending}
+                    showDecision={false}
                     onUpdated={() => void load()}
                   />
                 )}

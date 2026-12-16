@@ -148,10 +148,13 @@ Presentation only: no data fetching, route, permission or business rule changed.
 
 Open after this batch:
 
-- (Fixed in the final review) While an issued offer waits for the customer's decision, Accept Offer on the
-  offer bar is the screen's one primary action: the inquiry bar shows no primary (customerInquiryPrimaryAction
-  returns 'offer_decision') and the Quotation tab's Accept is secondary. The offer bar keeps Request
-  Clarification and Decline as visible buttons, as before.
+- (Fixed in the final review) While an issued offer waits for the customer's decision, the offer decision is on
+  the inquiry screen's ActionBar: Accept Offer is its one primary action, Download Offer PDF and Drum Schedule
+  are secondaries on the bar, and Request Clarification and Decline are in "More actions" with their reason
+  box (customerOfferDecisionActions). The other inquiry actions step down (customerInquiryPrimaryAction
+  returns 'offer_decision'). The "Offer ready" strip moved under the page header and is information only.
+  On the inquiry screen the Quotation tab shows no decision of its own (showDecision={false}), so the
+  customer decides only while the page says the offer waits (not on a draft or a zero-total offer).
 - Other version text built on screens, outside the three named items: CommercialInquiryDetail ("Copied V… to
   new version V…", the accepted note "Superseded by V…", "Revision of V…", the staff quotation rows and the
   quotation label), CustomerOfferDecisionBar, InquiryVersionsPanel, InquiryVersionBanner, QuotationSectionV2
@@ -172,6 +175,9 @@ Open after this batch:
 - The migration (not yet deployed, so edited in place) leaves history snapshots out of the version-chain
   re-key and then gives each snapshot the key of the same customer's inquiry with the same display number.
 - The activity list of an inquiry reads the other versions of the same customer only, like the versions list.
-- The drum-line tolerance check compares numbers, so "4.0" and 4 match and no Apply banner shows for them.
+- The drum-line tolerance check compares numbers, so "4.0" and 4 match and no Apply banner shows for them;
+  an old drum row without the +/- fields reads them from its single tolerance, as the plan signature does.
+- Pre-deploy: a version copied from a history snapshot is not reached by the chain re-key (1b leaves
+  snapshots out) and keeps its old key while its snapshot moves. Count such rows before deploying (N-F2-3).
 - The draft offer uses the same tolerance clause as the issued offer: 0% when no line has a tolerance, the
   line value when all lines agree, and the template's +/- 5% when lines differ (needs the owner's word).

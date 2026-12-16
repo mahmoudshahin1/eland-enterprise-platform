@@ -1678,3 +1678,46 @@ None found.
   - The customer tour lost its Calculate and Approve quotation anchors: `tourSteps.ts:96`, `:107` against `ActionBar.tsx:139`.
 - **FIX REQUIRED: P6-2.** The draft offer still prints "+/- 5% per drum" for lines with no tolerance (`commercialOfferDocument.ts:838-862`).
 - **APPROVED:** items 1 to 9, 11 to 16, P6-1, P6-3 and P6-4. Items 1 and 7 are now approved; the migration is safe as written, given the pre-deploy checks in N-F2-3 and N-F2-5.
+
+## Final whole-branch review, pass 3
+
+Date: 2026-12-16. Branch `feature/inquiry-versioning` at `9af5a09`; reviewed `git diff bf2881a..9af5a09` against pass 2. Checks: `tscheck` total 40 (baseline); `customerScreenRules`, `phase6DrumToleranceAndRowOpen`, `designLayer`, `v2FoundationPrimitives`, `commercialOfferSingleSource`, `CustomerHomeHero`, `customerInquiryChromeGuard`: 71 pass, 0 fail; `inquiryVersionGrouping.db.test.ts` on the scratch database: 4 pass (it runs steps 1b and 1c limited to its own rows, so 1c is valid PostgreSQL). The migration itself was not run.
+
+### Findings
+
+1. **FIX REQUIRED (item 10.2): the one primary is not in the ActionBar while an offer waits.** `customerInquiryPrimaryAction` now returns `offer_decision`, the inquiry bar shows no primary and the Standard tab's Accept is secondary, so only one filled primary shows. But that primary is the page-local orange "Accept Offer" in `CustomerOfferDecisionBar.tsx:116-142`, rendered above the page header (`CommercialInquiryDetail.tsx:2262`, header at `:2337`). 10.2 and the Done-when ask for the one primary "in the ActionBar", in the same place on every page; 10.1 forbids a page-local button row. Pass 2 asked for exactly this ("render the decision through that ActionBar instead of a second bar or a page-local row"). **Fix:** when `offerDecisionPending`, let `CustomerInquiryPrimaryActions` carry Accept Offer as the `primary`, Request Clarification and Decline as `reason` actions in More actions, and Download Offer PDF as secondary. Keep `CustomerOfferDecisionBar` as an information strip only (number, total, validity, clarification badge), placed under the header. Extend the test so the offer bar has no decision buttons. Hiding the header primary loses nothing: Copy to new version stays on the bar and Calculate, Approve and Send to Sales stay in More actions.
+2. **Non-blocking: two primaries can still show in narrow states.** `CustomerQuotationView.tsx:216` shows its decision card on `issued && !customerDecision`. The page uses `offerAwaitsCustomerDecision`, which is false for a draft or OPEN lifecycle, a computed total of 0, or `issuedAt` unset with status ISSUED. In those states Accept is `primary` beside the header's primary (Standard path). **Fix:** pass the page predicate in and show the card only when it is true (rc7 already says no decision there).
+3. **Fixed (tour).** `ActionBar.tsx:142` and `:174` render `data-tour`; Calculate, Approve Quotation and Send to Sales carry it. Non-blocking: a menu item is not rendered while the menu is closed, so the Calculate step is skipped whenever Calculate is not the primary (after calculation, and while an offer waits). This is recorded in the follow-ups; the first-run draft state keeps both steps.
+4. **Fixed (P6-2).** `commercialOfferDocument.ts:849-850` passes `offerTolerancePercent(inquiry.lines)` into the draft, the same function as the issued offer (`v2QuotationRepository.ts:982`). `cableTolerancePercent` is not hidden from customers (`commercialProjection.ts:11`), so both documents print the same clause. The new test covers 0% and 3%. Mixed lines still print the template 5% on both (N-F2-6, owner).
+5. **Fixed (N-F2-1).** `listInquiryActivity` (`commercialRepository.ts:2605-2612`) limits the family to the inquiry's `customerId`; the DB test covers it.
+6. **Migration 1c: correct and cannot cross customers** (`migration.sql:38-53`). `customerId` is NOT NULL and the join requires equality. `DISTINCT ON (s.id)` with `ORDER BY s.id, …` is valid. 1c runs after 1b, so it copies the re-keyed key. Snapshots are isCurrent=false, so the unique-index check is unaffected. Non-blocking:
+   - A version copied *from* a snapshot (`supersedesInquiryId` = the snapshot, `inquiryPortalLifecycleRepository.ts:501`) is neither an anchor nor reached in 1b (`:21`, `:27`), so it keeps its old key while 1c moves its snapshot. If the N-F2-3 count is not 0, also re-key the descendants of snapshots after 1c.
+   - `COALESCE(meta->>'displayInquiryNumber', inquiryNumber)` does not treat `''` as missing, unlike `displayInquiryNumber()`. Use `COALESCE(NULLIF(TRIM(…),''), "inquiryNumber")`; an unmatched snapshot just keeps its key.
+   - The migration was edited in place again (N-F2-2): a database that already applied it gets neither 1b nor 1c.
+7. **Partly fixed (N-F2-8), non-blocking.** `sameTolerance` (`drumScheduleSummary.ts:119-122`) fixes "4.0" against 4. An old row without the +/- fields (undefined) still shows the banner, and Apply does not change `drumPlanRowsSignature` (`drumPlanConfirmReadiness.ts:83-84` falls back to `drumTolerancePercent`), so nothing is saved and the banner returns. **Fix:** fall back to `drumTolerancePercent` for an undefined side, as the signature does.
+
+### Verdicts
+
+| Item | Verdict |
+|---|---|
+| 1. One inquiry, versions as children | APPROVED (1c checked) |
+| 2. Registers open on the table | APPROVED |
+| 3. Number opens; Back restores | APPROVED |
+| 4. Version shown in the open inquiry | APPROVED |
+| 5. One row, versions nested | APPROVED |
+| 6. Quotation carries the version | APPROVED |
+| 7. Version control and Activity; versions for all roles | APPROVED (Activity now scoped) |
+| 8. Edit in place or copy | APPROVED |
+| 9. Shared design layer | APPROVED |
+| 10. Screen design rules | FIX REQUIRED (finding 1) |
+| 11. Lists open on the list | APPROVED |
+| 12. TO manager overview | APPROVED |
+| 13. TO engineer My work | APPROVED |
+| 14. Sales one path | APPROVED |
+| 15. Standard path | APPROVED |
+| 16. TO request pages | APPROVED |
+| Phase 6 (P6-1 to P6-4, 0% clause) | APPROVED |
+
+### Overall verdict
+
+**FIX REQUIRED**: item 10 only (finding 1, a small change in `CustomerInquiryPrimaryActions` and `CustomerOfferDecisionBar`). Everything else is approved, subject to the pre-deploy checks N-F2-3 and N-F2-5 and the owner items N-F2-6, N-F2-7 and N-F2-10.

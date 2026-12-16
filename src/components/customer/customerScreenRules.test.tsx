@@ -8,6 +8,7 @@ import type { CommercialInquiryDto } from '../../services/commercialInquiryApiSe
 import { CustomerHomeHero } from './CustomerHomeHero';
 import { CustomerInquiryDetailHero, CustomerInquiryPrimaryActions } from './CustomerInquiryDetailChrome';
 import { customerInquiryPrimaryAction } from './customerInquiryDetailPresentation';
+import { CustomerOfferDecisionBar, customerOfferDecisionActions } from './CustomerOfferDecisionBar';
 import {
   V2CustomerDashboardView,
   V2CustomerInquiryDetailView,
@@ -243,19 +244,46 @@ describe('item 10.2: one primary action per customer screen, in the shared Actio
     assert.match(quotation, /inMenu: decision !== 'ACCEPT'/);
   });
 
-  it('while an offer waits for a decision, the offer bar holds the one primary action', () => {
+  it("while an offer waits for a decision, Accept Offer is the ActionBar's one primary action", () => {
     assert.equal(customerInquiryPrimaryAction({ offerDecisionPending: true, canApprove: true }), 'offer_decision');
     assert.equal(customerInquiryPrimaryAction({ offerDecisionPending: true, canCreateRevision: true }), 'offer_decision');
+    const offer = { busy: false, download: async () => undefined, decide: async () => undefined };
+    // The Drum Schedule control needs the signed-in session; leave it out of the static render.
+    const offerActions = customerOfferDecisionActions(offer, { inquiryId: 'inq-1', quotationNumber: 'QUO-1' }).filter(
+      (a) => a.id !== 'drum-schedule'
+    );
     for (const state of [{}, { canApprove: true }, { canSendToSales: true }, { canCreateRevision: true }]) {
-      const html = render(<CustomerInquiryPrimaryActions {...primaryActionProps} {...state} offerDecisionPending />);
-      assert.equal(countPrimaries(html), 0, JSON.stringify(state));
+      const html = render(
+        <CustomerInquiryPrimaryActions {...primaryActionProps} {...state} offerDecisionPending offerActions={offerActions} />
+      );
+      assert.equal(countPrimaries(html), 1, JSON.stringify(state));
+      assert.match(html, /class="[^"]*bg-\[#0050a2\] text-white[^"]*"[^>]*data-action="accept-offer"/);
+      assert.match(html, /data-action="download-offer"/);
+      // Request Clarification and Decline sit in "More actions" (closed in the first render).
+      assert.match(html, /data-action="more-actions"/);
+      assert.doesNotMatch(html, /data-action="decline-offer"|data-action="clarify-offer"/);
     }
+    const clarify = offerActions.find((a) => a.id === 'clarify-offer');
+    const decline = offerActions.find((a) => a.id === 'decline-offer');
+    assert.ok(clarify?.inMenu && clarify.reason, 'Request Clarification asks for its reason, in the menu');
+    assert.ok(decline?.inMenu && decline.reason && decline.kind === 'danger', 'Decline asks for its reason, in the menu');
+    // The offer strip under the header is information only.
+    const strip = render(
+      <CustomerOfferDecisionBar
+        quotation={{ id: 'q', quotationNumber: 'QUO-1', versionNo: 1, issuedAt: '2026-12-01T00:00:00Z' } as never}
+        grandTotalLabel="100.00 USD"
+      />
+    );
+    assert.match(strip, /Offer ready/);
+    assert.doesNotMatch(strip, /<button/);
     const detail = read('src/components/inquiry-quotation/CommercialInquiryDetail.tsx');
-    assert.match(detail, /offerDecisionPending=\{customerOfferDecisionPending\}/);
-    assert.match(detail, /decisionOnOfferBar=\{customerOfferDecisionPending\}/);
+    assert.match(detail, /offerActions=\{customerOfferDecisionActions\(offer/);
     assert.match(detail, /\{customerOfferDecisionPending && v2Quotation && \(\s*<CustomerOfferDecisionBar/);
-    // The quotation tab's Accept steps down to secondary while the offer bar shows the decision.
-    assert.match(read(`${C}/CustomerQuotationView.tsx`), /decisionOnOfferBar\s*\?\s*\('secondary' as const\)/);
+    // The strip sits under the page header.
+    assert.ok(detail.indexOf('<CustomerOfferDecisionBar') > detail.indexOf('<CustomerInquiryPrimaryActions'));
+    // The Quotation tab shows no decision of its own on the inquiry screen.
+    assert.match(detail, /<CustomerQuotationView[\s\S]*?showDecision=\{false\}/);
+    assert.match(read(`${C}/CustomerQuotationView.tsx`), /\{showDecision && issued && !view\.customerDecision && \(/);
   });
 
   it('the product tour still finds Calculate and Approve quotation on the action bar', () => {

@@ -136,8 +136,9 @@ export function applyLineToleranceToDrumRows<
   const next = rows.map((row) => {
     if (
       sameTolerance(row.drumTolerancePercent, plus) &&
-      sameTolerance(row.drumTolerancePositivePercent, plus) &&
-      sameTolerance(row.drumToleranceNegativePercent, minus)
+      // A missing side reads as the single drum tolerance, as the saved plan's signature reads it.
+      sameTolerance(row.drumTolerancePositivePercent ?? row.drumTolerancePercent, plus) &&
+      sameTolerance(row.drumToleranceNegativePercent ?? row.drumTolerancePercent, minus)
     ) {
       return row;
     }

@@ -34,9 +34,15 @@ export function CustomerInquiryPrimaryActions({
   editHidden = false,
   editBlockedReason,
   offerDecisionPending = false,
+  offerActions = [],
+  offerError = null,
 }: {
   /** An issued offer waits for the customer's decision: its Accept is the screen's one primary action. */
   offerDecisionPending?: boolean;
+  /** The offer decision's actions (customerOfferDecisionActions), shown while the offer waits. */
+  offerActions?: ActionBarAction[];
+  /** The offer decision's last error. */
+  offerError?: string | null;
   /** Item 8: an approved or earlier version shows no Edit or Save at all. */
   editHidden?: boolean;
   /** Why Edit is disabled, shown on the button. */
@@ -73,6 +79,8 @@ export function CustomerInquiryPrimaryActions({
       : 'This version cannot be calculated now.';
 
   const actions: ActionBarAction[] = [
+    // While an offer waits for the decision, Accept Offer (first of offerActions) is the one primary action.
+    ...(offerDecisionPending ? offerActions : []),
     // The one primary action. `tour` keeps the product tour's anchors (tourSteps.ts) on these buttons.
     {
       id: 'inquiry-copy-to-new-version',
@@ -141,5 +149,5 @@ export function CustomerInquiryPrimaryActions({
     { id: 'inquiry-copy', label: 'Copy', inMenu: true, disabled: !canCopy, onClick: onCopy },
   ];
 
-  return <CustomerActionBar title="Inquiry actions" testId="customer-inquiry-actions" actions={actions} />;
+  return <CustomerActionBar title="Inquiry actions" testId="customer-inquiry-actions" actions={actions} error={offerError} />;
 }
