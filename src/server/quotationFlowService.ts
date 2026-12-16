@@ -497,6 +497,25 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
 // ---------------------------------------------------------------------------------------------
 // Reading the path (tracker)
 
+/**
+ * Work emails for the tracker: one per step's actor, and the creator's when the stored creator name
+ * matches exactly one active account (the version keeps only a name).
+ */
+async function trackerContacts(actorIds: Array<string | null | undefined>, createdBy: string | null) {
+  const prisma = prismaOrThrow();
+  const ids = [...new Set(actorIds.filter((v): v is string => Boolean(v)))];
+  const [actors, creators] = await Promise.all([
+    ids.length ? prisma.userAccount.findMany({ where: { id: { in: ids } }, select: { id: true, email: true } }) : Promise.resolve([]),
+    createdBy
+      ? prisma.userAccount.findMany({ where: { userType: 'internal', OR: [{ fullName: createdBy }, { email: createdBy }] }, select: { email: true }, take: 2 })
+      : Promise.resolve([]),
+  ]);
+  return {
+    emails: new Map(actors.map((a) => [a.id, a.email] as const)),
+    creatorEmail: creators.length === 1 ? creators[0].email : null,
+  };
+}
+
 export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
   const who = requireActor(actor);
   if (!anyFlowRole(who.roles)) throw new QuotationFlowError('Your role does not take part in the quotation path.', 'FORBIDDEN');
@@ -510,13 +529,19 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
       ? prisma.commercialInquiry.findMany({
           where: { inquiryGroupKey: version.inquiryGroupKey },
           orderBy: [{ versionNo: 'desc' }, { createdAt: 'desc' }],
-          select: { id: true, inquiryNumber: true, versionNo: true, isCurrent: true, createdAt: true, quotationFlow: { select: { stage: true, toStatus: true } } },
+          select: { id: true, inquiryNumber: true, versionNo: true, isCurrent: true, createdAt: true, createdBy: true, quotationFlow: { select: { stage: true, toStatus: true } } },
         })
       : Promise.resolve([]),
   ]);
   // The big counter starts at the first version (the versions come newest first).
-  const createdAt = versions.length ? versions[versions.length - 1].createdAt : version.createdAt;
-  const names = await userNames([state.holderUserId, version.quotationFlow?.salesUserId, ...events.map((e) => e.targetUserId)]);
+  const first = versions.length ? versions[versions.length - 1] : null;
+  const createdAt = first ? first.createdAt : version.createdAt;
+  const createdBy = (first ? first.createdBy : version.createdBy) || null;
+  const [names, contacts, technicalSummary] = await Promise.all([
+    userNames([state.holderUserId, version.quotationFlow?.salesUserId, ...events.map((e) => e.targetUserId)]),
+    trackerContacts(events.map((e) => e.actorUserId), createdBy),
+    getQuotationTechnicalSummary(version.id).catch(() => null),
+  ]);
   const counters = computeFlowCounters({ createdAt, events, now: new Date() });
   const onPath = !isVipInquiry(version);
   const actions = version.isCurrent && onPath && version.status !== 'CANCELLED' && version.status !== 'CLOSED' ? availableFlowActions(state, who.id, who.roles) : [];
@@ -546,6 +571,10 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
     counters,
     availableActions: actions,
     containerStudyShownByDefault: containerStudyShownByDefault(version.marketRegion),
+    /** The tracker's first step: when the first version was made, and by whom. */
+    created: { at: createdAt, byName: createdBy, byEmail: contacts.creatorEmail },
+    /** Drums and containers on this version (no prices). */
+    technicalSummary,
     versions: versions.map((v) => ({
       id: v.id,
       inquiryNumber: v.inquiryNumber,
@@ -569,6 +598,7 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
         toStage: e.toStage,
         toStatus: e.toStatus,
         actorName: e.actorName,
+        actorEmail: e.actorUserId ? contacts.emails.get(e.actorUserId) ?? null : null,
         targetName: e.targetUserId ? names.get(e.targetUserId) ?? null : null,
         comment: visibleComment(who.roles, e.action, e.comment),
         answer: e.answer,
