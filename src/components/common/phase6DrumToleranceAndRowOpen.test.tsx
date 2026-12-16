@@ -8,7 +8,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { DrumSelectionWorkflowPanel } from './DrumSelectionWorkflowPanel';
 import { DrumCuttingScheduleTable, LOCKED_DRUM_TOLERANCE_TITLE } from './DrumCuttingScheduleTable';
 import { lineToleranceCommitAction } from '../inquiry-quotation/LineToleranceCell';
-import { offerTolerancePercent, resolveCommercialOfferDisplayDocument } from '../../domain/commercialOfferDocument';
+import {
+  OFFER_TOLERANCE_PER_LINE_TEXT,
+  offerToleranceClauseText,
+  offerTolerancePercent,
+  resolveCommercialOfferDisplayDocument,
+  withOfferLineTolerance,
+} from '../../domain/commercialOfferDocument';
+import { splitDescription } from '../../server/commercialOfferPdfLayout';
 import {
   applyLineToleranceToDrumRows,
   lineToleranceLocksDrumTolerance,
@@ -219,6 +226,27 @@ describe('Offer tolerance clause (owner decision: no tolerance prints 0%)', () =
   });
 
   it('the draft offer prints 0% when no line has a tolerance, and the line value when one does', () => {
+    const draftDoc = (tolerances: Array<number | null>, minus: Array<number | null> = []) =>
+      resolveCommercialOfferDisplayDocument({
+        inquiry: {
+          id: 'inq-tol',
+          inquiryNumber: 'INQ-TOL',
+          customerName: 'Tolerance Test',
+          commercialMetadata: {},
+          lines: tolerances.map((t, i) => ({
+            id: `l-${i}`,
+            lineNumber: i + 1,
+            materialNumber: `MAT-${i}`,
+            cableDescription: 'Test cable',
+            requestedQuantity: 1,
+            requestedLengthMeters: 100,
+            cableTolerancePercent: t,
+            configurationPayload: minus[i] != null ? { cableToleranceNegativePercent: minus[i] } : {},
+            commercialLineTotal: 100,
+          })),
+        },
+        quotation: null,
+      } as unknown as Parameters<typeof resolveCommercialOfferDisplayDocument>[0]).document;
     const draftTerms = (tolerances: Array<number | null>) =>
       JSON.stringify(
         resolveCommercialOfferDisplayDocument({
@@ -243,6 +271,28 @@ describe('Offer tolerance clause (owner decision: no tolerance prints 0%)', () =
       );
     assert.match(draftTerms([null, null]), /\+\/- 0% per drum\./);
     assert.match(draftTerms([3, 3]), /\+\/- 3% per drum\./);
+    // Owner decision 2 (b): lines that differ each state their own tolerance in the table.
+    const mixed = draftDoc([2, null]);
+    const clause = mixed.terms.find((t) => t.code === 'TOLERANCE');
+    assert.equal(clause?.text, OFFER_TOLERANCE_PER_LINE_TEXT);
+    assert.match(mixed.lines[0].itemDescription, /\nCode: MAT-0.* · Tolerance \+\/- 2% per drum$/);
+    assert.match(mixed.lines[0].itemDescription, /Tolerance \+\/- 2% per drum$/);
+    assert.match(mixed.lines[1].itemDescription, /Tolerance \+\/- 0% per drum$/);
+    // The PDF prints the tolerance on the muted sub-line.
+    assert.match(splitDescription(mixed.lines[0].itemDescription).code, /Tolerance \+\/- 2% per drum/);
+    // Lines that agree print no per-line tolerance.
+    assert.doesNotMatch(draftDoc([3, 3]).lines[0].itemDescription, /Tolerance/);
+    // One asymmetric tolerance on every line: the clause states both sides.
+    assert.equal(offerToleranceClauseText([
+      { cableTolerancePercent: 2, configurationPayload: { cableToleranceNegativePercent: 1 } },
+      { cableTolerancePercent: '2', configurationPayload: { cableToleranceNegativePercent: '1' } },
+    ]), '+2% / -1% per drum.');
+    assert.match(JSON.stringify(draftDoc([2, 2], [1, 0])), /As stated for each line/);
+    // A description with no sub-line gets the tolerance as its own sub-line, which the PDF reads as muted.
+    const alone = withOfferLineTolerance('Bare cable', 'Tolerance +/- 1% per drum');
+    assert.equal(alone, 'Bare cable\nTolerance +/- 1% per drum');
+    assert.deepEqual(splitDescription(alone), { main: 'Bare cable', code: 'Tolerance +/- 1% per drum' });
+    assert.equal(offerToleranceClauseText([]), null);
   });
 });
 

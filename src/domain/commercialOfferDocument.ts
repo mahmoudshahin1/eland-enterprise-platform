@@ -14,6 +14,7 @@ import {
   type OfferSalesContactBlock,
   type CommercialOfferTemplate,
 } from './commercialOfferTemplate';
+import { resolveLineTolerance } from './drumScheduleSummary';
 
 
 export const PRICE_ADJUSTMENT_FORMULA ='F.P. = U.P. + ((LME2 - LME1) * C.W. / 1000)';
@@ -353,6 +354,8 @@ export function buildCommercialTerms(input: {
   incoterm?: string | null;
   destination?: string | null;
   tolerancePercent?: number | null;
+  /** The whole Tolerance clause (offerToleranceClauseText); wins over tolerancePercent when set. */
+  toleranceText?: string | null;
   validityLabel: string;
   packingText?: string | null;
   template?: CommercialOfferTemplate;
@@ -373,8 +376,9 @@ export function buildCommercialTerms(input: {
     input.priceAdjustment.unitBasis,
     'Aluminium'
   );
-  const tolerance =
-    input.tolerancePercent != null && Number.isFinite(input.tolerancePercent)
+  const tolerance = input.toleranceText
+    ? input.toleranceText
+    : input.tolerancePercent != null && Number.isFinite(input.tolerancePercent)
       ? `+/- ${input.tolerancePercent}% per drum.`
       : '+/- 5% per drum.';
 
@@ -421,6 +425,7 @@ export function buildIssuedCommercialOfferDocument(input: {
   deliveryTerms?: string | null;
   packingText?: string | null;
   tolerancePercent?: number | null;
+  toleranceText?: string | null;
   copperBase?: unknown;
   aluminiumBase?: unknown;
   metalCurrency?: string | null;
@@ -492,6 +497,7 @@ export function buildIssuedCommercialOfferDocument(input: {
       incoterm: incoterms,
       destination,
       tolerancePercent: input.tolerancePercent ?? null,
+      toleranceText: input.toleranceText ?? null,
       validityLabel,
       packingText: input.packingText,
       template,
@@ -747,6 +753,8 @@ export function resolveCommercialOfferDisplayDocument(
   const validUntilDate = parseOfferDate(quotation?.validUntil);
   const currency = text(inquiry.currency) || NOT_SET;
 
+  const toleranceLines = (inquiry.lines || []) as OfferToleranceLine[];
+  const perLineTolerance = offerTolerancesDiffer(toleranceLines);
   const lines: IssuedCommercialOfferLine[] = (inquiry.lines || []).map((l, idx) => {
     const scheduleTotalM = Array.isArray(l.drumSchedule?.rows)
       ? l.drumSchedule!.rows.reduce(
@@ -794,10 +802,10 @@ export function resolveCommercialOfferDisplayDocument(
       matCode ? `Code: ${matCode}` : null,
       drumsCount > 0 && cuttingM > 0 ? `${drumsCount} Drums x ${cuttingM} m` : null,
     ].filter(Boolean);
-    const itemDescription =
-      descBase && subParts.length > 0
-        ? `${descBase}\n${subParts.join(' · ')}`
-        : descBase || NOT_SET;
+    const itemDescription = withOfferLineTolerance(
+      descBase && subParts.length > 0 ? `${descBase}\n${subParts.join(' · ')}` : descBase || NOT_SET,
+      perLineTolerance ? offerLineToleranceLabel(l as OfferToleranceLine) : null
+    );
 
     return {
       lineNumber: l.lineNumber,
@@ -847,7 +855,7 @@ export function resolveCommercialOfferDisplayDocument(
     paymentTerms: text(quotation?.paymentTerms) || text(inquiry.paymentTerms) || null,
     deliveryTerms: text(quotation?.deliveryTerms) || text(inquiry.deliveryTerms) || null,
     // Same Tolerance clause as the issued offer (lines with no tolerance count as 0%).
-    tolerancePercent: offerTolerancePercent((inquiry.lines || []) as Array<{ cableTolerancePercent?: unknown }>),
+    toleranceText: offerToleranceClauseText(toleranceLines),
     copperBase: meta.copperPriceRate,
     aluminiumBase: meta.aluminiumPriceRate,
     metalCurrency: text(meta.copperPriceCurrency) || currency,
@@ -938,4 +946,72 @@ export function offerTolerancePercent(lines: Array<{ cableTolerancePercent?: unk
   });
   const first = values[0];
   return values.every((value) => Math.abs(value - first) < 0.0001) ? first : null;
+}
+
+/** A line as the offer's tolerance reads it: + from cableTolerancePercent, − from configurationPayload. */
+export interface OfferToleranceLine {
+  cableTolerancePercent?: unknown;
+  configurationPayload?: unknown;
+}
+
+/** The Tolerance clause when the lines' tolerances differ: each line states its own in the table. */
+export const OFFER_TOLERANCE_PER_LINE_TEXT = 'As stated for each line in the Commercial Offer table.';
+
+/** A line's + and − tolerance for the offer; a side with no value counts as 0% (owner decision, 16 Dec 2026). */
+export function offerLineTolerance(line: OfferToleranceLine): { plus: number; minus: number } {
+  const payload =
+    line.configurationPayload && typeof line.configurationPayload === 'object' && !Array.isArray(line.configurationPayload)
+      ? (line.configurationPayload as Record<string, unknown>)
+      : null;
+  const raw = line.cableTolerancePercent;
+  const t = resolveLineTolerance({
+    cableTolerancePercent: typeof raw === 'number' || typeof raw === 'string' ? raw : raw == null ? null : Number(raw),
+    configurationPayload: payload,
+  });
+  return { plus: t.plusPercent ?? 0, minus: t.minusPercent ?? 0 };
+}
+
+/** "+/- 2% per drum" when both sides match, "+2% / -1% per drum" otherwise. */
+export function formatOfferTolerance(t: { plus: number; minus: number }): string {
+  return Math.abs(t.plus - t.minus) < 0.0001 ? `+/- ${t.plus}% per drum` : `+${t.plus}% / -${t.minus}% per drum`;
+}
+
+/** True when the lines do not all share one + and − tolerance (then each line prints its own). */
+export function offerTolerancesDiffer(lines: OfferToleranceLine[]): boolean {
+  if (lines.length < 2) return false;
+  const first = offerLineTolerance(lines[0]);
+  return lines.some((line) => {
+    const t = offerLineTolerance(line);
+    return Math.abs(t.plus - first.plus) >= 0.0001 || Math.abs(t.minus - first.minus) >= 0.0001;
+  });
+}
+
+/**
+ * The Tolerance clause (owner decisions, 16 Dec 2026): one value for every line ("+/- 0% per drum." when no
+ * line has a tolerance); when the lines differ, each line states its own tolerance in the offer table and
+ * the clause points there. Null for an offer with no lines (the template text then applies).
+ */
+export function offerToleranceClauseText(lines: OfferToleranceLine[]): string | null {
+  if (!lines.length) return null;
+  if (offerTolerancesDiffer(lines)) return OFFER_TOLERANCE_PER_LINE_TEXT;
+  return `${formatOfferTolerance(offerLineTolerance(lines[0]))}.`;
+}
+
+/** The text a line shows in the offer table when the lines' tolerances differ. */
+export function offerLineToleranceLabel(line: OfferToleranceLine): string {
+  return `Tolerance ${formatOfferTolerance(offerLineTolerance(line))}`;
+}
+
+/**
+ * Adds a line's tolerance to its offer description: on the sub-line ("Code: … · 6 Drums x 1000 m") when
+ * there is one, otherwise as a sub-line of its own.
+ */
+export function withOfferLineTolerance(description: string, label: string | null): string {
+  if (!label) return description;
+  const parts = description.split('\n');
+  if (parts.length > 1) {
+    parts[parts.length - 1] = `${parts[parts.length - 1]} · ${label}`;
+    return parts.join('\n');
+  }
+  return `${description}\n${label}`;
 }

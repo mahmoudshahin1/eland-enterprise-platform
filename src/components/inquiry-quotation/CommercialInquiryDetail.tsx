@@ -2181,6 +2181,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     isCustomer,
     quotation: v2Quotation,
     inquiryStatus: inquiry.status,
+    isCurrentVersion: inquiry.isCurrent !== false,
     grandTotal:
       !commercialFiguresPending && commercialTotals.grandTotal != null
         ? Number(commercialTotals.grandTotal)

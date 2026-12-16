@@ -294,7 +294,7 @@ describe('item 10.2: one primary action per customer screen, in the shared Actio
 
   it('the offer decision shows on every submitted, quoted version, and never on a draft or a zero total', () => {
     const issued = { id: 'q', quotationNumber: 'QUO-1', versionNo: 1, issuedAt: '2026-12-01T00:00:00Z' } as never;
-    const pending = (inquiryStatus: string, extra: Partial<{ isCustomer: boolean; grandTotal: number | null; quotation: unknown }> = {}) =>
+    const pending = (inquiryStatus: string, extra: Partial<{ isCustomer: boolean; grandTotal: number | null; quotation: unknown; isCurrentVersion: boolean }> = {}) =>
       customerOfferDecisionPendingFor({ isCustomer: true, quotation: issued, inquiryStatus, grandTotal: 100, ...extra } as never);
     // V1 or V2 (a copy, whatever its stored portal flag reads): the status is QUOTED once the offer is issued.
     assert.equal(pending('QUOTED'), true);
@@ -310,6 +310,10 @@ describe('item 10.2: one primary action per customer screen, in the shared Actio
     assert.equal(pending('QUOTED', { quotation: { id: 'q', issuedAt: '2026-12-01T00:00:00Z', customerDecision: 'ACCEPT' } }), false);
     // A clarification request keeps the offer waiting.
     assert.equal(pending('QUOTED', { quotation: { id: 'q', issuedAt: '2026-12-01T00:00:00Z', customerDecision: 'CLARIFICATION' } }), true);
+    // Owner decision 4: an earlier version keeps its offer as history; only the current version decides.
+    assert.equal(pending('QUOTED', { isCurrentVersion: false }), false);
+    assert.equal(pending('QUOTED', { isCurrentVersion: true }), true);
+    assert.match(read('src/components/inquiry-quotation/CommercialInquiryDetail.tsx'), /isCurrentVersion: inquiry\.isCurrent !== false/);
   });
 
   it('the product tour still finds Calculate and Approve quotation on the action bar', () => {

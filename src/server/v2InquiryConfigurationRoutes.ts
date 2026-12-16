@@ -869,10 +869,7 @@ v2InquiryConfigurationRouter.get('/:id/quotation/pdf', async (req, res) => {
       return res.status(404).json({ error: 'No quotation found.', code: 'NOT_FOUND' });
     }
     // Item 15: the inquiry's recorded process decides (a sales-created Eland inquiry is Standard).
-    const isVip = isVipFastTrackOffer({
-      commercialMetadata: quotation.inquiry?.commercialMetadata,
-      customerNames: [quotation.inquiry?.customerName, quotation.customerName],
-    });
+    const isVip = isVipFastTrackOffer({ commercialMetadata: quotation.inquiry?.commercialMetadata });
     const draft = req.query.draft === '1' || req.query.draft === 'true';
     if (draft && actor.userType === 'customer' && !isVip) {
       return res.status(403).json({

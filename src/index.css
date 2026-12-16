@@ -33,10 +33,13 @@
   --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 
   /* Item 9.2: the five inquiry stage tints, defined once from the existing palette.
-     Approved keeps its orange pill and is not a stage tint. */
+     Approved keeps its orange pill and is not a stage tint.
+     Owner decision (16 Dec 2026): keep these colours with small changes so every stage reads apart.
+     Cables moves one step darker toward the plan's slate-700 (slate-700 itself equals the drums and info
+     navy here); drums gets its own light sky background (sky-50 is the same shade as the offer's brand-50). */
   --stage-cables-bg: var(--color-slate-50);
-  --stage-cables-fg: var(--color-slate-400);
-  --stage-drums-bg: var(--color-sky-50);
+  --stage-cables-fg: var(--color-slate-600);
+  --stage-drums-bg: var(--color-aluminium-50);
   --stage-drums-fg: var(--color-aluminium-500);
   --stage-calculate-bg: var(--color-warning-50);
   --stage-calculate-fg: var(--color-warning-700);
@@ -166,6 +169,7 @@
   --color-surface-muted: #eef4fa;
   --color-surface-subtle: #f4f7fb;
   --color-copper-500: #b45309;
+  --color-aluminium-50: #e0f2fe;
   --color-aluminium-500: #0284c7;
 
   /* Square corners everywhere (rounded-full stays for avatars and status dots) */

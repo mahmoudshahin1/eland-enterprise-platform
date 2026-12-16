@@ -55,7 +55,8 @@ export interface CableRowLayout {
 export function splitDescription(description: string): { main: string; code: string } {
   const lines = description.split('\n');
   const last = lines[lines.length - 1];
-  if (lines.length > 1 && /^\s*Code:/i.test(last)) return { main: lines.slice(0, -1).join('\n'), code: last.trim() };
+  // The muted sub-line: "Code: …" (with drums and, when lines differ, the line's tolerance) or a tolerance alone.
+  if (lines.length > 1 && /^\s*(Code:|Tolerance\b)/i.test(last)) return { main: lines.slice(0, -1).join('\n'), code: last.trim() };
   return { main: description, code: '' };
 }
 

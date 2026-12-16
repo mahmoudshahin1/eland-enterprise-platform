@@ -38,8 +38,11 @@ export function customerOfferDecisionPendingFor(input: {
   quotation: V2QuotationDto | null | undefined;
   inquiryStatus: string | null | undefined;
   grandTotal: number | null;
+  /** False for an earlier version: its offer is history and is decided on the current version only. */
+  isCurrentVersion?: boolean;
 }): boolean {
   if (!input.isCustomer || !input.quotation) return false;
+  if (input.isCurrentVersion === false) return false;
   return offerAwaitsCustomerDecision(input.quotation, {
     draft: String(input.inquiryStatus || '').toUpperCase() === 'DRAFT',
     grandTotal: input.grandTotal,

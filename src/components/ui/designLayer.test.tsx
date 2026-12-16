@@ -119,8 +119,8 @@ describe('item 9.4: the motion layer, CSS only', () => {
 describe('item 9.2: stage colour on the card, the dot and the chart', () => {
   it('defines the five stage tints once, from the existing palette', () => {
     const pairs: Array<[string, string, string]> = [
-      ['cables', 'slate-50', 'slate-400'],
-      ['drums', 'sky-50', 'aluminium-500'],
+      ['cables', 'slate-50', 'slate-600'],
+      ['drums', 'aluminium-50', 'aluminium-500'],
       ['calculate', 'warning-50', 'warning-700'],
       ['offer', 'brand-50', 'brand-500'],
       ['submit', 'success-50', 'success-500'],
@@ -132,6 +132,16 @@ describe('item 9.2: stage colour on the card, the dot and the chart', () => {
     assert.ok(!/--stage-[a-z]+-(bg|fg): var\(--color-accent/.test(css), 'orange is not a stage tint');
     const fgs = pairs.map(([, , fg]) => fg);
     assert.equal(new Set(fgs).size, fgs.length, 'each stage has its own colour');
+    // Owner decision 6: the stages differ in the actual shade, not only in the token name.
+    const hex = (token: string) => {
+      const m = css.match(new RegExp(`--color-${token}: (#[0-9a-fA-F]{6});`));
+      assert.ok(m, token);
+      return m![1].toLowerCase();
+    };
+    for (const index of [1, 2] as const) {
+      const shades = pairs.map((pair) => hex(pair[index]));
+      assert.equal(new Set(shades).size, shades.length, `stage ${index === 1 ? 'backgrounds' : 'colours'} differ: ${shades}`);
+    }
   });
 
   it('the card band and the status dot carry the same stage attribute', () => {

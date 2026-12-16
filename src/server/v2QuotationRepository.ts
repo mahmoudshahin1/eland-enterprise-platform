@@ -2,7 +2,13 @@
  * V2 quotation persistence — create, price, approve, issue, revise (Task 05F).
  */
 
-import { offerTolerancePercent } from '../domain/commercialOfferDocument';
+import {
+  offerLineToleranceLabel,
+  offerToleranceClauseText,
+  offerTolerancesDiffer,
+  withOfferLineTolerance,
+  type OfferToleranceLine,
+} from '../domain/commercialOfferDocument';
 import { attachMissingLineTds } from './lineTdsAttachment';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
@@ -778,6 +784,8 @@ async function buildIssuedOfferForQuotation(
     lines?: Array<{
       id: string;
       cableTolerancePercent?: unknown;
+      configurationPayload?: unknown;
+      lineNumber?: number;
       requestedQuantity?: unknown;
       requestedLengthMeters?: unknown;
       cuttingLengthMeters?: unknown;
@@ -856,6 +864,7 @@ async function buildIssuedOfferForQuotation(
     : [];
   const weightByCalc = new Map(calculations.map((row) => [row.id, conductorWeightsFromCostingOutput(row.outputSnapshot)]));
 
+  const perLineTolerance = offerTolerancesDiffer((inquiry.lines || []) as OfferToleranceLine[]);
   const intermediateLines = quotation.lines.map((line) => {
     const inqLine = line.inquiryLineId
       ? inquiry.lines?.find((il) => il.id === line.inquiryLineId)
@@ -899,6 +908,11 @@ async function buildIssuedOfferForQuotation(
     ].filter(Boolean);
     if (subParts.length > 0 && !itemDescription.includes('Code:')) {
       itemDescription = `${itemDescription}\n${subParts.join(' · ')}`;
+    }
+    // Owner decision (16 Dec 2026): when the lines' tolerances differ, each line states its own.
+    if (perLineTolerance) {
+      const toleranceLine = inqLine ?? inquiry.lines?.find((il) => il.lineNumber === line.lineNumber);
+      itemDescription = withOfferLineTolerance(itemDescription, offerLineToleranceLabel((toleranceLine || {}) as OfferToleranceLine));
     }
 
     const kmNum = Math.max(0.001, moqKm || 1);
@@ -979,7 +993,7 @@ async function buildIssuedOfferForQuotation(
     destination: cleanDest,
     paymentTerms: quotation.paymentTerms,
     deliveryTerms: quotation.deliveryTerms,
-    tolerancePercent: offerTolerancePercent(inquiry.lines || []),
+    toleranceText: offerToleranceClauseText((inquiry.lines || []) as OfferToleranceLine[]),
     copperBase: meta.copperPriceRate,
     aluminiumBase: meta.aluminiumPriceRate,
     metalCurrency: typeof meta.copperPriceCurrency === 'string' ? meta.copperPriceCurrency : quotation.currency,
@@ -1029,6 +1043,7 @@ export async function buildCurrentCommercialOfferDocument(quotationId: string, a
           cableDescription: true,
           materialCost: true,
           cableTolerancePercent: true,
+          configurationPayload: true,
           requestedQuantity: true,
           requestedLengthMeters: true,
           cuttingLengthMeters: true,
@@ -1719,6 +1734,11 @@ export async function recordCustomerQuotationDecision(
   }
 
   const inquiry = await loadV2InquiryScoped(inquiryId, actor);
+  // Owner decision (16 Dec 2026): an offer is decided only on the inquiry's current version. An earlier
+  // version (or a history snapshot) keeps its offer as history, even when nobody decided on it.
+  if (inquiry.isCurrent === false) {
+    throwCode('This is an earlier version. Open the current version of the inquiry to decide on its offer.', 'CONFLICT');
+  }
   const quotation = await getV2CurrentQuotation(inquiry.id, actor);
   if (!quotation || !isQuotationIssued(quotation)) {
     throwCode('Only issued quotations can be accepted, rejected, or clarified.', 'UNAUTHORIZED');

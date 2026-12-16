@@ -36,14 +36,15 @@ describe('item 15: who created the inquiry picks the path', () => {
 
   it('the offer PDF treats a sales-created Eland inquiry as Standard (no draft or pre-issue PDF for the customer)', () => {
     const salesCreated = { inquiryProcessCode: 'STANDARD_WORKFLOW', inquiryProcessSource: 'CREATED_BY_SALES', workflowChannel: 'V2_CONFIGURATION' };
-    assert.equal(isVipFastTrackOffer({ commercialMetadata: salesCreated, customerNames: ['ELAND Cables'] }), false);
+    assert.equal(isVipFastTrackOffer({ commercialMetadata: salesCreated }), false);
     assert.equal(
-      isVipFastTrackOffer({ commercialMetadata: { inquiryProcessCode: 'VIP_FAST_TRACK', inquiryProcessSource: 'CUSTOMER_OVERRIDE' }, customerNames: ['ELAND Cables'] }),
+      isVipFastTrackOffer({ commercialMetadata: { inquiryProcessCode: 'VIP_FAST_TRACK', inquiryProcessSource: 'CUSTOMER_OVERRIDE' } }),
       true,
       'Eland\'s own inquiry stays VIP'
     );
-    assert.equal(isVipFastTrackOffer({ commercialMetadata: {}, customerNames: ['ELAND Cables'] }), true, 'older inquiries with no recorded process keep the old rule');
-    assert.equal(isVipFastTrackOffer({ commercialMetadata: {}, customerNames: ['Acme'] }), false);
+    // Owner decision 8: no name rule; an inquiry with no recorded process reads as Standard, as on every screen.
+    assert.equal(isVipFastTrackOffer({ commercialMetadata: {} }), false);
+    assert.equal(isVipFastTrackOffer({ commercialMetadata: null }), false);
     const route = readFileSync('src/server/v2InquiryConfigurationRoutes.ts', 'utf8');
     assert.match(route, /const isVip = isVipFastTrackOffer\(/);
     assert.doesNotMatch(route, /includes\('eland'\)/);

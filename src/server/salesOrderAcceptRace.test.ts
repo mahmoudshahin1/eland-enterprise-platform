@@ -40,7 +40,7 @@ describe('SO-1 accept / confirm race gates', () => {
     await disconnectPrisma();
   });
 
-  async function seedIssuedQuotation(suffix: string) {
+  async function seedIssuedQuotation(suffix: string, isCurrent = true) {
     const prisma = getPrisma()!;
     const inquiry = await prisma.commercialInquiry.create({
       data: {
@@ -49,7 +49,7 @@ describe('SO-1 accept / confirm race gates', () => {
         customerName: `SO1 ${stamp}`,
         status: 'QUOTED',
         currency: 'USD',
-        isCurrent: true,
+        isCurrent,
         versionNo: 1,
         commercialMetadata: {
           portalLifecycle: 'NOT_SUBMITTED',
@@ -151,5 +151,19 @@ describe('SO-1 accept / confirm race gates', () => {
     assert.equal(updated?.customerDecision, 'REJECT');
     const orderCount = await prisma.epcSalesOrder.count({ where: { quotationId: quotation.id } });
     assert.equal(orderCount, 0);
+  });
+
+  it('owner decision 4: an earlier (not current) version cannot accept, reject or clarify its offer', async () => {
+    const prisma = getPrisma()!;
+    const { inquiry, quotation } = await seedIssuedQuotation('OLD', false);
+    for (const decision of ['ACCEPT', 'REJECT', 'CLARIFICATION'] as const) {
+      await assert.rejects(
+        recordCustomerQuotationDecision(inquiry.id, actor, { decision, reason: 'x' }),
+        (err: Error & { code?: string }) => err.code === 'CONFLICT' && /earlier version/i.test(err.message)
+      );
+    }
+    const quote = await prisma.commercialQuotation.findUniqueOrThrow({ where: { id: quotation.id } });
+    assert.equal(quote.customerDecision, null);
+    assert.equal(await prisma.epcSalesOrder.count({ where: { quotationId: quotation.id } }), 0);
   });
 });
