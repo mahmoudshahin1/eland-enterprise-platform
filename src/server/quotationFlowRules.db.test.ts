@@ -4,7 +4,7 @@ import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import { getQuotationFlow, listTechnicalOfficeQuotations, runQuotationFlowAction, setQuotationRouting } from './quotationFlowService';
-import { getTechnicalOfficeQuotation, searchTechnicalCables, uploadTechnicalOffer } from './quotationFlowTechnicalRepository';
+import { addTechnicalOfficeLine, getTechnicalOfficeQuotation, searchTechnicalCables, uploadTechnicalOffer } from './quotationFlowTechnicalRepository';
 import { cancelInquiry, createQuotationFromInquiry, submitInquiry } from './commercialRepository';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
 import { createV2QuotationDraft } from './v2QuotationRepository';
@@ -249,5 +249,22 @@ describe('Technical Office path rules', { skip: !hasDb && 'DATABASE_URL not set'
     const numbers = found.cables.map((c) => c.materialNumber);
     assert.ok(numbers.includes(`MG-${stamp}`));
     assert.ok(!numbers.includes(`MP-${stamp}`));
+  });
+
+  it("an engineer cannot add another customer's private cable by its number", async () => {
+    const prisma = getPrisma()!;
+    const base = { itemCode: `IC2-${stamp}`, customerCode: `CC2-${stamp}`, description: `Add cable ${stamp}`, diameter: 20, weight: 1 };
+    await prisma.cableMaster.create({ data: { ...base, materialNumber: `AG-${stamp}` } });
+    await prisma.cableMaster.create({
+      data: { ...base, materialNumber: `AP-${stamp}`, visibilityScope: 'CUSTOMER_ONLY', ownerCustomerId: `other-${stamp}` },
+    });
+    const row = await inquiry();
+    await runQuotationFlowAction(row.id, { action: 'send_to_technical_office', marketRegion: 'LOCAL' }, people.sales);
+    await runQuotationFlowAction(row.id, { action: 'take' }, people.eng1);
+    await assert.rejects(addTechnicalOfficeLine(row.id, { materialNumber: `AP-${stamp}` }, people.eng1), /Choose a cable/);
+    await addTechnicalOfficeLine(row.id, { materialNumber: `AG-${stamp}` }, people.eng1);
+    const lines = await prisma.commercialInquiryLine.findMany({ where: { inquiryId: row.id } });
+    assert.ok(lines.some((l) => l.materialNumber === `AG-${stamp}`));
+    assert.ok(!lines.some((l) => l.materialNumber === `AP-${stamp}`));
   });
 });

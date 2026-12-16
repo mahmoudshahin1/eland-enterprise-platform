@@ -23,6 +23,8 @@ import {
 } from './attachmentRepository';
 import { QuotationFlowError } from './quotationFlowService';
 import { cableSearchWhere } from './masterDataRepository';
+import { cableVisibilityWhere } from '../domain/cableVisibility';
+import type { Prisma } from '@prisma/client';
 import { lookupAdverseCable, adverseCableSourceEnabled } from './integrations/adverseCableSource';
 import type { UpdateInquiryLineInput } from '../domain/commercialDomain';
 
@@ -230,12 +232,20 @@ export async function addTechnicalOfficeLine(inquiryId: string, body: Record<str
   const prisma = prismaOrThrow();
   const inquiry = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
-    select: { id: true, isCurrent: true, commercialMetadata: true },
+    select: { id: true, isCurrent: true, commercialMetadata: true, customerMasterId: true },
   });
   if (!inquiry) throw new QuotationFlowError(`Quotation ${inquiryId} was not found.`, 'NOT_FOUND');
   assertWritable(inquiry, actor);
   const materialNumber = typeof body.materialNumber === 'string' ? body.materialNumber.trim() : '';
-  if (!materialNumber) throw new QuotationFlowError('Choose a cable from the Cable Master.', 'VALIDATION_FAILED');
+  // Only an active cable this quotation's customer may see: shared, or that customer's own.
+  const visibility = cableVisibilityWhere(inquiry.customerMasterId ? [inquiry.customerMasterId] : []);
+  const cable = materialNumber
+    ? await prisma.cableMaster.findFirst({
+        where: { AND: [{ materialNumber, status: 'ACTIVE' }, ...(visibility ? [visibility as Prisma.CableMasterWhereInput] : [])] },
+        select: { id: true },
+      })
+    : null;
+  if (!cable) throw new QuotationFlowError('Choose a cable from the Cable Master.', 'VALIDATION_FAILED');
   const length = Number(body.requestedLengthMeters ?? 1000);
   if (!Number.isFinite(length) || length <= 0) throw new QuotationFlowError('The required length must be more than zero.', 'VALIDATION_FAILED');
   await addInquiryLine(inquiry.id, { materialNumber, requestedLengthMeters: length, requestedQuantity: 1 }, actor);
