@@ -198,7 +198,7 @@ describe('Costing box (plan screen 10)', () => {
     assert.match(html, />3</);
     assert.match(html, /40HC/);
     assert.match(html, /data-testid="techquote-cable-grid"/);
-    assert.match(html, /View cutting length/);
+    assert.match(html, /Cutting &amp; Drums/);
     assert.match(html, /customer-boq\.xlsx/);
     assert.match(html, /20 KB/);
     // Nothing to change from the Costing box.

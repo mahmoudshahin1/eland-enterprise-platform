@@ -1035,7 +1035,7 @@ const SALES_LIST_SELECT = {
   marketRegion: true,
   priority: true,
   createdAt: true,
-  _count: { select: { lines: true } },
+  _count: { select: { lines: true, attachments: true } },
   quotationFlow: { select: LIST_SELECT },
 } satisfies Prisma.CommercialInquirySelect;
 
@@ -1050,7 +1050,9 @@ function salesListRow(r: SalesInquiryRow): ListRow {
     stage: 'SALES',
     toStatus: 'NOT_SENT',
     holderUserId: null,
+    lastHolderUserId: null,
     salesUserId: null,
+    sentToTechnicalOfficeAt: null,
     stageEnteredAt: r.createdAt,
     lastComment: null,
     lastAction: null,

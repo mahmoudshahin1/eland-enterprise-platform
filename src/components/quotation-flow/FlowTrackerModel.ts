@@ -7,7 +7,7 @@ import { workingMsBetween } from '../../domain/quotationFlow';
 import type { QuotationFlowDetail } from '../../services/quotationFlowApiService';
 import { toStatusTone } from './FlowBits';
 
-export type StepTone = 'neutral' | 'info' | 'warning' | 'success' | 'error' | 'brand';
+export type StepTone = 'neutral' | 'info' | 'warning' | 'success' | 'error' | 'brand' | 'copper';
 
 export interface TrackerStep {
   key: string;
