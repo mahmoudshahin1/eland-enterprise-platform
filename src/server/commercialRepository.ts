@@ -55,7 +55,7 @@ import {
   portalLifecycleFromInquiry,
 } from '../domain/inquiryPortalLifecycle';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
-import { assertInquiryVersionWritable } from './inquiryVersionGuard';
+import { assertInquiryVersionWritable, quotationFlowLockedReason } from './inquiryVersionGuard';
 import { INQUIRY_LOCKED_LINE, inquiryEditBlockedReason } from '../domain/inquiryVersioning';
 import { lookupCustomerMasterId, resolveCustomerMasterIdForActor, assertCustomerBusinessScope } from './customerScope';
 import { applyMarketMetalSourceOnUpdate, applySystemMarketMetalDefaultsOnCreate } from '../domain/marketMetalPriceDefaults';
@@ -1032,6 +1032,12 @@ async function loadMutableInquiry(inquiryId: string, actor: RequestActor) {
   }
   if (portalLifecycleFromInquiry(inquiry) === 'ACCEPTED') {
     const err = new Error(INQUIRY_LOCKED_LINE);
+    (err as Error & { code: string }).code = 'INVALID_STATE';
+    throw err;
+  }
+  const flowLock = quotationFlowLockedReason(inquiry, actor);
+  if (flowLock) {
+    const err = new Error(flowLock);
     (err as Error & { code: string }).code = 'INVALID_STATE';
     throw err;
   }

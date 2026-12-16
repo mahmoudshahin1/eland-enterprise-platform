@@ -1,0 +1,486 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useAuth } from '../../context/AuthContext';
+import { flowActorRoles } from '../../domain/quotationFlow';
+import {
+  ACTION_LABEL,
+  MARKET_REGIONS,
+  flowErrorMessage,
+  quotationFlowApi,
+  type FlowAction,
+  type FlowListRow,
+  type FlowPage,
+  type FlowStage,
+  type MarketRegion,
+  type QuotationFile,
+  type QuotationFlowDetail,
+  type QuotationPriority,
+} from '../../services/quotationFlowApiService';
+import { FlowActionDialog } from './FlowActionDialog';
+import { Pager, PriorityBadge, StatusText, TechnicalOfficeCounter, toStatusTone } from './FlowBits';
+import { FlowTracker } from './FlowTracker';
+
+/**
+ * Sales side of the Technical Office path: every quotation Sales has sent, where it is now, the counters,
+ * and the steps Sales may take. Sales sets the region and priority before sending; after that the version
+ * is read-only and any change is a new version made in Inquiries & Quotes.
+ */
+
+export const SALES_PATH_PAGE_SIZE = 25;
+
+export const SALES_STAGE_FILTERS: Array<{ value: FlowStage | ''; label: string }> = [
+  { value: '', label: 'Every stage' },
+  { value: 'SALES', label: 'With Sales' },
+  { value: 'TECHNICAL_OFFICE', label: 'At Technical Office' },
+  { value: 'PROCUREMENT', label: 'At Procurement' },
+  { value: 'COSTING', label: 'At Costing' },
+  { value: 'COSTING_QUESTION', label: 'Costing question' },
+  { value: 'CLOSED', label: 'Closed' },
+];
+
+export type SalesPathScope = 'mine' | 'all';
+
+export interface SalesPathFilters {
+  scope: SalesPathScope;
+  status: FlowStage | '';
+  region: MarketRegion | '';
+  search: string;
+}
+
+/** The query sent to the server for one page of the Sales list. */
+export function salesListQuery(filters: SalesPathFilters, page: number) {
+  return {
+    page,
+    pageSize: SALES_PATH_PAGE_SIZE,
+    scope: filters.scope === 'mine' ? 'mine' : undefined,
+    status: filters.status || undefined,
+    region: filters.region || undefined,
+    search: filters.search.trim() || undefined,
+  };
+}
+
+/** Region and priority can be set by Sales only on the current version before it is sent. */
+export function canEditRouting(detail: Pick<QuotationFlowDetail, 'isCurrent' | 'toStatus' | 'stage' | 'availableActions'>, isSales: boolean) {
+  return detail.isCurrent && detail.stage === 'SALES' && detail.toStatus === 'NOT_SENT' && (isSales || detail.availableActions.includes('send_to_technical_office'));
+}
+
+const fmtDays = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)} d`;
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+const fieldCls = 'border border-[#ccdcec] bg-white px-2 py-1.5 text-[13px]';
+
+/** The paged list table. Urgent rows carry an orange edge and tint. */
+export const SalesPathTable: React.FC<{ rows: FlowListRow[]; selectedId: string | null; onSelect: (inquiryId: string) => void }> = ({ rows, selectedId, onSelect }) => (
+  <div className="overflow-x-auto">
+    <table className="eq-table w-full text-[13px]" data-testid="sales-path-table">
+      <thead>
+        <tr>
+          <th className="text-left">Quotation</th>
+          <th className="text-left">Customer</th>
+          <th className="text-left">Project</th>
+          <th className="text-left">Region</th>
+          <th className="text-left">Priority</th>
+          <th className="text-left">Where now</th>
+          <th className="text-left">Technical Office</th>
+          <th className="text-right">Total</th>
+          <th className="text-left">Last action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => {
+          const urgent = r.priority === 'URGENT';
+          const selected = r.inquiryId === selectedId;
+          return (
+            <tr
+              key={r.inquiryId}
+              data-urgent={urgent ? 'true' : undefined}
+              aria-selected={selected}
+              tabIndex={0}
+              onClick={() => onSelect(r.inquiryId)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelect(r.inquiryId);
+                }
+              }}
+              className={`cursor-pointer ${selected ? 'bg-[#e6eef7]' : urgent ? 'bg-[#fdf0ed] hover:bg-[#fbe3dd]' : 'hover:bg-[#f2f6fb]'}`}
+              style={urgent ? { boxShadow: 'inset 4px 0 0 #f05335' } : undefined}
+            >
+              <td className="whitespace-nowrap font-semibold text-[#002f60]">
+                {r.inquiryNumber} <span className="font-normal text-slate-500">V{r.versionNo}</span>
+                {r.isUpdate && <span className="ml-1 text-[11px] font-normal text-[#0050a2]">update</span>}
+              </td>
+              <td>{r.customerName ?? '—'}</td>
+              <td>{r.projectName ?? '—'}</td>
+              <td className="whitespace-nowrap">{r.marketRegionLabel ?? <span className="text-[#f05335]">Not set</span>}</td>
+              <td><PriorityBadge priority={r.priority} /></td>
+              <td><StatusText label={r.whereNow} tone={toStatusTone(r.toStatus)} /></td>
+              <td><TechnicalOfficeCounter counters={r.counters} compact /></td>
+              <td className="text-right tabular-nums">{fmtDays(r.counters.totalWorkingDays)}</td>
+              <td className="whitespace-nowrap text-slate-600">
+                {r.lastAction && <span className="block text-[12px] text-slate-700">{r.lastAction}</span>}
+                <span className="text-[12px]">{when(r.lastActionAt)}</span>
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  </div>
+);
+
+export interface SalesTechnicalPathWorkspaceProps {
+  /** Opens this inquiry on load, e.g. from a notification link ?tab=technical_path&inquiry=<id>. */
+  initialInquiryId?: string;
+  /** Switches the page to Inquiries & Quotes on this inquiry, to edit lines or copy it to a new version. */
+  onOpenQuotation: (inquiryId: string) => void;
+}
+
+export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspaceProps> = ({ initialInquiryId, onOpenQuotation }) => {
+  const { jwtToken, currentUser } = useAuth();
+  const token = jwtToken ?? '';
+  const isSales = currentUser ? flowActorRoles(currentUser).sales : false;
+
+  // List
+  const [filters, setFilters] = useState<SalesPathFilters>({ scope: 'mine', status: '', region: '', search: '' });
+  const [searchText, setSearchText] = useState('');
+  const [page, setPage] = useState(1);
+  const [list, setList] = useState<FlowPage | null>(null);
+  const [listLoading, setListLoading] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
+  const listSeq = useRef(0);
+
+  // Detail
+  const [selectedId, setSelectedId] = useState<string | null>(initialInquiryId ?? null);
+  const [detail, setDetail] = useState<QuotationFlowDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const detailSeq = useRef(0);
+  const [files, setFiles] = useState<QuotationFile[] | null>(null);
+  const [filesError, setFilesError] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  // Open by number
+  const [openNumber, setOpenNumber] = useState('');
+  const [openRequest, setOpenRequest] = useState(0);
+
+  // Actions and routing
+  const [action, setAction] = useState<FlowAction | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [routingRegion, setRoutingRegion] = useState<MarketRegion | ''>('');
+  const [routingPriority, setRoutingPriority] = useState<QuotationPriority>('NORMAL');
+  const [routingBusy, setRoutingBusy] = useState(false);
+  const [routingError, setRoutingError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialInquiryId) setSelectedId(initialInquiryId);
+  }, [initialInquiryId]);
+
+  // Debounced search box.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setFilters((f) => (f.search === searchText ? f : { ...f, search: searchText }));
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [searchText]);
+
+  const loadList = useCallback(async () => {
+    if (!token) return;
+    const seq = ++listSeq.current;
+    setListLoading(true);
+    setListError(null);
+    try {
+      const result = await quotationFlowApi.salesList(token, salesListQuery(filters, page));
+      if (seq === listSeq.current) setList(result);
+    } catch (e) {
+      if (seq === listSeq.current) setListError(flowErrorMessage(e, 'The list could not be loaded.'));
+    } finally {
+      if (seq === listSeq.current) setListLoading(false);
+    }
+  }, [token, filters, page]);
+
+  useEffect(() => {
+    void loadList();
+  }, [loadList]);
+
+  const loadDetail = useCallback(
+    async (inquiryId: string) => {
+      if (!token) return;
+      const seq = ++detailSeq.current;
+      setDetailLoading(true);
+      setDetailError(null);
+      setFilesError(null);
+      setDownloadError(null);
+      try {
+        const d = await quotationFlowApi.detail(token, inquiryId);
+        if (seq !== detailSeq.current) return;
+        setDetail(d);
+        setRoutingRegion(d.marketRegion ?? '');
+        setRoutingPriority(d.priority);
+        setRoutingError(null);
+        // The detail may have been opened by number; keep the selection on its id.
+        if (d.inquiryId !== inquiryId) setSelectedId(d.inquiryId);
+        quotationFlowApi
+          .files(token, d.inquiryId)
+          .then((f) => {
+            if (seq === detailSeq.current) setFiles(f);
+          })
+          .catch((e) => {
+            if (seq === detailSeq.current) {
+              setFiles(null);
+              setFilesError(flowErrorMessage(e, 'The files could not be loaded.'));
+            }
+          });
+      } catch (e) {
+        if (seq !== detailSeq.current) return;
+        setDetail(null);
+        setFiles(null);
+        setDetailError(flowErrorMessage(e, 'This quotation could not be opened.'));
+      } finally {
+        if (seq === detailSeq.current) setDetailLoading(false);
+      }
+    },
+    [token]
+  );
+
+  // Load when the selection changes (or an Open by number asks again). A detail already on screen for
+  // the selected id is not fetched twice; after an action the detail is reloaded directly.
+  const shownId = detail?.inquiryId;
+  useEffect(() => {
+    if (selectedId && selectedId !== shownId) void loadDetail(selectedId);
+  }, [selectedId, openRequest, loadDetail]); // shownId deliberately left out: it changes when a load finishes.
+
+  const select = (inquiryId: string) => {
+    setNotice(null);
+    setSelectedId(inquiryId);
+  };
+
+  const openByNumber = (e: React.FormEvent) => {
+    e.preventDefault();
+    const value = openNumber.trim();
+    if (!value) return;
+    setNotice(null);
+    setFiles(null);
+    setDetail(null);
+    setSelectedId(value);
+    setOpenRequest((n) => n + 1);
+  };
+
+  const updateFilter = (patch: Partial<SalesPathFilters>) => {
+    setFilters((f) => ({ ...f, ...patch }));
+    setPage(1);
+  };
+
+  const saveRouting = async () => {
+    if (!detail || !routingRegion) return;
+    setRoutingBusy(true);
+    setRoutingError(null);
+    try {
+      await quotationFlowApi.setRouting(token, detail.inquiryId, { marketRegion: routingRegion, priority: routingPriority });
+      setNotice('Region and priority saved.');
+      await loadDetail(detail.inquiryId);
+    } catch (e) {
+      setRoutingError(flowErrorMessage(e, 'The region and priority were not saved.'));
+    } finally {
+      setRoutingBusy(false);
+    }
+  };
+
+  const onActionDone = (done: FlowAction) => {
+    setAction(null);
+    setNotice(`${ACTION_LABEL[done]}: done.`);
+    if (detail) void loadDetail(detail.inquiryId);
+    void loadList();
+  };
+
+  const download = async (file: QuotationFile) => {
+    if (!detail) return;
+    setDownloadError(null);
+    try {
+      await quotationFlowApi.downloadFile(token, detail.inquiryId, file);
+    } catch (e) {
+      setDownloadError(flowErrorMessage(e, `${file.fileName} could not be downloaded.`));
+    }
+  };
+
+  const routingEditable = detail ? canEditRouting(detail, isSales) : false;
+  const routingChanged = detail ? routingRegion !== (detail.marketRegion ?? '') || routingPriority !== detail.priority : false;
+  const rows = list?.rows ?? [];
+
+  return (
+    <div className="space-y-4" data-testid="sales-technical-path">
+      <section className="eq-card">
+        <div className="flex flex-wrap items-end gap-3 border-b border-[#ccdcec] p-3">
+          <div role="radiogroup" aria-label="Whose quotations" className="flex border border-[#ccdcec]">
+            {(['mine', 'all'] as const).map((s) => (
+              <button
+                key={s}
+                type="button"
+                role="radio"
+                aria-checked={filters.scope === s}
+                className={`px-3 py-1.5 text-[13px] ${filters.scope === s ? 'bg-[#0050a2] font-semibold text-white' : 'bg-white text-[#002f60] hover:bg-[#f2f6fb]'}`}
+                onClick={() => updateFilter({ scope: s })}
+              >
+                {s === 'mine' ? 'Mine' : 'All'}
+              </button>
+            ))}
+          </div>
+          <label className="text-[12px] text-slate-600">
+            <span className="mb-1 block">Stage</span>
+            <select className={fieldCls} value={filters.status} onChange={(e) => updateFilter({ status: e.target.value as FlowStage | '' })}>
+              {SALES_STAGE_FILTERS.map((o) => (
+                <option key={o.value || 'any'} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+          </label>
+          <label className="text-[12px] text-slate-600">
+            <span className="mb-1 block">Region</span>
+            <select className={fieldCls} value={filters.region} onChange={(e) => updateFilter({ region: e.target.value as MarketRegion | '' })}>
+              <option value="">Every region</option>
+              {MARKET_REGIONS.map((r) => (
+                <option key={r.value} value={r.value}>{r.label}</option>
+              ))}
+            </select>
+          </label>
+          <label className="min-w-[200px] flex-1 text-[12px] text-slate-600">
+            <span className="mb-1 block">Search</span>
+            <input
+              className={`${fieldCls} w-full`}
+              placeholder="Number, customer or project"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+            />
+          </label>
+          <form onSubmit={openByNumber} className="flex items-end gap-2 border-l border-[#ccdcec] pl-3">
+            <label className="text-[12px] text-slate-600">
+              <span className="mb-1 block">Open quotation (also never sent)</span>
+              <input
+                className={`${fieldCls} w-44`}
+                placeholder="Inquiry number"
+                value={openNumber}
+                onChange={(e) => setOpenNumber(e.target.value)}
+                aria-label="Inquiry number to open"
+              />
+            </label>
+            <button type="submit" className="eq-btn2" disabled={!openNumber.trim()}>Open</button>
+          </form>
+        </div>
+
+        {listError && <p className="m-3 border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{listError}</p>}
+        {!listError && list && rows.length === 0 && (
+          <p className="p-4 text-[13px] text-slate-600">
+            No quotation matches. Only quotations sent to the Technical Office at least once are listed; open a new one by its number above.
+          </p>
+        )}
+        {rows.length > 0 && <SalesPathTable rows={rows} selectedId={selectedId} onSelect={select} />}
+        {!list && listLoading && <p className="p-4 text-[13px] text-slate-500">Loading…</p>}
+        {list && <Pager page={list.page} pageSize={list.pageSize} total={list.total} onPage={setPage} />}
+      </section>
+
+      {selectedId && (
+        <section className="space-y-3" data-testid="sales-path-detail">
+          {detailLoading && !detail && <p className="text-[13px] text-slate-500">Loading quotation…</p>}
+          {detailError && (
+            <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{detailError}</p>
+          )}
+          {notice && <p className="border border-green-200 bg-green-50 px-3 py-2 text-[13px] text-green-800" role="status">{notice}</p>}
+
+          {detail && (
+            <>
+              <div className="eq-card flex flex-wrap items-center gap-2 p-3">
+                <span className="mr-auto text-[13px] text-slate-600">
+                  {detail.customerName ?? 'No customer'}
+                  {detail.projectName ? ` · ${detail.projectName}` : ''}
+                  {detail.salesUserName ? ` · Sales: ${detail.salesUserName}` : ''}
+                </span>
+                {detail.availableActions.map((a) => (
+                  <button key={a} type="button" className={a === 'send_to_technical_office' ? 'eq-btn' : 'eq-btn2'} onClick={() => setAction(a)}>
+                    {ACTION_LABEL[a]}
+                  </button>
+                ))}
+                <button type="button" className="eq-btn2" onClick={() => onOpenQuotation(detail.inquiryId)}>
+                  Open in Inquiries &amp; Quotes
+                </button>
+              </div>
+
+              {!detail.isCurrent && (
+                <p className="border border-[#f05335] bg-[#fdf0ed] px-3 py-2 text-[13px] text-[#002f60]" role="note">
+                  You are looking at V{detail.versionNo}, which is not the current version. Nothing can be done on it here; open the current version from the list below.
+                </p>
+              )}
+              {detail.isCurrent && detail.toStatus === 'RETURNED_TO_SALES' && (
+                <div className="border-l-4 border-[#f05335] bg-[#fdf0ed] px-3 py-2 text-[13px]" role="note">
+                  <span className="font-bold text-[#f05335]">Returned by the Technical Office. </span>
+                  {detail.lastComment ?? 'No comment was given.'}
+                  <span className="mt-1 block text-slate-600">To change lines, open it in Inquiries &amp; Quotes and copy it to a new version, then send that version.</span>
+                </div>
+              )}
+              {detail.isCurrent && detail.toStatus !== 'NOT_SENT' && detail.stage !== 'SALES' && (
+                <p className="text-[12px] text-slate-600">
+                  This version has been sent and is read-only for Sales. Any change means copying it to a new version in Inquiries &amp; Quotes.
+                </p>
+              )}
+
+              {routingEditable && (
+                <div className="eq-card flex flex-wrap items-end gap-3 p-3" data-testid="sales-path-routing">
+                  <label className="text-[12px] text-slate-600">
+                    <span className="mb-1 block font-semibold text-[#002f60]">Region (needed to send)</span>
+                    <select className={fieldCls} value={routingRegion} onChange={(e) => setRoutingRegion(e.target.value as MarketRegion | '')}>
+                      <option value="">Choose…</option>
+                      {MARKET_REGIONS.map((r) => (
+                        <option key={r.value} value={r.value}>{r.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="text-[12px] text-slate-600">
+                    <span className="mb-1 block font-semibold text-[#002f60]">Priority</span>
+                    <select className={fieldCls} value={routingPriority} onChange={(e) => setRoutingPriority(e.target.value === 'URGENT' ? 'URGENT' : 'NORMAL')}>
+                      <option value="NORMAL">Normal</option>
+                      <option value="URGENT">Urgent</option>
+                    </select>
+                  </label>
+                  <button type="button" className="eq-btn2" disabled={!routingRegion || !routingChanged || routingBusy} onClick={() => void saveRouting()}>
+                    {routingBusy ? 'Saving…' : 'Save region and priority'}
+                  </button>
+                  {routingError && <p className="w-full text-[13px] text-red-700" role="alert">{routingError}</p>}
+                </div>
+              )}
+
+              <FlowTracker flow={detail} onOpenVersion={select} />
+
+              <div className="eq-card p-4">
+                <h3 className="mb-2 font-bold text-[#002f60]">Sales files</h3>
+                {filesError && <p className="text-[13px] text-red-700" role="alert">{filesError}</p>}
+                {downloadError && <p className="text-[13px] text-red-700" role="alert">{downloadError}</p>}
+                {files && files.length === 0 && <p className="text-[13px] text-slate-500">No files are saved on this quotation.</p>}
+                {files && files.length > 0 && (
+                  <ul className="divide-y divide-[#ccdcec] text-[13px]">
+                    {files.map((f) => (
+                      <li key={f.id} className="flex items-center gap-3 py-1.5">
+                        <span className="flex-1 break-all">{f.fileName}</span>
+                        {f.createdAt && <span className="text-[12px] text-slate-500">{when(f.createdAt)}</span>}
+                        <button type="button" className="eq-btn2" onClick={() => void download(f)}>Download</button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <FlowActionDialog
+                token={token}
+                inquiryId={detail.inquiryId}
+                action={action}
+                marketRegion={detail.marketRegion}
+                priority={detail.priority}
+                onClose={() => setAction(null)}
+                onDone={onActionDone}
+              />
+            </>
+          )}
+        </section>
+      )}
+      {!selectedId && rows.length > 0 && (
+        <p className="text-[13px] text-slate-500">Pick a quotation to see its path, counters and the steps you can take.</p>
+      )}
+    </div>
+  );
+};

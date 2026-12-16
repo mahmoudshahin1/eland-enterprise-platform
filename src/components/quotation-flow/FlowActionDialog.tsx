@@ -1,0 +1,171 @@
+import React, { useEffect, useState } from 'react';
+import { Modal } from '../ui/Modal';
+import {
+  ACTION_LABEL,
+  COMMENT_REQUIRED,
+  MARKET_REGIONS,
+  flowErrorMessage,
+  quotationFlowApi,
+  type FlowAction,
+  type FlowActionInput,
+  type MarketRegion,
+  type QuotationPriority,
+  type TechnicalOfficeEngineer,
+} from '../../services/quotationFlowApiService';
+
+const NEEDS_PERSON: Partial<Record<FlowAction, true>> = { assign: true, delegate: true };
+
+const HINT: Partial<Record<FlowAction, string>> = {
+  hold: 'Say why it is on hold. The Technical Office counter pauses while it is on hold.',
+  return_to_sales: 'Say what Sales needs to change. The Technical Office counter stops until Sales sends it back.',
+  reject: 'Say why the Technical Office rejects this quotation. Sales sees the reason.',
+  send_to_procurement: 'Ask Procurement your question. They answer available or not available, with a comment.',
+  procurement_reply: 'Answer the Technical Office: available or not available, with a comment.',
+  send_to_costing: 'Ask Costing your question. Costing answers you, and the quotation still goes through the Technical Office before pricing.',
+  costing_reply: 'Answer Sales. The quotation goes back to Sales.',
+  release: 'Every cable has its technical offer file. Costing, Planning and Sales are told.',
+  delegate: 'Pick the engineer who takes it over.',
+  send_to_technical_office: 'Pick the region and the priority. The Technical Office sees the request in its box.',
+};
+
+export interface FlowActionDialogProps {
+  token: string;
+  inquiryId: string;
+  action: FlowAction | null;
+  /** Current region and priority, used as the starting values when Sales sends. */
+  marketRegion?: MarketRegion | null;
+  priority?: QuotationPriority;
+  onClose: () => void;
+  onDone: (action: FlowAction) => void;
+}
+
+/**
+ * One dialog for every step of the path that needs more than a click: a comment, a person,
+ * Procurement's answer, or the region and priority when Sales sends.
+ */
+export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inquiryId, action, marketRegion, priority, onClose, onDone }) => {
+  const [comment, setComment] = useState('');
+  const [targetUserId, setTargetUserId] = useState('');
+  const [answer, setAnswer] = useState<'AVAILABLE' | 'NOT_AVAILABLE' | ''>('');
+  const [region, setRegion] = useState<MarketRegion | ''>(marketRegion ?? '');
+  const [prio, setPrio] = useState<QuotationPriority>(priority ?? 'NORMAL');
+  const [engineers, setEngineers] = useState<TechnicalOfficeEngineer[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setComment('');
+    setTargetUserId('');
+    setAnswer('');
+    setRegion(marketRegion ?? '');
+    setPrio(priority ?? 'NORMAL');
+    setError(null);
+    if (action && NEEDS_PERSON[action]) {
+      quotationFlowApi.engineers(token).then(setEngineers).catch((e) => setError(flowErrorMessage(e)));
+    }
+  }, [action, token, marketRegion, priority]);
+
+  if (!action) return null;
+  const needsComment = Boolean(COMMENT_REQUIRED[action]);
+  const needsPerson = Boolean(NEEDS_PERSON[action]);
+  const needsAnswer = action === 'procurement_reply';
+  const isSend = action === 'send_to_technical_office';
+  const ready =
+    (!needsComment || comment.trim().length > 0) && (!needsPerson || targetUserId) && (!needsAnswer || answer) && (!isSend || region);
+
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    const input: FlowActionInput = { action };
+    if (comment.trim()) input.comment = comment.trim();
+    if (needsPerson) input.targetUserId = targetUserId;
+    if (needsAnswer && answer) input.answer = answer;
+    if (isSend && region) {
+      input.marketRegion = region;
+      input.priority = prio;
+    }
+    try {
+      await quotationFlowApi.runAction(token, inquiryId, input);
+      onDone(action);
+    } catch (e) {
+      setError(flowErrorMessage(e, 'That step did not go through.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      open
+      onClose={busy ? () => undefined : onClose}
+      title={ACTION_LABEL[action]}
+      footer={
+        <>
+          <button type="button" className="eq-btn2" onClick={onClose} disabled={busy}>Cancel</button>
+          <button
+            type="button"
+            className={action === 'reject' ? 'eq-btn bg-[#f05335] border-[#f05335]' : 'eq-btn'}
+            disabled={!ready || busy}
+            onClick={() => void submit()}
+            data-testid="flow-action-confirm"
+          >
+            {busy ? 'Working…' : ACTION_LABEL[action]}
+          </button>
+        </>
+      }
+    >
+      {HINT[action] && <p className="text-[13px] text-slate-600">{HINT[action]}</p>}
+      {isSend && (
+        <div className="grid grid-cols-2 gap-3">
+          <label className="text-[13px]">
+            <span className="mb-1 block font-semibold">Region</span>
+            <select className="w-full border border-[#ccdcec] px-2 py-1.5" value={region} onChange={(e) => setRegion(e.target.value as MarketRegion)}>
+              <option value="">Choose…</option>
+              {MARKET_REGIONS.map((r) => (
+                <option key={r.value} value={r.value}>{r.label}</option>
+              ))}
+            </select>
+          </label>
+          <label className="text-[13px]">
+            <span className="mb-1 block font-semibold">Priority</span>
+            <select className="w-full border border-[#ccdcec] px-2 py-1.5" value={prio} onChange={(e) => setPrio(e.target.value as QuotationPriority)}>
+              <option value="NORMAL">Normal</option>
+              <option value="URGENT">Urgent</option>
+            </select>
+          </label>
+        </div>
+      )}
+      {needsPerson && (
+        <label className="block text-[13px]">
+          <span className="mb-1 block font-semibold">Engineer</span>
+          <select className="w-full border border-[#ccdcec] px-2 py-1.5" value={targetUserId} onChange={(e) => setTargetUserId(e.target.value)}>
+            <option value="">Choose…</option>
+            {engineers.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.name}
+                {e.teamName ? ` · ${e.teamName}` : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {needsAnswer && (
+        <div className="flex gap-4 text-[13px]">
+          {(['AVAILABLE', 'NOT_AVAILABLE'] as const).map((a) => (
+            <label key={a} className="flex items-center gap-2">
+              <input type="radio" name="procurement-answer" checked={answer === a} onChange={() => setAnswer(a)} />
+              {a === 'AVAILABLE' ? 'Available' : 'Not available'}
+            </label>
+          ))}
+        </div>
+      )}
+      {(needsComment || action === 'assign' || action === 'delegate' || action === 'release' || action === 'take' || action === 'resume' || action === 'return_to_box' || action === 'costing_complete' || isSend) && (
+        <label className="block text-[13px]">
+          <span className="mb-1 block font-semibold">Comment{needsComment ? ' (required)' : ' (optional)'}</span>
+          <textarea className="w-full border border-[#ccdcec] px-2 py-1.5" rows={4} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={2000} />
+        </label>
+      )}
+      {error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{error}</p>}
+    </Modal>
+  );
+};

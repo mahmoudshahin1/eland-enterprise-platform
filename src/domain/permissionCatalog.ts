@@ -245,6 +245,14 @@ export const INITIAL_ROLES: Array<{
       ['PRICE', 'RAW_MATERIAL', 'PRODUCTION', 'REPORT'].includes(p.module),
   },
   {
+    code: 'PLANNING_USER',
+    name: 'Planning User',
+    description: 'Sees quotations the Technical Office released, and production orders',
+    userType: 'internal',
+    permissionFilter: (p) =>
+      (p.module === 'REPORT' && p.action === 'VIEW') || (p.module === 'PRODUCTION' && p.action === 'VIEW'),
+  },
+  {
     code: 'FINANCE_USER',
     name: 'Finance User',
     description: 'Finance collections view',

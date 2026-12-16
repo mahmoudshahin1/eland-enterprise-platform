@@ -1,6 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { createCommercialInquiry, type CommercialInquiryDto } from '../../services/commercialInquiryApiService';
+import { createCommercialInquiry, uploadInquiryAttachment, type CommercialInquiryDto } from '../../services/commercialInquiryApiService';
+import {
+  MARKET_REGIONS,
+  flowErrorMessage,
+  quotationFlowApi,
+  type MarketRegion,
+  type QuotationPriority,
+} from '../../services/quotationFlowApiService';
 import {
   commitIntake,
   fileToBase64,
@@ -37,7 +44,48 @@ interface LineChoice {
 
 interface Props {
   onCancel: () => void;
-  onCreated: (inquiry: CommercialInquiryDto) => void;
+  /**
+   * Called once the inquiry and its lines exist. `notice` is set when the inquiry was created but the
+   * region/priority or some attached files could not be saved on it, so the page can tell Sales.
+   */
+  onCreated: (inquiry: CommercialInquiryDto, notice?: string) => void;
+}
+
+/**
+ * After the inquiry exists: save the region/priority for the Technical Office path and keep every attached
+ * file on the quotation so the Technical Office can read it. Returns a plain sentence for what did not save.
+ */
+export async function saveIntakeExtras(
+  deps: {
+    setRouting: (inquiryId: string, input: { marketRegion?: MarketRegion; priority?: QuotationPriority }) => Promise<unknown>;
+    upload: (inquiryId: string, file: File) => Promise<unknown>;
+  },
+  inquiryId: string,
+  input: { marketRegion: MarketRegion | ''; priority: QuotationPriority; files: File[] }
+): Promise<string | undefined> {
+  const problems: string[] = [];
+  if (input.marketRegion || input.priority === 'URGENT') {
+    try {
+      await deps.setRouting(inquiryId, {
+        ...(input.marketRegion ? { marketRegion: input.marketRegion } : {}),
+        priority: input.priority,
+      });
+    } catch (e) {
+      problems.push(`The region and priority were not saved (${flowErrorMessage(e, 'unknown error')}). Set them in the Technical Office path tab before sending.`);
+    }
+  }
+  const failed: string[] = [];
+  for (const file of input.files) {
+    try {
+      await deps.upload(inquiryId, file);
+    } catch (e) {
+      failed.push(`${file.name} (${flowErrorMessage(e, 'upload failed')})`);
+    }
+  }
+  if (failed.length) {
+    problems.push(`${failed.length === 1 ? 'This file was' : 'These files were'} not saved on the quotation: ${failed.join('; ')}. Attach ${failed.length === 1 ? 'it' : 'them'} again in Inquiries & Quotes.`);
+  }
+  return problems.length ? `The inquiry was created, but: ${problems.join(' ')}` : undefined;
 }
 
 export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => {
@@ -50,6 +98,8 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
   const [neededBy, setNeededBy] = useState('');
   const [project, setProject] = useState('');
   const [notes, setNotes] = useState('');
+  const [marketRegion, setMarketRegion] = useState<MarketRegion | ''>('');
+  const [priority, setPriority] = useState<QuotationPriority>('NORMAL');
   const [files, setFiles] = useState<File[]>([]);
   const [pasted, setPasted] = useState('');
   const [preview, setPreview] = useState<IntakePreviewDto | null>(null);
@@ -148,7 +198,16 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
           };
         })
       );
-      onCreated(inquiry);
+      const token = jwtToken;
+      const notice = await saveIntakeExtras(
+        {
+          setRouting: (inquiryId, input) => quotationFlowApi.setRouting(token, inquiryId, input),
+          upload: (inquiryId, file) => uploadInquiryAttachment(token, inquiryId, file),
+        },
+        inquiry.id,
+        { marketRegion, priority, files }
+      );
+      onCreated(inquiry, notice);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The request could not be created.');
     } finally {
@@ -227,6 +286,25 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
         <label className={labelCls}>CUSTOMER ENQUIRY REF<input className={fieldCls} value={enquiryRef} onChange={(e) => setEnquiryRef(e.target.value)} /></label>
         <label className={labelCls}>NEEDED BY *<input type="date" className={fieldCls} value={neededBy} onChange={(e) => setNeededBy(e.target.value)} /></label>
         <label className={labelCls}>PROJECT<input className={fieldCls} value={project} onChange={(e) => setProject(e.target.value)} /></label>
+        <label className={labelCls}>
+          REGION (needed before sending to the Technical Office)
+          <select aria-label="Region" className={fieldCls} value={marketRegion} onChange={(e) => setMarketRegion(e.target.value as MarketRegion | '')}>
+            <option value="">Choose later…</option>
+            {MARKET_REGIONS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+          </select>
+        </label>
+        <label className={labelCls}>
+          PRIORITY
+          <select
+            aria-label="Priority"
+            className={fieldCls + (priority === 'URGENT' ? ' border-[#f05335] font-semibold text-[#f05335]' : '')}
+            value={priority}
+            onChange={(e) => setPriority(e.target.value === 'URGENT' ? 'URGENT' : 'NORMAL')}
+          >
+            <option value="NORMAL">Normal</option>
+            <option value="URGENT">Urgent</option>
+          </select>
+        </label>
         <label className={labelCls + ' col-span-full'}>NOTES FOR THE TEAM<input className={fieldCls} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
         {customer && (
           <p className="col-span-full m-0 text-sm">
@@ -265,7 +343,7 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
               </span>
             ))}
             <label className="border border-dashed border-[#0050a2] px-2.5 py-1.5 text-[#0050a2] cursor-pointer">
-              + Attach BOQ, spec or drawing
+              + Attach BOQ, spec or drawing (kept on the quotation)
               <input type="file" multiple className="sr-only" accept=".xlsx,.xls,.csv,.txt,.pdf,.docx"
                 onChange={(e) => setFiles((fs) => [...fs, ...Array.from(e.target.files || [])].slice(0, 5))} />
             </label>

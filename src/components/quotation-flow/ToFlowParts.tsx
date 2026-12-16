@@ -1,0 +1,319 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Search } from 'lucide-react';
+import {
+  MARKET_REGIONS,
+  flowErrorMessage,
+  type FlowListRow,
+  type FlowPage,
+  type MarketRegion,
+  type QuotationPriority,
+} from '../../services/quotationFlowApiService';
+import { Pager, PriorityBadge, StatusText, TechnicalOfficeCounter, toStatusTone } from './FlowBits';
+import { donutArcs, shortDate, type DonutSegment, type FlowFilterValue } from './ToFlowModel';
+
+/** Loads one server page of a quotation list; reloads when `deps` change and goes back to page 1. */
+export function useFlowPage(load: (page: number) => Promise<FlowPage>, deps: unknown[]) {
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<FlowPage | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const ticket = useRef(0);
+  const loadRef = useRef(load);
+  loadRef.current = load;
+
+  const fetchPage = useCallback(async (p: number) => {
+    const mine = ++ticket.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const next = await loadRef.current(p);
+      if (mine === ticket.current) setData(next);
+    } catch (e) {
+      if (mine === ticket.current) setError(flowErrorMessage(e, 'The list could not be loaded.'));
+    } finally {
+      if (mine === ticket.current) setLoading(false);
+    }
+  }, []);
+
+  // A filter change starts again at page 1.
+  useEffect(() => {
+    setPage(1);
+    void fetchPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+
+  const goTo = useCallback(
+    (p: number) => {
+      setPage(p);
+      void fetchPage(p);
+    },
+    [fetchPage]
+  );
+  const reload = useCallback(() => fetchPage(page), [fetchPage, page]);
+
+  return { page, data, loading, error, goTo, reload };
+}
+
+/** Region, priority and search for a quotation list. Search runs on Enter or the Search button. */
+export const ToFlowFilters: React.FC<{
+  value: FlowFilterValue;
+  onChange: (next: FlowFilterValue) => void;
+  showPriority?: boolean;
+  trailing?: React.ReactNode;
+}> = ({ value, onChange, showPriority = true, trailing }) => {
+  const [text, setText] = useState(value.search);
+  useEffect(() => setText(value.search), [value.search]);
+  return (
+    <form
+      className="flex flex-wrap items-end gap-2"
+      role="search"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onChange({ ...value, search: text.trim() });
+      }}
+    >
+      <label className="text-[12px] text-[#3373b5]">
+        <span className="mb-0.5 block">Region</span>
+        <select
+          className="border border-[#ccdcec] bg-white px-2 py-1.5 text-[13px] text-slate-800"
+          value={value.region}
+          onChange={(e) => onChange({ ...value, region: e.target.value as MarketRegion | '' })}
+        >
+          <option value="">All regions</option>
+          {MARKET_REGIONS.map((r) => (
+            <option key={r.value} value={r.value}>{r.label}</option>
+          ))}
+        </select>
+      </label>
+      {showPriority && (
+        <label className="text-[12px] text-[#3373b5]">
+          <span className="mb-0.5 block">Priority</span>
+          <select
+            className="border border-[#ccdcec] bg-white px-2 py-1.5 text-[13px] text-slate-800"
+            value={value.priority}
+            onChange={(e) => onChange({ ...value, priority: e.target.value as QuotationPriority | '' })}
+          >
+            <option value="">All</option>
+            <option value="URGENT">Urgent</option>
+            <option value="NORMAL">Normal</option>
+          </select>
+        </label>
+      )}
+      <label className="text-[12px] text-[#3373b5]">
+        <span className="mb-0.5 block">Search</span>
+        <input
+          type="search"
+          className="w-56 border border-[#ccdcec] bg-white px-2 py-1.5 text-[13px] text-slate-800"
+          placeholder="Number, customer, project, reference"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+      </label>
+      <button type="submit" className="eq-btn2">
+        <Search className="h-3.5 w-3.5" aria-hidden /> Search
+      </button>
+      {(value.region || value.priority || value.search) && (
+        <button
+          type="button"
+          className="eq-btn2"
+          onClick={() => {
+            setText('');
+            onChange({ region: '', priority: '', search: '' });
+          }}
+        >
+          Clear
+        </button>
+      )}
+      {trailing ? <div className="ml-auto flex items-end gap-2">{trailing}</div> : null}
+    </form>
+  );
+};
+
+export type ToFlowColumn =
+  | 'quotation'
+  | 'customer'
+  | 'region'
+  | 'priority'
+  | 'where'
+  | 'holder'
+  | 'sales'
+  | 'counter'
+  | 'arrived'
+  | 'released'
+  | 'lastAction'
+  | 'lastComment';
+
+const COLUMN_HEAD: Record<ToFlowColumn, string> = {
+  quotation: 'Quotation',
+  customer: 'Customer / project',
+  region: 'Region',
+  priority: 'Priority',
+  where: 'Where now',
+  holder: 'Engineer',
+  sales: 'Sales',
+  counter: 'TO days',
+  arrived: 'Arrived',
+  released: 'Released',
+  lastAction: 'Last step',
+  lastComment: 'Last comment',
+};
+
+function cell(row: FlowListRow, column: ToFlowColumn): React.ReactNode {
+  switch (column) {
+    case 'quotation':
+      return (
+        <span className="whitespace-nowrap">
+          <span className="font-semibold text-[#002f60]">{row.inquiryNumber}</span>
+          <span className="ml-1 text-slate-500">V{row.versionNo}</span>
+          {row.isUpdate && <span className="ml-1 border border-[#ccdcec] px-1 text-[10px] uppercase text-[#3373b5]">Update</span>}
+          <span className="block text-[11px] text-slate-500">{row.lineCount} {row.lineCount === 1 ? 'line' : 'lines'}</span>
+        </span>
+      );
+    case 'customer':
+      return (
+        <span>
+          <span className="block">{row.customerName || '—'}</span>
+          {(row.projectName || row.customerReference) && (
+            <span className="block text-[11px] text-slate-500">{[row.projectName, row.customerReference].filter(Boolean).join(' · ')}</span>
+          )}
+        </span>
+      );
+    case 'region':
+      return row.marketRegionLabel || '—';
+    case 'priority':
+      return <PriorityBadge priority={row.priority} />;
+    case 'where':
+      return <StatusText label={row.whereNow} tone={toStatusTone(row.toStatus)} />;
+    case 'holder':
+      return row.holderName || '—';
+    case 'sales':
+      return row.salesUserName || '—';
+    case 'counter':
+      return <TechnicalOfficeCounter counters={row.counters} compact />;
+    case 'arrived':
+      return <span className="whitespace-nowrap">{shortDate(row.stageEnteredAt)}</span>;
+    case 'released':
+      return <span className="whitespace-nowrap">{shortDate(row.releasedAt)}</span>;
+    case 'lastAction':
+      return <span className="whitespace-nowrap">{shortDate(row.lastActionAt)}</span>;
+    case 'lastComment':
+      return row.lastComment ? <span className="line-clamp-2 max-w-[22rem] text-[12px] text-slate-700">{row.lastComment}</span> : '—';
+  }
+}
+
+/**
+ * A server-paged list of quotations. A click on a row (or Enter on it) opens it; buttons in the
+ * actions column do not open the row.
+ */
+export const ToFlowTable: React.FC<{
+  caption: string;
+  columns: ToFlowColumn[];
+  rows: FlowListRow[];
+  loading?: boolean;
+  emptyText: string;
+  onOpen: (row: FlowListRow) => void;
+  selectedId?: string | null;
+  renderActions?: (row: FlowListRow) => React.ReactNode;
+  page?: { page: number; pageSize: number; total: number; onPage: (p: number) => void };
+  testId?: string;
+}> = ({ caption, columns, rows, loading, emptyText, onOpen, selectedId, renderActions, page, testId }) => (
+  <div data-testid={testId}>
+    <div className="overflow-x-auto">
+      <table className="eq-table w-full">
+        <caption className="sr-only">{caption}</caption>
+        <thead>
+          <tr>
+            {columns.map((c) => (
+              <th key={c} className="text-left">{COLUMN_HEAD[c]}</th>
+            ))}
+            {renderActions && <th className="text-right">Actions</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.length === 0 ? (
+            <tr>
+              <td colSpan={columns.length + (renderActions ? 1 : 0)} className="py-6 text-center text-slate-500">
+                {loading ? 'Loading…' : emptyText}
+              </td>
+            </tr>
+          ) : (
+            rows.map((row) => (
+              <tr
+                key={row.inquiryId}
+                tabIndex={0}
+                aria-selected={selectedId === row.inquiryId || undefined}
+                className={`cursor-pointer hover:bg-[#f4f8fc] ${selectedId === row.inquiryId ? 'bg-[#eef4fa]' : ''} ${row.priority === 'URGENT' ? 'border-l-4 border-l-[#f05335]' : ''}`}
+                onClick={(e) => {
+                  if ((e.target as HTMLElement).closest('[data-row-click="ignore"]')) return;
+                  onOpen(row);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(row);
+                }}
+              >
+                {columns.map((c) => (
+                  <td key={c} className="align-top">{cell(row, c)}</td>
+                ))}
+                {renderActions && (
+                  <td className="text-right align-top" data-row-click="ignore">
+                    {renderActions(row)}
+                  </td>
+                )}
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+    </div>
+    {page && <Pager page={page.page} pageSize={page.pageSize} total={page.total} onPage={page.onPage} />}
+  </div>
+);
+
+/** An SVG donut ring. With no data it draws an empty grey ring. */
+export const ToDonut: React.FC<{
+  segments: DonutSegment[];
+  center: React.ReactNode;
+  sub?: React.ReactNode;
+  size?: number;
+  label: string;
+}> = ({ segments, center, sub, size = 132, label }) => {
+  const stroke = 14;
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const arcs = donutArcs(segments, c);
+  return (
+    <figure className="flex flex-col items-center gap-1" aria-label={label}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={label}>
+        <g transform={`rotate(-90 ${size / 2} ${size / 2})`}>
+          <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#e6edf5" strokeWidth={stroke} />
+          {arcs.map((a) => (
+            <circle
+              key={a.label}
+              cx={size / 2}
+              cy={size / 2}
+              r={r}
+              fill="none"
+              stroke={a.color}
+              strokeWidth={stroke}
+              strokeDasharray={`${a.length} ${c - a.length}`}
+              strokeDashoffset={a.offset}
+            >
+              <title>{`${a.label}: ${a.value}`}</title>
+            </circle>
+          ))}
+        </g>
+        <text x="50%" y="50%" textAnchor="middle" dominantBaseline="central" className="fill-[#002f60]" style={{ fontSize: size / 5, fontWeight: 700 }}>
+          {center}
+        </text>
+      </svg>
+      {sub ? <figcaption className="text-center text-[12px] text-slate-600">{sub}</figcaption> : null}
+    </figure>
+  );
+};
+
+export const ToLegendDot: React.FC<{ color: string; label: React.ReactNode }> = ({ color, label }) => (
+  <span className="inline-flex items-center gap-1 text-[12px] text-slate-700">
+    <span className="inline-block h-2.5 w-2.5" style={{ background: color }} aria-hidden />
+    {label}
+  </span>
+);

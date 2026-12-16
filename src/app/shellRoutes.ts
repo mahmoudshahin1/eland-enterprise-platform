@@ -200,8 +200,13 @@ export function customerTabFromPath(pathname: string): CustomerPortalTab | null 
   return CUSTOMER_PATH_ALIASES[path] ?? null;
 }
 
+/** The Technical Office quotation page (Technical Office path) sits under the Technical Office tab. */
+const TECHNICAL_OFFICE_QUOTATION_PATH = /^\/internal\/technical-office\/quotations\/[^/]+$/;
+
 export function internalTabFromPath(pathname: string): InternalPortalTab | null {
-  return INTERNAL_PATH_ALIASES[normalizeAppPath(pathname)] ?? null;
+  const path = normalizeAppPath(pathname);
+  if (TECHNICAL_OFFICE_QUOTATION_PATH.test(path)) return 'technical_office';
+  return INTERNAL_PATH_ALIASES[path] ?? null;
 }
 
 export function isCustomerAppPath(pathname: string): boolean {

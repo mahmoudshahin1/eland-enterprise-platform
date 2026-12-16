@@ -55,6 +55,7 @@ import { customerPortalRouter } from './src/server/customerPortalRoutes';
 import { fileRouter } from './src/server/fileRoutes';
 import { bomVersionRouter } from './src/server/bomVersionRoutes';
 import { technicalClarificationRouter } from './src/server/technicalClarificationRoutes';
+import { quotationFlowRouter } from './src/server/quotationFlowRoutes';
 import { postAiAssistant } from './src/server/aiAssistantHandler';
 
 dotenv.config();
@@ -126,6 +127,7 @@ app.use('/api/files', fileRouter);
 app.use('/api/admin/bom-versions', bomVersionRouter);
 app.use('/api/custom-cable-requests', customCableRouter);
 app.use('/api/sales-workbench', salesWorkbenchRouter);
+app.use('/api/quotation-flow', quotationFlowRouter);
 app.use('/api/org', orgStructureRouter);
 app.use('/api/costing', costingRouter);
 app.use('/api/admin/costing/costsheet', costingCostSheetAdminRouter);

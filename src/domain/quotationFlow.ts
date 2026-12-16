@@ -1,0 +1,664 @@
+/**
+ * Technical Office path for Sales quotations (pure, no database).
+ *
+ * One quotation version moves Sales → Technical Office → (Procurement) → Costing → Sales.
+ * This module holds the stages, who may take each step, and how the counters are worked out:
+ * working days are Sunday to Thursday in Cairo time, and the Technical Office counter leaves out
+ * the time on hold, at Procurement and back with Sales. It restarts each time Sales sends the
+ * quotation to the Technical Office again.
+ */
+
+export type QuotationMarketRegion = 'LOCAL' | 'EXPORT_EUROPE' | 'EXPORT_AFRICA';
+export type QuotationPriority = 'NORMAL' | 'URGENT';
+
+export const MARKET_REGIONS: readonly QuotationMarketRegion[] = ['LOCAL', 'EXPORT_EUROPE', 'EXPORT_AFRICA'];
+export const PRIORITIES: readonly QuotationPriority[] = ['NORMAL', 'URGENT'];
+
+export type FlowStage = 'SALES' | 'TECHNICAL_OFFICE' | 'PROCUREMENT' | 'COSTING' | 'COSTING_QUESTION' | 'CLOSED';
+export type FlowToStatus =
+  | 'NOT_SENT'
+  | 'IN_BOX'
+  | 'IN_PROGRESS'
+  | 'ON_HOLD'
+  | 'AT_PROCUREMENT'
+  | 'RETURNED_TO_SALES'
+  | 'RELEASED'
+  | 'REJECTED';
+
+export type FlowAction =
+  | 'send_to_technical_office'
+  | 'send_to_costing'
+  | 'take'
+  | 'assign'
+  | 'delegate'
+  | 'return_to_box'
+  | 'hold'
+  | 'resume'
+  | 'send_to_procurement'
+  | 'procurement_reply'
+  | 'return_to_sales'
+  | 'reject'
+  | 'release'
+  | 'costing_reply'
+  | 'costing_complete';
+
+export const FLOW_ACTIONS: readonly FlowAction[] = [
+  'send_to_technical_office',
+  'send_to_costing',
+  'take',
+  'assign',
+  'delegate',
+  'return_to_box',
+  'hold',
+  'resume',
+  'send_to_procurement',
+  'procurement_reply',
+  'return_to_sales',
+  'reject',
+  'release',
+  'costing_reply',
+  'costing_complete',
+];
+
+export type FlowDepartment = 'SALES' | 'TECHNICAL_OFFICE' | 'PROCUREMENT' | 'COSTING' | 'PLANNING';
+
+export const REGION_LABEL: Record<QuotationMarketRegion, string> = {
+  LOCAL: 'Local',
+  EXPORT_EUROPE: 'Export Europe',
+  EXPORT_AFRICA: 'Export Africa',
+};
+
+export const STAGE_LABEL: Record<FlowStage, string> = {
+  SALES: 'With Sales',
+  TECHNICAL_OFFICE: 'Technical Office',
+  PROCUREMENT: 'Procurement',
+  COSTING: 'Costing',
+  COSTING_QUESTION: 'Costing (question from Sales)',
+  CLOSED: 'Closed',
+};
+
+export const TO_STATUS_LABEL: Record<FlowToStatus, string> = {
+  NOT_SENT: 'Not sent',
+  IN_BOX: 'In the box',
+  IN_PROGRESS: 'In progress',
+  ON_HOLD: 'On hold',
+  AT_PROCUREMENT: 'At Procurement',
+  RETURNED_TO_SALES: 'Returned to Sales',
+  RELEASED: 'Released',
+  REJECTED: 'Rejected',
+};
+
+export const ACTION_LABEL: Record<FlowAction, string> = {
+  send_to_technical_office: 'Sent to the Technical Office',
+  send_to_costing: 'Question sent to Costing',
+  take: 'Taken',
+  assign: 'Assigned',
+  delegate: 'Delegated',
+  return_to_box: 'Returned to the box',
+  hold: 'Put on hold',
+  resume: 'Resumed',
+  send_to_procurement: 'Sent to Procurement',
+  procurement_reply: 'Procurement replied',
+  return_to_sales: 'Returned to Sales',
+  reject: 'Rejected',
+  release: 'Released',
+  costing_reply: 'Costing replied',
+  costing_complete: 'Costing finished',
+};
+
+/** Days the Technical Office has for one round, in working days. */
+export const TECHNICAL_OFFICE_DUE_WORKING_DAYS = 3;
+
+export function isMarketRegion(value: unknown): value is QuotationMarketRegion {
+  return typeof value === 'string' && (MARKET_REGIONS as readonly string[]).includes(value);
+}
+
+export function isPriority(value: unknown): value is QuotationPriority {
+  return typeof value === 'string' && (PRIORITIES as readonly string[]).includes(value);
+}
+
+export function isFlowAction(value: unknown): value is FlowAction {
+  return typeof value === 'string' && (FLOW_ACTIONS as readonly string[]).includes(value);
+}
+
+/** The container study is shown by default only for export quotations. */
+export function containerStudyShownByDefault(region: QuotationMarketRegion | null | undefined): boolean {
+  return region === 'EXPORT_EUROPE' || region === 'EXPORT_AFRICA';
+}
+
+// ---------------------------------------------------------------------------------------------
+// Who the actor is
+
+export interface FlowActorRoles {
+  sales: boolean;
+  technicalOffice: boolean;
+  technicalOfficeManager: boolean;
+  procurement: boolean;
+  costing: boolean;
+  planning: boolean;
+  admin: boolean;
+}
+
+function normalizeRole(role: string): string {
+  return String(role).trim().toUpperCase().replace(/[\s-]+/g, '_');
+}
+
+export function flowActorRoles(actor: { roles?: readonly string[]; role?: string | null }): FlowActorRoles {
+  const roles = new Set([...(actor.roles || []), actor.role || ''].map(normalizeRole).filter(Boolean));
+  const admin = roles.has('SYSTEM_ADMINISTRATOR');
+  const technicalOfficeManager = admin || roles.has('TECHNICAL_OFFICE_MANAGER');
+  return {
+    admin,
+    sales: admin || roles.has('SALES_REPRESENTATIVE') || roles.has('SALES_MANAGER'),
+    technicalOfficeManager,
+    technicalOffice: technicalOfficeManager || roles.has('TECHNICAL_OFFICE_ENGINEER'),
+    procurement: admin || roles.has('PROCUREMENT_USER') || roles.has('PROCUREMENT_MANAGER'),
+    costing: admin || roles.has('COSTING_USER') || roles.has('COSTING_MANAGER'),
+    planning: admin || roles.has('PLANNING_USER'),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Transitions
+
+export interface FlowState {
+  stage: FlowStage;
+  toStatus: FlowToStatus;
+  holderUserId: string | null;
+  lastHolderUserId?: string | null;
+  roundNo?: number;
+}
+
+export interface FlowActionInput {
+  action: FlowAction;
+  actorUserId: string;
+  roles: FlowActorRoles;
+  comment?: string | null;
+  /** assign / delegate */
+  targetUserId?: string | null;
+  /** procurement_reply */
+  answer?: 'AVAILABLE' | 'NOT_AVAILABLE' | null;
+  /** send_to_technical_office: the engineer who held the earlier round, if still active. */
+  previousEngineerId?: string | null;
+}
+
+export interface FlowTransition {
+  department: FlowDepartment;
+  next: FlowState;
+  /** Whether a new Technical Office round starts (the 3-day counter restarts). */
+  startsRound: boolean;
+}
+
+export class FlowRuleError extends Error {
+  constructor(
+    message: string,
+    public readonly code: 'FORBIDDEN' | 'INVALID_STATE' | 'REASON_REQUIRED' | 'ASSIGNEE_REQUIRED' | 'VALIDATION_FAILED'
+  ) {
+    super(message);
+    this.name = 'FlowRuleError';
+  }
+}
+
+function requireComment(input: FlowActionInput, what: string): string {
+  const text = String(input.comment ?? '').trim();
+  if (!text) throw new FlowRuleError(`${what} needs a comment.`, 'REASON_REQUIRED');
+  return text;
+}
+
+function requireStage(state: FlowState, stages: FlowStage[], what: string) {
+  if (!stages.includes(state.stage)) {
+    throw new FlowRuleError(`${what} is not possible while the quotation is ${STAGE_LABEL[state.stage].toLowerCase()}.`, 'INVALID_STATE');
+  }
+}
+
+function requireStatus(state: FlowState, statuses: FlowToStatus[], what: string) {
+  if (!statuses.includes(state.toStatus)) {
+    throw new FlowRuleError(`${what} is not possible while the quotation is ${TO_STATUS_LABEL[state.toStatus].toLowerCase()}.`, 'INVALID_STATE');
+  }
+}
+
+function requireHolder(state: FlowState, input: FlowActionInput, what: string) {
+  if (state.holderUserId === input.actorUserId) return;
+  if (input.roles.technicalOfficeManager) return;
+  if (!state.holderUserId) throw new FlowRuleError(`Take the quotation first. ${what} is for the engineer working on it.`, 'FORBIDDEN');
+  throw new FlowRuleError(`${what} is for the engineer working on this quotation.`, 'FORBIDDEN');
+}
+
+const TO_ACTIVE: FlowToStatus[] = ['IN_BOX', 'IN_PROGRESS', 'ON_HOLD'];
+
+/**
+ * Works out the next state for one step, or throws a FlowRuleError with a plain reason.
+ * Release's check that every cable has its technical offer file is done by the caller.
+ */
+export function planFlowTransition(state: FlowState, input: FlowActionInput): FlowTransition {
+  const { roles } = input;
+  const round = state.roundNo ?? 0;
+  const keep = { lastHolderUserId: state.lastHolderUserId ?? null, roundNo: round };
+  switch (input.action) {
+    case 'send_to_technical_office': {
+      if (!roles.sales) throw new FlowRuleError('Only Sales sends a quotation to the Technical Office.', 'FORBIDDEN');
+      requireStage(state, ['SALES'], 'Sending to the Technical Office');
+      requireStatus(state, ['NOT_SENT', 'RETURNED_TO_SALES'], 'Sending to the Technical Office');
+      const engineer = input.previousEngineerId ?? null;
+      return {
+        department: 'SALES',
+        startsRound: true,
+        next: {
+          stage: 'TECHNICAL_OFFICE',
+          toStatus: engineer ? 'IN_PROGRESS' : 'IN_BOX',
+          holderUserId: engineer,
+          lastHolderUserId: engineer ?? state.lastHolderUserId ?? null,
+          roundNo: round + 1,
+        },
+      };
+    }
+    case 'send_to_costing': {
+      if (!roles.sales) throw new FlowRuleError('Only Sales sends a question to Costing.', 'FORBIDDEN');
+      requireStage(state, ['SALES'], 'Sending a question to Costing');
+      requireComment(input, 'A question to Costing');
+      return { department: 'SALES', startsRound: false, next: { ...state, ...keep, stage: 'COSTING_QUESTION' } };
+    }
+    case 'costing_reply': {
+      if (!roles.costing) throw new FlowRuleError('Only Costing answers a question from Sales.', 'FORBIDDEN');
+      requireStage(state, ['COSTING_QUESTION'], 'Answering Sales');
+      requireComment(input, 'The answer to Sales');
+      return { department: 'COSTING', startsRound: false, next: { ...state, ...keep, stage: 'SALES' } };
+    }
+    case 'take': {
+      if (!roles.technicalOffice) throw new FlowRuleError('Only the Technical Office takes quotations from the box.', 'FORBIDDEN');
+      requireStage(state, ['TECHNICAL_OFFICE'], 'Take');
+      requireStatus(state, ['IN_BOX'], 'Take');
+      if (state.holderUserId) throw new FlowRuleError('Someone already took this quotation. Refresh the box.', 'INVALID_STATE');
+      return {
+        department: 'TECHNICAL_OFFICE',
+        startsRound: false,
+        next: { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_PROGRESS', holderUserId: input.actorUserId, lastHolderUserId: input.actorUserId, roundNo: round },
+      };
+    }
+    case 'assign': {
+      if (!roles.technicalOfficeManager) throw new FlowRuleError('Only the Technical Office manager assigns quotations.', 'FORBIDDEN');
+      requireStage(state, ['TECHNICAL_OFFICE'], 'Assign');
+      requireStatus(state, TO_ACTIVE, 'Assign');
+      if (!input.targetUserId) throw new FlowRuleError('Choose the engineer to assign.', 'ASSIGNEE_REQUIRED');
+      return {
+        department: 'TECHNICAL_OFFICE',
+        startsRound: false,
+        next: {
+          stage: 'TECHNICAL_OFFICE',
+          toStatus: state.toStatus === 'IN_BOX' ? 'IN_PROGRESS' : state.toStatus,
+          holderUserId: input.targetUserId,
+          lastHolderUserId: input.targetUserId,
+          roundNo: round,
+        },
+      };
+    }
+    case 'delegate': {
+      if (!roles.technicalOffice) throw new FlowRuleError('Only the Technical Office delegates quotations.', 'FORBIDDEN');
+      requireStage(state, ['TECHNICAL_OFFICE'], 'Delegate');
+      requireStatus(state, ['IN_PROGRESS', 'ON_HOLD'], 'Delegate');
+      requireHolder(state, input, 'Delegate');
+      if (!input.targetUserId) throw new FlowRuleError('Choose the engineer to delegate to.', 'ASSIGNEE_REQUIRED');
+      if (input.targetUserId === state.holderUserId) throw new FlowRuleError('This engineer already holds the quotation.', 'VALIDATION_FAILED');
+      return {
+        department: 'TECHNICAL_OFFICE',
+        startsRound: false,
+        next: { ...state, holderUserId: input.targetUserId, lastHolderUserId: input.targetUserId, roundNo: round },
+      };
+    }
+    case 'return_to_box': {
+      if (!roles.technicalOffice) throw new FlowRuleError('Only the Technical Office returns quotations to the box.', 'FORBIDDEN');
+      requireStage(state, ['TECHNICAL_OFFICE'], 'Return to the box');
+      requireStatus(state, ['IN_PROGRESS', 'ON_HOLD'], 'Return to the box');
+      requireHolder(state, input, 'Return to the box');
+      return {
+        department: 'TECHNICAL_OFFICE',
+        startsRound: false,
+        next: { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', holderUserId: null, lastHolderUserId: state.lastHolderUserId ?? null, roundNo: round },
+      };
+    }
+    case 'hold': {
+      if (!roles.technicalOffice) throw new FlowRuleError('Only the Technical Office puts a quotation on hold.', 'FORBIDDEN');
+      requireStage(state, ['TECHNICAL_OFFICE'], 'Hold');
+      requireStatus(state, ['IN_PROGRESS'], 'Hold');
+      requireHolder(state, input, 'Hold');
+      requireComment(input, 'Hold');
+      return { department: 'TECHNICAL_OFFICE', startsRound: false, next: { ...state, ...keep, toStatus: 'ON_HOLD' } };
+    }
+    case 'resume': {
+      if (!roles.technicalOffice) throw new FlowRuleError('Only the Technical Office resumes a quotation.', 'FORBIDDEN');
+      requireStage(state, ['TECHNICAL_OFFICE'], 'Resume');
+      requireStatus(state, ['ON_HOLD'], 'Resume');
+      requireHolder(state, input, 'Resume');
+      return { department: 'TECHNICAL_OFFICE', startsRound: false, next: { ...state, ...keep, toStatus: 'IN_PROGRESS' } };
+    }
+    case 'send_to_procurement': {
+      if (!roles.technicalOffice) throw new FlowRuleError('Only the Technical Office sends a quotation to Procurement.', 'FORBIDDEN');
+      requireStage(state, ['TECHNICAL_OFFICE'], 'Sending to Procurement');
+      requireStatus(state, ['IN_PROGRESS', 'ON_HOLD'], 'Sending to Procurement');
+      requireHolder(state, input, 'Sending to Procurement');
+      requireComment(input, 'Sending to Procurement');
+      return { department: 'TECHNICAL_OFFICE', startsRound: false, next: { ...state, ...keep, stage: 'PROCUREMENT', toStatus: 'AT_PROCUREMENT' } };
+    }
+    case 'procurement_reply': {
+      if (!roles.procurement) throw new FlowRuleError('Only Procurement answers this request.', 'FORBIDDEN');
+      requireStage(state, ['PROCUREMENT'], 'Answering');
+      if (input.answer !== 'AVAILABLE' && input.answer !== 'NOT_AVAILABLE') {
+        throw new FlowRuleError('Choose Available or Not available.', 'VALIDATION_FAILED');
+      }
+      requireComment(input, 'The answer to the Technical Office');
+      return {
+        department: 'PROCUREMENT',
+        startsRound: false,
+        next: { ...state, ...keep, stage: 'TECHNICAL_OFFICE', toStatus: state.holderUserId ? 'IN_PROGRESS' : 'IN_BOX' },
+      };
+    }
+    case 'return_to_sales': {
+      if (!roles.technicalOffice) throw new FlowRuleError('Only the Technical Office returns a quotation to Sales.', 'FORBIDDEN');
+      requireStage(state, ['TECHNICAL_OFFICE'], 'Return to Sales');
+      requireStatus(state, TO_ACTIVE, 'Return to Sales');
+      requireHolder(state, input, 'Return to Sales');
+      requireComment(input, 'Returning to Sales');
+      return {
+        department: 'TECHNICAL_OFFICE',
+        startsRound: false,
+        next: { stage: 'SALES', toStatus: 'RETURNED_TO_SALES', holderUserId: null, lastHolderUserId: state.holderUserId ?? state.lastHolderUserId ?? null, roundNo: round },
+      };
+    }
+    case 'reject': {
+      if (!roles.technicalOffice) throw new FlowRuleError('Only the Technical Office rejects a quotation.', 'FORBIDDEN');
+      requireStage(state, ['TECHNICAL_OFFICE'], 'Reject');
+      requireStatus(state, TO_ACTIVE, 'Reject');
+      requireHolder(state, input, 'Reject');
+      requireComment(input, 'Rejecting');
+      return {
+        department: 'TECHNICAL_OFFICE',
+        startsRound: false,
+        next: { stage: 'CLOSED', toStatus: 'REJECTED', holderUserId: null, lastHolderUserId: state.holderUserId ?? state.lastHolderUserId ?? null, roundNo: round },
+      };
+    }
+    case 'release': {
+      if (!roles.technicalOffice) throw new FlowRuleError('Only the Technical Office releases a quotation.', 'FORBIDDEN');
+      requireStage(state, ['TECHNICAL_OFFICE'], 'Release');
+      requireStatus(state, ['IN_PROGRESS'], 'Release');
+      requireHolder(state, input, 'Release');
+      return {
+        department: 'TECHNICAL_OFFICE',
+        startsRound: false,
+        next: { stage: 'COSTING', toStatus: 'RELEASED', holderUserId: null, lastHolderUserId: state.holderUserId ?? state.lastHolderUserId ?? null, roundNo: round },
+      };
+    }
+    case 'costing_complete': {
+      if (!roles.costing) throw new FlowRuleError('Only Costing finishes the costing of a quotation.', 'FORBIDDEN');
+      requireStage(state, ['COSTING'], 'Finishing the costing');
+      return { department: 'COSTING', startsRound: false, next: { ...state, ...keep, stage: 'SALES' } };
+    }
+  }
+}
+
+/** Steps the actor may take now (for the buttons on screen). Release's file check is separate. */
+export function availableFlowActions(state: FlowState, actorUserId: string, roles: FlowActorRoles): FlowAction[] {
+  const probe: Partial<Record<FlowAction, Partial<FlowActionInput>>> = {
+    assign: { targetUserId: '__probe__' },
+    delegate: { targetUserId: '__probe__' },
+    procurement_reply: { answer: 'AVAILABLE' },
+  };
+  return FLOW_ACTIONS.filter((action) => {
+    try {
+      planFlowTransition(state, { action, actorUserId, roles, comment: 'probe', ...probe[action] });
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Write lock on the quotation version while it is away from Sales
+
+export interface FlowLockMeta {
+  inquiryId: string;
+  stage: FlowStage;
+  toStatus: FlowToStatus;
+  holderUserId: string | null;
+  /** True once the version has been sent to the Technical Office at least once. */
+  sentOnce: boolean;
+}
+
+export const FLOW_LOCK_META_KEY = 'quotationFlowLock';
+
+export function readFlowLockMeta(commercialMetadata: unknown, inquiryId: string | null | undefined): FlowLockMeta | null {
+  if (!inquiryId || !commercialMetadata || typeof commercialMetadata !== 'object' || Array.isArray(commercialMetadata)) return null;
+  const raw = (commercialMetadata as Record<string, unknown>)[FLOW_LOCK_META_KEY];
+  if (!raw || typeof raw !== 'object') return null;
+  const lock = raw as Partial<FlowLockMeta>;
+  // A copy to a new version carries the metadata; the lock belongs to the version it was written for.
+  if (lock.inquiryId !== inquiryId) return null;
+  if (!lock.stage || !lock.toStatus) return null;
+  return {
+    inquiryId: lock.inquiryId,
+    stage: lock.stage,
+    toStatus: lock.toStatus,
+    holderUserId: lock.holderUserId ?? null,
+    sentOnce: lock.sentOnce === true,
+  };
+}
+
+/**
+ * Plain reason a change to the quotation version is refused, or null.
+ * - With the Technical Office: only the engineer holding it (or the manager) may change it.
+ * - At Procurement, or with a question at Costing: nobody changes it until it comes back.
+ * - At Costing after release: Costing does its own work; Sales and the Technical Office wait.
+ * - Back with Sales after being sent once: any change is made in a new version.
+ */
+export function flowWriteLockedReason(
+  lock: FlowLockMeta | null,
+  actor: { id?: string | null; roles?: readonly string[]; role?: string | null } | null | undefined
+): string | null {
+  if (!lock || !actor) return null;
+  const roles = flowActorRoles(actor);
+  if (roles.admin) return null;
+  switch (lock.stage) {
+    case 'TECHNICAL_OFFICE':
+      if (roles.technicalOffice && lock.holderUserId && lock.holderUserId === actor.id) return null;
+      if (roles.technicalOfficeManager && lock.holderUserId) return null;
+      if (roles.technicalOffice) return 'Take the quotation first. It is read-only until you take it.';
+      return 'This quotation is with the Technical Office. It is read-only until it comes back to Sales.';
+    case 'PROCUREMENT':
+      return 'This quotation is waiting for Procurement. It is read-only until Procurement answers.';
+    case 'COSTING_QUESTION':
+      return 'This quotation is waiting for an answer from Costing. It is read-only until Costing answers.';
+    case 'COSTING':
+      if (roles.costing) return null;
+      return 'This quotation was released to Costing. It is read-only while Costing works on it.';
+    case 'CLOSED':
+      return 'This quotation was rejected by the Technical Office. Copy it to a new version to change anything.';
+    case 'SALES':
+      if (lock.sentOnce) return 'This version was already sent to the Technical Office. Copy it to a new version to change anything.';
+      return null;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Counters (working days, Sunday to Thursday, Cairo time)
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const CAIRO = 'Africa/Cairo';
+
+const offsetFormatter = new Intl.DateTimeFormat('en-US', { timeZone: CAIRO, timeZoneName: 'shortOffset' });
+const weekdayFormatter = new Intl.DateTimeFormat('en-US', { timeZone: CAIRO, weekday: 'short' });
+
+/** Cairo offset from UTC in ms at that moment (+2h in winter, +3h in summer). */
+export function cairoOffsetMs(at: Date): number {
+  const part = offsetFormatter.formatToParts(at).find((p) => p.type === 'timeZoneName')?.value || 'GMT+2';
+  const m = /GMT([+-])(\d{1,2})(?::(\d{2}))?/.exec(part);
+  if (!m) return 2 * HOUR_MS;
+  const sign = m[1] === '-' ? -1 : 1;
+  return sign * (Number(m[2]) * HOUR_MS + Number(m[3] || 0) * 60 * 1000);
+}
+
+/** Friday and Saturday are the weekend. */
+export function isCairoWorkingDay(at: Date): boolean {
+  const day = weekdayFormatter.format(at);
+  return day !== 'Fri' && day !== 'Sat';
+}
+
+/** Working milliseconds between two moments: the parts that fall on Sunday to Thursday, Cairo time. */
+export function workingMsBetween(from: Date, to: Date): number {
+  let cursor = from.getTime();
+  const end = to.getTime();
+  let total = 0;
+  let guard = 0;
+  while (cursor < end && guard < 100000) {
+    guard += 1;
+    const at = new Date(cursor);
+    const offset = cairoOffsetMs(at);
+    const local = cursor + offset;
+    const nextLocalMidnight = Math.floor(local / DAY_MS) * DAY_MS + DAY_MS;
+    let boundary = nextLocalMidnight - offset;
+    if (boundary <= cursor) boundary = cursor + HOUR_MS;
+    const stop = Math.min(boundary, end);
+    if (isCairoWorkingDay(at)) total += stop - cursor;
+    cursor = stop;
+  }
+  return total;
+}
+
+export function workingDaysBetween(from: Date, to: Date): number {
+  return workingMsBetween(from, to) / DAY_MS;
+}
+
+export interface FlowEventLike {
+  action: string;
+  toStage: string;
+  toStatus: string;
+  createdAt: Date | string;
+  versionNo?: number;
+}
+
+export type CounterTone = 'ON_TIME' | 'LATE' | 'DONE' | 'DONE_LATE' | 'PAUSED' | 'NOT_STARTED';
+
+export interface FlowCounters {
+  /** Working days since the first version was created (keeps running until the quotation closes). */
+  totalWorkingDays: number;
+  /** Working days in the current Technical Office round, leaving out hold, Procurement and Sales time. */
+  technicalOfficeWorkingDays: number;
+  technicalOfficeDueDays: number;
+  technicalOfficeTone: CounterTone;
+  /** Working days per department over the whole quotation (all versions and rounds). */
+  departmentWorkingDays: Record<'SALES' | 'TECHNICAL_OFFICE' | 'PROCUREMENT' | 'COSTING', number>;
+  /** Working days on hold in the current Technical Office round. */
+  holdWorkingDays: number;
+}
+
+function departmentOfState(stage: string, toStatus: string): 'SALES' | 'TECHNICAL_OFFICE' | 'PROCUREMENT' | 'COSTING' | 'HOLD' | null {
+  if (stage === 'TECHNICAL_OFFICE') return toStatus === 'ON_HOLD' ? 'HOLD' : 'TECHNICAL_OFFICE';
+  if (stage === 'PROCUREMENT') return 'PROCUREMENT';
+  if (stage === 'COSTING' || stage === 'COSTING_QUESTION') return 'COSTING';
+  if (stage === 'SALES') return 'SALES';
+  return null;
+}
+
+/**
+ * Works out the counters from the path's events, oldest first. `createdAt` is when the first
+ * version was created. A quotation that is closed (rejected) stops every counter at its last event.
+ */
+export function computeFlowCounters(input: { createdAt: Date | string; events: FlowEventLike[]; now: Date }): FlowCounters {
+  const events = [...input.events]
+    .map((e) => ({ ...e, at: new Date(e.createdAt) }))
+    .sort((a, b) => a.at.getTime() - b.at.getTime());
+  const created = new Date(input.createdAt);
+  const last = events[events.length - 1];
+  const closed = last ? last.toStage === 'CLOSED' : false;
+  const end = closed && last ? last.at : input.now;
+
+  const dept = { SALES: 0, TECHNICAL_OFFICE: 0, PROCUREMENT: 0, COSTING: 0 };
+  // Before the first event the quotation is with Sales.
+  let segStart = created;
+  let segStage = 'SALES';
+  let segStatus = 'NOT_SENT';
+  let roundTo = 0;
+  let roundHold = 0;
+  let roundOpen = false;
+  let roundDone = false;
+  const addSegment = (from: Date, to: Date, stage: string, status: string) => {
+    if (to.getTime() <= from.getTime()) return;
+    const ms = workingMsBetween(from, to);
+    const d = departmentOfState(stage, status);
+    if (d === 'HOLD') {
+      if (roundOpen) roundHold += ms;
+    } else if (d) {
+      dept[d] += ms;
+      if (d === 'TECHNICAL_OFFICE' && roundOpen) roundTo += ms;
+    }
+  };
+  for (const e of events) {
+    addSegment(segStart, e.at, segStage, segStatus);
+    if (e.action === 'send_to_technical_office') {
+      roundTo = 0;
+      roundHold = 0;
+      roundOpen = true;
+      roundDone = false;
+    }
+    if (e.action === 'release' || e.action === 'reject') {
+      roundDone = true;
+    }
+    if (e.action === 'return_to_sales') {
+      roundOpen = false;
+    }
+    if (roundDone) roundOpen = false;
+    segStart = e.at;
+    segStage = e.toStage;
+    segStatus = e.toStatus;
+  }
+  addSegment(segStart, end, segStage, segStatus);
+
+  const toDays = roundTo / DAY_MS;
+  const due = TECHNICAL_OFFICE_DUE_WORKING_DAYS;
+  let tone: CounterTone;
+  const everSent = events.some((e) => e.action === 'send_to_technical_office');
+  if (!everSent) tone = 'NOT_STARTED';
+  else if (roundDone) tone = toDays > due ? 'DONE_LATE' : 'DONE';
+  else if (toDays > due) tone = 'LATE';
+  else if (segStage !== 'TECHNICAL_OFFICE' || segStatus === 'ON_HOLD') tone = 'PAUSED';
+  else tone = 'ON_TIME';
+
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  return {
+    totalWorkingDays: round2(workingMsBetween(created, end) / DAY_MS),
+    technicalOfficeWorkingDays: round2(toDays),
+    technicalOfficeDueDays: due,
+    technicalOfficeTone: tone,
+    departmentWorkingDays: {
+      SALES: round2(dept.SALES / DAY_MS),
+      TECHNICAL_OFFICE: round2(dept.TECHNICAL_OFFICE / DAY_MS),
+      PROCUREMENT: round2(dept.PROCUREMENT / DAY_MS),
+      COSTING: round2(dept.COSTING / DAY_MS),
+    },
+    holdWorkingDays: round2(roundHold / DAY_MS),
+  };
+}
+
+/** Box order: urgent first, then the oldest arrival first. */
+export function compareBoxRows(
+  a: { priority: QuotationPriority; stageEnteredAt: Date | string },
+  b: { priority: QuotationPriority; stageEnteredAt: Date | string }
+): number {
+  if (a.priority !== b.priority) return a.priority === 'URGENT' ? -1 : 1;
+  return new Date(a.stageEnteredAt).getTime() - new Date(b.stageEnteredAt).getTime();
+}
+
+/** Plain "where is it now" line for lists. */
+export function whereNowLabel(state: { stage: FlowStage; toStatus: FlowToStatus }, holderName?: string | null): string {
+  if (state.stage === 'TECHNICAL_OFFICE') {
+    if (state.toStatus === 'IN_BOX') return 'Technical Office box';
+    if (state.toStatus === 'ON_HOLD') return holderName ? `On hold with ${holderName}` : 'On hold at the Technical Office';
+    return holderName ? `Technical Office: ${holderName}` : 'Technical Office';
+  }
+  if (state.stage === 'SALES') {
+    if (state.toStatus === 'RETURNED_TO_SALES') return 'Returned to Sales';
+    if (state.toStatus === 'RELEASED') return 'Back with Sales after costing';
+    return 'With Sales';
+  }
+  return STAGE_LABEL[state.stage];
+}

@@ -7,6 +7,9 @@ import {
   isV2PlatformAllowed,
   type InternalNavTab,
 } from './internalNavPolicy';
+import { INITIAL_ROLES, PERMISSION_CATALOG, permissionCode } from './permissionCatalog';
+import { deriveLegacyPermissions } from './rbacCompatibility';
+import { INTERNAL_TAB_PERMISSION } from '../app/shellRoutes';
 
 const ALL: InternalNavTab[] = [
   'overview', 'technical_office', 'cable_configurator', 'costing_pricing', 'sales_quotations', 'sales_orders',
@@ -35,5 +38,17 @@ describe('internalNavPolicy', () => {
     assert.equal(allowedInternalTabs(['TECHNICAL_OFFICE_MANAGER', 'SYSTEM_ADMINISTRATOR']), null);
     assert.equal(isV2PlatformAllowed(['COSTING_USER', 'SYSTEM_ADMINISTRATOR']), true);
     assert.equal(focusedHomeTab(['TECHNICAL_OFFICE_ENGINEER', 'SYSTEM_ADMINISTRATOR']), null);
+  });
+  it('Technical Office path: Procurement and Planning reach Department Workspaces (their quotation boxes)', () => {
+    for (const role of ['PROCUREMENT_USER', 'PROCUREMENT_MANAGER', 'PLANNING_USER']) {
+      assert.equal(isInternalTabAllowed('departments', [role]), true, `${role} is not limited away from Department Workspaces`);
+      const def = INITIAL_ROLES.find((r) => r.code === role);
+      assert.ok(def, `${role} is in the permission catalog`);
+      const codes = PERMISSION_CATALOG.filter((p) => def!.permissionFilter?.(p)).map(permissionCode);
+      const flags = deriveLegacyPermissions(codes);
+      assert.equal(flags[INTERNAL_TAB_PERMISSION.departments], true, `${role} has the permission the Department Workspaces tab needs`);
+    }
+    // Costing users reach their box inside the Costing workspace, which stays in their focused menu.
+    assert.equal(isInternalTabAllowed('costing_pricing', ['COSTING_USER']), true);
   });
 });

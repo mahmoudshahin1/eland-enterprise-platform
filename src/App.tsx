@@ -56,6 +56,7 @@ const CommercialFulfillmentWorkspace = lazy(() => import('./components/fulfillme
 const InternalDashboard = lazy(() => import('./components/internal/InternalDashboard').then((m) => ({ default: m.InternalDashboard })));
 const TechnicalOffice = lazy(() => import('./components/internal/TechnicalOffice').then((m) => ({ default: m.TechnicalOffice })));
 const TechnicalOfficeRequestDetailS3 = lazy(() => import('./components/technical-office/TechnicalOfficeRequestDetailS3').then((m) => ({ default: m.TechnicalOfficeRequestDetailS3 })));
+const TechnicalOfficeQuotationPage = lazy(() => import('./components/quotation-flow/TechnicalOfficeQuotationPage').then((m) => ({ default: m.TechnicalOfficeQuotationPage })));
 const CostingHub = lazy(() => import('./components/internal/CostingHub').then((m) => ({ default: m.CostingHub })));
 const ProductionMonitoring = lazy(() => import('./components/internal/ProductionMonitoring').then((m) => ({ default: m.ProductionMonitoring })));
 const SalesQuotations = lazy(() => import('./components/internal/SalesQuotations').then((m) => ({ default: m.SalesQuotations })));
@@ -182,6 +183,7 @@ function InternalPortalPages({
 
   // Focused workspaces (Technical Office, Costing): a blocked module redirects to the role's home.
   const s3Match = useMatch('/internal/technical-office/requests/:id');
+  const toQuotationMatch = useMatch('/internal/technical-office/quotations/:id');
   const workspaceRoles = [...(currentUser?.roles || []), currentUser?.role || ''];
   if (!isInternalTabAllowed(internalTab, workspaceRoles)) {
     const home = focusedHomeTab(workspaceRoles);
@@ -201,6 +203,8 @@ function InternalPortalPages({
         (hasPermission('technicalOffice') ? (
           s3Match?.params?.id ? (
             <TechnicalOfficeRequestDetailS3 requestId={s3Match.params.id} />
+          ) : toQuotationMatch?.params?.id ? (
+            <TechnicalOfficeQuotationPage inquiryId={toQuotationMatch.params.id} />
           ) : (
             <TechnicalOffice />
           )

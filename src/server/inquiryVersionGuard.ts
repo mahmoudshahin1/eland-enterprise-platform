@@ -1,5 +1,6 @@
 import { inquiryWriteLockedReason, type InquiryVersionRow } from '../domain/inquiryVersioning';
 import { getInquiryProcessCode } from '../domain/inquiryProcessCommands';
+import { flowWriteLockedReason, readFlowLockMeta } from '../domain/quotationFlow';
 import { issue } from '../platform/errors/domainError';
 import type { RequestActor } from './auth';
 import { getPrisma } from './db';
@@ -24,8 +25,17 @@ export function customerSentVersionLockedReason(row: InquiryVersionRow, actor?: 
   return `V${row.versionNo || 1} was approved and sent to Sales. Press Edit to make a new version for any change.`;
 }
 
+/**
+ * Technical Office path: while a version is away from Sales only the department working on it may change it,
+ * and once it was sent, Sales makes any change in a new version. The lock is written for one version id, so a
+ * copy to a new version is free again.
+ */
+export function quotationFlowLockedReason(row: InquiryVersionRow, actor?: RequestActor | null): string | null {
+  return flowWriteLockedReason(readFlowLockMeta(row.commercialMetadata, row.id), actor ?? null);
+}
+
 export function assertInquiryVersionWritable(row: InquiryVersionRow, actor?: RequestActor | null): void {
-  const reason = inquiryWriteLockedReason(row) ?? customerSentVersionLockedReason(row, actor);
+  const reason = inquiryWriteLockedReason(row) ?? customerSentVersionLockedReason(row, actor) ?? quotationFlowLockedReason(row, actor);
   if (!reason) return;
   const err = new Error(reason) as Error & { code: string };
   err.code = 'INVALID_STATE';
@@ -37,7 +47,7 @@ export function assertInquiryVersionWritable(row: InquiryVersionRow, actor?: Req
  * CONFLICT maps to HTTP 409 there and in the V2 route mapper.
  */
 export function assertInquiryVersionWritableDomain(row: InquiryVersionRow, actor?: RequestActor | null): void {
-  const reason = inquiryWriteLockedReason(row) ?? customerSentVersionLockedReason(row, actor);
+  const reason = inquiryWriteLockedReason(row) ?? customerSentVersionLockedReason(row, actor) ?? quotationFlowLockedReason(row, actor);
   if (!reason) return;
   throw issue('CONFLICT', reason, { versionLocked: true });
 }

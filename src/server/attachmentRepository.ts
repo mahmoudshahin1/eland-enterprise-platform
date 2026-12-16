@@ -244,7 +244,7 @@ async function assertLineVersionWritable(inquiryLineId: string, actor?: RequestA
   const prisma = requirePrisma();
   const line = await prisma.commercialInquiryLine.findUnique({
     where: { id: inquiryLineId },
-    select: { inquiry: { select: { versionNo: true, isCurrent: true, status: true, commercialMetadata: true } } },
+    select: { inquiry: { select: { id: true, versionNo: true, isCurrent: true, status: true, commercialMetadata: true } } },
   });
   if (line?.inquiry) assertInquiryVersionWritable(line.inquiry, actor);
 }

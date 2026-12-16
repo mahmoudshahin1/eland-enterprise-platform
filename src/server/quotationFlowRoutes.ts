@@ -1,0 +1,143 @@
+/**
+ * /api/quotation-flow — the Technical Office path for Sales quotations.
+ * Every route needs a signed-in internal user; each service function checks the role itself.
+ */
+
+import { Router, type Request, type Response } from 'express';
+import { resolveRequestActor, type RequestActor } from './auth';
+import { sendHttpError } from './httpErrorMapper';
+import {
+  getQuotationFlow,
+  getTechnicalOfficeEngineerDashboard,
+  getTechnicalOfficeManagerDashboard,
+  listDepartmentQuotations,
+  listSalesQuotationFlows,
+  listTechnicalOfficeEngineers,
+  listTechnicalOfficeQuotations,
+  QuotationFlowError,
+  runQuotationFlowAction,
+  setQuotationRouting,
+} from './quotationFlowService';
+import {
+  addTechnicalOfficeLine,
+  deleteTechnicalOfficeLine,
+  getTechnicalOfficeQuotation,
+  listQuotationFiles,
+  readQuotationFile,
+  readTechnicalOffer,
+  recalculateTechnicalOfficeLine,
+  removeTechnicalOffer,
+  searchTechnicalCables,
+  updateTechnicalOfficeLine,
+  uploadTechnicalOffer,
+} from './quotationFlowTechnicalRepository';
+
+export const quotationFlowRouter = Router();
+
+const STATUS: Record<string, number> = {
+  UNAUTHORIZED: 401,
+  FORBIDDEN: 403,
+  NOT_FOUND: 404,
+  CONFLICT: 409,
+  INVALID_STATE: 409,
+  VALIDATION_FAILED: 422,
+  REASON_REQUIRED: 422,
+  ASSIGNEE_REQUIRED: 422,
+  DB_UNAVAILABLE: 503,
+};
+
+export function flowErrorStatus(err: unknown): { status: number; body: Record<string, unknown> } | null {
+  if (err instanceof QuotationFlowError) {
+    return { status: STATUS[err.code] ?? 400, body: { error: err.message, code: err.code, ...(err.details ? { details: err.details } : {}) } };
+  }
+  // Errors from the shared inquiry repository carry a string code.
+  const code = (err as { code?: unknown })?.code;
+  if (typeof code === 'string' && code === 'INVALID_STATE') return { status: 409, body: { error: (err as Error).message, code } };
+  if (typeof code === 'string' && code === 'NOT_FOUND') return { status: 404, body: { error: (err as Error).message, code } };
+  if (typeof code === 'string' && code === 'INVALID_REQUEST_INPUTS') return { status: 400, body: { error: (err as Error).message, code } };
+  return null;
+}
+
+function fail(res: Response, err: unknown) {
+  const mapped = flowErrorStatus(err);
+  if (mapped) return res.status(mapped.status).json(mapped.body);
+  return sendHttpError(res, err, { authenticated: true });
+}
+
+async function actorOf(req: Request, res: Response): Promise<RequestActor | null> {
+  const actor = await resolveRequestActor(req.headers.authorization);
+  if (!actor.id) {
+    res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
+    return null;
+  }
+  if (actor.userType === 'customer') {
+    res.status(403).json({ error: 'Customers cannot use the Technical Office path.', code: 'FORBIDDEN' });
+    return null;
+  }
+  return actor;
+}
+
+function route(handler: (req: Request, actor: RequestActor, res: Response) => Promise<unknown>) {
+  return async (req: Request, res: Response) => {
+    const actor = await actorOf(req, res);
+    if (!actor) return;
+    try {
+      const result = await handler(req, actor, res);
+      if (!res.headersSent) res.json(result);
+    } catch (err) {
+      fail(res, err);
+    }
+  };
+}
+
+function sendFile(res: Response, row: { mimeType: string; fileName: string; content: Uint8Array | Buffer | null }) {
+  res.setHeader('Content-Type', row.mimeType || 'application/octet-stream');
+  res.setHeader('Content-Disposition', `attachment; filename="${row.fileName.replace(/["\r\n]/g, '')}"`);
+  res.send(row.content ? Buffer.from(row.content) : Buffer.alloc(0));
+}
+
+quotationFlowRouter.get('/engineers', route((_req, actor) => listTechnicalOfficeEngineers(actor).then((engineers) => ({ engineers }))));
+quotationFlowRouter.get('/cables', route((req, actor) => searchTechnicalCables(req.query.search, actor)));
+
+quotationFlowRouter.get('/technical-office/quotations', route((req, actor) => listTechnicalOfficeQuotations(req.query, actor)));
+quotationFlowRouter.get('/technical-office/dashboard', route((_req, actor) => getTechnicalOfficeEngineerDashboard(actor)));
+quotationFlowRouter.get('/technical-office/manager-dashboard', route((_req, actor) => getTechnicalOfficeManagerDashboard(actor)));
+quotationFlowRouter.get('/sales/quotations', route((req, actor) => listSalesQuotationFlows(req.query, actor)));
+quotationFlowRouter.get('/departments/:department/quotations', route((req, actor) => listDepartmentQuotations(req.params.department, req.query, actor)));
+
+quotationFlowRouter.get('/quotations/:id', route((req, actor) => getQuotationFlow(req.params.id, actor)));
+quotationFlowRouter.post('/quotations/:id/actions', route((req, actor) => runQuotationFlowAction(req.params.id, req.body || {}, actor)));
+quotationFlowRouter.patch('/quotations/:id/routing', route((req, actor) => setQuotationRouting(req.params.id, req.body || {}, actor)));
+
+quotationFlowRouter.get('/quotations/:id/technical', route((req, actor) => getTechnicalOfficeQuotation(req.params.id, actor)));
+quotationFlowRouter.post('/quotations/:id/technical/lines', route((req, actor) => addTechnicalOfficeLine(req.params.id, req.body || {}, actor)));
+quotationFlowRouter.patch('/quotations/:id/technical/lines/:lineId', route((req, actor) => updateTechnicalOfficeLine(req.params.id, req.params.lineId, req.body || {}, actor)));
+quotationFlowRouter.delete('/quotations/:id/technical/lines/:lineId', route((req, actor) => deleteTechnicalOfficeLine(req.params.id, req.params.lineId, actor)));
+quotationFlowRouter.post(
+  '/quotations/:id/technical/lines/:lineId/recalculate',
+  route((req, actor) => recalculateTechnicalOfficeLine(req.params.id, req.params.lineId, req.body || {}, actor))
+);
+quotationFlowRouter.post(
+  '/quotations/:id/technical/lines/:lineId/technical-offer',
+  route((req, actor) => uploadTechnicalOffer(req.params.id, req.params.lineId, req.body || {}, actor))
+);
+quotationFlowRouter.delete(
+  '/quotations/:id/technical/lines/:lineId/technical-offer/:attachmentId',
+  route((req, actor) => removeTechnicalOffer(req.params.id, req.params.lineId, req.params.attachmentId, actor))
+);
+quotationFlowRouter.get(
+  '/quotations/:id/technical/lines/:lineId/technical-offer/:attachmentId',
+  route(async (req, actor, res) => {
+    const row = await readTechnicalOffer(req.params.id, req.params.lineId, req.params.attachmentId, actor);
+    sendFile(res, row as { mimeType: string; fileName: string; content: Uint8Array | null });
+  })
+);
+
+quotationFlowRouter.get('/quotations/:id/files', route((req, actor) => listQuotationFiles(req.params.id, actor).then((files) => ({ files }))));
+quotationFlowRouter.get(
+  '/quotations/:id/files/:attachmentId',
+  route(async (req, actor, res) => {
+    const row = await readQuotationFile(req.params.id, req.params.attachmentId, actor);
+    sendFile(res, row as unknown as { mimeType: string; fileName: string; content: Uint8Array | null });
+  })
+);

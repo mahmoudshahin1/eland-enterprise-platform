@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Coins, Cpu, DollarSign, Factory, FileSpreadsheet, LifeBuoy, ShieldCheck, Truck, type LucideIcon } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { internalPathForTab } from '../../app/shellRoutes';
 import type { InternalPortalTab, ModulePermissions } from '../../types';
 import { fetchCustomerServiceSummary } from '../../services/customerServiceApiService';
-import { PageHeader } from '../ui';
+import { PageHeader, Tabs } from '../ui';
+import { flowActorRoles } from '../../domain/quotationFlow';
+import { DepartmentQuotationBox } from '../quotation-flow/DepartmentQuotationBox';
 
 type Dept = {
   id: string;
@@ -97,10 +99,32 @@ const DEPARTMENTS: Dept[] = [
 ];
 
 /** One entry point per department. Opens the existing modules; adds no new business rules. */
+type WorkspaceView = 'departments' | 'procurement' | 'planning';
+
 export function DepartmentWorkspaces() {
-  const { hasPermission, jwtToken } = useAuth();
+  const { hasPermission, jwtToken, currentUser } = useAuth();
   const navigate = useNavigate();
   const [counts, setCounts] = useState<{ tcrOpen?: number; casesOpen?: number }>({});
+
+  // Technical Office path boxes: Procurement answers the engineers, Planning follows released quotations.
+  // Links: ?box=procurement&inquiry=<id> and ?box=planning&inquiry=<id>.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const flowRoles = flowActorRoles({ roles: currentUser?.roles || [], role: currentUser?.role || '' });
+  const boxes: Array<{ id: 'procurement' | 'planning'; label: string }> = [
+    ...(flowRoles.procurement ? [{ id: 'procurement' as const, label: 'Procurement box' }] : []),
+    ...(flowRoles.planning ? [{ id: 'planning' as const, label: 'Released quotations (Planning)' }] : []),
+  ];
+  const boxParam = searchParams.get('box');
+  const inquiryParam = searchParams.get('inquiry');
+  const view: WorkspaceView = boxes.some((b) => b.id === boxParam) ? (boxParam as WorkspaceView) : 'departments';
+  const boxNotAllowed = (boxParam === 'procurement' || boxParam === 'planning') && view === 'departments';
+
+  const selectView = (next: WorkspaceView) => {
+    setSearchParams(next === 'departments' ? {} : { box: next }, { replace: true });
+  };
+  const selectInquiry = (box: 'procurement' | 'planning') => (id: string | null) => {
+    setSearchParams(id ? { box, inquiry: id } : { box }, { replace: true });
+  };
 
   useEffect(() => {
     if (!jwtToken) return;
@@ -125,43 +149,61 @@ export function DepartmentWorkspaces() {
   return (
     <div className="space-y-4">
       <PageHeader title="Department Workspaces" description="Each department's work in one place. Tiles you have no access to are shown greyed out." />
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {DEPARTMENTS.map((d) => {
-          const allowed = hasPermission(d.permission);
-          const n = d.countKey ? counts[d.countKey] : undefined;
-          return (
-            <section
-              key={d.id}
-              aria-label={d.name}
-              className={`flex flex-col gap-3 border border-slate-200 border-t-4 bg-white p-4 ${allowed ? 'border-t-brand-500' : 'border-t-slate-300 opacity-60'}`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <h2 className="inline-flex items-center gap-2 font-semibold text-brand-700">
-                  <d.icon className="h-5 w-5" aria-hidden /> {d.name}
-                </h2>
-                {allowed && n != null ? (
-                  <span className="text-right"><span className="block text-2xl text-slate-900">{n}</span><span className="text-[11px] text-slate-500">{d.countLabel}</span></span>
-                ) : null}
-              </div>
-              <p className="text-sm text-slate-700">{d.purpose}</p>
-              <div className="mt-auto flex flex-wrap gap-2">
-                {d.links.map((l) => (
-                  <button
-                    key={l.tab}
-                    type="button"
-                    disabled={!allowed}
-                    onClick={() => navigate(internalPathForTab(l.tab))}
-                    className="border border-brand-500 px-3 py-1.5 text-xs font-semibold text-brand-600 hover:bg-brand-50 disabled:cursor-not-allowed disabled:border-slate-300 disabled:text-slate-400"
-                  >
-                    {l.label}
-                  </button>
-                ))}
-              </div>
-              {!allowed ? <p className="text-[11px] text-slate-500">No access with your role.</p> : null}
-            </section>
-          );
-        })}
-      </div>
+      {boxes.length > 0 ? (
+        <Tabs
+          className="eq-panel px-1"
+          label="Department sections"
+          activeId={view}
+          onChange={(id) => selectView(id as WorkspaceView)}
+          items={[{ id: 'departments', label: 'Departments' }, ...boxes]}
+        />
+      ) : null}
+      {boxNotAllowed ? (
+        <p role="status" className="border border-[#ccdcec] bg-[#f4f8fc] px-4 py-2.5 text-[13px] text-[#0050a2]">
+          {boxParam === 'procurement' ? 'The Procurement box' : 'The Planning list'} is open to {boxParam === 'procurement' ? 'Procurement' : 'Planning'} users only.
+        </p>
+      ) : null}
+      {view === 'procurement' || view === 'planning' ? (
+        <DepartmentQuotationBox key={view} department={view} selectedId={inquiryParam} onSelect={selectInquiry(view)} />
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+          {DEPARTMENTS.map((d) => {
+            const allowed = hasPermission(d.permission);
+            const n = d.countKey ? counts[d.countKey] : undefined;
+            return (
+              <section
+                key={d.id}
+                aria-label={d.name}
+                className={`flex flex-col gap-3 border border-slate-200 border-t-4 bg-white p-4 ${allowed ? 'border-t-brand-500' : 'border-t-slate-300 opacity-60'}`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <h2 className="inline-flex items-center gap-2 font-semibold text-brand-700">
+                    <d.icon className="h-5 w-5" aria-hidden /> {d.name}
+                  </h2>
+                  {allowed && n != null ? (
+                    <span className="text-right"><span className="block text-2xl text-slate-900">{n}</span><span className="text-[11px] text-slate-500">{d.countLabel}</span></span>
+                  ) : null}
+                </div>
+                <p className="text-sm text-slate-700">{d.purpose}</p>
+                <div className="mt-auto flex flex-wrap gap-2">
+                  {d.links.map((l) => (
+                    <button
+                      key={l.tab}
+                      type="button"
+                      disabled={!allowed}
+                      onClick={() => navigate(internalPathForTab(l.tab))}
+                      className="border border-brand-500 px-3 py-1.5 text-xs font-semibold text-brand-600 hover:bg-brand-50 disabled:cursor-not-allowed disabled:border-slate-300 disabled:text-slate-400"
+                    >
+                      {l.label}
+                    </button>
+                  ))}
+                </div>
+                {!allowed ? <p className="text-[11px] text-slate-500">No access with your role.</p> : null}
+              </section>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

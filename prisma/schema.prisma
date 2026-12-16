@@ -1241,6 +1241,8 @@ model OrgTeam {
   code         String                   @unique
   name         String
   isActive     Boolean                  @default(true)
+  /// Market region the team serves (Sales and Technical Office teams). Null for other teams.
+  marketRegion QuotationMarketRegion?
   createdAt    DateTime                 @default(now())
   updatedAt    DateTime                 @updatedAt
   members      OrgTeamMember[]
@@ -1640,6 +1642,11 @@ model CommercialInquiry {
   salesOutcome        String?
   salesOutcomeReason  String?
 
+  /// Technical Office path: Sales picks the market region and the priority. The Technical Office cannot change them.
+  marketRegion QuotationMarketRegion?
+  priority     QuotationPriority      @default(NORMAL)
+  quotationFlow QuotationFlow?
+
   lines                         CommercialInquiryLine[]
   quotations                    CommercialQuotation[]
   attachments                   CommercialInquiryAttachment[]
@@ -1661,6 +1668,78 @@ model CommercialInquiry {
   @@index([isCurrent])
   @@index([customerReference])
   @@index([salesAssigneeUserId])
+  @@index([marketRegion])
+}
+
+enum QuotationMarketRegion {
+  LOCAL
+  EXPORT_EUROPE
+  EXPORT_AFRICA
+}
+
+enum QuotationPriority {
+  NORMAL
+  URGENT
+}
+
+/// Technical Office path of one quotation version: where it is now, who holds it, and when it got there.
+model QuotationFlow {
+  id                      String              @id @default(cuid())
+  inquiryId               String              @unique
+  inquiry                 CommercialInquiry   @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  inquiryGroupKey         String?
+  versionNo               Int                 @default(1)
+  /// SALES | TECHNICAL_OFFICE | PROCUREMENT | COSTING | COSTING_QUESTION | CLOSED
+  stage                   String              @default("SALES")
+  /// NOT_SENT | IN_BOX | IN_PROGRESS | ON_HOLD | AT_PROCUREMENT | RETURNED_TO_SALES | RELEASED | REJECTED
+  toStatus                String              @default("NOT_SENT")
+  salesUserId             String?
+  holderUserId            String?
+  lastHolderUserId        String?
+  assignedByUserId        String?
+  takenAt                 DateTime?
+  sentToTechnicalOfficeAt DateTime?
+  releasedAt              DateTime?
+  stageEnteredAt          DateTime            @default(now())
+  lastAction              String?
+  lastComment             String?
+  lastActionAt            DateTime?
+  roundNo                 Int                 @default(0)
+  createdAt               DateTime            @default(now())
+  updatedAt               DateTime            @updatedAt
+  events                  QuotationFlowEvent[]
+
+  @@index([inquiryGroupKey])
+  @@index([stage, toStatus])
+  @@index([holderUserId])
+  @@index([salesUserId])
+}
+
+/// One step on a quotation's path (who did what, from where to where, with the comment).
+model QuotationFlowEvent {
+  id              String        @id @default(cuid())
+  flowId          String
+  flow            QuotationFlow @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  inquiryId       String
+  inquiryGroupKey String?
+  versionNo       Int           @default(1)
+  action          String
+  department      String
+  fromStage       String?
+  toStage         String
+  fromStatus      String?
+  toStatus        String
+  actorUserId     String?
+  actorName       String?
+  targetUserId    String?
+  comment         String?
+  /// Procurement reply: AVAILABLE | NOT_AVAILABLE
+  answer          String?
+  createdAt       DateTime      @default(now())
+
+  @@index([flowId, createdAt])
+  @@index([inquiryGroupKey, createdAt])
+  @@index([createdAt])
 }
 
 model CommercialInquiryAttachment {
@@ -1733,6 +1812,8 @@ model CommercialInquiryLine {
   customerCode     String?
   itemCode         String?
   cableDescription String
+  /// Technical Office second description shown in the cable grid.
+  description2     String?
 
   // Requested Quantities
   requestedQuantity     Decimal  @default(1)

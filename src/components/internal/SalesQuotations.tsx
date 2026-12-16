@@ -9,12 +9,54 @@ import { CustomCableQueue } from '../custom-cable/CustomCableQueue';
 import { SalesWorkbench } from '../sales/SalesWorkbench';
 import { RfqIntakeWorkspace } from '../inquiry-quotation/RfqIntakeWorkspace';
 import type { SalesStatusCounts } from '../../domain/salesStatusGroups';
+import { SalesTechnicalPathWorkspace } from '../quotation-flow/SalesTechnicalPathWorkspace';
+import { useAuth } from '../../context/AuthContext';
+import { quotationFlowApi, type QuotationFlowDetail } from '../../services/quotationFlowApiService';
+import { PriorityBadge, StatusText, toStatusTone } from '../quotation-flow/FlowBits';
 
 interface SalesQuotationsProps {
   onAddNotification?: (notif: SystemNotification) => void;
 }
 
-type Tab = 'requests' | 'rfq_intake' | 'custom_cables' | 'quotations';
+type Tab = 'requests' | 'rfq_intake' | 'custom_cables' | 'quotations' | 'technical_path';
+
+/**
+ * Slim bar above Inquiries & Quotes: where the selected inquiry is on the Technical Office path, with a
+ * button to open the path. Hidden when the path cannot be read (for example a role without access).
+ */
+const TechnicalPathBar: React.FC<{ inquiryId: string; onOpenPath: (inquiryId: string) => void }> = ({ inquiryId, onOpenPath }) => {
+  const { jwtToken } = useAuth();
+  const [flow, setFlow] = useState<QuotationFlowDetail | null>(null);
+  useEffect(() => {
+    let live = true;
+    setFlow(null);
+    if (!jwtToken) return;
+    quotationFlowApi
+      .detail(jwtToken, inquiryId)
+      .then((d) => {
+        if (live) setFlow(d);
+      })
+      .catch(() => {
+        if (live) setFlow(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [jwtToken, inquiryId]);
+  if (!flow) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 border border-[#ccdcec] bg-white px-3 py-1.5 text-[13px]" data-testid="sales-technical-path-bar">
+      <span className="font-semibold text-[#002f60]">
+        Technical Office path · {flow.inquiryNumber} V{flow.versionNo}:
+      </span>
+      <StatusText label={flow.whereNow} tone={toStatusTone(flow.toStatus)} />
+      {flow.priority === 'URGENT' && <PriorityBadge priority={flow.priority} />}
+      <button type="button" className="eq-btn2 ml-auto" onClick={() => onOpenPath(flow.inquiryId)}>
+        Open path
+      </button>
+    </div>
+  );
+};
 
 const tabClass = (active: boolean) =>
   `border-b-[3px] px-[14px] py-3 text-[14px] tabular-nums ${
@@ -28,19 +70,37 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
   // /internal/new-inquiry opens this page on RFQ Intake: Sales starts an inquiry for a chosen customer.
   const onNewInquiryPath = isInternalNewInquiryPath(location.pathname);
   const stateInquiryId = (location.state as { inquiryId?: string } | null)?.inquiryId;
-  // Deep links: ?inquiry=<id> opens Inquiries & Quotes; ?request=<id> focuses Sales Requests / TCR.
+  // Deep links: ?inquiry=<id> opens Inquiries & Quotes; ?request=<id> focuses Sales Requests / TCR;
+  // ?tab=technical_path&inquiry=<id> (Technical Office path notifications) opens the path on that inquiry.
   const inquiryParam = searchParams.get('inquiry') || undefined;
   const requestParam = searchParams.get('request');
   const tabParam = searchParams.get('tab');
   const deepInquiryId = inquiryParam || stateInquiryId;
-  const [tab, setTab] = useState<Tab>(onNewInquiryPath ? 'rfq_intake' : deepInquiryId && !requestParam ? 'quotations' : 'requests');
+  const pathDeepLink = tabParam === 'technical_path';
+  const [tab, setTab] = useState<Tab>(
+    onNewInquiryPath ? 'rfq_intake' : pathDeepLink ? 'technical_path' : deepInquiryId && !requestParam ? 'quotations' : 'requests'
+  );
   const [quotationInquiryId, setQuotationInquiryId] = useState<string | undefined>(deepInquiryId);
+  const [pathInquiryId, setPathInquiryId] = useState<string | undefined>(pathDeepLink ? inquiryParam : undefined);
+  const [intakeNotice, setIntakeNotice] = useState<string | null>(null);
   const [counts, setCounts] = useState<SalesStatusCounts | null>(null);
   const [cableCounts, setCableCounts] = useState<number | null>(null);
 
   useEffect(() => {
     if (onNewInquiryPath) setTab('rfq_intake');
   }, [onNewInquiryPath, location.key]);
+
+  // A notification clicked while this page is already open changes only the address.
+  useEffect(() => {
+    if (!pathDeepLink) return;
+    setTab('technical_path');
+    if (inquiryParam) setPathInquiryId(inquiryParam);
+  }, [pathDeepLink, inquiryParam, location.key]);
+
+  const openPath = (inquiryId: string) => {
+    setPathInquiryId(inquiryId);
+    setTab('technical_path');
+  };
 
   /** Switching away from RFQ Intake leaves the New Inquiry address, so the sidebar shows the right entry. */
   const selectTab = (next: Tab) => {
@@ -79,6 +139,9 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
         <button type="button" role="tab" aria-selected={tab === 'quotations'} className={tabClass(tab === 'quotations')} onClick={() => selectTab('quotations')}>
           Inquiries &amp; Quotes
         </button>
+        <button type="button" role="tab" aria-selected={tab === 'technical_path'} className={tabClass(tab === 'technical_path')} onClick={() => selectTab('technical_path')}>
+          Technical Office path
+        </button>
       </div>
 
       <div hidden={tab !== 'requests'}>
@@ -94,7 +157,8 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
       {tab === 'rfq_intake' && (
         <RfqIntakeWorkspace
           onCancel={() => selectTab('requests')}
-          onCreated={(inquiry) => {
+          onCreated={(inquiry, notice) => {
+            setIntakeNotice(notice ?? null);
             setQuotationInquiryId(inquiry.id);
             setTab('quotations');
             if (onNewInquiryPath) {
@@ -106,6 +170,13 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
       <div hidden={tab !== 'custom_cables'}>
         <CustomCableQueue stage="sales" onStatusCounts={(c) => setCableCounts(c.all)} />
       </div>
+      {tab === 'quotations' && intakeNotice && (
+        <div role="alert" className="flex items-start gap-3 border border-[#f05335] bg-[#fdf0ed] px-3 py-2 text-[13px]">
+          <span className="flex-1">{intakeNotice}</span>
+          <button type="button" className="text-[#0050a2] hover:underline" onClick={() => setIntakeNotice(null)}>Dismiss</button>
+        </div>
+      )}
+      {tab === 'quotations' && quotationInquiryId && <TechnicalPathBar inquiryId={quotationInquiryId} onOpenPath={openPath} />}
       {tab === 'quotations' && (
         <InquiryQuotationWorkspace
           key={quotationInquiryId ?? 'all'}
@@ -114,6 +185,15 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
           initialInquiryId={quotationInquiryId}
           initialTab={tabParam === 'workflow' || tabParam === 'workflow_status' ? 'workflow_status' : undefined}
           onNewInquiry={openNewInquiry}
+        />
+      )}
+      {tab === 'technical_path' && (
+        <SalesTechnicalPathWorkspace
+          initialInquiryId={pathInquiryId}
+          onOpenQuotation={(inquiryId) => {
+            setQuotationInquiryId(inquiryId);
+            setTab('quotations');
+          }}
         />
       )}
     </div>

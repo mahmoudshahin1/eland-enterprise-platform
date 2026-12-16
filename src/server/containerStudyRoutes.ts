@@ -251,12 +251,25 @@ containerStudyRouter.post('/shipment-groups/:id/confirm', async (req, res) => {
   }
 });
 
+/**
+ * Technical Office path: prices and commercial data stay hidden from the Technical Office.
+ * A user whose only roles are Technical Office roles gets the container study without the shipping cost.
+ */
+const COMMERCIAL_VIEWER_ROLES = ['SYSTEM_ADMINISTRATOR', 'SALES_REPRESENTATIVE', 'SALES_MANAGER', 'COSTING_USER', 'COSTING_MANAGER', 'FINANCE_USER', 'FINANCE_MANAGER'];
+export function withoutCommercialForTechnicalOffice<T>(actor: { roles?: string[] | null }, body: T): T {
+  const roles = (actor.roles || []).map((r) => String(r).toUpperCase());
+  const technicalOfficeOnly =
+    roles.some((r) => r === 'TECHNICAL_OFFICE_ENGINEER' || r === 'TECHNICAL_OFFICE_MANAGER') && !roles.some((r) => COMMERCIAL_VIEWER_ROLES.includes(r));
+  if (!technicalOfficeOnly || !body || typeof body !== 'object' || !('shippingCostFinancial' in (body as object))) return body;
+  return { ...(body as object), shippingCostFinancial: null } as T;
+}
+
 containerStudyRouter.get('/inquiries/:inquiryId/container-study-workspace', async (req, res) => {
   const actor = await requireActor(req, res, assertCanOperateInquiryContainerStudy);
   if (!actor) return;
   try {
     const region = req.query.region === 'Europe' || req.query.region === 'Africa' ? req.query.region : undefined;
-    res.json(await getInquiryContainerStudyWorkspace(req.params.inquiryId, actor, { region }));
+    res.json(withoutCommercialForTechnicalOffice(actor, await getInquiryContainerStudyWorkspace(req.params.inquiryId, actor, { region })));
   } catch (err) {
     if (!sendDomainError(res, err)) res.status(500).json({ error: (err as Error).message });
   }
@@ -267,7 +280,7 @@ containerStudyRouter.post('/inquiries/:inquiryId/container-study-workspace/calcu
   if (!actor) return;
   try {
     const region = (req.body as { region?: 'Europe' | 'Africa' })?.region;
-    res.json(await calculateInquiryContainerOptions(req.params.inquiryId, actor, { region }));
+    res.json(withoutCommercialForTechnicalOffice(actor, await calculateInquiryContainerOptions(req.params.inquiryId, actor, { region })));
   } catch (err) {
     if (!sendDomainError(res, err)) res.status(500).json({ error: (err as Error).message });
   }
@@ -283,7 +296,7 @@ containerStudyRouter.post('/inquiries/:inquiryId/container-study-workspace/selec
   }
   try {
     const region = (req.body as { region?: 'Europe' | 'Africa' })?.region;
-    res.json(await selectInquiryContainerOption(req.params.inquiryId, actor, { typeCode, region }));
+    res.json(withoutCommercialForTechnicalOffice(actor, await selectInquiryContainerOption(req.params.inquiryId, actor, { typeCode, region })));
   } catch (err) {
     if (!sendDomainError(res, err)) res.status(500).json({ error: (err as Error).message });
   }

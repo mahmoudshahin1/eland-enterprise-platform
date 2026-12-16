@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { Database, Inbox, LayoutDashboard, ShieldAlert, Wrench } from 'lucide-react';
+import { Activity, ClipboardList, Database, Inbox, LayoutDashboard, ShieldAlert, Wrench } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useOrgMe } from '../technical-office/useOrgMe';
 import { isTechnicalOfficeEngineerOnly } from '../../domain/technicalOfficeLanding';
@@ -9,11 +9,14 @@ import { TechnicalOfficeDashboardS1 } from '../technical-office/TechnicalOfficeD
 import { TechnicalOfficeDispatchQueueS2 } from '../technical-office/TechnicalOfficeDispatchQueueS2';
 import { TechnicalManagerOverviewS5 } from '../technical-office/TechnicalManagerOverviewS5';
 import { TechnicalOfficeMyWorkS6 } from '../technical-office/TechnicalOfficeMyWorkS6';
+import { TechnicalOfficeQuotationBox } from '../quotation-flow/TechnicalOfficeQuotationBox';
+import { TechnicalOfficeLiveDashboard } from '../quotation-flow/TechnicalOfficeLiveDashboard';
+import { flowActorRoles } from '../../domain/quotationFlow';
 import { internalPathForTab } from '../../app/shellRoutes';
 import { PageHeader } from '../ui/PageHeader';
 import { Tabs } from '../ui/Tabs';
 
-type V3Tab = 'dashboard' | 'queue' | 'overview' | 'my-work' | 'design';
+type V3Tab = 'dashboard' | 'queue' | 'overview' | 'my-work' | 'design' | 'quotations' | 'quotations-live';
 
 export const TechnicalOffice: React.FC = () => {
   const { jwtToken, currentUser, hasPermission } = useAuth();
@@ -25,6 +28,10 @@ export const TechnicalOffice: React.FC = () => {
   const isSystemAdmin = roleCodes.includes('SYSTEM_ADMINISTRATOR');
   const isDeptHead = Boolean((currentUser as any)?.isTechnicalOfficeDepartmentHead);
   const canSeeS5 = isSystemAdmin || (roleCodes.includes('TECHNICAL_OFFICE_MANAGER') && isDeptHead);
+  // Technical Office path for Sales quotations: every TO role sees the box; the manager (or an admin) the live dashboard.
+  const flowRoles = flowActorRoles({ roles: roleCodes });
+  const canSeeQuotationBox = flowRoles.technicalOffice;
+  const canSeeLiveDashboard = flowRoles.technicalOfficeManager;
 
   const rawTab = (searchParams.get('tab') || '').trim();
   const rawRequest = (searchParams.get('request') || '').trim();
@@ -41,6 +48,8 @@ export const TechnicalOffice: React.FC = () => {
   }
 
   const resolveInitialTab = (): V3Tab => {
+    if (rawTab === 'quotations' && canSeeQuotationBox) return 'quotations';
+    if (rawTab === 'quotations-live' && canSeeLiveDashboard) return 'quotations-live';
     if (engineerOnly) return rawTab === 'design' ? 'design' : 'my-work';
     if (rawTab === 'queue' || rawTab === 'custom_cables') return 'queue';
     if (rawTab === 'overview' && canSeeS5) return 'overview';
@@ -56,7 +65,7 @@ export const TechnicalOffice: React.FC = () => {
     setActiveTab(resolveInitialTab());
     if (rawRequest) setDesignRequestId(rawRequest);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rawTab, rawRequest, engineerOnly, canSeeS5]);
+  }, [rawTab, rawRequest, engineerOnly, canSeeS5, canSeeQuotationBox, canSeeLiveDashboard]);
 
   const selectTab = (next: V3Tab) => {
     setActiveTab(next);
@@ -98,6 +107,8 @@ export const TechnicalOffice: React.FC = () => {
           ...(canSeeS5 ? [{ id: 'overview', label: 'Manager View (S5)', icon: ShieldAlert }] : []),
           { id: 'my-work', label: 'My Work (S6)', icon: Wrench },
           { id: 'design', label: 'Design Workbench' },
+          ...(canSeeQuotationBox ? [{ id: 'quotations', label: 'Quotation box', icon: ClipboardList }] : []),
+          ...(canSeeLiveDashboard ? [{ id: 'quotations-live', label: 'Live dashboard', icon: Activity }] : []),
         ]}
       />
 
@@ -112,6 +123,8 @@ export const TechnicalOffice: React.FC = () => {
           }}
         />
       )}
+      {activeTab === 'quotations' && canSeeQuotationBox && <TechnicalOfficeQuotationBox />}
+      {activeTab === 'quotations-live' && canSeeLiveDashboard && <TechnicalOfficeLiveDashboard />}
       {activeTab === 'design' && (
         <TeDesignWorkbench
           requestId={designRequestId}
