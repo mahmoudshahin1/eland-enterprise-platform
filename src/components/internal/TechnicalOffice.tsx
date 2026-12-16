@@ -108,10 +108,10 @@ export const TechnicalOffice: React.FC = () => {
         activeId={activeTab}
         onChange={(id) => selectTab(id as V3Tab)}
         items={[
-          ...(!engineerOnly ? [{ id: 'dashboard', label: 'Dashboard (S1)', icon: LayoutDashboard }] : []),
-          ...(!engineerOnly ? [{ id: 'queue', label: 'Dispatch Queue (S2)', icon: Inbox }] : []),
-          ...(canSeeS5 ? [{ id: 'overview', label: 'Manager View (S5)', icon: ShieldAlert }] : []),
-          { id: 'my-work', label: 'My Work (S6)', icon: Wrench },
+          ...(!engineerOnly ? [{ id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard }] : []),
+          ...(!engineerOnly ? [{ id: 'queue', label: 'Dispatch Queue', icon: Inbox }] : []),
+          ...(canSeeS5 ? [{ id: 'overview', label: 'Manager View', icon: ShieldAlert }] : []),
+          { id: 'my-work', label: 'My Work', icon: Wrench },
           { id: 'design', label: 'Design Workbench' },
           ...(canSeeQuotationBox ? [{ id: 'quotations', label: 'Quotation box', icon: ClipboardList }] : []),
           ...(canSeeLiveDashboard ? [{ id: 'quotations-live', label: 'Live dashboard', icon: Activity }] : []),
