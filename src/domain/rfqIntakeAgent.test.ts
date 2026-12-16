@@ -57,6 +57,10 @@ describe('normaliseVoltage', () => {
     assert.equal(normaliseVoltage('0,6/1kV'), '0.6/1');
     assert.equal(normaliseVoltage('127 / 220 KV'), '127/220');
   });
+  it('reads a volt pair written straight after the numbers, as on flexible cables', () => {
+    assert.equal(normaliseVoltage('H07RN-F 450/750V 3x2.5'), '450/750');
+    assert.equal(normaliseVoltage('H07RN-F 450/750 V 3x2.5'), '450/750');
+  });
 });
 
 describe('proposeLine', () => {

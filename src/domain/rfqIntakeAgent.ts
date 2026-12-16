@@ -85,10 +85,10 @@ function firstMatch(text: string, table: Array<[RegExp, string]>): string | unde
   return undefined;
 }
 
-/** Normalise "0,6/1kV", "0.6/1 KV", "6.35/11", "127/220kV" into "Uo/U". */
+/** Normalise "0,6/1kV", "0.6/1 KV", "6.35/11", "127/220kV" into "Uo/U". A volt pair such as "450/750V" stays as written, the way the Cable Master writes it. */
 export function normaliseVoltage(text: string): string | undefined {
   const m = text.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:\(\s*\d+(?:[.,]\d+)?\s*\)\s*)?k\s*v/i)
-    || text.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?=\s|$|,)/);
+    || text.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:v\b)?(?=\s|$|,)/i);
   if (m) {
     const uo = num(m[1]);
     const u = num(m[2]);
