@@ -26,7 +26,7 @@ import { QuotationFlowError } from './quotationFlowService';
 import { cableSearchWhere, listDrums } from './masterDataRepository';
 import { DEFAULT_ASSUMED_CLEARANCE_MM, optimizeDrumPlan } from '../domain/drumOptimizationService';
 import { autoDrumScheduleFromPlan, parseAutoOptimizeTotalLength } from '../domain/inquiryAutoDrumSchedule';
-import { inquiryDrumSchedulePlanSource, parseInquiryDrumSchedule } from '../domain/inquiryDrumSchedule';
+import { inquiryDrumScheduleHasPhysicalPopulation, inquiryDrumSchedulePlanSource, parseInquiryDrumSchedule } from '../domain/inquiryDrumSchedule';
 import { primaryStaffRole } from '../domain/staffRoleLabel';
 import { validateEnglishOnlyText } from '../domain/englishOnlyValidation';
 import { cableVisibilityWhere } from '../domain/cableVisibility';
@@ -341,6 +341,17 @@ export function technicalLinePatch(body: Record<string, unknown>): { patch: Upda
   return result;
 }
 
+/**
+ * Drums the engineer saves in the Cutting & Drums popup are the drums of this quotation: the Technical
+ * Office page has no separate Confirm step, so they are saved confirmed, the same way Recalculate saves its
+ * drums. Without this the container study refuses drums set by hand as "not confirmed".
+ */
+export function technicalScheduleAsSaved(schedule: unknown, now: Date = new Date()): unknown {
+  const parsed = parseInquiryDrumSchedule(schedule);
+  if (!parsed || !inquiryDrumScheduleHasPhysicalPopulation(parsed)) return schedule;
+  return { ...(schedule as Record<string, unknown>), lifecycleStatus: 'CONFIRMED', confirmedAt: now.toISOString() };
+}
+
 const fmtMetres = (n: number) => `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(n)} m`;
 
 function scheduleWords(schedule: unknown): string {
@@ -356,6 +367,7 @@ export async function updateTechnicalOfficeLine(inquiryId: string, lineId: strin
   const line = await assertLineOfInquiry(inquiryId, lineId);
   assertWritable(line.inquiry, actor);
   const { patch, description2 } = technicalLinePatch(body);
+  if (patch.drumSchedule) patch.drumSchedule = technicalScheduleAsSaved(patch.drumSchedule) as UpdateInquiryLineInput['drumSchedule'];
   if (patch.requestedLengthMeters !== undefined && !(Number(patch.requestedLengthMeters) > 0)) {
     throw new QuotationFlowError('The required length must be more than zero.', 'VALIDATION_FAILED');
   }

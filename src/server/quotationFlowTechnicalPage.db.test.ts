@@ -15,6 +15,7 @@ import {
   suggestTechnicalOfficeDrums,
   technicalContainerStudyHiddenReason,
   technicalContainerStudyShownByDefault,
+  technicalScheduleAsSaved,
   updateTechnicalOfficeLine,
 } from './quotationFlowTechnicalRepository';
 import type { RequestActor } from './auth';
@@ -33,6 +34,26 @@ describe('container study shown by default', () => {
     assert.equal(technicalContainerStudyHiddenReason('LOCAL', 'FOB'), 'LOCAL');
     assert.equal(technicalContainerStudyHiddenReason('EXPORT_AFRICA', 'ex-works'), 'EX_WORKS');
     assert.equal(technicalContainerStudyHiddenReason('EXPORT_AFRICA', 'DAP'), null);
+  });
+});
+
+describe('drums saved from the cutting popup', () => {
+  it('are saved confirmed, so the container study can use drums set by hand', () => {
+    const now = new Date('2026-12-16T10:00:00Z');
+    const saved = technicalScheduleAsSaved(
+      { cableTolerancePercent: 1, rows: [{ drumCode: 'D1', noOfDrums: 2, cuttingLengthM: 500, drumTolerancePercent: 0 }], source: 'MANUAL' },
+      now
+    ) as Record<string, unknown>;
+    assert.equal(saved.lifecycleStatus, 'CONFIRMED');
+    assert.equal(saved.confirmedAt, now.toISOString());
+    assert.equal(saved.source, 'MANUAL');
+  });
+  it('leaves an empty or incomplete schedule as it is', () => {
+    const empty = { cableTolerancePercent: 0, rows: [], source: 'MANUAL' };
+    assert.deepEqual(technicalScheduleAsSaved(empty), empty);
+    const noDrum = { cableTolerancePercent: 0, rows: [{ drumCode: '', noOfDrums: 1, cuttingLengthM: 100, drumTolerancePercent: 0 }] };
+    assert.equal((technicalScheduleAsSaved(noDrum) as Record<string, unknown>).lifecycleStatus, undefined);
+    assert.equal(technicalScheduleAsSaved(null), null);
   });
 });
 
@@ -191,6 +212,9 @@ describe('Technical Office quotation page', { skip: !hasDb && 'DATABASE_URL not 
       people.eng1
     );
     assert.equal(keepOld.lines[0].requestedLengthMeters, 1100, 'without a new length the old one stays');
+    // Saved drums are confirmed, and can still be changed again while the engineer holds the quotation.
+    assert.equal((keepOld.lines[0].drumSchedule as { lifecycleStatus?: string } | null)?.lifecycleStatus, 'CONFIRMED');
+    assert.equal((keepOld.lines[0].drumSchedule as { rows: unknown[] }).rows.length, 1);
     await assert.rejects(updateTechnicalOfficeLine(row.id, line.id, { requestedLengthMeters: 0 }, people.eng1), /more than zero/);
   });
 
