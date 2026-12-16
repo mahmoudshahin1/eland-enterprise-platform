@@ -2181,7 +2181,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     isCustomer &&
       v2Quotation &&
       offerAwaitsCustomerDecision(v2Quotation, {
-        draft: portalLifecycle === 'OPEN' || isDraftRevision,
+        // A real draft only: the stored portal flag can still read OPEN on a submitted, quoted inquiry.
+        draft: inquiry.status === 'DRAFT' || isDraftRevision,
         grandTotal:
           !commercialFiguresPending && commercialTotals.grandTotal != null
             ? Number(commercialTotals.grandTotal)
@@ -2343,77 +2344,50 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             }
             actions={
               <div className="flex flex-col gap-2">
-              {customerOfferDecisionPending && v2Quotation ? (
-                <CustomerOfferDecision inquiryId={inquiry.id} quotation={v2Quotation} onDecided={() => load()}>
-                  {(offer) => (
-                    <CustomerInquiryPrimaryActions
-                      offerDecisionPending
-                      offerActions={customerOfferDecisionActions(offer, {
-                        inquiryId: inquiry.id,
-                        quotationNumber: v2Quotation.quotationNumber,
-                      })}
-                      offerError={offer.error}
-                        canEdit={isEditable}
-                        editHidden={versionView?.state === 'APPROVED' || Boolean(versionView?.isSuperseded)}
-                        editBlockedReason={versionView?.lockedLine}
-                        canSave={Boolean(isEditable && headerIsDirty)}
-                        canCalculate={Boolean(inquiry && portalInquiryEditable(inquiry) && canCalculate)}
-                        canApprove={canApproveInquiry}
-                        canSendToSales={canSendToSales}
-                        canCancel={Boolean(canCancel)}
-                        canCopy={Boolean(inquiry)}
-                        canCreateRevision={canCreateRevision}
-                        canDiscardRevision={isDraftRevision}
-                        calculateLabel={portalLifecycle === 'NOT_SUBMITTED' ? 'Recalculate' : 'Calculate'}
-                        savingHeader={savingHeader}
-                        costingLoading={costingLoading}
-                        hasLines={(inquiry.lines || []).length > 0}
-                        onCreateRevision={() => setRevisionDialogOpen(true)}
-                        onDiscardRevision={() => void handleDiscardRevision()}
-                        onEdit={() => {
-                          setHeaderExpandSignal((n) => n + 1);
-                          document.getElementById('inquiry-header')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                        }}
-                        onSave={() => void saveHeader()}
-                        onCalculate={() => void runCalculateInquiry()}
-                        onApprove={() => openContractStep()}
-                        onSendToSales={() => openContractStep()}
-                        onCancel={() => setConfirmCancelOpen(true)}
-                        onCopy={() => void handleCopyInquiry()}
-                    />
-                  )}
-                </CustomerOfferDecision>
-              ) : (
-                <CustomerInquiryPrimaryActions
-                  canEdit={isEditable}
-                  editHidden={versionView?.state === 'APPROVED' || Boolean(versionView?.isSuperseded)}
-                  editBlockedReason={versionView?.lockedLine}
-                  canSave={Boolean(isEditable && headerIsDirty)}
-                  canCalculate={Boolean(inquiry && portalInquiryEditable(inquiry) && canCalculate)}
-                  canApprove={canApproveInquiry}
-                  canSendToSales={canSendToSales}
-                  canCancel={Boolean(canCancel)}
-                  canCopy={Boolean(inquiry)}
-                  canCreateRevision={canCreateRevision}
-                  canDiscardRevision={isDraftRevision}
-                  calculateLabel={portalLifecycle === 'NOT_SUBMITTED' ? 'Recalculate' : 'Calculate'}
-                  savingHeader={savingHeader}
-                  costingLoading={costingLoading}
-                  hasLines={(inquiry.lines || []).length > 0}
-                  onCreateRevision={() => setRevisionDialogOpen(true)}
-                  onDiscardRevision={() => void handleDiscardRevision()}
-                  onEdit={() => {
-                    setHeaderExpandSignal((n) => n + 1);
-                    document.getElementById('inquiry-header')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  }}
-                  onSave={() => void saveHeader()}
-                  onCalculate={() => void runCalculateInquiry()}
-                  onApprove={() => openContractStep()}
-                  onSendToSales={() => openContractStep()}
-                  onCancel={() => setConfirmCancelOpen(true)}
-                  onCopy={() => void handleCopyInquiry()}
-                />
-              )}
+              {/* Always mounted, so a decision's success notice outlives the reload that ends the offer's wait. */}
+              <CustomerOfferDecision inquiryId={inquiry.id} quotation={v2Quotation} onDecided={() => load()}>
+                {(offer) => (
+                  <CustomerInquiryPrimaryActions
+                    offerDecisionPending={customerOfferDecisionPending}
+                    offerActions={
+                      customerOfferDecisionPending && v2Quotation
+                        ? customerOfferDecisionActions(offer, {
+                            inquiryId: inquiry.id,
+                            quotationNumber: v2Quotation.quotationNumber,
+                          })
+                        : []
+                    }
+                    offerError={offer.error}
+                    canEdit={isEditable}
+                    editHidden={versionView?.state === 'APPROVED' || Boolean(versionView?.isSuperseded)}
+                    editBlockedReason={versionView?.lockedLine}
+                    canSave={Boolean(isEditable && headerIsDirty)}
+                    canCalculate={Boolean(inquiry && portalInquiryEditable(inquiry) && canCalculate)}
+                    canApprove={canApproveInquiry}
+                    canSendToSales={canSendToSales}
+                    canCancel={Boolean(canCancel)}
+                    canCopy={Boolean(inquiry)}
+                    canCreateRevision={canCreateRevision}
+                    canDiscardRevision={isDraftRevision}
+                    calculateLabel={portalLifecycle === 'NOT_SUBMITTED' ? 'Recalculate' : 'Calculate'}
+                    savingHeader={savingHeader}
+                    costingLoading={costingLoading}
+                    hasLines={(inquiry.lines || []).length > 0}
+                    onCreateRevision={() => setRevisionDialogOpen(true)}
+                    onDiscardRevision={() => void handleDiscardRevision()}
+                    onEdit={() => {
+                      setHeaderExpandSignal((n) => n + 1);
+                      document.getElementById('inquiry-header')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    onSave={() => void saveHeader()}
+                    onCalculate={() => void runCalculateInquiry()}
+                    onApprove={() => openContractStep()}
+                    onSendToSales={() => openContractStep()}
+                    onCancel={() => setConfirmCancelOpen(true)}
+                    onCopy={() => void handleCopyInquiry()}
+                  />
+                )}
+              </CustomerOfferDecision>
               {headerNav}
               </div>
             }

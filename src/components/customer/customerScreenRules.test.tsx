@@ -277,7 +277,15 @@ describe('item 10.2: one primary action per customer screen, in the shared Actio
     assert.match(strip, /Offer ready/);
     assert.doesNotMatch(strip, /<button/);
     const detail = read('src/components/inquiry-quotation/CommercialInquiryDetail.tsx');
-    assert.match(detail, /offerActions=\{customerOfferDecisionActions\(offer/);
+    assert.match(detail, /customerOfferDecisionPending && v2Quotation\s*\?\s*customerOfferDecisionActions\(offer/);
+    // The wrapper stays mounted (no condition), so its success notice outlives the reload after a decision.
+    assert.match(detail, /\n\s*<CustomerOfferDecision inquiryId=\{inquiry\.id\} quotation=\{v2Quotation\}/);
+    assert.equal((detail.match(/<CustomerInquiryPrimaryActions\b/g) || []).length, 1, 'one actions block');
+    // Only a real draft hides the offer: the stored portal flag can read OPEN on a submitted, quoted inquiry.
+    assert.match(detail, /draft: inquiry\.status === 'DRAFT' \|\| isDraftRevision/);
+    assert.doesNotMatch(detail, /draft: portalLifecycle === 'OPEN'/);
+    // A reason confirm is disabled while its action is disabled (no double clarification or decline).
+    assert.match(read('src/components/ui/ActionBar.tsx'), /disabled=\{busy \|\| reasonAction\.disabled \|\|/);
     assert.match(detail, /\{customerOfferDecisionPending && v2Quotation && \(\s*<CustomerOfferDecisionBar/);
     // The strip sits under the page header.
     assert.ok(detail.indexOf('<CustomerOfferDecisionBar') > detail.indexOf('<CustomerInquiryPrimaryActions'));

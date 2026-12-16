@@ -40,7 +40,7 @@ export interface CustomerOfferDecisionState {
 /** The offer decision's calls (download, accept, clarify, decline) and their busy / error / notice state. */
 export function useCustomerOfferDecision(input: {
   inquiryId: string;
-  quotation: V2QuotationDto;
+  quotation: V2QuotationDto | null;
   onDecided: () => void | Promise<void>;
 }): CustomerOfferDecisionState {
   const { inquiryId, quotation, onDecided } = input;
@@ -58,7 +58,7 @@ export function useCustomerOfferDecision(input: {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `offer-${quotation.quotationNumber}-V${quotation.versionNo}.pdf`;
+      a.download = `offer-${quotation?.quotationNumber || inquiryId}-V${quotation?.versionNo ?? ''}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -157,7 +157,7 @@ export function CustomerOfferDecision({
   children,
 }: {
   inquiryId: string;
-  quotation: V2QuotationDto;
+  quotation: V2QuotationDto | null;
   onDecided: () => void | Promise<void>;
   children: (offer: CustomerOfferDecisionState) => React.ReactNode;
 }) {

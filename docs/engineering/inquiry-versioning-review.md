@@ -1721,3 +1721,32 @@ Date: 2026-12-16. Branch `feature/inquiry-versioning` at `9af5a09`; reviewed `gi
 ### Overall verdict
 
 **FIX REQUIRED**: item 10 only (finding 1, a small change in `CustomerInquiryPrimaryActions` and `CustomerOfferDecisionBar`). Everything else is approved, subject to the pre-deploy checks N-F2-3 and N-F2-5 and the owner items N-F2-6, N-F2-7 and N-F2-10.
+
+## Final whole-branch review, pass 4
+
+Date: 2026-12-16. Branch `feature/inquiry-versioning` at `2815bd9`; reviewed `git diff 9af5a09..2815bd9`. Checks: `tscheck` total 40 (baseline); `customerScreenRules` and `phase6DrumToleranceAndRowOpen`: 27 pass, 0 fail. Other items rely on pass 3.
+
+### What is fixed
+
+- **Pass 3 finding 1 (fixed).** While an offer waits, Accept Offer is the one `primary` on the inquiry ActionBar (`CustomerInquiryPrimaryActions.tsx:83`, `customerInquiryPrimaryAction` returns `offer_decision`, so Copy to new version, Approve and Calculate are secondary or in the menu). Download Offer PDF and Drum Schedule are bar secondaries; Request Clarification and Decline are menu `reason` actions. The strip (`CustomerOfferDecisionBar.tsx:186-216`) has no buttons and sits under the header (`CommercialInquiryDetail.tsx:2424`). Hooks are sound: `CustomerOfferDecision` is a component, so `useCustomerOfferDecision` runs unconditionally. Errors from accept, decide and download reach the bar's `error`. A failed reason confirm keeps the typed text (`ActionBar.tsx:212-217`); a success closes the box. The notice and the reload after a decision are kept. One primary was traced for VIP and Standard: offer waiting, clarification requested (still pending, badge shown), draft revision, zero total and accepted (not pending: the normal bar).
+- **Pass 3 finding 2 (closed).** `showDecision={false}` (`CommercialInquiryDetail.tsx:3543`) removes the Quotation tab's decision card from the inquiry screen.
+- **Findings 6 and 7 (fixed).** `NULLIF(TRIM(…),'')` in 1c. The drum check reads a missing side from `drumTolerancePercent`. The banner uses the same function (`DrumSelectionWorkflowPanel.tsx:249`).
+
+### Findings
+
+1. **FIX REQUIRED: the reason confirm is not disabled while the decision runs.** `ActionBar.tsx:208` disables only on the bar's `busy` prop, and `CustomerActionBar` never passes it. The action's own `disabled: offer.busy` is ignored there. The old bar disabled its confirm on `busy`, so this is lost behaviour.
+   - A double click on "Send clarification request" records CLARIFICATION twice. The server gate allows it (`v2QuotationRepository.ts:1739`), so Sales is notified twice.
+   - A double Decline shows a CONFLICT error, which also hides the success notice.
+   - **Fix:** `disabled={busy || reasonAction.disabled || …}`.
+2. **FIX REQUIRED: a Standard customer can lose the only way to decide an issued offer.** `showDecision={false}` removes the tab card in every state. But the page's predicate treats `portalLifecycle === 'OPEN'` as draft (`CommercialInquiryDetail.tsx:2184`). An explicit `portalLifecycle: 'OPEN'` is written on any DRAFT edit with metadata (`commercialRepository.ts:1064`) or by `backfillPortalLifecycles`. It wins over the status (`inquiryPortalLifecycle.ts:19-21`), and the Standard submit (`commercialRepository.ts:803`, `v2InquiryConfigurationRepository.ts:967`) and the issue step (`v2QuotationRepository.ts:1172`) never reset it.
+   - So a submitted, QUOTED Standard inquiry with an issued offer can still read OPEN. It then shows no offer bar and no Accept, Clarify or Decline anywhere: these are the only two decision screens. The server would accept the decision.
+   - Before this commit the tab card covered this state.
+   - Hiding the decision for a zero total or a real draft revision is acceptable (rc7).
+   - **Fix:** count as draft only a version that is really a draft, for example `draft: inquiry.status === 'DRAFT' || isDraftRevision`, so the ActionBar carries the decision. Add a test: QUOTED, explicit OPEN, issued offer gives `offerAwaitsCustomerDecision` true.
+3. **Non-blocking, pre-existing: the success notice for Accept or Decline closes when the reload finishes.** The `CustomerOfferDecision` wrapper unmounts once the offer stops waiting (`CommercialInquiryDetail.tsx:2346`). The old bar had the same condition. **Fix:** keep the wrapper mounted whenever a customer has `v2Quotation`.
+4. **Non-blocking (10.6): the ternary duplicates the 28-prop `CustomerInquiryPrimaryActions` block, about 40 lines, in `CommercialInquiryDetail.tsx`.** The fix for 3 removes the duplicate too.
+
+### Verdict
+
+- **Item 10: FIX REQUIRED** (findings 1 and 2, both small).
+- **Overall: FIX REQUIRED.** Every other item stays APPROVED per pass 3, subject to N-F2-3, N-F2-5 and the owner items.

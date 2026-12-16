@@ -154,7 +154,9 @@ Open after this batch:
   box (customerOfferDecisionActions). The other inquiry actions step down (customerInquiryPrimaryAction
   returns 'offer_decision'). The "Offer ready" strip moved under the page header and is information only.
   On the inquiry screen the Quotation tab shows no decision of its own (showDecision={false}), so the
-  customer decides only while the page says the offer waits (not on a draft or a zero-total offer).
+  customer decides only while the page says the offer waits (not on a draft or a zero-total offer). "Draft"
+  here is the inquiry's DRAFT status or a draft revision, not the stored portal flag, which can still read
+  OPEN on a submitted, quoted Standard inquiry. A reason box's confirm is disabled while the decision runs.
 - Other version text built on screens, outside the three named items: CommercialInquiryDetail ("Copied V… to
   new version V…", the accepted note "Superseded by V…", "Revision of V…", the staff quotation rows and the
   quotation label), CustomerOfferDecisionBar, InquiryVersionsPanel, InquiryVersionBanner, QuotationSectionV2

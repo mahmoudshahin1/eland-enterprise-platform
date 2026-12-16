@@ -205,7 +205,7 @@ export const ActionBar: React.FC<Props> = ({
             <button
               type="button"
               className={actionButtonClass(reasonAction.kind === 'danger' ? 'danger' : 'primary')}
-              disabled={busy || reasonFor.text.trim().length < minLength}
+              disabled={busy || reasonAction.disabled || reasonFor.text.trim().length < minLength}
               data-action={`${reasonAction.id}-confirm`}
               onClick={async () => {
                 const text = reasonFor.text.trim();
