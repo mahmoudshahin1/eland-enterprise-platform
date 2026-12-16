@@ -49,6 +49,7 @@ import { autoCostVipRequest, isVipProcess } from './vipAutoCostService';
 import { stampSalesReceived } from './salesReceivedStamp';
 import type { WorkflowNotificationContext } from '../domain/workflowNotificationPlan';
 import { customerOwnerKeys, customerOwnsRequest } from '../domain/customerCableRequestView';
+import { INQUIRY_VERSION_REF_SELECT, inquiryVersionRef, type InquiryVersionRef } from './inquiryVersionRef';
 
 type CodedError = Error & { code: string; details?: unknown };
 
@@ -119,8 +120,6 @@ function cleanParameters(input: unknown): Record<string, string> {
       .filter(([k, v]) => k && v)
   );
 }
-
-import { INQUIRY_VERSION_REF_SELECT, inquiryVersionRef, type InquiryVersionRef } from './inquiryVersionRef';
 
 const requestInclude = {
   inquiry: { select: { id: true, inquiryNumber: true, customerName: true, customerMasterId: true, customerId: true, ...INQUIRY_VERSION_REF_SELECT } },

@@ -46,7 +46,16 @@ Kept by the implementer. The review record (inquiry-versioning-review.md) is wri
 - The S3 history shows the engineer history (taken, assigned, submitted…) because the detail endpoint
   never sent the "events" the old "Authoritative Run History" read; it always showed "no events". The
   events list is still drawn if the endpoint sends them.
-- S3 now shows customer messages (RequestMessageTabs) next to internal comments for non-engineer users,
-  as the Technical Office request drawer already does for approvers.
+- S3 shows the customer messages tab (RequestMessageTabs) only to Technical Office managers and system
+  administrators, the same rule as the Technical Office request drawer; everyone else sees internal comments.
 - Inside the workbench, "Link match" is a secondary row action (it was a second primary button).
 - S5 (manager overview) is unchanged in this phase.
+- Requests of two versions of one inquiry (V1 and V2 rows) show as two inquiry rows on S1/S6, each with
+  its version label, because the requests belong to different inquiry rows. Merging them is left open.
+- The "All sent to the office" list shows the newest 300 requests and says so when it reaches that limit.
+- S2 (dispatch queue) keeps its own row layout; it shares only the Assign control and the status dot.
+- On S3 the Assign list can be empty for a user who cannot read the section-head dashboard (it supplies
+  the engineer list); such users are not given Assign by the server either.
+- The work-item fields sentByName and inquiryVersion are also returned on the request view that customers
+  read; they show the sales person's name and the inquiry version, which the customer already sees.
+- Inquiry and request rows open with Enter or Space as well as a click.

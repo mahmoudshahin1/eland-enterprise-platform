@@ -6,6 +6,7 @@ import { safeCustomerDisplayName } from '../../domain/safeDisplayLabels';
 import {
   formatWorkDateTime,
   groupWorkByInquiry,
+  inquiryRowClickAction,
   technicalOfficeSlaLabel,
   technicalOfficeStateLabel,
   type TechnicalOfficeInquiryGroup,
@@ -68,16 +69,26 @@ export const TechnicalOfficeWorkTable: React.FC<TechnicalOfficeWorkTableProps> =
   defaultExpanded = false,
 }) => {
   const groups = groupWorkByInquiry(items, order);
-  const [expanded, setExpanded] = useState<Record<string, boolean>>(() =>
-    defaultExpanded ? Object.fromEntries(groups.map((g) => [g.key, true])) : {}
-  );
+  // An inquiry the user has not toggled follows `defaultExpanded`, so groups that appear after a refresh
+  // open the same way (My work opens them all, so any request is one click away).
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const isExpanded = (key: string) => expanded[key] ?? defaultExpanded;
   const columns = [...COLUMNS, ...(showAssignee ? ['Assigned to'] : []), ...(renderActions ? ['Actions'] : [])];
 
-  const toggle = (key: string) => setExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
+  const toggle = (key: string) => setExpanded((prev) => ({ ...prev, [key]: !(prev[key] ?? defaultExpanded) }));
 
   const openGroup = (group: TechnicalOfficeInquiryGroup) => {
-    if (group.requestCount === 1) onOpenRequest(group.lead);
+    if (inquiryRowClickAction(group) === 'open-request') onOpenRequest(group.lead);
     else toggle(group.key);
+  };
+
+  /** Rows open from the keyboard too (Enter or Space on the focused row). */
+  const keyOpen = (event: React.KeyboardEvent, open: () => void) => {
+    if (event.target !== event.currentTarget) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      open();
+    }
   };
 
   return (
@@ -102,7 +113,7 @@ export const TechnicalOfficeWorkTable: React.FC<TechnicalOfficeWorkTableProps> =
             </tr>
           )}
           {groups.map((group) => {
-            const isOpen = Boolean(expanded[group.key]);
+            const isOpen = isExpanded(group.key);
             // A multi-request inquiry shows its most urgent request's status and SLA (the lead).
             const status = technicalOfficeStateLabel(group.lead.state);
             const single = group.requestCount === 1;
@@ -111,6 +122,8 @@ export const TechnicalOfficeWorkTable: React.FC<TechnicalOfficeWorkTableProps> =
                 <tr
                   className="cursor-pointer hover:bg-slate-50"
                   data-testid="to-inquiry-row"
+                  tabIndex={0}
+                  onKeyDown={(event) => keyOpen(event, () => openGroup(group))}
                   onClick={(event) => {
                     if (shouldOpenOnRowClick(event)) openGroup(group);
                   }}
@@ -164,6 +177,8 @@ export const TechnicalOfficeWorkTable: React.FC<TechnicalOfficeWorkTableProps> =
                         key={item.id}
                         className="cursor-pointer bg-slate-50/60 hover:bg-slate-100"
                         data-testid="to-request-row"
+                        tabIndex={0}
+                        onKeyDown={(event) => keyOpen(event, () => onOpenRequest(item))}
                         onClick={(event) => {
                           if (shouldOpenOnRowClick(event)) onOpenRequest(item);
                         }}

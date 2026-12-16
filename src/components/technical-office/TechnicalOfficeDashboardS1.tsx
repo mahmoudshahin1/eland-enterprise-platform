@@ -11,7 +11,7 @@ import { TechnicalOfficeAssignControl, useAssignRequest } from './TechnicalOffic
 import { TechnicalOfficeSection } from './TechnicalOfficeSection';
 import { TechnicalOfficeLoading } from './TechnicalOfficeLoading';
 import { TechnicalOfficeRowMenu } from './TechnicalOfficeRowMenu';
-import { canAssignFromRow, isWithTechnicalOffice, type TechnicalOfficeWorkItem } from './technicalOfficeWorkPresentation';
+import { SECTION_HEAD_ALL_SCOPE_LIMIT, canAssignFromRow, isWithTechnicalOffice, type TechnicalOfficeWorkItem } from './technicalOfficeWorkPresentation';
 
 type Scope = 'all' | 'open';
 
@@ -48,9 +48,16 @@ export const TechnicalOfficeDashboardS1: React.FC = () => {
 
   const assignment = useAssignRequest(jwtToken, load);
 
-  const run = async (action: () => Promise<unknown>, done: string, failed: string) => {
+  // The banner always shows the outcome of the last action: every action clears both message channels.
+  const clearMessages = () => {
     setError(null);
     setNotice(null);
+    assignment.setError(null);
+    assignment.setNotice(null);
+  };
+
+  const run = async (action: () => Promise<unknown>, done: string, failed: string) => {
+    clearMessages();
     try {
       await action();
       setNotice(done);
@@ -71,7 +78,10 @@ export const TechnicalOfficeDashboardS1: React.FC = () => {
           engineers={data?.engineers || []}
           currentAssigneeId={item.assignedToUserId}
           busy={assignment.busyId === item.id}
-          onAssign={(engineerId) => assignment.assign(item.id, engineerId, item.requestNumber)}
+          onAssign={(engineerId) => {
+            clearMessages();
+            return assignment.assign(item.id, engineerId, item.requestNumber);
+          }}
         />
       )}
       <TechnicalOfficeRowMenu
@@ -156,6 +166,11 @@ export const TechnicalOfficeDashboardS1: React.FC = () => {
           caption="Inquiries sent to the Technical Office"
           emptyText={scope === 'all' ? 'No inquiry has been sent to the Technical Office yet.' : 'No requests are with the Technical Office now.'}
         />
+        {scope === 'all' && (data?.requests?.length ?? 0) >= SECTION_HEAD_ALL_SCOPE_LIMIT && (
+          <p role="note" data-testid="to-list-limit-note" className="border-t border-[#ccdcec] px-4 py-2 text-[12px] text-[#3373b5]">
+            Showing the newest {SECTION_HEAD_ALL_SCOPE_LIMIT} requests. Older ones are not listed here; “With the office now” shows what is still open.
+          </p>
+        )}
       </section>
 
       <TechnicalOfficeSection title="Engineer workload" subtitle="Open requests per engineer · Technical Office stage target: 24 hours" defaultOpen={false}>

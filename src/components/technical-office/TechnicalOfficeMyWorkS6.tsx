@@ -93,6 +93,7 @@ export const TechnicalOfficeMyWorkS6: React.FC<{
           onOpenRequest={open}
           renderActions={renderActions}
           order="urgent"
+          defaultExpanded
           showAssignee={false}
           caption="My work"
           emptyText="Nothing is assigned or delegated to you right now."

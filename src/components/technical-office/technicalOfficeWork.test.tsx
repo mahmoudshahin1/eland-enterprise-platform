@@ -9,11 +9,12 @@ import { TechnicalOfficeKeyFacts } from './TechnicalOfficeKeyFacts';
 import { TechnicalOfficeSection } from './TechnicalOfficeSection';
 import { ActionBar, splitActionBarActions, type ActionBarAction } from '../ui/ActionBar';
 import {
+  canAnswerCustomerOnRequest,
   engineerNextAction,
   groupWorkByInquiry,
+  inquiryRowClickAction,
   requestKeyFacts,
   requestPrimaryAction,
-  sortMyWork,
   technicalOfficeSlaLabel,
   technicalOfficeStateLabel,
   type TechnicalOfficeWorkItem,
@@ -99,14 +100,50 @@ describe('item 12: one row per inquiry with its requests nested', () => {
   });
 });
 
+describe('item 12/13: opening rows', () => {
+  it('a one-request inquiry opens the request; a multi-request inquiry shows its requests', () => {
+    const groups = groupWorkByInquiry([...three, other]);
+    assert.equal(inquiryRowClickAction(groups.find((g) => g.inquiryNumber === 'INQ26-00009')!), 'open-request');
+    assert.equal(inquiryRowClickAction(groups.find((g) => g.inquiryNumber === 'INQ26-00007')!), 'toggle-requests');
+  });
+
+  it('with defaultExpanded every inquiry (including ones that appear after a refresh) shows its nested rows', () => {
+    const first = renderToString(<TechnicalOfficeWorkTable items={three} onOpenRequest={() => undefined} defaultExpanded emptyText="none" />);
+    assert.equal((first.match(/data-testid="to-request-row"/g) || []).length, 3);
+    assert.match(first, /aria-expanded="true"/);
+    const table = read('src/components/technical-office/TechnicalOfficeWorkTable.tsx');
+    assert.match(table, /expanded\[key\] \?\? defaultExpanded/, 'untoggled groups follow defaultExpanded');
+  });
+
+  it('rows can be opened from the keyboard', () => {
+    const html = renderToString(<TechnicalOfficeWorkTable items={three} onOpenRequest={() => undefined} defaultExpanded emptyText="none" />);
+    assert.equal((html.match(/<tr[^>]*tabindex="0"/g) || []).length, 4, 'inquiry row and its three request rows take focus');
+    const table = read('src/components/technical-office/TechnicalOfficeWorkTable.tsx');
+    assert.match(table, /event\.key === 'Enter'/);
+  });
+
+  it('the action banners on S1 and S2 clear both message channels before every action', () => {
+    for (const path of ['src/components/technical-office/TechnicalOfficeDashboardS1.tsx', 'src/components/technical-office/TechnicalOfficeDispatchQueueS2.tsx']) {
+      const src = read(path);
+      assert.match(src, /assignment\.setError\(null\);\s*assignment\.setNotice\(null\);/, path);
+      assert.match(src, /clearMessages\(\);\s*return assignment\.assign\(/, `${path}: assigning clears the page message`);
+    }
+  });
+});
+
 describe('item 13: My work', () => {
   it('uses the same table, most urgent first, with the next step on the row', () => {
     const s6 = read('src/components/technical-office/TechnicalOfficeMyWorkS6.tsx');
     assert.match(s6, /<TechnicalOfficeWorkTable/);
     assert.match(s6, /order="urgent"/);
     assert.match(s6, /engineerNextAction\(item\)/);
-    const sorted = sortMyWork([three[0], three[2], three[1]]);
-    assert.equal(sorted[0].requestNumber, 'TCR-12', 'late first');
+    assert.match(s6, /defaultExpanded/, 'My work opens every inquiry, so each request is one click away');
+    // The order S6 actually uses: the inquiry with the late request leads, even though INQ26-00009 is newer.
+    const urgent = groupWorkByInquiry([other, three[0], three[2], three[1]], 'urgent');
+    assert.deepEqual(urgent.map((g) => g.inquiryNumber), ['INQ26-00007', 'INQ26-00009']);
+    assert.equal(urgent[0].requests[0].requestNumber, 'TCR-12', 'late request first inside its inquiry');
+    const newest = groupWorkByInquiry([other, ...three], 'newest');
+    assert.equal(newest[0].inquiryNumber, 'INQ26-00009', 'the dashboard order is newest first');
     assert.equal(engineerNextAction({ state: 'TO_IN_REVIEW' }).label, 'Continue the design');
     assert.equal(engineerNextAction({ state: 'CABLE_CREATED' }).target, 'request');
     const shell = read('src/components/internal/TechnicalOffice.tsx');
@@ -127,6 +164,12 @@ describe('item 16: request pages', () => {
     assert.equal(requestPrimaryAction({ state: 'TO_IN_REVIEW', holderUserId: 'e1', canManage: false }).kind, 'submit_for_approval');
     assert.equal(requestPrimaryAction({ state: 'CABLE_CREATED', holderUserId: 'e1', canManage: false }).kind, 'none');
     assert.equal(requestPrimaryAction({ state: 'SUBMITTED_TO_TO', holderUserId: null, canManage: false }).kind, 'none');
+    // Customer messages on the request page follow the same rule as the custom cable request drawer.
+    assert.equal(canAnswerCustomerOnRequest(['technical office manager']), true);
+    assert.equal(canAnswerCustomerOnRequest(['SYSTEM_ADMINISTRATOR']), true);
+    assert.equal(canAnswerCustomerOnRequest(['TECHNICAL_OFFICE_SECTION_HEAD']), false);
+    assert.equal(canAnswerCustomerOnRequest(['TECHNICAL_OFFICE_ENGINEER']), false);
+    assert.match(read('src/components/technical-office/TechnicalOfficeRequestDetailS3.tsx'), /canAnswerCustomerOnRequest\(roleCodes\) \? \(\s*<RequestMessageTabs/);
   });
 
   it('the shared header shows inquiry and request number, version, status, SLA and "Unassigned"', () => {

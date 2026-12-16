@@ -743,3 +743,65 @@ None.
 - Still open and non-blocking: N-P3-2, -3, -5, -6, -8, -9, -10, -11, -12, -15, -16, -17, -18, -21, -22, -24 (CSV BOM), -25, -29 (owned in the follow-up record or below the bar), N-P3-14 and N-P3-20 (recorded as open decisions).
 
 Phase 3 (items 9, 10 and 11) is approved.
+
+## Phase 4 review (pass 1)
+
+Reviewer: independent reviewer (opus).
+Commit reviewed: `c3061e2` ("Phase 4: Technical Office dashboard, My work and request pages"), against items 12, 13 and 16 of the plan, item 10 (one primary action, ActionBar, shared pieces) and the general rules (existing API calls and permissions kept, every earlier action still works, extend rather than add endpoints, nothing deleted that must stay).
+
+Checks run:
+- `bash /tmp/tscheck.sh`: 40 errors, the same as the baseline.
+- `npx tsx --test src/components/technical-office/technicalOfficeWork.test.tsx src/components/technical-office/screenRules.test.tsx src/components/ui/designLayer.test.tsx`: 41 pass, 0 fail.
+- `npx tsx --test src/server/technicalOfficeDashboard.db.test.ts` on the scratch database (port 5433): 1 pass, 0 skipped.
+- Other tests that read the touched files (`designBomMatchingPanel.test.tsx`, `customCableFlow.test.ts`, `t14T15T18BatchChecks.test.ts`, `t7T8T10BatchChecks.test.ts`): 29 pass, 0 fail.
+- API: `GET /technical-office/dashboard/section-head` is extended with `?scope=all` and extra fields; no new endpoint. The assign, transition, chase, escalate and resolve calls are the same functions with the same arguments. The server's assign rule (`customCableWorkflow.ts:171-180`) already refused CABLE_CREATED, so hiding Assign there on S1 removes no working action.
+- Earlier actions, checked one by one against the parent commit: S3 (Refresh, Open design workbench, Submit, Approve, Return to engineer, Reject, Chase, Escalate, Cancel, Resolve escalation), the workbench (mode tabs, ticket picker, Build/Edit/Close editor, Send for approval, View approval, BOM form save and cancel, Suggest, Upload, Link, Start from match, Dismiss, Explain differences) and S1 (Assign, Chase, Escalate, open). All are still there. `UploadedCablesCatalogPanel` is byte-identical to the old function.
+
+### Verdicts
+
+| Item | Verdict |
+|---|---|
+| 12 Technical Office manager: every inquiry sent to the office | FIX REQUIRED (P4-1) |
+| 13 Technical Office engineer: opens on My work | FIX REQUIRED (P4-2, P4-3) |
+| 16 Technical Office request pages | FIX REQUIRED (P4-4) |
+
+**Item 12.** The Done-when clauses pass. The manager lands on S1 (`TechnicalOffice.tsx:43-50`). S1 lists every request sent to the office by default (`scope=all`, `technicalOfficeMetricsRepository.ts:116-126`), newest first, with sender, sent time, status, SLA and assignee. An inquiry with three requests is one row with "3 requests" and three nested rows (`TechnicalOfficeWorkTable.tsx`, proven against PostgreSQL in `technicalOfficeDashboard.db.test.ts`). A row click opens S3. Assign works from the row through the shared `TechnicalOfficeAssignControl`/`useAssignRequest` that S2 and S3 also use. The KPI cards still count only open requests, and the test checks that. One state-handling bug:
+
+- **P4-1. Stale feedback hides the result of the last action.** `TechnicalOfficeDashboardS1.tsx:104-105` shows `error || assignment.error` and `notice || assignment.notice`, but the two channels never clear each other. `load()` clears only the page `error`, so the page `notice` and `assignment.error` stay until their own next action. Two results:
+  - After a Chase, a successful Assign still shows "Chase reminder recorded…" and not "TCR-x assigned."
+  - After a failed Assign, a successful Chase or Escalate still shows the old assignment ErrorState, and its own notice is hidden (`feedbackNotice && !feedbackError`).
+  
+  `TechnicalOfficeDispatchQueueS2.tsx:96-99` has the same pattern (delegation notice against assign notice and error). Fix: clear both channels when any action starts, or keep one feedback state per page. Then the banner always shows the last action's outcome.
+
+**Item 13.** The engineer still lands on My work. S6 uses the same table, shows status and SLA, and has the next step on each row. Two gaps:
+
+- **P4-2. "Opens any of them in one click" fails for an inquiry with several requests.** In My work, two requests of one inquiry are grouped into a collapsed row. A click on that row only expands it (`TechnicalOfficeWorkTable.tsx:78-80`), and the parent row has no actions (`:156`). So the engineer needs two clicks to open either request. Fix: S6 opens with every group expanded, by passing `defaultExpanded` from `TechnicalOfficeMyWorkS6.tsx:91-99`. Also make the table read `expanded[key] ?? defaultExpanded` rather than seeding state once at `:71-73`, so groups that appear after Refresh are expanded too. Add a render test: a two-request inquiry in My work shows both nested rows, each with its next-step button.
+- **P4-3. The "most urgent first" test checks a function S6 does not use.** `technicalOfficeWork.test.tsx:108` tests `sortMyWork` (`technicalOfficeWorkPresentation.ts:209`). That function is not called anywhere. S6 orders by `groupWorkByInquiry(items, 'urgent')` (`:197-202`), and no test covers that order. Fix: test `groupWorkByInquiry(..., 'urgent')` (a late inquiry first, then due soon, then the newest), and delete `sortMyWork` or make S6 use it.
+
+**Item 16.** The Done-when clauses pass. S3 and the workbench share `TechnicalOfficeRequestHeader`, which shows the inquiry and request number, the VersionLabel, the customer, status, SLA and the assignee or "Unassigned". Both also share `TechnicalOfficeKeyFacts` (cable, quantity and length, sender and time, deadline) and the collapsible `TechnicalOfficeSection`, placed above the ActionBar. Each page has exactly one primary, chosen by `requestPrimaryAction`, and the other actions are in the ActionBar's "More actions" menu. The destructive ones ask for a reason inline instead of in `window.prompt`. Sections are in the plan's order for the manager on S3 and for the engineer on the workbench. History and messages sit in a collapsed panel at the bottom. `TeDesignWorkbench.tsx` is 211 lines, and `DesignBomMatchingPanel.tsx` is now an 8-line re-export over one file per section, plus hooks. One permission gap:
+
+- **P4-4. The customer-messages tab is shown to every non-engineer, not only to the leaders who may answer.** `TechnicalOfficeRequestDetailS3.tsx:220-223` renders `RequestMessageTabs` when `canManage` (`!engineerOnly`). `RequestMessageTabs.tsx:7-8` says callers render it "only for users allowed to answer the customer". The custom-cable drawer gates it on `canApprove` (`TECHNICAL_OFFICE_MANAGER` or `SYSTEM_ADMINISTRATOR`, `CustomCableQueue.tsx:120`). A supervisor or any other non-engineer who opens S3 now gets a Customer messages tab, and the server answers it with 404 (`customCableRequestRoutes.ts:193-198`). No data leaks, but the permission rule differs from the rest of the app. Fix: gate the tab on the same rule as the drawer, ideally a shared helper, and keep plain comments for everyone else.
+
+### FIX REQUIRED (full list)
+
+- P4-1 `TechnicalOfficeDashboardS1.tsx:51-60,104-105` and `TechnicalOfficeDispatchQueueS2.tsx:96-99`: the feedback banner must show the outcome of the last action.
+- P4-2 `TechnicalOfficeMyWorkS6.tsx:91-99` and `TechnicalOfficeWorkTable.tsx:71-80`: a request in a multi-request inquiry must open in one click on My work. Add a test.
+- P4-3 `technicalOfficeWork.test.tsx:108` and `technicalOfficeWorkPresentation.ts:209`: test the order S6 actually uses, and remove the unused helper or use it.
+- P4-4 `TechnicalOfficeRequestDetailS3.tsx:220`: show the customer-messages tab only to users allowed to answer the customer (the drawer's `canApprove` rule).
+
+### Non-blocking notes
+
+- **N-P4-1. Versions of one inquiry are separate rows.** `groupWorkByInquiry` keys on `inquiryId` (`technicalOfficeWorkPresentation.ts:169`). Each version is its own CommercialInquiry row with its own number, so requests sent for V1 and V2 of one inquiry (one `inquiryGroupKey`) show as two rows on S1 and S6. Each row carries its VersionLabel, so this is not misleading. Item 1 names only items 3 to 7 for the one-inquiry rule. Record it as an open decision, or group on `inquiryGroupKey` with the newest version on the parent row.
+- **N-P4-2. The `scope=all` list is capped at the newest 300 requests** (`technicalOfficeMetricsRepository.ts:120-123`). Older inquiries silently drop off "every inquiry sent to the office", and an inquiry cut at the edge shows a short request count. Say "Newest 300" on the screen or page it, and add this to the open decision that already mentions the cap.
+- **N-P4-3. S1 rows are not keyboard-openable directly.** The old S1 made the request number a button. Now the number is text and the row has only an onClick. Keyboard users still reach "Open details" through the row menu (and the expander on multi-request rows), so 10.8 is met, but making the number a button again would be one tab stop shorter.
+- **N-P4-4. Tests stay static.** The new tests render HTML and match source text. None exercises a row click opening S3, an Assign from a row calling the API, or the menu's reason flow. No DOM test library is installed. A small pure helper for the row-click target (open request or expand), with a test, would cover "a click anywhere on a row opens its details".
+- **N-P4-5. Workbench: misleading empty text while editing.** With no cable saved and the editor open, the only action is "Close editor" in the menu. The bar then reads "Nothing is waiting for you on this request." (`TeDesignWorkbench.tsx:88-89,142`) while the engineer is building the cable. The same happens if a cable exists with zero BOM lines, where "Edit cable & BOM" is the real next step but sits in the menu.
+- **N-P4-6. S3 Assign for viewers without S1 access.** `useTechnicalOfficeRequest.ts:52` reads the engineer list from the section-head endpoint, which refuses non-S1 users. A non-engineer without S1 access (for example a supervisor) who opens an unassigned request gets an Assign primary with an empty list. S2 already had the same source, so nothing regressed, but the primary is dead for them.
+- **N-P4-7. `sentByName` and `inquiryVersion` also reach customers.** The custom-cable `toView` (`customCableRequestRepository.ts:199-200`) feeds the customer's `customer_approve`/`customer_cancel` responses too. The same view already returns `holderName`, so the requester's name adds nothing new in kind. Still, keep the customer projection in mind if that view is ever narrowed.
+- **N-P4-8. Small code points.**
+  - The new `import` at `customCableRequestRepository.ts:123` sits mid-file. Move it to the top.
+  - `technical-office/BomTable.tsx` is a second BOM table beside `custom-cable/CustomCableDrawerSections.tsx:85`. It is extracted unchanged from the workbench, so the duplication predates this commit.
+  - S1 now has eight default columns (10.4 says about seven).
+  - S2 keeps its own flat row and does not use `TechnicalOfficeWorkTable`. Item 12 asked to reuse the queue's row and assign logic. The assign logic is shared now, but the row is a second design. Record this as an open decision.
+  - The detail endpoint still drops the `events` it already loads (`customCableDetailRepository.ts:74`), so S3's run history shows only engineer history. Adding `events` to that response would be an extension, not a new endpoint.
+- **Open decisions recorded in Phase 4.** All are reasonable and conservative. The ones that need action are covered above: the S1 click on a multi-request row (accepted for the manager; for My work see P4-2), the 300 cap (N-P4-2) and customer messages on S3 (keep, but see P4-4). The decision to keep Submit available to managers on S3 preserves earlier behaviour and is fine.

@@ -64,10 +64,18 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
   // Item 12: the same Assign logic as the dashboard (S1) and the request page (S3).
   const assignment = useAssignRequest(jwtToken, load);
 
+  // The banner always shows the outcome of the last action: every action clears both message channels.
+  const clearMessages = () => {
+    setError(null);
+    setNotice(null);
+    assignment.setError(null);
+    assignment.setNotice(null);
+  };
+
   const handleCreateSingleDelegation = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!delegateTarget || !delegateUserId || !delegateReason.trim()) return;
-    setError(null);
+    clearMessages();
     const now = new Date();
     const nextWeek = new Date(now.getTime() + 7 * 24 * 3600 * 1000);
     try {
@@ -211,7 +219,10 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
                           engineers={engineers}
                           currentAssigneeId={r.holderUserId}
                           busy={assignment.busyId === r.id}
-                          onAssign={(engineerId) => assignment.assign(r.id, engineerId, r.requestNumber)}
+                          onAssign={(engineerId) => {
+            clearMessages();
+            return assignment.assign(r.id, engineerId, r.requestNumber);
+          }}
                         />
                       )}
                       {r.holderUserId && r.state === 'TO_IN_REVIEW' && (

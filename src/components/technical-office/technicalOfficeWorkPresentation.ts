@@ -205,13 +205,21 @@ export function groupWorkByInquiry(
   return groups.sort((a, b) => timeOf(b.sentAt) - timeOf(a.sentAt));
 }
 
-/** Item 13: My work, most urgent first (late, then due soon), then the newest. */
-export function sortMyWork(items: TechnicalOfficeWorkItem[]): TechnicalOfficeWorkItem[] {
-  return [...items].sort((a, b) => {
-    const rank = (SLA_RANK[String(b.sla?.status || 'INACTIVE')] ?? 0) - (SLA_RANK[String(a.sla?.status || 'INACTIVE')] ?? 0);
-    if (rank !== 0) return rank;
-    return timeOf(b.sentAt ?? b.createdAt) - timeOf(a.sentAt ?? a.createdAt);
-  });
+/**
+ * Item 16: who sees the customer messages tab on the request page — the users allowed to answer the
+ * customer, the same rule as the custom cable request drawer (Technical Office manager, administrator).
+ */
+export function canAnswerCustomerOnRequest(roleCodes: Array<string | null | undefined>): boolean {
+  const roles = roleCodes.map((r) => String(r || '').trim().toUpperCase().replace(/[\s-]+/g, '_'));
+  return roles.includes('TECHNICAL_OFFICE_MANAGER') || roles.includes('SYSTEM_ADMINISTRATOR');
+}
+
+/** Item 12: how many requests the dashboard's "All sent to the office" list returns (newest first). */
+export const SECTION_HEAD_ALL_SCOPE_LIMIT = 300;
+
+/** Item 12: what a click on an inquiry row does — open its one request, or show its nested requests. */
+export function inquiryRowClickAction(group: Pick<TechnicalOfficeInquiryGroup, 'requestCount'>): 'open-request' | 'toggle-requests' {
+  return group.requestCount === 1 ? 'open-request' : 'toggle-requests';
 }
 
 /** Item 13: the engineer's next step on a request, shown on its row. */

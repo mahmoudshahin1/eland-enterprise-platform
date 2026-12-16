@@ -34,6 +34,12 @@ export function TeDesignWorkbench({ requestId, onPick, onOpenRelease }: { reques
   const cable = detail?.cable;
   const canEdit = r?.state === 'TO_IN_REVIEW';
   const readyToSubmit = Boolean(canEdit && cable && detail && detail.bom.length > 0);
+  // What the action bar says when no button is showing, so it never says "nothing" while work is left.
+  const workbenchIdleText = editing
+    ? 'Save the cable and its bill of materials in the editor below, then submit it for approval.'
+    : canEdit && cable && !readyToSubmit
+      ? 'Add the bill of materials (Edit cable & BOM in More actions) before you can submit for approval.'
+      : 'Nothing is waiting for you on this request.';
 
   const toolbar = (
     <div className="flex flex-wrap items-end gap-3">
@@ -139,7 +145,7 @@ export function TeDesignWorkbench({ requestId, onPick, onOpenRelease }: { reques
               busy={busy}
               notice={wb.notice}
               sticky={false}
-              emptyText="Nothing is waiting for you on this request."
+              emptyText={workbenchIdleText}
               testId="to-workbench-actions"
             />
           </div>

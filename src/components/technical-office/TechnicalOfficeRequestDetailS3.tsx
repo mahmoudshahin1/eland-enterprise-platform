@@ -20,6 +20,7 @@ import { RequestHistoryList } from './RequestHistoryList';
 import { RequestedParametersList } from './RequestedParametersList';
 import { requestedParameters } from './designWorkbenchPresentation';
 import {
+  canAnswerCustomerOnRequest,
   canAssignFromRow,
   isWithTechnicalOffice,
   requestPrimaryAction,
@@ -217,7 +218,7 @@ export const TechnicalOfficeRequestDetailS3: React.FC<{ requestId: string }> = (
       <TechnicalOfficeSection title="History and messages" subtitle="Run history, internal comments and customer messages" defaultOpen={false} testId="to-section-history">
         <RequestHistoryList detail={detail} />
         <div className="mt-4">
-          {canManage ? (
+          {canAnswerCustomerOnRequest(roleCodes) ? (
             <RequestMessageTabs requestId={request.id} token={jwtToken}>
               <RequestCommentsPanel requestId={request.id} token={jwtToken || ''} />
             </RequestMessageTabs>
