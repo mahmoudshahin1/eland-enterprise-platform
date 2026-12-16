@@ -7,6 +7,7 @@ import { listCustomCableWorkbench } from '../../services/customCableRequestApiSe
 import { createDelegationApi, fetchSectionHeadDashboard } from '../../services/technicalOfficeV3ApiService';
 import { UserIdentityText } from '../common/UserIdentityText';
 import { ErrorState } from '../ui/ErrorState';
+import { LoadingState } from '../ui/LoadingState';
 import { TechnicalOfficeAssignControl, useAssignRequest } from './TechnicalOfficeAssignControl';
 import { WorkStatusDot } from './TechnicalOfficeWorkTable';
 import { canAssignFromRow, technicalOfficeStateLabel } from './technicalOfficeWorkPresentation';
@@ -186,7 +187,7 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
             </thead>
             <tbody>
               {loading && requests.length === 0 ? (
-                <tr><td colSpan={6} className="text-center">Loading queue...</td></tr>
+                <tr><td colSpan={6}><LoadingState inline text="Loading queue..." className="justify-center" /></td></tr>
               ) : filtered.map((r) => (
                 <tr key={r.id}>
                   <td className="font-semibold">

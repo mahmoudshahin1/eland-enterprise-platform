@@ -9,6 +9,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { V2InquiryDto } from '../../services/v2InquiryConfigurationApiService';
+import { LoadingState } from '../ui/LoadingState';
 
 function monthKey(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
@@ -62,9 +63,7 @@ export function CustomerHomeInquiryTrend({ inquiries, loading }: CustomerHomeInq
       </div>
 
       {loading ? (
-        <div className="flex flex-1 items-center justify-center py-16">
-          <p className="text-sm text-slate-400">Loading trend…</p>
-        </div>
+        <LoadingState inline text="Loading trend…" className="flex-1 justify-center py-16" />
       ) : (
         <div className="flex-1 w-full min-w-0 min-h-[180px]">
           <ResponsiveContainer width="100%" height="100%">

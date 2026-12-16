@@ -10,7 +10,7 @@ import {
   formatInquiryStatus,
   type CommercialInquiryDto,
 } from '../../../services/commercialInquiryApiService';
-import { EmptyState, ErrorState, PageHeader, PermissionState, QuotationVersionLabel, StatusBadge, Table, TBody, Td, Th, THead, Tr } from '../../ui';
+import { EmptyState, ErrorState, LoadingState, PageHeader, PermissionState, QuotationVersionLabel, StatusBadge, Table, TBody, Td, Th, THead, Tr } from '../../ui';
 import { classifyCustomerInquiryError, customerInquiryListRow } from './v2CustomerInquiryPresentation';
 
 export function V2CustomerQuotationsPage() {
@@ -63,9 +63,7 @@ export function V2CustomerQuotationsPage() {
         description="Issued and in-progress quotations for your account. Internal cost build-up is not shown."
       />
       {loadState === 'loading' ? (
-        <p className="text-sm text-slate-600" aria-live="polite">
-          Loading quotations…
-        </p>
+        <LoadingState text="Loading quotations…" />
       ) : null}
       {loadState === 'error' ? (
         <ErrorState

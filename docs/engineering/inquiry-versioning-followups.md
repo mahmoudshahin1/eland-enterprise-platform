@@ -9,13 +9,13 @@ Kept by the implementer. The review record (inquiry-versioning-review.md) is wri
 | Technical Office pages adopt the shared ActionBar (one primary action per screen) | Done in Phase 4: S3 and the design workbench use the ActionBar with one primary and a "More actions" menu; S1, S2 and S6 have no primary (row actions only) |
 | Split TeDesignWorkbench into smaller parts | Done in Phase 4 (item 16): hook, section components and the matching panels one per file |
 | Technical Office State cell shows plain labels, and every TO state has a tone (N-P3-18) | Done in Phase 4: technicalOfficeStateLabel on S1, S2, S3, S6 and the workbench |
-| Customer pages in scope (inquiry list, inquiry detail, quotations) move from CustomerPageHero / page-local notice and loading boxes to the shared PageHeader, notice and loading pieces | Batch "Customer screen rules", after Phase 6 and before the final report |
-| Split CustomerInquiryList.tsx (about 1240 lines) and V2CustomerInquiryViews.tsx (about 507 lines) | Batch "Customer screen rules", after Phase 6 and before the final report |
-| Customer pages adopt the shared ActionBar, with one primary action per screen | Batch "Customer screen rules", after Phase 6 and before the final report |
-| The customer files in item 10's scope follow the screen rules (shared header, notice, loading and error pieces): CustomerDashboard.tsx, V2CustomerDashboardPage.tsx, V2CustomerInquiryListPage.tsx, V2CustomerInquiryDetailPage.tsx, V2CustomerQuotationsPage.tsx, CustomerQuotationView.tsx, CustomerInquiryDetail.tsx (wrapper), CustomerInquiryList.tsx, CustomerInquiryDetailChrome.tsx, V2CustomerInquiryViews.tsx | Batch "Customer screen rules", after Phase 6 and before the final report |
-| Technical Office loading cards and notices use shared pieces (10.5): S1, S3, S5, S6 loading cards and the S2 "Loading queue..." row | S1, S3 and S6 done in Phase 4 (TechnicalOfficeLoading); S5 and the S2 row stay for the customer/screen-rules batch |
+| Customer pages in scope (inquiry list, inquiry detail, quotations) move from CustomerPageHero / page-local notice and loading boxes to the shared PageHeader, notice and loading pieces | Done in the "Customer screen rules" batch (see the note at the end) |
+| Split CustomerInquiryList.tsx (about 1240 lines) and V2CustomerInquiryViews.tsx (about 507 lines) | Done in the "Customer screen rules" batch; CustomerInquiryDetailChrome.tsx (481 lines) was split too |
+| Customer pages adopt the shared ActionBar, with one primary action per screen | Done in the "Customer screen rules" batch, with one case left open (see the note) |
+| The customer files in item 10's scope follow the screen rules (shared header, notice, loading and error pieces): CustomerDashboard.tsx, V2CustomerDashboardPage.tsx, V2CustomerInquiryListPage.tsx, V2CustomerInquiryDetailPage.tsx, V2CustomerQuotationsPage.tsx, CustomerQuotationView.tsx, CustomerInquiryDetail.tsx (wrapper), CustomerInquiryList.tsx, CustomerInquiryDetailChrome.tsx, V2CustomerInquiryViews.tsx | Done in the "Customer screen rules" batch (wrappers documented as such) |
+| Technical Office loading cards and notices use shared pieces (10.5): S1, S3, S5, S6 loading cards and the S2 "Loading queue..." row | S1, S3 and S6 done in Phase 4 (TechnicalOfficeLoading); S5 and the S2 row done in the "Customer screen rules" batch (shared LoadingState) |
 | Version text built on screens: staff register " - V{n}" and the "Version V{n} was canceled" note | Done in Phase 3: the register's number cell drops its own " - V{n}" (the Version column, shown by default, carries the shared label); the cancelled note uses VersionLabel |
-| Other version wording outside the shared label: the staff Offer column ("… V{n} · status"), the copy dialog sentence, and "Superseded by V{n}" in portalCanceledSubtitle | Batch "Customer screen rules", after Phase 6 and before the final report |
+| Other version wording outside the shared label: the staff Offer column ("… V{n} · status"), the copy dialog sentence, and "Superseded by V{n}" in portalCanceledSubtitle | Done in the "Customer screen rules" batch; other V{n} text outside these three stays open (see the note) |
 
 ## Open decisions recorded in Phase 3
 
@@ -117,3 +117,49 @@ Kept by the implementer. The review record (inquiry-versioning-review.md) is wri
 - The commercial offer's Tolerance clause: lines with no tolerance no longer carry the invented 0% (or 1%), so the offer falls back to its template text ("+/- 5% per drum") for them, and a quote with one line at ±2% and the rest empty now prints ±2%. Issued offers are not changed. This needs a product decision on what the offer should say.
 - When the line tolerance is set or changed after an automatic (VIP or Auto-optimize) plan was confirmed, opening the modal confirms the plan again as a manual plan, so VIP Calculate no longer regenerates it. Left as is.
 - The drum optimizer still sizes drums without the line tolerance (it is applied to the rows afterwards), so a drum can carry +5% when its capacity was checked at +0%. Left as is; it needs the optimizer to take the line tolerance.
+
+## Customer screen rules batch
+
+Presentation only: no data fetching, route, permission or business rule changed.
+
+- Shared pieces: a new `LoadingState` in src/components/ui (TechnicalOfficeLoading now renders it), used by
+  S5, the S2 "Loading queue..." row and the customer pages. `CustomerActionBar` puts the shared ActionBar in
+  its panel under the page header on every customer page.
+- Header: Home (CustomerHomeHero), the Inquiry / Quotation register and the customer inquiry screen header
+  (CustomerInquiryDetailHero) use PageHeader instead of CustomerPageHero / the navy hero. The V2 detail view
+  also uses PageHeader. The inquiry header shows the shared VersionLabel; the stepper and progress sit on
+  the header's right. CustomerInquiryDetail.tsx and the V2 *Page.tsx files are documented wrappers.
+- One primary action (ActionBar): Home and the V2 dashboard/list: New Inquiry. Register: New Inquiry, with
+  Export CSV / Export Excel in "More actions". Inquiry screen: Copy to new version, else Approve & Send to
+  Sales, else Approve Quotation, else Calculate (customerInquiryPrimaryAction); Save stays on the bar as a
+  secondary; Edit, Cancel, Discard Revision, Copy and the non-primary steps are in "More actions". Offer
+  decision: Accept is primary; Reject and Request Clarification are in "More actions" (the reason box stays).
+- Loading, empty and error: LoadingState, EmptyState and ErrorState replace the page-local boxes on the
+  register, the Home recent-inquiries and trend panels, the V2 views, the V2 quotations page and the offer
+  PDF download error.
+- Splits: CustomerInquiryList.tsx (1266 → 206 lines) into useCustomerInquiryList.ts and the Cards, Table,
+  QuotationListViews, ListControls, ListParts and ExpandPanel files; V2CustomerInquiryViews.tsx (520 → 7,
+  re-exports) into one file per view; CustomerInquiryDetailChrome.tsx (481 → 78) into PrimaryActions, Rails
+  and FooterKpis. The old modules re-export, so imports are unchanged.
+- Version wording: the staff Offer column uses quotationRef, the copy dialog shows the shared VersionLabel
+  ("V2 · Approved stays unchanged as history."), portalCanceledSubtitle uses portalVersionLabel, and the
+  customer offer shows QuotationVersionLabel ("V1 · Current" instead of "V1").
+- Guarded by src/components/customer/customerScreenRules.test.tsx.
+
+Open after this batch:
+
+- On the customer inquiry screen, the Quotation tab of an issued offer without a decision shows the offer's
+  Accept next to the header's primary action, so two primaries can show at once. Fixing it needs the header's
+  primary rule to know the offer's decision state; left open.
+- Other version text built on screens, outside the three named items: CommercialInquiryDetail ("Copied V… to
+  new version V…", the accepted note "Superseded by V…", "Revision of V…", the staff quotation rows and the
+  quotation label), CustomerOfferDecisionBar, InquiryVersionsPanel, InquiryVersionBanner, QuotationSectionV2
+  and the sales drawer.
+- Visible changes that need owner sign-off: the Home photo banner and the navy inquiry hero are gone (white
+  PageHeader; the stepper keeps its navy box); breadcrumbs are buttons, not links; the inquiry action buttons
+  lose their icons; the mobile-only "New" button and the register empty state's New Inquiry button are gone
+  (New Inquiry is on the ActionBar at every width); the expanded row's Open button is secondary; the Excel
+  export's data-testid="quotations-export-excel" is now data-action="quotations-export-excel" (no test used
+  it); the old data-tour names on the inquiry actions survive as data-action ids (no tour reads them).
+- useCustomerInquiryList.ts holds the register's state and loading moved as they were (374 lines); it can be
+  split further. CommercialInquiryDetail.tsx is unchanged apart from the copy dialog sentence.

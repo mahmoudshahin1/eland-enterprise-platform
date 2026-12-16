@@ -7,7 +7,11 @@ interface CustomerInquiryDetailProps {
   onBack: () => void;
 }
 
-/** Customer portal inquiry workspace — same 8 tabs as internal; costing content is commercial-facing only. */
+/**
+ * Customer portal inquiry workspace — same 8 tabs as internal; costing content is commercial-facing only.
+ * Wrapper (item 10): the screen is CommercialInquiryDetail in customer mode, whose header is the shared
+ * PageHeader and ActionBar (CustomerInquiryDetailChrome / CustomerInquiryPrimaryActions).
+ */
 export const CustomerInquiryDetail: React.FC<CustomerInquiryDetailProps> = ({ inquiryId, onBack }) => {
   return (
     <ErrorBoundary fallbackTitle="Inquiry Workspace Notice">

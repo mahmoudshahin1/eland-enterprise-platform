@@ -419,3 +419,22 @@ export function resolveVipJourneyStep(input: {
   if (!input.calculated) return 2;
   return 5;
 }
+
+export type CustomerInquiryPrimaryAction = 'copy_to_new_version' | 'send_to_sales' | 'approve' | 'calculate';
+
+/**
+ * Item 10.2: the one primary action of the customer inquiry screen. A locked version's next step is
+ * Copy to new version; after calculation it is Approve & Send to Sales (or Approve Quotation);
+ * otherwise it is Calculate. Every other action sits in the ActionBar's "More actions" menu.
+ */
+export function customerInquiryPrimaryAction(input: {
+  canCreateRevision?: boolean;
+  canSendToSales?: boolean;
+  canApprove?: boolean;
+  costingLoading?: boolean;
+}): CustomerInquiryPrimaryAction {
+  if (input.canCreateRevision) return 'copy_to_new_version';
+  if (input.canSendToSales && !input.costingLoading) return 'send_to_sales';
+  if (input.canApprove) return 'approve';
+  return 'calculate';
+}

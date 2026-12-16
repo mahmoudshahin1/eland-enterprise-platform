@@ -50,7 +50,8 @@ describe('item 10: screen design rules on the Technical Office pages', () => {
   });
 
   it('10.4 / 10.6: the stage and the card lead are decided in helpers, not in JSX', () => {
-    const list = read('src/components/customer/CustomerInquiryList.tsx');
+    // The customer register's card view lives in its own file since the item 10 split.
+    const list = read('src/components/customer/CustomerInquiryCards.tsx');
     assert.match(list, /inquiryCardLead\(inquiry\)/);
     assert.ok(!/resolveInquiryLineDrumsQuantity/.test(list));
     const register = read('src/components/inquiry-quotation/CommercialInquiryList.tsx');

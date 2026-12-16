@@ -2298,7 +2298,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           <div className="w-full max-w-md rounded-none bg-white p-5">
             <h2 className="text-base font-bold text-slate-900">Copy to new version</h2>
             <p className="mt-1 text-sm text-slate-600">
-              {`V${versionView?.versionNo ?? 1} stays unchanged as history. The copy becomes the newest, current version.`}
+              {/* Item 10.3: the version reads from the shared VersionLabel. */}
+              {inquiry ? <VersionLabel version={inquiry} /> : null} stays unchanged as history. The copy becomes the newest, current
+              version.
               {versionView?.copyNeedsReason ? ' Describe why this new version is needed.' : ' A reason is optional.'}
             </p>
             <textarea

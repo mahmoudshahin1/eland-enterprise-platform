@@ -4,6 +4,7 @@ import { inquiryRowStage } from './inquiryCardLead';
 import { inquiryVersionValue } from './inquiryVersionValue';
 import { inquiryHasEarlierVersions, inquiryVersionLabel } from '../../domain/inquiryVersioning';
 import { offerStatusLabel } from '../../domain/inquiryPortalLifecycle';
+import { quotationRef } from '../../domain/documentNumbers';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -230,7 +231,10 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
       case 'offer': {
         // rc7: latest quotation version and its readable state (approved & issued, accepted, draft …).
         const latest = [...(inquiry.quotations || [])].sort((a, b) => (b.versionNo || 0) - (a.versionNo || 0))[0];
-        return latest ? `${latest.quotationNumber || 'Quotation'} V${latest.versionNo || 1} · ${offerStatusLabel(latest)}` : '—';
+        // Item 10.3: the number and version come from the shared document-number helper.
+        return latest
+          ? `${quotationRef({ quotationNumber: latest.quotationNumber || 'Quotation', versionNo: latest.versionNo || 1 })} · ${offerStatusLabel(latest)}`
+          : '—';
       }
       case 'currency':
         return inquiry.currency;

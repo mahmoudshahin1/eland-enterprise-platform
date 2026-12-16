@@ -12,6 +12,18 @@ import { DashboardStatCard, countUpTarget } from '../common/DashboardStatCard';
 
 const css = readFileSync('src/index.css', 'utf8');
 const read = (path: string) => readFileSync(path, 'utf8');
+// The customer register was split into files in one folder (item 10.6); checks read all of them.
+const CUSTOMER_REGISTER_FILES = [
+  'src/components/customer/CustomerInquiryList.tsx',
+  'src/components/customer/useCustomerInquiryList.ts',
+  'src/components/customer/CustomerInquiryListControls.tsx',
+  'src/components/customer/CustomerInquiryListParts.tsx',
+  'src/components/customer/CustomerInquiryCards.tsx',
+  'src/components/customer/CustomerInquiryTable.tsx',
+  'src/components/customer/CustomerQuotationListViews.tsx',
+  'src/components/customer/CustomerInquiryExpandPanel.tsx',
+];
+const readCustomerRegister = () => CUSTOMER_REGISTER_FILES.map(read).join('\n');
 
 function block(selector: string): string {
   const start = css.indexOf(`${selector} {`);
@@ -190,8 +202,11 @@ describe('review pass 1 fixes', () => {
     const files = [
       'src/components/inquiry-quotation/CommercialInquiryDetail.tsx',
       'src/components/inquiry-quotation/CommercialInquiryList.tsx',
-      'src/components/customer/CustomerInquiryList.tsx',
+      ...CUSTOMER_REGISTER_FILES,
       'src/components/customer/CustomerInquiryDetailChrome.tsx',
+      'src/components/customer/CustomerInquiryPrimaryActions.tsx',
+      'src/components/customer/CustomerInquiryRails.tsx',
+      'src/components/customer/CustomerInquiryFooterKpis.tsx',
       'src/components/technical-office/TicketCard.tsx',
       'src/components/technical-office/TechnicalOfficeDispatchQueueS2.tsx',
       'src/components/technical-office/TechnicalOfficeDashboardS1.tsx',
@@ -219,7 +234,7 @@ describe('review pass 1 fixes', () => {
   });
 
   it('9.1: the customer card opens with value, drums and length', () => {
-    const src = read('src/components/customer/CustomerInquiryList.tsx');
+    const src = read('src/components/customer/CustomerInquiryCards.tsx');
     const card = src.slice(src.indexOf('data-testid="inquiry-card"'));
     const lead = card.indexOf('data-testid="inquiry-card-lead"');
     assert.ok(lead > 0);
@@ -244,7 +259,7 @@ describe('review pass 1 fixes', () => {
 
 describe('review pass 2 fixes', () => {
   it('R1: the Grand Total card stays a light panel with dark text (no navy fill)', () => {
-    const src = read('src/components/customer/CustomerInquiryDetailChrome.tsx');
+    const src = read('src/components/customer/CustomerInquiryFooterKpis.tsx');
     assert.ok(!/isGrandTotal \? '[^']*\bbg-brand-500/.test(src), 'the grand total card has no navy fill');
     assert.match(src, /isGrandTotal \? 'text-emerald-900/);
   });
@@ -258,7 +273,7 @@ describe('review pass 2 fixes', () => {
     assert.equal(shouldOpenOnRowClick({ target: text, currentTarget: card }), true);
     assert.equal(shouldOpenOnRowClick({ target: button, currentTarget: card }), false);
     assert.equal(shouldOpenOnRowClick({ target: checkbox, currentTarget: card }), false);
-    const src = read('src/components/customer/CustomerInquiryList.tsx');
+    const src = read('src/components/customer/CustomerInquiryCards.tsx');
     const cardTag = src.slice(src.indexOf('<Card\n'), src.indexOf('>', src.indexOf('data-testid="inquiry-card"')));
     assert.match(cardTag, /shouldOpenOnRowClick\(event\)\) openInquiry\(row\.id\)/);
     assert.ok(!/interactive=\{false\}/.test(cardTag));
@@ -266,7 +281,7 @@ describe('review pass 2 fixes', () => {
   });
 
   it('R4: register version text comes from the shared version label', () => {
-    const list = read('src/components/customer/CustomerInquiryList.tsx');
+    const list = readCustomerRegister();
     assert.ok(!/\{row\.versionLabel\}/.test(list), 'no screen writes its own version text');
     assert.ok((list.match(/<VersionLabel version=\{row\.versionRow\}/g) || []).length >= 4);
     assert.match(read('src/components/inquiry-quotation/CommercialInquiryList.tsx'), /case 'versionNo':[\s\S]{0,120}inquiryVersionLabel\(inquiry\)\.text/);
@@ -275,7 +290,7 @@ describe('review pass 2 fixes', () => {
 
   it('S2: no screen in scope builds its own version text', () => {
     for (const file of [
-      'src/components/customer/CustomerInquiryList.tsx',
+      ...CUSTOMER_REGISTER_FILES,
       'src/components/inquiry-quotation/CommercialInquiryList.tsx',
       'src/components/inquiry-quotation/CommercialInquiryDetail.tsx',
     ]) {

@@ -11,7 +11,8 @@ import {
   type CustomerCommitmentDto,
 } from '../../services/customerPortalApiService';
 import { CustomerCommitmentPanel } from './CustomerCommitmentPanel';
-import { Card, Badge } from '../ui';
+import { Card, Badge, ErrorState, QuotationVersionLabel } from '../ui';
+import { CustomerActionBar } from './CustomerActionBar';
 import { Download, FileText } from 'lucide-react';
 
 interface CustomerQuotationViewProps {
@@ -20,6 +21,11 @@ interface CustomerQuotationViewProps {
   onUpdated?: () => void;
 }
 
+/**
+ * A section of the customer inquiry screen (its Quotation tab), not a page of its own: the page header
+ * is the inquiry screen's shared PageHeader. Item 10: the version reads from QuotationVersionLabel, the
+ * decision uses the shared ActionBar (Accept is its one primary action) and errors use ErrorState.
+ */
 export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
   inquiryId,
   quotation,
@@ -117,16 +123,16 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
           )}
         </div>
         {downloadError && (
-          <p role="alert" className="text-xs text-red-700">
-            {downloadError}
-          </p>
+          <ErrorState title="The commercial offer PDF could not be downloaded" message={downloadError} next="Try again in a moment." />
         )}
 
         <div className="grid sm:grid-cols-2 gap-3 text-sm">
           <div>
             <p className="text-xs text-slate-500">Quotation</p>
-            <p className="font-mono font-semibold">
-              {view.quotationNumber} V{view.versionNo}
+            {/* Item 10.3: the version reads from the shared label, not text built here. */}
+            <p className="font-mono font-semibold inline-flex flex-wrap items-center gap-2">
+              {view.quotationNumber}
+              <QuotationVersionLabel quotation={view} />
             </p>
           </div>
           <div>
@@ -211,37 +217,31 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
             className="w-full rounded-none border border-slate-200 px-3 py-2 text-sm"
             rows={2}
           />
-          {decisionError ? <p className="text-xs text-red-700">{decisionError}</p> : null}
-          <div className="flex flex-wrap gap-2">
-            {(['ACCEPT', 'REJECT', 'CLARIFICATION'] as const).map((decision) => (
-              <button
-                key={decision}
-                type="button"
-                disabled={decisionBusy || !jwtToken}
-                onClick={() => {
-                  if (!jwtToken) return;
-                  setDecisionBusy(true);
-                  setDecisionError(null);
-                  void recordCustomerQuotationDecision(jwtToken, inquiryId, {
-                    decision,
-                    reason: decision === 'ACCEPT' ? undefined : reason,
-                  })
-                    .then(() => onUpdated?.())
-                    .catch((err) => setDecisionError(err instanceof Error ? err.message : 'Decision failed'))
-                    .finally(() => setDecisionBusy(false));
-                }}
-                className={`rounded-none px-3 py-1.5 text-xs font-semibold ${
-                  decision === 'ACCEPT'
-                    ? 'bg-emerald-600 text-white'
-                    : decision === 'REJECT'
-                      ? 'border border-red-200 bg-red-50 text-red-800'
-                      : 'border border-amber-200 bg-amber-50 text-amber-900'
-                }`}
-              >
-                {decision === 'ACCEPT' ? 'Accept' : decision === 'REJECT' ? 'Reject' : 'Request Clarification'}
-              </button>
-            ))}
-          </div>
+          {/* Item 10.2: Accept is the one primary action; Reject and Request Clarification sit in "More actions". */}
+          <CustomerActionBar
+            title="Offer decision"
+            testId="customer-quotation-decision"
+            error={decisionError}
+            actions={(['ACCEPT', 'REJECT', 'CLARIFICATION'] as const).map((decision) => ({
+              id: `decision-${decision.toLowerCase()}`,
+              label: decision === 'ACCEPT' ? 'Accept' : decision === 'REJECT' ? 'Reject' : 'Request Clarification',
+              kind: decision === 'ACCEPT' ? ('primary' as const) : decision === 'REJECT' ? ('danger' as const) : ('secondary' as const),
+              inMenu: decision !== 'ACCEPT',
+              disabled: decisionBusy || !jwtToken,
+              onClick: () => {
+                if (!jwtToken) return;
+                setDecisionBusy(true);
+                setDecisionError(null);
+                void recordCustomerQuotationDecision(jwtToken, inquiryId, {
+                  decision,
+                  reason: decision === 'ACCEPT' ? undefined : reason,
+                })
+                  .then(() => onUpdated?.())
+                  .catch((err) => setDecisionError(err instanceof Error ? err.message : 'Decision failed'))
+                  .finally(() => setDecisionBusy(false));
+              },
+            }))}
+          />
         </Card>
       )}
 

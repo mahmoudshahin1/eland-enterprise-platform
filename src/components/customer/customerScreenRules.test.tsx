@@ -1,0 +1,322 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
+import type { CommercialInquiryDto } from '../../services/commercialInquiryApiService';
+import { CustomerHomeHero } from './CustomerHomeHero';
+import { CustomerInquiryDetailHero, CustomerInquiryPrimaryActions } from './CustomerInquiryDetailChrome';
+import { customerInquiryPrimaryAction } from './customerInquiryDetailPresentation';
+import {
+  V2CustomerDashboardView,
+  V2CustomerInquiryDetailView,
+  V2CustomerInquiryListView,
+} from '../v2/customer/V2CustomerInquiryViews';
+import { portalCanceledSubtitle } from '../../domain/inquiryPortalLifecycle';
+
+/**
+ * Item 10 (screen design rules) on the customer pages: the shared PageHeader, one primary action in the
+ * shared ActionBar, the shared loading / empty / error pieces, version text only from the shared label,
+ * and the large files split into smaller ones in the same folder.
+ */
+
+const read = (path: string) => readFileSync(path, 'utf8');
+const lineCount = (path: string) => read(path).split('\n').length;
+const render = (node: React.ReactElement) =>
+  renderToStaticMarkup(React.createElement(MemoryRouter, { initialEntries: ['/customer'] }, node));
+
+/** ActionBar's primary button and the ui Button's primary variant. */
+const countPrimaries = (html: string) =>
+  (html.match(/border-\[#0050a2\] bg-\[#0050a2\] text-white/g) || []).length + (html.match(/bg-brand-500 hover:bg-brand-400/g) || []).length;
+
+const C = 'src/components/customer';
+const V = 'src/components/v2/customer';
+
+const CUSTOMER_REGISTER_FILES = [
+  `${C}/CustomerInquiryList.tsx`,
+  `${C}/useCustomerInquiryList.ts`,
+  `${C}/CustomerInquiryListControls.tsx`,
+  `${C}/CustomerInquiryListParts.tsx`,
+  `${C}/CustomerInquiryCards.tsx`,
+  `${C}/CustomerInquiryTable.tsx`,
+  `${C}/CustomerQuotationListViews.tsx`,
+  `${C}/CustomerInquiryExpandPanel.tsx`,
+];
+const CHROME_FILES = [
+  `${C}/CustomerInquiryDetailChrome.tsx`,
+  `${C}/CustomerInquiryPrimaryActions.tsx`,
+  `${C}/CustomerInquiryRails.tsx`,
+  `${C}/CustomerInquiryFooterKpis.tsx`,
+];
+const V2_VIEW_FILES = [
+  `${V}/V2CustomerInquiryViews.tsx`,
+  `${V}/V2CustomerDashboardView.tsx`,
+  `${V}/V2CustomerInquiryListView.tsx`,
+  `${V}/V2CustomerInquiryDetailView.tsx`,
+];
+const IN_SCOPE_FILES = [
+  `${C}/CustomerDashboard.tsx`,
+  `${C}/CustomerHomeHero.tsx`,
+  `${C}/CustomerInquiryDetail.tsx`,
+  `${C}/CustomerQuotationView.tsx`,
+  `${C}/CustomerActionBar.tsx`,
+  ...CUSTOMER_REGISTER_FILES,
+  ...CHROME_FILES,
+  ...V2_VIEW_FILES,
+  `${V}/V2CustomerDashboardPage.tsx`,
+  `${V}/V2CustomerInquiryListPage.tsx`,
+  `${V}/V2CustomerInquiryDetailPage.tsx`,
+  `${V}/V2CustomerQuotationsPage.tsx`,
+];
+
+const inquiry = (overrides: Partial<CommercialInquiryDto> = {}): CommercialInquiryDto =>
+  ({
+    id: 'inq-1',
+    inquiryNumber: 'INQ-1001',
+    status: 'DRAFT',
+    versionNo: 2,
+    isCurrent: true,
+    inquiryDate: '2026-12-01',
+    customerName: 'Customer A',
+    projectName: 'Project A',
+    currency: 'USD',
+    lines: [],
+    quotations: [],
+    commercialMetadata: { inquiryProcessCode: 'STANDARD_WORKFLOW' },
+    ...overrides,
+  }) as unknown as CommercialInquiryDto;
+
+const primaryActionProps = {
+  canEdit: true,
+  canSave: false,
+  canCalculate: true,
+  canApprove: false,
+  canCancel: true,
+  canCopy: true,
+  savingHeader: false,
+  costingLoading: false,
+  hasLines: true,
+  onEdit: () => undefined,
+  onSave: () => undefined,
+  onCalculate: () => undefined,
+  onApprove: () => undefined,
+  onCancel: () => undefined,
+  onCopy: () => undefined,
+};
+
+describe('item 10.1: the customer pages use the shared PageHeader', () => {
+  it('Home, the register and the inquiry screen header are built on PageHeader', () => {
+    assert.match(read(`${C}/CustomerDashboard.tsx`), /<CustomerHomeHero/);
+    for (const file of [`${C}/CustomerHomeHero.tsx`, `${C}/CustomerInquiryList.tsx`, `${C}/CustomerInquiryDetailChrome.tsx`]) {
+      const src = read(file);
+      assert.match(src, /<PageHeader/, file);
+      assert.doesNotMatch(src, /CustomerPageHero/, `${file} has no page-local hero`);
+    }
+    const home = render(<CustomerHomeHero firstName="Pat" onNewInquiry={() => undefined} />);
+    assert.match(home, /class="eq-h1[^"]*">Welcome back, Pat!/);
+    assert.match(home, /data-tour="customer-home-welcome"/);
+
+    const hero = render(<CustomerInquiryDetailHero inquiry={inquiry()} />);
+    assert.match(hero, /aria-label="Inquiry Header Hero"/);
+    assert.match(hero, /class="eq-h1/);
+    assert.match(hero, /aria-label="Breadcrumb"/);
+    assert.match(hero, /data-testid="version-label">V2 · Current</);
+  });
+
+  it('the V2 customer views render PageHeader; the V2 pages and the detail wrapper are documented wrappers', () => {
+    const dashboard = render(
+      <V2CustomerDashboardView greetingName="Pat" loadState="ready" total={1} draftTotal={1} submittedTotal={0} quotedTotal={0} recent={[inquiry()]} />
+    );
+    const list = render(
+      <V2CustomerInquiryListView
+        loadState="ready"
+        rows={[inquiry()]}
+        total={1}
+        page={1}
+        pageSize={25}
+        search=""
+        status=""
+        creating={false}
+        projectName=""
+        customerReference=""
+        onSearchChange={() => undefined}
+        onStatusChange={() => undefined}
+        onApplyFilters={() => undefined}
+        onPageChange={() => undefined}
+        onProjectNameChange={() => undefined}
+        onCustomerReferenceChange={() => undefined}
+        onCreate={() => undefined}
+      />
+    );
+    const detail = render(<V2CustomerInquiryDetailView loadState="ready" inquiry={inquiry()} />);
+    for (const [name, html] of [
+      ['dashboard', dashboard],
+      ['list', list],
+      ['detail', detail],
+    ] as const) {
+      assert.match(html, /class="eq-h1/, name);
+    }
+    assert.match(read(`${V}/V2CustomerQuotationsPage.tsx`), /<PageHeader/);
+    for (const file of [
+      `${V}/V2CustomerDashboardPage.tsx`,
+      `${V}/V2CustomerInquiryListPage.tsx`,
+      `${V}/V2CustomerInquiryDetailPage.tsx`,
+      `${C}/CustomerInquiryDetail.tsx`,
+    ]) {
+      assert.match(read(file), /Wrapper \(item 10\)/, `${file} is documented as a wrapper`);
+    }
+    assert.match(read(`${C}/CustomerQuotationView.tsx`), /not a page of its own/);
+    assert.match(read('src/components/inquiry-quotation/CommercialInquiryDetail.tsx'), /<CustomerInquiryDetailHero/);
+  });
+});
+
+describe('item 10.2: one primary action per customer screen, in the shared ActionBar', () => {
+  it('Home, the V2 dashboard and the V2 list each show exactly one primary action', () => {
+    const home = render(<CustomerHomeHero firstName="Pat" onNewInquiry={() => undefined} />);
+    assert.equal(countPrimaries(home), 1);
+    assert.match(home, /data-testid="customer-home-actions"/);
+    const dashboard = render(
+      <V2CustomerDashboardView greetingName="Pat" loadState="ready" total={1} draftTotal={1} submittedTotal={0} quotedTotal={0} recent={[inquiry()]} />
+    );
+    assert.equal(countPrimaries(dashboard), 1);
+    assert.match(dashboard, /href="\/v2\/customer\/inquiries"[^>]*>My Inquiries</);
+    const list = render(
+      <V2CustomerInquiryListView
+        loadState="ready"
+        rows={[inquiry()]}
+        total={1}
+        page={1}
+        pageSize={25}
+        search=""
+        status=""
+        creating={false}
+        projectName=""
+        customerReference=""
+        onSearchChange={() => undefined}
+        onStatusChange={() => undefined}
+        onApplyFilters={() => undefined}
+        onPageChange={() => undefined}
+        onProjectNameChange={() => undefined}
+        onCustomerReferenceChange={() => undefined}
+        onCreate={() => undefined}
+      />
+    );
+    assert.equal(countPrimaries(list), 1);
+    assert.match(list, /New Inquiry/);
+  });
+
+  it('the inquiry screen shows one primary action whatever the state, the rest in More actions', () => {
+    const states = [
+      {},
+      { canCreateRevision: true },
+      { canSendToSales: true },
+      { canApprove: true },
+      { canCalculate: false, hasLines: false },
+    ];
+    for (const state of states) {
+      const html = render(<CustomerInquiryPrimaryActions {...primaryActionProps} {...state} />);
+      assert.equal(countPrimaries(html), 1, JSON.stringify(state));
+      assert.match(html, /aria-label="Inquiry actions"/);
+      assert.match(html, /data-action="more-actions"/);
+    }
+    assert.equal(customerInquiryPrimaryAction({ canCreateRevision: true, canSendToSales: true }), 'copy_to_new_version');
+    assert.equal(customerInquiryPrimaryAction({ canSendToSales: true }), 'send_to_sales');
+    assert.equal(customerInquiryPrimaryAction({ canSendToSales: true, costingLoading: true }), 'calculate');
+    assert.equal(customerInquiryPrimaryAction({ canApprove: true }), 'approve');
+    assert.equal(customerInquiryPrimaryAction({}), 'calculate');
+    // A disabled Calculate says why.
+    const noLines = render(<CustomerInquiryPrimaryActions {...primaryActionProps} hasLines={false} />);
+    assert.match(noLines, /title="Add a cable line first\."/);
+  });
+
+  it('the register and the quotation decision have one primary each (source checks for hook-driven screens)', () => {
+    const register = CUSTOMER_REGISTER_FILES.map(read).join('\n');
+    assert.equal((register.match(/kind: 'primary'/g) || []).length, 1, 'New Inquiry is the register primary');
+    // The Filters drawer is its own overlay; its Apply is the only other primary button.
+    const outsideDrawer = register.replace(/<Drawer[\s\S]*?<\/Drawer>/g, '');
+    assert.doesNotMatch(outsideDrawer, /variant="primary"/);
+    assert.match(read(`${C}/CustomerInquiryList.tsx`), /<CustomerActionBar/);
+    const quotation = read(`${C}/CustomerQuotationView.tsx`);
+    assert.match(quotation, /<CustomerActionBar/);
+    assert.equal((quotation.match(/'primary'/g) || []).length, 1, 'Accept is the decision primary');
+    assert.match(quotation, /inMenu: decision !== 'ACCEPT'/);
+  });
+});
+
+describe('item 10.5: shared loading, empty and error pieces', () => {
+  it('the customer pages use LoadingState / EmptyState / ErrorState instead of page-local boxes', () => {
+    const register = read(`${C}/CustomerInquiryList.tsx`);
+    for (const piece of ['<LoadingState', '<EmptyState', '<ErrorState']) assert.ok(register.includes(piece), piece);
+    assert.doesNotMatch(register, /Loader2|animate-spin|border-amber-200 bg-amber-50/);
+    for (const file of [`${V}/V2CustomerDashboardView.tsx`, `${V}/V2CustomerInquiryListView.tsx`, `${V}/V2CustomerInquiryDetailView.tsx`, `${V}/V2CustomerQuotationsPage.tsx`]) {
+      assert.match(read(file), /<LoadingState/, file);
+      assert.doesNotMatch(read(file), /aria-busy="true"|function LoadingState/, file);
+    }
+    assert.match(read(`${C}/CustomerQuotationView.tsx`), /<ErrorState/);
+    const loading = render(<V2CustomerInquiryDetailView loadState="loading" inquiry={null} />);
+    assert.match(loading, /role="status"[^>]*>.*Loading inquiry…/s);
+  });
+
+  it('the Technical Office S5 card and the S2 queue row use the shared loading piece', () => {
+    assert.match(read('src/components/technical-office/TechnicalManagerOverviewS5.tsx'), /<TechnicalOfficeLoading text="Loading Technical Manager View\.\.\."/);
+    assert.match(read('src/components/technical-office/TechnicalOfficeDispatchQueueS2.tsx'), /<LoadingState inline text="Loading queue\.\.\."/);
+    assert.match(read('src/components/technical-office/TechnicalOfficeLoading.tsx'), /<LoadingState text=\{text\}/);
+  });
+});
+
+describe('item 10.6: large customer files are split into smaller files in the same folder', () => {
+  it('the split files exist and the large files are now small', () => {
+    for (const file of [...CUSTOMER_REGISTER_FILES, ...CHROME_FILES, ...V2_VIEW_FILES, `${V}/v2CustomerLoadState.ts`]) {
+      assert.ok(existsSync(file), file);
+      assert.ok(lineCount(file) <= 400, `${file} has ${lineCount(file)} lines`);
+    }
+    assert.ok(lineCount(`${C}/CustomerInquiryList.tsx`) <= 300, 'CustomerInquiryList.tsx was 1266 lines');
+    assert.ok(lineCount(`${V}/V2CustomerInquiryViews.tsx`) <= 300, 'V2CustomerInquiryViews.tsx was 520 lines');
+    assert.ok(lineCount(`${C}/CustomerInquiryDetailChrome.tsx`) <= 300, 'CustomerInquiryDetailChrome.tsx was 481 lines');
+    // The old modules keep their exports for existing imports.
+    assert.match(read(`${V}/V2CustomerInquiryViews.tsx`), /export \{ V2CustomerInquiryListView \}/);
+    assert.match(read(`${C}/CustomerInquiryDetailChrome.tsx`), /export \{ CustomerInquiryFooterKpis \}/);
+  });
+
+  it('behaviour kept: rows open on click, one row per inquiry, earlier versions behind the expander, menu ignored by row clicks', () => {
+    const table = read(`${C}/CustomerInquiryTable.tsx`);
+    assert.match(table, /data-testid="customer-inquiry-row"[\s\S]{0,300}shouldOpenOnRowClick\(event\)/);
+    assert.match(table, /<InquiryVersionExpander/);
+    assert.match(table, /<InquiryVersionRows/);
+    assert.doesNotMatch(table, /<th[^>]*>\s*(Cable Type|Application)\s*<\/th>/);
+    assert.match(read(`${C}/CustomerQuotationListViews.tsx`), /data-testid="customer-quotation-row"[\s\S]{0,300}shouldOpenOnRowClick\(event\)/);
+    assert.match(read(`${C}/CustomerInquiryListParts.tsx`), /data-row-click="ignore"/);
+    assert.doesNotMatch(CUSTOMER_REGISTER_FILES.map(read).join('\n'), /includeVersions/);
+  });
+});
+
+describe('item 10.3: no in-scope screen builds its own version text', () => {
+  // `V${n}` in a template, or V{n} in JSX text; file names such as -REV${n}.pdf are not screen text.
+  const builtVersionText = /(?<![A-Za-z])V\$\{|(?<![A-Za-z$])V\{[A-Za-z(]/;
+
+  it('the customer pages and their split files carry no V{n} of their own', () => {
+    for (const file of IN_SCOPE_FILES) {
+      assert.doesNotMatch(read(file), builtVersionText, file);
+    }
+  });
+
+  it('the staff Offer column, the copy dialog and the superseded note use the shared helpers', () => {
+    const register = read('src/components/inquiry-quotation/CommercialInquiryList.tsx');
+    const offerColumn = register.slice(register.indexOf("case 'offer':"), register.indexOf("case 'currency':"));
+    assert.ok(offerColumn.length > 0);
+    assert.doesNotMatch(offerColumn, builtVersionText);
+    assert.match(offerColumn, /quotationRef\(/);
+
+    const detail = read('src/components/inquiry-quotation/CommercialInquiryDetail.tsx');
+    const dialog = detail.slice(detail.indexOf('<h2 className="text-base font-bold text-slate-900">Copy to new version</h2>'));
+    const sentence = dialog.slice(0, dialog.indexOf('<textarea'));
+    assert.match(sentence, /<VersionLabel version=\{inquiry\} \/> : null\} stays unchanged as history/);
+    assert.doesNotMatch(sentence, builtVersionText);
+
+    const lifecycle = read('src/domain/inquiryPortalLifecycle.ts');
+    const subtitle = lifecycle.slice(lifecycle.indexOf('export function portalCanceledSubtitle'), lifecycle.indexOf("if (meta.cancelReason === 'USER')"));
+    assert.doesNotMatch(subtitle, builtVersionText);
+    assert.equal(portalCanceledSubtitle({ cancelReason: 'SUPERSEDED', supersededByVersion: 3 }), 'Superseded by V3');
+  });
+});

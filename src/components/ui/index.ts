@@ -69,6 +69,9 @@ export type { EmptyStateProps } from './EmptyState';
 export { ErrorState } from './ErrorState';
 export type { ErrorStateProps, ErrorStateKind } from './ErrorState';
 
+export { LoadingState } from './LoadingState';
+export type { LoadingStateProps } from './LoadingState';
+
 // Re-export the official brand logo so the design system has one entry point.
 export { BrandLogo } from '../BrandLogo';
 export * from './NoticeDialog';

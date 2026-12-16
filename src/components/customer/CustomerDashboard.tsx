@@ -91,6 +91,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ onNavigate
 
   return (
     <div className="space-y-4 pb-6">
+      {/* Item 10.1 / 10.2: CustomerHomeHero is the shared PageHeader plus the ActionBar (New Inquiry). */}
       <CustomerHomeHero
         firstName={firstName}
         onNewInquiry={handleNewInquiry}

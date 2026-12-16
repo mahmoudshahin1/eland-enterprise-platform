@@ -1,6 +1,8 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Inbox, Loader2, AlertCircle } from 'lucide-react';
+import { EmptyState } from '../ui/EmptyState';
+import { ErrorState } from '../ui/ErrorState';
+import { LoadingState } from '../ui/LoadingState';
 import { customerInquiryDetailPath } from '../../app/shellRoutes';
 import { mapInquiryStatusLabel } from '../../services/customerInquiryJourneyService';
 import type { V2InquiryDto } from '../../services/v2InquiryConfigurationApiService';
@@ -52,34 +54,23 @@ export function CustomerHomeRecentInquiries({
         </button>
       </div>
 
-      {loading && (
-        <div className="flex flex-1 flex-col items-center justify-center py-10 px-4 text-center">
-          <Loader2 className="h-6 w-6 text-brand-500 animate-spin mb-2" />
-          <p className="text-sm font-medium text-slate-600">Loading inquiries…</p>
-        </div>
-      )}
+      {/* Item 10.5: the shared loading, error and empty pieces. */}
+      {loading && <LoadingState inline text="Loading inquiries…" className="flex-1 justify-center py-10" />}
 
       {error && !loading && (
-        <div className="flex flex-1 flex-col items-center justify-center py-10 px-4 text-center">
-          <AlertCircle className="h-6 w-6 text-amber-600 mb-2" />
-          <p className="text-sm font-semibold text-amber-800">{error}</p>
-        </div>
+        <ErrorState title="Your inquiries could not be loaded" message={error} next="Reload the page to try again." className="my-2" />
       )}
 
       {!loading && !error && recent.length === 0 && (
-        <div className="flex flex-1 flex-col items-center justify-center py-10 px-4 text-center">
-          <div className="h-10 w-10 rounded-none bg-slate-100 flex items-center justify-center mb-2 text-slate-400">
-            <Inbox className="h-5 w-5" />
-          </div>
-          <p className="text-sm font-medium text-slate-700">No inquiries yet.</p>
-          <button
-            type="button"
-            onClick={onCreate}
-            className="mt-3 text-xs font-semibold text-brand-600 hover:underline"
-          >
-            New Inquiry
-          </button>
-        </div>
+        <EmptyState
+          title="No inquiries yet."
+          className="flex-1 my-2"
+          hint={
+            <button type="button" onClick={onCreate} className="mt-2 text-xs font-semibold text-brand-600 hover:underline">
+              New Inquiry
+            </button>
+          }
+        />
       )}
 
       {!loading && !error && recent.length > 0 && (

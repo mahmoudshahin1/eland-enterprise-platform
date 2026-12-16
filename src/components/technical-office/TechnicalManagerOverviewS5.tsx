@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ErrorState } from '../ui/ErrorState';
+import { TechnicalOfficeLoading } from './TechnicalOfficeLoading';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, BarChart3, CheckCircle2, RefreshCw, ShieldAlert, Users } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -104,7 +105,7 @@ export const TechnicalManagerOverviewS5: React.FC = () => {
   };
 
   if (loading && !data) {
-    return <div className="eq-card eq-panel-pad text-[14px]">Loading Technical Manager View...</div>;
+    return <TechnicalOfficeLoading text="Loading Technical Manager View..." />;
   }
 
   return (

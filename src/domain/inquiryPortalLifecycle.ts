@@ -289,7 +289,8 @@ export function portalCanceledSubtitle(metadata: unknown): string | null {
   const meta = metadataRecord(metadata);
   if (meta.cancelReason === 'SUPERSEDED') {
     const version = Number(meta.supersededByVersion);
-    return Number.isFinite(version) && version > 0 ? `Superseded by V${version}` : 'Superseded';
+    // Item 10.3: the version number comes from the shared helper, not built here.
+    return Number.isFinite(version) && version > 0 ? `Superseded by ${portalVersionLabel(version)}` : 'Superseded';
   }
   if (meta.cancelReason === 'USER') return 'By User';
   return null;

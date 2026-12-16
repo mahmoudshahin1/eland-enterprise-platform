@@ -210,7 +210,16 @@ describe('Offer tolerance clause (owner decision: no tolerance prints 0%)', () =
 });
 
 describe('Phase 6: inquiry list columns and rows that open on click', () => {
-  const customerList = src('components/customer/CustomerInquiryList.tsx');
+  // The customer register was split into files in its folder (item 10.6); read all of them.
+  const customerList = [
+    'CustomerInquiryList.tsx',
+    'useCustomerInquiryList.ts',
+    'CustomerInquiryTable.tsx',
+    'CustomerInquiryCards.tsx',
+    'CustomerQuotationListViews.tsx',
+  ]
+    .map((file) => src(`components/customer/${file}`))
+    .join('\n');
 
   it('the customer inquiry table has no Cable Type or Application column', () => {
     assert.doesNotMatch(customerList, /<th[^>]*>\s*Cable Type\s*<\/th>/);
@@ -232,7 +241,7 @@ describe('Phase 6: inquiry list columns and rows that open on click', () => {
       'components/inquiry-quotation/CommercialInquiryList.tsx',
       'components/inquiry-quotation/InquiryVersionRows.tsx',
       'components/v2/customer/V2CustomerQuotationsPage.tsx',
-      'components/v2/customer/V2CustomerInquiryViews.tsx',
+      'components/v2/customer/V2CustomerInquiryListView.tsx',
     ]) {
       assert.match(src(rel), /if \(shouldOpenOnRowClick\(event\)\)/, rel);
     }
