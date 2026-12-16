@@ -208,7 +208,8 @@ describe('Increment 12 — Inquiry UI persistence', () => {
       { cableDescription: 'Cost line', requestedQuantity: 1, requestedLengthMeters: 100, materialNumber: 'X' },
       customer
     );
-    const cancelled = await cancelInquiry(created.id, customer);
+    // Customers give a reason when they cancel (owner decision, 16 Dec).
+    const cancelled = await cancelInquiry(created.id, customer, { reason: 'Project postponed by the end client.' });
     assert.equal(cancelled.status, 'CANCELLED');
     const projected = projectInquiryForActor(cancelled, customer);
     const line = projected.lines?.[0] as Record<string, unknown> | undefined;

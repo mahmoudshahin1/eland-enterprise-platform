@@ -1,4 +1,5 @@
 import { presentCustomerCostingFromLine } from '../domain/calculationCompleteness';
+import { readCancelRequest } from '../domain/inquiryCancelRequest';
 import type { RequestActor } from './auth';
 import { customerOfferNumberLabel } from '../domain/quotationDraftNumber';
 
@@ -72,6 +73,7 @@ const CUSTOMER_VISIBLE_COMMERCIAL_METADATA_KEYS = new Set([
   'sourceQuotationVersion',
   'cancelReason',
   'canceledAt',
+  'cancelNote',
   'supersededByVersion',
   'supersededByInquiryId',
   'supersededAt',
@@ -86,6 +88,17 @@ function projectCommercialMetadataForActor(metadata: unknown, actor: RequestActo
   const visible: Record<string, unknown> = {};
   for (const key of CUSTOMER_VISIBLE_COMMERCIAL_METADATA_KEYS) {
     if (key in source) visible[key] = source[key];
+  }
+  // The customer's own cancel request and Sales' answer, without who at Sales decided it.
+  const request = readCancelRequest(source);
+  if (request) {
+    visible.cancelRequest = {
+      requestedAt: request.requestedAt,
+      reason: request.reason,
+      status: request.status,
+      decidedAt: request.decidedAt,
+      replyReason: request.replyReason,
+    };
   }
   return visible;
 }

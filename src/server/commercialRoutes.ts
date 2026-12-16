@@ -1,4 +1,5 @@
 import { attachMissingLineTds } from './lineTdsAttachment';
+import { isCancelRequestPending } from '../domain/inquiryCancelRequest';
 import { inquiryStage } from '../domain/inquiryStage';
 import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
@@ -870,6 +871,7 @@ inquiriesRouter.post('/:id/revisions', async (req, res) => {
       message: `Revision V${inquiry.versionNo} created.`,
     });
   } catch (err: any) {
+    if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'VALIDATION_FAILED') return res.status(400).json({ error: err.message, code: err.code });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
@@ -918,10 +920,20 @@ inquiriesRouter.post('/:id/cancel', async (req, res) => {
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    const inquiry = await cancelInquiry(req.params.id, actor);
-    res.json({ inquiry: projectInquiryForActor(inquiry, actor), message: 'Inquiry cancelled successfully.' });
+    const body = (req.body || {}) as { reason?: unknown };
+    const inquiry = await cancelInquiry(req.params.id, actor, { reason: body.reason });
+    const requested = inquiry?.status !== 'CANCELLED' && isCancelRequestPending(inquiry?.commercialMetadata);
+    res.json({
+      inquiry: projectInquiryForActor(inquiry, actor),
+      cancelRequested: requested,
+      message: requested ? 'Cancel requested. Sales must confirm it because the sales order already exists.' : 'Inquiry cancelled successfully.',
+    });
   } catch (err: any) {
+    if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
+    if (err.code === 'VALIDATION_FAILED') return res.status(400).json({ error: err.message, code: err.code });
+    if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
+    if (err.code === 'UNAUTHORIZED' || err.code === 'FORBIDDEN') return res.status(403).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
   }
 });

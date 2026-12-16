@@ -78,6 +78,12 @@ import {
   stripClientInquiryProcessOverrides,
 } from '../domain/inquiryProcessResolver';
 import { appendServerAudit } from './serverAudit';
+import {
+  cancelReasonProblem,
+  isCancelRequestPending,
+  normalizeCancelReason,
+  salesOrderExistsForCancel,
+} from '../domain/inquiryCancelRequest';
 import { assertStandardSubmitAllowed, canSubmitInquiry, getInquiryProcessCode } from '../domain/inquiryProcessCommands';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import {
@@ -1265,33 +1271,65 @@ export async function updateInquiry(
   return updated;
 }
 
-export async function cancelInquiry(inquiryId: string, actor: RequestActor) {
-  const prisma = requirePrisma();
-  const inquiry = await prisma.commercialInquiry.findFirst({
-    where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
-  });
-  if (!inquiry) {
-    const err = new Error(`Inquiry ${inquiryId} not found.`);
-    (err as Error & { code: string }).code = 'NOT_FOUND';
-    throw err;
-  }
-  assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
-  if (inquiry.status === 'CANCELLED') {
-    return prisma.commercialInquiry.findFirst({
-      where: { id: inquiry.id },
-      include: { lines: { orderBy: { lineNumber: 'asc' } }, quotations: { where: { isCurrent: true } } },
-    });
-  }
+type CancelInquiryRow = NonNullable<Awaited<ReturnType<ReturnType<typeof requirePrisma>['commercialInquiry']['findFirst']>>>;
 
+function cancelCodedError(message: string, code: string): Error {
+  return Object.assign(new Error(message), { code });
+}
+
+/** A CONFIRMED (not cancelled) sales order is linked to the inquiry or to one of its quotations. */
+async function hasConfirmedSalesOrder(inquiryId: string, quotationIds: string[]): Promise<boolean> {
+  const prisma = requirePrisma();
+  const found = await prisma.epcSalesOrder.findFirst({
+    where: {
+      status: 'CONFIRMED',
+      OR: [{ inquiryId }, ...(quotationIds.length > 0 ? [{ quotationId: { in: quotationIds } }] : [])],
+    },
+    select: { id: true },
+  });
+  return Boolean(found);
+}
+
+/**
+ * Cancels the inquiry and its sales orders (the cancel logic used both by a direct cancel and by Sales confirming a
+ * customer's cancel request). `reason` is kept on commercialMetadata.cancelNote. When the inquiry had reached Sales and
+ * the customer asked for it, the Sales request closes as "Cancelled by the customer" with that reason and stays visible.
+ */
+export async function applyInquiryCancellation(
+  inquiry: CancelInquiryRow,
+  actor: RequestActor,
+  options: { reason: string | null; byCustomer: boolean; cancelRequest?: Record<string, unknown> | null }
+) {
+  const prisma = requirePrisma();
   const quotations = await prisma.commercialQuotation.findMany({
     where: { inquiryId: inquiry.id },
     select: { id: true },
   });
   const quotationIds = quotations.map((row) => row.id);
+  const closesSalesRequest = options.byCustomer && Boolean(inquiry.salesReceivedAt);
+  const now = new Date();
   const updated = await prisma.$transaction(async (tx) => {
+    const meta =
+      inquiry.commercialMetadata && typeof inquiry.commercialMetadata === 'object' && !Array.isArray(inquiry.commercialMetadata)
+        ? (inquiry.commercialMetadata as Record<string, unknown>)
+        : {};
+    const nextMeta: Record<string, unknown> = { ...meta };
+    if (options.reason) nextMeta.cancelNote = options.reason;
+    if (options.cancelRequest !== undefined) nextMeta.cancelRequest = options.cancelRequest;
     const next = await tx.commercialInquiry.update({
       where: { id: inquiry.id },
-      data: { status: 'CANCELLED', modifiedBy: actor.name || actor.email || inquiry.modifiedBy },
+      data: {
+        status: 'CANCELLED',
+        modifiedBy: actor.name || actor.email || inquiry.modifiedBy,
+        commercialMetadata: nextMeta as Prisma.InputJsonValue,
+        ...(closesSalesRequest
+          ? {
+              salesOutcome: 'CANCELLED_BY_CUSTOMER',
+              salesOutcomeReason: options.reason,
+              salesClosedAt: now,
+            }
+          : {}),
+      },
       include: { lines: { orderBy: { lineNumber: 'asc' } }, quotations: { where: { isCurrent: true } } },
     });
     await tx.epcSalesOrder.updateMany({
@@ -1314,9 +1352,19 @@ export async function cancelInquiry(inquiryId: string, actor: RequestActor) {
     entityId: inquiry.inquiryNumber,
     action: 'CANCEL',
     oldValue: { status: inquiry.status },
-    newValue: { status: 'CANCELLED' },
-    message: `Cancelled commercial inquiry ${inquiry.inquiryNumber}`,
+    newValue: { status: 'CANCELLED', reason: options.reason },
+    message: `Cancelled commercial inquiry ${inquiry.inquiryNumber}${options.reason ? `. Reason: ${options.reason}` : ''}`,
   });
+  await appendServerAudit({
+    actorId: actor.id,
+    actorName: actor.name || actor.email,
+    entity: 'CommercialInquiry',
+    entityId: inquiry.inquiryNumber,
+    action: 'CANCEL',
+    oldValue: { status: inquiry.status },
+    newValue: { status: 'CANCELLED', cancelNote: options.reason, salesRequestClosed: closesSalesRequest },
+    message: `Cancelled ${inquiry.inquiryNumber}${options.reason ? `. Reason: ${options.reason}` : ''}`,
+  }).catch((err) => console.warn('[cancel] audit failed', inquiry.inquiryNumber, err));
 
   try {
     const { markInquiryCanceledMetadata } = await import('./inquiryPortalLifecycleRepository');
@@ -1325,6 +1373,104 @@ export async function cancelInquiry(inquiryId: string, actor: RequestActor) {
     // The status write already succeeded. The display label still maps CANCELLED to Canceled.
   }
 
+  return updated;
+}
+
+/**
+ * Cancel an inquiry. Customers must give a reason (at least CANCEL_REASON_MIN_LENGTH characters).
+ * Before a sales order exists the inquiry is cancelled at once. Once one exists a customer can only ask: the request
+ * waits for Sales on commercialMetadata.cancelRequest (status PENDING) and the inquiry is not cancelled yet.
+ */
+export async function cancelInquiry(inquiryId: string, actor: RequestActor, input: { reason?: unknown } = {}) {
+  const prisma = requirePrisma();
+  const inquiry = await prisma.commercialInquiry.findFirst({
+    where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
+  });
+  if (!inquiry) {
+    const err = new Error(`Inquiry ${inquiryId} not found.`);
+    (err as Error & { code: string }).code = 'NOT_FOUND';
+    throw err;
+  }
+  assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
+  if (inquiry.status === 'CANCELLED') {
+    return prisma.commercialInquiry.findFirst({
+      where: { id: inquiry.id },
+      include: { lines: { orderBy: { lineNumber: 'asc' } }, quotations: { where: { isCurrent: true } } },
+    });
+  }
+
+  const byCustomer = actor.userType === 'customer';
+  const reason = normalizeCancelReason(input.reason) || null;
+  if (byCustomer) {
+    const problem = cancelReasonProblem(input.reason);
+    if (problem) throw cancelCodedError(problem, 'VALIDATION_FAILED');
+  }
+  if (isCancelRequestPending(inquiry.commercialMetadata)) {
+    throw cancelCodedError('A cancel request is already waiting for Sales.', 'INVALID_STATE');
+  }
+
+  const quotationIds = (
+    await prisma.commercialQuotation.findMany({ where: { inquiryId: inquiry.id }, select: { id: true } })
+  ).map((row) => row.id);
+  const orderExists = salesOrderExistsForCancel(inquiry.commercialMetadata, await hasConfirmedSalesOrder(inquiry.id, quotationIds));
+
+  if (byCustomer && orderExists) {
+    const requestedAt = new Date().toISOString();
+    const cancelRequest = {
+      requestedAt,
+      requestedBy: actor.name || actor.email || 'customer',
+      requestedById: actor.id ?? null,
+      reason: reason as string,
+      status: 'PENDING',
+      decidedAt: null,
+      decidedBy: null,
+      replyReason: null,
+    };
+    const updated = await prisma.$transaction(async (tx) => {
+      const locked = await tx.commercialInquiry.findUniqueOrThrow({ where: { id: inquiry.id } });
+      if (locked.status === 'CANCELLED') throw cancelCodedError('This inquiry is already cancelled.', 'INVALID_STATE');
+      if (isCancelRequestPending(locked.commercialMetadata)) {
+        throw cancelCodedError('A cancel request is already waiting for Sales.', 'INVALID_STATE');
+      }
+      const meta =
+        locked.commercialMetadata && typeof locked.commercialMetadata === 'object' && !Array.isArray(locked.commercialMetadata)
+          ? (locked.commercialMetadata as Record<string, unknown>)
+          : {};
+      return tx.commercialInquiry.update({
+        where: { id: inquiry.id },
+        data: { commercialMetadata: { ...meta, cancelRequest } as Prisma.InputJsonValue },
+        include: { lines: { orderBy: { lineNumber: 'asc' } }, quotations: { where: { isCurrent: true } } },
+      });
+    });
+    await appendServerAudit({
+      actorId: actor.id,
+      actorName: actor.name || actor.email,
+      entity: 'CommercialInquiry',
+      entityId: inquiry.inquiryNumber,
+      action: 'CANCEL_REQUESTED',
+      newValue: { cancelRequest },
+      message: `Customer asked to cancel ${inquiry.inquiryNumber} after its sales order was created. Reason: ${reason}`,
+    }).catch((err) => console.warn('[cancel-request] audit failed', inquiry.inquiryNumber, err));
+    await notifyWorkflowTransition('CUSTOMER_CANCEL_REQUESTED', {
+      inquiryId: inquiry.id,
+      inquiryNumber: inquiry.inquiryNumber,
+      customerName: inquiry.customerName,
+      customerMasterId: inquiry.customerMasterId,
+      reason,
+    }).catch((err) => console.warn('[cancel-request] Sales notification failed', inquiry.inquiryNumber, err));
+    return updated;
+  }
+
+  const updated = await applyInquiryCancellation(inquiry, actor, { reason, byCustomer });
+  if (byCustomer && inquiry.salesReceivedAt) {
+    await notifyWorkflowTransition('CUSTOMER_CANCELLED_INQUIRY', {
+      inquiryId: inquiry.id,
+      inquiryNumber: inquiry.inquiryNumber,
+      customerName: inquiry.customerName,
+      customerMasterId: inquiry.customerMasterId,
+      reason,
+    }).catch((err) => console.warn('[cancel] Sales notification failed', inquiry.inquiryNumber, err));
+  }
   return updated;
 }
 

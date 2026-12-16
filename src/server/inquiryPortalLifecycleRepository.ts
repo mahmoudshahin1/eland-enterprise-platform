@@ -512,6 +512,8 @@ export async function copyInquiryToNewVersion(
         cancelReason: null,
         canceledAt: null,
         canceledBy: null,
+        cancelNote: null,
+        cancelRequest: null,
         submittedToSales: null,
         submittedToSalesAt: null,
         revisionReason: trimmed || null,

@@ -33,6 +33,14 @@ export type WorkflowNotificationEvent =
   | 'SALES_RETURNED_TO_TO'
   | 'SALES_WON'
   | 'SALES_LOST'
+  /** The customer cancelled an inquiry that had reached Sales (no sales order yet): the request closes. */
+  | 'CUSTOMER_CANCELLED_INQUIRY'
+  /** The customer asked to cancel after the sales order was created: Sales confirms or declines. */
+  | 'CUSTOMER_CANCEL_REQUESTED'
+  /** Sales confirmed the customer's cancel request (inquiry and sales order cancelled). */
+  | 'SALES_CANCEL_REQUEST_CONFIRMED'
+  /** Sales declined the customer's cancel request, with a reply. */
+  | 'SALES_CANCEL_REQUEST_DECLINED'
   | 'TO_REASSIGNED_FROM_ENGINEER'
   | 'C2_BATCH_PROMOTED'
   | 'WORKFLOW_EMERGENCY_PUBLICATION'
@@ -515,6 +523,34 @@ export function planWorkflowNotification(
         salesTarget()
       );
     }
+    case 'CUSTOMER_CANCELLED_INQUIRY':
+      return build(
+        { kind: 'roles', roleCodes: SALES_ROLE_CODES },
+        `Inquiry cancelled by the customer: ${ref(ctx)}`,
+        `${customer} cancelled inquiry ${ref(ctx)}. The Sales request is closed.${reason ? ` Reason: ${reason}` : ''}`,
+        salesTarget()
+      );
+    case 'CUSTOMER_CANCEL_REQUESTED':
+      return build(
+        { kind: 'roles', roleCodes: SALES_ROLE_CODES },
+        `Cancel request from ${customer}: ${ref(ctx)}`,
+        `${customer} asks to cancel inquiry ${ref(ctx)}, which already has a sales order. Confirm or decline the request in the Sales workbench.${reason ? ` Reason: ${reason}` : ''}`,
+        salesTarget()
+      );
+    case 'SALES_CANCEL_REQUEST_CONFIRMED':
+      return build(
+        { kind: 'customer', customerMasterId: ctx.customerMasterId ?? null },
+        `Cancellation confirmed: ${ref(ctx)}`,
+        `Sales confirmed your request to cancel inquiry ${ref(ctx)}. The inquiry and its sales order are cancelled.`,
+        inquiryPath
+      );
+    case 'SALES_CANCEL_REQUEST_DECLINED':
+      return build(
+        { kind: 'customer', customerMasterId: ctx.customerMasterId ?? null },
+        `Cancel request declined: ${ref(ctx)}`,
+        `Sales declined your request to cancel inquiry ${ref(ctx)}.${reason ? ` Sales replied: ${reason}` : ''}`,
+        inquiryPath
+      );
     case 'WORKFLOW_EMERGENCY_PUBLICATION': {
       const version = ctx.workflowTemplateVersion ? ` v${ctx.workflowTemplateVersion}` : '';
       const template = `${ctx.workflowTemplateCode || 'workflow'}${version}`;

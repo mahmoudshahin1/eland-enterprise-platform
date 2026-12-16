@@ -8,6 +8,7 @@ import { salesActionsFor, type SalesActor } from '../domain/salesWorkbench';
 import type { SalesInquiryRow } from './salesWorkbenchRepository';
 import { bomRowsFor, costingSnapshotsFor, engineerAssignedAt, userNames } from './salesWorkbenchRepository';
 import { inquiryHeader, isVipInquiry, stateOf } from './salesWorkbenchView';
+import { readCancelNote, readCancelRequest } from '../domain/inquiryCancelRequest';
 
 const BOM_PREVIEW_ROWS = 12;
 
@@ -82,5 +83,27 @@ export async function buildSalesRequestDetail(row: SalesInquiryRow, sales: Sales
     tcrs: tcrs.map((t) => ({ id: t.id, requestNumber: t.requestNumber, state: t.customCableState })),
     timeline,
     actions: salesActionsFor(stateOf(row), row.salesAssigneeUserId, sales, tcrs.length > 0),
+    customerCancel: customerCancelOf(row, sales),
+  };
+}
+
+/**
+ * The customer's cancellation as Sales sees it: a request waiting for an answer (after the sales order), the
+ * answer given, or a direct cancel. `canDecide`: same rule as the server routes (holder or manager when held).
+ */
+function customerCancelOf(row: SalesInquiryRow, sales: SalesActor) {
+  const meta = row.commercialMetadata && typeof row.commercialMetadata === 'object' && !Array.isArray(row.commercialMetadata)
+    ? (row.commercialMetadata as Record<string, unknown>)
+    : {};
+  const request = readCancelRequest(meta);
+  const cancelled = row.status === 'CANCELLED' && meta.cancelReason !== 'SUPERSEDED';
+  const canDecide =
+    request?.status === 'PENDING' && !cancelled && (sales.isManager || !row.salesAssigneeUserId || row.salesAssigneeUserId === sales.userId);
+  return {
+    /** The inquiry itself was cancelled (not replaced by a new version). */
+    inquiryCancelled: cancelled,
+    note: readCancelNote(meta),
+    request,
+    canDecide,
   };
 }
