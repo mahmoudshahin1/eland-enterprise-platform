@@ -1,19 +1,25 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, Download, Trash2, Upload } from 'lucide-react';
-import type { TechnicalLine } from '../../services/quotationFlowApiService';
+import { ChevronDown, ChevronRight, Download, FileText, Trash2, Upload } from 'lucide-react';
+import type { TechnicalDrumInfo, TechnicalLine } from '../../services/quotationFlowApiService';
 import {
+  CUTTING_TONE_CLASS,
   DIFFERENCE_CLASS,
   DIFFERENCE_WORD,
-  cuttingSummary,
+  cuttingProgress,
   displayValue,
+  formatKg,
   formatMetres,
   lengthDifference,
-  rowLengthM,
+  lineDrumCount,
+  lineTolerancePercent,
+  physicalDrumRows,
   scheduleTotalM,
 } from './TechQuoteHelpers';
 
 export interface TechQuoteCableGridProps {
   lines: TechnicalLine[];
+  /** Drum type and empty weight by drum code, for the drum rows (from the technical view). */
+  drums?: Record<string, TechnicalDrumInfo>;
   canEdit: boolean;
   /** The line a request is running for; its buttons wait. */
   busyLineId: string | null;
@@ -24,6 +30,8 @@ export interface TechQuoteCableGridProps {
   onDownloadTds: (line: TechnicalLine) => void;
   onRemoveTds: (line: TechnicalLine) => void;
   onDelete: (line: TechnicalLine) => void;
+  /** Download the design file of a custom cable. */
+  onDownloadDesign?: (line: TechnicalLine) => void;
 }
 
 /** A text or number cell that saves on Enter or when it loses focus; Escape puts the old value back. */
@@ -79,43 +87,57 @@ const COLUMNS = [
   'Diameter (mm)',
   'Weight (kg/km)',
   'Required length',
-  'Cutting length',
+  'Tolerance',
+  'No. of drums',
+  'Cutting',
   'TDS',
   '',
 ];
 
-/** The drums under one cable: one row per drum line, with the line totals. */
-export const TechQuoteDrumRows: React.FC<{ line: TechnicalLine }> = ({ line }) => {
-  const rows = line.drumSchedule?.rows ?? [];
-  if (rows.length === 0) {
+/** The drums under one cable: one row per drum (a row of 3 drums gives drums 1, 2 and 3). */
+export const TechQuoteDrumRows: React.FC<{ line: TechnicalLine; drums?: Record<string, TechnicalDrumInfo> }> = ({ line, drums }) => {
+  const schedule = line.drumSchedule?.rows ?? [];
+  if (schedule.length === 0) {
     return <p className="px-3 py-2 text-[12px] text-slate-500">No cutting lengths yet for this cable.</p>;
   }
-  const total = scheduleTotalM(rows);
+  const { rows, total: drumTotal } = physicalDrumRows(line, drums);
+  const total = scheduleTotalM(schedule);
   const diff = lengthDifference(total, line.requestedLengthMeters);
+  const totalWeight = rows.every((r) => r.weightKg != null) ? rows.reduce((sum, r) => sum + (r.weightKg ?? 0), 0) : null;
   return (
     <table className="eq-table w-full text-[12px]" data-testid="techquote-drum-rows">
       <thead>
         <tr>
+          <th className="text-left">Drum No.</th>
           <th className="text-left">Drum code</th>
-          <th className="text-right">No. of drums</th>
-          <th className="text-right">Cutting length</th>
+          <th className="text-left">Type</th>
+          <th className="text-right">Length</th>
           <th className="text-right">Tolerance</th>
-          <th className="text-right">Line total</th>
+          <th className="text-right" title="Empty drum (Drum Master) + cable weight × length">Weight</th>
         </tr>
       </thead>
       <tbody>
-        {rows.map((r, i) => (
-          <tr key={`${r.drumCode}-${i}`}>
+        {rows.map((r) => (
+          <tr key={r.drumNo} data-testid="techquote-drum-row">
+            <td className="tabular-nums">{r.drumNo}</td>
             <td className="font-semibold text-[#002f60]">{r.drumCode}</td>
-            <td className="text-right tabular-nums">{r.noOfDrums}</td>
-            <td className="text-right tabular-nums">{formatMetres(Number(r.cuttingLengthM))}</td>
-            <td className="text-right tabular-nums">{displayValue(r.drumTolerancePercent)} %</td>
-            <td className="text-right tabular-nums">{formatMetres(rowLengthM(r))}</td>
+            <td>{displayValue(r.drumType)}</td>
+            <td className="text-right tabular-nums">{formatMetres(r.lengthM)}</td>
+            <td className="text-right tabular-nums">{r.tolerancePercent == null ? '—' : `${r.tolerancePercent} %`}</td>
+            <td className="text-right tabular-nums" title={r.weightPartial ? 'Drum or cable weight is missing in the master data' : undefined}>
+              {formatKg(r.weightKg)}
+              {r.weightPartial ? ' *' : ''}
+            </td>
           </tr>
         ))}
+        {drumTotal > rows.length && (
+          <tr>
+            <td colSpan={6} className="text-center text-slate-500">{drumTotal - rows.length} more drums not listed.</td>
+          </tr>
+        )}
         <tr className="bg-[#f2f6fb] font-semibold">
-          <td colSpan={4} className="text-right">
-            Total {line.drumSchedule?.source === 'AUTO' ? '(proposed by Recalculate)' : '(manual)'}
+          <td colSpan={3} className="text-right">
+            {drumTotal} drum{drumTotal === 1 ? '' : 's'} {line.drumSchedule?.source === 'AUTO' ? '(suggested)' : '(set by hand)'}
           </td>
           <td className="text-right tabular-nums">
             {formatMetres(total)}{' '}
@@ -125,6 +147,8 @@ export const TechQuoteDrumRows: React.FC<{ line: TechnicalLine }> = ({ line }) =
               </span>
             )}
           </td>
+          <td />
+          <td className="text-right tabular-nums">{formatKg(totalWeight)}</td>
         </tr>
       </tbody>
     </table>
@@ -137,6 +161,7 @@ export const TechQuoteDrumRows: React.FC<{ line: TechnicalLine }> = ({ line }) =
  */
 export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
   lines,
+  drums,
   canEdit,
   busyLineId,
   onSaveDescription2,
@@ -146,6 +171,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
   onDownloadTds,
   onRemoveTds,
   onDelete,
+  onDownloadDesign,
 }) => {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const toggle = (id: string) => setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -160,7 +186,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
 
   return (
     <div className="overflow-x-auto border border-[#ccdcec]">
-      <table className="eq-table w-full min-w-[1400px] text-[12px]" data-testid="techquote-cable-grid">
+      <table className="eq-table w-full min-w-[1640px] text-[12px]" data-testid="techquote-cable-grid">
         <thead>
           <tr>
             <th className="w-8" aria-label="Expand" />
@@ -174,7 +200,8 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
             const open = Boolean(expanded[line.id]);
             const busy = busyLineId === line.id;
             const rows = line.drumSchedule?.rows ?? [];
-            const diff = lengthDifference(scheduleTotalM(rows), line.requestedLengthMeters);
+            const progress = cuttingProgress(scheduleTotalM(rows), line.requestedLengthMeters);
+            const tolerance = lineTolerancePercent(line);
             return (
               <React.Fragment key={line.id}>
                 <tr className={open ? 'bg-[#f2f6fb]' : undefined} data-testid="techquote-cable-row">
@@ -191,9 +218,25 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                     </button>
                   </td>
                   <td className="whitespace-nowrap font-semibold text-[#002f60]">
-                    {displayValue(line.itemCode ?? line.materialNumber)}
+                    {line.isCustom ? (
+                      <span className="inline-flex border border-[#f05335] px-1.5 py-0.5 text-[11px] font-semibold text-[#f05335]" title="Not in the Cable Master">
+                        Custom
+                      </span>
+                    ) : (
+                      displayValue(line.itemCode ?? line.materialNumber)
+                    )}
                     {line.itemCode && line.materialNumber && line.itemCode !== line.materialNumber && (
                       <div className="text-[11px] font-normal text-slate-500">{line.materialNumber}</div>
+                    )}
+                    {line.designFile && onDownloadDesign && (
+                      <button
+                        type="button"
+                        className="mt-1 flex items-center gap-1 text-[11px] font-normal text-[#0050a2] underline"
+                        onClick={() => onDownloadDesign(line)}
+                        title={`Download the design file ${line.designFile.fileName}`}
+                      >
+                        <FileText className="h-3 w-3" /> Design file
+                      </button>
                     )}
                   </td>
                   <td className="min-w-[220px]">{displayValue(line.description)}</td>
@@ -229,13 +272,13 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       formatMetres(line.requestedLengthMeters)
                     )}
                   </td>
+                  <td className="whitespace-nowrap tabular-nums" data-testid="techquote-tolerance">{tolerance == null ? '—' : `${tolerance} %`}</td>
+                  <td className="tabular-nums" data-testid="techquote-drum-count">{rows.length ? lineDrumCount(line) : '—'}</td>
                   <td className="whitespace-nowrap">
-                    <div className="tabular-nums">{cuttingSummary(line.drumSchedule)}</div>
-                    {rows.length > 0 && diff.tone !== 'unknown' && (
-                      <div className={`text-[11px] font-semibold ${DIFFERENCE_CLASS[diff.tone]}`}>
-                        {diff.label} {DIFFERENCE_WORD[diff.tone]}
-                      </div>
-                    )}
+                    <div className={`text-[12px] font-semibold ${CUTTING_TONE_CLASS[progress.tone]}`} data-testid="techquote-cutting-status">
+                      {progress.label}
+                    </div>
+                    {rows.length > 0 && <div className="text-[11px] tabular-nums text-slate-500">{formatMetres(progress.cutM)} cut</div>}
                   </td>
                   <td className="min-w-[160px]">
                     {line.technicalOffer ? (
@@ -251,8 +294,8 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                   </td>
                   <td className="whitespace-nowrap">
                     <div className="flex flex-wrap items-center gap-1">
-                      <button type="button" className="eq-btn2" onClick={() => onOpenCutting(line)} disabled={busy}>
-                        {canEdit ? 'Cutting length' : 'View cutting length'}
+                      <button type="button" className="eq-btn2 font-semibold" onClick={() => onOpenCutting(line)} disabled={busy} data-testid="techquote-open-cutting">
+                        Cutting &amp; Drums
                       </button>
                       {line.technicalOffer && (
                         <button type="button" className="eq-btn2" title="Download the technical offer" aria-label={`Download TDS of line ${line.lineNumber}`} onClick={() => onDownloadTds(line)}>
@@ -303,7 +346,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                   <tr>
                     <td />
                     <td colSpan={COLUMNS.length} className="bg-white p-2">
-                      <TechQuoteDrumRows line={line} />
+                      <TechQuoteDrumRows line={line} drums={drums} />
                     </td>
                   </tr>
                 )}
