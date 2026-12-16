@@ -54,8 +54,10 @@ Kept by the implementer. The review record (inquiry-versioning-review.md) is wri
   its version label, because the requests belong to different inquiry rows. Merging them is left open.
 - The "All sent to the office" list shows the newest 300 requests and says so when it reaches that limit.
 - S2 (dispatch queue) keeps its own row layout; it shares only the Assign control and the status dot.
-- On S3 the Assign list can be empty for a user who cannot read the section-head dashboard (it supplies
-  the engineer list); such users are not given Assign by the server either.
+- On S3 the Assign list comes from the section-head dashboard, so it is empty for a user who may assign
+  (canDistributeWork) but cannot read that dashboard (isS1AuthorizedActor). The two rules mostly agree;
+  aligning them is left open.
 - The staff request view now carries sentByName and inquiryVersion. Customers read their requests through
-  the whitelisted customer view (src/domain/customerCableRequestView.ts), which does not include either field.
+  the whitelisted customer view (src/domain/customerCableRequestView.ts), and the customer approve/cancel
+  answers drop both fields (withoutStaffWorkFields in customCableRequestRoutes.ts).
 - Inquiry and request rows open with Enter or Space as well as a click.

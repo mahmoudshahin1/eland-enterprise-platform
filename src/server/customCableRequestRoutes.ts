@@ -337,12 +337,22 @@ customCableRouter.post('/:id/create-cable', async (req, res) => {
   }
 });
 
+/**
+ * Item 12: the work-item fields added for staff (who sent the request, the inquiry version) are left out of
+ * the answer a customer gets from the two customer actions below; the rest of that answer is unchanged.
+ */
+export function withoutStaffWorkFields<T extends object>(view: T, actor: { userType?: string }): T {
+  if (actor.userType !== 'customer') return view;
+  const { sentByName: _sentBy, inquiryVersion: _version, ...rest } = view as T & { sentByName?: unknown; inquiryVersion?: unknown };
+  return rest as T;
+}
+
 /** Customer-facing quotation approval — the only action customers may perform directly. */
 customCableRouter.post('/:id/customer_approve', async (req, res) => {
   const actor = await requireActor(req.headers.authorization, res, { internalOnly: false });
   if (!actor) return;
   try {
-    res.json({ request: await transitionCustomCableRequest(req.params.id, 'customer_approve', {}, actor) });
+    res.json({ request: withoutStaffWorkFields(await transitionCustomCableRequest(req.params.id, 'customer_approve', {}, actor), actor) });
   } catch (err) {
     sendError(res, err);
   }
@@ -354,7 +364,7 @@ customCableRouter.post('/:id/customer_cancel', async (req, res) => {
   if (!actor) return;
   if (actor.userType !== 'customer') return res.status(403).json({ error: 'Only the customer can cancel their own cable request.', code: 'FORBIDDEN' });
   try {
-    res.json({ request: await transitionCustomCableRequest(req.params.id, 'customer_cancel', {}, actor) });
+    res.json({ request: withoutStaffWorkFields(await transitionCustomCableRequest(req.params.id, 'customer_cancel', {}, actor), actor) });
   } catch (err) {
     sendError(res, err);
   }

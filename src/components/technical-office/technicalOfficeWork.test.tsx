@@ -131,6 +131,15 @@ describe('item 12/13: opening rows', () => {
   });
 });
 
+describe('item 12: staff-only work fields', () => {
+  it('customer action answers leave out the sender name and inquiry version', async () => {
+    const { withoutStaffWorkFields } = await import('../../server/customCableRequestRoutes');
+    const view = { id: 'r', state: 'SUBMITTED_TO_TO', sentByName: 'Sara Sales', inquiryVersion: v2 };
+    assert.deepEqual(withoutStaffWorkFields(view, { userType: 'customer' }), { id: 'r', state: 'SUBMITTED_TO_TO' });
+    assert.equal(withoutStaffWorkFields(view, { userType: 'internal' }).sentByName, 'Sara Sales');
+  });
+});
+
 describe('item 13: My work', () => {
   it('uses the same table, most urgent first, with the next step on the row', () => {
     const s6 = read('src/components/technical-office/TechnicalOfficeMyWorkS6.tsx');

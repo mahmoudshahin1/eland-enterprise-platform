@@ -805,3 +805,81 @@ Checks run:
   - S2 keeps its own flat row and does not use `TechnicalOfficeWorkTable`. Item 12 asked to reuse the queue's row and assign logic. The assign logic is shared now, but the row is a second design. Record this as an open decision.
   - The detail endpoint still drops the `events` it already loads (`customCableDetailRepository.ts:74`), so S3's run history shows only engineer history. Adding `events` to that response would be an extension, not a new endpoint.
 - **Open decisions recorded in Phase 4.** All are reasonable and conservative. The ones that need action are covered above: the S1 click on a multi-request row (accepted for the manager; for My work see P4-2), the 300 cap (N-P4-2) and customer messages on S3 (keep, but see P4-4). The decision to keep Submit available to managers on S3 preserves earlier behaviour and is fine.
+
+## Phase 4 review (pass 2)
+
+Reviewer: independent reviewer (opus).
+Commits reviewed: `065e4ff` ("Phase 4: fixes from review") and `be394e8` ("Phase 4: correct the note on customer-visible fields"), read as `git diff c3061e2..HEAD`, plus the whole of Phase 4 (`git diff 0fc827e..HEAD`), against the Done-when checks of items 12, 13 and 16 and the pass 1 fix list P4-1 to P4-4.
+
+Checks run:
+- `npx tsx --test src/components/technical-office/technicalOfficeWork.test.tsx src/components/technical-office/screenRules.test.tsx src/components/technical-office/designBomMatchingPanel.test.tsx src/components/ui/designLayer.test.tsx`: 48 pass, 0 fail.
+- `bash /tmp/tscheck.sh`: total 40, the same as the baseline.
+- No database test was needed. The fixes touch no query.
+
+### Pass 1 fixes
+
+| Fix | Status | Evidence |
+|---|---|---|
+| P4-1 the banner shows the last action's outcome | Fixed | `TechnicalOfficeDashboardS1.tsx:52-57` `clearMessages()` clears the page error and notice and the assign hook's error and notice. It runs before every `run()` action (`:60`: Chase, Escalate) and before every Assign (`:82`). `TechnicalOfficeDispatchQueueS2.tsx:68-73` does the same, called before a delegation (`:78`) and before an Assign (`:223`). `useAssignRequest` exposes the setters (`TechnicalOfficeAssignControl.tsx:39`). The two sequences from pass 1 now end on the right banner. |
+| P4-2 a request in a multi-request inquiry opens in one click on My work | Fixed | `TechnicalOfficeMyWorkS6.tsx:96` passes `defaultExpanded`. `TechnicalOfficeWorkTable.tsx:75` reads `expanded[key] ?? defaultExpanded`, and `:78` toggles from that same value, so inquiries that appear after a Refresh open too, and a first click on an open group closes it. Nested rows open S3 on click (`:182-184`) and carry `renderActions` (`:198`). Test `technicalOfficeWork.test.tsx:110-116` checks the nested rows with `defaultExpanded`. The earlier render test (`:64-82`) already shows a per-request action on each nested row. |
+| P4-3 the test covers the order S6 uses | Fixed | `sortMyWork` is deleted, and nothing references it. `technicalOfficeWork.test.tsx:141-146` tests `groupWorkByInquiry(..., 'urgent')`: an older inquiry with a late request comes before a newer on-track one, the late request leads inside its inquiry, and the `newest` order is checked against it. |
+| P4-4 customer messages only for users allowed to answer | Fixed | `TechnicalOfficeRequestDetailS3.tsx:221` gates `RequestMessageTabs` on `canAnswerCustomerOnRequest(roleCodes)` (`technicalOfficeWorkPresentation.ts:212-215`). The helper normalises roles the same way as `CustomCableQueue.tsx:79-81` and allows `TECHNICAL_OFFICE_MANAGER` or `SYSTEM_ADMINISTRATOR`, the drawer's `canApprove` rule (`:120`). Everyone else gets plain internal comments (`:225-226`). Tested at `technicalOfficeWork.test.tsx:167-172`. |
+
+The fixes also address pass 1 notes:
+- N-P4-2: the limit note shows when the list reaches 300 (`TechnicalOfficeDashboardS1.tsx:169-173`).
+- N-P4-3: rows take focus and open with Enter or Space (`TechnicalOfficeWorkTable.tsx:86-92,125-126,180-181`). Key presses on inner controls are ignored, because `keyOpen` acts only when `event.target === event.currentTarget`.
+- N-P4-4: `inquiryRowClickAction` is a pure helper, with a test (`technicalOfficeWorkPresentation.ts:221`).
+- N-P4-5: the workbench says what is left while editing or before the BOM exists (`TeDesignWorkbench.tsx:38-42,148`).
+- N-P4-8: the mid-file import is moved to the top (`customCableRequestRepository.ts:52`).
+- N-P4-1, N-P4-2 and S2's own row layout are recorded as open decisions (`inquiry-versioning-followups.md:53-56`).
+
+### Verdicts
+
+| Item | Verdict |
+|---|---|
+| 12 Technical Office manager: every inquiry sent to the office | APPROVED |
+| 13 Technical Office engineer: opens on My work | APPROVED |
+| 16 Technical Office request pages | APPROVED |
+
+**Item 12.** All the Done-when checks pass:
+- The manager lands on S1, which lists every request sent to the office by default (newest 300, and the screen now says so).
+- Each row shows the sender, sent time, status, SLA and assignee.
+- Three requests of one inquiry make one row with three nested rows (`technicalOfficeWork.test.tsx:52-82`).
+- A click opens the details of a single-request row or a nested row. A click on a multi-request row opens its nested rows. That is a recorded open decision, and a reasonable one: there is no Technical Office page for a whole inquiry.
+- Assign works from the row through the shared control, and its banner now reports the last outcome.
+
+**Item 13.** All the Done-when checks pass:
+- The engineer lands on My work.
+- Each row shows status and SLA.
+- The order is most urgent first, and it is now tested on the function S6 uses.
+- Every request opens in one click, because My work opens every inquiry, the ones that arrive on Refresh included, and each nested row opens S3 and carries its next-step button.
+
+**Item 16.** No change since pass 1, apart from:
+- the customer-messages gate (P4-4, now the drawer's rule);
+- the workbench idle text.
+
+`TeDesignWorkbench.tsx` is 217 lines, and `DesignBomMatchingPanel.tsx` is 8. The fixes remove no action.
+
+**New bugs from the fixes.** None found. The expansion state, the toggle, the keyboard handler and the cleared banners behave as intended. Three side effects were checked:
+- Inner buttons and menus still keep their own clicks (`rowClick.ts` `shouldOpenOnRowClick`).
+- Space on a focused row does not scroll the page (`preventDefault`).
+- The S2 assign handler only gained the clear call.
+
+### Remaining notes (all non-blocking)
+
+- **N-P4-9. The corrected customer-fields note is not quite right.** `inquiry-versioning-followups.md:59-60` (from `be394e8`) says customers read their requests only through the whitelisted customer view. But `POST /:id/customer_cancel` (customer-only, `customCableRequestRoutes.ts:352-358`) and `POST /:id/customer_approve` (`:341-346`) answer with the staff `toView` (`customCableRequestRepository.ts:174-201`). That view now includes `sentByName` and `inquiryVersion`. The exposure is small: the sales person's name, and the version number, current flag, status and portal lifecycle (`inquiryVersionRef.ts`). The same response already carried `holderName`. Either reword the note or project those two responses through the customer view. This is the same point as pass 1's N-P4-7.
+- **N-P4-10. The Assign note claims slightly more than the code shows.** `inquiry-versioning-followups.md:57-58` says users who cannot read the section-head dashboard "are not given Assign by the server either". The server's assign rule is `canDistributeWork` (`customCableWorkflow.ts:172,395`, `customCableRequestRepository.ts:715`). S1 access is `isS1AuthorizedActor`: an administrator, a Technical Office manager or a Technical Office org supervisor or manager (`orgHierarchyConcurrency.ts:150-166`). The two sets mostly agree, but they are not the same check. A non-engineer Technical Office user outside an org team can still pass `canDistributeWork` and get an empty list. Nothing regressed (pass 1 N-P4-6). Only the note's wording is too strong.
+- **N-P4-11. Refresh and the scope switch keep an old success notice.** `load()` clears only the page error (`TechnicalOfficeDashboardS1.tsx:35`). After an action, a manual Refresh or a change between "All sent" and "With the office now" leaves the last notice in place. This is acceptable, because it is still the last action's outcome. Clearing the notice when the scope changes would be tidier.
+- **N-P4-12. The 300 limit is defined twice.** The client constant `SECTION_HEAD_ALL_SCOPE_LIMIT` (`technicalOfficeWorkPresentation.ts:218`) duplicates the server's `take: 300` (`technicalOfficeMetricsRepository.ts:123`). If one changes, the note is wrong. A shared constant, or a `truncated` flag in the response, would keep them in step. The open list (`:92`, oldest-updated first) has the same 300 cap and no note. That is unlikely to matter in practice.
+- **N-P4-13. The focusable rows have no role or accessible name.** The `<tr tabIndex={0}>` rows open on Enter or Space, but a screen reader announces them only as table rows. An `aria-label` such as "Open TCR-12" on the request rows would say what Enter does.
+- **N-P4-14. Test gaps.**
+  - The urgent-order test covers late against on-track, but not "due soon" (`AT_RISK`) between them.
+  - The P4-1 test matches source text only. No test drives the two sequences from pass 1.
+  - The S2 `onAssign` block's indentation is off (`TechnicalOfficeDispatchQueueS2.tsx:222-225`). It is cosmetic.
+- **Open decisions.** All the Phase 4 open decisions (`inquiry-versioning-followups.md:32-61`) are reasonable and conservative. The new entries are customer messages limited to managers and administrators, the limit note, S2 keeping its own row, two versions as two rows, and keyboard opening. Two of them need their wording corrected, as N-P4-9 and N-P4-10 say. Neither changes behaviour.
+
+### FIX REQUIRED
+
+None.
+
+Phase 4 (items 12, 13 and 16) is approved.
