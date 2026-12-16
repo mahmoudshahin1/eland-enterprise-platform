@@ -131,7 +131,6 @@ export const TechQuoteChat: React.FC<{ token: string; inquiryId: string; onCount
       setAvailable(chat.available);
       setReason(chat.reason);
       setError(null);
-      onCountRef.current?.(chat.messages.length);
     } catch (e) {
       setError(flowErrorMessage(e, 'The chat could not be loaded.'));
     }
@@ -141,6 +140,12 @@ export const TechQuoteChat: React.FC<{ token: string; inquiryId: string; onCount
     void load();
   }, [load]);
 
+  // Tell the page the message count after render, never from inside a state update (React warns when a
+  // parent's state is set while this component renders).
+  useEffect(() => {
+    if (messages) onCountRef.current?.(messages.length);
+  }, [messages]);
+
   const send = async () => {
     const content = text.trim();
     if (!content) return;
@@ -149,11 +154,7 @@ export const TechQuoteChat: React.FC<{ token: string; inquiryId: string; onCount
     try {
       const sent = await quotationFlowApi.postChat(token, inquiryId, content);
       setText('');
-      setMessages((prev) => {
-        const next = [...(prev ?? []), sent];
-        onCountRef.current?.(next.length);
-        return next;
-      });
+      setMessages((prev) => [...(prev ?? []), sent]);
     } catch (e) {
       setError(flowErrorMessage(e, 'The message was not sent.'));
     } finally {
