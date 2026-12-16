@@ -593,4 +593,27 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
     const v2 = await copy(row.id, people.sales2);
     assert.equal(v2.versionNo, 2);
   });
+  // ------------------------------------------------------------------------------------------
+  // Discard
+
+  it('a new version already sent to the Technical Office cannot be discarded', async () => {
+    const prisma = getPrisma()!;
+    const row = await at('returned to Sales');
+    const v2 = await copy(row.id);
+    await send(v2.id);
+    await assert.rejects(discardPortalRevision(v2.id, people.sales), /Technical Office/);
+    const still = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: v2.id } });
+    assert.equal(still.isCurrent, true);
+  });
+
+  it('an unsent new version on the path cannot be discarded either (the earlier version already left the path)', async () => {
+    const prisma = getPrisma()!;
+    const row = await at('taken');
+    const v2 = await copy(row.id);
+    await assert.rejects(discardPortalRevision(v2.id, people.sales), (err: Error & { code?: string }) => err.code === 'INVALID_STATE' && /Technical Office path/.test(err.message));
+    const v1 = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: row.id } });
+    assert.equal(v1.isCurrent, false);
+    const view = await getTechnicalOfficeQuotation(row.id, people.eng1);
+    assert.equal(view.canEdit, false, 'the earlier engineer cannot change the replaced version');
+  });
 });

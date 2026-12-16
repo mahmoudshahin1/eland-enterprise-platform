@@ -22,7 +22,7 @@ import {
   withPortalLifecycle,
 } from '../domain/inquiryPortalLifecycle';
 import { INQUIRY_LOCKED_LINE, decideCopyToNewVersion, type CopyToNewVersionMode } from '../domain/inquiryVersioning';
-import { FLOW_LOCK_META_KEY, isSentOnTechnicalOfficePath } from '../domain/quotationFlow';
+import { FLOW_LOCK_META_KEY, isSentOnTechnicalOfficePath, readFlowLockMeta } from '../domain/quotationFlow';
 import {
   buildInquiryVersionSnapshot,
   diffInquiryVersions,
@@ -672,6 +672,15 @@ export async function discardPortalRevision(inquiryId: string, actor: RequestAct
   }
   if (metadataOf(current.commercialMetadata).submittedToSales === true) {
     throwCode('This version was approved and sent to Sales, so it can no longer be discarded. Cancel it instead.', 'INVALID_STATE');
+  }
+  // Technical Office path: the version this one replaced already left the path when it was copied, so
+  // bringing it back would leave a current version that no box shows and its last engineer could still
+  // change. A version on the path is sent (or kept) instead of discarded.
+  if (readFlowLockMeta(current.commercialMetadata, current.id)) {
+    throwCode(
+      'This version is on the Technical Office path, so it cannot be discarded: the earlier version already left the path. Send this version to the Technical Office instead.',
+      'INVALID_STATE'
+    );
   }
   const prisma = requirePrisma();
   const discardedAt = new Date().toISOString();
