@@ -91,6 +91,9 @@ export interface EpcSalesOrderLineDto {
   bomVersion?: string | null;
   costingRunId?: string | null;
   costingCalculationId?: string | null;
+  /** Readable costing run / calculation numbers resolved by the server (internal users only). */
+  costingRunNumber?: string | null;
+  costingCalculationNumber?: string | null;
 }
 
 export interface EpcSalesOrderDto {
@@ -107,6 +110,8 @@ export interface EpcSalesOrderDto {
   commitmentId?: string | null;
   quotationId?: string | null;
   inquiryId?: string | null;
+  /** Readable inquiry reference from the server read model (display number + version), for traceability. */
+  inquiry?: { id: string; inquiryNumber: string; versionNo: number } | null;
   /** Set once Sales approved the Sales Order document (final PDF sent to the customer). */
   documentApprovedAt?: string | null;
   agreementReleaseId?: string | null;

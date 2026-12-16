@@ -348,7 +348,9 @@ function SalesOrderDetailView({
   }
   if (!order) return null;
 
-  const steps = buildSalesOrderTraceability(order);
+  const steps = buildSalesOrderTraceability(order, {
+    inquiryHref: (inquiryId) => `/internal/quotations?inquiry=${encodeURIComponent(inquiryId)}`,
+  });
   const agreementId = order.agreementRelease?.agreement?.id;
 
   return (

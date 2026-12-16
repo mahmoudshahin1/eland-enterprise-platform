@@ -163,29 +163,58 @@ export interface TraceabilityStep {
   label: string;
   value: string;
   muted?: boolean;
+  /** Optional link that opens the referenced document (e.g. the inquiry). */
+  href?: string;
 }
 
-export function buildSalesOrderTraceability(so: {
-  orderOrigin?: string | null;
-  inquiryId?: string | null;
-  quotationId?: string | null;
-  quotation?: { quotationNumber?: string | null; versionNo?: number | null } | null;
-  commitment?: { commitmentNumber?: string | null } | null;
-  commitmentId?: string | null;
-  agreementRelease?: {
-    releaseNumber?: string | null;
-    agreement?: { agreementNumber?: string | null } | null;
-  } | null;
-  lines?: Array<{
-    configurationId?: string | null;
-    engineeringRevision?: string | null;
-    bomVersion?: string | null;
-    costingRunId?: string | null;
-    costingCalculationId?: string | null;
-  }>;
-}): TraceabilityStep[] {
+/** Readable inquiry reference: the display number the app uses plus the version label (e.g. "INQ26-00010 V2"). */
+export function salesOrderInquiryLabel(inquiry?: { inquiryNumber?: string | null; versionNo?: number | null } | null): string | null {
+  const number = String(inquiry?.inquiryNumber || '').trim();
+  if (!number) return null;
+  const version = inquiry?.versionNo && inquiry.versionNo > 0 ? inquiry.versionNo : 1;
+  return `${number} V${version}`;
+}
+
+export function buildSalesOrderTraceability(
+  so: {
+    orderOrigin?: string | null;
+    inquiryId?: string | null;
+    /** Readable inquiry reference loaded by the server read model (never the raw id). */
+    inquiry?: { id?: string | null; inquiryNumber?: string | null; versionNo?: number | null } | null;
+    quotationId?: string | null;
+    quotation?: { quotationNumber?: string | null; versionNo?: number | null; inquiryId?: string | null } | null;
+    commitment?: { commitmentNumber?: string | null } | null;
+    commitmentId?: string | null;
+    agreementRelease?: {
+      releaseNumber?: string | null;
+      agreement?: { agreementNumber?: string | null } | null;
+    } | null;
+    lines?: Array<{
+      configurationId?: string | null;
+      engineeringRevision?: string | null;
+      bomVersion?: string | null;
+      costingRunId?: string | null;
+      costingCalculationId?: string | null;
+      /** Readable costing references resolved by the server (internal only). */
+      costingRunNumber?: string | null;
+      costingCalculationNumber?: string | null;
+    }>;
+  },
+  options: { inquiryHref?: (inquiryId: string) => string } = {}
+): TraceabilityStep[] {
   const steps: TraceabilityStep[] = [];
-  if (so.inquiryId) steps.push({ key: 'inquiry', label: 'Inquiry', value: so.inquiryId });
+  const inquiryId = so.inquiry?.id || so.inquiryId || so.quotation?.inquiryId || null;
+  if (inquiryId) {
+    const label = salesOrderInquiryLabel(so.inquiry);
+    steps.push({
+      key: 'inquiry',
+      label: 'Inquiry',
+      // Never show the internal database id: the readable number, or a plain "linked" note.
+      value: label || 'Linked inquiry',
+      muted: !label,
+      href: options.inquiryHref ? options.inquiryHref(inquiryId) : undefined,
+    });
+  }
   const qn = so.quotation?.quotationNumber;
   if (qn) {
     steps.push({
@@ -194,11 +223,13 @@ export function buildSalesOrderTraceability(so: {
       value: so.quotation?.versionNo != null ? `${qn} V${so.quotation.versionNo}` : qn,
     });
   } else if (so.quotationId) {
-    steps.push({ key: 'quotation', label: 'Quotation', value: so.quotationId });
+    steps.push({ key: 'quotation', label: 'Quotation', value: 'Linked quotation', muted: true });
   }
-  const cn = so.commitment?.commitmentNumber || so.commitmentId;
-  if (cn) steps.push({ key: 'commitment', label: 'Commitment', value: cn });
-  else if ((so.orderOrigin || '').toUpperCase() === 'DIRECT_MTS') {
+  if (so.commitment?.commitmentNumber) {
+    steps.push({ key: 'commitment', label: 'Commitment', value: so.commitment.commitmentNumber });
+  } else if (so.commitmentId) {
+    steps.push({ key: 'commitment', label: 'Commitment', value: 'Linked commitment', muted: true });
+  } else if ((so.orderOrigin || '').toUpperCase() === 'DIRECT_MTS') {
     steps.push({ key: 'commitment', label: 'Commitment', value: 'None (Direct MTS)', muted: true });
   }
   const an = so.agreementRelease?.agreement?.agreementNumber;
@@ -225,7 +256,10 @@ export function buildSalesOrderTraceability(so: {
     steps.push({
       key: 'costing',
       label: 'Costing snapshot',
-      value: [line.costingRunId, line.costingCalculationId].filter(Boolean).join(' · '),
+      // Prefer the costing run / calculation numbers; the raw ids are only a fallback for old rows.
+      value: [line.costingRunNumber || line.costingRunId, line.costingCalculationNumber || line.costingCalculationId]
+        .filter(Boolean)
+        .join(' · '),
       muted: true,
     });
   }
@@ -252,10 +286,13 @@ export function buildAgreementTraceability(agreement: {
       value: agreement.quotation?.versionNo != null ? `${qn} V${agreement.quotation.versionNo}` : qn,
     });
   } else if (agreement.quotationId) {
-    steps.push({ key: 'quotation', label: 'Quotation', value: agreement.quotationId });
+    steps.push({ key: 'quotation', label: 'Quotation', value: 'Linked quotation', muted: true });
   }
-  const cn = agreement.commitment?.commitmentNumber || agreement.commitmentId;
-  if (cn) steps.push({ key: 'commitment', label: 'Commitment', value: cn });
+  if (agreement.commitment?.commitmentNumber) {
+    steps.push({ key: 'commitment', label: 'Commitment', value: agreement.commitment.commitmentNumber });
+  } else if (agreement.commitmentId) {
+    steps.push({ key: 'commitment', label: 'Commitment', value: 'Linked commitment', muted: true });
+  }
   if (agreement.agreementNumber) {
     steps.push({ key: 'agreement', label: 'Agreement', value: agreement.agreementNumber });
   }

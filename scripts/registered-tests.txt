@@ -202,6 +202,7 @@ src/server/increment12b2_1.securityHardening.test.ts
 src/server/phase1.quoteToCash.test.ts
 src/server/standaloneCommercialFulfillment.test.ts
 src/services/commercialFulfillmentWorkflow.test.ts
+src/server/salesOrderTraceRefs.test.ts
 src/services/commercialFulfillmentApiService.test.ts
 src/components/ui/v2FoundationPrimitives.test.tsx
 src/components/v2/customer/v2CustomerInquiry.test.tsx

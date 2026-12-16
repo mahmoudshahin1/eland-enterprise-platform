@@ -15,6 +15,7 @@ import { commercialMetadataRecord } from '../domain/inquiryProcessResolver';
 import { vipSalesReleaseAcceptsCalculatedPrice } from '../domain/vipCommercialRelease';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import { resolveInquiryCommercialTotals } from '../domain/inquiryGrandTotal';
+import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import { appendServerAudit } from './serverAudit';
 import { allocateSalesOrderNumber } from './salesOrderNumbering';
 import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
@@ -680,7 +681,68 @@ export async function getSalesOrderById(idOrNumber: string, actor: RequestActor)
   });
   if (!so) throw issue('NOT_FOUND', `Sales order ${idOrNumber} not found.`);
   assertCanAccessInquiryOwnership(actor, so.customerId, so.customerMasterId);
-  return so;
+  return attachSalesOrderTraceRefs(prisma, so);
+}
+
+type TraceRefPrisma = {
+  commercialInquiry: {
+    findUnique(args: unknown): Promise<{ id: string; inquiryNumber: string; versionNo: number | null; commercialMetadata: unknown } | null>;
+  };
+  costingRun: { findMany(args: unknown): Promise<Array<{ id: string; costingRunNumber: string }>> };
+  costingCalculation: { findMany(args: unknown): Promise<Array<{ id: string; calculationNumber: string }>> };
+};
+
+/**
+ * Traceability read model: the sales order stores only ids for its inquiry and costing snapshot,
+ * so resolve the readable references here (the inquiry's display number and version, the costing
+ * run / calculation numbers). A lookup failure keeps the order readable without them.
+ */
+export async function attachSalesOrderTraceRefs<
+  T extends {
+    inquiryId?: string | null;
+    quotation?: { inquiryId?: string | null } | null;
+    lines?: Array<{ costingRunId?: string | null; costingCalculationId?: string | null }>;
+  },
+>(
+  prisma: unknown,
+  so: T
+): Promise<
+  T & {
+    inquiry: { id: string; inquiryNumber: string; versionNo: number } | null;
+    lines: Array<NonNullable<T['lines']>[number] & { costingRunNumber: string | null; costingCalculationNumber: string | null }>;
+  }
+> {
+  const db = prisma as TraceRefPrisma;
+  const lines = so.lines || [];
+  const inquiryId = so.inquiryId || so.quotation?.inquiryId || null;
+  const runIds = [...new Set(lines.map((l) => l.costingRunId).filter((v): v is string => Boolean(v)))];
+  const calcIds = [...new Set(lines.map((l) => l.costingCalculationId).filter((v): v is string => Boolean(v)))];
+  const [inquiryRow, runs, calcs] = await Promise.all([
+    inquiryId
+      ? db.commercialInquiry
+          .findUnique({ where: { id: inquiryId }, select: { id: true, inquiryNumber: true, versionNo: true, commercialMetadata: true } })
+          .catch(() => null)
+      : Promise.resolve(null),
+    runIds.length
+      ? db.costingRun.findMany({ where: { id: { in: runIds } }, select: { id: true, costingRunNumber: true } }).catch(() => [])
+      : Promise.resolve([]),
+    calcIds.length
+      ? db.costingCalculation.findMany({ where: { id: { in: calcIds } }, select: { id: true, calculationNumber: true } }).catch(() => [])
+      : Promise.resolve([]),
+  ]);
+  const runNumbers = new Map(runs.map((r) => [r.id, r.costingRunNumber]));
+  const calcNumbers = new Map(calcs.map((c) => [c.id, c.calculationNumber]));
+  return {
+    ...so,
+    inquiry: inquiryRow
+      ? { id: inquiryRow.id, inquiryNumber: displayInquiryNumber(inquiryRow), versionNo: inquiryRow.versionNo || 1 }
+      : null,
+    lines: lines.map((line) => ({
+      ...line,
+      costingRunNumber: line.costingRunId ? runNumbers.get(line.costingRunId) ?? null : null,
+      costingCalculationNumber: line.costingCalculationId ? calcNumbers.get(line.costingCalculationId) ?? null : null,
+    })),
+  };
 }
 
 export async function listSalesOrders(

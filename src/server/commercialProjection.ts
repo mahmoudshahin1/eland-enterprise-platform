@@ -107,6 +107,8 @@ const CUSTOMER_HIDDEN_ORDER_FIELDS = [
 const CUSTOMER_HIDDEN_ORDER_LINE_FIELDS = [
   'costingRunId',
   'costingCalculationId',
+  'costingRunNumber',
+  'costingCalculationNumber',
   'lineageSnapshot',
   'materialCost',
   'marginPercent',
