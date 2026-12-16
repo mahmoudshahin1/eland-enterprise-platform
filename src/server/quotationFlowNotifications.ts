@@ -12,6 +12,7 @@ import { resolveNotificationEmailRecipients } from './email/notificationRecipien
 import { TECHNICAL_OFFICE_ROLE_CODES, COSTING_ROLE_CODES, absolute } from '../domain/workflowNotificationPlan';
 import { sendWhatsAppMessage } from './integrations/whatsAppNotifier';
 import { REGION_LABEL, type FlowAction } from '../domain/quotationFlow';
+import { technicalSummaryLine, type QuotationTechnicalSummary } from './quotationFlowReleaseSummary';
 
 export interface QuotationFlowNotice {
   /** A path step, or new_version: Sales copied a version that was on the path to a new version. */
@@ -32,12 +33,15 @@ export interface QuotationFlowNotice {
   targetUserId: string | null;
   /** new_version only: where the replaced version was when Sales copied it. */
   previousStage?: string | null;
+  /** release only: drums and containers handed over. */
+  technicalSummary?: QuotationTechnicalSummary | null;
 }
 
 export const TECHNICAL_OFFICE_ROLES: string[] = [...TECHNICAL_OFFICE_ROLE_CODES];
 export const COSTING_ROLES: string[] = [...COSTING_ROLE_CODES];
 export const PROCUREMENT_ROLES = ['PROCUREMENT_USER', 'PROCUREMENT_MANAGER'];
 export const PLANNING_ROLES = ['PLANNING_USER'];
+export const TECHNICAL_OFFICE_MANAGER_ROLES = ['TECHNICAL_OFFICE_MANAGER'];
 
 export function technicalOfficeQuotationLink(inquiryId: string) {
   return `/internal/technical-office/quotations/${encodeURIComponent(inquiryId)}`;
@@ -111,7 +115,17 @@ export function planQuotationFlowNotice(n: QuotationFlowNotice): Recipients[] {
           ]
         : [];
     case 'hold':
-      return [{ users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `${label} is on hold at the Technical Office`, message: withComment(`${n.actorName} put ${label} on hold.`), email: true }];
+      return [
+        { users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `${label} is on hold at the Technical Office`, message: withComment(`${n.actorName} put ${label} on hold.`), email: true },
+        {
+          users: [],
+          roles: TECHNICAL_OFFICE_MANAGER_ROLES,
+          link: technicalOfficeQuotationLink(n.inquiryId),
+          title: `${urgent}${label} is on hold`,
+          message: withComment(`${n.actorName} put ${label} for ${n.customerName}${region} on hold. The Technical Office counter is paused.`),
+          email: true,
+        },
+      ];
     case 'send_to_procurement':
       return [
         {
@@ -120,6 +134,14 @@ export function planQuotationFlowNotice(n: QuotationFlowNotice): Recipients[] {
           link: departmentBoxLink('procurement', n.inquiryId),
           title: `${urgent}Technical Office asks Procurement about ${label}`,
           message: withComment(`${n.actorName} needs to know whether the material for ${label} is available.`),
+          email: true,
+        },
+        {
+          users: [],
+          roles: TECHNICAL_OFFICE_MANAGER_ROLES,
+          link: technicalOfficeQuotationLink(n.inquiryId),
+          title: `${urgent}${label} was sent to Procurement`,
+          message: withComment(`${n.actorName} sent ${label} for ${n.customerName}${region} to Procurement to confirm the material.`),
           email: true,
         },
       ];
@@ -139,17 +161,39 @@ export function planQuotationFlowNotice(n: QuotationFlowNotice): Recipients[] {
     case 'return_to_sales':
       return [{ users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `${label} was returned to Sales`, message: withComment(`${n.actorName} returned ${label} to Sales.`), email: true }];
     case 'reject':
-      return [{ users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `${label} was rejected by the Technical Office`, message: withComment(`${n.actorName} rejected ${label}.`), email: true }];
-    case 'release':
       return [
-        { users: [], roles: COSTING_ROLES, link: costingQuotationLink(n.inquiryId), title: `${urgent}${label} was released to Costing`, message: withComment(`${n.actorName} released ${label} for ${n.customerName}${region}.`), email: true },
-        { users: [], roles: PLANNING_ROLES, link: departmentBoxLink('planning', n.inquiryId), title: `${label} was released by the Technical Office`, message: withComment(`${n.actorName} released ${label} for ${n.customerName}${region}.`), email: true },
-        { users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `${label} was released to Costing`, message: withComment(`${n.actorName} released ${label}. It is with Costing now.`), email: true },
+        { users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `${label} was rejected by the Technical Office`, message: withComment(`${n.actorName} rejected ${label}.`), email: true },
+        {
+          users: [],
+          roles: TECHNICAL_OFFICE_MANAGER_ROLES,
+          link: technicalOfficeQuotationLink(n.inquiryId),
+          title: `${label} was rejected`,
+          message: withComment(`${n.actorName} rejected ${label} for ${n.customerName}${region}.`),
+          email: true,
+        },
       ];
+    case 'release': {
+      const handed = technicalSummaryLine(n.technicalSummary);
+      const what = handed ? ` ${handed}` : '';
+      return [
+        { users: [], roles: COSTING_ROLES, link: costingQuotationLink(n.inquiryId), title: `${urgent}${label} was released to Costing`, message: withComment(`${n.actorName} released ${label} for ${n.customerName}${region}.${what}`), email: true },
+        { users: [], roles: PLANNING_ROLES, link: departmentBoxLink('planning', n.inquiryId), title: `${label} was released by the Technical Office`, message: withComment(`${n.actorName} released ${label} for ${n.customerName}${region}.${what}`), email: true },
+        { users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `${label} was released to Costing`, message: withComment(`${n.actorName} released ${label}. It is with Costing now.${what}`), email: true },
+      ];
+    }
     case 'costing_complete':
       return [{ users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `Costing finished ${label}`, message: withComment(`Costing finished ${label}. It is back with you.`), email: true }];
     case 'return_to_box':
-      return [{ users: [], roles: ['TECHNICAL_OFFICE_MANAGER'], link: technicalOfficeQuotationLink(n.inquiryId), title: `${label} is back in the box`, message: withComment(`${n.actorName} put ${label} back in the box.`), email: false }];
+      return [
+        {
+          users: [],
+          roles: TECHNICAL_OFFICE_MANAGER_ROLES,
+          link: technicalOfficeQuotationLink(n.inquiryId),
+          title: `${urgent}${label} is back in the box`,
+          message: withComment(`${n.actorName} put ${label} for ${n.customerName}${region} back in the box.`),
+          email: true,
+        },
+      ];
     case 'new_version': {
       // The replaced version leaves every list; tell whoever had it.
       const why = `${n.actorName} copied ${n.inquiryNumber} to a new version (V${n.versionNo}). The earlier version left your list.`;
@@ -182,9 +226,9 @@ export function planQuotationFlowNotice(n: QuotationFlowNotice): Recipients[] {
   }
 }
 
-async function recipientsFor(users: string[], roles: string[], exceptUserId: string): Promise<{ emails: string[]; userIds: string[] }> {
+async function recipientsFor(users: string[], roles: string[], exceptUserId: string): Promise<Array<{ id: string; email: string | null }>> {
   const prisma = getPrisma();
-  if (!prisma) return { emails: [], userIds: [] };
+  if (!prisma) return [];
   const rows = await prisma.userAccount.findMany({
     where: {
       isActive: true,
@@ -192,16 +236,20 @@ async function recipientsFor(users: string[], roles: string[], exceptUserId: str
     },
     select: { id: true, email: true },
   });
-  const others = rows.filter((r) => r.id !== exceptUserId);
-  return { emails: others.map((r) => r.email).filter(Boolean), userIds: others.map((r) => r.id) };
+  return rows.filter((r) => r.id !== exceptUserId);
 }
 
 export async function notifyQuotationFlow(notice: QuotationFlowNotice): Promise<void> {
   const eventCode = `QUOTATION_FLOW_${notice.action.toUpperCase()}`;
+  // One bell per person for the whole step: someone with two of the roles (Sales and the manager, say)
+  // hears once, through the first entry that names them. Never for your own step.
+  const told = new Set<string>();
   for (const r of planQuotationFlowNotice(notice)) {
     try {
-      // One bell per person (someone with two of the roles hears once), and never for your own step.
-      const { emails, userIds } = await recipientsFor(r.users.filter(Boolean), r.roles, notice.actorUserId);
+      const fresh = (await recipientsFor(r.users.filter(Boolean), r.roles, notice.actorUserId)).filter((u) => !told.has(u.id));
+      for (const u of fresh) told.add(u.id);
+      const userIds = fresh.map((u) => u.id);
+      const emails = fresh.map((u) => u.email).filter((e): e is string => Boolean(e));
       for (const userAccountId of userIds) {
         await createUserNotification({ userAccountId, title: r.title, message: r.message, eventCode, entityType: 'CommercialInquiry', entityId: notice.inquiryId, link: r.link });
       }

@@ -68,10 +68,13 @@ describe('quotation flow transitions', () => {
     rejects(() => planFlowTransition(inBox, { action: 'return_to_sales', actorUserId: 'eng2', roles: engineer, comment: 'x' }), 'FORBIDDEN');
   });
 
-  it('Hold, Return to Sales, Reject and Procurement need a comment', () => {
-    for (const action of ['hold', 'return_to_sales', 'reject', 'send_to_procurement'] as const) {
+  it('Hold, Return to Sales, Reject, Procurement and Return to box need a comment', () => {
+    for (const action of ['hold', 'return_to_sales', 'reject', 'send_to_procurement', 'return_to_box'] as const) {
       rejects(() => planFlowTransition(working, { action, actorUserId: 'eng1', roles: engineer, comment: '  ' }), 'REASON_REQUIRED');
     }
+    const back = planFlowTransition(working, { action: 'return_to_box', actorUserId: 'eng1', roles: engineer, comment: 'Out sick' });
+    assert.equal(back.next.toStatus, 'IN_BOX');
+    assert.equal(back.next.holderUserId, null);
   });
 
   it('Procurement answers available or not available, and it goes back to the engineer', () => {

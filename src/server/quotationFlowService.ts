@@ -36,6 +36,7 @@ import {
 } from '../domain/quotationFlow';
 import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER } from '../domain/inquiryLineAttachments';
 import { TECHNICAL_OFFICE_ROLES, notifyQuotationFlow } from './quotationFlowNotifications';
+import { getQuotationTechnicalSummary } from './quotationFlowReleaseSummary';
 
 type Code = 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT' | 'INVALID_STATE' | 'VALIDATION_FAILED' | 'REASON_REQUIRED' | 'ASSIGNEE_REQUIRED' | 'UNAUTHORIZED' | 'DB_UNAVAILABLE';
 
@@ -467,6 +468,10 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     throw err;
   });
 
+  // The release notice says how many drums and containers the Technical Office handed over.
+  // A failure to count never stops the release, which is already saved.
+  const technicalSummary = action === 'release' ? await getQuotationTechnicalSummary(version.id).catch(() => null) : null;
+
   await notifyQuotationFlow({
     action,
     inquiryId: version.id,
@@ -483,6 +488,7 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     holderUserId: next.holderUserId,
     previousHolderUserId: state.holderUserId,
     targetUserId,
+    technicalSummary,
   });
 
   return getQuotationFlow(version.id, actor);

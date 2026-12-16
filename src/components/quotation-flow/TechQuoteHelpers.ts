@@ -189,8 +189,8 @@ export const TECH_QUOTE_ACTIONS: FlowAction[] = [
   'reject',
 ];
 
-/** These run with one click; everything else opens the action dialog. */
-export const ONE_CLICK_ACTIONS: ReadonlySet<FlowAction> = new Set<FlowAction>(['take', 'resume', 'return_to_box']);
+/** These run with one click; everything else opens the action dialog (Return to box needs a reason). */
+export const ONE_CLICK_ACTIONS: ReadonlySet<FlowAction> = new Set<FlowAction>(['take', 'resume']);
 
 export interface DecisionGroups {
   primary: FlowAction | null;

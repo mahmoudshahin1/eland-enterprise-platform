@@ -398,3 +398,4 @@ src/components/quotation-flow/SalesTechnicalPathWorkspace.test.tsx
 src/components/quotation-flow/TechQuoteHelpers.test.tsx
 src/components/quotation-flow/ToQuotationBoxes.test.tsx
 src/server/containerStudyTechnicalOfficeView.test.ts
+src/server/quotationFlowNotifications.test.ts

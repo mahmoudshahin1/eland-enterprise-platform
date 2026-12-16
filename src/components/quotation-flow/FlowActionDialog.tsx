@@ -16,15 +16,16 @@ import {
 const NEEDS_PERSON: Partial<Record<FlowAction, true>> = { assign: true, delegate: true };
 
 const HINT: Partial<Record<FlowAction, string>> = {
-  hold: 'Say why it is on hold. The Technical Office counter pauses while it is on hold.',
+  hold: 'Say why it is on hold. The Technical Office counter pauses. Sales and the manager are told.',
   return_to_sales: 'Say what Sales needs to change. The Technical Office counter stops until Sales sends it back.',
-  reject: 'Say why the Technical Office rejects this quotation. Sales sees the reason.',
-  send_to_procurement: 'Ask Procurement your question. They answer available or not available, with a comment.',
+  reject: 'Say why the Technical Office rejects this quotation. Sales and the manager see the reason.',
+  send_to_procurement: 'Ask Procurement your question. They answer available or not available, with a comment. The manager is told.',
   procurement_reply: 'Answer the Technical Office: available or not available, with a comment.',
   send_to_costing: 'Ask Costing your question. Costing answers you, and the quotation still goes through the Technical Office before pricing.',
   costing_reply: 'Answer Sales. The quotation goes back to Sales.',
-  release: 'Every cable has its technical offer file. Costing, Planning and Sales are told.',
+  release: 'Every cable has its technical offer file. Costing, Planning and Sales are told, with the number of drums and containers.',
   delegate: 'Pick the engineer who takes it over.',
+  return_to_box: 'Say why it goes back to the box. Any engineer can take it, and the manager is told.',
   send_to_technical_office: 'Pick the region and the priority. The Technical Office sees the request in its box.',
 };
 

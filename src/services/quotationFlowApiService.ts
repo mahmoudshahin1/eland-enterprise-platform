@@ -50,6 +50,7 @@ export const REGION_LABEL: Record<MarketRegion, string> = {
 /** Actions that need a comment before they run. */
 export const COMMENT_REQUIRED: Partial<Record<FlowAction, true>> = {
   hold: true,
+  return_to_box: true,
   return_to_sales: true,
   reject: true,
   send_to_procurement: true,
@@ -130,10 +131,23 @@ export interface FlowEvent {
   toStage: string;
   toStatus: string;
   actorName: string | null;
+  /** Work email of the person who took the step, when known. */
+  actorEmail?: string | null;
   targetName: string | null;
   comment: string | null;
   answer: string | null;
   createdAt: string;
+}
+
+/** Drums and containers on a version: no prices. */
+export interface QuotationTechnicalSummary {
+  cables: number;
+  cablesWithDrums: number;
+  drums: number;
+  /** Null when no container study was calculated. */
+  containers: number | null;
+  containerTypeCode: string | null;
+  containerTypeSelected: boolean;
 }
 
 export interface FlowVersion {
@@ -173,6 +187,9 @@ export interface QuotationFlowDetail {
   sentToTechnicalOfficeAt: string | null;
   /** False for VIP (Eland) inquiries, which keep their own flow and never go to the Technical Office. */
   onTechnicalOfficePath: boolean;
+  /** The tracker's first step: when the first version was made, and by whom. */
+  created?: { at: string; byName: string | null; byEmail: string | null };
+  technicalSummary?: QuotationTechnicalSummary | null;
   versions: FlowVersion[];
   events: FlowEvent[];
 }

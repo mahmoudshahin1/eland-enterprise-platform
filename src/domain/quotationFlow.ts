@@ -310,6 +310,7 @@ export function planFlowTransition(state: FlowState, input: FlowActionInput): Fl
       requireStage(state, ['TECHNICAL_OFFICE'], 'Return to the box');
       requireStatus(state, ['IN_PROGRESS', 'ON_HOLD'], 'Return to the box');
       requireHolder(state, input, 'Return to the box');
+      requireComment(input, 'Returning to the box');
       return {
         department: 'TECHNICAL_OFFICE',
         startsRound: false,
