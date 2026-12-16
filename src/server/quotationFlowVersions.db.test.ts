@@ -460,6 +460,24 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
   });
 
   // ------------------------------------------------------------------------------------------
+  // Pricing lock
+
+  it('pricing waits for release, per version; an earlier released version is not priced once a newer one exists', async () => {
+    const row = await at('taken');
+    await assert.rejects(createQuotationFromInquiry({ inquiryId: row.id }, people.sales), /cannot be priced/);
+    for (const line of await lines(row.id)) await uploadTechnicalOffer(row.id, line.id, pdf, people.eng1);
+    await act(row.id, 'release', people.eng1);
+    // Released: the path no longer stops pricing (other rules may still refuse).
+    await createQuotationFromInquiry({ inquiryId: row.id }, people.sales).catch((err: Error) => {
+      assert.doesNotMatch(err.message, /cannot be priced|Technical Office/);
+    });
+    const v2 = await copy(row.id);
+    await assert.rejects(createQuotationFromInquiry({ inquiryId: v2.id }, people.sales), /cannot be priced/);
+    // V1 was released but is now an earlier version: pricing it would quote cables Sales already changed.
+    await assert.rejects(createQuotationFromInquiry({ inquiryId: row.id }, people.sales), /earlier version on the Technical Office path/);
+  });
+
+  // ------------------------------------------------------------------------------------------
   // sentOnce
 
   it('a sent version is not edited as a draft; its copy starts unlocked and locks again when sent', async () => {
