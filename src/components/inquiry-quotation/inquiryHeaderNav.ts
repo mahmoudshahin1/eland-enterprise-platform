@@ -36,3 +36,33 @@ export function inquiryVersionMenuEntries<T extends InquiryVersionRow & { id: st
     return { version, shown, canOpen: !shown, canCompare: !shown && inquiryVersionState(version) !== 'CANCELED' };
   });
 }
+
+/** Preferred width of the Versions popover (22rem) and the gap kept from the visible edges. */
+export const VERSION_MENU_WIDTH = 352;
+export const VERSION_MENU_EDGE_GAP = 8;
+
+/**
+ * Where the Versions popover opens, so it is always fully visible. It opens under the trigger,
+ * aligned to the trigger's left edge (the trigger sits at the start of the header row); when that
+ * would run past the right edge it aligns to the trigger's right edge instead, and in every case it
+ * is clamped inside the visible area (the viewport, narrowed by any clipping container). On narrow
+ * screens the popover shrinks to the visible width. `offset` is measured from the trigger's left
+ * edge, which is the left edge of the positioned wrapper.
+ */
+export function versionMenuPlacement(input: {
+  triggerLeft: number;
+  triggerRight: number;
+  boundaryLeft: number;
+  boundaryRight: number;
+  preferredWidth?: number;
+  gap?: number;
+}): { offset: number; width: number } {
+  const gap = input.gap ?? VERSION_MENU_EDGE_GAP;
+  const minLeft = input.boundaryLeft + gap;
+  const maxRight = input.boundaryRight - gap;
+  const width = Math.max(0, Math.min(input.preferredWidth ?? VERSION_MENU_WIDTH, maxRight - minLeft));
+  let left = input.triggerLeft;
+  if (left + width > maxRight) left = input.triggerRight - width;
+  left = Math.min(Math.max(left, minLeft), maxRight - width);
+  return { offset: Math.round(left - input.triggerLeft), width: Math.round(width) };
+}

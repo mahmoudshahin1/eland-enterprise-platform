@@ -1,9 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, History } from 'lucide-react';
 import { VersionLabel } from '../ui/VersionLabel';
 import { inquiryVersionState, inquiryVersionStateLabel } from '../../domain/inquiryVersioning';
 import type { CommercialInquiryDto } from '../../services/commercialInquiryApiService';
-import { inquiryHeaderNavLinks, inquiryVersionMenuEntries } from './inquiryHeaderNav';
+import { inquiryHeaderNavLinks, inquiryVersionMenuEntries, versionMenuPlacement } from './inquiryHeaderNav';
 import type { InquiryWorkspaceTab } from './inquiryWorkspaceTabs';
 
 function versionDate(version: CommercialInquiryDto): string {
@@ -11,6 +11,20 @@ function versionDate(version: CommercialInquiryDto): string {
   if (!raw) return '—';
   const date = new Date(raw);
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/** The visible horizontal span for the popover: the viewport, narrowed by any ancestor that clips or scrolls sideways. */
+function visibleHorizontalBounds(element: HTMLElement): { left: number; right: number } {
+  let left = 0;
+  let right = window.innerWidth || document.documentElement.clientWidth;
+  for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) {
+    const overflowX = window.getComputedStyle(node).overflowX;
+    if (overflowX === 'visible') continue;
+    const rect = node.getBoundingClientRect();
+    left = Math.max(left, rect.left);
+    right = Math.min(right, rect.right);
+  }
+  return { left, right };
 }
 
 const buttonClass =
@@ -36,8 +50,29 @@ export const InquiryHeaderNav: React.FC<{
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
+  const [placement, setPlacement] = useState<{ offset: number; width: number } | null>(null);
   const entries = inquiryVersionMenuEntries(versions, shownId);
   const links = inquiryHeaderNavLinks(allowedTabs);
+
+  const place = useCallback(() => {
+    const toggle = toggleRef.current;
+    if (!toggle) return;
+    const rect = toggle.getBoundingClientRect();
+    const bounds = visibleHorizontalBounds(toggle);
+    setPlacement(
+      versionMenuPlacement({ triggerLeft: rect.left, triggerRight: rect.right, boundaryLeft: bounds.left, boundaryRight: bounds.right })
+    );
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setPlacement(null);
+      return;
+    }
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [open, place]);
 
   useEffect(() => {
     if (!open) return;
@@ -84,7 +119,8 @@ export const InquiryHeaderNav: React.FC<{
             id="inquiry-version-menu"
             role="dialog"
             aria-label="Versions of this inquiry"
-            className="absolute right-0 z-40 mt-1.5 w-[22rem] max-w-[90vw] border border-slate-200 bg-white py-1.5 text-xs shadow-xl"
+            className="absolute left-0 top-full z-50 mt-1.5 w-[22rem] max-w-[calc(100vw-1rem)] border border-slate-200 bg-white py-1.5 text-xs shadow-xl"
+            style={placement ? { left: placement.offset, width: placement.width, maxWidth: 'none' } : { visibility: 'hidden' }}
           >
             <ul className="max-h-80 overflow-y-auto">
               {entries.map(({ version, shown, canOpen, canCompare }) => (

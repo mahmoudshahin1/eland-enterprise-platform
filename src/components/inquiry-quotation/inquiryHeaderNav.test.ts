@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { inquiryHeaderNavLinks, inquiryVersionMenuEntries } from './inquiryHeaderNav';
+import { inquiryHeaderNavLinks, inquiryVersionMenuEntries, versionMenuPlacement } from './inquiryHeaderNav';
 import { resolveInquiryWorkspaceTabs } from './inquiryWorkspaceTabs';
 
 describe('inquiry header navigation (item 7)', () => {
@@ -37,5 +37,27 @@ describe('inquiry header navigation (item 7)', () => {
     assert.deepEqual(entries.map((e) => e.shown), [false, true, false]);
     assert.deepEqual(entries.map((e) => e.canOpen), [true, false, true]);
     assert.deepEqual(entries.map((e) => e.canCompare), [true, false, true]);
+  });
+
+  it('opens the Versions popover fully on screen: from the trigger at the left, never past the left edge', () => {
+    // Trigger at the start of the header row, next to the sidebar (the owner's screenshot).
+    const atStart = versionMenuPlacement({ triggerLeft: 355, triggerRight: 465, boundaryLeft: 193, boundaryRight: 1900 });
+    assert.equal(atStart.offset, 0, 'aligns with the trigger left edge');
+    assert.equal(atStart.width, 352);
+    assert.ok(355 + atStart.offset >= 193 + 8);
+  });
+
+  it('aligns to the trigger right edge when there is no room on the right, and clamps into the viewport', () => {
+    const nearRight = versionMenuPlacement({ triggerLeft: 1700, triggerRight: 1800, boundaryLeft: 0, boundaryRight: 1820 });
+    assert.equal(1700 + nearRight.offset + nearRight.width, 1800);
+    const clamped = versionMenuPlacement({ triggerLeft: 300, triggerRight: 420, boundaryLeft: 0, boundaryRight: 600 });
+    const left = 300 + clamped.offset;
+    assert.ok(left >= 8 && left + clamped.width <= 592, `left ${left} width ${clamped.width}`);
+  });
+
+  it('shrinks to the visible width on a narrow screen', () => {
+    const narrow = versionMenuPlacement({ triggerLeft: 16, triggerRight: 120, boundaryLeft: 0, boundaryRight: 320 });
+    assert.equal(narrow.width, 304);
+    assert.equal(16 + narrow.offset, 8);
   });
 });
