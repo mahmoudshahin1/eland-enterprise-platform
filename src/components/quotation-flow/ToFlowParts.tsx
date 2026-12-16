@@ -10,6 +10,7 @@ import {
 } from '../../services/quotationFlowApiService';
 import { Pager, PriorityBadge, StatusText, TechnicalOfficeCounter, toStatusTone } from './FlowBits';
 import { donutArcs, shortDate, type DonutSegment, type FlowFilterValue } from './ToFlowModel';
+import { costingSourceLabel, departmentDaysHere } from './DeptBoxModel';
 
 /** Loads one server page of a quotation list; reloads when `deps` change and goes back to page 1. */
 export function useFlowPage(load: (page: number) => Promise<FlowPage>, deps: unknown[]) {
@@ -141,7 +142,9 @@ export type ToFlowColumn =
   | 'arrived'
   | 'released'
   | 'lastAction'
-  | 'lastComment';
+  | 'lastComment'
+  | 'from'
+  | 'deptDays';
 
 const COLUMN_HEAD: Record<ToFlowColumn, string> = {
   quotation: 'Quotation',
@@ -156,6 +159,8 @@ const COLUMN_HEAD: Record<ToFlowColumn, string> = {
   released: 'Released',
   lastAction: 'Last step',
   lastComment: 'Last comment',
+  from: 'From',
+  deptDays: 'Days here',
 };
 
 function cell(row: FlowListRow, column: ToFlowColumn): React.ReactNode {
@@ -198,6 +203,16 @@ function cell(row: FlowListRow, column: ToFlowColumn): React.ReactNode {
       return <span className="whitespace-nowrap">{shortDate(row.lastActionAt)}</span>;
     case 'lastComment':
       return row.lastComment ? <span className="line-clamp-2 max-w-[22rem] text-[12px] text-slate-700">{row.lastComment}</span> : '—';
+    case 'from':
+      return <span className="whitespace-nowrap">{costingSourceLabel(row.stage)}</span>;
+    case 'deptDays': {
+      const d = departmentDaysHere(row.stageEnteredAt);
+      return (
+        <span className="whitespace-nowrap tabular-nums" title="Working days since it reached this department">
+          {d === null ? '—' : `${Number.isInteger(d) ? d : d.toFixed(1)} d`}
+        </span>
+      );
+    }
   }
 }
 

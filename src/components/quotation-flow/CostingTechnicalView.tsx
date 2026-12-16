@@ -1,0 +1,196 @@
+import React, { useEffect, useState } from 'react';
+import { Download, Paperclip } from 'lucide-react';
+import { Modal } from '../ui/Modal';
+import {
+  flowErrorMessage,
+  quotationFlowApi,
+  type QuotationFile,
+  type QuotationFlowDetail,
+  type TechnicalLine,
+  type TechnicalQuotation,
+} from '../../services/quotationFlowApiService';
+import { TechQuoteCableGrid, TechQuoteDrumRows } from './TechQuoteCableGrid';
+import { latestEvent } from './DeptBoxModel';
+
+const noop = () => undefined;
+
+export interface CostingTechnicalPanelProps {
+  flow: QuotationFlowDetail;
+  technical: TechnicalQuotation | null;
+  files: QuotationFile[] | null;
+  loading?: boolean;
+  error?: string | null;
+  onDownloadTds?: (line: TechnicalLine) => void;
+  onDownloadFile?: (file: QuotationFile) => void;
+}
+
+const fileSize = (bytes: number | null | undefined) => {
+  if (!bytes || bytes <= 0) return '';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+/**
+ * What Costing reads on a quotation, without opening another screen: the question from Sales (if that is
+ * why it is here), the engineer's release comment, the drums and containers handed over, the cables with
+ * their drums, and the files. Read-only; no prices are added here.
+ */
+export const CostingTechnicalPanel: React.FC<CostingTechnicalPanelProps> = ({ flow, technical, files, loading, error, onDownloadTds, onDownloadFile }) => {
+  const [drumLine, setDrumLine] = useState<TechnicalLine | null>(null);
+  const question = flow.stage === 'COSTING_QUESTION' ? latestEvent(flow.events, 'send_to_costing') : null;
+  const release = latestEvent(flow.events, 'release');
+  const summary = flow.technicalSummary ?? null;
+
+  return (
+    <section className="eq-panel space-y-4 p-4" aria-label="Technical view" data-testid="costing-technical-view">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="eq-h2">Technical view</h3>
+        <span className="text-[12px] text-slate-500">
+          {flow.inquiryNumber} V{flow.versionNo}
+          {flow.customerName ? ` · ${flow.customerName}` : ''}
+          {flow.projectName ? ` · ${flow.projectName}` : ''}
+        </span>
+      </div>
+
+      {question?.comment && (
+        <div className="border-l-4 border-[#f05335] bg-[#fff6f3] px-3 py-2 text-[13px]" data-testid="costing-question">
+          <div className="font-semibold text-[#002f60]">Question from Sales{question.actorName ? ` (${question.actorName})` : ''}</div>
+          <p className="whitespace-pre-wrap text-slate-700">{question.comment}</p>
+          <p className="mt-1 text-[12px] text-slate-500">Use Reply to Sales to answer. It goes back to Sales with your answer.</p>
+        </div>
+      )}
+
+      {release && (
+        <div className="border-l-4 border-[#0050a2] bg-[#f4f8fc] px-3 py-2 text-[13px]" data-testid="costing-engineer-comment">
+          <div className="font-semibold text-[#002f60]">Engineer comment{release.actorName ? ` (${release.actorName})` : ''}</div>
+          <p className="whitespace-pre-wrap text-slate-700">{release.comment || 'No comment on release.'}</p>
+        </div>
+      )}
+
+      <div className="grid grid-cols-3 gap-2" data-testid="costing-technical-summary">
+        <div className="border border-[#ccdcec] px-3 py-2">
+          <div className="text-[11px] uppercase text-slate-500">Cables</div>
+          <div className="text-lg font-bold tabular-nums text-[#002f60]">{summary ? summary.cables : technical ? technical.lines.length : '—'}</div>
+        </div>
+        <div className="border border-[#ccdcec] px-3 py-2">
+          <div className="text-[11px] uppercase text-slate-500">Drums</div>
+          <div className="text-lg font-bold tabular-nums text-[#002f60]">{summary ? summary.drums : '—'}</div>
+        </div>
+        <div className="border border-[#ccdcec] px-3 py-2">
+          <div className="text-[11px] uppercase text-slate-500">Containers</div>
+          <div className="text-lg font-bold tabular-nums text-[#002f60]">
+            {summary && summary.containers !== null ? summary.containers : '—'}
+            {summary?.containerTypeCode && <span className="ml-1 text-[12px] font-semibold text-slate-600">{summary.containerTypeCode}</span>}
+          </div>
+          {summary && summary.containers === null && <div className="text-[11px] text-slate-500">No container study</div>}
+          {summary && summary.containers !== null && !summary.containerTypeSelected && <div className="text-[11px] text-slate-500">Recommended type</div>}
+        </div>
+      </div>
+
+      {error && (
+        <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">
+          {error}
+        </p>
+      )}
+
+      <div>
+        <h4 className="mb-2 font-semibold text-[#002f60]">Cables and drums</h4>
+        {technical ? (
+          <TechQuoteCableGrid
+            lines={technical.lines}
+            canEdit={false}
+            busyLineId={null}
+            onSaveDescription2={noop}
+            onSaveRequiredLength={noop}
+            onOpenCutting={(line) => setDrumLine(line)}
+            onUploadTds={noop}
+            onDownloadTds={onDownloadTds ?? noop}
+            onRemoveTds={noop}
+            onDelete={noop}
+          />
+        ) : (
+          <p className="text-[13px] text-slate-500">{loading ? 'Loading…' : 'The cables could not be loaded.'}</p>
+        )}
+      </div>
+
+      <div>
+        <h4 className="mb-2 font-semibold text-[#002f60]">Attachments</h4>
+        {files === null ? (
+          <p className="text-[13px] text-slate-500">{loading ? 'Loading…' : 'The files could not be loaded.'}</p>
+        ) : files.length === 0 ? (
+          <p className="text-[13px] text-slate-500">No files on this quotation.</p>
+        ) : (
+          <ul className="divide-y divide-[#ccdcec] border border-[#ccdcec]" data-testid="costing-files">
+            {files.map((f) => (
+              <li key={f.id} className="flex items-center gap-2 px-3 py-2 text-[13px]">
+                <Paperclip className="h-3.5 w-3.5 text-slate-500" aria-hidden />
+                <span className="min-w-0 flex-1 truncate" title={f.fileName}>{f.fileName}</span>
+                <span className="text-[12px] text-slate-500">{fileSize(f.byteSize)}</span>
+                {onDownloadFile && (
+                  <button type="button" className="eq-btn2" aria-label={`Download ${f.fileName}`} onClick={() => onDownloadFile(f)}>
+                    <Download className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {drumLine && (
+        <Modal open onClose={() => setDrumLine(null)} title={`Drums of line ${drumLine.lineNumber}`} widthClassName="max-w-3xl">
+          <TechQuoteDrumRows line={drumLine} />
+        </Modal>
+      )}
+    </section>
+  );
+};
+
+/** Loads the technical view and files of the selected quotation for the Costing box. */
+export const CostingTechnicalView: React.FC<{ token: string; flow: QuotationFlowDetail; reloadKey?: number }> = ({ token, flow, reloadKey }) => {
+  const [technical, setTechnical] = useState<TechnicalQuotation | null>(null);
+  const [files, setFiles] = useState<QuotationFile[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const inquiryId = flow.inquiryId;
+
+  useEffect(() => {
+    let live = true;
+    setLoading(true);
+    setError(null);
+    setTechnical(null);
+    setFiles(null);
+    Promise.allSettled([quotationFlowApi.technical(token, inquiryId), quotationFlowApi.files(token, inquiryId)]).then(([t, f]) => {
+      if (!live) return;
+      if (t.status === 'fulfilled') setTechnical(t.value);
+      if (f.status === 'fulfilled') setFiles(f.value);
+      const failed = t.status === 'rejected' ? t.reason : f.status === 'rejected' ? f.reason : null;
+      setError(failed ? flowErrorMessage(failed, 'Part of the technical view could not be loaded.') : null);
+      setLoading(false);
+    });
+    return () => {
+      live = false;
+    };
+  }, [token, inquiryId, reloadKey]);
+
+  const download = (run: () => Promise<void>) => {
+    setDownloadError(null);
+    run().catch((e) => setDownloadError(flowErrorMessage(e, 'The file could not be downloaded.')));
+  };
+
+  return (
+    <CostingTechnicalPanel
+      flow={flow}
+      technical={technical}
+      files={files}
+      loading={loading}
+      error={error ?? downloadError}
+      onDownloadTds={(line) => {
+        const file = line.technicalOffer;
+        if (file) download(() => quotationFlowApi.downloadTechnicalOffer(token, inquiryId, line.id, file));
+      }}
+      onDownloadFile={(file) => download(() => quotationFlowApi.downloadFile(token, inquiryId, file))}
+    />
+  );
+};

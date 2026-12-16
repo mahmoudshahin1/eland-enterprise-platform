@@ -14,13 +14,14 @@ import { FlowActionDialog } from './FlowActionDialog';
 import { FlowTracker } from './FlowTracker';
 import { ToFlowFilters, ToFlowTable, useFlowPage, type ToFlowColumn } from './ToFlowParts';
 import { EMPTY_FILTER, type FlowFilterValue } from './ToFlowModel';
-import { DEPT_BOX_TEXT, deptActions, type DeptBoxDepartment, type CostingScope } from './DeptBoxModel';
+import { DEPT_BOX_TEXT, DEPT_SHOWS_TECHNICAL_VIEW, deptActions, type DeptBoxDepartment, type CostingScope } from './DeptBoxModel';
+import { CostingTechnicalView } from './CostingTechnicalView';
 
 const PAGE_SIZE = 20;
 
 const COLUMNS: Record<DeptBoxDepartment, ToFlowColumn[]> = {
   procurement: ['quotation', 'customer', 'region', 'priority', 'holder', 'lastAction', 'lastComment'],
-  costing: ['quotation', 'customer', 'region', 'priority', 'where', 'sales', 'lastAction', 'lastComment'],
+  costing: ['quotation', 'customer', 'region', 'priority', 'from', 'deptDays', 'sales', 'lastAction', 'lastComment'],
   planning: ['quotation', 'customer', 'region', 'priority', 'released', 'where'],
 };
 
@@ -28,6 +29,8 @@ const COLUMNS: Record<DeptBoxDepartment, ToFlowColumn[]> = {
  * One box for the departments on the Technical Office path: Procurement answers the engineer,
  * Costing answers Sales or finishes the costing, Planning reads what was released. Selecting a
  * quotation shows its progress tracker; the buttons come from what the server says this user may do.
+ * Costing also sees, under the list, the quotation's technical view: cables, drums, containers,
+ * the engineer's comment and the files.
  */
 export const DepartmentQuotationBox: React.FC<{
   department: DeptBoxDepartment;
@@ -44,6 +47,7 @@ export const DepartmentQuotationBox: React.FC<{
   const [detailLoading, setDetailLoading] = useState(false);
   const [action, setAction] = useState<FlowAction | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   const list = useFlowPage(
     (page) =>
@@ -87,6 +91,7 @@ export const DepartmentQuotationBox: React.FC<{
   const onDone = async (done: FlowAction) => {
     setAction(null);
     setNotice(`${ACTION_DONE_LABEL[done]}: ${detail?.inquiryNumber ?? 'the quotation'} V${detail?.versionNo ?? ''}. ${text.doneHint}`.trim());
+    setReloadKey((k) => k + 1);
     await Promise.all([list.reload(), loadDetail(selectedId)]);
   };
 
@@ -126,7 +131,14 @@ export const DepartmentQuotationBox: React.FC<{
               onChange={setFilter}
               showPriority={false}
               trailing={
-                <button type="button" className="eq-btn2" onClick={() => void Promise.all([list.reload(), loadDetail(selectedId)])}>
+                <button
+                  type="button"
+                  className="eq-btn2"
+                  onClick={() => {
+                    setReloadKey((k) => k + 1);
+                    void Promise.all([list.reload(), loadDetail(selectedId)]);
+                  }}
+                >
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Refresh
                 </button>
               }
@@ -177,6 +189,8 @@ export const DepartmentQuotationBox: React.FC<{
           )}
         </aside>
       </div>
+
+      {detail && DEPT_SHOWS_TECHNICAL_VIEW[department] && <CostingTechnicalView token={token} flow={detail} reloadKey={reloadKey} />}
 
       {detail && action && (
         <FlowActionDialog
