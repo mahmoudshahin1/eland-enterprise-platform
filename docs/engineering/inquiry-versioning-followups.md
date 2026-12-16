@@ -56,6 +56,6 @@ Kept by the implementer. The review record (inquiry-versioning-review.md) is wri
 - S2 (dispatch queue) keeps its own row layout; it shares only the Assign control and the status dot.
 - On S3 the Assign list can be empty for a user who cannot read the section-head dashboard (it supplies
   the engineer list); such users are not given Assign by the server either.
-- The work-item fields sentByName and inquiryVersion are also returned on the request view that customers
-  read; they show the sales person's name and the inquiry version, which the customer already sees.
+- The staff request view now carries sentByName and inquiryVersion. Customers read their requests through
+  the whitelisted customer view (src/domain/customerCableRequestView.ts), which does not include either field.
 - Inquiry and request rows open with Enter or Space as well as a click.
