@@ -267,4 +267,24 @@ describe('Technical Office path rules', { skip: !hasDb && 'DATABASE_URL not set'
     assert.ok(lines.some((l) => l.materialNumber === `AG-${stamp}`));
     assert.ok(!lines.some((l) => l.materialNumber === `AP-${stamp}`));
   });
+
+  it("an engineer can add the quotation's own customer's private cable", async () => {
+    const prisma = getPrisma()!;
+    const customer = await prisma.customer.create({ data: { code: `CUST-${stamp}`, name: `Owner ${stamp}` } });
+    const base = { itemCode: `IC3-${stamp}`, customerCode: `CC3-${stamp}`, description: `Own cable ${stamp}`, diameter: 20, weight: 1 };
+    await prisma.cableMaster.create({
+      data: { ...base, materialNumber: `OP-${stamp}`, visibilityScope: 'CUSTOMER_ONLY', ownerCustomerId: customer.id },
+    });
+    await prisma.cableMaster.create({
+      data: { ...base, materialNumber: `XP-${stamp}`, visibilityScope: 'CUSTOMER_ONLY', ownerCustomerId: `other2-${stamp}` },
+    });
+    const row = await inquiry();
+    await prisma.commercialInquiry.update({ where: { id: row.id }, data: { customerMasterId: customer.id } });
+    await runQuotationFlowAction(row.id, { action: 'send_to_technical_office', marketRegion: 'LOCAL' }, people.sales);
+    await runQuotationFlowAction(row.id, { action: 'take' }, people.eng1);
+    await addTechnicalOfficeLine(row.id, { materialNumber: `OP-${stamp}` }, people.eng1);
+    await assert.rejects(addTechnicalOfficeLine(row.id, { materialNumber: `XP-${stamp}` }, people.eng1), /Choose a cable/);
+    const lines = await prisma.commercialInquiryLine.findMany({ where: { inquiryId: row.id } });
+    assert.ok(lines.some((l) => l.materialNumber === `OP-${stamp}`));
+  });
 });
