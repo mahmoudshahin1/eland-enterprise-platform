@@ -1,4 +1,5 @@
 import { Prisma, InquiryStatus, InquiryLineStatus, QuotationStatus } from '@prisma/client';
+import { lineToleranceLocksDrumTolerance, resolveLineTolerance } from '../domain/drumScheduleSummary';
 import { applyCostingOverrides, type CostingInputOverrides } from './costing/costingInputOverrides';
 import { getPrisma } from './db';
 import { isDemoFallbackAllowed } from './demoMode';
@@ -1465,7 +1466,14 @@ export async function confirmInquiryDrumSchedule(
   }
 
   const stored = parseInquiryDrumSchedule(line.drumSchedule);
-  const incomingRows = Array.isArray(input.rows)
+  // Phase 6: when the line has a tolerance set, it is every drum line's +/− tolerance, whichever path
+  // (the modal, Auto-optimize or VIP Calculate) sends the rows.
+  const lineTolerance = resolveLineTolerance({
+    cableTolerancePercent: line.cableTolerancePercent == null ? null : Number(line.cableTolerancePercent),
+    configurationPayload: (line.configurationPayload as Record<string, unknown> | null) ?? null,
+  });
+  const lineToleranceLocked = lineToleranceLocksDrumTolerance(lineTolerance);
+  const rawIncomingRows = Array.isArray(input.rows)
     ? input.rows.map((row) => ({
         drumCode: String(row.drumCode || '').trim(),
         noOfDrums: Math.floor(Number(row.numberOfDrums ?? row.noOfDrums)),
@@ -1483,6 +1491,13 @@ export async function confirmInquiryDrumSchedule(
           : {}),
       }))
     : stored?.rows || [];
+  const incomingRows = lineToleranceLocked
+    ? rawIncomingRows.map((row) => {
+        const plus = lineTolerance.plusPercent ?? 0;
+        const minus = lineTolerance.minusPercent ?? plus;
+        return { ...row, drumTolerancePercent: plus, drumTolerancePositivePercent: plus, drumToleranceNegativePercent: minus };
+      })
+    : rawIncomingRows;
   const cableTolerancePercent =
     input.cableTolerancePercent != null && Number.isFinite(Number(input.cableTolerancePercent))
       ? Number(input.cableTolerancePercent)
@@ -1541,9 +1556,9 @@ export async function confirmInquiryDrumSchedule(
     data: {
       drumSchedule: confirmed as unknown as Prisma.InputJsonValue,
       // Persist schedule cable tolerance on the line for this plan; Cable Master is never written.
-      // Phase 6: a line tolerance set in the Cables & Requirements table is the drum lines' fixed
-      // tolerance, so confirming a plan never overwrites it; it is only filled in when the line has none.
-      ...(line.cableTolerancePercent == null ? { cableTolerancePercent } : {}),
+      // Phase 6: the line tolerance belongs to the Cables & Requirements table. Confirming a drum
+      // plan never writes it (the plan keeps its own value in the schedule JSON), so a line with a
+      // tolerance keeps it and a line without one stays without one.
       ...(metrics.requestedQuantity != null ? { requestedQuantity: metrics.requestedQuantity } : {}),
       ...(metrics.requestedLengthMeters != null ? { requestedLengthMeters: metrics.requestedLengthMeters } : {}),
       ...(metrics.cuttingLengthMeters != null ? { cuttingLengthMeters: metrics.cuttingLengthMeters } : {}),

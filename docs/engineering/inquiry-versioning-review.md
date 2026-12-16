@@ -1143,3 +1143,87 @@ Regressions checked:
 - P6-3: **APPROVED**.
 - P6-4: **APPROVED**.
 - N-P6-1 to N-P6-9 are non-blocking.
+
+## Phase 6 review pass 2
+
+Date: 2026-12-16. Fix commit `df089f6` ("Phase 6: fixes from review"), on `feature/inquiry-versioning`, reviewed against P6-2's Done-when.
+
+**Checks run**
+- `npx tsx --test src/components/common/phase6DrumToleranceAndRowOpen.test.tsx`: 10 pass, 0 fail.
+- `bash /tmp/tscheck.sh`: total 40, the same as the baseline.
+- `npx tsx --test src/server/drumScheduleReconfirm.test.ts` on the branch scratch database: 2 pass, 0 fail.
+- A domain check, run from a scratch script outside the repo: `resolveLineTolerance({ cableTolerancePercent: null })` gives `{ null, null }`, which is not locked. `resolveLineTolerance({ cableTolerancePercent: '0' })` gives `{ 0, 0 }`, which is locked. `applyLineToleranceToDrumRows` then rewrites a 2/1 drum row to 0/0.
+- The full `npm test` was not run, because another run was in progress on the same database.
+
+### P6-1: Cable Type and Application columns removed. APPROVED (unchanged)
+
+This commit touches `CustomerInquiryList.tsx` only to add `data-row-click="ignore"` to the row action menu panel (`:1095`). The header, the cells and the `colSpan` are as approved in pass 1.
+
+### P6-2: drum tolerance follows the line tolerance. FIX REQUIRED
+
+**What the fix gets right**
+- `confirmInquiryDrumSchedule` no longer writes `cableTolerancePercent` onto a line that already has one (`commercialRepository.ts:1546`). The panel's internal 0 (`DrumSelectionWorkflowPanel.tsx:370`, `:445`) therefore can no longer overwrite a line tolerance that is set.
+- This applies to every route into the confirm:
+  - the modal's manual and automatic confirm (`commercialRoutes.ts:518`);
+  - Auto-optimize (`commercialRepository.ts:1653`);
+  - VIP Calculate's AUTO plan (`vipCalculateService.ts:394-397`, which sends 0).
+- `−` lives in `configurationPayload` and the confirm never touches it.
+- The new DB test covers both `+` and `−` for a line that has a tolerance (`drumScheduleReconfirm.test.ts:182-188`).
+- No other server write of `cableTolerancePercent` on `CommercialInquiryLine` exists, apart from three:
+  - line create (`commercialRepository.ts:679`);
+  - the line update used by the Cables & Requirements cell and the cable-search replace (`:1375-1378`);
+  - the new-version copy (`inquiryPortalLifecycleRepository.ts:82`).
+- None of the other `commercialInquiryLine.update` calls (costing, V2 drum/cutting plan, renumbering, custom cable) write it.
+- A line whose tolerance is set:
+  - Its drum lines take the line tolerance, through the wrapper and the on-open effect.
+  - The asymmetric inputs are read-only (`DrumCuttingScheduleTable.tsx:449`, `:479`), and so is the symmetric input now (`:421`, closing N-P6-6).
+  - Read-only versions are not rewritten: the effect skips `readOnly`, and the server's early return for unchanged confirmed rows writes nothing.
+  - The round trip converges: `scheduleToRows` maps `drumTolerancePositivePercent` back to `+`.
+- A `−`-only line now gets +0 on its drum lines, which matches what the table shows (closing N-P6-1). The confirm then fills `+` with 0, so the stored value becomes what was already shown.
+
+**FIX REQUIRED: a line without a line tolerance gets a 0% line tolerance on its first confirm, and is locked from then on.**
+- `commercialRepository.ts:1546` still fills `cableTolerancePercent` when the line has none:
+  - From the modal, that value is the panel's hard-coded 0.
+  - From VIP Calculate it is also 0.
+  - From Auto-optimize with no override, it is the stored schedule value, falling back to 1 (`:1639-1642`).
+- Before Phase 6 this fill was harmless. Phase 6 counts a stored 0% as a set line tolerance (`lineToleranceLocksDrumTolerance`, `resolveLineTolerance`). So for a line with no line tolerance:
+  1. The user enters drum tolerances +2/−1 in the modal and confirms.
+  2. The server stores the rows at 2/1 and also writes `cableTolerancePercent = 0` on the line.
+  3. `onConfirmed` calls `load()` (`CommercialInquiryDetail.tsx:4225-4227`). The line now resolves to ±0%.
+  4. `drumToleranceLocked` turns true and the on-open effect (`DrumSelectionWorkflowPanel.tsx:246-251`) rewrites the rows to 0/0.
+  5. `rowsNeedPersist` turns true, and the plan is confirmed again at 0/0.
+  6. The drum tolerance inputs are now read-only, and the Cables & Requirements table shows "±0%", a tolerance the user never set.
+- VIP Calculate and Auto-optimize lock such lines the same way, at 0% and 1% respectively.
+- This breaks "lines without a line tolerance behave as before".
+- The new test asserts this fill as intended behaviour (`drumScheduleReconfirm.test.ts:190-192`, "a line with no tolerance takes the plan value as before").
+- The follow-ups note gives the same description: "a line with no tolerance still takes the plan's value, as before".
+- Pass 1's "A line with no tolerance … stays editable" held only until that line's first confirm.
+- **Fix:**
+  - Remove the line write from the confirm entirely: drop the `cableTolerancePercent` spread at `commercialRepository.ts:1546`. The schedule JSON keeps its own `cableTolerancePercent`.
+  - Costing is unaffected: `costingRequestService.ts:128` reads `Number(null)` as 0, the same as the filled 0.
+  - The only other reader that treats null differently is the Cutting & Drums range preview (`CommercialInquiryDetail.tsx:3844`, where null becomes 1). That preview showed 0 after the old fill.
+  - Change the test at `:190-192` to assert that `cableTolerancePercent` stays null, and correct the follow-ups line.
+
+### P6-3: rows open on click. APPROVED (unchanged)
+
+- The menu panel now carries `data-row-click="ignore"`, which is in `CONTROL_SELECTOR` (`ui/rowClick.ts:5`). A click on the panel's padding no longer opens the inquiry. This closes N-P6-5; `data-row-click` is used instead of `role="menu"`.
+- No other row-click code changed.
+
+### P6-4: one row per inquiry. APPROVED (unchanged)
+
+No change in this commit.
+
+### Non-blocking notes
+
+- **N-P6-10.** The server's AUTO paths build drum rows without the line tolerance. Auto-optimize and VIP Calculate take each row's drum tolerance from the optimizer (`inquiryAutoDrumSchedule.ts:48-55`). For tolerance they use the stored schedule's value before the line's (`commercialRepository.ts:1639-1642`), or a fixed 0 (`vipCalculateService.ts:397`). On a line with a set tolerance, those drum lines carry the optimizer's value until the modal is opened. The on-open rewrite then confirms them again, apparently as MANUAL, because the modal opens in Manual mode for lines with rows. That would stop VIP Calculate from regenerating the plan; I did not confirm which plan source the reconfirm sends. The Done-when is scoped to the modal, so this is not blocking. Passing the line tolerance into `autoDrumScheduleFromPlan` (or applying `applyLineToleranceToDrumRows` on the server before the confirm) would make the drum lines right from the start.
+- **N-P6-11.** N-P6-3 (`autoConfirmAttemptKey` leaves out the drum tolerances) is still open and still latent.
+- **N-P6-12.** The new DB test's set-tolerance case leaves the rows' drum tolerances (2/1) equal to the line's (+2/−1), so it would not catch a confirm that changed the rows. That is not the subject of the test; the point is noted only for the rewrite in the fix above.
+- N-P6-1, N-P6-2 (the costing-STALE note added to the follow-ups), N-P6-5 and N-P6-6 are closed by this commit.
+
+### Verdict
+
+- P6-1: **APPROVED**.
+- P6-2: **FIX REQUIRED**. `commercialRepository.ts:1546` still writes the confirm's tolerance onto a line that has none (0 from the modal and VIP Calculate, up to 1 from Auto-optimize). Under Phase 6 a stored 0% counts as a set line tolerance, so a line without one is locked at that value and its drum tolerances are reset after its first confirm. The test at `drumScheduleReconfirm.test.ts:190-192` asserts this behaviour.
+- P6-3: **APPROVED**.
+- P6-4: **APPROVED**.
+- N-P6-10 to N-P6-12 are non-blocking.

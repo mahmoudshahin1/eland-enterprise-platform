@@ -147,13 +147,13 @@ describe('drum schedule reconfirm', () => {
     );
   });
 
-  it('Phase 6: confirming a plan keeps a line tolerance that is already set, and fills one that is not', async () => {
+  it('Phase 6: confirming a plan never writes the line tolerance, and a set one fixes the drum tolerances', async () => {
     const prisma = getPrisma();
     assert.ok(prisma);
     const drum = await prisma.drumMaster.findFirst({ where: { status: 'ACTIVE' }, select: { drumCode: true } });
     assert.ok(drum?.drumCode, 'an active drum master row is required');
     const rows = [
-      { drumCode: drum.drumCode, noOfDrums: 2, cuttingLengthM: 500, drumTolerancePercent: 2, drumTolerancePositivePercent: 2, drumToleranceNegativePercent: 1 },
+      { drumCode: drum.drumCode, noOfDrums: 2, cuttingLengthM: 500, drumTolerancePercent: 5, drumTolerancePositivePercent: 5, drumToleranceNegativePercent: 4 },
     ];
     const make = (suffix: string, tolerance: number | null) =>
       prisma.commercialInquiry.create({
@@ -186,9 +186,15 @@ describe('drum schedule reconfirm', () => {
     const keptLine = await prisma.commercialInquiryLine.findUnique({ where: { id: kept.lines[0].id } });
     assert.equal(Number(keptLine?.cableTolerancePercent), 2);
     assert.equal((keptLine?.configurationPayload as Record<string, unknown> | null)?.cableToleranceNegativePercent, 1);
+    // The rows sent with 5/4 are stored with the line tolerance (+2 / −1).
+    assert.equal(keptResult.schedule.rows[0].drumTolerancePositivePercent, 2);
+    assert.equal(keptResult.schedule.rows[0].drumToleranceNegativePercent, 1);
 
     const filled = await make('EMPTY', null);
     const filledResult = await confirmInquiryDrumSchedule(filled.id, filled.lines[0].id, { rows, cableTolerancePercent: 0 }, actor);
-    assert.equal(Number(filledResult.line.cableTolerancePercent), 0, 'a line with no tolerance takes the plan value as before');
+    assert.equal(filledResult.line.cableTolerancePercent, null, 'a line with no tolerance stays without one');
+    // With no line tolerance, the drum tolerances are kept as sent.
+    assert.equal(filledResult.schedule.rows[0].drumTolerancePositivePercent, 5);
+    assert.equal(filledResult.schedule.rows[0].drumToleranceNegativePercent, 4);
   });
 });
