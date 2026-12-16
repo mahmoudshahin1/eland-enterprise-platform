@@ -1,7 +1,7 @@
 import { InquiryVersionExpander, InquiryVersionRows } from './InquiryVersionRows';
 import { inquiryRowStage } from './inquiryCardLead';
 import { inquiryVersionValue } from './inquiryVersionValue';
-import { inquiryHasEarlierVersions } from '../../domain/inquiryVersioning';
+import { inquiryHasEarlierVersions, inquiryVersionLabel } from '../../domain/inquiryVersioning';
 import { offerStatusLabel } from '../../domain/inquiryPortalLifecycle';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -206,7 +206,8 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
       case 'inquiryNumber':
         return inquiry.inquiryNumber;
       case 'versionNo':
-        return `V${inquiry.versionNo || 1}`;
+        // Item 10.3: the version text comes from the one shared label.
+        return inquiryVersionLabel(inquiry).text;
       case 'inquiryDate':
         return new Date(inquiry.inquiryDate).toLocaleDateString('en-GB', {
           day: '2-digit',

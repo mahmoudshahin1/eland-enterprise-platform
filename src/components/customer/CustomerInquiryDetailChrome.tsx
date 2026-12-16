@@ -452,7 +452,7 @@ export function CustomerInquiryFooterKpis({
           <div
             key={card.label}
             className={`eq-panel eq-panel-pad min-w-0 transition-colors ${
-              card.isGrandTotal ? 'bg-brand-500 from-white border-emerald-300' : ''
+              card.isGrandTotal ? 'border-emerald-300' : ''
             }`}
           >
             <div className="flex items-center gap-2.5 text-slate-500">

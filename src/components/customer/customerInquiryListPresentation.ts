@@ -5,8 +5,8 @@ import {
   portalCanceledSubtitle,
   portalLifecycleFromInquiry,
   portalLifecycleLabel,
-  portalVersionLabel,
 } from '../../domain/inquiryPortalLifecycle';
+import { inquiryVersionLabel, quotationVersionRow, type InquiryVersionRow } from '../../domain/inquiryVersioning';
 import {
   INQUIRY_KPI_CARDS,
   QUOTATION_KPI_CARDS,
@@ -243,7 +243,9 @@ export function customerInquiryTimelineState(status: string): Array<{
 export type CustomerInquiryListRow = {
   id: string;
   inquiryNumber: string;
+  /** Item 10.3: the version text comes from the one shared label (inquiryVersionLabel / VersionLabel). */
   versionLabel: string;
+  versionRow: InquiryVersionRow;
   createdDate: string;
   projectName: string;
   cableType: string;
@@ -267,7 +269,8 @@ export function buildCustomerInquiryListRow(inquiry: CommercialInquiryDto): Cust
   return {
     id: inquiry.id,
     inquiryNumber: displayInquiryNumber(inquiry),
-    versionLabel: portalVersionLabel(inquiry.versionNo),
+    versionLabel: inquiryVersionLabel(inquiry).text,
+    versionRow: inquiry,
     createdDate: formatCustomerListDate(inquiry.inquiryDate || inquiry.createdAt),
     projectName: inquiry.projectName || inquiry.customerReference || '—',
     cableType: customerCableTypeLabel(inquiry),
@@ -314,6 +317,7 @@ export type CustomerQuotationListRow = {
   inquiryId: string;
   quotationNumber: string;
   versionLabel: string;
+  versionRow: InquiryVersionRow;
   inquiryNumber: string;
   projectName: string;
   issuedDate: string;
@@ -344,7 +348,8 @@ export function sanitizeCustomerQuotationListItem(
     id: quotation.id,
     inquiryId: quotation.inquiryId,
     quotationNumber: quotation.quotationNumber,
-    versionLabel: portalVersionLabel(quotation.versionNo),
+    versionLabel: inquiryVersionLabel(quotationVersionRow(quotation)).text,
+    versionRow: quotationVersionRow(quotation),
     inquiryNumber: displayInquiryNumber({
       inquiryNumber: quotation.inquiry?.inquiryNumber,
       commercialMetadata: quotation.inquiry?.commercialMetadata,

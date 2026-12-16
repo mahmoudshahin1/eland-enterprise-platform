@@ -179,7 +179,7 @@ describe('customer inquiry list presentation', () => {
     });
     assert.equal(row.quotationNumber, 'QUO-26-00015');
     assert.equal(row.statusLabel, 'Approved');
-    assert.equal(row.versionLabel, 'V2');
+    assert.equal(row.versionLabel, 'V2 · Approved');
     assert.match(row.totalLabel, /12,500/);
     assert.equal('materialCostTotal' in row, false);
   });

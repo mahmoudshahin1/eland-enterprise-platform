@@ -20,7 +20,8 @@ import {
 } from '../../app/shellRoutes';
 import { createCustomerInquiry } from '../../services/customerInquiryCreation';
 import { displayInquiryNumber, portalCanceledSubtitle, portalInquiryEditable, portalVersionLabel } from '../../domain/inquiryPortalLifecycle';
-import { Badge, Button, Card, Drawer, Input, Select } from '../ui';
+import { Badge, Button, Card, Drawer, Input, Select, VersionLabel } from '../ui';
+import { shouldOpenOnRowClick } from '../ui/rowClick';
 import type { BadgeTone } from '../ui/Badge';
 import { CustomerPageHero } from './CustomerPageHero';
 import { CustomerListKpiStrip } from './CustomerListKpiStrip';
@@ -605,7 +606,16 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
                     // Item 9.1 / 9.2: the card leads with value, drums and length, in its stage tint.
                     const lead = inquiry ? inquiryCardLead(inquiry) : null;
                     return (
-                      <Card key={row.id} stage={lead?.stage} interactive={false} className="h-full [&>div]:h-full">
+                      <Card
+                        key={row.id}
+                        stage={lead?.stage}
+                        onClick={(event) => {
+                          // Item 9.4: the card opens the inquiry; its checkbox and buttons keep their own action.
+                          if (shouldOpenOnRowClick(event)) openInquiry(row.id);
+                        }}
+                        data-testid="inquiry-card"
+                        className="h-full cursor-pointer [&>div]:h-full"
+                      >
                         <div className="h-full flex flex-col justify-between">
                         <div>
                           {/* Item 9.1: value, drums and length are the card's first line. */}
@@ -628,9 +638,7 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
                               >
                                 {row.inquiryNumber}
                               </button>
-                              <span className="rounded-none bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
-                                {row.versionLabel}
-                              </span>
+                              <VersionLabel version={row.versionRow} />
                             </div>
                             <InquiryStatusBadge label={row.statusLabel} tone={row.statusTone} detail={row.statusDetail} />
                           </div>
@@ -747,9 +755,7 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
                                   onClick={() => openInquiry(row.id)}
                                 >
                                   {row.inquiryNumber}{' '}
-                                  <span className="ms-1 rounded-none bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
-                                    {row.versionLabel}
-                                  </span>
+                                  <VersionLabel version={row.versionRow} className="ms-1" />
                                 </button>
                                 </span>
                               </td>
@@ -825,7 +831,7 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
                             >
                               {row.quotationNumber}
                             </button>
-                            <span className="rounded-none bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">{row.versionLabel}</span>
+                            <VersionLabel version={row.versionRow} />
                           </div>
                           <Badge tone={row.statusTone}>{row.statusLabel}</Badge>
                         </div>
@@ -908,7 +914,7 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
                             >
                               {row.quotationNumber}
                             </button>
-                            <span className="ms-1.5 rounded-none bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">{row.versionLabel}</span>
+                            <VersionLabel version={row.versionRow} className="ms-1.5" />
                           </td>
                           <td className="px-3 py-3 font-mono">
                             <button

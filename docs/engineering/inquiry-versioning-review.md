@@ -463,3 +463,69 @@ Checks run:
 - **N-P3-11. Leftover localStorage key.** Browsers keep `eland.to.queueView` from before. It is now ignored, which is correct. A one-time `removeItem` would tidy it.
 - **N-P3-12. Count-up text is not selectable.** The visible KPI number is a CSS counter in `::after`, so it cannot be selected or copied. The sr-only copy keeps it accessible. Acceptable; mention it if users copy KPI figures.
 - **N-P3-13. `PageHeader className="mb-0"` beside the built-in `mb-4`.** Which margin wins depends on Tailwind's utility order (`TechnicalOffice.tsx`). Let `PageHeader` take a `spacing` prop, or remove `mb-4` from it and let pages space with `space-y-*`.
+
+## Phase 3 review (pass 2)
+
+Reviewer: independent reviewer (opus).
+Range reviewed: `9ba28bc..c0d04ba` (whole Phase 3), with the focus on `c0d04ba` ("Phase 3: fixes from review"). Plan: items 9 (9.1-9.5), 10 and 11.
+
+Checks run:
+- `npx tsc --noEmit`: 40 errors, the same as the baseline.
+- `npx tsx --test` on designLayer (19 pass), screenRules (4), inquiryStage (4), inquiryCardLead (4), `technical-office/QueueViewToggle` (3) and customerProductsPage (3). All pass, none fail.
+- `npx vite build --outDir /tmp/vite-review2` builds. I used the emitted CSS to check layer and utility order (see R1). `dist/` was not touched.
+- `c0d04ba` has no server change, so the pass-1 leak check still holds. No cost field reaches the customer.
+- `package.json` is unchanged.
+
+### Verdicts
+
+| Item | Verdict |
+|---|---|
+| 9.1 The card leads with the number | APPROVED |
+| 9.2 Stage colour on the card, not only the pill | APPROVED (open decision: token pairs changed from the plan's list) |
+| 9.3 One radius, one panel padding, one shadow | FIX REQUIRED (R1: one-line regression) |
+| 9.4 The motion layer, CSS only | FIX REQUIRED (R2: the hover lift now runs on no card) |
+| 9.5 Calmer tables | APPROVED |
+| 10 Screen design rules | FIX REQUIRED (small minimum now, the rest accepted as a recorded follow-up) |
+| 11 Every list-or-card screen opens on the list | APPROVED |
+
+**9.1: APPROVED.** On the customer inquiry card, the lead line (value · drums · length) is now the first element in the card body (`CustomerInquiryList.tsx:611-614`). The identity row follows it, and the material and description lines sit under that. The number is still a button. The V2 dashboard list already led with it. "Customer Cable Inquiry" is never the lead. F1 is closed. The new test checks source order, not rendered output (see the notes).
+
+**9.2: APPROVED.** N-P3-1 is resolved. The five foreground tints are now distinct: Cables `slate-400`, Cutting & drums `aluminium-500`, Calculate `warning-700`, Offer `brand-500`, Submit `success-500`. They are still defined once (`index.css:37-46`), all come from existing tokens, and none is orange. The test now asserts that the foregrounds are unique. `--stage-*-fg` is used only for the card band, the dot and the chart fill, never for text. So `slate-400` on white (about 3.4:1) meets the 3:1 non-text contrast level. This departs from the plan's named pairs (`slate-100/700`, `info-50/700`), but those pairs were indistinguishable in this palette. The choice is reasonable and uses no new palette. The implementer must list it under OPEN DECISIONS for owner sign-off. N-P3-2 (the chart computes the stage without `commercialProductsTotal`) is still open. It stays a note.
+
+**9.3: FIX REQUIRED (narrow).** The panels F2 listed now use `eq-panel` / `eq-panel-pad`. `eq-card` takes the shared padding. The hover shadow is a token (`--panel-shadow-hover`), and there is a guard test. In the plan's files, what is left with a radius, shadow or padding literal is buttons, dialogs, dropdown menus and empty-state icons, which are not panels. That meets the Done-when for the files in scope.
+- **R1 (regression).** `src/components/customer/CustomerInquiryDetailChrome.tsx:454-456`, `CustomerInquiryFooterKpis`. The Grand Total card (shown when freight is broken down) has the classes `eq-panel … bg-brand-500 from-white border-emerald-300`. Before this commit, `bg-white` and `bg-brand-500` were both utilities, and the emitted CSS puts `.bg-white` after `.bg-brand-500` (`/tmp/vite-review2` CSS: offset 78677 vs 68546). So `bg-brand-500` was dead and the card was white. Now the white comes from `.eq-panel` in `@layer components`, and the utility `bg-brand-500` wins. The customer's Grand Total card turns navy (`#0050a2`), with `text-emerald-900/950/700` text on it, which is close to unreadable. Fix: drop `bg-brand-500 from-white` and keep the white panel, or use a light tint such as `bg-emerald-50`. Add a test that no `eq-panel` class string carries a dark `bg-*-500+` utility unless its text is light.
+
+**9.4: FIX REQUIRED (narrow).** F3 is fixed. `.eq-panel-in` now fills `backwards`, so the end-state transform no longer blocks `.eq-lift:hover`, and a test guards this. Panel mount, the tab slide and the KPI count-up still run at 160ms and are switched off under reduced motion.
+- **R2.** `src/components/customer/CustomerInquiryList.tsx:608` now passes `interactive={false}`. That was the only card in the app that lifted. `grep eq-lift` finds no other user: no `Card` has an `onClick`, and nothing else sets `interactive`. So the "cards: a hover lift" motion now runs nowhere, and the Done-when ("the four motions run") is not met on any page. Minimum fix: make the customer inquiry card open the inquiry on click. Pass `onClick={() => openInquiry(row.id)}` to `Card`, which turns the lift on by default. Call `stopPropagation` in the checkbox, the number button and the footer buttons and menu. The number stays the keyboard path. This also settles N-P3-7 the other way. Add a render test showing that this card carries `eq-lift`. If the owner accepts "available in the shared Card, used by no card yet", R2 can be waived instead.
+
+**9.5: APPROVED.** The cable lines table now uses `.eq-table` (`CommercialInquiryDetail.tsx:3095`). Headers have `scope="col"`, and `eq-num` goes on columns whose manifest `dataType` is `number` (16 line fields carry it in `inquiryFieldManifest.ts`). The table's own header, cell padding and row styling are gone. The dispatch queue State cell now shows a dot in the status tone (`StatusBadge … dot`, `.eq-status-dot`). So the three tables share row height, label style and figure alignment without restyling themselves. F4a is closed, and F4b is closed for the Done-when part. The cell still prints the raw enum as its label (`TechnicalOfficeDispatchQueueS2.tsx:210`, `label={r.state}`). That is a 10.4 plain-label point, not a 9.5 check, so it moves to the notes and to Phase 4 (item 12 reworks this queue).
+
+**10: FIX REQUIRED (small minimum; the rest may be deferred).** Done since pass 1: the inquiry overview uses `VersionLabel` (`CommercialInquiryDetail.tsx:2845-2848`), the panels use the shared classes, and the `PageHeader` margin is fixed. The implementer's proposal is to accept item 10 as partial, with ActionBar not adopted, customer pages keeping their own hero, page-local notice and loading boxes, and large files not split. I accept this for Phase 3 on two conditions:
+- **R3 (record).** The commit message says the follow-ups are "listed as follow-ups in the review record". The only list there is the reviewer's F5, and the plan forbids the implementer to edit this file. So the implementer must write the follow-up list in their own phase report under OPEN DECISIONS / follow-ups, with a target for each entry:
+  - ActionBar and one primary action on S1, S2, S3, S5, S6 and TeDesignWorkbench go to Phase 4 (items 12 and 13 rebuild those screens and already require one primary action, a menu and the TeDesignWorkbench split).
+  - The customer pages (PageHeader in place of the hero, ActionBar, the shared notice and loading states) and splitting `CustomerInquiryList.tsx` (about 1240 lines) and `V2CustomerInquiryViews.tsx` (about 507) go to a named follow-up batch, done before the final report.
+  - Without that record the deferral is unowned, because no later item covers the customer pages.
+- **R4 (do now; cheap and central to the Done-when "the version label comes from one shared piece").** Replace the page-local version text in the registers with the shared piece:
+  - `CustomerInquiryList.tsx:632`, `:751`, `:828` and `:911`: the `row.versionLabel` spans. Use `VersionLabel`, or `QuotationVersionLabel` for the quotation rows.
+  - `CommercialInquiryList.tsx:209`: the `` `V${inquiry.versionNo || 1}` `` cell. Use `inquiryVersionLabel(inquiry).text`.
+
+  The compare headings in `InquiryVersionsPanel.tsx:131/139` may stay plain "V{n}", since they name the two sides of a diff, not a version state.
+
+**11: APPROVED.** Unchanged since pass 1. `useQueueView` starts on `table`, uses no storage and no URL, and every list/card screen uses it. The test passes.
+
+### FIX REQUIRED (full list)
+
+1. **R1** `src/components/customer/CustomerInquiryDetailChrome.tsx:454-456`: the Grand Total KPI card turns navy with dark green text, because `.eq-panel` (components layer) now loses to `bg-brand-500` (utility). Drop `bg-brand-500 from-white`, or use a light tint. Add a guard test.
+2. **R2** `src/components/customer/CustomerInquiryList.tsx:608`: no card in the app carries `eq-lift` any more, so the hover-lift motion runs nowhere. Make the customer inquiry card clickable (open the inquiry, stopping propagation on inner controls) so that it lifts, and add a render test. The owner may waive this instead.
+3. **R3** Implementer's phase report: write the item 10 follow-up list with a target for each entry (TO ActionBar and split in Phase 4 items 12/13; customer pages, notices/loading and the two large-file splits in a named batch before the final report). Correct the commit claim that the list is "in the review record".
+4. **R4** `CustomerInquiryList.tsx:632/751/828/911` and `CommercialInquiryList.tsx:209`: register version text from `VersionLabel` / `inquiryVersionLabel`, not page-local strings.
+
+### Non-blocking notes
+
+- **N-P3-14. The 9.2 token change needs owner sign-off.** Cables `slate-50/400` and drums `sky-50/aluminium-500` replace the plan's `slate-100/700` and `info-50/700`. List it under OPEN DECISIONS. `--stage-drums-bg` and `--stage-offer-bg` are both `#eef4fa`. They are used only for the ring around the dot, so this is harmless.
+- **N-P3-15. The 9.3 guard test is narrow.** It flags a white bordered box only when the same class string has `rounded-none` or `shadow-sm` **and** `p-N`. A panel written as `border bg-white p-4` would pass. Flag `p-N` on any `border … bg-white` string that is not a button, dialog or menu. It also reads only the 14 listed files. The app-wide sweep is still a follow-up.
+- **N-P3-16. The 9.1 test is a source-order check.** It compares string offsets in the source, not the rendered first line. A render test (`renderToString` of the cards view, then the first text node is the lead) would survive refactors.
+- **N-P3-17. Visual shifts from the padding token.** TO cards go from `p-5` to 1rem, customer panels from `p-3.5` to 1rem, and the TO comment and message panels from `p-2.5` to 1rem. The Total Contract Value box gained a border. These are intended by 9.3 and worth a quick look in the walk-through.
+- **N-P3-18. Raw TO state label.** `TechnicalOfficeDispatchQueueS2.tsx:210` shows `PENDING_ASSIGNMENT`-style enums. Map them to plain labels (10.4) when item 12 rebuilds the queue. `statusToTone` falls back to neutral for TO states it does not know, so those dots are slate.
+- **N-P3-19. Dead class.** `from-white` on the Grand Total card is a gradient stop with no gradient. Remove it with R1.
+- Still open from pass 1, all non-blocking: N-P3-2 (the chart stage input), N-P3-3 (the pill and dot tones differ), N-P3-5 (Recharts `var()` fill, unverified in a browser), N-P3-6 (the stage is derived from internal fields), N-P3-8 (Tabs re-measure on every render; no arrow-key roving), N-P3-9 (regex-on-source tests; the git-history part is fixed), N-P3-10 (`'Customer Cable Inquiry'` still hard-coded in `CustomerProductsPage.tsx:232/317` and `customerInquiryCreation.ts:18`), N-P3-11 (leftover localStorage key), N-P3-12. N-P3-4 (orange underline) and N-P3-13 (PageHeader margin) are closed.

@@ -220,7 +220,7 @@ describe('review pass 1 fixes', () => {
 
   it('9.1: the customer card opens with value, drums and length', () => {
     const src = read('src/components/customer/CustomerInquiryList.tsx');
-    const card = src.slice(src.indexOf('<Card key={row.id}'));
+    const card = src.slice(src.indexOf('data-testid="inquiry-card"'));
     const lead = card.indexOf('data-testid="inquiry-card-lead"');
     assert.ok(lead > 0);
     assert.ok(lead < card.indexOf('type="checkbox"'), 'the lead line comes before the number row');
@@ -237,5 +237,37 @@ describe('review pass 1 fixes', () => {
   it('the tab underline is brand blue, since orange is kept for Approved', () => {
     assert.match(block('.eq-tab-indicator'), /background: var\(--color-brand-500\)/);
     assert.ok(!read('src/components/ui/Tabs.tsx').includes('accent-500'));
+  });
+});
+
+describe('review pass 2 fixes', () => {
+  it('R1: the Grand Total card stays a light panel with dark text (no navy fill)', () => {
+    const src = read('src/components/customer/CustomerInquiryDetailChrome.tsx');
+    assert.ok(!/isGrandTotal \? '[^']*\bbg-brand-500/.test(src), 'the grand total card has no navy fill');
+    assert.match(src, /isGrandTotal \? 'text-emerald-900/);
+  });
+
+  it('R2: the customer inquiry card opens on click and lifts; its controls keep their own action', async () => {
+    const { shouldOpenOnRowClick } = await import('./rowClick');
+    const card = { contains: (el: unknown) => el === button || el === checkbox } as unknown as Element;
+    const button = { closest: () => button } as unknown as Element;
+    const checkbox = { closest: () => checkbox } as unknown as Element;
+    const text = { closest: () => null } as unknown as Element;
+    assert.equal(shouldOpenOnRowClick({ target: text, currentTarget: card }), true);
+    assert.equal(shouldOpenOnRowClick({ target: button, currentTarget: card }), false);
+    assert.equal(shouldOpenOnRowClick({ target: checkbox, currentTarget: card }), false);
+    const src = read('src/components/customer/CustomerInquiryList.tsx');
+    const cardTag = src.slice(src.indexOf('<Card\n'), src.indexOf('>', src.indexOf('data-testid="inquiry-card"')));
+    assert.match(cardTag, /shouldOpenOnRowClick\(event\)\) openInquiry\(row\.id\)/);
+    assert.ok(!/interactive=\{false\}/.test(cardTag));
+    assert.match(renderToString(<Card onClick={() => undefined} stage="offer">x</Card>), /eq-lift/);
+  });
+
+  it('R4: register version text comes from the shared version label', () => {
+    const list = read('src/components/customer/CustomerInquiryList.tsx');
+    assert.ok(!/\{row\.versionLabel\}/.test(list), 'no screen writes its own version text');
+    assert.ok((list.match(/<VersionLabel version=\{row\.versionRow\}/g) || []).length >= 4);
+    assert.match(read('src/components/inquiry-quotation/CommercialInquiryList.tsx'), /case 'versionNo':[\s\S]{0,120}inquiryVersionLabel\(inquiry\)\.text/);
+    assert.ok(!/`V\$\{inquiry\.versionNo/.test(read('src/components/inquiry-quotation/CommercialInquiryList.tsx')));
   });
 });
