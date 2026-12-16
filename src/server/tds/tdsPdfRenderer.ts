@@ -39,7 +39,8 @@ function paintScene(c: PdfCanvas, scene: DiagramScene, x: number, y: number, wid
           fill: shape.fill,
           stroke: shape.stroke,
           strokeWidth: shape.strokeWidth === undefined ? undefined : shape.strokeWidth * k,
-          opacity: shape.strokeOpacity,
+          opacity: shape.opacity,
+          strokeOpacity: shape.strokeOpacity,
         });
         break;
       case 'ellipse':
@@ -47,7 +48,21 @@ function paintScene(c: PdfCanvas, scene: DiagramScene, x: number, y: number, wid
           fill: shape.fill,
           stroke: shape.stroke,
           strokeWidth: shape.strokeWidth === undefined ? undefined : shape.strokeWidth * k,
+          opacity: shape.opacity,
+          strokeOpacity: shape.strokeOpacity,
         });
+        break;
+      case 'path':
+        c.path(
+          shape.points.map(([x, y]) => [px(x), py(y)] as [number, number]),
+          shape.closed ?? false,
+          {
+            fill: shape.fill,
+            stroke: shape.stroke,
+            strokeWidth: shape.strokeWidth === undefined ? undefined : shape.strokeWidth * k,
+            strokeOpacity: shape.strokeOpacity,
+          }
+        );
         break;
       case 'ring':
         c.ring(px(shape.cx), py(shape.cy), shape.rInner * k, shape.rOuter * k, shape.fill);

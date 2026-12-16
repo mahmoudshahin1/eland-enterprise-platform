@@ -40,6 +40,7 @@ function recordingCanvas() {
     ellipse: () => undefined,
     ring: () => undefined,
     line: () => undefined,
+    path: () => undefined,
     text: (text, x, y, options) => {
       texts.push({ text, x, y, options });
       return options.size * 1.2;

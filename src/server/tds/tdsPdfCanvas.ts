@@ -23,7 +23,9 @@ export interface ShapeStyle {
   fill?: Paint;
   stroke?: string;
   strokeWidth?: number;
+  /** Opacity of the fill, and of the stroke unless `strokeOpacity` is given. */
   opacity?: number;
+  strokeOpacity?: number;
   radius?: number;
 }
 
@@ -33,6 +35,8 @@ export interface PdfCanvas {
   ellipse(cx: number, cy: number, rx: number, ry: number, style: ShapeStyle): void;
   ring(cx: number, cy: number, rInner: number, rOuter: number, fill: string): void;
   line(x1: number, y1: number, x2: number, y2: number, color: string, width: number, opacity?: number): void;
+  /** Polyline (closed and filled when `closed`) with round caps and joins. */
+  path(points: Array<[number, number]>, closed: boolean, style: ShapeStyle): void;
   /** Draws text with its top edge at `y`; returns the height used. */
   text(text: string, x: number, y: number, options: TextOptions): number;
   measureText(text: string, width: number, options: Omit<TextOptions, 'color'>): number;
@@ -105,8 +109,9 @@ export function createPdfKitCanvas(doc: PDFKit.PDFDocument): PdfCanvas {
     if (style.stroke) {
       doc.save();
       buildPath();
-      if (style.opacity !== undefined) doc.strokeOpacity(style.opacity);
-      doc.lineWidth(pt(style.strokeWidth ?? 0.2)).stroke(style.stroke);
+      const strokeOpacity = style.strokeOpacity ?? style.opacity;
+      if (strokeOpacity !== undefined) doc.strokeOpacity(strokeOpacity);
+      doc.lineWidth(pt(style.strokeWidth ?? 0.2)).lineCap('round').lineJoin('round').stroke(style.stroke);
       doc.restore();
     }
   };
@@ -125,6 +130,18 @@ export function createPdfKitCanvas(doc: PDFKit.PDFDocument): PdfCanvas {
     ellipse(cx, cy, rx, ry, style) {
       const box = { x: pt(cx - rx), y: pt(cy - ry), w: pt(2 * rx), h: pt(2 * ry) };
       paint(() => doc.ellipse(pt(cx), pt(cy), pt(rx), pt(ry)), style, box);
+    },
+    path(points, closed, style) {
+      if (points.length < 2) return;
+      const xs = points.map(([x]) => x);
+      const ys = points.map(([, y]) => y);
+      const box = { x: pt(Math.min(...xs)), y: pt(Math.min(...ys)), w: pt(Math.max(...xs) - Math.min(...xs)), h: pt(Math.max(...ys) - Math.min(...ys)) };
+      const build = () => {
+        doc.moveTo(pt(points[0][0]), pt(points[0][1]));
+        for (let i = 1; i < points.length; i++) doc.lineTo(pt(points[i][0]), pt(points[i][1]));
+        if (closed) doc.closePath();
+      };
+      paint(build, closed ? style : { ...style, fill: undefined }, box);
     },
     ring(cx, cy, rInner, rOuter, fill) {
       doc.save();
