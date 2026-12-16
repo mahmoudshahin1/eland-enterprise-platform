@@ -84,7 +84,7 @@ import {
 } from './inquiryWorkspaceTabs';
 import { isV2InquiryMetadata } from '../../domain/v2InquiryWorkflow';
 import { canCalculateInquiry, canSubmitInquiry } from '../../domain/inquiryProcessCommands';
-import { portalCanApprove, portalCanceledSubtitle, portalInquiryEditable, portalLifecycleFromInquiry, portalVersionLabel } from '../../domain/inquiryPortalLifecycle';
+import { portalCanApprove, portalCanceledSubtitle, portalInquiryEditable, portalLifecycleFromInquiry } from '../../domain/inquiryPortalLifecycle';
 import { formatVersionChangeLines, type VersionChangeItem } from '../../domain/inquiryVersionDiff';
 import { customerInquiryDetailPath } from '../../app/shellRoutes';
 import { fetchV2Quotation, v2QuotationPdfUrl, type V2QuotationDto } from '../../services/v2QuotationApiService';
@@ -4241,7 +4241,8 @@ function CanceledVersionBanner({ inquiry }: { inquiry: CommercialInquiryDto }) {
   return (
     <div className="rounded-none border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
       <p className="font-semibold">
-        Version {portalVersionLabel(inquiry.versionNo)} was canceled
+        <VersionLabel version={inquiry} className="me-1.5" />
+        This version was canceled
         {subtitle ? ` (${subtitle}${dateLabel})` : ''}.
       </p>
       {lines.length > 0 && (

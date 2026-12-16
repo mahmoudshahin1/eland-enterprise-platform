@@ -35,6 +35,7 @@ import {
 } from '../../services/inquiryFieldManifest';
 import { StatCard } from '../ui/StatCard';
 import { StatusBadge } from '../ui/Badge';
+import { VersionLabel } from '../ui/VersionLabel';
 
 interface CommercialInquiryListProps {
   onOpen: (id: string) => void;
@@ -46,6 +47,8 @@ interface CommercialInquiryListProps {
 
 /** Item 9.5: figure columns are right-aligned in tabular digits. */
 function isFigureColumn(col: { id: string; dataType?: string }): boolean {
+  // The version column holds a label such as "V2 · Current", so it is text, not a figure.
+  if (col.id === 'versionNo') return false;
   return col.dataType === 'number' || col.id === 'lineCount' || col.id === 'estimatedValue';
 }
 
@@ -560,8 +563,8 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                             title={`Open ${row.inquiryNumber}`}
                           >
                             {row.inquiryNumber}
-                            {row.versionNo ? ` - V${row.versionNo}` : ''}
                           </button>
+                          <VersionLabel version={row} className="ms-1.5" />
                           </span>
                         ) : col.id === 'customerReference' ? (
                           <span className="font-mono font-medium text-slate-700">

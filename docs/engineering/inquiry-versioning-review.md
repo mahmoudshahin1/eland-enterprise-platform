@@ -529,3 +529,95 @@ Checks run:
 - **N-P3-18. Raw TO state label.** `TechnicalOfficeDispatchQueueS2.tsx:210` shows `PENDING_ASSIGNMENT`-style enums. Map them to plain labels (10.4) when item 12 rebuilds the queue. `statusToTone` falls back to neutral for TO states it does not know, so those dots are slate.
 - **N-P3-19. Dead class.** `from-white` on the Grand Total card is a gradient stop with no gradient. Remove it with R1.
 - Still open from pass 1, all non-blocking: N-P3-2 (the chart stage input), N-P3-3 (the pill and dot tones differ), N-P3-5 (Recharts `var()` fill, unverified in a browser), N-P3-6 (the stage is derived from internal fields), N-P3-8 (Tabs re-measure on every render; no arrow-key roving), N-P3-9 (regex-on-source tests; the git-history part is fixed), N-P3-10 (`'Customer Cable Inquiry'` still hard-coded in `CustomerProductsPage.tsx:232/317` and `customerInquiryCreation.ts:18`), N-P3-11 (leftover localStorage key), N-P3-12. N-P3-4 (orange underline) and N-P3-13 (PageHeader margin) are closed.
+
+## Phase 3 review (pass 3)
+
+Reviewer: independent reviewer (opus).
+Range reviewed: `9ba28bc..fb127dd` (whole Phase 3). The focus is `fb127dd` ("Phase 3: fixes from second review") against R1-R4. Plan: items 9 (9.1-9.5), 10 and 11.
+
+Checks run:
+- `npx tsc --noEmit`: 40 errors, the same as the baseline. None is in a file this commit touches. The one hit on a name match, `V2CustomerInquiryListPage.tsx:58`, is not changed in the range.
+- `npx tsx --test`: designLayer (22 pass), customerInquiryListPresentation (10), screenRules (4), customerProductsPage (3). No failures.
+- `src/server/t14T15T18BatchChecks.test.ts` alone: 7 pass. It tests the Import Center xlsx pipeline (`processTicketWorkbookFile`). No file in the range touches that pipeline. The range's only server changes are pricing attach, the list route and the KPI stage. I read the single suite failure ("reading 'sheets'") as a load-dependent flake that is unrelated to Phase 3.
+- `fb127dd` has no server change, so the pass-1 leak check still holds. No cost field reaches the customer. `package.json` is unchanged. I did not build. `dist/` was not touched.
+
+### Verdicts
+
+| Item | Verdict |
+|---|---|
+| 9.1 The card leads with the number | APPROVED |
+| 9.2 Stage colour on the card, not only the pill | APPROVED (open decision recorded: token pairs) |
+| 9.3 One radius, one panel padding, one shadow | APPROVED |
+| 9.4 The motion layer, CSS only | APPROVED |
+| 9.5 Calmer tables | APPROVED |
+| 10 Screen design rules | FIX REQUIRED (small: S1 record, S2 one line) |
+| 11 Every list-or-card screen opens on the list | APPROVED |
+
+**R1: closed.** In `CustomerInquiryDetailChrome.tsx:455`, the Grand Total card is `eq-panel eq-panel-pad … border-emerald-300`, with no `bg-*` utility. The white comes from `.eq-panel`, and the green border utility overrides the panel border. The text stays emerald on white, as it looked before Phase 3. The guard test covers this card only (see N-P3-21).
+
+**R2: closed.** The customer inquiry card (`CustomerInquiryList.tsx:609-618`) now has `onClick`, so `Card` adds `eq-lift`, and the hover lift runs again. I checked each control inside the card against `shouldOpenOnRowClick` (`src/components/ui/rowClick.ts`):
+- The checkbox (`input`), the number button, the View, Continue and Quotation buttons, and the RowActions "View" and "More actions" icon buttons and the menu items are all `button` or `input`. The click lands on a control inside the card, so the card does not open the inquiry. Each control runs only its own handler.
+- The RowActions menu is rendered in place, not in a portal, so `container.contains(control)` holds.
+- A drag-select of text does not open the card.
+- The card view has no version expander. The expander and `InquiryExpandPanel` exist only in the table view, which this commit did not change.
+- Keyboard: the number button stays the keyboard path (10.8).
+
+Small edges are in N-P3-22.
+
+**R3: closed for what is listed, but incomplete. See S1.** `docs/engineering/inquiry-versioning-followups.md` holds the item 10 follow-up table with a target for each row. The commit message corrects the earlier claim. The 9.2 token change is under open decisions.
+
+**R4: closed for the lines named.** These all go through `inquiryVersionLabel` / `VersionLabel`:
+- `CustomerInquiryList.tsx:641`, `:758`, `:834` and `:917`
+- `CommercialInquiryList.tsx:209-210`
+- the customer row presentation (`versionLabel` / `versionRow`)
+
+Callers of the changed text:
+- `row.versionLabel` is now read only by the customer quotations Excel export (`CustomerInquiryList.tsx:309`). It writes "V2 · Approved" in place of "V2", which is the intended label.
+- The customer inquiry CSV has no version column.
+- Search is server-side (`q`) and never reads the label.
+- `portalVersionLabel` is unchanged ("V{n}"), and its test still passes.
+- The staff register `cellValue('versionNo')` feeds only the cell and the CSV export. Sorting is server-side by field.
+
+So nothing breaks. Two leftovers and one alignment point are in S2 and the notes.
+
+**9.1: APPROVED.** The lead line is still the first element in the card body (`CustomerInquiryList.tsx:621-623`), above the identity row. The only change in this row is the version pill, now `VersionLabel`.
+
+**9.2: APPROVED.** Unchanged since pass 2. The token change from the plan's pairs is listed under open decisions in the implementer's record, so the owner can sign it off there. N-P3-2 stays a note.
+
+**9.3: APPROVED.** R1 is fixed. No panel in the plan's files carries its own radius, padding or shadow.
+
+**9.4: APPROVED.** All four motions now run on a page: panel mount, the tab slide, the KPI count-up, and the card lift on the customer inquiry card. Each runs at 160ms. Reduced motion switches all of them off (`index.css:506-516`, including `.eq-lift:hover { transform: none !important }`). No dependency was added.
+
+**9.5: APPROVED.** Unchanged since pass 2. See N-P3-23 for the Version column alignment.
+
+**10: FIX REQUIRED (small).** R3 and R4 are done as pass 2 worded them. The condition for accepting item 10 as partial was that every deferred part has an owner and a target. The record leaves some parts unowned, and one register still writes its own version text.
+- **S1 (record).** `docs/engineering/inquiry-versioning-followups.md:12` covers the customer pages only as "inquiry list, inquiry detail, quotations", and only for PageHeader, notices and loading. Add these, with a target for each:
+  - (a) ActionBar with one primary action on the customer pages. Pass 2 R3 named it, and no row covers it now.
+  - (b) The customer pages in scope that the row does not name: `CustomerDashboard.tsx`, `V2CustomerDashboardPage.tsx`, `V2CustomerInquiryListPage.tsx`, `V2CustomerInquiryDetailPage.tsx`, `V2CustomerQuotationsPage.tsx` and `CustomerQuotationView.tsx`. Naming them as "all nine customer files in the 10 scope list" is enough.
+  - (c) The Technical Office page-local loading cards and notices (10.5). These are S1:84, S3:93, S5:107 and S6:41, and the S2 "Loading queue..." row. Phase 4 items 12/13 will likely absorb them, but the row should say so.
+  - (d) The version text listed under S2 that stays for now.
+- **S2 (do now; one line, same register as R4).** `src/components/customer/CustomerInquiryList.tsx:1131`. The table view's expand panel still renders `<Badge tone="neutral">{portalVersionLabel(inquiry.versionNo)}</Badge>`. That gives "V2" in a grey pill, right under a row whose pill now reads "V2 · Current". Use `<VersionLabel version={inquiry} />`, and drop the `portalVersionLabel` import if it is then unused. Extend the R4 test so that `portalVersionLabel(` does not occur in this file. Two more spots can go into the follow-up record (S1 d) instead of being changed now:
+  - `CommercialInquiryList.tsx:563`: the " - V{n}" suffix on the staff register's number button. The Version column beside it already shows the shared label.
+  - `CommercialInquiryDetail.tsx:4244`: the sentence "Version V{n} was canceled".
+
+**11: APPROVED.** Unchanged. `useQueueView` starts on `table` with no storage, and the test passes.
+
+### FIX REQUIRED (full list)
+
+1. **S1** `docs/engineering/inquiry-versioning-followups.md:12`: add owned, targeted rows for (a) ActionBar and one primary action on the customer pages, (b) all nine customer files in the item 10 scope, (c) the Technical Office page-local loading and notice states, and (d) the version text left at `CommercialInquiryList.tsx:563` and `CommercialInquiryDetail.tsx:4244`.
+2. **S2** `src/components/customer/CustomerInquiryList.tsx:1131`: the expand-panel version pill must come from `VersionLabel`, not `portalVersionLabel`. Add a test line.
+
+### Non-blocking notes
+
+- **N-P3-20. Quotation rows read "Current" when they are rejected or expired.** `sanitizeCustomerQuotationListItem` calls `quotationVersionRow(quotation)` with no inquiry. A REJECTED or expired quotation that is still `isCurrent` therefore shows "V1 · Current" next to a "Rejected" or "Expired" status. A quotation on an earlier inquiry version reads Superseded only if the server marked the quotation itself. These are the semantics of the shared function, which `V2CustomerQuotationsPage` also uses, so the screens agree. Still, "Current" next to "Rejected" can confuse. The owner can decide whether the label should only carry Approved and Superseded for quotations. The `quotation.inquiry` DTO has no `isCurrent` to pass.
+- **N-P3-21. Narrow R1 guard.** The test checks the Grand Total card only. Pass 2 asked for a general check: no `eq-panel` class string with a dark `bg-*-500+` fill unless its text is light. A grep over `src/components` for `eq-panel[^"'`]*\bbg-[a-z]+-(5|6|7|8|9)00` is cheap.
+- **N-P3-22. Card click edges.**
+  - The RowActions dropdown has no `role="menu"`. A click on its 4px padding, or on the gap between items, counts as a card click and opens the inquiry. Add `role="menu"` (the selector already ignores it) or `data-row-click="ignore"`.
+  - While the card is hovered, its `transform` makes it a stacking context, so the open menu's `z-20` is confined to the card. Today no later sibling is positioned, so the menu still paints on top. A positioned element added to the next card would cover it. Worth a look in the walk-through.
+  - A click on the card body while the menu is open first closes the menu (window `mousedown`), then opens the inquiry. That is acceptable.
+- **N-P3-23. The Version column is aligned as a figure.** In the staff register, `versionNo` has `dataType: 'number'` (`inquiryFieldManifest.ts:70`), so `isFigureColumn` right-aligns it with `eq-num`. It now holds the text "V2 · Current", which should be left-aligned like other labels. Exclude `versionNo` in `isFigureColumn` (`CommercialInquiryList.tsx:48-50`).
+- **N-P3-24. Export details.**
+  - The customer quotations Excel "Version" column is 10 wide, and "V2 · Superseded" is 15 characters. Widen it to about 16.
+  - The staff CSV is written without a UTF-8 BOM, so Excel on Windows may show "·" as "Â·". The Offer column already had this.
+- **N-P3-25. The R2 test reads the source.** It checks the JSX text of the card tag and the helper in isolation. A `renderToString` of the cards view with a click simulation would be sturdier (same family as N-P3-9 and N-P3-16).
+- Still open and non-blocking: N-P3-2, N-P3-3, N-P3-5, N-P3-6, N-P3-8, N-P3-9, N-P3-10, N-P3-11, N-P3-12, N-P3-15, N-P3-16, N-P3-17, N-P3-18 (owned in the follow-up record) and N-P3-14 (recorded as an open decision). N-P3-19 is closed with R1.

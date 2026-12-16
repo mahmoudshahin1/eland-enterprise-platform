@@ -19,7 +19,7 @@ import {
   CUSTOMER_HOME_PATH,
 } from '../../app/shellRoutes';
 import { createCustomerInquiry } from '../../services/customerInquiryCreation';
-import { displayInquiryNumber, portalCanceledSubtitle, portalInquiryEditable, portalVersionLabel } from '../../domain/inquiryPortalLifecycle';
+import { displayInquiryNumber, portalCanceledSubtitle, portalInquiryEditable } from '../../domain/inquiryPortalLifecycle';
 import { Badge, Button, Card, Drawer, Input, Select, VersionLabel } from '../ui';
 import { shouldOpenOnRowClick } from '../ui/rowClick';
 import type { BadgeTone } from '../ui/Badge';
@@ -306,7 +306,7 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = ({
   const handleExportQuotationsExcel = () => {
     void exportRowsToExcel('quotations', 'Quotations', quotationRows, [
       { header: 'Quotation #', value: (row) => row.quotationNumber, width: 22 },
-      { header: 'Version', value: (row) => row.versionLabel, width: 10 },
+      { header: 'Version', value: (row) => row.versionLabel, width: 16 },
       { header: 'Inquiry #', value: (row) => row.inquiryNumber, width: 22 },
       { header: 'Project', value: (row) => row.projectName, width: 30 },
       { header: 'Issued Date', value: (row) => row.issuedDate, width: 14 },
@@ -1128,7 +1128,7 @@ function InquiryExpandPanel({
         <div className="flex items-center gap-2 min-w-0">
           <FileText className="h-4 w-4 text-brand-600 shrink-0" />
           <p className="font-mono font-bold text-brand-800">{displayInquiryNumber(inquiry)}</p>
-          <Badge tone="neutral">{portalVersionLabel(inquiry.versionNo)}</Badge>
+          <VersionLabel version={inquiry} />
           <InquiryStatusBadge
             label={inquiryKpiBucketLabel(panelBucket)}
             tone={inquiryBucketTone(panelBucket)}

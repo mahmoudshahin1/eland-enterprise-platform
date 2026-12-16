@@ -270,4 +270,16 @@ describe('review pass 2 fixes', () => {
     assert.match(read('src/components/inquiry-quotation/CommercialInquiryList.tsx'), /case 'versionNo':[\s\S]{0,120}inquiryVersionLabel\(inquiry\)\.text/);
     assert.ok(!/`V\$\{inquiry\.versionNo/.test(read('src/components/inquiry-quotation/CommercialInquiryList.tsx')));
   });
+
+  it('S2: no screen in scope builds its own version text', () => {
+    for (const file of [
+      'src/components/customer/CustomerInquiryList.tsx',
+      'src/components/inquiry-quotation/CommercialInquiryList.tsx',
+      'src/components/inquiry-quotation/CommercialInquiryDetail.tsx',
+    ]) {
+      const src = read(file);
+      assert.ok(!src.includes('portalVersionLabel('), `${file} uses the shared VersionLabel`);
+      assert.ok(!/V\$\{row\.versionNo/.test(src), `${file} writes no " - V{n}" of its own`);
+    }
+  });
 });
