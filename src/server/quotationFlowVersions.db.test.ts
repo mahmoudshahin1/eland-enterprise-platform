@@ -616,4 +616,25 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
     const view = await getTechnicalOfficeQuotation(row.id, people.eng1);
     assert.equal(view.canEdit, false, 'the earlier engineer cannot change the replaced version');
   });
+
+  // ------------------------------------------------------------------------------------------
+  // Cancelled
+
+  it('a cancelled quotation is read-only for the engineer who held it', async () => {
+    const row = await at('taken');
+    await cancelInquiry(row.id, people.sales, { reason: 'Customer dropped it' });
+    const line = row.lines[1];
+    await assert.rejects(act(row.id, 'release', people.eng1), /cancelled/);
+    await assert.rejects(updateTechnicalOfficeLine(row.id, line.id, { description2: 'Changed after cancel' }, people.eng1), /cancelled/);
+    await assert.rejects(updateTechnicalOfficeLine(row.id, line.id, { requestedLengthMeters: 1200 }, people.eng1), /cancelled/);
+    await assert.rejects(uploadTechnicalOffer(row.id, line.id, pdf, people.eng1), /cancelled/);
+    await assert.rejects(addTechnicalOfficeLine(row.id, { custom: true, description: 'Extra cable' }, people.eng1), /cancelled/);
+    await assert.rejects(stampTechnicalContainerStudy(row.id, people.eng1), /cancelled/);
+    await assert.rejects(recalculateTechnicalOfficeQuotation(row.id, people.eng1), /cancelled/);
+    const view = await getTechnicalOfficeQuotation(row.id, people.eng1);
+    assert.equal(view.canEdit, false);
+    assert.match(view.lockedReason ?? '', /cancelled/);
+    const after = await lines(row.id);
+    assert.equal(after[1].description2, null);
+  });
 });

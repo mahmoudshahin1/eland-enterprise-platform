@@ -143,6 +143,7 @@ async function loadInquiryForTechnical(inquiryId: string) {
       inquiryNumber: true,
       versionNo: true,
       isCurrent: true,
+      status: true,
       customerName: true,
       projectName: true,
       customerReference: true,
@@ -237,7 +238,7 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
   const stamp = readContainerStudyStamp(inquiry.commercialMetadata, inquiry.id);
   const fingerprint = technicalDrumFingerprint(inquiry.lines);
   const lock = readFlowLockMeta(inquiry.commercialMetadata, inquiry.id);
-  const lockedReason = inquiry.isCurrent ? flowWriteLockedReason(lock, actor) : 'This is an earlier version and is read-only.';
+  const lockedReason = inquiry.isCurrent ? closedReason(inquiry.status) ?? flowWriteLockedReason(lock, actor) : 'This is an earlier version and is read-only.';
   return {
     inquiryId: inquiry.id,
     inquiryNumber: inquiry.inquiryNumber,
@@ -304,15 +305,22 @@ async function assertLineOfInquiry(inquiryId: string, lineId: string) {
       drumSchedule: true,
       cableTolerancePercent: true,
       requestedLengthMeters: true,
-      inquiry: { select: { id: true, isCurrent: true, commercialMetadata: true } },
+      inquiry: { select: { id: true, isCurrent: true, status: true, commercialMetadata: true } },
     },
   });
   if (!line) throw new QuotationFlowError('That cable line is not on this quotation.', 'NOT_FOUND');
   return line;
 }
 
-function assertWritable(inquiry: { id: string; isCurrent: boolean; commercialMetadata: unknown }, actor: RequestActor) {
+/** A cancelled or closed quotation left every box: nobody changes it any more. */
+function closedReason(status: string): string | null {
+  return status === 'CANCELLED' || status === 'CLOSED' ? `This quotation is ${status.toLowerCase()} and is read-only.` : null;
+}
+
+function assertWritable(inquiry: { id: string; isCurrent: boolean; status: string; commercialMetadata: unknown }, actor: RequestActor) {
   if (!inquiry.isCurrent) throw new QuotationFlowError('This is an earlier version and is read-only.', 'INVALID_STATE');
+  const closed = closedReason(inquiry.status);
+  if (closed) throw new QuotationFlowError(closed, 'INVALID_STATE');
   const reason = flowWriteLockedReason(readFlowLockMeta(inquiry.commercialMetadata, inquiry.id), actor);
   if (reason) throw new QuotationFlowError(reason, 'INVALID_STATE');
   if (!readFlowLockMeta(inquiry.commercialMetadata, inquiry.id)) {
@@ -384,7 +392,7 @@ async function loadWritableInquiry(inquiryId: string, actor: RequestActor) {
   const prisma = prismaOrThrow();
   const inquiry = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
-    select: { id: true, isCurrent: true, commercialMetadata: true, customerMasterId: true },
+    select: { id: true, isCurrent: true, status: true, commercialMetadata: true, customerMasterId: true },
   });
   if (!inquiry) throw new QuotationFlowError(`Quotation ${inquiryId} was not found.`, 'NOT_FOUND');
   assertWritable(inquiry, actor);
