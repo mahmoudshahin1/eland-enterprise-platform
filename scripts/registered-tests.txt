@@ -396,9 +396,11 @@ src/server/quotationFlow.db.test.ts
 src/server/quotationFlowRules.db.test.ts
 src/server/quotationFlowSalesList.db.test.ts
 src/server/quotationFlowAccounts.db.test.ts
+src/server/quotationFlowBox.db.test.ts
 src/components/quotation-flow/SalesTechnicalPathWorkspace.test.tsx
 src/components/quotation-flow/TechQuoteHelpers.test.tsx
 src/components/quotation-flow/ToQuotationBoxes.test.tsx
+src/components/quotation-flow/ToBoxDashboard.test.tsx
 src/server/containerStudyTechnicalOfficeView.test.ts
 src/server/quotationFlowNotifications.test.ts
 src/server/quotationFlowCore.db.test.ts

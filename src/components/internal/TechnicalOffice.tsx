@@ -50,6 +50,12 @@ export const TechnicalOffice: React.FC = () => {
   const resolveInitialTab = (): V3Tab => {
     if (rawTab === 'quotations' && canSeeQuotationBox) return 'quotations';
     if (rawTab === 'quotations-live' && canSeeLiveDashboard) return 'quotations-live';
+    // Landing with no tab asked for: the Technical Office manager opens the live dashboard and an
+    // engineer the quotation box. Admins keep the operations dashboard.
+    if (!rawTab && !isSystemAdmin) {
+      if (roleCodes.includes('TECHNICAL_OFFICE_MANAGER') && canSeeLiveDashboard) return 'quotations-live';
+      if (canSeeQuotationBox) return 'quotations';
+    }
     if (engineerOnly) return rawTab === 'design' ? 'design' : 'my-work';
     if (rawTab === 'queue' || rawTab === 'custom_cables') return 'queue';
     if (rawTab === 'overview' && canSeeS5) return 'overview';

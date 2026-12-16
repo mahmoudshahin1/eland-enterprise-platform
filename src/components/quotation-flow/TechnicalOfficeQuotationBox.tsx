@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { TECHNICAL_OFFICE_DUE_WORKING_DAYS } from '../../domain/quotationFlow';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, CornerUpLeft, Hand, Inbox, PauseCircle, RefreshCw, ShoppingCart, XCircle, Zap } from 'lucide-react';
+import { AlertTriangle, Hand, Inbox, PauseCircle, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { DashboardStatCard } from '../common/DashboardStatCard';
 import { ErrorState } from '../ui/ErrorState';
+import { Tabs } from '../ui/Tabs';
 import {
   flowErrorMessage,
   quotationFlowApi,
@@ -12,43 +13,68 @@ import {
   type EngineerDashboard,
   type FlowAction,
   type FlowListRow,
+  type TechnicalOfficeFilterOptions,
 } from '../../services/quotationFlowApiService';
 import { FlowActionDialog } from './FlowActionDialog';
-import { ToFlowFilters, ToFlowTable, useFlowPage } from './ToFlowParts';
-import { EMPTY_FILTER, isFlowConflict, rowFlowActions, type FlowFilterValue } from './ToFlowModel';
+import { ToFlowFilters, ToFlowTable, ToRowActions, useFlowPage, useVisibleInterval, type ToFlowColumn } from './ToFlowParts';
+import {
+  BOX_TABS,
+  EMPTY_FILTER,
+  TAB_STATUSES,
+  canTakeRow,
+  counterTarget,
+  filterKey,
+  filterQuery,
+  isFlowConflict,
+  rowDialogActions,
+  selectedCounter,
+  type BoxCounter,
+  type BoxTab,
+  type FlowFilterValue,
+} from './ToFlowModel';
 
 const PAGE_SIZE = 20;
+export const BOX_REFRESH_MS = 30_000;
+
+/** Columns of the box, in the order of the plan (Take first). */
+export const BOX_COLUMNS: Record<BoxTab, ToFlowColumn[]> = {
+  box: ['take', 'quotation', 'priority', 'trxDate', 'customer', 'sales', 'region', 'status', 'engineer', 'days', 'statusDate', 'files'],
+  mine: ['take', 'quotation', 'priority', 'trxDate', 'customer', 'sales', 'region', 'status', 'engineer', 'days', 'statusDate', 'files'],
+  all: ['take', 'quotation', 'priority', 'trxDate', 'customer', 'sales', 'region', 'status', 'engineer', 'days', 'statusDate', 'files'],
+  done: ['quotation', 'priority', 'trxDate', 'customer', 'sales', 'region', 'status', 'engineer', 'days', 'statusDate', 'files'],
+};
+
+const EMPTY_TEXT: Record<BoxTab, string> = {
+  box: 'The box is empty.',
+  mine: 'You hold no quotations. Take one from the box.',
+  all: 'No open quotations.',
+  done: 'Nothing finished yet.',
+};
 
 /**
- * The Technical Office engineer dashboard and shared box (like the Customer Request screen):
- * counts across the top, then the box (Take on every row), my quotations and what was done today.
- * A click on a row opens the Technical Office quotation page.
+ * The Technical Office engineer box (like the Customer Request screen): four counters, the tabs
+ * Box · My work · All · Done, the filters and one server-paged table. Take is the first column; a
+ * click on a row or Open opens the quotation. Refreshes every 30 seconds while the tab is visible.
  */
 export const TechnicalOfficeQuotationBox: React.FC = () => {
   const { jwtToken, currentUser } = useAuth();
   const navigate = useNavigate();
   const token = jwtToken || '';
+  const [tab, setTab] = useState<BoxTab>('box');
   const [filter, setFilter] = useState<FlowFilterValue>(EMPTY_FILTER);
   const [stats, setStats] = useState<EngineerDashboard | null>(null);
   const [statsError, setStatsError] = useState<string | null>(null);
+  const [options, setOptions] = useState<TechnicalOfficeFilterOptions | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [takingId, setTakingId] = useState<string | null>(null);
-  const [assignRow, setAssignRow] = useState<FlowListRow | null>(null);
+  const [dialog, setDialog] = useState<{ row: FlowListRow; action: FlowAction } | null>(null);
 
-  const query = (scope: string, page: number) =>
-    quotationFlowApi.technicalOfficeList(token, {
-      scope,
-      page,
-      pageSize: PAGE_SIZE,
-      region: filter.region,
-      priority: filter.priority,
-      search: filter.search,
-    });
-  const deps = [token, filter.region, filter.priority, filter.search];
-  const box = useFlowPage((p) => query('box', p), deps);
-  const mine = useFlowPage((p) => query('mine', p), deps);
-  const doneToday = useFlowPage((p) => query('done_today', p), deps);
+  const scope = BOX_TABS.find((t) => t.id === tab)?.scope ?? 'box';
+  const list = useFlowPage(
+    (page) => quotationFlowApi.technicalOfficeList(token, { scope, page, pageSize: PAGE_SIZE, ...filterQuery(filter) }),
+    [token, scope, filterKey(filter)]
+  );
 
   const loadStats = useCallback(async () => {
     if (!token) return;
@@ -64,9 +90,19 @@ export const TechnicalOfficeQuotationBox: React.FC = () => {
     void loadStats();
   }, [loadStats]);
 
+  useEffect(() => {
+    if (!token) return;
+    quotationFlowApi
+      .technicalOfficeFilterOptions(token)
+      .then(setOptions)
+      .catch(() => setOptions(null));
+  }, [token]);
+
   const refreshAll = useCallback(async () => {
-    await Promise.all([loadStats(), box.reload(), mine.reload(), doneToday.reload()]);
-  }, [loadStats, box, mine, doneToday]);
+    await Promise.all([loadStats(), list.reload()]);
+  }, [loadStats, list]);
+
+  useVisibleInterval(() => void refreshAll(), BOX_REFRESH_MS, Boolean(token));
 
   const open = (row: FlowListRow) => navigate(quotationFlowLinks.technicalOffice(row.inquiryId));
 
@@ -76,7 +112,7 @@ export const TechnicalOfficeQuotationBox: React.FC = () => {
     setTakingId(row.inquiryId);
     try {
       await quotationFlowApi.runAction(token, row.inquiryId, { action: 'take' });
-      setNotice(`You took ${row.inquiryNumber} V${row.versionNo}. It is now in My quotations.`);
+      setNotice(`You took ${row.inquiryNumber} V${row.versionNo}. It is now in My work.`);
     } catch (e) {
       setActionError(isFlowConflict(e) ? `Someone else took ${row.inquiryNumber} first.` : flowErrorMessage(e, 'Take did not go through.'));
     } finally {
@@ -85,133 +121,139 @@ export const TechnicalOfficeQuotationBox: React.FC = () => {
     }
   };
 
-  const onAssigned = async (_action: FlowAction) => {
-    const row = assignRow;
-    setAssignRow(null);
+  const onDialogDone = async (action: FlowAction) => {
+    const row = dialog?.row;
+    setDialog(null);
     setActionError(null);
-    if (row) setNotice(`${row.inquiryNumber} V${row.versionNo} is assigned.`);
+    if (row) {
+      const done: Partial<Record<FlowAction, string>> = { assign: 'is assigned', delegate: 'is delegated', return_to_box: 'is back in the box' };
+      setNotice(`${row.inquiryNumber} V${row.versionNo} ${done[action] ?? 'is updated'}.`);
+    }
     await refreshAll();
   };
 
-  const boxActions = (row: FlowListRow) => {
-    const actions = rowFlowActions(row, currentUser);
-    return (
-      <div className="flex justify-end gap-1.5">
-        {actions.includes('take') && (
-          <button
-            type="button"
-            className="eq-btn2"
-            disabled={takingId !== null}
-            onClick={() => void take(row)}
-            aria-label={`Take ${row.inquiryNumber} V${row.versionNo}`}
-          >
-            <Hand className="h-3.5 w-3.5" aria-hidden /> {takingId === row.inquiryId ? 'Taking…' : 'Take'}
-          </button>
-        )}
-        {actions.includes('assign') && (
-          <button type="button" className="eq-btn2" onClick={() => setAssignRow(row)} aria-label={`Assign ${row.inquiryNumber} V${row.versionNo}`}>
-            Assign
-          </button>
-        )}
-      </div>
-    );
+  const selectTab = (next: BoxTab) => {
+    setTab(next);
+    // A status that the new tab does not list would hide every row.
+    if (filter.status && !TAB_STATUSES[next].includes(filter.status)) setFilter({ ...filter, status: '' });
   };
 
+  const pickCounter = (counter: BoxCounter) => {
+    const target = counterTarget(counter, filter);
+    setTab(target.tab);
+    setFilter(target.filter);
+  };
+
+  const selected = selectedCounter(tab, filter);
   const s = stats;
   return (
-    <div className="space-y-5" data-testid="to-quotation-box">
+    <div className="space-y-4" data-testid="to-quotation-box">
       {statsError && <ErrorState title="The counts could not be loaded" message={statsError} next="Press Refresh to try again." />}
-      {actionError && <ErrorState title="That step did not go through" message={actionError} next="The lists were refreshed." />}
+      {actionError && <ErrorState title="That step did not go through" message={actionError} next="The list was refreshed." />}
       {notice && !actionError && (
         <div role="status" className="border border-[#ccdcec] bg-[#f4f8fc] px-4 py-2.5 text-[13px] text-[#0050a2]">
           {notice}
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-9">
-        <DashboardStatCard size="compact" icon={Inbox} label="In the box" value={s?.inBox ?? '—'} />
-        <DashboardStatCard size="compact" icon={Zap} label="Urgent in the box" value={s?.urgentInBox ?? '—'} />
-        <DashboardStatCard size="compact" icon={Hand} label="Mine in progress" value={s?.mineInProgress ?? '—'} />
-        <DashboardStatCard size="compact" icon={PauseCircle} label="Mine on hold" value={s?.mineOnHold ?? '—'} />
-        <DashboardStatCard size="compact" icon={ShoppingCart} label="Mine at Procurement" value={s?.mineAtProcurement ?? '—'} />
-        <DashboardStatCard size="compact" icon={CheckCircle2} label="Released today" value={s?.releasedToday ?? '—'} />
-        <DashboardStatCard size="compact" icon={CornerUpLeft} label="Returned today" value={s?.returnedToday ?? '—'} />
-        <DashboardStatCard size="compact" icon={XCircle} label="Rejected today" value={s?.rejectedToday ?? '—'} />
-        <DashboardStatCard size="compact" icon={AlertTriangle} label="Mine late" value={s?.mineLate ?? '—'} subtitle={s && s.mineLate > 0 ? <span className="text-red-700">Over {TECHNICAL_OFFICE_DUE_WORKING_DAYS} working days</span> : undefined} />
-      </div>
-
-      <div className="eq-panel px-4 py-3">
-        <ToFlowFilters
-          value={filter}
-          onChange={setFilter}
-          trailing={
-            <button type="button" className="eq-btn2" onClick={() => void refreshAll()}>
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Refresh
-            </button>
-          }
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="to-box-counters">
+        <DashboardStatCard
+          size="compact"
+          icon={Inbox}
+          label="In the box"
+          value={s?.inBox ?? '—'}
+          selected={selected === 'inBox'}
+          onViewAll={() => pickCounter('inBox')}
+          viewAllLabel="Show"
+          subtitle={s && s.urgentInBox > 0 ? <span>{s.urgentInBox} urgent</span> : undefined}
+        />
+        <DashboardStatCard
+          size="compact"
+          icon={Hand}
+          label="My work"
+          value={s?.myWork ?? '—'}
+          selected={selected === 'myWork'}
+          onViewAll={() => pickCounter('myWork')}
+          viewAllLabel="Show"
+          subtitle={s ? <span>{s.mineInProgress} in progress · {s.mineAtProcurement} at Procurement</span> : undefined}
+        />
+        <DashboardStatCard
+          size="compact"
+          icon={PauseCircle}
+          label="On hold"
+          value={s?.onHold ?? '—'}
+          selected={selected === 'onHold'}
+          onViewAll={() => pickCounter('onHold')}
+          viewAllLabel="Show"
+          subtitle={s ? <span>Mine: {s.mineOnHold}</span> : undefined}
+        />
+        <DashboardStatCard
+          size="compact"
+          icon={AlertTriangle}
+          label={`Late (over ${TECHNICAL_OFFICE_DUE_WORKING_DAYS} days)`}
+          value={s?.late ?? '—'}
+          selected={selected === 'late'}
+          onViewAll={() => pickCounter('late')}
+          viewAllLabel="Show"
+          subtitle={s ? <span className={s.mineLate > 0 ? 'text-red-700' : undefined}>Mine: {s.mineLate}</span> : undefined}
         />
       </div>
 
-      <Section title="The box" subtitle="Urgent first, then oldest." error={box.error}>
-        <ToFlowTable
-          testId="to-box-table"
-          caption="Quotations waiting in the Technical Office box"
-          columns={['quotation', 'customer', 'region', 'priority', 'sales', 'arrived', 'counter']}
-          rows={box.data?.rows || []}
-          loading={box.loading}
-          emptyText="The box is empty."
-          onOpen={open}
-          renderActions={boxActions}
-          page={box.data ? { page: box.page, pageSize: box.data.pageSize, total: box.data.total, onPage: box.goTo } : undefined}
+      <section className="eq-panel p-0" aria-label="Technical Office quotations">
+        <Tabs
+          className="px-1"
+          label="Quotation lists"
+          activeId={tab}
+          onChange={(id) => selectTab(id as BoxTab)}
+          items={BOX_TABS.map((t) => ({
+            id: t.id,
+            label: t.id === 'box' && s ? `Box (${s.inBox})` : t.id === 'mine' && s ? `My work (${s.myWork})` : t.label,
+          }))}
         />
-      </Section>
-
-      <Section title="My quotations" error={mine.error}>
+        <div className="border-b border-[#ccdcec] px-4 py-3">
+          <ToFlowFilters
+            value={filter}
+            onChange={setFilter}
+            extended={{ statuses: TAB_STATUSES[tab], options }}
+            trailing={
+              <button type="button" className="eq-btn2" onClick={() => void refreshAll()}>
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Refresh
+              </button>
+            }
+          />
+          <p className="mt-2 text-[12px] text-[#3373b5]">
+            {tab === 'box' ? 'Urgent first, then oldest. ' : ''}Refreshes every 30 seconds. Days count Sunday to Thursday, without hold.
+          </p>
+        </div>
+        {list.error && <ErrorState className="m-3" title="The list could not be loaded" message={list.error} next="Press Refresh to try again." />}
+        {list.data?.lateScanLimited && (
+          <p className="border-b border-[#ccdcec] bg-amber-50 px-4 py-2 text-[12px] text-amber-900">Many quotations matched. Add a date or region filter to be sure every late one is listed.</p>
+        )}
         <ToFlowTable
-          testId="to-mine-table"
-          caption="Quotations I hold"
-          columns={['quotation', 'customer', 'region', 'priority', 'where', 'counter', 'lastComment']}
-          rows={mine.data?.rows || []}
-          loading={mine.loading}
-          emptyText="You hold no quotations. Take one from the box."
+          testId={`to-${tab}-table`}
+          caption={BOX_TABS.find((t) => t.id === tab)?.label ?? 'Quotations'}
+          columns={BOX_COLUMNS[tab]}
+          rows={list.data?.rows || []}
+          loading={list.loading}
+          emptyText={EMPTY_TEXT[tab]}
           onOpen={open}
-          page={mine.data ? { page: mine.page, pageSize: mine.data.pageSize, total: mine.data.total, onPage: mine.goTo } : undefined}
+          take={{ canTake: (row) => canTakeRow(row, currentUser), onTake: (row) => void take(row), takingId }}
+          renderActions={(row) => (
+            <ToRowActions row={row} actions={rowDialogActions(row, currentUser)} onOpen={open} onAction={(r, action) => setDialog({ row: r, action })} />
+          )}
+          page={list.data ? { page: list.page, pageSize: list.data.pageSize, total: list.data.total, onPage: list.goTo } : undefined}
         />
-      </Section>
+      </section>
 
-      <Section title="Done today" error={doneToday.error}>
-        <ToFlowTable
-          testId="to-done-table"
-          caption="Quotations finished today"
-          columns={['quotation', 'customer', 'region', 'priority', 'where', 'lastAction', 'counter']}
-          rows={doneToday.data?.rows || []}
-          loading={doneToday.loading}
-          emptyText="Nothing finished yet today."
-          onOpen={open}
-          page={doneToday.data ? { page: doneToday.page, pageSize: doneToday.data.pageSize, total: doneToday.data.total, onPage: doneToday.goTo } : undefined}
-        />
-      </Section>
-
-      {assignRow && (
+      {dialog && (
         <FlowActionDialog
           token={token}
-          inquiryId={assignRow.inquiryId}
-          action="assign"
-          onClose={() => setAssignRow(null)}
-          onDone={(a) => void onAssigned(a)}
+          inquiryId={dialog.row.inquiryId}
+          action={dialog.action}
+          onClose={() => setDialog(null)}
+          onDone={(a) => void onDialogDone(a)}
         />
       )}
     </div>
   );
 };
-
-const Section: React.FC<{ title: string; subtitle?: string; error: string | null; children: React.ReactNode }> = ({ title, subtitle, error, children }) => (
-  <section className="eq-panel p-0" aria-label={title}>
-    <header className="border-b border-[#ccdcec] px-4 py-3">
-      <h2 className="eq-h2">{title}</h2>
-      {subtitle && <p className="text-[12px] text-[#3373b5]">{subtitle}</p>}
-    </header>
-    {error ? <ErrorState className="m-3" title={`${title} could not be loaded`} message={error} next="Press Refresh to try again." /> : null}
-    {children}
-  </section>
-);

@@ -1,15 +1,19 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Search } from 'lucide-react';
+import { ExternalLink, Hand, Paperclip, Search } from 'lucide-react';
+import { TO_STATUS_LABEL, type FlowToStatus } from '../../domain/quotationFlow';
 import {
+  ACTION_LABEL,
   MARKET_REGIONS,
   flowErrorMessage,
+  type FlowAction,
   type FlowListRow,
   type FlowPage,
   type MarketRegion,
   type QuotationPriority,
+  type TechnicalOfficeFilterOptions,
 } from '../../services/quotationFlowApiService';
-import { Pager, PriorityBadge, StatusText, TechnicalOfficeCounter, toStatusTone } from './FlowBits';
-import { donutArcs, shortDate, type DonutSegment, type FlowFilterValue } from './ToFlowModel';
+import { Pager, PriorityBadge, StatusDot, StatusText, TechnicalOfficeCounter, toStatusTone } from './FlowBits';
+import { EMPTY_FILTER, donutArcs, filterIsSet, shortDate, workingDays, type DonutSegment, type FlowFilterValue } from './ToFlowModel';
 import { costingSourceLabel, departmentDaysHere } from './DeptBoxModel';
 
 /** Loads one server page of a quotation list; reloads when `deps` change and goes back to page 1. */
@@ -55,31 +59,63 @@ export function useFlowPage(load: (page: number) => Promise<FlowPage>, deps: unk
   return { page, data, loading, error, goTo, reload };
 }
 
+/**
+ * Runs `tick` every `ms` while the browser tab is visible. A hidden tab skips the ticks; when it
+ * shows again after a missed tick, `tick` runs at once so the screen is never older than `ms`.
+ */
+export function useVisibleInterval(tick: () => void, ms: number, enabled = true) {
+  const tickRef = useRef(tick);
+  tickRef.current = tick;
+  useEffect(() => {
+    if (!enabled || typeof window === 'undefined') return;
+    let last = Date.now();
+    const visible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden';
+    const run = () => {
+      last = Date.now();
+      tickRef.current();
+    };
+    const timer = window.setInterval(() => {
+      if (visible()) run();
+    }, ms);
+    const onVisibility = () => {
+      if (visible() && Date.now() - last >= ms) run();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [ms, enabled]);
+}
+
 /** Region, priority and search for a quotation list. Search runs on Enter or the Search button. */
 export const ToFlowFilters: React.FC<{
   value: FlowFilterValue;
   onChange: (next: FlowFilterValue) => void;
   showPriority?: boolean;
   trailing?: React.ReactNode;
-}> = ({ value, onChange, showPriority = true, trailing }) => {
-  const [text, setText] = useState(value.search);
-  useEffect(() => setText(value.search), [value.search]);
+  /** The Technical Office box filters: status, people, dates, attachments and late only. */
+  extended?: { statuses: string[]; options: TechnicalOfficeFilterOptions | null };
+}> = ({ value, onChange, showPriority = true, trailing, extended }) => {
+  const [text, setText] = useState({ search: value.search, customer: value.customer || '', refNo: value.refNo || '' });
+  useEffect(() => setText({ search: value.search, customer: value.customer || '', refNo: value.refNo || '' }), [value.search, value.customer, value.refNo]);
+  const select = 'border border-[#ccdcec] bg-white px-2 py-1.5 text-[13px] text-slate-800';
+  const input = 'border border-[#ccdcec] bg-white px-2 py-1.5 text-[13px] text-slate-800';
+  const label = 'text-[12px] text-[#3373b5]';
+  const set = (patch: Partial<FlowFilterValue>) => onChange({ ...value, ...patch });
+  const statusValue = value.status && extended?.statuses.includes(value.status) ? value.status : '';
   return (
     <form
       className="flex flex-wrap items-end gap-2"
       role="search"
       onSubmit={(e) => {
         e.preventDefault();
-        onChange({ ...value, search: text.trim() });
+        set({ search: text.search.trim(), customer: text.customer.trim(), refNo: text.refNo.trim() });
       }}
     >
-      <label className="text-[12px] text-[#3373b5]">
+      <label className={label}>
         <span className="mb-0.5 block">Region</span>
-        <select
-          className="border border-[#ccdcec] bg-white px-2 py-1.5 text-[13px] text-slate-800"
-          value={value.region}
-          onChange={(e) => onChange({ ...value, region: e.target.value as MarketRegion | '' })}
-        >
+        <select className={select} value={value.region} onChange={(e) => set({ region: e.target.value as MarketRegion | '' })}>
           <option value="">All regions</option>
           {MARKET_REGIONS.map((r) => (
             <option key={r.value} value={r.value}>{r.label}</option>
@@ -87,39 +123,95 @@ export const ToFlowFilters: React.FC<{
         </select>
       </label>
       {showPriority && (
-        <label className="text-[12px] text-[#3373b5]">
+        <label className={label}>
           <span className="mb-0.5 block">Priority</span>
-          <select
-            className="border border-[#ccdcec] bg-white px-2 py-1.5 text-[13px] text-slate-800"
-            value={value.priority}
-            onChange={(e) => onChange({ ...value, priority: e.target.value as QuotationPriority | '' })}
-          >
+          <select className={select} value={value.priority} onChange={(e) => set({ priority: e.target.value as QuotationPriority | '' })}>
             <option value="">All</option>
             <option value="URGENT">Urgent</option>
             <option value="NORMAL">Normal</option>
           </select>
         </label>
       )}
-      <label className="text-[12px] text-[#3373b5]">
+      {extended && extended.statuses.length > 0 && (
+        <label className={label}>
+          <span className="mb-0.5 block">Status</span>
+          <select className={select} value={statusValue} onChange={(e) => set({ status: e.target.value })}>
+            <option value="">All</option>
+            {extended.statuses.map((st) => (
+              <option key={st} value={st}>{TO_STATUS_LABEL[st as FlowToStatus] ?? st}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      {extended && (
+        <>
+          <label className={label}>
+            <span className="mb-0.5 block">Sales agent</span>
+            <select className={`${select} max-w-[11rem]`} value={value.salesUserId || ''} onChange={(e) => set({ salesUserId: e.target.value })}>
+              <option value="">All</option>
+              {(extended.options?.salesAgents || []).map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </label>
+          <label className={label}>
+            <span className="mb-0.5 block">Engineer</span>
+            <select className={`${select} max-w-[11rem]`} value={value.engineerId || ''} onChange={(e) => set({ engineerId: e.target.value })}>
+              <option value="">All</option>
+              <option value="none">Nobody (in the box)</option>
+              {(extended.options?.engineers || []).map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </label>
+          <label className={label}>
+            <span className="mb-0.5 block">Customer</span>
+            <input className={`${input} w-40`} value={text.customer} onChange={(e) => setText({ ...text, customer: e.target.value })} />
+          </label>
+          <label className={label}>
+            <span className="mb-0.5 block">Ref No</span>
+            <input className={`${input} w-32`} value={text.refNo} onChange={(e) => setText({ ...text, refNo: e.target.value })} />
+          </label>
+          <label className={label}>
+            <span className="mb-0.5 block">From</span>
+            <input type="date" className={input} value={value.dateFrom || ''} max={value.dateTo || undefined} onChange={(e) => set({ dateFrom: e.target.value })} />
+          </label>
+          <label className={label}>
+            <span className="mb-0.5 block">To</span>
+            <input type="date" className={input} value={value.dateTo || ''} min={value.dateFrom || undefined} onChange={(e) => set({ dateTo: e.target.value })} />
+          </label>
+        </>
+      )}
+      <label className={label}>
         <span className="mb-0.5 block">Search</span>
         <input
           type="search"
-          className="w-56 border border-[#ccdcec] bg-white px-2 py-1.5 text-[13px] text-slate-800"
+          className={`${input} w-56`}
           placeholder="Number, customer, project, reference"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
+          value={text.search}
+          onChange={(e) => setText({ ...text, search: e.target.value })}
         />
       </label>
+      {extended && (
+        <div className="flex flex-col gap-1 pb-0.5 text-[13px] text-slate-800">
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={Boolean(value.hasAttachments)} onChange={(e) => set({ hasAttachments: e.target.checked })} /> Has attachments
+          </label>
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={Boolean(value.lateOnly)} onChange={(e) => set({ lateOnly: e.target.checked })} /> Late only
+          </label>
+        </div>
+      )}
       <button type="submit" className="eq-btn2">
         <Search className="h-3.5 w-3.5" aria-hidden /> Search
       </button>
-      {(value.region || value.priority || value.search) && (
+      {filterIsSet(value) && (
         <button
           type="button"
           className="eq-btn2"
           onClick={() => {
-            setText('');
-            onChange({ region: '', priority: '', search: '' });
+            setText({ search: '', customer: '', refNo: '' });
+            onChange(EMPTY_FILTER);
           }}
         >
           Clear
@@ -144,7 +236,14 @@ export type ToFlowColumn =
   | 'lastAction'
   | 'lastComment'
   | 'from'
-  | 'deptDays';
+  | 'deptDays'
+  | 'take'
+  | 'trxDate'
+  | 'engineer'
+  | 'status'
+  | 'days'
+  | 'statusDate'
+  | 'files';
 
 const COLUMN_HEAD: Record<ToFlowColumn, string> = {
   quotation: 'Quotation',
@@ -161,7 +260,41 @@ const COLUMN_HEAD: Record<ToFlowColumn, string> = {
   lastComment: 'Last comment',
   from: 'From',
   deptDays: 'Days here',
+  take: 'Take',
+  trxDate: 'Trx date',
+  engineer: 'Engineer',
+  status: 'Status',
+  days: 'TO days / total',
+  statusDate: 'Status updated',
+  files: 'Files',
 };
+
+export interface ToTakeColumn {
+  canTake: (row: FlowListRow) => boolean;
+  onTake: (row: FlowListRow) => void;
+  takingId: string | null;
+}
+
+function takeCell(row: FlowListRow, take: ToTakeColumn | undefined): React.ReactNode {
+  if (!take) return null;
+  const allowed = take.canTake(row);
+  const held = row.holderUserId ? `Held by ${row.holderName || 'someone'}` : null;
+  const busy = take.takingId === row.inquiryId;
+  return (
+    <span data-row-click="ignore">
+      <button
+        type="button"
+        className="eq-btn2 whitespace-nowrap"
+        disabled={!allowed || take.takingId !== null}
+        title={allowed ? `Take ${row.inquiryNumber} V${row.versionNo}` : held ?? 'Only a quotation waiting in the box can be taken'}
+        aria-label={`Take ${row.inquiryNumber} V${row.versionNo}`}
+        onClick={() => take.onTake(row)}
+      >
+        <Hand className="h-3.5 w-3.5" aria-hidden /> {busy ? 'Taking…' : 'Take'}
+      </button>
+    </span>
+  );
+}
 
 function cell(row: FlowListRow, column: ToFlowColumn): React.ReactNode {
   switch (column) {
@@ -213,8 +346,62 @@ function cell(row: FlowListRow, column: ToFlowColumn): React.ReactNode {
         </span>
       );
     }
+    case 'take':
+      return null;
+    case 'trxDate':
+      return <span className="whitespace-nowrap">{shortDate(row.trxDate ?? null)}</span>;
+    case 'engineer':
+      return row.engineerName ? (
+        <span className="whitespace-nowrap">{row.engineerName}</span>
+      ) : (
+        <span className="whitespace-nowrap text-slate-500">{row.toStatus === 'IN_BOX' ? 'In the box' : '—'}</span>
+      );
+    case 'status':
+      return <StatusDot toStatus={row.toStatus} label={row.toStatusLabel} />;
+    case 'days':
+      return (
+        <span className="inline-flex flex-col items-start gap-0.5">
+          <TechnicalOfficeCounter counters={row.counters} compact />
+          <span className="text-[11px] tabular-nums text-slate-600" title="Working days since the first version was made">
+            Total {workingDays(row.counters.totalWorkingDays)}
+          </span>
+        </span>
+      );
+    case 'statusDate':
+      return <span className="whitespace-nowrap">{shortDate(row.lastActionAt)}</span>;
+    case 'files': {
+      const n = row.attachmentCount ?? 0;
+      return n > 0 ? (
+        <span className="inline-flex items-center gap-1 whitespace-nowrap text-slate-800" title={`${n} ${n === 1 ? 'file' : 'files'} attached`}>
+          <Paperclip className="h-3.5 w-3.5 text-[#3373b5]" aria-hidden />
+          <span className="tabular-nums">{n}</span>
+          <span className="sr-only">{n === 1 ? 'file' : 'files'}</span>
+        </span>
+      ) : (
+        <span className="text-slate-400" aria-label="No files">—</span>
+      );
+    }
   }
 }
+
+/** Open, then the dialog steps this user may take on the row (Assign, Delegate, Return to box). */
+export const ToRowActions: React.FC<{
+  row: FlowListRow;
+  actions: FlowAction[];
+  onOpen: (row: FlowListRow) => void;
+  onAction: (row: FlowListRow, action: FlowAction) => void;
+}> = ({ row, actions, onOpen, onAction }) => (
+  <div className="flex flex-wrap justify-end gap-1.5">
+    <button type="button" className="eq-btn2" onClick={() => onOpen(row)} aria-label={`Open ${row.inquiryNumber} V${row.versionNo}`}>
+      <ExternalLink className="h-3.5 w-3.5" aria-hidden /> Open
+    </button>
+    {actions.map((a) => (
+      <button key={a} type="button" className="eq-btn2 whitespace-nowrap" onClick={() => onAction(row, a)} aria-label={`${ACTION_LABEL[a]} ${row.inquiryNumber} V${row.versionNo}`}>
+        {ACTION_LABEL[a]}
+      </button>
+    ))}
+  </div>
+);
 
 /**
  * A server-paged list of quotations. A click on a row (or Enter on it) opens it; buttons in the
@@ -231,7 +418,9 @@ export const ToFlowTable: React.FC<{
   renderActions?: (row: FlowListRow) => React.ReactNode;
   page?: { page: number; pageSize: number; total: number; onPage: (p: number) => void };
   testId?: string;
-}> = ({ caption, columns, rows, loading, emptyText, onOpen, selectedId, renderActions, page, testId }) => (
+  /** Needed when the columns include 'take'. */
+  take?: ToTakeColumn;
+}> = ({ caption, columns, rows, loading, emptyText, onOpen, selectedId, renderActions, page, testId, take }) => (
   <div data-testid={testId}>
     <div className="overflow-x-auto">
       <table className="eq-table w-full">
@@ -267,7 +456,9 @@ export const ToFlowTable: React.FC<{
                 }}
               >
                 {columns.map((c) => (
-                  <td key={c} className="align-top">{cell(row, c)}</td>
+                  <td key={c} className="align-top" data-row-click={c === 'take' ? 'ignore' : undefined}>
+                    {c === 'take' ? takeCell(row, take) : cell(row, c)}
+                  </td>
                 ))}
                 {renderActions && (
                   <td className="text-right align-top" data-row-click="ignore">
