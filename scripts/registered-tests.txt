@@ -389,3 +389,4 @@ src/domain/quotationDraftNumber.test.ts
 src/server/vipDraftQuotationNumber.db.test.ts
 src/domain/inquiryCancelRequest.test.ts
 src/server/inquiryCancelRequest.db.test.ts
+src/server/customerEditAfterApprove.db.test.ts

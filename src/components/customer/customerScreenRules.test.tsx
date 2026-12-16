@@ -408,7 +408,7 @@ describe('item 10.3: no in-scope screen builds its own version text', () => {
     assert.match(offerColumn, /quotationRef\(/);
 
     const detail = read('src/components/inquiry-quotation/CommercialInquiryDetail.tsx');
-    const dialog = detail.slice(detail.indexOf('<h2 className="text-base font-bold text-slate-900">Copy to new version</h2>'));
+    const dialog = detail.slice(detail.indexOf("'Copy to new version'}</h2>"));
     const sentence = dialog.slice(0, dialog.indexOf('<textarea'));
     assert.match(sentence, /<VersionLabel version=\{inquiry\} \/> : null\} stays unchanged as history/);
     assert.doesNotMatch(sentence, builtVersionText);

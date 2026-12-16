@@ -84,7 +84,14 @@ import {
 } from './inquiryWorkspaceTabs';
 import { isV2InquiryMetadata } from '../../domain/v2InquiryWorkflow';
 import { canCalculateInquiry, canSubmitInquiry } from '../../domain/inquiryProcessCommands';
-import { portalCanApprove, portalCanceledSubtitle, portalInquiryEditable, portalLifecycleFromInquiry } from '../../domain/inquiryPortalLifecycle';
+import {
+  portalCanApprove,
+  portalCanceledSubtitle,
+  portalInquiryEditable,
+  portalInquiryHeaderEditable,
+  portalInquiryHeaderLocked,
+  portalLifecycleFromInquiry,
+} from '../../domain/inquiryPortalLifecycle';
 import { formatVersionChangeLines, type VersionChangeItem } from '../../domain/inquiryVersionDiff';
 import { customerInquiryDetailPath } from '../../app/shellRoutes';
 import { fetchV2Quotation, v2QuotationPdfUrl, type V2QuotationDto } from '../../services/v2QuotationApiService';
@@ -2357,13 +2364,31 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       {isCustomer && isDraftRevision && (
         <div className="rounded-none border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-950">
           {`Revision of V${Math.max(1, (inquiry?.versionNo || 2) - 1)}${revisionMeta.revisionReason ? ` · Reason: ${String(revisionMeta.revisionReason)}` : ''}`}
+          {inquiry && portalInquiryHeaderLocked(inquiry) ? (
+            <span className="mt-1 block text-[13px] text-slate-600" data-testid="inquiry-header-locked-note">
+              The header terms stay as approved. Change the cable lines and drums, then Calculate and Approve &amp; Send to Sales again.
+            </span>
+          ) : null}
         </div>
       )}
       {revisionDialogOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/40 p-4">
           <div className="w-full max-w-md rounded-none bg-white p-5">
-            <h2 className="text-base font-bold text-slate-900">Copy to new version</h2>
-            <p className="mt-1 text-sm text-slate-600">
+            <h2 className="text-base font-bold text-slate-900">{isCustomer ? 'Edit makes a new version' : 'Copy to new version'}</h2>
+            {isCustomer && (
+              <div className="mt-2 border-l-2 border-[#0050a2] bg-[#f5f8fc] px-3 py-2 text-[13px] text-slate-700" data-testid="edit-new-version-explainer">
+                <p>
+                  {inquiry ? <VersionLabel version={inquiry} /> : null} was approved and sent to Sales, so your changes go into a new
+                  version.
+                </p>
+                <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                  <li>Sales will see the current request as cancelled by you, with the reason you write below.</li>
+                  <li>In the new version you can change the cable lines and drum cutting. The header terms stay as approved.</li>
+                  <li>When you are done, press Calculate, then Approve &amp; Send to Sales again.</li>
+                </ul>
+              </div>
+            )}
+            <p className="mt-2 text-sm text-slate-600">
               {/* Item 10.3: the version reads from the shared VersionLabel. */}
               {inquiry ? <VersionLabel version={inquiry} /> : null} stays unchanged as history. The copy becomes the newest, current
               version.
@@ -2386,7 +2411,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 disabled={revisionBusy || (Boolean(versionView?.copyNeedsReason) && !revisionReason.trim())}
                 onClick={() => void handleCreateRevision()}
               >
-                Copy to new version
+                {isCustomer ? 'Make new version' : 'Copy to new version'}
               </button>
             </div>
           </div>
@@ -2425,8 +2450,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                     }
                     offerError={offer.error}
                     canEdit={isEditable}
-                    editHidden={versionView?.state === 'APPROVED' || Boolean(versionView?.isSuperseded)}
-                    editBlockedReason={versionView?.lockedLine}
+                    editHidden={Boolean(versionView?.isSuperseded) || versionView?.state === 'CANCELED'}
+                    editBlockedReason={versionView?.copyBlockedReason || versionView?.lockedLine}
                     canSave={Boolean(isEditable && headerIsDirty)}
                     canCalculate={Boolean(inquiry && portalInquiryEditable(inquiry) && canCalculate)}
                     canApprove={canApproveInquiry}
@@ -4315,7 +4340,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           line={scheduleLine}
           drums={drumMaster}
           jwtToken={jwtToken}
-          readOnly={!portalInquiryEditable(inquiry) || Boolean(versionView?.isSuperseded)}
+          readOnly={!portalInquiryHeaderEditable(inquiry) || Boolean(versionView?.isSuperseded)}
           onConfirmed={() => {
             void load();
           }}

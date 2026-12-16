@@ -44,7 +44,7 @@ export function CustomerInquiryPrimaryActions({
   offerActions?: ActionBarAction[];
   /** The offer decision's last error. */
   offerError?: string | null;
-  /** Item 8: an approved or earlier version shows no Edit or Save at all. */
+  /** An earlier (superseded) or cancelled version shows no Edit or Save at all. */
   editHidden?: boolean;
   /** Why Edit is disabled, shown on the button. */
   editBlockedReason?: string | null;
@@ -84,13 +84,6 @@ export function CustomerInquiryPrimaryActions({
     ...(offerDecisionPending ? offerActions : []),
     // The one primary action. `tour` keeps the product tour's anchors (tourSteps.ts) on these buttons.
     {
-      id: 'inquiry-copy-to-new-version',
-      label: 'Copy to new version',
-      kind: primary === 'copy_to_new_version' ? 'primary' : 'secondary',
-      hidden: !canCreateRevision,
-      onClick: onCreateRevision,
-    },
-    {
       id: 'inquiry-send-to-sales',
       tour: 'inquiry-send-to-sales',
       label: 'Approve & Send to Sales',
@@ -120,18 +113,22 @@ export function CustomerInquiryPrimaryActions({
       id: 'inquiry-save',
       label: savingHeader ? 'Saving…' : 'Save',
       kind: 'secondary',
-      hidden: editHidden,
+      // A locked version (sent to Sales or approved) has nothing to save: Edit makes a new version there.
+      hidden: editHidden || Boolean(canCreateRevision),
       disabled: !canSave || savingHeader,
       hint: !canSave ? 'There are no unsaved changes.' : undefined,
       onClick: onSave,
     },
     {
+      // Owner decision (16 Dec): Edit is always offered until the sales order exists. On a version that was
+      // sent to Sales or approved, it opens the new-version dialog (the change becomes V(n+1)).
       id: 'inquiry-edit',
       label: 'Edit',
-      hidden: Boolean(canCreateRevision) || editHidden,
-      disabled: !canEdit,
-      hint: !canEdit && editBlockedReason ? editBlockedReason : undefined,
-      onClick: onEdit,
+      kind: primary === 'copy_to_new_version' ? 'primary' : 'secondary',
+      hidden: editHidden,
+      disabled: canCreateRevision ? false : !canEdit,
+      hint: !canCreateRevision && !canEdit && editBlockedReason ? editBlockedReason : undefined,
+      onClick: canCreateRevision && onCreateRevision ? onCreateRevision : onEdit,
     },
     { id: 'inquiry-discard-revision', label: 'Discard Revision', hidden: !canDiscardRevision, onClick: onDiscardRevision },
     { id: 'inquiry-copy', label: 'Copy as new inquiry', disabled: !canCopy, onClick: onCopy },

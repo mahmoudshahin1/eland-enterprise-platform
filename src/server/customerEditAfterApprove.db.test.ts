@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import dotenv from 'dotenv';
+import { checkDatabase, disconnectPrisma, getPrisma } from './db';
+import { updateInquiry } from './commercialRepository';
+import { createPortalRevision, discardPortalRevision } from './inquiryPortalLifecycleRepository';
+import { getSalesRequestDetail, listSalesWorkbench } from './salesWorkbenchService';
+import { approveV2Quotation } from './v2QuotationRepository';
+import type { RequestActor } from './auth';
+
+dotenv.config();
+
+const hasDb = Boolean(process.env.DATABASE_URL);
+
+/**
+ * Owner decisions (16 Dec): after "Approve & Send to Sales", Edit makes a new version. The new version keeps the
+ * header as approved (cable lines only), the request Sales held reads "Cancelled by the customer" with the reason,
+ * Sales cannot price or issue it, and discarding the new version reopens that request as it was.
+ */
+describe('customer edit after Approve & Send to Sales', { skip: !hasDb && 'DATABASE_URL not set' }, () => {
+  const stamp = `CEA${Date.now().toString(36)}`;
+  const customerCode = `C-${stamp}`;
+  let customerMasterId = '';
+  let customer: RequestActor;
+  const manager: RequestActor = {
+    id: `mgr-${stamp}`,
+    name: 'Edit Test Sales Manager',
+    email: `mgr-${stamp}@test.local`,
+    userType: 'internal',
+    roles: ['SALES_MANAGER'],
+    permissions: { salesQuotations: true },
+  };
+  const REASON = 'The client asked for two more drums of the 3-core cable.';
+
+  async function sentInquiry(suffix: string) {
+    return getPrisma()!.commercialInquiry.create({
+      data: {
+        inquiryNumber: `INQ-${stamp}-${suffix}`,
+        customerId: customerCode,
+        customerMasterId,
+        customerName: `Edit Customer ${stamp}`,
+        currency: 'USD',
+        incoterms: 'FOB',
+        paymentTerms: '30 days',
+        status: 'DRAFT',
+        versionNo: 1,
+        isCurrent: true,
+        salesReceivedAt: new Date(),
+        commercialMetadata: {
+          workflowChannel: 'V2_CONFIGURATION',
+          inquiryProcessCode: 'VIP_FAST_TRACK',
+          portalLifecycle: 'NOT_SUBMITTED',
+          submittedToSales: true,
+          displayInquiryNumber: `INQ-${stamp}-${suffix}`,
+        },
+        lines: {
+          create: [
+            {
+              lineNumber: 1,
+              materialNumber: `MAT-${stamp}`,
+              cableDescription: 'Test cable',
+              requestedQuantity: 1,
+              quantityUom: 'M',
+              requestedLengthMeters: 500,
+              status: 'DRAFT',
+            },
+          ],
+        },
+      },
+    });
+  }
+
+  const code = (expected: string) => (err: unknown) => (err as { code?: string }).code === expected;
+
+  before(async () => {
+    const health = await checkDatabase();
+    assert.equal(health.ok, true, health.error);
+    const row = await getPrisma()!.customer.create({ data: { code: customerCode, name: `Edit Customer ${stamp}`, status: 'ACTIVE' } });
+    customerMasterId = row.id;
+    customer = {
+      id: `cust-${stamp}`,
+      name: 'Edit Test Buyer',
+      email: `buyer-${stamp}@test.local`,
+      userType: 'customer',
+      customerId: customerCode,
+      customerMasterIds: [row.id],
+      customerScopeKeys: [customerCode, row.id],
+    };
+  });
+
+  after(async () => {
+    const prisma = getPrisma();
+    if (prisma) {
+      await prisma.commercialInquiry.deleteMany({ where: { customerId: customerCode } });
+      await prisma.customer.deleteMany({ where: { id: customerMasterId } });
+    }
+    await disconnectPrisma();
+  });
+
+  it('a sent version is listed for Sales while it waits (a VIP inquiry is still DRAFT)', async () => {
+    const v1 = await sentInquiry('LIST');
+    const list = await listSalesWorkbench(manager);
+    const row = list.requests.find((r) => r.id === v1.id);
+    assert.ok(row, 'the sent VIP inquiry is on the Sales list');
+    assert.equal(row!.state, 'READY_FOR_SALES');
+  });
+
+  it('Edit after sending makes V2 with the header fixed; Sales sees V1 cancelled by the customer with the reason', async () => {
+    const v1 = await sentInquiry('EDIT');
+    await assert.rejects(() => createPortalRevision(v1.id, '  ', customer), code('VALIDATION_FAILED'));
+    const v2 = await createPortalRevision(v1.id, REASON, customer);
+    assert.equal(v2.versionNo, 2);
+    const v2Meta = v2.commercialMetadata as Record<string, unknown>;
+    assert.equal(v2Meta.headerLocked, true);
+    assert.equal(v2Meta.submittedToSales, null);
+
+    const old = await getPrisma()!.commercialInquiry.findUniqueOrThrow({ where: { id: v1.id } });
+    assert.equal(old.isCurrent, false);
+    assert.equal(old.salesOutcome, 'CANCELLED_BY_CUSTOMER');
+    assert.equal(old.salesOutcomeReason, REASON);
+
+    const list = await listSalesWorkbench(manager);
+    const listed = list.requests.find((r) => r.id === v1.id);
+    assert.equal(listed?.state, 'CANCELLED_BY_CUSTOMER');
+    assert.equal(listed?.customerCancelReason, REASON);
+    assert.equal(listed?.actions.canMarkWon, false);
+    assert.equal(
+      list.requests.some((r) => r.id === v2.id),
+      false,
+      'Sales sees V2 only after the customer approves and sends it'
+    );
+    const detail = await getSalesRequestDetail(v1.id, manager);
+    assert.equal(detail.state, 'CANCELLED_BY_CUSTOMER');
+    assert.equal(detail.inquiry.outcomeReason, REASON);
+
+    // Sales cannot price or issue the cancelled request.
+    await assert.rejects(() => approveV2Quotation(v1.id, manager), code('CONFLICT'));
+
+    // In V2 the header terms are fixed for the customer; the PO reference is not a header term.
+    await assert.rejects(() => updateInquiry(v2.id, { currency: 'EUR' }, customer), code('INVALID_STATE'));
+    await assert.rejects(() => updateInquiry(v2.id, { incoterms: 'CIF' }, customer), code('INVALID_STATE'));
+    await updateInquiry(v2.id, { currency: 'usd', customerReference: 'PO-123' }, customer);
+    const v2Row = await getPrisma()!.commercialInquiry.findUniqueOrThrow({ where: { id: v2.id } });
+    assert.equal(v2Row.customerReference, 'PO-123');
+    assert.equal(v2Row.currency, 'USD');
+  });
+
+  it('discarding V2 reopens the request Sales held, as it was', async () => {
+    const v1 = await sentInquiry('DISCARD');
+    const v2 = await createPortalRevision(v1.id, REASON, customer);
+    const restored = await discardPortalRevision(v2.id, customer);
+    assert.equal(restored.id, v1.id);
+    const row = await getPrisma()!.commercialInquiry.findUniqueOrThrow({ where: { id: v1.id } });
+    assert.equal(row.isCurrent, true);
+    assert.equal(row.salesOutcome, null);
+    assert.equal(row.salesOutcomeReason, null);
+    assert.equal(row.salesClosedAt, null);
+    const list = await listSalesWorkbench(manager);
+    assert.equal(list.requests.find((r) => r.id === v1.id)?.state, 'READY_FOR_SALES');
+  });
+});

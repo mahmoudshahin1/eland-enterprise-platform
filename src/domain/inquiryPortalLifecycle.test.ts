@@ -11,6 +11,8 @@ import {
   portalCanCreateRevision,
   portalCanceledSubtitle,
   portalInquiryEditable,
+  portalInquiryHeaderEditable,
+  lockedHeaderFieldChanged,
   portalLifecycleFromInquiry,
   portalLifecycleLabel,
   portalRevisionWindowOpen,
@@ -215,5 +217,20 @@ describe('portal inquiry lifecycle', () => {
     }
     const clean = projectCalculateResultForActor({ status: 'COMPLETED' } as { status: string; partial?: boolean }, { userType: 'customer' }) as Record<string, unknown>;
     assert.equal('pricingWarning' in clean, false);
+  });
+
+  it('a header-locked version (made after Approve & Send to Sales) keeps its header terms; other fields stay free', () => {
+    const locked = { status: 'DRAFT', commercialMetadata: { portalLifecycle: 'OPEN', headerLocked: true, destinationPortCode: 'EGALY' } };
+    assert.equal(portalInquiryEditable(locked), true, 'the cable lines stay editable');
+    assert.equal(portalInquiryHeaderEditable(locked), false);
+    assert.equal(portalInquiryHeaderEditable({ status: 'DRAFT', commercialMetadata: { portalLifecycle: 'OPEN' } }), true);
+    const existing = { currency: 'USD', incoterms: 'FOB', paymentTerms: '30 days', requestedDeliveryDate: '2027-01-10T00:00:00.000Z', ...locked };
+    assert.equal(lockedHeaderFieldChanged(existing, { currency: 'usd', incoterms: 'FOB ' }), null);
+    assert.equal(lockedHeaderFieldChanged(existing, { currency: 'EUR' }), 'currency');
+    assert.equal(lockedHeaderFieldChanged(existing, { requestedDeliveryDate: '2027-01-10' }), null);
+    assert.equal(lockedHeaderFieldChanged(existing, { requestedDeliveryDate: '2027-02-10' }), 'requestedDeliveryDate');
+    assert.equal(lockedHeaderFieldChanged(existing, { customerReference: 'PO-1', notes: 'call first' }), null);
+    assert.equal(lockedHeaderFieldChanged(existing, { commercialMetadata: { destinationPortCode: 'EGALY', preferredContainerType: '40HC' } }), null);
+    assert.equal(lockedHeaderFieldChanged(existing, { commercialMetadata: { destinationPortCode: 'SAJED' } }), 'destinationPortCode');
   });
 });
