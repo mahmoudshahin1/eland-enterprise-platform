@@ -76,6 +76,8 @@ describe('Older Eland inquiries get their process recorded once', { skip: !hasDb
     const byQuotation = await seed('Imported buyer', {}, 'ELAND Cables');
     const salesCreated = await seed('ELAND Cables', { inquiryProcessCode: 'STANDARD_WORKFLOW', inquiryProcessSource: 'CREATED_BY_SALES' });
     const otherCustomer = await seed('Acme Cables', {});
+    const zeeland = await seed('Zeeland Wire', {});
+    const cleland = await seed('Cleland Power', null);
 
     const before = new Map(
       (await getPrisma()!.commercialInquiry.findMany({ where: { inquiryNumber: { startsWith: PREFIX } } })).map((r) => [r.id, r])
@@ -101,6 +103,9 @@ describe('Older Eland inquiries get their process recorded once', { skip: !hasDb
     // A recorded process (a sales-created Eland inquiry) and other customers are untouched.
     assert.deepEqual(meta(salesCreated.id), before.get(salesCreated.id)!.commercialMetadata);
     assert.deepEqual(meta(otherCustomer.id), before.get(otherCustomer.id)!.commercialMetadata);
+    // "Eland" inside another word is not Eland.
+    assert.deepEqual(meta(zeeland.id), before.get(zeeland.id)!.commercialMetadata);
+    assert.equal(rows.find((r) => r.id === cleland.id)!.commercialMetadata, null);
 
     // Running it again changes nothing.
     const stamped = meta(noMeta.id).inquiryProcessAssignedAt;

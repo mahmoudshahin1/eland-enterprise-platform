@@ -1003,13 +1003,13 @@ export function offerLineToleranceLabel(line: OfferToleranceLine): string {
 }
 
 /**
- * Adds a line's tolerance to its offer description: on the sub-line ("Code: … · 6 Drums x 1000 m") when
- * there is one, otherwise as a sub-line of its own.
+ * Adds a line's tolerance to its offer description: on the code sub-line ("Code: … · 6 Drums x 1000 m")
+ * when the description ends with one, otherwise as a sub-line of its own (both print muted).
  */
 export function withOfferLineTolerance(description: string, label: string | null): string {
   if (!label) return description;
   const parts = description.split('\n');
-  if (parts.length > 1) {
+  if (parts.length > 1 && /^\s*Code:/i.test(parts[parts.length - 1])) {
     parts[parts.length - 1] = `${parts[parts.length - 1]} · ${label}`;
     return parts.join('\n');
   }

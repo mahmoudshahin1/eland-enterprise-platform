@@ -292,7 +292,16 @@ describe('Offer tolerance clause (owner decision: no tolerance prints 0%)', () =
     const alone = withOfferLineTolerance('Bare cable', 'Tolerance +/- 1% per drum');
     assert.equal(alone, 'Bare cable\nTolerance +/- 1% per drum');
     assert.deepEqual(splitDescription(alone), { main: 'Bare cable', code: 'Tolerance +/- 1% per drum' });
+    // A two-line description whose last line is not the code line keeps that line as main text and gets
+    // the tolerance as a muted line of its own.
+    const twoLines = withOfferLineTolerance('Main cable\nArmoured, LSZH', 'Tolerance +/- 1% per drum');
+    assert.equal(twoLines, 'Main cable\nArmoured, LSZH\nTolerance +/- 1% per drum');
+    assert.equal(splitDescription(twoLines).code, 'Tolerance +/- 1% per drum');
     assert.equal(offerToleranceClauseText([]), null);
+    // The issued offer reads the inquiry line each quotation line prints, and labels only matched lines.
+    const repo = readFileSync('src/server/v2QuotationRepository.ts', 'utf8');
+    assert.match(repo, /const perLineTolerance = offerTolerancesDiffer\(offerToleranceLines\)/);
+    assert.match(repo, /const toleranceLine = perLineTolerance \? toleranceLineFor\(line\) : undefined;\s*if \(toleranceLine\)/);
   });
 });
 

@@ -1795,3 +1795,62 @@ Date: 2026-12-16. Branch `feature/inquiry-versioning` at `94b4fb0`; reviewed `gi
 
 - **Item 10: APPROVED.**
 - **Overall: APPROVED.** Every other item stays APPROVED per passes 3 to 5, subject to the pre-deploy checks N-F2-3 and N-F2-5 and the owner items N-F2-6, N-F2-7 and N-F2-10.
+
+## Owner decisions review, pass 7
+
+Date: 2026-12-16. Branch `feature/inquiry-versioning`; reviewed the single commit `26c89e8` (`git diff e44dcb0..26c89e8`), which applies the owner decisions 2, 4, 6 and 8 recorded under "Owner decisions (16 Dec 2026)" in `inquiry-versioning-followups.md`.
+
+### Checks run
+
+- `bash /tmp/tscheck.sh`: total 40, the same as the baseline, with no new files in the error list.
+- Targeted tests against the local scratch database (`eland_branch` on port 5433), one file at a time:
+  - `src/components/common/phase6DrumToleranceAndRowOpen.test.tsx`: 14 pass, 0 fail.
+  - `src/domain/commercialOfferDocument.test.ts`: 13 pass, 0 fail.
+  - `src/server/commercialOfferPdfLayout.test.ts`: 8 pass, 0 fail.
+  - `src/components/customer/customerScreenRules.test.tsx`: 14 pass, 0 fail.
+  - `src/components/ui/designLayer.test.tsx`: 23 pass, 0 fail.
+  - `src/server/salesOrderAcceptRace.test.ts`: 4 pass, 0 fail, 0 skipped.
+  - `src/server/elandProcessBackfill.db.test.ts`: 2 pass, 0 fail, 0 skipped.
+  - `src/server/salesCreatedStandardPath.db.test.ts`: 6 pass, 0 fail, 0 skipped.
+  - Extra: `src/domain/commercialOfferSingleSource.test.ts`: 6 pass, 0 fail.
+- The migration is recorded as applied in the scratch database's `_prisma_migrations`.
+- The migration's jsonb expressions were run read-only (a `SELECT` over literal values, no table touched) for SQL NULL, JSON `null`, an array, a string, an object with `inquiryProcessCode: null` and an object with a valid code. The first five are treated as "no process" and get a clean object with the four keys. The last one is left alone.
+- A scratch script (outside the repository) called the new tolerance helpers on edge cases. Findings 1 and 2 come from it.
+
+### What was confirmed correct
+
+- Decision 2, clause text. When all lines agree, the clause is the one value ("+/- 2% per drum."). When no line has a tolerance, it is "+/- 0% per drum.". When plus and minus differ on every line, it is "+2% / -1% per drum.". When the lines differ, it is "As stated for each line in the Commercial Offer table.". With no lines it returns null, and the clause falls back to the template's "+/- 5% per drum." as before. Prisma `Decimal` values go through `Number(...)`, and "2.5" matches "2.50".
+- Decision 2, data. The issue path loads the inquiry with `loadV2InquiryScoped` (`include` returns every scalar, so `lineNumber` and `configurationPayload` are there). The draft PDF path selects both fields (`v2QuotationRepository.ts:1041-1046`). The customer projection keeps `configurationPayload` on lines (`commercialProjection.ts:11-22`), so the customer's draft screen sees the same minus value as the PDF.
+- Decision 2, other readers of `itemDescription`. The tolerance goes only into the offer document (the issued snapshot and the draft). The stored `CommercialQuotationLine.itemDescription` is not changed, so sales order creation and release (`salesOrderReleaseService.ts:134`, `:164`, `:520`, `commercialRepository.ts:2571`) still copy the plain text. The screen viewer (`VipCommercialOfferDocumentViewer.tsx:277-283`) shows every line after the first as the muted subtitle, so the tolerance shows there as muted text. No CSV or Excel export reads the offer snapshot lines. Issued offers frozen before this commit are not changed.
+- Decision 4. `loadV2InquiryScoped` returns `isCurrent` (a scalar on `CommercialInquiry`, `schema.prisma:1624`), and `inquiryNumber` is unique, so a lookup by number cannot land on another version. `CONFLICT` maps to 409 in `handleErr` (`v2InquiryConfigurationRoutes.ts:161`). The only server path that records a customer decision is `POST /:id/quotation/customer-decision`. Both client callers (`CustomerOfferDecisionBar` and `CustomerQuotationView`, which the page mounts with `showDecision={false}`) go through it. The page passes `inquiry.isCurrent !== false`, and `isCurrent` already reaches the page (it is read at `CommercialInquiryDetail.tsx:858`).
+- Decision 8, SQL. The statement is correct on jsonb (see the checks above). It is idempotent: the WHERE clause excludes rows that now carry a valid code, and the test proves that a second run changes 0 rows. A recorded `STANDARD_WORKFLOW` (sales-created) or `VIP_FAST_TRACK` is never touched. The validity rule matches `readInquiryProcessFromMetadata`, which also checks only the code. Matching on any of the inquiry's quotations is a superset of the old per-quotation name rule, which is the intent.
+- Decision 8, code. `isVipFastTrackOffer` now reads only `getInquiryProcessCode`, and no caller still passes customer names (tsc is clean). No other server code decides an inquiry's process from the customer name.
+
+### Findings
+
+1. **Non-blocking (decision 2): on the issued path, the "lines differ" test and the clause use every inquiry line, but the table prints quotation lines, and a quotation line with no matching inquiry line prints "Tolerance +/- 0% per drum".** See `v2QuotationRepository.ts:867`, `:913-915` and `:996`. If the inquiry has a line that the quotation does not carry, the clause can point to the table even though every printed line has the same tolerance. If a quotation line matches neither `inquiryLineId` nor `lineNumber`, `{}` is passed and the line claims 0%, a value nobody set. In normal data, quotation lines map 1:1 through `inquiryLineId`, so this is an edge case.
+   - **Fix:** resolve each quotation line's tolerance line once (`inqLine ?? find by lineNumber`), then compute `offerTolerancesDiffer` and `offerToleranceClauseText` from those resolved lines. When a quotation line has no inquiry line, print no per-line label, and let the clause fall back to the per-line text only if the resolved lines differ.
+2. **Non-blocking (decision 2): `withOfferLineTolerance` adds the tolerance to the last line of any multi-line description, even when that line is not the "Code:" sub-line.** See `commercialOfferDocument.ts:1009-1017`. The scratch script showed that `"NA2XS2Y 1x240\nRM/35 12/20kV"` becomes `"…\nRM/35 12/20kV · Tolerance +/- 2% per drum"`. `splitDescription` then finds no "Code:" or "Tolerance" sub-line, so the PDF prints the tolerance in the bold main text, not the muted sub-line. This needs a quotation line with a line break in its description and no material number and no drums.
+   - **Fix:** append to the last line only when it matches `/^\s*Code:/i`; otherwise add the label as its own last line. Add one test with a two-line description and no code.
+3. **Non-blocking (decision 4): the current-version check runs before, and outside, the gated update.** See `v2QuotationRepository.ts:1739` and the gate at `:1757`. If Sales creates a new version between `loadV2InquiryScoped` and the `updateMany`, the accept (with its draft sales order), reject or clarification still lands on the version that has just been superseded. The window is short, but closing it costs one line.
+   - **Fix:** add `inquiry: { isCurrent: true }` to `decisionWhere`, so the same atomic gate checks it. A count of 0 then gives the same CONFLICT message. Extend `salesOrderAcceptRace.test.ts` with a superseded inquiry.
+4. **Non-blocking (decision 6): moving cables to slate-600 brings cables closer to offer, not further apart.** See `index.css:41`. The background tints of cables (`slate-50 #f4f7fb`) and offer (`brand-50 #eef4fa`) are a CIE76 distance of about 1.9 apart, which looks the same. So the band and dot colour carries the difference. Cables `#2b5a8a` against offer `#0050a2` is a distance of about 22. The old `slate-400 #6c8db0` was about 39. The change does raise the cables colour's contrast from about 3.2:1 to 6.7:1, but the band and dot are not text, and 3:1 is enough for them. The new test checks only that the hex values differ, not that they look different.
+   - On `aluminium-50`: it is acceptable under "existing colours with small changes". It is the light tint of the existing `aluminium-500` family (`#e0f2fe` is the usual light pair of `#0284c7`), it is used only by the stage token, and it fixes the real collision: `sky-50` was the same hex as `brand-50`, so drums and offer had the same background.
+   - **Fix:** show the owner both cables shades on the card band and the dot. If cables and offer should read further apart, keep `slate-400` for cables, or choose a greyer slate. Optionally, have the test check a minimum perceptual distance instead of plain hex inequality.
+5. **Non-blocking, pre-deploy (decision 8): the `'%eland%'` substring also matches other names, such as Zeeland, Cleland, Freeland or Leland.** See `migration.sql:21` and `:24`. The old rule had the same false positives, but it only decided whether a customer could see a draft offer PDF. Now a match makes the inquiry VIP on every screen and every server path. That includes Calculate in place of Submit, `advanceVipInquiryToReadyForCommercial` on issue (`v2QuotationRepository.ts:1181`), the VIP notification in place of `STANDARD_QUOTATION_ISSUED` (`:1231`), and the VIP flag in the sales workbench (`salesWorkbenchView.ts:35-39`).
+   - **Fix:** before deploying, run a read-only `SELECT DISTINCT` of the customer names (inquiry and quotation) that the WHERE clause matches, and confirm that every one is Eland. The migration is not deployed yet, so if any is not Eland, narrow the WHERE clause (for example to Eland's `customerMasterId`) before it ships.
+6. **Non-blocking, pre-deploy (decision 8): older Eland inquiries already moving on the Standard path switch to VIP mid-flight.** These are inquiries that are SUBMITTED or UNDER_REVIEW, with an active Standard workflow instance and no recorded process. Until now they read Standard on every screen except the offer PDF, because `getInquiryProcessCode` defaults to Standard. After the migration, `assertStandardSubmitAllowed` refuses a resubmit, and an issue takes the VIP branch described in finding 5. The followups note documents the Calculate change but not the mid-flight case. The owner asked to record what the PDF assumed, so the change itself is consistent with the ask.
+   - **Fix:** add a count to the same pre-deploy query: matched rows whose status is not DRAFT, QUOTED or CLOSED, or that have an active `WorkflowInstance`. If the count is not zero, either get the owner's word or leave those rows out. Add one sentence about it to the decision 8 note.
+7. **Non-blocking (documentation and tidy-up).**
+   - `inquiry-versioning-followups.md:185-186` still says that lines which differ get the template's +/- 5% and that this "needs the owner's word". Mark it as superseded by decision 2.
+   - The test title at `customerScreenRules.test.tsx:295` ("shows on every submitted, quoted version") now needs "current" in it.
+   - `offerTolerancePercent` (`commercialOfferDocument.ts:940`) has no production caller left. Remove it, or say in its comment that it is kept only for older tests.
+8. **Observation, no change needed:** `isElandCustomer` (`src/app/shellRoutes.ts:310`, `src/services/inquiryQuotationHomeService.ts:64`) still matches "eland" in the signed-in user's company, email or user name. It decides the portal's tabs and status labels, not an inquiry's process, so decision 8 does not cover it.
+
+### Verdict
+
+- **Decision 2: APPROVED** (findings 1 and 2 are edge cases, recommended before the next offer is issued with mixed tolerances).
+- **Decision 4: APPROVED** (finding 3 is a one-line hardening, recommended).
+- **Decision 6: APPROVED** (finding 4 is a visual judgement for the owner; `aluminium-50` is acceptable).
+- **Decision 8: APPROVED**, on condition that the pre-deploy query in findings 5 and 6 runs before deployment and its result is checked.
+- **Overall: APPROVED.** No blocking findings. The pre-deploy checks N-F2-3 and N-F2-5 still stand, plus the decision 8 query above.

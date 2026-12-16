@@ -864,7 +864,15 @@ async function buildIssuedOfferForQuotation(
     : [];
   const weightByCalc = new Map(calculations.map((row) => [row.id, conductorWeightsFromCostingOutput(row.outputSnapshot)]));
 
-  const perLineTolerance = offerTolerancesDiffer((inquiry.lines || []) as OfferToleranceLine[]);
+  // Owner decision 2: the tolerance test, the clause and the per-line labels read the inquiry line that each
+  // quotation line prints (by its link, else by line number); a quotation line with no inquiry line gets no label.
+  const toleranceLineFor = (line: { inquiryLineId?: string | null; lineNumber?: number | null }) =>
+    (line.inquiryLineId ? inquiry.lines?.find((il) => il.id === line.inquiryLineId) : undefined) ??
+    inquiry.lines?.find((il) => il.lineNumber === line.lineNumber);
+  const offerToleranceLines = quotation.lines
+    .map((line) => toleranceLineFor(line))
+    .filter((il): il is NonNullable<typeof il> => Boolean(il)) as OfferToleranceLine[];
+  const perLineTolerance = offerTolerancesDiffer(offerToleranceLines);
   const intermediateLines = quotation.lines.map((line) => {
     const inqLine = line.inquiryLineId
       ? inquiry.lines?.find((il) => il.id === line.inquiryLineId)
@@ -910,9 +918,9 @@ async function buildIssuedOfferForQuotation(
       itemDescription = `${itemDescription}\n${subParts.join(' · ')}`;
     }
     // Owner decision (16 Dec 2026): when the lines' tolerances differ, each line states its own.
-    if (perLineTolerance) {
-      const toleranceLine = inqLine ?? inquiry.lines?.find((il) => il.lineNumber === line.lineNumber);
-      itemDescription = withOfferLineTolerance(itemDescription, offerLineToleranceLabel((toleranceLine || {}) as OfferToleranceLine));
+    const toleranceLine = perLineTolerance ? toleranceLineFor(line) : undefined;
+    if (toleranceLine) {
+      itemDescription = withOfferLineTolerance(itemDescription, offerLineToleranceLabel(toleranceLine as OfferToleranceLine));
     }
 
     const kmNum = Math.max(0.001, moqKm || 1);
@@ -993,7 +1001,9 @@ async function buildIssuedOfferForQuotation(
     destination: cleanDest,
     paymentTerms: quotation.paymentTerms,
     deliveryTerms: quotation.deliveryTerms,
-    toleranceText: offerToleranceClauseText((inquiry.lines || []) as OfferToleranceLine[]),
+    toleranceText: offerToleranceClauseText(
+      offerToleranceLines.length ? offerToleranceLines : ((inquiry.lines || []) as OfferToleranceLine[])
+    ),
     copperBase: meta.copperPriceRate,
     aluminiumBase: meta.aluminiumPriceRate,
     metalCurrency: typeof meta.copperPriceCurrency === 'string' ? meta.copperPriceCurrency : quotation.currency,
@@ -1757,6 +1767,8 @@ export async function recordCustomerQuotationDecision(
   const decisionWhere = {
     id: quotation.id,
     OR: [{ customerDecision: null }, { customerDecision: 'CLARIFICATION' as const }],
+    // Owner decision 4: checked again inside the update, so a version superseded meanwhile cannot decide.
+    inquiry: { isCurrent: true },
   };
 
   let updated: Awaited<ReturnType<typeof getV2CurrentQuotation>>;

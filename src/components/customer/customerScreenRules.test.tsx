@@ -292,7 +292,7 @@ describe('item 10.2: one primary action per customer screen, in the shared Actio
     assert.match(read(`${C}/CustomerQuotationView.tsx`), /\{showDecision && issued && !view\.customerDecision && \(/);
   });
 
-  it('the offer decision shows on every submitted, quoted version, and never on a draft or a zero total', () => {
+  it('the offer decision shows on the current submitted, quoted version, and never on a draft, an earlier version or a zero total', () => {
     const issued = { id: 'q', quotationNumber: 'QUO-1', versionNo: 1, issuedAt: '2026-12-01T00:00:00Z' } as never;
     const pending = (inquiryStatus: string, extra: Partial<{ isCustomer: boolean; grandTotal: number | null; quotation: unknown; isCurrentVersion: boolean }> = {}) =>
       customerOfferDecisionPendingFor({ isCustomer: true, quotation: issued, inquiryStatus, grandTotal: 100, ...extra } as never);

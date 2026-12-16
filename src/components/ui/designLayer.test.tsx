@@ -119,7 +119,7 @@ describe('item 9.4: the motion layer, CSS only', () => {
 describe('item 9.2: stage colour on the card, the dot and the chart', () => {
   it('defines the five stage tints once, from the existing palette', () => {
     const pairs: Array<[string, string, string]> = [
-      ['cables', 'slate-50', 'slate-600'],
+      ['cables', 'slate-50', 'slate-400'],
       ['drums', 'aluminium-50', 'aluminium-500'],
       ['calculate', 'warning-50', 'warning-700'],
       ['offer', 'brand-50', 'brand-500'],

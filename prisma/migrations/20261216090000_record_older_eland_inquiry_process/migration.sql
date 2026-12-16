@@ -4,6 +4,9 @@
 -- inquiry once, so the name rule can go and every screen reads the recorded process.
 -- Only rows with no valid recorded process change; inquiries that have one (including sales-created
 -- Eland inquiries on the Standard path) are untouched. Running it again changes nothing.
+-- "Eland" must start a word (ELAND Cables, (ELAND Cables), Eland-UK), so names such as Zeeland or Cleland
+-- never match. Before deploying, list the names it will match (read only):
+--   SELECT DISTINCT "customerName" FROM "CommercialInquiry" WHERE "customerName" ~* '\meland';
 UPDATE "CommercialInquiry" i
 SET "commercialMetadata" =
   (CASE WHEN jsonb_typeof(i."commercialMetadata") = 'object' THEN i."commercialMetadata" ELSE '{}'::jsonb END)
@@ -18,9 +21,9 @@ WHERE COALESCE(
         ''
       ) NOT IN ('VIP_FAST_TRACK', 'STANDARD_WORKFLOW')
   AND (
-    LOWER(COALESCE(i."customerName", '')) LIKE '%eland%'
+    COALESCE(i."customerName", '') ~* '\meland'
     OR EXISTS (
       SELECT 1 FROM "CommercialQuotation" q
-      WHERE q."inquiryId" = i."id" AND LOWER(COALESCE(q."customerName", '')) LIKE '%eland%'
+      WHERE q."inquiryId" = i."id" AND COALESCE(q."customerName", '') ~* '\meland'
     )
   );

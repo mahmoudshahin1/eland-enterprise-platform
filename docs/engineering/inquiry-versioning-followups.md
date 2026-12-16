@@ -183,7 +183,8 @@ Open after this batch:
 - Pre-deploy: a version copied from a history snapshot is not reached by the chain re-key (1b leaves
   snapshots out) and keeps its old key while its snapshot moves. Count such rows before deploying (N-F2-3).
 - The draft offer uses the same tolerance clause as the issued offer: 0% when no line has a tolerance, the
-  line value when all lines agree, and the template's +/- 5% when lines differ (needs the owner's word).
+  line value when all lines agree, and (replaced by owner decision 2 below) each line's own tolerance when
+  lines differ.
 
 ## Owner decisions (16 Dec 2026)
 
@@ -192,7 +193,9 @@ The owner answered the eight open decisions.
 - 1 (Custom Cables Ready for Sales tab): kept. No change.
 - 2 (lines with different tolerances in one offer): each line's tolerance is printed next to it in the offer
   table ("Tolerance +/- 2% per drum", or "+2% / -1% per drum" when plus and minus differ), on the line's
-  code line, and the Tolerance clause reads "As stated for each line in the Commercial Offer table.". A line
+  code line (or on a muted line of its own when the description has no code line). On an issued offer the
+  test, the clause and the labels read the inquiry line each quotation line prints; a quotation line with no
+  inquiry line gets no label, and the Tolerance clause reads "As stated for each line in the Commercial Offer table.". A line
   with no tolerance shows 0%. When all lines agree, the clause keeps the one value and the table shows none.
   This applies to the draft offer and to offers issued from now on; issued offers are not changed. The PDF
   prints the tolerance in the muted sub-line, like the code.
@@ -200,10 +203,10 @@ The owner answered the eight open decisions.
 - 4 (an earlier version with an undecided offer): the server refuses accept, reject and clarify on a version
   that is not current (CONFLICT), and the customer screen hides the decision on such a version.
 - 5 (customer screen look): approved. No change.
-- 6 (stage colours): the colours stay, with small changes so every stage reads apart. Cables moves from
-  slate-400 to slate-600 (one step toward the plan's slate-700, which here is the same navy as drums and
-  info). Drums gets its own light sky background, a new aluminium-50 (#e0f2fe), because sky-50 is the same
-  shade as the offer's brand-50. The other three stages keep the plan's pairs.
+- 6 (stage colours): the colours stay, with one small change so every stage reads apart: drums gets its
+  own light sky background, a new aluminium-50 (#e0f2fe, the light tint of the drums colour), because sky-50
+  is the same shade as the offer's brand-50. Cables keeps slate-400, because a darker slate sits too close to
+  the offer's navy. The other three stages keep the plan's pairs.
 - 7 (sales-created inquiries for a VIP customer): stay Standard. No change.
 - 8 (older Eland inquiries with no recorded process): the migration
   20261216090000_record_older_eland_inquiry_process records VIP Fast Track on every inquiry with no valid
@@ -211,4 +214,10 @@ The owner answered the eight open decisions.
   offer PDF already assumed. It marks them with inquiryProcessRecordedBy = older-eland-inquiry-backfill, runs
   once at startup and changes nothing on a second run. The offer PDF's customer-name rule is gone: it reads
   only the recorded process, as every other screen does. Because those inquiries now read as VIP everywhere,
-  they show the VIP actions (Calculate) instead of the Standard ones, like Eland's own new inquiries.
+  they show the VIP actions (Calculate) instead of the Standard ones, like Eland's own new inquiries. An old
+  Eland inquiry that was moving on the Standard path also switches to VIP (a resubmit is refused and an issue
+  takes the VIP branch); the owner said this old data is test data. "Eland" must start a word, so Zeeland or
+  Cleland never match. Before deploying, list the names it will match with the read-only SELECT in the
+  migration's header.
+- 4 also holds inside the update that records the decision, so a version superseded in the meantime
+  cannot decide.
