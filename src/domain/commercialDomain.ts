@@ -56,7 +56,8 @@ export interface UpdateInquiryLineInput {
   requestedLengthMeters?: number;
   cuttingLengthMeters?: number;
   drumType?: string;
-  cableTolerancePercent?: number;
+  /** null clears the line tolerance (Phase 6: then the drum lines' tolerances are free again). */
+  cableTolerancePercent?: number | null;
   drumSchedule?: InquiryDrumSchedule | null;
   configurationPayload?: CableConfigInput | null;
   notes?: string;

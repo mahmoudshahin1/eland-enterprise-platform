@@ -7,6 +7,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { DrumSelectionWorkflowPanel } from './DrumSelectionWorkflowPanel';
 import { DrumCuttingScheduleTable, LOCKED_DRUM_TOLERANCE_TITLE } from './DrumCuttingScheduleTable';
+import { lineToleranceCommitAction } from '../inquiry-quotation/LineToleranceCell';
 import {
   applyLineToleranceToDrumRows,
   lineToleranceLocksDrumTolerance,
@@ -153,6 +154,15 @@ describe('Phase 6: the line tolerance is every drum line tolerance', () => {
     for (const input of free.match(/<input[^>]*drum tolerance for row 1[^>]*>/g) || []) {
       assert.doesNotMatch(input, /readOnly=""|readonly=""/);
     }
+  });
+
+  it('emptying both tolerance boxes clears the line tolerance, so the drum lines are free again', () => {
+    const set = { plusPercent: 0, minusPercent: 0 };
+    assert.deepEqual(lineToleranceCommitAction('', '', set), { kind: 'clear' });
+    assert.deepEqual(lineToleranceCommitAction('', '', { plusPercent: null, minusPercent: null }), { kind: 'none' });
+    assert.deepEqual(lineToleranceCommitAction('abc', '', set), { kind: 'none' });
+    assert.deepEqual(lineToleranceCommitAction('2', '', set), { kind: 'save', plusPercent: 2, minusPercent: 2 });
+    assert.deepEqual(lineToleranceCommitAction('0', '0', set), { kind: 'none' });
   });
 
   it('the inquiry modal passes the line tolerance to the panel', () => {

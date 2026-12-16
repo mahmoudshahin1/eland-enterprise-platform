@@ -5,8 +5,8 @@ import { formatLineTolerance, resolveLineTolerance } from '../../domain/drumSche
 interface LineToleranceCellProps {
   line: CommercialInquiryLineDto;
   editable: boolean;
-  /** Saves the +/− tolerance (percent) of the line; rejects with the API error. */
-  onCommit: (plusPercent: number, minusPercent: number) => Promise<void>;
+  /** Saves the +/− tolerance (percent) of the line, or clears it with nulls; rejects with the API error. */
+  onCommit: (plusPercent: number | null, minusPercent: number | null) => Promise<void>;
 }
 
 const parsePercent = (raw: string): number | null => {
@@ -14,6 +14,28 @@ const parsePercent = (raw: string): number | null => {
   const n = Number(raw);
   return Number.isFinite(n) && n >= 0 && n <= 100 ? n : null;
 };
+
+/**
+ * What a blur in the tolerance cell does: nothing, clear the line tolerance (both boxes emptied,
+ * Phase 6), or save + / − (a missing side takes the other one).
+ */
+export function lineToleranceCommitAction(
+  plusRaw: string,
+  minusRaw: string,
+  saved: { plusPercent: number | null; minusPercent: number | null }
+): { kind: 'none' } | { kind: 'clear' } | { kind: 'save'; plusPercent: number; minusPercent: number } {
+  const p = parsePercent(plusRaw);
+  const m = parsePercent(minusRaw);
+  if (p == null && m == null) {
+    if (plusRaw.trim() !== '' || minusRaw.trim() !== '') return { kind: 'none' }; // an invalid entry, not a clear
+    if (saved.plusPercent == null && saved.minusPercent == null) return { kind: 'none' };
+    return { kind: 'clear' };
+  }
+  const nextPlus = p ?? m ?? 0;
+  const nextMinus = m ?? nextPlus;
+  if (nextPlus === saved.plusPercent && nextMinus === saved.minusPercent) return { kind: 'none' };
+  return { kind: 'save', plusPercent: nextPlus, minusPercent: nextMinus };
+}
 
 /** Cables & Requirements: the line's cable tolerance as + / − percent, passed on to Cutting & Drums. */
 export const LineToleranceCell: React.FC<LineToleranceCellProps> = ({ line, editable, onCommit }) => {
@@ -31,15 +53,12 @@ export const LineToleranceCell: React.FC<LineToleranceCellProps> = ({ line, edit
   if (!editable) return <span className="tabular-nums">{formatLineTolerance(saved)}</span>;
 
   const commit = async () => {
-    const p = parsePercent(plus);
-    const m = parsePercent(minus);
-    if (p == null && m == null) return;
-    const nextPlus = p ?? m ?? 0;
-    const nextMinus = m ?? nextPlus;
-    if (nextPlus === saved.plusPercent && nextMinus === saved.minusPercent) return;
+    const action = lineToleranceCommitAction(plus, minus, saved);
+    if (action.kind === 'none') return;
     setError(null);
     try {
-      await onCommit(nextPlus, nextMinus);
+      if (action.kind === 'clear') await onCommit(null, null);
+      else await onCommit(action.plusPercent, action.minusPercent);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save the tolerance.');
     }
