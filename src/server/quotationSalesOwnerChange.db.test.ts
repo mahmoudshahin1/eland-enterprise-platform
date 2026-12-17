@@ -131,6 +131,8 @@ describe('Change owner: the new owner gets the list, the counts and the notifica
     assert.equal(toA[0].eventCode, 'SALES_OWNER_REMOVED');
     assert.equal(isActionRequired({ id: toA[0].id, read: false, eventCode: toA[0].eventCode, link: toA[0].link }), false);
     assert.equal(bells.some((b) => b.userAccountId === people.manager.id), false, 'never for your own step');
+    // The register's Quotation Owner column shows the new owner.
+    assert.equal((await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: row.id } })).quotationOwner, people.repC.name);
 
     // Naming the same owner again changes nothing and tells nobody again.
     await changeQuotationSalesOwner(row.id, { userId: people.repC.id }, people.manager);

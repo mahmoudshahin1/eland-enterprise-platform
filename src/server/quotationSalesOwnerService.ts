@@ -124,6 +124,8 @@ export async function changeQuotationSalesOwner(inquiryId: string, input: { user
         commercialMetadata: { ...metaOf(current.commercialMetadata), [SALES_OWNER_CHANGE_KEY]: { ...change } } as unknown as Prisma.InputJsonValue,
         salesAssigneeUserId: userId,
         salesAssignedAt: now,
+        // The register's "Quotation Owner" column reads this display name.
+        quotationOwner: target.name,
       },
     });
     // The path rows name the owner too: the "mine" list, the dashboards and the Technical Office's notifications
