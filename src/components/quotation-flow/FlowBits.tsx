@@ -1,6 +1,7 @@
 import React from 'react';
 import { Badge } from '../ui/Badge';
 import type { CounterTone, FlowCounters, QuotationPriority } from '../../services/quotationFlowApiService';
+import { formatWorkingDays } from '../../utils/plainCounts';
 
 /** Urgent stands out in the brand orange; Normal stays quiet. */
 export const PriorityBadge: React.FC<{ priority: QuotationPriority }> = ({ priority }) =>
@@ -34,7 +35,7 @@ const days = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)} d`;
 export const TechnicalOfficeCounter: React.FC<{ counters: FlowCounters; compact?: boolean }> = ({ counters, compact }) => (
   <span
     className={`inline-flex items-center gap-1 border px-2 py-0.5 text-[12px] font-semibold tabular-nums ${TONE_CLASS[counters.technicalOfficeTone]}`}
-    title={`Technical Office: ${days(counters.technicalOfficeWorkingDays)} of ${counters.technicalOfficeDueDays} working days (${TONE_LABEL[counters.technicalOfficeTone]}). Hold and time with Sales are not counted.`}
+    title={`Technical Office: ${formatWorkingDays(counters.technicalOfficeWorkingDays)} of ${counters.technicalOfficeDueDays} working days (${TONE_LABEL[counters.technicalOfficeTone]}). Hold and time with Sales are not counted.`}
   >
     {days(counters.technicalOfficeWorkingDays)} / {counters.technicalOfficeDueDays}
     {!compact && <span className="font-normal">· {TONE_LABEL[counters.technicalOfficeTone]}</span>}

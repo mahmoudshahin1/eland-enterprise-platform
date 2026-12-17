@@ -248,8 +248,8 @@ describe('Manager dashboard (B8)', () => {
   it('rings show done and not done of what came today; the screen has every card and team columns (item 16)', () => {
     const ring = renderToString(<RingButton label="Total" newCount={3} updates={1} done={2} selected onClick={() => undefined} />);
     assert.match(ring, /aria-pressed="true"/);
-    assert.match(ring, /Total: 4 received today \(3 new, 1 updates\), 2 done, 2 not done/);
-    assert.match(ring, /3<!-- --> new · <!-- -->1<!-- --> updates/);
+    assert.match(ring, /Total: 4 received today \(3 new, 1 update\), 2 done, 2 not done/);
+    assert.match(ring, /3<!-- --> new · <!-- -->1 update</);
     assert.match(ring, /2<!-- --> done/);
     const live = read('src/components/quotation-flow/TechnicalOfficeLiveDashboard.tsx');
     for (const label of ['In the box', 'In progress', 'Returned to Sales', 'On hold', 'At Procurement', 'Close to the limit', 'label="Late"', 'Done today', 'Not done (open)', 'VIP cable requests', 'label="Total"']) {

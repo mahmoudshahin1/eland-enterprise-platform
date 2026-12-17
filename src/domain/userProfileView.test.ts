@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { ModulePermissions, UserAccount } from '../types';
-import { profileExposesInternalOnlyFields, visibleProfileFields } from './userProfileView';
+import { formatProfileDateTime, profileExposesInternalOnlyFields, roleDisplayName, staffRolesDisplay, visibleProfileFields } from './userProfileView';
 
 function user(partial: Partial<UserAccount> & Pick<UserAccount, 'userType'>): UserAccount {
   return {
@@ -47,7 +47,28 @@ describe('Authenticated profile field visibility', () => {
     assert.equal(keys.includes('role'), true);
     assert.equal(keys.includes('department'), true);
     assert.equal(keys.includes('employeeNumber'), true);
-    assert.equal(fields.find((f) => f.key === 'role')?.value, 'COSTING_MANAGER');
+    assert.equal(fields.find((f) => f.key === 'role')?.value, 'Costing Manager');
     assert.equal(keys.includes('permissions'), false);
+  });
+
+  it('shows staff role names, not role codes, and a formatted sign-in time', () => {
+    assert.equal(roleDisplayName('SALES_MANAGER'), 'Sales Manager');
+    assert.equal(roleDisplayName('planning_user'), 'Planning User');
+    assert.equal(staffRolesDisplay({ role: 'SALES_MANAGER', roles: ['SALES_MANAGER', 'TECHNICAL_OFFICE_ENGINEER'] }), 'Sales Manager, Technical Office Engineer');
+    const internal = user({ userType: 'internal', role: 'SALES_MANAGER', roles: ['SALES_MANAGER'], lastLogin: '2026-12-17T07:30:00.000Z' });
+    const fields = visibleProfileFields(internal);
+    assert.equal(fields.find((f) => f.key === 'role')?.value, 'Sales Manager');
+    const signIn = fields.find((f) => f.key === 'lastLogin')?.value ?? '';
+    assert.equal(signIn, formatProfileDateTime('2026-12-17T07:30:00.000Z'));
+    assert.doesNotMatch(signIn, /T07:30|Z$/);
+    assert.equal(formatProfileDateTime('not a date'), 'not a date');
+    assert.equal(formatProfileDateTime(''), '—');
+  });
+
+  it('keeps the customer rows as they were', () => {
+    const customer = user({ userType: 'customer', role: 'CUSTOMER_USER', roles: ['CUSTOMER_USER'], lastLogin: '2026-12-17T07:30:00.000Z' });
+    const fields = visibleProfileFields(customer);
+    assert.equal(fields.find((f) => f.key === 'lastLogin')?.value, '2026-12-17T07:30:00.000Z');
+    assert.equal(fields.find((f) => f.key === 'role')?.value, 'CUSTOMER_USER');
   });
 });

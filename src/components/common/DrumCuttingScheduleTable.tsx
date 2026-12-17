@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useContext } from 'react';
 import { Plus, Trash2, AlertCircle, AlertTriangle, Info, Calculator } from 'lucide-react';
 import { DrumMasterRecord } from '../../types';
 import { computeDrumScheduleRowMetrics, computeCableOrderLengthRange } from '../../domain/inquiryDrumSchedule';
@@ -12,6 +12,7 @@ import {
 import { maxFeasibleSingleDrumLength } from '../../domain/drumFeasibleLength';
 import { DrumMasterSelect } from './DrumMasterSelect';
 import { DrumDimensionTable, drumMaterialLabel } from './DrumDimensionTable';
+import { AuthContext } from '../../context/AuthContext';
 
 export interface DrumScheduleRow {
   id: string;
@@ -87,6 +88,8 @@ export function DrumCuttingScheduleTable({
   onAddRow,
   onRemoveRow,
 }: DrumCuttingScheduleTableProps) {
+  // The customer (Eland / VIP) view keeps its wording unchanged; staff read the plain footnote.
+  const customerView = useContext(AuthContext)?.currentUser?.userType === 'customer';
   const totalNominalM = rows.reduce((acc, row) => {
     const drumsCount = Number(row.noOfDrums);
     const cuttingM = Number(row.cuttingLengthM);
@@ -553,7 +556,9 @@ export function DrumCuttingScheduleTable({
       {approxWeightKgKm > 0 ? (
         <p className="text-[10px] text-slate-400">
           Cable weight = cutting length (m) × approx weight ({approxWeightKgKm.toLocaleString()} kg/km) ÷ 1000.
-          Length / load utilization use native drum capacity (geo + MaxLoad), not Excel Capacity UOM.{' '}
+          {customerView
+            ? 'Length / load utilization use native drum capacity (geo + MaxLoad), not Excel Capacity UOM.'
+            : "Length and load use the drum's own capacity (its size and maximum load)."}{' '}
           {asymmetricDrumTolerance
             ? 'Drum Tolerance + raises the maximum line length. Drum Tolerance − lowers the minimum line length.'
             : 'Drum tolerance applies to nominal line length; cable tolerance applies to the full order length.'}
