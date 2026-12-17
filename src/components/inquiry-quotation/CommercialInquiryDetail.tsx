@@ -908,7 +908,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       confirmDeleteLinesOpen ||
       deletingLines ||
       revisionDialogOpen ||
-      revisionBusy,
+      revisionBusy ||
+      showMissingModal ||
+      showSubmitModal,
   });
 
   useEffect(() => {

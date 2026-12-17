@@ -66,32 +66,49 @@ export interface StandardWorkflowNotificationInput {
   record?: { entityType: 'EpcSalesOrder'; entityId: string };
 }
 
+export interface StandardNoticeTarget {
+  link?: string;
+  entityType: 'CommercialInquiry' | 'TechnicalOfficeRequest' | 'EpcSalesOrder';
+  entityId?: string;
+}
+
 /**
- * The internal record page of a standard-workflow notice (feedback item 5): Technical Office opens the inquiry's
- * open Technical Office request (or its build page), everyone else the quotation itself.
+ * The internal record of a standard-workflow notice (feedback item 5), pure: Technical Office opens the inquiry's
+ * open Technical Office request (or its build page), everyone else the quotation itself. The stored entity is the
+ * record the link opens, so the browser follows the link and rebuilds the same page for a row stored without one.
  */
-async function internalRecordLink(input: StandardWorkflowNotificationInput): Promise<string | undefined> {
-  if (input.record?.entityType === 'EpcSalesOrder') return notificationPaths.orderRelease(input.record.entityId);
-  if (!input.inquiryId) return input.notifyRole?.startsWith('TECHNICAL_OFFICE') ? '/internal/technical-office' : undefined;
-  if (!input.notifyRole?.startsWith('TECHNICAL_OFFICE')) return notificationPaths.salesQuotation(input.inquiryId);
-  const prisma = getPrisma();
+export function standardNoticeTarget(input: StandardWorkflowNotificationInput, openRequestId: string | null): StandardNoticeTarget {
+  if (input.record?.entityType === 'EpcSalesOrder') {
+    return { link: notificationPaths.orderRelease(input.record.entityId), entityType: 'EpcSalesOrder', entityId: input.record.entityId };
+  }
+  const technicalOffice = Boolean(input.notifyRole?.startsWith('TECHNICAL_OFFICE'));
+  if (!input.inquiryId) return { link: technicalOffice ? '/internal/technical-office' : undefined, entityType: 'CommercialInquiry' };
+  if (!technicalOffice) return { link: notificationPaths.salesQuotation(input.inquiryId), entityType: 'CommercialInquiry', entityId: input.inquiryId };
+  if (openRequestId) return { link: notificationPaths.toRequest(openRequestId), entityType: 'TechnicalOfficeRequest', entityId: openRequestId };
+  return { link: notificationPaths.vipBuildForInquiry(input.inquiryId), entityType: 'CommercialInquiry', entityId: input.inquiryId };
+}
+
+async function internalRecordTarget(input: StandardWorkflowNotificationInput): Promise<StandardNoticeTarget> {
+  const needsRequest = Boolean(input.inquiryId && !input.record && input.notifyRole?.startsWith('TECHNICAL_OFFICE'));
+  const prisma = needsRequest ? getPrisma() : null;
   const request = prisma
     ? await prisma.technicalOfficeRequest.findFirst({ where: { inquiryId: input.inquiryId }, orderBy: { createdAt: 'desc' }, select: { id: true } })
     : null;
-  return request ? notificationPaths.toRequest(request.id) : notificationPaths.vipBuildForInquiry(input.inquiryId);
+  return standardNoticeTarget(input, request?.id ?? null);
 }
 
 export async function notifyStandardWorkflowEvent(input: StandardWorkflowNotificationInput) {
   try {
     if (input.notifyRole) {
+      const target = await internalRecordTarget(input);
       await createUserNotification({
         roleCode: input.notifyRole,
         title: input.title,
         message: input.message,
         eventCode: input.eventCode,
-        entityType: input.record?.entityType ?? 'CommercialInquiry',
-        entityId: input.record?.entityId ?? input.inquiryId,
-        link: await internalRecordLink(input),
+        entityType: target.entityType,
+        entityId: target.entityId,
+        link: target.link,
       });
     }
     const customer = input.notifyCustomer ? await findCustomerContacts(input.customerMasterId) : { userIds: [], emails: [] };

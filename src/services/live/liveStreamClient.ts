@@ -1,6 +1,7 @@
 /**
- * The browser end of the live-refresh stream (feedback item 8): one connection per tab, shared by every
- * page that listens.
+ * The browser end of the live-refresh stream (feedback item 8): the connection, shared by every page that
+ * listens. One tab of the browser holds it and relays to the others (liveTabCoordinator); in those other
+ * tabs this client is fed the leader's signals and status (`relay`, `relayStatus`) and opens nothing.
  *
  * It reads `GET /api/live/stream` with fetch so the usual `Authorization: Bearer` header goes with it (no
  * token in a URL), parses the server-sent events, and hands each change to the subscribers. When the
@@ -9,7 +10,16 @@
  * dead. When it is back, subscribers get one `resync` so they catch what they missed.
  */
 
-import { LIVE_EVENT_CHANGE, LIVE_EVENT_READY, LIVE_HEARTBEAT_MS, LIVE_STREAM_PATH, type LiveChange, type LiveMessage } from '../../domain/liveTopics';
+import {
+  LIVE_EVENT_CHANGE,
+  LIVE_EVENT_EVICTED,
+  LIVE_EVENT_READY,
+  LIVE_HEARTBEAT_MS,
+  LIVE_STREAM_PATH,
+  LIVE_UNAVAILABLE_HEADER,
+  type LiveChange,
+  type LiveMessage,
+} from '../../domain/liveTopics';
 
 export type LiveStatus = 'idle' | 'connecting' | 'live' | 'down';
 
@@ -24,6 +34,10 @@ export interface LiveStreamClientOptions {
   heartbeatMs?: number;
   minRetryMs?: number;
   maxRetryMs?: number;
+  /** Retry of a host that said it cannot hold a stream (pages poll meanwhile). */
+  unavailableRetryMs?: number;
+  /** The page's document (visibility: an evicted stream reconnects when the tab is shown). */
+  doc?: Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'> | null;
 }
 
 /** Splits a text buffer into complete server-sent-event blocks; returns the events and the unfinished rest. */
@@ -55,7 +69,10 @@ export class LiveStreamClient {
   private wasLive = false;
   private generation = 0;
   private _status: LiveStatus = 'idle';
-  private readonly opts: Required<LiveStreamClientOptions>;
+  private evicted = false;
+  private stopWaitingForShow: (() => void) | null = null;
+  private readonly opts: Required<Omit<LiveStreamClientOptions, 'doc'>>;
+  private readonly doc: LiveStreamClientOptions['doc'];
 
   constructor(options: LiveStreamClientOptions = {}) {
     this.opts = {
@@ -63,7 +80,9 @@ export class LiveStreamClient {
       heartbeatMs: options.heartbeatMs ?? LIVE_HEARTBEAT_MS,
       minRetryMs: options.minRetryMs ?? 1_000,
       maxRetryMs: options.maxRetryMs ?? 30_000,
+      unavailableRetryMs: options.unavailableRetryMs ?? 5 * 60_000,
     };
+    this.doc = options.doc !== undefined ? options.doc : typeof document !== 'undefined' ? document : null;
     this.retryMs = this.opts.minRetryMs;
   }
 
@@ -71,17 +90,26 @@ export class LiveStreamClient {
     return this._status;
   }
 
-  /** Opens (or re-opens for a new token) the tab's stream. */
-  start(token: string | null | undefined) {
+  /** True while this client holds a connection of its own (not a relay of another tab's). */
+  get connected(): boolean {
+    return this.token !== null;
+  }
+
+  /**
+   * Opens (or re-opens for a new token) the stream. `resyncOnReady`: the pages may have missed changes before
+   * this connection (another tab held the stream and closed; a token change), so they catch up once it is live.
+   */
+  start(token: string | null | undefined, options: { resyncOnReady?: boolean } = {}) {
     if (!token) return this.stop();
     if (token === this.token && this._status !== 'idle') return;
+    const wasConnected = this.token !== null;
     this.stop();
     this.token = token;
-    this.wasLive = false;
+    this.wasLive = Boolean(options.resyncOnReady) || wasConnected;
     void this.connect();
   }
 
-  /** Closes the stream (sign-out, tab teardown). */
+  /** Closes the stream (sign-out, tab teardown, another tab took over). */
   stop() {
     this.generation += 1;
     this.token = null;
@@ -89,7 +117,22 @@ export class LiveStreamClient {
     this.controller = null;
     this.clearTimers();
     this.retryMs = this.opts.minRetryMs;
+    this.evicted = false;
     this.setStatus('idle');
+  }
+
+  /** A stream waiting for the tab to be shown (evicted) reconnects now. */
+  resumeWhenWaiting() {
+    if (!this.stopWaitingForShow || this.token === null) return;
+    this.stopWaitingForShow();
+    this.stopWaitingForShow = null;
+    this.evicted = false;
+    void this.connect();
+  }
+
+  /** Another tab's stream status, in a tab that relays (its pages poll while it is not live). */
+  relayStatus(status: LiveStatus) {
+    if (this.token === null) this.setStatus(status);
   }
 
   subscribe(listener: Listener): () => void {
@@ -124,6 +167,26 @@ export class LiveStreamClient {
     if (this.watchdog) clearTimeout(this.watchdog);
     this.retryTimer = null;
     this.watchdog = null;
+    this.stopWaitingForShow?.();
+    this.stopWaitingForShow = null;
+  }
+
+  /** Reconnects when the tab is next shown (an evicted stream; a hidden tab gives its place to the visible ones). */
+  private reconnectWhenShown(generation: number) {
+    const doc = this.doc;
+    if (!doc) {
+      this.retryTimer = setTimeout(() => void this.connect(), this.opts.maxRetryMs);
+      return;
+    }
+    const onShow = () => {
+      if (doc.visibilityState === 'hidden' || generation !== this.generation) return;
+      this.stopWaitingForShow?.();
+      this.stopWaitingForShow = null;
+      this.evicted = false;
+      void this.connect();
+    };
+    doc.addEventListener('visibilitychange', onShow);
+    this.stopWaitingForShow = () => doc.removeEventListener('visibilitychange', onShow);
   }
 
   private armWatchdog(generation: number) {
@@ -141,6 +204,7 @@ export class LiveStreamClient {
     const controller = new AbortController();
     this.controller = controller;
     let refused = false;
+    let unavailable = false;
     try {
       const res = await this.opts.fetchImpl(LIVE_STREAM_PATH, {
         headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
@@ -148,6 +212,7 @@ export class LiveStreamClient {
         signal: controller.signal,
       });
       if (res.status === 401 || res.status === 403) refused = true;
+      if (res.status === 503 && res.headers.get(LIVE_UNAVAILABLE_HEADER)) unavailable = true;
       if (!res.ok || !res.body) throw new Error(`live stream ${res.status}`);
       this.armWatchdog(generation);
       const reader = res.body.getReader();
@@ -168,9 +233,16 @@ export class LiveStreamClient {
     if (generation !== this.generation) return;
     if (this.watchdog) clearTimeout(this.watchdog);
     this.setStatus('down');
+    // Evicted (the user has too many streams open): no reconnect while the tab is visible-in-place; the next
+    // time it is shown it tries again. Reconnecting at once would evict another of the user's streams in turn.
+    if (this.evicted) {
+      this.reconnectWhenShown(generation);
+      return;
+    }
+    // A host that cannot hold streams says so once: pages poll, and the stream is retried only rarely.
     // A refused sign-in does not retry quickly: the page's own requests will sign the user out or refresh the token.
-    const wait = refused ? this.opts.maxRetryMs : this.retryMs;
-    this.retryMs = Math.min(this.retryMs * 2, this.opts.maxRetryMs);
+    const wait = unavailable ? this.opts.unavailableRetryMs : refused ? this.opts.maxRetryMs : this.retryMs;
+    if (!unavailable) this.retryMs = Math.min(this.retryMs * 2, this.opts.maxRetryMs);
     this.retryTimer = setTimeout(() => void this.connect(), wait);
   }
 
@@ -183,6 +255,10 @@ export class LiveStreamClient {
       if (reconnected) this.emit({ type: 'resync' });
       return;
     }
+    if (event === LIVE_EVENT_EVICTED) {
+      this.evicted = true;
+      return;
+    }
     if (event !== LIVE_EVENT_CHANGE) return;
     try {
       const message = JSON.parse(data) as LiveMessage;
@@ -193,5 +269,5 @@ export class LiveStreamClient {
   }
 }
 
-/** The tab's one stream. */
+/** The tab's live channel: its own stream in the leader tab, the leader's relay in the others. */
 export const liveStream = new LiveStreamClient();

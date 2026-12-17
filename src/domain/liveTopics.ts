@@ -40,5 +40,12 @@ export const LIVE_STREAM_PATH = '/api/live/stream';
 export const LIVE_EVENT_CHANGE = 'change';
 export const LIVE_EVENT_READY = 'ready';
 export const LIVE_EVENT_PING = 'ping';
+/**
+ * The server closed this stream because the user has too many open (other browsers or devices). The browser does
+ * not reconnect at once (that would evict another stream in turn): pages poll, and it reconnects when shown again.
+ */
+export const LIVE_EVENT_EVICTED = 'evicted';
+/** Header on the 503 of a host that cannot hold a stream open (serverless): the browser polls and rarely retries. */
+export const LIVE_UNAVAILABLE_HEADER = 'x-live-unavailable';
 /** The server pings at least this often; a client that hears nothing for 2.5× this reconnects. */
 export const LIVE_HEARTBEAT_MS = 25_000;

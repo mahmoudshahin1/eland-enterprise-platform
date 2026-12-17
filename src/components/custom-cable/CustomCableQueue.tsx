@@ -37,6 +37,9 @@ import { RequestCommentsPanel } from '../technical-office/RequestCommentsPanel';
 import { QueueViewToggle, useQueueView } from '../technical-office/QueueViewToggle';
 import { TicketCard } from '../technical-office/TicketCard';
 import { fetchTeamEngineers } from '../../services/orgStructureApiService';
+import { vipRequestBuildPath } from '../../domain/technicalOfficeTabs';
+import { useLiveRefresh } from '../../services/live/useLiveRefresh';
+import { liveTopics } from '../../domain/liveTopics';
 import { requestElementId, useFocusRequest } from './useFocusRequest';
 
 type Stage = Exclude<CustomCableStage, 'all'>;
@@ -139,9 +142,10 @@ export const CustomCableQueue: React.FC<{
     return hours < 48 ? `${hours} h` : `${Math.round(hours / 24)} d`;
   };
 
-  const load = useCallback(async () => {
+  /** Loads the queue; `quiet` (a live refresh) keeps the rows on screen instead of a loading state. */
+  const load = useCallback(async (quiet = false) => {
     if (!jwtToken) return;
-    setLoading(true);
+    if (!quiet) setLoading(true);
     try {
       const loaded = await listCustomCableWorkbench(jwtToken, stage, stage === 'technical_office' ? coworkerUserId : undefined);
       setRequests(loaded.requests);
@@ -161,6 +165,13 @@ export const CustomCableQueue: React.FC<{
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Live refresh (item 8): a request changed anywhere reloads the queue quietly, but never under an open drawer,
+  // reason box, cable form or comments, nor during an action.
+  useLiveRefresh([liveTopics.requests], () => void load(true), {
+    enabled: Boolean(jwtToken) && !forbidden,
+    paused: drawerId !== null || reasonFor !== null || createFor !== null || commentsFor !== null || busyId !== null,
+  });
 
   const clearCoworkerFilter = useCallback(() => setCoworkerUserId(''), []);
   const focus = useFocusRequest({
@@ -611,7 +622,7 @@ export const CustomCableQueue: React.FC<{
           onOpenDesign={(id) => {
             setDrawerId(null);
             if (onOpenDesign) onOpenDesign(id);
-            else navigate(`/internal/technical-office?tab=design&request=${encodeURIComponent(id)}`);
+            else navigate(vipRequestBuildPath(id));
           }}
           onReviseQuotation={async (inquiryId) => {
             await reviseQuotationIfOfferExistsApi(jwtToken!, inquiryId);

@@ -7,7 +7,10 @@
  *   input is never wiped;
  * - a hidden tab waits until it is shown again;
  * - while the stream is down, the screen polls every `fallbackMs` (the old interval); while it is live, a
- *   slow `resyncMs` poll still catches writes made outside this process (the background worker).
+ *   slow `resyncMs` poll still catches writes made outside this process (the background worker). The poll
+ *   is rescheduled only when its interval changes, so a stream that keeps reconnecting does not hold it off;
+ * - list and dashboard screens (topics without a record id) refetch at most once per `minIntervalMs`: the first
+ *   change refetches at once, changes within the interval give one more refetch at its end.
  */
 
 import { changeMatches } from '../../domain/liveTopics';
@@ -19,6 +22,11 @@ export interface LiveRefreshOptions {
   fallbackMs?: number;
   /** Poll interval while the stream is live (0 = none). */
   resyncMs?: number;
+  /**
+   * Least time between two refetches (leading and trailing edge). Default: 4 s for list / dashboard screens
+   * (every topic is a list topic such as `quotations`), none for a record page (`quotation:<id>`).
+   */
+  minIntervalMs?: number;
   /** Hold refetches while the user edits (default true). */
   guardEditing?: boolean;
   /** Screen-owned "do not refetch now" (unsaved row, busy save). */
@@ -27,6 +35,9 @@ export interface LiveRefreshOptions {
   root?: () => Element | null;
   client?: LiveStreamClient;
 }
+
+/** Least time between two refetches of a list or dashboard screen. */
+export const LIST_MIN_INTERVAL_MS = 4_000;
 
 const EDITABLE_INPUT_TYPES = new Set(['text', 'search', 'number', 'email', 'tel', 'url', 'password', 'date', 'datetime-local', 'month', 'time', 'week', '']);
 
@@ -63,11 +74,15 @@ export function createLiveRefresh(topics: readonly string[], refetch: () => void
   const fallbackMs = options.fallbackMs ?? 30_000;
   const resyncMs = options.resyncMs ?? 5 * 60_000;
   const guardEditing = options.guardEditing ?? true;
+  const minIntervalMs = options.minIntervalMs ?? (topics.every((t) => !t.includes(':')) ? LIST_MIN_INTERVAL_MS : 0);
   let pending = false;
   let disposed = false;
+  let lastRefetchAt = -Infinity;
   let debounce: ReturnType<typeof setTimeout> | null = null;
   let retry: ReturnType<typeof setInterval> | null = null;
+  let trailing: ReturnType<typeof setTimeout> | null = null;
   let poll: ReturnType<typeof setInterval> | null = null;
+  let pollEvery = -1;
 
   const blocked = () => !tabVisible() || options.isPaused?.() === true || (guardEditing && isUserEditing(options.root?.() ?? null));
 
@@ -83,8 +98,20 @@ export function createLiveRefresh(topics: readonly string[], refetch: () => void
       if (!retry) retry = setInterval(attempt, 1_000);
       return;
     }
+    const wait = lastRefetchAt + minIntervalMs - Date.now();
+    if (wait > 0) {
+      // Refetched a moment ago: one more at the end of the interval covers every change in between.
+      if (!trailing) {
+        trailing = setTimeout(() => {
+          trailing = null;
+          attempt();
+        }, wait);
+      }
+      return;
+    }
     pending = false;
     stopRetry();
+    lastRefetchAt = Date.now();
     refetch();
   };
 
@@ -99,9 +126,12 @@ export function createLiveRefresh(topics: readonly string[], refetch: () => void
   };
 
   const schedulePolling = () => {
+    const every = client.status === 'live' ? resyncMs : fallbackMs;
+    // 'connecting' -> 'down' -> 'connecting' keeps the fallback interval: the running poll is kept, so it still fires.
+    if (every === pollEvery) return;
+    pollEvery = every;
     if (poll) clearInterval(poll);
     poll = null;
-    const every = client.status === 'live' ? resyncMs : fallbackMs;
     if (every > 0) poll = setInterval(request, every);
   };
 
@@ -132,6 +162,7 @@ export function createLiveRefresh(topics: readonly string[], refetch: () => void
       unsubscribe();
       unsubscribeStatus();
       if (debounce) clearTimeout(debounce);
+      if (trailing) clearTimeout(trailing);
       if (poll) clearInterval(poll);
       stopRetry();
       if (typeof document !== 'undefined') {

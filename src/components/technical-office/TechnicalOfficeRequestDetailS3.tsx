@@ -20,6 +20,8 @@ import { RequestHistoryList } from './RequestHistoryList';
 import { RequestedParametersList } from './RequestedParametersList';
 import { requestedParameters } from './designWorkbenchPresentation';
 import { vipRequestBuildPath } from '../../domain/technicalOfficeTabs';
+import { useLiveRefresh } from '../../services/live/useLiveRefresh';
+import { liveTopics } from '../../domain/liveTopics';
 import {
   canAnswerCustomerOnRequest,
   canAssignFromRow,
@@ -46,6 +48,8 @@ export const TechnicalOfficeRequestDetailS3: React.FC<{ requestId: string }> = (
   const page = useTechnicalOfficeRequest(jwtToken, requestId, canManage);
   const { detail, request } = page;
   const params = useMemo(() => requestedParameters(request?.configuration), [request]);
+  // Live refresh (item 8): this request changed (another engineer, the manager, Costing): reload it, not during an action.
+  useLiveRefresh([liveTopics.request(requestId)], () => void page.load(), { enabled: Boolean(jwtToken && requestId), paused: page.busy });
 
   if (page.loading && !request) return <TechnicalOfficeLoading text="Loading the Technical Office request…" />;
 

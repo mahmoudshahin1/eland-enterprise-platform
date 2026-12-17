@@ -105,6 +105,11 @@ export interface WorkflowNotificationContext {
   baseUrl?: string | null;
   workflowTemplateCode?: string | null;
   workflowTemplateVersion?: number | null;
+  /**
+   * SALES_WON / SALES_LOST: the department copy this plan is for. Each department gets its own notice with its own
+   * page (the Sales quotation page is not in the Technical Office's or Costing's menu). Default: the Sales managers.
+   */
+  outcomeDepartment?: 'sales' | 'technical_office' | 'costing' | null;
   /** C2_BATCH_PROMOTED: Import Center batch number and promoted row count. */
   batchNumber?: string | null;
   promotedRowCount?: number | null;
@@ -526,11 +531,14 @@ export function planWorkflowNotification(
     case 'SALES_WON':
     case 'SALES_LOST': {
       const won = event === 'SALES_WON';
+      const department = ctx.outcomeDepartment ?? 'sales';
+      const audience: Record<typeof department, string> = { sales: 'SALES_MANAGER', technical_office: 'TECHNICAL_OFFICE_MANAGER', costing: 'COSTING_MANAGER' };
+      const target = department === 'technical_office' ? technicalOfficeTarget() : department === 'costing' ? costingTarget() : salesTarget();
       return build(
-        { kind: 'roles', roleCodes: ['SALES_MANAGER', 'TECHNICAL_OFFICE_MANAGER', 'COSTING_MANAGER'] },
+        { kind: 'roles', roleCodes: [audience[department]] },
         `Inquiry ${won ? 'won' : 'lost'}: ${ref(ctx)}`,
         `Sales marked inquiry ${ref(ctx)} for ${customer} as ${won ? 'won' : 'lost'}.${reason ? ` Reason: ${reason}` : ''}`,
-        salesTarget()
+        target
       );
     }
     case 'CUSTOMER_CANCELLED_INQUIRY':
@@ -580,8 +588,8 @@ export function planWorkflowNotification(
       return build(
         { kind: 'roles', roleCodes: TECHNICAL_OFFICE_ROLE_CODES },
         `New candidate cables uploaded (${batchRef})`,
-        `Import Center batch ${batchRef} completed promotion${countNote}. Open Technical Office → Design Workbench / Uploaded Cables to review and link matching candidates.`,
-        '/internal/technical-office?tab=design'
+        `Import Center batch ${batchRef} added cables to the cable library${countNote}. Use Rematch on a VIP build page or a Technical Office quotation to match them to open cables.`,
+        notificationPaths.vipCables()
       );
     }
     default: {
@@ -589,6 +597,18 @@ export function planWorkflowNotification(
       throw new Error(`Unknown workflow notification event ${String(never)}`);
     }
   }
+}
+
+/** Events several departments hear about: one notice per department, each opening that department's own page of the record. */
+const OUTCOME_DEPARTMENTS = ['sales', 'technical_office', 'costing'] as const;
+
+/**
+ * Every notice of one event (feedback item 5): most events have one audience; Sales won / lost goes to the Sales,
+ * Technical Office and Costing managers, each with a link to a page that department can open.
+ */
+export function planWorkflowNotifications(event: WorkflowNotificationEvent, ctx: WorkflowNotificationContext): WorkflowNotificationPlan[] {
+  if (event !== 'SALES_WON' && event !== 'SALES_LOST') return [planWorkflowNotification(event, ctx)];
+  return OUTCOME_DEPARTMENTS.map((outcomeDepartment) => planWorkflowNotification(event, { ...ctx, outcomeDepartment }));
 }
 
 /** Distinct, trimmed, plausibly valid email addresses (invalid ones are dropped, never thrown on). */

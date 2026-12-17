@@ -117,6 +117,9 @@ test('a user with more tabs than the cap loses the oldest stream', () => {
   assert.equal(hub.connectionsOf('u-1'), 2);
   assert.equal(first.raw.writableEnded, true);
   assert.equal(third.raw.writableEnded, false);
+  // The evicted stream is told why before it closes (its browser then does not reconnect at once).
+  assert.deepEqual(first.events('evicted'), [{ reason: 'too-many-streams', max: 2 }]);
+  assert.equal(second.events('evicted').length, 0);
   hub.closeAll();
 });
 
@@ -159,5 +162,9 @@ test('describeWrite: what each write publishes', () => {
     { kind: 'notification', scope: { kind: 'users', userIds: ['u1', 'u2'] } },
     { kind: 'notification', scope: { kind: 'roles', roles: ['SALES_MANAGER'] } },
   ]);
-  assert.deepEqual(describeWrite('UserNotification', 'updateMany', { where: { userAccountId: 'u1' }, data: { readAt: new Date() } }, { count: 4 }), []);
+  // Mark all read: the reader's own bell (their other tabs), never anyone else's.
+  assert.deepEqual(describeWrite('UserNotification', 'updateMany', { where: { readAt: null, OR: [{ userAccountId: 'u1' }, { roleCode: { in: ['R'] }, userAccountId: null }] }, data: { readAt: new Date() } }, { count: 4 }), [
+    { kind: 'notification', scope: { kind: 'users', userIds: ['u1'] } },
+  ]);
+  assert.deepEqual(describeWrite('UserNotification', 'updateMany', { where: { roleCode: 'R' }, data: { readAt: new Date() } }, { count: 4 }), []);
 });

@@ -12,7 +12,7 @@
  */
 
 import type { Response } from 'express';
-import { LIVE_EVENT_CHANGE, LIVE_EVENT_PING, LIVE_HEARTBEAT_MS, liveTopics, type LiveChange, type LiveChangeKind, type LiveMessage } from '../../domain/liveTopics';
+import { LIVE_EVENT_CHANGE, LIVE_EVENT_EVICTED, LIVE_EVENT_PING, LIVE_HEARTBEAT_MS, liveTopics, type LiveChange, type LiveChangeKind, type LiveMessage } from '../../domain/liveTopics';
 
 export type LiveScope = { kind: 'internal' } | { kind: 'users'; userIds: string[] } | { kind: 'roles'; roles: string[] };
 
@@ -119,7 +119,11 @@ export class LiveHub {
     const conn: Connection = { ...info, id, res, openedAt: Date.now() };
     this.connections.set(id, conn);
     const mine = [...this.connections.values()].filter((c) => c.userId === info.userId).sort((a, b) => a.openedAt - b.openedAt || a.id - b.id);
-    for (const stale of mine.slice(0, Math.max(0, mine.length - this.maxPerUser))) this.close(stale.id);
+    // Told why before it is closed: the browser then waits to be shown before reconnecting (no eviction loop).
+    for (const stale of mine.slice(0, Math.max(0, mine.length - this.maxPerUser))) {
+      this.write(stale, LIVE_EVENT_EVICTED, { reason: 'too-many-streams', max: this.maxPerUser });
+      this.close(stale.id);
+    }
     this.ensureHeartbeat();
     return () => this.remove(id);
   }

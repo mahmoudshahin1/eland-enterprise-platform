@@ -314,15 +314,17 @@ describe('Emergency workflow publication notifications', () => {
 });
 
 describe('T15 — C2 Import Center promotion notification', () => {
-  it('C2_BATCH_PROMOTED targets TECHNICAL_OFFICE_ROLE_CODES and deep-links to Design Workbench', () => {
+  it('C2_BATCH_PROMOTED targets TECHNICAL_OFFICE_ROLE_CODES and opens VIP Custom Cables, where Rematch reads the library', () => {
     const plan = planWorkflowNotification('C2_BATCH_PROMOTED', {
       batchNumber: 'IC-20261214-AABB',
       promotedRowCount: 42,
       baseUrl: 'https://app.example.com',
     });
     assert.deepEqual(plan.audience, { kind: 'roles', roleCodes: TECHNICAL_OFFICE_ROLE_CODES });
-    assert.equal(plan.link, '/internal/technical-office?tab=design');
+    assert.equal(plan.link, '/internal/technical-office/vip-cables');
     assert.match(plan.title, /IC-20261214-AABB/);
     assert.match(plan.message, /42 records promoted/);
+    assert.match(plan.message, /Rematch/);
+    assert.doesNotMatch(plan.message, /Design Workbench|Uploaded Cables/);
   });
 });

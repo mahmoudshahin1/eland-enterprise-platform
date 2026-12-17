@@ -204,7 +204,7 @@ export const CustomCableRequestDrawer: React.FC<Props> = ({
           },
           {
             id: 'open_design',
-            label: 'Open Design Workbench',
+            label: 'Open build page',
             kind: 'secondary',
             hidden: !designable || !onOpenDesign,
             onClick: () => onOpenDesign!(requestId),

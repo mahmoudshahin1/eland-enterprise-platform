@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { listCustomCableWorkbench, type CustomCableRequestDto } from '../../../services/customCableRequestApiService';
 import { flowErrorMessage } from '../../../services/quotationFlowApiService';
 import { filterVipGroups, groupVipRequests, type VipBuildPhase } from '../../../domain/cableLibrary/vipCableGroups';
+import { useLiveRefresh } from '../../../services/live/useLiveRefresh';
+import { liveTopics } from '../../../domain/liveTopics';
 
 /**
  * The VIP Custom Cables list: the caller's Technical Office requests (an engineer's own, a manager's whole
@@ -14,9 +16,10 @@ export function useVipCableList(token: string) {
   const [phase, setPhase] = useState<VipBuildPhase | 'ALL'>('TO_BUILD');
   const [query, setQuery] = useState('');
 
-  const load = useCallback(async () => {
+  /** `quiet` (a live refresh) keeps the list on screen instead of a loading state. */
+  const load = useCallback(async (quiet = false) => {
     if (!token) return;
-    setLoading(true);
+    if (!quiet) setLoading(true);
     setError(null);
     try {
       setRequests((await listCustomCableWorkbench(token, 'technical_office')).requests);
@@ -30,6 +33,9 @@ export function useVipCableList(token: string) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Live refresh (item 8): the list follows request changes (the list has no dialogs of its own).
+  useLiveRefresh([liveTopics.requests], () => void load(true), { enabled: Boolean(token) });
 
   const groups = useMemo(() => groupVipRequests(requests), [requests]);
   const visible = useMemo(() => filterVipGroups(groups, phase, query), [groups, phase, query]);

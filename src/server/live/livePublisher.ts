@@ -6,6 +6,16 @@
  * without a line of code in the routes or services. Writes inside an interactive transaction are held until
  * the transaction commits (a rolled-back write publishes nothing, and no page refetches before the commit).
  *
+ * Limits, by design:
+ * - Raw SQL (`$executeRaw`, `$queryRaw`) bypasses publishing: a service that writes a live model with raw SQL
+ *   must publish itself (`liveHub.publish`), or its pages catch the change at their slow resync poll.
+ * - A write made through the outer client inside a `$transaction(fn)` callback is not part of that
+ *   transaction (Prisma has no nested transactions) but runs in its async context: it is held with the
+ *   transaction's changes and dropped if the transaction rolls back (the pages' resync poll catches it).
+ * - A `$transaction(fn)` started inside another one is its own transaction: it publishes on its own commit,
+ *   whatever the outer one does later.
+ * - Work left running after the transaction settled (fire and forget) publishes directly.
+ *
  * `describeWrite` is pure: model + operation + arguments + result -> pending changes.
  */
 
@@ -85,8 +95,14 @@ const MODEL_RULES: Record<string, Rule> = {
   EpcSalesOrder: (args, result) => [{ kind: 'order', scope: INTERNAL, orderIds: valuesOf('id', args, result), inquiryIds: valuesOf('inquiryId', args, result) }],
   SalesOrderRelease: (args, result) => [{ kind: 'order', scope: INTERNAL, orderIds: valuesOf('salesOrderId', args, result) }],
   UserNotification: (args, result, operation) => {
-    // A read mark-all (updateMany) is the reader's own action; only new and single-row changes ring the bell.
-    if (operation === 'updateMany' || operation === 'deleteMany') return [];
+    // A mark-all (updateMany) rings the reader's own bell only, so their other tabs and devices show it read.
+    if (operation === 'updateMany') {
+      const where = (args.where ?? {}) as Row;
+      const ors = Array.isArray(where.OR) ? (where.OR as unknown[]) : [];
+      const userIds = [...new Set([where, ...ors].flatMap((w) => whereValues(w, 'userAccountId')))];
+      return userIds.length ? [{ kind: 'notification', scope: { kind: 'users', userIds } }] : [];
+    }
+    if (operation === 'deleteMany') return [];
     const rows = [...asRows(result), ...asRows(args.data)];
     const userIds = [...new Set(rows.map((r) => r.userAccountId).filter((v): v is string => typeof v === 'string'))];
     const roles = [...new Set(rows.filter((r) => !r.userAccountId).map((r) => r.roleCode).filter((v): v is string => typeof v === 'string'))];
@@ -108,13 +124,17 @@ export function describeWrite(model: string | undefined, operation: string, args
   return rule((args && typeof args === 'object' ? args : {}) as Row, result, operation);
 }
 
-/** Changes written inside an interactive transaction wait here until it commits. */
-const transactionBuffer = new AsyncLocalStorage<PendingChange[]>();
+/** Changes written inside an interactive transaction wait here until it commits; once it settled, writes publish directly. */
+interface TransactionBuffer {
+  changes: PendingChange[];
+  closed: boolean;
+}
+const transactionBuffer = new AsyncLocalStorage<TransactionBuffer>();
 
 function emit(hub: LiveHub, changes: PendingChange[]) {
   if (changes.length === 0) return;
   const buffer = transactionBuffer.getStore();
-  if (buffer) buffer.push(...changes);
+  if (buffer && !buffer.closed) buffer.changes.push(...changes);
   else hub.publish(changes);
 }
 
@@ -152,17 +172,28 @@ export function withLivePublishing(base: PrismaClient, hub: LiveHub = liveHub): 
     }
     return result;
   };
-  const query = Object.fromEntries(LIVE_MODELS.map((m) => [lowerFirst(m), { $allOperations: handler }]));
+  // Hooked on write operations only: reads of live models run without the extension.
+  const writeHandlers = Object.fromEntries([...WRITE_OPERATIONS].map((op) => [op, handler]));
+  const query = Object.fromEntries(LIVE_MODELS.map((m) => [lowerFirst(m), writeHandlers]));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const extended = (base as any).$extends({ name: 'live-refresh', query }) as PrismaClient;
   const originalTransaction = extended.$transaction.bind(extended) as (...a: unknown[]) => Promise<unknown>;
   const transaction = (arg: unknown, options?: unknown) => {
-    if (typeof arg !== 'function' || transactionBuffer.getStore()) return originalTransaction(arg, options);
-    const buffer: PendingChange[] = [];
-    return transactionBuffer.run(buffer, () => originalTransaction(arg, options)).then((value) => {
-      hub.publish(buffer);
-      return value;
-    });
+    if (typeof arg !== 'function') return originalTransaction(arg, options);
+    // Every interactive transaction has its own buffer, a nested one included (it commits on its own).
+    const buffer: TransactionBuffer = { changes: [], closed: false };
+    return transactionBuffer.run(buffer, () => originalTransaction(arg, options)).then(
+      (value) => {
+        buffer.closed = true;
+        hub.publish(buffer.changes);
+        return value;
+      },
+      (err: unknown) => {
+        buffer.closed = true;
+        buffer.changes = [];
+        throw err;
+      }
+    );
   };
   return new Proxy(extended, {
     get(target, prop) {

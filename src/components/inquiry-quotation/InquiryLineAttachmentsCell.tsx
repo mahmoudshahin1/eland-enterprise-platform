@@ -208,7 +208,8 @@ export const InquiryLineAttachmentsCell: React.FC<InquiryLineAttachmentsCellProp
 
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/60 p-4 animate-in fade-in">
-          <div className="w-full max-w-lg rounded-none border border-slate-200 bg-white p-5 overflow-hidden flex flex-col max-h-[85vh]">
+          {/* A modal dialog: live refresh (item 8) waits while it is open. */}
+          <div role="dialog" aria-modal="true" aria-label="Line attachments" className="w-full max-w-lg rounded-none border border-slate-200 bg-white p-5 overflow-hidden flex flex-col max-h-[85vh]">
             <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-none bg-blue-50 text-blue-600 flex items-center justify-center">

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ACTION_LABEL as ACTION_DONE_LABEL } from '../../domain/quotationFlow';
 import { RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -65,8 +65,16 @@ export const DepartmentQuotationBox: React.FC<{
     [token, department, filter.region, filter.search, scope]
   );
 
+  // Every detail request takes a number: only the newest one, for the quotation still open, may fill the panel
+  // (a slow reply for the previous selection never replaces the one the user just opened).
+  const detailSeq = useRef(0);
+  const selectedRef = useRef(selectedId);
+  selectedRef.current = selectedId;
+  const isCurrent = (seq: number, id: string) => seq === detailSeq.current && selectedRef.current === id;
+
   const loadDetail = useCallback(
     async (id: string | null) => {
+      const seq = ++detailSeq.current;
       if (!id || !token) {
         setDetail(null);
         setDetailError(null);
@@ -75,14 +83,17 @@ export const DepartmentQuotationBox: React.FC<{
       setDetailLoading(true);
       setDetailError(null);
       try {
-        setDetail(await quotationFlowApi.detail(token, id));
+        const next = await quotationFlowApi.detail(token, id);
+        if (isCurrent(seq, id)) setDetail(next);
       } catch (e) {
+        if (!isCurrent(seq, id)) return;
         setDetail(null);
         setDetailError(flowErrorMessage(e, 'This quotation could not be opened.'));
       } finally {
-        setDetailLoading(false);
+        if (selectedRef.current === id) setDetailLoading(false);
       }
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [token]
   );
 
@@ -96,10 +107,14 @@ export const DepartmentQuotationBox: React.FC<{
     [liveTopics.quotations],
     () => {
       void list.reload();
-      if (selectedId && token) {
+      const id = selectedRef.current;
+      if (id && token) {
+        const seq = ++detailSeq.current;
         quotationFlowApi
-          .detail(token, selectedId)
-          .then(setDetail)
+          .detail(token, id)
+          .then((next) => {
+            if (isCurrent(seq, id)) setDetail(next);
+          })
           .catch(() => undefined);
       }
     },
