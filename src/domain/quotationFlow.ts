@@ -314,7 +314,8 @@ export function planFlowTransition(state: FlowState, input: FlowActionInput): Fl
       return {
         department: 'TECHNICAL_OFFICE',
         startsRound: false,
-        next: { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', holderUserId: null, lastHolderUserId: state.lastHolderUserId ?? null, roundNo: round },
+        // Owner decision (17 Dec): the engineer gave it back, so a later round or version is not routed to them.
+        next: { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', holderUserId: null, lastHolderUserId: null, roundNo: round },
       };
     }
     case 'hold': {
@@ -452,6 +453,24 @@ export function readFlowLockMeta(commercialMetadata: unknown, inquiryId: string 
     holderUserId: lock.holderUserId ?? null,
     sentOnce: lock.sentOnce === true,
   };
+}
+
+/**
+ * Owner decision (17 Dec): on the Technical Office path only Sales makes a new version, and only the
+ * quotation's Sales owner or a Sales manager. Returns the plain reason it is refused, or null.
+ * `owner` is true when the actor sent, was assigned or created the quotation (any version).
+ */
+export function copyOnPathRefusedReason(
+  actor: { roles?: readonly string[]; role?: string | null } | null | undefined,
+  owner: boolean | null
+): string | null {
+  if (!actor) return 'Only Sales makes a new version of this quotation.';
+  const roles = new Set([...(actor.roles || []), actor.role || ''].map(normalizeRole).filter(Boolean));
+  if (roles.has('SYSTEM_ADMINISTRATOR') || roles.has('SALES_MANAGER')) return null;
+  if (!roles.has('SALES_REPRESENTATIVE')) return 'Only Sales makes a new version of this quotation.';
+  // null: ownership is not known here (the screen); the server decides.
+  if (owner === false) return "Only the quotation's Sales owner or a Sales manager makes a new version.";
+  return null;
 }
 
 /** True for a version Sales has already sent to the Technical Office: Sales changes it only in a new version. */

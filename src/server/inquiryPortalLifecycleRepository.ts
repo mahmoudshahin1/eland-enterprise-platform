@@ -22,7 +22,7 @@ import {
   withPortalLifecycle,
 } from '../domain/inquiryPortalLifecycle';
 import { INQUIRY_LOCKED_LINE, decideCopyToNewVersion, type CopyToNewVersionMode } from '../domain/inquiryVersioning';
-import { FLOW_LOCK_META_KEY, isSentOnTechnicalOfficePath, readFlowLockMeta } from '../domain/quotationFlow';
+import { FLOW_LOCK_META_KEY, copyOnPathRefusedReason, isSentOnTechnicalOfficePath, readFlowLockMeta } from '../domain/quotationFlow';
 import {
   buildInquiryVersionSnapshot,
   diffInquiryVersions,
@@ -438,6 +438,20 @@ function isUniqueViolation(err: unknown): boolean {
 const NEW_VERSION_CONFLICT_MESSAGE =
   'Another version of this inquiry is still a draft. Only one draft can exist at a time: finish that draft first.';
 
+/** The Sales owner of a quotation: whoever sent any version to the Technical Office, was assigned it, or created it. */
+async function isQuotationSalesOwner(
+  tx: Prisma.TransactionClient,
+  family: Array<{ id: string; salesAssigneeUserId?: string | null; createdBy?: string | null }>,
+  actor: RequestActor
+): Promise<boolean> {
+  if (!actor.id) return false;
+  if (family.some((row) => row.salesAssigneeUserId === actor.id)) return true;
+  const names = [actor.name, actor.email].filter((v): v is string => Boolean(v));
+  if (names.length && family.some((row) => row.createdBy && names.includes(row.createdBy))) return true;
+  const sent = await tx.quotationFlow.count({ where: { inquiryId: { in: family.map((row) => row.id) }, salesUserId: actor.id } });
+  return sent > 0;
+}
+
 /**
  * Copy to new version: the only way an inquiry version is created.
  * Clones the source version (current or an older one) into a new Draft row in the same inquiry
@@ -487,8 +501,15 @@ export async function copyInquiryToNewVersion(
       if (decision.ok === false) throwCode(decision.reason, 'INVALID_STATE');
       const nextVersion = decision.nextVersionNo;
       const display = displayInquiryNumber(locked);
+      // Technical Office path (owner decision, 17 Dec): every version keeps the quotation's first number,
+      // stored as "<first number>-V<n>", so a search by the quotation number finds every version.
+      const onTechnicalOfficePath = family.some((row) => isSentOnTechnicalOfficePath(row));
+      if (onTechnicalOfficePath && options.mode === 'STAFF') {
+        const refused = copyOnPathRefusedReason(actor, await isQuotationSalesOwner(tx, family, actor));
+        if (refused) throwCode(refused, 'UNAUTHORIZED');
+      }
       const inquiryNumber =
-        options.numbering === 'ALLOCATE'
+        options.numbering === 'ALLOCATE' && !onTechnicalOfficePath
           ? (await allocateNextNumberTx(tx, 'INQ_COMMERCIAL', new Date())).value
           : `${display}-V${nextVersion}`;
       const openedAt = new Date().toISOString();
@@ -602,7 +623,7 @@ export async function copyInquiryToNewVersion(
       });
       // Technical Office path: a new version of a quotation that was sent stays on the path. It starts with
       // Sales (editable, not sent), and it is not submitted or priced until the Technical Office releases it.
-      if (family.some((row) => isSentOnTechnicalOfficePath(row))) {
+      if (onTechnicalOfficePath) {
         const lock = { inquiryId: made.id, stage: 'SALES', toStatus: 'NOT_SENT', holderUserId: null, sentOnce: false };
         return tx.commercialInquiry.update({
           where: { id: made.id },

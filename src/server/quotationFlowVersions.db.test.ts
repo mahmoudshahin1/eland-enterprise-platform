@@ -164,6 +164,7 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
     await ensureIdentitySeed();
     people.sales = await person('sales', 'SALES_REPRESENTATIVE');
     people.sales2 = await person('sales2', 'SALES_REPRESENTATIVE');
+    people.salesManager = await person('smgr', 'SALES_MANAGER');
     people.eng1 = await person('eng1', 'TECHNICAL_OFFICE_ENGINEER');
     people.eng2 = await person('eng2', 'TECHNICAL_OFFICE_ENGINEER');
     people.manager = await person('mgr', 'TECHNICAL_OFFICE_MANAGER');
@@ -282,6 +283,11 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
     assert.deepEqual(family.map((r) => r.versionNo), [1, 2, 3, 4]);
     assert.deepEqual(family.map((r) => r.isCurrent), [false, false, false, true]);
     assert.equal(new Set(family.map((r) => r.inquiryGroupKey)).size, 1);
+    // Every version keeps the quotation's first number (stored as "<first>-Vn"), shown as the first number.
+    const first = family[0].inquiryNumber;
+    assert.deepEqual(family.map((r) => r.inquiryNumber), [first, `${first}-V2`, `${first}-V3`, `${first}-V4`]);
+    const box = await listTechnicalOfficeQuotations({ scope: 'returned', refNo: first }, people.manager);
+    assert.ok(box.rows.some((r) => r.inquiryId === current && r.inquiryNumber === first));
     const flow = await getQuotationFlow(current, people.sales);
     assert.deepEqual(flow.versions.map((v) => v.versionNo), [4, 3, 2, 1]);
     const list = await listSalesQuotationFlows({ search: family[0].projectName }, people.sales);
@@ -383,15 +389,23 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
     assert.equal(sent.toStatus, 'IN_BOX');
   });
 
-  it('after the engineer gave it back to the box, the new version is sent to (records current behaviour)', async () => {
+  it('after the engineer gave it back to the box, the new version goes to the shared box', async () => {
     const row = await quotation();
     await send(row.id);
     await act(row.id, 'take', people.eng1);
     await act(row.id, 'return_to_box', people.eng1, { comment: 'Not my region' });
     const v2 = await copy(row.id);
     const sent = await send(v2.id);
-    // QUESTION in the report: the engineer gave the quotation back, yet the new version goes to them.
-    assert.equal(sent.holderUserId, people.eng1.id);
+    assert.equal(sent.holderUserId, null);
+    assert.equal(sent.toStatus, 'IN_BOX');
+  });
+
+  it('an engineer who released an earlier version still gets the new version', async () => {
+    const row = await at('released');
+    const v2 = await copy(row.id, people.sales);
+    const sent = await send(v2.id);
+    assert.ok(sent.holderUserId, 'the new version goes back to the engineer who released the earlier one');
+    assert.equal(sent.toStatus, 'IN_PROGRESS');
   });
 
   it('the counters of a new version made after a reject keep running with Sales', async () => {
@@ -558,6 +572,36 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
     assert.equal(oldView.lines.length, rel.lines.length);
   });
 
+  it("the manager's Released / Rejected / Finished today count what was done, also after Sales makes a new version", async () => {
+    resetTechnicalOfficeDashboardCache();
+    const base = await getTechnicalOfficeManagerDashboard(people.manager);
+    const rel = await at('released');
+    const rej = await at('rejected');
+    resetTechnicalOfficeDashboardCache();
+    const done = await getTechnicalOfficeManagerDashboard(people.manager);
+    assert.equal(done.status.releasedToday - base.status.releasedToday, 1);
+    assert.equal(done.status.rejectedToday - base.status.rejectedToday, 1);
+    assert.equal(done.finishedToday - base.finishedToday, 2);
+    // Sales copies both: the work done today still counts, and the cards' list still shows it.
+    await copy(rel.id);
+    await copy(rej.id);
+    resetTechnicalOfficeDashboardCache();
+    const after = await getTechnicalOfficeManagerDashboard(people.manager);
+    assert.equal(after.status.releasedToday, done.status.releasedToday);
+    assert.equal(after.status.rejectedToday, done.status.rejectedToday);
+    assert.equal(after.finishedToday, done.finishedToday);
+    const released = await listTechnicalOfficeQuotations({ scope: 'done_today', status: 'RELEASED', search: rel.projectName }, people.manager);
+    assert.deepEqual(released.rows.map((r) => r.inquiryId), [rel.id]);
+    const rejected = await listTechnicalOfficeQuotations({ scope: 'done_today', status: 'REJECTED', search: rej.projectName }, people.manager);
+    assert.deepEqual(rejected.rows.map((r) => r.inquiryId), [rej.id]);
+    // The engineer who did it sees it in their own "finished today"; another engineer does not.
+    const mine = await listTechnicalOfficeQuotations({ scope: 'done_today', search: rel.projectName }, people.eng1);
+    assert.equal(mine.total, 1);
+    assert.equal((await listTechnicalOfficeQuotations({ scope: 'done_today', search: rel.projectName }, people.eng2)).total, 0);
+    // The manager's engineer filter on the same list.
+    assert.equal((await listTechnicalOfficeQuotations({ scope: 'done_today', engineerId: people.eng2.id, search: rel.projectName }, people.manager)).total, 0);
+  });
+
   // ------------------------------------------------------------------------------------------
   // Cable visibility on copy
 
@@ -600,15 +644,25 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
   // ------------------------------------------------------------------------------------------
   // Who may copy
 
-  it('who may make a new version (records what the code does today)', async () => {
+  it("only the quotation's Sales owner or a Sales manager makes a new version", async () => {
     const row = await at('returned to Sales');
-    // Technical Office engineers are refused at the route (assertCanManageInquiry).
+    const refused = (err: Error & { code?: string }) => err.code === 'UNAUTHORIZED';
+    // Technical Office engineers are also refused at the route (assertCanManageInquiry).
     assert.throws(() => assertCanManageInquiry(people.eng1));
-    // QUESTION in the report: any Sales user, from any team, may copy any quotation (no team scope).
-    assert.doesNotThrow(() => assertCanManageInquiry(people.sales2));
-    const v2 = await copy(row.id, people.sales2);
+    await assert.rejects(copy(row.id, people.eng1), refused);
+    await assert.rejects(copy(row.id, people.costing), refused);
+    await assert.rejects(copy(row.id, people.procurement), refused);
+    // Another Sales user (not the owner) is refused with a plain reason.
+    await assert.rejects(copy(row.id, people.sales2), (err: Error & { code?: string }) => refused(err) && /Sales owner or a Sales manager/.test(err.message));
+    // A Sales manager may copy any quotation; the owner may copy their own.
+    const v2 = await copy(row.id, people.salesManager);
     assert.equal(v2.versionNo, 2);
+    await send(v2.id);
+    await act(v2.id, 'return_to_sales', people.eng1, { comment: 'Again' });
+    const v3 = await copy(v2.id, people.sales);
+    assert.equal(v3.versionNo, 3);
   });
+
   // ------------------------------------------------------------------------------------------
   // Discard
 

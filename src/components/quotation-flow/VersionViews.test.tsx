@@ -66,6 +66,17 @@ describe('Inquiries & Quotes on the Technical Office path: Edit and Copy match t
     assert.equal(buildInquiryVersionView({ inquiry: v1, versions: [v1], isCustomer: false, actor: sales })?.canEditInPlace, false);
   });
 
+  it('only Sales sees Copy to new version on the path; Costing, the Technical Office and Procurement do not', () => {
+    const v1 = version('v1', 1, true, atCosting);
+    const offer = (actor: { id: string; roles: string[] }) =>
+      buildInquiryVersionView({ inquiry: v1, versions: [v1], isCustomer: false, actor })?.canCopyToNewVersion;
+    assert.equal(offer(sales), true);
+    assert.equal(offer({ id: 'u-mgr', roles: ['SALES_MANAGER'] }), true);
+    assert.equal(offer(costing), false);
+    assert.equal(offer({ id: 'u-eng', roles: ['TECHNICAL_OFFICE_ENGINEER'] }), false);
+    assert.equal(offer({ id: 'u-proc', roles: ['PROCUREMENT_USER'] }), false);
+  });
+
   it('a version never on the path (Eland included) is unchanged', () => {
     const draft = version('d1', 1, true, null);
     const view = buildInquiryVersionView({ inquiry: draft, versions: [draft], isCustomer: false, actor: sales });

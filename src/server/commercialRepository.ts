@@ -1572,7 +1572,8 @@ export async function cancelInquiry(inquiryId: string, actor: RequestActor, inpu
 /**
  * Staff "Copy to new version" (POST /api/inquiries/:id/new-version). It runs through the same
  * copyInquiryToNewVersion path as the customer revision, so there is one way a version is created.
- * A new version still gets a new inquiry number, as before.
+ * A new version gets a new inquiry number, as before, except on the Technical Office path, where every
+ * version keeps the quotation's first number with -Vn.
  */
 export async function createInquiryRevision(inquiryId: string, actor: RequestActor, reason?: string) {
   return copyInquiryToNewVersion(inquiryId, actor, { mode: 'STAFF', reason, numbering: 'ALLOCATE' });

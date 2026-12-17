@@ -10,7 +10,7 @@ import {
   type InquiryVersionRow,
   type InquiryVersionState,
 } from '../../domain/inquiryVersioning';
-import { flowWriteLockedReason, isSentOnTechnicalOfficePath, readFlowLockMeta } from '../../domain/quotationFlow';
+import { copyOnPathRefusedReason, flowWriteLockedReason, isSentOnTechnicalOfficePath, readFlowLockMeta } from '../../domain/quotationFlow';
 import { canCalculateInquiry } from '../../domain/inquiryProcessCommands';
 
 /**
@@ -61,6 +61,9 @@ export function buildInquiryVersionView<
   // Technical Office path: a version stays Draft after it is sent, but the server refuses edits while
   // another department has it and, once it was sent, from Sales (who copies it to a new version).
   const flowLock = flowWriteLockedReason(readFlowLockMeta(inquiry.commercialMetadata, inquiry.id), input.actor ?? null);
+  // On the path only Sales copies (the server also checks that it is the quotation's Sales owner or a manager).
+  const copyRefusedOnPath =
+    !isCustomer && withSelf.some((row) => isSentOnTechnicalOfficePath(row)) ? copyOnPathRefusedReason(input.actor ?? null, null) : null;
   return {
     state,
     versionNo: inquiryVersionNo(inquiry),
@@ -68,7 +71,8 @@ export function buildInquiryVersionView<
     lockedLine: state === 'APPROVED' ? INQUIRY_LOCKED_LINE : blocked ?? flowLock,
     // Offered on every version that is not the working Draft and not cancelled.
     // A version already sent to the Technical Office stays Draft but is locked for Sales: copy it instead.
-    canCopyToNewVersion: state !== 'CANCELED' && (state !== 'DRAFT' || (!isCustomer && isSentOnTechnicalOfficePath(inquiry))),
+    canCopyToNewVersion:
+      !copyRefusedOnPath && state !== 'CANCELED' && (state !== 'DRAFT' || (!isCustomer && isSentOnTechnicalOfficePath(inquiry))),
     copyBlockedReason: 'reason' in decision ? decision.reason : null,
     copyNeedsReason: isCustomer,
     // An earlier version reads as history even when it was cancelled before it was replaced.

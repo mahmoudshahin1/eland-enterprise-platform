@@ -859,15 +859,20 @@ function nextYmd(ymd: string): string {
   return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
 }
 
-/** Released, returned to Sales or rejected today (Cairo day), each by its own finishing time. */
-function finishedTodayWhere(since: Date): Prisma.QuotationFlowWhereInput {
-  return {
-    OR: [
-      { toStatus: 'RELEASED', releasedAt: { gte: since } },
-      { toStatus: 'RETURNED_TO_SALES', lastAction: 'return_to_sales', lastActionAt: { gte: since } },
-      { toStatus: 'REJECTED', lastAction: 'reject', lastActionAt: { gte: since } },
-    ],
-  };
+/** The Technical Office step that finishes a round with each finished status. */
+const FINISH_ACTION_OF_STATUS: Record<string, string> = { RELEASED: 'release', RETURNED_TO_SALES: 'return_to_sales', REJECTED: 'reject' };
+
+/**
+ * Versions finished today (Cairo day), read from the steps taken today, not from where each version is
+ * now: a version released today still counts after Sales copies it to a new version (owner decision, 17 Dec).
+ */
+async function finishedTodayInquiryIds(since: Date, actions: readonly string[], actorUserId: string | null): Promise<string[]> {
+  const rows = await prismaOrThrow().quotationFlowEvent.findMany({
+    where: { createdAt: { gte: since }, action: { in: [...actions] }, ...(actorUserId ? { actorUserId } : {}) },
+    distinct: ['inquiryId'],
+    select: { inquiryId: true },
+  });
+  return rows.map((r) => r.inquiryId);
 }
 
 interface RoundRef {
@@ -926,7 +931,7 @@ async function roundCounters(rows: RoundRef[], now = new Date()): Promise<Map<st
   return out;
 }
 
-function technicalOfficeScope(scope: string, who: { id: string; roles: FlowActorRoles }, since: Date) {
+function technicalOfficeScope(scope: string, who: { id: string; roles: FlowActorRoles }) {
   switch (scope) {
     case 'box':
       return { where: { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX' } as Prisma.QuotationFlowWhereInput, order: BOX_ORDER, finished: false };
@@ -935,11 +940,8 @@ function technicalOfficeScope(scope: string, who: { id: string; roles: FlowActor
     case 'done':
       return { where: { toStatus: { in: FINISHED_STATUSES }, sentToTechnicalOfficeAt: { not: null } } as Prisma.QuotationFlowWhereInput, order: DONE_ORDER, finished: true };
     case 'done_today':
-      return {
-        where: { AND: [finishedTodayWhere(since), who.roles.technicalOfficeManager ? {} : { lastHolderUserId: who.id }] } as Prisma.QuotationFlowWhereInput,
-        order: DONE_ORDER,
-        finished: true,
-      };
+      // The versions themselves are picked from today's steps in listTechnicalOfficeQuotations.
+      return { where: {} as Prisma.QuotationFlowWhereInput, order: DONE_ORDER, finished: true };
     case 'returned':
       return { where: { stage: 'SALES', toStatus: 'RETURNED_TO_SALES' } as Prisma.QuotationFlowWhereInput, order: DONE_ORDER, finished: true };
     default:
@@ -971,12 +973,23 @@ export async function listTechnicalOfficeQuotations(filter: FlowListFilter, acto
   const { page, pageSize, skip, take } = pageArgs(filter);
   const scopeName = typeof filter.scope === 'string' ? filter.scope : 'all';
   const now = new Date();
-  const scope = technicalOfficeScope(scopeName, who, cairoStartOfToday(now));
-  const and: Prisma.QuotationFlowWhereInput[] = [{ inquiry: LIVE_INQUIRY }, scope.where];
+  const since = cairoStartOfToday(now);
+  const scope = technicalOfficeScope(scopeName, who);
+  const doneToday = scopeName === 'done_today';
+  const statusFilter = typeof filter.status === 'string' ? filter.status : '';
+  const engineerId = text(filter.engineerId);
+  // "Finished today" lists every version finished today, also one Sales has since copied to a new version,
+  // so the list matches the manager's Released / Rejected / Finished today cards.
+  const and: Prisma.QuotationFlowWhereInput[] = [doneToday ? {} : { inquiry: LIVE_INQUIRY }, scope.where];
+  if (doneToday) {
+    const action = FINISH_ACTION_OF_STATUS[statusFilter];
+    const engineer = who.roles.technicalOfficeManager ? (engineerId && engineerId !== 'none' ? engineerId : null) : who.id;
+    and.push({ inquiryId: { in: await finishedTodayInquiryIds(since, action ? [action] : FINISH_ACTIONS, engineer) } });
+  }
   const region = regionFilter(filter.region);
   if (region) and.push({ inquiry: { marketRegion: region } });
   if (isPriority(filter.priority)) and.push({ inquiry: { priority: filter.priority } });
-  if (typeof filter.status === 'string' && (TO_LIST_STATUSES as string[]).includes(filter.status)) and.push({ toStatus: filter.status });
+  if (!doneToday && (TO_LIST_STATUSES as string[]).includes(statusFilter)) and.push({ toStatus: statusFilter as FlowToStatus });
   const search = searchFilter(filter.search);
   if (search) and.push(search);
   const customer = text(filter.customer);
@@ -989,8 +1002,9 @@ export async function listTechnicalOfficeQuotations(filter: FlowListFilter, acto
   if (to) and.push({ inquiry: { createdAt: { lt: to } } });
   const salesUserId = text(filter.salesUserId);
   if (salesUserId) and.push({ salesUserId });
-  const engineerId = text(filter.engineerId);
-  if (engineerId === 'none') and.push({ holderUserId: null });
+  if (doneToday) {
+    // The engineer was applied to today's steps above.
+  } else if (engineerId === 'none') and.push({ holderUserId: null });
   else if (engineerId) and.push(scope.finished ? { lastHolderUserId: engineerId } : { holderUserId: engineerId });
   if (flag(filter.hasAttachments)) and.push({ inquiry: { attachments: { some: {} } } });
   const finalWhere: Prisma.QuotationFlowWhereInput = { AND: and };
@@ -1366,7 +1380,7 @@ async function buildManagerDashboard(actor: RequestActor) {
   const now = new Date();
   const since = cairoStartOfToday(now);
   const live = { inquiry: LIVE_INQUIRY };
-  const [statusGroups, boxByRegion, urgentOpen, releasedNow, rejectedNow, todayEvents, held, oldUnheld, engineers] = await Promise.all([
+  const [statusGroups, boxByRegion, urgentOpen, todayEvents, held, oldUnheld, engineers] = await Promise.all([
     prisma.quotationFlow.groupBy({
       by: ['stage', 'toStatus'],
       where: { ...live, OR: [{ stage: { in: OPEN_STAGES } }, { stage: 'SALES', toStatus: 'RETURNED_TO_SALES' }] },
@@ -1378,8 +1392,6 @@ async function buildManagerDashboard(actor: RequestActor) {
       _count: { _all: true },
     }),
     prisma.quotationFlow.count({ where: { stage: { in: OPEN_STAGES }, inquiry: { ...LIVE_INQUIRY, priority: 'URGENT' } } }),
-    prisma.quotationFlow.count({ where: { ...live, toStatus: 'RELEASED', releasedAt: { gte: since } } }),
-    prisma.quotationFlow.count({ where: { ...live, toStatus: 'REJECTED', lastAction: 'reject', lastActionAt: { gte: since } } }),
     prisma.quotationFlowEvent.findMany({
       where: { createdAt: { gte: since }, action: { in: ['send_to_technical_office', 'take', 'assign', ...FINISH_ACTIONS] } },
       select: { action: true, inquiryId: true, inquiryGroupKey: true, versionNo: true, actorUserId: true, createdAt: true },
@@ -1419,7 +1431,9 @@ async function buildManagerDashboard(actor: RequestActor) {
     if (!a.region) continue;
     receivedByRegion[a.region][a.isUpdate ? 'updates' : 'new'] += 1;
   }
-  const count = (action: string) => todayEvents.filter((e) => e.action === action).length;
+  // What was done today, counted once per version, whatever happened to the version since (a new
+  // version made later the same day does not take it off). The "Finished today" list reads the same steps.
+  const count = (...actions: string[]) => new Set(todayEvents.filter((e) => actions.includes(e.action)).map((e) => e.inquiryId)).size;
   const receivedToday = arrivals.size;
   // Per arrival: an arrival today is finished once a release, return or reject for that version follows it.
   const lastFinishOf = new Map<string, number>();
@@ -1441,8 +1455,8 @@ async function buildManagerDashboard(actor: RequestActor) {
     onHold: countBy(statusGroups, (g) => g.stage === 'TECHNICAL_OFFICE' && g.toStatus === 'ON_HOLD'),
     atProcurement: countBy(statusGroups, (g) => g.stage === 'PROCUREMENT'),
     returnedToSales: countBy(statusGroups, (g) => g.stage === 'SALES' && g.toStatus === 'RETURNED_TO_SALES'),
-    releasedToday: releasedNow,
-    rejectedToday: rejectedNow,
+    releasedToday: count('release'),
+    rejectedToday: count('reject'),
     urgentOpen,
     late: lateCount,
   };
@@ -1483,7 +1497,7 @@ async function buildManagerDashboard(actor: RequestActor) {
     generatedAt: now.toISOString(),
     receivedToday,
     workedOnToday,
-    finishedToday: count('release') + count('return_to_sales') + count('reject'),
+    finishedToday: count(...FINISH_ACTIONS),
     releasedToday: status.releasedToday,
     returnedToday: count('return_to_sales'),
     rejectedToday: status.rejectedToday,
