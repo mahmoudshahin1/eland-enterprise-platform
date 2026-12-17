@@ -21,6 +21,7 @@ import {
 import { storeInquiryLineFile } from '../attachmentRepository';
 import { cleanCableParams, describeCableParams, readCableParameters, type CableParams } from '../../domain/cableLibrary/cableParameters';
 import { readLineCableSpec, writeLineCableSpec } from '../../domain/cableLibrary/lineCableSpec';
+import { QUOTABLE_CABLE_APPROVAL_STATUSES } from '../../domain/cableLibrary/lineNewCable';
 import { CABLE_SOURCE_LABEL, type CableLibrarySourceKind } from '../../domain/cableLibrary/cableRematch';
 import { CABLE_MASTER_SELECT, cableMasterParams, findLibraryCable, loadCableLibrary, type CableLibraryContext } from './cableLibraryRepository';
 import { matchAgainst, type CableMatchResult } from './cableRematchService';
@@ -34,8 +35,16 @@ function db() {
   return prisma;
 }
 
-/** The quotation's customer (for its own cables) and every version of it (left out of its own history). */
-export async function quotationLibraryContext(inquiryId: string): Promise<CableLibraryContext & { inquiryId: string }> {
+/**
+ * The quotation's customer (for its own cables) and every version of it (left out of its own history).
+ * `approvedCableMasterOnly` for the Technical Office quotation's own actions (rematch, Use this, Add cable): a
+ * Cable Master cable waiting for approval or rejected is not offered there. The VIP build page, which reads
+ * the library for a VIP inquiry, leaves it off.
+ */
+export async function quotationLibraryContext(
+  inquiryId: string,
+  opts: { approvedCableMasterOnly?: boolean } = {}
+): Promise<CableLibraryContext & { inquiryId: string }> {
   const inquiry = await db().commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
     select: { id: true, inquiryGroupKey: true, customerMasterId: true },
@@ -44,7 +53,12 @@ export async function quotationLibraryContext(inquiryId: string): Promise<CableL
   const versions = inquiry.inquiryGroupKey
     ? await db().commercialInquiry.findMany({ where: { inquiryGroupKey: inquiry.inquiryGroupKey }, select: { id: true } })
     : [{ id: inquiry.id }];
-  return { inquiryId: inquiry.id, customerMasterIds: inquiry.customerMasterId ? [inquiry.customerMasterId] : [], excludeInquiryIds: versions.map((v) => v.id) };
+  return {
+    inquiryId: inquiry.id,
+    customerMasterIds: inquiry.customerMasterId ? [inquiry.customerMasterId] : [],
+    excludeInquiryIds: versions.map((v) => v.id),
+    ...(opts.approvedCableMasterOnly ? { approvedCableMasterOnly: true } : {}),
+  };
 }
 
 export interface QuotationLineMatch extends CableMatchResult {
@@ -61,7 +75,7 @@ export interface QuotationLineMatch extends CableMatchResult {
  */
 export async function rematchQuotationCables(inquiryId: string, lineId: string | null, actor: RequestActor): Promise<{ lines: QuotationLineMatch[] }> {
   assertCanUseCableLibrary(actor);
-  const ctx = await quotationLibraryContext(inquiryId);
+  const ctx = await quotationLibraryContext(inquiryId, { approvedCableMasterOnly: true });
   const lines = await db().commercialInquiryLine.findMany({
     where: { inquiryId: ctx.inquiryId, ...(lineId ? { id: lineId } : {}) },
     orderBy: { lineNumber: 'asc' },
@@ -164,9 +178,19 @@ export async function useCableMatchOnLine(inquiryId: string, lineId: string, bod
   const source = String(body.source || '') as CableLibrarySourceKind;
   const id = String(body.id || '');
   if (!CABLE_SOURCE_LABEL[source] || !id) throw issue('VALIDATION_FAILED', 'Choose a cable from the rematch result.');
-  const ctx = await quotationLibraryContext(inquiryId);
+  const ctx = await quotationLibraryContext(inquiryId, { approvedCableMasterOnly: true });
   const picked = await findLibraryCable(source, id, ctx);
-  if (!picked) throw issue('NOT_FOUND', 'That cable is no longer in the library. Rematch again.');
+  if (!picked) {
+    // A Cable Master cable waiting for approval (or rejected) is not in the quotation's library: say why.
+    const unapproved =
+      source === 'CABLE_MASTER'
+        ? await db().cableMaster.findFirst({ where: { materialNumber: id, approvalStatus: { notIn: [...QUOTABLE_CABLE_APPROVAL_STATUSES] } }, select: { approvalStatus: true } })
+        : null;
+    if (unapproved) {
+      throw issue('VALIDATION_FAILED', `Cable ${id} is ${unapproved.approvalStatus === 'REJECTED' ? 'rejected' : 'not approved yet'} in the Cable Master, so it cannot be used on a quotation.`);
+    }
+    throw issue('NOT_FOUND', 'That cable is no longer in the library. Rematch again.');
+  }
   const materialNumber = source === 'CABLE_MASTER' ? picked.materialNumber : null;
   if (materialNumber) {
     await updateInquiryLine(line.inquiryId, lineId, { materialNumber, cableDescription: picked.description }, actor);

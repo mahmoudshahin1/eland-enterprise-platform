@@ -59,7 +59,8 @@ import {
 } from '../domain/technicalOfficeLine';
 import { assertAddedLineSpec, technicalLineSpecView, writeAddedLineSpec } from './cableLibrary/technicalLineSpec';
 import { canUseCableLibrary } from './cableLibrary/cableLibraryAccess';
-import { readLineNewCable } from '../domain/cableLibrary/lineNewCable';
+import { QUOTABLE_CABLE_APPROVAL_STATUSES, readLineNewCable } from '../domain/cableLibrary/lineNewCable';
+import { quotationBoundLines, type QuotationOfCable } from './cableLibrary/quotationNewCableBinding';
 
 function prismaOrThrow() {
   const prisma = getPrisma();
@@ -131,6 +132,9 @@ async function loadInquiryForTechnical(inquiryId: string) {
     select: {
       id: true,
       inquiryNumber: true,
+      inquiryGroupKey: true,
+      customerId: true,
+      customerMasterId: true,
       versionNo: true,
       isCurrent: true,
       status: true,
@@ -205,7 +209,7 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
       })
     : [];
   const byMaterial = new Map(cables.map((c) => [c.materialNumber, c]));
-  const newCables = await loadPendingNewCables(inquiry.lines.map((l) => readLineNewCable(l.configurationPayload)));
+  const newCables = await loadPendingNewCables(inquiry, inquiry.lines.map((l) => ({ lineId: l.id, record: readLineNewCable(l.configurationPayload) })));
   const drumCodes = [
     ...new Set(inquiry.lines.flatMap((l) => (parseInquiryDrumSchedule(l.drumSchedule)?.rows ?? []).map((r) => r.drumCode)).filter(Boolean)),
   ];
@@ -292,7 +296,7 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
         notes: l.notes,
         isCustom: !l.materialNumber,
         // The new cable built on this line (waiting for the manager, or approved), with what the engineer saved.
-        newCable: lineNewCableView(readLineNewCable(l.configurationPayload), newCables),
+        newCable: lineNewCableView(l.id, readLineNewCable(l.configurationPayload), newCables),
         technicalOffer: engineerFile ? withoutKind(engineerFile) : null,
         designFile: designFile ? withoutKind(designFile) : null,
         // The − side of the line tolerance (the + side is cableTolerancePercent); null when not set.
@@ -319,21 +323,36 @@ type PendingNewCable = {
   weightKgKm: number | null;
   attributes: Record<string, string>;
   bomLines: Array<{ rawMaterialCode: string; consumption: number; uom: string; stage: string }>;
+  updatedAt: string;
 };
 
-/** Cable Master record and BOM of every new cable still waiting for approval (to show and edit it). */
-async function loadPendingNewCables(records: Array<ReturnType<typeof readLineNewCable>>): Promise<Map<string, PendingNewCable>> {
-  const pending = records.filter((r) => r && r.status === 'PENDING_APPROVAL').map((r) => r!.materialNumber);
+/**
+ * Cable Master record and BOM of every new cable still waiting for approval (to show and edit it). Only a cable
+ * bound to this quotation (built on its line, owned by its customer) is read; a record naming any other cable
+ * shows nothing of it.
+ */
+async function loadPendingNewCables(
+  quotation: QuotationOfCable,
+  records: Array<{ lineId: string; record: ReturnType<typeof readLineNewCable> }>
+): Promise<Map<string, PendingNewCable>> {
+  const pending = records.filter((r) => r.record?.status === 'PENDING_APPROVAL');
   if (pending.length === 0) return new Map();
   const prisma = prismaOrThrow();
-  const [rows, bom] = await Promise.all([
-    prisma.cableMaster.findMany({ where: { materialNumber: { in: pending } } }),
-    prisma.cableBomLine.findMany({ where: { cableMaterialNumber: { in: pending }, status: 'ACTIVE' }, orderBy: { createdAt: 'asc' } }),
-  ]);
+  const candidates = await prisma.cableMaster.findMany({ where: { materialNumber: { in: pending.map((r) => r.record!.materialNumber) }, approvalStatus: 'PENDING_TO_APPROVAL' } });
+  const cableOf = new Map(candidates.map((c) => [c.materialNumber, c]));
+  const entries = pending.flatMap((r) => {
+    const cable = cableOf.get(r.record!.materialNumber);
+    return cable ? [{ lineId: r.lineId, cable }] : [];
+  });
+  const bound = await quotationBoundLines(prisma, quotation, entries);
+  // Keyed by line: a cable is shown on the line it is bound to, and on no other.
+  const rows = entries.filter((e) => bound.has(e.lineId));
+  if (rows.length === 0) return new Map();
+  const bom = await prisma.cableBomLine.findMany({ where: { cableMaterialNumber: { in: rows.map((r) => r.cable.materialNumber) }, status: 'ACTIVE' }, orderBy: { createdAt: 'asc' } });
   const attributeKeys = ['family', 'voltage', 'standard', 'conductor', 'conductorSize', 'cores', 'insulation', 'screen', 'armour', 'sheath', 'sheathColour', 'coreColour'] as const;
   return new Map(
-    rows.map((c) => [
-      c.materialNumber,
+    rows.map(({ lineId, cable: c }) => [
+      lineId,
       {
         description: c.description,
         itemCode: c.itemCode,
@@ -343,14 +362,16 @@ async function loadPendingNewCables(records: Array<ReturnType<typeof readLineNew
         bomLines: bom
           .filter((b) => b.cableMaterialNumber === c.materialNumber)
           .map((b) => ({ rawMaterialCode: b.rawMaterialCode, consumption: Number(b.consumption), uom: b.uom, stage: b.processStage || 'OTHER' })),
+        /** The approval names this, so a cable saved again after the manager opened it is not approved unseen. */
+        updatedAt: c.updatedAt.toISOString(),
       },
     ])
   );
 }
 
-function lineNewCableView(record: ReturnType<typeof readLineNewCable>, pending: Map<string, PendingNewCable>) {
+function lineNewCableView(lineId: string, record: ReturnType<typeof readLineNewCable>, pending: Map<string, PendingNewCable>) {
   if (!record) return null;
-  return { ...record, cable: record.status === 'PENDING_APPROVAL' ? pending.get(record.materialNumber) ?? null : null };
+  return { ...record, cable: record.status === 'PENDING_APPROVAL' ? pending.get(lineId) ?? null : null };
 }
 
 export async function assertLineOfInquiry(inquiryId: string, lineId: string) {
@@ -606,15 +627,32 @@ export async function addTechnicalOfficeLineTo(
     return { id: added.id, lineNumber: added.lineNumber };
   }
   const materialNumber = typeof body.materialNumber === 'string' ? body.materialNumber.trim() : '';
-  // Only an active cable this quotation's customer may see: shared, or that customer's own.
+  // Only an active, approved (or imported) cable this quotation's customer may see: shared, or that customer's own.
   const visibility = cableVisibilityWhere(inquiry.customerMasterId ? [inquiry.customerMasterId] : []);
   const cable = materialNumber
     ? await prisma.cableMaster.findFirst({
-        where: { AND: [{ materialNumber, status: 'ACTIVE' }, ...(visibility ? [visibility as Prisma.CableMasterWhereInput] : [])] },
+        // A cable waiting for approval, or rejected, is never put on a quotation line.
+        where: {
+          AND: [
+            { materialNumber, status: 'ACTIVE', approvalStatus: { in: [...QUOTABLE_CABLE_APPROVAL_STATUSES] } },
+            ...(visibility ? [visibility as Prisma.CableMasterWhereInput] : []),
+          ],
+        },
         select: { id: true },
       })
     : null;
-  if (!cable) throw new QuotationFlowError('Choose a cable from the Cable Master.', 'VALIDATION_FAILED');
+  if (!cable) {
+    const unapproved = materialNumber
+      ? await prisma.cableMaster.findFirst({ where: { materialNumber, approvalStatus: { notIn: [...QUOTABLE_CABLE_APPROVAL_STATUSES] } }, select: { approvalStatus: true } })
+      : null;
+    if (unapproved) {
+      throw new QuotationFlowError(
+        `Cable ${materialNumber} is ${unapproved.approvalStatus === 'REJECTED' ? 'rejected' : 'not approved yet'} in the Cable Master, so it cannot be added to a quotation.`,
+        'VALIDATION_FAILED'
+      );
+    }
+    throw new QuotationFlowError('Choose a cable from the Cable Master.', 'VALIDATION_FAILED');
+  }
   const added = await addInquiryLine(inquiry.id, { materialNumber, requestedLengthMeters: length, requestedQuantity: 1 }, actor);
   await writeAddedLineSpec(added.id, { tolerancePercent: body.tolerancePercent }, actor, null);
   await recordTechnicalActivity(inquiry.id, actor, 'CABLE_ADDED', `Line ${added.lineNumber} added: ${materialNumber}, ${fmtMetres(length)}.`);

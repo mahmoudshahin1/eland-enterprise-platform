@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { cableLibraryApi, type CableMatchResult } from '../../services/cableLibraryApiService';
+import { cableLibraryApi, type CableLibraryRequestContext, type CableMatchResult } from '../../services/cableLibraryApiService';
 import { flowErrorMessage } from '../../services/quotationFlowApiService';
 import type { CableParams } from '../../domain/cableLibrary/cableParameters';
 import type { RematchCandidate } from '../../domain/cableLibrary/cableRematch';
@@ -14,7 +14,7 @@ export interface CableSpecRematchPanelProps {
   tolerance?: string;
   onToleranceChange?: (value: string) => void;
   /** Library context: the quotation (its customer's cables, its own versions left out) or requests to leave out. */
-  context?: { inquiryId?: string; excludeRequestIds?: string[] };
+  context?: CableLibraryRequestContext;
   onUse: (candidate: RematchCandidate, params: CableParams) => void;
   /** "Keep as new cable" / "Build new" with the typed specs. */
   newLabel: string;

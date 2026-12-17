@@ -71,9 +71,14 @@ export async function rematchSpecs(
 }
 
 /** Every Cable Master cable, a page at a time (Add cable: choose from all cables). */
-export async function browseCables(query: { q?: unknown; page?: unknown; pageSize?: unknown }, actor: RequestActor, customerMasterIds: string[] = []) {
+export async function browseCables(
+  query: { q?: unknown; page?: unknown; pageSize?: unknown },
+  actor: RequestActor,
+  customerMasterIds: string[] = [],
+  approvedOnly = false
+) {
   assertCanUseCableLibrary(actor);
   const page = Math.max(1, Math.floor(Number(query.page) || 1));
   const pageSize = Math.min(100, Math.max(5, Math.floor(Number(query.pageSize) || 25)));
-  return browseCableMaster(typeof query.q === 'string' ? query.q : '', page, pageSize, customerMasterIds);
+  return browseCableMaster(typeof query.q === 'string' ? query.q : '', page, pageSize, customerMasterIds, approvedOnly);
 }

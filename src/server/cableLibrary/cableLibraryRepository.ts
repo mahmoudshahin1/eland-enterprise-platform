@@ -15,6 +15,7 @@ import { getPrisma } from '../db';
 import { issue } from '../../platform/errors/domainError';
 import { cableParamsFromAttributes, cleanCableParams, readCableParameters, type CableParams } from '../../domain/cableLibrary/cableParameters';
 import { readLineCableSpec } from '../../domain/cableLibrary/lineCableSpec';
+import { QUOTABLE_CABLE_APPROVAL_STATUSES } from '../../domain/cableLibrary/lineNewCable';
 import type { CableLibrarySourceKind, LibraryCable } from '../../domain/cableLibrary/cableRematch';
 
 export interface CableLibraryContext {
@@ -24,6 +25,11 @@ export interface CableLibraryContext {
   excludeInquiryIds?: string[];
   /** Requests to leave out (the request being built). */
   excludeRequestIds?: string[];
+  /**
+   * Cable Master cables approved (or imported) only: a cable waiting for approval or rejected is not offered.
+   * Set for the Technical Office quotation's own actions; the VIP build page leaves it unset (unchanged).
+   */
+  approvedCableMasterOnly?: boolean;
 }
 
 export interface CableLibrarySource {
@@ -85,7 +91,11 @@ function cableMasterLibraryCable(r: CableMasterRow): LibraryCable {
 
 function cableMasterWhere(ctx: CableLibraryContext): Prisma.CableMasterWhereInput {
   const owners = ctx.customerMasterIds ?? [];
-  return { status: 'ACTIVE', OR: [{ visibilityScope: 'GLOBAL' }, ...(owners.length ? [{ ownerCustomerId: { in: owners } }] : [])] };
+  return {
+    status: 'ACTIVE',
+    ...(ctx.approvedCableMasterOnly ? { approvalStatus: { in: [...QUOTABLE_CABLE_APPROVAL_STATUSES] } } : {}),
+    OR: [{ visibilityScope: 'GLOBAL' }, ...(owners.length ? [{ ownerCustomerId: { in: owners } }] : [])],
+  };
 }
 
 const cableMasterSource: CableLibrarySource = {
@@ -284,11 +294,13 @@ export async function browseCableMaster(
   q: string,
   page: number,
   pageSize: number,
-  customerMasterIds: string[]
+  customerMasterIds: string[],
+  approvedOnly = false
 ): Promise<{ total: number; page: number; pageSize: number; cables: Array<{ materialNumber: string; itemCode: string; description: string; params: CableParams }> }> {
   const text = q.trim();
   const where: Prisma.CableMasterWhereInput = {
     status: 'ACTIVE',
+    ...(approvedOnly ? { approvalStatus: { in: [...QUOTABLE_CABLE_APPROVAL_STATUSES] } } : {}),
     AND: [
       { OR: [{ visibilityScope: 'GLOBAL' }, ...(customerMasterIds.length ? [{ ownerCustomerId: { in: customerMasterIds } }] : [])] },
       ...(text

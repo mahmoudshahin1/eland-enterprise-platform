@@ -313,6 +313,8 @@ export interface TechnicalLineNewCable {
     weightKgKm: number | null;
     attributes: Record<string, string>;
     bomLines: Array<{ rawMaterialCode: string; consumption: number; uom: string; stage: string }>;
+    /** The cable's last change; the approval sends it back so a cable saved again since is not approved unseen. */
+    updatedAt?: string;
   } | null;
 }
 

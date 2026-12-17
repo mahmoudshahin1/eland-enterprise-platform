@@ -1,4 +1,6 @@
 import { resolveInquiryProcess } from './inquiryProcessRepository';
+import { readLineNewCable, withServerLineNewCable } from '../domain/cableLibrary/lineNewCable';
+import { removeOrphanQuotationCableQuietly } from './cableLibrary/quotationNewCableBinding';
 import { InquiryStatus, Prisma } from '@prisma/client';
 import { CREATED_BY_USER_ID_KEY } from '../domain/quotationSalesOwner';
 import { getPrisma } from './db';
@@ -831,7 +833,13 @@ export async function persistV2ConfigurationSnapshot(
         itemCode: snapshot.itemCode,
         customerCode: snapshot.customerCode,
         cableDescription: snapshot.summaryDescription || line.cableDescription,
-        configurationPayload: snapshot.configInput as Prisma.InputJsonValue,
+        // The new-cable record (toNewCable) is the server's: kept while the line keeps its cable, never taken
+        // from the configuration sent.
+        configurationPayload: withServerLineNewCable(
+          snapshot.configInput,
+          line.configurationPayload,
+          (snapshot.cableMaterialNumber ?? null) === (line.materialNumber ?? null)
+        ) as Prisma.InputJsonValue,
         cableAuthorityStatus: snapshot.validationStatus,
         technicalOfficeRequestId,
         requestedQuantity: input.requestedQuantity ?? line.requestedQuantity,
@@ -868,6 +876,12 @@ export async function persistV2ConfigurationSnapshot(
 
     return row;
   });
+
+  // The line left a new cable built on it (it now has another cable): taken out once no line names it.
+  const leftNewCable = readLineNewCable(line.configurationPayload);
+  if (leftNewCable && (snapshot.cableMaterialNumber ?? null) !== (line.materialNumber ?? null)) {
+    await removeOrphanQuotationCableQuietly(prisma, inquiry.id, leftNewCable.materialNumber);
+  }
 
   await appendServerAudit({
     actorId: actor.id,

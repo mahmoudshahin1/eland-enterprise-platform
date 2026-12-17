@@ -10,6 +10,10 @@ import { createV2QuotationDraft, getV2QuotationReadiness } from '../v2QuotationR
 import { loadImportedCableCalculationEvidence } from '../importedCableCalculationEvidence';
 import { evaluateMissingSnapshotForCalculation, importedCableSatisfiesCalculationEngineering, isOfficialImportedCableIdentity } from '../../domain/importedCableCalculationAuthority';
 import { approveQuotationLineCable, buildQuotationLineCable } from './quotationNewCableService';
+import { addQuotationCablesInBulk, quotationLibraryContext, rematchQuotationCables, useCableMatchOnLine } from './technicalQuotationCableService';
+import { findLibraryCable } from './cableLibraryRepository';
+import { updateInquiryLine } from '../commercialRepository';
+import { deleteTechnicalOfficeLine } from '../quotationFlowTechnicalRepository';
 
 dotenv.config();
 const hasDb = Boolean(process.env.DATABASE_URL);
@@ -24,6 +28,7 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
   const rm = [`NCRM-CU-${stamp}`, `NCRM-PVC-${stamp}`];
   const pdf = { fileName: 'tds.pdf', mimeType: 'application/pdf', contentBase64: Buffer.from('%PDF-1 test').toString('base64') };
   let customerId = '';
+  let otherCustomerId = '';
   let seq = 0;
 
   async function person(key: string, role: string): Promise<RequestActor> {
@@ -43,15 +48,16 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
   }
 
   /** A V2 Sales quotation with one custom line (no material number), sent to the Technical Office and taken. */
-  async function takenQuotation() {
+  async function takenQuotation(opts: { owner?: string; send?: boolean } = {}) {
     seq += 1;
     const number = `INQ-${stamp}-${seq}`;
+    const owner = opts.owner ?? customerId;
     const row = await getPrisma()!.commercialInquiry.create({
       data: {
         inquiryNumber: number,
-        customerId: `C-${stamp}`,
+        customerId: `C-${stamp}-${owner}`,
         customerName: `Customer ${stamp}`,
-        customerMasterId: customerId,
+        customerMasterId: owner,
         inquiryGroupKey: number,
         createdBy: people.sales.name,
         commercialMetadata: { workflowChannel: 'V2_CONFIGURATION' },
@@ -59,9 +65,13 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
       },
       include: { lines: true },
     });
-    await runQuotationFlowAction(row.id, { action: 'send_to_technical_office', marketRegion: 'LOCAL', priority: 'NORMAL' }, people.sales);
-    await runQuotationFlowAction(row.id, { action: 'take' }, people.eng);
-    return { id: row.id, lineId: row.lines[0].id };
+    if (opts.send !== false) await sendAndTake(row.id);
+    return { id: row.id, number, lineId: row.lines[0].id };
+  }
+
+  async function sendAndTake(id: string) {
+    await runQuotationFlowAction(id, { action: 'send_to_technical_office', marketRegion: 'LOCAL', priority: 'NORMAL' }, people.sales);
+    await runQuotationFlowAction(id, { action: 'take' }, people.eng);
   }
 
   const cableInput = (materialNumber: string) => ({
@@ -76,6 +86,37 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
     ],
   });
 
+  /** What the manager's Approve button sends: the cable as the page showed it. */
+  function reviewed(view: Awaited<ReturnType<typeof getTechnicalOfficeQuotation>>, lineId: string) {
+    const nc = view.lines.find((l) => l.id === lineId)?.newCable;
+    assert.ok(nc, 'the line shows its new cable');
+    return { materialNumber: nc.materialNumber, builtAt: nc.builtAt, cableUpdatedAt: nc.cable?.updatedAt ?? null };
+  }
+
+  /** An approved catalog cable shared with every customer (for "Use this" and Add cable). */
+  async function catalogCable(suffix: string, approvalStatus = 'APPROVED', extra: Record<string, unknown> = {}) {
+    const materialNumber = `NC-${stamp}-${suffix}`;
+    await getPrisma()!.cableMaster.create({
+      data: {
+        materialNumber,
+        itemCode: materialNumber,
+        customerCode: 'ALL',
+        description: `Catalog Cu/PVC/PVC 3x50 mm2 ${suffix}`,
+        conductor: 'Copper',
+        cores: '3',
+        conductorSize: '50',
+        insulation: 'PVC',
+        sheath: 'PVC',
+        diameter: 28,
+        weight: 2100,
+        approvalStatus,
+        sourceBatch: `TO-QUOTATION:INQ-${stamp}-catalog`,
+        ...extra,
+      },
+    });
+    return materialNumber;
+  }
+
   before(async () => {
     await ensureIdentitySeed();
     const prisma = getPrisma()!;
@@ -85,6 +126,8 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
     people.costing = await person('cost', 'COSTING_USER');
     const customer = await prisma.customer.create({ data: { code: `NCC-${stamp}`, name: `Owner ${stamp}` } });
     customerId = customer.id;
+    const other = await prisma.customer.create({ data: { code: `NCO-${stamp}`, name: `Other ${stamp}` } });
+    otherCustomerId = other.id;
     for (const code of rm) {
       await prisma.rawMaterial.create({ data: { code, description: `Test ${code}`, uom: 'kg', sourceBatch: stamp } });
     }
@@ -102,7 +145,7 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
     await prisma.cableEngineeringMapping.deleteMany({ where: { materialNumber: { in: numbers } } });
     await prisma.cableMaster.deleteMany({ where: { materialNumber: { in: numbers } } });
     await prisma.rawMaterial.deleteMany({ where: { code: { in: rm } } });
-    await prisma.customer.deleteMany({ where: { id: customerId } });
+    await prisma.customer.deleteMany({ where: { id: { in: [customerId, otherCustomerId] } } });
     const users = await prisma.userAccount.findMany({ where: { email: { endsWith: `${stamp}@test.local`.toLowerCase() } }, select: { id: true } });
     await prisma.userNotification.deleteMany({ where: { userAccountId: { in: users.map((u) => u.id) } } });
     await prisma.userAccount.deleteMany({ where: { id: { in: users.map((u) => u.id) } } });
@@ -138,9 +181,9 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
     await assert.rejects(runQuotationFlowAction(q.id, { action: 'release' }, people.eng), /waiting for the Technical Office manager's approval/);
 
     // An engineer cannot approve.
-    await assert.rejects(approveQuotationLineCable(q.id, q.lineId, people.eng), /Only a Technical Office manager/);
+    await assert.rejects(approveQuotationLineCable(q.id, q.lineId, reviewed(built, q.lineId), people.eng), /Only a Technical Office manager/);
 
-    const approved = await approveQuotationLineCable(q.id, q.lineId, people.manager);
+    const approved = await approveQuotationLineCable(q.id, q.lineId, reviewed(await getTechnicalOfficeQuotation(q.id, people.manager), q.lineId), people.manager);
     assert.equal(approved.lines.find((l) => l.id === q.lineId)?.newCable?.status, 'APPROVED');
     const line1 = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: q.lineId } });
     assert.equal(line1.materialNumber, material);
@@ -197,5 +240,162 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
     );
     const view = await getTechnicalOfficeQuotation(q.id, people.manager);
     assert.equal(view.canApproveNewCables, true);
+  });
+
+  // Finding 1: a cable waiting for approval (or rejected) never reaches a line by another route, and Release
+  // refuses a line whose material number is such a cable, however it got there.
+  it('a pending or rejected Cable Master cable cannot be used, added or released; the VIP library still lists it', async () => {
+    const prisma = getPrisma()!;
+    const a = await takenQuotation();
+    const pending = `NC-${stamp}-P1`;
+    await buildQuotationLineCable(a.id, a.lineId, cableInput(pending), people.eng);
+
+    const b = await takenQuotation();
+    // Use this from a rematch, naming the pending cable's own number.
+    await assert.rejects(useCableMatchOnLine(b.id, b.lineId, { source: 'CABLE_MASTER', id: pending }, people.eng), /not approved yet/);
+    assert.equal((await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: b.lineId } })).materialNumber, null);
+    // Add cable in bulk with a match taken on it.
+    const bulk = await addQuotationCablesInBulk(b.id, { cables: [{ description: 'x', use: { source: 'CABLE_MASTER', id: pending, materialNumber: pending } }] }, people.eng);
+    assert.equal(bulk.added, 0);
+    assert.match(bulk.failed[0]?.reason ?? '', /not approved yet/);
+    // The quotation's library leaves it out; the VIP build page's library (no flag) is unchanged.
+    assert.equal(await findLibraryCable('CABLE_MASTER', pending, await quotationLibraryContext(b.id, { approvedCableMasterOnly: true })), null);
+    assert.ok(await findLibraryCable('CABLE_MASTER', pending, await quotationLibraryContext(b.id)), 'VIP behaviour unchanged');
+    const rematch = await rematchQuotationCables(b.id, b.lineId, people.eng);
+    assert.ok(!rematch.lines[0].candidates.some((c) => c.materialNumber === pending), 'not offered by the quotation rematch');
+
+    // However the number got onto a line (a Sales PATCH, an old client), Release refuses it.
+    await prisma.commercialInquiryLine.update({ where: { id: b.lineId }, data: { materialNumber: pending } });
+    await assert.rejects(runQuotationFlowAction(b.id, { action: 'release' }, people.eng), /waiting for the Technical Office manager's approval/);
+    const rejected = await catalogCable('R1', 'REJECTED');
+    await prisma.commercialInquiryLine.update({ where: { id: b.lineId }, data: { materialNumber: rejected } });
+    await assert.rejects(runQuotationFlowAction(b.id, { action: 'release' }, people.eng), (err: Error) => /cable .* is rejected/.test(err.message) && !/after the manager approves/.test(err.message));
+    await assert.rejects(useCableMatchOnLine(b.id, b.lineId, { source: 'CABLE_MASTER', id: rejected }, people.eng), /rejected/);
+  });
+
+  // Finding 2: the toNewCable record is the server's and is bound to the quotation line it was built on.
+  it('a client payload cannot set or erase toNewCable; a forged record reaches no other customer or quotation cable', async () => {
+    const prisma = getPrisma()!;
+    const a = await takenQuotation();
+    const victim = `NC-${stamp}-V1`;
+    const builtView = await buildQuotationLineCable(a.id, a.lineId, cableInput(victim), people.eng);
+    const victimBefore = await prisma.cableMaster.findUniqueOrThrow({ where: { materialNumber: victim } });
+    assert.equal(victimBefore.sourceBatch, `TO-QUOTATION:${a.number}:${a.lineId}`, 'bound to the quotation and its line');
+
+    // The engineer's own line: a payload sent without the record, or with another one, keeps the stored record.
+    await updateInquiryLine(a.id, a.lineId, { configurationPayload: { cableSpec: { cores: 4 }, toNewCable: { materialNumber: 'X-1', status: 'APPROVED' } } } as never, people.eng);
+    const kept = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: a.lineId } });
+    assert.equal((kept.configurationPayload as { toNewCable?: { materialNumber?: string } }).toNewCable?.materialNumber, victim);
+    assert.deepEqual((kept.configurationPayload as { cableSpec?: unknown }).cableSpec, { cores: 4 });
+    assert.equal(builtView.lines[0].newCable?.status, 'PENDING_APPROVAL');
+
+    // Sales of another customer writes a record naming the victim's cable through the line PATCH: it is dropped.
+    const other = await takenQuotation({ owner: otherCustomerId, send: false });
+    const forged = { toNewCable: { materialNumber: victim, status: 'PENDING_APPROVAL', builtBy: 'x', builtAt: '2026-01-01T00:00:00.000Z' } };
+    await updateInquiryLine(other.id, other.lineId, { configurationPayload: forged } as never, people.sales);
+    assert.equal(
+      ((await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: other.lineId } })).configurationPayload as { toNewCable?: unknown } | null)?.toNewCable,
+      undefined,
+      'never set from the client'
+    );
+    // Even a record forged straight into the database is not bound: the page shows nothing of the cable, the
+    // manager cannot approve it, and the engineer cannot overwrite it.
+    await prisma.commercialInquiryLine.update({ where: { id: other.lineId }, data: { configurationPayload: forged } });
+    await sendAndTake(other.id);
+    const view = await getTechnicalOfficeQuotation(other.id, people.manager);
+    assert.equal(view.lines[0].newCable?.cable, null, 'another customer\'s cable is not read');
+    await assert.rejects(
+      approveQuotationLineCable(other.id, other.lineId, { materialNumber: victim, builtAt: '2026-01-01T00:00:00.000Z' }, people.manager),
+      /no new cable of this quotation/
+    );
+    await assert.rejects(buildQuotationLineCable(other.id, other.lineId, { ...cableInput(victim), weightKgKm: 9999 }, people.eng), /already in the Cable Master/);
+
+    // The same customer's other quotation is not bound either.
+    const sameCustomer = await takenQuotation({ send: false });
+    await prisma.commercialInquiryLine.update({ where: { id: sameCustomer.lineId }, data: { configurationPayload: forged } });
+    await sendAndTake(sameCustomer.id);
+    assert.equal((await getTechnicalOfficeQuotation(sameCustomer.id, people.manager)).lines[0].newCable?.cable, null);
+    await assert.rejects(
+      approveQuotationLineCable(sameCustomer.id, sameCustomer.lineId, { materialNumber: victim, builtAt: '2026-01-01T00:00:00.000Z' }, people.manager),
+      /no new cable of this quotation/
+    );
+
+    const victimAfter = await prisma.cableMaster.findUniqueOrThrow({ where: { materialNumber: victim } });
+    assert.equal(victimAfter.approvalStatus, 'PENDING_TO_APPROVAL');
+    assert.equal(Number(victimAfter.weight), Number(victimBefore.weight));
+    assert.equal(victimAfter.sourceBatch, victimBefore.sourceBatch);
+  });
+
+  // Findings 3 and 4: approvals run one at a time under the quotation lock and name what the manager reviewed.
+  it('two approvals at once: one approves, the other gets a clean conflict; a cable saved again since is refused', async () => {
+    const prisma = getPrisma()!;
+    const q = await takenQuotation();
+    const material = `NC-${stamp}-K1`;
+    await buildQuotationLineCable(q.id, q.lineId, cableInput(material), people.eng);
+    const opened = reviewed(await getTechnicalOfficeQuotation(q.id, people.manager), q.lineId);
+
+    // The engineer saves it again after the manager opened it: the approval of the old view is refused.
+    await new Promise((r) => setTimeout(r, 5));
+    await buildQuotationLineCable(q.id, q.lineId, { ...cableInput(material), weightKgKm: 2300 }, people.eng);
+    await assert.rejects(approveQuotationLineCable(q.id, q.lineId, opened, people.manager), (err: Error & { code?: string }) => err.code === 'CONFLICT' && /changed since you opened it; reload/.test(err.message));
+    await assert.rejects(approveQuotationLineCable(q.id, q.lineId, { materialNumber: material }, people.manager), /material number and save time are needed/);
+    assert.equal((await prisma.cableMaster.findUniqueOrThrow({ where: { materialNumber: material } })).approvalStatus, 'PENDING_TO_APPROVAL');
+
+    const fresh = reviewed(await getTechnicalOfficeQuotation(q.id, people.manager), q.lineId);
+    const results = await Promise.allSettled([
+      approveQuotationLineCable(q.id, q.lineId, fresh, people.manager),
+      approveQuotationLineCable(q.id, q.lineId, fresh, people.manager),
+    ]);
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1, 'exactly one approval');
+    const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')!;
+    assert.equal((failed.reason as { code?: string }).code, 'CONFLICT', String(failed.reason));
+    assert.equal((await prisma.cableEngineeringMapping.count({ where: { materialNumber: material } })), 1, 'one mapping');
+    const line = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: q.lineId } });
+    assert.equal(line.materialNumber, material);
+    assert.equal((line.configurationPayload as { toNewCable?: { status?: string } }).toNewCable?.status, 'APPROVED');
+    assert.equal(Number((await prisma.cableMaster.findUniqueOrThrow({ where: { materialNumber: material } })).weight), 2300, 'the cable approved is the one saved last');
+  });
+
+  // Finding 5: a pending cable no line names any more is taken out; one an older version still names stays.
+  it('the line leaving its pending cable takes the cable out, unless another version still names it', async () => {
+    const prisma = getPrisma()!;
+    const catalog = await catalogCable('CAT1');
+
+    // Switched to a catalog cable with Use this.
+    const a = await takenQuotation();
+    const switched = `NC-${stamp}-O1`;
+    await buildQuotationLineCable(a.id, a.lineId, cableInput(switched), people.eng);
+    await useCableMatchOnLine(a.id, a.lineId, { source: 'CABLE_MASTER', id: catalog }, people.eng);
+    assert.equal(await prisma.cableMaster.count({ where: { materialNumber: switched } }), 0);
+    assert.equal(await prisma.cableBomLine.count({ where: { cableMaterialNumber: switched } }), 0);
+
+    // The line deleted.
+    const b = await takenQuotation();
+    const deleted = `NC-${stamp}-O2`;
+    await buildQuotationLineCable(b.id, b.lineId, cableInput(deleted), people.eng);
+    await deleteTechnicalOfficeLine(b.id, b.lineId, people.eng);
+    assert.equal(await prisma.cableMaster.count({ where: { materialNumber: deleted } }), 0);
+
+    // An earlier version of the same quotation still names it: it stays.
+    const c = await takenQuotation();
+    const shared = `NC-${stamp}-O3`;
+    await buildQuotationLineCable(c.id, c.lineId, cableInput(shared), people.eng);
+    const current = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: c.id } });
+    const builtLine = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: c.lineId } });
+    await prisma.commercialInquiry.create({
+      data: {
+        inquiryNumber: `${c.number}-OLD`,
+        customerId: current.customerId,
+        customerName: current.customerName,
+        customerMasterId: current.customerMasterId,
+        inquiryGroupKey: current.inquiryGroupKey,
+        isCurrent: false,
+        createdBy: 'test',
+        lines: { create: [{ lineNumber: 1, cableDescription: 'old', configurationPayload: builtLine.configurationPayload ?? {} }] },
+      },
+    });
+    await useCableMatchOnLine(c.id, c.lineId, { source: 'CABLE_MASTER', id: catalog }, people.eng);
+    assert.equal(await prisma.cableMaster.count({ where: { materialNumber: shared } }), 1, 'another version still names it');
+    assert.equal((await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: c.lineId } })).materialNumber, catalog);
   });
 });

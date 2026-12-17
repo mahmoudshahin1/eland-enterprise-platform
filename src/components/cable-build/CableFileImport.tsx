@@ -57,7 +57,7 @@ export const CableFileImport: React.FC<CableFileImportProps> = ({ token, inquiry
     setError(null);
     try {
       const up = await filesToUpload(files);
-      const res = await cableLibraryApi.read(token, up, { inquiryId });
+      const res = await cableLibraryApi.read(token, up, { inquiryId, forQuotationLine: true });
       setUploaded(up);
       setEntries(res.entries);
       setWarnings(res.warnings);

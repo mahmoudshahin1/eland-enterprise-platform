@@ -80,7 +80,12 @@ const NewCableSection: React.FC<{
     }, 'The new cable was not saved.');
   const approve = () =>
     run(async () => {
-      const next = await cableLibraryApi.approveNewCable(token, inquiryId, line.id);
+      // Names the cable as shown here: if the engineer saved it again since, the server refuses (reload).
+      const next = await cableLibraryApi.approveNewCable(token, inquiryId, line.id, {
+        materialNumber: nc!.materialNumber,
+        builtAt: nc!.builtAt,
+        cableUpdatedAt: nc!.cable?.updatedAt ?? null,
+      });
       onChanged(next, `New cable ${nc?.materialNumber ?? ''} approved. Line ${line.lineNumber} now uses it.`);
     }, 'The new cable was not approved.');
   return (
@@ -89,7 +94,8 @@ const NewCableSection: React.FC<{
         <span className="font-semibold text-[#002f60]">New cable</span>
         {pending ? (
           <span className="text-[#a35200]" data-testid="techquote-new-cable-status">
-            {nc!.materialNumber} saved{nc!.builtBy ? ` by ${nc!.builtBy}` : ''}. Waiting for the Technical Office manager's approval.
+            {nc!.materialNumber} saved{nc!.builtBy ? ` by ${nc!.builtBy}` : ''}.{' '}
+            {nc!.cable ? "Waiting for the Technical Office manager's approval." : 'Its Cable Master record is not available here: save the new cable again.'}
           </span>
         ) : (
           <span className="text-slate-600">Not in the Cable Master yet. Give it a material number, its construction and BOM.</span>
@@ -99,7 +105,7 @@ const NewCableSection: React.FC<{
             {pending ? 'Edit new cable' : 'Save as a new cable'}
           </button>
         )}
-        {pending && canApprove && (
+        {pending && canApprove && nc!.cable && (
           <button type="button" className="eq-btn" disabled={busy} onClick={() => void approve()} data-testid="techquote-new-cable-approve">
             {busy ? 'Approving…' : 'Approve new cable'}
           </button>
@@ -111,6 +117,7 @@ const NewCableSection: React.FC<{
           requestNumber={`line ${line.lineNumber}`}
           initialMaterialNumber=""
           initialPrefill={prefillOf(line)}
+          prefillNote={pending && nc!.cable ? `Editing the saved new cable ${nc!.materialNumber} (${nc!.cable.bomLines.length} BOM item(s)). Save to replace it; it then waits for approval again.` : null}
           jwtToken={token}
           busy={busy}
           onSave={(input) => void save(input)}

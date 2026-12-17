@@ -28,7 +28,7 @@ export const CableMasterBrowser: React.FC<CableMasterBrowserProps> = ({ token, i
       setLoading(true);
       setError(null);
       cableLibraryApi
-        .browse(token, { q: q.trim(), page, pageSize: PAGE_SIZE, inquiryId })
+        .browse(token, { q: q.trim(), page, pageSize: PAGE_SIZE, inquiryId, forQuotationLine: true })
         .then((res) => !cancelled && setData({ total: res.total, cables: res.cables }))
         .catch((e) => !cancelled && setError(flowErrorMessage(e, 'The Cable Master could not be loaded.')))
         .finally(() => !cancelled && setLoading(false));

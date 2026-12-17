@@ -59,7 +59,9 @@ function route(handler: (req: Request, actor: RequestActor) => Promise<unknown>)
 async function contextOf(body: Record<string, unknown>): Promise<CableLibraryContext> {
   const inquiryId = typeof body.inquiryId === 'string' && body.inquiryId ? body.inquiryId : null;
   const excludeRequestIds = Array.isArray(body.excludeRequestIds) ? body.excludeRequestIds.map(String).slice(0, 50) : [];
-  return { ...(inquiryId ? await quotationLibraryContext(inquiryId) : {}), excludeRequestIds };
+  // Add cable on a Technical Office quotation asks for approved cables only; the VIP build page does not send it.
+  const approvedCableMasterOnly = body.forQuotationLine === true;
+  return { ...(inquiryId ? await quotationLibraryContext(inquiryId, { approvedCableMasterOnly }) : {}), excludeRequestIds, ...(approvedCableMasterOnly ? { approvedCableMasterOnly } : {}) };
 }
 
 cableLibraryRouter.post(
@@ -89,7 +91,7 @@ cableLibraryRouter.get(
     assertCanUseCableLibrary(actor);
     const inquiryId = typeof req.query.inquiryId === 'string' ? req.query.inquiryId : '';
     const owners = inquiryId ? (await quotationLibraryContext(inquiryId)).customerMasterIds ?? [] : [];
-    return browseCables(req.query, actor, owners);
+    return browseCables(req.query, actor, owners, req.query.forQuotationLine === 'true');
   })
 );
 
@@ -102,7 +104,7 @@ cableLibraryRouter.put('/quotations/:inquiryId/lines/:lineId/spec', route((req, 
 cableLibraryRouter.post('/quotations/:inquiryId/lines/bulk', route((req, actor) => addQuotationCablesInBulk(req.params.inquiryId, req.body || {}, actor)));
 cableLibraryRouter.post('/quotations/:inquiryId/lines/:lineId/use', route((req, actor) => useCableMatchOnLine(req.params.inquiryId, req.params.lineId, req.body || {}, actor)));
 cableLibraryRouter.post('/quotations/:inquiryId/lines/:lineId/new-cable', route((req, actor) => buildQuotationLineCable(req.params.inquiryId, req.params.lineId, req.body || {}, actor)));
-cableLibraryRouter.post('/quotations/:inquiryId/lines/:lineId/new-cable/approve', route((req, actor) => approveQuotationLineCable(req.params.inquiryId, req.params.lineId, actor)));
+cableLibraryRouter.post('/quotations/:inquiryId/lines/:lineId/new-cable/approve', route((req, actor) => approveQuotationLineCable(req.params.inquiryId, req.params.lineId, req.body || {}, actor)));
 
 cableLibraryRouter.post('/vip/prefill', route((req, actor) => vipCablePrefill(req.body || {}, actor)));
 cableLibraryRouter.get('/vip/:groupKey', route((req, actor) => getVipBuildGroup(req.params.groupKey, actor)));

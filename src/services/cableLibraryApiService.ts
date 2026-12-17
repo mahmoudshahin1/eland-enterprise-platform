@@ -86,19 +86,29 @@ export async function filesToUpload(files: File[]): Promise<UploadedCableFile[]>
   return Promise.all(files.map(async (f) => ({ fileName: f.name, mimeType: f.type || 'application/octet-stream', contentBase64: await fileToBase64(f) })));
 }
 
+/**
+ * Where the library is read for. `forQuotationLine`: Add cable on a Technical Office quotation, which offers only
+ * approved (or imported) Cable Master cables; the VIP build page leaves it off.
+ */
+export interface CableLibraryRequestContext {
+  inquiryId?: string;
+  excludeRequestIds?: string[];
+  forQuotationLine?: boolean;
+}
+
 export const cableLibraryApi = {
   /** Split the files into cables and rematch each one. */
-  read: (token: string, files: UploadedCableFile[], ctx: { inquiryId?: string; excludeRequestIds?: string[] } = {}) =>
+  read: (token: string, files: UploadedCableFile[], ctx: CableLibraryRequestContext = {}) =>
     httpClient.post<{ entries: ReadCableEntry[]; warnings: string[] }>(
       `${BASE}/read`,
       { files: files.map((f) => ({ name: f.fileName, contentBase64: f.contentBase64 })), ...ctx },
       { token }
     ),
-  rematch: (token: string, cables: Array<{ params: CableParams; materialNumber?: string | null }>, ctx: { inquiryId?: string; excludeRequestIds?: string[] } = {}) =>
+  rematch: (token: string, cables: Array<{ params: CableParams; materialNumber?: string | null }>, ctx: CableLibraryRequestContext = {}) =>
     httpClient
       .post<{ cables: Array<CableMatchResult & { params: CableParams; description: string }> }>(`${BASE}/rematch`, { cables, ...ctx }, { token })
       .then((r) => r.cables),
-  browse: (token: string, query: { q?: string; page?: number; pageSize?: number; inquiryId?: string }) => {
+  browse: (token: string, query: { q?: string; page?: number; pageSize?: number; inquiryId?: string; forQuotationLine?: boolean }) => {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== '') p.set(k, String(v));
     return httpClient.get<{ total: number; page: number; pageSize: number; cables: BrowseCable[] }>(`${BASE}/cables?${p.toString()}`, { token });
@@ -114,8 +124,9 @@ export const cableLibraryApi = {
     httpClient.post<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/lines/${id(lineId)}/use`, candidate, { token }),
   buildNewCable: (token: string, inquiryId: string, lineId: string, input: CreateCustomCableInput) =>
     httpClient.post<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/lines/${id(lineId)}/new-cable`, input, { token }),
-  approveNewCable: (token: string, inquiryId: string, lineId: string) =>
-    httpClient.post<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/lines/${id(lineId)}/new-cable/approve`, {}, { token }),
+  /** Names the cable the manager reviewed: a cable saved again since is refused (409, reload). */
+  approveNewCable: (token: string, inquiryId: string, lineId: string, reviewed: { materialNumber: string; builtAt: string | null; cableUpdatedAt?: string | null }) =>
+    httpClient.post<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/lines/${id(lineId)}/new-cable/approve`, reviewed, { token }),
   addInBulk: (token: string, inquiryId: string, cables: BulkCableInput[], files: UploadedCableFile[]) =>
     httpClient.post<{ added: number; failed: Array<{ position: number; description: string; reason: string }>; technical: TechnicalQuotation }>(
       `${BASE}/quotations/${id(inquiryId)}/lines/bulk`,

@@ -171,7 +171,7 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
             token={token}
             draft={draft}
             onDraftChange={setDraft}
-            context={{ inquiryId }}
+            context={{ inquiryId, forQuotationLine: true }}
             busy={adding}
             newLabel="Keep as new cable"
             onNew={(params) => void addNew(params)}

@@ -105,6 +105,13 @@ import {
 import { defaultNewInquiryIncoterm } from '../domain/globalIncotermMaster';
 import { stampSalesReceived } from './salesReceivedStamp';
 import { realQuotationNumber } from '../domain/quotationDraftNumber';
+import { readLineNewCable, withServerLineNewCable, withoutLineNewCable } from '../domain/cableLibrary/lineNewCable';
+import { removeOrphanQuotationCableQuietly } from './cableLibrary/quotationNewCableBinding';
+
+/** A JSON column value: a missing or null payload is stored as JSON null. */
+function jsonOrNull(value: unknown): Prisma.InputJsonValue | typeof Prisma.JsonNull {
+  return value === null || value === undefined ? Prisma.JsonNull : (value as Prisma.InputJsonValue);
+}
 
 const inquiryLineAttachmentSelect = {
   id: true,
@@ -709,7 +716,8 @@ export async function addInquiryLine(
       drumSchedule: input.drumSchedule
         ? (input.drumSchedule as unknown as Prisma.InputJsonValue)
         : null,
-      configurationPayload: (input.configurationPayload as unknown as Prisma.InputJsonValue) || null,
+      // A new line never carries a new-cable record from the client: only the Technical Office build writes one.
+      configurationPayload: (withoutLineNewCable(input.configurationPayload) as unknown as Prisma.InputJsonValue) || null,
       cableAuthorityStatus,
       technicalOfficeRequestId,
       costingReadinessStatus,
@@ -1722,7 +1730,9 @@ export async function updateInquiryLine(
                 : line.drumSchedule,
       configurationPayload:
         input.configurationPayload !== undefined
-          ? (input.configurationPayload as Prisma.InputJsonValue)
+          ? // The new-cable record (toNewCable) is the server's: a sent payload neither sets nor erases it, and it
+            // goes only when the line's cable changes.
+            jsonOrNull(withServerLineNewCable(input.configurationPayload, line.configurationPayload, !cableIdentityChanged))
           : cableIdentityChanged
             ? Prisma.JsonNull
             : line.configurationPayload === null
@@ -1753,6 +1763,13 @@ export async function updateInquiryLine(
     where: { id: inquiry.id },
     data: { modifiedBy: actor.name || actor.email || inquiry.modifiedBy },
   });
+
+  // The line left its new cable (it now uses another cable): a cable built on this quotation that no line names
+  // any more is taken out again while it still waits for approval.
+  const leftNewCable = readLineNewCable(line.configurationPayload);
+  if (leftNewCable && !readLineNewCable(updated.configurationPayload)) {
+    await removeOrphanQuotationCableQuietly(prisma, inquiry.id, leftNewCable.materialNumber);
+  }
 
   appendAudit({
     actorId: actor.id,
@@ -2127,6 +2144,9 @@ export async function deleteInquiryLine(inquiryId: string, lineId: string, actor
     throw err;
   }
 
+  // A new cable built on the deleted line and still waiting for approval goes with it, once no line names it.
+  await removeOrphanQuotationCableQuietly(prisma, inquiry.id, readLineNewCable(line.configurationPayload)?.materialNumber);
+
   appendAudit({
     actorId: actor.id,
     actorName: actor.name || actor.email,
@@ -2167,7 +2187,8 @@ export async function duplicateInquiryLine(inquiryId: string, lineId: string, ac
       drumType: line.drumType,
       cableTolerancePercent: line.cableTolerancePercent,
       drumSchedule: line.drumSchedule === null ? Prisma.JsonNull : line.drumSchedule,
-      configurationPayload: line.configurationPayload === null ? Prisma.JsonNull : line.configurationPayload,
+      // The copy is a line of its own: the new cable built on the original line stays the original's.
+      configurationPayload: line.configurationPayload === null ? Prisma.JsonNull : (withoutLineNewCable(line.configurationPayload) as Prisma.InputJsonValue),
       cableAuthorityStatus: line.cableAuthorityStatus,
       technicalOfficeRequestId: line.technicalOfficeRequestId,
       costingReadinessStatus: line.costingReadinessStatus,

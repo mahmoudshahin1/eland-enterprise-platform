@@ -25,6 +25,7 @@ const pendingCable: TechnicalLineNewCable = {
     weightKgKm: 2100,
     attributes: { conductor: 'Copper' },
     bomLines: [{ rawMaterialCode: 'RM-CU', consumption: 1.45, uom: 'kg', stage: 'CONDUCTOR' }],
+    updatedAt: '2026-12-17T08:00:00.123Z',
   },
 };
 
@@ -61,6 +62,9 @@ describe('new cable on a Technical Office line', { skip }, () => {
     assert.match(ui.text(), /NC-100 saved by Eng One\. Waiting for the Technical Office manager's approval\./);
     assert.equal(ui.host.querySelector('[data-testid="techquote-new-cable-approve"]'), null, 'an engineer has no Approve');
     await ui.click(ui.byTestId('techquote-new-cable-open'));
+    // Editing the cable already saved, not a matched catalog cable.
+    assert.match(ui.text(), /Editing the saved new cable NC-100 \(1 BOM item\(s\)\)/);
+    assert.doesNotMatch(ui.text(), /Pre-filled from matched cable/);
     const save = Array.from(ui.host.querySelectorAll('button')).find((b) => /Save cable & BOM/.test(b.textContent || ''));
     assert.ok(save, 'the cable form is open');
     await ui.click(save!);
@@ -78,7 +82,9 @@ describe('new cable on a Technical Office line', { skip }, () => {
       <TechQuoteLineCablePanel token="tok" inquiryId="inq-1" line={line(pendingCable)} canEdit canRematch canApproveNewCable onChanged={() => undefined} />
     );
     await ui.click(ui.byTestId('techquote-new-cable-approve'));
-    assert.ok(dom.calls.some((c) => c.method === 'POST' && c.url.endsWith('/lines/line-1/new-cable/approve')));
+    const approveCall = dom.calls.find((c) => c.method === 'POST' && c.url.endsWith('/lines/line-1/new-cable/approve'));
+    // The approval names the cable as the manager saw it, so a cable saved again since is refused by the server.
+    assert.deepEqual(approveCall?.body, { materialNumber: 'NC-100', builtAt: '2026-12-17T08:00:00.000Z', cableUpdatedAt: '2026-12-17T08:00:00.123Z' });
     await ui.unmount();
 
     const done = await mount(

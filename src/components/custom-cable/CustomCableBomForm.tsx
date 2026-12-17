@@ -36,6 +36,8 @@ interface Props {
   requestNumber: string;
   initialMaterialNumber: string;
   initialPrefill?: CustomCableMatchPrefill | null;
+  /** Shown instead of the "Pre-filled from matched cable" note, e.g. when the prefill is the cable being edited. */
+  prefillNote?: string | null;
   jwtToken: string | null;
   busy: boolean;
   onSave: (input: CreateCustomCableInput) => void;
@@ -57,6 +59,7 @@ export const CustomCableBomForm: React.FC<Props> = ({
   requestNumber,
   initialMaterialNumber,
   initialPrefill,
+  prefillNote,
   jwtToken,
   busy,
   onSave,
@@ -89,7 +92,9 @@ export const CustomCableBomForm: React.FC<Props> = ({
   const [fileCables, setFileCables] = useState<CableWorkbookCable[]>([]);
   const [fileMessage, setFileMessage] = useState<string | null>(() =>
     !initialMaterialNumber && initialPrefill
-      ? initialPrefill.materialNumber
+      ? prefillNote
+        ? prefillNote
+        : initialPrefill.materialNumber
         ? `Pre-filled from matched cable ${initialPrefill.materialNumber} (${initialPrefill.bomLines.length} BOM item(s)). Confirm Item Code & dimensions before saving.`
         : `Pre-filled from the chosen values (${initialPrefill.bomLines.length} BOM item(s)). Give the cable its material number and confirm Item Code & dimensions before saving.`
       : null

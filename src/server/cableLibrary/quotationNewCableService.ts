@@ -19,9 +19,10 @@ import { flowActorRoles } from '../../domain/quotationFlow';
 import { normalizeBomStage, validateCustomCableBom, type CustomCableBomLineInput } from '../../domain/customCableBom';
 import { CABLE_ATTRIBUTE_KEYS, type CableAttributes } from '../../domain/cableWorkbook';
 import { CABLE_VISIBILITY_CUSTOMER_ONLY } from '../../domain/cableVisibility';
-import { readLineNewCable, writeLineNewCable } from '../../domain/cableLibrary/lineNewCable';
+import { quotationCableBatch, readLineNewCable, writeLineNewCable, type LineNewCable } from '../../domain/cableLibrary/lineNewCable';
 import { appendServerAudit } from '../serverAudit';
 import { assertLineOfInquiry, assertWritable, getTechnicalOfficeQuotation, recordTechnicalActivity, requireEngineer } from '../quotationFlowTechnicalRepository';
+import { QUOTATION_OF_CABLE_SELECT, isQuotationBoundCable, removeOrphanQuotationCableQuietly } from './quotationNewCableBinding';
 
 /** Same rule as the VIP custom cable: 1–40 letters, digits, dots or dashes, starting with a letter or digit. */
 const MATERIAL_NUMBER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9.-]{0,39}$/;
@@ -41,30 +42,39 @@ function cleanAttributes(input: unknown): CableAttributes {
 
 const actorName = (actor: RequestActor) => actor.name || actor.email || null;
 
-async function loadLine(inquiryId: string, lineId: string) {
-  const line = await assertLineOfInquiry(inquiryId, lineId);
-  const inquiry = await db().commercialInquiry.findUnique({
-    where: { id: line.inquiryId },
-    select: { id: true, inquiryNumber: true, customerMasterId: true },
+/**
+ * Inside the transaction: the quotation row locked (the same lock Release takes, so a release, a save and an
+ * approval of this quotation run one after the other), then the quotation and the line read again as they are
+ * now. Every check after this reads this fresh state, never what was read before the lock.
+ */
+async function lockedLine(tx: Prisma.TransactionClient, inquiryId: string, lineId: string, actor: RequestActor) {
+  await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${inquiryId} FOR UPDATE`;
+  const inquiry = await tx.commercialInquiry.findUnique({
+    where: { id: inquiryId },
+    select: { ...QUOTATION_OF_CABLE_SELECT, isCurrent: true, status: true, commercialMetadata: true },
   });
   if (!inquiry) throw issue('NOT_FOUND', 'The quotation was not found.');
-  return { line, inquiry };
+  assertWritable(inquiry, actor);
+  const line = await tx.commercialInquiryLine.findFirst({
+    where: { id: lineId, inquiryId },
+    select: { id: true, lineNumber: true, materialNumber: true, cableDescription: true, configurationPayload: true },
+  });
+  if (!line) throw issue('NOT_FOUND', 'That cable line is not on this quotation.');
+  return { inquiry, line };
 }
 
-/**
- * The engineer saves the custom line's cable as a new Cable Master cable (waiting for the manager). Saving again
- * before approval replaces the cable and its BOM.
- */
-export async function buildQuotationLineCable(inquiryId: string, lineId: string, body: Record<string, unknown>, actor: RequestActor) {
-  requireEngineer(actor);
-  const prisma = db();
-  const { line, inquiry } = await loadLine(inquiryId, lineId);
-  assertWritable(line.inquiry, actor);
-  const recorded = readLineNewCable(line.configurationPayload);
-  if (line.materialNumber || recorded?.status === 'APPROVED') {
-    throw issue('INVALID_STATE', `Line ${line.lineNumber} already has a Cable Master cable. Only a custom cable is built here.`);
-  }
+interface BuildInput {
+  materialNumber: string;
+  diameter: number;
+  weight: number;
+  bom: CustomCableBomLineInput[];
+  attributes: CableAttributes;
+  description: string;
+  itemCode: string;
+}
 
+/** What the engineer sent, checked before any lock is taken (it does not depend on the stored state). */
+async function readBuildInput(body: Record<string, unknown>): Promise<BuildInput> {
   const materialNumber = String(body.materialNumber ?? '').trim();
   if (!MATERIAL_NUMBER_PATTERN.test(materialNumber)) {
     throw issue('VALIDATION_FAILED', 'Material number must be 1–40 letters, digits, dots or dashes and start with a letter or digit.');
@@ -76,74 +86,106 @@ export async function buildQuotationLineCable(inquiryId: string, lineId: string,
   const bomCheck = validateCustomCableBom(bom);
   if (bomCheck.ok === false) throw issue('VALIDATION_FAILED', bomCheck.message);
   const codes = bom.map((l) => String(l.rawMaterialCode).trim());
-  const known = new Set((await prisma.rawMaterial.findMany({ where: { code: { in: codes } }, select: { code: true } })).map((r) => r.code.toUpperCase()));
+  const known = new Set((await db().rawMaterial.findMany({ where: { code: { in: codes } }, select: { code: true } })).map((r) => r.code.toUpperCase()));
   const unknown = codes.filter((c) => !known.has(c.toUpperCase()));
   if (unknown.length > 0) throw issue('VALIDATION_FAILED', `Raw material not in master data: ${unknown.join(', ')}.`);
-  if (!inquiry.customerMasterId) throw issue('VALIDATION_FAILED', 'The quotation has no customer from Customer Master; a new cable needs its owner.');
-
-  const existing = await prisma.cableMaster.findUnique({ where: { materialNumber }, select: { materialNumber: true, approvalStatus: true } });
-  // Only the cable this line built earlier, still waiting for approval, may be saved again under the same number.
-  const ownPending = existing && recorded?.materialNumber === materialNumber && existing.approvalStatus === 'PENDING_TO_APPROVAL';
-  if (existing && !ownPending) {
-    throw issue('VALIDATION_FAILED', `Material number ${materialNumber} is already in the Cable Master. Choose it with Add cable, or give the new cable another number.`);
-  }
-
-  const attributes = cleanAttributes(body.attributes);
-  const description = String(body.description ?? '').trim().slice(0, 500) || line.cableDescription || `Custom cable ${materialNumber}`;
-  const cableData = {
-    itemCode: String(body.itemCode ?? '').trim().slice(0, 80) || materialNumber,
-    customerCode: inquiry.customerMasterId,
-    description,
-    family: attributes.family || null,
-    voltage: attributes.voltage || null,
-    conductor: attributes.conductor || null,
-    conductorSize: attributes.conductorSize || null,
-    cores: attributes.cores || null,
-    insulation: attributes.insulation || null,
-    screen: attributes.screen || null,
-    armour: attributes.armour || null,
-    sheath: attributes.sheath || null,
-    standard: attributes.standard || null,
-    sheathColour: attributes.sheathColour || null,
-    coreColour: attributes.coreColour || null,
-    diameter: new Prisma.Decimal(diameter),
-    weight: new Prisma.Decimal(weight),
-    uom: 'M',
-    approvalStatus: 'PENDING_TO_APPROVAL',
-    visibilityScope: CABLE_VISIBILITY_CUSTOMER_ONLY,
-    ownerCustomerId: inquiry.customerMasterId,
-    sourceBatch: `TO-QUOTATION:${inquiry.inquiryNumber}`,
-    updatedBy: actorName(actor),
+  return {
+    materialNumber,
+    diameter,
+    weight,
+    bom,
+    attributes: cleanAttributes(body.attributes),
+    description: String(body.description ?? '').trim().slice(0, 500),
+    itemCode: String(body.itemCode ?? '').trim().slice(0, 80),
   };
-  // A different number than the one saved before: the earlier pending cable is taken out again.
-  const replaced = recorded && recorded.status === 'PENDING_APPROVAL' && recorded.materialNumber !== materialNumber ? recorded.materialNumber : null;
+}
 
-  await prisma.$transaction(async (tx) => {
-    if (replaced) {
-      const old = await tx.cableMaster.findUnique({ where: { materialNumber: replaced }, select: { approvalStatus: true, sourceBatch: true } });
-      if (old && old.approvalStatus === 'PENDING_TO_APPROVAL' && old.sourceBatch === cableData.sourceBatch) {
-        await tx.cableBomLine.deleteMany({ where: { cableMaterialNumber: replaced } });
-        await tx.cableEngineeringMapping.deleteMany({ where: { materialNumber: replaced } });
-        await tx.cableMaster.delete({ where: { materialNumber: replaced } });
-      }
+/**
+ * The engineer saves the custom line's cable as a new Cable Master cable (waiting for the manager). Saving again
+ * before approval replaces the cable and its BOM; under another number, the earlier cable is taken out once no
+ * line names it.
+ */
+export async function buildQuotationLineCable(inquiryId: string, lineId: string, body: Record<string, unknown>, actor: RequestActor) {
+  requireEngineer(actor);
+  const prisma = db();
+  const first = await assertLineOfInquiry(inquiryId, lineId);
+  assertWritable(first.inquiry, actor);
+  const input = await readBuildInput(body);
+  const { materialNumber } = input;
+
+  const outcome = await prisma.$transaction(async (tx) => {
+    const { inquiry, line } = await lockedLine(tx, first.inquiryId, lineId, actor);
+    const recorded = readLineNewCable(line.configurationPayload);
+    if (line.materialNumber || recorded?.status === 'APPROVED') {
+      throw issue('INVALID_STATE', `Line ${line.lineNumber} already has a Cable Master cable. Only a custom cable is built here.`);
     }
+    if (!inquiry.customerMasterId) throw issue('VALIDATION_FAILED', 'The quotation has no customer from Customer Master; a new cable needs its owner.');
+
+    // The material number is unique whatever its case, so another cable spelt NC-1 / nc-1 is the same number.
+    const existing = await tx.cableMaster.findFirst({
+      where: { materialNumber: { equals: materialNumber, mode: 'insensitive' } },
+      select: { materialNumber: true, approvalStatus: true, sourceBatch: true, ownerCustomerId: true },
+    });
+    // Only the cable this line built earlier, still waiting for approval and bound to this quotation, may be
+    // saved again under the same number.
+    const ownPending =
+      existing !== null &&
+      existing.materialNumber === materialNumber &&
+      recorded?.materialNumber === materialNumber &&
+      existing.approvalStatus === 'PENDING_TO_APPROVAL' &&
+      (await isQuotationBoundCable(tx, inquiry, line.id, existing));
+    if (existing && !ownPending) {
+      throw issue('VALIDATION_FAILED', `Material number ${existing.materialNumber} is already in the Cable Master. Choose it with Add cable, or give the new cable another number.`);
+    }
+
+    const sourceBatch = quotationCableBatch(inquiry.inquiryNumber, line.id);
+    const cableData = {
+      itemCode: input.itemCode || materialNumber,
+      // As the VIP custom cable: the customer's own code, else its Customer Master id.
+      customerCode: inquiry.customerId ?? inquiry.customerMasterId,
+      description: input.description || line.cableDescription || `Custom cable ${materialNumber}`,
+      family: input.attributes.family || null,
+      voltage: input.attributes.voltage || null,
+      conductor: input.attributes.conductor || null,
+      conductorSize: input.attributes.conductorSize || null,
+      cores: input.attributes.cores || null,
+      insulation: input.attributes.insulation || null,
+      screen: input.attributes.screen || null,
+      armour: input.attributes.armour || null,
+      sheath: input.attributes.sheath || null,
+      standard: input.attributes.standard || null,
+      sheathColour: input.attributes.sheathColour || null,
+      coreColour: input.attributes.coreColour || null,
+      diameter: new Prisma.Decimal(input.diameter),
+      weight: new Prisma.Decimal(input.weight),
+      uom: 'M',
+      approvalStatus: 'PENDING_TO_APPROVAL',
+      visibilityScope: CABLE_VISIBILITY_CUSTOMER_ONLY,
+      ownerCustomerId: inquiry.customerMasterId,
+      sourceBatch,
+      updatedBy: actorName(actor),
+    };
+
     if (ownPending) {
-      await tx.cableMaster.update({ where: { materialNumber }, data: cableData });
+      // Conditional on the state read above: an approval that slipped in between leaves nothing to replace.
+      const updated = await tx.cableMaster.updateMany({ where: { materialNumber, approvalStatus: 'PENDING_TO_APPROVAL' }, data: cableData });
+      if (updated.count !== 1) throw issue('CONFLICT', `Cable ${materialNumber} changed while you saved it. Reload and try again.`);
       await tx.cableBomLine.deleteMany({ where: { cableMaterialNumber: materialNumber } });
     } else {
       await tx.cableMaster.create({ data: { materialNumber, ...cableData, createdBy: actorName(actor) } });
     }
     await tx.cableBomLine.createMany({
-      data: bom.map((l) => ({
+      data: input.bom.map((l) => ({
         cableMaterialNumber: materialNumber,
         rawMaterialCode: String(l.rawMaterialCode).trim(),
         consumption: new Prisma.Decimal(Number(l.consumption)),
         uom: String(l.uom).toLowerCase(),
         bomVersion: 1,
         processStage: normalizeBomStage(l.stage),
-        sourceBatch: cableData.sourceBatch,
+        sourceBatch,
       })),
     });
+    // Written on the payload as it is now (read under the lock), so nothing saved on the line meanwhile is lost.
     const payload = writeLineNewCable(line.configurationPayload, {
       materialNumber,
       status: 'PENDING_APPROVAL',
@@ -153,52 +195,101 @@ export async function buildQuotationLineCable(inquiryId: string, lineId: string,
       approvedAt: null,
     });
     await tx.commercialInquiryLine.update({ where: { id: line.id }, data: { configurationPayload: payload as Prisma.InputJsonValue } });
+    return {
+      inquiry,
+      line,
+      ownPending,
+      // A different number than the one saved before: the earlier pending cable is taken out once unused.
+      replaced: recorded && recorded.status === 'PENDING_APPROVAL' && recorded.materialNumber !== materialNumber ? recorded.materialNumber : null,
+    };
+  }).catch((err: unknown) => {
+    // Two saves of the same new number at the same moment: the second finds it taken.
+    if ((err as { code?: string })?.code === 'P2002') {
+      throw issue('CONFLICT', `Material number ${materialNumber} was just saved by someone else. Reload, or give the new cable another number.`);
+    }
+    throw err;
   });
 
+  await removeOrphanQuotationCableQuietly(prisma, outcome.inquiry.id, outcome.replaced);
   await recordTechnicalActivity(
-    line.inquiryId,
+    outcome.inquiry.id,
     actor,
     'NEW_CABLE_BUILT',
-    `Line ${line.lineNumber}: new cable ${materialNumber} saved with ${bom.length} BOM line(s); it waits for the Technical Office manager's approval.`
+    `Line ${outcome.line.lineNumber}: new cable ${materialNumber} saved with ${input.bom.length} BOM line(s); it waits for the Technical Office manager's approval.`
   );
   await appendServerAudit({
     actorId: actor.id,
     actorName: actorName(actor),
     entity: 'CableMaster',
     entityId: materialNumber,
-    action: ownPending ? 'UPDATE_QUOTATION_CABLE' : 'CREATE_QUOTATION_CABLE',
-    newValue: { inquiryNumber: inquiry.inquiryNumber, lineNumber: line.lineNumber, visibilityScope: CABLE_VISIBILITY_CUSTOMER_ONLY, bomLineCount: bom.length },
-    message: `Technical Office built cable ${materialNumber} for ${inquiry.inquiryNumber} line ${line.lineNumber}`,
+    action: outcome.ownPending ? 'UPDATE_QUOTATION_CABLE' : 'CREATE_QUOTATION_CABLE',
+    newValue: {
+      inquiryNumber: outcome.inquiry.inquiryNumber,
+      lineNumber: outcome.line.lineNumber,
+      visibilityScope: CABLE_VISIBILITY_CUSTOMER_ONLY,
+      bomLineCount: input.bom.length,
+      ...(outcome.replaced ? { replaced: outcome.replaced } : {}),
+    },
+    message: `Technical Office built cable ${materialNumber} for ${outcome.inquiry.inquiryNumber} line ${outcome.line.lineNumber}`,
   });
-  return getTechnicalOfficeQuotation(line.inquiryId, actor);
+  return getTechnicalOfficeQuotation(outcome.inquiry.id, actor);
+}
+
+const CHANGED_SINCE_OPENED = 'The cable changed since you opened it; reload.';
+
+/** The approval names the cable the manager reviewed: its number, when it was saved, and the cable's last change. */
+function assertReviewedCable(body: Record<string, unknown>, recorded: LineNewCable, cableUpdatedAt: Date) {
+  const materialNumber = typeof body.materialNumber === 'string' ? body.materialNumber.trim() : '';
+  const builtAt = typeof body.builtAt === 'string' ? body.builtAt : '';
+  if (!materialNumber || !builtAt) throw issue('VALIDATION_FAILED', 'Approve the cable from the quotation page (its material number and save time are needed).');
+  if (materialNumber !== recorded.materialNumber || builtAt !== (recorded.builtAt ?? '')) throw issue('CONFLICT', CHANGED_SINCE_OPENED);
+  if (body.cableUpdatedAt !== undefined && body.cableUpdatedAt !== null) {
+    const sent = new Date(String(body.cableUpdatedAt));
+    if (Number.isNaN(sent.getTime()) || sent.getTime() !== cableUpdatedAt.getTime()) throw issue('CONFLICT', CHANGED_SINCE_OPENED);
+  }
 }
 
 /**
  * The Technical Office manager approves the new cable of a line: Cable Master approved, its engineering mapping
- * approved (the cable's engineering record), and the line takes the material number.
+ * approved (the cable's engineering record), and the line takes the material number. The body names what the
+ * manager reviewed (materialNumber, builtAt, cableUpdatedAt); a cable saved again since is refused.
  */
-export async function approveQuotationLineCable(inquiryId: string, lineId: string, actor: RequestActor) {
+export async function approveQuotationLineCable(inquiryId: string, lineId: string, body: Record<string, unknown>, actor: RequestActor) {
   requireEngineer(actor);
   if (!flowActorRoles(actor).technicalOfficeManager) {
     throw issue('FORBIDDEN', 'Only a Technical Office manager approves a new cable.');
   }
   const prisma = db();
-  const { line, inquiry } = await loadLine(inquiryId, lineId);
-  assertWritable(line.inquiry, actor);
-  const recorded = readLineNewCable(line.configurationPayload);
-  if (!recorded || recorded.status !== 'PENDING_APPROVAL' || line.materialNumber) {
-    throw issue('INVALID_STATE', `Line ${line.lineNumber} has no new cable waiting for approval.`);
-  }
-  const materialNumber = recorded.materialNumber;
-  const cable = await prisma.cableMaster.findUnique({ where: { materialNumber } });
-  const bomCount = await prisma.cableBomLine.count({ where: { cableMaterialNumber: materialNumber, status: 'ACTIVE' } });
-  if (!cable || bomCount === 0) throw issue('VALIDATION_FAILED', 'The cable and its BOM must exist before approval. Ask the engineer to save the cable again.');
-  if (cable.approvalStatus !== 'PENDING_TO_APPROVAL') throw issue('INVALID_STATE', `Cable ${materialNumber} is not waiting for approval.`);
+  const first = await assertLineOfInquiry(inquiryId, lineId);
+  assertWritable(first.inquiry, actor);
   const name = actorName(actor);
   const now = new Date();
 
-  await prisma.$transaction(async (tx) => {
-    await tx.cableMaster.update({ where: { materialNumber }, data: { approvalStatus: 'APPROVED', updatedBy: name } });
+  const outcome = await prisma.$transaction(async (tx) => {
+    const { inquiry, line } = await lockedLine(tx, first.inquiryId, lineId, actor);
+    const recorded = readLineNewCable(line.configurationPayload);
+    if (recorded?.status === 'APPROVED' || (recorded && line.materialNumber === recorded.materialNumber)) {
+      // A second approval that waited on the lock behind the first one.
+      throw issue('CONFLICT', `The new cable ${recorded.materialNumber} on line ${line.lineNumber} is already approved. Reload.`);
+    }
+    if (!recorded || line.materialNumber) {
+      throw issue('INVALID_STATE', `Line ${line.lineNumber} has no new cable waiting for approval.`);
+    }
+    const materialNumber = recorded.materialNumber;
+    const cable = await tx.cableMaster.findUnique({ where: { materialNumber } });
+    if (!cable || !(await isQuotationBoundCable(tx, inquiry, line.id, cable))) {
+      throw issue('INVALID_STATE', `Line ${line.lineNumber} has no new cable of this quotation waiting for approval.`);
+    }
+    if (cable.approvalStatus !== 'PENDING_TO_APPROVAL') throw issue('CONFLICT', `Cable ${materialNumber} is not waiting for approval. Reload.`);
+    assertReviewedCable(body, recorded, cable.updatedAt);
+    const bomCount = await tx.cableBomLine.count({ where: { cableMaterialNumber: materialNumber, status: 'ACTIVE' } });
+    if (bomCount === 0) throw issue('VALIDATION_FAILED', 'The cable and its BOM must exist before approval. Ask the engineer to save the cable again.');
+
+    const approvedNow = await tx.cableMaster.updateMany({
+      where: { materialNumber, approvalStatus: 'PENDING_TO_APPROVAL', updatedAt: cable.updatedAt },
+      data: { approvalStatus: 'APPROVED', updatedBy: name },
+    });
+    if (approvedNow.count !== 1) throw issue('CONFLICT', CHANGED_SINCE_OPENED);
     const attributeColumns = {
       family: cable.family,
       voltage: cable.voltage,
@@ -242,17 +333,18 @@ export async function approveQuotationLineCable(inquiryId: string, lineId: strin
         configurationPayload: payload as Prisma.InputJsonValue,
       },
     });
+    return { inquiry, line, materialNumber };
   });
 
-  await recordTechnicalActivity(line.inquiryId, actor, 'NEW_CABLE_APPROVED', `Line ${line.lineNumber}: new cable ${materialNumber} approved; the line now uses it.`);
+  await recordTechnicalActivity(outcome.inquiry.id, actor, 'NEW_CABLE_APPROVED', `Line ${outcome.line.lineNumber}: new cable ${outcome.materialNumber} approved; the line now uses it.`);
   await appendServerAudit({
     actorId: actor.id,
     actorName: name,
     entity: 'CableMaster',
-    entityId: materialNumber,
+    entityId: outcome.materialNumber,
     action: 'APPROVE_QUOTATION_CABLE',
-    newValue: { inquiryNumber: inquiry.inquiryNumber, lineNumber: line.lineNumber, approvalStatus: 'APPROVED', mapping: 'APPROVED' },
-    message: `Technical Office manager approved cable ${materialNumber} for ${inquiry.inquiryNumber} line ${line.lineNumber}`,
+    newValue: { inquiryNumber: outcome.inquiry.inquiryNumber, lineNumber: outcome.line.lineNumber, approvalStatus: 'APPROVED', mapping: 'APPROVED' },
+    message: `Technical Office manager approved cable ${outcome.materialNumber} for ${outcome.inquiry.inquiryNumber} line ${outcome.line.lineNumber}`,
   });
-  return getTechnicalOfficeQuotation(line.inquiryId, actor);
+  return getTechnicalOfficeQuotation(outcome.inquiry.id, actor);
 }

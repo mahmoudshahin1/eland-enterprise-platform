@@ -6,7 +6,7 @@
  * notifications (bell + email, and WhatsApp once it is set up).
  */
 
-import { lineNewCablePending, newCableAwaitingApprovalMessage } from '../domain/cableLibrary/lineNewCable';
+import { QUOTABLE_CABLE_APPROVAL_STATUSES, lineNewCablePending, newCableAwaitingApprovalMessage } from '../domain/cableLibrary/lineNewCable';
 import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
 import { FINISH_ACTIONS as FINISH_ACTION_NAMES, cairoWeekStartYmd, shiftYmd } from '../domain/technicalOfficeMetrics';
 import { Prisma, type QuotationMarketRegion, type QuotationPriority } from '@prisma/client';
@@ -252,16 +252,51 @@ async function previousEngineer(version: LoadedVersion): Promise<string | null> 
   return (await isActiveTechnicalOfficeUser(candidate)) ? candidate : null;
 }
 
-/** Lines whose new cable (built on the quotation) still waits for the Technical Office manager. */
-export async function linesWithNewCableAwaitingApproval(inquiryId: string): Promise<Array<{ lineNumber: number; materialNumber: string }>> {
-  const lines = await prismaOrThrow().commercialInquiryLine.findMany({
+/**
+ * Lines Release must wait for: a new cable built on the line still waiting for the Technical Office manager, or a
+ * line whose material number is a Cable Master cable that is not approved (waiting for approval, rejected, or any
+ * state other than approved / imported), however it got onto the line. `db` is the transaction when Release
+ * checks under its lock.
+ */
+export async function linesWithNewCableAwaitingApproval(
+  inquiryId: string,
+  db: Pick<Prisma.TransactionClient, 'commercialInquiryLine' | 'cableMaster'> = prismaOrThrow()
+): Promise<Array<{ lineNumber: number; materialNumber: string; approvalStatus: string }>> {
+  const lines = await db.commercialInquiryLine.findMany({
     where: { inquiryId },
     orderBy: { lineNumber: 'asc' },
     select: { lineNumber: true, materialNumber: true, configurationPayload: true },
   });
+  const materials = [...new Set(lines.map((l) => l.materialNumber).filter((m): m is string => Boolean(m)))];
+  const notQuotable = materials.length
+    ? new Map(
+        (await db.cableMaster.findMany({
+          where: { materialNumber: { in: materials }, approvalStatus: { notIn: [...QUOTABLE_CABLE_APPROVAL_STATUSES] } },
+          select: { materialNumber: true, approvalStatus: true },
+        })).map((c) => [c.materialNumber, c.approvalStatus])
+      )
+    : new Map<string, string>();
   return lines.flatMap((l) => {
-    const pending = l.materialNumber ? null : lineNewCablePending(l.configurationPayload);
-    return pending ? [{ lineNumber: l.lineNumber, materialNumber: pending.materialNumber }] : [];
+    if (l.materialNumber) {
+      const status = notQuotable.get(l.materialNumber);
+      return status ? [{ lineNumber: l.lineNumber, materialNumber: l.materialNumber, approvalStatus: status }] : [];
+    }
+    const pending = lineNewCablePending(l.configurationPayload);
+    return pending ? [{ lineNumber: l.lineNumber, materialNumber: pending.materialNumber, approvalStatus: 'PENDING_TO_APPROVAL' }] : [];
+  });
+}
+
+function unapprovedCablesError(waiting: Array<{ lineNumber: number; materialNumber: string; approvalStatus: string }>): QuotationFlowError {
+  const reasons = waiting.map((w) =>
+    w.approvalStatus === 'PENDING_TO_APPROVAL'
+      ? newCableAwaitingApprovalMessage(w.lineNumber, w.materialNumber)
+      : `Line ${w.lineNumber}: cable ${w.materialNumber} is ${w.approvalStatus === 'REJECTED' ? 'rejected' : `not approved (${w.approvalStatus})`} in the Cable Master.`
+  );
+  const after = waiting.every((w) => w.approvalStatus === 'PENDING_TO_APPROVAL')
+    ? 'Release after the manager approves it.'
+    : 'Release once every cable on the quotation is an approved Cable Master cable.';
+  return new QuotationFlowError(`${reasons.join(' ')} ${after}`, 'VALIDATION_FAILED', {
+    linesAwaitingCableApproval: waiting.map((w) => w.lineNumber),
   });
 }
 
@@ -441,15 +476,10 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
   }
 
   if (action === 'release') {
-    // A new cable built on the quotation is released only once the Technical Office manager approved it.
+    // A new cable built on the quotation is released only once the Technical Office manager approved it (checked
+    // here for the first message, and again under the lock below).
     const waiting = await linesWithNewCableAwaitingApproval(version.id);
-    if (waiting.length > 0) {
-      throw new QuotationFlowError(
-        `${waiting.map((w) => newCableAwaitingApprovalMessage(w.lineNumber, w.materialNumber)).join(' ')} Release after the manager approves it.`,
-        'VALIDATION_FAILED',
-        { linesAwaitingCableApproval: waiting.map((w) => w.lineNumber) }
-      );
-    }
+    if (waiting.length > 0) throw unapprovedCablesError(waiting);
     const missing = await linesMissingEngineerTechnicalOffer(version.id);
     if (missing.length > 0) {
       throw new QuotationFlowError(
@@ -468,6 +498,11 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     // Lock the quotation's row first, as Change owner and a Sales assignment do (they lock the inquiry family
     // before the path rows): taking the rows in the same order makes a concurrent step wait instead of deadlock.
     await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${version.id} FOR UPDATE`;
+    if (action === 'release') {
+      // Under the lock a new-cable save or approval of this quotation also takes: what is released is what was checked.
+      const waitingNow = await linesWithNewCableAwaitingApproval(version.id, tx);
+      if (waitingNow.length > 0) throw unapprovedCablesError(waitingNow);
+    }
     let flowId = version.quotationFlow?.id;
     if (!flowId) {
       // Two first steps at the same moment (a double click on Send): the second one finds the row

@@ -55,3 +55,53 @@ export function lineNewCablePending(configurationPayload: unknown): LineNewCable
 export function newCableAwaitingApprovalMessage(lineNumber: number, materialNumber: string): string {
   return `Line ${lineNumber}: the new cable ${materialNumber} built by the Technical Office is waiting for the Technical Office manager's approval.`;
 }
+
+/**
+ * The Cable Master `sourceBatch` of a cable built on a quotation line: it names the quotation version and the
+ * line it was built on, so the cable is only ever read, edited or approved through that line (or a later
+ * version's copy of it).
+ */
+export const QUOTATION_CABLE_BATCH_PREFIX = 'TO-QUOTATION:';
+
+export function quotationCableBatch(inquiryNumber: string, lineId: string): string {
+  return `${QUOTATION_CABLE_BATCH_PREFIX}${inquiryNumber}:${lineId}`;
+}
+
+export function parseQuotationCableBatch(sourceBatch: string | null | undefined): { inquiryNumber: string; lineId: string } | null {
+  if (!sourceBatch || !sourceBatch.startsWith(QUOTATION_CABLE_BATCH_PREFIX)) return null;
+  const rest = sourceBatch.slice(QUOTATION_CABLE_BATCH_PREFIX.length);
+  const cut = rest.lastIndexOf(':');
+  if (cut <= 0 || cut === rest.length - 1) return null;
+  return { inquiryNumber: rest.slice(0, cut), lineId: rest.slice(cut + 1) };
+}
+
+/**
+ * Cable Master approval states a quotation line may carry into Costing: approved, approved by its mapping, or
+ * imported from the catalog. A cable waiting for approval (PENDING_TO_APPROVAL), rejected, or in any other state
+ * is not offered, used or released on a Technical Office quotation.
+ */
+export const QUOTABLE_CABLE_APPROVAL_STATUSES = ['APPROVED', 'APPROVED_MAPPING', 'IMPORTED'] as const;
+
+export function isQuotableCableApproval(status: string | null | undefined): boolean {
+  return (QUOTABLE_CABLE_APPROVAL_STATUSES as readonly string[]).includes(String(status ?? ''));
+}
+
+/** The payload without the new-cable record (a copied line or a new line does not inherit it). */
+export function withoutLineNewCable<T>(configurationPayload: T): T {
+  const record = asRecord(configurationPayload);
+  if (!record || !(LINE_NEW_CABLE_KEY in record)) return configurationPayload;
+  const { [LINE_NEW_CABLE_KEY]: _dropped, ...rest } = record;
+  return rest as T;
+}
+
+/**
+ * A payload a client sent, with the new-cable record owned by the server: whatever the client put under
+ * `toNewCable` is dropped, and the stored record is kept as it was (when `keepStored`; the server drops it when
+ * the line's cable changes). A client can neither set nor erase it.
+ */
+export function withServerLineNewCable(clientPayload: unknown, storedPayload: unknown, keepStored: boolean): unknown {
+  const stored = keepStored ? asRecord(asRecord(storedPayload)?.[LINE_NEW_CABLE_KEY]) : null;
+  const clean = withoutLineNewCable(clientPayload);
+  if (!stored) return clean;
+  return { ...(asRecord(clean) ?? {}), [LINE_NEW_CABLE_KEY]: { ...stored } };
+}
