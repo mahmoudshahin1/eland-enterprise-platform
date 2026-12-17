@@ -24,6 +24,7 @@ import { FlowTracker } from './FlowTracker';
 import { SALES_REGISTER_TITLE } from '../../domain/salesQuotationNumber';
 import { OlderVersionBanner } from './OlderVersionBanner';
 import { WorkflowButton } from './WorkflowButton';
+import { SalesOwnerPanel } from './SalesOwnerPanel';
 
 /**
  * Sales side of the Technical Office path: every quotation Sales has sent, where it is now, the counters,
@@ -543,6 +544,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
                 </button>
               </div>
 
+              <SalesOwnerPanel token={token} detail={detail} onChanged={() => void loadDetail(detail.inquiryId)} />
               {detail.sendToTechnicalOfficeBlockedReason && (
                 <p className="border border-[#ccdcec] bg-[#f4f8fc] px-3 py-2 text-[13px] text-[#002f60]" role="note" data-testid="sales-path-send-owner-only">
                   {detail.sendToTechnicalOfficeBlockedReason}

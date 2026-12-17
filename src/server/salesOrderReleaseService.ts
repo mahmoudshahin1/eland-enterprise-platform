@@ -6,6 +6,7 @@ import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { issue } from '../platform/errors/domainError';
 import { hasPermission } from '../domain/rbacEngine';
+import { assertCanOpenAuditTrail } from './rbac';
 import type { RequestActor } from './auth';
 import { appendServerAuditTx } from './serverAudit';
 import { notifyOrderReleaseHandoff } from './orderReleaseNotifications';
@@ -586,6 +587,8 @@ export async function listCommercialAudit(actor: RequestActor, input: {
     // rc6: the Costing workspace's "Audit Trail" entry opens this global trail.
     hasPermission(actor, 'COSTING', 'COSTING_RUN', 'VIEW');
   if (!allowed) throw issue('UNAUTHORIZED', 'Your role cannot view the audit trail.');
+  // The audit trail page is the administrator's, the Auditor's and the Costing team's (as its menu entry).
+  assertCanOpenAuditTrail(actor);
   const take = Math.min(Math.max(Number(input.pageSize) || Number(input.limit) || 50, 1), 300);
   const page = Math.max(Number(input.page) || 1, 1);
   const q = (input.q || '').trim();

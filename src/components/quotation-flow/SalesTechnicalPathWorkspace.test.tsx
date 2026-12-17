@@ -244,23 +244,22 @@ describe('Sales Technical Office path', () => {
     assert.match(intake, /QUESTION FOR COSTING \*/);
     const page = readFileSync('src/components/internal/SalesQuotations.tsx', 'utf8');
     assert.doesNotMatch(page, /RFQ Intake|>\s*New Inquiry\s*</);
-    assert.match(page, /if \(mode !== 'draft'\)[\s\S]{0,600}setTab\('technical_path'\)/, 'a sent quotation opens on the Technical Office path');
+    assert.match(page, /if \(mode !== 'draft'\)[\s\S]{0,700}\?tab=technical_path&inquiry=/, 'a sent quotation opens in the Quotations list, where it shows where it is now');
     const menu = readFileSync('src/app/internalNavMenu.ts', 'utf8');
     assert.match(menu, /key: 'new_inquiry'[^\n]*label: 'New Quotation'/);
   });
 
-  it('the Sales page has the Technical Office path tab and its deep link', () => {
-    const page = readFileSync('src/components/internal/SalesQuotations.tsx', 'utf8');
-    assert.match(page, /'technical_path'/);
-    assert.match(page, /Technical Office path/);
-    assert.match(page, /tabParam === 'technical_path'/);
-    assert.match(page, /<SalesTechnicalPathWorkspace/);
+  it('the Sales Quotations list is the Technical Office path list, and its old deep link still opens it', () => {
+    const route = readFileSync('src/app/salesWorkspaceRoute.ts', 'utf8');
+    assert.match(route, /'technical_path'/);
+    const view = readFileSync('src/components/internal/SalesQuotationsView.tsx', 'utf8');
+    assert.match(view, /<SalesTechnicalPathWorkspace/);
   });
 
   it('the path bar follows the inquiry open in Inquiries & Quotes, including a new version just copied', () => {
-    const page = readFileSync('src/components/internal/SalesQuotations.tsx', 'utf8');
-    assert.match(page, /onOpenInquiry=\{\(id, changeNo\) => setOpenQuotation\(\{ id, changeNo \}\)\}/);
-    assert.match(page, /<TechnicalPathBar inquiryId=\{openQuotation\.id\} reloadKey=\{openQuotation\.changeNo\}/);
+    const page = readFileSync('src/components/internal/SalesQuotationsView.tsx', 'utf8');
+    assert.match(page, /onOpenInquiry=\{\(id, changeNo\) => setOpen\(\{ id, changeNo \}\)\}/);
+    assert.match(page, /<WhereNowBar inquiryId=\{open\.id\} reloadKey=\{open\.changeNo\}/);
     assert.match(page, /\[jwtToken, inquiryId, reloadKey\]/, 'the bar reloads after a change');
     const workspace = readFileSync('src/components/inquiry-quotation/InquiryQuotationWorkspace.tsx', 'utf8');
     assert.match(workspace, /onOpenInquiryRef\.current\?\.\(screen === 'detail' && openId \? openId : null, refreshKey\)/);

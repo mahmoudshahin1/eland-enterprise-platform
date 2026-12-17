@@ -443,3 +443,5 @@ src/components/quotation-flow/RecordWording.dom.test.tsx
 src/server/olderVersionReadOnly.db.test.ts
 src/components/quotation-flow/WorkflowViews.test.tsx
 src/components/quotation-flow/WorkflowButton.db.test.tsx
+src/server/hiddenPagesServerAccess.test.ts
+src/components/internal/SalesQuotations.dom.test.tsx

@@ -219,9 +219,9 @@ describe('Technical Office tab bar per account (items 19, 24)', () => {
     assert.deepEqual(tabLabels(html), ['My Work', 'Quotation box', 'VIP Custom Cables']);
   });
 
-  it('the administrator sees VIP Custom Cables where the Dispatch Queue was (item 20)', () => {
+  it('the administrator sees VIP assign where the Dispatch Queue was (item 20)', () => {
     const html = renderAs(accountFor('admin@energya.com', 'SYSTEM_ADMINISTRATOR'), '/internal/technical-office', <TechnicalOffice />);
-    assert.ok(tabLabels(html).includes('VIP Custom Cables'));
+    assert.ok(tabLabels(html).includes('VIP assign'));
     assert.doesNotMatch(html, /Dispatch Queue/);
   });
 

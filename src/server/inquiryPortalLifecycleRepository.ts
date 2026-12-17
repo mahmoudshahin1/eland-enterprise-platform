@@ -35,6 +35,8 @@ import { notifyWorkflowTransition } from './workflowNotificationService';
 import { shouldEmitSalesHandoff, withSalesHandoffMarker } from '../domain/salesHandoff';
 import { isQuotationIssued } from '../domain/v2QuotationService';
 import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from '../domain/salesWorkbench';
+import { CREATED_BY_USER_ID_KEY, SALES_OWNER_CHANGE_KEY } from '../domain/quotationSalesOwner';
+import { loadQuotationSalesOwners, type SalesOwnerFamilyRow } from './quotationSalesOwnerRepository';
 
 
 function requirePrisma() {
@@ -376,6 +378,9 @@ export async function copyInquiryAsNew(inquiryId: string, actor: RequestActor) {
     copiedFromInquiryId: current.id,
     copiedFromInquiryNumber: displayInquiryNumber(current),
     copiedFromVersion: current.versionNo || 1,
+    // Owner rules match the creator by id (item 0); a new record starts without the old one's Change owner.
+    [CREATED_BY_USER_ID_KEY]: actor.id ?? null,
+    [SALES_OWNER_CHANGE_KEY]: null,
   });
   const created = await prisma.$transaction(async (tx) => {
     const inquiryNumber = (await allocateNextNumberTx(tx, inquiryNumberSequenceFor(metadata), new Date())).value;
@@ -440,25 +445,19 @@ const NEW_VERSION_CONFLICT_MESSAGE =
   'Another version of this inquiry is still a draft. Only one draft can exist at a time: finish that draft first.';
 
 /**
- * The Sales owner of a quotation: the Sales user assigned to it, whoever sent a version to the Technical
- * Office, or the person who created the first version. Later versions' creators do not count, so copying
- * a version (a Sales manager may copy any) does not make someone the owner.
+ * Whether the actor is a Sales owner of the quotation (rules in src/domain/quotationSalesOwner.ts): the owner a
+ * Sales manager set with Change owner; else the Sales user assigned to it, a Sales representative who sent a
+ * version, or the Sales user who created the first version; else the Sales user who made the first staff version.
+ * Matched by user id; an older version without a stored creator id is matched by the creator's name.
  */
 export async function isQuotationSalesOwner(
   tx: Prisma.TransactionClient,
-  family: Array<{ id: string; versionNo: number | null; salesAssigneeUserId?: string | null; createdBy?: string | null }>,
+  family: SalesOwnerFamilyRow[],
   actor: RequestActor
 ): Promise<boolean> {
   if (!actor.id) return false;
-  if (family.some((row) => row.salesAssigneeUserId === actor.id)) return true;
-  const sent = await tx.quotationFlowEvent.count({
-    where: { inquiryId: { in: family.map((row) => row.id) }, action: 'send_to_technical_office', actorUserId: actor.id },
-  });
-  if (sent > 0) return true;
-  const first = family.reduce<(typeof family)[number] | null>((a, row) => (!a || (row.versionNo ?? 1) < (a.versionNo ?? 1) ? row : a), null);
-  // The stored creator is the creator's name, else email, else id (v2InquiryConfigurationRepository).
-  const names = [actor.name, actor.email, actor.id].filter((v): v is string => Boolean(v));
-  return Boolean(first?.createdBy && names.includes(first.createdBy));
+  const owners = await loadQuotationSalesOwners(tx, family);
+  return owners.ownerUserIds.includes(actor.id);
 }
 
 /**
@@ -569,6 +568,8 @@ export async function copyInquiryToNewVersion(
         previousCurrentInquiryId: current?.id ?? null,
         headerLocked: headerLocked || null,
         salesRequestCancelledByCustomer: null,
+        // Owner rules match the creator by id (item 0); the copied version's creator does not carry over.
+        [CREATED_BY_USER_ID_KEY]: actor.id ?? null,
         // The earlier version's path lock does not carry over; a lock for this version is written below.
         [FLOW_LOCK_META_KEY]: null,
       });

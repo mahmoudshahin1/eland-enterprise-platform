@@ -2,10 +2,32 @@ import { DomainError, issue } from '../platform/errors/domainError';
 import { assertCustomerBusinessScope } from './customerScope';
 import { hasPermission } from '../domain/rbacEngine';
 import { RequestActor } from './auth';
+import { isInternalTabAllowed, type InternalNavTab } from '../domain/internalNavPolicy';
 
 function denyIfMissingGranular(actor: RequestActor, allowed: Array<[string, string, string]>): boolean {
   if (!actor.permissionCodes || actor.permissionCodes.length === 0) return false;
   return !allowed.some(([m, r, a]) => hasPermission(actor, m, r, a));
+}
+
+/**
+ * The role menus (src/domain/internalNavPolicy.ts) decide which department pages a role works in; the server
+ * follows the same lists, so a page a menu hides is not served by its API either. The administrator and roles
+ * the policy does not list keep the permission-driven checks; customers are checked by their own rules.
+ */
+export function assertRoleWorksInTab(actor: RequestActor, tab: InternalNavTab, message: string): void {
+  if (actor.userType === 'customer') return;
+  const roles = [...(actor.roles || []), actor.role || ''].filter(Boolean);
+  if (!isInternalTabAllowed(tab, roles)) throw issue('UNAUTHORIZED', message);
+}
+
+/** Creating or changing inquiries and quotations is Sales work (Finance and the others only view them). */
+export function assertCanWriteCommercialRecords(actor: RequestActor): void {
+  assertRoleWorksInTab(actor, 'sales_quotations', 'Your role can view quotations but not create or change them.');
+}
+
+/** The audit trail page: administrator, auditor and the Costing team (the same list as its menu entry). */
+export function assertCanOpenAuditTrail(actor: RequestActor): void {
+  assertRoleWorksInTab(actor, 'audit_trail', 'Your role cannot view the audit trail.');
 }
 
 /** Legacy module flags: costing approvals require costingPricing, not Technical Office. */
@@ -561,6 +583,7 @@ export function assertCanMutateCommercialFulfillment(actor: RequestActor): void 
     throw issue('UNAUTHORIZED', 'Customer users cannot create or change sales orders, agreements, or releases.');
   }
   assertCanManageQuotations(actor);
+  assertCanWriteCommercialRecords(actor);
 }
 
 export function assertCanMutateV2Quotation(actor: RequestActor): void {
@@ -568,6 +591,7 @@ export function assertCanMutateV2Quotation(actor: RequestActor): void {
     throw issue('UNAUTHORIZED', 'Customer users cannot create, price, approve, issue, or revise quotations.');
   }
   assertCanManageQuotations(actor);
+  assertCanWriteCommercialRecords(actor);
 }
 
 export function assertCanManagePricingRules(actor: RequestActor): void {
@@ -651,6 +675,8 @@ export function assertCanViewCostingFormulas(actor: RequestActor): void {
   if (denyIfNotCostingTeam(actor)) {
     throw issue('UNAUTHORIZED', 'Costing configuration is restricted to the Costing Team, not Technical Office.');
   }
+  // Costing Configuration is the Costing team's page (and the administrator's): its menu entry and its APIs agree.
+  assertRoleWorksInTab(actor, 'costing_pricing', 'Costing configuration is restricted to the Costing Team.');
 }
 
 export function assertCanManageCostingFormulas(actor: RequestActor): void {

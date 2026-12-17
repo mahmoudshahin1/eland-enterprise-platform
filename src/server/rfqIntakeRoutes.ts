@@ -11,7 +11,7 @@
 import { Router } from 'express';
 import { DomainError, issue } from '../platform/errors/domainError';
 import { resolveRequestActor, type RequestActor } from './auth';
-import { assertCanManageInquiry } from './rbac';
+import { assertCanManageInquiry, assertCanWriteCommercialRecords } from './rbac';
 import { getPrisma } from './db';
 import { appendServerAudit } from './serverAudit';
 import { addInquiryLine } from './commercialRepository';
@@ -46,6 +46,8 @@ async function requireInternalSales(req: { headers: { authorization?: string } }
   if (!actor.id && !actor.email && !actor.name) throw issue('UNAUTHORIZED', 'Sign in is required.');
   if (actor.userType === 'customer') throw issue('UNAUTHORIZED', 'RFQ intake is for internal sales users.');
   assertCanManageInquiry(actor);
+  // RFQ intake creates inquiries: Sales work.
+  assertCanWriteCommercialRecords(actor);
   return actor;
 }
 

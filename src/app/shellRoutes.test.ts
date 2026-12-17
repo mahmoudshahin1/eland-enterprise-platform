@@ -248,9 +248,17 @@ describe('Application shell route map', () => {
     );
   });
 
-  it('allows internal users on V2 platform paths and blocks customers from the platform navigator', () => {
+  it('allows the administrator on V2 platform paths and blocks customers from the platform navigator', () => {
     const customer = user({ userType: 'customer' });
-    const internal = user({ userType: 'internal' });
+    const internal = user({ userType: 'internal', role: 'SYSTEM_ADMINISTRATOR', roles: ['SYSTEM_ADMINISTRATOR'] });
+    // Item 28: every other internal user, a role the menus do not know included, goes to their own home.
+    for (const other of [user({ userType: 'internal' }), user({ userType: 'internal', role: 'AUDITOR', roles: ['AUDITOR'] })]) {
+      assert.deepEqual(resolveShellNavigation({ isAuthenticated: true, user: other, pathname: '/v2' }), {
+        action: 'redirect',
+        to: postLoginPath(other),
+      });
+      assert.equal(postLoginPath(other).startsWith('/v2'), false);
+    }
     assert.equal(isV2AppPath('/v2'), true);
     assert.equal(isV2AppPath('/v2/security'), true);
     assert.equal(isV2AppPath('/v2/modules/customer/master/customers'), true);
@@ -304,7 +312,8 @@ describe('Application shell route map', () => {
 
   it('enforces P1.5-03 customer and internal product-shell isolation', () => {
     const customer = user({ userType: 'customer' });
-    const internal = user({ userType: 'internal' });
+    // The V2 shells are the administrator's (item 28).
+    const internal = user({ userType: 'internal', role: 'SYSTEM_ADMINISTRATOR', roles: ['SYSTEM_ADMINISTRATOR'] });
 
     assert.deepEqual(
       resolveShellNavigation({ isAuthenticated: true, user: customer, pathname: V2_CUSTOMER_HOME_PATH }),

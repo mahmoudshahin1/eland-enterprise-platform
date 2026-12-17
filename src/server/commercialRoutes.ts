@@ -17,6 +17,7 @@ import {
   assertCanManageQuotations,
   assertCanExportInquiry,
   assertCanUseDrumOptimization,
+  assertCanWriteCommercialRecords,
 } from './rbac';
 import {
   addInquiryLine,
@@ -81,11 +82,16 @@ import {
 } from './attachmentRepository';
 import { resolveLegacyInquiryParam } from './legacyInquiryNumber';
 
+/** Create and change requests (not reads) are Sales work: Finance and the others only view. */
+function isWriteMethod(method: string | undefined): boolean {
+  return Boolean(method) && method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
+}
+
 async function actorFromRequest(req: { headers: { authorization?: string } }) {
   return resolveRequestActor(req.headers.authorization);
 }
 
-async function requireInquiryAuth(req: { headers: { authorization?: string } }, res: { status: (n: number) => { json: (b: unknown) => unknown } }) {
+async function requireInquiryAuth(req: { headers: { authorization?: string }; method?: string }, res: { status: (n: number) => { json: (b: unknown) => unknown } }) {
   const actor = await actorFromRequest(req);
   if (!actor.id && !actor.email && !actor.name) {
     res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
@@ -93,6 +99,7 @@ async function requireInquiryAuth(req: { headers: { authorization?: string } }, 
   }
   try {
     assertCanManageInquiry(actor);
+    if (isWriteMethod(req.method)) assertCanWriteCommercialRecords(actor);
     assertCustomerBusinessScope(actor);
   } catch (err) {
     if (err instanceof DomainError) {
@@ -109,7 +116,7 @@ async function requireInquiryAuth(req: { headers: { authorization?: string } }, 
   return actor;
 }
 
-async function requireQuotationAuth(req: { headers: { authorization?: string } }, res: { status: (n: number) => { json: (b: unknown) => unknown } }) {
+async function requireQuotationAuth(req: { headers: { authorization?: string }; method?: string }, res: { status: (n: number) => { json: (b: unknown) => unknown } }) {
   const actor = await actorFromRequest(req);
   if (!actor.id && !actor.email && !actor.name) {
     res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
@@ -117,6 +124,7 @@ async function requireQuotationAuth(req: { headers: { authorization?: string } }
   }
   try {
     assertCanManageQuotations(actor);
+    if (isWriteMethod(req.method)) assertCanWriteCommercialRecords(actor);
     assertCustomerBusinessScope(actor);
   } catch (err) {
     if (err instanceof DomainError) {

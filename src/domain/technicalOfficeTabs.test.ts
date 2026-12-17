@@ -56,7 +56,7 @@ describe('Technical Office tabs', () => {
 
   it('the administrator keeps every working tab and opens on the Dashboard; Dispatch Queue is VIP Custom Cables (item 20)', () => {
     assert.deepEqual(ids(admin), ['dashboard', 'queue', 'overview', 'my-work', 'quotations', 'quotations-live']);
-    assert.equal(technicalOfficeTabs(admin).find((t) => t.id === 'queue')?.label, 'VIP Custom Cables');
+    assert.equal(technicalOfficeTabs(admin).find((t) => t.id === 'queue')?.label, 'VIP assign');
     assert.equal(technicalOfficeTabs(admin).some((t) => t.label === 'Dispatch Queue'), false);
     assert.equal(initialTechnicalOfficeTab('', admin), 'dashboard');
   });

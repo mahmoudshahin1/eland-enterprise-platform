@@ -3,6 +3,7 @@ import { isInternalTabAllowed, isV2PlatformAllowed, type InternalNavTab } from '
 import { isInternalNavItemHidden } from '../domain/technicalOfficeHiddenModules';
 import { flowActorRoles, type FlowActorRoles } from '../domain/quotationFlow';
 import { INTERNAL_NEW_INQUIRY_PATH, internalPathForTab, isInternalNewInquiryPath, normalizeAppPath } from './shellRoutes';
+import { salesViewSearch, salesWorkspaceRoute } from './salesWorkspaceRoute';
 
 /**
  * The internal sidebar menu (pure): which entries a user sees, where each goes and when it is active.
@@ -54,8 +55,8 @@ const ENTRIES: readonly MenuEntry[] = [
   { key: 'overview', tab: 'overview', label: 'Dashboard', group: 'Overview', icon: 'dashboard', allowed: () => true },
   { key: 'technical_office', tab: 'technical_office', label: 'Technical Office', group: 'Engineering', icon: 'technical_office', allowed: ({ has }) => has('technicalOffice') },
   // Sales: one list of quotations (with where each one is now), customer requests, and one New Quotation entry.
-  { key: 'quotations', tab: 'sales_quotations', path: `${SALES_QUOTATIONS}?tab=technical_path`, label: 'Quotations', group: 'Commercial', icon: 'quotations', allowed: ({ has }) => has('salesQuotations') },
-  { key: 'customer_requests', tab: 'sales_quotations', path: `${SALES_QUOTATIONS}?tab=requests`, label: 'Customer requests', group: 'Commercial', icon: 'customer_requests', allowed: ({ has }) => has('salesQuotations') },
+  { key: 'quotations', tab: 'sales_quotations', path: `${SALES_QUOTATIONS}${salesViewSearch('quotations')}`, label: 'Quotations', group: 'Commercial', icon: 'quotations', allowed: ({ has }) => has('salesQuotations') },
+  { key: 'customer_requests', tab: 'sales_quotations', path: `${SALES_QUOTATIONS}${salesViewSearch('requests')}`, label: 'Customer requests', group: 'Commercial', icon: 'customer_requests', allowed: ({ has }) => has('salesQuotations') },
   { key: 'new_inquiry', tab: 'sales_quotations', path: INTERNAL_NEW_INQUIRY_PATH, label: 'New Quotation', group: 'Commercial', icon: 'new_quotation', allowed: ({ has }) => has('salesQuotations') },
   { key: 'costing_pricing', tab: 'costing_pricing', label: 'Costing Configuration', group: 'Commercial', icon: 'costing', allowed: ({ has }) => has('costingPricing') },
   { key: 'crm', tab: 'crm', label: 'CRM', group: 'Commercial', icon: 'crm', allowed: ({ has }) => has('salesQuotations') },
@@ -108,7 +109,6 @@ export function internalMenuItems(roles: readonly string[], has: (key: keyof Mod
   return items;
 }
 
-const CUSTOMER_REQUEST_TABS = new Set(['requests', 'custom_cables']);
 
 /** True when the entry is the page now open (the Sales entries share one page and differ by ?tab=). */
 export function isInternalMenuItemActive(item: InternalMenuItem, pathname: string, search: string): boolean {
@@ -116,8 +116,8 @@ export function isInternalMenuItemActive(item: InternalMenuItem, pathname: strin
   if (item.key === 'new_inquiry') return isInternalNewInquiryPath(path);
   if (item.key === 'quotations' || item.key === 'customer_requests') {
     if (path !== SALES_QUOTATIONS) return false;
-    const tab = new URLSearchParams(search).get('tab');
-    const onRequests = !tab || CUSTOMER_REQUEST_TABS.has(tab);
+    // The same rule the page uses to pick its view, so old links highlight the entry they open.
+    const onRequests = salesWorkspaceRoute(search).view === 'requests';
     return item.key === 'customer_requests' ? onRequests : !onRequests;
   }
   const base = item.path.split('?')[0];

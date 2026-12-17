@@ -1,7 +1,7 @@
 import { CustomerPortalTab, InternalPortalTab, ModulePermissions, UserAccount } from '../types';
 import { UNIFIED_LOGIN_PATH, isLoginPath, platformModeForUser } from '../auth/loginRoutes';
 import { CUSTOMER_PORTAL_VISIBLE_TABS } from './customerPortalNav';
-import { isFocusedWorkspaceUser, isV2PlatformAllowed, roleHome } from '../domain/internalNavPolicy';
+import { isV2PlatformAllowed, roleHome } from '../domain/internalNavPolicy';
 
 export const CUSTOMER_HOME_PATH = '/customer';
 export const INTERNAL_HOME_PATH = '/internal';
@@ -401,9 +401,9 @@ export function resolveShellNavigation(args: {
   if (isCustomerAppPath(path)) {
     return { action: 'redirect', to: INTERNAL_HOME_PATH };
   }
-  // The V2 Platform is the administrator's (feedback item 28): a role-driven user goes to their own home.
+  // The V2 Platform is the administrator's (feedback item 28): every other internal user goes to their own home.
   const internalRoles = [...(args.user.roles || []), args.user.role || ''];
-  if (isV2AppPath(path) && isFocusedWorkspaceUser(internalRoles) && !isV2PlatformAllowed(internalRoles)) {
+  if (isV2AppPath(path) && !isV2PlatformAllowed(internalRoles)) {
     return { action: 'redirect', to: dest.path };
   }
   if (isV2CustomerProductPath(path)) {

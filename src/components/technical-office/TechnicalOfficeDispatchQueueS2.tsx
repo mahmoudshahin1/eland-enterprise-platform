@@ -127,7 +127,7 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
     <div className="space-y-4" data-testid="vip-custom-cables-queue">
       {/* Item 10.5: errors use the shared ErrorState and say what to do next. */}
       {(error || assignment.error) && (
-        <ErrorState title="VIP Custom Cables could not be loaded or updated" message={error || assignment.error || ''} next="Press Refresh to try again." />
+        <ErrorState title="VIP assign could not be loaded or updated" message={error || assignment.error || ''} next="Press Refresh to try again." />
       )}
       {(notice || assignment.notice) && <div className="border border-[#ccdcec] bg-[#f4f8fc] px-4 py-2.5 text-[13px] text-[#0050a2]">{notice || assignment.notice}</div>}
 

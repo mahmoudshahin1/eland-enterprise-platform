@@ -264,7 +264,8 @@ export const INITIAL_ROLES: Array<{
     name: 'Finance Manager',
     description: 'Finance and commercial view',
     userType: 'internal',
-    permissionFilter: (p) => ['FINANCE', 'COMMERCIAL', 'REPORT'].includes(p.module),
+    // Commercial records are read-only for Finance (view and export); Sales creates and changes them.
+    permissionFilter: (p) => ['FINANCE', 'REPORT'].includes(p.module) || (p.module === 'COMMERCIAL' && ['VIEW', 'EXPORT'].includes(p.action)),
   },
   {
     code: 'COSTING_USER',

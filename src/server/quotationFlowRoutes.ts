@@ -44,6 +44,7 @@ import { getTechnicalOfficeAssignSummary, listTechnicalOfficeAssignQueue } from 
 import { getTechnicalOfficeFollowUp } from './technicalOfficeFollowUpService';
 import { getTechnicalOfficeManagerInsights } from './technicalOfficeInsightsService';
 import { getSalesDashboard } from './salesDashboardService';
+import { changeQuotationSalesOwner } from './quotationSalesOwnerService';
 import { resolveLegacyInquiryParam } from './legacyInquiryNumber';
 
 export const quotationFlowRouter = Router();
@@ -130,6 +131,7 @@ quotationFlowRouter.get('/departments/:department/quotations', route((req, actor
 quotationFlowRouter.get('/quotations/:id', route((req, actor) => getQuotationFlow(req.params.id, actor)));
 quotationFlowRouter.post('/quotations/:id/actions', route((req, actor) => runQuotationFlowAction(req.params.id, req.body || {}, actor)));
 quotationFlowRouter.patch('/quotations/:id/routing', route((req, actor) => setQuotationRouting(req.params.id, req.body || {}, actor)));
+quotationFlowRouter.post('/quotations/:id/sales-owner', route((req, actor) => changeQuotationSalesOwner(req.params.id, req.body || {}, actor)));
 
 quotationFlowRouter.get('/quotations/:id/technical', route((req, actor) => getTechnicalOfficeQuotation(req.params.id, actor)));
 quotationFlowRouter.post('/quotations/:id/technical/lines', route((req, actor) => addTechnicalOfficeLine(req.params.id, req.body || {}, actor)));

@@ -72,7 +72,7 @@ describe('custom cable flow — wiring and safety (static)', () => {
     assert.match(read('src/components/internal/TechnicalOffice.tsx'), /<TechnicalOfficeDispatchQueueS2/);
     assert.match(read('src/components/internal/TechnicalOffice.tsx'), /<TechnicalOfficeMyWorkS6/);
     assert.match(read('src/components/internal/CostingHub.tsx'), /<CustomCableQueue stage="costing"/);
-    assert.match(read('src/components/internal/SalesQuotations.tsx'), /<CustomCableQueue stage="sales"/);
+    assert.match(read('src/components/internal/SalesCustomerRequestsView.tsx'), /<CustomCableQueue stage="sales"/);
     for (const file of [
       'src/components/customer/CustomerDashboard.tsx',
       'src/components/customer/CustomerInquiryList.tsx',

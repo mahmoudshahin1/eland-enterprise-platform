@@ -47,12 +47,11 @@ export function salesOrderPagePath(orderId: string): string {
 }
 
 /**
- * Item 14 (report): the four Sales tabs after the one path. Nothing is removed; this records which tabs
- * the path no longer needs, for the owner to decide.
+ * Items 14 and 29: what each part of the Sales page is for, after the page was folded into
+ * Quotations, Customer requests and one New Quotation button (the Dashboard is its own page).
  */
 export const SALES_TAB_ROLES = {
-  requests: 'The one place a sales user starts: open a request, approve, create the sales order.',
-  rfq_intake: 'Still needed: sales creates a new inquiry here (the Standard path).',
-  custom_cables: 'Removal candidate: ready custom cables are revised and issued from the request itself.',
-  quotations: 'Still needed for full inquiry editing, versions and documents; reached from the request menu.',
+  quotations: 'One list of the quotations with where each one is now; open one to edit it, its versions and documents.',
+  requests: 'Customer requests ready for Sales and custom cables back from Costing, in one view.',
+  new_quotation: 'The one New Quotation button: its own screen, where the customer is chosen from Customer Master.',
 } as const;

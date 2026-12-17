@@ -1,14 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const read = (file: string) => readFileSync(file, 'utf8');
 
 describe('internal navigation: the Cable Parameters page is retired', () => {
   it('has no sidebar entry, dashboard button or department link to the internal cable builder', () => {
+    assert.equal(existsSync('src/components/internal/DepartmentWorkspaces.tsx'), false, 'the old department page is gone');
     assert.doesNotMatch(read('src/app/internalNavMenu.ts'), /tab: 'cable_configurator'/);
     assert.doesNotMatch(read('src/components/internal/InternalDashboard.tsx'), /cable_configurator|Cable parameters/);
-    assert.doesNotMatch(read('src/components/internal/DepartmentWorkspaces.tsx'), /cable_configurator/);
   });
 
   it('old links to /internal/cable-parameters open the inquiries page instead of the builder', () => {
@@ -43,8 +43,8 @@ describe('internal navigation: New Quotation for Sales', () => {
 
   it('the new-inquiry path opens New Quotation (customer chosen from Customer Master) on the Sales page, which has a New Quotation header button', () => {
     const page = read('src/components/internal/SalesQuotations.tsx');
-    assert.match(page, /onNewInquiryPath \? 'rfq_intake'/);
+    assert.match(page, /if \(onNewQuotationPath\) \{\s*return \(\s*<RfqIntakeWorkspace/);
     assert.match(page, /data-testid="sales-new-inquiry"[^>]*>[\s\S]{0,120}New Quotation/);
-    assert.match(page, /onNewInquiry=\{openNewInquiry\}/);
+    assert.match(page, /const openNewQuotation = \(\) => navigate\(INTERNAL_NEW_INQUIRY_PATH\)/);
   });
 });

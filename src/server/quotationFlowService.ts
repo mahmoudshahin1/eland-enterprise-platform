@@ -12,7 +12,8 @@ import { Prisma, type QuotationMarketRegion, type QuotationPriority } from '@pri
 import { getPrisma } from './db';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import type { RequestActor } from './auth';
-import { isQuotationSalesOwner } from './inquiryPortalLifecycleRepository';
+import { loadQuotationSalesOwners } from './quotationSalesOwnerRepository';
+import { canChangeSalesOwner } from '../domain/quotationSalesOwner';
 import { flowVersionAccess } from './quotationFlowCopyAccess';
 import {
   ACTION_LABEL,
@@ -86,8 +87,8 @@ function visibleComment(roles: FlowActorRoles, action: string | null | undefined
 }
 
 /** Eland (VIP Fast Track) inquiries keep their own flow and never enter the Technical Office path. */
-const VIP_NOT_ON_PATH = 'This is a VIP Fast Track (Eland) inquiry. It keeps its own flow and does not go through the Technical Office path.';
-function isVipInquiry(version: { commercialMetadata: unknown }): boolean {
+export const VIP_NOT_ON_PATH = 'This is a VIP Fast Track (Eland) inquiry. It keeps its own flow and does not go through the Technical Office path.';
+export function isVipInquiry(version: { commercialMetadata: unknown }): boolean {
   return canCalculateInquiry(version);
 }
 
@@ -193,21 +194,26 @@ async function loadVersion(inquiryId: string) {
 
 type LoadedVersion = Awaited<ReturnType<typeof loadVersion>>;
 
-/**
- * Whether the actor is the quotation's Sales owner, for the send to the Technical Office (item 0): assigned to
- * it, sent any version of it, or created its first version (the same owner as for a new version). Asked only
- * of Sales users who are not administrators; undefined for everyone else (the rule does not apply to them).
- */
-async function salesOwnerForSend(version: LoadedVersion, who: { roles: FlowActorRoles }, actor: RequestActor): Promise<boolean | undefined> {
-  if (!who.roles.sales || who.roles.admin) return undefined;
+/** The quotation's Sales owners (rules in src/domain/quotationSalesOwner.ts), read over all its versions. */
+async function salesOwnersOf(version: Pick<LoadedVersion, 'id' | 'inquiryGroupKey' | 'inquiryNumber' | 'customerId'>) {
   const prisma = prismaOrThrow();
   const group = version.inquiryGroupKey || version.inquiryNumber;
   // Only this customer's rows: another customer's inquiry that shares an old key is not a version.
   const family = await prisma.commercialInquiry.findMany({
     where: { OR: [{ inquiryGroupKey: group, customerId: version.customerId }, { id: version.id }] },
-    select: { id: true, versionNo: true, salesAssigneeUserId: true, createdBy: true },
+    select: { id: true, versionNo: true, salesAssigneeUserId: true, createdBy: true, commercialMetadata: true },
   });
-  return isQuotationSalesOwner(prisma, family, actor);
+  return loadQuotationSalesOwners(prisma, family);
+}
+
+/**
+ * Whether the actor is the quotation's Sales owner, for the send to the Technical Office and the region and
+ * priority before it (item 0). Asked only of Sales users who are not administrators; undefined for everyone else
+ * (the rule does not apply to them).
+ */
+async function salesOwnerForSend(version: LoadedVersion, who: { id: string; roles: FlowActorRoles }): Promise<boolean | undefined> {
+  if (!who.roles.sales || who.roles.admin) return undefined;
+  return (await salesOwnersOf(version)).ownerUserIds.includes(who.id);
 }
 
 function stateOf(version: LoadedVersion): FlowState {
@@ -392,7 +398,7 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
       targetUserId,
       answer,
       previousEngineerId: action === 'send_to_technical_office' ? await previousEngineer(version) : null,
-      salesOwner: action === 'send_to_technical_office' ? await salesOwnerForSend(version, who, actor) : undefined,
+      salesOwner: action === 'send_to_technical_office' ? await salesOwnerForSend(version, who) : undefined,
     });
   } catch (err) {
     if (err instanceof FlowRuleError) throw new QuotationFlowError(err.message, err.code);
@@ -596,7 +602,10 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
   const access = await flowVersionAccess(version, versions, actor, { onPath });
   const canAct = version.isCurrent && onPath && canJoinPath(version) && version.status !== 'CANCELLED' && version.status !== 'CLOSED';
   // The Send button shows only to the quotation's Sales owner (item 0); the owner is asked only while it is with Sales.
-  const salesOwner = canAct && state.stage === 'SALES' ? await salesOwnerForSend(version, who, actor) : undefined;
+  const salesOwner = canAct && state.stage === 'SALES' ? await salesOwnerForSend(version, who) : undefined;
+  // Shown on the Sales quotation page; a Sales manager changes it (item 0).
+  const owners = onPath && (who.roles.sales || who.roles.admin) ? await salesOwnersOf(version) : null;
+  const ownerNames = owners?.primaryOwnerUserId ? await userNames([owners.primaryOwnerUserId]) : new Map<string, string>();
   const actions = canAct ? availableFlowActions(state, who.id, who.roles, { salesOwner }) : [];
   const sendBlockedReason =
     canAct && state.stage === 'SALES' && ['NOT_SENT', 'RETURNED_TO_SALES'].includes(state.toStatus)
@@ -626,6 +635,12 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
     holderUserId: state.holderUserId,
     holderName: state.holderUserId ? names.get(state.holderUserId) ?? null : null,
     salesUserName: version.quotationFlow?.salesUserId ? names.get(version.quotationFlow.salesUserId) ?? null : null,
+    /** The quotation's Sales owner (who sends it to the Technical Office), for Sales screens; null when nobody owns it. */
+    salesOwner: owners?.primaryOwnerUserId
+      ? { userId: owners.primaryOwnerUserId, name: ownerNames.get(owners.primaryOwnerUserId) ?? null, changedByManager: owners.source === 'CHANGED' }
+      : null,
+    /** A Sales manager (or administrator) may change the owner of this quotation. */
+    canChangeSalesOwner: onPath && canChangeSalesOwner(actor) && version.status !== 'CANCELLED' && version.status !== 'CLOSED',
     lastComment: visibleComment(who.roles, version.quotationFlow?.lastAction, version.quotationFlow?.lastComment),
     stageEnteredAt: version.quotationFlow?.stageEnteredAt ?? null,
     sentToTechnicalOfficeAt: version.quotationFlow?.sentToTechnicalOfficeAt ?? null,
@@ -682,6 +697,9 @@ export async function setQuotationRouting(inquiryId: string, input: { marketRegi
   if (!who.roles.sales) throw new QuotationFlowError('Only Sales sets the region and the priority.', 'FORBIDDEN');
   const version = await loadVersion(inquiryId);
   if (isVipInquiry(version)) throw new QuotationFlowError(VIP_NOT_ON_PATH, 'INVALID_STATE');
+  // The region and the priority are part of the send, so they follow the same owner rule (item 0).
+  const refused = sendToTechnicalOfficeRefusedReason(who.roles, await salesOwnerForSend(version, who));
+  if (refused) throw new QuotationFlowError(refused, 'FORBIDDEN');
   const state = stateOf(version);
   if (!version.isCurrent || state.stage !== 'SALES' || (version.quotationFlow?.sentToTechnicalOfficeAt && state.toStatus !== 'NOT_SENT')) {
     throw new QuotationFlowError('The region and the priority can change only before the version is sent. Copy it to a new version to change them.', 'INVALID_STATE');

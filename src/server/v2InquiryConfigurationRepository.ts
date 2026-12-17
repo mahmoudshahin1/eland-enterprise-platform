@@ -1,4 +1,5 @@
 import { InquiryStatus, Prisma } from '@prisma/client';
+import { CREATED_BY_USER_ID_KEY } from '../domain/quotationSalesOwner';
 import { getPrisma } from './db';
 import { isDemoFallbackAllowed } from './demoMode';
 import { RequestActor } from './auth';
@@ -11,7 +12,7 @@ import {
   lookupCustomerMasterId,
   resolveCustomerScope,
 } from './customerScope';
-import { assertCanAccessInquiryOwnership, assertCanManageInquiry } from './rbac';
+import { assertCanAccessInquiryOwnership, assertCanManageInquiry, assertCanWriteCommercialRecords } from './rbac';
 import { assertStandardSubmitAllowed } from '../domain/inquiryProcessCommands';
 import { startStandardInquiryWorkflow } from './workflowRuntimeRepository';
 import {
@@ -404,6 +405,7 @@ export async function loadV2InquiryScoped(id: string, actor: RequestActor) {
 
 export async function createV2Inquiry(input: CreateV2InquiryInput, actor: RequestActor) {
   assertCanManageInquiry(actor);
+  assertCanWriteCommercialRecords(actor);
   const prisma = requirePrisma();
   const { customerId, customerMasterId, customerName } = await resolveV2Customer(actor);
   // Item 15: the same rule as every other create — sales-created runs the Standard path.
@@ -419,6 +421,8 @@ export async function createV2Inquiry(input: CreateV2InquiryInput, actor: Reques
 
   let inquiryNumber = '';
   const commercialMetadata = applyInquiryProcessToMetadata(baseMetadata, resolvedProcess);
+  // Owner rules match the creator by id (item 0).
+  commercialMetadata[CREATED_BY_USER_ID_KEY] = actor.id ?? null;
   const inquiry = await prisma.$transaction(async (tx) => {
     // Item 6: a Sales quotation is numbered QUO…, a customer's inquiry INQ….
     inquiryNumber = (await allocateNextNumberTx(tx, inquiryNumberSequenceFor(commercialMetadata), new Date())).value;

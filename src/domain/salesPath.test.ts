@@ -54,11 +54,15 @@ describe('item 14: one sales path from the arriving quotation to the sales order
     assert.match(hook, /const flow = useSalesOrderCreate\(/, 'the inquiry page uses the same flow');
   });
 
-  it('a Sales Requests row opens in place and no Sales tab was removed', () => {
+  it('a Sales Requests row opens in place, and the Sales page keeps Quotations, Customer requests and New Quotation', () => {
     const wb = readFileSync('src/components/sales/SalesWorkbench.tsx', 'utf8');
     assert.match(wb, /shouldOpenOnRowClick\(event\)\) setDrawerId\(r\.id\)/);
     const page = readFileSync('src/components/internal/SalesQuotations.tsx', 'utf8');
-    for (const tab of ['requests', 'rfq_intake', 'custom_cables', 'quotations']) assert.match(page, new RegExp(`'${tab}'`));
-    assert.deepEqual(Object.keys(SALES_TAB_ROLES), ['requests', 'rfq_intake', 'custom_cables', 'quotations']);
+    for (const view of ['quotations', 'requests']) assert.match(page, new RegExp(`selectView\\('${view}'\\)`));
+    assert.match(page, /data-testid="sales-new-inquiry"/);
+    const requests = readFileSync('src/components/internal/SalesCustomerRequestsView.tsx', 'utf8');
+    assert.match(requests, /<SalesWorkbench/);
+    assert.match(requests, /<CustomCableQueue stage="sales"/);
+    assert.deepEqual(Object.keys(SALES_TAB_ROLES), ['quotations', 'requests', 'new_quotation']);
   });
 });

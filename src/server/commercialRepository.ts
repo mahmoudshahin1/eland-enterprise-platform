@@ -5,6 +5,7 @@ import { getPrisma } from './db';
 import { isDemoFallbackAllowed } from './demoMode';
 import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
 import { inquiryNumberSequenceFor } from '../domain/salesQuotationNumber';
+import { CREATED_BY_USER_ID_KEY } from '../domain/quotationSalesOwner';
 import { legacyNumberWhere } from './legacyInquiryNumber';
 import { appendAudit } from '../platform/audit/auditLogService';
 import { evaluatePersistedCable, listDrums } from './masterDataRepository';
@@ -275,6 +276,8 @@ export async function createInquiry(
   let groupKey = input.customerReference || inquiryNumber;
 
   const commercialMetadata = applyInquiryProcessToMetadata(baseMetadata, resolvedProcess);
+  // Owner rules match the creator by id (item 0).
+  commercialMetadata[CREATED_BY_USER_ID_KEY] = actor.id ?? null;
   if (actor.userType !== 'customer' && input.customerMasterId) {
     commercialMetadata.originChannel = 'SALES_RFQ';
     commercialMetadata.createdOnBehalfBy = actor.name || actor.email || actor.id || 'user';

@@ -216,6 +216,10 @@ export interface QuotationFlowDetail {
   holderUserId: string | null;
   holderName: string | null;
   salesUserName: string | null;
+  /** The quotation's Sales owner (who sends it to the Technical Office); null when nobody owns it. */
+  salesOwner?: { userId: string; name: string | null; changedByManager: boolean } | null;
+  /** The signed-in Sales manager may change the owner. */
+  canChangeSalesOwner?: boolean;
   lastComment: string | null;
   stageEnteredAt: string | null;
   counters: FlowCounters;
@@ -580,6 +584,9 @@ export const quotationFlowApi = {
   runAction: (token: string, inquiryId: string, input: FlowActionInput) => httpClient.post<unknown>(`${BASE}/quotations/${id(inquiryId)}/actions`, input, { token }),
   setRouting: (token: string, inquiryId: string, input: { marketRegion?: MarketRegion; priority?: QuotationPriority }) =>
     httpClient.patch<unknown>(`${BASE}/quotations/${id(inquiryId)}/routing`, input, { token }),
+  /** Sales manager: name the active Sales user who owns the quotation from now on (item 0). */
+  changeSalesOwner: (token: string, inquiryId: string, userId: string) =>
+    httpClient.post<QuotationFlowDetail>(`${BASE}/quotations/${id(inquiryId)}/sales-owner`, { userId }, { token }),
 
   technical: (token: string, inquiryId: string) => httpClient.get<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical`, { token }),
   addLine: (token: string, inquiryId: string, input: { materialNumber: string; requestedLengthMeters?: number }) =>

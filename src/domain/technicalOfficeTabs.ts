@@ -73,7 +73,7 @@ export function technicalOfficeTabs(v: TechnicalOfficeViewer): TechnicalOfficeTa
   return [
     ...(!v.engineerOnly ? [{ id: 'dashboard' as const, label: 'Dashboard' }] : []),
     // The office's VIP custom cable requests with assign (item 20: formerly the Dispatch Queue).
-    ...(!v.engineerOnly ? [{ id: 'queue' as const, label: 'VIP Custom Cables' }] : []),
+    ...(!v.engineerOnly ? [{ id: 'queue' as const, label: 'VIP assign' }] : []),
     ...(v.canSeeManagerView ? [{ id: 'overview' as const, label: 'Manager View' }] : []),
     { id: 'my-work', label: 'My Work' },
     ...(v.canSeeQuotationBox ? [{ id: 'quotations' as const, label: v.canSeeLiveDashboard ? 'Assign' : 'Quotation box' }] : []),
