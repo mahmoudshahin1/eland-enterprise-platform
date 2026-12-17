@@ -56,6 +56,8 @@ export async function applyCostSheetEngine(
     inquiryId?: string;
     inquiryLineId?: string;
     drumPlanId?: string | null;
+    /** The drum rows of a drum plan not yet in the database (Costing done); used instead of reading drumPlanId. */
+    drumPlanRows?: Array<{ drumCode: string; numberOfDrums: number; cuttingLengthM: number }>;
     csPin: CostingContainerStudyPinSuccess | null;
     inquiryMetalPricing: InquiryMetalPricing;
     fxContext: FxConversionContext;
@@ -75,6 +77,7 @@ export async function applyCostSheetEngine(
         inquiryId: args.inquiryId,
         inquiryLineId: args.inquiryLineId,
         drumPlanId: args.drumPlanId,
+        drumPlanRows: args.drumPlanRows,
         csPin: args.csPin,
         inquiryMetalPricing: args.inquiryMetalPricing,
         fxContext: args.fxContext,

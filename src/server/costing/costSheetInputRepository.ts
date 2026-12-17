@@ -36,6 +36,8 @@ export interface CostSheetLoadArgs {
   inquiryId?: string;
   inquiryLineId?: string;
   drumPlanId?: string | null;
+  /** The drum rows of a drum plan not yet in the database (Costing done); used instead of reading drumPlanId. */
+  drumPlanRows?: Array<{ drumCode: string; numberOfDrums: number; cuttingLengthM: number }>;
   csPin: CostingContainerStudyPinSuccess | null;
   inquiryMetalPricing: InquiryMetalPricing;
   fxContext: FxConversionContext;
@@ -207,6 +209,7 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
   const weight = Number(cable?.weight);
   const drumPlan = await loadDrumPlan({
     drumPlanId: args.drumPlanId,
+    rows: args.drumPlanRows,
     orderMeters,
     cable: { diameterMm: diameter > 0 ? diameter : null, weightKgKm: weight > 0 ? weight : null },
     preferredDrumCode: line?.drumType || (typeof meta.drumType === 'string' ? meta.drumType : null),

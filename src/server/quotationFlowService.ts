@@ -56,7 +56,15 @@ import { SALES_PRICED_DONE_STATUSES, parseSalesWhereNow, type SalesWhereNow } fr
 import { NEAR_LIMIT_WORKING_DAYS, isNearTechnicalOfficeLimit } from '../domain/technicalOfficeAssign';
 import { costingDoneRefusalMessage } from '../domain/costingDonePlan';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
-import { CostingDoneChangedError, auditCostingDone, prepareCostingDone, writeCostingDone, type PreparedCostingDone } from './quotationFlowCostingDone';
+import {
+  CostingDoneChangedError,
+  auditCostingDone,
+  costingDoneMetadataPatch,
+  prepareCostingDone,
+  writeCostingDone,
+  type PreparedCostingDone,
+  type SavedCostingDone,
+} from './quotationFlowCostingDone';
 
 type Code = 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT' | 'INVALID_STATE' | 'VALIDATION_FAILED' | 'REASON_REQUIRED' | 'ASSIGNEE_REQUIRED' | 'UNAUTHORIZED' | 'DB_UNAVAILABLE';
 
@@ -498,9 +506,11 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     }
   }
 
-  // Costing done builds the V2 cutting and drum plans of every cable from the Technical Office's Cutting & Drums.
-  // Everything is checked first; a cable that cannot be costed refuses the step and nothing is written.
+  // Costing done builds the V2 cutting and drum plans of every cable from the Technical Office's Cutting & Drums,
+  // and costs each cable on them (LOCKED V2 costing calculation). Everything is checked and computed first; a cable
+  // that cannot be costed refuses the step and nothing is written.
   let costingDone: PreparedCostingDone | null = null;
+  let costingDoneSaved: SavedCostingDone = new Map();
   // Only a V2 configuration quotation is priced from V2 plans; a Version A quotation keeps its own contract.
   if (action === 'costing_complete' && isV2InquiryMetadata(version.commercialMetadata)) {
     const outcome = await prepareCostingDone({ id: version.id, inquiryNumber: version.inquiryNumber }, actor);
@@ -574,8 +584,8 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
         'CONFLICT'
       );
     }
-    // Under the lock, after the step is won: the plans are written in the same transaction as the step.
-    if (costingDone) await writeCostingDone(tx, costingDone, actor);
+    // Under the lock, after the step is won: the plans and costings are written in the same transaction as the step.
+    if (costingDone) costingDoneSaved = await writeCostingDone(tx, costingDone, actor);
     await tx.quotationFlowEvent.create({
       data: {
         flowId,
@@ -599,6 +609,7 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     // another screen saved since this step started is lost.
     const fresh = await tx.commercialInquiry.findUnique({ where: { id: version.id }, select: { commercialMetadata: true } });
     const metadata = metadataRecord(fresh?.commercialMetadata);
+    if (costingDone) Object.assign(metadata, costingDoneMetadataPatch(costingDone, metadata));
     metadata[FLOW_LOCK_META_KEY] = lockMetaFor(version.id, next, sentOnce);
     await tx.commercialInquiry.update({
       where: { id: version.id },
@@ -617,7 +628,7 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     throw err;
   });
 
-  if (costingDone) await auditCostingDone(costingDone, actor);
+  if (costingDone) await auditCostingDone(costingDone, costingDoneSaved, actor);
 
   // The release notice says how many drums and containers the Technical Office handed over.
   // A failure to count never stops the release, which is already saved.

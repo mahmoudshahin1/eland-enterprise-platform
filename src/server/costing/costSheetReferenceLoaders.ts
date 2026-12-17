@@ -77,6 +77,8 @@ export interface LoadedDrumPlan {
 
 export async function loadDrumPlan(args: {
   drumPlanId?: string | null;
+  /** The plan's drum rows when the plan is not in the database yet; read instead of drumPlanId. */
+  rows?: Array<{ drumCode: string; numberOfDrums: number; cuttingLengthM: number }>;
   orderMeters: number;
   cable: { diameterMm: number | null; weightKgKm: number | null };
   preferredDrumCode?: string | null;
@@ -90,8 +92,10 @@ export async function loadDrumPlan(args: {
     return d?.unitPrice != null ? { price: Number(d.unitPrice), currency: d.priceCurrency || undefined } : null;
   };
 
-  if (args.drumPlanId) {
-    const lines = await prisma.v2DrumPlanLine.findMany({ where: { drumPlanId: args.drumPlanId }, orderBy: { lineNo: 'asc' } });
+  if (args.rows?.length || args.drumPlanId) {
+    const lines: Array<{ drumCode: string; numberOfDrums: number; cuttingLengthM: unknown }> = args.rows?.length
+      ? args.rows
+      : await prisma.v2DrumPlanLine.findMany({ where: { drumPlanId: args.drumPlanId! }, orderBy: { lineNo: 'asc' } });
     if (lines.length > 0) {
       const unpriced = new Set<string>();
       const rows = lines.map((l): CostSheetDrumRow => {

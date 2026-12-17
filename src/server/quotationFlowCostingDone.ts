@@ -3,8 +3,9 @@
  *
  * The Technical Office engineer saved each cable's Cutting & Drums (the line's drum schedule) and its tolerance;
  * Sales then needs the V2 records the offer gates read: a cutting-length plan and a CONFIRMED drum plan on every
- * line. Costing done builds them from the engineer's data, with the same validation the V2 cutting and drum
- * screens use, so Sales can Price, Approve and Issue.
+ * line, and a LOCKED V2 costing calculation with a material cost. Costing done builds the plans from the
+ * engineer's data, with the same validation the V2 cutting and drum screens use, and costs each line with the V2
+ * costing engine on those plans, so Sales can Price, Approve and Issue.
  *
  * Two phases, so nothing is half-written:
  *  - prepareCostingDone reads and validates everything outside the transaction and returns either every line
@@ -42,6 +43,15 @@ import type { AuthoritativeDrumPlan } from '../domain/drumOptimizationService';
 import { effectiveLineTolerance, technicalLineEngineering } from '../domain/technicalOfficeLine';
 import { isQuotableCableApproval, lineNewCablePending } from '../domain/cableLibrary/lineNewCable';
 import { isLineAwaitingTechnicalOffice } from '../domain/customCableWorkflow';
+import { metalHeaderPatchFromPublished } from '../domain/cableMetalPriceResolution';
+import { buildV2CostingRequestFromHandoff, buildV2LineageStamp, V2_COSTING_WORKFLOW_CHANNEL } from '../domain/v2CostingRequestService';
+import { inquiryMetalPriceSnapshotInputs } from './marketMetalPriceDefaultRepository';
+import {
+  auditInquiryLineCosting,
+  computeInquiryLineCosting,
+  persistInquiryLineCostingTx,
+  type ComputedInquiryLineCosting,
+} from './costingOrchestrationService';
 import {
   cuttingToleranceOf,
   groupDrumRowsByCuttingLength,
@@ -134,12 +144,18 @@ export interface PreparedCostingDoneLine {
   /** The CONFIRMED drum plan handoff the write produces (what V2 costing reads). */
   handoff: DrumPlanHandoffDto;
   fingerprint: LineFingerprint;
+  /** The V2 costing of the line on these plans, computed and not yet saved. */
+  costing: ComputedInquiryLineCosting | null;
 }
+
+type MetalInputs = NonNullable<Awaited<ReturnType<typeof inquiryMetalPriceSnapshotInputs>>>;
 
 export interface PreparedCostingDone {
   inquiryId: string;
   inquiryNumber: string;
   lines: PreparedCostingDoneLine[];
+  /** Published metal rates the costing used where the quotation header had none (saved with the step). */
+  metal: { quotes: MetalInputs['quotes']; required: MetalInputs['required']; patch: Record<string, unknown> } | null;
 }
 
 function prismaOrThrow() {
@@ -591,8 +607,65 @@ async function prepareLine(
       drumPlan,
       handoff,
       fingerprint: await lineFingerprint(prisma, line),
+      costing: null,
     },
   };
+}
+
+const METAL_KEY = /^(copper|aluminium|metal)/i;
+const metalFields = (meta: Record<string, unknown>) =>
+  JSON.stringify(Object.keys(meta).filter((k) => METAL_KEY.test(k)).sort().map((k) => [k, meta[k]]));
+
+/**
+ * Costs one prepared line with the V2 costing engine, on the drum plan about to be written. Returns why it cannot
+ * be costed, or null once line.costing holds the costing to save. A cost is never made up: a line the engine does
+ * not price completely, or prices at zero, is refused.
+ */
+async function costPreparedLine(
+  inquiry: { id: string; currency: string | null; inquiryDate: Date | null; incoterms: string | null; commercialMetadata: unknown },
+  line: PreparedCostingDoneLine,
+  inquiryMetadata: Record<string, unknown>,
+  actor: RequestActor
+): Promise<string | null> {
+  const request = buildV2CostingRequestFromHandoff(
+    line.handoff,
+    {
+      currency: inquiry.currency,
+      inquiryDate: inquiry.inquiryDate,
+      incoterms: inquiry.incoterms,
+      commercialMetadata: inquiry.commercialMetadata as Record<string, unknown> | null,
+    },
+    line.requestedQuantity,
+    { previewOnly: false, inquiryLineId: line.lineId }
+  );
+  if ('error' in request) return `costing cannot start: ${request.error}`;
+  const outcome = await computeInquiryLineCosting(
+    request,
+    actor,
+    { persist: true, inquiryId: inquiry.id, inquiryLineId: line.lineId, v2Lineage: buildV2LineageStamp(line.handoff) },
+    {
+      inquiryMetadata,
+      drumPlanRows: line.handoff.lines.map((l) => ({ drumCode: l.drumCode, numberOfDrums: l.numberOfDrums, cuttingLengthM: l.cuttingLengthM })),
+    }
+  );
+  if (outcome.kind !== 'ready') {
+    const reasons = outcome.result.blockingReasons.filter(Boolean);
+    return `costing is not ready: ${reasons.length ? reasons.join('; ') : outcome.result.errorCode || 'the costing engine did not price this cable'}`;
+  }
+  const { computed } = outcome;
+  // The cost sheet costs a raw material without an approved price at 0 and only warns; Costing done does not
+  // lock a cost built on a missing price.
+  const unpriced = [
+    ...(computed.preview.unpricedMaterials ?? []).map((u) => u.rawMaterialCode),
+    ...(computed.preview.costSheet?.input?.materials ?? []).filter((m) => !m.metal && !(Number(m.price) > 0)).map((m) => m.code),
+  ];
+  if (unpriced.length > 0 || computed.preview.partial) {
+    const codes = Array.from(new Set(unpriced)).join(', ');
+    return `no approved raw material price for ${codes || 'some raw materials of the BOM'}`;
+  }
+  if (!(computed.materialCost > 0)) return 'the costing engine gave a material cost of 0';
+  line.costing = computed;
+  return null;
 }
 
 /**
@@ -613,7 +686,42 @@ export async function prepareCostingDone(
     else prepared.push(outcome.prepared);
   }
   if (refusals.length > 0) return { refusals };
-  return { prepared: { inquiryId: version.id, inquiryNumber: version.inquiryNumber, lines: prepared } };
+
+  // The V2 costing of every line, on the plans above. Missing published metal rates are filled as the V2 costing
+  // always does, but saved with the step instead of before it.
+  const inquiry = await prisma.commercialInquiry.findUniqueOrThrow({
+    where: { id: version.id },
+    select: { id: true, currency: true, inquiryDate: true, incoterms: true, commercialMetadata: true },
+  });
+  const metalInputs = await inquiryMetalPriceSnapshotInputs(version.id);
+  const metalPatch = metalInputs ? metalHeaderPatchFromPublished(metalInputs.meta, metalInputs.quotes, metalInputs.required) : {};
+  const inquiryMetadata = { ...(metalInputs?.meta ?? {}), ...metalPatch };
+  for (const line of prepared) {
+    const reason = await costPreparedLine(inquiry, line, inquiryMetadata, actor);
+    if (reason) refusals.push({ lineNumber: line.lineNumber, reason });
+  }
+  if (refusals.length > 0) return { refusals };
+  return {
+    prepared: {
+      inquiryId: version.id,
+      inquiryNumber: version.inquiryNumber,
+      lines: prepared,
+      metal: metalInputs ? { quotes: metalInputs.quotes, required: metalInputs.required, patch: metalPatch } : null,
+    },
+  };
+}
+
+/**
+ * The published metal rates to save on the quotation header with the step, from the header as it is now (read
+ * under the lock). The costing used the header as it was read before; if its metal rates changed since, the step
+ * is a conflict rather than a costing on rates that are no longer the header's.
+ */
+export function costingDoneMetadataPatch(prepared: PreparedCostingDone, freshMetadata: Record<string, unknown>): Record<string, unknown> {
+  if (!prepared.metal) return {};
+  const patch = metalHeaderPatchFromPublished(freshMetadata, prepared.metal.quotes, prepared.metal.required);
+  const used = prepared.lines.find((l) => l.costing)?.costing?.request.commercialMetadata as Record<string, unknown> | undefined;
+  if (used && metalFields({ ...freshMetadata, ...patch }) !== metalFields(used)) throw new CostingDoneChangedError();
+  return patch;
 }
 
 /** The cables changed between the check and the write: the caller turns this into a 409. */
@@ -624,7 +732,10 @@ export class CostingDoneChangedError extends Error {
 }
 
 /** Writes the prepared rows. Runs inside the Costing done transaction, after the quotation row lock. */
-export async function writeCostingDone(tx: Tx, prepared: PreparedCostingDone, actor: RequestActor): Promise<void> {
+export type SavedCostingDone = Map<string, Awaited<ReturnType<typeof persistInquiryLineCostingTx>>>;
+
+export async function writeCostingDone(tx: Tx, prepared: PreparedCostingDone, actor: RequestActor): Promise<SavedCostingDone> {
+  const saved: SavedCostingDone = new Map();
   const lines = await loadCostingLines(tx, prepared.inquiryId);
   if (lines.length !== prepared.lines.length) throw new CostingDoneChangedError();
   for (const plan of prepared.lines) {
@@ -749,12 +860,39 @@ export async function writeCostingDone(tx: Tx, prepared: PreparedCostingDone, ac
         v2CurrentDrumPlanId: plan.drumPlan.id,
       },
     });
+    // The LOCKED V2 costing calculation on these plans; the line's earlier runs stop being current.
+    if (plan.costing) saved.set(plan.lineId, await persistInquiryLineCostingTx(tx, plan.costing, actor));
   }
+  return saved;
 }
 
 /** The audit trail of what Costing done wrote (after the commit; an audit failure never undoes it). */
-export async function auditCostingDone(prepared: PreparedCostingDone, actor: RequestActor): Promise<void> {
+export async function auditCostingDone(prepared: PreparedCostingDone, saved: SavedCostingDone, actor: RequestActor): Promise<void> {
   for (const plan of prepared.lines) {
+    const created = saved.get(plan.lineId);
+    if (plan.costing && created) {
+      await auditInquiryLineCosting(plan.costing, created, actor);
+      await appendServerAudit({
+        actorId: actor.id,
+        actorName: actor.name || actor.email,
+        entity: 'V2CostingRun',
+        entityId: created.calculation.calculationNumber,
+        action: 'CALCULATE',
+        newValue: {
+          inquiryNumber: prepared.inquiryNumber,
+          inquiryLineId: plan.lineId,
+          materialCost: plan.costing.materialCost,
+          lineTotal: plan.costing.lineTotalFinal,
+          currency: plan.costing.request.currency,
+          drumPlanId: plan.drumPlan.id,
+          configurationSnapshotId: plan.snapshot.id,
+          costingRunId: created.run.id,
+          workflowChannel: V2_COSTING_WORKFLOW_CHANNEL,
+          source: 'COSTING_DONE',
+        },
+        message: `Costing done costed line ${plan.lineNumber} of ${prepared.inquiryNumber}`,
+      });
+    }
     await appendServerAudit({
       actorId: actor.id,
       actorName: actor.name || actor.email,

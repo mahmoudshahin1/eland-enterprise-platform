@@ -16,6 +16,7 @@ import { updateInquiryLine } from '../commercialRepository';
 import { addTechnicalOfficeLine, deleteTechnicalOfficeLine } from '../quotationFlowTechnicalRepository';
 import { copyInquiryAsNew } from '../inquiryPortalLifecycleRepository';
 import { persistV2ConfigurationSnapshot } from '../v2InquiryConfigurationRepository';
+import { deleteTestInquiries, ensureCostingReferenceData, removeCostingReferenceData } from '../costingDoneTestFixture';
 
 dotenv.config();
 const hasDb = Boolean(process.env.DATABASE_URL);
@@ -33,6 +34,7 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
   let customerId = '';
   let otherCustomerId = '';
   let seq = 0;
+  let costingRef: Awaited<ReturnType<typeof ensureCostingReferenceData>> | null = null;
 
   async function person(key: string, role: string): Promise<RequestActor> {
     const prisma = getPrisma()!;
@@ -140,6 +142,7 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
     await prisma.drumMaster.create({
       data: { drumCode: drum, drumType: 'Wooden', flange: 1800, barrel: 1000, innerWidth: 1100, outerWidth: 1280, capacity: 4000, maxWeight: 6000, clearanceMm: 50, capacityUom: 'M', status: 'ACTIVE', sourceBatch: stamp },
     });
+    costingRef = await ensureCostingReferenceData(stamp);
   });
 
   after(async () => {
@@ -149,14 +152,17 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
     const inquiries = await prisma.commercialInquiry.findMany({ where: { inquiryNumber: { startsWith: `INQ-${stamp}` } }, select: { id: true } });
     await prisma.commercialQuotation.deleteMany({ where: { inquiryId: { in: inquiries.map((i) => i.id) } } }).catch(() => undefined);
     await prisma.auditEvent.deleteMany({ where: { entityId: { in: [...numbers, ...inquiries.map((i) => i.id)] } } }).catch(() => undefined);
-    await prisma.commercialInquiry.deleteMany({ where: { id: { in: inquiries.map((i) => i.id) } } });
+    await deleteTestInquiries(`INQ-${stamp}`);
     await prisma.cableBomLine.deleteMany({ where: { cableMaterialNumber: { in: numbers } } });
     await prisma.cableEngineeringMapping.deleteMany({ where: { materialNumber: { in: numbers } } });
+    const runs = await prisma.costingRun.findMany({ where: { materialNumber: { in: numbers } }, select: { id: true } });
+    await prisma.costingLine.deleteMany({ where: { costingRunId: { in: runs.map((r) => r.id) } } }).catch(() => undefined);
+    await prisma.costingRun.deleteMany({ where: { materialNumber: { in: numbers } } });
     await prisma.cableMaster.deleteMany({ where: { materialNumber: { in: numbers } } });
-    await prisma.costingRun.deleteMany({ where: { materialNumber: { in: numbers } } }).catch(() => undefined);
     await prisma.rawMaterialPrice.deleteMany({ where: { rawMaterialCode: { in: rm } } });
     await prisma.rawMaterial.deleteMany({ where: { code: { in: rm } } });
     await prisma.drumMaster.deleteMany({ where: { drumCode: drum } });
+    await removeCostingReferenceData(costingRef);
     await prisma.customer.deleteMany({ where: { id: { in: [customerId, otherCustomerId] } } });
     const users = await prisma.userAccount.findMany({ where: { email: { endsWith: `${stamp}@test.local`.toLowerCase() } }, select: { id: true } });
     await prisma.userNotification.deleteMany({ where: { userAccountId: { in: users.map((u) => u.id) } } });

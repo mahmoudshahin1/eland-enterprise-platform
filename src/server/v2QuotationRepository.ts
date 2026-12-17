@@ -61,6 +61,7 @@ import type { InquiryLineAttachmentSummary } from '../domain/inquiryLineAttachme
 import type { VipCalculateSnapshot } from '../domain/vipOptionalComponents';
 import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from '../domain/salesWorkbench';
 import { assertVersionPriceable } from './inquiryVersionGuard';
+import { readFlowLockMeta } from '../domain/quotationFlow';
 import {
   draftQuotationPlaceholderNumber,
   internalOfferNumberLabel,
@@ -266,7 +267,19 @@ async function advanceVipInquiryToReadyForCommercial(
   inquiry: { id: string; status: (typeof VIP_ISSUE_STATUS_LADDER)[number] | string; commercialMetadata?: unknown }
 ): Promise<string> {
   if (!canCalculateInquiry(inquiry)) return inquiry.status;
-  let status = inquiry.status;
+  return advanceInquiryAlongIssueLadder(tx, inquiry);
+}
+
+/** A version the Technical Office released on the quotation path (its path lock says RELEASED). */
+function releasedOnTechnicalOfficePath(inquiry: { id: string; commercialMetadata?: unknown }): boolean {
+  return readFlowLockMeta(inquiry.commercialMetadata, inquiry.id)?.toStatus === 'RELEASED';
+}
+
+async function advanceInquiryAlongIssueLadder<S extends string>(
+  tx: Prisma.TransactionClient,
+  inquiry: { id: string; status: S }
+): Promise<S> {
+  let status: string = inquiry.status;
   while (status !== 'READY_FOR_COMMERCIAL' && status !== 'QUOTED') {
     const index = VIP_ISSUE_STATUS_LADDER.indexOf(status as (typeof VIP_ISSUE_STATUS_LADDER)[number]);
     if (index < 0 || index >= VIP_ISSUE_STATUS_LADDER.length - 1) break;
@@ -278,7 +291,8 @@ async function advanceVipInquiryToReadyForCommercial(
     });
     status = next;
   }
-  return status;
+  // Every step is a status of the same enum as the one it started from.
+  return status as S;
 }
 
 export async function getV2QuotationReadiness(
@@ -1345,6 +1359,10 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
     let inquiryStatus = inquiry.status;
     if (canCalculateInquiry(inquiry) && inquiryStatus !== 'QUOTED') {
       inquiryStatus = await advanceVipInquiryToReadyForCommercial(tx, inquiry);
+    } else if (releasedOnTechnicalOfficePath(inquiry) && inquiryStatus !== 'QUOTED') {
+      // The Technical Office path never moves the inquiry status: Sales created it (DRAFT), the Technical Office
+      // reviewed it and Costing costed it on the path. It walks the same legal steps to QUOTED as a VIP issue.
+      inquiryStatus = await advanceInquiryAlongIssueLadder(tx, inquiry);
     }
     if (inquiryStatus !== 'QUOTED') {
       assertV2StatusTransition(inquiryStatus as never, 'QUOTED');

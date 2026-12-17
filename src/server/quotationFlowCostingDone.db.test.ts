@@ -5,8 +5,9 @@ import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import { runQuotationFlowAction, QuotationFlowError } from './quotationFlowService';
 import { getV2DrumPlanHandoff } from './v2DrumPlanRepository';
+import { approveV2Quotation, createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing } from './v2QuotationRepository';
 import type { RequestActor } from './auth';
-import { cleanupCostableMasters, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters } from './costingDoneTestFixture';
+import { cleanupCostableMasters, deleteTestInquiries, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters } from './costingDoneTestFixture';
 
 dotenv.config();
 
@@ -32,7 +33,7 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
 
   after(async () => {
     const prisma = getPrisma()!;
-    await prisma.commercialInquiry.deleteMany({ where: { inquiryNumber: { startsWith: `INQ-${stamp}` } } });
+    await deleteTestInquiries(`INQ-${stamp}`);
     const users = await prisma.userAccount.findMany({ where: { email: { endsWith: `${stamp}@test.local`.toLowerCase() } }, select: { id: true } });
     await prisma.userNotification.deleteMany({ where: { userAccountId: { in: users.map((u) => u.id) } } });
     await prisma.userAccount.deleteMany({ where: { id: { in: users.map((u) => u.id) } } });
@@ -62,8 +63,17 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     assert.equal(await prisma.v2ConfigurationSnapshot.count({ where: { inquiryLineId: { in: ids } } }), 0);
     assert.equal(await prisma.v2CuttingLengthPlan.count({ where: { inquiryLineId: { in: ids } } }), 0);
     assert.equal(await prisma.v2DrumPlan.count({ where: { inquiryLineId: { in: ids } } }), 0);
+    assert.equal(await prisma.costingCalculation.count({ where: { inquiryLineId: { in: ids } } }), 0);
+    assert.equal(await prisma.costingRun.count({ where: { inquiryLineId: { in: ids } } }), 0);
     const flow = await prisma.quotationFlow.findUnique({ where: { inquiryId } });
     assert.equal(flow?.stage, 'COSTING', 'the quotation stays with Costing');
+  }
+
+  async function currentCalculation(inquiryLineId: string) {
+    return getPrisma()!.costingCalculation.findFirstOrThrow({
+      where: { inquiryLineId, workflowChannel: 'V2_CONFIGURATION' },
+      orderBy: { createdAt: 'desc' },
+    });
   }
 
   it('builds a cutting plan per cutting length and one CONFIRMED drum plan per cable', async () => {
@@ -125,6 +135,34 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
       assert.equal(r.currentDrumPlanId, drumTwo.id);
       assert.ok(cutting.some((c) => c.id === r.currentCuttingPlanId));
     }
+
+    // Each cable has a LOCKED V2 costing calculation pinned to its plans and a current costing run with a real cost.
+    for (const line of [one, two]) {
+      const calc = await currentCalculation(line.id);
+      assert.equal(calc.status, 'LOCKED');
+      assert.equal(calc.drumPlanId, line.v2CurrentDrumPlanId);
+      assert.equal(calc.cuttingLengthPlanId, line.v2CurrentCuttingPlanId);
+      assert.equal(calc.configurationSnapshotId, line.v2CurrentSnapshotId);
+      assert.equal(line.costingCalculationId, calc.id);
+      const run = await prisma.costingRun.findUniqueOrThrow({ where: { id: line.costingRunId! } });
+      assert.equal(run.isCurrent, true);
+      assert.equal(run.drumPlanId, line.v2CurrentDrumPlanId);
+      assert.ok(Number(run.materialCost) > 0, `line ${line.lineNumber} material cost ${run.materialCost}`);
+    }
+    // Twice the metres, about twice the material: the cost follows the drum plan the engineer chose.
+    const costOne = Number((await prisma.costingRun.findUniqueOrThrow({ where: { id: one.costingRunId! } })).materialCost);
+    const costTwo = Number((await prisma.costingRun.findUniqueOrThrow({ where: { id: two.costingRunId! } })).materialCost);
+    assert.ok(costTwo > costOne * 1.5 && costTwo < costOne * 1.9, `1000 m ${costOne}, 1700 m ${costTwo}`);
+
+    // Sales: Create draft, Price, Approve pricing and Issue all go through.
+    await createV2QuotationDraft(inquiryId, people.sales, {});
+    const priced = await persistV2QuotationPricing(inquiryId, people.sales, {});
+    assert.ok(Number(priced.sellingPrice) > 0);
+    const approved = await approveV2Quotation(inquiryId, people.sales);
+    assert.ok(approved.quotationApprovedAt);
+    const issued = await issueV2Quotation(inquiryId, people.sales);
+    assert.ok(issued.issuedAt);
+    assert.equal((await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } })).status, 'QUOTED');
   });
 
   it('a second press supersedes the first: one current CONFIRMED drum plan, new versions', async () => {
@@ -156,6 +194,32 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     assert.equal(requirements[0].versionNo, 2);
     assert.equal(requirements[0].currentCuttingPlanId, second.v2CurrentCuttingPlanId);
     assert.equal(requirements[0].currentDrumPlanId, second.v2CurrentDrumPlanId);
+
+    // A new LOCKED calculation on the new plans; the first stays as it was; one current costing run.
+    const calcs = await prisma.costingCalculation.findMany({ where: { inquiryLineId: lineIds[0] }, orderBy: { createdAt: 'asc' } });
+    assert.equal(calcs.length, 2);
+    assert.deepEqual(calcs.map((c) => [c.status, c.drumPlanId]), [['LOCKED', first.v2CurrentDrumPlanId], ['LOCKED', second.v2CurrentDrumPlanId]]);
+    assert.equal(second.costingCalculationId, calcs[1].id);
+    const runs = await prisma.costingRun.findMany({ where: { inquiryLineId: lineIds[0] } });
+    assert.equal(runs.length, 2);
+    assert.deepEqual(runs.filter((r) => r.isCurrent).map((r) => r.id), [second.costingRunId]);
+  });
+
+  it('refuses a cable whose BOM has a raw material without an approved price, and writes nothing', async () => {
+    const m = masters!;
+    const { inquiryId } = await quotationWithCosting(
+      stamp,
+      'NOPRICE',
+      [
+        { materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] },
+        { materialNumber: m.unpricedMaterial, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] },
+      ],
+      { sales: people.sales, engineer: people.engineer }
+    );
+    const err = await refusal(inquiryId);
+    assert.deepEqual((err.details as { lines: Array<{ lineNumber: number }> }).lines.map((l) => l.lineNumber), [2]);
+    assert.match(err.message, new RegExp(`Line 2: .*RM-NOPRICE-${stamp.toUpperCase()}`));
+    await nothingWritten(inquiryId);
   });
 
   it('refuses, naming each line and why, and writes nothing', async () => {

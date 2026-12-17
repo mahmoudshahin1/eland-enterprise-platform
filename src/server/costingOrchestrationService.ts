@@ -733,18 +733,65 @@ export async function resolveActiveConfigurationVersion(costingDate: Date): Prom
   return version?.id;
 }
 
-export async function executeCostingForInquiryLine(
+export interface InquiryLineCostingOptions {
+  persist: boolean;
+  inquiryId?: string;
+  inquiryLineId?: string;
+  configurationVersionId?: string;
+  v2Lineage?: V2CostingLineageStamp;
+  containerStudyResultId?: string | null;
+}
+
+/**
+ * Costing done (Technical Office path) computes a line's costing before its drum plan is written and saves it in
+ * its own transaction: these say how. Every other caller leaves them out and keeps the behaviour it always had.
+ */
+export interface InquiryLineCostingComputeHooks {
+  /** The inquiry metadata (with missing published metal rates already filled) used instead of writing it here. */
+  inquiryMetadata?: Record<string, unknown>;
+  /** The drum rows of a drum plan that is not in the database yet. */
+  drumPlanRows?: Array<{ drumCode: string; numberOfDrums: number; cuttingLengthM: number }>;
+}
+
+type ExtensionStamp = {
+  extensionLayers: Awaited<ReturnType<typeof resolveAllExtensionLayers>>;
+  incotermChargeStatus: 'CONFIGURED' | 'NOT_CONFIGURED';
+  drumCostStatus: 'CONFIGURED' | 'NOT_CONFIGURED';
+  metalRateStatus: 'CONFIGURED' | 'PARTIAL' | 'NOT_CONFIGURED';
+};
+
+/** A line costing computed and ready to be saved (nothing of it is in the database yet). */
+export interface ComputedInquiryLineCosting {
+  request: StructuredCostingRequest;
+  options: InquiryLineCostingOptions;
+  preview: CostingPreviewResult;
+  extensionStamp: ExtensionStamp;
+  csPin: CostingContainerStudyPinSuccess | null;
+  configVersionId: string | undefined;
+  lineTotalFinal: number;
+  materialCost: number;
+  manufacturingTotal: number;
+  inputSnapshot: Record<string, unknown>;
+  referenceSnapshot: Record<string, unknown>;
+  outputSnapshot: Record<string, unknown>;
+}
+
+export type InquiryLineCostingComputeOutcome =
+  | { kind: 'result'; result: InquiryLineCostingResult }
+  | { kind: 'notReady'; result: InquiryLineCostingResult }
+  | { kind: 'ready'; computed: ComputedInquiryLineCosting };
+
+/**
+ * Computes a line costing without saving it. The persist path still has its two governance side effects here, as
+ * it always had: it fills missing published metal rates on the inquiry (unless hooks.inquiryMetadata gives them)
+ * and creates / approves the cable's engineering mapping from the Cable Master so Gate 1 can pass.
+ */
+export async function computeInquiryLineCosting(
   request: StructuredCostingRequest,
   actor: { id?: string; name?: string; email?: string },
-  options: {
-    persist: boolean;
-    inquiryId?: string;
-    inquiryLineId?: string;
-    configurationVersionId?: string;
-    v2Lineage?: V2CostingLineageStamp;
-    containerStudyResultId?: string | null;
-  }
-): Promise<InquiryLineCostingResult> {
+  options: InquiryLineCostingOptions,
+  hooks: InquiryLineCostingComputeHooks = {}
+): Promise<InquiryLineCostingComputeOutcome> {
   const prisma = requirePrisma();
 
   let csPin: CostingContainerStudyPinSuccess | null = null;
@@ -757,16 +804,19 @@ export async function executeCostingForInquiryLine(
     if (pin.ok === false) {
       const val = validateCostingRequestInputs(request);
       return {
-        ...notReadyResult(request, val, pin.blockingReasons, pin.code),
-        persisted: false,
-        containerStudyResultId: null,
+        kind: 'result',
+        result: {
+          ...notReadyResult(request, val, pin.blockingReasons, pin.code),
+          persisted: false,
+          containerStudyResultId: null,
+        },
       };
     }
     csPin = pin;
   }
 
   if (options.inquiryId && options.persist && !request.previewOnly) {
-    const snapped = await snapshotMissingInquiryMetalPrices(options.inquiryId);
+    const snapped = hooks.inquiryMetadata ?? (await snapshotMissingInquiryMetalPrices(options.inquiryId));
     request = { ...request, commercialMetadata: snapped };
   }
 
@@ -800,6 +850,7 @@ export async function executeCostingForInquiryLine(
     inquiryId: options.inquiryId,
     inquiryLineId: options.inquiryLineId,
     drumPlanId: options.v2Lineage?.drumPlanId,
+    drumPlanRows: hooks.drumPlanRows,
     csPin,
     inquiryMetalPricing: costSheetMetalPricing,
     fxContext: costSheetFx,
@@ -866,23 +917,21 @@ export async function executeCostingForInquiryLine(
 
   if (!options.persist || request.previewOnly) {
     return {
-      ...preview,
-      ...extensionStamp,
-      persisted: false,
-      containerStudyResultId: csPin?.containerStudyResultId ?? null,
+      kind: 'result',
+      result: {
+        ...preview,
+        ...extensionStamp,
+        persisted: false,
+        containerStudyResultId: csPin?.containerStudyResultId ?? null,
+      },
     };
   }
 
   if (preview.status === 'NOT_READY') {
-    if (options.inquiryLineId) {
-      await prisma.commercialInquiryLine.update({
-        where: { id: options.inquiryLineId },
-        data: {
-          costingReadinessStatus: 'NOT_READY',
-        },
-      });
-    }
-    return { ...preview, ...extensionStamp, persisted: false, containerStudyResultId: csPin?.containerStudyResultId ?? null };
+    return {
+      kind: 'notReady',
+      result: { ...preview, ...extensionStamp, persisted: false, containerStudyResultId: csPin?.containerStudyResultId ?? null },
+    };
   }
 
   const materialCost = Number.isFinite(materialCostNumber) ? materialCostNumber : 0;
@@ -968,120 +1017,155 @@ export async function executeCostingForInquiryLine(
       : {}),
   };
 
-  const created = await prisma.$transaction(async (tx) => {
-    const calculationNumber = (await allocateNextNumberTx(tx, 'COSTING_CALCULATION')).value;
-    const costingRunNumber = (await allocateNextNumberTx(tx, 'COSTING_RUN')).value;
-    const calculation = await tx.costingCalculation.create({
-      data: {
-        calculationNumber,
-        configurationVersionId: configVersionId || null,
-        inquiryId: options.inquiryId || null,
-        inquiryLineId: options.inquiryLineId || null,
-        materialNumber: request.materialNumber,
-        costingDate: new Date(request.costingDate),
-        status: 'LOCKED',
-        inputSnapshot: inputSnapshot as unknown as Prisma.InputJsonValue,
-        referenceSnapshot: referenceSnapshot as unknown as Prisma.InputJsonValue,
-        outputSnapshot: outputSnapshot as unknown as Prisma.InputJsonValue,
-        configurationSnapshotId: options.v2Lineage?.configurationSnapshotId || null,
-        cuttingLengthPlanId: options.v2Lineage?.cuttingLengthPlanId || null,
-        drumPlanId: options.v2Lineage?.drumPlanId || null,
-        drumPlanVersionNo: options.v2Lineage?.drumPlanVersionNo ?? null,
-        workflowChannel: options.v2Lineage?.workflowChannel || null,
-        containerStudyResultId: csPin?.containerStudyResultId || null,
-        createdBy: actor.name || actor.email || actor.id,
-        snapshots: {
-          create: [
-            { snapshotType: 'INPUT', payload: inputSnapshot as unknown as Prisma.InputJsonValue },
-            { snapshotType: 'REFERENCE', payload: referenceSnapshot as Prisma.InputJsonValue },
-            {
-              snapshotType: 'OUTPUT',
-              payload: outputSnapshot as unknown as Prisma.InputJsonValue,
-              formulaTrace: preview.layers as unknown as Prisma.InputJsonValue,
-            },
-          ],
-        },
+  return {
+    kind: 'ready',
+    computed: {
+      request,
+      options,
+      preview,
+      extensionStamp,
+      csPin,
+      configVersionId,
+      lineTotalFinal,
+      materialCost,
+      manufacturingTotal,
+      inputSnapshot,
+      referenceSnapshot,
+      outputSnapshot,
+    },
+  };
+}
+
+/**
+ * Saves a computed line costing: the LOCKED costing calculation, the current costing run (earlier runs of the line
+ * stop being current) and the line's cost. Runs in the caller's transaction.
+ */
+export async function persistInquiryLineCostingTx(
+  tx: Prisma.TransactionClient,
+  computed: ComputedInquiryLineCosting,
+  actor: { id?: string; name?: string; email?: string }
+) {
+  const { request, options, preview, csPin, configVersionId, lineTotalFinal, materialCost, manufacturingTotal, inputSnapshot, referenceSnapshot, outputSnapshot } = computed;
+  const calculationNumber = (await allocateNextNumberTx(tx, 'COSTING_CALCULATION')).value;
+  const costingRunNumber = (await allocateNextNumberTx(tx, 'COSTING_RUN')).value;
+  const calculation = await tx.costingCalculation.create({
+    data: {
+      calculationNumber,
+      configurationVersionId: configVersionId || null,
+      inquiryId: options.inquiryId || null,
+      inquiryLineId: options.inquiryLineId || null,
+      materialNumber: request.materialNumber,
+      costingDate: new Date(request.costingDate),
+      status: 'LOCKED',
+      inputSnapshot: inputSnapshot as unknown as Prisma.InputJsonValue,
+      referenceSnapshot: referenceSnapshot as unknown as Prisma.InputJsonValue,
+      outputSnapshot: outputSnapshot as unknown as Prisma.InputJsonValue,
+      configurationSnapshotId: options.v2Lineage?.configurationSnapshotId || null,
+      cuttingLengthPlanId: options.v2Lineage?.cuttingLengthPlanId || null,
+      drumPlanId: options.v2Lineage?.drumPlanId || null,
+      drumPlanVersionNo: options.v2Lineage?.drumPlanVersionNo ?? null,
+      workflowChannel: options.v2Lineage?.workflowChannel || null,
+      containerStudyResultId: csPin?.containerStudyResultId || null,
+      createdBy: actor.name || actor.email || actor.id,
+      snapshots: {
+        create: [
+          { snapshotType: 'INPUT', payload: inputSnapshot as unknown as Prisma.InputJsonValue },
+          { snapshotType: 'REFERENCE', payload: referenceSnapshot as Prisma.InputJsonValue },
+          {
+            snapshotType: 'OUTPUT',
+            payload: outputSnapshot as unknown as Prisma.InputJsonValue,
+            formulaTrace: preview.layers as unknown as Prisma.InputJsonValue,
+          },
+        ],
       },
-    });
-
-    await tx.costingRun.updateMany({
-      where: {
-        materialNumber: request.materialNumber,
-        isCurrent: true,
-        ...(options.inquiryLineId ? { inquiryLineId: options.inquiryLineId } : {}),
-      },
-      data: { isCurrent: false },
-    });
-
-    const run = await tx.costingRun.create({
-      data: {
-        costingRunNumber,
-        materialNumber: request.materialNumber,
-        costingDate: new Date(request.costingDate),
-        currency: request.currency,
-        quantity: request.quantity,
-        lengthMeters: request.lengthMeters,
-        lengthKm: request.lengthMeters / 1000,
-        engineeringRevision: preview.engineeringRevision || 1,
-        bomVersion: preview.bomVersion || 1,
-        status: preview.layers.length > 0 || preview.costingEngine === 'COSTSHEET' ? 'CALCULATED' : 'INCOMPLETE',
-        configurationVersionId: configVersionId || null,
-        materialCost,
-        scrapCostStatus: preview.scrapCostStatus,
-        manufacturingCost: manufacturingTotal,
-        isCurrent: true,
-        inquiryLineId: options.inquiryLineId || null,
-        drumPlanId: options.v2Lineage?.drumPlanId || null,
-        containerStudyResultId: csPin?.containerStudyResultId || null,
-        createdBy: actor.name || actor.email || actor.id,
-        costingLines: {
-          create: preview.materialBreakdown
-            .filter((line) => line.unitPrice != null)
-            .map((line) => ({
-              componentType: 'MATERIAL' as const,
-              rawMaterialCode: line.rawMaterialCode,
-              rawMaterialDesc: line.rawMaterialDesc,
-              consumptionPerKm: line.baseConsumptionPerKm,
-              totalConsumption: line.totalConsumption,
-              consumptionUom: line.consumptionUom,
-              price: line.unitPrice!,
-              priceCurrency: line.priceCurrency,
-              priceUom: line.consumptionUom,
-              priceBasis: 'PER_KG',
-              priceId: line.priceId || null,
-              pricingSource: line.pricingSource || null,
-              masterPrice: line.masterPrice ?? null,
-              masterPriceCurrency: line.masterPriceCurrency ?? null,
-              masterPriceUom: line.masterPriceUom ?? null,
-              inquiryHeaderPrice: line.inquiryHeaderPrice ?? null,
-              inquiryHeaderPriceUom: line.inquiryHeaderPriceUom ?? null,
-              lineCost: line.lineCost,
-              calculationNotes: line.calculationNotes,
-            })),
-        },
-      },
-    });
-
-    if (options.inquiryLineId) {
-      await tx.commercialInquiryLine.update({
-        where: { id: options.inquiryLineId },
-        data: {
-          costingReadinessStatus:
-            (preview.calculationWarnings && preview.calculationWarnings.length) || (csPin?.warnings.length ?? 0)
-              ? 'CALCULATED_WITH_WARNINGS'
-              : 'READY_FOR_COSTING',
-          costingRunId: run.id,
-          costingCalculationId: calculation.id,
-          materialCost: lineTotalFinal,
-          materialCostCurrency: request.currency,
-          status: 'COSTING_READY',
-        },
-      });
-    }
-
-    return { calculation, run };
+    },
   });
 
+  await tx.costingRun.updateMany({
+    where: {
+      materialNumber: request.materialNumber,
+      isCurrent: true,
+      ...(options.inquiryLineId ? { inquiryLineId: options.inquiryLineId } : {}),
+    },
+    data: { isCurrent: false },
+  });
+
+  const run = await tx.costingRun.create({
+    data: {
+      costingRunNumber,
+      materialNumber: request.materialNumber,
+      costingDate: new Date(request.costingDate),
+      currency: request.currency,
+      quantity: request.quantity,
+      lengthMeters: request.lengthMeters,
+      lengthKm: request.lengthMeters / 1000,
+      engineeringRevision: preview.engineeringRevision || 1,
+      bomVersion: preview.bomVersion || 1,
+      status: preview.layers.length > 0 || preview.costingEngine === 'COSTSHEET' ? 'CALCULATED' : 'INCOMPLETE',
+      configurationVersionId: configVersionId || null,
+      materialCost,
+      scrapCostStatus: preview.scrapCostStatus,
+      manufacturingCost: manufacturingTotal,
+      isCurrent: true,
+      inquiryLineId: options.inquiryLineId || null,
+      drumPlanId: options.v2Lineage?.drumPlanId || null,
+      containerStudyResultId: csPin?.containerStudyResultId || null,
+      createdBy: actor.name || actor.email || actor.id,
+      costingLines: {
+        create: preview.materialBreakdown
+          .filter((line) => line.unitPrice != null)
+          .map((line) => ({
+            componentType: 'MATERIAL' as const,
+            rawMaterialCode: line.rawMaterialCode,
+            rawMaterialDesc: line.rawMaterialDesc,
+            consumptionPerKm: line.baseConsumptionPerKm,
+            totalConsumption: line.totalConsumption,
+            consumptionUom: line.consumptionUom,
+            price: line.unitPrice!,
+            priceCurrency: line.priceCurrency,
+            priceUom: line.consumptionUom,
+            priceBasis: 'PER_KG',
+            priceId: line.priceId || null,
+            pricingSource: line.pricingSource || null,
+            masterPrice: line.masterPrice ?? null,
+            masterPriceCurrency: line.masterPriceCurrency ?? null,
+            masterPriceUom: line.masterPriceUom ?? null,
+            inquiryHeaderPrice: line.inquiryHeaderPrice ?? null,
+            inquiryHeaderPriceUom: line.inquiryHeaderPriceUom ?? null,
+            lineCost: line.lineCost,
+            calculationNotes: line.calculationNotes,
+          })),
+      },
+    },
+  });
+
+  if (options.inquiryLineId) {
+    await tx.commercialInquiryLine.update({
+      where: { id: options.inquiryLineId },
+      data: {
+        costingReadinessStatus:
+          (preview.calculationWarnings && preview.calculationWarnings.length) || (csPin?.warnings.length ?? 0)
+            ? 'CALCULATED_WITH_WARNINGS'
+            : 'READY_FOR_COSTING',
+        costingRunId: run.id,
+        costingCalculationId: calculation.id,
+        materialCost: lineTotalFinal,
+        materialCostCurrency: request.currency,
+        status: 'COSTING_READY',
+      },
+    });
+  }
+
+  return { calculation, run };
+}
+
+/** The audit rows of a saved line costing (after the commit). */
+export async function auditInquiryLineCosting(
+  computed: ComputedInquiryLineCosting,
+  created: { calculation: { calculationNumber: string }; run: { id: string; costingRunNumber: string } },
+  actor: { id?: string; name?: string; email?: string }
+) {
+  const { request, options, csPin, materialCost } = computed;
   const prismaAudit = getPrisma();
   if (prismaAudit) {
     await prismaAudit.auditEvent.create({
@@ -1111,7 +1195,33 @@ export async function executeCostingForInquiryLine(
     inquiryId: options.inquiryId,
     inquiryLineId: options.inquiryLineId,
   });
+}
 
+export async function executeCostingForInquiryLine(
+  request: StructuredCostingRequest,
+  actor: { id?: string; name?: string; email?: string },
+  options: InquiryLineCostingOptions,
+  hooks: InquiryLineCostingComputeHooks = {}
+): Promise<InquiryLineCostingResult> {
+  const prisma = requirePrisma();
+  const outcome = await computeInquiryLineCosting(request, actor, options, hooks);
+  if (outcome.kind === 'result') return outcome.result;
+  if (outcome.kind === 'notReady') {
+    if (options.inquiryLineId) {
+      await prisma.commercialInquiryLine.update({
+        where: { id: options.inquiryLineId },
+        data: {
+          costingReadinessStatus: 'NOT_READY',
+        },
+      });
+    }
+    return outcome.result;
+  }
+  const { computed } = outcome;
+  const created = await prisma.$transaction((tx) => persistInquiryLineCostingTx(tx, computed, actor));
+  await auditInquiryLineCosting(computed, created, actor);
+
+  const { preview, extensionStamp, csPin } = computed;
   return {
     ...preview,
     ...extensionStamp,

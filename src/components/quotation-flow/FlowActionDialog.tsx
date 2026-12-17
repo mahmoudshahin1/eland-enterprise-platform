@@ -174,7 +174,7 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
           <textarea className="w-full border border-[#ccdcec] px-2 py-1.5" rows={4} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={2000} />
         </label>
       )}
-      {error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{error}</p>}
+      {error && <p className="whitespace-pre-line border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{error}</p>}
     </Modal>
   );
 };

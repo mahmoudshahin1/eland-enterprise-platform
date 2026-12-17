@@ -4,6 +4,7 @@
  * stamp so a test cleans up only its own data. Used by DB tests only.
  */
 import { getPrisma } from './db';
+import { buildPricingScopeKey } from '../domain/commercialPricingEngine';
 import type { RequestActor } from './auth';
 import { runQuotationFlowAction } from './quotationFlowService';
 import { uploadTechnicalOffer } from './quotationFlowTechnicalRepository';
@@ -15,6 +16,10 @@ export interface CostableMasters {
   unpricedMaterial: string;
   drums: { small: string; large: string };
   rawMaterials: string[];
+  /** Id of the costing setting this fixture created, when none was active. */
+  settingId: string | null;
+  /** Id of the USD to LE rate this fixture created, when none was governed. */
+  fxRateId: string | null;
 }
 
 export async function seedCostableMasters(stamp: string): Promise<CostableMasters> {
@@ -92,7 +97,18 @@ export async function seedCostableMasters(stamp: string): Promise<CostableMaster
   await prisma.drumMaster.create({
     data: { drumCode: drums.large, drumType: 'Wooden', description: 'Wooden 1800', flange: 1800, barrel: 1000, innerWidth: 1100, outerWidth: 1280, capacity: 4000, maxWeight: 6000, emptyDrumNetWeightKg: 320, clearanceMm: 50, capacityUom: 'M', status: 'ACTIVE', sourceBatch: stamp },
   });
-  return { material, noBomMaterial, unapprovedMaterial, unpricedMaterial, drums, rawMaterials: rawMaterials.map((r) => r.code) };
+  const { settingId, fxRateId } = await ensureCostingReferenceData(stamp);
+  // Sales prices the main cable with an approved 20% gross-margin rule for the test customer and that cable only.
+  await prisma.commercialPricingRule.create({
+    data: {
+      ruleCode: `GM20-${up}`, ruleName: `Gross margin 20% ${stamp}`, scope: 'CUSTOMER_CABLE_SPECIFIC', ruleType: 'GROSS_MARGIN',
+      customerId: `C-${stamp}`, cableMaterialNumber: material,
+      scopeKey: buildPricingScopeKey({ scope: 'CUSTOMER_CABLE_SPECIFIC', currency: 'USD', customerId: `C-${stamp}`, cableMaterialNumber: material }),
+      percentageValue: 20, currency: 'USD', priority: 100, workflowStatus: 'APPROVED', status: 'ACTIVE', isCurrent: true,
+      effectiveFrom: new Date('2026-01-01'), approvedBy: 'test', approvedAt: new Date(),
+    },
+  });
+  return { material, noBomMaterial, unapprovedMaterial, unpricedMaterial, drums, rawMaterials: rawMaterials.map((r) => r.code), settingId, fxRateId };
 }
 
 export async function cleanupCostableMasters(stamp: string, masters: CostableMasters | null) {
@@ -108,6 +124,55 @@ export async function cleanupCostableMasters(stamp: string, masters: CostableMas
   await prisma.rawMaterialPrice.deleteMany({ where: { rawMaterialCode: { in: masters.rawMaterials } } });
   await prisma.rawMaterial.deleteMany({ where: { code: { in: masters.rawMaterials } } });
   await prisma.drumMaster.deleteMany({ where: { drumCode: { in: [masters.drums.small, masters.drums.large] } } });
+  await prisma.commercialPricingRule.deleteMany({ where: { cableMaterialNumber: { in: materials } } });
+  await removeCostingReferenceData(masters);
+}
+
+/** The costing setting and USD to LE rate the costing engine needs; added only when the database has none. */
+export async function ensureCostingReferenceData(stamp: string): Promise<{ settingId: string | null; fxRateId: string | null }> {
+  const prisma = getPrisma()!;
+  const up = stamp.toUpperCase();
+  // The costing engine needs one ACTIVE costing setting; add one only when the database has none.
+  const activeSetting = await prisma.costingEstimateSetting.findFirst({ where: { status: 'ACTIVE', isCurrent: true, workflowStatus: { in: ['APPROVED', 'ACTIVE'] } } });
+  const settingId = activeSetting
+    ? null
+    : (
+        await prisma.costingEstimateSetting.create({
+          data: { mohPct: 0.05, finPct: 0.02, gaPct: 0.03, insuranceRate: 0.003, fxBasis: 'SELL', marginMode: 'MARGIN_ON_PRICE', status: 'ACTIVE', workflowStatus: 'ACTIVE', isCurrent: true, activatedAt: new Date(), sourceReference: `costing-done-test-${stamp}`, createdBy: 'test' },
+        })
+      ).id;
+  // Costing works in LE: USD prices need one governed USD to LE rate; add one only when none is governed.
+  const governedUsd = await prisma.costingExchangeRate.findFirst({
+    where: { fromCurrency: 'USD', toCurrency: { in: ['LE', 'EGP'] }, isCurrent: true, status: 'ACTIVE', workflowStatus: { in: ['APPROVED', 'ACTIVE'] } },
+  });
+  const fxRateId = governedUsd
+    ? null
+    : (
+        await prisma.costingExchangeRate.create({
+          data: { code: `USD-LE-${up}`, name: `USD to LE ${stamp}`, fromCurrency: 'USD', toCurrency: 'LE', rate: 50, status: 'ACTIVE', workflowStatus: 'ACTIVE', isCurrent: true, effectiveFrom: new Date('2026-01-01'), sourceReference: `costing-done-test-${stamp}`, createdBy: 'test' },
+        })
+      ).id;
+  return { settingId, fxRateId };
+}
+
+export async function removeCostingReferenceData(ref: { settingId: string | null; fxRateId: string | null } | null) {
+  if (!ref) return;
+  const prisma = getPrisma()!;
+  if (ref.fxRateId) await prisma.costingExchangeRate.deleteMany({ where: { id: ref.fxRateId } });
+  if (ref.settingId) await prisma.costingEstimateSetting.deleteMany({ where: { id: ref.settingId } });
+}
+
+
+/** Deletes test quotations; their locked costing calculations pin V2 plans, so those go first. */
+export async function deleteTestInquiries(inquiryNumberPrefix: string) {
+  const prisma = getPrisma()!;
+  const inquiries = await prisma.commercialInquiry.findMany({ where: { inquiryNumber: { startsWith: inquiryNumberPrefix } }, select: { id: true } });
+  const ids = inquiries.map((i) => i.id);
+  if (ids.length === 0) return;
+  await prisma.commercialInquiryLine.updateMany({ where: { inquiryId: { in: ids } }, data: { costingCalculationId: null } });
+  await prisma.commercialQuotation.deleteMany({ where: { inquiryId: { in: ids } } });
+  await prisma.costingCalculation.deleteMany({ where: { inquiryId: { in: ids } } });
+  await prisma.commercialInquiry.deleteMany({ where: { id: { in: ids } } });
 }
 
 export async function testPerson(stamp: string, key: string, role: string): Promise<RequestActor> {

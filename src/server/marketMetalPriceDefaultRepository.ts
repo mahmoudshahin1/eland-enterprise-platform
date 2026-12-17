@@ -261,28 +261,39 @@ export async function requiredMetalsForStoredInquiry(inquiryId: string): Promise
  */
 export async function snapshotMissingInquiryMetalPrices(inquiryId: string): Promise<Record<string, unknown>> {
   const prisma = requirePrisma();
-  const inquiry = await prisma.commercialInquiry.findUnique({
-    where: { id: inquiryId },
-    select: { commercialMetadata: true },
-  });
-  const meta =
-    inquiry?.commercialMetadata && typeof inquiry.commercialMetadata === 'object' && !Array.isArray(inquiry.commercialMetadata)
-      ? { ...(inquiry.commercialMetadata as Record<string, unknown>) }
-      : {};
-  if (!inquiry) return meta;
-  const metalDate = readMetalPriceDate(meta);
-  const [quotes, required] = await Promise.all([
-    metalDate ? getPublishedCableMetalQuotesOnOrBefore(metalDate) : getPublishedCableMetalQuotes(),
-    requiredMetalsForStoredInquiry(inquiryId),
-  ]);
-  const patch = metalHeaderPatchFromPublished(meta, quotes, required);
-  if (Object.keys(patch).length === 0) return meta;
-  const next = { ...meta, ...patch };
+  const inputs = await inquiryMetalPriceSnapshotInputs(inquiryId);
+  if (!inputs) return {};
+  const patch = metalHeaderPatchFromPublished(inputs.meta, inputs.quotes, inputs.required);
+  if (Object.keys(patch).length === 0) return inputs.meta;
+  const next = { ...inputs.meta, ...patch };
   await prisma.commercialInquiry.update({
     where: { id: inquiryId },
     data: { commercialMetadata: next as Prisma.InputJsonValue },
   });
   return next;
+}
+
+/**
+ * What snapshotMissingInquiryMetalPrices decides from, read without writing: the inquiry metadata, the published
+ * quotes for its metal price date and the metals its cables need. Null when there is no such inquiry.
+ */
+export async function inquiryMetalPriceSnapshotInputs(inquiryId: string) {
+  const prisma = requirePrisma();
+  const inquiry = await prisma.commercialInquiry.findUnique({
+    where: { id: inquiryId },
+    select: { commercialMetadata: true },
+  });
+  if (!inquiry) return null;
+  const meta =
+    inquiry.commercialMetadata && typeof inquiry.commercialMetadata === 'object' && !Array.isArray(inquiry.commercialMetadata)
+      ? { ...(inquiry.commercialMetadata as Record<string, unknown>) }
+      : {};
+  const metalDate = readMetalPriceDate(meta);
+  const [quotes, required] = await Promise.all([
+    metalDate ? getPublishedCableMetalQuotesOnOrBefore(metalDate) : getPublishedCableMetalQuotes(),
+    requiredMetalsForStoredInquiry(inquiryId),
+  ]);
+  return { meta, quotes, required };
 }
 
 async function deactivateOtherActive(
