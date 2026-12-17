@@ -1,0 +1,294 @@
+/**
+ * New Quotation (Sales): the form state, its rules and the create steps, with no React and no network.
+ * The screen (RfqIntakeWorkspace) and its data hook (useNewQuotation) use these; tests call them directly.
+ */
+import type { CommercialInquiryDto } from '../../../services/commercialInquiryApiService';
+import {
+  flowErrorMessage,
+  type FlowActionInput,
+  type MarketRegion,
+  type QuotationPriority,
+} from '../../../services/quotationFlowApiService';
+import type { IntakeCommitLine, IntakeCustomerOption, IntakeProposalDto } from '../../../services/rfqIntakeApiService';
+import { regionAfterCustomerPick, regionChosenBySales, type QuotationRegionState } from '../../../domain/customerRegion';
+
+/** What the New Quotation buttons do after the quotation is created. */
+export type IntakeSubmitMode = 'draft' | 'technical_office' | 'costing';
+
+export interface LineChoice {
+  use: boolean;
+  quantity: string;
+  uom: 'KM' | 'M';
+  materialNumber: string | null;
+  requestDesign: boolean;
+}
+
+/* ------------------------------------------------------------------ form details */
+
+export interface NewQuotationDetails {
+  customer: IntakeCustomerOption | null;
+  contact: string;
+  enquiryRef: string;
+  neededBy: string;
+  project: string;
+  notes: string;
+  region: QuotationRegionState;
+  priority: QuotationPriority;
+}
+
+export const EMPTY_DETAILS: NewQuotationDetails = {
+  customer: null,
+  contact: '',
+  enquiryRef: '',
+  neededBy: '',
+  project: '',
+  notes: '',
+  region: { region: '', source: 'none' },
+  priority: 'NORMAL',
+};
+
+export type DetailsTextField = 'contact' | 'enquiryRef' | 'neededBy' | 'project' | 'notes';
+
+export type DetailsAction =
+  | { type: 'pickCustomer'; customer: IntakeCustomerOption }
+  | { type: 'clearCustomer' }
+  | { type: 'setText'; field: DetailsTextField; value: string }
+  | { type: 'setRegion'; region: MarketRegion | '' }
+  | { type: 'setPriority'; priority: QuotationPriority };
+
+/** The customer's primary contact, else the first one listed. */
+export function defaultContactName(customer: IntakeCustomerOption): string {
+  return customer.contacts.find((p) => p.isPrimary)?.name || customer.contacts[0]?.name || '';
+}
+
+/**
+ * Picking a customer fills the contact and proposes the customer's region (unless Sales already chose a
+ * region by hand). Clearing the customer drops a region that came from that customer.
+ */
+export function detailsReducer(state: NewQuotationDetails, action: DetailsAction): NewQuotationDetails {
+  switch (action.type) {
+    case 'pickCustomer':
+      return {
+        ...state,
+        customer: action.customer,
+        contact: defaultContactName(action.customer),
+        region: regionAfterCustomerPick(state.region, action.customer.defaultMarketRegion ?? null),
+      };
+    case 'clearCustomer':
+      return {
+        ...state,
+        customer: null,
+        contact: '',
+        region: state.region.source === 'customer' ? { region: '', source: 'none' } : state.region,
+      };
+    case 'setText':
+      return { ...state, [action.field]: action.value };
+    case 'setRegion':
+      return { ...state, region: regionChosenBySales(action.region) };
+    case 'setPriority':
+      return { ...state, priority: action.priority };
+    default:
+      return state;
+  }
+}
+
+/** Today's date as yyyy-mm-dd in the browser's time zone (the date input's format). */
+export function todayIso(now: Date = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/** A plain warning under Needed by when the date has already passed; null otherwise. */
+export function neededByWarning(neededBy: string, today: string = todayIso()): string | null {
+  return neededBy && neededBy < today ? 'This date has already passed.' : null;
+}
+
+/* ------------------------------------------------------------------ lines and readiness */
+
+/** The starting choice for each line the agent proposes: missing information is left out, quantities are never guessed. */
+export function initialChoices(proposals: IntakeProposalDto[]): Record<number, LineChoice> {
+  const next: Record<number, LineChoice> = {};
+  for (const p of proposals) {
+    next[p.lineNo] = {
+      use: p.outcome !== 'NEEDS_INFO',
+      quantity: p.quantity != null ? String(p.quantity) : '',
+      uom: p.uom === 'M' ? 'M' : 'KM',
+      materialNumber: p.outcome === 'EXISTS' || p.outcome === 'CLOSE' ? p.best?.materialNumber ?? null : null,
+      requestDesign: p.outcome === 'NEW_DESIGN',
+    };
+  }
+  return next;
+}
+
+export function chosenProposals(proposals: IntakeProposalDto[], choices: Record<number, LineChoice>): IntakeProposalDto[] {
+  return proposals.filter((p) => choices[p.lineNo]?.use);
+}
+
+export function hasConfirmedQuantity(choice: LineChoice | undefined): boolean {
+  return Number(choice?.quantity) > 0;
+}
+
+export interface ReadinessCheck {
+  ok: boolean;
+  text: string;
+}
+
+export function readinessChecks(
+  details: Pick<NewQuotationDetails, 'customer' | 'neededBy'>,
+  chosen: IntakeProposalDto[],
+  choices: Record<number, LineChoice>
+): ReadinessCheck[] {
+  const missingQty = chosen.filter((p) => !hasConfirmedQuantity(choices[p.lineNo]));
+  return [
+    { ok: !!details.customer, text: 'Customer chosen from Customer Master' },
+    { ok: !!details.neededBy, text: 'Needed-by date set' },
+    { ok: chosen.length > 0, text: `At least one line chosen (${chosen.length})` },
+    { ok: chosen.length > 0 && missingQty.length === 0, text: 'Every chosen line has a confirmed quantity' },
+  ];
+}
+
+/** The tooltip on a disabled button: what is still missing, or undefined when ready. */
+export function stillNeededText(checks: ReadinessCheck[]): string | undefined {
+  const missing = checks.filter((c) => !c.ok);
+  return missing.length ? `Still needed: ${missing.map((c) => c.text).join('; ')}` : undefined;
+}
+
+/** Why a send button cannot run yet, or null. The server checks the same rules again. */
+export function intakeSendBlocker(mode: IntakeSubmitMode, input: { marketRegion: MarketRegion | ''; question: string }): string | null {
+  if (mode === 'technical_office' && !input.marketRegion) return 'Choose the region before sending to the Technical Office.';
+  if (mode === 'costing' && !input.question.trim()) return 'Write the question for Costing.';
+  return null;
+}
+
+/* ------------------------------------------------------------------ create steps */
+
+/**
+ * After the quotation exists: send it on. If the send fails the quotation stays with Sales as a draft,
+ * and the sentence returned says why, so Sales can send it from the Technical Office path tab.
+ */
+export async function sendCreatedQuotation(
+  deps: { runAction: (inquiryId: string, input: FlowActionInput) => Promise<unknown> },
+  inquiryId: string,
+  mode: IntakeSubmitMode,
+  input: { marketRegion: MarketRegion | ''; priority: QuotationPriority; question: string }
+): Promise<{ sent: boolean; notice?: string }> {
+  if (mode === 'draft') return { sent: false };
+  const action: FlowActionInput =
+    mode === 'technical_office'
+      ? { action: 'send_to_technical_office', ...(input.marketRegion ? { marketRegion: input.marketRegion } : {}), priority: input.priority }
+      : { action: 'send_to_costing', comment: input.question.trim() };
+  try {
+    await deps.runAction(inquiryId, action);
+    return { sent: true };
+  } catch (e) {
+    const where = mode === 'technical_office' ? 'the Technical Office' : 'Costing';
+    return { sent: false, notice: `Saved as a draft, not sent to ${where}: ${flowErrorMessage(e, 'unknown error')}` };
+  }
+}
+
+/**
+ * After the inquiry exists: save the region/priority for the Technical Office path and keep every attached
+ * file on the quotation so the Technical Office can read it. Returns a plain sentence for what did not save.
+ */
+export async function saveIntakeExtras(
+  deps: {
+    setRouting: (inquiryId: string, input: { marketRegion?: MarketRegion; priority?: QuotationPriority }) => Promise<unknown>;
+    upload: (inquiryId: string, file: File) => Promise<unknown>;
+  },
+  inquiryId: string,
+  input: { marketRegion: MarketRegion | ''; priority: QuotationPriority; files: File[] }
+): Promise<string | undefined> {
+  const problems: string[] = [];
+  if (input.marketRegion || input.priority === 'URGENT') {
+    try {
+      await deps.setRouting(inquiryId, {
+        ...(input.marketRegion ? { marketRegion: input.marketRegion } : {}),
+        priority: input.priority,
+      });
+    } catch (e) {
+      problems.push(`The region and priority were not saved (${flowErrorMessage(e, 'unknown error')}). Set them in the Technical Office path tab before sending.`);
+    }
+  }
+  const failed: string[] = [];
+  for (const file of input.files) {
+    try {
+      await deps.upload(inquiryId, file);
+    } catch (e) {
+      failed.push(`${file.name} (${flowErrorMessage(e, 'upload failed')})`);
+    }
+  }
+  if (failed.length) {
+    problems.push(`${failed.length === 1 ? 'This file was' : 'These files were'} not saved on the quotation: ${failed.join('; ')}. Attach ${failed.length === 1 ? 'it' : 'them'} again in Inquiries & Quotes.`);
+  }
+  return problems.length ? `The quotation was created, but: ${problems.join(' ')}` : undefined;
+}
+
+/** The lines Sales confirmed, as the commit call takes them. */
+export function commitLines(chosen: IntakeProposalDto[], choices: Record<number, LineChoice>): IntakeCommitLine[] {
+  return chosen.map((p) => {
+    const c = choices[p.lineNo];
+    return {
+      lineNo: p.lineNo,
+      text: p.text,
+      quantity: Number(c.quantity),
+      uom: c.uom,
+      outcome: p.outcome,
+      materialNumber: c.materialNumber,
+      requestDesign: p.outcome === 'NEW_DESIGN' && c.requestDesign,
+      parsed: p.parsed,
+      source: p.source,
+    };
+  });
+}
+
+export interface CreateQuotationDeps {
+  createInquiry: (input: {
+    customerMasterId: string;
+    contactPerson?: string;
+    customerReference?: string;
+    requestedDeliveryDate?: string;
+    projectName?: string;
+    notes?: string;
+  }) => Promise<CommercialInquiryDto>;
+  commit: (inquiryId: string, lines: IntakeCommitLine[]) => Promise<unknown>;
+  setRouting: (inquiryId: string, input: { marketRegion?: MarketRegion; priority?: QuotationPriority }) => Promise<unknown>;
+  upload: (inquiryId: string, file: File) => Promise<unknown>;
+  runAction: (inquiryId: string, input: FlowActionInput) => Promise<unknown>;
+}
+
+export interface CreateQuotationInput {
+  details: NewQuotationDetails;
+  chosen: IntakeProposalDto[];
+  choices: Record<number, LineChoice>;
+  files: File[];
+  question: string;
+}
+
+/**
+ * Creates the Sales quotation (the server marks it CREATED_BY_SALES), adds the confirmed lines, saves
+ * the region, priority and files, then sends it on when Sales asked for that.
+ */
+export async function createNewQuotation(
+  deps: CreateQuotationDeps,
+  mode: IntakeSubmitMode,
+  input: CreateQuotationInput
+): Promise<{ inquiry: CommercialInquiryDto; sent: boolean; notice?: string }> {
+  const { details } = input;
+  if (!details.customer) throw new Error('Choose the customer first.');
+  const marketRegion = details.region.region;
+  const inquiry = await deps.createInquiry({
+    customerMasterId: details.customer.id,
+    contactPerson: details.contact || undefined,
+    customerReference: details.enquiryRef || undefined,
+    requestedDeliveryDate: details.neededBy || undefined,
+    projectName: details.project || undefined,
+    notes: details.notes || undefined,
+  });
+  await deps.commit(inquiry.id, commitLines(input.chosen, input.choices));
+  const extrasNotice = await saveIntakeExtras(deps, inquiry.id, { marketRegion, priority: details.priority, files: input.files });
+  const sent = await sendCreatedQuotation(deps, inquiry.id, mode, { marketRegion, priority: details.priority, question: input.question });
+  const notice = [extrasNotice, sent.notice].filter(Boolean).join(' ') || undefined;
+  return { inquiry, sent: sent.sent, notice };
+}
