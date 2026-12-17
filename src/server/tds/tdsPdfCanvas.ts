@@ -44,6 +44,11 @@ export interface PdfCanvas {
   textWidth(text: string, options: Omit<TextOptions, 'color'>): number;
   /** 24x24 outline icon scaled to `size` mm. */
   icon(paths: readonly string[], x: number, y: number, size: number, style: { fill?: string; stroke?: string; strokeWidth?: number }): void;
+  /**
+   * Absolute SVG path (M, L, C, Z) given in its own units, drawn at (`x`, `y`) mm and scaled by `scale` mm per unit.
+   * `strokeWidth` is in the path's units.
+   */
+  vectorPath(d: string, x: number, y: number, scale: number, style: { fill?: string; stroke?: string; strokeWidth?: number }): void;
   /** Energya Cables logo (white, for the navy header band), `height` mm tall; returns its width. */
   logo(x: number, y: number, height: number): number;
 }
@@ -64,13 +69,17 @@ export function pdfSafeText(text: string): string {
  * Energya Cables logo in white on a transparent background, for the navy header band. Made from the brand logo
  * the company supplied (white wordmark and swoosh, orange CABLES); 712 x 272 px.
  */
-const LOGO_FILE = path.join(process.cwd(), 'public', 'brand', 'energya-cables-logo-white.png');
+const LOGO_FILES = [
+  path.join(process.cwd(), 'public', 'brand', 'energya-cables-logo-white.png'),
+  path.join(process.cwd(), 'dist', 'brand', 'energya-cables-logo-white.png'),
+];
 const LOGO_ASPECT = 712 / 272;
 let logoCache: Buffer | null | undefined;
 function logoImage(): Buffer | null {
   if (logoCache === undefined) {
+    const file = LOGO_FILES.find((candidate) => fs.existsSync(candidate));
     try {
-      logoCache = fs.readFileSync(LOGO_FILE);
+      logoCache = file ? fs.readFileSync(file) : null;
     } catch {
       logoCache = null;
     }
@@ -190,6 +199,16 @@ export function createPdfKitCanvas(doc: PDFKit.PDFDocument): PdfCanvas {
         else if (style.fill) doc.fill(style.fill);
         else if (style.stroke) doc.stroke(style.stroke);
       }
+      doc.restore();
+    },
+    vectorPath(d, x, y, scale, style) {
+      doc.save();
+      doc.translate(pt(x), pt(y)).scale(pt(scale));
+      doc.lineCap('round').lineJoin('round').lineWidth(style.strokeWidth ?? 1);
+      doc.path(d);
+      if (style.fill && style.stroke) doc.fillAndStroke(style.fill, style.stroke);
+      else if (style.fill) doc.fill(style.fill);
+      else if (style.stroke) doc.stroke(style.stroke);
       doc.restore();
     },
     logo(x, y, height) {

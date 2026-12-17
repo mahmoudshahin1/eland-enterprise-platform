@@ -1,3 +1,4 @@
+import { WORDMARK_COLOURS, buildElsewedyHelalWordmark } from '../../domain/tds/elsewedyHelalWordmark';
 import { buildCableHeroScene, type DiagramScene, type DiagramShape } from '../../domain/tds/tdsDiagramGeometry';
 import { TDS_ICON_PATHS, TDS_PALETTE as P, TDS_SHEATH_SWATCH } from '../../domain/tds/tdsPalette';
 import { SPECIFICATION_HEADERS, electricalHeaders } from '../../domain/tds/tdsTableLabels';
@@ -91,6 +92,22 @@ function paintScene(c: PdfCanvas, scene: DiagramScene, x: number, y: number, wid
   });
 }
 
+/** Paints the Elsewedy Helal wordmark (white and orange, for the navy band) `height` mm tall; returns its width. */
+export function drawWordmark(c: PdfCanvas, x: number, y: number, height: number): number {
+  const mark = buildElsewedyHelalWordmark();
+  const k = height / mark.height;
+  const colours = WORDMARK_COLOURS.onDark;
+  mark.shapes.forEach((shape) => {
+    const colour = colours[shape.tone];
+    if (shape.kind === 'stroke') {
+      c.vectorPath(shape.d, x, y, k, { stroke: colour, strokeWidth: shape.width });
+    } else {
+      c.circle(x + shape.cx * k, y + shape.cy * k, shape.r * k, shape.fill ? { fill: colour } : { stroke: colour, strokeWidth: shape.width * k });
+    }
+  });
+  return mark.width * k;
+}
+
 /** Height of the navy header band (logo, Elsewedy Helal lockup, document title and references). */
 export const TDS_HEADER_BAND = 31;
 
@@ -106,20 +123,12 @@ function drawHeader(c: PdfCanvas, sheet: TdsSheet): number {
   const logoY = (band - logoHeight) / 2 - 0.6;
   const logoWidth = c.logo(marginX - 1.5, logoY, logoHeight);
 
-  // Elsewedy Helal lockup: a hairline divider, ELSEWEDY spaced out in white over HELAL in orange between rules.
+  // Elsewedy Helal wordmark after a hairline divider, centred on the band.
   const dx = marginX - 1.5 + logoWidth + 4;
   c.line(dx, band / 2 - 7, dx, band / 2 + 6, P.white, 0.2, 0.35);
   const lx = dx + 4.5;
-  // Spaced-out widths: glyphs plus the spacing between them (none after the last letter).
-  const spaced = (text: string, size: number, spacing: number) => c.textWidth(text, { size, bold: true }) + spacing * (text.length - 1);
-  const wordWidth = spaced('ELSEWEDY', 4.1, 1.15);
-  c.text('ELSEWEDY', lx, band / 2 - 5.6, { size: 4.1, color: P.white, bold: true, letterSpacing: 1.15 });
-  const helalWidth = spaced('HELAL', 2.7, 1.6);
-  const hx = lx + (wordWidth - helalWidth) / 2;
-  const hy = band / 2 + 0.6;
-  c.text('HELAL', hx, hy, { size: 2.7, color: P.accentLight, bold: true, letterSpacing: 1.6 });
-  c.line(lx, hy + 1.1, hx - 2.2, hy + 1.1, P.accentLight, 0.25, 0.9);
-  c.line(hx + helalWidth + 2.2, hy + 1.1, lx + wordWidth, hy + 1.1, P.accentLight, 0.25, 0.9);
+  const wordmarkHeight = 10;
+  const wordWidth = drawWordmark(c, lx, band / 2 - wordmarkHeight / 2 - 0.4, wordmarkHeight);
 
   // Document title and references, right-aligned in the band.
   const rightX = lx + wordWidth + 6;
@@ -249,9 +258,10 @@ function drawFooter(c: PdfCanvas, sheet: TdsSheet): void {
   sheet.icons.forEach((icon) => {
     const paths = TDS_ICON_PATHS[icon.key];
     const style = icon.key === 'flame' ? { fill: P.draftRed } : { stroke: P.accent, strokeWidth: icon.key === 'bend' ? 2 : 1.8 };
-    c.icon(paths, ix + (iconWidth - 8) / 2, top - 1, 8, style);
-    c.text(icon.title, ix, top + 7.4, { size: 1.8, color: P.muted, bold: true, width: iconWidth, align: 'center' });
-    c.text(icon.subtitle, ix, top + 9.4, { size: 1.7, color: P.muted, width: iconWidth, align: 'center' });
+    c.icon(paths, ix + (iconWidth - 8) / 2, top - 2.6, 8, style);
+    // The subtitle follows the title's real height, so a title that wraps does not run into it.
+    const titleHeight = c.text(icon.title, ix, top + 5.6, { size: 1.8, color: P.muted, bold: true, width: iconWidth, align: 'center' });
+    c.text(icon.subtitle, ix, top + 5.8 + titleHeight, { size: 1.7, color: P.muted, width: iconWidth, align: 'center' });
     ix += iconWidth + 5;
   });
   c.rect(0, height - stripHeight, width, stripHeight, { fill: P.navy });
