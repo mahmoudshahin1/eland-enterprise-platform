@@ -14,6 +14,7 @@ import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
+import { salesQuotationOfferIdentity } from './salesQuotationOfferNumber';
 import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
 import { loadV2InquiryScoped } from './v2InquiryConfigurationRepository';
 import { getV2DrumPlanHandoff } from './v2DrumPlanRepository';
@@ -304,7 +305,7 @@ export async function getV2CurrentQuotation(inquiryId: string, actor: RequestAct
  * otherwise a new number is allocated. Issued quotations are never renumbered.
  */
 export async function resolveV2QuotationNumberForInquiryVersion(
-  inquiry: { versionNo: number; supersedesInquiryId: string | null },
+  inquiry: { versionNo: number; supersedesInquiryId: string | null; inquiryNumber?: string; commercialMetadata?: unknown },
   actor: RequestActor,
   quotationIdentity?: { quotationNumber: string; versionNo: number; supersedesQuotationId: string }
 ): Promise<{ value: string; versionNo: number; supersedesQuotationId: string | null }> {
@@ -313,8 +314,16 @@ export async function resolveV2QuotationNumberForInquiryVersion(
     ? { id: quotationIdentity.supersedesQuotationId, quotationNumber: quotationIdentity.quotationNumber }
     : await findPreviousVersionQuotation(prisma, inquiry.supersedesInquiryId);
   const identity = await continuedQuotationIdentity(prisma, inquiry.versionNo, previousQuotation);
-  const value = identity.reuseNumber ?? (await allocateNextNumber('QUO_COMMERCIAL', actor)).value;
-  return { value, versionNo: identity.versionNo, supersedesQuotationId: previousQuotation?.id ?? null };
+  const supersedesQuotationId = previousQuotation?.id ?? null;
+  if (identity.reuseNumber) return { value: identity.reuseNumber, versionNo: identity.versionNo, supersedesQuotationId };
+  // Item 6: a Sales quotation's offer carries the quotation's own number (salesQuotationOfferNumber.ts).
+  const salesOffer =
+    inquiry.inquiryNumber !== undefined
+      ? await salesQuotationOfferIdentity(prisma, { inquiryNumber: inquiry.inquiryNumber, versionNo: inquiry.versionNo, commercialMetadata: inquiry.commercialMetadata })
+      : null;
+  if (salesOffer) return { value: salesOffer.quotationNumber, versionNo: salesOffer.versionNo, supersedesQuotationId };
+  const value = (await allocateNextNumber('QUO_COMMERCIAL', actor)).value;
+  return { value, versionNo: identity.versionNo, supersedesQuotationId };
 }
 
 type QuotationReader = Pick<Prisma.TransactionClient, 'commercialQuotation'>;

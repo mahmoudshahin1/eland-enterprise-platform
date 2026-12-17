@@ -5,6 +5,8 @@ import {
   LEGACY_INQUIRY_NUMBERS_META_KEY,
   legacyInquiryNumbers,
   looksLikeRecordNumber,
+  splitVersionedNumber,
+  versionStoredNumber,
 } from '../domain/salesQuotationNumber';
 
 /**
@@ -25,22 +27,31 @@ export function legacyNumberWhere(text: unknown): Prisma.CommercialInquiryWhereI
 /**
  * The row an old number points to: the version that carried that exact number, otherwise the current
  * version of the quotation it belonged to. Null when no row was ever known by it.
+ * Deterministic: rows are read in version order, and among rows that claim the same old number the one
+ * whose stored number is its version's canonical number (<first>-V<n>) wins.
  */
 export async function findInquiryIdByLegacyNumber(db: InquiryReader, key: string): Promise<string | null> {
   const where = legacyNumberWhere(key);
   if (!where) return null;
   const rows = await db.commercialInquiry.findMany({
     where,
-    select: { id: true, isCurrent: true, versionNo: true, commercialMetadata: true },
+    select: { id: true, inquiryNumber: true, isCurrent: true, versionNo: true, commercialMetadata: true },
+    orderBy: [{ versionNo: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
     take: 50,
   });
   if (rows.length === 0) return null;
   const wanted = key.trim().toUpperCase();
-  const own = rows.find((row) => legacyInquiryNumbers(row.commercialMetadata)[0]?.toUpperCase() === wanted);
-  if (own) return own.id;
-  const current = rows.find((row) => row.isCurrent);
-  if (current) return current.id;
-  return rows.reduce((a, b) => ((b.versionNo ?? 1) > (a.versionNo ?? 1) ? b : a)).id;
+  const canonical = (row: (typeof rows)[number]) => {
+    const meta = (row.commercialMetadata && typeof row.commercialMetadata === 'object' ? row.commercialMetadata : {}) as Record<string, unknown>;
+    const display = typeof meta.displayInquiryNumber === 'string' && meta.displayInquiryNumber.trim() ? meta.displayInquiryNumber.trim() : row.inquiryNumber;
+    return row.inquiryNumber.toUpperCase() === versionStoredNumber(splitVersionedNumber(display).first, row.versionNo).toUpperCase();
+  };
+  const prefer = (candidates: typeof rows) => candidates.find(canonical) ?? candidates[0];
+  const own = rows.filter((row) => legacyInquiryNumbers(row.commercialMetadata)[0]?.toUpperCase() === wanted);
+  if (own.length) return prefer(own).id;
+  const current = rows.filter((row) => row.isCurrent);
+  if (current.length) return prefer(current).id;
+  return rows[rows.length - 1].id;
 }
 
 /**

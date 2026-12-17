@@ -10,7 +10,7 @@ import { getPrisma } from './db';
 import type { RequestActor } from './auth';
 import { assertCanAccessInquiryOwnership } from './rbac';
 import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
-import { inquiryNumberSequenceFor, isSalesQuotationRecord, versionStoredNumber } from '../domain/salesQuotationNumber';
+import { SALES_QUOTATION_RENUMBER_META_KEYS, inquiryNumberSequenceFor, isSalesQuotationRecord, versionStoredNumber } from '../domain/salesQuotationNumber';
 import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
 import {
   commercialMetadataForCopy,
@@ -572,6 +572,8 @@ export async function copyInquiryToNewVersion(
         [CREATED_BY_USER_ID_KEY]: actor.id ?? null,
         // The earlier version's path lock does not carry over; a lock for this version is written below.
         [FLOW_LOCK_META_KEY]: null,
+        // Item 6: the new version was never known by an old INQ number and was not renumbered.
+        ...Object.fromEntries(SALES_QUOTATION_RENUMBER_META_KEYS.map((key) => [key, null])),
       });
       await tx.commercialInquiry.updateMany({
         where: { id: { in: family.filter((row) => row.isCurrent).map((row) => row.id) } },

@@ -445,3 +445,5 @@ src/components/quotation-flow/WorkflowViews.test.tsx
 src/components/quotation-flow/WorkflowButton.db.test.tsx
 src/server/hiddenPagesServerAccess.test.ts
 src/components/internal/SalesQuotations.dom.test.tsx
+src/server/salesQuotationOfferAndCopy.db.test.ts
+src/server/salesQuotationRenumberFamilies.test.ts

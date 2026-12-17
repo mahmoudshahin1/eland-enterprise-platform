@@ -395,6 +395,8 @@ export async function allocateNextNumberTx(
  * it existed still numbers Sales quotations. ON CONFLICT keeps two first uses from failing the transaction.
  */
 export async function ensureSalesQuotationSequenceTx(tx: Prisma.TransactionClient): Promise<void> {
+  // Once the row exists (every call after the first) a read is enough.
+  if (await tx.numberSequence.findUnique({ where: { code: SALES_QUOTATION_SEQUENCE_CODE }, select: { id: true } })) return;
   await tx.$executeRaw`
     INSERT INTO "NumberSequence" (id, code, name, prefix, format, "nextSerial", active, "scopeType", "resetPolicy", "periodTimeZone", "startingNumber", "moduleId", description, "createdAt", "updatedAt")
     VALUES (${randomUUID()}, ${SALES_QUOTATION_SEQUENCE_CODE}, 'Sales quotation', ${SALES_QUOTATION_PREFIX}, ${SALES_QUOTATION_FORMAT}, 1, true, 'GLOBAL', 'YEARLY', 'Africa/Cairo', 1, 'INQUIRY_QUOTATION',

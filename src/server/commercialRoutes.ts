@@ -1044,7 +1044,12 @@ inquiriesRouter.post('/:id/quotation', async (req, res) => {
     if (err.code === 'EMPTY_INQUIRY') return res.status(400).json({ error: err.message });
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
-    if (err.code === 'CONFIGURATION_REQUIRED' || err.code === 'INVALID_CONFIGURATION') {
+    if (
+      err.code === 'CONFIGURATION_REQUIRED' ||
+      err.code === 'INVALID_CONFIGURATION' ||
+      err.code === 'INVALID_STATE' ||
+      err.code === 'CONFLICT'
+    ) {
       return res.status(409).json({ error: err.message, code: err.code });
     }
     res.status(500).json({ error: err.message, code: err.code });
@@ -1203,6 +1208,7 @@ quotationsRouter.post('/:id/versions', async (req, res) => {
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
+    if (err.code === 'INVALID_STATE' || err.code === 'CONFLICT') return res.status(409).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
   }
 });
