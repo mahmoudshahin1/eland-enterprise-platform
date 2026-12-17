@@ -23,7 +23,26 @@ export interface TrackerStep {
   status: { label: string; tone: StepTone };
   /** Working time since the step before; null on the first step. */
   sincePrevious: string | null;
+  /** The department the quotation left, and the one it went to (Workflow view). */
+  fromDepartment: string | null;
+  toDepartment: string | null;
+  /** Working time the quotation stayed after this step: until the next step, or until now on the last one ('' once closed). */
+  heldFor: string;
+  /** True on the last step while the quotation is still open: the time keeps running. */
+  ongoing: boolean;
 }
+
+/** Where a stage puts the quotation, as a department name. */
+export const STAGE_DEPARTMENT: Record<string, string> = {
+  SALES: 'Sales',
+  TECHNICAL_OFFICE: 'Technical Office',
+  PROCUREMENT: 'Procurement',
+  COSTING: 'Costing',
+  COSTING_QUESTION: 'Costing',
+  CLOSED: 'Closed',
+};
+
+export const stageDepartment = (stage: string | null | undefined): string | null => (stage ? STAGE_DEPARTMENT[stage] ?? stage : null);
 
 export const DEPARTMENT_LABEL: Record<string, string> = {
   SALES: 'Sales',
@@ -75,19 +94,21 @@ export function formatWorkingDuration(ms: number): string {
   return `${one(Math.round((ms / DAY) * 10) / 10)} d`;
 }
 
-type TrackerInput = Pick<QuotationFlowDetail, 'events' | 'versions' | 'created'>;
+type TrackerInput = Pick<QuotationFlowDetail, 'events' | 'versions' | 'created'> & Partial<Pick<QuotationFlowDetail, 'stage'>>;
 
-/** The steps oldest first: Created, then every event on every version. */
-export function buildTrackerSteps(flow: TrackerInput): TrackerStep[] {
+/** The steps oldest first: Created, then every event on every version. `now` ends the last step's time. */
+export function buildTrackerSteps(flow: TrackerInput, now: Date = new Date()): TrackerStep[] {
   const oldestVersion = flow.versions.length ? flow.versions[flow.versions.length - 1] : null;
   const createdAt = flow.created?.at ?? oldestVersion?.createdAt ?? null;
-  const raw: Array<Omit<TrackerStep, 'sincePrevious'>> = [];
+  const raw: Array<Omit<TrackerStep, 'sincePrevious' | 'heldFor' | 'ongoing'>> = [];
   if (createdAt) {
     raw.push({
       key: 'created',
       label: 'Created',
       versionNo: oldestVersion?.versionNo ?? 1,
       department: DEPARTMENT_LABEL.SALES,
+      fromDepartment: null,
+      toDepartment: DEPARTMENT_LABEL.SALES,
       actorName: flow.created?.byName ?? null,
       actorEmail: flow.created?.byEmail ?? null,
       targetName: null,
@@ -104,6 +125,8 @@ export function buildTrackerSteps(flow: TrackerInput): TrackerStep[] {
       label: e.actionLabel,
       versionNo: e.versionNo,
       department: DEPARTMENT_LABEL[e.department] ?? e.department ?? null,
+      fromDepartment: stageDepartment(e.fromStage),
+      toDepartment: stageDepartment(e.toStage),
       actorName: e.actorName,
       actorEmail: e.actorEmail ?? null,
       targetName: e.targetName,
@@ -113,9 +136,17 @@ export function buildTrackerSteps(flow: TrackerInput): TrackerStep[] {
       status: stepStatus(e.toStage, e.toStatus),
     });
   }
+  const open = flow.stage !== 'CLOSED';
   return raw.map((step, i) => {
-    if (i === 0) return { ...step, sincePrevious: null };
+    const last = i === raw.length - 1;
+    const until = last ? now : new Date(raw[i + 1].at);
+    const held = {
+      // A closed quotation's last step has no time after it.
+      heldFor: last && !open ? '' : formatWorkingDuration(workingMsBetween(new Date(step.at), until)),
+      ongoing: last && open,
+    };
+    if (i === 0) return { ...step, ...held, sincePrevious: null };
     const ms = workingMsBetween(new Date(raw[i - 1].at), new Date(step.at));
-    return { ...step, sincePrevious: formatWorkingDuration(ms) };
+    return { ...step, ...held, sincePrevious: formatWorkingDuration(ms) };
   });
 }

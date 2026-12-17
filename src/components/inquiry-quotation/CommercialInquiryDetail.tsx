@@ -1181,9 +1181,13 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     />
   ) : null;
 
+  // 16 Dec decision: on staff pages an older version is read-only (the server refuses every change to it too).
+  // The customer (VIP) portal keeps its own behaviour.
+  const staffOlderVersion = !isCustomer && Boolean(versionView?.isSuperseded);
   const canSubmit =
-    canShowInquirySubmit(inquiry?.status) && (inquiry ? canSubmitInquiry(inquiry) : false);
+    !staffOlderVersion && canShowInquirySubmit(inquiry?.status) && (inquiry ? canSubmitInquiry(inquiry) : false);
   const canCalculate =
+    !staffOlderVersion &&
     canShowInquiryCalculate(inquiry?.status, inquiry?.lines?.length || 0) &&
     (inquiry ? canCalculateInquiry(inquiry) : false);
   // isVipV2Inquiry is defined above for tabsList
@@ -1204,7 +1208,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       : {};
   // A cancel request already waiting for Sales cannot be sent twice.
   const cancelRequestPending = Boolean(inquiry && isCancelRequestPending(inquiry.commercialMetadata));
-  const canCancel = inquiry && inquiry.status !== 'CANCELLED' && inquiry.status !== 'CLOSED' && !cancelRequestPending;
+  const canCancel = !staffOlderVersion && inquiry && inquiry.status !== 'CANCELLED' && inquiry.status !== 'CLOSED' && !cancelRequestPending;
   // Once the sales order exists a cancel is only a request that Sales confirms or declines.
   const cancelNeedsSales = Boolean(inquiry && isInquiryOrdered(inquiry.commercialMetadata));
   const cancelRequestNotice = inquiry && inquiry.status !== 'CANCELLED' ? customerCancelRequestNotice(inquiry.commercialMetadata) : null;
@@ -2748,7 +2752,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
 
             {!isCustomer && headerNav}
 
-            {canQuote && !isVipInquiry && (
+            {canQuote && !isVipInquiry && !staffOlderVersion && (
               <button
                 type="button"
                 onClick={() => void handleGenerateQuotation()}
@@ -2824,7 +2828,21 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         />
       )}
 
-      {inquiry && <InquiryVersionBanner inquiry={inquiry} view={versionView} onOpenVersion={setInquiryId} />}
+      {inquiry && (
+        <InquiryVersionBanner
+          inquiry={inquiry}
+          view={versionView}
+          onOpenVersion={setInquiryId}
+          staff={
+            isCustomer
+              ? undefined
+              : {
+                  onCopy: versionView?.canCopyToNewVersion ? () => setRevisionDialogOpen(true) : undefined,
+                  copyDisabledReason: versionView?.copyBlockedReason,
+                }
+          }
+        />
+      )}
 
       {Boolean(inquiry) && (
       <div className={isCustomer ? 'min-w-0 space-y-3' : 'contents'}>

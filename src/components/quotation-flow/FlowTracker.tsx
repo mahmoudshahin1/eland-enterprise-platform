@@ -11,8 +11,8 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
  * every version newest on top, and every step from Created on, with the department, who, their email,
  * when, a status badge and the working time since the step before.
  */
-export const FlowTracker: React.FC<{ flow: QuotationFlowDetail; onOpenVersion?: (inquiryId: string) => void }> = ({ flow, onOpenVersion }) => {
-  const steps = buildTrackerSteps(flow);
+export const FlowTracker: React.FC<{ flow: QuotationFlowDetail; onOpenVersion?: (inquiryId: string) => void; now?: Date }> = ({ flow, onOpenVersion, now }) => {
+  const steps = buildTrackerSteps(flow, now);
   return (
     <div className="space-y-4" data-testid="flow-tracker">
       <div className="eq-card space-y-3 p-4">
@@ -97,6 +97,20 @@ export const FlowTracker: React.FC<{ flow: QuotationFlowDetail; onOpenVersion?: 
                     {step.actorEmail && <span className="text-slate-500">{step.actorEmail}</span>}
                     {step.targetName && <span>→ {step.targetName}</span>}
                   </div>
+                  {(step.heldFor || (step.fromDepartment && step.toDepartment && step.fromDepartment !== step.toDepartment)) && (
+                    <div className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] text-slate-600" data-testid="flow-tracker-step-move">
+                      {step.fromDepartment && step.toDepartment && step.fromDepartment !== step.toDepartment && (
+                        <span>
+                          {step.fromDepartment} → <span className="font-semibold text-[#002f60]">{step.toDepartment}</span>
+                        </span>
+                      )}
+                      {step.heldFor && (
+                        <span className="tabular-nums" title="Working time until the next step (Sunday to Thursday)">
+                          {step.ongoing ? `There ${step.heldFor} so far` : `Stayed ${step.heldFor}`}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   {step.comment && <p className="mt-1 whitespace-pre-wrap text-[13px] text-slate-700">{step.comment}</p>}
                 </div>
               </li>

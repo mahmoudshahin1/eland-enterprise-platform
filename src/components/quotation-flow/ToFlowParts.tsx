@@ -10,6 +10,7 @@ import {
 import { Pager, PriorityBadge, StatusDot, StatusText, TechnicalOfficeCounter, toStatusTone } from './FlowBits';
 import { donutArcs, shortDate, workingDays, type DonutSegment } from './ToFlowModel';
 import { costingSourceLabel, departmentDaysHere } from './DeptBoxModel';
+import { WorkflowButton } from './WorkflowButton';
 
 /** Loads one server page of a quotation list; reloads when `deps` change and goes back to page 1. */
 export function useFlowPage(load: (page: number) => Promise<FlowPage>, deps: unknown[]) {
@@ -247,7 +248,7 @@ function cell(row: FlowListRow, column: ToFlowColumn): React.ReactNode {
   }
 }
 
-/** Open, then the dialog steps this user may take on the row (Assign, Delegate, Return to box). */
+/** Open, Workflow, then the dialog steps this user may take on the row (Assign, Delegate, Return to box). */
 export const ToRowActions: React.FC<{
   row: FlowListRow;
   actions: FlowAction[];
@@ -258,6 +259,7 @@ export const ToRowActions: React.FC<{
     <button type="button" className="eq-btn2" onClick={() => onOpen(row)} aria-label={`Open ${row.inquiryNumber} V${row.versionNo}`}>
       <ExternalLink className="h-3.5 w-3.5" aria-hidden /> Open
     </button>
+    <WorkflowButton inquiryId={row.inquiryId} className="eq-btn2 whitespace-nowrap" />
     {actions.map((a) => (
       <button key={a} type="button" className="eq-btn2 whitespace-nowrap" onClick={() => onAction(row, a)} aria-label={`${ACTION_LABEL[a]} ${row.inquiryNumber} V${row.versionNo}`}>
         {ACTION_LABEL[a]}

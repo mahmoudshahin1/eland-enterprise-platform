@@ -22,8 +22,10 @@ export const TechQuoteHeader: React.FC<{
   attachments: number | null;
   onOpenAttachments: () => void;
   onOpenBox: () => void;
+  /** More buttons beside the attachments, such as Workflow. */
+  extraActions?: React.ReactNode;
   now?: Date;
-}> = ({ detail, technical, attachments, onOpenAttachments, onOpenBox, now = new Date() }) => {
+}> = ({ detail, technical, attachments, onOpenAttachments, onOpenBox, extraActions, now = new Date() }) => {
   const facts = techQuoteHeaderFacts(detail, technical, now);
   const sentAt = when(facts.sent.at);
   const rows: KeyFact[] = [
@@ -77,6 +79,7 @@ export const TechQuoteHeader: React.FC<{
             >
               <Paperclip className="h-3.5 w-3.5" /> {attachments === null ? '…' : attachments} {attachments === 1 ? 'attachment' : 'attachments'}
             </button>
+            {extraActions}
             <StatusText label={detail.whereNow} tone={toStatusTone(detail.toStatus)} />
           </>
         }

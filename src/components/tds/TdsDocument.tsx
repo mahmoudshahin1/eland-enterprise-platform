@@ -1,6 +1,7 @@
 import React from 'react';
 import type { TdsSheet } from '../../domain/tds/tdsSheetModel';
 import { cableHeroSvgMarkup } from './tdsDiagrams';
+import { ElsewedyHelalWordmark } from './ElsewedyHelalWordmark';
 import { SPECIFICATION_HEADERS, electricalHeaders } from '../../domain/tds/tdsTableLabels';
 import { TDS_ICON_PATHS, TDS_PALETTE as P, TDS_SHEATH_SWATCH } from '../../domain/tds/tdsPalette';
 
@@ -14,13 +15,17 @@ export const TDS_CSS = `
 .tds-root { font-family: Inter, 'Segoe UI', Arial, sans-serif; color: ${P.text}; }
 .tds-root, .tds-root * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .tds-page { position: relative; box-sizing: border-box; width: 210mm; height: 296.5mm; padding: 9mm 11mm 0; background: #fff; overflow: hidden; page-break-after: avoid; }
-.tds-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8mm; }
-.tds-logo { height: 13mm; width: auto; }
-.tds-title { text-align: right; }
-.tds-title h1 { margin: 0; font-size: 6.4mm; letter-spacing: 2mm; font-weight: 800; color: ${P.navy}; }
-.tds-title .tds-category { margin-top: 1mm; font-size: 3.3mm; letter-spacing: 0.6mm; color: ${P.blueBright}; }
-.tds-draft { margin-top: 1.8mm; font-size: 2.5mm; font-weight: 700; color: ${P.draftRed}; }
-.tds-meta { margin-top: 1mm; font-size: 2.3mm; color: ${P.text}; }
+.tds-head { display: flex; justify-content: space-between; align-items: center; gap: 6mm; box-sizing: border-box; height: 31mm; margin: -9mm -11mm 0; padding: 0 11mm 0 9.5mm; background: linear-gradient(180deg, rgba(255,255,255,0.08) 0, rgba(255,255,255,0) 17mm), ${P.navy}; border-bottom: 0.9mm solid ${P.accent}; }
+.tds-brand { display: flex; align-items: center; gap: 4mm; flex: none; }
+.tds-logo { height: 15mm; width: auto; }
+.tds-brand-rule { width: 0.2mm; height: 13mm; background: rgba(255,255,255,0.35); }
+.tds-wordmark { height: 10mm; width: auto; margin-left: 0.5mm; }
+.tds-title { text-align: right; min-width: 0; }
+.tds-title h1 { margin: 0; font-size: 5.4mm; letter-spacing: 1.25mm; font-weight: 800; color: ${P.white}; }
+.tds-title .tds-category { margin-top: 0.6mm; font-size: 3mm; letter-spacing: 0.55mm; color: #9cc3ee; }
+.tds-draft-row { display: flex; justify-content: flex-end; margin-top: 1.6mm; }
+.tds-draft { padding: 0.8mm 2mm; border-radius: 2mm; background: #fdeceb; font-size: 2.3mm; font-weight: 700; color: ${P.draftRed}; }
+.tds-meta { margin-top: 0.8mm; font-size: 2.3mm; color: #dbe6f4; }
 .tds-meta b { font-weight: 700; }
 .tds-hero { display: flex; justify-content: space-between; margin-top: 2mm; gap: 6mm; }
 .tds-designation { font-size: 16mm; line-height: 1; font-weight: 900; color: ${P.blue}; letter-spacing: -0.5mm; }
@@ -103,18 +108,24 @@ const IconTemperature = () => <IconSvg paths={TDS_ICON_PATHS.temperature} stroke
 const IconFlame = () => <IconSvg paths={TDS_ICON_PATHS.flame} fill={P.draftRed} />;
 const IconBend = () => <IconSvg paths={TDS_ICON_PATHS.bend} stroke={P.accent} strokeWidth={2} />;
 
-export const TdsDocument: React.FC<{ sheet: TdsSheet; logoSrc?: string }> = ({ sheet, logoSrc = '/brand/energya-cables-logo.svg' }) => {
+/** White Energya Cables logo for the navy header band (the same artwork the server PDF uses). */
+export const TDS_LOGO_PATH = '/brand/energya-cables-logo-white.png';
+
+export const TdsDocument: React.FC<{ sheet: TdsSheet; logoSrc?: string }> = ({ sheet, logoSrc = TDS_LOGO_PATH }) => {
   const e = sheet.electrical;
   const spec = sheet.specification;
   return (
     <div className="tds-root">
       <article className={`tds-page${sheet.legend.length > 6 ? ' tds-compact' : ''}`} aria-label={`Technical Data Sheet ${sheet.materialNumber}`}>
         <header className="tds-head">
-          <img className="tds-logo" src={logoSrc} alt="Energya Cables — Elsewedy Helal" />
+          <div className="tds-brand">
+            <img className="tds-logo" src={logoSrc} alt="Energya Cables" />
+            <span className="tds-brand-rule" aria-hidden="true" />
+            <ElsewedyHelalWordmark className="tds-wordmark" />
+          </div>
           <div className="tds-title">
             <h1>TECHNICAL DATA SHEET</h1>
             <div className="tds-category">{sheet.categoryTitle}</div>
-            {sheet.draft && <div className="tds-draft">{sheet.draftNotice}</div>}
             <div className="tds-meta">
               <b>Document:</b> {sheet.documentNumber} · <b>Rev.</b> {sheet.revision} · <b>Issued:</b> {sheet.issued}
             </div>
@@ -123,6 +134,11 @@ export const TdsDocument: React.FC<{ sheet: TdsSheet; logoSrc?: string }> = ({ s
             </div>
           </div>
         </header>
+        {sheet.draft && (
+          <div className="tds-draft-row">
+            <div className="tds-draft">{sheet.draftNotice}</div>
+          </div>
+        )}
 
         <section className="tds-hero">
           <div>

@@ -20,6 +20,8 @@ import { FlowActionDialog } from './FlowActionDialog';
 import { Pager, PriorityBadge, StatusText, TechnicalOfficeCounter, toStatusTone } from './FlowBits';
 import { FlowTracker } from './FlowTracker';
 import { SALES_REGISTER_TITLE } from '../../domain/salesQuotationNumber';
+import { OlderVersionBanner } from './OlderVersionBanner';
+import { WorkflowButton } from './WorkflowButton';
 
 /**
  * Sales side of the Technical Office path: every quotation Sales has sent, where it is now, the counters,
@@ -371,6 +373,13 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
     setSelectedId(inquiryId);
   };
 
+  // Copy to new version from an older version: the copy becomes the newest and opens here.
+  const copied = (newInquiryId: string) => {
+    setNotice('Copied to a new version. It is now the newest version.');
+    setSelectedId(newInquiryId);
+    void loadList();
+  };
+
   const openByNumber = (e: React.FormEvent) => {
     e.preventDefault();
     const value = openNumber.trim();
@@ -514,6 +523,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
                     {ACTION_LABEL[a]}
                   </button>
                 ))}
+                <WorkflowButton inquiryId={detail.inquiryId} />
                 <button type="button" className="eq-btn2" onClick={() => onOpenQuotation(detail.inquiryId)}>
                   Open in {SALES_REGISTER_TITLE}
                 </button>
@@ -529,11 +539,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
                   This is a VIP (Eland) inquiry. It keeps its own flow and does not go to the Technical Office.
                 </p>
               )}
-              {!detail.isCurrent && (
-                <p className="border border-[#f05335] bg-[#fdf0ed] px-3 py-2 text-[13px] text-[#002f60]" role="note">
-                  V{detail.versionNo} is an old version and read-only.
-                </p>
-              )}
+              <OlderVersionBanner detail={detail} onOpenVersion={select} onCopied={copied} />
               {detail.isCurrent && detail.toStatus === 'RETURNED_TO_SALES' && (
                 <div className="border-l-4 border-[#f05335] bg-[#fdf0ed] px-3 py-2 text-[13px]" role="note">
                   <span className="font-bold text-[#f05335]">Returned by the Technical Office. </span>

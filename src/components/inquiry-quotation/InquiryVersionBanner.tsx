@@ -12,8 +12,48 @@ export const InquiryVersionBanner: React.FC<{
   inquiry: InquiryVersionRow;
   view: InquiryVersionView | null;
   onOpenVersion?: (inquiryId: string) => void;
-}> = ({ inquiry, view, onOpenVersion }) => {
+  /**
+   * Staff pages (16 Dec decision): an older version says which one is the newest and offers Copy to new version
+   * to those allowed. Left out on the customer (VIP) portal, which keeps its own wording.
+   */
+  staff?: { onCopy?: () => void; copyDisabledReason?: string | null };
+}> = ({ inquiry, view, onOpenVersion, staff }) => {
   if (!view) return null;
+  if (staff && view.isSuperseded && view.currentVersion && view.versionNo < view.currentVersion.versionNo) {
+    const newest = view.currentVersion;
+    return (
+      <div
+        role="status"
+        data-testid="inquiry-version-banner"
+        className="flex flex-wrap items-center gap-2 rounded-none border border-accent-500 bg-orange-50 px-4 py-2.5 text-xs text-brand-900"
+      >
+        <Lock className="h-3.5 w-3.5 text-accent-500" aria-hidden="true" />
+        <span className="font-bold">
+          You're viewing V{view.versionNo}; V{newest.versionNo} is the newest.
+        </span>
+        <span>This version is read-only. To change it, copy it to a new version, which becomes the newest.</span>
+        <button
+          type="button"
+          className="font-bold text-brand-700 underline underline-offset-2 hover:text-brand-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
+          onClick={() => onOpenVersion?.(newest.id)}
+        >
+          Open V{newest.versionNo}
+        </button>
+        {staff.onCopy && (
+          <button
+            type="button"
+            className="ml-auto inline-flex items-center px-3 py-1.5 text-xs font-bold bg-brand-500 text-white hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50"
+            onClick={staff.onCopy}
+            disabled={Boolean(staff.copyDisabledReason)}
+            title={staff.copyDisabledReason || undefined}
+            data-testid="inquiry-version-banner-copy"
+          >
+            Copy to new version
+          </button>
+        )}
+      </div>
+    );
+  }
   const showLocked = view.state === 'APPROVED' || view.state === 'SUBMITTED';
   if (!view.isSuperseded && !showLocked) return null;
   return (

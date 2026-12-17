@@ -434,3 +434,6 @@ src/domain/salesQuotationNumber.test.ts
 src/server/salesQuotationNumbering.db.test.ts
 src/components/inquiry-quotation/commercialListWording.test.ts
 src/components/quotation-flow/RecordWording.dom.test.tsx
+src/server/olderVersionReadOnly.db.test.ts
+src/components/quotation-flow/WorkflowViews.test.tsx
+src/components/quotation-flow/WorkflowButton.db.test.tsx

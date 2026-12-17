@@ -12,6 +12,8 @@ import {
 } from '../../services/quotationFlowApiService';
 import { FlowActionDialog } from './FlowActionDialog';
 import { FlowTracker } from './FlowTracker';
+import { OlderVersionBanner } from './OlderVersionBanner';
+import { WorkflowButton } from './WorkflowButton';
 import { ToFlowFilters, ToFlowTable, useFlowPage, type ToFlowColumn } from './ToFlowParts';
 import { EMPTY_FILTER, type FlowFilterValue } from './ToFlowModel';
 import { DEPT_BOX_TEXT, DEPT_SHOWS_TECHNICAL_VIEW, deptActions, type DeptBoxDepartment, type CostingScope } from './DeptBoxModel';
@@ -153,6 +155,7 @@ export const DepartmentQuotationBox: React.FC<{
             loading={list.loading}
             emptyText={text.empty}
             selectedId={selectedId}
+            renderActions={(row) => <WorkflowButton inquiryId={row.inquiryId} compact />}
             onOpen={(row) => {
               setNotice(null);
               onSelect(row.inquiryId === selectedId ? null : row.inquiryId);
@@ -180,10 +183,12 @@ export const DepartmentQuotationBox: React.FC<{
                 ) : (
                   <span className="text-[13px] text-slate-600">{text.readOnly}</span>
                 )}
-                <button type="button" className="eq-btn2 ml-auto" onClick={() => onSelect(null)}>
+                <WorkflowButton inquiryId={detail.inquiryId} className="eq-btn2 ml-auto" />
+                <button type="button" className="eq-btn2" onClick={() => onSelect(null)}>
                   Close
                 </button>
               </div>
+              <OlderVersionBanner detail={detail} onOpenVersion={(id) => onSelect(id)} />
               <FlowTracker flow={detail} onOpenVersion={(id) => onSelect(id)} />
             </>
           )}

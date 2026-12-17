@@ -1498,7 +1498,8 @@ export async function cancelInquiry(inquiryId: string, actor: RequestActor, inpu
   }
 
   const byCustomer = actor.userType === 'customer';
-  if (byCustomer && inquiry.isCurrent === false) {
+  // Owner decision (16 Dec): an older version is read-only history for everyone; the newest version is cancelled.
+  if (inquiry.isCurrent === false) {
     throw cancelCodedError('Only the current version can be cancelled. Open the latest version to cancel it.', 'INVALID_STATE');
   }
   const reason = normalizeCancelReason(input.reason) || null;
@@ -2246,6 +2247,12 @@ export async function createQuotationFromInquiry(
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
   // Technical Office path: a version on the path is submitted or priced only after release.
   assertVersionPriceable(inquiry);
+  // Owner decision (16 Dec): an older version is read-only; a quotation is made from the newest version.
+  if (inquiry.isCurrent === false) {
+    const err = new Error(inquiryEditBlockedReason(inquiry) || `V${inquiry.versionNo} is an earlier version and is read-only.`);
+    (err as Error & { code: string }).code = 'INVALID_STATE';
+    throw err;
+  }
 
   if (isV2InquiryMetadata(inquiry.commercialMetadata)) {
     const err = new Error(
@@ -2369,6 +2376,12 @@ export async function createQuotationRevision(
     throw err;
   }
   assertVersionPriceable(current.inquiry);
+  // Owner decision (16 Dec): the quotation of an older inquiry version is history; revise the newest version's.
+  if (current.inquiry && current.inquiry.isCurrent === false) {
+    const err = new Error(inquiryEditBlockedReason(current.inquiry) || `V${current.inquiry.versionNo} is an earlier version and is read-only.`);
+    (err as Error & { code: string }).code = 'INVALID_STATE';
+    throw err;
+  }
 
   const nextVersionNo = current.versionNo + 1;
 
