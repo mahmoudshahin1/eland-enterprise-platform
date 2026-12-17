@@ -5,6 +5,7 @@
  */
 
 import { getPrisma } from './db';
+import { readContainerStudyStamp, technicalDrumFingerprint } from './technicalContainerStamp';
 
 export interface QuotationTechnicalSummary {
   cables: number;
@@ -81,8 +82,8 @@ const LIVE_STUDY = new Set(['DRAFT', 'VALIDATED', 'CONFIRMED']);
 export async function getQuotationTechnicalSummary(inquiryId: string): Promise<QuotationTechnicalSummary | null> {
   const prisma = getPrisma();
   if (!prisma) return null;
-  const [lines, studies] = await Promise.all([
-    prisma.commercialInquiryLine.findMany({ where: { inquiryId }, select: { drumSchedule: true } }),
+  const [lines, studies, inquiry] = await Promise.all([
+    prisma.commercialInquiryLine.findMany({ where: { inquiryId }, select: { id: true, materialNumber: true, requestedLengthMeters: true, drumSchedule: true } }),
     prisma.containerStudy.findMany({
       where: { inquiryId },
       orderBy: [{ createdAt: 'desc' }],
@@ -92,6 +93,7 @@ export async function getQuotationTechnicalSummary(inquiryId: string): Promise<Q
         currentResult: { select: { containers: { select: { typeCode: true, drumCountQ3: true, utilizationWeightPct: true } } } },
       },
     }),
+    prisma.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { commercialMetadata: true } }),
   ]);
   const perLine = lines.map((l) => countScheduleDrums(l.drumSchedule));
   // The same study the container study screen shows: the newest live one, else the newest.
@@ -100,6 +102,15 @@ export async function getQuotationTechnicalSummary(inquiryId: string): Promise<Q
     (study?.currentResult?.containers ?? []).map((c) => ({ typeCode: c.typeCode, drumCountQ3: c.drumCountQ3, utilizationWeightPct: Number(c.utilizationWeightPct ?? 0) })),
     study?.shipmentGroup?.containerTypePreferenceCode ?? null
   );
+  // No server study: the plan the engineer built on the quotation page (the Eland way, in the browser),
+  // as long as the drums did not change after it.
+  const stamp = counted.containers === null ? readContainerStudyStamp(inquiry?.commercialMetadata, inquiryId) : null;
+  const browserPlan = stamp?.plan && stamp.fingerprint === technicalDrumFingerprint(lines) ? stamp.plan : null;
+  if (browserPlan) {
+    counted.containers = browserPlan.containers;
+    counted.typeCode = browserPlan.containerTypeCode;
+    counted.selected = browserPlan.selected;
+  }
   return {
     cables: lines.length,
     cablesWithDrums: perLine.filter((n) => n > 0).length,

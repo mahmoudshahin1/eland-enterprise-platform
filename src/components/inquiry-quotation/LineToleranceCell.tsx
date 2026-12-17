@@ -3,7 +3,8 @@ import type { CommercialInquiryLineDto } from '../../services/commercialInquiryA
 import { formatLineTolerance, resolveLineTolerance } from '../../domain/drumScheduleSummary';
 
 interface LineToleranceCellProps {
-  line: CommercialInquiryLineDto;
+  /** Only the line's id, number and tolerance are read (the Technical Office page passes its own line). */
+  line: Pick<CommercialInquiryLineDto, 'id' | 'lineNumber' | 'cableTolerancePercent' | 'configurationPayload'>;
   editable: boolean;
   /** Saves the +/− tolerance (percent) of the line, or clears it with nulls; rejects with the API error. */
   onCommit: (plusPercent: number | null, minusPercent: number | null) => Promise<void>;

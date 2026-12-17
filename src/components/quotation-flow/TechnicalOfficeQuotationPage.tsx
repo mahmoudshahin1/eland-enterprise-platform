@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ACTION_LABEL as ACTION_DONE_LABEL } from '../../domain/quotationFlow';
 import { useNavigate } from 'react-router-dom';
-import { Lock, Paperclip, Plus, RefreshCw } from 'lucide-react';
+import { Lock, Plus, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { PageHeader } from '../ui/PageHeader';
 import { Tabs } from '../ui/Tabs';
 import { Modal } from '../ui/Modal';
 import { ErrorState } from '../ui/ErrorState';
@@ -17,17 +16,18 @@ import {
   type QuotationFile,
   type QuotationFlowDetail,
   type RecalculateLineResult,
+  type TechnicalContainerPlan,
   type TechnicalLine,
   type TechnicalQuotation,
 } from '../../services/quotationFlowApiService';
-import { FlowCountersPanel, PriorityBadge, StatusText, toStatusTone } from './FlowBits';
 import { FlowTracker } from './FlowTracker';
 import { TechQuoteCableGrid } from './TechQuoteCableGrid';
 import { TechQuoteCuttingDialog } from './TechQuoteCuttingDialog';
 import { TechQuoteAddCable } from './TechQuoteAddCable';
 import { TechQuoteDecisions } from './TechQuoteDecisions';
 import { TechQuoteContainerStudy } from './TechQuoteContainerStudy';
-import { TechQuoteActivity, TechQuoteAttachments, TechQuoteChat, TechQuoteStageStrip } from './TechQuotePanels';
+import { TechQuoteActivity, TechQuoteAttachments, TechQuoteChat } from './TechQuotePanels';
+import { TechQuoteHeader } from './TechQuoteHeader';
 import { currentVersionOf, tdsProgress } from './TechQuoteHelpers';
 
 interface ConfirmState {
@@ -81,6 +81,8 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const loadSeq = useRef(0);
+  const reorderChain = useRef<Promise<void>>(Promise.resolve());
+  const reorderSeq = useRef(0);
 
   const load = useCallback(
     async (initial: boolean) => {
@@ -212,9 +214,46 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
     }
   };
 
-  const onContainersCalculated = () => {
+  /**
+   * The engineer moved a cable: the grid shows the new order at once, and the moves are saved one after
+   * another (the last one wins). On an error the page reloads the order the server has.
+   */
+  const reorderLines = (lineIds: string[]) => {
+    const byId = new Map(technical.lines.map((l) => [l.id, l]));
+    setTechnical({ ...technical, lines: lineIds.flatMap((id, i) => (byId.has(id) ? [{ ...byId.get(id)!, lineNumber: i + 1 }] : [])) });
+    setOpError(null);
+    setNotice(null);
+    const seq = ++reorderSeq.current;
+    reorderChain.current = reorderChain.current.then(async () => {
+      try {
+        const next = await quotationFlowApi.reorderLines(token, detail.inquiryId, lineIds);
+        if (seq !== reorderSeq.current) return;
+        setTechnical(next);
+        setNotice('Cable order saved.');
+        setActivityKey((k) => k + 1);
+      } catch (e) {
+        if (seq !== reorderSeq.current) return;
+        setOpError(flowErrorMessage(e, 'The new cable order was not saved.'));
+        void load(false);
+      }
+    });
+  };
+
+  /** Saves the + / − tolerance typed in the grid; an error goes back to the cell, which shows it. */
+  const saveTolerance = async (line: TechnicalLine, plusPercent: number | null, minusPercent: number | null) => {
+    const next = await quotationFlowApi.updateLine(token, detail.inquiryId, line.id, {
+      cableTolerancePercent: plusPercent,
+      cableToleranceNegativePercent: minusPercent,
+    });
+    setTechnical(next);
+    setOpError(null);
+    setNotice(`Tolerance saved for line ${line.lineNumber}.`);
+    setActivityKey((k) => k + 1);
+  };
+
+  const onContainersCalculated = (plan: TechnicalContainerPlan | null) => {
     quotationFlowApi
-      .stampContainerStudy(token, detail.inquiryId)
+      .stampContainerStudy(token, detail.inquiryId, plan)
       .then((next) => {
         setTechnical(next);
         setActivityKey((k) => k + 1);
@@ -226,77 +265,13 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
 
   return (
     <div className="space-y-4" data-testid="techquote-page">
-      <PageHeader
-        breadcrumbs={[
-          { label: 'Technical Office', onClick: () => navigate('/internal/technical-office') },
-          { label: detail.inquiryNumber },
-        ]}
-        title={
-          <span>
-            {detail.inquiryNumber} <span className="text-slate-500">· V{detail.versionNo}</span>
-          </span>
-        }
-        description={[detail.customerName, detail.projectName].filter(Boolean).join(' · ') || undefined}
-        actions={
-          <>
-            <button
-              type="button"
-              className="inline-flex items-center gap-1 border border-[#ccdcec] px-2 py-0.5 text-[12px] text-[#002f60] hover:border-[#0050a2]"
-              onClick={() => setTab('attachments')}
-              title="Open the attachments"
-              data-testid="techquote-attachment-count"
-            >
-              <Paperclip className="h-3.5 w-3.5" /> {files === null ? '…' : attachments} {attachments === 1 ? 'attachment' : 'attachments'}
-            </button>
-            <PriorityBadge priority={detail.priority} />
-            {detail.marketRegionLabel && <span className="border border-[#ccdcec] px-2 py-0.5 text-[12px]">{detail.marketRegionLabel}</span>}
-            <StatusText label={detail.whereNow} tone={toStatusTone(detail.toStatus)} />
-          </>
-        }
+      <TechQuoteHeader
+        detail={detail}
+        technical={technical}
+        attachments={files === null ? null : attachments}
+        onOpenAttachments={() => setTab('attachments')}
+        onOpenBox={() => navigate('/internal/technical-office')}
       />
-
-      <div className="eq-card space-y-3 p-4">
-        <TechQuoteStageStrip stage={detail.stage} toStatus={detail.toStatus} />
-        <div className="grid grid-cols-2 gap-3 text-[13px] sm:grid-cols-4 lg:grid-cols-6">
-          <div>
-            <div className="text-[11px] uppercase text-slate-500">Customer</div>
-            <div className="font-semibold text-[#002f60]">{detail.customerName ?? '—'}</div>
-          </div>
-          <div>
-            <div className="text-[11px] uppercase text-slate-500">Project</div>
-            <div className="font-semibold text-[#002f60]">{detail.projectName ?? '—'}</div>
-          </div>
-          <div>
-            <div className="text-[11px] uppercase text-slate-500">Region</div>
-            <div className="font-semibold text-[#002f60]">{detail.marketRegionLabel ?? '—'}</div>
-          </div>
-          <div>
-            <div className="text-[11px] uppercase text-slate-500">Where now</div>
-            <div className="font-semibold text-[#002f60]">{detail.whereNow}</div>
-          </div>
-          <div>
-            <div className="text-[11px] uppercase text-slate-500">Engineer</div>
-            <div className="font-semibold text-[#002f60]">{detail.holderName ?? 'Not taken yet'}</div>
-          </div>
-          <div>
-            <div className="text-[11px] uppercase text-slate-500">Sales</div>
-            <div className="font-semibold text-[#002f60]">{detail.salesUserName ?? '—'}</div>
-          </div>
-          {technical.customerReference && (
-            <div>
-              <div className="text-[11px] uppercase text-slate-500">Customer reference</div>
-              <div className="font-semibold text-[#002f60]">{technical.customerReference}</div>
-            </div>
-          )}
-        </div>
-        {detail.lastComment && (
-          <div className="border-l-4 border-[#f05335] bg-slate-50 px-3 py-2 text-[13px] text-slate-700">
-            <span className="font-semibold">Last comment: </span>
-            {detail.lastComment}
-          </div>
-        )}
-        <FlowCountersPanel counters={detail.counters} />
-      </div>
 
       {!detail.isCurrent && (
         <div className="flex flex-wrap items-center gap-3 border border-[#f05335] bg-orange-50 px-4 py-3 text-[13px] text-[#002f60]" role="status" data-testid="techquote-earlier-version">
@@ -449,6 +424,8 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
                   void lineOp(line, () => quotationFlowApi.updateLine(token, detail.inquiryId, line.id, { requestedLengthMeters: metres }), 'Required length saved.')
                 }
                 onOpenCutting={(line) => setCuttingLineId(line.id)}
+                onReorder={reorderLines}
+                onSaveTolerance={saveTolerance}
                 onUploadTds={(line, file) =>
                   void lineOp(line, () => quotationFlowApi.uploadTechnicalOffer(token, detail.inquiryId, line.id, file), `Technical offer uploaded for line ${line.lineNumber}.`)
                 }

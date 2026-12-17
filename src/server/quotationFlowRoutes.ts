@@ -28,6 +28,7 @@ import {
   listTechnicalActivity,
   postQuotationChat,
   readQuotationFile,
+  reorderTechnicalOfficeLines,
   readTechnicalLineFile,
   readTechnicalOffer,
   recalculateTechnicalOfficeLine,
@@ -120,6 +121,7 @@ quotationFlowRouter.patch('/quotations/:id/routing', route((req, actor) => setQu
 
 quotationFlowRouter.get('/quotations/:id/technical', route((req, actor) => getTechnicalOfficeQuotation(req.params.id, actor)));
 quotationFlowRouter.post('/quotations/:id/technical/lines', route((req, actor) => addTechnicalOfficeLine(req.params.id, req.body || {}, actor)));
+quotationFlowRouter.post('/quotations/:id/technical/lines/reorder', route((req, actor) => reorderTechnicalOfficeLines(req.params.id, req.body || {}, actor)));
 quotationFlowRouter.patch('/quotations/:id/technical/lines/:lineId', route((req, actor) => updateTechnicalOfficeLine(req.params.id, req.params.lineId, req.body || {}, actor)));
 quotationFlowRouter.delete('/quotations/:id/technical/lines/:lineId', route((req, actor) => deleteTechnicalOfficeLine(req.params.id, req.params.lineId, actor)));
 quotationFlowRouter.post(
@@ -131,7 +133,7 @@ quotationFlowRouter.post(
   route((req, actor) => suggestTechnicalOfficeDrums(req.params.id, req.params.lineId, req.body || {}, actor))
 );
 quotationFlowRouter.post('/quotations/:id/technical/recalculate', route((req, actor) => recalculateTechnicalOfficeQuotation(req.params.id, actor)));
-quotationFlowRouter.post('/quotations/:id/technical/container-study/calculated', route((req, actor) => stampTechnicalContainerStudy(req.params.id, actor)));
+quotationFlowRouter.post('/quotations/:id/technical/container-study/calculated', route((req, actor) => stampTechnicalContainerStudy(req.params.id, actor, req.body || {})));
 quotationFlowRouter.get('/quotations/:id/technical/activity', route((req, actor) => listTechnicalActivity(req.params.id, actor)));
 quotationFlowRouter.get('/quotations/:id/chat', route((req, actor) => listQuotationChat(req.params.id, actor)));
 quotationFlowRouter.post('/quotations/:id/chat', route((req, actor) => postQuotationChat(req.params.id, req.body || {}, actor)));

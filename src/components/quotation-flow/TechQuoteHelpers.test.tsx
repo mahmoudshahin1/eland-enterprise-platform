@@ -4,28 +4,19 @@ import { readFileSync } from 'node:fs';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { FlowCounters, QuotationFlowDetail, TechnicalDrumInfo, TechnicalLine } from '../../services/quotationFlowApiService';
-import { MemoryRouter } from 'react-router-dom';
-import { AuthProvider } from '../../context/AuthContext';
 import {
-  blankCuttingRow,
-  certifiedContainerKey,
-  containerDrumInputs,
-  containerDrumsRefreshToken,
   cuttingProgress,
-  cuttingRowsProblem,
   flowStageSteps,
   lineDrumCount,
+  lineTolerance,
   lineTolerancePercent,
+  moveLineIds,
   physicalDrumRows,
-  rowsFromSuggestion,
-  rowsMatchSuggestion,
   cuttingSummary,
   currentVersionOf,
   groupDecisions,
   lengthDifference,
-  manualScheduleFromRows,
   releaseBlockedReason,
-  rowsFromSchedule,
   scheduleTotalM,
   tdsProgress,
 } from './TechQuoteHelpers';
@@ -127,25 +118,7 @@ describe('TechQuote helpers: drums against the required length', () => {
     assert.equal(lengthDifference(1234.5, 1000).label, '+234.5 m');
   });
 
-  it('checks the manual rows before Save and writes a MANUAL schedule', () => {
-    const rows = [{ ...blankCuttingRow(1), drumCode: 'EWD630', cuttingLengthM: '500' }];
-    assert.equal(cuttingRowsProblem(rows, '1'), null);
-    assert.match(String(cuttingRowsProblem([{ ...rows[0], drumCode: '' }], '1')), /drum code/);
-    assert.match(String(cuttingRowsProblem([{ ...rows[0], noOfDrums: '1.5' }], '1')), /whole number/);
-    assert.match(String(cuttingRowsProblem([{ ...rows[0], cuttingLengthM: '0' }], '1')), /cutting length/);
-    assert.match(String(cuttingRowsProblem(rows, '-1')), /cable tolerance/);
-    assert.deepEqual(manualScheduleFromRows(rows, '1'), {
-      cableTolerancePercent: 1,
-      rows: [{ drumCode: 'EWD630', noOfDrums: 1, cuttingLengthM: 500, drumTolerancePercent: 1 }],
-      source: 'MANUAL',
-    });
-    assert.equal(manualScheduleFromRows([], '1'), null, 'no rows clears the drums');
-  });
-
-  it('reads a saved schedule into editable rows and a summary', () => {
-    const rows = rowsFromSchedule(line().drumSchedule);
-    assert.equal(rows.length, 2);
-    assert.equal(rows[0].noOfDrums, '2');
+  it('sums up a saved schedule', () => {
     assert.equal(cuttingSummary(line().drumSchedule), '3 drums · 1,050 m');
     assert.equal(cuttingSummary(null), 'Not set');
   });
@@ -200,7 +173,10 @@ describe('TechQuote components', () => {
     assert.ok(!/price|cost|currency/i.test(html));
     assert.ok(html.includes('50 m over'), 'over the required length');
     assert.match(html, /data-testid="techquote-drum-count"[^>]*>3</, 'two rows of 2 and 1 drums = 3 drums');
-    assert.match(html, /data-testid="techquote-tolerance"[^>]*>1 ?%/);
+    assert.match(html, /data-testid="techquote-tolerance"[^>]*><span[^>]*>±1%</, 'the line tolerance, read-only');
+    assert.ok(html.includes('techquote-drum-summary'), 'the saved drums are shown under the cable');
+    assert.ok(html.includes('2 × EWD630 @ 400 m'));
+    assert.ok(!html.includes('techquote-move-handle'), 'no moving cables while read-only');
     assert.ok(html.includes('Cutting &amp; Drums'), 'the button reads Cutting & Drums even read-only');
     assert.ok(html.includes('Missing'));
     assert.ok(!html.includes('Upload TDS'), 'read-only until the engineer takes it');
@@ -212,6 +188,19 @@ describe('TechQuote components', () => {
     assert.ok(html.includes('aria-label="Description 2 of line 1"'));
     assert.ok(html.includes('Upload TDS'));
     assert.ok(html.includes('Cutting &amp; Drums'));
+    assert.ok(!html.includes('techquote-move-handle'), 'one cable: nothing to move');
+  });
+
+  it('lets the holder move cables and type the + / − tolerance', () => {
+    const lines = [line(), line({ id: 'l2', lineNumber: 2, cableTolerancePercent: null })];
+    const html = renderToStaticMarkup(
+      <TechQuoteCableGrid lines={lines} canEdit {...gridProps} onReorder={noop} onSaveTolerance={async () => undefined} />
+    );
+    assert.equal((html.match(/data-testid="techquote-move-handle"/g) || []).length, 2);
+    assert.ok(html.includes('Move line 2, position 2 of 2. Use the up and down arrow keys.'));
+    assert.ok(html.includes('aria-label="Tolerance plus percent for line 2"'));
+    assert.ok(html.includes('aria-label="Tolerance minus percent for line 1"'));
+    assert.match(html, /aria-label="Tolerance plus percent for line 2"[^>]*value="1"|value="1"[^>]*aria-label="Tolerance plus percent for line 2"/, 'a line nobody set shows 1 %');
   });
 
   it('disables Release until every cable has its TDS and keeps Reject apart', () => {
@@ -224,38 +213,41 @@ describe('TechQuote components', () => {
     assert.ok(!html.includes('techquote-action-take'));
   });
 
-  it('hides the container study for Local and Ex-Works until asked, shows it for export', () => {
+  it('shows the container study only when the button is pressed, with no freight', () => {
     const props = { inquiryId: 'q', canEdit: true, lines: [line()], drums: {}, onCalculated: noop };
     const local = renderToStaticMarkup(<TechQuoteContainerStudy {...props} shownByDefault={false} hiddenReason="LOCAL" marketRegion="LOCAL" stamp={null} />);
     assert.ok(local.includes('Show container study'));
     assert.ok(local.includes('Local quotation'));
-    assert.ok(!local.includes('techquote-container-panel'));
+    assert.ok(!local.includes('techquote-container-plan'));
     const exw = renderToStaticMarkup(<TechQuoteContainerStudy {...props} shownByDefault={false} hiddenReason="EX_WORKS" marketRegion="EXPORT_EUROPE" stamp={null} />);
     assert.ok(exw.includes('Ex-Works'));
     const exportHtml = renderToStaticMarkup(
-      <MemoryRouter>
-        <AuthProvider>
-          <TechQuoteContainerStudy {...props} shownByDefault hiddenReason={null} marketRegion="EXPORT_EUROPE" stamp={{ calculatedAt: '2026-01-01T10:00:00Z', calculatedBy: 'Eng', stale: true }} />
-        </AuthProvider>
-      </MemoryRouter>
+      <TechQuoteContainerStudy
+        {...props}
+        shownByDefault
+        hiddenReason={null}
+        marketRegion="EXPORT_EUROPE"
+        stamp={{ calculatedAt: '2026-01-01T10:00:00Z', calculatedBy: 'Eng', stale: true, plan: { containerTypeCode: '40HQ', containers: 1, selected: false } }}
+      />
     );
-    assert.ok(!exportHtml.includes('Show container study'));
-    assert.ok(exportHtml.includes('Out of date · Recalculate'), 'stale marker after the drums changed');
-    assert.ok(exportHtml.includes('Recalculate containers'));
-    assert.ok(!/shipping cost/i.test(exportHtml), 'no shipping cost for the Technical Office');
+    assert.ok(exportHtml.includes('Show container study'), 'export too: the study appears when the engineer asks');
+    assert.ok(exportHtml.includes('Export quotation'));
+    assert.ok(exportHtml.includes('Out of date: the drums changed'), 'stale marker after the drums changed');
+    assert.ok(!/freight|shipping cost|\$/i.test(exportHtml), 'no freight or prices for the Technical Office');
   });
 
-  it('never calls a commercial endpoint and never auto-optimizes on open', () => {
+  it('saves only from the popup buttons, and only through the Technical Office path', () => {
     const dir = 'src/components/quotation-flow/';
-    for (const file of ['TechnicalOfficeQuotationPage.tsx', 'TechQuoteCableGrid.tsx', 'TechQuoteCuttingDialog.tsx', 'TechQuoteAddCable.tsx', 'TechQuoteDecisions.tsx']) {
+    for (const file of ['TechnicalOfficeQuotationPage.tsx', 'TechQuoteCableGrid.tsx', 'TechQuoteCuttingDialog.tsx', 'TechQuoteAddCable.tsx', 'TechQuoteDecisions.tsx', 'TechQuoteContainerStudy.tsx']) {
       const src = readFileSync(dir + file, 'utf8');
-      assert.ok(!/commercialInquiryApiService|autoOptimize|\/api\/commercial/.test(src), file);
+      assert.ok(!/commercialInquiryApiService|autoOptimize|\/api\/commercial|\/api\/inquiries/.test(src), file);
     }
     const dialog = readFileSync(`${dir}TechQuoteCuttingDialog.tsx`, 'utf8');
     assert.equal((dialog.match(/recalculateLine\(/g) || []).length, 0, 'the popup never saves an optimizer result by itself');
-    assert.equal((dialog.match(/suggestDrums\(/g) || []).length, 1, 'one Suggest call');
+    assert.equal((dialog.match(/updateLine\(/g) || []).length, 1, 'one Save call');
+    assert.ok(!/inquiryId=\{|lineId=\{/.test(dialog.slice(dialog.indexOf('<DrumSelectionWorkflowPanel'))), 'the drum panel is an editor only: it saves nothing itself');
     for (const effect of dialog.match(/useEffect\(\(\) => \{[\s\S]*?\}, \[/g) ?? []) {
-      assert.ok(!/suggestDrums|updateLine|recalculate/i.test(effect), 'Suggest and Save never run from an effect');
+      assert.ok(!/updateLine|recalculate/i.test(effect), 'Save never runs from an effect');
     }
   });
 });
@@ -317,39 +309,15 @@ describe('TechQuote page helpers', () => {
     assert.ok(!/price|cost/i.test(html));
   });
 
-  it('marks rows that still match the suggestion so Save keeps them automatic', () => {
-    const suggestion = {
-      lineId: 'l1',
-      totalLengthM: 1000,
-      cableTolerancePercent: 1,
-      rows: [{ drumCode: 'EWD630', noOfDrums: 2, cuttingLengthM: 500, drumTolerancePercent: 1 }],
-      summary: { drumCount: 2, totalLengthM: 1000, expression: '2 × 500 m' },
-      warnings: [],
-    };
-    const rows = rowsFromSuggestion(suggestion.rows);
-    assert.ok(rowsMatchSuggestion(rows, suggestion.rows));
-    rows[0].cuttingLengthM = '450';
-    assert.ok(!rowsMatchSuggestion(rows, suggestion.rows));
-    assert.ok(!rowsMatchSuggestion(rows, null));
-  });
-
-  it('feeds the 3D view from the drums and their sizes', () => {
-    assert.equal(certifiedContainerKey('40HC'), '40HQ');
-    assert.equal(certifiedContainerKey('20GP'), '20STD');
-    const { inputs, missingSize } = containerDrumInputs([line()], drumInfo);
-    assert.equal(missingSize, 0);
-    assert.equal(inputs.reduce((n, i) => n + i.quantity, 0), 3);
-    const missing = containerDrumInputs([line()], {});
-    assert.ok(missing.missingSize > 0);
-  });
-
-  it('reloads the container study when the drums are saved', () => {
-    const before = containerDrumsRefreshToken([line({ drumSchedule: null })]);
-    const after = containerDrumsRefreshToken([line()]);
-    assert.notEqual(before, after, 'saving drums changes the token');
-    assert.equal(after, containerDrumsRefreshToken([line()]), 'same drums, same token: no extra reload');
-    const src = readFileSync(new URL('./TechQuoteContainerStudy.tsx', import.meta.url), 'utf8');
-    assert.match(src, /refreshToken=\{drumsToken\}/, 'the panel gets the token');
+  it('reads the line tolerance first, 1 % when nobody set it, and moves lines', () => {
+    assert.equal(lineTolerancePercent(line({ cableTolerancePercent: 3 })), 3, 'the line wins over its saved drums');
+    assert.equal(lineTolerancePercent(line({ cableTolerancePercent: null })), 1, 'else the saved drums');
+    assert.equal(lineTolerancePercent(line({ cableTolerancePercent: null, drumSchedule: null })), 1, 'else 1 %');
+    assert.deepEqual(lineTolerance(line({ cableTolerancePercent: 2, cableToleranceNegativePercent: 0.5 })), { plusPercent: 2, minusPercent: 0.5 });
+    assert.deepEqual(lineTolerance(line({ cableTolerancePercent: null, cableToleranceNegativePercent: null })), { plusPercent: 1, minusPercent: 1 });
+    assert.deepEqual(moveLineIds(['a', 'b', 'c'], 2, 0), ['c', 'a', 'b']);
+    assert.deepEqual(moveLineIds(['a', 'b', 'c'], 0, 1), ['b', 'a', 'c']);
+    assert.deepEqual(moveLineIds(['a', 'b'], 0, 5), ['a', 'b'], 'out of range: unchanged');
   });
 
   it('offers Build via Parameters and Upload design file when nothing matches', () => {
