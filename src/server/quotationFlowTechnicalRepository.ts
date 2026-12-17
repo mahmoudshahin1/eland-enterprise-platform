@@ -9,6 +9,7 @@ import { getPrisma } from './db';
 import type { RequestActor } from './auth';
 import { containerStudyShownByDefault, flowActorRoles, flowWriteLockedReason, readFlowLockMeta } from '../domain/quotationFlow';
 import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER } from '../domain/inquiryLineAttachments';
+import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import {
   addInquiryLine,
   autoOptimizeInquiryLineDrumSchedule,
@@ -240,7 +241,7 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
   const lockedReason = inquiry.isCurrent ? flowWriteLockedReason(lock, actor) : 'This is an earlier version and is read-only.';
   return {
     inquiryId: inquiry.id,
-    inquiryNumber: inquiry.inquiryNumber,
+    inquiryNumber: displayInquiryNumber(inquiry),
     versionNo: inquiry.versionNo,
     isCurrent: inquiry.isCurrent,
     customerName: inquiry.customerName,

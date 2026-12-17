@@ -3,7 +3,7 @@ import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
-import { listSalesQuotationFlows, runQuotationFlowAction } from './quotationFlowService';
+import { getQuotationFlow, listSalesQuotationFlows, listTechnicalOfficeQuotations, runQuotationFlowAction } from './quotationFlowService';
 import { cancelInquiry, createInquiry } from './commercialRepository';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
 import type { RequestActor } from './auth';
@@ -141,6 +141,36 @@ describe('Sales quotation list', { skip: !hasDb && 'DATABASE_URL not set' }, () 
     row = (await listSalesQuotationFlows({ search: v1.inquiryNumber }, people.sales)).rows[0];
     assert.equal(row.inquiryId, v2.id);
     assert.equal(row.stage, 'TECHNICAL_OFFICE');
+  });
+
+  it('every version shows the quotation number, as in Inquiries & Quotes', async () => {
+    const created = await createInquiry({ customerName: `Customer ${stamp} number`, projectName: 'Numbered' } as never, people.sales);
+    made.push(created.id);
+    const number = created.inquiryNumber;
+    await getPrisma()!.commercialInquiryLine.create({ data: { inquiryId: created.id, lineNumber: 1, cableDescription: 'NYY 4x16', requestedLengthMeters: 1000 } });
+    await runQuotationFlowAction(created.id, { action: 'send_to_technical_office', marketRegion: 'LOCAL' }, people.sales);
+    await runQuotationFlowAction(created.id, { action: 'take' }, people.eng);
+    await runQuotationFlowAction(created.id, { action: 'return_to_sales', comment: 'Port missing' }, people.eng);
+    const v2 = await copyInquiryToNewVersion(created.id, people.sales, { mode: 'STAFF' });
+    made.push(v2.id);
+    const stored = await getPrisma()!.commercialInquiry.findUniqueOrThrow({ where: { id: v2.id }, select: { inquiryNumber: true } });
+    assert.notEqual(stored.inquiryNumber, number, 'V2 keeps its own stored number');
+
+    const row = (await listSalesQuotationFlows({ search: number }, people.sales)).rows[0];
+    assert.equal(row.inquiryId, v2.id);
+    assert.equal(row.inquiryNumber, number, 'the list shows the quotation number on V2');
+    assert.deepEqual(row.versions.map((v) => v.inquiryNumber), [number, number]);
+    const detail = await getQuotationFlow(v2.id, people.sales);
+    assert.equal(detail.inquiryNumber, number);
+    assert.deepEqual(detail.versions.map((v) => v.inquiryNumber), [number, number]);
+
+    await runQuotationFlowAction(v2.id, { action: 'send_to_technical_office' }, people.sales);
+    const box = await listTechnicalOfficeQuotations({ scope: 'all', search: number }, people.eng);
+    const boxRow = box.rows.find((r) => r.inquiryId === v2.id);
+    assert.ok(boxRow, 'the Technical Office finds V2 by the quotation number');
+    assert.equal(boxRow.inquiryNumber, number);
+    const byRef = await listTechnicalOfficeQuotations({ scope: 'all', refNo: number }, people.eng);
+    assert.ok(byRef.rows.some((r) => r.inquiryId === v2.id), 'the Ref No filter finds V2 too');
   });
 
   it('a new version copied from a customer-made quotation that was on the path is listed too', async () => {

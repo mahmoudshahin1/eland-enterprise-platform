@@ -9,6 +9,7 @@
 import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
 import { Prisma, type QuotationMarketRegion, type QuotationPriority } from '@prisma/client';
 import { getPrisma } from './db';
+import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import type { RequestActor } from './auth';
 import {
   ACTION_LABEL,
@@ -167,6 +168,7 @@ async function loadVersion(inquiryId: string) {
     select: {
       id: true,
       inquiryNumber: true,
+      commercialMetadata: true,
       inquiryGroupKey: true,
       versionNo: true,
       isCurrent: true,
@@ -479,7 +481,7 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
   await notifyQuotationFlow({
     action,
     inquiryId: version.id,
-    inquiryNumber: version.inquiryNumber,
+    inquiryNumber: displayInquiryNumber(version),
     versionNo: version.versionNo,
     customerName: version.customerName,
     actorUserId: who.id,
@@ -533,7 +535,7 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
       ? prisma.commercialInquiry.findMany({
           where: { inquiryGroupKey: version.inquiryGroupKey },
           orderBy: [{ versionNo: 'desc' }, { createdAt: 'desc' }],
-          select: { id: true, inquiryNumber: true, versionNo: true, isCurrent: true, createdAt: true, createdBy: true, quotationFlow: { select: { stage: true, toStatus: true } } },
+          select: { id: true, inquiryNumber: true, commercialMetadata: true, versionNo: true, isCurrent: true, createdAt: true, createdBy: true, quotationFlow: { select: { stage: true, toStatus: true } } },
         })
       : Promise.resolve([]),
   ]);
@@ -551,7 +553,8 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
   const actions = version.isCurrent && onPath && version.status !== 'CANCELLED' && version.status !== 'CLOSED' ? availableFlowActions(state, who.id, who.roles) : [];
   return {
     inquiryId: version.id,
-    inquiryNumber: version.inquiryNumber,
+    // Every version shows the quotation's number (the first version's), as in Inquiries & Quotes.
+    inquiryNumber: displayInquiryNumber(version),
     versionNo: version.versionNo,
     isCurrent: version.isCurrent,
     customerName: version.customerName,
@@ -581,7 +584,7 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
     technicalSummary,
     versions: versions.map((v) => ({
       id: v.id,
-      inquiryNumber: v.inquiryNumber,
+      inquiryNumber: displayInquiryNumber(v),
       versionNo: v.versionNo,
       isCurrent: v.isCurrent,
       createdAt: v.createdAt,
@@ -683,6 +686,7 @@ const LIST_SELECT = {
   inquiry: {
     select: {
       inquiryNumber: true,
+      commercialMetadata: true,
       customerName: true,
       projectName: true,
       customerReference: true,
@@ -733,7 +737,7 @@ async function decorateRows(rows: ListRow[], roles: FlowActorRoles) {
     const lastHolderName = r.lastHolderUserId ? names.get(r.lastHolderUserId) ?? null : null;
     return {
       inquiryId: r.inquiryId,
-      inquiryNumber: r.inquiry.inquiryNumber,
+      inquiryNumber: displayInquiryNumber(r.inquiry),
       versionNo: r.versionNo,
       isUpdate: r.versionNo > 1 || r.roundNo > 1,
       customerName: r.inquiry.customerName,
@@ -775,6 +779,7 @@ function searchFilter(value: unknown): Prisma.QuotationFlowWhereInput | undefine
     inquiry: {
       OR: [
         { inquiryNumber: { contains: text, mode: 'insensitive' } },
+        { inquiryGroupKey: { contains: text, mode: 'insensitive' } },
         { customerName: { contains: text, mode: 'insensitive' } },
         { projectName: { contains: text, mode: 'insensitive' } },
         { customerReference: { contains: text, mode: 'insensitive' } },
@@ -952,7 +957,7 @@ export async function listTechnicalOfficeQuotations(filter: FlowListFilter, acto
   const customer = text(filter.customer);
   if (customer) and.push({ inquiry: { customerName: { contains: customer, mode: 'insensitive' } } });
   const refNo = text(filter.refNo);
-  if (refNo) and.push({ inquiry: { inquiryNumber: { contains: refNo, mode: 'insensitive' } } });
+  if (refNo) and.push({ inquiry: { OR: [{ inquiryNumber: { contains: refNo, mode: 'insensitive' } }, { inquiryGroupKey: { contains: refNo, mode: 'insensitive' } }] } });
   const from = cairoDayStart(filter.dateFrom);
   if (from) and.push({ inquiry: { createdAt: { gte: from } } });
   const to = cairoDayStart(filter.dateTo) ? cairoDayStart(nextYmd(text(filter.dateTo))) : null;
@@ -1027,6 +1032,7 @@ const SALES_NEVER_SENT: Prisma.CommercialInquiryWhereInput = {
 const SALES_LIST_SELECT = {
   id: true,
   inquiryNumber: true,
+  commercialMetadata: true,
   inquiryGroupKey: true,
   versionNo: true,
   customerName: true,
@@ -1063,6 +1069,7 @@ function salesListRow(r: SalesInquiryRow): ListRow {
     inquiryGroupKey: r.inquiryGroupKey,
     inquiry: {
       inquiryNumber: r.inquiryNumber,
+      commercialMetadata: r.commercialMetadata,
       customerName: r.customerName,
       projectName: r.projectName,
       customerReference: r.customerReference,
@@ -1145,6 +1152,7 @@ async function salesRowExtras(rows: ListRow[]) {
           select: {
             id: true,
             inquiryNumber: true,
+            commercialMetadata: true,
             inquiryGroupKey: true,
             versionNo: true,
             isCurrent: true,
@@ -1180,7 +1188,7 @@ async function salesRowExtras(rows: ListRow[]) {
         const replaced = v.quotationFlow?.lastAction === 'new_version' && state.stage === 'CLOSED';
         return {
           id: v.id,
-          inquiryNumber: v.inquiryNumber,
+          inquiryNumber: displayInquiryNumber(v),
           versionNo: v.versionNo,
           isCurrent: v.isCurrent,
           createdAt: v.createdAt,
@@ -1485,7 +1493,7 @@ export async function closeQuotationFlowForNewVersion(previousInquiryId: string,
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const flow = await prisma.quotationFlow.findUnique({
       where: { inquiryId: previousInquiryId },
-      include: { inquiry: { select: { inquiryNumber: true, customerName: true, marketRegion: true, priority: true } } },
+      include: { inquiry: { select: { inquiryNumber: true, commercialMetadata: true, customerName: true, marketRegion: true, priority: true } } },
     });
     if (!flow || !flow.sentToTechnicalOfficeAt || flow.stage === 'CLOSED') return;
     const now = new Date();
@@ -1520,7 +1528,7 @@ export async function closeQuotationFlowForNewVersion(previousInquiryId: string,
     await notifyQuotationFlow({
       action: 'new_version',
       inquiryId: newInquiry.id,
-      inquiryNumber: flow.inquiry.inquiryNumber,
+      inquiryNumber: displayInquiryNumber(flow.inquiry),
       versionNo: newInquiry.versionNo,
       customerName: flow.inquiry.customerName,
       actorUserId: who.id,
