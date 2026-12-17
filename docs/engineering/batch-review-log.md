@@ -254,3 +254,32 @@ Every task in `docs/engineering/2026-12-14-inquiry-quotation-technical-office-pl
 **Locked decisions / D-A / D-B:** D-A satisfied by this commit. No violation of any locked decision.
 
 **Verdict: APPROVED TO CONTINUE.**
+
+---
+
+## 2026-12-17 — commit 15b8d70..0df7c50 — Phases 1–6 (14 commits, NOT tasks T1–T21)
+
+**Tasks covered:** none of T1–T21 (all 21 were already closed in earlier entries). These 14 commits belong to a separate "Phase 1–6" work stream that has no plan document in `docs/engineering/`: Phase 1 English-only i18n + seed mojibake repair (F-003/F-004/F-005), Phase 2 HTTP error normalization + TO-1..TO-4 + totals guard (F-006/F-007), H-1a/H-1b/F-008 portal-permission and metal-default backfills, Phase 3A/3B additive org-hierarchy/delegation/escalation schema + backfill script, Phase 4 "Option A take" / B1 delegation / escalations, Phase 5 Technical Office UI S1–S6 replacement, plus a dist refresh and an HTML summary. Review is therefore against the T1–T21 plan's Locked decisions, D-A, D-B and the production-isolation rule only.
+
+**Commits:** 08de9c7, ead4d06, d79c22f, 1fd750f, f20d63f, e9bceed, b97c279, b182cef, f165c4e, 4099f71, c129162, 306bc95, 63a366d, 0df7c50 (180 files, +10904/−3566, much of it `dist/`).
+
+**Tests (sandbox has no `DATABASE_URL`; no database connection was attempted or sought):** full registered list, 364 files: 257 pass, 107 fail. 106 of the failures are DB-persistence suites that abort with "DATABASE_URL is not set" (containerStudy*, increment*, importCenter persistence, t3/t6 batch checks, etc.); they could not be evaluated here and are **not** counted as regressions. The new Phase 3A/3B/4 suites (`phase3aMigrationSchema`, `phase3bOrgBackfill`, `phase4AuthDelegationEscalation`) pass. **One failure is a genuine, DB-independent regression:** `src/server/technicalOfficeVisibilityWhere.test.ts` → "own scope = held by me, plus the unassigned pool I may take (rc7)".
+
+**tsc:** 40 `error TS` lines vs baseline 52 (−12, improved; run after `npm ci` and `prisma generate`).
+
+**Locked decisions / D-A / D-B:** no violation found. No change to `finishPortalCalculate` status writes (D-A intact); no Import Center maker-checker gate added to single-ticket upload (D-B intact); no `COSTING_APPROVAL` reintroduction; Import Center code untouched by design.
+
+**Production-stack isolation:** no added line references `energya-quotation-db/-app/-worker` or `energya_quotation`; no new connection strings; no `data/c2-source` or `docker/storage` change. Note for the user (not a violation): `docker/entrypoint.sh` now runs `backfillCustomerPortalPermissions.ts`, `fixCostingArabicData.ts` and `backfillOrgHierarchy.ts` on every container start against whatever `DATABASE_URL` that container is given. If this image is ever deployed against the `energya_quotation` stack, those backfills will write to it. That deploy decision is the user's and is out of scope for this repo's DEV-only work.
+
+**Defect — Phase 4 (c129162) left a registered test failing:**
+`technicalOfficeRequestWhere` for `visibility.kind === 'own'` (`src/server/technicalOfficeVisibilityWhere.ts`) was intentionally changed to return only `{ assignedToUserId: userId }` (plus delegation clauses), removing the unassigned-pool clause. `src/server/technicalOfficeVisibilityWhere.test.ts:11-15` was not updated and still asserts the old `OR: [{assignedToUserId:'e1'},{assignedToUserId:null,customCableState:{in:['SUBMITTED_TO_TO','RETURNED_TO_TO']}}]`.
+
+**Verdict: FIX REQUIRED.**
+
+**Correction instructions:**
+1. In `src/server/technicalOfficeVisibilityWhere.test.ts`, replace the test at lines 11-15 with: title "own scope = held by me only (Gate 4 Option A, no unassigned pool)", asserting `technicalOfficeRequestWhere({kind:'own', userId:'e1'})` deep-equals `{ assignedToUserId: 'e1' }`.
+2. Add two cases in the same file: with `delegationScope = { allOwnerIds: ['o1'], singleRequestIds: [] }` the result is `{ OR: [{assignedToUserId:'e1'},{assignedToUserId:{in:['o1']}}] }`; with `singleRequestIds: ['r1']` and empty owners it is `{ OR: [{assignedToUserId:'e1'},{id:{in:['r1']}}] }`.
+3. Do not touch the production code in this fix. Re-run `node node_modules/tsx/dist/cli.mjs --test src/server/technicalOfficeVisibilityWhere.test.ts` and expect all pass. Also check the file's other `requestIsInScope` assertions (lines ~29-30) still hold.
+4. Confirm this suite's failure is not hiding other Phase 4 stale assertions: with a local DEV database only, run the full registered list and report any non-DB failure.
+
+**Flag for the user (business decision, not mine to resolve):** the T1–T21 plan §2.1 states "own-assigned-plus-pool for engineers… No change needed" for the incoming queue. Phase 4 "Option A" removes the pool view and the engineer self-**Take** path (only managers/supervisors dispatch via S2). That contradicts the plan text. I could not find a recorded decision for it in `docs/engineering/`. If Option A was explicitly approved, record that in the plan; if it was not, it needs the user's decision before Phase 5/6 continues. This is not an automatic STOP (no locked decision lists the engineer pool), but it is unreviewed scope.
