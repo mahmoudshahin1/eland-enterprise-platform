@@ -213,6 +213,33 @@ describe('Assign screen rules (items 1, 34)', () => {
     assert.equal(engineerChoices(summary, { marketRegion: null, assigneeId: null })[0].id, 'a', 'no region: least loaded in the office');
   });
 
+  it('suggests only an engineer of the row’s region team; no team, other regions and managers stay selectable below', () => {
+    const office: AssignSummary = {
+      ...summary,
+      engineers: [
+        { id: 'mgr', name: 'Manager Mona', teamName: 'Local', marketRegion: 'LOCAL', isManager: true, open: 0, late: 0 },
+        { id: 'tarek', name: 'Eng. Tarek Hasan', teamName: null, marketRegion: null, open: 0, late: 0 },
+        { id: 'eu', name: 'Adel', teamName: 'Export Europe', marketRegion: 'EXPORT_EUROPE', open: 0, late: 0 },
+        { id: 'loc1', name: 'Basma', teamName: 'Local', marketRegion: 'LOCAL', open: 4, late: 0 },
+        { id: 'loc2', name: 'Dina', teamName: 'Local', marketRegion: 'LOCAL', open: 2, late: 0 },
+      ],
+    };
+    const local = engineerChoices(office, { marketRegion: 'LOCAL', assigneeId: null });
+    assert.deepEqual(local.map((e) => e.id), ['loc2', 'loc1', 'eu', 'tarek', 'mgr'], 'region team, other teams, no team, managers');
+    assert.deepEqual(local.filter((e) => e.suggested).map((e) => e.id), ['loc2']);
+    assert.deepEqual(local.map((e) => e.group), ['team', 'team', 'other', 'other', 'other']);
+
+    // A region no team covers: nobody is suggested, everyone can still be picked.
+    const africa = engineerChoices(office, { marketRegion: 'EXPORT_AFRICA', assigneeId: null });
+    assert.equal(africa.length, 5);
+    assert.equal(africa.some((e) => e.suggested), false);
+
+    // No region: the least loaded engineer with a team, never the manager or the engineer with no team.
+    const none = engineerChoices(office, { marketRegion: null, assigneeId: null });
+    assert.deepEqual(none.filter((e) => e.suggested).map((e) => e.id), ['eu']);
+    assert.deepEqual(none.slice(-2).map((e) => e.id), ['tarek', 'mgr']);
+  });
+
   it('More filters counts what is set besides Search', () => {
     assert.equal(moreFiltersCount(EMPTY_FILTER), 0);
     assert.equal(moreFiltersCount({ ...EMPTY_FILTER, search: 'x' }), 0);

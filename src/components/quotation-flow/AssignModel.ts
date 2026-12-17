@@ -92,17 +92,31 @@ export interface EngineerChoice {
   teamName: string | null;
   open: number;
   late: number;
-  /** The least loaded engineer of the row's region (or of the office), shown first as a hint. */
+  /** The least loaded engineer of the row's region team (or of the office), shown first as a hint. */
   suggested: boolean;
+  /** 'team': the row's region team (any engineer with a team when the row has no region); 'other': everyone else. */
+  group: 'team' | 'other';
 }
 
 /**
- * The Assign dialog's engineer list: the row's region team first, least open work first, then fewest
- * late, then by name; the first of them is the suggestion. The current engineer is left out.
+ * The Assign dialog's engineer list. The row's region team comes first (least open work, then fewest
+ * late, then by name) and its first engineer is the suggestion. Everyone else stays selectable below:
+ * engineers of other teams, then engineers with no team, then Technical Office managers. A row with no
+ * region treats every engineer with a team as its team. Managers and engineers with no team are never
+ * suggested. The current engineer is left out.
  */
 export function engineerChoices(summary: AssignSummary | null, row: Pick<AssignRow, 'marketRegion' | 'assigneeId'>): EngineerChoice[] {
   const list = (summary?.engineers || []).filter((e) => e.id !== row.assigneeId);
-  const sameRegion = (e: { marketRegion: string | null }) => (row.marketRegion && e.marketRegion === row.marketRegion ? 0 : 1);
-  const sorted = [...list].sort((a, b) => sameRegion(a) - sameRegion(b) || a.open - b.open || a.late - b.late || a.name.localeCompare(b.name));
-  return sorted.map((e, i) => ({ id: e.id, name: e.name, teamName: e.teamName, open: e.open, late: e.late, suggested: i === 0 }));
+  const inTeam = (e: (typeof list)[number]) => !e.isManager && !!e.teamName && (!row.marketRegion || e.marketRegion === row.marketRegion);
+  const rank = (e: (typeof list)[number]) => (inTeam(e) ? 0 : e.isManager ? 3 : e.teamName ? 1 : 2);
+  const sorted = [...list].sort((a, b) => rank(a) - rank(b) || a.open - b.open || a.late - b.late || a.name.localeCompare(b.name));
+  return sorted.map((e, i) => ({
+    id: e.id,
+    name: e.name,
+    teamName: e.teamName,
+    open: e.open,
+    late: e.late,
+    suggested: i === 0 && inTeam(e),
+    group: inTeam(e) ? 'team' : 'other',
+  }));
 }

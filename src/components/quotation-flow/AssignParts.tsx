@@ -175,17 +175,24 @@ export const AssignDialog: React.FC<{
         ) : (
           <fieldset className="max-h-72 space-y-1 overflow-y-auto">
             <legend className="mb-1 text-[12px] text-[#3373b5]">Engineer (open work now)</legend>
-            {choices.map((c) => (
-              <label key={c.id} className={`flex items-center gap-2 border px-2 py-1.5 ${picked === c.id ? 'border-[#0050a2] bg-[#eef4fa]' : 'border-[#ccdcec]'}`}>
-                <input type="radio" name="assign-engineer" value={c.id} checked={picked === c.id} onChange={() => setPicked(c.id)} />
-                <span className="flex-1">
-                  {c.name}
-                  {c.teamName && <span className="ml-1 text-[11px] text-slate-500">{c.teamName}</span>}
-                  {c.suggested && <span className="ml-2 text-[11px] font-semibold text-[#00805f]">Suggested: least open work</span>}
-                </span>
-                <span className="tabular-nums text-slate-700">{c.open} open</span>
-                {c.late > 0 && <span className="tabular-nums text-red-700">{c.late} late</span>}
-              </label>
+            {choices.map((c, i) => (
+              <React.Fragment key={c.id}>
+                {c.group === 'other' && i > 0 && choices[i - 1].group === 'team' && (
+                  <p className="pt-1 text-[12px] text-[#3373b5]" data-testid="assign-other-engineers">
+                    Other engineers
+                  </p>
+                )}
+                <label className={`flex items-center gap-2 border px-2 py-1.5 ${picked === c.id ? 'border-[#0050a2] bg-[#eef4fa]' : 'border-[#ccdcec]'}`} data-testid="assign-engineer-choice">
+                  <input type="radio" name="assign-engineer" value={c.id} checked={picked === c.id} onChange={() => setPicked(c.id)} />
+                  <span className="flex-1">
+                    {c.name}
+                    {c.teamName && <span className="ml-1 text-[11px] text-slate-500">{c.teamName}</span>}
+                    {c.suggested && <span className="ml-2 text-[11px] font-semibold text-[#00805f]">Suggested: least open work</span>}
+                  </span>
+                  <span className="tabular-nums text-slate-700">{c.open} open</span>
+                  {c.late > 0 && <span className="tabular-nums text-red-700">{c.late} late</span>}
+                </label>
+              </React.Fragment>
             ))}
           </fieldset>
         )}

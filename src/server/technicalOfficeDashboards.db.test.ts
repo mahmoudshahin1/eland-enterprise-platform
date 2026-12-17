@@ -441,6 +441,9 @@ describe('Technical Office dashboards, Assign screen and team follow-up', { skip
       assert.ok(summary.cards.near_limit.sales >= 1);
       const e1 = summary.engineers.find((e) => e.id === people.eng1.id)!;
       assert.equal(e1.open, 4, 'held quotations plus VIP cables');
+      // The Assign dialog never suggests a manager, so the summary says who is one (clean-run item 9).
+      assert.equal(e1.isManager, false);
+      assert.equal(summary.engineers.find((e) => e.id === people.manager.id)?.isManager, true);
       await assert.rejects(listTechnicalOfficeAssignQueue({}, people.eng1), /Only the Technical Office manager/);
     });
 

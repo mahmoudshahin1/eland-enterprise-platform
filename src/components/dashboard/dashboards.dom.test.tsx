@@ -102,6 +102,9 @@ const assignSummary = {
   engineers: [
     { id: 'e1', name: 'Omar Engineer', teamName: 'Local', marketRegion: 'LOCAL', open: 3, late: 1 },
     { id: 'e2', name: 'Hana Engineer', teamName: 'Local', marketRegion: 'LOCAL', open: 1, late: 0 },
+    { id: 'e3', name: 'Tarek No Team', teamName: null, marketRegion: null, open: 0, late: 0 },
+    { id: 'e4', name: 'Eva Europe', teamName: 'Export Europe', marketRegion: 'EXPORT_EUROPE', open: 0, late: 0 },
+    { id: 'm1', name: 'Mona Manager', teamName: 'Local', marketRegion: 'LOCAL', isManager: true, open: 0, late: 0 },
   ],
 };
 
@@ -341,6 +344,14 @@ describe('WP-F dashboards in a real DOM', { skip }, () => {
     assert.equal(ui.where.path, '/internal/technical-office', 'pressing Assign does not open the row');
     const radios = ui.all('input[type="radio"]');
     assert.ok(radios.length >= 2, 'one choice per engineer');
+    // Only the row's region team is suggested; everyone else is listed under "Other engineers".
+    const choices = ui.all('[data-testid="assign-engineer-choice"]').map((l) => l.textContent || '');
+    assert.deepEqual(
+      choices.map((t) => t.split(' ')[0]),
+      ['Hana', 'Omar', 'Eva', 'Tarek', 'Mona'],
+    );
+    assert.deepEqual(choices.filter((t) => t.includes('Suggested')).map((t) => t.split(' ')[0]), ['Hana']);
+    assert.equal(ui.byTestId('assign-other-engineers').textContent?.trim(), 'Other engineers');
     const hana = radios.find((r) => r.closest('label')?.textContent?.includes('Hana Engineer'))!;
     await ui.click(hana);
     await ui.click(ui.byTestId('assign-confirm'));
