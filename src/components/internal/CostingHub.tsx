@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { CostingWorkspaceShell } from '../costing/v3/CostingWorkspaceShell';
 import { CustomCableQueue } from '../custom-cable/CustomCableQueue';
@@ -8,6 +8,7 @@ import { StaffApprovePricingControl } from '../inquiry-quotation/StaffApprovePri
 import { flowActorRoles } from '../../domain/quotationFlow';
 import { DepartmentQuotationBox } from '../quotation-flow/DepartmentQuotationBox';
 import { Tabs } from '../ui/Tabs';
+import { COSTING_TAB_EVENT, isCostingV3Page } from '../costing/v3/costingV3Nav';
 
 /** `?tab=quotation_box` opens the Costing box (the link in the path's notifications; the Costing landing page). */
 export const COSTING_QUOTATION_BOX_TAB = 'quotation_box';
@@ -30,10 +31,19 @@ export const CostingHub: React.FC = () => {
   const tabParam = searchParams.get('tab');
   const inquiryParam = searchParams.get('inquiry');
   const [view, setView] = useState<CostingHubView>(() => (tabParam === COSTING_QUOTATION_BOX_TAB && canSeeQuotationBox ? 'quotation_box' : 'workspace'));
-  // A notification link followed while the page is open switches to the box.
+  const locationKey = useLocation().key;
+  // The view follows the address: a notification link (or the sidebar's Costing box entry) followed while the
+  // page is open switches to the box, and Back/Forward to a costing page (or no tab) switches to the workspace.
   useEffect(() => {
     if (tabParam === COSTING_QUOTATION_BOX_TAB && canSeeQuotationBox) setView('quotation_box');
-  }, [tabParam, inquiryParam, canSeeQuotationBox]);
+    else if (!tabParam || isCostingV3Page(tabParam)) setView('workspace');
+  }, [tabParam, inquiryParam, canSeeQuotationBox, locationKey]);
+  // A costing page picked in the sidebar while the box is open switches back to the workspace.
+  useEffect(() => {
+    const onTab = () => setView('workspace');
+    window.addEventListener(COSTING_TAB_EVENT, onTab);
+    return () => window.removeEventListener(COSTING_TAB_EVENT, onTab);
+  }, []);
 
   const selectView = (next: CostingHubView) => {
     setView(next);

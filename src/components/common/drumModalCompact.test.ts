@@ -77,6 +77,9 @@ describe('Drum modal: honest status and capacity-aware reconcile', () => {
   });
 
   it('the footnote keeps a space between its two sentences', () => {
-    assert.match(read('common', 'DrumCuttingScheduleTable.tsx'), /Excel Capacity UOM\.\{' '\}/);
+    const table = read('common', 'DrumCuttingScheduleTable.tsx');
+    assert.match(table, /maximum load\)\."\}\{' '\}/);
+    // Staff no longer read the developer note; the customer view keeps its wording.
+    assert.match(table, /customerView\s*\?\s*'Length \/ load utilization use native drum capacity \(geo \+ MaxLoad\), not Excel Capacity UOM\.'/);
   });
 });

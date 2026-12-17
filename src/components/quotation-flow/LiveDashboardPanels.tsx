@@ -9,6 +9,7 @@ import type { ManagerInsights } from '../../services/technicalOfficeDashboardApi
 import { BarList, ChartFrame, DoneMeter, METER_DONE, METER_TRACK, SERIES_COLORS, STATUS_CRITICAL } from '../dashboard/DashboardCharts';
 import { ToDonut } from './ToFlowParts';
 import { workingDays } from './ToFlowModel';
+import { countLabel, formatWorkingDays, formatWorkingDaysShort } from '../../utils/plainCounts';
 
 /**
  * One "received today" ring: the done part in the brand blue on a light track, the total in the
@@ -34,7 +35,7 @@ export const RingButton: React.FC<{ label: string; newCount: number; updates: nu
     >
       <ToDonut
         size={116}
-        label={`${label}: ${total} received today (${newCount} new, ${updates} updates), ${done} done, ${notDone} not done`}
+        label={`${label}: ${total} received today (${newCount} new, ${countLabel(updates, 'update')}), ${done} done, ${notDone} not done`}
         segments={[
           { label: 'Done', value: done, color: METER_DONE },
           { label: 'Not done', value: notDone, color: METER_TRACK },
@@ -43,7 +44,7 @@ export const RingButton: React.FC<{ label: string; newCount: number; updates: nu
         sub={
           <>
             <span className="block font-semibold text-[#002f60]">{label}</span>
-            {newCount} new · {updates} updates
+            {newCount} new · {countLabel(updates, 'update')}
             <span className="block">
               <span className="font-semibold text-[#0050a2]">{done} done</span> · {notDone} not done
             </span>
@@ -86,7 +87,7 @@ export const BottleneckPanel: React.FC<{ insights: ManagerInsights }> = ({ insig
   return (
     <ChartFrame
       title={`Where quotations wait (average working days, last ${b.days} days)`}
-      rows={rows.map((r) => ({ label: r.label, value: `${r.avgDaysPerQuotation ?? '—'} d · ${r.waitingNow} waiting now (longest ${r.maxWaitNowDays ?? '—'} d)` }))}
+      rows={rows.map((r) => ({ label: r.label, value: `${formatWorkingDaysShort(r.avgDaysPerQuotation)} · ${r.waitingNow} waiting now (longest ${formatWorkingDaysShort(r.maxWaitNowDays)})` }))}
       valueHead="Average, now"
       testId="to-bottleneck"
     >
@@ -96,7 +97,7 @@ export const BottleneckPanel: React.FC<{ insights: ManagerInsights }> = ({ insig
           label: r.label,
           value: r.avgDaysPerQuotation ?? 0,
           color: r.department === b.slowest ? STATUS_CRITICAL : SERIES_COLORS[0],
-          hint: `${r.label}: ${r.avgDaysPerQuotation ?? '—'} working days a quotation; ${r.waitingNow} waiting now${r.maxWaitNowDays != null ? `, longest ${r.maxWaitNowDays} d` : ''}`,
+          hint: `${r.label}: ${formatWorkingDays(r.avgDaysPerQuotation)} a quotation; ${r.waitingNow} waiting now${r.maxWaitNowDays != null ? `, longest ${formatWorkingDays(r.maxWaitNowDays)}` : ''}`,
         }))}
       />
       <p className="mt-2 text-[12px] text-slate-700">

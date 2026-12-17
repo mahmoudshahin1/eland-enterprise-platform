@@ -21,6 +21,7 @@ import { OrganizationAdmin } from './admin/OrganizationAdmin';
 import { DashboardStatCard } from '../common/DashboardStatCard';
 import { WorkflowAdministrationPanel } from './WorkflowAdministrationPanel';
 import { UserIdentityText } from '../common/UserIdentityText';
+import { roleDisplayName } from '../../domain/userProfileView';
 
 type AdminTab = 'overview' | 'users' | 'roles' | 'security' | 'customers' | 'customer_users' | 'organization' | 'settings' | 'workflows';
 
@@ -45,6 +46,28 @@ type SafeUser = {
   roles?: string[];
   role?: string;
 };
+
+/** Labels of the Create user form (the keys are what the server expects). */
+export const CREATE_USER_FIELD_LABEL: Record<
+  'fullName' | 'email' | 'username' | 'password' | 'department' | 'jobTitle' | 'mobile' | 'employeeNumber' | 'customerId',
+  string
+> = {
+  fullName: 'Full name',
+  email: 'Email',
+  username: 'Username',
+  password: 'Initial password (never shown again)',
+  department: 'Department',
+  jobTitle: 'Job title',
+  mobile: 'Mobile',
+  employeeNumber: 'Employee number',
+  customerId: 'Customer ID (customer accounts only)',
+};
+
+/** A role in a picker: its display name; the value stays the role code. */
+export function roleOptionLabel(role: { code: string; name?: string | null }): string {
+  const name = String(role.name || '').trim();
+  return name && name !== role.code ? name : roleDisplayName(role.code);
+}
 
 type SafeRole = {
   id: string;
@@ -659,7 +682,7 @@ export const AdministrationHub: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
             {(['fullName', 'email', 'username', 'password', 'department', 'jobTitle', 'mobile', 'employeeNumber', 'customerId'] as const).map((key) => (
               <label key={key} className="flex flex-col gap-1 font-semibold">
-                {key === 'password' ? 'Initial password (never returned by the API)' : key}
+                {CREATE_USER_FIELD_LABEL[key]}
                 <input
                   type={key === 'password' ? 'password' : 'text'}
                   className="border rounded-none px-2 py-1.5"
@@ -671,15 +694,15 @@ export const AdministrationHub: React.FC = () => {
             <label className="flex flex-col gap-1 font-semibold">
               Type
               <select className="border rounded-none px-2 py-1.5" value={form.userType} onChange={(e) => setForm({ ...form, userType: e.target.value })}>
-                <option value="internal">internal</option>
-                <option value="customer">customer</option>
+                <option value="internal">Internal (staff)</option>
+                <option value="customer">Customer</option>
               </select>
             </label>
             <label className="flex flex-col gap-1 font-semibold">
               Role
               <select className="border rounded-none px-2 py-1.5" value={form.roleCodes[0]} onChange={(e) => setForm({ ...form, roleCodes: [e.target.value] })}>
                 {roles.map((r) => (
-                  <option key={r.code} value={r.code}>{r.code}</option>
+                  <option key={r.code} value={r.code}>{roleOptionLabel(r)}</option>
                 ))}
               </select>
             </label>
@@ -807,7 +830,7 @@ function EditUserForm({
       <input className="border rounded-none px-2 py-1.5 w-full" placeholder="Customer id" value={customerId} onChange={(e) => setCustomerId(e.target.value)} />
       <select className="border rounded-none px-2 py-1.5 w-full" value={roleCode} onChange={(e) => setRoleCode(e.target.value)}>
         {roles.map((r) => (
-          <option key={r.code} value={r.code}>{r.code}</option>
+          <option key={r.code} value={r.code}>{roleOptionLabel(r)}</option>
         ))}
       </select>
       <button

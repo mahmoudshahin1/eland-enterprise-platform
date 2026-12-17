@@ -58,7 +58,7 @@ export function useCostingWorkspaceData(token: string | null) {
         costingApi(token, '/api/admin/costing/scrap-rules'),
         costingApi(token, '/api/admin/costing/metal-cost-components'),
         costingApi(token, '/api/admin/costing/market-metal-price-defaults').catch(() => ({ defaults: [] })),
-        costingApi(token, '/api/admin/costing/audit?limit=20'),
+        costingApi(token, '/api/admin/costing/audit?limit=100'),
       ]);
       setData({
         dashboard: (dash.dashboard as WorkspaceDashboard) || null,

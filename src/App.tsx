@@ -30,6 +30,7 @@ import {
   isProfilePath,
   resolveAuthenticatedShellKind,
   resolveShellNavigation,
+  PAGE_NOT_FOUND_STATE_KEY,
 } from './app/shellRoutes';
 import { V2Shell } from './components/v2/V2Shell';
 import { V2CustomerProductShell } from './components/v2/V2CustomerProductShell';
@@ -37,6 +38,7 @@ import { V2InternalProductShell } from './components/v2/V2InternalProductShell';
 import { Navbar } from './components/layout/Navbar';
 import { Sidebar } from './components/layout/Sidebar';
 import { BackButton } from './components/layout/BackButton';
+import { PageNotFoundNotice } from './components/layout/PageNotFoundNotice';
 import { CustomerTourHost } from './components/customer/tour/CustomerTourHost';
 import { Footer } from './components/layout/Footer';
 import { RouteFallback } from './components/common/RouteFallback';
@@ -351,6 +353,7 @@ function AuthenticatedShell() {
           platformMode={shellMode}
           className={costingWorkspace && !onProfile ? 'px-4 pt-3 sm:px-5 lg:px-7' : 'mb-3'}
         />
+        {shellMode === 'internal' && <PageNotFoundNotice className="mb-3" />}
         <Suspense fallback={<RouteFallback />}>
         {onProfile ? (
           <UserProfilePage />
@@ -444,7 +447,8 @@ function AuthenticatedApp() {
   });
 
   if (decision.action === 'redirect') {
-    return <Navigate to={decision.to} replace />;
+    // An address that is no page of the app: the landing page says so in one line instead of a silent redirect.
+    return <Navigate to={decision.to} replace state={decision.notFound ? { [PAGE_NOT_FOUND_STATE_KEY]: location.pathname } : undefined} />;
   }
 
   const shellKind = resolveAuthenticatedShellKind(location.pathname);

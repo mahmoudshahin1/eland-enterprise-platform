@@ -120,6 +120,7 @@ export const TechQuoteDecisions: React.FC<TechQuoteDecisionsProps> = ({ token, d
         action={dialogAction}
         marketRegion={detail.marketRegion}
         priority={detail.priority}
+        holderUserId={detail.holderUserId}
         onClose={() => {
           setDialogAction(null);
           // The step may have been refused because someone else moved the quotation; show the latest.

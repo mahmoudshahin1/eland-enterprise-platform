@@ -2,6 +2,7 @@ import React from 'react';
 import type { QuotationFlowDetail } from '../../services/quotationFlowApiService';
 import { FlowTracker } from './FlowTracker';
 import { buildWorkflowView } from './WorkflowModel';
+import { formatWorkingDays } from '../../utils/plainCounts';
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
 
@@ -42,7 +43,7 @@ export const WorkflowPanel: React.FC<{
         <div>
           <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Total</div>
           <div className="font-semibold tabular-nums text-[#002f60]">
-            {view.totalWorkingDays} working day{view.totalWorkingDays === 1 ? '' : 's'}
+            {formatWorkingDays(view.totalWorkingDays)}
           </div>
           <div className="text-[12px] text-slate-500">{view.steps.length} steps · Sunday to Thursday</div>
         </div>

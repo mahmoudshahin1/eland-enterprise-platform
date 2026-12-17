@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useContext } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { PlatformMode } from '../../types';
+import { AuthContext } from '../../context/AuthContext';
 import {
   isBackHiddenForPath,
   resolveBackFallbackPath,
@@ -16,8 +17,11 @@ interface BackButtonProps {
 export const BackButton: React.FC<BackButtonProps> = ({ platformMode, className = '' }) => {
   const location = useLocation();
   const navigate = useNavigate();
+  const currentUser = useContext(AuthContext)?.currentUser;
+  // Internal users also land on their role's own page (their box or dashboard): no Back there.
+  const roles = platformMode === 'internal' && currentUser ? [...(currentUser.roles || []), currentUser.role || ''].filter(Boolean) : [];
 
-  if (isBackHiddenForPath(location.pathname, platformMode)) {
+  if (isBackHiddenForPath(location.pathname, platformMode, { search: location.search, roles })) {
     return null;
   }
 

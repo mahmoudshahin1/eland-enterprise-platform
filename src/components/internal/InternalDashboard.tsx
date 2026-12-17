@@ -7,6 +7,7 @@ import { DashboardShell } from '../dashboard/DashboardShell';
 import { BarList, ChartFrame } from '../dashboard/DashboardCharts';
 import { useCompanyOverview } from '../dashboard/useDashboardData';
 import { overviewCardLink, overviewFlowLink, overviewLinkAccess } from '../dashboard/dashboardLinks';
+import { countLabel } from '../../utils/plainCounts';
 
 interface InternalDashboardProps {
   /** Kept for the shell; the overview has no actions of its own. */
@@ -61,7 +62,7 @@ export const InternalDashboard: React.FC<InternalDashboardProps> = () => {
               <BarList
                 data={data.flow.map((f) => {
                   const link = overviewFlowLink(f.groups ?? [], can);
-                  return { key: f.key, label: f.label, value: f.value, hint: `${f.label}: ${f.value} quotations now`, ...(link ? { onPick: () => navigate(link) } : {}) };
+                  return { key: f.key, label: f.label, value: f.value, hint: `${f.label}: ${countLabel(f.value, 'quotation')} now`, ...(link ? { onPick: () => navigate(link) } : {}) };
                 })}
               />
             </ChartFrame>

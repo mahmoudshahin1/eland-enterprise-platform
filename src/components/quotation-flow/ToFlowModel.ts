@@ -6,6 +6,7 @@
 import { HttpError } from '../../api/httpClient';
 import { availableFlowActions, flowActorRoles, type FlowActorRoles } from '../../domain/quotationFlow';
 import type { CounterTone, FlowAction, FlowListQuery, FlowListRow, MarketRegion, QuotationPriority } from '../../services/quotationFlowApiService';
+import { formatWorkingDaysShort } from '../../utils/plainCounts';
 
 export interface FlowUser {
   id?: string | null;
@@ -44,8 +45,9 @@ export function shortDate(at: string | null | undefined): string {
   return d.toLocaleString(undefined, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
+/** Working days beside a figure; under one day in hours or minutes ("15 min", "2 h"). */
 export function workingDays(n: number): string {
-  return `${Number.isInteger(n) ? n : n.toFixed(1)} d`;
+  return formatWorkingDaysShort(n);
 }
 
 /** Colour of a quotation chip on the manager dashboard: red when late, green when done. */

@@ -7,7 +7,8 @@ import { customerPathForTab, profilePathForUser } from '../../app/shellRoutes';
 import { internalMenuItems } from '../../app/internalNavMenu';
 import { CUSTOMER_HOME_NAV_ITEMS } from '../../app/customerPortalNav';
 import { InternalNavLinks } from './InternalNavLinks';
-import { COSTING_NAV_GROUPS, COSTING_TAB_EVENT, CostingTabNavigation, CostingV3Page, costingNavKeyFor, isCostingV3Page, parseCostingTabEvent } from '../costing/v3/costingV3Nav';
+import { COSTING_BOX_NAV_KEY, COSTING_NAV_GROUPS, COSTING_TAB_EVENT, CostingTabNavigation, CostingV3Page, costingNavKeyFor, isCostingV3Page, parseCostingTabEvent } from '../costing/v3/costingV3Nav';
+import { flowActorRoles } from '../../domain/quotationFlow';
 import { BrandLogo } from '../BrandLogo';
 import { ENABLE_AI_QUOTATION_ASSISTANT } from '../../config/featureFlags';
 import {
@@ -68,6 +69,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => readCollapsedState(platformMode));
   const [costingPage, setCostingPage] = useState<CostingV3Page>('dashboard');
+  // The Costing box (?tab=quotation_box) is not a costing page; it has its own sidebar entry.
+  const [costingBoxActive, setCostingBoxActive] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(COSTING_NAV_GROUPS.map((g) => [g.title, g.defaultOpen !== false]))
   );
@@ -106,14 +109,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const tab = params.get('tab');
+    setCostingBoxActive(tab === 'quotation_box');
     if (isCostingV3Page(tab)) setCostingPage(tab);
     const onTab = (event: Event) => {
       const nav = parseCostingTabEvent((event as CustomEvent).detail);
-      if (nav) setCostingPage(nav.page);
+      if (nav) {
+        setCostingPage(nav.page);
+        setCostingBoxActive(false);
+      }
     };
     window.addEventListener(COSTING_TAB_EVENT, onTab as EventListener);
     return () => window.removeEventListener(COSTING_TAB_EVENT, onTab as EventListener);
-  }, [activeInternalTab]);
+  }, [activeInternalTab, location.search, location.key]);
+  const canSeeCostingBox = flowActorRoles({ roles: currentUser?.roles || [], role: currentUser?.role || '' }).costing;
 
   const customerNavIcons: Record<(typeof CUSTOMER_HOME_NAV_ITEMS)[number]['id'], React.ElementType> = {
     home: Home,
@@ -323,7 +331,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {platformMode === 'internal' && costingNavy && (
             <>
-              {COSTING_NAV_GROUPS.map((group, gi) => {
+              {COSTING_NAV_GROUPS.filter((group) => group.items.some((item) => !item.requiresQuotationBox || canSeeCostingBox)).map((group, gi) => {
                 const expanded = expandedGroups[group.title] !== false;
                 return (
                   <div key={group.title || `g-${gi}`} className={gi > 0 ? 'mt-1' : ''}>
@@ -340,9 +348,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       </button>
                     )}
                     {(expanded || isCollapsed) &&
-                      group.items.map((item) => {
+                      group.items.filter((item) => !item.requiresQuotationBox || canSeeCostingBox).map((item) => {
                         const Icon = item.icon;
-                        const active = costingNavKeyFor(costingPage) === item.navKey;
+                        const active =
+                          item.navKey === COSTING_BOX_NAV_KEY
+                            ? costingBoxActive
+                            : !costingBoxActive && costingNavKeyFor(costingPage) === item.navKey;
                         return (
                           <button
                             key={item.navKey}
@@ -351,13 +362,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             onClick={() => {
                               if (item.href) {
                                 setIsOpenMobile(false);
-                                navigate(item.href);
+                                // Already in the Costing box: go back to its list without adding a history entry.
+                                navigate(item.href, { replace: costingBoxActive });
                                 return;
                               }
                               setCostingPage(item.id);
                               const url = new URL(window.location.href);
                               url.searchParams.set('tab', item.id);
-                              window.history.replaceState({}, '', url.toString());
+                              if (costingBoxActive) {
+                                // Leaving the Costing box: its selected quotation does not belong to the workspace page,
+                                // and the router must see the new address so Back and later links stay in step.
+                                url.searchParams.delete('inquiry');
+                                navigate({ search: url.search, hash: url.hash }, { replace: true });
+                              } else {
+                                window.history.replaceState({}, '', url.toString());
+                              }
+                              setCostingBoxActive(false);
                               window.dispatchEvent(
                                 new CustomEvent<CostingTabNavigation>(COSTING_TAB_EVENT, {
                                   detail: { page: item.id, intent: item.intent },
