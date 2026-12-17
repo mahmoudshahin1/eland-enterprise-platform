@@ -22,7 +22,7 @@ import { DRAFT_QUOTATION_NUMBER_PREFIX, internalOfferNumberLabel } from '../doma
 import type { PrismaClient } from '@prisma/client';
 import { DomainError, issue } from '../platform/errors/domainError';
 import { resolveRequestActor, type RequestActor } from './auth';
-import { assertCanEnterFinanceData, assertCanManageInquiry } from './rbac';
+import { assertCanEnterFinanceData, assertCanManageInquiry, assertCanViewFinanceData } from './rbac';
 import { getPrisma } from './db';
 import { appendServerAudit } from './serverAudit';
 import { CRM_OPEN_STAGES, isOpenStage, nextOpportunityNumber } from '../domain/crmDomain';
@@ -57,11 +57,29 @@ function requirePrisma(): Db {
   return prisma as Db;
 }
 
-async function requireInternal(req: { headers: { authorization?: string } }): Promise<RequestActor> {
+async function requireSignedInInternal(req: { headers: { authorization?: string } }): Promise<RequestActor> {
   const actor = await resolveRequestActor(req.headers.authorization);
   if (!actor.id && !actor.email && !actor.name) throw issue('UNAUTHORIZED', 'Sign in is required.');
   if (actor.userType === 'customer') throw issue('UNAUTHORIZED', 'The CRM is for internal users.');
+  return actor;
+}
+
+async function requireInternal(req: { headers: { authorization?: string } }): Promise<RequestActor> {
+  const actor = await requireSignedInInternal(req);
   assertCanManageInquiry(actor);
+  return actor;
+}
+
+/** The finance figures are Finance's own data: Finance reads and enters them without commercial inquiry rights. */
+async function requireFinanceReader(req: { headers: { authorization?: string } }): Promise<RequestActor> {
+  const actor = await requireSignedInInternal(req);
+  assertCanViewFinanceData(actor);
+  return actor;
+}
+
+async function requireFinanceWriter(req: { headers: { authorization?: string } }): Promise<RequestActor> {
+  const actor = await requireSignedInInternal(req);
+  assertCanEnterFinanceData(actor);
   return actor;
 }
 
@@ -839,7 +857,7 @@ function financeView(s: NonNullable<SnapshotRow>) {
 
 crmModuleRouter.get('/finance', async (req, res) => {
   try {
-    await requireInternal(req);
+    await requireFinanceReader(req);
     const prisma = requirePrisma();
     const q = qs(req.query.q);
     const customers = await prisma.customer.findMany({
@@ -859,7 +877,7 @@ crmModuleRouter.get('/finance', async (req, res) => {
 
 crmModuleRouter.get('/finance/:customerId', async (req, res) => {
   try {
-    await requireInternal(req);
+    await requireFinanceReader(req);
     const prisma = requirePrisma();
     const rows = await prisma.customerFinanceSnapshot.findMany({ where: { customerId: req.params.customerId }, orderBy: [{ asOfDate: 'desc' }, { createdAt: 'desc' }], take: 50 });
     res.json({ history: rows.map(financeView) });
@@ -909,8 +927,7 @@ async function saveFinanceRows(prisma: Db, actor: RequestActor, inputs: Array<Re
 
 crmModuleRouter.post('/finance', async (req, res) => {
   try {
-    const actor = await requireInternal(req);
-    assertCanEnterFinanceData(actor);
+    const actor = await requireFinanceWriter(req);
     const prisma = requirePrisma();
     const out = await saveFinanceRows(prisma, actor, [req.body || {}], 'MANUAL', false);
     if (!out.saved) return res.status(400).json({ error: out.results[0]?.errors.join(' ') || 'Not saved.', code: 'VALIDATION_FAILED', ...out });
@@ -922,8 +939,7 @@ crmModuleRouter.post('/finance', async (req, res) => {
 
 crmModuleRouter.post('/finance/import', async (req, res) => {
   try {
-    const actor = await requireInternal(req);
-    assertCanEnterFinanceData(actor);
+    const actor = await requireFinanceWriter(req);
     const prisma = requirePrisma();
     const rows = Array.isArray(req.body?.rows) ? (req.body.rows as Array<Record<string, unknown>>) : [];
     if (!rows.length) throw issue('VALIDATION_FAILED', 'The file has no data rows.');
