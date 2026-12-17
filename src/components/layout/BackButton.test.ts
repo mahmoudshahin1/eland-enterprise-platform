@@ -5,10 +5,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import {
   isBackHiddenForPath,
+  isRoleLandingPath,
   resolveBackFallbackPath,
   shouldUseHistoryBack,
 } from '../../app/backNavigation';
 import { BackButton } from './BackButton';
+import { AuthContext } from '../../context/AuthContext';
+import * as shellRoutes from '../../app/shellRoutes';
 
 describe('TO-1 BackButton and back navigation fallback', () => {
   it('hides Back on internal and customer shell homes and shows it on inner pages', () => {
@@ -64,5 +67,37 @@ describe('TO-1 BackButton and back navigation fallback', () => {
     assert.match(shownHtml, /<button[^>]*type="button"[^>]*aria-label="Back"/);
     assert.match(shownHtml, /dir="ltr"/);
     assert.match(shownHtml, />Back</);
+  });
+
+  it("hides Back on the signed-in user's own landing page and keeps it elsewhere", () => {
+    const costing = { roles: ['COSTING_USER'] };
+    assert.equal(isBackHiddenForPath('/internal/costing', 'internal', { ...costing, search: '?tab=quotation_box' }), true);
+    assert.equal(isBackHiddenForPath('/internal/costing', 'internal', { ...costing, search: '?tab=quotation_box&inquiry=q1' }), true);
+    assert.equal(isBackHiddenForPath('/internal/costing', 'internal', { ...costing, search: '?tab=raw_materials' }), false);
+    assert.equal(isBackHiddenForPath('/internal/costing', 'internal', { ...costing, search: '' }), false);
+    // Another role's landing is not this user's home.
+    assert.equal(isBackHiddenForPath('/internal/costing', 'internal', { roles: ['SALES_MANAGER'], search: '?tab=quotation_box' }), false);
+    assert.equal(isRoleLandingPath('/internal/technical-office', '?tab=quotations-live', ['TECHNICAL_OFFICE_MANAGER']), true);
+    assert.equal(isRoleLandingPath('/internal/technical-office', '?tab=quotations', ['TECHNICAL_OFFICE_MANAGER']), false);
+    assert.equal(isRoleLandingPath('/internal/technical-office', '?tab=quotations', ['TECHNICAL_OFFICE_ENGINEER']), true);
+    // No roles: only the fixed homes hide Back; the customer side is unchanged.
+    assert.equal(isBackHiddenForPath('/internal/costing', 'internal', { roles: [], search: '?tab=quotation_box' }), false);
+    assert.equal(isBackHiddenForPath('/customer/products', 'customer', { roles: ['COSTING_USER'], search: '' }), false);
+  });
+
+  it("renders no Back button on a role's landing page", () => {
+    const { internalHomePathForRoles } = shellRoutes;
+    for (const role of ['SALES_MANAGER', 'TECHNICAL_OFFICE_MANAGER', 'TECHNICAL_OFFICE_ENGINEER', 'COSTING_USER', 'PROCUREMENT_USER', 'PLANNING_USER', 'FINANCE_USER']) {
+      const home = internalHomePathForRoles([role]);
+      const auth = { currentUser: { roles: [role], role, userType: 'internal' } } as unknown as React.ContextType<typeof AuthContext>;
+      const html = renderToStaticMarkup(
+        React.createElement(
+          AuthContext.Provider,
+          { value: auth },
+          React.createElement(MemoryRouter, { initialEntries: [home] }, React.createElement(BackButton, { platformMode: 'internal' }))
+        )
+      );
+      assert.equal(html, '', `${role} lands on ${home}`);
+    }
   });
 });

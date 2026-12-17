@@ -4,6 +4,7 @@ import {
   INTERNAL_HOME_PATH,
   customerPathForTab,
   customerTabFromPath,
+  internalHomePathForRoles,
   internalPathForTab,
   internalTabFromPath,
   normalizeAppPath,
@@ -12,10 +13,31 @@ import {
 const CUSTOMER_HOME_PATHS = new Set(['/customer', '/customer/dashboard']);
 const INTERNAL_HOME_PATHS = new Set(['/internal', '/internal/dashboard', '/internal/overview']);
 
-export function isBackHiddenForPath(pathname: string, platformMode: PlatformMode): boolean {
+/**
+ * True on the signed-in user's own landing page (for example the Costing box for Costing users):
+ * the path matches and every query value the landing sets matches (other query values are ignored).
+ */
+export function isRoleLandingPath(pathname: string, search: string, roles: readonly string[]): boolean {
+  if (!roles.length) return false;
+  const home = internalHomePathForRoles(roles);
+  const [homePath, homeQuery = ''] = home.split('?');
+  if (normalizeAppPath(pathname) !== normalizeAppPath(homePath)) return false;
+  const current = new URLSearchParams(search);
+  for (const [key, value] of new URLSearchParams(homeQuery)) {
+    if (current.get(key) !== value) return false;
+  }
+  return true;
+}
+
+export function isBackHiddenForPath(
+  pathname: string,
+  platformMode: PlatformMode,
+  landing?: { search?: string; roles?: readonly string[] }
+): boolean {
   const path = normalizeAppPath(pathname);
   if (platformMode === 'customer') return CUSTOMER_HOME_PATHS.has(path);
-  return INTERNAL_HOME_PATHS.has(path);
+  if (INTERNAL_HOME_PATHS.has(path)) return true;
+  return Boolean(landing?.roles && isRoleLandingPath(path, landing.search ?? '', landing.roles));
 }
 
 /**
