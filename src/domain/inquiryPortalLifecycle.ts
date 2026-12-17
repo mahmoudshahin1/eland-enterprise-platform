@@ -1,4 +1,5 @@
 import { parseInquiryDrumSchedule } from './inquiryDrumSchedule';
+import { SALES_QUOTATION_RENUMBER_META_KEYS } from './salesQuotationNumber';
 
 /**
  * Customer-facing inquiry lifecycle. The Prisma InquiryStatus enum stays in place.
@@ -561,6 +562,8 @@ const COPY_METADATA_DENY = new Set([
   'productionStatus',
   'releasedToProductionAt',
   'portalSnapshot',
+  // Item 6: a renumbered quotation's old INQ numbers and renumber marks belong to that record only.
+  ...SALES_QUOTATION_RENUMBER_META_KEYS,
 ]);
 
 /** Keeps customer, project and manual price overrides. Drops approval, snapshots and market prices. */

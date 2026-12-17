@@ -4,7 +4,8 @@ import { applyCostingOverrides, type CostingInputOverrides } from './costing/cos
 import { getPrisma } from './db';
 import { isDemoFallbackAllowed } from './demoMode';
 import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
-import { inquiryNumberSequenceFor } from '../domain/salesQuotationNumber';
+import { inquiryNumberSequenceFor, isSalesQuotationRecord, legacyInquiryNumbers, recordNoun } from '../domain/salesQuotationNumber';
+import { nextOfferVersionNo, salesQuotationOfferIdentity } from './salesQuotationOfferNumber';
 import { legacyNumberWhere } from './legacyInquiryNumber';
 import { appendAudit } from '../platform/audit/auditLogService';
 import { evaluatePersistedCable, listDrums } from './masterDataRepository';
@@ -1030,12 +1031,12 @@ async function loadMutableInquiry(inquiryId: string, actor: RequestActor) {
   }
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
   if (inquiry.status === 'CANCELLED' || inquiry.status === 'CLOSED') {
-    const err = new Error(`Inquiry ${inquiry.inquiryNumber} is ${inquiry.status} and cannot be modified.`);
+    const err = new Error(`${recordNoun(inquiry.commercialMetadata)} ${inquiry.inquiryNumber} is ${inquiry.status} and cannot be modified.`);
     (err as Error & { code: string }).code = 'INVALID_STATE';
     throw err;
   }
   if (!inquiry.isCurrent) {
-    const err = new Error(`Inquiry ${inquiry.inquiryNumber} is not the current version.`);
+    const err = new Error(`${recordNoun(inquiry.commercialMetadata)} ${inquiry.inquiryNumber} is not the current version.`);
     (err as Error & { code: string }).code = 'INVALID_STATE';
     throw err;
   }
@@ -1061,7 +1062,7 @@ async function resolveMutableInquiryForEdit(
   const inquiry = await loadMutableInquiry(inquiryId, actor);
   if (!isInquirySentOrSubmitted(inquiry)) {
     if (inquiry.status !== 'DRAFT' && inquiry.status !== 'UNDER_REVIEW') {
-      const err = new Error(`Inquiry ${inquiry.inquiryNumber} must be in DRAFT to edit header/lines.`);
+      const err = new Error(`${recordNoun(inquiry.commercialMetadata)} ${inquiry.inquiryNumber} must be in DRAFT to edit header/lines.`);
       (err as Error & { code: string }).code = 'INVALID_STATE';
       throw err;
     }
@@ -1084,7 +1085,7 @@ async function resolveMutableInquiryForEdit(
   // Copy to new version (copyInquiryToNewVersion) is the only way to change it.
   const err = new Error(
     inquiryEditBlockedReason(inquiry) ||
-      `Inquiry ${inquiry.inquiryNumber} is calculated or submitted. Copy it to a new version to change anything.`
+      `${recordNoun(inquiry.commercialMetadata)} ${inquiry.inquiryNumber} is calculated or submitted. Copy it to a new version to change anything.`
   );
   (err as Error & { code: string }).code = 'INVALID_STATE';
   throw err;
@@ -2268,7 +2269,11 @@ export async function createQuotationFromInquiry(
     throw err;
   }
 
-  const quotationNumber = input.quotationNumber || (await allocateNextNumber('QUO_COMMERCIAL', actor)).value;
+  // Item 6: a Sales quotation's offer carries the quotation's own number (salesQuotationOfferNumber.ts);
+  // a customer's (Eland / VIP) inquiry keeps the next QUO_COMMERCIAL number, offer version 1.
+  const salesOffer = input.quotationNumber ? null : await salesQuotationOfferIdentity(prisma, inquiry);
+  const quotationNumber = input.quotationNumber || salesOffer?.quotationNumber || (await allocateNextNumber('QUO_COMMERCIAL', actor)).value;
+  const offerVersionNo = salesOffer?.versionNo ?? 1;
 
   // Aggregate Material Cost from valid lines
   let totalMaterialCost = 0;
@@ -2286,7 +2291,7 @@ export async function createQuotationFromInquiry(
       customerMasterId: inquiry.customerMasterId,
       customerName: inquiry.customerName,
       contactPerson: inquiry.contactPerson,
-      versionNo: 1,
+      versionNo: offerVersionNo,
       isCurrent: true,
       status: 'OPEN',
       currency: (input.currency || inquiry.currency || 'USD').toUpperCase(),
@@ -2335,10 +2340,10 @@ export async function createQuotationFromInquiry(
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: 'CommercialQuotation',
-    entityId: `${quotation.quotationNumber}-V1`,
+    entityId: `${quotation.quotationNumber}-V${offerVersionNo}`,
     action: 'CREATE',
-    newValue: { quotationNumber, versionNo: 1, inquiryNumber: inquiry.inquiryNumber, totalMaterialCost },
-    message: `Created Quotation ${quotationNumber} V1 from Inquiry ${inquiry.inquiryNumber}`,
+    newValue: { quotationNumber, versionNo: offerVersionNo, inquiryNumber: inquiry.inquiryNumber, totalMaterialCost },
+    message: `Created Quotation ${quotationNumber} V${offerVersionNo} from ${recordNoun(inquiry.commercialMetadata)} ${inquiry.inquiryNumber}`,
   });
 
   const prismaAudit = getPrisma();
@@ -2348,10 +2353,10 @@ export async function createQuotationFromInquiry(
         actorId: actor.id,
         actorName: actor.name || actor.email,
         entity: 'CommercialQuotation',
-        entityId: `${quotation.quotationNumber}-V1`,
+        entityId: `${quotation.quotationNumber}-V${offerVersionNo}`,
         action: 'CREATE',
-        newValue: { quotationNumber, versionNo: 1, inquiryNumber: inquiry.inquiryNumber, totalMaterialCost },
-        message: `Created Quotation ${quotationNumber} V1 from Inquiry ${inquiry.inquiryNumber}`,
+        newValue: { quotationNumber, versionNo: offerVersionNo, inquiryNumber: inquiry.inquiryNumber, totalMaterialCost },
+        message: `Created Quotation ${quotationNumber} V${offerVersionNo} from ${recordNoun(inquiry.commercialMetadata)} ${inquiry.inquiryNumber}`,
       },
     });
   }
@@ -2368,6 +2373,8 @@ export async function createQuotationRevision(
   const current = await prisma.commercialQuotation.findFirst({
     where: { quotationNumber, isCurrent: true },
     include: { lines: true, inquiry: true },
+    // Item 6: the versions of a Sales quotation share one offer number; the newest version's offer comes first.
+    orderBy: [{ inquiry: { isCurrent: 'desc' } }, { versionNo: 'desc' }],
   });
 
   if (!current) {
@@ -2383,7 +2390,14 @@ export async function createQuotationRevision(
     throw err;
   }
 
-  const nextVersionNo = current.versionNo + 1;
+  // Item 6: under a Sales quotation's number another inquiry version may already hold current + 1, so a
+  // Sales offer revision takes the next free version. Customer (Eland / VIP) offers keep current + 1.
+  const nextVersionNo = isSalesQuotationRecord(current.inquiry?.commercialMetadata)
+    ? nextOfferVersionNo(
+        current.versionNo + 1,
+        (await prisma.commercialQuotation.findMany({ where: { quotationNumber: current.quotationNumber }, select: { versionNo: true } })).map((row) => row.versionNo)
+      )
+    : current.versionNo + 1;
 
   const revised = await prisma.$transaction(async (tx) => {
     // 1. Mark existing version as SUPERSEDED and isCurrent = false (Immutable historical snapshot)
@@ -2982,7 +2996,8 @@ export async function listInquiryActivity(inquiryId: string, actor: RequestActor
   const audits = await prisma.auditEvent.findMany({
     where: {
       OR: [
-        { entity: 'CommercialInquiry', entityId: { in: family.flatMap((row) => [row.id, row.inquiryNumber]) } },
+        // Item 6: a renumbered quotation's audit rows written under an old INQ number still show.
+        { entity: 'CommercialInquiry', entityId: { in: family.flatMap((row) => [row.id, row.inquiryNumber, ...legacyInquiryNumbers(row.commercialMetadata)]) } },
         ...(lineIds.length ? [{ entity: 'CommercialInquiryLine', entityId: { in: lineIds } }] : []),
       ],
     },

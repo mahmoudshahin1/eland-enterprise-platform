@@ -64,6 +64,8 @@ describe('Sales quotation numbers (item 6)', { skip: !hasDb && 'DATABASE_URL not
     status?: 'DRAFT' | 'QUOTED';
     source?: string;
     extraMeta?: Record<string, unknown>;
+    supersedesInquiryId?: string;
+    noDisplay?: boolean;
   }) {
     numbers.push(data.inquiryNumber);
     return getPrisma()!.commercialInquiry.create({
@@ -77,10 +79,11 @@ describe('Sales quotation numbers (item 6)', { skip: !hasDb && 'DATABASE_URL not
         isCurrent: data.isCurrent ?? true,
         status: data.status ?? 'DRAFT',
         createdBy: people.sales.name,
+        supersedesInquiryId: data.supersedesInquiryId ?? null,
         commercialMetadata: {
           inquiryProcessCode: data.source === 'CREATED_BY_SALES' || !data.source ? 'STANDARD_WORKFLOW' : 'VIP_FAST_TRACK',
           inquiryProcessSource: data.source ?? 'CREATED_BY_SALES',
-          displayInquiryNumber: data.display,
+          ...(data.noDisplay ? {} : { displayInquiryNumber: data.display }),
           ...(data.extraMeta ?? {}),
         },
         lines: { create: [{ lineNumber: 1, cableDescription: 'NYY 4x16', requestedLengthMeters: 1000 }] },
@@ -192,6 +195,12 @@ describe('Sales quotation numbers (item 6)', { skip: !hasDb && 'DATABASE_URL not
     const s2 = `INQ98-${serial()}`;
     const f3 = `INQ98-${serial()}`;
     const vipNumber = `INQ98-${serial()}`;
+    // Two different Sales quotations of one customer that share a customer-reference group key (pre-fee6b0d).
+    const refKey = `REF-${stamp}`;
+    const fa = `INQ98-${serial()}`;
+    const faV2 = `INQ98-${serial()}`;
+    const fb = `INQ98-${serial()}`;
+    const fbV2 = `INQ98-${serial()}`;
     const ids: Record<string, string> = {};
 
     before(async () => {
@@ -218,6 +227,15 @@ describe('Sales quotation numbers (item 6)', { skip: !hasDb && 'DATABASE_URL not
       ids.vip = (await legacyRow({ inquiryNumber: vipNumber, groupKey: vipNumber, display: vipNumber, source: 'CUSTOMER_OVERRIDE' })).id;
       // A quotation copied as new from family 1.
       ids.copied = (await legacyRow({ inquiryNumber: `COPY-${stamp}`, groupKey: `COPY-${stamp}`, display: `COPY-${stamp}`, source: 'CUSTOMER_OVERRIDE', extraMeta: { copiedFromInquiryNumber: f1 } })).id;
+      // A and B: V1s sharing the key refKey; A's V2 has a number of its own, shows A's number and links to A;
+      // B's V2 is an old-style revision (no display number) that only links to B through supersedesInquiryId.
+      ids.a1 = (await legacyRow({ inquiryNumber: fa, groupKey: refKey, display: fa, status: 'QUOTED', isCurrent: false })).id;
+      ids.b1 = (await legacyRow({ inquiryNumber: fb, groupKey: refKey, display: fb, status: 'QUOTED', isCurrent: false })).id;
+      ids.a2 = (await legacyRow({ inquiryNumber: faV2, groupKey: refKey, display: fa, versionNo: 2, isCurrent: false, extraMeta: { revisionOfInquiryId: ids.a1, previousCurrentInquiryId: ids.b1 } })).id;
+      ids.b2 = (await legacyRow({ inquiryNumber: fbV2, groupKey: refKey, display: fbV2, versionNo: 2, noDisplay: true, supersedesInquiryId: ids.b1 })).id;
+      await prisma.auditEvent.create({ data: { entity: 'CommercialInquiry', entityId: fa, action: 'CREATE', message: `Created commercial inquiry ${fa}` } });
+      await prisma.auditEvent.create({ data: { entity: 'CommercialInquiry', entityId: fb, action: 'CREATE', message: `Created commercial inquiry ${fb}` } });
+      await prisma.userNotification.create({ data: { userAccountId: people.sales.id, title: `${fa} and ${fb}`, message: `See ${fbV2}`, eventCode: 'TESTAB', entityType: 'CommercialInquiry', entityId: ids.b1 } });
       // References that name the old number.
       await prisma.auditEvent.create({ data: { entity: 'CommercialInquiry', entityId: f1, action: 'CREATE', message: `Created commercial inquiry ${f1} for Customer`, newValue: { inquiryNumber: f1 } } });
       await prisma.auditEvent.create({ data: { entity: 'CommercialInquiry', entityId: vipNumber, action: 'CREATE', message: `Created commercial inquiry ${vipNumber}` } });
@@ -268,9 +286,14 @@ describe('Sales quotation numbers (item 6)', { skip: !hasDb && 'DATABASE_URL not
       // References.
       const copied = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: ids.copied } });
       assert.equal((copied.commercialMetadata as Record<string, unknown>).copiedFromInquiryNumber, q1);
+      // Audit: only the key the activity tab reads by moves; what the row says is history and stays.
       const audit = await prisma.auditEvent.findFirstOrThrow({ where: { entityId: q1, action: 'CREATE' } });
-      assert.equal(audit.message, `Created commercial inquiry ${q1} for Customer`);
-      assert.deepEqual(audit.newValue, { inquiryNumber: q1 });
+      assert.equal(audit.message, `Created commercial inquiry ${f1} for Customer`);
+      assert.deepEqual(audit.newValue, { inquiryNumber: f1 });
+      // The renumber's own audit row still names the INQ number it renumbered.
+      const own = await prisma.auditEvent.findFirstOrThrow({ where: { entityId: q1, action: 'SALES_QUOTATION_RENUMBERED' } });
+      assert.match(own.message ?? '', new RegExp(`Renumbered Sales quotation ${f1} as ${q1}`));
+      assert.deepEqual(own.oldValue, { inquiryNumber: f1 });
       const notice = await prisma.userNotification.findFirstOrThrow({ where: { userAccountId: people.sales.id, eventCode: 'TEST' } });
       assert.equal(notice.title, `${q1} V1 returned`);
       assert.equal(notice.message, `Copied ${q2}-V2 today`);
@@ -285,6 +308,51 @@ describe('Sales quotation numbers (item 6)', { skip: !hasDb && 'DATABASE_URL not
         where: { sequenceCode_periodKey: { sequenceCode: 'QUO_COMMERCIAL', periodKey: '2098' } },
       });
       assert.ok(counter.nextSerial > Math.max(Number(f1.slice(-5)), Number(f2.slice(-5))));
+    });
+
+    it('two Sales quotations sharing a customer-reference group key are renumbered as two quotations', async () => {
+      const prisma = getPrisma()!;
+      const qa = fa.replace('INQ', 'QUO');
+      const qb = fb.replace('INQ', 'QUO');
+      const row = (id: string) => prisma.commercialInquiry.findUniqueOrThrow({ where: { id } });
+      const [a1, a2, b1, b2] = await Promise.all([row(ids.a1), row(ids.a2), row(ids.b1), row(ids.b2)]);
+      assert.equal(a1.inquiryNumber, qa);
+      assert.equal(a2.inquiryNumber, `${qa}-V2`);
+      assert.equal(b1.inquiryNumber, qb, 'B is renumbered too, not left INQ');
+      assert.equal(b2.inquiryNumber, `${qb}-V2`, 'the old-style V2 follows its supersedes link to B');
+      for (const r of [a1, a2]) assert.equal((r.commercialMetadata as Record<string, unknown>).displayInquiryNumber, qa);
+      for (const r of [b1, b2]) assert.equal((r.commercialMetadata as Record<string, unknown>).displayInquiryNumber, qb);
+      assert.deepEqual(legacyInquiryNumbers(a2.commercialMetadata), [faV2, fa]);
+      assert.deepEqual(legacyInquiryNumbers(b1.commercialMetadata), [fb]);
+      assert.deepEqual(legacyInquiryNumbers(b2.commercialMetadata), [fbV2, fb]);
+      for (const r of [b1, b2]) assert.ok(!legacyInquiryNumbers(r.commercialMetadata).includes(fa), "B never carries A's old number");
+      // The customer-reference key is kept (it is not either quotation's number).
+      for (const r of [a1, a2, b1, b2]) assert.equal(r.inquiryGroupKey, refKey);
+      // Each old number points to its own quotation.
+      assert.equal(await prisma.auditEvent.count({ where: { entityId: qa, action: 'CREATE', message: `Created commercial inquiry ${fa}` } }), 1);
+      assert.equal(await prisma.auditEvent.count({ where: { entityId: qb, action: 'CREATE', message: `Created commercial inquiry ${fb}` } }), 1);
+      const notice = await prisma.userNotification.findFirstOrThrow({ where: { userAccountId: people.sales.id, eventCode: 'TESTAB' } });
+      assert.equal(notice.title, `${qa} and ${qb}`);
+      assert.equal(notice.message, `See ${qb}-V2`);
+      assert.equal(await findInquiryIdByLegacyNumber(prisma, fa), ids.a1);
+      assert.equal(await findInquiryIdByLegacyNumber(prisma, fb), ids.b1);
+    });
+
+    it('a version an older release numbered INQ after the renumber is renumbered into its quotation on the next run', async () => {
+      const prisma = getPrisma()!;
+      const q2 = f2.replace('INQ', 'QUO');
+      const late = `INQ98-${serial()}`;
+      // As an older instance would during a rolling deploy: a V3 of family 2 with a new INQ number.
+      const row = await legacyRow({ inquiryNumber: late, groupKey: q2, display: q2, versionNo: 3, isCurrent: false });
+      await prisma.auditEvent.create({ data: { entity: 'CommercialInquiry', entityId: late, action: 'UPDATE', message: `Edited ${late}` } });
+      const report = await renumberSalesQuotations();
+      const after = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: row.id } });
+      assert.equal(after.inquiryNumber, `${q2}-V3`);
+      assert.deepEqual(legacyInquiryNumbers(after.commercialMetadata), [late, f2]);
+      assert.ok(report.lateVersions.some((v) => v.from === late && v.to === `${q2}-V3`));
+      assert.equal(await prisma.auditEvent.count({ where: { entityId: `${q2}-V3`, message: `Edited ${late}` } }), 1);
+      // The rest of family 2 did not move.
+      assert.equal((await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: ids.f2v1 } })).inquiryNumber, q2);
     });
 
     it('a second run changes nothing', async () => {

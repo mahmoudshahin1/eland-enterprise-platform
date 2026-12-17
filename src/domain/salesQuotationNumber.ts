@@ -20,6 +20,15 @@ export const INQUIRY_SEQUENCE_CODE = 'INQ_COMMERCIAL';
 export const SALES_QUOTATION_PREFIX = 'QUO';
 export const SALES_QUOTATION_FORMAT = '{PREFIX}{YY}-{#####}';
 export const LEGACY_INQUIRY_NUMBERS_META_KEY = 'legacyInquiryNumbers';
+/** When the renumber rewrote this row, and when the places naming its old number were rewritten. */
+export const SALES_QUOTATION_RENUMBERED_AT_META_KEY = 'salesQuotationRenumberedAt';
+export const SALES_QUOTATION_REFERENCES_AT_META_KEY = 'salesQuotationReferencesAt';
+/** Renumber bookkeeping of one row: never carried into a copy or a new version (they are new records). */
+export const SALES_QUOTATION_RENUMBER_META_KEYS = [
+  LEGACY_INQUIRY_NUMBERS_META_KEY,
+  SALES_QUOTATION_RENUMBERED_AT_META_KEY,
+  SALES_QUOTATION_REFERENCES_AT_META_KEY,
+] as const;
 
 /** Sequences that draw their serials from another sequence's counter. */
 const SHARED_COUNTERS: Record<string, string> = {

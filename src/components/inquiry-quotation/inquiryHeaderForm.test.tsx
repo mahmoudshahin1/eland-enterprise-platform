@@ -248,3 +248,33 @@ describe('InquiryHeaderForm customer layout (phase 4)', () => {
     assert.ok(agent > customerStart && agent < projectStart, 'Sales Agent must sit between the Customer and Project cards');
   });
 });
+
+describe('InquiryHeaderForm wording by record type (item 6)', () => {
+  function html(commercialMetadata: Record<string, unknown> | undefined, isCustomer: boolean) {
+    const record = { ...inquiry, commercialMetadata } as CommercialInquiryDto;
+    return renderToStaticMarkup(
+      React.createElement(InquiryHeaderForm, {
+        form: buildHeaderFormFromInquiry(record),
+        inquiry: record,
+        visibleFields: INQUIRY_HEADER_FIELDS,
+        isEditable: true,
+        isCustomer,
+        onChange: () => undefined,
+      })
+    );
+  }
+
+  it('a Sales quotation reads "Quotation Header"', () => {
+    const out = html({ inquiryProcessSource: 'CREATED_BY_SALES' }, false);
+    assert.match(out, /Quotation Header/);
+    assert.doesNotMatch(out, /Inquiry Header/);
+  });
+
+  it('a customer (VIP) inquiry keeps "Inquiry Header", on staff and customer screens', () => {
+    for (const isCustomer of [false, true]) {
+      const out = html({ inquiryProcessSource: 'CUSTOMER_OVERRIDE' }, isCustomer);
+      assert.match(out, /Inquiry Header/);
+      assert.doesNotMatch(out, /Quotation Header/);
+    }
+  });
+});
