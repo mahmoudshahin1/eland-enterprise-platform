@@ -878,7 +878,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   // header reads its where-now line and the legacy inquiry Submit / status chip are not shown.
   const salesQuotationStaff = !isCustomer && Boolean(inquiry && isSalesQuotationRecord(inquiry.commercialMetadata));
   const salesWhereNow =
-    salesQuotationStaff && inquiry && inquiry.status !== 'CANCELLED' && inquiry.status !== 'CLOSED'
+    // An older (superseded) or cancelled version keeps its own status.
+    salesQuotationStaff && inquiry && inquiry.isCurrent !== false && inquiry.status !== 'CANCELLED' && inquiry.status !== 'CLOSED'
       ? versionWhereNowLabel(inquiry.commercialMetadata, inquiry.id)
       : null;
 
