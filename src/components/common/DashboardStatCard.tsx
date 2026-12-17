@@ -74,6 +74,9 @@ export const DashboardStatCard: React.FC<DashboardStatCardProps> = ({
           {label}
         </h3>
       </div>
+      {/* Spaces between the label, the number and the subtitle keep them apart when the card is read as text
+          ("Done today 6 6 Sales · 0 VIP", not "Done today66 Sales"); the flex column does not show them. */}
+      {' '}
       {onViewAll ? (
         <button
           type="button"
@@ -89,6 +92,7 @@ export const DashboardStatCard: React.FC<DashboardStatCardProps> = ({
           <StatValue value={value} />
         </p>
       )}
+      {' '}
       {subtitle ? (
         <div className={`${compact ? 'text-[11px] mt-1 space-y-0' : 'text-[12px] mt-1.5 space-y-0.5'} text-black`}>
           {subtitle}
