@@ -11,7 +11,7 @@ import {
 } from '../domain/v2CostingRunService';
 import { DECISION5_STATUS, V2_COSTING_WORKFLOW_CHANNEL } from '../domain/v2CostingRequestService';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
-import { readFlowLockMeta } from '../domain/quotationFlow';
+import { isSentOnTechnicalOfficePath } from '../domain/quotationFlow';
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -35,11 +35,13 @@ function assertCostingAllowed(inquiry: { inquiryNumber: string; status: string }
  * saved in Cutting & Drums, while the drum plan's total is already every metre of the line: the line is costed
  * once (quantity 1), as Costing done costs it. VIP and standard V2 keep the line's requested quantity.
  */
-function v2CostingLineQuantity(
+export function v2CostingLineQuantity(
   inquiry: { id: string; commercialMetadata: unknown },
   line: { requestedQuantity: unknown }
 ): number {
-  if (readFlowLockMeta(inquiry.commercialMetadata, inquiry.id)) return 1;
+  // Only a version that was sent to the Technical Office: a lock written by a Costing question alone
+  // (never sent) leaves Sales' own quantity on the line.
+  if (isSentOnTechnicalOfficePath(inquiry)) return 1;
   return Number(line.requestedQuantity);
 }
 

@@ -6,6 +6,7 @@ import { getPrisma } from './db';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
 import { loadV2InquiryScoped } from './v2InquiryConfigurationRepository';
+import { v2CostingLineQuantity } from './v2CostingRunRepository';
 import {
   calculateCommercialSellingPrice,
   type PricingResolutionRequest,
@@ -82,7 +83,7 @@ export async function previewV2CommercialPricing(
     materialNumber: line.materialNumber || undefined,
     customerId: inquiry.customerMasterId || inquiry.customerId,
     pricingDate: inquiry.inquiryDate,
-    quantity: Number(line.requestedQuantity),
+    quantity: v2CostingLineQuantity(inquiry, line),
     lengthMeters: Number(run?.lengthMeters ?? line.requestedLengthMeters),
     requestedDiscountPercentage: options?.requestedDiscountPercentage,
   };

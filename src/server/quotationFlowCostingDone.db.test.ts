@@ -328,6 +328,16 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     const standard = await previewV2CostingRun(inquiryId, lineId, people.costing);
     assert.equal(standard.status, 'READY', standard.blockingReasons.join('; '));
     assert.ok(standard.materialCost > lockedCost + 0.01, `standard V2 ${standard.materialCost} costs quantity 2, Costing done ${lockedCost}`);
+
+    // A lock left by a Costing question on a version never sent to the Technical Office keeps Sales' quantity too.
+    const sentLock = (inquiry.commercialMetadata as Record<string, Record<string, unknown>>)[FLOW_LOCK_META_KEY];
+    await prisma.commercialInquiry.update({
+      where: { id: inquiryId },
+      data: { commercialMetadata: { ...meta, [FLOW_LOCK_META_KEY]: { ...sentLock, stage: 'COSTING_QUESTION', sentOnce: false } } as object },
+    });
+    const questionOnly = await previewV2CostingRun(inquiryId, lineId, people.costing);
+    assert.equal(questionOnly.status, 'READY', questionOnly.blockingReasons.join('; '));
+    assert.ok(Math.abs(questionOnly.materialCost - standard.materialCost) < 0.01, `Costing question only ${questionOnly.materialCost}, standard V2 ${standard.materialCost}`);
   });
 
   it('Sales cannot make, price, approve or issue the offer before Costing done', async () => {
