@@ -466,3 +466,4 @@ src/components/quotation-flow/FlowActionDialog.dom.test.tsx
 src/utils/plainCounts.test.ts
 src/components/quotation-flow/DepartmentBoxOpen.dom.test.tsx
 src/components/internal/administrationLabels.test.ts
+src/components/layout/PageNotFoundNotice.test.tsx

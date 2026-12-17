@@ -354,7 +354,11 @@ export function isCustomerTabAllowed(user: UserAccount, tab: CustomerPortalTab):
 
 export type ShellNavDecision =
   | { action: 'allow' }
-  | { action: 'redirect'; to: string };
+  /** notFound: the address is no page of the app (the landing page says so in one line). */
+  | { action: 'redirect'; to: string; notFound?: true };
+
+/** Router state that marks a redirect from an address that is no page of the app. */
+export const PAGE_NOT_FOUND_STATE_KEY = 'pageNotFound';
 
 export function resolveShellNavigation(args: {
   isAuthenticated: boolean;
@@ -417,7 +421,7 @@ export function resolveShellNavigation(args: {
   }
   const tab = internalTabFromPath(path);
   if (!tab) {
-    return { action: 'redirect', to: INTERNAL_HOME_PATH };
+    return { action: 'redirect', to: INTERNAL_HOME_PATH, notFound: true };
   }
   return { action: 'allow' };
 }

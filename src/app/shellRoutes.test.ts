@@ -173,6 +173,14 @@ describe('Application shell route map', () => {
     );
   });
 
+  it('marks an unknown internal address as not found so the overview can say so', () => {
+    const internal = user({ userType: 'internal' });
+    assert.deepEqual(
+      resolveShellNavigation({ isAuthenticated: true, user: internal, pathname: '/internal/quotations/new' }),
+      { action: 'redirect', to: INTERNAL_HOME_PATH, notFound: true }
+    );
+  });
+
   it('sends logout and unknown authenticated URLs to a safe destination', () => {
     const customer = user({ userType: 'customer' });
     assert.equal(UNIFIED_LOGIN_PATH, '/login');
