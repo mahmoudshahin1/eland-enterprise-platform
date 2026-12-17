@@ -9,6 +9,7 @@ import {
   getTechnicalOfficeEngineerDashboard,
   getTechnicalOfficeManagerDashboard,
   listTechnicalOfficeFilterOptions,
+  listTechnicalOfficeQuotations,
   resetTechnicalOfficeDashboardCache,
   runQuotationFlowAction,
 } from './quotationFlowService';
@@ -409,6 +410,14 @@ describe('Technical Office dashboards, Assign screen and team follow-up', { skip
       assert.ok(bySales.rows.every((r) => r.kind === 'SALES'));
       const byEngineer = await assign({ engineerId: people.eng1.id });
       assert.ok(byEngineer.rows.every((r) => r.assigneeId === people.eng1.id));
+    });
+
+    it('the Technical Office list filters "near the limit" the same way (the engineer\'s card)', async () => {
+      const mine = await listTechnicalOfficeQuotations({ scope: 'mine', nearOnly: true, search: stamp }, people.eng2);
+      assert.deepEqual(mine.rows.map((r) => r.inquiryId), [q.NEAR]);
+      const all = await listTechnicalOfficeQuotations({ scope: 'all', nearOnly: true, search: stamp }, people.manager);
+      assert.ok(all.rows.some((r) => r.inquiryId === q.NEAR));
+      assert.ok(!all.rows.some((r) => r.inquiryId === q.R4 || r.inquiryId === q.R6), 'late and on hold are not near');
     });
 
     it('pages the merged list in one order', async () => {

@@ -45,7 +45,6 @@ const MAX_OFFSET = 500;
 /** Most VIP requests read for the screen (the office holds far fewer at any time). */
 const VIP_READ_LIMIT = 1000;
 /** Most open Sales rows read to find those near the limit. */
-const NEAR_SCAN = 500;
 
 function prismaOrThrow() {
   const prisma = getPrisma();
@@ -215,18 +214,13 @@ export async function listTechnicalOfficeAssignQueue(filter: AssignListRequest, 
   if (source !== 'VIP') {
     const args = salesListArgsForView(view);
     const window = await technicalOfficeListWindow(
-      { ...filter, scope: args.scope, status: args.status ?? '', lateOnly: args.lateOnly ?? false },
+      { ...filter, scope: args.scope, status: args.status ?? '', lateOnly: args.lateOnly ?? false, nearOnly: args.nearOnly ?? false },
       who,
       0,
-      view === 'near_limit' ? NEAR_SCAN : skip + pageSize
+      skip + pageSize
     );
     salesRows = window.rows.map(salesAssignRow);
     salesTotal = window.total;
-    if (view === 'near_limit') {
-      // Near the limit is read from each open row's timer: the open list is small (at most NEAR_SCAN rows read).
-      salesRows = salesRows.filter((r) => r.timer.tone === 'NEAR');
-      salesTotal = salesRows.length;
-    }
     lateScanLimited = Boolean((window as { lateScanLimited?: boolean }).lateScanLimited);
   }
   const merged = [...salesRows, ...vip].sort(compareAssignRows(view));

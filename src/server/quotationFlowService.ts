@@ -671,6 +671,8 @@ export interface FlowListFilter {
   hasAttachments?: unknown;
   /** Only quotations whose Technical Office round passed the due working days. */
   lateOnly?: unknown;
+  /** Only open rounds within one working day of the limit (not late, not on hold). */
+  nearOnly?: unknown;
 }
 
 const LIST_SELECT = {
@@ -1027,7 +1029,8 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
   if (flag(filter.hasAttachments)) and.push({ inquiry: { attachments: { some: {} } } });
   const finalWhere: Prisma.QuotationFlowWhereInput = { AND: and };
 
-  if (!flag(filter.lateOnly)) {
+  const nearOnly = !flag(filter.lateOnly) && flag(filter.nearOnly);
+  if (!flag(filter.lateOnly) && !nearOnly) {
     const [total, rows] = await Promise.all([
       prisma.quotationFlow.count({ where: finalWhere }),
       prisma.quotationFlow.findMany({ where: finalWhere, orderBy: scope.order, skip, take, select: LIST_SELECT }),
@@ -1035,8 +1038,16 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
     return { total, rows: await decorateRows(rows, who.roles) };
   }
 
+  // Near the limit: open rounds only, at least (due - 1) days of clock time old.
+  const minWall = nearOnly ? NEAR_MIN_WALL_MS : LATE_MIN_WALL_MS;
   const candidates = await prisma.quotationFlow.findMany({
-    where: { AND: [finalWhere, { sentToTechnicalOfficeAt: { lte: new Date(now.getTime() - LATE_MIN_WALL_MS) } }] },
+    where: {
+      AND: [
+        finalWhere,
+        { sentToTechnicalOfficeAt: { lte: new Date(now.getTime() - minWall) } },
+        ...(nearOnly ? [{ stage: { in: OPEN_STAGES }, toStatus: { not: 'ON_HOLD' } } as Prisma.QuotationFlowWhereInput] : []),
+      ],
+    },
     orderBy: scope.order,
     take: LATE_SCAN_LIMIT + 1,
     select: { ...ROUND_REF_SELECT, stage: true, lastActionAt: true },
@@ -1045,10 +1056,11 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
   const checked = candidates.slice(0, LATE_SCAN_LIMIT).filter((c) => {
     // A finished round ended at its last step or earlier; an open one is still running.
     const end = (OPEN_STAGES as string[]).includes(c.stage) ? now : c.lastActionAt ?? now;
-    return end.getTime() - (c.sentToTechnicalOfficeAt as Date).getTime() >= LATE_MIN_WALL_MS;
+    return end.getTime() - (c.sentToTechnicalOfficeAt as Date).getTime() >= minWall;
   });
   const counters = await roundCounters(checked, now);
-  const lateIds = checked.filter((c) => counters.get(c.id)?.late).map((c) => c.id);
+  const isNear = (c: { late: boolean; days: number } | undefined) => Boolean(c && !c.late && c.days >= TECHNICAL_OFFICE_DUE_WORKING_DAYS - 1);
+  const lateIds = checked.filter((c) => (nearOnly ? isNear(counters.get(c.id)) : counters.get(c.id)?.late)).map((c) => c.id);
   const pageIds = lateIds.slice(skip, skip + take);
   const rows = pageIds.length ? await prisma.quotationFlow.findMany({ where: { id: { in: pageIds } }, select: LIST_SELECT }) : [];
   const order = new Map(pageIds.map((id, i) => [id, i]));

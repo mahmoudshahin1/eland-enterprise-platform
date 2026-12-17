@@ -1,0 +1,97 @@
+/**
+ * Pure rules of the manager's Assign screen (items 1, 19, 31, 34): the cards that filter the list,
+ * what a row's Assign does, where a row opens, and the engineer list of the Assign dialog.
+ */
+import type { AssignRow, AssignSource, AssignSummary, AssignTimerTone, AssignView } from '../../services/technicalOfficeDashboardApiService';
+import { rowFlowActions, type FlowUser } from './ToFlowModel';
+
+export interface AssignCardDef {
+  view: AssignView;
+  label: string;
+  /** What the card counts, in plain words. */
+  hint: string;
+}
+
+/** The cards over the list, in order. Each one is also the list's filter. */
+export const ASSIGN_CARDS: AssignCardDef[] = [
+  { view: 'unassigned', label: 'Waiting for an engineer', hint: 'Nobody took or was given it yet' },
+  { view: 'in_progress', label: 'In progress', hint: 'An engineer is on it' },
+  { view: 'near_limit', label: 'Close to the limit', hint: 'Within a working day of 3 days, or VIP at risk' },
+  { view: 'late', label: 'Late', hint: 'Over 3 working days, or VIP over 24 hours' },
+  { view: 'on_hold', label: 'On hold', hint: 'Sales quotations paused by the engineer' },
+  { view: 'at_procurement', label: 'At Procurement', hint: 'Material availability asked' },
+  { view: 'done_today', label: 'Done today', hint: 'Released, returned or rejected today' },
+  { view: 'open', label: 'All open', hint: 'Everything with the office now' },
+];
+
+export const ASSIGN_VIEW_TITLE: Record<AssignView, string> = Object.fromEntries(ASSIGN_CARDS.map((c) => [c.view, c.label])) as Record<AssignView, string>;
+
+export function isAssignView(value: unknown): value is AssignView {
+  return typeof value === 'string' && ASSIGN_CARDS.some((c) => c.view === value);
+}
+
+export function isAssignSource(value: unknown): value is AssignSource {
+  return value === 'SALES' || value === 'VIP';
+}
+
+/** The number a card shows for the chosen source. */
+export function cardCount(summary: AssignSummary | null, view: AssignView, source: AssignSource | ''): number | null {
+  const c = summary?.cards[view];
+  if (!c) return null;
+  return source === 'SALES' ? c.sales : source === 'VIP' ? c.vip : c.total;
+}
+
+/**
+ * Whether the manager may assign the row now. A Sales quotation follows the path rule (the server
+ * rule, the same buttons the quotation page shows); a VIP row while one of its requests is still with
+ * the office.
+ */
+export function canAssignRow(row: AssignRow, user: FlowUser | null | undefined): boolean {
+  if (row.kind === 'VIP') return row.status !== 'done' && row.requestIds.length > 0;
+  if (!row.flow || !row.inquiryId) return false;
+  return rowFlowActions(row.flow as Parameters<typeof rowFlowActions>[0], user).includes('assign');
+}
+
+/** Where a click on the row goes: the Technical Office quotation page, or the VIP request page. */
+export function assignRowLink(row: AssignRow): string | null {
+  if (row.kind === 'SALES') return row.inquiryId ? `/internal/technical-office/quotations/${encodeURIComponent(row.inquiryId)}` : null;
+  const first = row.requestIds[0] ?? null;
+  return first ? `/internal/technical-office/requests/${encodeURIComponent(first)}` : null;
+}
+
+export function timerToneClass(tone: AssignTimerTone): string {
+  switch (tone) {
+    case 'LATE':
+    case 'DONE_LATE':
+      return 'text-red-700 font-semibold';
+    case 'NEAR':
+      return 'text-amber-800 font-semibold';
+    case 'DONE':
+      return 'text-green-700';
+    case 'PAUSED':
+      return 'text-slate-600';
+    default:
+      return 'text-slate-800';
+  }
+}
+
+export interface EngineerChoice {
+  id: string;
+  name: string;
+  teamName: string | null;
+  open: number;
+  late: number;
+  /** The least loaded engineer of the row's region (or of the office), shown first as a hint. */
+  suggested: boolean;
+}
+
+/**
+ * The Assign dialog's engineer list: the row's region team first, least open work first, then fewest
+ * late, then by name; the first of them is the suggestion. The current engineer is left out.
+ */
+export function engineerChoices(summary: AssignSummary | null, row: Pick<AssignRow, 'marketRegion' | 'assigneeId'>): EngineerChoice[] {
+  const list = (summary?.engineers || []).filter((e) => e.id !== row.assigneeId);
+  const sameRegion = (e: { marketRegion: string | null }) => (row.marketRegion && e.marketRegion === row.marketRegion ? 0 : 1);
+  const sorted = [...list].sort((a, b) => sameRegion(a) - sameRegion(b) || a.open - b.open || a.late - b.late || a.name.localeCompare(b.name));
+  return sorted.map((e, i) => ({ id: e.id, name: e.name, teamName: e.teamName, open: e.open, late: e.late, suggested: i === 0 }));
+}

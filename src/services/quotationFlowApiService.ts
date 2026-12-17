@@ -389,6 +389,12 @@ export interface EngineerDashboard {
   releasedToday: number;
   returnedToday: number;
   rejectedToday: number;
+  /** Item 15: what I finished (released, returned or rejected) today and this week. */
+  doneToday: number;
+  doneThisWeek: number;
+  mineNearLimit: number;
+  myOldest: { inquiryId: string; number: string; days: number } | null;
+  myVipRequests: number;
 }
 
 export interface ManagerEngineerColumn {
@@ -416,7 +422,7 @@ export interface ManagerDashboard {
   rejectedToday: number;
   completionPercent: number | null;
   finishedOfReceivedToday: number;
-  receivedByRegion: Record<MarketRegion, { new: number; updates: number }>;
+  receivedByRegion: Record<MarketRegion, { new: number; updates: number; done: number }>;
   newToday: number;
   updatesToday: number;
   openTotal: number;
@@ -430,6 +436,8 @@ export interface ManagerDashboard {
     rejectedToday: number;
     urgentOpen: number;
     late: number;
+    /** Open, not on hold, within a working day of the limit. */
+    nearLimit: number;
   };
   teams: Array<{ marketRegion: MarketRegion | null; label: string; inBox: number; engineers: ManagerEngineerColumn[] }>;
   engineers: ManagerEngineerColumn[];
@@ -479,6 +487,7 @@ export interface FlowListQuery {
   engineerId?: string;
   hasAttachments?: boolean;
   lateOnly?: boolean;
+  nearOnly?: boolean;
 }
 
 export interface FlowActionInput {

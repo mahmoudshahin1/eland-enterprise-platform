@@ -152,9 +152,10 @@ describe('item 9.2: stage colour on the card, the dot and the chart', () => {
   });
 
   it('the dashboard chart series come from the same stage rule and tokens', () => {
+    // Item 30: /internal is now the read-only company overview; its one chart is "where the quotations are now".
     const dash = read('src/components/internal/InternalDashboard.tsx');
-    assert.match(dash, /inquiryByStage/);
-    assert.match(dash, /inquiryStageColorVar\(row\.stage\)/);
+    assert.match(dash, /data\.flow\.map/);
+    assert.match(read('src/server/companyOverviewService.ts'), /flow: \[/);
     assert.match(read('src/server/dashboardKpiService.ts'), /countInquiriesByStage/);
     assert.match(read('src/server/commercialRoutes.ts'), /stage: inquiryStage\(inquiry\)/);
   });

@@ -22,7 +22,7 @@ export function assignSourceOf(value: unknown): AssignSource | null {
 }
 
 /** The list scope and status of the Sales list for each card. */
-export function salesListArgsForView(view: AssignView): { scope: string; status?: string; lateOnly?: boolean } {
+export function salesListArgsForView(view: AssignView): { scope: string; status?: string; lateOnly?: boolean; nearOnly?: boolean } {
   switch (view) {
     case 'unassigned':
       return { scope: 'box' };
@@ -34,6 +34,8 @@ export function salesListArgsForView(view: AssignView): { scope: string; status?
       return { scope: 'all', status: 'AT_PROCUREMENT' };
     case 'late':
       return { scope: 'all', lateOnly: true };
+    case 'near_limit':
+      return { scope: 'all', nearOnly: true };
     case 'done_today':
       return { scope: 'done_today' };
     default:

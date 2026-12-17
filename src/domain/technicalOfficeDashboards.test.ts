@@ -203,6 +203,7 @@ describe('Assign screen rules (items 1, 19, 34)', () => {
   it('each card maps to the Technical Office list filter, and the Sales timer warns a day before the limit', () => {
     assert.deepEqual(salesListArgsForView('unassigned'), { scope: 'box' });
     assert.deepEqual(salesListArgsForView('late'), { scope: 'all', lateOnly: true });
+    assert.deepEqual(salesListArgsForView('near_limit'), { scope: 'all', nearOnly: true });
     assert.equal(salesTimer({ technicalOfficeWorkingDays: 2.2, technicalOfficeTone: 'ON_TIME' }).tone, 'NEAR');
     assert.equal(salesTimer({ technicalOfficeWorkingDays: 1.2, technicalOfficeTone: 'ON_TIME' }).tone, 'ON_TIME');
     assert.equal(salesTimer({ technicalOfficeWorkingDays: 3.4, technicalOfficeTone: 'LATE' }).tone, 'LATE');

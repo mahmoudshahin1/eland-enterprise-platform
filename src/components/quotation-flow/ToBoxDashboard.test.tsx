@@ -6,22 +6,23 @@ import React from 'react';
 import { renderToString } from 'react-dom/server';
 import type { FlowListRow } from '../../services/quotationFlowApiService';
 import {
-  BOX_TABS,
+  ENGINEER_CARDS,
   EMPTY_FILTER,
+  LIST_STATUSES,
   LIVE_DEFAULT_VIEW,
-  TAB_STATUSES,
   agoText,
   canTakeRow,
-  counterTarget,
+  engineerCardView,
+  engineerListQuery,
   filterIsSet,
   filterQuery,
+  isEngineerCard,
   liveView,
   rowDialogActions,
-  selectedCounter,
 } from './ToFlowModel';
 import { ToFlowFilters, ToFlowTable, ToRowActions } from './ToFlowParts';
 import { STATUS_DOT_COLOR, StatusDot, toStatusTone } from './FlowBits';
-import { BOX_COLUMNS } from './TechnicalOfficeQuotationBox';
+import { boxColumns } from './TechnicalOfficeQuotationBox';
 import { RingButton } from './TechnicalOfficeLiveDashboard';
 
 const root = process.cwd();
@@ -69,26 +70,29 @@ const row = (over: Partial<FlowListRow> = {}): FlowListRow => ({
 const engineer = { id: 'e1', roles: ['TECHNICAL_OFFICE_ENGINEER'] };
 const manager = { id: 'm1', roles: ['TECHNICAL_OFFICE_MANAGER'] };
 
-describe('Engineer box: tabs, counters and filters (B1, B2, B5)', () => {
-  it('has the tabs Box, My work, All and Done; All lists everyone', () => {
-    assert.deepEqual(BOX_TABS.map((t) => t.label), ['Box', 'My work', 'All', 'Done']);
-    assert.deepEqual(BOX_TABS.map((t) => t.scope), ['box', 'mine', 'all', 'done']);
+describe('Engineer box: the cards are the filter (B1, B2, B5, items 1, 15)', () => {
+  it('has six cards and no Box / My work / All / Done tabs; Done today is one of them', () => {
+    assert.deepEqual(ENGINEER_CARDS, ['inBox', 'myWork', 'onHold', 'nearLimit', 'late', 'doneToday']);
+    assert.equal(isEngineerCard('doneToday'), true);
+    assert.equal(isEngineerCard('done'), false);
+    const box = read('src/components/quotation-flow/EngineerQuotationBox.tsx');
+    assert.doesNotMatch(box, /role="tablist"/);
   });
 
-  it('each counter opens its tab and filter', () => {
+  it('each card picks its list; the other filters stay', () => {
     const f = { ...EMPTY_FILTER, region: 'LOCAL' as const, status: 'IN_PROGRESS', lateOnly: true };
-    assert.deepEqual(counterTarget('inBox', f), { tab: 'box', filter: { ...f, status: '', lateOnly: false, engineerId: '' } });
-    assert.equal(counterTarget('myWork', f).tab, 'mine');
-    const hold = counterTarget('onHold', f);
-    assert.equal(hold.tab, 'all');
-    assert.equal(hold.filter.status, 'ON_HOLD');
-    assert.equal(hold.filter.region, 'LOCAL', 'the region filter stays');
-    const late = counterTarget('late', EMPTY_FILTER);
-    assert.equal(late.tab, 'all');
-    assert.equal(late.filter.lateOnly, true);
-    assert.equal(selectedCounter(late.tab, late.filter), 'late');
-    assert.equal(selectedCounter(hold.tab, hold.filter), 'onHold');
-    assert.equal(selectedCounter('done', EMPTY_FILTER), null);
+    const inBox = engineerListQuery(engineerCardView('inBox'), f);
+    assert.deepEqual([inBox.scope, inBox.status, inBox.lateOnly, inBox.region], ['box', '', false, 'LOCAL']);
+    const mine = engineerListQuery(engineerCardView('myWork'), f);
+    assert.deepEqual([mine.scope, mine.status], ['mine', 'IN_PROGRESS'], 'a status the card lists is kept');
+    const hold = engineerListQuery(engineerCardView('onHold'), f);
+    assert.deepEqual([hold.scope, hold.status, hold.region], ['all', 'ON_HOLD', 'LOCAL']);
+    const late = engineerListQuery(engineerCardView('late'), EMPTY_FILTER);
+    assert.deepEqual([late.scope, late.lateOnly], ['all', true]);
+    const near = engineerListQuery(engineerCardView('nearLimit'), EMPTY_FILTER);
+    assert.deepEqual([near.scope, near.nearOnly], ['mine', true]);
+    const done = engineerListQuery(engineerCardView('doneToday'), f);
+    assert.deepEqual([done.scope, done.status], ['done_today', ''], 'an open status does not narrow the done list');
   });
 
   it('filters become the query; empty and unticked ones are sent as empty', () => {
@@ -99,15 +103,16 @@ describe('Engineer box: tabs, counters and filters (B1, B2, B5)', () => {
     assert.equal(q.lateOnly, false);
     assert.equal(filterIsSet(EMPTY_FILTER), false);
     assert.equal(filterIsSet({ ...EMPTY_FILTER, lateOnly: true }), true);
-    assert.deepEqual(TAB_STATUSES.done, ['RELEASED', 'RETURNED_TO_SALES', 'REJECTED']);
+    assert.deepEqual(LIST_STATUSES.done, ['RELEASED', 'RETURNED_TO_SALES', 'REJECTED']);
   });
 
-  it('the full filter bar shows every filter of the plan', () => {
+  it('the full filter bar (under More filters) shows every filter of the plan', () => {
     const html = renderToString(
       <ToFlowFilters
         value={EMPTY_FILTER}
         onChange={() => undefined}
-        extended={{ statuses: TAB_STATUSES.all, options: { salesAgents: [{ id: 's1', name: 'Sara' }], engineers: [{ id: 'e2', name: 'Omar', marketRegion: 'LOCAL', teamName: 'Local' }] } }}
+        startOpen
+        extended={{ statuses: LIST_STATUSES.open, options: { salesAgents: [{ id: 's1', name: 'Sara' }], engineers: [{ id: 'e2', name: 'Omar', marketRegion: 'LOCAL', teamName: 'Local' }] } }}
       />
     );
     for (const text of ['Region', 'Priority', 'Status', 'Sales agent', 'Engineer', 'Customer', 'Ref No', 'From', 'To', 'Search', 'Has attachments', 'Late only', 'Sara', 'Omar', 'Nobody (in the box)', 'On hold']) {
@@ -115,14 +120,17 @@ describe('Engineer box: tabs, counters and filters (B1, B2, B5)', () => {
     }
     const plain = renderToString(<ToFlowFilters value={EMPTY_FILTER} onChange={() => undefined} />);
     assert.ok(!plain.includes('Late only'), 'other lists keep the short filter bar');
+    const closed = renderToString(<ToFlowFilters value={EMPTY_FILTER} onChange={() => undefined} extended={{ statuses: LIST_STATUSES.open, options: null }} />);
+    assert.match(closed, /More filters/);
+    assert.ok(!closed.includes('Late only'), 'advanced filters stay behind More filters');
   });
 });
 
 describe('Engineer box: columns and row actions (B3, B4)', () => {
-  it('Take is the first column; Done has no Take', () => {
-    for (const tab of ['box', 'mine', 'all'] as const) assert.equal(BOX_COLUMNS[tab][0], 'take');
-    assert.ok(!BOX_COLUMNS.done.includes('take'));
-    for (const c of ['trxDate', 'engineer', 'status', 'days', 'statusDate', 'files'] as const) assert.ok(BOX_COLUMNS.all.includes(c), c);
+  it('Take is the first column; Done today has no Take', () => {
+    for (const card of ['inBox', 'myWork', 'onHold', 'nearLimit', 'late'] as const) assert.equal(boxColumns(card)[0], 'take');
+    assert.ok(!boxColumns('doneToday').includes('take'));
+    for (const c of ['trxDate', 'engineer', 'status', 'days', 'statusDate', 'files'] as const) assert.ok(boxColumns('late').includes(c), c);
   });
 
   it('Take is enabled for a box row and disabled when someone holds it', () => {
@@ -177,9 +185,9 @@ describe('Engineer box: columns and row actions (B3, B4)', () => {
 
 describe('Box refresh and landing (B6, B7)', () => {
   it('the box refreshes every 30 seconds, and the timer skips a hidden tab', () => {
-    const box = read('src/components/quotation-flow/TechnicalOfficeQuotationBox.tsx');
+    const box = read('src/components/quotation-flow/EngineerQuotationBox.tsx');
     assert.match(box, /BOX_REFRESH_MS = 30_000/);
-    assert.match(box, /useVisibleInterval\(\(\) => void refreshAll\(\), BOX_REFRESH_MS/);
+    assert.match(box, /useVisibleInterval\(\(\) => void list\.reload\(\), BOX_REFRESH_MS/);
     const parts = read('src/components/quotation-flow/ToFlowParts.tsx');
     assert.match(parts, /document\.visibilityState !== 'hidden'/);
     assert.match(parts, /addEventListener\('visibilitychange'/);
@@ -222,17 +230,18 @@ describe('Manager dashboard (B8)', () => {
     assert.equal(agoText(null, now), '');
   });
 
-  it('rings carry a label, both counts and a legend-ready split; the screen has every card and team columns', () => {
-    const ring = renderToString(<RingButton label="Total" newCount={3} updates={1} selected onClick={() => undefined} />);
+  it('rings show done and not done of what came today; the screen has every card and team columns (item 16)', () => {
+    const ring = renderToString(<RingButton label="Total" newCount={3} updates={1} done={2} selected onClick={() => undefined} />);
     assert.match(ring, /aria-pressed="true"/);
-    assert.match(ring, /Total: 3 new, 1 updates today/);
+    assert.match(ring, /Total: 4 received today \(3 new, 1 updates\), 2 done, 2 not done/);
     assert.match(ring, /3<!-- --> new · <!-- -->1<!-- --> updates/);
+    assert.match(ring, /2<!-- --> done/);
     const live = read('src/components/quotation-flow/TechnicalOfficeLiveDashboard.tsx');
-    for (const label of ['In the box', 'In progress', 'Returned to Sales', 'On hold', 'At Procurement', 'Rejected today', 'Released today', 'label="Late"', 'Completion today', 'New and updates today', 'label="Total"']) {
+    for (const label of ['In the box', 'In progress', 'Returned to Sales', 'On hold', 'At Procurement', 'Close to the limit', 'label="Late"', 'Done today', 'Not done (open)', 'VIP cable requests', 'label="Total"']) {
       assert.ok(live.includes(label), label);
     }
-    assert.match(live, /data\.teams\.map/);
-    assert.match(live, /Done today/);
-    assert.match(live, /Oldest/);
+    const panels = read('src/components/quotation-flow/LiveDashboardPanels.tsx');
+    assert.match(panels, /teams\.map/);
+    assert.match(panels, /Oldest/);
   });
 });

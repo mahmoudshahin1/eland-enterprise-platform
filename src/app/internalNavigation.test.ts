@@ -33,11 +33,11 @@ describe('internal navigation: New Quotation for Sales', () => {
     assert.equal(isInternalNewInquiryPath('/internal/quotations'), false);
   });
 
-  it('takes the Cable Parameters place: a sidebar entry and a dashboard button, both gated on salesQuotations', () => {
+  it('takes the Cable Parameters place in the sidebar, gated on salesQuotations; the overview is read-only (item 30)', () => {
     const sidebar = read('src/components/layout/Sidebar.tsx');
     assert.match(sidebar, /key: 'new_inquiry', path: INTERNAL_NEW_INQUIRY_PATH, label: 'New Quotation', icon: FilePlus2, permissionKey: 'salesQuotations'/);
     const dash = read('src/components/internal/InternalDashboard.tsx');
-    assert.match(dash, /hasPermission\('salesQuotations'\) && \([\s\S]{0,200}navigate\(INTERNAL_NEW_INQUIRY_PATH\)[\s\S]{0,200}New Quotation/);
+    assert.doesNotMatch(dash, /INTERNAL_NEW_INQUIRY_PATH|New Quotation/, 'the company overview has no actions');
   });
 
   it('the new-inquiry path opens New Quotation (customer chosen from Customer Master) on the Sales page, which has a New Quotation header button', () => {
