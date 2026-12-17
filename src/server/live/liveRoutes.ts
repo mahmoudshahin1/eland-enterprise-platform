@@ -3,13 +3,14 @@
  *
  * The browser opens it with fetch and its usual `Authorization: Bearer` header (no token in the URL).
  * The stream carries change notes (topics and kinds, never record content), a `ready` event when it opens
- * and a `ping` heartbeat; it ends when the session token expires, so a signed-out tab stops hearing.
+ * and a `ping` heartbeat; it ends when the session token expires, and when a re-check (every few heartbeats)
+ * finds the session revoked or the user deactivated, so a signed-out or locked user stops hearing.
  */
 
 import { Router, type Request, type Response } from 'express';
 import jwt from 'jsonwebtoken';
-import { resolveRequestActor } from '../auth';
-import { LIVE_EVENT_READY } from '../../domain/liveTopics';
+import { resolveRequestActor, type RequestActor } from '../auth';
+import { LIVE_EVENT_READY, LIVE_HEARTBEAT_MS, LIVE_UNAVAILABLE_HEADER } from '../../domain/liveTopics';
 import { liveHub, type LiveHub } from './liveHub';
 
 /** Milliseconds until the bearer token expires (null when it carries no expiry). */
@@ -19,15 +20,24 @@ function tokenLifetimeMs(authorization: string | undefined): number | null {
   return decoded?.exp ? Math.max(0, decoded.exp * 1000 - Date.now()) : null;
 }
 
-export function createLiveRouter(hub: LiveHub = liveHub) {
+export interface LiveRouterOptions {
+  /** How often an open stream re-checks its session and user (default: every 4 heartbeats). */
+  recheckMs?: number;
+  resolveActor?: (authorization: string | undefined) => Promise<RequestActor>;
+}
+
+export function createLiveRouter(hub: LiveHub = liveHub, options: LiveRouterOptions = {}) {
   const router = Router();
+  const recheckMs = options.recheckMs ?? LIVE_HEARTBEAT_MS * 4;
+  const resolveActor = options.resolveActor ?? resolveRequestActor;
   router.get('/stream', async (req: Request, res: Response) => {
-    // Serverless hosting cannot hold a stream open: the browser falls back to polling.
+    // Serverless hosting cannot hold a stream open: the browser falls back to polling (and retries only rarely).
     if (process.env.VERCEL) {
-      res.status(503).json({ error: 'Live updates are not available on this hosting; pages refresh on a timer.' });
+      res.setHeader(LIVE_UNAVAILABLE_HEADER, '1');
+      res.status(503).json({ error: 'Live updates are not available on this hosting; pages refresh on a timer.', code: 'LIVE_UNAVAILABLE' });
       return;
     }
-    const actor = await resolveRequestActor(req.headers.authorization);
+    const actor = await resolveActor(req.headers.authorization);
     if (!actor.id) {
       res.status(401).json({ error: 'Sign in to receive live updates.' });
       return;
@@ -47,8 +57,24 @@ export function createLiveRouter(hub: LiveHub = liveHub) {
     const lifetime = tokenLifetimeMs(req.headers.authorization);
     const expiry = lifetime === null ? null : setTimeout(() => res.end(), Math.min(lifetime, 2_147_000_000));
     expiry?.unref?.();
+    // The token may outlive the session (sign-out elsewhere, an administrator locks the user): re-check it.
+    let checking = false;
+    const recheck = setInterval(() => {
+      if (checking || res.writableEnded) return;
+      checking = true;
+      resolveActor(req.headers.authorization)
+        .then((current) => {
+          if (current.id !== actor.id) res.end();
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          checking = false;
+        });
+    }, recheckMs);
+    recheck.unref?.();
     const cleanup = () => {
       if (expiry) clearTimeout(expiry);
+      clearInterval(recheck);
       remove();
     };
     res.on('close', cleanup);

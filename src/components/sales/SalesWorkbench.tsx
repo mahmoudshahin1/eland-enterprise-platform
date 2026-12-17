@@ -13,6 +13,11 @@ import { requestMatchesSearch } from '../../domain/customCableStatusGroups';
 import { formatDuration } from '../../domain/requestSlaTimeline';
 import type { SalesRequestDto } from '../../services/salesWorkbenchApiService';
 import { shouldOpenOnRowClick } from '../ui/rowClick';
+import { useLiveRefresh } from '../../services/live/useLiveRefresh';
+import { liveTopics } from '../../domain/liveTopics';
+
+/** Requests sent to Sales are inquiries and their Technical Office requests: a change to either refreshes the list. */
+const SALES_WORKBENCH_TOPICS = [liveTopics.quotations, liveTopics.requests];
 
 const ageOf = (iso: string) => formatDuration(Date.now() - new Date(iso).getTime());
 const money = (r: SalesRequestDto) =>
@@ -38,6 +43,9 @@ export const SalesWorkbench: React.FC<{
   useEffect(() => {
     if (focusRequestId) setDrawerId(focusRequestId);
   }, [focusRequestId]);
+
+  // Live refresh (item 8): quiet reload when a request changes; held while a request's drawer is open or an action runs.
+  useLiveRefresh(SALES_WORKBENCH_TOPICS, () => void wb.load(true), { enabled: Boolean(wb.token), paused: drawerId !== null || wb.busyId !== null });
 
   const visible = useMemo(
     () =>

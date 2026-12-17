@@ -1,4 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useLiveRefresh } from '../../services/live/useLiveRefresh';
+import { liveTopics } from '../../domain/liveTopics';
 import { RefreshCw } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -80,6 +82,23 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
       (e) => setError((e as Error).message)
     );
   }, [selected, token]);
+
+  // Live refresh (item 8): the queue follows every order change; the open order reloads in place (no blank panel,
+  // the stage tab stays where the user put it). A reply for an order no longer open is dropped.
+  const openOrder = useRef(selected);
+  openOrder.current = selected;
+  const reloadDetail = useCallback(async () => {
+    const id = openOrder.current;
+    if (!id || !token) return;
+    try {
+      const next = await fetchRelease(token, id);
+      if (openOrder.current === id) setDetail(next);
+    } catch {
+      /* the next change or the Refresh button tries again */
+    }
+  }, [token]);
+  useLiveRefresh([liveTopics.orders], () => void loadQueue(), { enabled: Boolean(token), paused: busy });
+  useLiveRefresh(selected ? [liveTopics.order(selected)] : [], () => void reloadDetail(), { enabled: Boolean(token && selected), paused: busy });
 
   const run = async (label: string, fn: () => Promise<ReleaseDetail>) => {
     setBusy(true);

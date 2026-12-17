@@ -13,6 +13,7 @@ import { resolveNotificationEmailRecipients } from './email/notificationRecipien
 import {
   distinctEmailAddresses,
   planWorkflowNotification,
+  planWorkflowNotifications,
   type WorkflowNotificationContext,
   type WorkflowNotificationEvent,
   type WorkflowNotificationPlan,
@@ -90,9 +91,9 @@ export async function notifyWorkflowTransition(
   const deps: WorkflowNotificationDeps = { ...defaultDeps, ...overrides };
   const result: WorkflowNotificationResult = { eventCode: event, inAppCreated: 0, emailsQueued: 0, warnings: [] };
 
-  let plan: WorkflowNotificationPlan;
+  let plans: WorkflowNotificationPlan[];
   try {
-    plan = planWorkflowNotification(event, {
+    plans = planWorkflowNotifications(event, {
       ...context,
       baseUrl: context.baseUrl ?? process.env.APP_BASE_URL ?? process.env.PUBLIC_APP_URL ?? null,
     });
@@ -101,8 +102,13 @@ export async function notifyWorkflowTransition(
     console.warn('[workflow-notification] plan failed (business not rolled back)', event, err);
     return result;
   }
-  plan = await applyConfiguredNotificationRules(event, plan, context, deps, result);
-  return deliverPlan(event, plan, context, deps, result);
+  // A configured rule replaces the default audience: it applies to the first notice, and the department copies
+  // (each with its own page) go out only while the default audience stands.
+  const [first, ...copies] = plans;
+  const primary = await applyConfiguredNotificationRules(event, first, context, deps, result);
+  const toDeliver = primary.audience === first.audience ? [primary, ...copies] : [primary];
+  for (const plan of toDeliver) await deliverPlan(event, plan, context, deps, result);
+  return result;
 }
 
 function renderRuleTemplate(template: string | null | undefined, event: string, context: WorkflowNotificationContext, fallback: string) {

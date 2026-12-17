@@ -7,6 +7,8 @@
  * the same rules rebuild the page from the stored event code and entity.
  */
 
+import { isInternalTabAllowed, type InternalNavTab } from './internalNavPolicy';
+
 export type NotificationPortal = 'internal' | 'customer';
 
 /** The department an event is addressed to. `viewer` means the recipient's own role decides. */
@@ -22,6 +24,8 @@ export const notificationPaths = {
   toRequest: (requestId: string) => `/internal/technical-office/requests/${enc(requestId)}`,
   /** VIP Custom Cables build page: every cable of the request's inquiry. */
   vipBuildForRequest: (requestId: string) => `/internal/technical-office/vip-cables/request:${enc(requestId)}`,
+  /** VIP Custom Cables list: where cables are built and matched against the cable library (Rematch). */
+  vipCables: () => '/internal/technical-office/vip-cables',
   /** VIP Custom Cables build page of one inquiry. */
   vipBuildForInquiry: (inquiryId: string) => `/internal/technical-office/vip-cables/${enc(inquiryId)}`,
   /** Sales: the quotation itself (that version) in Inquiries & Quotes. */
@@ -185,6 +189,19 @@ function internalRequestPath(department: NotificationDepartment, eventCode: stri
   }
 }
 
+/** The menu entry each department's pages live under (a viewer without it cannot open them). */
+const DEPARTMENT_TAB: Record<NotificationDepartment, InternalNavTab> = {
+  technical_office: 'technical_office',
+  costing: 'costing_pricing',
+  sales: 'sales_quotations',
+  orders: 'order_release',
+  procurement: 'procurement_box',
+  planning: 'planning_box',
+  admin: 'user_management',
+  customer: 'sales_quotations',
+  viewer: 'sales_quotations',
+};
+
 const DEPARTMENT_HOME: Record<NotificationDepartment, string> = {
   technical_office: '/internal/technical-office',
   costing: '/internal/costing',
@@ -218,18 +235,22 @@ export function notificationRecordPath(
     return eventCode ? '/customer/inquiries' : null;
   }
 
-  if (eventCode === 'C2_BATCH_PROMOTED') return '/internal/technical-office?tab=design';
+  if (eventCode === 'C2_BATCH_PROMOTED') return notificationPaths.vipCables();
   if (eventCode === 'WORKFLOW_EMERGENCY_PUBLICATION') return DEPARTMENT_HOME.admin;
 
   const declared = notificationDepartment(eventCode);
   const byViewer = declared === 'viewer' || declared === 'customer' || declared === null;
-  const department: NotificationDepartment = !byViewer
+  const hasViewer = viewerRoles.some(Boolean);
+  let department: NotificationDepartment = !byViewer
     ? declared
-    : viewerRoles.some(Boolean)
+    : hasViewer
       ? viewerDepartment(viewerRoles)
       : kind === 'request'
         ? 'technical_office'
         : 'sales';
+  // The addressed department's page is not in this viewer's menu (an event several departments hear about):
+  // open the record in the viewer's own department instead of a page that would send them home.
+  if (hasViewer && !isInternalTabAllowed(DEPARTMENT_TAB[department], viewerRoles)) department = viewerDepartment(viewerRoles);
 
   if (kind === 'order') return entityId ? notificationPaths.orderRelease(entityId) : DEPARTMENT_HOME.orders;
   if (kind === 'request' && entityId) return internalRequestPath(department, eventCode, entityId);

@@ -163,3 +163,107 @@ test('a closed stream is removed from the hub', { skip: !hasDb }, async () => {
   await waitFor(() => hub.connectionsOf('live-u-close') === 0);
   assert.equal(hub.connectionsOf('live-u-close'), 0);
 });
+
+/** A client whose hub records what is published (no stream needed). */
+function recordingClient() {
+  const published: string[][] = [];
+  const recHub = new LiveHub({ windowMs: 5 });
+  recHub.publish = (changes) => {
+    const list = Array.isArray(changes) ? changes : [changes];
+    if (list.length) published.push(list.map((c) => c.kind));
+  };
+  return { client: withLivePublishing(base, recHub), published };
+}
+
+test('a write left running after its transaction settled still publishes', { skip: !hasDb }, async () => {
+  const inq = await base.commercialInquiry.findFirst({ select: { id: true } });
+  if (!inq) return;
+  const { client, published } = recordingClient();
+  let later: Promise<unknown> | null = null;
+  await client.$transaction(async () => {
+    later = new Promise((r) => setTimeout(r, 30)).then(() => client.commercialInquiry.update({ where: { id: inq.id }, data: { updatedAt: new Date() } }));
+  });
+  assert.equal(published.length, 0, 'nothing written inside the transaction');
+  await later;
+  assert.deepEqual(published, [['quotation']], 'the late write is published directly, not lost in a closed buffer');
+});
+
+test('a nested $transaction publishes on its own commit even when the outer one rolls back', { skip: !hasDb }, async () => {
+  // Two different rows: the inner transaction runs on its own connection and
+  // would otherwise wait on the outer one's row lock.
+  const [inq, other] = await base.commercialInquiry.findMany({ select: { id: true }, take: 2 });
+  if (!inq || !other) return;
+  const { client, published } = recordingClient();
+  await assert.rejects(
+    client.$transaction(async (tx) => {
+      await tx.commercialInquiry.update({ where: { id: inq.id }, data: { updatedAt: new Date() } });
+      await client.$transaction(async (inner) => {
+        await inner.commercialInquiry.update({ where: { id: other.id }, data: { updatedAt: new Date() } });
+      });
+      assert.equal(published.length, 1, 'the inner transaction committed and published');
+      throw new Error('outer rolls back');
+    })
+  );
+  assert.deepEqual(published, [['quotation']], 'the rolled-back outer write is not published');
+  // Reads are not hooked and publish nothing.
+  await client.commercialInquiry.findUnique({ where: { id: inq.id }, select: { id: true } });
+  assert.equal(published.length, 1);
+});
+
+test('a host that cannot hold streams answers 503 with the unavailable header', async () => {
+  const app = express();
+  app.use('/api/live', createLiveRouter(new LiveHub()));
+  const srv = app.listen(0);
+  await new Promise((r) => srv.once('listening', r));
+  const previous = process.env.VERCEL;
+  process.env.VERCEL = '1';
+  try {
+    const res = await fetch(`http://127.0.0.1:${(srv.address() as AddressInfo).port}/api/live/stream`);
+    assert.equal(res.status, 503);
+    assert.equal(res.headers.get('x-live-unavailable'), '1');
+    assert.equal(((await res.json()) as { code: string }).code, 'LIVE_UNAVAILABLE');
+  } finally {
+    if (previous === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = previous;
+    srv.close();
+  }
+});
+
+test('an open stream ends when its session is revoked (re-checked every few heartbeats)', { skip: !hasDb }, async () => {
+  const user = await base.userAccount.findFirst({ where: { userType: 'internal', isActive: true }, select: { id: true } });
+  if (!user) return;
+  const recheckHub = new LiveHub({ heartbeatMs: 1000 });
+  const app = express();
+  app.use('/api/live', createLiveRouter(recheckHub, { recheckMs: 40 }));
+  const srv = app.listen(0);
+  await new Promise((r) => srv.once('listening', r));
+  const session = await base.userSession.create({
+    data: { userId: user.id, refreshTokenHash: `live-recheck-${Date.now()}-${Math.random()}`, expiresAt: new Date(Date.now() + 3600_000) },
+  });
+  const controller = new AbortController();
+  try {
+    const res = await fetch(`http://127.0.0.1:${(srv.address() as AddressInfo).port}/api/live/stream`, {
+      headers: { Authorization: `Bearer ${signTestToken({ id: user.id, sessionId: session.id, userType: 'internal', roles: [] })}` },
+      signal: controller.signal,
+    });
+    assert.equal(res.status, 200);
+    const reader = res.body!.getReader();
+    await reader.read(); // ready
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(recheckHub.connectionsOf(user.id), 1, 'a valid session keeps its stream');
+    await base.userSession.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
+    let ended = false;
+    const deadline = Date.now() + 2000;
+    while (!ended && Date.now() < deadline) {
+      const chunk = await Promise.race([reader.read(), new Promise<{ done: boolean }>((r) => setTimeout(() => r({ done: false }), 100))]);
+      ended = chunk.done;
+    }
+    assert.ok(ended, 'the stream ended after the session was revoked');
+    assert.equal(recheckHub.connectionsOf(user.id), 0);
+  } finally {
+    controller.abort();
+    recheckHub.closeAll();
+    srv.close();
+    await base.userSession.delete({ where: { id: session.id } });
+  }
+});

@@ -1,21 +1,26 @@
 /**
  * React side of live refresh (feedback item 8).
  *
- * - `useLiveConnection(token)` is mounted once in the signed-in shell: it opens the tab's stream and
- *   closes it on sign-out.
+ * - `useLiveConnection(token)` is mounted once in the signed-in shell: it joins the browser's one stream
+ *   (led by one tab, relayed to the others) and leaves it on sign-out.
  * - `useLiveRefresh(topics, refetch, options)` is what a screen calls: it refetches when a change names one
  *   of its topics, never while the user is mid-edit, and polls when the stream is down.
  */
 
 import { useEffect, useRef, type RefObject } from 'react';
 import { liveStream } from './liveStreamClient';
+import { LiveTabCoordinator } from './liveTabCoordinator';
 import { createLiveRefresh, type LiveRefreshController, type LiveRefreshOptions } from './liveRefresh';
+
+/** The browser's one stream: this tab leads it or hears it relayed from the tab that does. */
+let coordinator: LiveTabCoordinator | null = null;
+const tabCoordinator = () => (coordinator ??= new LiveTabCoordinator(liveStream));
 
 export function useLiveConnection(token: string | null | undefined) {
   useEffect(() => {
-    liveStream.start(token);
-    return () => liveStream.stop();
+    tabCoordinator().start(token);
   }, [token]);
+  useEffect(() => () => tabCoordinator().stop(), []);
 }
 
 export interface UseLiveRefreshOptions extends Omit<LiveRefreshOptions, 'isPaused' | 'root'> {
@@ -37,7 +42,7 @@ export function useLiveRefresh(topics: readonly string[], refetch: () => void, o
   const pausedRef = useRef(Boolean(options.paused));
   pausedRef.current = Boolean(options.paused);
   const controllerRef = useRef<LiveRefreshController | null>(null);
-  const { enabled = true, debounceMs, fallbackMs, resyncMs, guardEditing, client, rootRef } = options;
+  const { enabled = true, debounceMs, fallbackMs, resyncMs, minIntervalMs, guardEditing, client, rootRef } = options;
   const topicKey = topics.join('|');
 
   useEffect(() => {
@@ -46,6 +51,7 @@ export function useLiveRefresh(topics: readonly string[], refetch: () => void, o
       debounceMs,
       fallbackMs,
       resyncMs,
+      minIntervalMs,
       guardEditing,
       client,
       isPaused: () => pausedRef.current,
@@ -56,7 +62,7 @@ export function useLiveRefresh(topics: readonly string[], refetch: () => void, o
       controller.dispose();
       controllerRef.current = null;
     };
-  }, [enabled, topicKey, debounceMs, fallbackMs, resyncMs, guardEditing, client, rootRef]);
+  }, [enabled, topicKey, debounceMs, fallbackMs, resyncMs, minIntervalMs, guardEditing, client, rootRef]);
 
   // A refetch held for a paused screen runs as soon as it is no longer paused.
   useEffect(() => {

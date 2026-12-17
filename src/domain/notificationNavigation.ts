@@ -8,6 +8,8 @@
  */
 
 import { notificationRecordPath } from './notificationTargets';
+import { isInternalTabAllowed, type InternalNavTab } from './internalNavPolicy';
+import { internalTabFromPath } from '../app/shellRoutes';
 
 export type NotificationAudience = 'internal' | 'customer';
 
@@ -60,6 +62,16 @@ function linkNamesRecord(path: string, entityId: string | null): boolean {
   return path.includes(entityId) || path.includes(encodeURIComponent(entityId));
 }
 
+/** Older STANDARD_TO_REQUIRED rows stored the inquiry as entity and the open request's page as link. */
+const TO_REQUEST_LINK = /^\/internal\/technical-office\/requests\/[^/?#]+$/;
+
+/** True when the viewer's menu holds the page (the router would otherwise send them to their home page). */
+function viewerCanOpen(path: string, audience: NotificationAudience, viewerRoles: readonly string[]): boolean {
+  if (audience !== 'internal' || !viewerRoles.some(Boolean)) return true;
+  const tab = internalTabFromPath(path.split(/[?#]/)[0]);
+  return tab === null || isInternalTabAllowed(tab as InternalNavTab, viewerRoles);
+}
+
 /**
  * Where a clicked notification goes: its stored link when that opens the record, otherwise the record page
  * rebuilt from the stored event and entity (rows stored without a link, or with a generic one, still open
@@ -77,13 +89,21 @@ export function resolveNotificationTarget(
     inquiryId && audience === 'internal' ? { kind: 'path', path, inquiryId } : { kind: 'path', path };
 
   const stored = sanitizeNotificationLink(notification.link, audience);
-  const oldSales = stored ? OLD_SALES_PATH_LINK.exec(stored) : null;
-  if (oldSales) return withState(`/internal/quotations?inquiry=${oldSales[1]}`);
-  const oldRequest = stored ? OLD_SALES_REQUEST_LINK.exec(stored) : null;
-  if (oldRequest && inquiryId && decodeURIComponent(oldRequest[1]) === inquiryId) return withState(`/internal/quotations?inquiry=${oldRequest[1]}`);
-  if (stored && linkNamesRecord(stored, entityId)) return withState(stored);
-
-  const rebuilt = sanitizeNotificationLink(notificationRecordPath(notification, audience, viewerRoles), audience);
-  if (rebuilt) return withState(rebuilt);
+  const rebuilt = () => sanitizeNotificationLink(notificationRecordPath(notification, audience, viewerRoles), audience);
+  // The stored link, when it opens the record (old link shapes are mapped to today's page).
+  const fromLink = ((): string | null => {
+    if (!stored) return null;
+    const oldSales = OLD_SALES_PATH_LINK.exec(stored);
+    if (oldSales) return `/internal/quotations?inquiry=${oldSales[1]}`;
+    const oldRequest = OLD_SALES_REQUEST_LINK.exec(stored);
+    if (oldRequest && inquiryId && decodeURIComponent(oldRequest[1]) === inquiryId) return `/internal/quotations?inquiry=${oldRequest[1]}`;
+    if (notification.eventCode === 'STANDARD_TO_REQUIRED' && TO_REQUEST_LINK.test(stored)) return stored;
+    return linkNamesRecord(stored, entityId) ? stored : null;
+  })();
+  // A link to a page outside the viewer's menu (one link stored for several departments) is rebuilt for the viewer.
+  if (fromLink && viewerCanOpen(fromLink, audience, viewerRoles)) return withState(fromLink);
+  const own = rebuilt();
+  if (own && (viewerCanOpen(own, audience, viewerRoles) || !fromLink)) return withState(own);
+  if (fromLink) return withState(fromLink);
   return stored ? withState(stored) : { kind: 'none' };
 }

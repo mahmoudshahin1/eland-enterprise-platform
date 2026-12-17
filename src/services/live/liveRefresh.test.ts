@@ -112,7 +112,7 @@ test('a paused screen holds the refetch and runs it when no longer paused', asyn
 test('the screen polls at the fallback interval while the stream is not live', async () => {
   const client = new LiveStreamClient();
   let calls = 0;
-  const live = createLiveRefresh(['quotations'], () => (calls += 1), { client, debounceMs: 1, fallbackMs: 25, resyncMs: 0 });
+  const live = createLiveRefresh(['quotations'], () => (calls += 1), { client, debounceMs: 1, fallbackMs: 25, resyncMs: 0, minIntervalMs: 0 });
   await sleep(90);
   assert.ok(calls >= 2, `polled ${calls} times`);
   live.dispose();

@@ -1,4 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLiveRefresh } from '../../services/live/useLiveRefresh';
+import { liveTopics } from '../../domain/liveTopics';
 import { useSearchParams } from 'react-router-dom';
 import {
   FileSpreadsheet,
@@ -168,8 +170,9 @@ function OrdersPane({
   const [originFilter, setOriginFilter] = useState<string>('ALL');
   const [query, setQuery] = useState('');
 
-  const reload = useCallback(async () => {
-    setLoading(true);
+  /** `quiet` (a live refresh) keeps the list on screen instead of a loading state. */
+  const reload = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     setError(null);
     try {
       setOrders(await listSalesOrdersApi(token));
@@ -183,6 +186,9 @@ function OrdersPane({
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  // Live refresh (item 8): the list follows order changes (the open order reloads itself).
+  useLiveRefresh([liveTopics.orders], () => void reload(true), { enabled: Boolean(token) && !detailId });
 
   const filtered = useMemo(() => {
     return orders.filter((o) => {
@@ -315,15 +321,22 @@ function SalesOrderDetailView({
   const [order, setOrder] = useState<EpcSalesOrderDto | null>(null);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
   const [loading, setLoading] = useState(true);
+  // Bumped by a live change to this order: reload in place (the page keeps showing the order meanwhile).
+  const [liveVersion, setLiveVersion] = useState(0);
+  const shownId = useRef<string | null>(null);
+  useLiveRefresh([liveTopics.order(id)], () => setLiveVersion((v) => v + 1), { enabled: Boolean(token && id) });
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      setLoading(true);
+      if (shownId.current !== id) setLoading(true);
       setError(null);
       try {
         const so = await getSalesOrderApi(token, id);
-        if (!cancelled) setOrder(so);
+        if (!cancelled) {
+          setOrder(so);
+          shownId.current = id;
+        }
       } catch (err) {
         if (!cancelled) setError(formatFulfillmentError(err));
       } finally {
@@ -333,7 +346,7 @@ function SalesOrderDetailView({
     return () => {
       cancelled = true;
     };
-  }, [token, id]);
+  }, [token, id, liveVersion]);
 
   if (loading) return <p className="text-sm text-slate-500">Loading sales order…</p>;
   if (error) {

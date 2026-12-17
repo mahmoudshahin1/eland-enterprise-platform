@@ -317,6 +317,8 @@ src/server/live/liveStream.db.test.ts
 src/server/userNotificationRecordLink.db.test.ts
 src/services/live/liveRefresh.test.ts
 src/services/live/liveRefresh.dom.test.tsx
+src/services/live/liveTabCoordinator.test.ts
+src/services/live/liveScreens.dom.test.tsx
 src/domain/technicalOfficeLanding.test.ts
 src/server/emailOutboxService.test.ts
 src/domain/queueFocusPlan.test.ts
