@@ -1,3 +1,6 @@
+import type { CableParams } from './cableParameters';
+import { compareCableParams } from './cableRematch';
+
 /**
  * VIP Custom Cables: the engineer's requests grouped by inquiry, so one build page holds every cable the
  * customer asked for on one inquiry. A request without an inquiry is a group of its own.
@@ -85,4 +88,20 @@ export function filterVipGroups<T extends VipRequestLike>(groups: readonly VipCa
     const hay = [g.inquiryNumber, g.customerName, ...g.requests.map((r) => r.requestNumber)].join(' ').toLowerCase();
     return hay.includes(q);
   });
+}
+
+/**
+ * Which cable of the build page a cable read from a document belongs to: the one whose requested parameters
+ * it matches best (ties keep the page order). Null when the page has no cable or nothing in common.
+ */
+export function pairEntryWithCable<T extends { id: string; params: CableParams }>(
+  entryParams: CableParams,
+  cables: readonly T[]
+): { id: string; matchPercent: number } | null {
+  let best: { id: string; matchPercent: number } | null = null;
+  for (const c of cables) {
+    const { matchPercent } = compareCableParams(c.params, entryParams);
+    if (matchPercent > 0 && (!best || matchPercent > best.matchPercent)) best = { id: c.id, matchPercent };
+  }
+  return best;
 }

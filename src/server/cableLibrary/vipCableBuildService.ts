@@ -48,12 +48,23 @@ export interface VipBuildGroup {
   cables: VipBuildCable[];
 }
 
-async function requestsOfGroup(groupKey: string, actor: RequestActor): Promise<CustomCableRequestView[]> {
+/**
+ * The actor's requests of one group. `request:<id>` names a request: when it sits on an inquiry, the page
+ * opens that inquiry's whole group, so a link to one request shows every cable of its inquiry.
+ */
+async function requestsOfGroup(groupKey: string, actor: RequestActor): Promise<{ key: string; requests: CustomCableRequestView[] }> {
   const requestId = groupKey.startsWith('request:') ? groupKey.slice('request:'.length) : null;
-  const visible = await listCustomCableRequests(actor, { stage: 'technical_office', inquiryId: requestId ? undefined : groupKey });
-  const group = visible.filter((r) => vipGroupKey(r) === groupKey);
-  if (group.length === 0) throw issue('NOT_FOUND', 'None of your VIP custom cables is on this inquiry.');
-  return group;
+  let key = groupKey;
+  if (requestId) {
+    const own = await db().technicalOfficeRequest.findUnique({ where: { id: requestId }, select: { inquiryId: true } });
+    if (own?.inquiryId) key = own.inquiryId;
+  }
+  const visible = await listCustomCableRequests(actor, { stage: 'technical_office', inquiryId: key.startsWith('request:') ? undefined : key });
+  const group = visible.filter((r) => vipGroupKey(r) === key);
+  if (group.length === 0 || (requestId && !group.some((r) => r.id === requestId))) {
+    throw issue('NOT_FOUND', 'None of your VIP custom cables is on this inquiry.');
+  }
+  return { key, requests: group };
 }
 
 /** Design files uploaded for these requests (their upload events name the DesignBom). */
@@ -91,7 +102,7 @@ async function uploadedDesignsOf(requestIds: string[]): Promise<Map<string, VipU
 /** The build page of one inquiry: each cable with its requested parameters, rematch, history and design files. */
 export async function getVipBuildGroup(groupKey: string, actor: RequestActor): Promise<VipBuildGroup> {
   assertCanUseCableLibrary(actor);
-  const requests = await requestsOfGroup(groupKey, actor);
+  const { key, requests } = await requestsOfGroup(groupKey, actor);
   const ids = requests.map((r) => r.id);
   const rows = await db().technicalOfficeRequest.findMany({
     where: { id: { in: ids } },
@@ -102,7 +113,7 @@ export async function getVipBuildGroup(groupKey: string, actor: RequestActor): P
   const [library, designs] = await Promise.all([loadCableLibrary({ customerMasterIds: owners, excludeRequestIds: ids }), uploadedDesignsOf(ids)]);
   const first = requests[0];
   return {
-    key: groupKey,
+    key,
     inquiryId: first.inquiryId,
     inquiryNumber: first.inquiryNumber,
     customerName: first.customerName,

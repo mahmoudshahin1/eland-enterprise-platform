@@ -5,7 +5,7 @@ import { splitCableTable, splitCableText } from './cableDocumentSplit';
 import { buildCableHistory, compareCableParams, rankCableCandidates, type LibraryCable } from './cableRematch';
 import { readLineCableSpec, writeLineCableSpec } from './lineCableSpec';
 import { attributesFromCableParams, prefillFromCableParams } from './cableBuildPrefill';
-import { filterVipGroups, groupVipRequests, vipBuildPhase } from './vipCableGroups';
+import { filterVipGroups, groupVipRequests, pairEntryWithCable, vipBuildPhase } from './vipCableGroups';
 
 describe('cable parameters', () => {
   it('reads conductor, cores, size, voltage and layers from a description', () => {
@@ -207,5 +207,18 @@ describe('VIP build prefill and groups', () => {
     assert.equal(filterVipGroups(groups, 'DONE').length, 1);
     assert.equal(filterVipGroups(groups, 'ALL', 'tcr-4').length, 1);
     assert.equal(vipBuildPhase('RETURNED_TO_TO'), 'TO_BUILD');
+  });
+});
+
+describe('VIP build page: a cable read from a document goes to the cable it fits', () => {
+  it('pairs each entry with the best-matching requested cable, and none when nothing fits', () => {
+    const cables = [
+      { id: 'a', params: readCableParameters('Cu/XLPE/SWA/PVC 0.6/1 kV 4x240 mm2') },
+      { id: 'b', params: readCableParameters('Al/XLPE/PVC 0.6/1 kV 1x300 mm2') },
+    ];
+    assert.equal(pairEntryWithCable(readCableParameters('AL XLPE PVC 1x300mm2 0.6/1kV'), cables)?.id, 'b');
+    assert.equal(pairEntryWithCable(readCableParameters('4 x 240 sq.mm copper XLPE SWA PVC 0.6/1 kV'), cables)?.id, 'a');
+    assert.equal(pairEntryWithCable({}, cables), null);
+    assert.equal(pairEntryWithCable(readCableParameters('4x240'), []), null);
   });
 });

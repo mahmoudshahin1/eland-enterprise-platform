@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { RefreshCw, Search, UserPlus } from 'lucide-react';
+import { Hammer, RefreshCw, Search, UserPlus } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { safeCustomerDisplayName } from '../../domain/safeDisplayLabels';
 import { listCustomCableWorkbench } from '../../services/customCableRequestApiService';
@@ -11,7 +11,14 @@ import { LoadingState } from '../ui/LoadingState';
 import { TechnicalOfficeAssignControl, useAssignRequest } from './TechnicalOfficeAssignControl';
 import { WorkStatusDot } from './TechnicalOfficeWorkTable';
 import { canAssignFromRow, technicalOfficeStateLabel } from './technicalOfficeWorkPresentation';
+import { groupVipRequests } from '../../domain/cableLibrary/vipCableGroups';
+import { VipCableBuildPage } from './vip-cables/VipCableBuildPage';
 
+/**
+ * Technical Office · VIP Custom Cables (item 20, formerly the Dispatch Queue): the office's Eland custom cable
+ * requests grouped by inquiry. A group opens one build page for the inquiry's cables; Assign and Delegate stay
+ * on each request row.
+ */
 export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
   const { jwtToken } = useAuth();
   const navigate = useNavigate();
@@ -25,6 +32,7 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [buildGroup, setBuildGroup] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!jwtToken) return;
@@ -38,7 +46,7 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
       setRequests(queueRes.requests || []);
       setEngineers(dashRes.engineers || []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load Dispatch Queue.');
+      setError(e instanceof Error ? e.message : 'VIP custom cables could not be loaded.');
     } finally {
       setLoading(false);
     }
@@ -57,10 +65,12 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
         String(r.requestNumber || '').toLowerCase().includes(q) ||
         String(r.customerName || '').toLowerCase().includes(q) ||
         String(r.description || '').toLowerCase().includes(q) ||
-        String(r.holderName || '').toLowerCase().includes(q)
+        String(r.holderName || '').toLowerCase().includes(q) ||
+        String(r.inquiryNumber || '').toLowerCase().includes(q)
       );
     });
   }, [requests, query, stateFilter]);
+  const groups = useMemo(() => groupVipRequests(filtered), [filtered]);
 
   // Item 12: the same Assign logic as the dashboard (S1) and the request page (S3).
   const assignment = useAssignRequest(jwtToken, load);
@@ -99,11 +109,25 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
     }
   };
 
+  if (buildGroup && jwtToken) {
+    return (
+      <VipCableBuildPage
+        token={jwtToken}
+        groupKey={buildGroup}
+        onBack={() => {
+          setBuildGroup(null);
+          void load();
+        }}
+        onOpenRelease={(id) => navigate(`/internal/technical-office/requests/${encodeURIComponent(id)}`)}
+      />
+    );
+  }
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-testid="vip-custom-cables-queue">
       {/* Item 10.5: errors use the shared ErrorState and say what to do next. */}
       {(error || assignment.error) && (
-        <ErrorState title="The dispatch queue could not be loaded or updated" message={error || assignment.error || ''} next="Press Refresh to try again." />
+        <ErrorState title="VIP Custom Cables could not be loaded or updated" message={error || assignment.error || ''} next="Press Refresh to try again." />
       )}
       {(notice || assignment.notice) && <div className="border border-[#ccdcec] bg-[#f4f8fc] px-4 py-2.5 text-[13px] text-[#0050a2]">{notice || assignment.notice}</div>}
 
@@ -115,7 +139,8 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search request, customer, assignee..."
+              placeholder="Search inquiry, request, customer, engineer..."
+              aria-label="Search VIP custom cables"
               className="border border-[#ccdcec] pl-8 pr-3 py-1.5 text-[13px] w-64"
             />
           </div>
@@ -182,13 +207,28 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
                 <th scope="col">Description</th>
                 <th scope="col">State</th>
                 <th scope="col">Assigned Engineer</th>
-                <th scope="col">Dispatch Actions</th>
+                <th scope="col">Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading && requests.length === 0 ? (
                 <tr><td colSpan={6}><LoadingState inline text="Loading queue..." className="justify-center" /></td></tr>
-              ) : filtered.map((r) => (
+              ) : groups.map((g) => (
+                <React.Fragment key={g.key}>
+                <tr className="bg-[#f4f8fc]" data-testid="vip-queue-group">
+                  <td colSpan={5} className="font-semibold text-[#002f60]">
+                    {g.inquiryNumber || 'No inquiry'} · {safeCustomerDisplayName({ name: g.customerName })}
+                    <span className="eq-muted ml-2 font-normal">
+                      {g.requests.length} cable{g.requests.length === 1 ? '' : 's'} · {g.openCount} to build · {g.waitingCount} waiting for approval
+                    </span>
+                  </td>
+                  <td>
+                    <button type="button" className="eq-btn2 px-2 py-1 text-[12px]" onClick={() => setBuildGroup(g.key)} data-testid="vip-queue-open-build">
+                      <Hammer className="mr-1 inline h-3 w-3" aria-hidden /> Open build page
+                    </button>
+                  </td>
+                </tr>
+                {g.requests.map((r) => (
                 <tr key={r.id}>
                   <td className="font-semibold">
                     <button
@@ -238,11 +278,13 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
                     </div>
                   </td>
                 </tr>
+                ))}
+                </React.Fragment>
               ))}
               {!loading && filtered.length === 0 && (
                 <tr><td colSpan={6} className="text-center eq-muted">
                   {requests.length === 0
-                    ? 'No requests are waiting for dispatch.'
+                    ? 'No VIP custom cables are waiting.'
                     : 'No requests match. Clear the search or choose All States.'}
                 </td></tr>
               )}

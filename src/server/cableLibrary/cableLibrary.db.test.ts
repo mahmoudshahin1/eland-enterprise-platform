@@ -262,6 +262,12 @@ describe('cable library', { skip: !hasDb && 'DATABASE_URL not set' }, () => {
       assert.equal(cable.params.sizeMm2, 240);
       assert.ok(cable.candidates.some((c) => c.materialNumber === material && c.matchPercent === 100));
 
+      // A link to one request opens its whole inquiry.
+      const viaRequest = await fetch(`${base}/library/vip/${encodeURIComponent(`request:${mine.id}`)}`, { headers });
+      const viaBody = (await viaRequest.json()) as { key: string; cables: unknown[] };
+      assert.equal(viaBody.key, inquiry.id);
+      assert.equal(viaBody.cables.length, 2);
+
       const forbidden = await fetch(`${base}/library/vip/request:${theirs.id}`, { headers });
       assert.equal(forbidden.status, 404, "another engineer's request has no build page for this engineer");
     } finally {
