@@ -40,6 +40,7 @@ import {
   type FlowToStatus,
 } from '../domain/quotationFlow';
 import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER } from '../domain/inquiryLineAttachments';
+import { pairLinesWithPreviousVersion } from '../domain/technicalOfficeLine';
 import { TECHNICAL_OFFICE_ROLES, notifyQuotationFlow } from './quotationFlowNotifications';
 import { getQuotationTechnicalSummary } from './quotationFlowReleaseSummary';
 
@@ -251,13 +252,13 @@ async function carryTechnicalOffersFromPreviousVersion(tx: Prisma.TransactionCli
     where: { inquiryId: version.id },
     select: { id: true, lineNumber: true, materialNumber: true, attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER }, select: { id: true } } },
   });
+  // Only the same Cable Master cable keeps its file: same line first, then (after a reorder) the first
+  // unused earlier line with that material. A free-text cable has no material number to prove it is the
+  // same cable, so the engineer uploads its file again.
+  const pairs = pairLinesWithPreviousVersion(previous.lines, lines);
   for (const line of lines) {
     if (line.attachments.length > 0) continue;
-    // Only the same Cable Master cable on the same line keeps its file. A free-text cable has no
-    // material number to prove it is the same cable, so the engineer uploads its file again.
-    const material = (line.materialNumber || '').trim();
-    if (!material) continue;
-    const match = previous.lines.find((p) => p.lineNumber === line.lineNumber && (p.materialNumber || '').trim() === material);
+    const match = pairs.get(line.id);
     const fileId = match?.attachments[0]?.id;
     if (!fileId) continue;
     const file = await tx.commercialInquiryLineAttachment.findUnique({ where: { id: fileId } });

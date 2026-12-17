@@ -1,142 +1,160 @@
-import React, { Suspense, lazy, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Box } from 'lucide-react';
-import { InquiryContainerStudyPanel } from '../inquiry-quotation/InquiryContainerStudyPanel';
-import { calculateCertifiedContainerStudy, type StuffingMethod } from '../../domain/energyaCertifiedContainerStudyEngine';
-import type { InquiryContainerStudyWorkspaceDto } from '../../services/inquiryContainerStudyApiService';
+import type { StuffingMethod } from '../../domain/energyaCertifiedContainerStudyEngine';
+import type { ContainerType } from '../customer/vipCableCatalogData';
 import type {
   MarketRegion,
+  TechnicalContainerPlan,
   TechnicalContainerStudyStamp,
   TechnicalDrumInfo,
   TechnicalLine,
 } from '../../services/quotationFlowApiService';
-import { certifiedContainerKey, containerDrumInputs, containerDrumsRefreshToken } from './TechQuoteHelpers';
+import { CONTAINER_TYPES, bestContainerType, containerStudyInputs, containerStudyTotals, containerTypePlans } from './TechQuoteContainerModel';
+import { TechQuoteContainerCards, TechQuoteContainerDrums, TechQuoteContainerTotals } from './TechQuoteContainerCards';
 
-// The 3D view (three.js) loads only when there is a container to show.
+// The 3D view (three.js) loads only once the study is shown.
 const VipContainerVisualizer = lazy(() => import('../inquiry-quotation/VipContainerVisualizer').then((m) => ({ default: m.VipContainerVisualizer })));
 
 export interface TechQuoteContainerStudyProps {
   inquiryId: string;
-  /** Export (and not Ex-Works): shown straight away. Local and Ex-Works start hidden. */
+  /** Export (and not Ex-Works): the study is expected. Local and Ex-Works usually need none. */
   shownByDefault: boolean;
   hiddenReason?: 'LOCAL' | 'EX_WORKS' | null;
   marketRegion: MarketRegion | null;
   canEdit: boolean;
-  /** When the containers were last calculated here, and whether the drums changed since. */
+  /** When the plan was last recorded, the plan itself, and whether the drums changed since. */
   stamp: TechnicalContainerStudyStamp | null | undefined;
   lines: TechnicalLine[];
   drums: Record<string, TechnicalDrumInfo> | undefined;
-  /** Calculate succeeded: the page stamps the result so later changes mark it out of date. */
-  onCalculated: () => void;
+  /** The engineer showed the study or picked a container: the page records the plan. */
+  onCalculated: (plan: TechnicalContainerPlan | null) => void;
 }
 
-const HIDDEN_TEXT: Record<'LOCAL' | 'EX_WORKS', string> = {
-  LOCAL: 'Local quotation: no container study needed by default.',
-  EX_WORKS: 'Ex-Works: the customer collects, so no container study is needed by default.',
+const INTRO: Record<'EXPORT' | 'LOCAL' | 'EX_WORKS', string> = {
+  EXPORT: 'Export quotation: show the container study to put the drums of every cable into containers.',
+  LOCAL: 'Local quotation: usually no container study is needed.',
+  EX_WORKS: 'Ex-Works: the customer collects, so usually no container study is needed.',
 };
 
-/** True when the study holds a calculated result. */
-export function hasContainerResult(workspace: Pick<InquiryContainerStudyWorkspaceDto, 'study' | 'summary'> | null): boolean {
-  return Boolean(workspace?.study?.currentResultId || workspace?.summary?.estimatedContainers);
-}
-
-/** The container type the 3D view shows: the one selected, else the recommended one. */
-export function shownContainerType(workspace: Pick<InquiryContainerStudyWorkspaceDto, 'options' | 'summary'> | null): string | null {
-  if (!workspace) return null;
-  return workspace.options.find((o) => o.selected)?.typeCode ?? workspace.summary.recommendedTypeCode ?? null;
-}
+const isContainerType = (v: unknown): v is ContainerType => CONTAINER_TYPES.includes(v as ContainerType);
 
 /**
- * The container study under the cable grid: the existing inquiry container panel (no shipping cost),
- * with the 3D loading view of the selected container. Nothing is calculated by itself. When a cable or
- * a drum changes after the calculation, the result is marked out of date.
+ * The container study under the cable grid, worked out in the browser the Eland way: the fixed container
+ * sizes, the drums of every cable put into each size, the best size picked automatically (fewest
+ * containers, no freight), and the full 3D loading view. It appears when the button is pressed.
  */
-export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = ({
-  inquiryId,
-  shownByDefault,
-  hiddenReason,
-  marketRegion,
-  canEdit,
-  stamp,
-  lines,
-  drums,
-  onCalculated,
-}) => {
-  const [revealed, setRevealed] = useState(false);
-  const [workspace, setWorkspace] = useState<InquiryContainerStudyWorkspaceDto | null>(null);
+export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = ({ shownByDefault, hiddenReason, canEdit, stamp, lines, drums, onCalculated }) => {
+  const [shown, setShown] = useState(false);
   const [stuffing, setStuffing] = useState<StuffingMethod>('Rolling');
-  const visible = shownByDefault || revealed;
-  // The stamp says the drums changed since the last calculation. Once the study is loaded, a study with no
-  // result left (options cleared) is not "out of date" any more, just empty.
-  const stale = Boolean(stamp?.stale) && (workspace === null || hasContainerResult(workspace));
+  const savedType = stamp?.plan?.selected && isContainerType(stamp.plan.containerTypeCode) ? stamp.plan.containerTypeCode : null;
+  const [picked, setPicked] = useState<ContainerType | null>(savedType);
+  const recordWhenReady = useRef(false);
 
-  // Saving cutting and drums changes the lines: the study loads the drum plan again.
-  const drumsToken = useMemo(() => containerDrumsRefreshToken(lines), [lines]);
+  const inputs = useMemo(() => (shown ? containerStudyInputs(lines, drums) : null), [shown, lines, drums]);
+  const plans = useMemo(() => (inputs && inputs.drums.length ? containerTypePlans(inputs.drums, stuffing) : []), [inputs, stuffing]);
+  const best = bestContainerType(plans);
+  const selected: ContainerType | null = picked ?? best;
+  const plan = plans.find((p) => p.type === selected) ?? null;
+  const totals = useMemo(() => (inputs ? containerStudyTotals(inputs.drums) : null), [inputs]);
 
-  const typeCode = shownContainerType(workspace);
-  const key = certifiedContainerKey(typeCode);
-  const plan = useMemo(() => {
-    if (!key || !hasContainerResult(workspace)) return null;
-    const { inputs, missingSize } = containerDrumInputs(lines, drums);
-    if (inputs.length === 0) return null;
-    return { summary: calculateCertifiedContainerStudy(inputs, stuffing, 26000, key), missingSize };
-  }, [key, workspace, lines, drums, stuffing]);
+  const record = (type: ContainerType | null, chosen: boolean) => {
+    const p = plans.find((x) => x.type === type);
+    if (!canEdit || !p) return;
+    onCalculated({ containerTypeCode: p.type, containers: p.containers, selected: chosen });
+  };
+
+  // Showing the study records the plan the engineer sees, once it is worked out.
+  useEffect(() => {
+    if (!recordWhenReady.current || !shown || !inputs) return;
+    recordWhenReady.current = false;
+    if (plan) record(plan.type, picked !== null && picked !== best);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown, inputs, plan]);
+
+  const show = () => {
+    recordWhenReady.current = true;
+    setShown(true);
+  };
+
+  const choose = (type: ContainerType) => {
+    const manual = type !== best;
+    setPicked(manual ? type : null);
+    record(type, manual);
+  };
+
+  const intro = INTRO[shownByDefault ? 'EXPORT' : hiddenReason ?? 'LOCAL'];
 
   return (
     <section className="eq-card space-y-3 p-4" data-testid="techquote-container">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <h2 className="font-bold text-[#002f60]">Containers</h2>
-          {stale && (
+          {stamp?.stale && (
             <span className="inline-flex items-center gap-1 border border-[#f05335] bg-orange-50 px-2 py-0.5 text-[12px] font-semibold text-[#f05335]" data-testid="techquote-container-stale">
-              <AlertTriangle className="h-3.5 w-3.5" /> Out of date · Recalculate
+              <AlertTriangle className="h-3.5 w-3.5" /> Out of date: the drums changed
             </span>
           )}
-          {stamp && !stale && hasContainerResult(workspace) && (
+          {stamp && !stamp.stale && (
             <span className="text-[12px] text-slate-500">
-              Calculated {new Date(stamp.calculatedAt).toLocaleString()}
+              {stamp.plan ? `${stamp.plan.containers} × ${stamp.plan.containerTypeCode}` : 'Calculated'} · {new Date(stamp.calculatedAt).toLocaleString()}
               {stamp.calculatedBy ? ` by ${stamp.calculatedBy}` : ''}
             </span>
           )}
         </div>
-        {visible && !shownByDefault && (
-          <button type="button" className="text-[12px] text-[#0050a2] underline" onClick={() => setRevealed(false)}>
-            Hide
-          </button>
+        {shown && (
+          <div className="flex items-center gap-3">
+            {canEdit && stamp?.stale && plan && (
+              <button type="button" className="eq-btn2" onClick={() => record(plan.type, picked !== null)} data-testid="techquote-container-record">
+                Record this plan
+              </button>
+            )}
+            <button type="button" className="text-[12px] text-[#0050a2] underline" onClick={() => setShown(false)}>
+              Hide
+            </button>
+          </div>
         )}
       </div>
 
-      {!visible ? (
+      {!shown ? (
         <div className="flex flex-wrap items-center gap-3">
-          <p className="text-[12px] text-slate-500">{HIDDEN_TEXT[hiddenReason ?? 'LOCAL']}</p>
-          <button type="button" className="eq-btn2 inline-flex items-center gap-1" onClick={() => setRevealed(true)} data-testid="techquote-show-container">
+          <p className="text-[12px] text-slate-500">{intro}</p>
+          <button type="button" className="eq-btn2 inline-flex items-center gap-1" onClick={show} data-testid="techquote-show-container">
             <Box className="h-3.5 w-3.5" /> Show container study
           </button>
         </div>
       ) : (
-        <>
-          <InquiryContainerStudyPanel
-            inquiryId={inquiryId}
-            isV2Inquiry
-            initialRegion={marketRegion === 'EXPORT_AFRICA' ? 'Africa' : 'Europe'}
-            readOnly={!canEdit}
-            hideShippingCost
-            refreshToken={drumsToken}
-            calculateLabel={stale ? 'Recalculate containers' : 'Calculate Containers'}
-            onWorkspace={setWorkspace}
-            onCalculated={onCalculated}
-          />
-          {plan && (
-            <div className="space-y-2" data-testid="techquote-container-3d">
-              <h3 className="font-bold text-[#002f60]">Loading view · {typeCode}</h3>
-              {plan.missingSize > 0 && (
-                <p className="text-[12px] text-[#f05335]">{plan.missingSize} drum(s) have no size in the Drum Master and are not drawn.</p>
-              )}
-              <Suspense fallback={<p className="text-[12px] text-slate-500">Loading the 3D view…</p>}>
-                <VipContainerVisualizer studySummary={plan.summary} stuffingMethod={stuffing} onChangeStuffingMethod={setStuffing} selectedContainerType={key ?? ''} />
-              </Suspense>
-            </div>
+        <div className="space-y-4" data-testid="techquote-container-plan">
+          {inputs && inputs.linesWithoutDrums.length > 0 && (
+            <p className="text-[12px] text-[#f05335]" role="status">
+              Line{inputs.linesWithoutDrums.length === 1 ? '' : 's'} {inputs.linesWithoutDrums.join(', ')} {inputs.linesWithoutDrums.length === 1 ? 'has' : 'have'} no drums yet and{' '}
+              {inputs.linesWithoutDrums.length === 1 ? 'is' : 'are'} not in the containers. Set them in Cutting &amp; Drums.
+            </p>
           )}
-        </>
+          {inputs && inputs.linesWithoutWeight.length > 0 && (
+            <p className="text-[12px] text-[#f05335]" role="status">
+              Line{inputs.linesWithoutWeight.length === 1 ? '' : 's'} {inputs.linesWithoutWeight.join(', ')}: the cable has no weight, so only the empty drums are weighed.
+            </p>
+          )}
+          {!plan || !totals ? (
+            <p className="text-[13px] text-slate-600" data-testid="techquote-container-empty">
+              No drums yet. Set the drums of each cable in Cutting &amp; Drums, then the containers are planned here.
+            </p>
+          ) : (
+            <>
+              <TechQuoteContainerTotals totals={totals} plan={plan} />
+              <div data-testid="techquote-container-3d">
+                <Suspense fallback={<p className="text-[12px] text-slate-500">Loading the 3D view…</p>}>
+                  <VipContainerVisualizer studySummary={plan.summary} stuffingMethod={stuffing} onChangeStuffingMethod={setStuffing} selectedContainerType={plan.type} />
+                </Suspense>
+              </div>
+              <div className="space-y-2">
+                <h3 className="text-[12px] font-bold uppercase text-[#002f60]">Container size {picked === null ? '· chosen automatically' : '· chosen by hand'}</h3>
+                <TechQuoteContainerCards plans={plans} selected={plan.type} best={best} onSelect={choose} />
+              </div>
+              <TechQuoteContainerDrums drums={inputs!.drums} />
+            </>
+          )}
+        </div>
       )}
     </section>
   );

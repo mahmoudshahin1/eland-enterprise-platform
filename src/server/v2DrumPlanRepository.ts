@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
+import { freeLineScopedId } from './lineScopedRecordId';
 import { buildDrumSelectionHandoff } from '../domain/v2CuttingLengthService';
 import {
   assertCanConfirmDrumPlan,
@@ -466,7 +467,11 @@ export async function createDraftV2DrumPlan(
       })
     )?.versionNo ?? 0;
 
-  const planId = `v2drum-${inquiry.inquiryNumber}-L${line.lineNumber}-v${latestVersion + 1}`;
+  const planId = await freeLineScopedId(
+    `v2drum-${inquiry.inquiryNumber}-L${line.lineNumber}-v${latestVersion + 1}`,
+    line.id,
+    async (id) => Boolean(await prisma.v2DrumPlan.findUnique({ where: { planId: id }, select: { id: true } }))
+  );
 
   const result = await prisma.$transaction(async (tx) => {
     const row = await tx.v2DrumPlan.create({

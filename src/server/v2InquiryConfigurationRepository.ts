@@ -3,6 +3,7 @@ import { getPrisma } from './db';
 import { isDemoFallbackAllowed } from './demoMode';
 import { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
+import { freeLineScopedId } from './lineScopedRecordId';
 import { allocateNextNumberTx } from './numberSequenceService';
 import {
   assertCustomerBusinessScope,
@@ -742,7 +743,11 @@ export async function persistV2ConfigurationSnapshot(
 
   const prisma = requirePrisma();
   const latestVersion = line.v2Snapshots?.[0]?.versionNo ?? 0;
-  const snapshotId = `v2cfg-${inquiry.inquiryNumber}-L${line.lineNumber}-v${latestVersion + 1}`;
+  const snapshotId = await freeLineScopedId(
+    `v2cfg-${inquiry.inquiryNumber}-L${line.lineNumber}-v${latestVersion + 1}`,
+    line.id,
+    async (id) => Boolean(await prisma.v2ConfigurationSnapshot.findUnique({ where: { snapshotId: id }, select: { id: true } }))
+  );
   const validation = await buildPersistedValidation(
     input.selections,
     input.cableDescription || describeCableConstruction(input.selections)
@@ -788,7 +793,11 @@ export async function persistV2ConfigurationSnapshot(
       snapshot.validationStatus === 'TECHNICALLY_VALID_NOT_MASTER' &&
       !technicalOfficeRequestId
     ) {
-      const reqNum = `TCR-${inquiry.inquiryNumber}-L${line.lineNumber}`;
+      const reqNum = await freeLineScopedId(
+        `TCR-${inquiry.inquiryNumber}-L${line.lineNumber}`,
+        line.id,
+        async (id) => Boolean(await prisma.technicalOfficeRequest.findUnique({ where: { requestNumber: id }, select: { id: true } }))
+      );
       const toReq = await createTechnicalOfficeRequest({
         requestNumber: reqNum,
         canonicalStatus: 'SUBMITTED',

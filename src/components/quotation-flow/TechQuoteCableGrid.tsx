@@ -11,10 +11,12 @@ import {
   formatMetres,
   lengthDifference,
   lineDrumCount,
-  lineTolerancePercent,
   physicalDrumRows,
   scheduleTotalM,
 } from './TechQuoteHelpers';
+import { TechQuoteMoveHandle, useLineMove } from './TechQuoteLineMove';
+import { TechQuoteToleranceCell } from './TechQuoteToleranceCell';
+import { TechQuoteDrumSummary } from './TechQuoteDrumSummary';
 
 export interface TechQuoteCableGridProps {
   lines: TechnicalLine[];
@@ -32,6 +34,10 @@ export interface TechQuoteCableGridProps {
   onDelete: (line: TechnicalLine) => void;
   /** Download the design file of a custom cable. */
   onDownloadDesign?: (line: TechnicalLine) => void;
+  /** Every line id in the new order after the engineer moved a cable (drag or arrow keys). */
+  onReorder?: (lineIds: string[]) => void;
+  /** Saves the line's + / − tolerance (null clears it); rejects with the error to show in the cell. */
+  onSaveTolerance?: (line: TechnicalLine, plusPercent: number | null, minusPercent: number | null) => Promise<void>;
 }
 
 /** A text or number cell that saves on Enter or when it loses focus; Escape puts the old value back. */
@@ -172,9 +178,12 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
   onRemoveTds,
   onDelete,
   onDownloadDesign,
+  onReorder,
+  onSaveTolerance,
 }) => {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const toggle = (id: string) => setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
+  const mover = useLineMove(lines, onReorder, canEdit);
 
   if (lines.length === 0) {
     return (
@@ -186,9 +195,13 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
 
   return (
     <div className="overflow-x-auto border border-[#ccdcec]">
+      <p className="sr-only" aria-live="polite" data-testid="techquote-move-announcement">
+        {mover.announcement}
+      </p>
       <table className="eq-table w-full min-w-[1640px] text-[12px]" data-testid="techquote-cable-grid">
         <thead>
           <tr>
+            {mover.active && <th className="w-8" aria-label="Move" />}
             <th className="w-8" aria-label="Expand" />
             {COLUMNS.map((c, i) => (
               <th key={`${c}-${i}`} className="whitespace-nowrap text-left">{c}</th>
@@ -196,15 +209,27 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
           </tr>
         </thead>
         <tbody>
-          {lines.map((line) => {
+          {lines.map((line, index) => {
             const open = Boolean(expanded[line.id]);
             const busy = busyLineId === line.id;
             const rows = line.drumSchedule?.rows ?? [];
             const progress = cuttingProgress(scheduleTotalM(rows), line.requestedLengthMeters);
-            const tolerance = lineTolerancePercent(line);
+            const rowProps = mover.rowProps(line, index);
+            const dropHere = 'data-drop-target' in rowProps && rowProps['data-drop-target'] === 'true';
+            const dragging = mover.dragId === line.id;
             return (
               <React.Fragment key={line.id}>
-                <tr className={open ? 'bg-[#f2f6fb]' : undefined} data-testid="techquote-cable-row">
+                <tr
+                  className={`${open ? 'bg-[#f2f6fb]' : ''} ${dropHere ? 'outline outline-2 -outline-offset-2 outline-[#0050a2]' : ''} ${dragging ? 'opacity-50' : ''}`}
+                  data-testid="techquote-cable-row"
+                  data-line-id={line.id}
+                  {...rowProps}
+                >
+                  {mover.active && (
+                    <td>
+                      <TechQuoteMoveHandle line={line} index={index} count={lines.length} disabled={busyLineId !== null} {...mover.handleProps(line, index)} />
+                    </td>
+                  )}
                   <td>
                     <button
                       type="button"
@@ -272,7 +297,9 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       formatMetres(line.requestedLengthMeters)
                     )}
                   </td>
-                  <td className="whitespace-nowrap tabular-nums" data-testid="techquote-tolerance">{tolerance == null ? '—' : `${tolerance} %`}</td>
+                  <td className="whitespace-nowrap tabular-nums" data-testid="techquote-tolerance">
+                    <TechQuoteToleranceCell line={line} editable={canEdit && Boolean(onSaveTolerance) && !busy} onSave={onSaveTolerance ?? (async () => undefined)} />
+                  </td>
                   <td className="tabular-nums" data-testid="techquote-drum-count">{rows.length ? lineDrumCount(line) : '—'}</td>
                   <td className="whitespace-nowrap">
                     <div className={`text-[12px] font-semibold ${CUTTING_TONE_CLASS[progress.tone]}`} data-testid="techquote-cutting-status">
@@ -342,8 +369,18 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                     </div>
                   </td>
                 </tr>
+                {rows.length > 0 && (
+                  <tr className="bg-[#f8fafc]" {...rowProps}>
+                    {mover.active && <td />}
+                    <td />
+                    <td colSpan={COLUMNS.length} className="px-2 py-1">
+                      <TechQuoteDrumSummary line={line} open={open} onToggle={() => toggle(line.id)} />
+                    </td>
+                  </tr>
+                )}
                 {open && (
                   <tr>
+                    {mover.active && <td />}
                     <td />
                     <td colSpan={COLUMNS.length} className="bg-white p-2">
                       <TechQuoteDrumRows line={line} drums={drums} />

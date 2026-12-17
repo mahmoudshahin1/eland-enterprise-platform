@@ -4,7 +4,6 @@
  * functions Sales uses, so the version lock (only the engineer holding it may change it) applies.
  */
 
-import { createHash } from 'node:crypto';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
 import { containerStudyShownByDefault, flowActorRoles, flowWriteLockedReason, readFlowLockMeta } from '../domain/quotationFlow';
@@ -14,9 +13,11 @@ import {
   addInquiryLine,
   autoOptimizeInquiryLineDrumSchedule,
   buildAutoDrumProposal,
+  confirmInquiryDrumSchedule,
   deleteInquiryLine,
   getInquiryAttachmentContent,
   listInquiryAttachments,
+  reorderInquiryLines,
   updateInquiryLine,
 } from './commercialRepository';
 import {
@@ -34,6 +35,23 @@ import { cableVisibilityWhere } from '../domain/cableVisibility';
 import type { Prisma } from '@prisma/client';
 import { lookupAdverseCable, adverseCableSourceEnabled } from './integrations/adverseCableSource';
 import type { UpdateInquiryLineInput } from '../domain/commercialDomain';
+import {
+  CONTAINER_STUDY_STAMP_KEY,
+  parseContainerStudyPlan,
+  readContainerStudyStamp,
+  technicalDrumFingerprint,
+  type ContainerStudyStamp,
+} from './technicalContainerStamp';
+
+export { CONTAINER_STUDY_STAMP_KEY, technicalDrumFingerprint } from './technicalContainerStamp';
+import {
+  effectiveLineTolerance,
+  engineeringIsKnown,
+  parseTolerancePercentInput,
+  scheduleWithLineTolerance,
+  storedNegativeTolerance,
+  technicalLineEngineering,
+} from '../domain/technicalOfficeLine';
 
 function prismaOrThrow() {
   const prisma = getPrisma();
@@ -66,9 +84,6 @@ function num(value: unknown): number | null {
 /** A cable the engineer built or designed (no Cable Master record): its design file is kept on the line. */
 export const LINE_ATTACHMENT_KIND_DESIGN_FILE = 'DESIGN_FILE';
 
-/** Where the Technical Office keeps the container study stamp in the inquiry's metadata. */
-export const CONTAINER_STUDY_STAMP_KEY = 'technicalOfficeContainerStudy';
-
 function isExWorks(incoterm: string | null | undefined): boolean {
   const code = String(incoterm ?? '').trim().toUpperCase().replace(/[\s-]+/g, ' ');
   return code === 'EXW' || code.startsWith('EXW ') || code.startsWith('EX WORKS');
@@ -84,40 +99,6 @@ export function technicalContainerStudyShownByDefault(region: string | null | un
 export function technicalContainerStudyHiddenReason(region: string | null | undefined, incoterm: string | null | undefined): 'EX_WORKS' | 'LOCAL' | null {
   if (isExWorks(incoterm)) return 'EX_WORKS';
   return technicalContainerStudyShownByDefault(region, incoterm) ? null : 'LOCAL';
-}
-
-/**
- * What the container study depends on: each cable, its length and its drums. When this changes after
- * the containers were calculated, the result is out of date.
- */
-export function technicalDrumFingerprint(
-  lines: Array<{ id: string; materialNumber: string | null; requestedLengthMeters: unknown; drumSchedule: unknown }>
-): string {
-  const parts = [...lines]
-    .sort((a, b) => a.id.localeCompare(b.id))
-    .map((l) => {
-      const schedule = parseInquiryDrumSchedule(l.drumSchedule);
-      const rows = (schedule?.rows ?? []).map((r) => `${r.drumCode}x${Number(r.noOfDrums)}@${Number(r.cuttingLengthM)}`).join(',');
-      return `${l.id}|${l.materialNumber ?? ''}|${num(l.requestedLengthMeters) ?? ''}|${rows}`;
-    });
-  return createHash('sha1').update(parts.join(';')).digest('hex');
-}
-
-interface ContainerStudyStamp {
-  inquiryId: string;
-  fingerprint: string;
-  calculatedAt: string;
-  calculatedBy: string | null;
-}
-
-function readContainerStudyStamp(metadata: unknown, inquiryId: string): ContainerStudyStamp | null {
-  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return null;
-  const raw = (metadata as Record<string, unknown>)[CONTAINER_STUDY_STAMP_KEY];
-  if (!raw || typeof raw !== 'object') return null;
-  const stamp = raw as Partial<ContainerStudyStamp>;
-  // A new version copies the metadata; its stamp belongs to the version it was made on.
-  if (stamp.inquiryId !== inquiryId || typeof stamp.fingerprint !== 'string' || typeof stamp.calculatedAt !== 'string') return null;
-  return { inquiryId, fingerprint: stamp.fingerprint, calculatedAt: stamp.calculatedAt, calculatedBy: stamp.calculatedBy ?? null };
 }
 
 /** One line in the quotation's Activity tab. Never carries prices: only what was done and by whom. */
@@ -146,9 +127,11 @@ async function loadInquiryForTechnical(inquiryId: string) {
       isCurrent: true,
       status: true,
       customerName: true,
+      contactPerson: true,
       projectName: true,
       customerReference: true,
       requestedDeliveryDate: true,
+      notes: true,
       marketRegion: true,
       priority: true,
       incoterms: true,
@@ -171,6 +154,7 @@ async function loadInquiryForTechnical(inquiryId: string) {
           cableTolerancePercent: true,
           drumSchedule: true,
           notes: true,
+          configurationPayload: true,
           attachments: {
             where: { kind: { in: [LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, LINE_ATTACHMENT_KIND_DESIGN_FILE] } },
             select: { id: true, kind: true, fileName: true, mimeType: true, byteSize: true, source: true, uploadedBy: true, updatedAt: true },
@@ -246,14 +230,19 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
     versionNo: inquiry.versionNo,
     isCurrent: inquiry.isCurrent,
     customerName: inquiry.customerName,
+    contactPerson: inquiry.contactPerson,
     projectName: inquiry.projectName,
     customerReference: inquiry.customerReference,
+    /** Sales' notes for the team, written when the quotation was made. */
+    salesNotes: inquiry.notes,
     requestedDeliveryDate: inquiry.requestedDeliveryDate,
     marketRegion: inquiry.marketRegion,
     priority: inquiry.priority,
     containerStudyShownByDefault: technicalContainerStudyShownByDefault(inquiry.marketRegion, inquiry.incoterms),
     containerStudyHiddenReason: technicalContainerStudyHiddenReason(inquiry.marketRegion, inquiry.incoterms),
-    containerStudy: stamp ? { calculatedAt: stamp.calculatedAt, calculatedBy: stamp.calculatedBy, stale: stamp.fingerprint !== fingerprint } : null,
+    containerStudy: stamp
+      ? { calculatedAt: stamp.calculatedAt, calculatedBy: stamp.calculatedBy, stale: stamp.fingerprint !== fingerprint, plan: stamp.plan }
+      : null,
     drums,
     canEdit: lockedReason === null,
     lockedReason,
@@ -289,6 +278,16 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
         isCustom: !l.materialNumber,
         technicalOffer: engineerFile ? withoutKind(engineerFile) : null,
         designFile: designFile ? withoutKind(designFile) : null,
+        // The − side of the line tolerance (the + side is cableTolerancePercent); null when not set.
+        cableToleranceNegativePercent: storedNegativeTolerance(l.configurationPayload),
+        // Diameter and weight for drums and containers, with where they came from (a custom cable has none
+        // in the Cable Master).
+        engineering: technicalLineEngineering({
+          masterDiameterMm: cable?.diameter,
+          masterWeightKgPerKm: cable?.weight,
+          configurationPayload: l.configurationPayload,
+          description: l.cableDescription,
+        }),
       };
     }),
   };
@@ -303,8 +302,10 @@ async function assertLineOfInquiry(inquiryId: string, lineId: string) {
       inquiryId: true,
       lineNumber: true,
       materialNumber: true,
+      cableDescription: true,
       drumSchedule: true,
       cableTolerancePercent: true,
+      configurationPayload: true,
       requestedLengthMeters: true,
       inquiry: { select: { id: true, isCurrent: true, status: true, commercialMetadata: true } },
     },
@@ -330,19 +331,33 @@ function assertWritable(inquiry: { id: string; isCurrent: boolean; status: strin
 }
 
 /** Fields the Technical Office may change on a line. Prices and costing fields are not among them. */
-export function technicalLinePatch(body: Record<string, unknown>): { patch: UpdateInquiryLineInput; description2?: string | null } {
+export function technicalLinePatch(body: Record<string, unknown>): {
+  patch: UpdateInquiryLineInput;
+  description2?: string | null;
+  /** The − tolerance (kept on the line's configuration payload); null clears it. */
+  negativeTolerancePercent?: number | null;
+} {
   const patch: UpdateInquiryLineInput = {};
   if (body.requestedLengthMeters !== undefined) patch.requestedLengthMeters = Number(body.requestedLengthMeters);
   if (body.requestedQuantity !== undefined) patch.requestedQuantity = Number(body.requestedQuantity);
   if (body.cuttingLengthMeters !== undefined) patch.cuttingLengthMeters = Number(body.cuttingLengthMeters);
   if (body.drumType !== undefined) patch.drumType = String(body.drumType);
-  if (body.cableTolerancePercent !== undefined) patch.cableTolerancePercent = body.cableTolerancePercent === null ? null : Number(body.cableTolerancePercent);
+  if (body.cableTolerancePercent !== undefined) {
+    const plus = parseTolerancePercentInput(body.cableTolerancePercent, 'The + tolerance');
+    if (plus.ok === false) throw new QuotationFlowError(plus.message, 'VALIDATION_FAILED');
+    patch.cableTolerancePercent = plus.value;
+  }
   if (body.drumSchedule !== undefined) patch.drumSchedule = (body.drumSchedule ?? null) as UpdateInquiryLineInput['drumSchedule'];
   if (body.notes !== undefined) patch.notes = String(body.notes ?? '');
   for (const [k, v] of Object.entries(patch)) {
     if (typeof v === 'number' && !Number.isFinite(v)) throw new QuotationFlowError(`${k} must be a number.`, 'VALIDATION_FAILED');
   }
-  const result: { patch: UpdateInquiryLineInput; description2?: string | null } = { patch };
+  const result: ReturnType<typeof technicalLinePatch> = { patch };
+  if (body.cableToleranceNegativePercent !== undefined) {
+    const minus = parseTolerancePercentInput(body.cableToleranceNegativePercent, 'The − tolerance');
+    if (minus.ok === false) throw new QuotationFlowError(minus.message, 'VALIDATION_FAILED');
+    result.negativeTolerancePercent = minus.value;
+  }
   if (body.description2 !== undefined) {
     const text = body.description2 === null ? null : String(body.description2).trim().slice(0, 500);
     result.description2 = text || null;
@@ -375,14 +390,38 @@ export async function updateTechnicalOfficeLine(inquiryId: string, lineId: strin
   requireEngineer(actor);
   const line = await assertLineOfInquiry(inquiryId, lineId);
   assertWritable(line.inquiry, actor);
-  const { patch, description2 } = technicalLinePatch(body);
-  if (patch.drumSchedule) patch.drumSchedule = technicalScheduleAsSaved(patch.drumSchedule) as UpdateInquiryLineInput['drumSchedule'];
+  const { patch, description2, negativeTolerancePercent } = technicalLinePatch(body);
+  const toleranceChanged = patch.cableTolerancePercent !== undefined || negativeTolerancePercent !== undefined;
+  const payload: Record<string, unknown> =
+    line.configurationPayload && typeof line.configurationPayload === 'object' && !Array.isArray(line.configurationPayload)
+      ? { ...(line.configurationPayload as Record<string, unknown>) }
+      : {};
+  if (negativeTolerancePercent !== undefined) {
+    // Kept where the Eland Cables & Requirements table keeps it, so both read the same line the same way.
+    if (negativeTolerancePercent === null) delete payload.cableToleranceNegativePercent;
+    else payload.cableToleranceNegativePercent = negativeTolerancePercent;
+    patch.configurationPayload = payload as UpdateInquiryLineInput['configurationPayload'];
+  }
+  const tolerance = effectiveLineTolerance({
+    cableTolerancePercent: patch.cableTolerancePercent !== undefined ? patch.cableTolerancePercent : line.cableTolerancePercent,
+    configurationPayload: payload,
+  });
+  if (patch.drumSchedule) {
+    patch.drumSchedule = technicalScheduleAsSaved(scheduleWithLineTolerance(patch.drumSchedule as unknown as Record<string, unknown>, tolerance)) as UpdateInquiryLineInput['drumSchedule'];
+  }
   if (patch.requestedLengthMeters !== undefined && !(Number(patch.requestedLengthMeters) > 0)) {
     throw new QuotationFlowError('The required length must be more than zero.', 'VALIDATION_FAILED');
   }
   if (Object.keys(patch).length > 0) await updateInquiryLine(line.inquiryId, lineId, patch, actor);
   const data: Prisma.CommercialInquiryLineUpdateInput = {};
   if (description2 !== undefined) data.description2 = description2;
+  // A new tolerance is every saved drum's tolerance too, so the drums under the cable and the container
+  // study read the same + / − the line shows. The drums themselves (codes, counts, lengths) stay.
+  if (toleranceChanged && patch.drumSchedule === undefined && line.drumSchedule && typeof line.drumSchedule === 'object') {
+    const saved = line.drumSchedule as Record<string, unknown>;
+    const next = scheduleWithLineTolerance(saved, tolerance);
+    if (next !== saved) data.drumSchedule = next as Prisma.InputJsonValue;
+  }
   // Saving drums must not quietly turn the required length into the cut total: the engineer sees the
   // difference (over or under) instead. The required length is the one given, else the one before.
   if (patch.drumSchedule !== undefined) {
@@ -394,7 +433,9 @@ export async function updateTechnicalOfficeLine(inquiryId: string, lineId: strin
   if (patch.requestedLengthMeters !== undefined) changes.push(`required length ${fmtMetres(Number(patch.requestedLengthMeters))}`);
   if (patch.drumSchedule !== undefined) changes.push(`drums: ${scheduleWords(patch.drumSchedule)}`);
   if (description2 !== undefined) changes.push('Description 2');
-  if (patch.cableTolerancePercent !== undefined && patch.drumSchedule === undefined) changes.push(`tolerance ${patch.cableTolerancePercent ?? 0} %`);
+  if (toleranceChanged && patch.drumSchedule === undefined) {
+    changes.push(tolerance.plusPercent === tolerance.minusPercent ? `tolerance ±${tolerance.plusPercent} %` : `tolerance +${tolerance.plusPercent} % / −${tolerance.minusPercent} %`);
+  }
   if (changes.length) {
     await recordTechnicalActivity(line.inquiryId, actor, patch.drumSchedule !== undefined ? 'DRUMS_SAVED' : 'LINE_CHANGED', `Line ${line.lineNumber}: ${changes.join(', ')}.`);
   }
@@ -495,6 +536,38 @@ export async function deleteTechnicalOfficeLine(inquiryId: string, lineId: strin
   return getTechnicalOfficeQuotation(line.inquiryId, actor);
 }
 
+/**
+ * Reorder the cables of this version (no new version). The line number is the cable's position, the
+ * same way Sales and Eland reorder lines, so the grid, Costing and the PDF all read one order. Drums,
+ * files, tolerance and notes are kept by line id and move with their cable.
+ */
+export async function reorderTechnicalOfficeLines(inquiryId: string, body: Record<string, unknown>, actor: RequestActor) {
+  requireEngineer(actor);
+  const prisma = prismaOrThrow();
+  const inquiry = await loadWritableInquiry(inquiryId, actor);
+  const ids = Array.isArray(body.lineIds) ? body.lineIds.map((v) => String(v)) : null;
+  if (!ids || ids.length === 0) throw new QuotationFlowError('Send every cable line in its new order.', 'VALIDATION_FAILED');
+  const before = await prisma.commercialInquiryLine.findMany({
+    where: { inquiryId: inquiry.id },
+    orderBy: { lineNumber: 'asc' },
+    select: { id: true, lineNumber: true },
+  });
+  const sameSet = before.length === ids.length && new Set(ids).size === ids.length && before.every((l) => ids.includes(l.id));
+  if (!sameSet) throw new QuotationFlowError('The list changed since you opened it. Reload and move the cable again.', 'INVALID_STATE');
+  const moves = ids
+    .map((id, index) => ({ from: before.find((l) => l.id === id)!.lineNumber, to: index + 1 }))
+    .filter((m) => m.from !== m.to);
+  if (moves.length === 0) return getTechnicalOfficeQuotation(inquiry.id, actor);
+  await reorderInquiryLines(inquiry.id, ids, actor);
+  await recordTechnicalActivity(
+    inquiry.id,
+    actor,
+    'LINES_REORDERED',
+    `Cables reordered: ${moves.map((m) => `line ${m.from} → line ${m.to}`).join(', ')}.`
+  );
+  return getTechnicalOfficeQuotation(inquiry.id, actor);
+}
+
 /** Recalculate: works out the drums for the line only when the engineer asks (never on open). */
 export async function recalculateTechnicalOfficeLine(inquiryId: string, lineId: string, body: Record<string, unknown>, actor: RequestActor) {
   requireEngineer(actor);
@@ -514,27 +587,48 @@ export interface DrumSuggestion {
   warnings: string[];
 }
 
+type DrumLine = {
+  id: string;
+  materialNumber: string | null;
+  cableDescription?: string | null;
+  drumSchedule: unknown;
+  cableTolerancePercent: unknown;
+  configurationPayload?: unknown;
+};
+
+/**
+ * Diameter and weight the drum engine may use for a line: the Cable Master's, else the diameter and weight
+ * the line itself carries (a custom cable). An estimate from the description is not enough to save drums.
+ */
+async function knownLineEngineering(line: DrumLine): Promise<{ diameterMm: number; weightKgPerKm: number } | null> {
+  const cable = line.materialNumber
+    ? await prismaOrThrow().cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: { diameter: true, weight: true } })
+    : null;
+  const engineering = technicalLineEngineering({
+    masterDiameterMm: cable?.diameter,
+    masterWeightKgPerKm: cable?.weight,
+    configurationPayload: line.configurationPayload,
+    description: line.cableDescription ?? null,
+  });
+  return engineeringIsKnown(engineering) ? { diameterMm: engineering.diameterMm, weightKgPerKm: engineering.weightKgPerKm } : null;
+}
+
+const NO_ENGINEERING_MESSAGE = 'This cable has no diameter or weight (Cable Master or the line), so drums cannot be proposed.';
+
 /** The drums the optimizer proposes for one cable and length. Reads only; nothing is saved. */
-async function proposeDrums(
-  line: { id: string; materialNumber: string | null; drumSchedule: unknown; cableTolerancePercent: unknown },
-  totalLengthInput: unknown,
-  toleranceInput: unknown
-): Promise<DrumSuggestion> {
+async function proposeDrums(line: DrumLine, totalLengthInput: unknown, toleranceInput: unknown): Promise<DrumSuggestion> {
   const totalLengthM = parseAutoOptimizeTotalLength(totalLengthInput);
   if (totalLengthM == null) throw new QuotationFlowError('Enter a required length above zero first.', 'VALIDATION_FAILED');
-  if (!line.materialNumber) throw new QuotationFlowError('This cable is not in the Cable Master, so its drums are set by hand.', 'VALIDATION_FAILED');
-  const cable = await prismaOrThrow().cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: { diameter: true, weight: true } });
-  const diameter = Number(cable?.diameter);
-  const weight = Number(cable?.weight);
-  if (!(diameter > 0) || !(weight > 0)) {
-    throw new QuotationFlowError('This cable has no diameter or weight in the Cable Master, so drums cannot be proposed.', 'VALIDATION_FAILED');
-  }
+  const engineering = await knownLineEngineering(line);
+  if (!engineering) throw new QuotationFlowError(NO_ENGINEERING_MESSAGE, 'VALIDATION_FAILED');
   const { cableTolerancePercent, built } = buildAutoDrumProposal({
     drums: await listDrums(),
-    diameterMm: diameter,
-    weightKgKm: weight,
+    diameterMm: engineering.diameterMm,
+    weightKgKm: engineering.weightKgPerKm,
     totalLengthM,
-    toleranceOverride: toleranceInput,
+    // The line's tolerance is the tolerance of its drums (1 % when nobody set it); a value typed for this
+    // call still wins.
+    toleranceOverride: toleranceInput ?? effectiveLineTolerance(line).plusPercent,
     storedTolerancePercent: parseInquiryDrumSchedule(line.drumSchedule)?.cableTolerancePercent,
     lineTolerancePercent: line.cableTolerancePercent,
   });
@@ -577,7 +671,16 @@ export async function recalculateTechnicalOfficeQuotation(inquiryId: string, act
   const lines = await prismaOrThrow().commercialInquiryLine.findMany({
     where: { inquiryId: inquiry.id },
     orderBy: { lineNumber: 'asc' },
-    select: { id: true, lineNumber: true, materialNumber: true, requestedLengthMeters: true, drumSchedule: true, cableTolerancePercent: true },
+    select: {
+      id: true,
+      lineNumber: true,
+      materialNumber: true,
+      cableDescription: true,
+      requestedLengthMeters: true,
+      drumSchedule: true,
+      cableTolerancePercent: true,
+      configurationPayload: true,
+    },
   });
   const results: RecalculateLineResult[] = [];
   for (const line of lines) {
@@ -587,23 +690,27 @@ export async function recalculateTechnicalOfficeQuotation(inquiryId: string, act
       results.push({ ...base, status: 'KEPT', message: 'Drums set by hand were kept.' });
       continue;
     }
-    if (!line.materialNumber) {
-      results.push({ ...base, status: 'SKIPPED', message: 'Not in the Cable Master: set the drums by hand.' });
+    const length = num(line.requestedLengthMeters);
+    if (!line.materialNumber && !(await knownLineEngineering(line))) {
+      results.push({ ...base, status: 'SKIPPED', message: 'Not in the Cable Master and no diameter or weight on the line: set the drums by hand.' });
       continue;
     }
-    const length = num(line.requestedLengthMeters);
     if (!length || length <= 0) {
       results.push({ ...base, status: 'SKIPPED', message: 'No required length.' });
       continue;
     }
     try {
-      const done = await autoOptimizeInquiryLineDrumSchedule(
-        inquiry.id,
-        line.id,
-        { totalLengthM: length, ...(schedule ? { cableTolerancePercent: schedule.cableTolerancePercent } : {}) },
-        actor
-      );
-      results.push({ ...base, status: 'UPDATED', message: done.summary?.expression ?? 'Drums updated.' });
+      // The line's tolerance (1 % when nobody set it) is the tolerance of its drums.
+      const cableTolerancePercent = effectiveLineTolerance(line).plusPercent;
+      if (line.materialNumber) {
+        const done = await autoOptimizeInquiryLineDrumSchedule(inquiry.id, line.id, { totalLengthM: length, cableTolerancePercent }, actor);
+        results.push({ ...base, status: 'UPDATED', message: done.summary?.expression ?? 'Drums updated.' });
+      } else {
+        // A custom cable: the same engine with the diameter and weight the line carries.
+        const proposal = await proposeDrums(line, length, cableTolerancePercent);
+        await confirmInquiryDrumSchedule(inquiry.id, line.id, { rows: proposal.rows, cableTolerancePercent, planSource: 'AUTO' }, actor);
+        results.push({ ...base, status: 'UPDATED', message: proposal.summary.expression });
+      }
     } catch (e) {
       results.push({ ...base, status: 'FAILED', message: e instanceof Error ? e.message : 'The drums could not be worked out.' });
     }
@@ -687,7 +794,7 @@ export async function searchTechnicalCables(search: unknown, actor: RequestActor
  * Stamps the container study after the engineer calculated it, with what the drums looked like then.
  * When a cable, its length or its drums change, the technical view reports the result as out of date.
  */
-export async function stampTechnicalContainerStudy(inquiryId: string, actor: RequestActor) {
+export async function stampTechnicalContainerStudy(inquiryId: string, actor: RequestActor, body: Record<string, unknown> = {}) {
   requireEngineer(actor);
   const prisma = prismaOrThrow();
   const inquiry = await loadWritableInquiry(inquiryId, actor);
@@ -700,13 +807,15 @@ export async function stampTechnicalContainerStudy(inquiryId: string, actor: Req
     fingerprint: technicalDrumFingerprint(lines),
     calculatedAt: new Date().toISOString(),
     calculatedBy: actor.name || actor.email || null,
+    plan: parseContainerStudyPlan(body.plan),
   };
   // One key only, written in place, so a flow action saving the lock at the same moment is not lost.
   await prisma.$executeRaw`
     UPDATE "CommercialInquiry"
     SET "commercialMetadata" = jsonb_set(COALESCE("commercialMetadata", '{}'::jsonb), ${[CONTAINER_STUDY_STAMP_KEY]}::text[], ${JSON.stringify(stamp)}::jsonb, true)
     WHERE id = ${inquiry.id}`;
-  await recordTechnicalActivity(inquiry.id, actor, 'CONTAINERS_CALCULATED', 'Containers calculated.');
+  const planWords = stamp.plan ? `: ${stamp.plan.containers} × ${stamp.plan.containerTypeCode}${stamp.plan.selected ? ' (chosen)' : ''}` : '';
+  await recordTechnicalActivity(inquiry.id, actor, 'CONTAINERS_CALCULATED', `Containers calculated${planWords}.`);
   return getTechnicalOfficeQuotation(inquiry.id, actor);
 }
 

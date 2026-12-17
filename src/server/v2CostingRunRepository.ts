@@ -85,6 +85,8 @@ export async function previewV2CostingRun(
         blockingReasons: result.blockingReasons,
         errorCode: result.errorCode,
         drumPlanId: handoff.drumPlanId,
+        // The line number is a position that a reorder can change; the line id is not.
+        inquiryLineId: line.id,
       },
       message: `V2 costing preview blocked for ${inquiry.inquiryNumber} line ${line.lineNumber}`,
     });
@@ -155,6 +157,7 @@ export async function calculateV2CostingRun(
       newValue: {
         blockingReasons: result.blockingReasons,
         errorCode: result.errorCode,
+        inquiryLineId: line.id,
       },
       message: `V2 costing calculate blocked (gates) for ${inquiry.inquiryNumber} line ${line.lineNumber}`,
     });

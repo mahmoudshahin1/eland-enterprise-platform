@@ -276,6 +276,16 @@ export interface TechnicalLine {
   technicalOffer: TechnicalOfferFile | null;
   /** The design file kept on a custom cable. */
   designFile?: TechnicalOfferFile | null;
+  /** The − side of the line tolerance; null when only the + side (or nothing) is set. */
+  cableToleranceNegativePercent?: number | null;
+  /** Diameter and weight for drums and containers: Cable Master, the line itself, or an estimate. */
+  engineering?: TechnicalLineEngineering;
+}
+
+export interface TechnicalLineEngineering {
+  diameterMm: number | null;
+  weightKgPerKm: number | null;
+  source: 'CABLE_MASTER' | 'LINE' | 'ESTIMATE' | null;
 }
 
 /** Drum type and empty weight from the Drum Master, by drum code (never the drum's price). */
@@ -292,6 +302,15 @@ export interface TechnicalContainerStudyStamp {
   calculatedBy: string | null;
   /** True when a cable, its length or its drums changed after the containers were calculated. */
   stale: boolean;
+  /** The container type and count the engineer saw (no freight or prices). */
+  plan?: TechnicalContainerPlan | null;
+}
+
+export interface TechnicalContainerPlan {
+  containerTypeCode: string;
+  containers: number;
+  /** True when the engineer picked the type; false when it is the study's best type. */
+  selected: boolean;
 }
 
 export interface TechnicalQuotation {
@@ -300,9 +319,12 @@ export interface TechnicalQuotation {
   versionNo: number;
   isCurrent: boolean;
   customerName: string | null;
+  contactPerson?: string | null;
   projectName: string | null;
   customerReference: string | null;
   requestedDeliveryDate: string | null;
+  /** Sales' notes for the team, written when the quotation was made. */
+  salesNotes?: string | null;
   marketRegion: MarketRegion | null;
   priority: QuotationPriority;
   canEdit: boolean;
@@ -543,8 +565,20 @@ export const quotationFlowApi = {
   technical: (token: string, inquiryId: string) => httpClient.get<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical`, { token }),
   addLine: (token: string, inquiryId: string, input: { materialNumber: string; requestedLengthMeters?: number }) =>
     httpClient.post<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical/lines`, input, { token }),
-  updateLine: (token: string, inquiryId: string, lineId: string, patch: Partial<Pick<TechnicalLine, 'description2' | 'requestedLengthMeters' | 'requestedQuantity' | 'cuttingLengthMeters' | 'drumType' | 'cableTolerancePercent' | 'drumSchedule' | 'notes'>>) =>
-    httpClient.patch<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}`, patch, { token }),
+  updateLine: (
+    token: string,
+    inquiryId: string,
+    lineId: string,
+    patch: Partial<
+      Pick<
+        TechnicalLine,
+        'description2' | 'requestedLengthMeters' | 'requestedQuantity' | 'cuttingLengthMeters' | 'drumType' | 'cableTolerancePercent' | 'cableToleranceNegativePercent' | 'drumSchedule' | 'notes'
+      >
+    >
+  ) => httpClient.patch<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}`, patch, { token }),
+  /** Every cable line of the version, in the new order (no new version). */
+  reorderLines: (token: string, inquiryId: string, lineIds: string[]) =>
+    httpClient.post<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical/lines/reorder`, { lineIds }, { token }),
   deleteLine: (token: string, inquiryId: string, lineId: string) =>
     httpClient.del<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}`, { token }),
   recalculateLine: (token: string, inquiryId: string, lineId: string, input: { totalLengthM?: number; cableTolerancePercent?: number } = {}) =>
@@ -575,8 +609,8 @@ export const quotationFlowApi = {
     httpClient.post<DrumSuggestion>(`${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/suggest`, input, { token }),
   recalculateQuotation: (token: string, inquiryId: string) =>
     httpClient.post<{ results: RecalculateLineResult[]; technical: TechnicalQuotation }>(`${BASE}/quotations/${id(inquiryId)}/technical/recalculate`, {}, { token }),
-  stampContainerStudy: (token: string, inquiryId: string) =>
-    httpClient.post<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical/container-study/calculated`, {}, { token }),
+  stampContainerStudy: (token: string, inquiryId: string, plan?: TechnicalContainerPlan | null) =>
+    httpClient.post<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical/container-study/calculated`, plan ? { plan } : {}, { token }),
   activity: (token: string, inquiryId: string) =>
     httpClient.get<{ items: TechnicalActivityItem[] }>(`${BASE}/quotations/${id(inquiryId)}/technical/activity`, { token }).then((r) => r.items),
   chat: (token: string, inquiryId: string) => httpClient.get<QuotationChat>(`${BASE}/quotations/${id(inquiryId)}/chat`, { token }),
