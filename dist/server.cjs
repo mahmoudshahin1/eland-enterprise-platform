@@ -9751,6 +9751,7 @@ __export(rbac_exports, {
   assertCanViewCustomerFinancialOffer: () => assertCanViewCustomerFinancialOffer,
   assertCanViewCustomerFulfillment: () => assertCanViewCustomerFulfillment,
   assertCanViewCustomerQuotation: () => assertCanViewCustomerQuotation,
+  assertCanViewFinanceData: () => assertCanViewFinanceData,
   assertCanViewFinancialOfferSnapshot: () => assertCanViewFinancialOfferSnapshot,
   assertCanViewMasterDataCatalog: () => assertCanViewMasterDataCatalog,
   assertCanViewPlatformDashboard: () => assertCanViewPlatformDashboard,
@@ -9765,6 +9766,7 @@ __export(rbac_exports, {
   assertCanWriteCommercialRecords: () => assertCanWriteCommercialRecords,
   assertNotTechnicalOfficeEngineer: () => assertNotTechnicalOfficeEngineer,
   assertRoleWorksInTab: () => assertRoleWorksInTab,
+  canEnterFinanceData: () => canEnterFinanceData,
   canSearchCableMaster: () => canSearchCableMaster,
   canWriteCommercialRecords: () => canWriteCommercialRecords
 });
@@ -10773,6 +10775,17 @@ function assertCanViewCustomerContainerStudy(actor) {
   ])) {
     throw issue("UNAUTHORIZED", "Your role is not authorized to view customer shipment status.");
   }
+}
+function canEnterFinanceData(actor) {
+  return actor.userType !== "customer" && hasPermission(actor, "FINANCE", "COLLECTION", "VIEW");
+}
+function assertCanViewFinanceData(actor) {
+  if (!actor.id && !actor.email && !actor.name) {
+    throw issue("UNAUTHORIZED", "Sign in is required to view finance data.");
+  }
+  if (actor.userType === "customer") throw issue("UNAUTHORIZED", "Finance data is for internal users.");
+  if (canEnterFinanceData(actor)) return;
+  assertCanManageInquiry(actor);
 }
 function assertCanEnterFinanceData(actor) {
   if (!actor.id && !actor.email && !actor.name) {
@@ -12198,7 +12211,23 @@ function currentDepartmentCounter(input) {
   }
   return { department, workingDays: Math.round(ms2 / DAY_MS2 * 100) / 100 };
 }
-function whereNowLabel(state, holderName) {
+function commercialWhereNowLabel(inquiryStatus) {
+  switch (inquiryStatus) {
+    case "QUOTED":
+      return "Offer issued \xB7 waiting for the customer";
+    case "CLOSED":
+      return "Closed";
+    case "CANCELLED":
+      return "Cancelled";
+    default:
+      return null;
+  }
+}
+function whereNowLabel(state, holderName, inquiryStatus) {
+  if (state.stage === "SALES") {
+    const commercial = commercialWhereNowLabel(inquiryStatus);
+    if (commercial) return commercial;
+  }
   if (state.stage === "TECHNICAL_OFFICE") {
     if (state.toStatus === "IN_BOX") return "Technical Office box";
     if (state.toStatus === "ON_HOLD") return holderName ? `On hold with ${holderName}` : "On hold at the Technical Office";
@@ -17372,6 +17401,9 @@ var init_notificationTargets = __esm({
       COSTING_TO_SALES: "sales",
       VIP_AUTO_COSTED_TO_SALES: "sales",
       SALES_ASSIGNED: "sales",
+      // Change owner on a Sales quotation: the new owner, and the earlier one.
+      SALES_OWNER_ASSIGNED: "sales",
+      SALES_OWNER_REMOVED: "sales",
       SALES_RELEASED: "sales",
       SALES_WON: "sales",
       SALES_LOST: "sales",
@@ -38268,6 +38300,7 @@ __export(quotationFlowService_exports, {
   resetTechnicalOfficeDashboardCache: () => resetTechnicalOfficeDashboardCache,
   roundCounters: () => roundCounters,
   runQuotationFlowAction: () => runQuotationFlowAction,
+  salesListOwnerRef: () => salesListOwnerRef,
   salesListWhere: () => salesListWhere,
   salesOwnerChangeRefusal: () => salesOwnerChangeRefusal,
   salesOwnerWhere: () => salesOwnerWhere,
@@ -38804,7 +38837,7 @@ async function getQuotationFlow(inquiryId, actor) {
     stageLabel: STAGE_LABEL[state.stage],
     toStatus: state.toStatus,
     toStatusLabel: TO_STATUS_LABEL[state.toStatus],
-    whereNow: whereNowLabel(state, state.holderUserId ? names.get(state.holderUserId) : null),
+    whereNow: whereNowLabel(state, state.holderUserId ? names.get(state.holderUserId) : null, version.status),
     holderUserId: state.holderUserId,
     holderName: state.holderUserId ? names.get(state.holderUserId) ?? null : null,
     salesUserName: version.quotationFlow?.salesUserId ? names.get(version.quotationFlow.salesUserId) ?? null : null,
@@ -38944,7 +38977,7 @@ async function decorateRows(rows, roles) {
       stageLabel: STAGE_LABEL[state.stage],
       toStatus: state.toStatus,
       toStatusLabel: TO_STATUS_LABEL[state.toStatus],
-      whereNow: whereNowLabel(state, holderName),
+      whereNow: whereNowLabel(state, holderName, r.inquiry.status),
       holderUserId: r.holderUserId,
       holderName,
       engineerName: holderName ?? (state.toStatus === "IN_BOX" || state.toStatus === "NOT_SENT" ? null : lastHolderName),
@@ -39201,7 +39234,8 @@ function salesListRow(r) {
       customerReference: r.customerReference,
       marketRegion: r.marketRegion,
       priority: r.priority,
-      createdAt: r.createdAt
+      createdAt: r.createdAt,
+      status: r.status
     }
   };
 }
@@ -39274,6 +39308,13 @@ function salesListWhere(filter, owner) {
   if (sentFrom) and.push({ quotationFlow: { is: { sentToTechnicalOfficeAt: { gte: sentFrom } } } });
   return { AND: and };
 }
+function salesListOwnerRef(r) {
+  const changed = readSalesOwnerChange(r.commercialMetadata)?.userId;
+  if (changed) return { userId: changed, name: null };
+  if (r.quotationFlow) return { userId: r.quotationFlow.salesUserId, name: null };
+  if (r.salesAssigneeUserId) return { userId: r.salesAssigneeUserId, name: null };
+  return { userId: null, name: r.createdBy?.trim() || null };
+}
 async function listSalesQuotationFlows(filter, actor) {
   const who = requireActor(actor);
   if (!who.roles.sales) throw new QuotationFlowError("Only Sales sees this list.", "FORBIDDEN");
@@ -39285,13 +39326,18 @@ async function listSalesQuotationFlows(filter, actor) {
     prisma5.commercialInquiry.findMany({ where, orderBy: [{ updatedAt: "desc" }, { id: "asc" }], skip, take, select: SALES_LIST_SELECT })
   ]);
   const rows = inquiries.map(salesListRow);
-  const decorated = await decorateRows(rows, who.roles);
-  const extras = await salesRowExtras(rows);
+  const owners = inquiries.map(salesListOwnerRef);
+  const [decorated, extras, ownerNames] = await Promise.all([decorateRows(rows, who.roles), salesRowExtras(rows), userNames(owners.map((o) => o.userId))]);
   return {
     page,
     pageSize,
     total,
-    rows: decorated.map((r, i) => ({ ...r, ...extras[i] }))
+    rows: decorated.map((r, i) => ({
+      ...r,
+      ...extras[i],
+      /** The quotation's current Sales owner, for the Owner column. */
+      salesOwnerName: (owners[i].userId ? ownerNames.get(owners[i].userId) : owners[i].name) ?? null
+    }))
   };
 }
 async function salesRowExtras(rows) {
@@ -39318,6 +39364,7 @@ async function salesRowExtras(rows) {
         versionNo: true,
         isCurrent: true,
         createdAt: true,
+        status: true,
         quotationFlow: { select: { stage: true, toStatus: true, holderUserId: true, lastAction: true } }
       }
     }),
@@ -39354,7 +39401,7 @@ async function salesRowExtras(rows) {
           createdAt: v.createdAt,
           stage: state.stage,
           toStatus: state.toStatus,
-          whereNow: replaced ? "Replaced by a newer version" : !v.quotationFlow && !v.isCurrent ? "Not sent" : whereNowLabel(state, v.quotationFlow?.holderUserId ? holderNames.get(v.quotationFlow.holderUserId) : null)
+          whereNow: replaced ? "Replaced by a newer version" : !v.quotationFlow && !v.isCurrent ? "Not sent" : whereNowLabel(state, v.quotationFlow?.holderUserId ? holderNames.get(v.quotationFlow.holderUserId) : null, v.status)
         };
       })
     };
@@ -39778,7 +39825,8 @@ var init_quotationFlowService = __esm({
           customerReference: true,
           marketRegion: true,
           priority: true,
-          createdAt: true
+          createdAt: true,
+          status: true
         }
       }
     };
@@ -39818,6 +39866,9 @@ var init_quotationFlowService = __esm({
       marketRegion: true,
       priority: true,
       createdAt: true,
+      status: true,
+      salesAssigneeUserId: true,
+      createdBy: true,
       quotationFlow: { select: LIST_SELECT }
     };
     OPEN_TO_STATUSES = ["IN_BOX", "IN_PROGRESS", "ON_HOLD"];
@@ -65000,6 +65051,33 @@ var CABLE_PARAM_FIELDS = [
   { key: "outerDiameterMm", label: "Diameter", kind: "number", weight: 1, unit: "mm" },
   { key: "approxWeightKgKm", label: "Weight", kind: "number", weight: 1, unit: "kg/km" }
 ];
+var VOLT_RATINGS = /* @__PURE__ */ new Set(["300/300", "300/500", "450/750", "600/1000", "1800/3000", "3600/6000"]);
+var PAIR = String.raw`(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)`;
+function kvFigure(n2) {
+  return String(Number(n2.toFixed(4)));
+}
+function kvFromVolts(uo, u) {
+  const a = Number(uo.replace(",", "."));
+  const b = Number(u.replace(",", "."));
+  if (!(a > 0 && b >= a)) return void 0;
+  return `${kvFigure(a / 1e3)}/${kvFigure(b / 1e3)}`;
+}
+function cableVoltageKv(raw) {
+  const text13 = String(raw ?? "");
+  if (!text13.trim()) return void 0;
+  const kvPair = text13.match(new RegExp(`${PAIR}\\s*(?:\\(\\s*\\d+(?:[.,]\\d+)?\\s*\\)\\s*)?k\\s*v`, "i"));
+  if (kvPair) return normaliseVoltage(kvPair[0]);
+  const voltPair = text13.match(new RegExp(`${PAIR}\\s*v\\b`, "i"));
+  if (voltPair) return kvFromVolts(voltPair[1], voltPair[2]);
+  for (const m2 of text13.matchAll(new RegExp(`(?<![\\dx\xD7.,/])${PAIR}(?![\\d.,/])`, "gi"))) {
+    if (VOLT_RATINGS.has(`${Number(m2[1])}/${Number(m2[2])}`)) return kvFromVolts(m2[1], m2[2]);
+  }
+  return normaliseVoltage(text13);
+}
+function cableVoltageLabel(raw) {
+  const kv = cableVoltageKv(raw);
+  return kv ? `${kv} kV` : String(raw ?? "").trim();
+}
 var CORE_PARAM_KEYS = ["conductor", "cores", "sizeMm2", "voltage"];
 function num10(text13) {
   const t = String(text13).trim();
@@ -65032,6 +65110,8 @@ function readCableParameters(text13) {
   const parsed = parseCableRequest(text13);
   const figures = readCableFigures(text13);
   const out = { ...parsed };
+  const voltage = cableVoltageKv(text13);
+  if (voltage) out.voltage = voltage;
   if (figures.outerDiameterMm) out.outerDiameterMm = figures.outerDiameterMm;
   if (figures.approxWeightKgKm) out.approxWeightKgKm = figures.approxWeightKgKm;
   return out;
@@ -65114,7 +65194,7 @@ function applyCableField(params, field2, rawValue) {
       return Boolean(v);
     }
     case "voltage": {
-      const v = normaliseVoltage(/k\s*v|\/|v\b/i.test(value) ? value : `${value} kV`);
+      const v = cableVoltageKv(/k\s*v|\/|v\b/i.test(value) ? value : `${value} kV`);
       if (v) params.voltage = v;
       return Boolean(v);
     }
@@ -65140,7 +65220,7 @@ function applyCableField(params, field2, rawValue) {
 }
 function describeCableParams(p) {
   const layers = [p.conductor === "CU" ? "Cu" : p.conductor === "AL" ? "Al" : null, p.insulation, p.screen, p.armour && p.armour !== "NONE" ? p.armour : null, p.sheath].filter(Boolean).join(" / ");
-  const voltage = p.voltage ? `${p.voltage} kV` : "";
+  const voltage = p.voltage ? cableVoltageLabel(p.voltage) : "";
   const csa = p.cores && p.sizeMm2 ? `${p.cores}x${p.sizeMm2}${p.screenMm2 ? `/${p.screenMm2}` : ""} mm2` : "";
   return [layers, voltage, csa, p.standard].filter(Boolean).join(" ").trim();
 }
@@ -65156,7 +65236,9 @@ function cleanCableParams(input) {
       if (n2 !== void 0) out[f.key] = n2;
     } else {
       const text13 = String(v).trim().slice(0, 60);
-      if (text13) out[f.key] = f.key === "conductor" ? text13.toUpperCase() : text13;
+      if (!text13) continue;
+      if (f.key === "voltage") out[f.key] = cableVoltageKv(text13) ?? text13;
+      else out[f.key] = f.key === "conductor" ? text13.toUpperCase() : text13;
     }
   }
   return out;
@@ -65244,7 +65326,7 @@ function technicalLineSpecView(materialNumber, configurationPayload, master) {
   if (spec.params.colour) view.colorCoding = spec.params.colour;
   if (materialNumber) return view;
   const p = spec.params;
-  if (p.voltage) view.voltage = p.voltage;
+  if (p.voltage) view.voltage = cableVoltageLabel(p.voltage);
   if (p.conductor) view.conductorMaterial = p.conductor === "CU" ? "Cu" : p.conductor === "AL" ? "Al" : p.conductor;
   if (p.sizeMm2) view.size = `${p.sizeMm2}${p.screenMm2 ? `/${p.screenMm2}` : ""}`;
   if (p.cores) view.cores = String(p.cores);
@@ -66338,6 +66420,7 @@ async function getTechnicalOfficeAssignSummary(actor) {
       name: e.name,
       teamName: e.teamName,
       marketRegion: e.marketRegion,
+      isManager: e.isManager,
       open: e.open + (vipOf.get(e.userId) ?? 0),
       late: e.late
     }))
@@ -67122,10 +67205,38 @@ async function returnUpstream(args) {
 
 // src/server/quotationSalesOwnerService.ts
 init_serverAudit();
+init_userNotificationService();
+init_notificationTargets();
+function planSalesOwnerChangeNotices(input) {
+  const link = notificationPaths.salesQuotation(input.inquiryId);
+  const customer = input.customerName ? ` for ${input.customerName}` : "";
+  const out = [];
+  if (input.newOwnerUserId !== input.actorUserId) {
+    out.push({
+      userAccountId: input.newOwnerUserId,
+      title: `${input.label} is now yours`,
+      message: `${input.actorName} made you the Sales owner of ${input.label}${customer}.`,
+      eventCode: "SALES_OWNER_ASSIGNED",
+      link
+    });
+  }
+  const previous = input.previousOwnerUserId;
+  if (previous && previous !== input.newOwnerUserId && previous !== input.actorUserId) {
+    out.push({
+      userAccountId: previous,
+      title: `${input.label} has a new Sales owner`,
+      message: `${input.actorName} made ${input.newOwnerName} the Sales owner of ${input.label}. It left your list.`,
+      eventCode: "SALES_OWNER_REMOVED",
+      link
+    });
+  }
+  return out;
+}
 var FAMILY_SELECT = {
   id: true,
   inquiryNumber: true,
   inquiryGroupKey: true,
+  customerName: true,
   customerId: true,
   versionNo: true,
   isCurrent: true,
@@ -67180,7 +67291,9 @@ async function changeQuotationSalesOwner(inquiryId, input, actor) {
       data: {
         commercialMetadata: { ...metaOf3(current.commercialMetadata), [SALES_OWNER_CHANGE_KEY]: { ...change } },
         salesAssigneeUserId: userId,
-        salesAssignedAt: now
+        salesAssignedAt: now,
+        // The register's "Quotation Owner" column reads this display name.
+        quotationOwner: target.name
       }
     });
     await syncFamilyFlowSalesUser(tx, family.map((row2) => row2.id), userId);
@@ -67197,6 +67310,21 @@ async function changeQuotationSalesOwner(inquiryId, input, actor) {
       newValue: { ownerUserId: userId, ownerName: target.name },
       message: `Sales owner of ${changed.current.inquiryNumber} changed to ${target.name}`
     });
+    const notices = planSalesOwnerChangeNotices({
+      inquiryId: changed.current.id,
+      label: `${changed.current.inquiryNumber} V${changed.current.versionNo}`,
+      customerName: changed.current.customerName,
+      actorUserId: actorId5,
+      actorName: actor.name || actor.email || "A Sales manager",
+      newOwnerUserId: userId,
+      newOwnerName: target.name,
+      previousOwnerUserId: changed.before.primaryOwnerUserId
+    });
+    for (const n2 of notices) {
+      await createUserNotification({ ...n2, entityType: "CommercialInquiry", entityId: changed.current.id }).catch(
+        (err) => console.warn("[sales-owner] notification failed (change kept)", err)
+      );
+    }
   }
   return getQuotationFlow(changed.current.id, actor);
 }
@@ -67343,7 +67471,7 @@ function formatParamValue(key2, value) {
   const field2 = CABLE_PARAM_FIELDS.find((f) => f.key === key2);
   if (key2 === "conductor") return value === "CU" ? "Copper" : value === "AL" ? "Aluminium" : String(value);
   if (key2 === "armour" && value === "NONE") return "Unarmoured";
-  if (key2 === "voltage") return `${value} kV`;
+  if (key2 === "voltage") return cableVoltageLabel(value);
   return field2?.unit ? `${value} ${field2.unit}` : String(value);
 }
 function sameValue2(key2, a, b) {
@@ -67351,6 +67479,10 @@ function sameValue2(key2, a, b) {
     const tol = NUMERIC_TOLERANCE[key2];
     if (tol) return Math.abs(a - b) <= Math.max(a, b) * tol;
     return Math.abs(a - b) < 1e-6;
+  }
+  if (key2 === "voltage") {
+    const kv = (v) => cableVoltageKv(v) ?? String(v).replace(/\s+/g, "").toUpperCase().replace(/K?V$/, "");
+    return kv(a) === kv(b);
   }
   const norm5 = (v) => String(v).replace(/\s+/g, "").toUpperCase().replace(/KV$/, "");
   return norm5(a) === norm5(b);
@@ -68301,7 +68433,7 @@ init_customCableBom();
 var CONDUCTOR_NAME = { CU: "Copper", AL: "Aluminium" };
 function attributesFromCableParams(p) {
   const out = {};
-  if (p.voltage) out.voltage = `${p.voltage} kV`;
+  if (p.voltage) out.voltage = cableVoltageLabel(p.voltage);
   if (p.standard) out.standard = p.standard;
   if (p.cores) out.cores = String(p.cores);
   if (p.conductor) out.conductor = CONDUCTOR_NAME[p.conductor] ?? p.conductor;
@@ -89918,23 +90050,34 @@ async function getOrCreateSupportChatSession(actor, channelRaw) {
     }
     return projectSession(filterSessionForActor(existing, actor));
   }
-  const created = await prisma5.supportChatSession.create({
-    data: {
-      customerId,
-      channel,
-      engineerStatus: "AVAILABLE",
-      createdBy: actorLabel16(actor),
-      messages: channel === "AI_ASSISTANT" ? {
-        create: {
-          role: "ASSISTANT",
-          visibility: "CUSTOMER",
-          body: supportChatGreeting(actorFirstName(actor.name)),
-          createdByName: "Energya Assistant"
-        }
-      } : void 0
-    },
-    include: sessionInclude
-  });
+  let created;
+  try {
+    created = await prisma5.supportChatSession.create({
+      data: {
+        customerId,
+        channel,
+        engineerStatus: "AVAILABLE",
+        createdBy: actorLabel16(actor),
+        messages: channel === "AI_ASSISTANT" ? {
+          create: {
+            role: "ASSISTANT",
+            visibility: "CUSTOMER",
+            body: supportChatGreeting(actorFirstName(actor.name)),
+            createdByName: "Energya Assistant"
+          }
+        } : void 0
+      },
+      include: sessionInclude
+    });
+  } catch (err) {
+    if (err?.code !== "P2002") throw err;
+    const raced = await prisma5.supportChatSession.findUnique({
+      where: { customerId_channel: { customerId, channel } },
+      include: sessionInclude
+    });
+    if (!raced) throw err;
+    created = raced;
+  }
   return projectSession(filterSessionForActor(created, actor));
 }
 async function postSupportChatMessage(actor, input) {
@@ -90120,6 +90263,10 @@ function sendDomainError6(res, err) {
   }
   return false;
 }
+function sendChatFailure(res, err) {
+  console.error("Support chat request failed", err);
+  res.status(500).json({ error: "Something went wrong in the support chat. Please try again." });
+}
 customerServiceRouter.get("/categories", async (req, res) => {
   const actor = await requireServiceAuth(req, res, "view");
   if (!actor) return;
@@ -90203,7 +90350,7 @@ customerServiceRouter.get("/chat", async (req, res) => {
     res.json({ session });
   } catch (err) {
     if (sendDomainError6(res, err)) return;
-    res.status(500).json({ error: err.message });
+    sendChatFailure(res, err);
   }
 });
 customerServiceRouter.post("/chat/messages", async (req, res) => {
@@ -90214,7 +90361,7 @@ customerServiceRouter.post("/chat/messages", async (req, res) => {
     res.status(201).json({ session });
   } catch (err) {
     if (sendDomainError6(res, err)) return;
-    res.status(500).json({ error: err.message });
+    sendChatFailure(res, err);
   }
 });
 customerServiceRouter.post("/chat/request-engineer", async (req, res) => {
@@ -90225,7 +90372,7 @@ customerServiceRouter.post("/chat/request-engineer", async (req, res) => {
     res.status(201).json({ session });
   } catch (err) {
     if (sendDomainError6(res, err)) return;
-    res.status(500).json({ error: err.message });
+    sendChatFailure(res, err);
   }
 });
 customerServiceRouter.get("/cases/summary", async (req, res) => {
@@ -93452,11 +93599,25 @@ function requirePrisma74() {
   if (!prisma5) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
   return prisma5;
 }
-async function requireInternal2(req) {
+async function requireSignedInInternal(req) {
   const actor = await resolveRequestActor(req.headers.authorization);
   if (!actor.id && !actor.email && !actor.name) throw issue("UNAUTHORIZED", "Sign in is required.");
   if (actor.userType === "customer") throw issue("UNAUTHORIZED", "The CRM is for internal users.");
+  return actor;
+}
+async function requireInternal2(req) {
+  const actor = await requireSignedInInternal(req);
   assertCanManageInquiry(actor);
+  return actor;
+}
+async function requireFinanceReader(req) {
+  const actor = await requireSignedInInternal(req);
+  assertCanViewFinanceData(actor);
+  return actor;
+}
+async function requireFinanceWriter(req) {
+  const actor = await requireSignedInInternal(req);
+  assertCanEnterFinanceData(actor);
   return actor;
 }
 function send3(res, err) {
@@ -94165,7 +94326,7 @@ function financeView(s2) {
 }
 crmModuleRouter.get("/finance", async (req, res) => {
   try {
-    await requireInternal2(req);
+    await requireFinanceReader(req);
     const prisma5 = requirePrisma74();
     const q = qs(req.query.q);
     const customers = await prisma5.customer.findMany({
@@ -94184,7 +94345,7 @@ crmModuleRouter.get("/finance", async (req, res) => {
 });
 crmModuleRouter.get("/finance/:customerId", async (req, res) => {
   try {
-    await requireInternal2(req);
+    await requireFinanceReader(req);
     const prisma5 = requirePrisma74();
     const rows = await prisma5.customerFinanceSnapshot.findMany({ where: { customerId: req.params.customerId }, orderBy: [{ asOfDate: "desc" }, { createdAt: "desc" }], take: 50 });
     res.json({ history: rows.map(financeView) });
@@ -94232,8 +94393,7 @@ async function saveFinanceRows(prisma5, actor, inputs, source, dryRun) {
 }
 crmModuleRouter.post("/finance", async (req, res) => {
   try {
-    const actor = await requireInternal2(req);
-    assertCanEnterFinanceData(actor);
+    const actor = await requireFinanceWriter(req);
     const prisma5 = requirePrisma74();
     const out = await saveFinanceRows(prisma5, actor, [req.body || {}], "MANUAL", false);
     if (!out.saved) return res.status(400).json({ error: out.results[0]?.errors.join(" ") || "Not saved.", code: "VALIDATION_FAILED", ...out });
@@ -94244,8 +94404,7 @@ crmModuleRouter.post("/finance", async (req, res) => {
 });
 crmModuleRouter.post("/finance/import", async (req, res) => {
   try {
-    const actor = await requireInternal2(req);
-    assertCanEnterFinanceData(actor);
+    const actor = await requireFinanceWriter(req);
     const prisma5 = requirePrisma74();
     const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
     if (!rows.length) throw issue("VALIDATION_FAILED", "The file has no data rows.");

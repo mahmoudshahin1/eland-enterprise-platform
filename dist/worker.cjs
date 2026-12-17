@@ -7490,6 +7490,9 @@ var NOTIFICATION_EVENT_DEPARTMENT = {
   COSTING_TO_SALES: "sales",
   VIP_AUTO_COSTED_TO_SALES: "sales",
   SALES_ASSIGNED: "sales",
+  // Change owner on a Sales quotation: the new owner, and the earlier one.
+  SALES_OWNER_ASSIGNED: "sales",
+  SALES_OWNER_REMOVED: "sales",
   SALES_RELEASED: "sales",
   SALES_WON: "sales",
   SALES_LOST: "sales",
