@@ -9,6 +9,8 @@ import { changeQuotationSalesOwner } from './quotationSalesOwnerService';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
 import { getSalesDashboard } from './salesDashboardService';
 import { assignIfUnassigned } from './salesWorkbenchRepository';
+import { lockSalesOwnerFamily, syncFamilyFlowSalesUser } from './quotationSalesOwnerRepository';
+import { CONCURRENT_CHANGE_MESSAGE, flowErrorStatus } from './quotationFlowRoutes';
 import { SALES_OWNER_CHANGE_KEY, readSalesOwnerChange } from '../domain/quotationSalesOwner';
 import type { RequestActor } from './auth';
 
@@ -200,6 +202,69 @@ describe('Change owner: the new owner gets the list, the counts and the notifica
     assert.equal(saved.salesAssigneeUserId, last.userId);
     const audits = await getPrisma()!.auditEvent.count({ where: { action: 'SALES_OWNER_CHANGED', entityId: row.inquiryNumber } });
     assert.equal(audits, 2);
+  });
+
+  it('an engineer\'s Take and a manager\'s Change owner at the same moment wait for each other instead of deadlocking (fx4 #1)', async () => {
+    const prisma = getPrisma()!;
+    const row = await quotation(people.repA);
+    await send(row.id, people.repA);
+    // Change owner's locks, step by step: it holds the quotation family, then writes the path row, while the Take runs.
+    let taken: Promise<unknown> | null = null;
+    await prisma.$transaction(
+      async (tx) => {
+        await lockSalesOwnerFamily(tx, row.id);
+        taken = runQuotationFlowAction(row.id, { action: 'take' }, people.eng);
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        await syncFamilyFlowSalesUser(tx, [row.id], people.repB.id);
+      },
+      { timeout: 15_000 }
+    );
+    const after = (await taken!) as { stage: string };
+    assert.equal(after.stage, 'TECHNICAL_OFFICE');
+    const flowRow = await prisma.quotationFlow.findUniqueOrThrow({ where: { inquiryId: row.id } });
+    assert.equal(flowRow.holderUserId, people.eng.id, 'the Take went through after Change owner finished');
+    assert.equal(flowRow.salesUserId, people.repB.id, 'and kept the new owner on the path row');
+  });
+
+  it('Take and Change owner raced several times: neither fails (fx4 #1)', async () => {
+    for (let round = 0; round < 6; round += 1) {
+      const row = await quotation(people.repA);
+      await send(row.id, people.repA);
+      await Promise.all([
+        runQuotationFlowAction(row.id, { action: 'take' }, people.eng),
+        changeQuotationSalesOwner(row.id, { userId: people.repB.id }, people.manager),
+      ]);
+      const flowRow = await getPrisma()!.quotationFlow.findUniqueOrThrow({ where: { inquiryId: row.id } });
+      assert.equal(flowRow.holderUserId, people.eng.id);
+      assert.equal(flowRow.salesUserId, people.repB.id);
+    }
+  });
+
+  it('a step Postgres stops as a deadlock answers 409 with a plain message, not a 500 (fx4 #1)', async () => {
+    const prisma = getPrisma()!;
+    const row = await quotation(people.repA);
+    await send(row.id, people.repA);
+    const flow = await prisma.quotationFlow.findUniqueOrThrow({ where: { inquiryId: row.id } });
+    // The old lock order of a flow step (path row, then quotation row) against a real Change owner: Postgres stops one.
+    const errors: unknown[] = [];
+    let change: Promise<unknown> | null = null;
+    await prisma
+      .$transaction(
+        async (tx) => {
+          await tx.quotationFlow.updateMany({ where: { id: flow.id }, data: { lastComment: 'x' } });
+          change = changeQuotationSalesOwner(row.id, { userId: people.repB.id }, people.manager).catch((e) => errors.push(e));
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${row.id} FOR UPDATE`;
+        },
+        { timeout: 15_000 }
+      )
+      .catch((e) => errors.push(e));
+    await change;
+    assert.equal(errors.length, 1, 'Postgres stopped one of the two');
+    const mapped = flowErrorStatus(errors[0]);
+    assert.deepEqual(mapped, { status: 409, body: { error: CONCURRENT_CHANGE_MESSAGE, code: 'CONFLICT' } });
+    assert.equal(CONCURRENT_CHANGE_MESSAGE, 'Someone else changed this quotation at the same moment. Try again.');
+    assert.deepEqual(flowErrorStatus({ code: 'P2034', message: 'Transaction failed due to a write conflict or a deadlock' })?.status, 409);
   });
 
   it('copying an older version keeps the newest Change owner, made on a later version (fx3 #1, case A)', async () => {

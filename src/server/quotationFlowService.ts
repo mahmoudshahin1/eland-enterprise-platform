@@ -442,6 +442,9 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
   const sentOnce = action === 'send_to_technical_office' || (version.quotationFlow?.sentToTechnicalOfficeAt ?? null) !== null;
 
   await prisma.$transaction(async (tx) => {
+    // Lock the quotation's row first, as Change owner and a Sales assignment do (they lock the inquiry family
+    // before the path rows): taking the rows in the same order makes a concurrent step wait instead of deadlock.
+    await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${version.id} FOR UPDATE`;
     let flowId = version.quotationFlow?.id;
     if (!flowId) {
       // Two first steps at the same moment (a double click on Send): the second one finds the row
@@ -512,9 +515,8 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
         answer,
       },
     });
-    // Change only the lock key, on the metadata as it is now (read under a row lock), so nothing
+    // Change only the lock key, on the metadata as it is now (read under the row lock taken above), so nothing
     // another screen saved since this step started is lost.
-    await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${version.id} FOR UPDATE`;
     const fresh = await tx.commercialInquiry.findUnique({ where: { id: version.id }, select: { commercialMetadata: true } });
     const metadata = metadataRecord(fresh?.commercialMetadata);
     metadata[FLOW_LOCK_META_KEY] = lockMetaFor(version.id, next, sentOnce);

@@ -63,7 +63,22 @@ const STATUS: Record<string, number> = {
   DB_UNAVAILABLE: 503,
 };
 
+export const CONCURRENT_CHANGE_MESSAGE = 'Someone else changed this quotation at the same moment. Try again.';
+
+/**
+ * Postgres gave up on one of two steps that met on the same rows (a deadlock, 40P01, or a serialization
+ * failure, 40001). Prisma reports it as P2034, or as P2010 with the Postgres code for a raw query.
+ */
+export function isConcurrentChangeAbort(err: unknown): boolean {
+  const e = err as { code?: unknown; meta?: { code?: unknown }; message?: unknown } | null;
+  if (!e || typeof e !== 'object') return false;
+  if (e.code === 'P2034' || e.code === '40P01' || e.code === '40001') return true;
+  if (e.meta && (e.meta.code === '40P01' || e.meta.code === '40001')) return true;
+  return typeof e.message === 'string' && /\b40P01\b|deadlock detected/i.test(e.message);
+}
+
 export function flowErrorStatus(err: unknown): { status: number; body: Record<string, unknown> } | null {
+  if (isConcurrentChangeAbort(err)) return { status: 409, body: { error: CONCURRENT_CHANGE_MESSAGE, code: 'CONFLICT' } };
   if (err instanceof QuotationFlowError) {
     return { status: STATUS[err.code] ?? 400, body: { error: err.message, code: err.code, ...(err.details ? { details: err.details } : {}) } };
   }
