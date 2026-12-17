@@ -39,6 +39,10 @@ import {
   updateTechnicalOfficeLine,
   uploadTechnicalOffer,
 } from './quotationFlowTechnicalRepository';
+import { getTechnicalOfficeAssignSummary, listTechnicalOfficeAssignQueue } from './technicalOfficeAssignService';
+import { getTechnicalOfficeFollowUp } from './technicalOfficeFollowUpService';
+import { getTechnicalOfficeManagerInsights } from './technicalOfficeInsightsService';
+import { getSalesDashboard } from './salesDashboardService';
 
 export const quotationFlowRouter = Router();
 
@@ -111,6 +115,11 @@ quotationFlowRouter.get('/technical-office/quotations', route((req, actor) => li
 quotationFlowRouter.get('/technical-office/filter-options', route((_req, actor) => listTechnicalOfficeFilterOptions(actor)));
 quotationFlowRouter.get('/technical-office/dashboard', route((_req, actor) => getTechnicalOfficeEngineerDashboard(actor)));
 quotationFlowRouter.get('/technical-office/manager-dashboard', route((_req, actor) => getTechnicalOfficeManagerDashboard(actor)));
+quotationFlowRouter.get('/technical-office/manager-insights', route((_req, actor) => getTechnicalOfficeManagerInsights(actor)));
+quotationFlowRouter.get('/technical-office/assign', route((req, actor) => listTechnicalOfficeAssignQueue(req.query, actor)));
+quotationFlowRouter.get('/technical-office/assign/summary', route((_req, actor) => getTechnicalOfficeAssignSummary(actor)));
+quotationFlowRouter.get('/technical-office/follow-up', route((req, actor) => getTechnicalOfficeFollowUp({ scope: req.query.scope, id: req.query.id }, actor)));
+quotationFlowRouter.get('/sales/dashboard', route((_req, actor) => getSalesDashboard(actor)));
 quotationFlowRouter.get('/sales/quotations', route((req, actor) => listSalesQuotationFlows(req.query, actor)));
 quotationFlowRouter.get('/departments/:department/quotations', route((req, actor) => listDepartmentQuotations(req.params.department, req.query, actor)));
 

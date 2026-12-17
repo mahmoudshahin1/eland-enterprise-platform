@@ -7,6 +7,7 @@
  */
 
 import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
+import { cairoWeekStartYmd } from '../domain/technicalOfficeMetrics';
 import { Prisma, type QuotationMarketRegion, type QuotationPriority } from '@prisma/client';
 import { getPrisma } from './db';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
@@ -58,7 +59,7 @@ function prismaOrThrow() {
   return prisma;
 }
 
-function requireActor(actor: RequestActor): { id: string; roles: FlowActorRoles; name: string } {
+export function requireActor(actor: RequestActor): { id: string; roles: FlowActorRoles; name: string } {
   if (!actor.id) throw new QuotationFlowError('Sign in is required.', 'UNAUTHORIZED');
   if (actor.userType === 'customer') throw new QuotationFlowError('Customers cannot use the Technical Office path.', 'FORBIDDEN');
   return { id: actor.id, roles: flowActorRoles(actor), name: actor.name || actor.email || actor.username || 'Someone' };
@@ -101,12 +102,12 @@ function metadataRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? { ...(value as Record<string, unknown>) } : {};
 }
 
-function cairoStartOfToday(now = new Date()): Date {
+export function cairoStartOfToday(now = new Date()): Date {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
   return cairoDayStart(today) ?? new Date(`${today}T00:00:00+02:00`);
 }
 
-async function userNames(ids: Array<string | null | undefined>): Promise<Map<string, string>> {
+export async function userNames(ids: Array<string | null | undefined>): Promise<Map<string, string>> {
   const prisma = prismaOrThrow();
   const unique = [...new Set(ids.filter((v): v is string => Boolean(v)))];
   if (unique.length === 0) return new Map();
@@ -115,6 +116,7 @@ async function userNames(ids: Array<string | null | undefined>): Promise<Map<str
 }
 
 const ENGINEER_ROLES = TECHNICAL_OFFICE_ROLES;
+const SALES_ROLES = ['SALES_REPRESENTATIVE', 'SALES_MANAGER'] as const;
 
 async function isActiveTechnicalOfficeUser(userId: string): Promise<boolean> {
   const prisma = prismaOrThrow();
@@ -709,7 +711,7 @@ type ListRow = Prisma.QuotationFlowGetPayload<{ select: typeof LIST_SELECT }>;
  * `_count: { lines, attachments }`) joins a count of every line and file in the database, which
  * grows with the whole history; this reads just the page's rows through the inquiryId indexes.
  */
-async function inquiryCounts(inquiryIds: string[]) {
+export async function inquiryCounts(inquiryIds: string[]) {
   const prisma = prismaOrThrow();
   const ids = [...new Set(inquiryIds)];
   if (ids.length === 0) return { lines: new Map<string, number>(), attachments: new Map<string, number>() };
@@ -780,6 +782,7 @@ async function decorateRows(rows: ListRow[], roles: FlowActorRoles) {
       holderName,
       engineerName: holderName ?? (state.toStatus === 'IN_BOX' || state.toStatus === 'NOT_SENT' ? null : lastHolderName),
       trxDate: r.inquiry.createdAt,
+      sentToTechnicalOfficeAt: r.sentToTechnicalOfficeAt,
       attachmentCount: counts.attachments.get(r.inquiryId) ?? 0,
       salesUserName: r.salesUserId ? names.get(r.salesUserId) ?? null : null,
       stageEnteredAt: r.stageEnteredAt,
@@ -814,18 +817,20 @@ function searchFilter(value: unknown): Prisma.QuotationFlowWhereInput | undefine
 
 /** Urgent first, then the oldest arrival. Done in the database so paging stays right. */
 /** Current versions that are still alive: a cancelled or closed inquiry leaves every box. */
-const LIVE_INQUIRY = { isCurrent: true, status: { notIn: ['CANCELLED', 'CLOSED'] } } satisfies Prisma.CommercialInquiryWhereInput;
+export const LIVE_INQUIRY = { isCurrent: true, status: { notIn: ['CANCELLED', 'CLOSED'] } } satisfies Prisma.CommercialInquiryWhereInput;
 
 const BOX_ORDER: Prisma.QuotationFlowOrderByWithRelationInput[] = [{ inquiry: { priority: 'desc' } }, { stageEnteredAt: 'asc' }];
 
-const OPEN_STAGES: FlowStage[] = ['TECHNICAL_OFFICE', 'PROCUREMENT'];
+export const OPEN_STAGES: FlowStage[] = ['TECHNICAL_OFFICE', 'PROCUREMENT'];
 const FINISHED_STATUSES: FlowToStatus[] = ['RELEASED', 'RETURNED_TO_SALES', 'REJECTED'];
 const TO_LIST_STATUSES: FlowToStatus[] = ['IN_BOX', 'IN_PROGRESS', 'ON_HOLD', 'AT_PROCUREMENT', 'RETURNED_TO_SALES', 'RELEASED', 'REJECTED'];
 const DONE_ORDER: Prisma.QuotationFlowOrderByWithRelationInput[] = [{ lastActionAt: 'desc' }, { id: 'asc' }];
 
 const ROUND_DAY_MS = 24 * 60 * 60 * 1000;
 /** A round can be late only once this much clock time has passed since it started (working time is never more). */
-const LATE_MIN_WALL_MS = TECHNICAL_OFFICE_DUE_WORKING_DAYS * ROUND_DAY_MS;
+export const LATE_MIN_WALL_MS = TECHNICAL_OFFICE_DUE_WORKING_DAYS * ROUND_DAY_MS;
+/** A round can be within a working day of the limit only once this much clock time has passed. */
+const NEAR_MIN_WALL_MS = (TECHNICAL_OFFICE_DUE_WORKING_DAYS - 1) * ROUND_DAY_MS;
 /** The send event and sentToTechnicalOfficeAt are written in one transaction; this covers any clock gap. */
 const ROUND_EVENT_SLACK_MS = 60 * 60 * 1000;
 /** Most candidates the "late only" filter checks one by one (see listTechnicalOfficeQuotations). */
@@ -885,7 +890,7 @@ interface RoundRef {
   sentToTechnicalOfficeAt: Date | null;
 }
 
-const ROUND_REF_SELECT = { id: true, inquiryId: true, inquiryGroupKey: true, sentToTechnicalOfficeAt: true } satisfies Prisma.QuotationFlowSelect;
+export const ROUND_REF_SELECT = { id: true, inquiryId: true, inquiryGroupKey: true, sentToTechnicalOfficeAt: true } satisfies Prisma.QuotationFlowSelect;
 
 export interface RoundCounter {
   days: number;
@@ -898,7 +903,7 @@ export interface RoundCounter {
  * The Technical Office counter of the current round only, from that round's events (no names, no
  * versions, no older rounds). Much lighter than decorateRows when only the counter is needed.
  */
-async function roundCounters(rows: RoundRef[], now = new Date()): Promise<Map<string, RoundCounter>> {
+export async function roundCounters(rows: RoundRef[], now = new Date()): Promise<Map<string, RoundCounter>> {
   const prisma = prismaOrThrow();
   const out = new Map<string, RoundCounter>();
   const sent = rows.filter((r) => r.sentToTechnicalOfficeAt);
@@ -972,8 +977,17 @@ function technicalOfficeScope(scope: string, who: { id: string; roles: FlowActor
 export async function listTechnicalOfficeQuotations(filter: FlowListFilter, actor: RequestActor) {
   const who = requireActor(actor);
   if (!who.roles.technicalOffice) throw new QuotationFlowError('Only the Technical Office sees this box.', 'FORBIDDEN');
-  const prisma = prismaOrThrow();
   const { page, pageSize, skip, take } = pageArgs(filter);
+  const result = await technicalOfficeListWindow(filter, who, skip, take);
+  return { page, pageSize, ...result };
+}
+
+/**
+ * The rows of one window (skip, take) of a Technical Office list, decorated. The Assign screen reads
+ * the first skip + take rows of this list to merge them with the VIP requests in one order.
+ */
+export async function technicalOfficeListWindow(filter: FlowListFilter, who: { id: string; roles: FlowActorRoles }, skip: number, take: number) {
+  const prisma = prismaOrThrow();
   const scopeName = typeof filter.scope === 'string' ? filter.scope : 'all';
   const now = new Date();
   const since = cairoStartOfToday(now);
@@ -1018,7 +1032,7 @@ export async function listTechnicalOfficeQuotations(filter: FlowListFilter, acto
       prisma.quotationFlow.count({ where: finalWhere }),
       prisma.quotationFlow.findMany({ where: finalWhere, orderBy: scope.order, skip, take, select: LIST_SELECT }),
     ]);
-    return { page, pageSize, total, rows: await decorateRows(rows, who.roles) };
+    return { total, rows: await decorateRows(rows, who.roles) };
   }
 
   const candidates = await prisma.quotationFlow.findMany({
@@ -1039,7 +1053,7 @@ export async function listTechnicalOfficeQuotations(filter: FlowListFilter, acto
   const rows = pageIds.length ? await prisma.quotationFlow.findMany({ where: { id: { in: pageIds } }, select: LIST_SELECT }) : [];
   const order = new Map(pageIds.map((id, i) => [id, i]));
   rows.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
-  return { page, pageSize, total: lateIds.length, rows: await decorateRows(rows, who.roles), ...(lateScanLimited ? { lateScanLimited: true } : {}) };
+  return { total: lateIds.length, rows: await decorateRows(rows, who.roles), ...(lateScanLimited ? { lateScanLimited: true } : {}) };
 }
 
 /** People to pick from in the box filters: the Sales agents with quotations on the path, and the engineers. */
@@ -1047,11 +1061,17 @@ export async function listTechnicalOfficeFilterOptions(actor: RequestActor) {
   const who = requireActor(actor);
   if (!who.roles.technicalOffice) throw new QuotationFlowError('Only the Technical Office sees this box.', 'FORBIDDEN');
   const prisma = prismaOrThrow();
-  const [salesGroups, engineers] = await Promise.all([
+  // Every active Sales user, so the list is full before anyone sent a quotation, plus anyone else who
+  // sent one (a manager or an admin who has since changed role keeps their old quotations findable).
+  const [salesUsers, salesGroups, engineers] = await Promise.all([
+    prisma.userAccount.findMany({
+      where: { isActive: true, roles: { some: { role: { code: { in: [...SALES_ROLES] } } } } },
+      select: { id: true },
+    }),
     prisma.quotationFlow.groupBy({ by: ['salesUserId'], where: { salesUserId: { not: null }, sentToTechnicalOfficeAt: { not: null } } }),
     listTechnicalOfficeEngineers(actor),
   ]);
-  const names = await userNames(salesGroups.map((g) => g.salesUserId));
+  const names = await userNames([...salesUsers.map((u) => u.id), ...salesGroups.map((g) => g.salesUserId)]);
   const salesAgents = [...names.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
   return { salesAgents, engineers: engineers.map((e) => ({ id: e.id, name: e.name, marketRegion: e.marketRegion, teamName: e.teamName })) };
 }
@@ -1063,7 +1083,7 @@ export async function listTechnicalOfficeFilterOptions(actor: RequestActor) {
  * are created by the customer, never get a path row, and so are not listed. Cancelled or closed
  * quotations that never went on the path are left out.
  */
-const SALES_NEVER_SENT: Prisma.CommercialInquiryWhereInput = {
+export const SALES_NEVER_SENT: Prisma.CommercialInquiryWhereInput = {
   quotationFlow: { is: null },
   status: { notIn: ['CANCELLED', 'CLOSED'] },
   OR: [
@@ -1123,6 +1143,20 @@ function salesListRow(r: SalesInquiryRow): ListRow {
   };
 }
 
+/** A Sales user's own quotations: on the path, the one who sent it; before that, the one who created it or is assigned to it. */
+export function salesOwnerWhere(actor: RequestActor, userId: string): Prisma.CommercialInquiryWhereInput {
+  const creatorNames = [actor.name, actor.email].filter((v): v is string => Boolean(v));
+  return {
+    OR: [
+      { quotationFlow: { is: { salesUserId: userId } } },
+      {
+        quotationFlow: { is: null },
+        OR: [{ salesAssigneeUserId: userId }, ...(creatorNames.length ? [{ createdBy: { in: creatorNames } }] : [])],
+      },
+    ],
+  };
+}
+
 /** Sales: every quotation (current version), sent or not, with where it is now, the counters and its versions. */
 export async function listSalesQuotationFlows(filter: FlowListFilter, actor: RequestActor) {
   const who = requireActor(actor);
@@ -1130,19 +1164,7 @@ export async function listSalesQuotationFlows(filter: FlowListFilter, actor: Req
   const prisma = prismaOrThrow();
   const { page, pageSize, skip, take } = pageArgs(filter);
   const and: Prisma.CommercialInquiryWhereInput[] = [{ isCurrent: true }, { OR: [{ quotationFlow: { isNot: null } }, SALES_NEVER_SENT] }];
-  if (filter.scope === 'mine') {
-    // On the path Sales is the one who sent it; before that, the one who created it or is assigned to it.
-    const creatorNames = [actor.name, actor.email].filter((v): v is string => Boolean(v));
-    and.push({
-      OR: [
-        { quotationFlow: { is: { salesUserId: who.id } } },
-        {
-          quotationFlow: { is: null },
-          OR: [{ salesAssigneeUserId: who.id }, ...(creatorNames.length ? [{ createdBy: { in: creatorNames } }] : [])],
-        },
-      ],
-    });
-  }
+  if (filter.scope === 'mine') and.push(salesOwnerWhere(actor, who.id));
   if (typeof filter.status === 'string' && filter.status) {
     if (filter.status === 'SALES') and.push({ OR: [{ quotationFlow: { is: null } }, { quotationFlow: { is: { stage: 'SALES' } } }] });
     else if (['TECHNICAL_OFFICE', 'PROCUREMENT', 'COSTING', 'COSTING_QUESTION', 'CLOSED'].includes(filter.status)) {
@@ -1284,7 +1306,7 @@ export async function listDepartmentQuotations(department: unknown, filter: Flow
 // Dashboards
 
 const OPEN_TO_STATUSES: FlowToStatus[] = ['IN_BOX', 'IN_PROGRESS', 'ON_HOLD'];
-const FINISH_ACTIONS = ['release', 'return_to_sales', 'reject'];
+export const FINISH_ACTIONS = ['release', 'return_to_sales', 'reject'];
 
 async function regionOfInquiries(ids: string[]) {
   const prisma = prismaOrThrow();
@@ -1297,7 +1319,7 @@ async function regionOfInquiries(ids: string[]) {
  * Open quotations that may be late: those held by someone (any age, the manager also needs their age)
  * and, of the rest, only rounds that started at least 3 days ago. Returns the round counter for each.
  */
-async function openRoundCounters(now: Date, extra: Prisma.QuotationFlowWhereInput = {}) {
+export async function openRoundCounters(now: Date, extra: Prisma.QuotationFlowWhereInput = {}) {
   const prisma = prismaOrThrow();
   const rows = await prisma.quotationFlow.findMany({
     where: { AND: [{ inquiry: LIVE_INQUIRY, stage: { in: OPEN_STAGES } }, { sentToTechnicalOfficeAt: { lte: new Date(now.getTime() - LATE_MIN_WALL_MS) } }, extra] },
@@ -1321,7 +1343,8 @@ export async function getTechnicalOfficeEngineerDashboard(actor: RequestActor) {
   const now = new Date();
   const since = cairoStartOfToday(now);
   const live = { inquiry: LIVE_INQUIRY };
-  const [open, mine, urgentInBox, myDoneToday, late] = await Promise.all([
+  const weekStart = cairoDayStart(cairoWeekStartYmd(now)) ?? since;
+  const [open, mine, urgentInBox, myDoneToday, late, myDoneWeek, myHeld, myVip] = await Promise.all([
     prisma.quotationFlow.groupBy({ by: ['stage', 'toStatus'], where: { ...live, stage: { in: OPEN_STAGES } }, _count: { _all: true } }),
     prisma.quotationFlow.groupBy({ by: ['stage', 'toStatus'], where: { ...live, holderUserId: who.id, stage: { in: OPEN_STAGES } }, _count: { _all: true } }),
     prisma.quotationFlow.count({ where: { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', inquiry: { ...LIVE_INQUIRY, priority: 'URGENT' } } }),
@@ -1332,8 +1355,27 @@ export async function getTechnicalOfficeEngineerDashboard(actor: RequestActor) {
       select: { action: true },
     }),
     openRoundCounters(now),
+    prisma.quotationFlowEvent.findMany({
+      where: { actorUserId: who.id, createdAt: { gte: weekStart }, action: { in: FINISH_ACTIONS } },
+      distinct: ['inquiryId', 'action'],
+      select: { action: true },
+    }),
+    prisma.quotationFlow.findMany({
+      where: { ...live, holderUserId: who.id, stage: { in: OPEN_STAGES } },
+      select: { ...ROUND_REF_SELECT, toStatus: true, inquiry: { select: { inquiryNumber: true, commercialMetadata: true } } },
+    }),
+    prisma.technicalOfficeRequest.count({
+      where: { assignedToUserId: who.id, cancelledAt: null, customCableState: { in: ['SUBMITTED_TO_TO', 'TO_IN_REVIEW', 'CABLE_CREATED', 'RETURNED_TO_TO'] } },
+    }),
   ]);
   const done = (a: string) => myDoneToday.filter((e) => e.action === a).length;
+  // Item 17: my own rounds' counters, for "close to the limit" and my oldest quotation.
+  const myCounters = await roundCounters(myHeld, now);
+  const myNear = myHeld.filter((r) => {
+    const c = myCounters.get(r.id);
+    return c && !c.late && r.toStatus !== 'ON_HOLD' && c.days >= TECHNICAL_OFFICE_DUE_WORKING_DAYS - 1;
+  }).length;
+  const oldestHeld = [...myHeld].sort((a, b) => (myCounters.get(b.id)?.days ?? 0) - (myCounters.get(a.id)?.days ?? 0))[0];
   const lateRows = late.rows.filter((r) => late.counters.get(r.id)?.late);
   const mineInProgress = countBy(mine, (g) => g.stage === 'TECHNICAL_OFFICE' && g.toStatus === 'IN_PROGRESS');
   const mineOnHold = countBy(mine, (g) => g.stage === 'TECHNICAL_OFFICE' && g.toStatus === 'ON_HOLD');
@@ -1353,6 +1395,15 @@ export async function getTechnicalOfficeEngineerDashboard(actor: RequestActor) {
     releasedToday: done('release'),
     returnedToday: done('return_to_sales'),
     rejectedToday: done('reject'),
+    /** Item 15: what I finished (submitted) today and this week (Sunday to now). */
+    doneToday: myDoneToday.length,
+    doneThisWeek: myDoneWeek.length,
+    mineNearLimit: myNear,
+    myOldest: oldestHeld
+      ? { inquiryId: oldestHeld.inquiryId, number: displayInquiryNumber(oldestHeld.inquiry), days: myCounters.get(oldestHeld.id)?.days ?? 0 }
+      : null,
+    /** VIP custom cable requests assigned to me and still with the office. */
+    myVipRequests: myVip,
   };
 }
 
@@ -1410,8 +1461,9 @@ async function buildManagerDashboard(actor: RequestActor) {
       select: { ...ROUND_REF_SELECT, holderUserId: true, stage: true, toStatus: true },
     }),
     prisma.quotationFlow.findMany({
-      where: { ...live, stage: { in: OPEN_STAGES }, holderUserId: null, sentToTechnicalOfficeAt: { lte: new Date(now.getTime() - LATE_MIN_WALL_MS) } },
-      select: ROUND_REF_SELECT,
+      // Rounds old enough to be near the limit or late (working time is never more than clock time).
+      where: { ...live, stage: { in: OPEN_STAGES }, holderUserId: null, sentToTechnicalOfficeAt: { lte: new Date(now.getTime() - NEAR_MIN_WALL_MS) } },
+      select: { ...ROUND_REF_SELECT, toStatus: true },
     }),
     listTechnicalOfficeEngineers(actor),
   ]);
@@ -1435,7 +1487,11 @@ async function buildManagerDashboard(actor: RequestActor) {
     seenToday.add(key);
     arrivals.set(`${e.inquiryId}:${e.createdAt.getTime()}`, { region: regions.get(e.inquiryId) ?? null, isUpdate });
   }
-  const receivedByRegion = { LOCAL: { new: 0, updates: 0 }, EXPORT_EUROPE: { new: 0, updates: 0 }, EXPORT_AFRICA: { new: 0, updates: 0 } } as Record<QuotationMarketRegion, { new: number; updates: number }>;
+  const receivedByRegion = {
+    LOCAL: { new: 0, updates: 0, done: 0 },
+    EXPORT_EUROPE: { new: 0, updates: 0, done: 0 },
+    EXPORT_AFRICA: { new: 0, updates: 0, done: 0 },
+  } as Record<QuotationMarketRegion, { new: number; updates: number; done: number }>;
   for (const a of arrivals.values()) {
     if (!a.region) continue;
     receivedByRegion[a.region][a.isUpdate ? 'updates' : 'new'] += 1;
@@ -1451,13 +1507,22 @@ async function buildManagerDashboard(actor: RequestActor) {
     lastFinishOf.set(e.inquiryId, Math.max(lastFinishOf.get(e.inquiryId) ?? 0, e.createdAt.getTime()));
   }
   let finishedOfReceivedToday = 0;
-  for (const key of arrivals.keys()) {
+  for (const [key, arrival] of arrivals) {
     const cut = key.lastIndexOf(':');
-    if ((lastFinishOf.get(key.slice(0, cut)) ?? 0) > Number(key.slice(cut + 1))) finishedOfReceivedToday += 1;
+    if ((lastFinishOf.get(key.slice(0, cut)) ?? 0) > Number(key.slice(cut + 1))) {
+      finishedOfReceivedToday += 1;
+      // Item 16: done and not done per region (not done = received today and still open).
+      if (arrival.region) receivedByRegion[arrival.region].done += 1;
+    }
   }
   const workedOnToday = new Set(todayEvents.filter((e) => e.action === 'take' || e.action === 'assign').map((e) => e.inquiryId)).size;
 
   const lateCount = [...held, ...oldUnheld].filter((r) => counters.get(r.id)?.late).length;
+  // Within one working day of the limit, still running (on hold does not count down).
+  const nearLimit = [...held, ...oldUnheld].filter((r) => {
+    const c = counters.get(r.id);
+    return c && !c.late && r.toStatus !== 'ON_HOLD' && c.days >= TECHNICAL_OFFICE_DUE_WORKING_DAYS - 1;
+  }).length;
   const status = {
     inBox: countBy(statusGroups, (g) => g.stage === 'TECHNICAL_OFFICE' && g.toStatus === 'IN_BOX'),
     inProgress: countBy(statusGroups, (g) => g.stage === 'TECHNICAL_OFFICE' && g.toStatus === 'IN_PROGRESS'),
@@ -1468,6 +1533,7 @@ async function buildManagerDashboard(actor: RequestActor) {
     rejectedToday: count('reject'),
     urgentOpen,
     late: lateCount,
+    nearLimit,
   };
   const openTotal = status.inBox + status.inProgress + status.onHold + status.atProcurement;
 

@@ -410,3 +410,5 @@ src/server/quotationFlowEland.db.test.ts
 src/server/quotationFlowVersions.db.test.ts
 src/components/quotation-flow/VersionViews.test.tsx
 src/components/customer/elandPathIsolation.test.tsx
+src/domain/technicalOfficeDashboards.test.ts
+src/server/technicalOfficeDashboards.db.test.ts
