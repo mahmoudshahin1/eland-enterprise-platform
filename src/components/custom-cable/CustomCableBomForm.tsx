@@ -89,7 +89,9 @@ export const CustomCableBomForm: React.FC<Props> = ({
   const [fileCables, setFileCables] = useState<CableWorkbookCable[]>([]);
   const [fileMessage, setFileMessage] = useState<string | null>(() =>
     !initialMaterialNumber && initialPrefill
-      ? `Pre-filled from matched cable ${initialPrefill.materialNumber} (${initialPrefill.bomLines.length} BOM item(s)). Confirm Item Code & dimensions before saving.`
+      ? initialPrefill.materialNumber
+        ? `Pre-filled from matched cable ${initialPrefill.materialNumber} (${initialPrefill.bomLines.length} BOM item(s)). Confirm Item Code & dimensions before saving.`
+        : `Pre-filled from the chosen values (${initialPrefill.bomLines.length} BOM item(s)). Give the cable its material number and confirm Item Code & dimensions before saving.`
       : null
   );
   const [warnings, setWarnings] = useState<string[]>([]);
