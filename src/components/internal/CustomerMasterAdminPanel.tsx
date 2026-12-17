@@ -395,7 +395,11 @@ export function CustomerMasterAdminPanel({
   const exportExcel = async () => {
     if (!jwtToken && !api) return;
     const token = jwtToken || '';
-    const result = await downloadMasterExcel('customers', token, { q, status: status === 'all' ? undefined : status });
+    const result = await downloadMasterExcel('customers', token, {
+      q,
+      status: status === 'all' ? undefined : status,
+      region: region === 'all' ? undefined : region,
+    });
     if (result.ok === false) report(result.error);
   };
 

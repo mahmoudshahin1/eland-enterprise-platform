@@ -438,6 +438,7 @@ src/components/dashboard/dashboards.dom.test.tsx
 src/app/navigationWiring.dom.test.tsx
 src/server/customerDefaultRegion.db.test.ts
 src/components/inquiry-quotation/new-quotation/newQuotation.test.tsx
+src/components/inquiry-quotation/new-quotation/customerPicker.dom.test.tsx
 src/domain/salesQuotationNumber.test.ts
 src/server/salesQuotationNumbering.db.test.ts
 src/components/inquiry-quotation/commercialListWording.test.ts

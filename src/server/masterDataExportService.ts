@@ -12,6 +12,7 @@ import {
   workbookToBuffer,
 } from './excelWorkbook';
 import { resolveCustomerCommercialProfile } from '../domain/customerMasterProfile';
+import { REGION_LABEL } from '../domain/quotationFlow';
 import { issue } from '../platform/errors/domainError';
 
 export type MasterExportEntity =
@@ -55,7 +56,7 @@ function filename(entity: string) {
 export async function exportMasterDataExcel(
   actor: RequestActor,
   entity: MasterExportEntity,
-  filter: { q?: string; status?: string; type?: string } = {}
+  filter: { q?: string; status?: string; type?: string; region?: string } = {}
 ): Promise<{ buffer: Buffer; filename: string; rowCounts: Record<string, number> }> {
   const prisma = requirePrisma();
   const wb = createWorkbook();
@@ -72,6 +73,7 @@ export async function exportMasterDataExcel(
       'Country',
       'Status',
       'Type',
+      'Default Region',
       'Classification',
       'Segment',
       'Currency',
@@ -106,6 +108,7 @@ export async function exportMasterDataExcel(
           row.countryCode,
           row.status,
           row.type,
+          row.defaultMarketRegion ? REGION_LABEL[row.defaultMarketRegion] : null,
           profile.classificationName,
           profile.segmentName,
           profile.currencyCode,

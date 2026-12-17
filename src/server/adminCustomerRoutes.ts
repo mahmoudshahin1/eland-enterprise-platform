@@ -61,7 +61,8 @@ adminCustomerRouter.get('/customers/export', async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q : undefined;
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
     const type = typeof req.query.type === 'string' ? req.query.type : undefined;
-    const exported = await exportMasterDataExcel(actor, 'customers', { q, status, type });
+    const region = typeof req.query.region === 'string' ? req.query.region : undefined;
+    const exported = await exportMasterDataExcel(actor, 'customers', { q, status, type, region });
     sendExcelResponse(res, exported.filename, exported.buffer);
   } catch (err) {
     sendErr(res, err);

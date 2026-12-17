@@ -15,6 +15,7 @@ import { hashPassword } from '../src/domain/passwordService';
 import { ensureIdentitySeed, INSECURE_DEFAULT_SEED_PASSWORDS } from '../src/server/identityService';
 import { seedGovernedElandCustomer } from '../src/server/customerMigration';
 import { ensureDefaultCustomerPortalPermissions } from '../src/server/customerPortalPermissions';
+import { seedRegionalTestCustomers } from '../src/server/regionalTestCustomers';
 
 dotenv.config();
 
@@ -84,6 +85,7 @@ async function main() {
   await ensureIdentitySeed();
   await seedGovernedElandCustomer();
   await ensureStandardCustomer();
+  await seedRegionalTestCustomers(prisma);
 
   const passwordHash = await hashPassword(password);
   const rows: string[] = [];

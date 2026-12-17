@@ -1,5 +1,5 @@
 import React from 'react';
-import { MARKET_REGIONS, type MarketRegion } from '../../../services/quotationFlowApiService';
+import { MARKET_REGIONS, REGION_LABEL, type MarketRegion } from '../../../services/quotationFlowApiService';
 import type { IntakeCustomerOption } from '../../../services/rfqIntakeApiService';
 import { CustomerPicker } from './CustomerPicker';
 import type { CustomerSearchState } from './useNewQuotation';
@@ -38,8 +38,12 @@ interface Props {
   onRetryCustomerSearch: () => void;
 }
 
-function regionHint(details: NewQuotationDetails): string {
+export function regionHint(details: NewQuotationDetails): string {
   if (details.region.source === 'customer') return "From the customer's default region. You can change it.";
+  const customerDefault = details.customer?.defaultMarketRegion;
+  if (details.region.source === 'sales' && customerDefault && details.region.region && details.region.region !== customerDefault) {
+    return `Chosen for this quotation. Customer default: ${REGION_LABEL[customerDefault]}.`;
+  }
   if (details.customer && !details.customer.defaultMarketRegion && !details.region.region) return 'This customer has no default region. Needed to send to the Technical Office.';
   return 'Needed to send to the Technical Office.';
 }
@@ -91,7 +95,7 @@ export const NewQuotationDetailsForm: React.FC<Props> = ({
           <input className="eq-input" {...text('contact')} />
         </FormField>
         <FormField label="Needed by" required warning={neededByWarning(details.neededBy)}>
-          <input type="date" className="eq-input" min={todayIso()} {...text('neededBy')} />
+          <input type="date" className="eq-input" min={todayIso()} aria-required {...text('neededBy')} />
         </FormField>
         <FormField label="Region" hint={regionHint(details)}>
           <select
