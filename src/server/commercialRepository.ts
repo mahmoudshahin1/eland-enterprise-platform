@@ -2332,7 +2332,7 @@ export async function createQuotationFromInquiry(
   // A Sales quotation's offer number is held while its free version is read and taken, so two offers made
   // at once never pick the same (number, version) and fail on the unique key.
   const quotation =
-    (input.quotationNumber || !isSalesQuotationRecord(inquiry.commercialMetadata)
+    (!isSalesQuotationRecord(inquiry.commercialMetadata)
       ? null
       : await prisma.$transaction(async (tx) => {
           const salesOffer = await salesQuotationOfferIdentity(tx, inquiry, { lockIn: tx });
@@ -2341,10 +2341,13 @@ export async function createQuotationFromInquiry(
           // was held finds the first one's offer here and is refused, not made a second current offer.
           const offerNow = await tx.commercialQuotation.findFirst({
             where: { inquiryId: inquiry.id, isCurrent: true, status: { not: 'SUPERSEDED' } },
-            select: { id: true },
+            select: { quotationNumber: true, versionNo: true },
           });
           if (offerNow) {
-            const err = new Error('A quotation for this inquiry version was just created. Reload to see it.');
+            // The same words whether the offer was made a moment ago (a double click) or long before.
+            const err = new Error(
+              `This version already has a quotation (${offerNow.quotationNumber}-V${offerNow.versionNo}). Open it, or copy to a new version to quote again.`
+            );
             (err as Error & { code: string }).code = 'CONFLICT';
             throw err;
           }
@@ -2354,7 +2357,7 @@ export async function createQuotationFromInquiry(
           });
         })) ??
     (await prisma.commercialQuotation.create({
-      data: offerData(input.quotationNumber || (await allocateNextNumber('QUO_COMMERCIAL', actor)).value, 1),
+      data: offerData((await allocateNextNumber('QUO_COMMERCIAL', actor)).value, 1),
       include: { lines: true, inquiry: true },
     }));
   const quotationNumber = quotation.quotationNumber;

@@ -122,6 +122,14 @@ describe('Sales quotation offers, copies and old numbers (item 6 fixes)', { skip
     assert.equal(new Set(versions).size, versions.length);
   });
 
+  it('one numbering rule: a number passed in by a caller is ignored, even by a direct call (fx4 #4)', async () => {
+    const v1 = await salesQuotation('Named number');
+    const forged = `FORGED-DIRECT-${stamp}`;
+    const offer = await createQuotationFromInquiry({ inquiryId: v1.id, quotationNumber: forged } as Parameters<typeof createQuotationFromInquiry>[0], sales);
+    assert.equal(offer.quotationNumber, v1.inquiryNumber, "the offer carries the Sales quotation's own number");
+    assert.equal(await getPrisma()!.commercialQuotation.count({ where: { quotationNumber: forged } }), 0);
+  });
+
   it('the configuration (V2) offer path gives a Sales quotation its own number and VIP the counter', async () => {
     const v1 = await salesQuotation('V2 path');
     const q = v1.inquiryNumber;
@@ -201,6 +209,11 @@ describe('Sales quotation offers, copies and old numbers (item 6 fixes)', { skip
     assert.equal(results.length - failed.length, 1, 'exactly one create succeeds');
     assert.deepEqual(failed.map((r) => r.reason?.code), ['CONFLICT', 'CONFLICT', 'CONFLICT']);
     assert.equal(await prisma.commercialQuotation.count({ where: { inquiryId: v1.id, isCurrent: true } }), 1);
+    // The refusal names the version's offer, the same words for a double click and a later press (fx4 #2).
+    const offer = await prisma.commercialQuotation.findFirstOrThrow({ where: { inquiryId: v1.id, isCurrent: true } });
+    const refusal = `This version already has a quotation (${offer.quotationNumber}-V${offer.versionNo}). Open it, or copy to a new version to quote again.`;
+    assert.deepEqual(failed.map((r) => r.reason?.message), [refusal, refusal, refusal]);
+    await assert.rejects(createQuotationFromInquiry({ inquiryId: v1.id }, sales), (e: Error & { code?: string }) => e.code === 'CONFLICT' && e.message === refusal);
     // Over HTTP the refusal is a 409, and the client cannot name its own offer number to skip the rule.
     const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
     const again = await fetch(`${base}/api/inquiries/${v1.id}/quotation`, { method: 'POST', headers, body: JSON.stringify({ quotationNumber: `FORGED-${stamp}` }) });

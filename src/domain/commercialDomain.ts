@@ -87,7 +87,7 @@ export interface AddInquiryLineInput {
 
 export interface CreateQuotationInput {
   inquiryId: string;
-  quotationNumber?: string;
+  // No quotationNumber: the server numbers every offer (one rule; a client cannot name its own number).
   currency?: string;
   incoterms?: string;
   paymentTerms?: string;

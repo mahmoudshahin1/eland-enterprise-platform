@@ -22,7 +22,6 @@ import {
   ClipboardList,
   Copy,
   Download,
-  FileCheck2,
   FileSpreadsheet,
   FileText,
   GitBranch,
@@ -227,6 +226,7 @@ import {
   VIP_JOURNEY_STEPS,
 } from '../customer/customerInquiryDetailPresentation';
 import { recordNoun } from '../../domain/salesQuotationNumber';
+import { GenerateQuotationHeaderButton } from './GenerateQuotationHeaderButton';
 
 interface CommercialInquiryDetailProps {
   inquiryId: string;
@@ -2775,16 +2775,13 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
 
             {!isCustomer && headerNav}
 
-            {canQuote && !isVipInquiry && !staffOlderVersion && (
-              <button
-                type="button"
-                onClick={() => void handleGenerateQuotation()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-none text-xs font-bold border border-brand-300 text-brand-700 bg-brand-50/40 hover:bg-brand-50 transition-colors"
-              >
-                <FileCheck2 className="h-3.5 w-3.5" />
-                <span>Generate Quotation</span>
-              </button>
-            )}
+            <GenerateQuotationHeaderButton
+              canQuote={canQuote}
+              isVipInquiry={isVipInquiry}
+              olderVersion={staffOlderVersion}
+              offers={inquiry.quotations}
+              onGenerate={() => void handleGenerateQuotation()}
+            />
 
             {/* More Menu */}
             <div className="relative" ref={moreMenuRef}>

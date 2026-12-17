@@ -455,3 +455,4 @@ src/components/internal/SalesQuotations.dom.test.tsx
 src/server/salesQuotationOfferAndCopy.db.test.ts
 src/server/salesQuotationRenumberBuckets.db.test.ts
 src/server/salesQuotationRenumberFamilies.test.ts
+src/components/inquiry-quotation/GenerateQuotationHeaderButton.dom.test.tsx
