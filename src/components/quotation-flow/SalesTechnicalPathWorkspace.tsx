@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { liveTopics } from '../../domain/liveTopics';
+import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 import { ACTION_LABEL as ACTION_DONE_LABEL, flowActorRoles } from '../../domain/quotationFlow';
 import {
   ACTION_LABEL,
@@ -339,6 +341,18 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
   useEffect(() => {
     if (selectedId && selectedId !== shownId) void loadDetail(selectedId);
   }, [selectedId, openRequest, loadDetail]); // shownId deliberately left out: it changes when a load finishes.
+
+  // Live refresh (item 8): the list and the open quotation follow changes by others; held while an action
+  // dialog is open or the routing choice has unsaved changes.
+  const routingDirty = Boolean(detail) && (routingRegion !== (detail?.marketRegion ?? '') || routingPriority !== detail?.priority);
+  useLiveRefresh(
+    [liveTopics.quotations],
+    () => {
+      void loadList();
+      if (selectedId) void loadDetail(selectedId);
+    },
+    { enabled: Boolean(token), paused: Boolean(action) || routingBusy || routingDirty }
+  );
 
   const select = (inquiryId: string) => {
     setNotice(null);

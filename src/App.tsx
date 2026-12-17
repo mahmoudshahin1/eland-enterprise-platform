@@ -11,6 +11,9 @@ import { PlatformMode, CustomerPortalTab, InternalPortalTab, SystemNotification,
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { isFocusedWorkspaceUser, isInternalTabAllowed } from './domain/internalNavPolicy';
 import { resolveNotificationTarget } from './domain/notificationNavigation';
+import { liveTopics } from './domain/liveTopics';
+import { createLiveRefresh } from './services/live/liveRefresh';
+import { useLiveConnection } from './services/live/useLiveRefresh';
 import { LoginModal } from './components/auth/LoginModal';
 import LoginPage from './auth/LoginPage';
 import { RequireAuth } from './auth/RequireAuth';
@@ -321,6 +324,7 @@ function CustomerBottomNav({
 
 function AuthenticatedShell() {
   const { currentUser, hasPermission, jwtToken } = useAuth();
+  useLiveConnection(jwtToken);
   const location = useLocation();
   const navigate = useNavigate();
   const [darkMode, setDarkMode] = useState(false);
@@ -416,10 +420,12 @@ function AuthenticatedShell() {
     };
 
     loadNotifications();
-    const interval = setInterval(loadNotifications, 10000);
+    // Live refresh (item 8): the bell reloads when a notification for this user arrives; it polls every
+    // 10 s only while the live stream is down.
+    const live = createLiveRefresh([liveTopics.notifications], loadNotifications, { fallbackMs: 10000, resyncMs: 60000, debounceMs: 200, guardEditing: false });
     return () => {
       cancelled = true;
-      clearInterval(interval);
+      live.dispose();
     };
   }, [jwtToken]);
 

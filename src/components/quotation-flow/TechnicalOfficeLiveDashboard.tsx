@@ -12,13 +12,16 @@ import { useTechnicalOfficeManagerDashboard } from '../dashboard/useDashboardDat
 import { assignLink, attentionLink, parseFollow } from '../dashboard/dashboardLinks';
 import { FlowActionDialog } from './FlowActionDialog';
 import { BottleneckPanel, ForecastPanel, RingButton, TeamsPanel } from './LiveDashboardPanels';
-import { ToFlowTable, ToRowActions, useFlowPage, useVisibleInterval, type ToFlowColumn } from './ToFlowParts';
+import { ToFlowTable, ToRowActions, useFlowPage, type ToFlowColumn } from './ToFlowParts';
+import { liveTopics } from '../../domain/liveTopics';
+import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 import { ToFlowFilters, useTechnicalOfficeFilterOptions } from './ToFlowFilters';
 import { useFlowRowActions } from './useFlowRowActions';
 import { LIST_STATUSES, LIVE_DEFAULT_VIEW, filterKey, filterQuery, liveView, rowDialogActions, type LiveCardKey, type LiveScope, type LiveTarget, type LiveView } from './ToFlowModel';
 
 export { RingButton } from './LiveDashboardPanels';
 export const LIVE_REFRESH_MS = 30_000;
+const LIVE_TOPICS = [liveTopics.quotations, liveTopics.requests];
 const PAGE_SIZE = 20;
 
 const LIVE_COLUMNS: ToFlowColumn[] = ['quotation', 'priority', 'trxDate', 'customer', 'sales', 'region', 'status', 'engineer', 'days', 'statusDate', 'files'];
@@ -48,7 +51,7 @@ export const TechnicalOfficeLiveDashboard: React.FC = () => {
   };
   const actions = useFlowRowActions(token, refresh);
   // The cards refresh themselves (useTechnicalOfficeManagerDashboard); the list on the same beat.
-  useVisibleInterval(() => void list.reload(), LIVE_REFRESH_MS, Boolean(token));
+  useLiveRefresh(LIVE_TOPICS, () => void list.reload(), { fallbackMs: LIVE_REFRESH_MS, enabled: Boolean(token) });
   const follow = parseFollow(searchParams.get('follow'));
 
   const setFollow = (value: string | null) => {

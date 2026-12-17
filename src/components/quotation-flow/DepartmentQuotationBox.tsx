@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ACTION_LABEL as ACTION_DONE_LABEL } from '../../domain/quotationFlow';
 import { RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { liveTopics } from '../../domain/liveTopics';
+import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 import { ErrorState } from '../ui/ErrorState';
 import {
   ACTION_LABEL,
@@ -85,6 +87,22 @@ export const DepartmentQuotationBox: React.FC<{
   useEffect(() => {
     void loadDetail(selectedId);
   }, [selectedId, loadDetail]);
+
+  // Live refresh (item 8): the box and the open quotation follow changes made by others, quietly
+  // (no loading state) and never while an action dialog or a field is open.
+  useLiveRefresh(
+    [liveTopics.quotations],
+    () => {
+      void list.reload();
+      if (selectedId && token) {
+        quotationFlowApi
+          .detail(token, selectedId)
+          .then(setDetail)
+          .catch(() => undefined);
+      }
+    },
+    { fallbackMs: 30_000, enabled: Boolean(token), paused: Boolean(action) }
+  );
 
   const buttons = detail ? deptActions(department, detail.availableActions) : [];
 

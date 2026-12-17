@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { cableLibraryApi, type VipBuildGroup } from '../../../services/cableLibraryApiService';
 import { flowErrorMessage } from '../../../services/quotationFlowApiService';
 import type { CustomCableMatchPrefill } from '../../../domain/designBomCableMatch';
+import { liveTopics } from '../../../domain/liveTopics';
+import { useLiveRefresh } from '../../../services/live/useLiveRefresh';
 
 export interface VipEditor {
   requestId: string;
@@ -37,6 +39,11 @@ export function useVipCableBuild(token: string, groupKey: string) {
     setEditor(null);
     void load();
   }, [load]);
+
+  // Live refresh (item 8): changes by others to this inquiry's (or request's) cables reload the page,
+  // but not while an action runs or the cable editor is open.
+  const liveTopic = groupKey.startsWith('request:') ? liveTopics.request(groupKey.slice('request:'.length)) : liveTopics.quotation(groupKey);
+  useLiveRefresh([liveTopic], () => void load(), { enabled: Boolean(token && groupKey), paused: busy || editor !== null });
 
   /** Runs an action, shows its outcome and reloads the page's cables. */
   const run = async <T,>(done: string | ((result: T) => string), fn: () => Promise<T>, opts: { reload?: boolean } = {}) => {

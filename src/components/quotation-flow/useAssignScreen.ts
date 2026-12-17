@@ -7,11 +7,13 @@ import { flowErrorMessage, quotationFlowApi } from '../../services/quotationFlow
 import { assignCustomCableRequestApi } from '../../services/customCableRequestApiService';
 import { technicalOfficeDashboardApi, type AssignPage, type AssignRow, type AssignSource, type AssignView } from '../../services/technicalOfficeDashboardApiService';
 import { useAssignSummary } from '../dashboard/useDashboardData';
-import { useVisibleInterval } from './ToFlowParts';
+import { liveTopics } from '../../domain/liveTopics';
+import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 import { filterKey, filterQuery, type FlowFilterValue } from './ToFlowModel';
 
 export const ASSIGN_PAGE_SIZE = 25;
 export const ASSIGN_REFRESH_MS = 30_000;
+const ASSIGN_TOPICS = [liveTopics.quotations, liveTopics.requests];
 
 export function useAssignScreen(token: string, view: AssignView, source: AssignSource | '', filter: FlowFilterValue) {
   const summary = useAssignSummary();
@@ -60,7 +62,7 @@ export function useAssignScreen(token: string, view: AssignView, source: AssignS
     setPage(1);
     void load(1);
   }, [load]);
-  useVisibleInterval(() => void load(page), ASSIGN_REFRESH_MS, Boolean(token));
+  useLiveRefresh(ASSIGN_TOPICS, () => void load(page), { fallbackMs: ASSIGN_REFRESH_MS, enabled: Boolean(token) });
 
   const goTo = (p: number) => {
     setPage(p);

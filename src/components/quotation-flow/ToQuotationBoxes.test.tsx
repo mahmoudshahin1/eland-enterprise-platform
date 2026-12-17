@@ -135,11 +135,11 @@ describe('Where the boxes live', () => {
   it('the live dashboard refreshes every 30 seconds while visible and has a Refresh button', () => {
     const live = read('src/components/quotation-flow/TechnicalOfficeLiveDashboard.tsx');
     assert.match(live, /LIVE_REFRESH_MS = 30_000/);
-    assert.match(live, /useVisibleInterval\(\(\) => void list\.reload\(\), LIVE_REFRESH_MS/);
+    assert.match(live, /useLiveRefresh\(LIVE_TOPICS, \(\) => void list\.reload\(\), \{ fallbackMs: LIVE_REFRESH_MS/);
     assert.match(live, /useTechnicalOfficeManagerDashboard\(\)/);
     const hooks = read('src/components/dashboard/useDashboardData.ts');
     assert.match(hooks, /DASHBOARD_REFRESH_MS = 30_000/);
-    assert.match(hooks, /useVisibleInterval\(\(\) => void refresh\(\), refreshMs/);
+    assert.match(hooks, /useLiveRefresh\(DASHBOARD_TOPICS, \(\) => void refresh\(\), \{ fallbackMs: refreshMs/);
     assert.match(read('src/components/dashboard/DashboardShell.tsx'), /Updated \{agoText\(generatedAt, nowMs\)\}/);
     const parts = read('src/components/quotation-flow/ToFlowParts.tsx');
     assert.match(parts, /setInterval\(/);

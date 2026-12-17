@@ -22,6 +22,8 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { liveTopics } from '../../domain/liveTopics';
+import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 import {
   CommercialInquiryDto,
   fetchCommercialInquiries,
@@ -161,14 +163,14 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
     }
   }, [jwtToken]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (quiet = false) => {
     if (!jwtToken) {
       setError('Sign in to load commercial inquiries.');
       setRows([]);
       setTotal(0);
       return;
     }
-    setLoading(true);
+    if (!quiet) setLoading(true);
     setError(null);
     try {
       const result = await fetchCommercialInquiries(jwtToken, {
@@ -195,6 +197,12 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
   useEffect(() => {
     void loadKpis();
   }, [loadKpis, refreshKey]);
+
+  // Live refresh (item 8): the register follows quotations changed by others, quietly (rows stay on screen).
+  useLiveRefresh([liveTopics.quotations], () => {
+    void load(true);
+    void loadKpis();
+  }, { enabled: Boolean(jwtToken) });
 
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
