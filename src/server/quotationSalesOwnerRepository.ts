@@ -1,8 +1,10 @@
 import type { Prisma } from '@prisma/client';
 import {
+  SALES_OWNER_CHANGE_KEY,
   decideSalesOwners,
   latestSalesOwnerChange,
   readCreatedByUserId,
+  readSalesOwnerChange,
   type SalesOwners,
 } from '../domain/quotationSalesOwner';
 
@@ -83,4 +85,31 @@ export async function loadQuotationSalesOwners(db: Prisma.TransactionClient, fam
     ownerChange: null,
     senderUserIds,
   });
+}
+
+/** Every version's path row names this Sales user (the "mine" list, the dashboards and the notifications read it). */
+export async function syncFamilyFlowSalesUser(db: Prisma.TransactionClient, familyIds: string[], userId: string): Promise<void> {
+  if (!familyIds.length) return;
+  await db.quotationFlow.updateMany({ where: { inquiryId: { in: familyIds } }, data: { salesUserId: userId } });
+}
+
+/**
+ * A Sales assignment made after a manager's Change owner replaces it: the change is cleared from every version
+ * (it carries over to later ones), so the owner rules read the new assignee, and the path rows follow them.
+ */
+export async function clearSalesOwnerChangeOnAssign(db: Prisma.TransactionClient, inquiryId: string, assigneeUserId: string): Promise<void> {
+  const row = await db.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { inquiryGroupKey: true, inquiryNumber: true, customerId: true } });
+  if (!row) return;
+  const family = await db.commercialInquiry.findMany({
+    where: { OR: [{ inquiryGroupKey: row.inquiryGroupKey || row.inquiryNumber, customerId: row.customerId }, { id: inquiryId }] },
+    select: { id: true, commercialMetadata: true },
+  });
+  const changed = family.filter((f) => readSalesOwnerChange(f.commercialMetadata));
+  if (!changed.length) return;
+  for (const f of changed) {
+    const meta = { ...(f.commercialMetadata as Record<string, unknown>) };
+    delete meta[SALES_OWNER_CHANGE_KEY];
+    await db.commercialInquiry.update({ where: { id: f.id }, data: { commercialMetadata: meta as Prisma.InputJsonValue } });
+  }
+  await syncFamilyFlowSalesUser(db, family.map((f) => f.id), assigneeUserId);
 }

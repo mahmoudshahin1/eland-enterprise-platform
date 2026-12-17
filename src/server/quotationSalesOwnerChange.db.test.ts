@@ -1,0 +1,184 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { after, before, describe, it } from 'node:test';
+import dotenv from 'dotenv';
+import { disconnectPrisma, getPrisma } from './db';
+import { ensureIdentitySeed } from './identityService';
+import { getQuotationFlow, listSalesQuotationFlows, runQuotationFlowAction } from './quotationFlowService';
+import { changeQuotationSalesOwner } from './quotationSalesOwnerService';
+import { getSalesDashboard } from './salesDashboardService';
+import { assignIfUnassigned } from './salesWorkbenchRepository';
+import { SALES_OWNER_CHANGE_KEY, readSalesOwnerChange } from '../domain/quotationSalesOwner';
+import type { RequestActor } from './auth';
+
+dotenv.config();
+
+const hasDb = Boolean(process.env.DATABASE_URL);
+const MIGRATION = new URL('../../prisma/migrations/20261217230000_fx2_14_sales_owner_flow_sync/migration.sql', import.meta.url);
+
+/**
+ * Change owner reaches everything that reads the owner (re-review block 1 #1, #4, #5 and block 4 #2): the path rows,
+ * the "mine" list, the Sales dashboard and the Technical Office's notifications to Sales.
+ */
+describe('Change owner: the new owner gets the list, the counts and the notifications', { skip: !hasDb && 'DATABASE_URL not set' }, () => {
+  const stamp = `CO${Date.now().toString(36)}`;
+  const people: Record<string, RequestActor> = {};
+  const groups: string[] = [];
+  let seq = 0;
+
+  async function person(key: string, role: string): Promise<RequestActor> {
+    const prisma = getPrisma()!;
+    const roleRow = await prisma.role.findUniqueOrThrow({ where: { code: role } });
+    const user = await prisma.userAccount.create({
+      data: {
+        username: `${key}-${stamp}`.toLowerCase(),
+        email: `${key}-${stamp}@test.local`.toLowerCase(),
+        fullName: `${key} ${stamp}`,
+        passwordHash: 'x',
+        userType: 'internal',
+        roles: { create: { roleId: roleRow.id } },
+      },
+    });
+    return { id: user.id, name: user.fullName, email: user.email, userType: 'internal', roles: [role] };
+  }
+
+  async function quotation(createdBy: RequestActor, status: 'DRAFT' | 'QUOTED' = 'DRAFT') {
+    seq += 1;
+    const number = `INQ-${stamp}-${seq}`;
+    groups.push(number);
+    return getPrisma()!.commercialInquiry.create({
+      data: {
+        inquiryNumber: number,
+        customerId: `C-${stamp}`,
+        customerName: `Customer ${stamp}`,
+        projectName: `P-${stamp}-${seq}`,
+        inquiryGroupKey: number,
+        createdBy: createdBy.name,
+        status,
+        commercialMetadata: { inquiryProcessCode: 'STANDARD_WORKFLOW', inquiryProcessSource: 'CREATED_BY_SALES' },
+        lines: { create: [{ lineNumber: 1, cableDescription: 'NYY 4x16', requestedLengthMeters: 1000 }] },
+      },
+    });
+  }
+
+  const send = (id: string, who: RequestActor) =>
+    runQuotationFlowAction(id, { action: 'send_to_technical_office', marketRegion: 'LOCAL', priority: 'NORMAL' }, who);
+  const mine = async (who: RequestActor) =>
+    (await listSalesQuotationFlows({ scope: 'mine', pageSize: 100 }, who)).rows.map((r) => r.inquiryId);
+  const returnedBells = (who: RequestActor, inquiryId: string) =>
+    getPrisma()!.userNotification.count({ where: { userAccountId: who.id!, entityId: inquiryId, eventCode: 'QUOTATION_FLOW_RETURN_TO_SALES' } });
+
+  before(async () => {
+    await ensureIdentitySeed();
+    people.repA = await person('repa', 'SALES_REPRESENTATIVE');
+    people.repB = await person('repb', 'SALES_REPRESENTATIVE');
+    people.repC = await person('repc', 'SALES_REPRESENTATIVE');
+    people.manager = await person('smgr', 'SALES_MANAGER');
+    people.eng = await person('eng', 'TECHNICAL_OFFICE_ENGINEER');
+  });
+
+  after(async () => {
+    const prisma = getPrisma()!;
+    await prisma.commercialInquiry.deleteMany({ where: { OR: [{ inquiryGroupKey: { in: groups } }, { customerName: { contains: stamp } }] } });
+    const users = await prisma.userAccount.findMany({ where: { email: { endsWith: `${stamp}@test.local`.toLowerCase() } }, select: { id: true } });
+    await prisma.userNotification.deleteMany({ where: { userAccountId: { in: users.map((u) => u.id) } } });
+    await prisma.userAccount.deleteMany({ where: { id: { in: users.map((u) => u.id) } } });
+    await disconnectPrisma();
+  });
+
+  it('rep A sends, the Technical Office takes it, the manager names rep B, the Technical Office returns it: B hears and lists it, A does not', async () => {
+    const row = await quotation(people.repA);
+    await send(row.id, people.repA);
+    await runQuotationFlowAction(row.id, { action: 'take' }, people.eng);
+    await changeQuotationSalesOwner(row.id, { userId: people.repB.id }, people.manager);
+    const flowRow = await getPrisma()!.quotationFlow.findUniqueOrThrow({ where: { inquiryId: row.id } });
+    assert.equal(flowRow.salesUserId, people.repB.id, 'the path row names the new owner');
+
+    await runQuotationFlowAction(row.id, { action: 'return_to_sales', comment: 'Voltage missing' }, people.eng);
+    assert.equal(await returnedBells(people.repB, row.id), 1, 'the return goes to the new owner');
+    assert.equal(await returnedBells(people.repA, row.id), 0, 'and not to the earlier owner');
+
+    assert.ok((await mine(people.repB)).includes(row.id));
+    assert.equal((await mine(people.repA)).includes(row.id), false);
+    const dashB = await getSalesDashboard(people.repB);
+    const dashA = await getSalesDashboard(people.repA);
+    assert.equal(dashB.totals.waitingOnSales, 1);
+    assert.equal(dashA.totals.waitingOnSales, 0);
+    assert.ok(dashB.oldest.some((o) => o.inquiryId === row.id), 'the oldest list reads the path row too');
+    assert.equal(dashA.oldest.some((o) => o.inquiryId === row.id), false);
+    // The new owner sends it again.
+    assert.equal((await send(row.id, people.repB)).stage, 'TECHNICAL_OFFICE');
+  });
+
+  it('a row changed before the fix (its path row still names A) is B\'s in the list and the counts, and the data step brings the path row in line', async () => {
+    const atTo = async (who: RequestActor) => (await getSalesDashboard(who)).byWhereNow.find((w) => w.key === 'TECHNICAL_OFFICE')?.count ?? 0;
+    const [aBefore, bBefore] = [await atTo(people.repA), await atTo(people.repB)];
+    const row = await quotation(people.repA);
+    await send(row.id, people.repA);
+    assert.equal(await atTo(people.repA), aBefore + 1);
+    await changeQuotationSalesOwner(row.id, { userId: people.repB.id }, people.manager);
+    // As the earlier code left it: the path row still names A.
+    await getPrisma()!.quotationFlow.update({ where: { inquiryId: row.id }, data: { salesUserId: people.repA.id } });
+
+    assert.ok((await mine(people.repB)).includes(row.id));
+    assert.equal((await mine(people.repA)).includes(row.id), false);
+    assert.equal(await atTo(people.repB), bBefore + 1);
+    assert.equal(await atTo(people.repA), aBefore);
+
+    await getPrisma()!.$executeRawUnsafe(readFileSync(MIGRATION, 'utf8'));
+    const flowRow = await getPrisma()!.quotationFlow.findUniqueOrThrow({ where: { inquiryId: row.id } });
+    assert.equal(flowRow.salesUserId, people.repB.id);
+  });
+
+  it('a quotation never sent: the named owner lists it, its creator does not', async () => {
+    const row = await quotation(people.repA);
+    assert.ok((await mine(people.repA)).includes(row.id));
+    await changeQuotationSalesOwner(row.id, { userId: people.repB.id }, people.manager);
+    assert.ok((await mine(people.repB)).includes(row.id));
+    assert.equal((await mine(people.repA)).includes(row.id), false);
+    assert.equal((await getSalesDashboard(people.repA)).totals.drafts, 0);
+  });
+
+  it('a Sales assignment made after a Change owner replaces it: the change is cleared and the path rows follow the assignee', async () => {
+    const row = await quotation(people.repA);
+    await send(row.id, people.repA);
+    await changeQuotationSalesOwner(row.id, { userId: people.repB.id }, people.manager);
+    // The workbench releases the quotation, then assigns it to C.
+    await getPrisma()!.commercialInquiry.update({ where: { id: row.id }, data: { salesAssigneeUserId: null } });
+    assert.equal(await assignIfUnassigned(row.id, people.repC.id), true);
+
+    const saved = await getPrisma()!.commercialInquiry.findUniqueOrThrow({ where: { id: row.id } });
+    assert.equal(readSalesOwnerChange(saved.commercialMetadata), null);
+    assert.equal(SALES_OWNER_CHANGE_KEY in (saved.commercialMetadata as Record<string, unknown>), false);
+    assert.equal((await getQuotationFlow(row.id, people.manager)).salesOwner?.userId, people.repC.id);
+    assert.equal((await getPrisma()!.quotationFlow.findUniqueOrThrow({ where: { inquiryId: row.id } })).salesUserId, people.repC.id);
+    assert.ok((await mine(people.repC)).includes(row.id));
+    assert.equal((await mine(people.repB)).includes(row.id), false);
+  });
+
+  it('two changes at the same moment are applied one after the other, each reading the other', async () => {
+    const row = await quotation(people.repA);
+    await Promise.all([
+      changeQuotationSalesOwner(row.id, { userId: people.repB.id }, people.manager),
+      changeQuotationSalesOwner(row.id, { userId: people.repC.id }, people.manager),
+    ]);
+    const saved = await getPrisma()!.commercialInquiry.findUniqueOrThrow({ where: { id: row.id } });
+    const last = readSalesOwnerChange(saved.commercialMetadata)!;
+    const other = last.userId === people.repB.id ? people.repC.id : people.repB.id;
+    assert.equal(last.previousUserId, other, 'the later change saw the earlier one');
+    assert.equal(saved.salesAssigneeUserId, last.userId);
+    const audits = await getPrisma()!.auditEvent.count({ where: { action: 'SALES_OWNER_CHANGED', entityId: row.inquiryNumber } });
+    assert.equal(audits, 2);
+  });
+
+  it('a quotation off the Sales path: no Change owner on the page, and the server refuses it with the same rule', async () => {
+    const row = await quotation(people.repA, 'QUOTED');
+    assert.equal((await getQuotationFlow(row.id, people.manager)).canChangeSalesOwner, false);
+    await assert.rejects(
+      changeQuotationSalesOwner(row.id, { userId: people.repB.id }, people.manager),
+      (e: Error & { code?: string }) => e.code === 'INVALID_STATE' && /not on the Sales path/.test(e.message)
+    );
+    const draft = await quotation(people.repA);
+    assert.equal((await getQuotationFlow(draft.id, people.manager)).canChangeSalesOwner, true);
+  });
+});

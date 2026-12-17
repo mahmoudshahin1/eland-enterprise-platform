@@ -13,7 +13,7 @@ import { getPrisma } from './db';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import type { RequestActor } from './auth';
 import { loadQuotationSalesOwners } from './quotationSalesOwnerRepository';
-import { canChangeSalesOwner } from '../domain/quotationSalesOwner';
+import { CHANGE_SALES_OWNER_MANAGER_ONLY, canChangeSalesOwner, readSalesOwnerChange, SALES_OWNER_CHANGE_KEY } from '../domain/quotationSalesOwner';
 import { flowVersionAccess } from './quotationFlowCopyAccess';
 import {
   ACTION_LABEL,
@@ -340,6 +340,23 @@ function canJoinPath(version: { quotationFlow: unknown; status: string; commerci
   return Boolean(version.quotationFlow) || version.status === 'DRAFT' || Boolean(metadataRecord(version.commercialMetadata)[FLOW_LOCK_META_KEY]);
 }
 
+/**
+ * Why this user may not change the Sales owner of this version, or null when they may. The Sales quotation page
+ * shows Change owner only when this is null, and the server refuses the change with the same reason.
+ */
+export function salesOwnerChangeRefusal(
+  version: { quotationFlow: unknown; status: string; commercialMetadata: unknown },
+  actor: RequestActor
+): { message: string; code: Code } | null {
+  if (!canChangeSalesOwner(actor)) return { message: CHANGE_SALES_OWNER_MANAGER_ONLY, code: 'FORBIDDEN' };
+  if (isVipInquiry(version)) return { message: VIP_NOT_ON_PATH, code: 'INVALID_STATE' };
+  if (version.status === 'CANCELLED' || version.status === 'CLOSED') {
+    return { message: `This quotation is ${version.status.toLowerCase()}.`, code: 'INVALID_STATE' };
+  }
+  if (!canJoinPath(version)) return { message: 'This quotation is not on the Sales path, so it has no Sales owner to change.', code: 'INVALID_STATE' };
+  return null;
+}
+
 export async function runQuotationFlowAction(inquiryId: string, request: FlowActionRequest, actor: RequestActor) {
   const who = requireActor(actor);
   if (!isFlowAction(request.action)) throw new QuotationFlowError('Unknown step.', 'VALIDATION_FAILED');
@@ -434,7 +451,8 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
           inquiryId: version.id,
           inquiryGroupKey: version.inquiryGroupKey,
           versionNo: version.versionNo,
-          salesUserId: who.roles.sales ? who.id : version.salesAssigneeUserId,
+          // A Sales user who sends is the owner; anyone else (an administrator's override) keeps the owner named.
+          salesUserId: who.roles.sales ? who.id : readSalesOwnerChange(version.commercialMetadata)?.userId ?? version.salesAssigneeUserId,
           roundNo: state.roundNo ?? 0,
           lastHolderUserId: state.lastHolderUserId ?? null,
         },
@@ -603,10 +621,11 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
   const onPath = !isVipInquiry(version);
   const access = await flowVersionAccess(version, versions, actor, { onPath });
   const canAct = version.isCurrent && onPath && canJoinPath(version) && version.status !== 'CANCELLED' && version.status !== 'CLOSED';
-  // The Send button shows only to the quotation's Sales owner (item 0); the owner is asked only while it is with Sales.
-  const salesOwner = canAct && state.stage === 'SALES' ? await salesOwnerForSend(version, who) : undefined;
-  // Shown on the Sales quotation page; a Sales manager changes it (item 0).
-  const owners = onPath && (who.roles.sales || who.roles.admin) ? await salesOwnersOf(version) : null;
+  // The owners are read once: shown on the Sales quotation page (a Sales manager changes them) and asked for the
+  // Send button, which shows only to the quotation's Sales owner while it is with Sales (item 0).
+  const asksSendOwner = canAct && state.stage === 'SALES' && who.roles.sales && !who.roles.admin;
+  const owners = asksSendOwner || (onPath && (who.roles.sales || who.roles.admin)) ? await salesOwnersOf(version) : null;
+  const salesOwner = asksSendOwner && owners ? owners.ownerUserIds.includes(who.id) : undefined;
   const ownerNames = owners?.primaryOwnerUserId ? await userNames([owners.primaryOwnerUserId]) : new Map<string, string>();
   const actions = canAct ? availableFlowActions(state, who.id, who.roles, { salesOwner }) : [];
   const sendBlockedReason =
@@ -642,7 +661,7 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
       ? { userId: owners.primaryOwnerUserId, name: ownerNames.get(owners.primaryOwnerUserId) ?? null, changedByManager: owners.source === 'CHANGED' }
       : null,
     /** A Sales manager (or administrator) may change the owner of this quotation. */
-    canChangeSalesOwner: onPath && canChangeSalesOwner(actor) && version.status !== 'CANCELLED' && version.status !== 'CLOSED',
+    canChangeSalesOwner: salesOwnerChangeRefusal(version, actor) === null,
     lastComment: visibleComment(who.roles, version.quotationFlow?.lastAction, version.quotationFlow?.lastComment),
     stageEnteredAt: version.quotationFlow?.stageEnteredAt ?? null,
     sentToTechnicalOfficeAt: version.quotationFlow?.sentToTechnicalOfficeAt ?? null,
@@ -1256,15 +1275,27 @@ function salesListRow(r: SalesInquiryRow): ListRow {
   };
 }
 
-/** A Sales user's own quotations: on the path, the one who sent it; before that, the one who created it or is assigned to it. */
+/**
+ * A Sales user's own quotations, read on the current version. A Sales manager's Change owner decides alone, as in
+ * loadQuotationSalesOwners: the named owner sees it and nobody else does (also for rows whose path row still names
+ * the earlier owner). Otherwise: on the path, the one who sent it; before that, the one who created it or is
+ * assigned to it.
+ */
 export function salesOwnerWhere(actor: RequestActor, userId: string): Prisma.CommercialInquiryWhereInput {
   const creatorNames = [actor.name, actor.email].filter((v): v is string => Boolean(v));
+  const changeOwner = [SALES_OWNER_CHANGE_KEY, 'userId'];
   return {
     OR: [
-      { quotationFlow: { is: { salesUserId: userId } } },
+      { commercialMetadata: { path: changeOwner, equals: userId } },
       {
-        quotationFlow: { is: null },
-        OR: [{ salesAssigneeUserId: userId }, ...(creatorNames.length ? [{ createdBy: { in: creatorNames } }] : [])],
+        commercialMetadata: { path: changeOwner, equals: Prisma.AnyNull },
+        OR: [
+          { quotationFlow: { is: { salesUserId: userId } } },
+          {
+            quotationFlow: { is: null },
+            OR: [{ salesAssigneeUserId: userId }, ...(creatorNames.length ? [{ createdBy: { in: creatorNames } }] : [])],
+          },
+        ],
       },
     ],
   };

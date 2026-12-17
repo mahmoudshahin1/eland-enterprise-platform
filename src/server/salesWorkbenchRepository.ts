@@ -6,6 +6,7 @@
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { updateRequestIfUnchanged } from './customCableAtomicTransition';
+import { clearSalesOwnerChangeOnAssign } from './quotationSalesOwnerRepository';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from '../domain/salesWorkbench';
 
@@ -159,13 +160,19 @@ export async function engineerAssignedAt(requestId: string): Promise<Array<{ cre
   });
 }
 
-/** Assign / take: succeeds only while nobody holds the inquiry (the loser of a race updates zero rows). */
+/**
+ * Assign / take: succeeds only while nobody holds the inquiry (the loser of a race updates zero rows). The new
+ * assignee replaces an earlier manager's Change owner, in the same transaction.
+ */
 export async function assignIfUnassigned(inquiryId: string, userId: string): Promise<boolean> {
-  const { count } = await requirePrisma().commercialInquiry.updateMany({
-    where: { id: inquiryId, salesAssigneeUserId: null, salesOutcome: null },
-    data: { salesAssigneeUserId: userId, salesAssignedAt: new Date() },
+  return requirePrisma().$transaction(async (tx) => {
+    const { count } = await tx.commercialInquiry.updateMany({
+      where: { id: inquiryId, salesAssigneeUserId: null, salesOutcome: null },
+      data: { salesAssigneeUserId: userId, salesAssignedAt: new Date() },
+    });
+    if (count > 0) await clearSalesOwnerChangeOnAssign(tx, inquiryId, userId);
+    return count > 0;
   });
-  return count > 0;
 }
 
 /** Release: only while the holder is still the one the decision was made against. */
