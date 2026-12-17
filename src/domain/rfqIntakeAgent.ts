@@ -38,7 +38,7 @@ export const CORE_PARAMS = ['conductor', 'cores', 'sizeMm2', 'voltage'] as const
 export const SECONDARY_PARAMS = ['insulation', 'screen', 'armour', 'sheath', 'screenMm2', 'standard', 'colour'] as const;
 type ParamKey = (typeof CORE_PARAMS)[number] | (typeof SECONDARY_PARAMS)[number];
 
-const PARAM_LABEL: Record<ParamKey, string> = {
+export const PARAM_LABEL: Record<ParamKey, string> = {
   conductor: 'conductor',
   cores: 'cores',
   sizeMm2: 'size',
@@ -52,23 +52,23 @@ const PARAM_LABEL: Record<ParamKey, string> = {
   colour: 'colour',
 };
 
-const INSULATIONS: Array<[RegExp, string]> = [
+export const INSULATIONS: Array<[RegExp, string]> = [
   [/\bXLPE\b|\b2X\b/i, 'XLPE'],
   [/\bEPR\b/i, 'EPR'],
   [/\bPVC\b/i, 'PVC'],
 ];
-const ARMOURS: Array<[RegExp, string]> = [
+export const ARMOURS: Array<[RegExp, string]> = [
   [/\bSWA\b/i, 'SWA'],
   [/\bAWA\b/i, 'AWA'],
   [/\bSTA\b/i, 'STA'],
   [/\bDSTA\b/i, 'DSTA'],
   [/\bUNARMOU?RED\b/i, 'NONE'],
 ];
-const SCREENS: Array<[RegExp, string]> = [
+export const SCREENS: Array<[RegExp, string]> = [
   [/\bCTS\b|COPPER TAPE/i, 'CTS'],
   [/\bCWS\b|COPPER WIRE SCREEN/i, 'CWS'],
 ];
-const SHEATHS: Array<[RegExp, string]> = [
+export const SHEATHS: Array<[RegExp, string]> = [
   [/\bLSHF\b|\bLSZH\b|\bLS0H\b/i, 'LSHF'],
   [/\bHDPE\b/i, 'HDPE'],
   [/\bMDPE\b/i, 'MDPE'],
@@ -80,7 +80,7 @@ function num(s: string): number {
   return Number(s.replace(',', '.'));
 }
 
-function firstMatch(text: string, table: Array<[RegExp, string]>): string | undefined {
+export function firstMatch(text: string, table: Array<[RegExp, string]>): string | undefined {
   for (const [re, value] of table) if (re.test(text)) return value;
   return undefined;
 }

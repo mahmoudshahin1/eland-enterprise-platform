@@ -9,7 +9,6 @@
  * The agent proposes; it never writes on its own and never invents a quantity.
  */
 import { Router } from 'express';
-import * as XLSX from 'xlsx';
 import { DomainError, issue } from '../platform/errors/domainError';
 import { resolveRequestActor, type RequestActor } from './auth';
 import { assertCanManageInquiry } from './rbac';
@@ -20,8 +19,8 @@ import { createTechnicalOfficeRequest } from './masterDataRepository';
 import { toCanonicalTcrStatus } from '../domain/tcrStatus';
 import { allocateTechnicalOfficeRequestNumber } from './technicalOfficeRequestNumbering';
 import { notifyWorkflowTransition } from './workflowNotificationService';
+import { readIntakeFileLines } from './cableLibrary/cableDocumentReader';
 import {
-  extractBoqLines,
   intakeLineLengthMeters,
   extractTextLines,
   proposeLines,
@@ -33,7 +32,6 @@ import {
 export const rfqIntakeRouter = Router();
 
 const MAX_FILES = 5;
-const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const MAX_LINES = 500;
 
 function requirePrisma() {
@@ -102,38 +100,7 @@ interface PreviewFile {
   contentBase64?: string;
 }
 
-function readFileLines(file: PreviewFile, warnings: string[]): IntakeLineInput[] {
-  const name = String(file.name || 'file');
-  const b64 = String(file.contentBase64 || '');
-  const bytes = Buffer.from(b64, 'base64');
-  if (bytes.length === 0) {
-    warnings.push(`${name}: the file is empty.`);
-    return [];
-  }
-  if (bytes.length > MAX_FILE_BYTES) {
-    warnings.push(`${name}: larger than 8 MB, not read.`);
-    return [];
-  }
-  const ext = name.toLowerCase().split('.').pop() || '';
-  if (['xlsx', 'xls', 'xlsm', 'csv'].includes(ext)) {
-    const wb = XLSX.read(bytes, { type: 'buffer' });
-    const lines: IntakeLineInput[] = [];
-    for (const sheetName of wb.SheetNames) {
-      const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sheetName], { header: 1, blankrows: false, raw: false });
-      const out = extractBoqLines(rows, wb.SheetNames.length > 1 ? `${name} › ${sheetName}` : name);
-      lines.push(...out.lines);
-      warnings.push(...out.warnings.map((w) => `${name}${wb.SheetNames.length > 1 ? ` › ${sheetName}` : ''}: ${w}`));
-    }
-    return lines;
-  }
-  if (['txt'].includes(ext)) {
-    const out = extractTextLines(bytes.toString('utf8'), name);
-    warnings.push(...out.warnings.map((w) => `${name}: ${w}`));
-    return out.lines;
-  }
-  warnings.push(`${name}: ${ext.toUpperCase() || 'this'} files are kept as attachments but not read yet. Paste the cable lines or attach the BOQ as Excel.`);
-  return [];
-}
+const readFileLines = (file: PreviewFile, warnings: string[]): IntakeLineInput[] => readIntakeFileLines(file, warnings);
 
 async function loadCatalogue(): Promise<CableMasterCandidate[]> {
   const prisma = requirePrisma();

@@ -27,10 +27,13 @@ import {
   suggestMatchesForRequest,
 } from './inquiryCableMatchRepository';
 import { uploadSingleTicketWorkbook } from './ticketCableUploadService';
-import { resolveActorVisibility } from './orgStructureRepository';
 import { chaseRequest, escalateRequest, resolveEscalation } from './escalationRepository';
+import { cableLibraryRouter } from './cableLibrary/cableLibraryRoutes';
 
 export const customCableRouter = Router();
+
+/** The cable library (read files, Rematch, history, VIP build page); registered before the `/:id` routes. */
+customCableRouter.use('/library', cableLibraryRouter);
 
 const ACTIONS: readonly CustomCableAction[] = [
   'take',
@@ -75,15 +78,8 @@ customCableRouter.get('/', async (req, res) => {
   if (!actor) return;
   try {
     const stage = typeof req.query.stage === 'string' ? req.query.stage : 'all';
-    if (stage === 'technical_office') {
-      const vis = await resolveActorVisibility(actor);
-      if (vis.kind === 'own') {
-        return res.status(403).json({
-          error: 'Dispatch Queue is restricted to managers and supervisors; use My Work for assigned requests.',
-          code: 'FORBIDDEN',
-        });
-      }
-    }
+    // VIP Custom Cables: an engineer gets their own list (assigned or delegated requests); the repository
+    // scopes the Technical Office stage by the org structure, so managers and supervisors see their teams.
     const requests = await listCustomCableRequests(actor, {
       stage: ['technical_office', 'costing', 'sales', 'all'].includes(stage) ? (stage as 'technical_office' | 'costing' | 'sales' | 'all') : 'all',
       inquiryId: typeof req.query.inquiryId === 'string' ? req.query.inquiryId : undefined,

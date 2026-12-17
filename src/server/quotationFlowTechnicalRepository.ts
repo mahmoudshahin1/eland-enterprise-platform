@@ -34,6 +34,7 @@ import { cableVisibilityWhere } from '../domain/cableVisibility';
 import type { Prisma } from '@prisma/client';
 import { lookupAdverseCable, adverseCableSourceEnabled } from './integrations/adverseCableSource';
 import type { UpdateInquiryLineInput } from '../domain/commercialDomain';
+import { assertAddedLineSpec, lineDiameterAndWeight, technicalLineSpecView, writeAddedLineSpec } from './cableLibrary/technicalLineSpec';
 
 function prismaOrThrow() {
   const prisma = getPrisma();
@@ -41,7 +42,7 @@ function prismaOrThrow() {
   return prisma;
 }
 
-function requireViewer(actor: RequestActor) {
+export function requireViewer(actor: RequestActor) {
   if (!actor.id) throw new QuotationFlowError('Sign in is required.', 'UNAUTHORIZED');
   if (actor.userType === 'customer') throw new QuotationFlowError('Customers cannot open the Technical Office view.', 'FORBIDDEN');
   const roles = flowActorRoles(actor);
@@ -51,7 +52,7 @@ function requireViewer(actor: RequestActor) {
   return roles;
 }
 
-function requireEngineer(actor: RequestActor) {
+export function requireEngineer(actor: RequestActor) {
   const roles = requireViewer(actor);
   if (!roles.technicalOffice) throw new QuotationFlowError('Only the Technical Office changes the technical side of a quotation.', 'FORBIDDEN');
   return roles;
@@ -123,7 +124,7 @@ function readContainerStudyStamp(metadata: unknown, inquiryId: string): Containe
 /** One line in the quotation's Activity tab. Never carries prices: only what was done and by whom. */
 const AUDIT_ENTITY = 'QuotationTechnical';
 
-async function recordTechnicalActivity(inquiryId: string, actor: RequestActor, action: string, message: string) {
+export async function recordTechnicalActivity(inquiryId: string, actor: RequestActor, action: string, message: string) {
   const prisma = getPrisma();
   if (!prisma) return;
   try {
@@ -171,6 +172,7 @@ async function loadInquiryForTechnical(inquiryId: string) {
           cableTolerancePercent: true,
           drumSchedule: true,
           notes: true,
+          configurationPayload: true,
           attachments: {
             where: { kind: { in: [LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, LINE_ATTACHMENT_KIND_DESIGN_FILE] } },
             select: { id: true, kind: true, fileName: true, mimeType: true, byteSize: true, source: true, uploadedBy: true, updatedAt: true },
@@ -289,12 +291,14 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
         isCustom: !l.materialNumber,
         technicalOffer: engineerFile ? withoutKind(engineerFile) : null,
         designFile: designFile ? withoutKind(designFile) : null,
+        // A custom cable's specs (read from its design file or typed by the engineer) fill the empty columns.
+        ...technicalLineSpecView(l.materialNumber, l.configurationPayload, { diameterMm: num(cable?.diameter), weightKgPerKm: num(cable?.weight) }),
       };
     }),
   };
 }
 
-async function assertLineOfInquiry(inquiryId: string, lineId: string) {
+export async function assertLineOfInquiry(inquiryId: string, lineId: string) {
   const prisma = prismaOrThrow();
   const line = await prisma.commercialInquiryLine.findFirst({
     where: { id: lineId, inquiry: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] } },
@@ -306,6 +310,7 @@ async function assertLineOfInquiry(inquiryId: string, lineId: string) {
       drumSchedule: true,
       cableTolerancePercent: true,
       requestedLengthMeters: true,
+      configurationPayload: true,
       inquiry: { select: { id: true, isCurrent: true, status: true, commercialMetadata: true } },
     },
   });
@@ -318,7 +323,7 @@ function closedReason(status: string): string | null {
   return status === 'CANCELLED' || status === 'CLOSED' ? `This quotation is ${status.toLowerCase()} and is read-only.` : null;
 }
 
-function assertWritable(inquiry: { id: string; isCurrent: boolean; status: string; commercialMetadata: unknown }, actor: RequestActor) {
+export function assertWritable(inquiry: { id: string; isCurrent: boolean; status: string; commercialMetadata: unknown }, actor: RequestActor) {
   if (!inquiry.isCurrent) throw new QuotationFlowError('This is an earlier version and is read-only.', 'INVALID_STATE');
   const closed = closedReason(inquiry.status);
   if (closed) throw new QuotationFlowError(closed, 'INVALID_STATE');
@@ -401,7 +406,7 @@ export async function updateTechnicalOfficeLine(inquiryId: string, lineId: strin
   return getTechnicalOfficeQuotation(line.inquiryId, actor);
 }
 
-async function loadWritableInquiry(inquiryId: string, actor: RequestActor) {
+export async function loadWritableInquiry(inquiryId: string, actor: RequestActor) {
   const prisma = prismaOrThrow();
   const inquiry = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
@@ -436,6 +441,7 @@ export async function addTechnicalOfficeLine(inquiryId: string, body: Record<str
   const prisma = prismaOrThrow();
   const inquiry = await loadWritableInquiry(inquiryId, actor);
   const length = requiredLength(body.requestedLengthMeters);
+  assertAddedLineSpec(body);
   if (body.custom === true) {
     const description = englishText(body.description, 'The cable description', 500);
     if (!description) throw new QuotationFlowError('Describe the cable before you add it.', 'VALIDATION_FAILED');
@@ -468,6 +474,8 @@ export async function addTechnicalOfficeLine(inquiryId: string, body: Record<str
         throw err;
       }
     }
+    // The cable's specs (read from its file or typed by the engineer) and its tolerance go on the line.
+    await writeAddedLineSpec(added.id, body, actor, design ? String(design.fileName || '') : null);
     await recordTechnicalActivity(inquiry.id, actor, 'CABLE_ADDED', `Line ${added.lineNumber} added (${source.toLowerCase()}): ${description}, ${fmtMetres(length)}.`);
     return getTechnicalOfficeQuotation(inquiry.id, actor);
   }
@@ -482,6 +490,7 @@ export async function addTechnicalOfficeLine(inquiryId: string, body: Record<str
     : null;
   if (!cable) throw new QuotationFlowError('Choose a cable from the Cable Master.', 'VALIDATION_FAILED');
   const added = await addInquiryLine(inquiry.id, { materialNumber, requestedLengthMeters: length, requestedQuantity: 1 }, actor);
+  await writeAddedLineSpec(added.id, { tolerancePercent: body.tolerancePercent }, actor, null);
   await recordTechnicalActivity(inquiry.id, actor, 'CABLE_ADDED', `Line ${added.lineNumber} added: ${materialNumber}, ${fmtMetres(length)}.`);
   return getTechnicalOfficeQuotation(inquiry.id, actor);
 }
@@ -516,16 +525,22 @@ export interface DrumSuggestion {
 
 /** The drums the optimizer proposes for one cable and length. Reads only; nothing is saved. */
 async function proposeDrums(
-  line: { id: string; materialNumber: string | null; drumSchedule: unknown; cableTolerancePercent: unknown },
+  line: { id: string; materialNumber: string | null; drumSchedule: unknown; cableTolerancePercent: unknown; configurationPayload?: unknown },
   totalLengthInput: unknown,
   toleranceInput: unknown
 ): Promise<DrumSuggestion> {
   const totalLengthM = parseAutoOptimizeTotalLength(totalLengthInput);
   if (totalLengthM == null) throw new QuotationFlowError('Enter a required length above zero first.', 'VALIDATION_FAILED');
-  if (!line.materialNumber) throw new QuotationFlowError('This cable is not in the Cable Master, so its drums are set by hand.', 'VALIDATION_FAILED');
-  const cable = await prismaOrThrow().cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: { diameter: true, weight: true } });
-  const diameter = Number(cable?.diameter);
-  const weight = Number(cable?.weight);
+  // A custom cable is proposed drums from the diameter and weight on its line (read from its design file or typed in).
+  const custom = line.materialNumber ? null : lineDiameterAndWeight(line.configurationPayload);
+  if (!line.materialNumber && !custom) {
+    throw new QuotationFlowError('This cable is not in the Cable Master: enter its diameter and weight (Cable specs) to get drums proposed, or set them by hand.', 'VALIDATION_FAILED');
+  }
+  const cable = line.materialNumber
+    ? await prismaOrThrow().cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: { diameter: true, weight: true } })
+    : null;
+  const diameter = custom ? custom.diameterMm : Number(cable?.diameter);
+  const weight = custom ? custom.weightKgKm : Number(cable?.weight);
   if (!(diameter > 0) || !(weight > 0)) {
     throw new QuotationFlowError('This cable has no diameter or weight in the Cable Master, so drums cannot be proposed.', 'VALIDATION_FAILED');
   }

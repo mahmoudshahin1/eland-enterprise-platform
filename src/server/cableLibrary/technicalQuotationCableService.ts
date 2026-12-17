@@ -1,0 +1,210 @@
+/**
+ * The cable library on a Technical Office quotation: Rematch all / Rematch one cable, the cable history,
+ * the specs of a custom cable, "Use this" from a rematch, and adding many cables at once from an uploaded file.
+ * The version lock and the roles are the quotation page's own (only the engineer holding it changes it).
+ */
+import type { Prisma } from '@prisma/client';
+import { getPrisma } from '../db';
+import type { RequestActor } from '../auth';
+import { issue } from '../../platform/errors/domainError';
+import { updateInquiryLine } from '../commercialRepository';
+import {
+  addTechnicalOfficeLine,
+  assertLineOfInquiry,
+  assertWritable,
+  getTechnicalOfficeQuotation,
+  loadWritableInquiry,
+  recordTechnicalActivity,
+  requireEngineer,
+  requireViewer,
+} from '../quotationFlowTechnicalRepository';
+import { cleanCableParams, describeCableParams, readCableParameters, type CableParams } from '../../domain/cableLibrary/cableParameters';
+import { readLineCableSpec, writeLineCableSpec } from '../../domain/cableLibrary/lineCableSpec';
+import { CABLE_SOURCE_LABEL, type CableLibrarySourceKind } from '../../domain/cableLibrary/cableRematch';
+import { CABLE_MASTER_SELECT, cableMasterParams, loadCableLibrary, type CableLibraryContext } from './cableLibraryRepository';
+import { matchAgainst, type CableMatchResult } from './cableRematchService';
+
+function db() {
+  const prisma = getPrisma();
+  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
+  return prisma;
+}
+
+/** The quotation's customer (for its own cables) and every version of it (left out of its own history). */
+export async function quotationLibraryContext(inquiryId: string): Promise<CableLibraryContext & { inquiryId: string }> {
+  const inquiry = await db().commercialInquiry.findFirst({
+    where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
+    select: { id: true, inquiryGroupKey: true, customerMasterId: true },
+  });
+  if (!inquiry) throw issue('NOT_FOUND', `Quotation ${inquiryId} was not found.`);
+  const versions = inquiry.inquiryGroupKey
+    ? await db().commercialInquiry.findMany({ where: { inquiryGroupKey: inquiry.inquiryGroupKey }, select: { id: true } })
+    : [{ id: inquiry.id }];
+  return { inquiryId: inquiry.id, customerMasterIds: inquiry.customerMasterId ? [inquiry.customerMasterId] : [], excludeInquiryIds: versions.map((v) => v.id) };
+}
+
+export interface QuotationLineMatch extends CableMatchResult {
+  lineId: string;
+  lineNumber: number;
+  description: string;
+  materialNumber: string | null;
+  params: CableParams;
+}
+
+/** Rematch all cables of the quotation, or one cable (`lineId`). Reading only: any role on the path may look. */
+export async function rematchQuotationCables(inquiryId: string, lineId: string | null, actor: RequestActor): Promise<{ lines: QuotationLineMatch[] }> {
+  requireViewer(actor);
+  const ctx = await quotationLibraryContext(inquiryId);
+  const lines = await db().commercialInquiryLine.findMany({
+    where: { inquiryId: ctx.inquiryId, ...(lineId ? { id: lineId } : {}) },
+    orderBy: { lineNumber: 'asc' },
+    select: { id: true, lineNumber: true, materialNumber: true, cableDescription: true, configurationPayload: true },
+  });
+  if (lineId && lines.length === 0) throw issue('NOT_FOUND', 'That cable line is not on this quotation.');
+  const materials = lines.map((l) => l.materialNumber).filter((m): m is string => Boolean(m));
+  const masters = materials.length
+    ? await db().cableMaster.findMany({
+        where: { materialNumber: { in: materials } },
+        select: CABLE_MASTER_SELECT,
+      })
+    : [];
+  const masterParams = new Map(masters.map((m) => [m.materialNumber, cableMasterParams(m)]));
+  const library = await loadCableLibrary(ctx);
+  return {
+    lines: lines.map((l) => {
+      const params = cleanCableParams({
+        ...readCableParameters(l.cableDescription),
+        ...(l.materialNumber ? masterParams.get(l.materialNumber) ?? {} : {}),
+        ...(readLineCableSpec(l.configurationPayload)?.params ?? {}),
+      });
+      // A Cable Master cable is not offered back to itself.
+      const others = l.materialNumber ? library.filter((c) => !(c.source === 'CABLE_MASTER' && c.materialNumber === l.materialNumber)) : library;
+      return {
+        lineId: l.id,
+        lineNumber: l.lineNumber,
+        description: l.cableDescription,
+        materialNumber: l.materialNumber,
+        params,
+        ...matchAgainst({ materialNumber: l.materialNumber, params }, others),
+      };
+    }),
+  };
+}
+
+/** The engineer edits a custom cable's specs; diameter and weight then feed the drum suggestion. */
+export async function saveQuotationLineSpec(inquiryId: string, lineId: string, body: Record<string, unknown>, actor: RequestActor) {
+  requireEngineer(actor);
+  const line = await assertLineOfInquiry(inquiryId, lineId);
+  assertWritable(line.inquiry, actor);
+  const params = cleanCableParams(body.params);
+  const current = readLineCableSpec(line.configurationPayload);
+  const payload = writeLineCableSpec(line.configurationPayload, {
+    params,
+    origin: current?.origin === 'DESIGN_FILE' || current?.origin === 'MATCH' ? current.origin : 'MANUAL',
+    fileName: current?.fileName ?? null,
+    matchedFrom: current?.matchedFrom ?? null,
+    updatedBy: actor.name || actor.email || null,
+  });
+  const patch: { configurationPayload: Prisma.InputJsonValue; cableTolerancePercent?: number | null } = { configurationPayload: payload as Prisma.InputJsonValue };
+  if (body.tolerancePercent !== undefined) {
+    const n = body.tolerancePercent === null || body.tolerancePercent === '' ? null : Number(body.tolerancePercent);
+    if (n !== null && (!Number.isFinite(n) || n < 0 || n > 100)) throw issue('VALIDATION_FAILED', 'The tolerance must be a number from 0 to 100 %.');
+    patch.cableTolerancePercent = n;
+  }
+  await updateInquiryLine(line.inquiryId, lineId, patch as never, actor);
+  await recordTechnicalActivity(line.inquiryId, actor, 'LINE_CHANGED', `Line ${line.lineNumber}: cable specs saved (${describeCableParams(params) || 'cleared'}).`);
+  return getTechnicalOfficeQuotation(line.inquiryId, actor);
+}
+
+/**
+ * "Use this" from a rematch. A Cable Master cable replaces the line's cable (its length, drums tolerance and
+ * files stay); any other cable (C2 library, an earlier quotation or VIP request) gives its specs to the line.
+ */
+export async function useCableMatchOnLine(inquiryId: string, lineId: string, body: Record<string, unknown>, actor: RequestActor) {
+  requireEngineer(actor);
+  const line = await assertLineOfInquiry(inquiryId, lineId);
+  assertWritable(line.inquiry, actor);
+  const source = String(body.source || '') as CableLibrarySourceKind;
+  const id = String(body.id || '');
+  if (!CABLE_SOURCE_LABEL[source] || !id) throw issue('VALIDATION_FAILED', 'Choose a cable from the rematch result.');
+  const ctx = await quotationLibraryContext(inquiryId);
+  const library = await loadCableLibrary(ctx, [source]);
+  const picked = library.find((c) => c.id === id);
+  if (!picked) throw issue('NOT_FOUND', 'That cable is no longer in the library. Rematch again.');
+  const materialNumber = source === 'CABLE_MASTER' ? picked.materialNumber : null;
+  if (materialNumber) {
+    await updateInquiryLine(line.inquiryId, lineId, { materialNumber, cableDescription: picked.description }, actor);
+    await db().commercialInquiryLine.update({ where: { id: lineId }, data: { cableAuthorityStatus: 'EXISTING_CABLE', status: 'CABLE_VALIDATED' } });
+    await recordTechnicalActivity(line.inquiryId, actor, 'CABLE_MATCHED', `Line ${line.lineNumber}: Cable Master cable ${materialNumber} used (rematch).`);
+  } else {
+    const payload = writeLineCableSpec(line.configurationPayload, {
+      params: picked.params,
+      origin: 'MATCH',
+      matchedFrom: { source, id, reference: picked.reference ?? null, matchPercent: typeof body.matchPercent === 'number' ? body.matchPercent : null },
+      updatedBy: actor.name || actor.email || null,
+    });
+    await updateInquiryLine(line.inquiryId, lineId, { configurationPayload: payload as never }, actor);
+    await recordTechnicalActivity(line.inquiryId, actor, 'CABLE_MATCHED', `Line ${line.lineNumber}: specs taken from ${CABLE_SOURCE_LABEL[source].toLowerCase()} ${picked.reference ?? ''}.`.replace(' .', '.'));
+  }
+  return getTechnicalOfficeQuotation(line.inquiryId, actor);
+}
+
+interface BulkCable {
+  description?: unknown;
+  lengthMeters?: unknown;
+  tolerancePercent?: unknown;
+  params?: unknown;
+  /** Set when the engineer took a match: a Cable Master cable becomes a Cable Master line. */
+  use?: { source?: unknown; id?: unknown; materialNumber?: unknown; reference?: unknown; matchPercent?: unknown } | null;
+  /** Which uploaded file the cable came from (its design file on the line). */
+  fileIndex?: unknown;
+}
+
+export interface BulkAddResult {
+  added: number;
+  failed: Array<{ position: number; description: string; reason: string }>;
+}
+
+/** Each cable of an uploaded file becomes a line: a matched Cable Master cable, or a custom cable with its specs and file. */
+export async function addQuotationCablesInBulk(inquiryId: string, body: Record<string, unknown>, actor: RequestActor) {
+  requireEngineer(actor);
+  const inquiry = await loadWritableInquiry(inquiryId, actor);
+  const cables: BulkCable[] = Array.isArray(body.cables) ? (body.cables as BulkCable[]).slice(0, 200) : [];
+  const files = Array.isArray(body.files) ? (body.files as Array<Record<string, unknown>>) : [];
+  if (cables.length === 0) throw issue('VALIDATION_FAILED', 'Choose at least one cable to add.');
+  const result: BulkAddResult = { added: 0, failed: [] };
+  for (const [i, cable] of cables.entries()) {
+    const params = cleanCableParams(cable.params);
+    const description = String(cable.description ?? '').trim() || describeCableParams(params);
+    const length = Number(cable.lengthMeters) > 0 ? Number(cable.lengthMeters) : 1000;
+    const use = cable.use && typeof cable.use === 'object' ? cable.use : null;
+    const useMaterial = use && use.source === 'CABLE_MASTER' && typeof use.materialNumber === 'string' ? use.materialNumber : null;
+    const file = typeof cable.fileIndex === 'number' ? files[cable.fileIndex] : undefined;
+    try {
+      if (useMaterial) {
+        await addTechnicalOfficeLine(inquiry.id, { materialNumber: useMaterial, requestedLengthMeters: length, tolerancePercent: cable.tolerancePercent }, actor);
+      } else {
+        await addTechnicalOfficeLine(
+          inquiry.id,
+          {
+            custom: true,
+            description,
+            requestedLengthMeters: length,
+            source: 'DESIGN_FILE',
+            notes: use ? `Specs from ${String(use.reference ?? '')}`.trim() : '',
+            designFile: file ? { fileName: file.fileName, mimeType: file.mimeType, contentBase64: file.contentBase64 } : undefined,
+            spec: params,
+            specOrigin: use ? 'MATCH' : undefined,
+            matchedFrom: use ? { source: String(use.source), id: String(use.id ?? ''), reference: use.reference ? String(use.reference) : null, matchPercent: Number(use.matchPercent) || null } : undefined,
+            tolerancePercent: cable.tolerancePercent,
+          },
+          actor
+        );
+      }
+      result.added += 1;
+    } catch (err) {
+      result.failed.push({ position: i + 1, description, reason: err instanceof Error ? err.message : 'The cable was not added.' });
+    }
+  }
+  return { ...result, technical: await getTechnicalOfficeQuotation(inquiry.id, actor) };
+}

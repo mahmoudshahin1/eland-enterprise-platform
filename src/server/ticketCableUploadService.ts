@@ -257,9 +257,10 @@ export async function uploadSingleTicketWorkbook(
   });
   if (!request) throw issue('NOT_FOUND', `Technical Office request ${requestId} not found.`);
   assertRequestInScope(await resolveActorVisibility(actor), request);
-  if (!request.inquiryLineId || !request.inquiryLine) {
-    throw issue('VALIDATION_FAILED', 'This Technical Office request has no linked inquiry line.');
-  }
+  // A request without an inquiry line (raised from a ticket or an import) is still built: its uploaded design
+  // is kept as a DesignBom linked to the request through the request's event, not through a line match.
+  const lineId = request.inquiryLineId && request.inquiryLine ? request.inquiryLineId : null;
+  const requestDescription = request.inquiryLine?.cableDescription || request.freeTextSpecification || request.reason || null;
   if (['APPROVED', 'IMPLEMENTED', 'REJECTED', 'CUSTOMER_CANCELLED'].includes(String(request.customCableState || ''))) {
     throw issue('CONFLICT', `Cannot upload a cable file when request state is ${request.customCableState}.`);
   }
@@ -311,7 +312,7 @@ export async function uploadSingleTicketWorkbook(
           warningsJson: {},
           metricsJson: {
             mode: 'SINGLE_TICKET_UPLOAD',
-            sourceInquiryLineId: request.inquiryLineId,
+            sourceInquiryLineId: lineId,
             requestId: request.id,
             bypassedImportMakerChecker: true,
           } as Prisma.InputJsonValue,
@@ -427,8 +428,7 @@ export async function uploadSingleTicketWorkbook(
               (r.normalized.designation as string | null) ??
               (r.normalized.description as string | null) ??
               prev?.designation ??
-              request.inquiryLine!.cableDescription ??
-              null,
+              requestDescription,
             type: (r.normalized.type as string | null) ?? prev?.type ?? 'CABLE',
             diameterMm: Number.isFinite(diameter) && diameter > 0 ? diameter : prev?.diameterMm ?? null,
             weightKgKm: Number.isFinite(weight) && weight > 0 ? weight : prev?.weightKgKm ?? null,
@@ -477,7 +477,7 @@ export async function uploadSingleTicketWorkbook(
             type: seed.type,
             status: 'PENDING_APPROVAL',
             itemCount: matchingItems.length,
-            sourceInquiryLineId: request.inquiryLineId,
+            sourceInquiryLineId: lineId,
           },
         });
 
@@ -529,8 +529,8 @@ export async function uploadSingleTicketWorkbook(
       let linkedMatch: RequestCableMatchDto | null = null;
       if (primary) {
         const targetSpec = buildCableSpecFromInquiryLine({
-          cableDescription: request.inquiryLine!.cableDescription,
-          configurationPayload: request.inquiryLine!.configurationPayload,
+          cableDescription: request.inquiryLine?.cableDescription ?? requestDescription ?? '',
+          configurationPayload: request.inquiryLine?.configurationPayload ?? null,
           requestConfiguration: request.configuration,
         });
         const candidateSpec = buildCableSpecFromDesignBom({
@@ -539,30 +539,54 @@ export async function uploadSingleTicketWorkbook(
           designation: primary.designation,
           variant: primary.variant,
           status: 'PENDING_APPROVAL',
-          sourceInquiryLineId: request.inquiryLineId,
+          sourceInquiryLineId: lineId,
           items: primary.items,
           attributeOverrides: primary.seed.attributeOverrides,
           diameterMm: primary.seed.diameterMm,
           weightKgKm: primary.seed.weightKgKm,
         });
         const breakdown = buildMatchedFieldsBreakdown(targetSpec, candidateSpec);
-        await tx.inquiryLineCableMatch.updateMany({
-          where: { inquiryLineId: request.inquiryLineId!, status: 'LINKED' },
-          data: { status: 'SUGGESTED', linkedByUserId: null, linkedAt: null },
-        });
-        const matchRow = await tx.inquiryLineCableMatch.create({
-          data: {
-            inquiryLineId: request.inquiryLineId!,
+        let matchRow: {
+          id: string;
+          inquiryLineId: string;
+          source: string;
+          designBomId: string | null;
+          cableMasterMaterialNumber: string | null;
+          status: string;
+          linkedByUserId: string | null;
+          linkedAt: Date | null;
+        };
+        if (lineId) {
+          await tx.inquiryLineCableMatch.updateMany({
+            where: { inquiryLineId: lineId, status: 'LINKED' },
+            data: { status: 'SUGGESTED', linkedByUserId: null, linkedAt: null },
+          });
+          matchRow = await tx.inquiryLineCableMatch.create({
+            data: {
+              inquiryLineId: lineId,
+              source: 'DESIGN_BOM_IMPORT',
+              designBomId: primary.id,
+              cableMasterMaterialNumber: primary.materialNumber,
+              matchScore: breakdown.score,
+              matchedFields: breakdown as unknown as Prisma.InputJsonValue,
+              status: 'LINKED',
+              linkedByUserId: actor.id,
+              linkedAt: now,
+            },
+          });
+        } else {
+          // No inquiry line to hold a match row: the request's event below is the link.
+          matchRow = {
+            id: `request:${request.id}:${primary.id}`,
+            inquiryLineId: '',
             source: 'DESIGN_BOM_IMPORT',
             designBomId: primary.id,
             cableMasterMaterialNumber: primary.materialNumber,
-            matchScore: breakdown.score,
-            matchedFields: breakdown as unknown as Prisma.InputJsonValue,
             status: 'LINKED',
-            linkedByUserId: actor.id,
+            linkedByUserId: actor.id ?? null,
             linkedAt: now,
-          },
-        });
+          };
+        }
         await tx.technicalOfficeRequestEvent.create({
           data: {
             requestId: request.id,
@@ -578,7 +602,8 @@ export async function uploadSingleTicketWorkbook(
               importBatchId: batch.id,
               designBomId: primary.id,
               materialNumber: primary.materialNumber,
-              matchId: matchRow.id,
+              matchId: lineId ? matchRow.id : null,
+              linkedToRequestOnly: !lineId,
             },
           },
         });
@@ -623,7 +648,7 @@ export async function uploadSingleTicketWorkbook(
       action: 'SINGLE_TICKET_CABLE_UPLOADED',
       newValue: {
         requestNumber: request.requestNumber,
-        inquiryLineId: request.inquiryLineId,
+        inquiryLineId: lineId,
         designBomCount: dbOutcome.promoted.length,
         bypassedImportMakerChecker: true,
       },

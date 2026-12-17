@@ -133,7 +133,7 @@ describe('Phase 4 authorization, Option A take, B1 delegation, SLA targets & cyc
     await assert.doesNotReject(() => assertNoReportingCycleTx(tx, 'u-eng', 'u-mgr'));
   });
 
-  it('HTTP endpoints enforce 403 FORBIDDEN on S2 Dispatch Queue & engineer take (Option A)', async () => {
+  it('HTTP endpoints give a plain engineer their own VIP list and 403 on the section-head dashboard (Option A)', async () => {
     const app = express();
     app.use(express.json());
     app.use('/api/custom-cable-requests', customCableRouter);
@@ -151,11 +151,11 @@ describe('Phase 4 authorization, Option A take, B1 delegation, SLA targets & cyc
       });
       const headers = { Authorization: `Bearer ${engToken}`, 'Content-Type': 'application/json' };
 
-      // S2 Dispatch Queue -> 403 FORBIDDEN for plain engineer
+      // VIP Custom Cables (WP-G, item 21): a plain engineer gets their own list, never the unassigned pool.
       const s2Res = await fetch(`${base}/api/custom-cable-requests?stage=technical_office`, { headers });
-      assert.equal(s2Res.status, 403);
-      const s2Body = await s2Res.json();
-      assert.equal(s2Body.code, 'FORBIDDEN');
+      assert.equal(s2Res.status, 200);
+      const s2Body = (await s2Res.json()) as { requests: Array<{ holderUserId: string | null }> };
+      assert.ok(s2Body.requests.every((r) => r.holderUserId !== null));
 
       // S1 Dashboard -> 403 FORBIDDEN for plain engineer
       const s1Res = await fetch(`${base}/api/technical-office/dashboard/section-head`, { headers });
