@@ -104,8 +104,10 @@ export const BottleneckPanel: React.FC<{ insights: ManagerInsights }> = ({ insig
           <>
             Slowest: <strong>{rows.find((r) => r.department === b.slowest)?.label}</strong> (red). Measured on {b.measured} priced quotations.
           </>
+        ) : b.measured ? (
+          `Measured on ${b.measured} priced quotations; no department has waiting time yet.`
         ) : (
-          'No priced quotations to measure yet.'
+          `Nothing measured yet: no quotation was priced in the last ${b.days} days. Waiting now is listed beside each department.`
         )}
       </p>
     </ChartFrame>

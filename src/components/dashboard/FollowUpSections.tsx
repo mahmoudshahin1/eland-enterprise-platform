@@ -35,10 +35,10 @@ export const NowSection: React.FC<{ page: FollowUpPage; onPick: (card: NowCard) 
         {card('open', 'Open now', n.open, `${n.inProgress} in progress`)}
         {card('onHold', 'On hold', n.onHold)}
         {card('atProcurement', 'At Procurement', n.atProcurement)}
-        {page.scope !== 'engineer' ? card('inBox', 'In the box', n.inBox, 'Nobody took it yet') : card('vipOpen', 'VIP cable requests', n.vipOpen)}
+        {page.scope !== 'engineer' ? card('inBox', 'In the box', n.inBox, 'Nobody took it yet') : card('vipOpen', 'VIP requests', n.vipOpen, 'One per inquiry')}
         {card('late', 'Late', n.late, 'Over 3 working days')}
         {card('nearLimit', 'Close to the limit', n.nearLimit, 'Within a working day')}
-        {page.scope !== 'engineer' && card('vipOpen', 'VIP cable requests', n.vipOpen)}
+        {page.scope !== 'engineer' && card('vipOpen', 'VIP requests', n.vipOpen, 'One per inquiry')}
       </Grid>
       {n.oldest.length > 0 && (
         <div className="eq-panel p-3">
@@ -62,13 +62,17 @@ export const NowSection: React.FC<{ page: FollowUpPage; onPick: (card: NowCard) 
   );
 };
 
-export const OutputSection: React.FC<{ page: FollowUpPage }> = ({ page }) => {
+/**
+ * Output: today's number opens the list finished today (Done today). The week, month and daily average
+ * are counts of rounds with no list of their own, so they are figures only.
+ */
+export const OutputSection: React.FC<{ page: FollowUpPage; onOpenToday?: () => void }> = ({ page, onOpenToday }) => {
   const o = page.output;
   const line = (c: FollowUpPage['output']['today']) => `${c.released} released · ${c.returned} returned · ${c.rejected} rejected`;
   return (
-    <FollowSection title="Output" note="Finished rounds: released, returned to Sales or rejected" testId="follow-output">
+    <FollowSection title="Output" note="Finished rounds: released, returned to Sales or rejected. Only today has a list." testId="follow-output">
       <Grid>
-        <DashboardStatCard size="compact" label="Today" value={o.today.total} subtitle={line(o.today)} />
+        <DashboardStatCard size="compact" label="Today" value={o.today.total} subtitle={line(o.today)} {...(onOpenToday ? { onViewAll: onOpenToday, viewAllLabel: 'Show' } : {})} />
         <DashboardStatCard size="compact" label="This week (from Sunday)" value={o.week.total} subtitle={line(o.week)} />
         <DashboardStatCard size="compact" label="This month" value={o.month.total} subtitle={line(o.month)} />
         <DashboardStatCard size="compact" label="Average a working day" value={o.trend.length ? Math.round((o.trend.reduce((n, d) => n + d.total, 0) / o.trend.length) * 10) / 10 : '—'} subtitle="Last 20 working days" />
@@ -82,7 +86,7 @@ export const OutputSection: React.FC<{ page: FollowUpPage }> = ({ page }) => {
 
 export const TimeQualitySection: React.FC<{ page: FollowUpPage }> = ({ page }) => (
   <div className="grid gap-4 lg:grid-cols-2">
-    <FollowSection title="Time" note="Working time, Sunday to Thursday, hold left out" testId="follow-time">
+    <FollowSection title="Time" note="Averages, figures only: working time, Sunday to Thursday, hold left out" testId="follow-time">
       <div className="grid grid-cols-2 gap-3">
         <DashboardStatCard size="compact" label="Time to take" value={num(page.time.avgHoursToTake, 'h')} subtitle="From the box to an engineer" />
         <DashboardStatCard size="compact" label="Per quotation" value={num(page.time.avgWorkingDaysPerQuotation, 'days')} subtitle="Average this month" />
@@ -90,7 +94,7 @@ export const TimeQualitySection: React.FC<{ page: FollowUpPage }> = ({ page }) =
         <DashboardStatCard size="compact" label="On hold this week" value={`${page.time.holdHoursThisWeek} h`} subtitle="Working hours held" />
       </div>
     </FollowSection>
-    <FollowSection title="Quality and SLA" note="This month" testId="follow-quality">
+    <FollowSection title="Quality and SLA" note="This month, figures only" testId="follow-quality">
       <div className="grid grid-cols-2 gap-3">
         <DashboardStatCard size="compact" label="Right first time" value={pct(page.quality.rightFirstTimePct)} subtitle={`${page.quality.cameBack} of ${page.quality.releasedMonth} releases came back`} />
         <DashboardStatCard size="compact" label="On time" value={pct(page.sla.onTimePct)} subtitle={`Late: ${pct(page.sla.latePct)} of ${page.sla.finishedMonth}`} />

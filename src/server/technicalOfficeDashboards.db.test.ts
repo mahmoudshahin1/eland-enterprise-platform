@@ -5,19 +5,23 @@ import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import type { RequestActor } from './auth';
 import { workingMsBetween } from '../domain/quotationFlow';
+import { cairoYmd } from '../domain/technicalOfficeMetrics';
 import {
+  cairoStartOfToday,
   getTechnicalOfficeEngineerDashboard,
   getTechnicalOfficeManagerDashboard,
+  listSalesQuotationFlows,
   listTechnicalOfficeFilterOptions,
   listTechnicalOfficeQuotations,
   resetTechnicalOfficeDashboardCache,
   runQuotationFlowAction,
 } from './quotationFlowService';
-import { getTechnicalOfficeFollowUp } from './technicalOfficeFollowUpService';
+import { getTechnicalOfficeFollowUp, resetTechnicalOfficeFollowUpCache } from './technicalOfficeFollowUpService';
 import { getTechnicalOfficeAssignSummary, listTechnicalOfficeAssignQueue } from './technicalOfficeAssignService';
 import { getTechnicalOfficeManagerInsights, resetTechnicalOfficeInsightsCache } from './technicalOfficeInsightsService';
 import { getSalesDashboard } from './salesDashboardService';
 import { getCompanyOverview, resetCompanyOverviewCache } from './companyOverviewService';
+import { otherErrorStatus } from './platformAdminRoutes';
 
 dotenv.config();
 
@@ -301,8 +305,9 @@ describe('Technical Office dashboards, Assign screen and team follow-up', { skip
       assert.equal(trend.get('2026-12-02'), 1);
       assert.equal(trend.get('2026-12-03'), 1);
       assert.ok(!trend.has('2026-12-11') && !trend.has('2026-12-12'), 'Friday and Saturday are not working days');
-      // Time: (1 + 3.5 + 1 + 0.25) / 4 = 1.44 working days; take 2 h, 0, 0, 0 = 0.5 h; 138 h over 5 cables = 27.6 h.
-      assert.equal(page.time.avgWorkingDaysPerQuotation, 1.44);
+      // Time per quotation (its rounds added first; R3's two rounds are one quotation): (1 + 3.5 + (1 + 0.25)) / 3 = 1.92
+      // working days; take 2 h, 0, 0, 0 = 0.5 h; 138 h over 5 cables = 27.6 h.
+      assert.equal(page.time.avgWorkingDaysPerQuotation, 1.92);
       assert.equal(page.time.avgHoursToTake, 0.5);
       assert.equal(page.time.avgWorkingHoursPerCable, 27.6);
       assert.equal(page.time.holdHoursThisWeek, 13, 'R2 on hold Sunday 00:00 to 10:00 Cairo, R6 on hold 11:00 to 14:00 Cairo today');
@@ -506,9 +511,177 @@ describe('Technical Office dashboards, Assign screen and team follow-up', { skip
       assert.deepEqual(forEngineer.sections.map((s) => s.key), ['sales', 'technicalOffice', 'procurement', 'costing', 'orders', 'masterData']);
       assert.deepEqual(forSales.sections, forEngineer.sections);
       const to = forEngineer.sections.find((s) => s.key === 'technicalOffice')!;
-      assert.ok((to.cards.find((c) => c.key === 'vip')?.value ?? 0) >= 2);
+      // VIP requests count once per inquiry (the fixture's two requests share one inquiry).
+      assert.ok((to.cards.find((c) => c.key === 'vip')?.value ?? 0) >= 1);
       assert.ok((to.cards.find((c) => c.key === 'late')?.value ?? 0) >= 1);
       await assert.rejects(getCompanyOverview(people.customer), /Customer users/);
+    });
+  });
+  /**
+   * Review fx-4: every number opens the list it counts. Each dashboard count is compared with the total
+   * of the list its link opens, read the same moment from the same database (whatever else it holds).
+   */
+  describe('a number equals the list it opens (review fx-4 #1, #3, #4, #6, #7, #8, #9, #10, #13, #17)', () => {
+    const SEND = 'send_to_technical_office';
+    const today = (h: number) => new Date(cairoStartOfToday(new Date()).getTime() + h * 3600_000).toISOString();
+
+    before(async () => {
+      const prisma = getPrisma()!;
+      const s = people.sales.id as string;
+      const c = people.costing.id as string;
+      // Priced, then the commercial quotation made from it (status QUOTED): no longer "ready for the customer".
+      await quotation('PQ', {
+        lines: [true],
+        region: 'LOCAL',
+        steps: [
+          [SEND, 'TECHNICAL_OFFICE', 'IN_BOX', s, '2026-12-14T08:00:00.000Z'],
+          ['release', 'COSTING', 'RELEASED', people.eng2.id as string, '2026-12-14T12:00:00.000Z'],
+          ['costing_complete', 'SALES', 'RELEASED', c, '2026-12-15T09:00:00.000Z'],
+        ],
+      });
+      await prisma.commercialInquiry.update({ where: { id: q.PQ }, data: { status: 'QUOTED' } });
+      // Three in the box sent the same instant earlier today, and one sent yesterday (the paging tie and "since yesterday").
+      for (const k of ['TIE1', 'TIE2', 'TIE3']) {
+        await quotation(k, { lines: [true], region: 'LOCAL', steps: [[SEND, 'TECHNICAL_OFFICE', 'IN_BOX', s, today(0.5)]] });
+      }
+      await quotation('YEST', { lines: [true], region: 'LOCAL', steps: [[SEND, 'TECHNICAL_OFFICE', 'IN_BOX', s, new Date(cairoStartOfToday(new Date()).getTime() - 3 * 3600_000).toISOString()]] });
+      // A VIP request the office sent on to Costing today (the workflow's approve step).
+      const vipInquiry = await prisma.commercialInquiry.create({
+        data: { inquiryNumber: `INQ-${stamp}-VIPDONE`, customerId: `C-${stamp}`, customerName: `VIP Done ${stamp}`, inquiryGroupKey: `INQ-${stamp}-VIPDONE`, marketRegion: 'LOCAL' },
+      });
+      const done = await prisma.technicalOfficeRequest.create({
+        data: {
+          requestNumber: `TCR-${stamp}-DONE`,
+          canonicalStatus: 'IN_COSTING',
+          displayStatus: 'In costing',
+          configuration: {},
+          reason: `Done ${stamp}`,
+          customer: `VIP Done ${stamp}`,
+          inquiryId: vipInquiry.id,
+          customCableState: 'COSTING_IN_PROGRESS',
+          assignedToUserId: people.eng1.id as string,
+          // Touched long after the office step: "done today" must read the step, not updatedAt.
+          updatedAt: new Date(Date.now() + 1000),
+        },
+      });
+      await prisma.technicalOfficeRequestEvent.create({
+        data: { requestId: done.id, toCanonicalStatus: 'IN_COSTING', toDisplayStatus: 'In costing', metadata: { action: 'approve' }, createdAt: new Date(today(1)) },
+      });
+      resetTechnicalOfficeDashboardCache();
+      resetTechnicalOfficeInsightsCache();
+      resetCompanyOverviewCache();
+      resetTechnicalOfficeFollowUpCache();
+    });
+
+    it('Sales dashboard: each "where now" group, open, sent this month and a customer bar equal the list they open', async () => {
+      for (const who of [people.salesMgr, people.sales]) {
+        const d = await getSalesDashboard(who);
+        const scope = d.scope === 'team' ? 'all' : 'mine';
+        const total = async (f: Record<string, unknown>) => (await listSalesQuotationFlows({ scope, pageSize: 1, ...f }, who)).total;
+        for (const w of d.byWhereNow) assert.equal(await total({ whereNow: w.key }), w.count, `${d.scope} ${w.key}`);
+        assert.equal(await total({ whereNow: 'OPEN' }), d.totals.open, `${d.scope} open`);
+        assert.equal(await total({ sentFrom: d.totals.sentMonthFrom }), d.totals.sentMonth, `${d.scope} sent this month`);
+        for (const c of d.customers.slice(0, 2)) assert.equal(await total({ customer: c.name, dateFrom: d.customersFrom }), c.quotations, `${d.scope} ${c.name}`);
+        for (const r of d.byRegion) assert.equal(await total({ whereNow: 'OPEN', region: r.region ?? 'NONE' }), r.open, `${d.scope} region ${r.region}`);
+      }
+    });
+
+    it('"Priced, ready for the customer" leaves out a quotation already made into a commercial quotation', async () => {
+      const priced = await listSalesQuotationFlows({ scope: 'all', whereNow: 'PRICED', search: `INQ-${stamp}-`, pageSize: 50 }, people.salesMgr);
+      const ids = priced.rows.map((r) => r.inquiryId);
+      assert.ok(ids.includes(q.R1), 'R1 is priced and not quoted yet');
+      assert.ok(!ids.includes(q.PQ), 'PQ was quoted: off the priced count');
+    });
+
+    it('company overview: the Sales cards and the flow bars equal the Sales list they open', async () => {
+      resetCompanyOverviewCache();
+      const o = await getCompanyOverview(people.salesMgr);
+      const total = async (f: Record<string, unknown>) => (await listSalesQuotationFlows({ scope: 'all', pageSize: 1, ...f }, people.salesMgr)).total;
+      const sales = o.sections.find((x) => x.key === 'sales')!;
+      const card = (k: string) => sales.cards.find((c) => c.key === k)!.value;
+      assert.equal(await total({ whereNow: 'DRAFT' }), card('drafts'));
+      assert.equal(await total({ whereNow: 'RETURNED' }), card('returned'));
+      assert.equal(await total({ whereNow: 'PRICED' }), card('priced'));
+      assert.equal(await total({ sentFrom: cairoYmd(new Date()) }), card('sentToday'));
+      for (const f of o.flow) if (f.groups.length) assert.equal(await total({ whereNow: f.groups.join(',') }), f.value, f.key);
+      for (const a of o.attention) assert.ok(a.count > 0 && a.section && a.card, a.key);
+    });
+
+    it('follow-up "Now" cards equal the Assign list filtered by holder: an engineer, a team or anyone', async () => {
+      const cases: Array<[{ scope: string; id?: string }, Record<string, unknown>]> = [
+        [{ scope: 'office' }, { holder: 'any' }],
+        [{ scope: 'team', id: 'EXPORT_AFRICA' }, { holder: 'team:EXPORT_AFRICA' }],
+        [{ scope: 'engineer', id: people.eng1.id as string }, { engineerId: people.eng1.id }],
+      ];
+      for (const [page, filter] of cases) {
+        const f = await getTechnicalOfficeFollowUp(page, people.manager, new Date());
+        const total = async (view: string, source: string) => (await listTechnicalOfficeAssignQueue({ view, source, pageSize: 1, ...filter }, people.manager)).total;
+        assert.equal(await total('open', 'SALES'), f.now.open, `${page.scope} open`);
+        assert.equal(await total('on_hold', 'SALES'), f.now.onHold, `${page.scope} on hold`);
+        assert.equal(await total('at_procurement', 'SALES'), f.now.atProcurement, `${page.scope} at Procurement`);
+        assert.equal(await total('open', 'VIP'), f.now.vipOpen, `${page.scope} VIP`);
+      }
+    });
+
+    it('the follow-up page is cached per scope and id; the access check still runs every time (review fx-4 #13)', async () => {
+      resetTechnicalOfficeFollowUpCache();
+      const a = await getTechnicalOfficeFollowUp({ scope: 'office' }, people.manager);
+      const b = await getTechnicalOfficeFollowUp({ scope: 'office' }, people.manager);
+      assert.equal(a, b, 'the second read comes from the cache');
+      const team = await getTechnicalOfficeFollowUp({ scope: 'team', id: 'EXPORT_AFRICA' }, people.manager);
+      assert.notEqual(team, a);
+      await assert.rejects(getTechnicalOfficeFollowUp({ scope: 'office' }, people.eng1), /only their own/);
+      resetTechnicalOfficeFollowUpCache();
+      assert.notEqual(await getTechnicalOfficeFollowUp({ scope: 'office' }, people.manager), a);
+    });
+
+    it('Assign: rows sent the same instant keep one order across pages; past the deepest page the server says so', async () => {
+      const keys: string[] = [];
+      for (let page = 1; page <= 3; page += 1) {
+        const r = await listTechnicalOfficeAssignQueue({ view: 'unassigned', search: `INQ-${stamp}-TIE`, page, pageSize: 1 }, people.manager);
+        assert.equal(r.total, 3);
+        keys.push(...r.rows.map((x) => x.key));
+      }
+      assert.equal(new Set(keys).size, 3, 'no row skipped or repeated');
+      const deep = await listTechnicalOfficeAssignQueue({ view: 'open', page: 9999, pageSize: 25 }, people.manager);
+      assert.equal(deep.maxPage, 21);
+      assert.equal(deep.page, 21, 'the page served, not the page asked');
+    });
+
+    it('"In the box since yesterday" equals the box sent before today; the received-today list holds today\'s arrivals', async () => {
+      const insights = await getTechnicalOfficeManagerInsights(people.manager);
+      const item = insights.attention.find((a) => a.key === 'waitingBox');
+      assert.ok(item && item.target.screen === 'assign');
+      const sentBefore = (item!.target as { sentBefore?: string }).sentBefore;
+      assert.equal(sentBefore, cairoYmd(new Date()));
+      const list = await listTechnicalOfficeAssignQueue({ view: 'unassigned', source: 'SALES', sentBefore, pageSize: 100 }, people.manager);
+      assert.equal(list.total, item!.count);
+      const mine = await listTechnicalOfficeAssignQueue({ view: 'unassigned', source: 'SALES', sentBefore, search: `INQ-${stamp}-`, pageSize: 100 }, people.manager);
+      const ids = mine.rows.map((r) => r.inquiryId);
+      assert.ok(ids.includes(q.YEST) && !ids.includes(q.TIE1), 'yesterday in, today out');
+
+      const received = await listTechnicalOfficeQuotations({ scope: 'received_today', search: `INQ-${stamp}-`, pageSize: 100 }, people.manager);
+      const got = received.rows.map((r) => r.inquiryId);
+      assert.ok(got.includes(q.TIE1) && got.includes(q.TIE2) && !got.includes(q.YEST));
+      const africa = await listTechnicalOfficeQuotations({ scope: 'received_today', region: 'EXPORT_AFRICA', search: `INQ-${stamp}-TIE`, pageSize: 100 }, people.manager);
+      assert.equal(africa.total, 0, 'the ring of another region lists none of them');
+      const open = await listTechnicalOfficeQuotations({ scope: 'received_today_open', search: `INQ-${stamp}-TIE`, pageSize: 100 }, people.manager);
+      assert.equal(open.total, 3, 'still in the box: not done');
+    });
+
+    it('the overview answers 503, not 403, when the database cannot be reached (review fx-4 optional)', () => {
+      assert.equal(otherErrorStatus({ code: 'DB_UNAVAILABLE' }), 503);
+      assert.equal(otherErrorStatus({ code: 'FORBIDDEN' }), 403);
+      assert.equal(otherErrorStatus({ code: 'X', http: 409 }), 409);
+    });
+
+    it('VIP "done today" reads the office\'s step to Costing, not the last update', async () => {
+      const done = await listTechnicalOfficeAssignQueue({ view: 'done_today', source: 'VIP', search: `VIP Done ${stamp}`, pageSize: 10 }, people.manager);
+      assert.equal(done.total, 1);
+      const row = done.rows[0];
+      assert.equal(row.status, 'done');
+      assert.equal(new Date(row.lastActionAt as string).toISOString(), today(1));
+      assert.deepEqual(row.assignableRequestIds, [], 'a request with Costing is not assigned from here');
     });
   });
 });

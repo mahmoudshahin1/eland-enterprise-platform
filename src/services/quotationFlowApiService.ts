@@ -507,10 +507,15 @@ export interface FlowListQuery {
   page?: number;
   pageSize?: number;
   scope?: string;
-  region?: MarketRegion | '';
+  /** NONE (Sales list only): quotations without a region. */
+  region?: MarketRegion | 'NONE' | '';
   priority?: QuotationPriority | '';
   status?: string;
   search?: string;
+  /** Sales list only: "where now" groups (one, several joined by commas, or OPEN). */
+  whereNow?: string;
+  /** Sales list only: last sent to the Technical Office on or after this day (YYYY-MM-DD). */
+  sentFrom?: string;
   customer?: string;
   refNo?: string;
   dateFrom?: string;

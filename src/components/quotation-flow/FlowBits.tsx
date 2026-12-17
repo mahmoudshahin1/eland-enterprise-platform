@@ -102,12 +102,18 @@ export const StatusDot: React.FC<{ toStatus: string; label: string }> = ({ toSta
 );
 
 /** Simple pager for the server-side paged lists. */
-export const Pager: React.FC<{ page: number; pageSize: number; total: number; onPage: (p: number) => void }> = ({ page, pageSize, total, onPage }) => {
-  const pages = Math.max(1, Math.ceil(total / pageSize));
+/**
+ * Previous / Next under a list. `maxPage` is the deepest page the server serves (the Assign screen
+ * stops at a fixed depth): the pager stops there and asks to narrow the filter for the rest.
+ */
+export const Pager: React.FC<{ page: number; pageSize: number; total: number; onPage: (p: number) => void; maxPage?: number }> = ({ page, pageSize, total, onPage, maxPage }) => {
+  const all = Math.max(1, Math.ceil(total / pageSize));
+  const pages = maxPage ? Math.min(all, maxPage) : all;
   return (
     <div className="flex items-center justify-between gap-2 border-t border-[#ccdcec] px-3 py-2 text-[13px] text-slate-600">
       <span className="tabular-nums">
         {total === 0 ? 'No quotations' : `${(page - 1) * pageSize + 1}–${Math.min(total, page * pageSize)} of ${total}`}
+        {pages < all && <span className="ml-2 text-[12px] text-[#8a5a00]" data-testid="pager-narrow">Showing the first {pages} pages: narrow the filter to see the rest.</span>}
       </span>
       <div className="flex gap-2">
         <button type="button" className="eq-btn2" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</button>

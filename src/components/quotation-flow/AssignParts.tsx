@@ -26,7 +26,7 @@ export const AssignTable: React.FC<{
   canAssign: (row: AssignRow) => boolean;
   onAssign: (row: AssignRow) => void;
   onOpen: (row: AssignRow) => void;
-  page?: { page: number; pageSize: number; total: number; onPage: (p: number) => void };
+  page?: { page: number; pageSize: number; total: number; onPage: (p: number) => void; maxPage?: number };
 }> = ({ rows, loading, emptyText, canAssign, onAssign, onOpen, page }) => (
   <div data-testid="assign-table">
     <div className="overflow-x-auto">
@@ -119,7 +119,7 @@ export const AssignTable: React.FC<{
         </tbody>
       </table>
     </div>
-    {page && <Pager page={page.page} pageSize={page.pageSize} total={page.total} onPage={page.onPage} />}
+    {page && <Pager page={page.page} pageSize={page.pageSize} total={page.total} onPage={page.onPage} maxPage={page.maxPage} />}
   </div>
 );
 

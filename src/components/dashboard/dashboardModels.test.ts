@@ -12,11 +12,15 @@ import {
   followUpLink,
   liveCardLink,
   overviewCardLink,
+  overviewFlowLink,
   parseFollow,
+  parseHolder,
+  parseYmd,
   salesFiltersFromSearch,
   salesListLink,
 } from './dashboardLinks';
-import { ASSIGN_CARDS, assignRowLink, canAssignRow, cardCount, engineerChoices, isAssignSource, isAssignView } from '../quotation-flow/AssignModel';
+import { ASSIGN_CARDS, assignRowLink, canAssignRow, cardCount, engineerChoices, isAssignSource, isAssignView, vipAssignOutcome } from '../quotation-flow/AssignModel';
+import { vipCableBuildPath } from '../../domain/technicalOfficeTabs';
 import { moreFiltersCount } from '../quotation-flow/ToFlowFilters';
 import { EMPTY_FILTER, liveView } from '../quotation-flow/ToFlowModel';
 import type { AssignRow, AssignSummary } from '../../services/technicalOfficeDashboardApiService';
@@ -45,23 +49,44 @@ describe('dashboard links (item 31)', () => {
   it('an attention item opens a live card or an Assign card', () => {
     assert.equal(attentionLink({ screen: 'live', card: 'late' }), liveCardLink('late'));
     assert.equal(attentionLink({ screen: 'assign', view: 'unassigned', source: 'VIP' }), assignLink('unassigned', { source: 'VIP' }));
+    // "In the box since yesterday" opens the box sent before today, not the whole box (review fx-4 #8).
+    assert.deepEqual(params(attentionLink({ screen: 'assign', view: 'unassigned', source: 'SALES', sentBefore: '2026-12-17' })), {
+      tab: 'quotations',
+      view: 'unassigned',
+      source: 'SALES',
+      sentBefore: '2026-12-17',
+    });
+    assert.equal(parseYmd('2026-12-17'), '2026-12-17');
+    assert.equal(parseYmd('17/12/2026'), null);
   });
 
-  it('a follow-up "Now" card: my own page goes to my box; the manager to Assign filtered to the engineer or team', () => {
-    assert.equal(followNowLink('late', 'engineer', 'e1', true), engineerBoxLink('late'));
-    assert.equal(followNowLink('onHold', 'engineer', 'e1', true), engineerBoxLink('myWork'));
+  it('a follow-up "Now" card opens the list of what it counts: held by the engineer, the team or anyone (review fx-4 #4)', () => {
+    // My own page: my box, on the card and status the number counts.
+    assert.equal(followNowLink('late', 'engineer', 'e1', true, 'e1'), engineerBoxLink('late', { engineer: 'e1' }));
+    assert.equal(followNowLink('onHold', 'engineer', 'e1', true), engineerBoxLink('myWork', { status: 'ON_HOLD' }));
+    assert.equal(followNowLink('atProcurement', 'engineer', 'e1', true), engineerBoxLink('myWork', { status: 'AT_PROCUREMENT' }));
     assert.equal(followNowLink('vipOpen', 'engineer', 'e1', true), '/internal/technical-office/vip-cables');
-    assert.deepEqual(params(followNowLink('late', 'engineer', 'e2', false)), { tab: 'quotations', view: 'late', engineer: 'e2' });
+    // The manager: Assign, Sales rows held by the engineer, the team's engineers or anyone.
+    assert.deepEqual(params(followNowLink('late', 'engineer', 'e2', false)), { tab: 'quotations', view: 'late', source: 'SALES', engineer: 'e2' });
+    assert.deepEqual(params(followNowLink('open', 'team', 'LOCAL', false)), { tab: 'quotations', view: 'open', source: 'SALES', holder: 'team:LOCAL' });
+    assert.deepEqual(params(followNowLink('onHold', 'office', null, false)), { tab: 'quotations', view: 'on_hold', source: 'SALES', holder: 'any' });
     assert.deepEqual(params(followNowLink('inBox', 'team', 'LOCAL', false)), { tab: 'quotations', view: 'unassigned', source: 'SALES', region: 'LOCAL' });
-    assert.deepEqual(params(followNowLink('vipOpen', 'office', null, false)), { tab: 'quotations', view: 'open', source: 'VIP' });
+    assert.deepEqual(params(followNowLink('vipOpen', 'office', null, false)), { tab: 'quotations', view: 'open', source: 'VIP', holder: 'any' });
+    assert.equal(parseHolder('team:LOCAL'), 'team:LOCAL');
+    assert.equal(parseHolder('team:MARS'), null);
   });
 
-  it('Sales links: where-now becomes the Status filter; the team scope and region pass through, and are read back', () => {
-    assert.deepEqual(params(salesListLink({ whereNow: 'COSTING', region: 'LOCAL', team: true })), { tab: 'technical_path', status: 'COSTING', region: 'LOCAL', scope: 'all' });
-    assert.equal(params(salesListLink({ whereNow: 'RETURNED' })).status, 'SALES');
-    assert.equal(params(salesListLink({ region: 'NONE' })).region, undefined);
-    assert.deepEqual(salesFiltersFromSearch('?status=COSTING&region=LOCAL&scope=all'), { status: 'COSTING', region: 'LOCAL', scope: 'all' });
-    assert.deepEqual(salesFiltersFromSearch('?status=DROP&region=MARS&scope=x'), {});
+  it('Sales links carry the exact "where now" group the dashboard counted; filters are read back (review fx-4 #1)', () => {
+    assert.deepEqual(params(salesListLink({ whereNow: 'COSTING', region: 'LOCAL', team: true })), { tab: 'technical_path', whereNow: 'COSTING', region: 'LOCAL', scope: 'all' });
+    assert.equal(params(salesListLink({ whereNow: 'RETURNED' })).whereNow, 'RETURNED');
+    assert.equal(params(salesListLink({ whereNow: ['DRAFT', 'RETURNED'] })).whereNow, 'DRAFT,RETURNED');
+    assert.equal(params(salesListLink({ whereNow: 'OPEN' })).whereNow, 'OPEN');
+    assert.equal(params(salesListLink({ region: 'NONE' })).region, 'NONE');
+    assert.deepEqual(params(salesListLink({ customer: 'Acme & Co', dateFrom: '2026-09-18', team: true })), { tab: 'technical_path', customer: 'Acme & Co', dateFrom: '2026-09-18', scope: 'all' });
+    assert.equal(params(salesListLink({ sentFrom: '2026-12-01' })).sentFrom, '2026-12-01');
+    assert.deepEqual(salesFiltersFromSearch('?whereNow=COSTING&region=LOCAL&scope=all'), { whereNow: 'COSTING', region: 'LOCAL', scope: 'all' });
+    assert.deepEqual(salesFiltersFromSearch('?whereNow=DROP&region=MARS&scope=x&sentFrom=yesterday'), {});
+    assert.deepEqual(salesFiltersFromSearch('?customer=Acme&dateFrom=2026-09-18&sentFrom=2026-12-01&region=NONE'), { customer: 'Acme', dateFrom: '2026-09-18', sentFrom: '2026-12-01', region: 'NONE' });
   });
 
   it('company overview cards link only where the reader may go (item 30)', () => {
@@ -70,10 +95,11 @@ describe('dashboard links (item 31)', () => {
     const all = { technicalOffice: true, sales: true, costing: true, procurement: true, orders: true, masterData: true };
     // An engineer opens their own lists; the manager the Assign screen.
     assert.equal(overviewCardLink('technicalOffice', 'inBox', all), '/internal/technical-office?tab=quotations&card=inBox');
-    assert.equal(overviewCardLink('technicalOffice', 'vip', all), '/internal/technical-office/vip-cables');
+    // The overview counts the whole office's VIP requests; an engineer's VIP page shows only theirs: no link (review fx-4 #17).
+    assert.equal(overviewCardLink('technicalOffice', 'vip', all), null);
     const manager = { ...all, technicalOfficeManager: true };
     assert.deepEqual(params(overviewCardLink('technicalOffice', 'vip', manager)!), { tab: 'quotations', view: 'open', source: 'VIP' });
-    assert.deepEqual(params(overviewCardLink('technicalOffice', 'late', manager)!), { tab: 'quotations', view: 'late' });
+    assert.deepEqual(params(overviewCardLink('technicalOffice', 'late', manager)!), { tab: 'quotations', view: 'late', source: 'SALES' });
     assert.equal(overviewCardLink('costing', 'box', all), '/internal/costing?tab=quotation_box');
     // Procurement and Planning have their own pages; Orders opens Order Release on the card's stage.
     assert.equal(overviewCardLink('procurement', 'atProcurement', all), '/internal/procurement');
@@ -81,7 +107,11 @@ describe('dashboard links (item 31)', () => {
     assert.equal(overviewCardLink('planning', 'released', all), null);
     assert.equal(overviewCardLink('orders', 'financialRelease', all), '/internal/order-release?stage=FINANCIAL_RELEASE');
     assert.equal(overviewCardLink('masterData', 'customers', all), '/internal/master-data');
-    assert.equal(params(overviewCardLink('sales', 'returned', all)!).status, 'SALES');
+    assert.deepEqual(params(overviewCardLink('sales', 'returned', all)!), { tab: 'technical_path', whereNow: 'RETURNED', scope: 'all' });
+    assert.deepEqual(params(overviewCardLink('sales', 'sentToday', all, '2026-12-17')!), { tab: 'technical_path', scope: 'all', sentFrom: '2026-12-17' });
+    assert.deepEqual(params(overviewFlowLink(['DRAFT', 'RETURNED'], all)!), { tab: 'technical_path', whereNow: 'DRAFT,RETURNED', scope: 'all' });
+    assert.equal(overviewFlowLink(['COSTING'], none), null);
+    assert.equal(overviewCardLink('procurement', 'answeredToday', all), null, 'today\'s answers have no list');
     assert.equal(overviewCardLink('unknown', 'x', all), null);
   });
 
@@ -128,6 +158,8 @@ const row = (over: Partial<AssignRow> = {}): AssignRow => ({
   lastActionAt: null,
   isUpdate: false,
   flow: { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', holderUserId: null },
+  assignableRequestIds: [],
+  vipGroupKey: null,
   ...over,
 });
 
@@ -152,14 +184,25 @@ describe('Assign screen rules (items 1, 34)', () => {
     assert.equal(canAssignRow(row(), mgr), true);
     assert.equal(canAssignRow(row(), { id: 'e', roles: ['TECHNICAL_OFFICE_ENGINEER'] }), false);
     assert.equal(canAssignRow(row({ flow: { stage: 'COSTING', toStatus: 'RELEASED', holderUserId: null } }), mgr), false);
-    assert.equal(canAssignRow(row({ kind: 'VIP', requestIds: ['t1'], flow: null }), mgr), true);
-    assert.equal(canAssignRow(row({ kind: 'VIP', requestIds: ['t1'], flow: null, status: 'done' }), mgr), false);
+    assert.equal(canAssignRow(row({ kind: 'VIP', requestIds: ['t1'], assignableRequestIds: ['t1'], flow: null }), mgr), true);
+    assert.equal(canAssignRow(row({ kind: 'VIP', requestIds: ['t1'], assignableRequestIds: ['t1'], flow: null, status: 'done' }), mgr), false);
+    // Every open cable already built: nothing the workflow lets the manager assign (review fx-4 #2).
+    assert.equal(canAssignRow(row({ kind: 'VIP', requestIds: ['t1'], assignableRequestIds: [], flow: null }), mgr), false);
   });
 
-  it('a row opens the TO quotation page or the VIP request page', () => {
+  it('a row opens the TO quotation page or the VIP build page of its inquiry, done or not (review fx-4 #14)', () => {
     assert.equal(assignRowLink(row()), '/internal/technical-office/quotations/inq-1');
-    assert.equal(assignRowLink(row({ kind: 'VIP', requestIds: ['t 1', 't2'] })), '/internal/technical-office/requests/t%201');
-    assert.equal(assignRowLink(row({ kind: 'VIP', requestIds: [] })), null);
+    assert.equal(assignRowLink(row({ kind: 'VIP', requestIds: ['t 1', 't2'], vipGroupKey: 'inq-1' })), vipCableBuildPath('inq-1'));
+    assert.equal(assignRowLink(row({ kind: 'VIP', requestIds: ['t9'], inquiryId: null, vipGroupKey: 'request:t9', status: 'done' })), vipCableBuildPath('request:t9'));
+  });
+
+  it('a VIP Assign that moved only some cables says which did not move (review fx-4 #2)', () => {
+    assert.deepEqual(vipAssignOutcome(2, []), { ok: true, message: null });
+    const some = vipAssignOutcome(3, [{ requestNumber: 'TCR-2', message: 'A request in state CABLE_CREATED cannot be assigned.' }]);
+    assert.equal(some.ok, false);
+    assert.match(some.message!, /Assigned 2 of 3 cable requests\. Not assigned: TCR-2/);
+    const none = vipAssignOutcome(1, [{ requestNumber: 'TCR-1', message: 'Denied.' }]);
+    assert.match(none.message!, /Assign did not go through/);
   });
 
   it('suggests the least loaded engineer of the row’s team first and leaves out the current one', () => {

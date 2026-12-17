@@ -102,6 +102,9 @@ const vipAssignRow = {
   lastActionAt: NOW,
   isUpdate: false,
   flow: null,
+  assignableRequestIds: ['tcr-1'],
+  vipGroupKey: 'inq-9',
+  assigneeIds: ['e1'],
 };
 
 const output = { released: 0, returned: 0, rejected: 0, finished: 0 };
@@ -211,9 +214,11 @@ describe('WP-W wiring in a real DOM', { skip }, () => {
     assert.equal(ui.where.path, '/internal/quotations');
     await ui.waitFor(() => gets(calls, '/api/quotation-flow/sales/quotations').length > 0, 'the Sales list');
     const q = gets(calls, '/api/quotation-flow/sales/quotations').at(-1)!;
-    assert.deepEqual([q.get('status'), q.get('scope')], ['COSTING', 'mine'], 'the list loads filtered to Costing, own quotations');
-    const status = ui.all('select').find((s) => Array.from((s as HTMLSelectElement).options).some((o) => o.value === 'COSTING')) as HTMLSelectElement;
-    assert.equal(status.value, 'COSTING', 'the Status filter shows the stage');
+    // The bar's exact "where now" group, the rule the dashboard counted with (review fx-4 #1).
+    assert.deepEqual([q.get('whereNow'), q.get('status'), q.get('scope')], ['COSTING', null, 'mine'], 'the list loads filtered to Costing, own quotations');
+    assert.match(ui.byTestId('sales-link-filter').textContent || '', /Costing/, 'the line over the list names the filter');
+    await ui.click(ui.button('Clear', ui.byTestId('sales-link-filter')));
+    await ui.waitFor(() => gets(calls, '/api/quotation-flow/sales/quotations').at(-1)!.get('whereNow') === null, 'the list without the dashboard filter');
   });
 
   it('Sales: a region on the dashboard opens the list filtered to that region', async () => {
@@ -241,10 +246,10 @@ describe('WP-W wiring in a real DOM', { skip }, () => {
     await ui.waitFor(() => ui.all('[data-testid="assign-row"]').length === 1, 'the Assign rows');
     const row = ui.all('[data-testid="assign-row"]')[0];
     assert.ok(ui.button(/Reassign/, row), 'a VIP request already with an engineer can be reassigned from the row');
-    // The manager opens the VIP request's own page.
+    // The manager opens the VIP build page of the row's inquiry (review fx-4 #14).
     await ui.click(row.querySelector('td') as HTMLElement);
-    assert.equal(ui.where.path, '/internal/technical-office/requests/tcr-1');
-    await ui.waitFor(() => env!.calls.some((c) => c.url.includes('/api/custom-cable-requests/tcr-1/detail')), 'the request page');
+    assert.equal(ui.where.path, '/internal/technical-office/vip-cables/inq-9');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="vip-build-page"]')), 'the build page');
   });
 
   it('a TO engineer opens VIP Custom Cables from a tab, then a build page from the list (items 20, 33)', async () => {

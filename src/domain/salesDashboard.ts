@@ -6,6 +6,9 @@ export type SalesWhereNow = 'DRAFT' | 'TECHNICAL_OFFICE' | 'PROCUREMENT' | 'COST
 
 export const SALES_WHERE_NOW: readonly SalesWhereNow[] = ['DRAFT', 'TECHNICAL_OFFICE', 'PROCUREMENT', 'COSTING', 'RETURNED', 'PRICED', 'REJECTED'];
 
+/** The groups not yet priced and not rejected (see isOpenForSales). */
+export const SALES_OPEN_WHERE_NOW: readonly SalesWhereNow[] = ['DRAFT', 'TECHNICAL_OFFICE', 'PROCUREMENT', 'COSTING', 'RETURNED'];
+
 export const SALES_WHERE_NOW_LABEL: Record<SalesWhereNow, string> = {
   DRAFT: 'Draft, not sent',
   TECHNICAL_OFFICE: 'At the Technical Office',
@@ -16,16 +19,35 @@ export const SALES_WHERE_NOW_LABEL: Record<SalesWhereNow, string> = {
   REJECTED: 'Rejected',
 };
 
-/** The Sales list's Status filter that lists each group (the Sales list filters by stage). */
-export const SALES_WHERE_NOW_LIST_STATUS: Record<SalesWhereNow, string> = {
-  DRAFT: 'SALES',
-  TECHNICAL_OFFICE: 'TECHNICAL_OFFICE',
-  PROCUREMENT: 'PROCUREMENT',
-  COSTING: 'COSTING',
-  RETURNED: 'SALES',
-  PRICED: 'SALES',
-  REJECTED: 'CLOSED',
-};
+/**
+ * The Sales list's "where now" filter (?whereNow=): one group, several groups joined by commas
+ * (the overview's "With Sales" bar is DRAFT,RETURNED), or OPEN for every group not yet priced (the
+ * dashboard's "Open quotations"). The server turns it into the same rule as salesWhereNow below.
+ */
+export function parseSalesWhereNow(value: unknown): SalesWhereNow[] | null {
+  if (typeof value !== 'string' || !value) return null;
+  const parts = value === 'OPEN' ? [...SALES_OPEN_WHERE_NOW] : value.split(',').filter((v): v is SalesWhereNow => (SALES_WHERE_NOW as readonly string[]).includes(v));
+  return parts.length ? [...new Set(parts)] : null;
+}
+
+/** The parameter for a list of groups (the inverse of parseSalesWhereNow). */
+export function salesWhereNowParam(groups: readonly SalesWhereNow[]): string {
+  const set = new Set(groups);
+  if (set.size === SALES_OPEN_WHERE_NOW.length && SALES_OPEN_WHERE_NOW.every((g) => set.has(g))) return 'OPEN';
+  return SALES_WHERE_NOW.filter((g) => set.has(g)).join(',');
+}
+
+/** Plain words for the filter, as the list shows it. */
+export function salesWhereNowText(groups: readonly SalesWhereNow[]): string {
+  if (salesWhereNowParam(groups) === 'OPEN') return 'Open, not yet priced';
+  return groups.map((g) => SALES_WHERE_NOW_LABEL[g]).join(' or ');
+}
+
+/**
+ * Inquiry statuses that take a priced quotation off "Priced, ready for the customer": the offer was
+ * made (QUOTED), or the inquiry was closed or cancelled.
+ */
+export const SALES_PRICED_DONE_STATUSES = ['QUOTED', 'CLOSED', 'CANCELLED'] as const;
 
 /** A path row (stage, status), or none for a version never sent. */
 export function salesWhereNow(flow: { stage: string; toStatus: string } | null): SalesWhereNow | null {
@@ -51,3 +73,4 @@ export function salesWhereNow(flow: { stage: string; toStatus: string } | null):
 export function isOpenForSales(where: SalesWhereNow): boolean {
   return where !== 'PRICED' && where !== 'REJECTED';
 }
+

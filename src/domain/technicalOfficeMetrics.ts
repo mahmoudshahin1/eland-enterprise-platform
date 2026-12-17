@@ -21,7 +21,8 @@ export function cairoYmd(at: Date): string {
   return ymdFormat.format(at);
 }
 
-function shiftYmd(ymd: string, days: number): string {
+/** A YYYY-MM-DD day moved by `days` calendar days. */
+export function shiftYmd(ymd: string, days: number): string {
   const [y, m, d] = ymd.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
@@ -58,6 +59,8 @@ export interface MetricEvent extends FlowEventLike {
   action: string;
   createdAt: Date;
   inquiryId: string;
+  /** The quotation number every version shares (null on an older quotation with one version). */
+  inquiryGroupKey?: string | null;
   versionNo: number;
   actorUserId: string | null;
   targetUserId: string | null;
@@ -69,6 +72,8 @@ export type FinishAction = (typeof FINISH_ACTIONS)[number];
 /** One Technical Office round that ended with a release, a return to Sales or a reject. */
 export interface FinishedRound {
   inquiryId: string;
+  /** The quotation (all its versions): its group key, or the version id when it has none. */
+  quotationKey: string;
   versionNo: number;
   sentAt: Date;
   finishedAt: Date;
@@ -113,6 +118,7 @@ export function finishedRounds(events: MetricEvent[]): FinishedRound[] {
     const firstTake = slice.find((x) => x.action === 'take' || x.action === 'assign');
     rounds.push({
       inquiryId: e.inquiryId,
+      quotationKey: e.inquiryGroupKey || e.inquiryId,
       versionNo: e.versionNo,
       sentAt,
       finishedAt: e.createdAt,
@@ -137,7 +143,9 @@ export function holdMsBetween(events: MetricEvent[], from: Date, to: Date, peopl
     const e = sorted[i];
     if (e.toStatus !== 'ON_HOLD' || e.action !== 'hold') continue;
     if (people && (!e.actorUserId || !people.has(e.actorUserId))) continue;
-    const end = sorted[i + 1]?.createdAt ?? to;
+    // The hold lasts until a step moves it off hold (a comment or a reassign on hold keeps it held).
+    const next = sorted.slice(i + 1).find((x) => x.toStatus !== 'ON_HOLD');
+    const end = next?.createdAt ?? to;
     const a = Math.max(e.createdAt.getTime(), from.getTime());
     const b = Math.min(end.getTime(), to.getTime());
     if (b > a) total += workingMsBetween(new Date(a), new Date(b));
@@ -174,7 +182,7 @@ export interface RoundSummary {
   output: OutputCounts;
   /** Average working hours from arriving in the box to being taken. */
   avgHoursToTake: number | null;
-  /** Average Technical Office working days per quotation (hold left out). */
+  /** Average Technical Office working days per quotation, all its rounds together (hold left out). */
   avgWorkingDaysPerQuotation: number | null;
   /** Average Technical Office working hours per cable. */
   avgWorkingHoursPerCable: number | null;
@@ -184,7 +192,7 @@ export interface RoundSummary {
   cameBack: number;
   onTimePct: number | null;
   latePct: number | null;
-  /** Average number of versions of the quotations finished. */
+  /** Average number of versions per quotation finished (its highest version). */
   versionsPerQuotation: number | null;
 }
 
@@ -194,16 +202,25 @@ export function summarizeRounds(rounds: FinishedRound[], cablesOf: (inquiryId: s
   const releases = rounds.filter((r) => r.finish === 'release');
   const cables = rounds.reduce((n, r) => n + Math.max(1, cablesOf(r.inquiryId)), 0);
   const workingMs = rounds.reduce((n, r) => n + r.workingMs, 0);
+  // Per quotation: the working time of all its rounds, and how many versions it has (its highest version).
+  const perQuotation = new Map<string, { workingMs: number; versions: number }>();
+  for (const r of rounds) {
+    const q = perQuotation.get(r.quotationKey) ?? { workingMs: 0, versions: 0 };
+    q.workingMs += r.workingMs;
+    q.versions = Math.max(q.versions, r.versionNo);
+    perQuotation.set(r.quotationKey, q);
+  }
+  const quotations = [...perQuotation.values()];
   return {
     output: outputCounts(rounds),
     avgHoursToTake: round1(average(taken.map((ms) => ms / HOUR_MS))),
-    avgWorkingDaysPerQuotation: round2(average(rounds.map((r) => r.workingMs / DAY_MS))),
+    avgWorkingDaysPerQuotation: round2(average(quotations.map((q) => q.workingMs / DAY_MS))),
     avgWorkingHoursPerCable: rounds.length ? round1(workingMs / HOUR_MS / cables) : null,
     rightFirstTimePct: percent(releases.filter((r) => r.firstRound && !r.cameBack).length, releases.length),
     cameBack: releases.filter((r) => r.cameBack).length,
     onTimePct: percent(rounds.filter((r) => !r.late).length, rounds.length),
     latePct: percent(rounds.filter((r) => r.late).length, rounds.length),
-    versionsPerQuotation: round1(average(rounds.map((r) => r.versionNo))),
+    versionsPerQuotation: round1(average(quotations.map((q) => q.versions))),
   };
 }
 

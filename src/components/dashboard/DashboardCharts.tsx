@@ -205,7 +205,8 @@ export const StackedBar: React.FC<{ parts: ChartDatum[]; testId?: string }> = ({
   const total = parts.reduce((n, p) => n + p.value, 0);
   return (
     <div className="space-y-2" data-testid={testId}>
-      <div className="flex h-3 w-full gap-[2px] bg-[#e6edf5]">
+      {/* The 2px gaps show the surface; an empty bar keeps its track. */}
+      <div className={`flex h-3 w-full gap-[2px] ${total > 0 ? '' : 'bg-[#e6edf5]'}`}>
         {total > 0 &&
           parts.map((p, i) =>
             p.value > 0 ? (

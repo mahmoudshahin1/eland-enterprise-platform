@@ -26,7 +26,7 @@ export const SalesDashboard: React.FC = () => {
   const dash = useSalesDashboard();
   const d = dash.data;
   const team = d?.scope === 'team';
-  const go = (whereNow?: SalesWhereNow | null, region?: string | null) => navigate(salesListLink({ whereNow, region, team }));
+  const go = (whereNow?: SalesWhereNow | 'OPEN' | null, region?: string | null) => navigate(salesListLink({ whereNow, region, team }));
 
   return (
     <DashboardShell
@@ -42,18 +42,25 @@ export const SalesDashboard: React.FC = () => {
       {d && (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4" data-testid="sales-cards">
-            <DashboardStatCard size="compact" label="Open quotations" value={d.totals.open} subtitle="Not yet priced" onViewAll={() => go(null)} viewAllLabel="Show" />
+            <DashboardStatCard size="compact" label="Open quotations" value={d.totals.open} subtitle="Not yet priced" onViewAll={() => go('OPEN')} viewAllLabel="Show" />
             <DashboardStatCard size="compact" label="At the Technical Office" value={d.totals.atTechnicalOffice} onViewAll={() => go('TECHNICAL_OFFICE')} viewAllLabel="Show" />
             <DashboardStatCard size="compact" label="At Costing" value={d.totals.atCosting} onViewAll={() => go('COSTING')} viewAllLabel="Show" />
             <DashboardStatCard size="compact" label="Waiting on Sales" value={d.totals.waitingOnSales} subtitle="Returned for changes" onViewAll={() => go('RETURNED')} viewAllLabel="Show" />
             <DashboardStatCard size="compact" label="Priced, ready to send" value={d.totals.priced} onViewAll={() => go('PRICED')} viewAllLabel="Show" />
             <DashboardStatCard size="compact" label="Drafts not sent" value={d.totals.drafts} onViewAll={() => go('DRAFT')} viewAllLabel="Show" />
-            <DashboardStatCard size="compact" label="Sent this month" value={d.totals.sentMonth} subtitle="To the Technical Office" />
+            <DashboardStatCard
+              size="compact"
+              label="Sent this month"
+              value={d.totals.sentMonth}
+              subtitle="To the Technical Office"
+              onViewAll={() => navigate(salesListLink({ team, sentFrom: d.totals.sentMonthFrom }))}
+              viewAllLabel="Show"
+            />
             <DashboardStatCard
               size="compact"
               label="Turnaround"
               value={d.totals.avgTurnaroundDays == null ? '—' : `${d.totals.avgTurnaroundDays} days`}
-              subtitle={`Sent to priced, working days (${d.totals.turnaroundMeasured} quotations)`}
+              subtitle={`Average from sent to priced, working days, last 30 days (${d.totals.turnaroundMeasured} quotations)`}
             />
           </div>
 
@@ -71,7 +78,7 @@ export const SalesDashboard: React.FC = () => {
                 {d.byRegion.map((r) => (
                   <div key={r.region}>
                     <p className="mb-1 text-[12px] text-slate-700">
-                      <button type="button" className="font-semibold text-[#0050a2] hover:underline" onClick={() => go(null, r.region)}>
+                      <button type="button" className="font-semibold text-[#0050a2] hover:underline" onClick={() => go('OPEN', r.region)}>
                         {r.label}
                       </button>{' '}
                       · {r.open} open
@@ -97,7 +104,15 @@ export const SalesDashboard: React.FC = () => {
               <ColumnTrend data={d.trend} unit="sent" />
             </ChartFrame>
             <ChartFrame title="Top customers (last 90 days)" rows={d.customers.map((c) => ({ label: c.name, value: c.quotations }))} valueHead="Quotations">
-              <BarList data={d.customers.map((c) => ({ key: c.name, label: c.name, value: c.quotations, hint: `${c.name}: ${c.quotations} quotations` }))} />
+              <BarList
+                data={d.customers.map((c) => ({
+                  key: c.name,
+                  label: c.name,
+                  value: c.quotations,
+                  hint: `${c.name}: ${c.quotations} quotations`,
+                  onPick: () => navigate(salesListLink({ team, customer: c.name, dateFrom: d.customersFrom })),
+                }))}
+              />
             </ChartFrame>
           </div>
 

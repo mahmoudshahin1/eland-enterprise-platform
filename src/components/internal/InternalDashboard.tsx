@@ -6,7 +6,7 @@ import { DashboardStatCard } from '../common/DashboardStatCard';
 import { DashboardShell } from '../dashboard/DashboardShell';
 import { BarList, ChartFrame } from '../dashboard/DashboardCharts';
 import { useCompanyOverview } from '../dashboard/useDashboardData';
-import { overviewCardLink, overviewLinkAccess } from '../dashboard/dashboardLinks';
+import { overviewCardLink, overviewFlowLink, overviewLinkAccess } from '../dashboard/dashboardLinks';
 
 interface InternalDashboardProps {
   /** Kept for the shell; the overview has no actions of its own. */
@@ -39,11 +39,31 @@ export const InternalDashboard: React.FC<InternalDashboardProps> = () => {
         </div>
       </section>
 
-      <DashboardShell generatedAt={data?.generatedAt} nowMs={overview.nowMs} loading={overview.loading} error={overview.error} onRefresh={() => void overview.refresh()} note="Read-only. Each department has its own dashboard for its work.">
+      <DashboardShell
+        generatedAt={data?.generatedAt}
+        nowMs={overview.nowMs}
+        loading={overview.loading}
+        error={overview.error}
+        onRefresh={() => void overview.refresh()}
+        note="Read-only. Each department has its own dashboard for its work."
+        attention={
+          data
+            ? (data.attention ?? []).map((a) => {
+                const link = overviewCardLink(a.section, a.card, can);
+                return { key: a.key, label: a.label, detail: a.detail, count: a.count, tone: a.tone, ...(link ? { onPick: () => navigate(link) } : {}) };
+              })
+            : null
+        }
+      >
         {data && (
           <>
             <ChartFrame title="Where the quotations are now" rows={data.flow.map((f) => ({ label: f.label, value: f.value }))} testId="overview-flow">
-              <BarList data={data.flow.map((f) => ({ key: f.key, label: f.label, value: f.value, hint: `${f.label}: ${f.value} quotations now` }))} />
+              <BarList
+                data={data.flow.map((f) => {
+                  const link = overviewFlowLink(f.groups ?? [], can);
+                  return { key: f.key, label: f.label, value: f.value, hint: `${f.label}: ${f.value} quotations now`, ...(link ? { onPick: () => navigate(link) } : {}) };
+                })}
+              />
             </ChartFrame>
             <div className="grid gap-4 xl:grid-cols-2">
               {data.sections.map((section) => (
