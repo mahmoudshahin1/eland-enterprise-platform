@@ -182,7 +182,6 @@ async function loadVersion(inquiryId: string) {
       salesAssigneeUserId: true,
       commercialMetadata: true,
       quotationFlow: true,
-      _count: { select: { lines: true } },
     },
   });
   if (!inquiry) throw new QuotationFlowError(`Quotation ${inquiryId} was not found.`, 'NOT_FOUND');
@@ -343,7 +342,9 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
       priority = request.priority;
     }
     if (!region) throw new QuotationFlowError('Choose the market region before sending to the Technical Office.', 'VALIDATION_FAILED');
-    if (version._count.lines === 0) throw new QuotationFlowError('Add at least one cable before sending to the Technical Office.', 'VALIDATION_FAILED');
+    // Counted on its own: a relation _count in loadVersion makes Postgres count the lines of every version.
+    const lineCount = await prisma.commercialInquiryLine.count({ where: { inquiryId: version.id } });
+    if (lineCount === 0) throw new QuotationFlowError('Add at least one cable before sending to the Technical Office.', 'VALIDATION_FAILED');
   }
   if ((action === 'assign' || action === 'delegate') && targetUserId && !(await isActiveTechnicalOfficeUser(targetUserId))) {
     throw new QuotationFlowError('That person is not an active Technical Office engineer.', 'VALIDATION_FAILED');
@@ -692,19 +693,37 @@ const LIST_SELECT = {
       marketRegion: true,
       priority: true,
       createdAt: true,
-      _count: { select: { lines: true, attachments: true } },
     },
   },
 } satisfies Prisma.QuotationFlowSelect;
 
 type ListRow = Prisma.QuotationFlowGetPayload<{ select: typeof LIST_SELECT }>;
 
+/**
+ * Cables and files of these versions only. A relation _count in the list query (Prisma's
+ * `_count: { lines, attachments }`) joins a count of every line and file in the database, which
+ * grows with the whole history; this reads just the page's rows through the inquiryId indexes.
+ */
+async function inquiryCounts(inquiryIds: string[]) {
+  const prisma = prismaOrThrow();
+  const ids = [...new Set(inquiryIds)];
+  if (ids.length === 0) return { lines: new Map<string, number>(), attachments: new Map<string, number>() };
+  const [lines, attachments] = await Promise.all([
+    prisma.commercialInquiryLine.groupBy({ by: ['inquiryId'], where: { inquiryId: { in: ids } }, _count: { _all: true } }),
+    prisma.commercialInquiryAttachment.groupBy({ by: ['inquiryId'], where: { inquiryId: { in: ids } }, _count: { _all: true } }),
+  ]);
+  return {
+    lines: new Map(lines.map((g) => [g.inquiryId, g._count._all] as const)),
+    attachments: new Map(attachments.map((g) => [g.inquiryId, g._count._all] as const)),
+  };
+}
+
 async function decorateRows(rows: ListRow[], roles: FlowActorRoles) {
   const prisma = prismaOrThrow();
   const names = await userNames(rows.flatMap((r) => [r.holderUserId, r.lastHolderUserId, r.salesUserId]));
   const groupKeys = [...new Set(rows.map((r) => r.inquiryGroupKey).filter((v): v is string => Boolean(v)))];
   const inquiryIds = rows.filter((r) => !r.inquiryGroupKey).map((r) => r.inquiryId);
-  const [events, firstVersions] = await Promise.all([
+  const [events, firstVersions, counts] = await Promise.all([
     prisma.quotationFlowEvent.findMany({
       where: { OR: [...(groupKeys.length ? [{ inquiryGroupKey: { in: groupKeys } }] : []), ...(inquiryIds.length ? [{ inquiryId: { in: inquiryIds } }] : [])] },
       orderBy: { createdAt: 'asc' },
@@ -713,6 +732,7 @@ async function decorateRows(rows: ListRow[], roles: FlowActorRoles) {
     groupKeys.length
       ? prisma.commercialInquiry.groupBy({ by: ['inquiryGroupKey'], where: { inquiryGroupKey: { in: groupKeys } }, _min: { createdAt: true } })
       : Promise.resolve([] as Array<{ inquiryGroupKey: string | null; _min: { createdAt: Date | null } }>),
+    inquiryCounts(rows.map((r) => r.inquiryId)),
   ]);
   const firstCreated = new Map(firstVersions.map((g) => [g.inquiryGroupKey, g._min.createdAt]));
   // Group the events once: by inquiry group, or by version for a version with no group.
@@ -742,7 +762,7 @@ async function decorateRows(rows: ListRow[], roles: FlowActorRoles) {
       customerName: r.inquiry.customerName,
       projectName: r.inquiry.projectName,
       customerReference: r.inquiry.customerReference,
-      lineCount: r.inquiry._count.lines,
+      lineCount: counts.lines.get(r.inquiryId) ?? 0,
       marketRegion: r.inquiry.marketRegion,
       marketRegionLabel: r.inquiry.marketRegion ? REGION_LABEL[r.inquiry.marketRegion] : null,
       priority: r.inquiry.priority,
@@ -755,7 +775,7 @@ async function decorateRows(rows: ListRow[], roles: FlowActorRoles) {
       holderName,
       engineerName: holderName ?? (state.toStatus === 'IN_BOX' || state.toStatus === 'NOT_SENT' ? null : lastHolderName),
       trxDate: r.inquiry.createdAt,
-      attachmentCount: r.inquiry._count.attachments,
+      attachmentCount: counts.attachments.get(r.inquiryId) ?? 0,
       salesUserName: r.salesUserId ? names.get(r.salesUserId) ?? null : null,
       stageEnteredAt: r.stageEnteredAt,
       lastComment: visibleComment(roles, r.lastAction, r.lastComment),
@@ -1040,7 +1060,6 @@ const SALES_LIST_SELECT = {
   marketRegion: true,
   priority: true,
   createdAt: true,
-  _count: { select: { lines: true, attachments: true } },
   quotationFlow: { select: LIST_SELECT },
 } satisfies Prisma.CommercialInquirySelect;
 
@@ -1075,7 +1094,6 @@ function salesListRow(r: SalesInquiryRow): ListRow {
       marketRegion: r.marketRegion,
       priority: r.priority,
       createdAt: r.createdAt,
-      _count: r._count,
     },
   };
 }

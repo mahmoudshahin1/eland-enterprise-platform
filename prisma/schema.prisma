@@ -1669,6 +1669,8 @@ model CommercialInquiry {
   @@index([customerReference])
   @@index([salesAssigneeUserId])
   @@index([marketRegion])
+  /// Sales list: newest activity first (ORDER BY updatedAt DESC, id), read in index order instead of sorting every current version.
+  @@index([updatedAt(sort: Desc), id])
 }
 
 enum QuotationMarketRegion {
