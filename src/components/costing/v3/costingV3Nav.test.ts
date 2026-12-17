@@ -51,3 +51,14 @@ describe('Costing sidebar opens the Costing box and lists each entry once', () =
     assert.equal(costingNavKeyFor('dashboard'), 'overview');
   });
 });
+
+describe('Costing dashboard counts and lists the same calculations', () => {
+  it('uses one rule for the Today counter, the trend and the Recent list', async () => {
+    const { isCostingCalculationEvent } = await import('./panels/DashboardPanel');
+    assert.equal(isCostingCalculationEvent({ action: 'CALCULATE' }), true);
+    assert.equal(isCostingCalculationEvent({ action: 'costing_preview' }), true);
+    assert.equal(isCostingCalculationEvent({ action: 'UPDATE', entity: 'RawMaterialPrice' }), false);
+    const panel = readFileSync(join(here, 'panels/DashboardPanel.tsx'), 'utf8');
+    assert.equal(panel.includes('costingRuns.completed'), false, 'the counter no longer falls back to a count the list cannot show');
+  });
+});
