@@ -879,13 +879,13 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   // Block 2 (UX review): a quotation Sales made, on a staff screen. It follows the Technical Office path, so the
   // header reads its where-now line and the legacy inquiry Submit / status chip are not shown.
   const salesQuotationStaff = !isCustomer && Boolean(inquiry && isSalesQuotationRecord(inquiry.commercialMetadata));
-  // Only while the version is a draft or sent (not yet approved): an older, cancelled, approved or ordered
-  // version keeps its own status chip.
+  // Only while the version is a draft or sent (not yet approved or issued): an older, cancelled, issued, approved
+  // or ordered version keeps its own status chip.
   const salesQuotationBucket = inquiry
     ? inquiryKpiBucketOf({ status: inquiry.status, isCurrent: inquiry.isCurrent !== false, commercialMetadata: inquiry.commercialMetadata })
     : null;
   const salesWhereNow =
-    salesQuotationStaff && inquiry && (salesQuotationBucket === 'DRAFT' || salesQuotationBucket === 'SUBMITTED')
+    salesQuotationStaff && inquiry && !v2Quotation?.issuedAt && (salesQuotationBucket === 'DRAFT' || salesQuotationBucket === 'SUBMITTED')
       ? versionWhereNowLabel(inquiry.commercialMetadata, inquiry.id)
       : null;
 
