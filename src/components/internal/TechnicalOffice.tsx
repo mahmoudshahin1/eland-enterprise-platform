@@ -65,7 +65,17 @@ export const TechnicalOffice: React.FC = () => {
   const rawTab = (searchParams.get('tab') || '').trim();
   const rawRequest = (searchParams.get('request') || '').trim();
 
-  // Legacy Governance/Request deep-link redirects (PLAN.md Section 2B)
+  const resolveInitialTab = (): V3Tab => initialTechnicalOfficeTab(rawTab, viewer);
+
+  const [activeTab, setActiveTab] = useState<V3Tab>(resolveInitialTab);
+
+  useEffect(() => {
+    setActiveTab(resolveInitialTab());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rawTab, engineerOnly, viewer.manager, canSeeS5, canSeeQuotationBox, canSeeLiveDashboard]);
+
+  // Links that name another page redirect (after the hooks, so a link followed while the page is open is safe).
+  // Legacy Governance/Request deep links (PLAN.md Section 2B):
   if (rawTab === 'mapping') {
     return <Navigate to="/internal/master-data?tab=engineering-mapping" replace />;
   }
@@ -78,15 +88,6 @@ export const TechnicalOffice: React.FC = () => {
   if (rawRequest) {
     return <Navigate to={`/internal/technical-office/requests/${encodeURIComponent(rawRequest)}`} replace />;
   }
-
-  const resolveInitialTab = (): V3Tab => initialTechnicalOfficeTab(rawTab, viewer);
-
-  const [activeTab, setActiveTab] = useState<V3Tab>(resolveInitialTab);
-
-  useEffect(() => {
-    setActiveTab(resolveInitialTab());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rawTab, engineerOnly, viewer.manager, canSeeS5, canSeeQuotationBox, canSeeLiveDashboard]);
 
   const selectTab = (next: V3Tab) => {
     const page = technicalOfficeTabPage(next);

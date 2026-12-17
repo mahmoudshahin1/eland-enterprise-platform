@@ -11,7 +11,7 @@
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { Suspense } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { installDom, mount, skip, type FetchCall, type TestUser } from '../components/dashboard/domTestHarness';
 import { emptyHistory } from '../components/cable-build/cableBuildTestData';
 import { useAuth } from '../context/AuthContext';
@@ -31,6 +31,16 @@ const Shell: React.FC = () => {
     <Suspense fallback={null}>
       <InternalPortalPages onAddNotification={() => undefined} />
     </Suspense>
+  );
+};
+
+/** A link followed while a page is open (as a notification click does). */
+const GoTo: React.FC<{ to: string }> = ({ to }) => {
+  const navigate = useNavigate();
+  return (
+    <button type="button" data-testid="go-to" onClick={() => navigate(to)}>
+      Follow link
+    </button>
   );
 };
 
@@ -173,9 +183,15 @@ const toTabs = (host: HTMLElement) =>
 describe('WP-W wiring in a real DOM', { skip }, () => {
   let env: ReturnType<typeof installDom> | null = null;
   let ui: Awaited<ReturnType<typeof mount>> | null = null;
-  const start = async (user: TestUser, url: string) => {
+  const start = async (user: TestUser, url: string, extra?: React.ReactNode) => {
     env = installDom(user, route);
-    ui = await mount(<Shell />, url);
+    ui = await mount(
+      <>
+        <Shell />
+        {extra}
+      </>,
+      url
+    );
     return { ui, calls: env.calls };
   };
   afterEach(async () => {
@@ -253,6 +269,14 @@ describe('WP-W wiring in a real DOM', { skip }, () => {
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="vip-build-page"]')), 'the build page');
     assert.equal(ui.where.path, '/internal/technical-office/vip-cables/request%3A001');
     assert.ok(calls.some((c) => c.url.endsWith('/library/vip/request%3A001')));
+  });
+
+  it('a Design Workbench link followed while the Technical Office page is open opens the build page', async () => {
+    const { ui } = await start(engineer, '/internal/technical-office?tab=quotations', <GoTo to="/internal/technical-office?tab=design&request=001" />);
+    await ui.waitFor(() => toTabs(ui.host).length > 0, 'the Technical Office tabs');
+    await ui.click(ui.byTestId('go-to'));
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="vip-build-page"]')), 'the build page');
+    assert.equal(ui.where.path, '/internal/technical-office/vip-cables/request%3A001');
   });
 
   it('the New Quotation route shows only the New Quotation page header', async () => {
