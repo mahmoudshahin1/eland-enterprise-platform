@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ACTION_LABEL as ACTION_DONE_LABEL } from '../../domain/quotationFlow';
-import { RefreshCw } from 'lucide-react';
+import { ExternalLink, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { liveTopics } from '../../domain/liveTopics';
 import { useLiveRefresh } from '../../services/live/useLiveRefresh';
@@ -195,7 +195,22 @@ export const DepartmentQuotationBox: React.FC<{
             loading={list.loading}
             emptyText={text.empty}
             selectedId={selectedId}
-            renderActions={(row) => <WorkflowButton inquiryId={row.inquiryId} compact />}
+            renderActions={(row) => (
+              <div className="flex flex-wrap justify-end gap-1.5">
+                <button
+                  type="button"
+                  className="eq-btn2"
+                  onClick={() => {
+                    setNotice(null);
+                    onSelect(row.inquiryId);
+                  }}
+                  aria-label={`Open ${row.inquiryNumber} V${row.versionNo}`}
+                >
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden /> Open
+                </button>
+                <WorkflowButton inquiryId={row.inquiryId} compact />
+              </div>
+            )}
             onOpen={(row) => {
               setNotice(null);
               onSelect(row.inquiryId === selectedId ? null : row.inquiryId);
