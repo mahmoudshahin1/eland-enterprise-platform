@@ -17,6 +17,15 @@ describe('plain counts and working time', () => {
     assert.equal(formatWorkingDays(1 / 24), 'about 1 hour');
     assert.equal(formatWorkingDays(0), '0 working days');
     assert.equal(formatWorkingDays(null), '—');
+    assert.equal(formatWorkingDays(23 / 24), 'about 23 hours');
+  });
+
+  it('reads just under one working day as one day, not 24 hours', () => {
+    assert.equal(formatWorkingDays(0.98), '1 working day');
+    assert.equal(formatWorkingDays(0.99), '1 working day');
+    assert.equal(formatWorkingDaysShort(0.98), '1 d');
+    assert.equal(formatWorkingDaysShort(0.99), '1 d');
+    assert.equal(formatWorkingDaysShort(23 / 24), '23 h');
   });
 
   it('reads one day and more in working days', () => {

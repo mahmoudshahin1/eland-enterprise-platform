@@ -21,6 +21,8 @@ export function formatWorkingDays(days: number | null | undefined): string {
     const minutes = Math.round(days * 24 * 60);
     if (minutes < 60) return `${Math.max(1, minutes)} min`;
     const hours = Math.round(minutes / 60);
+    // Just under a day rounds to 24 hours: read it as the day it is.
+    if (hours >= 24) return '1 working day';
     return `about ${countLabel(hours, 'hour')}`;
   }
   const rounded = Math.round(days * 10) / 10;
@@ -34,7 +36,8 @@ export function formatWorkingDaysShort(days: number | null | undefined): string 
   if (days < 1) {
     const minutes = Math.round(days * 24 * 60);
     if (minutes < 60) return `${Math.max(1, minutes)} min`;
-    return `${Math.round(minutes / 60)} h`;
+    const hours = Math.round(minutes / 60);
+    return hours >= 24 ? '1 d' : `${hours} h`;
   }
   return `${one(Math.round(days * 10) / 10)} d`;
 }

@@ -226,7 +226,7 @@ export const DashboardPanel: React.FC<CostingPanelProps> = ({ token, data, loadi
           value={loading ? '…' : calculationsToday}
           icon={Calculator}
           tone="orange"
-          subtitle="Listed under Recent Costing Calculations"
+          subtitle="Calculated today; the latest are listed below"
         />
         <CostingKpiCard
           label="Materials Updated (30 Days)"
