@@ -15,6 +15,7 @@ import { getPrisma } from './db';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
 import { salesQuotationOfferIdentity } from './salesQuotationOfferNumber';
+import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
 import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
 import { loadV2InquiryScoped } from './v2InquiryConfigurationRepository';
 import { getV2DrumPlanHandoff } from './v2DrumPlanRepository';
@@ -456,7 +457,7 @@ export async function createV2QuotationDraft(
   }
 
   const prisma = requirePrisma();
-  const allocated = options?.draftPlaceholderNumber
+  let allocated = options?.draftPlaceholderNumber
     ? await draftQuotationIdentityForInquiry(inquiry)
     : await resolveV2QuotationNumberForInquiryVersion(inquiry, actor, options?.quotationIdentity);
   const validityDays = options?.validityDays ?? getDefaultQuotationValidityDays();
@@ -556,7 +557,7 @@ export async function createV2QuotationDraft(
     });
   }
 
-  const quotation = await prisma.commercialQuotation
+  const createDraft = () => prisma.commercialQuotation
     .create({
     data: {
       quotationNumber: allocated.value,
@@ -588,10 +589,25 @@ export async function createV2QuotationDraft(
       lines: { create: lineCreates as Prisma.CommercialQuotationLineCreateWithoutQuotationInput[] },
     },
     include: { lines: true, inquiry: true },
+    });
+  const isUniqueClash = (err: unknown) => (err as { code?: string })?.code === 'P2002';
+  const quotation = await createDraft()
+    .catch(async (err: unknown) => {
+      // Item 6: two versions of one Sales quotation priced at once read the same free offer version under the
+      // quotation's number. The one that lost takes the next free version, once.
+      if (!isUniqueClash(err) || options?.draftPlaceholderNumber || !isSalesQuotationRecord(inquiry.commercialMetadata)) throw err;
+      // A draft this inquiry version got meanwhile is the conflict below, not a reason to make a second one.
+      const draftNow = await prisma.commercialQuotation.findFirst({
+        where: { inquiryId: inquiry.id, isCurrent: true, workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL, issuedAt: null },
+        select: { id: true },
+      });
+      if (draftNow) throw err;
+      allocated = await resolveV2QuotationNumberForInquiryVersion(inquiry, actor, options?.quotationIdentity);
+      return createDraft();
     })
     .catch((err: unknown) => {
       // Two drafts for the same inquiry version at once: the (quotationNumber, versionNo) key refuses the second.
-      if ((err as { code?: string })?.code === 'P2002') {
+      if (isUniqueClash(err)) {
         throwCode('A quotation for this inquiry version was just created. Reload to see it.', 'CONFLICT');
       }
       throw err;

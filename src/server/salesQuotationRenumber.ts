@@ -137,9 +137,18 @@ function hasPrefix(value: string, prefix: string): boolean {
   return parseStandardNumber(splitVersionedNumber(value).first)?.prefix === prefix.toUpperCase();
 }
 
-function isRenumbered(row: { commercialMetadata: unknown }): boolean {
+/**
+ * True when the renumber rewrote this row itself. The mark alone is not enough: a version an older release
+ * copied from a renumbered one (rolling deploy) inherits the mark and the old-number list but carries a new
+ * INQ number of its own. A row counts as renumbered only when its own stored number lost the INQ prefix, or
+ * when it kept its old stored number on a clash (its old-number list then starts with that same number).
+ */
+export function isRenumbered(row: { inquiryNumber: string; commercialMetadata: unknown }, prefix: string): boolean {
   const value = meta(row.commercialMetadata)[SALES_QUOTATION_RENUMBERED_AT_META_KEY];
-  return typeof value === 'string' && value !== '';
+  if (typeof value !== 'string' || value === '') return false;
+  if (!hasPrefix(row.inquiryNumber, prefix)) return true;
+  const [ownOld] = legacyInquiryNumbers(row.commercialMetadata);
+  return ownOld !== undefined && ownOld.toUpperCase() === row.inquiryNumber.toUpperCase();
 }
 
 function escapeRegex(value: string): string {
@@ -229,14 +238,15 @@ async function findBuckets(db: Db, prefix: string) {
         { inquiryNumber: { startsWith: prefix } },
         { commercialMetadata: { path: ['displayInquiryNumber'], string_starts_with: prefix } },
       ],
-      // A row renumbered earlier that kept its old stored number (a clash) is not looked at again.
-      NOT: { commercialMetadata: { path: [SALES_QUOTATION_RENUMBERED_AT_META_KEY], not: Prisma.AnyNull } },
     },
-    select: { inquiryNumber: true, inquiryGroupKey: true, customerId: true },
+    select: { inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true },
     orderBy: { createdAt: 'asc' },
   });
   const buckets = new Map<string, { groupKey: string; customerId: string }>();
   for (const row of rows) {
+    // A row renumbered earlier that kept its old stored number (a clash) is not looked at again; a row that
+    // only inherited the mark from the version it was copied from still is.
+    if (isRenumbered(row, prefix)) continue;
     const groupKey = row.inquiryGroupKey || row.inquiryNumber;
     buckets.set(`${row.customerId}\u0000${groupKey}`, { groupKey, customerId: row.customerId });
   }
@@ -314,9 +324,13 @@ async function writeNewNumbers(
     const display = typeof metadata.displayInquiryNumber === 'string' ? metadata.displayInquiryNumber.trim() : '';
     if (!display) metadata.displayInquiryNumber = newFirst;
     else if (firstOld && isNumberOrSuffixed(display, firstOld)) metadata.displayInquiryNumber = `${newFirst}${display.slice(firstOld.length)}`;
-    const legacy = [oldStored, ...(firstOld ? [firstOld] : []), ...legacyInquiryNumbers(row.commercialMetadata)];
+    // An old-number list this row did not earn itself (copied from another version) is dropped.
+    const ownLegacy = isRenumbered(row, ctx.prefix) ? legacyInquiryNumbers(row.commercialMetadata) : [];
+    const legacy = [oldStored, ...(firstOld ? [firstOld] : []), ...ownLegacy];
     metadata[LEGACY_INQUIRY_NUMBERS_META_KEY] = [...new Set(legacy.map((v) => v.toUpperCase()))];
     metadata[SALES_QUOTATION_RENUMBERED_AT_META_KEY] = new Date().toISOString();
+    // The places naming this row's old number are still to be rewritten (a copied mark says otherwise).
+    delete metadata[SALES_QUOTATION_REFERENCES_AT_META_KEY];
     // A group key that named the old first number follows it; a customer-reference key from before fee6b0d stays.
     const groupKey = !row.inquiryGroupKey || (firstOld && row.inquiryGroupKey.toUpperCase() === firstOld.toUpperCase()) ? newFirst : row.inquiryGroupKey;
     await tx.commercialInquiry.update({
@@ -391,7 +405,7 @@ async function renumberLateVersions(tx: Tx, family: { root: FamilyRow; rows: Fam
   const newFirst = firstNumberOf(family.root);
   if (hasPrefix(newFirst, ctx.prefix) || !parseStandardNumber(newFirst)) return;
   const late = family.rows.filter(
-    (row) => row.id !== family.root.id && !isRenumbered(row) && (hasPrefix(row.inquiryNumber, ctx.prefix) || hasPrefix(displayOf(row), ctx.prefix))
+    (row) => row.id !== family.root.id && !isRenumbered(row, ctx.prefix) && (hasPrefix(row.inquiryNumber, ctx.prefix) || hasPrefix(displayOf(row), ctx.prefix))
   );
   if (late.length === 0) return;
   const rootLegacy = legacyInquiryNumbers(family.root.commercialMetadata);
@@ -468,7 +482,7 @@ export async function pendingRenumberMap(db: Db, prefix: string): Promise<{ map:
     map.set(key, next);
   };
   for (const row of rows) {
-    if (!isRenumbered(row)) continue;
+    if (!isRenumbered(row, prefix)) continue;
     const [ownOld, firstOld] = legacyInquiryNumbers(row.commercialMetadata);
     if (ownOld && !hasPrefix(row.inquiryNumber, prefix)) put(ownOld, row.inquiryNumber);
     const shownFirst = firstNumberOf(row);

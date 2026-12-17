@@ -355,6 +355,25 @@ describe('Sales quotation numbers (item 6)', { skip: !hasDb && 'DATABASE_URL not
       assert.equal((await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: ids.f2v1 } })).inquiryNumber, q2);
     });
 
+    it('a version an older release copied with the renumber marks is still renumbered, without the copied list', async () => {
+      const prisma = getPrisma()!;
+      const q2 = f2.replace('INQ', 'QUO');
+      const late = `INQ98-${serial()}`;
+      // An older instance copies the renumbered V1 whole: the copy inherits the old-number list and both marks.
+      const source = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: ids.f2v1 } });
+      const sourceMeta = source.commercialMetadata as Record<string, unknown>;
+      assert.ok(sourceMeta.salesQuotationRenumberedAt && sourceMeta.salesQuotationReferencesAt);
+      const row = await legacyRow({ inquiryNumber: late, groupKey: q2, display: q2, versionNo: 4, isCurrent: false, extraMeta: { ...sourceMeta, revisionOfInquiryId: ids.f2v1 } });
+      await prisma.auditEvent.create({ data: { entity: 'CommercialInquiry', entityId: late, action: 'UPDATE', message: `Edited ${late}` } });
+      const report = await renumberSalesQuotations();
+      const after = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: row.id } });
+      assert.equal(after.inquiryNumber, `${q2}-V4`);
+      assert.deepEqual(legacyInquiryNumbers(after.commercialMetadata), [late, f2], 'its own old number first; the copied list is dropped');
+      assert.ok(report.lateVersions.some((v) => v.from === late && v.to === `${q2}-V4`));
+      // Its references were rewritten too (the copied "references done" mark did not stop them).
+      assert.equal(await prisma.auditEvent.count({ where: { entityId: `${q2}-V4`, message: `Edited ${late}` } }), 1);
+    });
+
     it('a second run changes nothing', async () => {
       const prisma = getPrisma()!;
       const before = await prisma.commercialInquiry.findMany({ where: { customerName: { contains: stamp } }, orderBy: { id: 'asc' } });

@@ -6,7 +6,7 @@ import { isDemoFallbackAllowed } from './demoMode';
 import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
 import { CREATED_BY_USER_ID_KEY } from '../domain/quotationSalesOwner';
 import { inquiryNumberSequenceFor, isSalesQuotationRecord, legacyInquiryNumbers, recordNoun } from '../domain/salesQuotationNumber';
-import { nextOfferVersionNo, salesQuotationOfferIdentity } from './salesQuotationOfferNumber';
+import { lockSalesOfferNumberTx, nextOfferVersionNo, salesQuotationOfferIdentity } from './salesQuotationOfferNumber';
 import { legacyNumberWhere } from './legacyInquiryNumber';
 import { appendAudit } from '../platform/audit/auditLogService';
 import { evaluatePersistedCable, listDrums } from './masterDataRepository';
@@ -2276,12 +2276,6 @@ export async function createQuotationFromInquiry(
     throw err;
   }
 
-  // Item 6: a Sales quotation's offer carries the quotation's own number (salesQuotationOfferNumber.ts);
-  // a customer's (Eland / VIP) inquiry keeps the next QUO_COMMERCIAL number, offer version 1.
-  const salesOffer = input.quotationNumber ? null : await salesQuotationOfferIdentity(prisma, inquiry);
-  const quotationNumber = input.quotationNumber || salesOffer?.quotationNumber || (await allocateNextNumber('QUO_COMMERCIAL', actor)).value;
-  const offerVersionNo = salesOffer?.versionNo ?? 1;
-
   // Aggregate Material Cost from valid lines
   let totalMaterialCost = 0;
   inquiry.lines.forEach((l) => {
@@ -2290,8 +2284,7 @@ export async function createQuotationFromInquiry(
     }
   });
 
-  const quotation = await prisma.commercialQuotation.create({
-    data: {
+  const offerData = (quotationNumber: string, offerVersionNo: number): Prisma.CommercialQuotationUncheckedCreateInput => ({
       quotationNumber,
       inquiryId: inquiry.id,
       customerId: inquiry.customerId,
@@ -2333,9 +2326,28 @@ export async function createQuotationFromInquiry(
           notes: l.notes,
         })),
       },
-    },
-    include: { lines: true, inquiry: true },
   });
+  // Item 6: a Sales quotation's offer carries the quotation's own number (salesQuotationOfferNumber.ts);
+  // a customer's (Eland / VIP) inquiry keeps the next QUO_COMMERCIAL number, offer version 1.
+  // A Sales quotation's offer number is held while its free version is read and taken, so two offers made
+  // at once never pick the same (number, version) and fail on the unique key.
+  const quotation =
+    (input.quotationNumber || !isSalesQuotationRecord(inquiry.commercialMetadata)
+      ? null
+      : await prisma.$transaction(async (tx) => {
+          const salesOffer = await salesQuotationOfferIdentity(tx, inquiry, { lockIn: tx });
+          if (!salesOffer) return null;
+          return tx.commercialQuotation.create({
+            data: offerData(salesOffer.quotationNumber, salesOffer.versionNo),
+            include: { lines: true, inquiry: true },
+          });
+        })) ??
+    (await prisma.commercialQuotation.create({
+      data: offerData(input.quotationNumber || (await allocateNextNumber('QUO_COMMERCIAL', actor)).value, 1),
+      include: { lines: true, inquiry: true },
+    }));
+  const quotationNumber = quotation.quotationNumber;
+  const offerVersionNo = quotation.versionNo;
 
   // Update inquiry status
   await prisma.commercialInquiry.update({
@@ -2399,14 +2411,19 @@ export async function createQuotationRevision(
 
   // Item 6: under a Sales quotation's number another inquiry version may already hold current + 1, so a
   // Sales offer revision takes the next free version. Customer (Eland / VIP) offers keep current + 1.
-  const nextVersionNo = isSalesQuotationRecord(current.inquiry?.commercialMetadata)
-    ? nextOfferVersionNo(
-        current.versionNo + 1,
-        (await prisma.commercialQuotation.findMany({ where: { quotationNumber: current.quotationNumber }, select: { versionNo: true } })).map((row) => row.versionNo)
-      )
-    : current.versionNo + 1;
+  // The number is held while the free version is read and taken (lockSalesOfferNumberTx), as an offer create does.
+  const salesOfferRevision = isSalesQuotationRecord(current.inquiry?.commercialMetadata);
+  let nextVersionNo = current.versionNo + 1;
 
   const revised = await prisma.$transaction(async (tx) => {
+    if (salesOfferRevision) {
+      await lockSalesOfferNumberTx(tx, current.quotationNumber);
+      nextVersionNo = nextOfferVersionNo(
+        current.versionNo + 1,
+        (await tx.commercialQuotation.findMany({ where: { quotationNumber: current.quotationNumber }, select: { versionNo: true } })).map((row) => row.versionNo)
+      );
+    }
+
     // 1. Mark existing version as SUPERSEDED and isCurrent = false (Immutable historical snapshot)
     await tx.commercialQuotation.update({
       where: { id: current.id },

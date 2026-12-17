@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { buildFamilies } from './salesQuotationRenumber';
+import { buildFamilies, isRenumbered } from './salesQuotationRenumber';
 import { nextOfferVersionNo, salesQuotationFirstNumber } from './salesQuotationOfferNumber';
 import { commercialMetadataForCopy } from '../domain/inquiryPortalLifecycle';
 
@@ -86,5 +86,15 @@ describe('copy as new drops the renumber bookkeeping (item 6 fix)', () => {
     assert.equal('legacyInquiryNumbers' in copied, false);
     assert.equal('salesQuotationRenumberedAt' in copied, false);
     assert.equal('salesQuotationReferencesAt' in copied, false);
+  });
+
+  it('a row counts as renumbered only from its own number, not from marks copied with its metadata', () => {
+    const mark = { salesQuotationRenumberedAt: '2026-12-01T00:00:00.000Z' };
+    assert.equal(isRenumbered({ inquiryNumber: 'QUO26-00019-V2', commercialMetadata: { ...mark, legacyInquiryNumbers: ['INQ26-00019-V2', 'INQ26-00019'] } }, 'INQ'), true);
+    // Kept its old stored number on a clash: its list starts with that number.
+    assert.equal(isRenumbered({ inquiryNumber: 'INQ26-00019-V2', commercialMetadata: { ...mark, legacyInquiryNumbers: ['INQ26-00019-V2', 'INQ26-00019'] } }, 'INQ'), true);
+    // Copied by an older release: the mark and the list are the source version's.
+    assert.equal(isRenumbered({ inquiryNumber: 'INQ26-00044', commercialMetadata: { ...mark, legacyInquiryNumbers: ['INQ26-00019'] } }, 'INQ'), false);
+    assert.equal(isRenumbered({ inquiryNumber: 'QUO26-00019', commercialMetadata: { legacyInquiryNumbers: ['INQ26-00019'] } }, 'INQ'), false);
   });
 });

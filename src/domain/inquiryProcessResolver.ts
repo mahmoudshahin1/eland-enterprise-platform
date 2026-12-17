@@ -1,5 +1,6 @@
 import { InquiryProcessCode, InquiryProcessSource } from '@prisma/client';
 import { getPrisma } from '../server/db';
+import { SALES_QUOTATION_RENUMBER_META_KEYS } from './salesQuotationNumber';
 
 export const INQUIRY_PROCESS_METADATA_KEYS = [
   'inquiryProcessCode',
@@ -132,6 +133,10 @@ export function stripClientInquiryProcessOverrides(
 ): Record<string, unknown> {
   const next = { ...metadata };
   for (const key of INQUIRY_PROCESS_METADATA_KEYS) {
+    delete next[key];
+  }
+  // Item 6: the renumber's bookkeeping is written by the server only (see SERVER_OWNED_PORTAL_METADATA_KEYS).
+  for (const key of SALES_QUOTATION_RENUMBER_META_KEYS) {
     delete next[key];
   }
   return next;

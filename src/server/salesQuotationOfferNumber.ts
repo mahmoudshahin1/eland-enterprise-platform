@@ -49,14 +49,30 @@ export function nextOfferVersionNo(preferred: number | null | undefined, takenVe
   return Math.max(wanted, ...taken) + 1;
 }
 
+/**
+ * Holds the offer versions of one quotation number until the caller's transaction ends, so two offers made
+ * at the same time (two versions priced at once, or an offer and an offer revision) never pick the same
+ * (number, version) pair. Call it before reading the versions already taken.
+ */
+export async function lockSalesOfferNumberTx(tx: Pick<Prisma.TransactionClient, '$executeRaw'>, quotationNumber: string): Promise<void> {
+  const key = `sales-offer:${quotationNumber.toUpperCase()}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+}
+
+/**
+ * The offer number and version for a Sales quotation. Pass `lockIn` (the transaction that creates the offer)
+ * to hold the number while the free version is read and taken (lockSalesOfferNumberTx).
+ */
 export async function salesQuotationOfferIdentity(
   db: Reader,
-  inquiry: { inquiryNumber: string; versionNo?: number | null; commercialMetadata: unknown }
+  inquiry: { inquiryNumber: string; versionNo?: number | null; commercialMetadata: unknown },
+  options: { lockIn?: Pick<Prisma.TransactionClient, '$executeRaw'> } = {}
 ): Promise<SalesOfferIdentity | null> {
   if (!isSalesQuotationRecord(inquiry.commercialMetadata)) return null;
   const sequence = await db.numberSequence.findUnique({ where: { code: SALES_QUOTATION_SEQUENCE_CODE }, select: { prefix: true } });
   const quotationNumber = salesQuotationFirstNumber(inquiry, sequence?.prefix || SALES_QUOTATION_PREFIX);
   if (!quotationNumber) return null;
+  if (options.lockIn) await lockSalesOfferNumberTx(options.lockIn, quotationNumber);
   const taken = await db.commercialQuotation.findMany({ where: { quotationNumber }, select: { versionNo: true } });
   return { quotationNumber, versionNo: nextOfferVersionNo(inquiry.versionNo, taken.map((row) => row.versionNo)) };
 }

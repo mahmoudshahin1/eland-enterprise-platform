@@ -7,7 +7,7 @@ import dotenv from 'dotenv';
 import express from 'express';
 import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
-import { createInquiry, createInquiryRevision, createQuotationFromInquiry, createQuotationRevision } from './commercialRepository';
+import { createInquiry, createInquiryRevision, createQuotationFromInquiry, createQuotationRevision, listInquiryActivity, updateInquiry } from './commercialRepository';
 import { inquiriesRouter, quotationsRouter } from './commercialRoutes';
 import { copyInquiryAsNew } from './inquiryPortalLifecycleRepository';
 import { resolveV2QuotationNumberForInquiryVersion } from './v2QuotationRepository';
@@ -170,6 +170,82 @@ describe('Sales quotation offers, copies and old numbers (item 6 fixes)', { skip
     assert.equal(((await fromOld.json()) as { code?: string }).code, 'INVALID_STATE');
     const revise = await fetch(`${base}/api/quotations/${encodeURIComponent(v1.inquiryNumber)}/versions`, { method: 'POST', headers, body: '{}' });
     assert.equal(revise.status, 409);
+  });
+
+  it('offers made at the same time under one quotation number each take their own version (no 500)', async () => {
+    const prisma = getPrisma()!;
+    const v1 = await salesQuotation('Concurrent');
+    const q = v1.inquiryNumber;
+    // Every create reads the versions taken under q at the same moment; without the lock they all pick V1.
+    const results = await Promise.allSettled([1, 2, 3, 4].map(() => createQuotationFromInquiry({ inquiryId: v1.id }, sales)));
+    const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    assert.deepEqual(failed.map((r) => String(r.reason?.message ?? r.reason)), []);
+    const versions = (await prisma.commercialQuotation.findMany({ where: { quotationNumber: q }, select: { versionNo: true } })).map((r) => r.versionNo);
+    assert.equal(versions.length, 4);
+    assert.equal(new Set(versions).size, 4, 'every offer has its own (number, version)');
+    // A revision made at the same time as an offer takes a version of its own too.
+    const both = await Promise.allSettled([createQuotationRevision(q, {}, sales), createQuotationFromInquiry({ inquiryId: v1.id }, sales)]);
+    assert.deepEqual(both.filter((r) => r.status === 'rejected').length, 0);
+    const all = (await prisma.commercialQuotation.findMany({ where: { quotationNumber: q }, select: { versionNo: true } })).map((r) => r.versionNo);
+    assert.equal(new Set(all).size, 6);
+  });
+
+  describe('renumber bookkeeping is written by the server only', () => {
+    const otherOld = `INQ96-${String(10000 + Math.floor(Math.random() * 80000))}`;
+    const forged = {
+      legacyInquiryNumbers: [otherOld],
+      salesQuotationRenumberedAt: '2026-01-01T00:00:00.000Z',
+      salesQuotationReferencesAt: '2026-01-01T00:00:00.000Z',
+    };
+
+    before(async () => {
+      // Another customer's quotation activity, kept under its old number.
+      await getPrisma()!.auditEvent.create({
+        data: { entity: 'CommercialInquiry', entityId: otherOld, action: 'UPDATE', message: `Secret edit on ${otherOld}` },
+      });
+    });
+
+    after(async () => {
+      await getPrisma()!.auditEvent.deleteMany({ where: { entityId: otherOld } });
+    });
+
+    it('a create that sends the keys stores none of them, and shows no other quotation\'s activity', async () => {
+      const created = await createInquiry(
+        { customerId: `C-${stamp}`, customerName: `Customer ${stamp}`, projectName: `Forged ${stamp}`, commercialMetadata: { ...forged, note: 'kept' } },
+        sales
+      );
+      const meta = (created.commercialMetadata ?? {}) as Record<string, unknown>;
+      for (const key of SALES_QUOTATION_RENUMBER_META_KEYS) assert.equal(meta[key], undefined, `${key} is not stored`);
+      assert.equal(meta.note, 'kept', 'the rest of the metadata is kept');
+      const activity = (await listInquiryActivity(created.id, sales)) as Array<{ message?: string | null }>;
+      assert.ok(!activity.some((event) => (event.message ?? '').includes(otherOld)), "another quotation's audit is not shown");
+    });
+
+    it('an update that sends the keys leaves them unset on a new quotation and unchanged on a renumbered one', async () => {
+      const prisma = getPrisma()!;
+      const fresh = await salesQuotation('Forged update');
+      await updateInquiry(fresh.id, { commercialMetadata: { ...((fresh.commercialMetadata ?? {}) as object), ...forged } }, sales);
+      const freshMeta = (await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: fresh.id } })).commercialMetadata as Record<string, unknown>;
+      for (const key of SALES_QUOTATION_RENUMBER_META_KEYS) assert.equal(freshMeta[key], undefined, `${key} stays unset`);
+      const activity = (await listInquiryActivity(fresh.id, sales)) as Array<{ message?: string | null }>;
+      assert.ok(!activity.some((event) => (event.message ?? '').includes(otherOld)));
+
+      // A renumbered quotation keeps its own bookkeeping whatever the screen sends.
+      const own = { legacyInquiryNumbers: ['INQ95-12345'], salesQuotationRenumberedAt: '2026-12-01T00:00:00.000Z', salesQuotationReferencesAt: '2026-12-01T00:00:01.000Z' };
+      const renumbered = await salesQuotation('Renumbered update');
+      await prisma.commercialInquiry.update({
+        where: { id: renumbered.id },
+        data: { commercialMetadata: { ...((renumbered.commercialMetadata ?? {}) as object), ...own } },
+      });
+      await updateInquiry(renumbered.id, { commercialMetadata: { ...((renumbered.commercialMetadata ?? {}) as object), ...forged, note: 'edited' } }, sales);
+      const kept = (await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: renumbered.id } })).commercialMetadata as Record<string, unknown>;
+      for (const key of SALES_QUOTATION_RENUMBER_META_KEYS) assert.deepEqual(kept[key], own[key], `${key} is unchanged`);
+      assert.equal(kept.note, 'edited');
+      // Leaving the keys out of a save does not clear them either.
+      await updateInquiry(renumbered.id, { commercialMetadata: { note: 'again' } }, sales);
+      const again = (await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: renumbered.id } })).commercialMetadata as Record<string, unknown>;
+      for (const key of SALES_QUOTATION_RENUMBER_META_KEYS) assert.deepEqual(again[key], own[key]);
+    });
   });
 
   describe('old-number bookkeeping', () => {
