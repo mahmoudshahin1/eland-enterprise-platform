@@ -443,6 +443,7 @@ export async function addTechnicalOfficeLine(inquiryId: string, body: Record<str
     const notes = englishText(body.notes ?? '', 'The note', 1000);
     const design = body.designFile && typeof body.designFile === 'object' ? (body.designFile as Record<string, unknown>) : null;
     if (design && !String(design.fileName || '').trim()) throw new QuotationFlowError('Choose the design file.', 'VALIDATION_FAILED');
+    if (design && !String(design.contentBase64 || '').trim()) throw new QuotationFlowError('The design file is empty. Choose it again.', 'VALIDATION_FAILED');
     const added = await addInquiryLine(
       inquiry.id,
       { cableDescription: description, requestedLengthMeters: length, requestedQuantity: 1, notes: [source, notes].filter(Boolean).join(' · ') },

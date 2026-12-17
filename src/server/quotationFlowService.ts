@@ -298,6 +298,11 @@ function departmentOfAction(action: FlowAction): string {
   return 'TECHNICAL_OFFICE';
 }
 
+/** A quotation that was never on the path joins it only as a draft: one already quoted before the path stays where it is. */
+function canJoinPath(version: { quotationFlow: unknown; status: string; commercialMetadata: unknown }): boolean {
+  return Boolean(version.quotationFlow) || version.status === 'DRAFT' || Boolean(metadataRecord(version.commercialMetadata)[FLOW_LOCK_META_KEY]);
+}
+
 export async function runQuotationFlowAction(inquiryId: string, request: FlowActionRequest, actor: RequestActor) {
   const who = requireActor(actor);
   if (!isFlowAction(request.action)) throw new QuotationFlowError('Unknown step.', 'VALIDATION_FAILED');
@@ -311,8 +316,7 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     throw new QuotationFlowError(`This quotation is ${version.status.toLowerCase()}.`, 'INVALID_STATE');
   }
   if (isVipInquiry(version)) throw new QuotationFlowError(VIP_NOT_ON_PATH, 'INVALID_STATE');
-  // A quotation that was never on the path joins it only as a draft: one already quoted before the path stays where it is.
-  if (!version.quotationFlow && version.status !== 'DRAFT' && !metadataRecord(version.commercialMetadata)[FLOW_LOCK_META_KEY]) {
+  if (!canJoinPath(version)) {
     throw new QuotationFlowError('Only a draft quotation can be sent. Copy it to a new version to send it.', 'INVALID_STATE');
   }
   const comment = typeof request.comment === 'string' ? request.comment.trim() : '';
@@ -548,7 +552,7 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
   ]);
   const counters = computeFlowCounters({ createdAt, events, now: new Date() });
   const onPath = !isVipInquiry(version);
-  const actions = version.isCurrent && onPath && version.status !== 'CANCELLED' && version.status !== 'CLOSED' ? availableFlowActions(state, who.id, who.roles) : [];
+  const actions = version.isCurrent && onPath && canJoinPath(version) && version.status !== 'CANCELLED' && version.status !== 'CLOSED' ? availableFlowActions(state, who.id, who.roles) : [];
   return {
     inquiryId: version.id,
     // Every version shows the quotation's number (the first version's), as in Inquiries & Quotes.

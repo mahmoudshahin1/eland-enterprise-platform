@@ -194,11 +194,16 @@ describe('Sales quotation list', { skip: !hasDb && 'DATABASE_URL not set' }, () 
       runQuotationFlowAction(legacy.id, { action: 'send_to_technical_office', marketRegion: 'LOCAL' }, people.sales),
       /Only a draft quotation can be sent/
     );
+    const flow = await getQuotationFlow(legacy.id, people.sales);
+    assert.ok(!flow.availableActions.includes('send_to_technical_office'), 'no Send button for it either');
   });
 
   it('a Cairo day starts at Cairo midnight in winter and in summer time', () => {
     assert.equal(cairoDayStart('2026-01-15')!.toISOString(), '2026-01-14T22:00:00.000Z');
     assert.equal(cairoDayStart('2026-07-01')!.toISOString(), '2026-06-30T21:00:00.000Z');
+    // Egypt's clock changes: spring forward on the last Friday of April (00:00 becomes 01:00), back on the last Thursday of October.
+    assert.equal(cairoDayStart('2026-04-24')!.toISOString(), '2026-04-23T22:00:00.000Z');
+    assert.equal(cairoDayStart('2026-10-30')!.toISOString(), '2026-10-29T22:00:00.000Z');
     assert.equal(cairoDayStart('not a date'), null);
   });
 });
