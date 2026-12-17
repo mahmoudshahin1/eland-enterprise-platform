@@ -3631,6 +3631,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 jwtToken={jwtToken}
                 isCustomer={isCustomer}
                 isV2Inquiry={isV2Inquiry}
+                commercialMetadata={inquiry.commercialMetadata}
                 canManageV2Quotation={canManageV2Quotation}
                 canApprovePricing={canApprovePricingStaff}
                 quotationId={v2Quotation?.id || inquiry.quotations?.[0]?.id}

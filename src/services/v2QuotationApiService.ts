@@ -39,12 +39,15 @@ export interface V2QuotationDto {
   deliveryTerms?: string | null;
   quotationOwner?: string | null;
   commercialOfferSnapshot?: unknown;
+  /** The offer's currency (the server's default is USD). */
+  currency?: string | null;
   commercialPricingStatus: string;
   technicalOfferStatus: string;
   commercialOfferStatus: string;
   commercialApprovalStatus?: string | null;
   fulfillmentType?: 'DIRECT_ORDER' | 'SALES_AGREEMENT' | null;
-  sellingPrice?: number | null;
+  /** Grand total once priced. Sent as a decimal string by the server; read it with Number(). */
+  sellingPrice?: number | string | null;
   quotationApprovedAt?: string | null;
   quotationReturnReason?: string | null;
   customerDecision?: string | null;
@@ -57,6 +60,7 @@ export interface V2QuotationDto {
     plannedLengthM?: number | null;
     v2DrumPlanId?: string | null;
     costingCalculationId?: string | null;
+    /** The line's total once priced (the server sends a decimal string; read it with Number()). */
     sellingPrice?: number | null;
   }>;
 }

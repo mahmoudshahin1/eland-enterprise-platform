@@ -1,0 +1,142 @@
+/**
+ * Plain-language helpers for the staff V2 quotation panel (QuotationSectionV2): which step comes next, which
+ * readiness stage that step is checked against, and words for the pricing status and the readiness reasons.
+ */
+
+export type QuotationNextStep = 'CREATE_DRAFT' | 'PRICE' | 'APPROVE' | 'ISSUE' | 'DONE';
+
+export interface QuotationStepInput {
+  issuedAt?: string | null;
+  commercialPricingStatus?: string | null;
+}
+
+/** Statuses of a draft that has been priced and waits for its pricing approval ('PRICED' after a Return). */
+const PRICED_WAITING = new Set(['PRICING_CALCULATED', 'PRICING_APPROVAL_REQUIRED', 'PRICED']);
+
+export function quotationNextStep(quotation: QuotationStepInput | null | undefined): QuotationNextStep {
+  if (!quotation) return 'CREATE_DRAFT';
+  if (quotation.issuedAt) return 'DONE';
+  const pricing = String(quotation.commercialPricingStatus || '').toUpperCase();
+  if (pricing === 'PRICING_APPROVED') return 'ISSUE';
+  if (PRICED_WAITING.has(pricing)) return 'APPROVE';
+  return 'PRICE';
+}
+
+/** The readiness stage asked for the next step (the server accepts CREATE_DRAFT, PRICE and ISSUE). */
+export function readinessStageFor(step: QuotationNextStep): 'CREATE_DRAFT' | 'PRICE' | 'ISSUE' | null {
+  if (step === 'CREATE_DRAFT') return 'CREATE_DRAFT';
+  if (step === 'PRICE' || step === 'APPROVE') return 'PRICE';
+  if (step === 'ISSUE') return 'ISSUE';
+  return null;
+}
+
+const STEP_VERB: Record<Exclude<QuotationNextStep, 'DONE'>, string> = {
+  CREATE_DRAFT: 'create the draft',
+  PRICE: 'price',
+  APPROVE: 'approve pricing',
+  ISSUE: 'issue',
+};
+
+export function readinessBadgeLabel(step: QuotationNextStep, ready: boolean): string | null {
+  if (step === 'DONE') return null;
+  return `${ready ? 'Ready' : 'Not ready'} to ${STEP_VERB[step]}`;
+}
+
+function formatDate(value: string): string {
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? value : d.toLocaleDateString();
+}
+
+/** One line on where the offer stands: "Not priced yet", "Priced, waiting for approval", ... */
+export function quotationStatusLabel(quotation: QuotationStepInput): string {
+  if (quotation.issuedAt) return `Issued on ${formatDate(quotation.issuedAt)}`;
+  const step = quotationNextStep(quotation);
+  if (step === 'ISSUE') return 'Pricing approved';
+  if (step === 'APPROVE') return 'Priced, waiting for approval';
+  return 'Not priced yet';
+}
+
+export function technicalOfferLabel(status: string | null | undefined): string | null {
+  switch (String(status || '').toUpperCase()) {
+    case 'READY':
+      return 'Technical offer ready';
+    case 'ISSUED':
+      return 'Technical offer issued';
+    case 'NOT_READY':
+      return 'Technical offer not ready yet';
+    default:
+      return null;
+  }
+}
+
+/** Common readiness reasons in plain words; anything not listed keeps the server's own text. */
+const REASON_WORDS: ReadonlyArray<[RegExp, string]> = [
+  [/^cutting length plan required\.?$/i, 'Cutting lengths are not planned yet.'],
+  [/^CONFIRMED drum plan required\.?$/i, 'The drum plan is not confirmed yet.'],
+  [/^drum plan not yet created\.?$/i, 'The drum plan is not made yet.'],
+  [/^persisted V2 costing calculation required\.?$/i, 'Costing is not done yet.'],
+  [/^costing calculation must be LOCKED\.?$/i, 'Costing is not locked yet.'],
+  [/^material cost must be greater than zero\.?$/i, 'The material cost is missing.'],
+  [/^technical offer attachment required\.?$/i, 'The technical offer (datasheet) is missing.'],
+  [/^commercial pricing snapshot required\.?$/i, 'Not priced yet.'],
+  [/^pricing must be PRICING_APPROVED before issue\.?$/i, 'Pricing is not approved yet.'],
+  [/^drum plan handoff snapshot required for issue\.?$/i, 'The drum plan is not handed over yet.'],
+  [/^engineering status is ENGINEERING_BLOCKED\.?$/i, 'Engineering is blocked.'],
+  [/^Decision 5 unsigned\b.*$/i, 'Production sign-off by Finance is pending.'],
+  [/^Inquiry has no lines\.?$/i, 'There are no cable lines yet.'],
+];
+
+export function plainReason(text: string): string {
+  const trimmed = text.trim();
+  for (const [pattern, words] of REASON_WORDS) if (pattern.test(trimmed)) return words;
+  return trimmed;
+}
+
+export interface ReasonGroup {
+  /** "Line 2", or null for reasons about the whole quotation. */
+  title: string | null;
+  reasons: string[];
+}
+
+/** Groups "Line N: ..." reasons per line (whole-quotation reasons first), in plain words, without repeats. */
+export function groupReasons(reasons: readonly string[]): ReasonGroup[] {
+  const general: string[] = [];
+  const byLine = new Map<number, string[]>();
+  for (const raw of reasons) {
+    const m = /^Line\s+(\d+)\s*:\s*(.*)$/i.exec(raw.trim());
+    let target = general;
+    if (m) {
+      const line = Number(m[1]);
+      if (!byLine.has(line)) byLine.set(line, []);
+      target = byLine.get(line)!;
+    }
+    const words = plainReason(m ? m[2] : raw);
+    if (!target.includes(words)) target.push(words);
+  }
+  const groups: ReasonGroup[] = [];
+  if (general.length) groups.push({ title: null, reasons: general });
+  for (const line of [...byLine.keys()].sort((a, b) => a - b)) groups.push({ title: `Line ${line}`, reasons: byLine.get(line)! });
+  return groups;
+}
+
+/** The first `limit` reasons across the groups (groups cut where the limit falls), and how many are left. */
+export function limitReasonGroups(groups: readonly ReasonGroup[], limit: number): { shown: ReasonGroup[]; hidden: number } {
+  const shown: ReasonGroup[] = [];
+  let left = limit;
+  let total = 0;
+  for (const g of groups) {
+    total += g.reasons.length;
+    if (left <= 0) continue;
+    const take = g.reasons.slice(0, left);
+    left -= take.length;
+    shown.push({ title: g.title, reasons: take });
+  }
+  return { shown, hidden: Math.max(0, total - limit) };
+}
+
+export function moneyLabel(value: unknown, currency: string | null | undefined): string | null {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  return `${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency || 'USD'}`;
+}
