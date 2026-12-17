@@ -4,7 +4,6 @@ import { applyCostingOverrides, type CostingInputOverrides } from './costing/cos
 import { getPrisma } from './db';
 import { isDemoFallbackAllowed } from './demoMode';
 import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
-import { inquiryNumberSequenceFor } from '../domain/salesQuotationNumber';
 import { CREATED_BY_USER_ID_KEY } from '../domain/quotationSalesOwner';
 import { inquiryNumberSequenceFor, isSalesQuotationRecord, legacyInquiryNumbers, recordNoun } from '../domain/salesQuotationNumber';
 import { nextOfferVersionNo, salesQuotationOfferIdentity } from './salesQuotationOfferNumber';
