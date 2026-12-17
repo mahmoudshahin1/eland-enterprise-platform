@@ -30,8 +30,8 @@ function assertCostingAllowed(inquiry: { inquiryNumber: string; status: string }
 }
 
 /**
- * The quantity the V2 costing multiplies the drum plan by. On the Technical Office path (the version carries the
- * quotation-flow lock, as the pricing guard reads it) the line's requestedQuantity is the drum count the engineer
+ * The quantity the V2 costing multiplies the drum plan by. On a version sent to the Technical Office (its lock has
+ * sentOnce) the line's requestedQuantity is the drum count the engineer
  * saved in Cutting & Drums, while the drum plan's total is already every metre of the line: the line is costed
  * once (quantity 1), as Costing done costs it. VIP and standard V2 keep the line's requested quantity.
  */
@@ -39,8 +39,7 @@ export function v2CostingLineQuantity(
   inquiry: { id: string; commercialMetadata: unknown },
   line: { requestedQuantity: unknown }
 ): number {
-  // Only a version that was sent to the Technical Office: a lock written by a Costing question alone
-  // (never sent) leaves Sales' own quantity on the line.
+  // A lock written by a Costing question alone (never sent) leaves Sales' own quantity on the line.
   if (isSentOnTechnicalOfficePath(inquiry)) return 1;
   return Number(line.requestedQuantity);
 }

@@ -83,7 +83,8 @@ export async function previewV2CommercialPricing(
     materialNumber: line.materialNumber || undefined,
     customerId: inquiry.customerMasterId || inquiry.customerId,
     pricingDate: inquiry.inquiryDate,
-    quantity: v2CostingLineQuantity(inquiry, line),
+    // The quantity the run was costed with, so the price per km matches the cost.
+    quantity: run ? Number(run.quantity) : v2CostingLineQuantity(inquiry, line),
     lengthMeters: Number(run?.lengthMeters ?? line.requestedLengthMeters),
     requestedDiscountPercentage: options?.requestedDiscountPercentage,
   };

@@ -333,7 +333,7 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     const sentLock = (inquiry.commercialMetadata as Record<string, Record<string, unknown>>)[FLOW_LOCK_META_KEY];
     await prisma.commercialInquiry.update({
       where: { id: inquiryId },
-      data: { commercialMetadata: { ...meta, [FLOW_LOCK_META_KEY]: { ...sentLock, stage: 'COSTING_QUESTION', sentOnce: false } } as object },
+      data: { commercialMetadata: { ...meta, [FLOW_LOCK_META_KEY]: { ...sentLock, stage: 'COSTING_QUESTION', toStatus: 'NOT_SENT', sentOnce: false } } as object },
     });
     const questionOnly = await previewV2CostingRun(inquiryId, lineId, people.costing);
     assert.equal(questionOnly.status, 'READY', questionOnly.blockingReasons.join('; '));
