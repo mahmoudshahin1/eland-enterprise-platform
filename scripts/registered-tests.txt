@@ -464,3 +464,4 @@ src/server/quotationFlowCostingDone.db.test.ts
 src/components/quotation-flow/CostingDoneRefusal.dom.test.tsx
 src/server/crmFinanceAccess.test.ts
 src/components/crm/module/CrmFinanceView.dom.test.tsx
+src/server/supportChatSessionRace.test.ts

@@ -79,6 +79,12 @@ function sendDomainError(res: { status: (n: number) => { json: (b: unknown) => u
   return false;
 }
 
+/** An unexpected failure in the support chat: log it, and show the customer a plain message, never the database's. */
+function sendChatFailure(res: { status: (n: number) => { json: (b: unknown) => unknown } }, err: unknown) {
+  console.error('Support chat request failed', err);
+  res.status(500).json({ error: 'Something went wrong in the support chat. Please try again.' });
+}
+
 customerServiceRouter.get('/categories', async (req, res) => {
   const actor = await requireServiceAuth(req, res, 'view');
   if (!actor) return;
@@ -167,7 +173,7 @@ customerServiceRouter.get('/chat', async (req, res) => {
     res.json({ session });
   } catch (err: any) {
     if (sendDomainError(res, err)) return;
-    res.status(500).json({ error: err.message });
+    sendChatFailure(res, err);
   }
 });
 
@@ -179,7 +185,7 @@ customerServiceRouter.post('/chat/messages', async (req, res) => {
     res.status(201).json({ session });
   } catch (err: any) {
     if (sendDomainError(res, err)) return;
-    res.status(500).json({ error: err.message });
+    sendChatFailure(res, err);
   }
 });
 
@@ -191,7 +197,7 @@ customerServiceRouter.post('/chat/request-engineer', async (req, res) => {
     res.status(201).json({ session });
   } catch (err: any) {
     if (sendDomainError(res, err)) return;
-    res.status(500).json({ error: err.message });
+    sendChatFailure(res, err);
   }
 });
 
