@@ -239,7 +239,11 @@ async function recipientsFor(users: string[], roles: string[], exceptUserId: str
   return rows.filter((r) => r.id !== exceptUserId);
 }
 
+const EMAIL_ENQUEUE_PARALLEL = 4;
+
 export async function notifyQuotationFlow(notice: QuotationFlowNotice): Promise<void> {
+  const prisma = getPrisma();
+  if (!prisma) return;
   const eventCode = `QUOTATION_FLOW_${notice.action.toUpperCase()}`;
   // One bell per person for the whole step: someone with two of the roles (Sales and the manager, say)
   // hears once, through the first entry that names them. Never for your own step.
@@ -250,23 +254,31 @@ export async function notifyQuotationFlow(notice: QuotationFlowNotice): Promise<
       for (const u of fresh) told.add(u.id);
       const userIds = fresh.map((u) => u.id);
       const emails = fresh.map((u) => u.email).filter((e): e is string => Boolean(e));
-      for (const userAccountId of userIds) {
-        await createUserNotification({ userAccountId, title: r.title, message: r.message, eventCode, entityType: 'CommercialInquiry', entityId: notice.inquiryId, link: r.link });
+      // One insert for every bell of this entry: a send to the box reaches the whole Technical Office, and
+      // one insert per person kept the Sales user waiting (seconds once the server was busy).
+      if (userIds.length === 1) {
+        await createUserNotification({ userAccountId: userIds[0], title: r.title, message: r.message, eventCode, entityType: 'CommercialInquiry', entityId: notice.inquiryId, link: r.link });
+      } else if (userIds.length > 1) {
+        await prisma.userNotification.createMany({
+          data: userIds.map((userAccountId) => ({ userAccountId, title: r.title, message: r.message, eventCode, entityType: 'CommercialInquiry', entityId: notice.inquiryId, link: r.link })),
+        });
       }
       if (r.email) {
-        for (const toAddress of resolveNotificationEmailRecipients(process.env, emails)) {
-          try {
-            await enqueueEmail({
-              toAddress,
-              subject: r.title,
-              bodyText: `${r.message}\n\nOpen in Energya Quotation: ${absolute(r.link, process.env.APP_BASE_URL ?? process.env.PUBLIC_APP_URL ?? null)}`,
-              eventCode,
-              entityType: 'CommercialInquiry',
-              entityId: notice.inquiryId,
-            });
-          } catch (err) {
-            console.warn('[quotation-flow] email enqueue failed (step kept)', err);
-          }
+        const addresses = resolveNotificationEmailRecipients(process.env, emails);
+        // A few at a time rather than one by one; each mail still goes through the outbox on its own.
+        for (let i = 0; i < addresses.length; i += EMAIL_ENQUEUE_PARALLEL) {
+          await Promise.all(
+            addresses.slice(i, i + EMAIL_ENQUEUE_PARALLEL).map((toAddress) =>
+              enqueueEmail({
+                toAddress,
+                subject: r.title,
+                bodyText: `${r.message}\n\nOpen in Energya Quotation: ${absolute(r.link, process.env.APP_BASE_URL ?? process.env.PUBLIC_APP_URL ?? null)}`,
+                eventCode,
+                entityType: 'CommercialInquiry',
+                entityId: notice.inquiryId,
+              }).catch((err) => console.warn('[quotation-flow] email enqueue failed (step kept)', err))
+            )
+          );
         }
       }
       for (const userAccountId of userIds) {
