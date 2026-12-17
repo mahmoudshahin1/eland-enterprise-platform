@@ -52,7 +52,7 @@ function streamingFetch() {
  * BroadcastChannel stand-in: messages reach every other channel of the same name, asynchronously (after
  * `latencyMs`, as between browser processes). Counts what was posted, by type.
  */
-function fakeBus(latencyMs = 0) {
+function fakeBus(latencyMs = 0, drop: (message: { type?: unknown; from?: unknown }) => boolean = () => false) {
   const members = new Set<ChannelLike & { name: string }>();
   const posted: Record<string, number> = {};
   const factory = (name: string): ChannelLike => {
@@ -62,6 +62,8 @@ function fakeBus(latencyMs = 0) {
       postMessage(message) {
         const type = String((message as { type?: unknown }).type);
         posted[type] = (posted[type] ?? 0) + 1;
+        // A message lost between the tabs (tests of a split election).
+        if (drop(message as { type?: unknown; from?: unknown })) return;
         const copy = JSON.parse(JSON.stringify(message));
         for (const other of members) if (other !== ch && other.name === name) setTimeout(() => other.onmessage?.({ data: copy }), latencyMs);
       },
@@ -272,6 +274,71 @@ test('BroadcastChannel only: when the leader tab really goes away (no goodbye), 
   net.open()[0].push(READY);
   await waitFor(() => rest.every((t) => t.client.status === 'live'), 'the remaining tabs live again');
   for (const t of tabs) t.coordinator.stop();
+});
+
+test('BroadcastChannel only: a follower that missed the throttled leader\'s answer and won alone hands back within a few heartbeats', async (t) => {
+  const net = streamingFetch();
+  const hb = 40;
+  let follower: ReturnType<typeof tab> | null = null;
+  // The leader's answers do not reach the follower until the follower has taken the lead on its own.
+  let losing = false;
+  const bus = fakeBus(2, (m) => losing && m.type === 'leader' && m.from === 't1' && follower?.coordinator.mode !== 'leader');
+  const leader = tab(net.impl, { locks: null, channelFactory: bus.factory, heartbeatMs: hb }, 't1');
+  follower = tab(net.impl, { locks: null, channelFactory: bus.factory, heartbeatMs: hb }, 't9');
+  // Stop both tabs even when an assertion fails, or their timers keep the test process alive.
+  t.after(() => {
+    leader.coordinator.stop();
+    follower!.coordinator.stop();
+  });
+  leader.coordinator.start(token('u1'));
+  follower.coordinator.start(token('u1'));
+  await waitFor(() => leader.coordinator.mode === 'leader' && follower!.coordinator.mode === 'follower' && net.open().length === 1, 'one leader');
+  await sleep(hb * 3);
+  throttleTimer(leader);
+  losing = true;
+  await waitFor(() => follower!.coordinator.mode === 'leader', 'the follower won alone (split)', 3000);
+  const splitAt = Date.now();
+  await waitFor(() => follower!.coordinator.mode === 'follower' && net.open().length === 1, 'the split resolved', hb * 4);
+  assert.ok(Date.now() - splitAt <= hb * 4, `resolved in ${Date.now() - splitAt} ms`);
+  assert.equal(leader.coordinator.mode, 'leader', 'the smaller id keeps the lead');
+  bus.reset();
+  await sleep(hb * 6);
+  assert.equal(net.open().length, 1, 'still one stream');
+  assert.equal(follower.coordinator.mode, 'follower');
+  assert.ok(bus.total() <= 20, `no storm after the split: ${JSON.stringify(bus.posted)}`);
+});
+
+test('BroadcastChannel only: a leader that is throttled for a while and then crashes is replaced by one follower', async (t) => {
+  const net = streamingFetch();
+  const bus = fakeBus(2);
+  const hb = 40;
+  const tabs = ['t1', 't2', 't3', 't4', 't5'].map((id) => tab(net.impl, { locks: null, channelFactory: bus.factory, heartbeatMs: hb }, id));
+  t.after(() => {
+    for (const each of tabs) each.coordinator.stop();
+  });
+  for (const t of tabs) t.coordinator.start(token('u1'));
+  await waitFor(() => tabs.filter((t) => t.coordinator.mode === 'leader').length === 1 && net.open().length === 1, 'one leader');
+  await sleep(hb * 4);
+  const leader = tabs.find((t) => t.coordinator.mode === 'leader')!;
+  // Hidden: the timer stops, the leader answers claims only.
+  throttleTimer(leader);
+  await sleep(hb * 8);
+  assert.equal(leader.coordinator.mode, 'leader');
+  assert.equal(net.open().length, 1);
+  // Then the tab crashes: no goodbye.
+  const channel = (leader.coordinator as unknown as { channel: ChannelLike }).channel;
+  channel.onmessage = null;
+  channel.close();
+  leader.client.stop();
+  bus.reset();
+  const rest = tabs.filter((t) => t !== leader);
+  await waitFor(() => rest.filter((t) => t.coordinator.mode === 'leader').length === 1 && net.open().length === 1, 'a new leader', 3000);
+  await sleep(hb * 6);
+  assert.equal(rest.filter((t) => t.coordinator.mode === 'leader').length, 1, 'one leader, still');
+  assert.equal(net.open().length, 1, 'one stream');
+  assert.ok(bus.total() < 120, `the hand-over took ${bus.total()} messages: ${JSON.stringify(bus.posted)}`);
+  net.open()[0].push(READY);
+  await waitFor(() => rest.every((t) => t.client.status === 'live'), 'the remaining tabs live again');
 });
 
 test("a follower relays the current leader's status only (not a second leader's for a moment)", async () => {

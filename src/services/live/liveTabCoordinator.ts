@@ -14,7 +14,8 @@
  *   to once a minute), so followers claim while it is still alive: the leader answers a claim at once (at
  *   most once per half heartbeat), and a follower that heard a leader within the last 2.5 heartbeats ignores
  *   claims. Otherwise claims and answers crossing in flight would restart the election endlessly (a message
- *   storm between the tabs).
+ *   storm between the tabs). Two leaders after a split election: the larger id steps down when it hears the
+ *   smaller, and the smaller answers a rival's announcement the same rate-limited way.
  * - The leader relays every signal and its status to the other tabs over a BroadcastChannel; their pages
  *   subscribe to their own `LiveStreamClient`, which is fed the relay.
  * - Without BroadcastChannel no relay is possible: every tab keeps its own stream but closes it after
@@ -309,8 +310,13 @@ export class LiveTabCoordinator {
         this.claimants.clear();
         if (this._mode === 'leader') {
           if (this.opts.locks) return;
-          // Two leaders (a split election): the larger id steps down.
-          if (message.from > this.tabId) return;
+          // Two leaders (a split election): the larger id steps down. The smaller one answers the rival now (once
+          // per half heartbeat), as its own heartbeat may be throttled while hidden: otherwise a follower that missed
+          // this tab's last answer and won alone would keep a second stream open until that timer fires.
+          if (message.from > this.tabId) {
+            if (Date.now() - this.announcedAt >= this.opts.heartbeatMs / 2) this.announce();
+            return;
+          }
           this.stepDown();
         }
         this.leaderId = message.from;
