@@ -54,6 +54,9 @@ import { legacyNumberWhere } from './legacyInquiryNumber';
 import { recordNoun } from '../domain/salesQuotationNumber';
 import { SALES_PRICED_DONE_STATUSES, parseSalesWhereNow, type SalesWhereNow } from '../domain/salesDashboard';
 import { NEAR_LIMIT_WORKING_DAYS, isNearTechnicalOfficeLimit } from '../domain/technicalOfficeAssign';
+import { costingDoneRefusalMessage } from '../domain/costingDonePlan';
+import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
+import { CostingDoneChangedError, auditCostingDone, prepareCostingDone, writeCostingDone, type PreparedCostingDone } from './quotationFlowCostingDone';
 
 type Code = 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT' | 'INVALID_STATE' | 'VALIDATION_FAILED' | 'REASON_REQUIRED' | 'ASSIGNEE_REQUIRED' | 'UNAUTHORIZED' | 'DB_UNAVAILABLE';
 
@@ -495,6 +498,18 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     }
   }
 
+  // Costing done builds the V2 cutting and drum plans of every cable from the Technical Office's Cutting & Drums.
+  // Everything is checked first; a cable that cannot be costed refuses the step and nothing is written.
+  let costingDone: PreparedCostingDone | null = null;
+  // Only a V2 configuration quotation is priced from V2 plans; a Version A quotation keeps its own contract.
+  if (action === 'costing_complete' && isV2InquiryMetadata(version.commercialMetadata)) {
+    const outcome = await prepareCostingDone({ id: version.id, inquiryNumber: version.inquiryNumber }, actor);
+    if ('refusals' in outcome) {
+      throw new QuotationFlowError(costingDoneRefusalMessage(outcome.refusals), 'INVALID_STATE', { lines: outcome.refusals });
+    }
+    costingDone = outcome.prepared;
+  }
+
   const next = transition.next;
   const now = new Date();
   const sentOnce = action === 'send_to_technical_office' || (version.quotationFlow?.sentToTechnicalOfficeAt ?? null) !== null;
@@ -559,6 +574,8 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
         'CONFLICT'
       );
     }
+    // Under the lock, after the step is won: the plans are written in the same transaction as the step.
+    if (costingDone) await writeCostingDone(tx, costingDone, actor);
     await tx.quotationFlowEvent.create({
       data: {
         flowId,
@@ -592,12 +609,15 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     });
     if (action === 'send_to_technical_office') await carryTechnicalOffersFromPreviousVersion(tx, version, who.id);
     return { flowId };
-  }).catch((err: unknown) => {
+  }, costingDone ? { maxWait: 10_000, timeout: 60_000 } : undefined).catch((err: unknown) => {
+    if (err instanceof CostingDoneChangedError) throw new QuotationFlowError(err.message, 'CONFLICT');
     if ((err as { code?: string })?.code === 'P2002') {
       throw new QuotationFlowError('This quotation was changed by someone else. Refresh and try again.', 'CONFLICT');
     }
     throw err;
   });
+
+  if (costingDone) await auditCostingDone(costingDone, actor);
 
   // The release notice says how many drums and containers the Technical Office handed over.
   // A failure to count never stops the release, which is already saved.

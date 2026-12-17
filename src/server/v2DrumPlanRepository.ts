@@ -65,7 +65,7 @@ function mapDrumMasterRow(row: {
   };
 }
 
-async function loadActiveDrums(actor?: RequestActor, compatibilityContext?: { cableMaterialNumber: string | null; customerCode: string | null; cuttingLengthM: number; cableDiameterMm: number | null; cableWeightKgKm: number | null }) : Promise<DrumMasterForOptimization[]> {
+export async function loadActiveDrums(actor?: RequestActor, compatibilityContext?: { cableMaterialNumber: string | null; customerCode: string | null; cuttingLengthM: number; cableDiameterMm: number | null; cableWeightKgKm: number | null }) : Promise<DrumMasterForOptimization[]> {
   const prisma = requirePrisma();
   let assignedOnlyCustomerIds: string[] | null = null;
   if (actor?.userType === 'customer') {

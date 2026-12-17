@@ -1,0 +1,777 @@
+/**
+ * Costing done on a Sales quotation that went through the Technical Office (V2_CONFIGURATION channel).
+ *
+ * The Technical Office engineer saved each cable's Cutting & Drums (the line's drum schedule) and its tolerance;
+ * Sales then needs the V2 records the offer gates read: a cutting-length plan and a CONFIRMED drum plan on every
+ * line. Costing done builds them from the engineer's data, with the same validation the V2 cutting and drum
+ * screens use, so Sales can Price, Approve and Issue.
+ *
+ * Two phases, so nothing is half-written:
+ *  - prepareCostingDone reads and validates everything outside the transaction and returns either every line
+ *    that cannot be costed (with the reason) or the rows to write, with their ids decided up front;
+ *  - writeCostingDone runs inside the Costing done transaction, under the quotation row lock, checks that
+ *    nothing it read has changed since, and writes.
+ *
+ * Re-pressing (or a later round after a re-release) supersedes cleanly: the line's requirements get a new
+ * version, new cutting plans are added, every CONFIRMED drum plan of the line becomes SUPERSEDED and the new one
+ * is CONFIRMED, and the line points at the new records.
+ */
+import { randomUUID } from 'node:crypto';
+import { Prisma } from '@prisma/client';
+import { getPrisma } from './db';
+import type { RequestActor } from './auth';
+import { appendServerAudit } from './serverAudit';
+import { freeLineScopedId } from './lineScopedRecordId';
+import { loadActiveDrums } from './v2DrumPlanRepository';
+import { loadImportedCableCalculationEvidence } from './importedCableCalculationEvidence';
+import {
+  assessBomGovernanceBoundary,
+  evaluateDownstreamGates,
+} from '../components/cable-configurator/v2/services/v2CableConfigurationService';
+import { buildDrumSelectionHandoff, validateV2CuttingLength } from '../domain/v2CuttingLengthService';
+import {
+  assertDrumSelectionContext,
+  buildDrumPlanHandoffDto,
+  mapAuthoritativePlanToPersistData,
+  previewManualDrumPlan,
+  type DrumPlanHandoffDto,
+  type MappedDrumPlanPersistData,
+  type V2DrumPlanValidationMessage,
+} from '../domain/v2DrumPlanService';
+import type { AuthoritativeDrumPlan } from '../domain/drumOptimizationService';
+import { effectiveLineTolerance, technicalLineEngineering } from '../domain/technicalOfficeLine';
+import { isQuotableCableApproval, lineNewCablePending } from '../domain/cableLibrary/lineNewCable';
+import { isLineAwaitingTechnicalOffice } from '../domain/customCableWorkflow';
+import {
+  cuttingToleranceOf,
+  groupDrumRowsByCuttingLength,
+  technicalDrumRows,
+  type CuttingLengthGroup,
+} from '../domain/costingDonePlan';
+
+export interface CostingDoneRefusal {
+  lineNumber: number;
+  reason: string;
+}
+
+type Tx = Prisma.TransactionClient;
+type Db = Tx | NonNullable<ReturnType<typeof getPrisma>>;
+
+const SOURCE_NOTE = 'Built on Costing done from the Technical Office Cutting & Drums.';
+
+/** What must still be as it was read when the write runs (under the quotation lock). */
+interface LineFingerprint {
+  lineId: string;
+  value: string;
+}
+
+interface SnapshotPlan {
+  id: string;
+  snapshotId: string;
+  versionNo: number;
+  /** Null when the line's current snapshot is reused as it is. */
+  create: Prisma.V2ConfigurationSnapshotUncheckedCreateInput | null;
+}
+
+interface RequirementPlan {
+  id: string;
+  /** True when an existing requirement (same sequence on the line) gets a new version. */
+  existing: boolean;
+  requirementId: string;
+  sequenceNo: number;
+  versionNo: number;
+  data: {
+    nominalLengthM: number;
+    toleranceMode: 'NONE' | 'POSITIVE' | 'NEGATIVE' | 'SYMMETRIC';
+    positiveTolerancePercent: number;
+    negativeTolerancePercent: number;
+    minLengthM: number;
+    maxLengthM: number;
+    requestedDrumCount: number;
+  };
+}
+
+interface CuttingPlanPlan {
+  id: string;
+  planId: string;
+  versionNo: number;
+  requirementId: string;
+  data: {
+    nominalLengthM: number;
+    tolerancePercent: number;
+    toleranceMode: 'NONE' | 'POSITIVE' | 'NEGATIVE' | 'SYMMETRIC';
+    positiveTolerancePercent: number;
+    negativeTolerancePercent: number;
+    requestedDrumCount: number;
+    minLengthM: number;
+    maxLengthM: number;
+    validationStatus: string;
+    validationMessages: unknown;
+  };
+}
+
+interface DrumPlanPlan {
+  id: string;
+  planId: string;
+  versionNo: number;
+  mapped: MappedDrumPlanPersistData;
+  /** Requirement id of each mapped line, in order. */
+  lineRequirementIds: string[];
+  selectionSource: string | null;
+}
+
+export interface PreparedCostingDoneLine {
+  lineId: string;
+  lineNumber: number;
+  materialNumber: string;
+  requestedQuantity: number;
+  snapshot: SnapshotPlan;
+  requirements: RequirementPlan[];
+  /** Requirements of the line beyond the engineer's cutting lengths: marked SUPERSEDED. */
+  retiredRequirementIds: string[];
+  cuttingPlans: CuttingPlanPlan[];
+  drumPlan: DrumPlanPlan;
+  /** The CONFIRMED drum plan handoff the write produces (what V2 costing reads). */
+  handoff: DrumPlanHandoffDto;
+  fingerprint: LineFingerprint;
+}
+
+export interface PreparedCostingDone {
+  inquiryId: string;
+  inquiryNumber: string;
+  lines: PreparedCostingDoneLine[];
+}
+
+function prismaOrThrow() {
+  const prisma = getPrisma();
+  if (!prisma) throw new Error('PostgreSQL is not configured or not reachable.');
+  return prisma;
+}
+
+const num = (value: unknown): number | null => {
+  if (value === null || value === undefined) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+};
+
+const round3 = (n: number | null) => (n == null ? null : Math.round(n * 1000) / 1000);
+
+/** The lines of the version that Costing done covers (those still with the Technical Office are not quoted). */
+async function loadCostingLines(db: Db, inquiryId: string) {
+  const lines = await db.commercialInquiryLine.findMany({
+    where: { inquiryId },
+    orderBy: { lineNumber: 'asc' },
+    select: {
+      id: true,
+      lineNumber: true,
+      status: true,
+      materialNumber: true,
+      technicalOfficeRequestId: true,
+      configurationPayload: true,
+      drumSchedule: true,
+      cableTolerancePercent: true,
+      requestedQuantity: true,
+      cableDescription: true,
+      v2CurrentSnapshotId: true,
+      v2CurrentCuttingPlanId: true,
+      v2CurrentDrumPlanId: true,
+      updatedAt: true,
+    },
+  });
+  return lines.filter((line) => !isLineAwaitingTechnicalOffice(line));
+}
+
+type CostingLine = Awaited<ReturnType<typeof loadCostingLines>>[number];
+
+/**
+ * Everything on a line the prepared rows depend on: the line itself (any save bumps updatedAt), its V2
+ * requirements and the newest V2 versions. A change between prepare and write is a conflict, not a silent overwrite.
+ */
+async function lineFingerprint(db: Db, line: Pick<CostingLine, 'id' | 'updatedAt'>): Promise<LineFingerprint> {
+  const [requirements, snapshot, cutting, drum] = await Promise.all([
+    db.v2CuttingLengthRequirement.findMany({
+      where: { inquiryLineId: line.id },
+      orderBy: { sequenceNo: 'asc' },
+      select: { id: true, sequenceNo: true, versionNo: true, status: true },
+    }),
+    db.v2ConfigurationSnapshot.findFirst({ where: { inquiryLineId: line.id }, orderBy: { versionNo: 'desc' }, select: { versionNo: true } }),
+    db.v2CuttingLengthPlan.findFirst({ where: { inquiryLineId: line.id }, orderBy: { versionNo: 'desc' }, select: { versionNo: true } }),
+    db.v2DrumPlan.findFirst({ where: { inquiryLineId: line.id }, orderBy: { versionNo: 'desc' }, select: { versionNo: true } }),
+  ]);
+  return {
+    lineId: line.id,
+    value: JSON.stringify({
+      updatedAt: line.updatedAt.toISOString(),
+      requirements: requirements.map((r) => [r.id, r.sequenceNo, r.versionNo, r.status]),
+      snapshot: snapshot?.versionNo ?? 0,
+      cutting: cutting?.versionNo ?? 0,
+      drum: drum?.versionNo ?? 0,
+    }),
+  };
+}
+
+function drumPlanErrorReason(plan: AuthoritativeDrumPlan, mapped: MappedDrumPlanPersistData): string {
+  const reconciliationError = mapped.quantityReconciliation.messages.find((m) => m.severity === 'error')?.message;
+  const reason = plan.blockingReasons[0] || reconciliationError || plan.lines.find((l) => l.validationStatus !== 'VALID')?.validationReasons[0];
+  return `the drums do not hold the cable: ${reason || 'the drum plan is not valid'}`;
+}
+
+/** Merges the drum plan of each cutting length into the line's one drum plan. */
+function mergeDrumPlans(parts: Array<{ group: CuttingLengthGroup; plan: AuthoritativeDrumPlan; mapped: MappedDrumPlanPersistData }>): {
+  mapped: MappedDrumPlanPersistData;
+  groupOfLine: CuttingLengthGroup[];
+} {
+  const first = parts[0];
+  if (parts.length === 1) return { mapped: first.mapped, groupOfLine: first.mapped.lines.map(() => first.group) };
+  const lines: MappedDrumPlanPersistData['lines'] = [];
+  const groupOfLine: CuttingLengthGroup[] = [];
+  for (const part of parts) {
+    for (const line of part.mapped.lines) {
+      lines.push({ ...line, lineNo: lines.length + 1 });
+      groupOfLine.push(part.group);
+    }
+  }
+  const messages: V2DrumPlanValidationMessage[] = parts.flatMap((p) => p.mapped.quantityReconciliation.messages);
+  const statuses = parts.map((p) => p.mapped.validationStatus);
+  const reconciliationStatuses = parts.map((p) => p.mapped.quantityReconciliation.status);
+  const engineeringSnapshot: AuthoritativeDrumPlan = {
+    ...first.plan,
+    totalLengthM: parts.reduce((n, p) => n + p.plan.totalLengthM, 0),
+    lines: parts.flatMap((p) => p.plan.lines),
+    isValid: parts.every((p) => p.plan.isValid),
+    blockingReasons: parts.flatMap((p) => p.plan.blockingReasons),
+    rankingNotes: parts.flatMap((p) => p.plan.rankingNotes),
+  };
+  return {
+    groupOfLine,
+    mapped: {
+      selectionMethod: first.mapped.selectionMethod,
+      cableTolerancePercent: first.mapped.cableTolerancePercent,
+      totalPlannedLengthM: parts.reduce((n, p) => n + p.mapped.totalPlannedLengthM, 0),
+      drumCount: parts.reduce((n, p) => n + p.mapped.drumCount, 0),
+      remainderLengthM: parts.reduce((n, p) => n + p.mapped.remainderLengthM, 0),
+      validationStatus: statuses.includes('ERROR') ? 'ERROR' : statuses.includes('WARNING') ? 'WARNING' : 'VALID',
+      quantityReconciliation: {
+        status: reconciliationStatuses.find((s) => s !== 'OK') ?? 'OK',
+        messages,
+        totalScheduledM: parts.reduce((n, p) => n + p.mapped.quantityReconciliation.totalScheduledM, 0),
+        remainderLengthM: parts.reduce((n, p) => n + p.mapped.quantityReconciliation.remainderLengthM, 0),
+        targetLengthM: parts.reduce((n, p) => n + p.mapped.quantityReconciliation.targetLengthM, 0),
+      },
+      engineeringSnapshot,
+      lines,
+    },
+  };
+}
+
+async function prepareLine(
+  inquiryNumber: string,
+  line: CostingLine,
+  actor: RequestActor
+): Promise<{ refusal: string } | { prepared: PreparedCostingDoneLine }> {
+  const prisma = prismaOrThrow();
+  const materialNumber = String(line.materialNumber ?? '').trim();
+  if (!materialNumber) {
+    const pending = lineNewCablePending(line.configurationPayload);
+    return {
+      refusal: pending
+        ? `the new cable ${pending.materialNumber} is waiting for the Technical Office manager's approval`
+        : 'the Technical Office has not chosen a cable for this line',
+    };
+  }
+  const cable = await prisma.cableMaster.findUnique({ where: { materialNumber } });
+  if (!cable) return { refusal: `cable ${materialNumber} is not in the Cable Master` };
+  if (!isQuotableCableApproval(cable.approvalStatus)) {
+    return { refusal: `cable ${materialNumber} is not approved (${cable.approvalStatus})` };
+  }
+  const evidence = await loadImportedCableCalculationEvidence(materialNumber);
+  if (evidence.bomLineCount === 0) return { refusal: `cable ${materialNumber} has no BOM` };
+  const bom = assessBomGovernanceBoundary(evidence.unresolvedBomConflictCount);
+  if (bom.blocked) {
+    return { refusal: `cable ${materialNumber} has ${evidence.unresolvedBomConflictCount} unresolved BOM conflicts` };
+  }
+
+  const tolerance = effectiveLineTolerance(line);
+  const drumRows = technicalDrumRows(line.drumSchedule, tolerance);
+  if (drumRows.problem) return { refusal: `Cutting & Drums: ${drumRows.problem}` };
+  if (drumRows.rows.length === 0) return { refusal: 'the Technical Office saved no drums (Cutting & Drums) for this cable' };
+  const requestedQuantity = num(line.requestedQuantity) ?? 0;
+  if (!(requestedQuantity > 0)) return { refusal: 'the quantity must be greater than zero' };
+
+  const engineering = technicalLineEngineering({
+    masterDiameterMm: cable.diameter,
+    masterWeightKgPerKm: cable.weight,
+    configurationPayload: line.configurationPayload,
+    description: line.cableDescription,
+  });
+  if (!engineering.diameterMm || !engineering.weightKgPerKm || engineering.source === 'ESTIMATE' || engineering.source === null) {
+    return { refusal: `cable ${materialNumber} has no diameter and weight, so its drums cannot be checked` };
+  }
+  const diameter = round3(engineering.diameterMm)!;
+  const weight = round3(engineering.weightKgPerKm)!;
+
+  // The configuration snapshot: the line's current one when it already describes this cable, else a new version.
+  const current = line.v2CurrentSnapshotId
+    ? await prisma.v2ConfigurationSnapshot.findFirst({ where: { id: line.v2CurrentSnapshotId, inquiryLineId: line.id } })
+    : null;
+  const gatesOpen = (gates: unknown, ...names: string[]) =>
+    Boolean(gates && typeof gates === 'object' && names.every((n) => (gates as Record<string, unknown>)[n] === true));
+  const reusable =
+    current &&
+    current.cableMaterialNumber === materialNumber &&
+    current.flowState === 'VALID' &&
+    current.catalogAuthoritative &&
+    !current.bomGovernanceBlocked &&
+    current.engineeringStatus !== 'ENGINEERING_BLOCKED' &&
+    gatesOpen(current.downstreamGates, 'cuttingLength', 'drumSelection', 'costing') &&
+    round3(num(current.estimatedDiameterMm)) === diameter &&
+    round3(num(current.estimatedWeightKgKm)) === weight;
+
+  let snapshot: SnapshotPlan;
+  if (reusable && current) {
+    snapshot = { id: current.id, snapshotId: current.snapshotId, versionNo: current.versionNo, create: null };
+  } else {
+    const latest = await prisma.v2ConfigurationSnapshot.findFirst({
+      where: { inquiryLineId: line.id },
+      orderBy: { versionNo: 'desc' },
+      select: { versionNo: true },
+    });
+    const versionNo = (latest?.versionNo ?? 0) + 1;
+    const snapshotId = await freeLineScopedId(`v2cfg-${inquiryNumber}-L${line.lineNumber}-v${versionNo}`, line.id, async (id) =>
+      Boolean(await prisma.v2ConfigurationSnapshot.findUnique({ where: { snapshotId: id }, select: { id: true } }))
+    );
+    const selections = {
+      materialNumber,
+      itemCode: cable.itemCode,
+      customerCode: cable.customerCode,
+      family: cable.family,
+      voltage: cable.voltage,
+      conductor: cable.conductor,
+      conductorSize: cable.conductorSize,
+      cores: cable.cores,
+      insulation: cable.insulation,
+      screen: cable.screen,
+      armour: cable.armour,
+      sheath: cable.sheath,
+      source: 'TECHNICAL_OFFICE_COSTING_DONE',
+    };
+    const downstreamGates = evaluateDownstreamGates({
+      flowState: 'VALID',
+      validationStatus: 'EXISTING_APPROVED',
+      catalogAuthoritative: true,
+      bomGovernanceBlocked: false,
+      matchingCable: { materialNumber } as Parameters<typeof evaluateDownstreamGates>[0]['matchingCable'],
+    });
+    const id = randomUUID();
+    snapshot = {
+      id,
+      snapshotId,
+      versionNo,
+      create: {
+        id,
+        snapshotId,
+        versionNo,
+        inquiryLineId: line.id,
+        cableMaterialNumber: materialNumber,
+        itemCode: cable.itemCode,
+        customerCode: cable.customerCode,
+        selections: selections as Prisma.InputJsonValue,
+        configInput: selections as Prisma.InputJsonValue,
+        validationStatus: 'EXISTING_APPROVED',
+        flowState: 'VALID',
+        engineeringStatus: cable.approvalStatus,
+        summaryDescription: cable.description || line.cableDescription,
+        estimatedDiameterMm: diameter,
+        estimatedWeightKgKm: weight,
+        catalogSource: 'POSTGRESQL',
+        catalogAuthoritative: true,
+        bomGovernanceBlocked: false,
+        unresolvedBomConflictCount: evidence.unresolvedBomConflictCount,
+        downstreamGates: downstreamGates as Prisma.InputJsonValue,
+        actorId: actor.id || null,
+        actorEmail: actor.email || null,
+        actorRole: actor.userType || null,
+      },
+    };
+  }
+
+  // One cutting-length requirement and plan per cutting length the engineer used, longest first.
+  const groups = groupDrumRowsByCuttingLength(drumRows.rows);
+  const toleranceSpec = cuttingToleranceOf(tolerance);
+  const [existingRequirements, latestCutting, latestDrum] = await Promise.all([
+    prisma.v2CuttingLengthRequirement.findMany({ where: { inquiryLineId: line.id }, orderBy: { sequenceNo: 'asc' } }),
+    prisma.v2CuttingLengthPlan.findFirst({ where: { inquiryLineId: line.id }, orderBy: { versionNo: 'desc' }, select: { versionNo: true } }),
+    prisma.v2DrumPlan.findFirst({ where: { inquiryLineId: line.id }, orderBy: { versionNo: 'desc' }, select: { versionNo: true } }),
+  ]);
+  const requirements: RequirementPlan[] = [];
+  const cuttingPlans: CuttingPlanPlan[] = [];
+  const handoffs: ReturnType<typeof buildDrumSelectionHandoff>[] = [];
+  let cuttingVersion = latestCutting?.versionNo ?? 0;
+  for (const group of groups) {
+    const validation = validateV2CuttingLength({
+      nominalLengthM: group.nominalLengthM,
+      tolerancePercent: Math.max(toleranceSpec.positiveTolerancePercent, toleranceSpec.negativeTolerancePercent),
+      toleranceMode: toleranceSpec.toleranceMode,
+      positiveTolerancePercent: toleranceSpec.positiveTolerancePercent,
+      negativeTolerancePercent: toleranceSpec.negativeTolerancePercent,
+      snapshot: {
+        id: snapshot.id,
+        snapshotId: snapshot.snapshotId,
+        versionNo: snapshot.versionNo,
+        flowState: 'VALID',
+        catalogAuthoritative: true,
+        cableMaterialNumber: materialNumber,
+        estimatedDiameterMm: diameter,
+        estimatedWeightKgKm: weight,
+        downstreamGates: { cuttingLength: true },
+        selections: { voltage: cable.voltage, armour: cable.armour },
+      },
+      lineCurrentSnapshotId: snapshot.id,
+    });
+    if (validation.validationStatus === 'ERROR') {
+      const message = validation.validationMessages.find((m) => m.severity === 'error')?.message;
+      return { refusal: `cutting length ${group.nominalLengthM} m is not valid: ${message || 'cutting length validation failed'}` };
+    }
+    const existing = existingRequirements.find((r) => r.sequenceNo === group.sequenceNo);
+    const requirementDbId = existing?.id ?? randomUUID();
+    const requirementId =
+      existing?.requirementId ??
+      (await freeLineScopedId(`v2clr-${inquiryNumber}-L${line.lineNumber}-R${group.sequenceNo}`, line.id, async (id) =>
+        Boolean(await prisma.v2CuttingLengthRequirement.findUnique({ where: { requirementId: id }, select: { id: true } }))
+      ));
+    requirements.push({
+      id: requirementDbId,
+      existing: Boolean(existing),
+      requirementId,
+      sequenceNo: group.sequenceNo,
+      versionNo: existing ? existing.versionNo + 1 : 1,
+      data: {
+        nominalLengthM: validation.nominalLengthM,
+        toleranceMode: validation.toleranceMode,
+        positiveTolerancePercent: validation.positiveTolerancePercent,
+        negativeTolerancePercent: validation.negativeTolerancePercent,
+        minLengthM: validation.minLengthM,
+        maxLengthM: validation.maxLengthM,
+        requestedDrumCount: group.requestedDrumCount,
+      },
+    });
+    cuttingVersion += 1;
+    const planId = await freeLineScopedId(`v2cut-${inquiryNumber}-L${line.lineNumber}-v${cuttingVersion}`, line.id, async (id) =>
+      Boolean(await prisma.v2CuttingLengthPlan.findUnique({ where: { planId: id }, select: { id: true } }))
+    );
+    const plan: CuttingPlanPlan = {
+      id: randomUUID(),
+      planId,
+      versionNo: cuttingVersion,
+      requirementId: requirementDbId,
+      data: {
+        nominalLengthM: validation.nominalLengthM,
+        tolerancePercent: validation.tolerancePercent,
+        toleranceMode: validation.toleranceMode,
+        positiveTolerancePercent: validation.positiveTolerancePercent,
+        negativeTolerancePercent: validation.negativeTolerancePercent,
+        requestedDrumCount: group.requestedDrumCount,
+        minLengthM: validation.minLengthM,
+        maxLengthM: validation.maxLengthM,
+        validationStatus: validation.validationStatus,
+        validationMessages: validation.validationMessages,
+      },
+    };
+    cuttingPlans.push(plan);
+    handoffs.push(
+      buildDrumSelectionHandoff({
+        plan: {
+          planId: plan.planId,
+          versionNo: plan.versionNo,
+          configurationSnapshotId: snapshot.id,
+          configurationSnapshotIdString: snapshot.snapshotId,
+          configurationSnapshotVersionNo: snapshot.versionNo,
+          ...plan.data,
+          cuttingLengthRequirementId: requirementDbId,
+          notes: SOURCE_NOTE,
+          capturedAt: new Date(),
+        },
+        snapshot: {
+          cableMaterialNumber: materialNumber,
+          itemCode: cable.itemCode,
+          customerCode: cable.customerCode,
+          estimatedDiameterMm: diameter,
+          estimatedWeightKgKm: weight,
+        },
+        lineCurrentSnapshotId: snapshot.id,
+      })
+    );
+  }
+
+  // The drums of each cutting length, checked exactly as the V2 manual drum plan checks them.
+  const parts: Array<{ group: CuttingLengthGroup; plan: AuthoritativeDrumPlan; mapped: MappedDrumPlanPersistData }> = [];
+  for (const [i, group] of groups.entries()) {
+    const handoff = handoffs[i];
+    let context;
+    try {
+      context = assertDrumSelectionContext({
+        handoff,
+        lineCurrentCuttingPlanId: cuttingPlans[i].id,
+        lineCurrentSnapshotId: snapshot.id,
+        cuttingLengthPlanId: cuttingPlans[i].id,
+        cuttingPlanConfigurationSnapshotId: snapshot.id,
+        downstreamGates: { drumSelection: true },
+        requirementCurrentCuttingPlanId: cuttingPlans[i].id,
+        cuttingLengthRequirementId: requirements[i].id,
+      });
+    } catch (err) {
+      return { refusal: `the drums for ${group.nominalLengthM} m cannot be planned: ${(err as Error).message}` };
+    }
+    const drums = await loadActiveDrums(actor, {
+      cableMaterialNumber: materialNumber,
+      customerCode: cable.customerCode,
+      cuttingLengthM: group.nominalLengthM,
+      cableDiameterMm: diameter,
+      cableWeightKgKm: weight,
+    });
+    const plan = previewManualDrumPlan(context, drums, group.rows);
+    const mapped = mapAuthoritativePlanToPersistData(context, plan, drums);
+    if (mapped.validationStatus === 'ERROR') return { refusal: drumPlanErrorReason(plan, mapped) };
+    parts.push({ group, plan, mapped });
+  }
+  const merged = mergeDrumPlans(parts);
+  const drumVersion = (latestDrum?.versionNo ?? 0) + 1;
+  const drumPlanId = await freeLineScopedId(`v2drum-${inquiryNumber}-L${line.lineNumber}-v${drumVersion}`, line.id, async (id) =>
+    Boolean(await prisma.v2DrumPlan.findUnique({ where: { planId: id }, select: { id: true } }))
+  );
+  const requirementIdOfGroup = new Map(groups.map((g, i) => [g.sequenceNo, requirements[i].id]));
+  const drumPlan: DrumPlanPlan = {
+    id: randomUUID(),
+    planId: drumPlanId,
+    versionNo: drumVersion,
+    mapped: merged.mapped,
+    lineRequirementIds: merged.groupOfLine.map((g) => requirementIdOfGroup.get(g.sequenceNo)!),
+    selectionSource: (() => {
+      const schedule = line.drumSchedule && typeof line.drumSchedule === 'object' ? (line.drumSchedule as Record<string, unknown>) : null;
+      return typeof schedule?.source === 'string' ? schedule.source : null;
+    })(),
+  };
+
+  const firstCutting = cuttingPlans[0];
+  const handoff = buildDrumPlanHandoffDto({
+    inquiryLineId: line.id,
+    plan: {
+      id: drumPlan.id,
+      planId: drumPlan.planId,
+      versionNo: drumPlan.versionNo,
+      lifecycleStatus: 'CONFIRMED',
+      validationStatus: merged.mapped.validationStatus,
+      selectionMethod: merged.mapped.selectionMethod,
+      cableTolerancePercent: merged.mapped.cableTolerancePercent,
+      totalPlannedLengthM: merged.mapped.totalPlannedLengthM,
+      drumCount: merged.mapped.drumCount,
+      remainderLengthM: merged.mapped.remainderLengthM,
+      quantityReconciliationStatus: merged.mapped.quantityReconciliation.status,
+      quantityReconciliationMessages: merged.mapped.quantityReconciliation.messages,
+      cuttingLengthPlanId: firstCutting.id,
+      cuttingLengthPlanIdString: firstCutting.planId,
+      configurationSnapshotId: snapshot.id,
+      configurationSnapshotIdString: snapshot.snapshotId,
+      capturedAt: new Date(),
+    },
+    lines: merged.mapped.lines,
+    cableMaterialNumber: materialNumber,
+  });
+
+  return {
+    prepared: {
+      lineId: line.id,
+      lineNumber: line.lineNumber,
+      materialNumber,
+      requestedQuantity,
+      snapshot,
+      requirements,
+      retiredRequirementIds: existingRequirements.filter((r) => r.sequenceNo > groups.length && r.status !== 'SUPERSEDED').map((r) => r.id),
+      cuttingPlans,
+      drumPlan,
+      handoff,
+      fingerprint: await lineFingerprint(prisma, line),
+    },
+  };
+}
+
+/**
+ * Reads and checks every line. Returns the lines that cannot be costed, or the rows to write. Writes nothing.
+ */
+export async function prepareCostingDone(
+  version: { id: string; inquiryNumber: string },
+  actor: RequestActor
+): Promise<{ refusals: CostingDoneRefusal[] } | { prepared: PreparedCostingDone }> {
+  const prisma = prismaOrThrow();
+  const lines = await loadCostingLines(prisma, version.id);
+  if (lines.length === 0) return { refusals: [{ lineNumber: 0, reason: 'the quotation has no cables to cost' }] };
+  const refusals: CostingDoneRefusal[] = [];
+  const prepared: PreparedCostingDoneLine[] = [];
+  for (const line of lines) {
+    const outcome = await prepareLine(version.inquiryNumber, line, actor);
+    if ('refusal' in outcome) refusals.push({ lineNumber: line.lineNumber, reason: outcome.refusal });
+    else prepared.push(outcome.prepared);
+  }
+  if (refusals.length > 0) return { refusals };
+  return { prepared: { inquiryId: version.id, inquiryNumber: version.inquiryNumber, lines: prepared } };
+}
+
+/** The cables changed between the check and the write: the caller turns this into a 409. */
+export class CostingDoneChangedError extends Error {
+  constructor() {
+    super('The cables of this quotation changed while Costing done was being saved. Press Costing done again.');
+  }
+}
+
+/** Writes the prepared rows. Runs inside the Costing done transaction, after the quotation row lock. */
+export async function writeCostingDone(tx: Tx, prepared: PreparedCostingDone, actor: RequestActor): Promise<void> {
+  const lines = await loadCostingLines(tx, prepared.inquiryId);
+  if (lines.length !== prepared.lines.length) throw new CostingDoneChangedError();
+  for (const plan of prepared.lines) {
+    const line = lines.find((l) => l.id === plan.lineId);
+    if (!line) throw new CostingDoneChangedError();
+    const now = await lineFingerprint(tx, line);
+    if (now.value !== plan.fingerprint.value) throw new CostingDoneChangedError();
+  }
+
+  const who = { actorId: actor.id || null, actorEmail: actor.email || null, actorRole: actor.userType || null };
+  for (const plan of prepared.lines) {
+    if (plan.snapshot.create) await tx.v2ConfigurationSnapshot.create({ data: plan.snapshot.create });
+
+    for (const requirement of plan.requirements) {
+      const data = {
+        configurationSnapshotId: plan.snapshot.id,
+        ...requirement.data,
+        status: 'ACTIVE',
+        versionNo: requirement.versionNo,
+        ...who,
+      };
+      if (requirement.existing) {
+        await tx.v2CuttingLengthRequirement.update({ where: { id: requirement.id }, data });
+      } else {
+        await tx.v2CuttingLengthRequirement.create({
+          data: { id: requirement.id, requirementId: requirement.requirementId, sequenceNo: requirement.sequenceNo, inquiryLineId: plan.lineId, unit: 'M', ...data },
+        });
+      }
+    }
+    if (plan.retiredRequirementIds.length > 0) {
+      await tx.v2CuttingLengthRequirement.updateMany({
+        where: { id: { in: plan.retiredRequirementIds } },
+        data: { status: 'SUPERSEDED' },
+      });
+    }
+
+    for (const cutting of plan.cuttingPlans) {
+      await tx.v2CuttingLengthPlan.create({
+        data: {
+          id: cutting.id,
+          planId: cutting.planId,
+          versionNo: cutting.versionNo,
+          inquiryLineId: plan.lineId,
+          cuttingLengthRequirementId: cutting.requirementId,
+          configurationSnapshotId: plan.snapshot.id,
+          configurationSnapshotVersionNo: plan.snapshot.versionNo,
+          configurationSnapshotIdString: plan.snapshot.snapshotId,
+          ...cutting.data,
+          validationMessages: cutting.data.validationMessages as Prisma.InputJsonValue,
+          notes: SOURCE_NOTE,
+          ...who,
+        },
+      });
+      await tx.v2CuttingLengthRequirement.update({ where: { id: cutting.requirementId }, data: { currentCuttingPlanId: cutting.id } });
+    }
+
+    // One CONFIRMED drum plan per line: every earlier CONFIRMED plan of the line is superseded by it.
+    await tx.v2DrumPlan.updateMany({
+      where: { inquiryLineId: plan.lineId, lifecycleStatus: 'CONFIRMED' },
+      data: { lifecycleStatus: 'SUPERSEDED' },
+    });
+    const firstCutting = plan.cuttingPlans[0];
+    const mapped = plan.drumPlan.mapped;
+    await tx.v2DrumPlan.create({
+      data: {
+        id: plan.drumPlan.id,
+        planId: plan.drumPlan.planId,
+        versionNo: plan.drumPlan.versionNo,
+        inquiryLineId: plan.lineId,
+        cuttingLengthRequirementId: plan.requirements[0].id,
+        cuttingLengthPlanId: firstCutting.id,
+        cuttingLengthPlanVersionNo: firstCutting.versionNo,
+        cuttingLengthPlanIdString: firstCutting.planId,
+        configurationSnapshotId: plan.snapshot.id,
+        configurationSnapshotIdString: plan.snapshot.snapshotId,
+        lifecycleStatus: 'CONFIRMED',
+        validationStatus: mapped.validationStatus,
+        selectionMethod: mapped.selectionMethod,
+        cableTolerancePercent: mapped.cableTolerancePercent,
+        totalPlannedLengthM: mapped.totalPlannedLengthM,
+        drumCount: mapped.drumCount,
+        remainderLengthM: mapped.remainderLengthM,
+        quantityReconciliationStatus: mapped.quantityReconciliation.status,
+        quantityReconciliationMessages: mapped.quantityReconciliation.messages as unknown as Prisma.InputJsonValue,
+        engineeringSnapshot: mapped.engineeringSnapshot as unknown as Prisma.InputJsonValue,
+        notes: plan.drumPlan.selectionSource ? `${SOURCE_NOTE} (${plan.drumPlan.selectionSource} drums)` : SOURCE_NOTE,
+        ...who,
+        lines: {
+          create: mapped.lines.map((l, i) => ({
+            lineNo: l.lineNo,
+            drumCode: l.drumCode,
+            drumMasterId: l.drumMasterId,
+            numberOfDrums: l.numberOfDrums,
+            cuttingLengthM: l.cuttingLengthM,
+            cuttingLengthRequirementId: plan.drumPlan.lineRequirementIds[i],
+            isRemainderDrum: l.isRemainderDrum,
+            clearanceMm: l.clearanceMm,
+            capacityM: l.capacityM,
+            maxLoadKg: l.maxLoadKg,
+            plannedCableLengthM: l.plannedCableLengthM,
+            cableWeightKg: l.cableWeightKg,
+            emptyDrumNetWeightKg: l.emptyDrumNetWeightKg,
+            grossLoadedDrumWeightKg: l.grossLoadedDrumWeightKg,
+            lengthUtilizationPercent: l.lengthUtilizationPercent,
+            loadUtilizationPercent: l.loadUtilizationPercent,
+            validationStatus: l.validationStatus,
+            validationReasons: l.validationReasons as unknown as Prisma.InputJsonValue,
+            engineering: l.engineering as unknown as Prisma.InputJsonValue,
+          })),
+        },
+      },
+    });
+    await tx.v2CuttingLengthRequirement.updateMany({
+      where: { id: { in: plan.requirements.map((r) => r.id) } },
+      data: { currentDrumPlanId: plan.drumPlan.id },
+    });
+    await tx.commercialInquiryLine.update({
+      where: { id: plan.lineId },
+      data: {
+        v2CurrentSnapshotId: plan.snapshot.id,
+        v2CurrentCuttingPlanId: firstCutting.id,
+        v2CurrentDrumPlanId: plan.drumPlan.id,
+      },
+    });
+  }
+}
+
+/** The audit trail of what Costing done wrote (after the commit; an audit failure never undoes it). */
+export async function auditCostingDone(prepared: PreparedCostingDone, actor: RequestActor): Promise<void> {
+  for (const plan of prepared.lines) {
+    await appendServerAudit({
+      actorId: actor.id,
+      actorName: actor.name || actor.email,
+      entity: 'V2DrumPlan',
+      entityId: plan.drumPlan.planId,
+      action: 'COSTING_DONE_CONFIRM',
+      newValue: {
+        inquiryNumber: prepared.inquiryNumber,
+        inquiryLineId: plan.lineId,
+        configurationSnapshotIdString: plan.snapshot.snapshotId,
+        snapshotCreated: Boolean(plan.snapshot.create),
+        cuttingPlans: plan.cuttingPlans.map((c) => ({ planId: c.planId, nominalLengthM: c.data.nominalLengthM, drums: c.data.requestedDrumCount })),
+        drumPlanVersionNo: plan.drumPlan.versionNo,
+        totalPlannedLengthM: plan.drumPlan.mapped.totalPlannedLengthM,
+        drumCount: plan.drumPlan.mapped.drumCount,
+      },
+      message: `Costing done built the V2 cutting and drum plans of line ${plan.lineNumber} from the Technical Office Cutting & Drums`,
+    });
+  }
+}

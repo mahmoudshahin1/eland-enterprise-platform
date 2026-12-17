@@ -28,6 +28,7 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
   const stamp = `NC${Date.now().toString(36)}`;
   const people: Record<string, RequestActor> = {};
   const rm = [`NCRM-CU-${stamp}`, `NCRM-PVC-${stamp}`];
+  const drum = `NCDRUM-${stamp}`;
   const pdf = { fileName: 'tds.pdf', mimeType: 'application/pdf', contentBase64: Buffer.from('%PDF-1 test').toString('base64') };
   let customerId = '';
   let otherCustomerId = '';
@@ -131,8 +132,14 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
     const other = await prisma.customer.create({ data: { code: `NCO-${stamp}`, name: `Other ${stamp}` } });
     otherCustomerId = other.id;
     for (const code of rm) {
-      await prisma.rawMaterial.create({ data: { code, description: `Test ${code}`, uom: 'kg', sourceBatch: stamp } });
+      await prisma.rawMaterial.create({ data: { code, description: `Test ${code}`, uom: 'kg', sourceBatch: stamp, priceStatus: 'CONFIGURED', currency: 'USD' } });
+      await prisma.rawMaterialPrice.create({
+        data: { rawMaterialCode: code, price: 5, currency: 'USD', uom: 'kg', priceBasis: 'PER_KG', workflowStatus: 'APPROVED', isCurrent: true, temporalStatus: 'EFFECTIVE', effectiveFrom: new Date('2026-01-01'), priceDate: new Date('2026-01-01'), approvedBy: 'test', approvedAt: new Date(), sourceBatch: stamp },
+      });
     }
+    await prisma.drumMaster.create({
+      data: { drumCode: drum, drumType: 'Wooden', flange: 1800, barrel: 1000, innerWidth: 1100, outerWidth: 1280, capacity: 4000, maxWeight: 6000, clearanceMm: 50, capacityUom: 'M', status: 'ACTIVE', sourceBatch: stamp },
+    });
   });
 
   after(async () => {
@@ -146,7 +153,10 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
     await prisma.cableBomLine.deleteMany({ where: { cableMaterialNumber: { in: numbers } } });
     await prisma.cableEngineeringMapping.deleteMany({ where: { materialNumber: { in: numbers } } });
     await prisma.cableMaster.deleteMany({ where: { materialNumber: { in: numbers } } });
+    await prisma.costingRun.deleteMany({ where: { materialNumber: { in: numbers } } }).catch(() => undefined);
+    await prisma.rawMaterialPrice.deleteMany({ where: { rawMaterialCode: { in: rm } } });
     await prisma.rawMaterial.deleteMany({ where: { code: { in: rm } } });
+    await prisma.drumMaster.deleteMany({ where: { drumCode: drum } });
     await prisma.customer.deleteMany({ where: { id: { in: [customerId, otherCustomerId] } } });
     const users = await prisma.userAccount.findMany({ where: { email: { endsWith: `${stamp}@test.local`.toLowerCase() } }, select: { id: true } });
     await prisma.userNotification.deleteMany({ where: { userAccountId: { in: users.map((u) => u.id) } } });
@@ -198,8 +208,15 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
     assert.equal(evaluateMissingSnapshotForCalculation({ lineNumber: 1, importedCable: after }).status, 'PASS');
     assert.equal((await linesWithNewCableAwaitingApproval(q.id)).length, 0);
 
+    // The engineer's Cutting & Drums for the cable: Costing done builds the V2 plans from it.
+    await prisma.commercialInquiryLine.update({
+      where: { id: q.lineId },
+      data: { drumSchedule: { rows: [{ drumCode: drum, noOfDrums: 1, cuttingLengthM: 1000 }], source: 'MANUAL' }, cableTolerancePercent: 1 },
+    });
     await runQuotationFlowAction(q.id, { action: 'release' }, people.eng);
     await runQuotationFlowAction(q.id, { action: 'costing_complete', comment: 'Done' }, people.costing);
+    const costedLine = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: q.lineId } });
+    assert.ok(costedLine.v2CurrentCuttingPlanId && costedLine.v2CurrentDrumPlanId, 'Costing done built the V2 plans of the new cable');
     const draft = await createV2QuotationDraft(q.id, people.sales);
     assert.ok(draft);
     const quotationLine = await prisma.commercialQuotationLine.findFirst({ where: { inquiryLineId: q.lineId } });
