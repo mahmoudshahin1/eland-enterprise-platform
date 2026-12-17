@@ -10,7 +10,7 @@ import {
   type InquiryVersionRow,
   type InquiryVersionState,
 } from '../../domain/inquiryVersioning';
-import { isSentOnTechnicalOfficePath } from '../../domain/quotationFlow';
+import { flowWriteLockedReason, isSentOnTechnicalOfficePath, readFlowLockMeta } from '../../domain/quotationFlow';
 import { canCalculateInquiry } from '../../domain/inquiryProcessCommands';
 
 /**
@@ -37,7 +37,13 @@ export type InquiryVersionView = {
 
 export function buildInquiryVersionView<
   T extends InquiryVersionRow & { id: string; inquiryNumber?: string | null; commercialMetadata?: unknown }
->(input: { inquiry: T | null | undefined; versions: T[]; isCustomer: boolean }): InquiryVersionView | null {
+>(input: {
+  inquiry: T | null | undefined;
+  versions: T[];
+  isCustomer: boolean;
+  /** The signed-in user: on the Technical Office path the server's write lock depends on who asks. */
+  actor?: { id?: string | null; roles?: readonly string[]; role?: string | null } | null;
+}): InquiryVersionView | null {
   const { inquiry, isCustomer } = input;
   if (!inquiry) return null;
   const family = input.versions.length ? input.versions : [inquiry];
@@ -52,11 +58,14 @@ export function buildInquiryVersionView<
   });
   const current = currentInquiryVersion(withSelf);
   const blocked = inquiryEditBlockedReason(inquiry);
+  // Technical Office path: a version stays Draft after it is sent, but the server refuses edits while
+  // another department has it and, once it was sent, from Sales (who copies it to a new version).
+  const flowLock = flowWriteLockedReason(readFlowLockMeta(inquiry.commercialMetadata, inquiry.id), input.actor ?? null);
   return {
     state,
     versionNo: inquiryVersionNo(inquiry),
-    canEditInPlace: canEditInquiryVersionInPlace(inquiry),
-    lockedLine: state === 'APPROVED' ? INQUIRY_LOCKED_LINE : blocked,
+    canEditInPlace: canEditInquiryVersionInPlace(inquiry) && !flowLock,
+    lockedLine: state === 'APPROVED' ? INQUIRY_LOCKED_LINE : blocked ?? flowLock,
     // Offered on every version that is not the working Draft and not cancelled.
     // A version already sent to the Technical Office stays Draft but is locked for Sales: copy it instead.
     canCopyToNewVersion: state !== 'CANCELED' && (state !== 'DRAFT' || (!isCustomer && isSentOnTechnicalOfficePath(inquiry))),

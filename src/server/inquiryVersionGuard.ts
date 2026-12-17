@@ -36,7 +36,13 @@ export function quotationFlowLockedReason(row: InquiryVersionRow, actor?: Reques
 
 /** Plain reason a quotation cannot be made from this version yet (Technical Office path), or null. */
 export function quotationFlowPricingBlockedReason(row: InquiryVersionRow): string | null {
-  return flowPricingBlockedReason(readFlowLockMeta(row.commercialMetadata, row.id));
+  const lock = readFlowLockMeta(row.commercialMetadata, row.id);
+  // An earlier version on the path, even one the Technical Office released, was replaced by a newer
+  // version with other cables: the offer is made from the current version once it is released.
+  if (lock && row.isCurrent === false) {
+    return `V${row.versionNo || 1} is an earlier version on the Technical Office path and cannot be priced. Price the current version once it is released.`;
+  }
+  return flowPricingBlockedReason(lock);
 }
 
 /** Refuses (INVALID_STATE) to submit, price, approve or issue a version still waiting for the Technical Office. */
