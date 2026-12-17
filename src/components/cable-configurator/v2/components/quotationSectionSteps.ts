@@ -22,10 +22,14 @@ export function quotationNextStep(quotation: QuotationStepInput | null | undefin
   return 'PRICE';
 }
 
-/** The readiness stage asked for the next step (the server accepts CREATE_DRAFT, PRICE and ISSUE). */
-export function readinessStageFor(step: QuotationNextStep): 'CREATE_DRAFT' | 'PRICE' | 'ISSUE' | null {
+/**
+ * The readiness stage asked for the next step. Each is the stage the server checks for that step (Approve pricing
+ * checks APPROVE: technical offer and pricing on every line).
+ */
+export function readinessStageFor(step: QuotationNextStep): 'CREATE_DRAFT' | 'PRICE' | 'APPROVE' | 'ISSUE' | null {
   if (step === 'CREATE_DRAFT') return 'CREATE_DRAFT';
-  if (step === 'PRICE' || step === 'APPROVE') return 'PRICE';
+  if (step === 'PRICE') return 'PRICE';
+  if (step === 'APPROVE') return 'APPROVE';
   if (step === 'ISSUE') return 'ISSUE';
   return null;
 }
@@ -78,6 +82,8 @@ const REASON_WORDS: ReadonlyArray<[RegExp, string]> = [
   [/^costing calculation must be LOCKED\.?$/i, 'Costing is not locked yet.'],
   [/^material cost must be greater than zero\.?$/i, 'The material cost is missing.'],
   [/^technical offer attachment required\.?$/i, 'The technical offer (datasheet) is missing.'],
+  [/^catalog cable has no technical datasheet\b.*$/i, 'This catalog cable has no datasheet. The offer goes without one.'],
+  [/^material cost is zero or pending raw material pricing\.?$/i, 'The material cost is zero or waits for raw material prices.'],
   [/^commercial pricing snapshot required\.?$/i, 'Not priced yet.'],
   [/^pricing must be PRICING_APPROVED before issue\.?$/i, 'Pricing is not approved yet.'],
   [/^drum plan handoff snapshot required for issue\.?$/i, 'The drum plan is not handed over yet.'],

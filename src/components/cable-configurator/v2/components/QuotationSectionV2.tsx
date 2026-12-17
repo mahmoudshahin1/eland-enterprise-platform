@@ -31,6 +31,8 @@ import {
 
 export const V2_QUOTATION_APPROVE_PRICING_LABEL = 'Approve pricing';
 export const WAITING_FOR_COSTING_TEXT = 'Sales can create the offer after Costing finishes.';
+/** The version is not sent yet (for example a new copy, or one with only a question for Costing). */
+export const NOT_SENT_YET_TEXT = 'Send it to the Technical Office first. Sales makes the offer after Costing finishes.';
 /** Readiness reasons shown before "+N more". */
 const REASONS_SHOWN = 3;
 
@@ -89,10 +91,15 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
     try {
       // The quotation first: readiness is asked for the next step only (no Issue reasons before a draft exists).
       const q = (await fetchV2Quotation(jwtToken, inquiryId)).quotation;
-      const stage = readinessStageFor(quotationNextStep(q));
-      const r = stage ? await fetchV2QuotationReadiness(jwtToken, inquiryId, stage) : null;
+      // Shown at once, so a readiness failure does not hide an existing draft.
       setQuotation(q);
-      setReadiness(r);
+      const stage = readinessStageFor(quotationNextStep(q));
+      try {
+        setReadiness(stage ? await fetchV2QuotationReadiness(jwtToken, inquiryId, stage) : null);
+      } catch (err) {
+        setReadiness(null);
+        throw err;
+      }
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -169,7 +176,7 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
 
       {waitingForCosting ? (
         <p className="text-sm text-slate-600" data-testid="v2-quotation-waiting-costing">
-          {WAITING_FOR_COSTING_TEXT}
+          {flowLock?.toStatus === 'NOT_SENT' ? NOT_SENT_YET_TEXT : WAITING_FOR_COSTING_TEXT}
         </p>
       ) : (
         <>

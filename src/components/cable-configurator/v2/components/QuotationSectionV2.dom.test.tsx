@@ -7,8 +7,8 @@ import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import { installDom, mount, skip, type FetchCall, type TestUser } from '../../../dashboard/domTestHarness';
-import { QuotationSectionV2, WAITING_FOR_COSTING_TEXT } from './QuotationSectionV2';
-import { groupReasons, limitReasonGroups, quotationNextStep, readinessStageFor } from './quotationSectionSteps';
+import { NOT_SENT_YET_TEXT, QuotationSectionV2, WAITING_FOR_COSTING_TEXT } from './QuotationSectionV2';
+import { groupReasons, limitReasonGroups, plainReason, quotationNextStep, readinessStageFor } from './quotationSectionSteps';
 
 const salesRep: TestUser = { id: 's1', fullName: 'Sara Sales', roles: ['SALES_REPRESENTATIVE'], permissions: { salesQuotations: true } };
 const pathOf = (url: string) => url.split('?')[0];
@@ -16,10 +16,12 @@ const stageOf = (url: string) => new URLSearchParams(url.split('?')[1] || '').ge
 
 type Quotation = Record<string, unknown> | null;
 
-function serverWith(state: { quotation: Quotation; readiness?: Record<string, unknown> }) {
+function serverWith(state: { quotation: Quotation; readiness?: Record<string, unknown>; readinessFails?: boolean }) {
   return (call: FetchCall) => {
     const p = pathOf(call.url);
     if (p === '/api/v2/inquiries/inq1/quotation' && call.method === 'GET') return { body: { quotation: state.quotation } };
+    if (p === '/api/v2/inquiries/inq1/quotation/readiness' && state.readinessFails)
+      return { status: 500, body: { error: 'Readiness could not be read.' } };
     if (p === '/api/v2/inquiries/inq1/quotation/readiness')
       return {
         body: state.readiness ?? { ready: true, stage: stageOf(call.url), blockingReasons: [], warnings: [], decision5Status: 'SIGNED' },
@@ -51,7 +53,8 @@ describe('quotation panel steps (pure)', () => {
     assert.equal(quotationNextStep({ commercialPricingStatus: 'NOT_CONFIGURED' }), 'PRICE');
     assert.equal(quotationNextStep({ commercialPricingStatus: 'PRICING_CALCULATED' }), 'APPROVE');
     assert.equal(quotationNextStep({ commercialPricingStatus: 'PRICED' }), 'APPROVE');
-    assert.equal(readinessStageFor('APPROVE'), 'PRICE');
+    // Approve pricing is checked by the server against the APPROVE stage.
+    assert.equal(readinessStageFor('APPROVE'), 'APPROVE');
     assert.equal(quotationNextStep({ commercialPricingStatus: 'PRICING_APPROVED' }), 'ISSUE');
     assert.equal(readinessStageFor('ISSUE'), 'ISSUE');
     assert.equal(quotationNextStep({ commercialPricingStatus: 'PRICING_APPROVED', issuedAt: '2026-12-01' }), 'DONE');
@@ -72,6 +75,13 @@ describe('quotation panel steps (pure)', () => {
       { title: 'Line 1', reasons: ['The drum plan is not confirmed yet.', 'Pricing is not approved yet.'] },
       { title: 'Line 2', reasons: ['Cutting lengths are not planned yet.', 'something the server says'] },
     ]);
+    // The reasons the APPROVE stage gives are in plain words too.
+    assert.equal(plainReason('technical offer attachment required.'), 'The technical offer (datasheet) is missing.');
+    assert.equal(plainReason('commercial pricing snapshot required.'), 'Not priced yet.');
+    assert.equal(
+      plainReason('catalog cable has no technical datasheet. The offer continues without a TDS file.'),
+      'This catalog cable has no datasheet. The offer goes without one.'
+    );
     const limited = limitReasonGroups(groups, 3);
     assert.equal(limited.hidden, 2);
     assert.deepEqual(limited.shown.map((g) => g.reasons.length), [1, 2]);
@@ -161,6 +171,10 @@ describe('V2 quotation panel (staff)', { skip }, () => {
     assert.match(totals, /Grand total/);
     assert.match(totals, /12,500\.50 USD/);
     assert.deepEqual(buttons(ui).filter((b) => b !== 'Refresh'), ['Approve pricing', 'More']);
+    assert.deepEqual(
+      dom.calls.filter((c) => pathOf(c.url).endsWith('/readiness')).map((c) => stageOf(c.url)),
+      ['APPROVE']
+    );
     await ui.unmount();
   });
 
@@ -196,6 +210,40 @@ describe('V2 quotation panel (staff)', { skip }, () => {
     const ui = await mount(<QuotationSectionV2 inquiryId="inq1" commercialMetadata={meta} />, '/');
     await ui.waitFor(() => buttons(ui).includes('Create draft'), 'Create draft');
     assert.equal(ui.host.querySelector('[data-testid="v2-quotation-waiting-costing"]'), null);
+    await ui.unmount();
+  });
+
+  it('a version never sent (no path lock of its own): the actions are shown', async () => {
+    const dom = installDom(salesRep, serverWith({ quotation: null }));
+    restore = dom.restore;
+    // A copy carries the lock of the version it came from; it is not this version's lock.
+    const meta = { quotationFlowLock: { inquiryId: 'older', stage: 'COSTING', toStatus: 'RELEASED', holderUserId: null, sentOnce: true } };
+    const ui = await mount(<QuotationSectionV2 inquiryId="inq1" commercialMetadata={meta} />, '/');
+    await ui.waitFor(() => buttons(ui).includes('Create draft'), 'Create draft');
+    assert.equal(ui.host.querySelector('[data-testid="v2-quotation-waiting-costing"]'), null);
+    await ui.unmount();
+  });
+
+  it('a version on the path but not sent yet: says to send it to the Technical Office first', async () => {
+    const dom = installDom(salesRep, serverWith({ quotation: null }));
+    restore = dom.restore;
+    const meta = { quotationFlowLock: { inquiryId: 'inq1', stage: 'SALES', toStatus: 'NOT_SENT', holderUserId: null, sentOnce: false } };
+    const ui = await mount(<QuotationSectionV2 inquiryId="inq1" commercialMetadata={meta} />, '/');
+    assert.equal(ui.byTestId('v2-quotation-waiting-costing').textContent, NOT_SENT_YET_TEXT);
+    assert.deepEqual(buttons(ui), []);
+    assert.equal(dom.calls.filter((c) => pathOf(c.url).startsWith('/api/v2/')).length, 0);
+    await ui.unmount();
+  });
+
+  it('when readiness cannot be read, an existing draft still shows (no Create draft)', async () => {
+    const dom = installDom(salesRep, serverWith({ quotation: draft(), readinessFails: true }));
+    restore = dom.restore;
+    const ui = await mount(<QuotationSectionV2 inquiryId="inq1" />, '/');
+    await ui.waitFor(() => /Readiness could not be read/.test(ui.text()), 'the error');
+    assert.match(ui.byTestId('v2-quotation-status').textContent || '', /Not priced yet/);
+    assert.doesNotMatch(ui.text(), /No quotation draft yet/);
+    assert.equal(buttons(ui).includes('Create draft'), false);
+    assert.ok(buttons(ui).includes('Price'));
     await ui.unmount();
   });
 });
