@@ -1,5 +1,4 @@
 import { InquiryProcessCode, InquiryProcessSource } from '@prisma/client';
-import { getPrisma } from '../server/db';
 import { SALES_QUOTATION_RENUMBER_META_KEYS } from './salesQuotationNumber';
 
 export const INQUIRY_PROCESS_METADATA_KEYS = [
@@ -91,34 +90,6 @@ export function inquiryProcessForCreator(
 ): ResolvedInquiryProcess {
   if (creatorUserType === 'customer') return customerProcess;
   return { processCode: 'STANDARD_WORKFLOW', source: 'CREATED_BY_SALES' };
-}
-
-export async function resolveInquiryProcess(
-  customerMasterId: string | null | undefined
-): Promise<ResolvedInquiryProcess> {
-  if (!customerMasterId) return SYSTEM_DEFAULT_INQUIRY_PROCESS;
-
-  const prisma = getPrisma();
-  if (!prisma) return SYSTEM_DEFAULT_INQUIRY_PROCESS;
-
-  const customer = await prisma.customer.findUnique({
-    where: { id: customerMasterId },
-    select: {
-      id: true,
-      defaultInquiryProcessCode: true,
-      customerGroup: {
-        select: { defaultInquiryProcessCode: true },
-      },
-      classification: {
-        select: { defaultInquiryProcessCode: true },
-      },
-      segment: {
-        select: { defaultInquiryProcessCode: true },
-      },
-    },
-  });
-
-  return resolveInquiryProcessFromCustomer(customer);
 }
 
 export function commercialMetadataRecord(value: unknown): Record<string, unknown> {

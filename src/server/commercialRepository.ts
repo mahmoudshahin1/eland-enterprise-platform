@@ -1,3 +1,4 @@
+import { resolveInquiryProcess } from './inquiryProcessRepository';
 import { Prisma, InquiryStatus, InquiryLineStatus, QuotationStatus } from '@prisma/client';
 import { lineToleranceLocksDrumTolerance, resolveLineTolerance } from '../domain/drumScheduleSummary';
 import { applyCostingOverrides, type CostingInputOverrides } from './costing/costingInputOverrides';
@@ -81,7 +82,6 @@ import {
   applyInquiryProcessToMetadata,
   commercialMetadataRecord,
   preserveImmutableInquiryProcess,
-  resolveInquiryProcess,
   inquiryProcessForCreator,
   stripClientInquiryProcessOverrides,
 } from '../domain/inquiryProcessResolver';

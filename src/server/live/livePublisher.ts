@@ -19,7 +19,10 @@
  * `describeWrite` is pure: model + operation + arguments + result -> pending changes.
  */
 
-import { AsyncLocalStorage } from 'node:async_hooks';
+// Namespace import, created lazily: this module is reachable from the browser bundle through
+// server/db.ts (some shared services still import it), where node:async_hooks is an empty stub.
+// A named import breaks the Vite build and a top-level `new` crashes the page on load.
+import * as asyncHooks from 'node:async_hooks';
 import type { PrismaClient } from '@prisma/client';
 import { liveHub, type LiveHub, type LiveReferenceResolver, type PendingChange } from './liveHub';
 
@@ -129,11 +132,15 @@ interface TransactionBuffer {
   changes: PendingChange[];
   closed: boolean;
 }
-const transactionBuffer = new AsyncLocalStorage<TransactionBuffer>();
+let transactionBufferStore: import('node:async_hooks').AsyncLocalStorage<TransactionBuffer> | null = null;
+function transactionBuffers() {
+  transactionBufferStore ??= new asyncHooks.AsyncLocalStorage<TransactionBuffer>();
+  return transactionBufferStore;
+}
 
 function emit(hub: LiveHub, changes: PendingChange[]) {
   if (changes.length === 0) return;
-  const buffer = transactionBuffer.getStore();
+  const buffer = transactionBuffers().getStore();
   if (buffer && !buffer.closed) buffer.changes.push(...changes);
   else hub.publish(changes);
 }
@@ -182,7 +189,7 @@ export function withLivePublishing(base: PrismaClient, hub: LiveHub = liveHub): 
     if (typeof arg !== 'function') return originalTransaction(arg, options);
     // Every interactive transaction has its own buffer, a nested one included (it commits on its own).
     const buffer: TransactionBuffer = { changes: [], closed: false };
-    return transactionBuffer.run(buffer, () => originalTransaction(arg, options)).then(
+    return transactionBuffers().run(buffer, () => originalTransaction(arg, options)).then(
       (value) => {
         buffer.closed = true;
         hub.publish(buffer.changes);

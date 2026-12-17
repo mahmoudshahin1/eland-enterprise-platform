@@ -1,3 +1,4 @@
+import { resolveInquiryProcess } from './inquiryProcessRepository';
 import { InquiryStatus, Prisma } from '@prisma/client';
 import { CREATED_BY_USER_ID_KEY } from '../domain/quotationSalesOwner';
 import { getPrisma } from './db';
@@ -38,7 +39,6 @@ import { evaluatePersistedCable, createTechnicalOfficeRequest } from './masterDa
 import {
   applyInquiryProcessToMetadata,
   commercialMetadataRecord,
-  resolveInquiryProcess,
   inquiryProcessForCreator,
 } from '../domain/inquiryProcessResolver';
 import { applySystemMarketMetalDefaultsOnCreate } from '../domain/marketMetalPriceDefaults';
