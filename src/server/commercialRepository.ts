@@ -1641,127 +1641,138 @@ export async function updateInquiryLine(
     isLineWrite: true,
     reason: 'Inquiry line updated after calculation/submission',
   });
-  const line = findTargetLineAfterRevision(inquiry.lines, priorLines, lineId, revised);
-  if (!line) {
+  const target = findTargetLineAfterRevision(inquiry.lines, priorLines, lineId, revised);
+  const lineNotFound = () => {
     const err = new Error(`Inquiry line ${lineId} not found.`);
     (err as Error & { code: string }).code = 'NOT_FOUND';
-    throw err;
-  }
+    return err;
+  };
+  if (!target) throw lineNotFound();
 
-  const existingSchedule = parseInquiryDrumSchedule(line.drumSchedule);
-  // UX-1b: never clear a MANUAL customer drum plan via length/header PATCH.
-  const clearingSchedule = input.drumSchedule !== undefined && input.drumSchedule == null;
-  const preserveManualSchedule =
-    clearingSchedule && inquiryDrumSchedulePlanSource(existingSchedule) === 'MANUAL';
-  if (
-    !canEditInquiryDrumScheduleInPlace(existingSchedule) &&
-    input.drumSchedule !== undefined &&
-    !preserveManualSchedule
-  ) {
-    const nextSchedule = parseInquiryDrumSchedule(input.drumSchedule);
-    const scheduleChanged =
-      !inquiryDrumScheduleRowsEquivalent(existingSchedule?.rows, nextSchedule?.rows) ||
-      nextSchedule?.lifecycleStatus !== 'CONFIRMED';
-    if (scheduleChanged) assertInquiryVersionWritable(inquiry, actor);
-    if (scheduleChanged && !portalInquiryEditable(inquiry)) {
-      const err = new Error(
-        'Confirmed drum plan cannot be edited in place. Create a new version to supersede it.'
-      );
-      (err as Error & { code: string }).code = 'INVALID_STATE';
-      throw err;
+  // The quotation row is locked (the same lock Release, the new-cable build and its approval take) and the line
+  // read again under it: the material number and the new-cable record written back come from the line as it is
+  // now, so an edit that raced an approval or a build does not put back what was read before.
+  const { line, updated } = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${inquiry.id} FOR UPDATE`;
+    const line = await tx.commercialInquiryLine.findFirst({ where: { id: target.id, inquiryId: inquiry.id } });
+    if (!line) throw lineNotFound();
+
+    const existingSchedule = parseInquiryDrumSchedule(line.drumSchedule);
+    // UX-1b: never clear a MANUAL customer drum plan via length/header PATCH.
+    const clearingSchedule = input.drumSchedule !== undefined && input.drumSchedule == null;
+    const preserveManualSchedule =
+      clearingSchedule && inquiryDrumSchedulePlanSource(existingSchedule) === 'MANUAL';
+    if (
+      !canEditInquiryDrumScheduleInPlace(existingSchedule) &&
+      input.drumSchedule !== undefined &&
+      !preserveManualSchedule
+    ) {
+      const nextSchedule = parseInquiryDrumSchedule(input.drumSchedule);
+      const scheduleChanged =
+        !inquiryDrumScheduleRowsEquivalent(existingSchedule?.rows, nextSchedule?.rows) ||
+        nextSchedule?.lifecycleStatus !== 'CONFIRMED';
+      if (scheduleChanged) assertInquiryVersionWritable(inquiry, actor);
+      if (scheduleChanged && !portalInquiryEditable(inquiry)) {
+        const err = new Error(
+          'Confirmed drum plan cannot be edited in place. Create a new version to supersede it.'
+        );
+        (err as Error & { code: string }).code = 'INVALID_STATE';
+        throw err;
+      }
     }
-  }
 
-  const costingFieldsChanged =
-    input.materialNumber !== undefined ||
-    input.requestedQuantity !== undefined ||
-    input.requestedLengthMeters !== undefined ||
-    input.cuttingLengthMeters !== undefined ||
-    input.drumType !== undefined ||
-    input.cableTolerancePercent !== undefined ||
-    input.drumSchedule !== undefined;
-  const nextMaterialNumber = nextInquiryLineMaterialNumber(input.materialNumber, line.materialNumber);
-  const cableIdentityChanged = inquiryLineCableIdentityChanged(line.materialNumber, nextMaterialNumber);
-  const scheduleMetrics =
-    input.drumSchedule !== undefined ? metricsFromDrumSchedule(parseInquiryDrumSchedule(input.drumSchedule)) : null;
-  const requestedQuantity = scheduleMetrics?.requestedQuantity ?? input.requestedQuantity ?? line.requestedQuantity;
-  const cuttingLengthMeters = scheduleMetrics?.cuttingLengthMeters ?? input.cuttingLengthMeters ?? line.cuttingLengthMeters;
-  const requestedLengthMeters = resolveRequestedLengthMeters(
-    {
-      requestedQuantity,
-      requestedLengthMeters: input.requestedLengthMeters ?? line.requestedLengthMeters,
-      cuttingLengthMeters,
-      drumSchedule: input.drumSchedule !== undefined ? input.drumSchedule : line.drumSchedule,
-    },
-    line.requestedLengthMeters
-  );
+    const costingFieldsChanged =
+      input.materialNumber !== undefined ||
+      input.requestedQuantity !== undefined ||
+      input.requestedLengthMeters !== undefined ||
+      input.cuttingLengthMeters !== undefined ||
+      input.drumType !== undefined ||
+      input.cableTolerancePercent !== undefined ||
+      input.drumSchedule !== undefined;
+    const nextMaterialNumber = nextInquiryLineMaterialNumber(input.materialNumber, line.materialNumber);
+    const cableIdentityChanged = inquiryLineCableIdentityChanged(line.materialNumber, nextMaterialNumber);
+    const scheduleMetrics =
+      input.drumSchedule !== undefined ? metricsFromDrumSchedule(parseInquiryDrumSchedule(input.drumSchedule)) : null;
+    const requestedQuantity = scheduleMetrics?.requestedQuantity ?? input.requestedQuantity ?? line.requestedQuantity;
+    const cuttingLengthMeters = scheduleMetrics?.cuttingLengthMeters ?? input.cuttingLengthMeters ?? line.cuttingLengthMeters;
+    const requestedLengthMeters = resolveRequestedLengthMeters(
+      {
+        requestedQuantity,
+        requestedLengthMeters: input.requestedLengthMeters ?? line.requestedLengthMeters,
+        cuttingLengthMeters,
+        drumSchedule: input.drumSchedule !== undefined ? input.drumSchedule : line.drumSchedule,
+      },
+      line.requestedLengthMeters
+    );
 
-  const updated = await prisma.commercialInquiryLine.update({
-    where: { id: line.id },
-    data: {
-      materialNumber: nextMaterialNumber,
-      customerCode: cableIdentityChanged && input.customerCode === undefined ? null : input.customerCode ?? line.customerCode,
-      itemCode: cableIdentityChanged && input.itemCode === undefined ? null : input.itemCode ?? line.itemCode,
-      cableDescription: input.cableDescription ?? line.cableDescription,
-      requestedQuantity,
-      quantityUom: input.quantityUom ?? line.quantityUom,
-      requestedLengthMeters,
-      cuttingLengthMeters,
-      drumType:
-        scheduleMetrics?.drumType ??
-        (cableIdentityChanged && input.drumType === undefined ? null : input.drumType ?? line.drumType),
-      cableTolerancePercent:
-        input.cableTolerancePercent !== undefined
-          ? input.cableTolerancePercent
-          : line.cableTolerancePercent,
-      drumSchedule:
-        preserveManualSchedule
-          ? line.drumSchedule === null
-            ? Prisma.JsonNull
-            : line.drumSchedule
-          : input.drumSchedule !== undefined
-            ? input.drumSchedule
-              ? (input.drumSchedule as unknown as Prisma.InputJsonValue)
-              : Prisma.JsonNull
+    const updated = await tx.commercialInquiryLine.update({
+      where: { id: line.id },
+      data: {
+        materialNumber: nextMaterialNumber,
+        customerCode: cableIdentityChanged && input.customerCode === undefined ? null : input.customerCode ?? line.customerCode,
+        itemCode: cableIdentityChanged && input.itemCode === undefined ? null : input.itemCode ?? line.itemCode,
+        cableDescription: input.cableDescription ?? line.cableDescription,
+        requestedQuantity,
+        quantityUom: input.quantityUom ?? line.quantityUom,
+        requestedLengthMeters,
+        cuttingLengthMeters,
+        drumType:
+          scheduleMetrics?.drumType ??
+          (cableIdentityChanged && input.drumType === undefined ? null : input.drumType ?? line.drumType),
+        cableTolerancePercent:
+          input.cableTolerancePercent !== undefined
+            ? input.cableTolerancePercent
+            : line.cableTolerancePercent,
+        drumSchedule:
+          preserveManualSchedule
+            ? line.drumSchedule === null
+              ? Prisma.JsonNull
+              : line.drumSchedule
+            : input.drumSchedule !== undefined
+              ? input.drumSchedule
+                ? (input.drumSchedule as unknown as Prisma.InputJsonValue)
+                : Prisma.JsonNull
+              : cableIdentityChanged
+                ? Prisma.JsonNull
+                : line.drumSchedule === null
+                  ? Prisma.JsonNull
+                  : line.drumSchedule,
+        configurationPayload:
+          input.configurationPayload !== undefined
+            ? // The new-cable record (toNewCable) is the server's: a sent payload neither sets nor erases it, and it
+              // goes only when the line's cable changes.
+              jsonOrNull(withServerLineNewCable(input.configurationPayload, line.configurationPayload, !cableIdentityChanged))
             : cableIdentityChanged
               ? Prisma.JsonNull
-              : line.drumSchedule === null
+              : line.configurationPayload === null
                 ? Prisma.JsonNull
-                : line.drumSchedule,
-      configurationPayload:
-        input.configurationPayload !== undefined
-          ? // The new-cable record (toNewCable) is the server's: a sent payload neither sets nor erases it, and it
-            // goes only when the line's cable changes.
-            jsonOrNull(withServerLineNewCable(input.configurationPayload, line.configurationPayload, !cableIdentityChanged))
-          : cableIdentityChanged
-            ? Prisma.JsonNull
-            : line.configurationPayload === null
-              ? Prisma.JsonNull
-              : line.configurationPayload,
-      notes: input.notes ?? line.notes,
-      lineNumber: input.lineNumber ?? line.lineNumber,
-      ...(cableIdentityChanged
-        ? {
-            cableAuthorityStatus: 'CONFIGURATION_REQUIRED',
-            v2CurrentSnapshotId: null,
-            v2CurrentCuttingPlanId: null,
-            v2CurrentDrumPlanId: null,
-          }
-        : {}),
-      ...(costingFieldsChanged && inquiry.status === 'DRAFT'
-        ? {
-            costingReadinessStatus: 'STALE',
-            materialCost: null,
-            costingCalculationId: null,
-            costingRunId: null,
-          }
-        : {}),
-    },
-  });
+                : line.configurationPayload,
+        notes: input.notes ?? line.notes,
+        lineNumber: input.lineNumber ?? line.lineNumber,
+        ...(cableIdentityChanged
+          ? {
+              cableAuthorityStatus: 'CONFIGURATION_REQUIRED',
+              v2CurrentSnapshotId: null,
+              v2CurrentCuttingPlanId: null,
+              v2CurrentDrumPlanId: null,
+            }
+          : {}),
+        ...(costingFieldsChanged && inquiry.status === 'DRAFT'
+          ? {
+              costingReadinessStatus: 'STALE',
+              materialCost: null,
+              costingCalculationId: null,
+              costingRunId: null,
+            }
+          : {}),
+      },
+    });
 
-  await prisma.commercialInquiry.update({
-    where: { id: inquiry.id },
-    data: { modifiedBy: actor.name || actor.email || inquiry.modifiedBy },
+    await tx.commercialInquiry.update({
+      where: { id: inquiry.id },
+      data: { modifiedBy: actor.name || actor.email || inquiry.modifiedBy },
+    });
+    return { line, updated };
   });
 
   // The line left its new cable (it now uses another cable): a cable built on this quotation that no line names

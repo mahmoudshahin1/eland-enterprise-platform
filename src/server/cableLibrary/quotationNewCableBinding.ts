@@ -78,7 +78,13 @@ export async function isQuotationBoundCable(db: Db, quotation: QuotationOfCable,
   return (await quotationBoundLines(db, quotation, [{ lineId, cable }])).has(lineId);
 }
 
-/** Every line (of any quotation or version) that names this cable, as its cable or in its new-cable record. */
+/**
+ * Every line (of any quotation or version) that names this cable, as its cable or in its new-cable record.
+ *
+ * Accepted limit: on version 2 or later, a cable the engineer saves again under a new number, or a line deleted,
+ * leaves the earlier cable in the Cable Master (still waiting for approval), because the earlier version's line
+ * still names it. Older versions are kept as they were, so this is not cleaned up.
+ */
 async function linesNamingCable(db: Db, materialNumber: string): Promise<number> {
   return db.commercialInquiryLine.count({
     where: {

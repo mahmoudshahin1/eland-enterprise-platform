@@ -13,7 +13,8 @@ import { approveQuotationLineCable, buildQuotationLineCable } from './quotationN
 import { addQuotationCablesInBulk, quotationLibraryContext, rematchQuotationCables, useCableMatchOnLine } from './technicalQuotationCableService';
 import { findLibraryCable } from './cableLibraryRepository';
 import { updateInquiryLine } from '../commercialRepository';
-import { deleteTechnicalOfficeLine } from '../quotationFlowTechnicalRepository';
+import { addTechnicalOfficeLine, deleteTechnicalOfficeLine } from '../quotationFlowTechnicalRepository';
+import { copyInquiryAsNew } from '../inquiryPortalLifecycleRepository';
 
 dotenv.config();
 const hasDb = Boolean(process.env.DATABASE_URL);
@@ -265,11 +266,20 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
     assert.ok(!rematch.lines[0].candidates.some((c) => c.materialNumber === pending), 'not offered by the quotation rematch');
 
     // However the number got onto a line (a Sales PATCH, an old client), Release refuses it.
+    // The manager cannot approve it from this line, so the engineer is told to choose an approved cable.
     await prisma.commercialInquiryLine.update({ where: { id: b.lineId }, data: { materialNumber: pending } });
-    await assert.rejects(runQuotationFlowAction(b.id, { action: 'release' }, people.eng), /waiting for the Technical Office manager's approval/);
+    await assert.rejects(
+      runQuotationFlowAction(b.id, { action: 'release' }, people.eng),
+      (err: Error) =>
+        err.message === `Line 1: cable ${pending} is not approved in the Cable Master; choose an approved cable.` &&
+        !/waiting for the Technical Office manager|after the manager approves/.test(err.message)
+    );
     const rejected = await catalogCable('R1', 'REJECTED');
     await prisma.commercialInquiryLine.update({ where: { id: b.lineId }, data: { materialNumber: rejected } });
-    await assert.rejects(runQuotationFlowAction(b.id, { action: 'release' }, people.eng), (err: Error) => /cable .* is rejected/.test(err.message) && !/after the manager approves/.test(err.message));
+    await assert.rejects(
+      runQuotationFlowAction(b.id, { action: 'release' }, people.eng),
+      (err: Error) => err.message === `Line 1: cable ${rejected} is not approved in the Cable Master; choose an approved cable.`
+    );
     await assert.rejects(useCableMatchOnLine(b.id, b.lineId, { source: 'CABLE_MASTER', id: rejected }, people.eng), /rejected/);
   });
 
@@ -397,5 +407,87 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
     await useCableMatchOnLine(c.id, c.lineId, { source: 'CABLE_MASTER', id: catalog }, people.eng);
     assert.equal(await prisma.cableMaster.count({ where: { materialNumber: shared } }), 1, 'another version still names it');
     assert.equal((await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: c.lineId } })).materialNumber, catalog);
+  });
+  // Round 2, finding 1: "Copy as new" is another quotation, so its line does not inherit the new-cable record.
+  it('copy as new drops the new-cable record; the original line keeps it', async () => {
+    const prisma = getPrisma()!;
+    const q = await takenQuotation();
+    const material = `NC-${stamp}-CP1`;
+    await buildQuotationLineCable(q.id, q.lineId, cableInput(material), people.eng);
+    const original = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: q.lineId } });
+    await prisma.commercialInquiryLine.update({
+      where: { id: q.lineId },
+      data: { configurationPayload: { ...(original.configurationPayload as Record<string, unknown>), cableSpec: { cores: 3 } } },
+    });
+    const copy = await copyInquiryAsNew(q.id, people.sales);
+    try {
+      const copied = await prisma.commercialInquiryLine.findFirstOrThrow({ where: { inquiryId: copy.id } });
+      const payload = copied.configurationPayload as Record<string, unknown> | null;
+      assert.equal(payload?.toNewCable, undefined, 'no new-cable record on the copy');
+      assert.deepEqual(payload?.cableSpec, { cores: 3 }, 'the rest of the payload is copied');
+      assert.equal((await linesWithNewCableAwaitingApproval(copy.id)).length, 0, 'Release is not blocked on the copy');
+      const kept = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: q.lineId } });
+      assert.equal((kept.configurationPayload as { toNewCable?: { materialNumber?: string } }).toNewCable?.materialNumber, material);
+    } finally {
+      await prisma.commercialInquiry.delete({ where: { id: copy.id } }).catch(() => undefined);
+    }
+  });
+
+  // Round 2, finding 2: a line edit takes the quotation lock and writes from the line as it is now.
+  it('a line edit after or racing an approval keeps the approved material number and record', async () => {
+    const prisma = getPrisma()!;
+    const q = await takenQuotation();
+    const material = `NC-${stamp}-RC1`;
+    await buildQuotationLineCable(q.id, q.lineId, cableInput(material), people.eng);
+    // What the engineer's page read before the approval: no material number, the record still waiting.
+    const stale = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: q.lineId } });
+    assert.equal(stale.materialNumber, null);
+    const stalePayload = { ...(stale.configurationPayload as Record<string, unknown>), cableSpec: { colour: 'black' } };
+
+    await approveQuotationLineCable(q.id, q.lineId, reviewed(await getTechnicalOfficeQuotation(q.id, people.manager), q.lineId), people.manager);
+    // The edit sent from the stale read (spec and tolerance, the payload still holding the waiting record).
+    await updateInquiryLine(q.id, q.lineId, { configurationPayload: stalePayload, cableTolerancePercent: 3 } as never, people.eng);
+    const afterEdit = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: q.lineId } });
+    assert.equal(afterEdit.materialNumber, material, 'the approved number stays');
+    assert.equal((afterEdit.configurationPayload as { toNewCable?: { status?: string } }).toNewCable?.status, 'APPROVED');
+    assert.deepEqual((afterEdit.configurationPayload as { cableSpec?: unknown }).cableSpec, { colour: 'black' });
+    assert.equal(Number(afterEdit.cableTolerancePercent), 3);
+
+    // Edits racing the approval: whichever order the lock gives them, the line ends approved.
+    const r = await takenQuotation();
+    const raced = `NC-${stamp}-RC2`;
+    await buildQuotationLineCable(r.id, r.lineId, cableInput(raced), people.eng);
+    const racedStale = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: r.lineId } });
+    const opened = reviewed(await getTechnicalOfficeQuotation(r.id, people.manager), r.lineId);
+    const results = await Promise.allSettled([
+      updateInquiryLine(r.id, r.lineId, { configurationPayload: racedStale.configurationPayload, cableTolerancePercent: 1 } as never, people.eng),
+      approveQuotationLineCable(r.id, r.lineId, opened, people.manager),
+      updateInquiryLine(r.id, r.lineId, { configurationPayload: racedStale.configurationPayload, cableTolerancePercent: 2 } as never, people.eng),
+      updateInquiryLine(r.id, r.lineId, { cableTolerancePercent: 4 } as never, people.eng),
+    ]);
+    for (const res of results) assert.equal(res.status, 'fulfilled', res.status === 'rejected' ? String(res.reason) : '');
+    const racedLine = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: r.lineId } });
+    assert.equal(racedLine.materialNumber, raced);
+    assert.equal((racedLine.configurationPayload as { toNewCable?: { status?: string } }).toNewCable?.status, 'APPROVED');
+    assert.equal(await prisma.cableMaster.count({ where: { materialNumber: raced, approvalStatus: 'APPROVED' } }), 1);
+  });
+
+  // Round 2, finding 4: another customer's cable answers like a number that does not exist.
+  it("the not-approved reason is not given for another customer's cable", async () => {
+    const a = await takenQuotation();
+    const hidden = `NC-${stamp}-H1`;
+    await buildQuotationLineCable(a.id, a.lineId, cableInput(hidden), people.eng);
+    const other = await takenQuotation({ owner: otherCustomerId });
+    await assert.rejects(
+      useCableMatchOnLine(other.id, other.lineId, { source: 'CABLE_MASTER', id: hidden }, people.eng),
+      (err: Error) => /no longer in the library/.test(err.message) && !/approved|rejected/.test(err.message)
+    );
+    await assert.rejects(
+      addTechnicalOfficeLine(other.id, { materialNumber: hidden, requestedLengthMeters: 100 }, people.eng),
+      (err: Error) => err.message === 'Choose a cable from the Cable Master.'
+    );
+    // The owner's own quotation still reads why.
+    const own = await takenQuotation();
+    await assert.rejects(addTechnicalOfficeLine(own.id, { materialNumber: hidden, requestedLengthMeters: 100 }, people.eng), /not approved yet/);
   });
 });

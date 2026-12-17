@@ -59,7 +59,7 @@ import {
 } from '../domain/technicalOfficeLine';
 import { assertAddedLineSpec, technicalLineSpecView, writeAddedLineSpec } from './cableLibrary/technicalLineSpec';
 import { canUseCableLibrary } from './cableLibrary/cableLibraryAccess';
-import { QUOTABLE_CABLE_APPROVAL_STATUSES, readLineNewCable } from '../domain/cableLibrary/lineNewCable';
+import { QUOTABLE_CABLE_APPROVAL_STATUSES, isQuotableCableApproval, readLineNewCable } from '../domain/cableLibrary/lineNewCable';
 import { quotationBoundLines, type QuotationOfCable } from './cableLibrary/quotationNewCableBinding';
 
 function prismaOrThrow() {
@@ -642,9 +642,14 @@ export async function addTechnicalOfficeLineTo(
       })
     : null;
   if (!cable) {
-    const unapproved = materialNumber
-      ? await prisma.cableMaster.findFirst({ where: { materialNumber, approvalStatus: { notIn: [...QUOTABLE_CABLE_APPROVAL_STATUSES] } }, select: { approvalStatus: true } })
+    // Read with the same visibility: another customer's cable answers like a number that does not exist.
+    const known = materialNumber
+      ? await prisma.cableMaster.findFirst({
+          where: { AND: [{ materialNumber }, ...(visibility ? [visibility as Prisma.CableMasterWhereInput] : [])] },
+          select: { approvalStatus: true },
+        })
       : null;
+    const unapproved = known && !isQuotableCableApproval(known.approvalStatus) ? known : null;
     if (unapproved) {
       throw new QuotationFlowError(
         `Cable ${materialNumber} is ${unapproved.approvalStatus === 'REJECTED' ? 'rejected' : 'not approved yet'} in the Cable Master, so it cannot be added to a quotation.`,

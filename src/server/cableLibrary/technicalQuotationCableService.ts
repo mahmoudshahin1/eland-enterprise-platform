@@ -21,7 +21,8 @@ import {
 import { storeInquiryLineFile } from '../attachmentRepository';
 import { cleanCableParams, describeCableParams, readCableParameters, type CableParams } from '../../domain/cableLibrary/cableParameters';
 import { readLineCableSpec, writeLineCableSpec } from '../../domain/cableLibrary/lineCableSpec';
-import { QUOTABLE_CABLE_APPROVAL_STATUSES } from '../../domain/cableLibrary/lineNewCable';
+import { isQuotableCableApproval } from '../../domain/cableLibrary/lineNewCable';
+import { cableVisibilityWhere } from '../../domain/cableVisibility';
 import { CABLE_SOURCE_LABEL, type CableLibrarySourceKind } from '../../domain/cableLibrary/cableRematch';
 import { CABLE_MASTER_SELECT, cableMasterParams, findLibraryCable, loadCableLibrary, type CableLibraryContext } from './cableLibraryRepository';
 import { matchAgainst, type CableMatchResult } from './cableRematchService';
@@ -182,10 +183,16 @@ export async function useCableMatchOnLine(inquiryId: string, lineId: string, bod
   const picked = await findLibraryCable(source, id, ctx);
   if (!picked) {
     // A Cable Master cable waiting for approval (or rejected) is not in the quotation's library: say why.
-    const unapproved =
+    // Read with the library's visibility: another customer's cable answers like a number that does not exist.
+    const visibility = cableVisibilityWhere(ctx.customerMasterIds ?? []);
+    const known =
       source === 'CABLE_MASTER'
-        ? await db().cableMaster.findFirst({ where: { materialNumber: id, approvalStatus: { notIn: [...QUOTABLE_CABLE_APPROVAL_STATUSES] } }, select: { approvalStatus: true } })
+        ? await db().cableMaster.findFirst({
+            where: { AND: [{ materialNumber: id }, ...(visibility ? [visibility as Prisma.CableMasterWhereInput] : [])] },
+            select: { approvalStatus: true },
+          })
         : null;
+    const unapproved = known && !isQuotableCableApproval(known.approvalStatus) ? known : null;
     if (unapproved) {
       throw issue('VALIDATION_FAILED', `Cable ${id} is ${unapproved.approvalStatus === 'REJECTED' ? 'rejected' : 'not approved yet'} in the Cable Master, so it cannot be used on a quotation.`);
     }

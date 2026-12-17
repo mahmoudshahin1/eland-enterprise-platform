@@ -12,6 +12,7 @@ import { assertCanAccessInquiryOwnership } from './rbac';
 import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
 import { SALES_QUOTATION_RENUMBER_META_KEYS, inquiryNumberSequenceFor, isSalesQuotationRecord, versionStoredNumber } from '../domain/salesQuotationNumber';
 import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
+import { withoutLineNewCable } from '../domain/cableLibrary/lineNewCable';
 import {
   commercialMetadataForCopy,
   displayInquiryNumber,
@@ -73,7 +74,7 @@ export async function loadInquiry(inquiryId: string) {
 
 function lineCreates(
   lines: Awaited<ReturnType<typeof loadInquiry>>['lines'],
-  options?: { clearCosting?: boolean }
+  options?: { clearCosting?: boolean; dropNewCable?: boolean }
 ) {
   return lines.map((line) => ({
     lineNumber: line.lineNumber,
@@ -89,7 +90,12 @@ function lineCreates(
     drumType: line.drumType,
     cableTolerancePercent: line.cableTolerancePercent,
     drumSchedule: line.drumSchedule === null ? Prisma.JsonNull : line.drumSchedule,
-    configurationPayload: line.configurationPayload === null ? Prisma.JsonNull : line.configurationPayload,
+    configurationPayload:
+      line.configurationPayload === null
+        ? Prisma.JsonNull
+        : options?.dropNewCable
+          ? (withoutLineNewCable(line.configurationPayload) as Prisma.InputJsonValue)
+          : line.configurationPayload,
     cableAuthorityStatus: line.cableAuthorityStatus,
     technicalOfficeRequestId: line.technicalOfficeRequestId,
     costingReadinessStatus: options?.clearCosting ? 'NOT_READY' : line.costingReadinessStatus,
@@ -410,7 +416,9 @@ export async function copyInquiryAsNew(inquiryId: string, actor: RequestActor) {
       isCurrent: true,
       createdBy: actor.name || actor.email || 'user',
       modifiedBy: actor.name || actor.email || 'user',
-      lines: { create: lineCreates(current.lines, { clearCosting: true }) },
+      // A copy is another quotation: the new cable the Technical Office built on the original line stays bound
+      // to that line, so the copied line does not inherit its record.
+      lines: { create: lineCreates(current.lines, { clearCosting: true, dropNewCable: true }) },
       },
       include: inquiryInclude(),
     });
