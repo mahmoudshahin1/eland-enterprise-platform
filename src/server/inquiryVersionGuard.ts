@@ -1,6 +1,7 @@
 import { inquiryWriteLockedReason, type InquiryVersionRow } from '../domain/inquiryVersioning';
 import { getInquiryProcessCode } from '../domain/inquiryProcessCommands';
 import { flowPricingBlockedReason, flowWriteLockedReason, readFlowLockMeta } from '../domain/quotationFlow';
+import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import { issue } from '../platform/errors/domainError';
 import type { RequestActor } from './auth';
 import { getPrisma } from './db';
@@ -42,10 +43,14 @@ export function quotationFlowPricingBlockedReason(row: InquiryVersionRow): strin
   if (lock && row.isCurrent === false) {
     return `V${row.versionNo || 1} is an earlier version on the Technical Office path and cannot be priced. Price the current version once it is released.`;
   }
-  return flowPricingBlockedReason(lock);
+  // A V2 configuration quotation is priced from the costing Costing done locks: it also waits for Costing done.
+  return flowPricingBlockedReason(lock, { requireCostingDone: isV2InquiryMetadata(row.commercialMetadata) });
 }
 
-/** Refuses (INVALID_STATE) to submit, price, approve or issue a version still waiting for the Technical Office. */
+/**
+ * Refuses (INVALID_STATE) to submit, price, approve or issue a version still waiting for the Technical Office (and,
+ * for a V2 configuration quotation, for Costing done).
+ */
 export function assertVersionPriceable(row: InquiryVersionRow | null | undefined): void {
   if (!row) return;
   const reason = quotationFlowPricingBlockedReason(row);

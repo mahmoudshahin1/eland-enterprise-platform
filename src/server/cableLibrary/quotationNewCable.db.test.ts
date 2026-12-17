@@ -140,7 +140,7 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
       });
     }
     await prisma.drumMaster.create({
-      data: { drumCode: drum, drumType: 'Wooden', flange: 1800, barrel: 1000, innerWidth: 1100, outerWidth: 1280, capacity: 4000, maxWeight: 6000, clearanceMm: 50, capacityUom: 'M', status: 'ACTIVE', sourceBatch: stamp },
+      data: { drumCode: drum, drumType: 'Wooden', flange: 1800, barrel: 1000, innerWidth: 1100, outerWidth: 1280, capacity: 4000, maxWeight: 6000, clearanceMm: 50, capacityUom: 'M', status: 'ACTIVE', unitPrice: 260, priceCurrency: 'USD', sourceBatch: stamp },
     });
     costingRef = await ensureCostingReferenceData(stamp);
   });

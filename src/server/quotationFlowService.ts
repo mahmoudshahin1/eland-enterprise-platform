@@ -66,6 +66,20 @@ import {
   type SavedCostingDone,
 } from './quotationFlowCostingDone';
 
+export const CONCURRENT_CHANGE_MESSAGE = 'Someone else changed this quotation at the same moment. Try again.';
+
+/**
+ * Postgres gave up on one of two steps that met on the same rows (a deadlock, 40P01, or a serialization
+ * failure, 40001). Prisma reports it as P2034, or as P2010 with the Postgres code for a raw query.
+ */
+export function isConcurrentChangeAbort(err: unknown): boolean {
+  const e = err as { code?: unknown; meta?: { code?: unknown }; message?: unknown } | null;
+  if (!e || typeof e !== 'object') return false;
+  if (e.code === 'P2034' || e.code === '40P01' || e.code === '40001') return true;
+  if (e.meta && (e.meta.code === '40P01' || e.meta.code === '40001')) return true;
+  return typeof e.message === 'string' && /\b40P01\b|deadlock detected/i.test(e.message);
+}
+
 type Code = 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT' | 'INVALID_STATE' | 'VALIDATION_FAILED' | 'REASON_REQUIRED' | 'ASSIGNEE_REQUIRED' | 'UNAUTHORIZED' | 'DB_UNAVAILABLE';
 
 export class QuotationFlowError extends Error {
@@ -622,6 +636,8 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     return { flowId };
   }, costingDone ? { maxWait: 10_000, timeout: 60_000 } : undefined).catch((err: unknown) => {
     if (err instanceof CostingDoneChangedError) throw new QuotationFlowError(err.message, 'CONFLICT');
+    // Postgres gave up one of two transactions waiting for each other (40P01, Prisma P2034): try again.
+    if (isConcurrentChangeAbort(err)) throw new QuotationFlowError(CONCURRENT_CHANGE_MESSAGE, 'CONFLICT');
     if ((err as { code?: string })?.code === 'P2002') {
       throw new QuotationFlowError('This quotation was changed by someone else. Refresh and try again.', 'CONFLICT');
     }

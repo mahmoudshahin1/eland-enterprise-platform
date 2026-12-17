@@ -7,14 +7,21 @@ import { getPrisma } from './db';
 import { buildPricingScopeKey } from '../domain/commercialPricingEngine';
 import type { RequestActor } from './auth';
 import { runQuotationFlowAction } from './quotationFlowService';
-import { uploadTechnicalOffer } from './quotationFlowTechnicalRepository';
+import { updateTechnicalOfficeLine, uploadTechnicalOffer } from './quotationFlowTechnicalRepository';
 
 export interface CostableMasters {
   material: string;
+  /** A second costable cable (same BOM), for a line whose cable the Technical Office changes. */
+  altMaterial: string;
+  /** Its BOM has a market copper raw material, costed at the header's (or the published) copper rate. */
+  copperMaterial: string;
+  /** Its BOM lines have no consumption: nothing to cost. */
+  zeroMaterial: string;
   noBomMaterial: string;
   unapprovedMaterial: string;
   unpricedMaterial: string;
-  drums: { small: string; large: string };
+  /** small and large are priced; unpriced has no price in the Drum Master; free is priced at 0. */
+  drums: { small: string; large: string; unpriced: string; free: string };
   rawMaterials: string[];
   /** Id of the costing setting this fixture created, when none was active. */
   settingId: string | null;
@@ -31,6 +38,8 @@ export async function seedCostableMasters(stamp: string): Promise<CostableMaster
     { code: `RM-SH-${up}`, description: `PVC sheath ${stamp}`, pricingCategory: 'STANDARD_RAW_MATERIAL', metalType: 'NONE', uom: 'kg', price: 1.4 },
     // No approved price: a cable using it cannot be costed.
     { code: `RM-NOPRICE-${up}`, description: `Unpriced compound ${stamp}`, pricingCategory: 'STANDARD_RAW_MATERIAL', metalType: 'NONE', uom: 'kg', price: null },
+    // Market copper: priced from the LME rate on the quotation header, never from a raw material price.
+    { code: `RM-CUM-${up}`, description: `Copper conductor ${stamp}`, pricingCategory: 'MARKET_METAL_COPPER', metalType: 'COPPER', uom: 'kg', price: null },
   ];
   for (const { price, ...rm } of rawMaterials) {
     await prisma.rawMaterial.create({ data: { ...rm, priceStatus: price == null ? 'PRICE_NOT_CONFIGURED' : 'CONFIGURED', currency: 'USD', sourceBatch: stamp } });
@@ -78,6 +87,10 @@ export async function seedCostableMasters(stamp: string): Promise<CostableMaster
   const noBomMaterial = `CD-NOBOM-${up}`;
   const unapprovedMaterial = `CD-DRAFT-${up}`;
   const unpricedMaterial = `CD-NOPRICE-${up}`;
+  const altMaterial = `CD-ALT-${up}`;
+  const copperMaterial = `CD-CUM-${up}`;
+  const zeroMaterial = `CD-ZERO-${up}`;
+  for (const extra of [altMaterial, copperMaterial, zeroMaterial]) await prisma.cableMaster.create({ data: cable(extra, 'APPROVED') });
   await prisma.cableMaster.create({ data: cable(material, 'APPROVED') });
   await prisma.cableMaster.create({ data: cable(noBomMaterial, 'APPROVED') });
   // Approved at release; the test turns it back to DRAFT before Costing done.
@@ -88,14 +101,27 @@ export async function seedCostableMasters(stamp: string): Promise<CostableMaster
     { rawMaterialCode: `RM-INS-${up}`, consumption: 0.42, processStage: 'INSULATION' },
     { rawMaterialCode: sheathCode, consumption: 0.55, processStage: 'SHEATH' },
   ].map((b) => ({ cableMaterialNumber: materialNumber, ...b, uom: 'kg', bomVersion: 1, sourceBatch: stamp }));
-  await prisma.cableBomLine.createMany({ data: [...bom(material, `RM-SH-${up}`), ...bom(unapprovedMaterial, `RM-SH-${up}`), ...bom(unpricedMaterial, `RM-NOPRICE-${up}`)] });
+  await prisma.cableBomLine.createMany({ data: [...bom(material, `RM-SH-${up}`), ...bom(unapprovedMaterial, `RM-SH-${up}`), ...bom(unpricedMaterial, `RM-NOPRICE-${up}`), ...bom(altMaterial, `RM-SH-${up}`)] });
+  await prisma.cableBomLine.createMany({
+    data: [
+      { cableMaterialNumber: copperMaterial, rawMaterialCode: `RM-CUM-${up}`, consumption: 2.69, processStage: 'CONDUCTOR' },
+      { cableMaterialNumber: copperMaterial, rawMaterialCode: `RM-INS-${up}`, consumption: 0.42, processStage: 'INSULATION' },
+      { cableMaterialNumber: zeroMaterial, rawMaterialCode: `RM-INS-${up}`, consumption: 0, processStage: 'INSULATION' },
+    ].map((b) => ({ ...b, uom: 'kg', bomVersion: 1, sourceBatch: stamp })),
+  });
 
-  const drums = { small: `DR14-${up}`, large: `DR18-${up}` };
+  const drums = { small: `DR14-${up}`, large: `DR18-${up}`, unpriced: `DR18X-${up}`, free: `DR18F-${up}` };
   await prisma.drumMaster.create({
-    data: { drumCode: drums.small, drumType: 'Wooden', description: 'Wooden 1400', flange: 1400, barrel: 800, innerWidth: 900, outerWidth: 1050, capacity: 2500, maxWeight: 3500, emptyDrumNetWeightKg: 180, clearanceMm: 50, capacityUom: 'M', status: 'ACTIVE', sourceBatch: stamp },
+    data: { drumCode: drums.small, drumType: 'Wooden', description: 'Wooden 1400', flange: 1400, barrel: 800, innerWidth: 900, outerWidth: 1050, capacity: 2500, maxWeight: 3500, emptyDrumNetWeightKg: 180, clearanceMm: 50, capacityUom: 'M', status: 'ACTIVE', unitPrice: 150, priceCurrency: 'USD', sourceBatch: stamp },
   });
   await prisma.drumMaster.create({
-    data: { drumCode: drums.large, drumType: 'Wooden', description: 'Wooden 1800', flange: 1800, barrel: 1000, innerWidth: 1100, outerWidth: 1280, capacity: 4000, maxWeight: 6000, emptyDrumNetWeightKg: 320, clearanceMm: 50, capacityUom: 'M', status: 'ACTIVE', sourceBatch: stamp },
+    data: { drumCode: drums.large, drumType: 'Wooden', description: 'Wooden 1800', flange: 1800, barrel: 1000, innerWidth: 1100, outerWidth: 1280, capacity: 4000, maxWeight: 6000, emptyDrumNetWeightKg: 320, clearanceMm: 50, capacityUom: 'M', status: 'ACTIVE', unitPrice: 260, priceCurrency: 'USD', sourceBatch: stamp },
+  });
+  await prisma.drumMaster.create({
+    data: { drumCode: drums.unpriced, drumType: 'Wooden', description: 'Wooden 1800 (no price)', flange: 1800, barrel: 1000, innerWidth: 1100, outerWidth: 1280, capacity: 4000, maxWeight: 6000, emptyDrumNetWeightKg: 320, clearanceMm: 50, capacityUom: 'M', status: 'ACTIVE', sourceBatch: stamp },
+  });
+  await prisma.drumMaster.create({
+    data: { drumCode: drums.free, drumType: 'Wooden', description: 'Wooden 1800 (returnable, no charge)', flange: 1800, barrel: 1000, innerWidth: 1100, outerWidth: 1280, capacity: 4000, maxWeight: 6000, emptyDrumNetWeightKg: 320, clearanceMm: 50, capacityUom: 'M', status: 'ACTIVE', unitPrice: 0, priceCurrency: 'USD', sourceBatch: stamp },
   });
   const { settingId, fxRateId } = await ensureCostingReferenceData(stamp);
   // Sales prices the main cable with an approved 20% gross-margin rule for the test customer and that cable only.
@@ -108,13 +134,13 @@ export async function seedCostableMasters(stamp: string): Promise<CostableMaster
       effectiveFrom: new Date('2026-01-01'), approvedBy: 'test', approvedAt: new Date(),
     },
   });
-  return { material, noBomMaterial, unapprovedMaterial, unpricedMaterial, drums, rawMaterials: rawMaterials.map((r) => r.code), settingId, fxRateId };
+  return { material, altMaterial, copperMaterial, zeroMaterial, noBomMaterial, unapprovedMaterial, unpricedMaterial, drums, rawMaterials: rawMaterials.map((r) => r.code), settingId, fxRateId };
 }
 
 export async function cleanupCostableMasters(stamp: string, masters: CostableMasters | null) {
   if (!masters) return;
   const prisma = getPrisma()!;
-  const materials = [masters.material, masters.noBomMaterial, masters.unapprovedMaterial, masters.unpricedMaterial];
+  const materials = [masters.material, masters.altMaterial, masters.copperMaterial, masters.zeroMaterial, masters.noBomMaterial, masters.unapprovedMaterial, masters.unpricedMaterial];
   const runs = await prisma.costingRun.findMany({ where: { materialNumber: { in: materials } }, select: { id: true } });
   await prisma.costingLine.deleteMany({ where: { costingRunId: { in: runs.map((r) => r.id) } } }).catch(() => undefined);
   await prisma.costingRun.deleteMany({ where: { materialNumber: { in: materials } } });
@@ -123,7 +149,7 @@ export async function cleanupCostableMasters(stamp: string, masters: CostableMas
   await prisma.cableMaster.deleteMany({ where: { materialNumber: { in: materials } } });
   await prisma.rawMaterialPrice.deleteMany({ where: { rawMaterialCode: { in: masters.rawMaterials } } });
   await prisma.rawMaterial.deleteMany({ where: { code: { in: masters.rawMaterials } } });
-  await prisma.drumMaster.deleteMany({ where: { drumCode: { in: [masters.drums.small, masters.drums.large] } } });
+  await prisma.drumMaster.deleteMany({ where: { drumCode: { in: Object.values(masters.drums) } } });
   await prisma.commercialPricingRule.deleteMany({ where: { cableMaterialNumber: { in: materials } } });
   await removeCostingReferenceData(masters);
 }
@@ -197,13 +223,13 @@ export interface DrumRowInput {
   cuttingLengthM: number;
 }
 
-export function drumSchedule(rows: DrumRowInput[], tolerancePercent = 1) {
+export function drumSchedule(rows: DrumRowInput[], tolerancePercent = 1, negativeTolerancePercent = tolerancePercent) {
   return {
     rows: rows.map((r) => ({
       ...r,
       drumTolerancePercent: tolerancePercent,
       drumTolerancePositivePercent: tolerancePercent,
-      drumToleranceNegativePercent: tolerancePercent,
+      drumToleranceNegativePercent: negativeTolerancePercent,
     })),
     source: 'MANUAL',
     lifecycleStatus: 'CONFIRMED',
@@ -211,13 +237,18 @@ export function drumSchedule(rows: DrumRowInput[], tolerancePercent = 1) {
   };
 }
 
-/** A Sales quotation with the given cables, walked Sales → Technical Office → release, now with Costing. */
+/**
+ * A Sales quotation with the given cables, walked Sales → Technical Office → release, now with Costing.
+ * With engineerSavesDrums the drums (and the − tolerance) are saved by the engineer through the Technical Office
+ * page's line save, as Cutting & Drums does (the line's requestedQuantity then becomes the drum count); otherwise
+ * they are written on the line when it is created.
+ */
 export async function quotationWithCosting(
   stamp: string,
   name: string,
-  lines: Array<{ materialNumber: string | null; drums: DrumRowInput[] | null; tolerancePercent?: number }>,
+  lines: Array<{ materialNumber: string | null; drums: DrumRowInput[] | null; tolerancePercent?: number; negativeTolerancePercent?: number }>,
   people: { sales: RequestActor; engineer: RequestActor },
-  options: { versionA?: boolean } = {}
+  options: { versionA?: boolean; engineerSavesDrums?: boolean } = {}
 ): Promise<{ inquiryId: string; lineIds: string[] }> {
   const prisma = getPrisma()!;
   const inquiry = await prisma.commercialInquiry.create({
@@ -237,7 +268,7 @@ export async function quotationWithCosting(
           requestedLengthMeters: (l.drums ?? []).reduce((n, r) => n + r.noOfDrums * r.cuttingLengthM, 0) || 1000,
           requestedQuantity: 1,
           cableTolerancePercent: l.tolerancePercent ?? 1,
-          drumSchedule: l.drums ? drumSchedule(l.drums, l.tolerancePercent ?? 1) : undefined,
+          drumSchedule: l.drums && !options.engineerSavesDrums ? drumSchedule(l.drums, l.tolerancePercent ?? 1, l.negativeTolerancePercent) : undefined,
           status: 'CABLE_VALIDATED',
         })),
       },
@@ -246,6 +277,22 @@ export async function quotationWithCosting(
   });
   await runQuotationFlowAction(inquiry.id, { action: 'send_to_technical_office', marketRegion: 'LOCAL', priority: 'NORMAL' }, people.sales);
   await runQuotationFlowAction(inquiry.id, { action: 'take' }, people.engineer);
+  if (options.engineerSavesDrums) {
+    for (const [i, line] of inquiry.lines.entries()) {
+      const l = lines[i];
+      if (!l.drums) continue;
+      await updateTechnicalOfficeLine(
+        inquiry.id,
+        line.id,
+        {
+          cableTolerancePercent: l.tolerancePercent ?? 1,
+          ...(l.negativeTolerancePercent !== undefined ? { cableToleranceNegativePercent: l.negativeTolerancePercent } : {}),
+          drumSchedule: { rows: l.drums, source: 'MANUAL' },
+        },
+        people.engineer
+      );
+    }
+  }
   for (const line of inquiry.lines) {
     await uploadTechnicalOffer(inquiry.id, line.id, { fileName: `tds-${line.lineNumber}.pdf`, mimeType: 'application/pdf', contentBase64: Buffer.from('%PDF-1 test').toString('base64') }, people.engineer);
   }

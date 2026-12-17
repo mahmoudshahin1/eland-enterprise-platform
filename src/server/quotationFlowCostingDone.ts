@@ -47,6 +47,7 @@ import { metalHeaderPatchFromPublished } from '../domain/cableMetalPriceResoluti
 import { buildV2CostingRequestFromHandoff, buildV2LineageStamp, V2_COSTING_WORKFLOW_CHANNEL } from '../domain/v2CostingRequestService';
 import { inquiryMetalPriceSnapshotInputs } from './marketMetalPriceDefaultRepository';
 import {
+  allocateInquiryLineCostingNumbersTx,
   auditInquiryLineCosting,
   computeInquiryLineCosting,
   persistInquiryLineCostingTx,
@@ -134,7 +135,6 @@ export interface PreparedCostingDoneLine {
   lineId: string;
   lineNumber: number;
   materialNumber: string;
-  requestedQuantity: number;
   snapshot: SnapshotPlan;
   requirements: RequirementPlan[];
   /** Requirements of the line beyond the engineer's cutting lengths: marked SUPERSEDED. */
@@ -186,7 +186,6 @@ async function loadCostingLines(db: Db, inquiryId: string) {
       configurationPayload: true,
       drumSchedule: true,
       cableTolerancePercent: true,
-      requestedQuantity: true,
       cableDescription: true,
       v2CurrentSnapshotId: true,
       v2CurrentCuttingPlanId: true,
@@ -311,8 +310,6 @@ async function prepareLine(
   const drumRows = technicalDrumRows(line.drumSchedule, tolerance);
   if (drumRows.problem) return { refusal: `Cutting & Drums: ${drumRows.problem}` };
   if (drumRows.rows.length === 0) return { refusal: 'the Technical Office saved no drums (Cutting & Drums) for this cable' };
-  const requestedQuantity = num(line.requestedQuantity) ?? 0;
-  if (!(requestedQuantity > 0)) return { refusal: 'the quantity must be greater than zero' };
 
   const engineering = technicalLineEngineering({
     masterDiameterMm: cable.diameter,
@@ -599,7 +596,6 @@ async function prepareLine(
       lineId: line.id,
       lineNumber: line.lineNumber,
       materialNumber,
-      requestedQuantity,
       snapshot,
       requirements,
       retiredRequirementIds: existingRequirements.filter((r) => r.sequenceNo > groups.length && r.status !== 'SUPERSEDED').map((r) => r.id),
@@ -627,6 +623,9 @@ async function costPreparedLine(
   inquiryMetadata: Record<string, unknown>,
   actor: RequestActor
 ): Promise<string | null> {
+  // The drum plan's total is every metre of the line (all drums, all cutting lengths), so it is costed once:
+  // quantity 1. The line's requestedQuantity is the drum count the Technical Office saved (Cutting & Drums), and
+  // the cost sheet orders lengthMeters x quantity, so passing it would cost the line once per drum.
   const request = buildV2CostingRequestFromHandoff(
     line.handoff,
     {
@@ -635,7 +634,7 @@ async function costPreparedLine(
       incoterms: inquiry.incoterms,
       commercialMetadata: inquiry.commercialMetadata as Record<string, unknown> | null,
     },
-    line.requestedQuantity,
+    1,
     { previewOnly: false, inquiryLineId: line.lineId }
   );
   if ('error' in request) return `costing cannot start: ${request.error}`;
@@ -664,6 +663,13 @@ async function costPreparedLine(
     return `no approved raw material price for ${codes || 'some raw materials of the BOM'}`;
   }
   if (!(computed.materialCost > 0)) return 'the costing engine gave a material cost of 0';
+  // A drum without a price is costed at 0 packing and only warned about; Costing done does not lock that either.
+  if (computed.preview.gates?.some((g) => g.codes?.includes('DRUM_PRICE_MISSING'))) {
+    const drums = Array.from(new Set((computed.preview.costSheet?.input?.drums ?? []).filter((d) => !(Number(d.price) > 0)).map((d) => d.size)));
+    return drums.length === 1
+      ? `drum ${drums[0]} has no price in the Drum Master, so its packing cannot be costed`
+      : `drums ${drums.length ? drums.join(', ') : 'of this cable'} have no price in the Drum Master, so their packing cannot be costed`;
+  }
   line.costing = computed;
   return null;
 }
@@ -736,6 +742,12 @@ export type SavedCostingDone = Map<string, Awaited<ReturnType<typeof persistInqu
 
 export async function writeCostingDone(tx: Tx, prepared: PreparedCostingDone, actor: RequestActor): Promise<SavedCostingDone> {
   const saved: SavedCostingDone = new Map();
+  // The costing numbers first, before any line write: the standard V2 costing takes the number counters before it
+  // writes the line, so taking them in the same order makes two of them wait for each other instead of deadlocking.
+  const numbers = new Map<string, Awaited<ReturnType<typeof allocateInquiryLineCostingNumbersTx>>>();
+  for (const plan of prepared.lines) {
+    if (plan.costing) numbers.set(plan.lineId, await allocateInquiryLineCostingNumbersTx(tx));
+  }
   const lines = await loadCostingLines(tx, prepared.inquiryId);
   if (lines.length !== prepared.lines.length) throw new CostingDoneChangedError();
   for (const plan of prepared.lines) {
@@ -860,8 +872,14 @@ export async function writeCostingDone(tx: Tx, prepared: PreparedCostingDone, ac
         v2CurrentDrumPlanId: plan.drumPlan.id,
       },
     });
-    // The LOCKED V2 costing calculation on these plans; the line's earlier runs stop being current.
-    if (plan.costing) saved.set(plan.lineId, await persistInquiryLineCostingTx(tx, plan.costing, actor));
+    // The LOCKED V2 costing calculation on these plans; every earlier run of the line stops being current, also
+    // one of a cable the Technical Office replaced since.
+    if (plan.costing) {
+      saved.set(
+        plan.lineId,
+        await persistInquiryLineCostingTx(tx, plan.costing, actor, { numbers: numbers.get(plan.lineId), retireAllRunsOfLine: true })
+      );
+    }
   }
   return saved;
 }

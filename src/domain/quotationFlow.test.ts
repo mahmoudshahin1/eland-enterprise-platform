@@ -223,11 +223,18 @@ describe('box and region helpers', () => {
     assert.equal(c.departmentWorkingDays.SALES, 2);
   });
 
-  it('pricing waits for the release; versions never on the path are not affected', () => {
+  it('pricing waits for the release and Costing done; versions never on the path are not affected', () => {
     assert.equal(flowPricingBlockedReason(null), null);
     const lock = { inquiryId: 'i1', stage: 'TECHNICAL_OFFICE' as const, toStatus: 'IN_PROGRESS' as const, holderUserId: 'u1', sentOnce: true };
     assert.match(flowPricingBlockedReason(lock) ?? '', /cannot be priced/);
     assert.equal(flowPricingBlockedReason({ ...lock, stage: 'COSTING', toStatus: 'RELEASED' }), null);
+    // A V2 configuration quotation, released but not costed yet: Sales waits for Costing done.
+    const v2 = { requireCostingDone: true };
+    assert.match(flowPricingBlockedReason(lock, v2) ?? '', /not been released/);
+    assert.match(flowPricingBlockedReason({ ...lock, stage: 'COSTING', toStatus: 'RELEASED' }, v2) ?? '', /Costing has not finished/);
+    assert.equal(flowPricingBlockedReason({ ...lock, stage: 'SALES', toStatus: 'RELEASED' }, v2), null);
+    assert.equal(flowPricingBlockedReason({ ...lock, stage: 'COSTING_QUESTION', toStatus: 'RELEASED' }, v2), null);
+    assert.equal(flowPricingBlockedReason(null, v2), null);
   });
 
   it('the client cannot write or clear the path lock in the inquiry metadata', () => {

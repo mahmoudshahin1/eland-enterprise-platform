@@ -61,7 +61,7 @@ import type { InquiryLineAttachmentSummary } from '../domain/inquiryLineAttachme
 import type { VipCalculateSnapshot } from '../domain/vipOptionalComponents';
 import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from '../domain/salesWorkbench';
 import { assertVersionPriceable } from './inquiryVersionGuard';
-import { readFlowLockMeta } from '../domain/quotationFlow';
+import { flowCostingDone, readFlowLockMeta } from '../domain/quotationFlow';
 import {
   draftQuotationPlaceholderNumber,
   internalOfferNumberLabel,
@@ -270,9 +270,12 @@ async function advanceVipInquiryToReadyForCommercial(
   return advanceInquiryAlongIssueLadder(tx, inquiry);
 }
 
-/** A version the Technical Office released on the quotation path (its path lock says RELEASED). */
-function releasedOnTechnicalOfficePath(inquiry: { id: string; commercialMetadata?: unknown }): boolean {
-  return readFlowLockMeta(inquiry.commercialMetadata, inquiry.id)?.toStatus === 'RELEASED';
+/**
+ * A version the Technical Office released on the quotation path and Costing finished (Costing done): its path lock
+ * says RELEASED and the path left Costing. Released alone is also true while Costing still works on it.
+ */
+function costingDoneOnTechnicalOfficePath(inquiry: { id: string; commercialMetadata?: unknown }): boolean {
+  return flowCostingDone(readFlowLockMeta(inquiry.commercialMetadata, inquiry.id));
 }
 
 async function advanceInquiryAlongIssueLadder<S extends string>(
@@ -666,6 +669,8 @@ export async function persistV2QuotationPricing(
 
   const { lines: readinessLines, inquiry } = await loadLineReadinessInputs(inquiryId, actor);
   assertSalesRequestNotCancelledByCustomer(inquiry);
+  // Technical Office path: priced only once released and costed (Costing done), as Create draft, Approve and Issue.
+  assertVersionPriceable(inquiry);
   const readiness = evaluateQuotationReadiness(readinessLines, 'PRICE', {
     ...vipQuotationReadinessOptions(inquiry, false),
     allowPartialQuotation: true,
@@ -683,6 +688,7 @@ export async function persistV2QuotationPricing(
   let totalSelling = 0;
   let totalMaterialCost = 0;
   let hasApprovalRequired = false;
+  const pricedOnDrumPlanTotal = costingDoneOnTechnicalOfficePath(inquiry);
 
   for (const line of quotation.lines) {
     const readinessLine = readinessLines.find((r) => r.lineId === line.inquiryLineId);
@@ -707,7 +713,9 @@ export async function persistV2QuotationPricing(
         customerGroupId: context.customerGroupId,
         cableFamily: context.cableFamily,
         pricingDate: new Date(),
-        quantity: Number(line.quantity),
+        // Technical Office path: plannedLengthM is the drum plan's total (every drum), costed once by Costing done,
+        // while the line's quantity is its drum count; the price per km is over the total metres.
+        quantity: pricedOnDrumPlanTotal && line.plannedLengthM != null ? 1 : Number(line.quantity),
         lengthMeters: Number(line.plannedLengthM ?? line.lengthMeters),
         requestedDiscountPercentage: options?.requestedDiscountPercentage,
       },
@@ -1359,7 +1367,7 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
     let inquiryStatus = inquiry.status;
     if (canCalculateInquiry(inquiry) && inquiryStatus !== 'QUOTED') {
       inquiryStatus = await advanceVipInquiryToReadyForCommercial(tx, inquiry);
-    } else if (releasedOnTechnicalOfficePath(inquiry) && inquiryStatus !== 'QUOTED') {
+    } else if (costingDoneOnTechnicalOfficePath(inquiry) && inquiryStatus !== 'QUOTED') {
       // The Technical Office path never moves the inquiry status: Sales created it (DRAFT), the Technical Office
       // reviewed it and Costing costed it on the path. It walks the same legal steps to QUOTED as a VIP issue.
       inquiryStatus = await advanceInquiryAlongIssueLadder(tx, inquiry);

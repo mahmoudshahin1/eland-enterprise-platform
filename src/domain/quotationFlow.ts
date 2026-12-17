@@ -455,13 +455,24 @@ export interface FlowLockMeta {
 export const FLOW_LOCK_META_KEY = 'quotationFlowLock';
 
 /**
- * Pricing waits for the Technical Office: a version on the path can be priced (a quotation made from it)
- * only after the Technical Office released it. Versions never on the path are not affected.
+ * A version on the path that the Technical Office released and Costing finished (Costing done): the path is back
+ * with Sales (or Sales has a question with Costing). At stage COSTING the release is not costed yet.
  */
-export function flowPricingBlockedReason(lock: FlowLockMeta | null): string | null {
+export function flowCostingDone(lock: FlowLockMeta | null): boolean {
+  return Boolean(lock && lock.toStatus === 'RELEASED' && lock.stage !== 'COSTING');
+}
+
+/**
+ * Pricing waits for the Technical Office: a version on the path can be priced (a quotation made from it) only
+ * after the Technical Office released it. A V2 configuration quotation (requireCostingDone) also waits for Costing:
+ * its offer is priced from the costing Costing done locks, so it is made, priced, approved and issued only after
+ * Costing done. Versions never on the path are not affected.
+ */
+export function flowPricingBlockedReason(lock: FlowLockMeta | null, options: { requireCostingDone?: boolean } = {}): string | null {
   if (!lock) return null;
-  if (lock.toStatus === 'RELEASED') return null;
-  return 'This version is on the Technical Office path and has not been released yet, so it cannot be priced.';
+  if (lock.toStatus !== 'RELEASED') return 'This version is on the Technical Office path and has not been released yet, so it cannot be priced.';
+  if (options.requireCostingDone && !flowCostingDone(lock)) return 'Costing has not finished this version yet (Costing done), so it cannot be priced.';
+  return null;
 }
 
 export function readFlowLockMeta(commercialMetadata: unknown, inquiryId: string | null | undefined): FlowLockMeta | null {

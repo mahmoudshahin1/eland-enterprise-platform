@@ -5,7 +5,15 @@ import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import { runQuotationFlowAction, QuotationFlowError } from './quotationFlowService';
 import { getV2DrumPlanHandoff } from './v2DrumPlanRepository';
-import { approveV2Quotation, createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing } from './v2QuotationRepository';
+import {
+  approveV2Quotation,
+  buildCurrentCommercialOfferDocument,
+  createV2QuotationDraft,
+  issueV2Quotation,
+  persistV2QuotationPricing,
+} from './v2QuotationRepository';
+import { CostingDoneChangedError, costingDoneMetadataPatch, type PreparedCostingDone } from './quotationFlowCostingDone';
+import { FLOW_LOCK_META_KEY } from '../domain/quotationFlow';
 import type { RequestActor } from './auth';
 import { cleanupCostableMasters, deleteTestInquiries, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters } from './costingDoneTestFixture';
 
@@ -149,10 +157,12 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
       assert.equal(run.drumPlanId, line.v2CurrentDrumPlanId);
       assert.ok(Number(run.materialCost) > 0, `line ${line.lineNumber} material cost ${run.materialCost}`);
     }
-    // Twice the metres, about twice the material: the cost follows the drum plan the engineer chose.
-    const costOne = Number((await prisma.costingRun.findUniqueOrThrow({ where: { id: one.costingRunId! } })).materialCost);
-    const costTwo = Number((await prisma.costingRun.findUniqueOrThrow({ where: { id: two.costingRunId! } })).materialCost);
-    assert.ok(costTwo > costOne * 1.5 && costTwo < costOne * 1.9, `1000 m ${costOne}, 1700 m ${costTwo}`);
+    // 1.7 times the metres, about 1.7 times the raw material: the cost follows the drum plan the engineer chose.
+    const rawMaterialOf = async (runId: string) =>
+      (await prisma.costingLine.findMany({ where: { costingRunId: runId } })).reduce((n, l) => n + Number(l.lineCost), 0);
+    const costOne = await rawMaterialOf(one.costingRunId!);
+    const costTwo = await rawMaterialOf(two.costingRunId!);
+    assert.ok(costTwo > costOne * 1.6 && costTwo < costOne * 1.8, `1000 m ${costOne}, 1700 m ${costTwo}`);
 
     // Sales: Create draft, Price, Approve pricing and Issue all go through.
     await createV2QuotationDraft(inquiryId, people.sales, {});
@@ -203,6 +213,203 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     const runs = await prisma.costingRun.findMany({ where: { inquiryLineId: lineIds[0] } });
     assert.equal(runs.length, 2);
     assert.deepEqual(runs.filter((r) => r.isCurrent).map((r) => r.id), [second.costingRunId]);
+  });
+
+  it('costs the metres, not the drums: 2 x 400 m saved by the engineer costs as 1 x 800 m; Price and the offer follow', async () => {
+    const m = masters!;
+    const { inquiryId, lineIds } = await quotationWithCosting(
+      stamp,
+      'METRES',
+      [
+        { materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 2, cuttingLengthM: 400 }] },
+        { materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 800 }] },
+      ],
+      { sales: people.sales, engineer: people.engineer },
+      { engineerSavesDrums: true }
+    );
+    const prisma = getPrisma()!;
+    // Cutting & Drums saved through the Technical Office page: the line's quantity is its drum count.
+    const saved = await prisma.commercialInquiryLine.findMany({ where: { id: { in: lineIds } }, orderBy: { lineNumber: 'asc' } });
+    assert.deepEqual(saved.map((l) => Number(l.requestedQuantity)), [2, 1]);
+    assert.deepEqual(saved.map((l) => Number(l.requestedLengthMeters)), [800, 800]);
+
+    await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    const [two, one] = await prisma.commercialInquiryLine.findMany({ where: { id: { in: lineIds } }, orderBy: { lineNumber: 'asc' } });
+    const runOf = (line: typeof two) => prisma.costingRun.findUniqueOrThrow({ where: { id: line.costingRunId! }, include: { costingLines: true } });
+    const [runTwo, runOne] = [await runOf(two), await runOf(one)];
+    for (const run of [runTwo, runOne]) {
+      assert.equal(Number(run.quantity), 1, 'the drum plan total is costed once');
+      assert.equal(Number(run.lengthMeters), 800);
+    }
+    // The same 800 m of cable: the same raw material cost, whatever the number of drums.
+    const rawMaterial = (run: typeof runTwo) => run.costingLines.reduce((n, l) => n + Number(l.lineCost), 0);
+    assert.ok(rawMaterial(runOne) > 0);
+    assert.ok(Math.abs(rawMaterial(runTwo) - rawMaterial(runOne)) < 0.01, `2 x 400 m ${rawMaterial(runTwo)}, 1 x 800 m ${rawMaterial(runOne)}`);
+    // The material cost differs only by the packing of the second drum (USD 260 each).
+    const diff = Number(runTwo.materialCost) - Number(runOne.materialCost);
+    assert.ok(Math.abs(diff - 260) < 0.05, `material cost 2 drums ${runTwo.materialCost}, 1 drum ${runOne.materialCost}`);
+
+    // Sales: Price on the locked costing; the price per km is over the 0.8 km, not 0.8 km per drum.
+    await createV2QuotationDraft(inquiryId, people.sales, {});
+    const priced = await persistV2QuotationPricing(inquiryId, people.sales, {});
+    const lines = [...priced.lines].sort((a, b) => a.lineNumber - b.lineNumber);
+    let total = 0;
+    for (const [i, run] of [runTwo, runOne].entries()) {
+      const snap = lines[i].pricingSnapshot!;
+      assert.equal(Number(snap.materialCost), Number(run.materialCost));
+      const final = Number(snap.finalSellingPrice);
+      assert.ok(final > Number(run.materialCost));
+      assert.ok(Math.abs(Number(snap.unitSellingPrice) - final / 0.8) < 0.02, `line ${i + 1}: unit ${snap.unitSellingPrice}, total ${final}`);
+      assert.equal(Number(lines[i].quantity), [2, 1][i], 'the quotation line keeps the drum count the inquiry line has');
+      total += final;
+    }
+    // Same margin on both lines.
+    const ratio = (i: number) => Number(lines[i].pricingSnapshot!.finalSellingPrice) / Number(lines[i].pricingSnapshot!.materialCost);
+    assert.ok(Math.abs(ratio(0) - ratio(1)) < 1e-4);
+    assert.ok(Math.abs(Number(priced.sellingPrice) - total) < 0.01);
+
+    await approveV2Quotation(inquiryId, people.sales);
+    const issued = await issueV2Quotation(inquiryId, people.sales);
+    assert.ok(issued.issuedAt);
+    const offer = await buildCurrentCommercialOfferDocument(issued.id, people.sales);
+    const offerLines = [...offer.lines].sort((a, b) => a.lineNumber - b.lineNumber);
+    for (const [i, line] of offerLines.entries()) {
+      assert.equal(line.moqKm, 0.8, `offer line ${i + 1} quantity in km`);
+      assert.ok(Math.abs(Number(line.lineTotal) - Number(lines[i].pricingSnapshot!.finalSellingPrice)) < 0.01);
+      assert.ok(Math.abs(Number(line.unitSellingPrice) - Number(line.lineTotal) / 0.8) < 0.02);
+    }
+    assert.match(offerLines[0].itemDescription, /2 Drums x 400 m/);
+    assert.ok(Math.abs(Number(offer.productsTotal) - total) < 0.01);
+  });
+
+  it('Sales cannot make, price, approve or issue the offer before Costing done', async () => {
+    const m = masters!;
+    const { inquiryId } = await quotationWithCosting(
+      stamp,
+      'EARLY',
+      [{ materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] }],
+      { sales: people.sales, engineer: people.engineer }
+    );
+    // Released, with Costing: no offer yet.
+    await assert.rejects(createV2QuotationDraft(inquiryId, people.sales, {}), /Costing has not finished/);
+
+    // A later round: an offer made, priced and approved after the first Costing done, then the quotation is back
+    // with Costing (released again). Price, Approve and Issue wait for the new Costing done.
+    await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    await createV2QuotationDraft(inquiryId, people.sales, {});
+    await persistV2QuotationPricing(inquiryId, people.sales, {});
+    await approveV2Quotation(inquiryId, people.sales);
+    const prisma = getPrisma()!;
+    await prisma.quotationFlow.update({ where: { inquiryId }, data: { stage: 'COSTING', toStatus: 'RELEASED', holderUserId: null } });
+    const row = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } });
+    const meta = row.commercialMetadata as Record<string, Record<string, unknown>>;
+    await prisma.commercialInquiry.update({
+      where: { id: inquiryId },
+      data: { commercialMetadata: { ...meta, [FLOW_LOCK_META_KEY]: { ...meta[FLOW_LOCK_META_KEY], stage: 'COSTING' } } },
+    });
+    await assert.rejects(issueV2Quotation(inquiryId, people.sales), /Costing has not finished/);
+    await assert.rejects(persistV2QuotationPricing(inquiryId, people.sales, {}), /Costing has not finished/);
+    await assert.rejects(approveV2Quotation(inquiryId, people.sales), /Costing has not finished/);
+    assert.equal((await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } })).status, row.status, 'nothing moved');
+    assert.equal(await prisma.commercialQuotation.count({ where: { inquiryId, issuedAt: { not: null } } }), 0);
+
+    // Costing done again: Sales prices and issues.
+    await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    await persistV2QuotationPricing(inquiryId, people.sales, {});
+    await approveV2Quotation(inquiryId, people.sales);
+    assert.ok((await issueV2Quotation(inquiryId, people.sales)).issuedAt);
+  });
+
+  it('a second Costing done after the Technical Office changed the cable leaves one current costing run', async () => {
+    const m = masters!;
+    const { inquiryId, lineIds } = await quotationWithCosting(
+      stamp,
+      'RECABLE',
+      [{ materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] }],
+      { sales: people.sales, engineer: people.engineer }
+    );
+    await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    const prisma = getPrisma()!;
+    const first = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineIds[0] } });
+    await prisma.quotationFlow.update({ where: { inquiryId }, data: { stage: 'COSTING', toStatus: 'RELEASED', holderUserId: null } });
+    await prisma.commercialInquiryLine.update({ where: { id: lineIds[0] }, data: { materialNumber: m.altMaterial } });
+    await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    const second = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineIds[0] } });
+
+    const runs = await prisma.costingRun.findMany({ where: { inquiryLineId: lineIds[0] }, orderBy: { createdAt: 'asc' } });
+    assert.deepEqual(runs.map((r) => [r.materialNumber, r.isCurrent]), [[m.material, false], [m.altMaterial, true]]);
+    assert.equal(runs[1].id, second.costingRunId);
+    assert.notEqual(second.costingRunId, first.costingRunId);
+    assert.notEqual(second.v2CurrentSnapshotId, first.v2CurrentSnapshotId, 'a new cable gets a new configuration snapshot');
+  });
+
+  it('refuses a drum without a price, naming the line and the drum, and writes nothing', async () => {
+    const m = masters!;
+    const { inquiryId } = await quotationWithCosting(
+      stamp,
+      'DRUMPRICE',
+      [
+        { materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] },
+        { materialNumber: m.material, drums: [{ drumCode: m.drums.unpriced, noOfDrums: 1, cuttingLengthM: 1000 }] },
+      ],
+      { sales: people.sales, engineer: people.engineer }
+    );
+    const err = await refusal(inquiryId);
+    assert.deepEqual((err.details as { lines: Array<{ lineNumber: number }> }).lines.map((l) => l.lineNumber), [2]);
+    assert.match(err.message, new RegExp(`Line 2: drum ${m.drums.unpriced} has no price in the Drum Master`));
+    await nothingWritten(inquiryId);
+  });
+
+  it('refuses a cable with nothing to cost (material cost 0), and writes nothing', async () => {
+    const m = masters!;
+    const { inquiryId } = await quotationWithCosting(
+      stamp,
+      'ZERO',
+      [{ materialNumber: m.zeroMaterial, drums: [{ drumCode: m.drums.free, noOfDrums: 1, cuttingLengthM: 1000 }] }],
+      { sales: people.sales, engineer: people.engineer }
+    );
+    const err = await refusal(inquiryId);
+    assert.match(err.message, /Line 1: .*material cost of 0/);
+    await nothingWritten(inquiryId);
+  });
+
+  it('refuses a copper cable when no copper rate is on the header or published for its metal price date', async () => {
+    const m = masters!;
+    const { inquiryId } = await quotationWithCosting(
+      stamp,
+      'NOMETAL',
+      [{ materialNumber: m.copperMaterial, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] }],
+      { sales: people.sales, engineer: people.engineer }
+    );
+    const prisma = getPrisma()!;
+    const row = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } });
+    // Nothing was published on or before this day.
+    await prisma.commercialInquiry.update({
+      where: { id: inquiryId },
+      data: { commercialMetadata: { ...(row.commercialMetadata as Record<string, unknown>), metalPriceDate: '1990-01-01' } },
+    });
+    const err = await refusal(inquiryId);
+    assert.match(err.message, /Line 1: costing is not ready: .*(copper|LME|metal)/i);
+    await nothingWritten(inquiryId);
+    const after = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } });
+    assert.equal((after.commercialMetadata as Record<string, unknown>).copperPriceRate, undefined, 'no rate written on the header');
+  });
+
+  it('a change of the header metal rates between the costing and the save is a conflict', () => {
+    const prepared = {
+      inquiryId: 'i',
+      inquiryNumber: 'n',
+      metal: {
+        quotes: { copper: null, aluminium: null },
+        required: { copper: true, aluminium: false },
+        patch: {},
+      },
+      lines: [{ costing: { request: { commercialMetadata: { copperPriceRate: 9000, copperPriceUom: 'MT' } } } }],
+    } as unknown as PreparedCostingDone;
+    // The header still has the rate the costing used: nothing to add.
+    assert.deepEqual(costingDoneMetadataPatch(prepared, { copperPriceRate: 9000, copperPriceUom: 'MT', notes: 'x' }), {});
+    // Someone changed the header's copper rate since: Costing done does not save a costing on the old rate.
+    assert.throws(() => costingDoneMetadataPatch(prepared, { copperPriceRate: 9100, copperPriceUom: 'MT' }), CostingDoneChangedError);
   });
 
   it('refuses a cable whose BOM has a raw material without an approved price, and writes nothing', async () => {

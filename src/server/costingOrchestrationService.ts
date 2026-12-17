@@ -1036,6 +1036,24 @@ export async function computeInquiryLineCosting(
   };
 }
 
+/** Costing done (Technical Office path) saves with these; every other caller leaves them out. */
+export interface PersistInquiryLineCostingOptions {
+  /** Numbers the caller already allocated (in this transaction, before its line writes), instead of allocating here. */
+  numbers?: { calculationNumber: string; costingRunNumber: string };
+  /**
+   * Every earlier current run of the line stops being current, whatever its cable: the line's cable may have
+   * changed since the earlier run. Without it only the runs of the same cable on the line are retired.
+   */
+  retireAllRunsOfLine?: boolean;
+}
+
+/** The calculation and run numbers of one line costing, allocated in the caller's transaction. */
+export async function allocateInquiryLineCostingNumbersTx(tx: Prisma.TransactionClient) {
+  const calculationNumber = (await allocateNextNumberTx(tx, 'COSTING_CALCULATION')).value;
+  const costingRunNumber = (await allocateNextNumberTx(tx, 'COSTING_RUN')).value;
+  return { calculationNumber, costingRunNumber };
+}
+
 /**
  * Saves a computed line costing: the LOCKED costing calculation, the current costing run (earlier runs of the line
  * stop being current) and the line's cost. Runs in the caller's transaction.
@@ -1043,11 +1061,11 @@ export async function computeInquiryLineCosting(
 export async function persistInquiryLineCostingTx(
   tx: Prisma.TransactionClient,
   computed: ComputedInquiryLineCosting,
-  actor: { id?: string; name?: string; email?: string }
+  actor: { id?: string; name?: string; email?: string },
+  persistOptions: PersistInquiryLineCostingOptions = {}
 ) {
   const { request, options, preview, csPin, configVersionId, lineTotalFinal, materialCost, manufacturingTotal, inputSnapshot, referenceSnapshot, outputSnapshot } = computed;
-  const calculationNumber = (await allocateNextNumberTx(tx, 'COSTING_CALCULATION')).value;
-  const costingRunNumber = (await allocateNextNumberTx(tx, 'COSTING_RUN')).value;
+  const { calculationNumber, costingRunNumber } = persistOptions.numbers ?? (await allocateInquiryLineCostingNumbersTx(tx));
   const calculation = await tx.costingCalculation.create({
     data: {
       calculationNumber,
@@ -1082,11 +1100,14 @@ export async function persistInquiryLineCostingTx(
   });
 
   await tx.costingRun.updateMany({
-    where: {
-      materialNumber: request.materialNumber,
-      isCurrent: true,
-      ...(options.inquiryLineId ? { inquiryLineId: options.inquiryLineId } : {}),
-    },
+    where:
+      persistOptions.retireAllRunsOfLine && options.inquiryLineId
+        ? { inquiryLineId: options.inquiryLineId, isCurrent: true }
+        : {
+            materialNumber: request.materialNumber,
+            isCurrent: true,
+            ...(options.inquiryLineId ? { inquiryLineId: options.inquiryLineId } : {}),
+          },
     data: { isCurrent: false },
   });
 
