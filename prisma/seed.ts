@@ -212,10 +212,13 @@ async function main() {
   await seedGovernedElandCustomer();
 
   // Test customers in every market region (Local, Export Europe, Export Africa); created once by code.
-  const { seedRegionalTestCustomers } = await import('../src/server/regionalTestCustomers');
-  const regional = await seedRegionalTestCustomers(prisma);
+  // Development only, or production with an explicit demo / test-data opt-in (never a plain production install).
+  const { seedRegionalTestCustomersIfAllowed } = await import('../src/server/regionalTestCustomers');
+  const regional = await seedRegionalTestCustomersIfAllowed(prisma);
   console.log(
-    `Seeded regional test customers. created=${regional.created} regionFilled=${regional.regionFilled} contactsAdded=${regional.contactsAdded} unchanged=${regional.unchanged}.`
+    regional
+      ? `Seeded regional test customers. created=${regional.created} regionFilled=${regional.regionFilled} contactsAdded=${regional.contactsAdded} unchanged=${regional.unchanged}.`
+      : 'Regional test customers skipped (production without ALLOW_DEMO_USERS / DEMO_SEED / SEED_TEST_ACCOUNTS).'
   );
 
   await prisma.incoterm.upsert({

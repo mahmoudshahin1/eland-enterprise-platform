@@ -773,12 +773,13 @@ export async function persistCableBomsViaApi(
 export async function downloadMasterExcel(
   entity: string,
   jwtToken: string,
-  filter: { q?: string; status?: string; type?: string } = {}
+  filter: { q?: string; status?: string; type?: string; region?: string } = {}
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const params = new URLSearchParams();
   if (filter.q) params.set('q', filter.q);
   if (filter.status) params.set('status', filter.status);
   if (filter.type) params.set('type', filter.type);
+  if (filter.region) params.set('region', filter.region);
   const qs = params.toString();
   const path =
     entity === 'customers'

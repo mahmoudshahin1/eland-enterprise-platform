@@ -3,9 +3,14 @@
  * try New Quotation and the Technical Office teams get work in every region. Fictional companies.
  *
  * Idempotent: a customer is created once by its code. A later run never overwrites what an administrator
- * changed; it only fills a default region that is still empty and adds the primary contact if it is missing.
+ * changed; it only fills a default region that is still empty and adds the contact only to a customer it has
+ * just created or that has no active contact left.
+ *
+ * Test data only: never seeded into a production install unless the operator opts in to demo or test data
+ * (ALLOW_DEMO_USERS / DEMO_SEED = true, or SEED_TEST_ACCOUNTS = 1), the same rule as the other test customers.
  */
 import type { PrismaClient, QuotationMarketRegion, CustomerType } from '@prisma/client';
+import { isDemoUserSeedAllowed } from './identityService';
 
 export interface RegionalTestCustomer {
   code: string;
@@ -47,6 +52,25 @@ export interface RegionalSeedSummary {
 }
 
 const SEEDED_BY = 'seed:regional-test-customers';
+export const REGIONAL_TEST_CUSTOMER_REMARKS = 'TEST DATA (fictional customer): for trying New Quotation and the regional Technical Office teams.';
+
+type SeedEnv = Partial<Record<'NODE_ENV' | 'ALLOW_DEMO_USERS' | 'DEMO_SEED' | 'SEED_TEST_ACCOUNTS', string | undefined>>;
+
+/** Test customers go into development databases, and into production only on an explicit demo / test-data opt-in. */
+export function regionalTestCustomersAllowed(env: SeedEnv = process.env): boolean {
+  if (env.NODE_ENV !== 'production') return true;
+  if (isDemoUserSeedAllowed(env.ALLOW_DEMO_USERS ?? env.DEMO_SEED)) return true;
+  return env.SEED_TEST_ACCOUNTS === '1' || env.SEED_TEST_ACCOUNTS === 'true';
+}
+
+/** Seeds the regional test customers when {@link regionalTestCustomersAllowed}; returns null when it skipped. */
+export async function seedRegionalTestCustomersIfAllowed(
+  prisma: PrismaClient,
+  env: SeedEnv = process.env
+): Promise<RegionalSeedSummary | null> {
+  if (!regionalTestCustomersAllowed(env)) return null;
+  return seedRegionalTestCustomers(prisma);
+}
 
 export async function seedRegionalTestCustomers(prisma: PrismaClient): Promise<RegionalSeedSummary> {
   const summary: RegionalSeedSummary = { created: 0, regionFilled: 0, contactsAdded: 0, unchanged: 0 };
@@ -54,6 +78,7 @@ export async function seedRegionalTestCustomers(prisma: PrismaClient): Promise<R
     const existing = await prisma.customer.findUnique({ where: { code: c.code }, select: { id: true, defaultMarketRegion: true } });
     let customerId: string;
     let changed = false;
+    let justCreated = false;
     if (!existing) {
       const created = await prisma.customer.create({
         data: {
@@ -69,13 +94,14 @@ export async function seedRegionalTestCustomers(prisma: PrismaClient): Promise<R
           allowedQuotationCurrencies: Array.from(new Set([c.currency, 'USD'])),
           defaultIncoterm: c.incoterm,
           paymentTerms: c.paymentTerms,
-          remarks: 'Test customer for New Quotation and the regional Technical Office teams.',
+          remarks: REGIONAL_TEST_CUSTOMER_REMARKS,
           createdBy: SEEDED_BY,
           updatedBy: SEEDED_BY,
         },
         select: { id: true },
       });
       customerId = created.id;
+      justCreated = true;
       summary.created += 1;
       changed = true;
     } else {
@@ -86,8 +112,11 @@ export async function seedRegionalTestCustomers(prisma: PrismaClient): Promise<R
         changed = true;
       }
     }
-    const hasContact = await prisma.customerContact.findFirst({ where: { customerId, name: c.contact.name }, select: { id: true } });
-    if (!hasContact) {
+    // A contact an administrator renamed or added stays the only one: the seed adds its contact only to a
+    // customer it has just created, or to one that has no active contact at all.
+    const needsContact =
+      justCreated || (await prisma.customerContact.count({ where: { customerId, active: true } })) === 0;
+    if (needsContact) {
       const anyPrimary = await prisma.customerContact.findFirst({ where: { customerId, isPrimary: true, active: true }, select: { id: true } });
       await prisma.customerContact.create({
         data: {

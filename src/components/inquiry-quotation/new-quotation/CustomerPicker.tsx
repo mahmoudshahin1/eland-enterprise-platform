@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import type { IntakeCustomerOption } from '../../../services/rfqIntakeApiService';
 import { REGION_LABEL } from '../../../services/quotationFlowApiService';
@@ -30,11 +30,27 @@ const OptionText: React.FC<{ c: IntakeCustomerOption }> = ({ c }) => (
 );
 
 /**
- * Customer search for New Quotation. The list opens when the field is used and closes after a pick;
- * it says when it is loading, when nothing matches and when the search failed.
+ * Customer search for New Quotation, built as an ARIA combobox: the list opens when the field is used and
+ * closes after a pick; Up/Down move through the customers, Enter picks, Escape closes. It says when it is
+ * loading, when nothing matches and when the search failed.
  */
 export const CustomerPicker: React.FC<Props> = ({ customer, query, onQuery, options, searchState, onRetry, onPick, onClear }) => {
   const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const focusSearchNext = useRef(false);
+  const listId = useId();
+  const optionId = (i: number) => `${listId}-opt-${i}`;
+
+  // A new result list starts with nothing highlighted.
+  useEffect(() => setActive(-1), [options]);
+  // After "Change", the search field takes the focus so the next customer can be typed at once.
+  useEffect(() => {
+    if (!customer && focusSearchNext.current) {
+      focusSearchNext.current = false;
+      inputRef.current?.focus();
+    }
+  }, [customer]);
 
   if (customer) {
     return (
@@ -42,7 +58,14 @@ export const CustomerPicker: React.FC<Props> = ({ customer, query, onQuery, opti
         <div className="min-w-0 flex-1">
           <OptionText c={customer} />
         </div>
-        <button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-[#0050a2] hover:underline" onClick={onClear}>
+        <button
+          type="button"
+          className="inline-flex items-center gap-1 text-xs font-semibold text-[#0050a2] hover:underline"
+          onClick={() => {
+            focusSearchNext.current = true;
+            onClear();
+          }}
+        >
           <X className="h-3.5 w-3.5" aria-hidden /> Change
         </button>
       </div>
@@ -51,31 +74,54 @@ export const CustomerPicker: React.FC<Props> = ({ customer, query, onQuery, opti
 
   const pick = (c: IntakeCustomerOption) => {
     setOpen(false);
+    setActive(-1);
     onPick(c);
+  };
+  const showList = open && options.length > 0;
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!open) setOpen(true);
+      if (options.length === 0) return;
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      setActive((i) => (i < 0 ? (step === 1 ? 0 : options.length - 1) : (i + step + options.length) % options.length));
+    } else if (e.key === 'Enter') {
+      const chosen = active >= 0 ? options[active] : options.length === 1 ? options[0] : undefined;
+      if (open && chosen) {
+        e.preventDefault();
+        pick(chosen);
+      }
+    } else if (e.key === 'Escape') {
+      if (open) e.preventDefault();
+      setOpen(false);
+      setActive(-1);
+    }
   };
 
   return (
     <div
       className="relative"
       onBlur={(e) => {
-        // Keep the list open while focus moves inside it (keyboard users tab through the options).
+        // Keep the list open while focus moves inside it (the Try again button).
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
       }}
     >
       <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#3373b5]" aria-hidden />
       <input
+        ref={inputRef}
+        role="combobox"
         aria-label="Search customer"
+        aria-required
+        aria-autocomplete="list"
+        aria-expanded={showList}
+        aria-controls={listId}
+        aria-activedescendant={showList && active >= 0 ? optionId(active) : undefined}
         className="eq-input w-full pl-8"
         placeholder="Search name or code"
         value={query}
         onFocus={() => setOpen(true)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') setOpen(false);
-          if (e.key === 'Enter' && options.length === 1) {
-            e.preventDefault();
-            pick(options[0]);
-          }
-        }}
+        onKeyDown={onKeyDown}
         onChange={(e) => {
           onQuery(e.target.value);
           setOpen(true);
@@ -93,22 +139,24 @@ export const CustomerPicker: React.FC<Props> = ({ customer, query, onQuery, opti
             </p>
           )}
           {searchState === 'ready' && options.length === 0 && (
-            <p className="m-0 px-3 py-2 text-sm text-slate-600">
+            <p className="m-0 px-3 py-2 text-sm text-slate-600" role="status">
               {query.trim() ? `No active customer matches "${query.trim()}".` : 'No active customers yet. Add one in Customer Master.'}
             </p>
           )}
           {options.length > 0 && (
-            <ul className="m-0 list-none p-0" role="listbox" aria-label="Customers">
-              {options.map((o) => (
-                <li key={o.id} role="option" aria-selected={false}>
-                  <button
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => pick(o)}
-                    className="w-full border-b border-[#eef4fa] px-3 py-2 text-left text-sm hover:bg-[#eef4fa]"
-                  >
-                    <OptionText c={o} />
-                  </button>
+            <ul className="m-0 list-none p-0" role="listbox" id={listId} aria-label="Customers">
+              {options.map((o, i) => (
+                <li
+                  key={o.id}
+                  id={optionId(i)}
+                  role="option"
+                  aria-selected={i === active}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setActive(i)}
+                  onClick={() => pick(o)}
+                  className={`cursor-pointer border-b border-[#eef4fa] px-3 py-2 text-left text-sm ${i === active ? 'bg-[#eef4fa]' : 'hover:bg-[#eef4fa]'}`}
+                >
+                  <OptionText c={o} />
                 </li>
               ))}
             </ul>

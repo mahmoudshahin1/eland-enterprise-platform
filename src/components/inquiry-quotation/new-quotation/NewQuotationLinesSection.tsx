@@ -39,11 +39,11 @@ export const NewQuotationLinesSection: React.FC<Props> = ({ files, onFiles, past
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        {files.map((f) => (
-          <span key={f.name} className="flex items-center gap-2 border border-[#99b9da] px-2.5 py-1.5">
+        {files.map((f, i) => (
+          <span key={`${f.name}-${i}`} className="flex items-center gap-2 border border-[#99b9da] px-2.5 py-1.5">
             <Paperclip className="h-3.5 w-3.5 text-[#3373b5]" aria-hidden />
             {f.name}
-            <button type="button" aria-label={`Remove ${f.name}`} onClick={() => onFiles(files.filter((x) => x !== f))} className="text-[#0050a2]">
+            <button type="button" aria-label={`Remove ${f.name}`} onClick={() => onFiles(files.filter((_, j) => j !== i))} className="text-[#0050a2]">
               <X className="h-3.5 w-3.5" aria-hidden />
             </button>
           </span>
@@ -56,7 +56,11 @@ export const NewQuotationLinesSection: React.FC<Props> = ({ files, onFiles, past
               multiple
               className="sr-only"
               accept=".xlsx,.xls,.csv,.txt,.pdf,.docx"
-              onChange={(e) => onFiles([...files, ...Array.from(e.target.files || [])].slice(0, MAX_FILES))}
+              onChange={(e) => {
+                onFiles([...files, ...Array.from(e.target.files || [])].slice(0, MAX_FILES));
+                // Clear the picker so the same file can be attached again after it was removed.
+                e.target.value = '';
+              }}
             />
           </label>
         )}

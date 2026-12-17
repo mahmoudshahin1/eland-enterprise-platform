@@ -245,7 +245,7 @@ export async function listCustomers(filter: {
   return { customers: customers.map(toPublicCustomer), total };
 }
 
-export async function listCustomersMatching(filter: { q?: string; status?: string; type?: string }) {
+export async function listCustomersMatching(filter: { q?: string; status?: string; type?: string; region?: string }) {
   const prisma = requirePrisma();
   const where = customerWhere(filter);
   return prisma.customer.findMany({
