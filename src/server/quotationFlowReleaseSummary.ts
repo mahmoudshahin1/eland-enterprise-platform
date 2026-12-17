@@ -5,7 +5,7 @@
  */
 
 import { getPrisma } from './db';
-import { readContainerStudyStamp, technicalDrumFingerprint } from './technicalContainerStamp';
+import { loadFingerprintLines, readContainerStudyStamp, technicalDrumFingerprint } from './technicalContainerStamp';
 
 export interface QuotationTechnicalSummary {
   cables: number;
@@ -83,7 +83,7 @@ export async function getQuotationTechnicalSummary(inquiryId: string): Promise<Q
   const prisma = getPrisma();
   if (!prisma) return null;
   const [lines, studies, inquiry] = await Promise.all([
-    prisma.commercialInquiryLine.findMany({ where: { inquiryId }, select: { id: true, materialNumber: true, requestedLengthMeters: true, drumSchedule: true } }),
+    loadFingerprintLines(prisma, inquiryId),
     prisma.containerStudy.findMany({
       where: { inquiryId },
       orderBy: [{ createdAt: 'desc' }],

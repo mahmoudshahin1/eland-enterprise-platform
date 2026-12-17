@@ -38,6 +38,8 @@ import { lookupAdverseCable, adverseCableSourceEnabled } from './integrations/ad
 import type { UpdateInquiryLineInput } from '../domain/commercialDomain';
 import {
   CONTAINER_STUDY_STAMP_KEY,
+  fingerprintLine,
+  loadFingerprintLines,
   parseContainerStudyPlan,
   readContainerStudyStamp,
   technicalDrumFingerprint,
@@ -223,7 +225,7 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
     };
   }
   const stamp = readContainerStudyStamp(inquiry.commercialMetadata, inquiry.id);
-  const fingerprint = technicalDrumFingerprint(inquiry.lines);
+  const fingerprint = technicalDrumFingerprint(inquiry.lines.map((l) => fingerprintLine(l, l.materialNumber ? byMaterial.get(l.materialNumber) : null)));
   const lock = readFlowLockMeta(inquiry.commercialMetadata, inquiry.id);
   const lockedReason = inquiry.isCurrent ? closedReason(inquiry.status) ?? flowWriteLockedReason(lock, actor) : 'This is an earlier version and is read-only.';
   return {
@@ -808,10 +810,7 @@ export async function stampTechnicalContainerStudy(inquiryId: string, actor: Req
   requireEngineer(actor);
   const prisma = prismaOrThrow();
   const inquiry = await loadWritableInquiry(inquiryId, actor);
-  const lines = await prisma.commercialInquiryLine.findMany({
-    where: { inquiryId: inquiry.id },
-    select: { id: true, materialNumber: true, requestedLengthMeters: true, drumSchedule: true },
-  });
+  const lines = await loadFingerprintLines(prisma, inquiry.id);
   const stamp: ContainerStudyStamp = {
     inquiryId: inquiry.id,
     fingerprint: technicalDrumFingerprint(lines),

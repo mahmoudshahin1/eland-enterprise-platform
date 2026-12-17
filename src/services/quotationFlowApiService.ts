@@ -317,6 +317,7 @@ export interface TechnicalContainerStudyStamp {
 }
 
 export interface TechnicalContainerPlan {
+  /** One of the container engine's types: 20STD, 40STD, 40HQ or 40OT. */
   containerTypeCode: string;
   containers: number;
   /** True when the engineer picked the type; false when it is the study's best type. */
@@ -346,15 +347,6 @@ export interface TechnicalQuotation {
   containerStudyHiddenReason?: 'LOCAL' | 'EX_WORKS' | null;
   containerStudy?: TechnicalContainerStudyStamp | null;
   drums?: Record<string, TechnicalDrumInfo>;
-}
-
-export interface DrumSuggestion {
-  lineId: string;
-  totalLengthM: number;
-  cableTolerancePercent: number;
-  rows: Array<{ drumCode: string; noOfDrums: number; cuttingLengthM: number; drumTolerancePercent: number }>;
-  summary: { drumCount: number; totalLengthM: number; expression: string };
-  warnings: string[];
 }
 
 export interface RecalculateLineResult {
@@ -623,9 +615,6 @@ export const quotationFlowApi = {
       },
       { token }
     ),
-  /** Dry run: the drums the optimizer proposes. Nothing is saved. */
-  suggestDrums: (token: string, inquiryId: string, lineId: string, input: { totalLengthM: number; cableTolerancePercent?: number }) =>
-    httpClient.post<DrumSuggestion>(`${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/suggest`, input, { token }),
   recalculateQuotation: (token: string, inquiryId: string) =>
     httpClient.post<{ results: RecalculateLineResult[]; technical: TechnicalQuotation }>(`${BASE}/quotations/${id(inquiryId)}/technical/recalculate`, {}, { token }),
   stampContainerStudy: (token: string, inquiryId: string, plan?: TechnicalContainerPlan | null) =>

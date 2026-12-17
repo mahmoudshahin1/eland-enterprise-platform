@@ -89,6 +89,10 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
   const loadSeq = useRef(0);
   const reorderChain = useRef<Promise<void>>(Promise.resolve());
   const reorderSeq = useRef(0);
+  // Cable moves still being saved. Counted in a ref (read by the save chain) and mirrored in state, so the
+  // page re-renders and the live refresh it held runs once the last move is saved.
+  const pendingReorders = useRef(0);
+  const [reordersPending, setReordersPending] = useState(0);
 
   const load = useCallback(
     async (initial: boolean) => {
@@ -140,7 +144,7 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
   useLiveRefresh([liveTopics.quotation(inquiryId)], () => {
     void load(false);
     setActivityKey((k) => k + 1);
-  }, { paused: Boolean(cuttingLineId || addingCable || confirm || confirmBusy || busyLineId || recalcBusy) });
+  }, { paused: Boolean(cuttingLineId || addingCable || confirm || confirmBusy || busyLineId || recalcBusy || reordersPending > 0) });
 
   if (!jwtToken) {
     return <ErrorState title="Sign in required" message="Sign in to open this quotation." />;
@@ -246,6 +250,10 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
     setOpError(null);
     setNotice(null);
     const seq = ++reorderSeq.current;
+    // A quiet reload already on its way would bring back the old order: drop its answer.
+    loadSeq.current += 1;
+    pendingReorders.current += 1;
+    setReordersPending(pendingReorders.current);
     reorderChain.current = reorderChain.current.then(async () => {
       try {
         const next = await quotationFlowApi.reorderLines(token, detail.inquiryId, lineIds);
@@ -257,6 +265,9 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
         if (seq !== reorderSeq.current) return;
         setOpError(flowErrorMessage(e, 'The new cable order was not saved.'));
         void load(false);
+      } finally {
+        pendingReorders.current -= 1;
+        setReordersPending(pendingReorders.current);
       }
     });
   };
