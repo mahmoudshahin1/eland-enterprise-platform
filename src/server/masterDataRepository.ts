@@ -39,6 +39,14 @@ import { bomFromRow, cableFromRow, drumFromRow, rmFromRow } from './masterDataDt
 import { isOfficialEnergyaCableMasterSource } from '../domain/importedCableCalculationAuthority';
 import { excludeTestCablesWhere } from '../domain/catalogTestCableExclusion';
 import { overlayApprovedMapping } from '../domain/cableApprovedMapping';
+import {
+  CABLE_CONSTRUCTION_FILL_KEYS,
+  cableConstructionFillFromDescription,
+  inferCableColoursFromSiblings,
+  isBlankCableValue,
+  withCableConstructionFill,
+  type CableConstructionFillKey,
+} from '../domain/cableConstructionFill';
 
 export class PersistenceUnavailableError extends Error {
   constructor() {
@@ -195,16 +203,23 @@ export async function advancedSearchCables(
   pushText('itemCode', query.itemCode);
   pushText('customerCode', query.customerCode);
   pushText('family', query.family);
-  pushText('voltage', query.voltage);
-  pushText('standard', query.standard);
-  pushText('conductor', query.conductor);
-  pushText('conductorSize', query.conductorSize);
-  pushText('cores', query.cores);
-  pushText('insulation', query.insulation);
-  pushText('screen', query.screen);
-  pushText('armour', query.armour);
-  pushText('sheath', query.sheath);
   pushText('description', query.description);
+  // Construction filters match the stored column, or — while a column is still blank — what the description states.
+  const constructionFilters: Array<[CableConstructionFillKey, string | undefined]> = [
+    ['voltage', query.voltage],
+    ['standard', query.standard],
+    ['conductor', query.conductor],
+    ['conductorSize', query.conductorSize],
+    ['cores', query.cores],
+    ['insulation', query.insulation],
+    ['screen', query.screen],
+    ['armour', query.armour],
+    ['sheath', query.sheath],
+  ];
+  for (const [field, value] of constructionFilters) {
+    const clause = await constructionFieldWhere(field, value, mode, [...and]);
+    if (clause) and.push(clause);
+  }
   if (query.voltageClass) and.push(cableFamilyFilterWhere(query.voltageClass));
   if (query.diameter && Number.isFinite(Number(query.diameter))) {
     and.push({ diameter: Number(query.diameter) });
@@ -265,10 +280,49 @@ export async function advancedSearchCables(
     matchMode: query.matchMode,
     sortBy: query.sortBy,
     sortDir: query.sortDir,
-    cables: rows.map(toCableSearchHit),
+    cables: rows.map((row) => toCableSearchHit(withCableConstructionFill(row))),
     searchKind: 'CABLE_MASTER_DISCOVERY' as const,
     compatibilityInferred: false,
   };
+}
+
+const FACET_FALLBACK_FIELDS = ['voltage', 'standard', 'conductor', 'cores', 'insulation', 'screen', 'armour', 'sheath'] as const;
+
+function matchesSearchMode(candidate: string, wanted: string, mode: import('../domain/v2AdvancedCableSearch').CableSearchMatchMode): boolean {
+  const c = candidate.toLowerCase();
+  const w = wanted.toLowerCase();
+  if (mode === 'exact') return c === w;
+  if (mode === 'startsWith') return c.startsWith(w);
+  return c.includes(w);
+}
+
+/**
+ * One construction filter: the stored column (conductor also under its other spellings, e.g. Aluminium /
+ * Aluminuim / Al) or, for cables whose column is still blank, the value their description states.
+ */
+async function constructionFieldWhere(
+  field: CableConstructionFillKey,
+  value: string | undefined,
+  mode: import('../domain/v2AdvancedCableSearch').CableSearchMatchMode,
+  scope: Prisma.CableMasterWhereInput[]
+): Promise<Prisma.CableMasterWhereInput | null> {
+  const { prismaStringFilter } = await import('../domain/v2AdvancedCableSearch');
+  const wanted = String(value ?? '').trim();
+  if (!wanted || !prismaStringFilter(wanted, mode)) return null;
+  const spellings = field === 'conductor' ? catalogFilterAliases('conductor', wanted) : [wanted];
+  const stored: Prisma.CableMasterWhereInput[] = spellings.map((v) => ({ [field]: prismaStringFilter(v, mode) }) as Prisma.CableMasterWhereInput);
+  const blank = await requirePrisma().cableMaster.findMany({
+    where: { AND: [...scope, { OR: [{ [field]: null }, { [field]: '' }] }] },
+    select: { materialNumber: true, description: true },
+  });
+  const fromDescription = blank
+    .filter((row) => {
+      const parsed = cableConstructionFillFromDescription(row)[field];
+      return Boolean(parsed) && spellings.some((v) => matchesSearchMode(parsed as string, v, mode));
+    })
+    .map((row) => row.materialNumber);
+  if (fromDescription.length) stored.push({ materialNumber: { in: fromDescription } });
+  return stored.length === 1 ? stored[0] : { OR: stored };
 }
 
 export async function listCableSearchFacets(options: { customerMasterIds?: string[] | null; assignedOnlyCustomerIds?: string[] | null; excludeTestCables?: boolean } = {}) {
@@ -292,7 +346,7 @@ export async function listCableSearchFacets(options: { customerMasterIds?: strin
       .map((r) => (r as unknown as Record<string, string | null>)[field])
       .filter((v): v is string => Boolean(v && String(v).trim()));
   };
-  const [family, voltage, standard, conductor, cores, insulation, screen, armour, sheath] = await Promise.all([
+  const [family, voltage, standard, conductor, cores, insulation, screen, armour, sheath, blankRows] = await Promise.all([
     distinct('family'),
     distinct('voltage'),
     distinct('standard'),
@@ -302,17 +356,30 @@ export async function listCableSearchFacets(options: { customerMasterIds?: strin
     distinct('screen'),
     distinct('armour'),
     distinct('sheath'),
+    // Rows with a blank construction column still offer what their description states.
+    prisma.cableMaster.findMany({
+      where: { AND: [...baseWhere, { OR: FACET_FALLBACK_FIELDS.flatMap((f) => [{ [f]: null }, { [f]: '' }]) }] },
+      select: { description: true, ...Object.fromEntries(FACET_FALLBACK_FIELDS.map((f) => [f, true])) },
+    }),
   ]);
+  const withFallback = (field: (typeof FACET_FALLBACK_FIELDS)[number], stored: string[]) => {
+    const values = new Set(stored);
+    for (const row of blankRows as Array<Record<string, string | null>>) {
+      const value = cableConstructionFillFromDescription(row)[field];
+      if (value) values.add(value);
+    }
+    return [...values].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })).slice(0, 200);
+  };
   return {
     family,
-    voltage,
-    standard,
-    conductor,
-    cores,
-    insulation,
-    screen,
-    armour,
-    sheath,
+    voltage: withFallback('voltage', voltage),
+    standard: withFallback('standard', standard),
+    conductor: withFallback('conductor', conductor),
+    cores: withFallback('cores', cores),
+    insulation: withFallback('insulation', insulation),
+    screen: withFallback('screen', screen),
+    armour: withFallback('armour', armour),
+    sheath: withFallback('sheath', sheath),
     note: 'Distinct values from existing Cable Master rows. Not a compatibility matrix.',
   };
 }
@@ -1153,6 +1220,7 @@ export async function updateCable(
     ...cableFromRow(existing),
     ...input,
     cableCode: materialNumber,
+    authorityFields: cableUpdateAuthority(existing, input),
   };
   const updated = await prisma.cableMaster.update({
     where: { materialNumber },
@@ -1179,7 +1247,137 @@ export async function updateCable(
   return cableFromRow(updated);
 }
 
+/**
+ * An edit changes only the construction fields it sends; every other stored column (insulation, screen,
+ * colours, a filled conductor or size …) is kept instead of being reset from the legacy item shape.
+ */
+function cableUpdateAuthority(
+  existing: Prisma.CableMasterGetPayload<object>,
+  input: Partial<MasterCableCatalogItem>
+): NonNullable<MasterCableCatalogItem['authorityFields']> {
+  const sent = (key: keyof MasterCableCatalogItem) => Object.prototype.hasOwnProperty.call(input, key);
+  const text = (value: unknown) => (value == null || String(value).trim() === '' ? null : String(value).trim());
+  const authority = input.authorityFields;
+  const pick = (key: Exclude<keyof NonNullable<MasterCableCatalogItem['authorityFields']>, 'uom'>, inputKey?: keyof MasterCableCatalogItem) => {
+    if (authority && Object.prototype.hasOwnProperty.call(authority, key)) return text(authority[key]);
+    if (inputKey && sent(inputKey)) return text(input[inputKey]);
+    return existing[key];
+  };
+  const size = sent('crossSectionMm2')
+    ? input.crossSectionMm2 != null && Number(input.crossSectionMm2) > 0
+      ? String(input.crossSectionMm2)
+      : null
+    : existing.conductorSize;
+  return {
+    family: pick('family', 'family'),
+    voltage: pick('voltage', 'voltageClass'),
+    conductor: pick('conductor', 'conductor'),
+    conductorSize: authority && 'conductorSize' in authority ? text(authority.conductorSize) : size,
+    cores: pick('cores', 'cores'),
+    insulation: pick('insulation', 'insulation'),
+    screen: pick('screen', 'screen'),
+    armour: pick('armour', 'armour'),
+    sheath: pick('sheath', 'sheath'),
+    sheathColour: pick('sheathColour', 'sheathColour'),
+    coreColour: pick('coreColour', 'coreColour'),
+    standard: pick('standard', 'standard'),
+    uom: text(authority?.uom) ?? (sent('uom') ? text(input.uom) : existing.uom),
+  };
+}
+
+export type CableConstructionBackfillResult = {
+  dryRun: boolean;
+  scanned: number;
+  updatedCables: number;
+  filled: Record<CableConstructionFillKey | 'coreColour' | 'sheathColour', number>;
+  before: Record<CableConstructionFillKey | 'coreColour' | 'sheathColour', number>;
+  after: Record<CableConstructionFillKey | 'coreColour' | 'sheathColour', number>;
+};
+
+const BACKFILL_FIELDS = [...CABLE_CONSTRUCTION_FILL_KEYS, 'coreColour', 'sheathColour'] as const;
+
+/**
+ * One-off, idempotent: fills blank construction columns of every cable from its description, then blank
+ * colour coding from same-construction siblings. Stored values are never changed; a second run changes nothing.
+ */
+export async function backfillCableConstructionFromDescriptions(
+  options: { dryRun?: boolean; actor?: { id?: string; name?: string } } = {}
+): Promise<CableConstructionBackfillResult> {
+  const prisma = requirePrisma();
+  const rows = await prisma.cableMaster.findMany({
+    select: {
+      materialNumber: true,
+      description: true,
+      family: true,
+      voltage: true,
+      conductor: true,
+      conductorSize: true,
+      cores: true,
+      insulation: true,
+      screen: true,
+      armour: true,
+      sheath: true,
+      standard: true,
+      coreColour: true,
+      sheathColour: true,
+    },
+    orderBy: { materialNumber: 'asc' },
+  });
+  const countFilled = (list: readonly Record<string, unknown>[]) => {
+    const out = {} as CableConstructionBackfillResult['before'];
+    for (const field of BACKFILL_FIELDS) out[field] = list.filter((r) => !isBlankCableValue(r[field])).length;
+    return out;
+  };
+  const before = countFilled(rows);
+  const patches = new Map<string, Record<string, string>>();
+  const filledRows = rows.map((row) => {
+    const fill = cableConstructionFillFromDescription(row);
+    if (Object.keys(fill).length) patches.set(row.materialNumber, { ...fill });
+    return { ...row, ...fill };
+  });
+  const colours = inferCableColoursFromSiblings(filledRows);
+  for (const [materialNumber, colour] of colours) {
+    patches.set(materialNumber, { ...(patches.get(materialNumber) ?? {}), ...colour });
+  }
+  const filled = {} as CableConstructionBackfillResult['filled'];
+  for (const field of BACKFILL_FIELDS) filled[field] = 0;
+  for (const patch of patches.values()) for (const key of Object.keys(patch)) filled[key as keyof typeof filled] += 1;
+
+  if (!options.dryRun && patches.size) {
+    const entries = [...patches.entries()];
+    for (let i = 0; i < entries.length; i += 200) {
+      await prisma.$transaction(
+        entries.slice(i, i + 200).map(([materialNumber, data]) => prisma.cableMaster.update({ where: { materialNumber }, data }))
+      );
+    }
+    await writeAudit({
+      actorId: options.actor?.id,
+      actorName: options.actor?.name || 'cable-construction-backfill',
+      entity: 'CableMaster',
+      entityId: 'CONSTRUCTION_FROM_DESCRIPTION',
+      action: 'UPDATE',
+      newValue: { updatedCables: patches.size, filled },
+      message: `Filled blank construction columns of ${patches.size} cable(s) from their descriptions and sibling colour coding.`,
+    });
+  }
+  const after = options.dryRun
+    ? countFilled(rows.map((row) => ({ ...row, ...(patches.get(row.materialNumber) ?? {}) })))
+    : countFilled(
+        await prisma.cableMaster.findMany({
+          select: Object.fromEntries(BACKFILL_FIELDS.map((f) => [f, true])) as Record<(typeof BACKFILL_FIELDS)[number], true>,
+        })
+      );
+  return { dryRun: Boolean(options.dryRun), scanned: rows.length, updatedCables: patches.size, filled, before, after };
+}
+
+/** Sheet values first, then what the description states for the columns the sheet left blank. */
 function cableWriteData(input: MasterCableCatalogItem) {
+  const sheet = cableSheetWriteData(input);
+  return { ...sheet, ...cableConstructionFillFromDescription(sheet) };
+}
+
+/** Only what the sheet (or the caller) provided; blanks stay null. */
+function cableSheetWriteData(input: MasterCableCatalogItem) {
   const authority = input.authorityFields;
   return {
     materialNumber: input.cableCode,
@@ -1193,7 +1391,7 @@ function cableWriteData(input: MasterCableCatalogItem) {
     cores: authority ? authority.cores ?? null : input.cores || null,
     conductorSize: authority
       ? authority.conductorSize ?? null
-      : input.crossSectionMm2 != null
+      : input.crossSectionMm2 != null && input.crossSectionMm2 > 0
         ? String(input.crossSectionMm2)
         : null,
     insulation: authority ? authority.insulation ?? null : input.insulation ?? null,
@@ -1252,29 +1450,31 @@ export async function persistImportTransaction(args: {
     });
     if (args.kind === 'cables' && args.cables) {
       for (const cable of args.cables) {
-        const write = cableWriteData(cable);
+        const write = cableSheetWriteData(cable);
         const existing = await tx.cableMaster.findUnique({ where: { materialNumber: cable.cableCode } });
         let written;
         if (!existing) {
-          written = await tx.cableMaster.create({ data: write });
+          written = await tx.cableMaster.create({ data: { ...write, ...cableConstructionFillFromDescription(write) } });
         } else {
+          // A sheet value wins, then what is already stored, then what the description states.
+          const kept = {
+            ...write,
+            family: write.family ?? existing.family,
+            voltage: write.voltage ?? existing.voltage,
+            conductor: write.conductor ?? existing.conductor,
+            conductorSize: write.conductorSize ?? existing.conductorSize,
+            cores: write.cores ?? existing.cores,
+            insulation: write.insulation ?? existing.insulation,
+            screen: write.screen ?? existing.screen,
+            armour: write.armour ?? existing.armour,
+            sheath: write.sheath ?? existing.sheath,
+            sheathColour: write.sheathColour ?? existing.sheathColour,
+            coreColour: write.coreColour ?? existing.coreColour,
+            standard: write.standard ?? existing.standard,
+          };
           written = await tx.cableMaster.update({
             where: { materialNumber: cable.cableCode },
-            data: {
-              ...write,
-              family: write.family ?? existing.family,
-              voltage: write.voltage ?? existing.voltage,
-              conductor: write.conductor ?? existing.conductor,
-              conductorSize: write.conductorSize ?? existing.conductorSize,
-              cores: write.cores ?? existing.cores,
-              insulation: write.insulation ?? existing.insulation,
-              screen: write.screen ?? existing.screen,
-              armour: write.armour ?? existing.armour,
-              sheath: write.sheath ?? existing.sheath,
-              sheathColour: write.sheathColour ?? existing.sheathColour,
-              coreColour: write.coreColour ?? existing.coreColour,
-              standard: write.standard ?? existing.standard,
-            },
+            data: { ...kept, ...cableConstructionFillFromDescription(kept) },
           });
         }
         await createImportRecordLink(tx, committedBatch.id, 'CableMaster', written.materialNumber, cable.cableCode, existing ? 'UPDATE' : 'CREATE', existing, written);
@@ -1495,6 +1695,15 @@ export async function persistImportTransaction(args: {
       sourceFile: args.batch.sourceFile,
       batchNumber: args.batch.batchNumber,
     });
+  }
+
+  if (args.kind === 'cables') {
+    // Colour coding comes from sibling cables, so it can only be filled once the whole batch is stored.
+    try {
+      await backfillCableConstructionFromDescriptions({ actor: args.actor });
+    } catch (err) {
+      console.warn('[CableMaster] construction backfill after import failed; run scripts/backfillCableConstruction.ts', err);
+    }
   }
 
   const entity =

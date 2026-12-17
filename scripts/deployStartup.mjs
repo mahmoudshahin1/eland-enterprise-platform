@@ -46,6 +46,15 @@ async function start() {
       }
     }
 
+    if (process.env.APPLY_CABLE_CONSTRUCTION_BACKFILL !== '0') {
+      // Idempotent: fills blank Cable Master construction columns from descriptions (no-op once filled).
+      try {
+        await runCommand('npx', ['tsx', 'scripts/backfillCableConstruction.ts']);
+      } catch (err) {
+        console.error('⚠️ [Deploy] Cable construction backfill warning:', err.message);
+      }
+    }
+
     const allowDemo =
       process.env.ALLOW_DEMO_USERS === 'true' || process.env.DEMO_SEED === 'true';
     if (allowDemo) {
