@@ -23,11 +23,44 @@ const HINT: Partial<Record<FlowAction, string>> = {
   procurement_reply: 'Answer the Technical Office: available or not available, with a comment.',
   send_to_costing: 'Ask Costing your question. Costing answers you, and the quotation still goes through the Technical Office before pricing.',
   costing_reply: 'Answer Sales. The quotation goes back to Sales.',
+  costing_complete:
+    "Builds the cutting and drum plans and the locked cost from the Technical Office's work, then sends the quotation back to Sales to price and issue.",
   release: 'Every cable has its technical offer file. Costing, Planning and Sales are told, with the number of drums and containers.',
   delegate: 'Pick the engineer who takes it over.',
   return_to_box: 'Say why it goes back to the box. Any engineer can take it, and the manager is told.',
   send_to_technical_office: 'Pick the region and the priority. The Technical Office sees the request in its box.',
 };
+
+export interface EngineerGroup {
+  label: string;
+  engineers: TechnicalOfficeEngineer[];
+}
+
+/**
+ * The engineers to pick from, grouped by team: the quotation's region team first, then the other teams,
+ * then people with no team (usually the manager). The engineer who holds the quotation is left out when
+ * it is being delegated (the server refuses delegating to the holder).
+ */
+export function groupEngineersForPicker(
+  engineers: TechnicalOfficeEngineer[],
+  options: { excludeUserId?: string | null; marketRegion?: MarketRegion | null } = {}
+): EngineerGroup[] {
+  const groups = new Map<string, EngineerGroup & { regionMatch: boolean; noTeam: boolean }>();
+  for (const e of engineers) {
+    if (options.excludeUserId && e.id === options.excludeUserId) continue;
+    const label = e.teamName || (e.isManager ? 'Managers' : 'No team');
+    let g = groups.get(label);
+    if (!g) {
+      g = { label, engineers: [], regionMatch: false, noTeam: !e.teamName };
+      groups.set(label, g);
+    }
+    if (options.marketRegion && e.teamName && e.marketRegion === options.marketRegion) g.regionMatch = true;
+    g.engineers.push(e);
+  }
+  return [...groups.values()]
+    .sort((a, b) => Number(b.regionMatch) - Number(a.regionMatch) || Number(a.noTeam) - Number(b.noTeam) || a.label.localeCompare(b.label))
+    .map(({ label, engineers: list }) => ({ label, engineers: [...list].sort((x, y) => x.name.localeCompare(y.name)) }));
+}
 
 export interface FlowActionDialogProps {
   token: string;
@@ -38,6 +71,8 @@ export interface FlowActionDialogProps {
   priority?: QuotationPriority;
   /** True once the version was sent before: a resend keeps the region and priority it was sent with. */
   routingFixed?: boolean;
+  /** Who holds the quotation now: left out of the Delegate list. */
+  holderUserId?: string | null;
   onClose: () => void;
   onDone: (action: FlowAction) => void;
 }
@@ -46,7 +81,7 @@ export interface FlowActionDialogProps {
  * One dialog for every step of the path that needs more than a click: a comment, a person,
  * Procurement's answer, or the region and priority when Sales sends.
  */
-export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inquiryId, action, marketRegion, priority, routingFixed, onClose, onDone }) => {
+export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inquiryId, action, marketRegion, priority, routingFixed, holderUserId, onClose, onDone }) => {
   const [comment, setComment] = useState('');
   const [targetUserId, setTargetUserId] = useState('');
   const [answer, setAnswer] = useState<'AVAILABLE' | 'NOT_AVAILABLE' | ''>('');
@@ -149,11 +184,14 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
           <span className="mb-1 block font-semibold">Engineer</span>
           <select className="w-full border border-[#ccdcec] px-2 py-1.5" value={targetUserId} onChange={(e) => setTargetUserId(e.target.value)}>
             <option value="">Choose…</option>
-            {engineers.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.name}
-                {e.teamName ? ` · ${e.teamName}` : ''}
-              </option>
+            {groupEngineersForPicker(engineers, { excludeUserId: action === 'delegate' ? holderUserId : null, marketRegion }).map((group) => (
+              <optgroup key={group.label} label={group.label}>
+                {group.engineers.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.name}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </label>

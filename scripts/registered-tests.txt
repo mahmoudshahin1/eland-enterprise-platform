@@ -462,3 +462,4 @@ src/domain/cableLibrary/lineNewCable.test.ts
 src/domain/costingDonePlan.test.ts
 src/server/quotationFlowCostingDone.db.test.ts
 src/components/quotation-flow/CostingDoneRefusal.dom.test.tsx
+src/components/quotation-flow/FlowActionDialog.dom.test.tsx
