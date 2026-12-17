@@ -817,3 +817,8 @@ export function whereNowLabel(state: { stage: FlowStage; toStatus: FlowToStatus 
   }
   return STAGE_LABEL[state.stage];
 }
+
+/** Where a version is now, read from its own flow lock. A version never sent (no lock of its own) is with Sales. */
+export function versionWhereNowLabel(commercialMetadata: unknown, inquiryId: string | null | undefined): string {
+  return whereNowLabel(readFlowLockMeta(commercialMetadata, inquiryId) ?? { stage: 'SALES', toStatus: 'NOT_SENT' });
+}

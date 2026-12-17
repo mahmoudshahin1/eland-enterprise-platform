@@ -17,6 +17,7 @@ import {
   sendToTechnicalOfficeRefusedReason,
   isSentOnTechnicalOfficePath,
   workingDaysBetween,
+  versionWhereNowLabel,
   type FlowState,
 } from './quotationFlow';
 
@@ -278,5 +279,16 @@ describe('Only the Sales owner sends to the Technical Office (item 0)', () => {
     assert.equal(sendToTechnicalOfficeRefusedReason(admin, false), null);
     assert.equal(sendToTechnicalOfficeRefusedReason(sales, true), null);
     assert.match(String(sendToTechnicalOfficeRefusedReason(engineer, true)), /Only Sales sends/);
+  });
+});
+
+describe('where a version is now, from its own lock (Block 2)', () => {
+  it('reads the lock of this version; a version never sent is with Sales', () => {
+    const meta = (lock: Record<string, unknown>) => ({ quotationFlowLock: lock });
+    assert.equal(versionWhereNowLabel({}, 'q1'), 'With Sales');
+    assert.equal(versionWhereNowLabel(meta({ inquiryId: 'q1', stage: 'SALES', toStatus: 'RELEASED' }), 'q1'), 'Back with Sales after costing');
+    assert.equal(versionWhereNowLabel(meta({ inquiryId: 'q1', stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX' }), 'q1'), 'Technical Office box');
+    // A copy carries the old version's lock: the new version is a draft with Sales.
+    assert.equal(versionWhereNowLabel(meta({ inquiryId: 'q0', stage: 'COSTING', toStatus: 'RELEASED' }), 'q1'), 'With Sales');
   });
 });
