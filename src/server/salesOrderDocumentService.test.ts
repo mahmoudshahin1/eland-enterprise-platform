@@ -129,4 +129,11 @@ describe('Sales Order document service', () => {
     assert.equal(plan.link, '/customer/sales-orders');
     assert.match(plan.emailBody, /attached/);
   });
+
+  it('with the order id the customer notice opens that order (feedback item 5)', () => {
+    const plan = planWorkflowNotification('SALES_ORDER_DOCUMENT_APPROVED', { salesOrderNumber: 'SO26-00001', salesOrderId: 'so_1', inquiryId: 'inq_1', customerMasterId: 'cm1' });
+    assert.equal(plan.link, '/customer/sales-orders?order=so_1');
+    assert.equal(plan.entityType, 'EpcSalesOrder');
+    assert.equal(plan.entityId, 'so_1');
+  });
 });

@@ -87,11 +87,13 @@ function normalizeRole(value: string): string {
 export const CustomCableQueue: React.FC<{
   stage: Stage;
   focusRequestId?: string | null;
+  /** Opens the first request of this inquiry once the list is loaded (a notification that names only the inquiry). */
+  focusInquiryId?: string | null;
   /** Reports the pill counts of the loaded list (the workbench tab label shows them). */
   onStatusCounts?: (counts: CustomCableStatusCounts) => void;
   /** Opens the Design workbench on a request (Technical Office page); defaults to a deep link. */
   onOpenDesign?: (requestId: string) => void;
-}> = ({ stage, focusRequestId, onStatusCounts, onOpenDesign }) => {
+}> = ({ stage, focusRequestId, focusInquiryId, onStatusCounts, onOpenDesign }) => {
   const { jwtToken, currentUser } = useAuth();
   const navigate = useNavigate();
   const [requests, setRequests] = useState<CustomCableRequestDto[]>([]);
@@ -185,6 +187,13 @@ export const CustomCableQueue: React.FC<{
     openedFor.current = focusRequestId;
     setDrawerId(focusRequestId);
   }, [focusRequestId]);
+  useEffect(() => {
+    if (focusRequestId || !focusInquiryId || loading || openedFor.current === `inquiry:${focusInquiryId}`) return;
+    const first = requests.find((r) => r.inquiryId === focusInquiryId);
+    if (!first) return;
+    openedFor.current = `inquiry:${focusInquiryId}`;
+    setDrawerId(first.id);
+  }, [focusRequestId, focusInquiryId, loading, requests]);
 
   const visibleRequests = useMemo(
     () => requests.filter((r) => statusPillMatches(pill, r.state) && requestMatchesSearch([r.requestNumber, r.inquiryNumber, r.customerName, r.createdMaterialNumber, r.description], search)),

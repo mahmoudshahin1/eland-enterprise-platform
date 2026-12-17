@@ -186,7 +186,7 @@ describe('Deep link and entity persisted on every in-app row', () => {
     await notifyWorkflowTransition('CUSTOMER_TO_TO', tcr, deps);
     assert.equal(rec.notifications.length, 2);
     for (const row of rec.notifications) {
-      assert.equal(row.link, `/internal/technical-office?tab=custom_cables&request=${REQ}`);
+      assert.equal(row.link, `/internal/technical-office/requests/${REQ}`);
       assert.equal(row.entityType, 'TechnicalOfficeRequest');
       assert.equal(row.entityId, REQ);
     }
@@ -196,7 +196,7 @@ describe('Deep link and entity persisted on every in-app row', () => {
     const { deps, rec } = makeDeps({ roleMembers: [] });
     await notifyWorkflowTransition('TO_SUBMITTED_FOR_APPROVAL', tcr, deps);
     assert.deepEqual(rec.notifications.map((n) => n.roleCode), ['TECHNICAL_OFFICE_MANAGER']);
-    assert.equal(rec.notifications[0].link, `/internal/technical-office?tab=custom_cables&request=${REQ}`);
+    assert.equal(rec.notifications[0].link, `/internal/technical-office/requests/${REQ}`);
     assert.equal(rec.notifications[0].entityType, 'TechnicalOfficeRequest');
   });
 
@@ -226,18 +226,18 @@ describe('Deep link and entity persisted on every in-app row', () => {
     assert.equal(rec.notifications[0].entityId, 'inq_1');
   });
 
-  it('inquiry-level events (no request) focus the inquiry in the Sales workbench and keep the inquiry entity', async () => {
+  it('inquiry-level events (no request) open the quotation in Sales and keep the inquiry entity', async () => {
     const { deps, rec } = makeDeps({ roleMembers: [{ userId: 'u1', email: 'rep@energya.com' }] });
     await notifyWorkflowTransition('CUSTOMER_TO_SALES', ctx, deps);
-    assert.equal(rec.notifications[0].link, '/internal/quotations?request=inq_1');
+    assert.equal(rec.notifications[0].link, '/internal/quotations?inquiry=inq_1');
     assert.equal(rec.notifications[0].entityType, 'CommercialInquiry');
     assert.equal(rec.notifications[0].entityId, 'inq_1');
   });
 
-  it('Sales owner copy: rows keep the inquiry entity and carry the request link', async () => {
+  it('Sales owner copy: rows keep the inquiry entity and open the quotation', async () => {
     const { deps, rec } = makeDeps({ users: [{ id: 's1', email: 's1@energya.com' }] });
     await notifySalesOwnersCopy('CUSTOMER_TO_TO_SALES_OWNER', { ...tcr, salesOwnerUserIds: ['s1'] }, deps);
-    assert.equal(rec.notifications[0].link, `/internal/quotations?request=${REQ}`);
+    assert.equal(rec.notifications[0].link, '/internal/quotations?inquiry=inq_1');
     assert.equal(rec.notifications[0].entityType, 'CommercialInquiry');
     assert.equal(rec.notifications[0].entityId, 'inq_1');
   });
@@ -246,6 +246,6 @@ describe('Deep link and entity persisted on every in-app row', () => {
     const { deps, rec } = makeDeps({ roleMembers: [{ userId: 'tl1', email: 'tl@energya.com' }] });
     await notifyWorkflowTransition('CUSTOMER_TO_TO', { ...tcr, baseUrl: 'https://app.example.com' }, deps);
     assert.ok(rec.emails.every((e) => e.entityType === 'CommercialInquiry' && e.entityId === 'inq_1'));
-    assert.ok(String(rec.emails[0].bodyText).includes(`Open: https://app.example.com/internal/technical-office?tab=custom_cables&request=${REQ}`));
+    assert.ok(String(rec.emails[0].bodyText).includes(`Open: https://app.example.com/internal/technical-office/requests/${REQ}`));
   });
 });

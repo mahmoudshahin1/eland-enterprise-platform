@@ -92,6 +92,7 @@ export async function approveSalesOrderDocument(actor: RequestActor, idOrNumber:
       customerName: approved.customerName,
       customerMasterId: approved.customerMasterId ?? null,
       salesOrderNumber: approved.salesOrderNumber,
+      salesOrderId: approved.id,
       grandTotalLabel: total ? `${total} ${approved.currency || 'USD'}` : null,
       emailAttachments: [{ filename: `${approved.salesOrderNumber}.pdf`, contentType: 'application/pdf', contentBase64: pdf.toString('base64') }],
     });

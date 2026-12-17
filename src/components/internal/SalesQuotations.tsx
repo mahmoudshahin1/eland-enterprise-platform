@@ -107,6 +107,13 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
     if (inquiryParam) setPathInquiryId(inquiryParam);
   }, [pathDeepLink, inquiryParam, location.key]);
 
+  // A notification clicked while this page is open: ?inquiry=<id> opens that quotation (feedback item 5).
+  useEffect(() => {
+    if (!inquiryParam || pathDeepLink || requestParam || onNewInquiryPath) return;
+    setQuotationInquiryId(inquiryParam);
+    setTab('quotations');
+  }, [inquiryParam, pathDeepLink, requestParam, onNewInquiryPath, location.key]);
+
   // A sidebar entry clicked while this page is open (?tab=requests, ?tab=quotations ...).
   useEffect(() => {
     if (!onNewInquiryPath && isLinkableTab(tabParam) && tabParam !== 'technical_path') setTab(tabParam);

@@ -13,6 +13,7 @@ import { TECHNICAL_OFFICE_ROLE_CODES, COSTING_ROLE_CODES, absolute } from '../do
 import { sendWhatsAppMessage } from './integrations/whatsAppNotifier';
 import { REGION_LABEL, type FlowAction } from '../domain/quotationFlow';
 import { technicalSummaryLine, type QuotationTechnicalSummary } from './quotationFlowReleaseSummary';
+import { notificationPaths } from '../domain/notificationTargets';
 
 export interface QuotationFlowNotice {
   /** A path step, or new_version: Sales copied a version that was on the path to a new version. */
@@ -44,20 +45,21 @@ export const PLANNING_ROLES = ['PLANNING_USER'];
 export const TECHNICAL_OFFICE_MANAGER_ROLES = ['TECHNICAL_OFFICE_MANAGER'];
 
 export function technicalOfficeQuotationLink(inquiryId: string) {
-  return `/internal/technical-office/quotations/${encodeURIComponent(inquiryId)}`;
+  return notificationPaths.toQuotation(inquiryId);
 }
 
+/** Sales opens the quotation itself (that version), where its Technical Office path is followed too (feedback item 5). */
 export function salesQuotationLink(inquiryId: string) {
-  return `/internal/quotations?tab=technical_path&inquiry=${encodeURIComponent(inquiryId)}`;
+  return notificationPaths.salesQuotation(inquiryId);
 }
 
 export function costingQuotationLink(inquiryId: string) {
-  return `/internal/costing?tab=quotation_box&inquiry=${encodeURIComponent(inquiryId)}`;
+  return notificationPaths.costingQuotation(inquiryId);
 }
 
 export function departmentBoxLink(box: 'procurement' | 'planning', inquiryId: string) {
   // Procurement and Planning have their own pages; old /internal/departments?box= links still redirect there.
-  return `/internal/${box}?inquiry=${encodeURIComponent(inquiryId)}`;
+  return notificationPaths.departmentBox(box, inquiryId);
 }
 
 interface Recipients {

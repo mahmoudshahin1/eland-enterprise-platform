@@ -157,9 +157,10 @@ rfqIntakeRouter.post('/inquiries/:id/commit', async (req, res) => {
       const uom = String(l.uom || 'KM').toUpperCase() === 'M' ? 'M' : 'KM';
       const useCatalogue = (l.outcome === 'EXISTS' || l.outcome === 'CLOSE') && l.materialNumber;
       let tcrNumber: string | undefined;
+      let tcrId: string | null = null;
       if (!useCatalogue && l.requestDesign) {
         tcrNumber = await allocateTechnicalOfficeRequestNumber(actor);
-        await createTechnicalOfficeRequest({
+        const tcr = await createTechnicalOfficeRequest({
           requestNumber: tcrNumber,
           canonicalStatus: toCanonicalTcrStatus('Submitted'),
           displayStatus: 'Submitted',
@@ -171,6 +172,7 @@ rfqIntakeRouter.post('/inquiries/:id/commit', async (req, res) => {
           requesterEmail: actor.email,
           reason: 'RFQ intake: no released Cable Master record matches the requested conductor, cores, size and voltage.',
         });
+        tcrId = tcr.id;
       }
       await addInquiryLine(
         inquiry.id,
@@ -190,6 +192,7 @@ rfqIntakeRouter.post('/inquiries/:id/commit', async (req, res) => {
           inquiryId: inquiry.id,
           inquiryNumber: inquiry.inquiryNumber,
           requestNumber: tcrNumber,
+          requestId: tcrId,
           customerName: inquiry.customerName,
           customerMasterId: inquiry.customerMasterId,
           constructionDescription: String(l.text || '').slice(0, 200),

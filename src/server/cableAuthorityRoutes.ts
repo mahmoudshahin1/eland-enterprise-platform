@@ -179,7 +179,8 @@ technicalOfficeRouter.post('/requests', async (req, res) => {
     // from active Technical Office role members, never from addresses written in code.
     await notifyWorkflowTransition('CUSTOMER_TO_TO', {
       inquiryId,
-      inquiryNumber: requestNumber,
+      requestId: row.id,
+      requestNumber,
       customerName: body.customer || actor.name,
       customerMasterId: customerId,
     });

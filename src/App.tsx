@@ -19,7 +19,6 @@ import {
   customerPathForTab,
   customerTabFromPath,
   customerInquiryIdFromPath,
-  customerInquiryDetailPath,
   firstAuthorizedInternalTab,
   INTERNAL_TAB_PERMISSION,
   internalHomePathForRoles,
@@ -445,20 +444,11 @@ function AuthenticatedShell() {
       }).catch(() => undefined);
     }
     setNotifications((prev) => prev.map((n) => (n.id === notification.id ? { ...n, read: true } : n)));
-    const target = resolveNotificationTarget(notification, shellMode === 'customer' ? 'customer' : 'internal');
-    switch (target.kind) {
-      case 'path':
-        navigate(target.path, target.inquiryId ? { state: { inquiryId: target.inquiryId } } : undefined);
-        return;
-      case 'customer_inquiry':
-        navigate(customerInquiryDetailPath(target.inquiryId));
-        return;
-      case 'internal_inquiry':
-        navigate(internalPathForTab('sales_quotations'), { state: { inquiryId: target.inquiryId } });
-        return;
-      default:
-        return;
-    }
+    // Every notification opens its own record (feedback item 5); the viewer's roles pick the department page
+    // for steps several departments hear about.
+    const viewerRoles = [...(currentUser?.roles || []), currentUser?.role || ''].filter(Boolean);
+    const target = resolveNotificationTarget(notification, shellMode === 'customer' ? 'customer' : 'internal', viewerRoles);
+    if (target.kind === 'path') navigate(target.path, target.inquiryId ? { state: { inquiryId: target.inquiryId } } : undefined);
   };
 
   const costingWorkspace = shellMode !== 'customer' && internalTab === 'costing_pricing' && !onProfile;

@@ -10,6 +10,7 @@
  */
 
 import type { CustomCableNotificationEvent } from './customCableWorkflow';
+import { notificationPaths } from './notificationTargets';
 
 export type WorkflowNotificationEvent =
   | 'CUSTOMER_TO_SALES'
@@ -26,7 +27,7 @@ export type WorkflowNotificationEvent =
   | 'CUSTOMER_TCR_MESSAGE'
   /** A department leader replied to the customer on a custom cable request. */
   | 'STAFF_TCR_REPLY'
-  /** Sales workbench (inquiry-level; deep link /internal/quotations?request=<inquiryId>). */
+  /** Sales workbench (inquiry-level; deep link /internal/quotations?inquiry=<inquiryId>, the quotation itself). */
   | 'SALES_ASSIGNED'
   | 'SALES_RELEASED'
   | 'SALES_RETURNED_TO_COSTING'
@@ -67,6 +68,8 @@ export interface WorkflowNotificationContext {
   /** Commercial total of the accepted quotation, already formatted with its currency. */
   grandTotalLabel?: string | null;
   salesOrderNumber?: string | null;
+  /** The sales order the notice is about (its page opens that order). */
+  salesOrderId?: string | null;
   /** Technical Office request reference, e.g. TCR-2026-000001. */
   requestNumber?: string | null;
   /** Technical Office request id (the deep-link target of internal notifications). */
@@ -123,7 +126,7 @@ export interface CustomerNotice {
 }
 
 /** What the stored in-app notification points at (the click handler navigates by `link`, then by this entity). */
-export type NotificationEntityType = 'CommercialInquiry' | 'TechnicalOfficeRequest';
+export type NotificationEntityType = 'CommercialInquiry' | 'TechnicalOfficeRequest' | 'EpcSalesOrder';
 
 interface PlanTarget {
   path: string;
@@ -171,24 +174,30 @@ export function planWorkflowNotification(
 ): WorkflowNotificationPlan {
   const customer = ctx.customerName || 'A customer';
   const reason = (ctx.reason || '').trim();
-  const inquiryPath = ctx.inquiryId ? `/customer/inquiries/${encodeURIComponent(ctx.inquiryId)}` : '/customer/inquiries';
+  const inquiryPath = ctx.inquiryId ? notificationPaths.customerInquiry(ctx.inquiryId) : '/customer/inquiries';
 
   const inquiryTarget = (path: string): PlanTarget => ({ path, entityType: 'CommercialInquiry', entityId: ctx.inquiryId ?? null });
   const requestId = (ctx.requestId || '').trim();
-  // With a request id the link opens that request; without one it is the department landing page.
-  const technicalOfficeTarget = (): PlanTarget =>
+  const inquiryId = (ctx.inquiryId || '').trim();
+  // Every link opens the record itself (feedback item 5): the request page when there is a request,
+  // otherwise the inquiry's own page in that department; the department landing page only when neither is known.
+  const technicalOfficeTarget = (opts: { engineerBuild?: boolean } = {}): PlanTarget =>
     requestId
-      ? { path: `/internal/technical-office?tab=custom_cables&request=${encodeURIComponent(requestId)}`, entityType: 'TechnicalOfficeRequest', entityId: requestId }
-      : inquiryTarget('/internal/technical-office');
+      ? {
+          path: opts.engineerBuild ? notificationPaths.vipBuildForRequest(requestId) : notificationPaths.toRequest(requestId),
+          entityType: 'TechnicalOfficeRequest',
+          entityId: requestId,
+        }
+      : inquiryTarget(inquiryId ? notificationPaths.vipBuildForInquiry(inquiryId) : '/internal/technical-office');
   const costingTarget = (): PlanTarget =>
     requestId
-      ? { path: `/internal/costing?request=${encodeURIComponent(requestId)}`, entityType: 'TechnicalOfficeRequest', entityId: requestId }
-      : inquiryTarget('/internal/costing');
-  // Sales rows keep the inquiry as their entity: the current Sales module opens inquiries; the workbench (later phase) reads `request`.
-  // rc6: without a TCR the inquiry id itself focuses the Sales workbench drawer (it accepts inquiry or TCR ids).
-  const salesFocusId = requestId || (ctx.inquiryId || '').trim();
+      ? { path: notificationPaths.costingRequest(requestId), entityType: 'TechnicalOfficeRequest', entityId: requestId }
+      : inquiryTarget(inquiryId ? notificationPaths.costingInquiry(inquiryId) : '/internal/costing');
+  // Sales opens the quotation itself (that version); a request without an inquiry is focused in the Sales workbench.
   const salesTarget = (): PlanTarget =>
-    inquiryTarget(salesFocusId ? `/internal/quotations?request=${encodeURIComponent(salesFocusId)}` : '/internal/quotations');
+    inquiryTarget(
+      inquiryId ? notificationPaths.salesQuotation(inquiryId) : requestId ? notificationPaths.salesRequest(requestId) : '/internal/quotations'
+    );
 
   const build = (
     audience: NotificationAudience,
@@ -263,7 +272,7 @@ export function planWorkflowNotification(
         { kind: 'customer', customerMasterId: ctx.customerMasterId ?? null },
         `Sales Order ${so} approved — ${ref(ctx)}`,
         `Sales approved Sales Order ${so} for your inquiry ${ref(ctx)}. The approved Sales Order is attached and available in the portal.`,
-        '/customer/sales-orders',
+        ctx.salesOrderId ? { path: notificationPaths.customerOrder(ctx.salesOrderId), entityType: 'EpcSalesOrder', entityId: ctx.salesOrderId } : ctx.inquiryId ? inquiryPath : '/customer/sales-orders',
         [
           `Sales Order No.: ${so}`,
           `Inquiry No.: ${ref(ctx)}`,
@@ -391,7 +400,7 @@ export function planWorkflowNotification(
         { kind: 'users', userIds: ctx.engineerUserId ? [ctx.engineerUserId] : [] },
         `${requestRef} assigned to you`,
         `The Tech Lead assigned custom cable request ${requestRef} from ${customer}${cableRef(ctx)} to you.`,
-        technicalOfficeTarget()
+        technicalOfficeTarget({ engineerBuild: true })
       );
     }
     case 'TO_REASSIGNED_FROM_ENGINEER': {
@@ -418,7 +427,7 @@ export function planWorkflowNotification(
         { kind: 'users', userIds: ctx.engineerUserId ? [ctx.engineerUserId] : [] },
         `${requestRef} returned to you by the Tech Lead`,
         `The Tech Lead returned the custom cable${cableRef(ctx)} of ${requestRef} for rework.${reason ? ` Reason: ${reason}` : ''}`,
-        technicalOfficeTarget()
+        technicalOfficeTarget({ engineerBuild: true })
       );
     }
     case 'VIP_AUTO_COSTED_TO_SALES': {
@@ -480,7 +489,7 @@ export function planWorkflowNotification(
         `New reply on ${requestRef}`,
         `Energya replied on ${requestRef} (inquiry ${ref(ctx)})${preview ? `: "${preview}"` : '.'}`,
         {
-          path: requestId ? `/customer/cable-requests?request=${encodeURIComponent(requestId)}` : '/customer/cable-requests',
+          path: requestId ? notificationPaths.customerCableRequest(requestId) : '/customer/cable-requests',
           entityType: 'TechnicalOfficeRequest',
           entityId: requestId || null,
         }

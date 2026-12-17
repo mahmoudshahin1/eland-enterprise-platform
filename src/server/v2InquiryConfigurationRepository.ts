@@ -758,6 +758,7 @@ export async function persistV2ConfigurationSnapshot(
   const snapshot = buildServerSnapshot(input, actor, snapshotId, validation, unresolvedBomConflictCount);
 
   let createdToRequestNumber: string | null = null;
+  let createdToRequestId: string | null = null;
 
   const result = await prisma.$transaction(async (tx) => {
     const row = await tx.v2ConfigurationSnapshot.create({
@@ -812,6 +813,7 @@ export async function persistV2ConfigurationSnapshot(
       });
       technicalOfficeRequestId = toReq.requestNumber;
       createdToRequestNumber = toReq.requestNumber;
+      createdToRequestId = toReq.id;
     }
 
     await tx.commercialInquiryLine.update({
@@ -880,6 +882,7 @@ export async function persistV2ConfigurationSnapshot(
       inquiryId: inquiry.id,
       inquiryNumber: inquiry.inquiryNumber,
       requestNumber: createdToRequestNumber,
+      requestId: createdToRequestId,
       customerName: inquiry.customerName,
       customerMasterId: inquiry.customerMasterId,
       constructionDescription: snapshot.summaryDescription || undefined,

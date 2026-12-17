@@ -22,13 +22,13 @@ const ctx = {
 describe('planWorkflowNotification — every handoff targets exactly the receiving role', () => {
   const cases: Array<[WorkflowNotificationEvent, 'roles' | 'customer', readonly string[] | null, string]> = [
     // rc6: Sales links always focus the inquiry in the Sales workbench (the drawer opens on click).
-    ['CUSTOMER_TO_SALES', 'roles', SALES_ROLE_CODES, '/internal/quotations?request=inq_1'],
-    ['CUSTOMER_TO_TO', 'roles', TECHNICAL_OFFICE_ROLE_CODES, '/internal/technical-office'],
-    ['TO_TO_COSTING', 'roles', COSTING_ROLE_CODES, '/internal/costing'],
-    ['COSTING_TO_SALES', 'roles', SALES_ROLE_CODES, '/internal/quotations?request=inq_1'],
+    ['CUSTOMER_TO_SALES', 'roles', SALES_ROLE_CODES, '/internal/quotations?inquiry=inq_1'],
+    ['CUSTOMER_TO_TO', 'roles', TECHNICAL_OFFICE_ROLE_CODES, '/internal/technical-office/vip-cables/inq_1'],
+    ['TO_TO_COSTING', 'roles', COSTING_ROLE_CODES, '/internal/costing?inquiry=inq_1'],
+    ['COSTING_TO_SALES', 'roles', SALES_ROLE_CODES, '/internal/quotations?inquiry=inq_1'],
     ['SALES_TO_CUSTOMER', 'customer', null, '/customer/inquiries/inq_1'],
     ['TO_REJECTED', 'customer', null, '/customer/inquiries/inq_1'],
-    ['COSTING_RETURNED_TO_TO', 'roles', TECHNICAL_OFFICE_ROLE_CODES, '/internal/technical-office'],
+    ['COSTING_RETURNED_TO_TO', 'roles', TECHNICAL_OFFICE_ROLE_CODES, '/internal/technical-office/vip-cables/inq_1'],
   ];
 
   for (const [event, kind, roles, link] of cases) {
@@ -210,16 +210,18 @@ describe('Tech Lead and Technical Engineer handoffs', () => {
 describe('Notification deep links and stored entity', () => {
   const REQ = 'ckreq0000000000000000001';
   const base = { ...ctx, requestId: REQ, requestNumber: 'TCR-2026-000010', engineerUserId: 'eng-1', previousEngineerUserId: 'eng-0', salesOwnerUserIds: ['s1'] };
-  const technicalOffice = `/internal/technical-office?tab=custom_cables&request=${REQ}`;
+  const technicalOffice = `/internal/technical-office/requests/${REQ}`;
+  const engineerBuild = `/internal/technical-office/vip-cables/request:${REQ}`;
   const costing = `/internal/costing?request=${REQ}`;
-  const sales = `/internal/quotations?request=${REQ}`;
+  // Sales opens the quotation itself (feedback item 5), not the Sales workbench request.
+  const sales = '/internal/quotations?inquiry=inq_1';
 
   const expectations: Array<[WorkflowNotificationEvent, string, 'TechnicalOfficeRequest' | 'CommercialInquiry']> = [
     ['CUSTOMER_TO_TO', technicalOffice, 'TechnicalOfficeRequest'],
-    ['TO_ASSIGNED_TO_ENGINEER', technicalOffice, 'TechnicalOfficeRequest'],
+    ['TO_ASSIGNED_TO_ENGINEER', engineerBuild, 'TechnicalOfficeRequest'],
     ['TO_REASSIGNED_FROM_ENGINEER', technicalOffice, 'TechnicalOfficeRequest'],
     ['TO_SUBMITTED_FOR_APPROVAL', technicalOffice, 'TechnicalOfficeRequest'],
-    ['TO_RETURNED_TO_ENGINEER', technicalOffice, 'TechnicalOfficeRequest'],
+    ['TO_RETURNED_TO_ENGINEER', engineerBuild, 'TechnicalOfficeRequest'],
     ['COSTING_RETURNED_TO_TO', technicalOffice, 'TechnicalOfficeRequest'],
     ['TO_TO_COSTING', costing, 'TechnicalOfficeRequest'],
     ['COSTING_TO_COSTING_APPROVAL', costing, 'TechnicalOfficeRequest'],
@@ -251,13 +253,13 @@ describe('Notification deep links and stored entity', () => {
     assert.equal(notice?.link, '/customer/inquiries/inq_1');
   });
 
-  it('without a request id the link is the department landing page and the entity is the inquiry (old behaviour)', () => {
+  it('without a request id the link opens the inquiry in that department and the entity is the inquiry', () => {
     const noRequest = { ...ctx, requestNumber: 'TCR-2026-000010' };
     for (const [event, landing] of [
-      ['CUSTOMER_TO_TO', '/internal/technical-office'],
-      ['TO_TO_COSTING', '/internal/costing'],
-      ['COSTING_TO_SALES', '/internal/quotations?request=inq_1'],
-      ['CUSTOMER_TO_SALES', '/internal/quotations?request=inq_1'],
+      ['CUSTOMER_TO_TO', '/internal/technical-office/vip-cables/inq_1'],
+      ['TO_TO_COSTING', '/internal/costing?inquiry=inq_1'],
+      ['COSTING_TO_SALES', '/internal/quotations?inquiry=inq_1'],
+      ['CUSTOMER_TO_SALES', '/internal/quotations?inquiry=inq_1'],
     ] as const) {
       const plan = planWorkflowNotification(event, noRequest);
       assert.equal(plan.link, landing, event);
@@ -267,19 +269,21 @@ describe('Notification deep links and stored entity', () => {
   });
 
   it('the request id is URL-encoded and a blank id counts as missing', () => {
-    assert.equal(planWorkflowNotification('CUSTOMER_TO_TO', { ...ctx, requestId: 'a b&c' }).link, '/internal/technical-office?tab=custom_cables&request=a%20b%26c');
-    assert.equal(planWorkflowNotification('CUSTOMER_TO_TO', { ...ctx, requestId: '  ' }).link, '/internal/technical-office');
+    assert.equal(planWorkflowNotification('CUSTOMER_TO_TO', { ...ctx, requestId: 'a b&c' }).link, '/internal/technical-office/requests/a%20b%26c');
+    assert.equal(planWorkflowNotification('CUSTOMER_TO_TO', { ...ctx, requestId: '  ' }).link, '/internal/technical-office/vip-cables/inq_1');
+    assert.equal(planWorkflowNotification('CUSTOMER_TO_TO', { requestId: '  ' }).link, '/internal/technical-office');
   });
 });
 
 describe('VIP auto-costing notifications', () => {
   const withRequest = { ...ctx, requestId: 'req_9', requestNumber: 'TCR-2026-000009' };
 
-  it('VIP_AUTO_COSTED_TO_SALES goes to the Sales manager and opens the request in Sales', () => {
+  it('VIP_AUTO_COSTED_TO_SALES goes to the Sales manager and opens the quotation in Sales', () => {
     const plan = planWorkflowNotification('VIP_AUTO_COSTED_TO_SALES', withRequest);
     assert.equal(plan.audience.kind, 'roles');
     if (plan.audience.kind === 'roles') assert.deepEqual([...plan.audience.roleCodes], ['SALES_MANAGER']);
-    assert.equal(plan.link, '/internal/quotations?request=req_9');
+    assert.equal(plan.link, '/internal/quotations?inquiry=inq_1');
+    assert.equal(planWorkflowNotification('VIP_AUTO_COSTED_TO_SALES', { requestId: 'req_9' }).link, '/internal/quotations?request=req_9');
   });
 
   it('VIP_AUTO_COST_FALLBACK goes to Costing with the reason, and a copy goes to the Tech Lead', () => {
@@ -290,7 +294,7 @@ describe('VIP auto-costing notifications', () => {
     assert.match(costingPlan.message, /Reason: Gate 2 Failed: no BOM/);
     const leadPlan = planWorkflowNotification('VIP_AUTO_COST_FALLBACK', { ...withRequest, reason: 'x', recipientGroup: 'tech_lead' });
     if (leadPlan.audience.kind === 'roles') assert.deepEqual([...leadPlan.audience.roleCodes], ['TECHNICAL_OFFICE_MANAGER']);
-    assert.equal(leadPlan.link, '/internal/technical-office?tab=custom_cables&request=req_9');
+    assert.equal(leadPlan.link, '/internal/technical-office/requests/req_9');
   });
 });
 
