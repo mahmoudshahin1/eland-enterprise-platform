@@ -1216,6 +1216,24 @@ export function assertCanViewCustomerContainerStudy(actor: RequestActor): void {
   }
 }
 
+/** Finance keeps the customer finance figures; the same permission lets a role enter or upload them. */
+export function canEnterFinanceData(actor: RequestActor): boolean {
+  return actor.userType !== 'customer' && hasPermission(actor, 'FINANCE', 'COLLECTION', 'VIEW');
+}
+
+/**
+ * Reading the customer finance figures (credit limit, receivables): Finance, who keeps them, and the roles that
+ * manage commercial inquiries (Sales reads the credit status on each opportunity).
+ */
+export function assertCanViewFinanceData(actor: RequestActor): void {
+  if (!actor.id && !actor.email && !actor.name) {
+    throw issue('UNAUTHORIZED', 'Sign in is required to view finance data.');
+  }
+  if (actor.userType === 'customer') throw issue('UNAUTHORIZED', 'Finance data is for internal users.');
+  if (canEnterFinanceData(actor)) return;
+  assertCanManageInquiry(actor);
+}
+
 /** Finance figures (credit limit, receivables) entered by hand or uploaded until D365 is connected. */
 export function assertCanEnterFinanceData(actor: RequestActor): void {
   if (!actor.id && !actor.email && !actor.name) {

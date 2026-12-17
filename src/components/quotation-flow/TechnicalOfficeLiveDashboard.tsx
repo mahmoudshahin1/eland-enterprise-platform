@@ -227,7 +227,7 @@ export const TechnicalOfficeLiveDashboard: React.FC = () => {
         />
       </section>
 
-      {actions.dialog && <FlowActionDialog token={token} inquiryId={actions.dialog.row.inquiryId} action={actions.dialog.action} onClose={actions.closeDialog} onDone={actions.dialogDone} />}
+      {actions.dialog && <FlowActionDialog token={token} inquiryId={actions.dialog.row.inquiryId} action={actions.dialog.action} marketRegion={actions.dialog.row.marketRegion} holderUserId={actions.dialog.row.holderUserId} onClose={actions.closeDialog} onDone={actions.dialogDone} />}
     </DashboardShell>
   );
 };

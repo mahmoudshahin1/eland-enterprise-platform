@@ -79,4 +79,30 @@ describe('banner document identity', () => {
     assert.equal(pickVersionQuotation([...list, q({ quotationNumber: 'V1-acc', versionNo: 1 })], 1)?.quotationNumber, 'V1-acc');
     assert.equal(pickVersionQuotation(list, 3), null);
   });
+
+  it('a quotation Sales made reads "Quotation QUO… · Vn" with the customer reference (Block 2)', () => {
+    const id = resolveBannerDocumentIdentity({
+      inquiryNumber: 'QUO26-00002',
+      versionNo: 1,
+      lifecycle: 'DRAFT',
+      quotations: [],
+      salesQuotation: { customerReference: 'PO-7781' },
+    });
+    assert.equal(id.title, 'Quotation QUO26-00002 · V1');
+    assert.equal(id.secondaryRef, 'Customer ref: PO-7781');
+    assert.equal(id.kind, 'QUOTATION');
+    const noRef = resolveBannerDocumentIdentity({ inquiryNumber: 'QUO26-00002', versionNo: 2, lifecycle: 'APPROVED', quotations: [], salesQuotation: {} });
+    assert.equal(noRef.title, 'Quotation QUO26-00002 · V2');
+    assert.equal(noRef.secondaryRef, null);
+    const ordered = resolveBannerDocumentIdentity({
+      inquiryNumber: 'QUO26-00002',
+      versionNo: 1,
+      lifecycle: 'ORDERED',
+      quotations: [],
+      salesOrderNumber: 'SO26-00001',
+      salesQuotation: { customerReference: 'PO-7781' },
+    });
+    assert.equal(ordered.title, 'Sales Order / SO26-00001');
+    assert.equal(ordered.secondaryRef, 'Quotation Ref: QUO26-00002 · V1 · Customer ref: PO-7781');
+  });
 });

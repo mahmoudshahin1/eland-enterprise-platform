@@ -462,3 +462,14 @@ src/domain/cableLibrary/lineNewCable.test.ts
 src/domain/costingDonePlan.test.ts
 src/server/quotationFlowCostingDone.db.test.ts
 src/components/quotation-flow/CostingDoneRefusal.dom.test.tsx
+src/server/crmFinanceAccess.test.ts
+src/components/crm/module/CrmFinanceView.dom.test.tsx
+src/server/supportChatSessionRace.test.ts
+src/components/cable-configurator/v2/components/QuotationSectionV2.dom.test.tsx
+src/components/inquiry-quotation/SalesQuotationDetail.dom.test.tsx
+src/components/quotation-flow/FlowActionDialog.dom.test.tsx
+src/utils/plainCounts.test.ts
+src/components/quotation-flow/DepartmentBoxOpen.dom.test.tsx
+src/components/internal/administrationLabels.test.ts
+src/components/layout/PageNotFoundNotice.test.tsx
+src/components/internal/CostingHubHistory.dom.test.tsx

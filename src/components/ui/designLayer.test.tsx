@@ -106,6 +106,13 @@ describe('item 9.4: the motion layer, CSS only', () => {
     assert.match(renderToString(<DashboardStatCard label="Value" value="1,200 EGP" />), /1,200 EGP/);
   });
 
+  it('keeps the label, the number and the subtitle apart when the card is read as text', () => {
+    const html = renderToString(<DashboardStatCard size="compact" label="Done today" value={6} subtitle="6 Sales · 0 VIP" onViewAll={() => undefined} />);
+    const text = html.replace(/<[^>]+>/g, '').replace(/<!-- -->/g, '');
+    assert.match(text, /Done today 6 6 Sales · 0 VIP/);
+    assert.doesNotMatch(text, /today6|66 Sales/);
+  });
+
   it('a clickable card lifts on hover and a plain one does not', () => {
     assert.match(renderToString(<Card onClick={() => undefined}>x</Card>), /eq-lift/);
     assert.ok(!/eq-lift/.test(renderToString(<Card>x</Card>)));

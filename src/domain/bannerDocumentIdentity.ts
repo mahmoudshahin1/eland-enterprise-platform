@@ -24,6 +24,12 @@ export interface BannerIdentityInput {
   lifecycle: InquiryKpiBucket;
   quotations: ReadonlyArray<BannerQuotationRef>;
   salesOrderNumber?: string | null;
+  /**
+   * A quotation Sales made (staff screens only): it is a quotation from the start, so the banner reads
+   * "Quotation QUO26-00002 · V1" with the customer's reference as the secondary line. `inquiryNumber` is then
+   * the record's own number. Customer (Eland / VIP) inquiries never pass this.
+   */
+  salesQuotation?: { customerReference?: string | null } | null;
 }
 
 export type BannerDocumentKind = 'INQUIRY' | 'QUOTATION' | 'SALES_ORDER';
@@ -73,11 +79,28 @@ const orderIdentity = (so: string, q: string | null, inquiry: string): BannerIde
   secondaryRef: q ? `Quotation Ref: ${q} · Inquiry Ref: ${inquiry}` : `Inquiry Ref: ${inquiry}`,
 });
 
+function salesQuotationIdentity(input: BannerIdentityInput, distinctSo: string | null): BannerIdentity {
+  const number = input.inquiryNumber;
+  const customerRef = input.salesQuotation?.customerReference?.trim() || null;
+  const customerLine = customerRef ? `Customer ref: ${customerRef}` : null;
+  if (distinctSo && input.lifecycle !== 'DRAFT' && input.lifecycle !== 'SUBMITTED' && input.lifecycle !== 'APPROVED') {
+    return {
+      kind: 'SALES_ORDER',
+      title: `Sales Order / ${distinctSo}`,
+      documentNumber: distinctSo,
+      breadcrumbLeaf: 'Sales Order',
+      secondaryRef: [`Quotation Ref: ${number} · V${input.versionNo}`, customerLine].filter(Boolean).join(' · '),
+    };
+  }
+  return { kind: 'QUOTATION', title: `Quotation ${number} · V${input.versionNo}`, documentNumber: number, breadcrumbLeaf: 'Quotation', secondaryRef: customerLine };
+}
+
 export function resolveBannerDocumentIdentity(input: BannerIdentityInput): BannerIdentity {
   const { inquiryNumber, lifecycle } = input;
   const quotation = pickVersionQuotation(input.quotations, input.versionNo);
   const so = input.salesOrderNumber?.trim() || null;
   const distinctSo = so && so !== quotation?.quotationNumber ? so : null;
+  if (input.salesQuotation) return salesQuotationIdentity(input, so && so !== inquiryNumber ? so : null);
 
   switch (lifecycle) {
     case 'DRAFT':

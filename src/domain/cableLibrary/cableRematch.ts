@@ -10,7 +10,7 @@
  * History lists the earlier requests for the same cable family (same material number, or the same conductor,
  * cores and voltage, any size), whether each was identical and which parameters differed each time.
  */
-import { CABLE_PARAM_FIELDS, CORE_PARAM_KEYS, type CableParamKey, type CableParams } from './cableParameters';
+import { CABLE_PARAM_FIELDS, CORE_PARAM_KEYS, cableVoltageKv, cableVoltageLabel, type CableParamKey, type CableParams } from './cableParameters';
 
 /** Where a library cable comes from. A future live C2 feed adds rows of kind C2_LIBRARY. */
 export type CableLibrarySourceKind = 'CABLE_MASTER' | 'C2_LIBRARY' | 'QUOTATION' | 'VIP_REQUEST';
@@ -62,7 +62,7 @@ export function formatParamValue(key: CableParamKey, value: unknown): string {
   const field = CABLE_PARAM_FIELDS.find((f) => f.key === key);
   if (key === 'conductor') return value === 'CU' ? 'Copper' : value === 'AL' ? 'Aluminium' : String(value);
   if (key === 'armour' && value === 'NONE') return 'Unarmoured';
-  if (key === 'voltage') return `${value} kV`;
+  if (key === 'voltage') return cableVoltageLabel(value);
   return field?.unit ? `${value} ${field.unit}` : String(value);
 }
 
@@ -71,6 +71,11 @@ function sameValue(key: CableParamKey, a: unknown, b: unknown): boolean {
     const tol = NUMERIC_TOLERANCE[key];
     if (tol) return Math.abs(a - b) <= Math.max(a, b) * tol;
     return Math.abs(a - b) < 1e-6;
+  }
+  if (key === 'voltage') {
+    // Both sides in kV, so "300/500 V", "450/750" and "0.3/0.5 kV" compare by value.
+    const kv = (v: unknown) => cableVoltageKv(v) ?? String(v).replace(/\s+/g, '').toUpperCase().replace(/K?V$/, '');
+    return kv(a) === kv(b);
   }
   const norm = (v: unknown) => String(v).replace(/\s+/g, '').toUpperCase().replace(/KV$/, '');
   return norm(a) === norm(b);

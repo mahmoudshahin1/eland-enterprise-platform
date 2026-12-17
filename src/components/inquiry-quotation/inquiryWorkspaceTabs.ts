@@ -48,6 +48,8 @@ const TAB_LABELS: Record<InquiryWorkspaceTab, string> = {
   contract: 'Submit & contract',
 };
 
+export const DRUMS_AND_CUTTING_LABEL = 'Drums & cutting';
+
 export interface InquiryTabCounts {
   lineCount: number;
   documentCount: number;
@@ -67,6 +69,12 @@ export function resolveInquiryWorkspaceTabs(input: {
   withContract?: boolean;
   /** rc7: internal users see the workflow status & lifecycle tab on every inquiry. */
   withWorkflowStatus?: boolean;
+  /**
+   * Block 2 (UX review), staff on a quotation Sales made: Drums and Cutting show the same page, so they are one
+   * "Drums & cutting" tab. A Sales representative there also does not get the Costing workbench or the Audit Trail.
+   * Never set for the customer.
+   */
+  salesQuotation?: { salesRepresentative: boolean } | null;
   counts: InquiryTabCounts;
 }): { id: InquiryWorkspaceTab; label: string; count?: number }[] {
   const base = (input.isCustomer ? CUSTOMER_PORTAL_TABS : CANONICAL_INTERNAL_TABS).filter((tab) => {
@@ -92,10 +100,17 @@ export function resolveInquiryWorkspaceTabs(input: {
   }
   if (input.isCustomer && input.withContract) tabs.push('contract');
 
-  return tabs.map((id) => {
+  const salesQuotation = !input.isCustomer ? input.salesQuotation : null;
+  const shown = salesQuotation
+    ? tabs.filter(
+        (id) => id !== 'cutting' && !(salesQuotation.salesRepresentative && (id === 'costing' || id === 'audit'))
+      )
+    : tabs;
+
+  return shown.map((id) => {
     const entry: { id: InquiryWorkspaceTab; label: string; count?: number } = {
       id,
-      label: TAB_LABELS[id],
+      label: salesQuotation && id === 'drum_plan' ? DRUMS_AND_CUTTING_LABEL : TAB_LABELS[id],
     };
     if (id === 'lines') entry.count = input.counts.lineCount;
     if (id === 'documents') entry.count = input.counts.documentCount;
@@ -113,5 +128,7 @@ export function normalizeInquiryTab(
   allowed: InquiryWorkspaceTab[]
 ): InquiryWorkspaceTab {
   if (allowed.includes(tab)) return tab;
+  // One "Drums & cutting" tab (Sales quotation, staff): the Cutting tab opens it.
+  if (tab === 'cutting' && allowed.includes('drum_plan')) return 'drum_plan';
   return allowed[0] ?? 'overview';
 }

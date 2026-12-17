@@ -305,6 +305,7 @@ export async function getTechnicalOfficeAssignSummary(actor: RequestActor) {
       name: e.name,
       teamName: e.teamName,
       marketRegion: e.marketRegion,
+      isManager: e.isManager,
       open: e.open + (vipOf.get(e.userId) ?? 0),
       late: e.late,
     })),

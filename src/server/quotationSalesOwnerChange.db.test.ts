@@ -13,6 +13,7 @@ import { lockSalesOwnerFamily, syncFamilyFlowSalesUser } from './quotationSalesO
 import { CONCURRENT_CHANGE_MESSAGE, flowErrorStatus } from './quotationFlowRoutes';
 import { SALES_OWNER_CHANGE_KEY, readSalesOwnerChange } from '../domain/quotationSalesOwner';
 import type { RequestActor } from './auth';
+import { isActionRequired } from '../domain/notificationCenter';
 
 dotenv.config();
 
@@ -113,6 +114,35 @@ describe('Change owner: the new owner gets the list, the counts and the notifica
     assert.equal((await send(row.id, people.repB)).stage, 'TECHNICAL_OFFICE');
   });
 
+  it('Change owner tells the new owner (an action, opening the quotation) and the earlier owner, not the manager (clean-install finding)', async () => {
+    const prisma = getPrisma()!;
+    const row = await quotation(people.repA);
+    await send(row.id, people.repA);
+    await changeQuotationSalesOwner(row.id, { userId: people.repC.id }, people.manager);
+    const bells = await prisma.userNotification.findMany({ where: { entityId: row.id, eventCode: { in: ['SALES_OWNER_ASSIGNED', 'SALES_OWNER_REMOVED'] } } });
+    const toC = bells.filter((b) => b.userAccountId === people.repC.id);
+    const toA = bells.filter((b) => b.userAccountId === people.repA.id);
+    assert.equal(toC.length, 1, 'the new owner hears once');
+    assert.equal(toC[0].eventCode, 'SALES_OWNER_ASSIGNED');
+    assert.equal(toC[0].link, `/internal/quotations?inquiry=${row.id}`);
+    assert.match(toC[0].title, /is now yours/);
+    assert.equal(isActionRequired({ id: toC[0].id, read: false, eventCode: toC[0].eventCode, link: toC[0].link }), true);
+    assert.equal(toA.length, 1, 'the earlier owner hears once');
+    assert.equal(toA[0].eventCode, 'SALES_OWNER_REMOVED');
+    assert.equal(isActionRequired({ id: toA[0].id, read: false, eventCode: toA[0].eventCode, link: toA[0].link }), false);
+    assert.equal(bells.some((b) => b.userAccountId === people.manager.id), false, 'never for your own step');
+    // The register's Quotation Owner column shows the new owner.
+    assert.equal((await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: row.id } })).quotationOwner, people.repC.name);
+
+    // The Sales list's Owner column shows the new owner, for a manager reading every quotation.
+    const listed = await listSalesQuotationFlows({ search: row.inquiryNumber, pageSize: 10 }, people.manager);
+    assert.equal(listed.rows.find((r) => r.inquiryId === row.id)?.salesOwnerName, people.repC.name);
+
+    // Naming the same owner again changes nothing and tells nobody again.
+    await changeQuotationSalesOwner(row.id, { userId: people.repC.id }, people.manager);
+    assert.equal(await prisma.userNotification.count({ where: { entityId: row.id, eventCode: 'SALES_OWNER_ASSIGNED' } }), 1);
+  });
+
   it('a row changed before the fix (its path row still names A) is B\'s in the list and the counts, and the data step brings the path row in line', async () => {
     const atTo = async (who: RequestActor) => (await getSalesDashboard(who)).byWhereNow.find((w) => w.key === 'TECHNICAL_OFFICE')?.count ?? 0;
     const [aBefore, bBefore] = [await atTo(people.repA), await atTo(people.repB)];
@@ -131,6 +161,15 @@ describe('Change owner: the new owner gets the list, the counts and the notifica
     await getPrisma()!.$executeRawUnsafe(readFileSync(MIGRATION, 'utf8'));
     const flowRow = await getPrisma()!.quotationFlow.findUniqueOrThrow({ where: { inquiryId: row.id } });
     assert.equal(flowRow.salesUserId, people.repB.id);
+  });
+
+  it('the Sales list names the owner of a quotation never sent (its creator) (clean-install finding)', async () => {
+    const row = await quotation(people.repA);
+    const listed = await listSalesQuotationFlows({ search: row.inquiryNumber, pageSize: 10 }, people.manager);
+    assert.equal(listed.rows.find((r) => r.inquiryId === row.id)?.salesOwnerName, people.repA.name);
+    await send(row.id, people.repA);
+    const sent = await listSalesQuotationFlows({ search: row.inquiryNumber, pageSize: 10 }, people.manager);
+    assert.equal(sent.rows.find((r) => r.inquiryId === row.id)?.salesOwnerName, people.repA.name, 'after sending: the sender on the path row');
   });
 
   it('a quotation never sent: the named owner lists it, its creator does not', async () => {

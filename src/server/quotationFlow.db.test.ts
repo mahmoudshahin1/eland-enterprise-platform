@@ -183,4 +183,17 @@ describe('Technical Office path for Sales quotations', { skip: !hasDb && 'DATABA
     assert.equal(sales.rows[0].stage, 'SALES');
     await assert.rejects(getTechnicalOfficeManagerDashboard(people.eng1), /manager/);
   });
+
+  it('after Sales issues the offer, every "where now" says so, not "back with Sales after costing" (clean-install finding)', async () => {
+    const before = await listSalesQuotationFlows({ search: stamp }, people.sales);
+    assert.equal(before.rows[0].whereNow, 'Back with Sales after costing');
+    await getPrisma()!.commercialInquiry.update({ where: { id: inquiryId }, data: { status: 'QUOTED' } });
+    const offer = 'Offer issued · waiting for the customer';
+    const sales = await listSalesQuotationFlows({ search: stamp }, people.sales);
+    assert.equal(sales.rows[0].whereNow, offer, 'the Sales list');
+    assert.equal(sales.rows[0].versions?.find((v) => v.id === inquiryId)?.whereNow ?? offer, offer, 'the version row');
+    assert.equal((await getQuotationFlow(inquiryId, people.sales)).whereNow, offer, 'the where-now bar');
+    const planning = await listDepartmentQuotations('planning', { search: stamp }, people.planning);
+    for (const row of planning.rows) assert.equal(row.whereNow, offer, 'the Planning list');
+  });
 });

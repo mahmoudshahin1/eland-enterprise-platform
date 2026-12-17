@@ -12,11 +12,50 @@ import { QuotationFlowError, VIP_NOT_ON_PATH, getQuotationFlow, isVipInquiry, sa
 import { loadQuotationSalesOwners, syncFamilyFlowSalesUser } from './quotationSalesOwnerRepository';
 import { listAssignableSalesUsers } from './salesWorkbenchRepository';
 import { appendServerAudit } from './serverAudit';
+import { createUserNotification } from './userNotificationService';
+import { notificationPaths } from '../domain/notificationTargets';
+
+/** The bell for the new Sales owner (the quotation is theirs to follow now) and a short one for the earlier owner. */
+export function planSalesOwnerChangeNotices(input: {
+  inquiryId: string;
+  label: string;
+  customerName: string | null;
+  actorUserId: string;
+  actorName: string;
+  newOwnerUserId: string;
+  newOwnerName: string;
+  previousOwnerUserId: string | null;
+}): Array<{ userAccountId: string; title: string; message: string; eventCode: string; link: string }> {
+  const link = notificationPaths.salesQuotation(input.inquiryId);
+  const customer = input.customerName ? ` for ${input.customerName}` : '';
+  const out: Array<{ userAccountId: string; title: string; message: string; eventCode: string; link: string }> = [];
+  if (input.newOwnerUserId !== input.actorUserId) {
+    out.push({
+      userAccountId: input.newOwnerUserId,
+      title: `${input.label} is now yours`,
+      message: `${input.actorName} made you the Sales owner of ${input.label}${customer}.`,
+      eventCode: 'SALES_OWNER_ASSIGNED',
+      link,
+    });
+  }
+  const previous = input.previousOwnerUserId;
+  if (previous && previous !== input.newOwnerUserId && previous !== input.actorUserId) {
+    out.push({
+      userAccountId: previous,
+      title: `${input.label} has a new Sales owner`,
+      message: `${input.actorName} made ${input.newOwnerName} the Sales owner of ${input.label}. It left your list.`,
+      eventCode: 'SALES_OWNER_REMOVED',
+      link,
+    });
+  }
+  return out;
+}
 
 const FAMILY_SELECT = {
   id: true,
   inquiryNumber: true,
   inquiryGroupKey: true,
+  customerName: true,
   customerId: true,
   versionNo: true,
   isCurrent: true,
@@ -85,6 +124,8 @@ export async function changeQuotationSalesOwner(inquiryId: string, input: { user
         commercialMetadata: { ...metaOf(current.commercialMetadata), [SALES_OWNER_CHANGE_KEY]: { ...change } } as unknown as Prisma.InputJsonValue,
         salesAssigneeUserId: userId,
         salesAssignedAt: now,
+        // The register's "Quotation Owner" column reads this display name.
+        quotationOwner: target.name,
       },
     });
     // The path rows name the owner too: the "mine" list, the dashboards and the Technical Office's notifications
@@ -104,6 +145,22 @@ export async function changeQuotationSalesOwner(inquiryId: string, input: { user
       newValue: { ownerUserId: userId, ownerName: target.name },
       message: `Sales owner of ${changed.current.inquiryNumber} changed to ${target.name}`,
     });
+    const notices = planSalesOwnerChangeNotices({
+      inquiryId: changed.current.id,
+      label: `${changed.current.inquiryNumber} V${changed.current.versionNo}`,
+      customerName: changed.current.customerName,
+      actorUserId: actorId,
+      actorName: actor.name || actor.email || 'A Sales manager',
+      newOwnerUserId: userId,
+      newOwnerName: target.name,
+      previousOwnerUserId: changed.before.primaryOwnerUserId,
+    });
+    for (const n of notices) {
+      // A failed bell never undoes the change itself.
+      await createUserNotification({ ...n, entityType: 'CommercialInquiry', entityId: changed.current.id }).catch((err) =>
+        console.warn('[sales-owner] notification failed (change kept)', err)
+      );
+    }
   }
   return getQuotationFlow(changed.current.id, actor);
 }

@@ -43,16 +43,18 @@ export const InquiryHeaderNav: React.FC<{
   activeTab: InquiryWorkspaceTab;
   /** Internal users see who made each version; the customer does not see staff names. */
   showOwner: boolean;
+  /** The shortcuts to tabs (Activity, Documents, ...). Off on a Sales quotation, where they only repeat the tab strip. */
+  showTabLinks?: boolean;
   onOpenVersion: (versionId: string) => void;
   onCompareVersion: (versionId: string) => void;
   onOpenTab: (tab: InquiryWorkspaceTab) => void;
-}> = ({ versions, shownId, allowedTabs, activeTab, showOwner, onOpenVersion, onCompareVersion, onOpenTab }) => {
+}> = ({ versions, shownId, allowedTabs, activeTab, showOwner, showTabLinks = true, onOpenVersion, onCompareVersion, onOpenTab }) => {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const [placement, setPlacement] = useState<{ offset: number; width: number } | null>(null);
   const entries = inquiryVersionMenuEntries(versions, shownId);
-  const links = inquiryHeaderNavLinks(allowedTabs);
+  const links = showTabLinks ? inquiryHeaderNavLinks(allowedTabs) : [];
 
   const place = useCallback(() => {
     const toggle = toggleRef.current;

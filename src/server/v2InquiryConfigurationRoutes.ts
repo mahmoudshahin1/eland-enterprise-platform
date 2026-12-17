@@ -612,7 +612,7 @@ v2InquiryConfigurationRouter.get('/:id/quotation/readiness', async (req, res) =>
       return;
     }
     const stage = (req.query.stage as string) || 'ISSUE';
-    const result = await getV2QuotationReadiness(req.params.id, actor, stage as 'CREATE_DRAFT' | 'PRICE' | 'ISSUE');
+    const result = await getV2QuotationReadiness(req.params.id, actor, stage as 'CREATE_DRAFT' | 'PRICE' | 'APPROVE' | 'ISSUE');
     res.json(result);
   } catch (err) {
     handleErr(err, res);

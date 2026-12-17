@@ -19,6 +19,8 @@ export function StaffV2QuotationPanel(props: {
   commercialPricingStatus: string | null | undefined;
   /** Visible before Issue when the customer overrode Cu/Al vs LME (UX-1a2). */
   showCustomerMetalOverrideMarker?: boolean;
+  /** The version's commercialMetadata: on the Technical Office path the offer waits for Costing done. */
+  commercialMetadata?: unknown;
   onPricingApproved?: () => void | Promise<void>;
 }) {
   const {
@@ -31,6 +33,7 @@ export function StaffV2QuotationPanel(props: {
     quotationId,
     commercialPricingStatus,
     showCustomerMetalOverrideMarker = false,
+    commercialMetadata,
     onPricingApproved,
   } = props;
 
@@ -49,7 +52,7 @@ export function StaffV2QuotationPanel(props: {
               Customer metal price override
             </div>
           ) : null}
-          <QuotationSectionV2 inquiryId={inquiryId} onChanged={onPricingApproved} />
+          <QuotationSectionV2 inquiryId={inquiryId} onChanged={onPricingApproved} commercialMetadata={commercialMetadata} />
         </div>
       ) : null}
       {canApprovePricing ? (

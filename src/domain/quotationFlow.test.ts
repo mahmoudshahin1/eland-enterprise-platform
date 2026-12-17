@@ -17,6 +17,8 @@ import {
   sendToTechnicalOfficeRefusedReason,
   isSentOnTechnicalOfficePath,
   workingDaysBetween,
+  whereNowLabel,
+  versionWhereNowLabel,
   type FlowState,
 } from './quotationFlow';
 
@@ -278,5 +280,32 @@ describe('Only the Sales owner sends to the Technical Office (item 0)', () => {
     assert.equal(sendToTechnicalOfficeRefusedReason(admin, false), null);
     assert.equal(sendToTechnicalOfficeRefusedReason(sales, true), null);
     assert.match(String(sendToTechnicalOfficeRefusedReason(engineer, true)), /Only Sales sends/);
+  });
+});
+
+describe('Where now after the offer (clean-install finding)', () => {
+  const released = { stage: 'SALES' as const, toStatus: 'RELEASED' as const };
+  it('shows the offer once Sales issued it, and closed or cancelled inquiries', () => {
+    assert.equal(whereNowLabel(released), 'Back with Sales after costing');
+    assert.equal(whereNowLabel(released, null, 'READY_FOR_COMMERCIAL'), 'Back with Sales after costing');
+    assert.equal(whereNowLabel(released, null, 'QUOTED'), 'Offer issued · waiting for the customer');
+    assert.equal(whereNowLabel({ stage: 'SALES', toStatus: 'RETURNED_TO_SALES' }, null, 'QUOTED'), 'Offer issued · waiting for the customer');
+    assert.equal(whereNowLabel(released, null, 'CLOSED'), 'Closed');
+    assert.equal(whereNowLabel(released, null, 'CANCELLED'), 'Cancelled');
+  });
+  it('a quotation at another department keeps its place', () => {
+    assert.equal(whereNowLabel({ stage: 'COSTING', toStatus: 'RELEASED' }, null, 'QUOTED'), 'Costing');
+    assert.equal(whereNowLabel({ stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX' }, null, 'QUOTED'), 'Technical Office box');
+  });
+});
+
+describe('where a version is now, from its own lock (Block 2)', () => {
+  it('reads the lock of this version; a version never sent is with Sales', () => {
+    const meta = (lock: Record<string, unknown>) => ({ quotationFlowLock: lock });
+    assert.equal(versionWhereNowLabel({}, 'q1'), 'With Sales');
+    assert.equal(versionWhereNowLabel(meta({ inquiryId: 'q1', stage: 'SALES', toStatus: 'RELEASED' }), 'q1'), 'Back with Sales after costing');
+    assert.equal(versionWhereNowLabel(meta({ inquiryId: 'q1', stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX' }), 'q1'), 'Technical Office box');
+    // A copy carries the old version's lock: the new version is a draft with Sales.
+    assert.equal(versionWhereNowLabel(meta({ inquiryId: 'q0', stage: 'COSTING', toStatus: 'RELEASED' }), 'q1'), 'With Sales');
   });
 });

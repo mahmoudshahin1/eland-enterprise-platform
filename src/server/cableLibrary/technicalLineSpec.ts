@@ -5,7 +5,7 @@
 import type { Prisma } from '@prisma/client';
 import { getPrisma } from '../db';
 import type { RequestActor } from '../auth';
-import { cleanCableParams, type CableParams } from '../../domain/cableLibrary/cableParameters';
+import { cableVoltageLabel, cleanCableParams, type CableParams } from '../../domain/cableLibrary/cableParameters';
 import { readLineCableSpec, writeLineCableSpec, type LineCableSpec, type LineSpecOrigin } from '../../domain/cableLibrary/lineCableSpec';
 
 export interface TechnicalLineSpecView {
@@ -38,7 +38,7 @@ export function technicalLineSpecView(
   if (spec.params.colour) view.colorCoding = spec.params.colour;
   if (materialNumber) return view;
   const p = spec.params;
-  if (p.voltage) view.voltage = p.voltage;
+  if (p.voltage) view.voltage = cableVoltageLabel(p.voltage);
   if (p.conductor) view.conductorMaterial = p.conductor === 'CU' ? 'Cu' : p.conductor === 'AL' ? 'Al' : p.conductor;
   if (p.sizeMm2) view.size = `${p.sizeMm2}${p.screenMm2 ? `/${p.screenMm2}` : ''}`;
   if (p.cores) view.cores = String(p.cores);

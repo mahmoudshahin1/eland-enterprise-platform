@@ -766,7 +766,7 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
     stageLabel: STAGE_LABEL[state.stage],
     toStatus: state.toStatus,
     toStatusLabel: TO_STATUS_LABEL[state.toStatus],
-    whereNow: whereNowLabel(state, state.holderUserId ? names.get(state.holderUserId) : null),
+    whereNow: whereNowLabel(state, state.holderUserId ? names.get(state.holderUserId) : null, version.status),
     holderUserId: state.holderUserId,
     holderName: state.holderUserId ? names.get(state.holderUserId) ?? null : null,
     salesUserName: version.quotationFlow?.salesUserId ? names.get(version.quotationFlow.salesUserId) ?? null : null,
@@ -915,6 +915,7 @@ const LIST_SELECT = {
       marketRegion: true,
       priority: true,
       createdAt: true,
+      status: true,
     },
   },
 } satisfies Prisma.QuotationFlowSelect;
@@ -995,7 +996,7 @@ async function decorateRows(rows: ListRow[], roles: FlowActorRoles) {
       stageLabel: STAGE_LABEL[state.stage],
       toStatus: state.toStatus,
       toStatusLabel: TO_STATUS_LABEL[state.toStatus],
-      whereNow: whereNowLabel(state, holderName),
+      whereNow: whereNowLabel(state, holderName, r.inquiry.status),
       holderUserId: r.holderUserId,
       holderName,
       engineerName: holderName ?? (state.toStatus === 'IN_BOX' || state.toStatus === 'NOT_SENT' ? null : lastHolderName),
@@ -1366,6 +1367,9 @@ const SALES_LIST_SELECT = {
   marketRegion: true,
   priority: true,
   createdAt: true,
+  status: true,
+  salesAssigneeUserId: true,
+  createdBy: true,
   quotationFlow: { select: LIST_SELECT },
 } satisfies Prisma.CommercialInquirySelect;
 
@@ -1400,6 +1404,7 @@ function salesListRow(r: SalesInquiryRow): ListRow {
       marketRegion: r.marketRegion,
       priority: r.priority,
       createdAt: r.createdAt,
+      status: r.status,
     },
   };
 }
@@ -1509,6 +1514,23 @@ export function salesListWhere(filter: SalesListFilter, owner: { actor: RequestA
   return { AND: and };
 }
 
+/**
+ * The Sales owner a list row shows, by the rule of the "Mine" list (salesOwnerWhere): a Sales manager's Change
+ * owner, else the Sales user on the path row, else, before it was sent, the assignee or the creator.
+ */
+export function salesListOwnerRef(r: {
+  commercialMetadata: unknown;
+  salesAssigneeUserId: string | null;
+  createdBy: string | null;
+  quotationFlow: { salesUserId: string | null } | null;
+}): { userId: string | null; name: string | null } {
+  const changed = readSalesOwnerChange(r.commercialMetadata)?.userId;
+  if (changed) return { userId: changed, name: null };
+  if (r.quotationFlow) return { userId: r.quotationFlow.salesUserId, name: null };
+  if (r.salesAssigneeUserId) return { userId: r.salesAssigneeUserId, name: null };
+  return { userId: null, name: r.createdBy?.trim() || null };
+}
+
 /** Sales: every quotation (current version), sent or not, with where it is now, the counters and its versions. */
 export async function listSalesQuotationFlows(filter: FlowListFilter & SalesListFilter, actor: RequestActor) {
   const who = requireActor(actor);
@@ -1522,13 +1544,18 @@ export async function listSalesQuotationFlows(filter: FlowListFilter & SalesList
     prisma.commercialInquiry.findMany({ where, orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }], skip, take, select: SALES_LIST_SELECT }),
   ]);
   const rows = inquiries.map(salesListRow);
-  const decorated = await decorateRows(rows, who.roles);
-  const extras = await salesRowExtras(rows);
+  const owners = inquiries.map(salesListOwnerRef);
+  const [decorated, extras, ownerNames] = await Promise.all([decorateRows(rows, who.roles), salesRowExtras(rows), userNames(owners.map((o) => o.userId))]);
   return {
     page,
     pageSize,
     total,
-    rows: decorated.map((r, i) => ({ ...r, ...extras[i] })),
+    rows: decorated.map((r, i) => ({
+      ...r,
+      ...extras[i],
+      /** The quotation's current Sales owner, for the Owner column. */
+      salesOwnerName: (owners[i].userId ? ownerNames.get(owners[i].userId!) : owners[i].name) ?? null,
+    })),
   };
 }
 
@@ -1561,6 +1588,7 @@ async function salesRowExtras(rows: ListRow[]) {
             versionNo: true,
             isCurrent: true,
             createdAt: true,
+            status: true,
             quotationFlow: { select: { stage: true, toStatus: true, holderUserId: true, lastAction: true } },
           },
         }),
@@ -1602,7 +1630,7 @@ async function salesRowExtras(rows: ListRow[]) {
             ? 'Replaced by a newer version'
             : !v.quotationFlow && !v.isCurrent
               ? 'Not sent'
-              : whereNowLabel(state, v.quotationFlow?.holderUserId ? holderNames.get(v.quotationFlow.holderUserId) : null),
+              : whereNowLabel(state, v.quotationFlow?.holderUserId ? holderNames.get(v.quotationFlow.holderUserId) : null, v.status),
         };
       }),
     };

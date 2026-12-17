@@ -6,6 +6,7 @@ import React from 'react';
 import type { FollowUpLoadRow, FollowUpPage } from '../../services/technicalOfficeDashboardApiService';
 import { DashboardStatCard } from '../common/DashboardStatCard';
 import { BarList, ChartFrame, ColumnTrend, DoneMeter } from './DashboardCharts';
+import { formatWorkingDays } from '../../utils/plainCounts';
 
 const pct = (v: number | null) => (v == null ? '—' : `${v}%`);
 const num = (v: number | null, unit: string) => (v == null ? '—' : `${v} ${unit}`);
@@ -52,7 +53,7 @@ export const NowSection: React.FC<{ page: FollowUpPage; onPick: (card: NowCard) 
                 <span className="text-slate-700">{o.customerName}</span>
                 <span className="text-slate-500">{o.statusLabel}</span>
                 {o.holderName && page.scope !== 'engineer' && <span className="text-slate-500">· {o.holderName}</span>}
-                <span className={`ml-auto tabular-nums ${o.late ? 'font-semibold text-red-700' : 'text-slate-800'}`}>{o.days} working days</span>
+                <span className={`ml-auto tabular-nums ${o.late ? 'font-semibold text-red-700' : 'text-slate-800'}`}>{formatWorkingDays(o.days)}</span>
               </li>
             ))}
           </ul>

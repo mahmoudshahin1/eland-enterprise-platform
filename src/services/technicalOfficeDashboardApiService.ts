@@ -93,7 +93,16 @@ export interface AssignQuery {
 export interface AssignSummary {
   generatedAt: string;
   cards: Record<AssignView, { sales: number; vip: number; total: number }>;
-  engineers: Array<{ id: string; name: string; teamName: string | null; marketRegion: MarketRegion | null; open: number; late: number }>;
+  engineers: Array<{
+    id: string;
+    name: string;
+    teamName: string | null;
+    marketRegion: MarketRegion | null;
+    /** A Technical Office manager: still selectable, never suggested. */
+    isManager?: boolean;
+    open: number;
+    late: number;
+  }>;
 }
 
 // --- Manager insights ------------------------------------------------------------------------

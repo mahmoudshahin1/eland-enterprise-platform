@@ -49,6 +49,46 @@ export const CABLE_PARAM_FIELDS: readonly CableParamField[] = [
   { key: 'approxWeightKgKm', label: 'Weight', kind: 'number', weight: 1, unit: 'kg/km' },
 ];
 
+/*
+ * Voltage is kept as the "Uo/U" pair in kV ("0.6/1", "12/20"). Low-voltage cables are often rated in volts
+ * ("300/500 V", "450/750 V") and the Cable Master writes those pairs without a unit ("450/750"), so a pair
+ * written in volts, or one of the volt ratings written without a unit, is converted to kV ("0.3/0.5").
+ */
+const VOLT_RATINGS = new Set(['300/300', '300/500', '450/750', '600/1000', '1800/3000', '3600/6000']);
+const PAIR = String.raw`(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)`;
+
+function kvFigure(n: number): string {
+  return String(Number(n.toFixed(4)));
+}
+
+function kvFromVolts(uo: string, u: string): string | undefined {
+  const a = Number(uo.replace(',', '.'));
+  const b = Number(u.replace(',', '.'));
+  if (!(a > 0 && b >= a)) return undefined;
+  return `${kvFigure(a / 1000)}/${kvFigure(b / 1000)}`;
+}
+
+/** The Uo/U pair in kV from any voltage text: "0.6/1 kV" → "0.6/1", "300/500 V" → "0.3/0.5", "450/750" → "0.45/0.75". */
+export function cableVoltageKv(raw: unknown): string | undefined {
+  const text = String(raw ?? '');
+  if (!text.trim()) return undefined;
+  const kvPair = text.match(new RegExp(`${PAIR}\\s*(?:\\(\\s*\\d+(?:[.,]\\d+)?\\s*\\)\\s*)?k\\s*v`, 'i'));
+  if (kvPair) return normaliseVoltage(kvPair[0]);
+  const voltPair = text.match(new RegExp(`${PAIR}\\s*v\\b`, 'i'));
+  if (voltPair) return kvFromVolts(voltPair[1], voltPair[2]);
+  // A known volt rating written without a unit, not part of a size such as "1x300/500".
+  for (const m of text.matchAll(new RegExp(`(?<![\\dx×.,/])${PAIR}(?![\\d.,/])`, 'gi'))) {
+    if (VOLT_RATINGS.has(`${Number(m[1])}/${Number(m[2])}`)) return kvFromVolts(m[1], m[2]);
+  }
+  return normaliseVoltage(text);
+}
+
+/** A voltage for people to read: "0.3/0.5 kV". Text that is no voltage pair is shown as written. */
+export function cableVoltageLabel(raw: unknown): string {
+  const kv = cableVoltageKv(raw);
+  return kv ? `${kv} kV` : String(raw ?? '').trim();
+}
+
 export const CORE_PARAM_KEYS: readonly CableParamKey[] = ['conductor', 'cores', 'sizeMm2', 'voltage'];
 
 export function paramLabel(key: CableParamKey): string {
@@ -103,6 +143,8 @@ export function readCableParameters(text: string): CableParams {
   const parsed = parseCableRequest(text);
   const figures = readCableFigures(text);
   const out: CableParams = { ...parsed };
+  const voltage = cableVoltageKv(text);
+  if (voltage) out.voltage = voltage;
   if (figures.outerDiameterMm) out.outerDiameterMm = figures.outerDiameterMm;
   if (figures.approxWeightKgKm) out.approxWeightKgKm = figures.approxWeightKgKm;
   return out;
@@ -198,7 +240,7 @@ export function applyCableField(params: CableParams, field: CableParamKey, rawVa
       return Boolean(v);
     }
     case 'voltage': {
-      const v = normaliseVoltage(/k\s*v|\/|v\b/i.test(value) ? value : `${value} kV`);
+      const v = cableVoltageKv(/k\s*v|\/|v\b/i.test(value) ? value : `${value} kV`);
       if (v) params.voltage = v;
       return Boolean(v);
     }
@@ -228,7 +270,7 @@ export function describeCableParams(p: CableParams): string {
   const layers = [p.conductor === 'CU' ? 'Cu' : p.conductor === 'AL' ? 'Al' : null, p.insulation, p.screen, p.armour && p.armour !== 'NONE' ? p.armour : null, p.sheath]
     .filter(Boolean)
     .join(' / ');
-  const voltage = p.voltage ? `${p.voltage} kV` : '';
+  const voltage = p.voltage ? cableVoltageLabel(p.voltage) : '';
   const csa = p.cores && p.sizeMm2 ? `${p.cores}x${p.sizeMm2}${p.screenMm2 ? `/${p.screenMm2}` : ''} mm2` : '';
   return [layers, voltage, csa, p.standard].filter(Boolean).join(' ').trim();
 }
@@ -246,7 +288,10 @@ export function cleanCableParams(input: unknown): CableParams {
       if (n !== undefined) (out as Record<string, unknown>)[f.key] = n;
     } else {
       const text = String(v).trim().slice(0, 60);
-      if (text) (out as Record<string, unknown>)[f.key] = f.key === 'conductor' ? text.toUpperCase() : text;
+      if (!text) continue;
+      // Older saved parameters may hold a volt rating ("300/500"): keep every voltage in kV.
+      if (f.key === 'voltage') (out as Record<string, unknown>)[f.key] = cableVoltageKv(text) ?? text;
+      else (out as Record<string, unknown>)[f.key] = f.key === 'conductor' ? text.toUpperCase() : text;
     }
   }
   return out;

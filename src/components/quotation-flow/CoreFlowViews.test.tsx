@@ -176,15 +176,16 @@ describe('request tracker (plan screen 9)', () => {
     assert.equal(formatWorkingDuration(90 * 60 * 1000), '1.5 h');
   });
 
-  it('draws every step with department, person, email and badge', () => {
+  it('draws every step with department, person (email when pointing at it), badge and one duration', () => {
     const html = renderToString(<FlowTracker flow={detail()} />);
     const created = html.indexOf('Created');
     const released = html.indexOf('Released to Costing');
     assert.ok(created > 0 && released > created, 'Created comes before the release');
-    assert.match(html, /sara@energya\.test/);
-    assert.match(html, /eng1@energya\.test/);
-    assert.match(html, /\+2\.5 h/);
-    assert.match(html, />Start</);
+    assert.match(html, /title="sara@energya\.test"/);
+    assert.match(html, /title="eng1@energya\.test"/);
+    assert.doesNotMatch(html, />sara@energya\.test</, 'the email is not printed next to the name');
+    assert.doesNotMatch(html, /\+2\.5 h/, 'no second duration beside each step');
+    assert.match(html, /Stayed 2\.5 h/);
     assert.equal((html.match(/data-testid="flow-tracker-step"/g) || []).length, 4);
   });
 });

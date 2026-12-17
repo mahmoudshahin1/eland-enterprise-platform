@@ -4,14 +4,14 @@
  */
 import type { CustomCableMatchPrefill } from '../designBomCableMatch';
 import type { ComparedAttribute } from '../nearestCable';
-import { describeCableParams, type CableParams } from './cableParameters';
+import { cableVoltageLabel, describeCableParams, type CableParams } from './cableParameters';
 
 const CONDUCTOR_NAME: Record<string, string> = { CU: 'Copper', AL: 'Aluminium' };
 
 /** The editor's attribute columns from cable parameters (only the ones that are known). */
 export function attributesFromCableParams(p: CableParams): Partial<Record<ComparedAttribute, string>> {
   const out: Partial<Record<ComparedAttribute, string>> = {};
-  if (p.voltage) out.voltage = `${p.voltage} kV`;
+  if (p.voltage) out.voltage = cableVoltageLabel(p.voltage);
   if (p.standard) out.standard = p.standard;
   if (p.cores) out.cores = String(p.cores);
   if (p.conductor) out.conductor = CONDUCTOR_NAME[p.conductor] ?? p.conductor;

@@ -101,6 +101,44 @@ describe('Sales page tabs (item 29)', { skip }, () => {
   });
 });
 
+describe('Sales Quotations list: default scope and Owner column (clean-install finding)', { skip }, () => {
+  let restore: (() => void) | null = null;
+  afterEach(() => {
+    restore?.();
+    restore = null;
+  });
+  const row = {
+    inquiryId: 'q9', inquiryNumber: 'QUO-26-00009', versionNo: 1, isUpdate: false, customerName: 'Delta Grid', projectName: 'Substation',
+    marketRegion: 'LOCAL', marketRegionLabel: 'Local', priority: 'NORMAL', stage: 'SALES', toStatus: 'NOT_SENT', whereNow: 'With Sales',
+    counters: { totalWorkingDays: 0, technicalOfficeWorkingDays: 0, technicalOfficeDueDays: 3, technicalOfficeTone: 'NOT_STARTED', departmentWorkingDays: { SALES: 0, TECHNICAL_OFFICE: 0, PROCUREMENT: 0, COSTING: 0 }, holdWorkingDays: 0 }, versions: [], departmentNow: { department: null, label: null, workingDays: 0 }, versionCreatedAt: '2026-12-01T00:00:00Z',
+    salesOwnerName: 'Rana Rep',
+  };
+  const listRoute = (call: FetchCall) =>
+    pathOf(call.url) === '/api/quotation-flow/sales/quotations' ? { body: { page: 1, pageSize: 25, total: 1, rows: [row] } } : route(call);
+  const listCalls = (calls: FetchCall[]) => calls.filter((c) => pathOf(c.url) === '/api/quotation-flow/sales/quotations');
+
+  it('a Sales manager opens on All, with the Owner column', async () => {
+    const dom = installDom(salesManager, listRoute);
+    restore = dom.restore;
+    const ui = await mount(<SalesQuotations />, '/internal/quotations?tab=quotations');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-path-owner"]')), 'the list row');
+    const last = listCalls(dom.calls).pop()!;
+    assert.equal(new URL(last.url, 'http://x').searchParams.get('scope'), null, 'every quotation, not only his own');
+    assert.equal(ui.byTestId('sales-path-owner').textContent, 'Rana Rep');
+    assert.ok(ui.all('[data-testid="sales-path-table"] th').some((th) => th.textContent === 'Owner'));
+    await ui.unmount();
+  });
+
+  it('a Sales representative still opens on Mine', async () => {
+    const dom = installDom(salesRep, listRoute);
+    restore = dom.restore;
+    const ui = await mount(<SalesQuotations />, '/internal/quotations?tab=quotations');
+    await ui.waitFor(() => listCalls(dom.calls).length > 0, 'the list read');
+    assert.equal(new URL(listCalls(dom.calls).pop()!.url, 'http://x').searchParams.get('scope'), 'mine');
+    await ui.unmount();
+  });
+});
+
 describe('Sales address rules and sidebar highlight', () => {
   it('maps every old and new address to its view', () => {
     assert.equal(salesWorkspaceRoute('?tab=quotations').view, 'quotations');

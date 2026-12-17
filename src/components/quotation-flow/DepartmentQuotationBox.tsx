@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ACTION_LABEL as ACTION_DONE_LABEL } from '../../domain/quotationFlow';
-import { RefreshCw } from 'lucide-react';
+import { ChevronRight, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { liveTopics } from '../../domain/liveTopics';
 import { useLiveRefresh } from '../../services/live/useLiveRefresh';
@@ -52,6 +52,29 @@ export const DepartmentQuotationBox: React.FC<{
   const [action, setAction] = useState<FlowAction | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  // Below the xl layout the selected quotation sits under the list: bring it into view when one is picked there.
+  const selectedPanelRef = useRef<HTMLElement | null>(null);
+  const scrollToSelected = useRef(false);
+  const scrollSelectedIntoView = () => {
+    const panel = selectedPanelRef.current;
+    const wide = typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1280px)').matches;
+    if (!wide && panel && typeof panel.scrollIntoView === 'function') panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  const pickFromList = (id: string | null) => {
+    // Open again on the row already selected: the id does not change, so scroll now.
+    if (id && id === selectedId) {
+      scrollToSelected.current = false;
+      scrollSelectedIntoView();
+      return;
+    }
+    scrollToSelected.current = Boolean(id);
+    onSelect(id);
+  };
+  useEffect(() => {
+    if (!scrollToSelected.current || !selectedId) return;
+    scrollToSelected.current = false;
+    scrollSelectedIntoView();
+  }, [selectedId]);
 
   const list = useFlowPage(
     (page) =>
@@ -195,16 +218,31 @@ export const DepartmentQuotationBox: React.FC<{
             loading={list.loading}
             emptyText={text.empty}
             selectedId={selectedId}
-            renderActions={(row) => <WorkflowButton inquiryId={row.inquiryId} compact />}
+            renderActions={(row) => (
+              <div className="flex flex-wrap justify-end gap-1.5">
+                <button
+                  type="button"
+                  className="eq-btn2"
+                  onClick={() => {
+                    setNotice(null);
+                    pickFromList(row.inquiryId);
+                  }}
+                  aria-label={`Open ${row.inquiryNumber} V${row.versionNo}`}
+                >
+                  Open <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+                </button>
+                <WorkflowButton inquiryId={row.inquiryId} compact />
+              </div>
+            )}
             onOpen={(row) => {
               setNotice(null);
-              onSelect(row.inquiryId === selectedId ? null : row.inquiryId);
+              pickFromList(row.inquiryId === selectedId ? null : row.inquiryId);
             }}
             page={list.data ? { page: list.page, pageSize: list.data.pageSize, total: list.data.total, onPage: list.goTo } : undefined}
           />
         </section>
 
-        <aside className="space-y-3" aria-label="Selected quotation">
+        <aside ref={selectedPanelRef} className="space-y-3 scroll-mt-4" aria-label="Selected quotation">
           {!selectedId ? (
             <div className="eq-panel px-4 py-8 text-center text-[13px] text-slate-500">{text.pick}</div>
           ) : detailError ? (
