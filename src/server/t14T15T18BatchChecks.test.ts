@@ -13,6 +13,7 @@ import {
 import { assertCanViewUploadedCables } from './inquiryCableMatchRepository';
 import { processTicketWorkbookFile } from './ticketCableUploadService';
 import type { RequestActor } from './auth';
+import { notificationDepartment, notificationPaths, notificationRecordPath } from '../domain/notificationTargets';
 
 const root = process.cwd();
 const read = (rel: string) => readFileSync(joinPath(rel), 'utf8');
@@ -144,7 +145,13 @@ describe('T15 — Import Center batch promotion notification wiring', () => {
     const jobs = read('src/server/importCenter/jobs.ts');
     assert.match(jobs, /notifyWorkflowTransition\('C2_BATCH_PROMOTED'/);
     assert.match(read('src/domain/notificationCenter.ts'), /'C2_BATCH_PROMOTED'/);
-    assert.match(read('src/domain/notificationNavigation.ts'), /'C2_BATCH_PROMOTED'/);
+    // The bell routes it to the Technical Office (notificationTargets.ts holds the routing since WP-E).
+    assert.match(read('src/domain/notificationTargets.ts'), /C2_BATCH_PROMOTED: 'technical_office'/);
+    assert.equal(notificationDepartment('C2_BATCH_PROMOTED'), 'technical_office');
+    assert.equal(
+      notificationRecordPath({ eventCode: 'C2_BATCH_PROMOTED', entityType: 'ImportBatch', entityId: 'B-1' }, 'internal'),
+      notificationPaths.vipCables()
+    );
   });
 });
 
