@@ -200,7 +200,8 @@ function stateOf(version: LoadedVersion): FlowState {
 async function previousEngineer(version: LoadedVersion): Promise<string | null> {
   const prisma = prismaOrThrow();
   let candidate = version.quotationFlow?.lastHolderUserId ?? null;
-  if (!candidate && version.inquiryGroupKey) {
+  // A version already sent goes by its own round only: given back to the box, it goes back to the box.
+  if (!candidate && !version.quotationFlow?.sentToTechnicalOfficeAt && version.inquiryGroupKey) {
     // The latest earlier version that went to the Technical Office decides, even when nobody is remembered
     // there (it was given back to the box): an older version's engineer is not picked up past it.
     const earlier = await prisma.quotationFlow.findFirst({

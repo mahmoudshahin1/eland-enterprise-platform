@@ -450,7 +450,9 @@ async function isQuotationSalesOwner(
 ): Promise<boolean> {
   if (!actor.id) return false;
   if (family.some((row) => row.salesAssigneeUserId === actor.id)) return true;
-  const sent = await tx.quotationFlow.count({ where: { inquiryId: { in: family.map((row) => row.id) }, salesUserId: actor.id } });
+  const sent = await tx.quotationFlowEvent.count({
+    where: { inquiryId: { in: family.map((row) => row.id) }, action: 'send_to_technical_office', actorUserId: actor.id },
+  });
   if (sent > 0) return true;
   const first = family.reduce<(typeof family)[number] | null>((a, row) => (!a || (row.versionNo ?? 1) < (a.versionNo ?? 1) ? row : a), null);
   const names = [actor.name, actor.email].filter((v): v is string => Boolean(v));

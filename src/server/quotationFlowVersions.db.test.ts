@@ -422,6 +422,17 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
     assert.equal(sent.toStatus, 'IN_BOX');
   });
 
+  it('the same version resent after it was given back to the box goes to the box, not to an older engineer', async () => {
+    const row = await at('released');
+    const v2 = await copy(row.id);
+    assert.equal((await send(v2.id)).holderUserId, people.eng1.id);
+    await act(v2.id, 'return_to_box', people.eng1, { comment: 'Leaving for a week' });
+    await act(v2.id, 'return_to_sales', people.manager, { comment: 'Add the drawing first' });
+    const resent = await send(v2.id);
+    assert.equal(resent.holderUserId, null);
+    assert.equal(resent.toStatus, 'IN_BOX');
+  });
+
   it('the counters of a new version made after a reject keep running with Sales', async () => {
     const row = await at('rejected');
     const v2 = await copy(row.id);
