@@ -8,7 +8,7 @@ import { StaffApprovePricingControl } from '../inquiry-quotation/StaffApprovePri
 import { flowActorRoles } from '../../domain/quotationFlow';
 import { DepartmentQuotationBox } from '../quotation-flow/DepartmentQuotationBox';
 import { Tabs } from '../ui/Tabs';
-import { COSTING_TAB_EVENT } from '../costing/v3/costingV3Nav';
+import { COSTING_TAB_EVENT, isCostingV3Page } from '../costing/v3/costingV3Nav';
 
 /** `?tab=quotation_box` opens the Costing box (the link in the path's notifications; the Costing landing page). */
 export const COSTING_QUOTATION_BOX_TAB = 'quotation_box';
@@ -32,9 +32,11 @@ export const CostingHub: React.FC = () => {
   const inquiryParam = searchParams.get('inquiry');
   const [view, setView] = useState<CostingHubView>(() => (tabParam === COSTING_QUOTATION_BOX_TAB && canSeeQuotationBox ? 'quotation_box' : 'workspace'));
   const locationKey = useLocation().key;
-  // A notification link (or the sidebar's Costing box entry) followed while the page is open switches to the box.
+  // The view follows the address: a notification link (or the sidebar's Costing box entry) followed while the
+  // page is open switches to the box, and Back/Forward to a costing page (or no tab) switches to the workspace.
   useEffect(() => {
     if (tabParam === COSTING_QUOTATION_BOX_TAB && canSeeQuotationBox) setView('quotation_box');
+    else if (!tabParam || isCostingV3Page(tabParam)) setView('workspace');
   }, [tabParam, inquiryParam, canSeeQuotationBox, locationKey]);
   // A costing page picked in the sidebar while the box is open switches back to the workspace.
   useEffect(() => {

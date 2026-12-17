@@ -362,16 +362,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             onClick={() => {
                               if (item.href) {
                                 setIsOpenMobile(false);
-                                navigate(item.href);
+                                // Already in the Costing box: go back to its list without adding a history entry.
+                                navigate(item.href, { replace: costingBoxActive });
                                 return;
                               }
                               setCostingPage(item.id);
                               const url = new URL(window.location.href);
-                              // Leaving the Costing box: its selected quotation does not belong to the workspace page.
-                              if (costingBoxActive) url.searchParams.delete('inquiry');
-                              setCostingBoxActive(false);
                               url.searchParams.set('tab', item.id);
-                              window.history.replaceState({}, '', url.toString());
+                              if (costingBoxActive) {
+                                // Leaving the Costing box: its selected quotation does not belong to the workspace page,
+                                // and the router must see the new address so Back and later links stay in step.
+                                url.searchParams.delete('inquiry');
+                                navigate({ search: url.search, hash: url.hash }, { replace: true });
+                              } else {
+                                window.history.replaceState({}, '', url.toString());
+                              }
+                              setCostingBoxActive(false);
                               window.dispatchEvent(
                                 new CustomEvent<CostingTabNavigation>(COSTING_TAB_EVENT, {
                                   detail: { page: item.id, intent: item.intent },
