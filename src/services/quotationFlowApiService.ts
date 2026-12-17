@@ -212,6 +212,8 @@ export interface QuotationFlowDetail {
   stageEnteredAt: string | null;
   counters: FlowCounters;
   availableActions: FlowAction[];
+  /** Why this Sales user cannot send the version to the Technical Office (only its Sales owner can), or null. */
+  sendToTechnicalOfficeBlockedReason?: string | null;
   containerStudyShownByDefault: boolean;
   /** When Sales first sent this version to the Technical Office; region and priority are fixed from then on. */
   sentToTechnicalOfficeAt: string | null;
@@ -598,6 +600,6 @@ export const quotationFlowLinks = {
   technicalOffice: (inquiryId: string) => `/internal/technical-office/quotations/${id(inquiryId)}`,
   sales: (inquiryId: string) => `/internal/quotations?tab=technical_path&inquiry=${id(inquiryId)}`,
   costing: (inquiryId: string) => `/internal/costing?tab=quotation_box&inquiry=${id(inquiryId)}`,
-  procurement: (inquiryId: string) => `/internal/departments?box=procurement&inquiry=${id(inquiryId)}`,
-  planning: (inquiryId: string) => `/internal/departments?box=planning&inquiry=${id(inquiryId)}`,
+  procurement: (inquiryId: string) => `/internal/procurement?inquiry=${id(inquiryId)}`,
+  planning: (inquiryId: string) => `/internal/planning?inquiry=${id(inquiryId)}`,
 };

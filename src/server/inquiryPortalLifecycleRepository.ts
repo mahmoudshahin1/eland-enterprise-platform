@@ -443,7 +443,7 @@ const NEW_VERSION_CONFLICT_MESSAGE =
  * Office, or the person who created the first version. Later versions' creators do not count, so copying
  * a version (a Sales manager may copy any) does not make someone the owner.
  */
-async function isQuotationSalesOwner(
+export async function isQuotationSalesOwner(
   tx: Prisma.TransactionClient,
   family: Array<{ id: string; versionNo: number | null; salesAssigneeUserId?: string | null; createdBy?: string | null }>,
   actor: RequestActor
@@ -455,7 +455,8 @@ async function isQuotationSalesOwner(
   });
   if (sent > 0) return true;
   const first = family.reduce<(typeof family)[number] | null>((a, row) => (!a || (row.versionNo ?? 1) < (a.versionNo ?? 1) ? row : a), null);
-  const names = [actor.name, actor.email].filter((v): v is string => Boolean(v));
+  // The stored creator is the creator's name, else email, else id (v2InquiryConfigurationRepository).
+  const names = [actor.name, actor.email, actor.id].filter((v): v is string => Boolean(v));
   return Boolean(first?.createdBy && names.includes(first.createdBy));
 }
 

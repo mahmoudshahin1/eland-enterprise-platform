@@ -180,6 +180,25 @@ export interface FlowActionInput {
   answer?: 'AVAILABLE' | 'NOT_AVAILABLE' | null;
   /** send_to_technical_office: the engineer who held the earlier round, if still active. */
   previousEngineerId?: string | null;
+  /**
+   * send_to_technical_office: whether the actor is the quotation's Sales owner (assigned to it, sent a version
+   * of it, or created its first version). Left out when the caller does not know it.
+   */
+  salesOwner?: boolean;
+}
+
+export const SEND_TO_TECHNICAL_OFFICE_OWNER_ONLY = "Only the quotation's Sales owner sends it to the Technical Office.";
+
+/**
+ * Owner decision (17 Dec, item 0): only the quotation's Sales owner sends it to the Technical Office. A Sales
+ * manager who is not the owner does not (sending speaks for the owner, and an earlier rule already keeps a
+ * manager's send from taking ownership); a system administrator keeps the platform override.
+ * Returns the plain reason it is refused, or null.
+ */
+export function sendToTechnicalOfficeRefusedReason(roles: FlowActorRoles, salesOwner: boolean | undefined): string | null {
+  if (!roles.sales) return 'Only Sales sends a quotation to the Technical Office.';
+  if (roles.admin || salesOwner === undefined) return null;
+  return salesOwner ? null : SEND_TO_TECHNICAL_OFFICE_OWNER_ONLY;
 }
 
 export interface FlowTransition {
@@ -236,7 +255,8 @@ export function planFlowTransition(state: FlowState, input: FlowActionInput): Fl
   const keep = { lastHolderUserId: state.lastHolderUserId ?? null, roundNo: round };
   switch (input.action) {
     case 'send_to_technical_office': {
-      if (!roles.sales) throw new FlowRuleError('Only Sales sends a quotation to the Technical Office.', 'FORBIDDEN');
+      const refused = sendToTechnicalOfficeRefusedReason(roles, input.salesOwner);
+      if (refused) throw new FlowRuleError(refused, 'FORBIDDEN');
       requireStage(state, ['SALES'], 'Sending to the Technical Office');
       requireStatus(state, ['NOT_SENT', 'RETURNED_TO_SALES'], 'Sending to the Technical Office');
       const engineer = input.previousEngineerId ?? null;
@@ -398,11 +418,17 @@ export function planFlowTransition(state: FlowState, input: FlowActionInput): Fl
 }
 
 /** Steps the actor may take now (for the buttons on screen). Release's file check is separate. */
-export function availableFlowActions(state: FlowState, actorUserId: string, roles: FlowActorRoles): FlowAction[] {
+export function availableFlowActions(
+  state: FlowState,
+  actorUserId: string,
+  roles: FlowActorRoles,
+  context: { salesOwner?: boolean } = {}
+): FlowAction[] {
   const probe: Partial<Record<FlowAction, Partial<FlowActionInput>>> = {
     assign: { targetUserId: '__probe__' },
     delegate: { targetUserId: '__probe__' },
     procurement_reply: { answer: 'AVAILABLE' },
+    send_to_technical_office: { salesOwner: context.salesOwner },
   };
   return FLOW_ACTIONS.filter((action) => {
     try {

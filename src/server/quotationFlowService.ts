@@ -11,9 +11,11 @@ import { Prisma, type QuotationMarketRegion, type QuotationPriority } from '@pri
 import { getPrisma } from './db';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import type { RequestActor } from './auth';
+import { isQuotationSalesOwner } from './inquiryPortalLifecycleRepository';
 import {
   ACTION_LABEL,
   availableFlowActions,
+  sendToTechnicalOfficeRefusedReason,
   computeFlowCounters,
   COUNTER_DEPARTMENT_LABEL,
   currentDepartmentCounter,
@@ -173,6 +175,7 @@ async function loadVersion(inquiryId: string) {
       priority: true,
       createdAt: true,
       createdBy: true,
+      customerId: true,
       salesAssigneeUserId: true,
       commercialMetadata: true,
       quotationFlow: true,
@@ -183,6 +186,23 @@ async function loadVersion(inquiryId: string) {
 }
 
 type LoadedVersion = Awaited<ReturnType<typeof loadVersion>>;
+
+/**
+ * Whether the actor is the quotation's Sales owner, for the send to the Technical Office (item 0): assigned to
+ * it, sent any version of it, or created its first version (the same owner as for a new version). Asked only
+ * of Sales users who are not administrators; undefined for everyone else (the rule does not apply to them).
+ */
+async function salesOwnerForSend(version: LoadedVersion, who: { roles: FlowActorRoles }, actor: RequestActor): Promise<boolean | undefined> {
+  if (!who.roles.sales || who.roles.admin) return undefined;
+  const prisma = prismaOrThrow();
+  const group = version.inquiryGroupKey || version.inquiryNumber;
+  // Only this customer's rows: another customer's inquiry that shares an old key is not a version.
+  const family = await prisma.commercialInquiry.findMany({
+    where: { OR: [{ inquiryGroupKey: group, customerId: version.customerId }, { id: version.id }] },
+    select: { id: true, versionNo: true, salesAssigneeUserId: true, createdBy: true },
+  });
+  return isQuotationSalesOwner(prisma, family, actor);
+}
 
 function stateOf(version: LoadedVersion): FlowState {
   const f = version.quotationFlow;
@@ -366,6 +386,7 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
       targetUserId,
       answer,
       previousEngineerId: action === 'send_to_technical_office' ? await previousEngineer(version) : null,
+      salesOwner: action === 'send_to_technical_office' ? await salesOwnerForSend(version, who, actor) : undefined,
     });
   } catch (err) {
     if (err instanceof FlowRuleError) throw new QuotationFlowError(err.message, err.code);
@@ -555,7 +576,14 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
   ]);
   const counters = computeFlowCounters({ createdAt, events, now: new Date() });
   const onPath = !isVipInquiry(version);
-  const actions = version.isCurrent && onPath && canJoinPath(version) && version.status !== 'CANCELLED' && version.status !== 'CLOSED' ? availableFlowActions(state, who.id, who.roles) : [];
+  const canAct = version.isCurrent && onPath && canJoinPath(version) && version.status !== 'CANCELLED' && version.status !== 'CLOSED';
+  // The Send button shows only to the quotation's Sales owner (item 0); the owner is asked only while it is with Sales.
+  const salesOwner = canAct && state.stage === 'SALES' ? await salesOwnerForSend(version, who, actor) : undefined;
+  const actions = canAct ? availableFlowActions(state, who.id, who.roles, { salesOwner }) : [];
+  const sendBlockedReason =
+    canAct && state.stage === 'SALES' && ['NOT_SENT', 'RETURNED_TO_SALES'].includes(state.toStatus)
+      ? sendToTechnicalOfficeRefusedReason(who.roles, salesOwner)
+      : null;
   return {
     inquiryId: version.id,
     // Every version shows the quotation's number (the first version's), as in Inquiries & Quotes.
@@ -582,6 +610,8 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
     onTechnicalOfficePath: onPath,
     counters,
     availableActions: actions,
+    /** Why a Sales user cannot send this version to the Technical Office (not its Sales owner), or null. */
+    sendToTechnicalOfficeBlockedReason: who.roles.sales ? sendBlockedReason : null,
     containerStudyShownByDefault: containerStudyShownByDefault(version.marketRegion),
     /** The tracker's first step: when the first version was made, and by whom. */
     created: { at: createdAt, byName: createdBy, byEmail: contacts.creatorEmail },

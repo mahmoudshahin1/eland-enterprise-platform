@@ -14,6 +14,7 @@ import {
   planFlowTransition,
   readFlowLockMeta,
   flowPricingBlockedReason,
+  sendToTechnicalOfficeRefusedReason,
   isSentOnTechnicalOfficePath,
   workingDaysBetween,
   type FlowState,
@@ -247,5 +248,28 @@ describe('box and region helpers', () => {
     // A Draft never sent is still edited in place.
     const draft = { id: 'v1', versionNo: 1, isCurrent: true, status: 'DRAFT', commercialMetadata: {} };
     assert.equal(decideCopyToNewVersion({ source: draft, family: [draft], mode: 'STAFF', sentOnPath: isSentOnTechnicalOfficePath }).ok, false);
+  });
+});
+
+describe('Only the Sales owner sends to the Technical Office (item 0)', () => {
+  const notSent: FlowState = { stage: 'SALES', toStatus: 'NOT_SENT', holderUserId: null };
+  const salesManager = flowActorRoles({ roles: ['SALES_MANAGER'] });
+  const admin = flowActorRoles({ roles: ['SYSTEM_ADMINISTRATOR'] });
+
+  it('refuses a Sales user, the Sales manager included, who is not the owner', () => {
+    for (const roles of [sales, salesManager]) {
+      assert.throws(
+        () => planFlowTransition(notSent, { action: 'send_to_technical_office', actorUserId: 'u', roles, salesOwner: false }),
+        (err: unknown) => err instanceof FlowRuleError && err.code === 'FORBIDDEN' && /Sales owner sends it/.test(err.message)
+      );
+      assert.equal(availableFlowActions(notSent, 'u', roles, { salesOwner: false }).includes('send_to_technical_office'), false);
+      assert.equal(availableFlowActions(notSent, 'u', roles, { salesOwner: true }).includes('send_to_technical_office'), true);
+    }
+  });
+
+  it('keeps the administrator override and leaves non-Sales roles refused as before', () => {
+    assert.equal(sendToTechnicalOfficeRefusedReason(admin, false), null);
+    assert.equal(sendToTechnicalOfficeRefusedReason(sales, true), null);
+    assert.match(String(sendToTechnicalOfficeRefusedReason(engineer, true)), /Only Sales sends/);
   });
 });

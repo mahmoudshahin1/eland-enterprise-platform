@@ -60,7 +60,12 @@ export function salesListQuery(filters: SalesPathFilters, page: number) {
 }
 
 /** Region and priority can be set by Sales only on the current version before it is sent. */
-export function canEditRouting(detail: Pick<QuotationFlowDetail, 'isCurrent' | 'toStatus' | 'stage' | 'availableActions'>, isSales: boolean) {
+export function canEditRouting(
+  detail: Pick<QuotationFlowDetail, 'isCurrent' | 'toStatus' | 'stage' | 'availableActions' | 'sendToTechnicalOfficeBlockedReason'>,
+  isSales: boolean
+) {
+  // Only the quotation's Sales owner sends it, so only they set its region and priority (item 0).
+  if (detail.sendToTechnicalOfficeBlockedReason) return false;
   return detail.isCurrent && detail.stage === 'SALES' && detail.toStatus === 'NOT_SENT' && (isSales || detail.availableActions.includes('send_to_technical_office'));
 }
 
@@ -488,6 +493,11 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
                 </button>
               </div>
 
+              {detail.sendToTechnicalOfficeBlockedReason && (
+                <p className="border border-[#ccdcec] bg-[#f4f8fc] px-3 py-2 text-[13px] text-[#002f60]" role="note" data-testid="sales-path-send-owner-only">
+                  {detail.sendToTechnicalOfficeBlockedReason}
+                </p>
+              )}
               {detail.onTechnicalOfficePath === false && (
                 <p className="border border-[#ccdcec] bg-[#f4f8fc] px-3 py-2 text-[13px] text-[#002f60]" role="note" data-testid="sales-path-vip-note">
                   This is a VIP (Eland) inquiry. It keeps its own flow and does not go to the Technical Office.
