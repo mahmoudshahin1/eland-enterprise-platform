@@ -1533,7 +1533,7 @@ function hasAnyAdvancedFilter(query) {
   );
 }
 function toCableSearchHit(row2) {
-  const num16 = (v) => {
+  const num17 = (v) => {
     if (v == null || v === "") return null;
     const n2 = Number(v);
     return Number.isFinite(n2) ? n2 : null;
@@ -1553,8 +1553,8 @@ function toCableSearchHit(row2) {
     armour: row2.armour ?? null,
     sheath: row2.sheath ?? null,
     description: row2.description,
-    diameterMm: num16(row2.diameter),
-    weightKgKm: num16(row2.weight)
+    diameterMm: num17(row2.diameter),
+    weightKgKm: num17(row2.weight)
   };
 }
 function cableSearchHitHasCostingLeak(hit) {
@@ -1798,7 +1798,7 @@ function catalogProductHasCostingLeak(product) {
   return CABLE_SEARCH_FORBIDDEN_RESULT_KEYS.some((k) => keys.includes(k));
 }
 function toCustomerCatalogProduct(row2) {
-  const num16 = (v) => {
+  const num17 = (v) => {
     if (v == null || v === "") return null;
     const n2 = Number(v);
     return Number.isFinite(n2) ? n2 : null;
@@ -1819,8 +1819,8 @@ function toCustomerCatalogProduct(row2) {
     armour: row2.armour ?? null,
     sheath: row2.sheath ?? null,
     standard: row2.standard ?? null,
-    diameterMm: num16(row2.diameter),
-    weightKgKm: num16(row2.weight),
+    diameterMm: num17(row2.diameter),
+    weightKgKm: num17(row2.weight),
     display
   };
 }
@@ -10942,11 +10942,11 @@ function inquiryDrumScheduleRowsEquivalent(left, right) {
   return a.every((row2, index) => {
     const other = b[index];
     if (!other) return false;
-    const positive8 = row2.drumTolerancePositivePercent ?? row2.drumTolerancePercent;
+    const positive9 = row2.drumTolerancePositivePercent ?? row2.drumTolerancePercent;
     const negative = row2.drumToleranceNegativePercent ?? row2.drumTolerancePercent;
     const otherPositive = other.drumTolerancePositivePercent ?? other.drumTolerancePercent;
     const otherNegative = other.drumToleranceNegativePercent ?? other.drumTolerancePercent;
-    return row2.drumCode === other.drumCode && row2.noOfDrums === other.noOfDrums && row2.cuttingLengthM === other.cuttingLengthM && positive8 === otherPositive && negative === otherNegative;
+    return row2.drumCode === other.drumCode && row2.noOfDrums === other.noOfDrums && row2.cuttingLengthM === other.cuttingLengthM && positive9 === otherPositive && negative === otherNegative;
   });
 }
 function expandPhysicalDrumsFromInquirySchedule(schedule, inquiryLineId) {
@@ -11985,10 +11985,14 @@ function availableFlowActions(state, actorUserId, roles, context = {}) {
     }
   });
 }
-function flowPricingBlockedReason(lock) {
+function flowCostingDone(lock) {
+  return Boolean(lock && lock.toStatus === "RELEASED" && lock.stage !== "COSTING");
+}
+function flowPricingBlockedReason(lock, options = {}) {
   if (!lock) return null;
-  if (lock.toStatus === "RELEASED") return null;
-  return "This version is on the Technical Office path and has not been released yet, so it cannot be priced.";
+  if (lock.toStatus !== "RELEASED") return "This version is on the Technical Office path and has not been released yet, so it cannot be priced.";
+  if (options.requireCostingDone && !flowCostingDone(lock)) return "Costing has not finished this version yet (Costing done), so it cannot be priced.";
+  return null;
 }
 function readFlowLockMeta(commercialMetadata, inquiryId) {
   if (!inquiryId || !commercialMetadata || typeof commercialMetadata !== "object" || Array.isArray(commercialMetadata)) return null;
@@ -12295,6 +12299,38 @@ var init_quotationFlow = __esm({
   }
 });
 
+// src/domain/v2InquiryWorkflow.ts
+function isV2InquiryMetadata(metadata) {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return false;
+  return metadata.workflowChannel === "V2_CONFIGURATION";
+}
+function assertV2StatusTransition(from, to) {
+  const allowed = ALLOWED_TRANSITIONS[from] || [];
+  if (!allowed.includes(to)) {
+    const err = new Error(`Illegal V2 inquiry status transition ${from} \u2192 ${to}.`);
+    err.code = "INVALID_STATE";
+    throw err;
+  }
+}
+function derivePostSubmitStatus(input) {
+  if (input.anyBomBlocked || input.anyEngineeringBlocked) return "ENGINEERING_BLOCKED";
+  if (input.allLinesValid) return "READY_FOR_COMMERCIAL";
+  return "ENGINEERING_REVIEW";
+}
+var ALLOWED_TRANSITIONS;
+var init_v2InquiryWorkflow = __esm({
+  "src/domain/v2InquiryWorkflow.ts"() {
+    ALLOWED_TRANSITIONS = {
+      DRAFT: ["SUBMITTED", "CANCELLED"],
+      SUBMITTED: ["ENGINEERING_REVIEW", "CANCELLED"],
+      ENGINEERING_REVIEW: ["ENGINEERING_BLOCKED", "READY_FOR_COMMERCIAL", "CANCELLED"],
+      ENGINEERING_BLOCKED: ["ENGINEERING_REVIEW", "CANCELLED"],
+      READY_FOR_COMMERCIAL: ["QUOTED", "CANCELLED"],
+      QUOTED: ["CLOSED"]
+    };
+  }
+});
+
 // src/server/inquiryVersionGuard.ts
 function customerSentVersionLockedReason(row2, actor) {
   if (!actor || actor.userType !== "customer") return null;
@@ -12311,7 +12347,7 @@ function quotationFlowPricingBlockedReason(row2) {
   if (lock && row2.isCurrent === false) {
     return `V${row2.versionNo || 1} is an earlier version on the Technical Office path and cannot be priced. Price the current version once it is released.`;
   }
-  return flowPricingBlockedReason(lock);
+  return flowPricingBlockedReason(lock, { requireCostingDone: isV2InquiryMetadata(row2.commercialMetadata) });
 }
 function assertVersionPriceable(row2) {
   if (!row2) return;
@@ -12365,6 +12401,7 @@ var init_inquiryVersionGuard = __esm({
     init_inquiryVersioning();
     init_inquiryProcessCommands();
     init_quotationFlow();
+    init_v2InquiryWorkflow();
     init_domainError();
     init_db();
     init_rbac();
@@ -16541,8 +16578,8 @@ function parseAmount2(value) {
   if (value === null || value === void 0 || value === "") {
     fail("INVALID_RATE_AMOUNT", "Rate amount is required and must be greater than zero.");
   }
-  const num16 = Number(value);
-  if (!Number.isFinite(num16) || num16 <= 0) {
+  const num17 = Number(value);
+  if (!Number.isFinite(num17) || num17 <= 0) {
     fail("INVALID_RATE_AMOUNT", "Rate amount must be greater than zero.");
   }
   return new import_client5.Prisma.Decimal(String(value));
@@ -23564,38 +23601,6 @@ var init_workflowRuntimeRepository = __esm({
   }
 });
 
-// src/domain/v2InquiryWorkflow.ts
-function isV2InquiryMetadata(metadata) {
-  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return false;
-  return metadata.workflowChannel === "V2_CONFIGURATION";
-}
-function assertV2StatusTransition(from, to) {
-  const allowed = ALLOWED_TRANSITIONS2[from] || [];
-  if (!allowed.includes(to)) {
-    const err = new Error(`Illegal V2 inquiry status transition ${from} \u2192 ${to}.`);
-    err.code = "INVALID_STATE";
-    throw err;
-  }
-}
-function derivePostSubmitStatus(input) {
-  if (input.anyBomBlocked || input.anyEngineeringBlocked) return "ENGINEERING_BLOCKED";
-  if (input.allLinesValid) return "READY_FOR_COMMERCIAL";
-  return "ENGINEERING_REVIEW";
-}
-var ALLOWED_TRANSITIONS2;
-var init_v2InquiryWorkflow = __esm({
-  "src/domain/v2InquiryWorkflow.ts"() {
-    ALLOWED_TRANSITIONS2 = {
-      DRAFT: ["SUBMITTED", "CANCELLED"],
-      SUBMITTED: ["ENGINEERING_REVIEW", "CANCELLED"],
-      ENGINEERING_REVIEW: ["ENGINEERING_BLOCKED", "READY_FOR_COMMERCIAL", "CANCELLED"],
-      ENGINEERING_BLOCKED: ["ENGINEERING_REVIEW", "CANCELLED"],
-      READY_FOR_COMMERCIAL: ["QUOTED", "CANCELLED"],
-      QUOTED: ["CLOSED"]
-    };
-  }
-});
-
 // src/services/cuttingLengthValidationService.ts
 function getMinimumProductionLength(cable) {
   const isMV = cable.voltage.includes("kV") && !cable.voltage.includes("0.6/1");
@@ -27245,11 +27250,11 @@ function tokenize2(expression) {
         if (src[i] === ".") hasDot = true;
         i++;
       }
-      const num16 = src.slice(start, i);
-      if (!/^\d+(\.\d+)?$/.test(num16)) {
-        throw new FormulaError("INVALID_SYNTAX", `Invalid number literal "${num16}".`, start);
+      const num17 = src.slice(start, i);
+      if (!/^\d+(\.\d+)?$/.test(num17)) {
+        throw new FormulaError("INVALID_SYNTAX", `Invalid number literal "${num17}".`, start);
       }
-      tokens.push({ type: "NUMBER", value: num16, position: start });
+      tokens.push({ type: "NUMBER", value: num17, position: start });
       continue;
     }
     if (/[A-Za-z_]/.test(ch)) {
@@ -28186,25 +28191,31 @@ async function requiredMetalsForStoredInquiry(inquiryId) {
 }
 async function snapshotMissingInquiryMetalPrices(inquiryId) {
   const prisma5 = requirePrisma24();
-  const inquiry = await prisma5.commercialInquiry.findUnique({
-    where: { id: inquiryId },
-    select: { commercialMetadata: true }
-  });
-  const meta2 = inquiry?.commercialMetadata && typeof inquiry.commercialMetadata === "object" && !Array.isArray(inquiry.commercialMetadata) ? { ...inquiry.commercialMetadata } : {};
-  if (!inquiry) return meta2;
-  const metalDate = readMetalPriceDate(meta2);
-  const [quotes, required] = await Promise.all([
-    metalDate ? getPublishedCableMetalQuotesOnOrBefore(metalDate) : getPublishedCableMetalQuotes(),
-    requiredMetalsForStoredInquiry(inquiryId)
-  ]);
-  const patch = metalHeaderPatchFromPublished(meta2, quotes, required);
-  if (Object.keys(patch).length === 0) return meta2;
-  const next = { ...meta2, ...patch };
+  const inputs = await inquiryMetalPriceSnapshotInputs(inquiryId);
+  if (!inputs) return {};
+  const patch = metalHeaderPatchFromPublished(inputs.meta, inputs.quotes, inputs.required);
+  if (Object.keys(patch).length === 0) return inputs.meta;
+  const next = { ...inputs.meta, ...patch };
   await prisma5.commercialInquiry.update({
     where: { id: inquiryId },
     data: { commercialMetadata: next }
   });
   return next;
+}
+async function inquiryMetalPriceSnapshotInputs(inquiryId) {
+  const prisma5 = requirePrisma24();
+  const inquiry = await prisma5.commercialInquiry.findUnique({
+    where: { id: inquiryId },
+    select: { commercialMetadata: true }
+  });
+  if (!inquiry) return null;
+  const meta2 = inquiry.commercialMetadata && typeof inquiry.commercialMetadata === "object" && !Array.isArray(inquiry.commercialMetadata) ? { ...inquiry.commercialMetadata } : {};
+  const metalDate = readMetalPriceDate(meta2);
+  const [quotes, required] = await Promise.all([
+    metalDate ? getPublishedCableMetalQuotesOnOrBefore(metalDate) : getPublishedCableMetalQuotes(),
+    requiredMetalsForStoredInquiry(inquiryId)
+  ]);
+  return { meta: meta2, quotes, required };
 }
 async function deactivateOtherActive(metalType, keepId, actor) {
   const prisma5 = requirePrisma24();
@@ -29481,8 +29492,8 @@ async function loadDrumPlan(args) {
     const d = byCode.get(code.toUpperCase());
     return d?.unitPrice != null ? { price: Number(d.unitPrice), currency: d.priceCurrency || void 0 } : null;
   };
-  if (args.drumPlanId) {
-    const lines = await prisma5.v2DrumPlanLine.findMany({ where: { drumPlanId: args.drumPlanId }, orderBy: { lineNo: "asc" } });
+  if (args.rows?.length || args.drumPlanId) {
+    const lines = args.rows?.length ? args.rows : await prisma5.v2DrumPlanLine.findMany({ where: { drumPlanId: args.drumPlanId }, orderBy: { lineNo: "asc" } });
     if (lines.length > 0) {
       const unpriced = /* @__PURE__ */ new Set();
       const rows = lines.map((l) => {
@@ -29811,6 +29822,7 @@ async function loadCostSheetInput(args) {
   const weight = Number(cable?.weight);
   const drumPlan = await loadDrumPlan({
     drumPlanId: args.drumPlanId,
+    rows: args.drumPlanRows,
     orderMeters,
     cable: { diameterMm: diameter > 0 ? diameter : null, weightKgKm: weight > 0 ? weight : null },
     preferredDrumCode: line?.drumType || (typeof meta2.drumType === "string" ? meta2.drumType : null),
@@ -29896,6 +29908,7 @@ async function applyCostSheetEngine(preview, args) {
     inquiryId: args.inquiryId,
     inquiryLineId: args.inquiryLineId,
     drumPlanId: args.drumPlanId,
+    drumPlanRows: args.drumPlanRows,
     csPin: args.csPin,
     inquiryMetalPricing: args.inquiryMetalPricing,
     fxContext: args.fxContext
@@ -30466,7 +30479,7 @@ async function resolveActiveConfigurationVersion(costingDate) {
   });
   return version?.id;
 }
-async function executeCostingForInquiryLine(request, actor, options) {
+async function computeInquiryLineCosting(request, actor, options, hooks = {}) {
   const prisma5 = requirePrisma26();
   let csPin = null;
   if (options.inquiryId) {
@@ -30478,15 +30491,18 @@ async function executeCostingForInquiryLine(request, actor, options) {
     if (pin.ok === false) {
       const val = validateCostingRequestInputs(request);
       return {
-        ...notReadyResult(request, val, pin.blockingReasons, pin.code),
-        persisted: false,
-        containerStudyResultId: null
+        kind: "result",
+        result: {
+          ...notReadyResult(request, val, pin.blockingReasons, pin.code),
+          persisted: false,
+          containerStudyResultId: null
+        }
       };
     }
     csPin = pin;
   }
   if (options.inquiryId && options.persist && !request.previewOnly) {
-    const snapped = await snapshotMissingInquiryMetalPrices(options.inquiryId);
+    const snapped = hooks.inquiryMetadata ?? await snapshotMissingInquiryMetalPrices(options.inquiryId);
     request = { ...request, commercialMetadata: snapped };
   }
   let configVersionId = request.configurationVersionId || options.configurationVersionId;
@@ -30515,6 +30531,7 @@ async function executeCostingForInquiryLine(request, actor, options) {
     inquiryId: options.inquiryId,
     inquiryLineId: options.inquiryLineId,
     drumPlanId: options.v2Lineage?.drumPlanId,
+    drumPlanRows: hooks.drumPlanRows,
     csPin,
     inquiryMetalPricing: costSheetMetalPricing,
     fxContext: costSheetFx
@@ -30565,22 +30582,20 @@ async function executeCostingForInquiryLine(request, actor, options) {
   }
   if (!options.persist || request.previewOnly) {
     return {
-      ...preview,
-      ...extensionStamp,
-      persisted: false,
-      containerStudyResultId: csPin?.containerStudyResultId ?? null
+      kind: "result",
+      result: {
+        ...preview,
+        ...extensionStamp,
+        persisted: false,
+        containerStudyResultId: csPin?.containerStudyResultId ?? null
+      }
     };
   }
   if (preview.status === "NOT_READY") {
-    if (options.inquiryLineId) {
-      await prisma5.commercialInquiryLine.update({
-        where: { id: options.inquiryLineId },
-        data: {
-          costingReadinessStatus: "NOT_READY"
-        }
-      });
-    }
-    return { ...preview, ...extensionStamp, persisted: false, containerStudyResultId: csPin?.containerStudyResultId ?? null };
+    return {
+      kind: "notReady",
+      result: { ...preview, ...extensionStamp, persisted: false, containerStudyResultId: csPin?.containerStudyResultId ?? null }
+    };
   }
   const materialCost = Number.isFinite(materialCostNumber) ? materialCostNumber : 0;
   const manufacturingTotal = manufacturingNumber != null ? manufacturingNumber : materialCost;
@@ -30654,110 +30669,135 @@ async function executeCostingForInquiryLine(request, actor, options) {
       freightIncluded: preview.freightIncluded === true
     } : {}
   };
-  const created = await prisma5.$transaction(async (tx) => {
-    const calculationNumber = (await allocateNextNumberTx(tx, "COSTING_CALCULATION")).value;
-    const costingRunNumber = (await allocateNextNumberTx(tx, "COSTING_RUN")).value;
-    const calculation = await tx.costingCalculation.create({
-      data: {
-        calculationNumber,
-        configurationVersionId: configVersionId || null,
-        inquiryId: options.inquiryId || null,
-        inquiryLineId: options.inquiryLineId || null,
-        materialNumber: request.materialNumber,
-        costingDate: new Date(request.costingDate),
-        status: "LOCKED",
-        inputSnapshot,
-        referenceSnapshot,
-        outputSnapshot,
-        configurationSnapshotId: options.v2Lineage?.configurationSnapshotId || null,
-        cuttingLengthPlanId: options.v2Lineage?.cuttingLengthPlanId || null,
-        drumPlanId: options.v2Lineage?.drumPlanId || null,
-        drumPlanVersionNo: options.v2Lineage?.drumPlanVersionNo ?? null,
-        workflowChannel: options.v2Lineage?.workflowChannel || null,
-        containerStudyResultId: csPin?.containerStudyResultId || null,
-        createdBy: actor.name || actor.email || actor.id,
-        snapshots: {
-          create: [
-            { snapshotType: "INPUT", payload: inputSnapshot },
-            { snapshotType: "REFERENCE", payload: referenceSnapshot },
-            {
-              snapshotType: "OUTPUT",
-              payload: outputSnapshot,
-              formulaTrace: preview.layers
-            }
-          ]
-        }
-      }
-    });
-    await tx.costingRun.updateMany({
-      where: {
-        materialNumber: request.materialNumber,
-        isCurrent: true,
-        ...options.inquiryLineId ? { inquiryLineId: options.inquiryLineId } : {}
-      },
-      data: { isCurrent: false }
-    });
-    const run = await tx.costingRun.create({
-      data: {
-        costingRunNumber,
-        materialNumber: request.materialNumber,
-        costingDate: new Date(request.costingDate),
-        currency: request.currency,
-        quantity: request.quantity,
-        lengthMeters: request.lengthMeters,
-        lengthKm: request.lengthMeters / 1e3,
-        engineeringRevision: preview.engineeringRevision || 1,
-        bomVersion: preview.bomVersion || 1,
-        status: preview.layers.length > 0 || preview.costingEngine === "COSTSHEET" ? "CALCULATED" : "INCOMPLETE",
-        configurationVersionId: configVersionId || null,
-        materialCost,
-        scrapCostStatus: preview.scrapCostStatus,
-        manufacturingCost: manufacturingTotal,
-        isCurrent: true,
-        inquiryLineId: options.inquiryLineId || null,
-        drumPlanId: options.v2Lineage?.drumPlanId || null,
-        containerStudyResultId: csPin?.containerStudyResultId || null,
-        createdBy: actor.name || actor.email || actor.id,
-        costingLines: {
-          create: preview.materialBreakdown.filter((line) => line.unitPrice != null).map((line) => ({
-            componentType: "MATERIAL",
-            rawMaterialCode: line.rawMaterialCode,
-            rawMaterialDesc: line.rawMaterialDesc,
-            consumptionPerKm: line.baseConsumptionPerKm,
-            totalConsumption: line.totalConsumption,
-            consumptionUom: line.consumptionUom,
-            price: line.unitPrice,
-            priceCurrency: line.priceCurrency,
-            priceUom: line.consumptionUom,
-            priceBasis: "PER_KG",
-            priceId: line.priceId || null,
-            pricingSource: line.pricingSource || null,
-            masterPrice: line.masterPrice ?? null,
-            masterPriceCurrency: line.masterPriceCurrency ?? null,
-            masterPriceUom: line.masterPriceUom ?? null,
-            inquiryHeaderPrice: line.inquiryHeaderPrice ?? null,
-            inquiryHeaderPriceUom: line.inquiryHeaderPriceUom ?? null,
-            lineCost: line.lineCost,
-            calculationNotes: line.calculationNotes
-          }))
-        }
-      }
-    });
-    if (options.inquiryLineId) {
-      await tx.commercialInquiryLine.update({
-        where: { id: options.inquiryLineId },
-        data: {
-          costingReadinessStatus: preview.calculationWarnings && preview.calculationWarnings.length || (csPin?.warnings.length ?? 0) ? "CALCULATED_WITH_WARNINGS" : "READY_FOR_COSTING",
-          costingRunId: run.id,
-          costingCalculationId: calculation.id,
-          materialCost: lineTotalFinal,
-          materialCostCurrency: request.currency,
-          status: "COSTING_READY"
-        }
-      });
+  return {
+    kind: "ready",
+    computed: {
+      request,
+      options,
+      preview,
+      extensionStamp,
+      csPin,
+      configVersionId,
+      lineTotalFinal,
+      materialCost,
+      manufacturingTotal,
+      inputSnapshot,
+      referenceSnapshot,
+      outputSnapshot
     }
-    return { calculation, run };
+  };
+}
+async function allocateInquiryLineCostingNumbersTx(tx) {
+  const calculationNumber = (await allocateNextNumberTx(tx, "COSTING_CALCULATION")).value;
+  const costingRunNumber = (await allocateNextNumberTx(tx, "COSTING_RUN")).value;
+  return { calculationNumber, costingRunNumber };
+}
+async function persistInquiryLineCostingTx(tx, computed, actor, persistOptions = {}) {
+  const { request, options, preview, csPin, configVersionId, lineTotalFinal, materialCost, manufacturingTotal, inputSnapshot, referenceSnapshot, outputSnapshot } = computed;
+  const { calculationNumber, costingRunNumber } = persistOptions.numbers ?? await allocateInquiryLineCostingNumbersTx(tx);
+  const calculation = await tx.costingCalculation.create({
+    data: {
+      calculationNumber,
+      configurationVersionId: configVersionId || null,
+      inquiryId: options.inquiryId || null,
+      inquiryLineId: options.inquiryLineId || null,
+      materialNumber: request.materialNumber,
+      costingDate: new Date(request.costingDate),
+      status: "LOCKED",
+      inputSnapshot,
+      referenceSnapshot,
+      outputSnapshot,
+      configurationSnapshotId: options.v2Lineage?.configurationSnapshotId || null,
+      cuttingLengthPlanId: options.v2Lineage?.cuttingLengthPlanId || null,
+      drumPlanId: options.v2Lineage?.drumPlanId || null,
+      drumPlanVersionNo: options.v2Lineage?.drumPlanVersionNo ?? null,
+      workflowChannel: options.v2Lineage?.workflowChannel || null,
+      containerStudyResultId: csPin?.containerStudyResultId || null,
+      createdBy: actor.name || actor.email || actor.id,
+      snapshots: {
+        create: [
+          { snapshotType: "INPUT", payload: inputSnapshot },
+          { snapshotType: "REFERENCE", payload: referenceSnapshot },
+          {
+            snapshotType: "OUTPUT",
+            payload: outputSnapshot,
+            formulaTrace: preview.layers
+          }
+        ]
+      }
+    }
   });
+  await tx.costingRun.updateMany({
+    where: persistOptions.retireAllRunsOfLine && options.inquiryLineId ? { inquiryLineId: options.inquiryLineId, isCurrent: true } : {
+      materialNumber: request.materialNumber,
+      isCurrent: true,
+      ...options.inquiryLineId ? { inquiryLineId: options.inquiryLineId } : {}
+    },
+    data: { isCurrent: false }
+  });
+  const run = await tx.costingRun.create({
+    data: {
+      costingRunNumber,
+      materialNumber: request.materialNumber,
+      costingDate: new Date(request.costingDate),
+      currency: request.currency,
+      quantity: request.quantity,
+      lengthMeters: request.lengthMeters,
+      lengthKm: request.lengthMeters / 1e3,
+      engineeringRevision: preview.engineeringRevision || 1,
+      bomVersion: preview.bomVersion || 1,
+      status: preview.layers.length > 0 || preview.costingEngine === "COSTSHEET" ? "CALCULATED" : "INCOMPLETE",
+      configurationVersionId: configVersionId || null,
+      materialCost,
+      scrapCostStatus: preview.scrapCostStatus,
+      manufacturingCost: manufacturingTotal,
+      isCurrent: true,
+      inquiryLineId: options.inquiryLineId || null,
+      drumPlanId: options.v2Lineage?.drumPlanId || null,
+      containerStudyResultId: csPin?.containerStudyResultId || null,
+      createdBy: actor.name || actor.email || actor.id,
+      costingLines: {
+        create: preview.materialBreakdown.filter((line) => line.unitPrice != null).map((line) => ({
+          componentType: "MATERIAL",
+          rawMaterialCode: line.rawMaterialCode,
+          rawMaterialDesc: line.rawMaterialDesc,
+          consumptionPerKm: line.baseConsumptionPerKm,
+          totalConsumption: line.totalConsumption,
+          consumptionUom: line.consumptionUom,
+          price: line.unitPrice,
+          priceCurrency: line.priceCurrency,
+          priceUom: line.consumptionUom,
+          priceBasis: "PER_KG",
+          priceId: line.priceId || null,
+          pricingSource: line.pricingSource || null,
+          masterPrice: line.masterPrice ?? null,
+          masterPriceCurrency: line.masterPriceCurrency ?? null,
+          masterPriceUom: line.masterPriceUom ?? null,
+          inquiryHeaderPrice: line.inquiryHeaderPrice ?? null,
+          inquiryHeaderPriceUom: line.inquiryHeaderPriceUom ?? null,
+          lineCost: line.lineCost,
+          calculationNotes: line.calculationNotes
+        }))
+      }
+    }
+  });
+  if (options.inquiryLineId) {
+    await tx.commercialInquiryLine.update({
+      where: { id: options.inquiryLineId },
+      data: {
+        costingReadinessStatus: preview.calculationWarnings && preview.calculationWarnings.length || (csPin?.warnings.length ?? 0) ? "CALCULATED_WITH_WARNINGS" : "READY_FOR_COSTING",
+        costingRunId: run.id,
+        costingCalculationId: calculation.id,
+        materialCost: lineTotalFinal,
+        materialCostCurrency: request.currency,
+        status: "COSTING_READY"
+      }
+    });
+  }
+  return { calculation, run };
+}
+async function auditInquiryLineCosting(computed, created, actor) {
+  const { request, options, csPin, materialCost } = computed;
   const prismaAudit = getPrisma();
   if (prismaAudit) {
     await prismaAudit.auditEvent.create({
@@ -30786,6 +30826,26 @@ async function executeCostingForInquiryLine(request, actor, options) {
     inquiryId: options.inquiryId,
     inquiryLineId: options.inquiryLineId
   });
+}
+async function executeCostingForInquiryLine(request, actor, options, hooks = {}) {
+  const prisma5 = requirePrisma26();
+  const outcome = await computeInquiryLineCosting(request, actor, options, hooks);
+  if (outcome.kind === "result") return outcome.result;
+  if (outcome.kind === "notReady") {
+    if (options.inquiryLineId) {
+      await prisma5.commercialInquiryLine.update({
+        where: { id: options.inquiryLineId },
+        data: {
+          costingReadinessStatus: "NOT_READY"
+        }
+      });
+    }
+    return outcome.result;
+  }
+  const { computed } = outcome;
+  const created = await prisma5.$transaction((tx) => persistInquiryLineCostingTx(tx, computed, actor));
+  await auditInquiryLineCosting(computed, created, actor);
+  const { preview, extensionStamp, csPin } = computed;
   return {
     ...preview,
     ...extensionStamp,
@@ -30931,6 +30991,10 @@ function assertCostingAllowed(inquiry) {
     throw err;
   }
 }
+function v2CostingLineQuantity(inquiry, line) {
+  if (isSentOnTechnicalOfficePath(inquiry)) return 1;
+  return Number(line.requestedQuantity);
+}
 async function resolveV2Handoff(inquiryId, lineId, actor, drumPlanId) {
   const inquiry = await loadV2InquiryScoped(inquiryId, actor);
   const line = inquiry.lines.find((l) => l.id === lineId);
@@ -30962,7 +31026,7 @@ async function previewV2CostingRun(inquiryId, lineId, actor) {
         incoterms: inquiry.incoterms,
         commercialMetadata: inquiry.commercialMetadata
       },
-      lineQuantity: Number(line.requestedQuantity)
+      lineQuantity: v2CostingLineQuantity(inquiry, line)
     },
     actor
   );
@@ -31001,7 +31065,7 @@ async function calculateV2CostingRun(inquiryId, lineId, actor, options) {
         incoterms: inquiry.incoterms,
         commercialMetadata: inquiry.commercialMetadata
       },
-      lineQuantity: Number(line.requestedQuantity),
+      lineQuantity: v2CostingLineQuantity(inquiry, line),
       containerStudyResultId: options?.containerStudyResultId
     },
     actor
@@ -31173,6 +31237,7 @@ var init_v2CostingRunRepository = __esm({
     init_v2CostingRunService();
     init_v2CostingRequestService();
     init_v2InquiryWorkflow();
+    init_quotationFlow();
   }
 });
 
@@ -33235,11 +33300,11 @@ function parseAmount3(value) {
   if (value === null || value === void 0 || value === "") {
     fail7("INVALID_RATE_AMOUNT", "Shipping cost is required and must be greater than zero.");
   }
-  const num16 = Number(value);
-  if (!Number.isFinite(num16) || num16 <= 0) {
+  const num17 = Number(value);
+  if (!Number.isFinite(num17) || num17 <= 0) {
     fail7("INVALID_RATE_AMOUNT", "Shipping cost must be greater than zero.");
   }
-  return new import_client9.Prisma.Decimal(Number(num16).toFixed(2));
+  return new import_client9.Prisma.Decimal(Number(num17).toFixed(2));
 }
 function parseRequiredDate2(value, label) {
   const iso6 = parseDateOnly(value);
@@ -34430,13 +34495,13 @@ async function sendToTechnicalOffice(actor, inquiryId, input, deps) {
     });
   }
   const quantity = Number(input.quantity);
-  const positive8 = (v) => {
+  const positive9 = (v) => {
     const n2 = Number(v);
     return Number.isFinite(n2) && n2 > 0 ? n2 : null;
   };
-  const drums = positive8(input.drums);
-  const cuttingLengthMeters = positive8(input.cuttingLengthMeters);
-  const explicitTotal = positive8(input.totalLengthMeters);
+  const drums = positive9(input.drums);
+  const cuttingLengthMeters = positive9(input.cuttingLengthMeters);
+  const explicitTotal = positive9(input.totalLengthMeters);
   const legacyKm = Number.isFinite(quantity) && quantity > 0 ? quantity : null;
   const totalLengthMeters = explicitTotal ?? (drums && cuttingLengthMeters ? drums * cuttingLengthMeters : legacyKm != null ? legacyKm * 1e3 : 1e3);
   if (drums == null !== (cuttingLengthMeters == null)) {
@@ -35477,13 +35542,13 @@ function rowContentKey(row2) {
   const code = String(row2.drumCode || "").trim();
   const drums = positiveInt(row2.numberOfDrums ?? row2.noOfDrums);
   const cutting = positiveLength(row2.cuttingLengthM);
-  const positive8 = Number(row2.drumTolerancePositivePercent ?? row2.drumTolerancePercent ?? 0);
+  const positive9 = Number(row2.drumTolerancePositivePercent ?? row2.drumTolerancePercent ?? 0);
   const negative = Number(row2.drumToleranceNegativePercent ?? row2.drumTolerancePercent ?? 0);
   return [
     code,
     drums,
     cutting,
-    Number.isFinite(positive8) ? positive8 : 0,
+    Number.isFinite(positive9) ? positive9 : 0,
     Number.isFinite(negative) ? negative : 0
   ].join("|");
 }
@@ -37399,9 +37464,781 @@ var init_technicalOfficeAssign = __esm({
   }
 });
 
+// src/domain/costingDonePlan.ts
+function technicalDrumRows(drumSchedule, tolerance2) {
+  const schedule = drumSchedule && typeof drumSchedule === "object" && !Array.isArray(drumSchedule) ? drumSchedule : null;
+  const raw = Array.isArray(schedule?.rows) ? schedule.rows : [];
+  const rows = [];
+  for (const [i, entry] of raw.entries()) {
+    const r = entry && typeof entry === "object" ? entry : {};
+    const drumCode = String(r.drumCode ?? "").trim();
+    const count2 = positive5(r.noOfDrums);
+    const length = positive5(r.cuttingLengthM);
+    if (!drumCode && length === null && count2 === null) continue;
+    if (!drumCode) return { rows: [], problem: `drum line ${i + 1} has no drum` };
+    if (length === null) return { rows: [], problem: `drum line ${i + 1} (${drumCode}) has no cutting length` };
+    if (count2 === null || !Number.isInteger(count2)) return { rows: [], problem: `drum line ${i + 1} (${drumCode}) needs a whole number of drums` };
+    rows.push({
+      drumCode,
+      numberOfDrums: count2,
+      cuttingLengthM: length,
+      drumTolerancePercent: percent3(r.drumTolerancePositivePercent) ?? percent3(r.drumTolerancePercent) ?? tolerance2.plusPercent
+    });
+  }
+  return { rows, problem: null };
+}
+function groupDrumRowsByCuttingLength(rows) {
+  const byLength = /* @__PURE__ */ new Map();
+  for (const row2 of rows) {
+    const key2 = Math.round(row2.cuttingLengthM * 1e3) / 1e3;
+    byLength.set(key2, [...byLength.get(key2) ?? [], { ...row2, cuttingLengthM: key2 }]);
+  }
+  return [...byLength.entries()].sort((a, b) => b[0] - a[0]).map(([nominalLengthM, groupRows], i) => ({
+    sequenceNo: i + 1,
+    nominalLengthM,
+    requestedDrumCount: groupRows.reduce((n2, r) => n2 + r.numberOfDrums, 0),
+    rows: groupRows
+  }));
+}
+function cuttingToleranceOf(tolerance2) {
+  if (tolerance2.plusPercent === 0 && tolerance2.minusPercent === 0) {
+    return { toleranceMode: "NONE", positiveTolerancePercent: 0, negativeTolerancePercent: 0 };
+  }
+  return { toleranceMode: "SYMMETRIC", positiveTolerancePercent: tolerance2.plusPercent, negativeTolerancePercent: tolerance2.minusPercent };
+}
+function costingDoneRefusalMessage(refusals) {
+  const whole = refusals.filter((r) => r.lineNumber <= 0).map((r) => r.reason);
+  const lines = refusals.filter((r) => r.lineNumber > 0).sort((a, b) => a.lineNumber - b.lineNumber);
+  if (lines.length === 0) return whole.join("\n");
+  return [...whole, "Costing done was not saved. These cables cannot be costed yet:", ...lines.map((r) => `Line ${r.lineNumber}: ${r.reason}`)].join("\n");
+}
+var positive5, percent3, NO_CABLES_TO_COST;
+var init_costingDonePlan = __esm({
+  "src/domain/costingDonePlan.ts"() {
+    positive5 = (value) => {
+      if (value === null || value === void 0 || value === "") return null;
+      const n2 = typeof value === "number" ? value : Number(String(value).replace(/,/g, "").trim());
+      return Number.isFinite(n2) && n2 > 0 ? n2 : null;
+    };
+    percent3 = (value) => {
+      if (value === null || value === void 0 || value === "") return null;
+      const n2 = Number(value);
+      return Number.isFinite(n2) && n2 >= 0 && n2 <= 100 ? n2 : null;
+    };
+    NO_CABLES_TO_COST = "This quotation has no cables to cost.";
+  }
+});
+
+// src/server/quotationFlowCostingDone.ts
+function prismaOrThrow4() {
+  const prisma5 = getPrisma();
+  if (!prisma5) throw new Error("PostgreSQL is not configured or not reachable.");
+  return prisma5;
+}
+async function loadCostingLines(db7, inquiryId) {
+  const lines = await db7.commercialInquiryLine.findMany({
+    where: { inquiryId },
+    orderBy: { lineNumber: "asc" },
+    select: {
+      id: true,
+      lineNumber: true,
+      status: true,
+      materialNumber: true,
+      technicalOfficeRequestId: true,
+      configurationPayload: true,
+      drumSchedule: true,
+      cableTolerancePercent: true,
+      cableDescription: true,
+      v2CurrentSnapshotId: true,
+      v2CurrentCuttingPlanId: true,
+      v2CurrentDrumPlanId: true,
+      updatedAt: true
+    }
+  });
+  return lines.filter((line) => !isLineAwaitingTechnicalOffice(line));
+}
+async function lineFingerprint(db7, line) {
+  const [requirements, snapshot, cutting, drum] = await Promise.all([
+    db7.v2CuttingLengthRequirement.findMany({
+      where: { inquiryLineId: line.id },
+      orderBy: { sequenceNo: "asc" },
+      select: { id: true, sequenceNo: true, versionNo: true, status: true }
+    }),
+    db7.v2ConfigurationSnapshot.findFirst({ where: { inquiryLineId: line.id }, orderBy: { versionNo: "desc" }, select: { versionNo: true } }),
+    db7.v2CuttingLengthPlan.findFirst({ where: { inquiryLineId: line.id }, orderBy: { versionNo: "desc" }, select: { versionNo: true } }),
+    db7.v2DrumPlan.findFirst({ where: { inquiryLineId: line.id }, orderBy: { versionNo: "desc" }, select: { versionNo: true } })
+  ]);
+  return {
+    lineId: line.id,
+    value: JSON.stringify({
+      updatedAt: line.updatedAt.toISOString(),
+      requirements: requirements.map((r) => [r.id, r.sequenceNo, r.versionNo, r.status]),
+      snapshot: snapshot?.versionNo ?? 0,
+      cutting: cutting?.versionNo ?? 0,
+      drum: drum?.versionNo ?? 0
+    })
+  };
+}
+function drumPlanErrorReason(plan, mapped) {
+  const reconciliationError = mapped.quantityReconciliation.messages.find((m2) => m2.severity === "error")?.message;
+  const reason = plan.blockingReasons[0] || reconciliationError || plan.lines.find((l) => l.validationStatus !== "VALID")?.validationReasons[0];
+  return `the drums do not hold the cable: ${reason || "the drum plan is not valid"}`;
+}
+function mergeDrumPlans(parts) {
+  const first = parts[0];
+  if (parts.length === 1) return { mapped: first.mapped, groupOfLine: first.mapped.lines.map(() => first.group) };
+  const lines = [];
+  const groupOfLine = [];
+  for (const part of parts) {
+    for (const line of part.mapped.lines) {
+      lines.push({ ...line, lineNo: lines.length + 1 });
+      groupOfLine.push(part.group);
+    }
+  }
+  const messages = parts.flatMap((p) => p.mapped.quantityReconciliation.messages);
+  const statuses = parts.map((p) => p.mapped.validationStatus);
+  const reconciliationStatuses = parts.map((p) => p.mapped.quantityReconciliation.status);
+  const engineeringSnapshot = {
+    ...first.plan,
+    totalLengthM: parts.reduce((n2, p) => n2 + p.plan.totalLengthM, 0),
+    lines: parts.flatMap((p) => p.plan.lines),
+    isValid: parts.every((p) => p.plan.isValid),
+    blockingReasons: parts.flatMap((p) => p.plan.blockingReasons),
+    rankingNotes: parts.flatMap((p) => p.plan.rankingNotes)
+  };
+  return {
+    groupOfLine,
+    mapped: {
+      selectionMethod: first.mapped.selectionMethod,
+      cableTolerancePercent: first.mapped.cableTolerancePercent,
+      totalPlannedLengthM: parts.reduce((n2, p) => n2 + p.mapped.totalPlannedLengthM, 0),
+      drumCount: parts.reduce((n2, p) => n2 + p.mapped.drumCount, 0),
+      remainderLengthM: parts.reduce((n2, p) => n2 + p.mapped.remainderLengthM, 0),
+      validationStatus: statuses.includes("ERROR") ? "ERROR" : statuses.includes("WARNING") ? "WARNING" : "VALID",
+      quantityReconciliation: {
+        status: reconciliationStatuses.find((s2) => s2 !== "OK") ?? "OK",
+        messages,
+        totalScheduledM: parts.reduce((n2, p) => n2 + p.mapped.quantityReconciliation.totalScheduledM, 0),
+        remainderLengthM: parts.reduce((n2, p) => n2 + p.mapped.quantityReconciliation.remainderLengthM, 0),
+        targetLengthM: parts.reduce((n2, p) => n2 + p.mapped.quantityReconciliation.targetLengthM, 0)
+      },
+      engineeringSnapshot,
+      lines
+    }
+  };
+}
+async function prepareLine(inquiryNumber, line, actor) {
+  const prisma5 = prismaOrThrow4();
+  const fingerprint = await lineFingerprint(prisma5, line);
+  const materialNumber = String(line.materialNumber ?? "").trim();
+  if (!materialNumber) {
+    const pending = lineNewCablePending(line.configurationPayload);
+    return {
+      refusal: pending ? `the new cable ${pending.materialNumber} is waiting for the Technical Office manager's approval` : "the Technical Office has not chosen a cable for this line"
+    };
+  }
+  const cable = await prisma5.cableMaster.findUnique({ where: { materialNumber } });
+  if (!cable) return { refusal: `cable ${materialNumber} is not in the Cable Master` };
+  if (!isQuotableCableApproval(cable.approvalStatus)) {
+    return { refusal: `cable ${materialNumber} is not approved (${cable.approvalStatus})` };
+  }
+  const evidence = await loadImportedCableCalculationEvidence(materialNumber);
+  if (evidence.bomLineCount === 0) return { refusal: `cable ${materialNumber} has no BOM` };
+  const bom = assessBomGovernanceBoundary(evidence.unresolvedBomConflictCount);
+  if (bom.blocked) {
+    return { refusal: `cable ${materialNumber} has ${evidence.unresolvedBomConflictCount} unresolved BOM conflicts` };
+  }
+  const tolerance2 = effectiveLineTolerance(line);
+  const drumRows = technicalDrumRows(line.drumSchedule, tolerance2);
+  if (drumRows.problem) return { refusal: `Cutting & Drums: ${drumRows.problem}` };
+  if (drumRows.rows.length === 0) return { refusal: "the Technical Office saved no drums (Cutting & Drums) for this cable" };
+  const engineering = technicalLineEngineering({
+    masterDiameterMm: cable.diameter,
+    masterWeightKgPerKm: cable.weight,
+    configurationPayload: line.configurationPayload,
+    description: line.cableDescription
+  });
+  if (!engineering.diameterMm || !engineering.weightKgPerKm || engineering.source === "ESTIMATE" || engineering.source === null) {
+    return { refusal: `cable ${materialNumber} has no diameter and weight, so its drums cannot be checked` };
+  }
+  const diameter = round32(engineering.diameterMm);
+  const weight = round32(engineering.weightKgPerKm);
+  const current = line.v2CurrentSnapshotId ? await prisma5.v2ConfigurationSnapshot.findFirst({ where: { id: line.v2CurrentSnapshotId, inquiryLineId: line.id } }) : null;
+  const gatesOpen = (gates, ...names) => Boolean(gates && typeof gates === "object" && names.every((n2) => gates[n2] === true));
+  const reusable = current && current.cableMaterialNumber === materialNumber && current.flowState === "VALID" && current.catalogAuthoritative && !current.bomGovernanceBlocked && current.engineeringStatus !== "ENGINEERING_BLOCKED" && gatesOpen(current.downstreamGates, "cuttingLength", "drumSelection", "costing") && round32(num6(current.estimatedDiameterMm)) === diameter && round32(num6(current.estimatedWeightKgKm)) === weight;
+  let snapshot;
+  if (reusable && current) {
+    snapshot = { id: current.id, snapshotId: current.snapshotId, versionNo: current.versionNo, create: null };
+  } else {
+    const latest2 = await prisma5.v2ConfigurationSnapshot.findFirst({
+      where: { inquiryLineId: line.id },
+      orderBy: { versionNo: "desc" },
+      select: { versionNo: true }
+    });
+    const versionNo = (latest2?.versionNo ?? 0) + 1;
+    const snapshotId = await freeLineScopedId(
+      `v2cfg-${inquiryNumber}-L${line.lineNumber}-v${versionNo}`,
+      line.id,
+      async (id2) => Boolean(await prisma5.v2ConfigurationSnapshot.findUnique({ where: { snapshotId: id2 }, select: { id: true } }))
+    );
+    const selections = {
+      materialNumber,
+      itemCode: cable.itemCode,
+      customerCode: cable.customerCode,
+      family: cable.family,
+      voltage: cable.voltage,
+      conductor: cable.conductor,
+      conductorSize: cable.conductorSize,
+      cores: cable.cores,
+      insulation: cable.insulation,
+      screen: cable.screen,
+      armour: cable.armour,
+      sheath: cable.sheath,
+      source: "TECHNICAL_OFFICE_COSTING_DONE"
+    };
+    const downstreamGates = evaluateDownstreamGates({
+      flowState: "VALID",
+      validationStatus: "EXISTING_APPROVED",
+      catalogAuthoritative: true,
+      bomGovernanceBlocked: false,
+      matchingCable: { materialNumber }
+    });
+    const id = (0, import_node_crypto14.randomUUID)();
+    snapshot = {
+      id,
+      snapshotId,
+      versionNo,
+      create: {
+        id,
+        snapshotId,
+        versionNo,
+        inquiryLineId: line.id,
+        cableMaterialNumber: materialNumber,
+        itemCode: cable.itemCode,
+        customerCode: cable.customerCode,
+        selections,
+        configInput: selections,
+        validationStatus: "EXISTING_APPROVED",
+        flowState: "VALID",
+        engineeringStatus: cable.approvalStatus,
+        summaryDescription: cable.description || line.cableDescription,
+        estimatedDiameterMm: diameter,
+        estimatedWeightKgKm: weight,
+        catalogSource: "POSTGRESQL",
+        catalogAuthoritative: true,
+        bomGovernanceBlocked: false,
+        unresolvedBomConflictCount: evidence.unresolvedBomConflictCount,
+        downstreamGates,
+        actorId: actor.id || null,
+        actorEmail: actor.email || null,
+        actorRole: actor.userType || null
+      }
+    };
+  }
+  const groups = groupDrumRowsByCuttingLength(drumRows.rows);
+  const toleranceSpec = cuttingToleranceOf(tolerance2);
+  const [existingRequirements, latestCutting, latestDrum] = await Promise.all([
+    prisma5.v2CuttingLengthRequirement.findMany({ where: { inquiryLineId: line.id }, orderBy: { sequenceNo: "asc" } }),
+    prisma5.v2CuttingLengthPlan.findFirst({ where: { inquiryLineId: line.id }, orderBy: { versionNo: "desc" }, select: { versionNo: true } }),
+    prisma5.v2DrumPlan.findFirst({ where: { inquiryLineId: line.id }, orderBy: { versionNo: "desc" }, select: { versionNo: true } })
+  ]);
+  const requirements = [];
+  const cuttingPlans = [];
+  const handoffs = [];
+  let cuttingVersion = latestCutting?.versionNo ?? 0;
+  for (const group of groups) {
+    const validation = validateV2CuttingLength({
+      nominalLengthM: group.nominalLengthM,
+      tolerancePercent: toleranceSpec.positiveTolerancePercent,
+      toleranceMode: toleranceSpec.toleranceMode,
+      positiveTolerancePercent: toleranceSpec.positiveTolerancePercent,
+      negativeTolerancePercent: toleranceSpec.negativeTolerancePercent,
+      snapshot: {
+        id: snapshot.id,
+        snapshotId: snapshot.snapshotId,
+        versionNo: snapshot.versionNo,
+        flowState: "VALID",
+        catalogAuthoritative: true,
+        cableMaterialNumber: materialNumber,
+        estimatedDiameterMm: diameter,
+        estimatedWeightKgKm: weight,
+        downstreamGates: { cuttingLength: true },
+        selections: { voltage: cable.voltage, armour: cable.armour }
+      },
+      lineCurrentSnapshotId: snapshot.id
+    });
+    if (validation.validationStatus === "ERROR") {
+      const message = validation.validationMessages.find((m2) => m2.severity === "error")?.message;
+      return { refusal: `cutting length ${group.nominalLengthM} m is not valid: ${message || "cutting length validation failed"}` };
+    }
+    const existing = existingRequirements.find((r) => r.sequenceNo === group.sequenceNo);
+    const requirementDbId = existing?.id ?? (0, import_node_crypto14.randomUUID)();
+    const requirementId = existing?.requirementId ?? await freeLineScopedId(
+      `v2clr-${inquiryNumber}-L${line.lineNumber}-R${group.sequenceNo}`,
+      line.id,
+      async (id) => Boolean(await prisma5.v2CuttingLengthRequirement.findUnique({ where: { requirementId: id }, select: { id: true } }))
+    );
+    requirements.push({
+      id: requirementDbId,
+      existing: Boolean(existing),
+      requirementId,
+      sequenceNo: group.sequenceNo,
+      versionNo: existing ? existing.versionNo + 1 : 1,
+      data: {
+        nominalLengthM: validation.nominalLengthM,
+        toleranceMode: validation.toleranceMode,
+        positiveTolerancePercent: validation.positiveTolerancePercent,
+        negativeTolerancePercent: validation.negativeTolerancePercent,
+        minLengthM: validation.minLengthM,
+        maxLengthM: validation.maxLengthM,
+        requestedDrumCount: group.requestedDrumCount
+      }
+    });
+    cuttingVersion += 1;
+    const planId = await freeLineScopedId(
+      `v2cut-${inquiryNumber}-L${line.lineNumber}-v${cuttingVersion}`,
+      line.id,
+      async (id) => Boolean(await prisma5.v2CuttingLengthPlan.findUnique({ where: { planId: id }, select: { id: true } }))
+    );
+    const plan = {
+      id: (0, import_node_crypto14.randomUUID)(),
+      planId,
+      versionNo: cuttingVersion,
+      requirementId: requirementDbId,
+      data: {
+        nominalLengthM: validation.nominalLengthM,
+        // The drum must hold the length plus the + tolerance only, as the Technical Office's Cutting & Drums checks
+        // it (a shorter cut never needs more room). The validation's tolerancePercent is max(+, −); the + / − band
+        // stays in the fields below.
+        tolerancePercent: toleranceSpec.positiveTolerancePercent,
+        toleranceMode: validation.toleranceMode,
+        positiveTolerancePercent: validation.positiveTolerancePercent,
+        negativeTolerancePercent: validation.negativeTolerancePercent,
+        requestedDrumCount: group.requestedDrumCount,
+        minLengthM: validation.minLengthM,
+        maxLengthM: validation.maxLengthM,
+        validationStatus: validation.validationStatus,
+        validationMessages: validation.validationMessages
+      }
+    };
+    cuttingPlans.push(plan);
+    handoffs.push(
+      buildDrumSelectionHandoff({
+        plan: {
+          planId: plan.planId,
+          versionNo: plan.versionNo,
+          configurationSnapshotId: snapshot.id,
+          configurationSnapshotIdString: snapshot.snapshotId,
+          configurationSnapshotVersionNo: snapshot.versionNo,
+          ...plan.data,
+          cuttingLengthRequirementId: requirementDbId,
+          notes: SOURCE_NOTE,
+          capturedAt: /* @__PURE__ */ new Date()
+        },
+        snapshot: {
+          cableMaterialNumber: materialNumber,
+          itemCode: cable.itemCode,
+          customerCode: cable.customerCode,
+          estimatedDiameterMm: diameter,
+          estimatedWeightKgKm: weight
+        },
+        lineCurrentSnapshotId: snapshot.id
+      })
+    );
+  }
+  const parts = [];
+  for (const [i, group] of groups.entries()) {
+    const handoff2 = handoffs[i];
+    let context;
+    try {
+      context = assertDrumSelectionContext({
+        handoff: handoff2,
+        lineCurrentCuttingPlanId: cuttingPlans[i].id,
+        lineCurrentSnapshotId: snapshot.id,
+        cuttingLengthPlanId: cuttingPlans[i].id,
+        cuttingPlanConfigurationSnapshotId: snapshot.id,
+        downstreamGates: { drumSelection: true },
+        requirementCurrentCuttingPlanId: cuttingPlans[i].id,
+        cuttingLengthRequirementId: requirements[i].id
+      });
+    } catch (err) {
+      return { refusal: `the drums for ${group.nominalLengthM} m cannot be planned: ${err.message}` };
+    }
+    const drums = await loadActiveDrums(actor, {
+      cableMaterialNumber: materialNumber,
+      customerCode: cable.customerCode,
+      cuttingLengthM: group.nominalLengthM,
+      cableDiameterMm: diameter,
+      cableWeightKgKm: weight
+    });
+    const plan = previewManualDrumPlan(context, drums, group.rows);
+    const mapped = mapAuthoritativePlanToPersistData(context, plan, drums);
+    if (mapped.validationStatus === "ERROR") return { refusal: drumPlanErrorReason(plan, mapped) };
+    parts.push({ group, plan, mapped });
+  }
+  const merged = mergeDrumPlans(parts);
+  const drumVersion = (latestDrum?.versionNo ?? 0) + 1;
+  const drumPlanId = await freeLineScopedId(
+    `v2drum-${inquiryNumber}-L${line.lineNumber}-v${drumVersion}`,
+    line.id,
+    async (id) => Boolean(await prisma5.v2DrumPlan.findUnique({ where: { planId: id }, select: { id: true } }))
+  );
+  const requirementIdOfGroup = new Map(groups.map((g, i) => [g.sequenceNo, requirements[i].id]));
+  const drumPlan = {
+    id: (0, import_node_crypto14.randomUUID)(),
+    planId: drumPlanId,
+    versionNo: drumVersion,
+    mapped: merged.mapped,
+    lineRequirementIds: merged.groupOfLine.map((g) => requirementIdOfGroup.get(g.sequenceNo)),
+    selectionSource: (() => {
+      const schedule = line.drumSchedule && typeof line.drumSchedule === "object" ? line.drumSchedule : null;
+      return typeof schedule?.source === "string" ? schedule.source : null;
+    })()
+  };
+  const firstCutting = cuttingPlans[0];
+  const handoff = buildDrumPlanHandoffDto({
+    inquiryLineId: line.id,
+    plan: {
+      id: drumPlan.id,
+      planId: drumPlan.planId,
+      versionNo: drumPlan.versionNo,
+      lifecycleStatus: "CONFIRMED",
+      validationStatus: merged.mapped.validationStatus,
+      selectionMethod: merged.mapped.selectionMethod,
+      cableTolerancePercent: merged.mapped.cableTolerancePercent,
+      totalPlannedLengthM: merged.mapped.totalPlannedLengthM,
+      drumCount: merged.mapped.drumCount,
+      remainderLengthM: merged.mapped.remainderLengthM,
+      quantityReconciliationStatus: merged.mapped.quantityReconciliation.status,
+      quantityReconciliationMessages: merged.mapped.quantityReconciliation.messages,
+      cuttingLengthPlanId: firstCutting.id,
+      cuttingLengthPlanIdString: firstCutting.planId,
+      configurationSnapshotId: snapshot.id,
+      configurationSnapshotIdString: snapshot.snapshotId,
+      capturedAt: /* @__PURE__ */ new Date()
+    },
+    lines: merged.mapped.lines,
+    cableMaterialNumber: materialNumber
+  });
+  return {
+    prepared: {
+      lineId: line.id,
+      lineNumber: line.lineNumber,
+      materialNumber,
+      snapshot,
+      requirements,
+      retiredRequirementIds: existingRequirements.filter((r) => r.sequenceNo > groups.length).map((r) => r.id),
+      cuttingPlans,
+      drumPlan,
+      handoff,
+      fingerprint,
+      costing: null
+    }
+  };
+}
+async function costPreparedLine(inquiry, line, inquiryMetadata, actor) {
+  const request = buildV2CostingRequestFromHandoff(
+    line.handoff,
+    {
+      currency: inquiry.currency,
+      inquiryDate: inquiry.inquiryDate,
+      incoterms: inquiry.incoterms,
+      commercialMetadata: inquiry.commercialMetadata
+    },
+    1,
+    { previewOnly: false, inquiryLineId: line.lineId }
+  );
+  if ("error" in request) return `costing cannot start: ${request.error}`;
+  const outcome = await computeInquiryLineCosting(
+    request,
+    actor,
+    { persist: true, inquiryId: inquiry.id, inquiryLineId: line.lineId, v2Lineage: buildV2LineageStamp(line.handoff) },
+    {
+      inquiryMetadata,
+      drumPlanRows: line.handoff.lines.map((l) => ({ drumCode: l.drumCode, numberOfDrums: l.numberOfDrums, cuttingLengthM: l.cuttingLengthM }))
+    }
+  );
+  if (outcome.kind !== "ready") {
+    const reasons = outcome.result.blockingReasons.filter(Boolean);
+    return `costing is not ready: ${reasons.length ? reasons.join("; ") : outcome.result.errorCode || "the costing engine did not price this cable"}`;
+  }
+  const { computed } = outcome;
+  const unpriced = [
+    ...(computed.preview.unpricedMaterials ?? []).map((u) => u.rawMaterialCode),
+    ...(computed.preview.costSheet?.input?.materials ?? []).filter((m2) => !m2.metal && !(Number(m2.price) > 0)).map((m2) => m2.code)
+  ];
+  if (unpriced.length > 0 || computed.preview.partial) {
+    const codes = Array.from(new Set(unpriced)).join(", ");
+    return `no approved raw material price for ${codes || "some raw materials of the BOM"}`;
+  }
+  if (!(computed.materialCost > 0)) return "the costing engine gave a material cost of 0";
+  if (computed.preview.gates?.some((g) => g.codes?.includes("DRUM_PRICE_MISSING"))) {
+    const drums = Array.from(new Set((computed.preview.costSheet?.input?.drums ?? []).filter((d) => !(Number(d.price) > 0)).map((d) => d.size)));
+    return drums.length === 1 ? `drum ${drums[0]} has no price in the Drum Master, so its packing cannot be costed` : `drums ${drums.length ? drums.join(", ") : "of this cable"} have no price in the Drum Master, so their packing cannot be costed`;
+  }
+  line.costing = computed;
+  return null;
+}
+async function prepareCostingDone(version, actor) {
+  const prisma5 = prismaOrThrow4();
+  const lines = await loadCostingLines(prisma5, version.id);
+  if (lines.length === 0) return { refusals: [{ lineNumber: 0, reason: NO_CABLES_TO_COST }] };
+  const refusals = [];
+  const prepared = [];
+  for (const line of lines) {
+    const outcome = await prepareLine(version.inquiryNumber, line, actor);
+    if ("refusal" in outcome) refusals.push({ lineNumber: line.lineNumber, reason: outcome.refusal });
+    else prepared.push(outcome.prepared);
+  }
+  if (refusals.length > 0) return { refusals };
+  const inquiry = await prisma5.commercialInquiry.findUniqueOrThrow({
+    where: { id: version.id },
+    select: { id: true, currency: true, inquiryDate: true, incoterms: true, commercialMetadata: true }
+  });
+  const metalInputs = await inquiryMetalPriceSnapshotInputs(version.id);
+  const metalPatch = metalInputs ? metalHeaderPatchFromPublished(metalInputs.meta, metalInputs.quotes, metalInputs.required) : {};
+  const inquiryMetadata = { ...metalInputs?.meta ?? {}, ...metalPatch };
+  for (const line of prepared) {
+    const reason = await costPreparedLine(inquiry, line, inquiryMetadata, actor);
+    if (reason) refusals.push({ lineNumber: line.lineNumber, reason });
+  }
+  if (refusals.length > 0) return { refusals };
+  return {
+    prepared: {
+      inquiryId: version.id,
+      inquiryNumber: version.inquiryNumber,
+      lines: prepared,
+      metal: metalInputs ? { quotes: metalInputs.quotes, required: metalInputs.required, patch: metalPatch } : null
+    }
+  };
+}
+function costingDoneMetadataPatch(prepared, freshMetadata) {
+  if (!prepared.metal) return {};
+  const patch = metalHeaderPatchFromPublished(freshMetadata, prepared.metal.quotes, prepared.metal.required);
+  const used = prepared.lines.find((l) => l.costing)?.costing?.request.commercialMetadata;
+  if (used && metalFields({ ...freshMetadata, ...patch }) !== metalFields(used)) throw new CostingDoneChangedError();
+  return patch;
+}
+async function writeCostingDone(tx, prepared, actor) {
+  const saved = /* @__PURE__ */ new Map();
+  const numbers = /* @__PURE__ */ new Map();
+  for (const plan of prepared.lines) {
+    if (plan.costing) numbers.set(plan.lineId, await allocateInquiryLineCostingNumbersTx(tx));
+  }
+  await tx.$queryRaw`SELECT id FROM "CommercialInquiryLine" WHERE "inquiryId" = ${prepared.inquiryId} ORDER BY id FOR UPDATE`;
+  const lines = await loadCostingLines(tx, prepared.inquiryId);
+  if (lines.length !== prepared.lines.length) throw new CostingDoneChangedError();
+  for (const plan of prepared.lines) {
+    const line = lines.find((l) => l.id === plan.lineId);
+    if (!line) throw new CostingDoneChangedError();
+    const now = await lineFingerprint(tx, line);
+    if (now.value !== plan.fingerprint.value) throw new CostingDoneChangedError();
+  }
+  const who = { actorId: actor.id || null, actorEmail: actor.email || null, actorRole: actor.userType || null };
+  for (const plan of prepared.lines) {
+    if (plan.snapshot.create) await tx.v2ConfigurationSnapshot.create({ data: plan.snapshot.create });
+    for (const requirement of plan.requirements) {
+      const data = {
+        configurationSnapshotId: plan.snapshot.id,
+        ...requirement.data,
+        status: "ACTIVE",
+        versionNo: requirement.versionNo,
+        ...who
+      };
+      if (requirement.existing) {
+        await tx.v2CuttingLengthRequirement.update({ where: { id: requirement.id }, data });
+      } else {
+        await tx.v2CuttingLengthRequirement.create({
+          data: { id: requirement.id, requirementId: requirement.requirementId, sequenceNo: requirement.sequenceNo, inquiryLineId: plan.lineId, unit: "M", ...data }
+        });
+      }
+    }
+    if (plan.retiredRequirementIds.length > 0) {
+      await tx.v2CuttingLengthRequirement.deleteMany({ where: { id: { in: plan.retiredRequirementIds }, inquiryLineId: plan.lineId } });
+    }
+    for (const cutting of plan.cuttingPlans) {
+      await tx.v2CuttingLengthPlan.create({
+        data: {
+          id: cutting.id,
+          planId: cutting.planId,
+          versionNo: cutting.versionNo,
+          inquiryLineId: plan.lineId,
+          cuttingLengthRequirementId: cutting.requirementId,
+          configurationSnapshotId: plan.snapshot.id,
+          configurationSnapshotVersionNo: plan.snapshot.versionNo,
+          configurationSnapshotIdString: plan.snapshot.snapshotId,
+          ...cutting.data,
+          validationMessages: cutting.data.validationMessages,
+          notes: SOURCE_NOTE,
+          ...who
+        }
+      });
+      await tx.v2CuttingLengthRequirement.update({ where: { id: cutting.requirementId }, data: { currentCuttingPlanId: cutting.id } });
+    }
+    await tx.v2DrumPlan.updateMany({
+      where: { inquiryLineId: plan.lineId, lifecycleStatus: "CONFIRMED" },
+      data: { lifecycleStatus: "SUPERSEDED" }
+    });
+    const firstCutting = plan.cuttingPlans[0];
+    const mapped = plan.drumPlan.mapped;
+    await tx.v2DrumPlan.create({
+      data: {
+        id: plan.drumPlan.id,
+        planId: plan.drumPlan.planId,
+        versionNo: plan.drumPlan.versionNo,
+        inquiryLineId: plan.lineId,
+        cuttingLengthRequirementId: plan.requirements[0].id,
+        cuttingLengthPlanId: firstCutting.id,
+        cuttingLengthPlanVersionNo: firstCutting.versionNo,
+        cuttingLengthPlanIdString: firstCutting.planId,
+        configurationSnapshotId: plan.snapshot.id,
+        configurationSnapshotIdString: plan.snapshot.snapshotId,
+        lifecycleStatus: "CONFIRMED",
+        validationStatus: mapped.validationStatus,
+        selectionMethod: mapped.selectionMethod,
+        cableTolerancePercent: mapped.cableTolerancePercent,
+        totalPlannedLengthM: mapped.totalPlannedLengthM,
+        drumCount: mapped.drumCount,
+        remainderLengthM: mapped.remainderLengthM,
+        quantityReconciliationStatus: mapped.quantityReconciliation.status,
+        quantityReconciliationMessages: mapped.quantityReconciliation.messages,
+        engineeringSnapshot: mapped.engineeringSnapshot,
+        notes: plan.drumPlan.selectionSource ? `${SOURCE_NOTE} (${plan.drumPlan.selectionSource} drums)` : SOURCE_NOTE,
+        ...who,
+        lines: {
+          create: mapped.lines.map((l, i) => ({
+            lineNo: l.lineNo,
+            drumCode: l.drumCode,
+            drumMasterId: l.drumMasterId,
+            numberOfDrums: l.numberOfDrums,
+            cuttingLengthM: l.cuttingLengthM,
+            cuttingLengthRequirementId: plan.drumPlan.lineRequirementIds[i],
+            isRemainderDrum: l.isRemainderDrum,
+            clearanceMm: l.clearanceMm,
+            capacityM: l.capacityM,
+            maxLoadKg: l.maxLoadKg,
+            plannedCableLengthM: l.plannedCableLengthM,
+            cableWeightKg: l.cableWeightKg,
+            emptyDrumNetWeightKg: l.emptyDrumNetWeightKg,
+            grossLoadedDrumWeightKg: l.grossLoadedDrumWeightKg,
+            lengthUtilizationPercent: l.lengthUtilizationPercent,
+            loadUtilizationPercent: l.loadUtilizationPercent,
+            validationStatus: l.validationStatus,
+            validationReasons: l.validationReasons,
+            engineering: l.engineering
+          }))
+        }
+      }
+    });
+    await tx.v2CuttingLengthRequirement.updateMany({
+      where: { id: { in: plan.requirements.map((r) => r.id) } },
+      data: { currentDrumPlanId: plan.drumPlan.id }
+    });
+    await tx.commercialInquiryLine.update({
+      where: { id: plan.lineId },
+      data: {
+        v2CurrentSnapshotId: plan.snapshot.id,
+        v2CurrentCuttingPlanId: firstCutting.id,
+        v2CurrentDrumPlanId: plan.drumPlan.id
+      }
+    });
+    if (plan.costing) {
+      saved.set(
+        plan.lineId,
+        await persistInquiryLineCostingTx(tx, plan.costing, actor, { numbers: numbers.get(plan.lineId), retireAllRunsOfLine: true })
+      );
+    }
+  }
+  return saved;
+}
+async function auditCostingDone(prepared, saved, actor) {
+  for (const plan of prepared.lines) {
+    const created = saved.get(plan.lineId);
+    if (plan.costing && created) {
+      await auditInquiryLineCosting(plan.costing, created, actor);
+      await appendServerAudit({
+        actorId: actor.id,
+        actorName: actor.name || actor.email,
+        entity: "V2CostingRun",
+        entityId: created.calculation.calculationNumber,
+        action: "CALCULATE",
+        newValue: {
+          inquiryNumber: prepared.inquiryNumber,
+          inquiryLineId: plan.lineId,
+          materialCost: plan.costing.materialCost,
+          lineTotal: plan.costing.lineTotalFinal,
+          currency: plan.costing.request.currency,
+          drumPlanId: plan.drumPlan.id,
+          configurationSnapshotId: plan.snapshot.id,
+          costingRunId: created.run.id,
+          workflowChannel: V2_COSTING_WORKFLOW_CHANNEL,
+          source: "COSTING_DONE"
+        },
+        message: `Costing done costed line ${plan.lineNumber} of ${prepared.inquiryNumber}`
+      });
+    }
+    await appendServerAudit({
+      actorId: actor.id,
+      actorName: actor.name || actor.email,
+      entity: "V2DrumPlan",
+      entityId: plan.drumPlan.planId,
+      action: "COSTING_DONE_CONFIRM",
+      newValue: {
+        inquiryNumber: prepared.inquiryNumber,
+        inquiryLineId: plan.lineId,
+        configurationSnapshotIdString: plan.snapshot.snapshotId,
+        snapshotCreated: Boolean(plan.snapshot.create),
+        cuttingPlans: plan.cuttingPlans.map((c) => ({ planId: c.planId, nominalLengthM: c.data.nominalLengthM, drums: c.data.requestedDrumCount })),
+        drumPlanVersionNo: plan.drumPlan.versionNo,
+        totalPlannedLengthM: plan.drumPlan.mapped.totalPlannedLengthM,
+        drumCount: plan.drumPlan.mapped.drumCount,
+        retiredRequirementIds: plan.retiredRequirementIds
+      },
+      message: `Costing done built the V2 cutting and drum plans of line ${plan.lineNumber} from the Technical Office Cutting & Drums`
+    });
+  }
+}
+var import_node_crypto14, SOURCE_NOTE, num6, round32, METAL_KEY, metalFields, CostingDoneChangedError;
+var init_quotationFlowCostingDone = __esm({
+  "src/server/quotationFlowCostingDone.ts"() {
+    import_node_crypto14 = require("node:crypto");
+    init_db();
+    init_serverAudit();
+    init_lineScopedRecordId();
+    init_v2DrumPlanRepository();
+    init_importedCableCalculationEvidence();
+    init_v2CableConfigurationService();
+    init_v2CuttingLengthService();
+    init_v2DrumPlanService();
+    init_technicalOfficeLine();
+    init_lineNewCable();
+    init_customCableWorkflow();
+    init_cableMetalPriceResolution();
+    init_v2CostingRequestService();
+    init_marketMetalPriceDefaultRepository();
+    init_costingOrchestrationService();
+    init_costingDonePlan();
+    SOURCE_NOTE = "Built on Costing done from the Technical Office Cutting & Drums.";
+    num6 = (value) => {
+      if (value === null || value === void 0) return null;
+      const n2 = Number(value);
+      return Number.isFinite(n2) ? n2 : null;
+    };
+    round32 = (n2) => n2 == null ? null : Math.round(n2 * 1e3) / 1e3;
+    METAL_KEY = /^(copper|aluminium|metal)/i;
+    metalFields = (meta2) => JSON.stringify(Object.keys(meta2).filter((k) => METAL_KEY.test(k)).sort().map((k) => [k, meta2[k]]));
+    CostingDoneChangedError = class extends Error {
+      constructor() {
+        super("The cables of this quotation changed while Costing done was being saved. Press Costing done again.");
+      }
+    };
+  }
+});
+
 // src/server/quotationFlowService.ts
 var quotationFlowService_exports = {};
 __export(quotationFlowService_exports, {
+  CONCURRENT_CHANGE_MESSAGE: () => CONCURRENT_CHANGE_MESSAGE,
   LATE_MIN_WALL_MS: () => LATE_MIN_WALL_MS,
   LIVE_INQUIRY: () => LIVE_INQUIRY,
   OPEN_STAGES: () => OPEN_STAGES,
@@ -37416,6 +38253,7 @@ __export(quotationFlowService_exports, {
   getTechnicalOfficeEngineerDashboard: () => getTechnicalOfficeEngineerDashboard,
   getTechnicalOfficeManagerDashboard: () => getTechnicalOfficeManagerDashboard,
   inquiryCounts: () => inquiryCounts,
+  isConcurrentChangeAbort: () => isConcurrentChangeAbort,
   isVipInquiry: () => isVipInquiry,
   linesMissingEngineerTechnicalOffer: () => linesMissingEngineerTechnicalOffer,
   linesWithNewCableAwaitingApproval: () => linesWithNewCableAwaitingApproval,
@@ -37425,7 +38263,7 @@ __export(quotationFlowService_exports, {
   listTechnicalOfficeFilterOptions: () => listTechnicalOfficeFilterOptions,
   listTechnicalOfficeQuotations: () => listTechnicalOfficeQuotations,
   openRoundCounters: () => openRoundCounters,
-  prismaOrThrow: () => prismaOrThrow4,
+  prismaOrThrow: () => prismaOrThrow5,
   requireActor: () => requireActor,
   resetTechnicalOfficeDashboardCache: () => resetTechnicalOfficeDashboardCache,
   roundCounters: () => roundCounters,
@@ -37438,7 +38276,14 @@ __export(quotationFlowService_exports, {
   technicalOfficeListWindow: () => technicalOfficeListWindow,
   userNames: () => userNames
 });
-function prismaOrThrow4() {
+function isConcurrentChangeAbort(err) {
+  const e = err;
+  if (!e || typeof e !== "object") return false;
+  if (e.code === "P2034" || e.code === "40P01" || e.code === "40001") return true;
+  if (e.meta && (e.meta.code === "40P01" || e.meta.code === "40001")) return true;
+  return typeof e.message === "string" && /\b40P01\b|deadlock detected/i.test(e.message);
+}
+function prismaOrThrow5() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new QuotationFlowError("Database is not configured.", "DB_UNAVAILABLE");
   return prisma5;
@@ -37475,14 +38320,14 @@ function cairoStartOfToday(now = /* @__PURE__ */ new Date()) {
   return cairoDayStart(today) ?? /* @__PURE__ */ new Date(`${today}T00:00:00+02:00`);
 }
 async function userNames(ids) {
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const unique3 = [...new Set(ids.filter((v) => Boolean(v)))];
   if (unique3.length === 0) return /* @__PURE__ */ new Map();
   const rows = await prisma5.userAccount.findMany({ where: { id: { in: unique3 } }, select: { id: true, fullName: true, email: true } });
   return new Map(rows.map((r) => [r.id, r.fullName || r.email || r.id]));
 }
 async function isActiveTechnicalOfficeUser(userId) {
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const n2 = await prisma5.userRole.count({
     where: { userId, role: { code: { in: ENGINEER_ROLES } }, user: { isActive: true, isLocked: false } }
   });
@@ -37491,7 +38336,7 @@ async function isActiveTechnicalOfficeUser(userId) {
 async function listTechnicalOfficeEngineers(actor) {
   const who = requireActor(actor);
   if (!who.roles.technicalOffice) throw new QuotationFlowError("Only the Technical Office sees the engineer list.", "FORBIDDEN");
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const rows = await prisma5.userAccount.findMany({
     where: { isActive: true, isLocked: false, roles: { some: { role: { code: { in: ENGINEER_ROLES } } } } },
     select: {
@@ -37515,7 +38360,7 @@ async function listTechnicalOfficeEngineers(actor) {
   });
 }
 async function loadVersion(inquiryId) {
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const inquiry = await prisma5.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
     select: {
@@ -37542,7 +38387,7 @@ async function loadVersion(inquiryId) {
   return inquiry;
 }
 async function salesOwnersOf(version) {
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const group = version.inquiryGroupKey || version.inquiryNumber;
   const family = await prisma5.commercialInquiry.findMany({
     where: { OR: [{ inquiryGroupKey: group, customerId: version.customerId }, { id: version.id }] },
@@ -37566,7 +38411,7 @@ function stateOf(version) {
   };
 }
 async function previousEngineer(version) {
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   let candidate = version.quotationFlow?.lastHolderUserId ?? null;
   if (!candidate && !version.quotationFlow?.sentToTechnicalOfficeAt && version.inquiryGroupKey) {
     const earlier = await prisma5.quotationFlow.findFirst({
@@ -37579,7 +38424,7 @@ async function previousEngineer(version) {
   if (!candidate) return null;
   return await isActiveTechnicalOfficeUser(candidate) ? candidate : null;
 }
-async function linesWithNewCableAwaitingApproval(inquiryId, db7 = prismaOrThrow4()) {
+async function linesWithNewCableAwaitingApproval(inquiryId, db7 = prismaOrThrow5()) {
   const lines = await db7.commercialInquiryLine.findMany({
     where: { inquiryId },
     orderBy: { lineNumber: "asc" },
@@ -37608,7 +38453,7 @@ function unapprovedCablesError(waiting) {
   });
 }
 async function linesMissingEngineerTechnicalOffer(inquiryId) {
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const lines = await prisma5.commercialInquiryLine.findMany({
     where: { inquiryId },
     orderBy: { lineNumber: "asc" },
@@ -37685,7 +38530,7 @@ async function runQuotationFlowAction(inquiryId, request, actor) {
   const who = requireActor(actor);
   if (!isFlowAction(request.action)) throw new QuotationFlowError("Unknown step.", "VALIDATION_FAILED");
   const action = request.action;
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const version = await loadVersion(inquiryId);
   if (!version.isCurrent) {
     throw new QuotationFlowError(`V${version.versionNo} is an earlier version. Open the current version.`, "INVALID_STATE");
@@ -37754,6 +38599,15 @@ async function runQuotationFlowAction(inquiryId, request, actor) {
       );
     }
   }
+  let costingDone = null;
+  let costingDoneSaved = /* @__PURE__ */ new Map();
+  if (action === "costing_complete" && isV2InquiryMetadata(version.commercialMetadata)) {
+    const outcome = await prepareCostingDone({ id: version.id, inquiryNumber: version.inquiryNumber }, actor);
+    if ("refusals" in outcome) {
+      throw new QuotationFlowError(costingDoneRefusalMessage(outcome.refusals), "INVALID_STATE", { lines: outcome.refusals });
+    }
+    costingDone = outcome.prepared;
+  }
   const next = transition.next;
   const now = /* @__PURE__ */ new Date();
   const sentOnce = action === "send_to_technical_office" || (version.quotationFlow?.sentToTechnicalOfficeAt ?? null) !== null;
@@ -37811,6 +38665,7 @@ async function runQuotationFlowAction(inquiryId, request, actor) {
         "CONFLICT"
       );
     }
+    if (costingDone) costingDoneSaved = await writeCostingDone(tx, costingDone, actor);
     await tx.quotationFlowEvent.create({
       data: {
         flowId,
@@ -37832,6 +38687,7 @@ async function runQuotationFlowAction(inquiryId, request, actor) {
     });
     const fresh = await tx.commercialInquiry.findUnique({ where: { id: version.id }, select: { commercialMetadata: true } });
     const metadata = metadataRecord4(fresh?.commercialMetadata);
+    if (costingDone) Object.assign(metadata, costingDoneMetadataPatch(costingDone, metadata));
     metadata[FLOW_LOCK_META_KEY] = lockMetaFor(version.id, next, sentOnce);
     await tx.commercialInquiry.update({
       where: { id: version.id },
@@ -37842,12 +38698,15 @@ async function runQuotationFlowAction(inquiryId, request, actor) {
     });
     if (action === "send_to_technical_office") await carryTechnicalOffersFromPreviousVersion(tx, version, who.id);
     return { flowId };
-  }).catch((err) => {
+  }, costingDone ? { maxWait: 1e4, timeout: 6e4 } : void 0).catch((err) => {
+    if (err instanceof CostingDoneChangedError) throw new QuotationFlowError(err.message, "CONFLICT");
+    if (isConcurrentChangeAbort(err)) throw new QuotationFlowError(CONCURRENT_CHANGE_MESSAGE, "CONFLICT");
     if (err?.code === "P2002") {
       throw new QuotationFlowError("This quotation was changed by someone else. Refresh and try again.", "CONFLICT");
     }
     throw err;
   });
+  if (costingDone) await auditCostingDone(costingDone, costingDoneSaved, actor);
   const technicalSummary = action === "release" ? await getQuotationTechnicalSummary(version.id).catch(() => null) : null;
   await notifyQuotationFlow({
     action,
@@ -37870,7 +38729,7 @@ async function runQuotationFlowAction(inquiryId, request, actor) {
   return getQuotationFlow(version.id, actor);
 }
 async function trackerContacts(actorIds, createdBy) {
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const ids = [...new Set(actorIds.filter((v) => Boolean(v)))];
   const [actors, creators] = await Promise.all([
     ids.length ? prisma5.userAccount.findMany({ where: { id: { in: ids } }, select: { id: true, email: true } }) : Promise.resolve([]),
@@ -37884,7 +38743,7 @@ async function trackerContacts(actorIds, createdBy) {
 async function getQuotationFlow(inquiryId, actor) {
   const who = requireActor(actor);
   if (!anyFlowRole(who.roles)) throw new QuotationFlowError("Your role does not take part in the quotation path.", "FORBIDDEN");
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const version = await loadVersion(inquiryId);
   const state = stateOf(version);
   const groupWhere = version.inquiryGroupKey ? { inquiryGroupKey: version.inquiryGroupKey } : { inquiryId: version.id };
@@ -38018,12 +38877,12 @@ async function setQuotationRouting(inquiryId, input, actor) {
     if (!isPriority(input.priority)) throw new QuotationFlowError("Choose Normal or Urgent.", "VALIDATION_FAILED");
     data.priority = input.priority;
   }
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   await prisma5.commercialInquiry.update({ where: { id: version.id }, data });
   return getQuotationFlow(version.id, actor);
 }
 async function inquiryCounts(inquiryIds) {
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const ids = [...new Set(inquiryIds)];
   if (ids.length === 0) return { lines: /* @__PURE__ */ new Map(), attachments: /* @__PURE__ */ new Map() };
   const [lines, attachments] = await Promise.all([
@@ -38036,7 +38895,7 @@ async function inquiryCounts(inquiryIds) {
   };
 }
 async function decorateRows(rows, roles) {
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const names = await userNames(rows.flatMap((r) => [r.holderUserId, r.lastHolderUserId, r.salesUserId]));
   const groupKeys = [...new Set(rows.map((r) => r.inquiryGroupKey).filter((v) => Boolean(v)))];
   const inquiryIds = rows.filter((r) => !r.inquiryGroupKey).map((r) => r.inquiryId);
@@ -38141,7 +39000,7 @@ function cairoDayStart(ymd) {
   return null;
 }
 async function finishedTodayInquiryIds(since, actions, actor) {
-  const rows = await prismaOrThrow4().quotationFlowEvent.findMany({
+  const rows = await prismaOrThrow5().quotationFlowEvent.findMany({
     where: { createdAt: { gte: since }, action: { in: [...actions] }, ...Array.isArray(actor) ? { actorUserId: { in: actor } } : actor ? { actorUserId: actor } : {} },
     distinct: ["inquiryId"],
     select: { inquiryId: true }
@@ -38149,7 +39008,7 @@ async function finishedTodayInquiryIds(since, actions, actor) {
   return rows.map((r) => r.inquiryId);
 }
 async function roundCounters(rows, now = /* @__PURE__ */ new Date()) {
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const out = /* @__PURE__ */ new Map();
   const sent = rows.filter((r) => r.sentToTechnicalOfficeAt);
   for (const r of rows) if (!r.sentToTechnicalOfficeAt) out.set(r.id, { days: 0, workingMs: 0, tone: "NOT_STARTED", late: false });
@@ -38215,7 +39074,7 @@ async function listTechnicalOfficeQuotations(filter, actor) {
   return { page, pageSize, ...result };
 }
 async function technicalOfficeListWindow(filter, who, skip, take) {
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const scopeName = typeof filter.scope === "string" ? filter.scope : "all";
   const now = /* @__PURE__ */ new Date();
   const since = cairoStartOfToday(now);
@@ -38302,7 +39161,7 @@ async function technicalOfficeListWindow(filter, who, skip, take) {
 async function listTechnicalOfficeFilterOptions(actor) {
   const who = requireActor(actor);
   if (!who.roles.technicalOffice) throw new QuotationFlowError("Only the Technical Office sees this box.", "FORBIDDEN");
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const [salesUsers, salesGroups, engineers] = await Promise.all([
     prisma5.userAccount.findMany({
       where: { isActive: true, roles: { some: { role: { code: { in: [...SALES_ROLES3] } } } } },
@@ -38418,7 +39277,7 @@ function salesListWhere(filter, owner) {
 async function listSalesQuotationFlows(filter, actor) {
   const who = requireActor(actor);
   if (!who.roles.sales) throw new QuotationFlowError("Only Sales sees this list.", "FORBIDDEN");
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const { page, pageSize, skip, take } = pageArgs(filter);
   const where = salesListWhere(filter, { actor, userId: who.id });
   const [total, inquiries] = await Promise.all([
@@ -38436,7 +39295,7 @@ async function listSalesQuotationFlows(filter, actor) {
   };
 }
 async function salesRowExtras(rows) {
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const groupKeys = [...new Set(rows.map((r) => r.inquiryGroupKey).filter((v) => Boolean(v)))];
   const loneIds = rows.filter((r) => !r.inquiryGroupKey).map((r) => r.inquiryId);
   const or = [
@@ -38503,7 +39362,7 @@ async function salesRowExtras(rows) {
 }
 async function listDepartmentQuotations(department, filter, actor) {
   const who = requireActor(actor);
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const { page, pageSize, skip, take } = pageArgs(filter);
   let where;
   let order = BOX_ORDER;
@@ -38533,13 +39392,13 @@ async function listDepartmentQuotations(department, filter, actor) {
   return { page, pageSize, total, rows: await decorateRows(rows, who.roles) };
 }
 async function regionOfInquiries(ids) {
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   if (ids.length === 0) return /* @__PURE__ */ new Map();
   const rows = await prisma5.commercialInquiry.findMany({ where: { id: { in: ids } }, select: { id: true, marketRegion: true } });
   return new Map(rows.map((r) => [r.id, r.marketRegion]));
 }
 async function openRoundCounters(now, extra = {}) {
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const rows = await prisma5.quotationFlow.findMany({
     where: { AND: [{ inquiry: LIVE_INQUIRY, stage: { in: OPEN_STAGES } }, { sentToTechnicalOfficeAt: { lte: new Date(now.getTime() - LATE_MIN_WALL_MS) } }, extra] },
     select: { ...ROUND_REF_SELECT, holderUserId: true }
@@ -38552,7 +39411,7 @@ function countBy(groups, match) {
 async function getTechnicalOfficeEngineerDashboard(actor) {
   const who = requireActor(actor);
   if (!who.roles.technicalOffice) throw new QuotationFlowError("Only the Technical Office sees this dashboard.", "FORBIDDEN");
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const now = /* @__PURE__ */ new Date();
   const since = cairoStartOfToday(now);
   const live = { inquiry: LIVE_INQUIRY };
@@ -38622,7 +39481,7 @@ function resetTechnicalOfficeDashboardCache() {
 async function getTechnicalOfficeManagerDashboard(actor) {
   const who = requireActor(actor);
   if (!who.roles.technicalOfficeManager) throw new QuotationFlowError("Only the Technical Office manager sees this dashboard.", "FORBIDDEN");
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const nowMs = Date.now();
   const sig = await prisma5.quotationFlow.aggregate({ _max: { updatedAt: true }, _count: { _all: true } });
   const signature = `${cairoStartOfToday(new Date(nowMs)).getTime()}:${sig._max.updatedAt?.getTime() ?? 0}:${sig._count._all}`;
@@ -38632,7 +39491,7 @@ async function getTechnicalOfficeManagerDashboard(actor) {
   return value;
 }
 async function buildManagerDashboard(actor) {
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const now = /* @__PURE__ */ new Date();
   const since = cairoStartOfToday(now);
   const live = { inquiry: LIVE_INQUIRY };
@@ -38854,7 +39713,7 @@ async function closeQuotationFlowForNewVersion(previousInquiryId, newInquiry, ac
   }
   throw new Error("The earlier version kept changing while Sales copied it; it was not closed on the Technical Office path.");
 }
-var import_client10, QuotationFlowError, COSTING_TALK_ACTIONS, VIP_NOT_ON_PATH, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, ENGINEER_ROLES, SALES_ROLES3, LIST_SELECT, LIVE_INQUIRY, BOX_ORDER, OPEN_STAGES, FINISHED_STATUSES, TO_LIST_STATUSES, DONE_ORDER, ROUND_DAY_MS, LATE_MIN_WALL_MS, NEAR_MIN_WALL_MS, WALL_PREFILTER_SLACK_MS, ROUND_EVENT_SLACK_MS, LATE_SCAN_LIMIT, ROUND_CHUNK, FINISH_ACTION_OF_STATUS, ROUND_REF_SELECT, SALES_NEVER_SENT, SALES_LIST_SELECT, OPEN_TO_STATUSES, FINISH_ACTIONS2, MANAGER_CACHE_MS, managerCache;
+var import_client10, CONCURRENT_CHANGE_MESSAGE, QuotationFlowError, COSTING_TALK_ACTIONS, VIP_NOT_ON_PATH, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, ENGINEER_ROLES, SALES_ROLES3, LIST_SELECT, LIVE_INQUIRY, BOX_ORDER, OPEN_STAGES, FINISHED_STATUSES, TO_LIST_STATUSES, DONE_ORDER, ROUND_DAY_MS, LATE_MIN_WALL_MS, NEAR_MIN_WALL_MS, WALL_PREFILTER_SLACK_MS, ROUND_EVENT_SLACK_MS, LATE_SCAN_LIMIT, ROUND_CHUNK, FINISH_ACTION_OF_STATUS, ROUND_REF_SELECT, SALES_NEVER_SENT, SALES_LIST_SELECT, OPEN_TO_STATUSES, FINISH_ACTIONS2, MANAGER_CACHE_MS, managerCache;
 var init_quotationFlowService = __esm({
   "src/server/quotationFlowService.ts"() {
     init_lineNewCable();
@@ -38875,6 +39734,10 @@ var init_quotationFlowService = __esm({
     init_salesQuotationNumber();
     init_salesDashboard();
     init_technicalOfficeAssign();
+    init_costingDonePlan();
+    init_v2InquiryWorkflow();
+    init_quotationFlowCostingDone();
+    CONCURRENT_CHANGE_MESSAGE = "Someone else changed this quotation at the same moment. Try again.";
     QuotationFlowError = class extends Error {
       constructor(message, code, details) {
         super(message);
@@ -41510,7 +42373,7 @@ var init_inquiryLineCableSelection = __esm({
 });
 
 // src/domain/commercialLinePricingDisplay.ts
-function num6(value) {
+function num7(value) {
   if (value == null || value === "") return null;
   const n2 = Number(value);
   return Number.isFinite(n2) ? n2 : null;
@@ -41525,11 +42388,11 @@ function resolveCommercialLinePricing(input) {
     commercialLineTotal: null
   };
   if (!input.hasSnapshot) return empty;
-  const unit = num6(input.unitPrice);
-  const total = num6(input.lineTotal);
+  const unit = num7(input.unitPrice);
+  const total = num7(input.lineTotal);
   if (unit == null || total == null) return empty;
-  const quotedQty = num6(input.quotationQuantity);
-  const quotedLength = num6(input.quotationLengthMeters);
+  const quotedQty = num7(input.quotationQuantity);
+  const quotedLength = num7(input.quotationLengthMeters);
   const qtyMismatch = quotedQty != null && !close(quotedQty, input.inquiryQuantity);
   const lengthMismatch = quotedLength != null && !close(quotedLength, input.inquiryLengthMeters);
   const inquiryMaterial = (input.inquiryMaterialNumber || "").trim();
@@ -41555,7 +42418,7 @@ function commercialValueSummary(input) {
   if (!input.lineStates.length || input.lineStates.some((state) => state !== "PRICED")) {
     return { amount: null, recalculationRequired: false };
   }
-  const total = num6(input.productsTotal);
+  const total = num7(input.productsTotal);
   if (total == null) return { amount: null, recalculationRequired: false };
   return { amount: total, recalculationRequired: false };
 }
@@ -41571,7 +42434,7 @@ __export(commercialLinePricingAttach_exports, {
   attachInquiryCommercialPricing: () => attachInquiryCommercialPricing,
   attachInquiryCommercialPricingMany: () => attachInquiryCommercialPricingMany
 });
-function num7(value) {
+function num8(value) {
   if (value == null || value === "") return null;
   const n2 = Number(value);
   return Number.isFinite(n2) ? n2 : null;
@@ -41601,20 +42464,20 @@ function applyCommercialPricing(inquiry, quotation, offer) {
     const unit = product?.unitPrice ?? snapshot?.unitSellingPrice;
     const total = product?.lineTotal ?? snapshot?.finalSellingPrice;
     const view = resolveCommercialLinePricing({
-      inquiryQuantity: num7(line.requestedQuantity) ?? 0,
-      inquiryLengthMeters: num7(line.requestedLengthMeters) ?? 0,
+      inquiryQuantity: num8(line.requestedQuantity) ?? 0,
+      inquiryLengthMeters: num8(line.requestedLengthMeters) ?? 0,
       inquiryMaterialNumber: line.materialNumber,
-      quotationQuantity: quote ? num7(quote.quantity) : product ? num7(product.quantity) : null,
-      quotationLengthMeters: quote ? num7(quote.plannedLengthM ?? quote.lengthMeters) : product ? num7(product.lengthMeters) : null,
+      quotationQuantity: quote ? num8(quote.quantity) : product ? num8(product.quantity) : null,
+      quotationLengthMeters: quote ? num8(quote.plannedLengthM ?? quote.lengthMeters) : product ? num8(product.lengthMeters) : null,
       quotationMaterialNumber: quote?.materialNumber ?? product?.materialNumber,
-      unitPrice: unit == null ? null : num7(unit),
-      lineTotal: total == null ? null : num7(total),
+      unitPrice: unit == null ? null : num8(unit),
+      lineTotal: total == null ? null : num8(total),
       hasSnapshot: Boolean(snapshot || product)
     });
     return { ...line, ...view };
   });
   const summary = commercialValueSummary({
-    productsTotal: offer ? num7(offer.productsTotal) : null,
+    productsTotal: offer ? num8(offer.productsTotal) : null,
     lineStates: pricedLines.map((line) => line.commercialPricingState)
   });
   return {
@@ -45097,6 +45960,12 @@ function vipQuotationReadinessOptions(inquiry, decision5Signed) {
 }
 async function advanceVipInquiryToReadyForCommercial(tx, inquiry) {
   if (!canCalculateInquiry(inquiry)) return inquiry.status;
+  return advanceInquiryAlongIssueLadder(tx, inquiry);
+}
+function costingDoneOnTechnicalOfficePath(inquiry) {
+  return flowCostingDone(readFlowLockMeta(inquiry.commercialMetadata, inquiry.id));
+}
+async function advanceInquiryAlongIssueLadder(tx, inquiry) {
   let status = inquiry.status;
   while (status !== "READY_FOR_COMMERCIAL" && status !== "QUOTED") {
     const index = VIP_ISSUE_STATUS_LADDER.indexOf(status);
@@ -45374,6 +46243,7 @@ async function persistV2QuotationPricing(inquiryId, actor, options) {
   }
   const { lines: readinessLines, inquiry } = await loadLineReadinessInputs(inquiryId, actor);
   assertSalesRequestNotCancelledByCustomer(inquiry);
+  assertVersionPriceable(inquiry);
   const readiness = evaluateQuotationReadiness(readinessLines, "PRICE", {
     ...vipQuotationReadinessOptions(inquiry, false),
     allowPartialQuotation: true
@@ -45389,6 +46259,7 @@ async function persistV2QuotationPricing(inquiryId, actor, options) {
   let totalSelling = 0;
   let totalMaterialCost = 0;
   let hasApprovalRequired = false;
+  const pricedOnDrumPlanTotal = costingDoneOnTechnicalOfficePath(inquiry);
   for (const line of quotation.lines) {
     const readinessLine = readinessLines.find((r) => r.lineId === line.inquiryLineId);
     const freshCost = readinessLine?.costingRun?.materialCost != null ? Number(readinessLine.costingRun.materialCost) : Number(line.materialCost ?? 0);
@@ -45409,7 +46280,9 @@ async function persistV2QuotationPricing(inquiryId, actor, options) {
         customerGroupId: context.customerGroupId,
         cableFamily: context.cableFamily,
         pricingDate: /* @__PURE__ */ new Date(),
-        quantity: Number(line.quantity),
+        // Technical Office path: plannedLengthM is the drum plan's total (every drum), costed once by Costing done,
+        // while the line's quantity is its drum count; the price per km is over the total metres.
+        quantity: pricedOnDrumPlanTotal && line.plannedLengthM != null ? 1 : Number(line.quantity),
         lengthMeters: Number(line.plannedLengthM ?? line.lengthMeters),
         requestedDiscountPercentage: options?.requestedDiscountPercentage
       },
@@ -45889,6 +46762,8 @@ async function issueV2Quotation(inquiryId, actor) {
     let inquiryStatus = inquiry.status;
     if (canCalculateInquiry(inquiry) && inquiryStatus !== "QUOTED") {
       inquiryStatus = await advanceVipInquiryToReadyForCommercial(tx, inquiry);
+    } else if (costingDoneOnTechnicalOfficePath(inquiry) && inquiryStatus !== "QUOTED") {
+      inquiryStatus = await advanceInquiryAlongIssueLadder(tx, inquiry);
     }
     if (inquiryStatus !== "QUOTED") {
       assertV2StatusTransition(inquiryStatus, "QUOTED");
@@ -46534,6 +47409,7 @@ var init_v2QuotationRepository = __esm({
     init_lineNewCable();
     init_salesWorkbench();
     init_inquiryVersionGuard();
+    init_quotationFlow();
     init_quotationDraftNumber();
     VIP_ISSUE_STATUS_LADDER = ["DRAFT", "SUBMITTED", "ENGINEERING_REVIEW", "READY_FOR_COMMERCIAL"];
     EARLIER_VERSION_DECISION_MESSAGE = "This is an earlier version. Open the current version of the inquiry to decide on its offer.";
@@ -47138,8 +48014,8 @@ __export(drumScheduleDocument_exports, {
   buildDrumScheduleSection: () => buildDrumScheduleSection,
   drumTypeLabelFromCode: () => drumTypeLabelFromCode
 });
-function toleranceLabel(positive8, negative, symmetric) {
-  const pos = positive8 ?? symmetric ?? 0;
+function toleranceLabel(positive9, negative, symmetric) {
+  const pos = positive9 ?? symmetric ?? 0;
   const neg = negative ?? symmetric ?? 0;
   if (pos === 0 && neg === 0) return "0%";
   if (pos === neg) return `+/- ${pos}%`;
@@ -47256,13 +48132,13 @@ function drawDrum(doc, centreX, y, h, opts) {
   const ry = h / 2;
   const rx = ry * 0.4;
   const thick = Math.max(2.4, rx * 0.26);
-  const proportion = Math.max(0.35, Math.min(1.3, (positive7(opts.width) ?? 0.7) / (positive7(opts.flange) ?? 1)));
+  const proportion = Math.max(0.35, Math.min(1.3, (positive8(opts.width) ?? 0.7) / (positive8(opts.flange) ?? 1)));
   const axial = proportion * 2 * ry * 0.72;
   const span3 = rx + thick + axial + rx;
   const cy = y + ry;
   const cx0 = centreX - span3 / 2 + rx + thick - 8;
   const cx1 = cx0 + axial;
-  const barrelR = ry * Math.max(0.3, Math.min(0.7, (positive7(opts.barrel) ?? 0.5) / (positive7(opts.flange) ?? 1)));
+  const barrelR = ry * Math.max(0.3, Math.min(0.7, (positive8(opts.barrel) ?? 0.5) / (positive8(opts.flange) ?? 1)));
   const woundR = barrelR + (ry * 0.9 - barrelR) * Math.max(0.15, Math.min(1, opts.fillRatio || 0.7));
   const wrx = rx * (woundR / ry);
   const sx = (cx0 - thick - rx + cx1 + rx) / 2;
@@ -47338,13 +48214,13 @@ function renderDrumSchedulePdf(input) {
     const rowFacts = (s2, drumCode, cut) => {
       const cable = cableOf(s2);
       const spec = specFor(drumCode);
-      const w = positive7(cable?.weightKgKm);
-      const od = positive7(cable?.outerDiameterMm);
+      const w = positive8(cable?.weightKgKm);
+      const od = positive8(cable?.outerDiameterMm);
       const cableKg = w ? cut * w / 1e3 : null;
-      const empty = positive7(spec?.emptyDrumNetWeightKg);
+      const empty = positive8(spec?.emptyDrumNetWeightKg);
       const gross = cableKg != null ? cableKg + (empty ?? 0) : null;
       let fill = null;
-      if (spec && w && od && positive7(spec.flange) && positive7(spec.barrel) && positive7(spec.innerWidth)) {
+      if (spec && w && od && positive8(spec.flange) && positive8(spec.barrel) && positive8(spec.innerWidth)) {
         const cap = calculateDrumCapacity(
           {
             drumCode,
@@ -47487,7 +48363,7 @@ function renderDrumSchedulePdf(input) {
       doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(7.5).text(String(section.lineNumber), LEFT2 + 7.5, top + CARD_HEAD / 2 - 3, { width: 15, align: "center", lineBreak: false });
       const title = `Line ${section.lineNumber}:  ${section.materialNumber ? `${section.materialNumber}   ` : ""}${section.cableDescription}`;
       doc.fillColor(NAVY2).font("Helvetica-Bold").fontSize(8.5).text(title, LEFT2 + 30, top + 7, { width: WIDTH2 - 250, lineBreak: false, ellipsis: true });
-      if (cable && (positive7(cable.outerDiameterMm) || positive7(cable.weightKgKm))) {
+      if (cable && (positive8(cable.outerDiameterMm) || positive8(cable.weightKgKm))) {
         const facts = `\xD8 ${fmtNum(cable.outerDiameterMm, 1)} mm \xB7 ${fmtNum(cable.weightKgKm, 0)} kg/km${cable.estimated ? " (estimated)" : ""}`;
         doc.font("Helvetica-Bold").fontSize(7);
         const fw = doc.widthOfString(facts) + 16;
@@ -47632,7 +48508,7 @@ function renderDrumSchedulePdf(input) {
     doc.end();
   });
 }
-var import_node_fs11, import_node_path7, import_pdfkit3, NAVY2, BLUE, MID, LIGHT, PALE, ACCENT, INK2, MUTED2, RULE2, PAGE_W, LEFT2, WIDTH2, PAGE_BOTTOM2, DRAW_W, CARD_HEAD, ROW_H, MIN_BODY, fmtNum, positive7, SHEATH2, sheathHex, KAPPA;
+var import_node_fs11, import_node_path7, import_pdfkit3, NAVY2, BLUE, MID, LIGHT, PALE, ACCENT, INK2, MUTED2, RULE2, PAGE_W, LEFT2, WIDTH2, PAGE_BOTTOM2, DRAW_W, CARD_HEAD, ROW_H, MIN_BODY, fmtNum, positive8, SHEATH2, sheathHex, KAPPA;
 var init_drumSchedulePdfRenderer = __esm({
   "src/server/drumSchedulePdfRenderer.ts"() {
     import_node_fs11 = __toESM(require("node:fs"), 1);
@@ -47662,7 +48538,7 @@ var init_drumSchedulePdfRenderer = __esm({
       const n2 = Number(v);
       return Number.isFinite(n2) ? n2.toLocaleString("en-US", { maximumFractionDigits: digits }) : String(v);
     };
-    positive7 = (v) => {
+    positive8 = (v) => {
       const n2 = Number(v);
       return Number.isFinite(n2) && n2 > 0 ? n2 : null;
     };
@@ -51103,8 +51979,8 @@ function toDisplayPercent(scrap) {
   if (!Number.isFinite(n2)) return null;
   return Math.round(n2 * 1e4) / 100;
 }
-function fromDisplayPercent(percent3) {
-  return Math.round(percent3 / 100 * 1e6) / 1e6;
+function fromDisplayPercent(percent4) {
+  return Math.round(percent4 / 100 * 1e6) / 1e6;
 }
 async function appendBomScrapAudit(entityId, action, actor, oldValue, newValue, message) {
   const prisma5 = requirePrisma8();
@@ -51207,11 +52083,11 @@ async function getBomScrapLines(cableMaterialNumber) {
     }))
   };
 }
-function validateScrapPercent(percent3) {
-  if (percent3 == null) return null;
-  if (!Number.isFinite(percent3)) return "Scrap must be a number.";
-  if (percent3 < 0) return "Scrap cannot be negative.";
-  if (percent3 >= 100) return "Scrap must be less than 100%.";
+function validateScrapPercent(percent4) {
+  if (percent4 == null) return null;
+  if (!Number.isFinite(percent4)) return "Scrap must be a number.";
+  if (percent4 < 0) return "Scrap cannot be negative.";
+  if (percent4 >= 100) return "Scrap must be less than 100%.";
   return null;
 }
 async function bulkUpdateBomScrap(cableMaterialNumber, updates, actor) {
@@ -51367,10 +52243,10 @@ function parseScrapPercentInput(value) {
   if (!Number.isFinite(n2)) {
     return { ok: false, message: "Scrap % must be a valid number." };
   }
-  const percent3 = n2 > 0 && n2 < 1 ? Math.round(n2 * 1e4) / 100 : Math.round(n2 * 100) / 100;
-  if (percent3 < 0) return { ok: false, message: "Scrap % cannot be negative." };
-  if (percent3 >= 100) return { ok: false, message: "Scrap % must be less than 100." };
-  return { ok: true, percent: percent3 };
+  const percent4 = n2 > 0 && n2 < 1 ? Math.round(n2 * 1e4) / 100 : Math.round(n2 * 100) / 100;
+  if (percent4 < 0) return { ok: false, message: "Scrap % cannot be negative." };
+  if (percent4 >= 100) return { ok: false, message: "Scrap % must be less than 100." };
+  return { ok: true, percent: percent4 };
 }
 function normalizeFilterToken(value) {
   return (value || "").trim().toUpperCase();
@@ -53403,7 +54279,7 @@ init_jobQueue();
 
 // src/server/importCenter/lifecycle.ts
 init_domainError();
-var ALLOWED_TRANSITIONS = {
+var ALLOWED_TRANSITIONS2 = {
   DRAFT: ["VALIDATED", "CANCELLED", "FAILED"],
   VALIDATED: ["DRAFT", "AWAITING_APPROVAL", "CANCELLED"],
   AWAITING_APPROVAL: ["APPROVED", "REJECTED", "CANCELLED"],
@@ -53417,7 +54293,7 @@ var ALLOWED_TRANSITIONS = {
   ROLLED_BACK: []
 };
 function assertTransition(from, to) {
-  const allowed = ALLOWED_TRANSITIONS[from];
+  const allowed = ALLOWED_TRANSITIONS2[from];
   if (!allowed.includes(to)) {
     throw issue(
       "CONFLICT",
@@ -61466,7 +62342,7 @@ function createTechnicalOfficeRequestRouter(deps = { resolveActor: resolveReques
 var technicalOfficeRequestRouter = createTechnicalOfficeRequestRouter();
 
 // src/server/email/outlookBridgeRoutes.ts
-var import_node_crypto14 = __toESM(require("node:crypto"), 1);
+var import_node_crypto15 = __toESM(require("node:crypto"), 1);
 var import_express10 = require("express");
 init_emailDelivery();
 init_mailConfig();
@@ -61476,7 +62352,7 @@ function tokenMatches(supplied, expected) {
   if (!expected || typeof supplied !== "string") return false;
   const a = Buffer.from(supplied);
   const b = Buffer.from(expected);
-  return a.length === b.length && import_node_crypto14.default.timingSafeEqual(a, b);
+  return a.length === b.length && import_node_crypto15.default.timingSafeEqual(a, b);
 }
 function createOutlookBridgeRouter(deps = defaultDeps4) {
   const router = (0, import_express10.Router)();
@@ -62961,7 +63837,7 @@ async function rejectMatchForRequest(requestId, matchId, actor) {
 }
 
 // src/server/ticketCableUploadService.ts
-var import_node_crypto15 = __toESM(require("node:crypto"), 1);
+var import_node_crypto16 = __toESM(require("node:crypto"), 1);
 var import_node_fs9 = require("node:fs");
 var import_client15 = require("@prisma/client");
 var XLSX10 = __toESM(require("xlsx"), 1);
@@ -63153,7 +64029,7 @@ async function uploadSingleTicketWorkbook(requestId, body, fileName, actor) {
         "No valid cable or DBOM rows were detected in the uploaded workbook (check that a Material No. / DBOM Material No. column is present)."
       );
     }
-    const batchNumber = `TU-${(/* @__PURE__ */ new Date()).toISOString().replace(/[-:TZ.]/g, "").slice(0, 14)}-${import_node_crypto15.default.randomBytes(3).toString("hex")}`;
+    const batchNumber = `TU-${(/* @__PURE__ */ new Date()).toISOString().replace(/[-:TZ.]/g, "").slice(0, 14)}-${import_node_crypto16.default.randomBytes(3).toString("hex")}`;
     const actorName5 = actor.name || actor.email || "unknown";
     const now = /* @__PURE__ */ new Date();
     const dbOutcome = await prisma5.$transaction(async (tx) => {
@@ -63468,7 +64344,7 @@ async function uploadSingleTicketWorkbook(requestId, body, fileName, actor) {
 }
 
 // src/server/escalationRepository.ts
-var import_node_crypto16 = require("node:crypto");
+var import_node_crypto17 = require("node:crypto");
 init_db();
 init_domainError();
 init_orgStructureRepository();
@@ -63578,7 +64454,7 @@ async function escalateRequest(actor, requestId, input) {
     if (!chosenRecipient) {
       throw issue("VALIDATION_FAILED", "Selected escalation recipient is not an active independent resolver.");
     }
-    const cycleId = `esc_${(0, import_node_crypto16.randomUUID)().replace(/-/g, "").slice(0, 20)}`;
+    const cycleId = `esc_${(0, import_node_crypto17.randomUUID)().replace(/-/g, "").slice(0, 20)}`;
     const nextCycleNumber = (current.escalationCycleCount || 0) + 1;
     const now = /* @__PURE__ */ new Date();
     const updated = await tx.technicalOfficeRequest.updateMany({
@@ -63884,7 +64760,7 @@ var SHEATHS = [
   [/\bPVC\b/i, "PVC"]
 ];
 var COLOURS = ["BLACK", "RED", "BLUE", "GREY", "GRAY", "ORANGE", "YELLOW", "GREEN", "WHITE", "BROWN"];
-function num8(s2) {
+function num9(s2) {
   return Number(s2.replace(",", "."));
 }
 function firstMatch(text13, table2) {
@@ -63894,13 +64770,13 @@ function firstMatch(text13, table2) {
 function normaliseVoltage(text13) {
   const m2 = text13.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:\(\s*\d+(?:[.,]\d+)?\s*\)\s*)?k\s*v/i) || text13.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:v\b)?(?=\s|$|,)/i);
   if (m2) {
-    const uo = num8(m2[1]);
-    const u = num8(m2[2]);
+    const uo = num9(m2[1]);
+    const u = num9(m2[2]);
     if (uo > 0 && u > uo && u <= 800) return `${trimNum(uo)}/${trimNum(u)}`;
   }
   const single = text13.match(/\b(\d+(?:[.,]\d+)?)\s*k\s*v\b/i);
   if (single) {
-    const u = num8(single[1]);
+    const u = num9(single[1]);
     const pairs = { "1": "0.6/1", "11": "6.35/11", "10": "6/10", "20": "12/20", "33": "19/33", "30": "18/30", "132": "76/132", "220": "127/220" };
     return pairs[trimNum(u)] || void 0;
   }
@@ -63917,8 +64793,8 @@ function parseCableRequest(raw) {
   const csa = text13.match(/(\d{1,2})\s*x\s*(\d{1,4}(?:[.,]\d+)?)(?:\s*\/\s*(\d{1,3}(?:[.,]\d+)?))?\s*(?:mm2|mm²|sqmm|mm)?/i) || text13.match(/(\d{1,2})\s*(?:c|core|cores)\s*(?:x\s*)?(\d{1,4}(?:[.,]\d+)?)\s*(?:mm2|mm²|sqmm)?/i);
   if (csa) {
     out.cores = Number(csa[1]);
-    out.sizeMm2 = num8(csa[2]);
-    if (csa[3]) out.screenMm2 = num8(csa[3]);
+    out.sizeMm2 = num9(csa[2]);
+    if (csa[3]) out.screenMm2 = num9(csa[3]);
   }
   out.insulation = firstMatch(text13, INSULATIONS);
   out.armour = firstMatch(text13, ARMOURS);
@@ -64100,7 +64976,7 @@ function extractTextLines(text13, sourceName = "Pasted text") {
     lines.push({
       lineNo: lines.length + 1,
       text: q ? line.slice(0, q.index).trim() : line,
-      quantity: q ? num8(q[1]) : null,
+      quantity: q ? num9(q[1]) : null,
       uom: q ? q[2] : null,
       source: `${sourceName} \xB7 line ${i + 1}`
     });
@@ -64125,14 +65001,14 @@ var CABLE_PARAM_FIELDS = [
   { key: "approxWeightKgKm", label: "Weight", kind: "number", weight: 1, unit: "kg/km" }
 ];
 var CORE_PARAM_KEYS = ["conductor", "cores", "sizeMm2", "voltage"];
-function num9(text13) {
+function num10(text13) {
   const t = String(text13).trim();
   if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return Number(t.replace(/,/g, ""));
   return Number(t.replace(",", "."));
 }
-function positive5(value) {
+function positive6(value) {
   if (value === null || value === void 0 || value === "") return void 0;
-  const n2 = typeof value === "number" ? value : num9(String(value).trim().replace(/\s+/g, ""));
+  const n2 = typeof value === "number" ? value : num10(String(value).trim().replace(/\s+/g, ""));
   return Number.isFinite(n2) && n2 > 0 ? n2 : void 0;
 }
 var NUMBER = "(\\d[\\d,]*(?:\\.\\d+)?)";
@@ -64140,14 +65016,14 @@ function readCableFigures(raw) {
   const text13 = ` ${String(raw || "").replace(/\s+/g, " ")} `;
   const out = {};
   const dia = text13.match(new RegExp(`(?:diameter|dia\\.?|\\bO\\.?D\\.?)[^0-9]{0,24}?${NUMBER}\\s*mm\\b`, "i")) || text13.match(new RegExp(`${NUMBER}\\s*mm\\s*(?:O\\.?D\\b|diameter|dia\\b)`, "i"));
-  if (dia) out.outerDiameterMm = positive5(dia[1]);
+  if (dia) out.outerDiameterMm = positive6(dia[1]);
   const weight = text13.match(new RegExp(`${NUMBER}\\s*kg\\s*/\\s*km\\b`, "i"));
-  if (weight) out.approxWeightKgKm = positive5(weight[1]);
+  if (weight) out.approxWeightKgKm = positive6(weight[1]);
   const tolerance2 = text13.match(/tolerance[^0-9]{0,12}?(\d+(?:[.,]\d+)?)\s*%/i);
-  if (tolerance2) out.tolerancePercent = positive5(tolerance2[1]);
+  if (tolerance2) out.tolerancePercent = positive6(tolerance2[1]);
   const length = text13.match(new RegExp(`(?<![/\\w.])${NUMBER}\\s*(km|kms|m|mtr|mtrs|meters?|metres?|lm)\\b(?!\\s*(?:m|2|\xB2))`, "i"));
   if (length) {
-    const value = positive5(length[1]);
+    const value = positive6(length[1]);
     if (value) out.lengthMeters = /^km/i.test(length[2]) ? value * 1e3 : value;
   }
   return out;
@@ -64201,7 +65077,7 @@ function applyCableField(params, field2, rawValue) {
       return Boolean(c);
     }
     case "cores": {
-      const n2 = positive5(value.match(/\d+/)?.[0]);
+      const n2 = positive6(value.match(/\d+/)?.[0]);
       if (n2) params.cores = n2;
       return Boolean(n2);
     }
@@ -64213,7 +65089,7 @@ function applyCableField(params, field2, rawValue) {
         if (csa.screenMm2) params.screenMm2 = csa.screenMm2;
         return true;
       }
-      const n2 = positive5(value.match(/\d+(?:[.,]\d+)?/)?.[0]);
+      const n2 = positive6(value.match(/\d+(?:[.,]\d+)?/)?.[0]);
       if (n2) params.sizeMm2 = n2;
       return Boolean(n2);
     }
@@ -64254,7 +65130,7 @@ function applyCableField(params, field2, rawValue) {
     case "outerDiameterMm":
     case "approxWeightKgKm":
     case "screenMm2": {
-      const n2 = positive5(value.match(/\d[\d,]*(?:\.\d+)?/)?.[0]);
+      const n2 = positive6(value.match(/\d[\d,]*(?:\.\d+)?/)?.[0]);
       if (n2) params[field2] = n2;
       return Boolean(n2);
     }
@@ -64276,7 +65152,7 @@ function cleanCableParams(input) {
     const v = src[f.key];
     if (v === null || v === void 0 || v === "") continue;
     if (f.kind === "number") {
-      const n2 = positive5(v);
+      const n2 = positive6(v);
       if (n2 !== void 0) out[f.key] = n2;
     } else {
       const text13 = String(v).trim().slice(0, 60);
@@ -64429,7 +65305,7 @@ function assertCanUseCableLibrary(actor) {
 // src/server/quotationFlowTechnicalRepository.ts
 init_lineNewCable();
 init_quotationNewCableBinding();
-function prismaOrThrow5() {
+function prismaOrThrow6() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new QuotationFlowError("Database is not configured.", "DB_UNAVAILABLE");
   return prisma5;
@@ -64448,7 +65324,7 @@ function requireEngineer(actor) {
   if (!roles.technicalOffice) throw new QuotationFlowError("Only the Technical Office changes the technical side of a quotation.", "FORBIDDEN");
   return roles;
 }
-function num10(value) {
+function num11(value) {
   if (value === null || value === void 0) return null;
   const n2 = Number(value);
   return Number.isFinite(n2) ? n2 : null;
@@ -64478,7 +65354,7 @@ async function recordTechnicalActivity(inquiryId, actor, action, message) {
   }
 }
 async function loadInquiryForTechnical(inquiryId) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow6();
   const inquiry = await prisma5.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
     select: {
@@ -64536,7 +65412,7 @@ function withoutKind(file) {
 }
 async function getTechnicalOfficeQuotation(inquiryId, actor) {
   requireViewer(actor);
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow6();
   const inquiry = await loadInquiryForTechnical(inquiryId);
   const materialNumbers = [...new Set(inquiry.lines.map((l) => l.materialNumber).filter((v) => Boolean(v)))];
   const cables = materialNumbers.length ? await prisma5.cableMaster.findMany({
@@ -64569,9 +65445,9 @@ async function getTechnicalOfficeQuotation(inquiryId, actor) {
     drums[d.drumCode] = {
       drumType: d.drumType,
       description: d.description,
-      emptyWeightKg: num10(d.emptyDrumNetWeightKg),
-      flangeMm: num10(d.flange),
-      widthMm: num10(d.outerWidth)
+      emptyWeightKg: num11(d.emptyDrumNetWeightKg),
+      flangeMm: num11(d.flange),
+      widthMm: num11(d.outerWidth)
     };
   }
   const stamp2 = readContainerStudyStamp(inquiry.commercialMetadata, inquiry.id);
@@ -64621,14 +65497,14 @@ async function getTechnicalOfficeQuotation(inquiryId, actor) {
         size: cable?.conductorSize ?? null,
         cores: cable?.cores ?? null,
         colorCoding: formatCableColourCoding(cable?.coreColour, cable?.sheathColour),
-        diameterMm: num10(cable?.diameter),
-        weightKgPerKm: num10(cable?.weight),
-        requestedQuantity: num10(l.requestedQuantity),
+        diameterMm: num11(cable?.diameter),
+        weightKgPerKm: num11(cable?.weight),
+        requestedQuantity: num11(l.requestedQuantity),
         quantityUom: l.quantityUom,
-        requestedLengthMeters: num10(l.requestedLengthMeters),
-        cuttingLengthMeters: num10(l.cuttingLengthMeters),
+        requestedLengthMeters: num11(l.requestedLengthMeters),
+        cuttingLengthMeters: num11(l.cuttingLengthMeters),
         drumType: l.drumType,
-        cableTolerancePercent: num10(l.cableTolerancePercent),
+        cableTolerancePercent: num11(l.cableTolerancePercent),
         drumSchedule: l.drumSchedule,
         notes: l.notes,
         isCustom: !l.materialNumber,
@@ -64647,7 +65523,7 @@ async function getTechnicalOfficeQuotation(inquiryId, actor) {
           description: l.cableDescription
         }),
         // A custom cable's specs (read from its design file or typed by the engineer) fill the empty columns.
-        ...technicalLineSpecView(l.materialNumber, l.configurationPayload, { diameterMm: num10(cable?.diameter), weightKgPerKm: num10(cable?.weight) })
+        ...technicalLineSpecView(l.materialNumber, l.configurationPayload, { diameterMm: num11(cable?.diameter), weightKgPerKm: num11(cable?.weight) })
       };
     })
   };
@@ -64655,7 +65531,7 @@ async function getTechnicalOfficeQuotation(inquiryId, actor) {
 async function loadPendingNewCables(quotation, records) {
   const pending = records.filter((r) => r.record?.status === "PENDING_APPROVAL");
   if (pending.length === 0) return /* @__PURE__ */ new Map();
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow6();
   const candidates = await prisma5.cableMaster.findMany({ where: { materialNumber: { in: pending.map((r) => r.record.materialNumber) }, approvalStatus: "PENDING_TO_APPROVAL" } });
   const cableOf = new Map(candidates.map((c) => [c.materialNumber, c]));
   const entries = pending.flatMap((r) => {
@@ -64673,8 +65549,8 @@ async function loadPendingNewCables(quotation, records) {
       {
         description: c.description,
         itemCode: c.itemCode,
-        outerDiameterMm: num10(c.diameter),
-        weightKgKm: num10(c.weight),
+        outerDiameterMm: num11(c.diameter),
+        weightKgKm: num11(c.weight),
         attributes: Object.fromEntries(attributeKeys.map((k) => [k, c[k] ?? ""]).filter(([, v]) => v)),
         bomLines: bom.filter((b) => b.cableMaterialNumber === c.materialNumber).map((b) => ({ rawMaterialCode: b.rawMaterialCode, consumption: Number(b.consumption), uom: b.uom, stage: b.processStage || "OTHER" })),
         /** The approval names this, so a cable saved again after the manager opened it is not approved unseen. */
@@ -64688,7 +65564,7 @@ function lineNewCableView(lineId, record4, pending) {
   return { ...record4, cable: record4.status === "PENDING_APPROVAL" ? pending.get(lineId) ?? null : null };
 }
 async function assertLineOfInquiry(inquiryId, lineId) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow6();
   const line = await prisma5.commercialInquiryLine.findFirst({
     where: { id: lineId, inquiry: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] } },
     select: {
@@ -64792,10 +65668,10 @@ async function updateTechnicalOfficeLine(inquiryId, lineId, body, actor) {
     if (next !== saved) data.drumSchedule = next;
   }
   if (patch.drumSchedule !== void 0) {
-    const required = patch.requestedLengthMeters ?? num10(line.requestedLengthMeters);
+    const required = patch.requestedLengthMeters ?? num11(line.requestedLengthMeters);
     if (required != null && required > 0) data.requestedLengthMeters = required;
   }
-  if (Object.keys(data).length > 0) await prismaOrThrow5().commercialInquiryLine.update({ where: { id: lineId }, data });
+  if (Object.keys(data).length > 0) await prismaOrThrow6().commercialInquiryLine.update({ where: { id: lineId }, data });
   const changes = [];
   if (patch.requestedLengthMeters !== void 0) changes.push(`required length ${fmtMetres(Number(patch.requestedLengthMeters))}`);
   if (patch.drumSchedule !== void 0) changes.push(`drums: ${scheduleWords(patch.drumSchedule)}`);
@@ -64809,7 +65685,7 @@ async function updateTechnicalOfficeLine(inquiryId, lineId, body, actor) {
   return getTechnicalOfficeQuotation(line.inquiryId, actor);
 }
 async function loadWritableInquiry(inquiryId, actor) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow6();
   const inquiry = await prisma5.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
     select: { id: true, isCurrent: true, status: true, commercialMetadata: true, customerMasterId: true }
@@ -64838,7 +65714,7 @@ async function addTechnicalOfficeLine(inquiryId, body, actor) {
 }
 async function addTechnicalOfficeLineTo(inquiry, body, actor) {
   requireEngineer(actor);
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow6();
   const length = requiredLength(body.requestedLengthMeters);
   assertAddedLineSpec(body);
   if (body.custom === true) {
@@ -64923,7 +65799,7 @@ async function deleteTechnicalOfficeLine(inquiryId, lineId, actor) {
 }
 async function reorderTechnicalOfficeLines(inquiryId, body, actor) {
   requireEngineer(actor);
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow6();
   const inquiry = await loadWritableInquiry(inquiryId, actor);
   const ids = Array.isArray(body.lineIds) ? body.lineIds.map((v) => String(v)) : null;
   if (!ids || ids.length === 0) throw new QuotationFlowError("Send every cable line in its new order.", "VALIDATION_FAILED");
@@ -64954,7 +65830,7 @@ async function recalculateTechnicalOfficeLine(inquiryId, lineId, body, actor) {
   return getTechnicalOfficeQuotation(line.inquiryId, actor);
 }
 async function knownLineEngineering(line) {
-  const cable = line.materialNumber ? await prismaOrThrow5().cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: { diameter: true, weight: true } }) : null;
+  const cable = line.materialNumber ? await prismaOrThrow6().cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: { diameter: true, weight: true } }) : null;
   const engineering = technicalLineEngineering({
     masterDiameterMm: cable?.diameter,
     masterWeightKgPerKm: cable?.weight,
@@ -64994,12 +65870,12 @@ async function suggestTechnicalOfficeDrums(inquiryId, lineId, body, actor) {
   requireEngineer(actor);
   const line = await assertLineOfInquiry(inquiryId, lineId);
   assertWritable(line.inquiry, actor);
-  return proposeDrums(line, body.totalLengthM ?? num10(line.requestedLengthMeters), body.cableTolerancePercent);
+  return proposeDrums(line, body.totalLengthM ?? num11(line.requestedLengthMeters), body.cableTolerancePercent);
 }
 async function recalculateTechnicalOfficeQuotation(inquiryId, actor) {
   requireEngineer(actor);
   const inquiry = await loadWritableInquiry(inquiryId, actor);
-  const lines = await prismaOrThrow5().commercialInquiryLine.findMany({
+  const lines = await prismaOrThrow6().commercialInquiryLine.findMany({
     where: { inquiryId: inquiry.id },
     orderBy: { lineNumber: "asc" },
     select: {
@@ -65021,7 +65897,7 @@ async function recalculateTechnicalOfficeQuotation(inquiryId, actor) {
       results.push({ ...base, status: "KEPT", message: "Drums set by hand were kept." });
       continue;
     }
-    const length = num10(line.requestedLengthMeters);
+    const length = num11(line.requestedLengthMeters);
     if (!line.materialNumber && !await knownLineEngineering(line)) {
       results.push({ ...base, status: "SKIPPED", message: "Not in the Cable Master and no diameter or weight on the line: set the drums by hand." });
       continue;
@@ -65096,7 +65972,7 @@ async function searchTechnicalCables(search, actor) {
   requireEngineer(actor);
   const text13 = typeof search === "string" ? search.trim() : "";
   if (text13.length < 2) return { cables: [], adverse: { status: adverseCableSourceEnabled() ? "ready" : "not_connected" } };
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow6();
   const rows = await prisma5.cableMaster.findMany({
     // The catalog's own filter: active, GLOBAL cables only (no customer's private cables), test cables left out.
     where: cableSearchWhere({ q: text13, customerMasterIds: [] }),
@@ -65106,13 +65982,13 @@ async function searchTechnicalCables(search, actor) {
   });
   const adverse = await lookupAdverseCable(text13);
   return {
-    cables: rows.map((r) => ({ ...withCableConstructionFill(r), diameter: num10(r.diameter), weight: num10(r.weight) })),
+    cables: rows.map((r) => ({ ...withCableConstructionFill(r), diameter: num11(r.diameter), weight: num11(r.weight) })),
     adverse: { status: adverse.status === "not_connected" ? "not_connected" : adverse.status }
   };
 }
 async function stampTechnicalContainerStudy(inquiryId, actor, body = {}) {
   requireEngineer(actor);
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow6();
   const inquiry = await loadWritableInquiry(inquiryId, actor);
   const lines = await loadFingerprintLines(prisma5, inquiry.id);
   const stamp2 = {
@@ -65138,7 +66014,7 @@ var CHAT_TOPIC = "QUOTATION_CHAT";
 var CHAT_VISIBILITY = "INTERNAL";
 var CHAT_MAX_LENGTH = 2e3;
 async function chatScope(inquiryId) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow6();
   const inquiry = await prisma5.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
     select: { id: true, versionNo: true, inquiryGroupKey: true, customerId: true, customerMasterId: true, inquiryNumber: true }
@@ -65149,7 +66025,7 @@ async function chatScope(inquiryId) {
 }
 async function listQuotationChat(inquiryId, actor) {
   requireViewer(actor);
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow6();
   const { inquiry, versions } = await chatScope(inquiryId);
   const versionOf = new Map(versions.map((v) => [v.id, v.versionNo]));
   const threads = await prisma5.technicalClarificationThread.findMany({
@@ -65183,7 +66059,7 @@ async function listQuotationChat(inquiryId, actor) {
 async function chatCustomerId(inquiry) {
   const ids = [inquiry.customerMasterId, inquiry.customerId].filter((v) => Boolean(v));
   if (!ids.length) return null;
-  const rows = await prismaOrThrow5().customer.findMany({ where: { id: { in: ids } }, select: { id: true } });
+  const rows = await prismaOrThrow6().customer.findMany({ where: { id: { in: ids } }, select: { id: true } });
   return ids.find((id) => rows.some((r) => r.id === id)) ?? null;
 }
 async function postQuotationChat(inquiryId, body, actor) {
@@ -65191,7 +66067,7 @@ async function postQuotationChat(inquiryId, body, actor) {
   if (!actor.id) throw new QuotationFlowError("Sign in is required.", "UNAUTHORIZED");
   const content = englishText(body.content, "The message", CHAT_MAX_LENGTH);
   if (!content) throw new QuotationFlowError("Write a message first.", "VALIDATION_FAILED");
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow6();
   const { inquiry, versions } = await chatScope(inquiryId);
   const customerId = await chatCustomerId(inquiry);
   if (!customerId) throw new QuotationFlowError("This quotation has no Customer Master customer, so the chat is off.", "INVALID_STATE");
@@ -65231,7 +66107,7 @@ async function listTechnicalActivity(inquiryId, actor) {
   requireViewer(actor);
   const { versions } = await chatScope(inquiryId);
   const versionOf = new Map(versions.map((v) => [v.id, v.versionNo]));
-  const rows = await prismaOrThrow5().auditEvent.findMany({
+  const rows = await prismaOrThrow6().auditEvent.findMany({
     where: { entity: AUDIT_ENTITY, entityId: { in: versions.map((v) => v.id) } },
     orderBy: { at: "desc" },
     take: 300,
@@ -65307,7 +66183,7 @@ function vipRef(r) {
   };
 }
 async function readVipAssignRows(now = /* @__PURE__ */ new Date()) {
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const since = cairoStartOfToday(now);
   const [open, sentOnSteps] = await Promise.all([
     prisma5.technicalOfficeRequest.findMany({
@@ -65428,7 +66304,7 @@ async function listTechnicalOfficeAssignQueue(filter, actor) {
 async function getTechnicalOfficeAssignSummary(actor) {
   const who = requireActor(actor);
   if (!who.roles.technicalOfficeManager) throw new QuotationFlowError("Only the Technical Office manager assigns work.", "FORBIDDEN");
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const [dashboard, vipRows, vipByEngineer] = await Promise.all([
     getTechnicalOfficeManagerDashboard(actor),
     readVipAssignRows(),
@@ -65493,7 +66369,7 @@ var EVENT_SELECT = {
   createdAt: true
 };
 async function stepsOfQuotations(refs, since) {
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const keys = [...new Set(refs.map((r) => r.inquiryGroupKey).filter((v) => Boolean(v)))];
   const loneIds = [...new Set(refs.filter((r) => !r.inquiryGroupKey).map((r) => r.inquiryId))];
   const out = /* @__PURE__ */ new Map();
@@ -65515,7 +66391,7 @@ async function stepsOfQuotations(refs, since) {
   return out;
 }
 async function cableCounts(inquiryIds) {
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const ids = [...new Set(inquiryIds)];
   const total = /* @__PURE__ */ new Map();
   let matched = 0;
@@ -65587,7 +66463,7 @@ async function buildFollowUp(scope, id, actor, now) {
   const peopleIds = new Set(people.map((p) => p.id));
   const region = scope === "team" ? id : null;
   const label = scope === "office" ? "Whole office" : scope === "team" ? REGION_LABEL[region] : people[0].name;
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const today = cairoYmd(now);
   const weekStart = startOfYmd(cairoWeekStartYmd(now));
   const monthStart = startOfYmd(cairoMonthStartYmd(now));
@@ -65775,7 +66651,7 @@ function departmentOfStage(stage, toStatus) {
   return null;
 }
 async function buildBottleneck(now) {
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const since = new Date(now.getTime() - BOTTLENECK_DAYS * DAY_MS3);
   const [openRows, completed] = await Promise.all([
     prisma5.quotationFlow.findMany({
@@ -65846,7 +66722,7 @@ async function bottleneck(now) {
 async function getTechnicalOfficeManagerInsights(actor, now = /* @__PURE__ */ new Date()) {
   const who = requireActor(actor);
   if (!who.roles.technicalOfficeManager) throw new QuotationFlowError("Only the Technical Office manager sees this dashboard.", "FORBIDDEN");
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const [dashboard, vip, waitingSinceYesterday, neck] = await Promise.all([
     getTechnicalOfficeManagerDashboard(actor),
     readVipAssignRows(now),
@@ -65911,7 +66787,7 @@ function emptyCounts() {
 async function getSalesDashboard(actor, now = /* @__PURE__ */ new Date()) {
   const who = requireActor(actor);
   if (!who.roles.sales) throw new QuotationFlowError("Only Sales sees the Sales dashboard.", "FORBIDDEN");
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const team = isSalesManager(actor);
   const scope = team ? "all" : "mine";
   const listWhere = (f) => salesListWhere({ scope, ...f }, { actor, userId: who.id });
@@ -66340,14 +67216,6 @@ var STATUS = {
   ASSIGNEE_REQUIRED: 422,
   DB_UNAVAILABLE: 503
 };
-var CONCURRENT_CHANGE_MESSAGE = "Someone else changed this quotation at the same moment. Try again.";
-function isConcurrentChangeAbort(err) {
-  const e = err;
-  if (!e || typeof e !== "object") return false;
-  if (e.code === "P2034" || e.code === "40P01" || e.code === "40001") return true;
-  if (e.meta && (e.meta.code === "40P01" || e.meta.code === "40001")) return true;
-  return typeof e.message === "string" && /\b40P01\b|deadlock detected/i.test(e.message);
-}
 function flowErrorStatus(err) {
   if (isConcurrentChangeAbort(err)) return { status: 409, body: { error: CONCURRENT_CHANGE_MESSAGE, code: "CONFLICT" } };
   if (err instanceof QuotationFlowError) {
@@ -74113,12 +74981,12 @@ var text10 = (value, label) => {
   if (!s2) throw new InputError(`${label} is required.`);
   return s2;
 };
-var num11 = (value, label, min = -Infinity) => {
+var num12 = (value, label, min = -Infinity) => {
   const n2 = typeof value === "string" && value.trim() === "" ? NaN : Number(value);
   if (!Number.isFinite(n2) || n2 < min) throw new InputError(`${label} must be a number${min > -Infinity ? ` of at least ${min}` : ""}.`);
   return n2;
 };
-var optionalNum = (value, label, min = -Infinity) => value === null || value === void 0 || value === "" ? null : num11(value, label, min);
+var optionalNum = (value, label, min = -Infinity) => value === null || value === void 0 || value === "" ? null : num12(value, label, min);
 var currencyCode = (value) => {
   const s2 = String(value ?? "").trim().toUpperCase();
   if (!s2) return null;
@@ -74177,11 +75045,11 @@ table(
   (b, actor) => saveRawMaterialParameter(
     {
       rawMaterialCode: text10(b.rawMaterialCode, "Raw material code"),
-      addon: num11(b.addon, "Add-on", 0),
+      addon: num12(b.addon, "Add-on", 0),
       addonCurrency: currencyCode(b.addonCurrency),
-      clearance: num11(b.clearance, "Clearance", 0),
-      clearancePct: num11(b.clearancePct, "Clearance %", 0),
-      factor: num11(b.factor, "Factor", 1e-4)
+      clearance: num12(b.clearance, "Clearance", 0),
+      clearancePct: num12(b.clearancePct, "Clearance %", 0),
+      factor: num12(b.factor, "Factor", 1e-4)
     },
     actorLabel13(actor)
   )
@@ -74194,7 +75062,7 @@ function scrapParts(value) {
     const kind = String(p.kind || "").toUpperCase();
     if (!SCRAP_KINDS.includes(kind)) throw new InputError(`Part ${i + 1}: unknown scrap kind.`);
     const group = Array.isArray(p.materialGroup) ? p.materialGroup.map((c) => String(c).trim()).filter(Boolean) : [];
-    return { kind, value: num11(p.value, `Part ${i + 1} value`, 0), materialGroup: group };
+    return { kind, value: num12(p.value, `Part ${i + 1} value`, 0), materialGroup: group };
   });
 }
 table(
@@ -74217,7 +75085,7 @@ table(
   listVolumeTiers,
   "rows",
   (b, actor) => saveVolumeTier(
-    { id: b.id ? String(b.id) : void 0, minMeters: num11(b.minMeters, "Minimum meters", 0), adjFraction: num11(b.adjFraction, "Adjustment"), active: b.active !== false },
+    { id: b.id ? String(b.id) : void 0, minMeters: num12(b.minMeters, "Minimum meters", 0), adjFraction: num12(b.adjFraction, "Adjustment"), active: b.active !== false },
     actorLabel13(actor)
   )
 );
@@ -74230,10 +75098,10 @@ table("/estimate-settings", getEstimateSetting, "setting", (b, actor) => {
   if (margin !== null && marginMode === "MARGIN_ON_PRICE" && margin >= 1) throw new InputError("Margin on price must be below 100 %.");
   return saveEstimateSetting(
     {
-      mohPct: num11(b.mohPct, "Manufacturing overhead", 0),
-      finPct: num11(b.finPct, "Finance cost", 0),
-      gaPct: num11(b.gaPct, "G&A and marketing", 0),
-      insuranceRate: num11(b.insuranceRate, "Insurance rate", 0),
+      mohPct: num12(b.mohPct, "Manufacturing overhead", 0),
+      finPct: num12(b.finPct, "Finance cost", 0),
+      gaPct: num12(b.gaPct, "G&A and marketing", 0),
+      insuranceRate: num12(b.insuranceRate, "Insurance rate", 0),
       fxBasis,
       marginMode,
       defaultMarginPct: margin
@@ -74866,13 +75734,13 @@ init_db();
 init_inquiryDrumSchedule();
 init_inquiryOrderState();
 var INQUIRY_STAGES = ["cables", "drums", "calculate", "offer", "submit"];
-function positive6(value) {
+function positive7(value) {
   if (value == null || value === "") return false;
   const n2 = Number(value);
   return Number.isFinite(n2) && n2 > 0;
 }
 function lineHasDrums(line) {
-  if (positive6(line.cuttingLengthMeters)) return true;
+  if (positive7(line.cuttingLengthMeters)) return true;
   let schedule = line.drumSchedule;
   if (typeof schedule === "string") {
     try {
@@ -74902,7 +75770,7 @@ function inquiryStage(input) {
   }
   const lines = input.lines || [];
   if (lines.length === 0) return "cables";
-  const calculated = positive6(input.commercialProductsTotal) || lines.some((line) => line.materialCost != null && line.materialCost !== "");
+  const calculated = positive7(input.commercialProductsTotal) || lines.some((line) => line.materialCost != null && line.materialCost !== "");
   if (calculated) return "offer";
   if (lines.every(lineHasDrums)) return "calculate";
   return "drums";
@@ -78188,6 +79056,7 @@ init_v2CostingRunRepository();
 init_db();
 init_serverAudit();
 init_v2InquiryConfigurationRepository();
+init_v2CostingRunRepository();
 init_commercialPricingEngine();
 init_v2CostingRequestService();
 function requirePrisma57() {
@@ -78229,7 +79098,8 @@ async function previewV2CommercialPricing(inquiryId, lineId, actor, options) {
     materialNumber: line.materialNumber || void 0,
     customerId: inquiry.customerMasterId || inquiry.customerId,
     pricingDate: inquiry.inquiryDate,
-    quantity: Number(line.requestedQuantity),
+    // The quantity the run was costed with, so the price per km matches the cost.
+    quantity: run ? Number(run.quantity) : v2CostingLineQuantity(inquiry, line),
     lengthMeters: Number(run?.lengthMeters ?? line.requestedLengthMeters),
     requestedDiscountPercentage: options?.requestedDiscountPercentage
   };
@@ -80699,7 +81569,7 @@ async function requireCostingInquiryAuth(req, res, options = {}) {
 
 // src/server/containerStudyRepository.ts
 init_inquiryVersionGuard();
-var import_node_crypto17 = require("node:crypto");
+var import_node_crypto18 = require("node:crypto");
 var import_client23 = require("@prisma/client");
 init_db();
 init_serverAudit();
@@ -82198,12 +83068,6 @@ function assertLinePointerIsNotAuthoritativeMultiRequirementSource(input) {
       "Line-level v2CurrentDrumPlanId is not authoritative once cutting-length requirements exist. Select every requirement current CONFIRMED drum plan."
     );
   }
-  if (requirementIds.length > 1 && input.lineCurrentDrumPlanId && selected.length === 1 && selected[0] === input.lineCurrentDrumPlanId) {
-    throw issue(
-      "VALIDATION_FAILED",
-      "Cannot treat CommercialInquiryLine.v2CurrentDrumPlanId as the sole drum-plan source for a multi-requirement line."
-    );
-  }
 }
 
 // src/domain/containerStudyEntireInquiryAggregation.ts
@@ -82278,7 +83142,7 @@ function selectEligibleConfirmedDrumPlans(input) {
       ].join(", ")}.`
     );
   }
-  const currentDrumPlanIds = selected.map((l) => l.currentDrumPlanId);
+  const currentDrumPlanIds = [...new Set(selected.map((l) => l.currentDrumPlanId))];
   if (input.clientDrumPlanId) {
     const match = currentDrumPlanIds.some((id) => sameId(id, input.clientDrumPlanId));
     if (!match) {
@@ -82964,7 +83828,7 @@ async function captureInputSnapshot(studyId, input, actor) {
     where: { id: { in: versionIds } },
     include: { containerType: true }
   });
-  const snapshotId = `css-${study.studyNumber}-v${study.versionNo}-${(0, import_node_crypto17.randomUUID)()}`;
+  const snapshotId = `css-${study.studyNumber}-v${study.versionNo}-${(0, import_node_crypto18.randomUUID)()}`;
   const created = await prisma5.$transaction(async (tx) => {
     const snapshot = await tx.containerStudyInputSnapshot.create({
       data: {
@@ -84329,19 +85193,19 @@ v2InquiryConfigurationRouter.get("/:id/drum-schedule/pdf", async (req, res) => {
     );
     const document2 = buildDrumScheduleDocument2(scheduleInputs);
     const masters = await prisma5.drumMaster.findMany({ where: { status: "ACTIVE" } });
-    const num16 = (v) => v === null || v === void 0 ? null : Number(v);
+    const num17 = (v) => v === null || v === void 0 ? null : Number(v);
     const drumSpecs = masters.map((m2) => ({
       ...m2,
       flange: Number(m2.flange),
       barrel: Number(m2.barrel),
-      barrelWidth: num16(m2.barrelWidth),
+      barrelWidth: num17(m2.barrelWidth),
       innerWidth: Number(m2.innerWidth),
       outerWidth: Number(m2.outerWidth),
-      usableWidth: num16(m2.usableWidth),
+      usableWidth: num17(m2.usableWidth),
       capacity: Number(m2.capacity),
-      maxWeight: num16(m2.maxWeight),
-      clearanceMm: num16(m2.clearanceMm),
-      emptyDrumNetWeightKg: num16(m2.emptyDrumNetWeightKg),
+      maxWeight: num17(m2.maxWeight),
+      clearanceMm: num17(m2.clearanceMm),
+      emptyDrumNetWeightKg: num17(m2.emptyDrumNetWeightKg),
       createdAt: m2.createdAt.toISOString(),
       updatedAt: m2.updatedAt.toISOString()
     }));
@@ -84671,7 +85535,7 @@ init_domainError();
 init_rbac();
 
 // src/domain/containerStudyDrumPlanSnapshot.ts
-function num12(value) {
+function num13(value) {
   if (value == null) return null;
   const n2 = typeof value === "number" ? value : Number(value);
   return Number.isFinite(n2) ? n2 : null;
@@ -84683,9 +85547,9 @@ function readEngineeringPacked(engineering) {
   const e = engineering;
   const packing = e.packing;
   return {
-    packedLengthMm: num12(packing?.packedLengthMm ?? e.packedLengthMm),
-    packedWidthMm: num12(packing?.packedWidthMm ?? e.packedWidthMm),
-    packedHeightMm: num12(packing?.packedHeightMm ?? e.packedHeightMm)
+    packedLengthMm: num13(packing?.packedLengthMm ?? e.packedLengthMm),
+    packedWidthMm: num13(packing?.packedWidthMm ?? e.packedWidthMm),
+    packedHeightMm: num13(packing?.packedHeightMm ?? e.packedHeightMm)
   };
 }
 function resolveSnapshotDrumGeometry(input) {
@@ -85009,9 +85873,11 @@ async function captureInputSnapshotFromConfirmedDrumPlan(studyId, input, actor) 
     if (!pin.cuttingLengthRequirementId) {
       throw issue("VALIDATION_FAILED", "Drum plan is missing cutting-length requirement lineage.");
     }
+    const requirementByPlanLine = new Map(drumPlan.lines.map((l) => [l.id, l.cuttingLengthRequirementId]));
     for (const line of planLines) {
       const master = await resolveMasterPin(line.drumMasterId, line.drumCode);
       const packing = await resolvePackingForDrum(line.drumCode, line.drumMasterId);
+      const lineRequirementId = requirementByPlanLine.get(line.id) || pin.cuttingLengthRequirementId;
       pin.drumLinePins.push({
         v2DrumPlanLineId: line.id,
         lineNo: line.lineNo,
@@ -85020,7 +85886,7 @@ async function captureInputSnapshotFromConfirmedDrumPlan(studyId, input, actor) 
         plannedCableLengthM: line.plannedCableLengthM,
         inquiryId: study.inquiryId,
         inquiryLineId: resolvedLineId,
-        cuttingLengthRequirementId: pin.cuttingLengthRequirementId,
+        cuttingLengthRequirementId: lineRequirementId,
         cuttingLengthPlanId: drumPlan.cuttingLengthPlanId,
         drumPlanId: drumPlan.id,
         cableMaterialNumber: pin.cableMaterialNumber,
@@ -85035,7 +85901,7 @@ async function captureInputSnapshotFromConfirmedDrumPlan(studyId, input, actor) 
             ...d,
             inquiryId: study.inquiryId,
             inquiryLineId: resolvedLineId,
-            cuttingLengthRequirementId: pin.cuttingLengthRequirementId,
+            cuttingLengthRequirementId: lineRequirementId,
             drumPlanId: drumPlan.id,
             drumPlanLineId: line.id,
             cableLengthM: line.cuttingLengthM
@@ -85515,7 +86381,7 @@ function parseRegion(value) {
 }
 function toTypeView(type) {
   const current = (type.versions || []).find((v) => v.isCurrent) || (type.versions || [])[0];
-  const num16 = (value) => {
+  const num17 = (value) => {
     if (value == null) return null;
     const n2 = typeof value === "number" ? value : Number(value);
     return Number.isFinite(n2) ? n2 : null;
@@ -85526,9 +86392,9 @@ function toTypeView(type) {
     active: type.active,
     currentVersionId: current?.id ?? null,
     dimensionsStatus: current?.dimensionsStatus === "APPROVED" || current?.dimensionsStatus === "PENDING_APPROVAL" ? current.dimensionsStatus : null,
-    usableLengthMm: num16(current?.usableLengthMm),
-    internalWidthMm: num16(current?.internalWidthMm),
-    payloadCapacityKg: num16(current?.payloadCapacityKg),
+    usableLengthMm: num17(current?.usableLengthMm),
+    internalWidthMm: num17(current?.internalWidthMm),
+    payloadCapacityKg: num17(current?.payloadCapacityKg),
     volumeM3: null,
     internalHeightMm: null
   };
@@ -92366,7 +93232,7 @@ function str4(v, max) {
   if (s2.length > max) throw issue("VALIDATION_FAILED", `Value is longer than ${max} characters.`);
   return s2 || null;
 }
-function num13(v, label) {
+function num14(v, label) {
   if (v == null || v === "") return null;
   const n2 = Number(String(v).replace(/,/g, ""));
   if (!Number.isFinite(n2) || n2 < 0) throw issue("VALIDATION_FAILED", `${label} must be zero or more.`);
@@ -92392,7 +93258,7 @@ function validateLeadInput(input) {
     segment: str4(input.segment, 60),
     source,
     need: str4(input.need, 4e3),
-    estimatedValue: num13(input.estimatedValue, "Estimated value"),
+    estimatedValue: num14(input.estimatedValue, "Estimated value"),
     currency,
     qualification,
     campaignId: str4(input.campaignId, 64)
@@ -93987,7 +94853,7 @@ function stageAge(stage, startedAt, now = /* @__PURE__ */ new Date()) {
 }
 
 // src/server/salesOrderReleaseService.ts
-var num14 = (v) => {
+var num15 = (v) => {
   if (v == null) return null;
   const n2 = Number(v);
   return Number.isFinite(n2) ? n2 : null;
@@ -94020,12 +94886,12 @@ function orderFigures(order) {
   let km = 0;
   let kmKnown = false;
   for (const l of order.lines) {
-    const amount = num14(l.lineAmount) ?? (num14(l.netPrice) != null && num14(l.quantity) != null ? num14(l.netPrice) * num14(l.quantity) : null);
+    const amount = num15(l.lineAmount) ?? (num15(l.netPrice) != null && num15(l.quantity) != null ? num15(l.netPrice) * num15(l.quantity) : null);
     if (amount != null) {
       value += amount;
       valueKnown = true;
     }
-    const q = num14(l.quantity);
+    const q = num15(l.quantity);
     if (q != null) {
       const uom = (l.quantityUom || "KM").toUpperCase();
       km += uom === "M" ? q / 1e3 : q;
@@ -94050,9 +94916,9 @@ async function latestFinance(customerMasterId) {
   return {
     asOfDate: snap.asOfDate,
     currency: snap.currency,
-    creditLimit: num14(snap.creditLimit),
-    creditUsed: num14(snap.creditUsed),
-    overdueAmount: num14(snap.overdueAmount),
+    creditLimit: num15(snap.creditLimit),
+    creditUsed: num15(snap.creditUsed),
+    overdueAmount: num15(snap.overdueAmount),
     paymentTerms: snap.paymentTerms,
     source: snap.source
   };
@@ -94077,7 +94943,7 @@ async function technicalChecksFor(order) {
         lineNumber: l.lineNumber,
         description: l.itemDescription,
         materialNumber: mat || null,
-        quantityKm: num14(l.quantity),
+        quantityKm: num15(l.quantity),
         inCableMaster: known.has(mat),
         bomLineCount: bomCounts.get(mat) ?? 0
       };
@@ -94105,12 +94971,12 @@ function presentRelease(order, extra) {
         lineNumber: l.lineNumber,
         materialNumber: l.materialNumber,
         description: l.itemDescription,
-        quantity: num14(l.quantity),
+        quantity: num15(l.quantity),
         quantityUom: l.quantityUom,
-        lineAmount: num14(l.lineAmount),
+        lineAmount: num15(l.lineAmount),
         drumType: l.drumType,
-        drumQuantity: num14(l.drumQuantity),
-        cuttingLengthMeters: num14(l.cuttingLengthMeters)
+        drumQuantity: num15(l.drumQuantity),
+        cuttingLengthMeters: num15(l.cuttingLengthMeters)
       })),
       figures: orderFigures(order)
     },
@@ -94126,9 +94992,9 @@ function presentRelease(order, extra) {
       po: {
         poNumber: r.poNumber,
         poDate: r.poDate,
-        poValue: num14(r.poValue),
+        poValue: num15(r.poValue),
         poCurrency: r.poCurrency,
-        poQuantityKm: num14(r.poQuantityKm),
+        poQuantityKm: num15(r.poQuantityKm),
         poNote: r.poNote
       },
       workOrders: r.workOrdersJson || [],
@@ -94247,7 +95113,7 @@ async function present(order) {
   const figures = orderFigures(order);
   const finance = await latestFinance(order.customerMasterId);
   const poChecks = evaluatePoChecks(
-    { poNumber: r.poNumber, poDate: r.poDate, poValue: num14(r.poValue), poCurrency: r.poCurrency, poQuantityKm: num14(r.poQuantityKm) },
+    { poNumber: r.poNumber, poDate: r.poDate, poValue: num15(r.poValue), poCurrency: r.poCurrency, poQuantityKm: num15(r.poQuantityKm) },
     figures
   );
   const financeChecks = evaluateFinanceChecks(figures, finance);
@@ -94323,9 +95189,9 @@ function poData(input) {
   return {
     poNumber: input.poNumber?.toString().trim() || null,
     poDate: d && !Number.isNaN(d.getTime()) ? d : null,
-    poValue: num14(input.poValue),
+    poValue: num15(input.poValue),
     poCurrency: input.poCurrency?.toString().trim().toUpperCase() || null,
-    poQuantityKm: num14(input.poQuantityKm),
+    poQuantityKm: num15(input.poQuantityKm),
     poNote: input.poNote?.toString().trim() || null
   };
 }
@@ -94381,7 +95247,7 @@ async function validatePurchaseOrder(actor, salesOrderId, input) {
   return advance2(actor, salesOrderId, "PO_VALIDATION", "VALIDATE_PO", async (o) => {
     const r = o.release;
     return evaluatePoChecks(
-      { poNumber: r.poNumber, poDate: r.poDate, poValue: num14(r.poValue), poCurrency: r.poCurrency, poQuantityKm: num14(r.poQuantityKm) },
+      { poNumber: r.poNumber, poDate: r.poDate, poValue: num15(r.poValue), poCurrency: r.poCurrency, poQuantityKm: num15(r.poQuantityKm) },
       orderFigures(o)
     );
   }, input.overrideReason);
@@ -94413,9 +95279,9 @@ async function technicalRelease(actor, salesOrderId, input) {
         lineNumber: l.lineNumber,
         materialNumber: l.materialNumber,
         description: l.itemDescription,
-        quantity: num14(l.quantity),
+        quantity: num15(l.quantity),
         quantityUom: l.quantityUom,
-        drums: l.drumType ? `${num14(l.drumQuantity) ?? ""} \xD7 ${l.drumType}`.trim() : null,
+        drums: l.drumType ? `${num15(l.drumQuantity) ?? ""} \xD7 ${l.drumType}`.trim() : null,
         plannedFinish: planned.get(l.lineNumber) || null
       }))
     })
@@ -94627,7 +95493,7 @@ var import_express43 = require("express");
 init_auth();
 init_db();
 var logisticsRouter = (0, import_express43.Router)();
-var num15 = (v) => {
+var num16 = (v) => {
   if (v == null) return null;
   const n2 = Number(v);
   return Number.isFinite(n2) ? n2 : null;
@@ -94636,7 +95502,7 @@ function summarizeStudy(s2) {
   const containers = s2.currentResult?.containers || [];
   const types = {};
   for (const c of containers) types[c.typeCode || "Container"] = (types[c.typeCode || "Container"] || 0) + 1;
-  const util = containers.map((c) => num15(c.utilizationWeightPct)).filter((n2) => n2 != null);
+  const util = containers.map((c) => num16(c.utilizationWeightPct)).filter((n2) => n2 != null);
   return {
     id: s2.id,
     studyNumber: `${s2.studyNumber} V${s2.versionNo}`,
@@ -94649,7 +95515,7 @@ function summarizeStudy(s2) {
     containerCount: containers.length,
     containerTypes: Object.entries(types).map(([type, count2]) => `${count2} \xD7 ${type}`).join(", ") || null,
     drums: containers.reduce((sum, c) => sum + (c.drumCountQ3 || 0), 0),
-    loadedWeightKg: containers.reduce((sum, c) => sum + (num15(c.loadedWeightKg) || 0), 0),
+    loadedWeightKg: containers.reduce((sum, c) => sum + (num16(c.loadedWeightKg) || 0), 0),
     avgWeightUtilizationPct: util.length ? Math.round(util.reduce((a, b) => a + b, 0) / util.length * 10) / 10 : null,
     calculatedAt: s2.currentResult?.calculatedAt ?? null,
     updatedAt: s2.updatedAt
@@ -94742,7 +95608,7 @@ logisticsRouter.get("/overview", async (req, res) => {
         deliveryPoint: r.deliveryPoint,
         incoterm: r.incoterm?.code ?? null,
         containerType: r.containerType,
-        amount: num15(r.amount),
+        amount: num16(r.amount),
         currency: r.currency,
         effectiveFrom: r.effectiveFrom,
         effectiveTo: r.effectiveTo
