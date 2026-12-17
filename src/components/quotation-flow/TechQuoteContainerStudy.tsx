@@ -88,7 +88,7 @@ export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = (
           <h2 className="font-bold text-[#002f60]">Containers</h2>
           {stale && (
             <span className="inline-flex items-center gap-1 border border-[#f05335] bg-orange-50 px-2 py-0.5 text-[12px] font-semibold text-[#f05335]" data-testid="techquote-container-stale">
-              <AlertTriangle className="h-3.5 w-3.5" /> Out of date - Recalculate
+              <AlertTriangle className="h-3.5 w-3.5" /> Out of date · Recalculate
             </span>
           )}
           {stamp && !stale && hasContainerResult(workspace) && (

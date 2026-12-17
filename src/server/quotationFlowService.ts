@@ -102,14 +102,8 @@ function metadataRecord(value: unknown): Record<string, unknown> {
 }
 
 function cairoStartOfToday(now = new Date()): Date {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-  // Cairo midnight: try +02:00 and +03:00 and keep the one that is still the same Cairo date.
-  for (const offset of ['+02:00', '+03:00']) {
-    const candidate = new Date(`${parts}T00:00:00${offset}`);
-    const check = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(candidate);
-    if (check === parts) return candidate;
-  }
-  return new Date(`${parts}T00:00:00+02:00`);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  return cairoDayStart(today) ?? new Date(`${today}T00:00:00+02:00`);
 }
 
 async function userNames(ids: Array<string | null | undefined>): Promise<Map<string, string>> {
@@ -317,6 +311,10 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     throw new QuotationFlowError(`This quotation is ${version.status.toLowerCase()}.`, 'INVALID_STATE');
   }
   if (isVipInquiry(version)) throw new QuotationFlowError(VIP_NOT_ON_PATH, 'INVALID_STATE');
+  // A quotation that was never on the path joins it only as a draft: one already quoted before the path stays where it is.
+  if (!version.quotationFlow && version.status !== 'DRAFT' && !metadataRecord(version.commercialMetadata)[FLOW_LOCK_META_KEY]) {
+    throw new QuotationFlowError('Only a draft quotation can be sent. Copy it to a new version to send it.', 'INVALID_STATE');
+  }
   const comment = typeof request.comment === 'string' ? request.comment.trim() : '';
   const targetUserId = typeof request.targetUserId === 'string' && request.targetUserId.trim() ? request.targetUserId.trim() : null;
   const answer = request.answer === 'AVAILABLE' || request.answer === 'NOT_AVAILABLE' ? request.answer : null;
@@ -836,10 +834,14 @@ function text(value: unknown): string {
 }
 
 /** Cairo midnight at the start of a YYYY-MM-DD day, or null for anything else. */
-function cairoDayStart(ymd: unknown): Date | null {
+/**
+ * The first instant of a Cairo calendar day. Summer time (+03:00) is tried first: in winter its
+ * candidate falls on the day before, so +02:00 wins; in summer +02:00 would be 01:00 Cairo.
+ */
+export function cairoDayStart(ymd: unknown): Date | null {
   const value = text(ymd);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-  for (const offset of ['+02:00', '+03:00']) {
+  for (const offset of ['+03:00', '+02:00']) {
     const candidate = new Date(`${value}T00:00:00${offset}`);
     if (Number.isNaN(candidate.getTime())) return null;
     const check = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(candidate);
@@ -1043,7 +1045,8 @@ const SALES_NEVER_SENT: Prisma.CommercialInquiryWhereInput = {
   quotationFlow: { is: null },
   status: { notIn: ['CANCELLED', 'CLOSED'] },
   OR: [
-    { commercialMetadata: { path: ['inquiryProcessSource'], equals: 'CREATED_BY_SALES' } },
+    // A Sales quotation still being drafted; older quotations already quoted before the path stay off this list.
+    { status: 'DRAFT', commercialMetadata: { path: ['inquiryProcessSource'], equals: 'CREATED_BY_SALES' } },
     { commercialMetadata: { path: [FLOW_LOCK_META_KEY, 'stage'], equals: 'SALES' } },
   ],
 };
@@ -1344,9 +1347,10 @@ export async function getTechnicalOfficeManagerDashboard(actor: RequestActor) {
   const who = requireActor(actor);
   if (!who.roles.technicalOfficeManager) throw new QuotationFlowError('Only the Technical Office manager sees this dashboard.', 'FORBIDDEN');
   const prisma = prismaOrThrow();
-  const sig = await prisma.quotationFlow.aggregate({ _max: { updatedAt: true }, _count: { _all: true } });
-  const signature = `${sig._max.updatedAt?.getTime() ?? 0}:${sig._count._all}`;
   const nowMs = Date.now();
+  const sig = await prisma.quotationFlow.aggregate({ _max: { updatedAt: true }, _count: { _all: true } });
+  // The Cairo day is part of the key, so today's numbers start fresh at midnight.
+  const signature = `${cairoStartOfToday(new Date(nowMs)).getTime()}:${sig._max.updatedAt?.getTime() ?? 0}:${sig._count._all}`;
   if (managerCache && managerCache.signature === signature && nowMs - managerCache.at < MANAGER_CACHE_MS) return managerCache.value;
   const value = await buildManagerDashboard(actor);
   managerCache = { at: nowMs, signature, value };

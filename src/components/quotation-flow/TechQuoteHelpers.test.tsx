@@ -240,7 +240,7 @@ describe('TechQuote components', () => {
       </MemoryRouter>
     );
     assert.ok(!exportHtml.includes('Show container study'));
-    assert.ok(exportHtml.includes('Out of date - Recalculate'), 'stale marker after the drums changed');
+    assert.ok(exportHtml.includes('Out of date · Recalculate'), 'stale marker after the drums changed');
     assert.ok(exportHtml.includes('Recalculate containers'));
     assert.ok(!/shipping cost/i.test(exportHtml), 'no shipping cost for the Technical Office');
   });

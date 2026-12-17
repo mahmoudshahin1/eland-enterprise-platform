@@ -3,7 +3,7 @@ import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
-import { getQuotationFlow, listSalesQuotationFlows, listTechnicalOfficeQuotations, runQuotationFlowAction } from './quotationFlowService';
+import { cairoDayStart, getQuotationFlow, listSalesQuotationFlows, listTechnicalOfficeQuotations, runQuotationFlowAction } from './quotationFlowService';
 import { cancelInquiry, createInquiry } from './commercialRepository';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
 import type { RequestActor } from './auth';
@@ -184,5 +184,21 @@ describe('Sales quotation list', { skip: !hasDb && 'DATABASE_URL not set' }, () 
     assert.equal(row.inquiryId, v2.id);
     assert.equal(row.toStatus, 'NOT_SENT');
     assert.equal(row.marketRegion, 'EXPORT_EUROPE');
+  });
+  it('a quotation already quoted before the path stays off the list and cannot be sent', async () => {
+    const legacy = await salesQuotation();
+    await getPrisma()!.commercialInquiry.update({ where: { id: legacy.id }, data: { status: 'QUOTED' } });
+    const ids = (await listSalesQuotationFlows({ search: legacy.inquiryNumber }, people.sales)).rows.map((r) => r.inquiryId);
+    assert.ok(!ids.includes(legacy.id), 'an old quoted quotation is not shown as With Sales, not sent');
+    await assert.rejects(
+      runQuotationFlowAction(legacy.id, { action: 'send_to_technical_office', marketRegion: 'LOCAL' }, people.sales),
+      /Only a draft quotation can be sent/
+    );
+  });
+
+  it('a Cairo day starts at Cairo midnight in winter and in summer time', () => {
+    assert.equal(cairoDayStart('2026-01-15')!.toISOString(), '2026-01-14T22:00:00.000Z');
+    assert.equal(cairoDayStart('2026-07-01')!.toISOString(), '2026-06-30T21:00:00.000Z');
+    assert.equal(cairoDayStart('not a date'), null);
   });
 });

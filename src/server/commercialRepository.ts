@@ -1914,6 +1914,34 @@ export async function confirmInquiryDrumSchedule(
 }
 
 /**
+ * The drums the engine proposes for one cable: the same rule for the Technical Office's Suggest (a dry run)
+ * and for Auto-optimize / Recalculate (which then confirms it). The tolerance typed for this call wins;
+ * otherwise the line's confirmed schedule, then the line, then 1 %.
+ */
+export function buildAutoDrumProposal(input: {
+  drums: Awaited<ReturnType<typeof listDrums>>;
+  diameterMm: number;
+  weightKgKm: number;
+  totalLengthM: number;
+  toleranceOverride: unknown;
+  storedTolerancePercent: number | null | undefined;
+  lineTolerancePercent: unknown;
+}) {
+  const raw = input.toleranceOverride;
+  const override = raw != null && raw !== '' && Number.isFinite(Number(raw)) && Number(raw) >= 0 ? Number(raw) : null;
+  const lineTolerance = input.lineTolerancePercent != null && input.lineTolerancePercent !== '' && Number.isFinite(Number(input.lineTolerancePercent)) ? Number(input.lineTolerancePercent) : null;
+  const cableTolerancePercent = override ?? input.storedTolerancePercent ?? lineTolerance ?? 1;
+  const plan = optimizeDrumPlan({
+    drums: input.drums,
+    cable: { cableDiameterMm: input.diameterMm, approxWeightKgKm: input.weightKgKm },
+    totalOrderLengthM: input.totalLengthM,
+    cableTolerancePercent,
+    assumeDefaultClearanceMm: DEFAULT_ASSUMED_CLEARANCE_MM,
+  });
+  return { cableTolerancePercent, built: autoDrumScheduleFromPlan(plan, input.totalLengthM) };
+}
+
+/**
  * One-click "Auto-optimize drums": runs the drum optimization engine for the typed total length
  * (cable diameter / weight from Cable Master, drums from Drum Master), then persists and CONFIRMS
  * the resulting schedule through the same Version A confirm path used by the manual panel.
@@ -1964,22 +1992,15 @@ export async function autoOptimizeInquiryLineDrumSchedule(
     );
   }
 
-  const overrideTolerance =
-    input.cableTolerancePercent != null && Number.isFinite(Number(input.cableTolerancePercent))
-      ? Number(input.cableTolerancePercent)
-      : null;
-  const cableTolerancePercent =
-    overrideTolerance != null && overrideTolerance >= 0
-      ? overrideTolerance
-      : stored?.cableTolerancePercent ?? (line.cableTolerancePercent != null ? Number(line.cableTolerancePercent) : 1);
-  const plan = optimizeDrumPlan({
+  const { cableTolerancePercent, built } = buildAutoDrumProposal({
     drums: await listDrums(),
-    cable: { cableDiameterMm: diameter, approxWeightKgKm: weight },
-    totalOrderLengthM: totalLengthM,
-    cableTolerancePercent,
-    assumeDefaultClearanceMm: DEFAULT_ASSUMED_CLEARANCE_MM,
+    diameterMm: diameter,
+    weightKgKm: weight,
+    totalLengthM,
+    toleranceOverride: input.cableTolerancePercent,
+    storedTolerancePercent: stored?.cableTolerancePercent,
+    lineTolerancePercent: line.cableTolerancePercent,
   });
-  const built = autoDrumScheduleFromPlan(plan, totalLengthM);
   if (built.ok === false) return fail('VALIDATION_FAILED', built.reason);
 
   const confirmed = await confirmInquiryDrumSchedule(

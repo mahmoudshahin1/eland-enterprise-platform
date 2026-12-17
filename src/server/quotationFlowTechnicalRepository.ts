@@ -13,6 +13,7 @@ import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import {
   addInquiryLine,
   autoOptimizeInquiryLineDrumSchedule,
+  buildAutoDrumProposal,
   deleteInquiryLine,
   getInquiryAttachmentContent,
   listInquiryAttachments,
@@ -25,8 +26,7 @@ import {
 } from './attachmentRepository';
 import { QuotationFlowError } from './quotationFlowService';
 import { cableSearchWhere, listDrums } from './masterDataRepository';
-import { DEFAULT_ASSUMED_CLEARANCE_MM, optimizeDrumPlan } from '../domain/drumOptimizationService';
-import { autoDrumScheduleFromPlan, parseAutoOptimizeTotalLength } from '../domain/inquiryAutoDrumSchedule';
+import { parseAutoOptimizeTotalLength } from '../domain/inquiryAutoDrumSchedule';
 import { inquiryDrumScheduleHasPhysicalPopulation, inquiryDrumSchedulePlanSource, parseInquiryDrumSchedule } from '../domain/inquiryDrumSchedule';
 import { primaryStaffRole } from '../domain/staffRoleLabel';
 import { validateEnglishOnlyText } from '../domain/englishOnlyValidation';
@@ -449,17 +449,23 @@ export async function addTechnicalOfficeLine(inquiryId: string, body: Record<str
       actor
     );
     if (design) {
-      await upsertInquiryLineAttachment(
-        added.id,
-        {
-          kind: LINE_ATTACHMENT_KIND_DESIGN_FILE,
-          fileName: String(design.fileName || ''),
-          mimeType: typeof design.mimeType === 'string' ? design.mimeType : undefined,
-          contentBase64: String(design.contentBase64 || ''),
-          source: 'MANUAL_UPLOAD',
-        },
-        actor
-      );
+      try {
+        await upsertInquiryLineAttachment(
+          added.id,
+          {
+            kind: LINE_ATTACHMENT_KIND_DESIGN_FILE,
+            fileName: String(design.fileName || ''),
+            mimeType: typeof design.mimeType === 'string' ? design.mimeType : undefined,
+            contentBase64: String(design.contentBase64 || ''),
+            source: 'MANUAL_UPLOAD',
+          },
+          actor
+        );
+      } catch (err) {
+        // The cable and its design file go in together: without the file, take the new line out again.
+        await deleteInquiryLine(inquiry.id, added.id, actor).catch(() => undefined);
+        throw err;
+      }
     }
     await recordTechnicalActivity(inquiry.id, actor, 'CABLE_ADDED', `Line ${added.lineNumber} added (${source.toLowerCase()}): ${description}, ${fmtMetres(length)}.`);
     return getTechnicalOfficeQuotation(inquiry.id, actor);
@@ -522,17 +528,15 @@ async function proposeDrums(
   if (!(diameter > 0) || !(weight > 0)) {
     throw new QuotationFlowError('This cable has no diameter or weight in the Cable Master, so drums cannot be proposed.', 'VALIDATION_FAILED');
   }
-  const stored = parseInquiryDrumSchedule(line.drumSchedule);
-  const override = toleranceInput != null && toleranceInput !== '' && Number.isFinite(Number(toleranceInput)) && Number(toleranceInput) >= 0 ? Number(toleranceInput) : null;
-  const cableTolerancePercent = override ?? stored?.cableTolerancePercent ?? num(line.cableTolerancePercent) ?? 1;
-  const plan = optimizeDrumPlan({
+  const { cableTolerancePercent, built } = buildAutoDrumProposal({
     drums: await listDrums(),
-    cable: { cableDiameterMm: diameter, approxWeightKgKm: weight },
-    totalOrderLengthM: totalLengthM,
-    cableTolerancePercent,
-    assumeDefaultClearanceMm: DEFAULT_ASSUMED_CLEARANCE_MM,
+    diameterMm: diameter,
+    weightKgKm: weight,
+    totalLengthM,
+    toleranceOverride: toleranceInput,
+    storedTolerancePercent: parseInquiryDrumSchedule(line.drumSchedule)?.cableTolerancePercent,
+    lineTolerancePercent: line.cableTolerancePercent,
   });
-  const built = autoDrumScheduleFromPlan(plan, totalLengthM);
   if (built.ok === false) throw new QuotationFlowError(built.reason, 'VALIDATION_FAILED');
   return {
     lineId: line.id,
