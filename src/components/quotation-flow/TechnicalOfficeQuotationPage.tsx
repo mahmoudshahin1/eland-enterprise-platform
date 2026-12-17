@@ -30,7 +30,9 @@ import { TechQuoteDecisions } from './TechQuoteDecisions';
 import { TechQuoteContainerStudy } from './TechQuoteContainerStudy';
 import { TechQuoteActivity, TechQuoteAttachments, TechQuoteChat } from './TechQuotePanels';
 import { TechQuoteHeader } from './TechQuoteHeader';
-import { currentVersionOf, tdsProgress } from './TechQuoteHelpers';
+import { OlderVersionBanner } from './OlderVersionBanner';
+import { WorkflowButton } from './WorkflowButton';
+import { tdsProgress } from './TechQuoteHelpers';
 
 interface ConfirmState {
   title: string;
@@ -152,7 +154,6 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
   const token = jwtToken;
   const canEdit = technical.canEdit;
   const tds = tdsProgress(technical.lines);
-  const currentVersion = currentVersionOf(detail);
   const cuttingLine = cuttingLineId ? technical.lines.find((l) => l.id === cuttingLineId) ?? null : null;
 
   /** Runs a change on one cable; on success the server's new technical view replaces ours. */
@@ -281,19 +282,15 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
         attachments={files === null ? null : attachments}
         onOpenAttachments={() => setTab('attachments')}
         onOpenBox={() => navigate('/internal/technical-office')}
+        extraActions={<WorkflowButton inquiryId={detail.inquiryId} />}
       />
 
-      {!detail.isCurrent && (
-        <div className="flex flex-wrap items-center gap-3 border border-[#f05335] bg-orange-50 px-4 py-3 text-[13px] text-[#002f60]" role="status" data-testid="techquote-earlier-version">
-          <Lock className="h-4 w-4 text-[#f05335]" />
-          <span>This is an earlier version (V{detail.versionNo}) and is read-only.</span>
-          {currentVersion && (
-            <button type="button" className="eq-btn2" onClick={() => navigate(quotationFlowLinks.technicalOffice(currentVersion.id))}>
-              Open the current version (V{currentVersion.versionNo})
-            </button>
-          )}
-        </div>
-      )}
+      <OlderVersionBanner
+        detail={detail}
+        testId="techquote-earlier-version"
+        onOpenVersion={(id) => navigate(quotationFlowLinks.technicalOffice(id))}
+        onCopied={(id) => navigate(quotationFlowLinks.sales(id))}
+      />
       {detail.isCurrent && !canEdit && technical.lockedReason && (
         <div className="flex items-center gap-2 border border-[#ccdcec] bg-[#f2f6fb] px-4 py-3 text-[13px] text-[#002f60]" role="status" data-testid="techquote-locked">
           <Lock className="h-4 w-4 text-[#0050a2]" />

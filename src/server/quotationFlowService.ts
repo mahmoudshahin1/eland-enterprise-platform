@@ -13,6 +13,7 @@ import { getPrisma } from './db';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import type { RequestActor } from './auth';
 import { isQuotationSalesOwner } from './inquiryPortalLifecycleRepository';
+import { flowVersionAccess } from './quotationFlowCopyAccess';
 import {
   ACTION_LABEL,
   availableFlowActions,
@@ -564,7 +565,18 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
       ? prisma.commercialInquiry.findMany({
           where: { inquiryGroupKey: version.inquiryGroupKey },
           orderBy: [{ versionNo: 'desc' }, { createdAt: 'desc' }],
-          select: { id: true, inquiryNumber: true, commercialMetadata: true, versionNo: true, isCurrent: true, createdAt: true, createdBy: true, quotationFlow: { select: { stage: true, toStatus: true } } },
+          select: {
+            id: true,
+            inquiryNumber: true,
+            commercialMetadata: true,
+            versionNo: true,
+            isCurrent: true,
+            status: true,
+            salesAssigneeUserId: true,
+            createdAt: true,
+            createdBy: true,
+            quotationFlow: { select: { stage: true, toStatus: true } },
+          },
         })
       : Promise.resolve([]),
   ]);
@@ -579,6 +591,7 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
   ]);
   const counters = computeFlowCounters({ createdAt, events, now: new Date() });
   const onPath = !isVipInquiry(version);
+  const access = await flowVersionAccess(version, versions, actor, { onPath });
   const canAct = version.isCurrent && onPath && canJoinPath(version) && version.status !== 'CANCELLED' && version.status !== 'CLOSED';
   // The Send button shows only to the quotation's Sales owner (item 0); the owner is asked only while it is with Sales.
   const salesOwner = canAct && state.stage === 'SALES' ? await salesOwnerForSend(version, who, actor) : undefined;
@@ -593,6 +606,11 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
     inquiryNumber: displayInquiryNumber(version),
     versionNo: version.versionNo,
     isCurrent: version.isCurrent,
+    /** On an older version: the newest one, which the screen names and opens (16 Dec decision). */
+    newestVersion: access.newestVersion,
+    /** Copy to new version is offered to this user (Sales owner or a Sales manager on the path). */
+    canCopyToNewVersion: access.canCopyToNewVersion,
+    copyBlockedReason: access.copyBlockedReason,
     customerName: version.customerName,
     projectName: version.projectName,
     marketRegion: version.marketRegion,

@@ -195,6 +195,12 @@ export interface QuotationFlowDetail {
   inquiryNumber: string;
   versionNo: number;
   isCurrent: boolean;
+  /** On an older version: the newest version of the quotation (opened read-only otherwise). */
+  newestVersion?: { id: string; versionNo: number } | null;
+  /** The signed-in user may copy this version to a new version (Sales owner or a Sales manager). */
+  canCopyToNewVersion?: boolean;
+  /** Why the copy would be refused right now, or null. */
+  copyBlockedReason?: string | null;
   customerName: string | null;
   projectName: string | null;
   marketRegion: MarketRegion | null;

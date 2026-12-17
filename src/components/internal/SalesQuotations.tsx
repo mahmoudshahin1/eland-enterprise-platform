@@ -13,6 +13,7 @@ import { SalesTechnicalPathWorkspace } from '../quotation-flow/SalesTechnicalPat
 import { useAuth } from '../../context/AuthContext';
 import { quotationFlowApi, type QuotationFlowDetail } from '../../services/quotationFlowApiService';
 import { PriorityBadge, StatusText, toStatusTone } from '../quotation-flow/FlowBits';
+import { WorkflowButton } from '../quotation-flow/WorkflowButton';
 
 interface SalesQuotationsProps {
   onAddNotification?: (notif: SystemNotification) => void;
@@ -59,7 +60,9 @@ const TechnicalPathBar: React.FC<{ inquiryId: string; reloadKey?: number; onOpen
       </span>
       <StatusText label={flow.whereNow} tone={toStatusTone(flow.toStatus)} />
       {flow.priority === 'URGENT' && <PriorityBadge priority={flow.priority} />}
-      <button type="button" className="eq-btn2 ml-auto" onClick={() => onOpenPath(flow.inquiryId)}>
+      <span className="ml-auto" />
+      <WorkflowButton inquiryId={flow.inquiryId} />
+      <button type="button" className="eq-btn2" onClick={() => onOpenPath(flow.inquiryId)}>
         Open path
       </button>
     </div>

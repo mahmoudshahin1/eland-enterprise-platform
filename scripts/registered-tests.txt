@@ -429,3 +429,6 @@ src/components/dashboard/dashboardModels.test.ts
 src/components/dashboard/dashboards.dom.test.tsx
 src/server/customerDefaultRegion.db.test.ts
 src/components/inquiry-quotation/new-quotation/newQuotation.test.tsx
+src/server/olderVersionReadOnly.db.test.ts
+src/components/quotation-flow/WorkflowViews.test.tsx
+src/components/quotation-flow/WorkflowButton.db.test.tsx
