@@ -192,6 +192,8 @@ export interface FlowVersion {
 
 export interface QuotationFlowDetail {
   inquiryId: string;
+  /** Item 6: "Quotation" for a Sales quotation, "Inquiry" for a customer's (Eland / VIP) inquiry. */
+  recordNoun?: 'Quotation' | 'Inquiry';
   inquiryNumber: string;
   versionNo: number;
   isCurrent: boolean;

@@ -56,6 +56,17 @@ export function recordNoun(commercialMetadata: unknown): 'Quotation' | 'Inquiry'
   return isSalesQuotationRecord(commercialMetadata) ? 'Quotation' : 'Inquiry';
 }
 
+/**
+ * The Sales register lists both: quotations Sales created and customers' (Eland / VIP) inquiries.
+ * Quotations come first because that is what Sales makes.
+ */
+export const SALES_REGISTER_TITLE = 'Quotations & Inquiries';
+
+/** "Quotation No." / "Inquiry No." for a record (or a set of versions of one record). */
+export function recordNumberLabel(commercialMetadata: unknown): string {
+  return `${recordNoun(commercialMetadata)} No.`;
+}
+
 /** Old numbers a renumbered record was known by (its own and its quotation's first number). */
 export function legacyInquiryNumbers(commercialMetadata: unknown): string[] {
   const raw = metadataRecord(commercialMetadata)[LEGACY_INQUIRY_NUMBERS_META_KEY];

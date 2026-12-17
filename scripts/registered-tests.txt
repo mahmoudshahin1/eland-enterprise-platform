@@ -431,3 +431,5 @@ src/server/customerDefaultRegion.db.test.ts
 src/components/inquiry-quotation/new-quotation/newQuotation.test.tsx
 src/domain/salesQuotationNumber.test.ts
 src/server/salesQuotationNumbering.db.test.ts
+src/components/inquiry-quotation/commercialListWording.test.ts
+src/components/quotation-flow/RecordWording.dom.test.tsx

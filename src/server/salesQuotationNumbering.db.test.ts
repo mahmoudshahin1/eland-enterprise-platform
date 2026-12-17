@@ -10,7 +10,7 @@ import { ensureIdentitySeed } from './identityService';
 import { createInquiry, createInquiryRevision, listInquiries } from './commercialRepository';
 import { copyInquiryAsNew } from './inquiryPortalLifecycleRepository';
 import { allocateNextNumber } from './numberSequenceService';
-import { listSalesQuotationFlows, runQuotationFlowAction } from './quotationFlowService';
+import { getQuotationFlow, listSalesQuotationFlows, runQuotationFlowAction } from './quotationFlowService';
 import { quotationFlowRouter } from './quotationFlowRoutes';
 import { renumberSalesQuotations } from './salesQuotationRenumber';
 import { findInquiryIdByLegacyNumber } from './legacyInquiryNumber';
@@ -137,6 +137,8 @@ describe('Sales quotation numbers (item 6)', { skip: !hasDb && 'DATABASE_URL not
     const meta = created.commercialMetadata as Record<string, unknown>;
     assert.equal(meta.inquiryProcessSource, 'CREATED_BY_SALES');
     assert.equal(meta.displayInquiryNumber, created.inquiryNumber);
+    // The quotation page names it a Quotation (the TO chat tab reads "Quotation chat").
+    assert.equal((await getQuotationFlow(created.id, people.sales)).recordNoun, 'Quotation');
   });
 
   it('every version keeps the first QUO number, on and off the Technical Office path', async () => {
@@ -181,6 +183,7 @@ describe('Sales quotation numbers (item 6)', { skip: !hasDb && 'DATABASE_URL not
     const vip = await legacyRow({ inquiryNumber: `VIPSRC-${stamp}`, groupKey: `VIPSRC-${stamp}`, display: `VIPSRC-${stamp}`, source: 'CUSTOMER_OVERRIDE', status: 'QUOTED' });
     const copy = await copyInquiryAsNew(vip.id, people.sales);
     assert.match(copy.inquiryNumber, /^INQ\d{2}-\d{5}$/);
+    assert.equal((await getQuotationFlow(copy.id, people.sales)).recordNoun, 'Inquiry');
   });
 
   describe('renumbering older Sales quotations', () => {

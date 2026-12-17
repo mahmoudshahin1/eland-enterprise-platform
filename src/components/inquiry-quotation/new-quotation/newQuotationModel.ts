@@ -220,7 +220,7 @@ export async function saveIntakeExtras(
     }
   }
   if (failed.length) {
-    problems.push(`${failed.length === 1 ? 'This file was' : 'These files were'} not saved on the quotation: ${failed.join('; ')}. Attach ${failed.length === 1 ? 'it' : 'them'} again in Inquiries & Quotes.`);
+    problems.push(`${failed.length === 1 ? 'This file was' : 'These files were'} not saved on the quotation: ${failed.join('; ')}. Attach ${failed.length === 1 ? 'it' : 'them'} again in Quotations & Inquiries.`);
   }
   return problems.length ? `The quotation was created, but: ${problems.join(' ')}` : undefined;
 }

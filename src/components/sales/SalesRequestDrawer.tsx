@@ -322,7 +322,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
         },
         {
           id: 'open_quotation',
-          label: 'Open full inquiry (Inquiries & Quotes)',
+          label: 'Open full inquiry (Quotations & Inquiries)',
           kind: 'secondary',
           inMenu: true,
           hidden: !onOpenQuotation,

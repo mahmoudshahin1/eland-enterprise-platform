@@ -9,6 +9,8 @@ import {
   parseStandardNumber,
   quotationNumberForLegacy,
   recordNoun,
+  recordNumberLabel,
+  SALES_REGISTER_TITLE,
   sequenceCounterCode,
   splitVersionedNumber,
   versionStoredNumber,
@@ -64,5 +66,13 @@ describe('Sales quotation numbers (item 6)', () => {
     assert.equal(looksLikeRecordNumber('INQ26-00019-V2'), true);
     assert.equal(looksLikeRecordNumber('cmxqnn5gt004k7dxrz49gdnfw'), false);
     assert.equal(looksLikeRecordNumber('Cairo Metro'), false);
+  });
+
+  it('names the record by its type: Quotation for Sales, Inquiry for a customer (VIP) inquiry', () => {
+    assert.equal(recordNoun(sales), 'Quotation');
+    assert.equal(recordNoun(vip), 'Inquiry');
+    assert.equal(recordNumberLabel(sales), 'Quotation No.');
+    assert.equal(recordNumberLabel(vip), 'Inquiry No.');
+    assert.match(SALES_REGISTER_TITLE, /^Quotations/);
   });
 });

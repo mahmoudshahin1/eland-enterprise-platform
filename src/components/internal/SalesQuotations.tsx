@@ -13,6 +13,7 @@ import { SalesTechnicalPathWorkspace } from '../quotation-flow/SalesTechnicalPat
 import { useAuth } from '../../context/AuthContext';
 import { quotationFlowApi, type QuotationFlowDetail } from '../../services/quotationFlowApiService';
 import { PriorityBadge, StatusText, toStatusTone } from '../quotation-flow/FlowBits';
+import { SALES_REGISTER_TITLE } from '../../domain/salesQuotationNumber';
 
 interface SalesQuotationsProps {
   onAddNotification?: (notif: SystemNotification) => void;
@@ -137,7 +138,7 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
       <PageHeader
         className="mb-0"
         title="Sales quotations"
-        description="Requests ready for Sales, custom cables back from Costing, and every inquiry and quote in one workbench."
+        description="Requests ready for Sales, custom cables back from Costing, and every quotation in one workbench."
         actions={
           <button type="button" className="eq-btn" onClick={openNewInquiry} data-testid="sales-new-inquiry">
             <FilePlus2 className="h-4 w-4" aria-hidden />
@@ -156,7 +157,7 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
           Custom Cables Ready for Sales{cableCounts !== null ? ` (${cableCounts})` : ''}
         </button>
         <button type="button" role="tab" aria-selected={tab === 'quotations'} className={tabClass(tab === 'quotations')} onClick={() => selectTab('quotations')}>
-          Inquiries &amp; Quotes
+          {SALES_REGISTER_TITLE}
         </button>
         <button type="button" role="tab" aria-selected={tab === 'technical_path'} className={tabClass(tab === 'technical_path')} onClick={() => selectTab('technical_path')}>
           Technical Office path
@@ -222,7 +223,7 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
       {tab === 'quotations' && (
         <InquiryQuotationWorkspace
           key={quotationInquiryId ?? 'all'}
-          title="Inquiries & Quotes"
+          title={SALES_REGISTER_TITLE}
           onAddNotification={onAddNotification}
           initialInquiryId={quotationInquiryId}
           initialTab={tabParam === 'workflow' || tabParam === 'workflow_status' ? 'workflow_status' : undefined}

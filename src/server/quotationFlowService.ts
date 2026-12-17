@@ -47,6 +47,7 @@ import { pairLinesWithPreviousVersion } from '../domain/technicalOfficeLine';
 import { TECHNICAL_OFFICE_ROLES, notifyQuotationFlow } from './quotationFlowNotifications';
 import { getQuotationTechnicalSummary } from './quotationFlowReleaseSummary';
 import { legacyNumberWhere } from './legacyInquiryNumber';
+import { recordNoun } from '../domain/salesQuotationNumber';
 
 type Code = 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT' | 'INVALID_STATE' | 'VALIDATION_FAILED' | 'REASON_REQUIRED' | 'ASSIGNEE_REQUIRED' | 'UNAUTHORIZED' | 'DB_UNAVAILABLE';
 
@@ -612,6 +613,8 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
     sentToTechnicalOfficeAt: version.quotationFlow?.sentToTechnicalOfficeAt ?? null,
     /** False for Eland (VIP Fast Track) inquiries, which keep their own flow. */
     onTechnicalOfficePath: onPath,
+    /** Item 6: how screens name the record: "Quotation" for a Sales quotation, "Inquiry" for a customer's inquiry. */
+    recordNoun: recordNoun(version.commercialMetadata),
     counters,
     availableActions: actions,
     /** Why a Sales user cannot send this version to the Technical Office (not its Sales owner), or null. */
