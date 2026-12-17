@@ -20,6 +20,7 @@ import { createTechnicalOfficeRequest } from './masterDataRepository';
 import { toCanonicalTcrStatus } from '../domain/tcrStatus';
 import { allocateTechnicalOfficeRequestNumber } from './technicalOfficeRequestNumbering';
 import { notifyWorkflowTransition } from './workflowNotificationService';
+import { searchIntakeCustomerOptions } from './rfqIntakeCustomers';
 import {
   extractBoqLines,
   intakeLineLengthMeters,
@@ -67,29 +68,8 @@ rfqIntakeRouter.get('/customers', async (req, res) => {
   try {
     await requireInternalSales(req);
     const prisma = requirePrisma();
-    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-    const customers = await prisma.customer.findMany({
-      where: {
-        status: 'ACTIVE',
-        ...(q
-          ? { OR: [{ name: { contains: q, mode: 'insensitive' } }, { code: { contains: q, mode: 'insensitive' } }, { legalName: { contains: q, mode: 'insensitive' } }] }
-          : {}),
-      },
-      orderBy: { name: 'asc' },
-      take: 20,
-      include: { paymentTerm: true, contacts: { where: { active: true }, orderBy: { isPrimary: 'desc' }, take: 5 } },
-    });
-    res.json({
-      customers: customers.map((c) => ({
-        id: c.id,
-        code: c.code,
-        name: c.name,
-        defaultInquiryProcessCode: c.defaultInquiryProcessCode ?? 'STANDARD_WORKFLOW',
-        defaultCurrency: c.defaultCurrency ?? null,
-        paymentTerms: c.paymentTerm?.name || c.paymentTerms || null,
-        contacts: c.contacts.map((p) => ({ id: p.id, name: p.name, isPrimary: p.isPrimary })),
-      })),
-    });
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    res.json({ customers: await searchIntakeCustomerOptions(prisma, q) });
   } catch (err) {
     send(res, err);
   }

@@ -7,6 +7,9 @@ export interface IntakeCustomerOption {
   name: string;
   defaultInquiryProcessCode: 'STANDARD_WORKFLOW' | 'VIP_FAST_TRACK' | string;
   defaultCurrency: string | null;
+  /** The customer's default market region; New Quotation proposes it for the quotation. */
+  defaultMarketRegion?: 'LOCAL' | 'EXPORT_EUROPE' | 'EXPORT_AFRICA' | null;
+  countryCode?: string | null;
   paymentTerms: string | null;
   contacts: Array<{ id: string; name: string; isPrimary: boolean }>;
 }

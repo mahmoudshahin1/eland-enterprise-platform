@@ -45,9 +45,10 @@ adminCustomerRouter.get('/customers', async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q : undefined;
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
     const type = typeof req.query.type === 'string' ? req.query.type : undefined;
+    const region = typeof req.query.region === 'string' ? req.query.region : undefined;
     const skip = req.query.skip ? Number(req.query.skip) : 0;
     const take = req.query.take ? Number(req.query.take) : 50;
-    res.json(await listCustomers({ q, status, type, skip, take }));
+    res.json(await listCustomers({ q, status, type, region, skip, take }));
   } catch (err) {
     sendErr(res, err);
   }
