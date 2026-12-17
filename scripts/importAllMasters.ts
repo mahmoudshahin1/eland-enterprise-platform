@@ -80,6 +80,10 @@ async function main() {
   if (!prisma) throw new Error('DATABASE_URL is not set');
   const familyOverlay = await applyCableMasterFamilyOverlay(prisma);
   console.log(JSON.stringify({ label: 'CABLE_FAMILY_OVERLAY', ...familyOverlay }));
+  // Again after the overlay: the Cables Parameters rows give colour coding to their sibling cables.
+  const { backfillCableConstructionFromDescriptions } = await import('../src/server/masterDataRepository');
+  const construction = await backfillCableConstructionFromDescriptions({ actor });
+  console.log(JSON.stringify({ label: 'CABLE_CONSTRUCTION_BACKFILL', updatedCables: construction.updatedCables, after: construction.after }));
 
   // 3. BOMs
   const bomRows = sheetToObjects(cableWb, 'Cable Materials');

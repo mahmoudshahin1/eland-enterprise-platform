@@ -26,6 +26,7 @@ import {
 } from './attachmentRepository';
 import { QuotationFlowError } from './quotationFlowService';
 import { cableSearchWhere, listDrums } from './masterDataRepository';
+import { formatCableColourCoding, withCableConstructionFill } from '../domain/cableConstructionFill';
 import { parseAutoOptimizeTotalLength } from '../domain/inquiryAutoDrumSchedule';
 import { inquiryDrumScheduleHasPhysicalPopulation, inquiryDrumSchedulePlanSource, parseInquiryDrumSchedule } from '../domain/inquiryDrumSchedule';
 import { primaryStaffRole } from '../domain/staffRoleLabel';
@@ -259,7 +260,9 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
     lockedReason,
     adverseConnected: adverseCableSourceEnabled(),
     lines: inquiry.lines.map((l) => {
-      const cable = l.materialNumber ? byMaterial.get(l.materialNumber) : undefined;
+      const stored = l.materialNumber ? byMaterial.get(l.materialNumber) : undefined;
+      // Blank Cable Master construction columns show what the cable's description states.
+      const cable = stored ? withCableConstructionFill(stored) : undefined;
       const engineerFile =
         l.attachments.find((a) => a.kind === LINE_ATTACHMENT_KIND_TECHNICAL_OFFER && a.source === 'MANUAL_UPLOAD') ?? null;
       const designFile = l.attachments.find((a) => a.kind === LINE_ATTACHMENT_KIND_DESIGN_FILE) ?? null;
@@ -275,7 +278,7 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
         conductorMaterial: cable?.conductor ?? null,
         size: cable?.conductorSize ?? null,
         cores: cable?.cores ?? null,
-        colorCoding: [cable?.coreColour, cable?.sheathColour].filter(Boolean).join(' / ') || null,
+        colorCoding: formatCableColourCoding(cable?.coreColour, cable?.sheathColour),
         diameterMm: num(cable?.diameter),
         weightKgPerKm: num(cable?.weight),
         requestedQuantity: num(l.requestedQuantity),
@@ -678,7 +681,7 @@ export async function searchTechnicalCables(search: unknown, actor: RequestActor
   });
   const adverse = await lookupAdverseCable(text);
   return {
-    cables: rows.map((r) => ({ ...r, diameter: num(r.diameter), weight: num(r.weight) })),
+    cables: rows.map((r) => ({ ...withCableConstructionFill(r), diameter: num(r.diameter), weight: num(r.weight) })),
     adverse: { status: adverse.status === 'not_connected' ? 'not_connected' : adverse.status },
   };
 }
