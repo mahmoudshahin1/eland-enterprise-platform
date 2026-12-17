@@ -1,4 +1,4 @@
-import { CustomerAssignmentStatus, CustomerStatus, CustomerType, CustomerUserRole, InquiryProcessCode, Prisma } from '@prisma/client';
+import { CustomerAssignmentStatus, CustomerStatus, CustomerType, CustomerUserRole, InquiryProcessCode, Prisma, QuotationMarketRegion } from '@prisma/client';
 import { issue } from '../platform/errors/domainError';
 import { hasPermission } from '../domain/rbacEngine';
 import { RequestActor } from './auth';
@@ -9,6 +9,7 @@ import {
   ensureDefaultCustomerPortalPermissions,
 } from './customerPortalPermissions';
 import { normalizeCustomerPolicy } from './customerPolicies';
+import { parseCustomerRegion } from '../domain/customerRegion';
 
 function denyCustomerActors(actor: RequestActor) {
   if (actor.userType === 'customer') {
@@ -45,6 +46,13 @@ function normalizeInquiryProcess(value: unknown, fallback: InquiryProcessCode = 
   throw issue('VALIDATION_FAILED', 'Customer tier must be VIP_FAST_TRACK or STANDARD_WORKFLOW.');
 }
 
+/** A customer's default region from a form or an import; empty clears it. */
+function normalizeCustomerRegion(value: unknown): QuotationMarketRegion | null {
+  const parsed = parseCustomerRegion(value);
+  if (parsed.error) throw issue('VALIDATION_FAILED', parsed.error);
+  return parsed.region;
+}
+
 const CUSTOMER_DETAIL_INCLUDE = {
   customerGroup: true,
   classification: true,
@@ -72,6 +80,7 @@ export function toPublicCustomer(row: {
   countryCode?: string | null;
   type: CustomerType;
   defaultInquiryProcessCode?: InquiryProcessCode | null;
+  defaultMarketRegion?: QuotationMarketRegion | null;
   status: CustomerStatus;
   defaultCurrency: string;
   defaultIncoterm?: string | null;
@@ -112,6 +121,7 @@ export function toPublicCustomer(row: {
     countryCode: row.countryCode ?? null,
     type: row.type,
     defaultInquiryProcessCode: row.defaultInquiryProcessCode ?? InquiryProcessCode.STANDARD_WORKFLOW,
+    defaultMarketRegion: row.defaultMarketRegion ?? null,
     status: row.status,
     defaultCurrency: row.defaultCurrency,
     defaultIncoterm: row.defaultIncoterm ?? null,
@@ -194,7 +204,7 @@ export function toCustomerDetail(row: CustomerDetailRow) {
   };
 }
 
-function customerWhere(filter: { q?: string; status?: string; type?: string }) {
+function customerWhere(filter: { q?: string; status?: string; type?: string; region?: string }) {
   const where: Prisma.CustomerWhereInput = {};
   if (filter.q) {
     where.OR = [
@@ -205,6 +215,8 @@ function customerWhere(filter: { q?: string; status?: string; type?: string }) {
   }
   if (filter.status && filter.status !== 'all') where.status = filter.status as CustomerStatus;
   if (filter.type && filter.type !== 'all') where.type = filter.type as CustomerType;
+  if (filter.region === 'none') where.defaultMarketRegion = null;
+  else if (filter.region && filter.region !== 'all') where.defaultMarketRegion = normalizeCustomerRegion(filter.region);
   return where;
 }
 
@@ -212,6 +224,7 @@ export async function listCustomers(filter: {
   q?: string;
   status?: string;
   type?: string;
+  region?: string;
   skip?: number;
   take?: number;
 }) {
@@ -298,6 +311,7 @@ type CustomerWriteInput = {
   paymentTermId?: string | null;
   paymentMethodId?: string | null;
   defaultInquiryProcessCode?: InquiryProcessCode | string | null;
+  defaultMarketRegion?: QuotationMarketRegion | string | null;
   addresses?: unknown;
   contacts?: unknown;
   deliveryPreferences?: unknown;
@@ -313,6 +327,7 @@ function coreCustomerData(input: CustomerWriteInput, previous?: { defaultCurrenc
     defaultInquiryProcessCode: input.defaultInquiryProcessCode !== undefined
       ? normalizeInquiryProcess(input.defaultInquiryProcessCode)
       : undefined,
+    defaultMarketRegion: input.defaultMarketRegion !== undefined ? normalizeCustomerRegion(input.defaultMarketRegion) : undefined,
     defaultCurrency:
       input.defaultCurrency !== undefined
         ? String(input.defaultCurrency || previous?.defaultCurrency || 'USD').trim().toUpperCase()
@@ -552,6 +567,7 @@ export async function createCustomer(actor: RequestActor, input: CustomerWriteIn
         countryCode: text(input.countryCode)?.toUpperCase() || null,
         type: input.type || 'OTHER',
         defaultInquiryProcessCode: normalizeInquiryProcess(input.defaultInquiryProcessCode),
+        defaultMarketRegion: normalizeCustomerRegion(input.defaultMarketRegion),
         defaultCurrency: String(input.defaultCurrency || 'USD').trim().toUpperCase(),
         defaultIncoterm: text(input.defaultIncoterm)?.toUpperCase() || null,
         paymentTerms: text(input.paymentTerms),

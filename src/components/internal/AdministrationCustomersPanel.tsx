@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
 import { CustomerMasterAdminPanel } from './CustomerMasterAdminPanel';
+import { REGION_LABEL, type MarketRegion } from '../../services/quotationFlowApiService';
 
 type CustomerRow = {
   id: string;
@@ -10,6 +11,7 @@ type CustomerRow = {
   status: string;
   defaultCurrency: string;
   defaultIncoterm?: string | null;
+  defaultMarketRegion?: MarketRegion | null;
 };
 
 type AssignmentRow = {
@@ -139,7 +141,7 @@ export function AdministrationCustomersPanel({
             <table className="min-w-full text-xs">
               <thead className="bg-slate-50">
                 <tr>
-                  {['User', 'Email', 'Customer', 'Roles', 'User status', 'Assignment', 'Actions'].map((h) => (
+                  {['User', 'Email', 'Customer', 'Region', 'Roles', 'User status', 'Assignment', 'Actions'].map((h) => (
                     <th key={h} className="px-3 py-2 text-left font-extrabold">{h}</th>
                   ))}
                 </tr>
@@ -147,7 +149,7 @@ export function AdministrationCustomersPanel({
               <tbody>
                 {assignments.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="px-3 py-8 text-center text-slate-500">
+                    <td colSpan={8} className="px-3 py-8 text-center text-slate-500">
                       {busy ? 'Loading assignments…' : 'No customer-user assignments.'}
                     </td>
                   </tr>
@@ -157,6 +159,7 @@ export function AdministrationCustomersPanel({
                     <td className="px-3 py-2 font-semibold">{a.user.fullName}</td>
                     <td className="px-3 py-2">{a.user.email}</td>
                     <td className="px-3 py-2">{a.customer.code} — {a.customer.name}</td>
+                    <td className="px-3 py-2">{a.customer.defaultMarketRegion ? REGION_LABEL[a.customer.defaultMarketRegion] : '—'}</td>
                     <td className="px-3 py-2">{(a.user.roles || []).join(', ') || '—'}</td>
                     <td className="px-3 py-2">{a.user.status}</td>
                     <td className="px-3 py-2">{a.status}</td>

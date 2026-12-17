@@ -2986,6 +2986,8 @@ model Customer {
   ownersCanManageUsers       Boolean                 @default(false)
   allowedQuotationCurrencies Json                    @default("[\"USD\"]")
   defaultInquiryProcessCode  InquiryProcessCode?
+  /// Market region New Quotation proposes for this customer (Sales can change it per quotation).
+  defaultMarketRegion        QuotationMarketRegion?
   customerGroupId            String?
   customerGroup              CustomerGroup?          @relation(fields: [customerGroupId], references: [id], onDelete: SetNull)
   classificationId           String?

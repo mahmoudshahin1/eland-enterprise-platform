@@ -190,6 +190,13 @@ async function main() {
   const { seedGovernedElandCustomer } = await import('../src/server/customerMigration');
   await seedGovernedElandCustomer();
 
+  // Test customers in every market region (Local, Export Europe, Export Africa); created once by code.
+  const { seedRegionalTestCustomers } = await import('../src/server/regionalTestCustomers');
+  const regional = await seedRegionalTestCustomers(prisma);
+  console.log(
+    `Seeded regional test customers. created=${regional.created} regionFilled=${regional.regionFilled} contactsAdded=${regional.contactsAdded} unchanged=${regional.unchanged}.`
+  );
+
   await prisma.incoterm.upsert({
     where: { code: 'DAP' },
     create: { code: 'DAP', name: 'Delivered at Place', active: true },

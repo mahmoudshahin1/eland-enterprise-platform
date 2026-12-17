@@ -427,3 +427,5 @@ src/domain/technicalOfficeDashboards.test.ts
 src/server/technicalOfficeDashboards.db.test.ts
 src/components/dashboard/dashboardModels.test.ts
 src/components/dashboard/dashboards.dom.test.tsx
+src/server/customerDefaultRegion.db.test.ts
+src/components/inquiry-quotation/new-quotation/newQuotation.test.tsx
