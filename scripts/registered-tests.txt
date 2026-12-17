@@ -410,3 +410,6 @@ src/server/quotationFlowEland.db.test.ts
 src/server/quotationFlowVersions.db.test.ts
 src/components/quotation-flow/VersionViews.test.tsx
 src/components/customer/elandPathIsolation.test.tsx
+src/domain/cableLibrary/cableLibrary.test.ts
+src/server/cableLibrary/cableDocumentReader.test.ts
+src/server/cableLibrary/cableLibrary.db.test.ts

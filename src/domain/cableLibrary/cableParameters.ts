@@ -56,7 +56,7 @@ export function paramLabel(key: CableParamKey): string {
 }
 
 /** "1,500" is fifteen hundred; "32,5" is thirty-two and a half. */
-function num(text: string): number {
+export function num(text: string): number {
   const t = String(text).trim();
   if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return Number(t.replace(/,/g, ''));
   return Number(t.replace(',', '.'));

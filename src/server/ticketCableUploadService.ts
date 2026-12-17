@@ -312,7 +312,7 @@ export async function uploadSingleTicketWorkbook(
           warningsJson: {},
           metricsJson: {
             mode: 'SINGLE_TICKET_UPLOAD',
-            sourceInquiryLineId: lineId,
+            sourceInquiryLineId: request.inquiryLineId,
             requestId: request.id,
             bypassedImportMakerChecker: true,
           } as Prisma.InputJsonValue,
