@@ -286,6 +286,7 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
     // Every version keeps the quotation's first number (stored as "<first>-Vn"), shown as the first number.
     const first = family[0].inquiryNumber;
     assert.deepEqual(family.map((r) => r.inquiryNumber), [first, `${first}-V2`, `${first}-V3`, `${first}-V4`]);
+    // Smoke check: a search by the first number finds the newest version, shown with the first number.
     const box = await listTechnicalOfficeQuotations({ scope: 'returned', refNo: first }, people.manager);
     assert.ok(box.rows.some((r) => r.inquiryId === current && r.inquiryNumber === first));
     const flow = await getQuotationFlow(current, people.sales);
@@ -314,7 +315,7 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
   it('copies requested at the same moment make one new version; the others get a clear refusal', async () => {
     const prisma = getPrisma()!;
     const row = await at('taken');
-    const results = await Promise.allSettled([copy(row.id), copy(row.id), copy(row.id, people.sales2)]);
+    const results = await Promise.allSettled([copy(row.id), copy(row.id), copy(row.id, people.salesManager)]);
     const made = results.filter((r) => r.status === 'fulfilled');
     const refused = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
     assert.equal(made.length, 1);
@@ -404,8 +405,21 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
     const row = await at('released');
     const v2 = await copy(row.id, people.sales);
     const sent = await send(v2.id);
-    assert.ok(sent.holderUserId, 'the new version goes back to the engineer who released the earlier one');
+    assert.equal(sent.holderUserId, people.eng1.id, 'the new version goes back to the engineer who released the earlier one');
     assert.equal(sent.toStatus, 'IN_PROGRESS');
+  });
+
+  it('a version given back to the box is not skipped: the next version goes to the box, not to an older engineer', async () => {
+    const row = await at('released');
+    const v2 = await copy(row.id);
+    assert.equal((await send(v2.id)).holderUserId, people.eng1.id);
+    await act(v2.id, 'return_to_box', people.eng1, { comment: 'Leaving for a week' });
+    await act(v2.id, 'take', people.eng2);
+    await act(v2.id, 'return_to_box', people.eng2, { comment: 'Not my region' });
+    const v3 = await copy(v2.id);
+    const sent = await send(v3.id);
+    assert.equal(sent.holderUserId, null);
+    assert.equal(sent.toStatus, 'IN_BOX');
   });
 
   it('the counters of a new version made after a reject keep running with Sales', async () => {
@@ -598,6 +612,8 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
     const mine = await listTechnicalOfficeQuotations({ scope: 'done_today', search: rel.projectName }, people.eng1);
     assert.equal(mine.total, 1);
     assert.equal((await listTechnicalOfficeQuotations({ scope: 'done_today', search: rel.projectName }, people.eng2)).total, 0);
+    // A status that never finishes a round lists nothing.
+    assert.equal((await listTechnicalOfficeQuotations({ scope: 'done_today', status: 'IN_BOX', search: rel.projectName }, people.manager)).total, 0);
     // The manager's engineer filter on the same list.
     assert.equal((await listTechnicalOfficeQuotations({ scope: 'done_today', engineerId: people.eng2.id, search: rel.projectName }, people.manager)).total, 0);
   });
@@ -657,10 +673,38 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
     // A Sales manager may copy any quotation; the owner may copy their own.
     const v2 = await copy(row.id, people.salesManager);
     assert.equal(v2.versionNo, 2);
+    // While V2 is a draft, a non-owner still hears that they may not copy (not that a draft exists).
+    await assert.rejects(copy(v2.id, people.sales2), refused);
     await send(v2.id);
     await act(v2.id, 'return_to_sales', people.eng1, { comment: 'Again' });
+    // The Sales manager made V2, but that does not make another rep the owner, and the owner still copies.
+    await assert.rejects(copy(v2.id, people.sales2), refused);
     const v3 = await copy(v2.id, people.sales);
     assert.equal(v3.versionNo, 3);
+  });
+
+  it('a staff copy off the path still gets a new number of its own', async () => {
+    const prisma = getPrisma()!;
+    seq += 1;
+    const number = `INQ-${stamp}-${seq}`;
+    groups.push(number);
+    const row = await prisma.commercialInquiry.create({
+      data: {
+        inquiryNumber: number,
+        customerId: `C-${stamp}`,
+        customerName: `Customer ${stamp}`,
+        projectName: `P-${stamp}-${seq}`,
+        inquiryGroupKey: number,
+        status: 'QUOTED',
+        createdBy: people.sales.name,
+        commercialMetadata: { inquiryProcessCode: 'STANDARD_WORKFLOW', inquiryProcessSource: 'CREATED_BY_SALES' },
+        lines: { create: [{ lineNumber: 1, cableDescription: 'NYY 4x16', requestedLengthMeters: 1000 }] },
+      },
+    });
+    const v2 = await copy(row.id, people.sales2);
+    assert.equal(v2.versionNo, 2);
+    assert.notEqual(v2.inquiryNumber, `${number}-V2`);
+    assert.ok(!v2.inquiryNumber.startsWith(number), 'a newly allocated number');
   });
 
   // ------------------------------------------------------------------------------------------

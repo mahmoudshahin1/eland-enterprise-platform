@@ -438,18 +438,23 @@ function isUniqueViolation(err: unknown): boolean {
 const NEW_VERSION_CONFLICT_MESSAGE =
   'Another version of this inquiry is still a draft. Only one draft can exist at a time: finish that draft first.';
 
-/** The Sales owner of a quotation: whoever sent any version to the Technical Office, was assigned it, or created it. */
+/**
+ * The Sales owner of a quotation: the Sales user assigned to it, whoever sent a version to the Technical
+ * Office, or the person who created the first version. Later versions' creators do not count, so copying
+ * a version (a Sales manager may copy any) does not make someone the owner.
+ */
 async function isQuotationSalesOwner(
   tx: Prisma.TransactionClient,
-  family: Array<{ id: string; salesAssigneeUserId?: string | null; createdBy?: string | null }>,
+  family: Array<{ id: string; versionNo: number | null; salesAssigneeUserId?: string | null; createdBy?: string | null }>,
   actor: RequestActor
 ): Promise<boolean> {
   if (!actor.id) return false;
   if (family.some((row) => row.salesAssigneeUserId === actor.id)) return true;
-  const names = [actor.name, actor.email].filter((v): v is string => Boolean(v));
-  if (names.length && family.some((row) => row.createdBy && names.includes(row.createdBy))) return true;
   const sent = await tx.quotationFlow.count({ where: { inquiryId: { in: family.map((row) => row.id) }, salesUserId: actor.id } });
-  return sent > 0;
+  if (sent > 0) return true;
+  const first = family.reduce<(typeof family)[number] | null>((a, row) => (!a || (row.versionNo ?? 1) < (a.versionNo ?? 1) ? row : a), null);
+  const names = [actor.name, actor.email].filter((v): v is string => Boolean(v));
+  return Boolean(first?.createdBy && names.includes(first.createdBy));
 }
 
 /**
@@ -485,6 +490,13 @@ export async function copyInquiryToNewVersion(
       const family = await tx.commercialInquiry.findMany({
         where: { OR: [{ inquiryGroupKey: group, customerId: locked.customerId }, { id: locked.id }] },
       });
+      // Technical Office path (owner decisions, 17 Dec): only the Sales owner or a Sales manager copies it,
+      // and every version keeps the quotation's first number. Who may copy is answered before anything else.
+      const onTechnicalOfficePath = family.some((row) => isSentOnTechnicalOfficePath(row));
+      if (onTechnicalOfficePath && options.mode === 'STAFF') {
+        const refused = copyOnPathRefusedReason(actor, await isQuotationSalesOwner(tx, family, actor));
+        if (refused) throwCode(refused, 'UNAUTHORIZED');
+      }
       const order = await tx.epcSalesOrder.findFirst({
         where: { inquiryId: { in: family.map((row) => row.id) }, status: { not: 'CANCELLED' } },
         orderBy: { createdAt: 'desc' },
@@ -501,13 +513,7 @@ export async function copyInquiryToNewVersion(
       if (decision.ok === false) throwCode(decision.reason, 'INVALID_STATE');
       const nextVersion = decision.nextVersionNo;
       const display = displayInquiryNumber(locked);
-      // Technical Office path (owner decision, 17 Dec): every version keeps the quotation's first number,
-      // stored as "<first number>-V<n>", so a search by the quotation number finds every version.
-      const onTechnicalOfficePath = family.some((row) => isSentOnTechnicalOfficePath(row));
-      if (onTechnicalOfficePath && options.mode === 'STAFF') {
-        const refused = copyOnPathRefusedReason(actor, await isQuotationSalesOwner(tx, family, actor));
-        if (refused) throwCode(refused, 'UNAUTHORIZED');
-      }
+      // On the path the number is stored as "<first number>-V<n>", so a search by the quotation number finds every version.
       const inquiryNumber =
         options.numbering === 'ALLOCATE' && !onTechnicalOfficePath
           ? (await allocateNextNumberTx(tx, 'INQ_COMMERCIAL', new Date())).value

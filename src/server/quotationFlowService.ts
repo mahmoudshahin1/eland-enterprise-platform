@@ -201,8 +201,10 @@ async function previousEngineer(version: LoadedVersion): Promise<string | null> 
   const prisma = prismaOrThrow();
   let candidate = version.quotationFlow?.lastHolderUserId ?? null;
   if (!candidate && version.inquiryGroupKey) {
+    // The latest earlier version that went to the Technical Office decides, even when nobody is remembered
+    // there (it was given back to the box): an older version's engineer is not picked up past it.
     const earlier = await prisma.quotationFlow.findFirst({
-      where: { inquiryGroupKey: version.inquiryGroupKey, lastHolderUserId: { not: null }, inquiryId: { not: version.id } },
+      where: { inquiryGroupKey: version.inquiryGroupKey, inquiryId: { not: version.id }, sentToTechnicalOfficeAt: { not: null } },
       orderBy: { versionNo: 'desc' },
       select: { lastHolderUserId: true },
     });
@@ -982,9 +984,10 @@ export async function listTechnicalOfficeQuotations(filter: FlowListFilter, acto
   // so the list matches the manager's Released / Rejected / Finished today cards.
   const and: Prisma.QuotationFlowWhereInput[] = [doneToday ? {} : { inquiry: LIVE_INQUIRY }, scope.where];
   if (doneToday) {
-    const action = FINISH_ACTION_OF_STATUS[statusFilter];
+    // No status: every finishing step. A status that never finishes a round (in the box, on hold…) lists nothing.
+    const actions = statusFilter ? (FINISH_ACTION_OF_STATUS[statusFilter] ? [FINISH_ACTION_OF_STATUS[statusFilter]] : []) : FINISH_ACTIONS;
     const engineer = who.roles.technicalOfficeManager ? (engineerId && engineerId !== 'none' ? engineerId : null) : who.id;
-    and.push({ inquiryId: { in: await finishedTodayInquiryIds(since, action ? [action] : FINISH_ACTIONS, engineer) } });
+    and.push({ inquiryId: { in: actions.length ? await finishedTodayInquiryIds(since, actions, engineer) : [] } });
   }
   const region = regionFilter(filter.region);
   if (region) and.push({ inquiry: { marketRegion: region } });
@@ -1321,10 +1324,15 @@ export async function getTechnicalOfficeEngineerDashboard(actor: RequestActor) {
     prisma.quotationFlow.groupBy({ by: ['stage', 'toStatus'], where: { ...live, stage: { in: OPEN_STAGES } }, _count: { _all: true } }),
     prisma.quotationFlow.groupBy({ by: ['stage', 'toStatus'], where: { ...live, holderUserId: who.id, stage: { in: OPEN_STAGES } }, _count: { _all: true } }),
     prisma.quotationFlow.count({ where: { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', inquiry: { ...LIVE_INQUIRY, priority: 'URGENT' } } }),
-    prisma.quotationFlowEvent.groupBy({ by: ['action'], where: { actorUserId: who.id, createdAt: { gte: since }, action: { in: FINISH_ACTIONS } }, _count: { _all: true } }),
+    // Once per version and step, as the "Finished today" list counts them.
+    prisma.quotationFlowEvent.findMany({
+      where: { actorUserId: who.id, createdAt: { gte: since }, action: { in: FINISH_ACTIONS } },
+      distinct: ['inquiryId', 'action'],
+      select: { action: true },
+    }),
     openRoundCounters(now),
   ]);
-  const done = (a: string) => myDoneToday.find((g) => g.action === a)?._count._all ?? 0;
+  const done = (a: string) => myDoneToday.filter((e) => e.action === a).length;
   const lateRows = late.rows.filter((r) => late.counters.get(r.id)?.late);
   const mineInProgress = countBy(mine, (g) => g.stage === 'TECHNICAL_OFFICE' && g.toStatus === 'IN_PROGRESS');
   const mineOnHold = countBy(mine, (g) => g.stage === 'TECHNICAL_OFFICE' && g.toStatus === 'ON_HOLD');
