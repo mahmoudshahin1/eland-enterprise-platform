@@ -72,16 +72,13 @@ export const FlowTracker: React.FC<{ flow: QuotationFlowDetail; onOpenVersion?: 
 
       <div className="eq-card p-4">
         <h3 className="mb-1 font-bold text-[#002f60]">Progress</h3>
-        <p className="mb-3 text-[12px] text-slate-500">Oldest first. The time on the left is working time since the step before (Sunday to Thursday).</p>
+        <p className="mb-3 text-[12px] text-slate-500">Oldest first. Each step shows how long the quotation stayed there (working time, Sunday to Thursday).</p>
         {steps.length === 0 ? (
           <p className="text-[13px] text-slate-500">Nothing has happened on this quotation yet.</p>
         ) : (
           <ol className="space-y-0" data-testid="flow-tracker-steps">
             {steps.map((step, i) => (
-              <li key={step.key} className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-3" data-testid="flow-tracker-step">
-                <div className="pt-0.5 text-right text-[12px] tabular-nums text-slate-500" title="Working time since the step before">
-                  {step.sincePrevious ? `+${step.sincePrevious}` : 'Start'}
-                </div>
+              <li key={step.key} data-testid="flow-tracker-step">
                 <div className={`relative border-l-2 border-[#ccdcec] pb-4 pl-4 ${i === steps.length - 1 ? 'border-l-transparent' : ''}`}>
                   <span className={`absolute -left-[7px] top-1 h-3 w-3 border-2 border-white ${i === steps.length - 1 ? 'bg-[#f05335]' : 'bg-[#0050a2]'}`} aria-hidden />
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
@@ -93,8 +90,8 @@ export const FlowTracker: React.FC<{ flow: QuotationFlowDetail; onOpenVersion?: 
                   </div>
                   <div className="mt-0.5 flex flex-wrap gap-x-2 text-[12px] text-slate-600">
                     {step.department && <span className="font-semibold uppercase tracking-wide text-[#3373b5]">{step.department}</span>}
-                    <span>{step.actorName ?? 'System'}</span>
-                    {step.actorEmail && <span className="text-slate-500">{step.actorEmail}</span>}
+                    {/* The name only; the email shows when pointing at it. */}
+                    <span title={step.actorEmail ?? undefined}>{step.actorName ?? step.actorEmail ?? 'System'}</span>
                     {step.targetName && <span>→ {step.targetName}</span>}
                   </div>
                   {(step.heldFor || (step.fromDepartment && step.toDepartment && step.fromDepartment !== step.toDepartment)) && (
