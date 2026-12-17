@@ -55,16 +55,25 @@ export const DepartmentQuotationBox: React.FC<{
   // Below the xl layout the selected quotation sits under the list: bring it into view when one is picked there.
   const selectedPanelRef = useRef<HTMLElement | null>(null);
   const scrollToSelected = useRef(false);
+  const scrollSelectedIntoView = () => {
+    const panel = selectedPanelRef.current;
+    const wide = typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1280px)').matches;
+    if (!wide && panel && typeof panel.scrollIntoView === 'function') panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   const pickFromList = (id: string | null) => {
+    // Open again on the row already selected: the id does not change, so scroll now.
+    if (id && id === selectedId) {
+      scrollToSelected.current = false;
+      scrollSelectedIntoView();
+      return;
+    }
     scrollToSelected.current = Boolean(id);
     onSelect(id);
   };
   useEffect(() => {
     if (!scrollToSelected.current || !selectedId) return;
     scrollToSelected.current = false;
-    const panel = selectedPanelRef.current;
-    const wide = typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1280px)').matches;
-    if (!wide && panel && typeof panel.scrollIntoView === 'function') panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    scrollSelectedIntoView();
   }, [selectedId]);
 
   const list = useFlowPage(
