@@ -1,4 +1,4 @@
-import React, { useCallback, useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect, useRef } from 'react';
 import { SystemNotification } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { CommercialInquiryList } from './CommercialInquiryList';
@@ -22,6 +22,11 @@ interface InquiryQuotationWorkspaceProps {
    * follows that customer's process (VIP / Standard), numbering and screens exactly like one the customer creates.
    */
   onNewInquiry?: () => void;
+  /**
+   * Told which inquiry is open (null on the list) and again after every change to it, such as a copy
+   * to a new version, which opens the new version.
+   */
+  onOpenInquiry?: (inquiryId: string | null, changeNo: number) => void;
 }
 
 export const InquiryQuotationWorkspace: React.FC<InquiryQuotationWorkspaceProps> = ({
@@ -32,11 +37,17 @@ export const InquiryQuotationWorkspace: React.FC<InquiryQuotationWorkspaceProps>
   initialStatus,
   onInitialStatusConsumed,
   onNewInquiry,
+  onOpenInquiry,
 }) => {
   const { jwtToken, currentUser } = useAuth();
   const [screen, setScreen] = useState<'home' | 'detail'>(initialInquiryId ? 'detail' : 'home');
   const [openId, setOpenId] = useState<string | undefined>(initialInquiryId);
   const [refreshKey, setRefreshKey] = useState(0);
+  const onOpenInquiryRef = useRef(onOpenInquiry);
+  onOpenInquiryRef.current = onOpenInquiry;
+  useEffect(() => {
+    onOpenInquiryRef.current?.(screen === 'detail' && openId ? openId : null, refreshKey);
+  }, [screen, openId, refreshKey]);
 
   useEffect(() => {
     if (initialInquiryId) {

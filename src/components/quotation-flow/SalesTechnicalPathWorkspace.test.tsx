@@ -256,4 +256,15 @@ describe('Sales Technical Office path', () => {
     assert.match(page, /tabParam === 'technical_path'/);
     assert.match(page, /<SalesTechnicalPathWorkspace/);
   });
+
+  it('the path bar follows the inquiry open in Inquiries & Quotes, including a new version just copied', () => {
+    const page = readFileSync('src/components/internal/SalesQuotations.tsx', 'utf8');
+    assert.match(page, /onOpenInquiry=\{\(id, changeNo\) => setOpenQuotation\(\{ id, changeNo \}\)\}/);
+    assert.match(page, /<TechnicalPathBar inquiryId=\{openQuotation\.id\} reloadKey=\{openQuotation\.changeNo\}/);
+    assert.match(page, /\[jwtToken, inquiryId, reloadKey\]/, 'the bar reloads after a change');
+    const workspace = readFileSync('src/components/inquiry-quotation/InquiryQuotationWorkspace.tsx', 'utf8');
+    assert.match(workspace, /onOpenInquiryRef\.current\?\.\(screen === 'detail' && openId \? openId : null, refreshKey\)/);
+    // A copy to a new version opens the new version (setOpenId) and bumps refreshKey.
+    assert.match(workspace, /handleInquiryChanged = useCallback\(\(inquiry: CommercialInquiryDto\) => \{\s*setOpenId\(inquiry\.id\);\s*setRefreshKey/);
+  });
 });

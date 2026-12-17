@@ -24,7 +24,11 @@ type Tab = 'requests' | 'rfq_intake' | 'custom_cables' | 'quotations' | 'technic
  * Slim bar above Inquiries & Quotes: where the selected inquiry is on the Technical Office path, with a
  * button to open the path. Hidden when the path cannot be read (for example a role without access).
  */
-const TechnicalPathBar: React.FC<{ inquiryId: string; onOpenPath: (inquiryId: string) => void }> = ({ inquiryId, onOpenPath }) => {
+const TechnicalPathBar: React.FC<{ inquiryId: string; reloadKey?: number; onOpenPath: (inquiryId: string) => void }> = ({
+  inquiryId,
+  reloadKey = 0,
+  onOpenPath,
+}) => {
   const { jwtToken } = useAuth();
   const [flow, setFlow] = useState<QuotationFlowDetail | null>(null);
   useEffect(() => {
@@ -42,7 +46,7 @@ const TechnicalPathBar: React.FC<{ inquiryId: string; onOpenPath: (inquiryId: st
     return () => {
       live = false;
     };
-  }, [jwtToken, inquiryId]);
+  }, [jwtToken, inquiryId, reloadKey]);
   // VIP (Eland) inquiries keep their own flow: no Technical Office bar on them.
   if (!flow || !flow.onTechnicalOfficePath) return null;
   return (
@@ -82,6 +86,8 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
     onNewInquiryPath ? 'rfq_intake' : pathDeepLink ? 'technical_path' : deepInquiryId && !requestParam ? 'quotations' : 'requests'
   );
   const [quotationInquiryId, setQuotationInquiryId] = useState<string | undefined>(deepInquiryId);
+  // The inquiry open in Inquiries & Quotes now: a copy to a new version or another row moves the path bar.
+  const [openQuotation, setOpenQuotation] = useState<{ id: string | null; changeNo: number }>({ id: deepInquiryId ?? null, changeNo: 0 });
   const [pathInquiryId, setPathInquiryId] = useState<string | undefined>(pathDeepLink ? inquiryParam : undefined);
   const [intakeNotice, setIntakeNotice] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null);
   const [counts, setCounts] = useState<SalesStatusCounts | null>(null);
@@ -198,7 +204,9 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
           <button type="button" className="text-[#0050a2] hover:underline" onClick={() => setIntakeNotice(null)}>Dismiss</button>
         </div>
       )}
-      {tab === 'quotations' && quotationInquiryId && <TechnicalPathBar inquiryId={quotationInquiryId} onOpenPath={openPath} />}
+      {tab === 'quotations' && openQuotation.id && (
+        <TechnicalPathBar inquiryId={openQuotation.id} reloadKey={openQuotation.changeNo} onOpenPath={openPath} />
+      )}
       {tab === 'quotations' && (
         <InquiryQuotationWorkspace
           key={quotationInquiryId ?? 'all'}
@@ -207,6 +215,7 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
           initialInquiryId={quotationInquiryId}
           initialTab={tabParam === 'workflow' || tabParam === 'workflow_status' ? 'workflow_status' : undefined}
           onNewInquiry={openNewInquiry}
+          onOpenInquiry={(id, changeNo) => setOpenQuotation({ id, changeNo })}
         />
       )}
       {tab === 'technical_path' && (
