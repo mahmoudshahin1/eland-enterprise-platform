@@ -859,7 +859,8 @@ async function decorateRows(rows: ListRow[], roles: FlowActorRoles) {
   return rows.map((r) => {
     const own = eventsByKey.get(r.inquiryGroupKey ? `g:${r.inquiryGroupKey}` : `i:${r.inquiryId}`) ?? [];
     const createdAt = (r.inquiryGroupKey ? firstCreated.get(r.inquiryGroupKey) : null) ?? r.inquiry.createdAt;
-    const counters = computeFlowCounters({ createdAt, events: own, now });
+    // With the unrounded round time too: the Assign screen's badge compares it with the limit (isNearTechnicalOfficeLimit).
+    const counters = computeFlowCountersDetailed({ createdAt, events: own, now });
     const state = { stage: r.stage as FlowStage, toStatus: r.toStatus as FlowToStatus };
     const holderName = r.holderUserId ? names.get(r.holderUserId) ?? null : null;
     // Done and returned rows have no holder: show who worked on it last. In the box shows nobody.

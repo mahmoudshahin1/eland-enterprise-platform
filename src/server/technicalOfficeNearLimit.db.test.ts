@@ -5,13 +5,14 @@ import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import type { RequestActor } from './auth';
 import { workingMsBetween } from '../domain/quotationFlow';
-import { isNearTechnicalOfficeLimit } from '../domain/technicalOfficeAssign';
+import { isNearTechnicalOfficeLimit, salesTimer } from '../domain/technicalOfficeAssign';
 import {
   getTechnicalOfficeEngineerDashboard,
   getTechnicalOfficeManagerDashboard,
   listTechnicalOfficeQuotations,
   resetTechnicalOfficeDashboardCache,
 } from './quotationFlowService';
+import { listTechnicalOfficeAssignQueue } from './technicalOfficeAssignService';
 import { followUpCacheForTests, getTechnicalOfficeFollowUp, resetTechnicalOfficeFollowUpCache } from './technicalOfficeFollowUpService';
 
 dotenv.config();
@@ -141,6 +142,21 @@ describe('Near the limit: the cards and the lists count the same rounds', { skip
     const ids = list.rows.map((r) => r.inquiryId);
     assert.ok(ids.includes(q.JUST_OVER));
     assert.ok(!ids.includes(q.JUST_UNDER) && !ids.includes(q.HELD_ON_HOLD));
+  });
+
+  it("the Assign screen's row badge says NEAR for exactly the rows the near-limit card lists (round 3, block 4)", async () => {
+    const mine = new Set(Object.values(q));
+    const open = await listTechnicalOfficeAssignQueue({ view: 'open', source: 'SALES', salesUserId: people.sales.id, pageSize: 100 }, people.manager);
+    const tone = new Map(open.rows.filter((r) => r.inquiryId && mine.has(r.inquiryId)).map((r) => [r.inquiryId, r.timer.tone]));
+    assert.equal(tone.get(q.JUST_UNDER), 'ON_TIME', '47.95 h shows 2.0 days but is not near the limit');
+    assert.equal(tone.get(q.JUST_OVER), 'NEAR');
+    assert.equal(tone.get(q.HELD_ON_HOLD), 'PAUSED');
+    const near = await listTechnicalOfficeAssignQueue({ view: 'near_limit', source: 'SALES', salesUserId: people.sales.id, pageSize: 100 }, people.manager);
+    const nearIds = near.rows.map((r) => r.inquiryId).filter((id) => id && mine.has(id));
+    assert.deepEqual(nearIds, [...tone].filter(([, t]) => t === 'NEAR').map(([id]) => id));
+    // The rule on its own: the rounded days alone no longer decide.
+    assert.equal(salesTimer({ technicalOfficeWorkingDays: 2, technicalOfficeTone: 'ON_TIME', technicalOfficeWorkingMs: 47.9 * HOUR }, 'IN_PROGRESS').tone, 'ON_TIME');
+    assert.equal(salesTimer({ technicalOfficeWorkingDays: 2, technicalOfficeTone: 'ON_TIME', technicalOfficeWorkingMs: 48 * HOUR }, 'IN_PROGRESS').tone, 'NEAR');
   });
 
   it('the follow-up page is kept once per page (office has no id) and expired pages are dropped (re-review block 4 #3)', async () => {

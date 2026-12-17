@@ -185,7 +185,7 @@ function salesAssignRow(r: DecoratedSalesRow): AssignRow {
     assigneeId: r.holderUserId,
     assigneeName: r.engineerName,
     assigneeIds: r.holderUserId ? [r.holderUserId] : [],
-    timer: salesTimer(r.counters),
+    timer: salesTimer(r.counters, r.toStatus),
     attachmentCount: r.attachmentCount,
     lastActionAt: r.lastActionAt ? new Date(r.lastActionAt).toISOString() : null,
     // The Technical Office list's database order: stage entry time, then the path row id.
