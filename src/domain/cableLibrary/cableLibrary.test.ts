@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { cableParamsFromAttributes, cableVoltageKv, cableVoltageLabel, cleanCableParams, describeCableParams, num, readCableFigures, readCableParameters } from './cableParameters';
+import { cableParamsFromAttributes, cableVoltageKv, cableVoltageLabel, cleanCableParams, describeCableParams, num, readCableFigures, readCableParameters, type CableParams } from './cableParameters';
 import { splitCableTable, splitCableText } from './cableDocumentSplit';
 import { buildCableHistory, compareCableParams, formatParamValue, rankCableCandidates, type LibraryCable } from './cableRematch';
 import { readLineCableSpec, writeLineCableSpec } from './lineCableSpec';
@@ -298,14 +298,14 @@ describe('cable voltage in volts and kV (clean-install finding: 300/500 V shown 
     assert.equal(formatParamValue('voltage', '0.6/1'), '0.6/1 kV');
   });
   it('the rematch compares voltages by value, whatever the unit', () => {
-    const asked = { conductor: 'CU', cores: 3, sizeMm2: 1.5, voltage: '0.3/0.5' };
+    const asked: CableParams = { conductor: 'CU', cores: 3, sizeMm2: 1.5, voltage: '0.3/0.5' };
     assert.equal(compareCableParams(asked, { ...asked, voltage: '300/500' }).exact, true);
     assert.equal(compareCableParams(asked, { ...asked, voltage: '300/500 V' }).exact, true);
     assert.equal(compareCableParams(asked, { ...asked, voltage: '450/750' }).exact, false);
     assert.equal(compareCableParams(asked, { ...asked, voltage: '0.6/1' }).exact, false);
     // A 300/500 kV reading never matches a 300/500 V cable.
     assert.equal(compareCableParams(asked, { ...asked, voltage: '300/500 kV' }).exact, false);
-    const mv = { conductor: 'CU', cores: 1, sizeMm2: 240, voltage: '12/20' };
+    const mv: CableParams = { conductor: 'CU', cores: 1, sizeMm2: 240, voltage: '12/20' };
     assert.equal(compareCableParams(mv, { ...mv, voltage: '12/20 kV' }).exact, true);
   });
 });
