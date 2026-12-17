@@ -87,7 +87,11 @@ describe('item 9.4: the motion layer, CSS only', () => {
     }
     const base = JSON.parse(baseText);
     const now = JSON.parse(read('package.json'));
-    assert.deepEqual(Object.keys(now.dependencies || {}).sort(), Object.keys(base.dependencies || {}).sort());
+    // Dependencies added later on purpose by other work, not by the motion layer:
+    // pdfjs-dist reads cable lists from PDF files (VIP Custom Cables document reader).
+    const addedLaterOnPurpose = new Set(['pdfjs-dist']);
+    const nowDeps = Object.keys(now.dependencies || {}).filter((name) => !addedLaterOnPurpose.has(name));
+    assert.deepEqual(nowDeps.sort(), Object.keys(base.dependencies || {}).sort());
     assert.deepEqual(Object.keys(now.devDependencies || {}).sort(), Object.keys(base.devDependencies || {}).sort());
   });
 
@@ -311,7 +315,8 @@ describe('review pass 2 fixes', () => {
     }
     // The staff register shows the version once, in its Version column, not again beside the number.
     const register = read('src/components/inquiry-quotation/CommercialInquiryList.tsx');
-    const numberCell = register.slice(register.indexOf("col.id === 'inquiryNumber'"), register.indexOf("col.id === 'customerReference'"));
+    // Anchor on the table cell itself (": col.id === ... ? ("), not the column-header wording helper that also names the column.
+    const numberCell = register.slice(register.indexOf(": col.id === 'inquiryNumber' ? ("), register.indexOf(": col.id === 'customerReference' ? ("));
     assert.ok(numberCell.length > 0);
     assert.ok(!numberCell.includes('VersionLabel'));
   });
