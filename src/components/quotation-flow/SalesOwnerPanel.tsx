@@ -52,7 +52,7 @@ export const SalesOwnerPanel: React.FC<SalesOwnerPanelProps> = ({ token, detail,
 
   return (
     <div className="eq-card flex flex-wrap items-center gap-2 p-3 text-[13px]" data-testid="sales-owner-panel">
-      <span className="font-semibold text-[#002f60]">Owner</span>
+      <span className="font-semibold text-brand-900">Owner</span>
       <span className="mr-auto text-slate-700" data-testid="sales-owner-name">
         {owner ? owner.name ?? 'Unknown user' : 'Nobody owns this quotation yet'}
         {owner?.changedByManager ? ' (set by a Sales manager)' : ''}
@@ -67,7 +67,7 @@ export const SalesOwnerPanel: React.FC<SalesOwnerPanelProps> = ({ token, detail,
           <label className="sr-only" htmlFor="sales-owner-choice">New owner</label>
           <select
             id="sales-owner-choice"
-            className="h-8 rounded border border-[#ccdcec] bg-white px-2 text-[13px]"
+            className="h-8 rounded border border-brand-200 bg-white px-2 text-[13px]"
             value={choice}
             onChange={(e) => setChoice(e.target.value)}
             disabled={!users}

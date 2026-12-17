@@ -20,6 +20,7 @@ import {
   availableFlowActions,
   sendToTechnicalOfficeRefusedReason,
   computeFlowCounters,
+  computeFlowCountersDetailed,
   COUNTER_DEPARTMENT_LABEL,
   currentDepartmentCounter,
   containerStudyShownByDefault,
@@ -51,6 +52,7 @@ import { getQuotationTechnicalSummary } from './quotationFlowReleaseSummary';
 import { legacyNumberWhere } from './legacyInquiryNumber';
 import { recordNoun } from '../domain/salesQuotationNumber';
 import { SALES_PRICED_DONE_STATUSES, parseSalesWhereNow, type SalesWhereNow } from '../domain/salesDashboard';
+import { NEAR_LIMIT_WORKING_DAYS, isNearTechnicalOfficeLimit } from '../domain/technicalOfficeAssign';
 
 type Code = 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT' | 'INVALID_STATE' | 'VALIDATION_FAILED' | 'REASON_REQUIRED' | 'ASSIGNEE_REQUIRED' | 'UNAUTHORIZED' | 'DB_UNAVAILABLE';
 
@@ -936,7 +938,12 @@ const ROUND_DAY_MS = 24 * 60 * 60 * 1000;
 /** A round can be late only once this much clock time has passed since it started (working time is never more). */
 export const LATE_MIN_WALL_MS = TECHNICAL_OFFICE_DUE_WORKING_DAYS * ROUND_DAY_MS;
 /** A round can be within a working day of the limit only once this much clock time has passed. */
-const NEAR_MIN_WALL_MS = (TECHNICAL_OFFICE_DUE_WORKING_DAYS - 1) * ROUND_DAY_MS;
+const NEAR_MIN_WALL_MS = (TECHNICAL_OFFICE_DUE_WORKING_DAYS - NEAR_LIMIT_WORKING_DAYS) * ROUND_DAY_MS;
+/**
+ * The clock-time pre-filters keep a little more than they need (database and server clocks may differ a little);
+ * the round counter then decides exactly, so the cards and the lists they open count the same rounds.
+ */
+const WALL_PREFILTER_SLACK_MS = 10 * 60 * 1000;
 /** The send event and sentToTechnicalOfficeAt are written in one transaction; this covers any clock gap. */
 const ROUND_EVENT_SLACK_MS = 60 * 60 * 1000;
 /** Most candidates the "late only" filter checks one by one (see listTechnicalOfficeQuotations). */
@@ -994,7 +1001,10 @@ interface RoundRef {
 export const ROUND_REF_SELECT = { id: true, inquiryId: true, inquiryGroupKey: true, sentToTechnicalOfficeAt: true } satisfies Prisma.QuotationFlowSelect;
 
 export interface RoundCounter {
+  /** Working days of the round, rounded to two decimals (for display). */
   days: number;
+  /** The same, unrounded, in milliseconds: limits compare this (isNearTechnicalOfficeLimit). */
+  workingMs: number;
   tone: CounterTone;
   /** The round passed the due working days (late now, or finished late). */
   late: boolean;
@@ -1008,7 +1018,7 @@ export async function roundCounters(rows: RoundRef[], now = new Date()): Promise
   const prisma = prismaOrThrow();
   const out = new Map<string, RoundCounter>();
   const sent = rows.filter((r) => r.sentToTechnicalOfficeAt);
-  for (const r of rows) if (!r.sentToTechnicalOfficeAt) out.set(r.id, { days: 0, tone: 'NOT_STARTED', late: false });
+  for (const r of rows) if (!r.sentToTechnicalOfficeAt) out.set(r.id, { days: 0, workingMs: 0, tone: 'NOT_STARTED', late: false });
   for (let i = 0; i < sent.length; i += ROUND_CHUNK) {
     const chunk = sent.slice(i, i + ROUND_CHUNK);
     const keys = [...new Set(chunk.map((r) => r.inquiryGroupKey).filter((v): v is string => Boolean(v)))];
@@ -1033,8 +1043,13 @@ export async function roundCounters(rows: RoundRef[], now = new Date()): Promise
       const start = (r.sentToTechnicalOfficeAt as Date).getTime() - ROUND_EVENT_SLACK_MS;
       const own = (byKey.get(r.inquiryGroupKey ? `g:${r.inquiryGroupKey}` : `i:${r.inquiryId}`) ?? []).filter((e) => e.createdAt.getTime() >= start);
       // The round restarts at its send event, so the slack before it does not change the round counter.
-      const c = computeFlowCounters({ createdAt: r.sentToTechnicalOfficeAt as Date, events: own, now });
-      out.set(r.id, { days: c.technicalOfficeWorkingDays, tone: c.technicalOfficeTone, late: c.technicalOfficeTone === 'LATE' || c.technicalOfficeTone === 'DONE_LATE' });
+      const c = computeFlowCountersDetailed({ createdAt: r.sentToTechnicalOfficeAt as Date, events: own, now });
+      out.set(r.id, {
+        days: c.technicalOfficeWorkingDays,
+        workingMs: c.technicalOfficeWorkingMs,
+        tone: c.technicalOfficeTone,
+        late: c.technicalOfficeTone === 'LATE' || c.technicalOfficeTone === 'DONE_LATE',
+      });
     }
   }
   return out;
@@ -1164,23 +1179,24 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
     where: {
       AND: [
         finalWhere,
-        { sentToTechnicalOfficeAt: { lte: new Date(now.getTime() - minWall) } },
+        { sentToTechnicalOfficeAt: { lte: new Date(now.getTime() - minWall + WALL_PREFILTER_SLACK_MS) } },
         ...(nearOnly ? [{ stage: { in: OPEN_STAGES }, toStatus: { not: 'ON_HOLD' } } as Prisma.QuotationFlowWhereInput] : []),
       ],
     },
     orderBy: scope.order,
     take: LATE_SCAN_LIMIT + 1,
-    select: { ...ROUND_REF_SELECT, stage: true, lastActionAt: true },
+    select: { ...ROUND_REF_SELECT, stage: true, toStatus: true, lastActionAt: true },
   });
   const lateScanLimited = candidates.length > LATE_SCAN_LIMIT;
   const checked = candidates.slice(0, LATE_SCAN_LIMIT).filter((c) => {
     // A finished round ended at its last step or earlier; an open one is still running.
     const end = (OPEN_STAGES as string[]).includes(c.stage) ? now : c.lastActionAt ?? now;
-    return end.getTime() - (c.sentToTechnicalOfficeAt as Date).getTime() >= minWall;
+    return end.getTime() - (c.sentToTechnicalOfficeAt as Date).getTime() >= minWall - WALL_PREFILTER_SLACK_MS;
   });
   const counters = await roundCounters(checked, now);
-  const isNear = (c: { late: boolean; days: number } | undefined) => Boolean(c && !c.late && c.days >= TECHNICAL_OFFICE_DUE_WORKING_DAYS - 1);
-  const lateIds = checked.filter((c) => (nearOnly ? isNear(counters.get(c.id)) : counters.get(c.id)?.late)).map((c) => c.id);
+  // ON_HOLD rows were left out above, so the status passed here only repeats that.
+  const isNear = (c: RoundCounter | undefined, toStatus: string) => Boolean(c && isNearTechnicalOfficeLimit(c, toStatus));
+  const lateIds = checked.filter((c) => (nearOnly ? isNear(counters.get(c.id), c.toStatus) : counters.get(c.id)?.late)).map((c) => c.id);
   const pageIds = lateIds.slice(skip, skip + take);
   const rows = pageIds.length ? await prisma.quotationFlow.findMany({ where: { id: { in: pageIds } }, select: LIST_SELECT }) : [];
   const order = new Map(pageIds.map((id, i) => [id, i]));
@@ -1585,7 +1601,7 @@ export async function getTechnicalOfficeEngineerDashboard(actor: RequestActor) {
   const myCounters = await roundCounters(myHeld, now);
   const myNear = myHeld.filter((r) => {
     const c = myCounters.get(r.id);
-    return c && !c.late && r.toStatus !== 'ON_HOLD' && c.days >= TECHNICAL_OFFICE_DUE_WORKING_DAYS - 1;
+    return Boolean(c && isNearTechnicalOfficeLimit(c, r.toStatus));
   }).length;
   const oldestHeld = [...myHeld].sort((a, b) => (myCounters.get(b.id)?.days ?? 0) - (myCounters.get(a.id)?.days ?? 0))[0];
   const lateRows = late.rows.filter((r) => late.counters.get(r.id)?.late);
@@ -1674,7 +1690,7 @@ async function buildManagerDashboard(actor: RequestActor) {
     }),
     prisma.quotationFlow.findMany({
       // Rounds old enough to be near the limit or late (working time is never more than clock time).
-      where: { ...live, stage: { in: OPEN_STAGES }, holderUserId: null, sentToTechnicalOfficeAt: { lte: new Date(now.getTime() - NEAR_MIN_WALL_MS) } },
+      where: { ...live, stage: { in: OPEN_STAGES }, holderUserId: null, sentToTechnicalOfficeAt: { lte: new Date(now.getTime() - NEAR_MIN_WALL_MS + WALL_PREFILTER_SLACK_MS) } },
       select: { ...ROUND_REF_SELECT, toStatus: true },
     }),
     listTechnicalOfficeEngineers(actor),
@@ -1733,7 +1749,7 @@ async function buildManagerDashboard(actor: RequestActor) {
   // Within one working day of the limit, still running (on hold does not count down).
   const nearLimit = [...held, ...oldUnheld].filter((r) => {
     const c = counters.get(r.id);
-    return c && !c.late && r.toStatus !== 'ON_HOLD' && c.days >= TECHNICAL_OFFICE_DUE_WORKING_DAYS - 1;
+    return Boolean(c && isNearTechnicalOfficeLimit(c, r.toStatus));
   }).length;
   const status = {
     inBox: countBy(statusGroups, (g) => g.stage === 'TECHNICAL_OFFICE' && g.toStatus === 'IN_BOX'),

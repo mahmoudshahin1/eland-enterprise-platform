@@ -55,6 +55,17 @@ export interface AssignTimer {
 /** A Sales round is "near" the limit once it is within one working day of it. */
 export const NEAR_LIMIT_WORKING_DAYS = 1;
 
+const WORKING_DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Whether a running round is near the limit: not late, not on hold (it does not count down then), and at least
+ * (due - 1) working days of Technical Office time, compared unrounded. Every card, list and follow-up count asks here,
+ * so a card's number and the list it opens agree.
+ */
+export function isNearTechnicalOfficeLimit(counter: { workingMs: number; late: boolean }, toStatus: string): boolean {
+  return !counter.late && toStatus !== 'ON_HOLD' && counter.workingMs >= (TECHNICAL_OFFICE_DUE_WORKING_DAYS - NEAR_LIMIT_WORKING_DAYS) * WORKING_DAY_MS;
+}
+
 export function salesTimer(counters: { technicalOfficeWorkingDays: number; technicalOfficeTone: string }): AssignTimer {
   const days = counters.technicalOfficeWorkingDays;
   const due = TECHNICAL_OFFICE_DUE_WORKING_DAYS;

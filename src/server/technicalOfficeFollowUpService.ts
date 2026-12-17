@@ -10,7 +10,7 @@
 import type { RequestActor } from './auth';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import { REGION_LABEL, TECHNICAL_OFFICE_DUE_WORKING_DAYS, TO_STATUS_LABEL, isMarketRegion, type FlowToStatus, type QuotationMarketRegion } from '../domain/quotationFlow';
-import { NEAR_LIMIT_WORKING_DAYS, VIP_TO_STATES } from '../domain/technicalOfficeAssign';
+import { VIP_TO_STATES, isNearTechnicalOfficeLimit } from '../domain/technicalOfficeAssign';
 import {
   FINISH_ACTIONS,
   HOUR_MS,
@@ -132,10 +132,37 @@ function followUpTarget(request: FollowUpRequest, actor: RequestActor): { scope:
 
 /** A page is built from a month of steps; it is kept this long per scope and id (like the bottleneck view). */
 const FOLLOW_UP_CACHE_MS = 45_000;
+/** At most this many pages are kept (one per engineer, team and the office is far fewer). */
+const FOLLOW_UP_CACHE_MAX = 200;
 const followUpCache = new Map<string, { at: number; value: Promise<Awaited<ReturnType<typeof buildFollowUp>>> }>();
 
 export function resetTechnicalOfficeFollowUpCache() {
   followUpCache.clear();
+}
+
+/** For tests: how many pages are kept, and a way to age them. */
+export const followUpCacheForTests = {
+  size: () => followUpCache.size,
+  age(ms: number) {
+    for (const entry of followUpCache.values()) entry.at -= ms;
+  },
+};
+
+/** One key per page: the office page has no id, whatever the request sent. */
+function followUpCacheKey(scope: FollowUpScope, id: string): string {
+  return scope === 'office' ? 'office:' : `${scope}:${id}`;
+}
+
+/** Keeps a page, first dropping the expired ones and, past the bound, the oldest. */
+function rememberFollowUp(key: string, at: number, value: Promise<Awaited<ReturnType<typeof buildFollowUp>>>) {
+  for (const [k, entry] of followUpCache) if (at - entry.at >= FOLLOW_UP_CACHE_MS) followUpCache.delete(k);
+  followUpCache.delete(key);
+  while (followUpCache.size >= FOLLOW_UP_CACHE_MAX) {
+    const oldest = followUpCache.keys().next().value;
+    if (oldest === undefined) break;
+    followUpCache.delete(oldest);
+  }
+  followUpCache.set(key, { at, value });
 }
 
 /**
@@ -144,14 +171,16 @@ export function resetTechnicalOfficeFollowUpCache() {
  * scope and id. A caller passing its own `now` (a test, a report for another time) always gets a fresh build.
  */
 export async function getTechnicalOfficeFollowUp(request: FollowUpRequest, actor: RequestActor, now?: Date) {
-  const { scope, id } = followUpTarget(request, actor);
+  const target = followUpTarget(request, actor);
+  const scope = target.scope;
+  const id = scope === 'office' ? '' : target.id;
   if (now) return buildFollowUp(scope, id, actor, now);
   const at = Date.now();
-  const key = `${scope}:${id}`;
+  const key = followUpCacheKey(scope, id);
   const hit = followUpCache.get(key);
   if (hit && at - hit.at < FOLLOW_UP_CACHE_MS) return hit.value;
   const value = buildFollowUp(scope, id, actor, new Date(at));
-  followUpCache.set(key, { at, value });
+  rememberFollowUp(key, at, value);
   // A failed build is not kept.
   value.catch(() => {
     if (followUpCache.get(key)?.value === value) followUpCache.delete(key);
@@ -242,10 +271,9 @@ async function buildFollowUp(scope: FollowUpScope, id: string, actor: RequestAct
     holdMs += holdMsBetween(list, weekStart, now, scope === 'office' ? null : peopleIds);
   }
 
-  const held2 = held.map((r) => ({ ...r, counter: counters.get(r.id) ?? { days: 0, tone: 'NOT_STARTED' as const, late: false } }));
+  const held2 = held.map((r) => ({ ...r, counter: counters.get(r.id) ?? { days: 0, workingMs: 0, tone: 'NOT_STARTED' as const, late: false } }));
   const nameOf = new Map(engineers.map((e) => [e.id, e.name]));
-  const due = TECHNICAL_OFFICE_DUE_WORKING_DAYS;
-  const isNear = (c: { days: number; late: boolean }, toStatus: string) => !c.late && toStatus !== 'ON_HOLD' && c.days >= due - NEAR_LIMIT_WORKING_DAYS;
+  const isNear = (c: { workingMs: number; late: boolean }, toStatus: string) => isNearTechnicalOfficeLimit(c, toStatus);
   const vipOf = (userId: string) => vipOpen.find((g) => g.assignedToUserId === userId)?._count._all ?? 0;
 
   const now0 = {

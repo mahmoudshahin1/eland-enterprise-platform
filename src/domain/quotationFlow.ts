@@ -648,6 +648,15 @@ function departmentOfState(stage: string, toStatus: string): 'SALES' | 'TECHNICA
  * version was created. A quotation that is closed (rejected) stops every counter at its last event.
  */
 export function computeFlowCounters(input: { createdAt: Date | string; events: FlowEventLike[]; now: Date }): FlowCounters {
+  const { technicalOfficeWorkingMs: _unrounded, ...counters } = computeFlowCountersDetailed(input);
+  return counters;
+}
+
+/**
+ * computeFlowCounters plus the current round's Technical Office working time in milliseconds, not rounded, for
+ * rules that compare against a limit (a rounded 1.996 days must not count as 2).
+ */
+export function computeFlowCountersDetailed(input: { createdAt: Date | string; events: FlowEventLike[]; now: Date }): FlowCounters & { technicalOfficeWorkingMs: number } {
   const events = [...input.events]
     .map((e) => ({ ...e, at: new Date(e.createdAt) }))
     .sort((a, b) => a.at.getTime() - b.at.getTime());
@@ -720,6 +729,7 @@ export function computeFlowCounters(input: { createdAt: Date | string; events: F
       COSTING: round2(dept.COSTING / DAY_MS),
     },
     holdWorkingDays: round2(roundHold / DAY_MS),
+    technicalOfficeWorkingMs: roundTo,
   };
 }
 
