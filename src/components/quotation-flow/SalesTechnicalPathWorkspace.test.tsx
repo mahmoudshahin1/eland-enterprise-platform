@@ -245,8 +245,8 @@ describe('Sales Technical Office path', () => {
     const page = readFileSync('src/components/internal/SalesQuotations.tsx', 'utf8');
     assert.doesNotMatch(page, /RFQ Intake|>\s*New Inquiry\s*</);
     assert.match(page, /if \(mode !== 'draft'\)[\s\S]{0,600}setTab\('technical_path'\)/, 'a sent quotation opens on the Technical Office path');
-    const sidebar = readFileSync('src/components/layout/Sidebar.tsx', 'utf8');
-    assert.match(sidebar, /key: 'new_inquiry'[^\n]*label: 'New Quotation'/);
+    const menu = readFileSync('src/app/internalNavMenu.ts', 'utf8');
+    assert.match(menu, /key: 'new_inquiry'[^\n]*label: 'New Quotation'/);
   });
 
   it('the Sales page has the Technical Office path tab and its deep link', () => {

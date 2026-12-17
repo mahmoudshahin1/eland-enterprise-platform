@@ -6,7 +6,7 @@ const read = (file: string) => readFileSync(file, 'utf8');
 
 describe('internal navigation: the Cable Parameters page is retired', () => {
   it('has no sidebar entry, dashboard button or department link to the internal cable builder', () => {
-    assert.doesNotMatch(read('src/components/layout/Sidebar.tsx'), /id: 'cable_configurator'/);
+    assert.doesNotMatch(read('src/app/internalNavMenu.ts'), /tab: 'cable_configurator'/);
     assert.doesNotMatch(read('src/components/internal/InternalDashboard.tsx'), /cable_configurator|Cable parameters/);
     assert.doesNotMatch(read('src/components/internal/DepartmentWorkspaces.tsx'), /cable_configurator/);
   });
@@ -34,8 +34,8 @@ describe('internal navigation: New Quotation for Sales', () => {
   });
 
   it('takes the Cable Parameters place: a sidebar entry and a dashboard button, both gated on salesQuotations', () => {
-    const sidebar = read('src/components/layout/Sidebar.tsx');
-    assert.match(sidebar, /key: 'new_inquiry', path: INTERNAL_NEW_INQUIRY_PATH, label: 'New Quotation', icon: FilePlus2, permissionKey: 'salesQuotations'/);
+    const menu = read('src/app/internalNavMenu.ts');
+    assert.match(menu, /key: 'new_inquiry', tab: 'sales_quotations', path: INTERNAL_NEW_INQUIRY_PATH, label: 'New Quotation'[^\n]*has\('salesQuotations'\)/);
     const dash = read('src/components/internal/InternalDashboard.tsx');
     assert.match(dash, /hasPermission\('salesQuotations'\) && \([\s\S]{0,200}navigate\(INTERNAL_NEW_INQUIRY_PATH\)[\s\S]{0,200}New Quotation/);
   });

@@ -48,6 +48,7 @@ describe('Customer Cable Products page wiring', () => {
     assert.match(sidebar, /CUSTOMER_HOME_NAV_ITEMS/);
     // The sidebar has no New Inquiry: the internal staff entry (Sales, salesQuotations) is New Quotation; the customer nav has none.
     assert.equal((sidebar.match(/New Inquiry/g) || []).length, 0);
-    assert.match(sidebar, /key: 'new_inquiry'[^\n]*label: 'New Quotation'[^\n]*permissionKey: 'salesQuotations'/);
+    const menu = readSrc('app/internalNavMenu.ts');
+    assert.match(menu, /key: 'new_inquiry'[^\n]*label: 'New Quotation'[^\n]*has\('salesQuotations'\)/);
   });
 });

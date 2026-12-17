@@ -21,7 +21,7 @@ function denyIfNotCostingTeam(actor: RequestActor): boolean {
  */
 export function assertNotTechnicalOfficeEngineer(actor: RequestActor, what = 'this action'): void {
   const roles = new Set(
-    [...(actor.roles || []), actor.role || ''].map((r) => String(r).trim().toUpperCase().replace(/[s-]+/g, '_')).filter(Boolean)
+    [...(actor.roles || []), actor.role || ''].map((r) => String(r).trim().toUpperCase().replace(/[\s-]+/g, '_')).filter(Boolean)
   );
   if (!roles.has('TECHNICAL_OFFICE_ENGINEER')) return;
   if (roles.has('TECHNICAL_OFFICE_MANAGER') || roles.has('SYSTEM_ADMINISTRATOR')) return;
@@ -1123,8 +1123,11 @@ export function assertCanViewCustomerFinancialOffer(actor: RequestActor): void {
   assertCanViewFinancialOfferSnapshot(actor);
 }
 
+/**
+ * The company overview (/internal) is read-only and open to every internal role (owner decision, 17 Dec),
+ * Technical Office engineers included. Reports keep their own engineer refusal (assertCanViewReports).
+ */
 export function assertCanViewPlatformDashboard(actor: RequestActor): void {
-  assertNotTechnicalOfficeEngineer(actor, 'platform dashboards');
   if (!actor.id && !actor.email && !actor.name) {
     throw issue('UNAUTHORIZED', 'Sign in is required to view dashboards.');
   }

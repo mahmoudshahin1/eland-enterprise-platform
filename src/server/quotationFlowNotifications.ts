@@ -56,7 +56,8 @@ export function costingQuotationLink(inquiryId: string) {
 }
 
 export function departmentBoxLink(box: 'procurement' | 'planning', inquiryId: string) {
-  return `/internal/departments?box=${box}&inquiry=${encodeURIComponent(inquiryId)}`;
+  // Procurement and Planning have their own pages; old /internal/departments?box= links still redirect there.
+  return `/internal/${box}?inquiry=${encodeURIComponent(inquiryId)}`;
 }
 
 interface Recipients {

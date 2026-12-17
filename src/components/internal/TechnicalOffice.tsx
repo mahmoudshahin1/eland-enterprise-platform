@@ -12,11 +12,27 @@ import { TechnicalOfficeMyWorkS6 } from '../technical-office/TechnicalOfficeMyWo
 import { TechnicalOfficeQuotationBox } from '../quotation-flow/TechnicalOfficeQuotationBox';
 import { TechnicalOfficeLiveDashboard } from '../quotation-flow/TechnicalOfficeLiveDashboard';
 import { flowActorRoles } from '../../domain/quotationFlow';
+import {
+  canOpenTechnicalOfficeTab,
+  initialTechnicalOfficeTab,
+  technicalOfficeTabs,
+  type TechnicalOfficeTabId,
+  type TechnicalOfficeViewer,
+} from '../../domain/technicalOfficeTabs';
 import { internalPathForTab } from '../../app/shellRoutes';
 import { PageHeader } from '../ui/PageHeader';
 import { Tabs } from '../ui/Tabs';
 
-type V3Tab = 'dashboard' | 'queue' | 'overview' | 'my-work' | 'design' | 'quotations' | 'quotations-live';
+type V3Tab = TechnicalOfficeTabId;
+
+const TAB_ICONS: Partial<Record<V3Tab, React.ComponentType<{ className?: string }>>> = {
+  dashboard: LayoutDashboard,
+  queue: Inbox,
+  overview: ShieldAlert,
+  'my-work': Wrench,
+  quotations: ClipboardList,
+  'quotations-live': Activity,
+};
 
 export const TechnicalOffice: React.FC = () => {
   const { jwtToken, currentUser, hasPermission } = useAuth();
@@ -32,6 +48,15 @@ export const TechnicalOffice: React.FC = () => {
   const flowRoles = flowActorRoles({ roles: roleCodes });
   const canSeeQuotationBox = flowRoles.technicalOffice;
   const canSeeLiveDashboard = flowRoles.technicalOfficeManager;
+  const viewer: TechnicalOfficeViewer = {
+    engineerOnly,
+    manager: roleCodes.includes('TECHNICAL_OFFICE_MANAGER') && !isSystemAdmin,
+    systemAdmin: isSystemAdmin,
+    canSeeManagerView: canSeeS5,
+    canSeeQuotationBox,
+    canSeeLiveDashboard,
+  };
+  const can = (tab: V3Tab) => canOpenTechnicalOfficeTab(tab, viewer);
 
   const rawTab = (searchParams.get('tab') || '').trim();
   const rawRequest = (searchParams.get('request') || '').trim();
@@ -47,22 +72,7 @@ export const TechnicalOffice: React.FC = () => {
     return <Navigate to={`/internal/technical-office/requests/${encodeURIComponent(rawRequest)}`} replace />;
   }
 
-  const resolveInitialTab = (): V3Tab => {
-    if (rawTab === 'quotations' && canSeeQuotationBox) return 'quotations';
-    if (rawTab === 'quotations-live' && canSeeLiveDashboard) return 'quotations-live';
-    // Landing with no tab asked for: the Technical Office manager opens the live dashboard and an
-    // engineer the quotation box. Admins keep the operations dashboard.
-    if (!rawTab && !isSystemAdmin) {
-      if (roleCodes.includes('TECHNICAL_OFFICE_MANAGER') && canSeeLiveDashboard) return 'quotations-live';
-      if (canSeeQuotationBox) return 'quotations';
-    }
-    if (engineerOnly) return rawTab === 'design' ? 'design' : 'my-work';
-    if (rawTab === 'queue' || rawTab === 'custom_cables') return 'queue';
-    if (rawTab === 'overview' && canSeeS5) return 'overview';
-    if (rawTab === 'my-work' || rawTab === 'my_work') return 'my-work';
-    if (rawTab === 'design') return 'design';
-    return 'dashboard';
-  };
+  const resolveInitialTab = (): V3Tab => initialTechnicalOfficeTab(rawTab, viewer);
 
   const [activeTab, setActiveTab] = useState<V3Tab>(resolveInitialTab);
   const [designRequestId, setDesignRequestId] = useState<string | null>(rawRequest || null);
@@ -71,7 +81,7 @@ export const TechnicalOffice: React.FC = () => {
     setActiveTab(resolveInitialTab());
     if (rawRequest) setDesignRequestId(rawRequest);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rawTab, rawRequest, engineerOnly, canSeeS5, canSeeQuotationBox, canSeeLiveDashboard]);
+  }, [rawTab, rawRequest, engineerOnly, viewer.manager, canSeeS5, canSeeQuotationBox, canSeeLiveDashboard]);
 
   const selectTab = (next: V3Tab) => {
     setActiveTab(next);
@@ -107,21 +117,13 @@ export const TechnicalOffice: React.FC = () => {
         label="Technical Office sections"
         activeId={activeTab}
         onChange={(id) => selectTab(id as V3Tab)}
-        items={[
-          ...(!engineerOnly ? [{ id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard }] : []),
-          ...(!engineerOnly ? [{ id: 'queue', label: 'Dispatch Queue', icon: Inbox }] : []),
-          ...(canSeeS5 ? [{ id: 'overview', label: 'Manager View', icon: ShieldAlert }] : []),
-          { id: 'my-work', label: 'My Work', icon: Wrench },
-          { id: 'design', label: 'Design Workbench' },
-          ...(canSeeQuotationBox ? [{ id: 'quotations', label: 'Quotation box', icon: ClipboardList }] : []),
-          ...(canSeeLiveDashboard ? [{ id: 'quotations-live', label: 'Live dashboard', icon: Activity }] : []),
-        ]}
+        items={technicalOfficeTabs(viewer).map((t) => ({ ...t, icon: TAB_ICONS[t.id] }))}
       />
 
-      {activeTab === 'dashboard' && !engineerOnly && <TechnicalOfficeDashboardS1 />}
-      {activeTab === 'queue' && !engineerOnly && <TechnicalOfficeDispatchQueueS2 />}
-      {activeTab === 'overview' && canSeeS5 && <TechnicalManagerOverviewS5 />}
-      {activeTab === 'my-work' && (
+      {activeTab === 'dashboard' && can('dashboard') && <TechnicalOfficeDashboardS1 />}
+      {activeTab === 'queue' && can('queue') && <TechnicalOfficeDispatchQueueS2 />}
+      {activeTab === 'overview' && can('overview') && <TechnicalManagerOverviewS5 />}
+      {activeTab === 'my-work' && can('my-work') && (
         <TechnicalOfficeMyWorkS6
           onOpenDesign={(reqId) => {
             setDesignRequestId(reqId);
@@ -129,8 +131,9 @@ export const TechnicalOffice: React.FC = () => {
           }}
         />
       )}
-      {activeTab === 'quotations' && canSeeQuotationBox && <TechnicalOfficeQuotationBox />}
-      {activeTab === 'quotations-live' && canSeeLiveDashboard && <TechnicalOfficeLiveDashboard />}
+      {activeTab === 'quotations' && can('quotations') && <TechnicalOfficeQuotationBox />}
+      {activeTab === 'quotations-live' && can('quotations-live') && <TechnicalOfficeLiveDashboard />}
+      {/* Design Workbench has no tab any more (item 24); ?tab=design still opens it. */}
       {activeTab === 'design' && (
         <TeDesignWorkbench
           requestId={designRequestId}

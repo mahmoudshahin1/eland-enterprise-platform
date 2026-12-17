@@ -1,54 +1,33 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { PlatformMode, CustomerPortalTab, InternalPortalTab, ModulePermissions } from '../../types';
+import { PlatformMode, CustomerPortalTab, InternalPortalTab } from '../../types';
 import { useAuth } from '../../context/AuthContext';
-import { isInternalNavItemHidden } from '../../domain/technicalOfficeHiddenModules';
-import { isInternalTabAllowed, isV2PlatformAllowed, type InternalNavTab } from '../../domain/internalNavPolicy';
-import { INTERNAL_NEW_INQUIRY_PATH, customerPathForTab, internalPathForTab, profilePathForUser } from '../../app/shellRoutes';
+import { isInternalTabAllowed } from '../../domain/internalNavPolicy';
+import { customerPathForTab, profilePathForUser } from '../../app/shellRoutes';
+import { internalMenuItems } from '../../app/internalNavMenu';
 import { CUSTOMER_HOME_NAV_ITEMS } from '../../app/customerPortalNav';
-import { isFocusedWorkspaceUser } from '../../domain/internalNavPolicy';
+import { InternalNavLinks } from './InternalNavLinks';
 import { COSTING_NAV_GROUPS, COSTING_TAB_EVENT, CostingTabNavigation, CostingV3Page, costingNavKeyFor, isCostingV3Page, parseCostingTabEvent } from '../costing/v3/costingV3Nav';
 import { BrandLogo } from '../BrandLogo';
 import { ENABLE_AI_QUOTATION_ASSISTANT } from '../../config/featureFlags';
 import {
-  LayoutDashboard,
-  Calculator,
-  Box,
-  CreditCard,
-  Truck,
-  Receipt,
   FileCheck,
   FileText,
-  Headphones,
-  BarChart3,
-  Cpu,
   DollarSign,
-  FileSpreadsheet,
-  FilePlus2,
-  Factory,
-  Coins,
-  FileUp,
-  PieChart,
-  Users,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
   ChevronUp,
   ShieldCheck,
-  UserCheck,
   Bot,
   X,
   ShoppingCart,
-  Sparkles,
   UserRound,
   LayoutGrid,
   Home,
   FolderOpen,
   Cable,
   LifeBuoy,
-  Globe,
-  PackageCheck,
-  History,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -101,7 +80,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   useEffect(() => {
     // Only roles that see the Sales Orders entry ask for its badge (no 403 noise for TO / Costing users).
     const roles = [...(currentUser?.roles || []), currentUser?.role || ''];
-    if (platformMode !== 'internal' || !jwtToken || !hasPermission('salesQuotations') || isFocusedWorkspaceUser(roles)) return;
+    if (platformMode !== 'internal' || !jwtToken || !hasPermission('salesQuotations') || !isInternalTabAllowed('sales_orders', roles)) return;
     let cancelled = false;
     fetch('/api/sales-orders', { headers: { Authorization: `Bearer ${jwtToken}` } })
       .then((r) => r.json() as Promise<{ salesOrders?: unknown[] }>)
@@ -147,52 +126,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     support: LifeBuoy,
   };
 
-  // Internal Portal Navigation Items mapped to permission claims.
-  // `group` is presentation-only: it organizes the SAME items into labeled
-  // sections. Destinations, permissionKeys, order, labels and badges are unchanged.
-  const internalNavItems: {
-    id: InternalPortalTab;
-    label: string;
-    icon: React.ElementType;
-    permissionKey: keyof ModulePermissions;
-    badge?: string;
-    group: string;
-    /** Shown when the user holds ANY of these permissions (instead of permissionKey). */
-    anyOf?: (keyof ModulePermissions)[];
-    /** Entries that open a page inside a module (the staff new-inquiry page) carry their own key and path. */
-    key?: string;
-    path?: string;
-  }[] = [
-    { id: 'overview', label: 'Internal Dashboard', icon: BarChart3, permissionKey: 'overview', group: 'Overview' },
-    { id: 'departments', label: 'Department Workspaces', icon: LayoutGrid, permissionKey: 'overview', group: 'Overview' },
-    { id: 'technical_office', label: 'Technical Office', icon: Cpu, permissionKey: 'technicalOffice', group: 'Engineering' },
-    // Sales starts a quotation for a customer (New Quotation, Standard path); replaces the retired Cable Parameters entry.
-    { id: 'sales_quotations', key: 'new_inquiry', path: INTERNAL_NEW_INQUIRY_PATH, label: 'New Quotation', icon: FilePlus2, permissionKey: 'salesQuotations', group: 'Commercial' },
-    { id: 'costing_pricing', label: 'Costing Configuration', icon: DollarSign, permissionKey: 'costingPricing', group: 'Commercial' },
-    { id: 'sales_quotations', label: 'Sales Quotations', icon: FileSpreadsheet, permissionKey: 'salesQuotations', group: 'Commercial' },
-    { id: 'crm', label: 'CRM', icon: Users, permissionKey: 'salesQuotations', group: 'Commercial' },
-    { id: 'customer_service', label: 'Customer Service Desk', icon: LifeBuoy, permissionKey: 'salesQuotations', group: 'Commercial' },
-    { id: 'sales_orders', label: 'Sales Orders', icon: ShoppingCart, permissionKey: 'salesQuotations', badge: salesOrdersCount ? `${salesOrdersCount}` : undefined, group: 'Commercial' },
-    { id: 'order_release', label: 'Order Release', icon: PackageCheck, permissionKey: 'overview', anyOf: ['salesQuotations', 'financeCollections', 'ordersProduction'], group: 'Operations' },
-    { id: 'orders_production', label: 'Production Monitoring', icon: Factory, permissionKey: 'ordersProduction', group: 'Operations' },
-    { id: 'shipments_logistics' as any, label: 'Logistics & Dispatch', icon: Truck, permissionKey: 'ordersProduction', group: 'Operations' },
-    { id: 'finance_collections', label: 'Finance & Collections', icon: Coins, permissionKey: 'financeCollections', group: 'Finance' },
-    { id: 'master_data', label: 'Master Data', icon: FileUp, permissionKey: 'masterData', group: 'Administration' },
-    { id: 'reports_analytics', label: 'Power BI Analytics', icon: PieChart, permissionKey: 'reportsAnalytics', group: 'Administration' },
-    { id: 'audit_trail', label: 'Audit Trail', icon: History, permissionKey: 'overview', anyOf: ['userManagement', 'salesQuotations', 'financeCollections', 'reportsAnalytics'], group: 'Administration' },
-    { id: 'user_management', label: 'Administration', icon: Users, permissionKey: 'userManagement', group: 'Administration' },
-  ];
-
-  // Filter internal items based on user's authorized access claims (Overview always accessible)
+  // The internal menu is role-driven (internalNavPolicy) and permission-checked (internalNavMenu).
   const sidebarRoleCodes = [...(currentUser?.roles || []), currentUser?.role || ''];
-  const authorizedInternalNavItems = internalNavItems.filter(
-    (item) =>
-      !isInternalNavItemHidden(item.id, sidebarRoleCodes) &&
-      isInternalTabAllowed(item.id as InternalNavTab, sidebarRoleCodes) &&
-      (item.anyOf
-        ? item.anyOf.some((k) => hasPermission(k))
-        : item.permissionKey === 'overview' || hasPermission(item.permissionKey))
-  );
+  const authorizedInternalNavItems = internalMenuItems(sidebarRoleCodes, hasPermission);
+  const navBadges = { sales_orders: salesOrdersCount ? `${salesOrdersCount}` : undefined };
 
   return (
     <>
@@ -447,87 +384,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </>
           )}
 
-          {platformMode === 'internal' &&
-            !costingNavy &&
-            authorizedInternalNavItems.map((item, idx) => {
-              const Icon = item.icon;
-              const path = item.path || internalPathForTab(item.id);
-              const showGroupHeader =
-                !isCollapsed && (idx === 0 || authorizedInternalNavItems[idx - 1].group !== item.group);
-              return (
-                <div key={item.key || item.id}>
-                {showGroupHeader && (
-                  <div className="px-[22px] pt-3.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#99b9da]">
-                    {item.group}
-                  </div>
-                )}
-                <NavLink
-                  to={path}
-                  end={path === '/internal'}
-                  onClick={() => {
-                    setIsOpenMobile(item.id === 'costing_pricing' ? isOpenMobile : false);
-                  }}
-                  title={item.label}
-                  className={({ isActive }) =>
-                    `group relative w-full flex items-center ${
-                      isCollapsed ? 'justify-center px-2' : 'justify-between px-[22px]'
-                    } py-2 text-[14px] transition-colors ${
-                      isActive
-                        ? 'bg-[#0050a2] text-white font-semibold shadow-[inset_4px_0_0_#f05335]'
-                        : 'text-white hover:bg-[#003d7c]'
-                    }`
-                  }
-                >
-                  {({ isActive }) => (
-                    <>
-                      <div className="flex items-center gap-3 truncate">
-                        <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-white' : 'text-[#99b9da] group-hover:text-white'}`} />
-                        {!isCollapsed && <span className="truncate">{item.label}</span>}
-                      </div>
-
-                      {!isCollapsed && item.badge && (
-                        <span
-                          className={`text-[11px] font-semibold px-1.5 py-0.5 tabular-nums ${
-                            isActive ? 'bg-white text-[#0050a2]' : 'bg-[#f05335] text-black'
-                          }`}
-                        >
-                          {item.badge}
-                        </span>
-                      )}
-                    </>
-                  )}
-                </NavLink>
-                </div>
-              );
-            })}
-
-          {platformMode === 'internal' && !costingNavy && isV2PlatformAllowed(sidebarRoleCodes) && (
-            <NavLink
-              to="/v2"
-              onClick={() => setIsOpenMobile(false)}
-              title="V2 Platform"
-              className={({ isActive }) =>
-                `group relative w-full flex items-center ${
-                  isCollapsed ? 'justify-center px-2' : 'justify-between px-[22px]'
-                } py-2 text-[14px] transition-colors ${
-                  isActive
-                    ? 'bg-[#0050a2] text-white font-semibold shadow-[inset_4px_0_0_#f05335]'
-                    : 'text-white hover:bg-[#003d7c]'
-                }`
-              }
-            >
-              {({ isActive }) => (
-                <>
-                  <div className="flex items-center gap-3 truncate">
-                    <LayoutGrid className={`h-4 w-4 shrink-0 ${isActive ? 'text-white' : 'text-[#99b9da] group-hover:text-white'}`} />
-                    {!isCollapsed && <span className="truncate">V2 Platform</span>}
-                  </div>
-                </>
-              )}
-            </NavLink>
+          {platformMode === 'internal' && (
+            // Beside the Costing navigation the main menu stays reachable (it used to disappear there).
+            <InternalNavLinks
+              items={authorizedInternalNavItems}
+              collapsed={isCollapsed}
+              badges={navBadges}
+              onNavigate={() => setIsOpenMobile(false)}
+              groupTitle={costingNavy ? 'Main menu' : undefined}
+            />
           )}
 
-          {currentUser && !costingNavy && platformMode !== 'customer' && (
+          {currentUser && platformMode !== 'customer' && (
             <NavLink
               to={profilePathForUser(currentUser)}
               onClick={() => setIsOpenMobile(false)}

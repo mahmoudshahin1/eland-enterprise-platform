@@ -9,7 +9,7 @@ import { flowActorRoles } from '../../domain/quotationFlow';
 import { DepartmentQuotationBox } from '../quotation-flow/DepartmentQuotationBox';
 import { Tabs } from '../ui/Tabs';
 
-/** `?tab=quotation_box` opens the Technical Office path box (the link in the path's notifications). */
+/** `?tab=quotation_box` opens the Costing box (the link in the path's notifications; the Costing landing page). */
 export const COSTING_QUOTATION_BOX_TAB = 'quotation_box';
 
 type CostingHubView = 'workspace' | 'quotation_box';
@@ -83,7 +83,7 @@ export const CostingHub: React.FC = () => {
         onChange={(id) => selectView(id as CostingHubView)}
         items={[
           { id: 'workspace', label: 'Costing workspace' },
-          { id: 'quotation_box', label: 'Technical Office path' },
+          { id: 'quotation_box', label: 'Costing box' },
         ]}
       />
       {view === 'workspace' ? (

@@ -19,6 +19,9 @@ interface SalesQuotationsProps {
 }
 
 type Tab = 'requests' | 'rfq_intake' | 'custom_cables' | 'quotations' | 'technical_path';
+/** Tabs a link may open with ?tab= (the sidebar's Quotations and Customer requests entries use it). */
+const LINKABLE_TABS: readonly Tab[] = ['requests', 'custom_cables', 'quotations', 'technical_path'];
+const isLinkableTab = (value: string | null): value is Tab => Boolean(value) && (LINKABLE_TABS as readonly string[]).includes(value as string);
 
 /**
  * Slim bar above Inquiries & Quotes: where the selected inquiry is on the Technical Office path, with a
@@ -83,7 +86,7 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
   const deepInquiryId = inquiryParam || stateInquiryId;
   const pathDeepLink = tabParam === 'technical_path';
   const [tab, setTab] = useState<Tab>(
-    onNewInquiryPath ? 'rfq_intake' : pathDeepLink ? 'technical_path' : deepInquiryId && !requestParam ? 'quotations' : 'requests'
+    onNewInquiryPath ? 'rfq_intake' : pathDeepLink ? 'technical_path' : deepInquiryId && !requestParam ? 'quotations' : isLinkableTab(tabParam) ? tabParam : 'requests'
   );
   const [quotationInquiryId, setQuotationInquiryId] = useState<string | undefined>(deepInquiryId);
   // The inquiry open in Inquiries & Quotes now: a copy to a new version or another row moves the path bar.
@@ -104,6 +107,11 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
     if (inquiryParam) setPathInquiryId(inquiryParam);
   }, [pathDeepLink, inquiryParam, location.key]);
 
+  // A sidebar entry clicked while this page is open (?tab=requests, ?tab=quotations ...).
+  useEffect(() => {
+    if (!onNewInquiryPath && isLinkableTab(tabParam) && tabParam !== 'technical_path') setTab(tabParam);
+  }, [tabParam, onNewInquiryPath, location.key]);
+
   const openPath = (inquiryId: string) => {
     setPathInquiryId(inquiryId);
     setTab('technical_path');
@@ -113,6 +121,10 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
   const selectTab = (next: Tab) => {
     setTab(next);
     if (onNewInquiryPath && next !== 'rfq_intake') navigate(internalPathForTab('sales_quotations'), { replace: true });
+    // Keep the address on the open tab, so the sidebar highlights the matching entry.
+    else if (!onNewInquiryPath && isLinkableTab(next) && tabParam !== next) {
+      navigate(`${internalPathForTab('sales_quotations')}?tab=${next}`, { replace: true });
+    }
   };
 
   const openNewInquiry = () => {

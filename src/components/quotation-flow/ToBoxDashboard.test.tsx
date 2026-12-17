@@ -23,6 +23,7 @@ import { ToFlowFilters, ToFlowTable, ToRowActions } from './ToFlowParts';
 import { STATUS_DOT_COLOR, StatusDot, toStatusTone } from './FlowBits';
 import { BOX_COLUMNS } from './TechnicalOfficeQuotationBox';
 import { RingButton } from './TechnicalOfficeLiveDashboard';
+import { initialTechnicalOfficeTab } from '../../domain/technicalOfficeTabs';
 
 const root = process.cwd();
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -188,11 +189,11 @@ describe('Box refresh and landing (B6, B7)', () => {
 
   it('the manager lands on the live dashboard and an engineer on the box; admins keep the dashboard', () => {
     const shell = read('src/components/internal/TechnicalOffice.tsx');
-    const landing = shell.indexOf('if (!rawTab && !isSystemAdmin)');
-    assert.ok(landing > 0);
-    assert.ok(landing < shell.indexOf('if (engineerOnly)'), 'before the engineer-only default');
-    assert.match(shell, /roleCodes\.includes\('TECHNICAL_OFFICE_MANAGER'\) && canSeeLiveDashboard\) return 'quotations-live'/);
-    assert.match(shell, /if \(canSeeQuotationBox\) return 'quotations'/);
+    assert.match(shell, /initialTechnicalOfficeTab\(rawTab, viewer\)/);
+    const base = { manager: false, systemAdmin: false, canSeeManagerView: false, canSeeQuotationBox: true, canSeeLiveDashboard: false };
+    assert.equal(initialTechnicalOfficeTab('', { ...base, engineerOnly: false, manager: true, canSeeLiveDashboard: true }), 'quotations-live');
+    assert.equal(initialTechnicalOfficeTab('', { ...base, engineerOnly: true }), 'quotations');
+    assert.equal(initialTechnicalOfficeTab('', { ...base, engineerOnly: false, systemAdmin: true, canSeeManagerView: true, canSeeLiveDashboard: true }), 'dashboard');
   });
 });
 

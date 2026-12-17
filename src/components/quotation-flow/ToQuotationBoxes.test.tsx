@@ -124,11 +124,9 @@ describe('Department boxes', () => {
 describe('Where the boxes live', () => {
   it('Technical Office: Quotation box for every TO role, Live dashboard for the manager, existing tabs kept', () => {
     const shell = read('src/components/internal/TechnicalOffice.tsx');
-    assert.match(shell, /id: 'quotations', label: 'Quotation box'/);
-    assert.match(shell, /canSeeLiveDashboard \? \[\{ id: 'quotations-live', label: 'Live dashboard'/);
-    // An engineer-only user may open the box by link; the default tab is unchanged.
-    assert.ok(shell.indexOf("rawTab === 'quotations' && canSeeQuotationBox") < shell.indexOf('if (engineerOnly)'));
-    assert.match(shell, /return rawTab === 'design' \? 'design' : 'my-work'/);
+    // The tab list and the landing tab come from the pure rules in technicalOfficeTabs.ts (tested there).
+    assert.match(shell, /items=\{technicalOfficeTabs\(viewer\)/);
+    assert.match(shell, /initialTechnicalOfficeTab\(rawTab, viewer\)/);
     for (const kept of ['<TechnicalOfficeDashboardS1', '<TechnicalOfficeDispatchQueueS2', '<TechnicalManagerOverviewS5', '<TechnicalOfficeMyWorkS6', '<TeDesignWorkbench']) {
       assert.ok(shell.includes(kept), kept);
     }
@@ -152,10 +150,12 @@ describe('Where the boxes live', () => {
     assert.match(hub, /<DepartmentQuotationBox department="costing"/);
   });
 
-  it('Department Workspaces opens the Procurement and Planning boxes with ?box=', () => {
-    const page = read('src/components/internal/DepartmentWorkspaces.tsx');
-    assert.match(page, /searchParams\.get\('box'\)/);
-    assert.match(page, /<DepartmentQuotationBox key=\{view\} department=\{view\}/);
-    assert.match(page, /DEPARTMENTS\.map/, 'the department tiles are still there');
+  it('Procurement and Planning have their own pages with their boxes (?inquiry= opens one)', () => {
+    const page = read('src/components/internal/DepartmentBoxPage.tsx');
+    assert.match(page, /searchParams\.get\('inquiry'\)/);
+    assert.match(page, /<DepartmentQuotationBox key=\{department\} department=\{department\}/);
+    const app = read('src/App.tsx');
+    assert.match(app, /internalTab === 'procurement_box' && <DepartmentBoxPage department="procurement" \/>/);
+    assert.match(app, /internalTab === 'planning_box' && <DepartmentBoxPage department="planning" \/>/);
   });
 });

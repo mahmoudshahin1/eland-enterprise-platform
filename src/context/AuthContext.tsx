@@ -50,7 +50,8 @@ interface AuthContextType {
   refreshJwtToken: () => Promise<boolean>;
 }
 
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
+/** Exported for render tests that provide a signed-in user; the app uses AuthProvider and useAuth. */
+export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 function applyAuthResponse(
   data: { accessToken: string; refreshToken: string; user: UserAccount; claims?: JwtTokenClaims },

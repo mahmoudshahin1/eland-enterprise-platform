@@ -1,7 +1,7 @@
 import { CustomerPortalTab, InternalPortalTab, ModulePermissions, UserAccount } from '../types';
 import { UNIFIED_LOGIN_PATH, isLoginPath, platformModeForUser } from '../auth/loginRoutes';
 import { CUSTOMER_PORTAL_VISIBLE_TABS } from './customerPortalNav';
-import { focusedHomeTab } from '../domain/internalNavPolicy';
+import { isFocusedWorkspaceUser, isV2PlatformAllowed, roleHome } from '../domain/internalNavPolicy';
 
 export const CUSTOMER_HOME_PATH = '/customer';
 export const INTERNAL_HOME_PATH = '/internal';
@@ -98,6 +98,8 @@ export const INTERNAL_TAB_PATHS: Record<InternalPortalTab, string> = {
   customer_service: '/internal/customer-service',
   order_release: '/internal/order-release',
   audit_trail: '/internal/audit',
+  procurement_box: '/internal/procurement',
+  planning_box: '/internal/planning',
 };
 
 const CUSTOMER_PATH_ALIASES: Record<string, CustomerPortalTab> = {
@@ -149,6 +151,8 @@ const INTERNAL_PATH_ALIASES: Record<string, InternalPortalTab> = {
   '/internal/release': 'order_release',
   '/internal/audit': 'audit_trail',
   '/internal/audit-trail': 'audit_trail',
+  '/internal/procurement': 'procurement_box',
+  '/internal/planning': 'planning_box',
 };
 
 export const INTERNAL_TAB_PERMISSION: Record<InternalPortalTab, keyof ModulePermissions> = {
@@ -169,6 +173,8 @@ export const INTERNAL_TAB_PERMISSION: Record<InternalPortalTab, keyof ModulePerm
   customer_service: 'salesQuotations',
   order_release: 'overview',
   audit_trail: 'overview',
+  procurement_box: 'overview',
+  planning_box: 'overview',
 };
 
 /** Retired customer routes (VIP wizard / process diagram) → the single standard inquiry journey. */
@@ -251,6 +257,12 @@ export function resolveAuthenticatedShellKind(pathname: string): AuthenticatedSh
   return 'v1';
 }
 
+/** Each internal role lands on its own dashboard or box (feedback items 18 and 25); others on /internal. */
+export function internalHomePathForRoles(roles: readonly string[]): string {
+  const home = roleHome(roles);
+  return home ? `${internalPathForTab(home.tab)}${home.search}` : INTERNAL_HOME_PATH;
+}
+
 export function defaultHomePath(user: Pick<UserAccount, 'userType'>): string {
   return platformModeForUser(user) === 'customer' ? CUSTOMER_HOME_PATH : INTERNAL_HOME_PATH;
 }
@@ -296,8 +308,7 @@ export function customerAssociationStatus(
  */
 export function resolvePostLoginDestination(user: UserAccount): PostLoginDestination {
   if (user.userType === 'internal') {
-    const focusedHome = focusedHomeTab([...(user.roles || []), user.role || '']);
-    return { ok: true, path: focusedHome ? internalPathForTab(focusedHome) : INTERNAL_HOME_PATH };
+    return { ok: true, path: internalHomePathForRoles([...(user.roles || []), user.role || '']) };
   }
   if (user.userType === 'customer') {
     const association = customerAssociationStatus(user);
@@ -384,6 +395,11 @@ export function resolveShellNavigation(args: {
   if (isCustomerAppPath(path)) {
     return { action: 'redirect', to: INTERNAL_HOME_PATH };
   }
+  // The V2 Platform is the administrator's (feedback item 28): a role-driven user goes to their own home.
+  const internalRoles = [...(args.user.roles || []), args.user.role || ''];
+  if (isV2AppPath(path) && isFocusedWorkspaceUser(internalRoles) && !isV2PlatformAllowed(internalRoles)) {
+    return { action: 'redirect', to: dest.path };
+  }
   if (isV2CustomerProductPath(path)) {
     return { action: 'redirect', to: V2_INTERNAL_HOME_PATH };
   }
@@ -405,4 +421,31 @@ export function firstAuthorizedInternalTab(
 ): InternalPortalTab {
   const order = Object.keys(INTERNAL_TAB_PERMISSION) as InternalPortalTab[];
   return order.find((tab) => hasPermission(INTERNAL_TAB_PERMISSION[tab])) || 'overview';
+}
+
+/**
+ * Where an old link to a retired page goes (feedback items 28-29), or null when the page is not retired.
+ * Department Workspaces' boxes moved to their own pages (`?box=procurement&inquiry=<id>` keeps the quotation),
+ * Production and Finance are stages of Order Release, Power BI Analytics repeated the overview.
+ */
+export function retiredInternalPageRedirect(tab: InternalPortalTab, search: string, homePath: string): string | null {
+  const params = new URLSearchParams(search);
+  switch (tab) {
+    case 'departments': {
+      const box = params.get('box');
+      const inquiry = params.get('inquiry');
+      const query = inquiry ? `?${new URLSearchParams({ inquiry }).toString()}` : '';
+      if (box === 'procurement') return `${INTERNAL_TAB_PATHS.procurement_box}${query}`;
+      if (box === 'planning') return `${INTERNAL_TAB_PATHS.planning_box}${query}`;
+      return homePath;
+    }
+    case 'orders_production':
+      return `${INTERNAL_TAB_PATHS.order_release}?stage=TECHNICAL_RELEASE`;
+    case 'finance_collections':
+      return `${INTERNAL_TAB_PATHS.order_release}?stage=FINANCIAL_RELEASE`;
+    case 'reports_analytics':
+      return homePath;
+    default:
+      return null;
+  }
 }

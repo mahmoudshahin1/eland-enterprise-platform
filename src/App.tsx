@@ -9,7 +9,7 @@ import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { PlatformMode, CustomerPortalTab, InternalPortalTab, SystemNotification, SalesOrderStatus } from './types';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { focusedHomeTab, isInternalTabAllowed } from './domain/internalNavPolicy';
+import { isFocusedWorkspaceUser, isInternalTabAllowed } from './domain/internalNavPolicy';
 import { resolveNotificationTarget } from './domain/notificationNavigation';
 import { LoginModal } from './components/auth/LoginModal';
 import LoginPage from './auth/LoginPage';
@@ -22,9 +22,11 @@ import {
   customerInquiryDetailPath,
   firstAuthorizedInternalTab,
   INTERNAL_TAB_PERMISSION,
+  internalHomePathForRoles,
   internalPathForTab,
   internalTabFromPath,
   isProfilePath,
+  retiredInternalPageRedirect,
   resolveAuthenticatedShellKind,
   resolveShellNavigation,
 } from './app/shellRoutes';
@@ -58,18 +60,15 @@ const TechnicalOffice = lazy(() => import('./components/internal/TechnicalOffice
 const TechnicalOfficeRequestDetailS3 = lazy(() => import('./components/technical-office/TechnicalOfficeRequestDetailS3').then((m) => ({ default: m.TechnicalOfficeRequestDetailS3 })));
 const TechnicalOfficeQuotationPage = lazy(() => import('./components/quotation-flow/TechnicalOfficeQuotationPage').then((m) => ({ default: m.TechnicalOfficeQuotationPage })));
 const CostingHub = lazy(() => import('./components/internal/CostingHub').then((m) => ({ default: m.CostingHub })));
-const ProductionMonitoring = lazy(() => import('./components/internal/ProductionMonitoring').then((m) => ({ default: m.ProductionMonitoring })));
 const SalesQuotations = lazy(() => import('./components/internal/SalesQuotations').then((m) => ({ default: m.SalesQuotations })));
-const FinanceCollections = lazy(() => import('./components/internal/FinanceCollections').then((m) => ({ default: m.FinanceCollections })));
 const AdministrationHub = lazy(() => import('./components/internal/AdministrationHub').then((m) => ({ default: m.AdministrationHub })));
 const MasterDataHub = lazy(() => import('./components/internal/MasterDataHub').then((m) => ({ default: m.MasterDataHub })));
-const ReportsAnalytics = lazy(() => import('./components/internal/ReportsAnalytics').then((m) => ({ default: m.ReportsAnalytics })));
 const CrmModule = lazy(() => import('./components/crm/module/CrmModule').then((m) => ({ default: m.CrmModule })));
 const CustomerServiceDesk = lazy(() => import('./components/internal/CustomerServiceDesk').then((m) => ({ default: m.CustomerServiceDesk })));
 const LogisticsWorkspace = lazy(() => import('./components/internal/LogisticsWorkspace').then((m) => ({ default: m.LogisticsWorkspace })));
-const OrderReleaseWorkspace = lazy(() => import('./components/fulfillment/OrderReleaseWorkspace'));
+const OrderReleasePage = lazy(() => import('./components/internal/OrderReleasePage').then((m) => ({ default: m.OrderReleasePage })));
 const AuditTrailPage = lazy(() => import('./components/internal/AuditTrailPage'));
-const DepartmentWorkspaces = lazy(() => import('./components/internal/DepartmentWorkspaces').then((m) => ({ default: m.DepartmentWorkspaces })));
+const DepartmentBoxPage = lazy(() => import('./components/internal/DepartmentBoxPage').then((m) => ({ default: m.DepartmentBoxPage })));
 
 import { AiAssistantWidget } from './components/ai/AiAssistantWidget';
 import { ENABLE_AI_QUOTATION_ASSISTANT } from './config/featureFlags';
@@ -181,13 +180,16 @@ function InternalPortalPages({
     navigate(internalPathForTab(tab));
   };
 
-  // Focused workspaces (Technical Office, Costing): a blocked module redirects to the role's home.
+  // Every role has its own menu (internalNavPolicy): a page outside it redirects to the role's own home,
+  // and a retired page's old link goes to where its content lives now.
   const s3Match = useMatch('/internal/technical-office/requests/:id');
   const toQuotationMatch = useMatch('/internal/technical-office/quotations/:id');
   const workspaceRoles = [...(currentUser?.roles || []), currentUser?.role || ''];
-  if (!isInternalTabAllowed(internalTab, workspaceRoles)) {
-    const home = focusedHomeTab(workspaceRoles);
-    if (home) return <Navigate to={internalPathForTab(home)} replace />;
+  const homePath = internalHomePathForRoles(workspaceRoles);
+  const retiredTarget = retiredInternalPageRedirect(internalTab, location.search, homePath);
+  if (retiredTarget) return <Navigate to={retiredTarget} replace />;
+  if (!isInternalTabAllowed(internalTab, workspaceRoles) && isFocusedWorkspaceUser(workspaceRoles)) {
+    return <Navigate to={homePath} replace />;
   }
 
   return (
@@ -223,13 +225,6 @@ function InternalPortalPages({
           <AccessRestricted moduleName="Costing Configuration" />
         ))}
 
-      {internalTab === 'orders_production' &&
-        (hasPermission('ordersProduction') ? (
-          <ProductionMonitoring />
-        ) : (
-          <AccessRestricted moduleName="Production & Orders Monitoring" />
-        ))}
-
       {internalTab === 'shipments_logistics' &&
         (hasPermission('ordersProduction') ? (
           <LogisticsWorkspace />
@@ -251,13 +246,6 @@ function InternalPortalPages({
           <AccessRestricted moduleName="Sales Orders Management" />
         ))}
 
-      {internalTab === 'finance_collections' &&
-        (hasPermission('financeCollections') ? (
-          <FinanceCollections />
-        ) : (
-          <AccessRestricted moduleName="Finance & Collections Ledger" />
-        ))}
-
       {internalTab === 'user_management' &&
         (hasPermission('userManagement') ? (
           <AdministrationHub />
@@ -272,13 +260,6 @@ function InternalPortalPages({
           <AccessRestricted moduleName="Master Data Excel Import" />
         ))}
 
-      {internalTab === 'reports_analytics' &&
-        (hasPermission('reportsAnalytics') ? (
-          <ReportsAnalytics />
-        ) : (
-          <AccessRestricted moduleName="Reports & Power BI Analytics" />
-        ))}
-
       {internalTab === 'crm' &&
         (hasPermission('salesQuotations') ? (
           <CrmModule onOpenInquiry={(id) => navigate(internalPathForTab('sales_quotations'), { state: { inquiryId: id } })} />
@@ -286,11 +267,12 @@ function InternalPortalPages({
           <AccessRestricted moduleName="CRM" />
         ))}
 
-      {internalTab === 'departments' && <DepartmentWorkspaces />}
+      {internalTab === 'procurement_box' && <DepartmentBoxPage department="procurement" />}
+      {internalTab === 'planning_box' && <DepartmentBoxPage department="planning" />}
 
       {internalTab === 'order_release' &&
         (hasPermission('salesQuotations') || hasPermission('financeCollections') || hasPermission('ordersProduction') ? (
-          <OrderReleaseWorkspace />
+          <OrderReleasePage />
         ) : (
           <AccessRestricted moduleName="Order Release" />
         ))}
@@ -377,7 +359,11 @@ function AuthenticatedShell() {
     if (isProfilePath(location.pathname)) return;
     const targetPerm = INTERNAL_TAB_PERMISSION[internalTab];
     if (targetPerm && !hasPermission(targetPerm)) {
-      navigate(internalPathForTab(firstAuthorizedInternalTab(hasPermission)), { replace: true });
+      const roles = [...(currentUser.roles || []), currentUser.role || ''];
+      const home = internalHomePathForRoles(roles);
+      const homeTab = internalTabFromPath(home.split('?')[0]);
+      const homeUsable = isFocusedWorkspaceUser(roles) && homeTab !== null && homeTab !== internalTab && hasPermission(INTERNAL_TAB_PERMISSION[homeTab]);
+      navigate(homeUsable ? home : internalPathForTab(firstAuthorizedInternalTab(hasPermission)), { replace: true });
     }
     // hasPermission is stable for a given user; omit it to avoid re-running every render.
   }, [currentUser, internalTab, navigate, location.pathname]);
