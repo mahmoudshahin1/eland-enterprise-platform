@@ -62,7 +62,7 @@ describe('item 12: Technical Office dashboard data (PostgreSQL)', { skip: !hasDb
           })),
         },
       },
-      include: { lines: true },
+      include: { lines: { orderBy: { lineNumber: 'asc' } } },
     });
     const states = ['SUBMITTED_TO_TO', 'TO_IN_REVIEW', 'CABLE_CREATED'];
     for (const [i, line] of inquiry.lines.entries()) {
