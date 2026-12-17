@@ -236,6 +236,45 @@ describe('Department box: a late live reply for the quotation the user left is d
   });
 });
 
+describe('Department box: picking another quotation clears the previous one while it loads', { skip }, () => {
+  it("never shows the previous quotation's panel for the new selection", async () => {
+    const procurement: TestUser = { id: 'p1', fullName: 'Pat Procurement', roles: ['PROCUREMENT_MANAGER'], permissions: { procurement: true } };
+    const dom = installDom(procurement, (call) => {
+      const p = path(call);
+      if (p === '/api/quotation-flow/departments/procurement/quotations') return { body: { page: 1, pageSize: 20, total: 0, rows: [] } };
+      if (p === '/api/quotation-flow/quotations/qa') return { body: detailOf('qa', 'QUO26-000A') };
+      if (p === '/api/quotation-flow/quotations/qb') return { body: detailOf('qb', 'QUO26-000B') };
+      if (p.startsWith('/api/quotation-flow/')) return { body: {} };
+      return undefined;
+    });
+    restore = dom.restore;
+    const harnessFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string, init?: RequestInit) => {
+      if (String(input).startsWith('/api/quotation-flow/quotations/qb')) await wait(400);
+      return harnessFetch(input, init);
+    }) as typeof fetch;
+    let pick: (id: string) => void = () => undefined;
+    const Host: React.FC = () => {
+      const [selected, setSelected] = useState<string | null>('qa');
+      pick = setSelected;
+      return <DepartmentQuotationBox department="procurement" selectedId={selected} onSelect={setSelected} />;
+    };
+    const page = await mount(<Host />, '/internal/procurement');
+    try {
+      await page.waitFor(() => page.text().includes('QUO26-000A'), 'quotation A');
+      await act(async () => {
+        pick('qb');
+        await wait(50); // B is still loading
+      });
+      assert.ok(!page.text().includes('QUO26-000A'), "A's panel (and its buttons) is gone");
+      assert.ok(page.text().includes('Loading'), 'B shows as loading');
+      await page.waitFor(() => page.text().includes('QUO26-000B'), 'quotation B');
+    } finally {
+      await page.unmount();
+    }
+  });
+});
+
 describe('Inquiry page: live refresh waits under its dialogs (finding 9)', { skip }, () => {
   it('the line attachments overlay is a modal dialog, so a refresh waits while it is open', async () => {
     const { InquiryLineAttachmentsCell } = await import('../../components/inquiry-quotation/InquiryLineAttachmentsCell');

@@ -21,6 +21,7 @@ import {
 import type { RequestActor } from './auth';
 import { parseContainerStudyPlan, technicalDrumFingerprint, type FingerprintLine } from './technicalContainerStamp';
 import { getQuotationTechnicalSummary } from './quotationFlowReleaseSummary';
+import { liveHub, type PendingChange } from './live/liveHub';
 
 dotenv.config();
 
@@ -297,6 +298,25 @@ describe('Technical Office quotation page', { skip: !hasDb && 'DATABASE_URL not 
     assert.equal(again.containerStudy?.stale, false);
     const description2Only = await updateTechnicalOfficeLine(row.id, row.lines[0].id, { description2: 'Red sheath' }, people.eng1);
     assert.equal(description2Only.containerStudy?.stale, false, 'Description 2 does not change the containers');
+  });
+
+  it('a container study tells the other screens of the quotation to refresh (raw SQL bypasses the publisher)', async () => {
+    const row = await takenQuotation({ lines: 1 });
+    await runQuotationFlowAction(row.id, { action: 'take' }, people.eng1);
+    const published: PendingChange[] = [];
+    const original = liveHub.publish.bind(liveHub);
+    liveHub.publish = (changes) => {
+      published.push(...(Array.isArray(changes) ? changes : [changes]));
+      original(changes);
+    };
+    try {
+      await stampTechnicalContainerStudy(row.id, people.eng1, { plan: { containerTypeCode: '40HQ', containers: 1, selected: true } });
+    } finally {
+      liveHub.publish = original;
+    }
+    const change = published.find((c) => c.kind === 'quotation' && c.inquiryIds?.includes(row.id));
+    assert.ok(change, `a quotation change for ${row.id} (got ${JSON.stringify(published)})`);
+    assert.deepEqual(change.scope, { kind: 'internal' });
   });
 
   it("the container count goes out of date when a cable's diameter or weight changes", async () => {

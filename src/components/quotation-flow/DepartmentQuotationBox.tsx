@@ -97,7 +97,14 @@ export const DepartmentQuotationBox: React.FC<{
     [token]
   );
 
+  // A new selection clears the previous quotation's panel (and its action buttons) while the new one loads;
+  // a new token for the same selection reloads quietly.
+  const panelFor = useRef(selectedId);
   useEffect(() => {
+    if (panelFor.current !== selectedId) {
+      panelFor.current = selectedId;
+      setDetail(null);
+    }
     void loadDetail(selectedId);
   }, [selectedId, loadDetail]);
 

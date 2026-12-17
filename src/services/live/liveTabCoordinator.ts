@@ -6,9 +6,15 @@
  * of one signed-in user elect a leader:
  *
  * - With Web Locks (`navigator.locks`) the tab that holds the lock owns the stream; the others queue for the
- *   lock, so when the leader tab closes the next one takes over at once.
+ *   lock, so when the leader tab closes the next one takes over at once. Browsers offer Web Locks only in a
+ *   secure context (HTTPS or localhost), so an on-premises server on plain HTTP always uses the next way.
  * - With BroadcastChannel only, the leader announces itself every `heartbeatMs`; when it goes quiet (or says
- *   goodbye on close) the tab with the smallest id among the claimants takes over.
+ *   goodbye on close) for 2.5 heartbeats, a follower claims the lead and the tab with the smallest id among
+ *   the claimants takes over one heartbeat later. A hidden leader's timer is throttled by the browser (down
+ *   to once a minute), so followers claim while it is still alive: the leader answers a claim at once (at
+ *   most once per half heartbeat), and a follower that heard a leader within the last 2.5 heartbeats ignores
+ *   claims. Otherwise claims and answers crossing in flight would restart the election endlessly (a message
+ *   storm between the tabs).
  * - The leader relays every signal and its status to the other tabs over a BroadcastChannel; their pages
  *   subscribe to their own `LiveStreamClient`, which is fed the relay.
  * - Without BroadcastChannel no relay is possible: every tab keeps its own stream but closes it after
@@ -82,6 +88,8 @@ export class LiveTabCoordinator {
   private lockAbort: AbortController | null = null;
   private cleanups: Array<() => void> = [];
   private leaderSeenAt = 0;
+  /** When this tab last announced itself as the leader (heartbeat, or the answer to a hello or a claim). */
+  private announcedAt = 0;
   private leaderId: string | null = null;
   private electionTimer: ReturnType<typeof setInterval> | null = null;
   private hiddenTimer: ReturnType<typeof setTimeout> | null = null;
@@ -164,6 +172,16 @@ export class LiveTabCoordinator {
     }
   }
 
+  private announce() {
+    this.announcedAt = Date.now();
+    this.post({ type: 'leader', from: this.tabId });
+  }
+
+  /** The leader was heard within 2.5 heartbeats (BroadcastChannel-only election). */
+  private leaderHeardLately() {
+    return Date.now() - this.leaderSeenAt <= this.opts.heartbeatMs * 2.5;
+  }
+
   private hidden() {
     return this.opts.doc?.visibilityState === 'hidden';
   }
@@ -182,7 +200,7 @@ export class LiveTabCoordinator {
     const offSignal = this.client.subscribe((signal) => this.post({ type: 'signal', from: this.tabId, signal }));
     const offStatus = this.client.onStatus((status) => this.post({ type: 'status', from: this.tabId, status }));
     this.cleanups.push(offSignal, offStatus);
-    this.post({ type: 'leader', from: this.tabId });
+    this.announce();
     // Taking over from another tab's stream: changes may have been missed in between, so every page resyncs once live.
     this.client.start(this.token, { resyncOnReady: this.everFollowed });
     const onPageHide = () => this.post({ type: 'bye', from: this.tabId });
@@ -219,10 +237,10 @@ export class LiveTabCoordinator {
     const tick = () => {
       if (session !== this.session) return;
       if (this._mode === 'leader') {
-        this.post({ type: 'leader', from: this.tabId });
+        this.announce();
         return;
       }
-      if (Date.now() - this.leaderSeenAt <= hb * 2.5) return;
+      if (this.leaderHeardLately()) return;
       if (!this.claimedAt) {
         this.claim();
         return;
@@ -258,11 +276,12 @@ export class LiveTabCoordinator {
         if (this._mode === 'follower') this.client.emit(message.signal);
         return;
       case 'status':
-        if (this._mode === 'follower') this.client.relayStatus(message.status);
+        // Only the current leader's status (two leaders for a moment after a split election would flicker it).
+        if (this._mode === 'follower' && (!this.leaderId || message.from === this.leaderId)) this.client.relayStatus(message.status);
         return;
       case 'hello':
         if (this._mode === 'leader') {
-          this.post({ type: 'leader', from: this.tabId });
+          this.announce();
           this.post({ type: 'status', from: this.tabId, status: this.client.status });
         }
         return;
@@ -272,10 +291,14 @@ export class LiveTabCoordinator {
         return;
       case 'claim':
         if (this._mode === 'leader') {
-          this.post({ type: 'leader', from: this.tabId });
+          // A follower lost the heartbeat (this tab's timer may be throttled while hidden): answer now, but once
+          // per half heartbeat only, as every follower that claimed in the meantime hears the same answer.
+          if (Date.now() - this.announcedAt >= this.opts.heartbeatMs / 2) this.announce();
           return;
         }
         if (this.opts.locks) return;
+        // A leader was heard lately: the claim crossed its answer in flight, so there is no election to join.
+        if (this.leaderHeardLately()) return;
         // An election is on: take part (the smallest id among the claimants wins).
         this.claimants.add(message.from);
         if (!this.claimedAt) this.claim();
