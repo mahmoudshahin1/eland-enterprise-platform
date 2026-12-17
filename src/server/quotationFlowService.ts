@@ -1368,6 +1368,8 @@ const SALES_LIST_SELECT = {
   priority: true,
   createdAt: true,
   status: true,
+  salesAssigneeUserId: true,
+  createdBy: true,
   quotationFlow: { select: LIST_SELECT },
 } satisfies Prisma.CommercialInquirySelect;
 
@@ -1512,6 +1514,23 @@ export function salesListWhere(filter: SalesListFilter, owner: { actor: RequestA
   return { AND: and };
 }
 
+/**
+ * The Sales owner a list row shows, by the rule of the "Mine" list (salesOwnerWhere): a Sales manager's Change
+ * owner, else the Sales user on the path row, else, before it was sent, the assignee or the creator.
+ */
+export function salesListOwnerRef(r: {
+  commercialMetadata: unknown;
+  salesAssigneeUserId: string | null;
+  createdBy: string | null;
+  quotationFlow: { salesUserId: string | null } | null;
+}): { userId: string | null; name: string | null } {
+  const changed = readSalesOwnerChange(r.commercialMetadata)?.userId;
+  if (changed) return { userId: changed, name: null };
+  if (r.quotationFlow) return { userId: r.quotationFlow.salesUserId, name: null };
+  if (r.salesAssigneeUserId) return { userId: r.salesAssigneeUserId, name: null };
+  return { userId: null, name: r.createdBy?.trim() || null };
+}
+
 /** Sales: every quotation (current version), sent or not, with where it is now, the counters and its versions. */
 export async function listSalesQuotationFlows(filter: FlowListFilter & SalesListFilter, actor: RequestActor) {
   const who = requireActor(actor);
@@ -1525,13 +1544,18 @@ export async function listSalesQuotationFlows(filter: FlowListFilter & SalesList
     prisma.commercialInquiry.findMany({ where, orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }], skip, take, select: SALES_LIST_SELECT }),
   ]);
   const rows = inquiries.map(salesListRow);
-  const decorated = await decorateRows(rows, who.roles);
-  const extras = await salesRowExtras(rows);
+  const owners = inquiries.map(salesListOwnerRef);
+  const [decorated, extras, ownerNames] = await Promise.all([decorateRows(rows, who.roles), salesRowExtras(rows), userNames(owners.map((o) => o.userId))]);
   return {
     page,
     pageSize,
     total,
-    rows: decorated.map((r, i) => ({ ...r, ...extras[i] })),
+    rows: decorated.map((r, i) => ({
+      ...r,
+      ...extras[i],
+      /** The quotation's current Sales owner, for the Owner column. */
+      salesOwnerName: (owners[i].userId ? ownerNames.get(owners[i].userId!) : owners[i].name) ?? null,
+    })),
   };
 }
 

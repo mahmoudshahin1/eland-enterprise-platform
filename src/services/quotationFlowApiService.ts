@@ -145,6 +145,8 @@ export interface SalesFlowListRow extends FlowListRow {
   versionCreatedAt: string;
   departmentNow: { department: 'SALES' | 'TECHNICAL_OFFICE' | 'PROCUREMENT' | 'COSTING' | null; label: string | null; workingDays: number };
   versions: SalesRowVersion[];
+  /** The quotation's current Sales owner (null when nobody owns it). */
+  salesOwnerName?: string | null;
 }
 
 export interface SalesFlowPage extends Omit<FlowPage, 'rows'> {

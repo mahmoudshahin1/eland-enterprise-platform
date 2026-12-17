@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { liveTopics } from '../../domain/liveTopics';
 import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 import { ACTION_LABEL as ACTION_DONE_LABEL, flowActorRoles } from '../../domain/quotationFlow';
+import { canChangeSalesOwner } from '../../domain/quotationSalesOwner';
 import {
   ACTION_LABEL,
   MARKET_REGIONS,
@@ -114,7 +115,7 @@ export function salesWhereNow(row: Pick<FlowListRow, 'whereNow' | 'toStatus' | '
   return row.stage === 'SALES' && row.toStatus === 'NOT_SENT' ? 'With Sales · Not sent' : row.whereNow;
 }
 
-const COLUMNS = 10;
+const COLUMNS = 11;
 
 /**
  * The paged list table: one row per quotation (its current version). The arrow opens the earlier
@@ -149,6 +150,7 @@ export const SalesPathTable: React.FC<{
             <th className="text-left">Quotation</th>
             <th className="text-left">Customer</th>
             <th className="text-left">Project</th>
+            <th className="text-left">Owner</th>
             <th className="text-left">Region</th>
             <th className="text-left">Priority</th>
             <th className="text-left">Where now</th>
@@ -200,6 +202,7 @@ export const SalesPathTable: React.FC<{
                   </td>
                   <td>{r.customerName ?? '—'}</td>
                   <td>{r.projectName ?? '—'}</td>
+                  <td className="whitespace-nowrap" data-testid="sales-path-owner">{r.salesOwnerName ?? '—'}</td>
                   <td className="whitespace-nowrap">{r.marketRegionLabel ?? <span className="text-[#f05335]">Not set</span>}</td>
                   <td><PriorityBadge priority={r.priority} /></td>
                   <td><StatusText label={salesWhereNow(r)} tone={toStatusTone(r.toStatus)} /></td>
@@ -234,8 +237,8 @@ export const SalesPathTable: React.FC<{
                       <td className="whitespace-nowrap pl-8">
                         <span className="border-l-2 border-[#ccdcec] pl-2">V{v.versionNo}</span>
                       </td>
-                      <td colSpan={4} className="text-[12px]">Created {when(v.createdAt)}</td>
-                      <td colSpan={COLUMNS - 5} className="text-[12px]">{v.whereNow}</td>
+                      <td colSpan={5} className="text-[12px]">Created {when(v.createdAt)}</td>
+                      <td colSpan={COLUMNS - 6} className="text-[12px]">{v.whereNow}</td>
                     </tr>
                   ))}
               </React.Fragment>
@@ -259,10 +262,13 @@ export interface SalesTechnicalPathWorkspaceProps {
   initialFilters?: SalesLinkFilters;
 }
 
-/** The list's filters for a link's starting filters (anything not carried keeps its default). */
-export function salesPathFiltersFrom(start: SalesTechnicalPathWorkspaceProps['initialFilters']): SalesPathFilters {
+/**
+ * The list's filters for a link's starting filters (anything not carried keeps its default). The list opens on
+ * "Mine" for a Sales representative and on "All" for a Sales manager, who owns few quotations himself.
+ */
+export function salesPathFiltersFrom(start: SalesTechnicalPathWorkspaceProps['initialFilters'], defaultScope: SalesPathScope = 'mine'): SalesPathFilters {
   return {
-    scope: start?.scope ?? 'mine',
+    scope: start?.scope ?? defaultScope,
     status: (start?.status ?? '') as FlowStage | '',
     region: (start?.region ?? '') as MarketRegion | 'NONE' | '',
     search: '',
@@ -277,9 +283,10 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
   const { jwtToken, currentUser } = useAuth();
   const token = jwtToken ?? '';
   const isSales = currentUser ? flowActorRoles(currentUser).sales : false;
+  const defaultScope: SalesPathScope = canChangeSalesOwner(currentUser) ? 'all' : 'mine';
 
   // List
-  const [filters, setFilters] = useState<SalesPathFilters>(() => salesPathFiltersFrom(initialFilters));
+  const [filters, setFilters] = useState<SalesPathFilters>(() => salesPathFiltersFrom(initialFilters, defaultScope));
   const [searchText, setSearchText] = useState('');
   const [page, setPage] = useState(1);
   const startKey = JSON.stringify(initialFilters ?? {});
@@ -288,10 +295,17 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
   useEffect(() => {
     if (appliedStartKey.current === startKey) return;
     appliedStartKey.current = startKey;
-    setFilters((f) => ({ ...salesPathFiltersFrom(initialFilters), search: f.search }));
+    setFilters((f) => ({ ...salesPathFiltersFrom(initialFilters, defaultScope), search: f.search }));
     setPage(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startKey]);
+  // The signed-in user can arrive after the first render: open on their default scope until they pick one.
+  const scopePicked = useRef(false);
+  useEffect(() => {
+    if (scopePicked.current || initialFilters?.scope) return;
+    setFilters((f) => (f.scope === defaultScope ? f : { ...f, scope: defaultScope }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultScope]);
   const [list, setList] = useState<SalesFlowPage | null>(null);
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
@@ -487,7 +501,10 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
                 role="radio"
                 aria-checked={filters.scope === s}
                 className={`px-3 py-1.5 text-[13px] ${filters.scope === s ? 'bg-[#0050a2] font-semibold text-white' : 'bg-white text-[#002f60] hover:bg-[#f2f6fb]'}`}
-                onClick={() => updateFilter({ scope: s })}
+                onClick={() => {
+                  scopePicked.current = true;
+                  updateFilter({ scope: s });
+                }}
               >
                 {s === 'mine' ? 'Mine' : 'All'}
               </button>

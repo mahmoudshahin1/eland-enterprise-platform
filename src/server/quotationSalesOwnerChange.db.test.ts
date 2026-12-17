@@ -134,6 +134,10 @@ describe('Change owner: the new owner gets the list, the counts and the notifica
     // The register's Quotation Owner column shows the new owner.
     assert.equal((await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: row.id } })).quotationOwner, people.repC.name);
 
+    // The Sales list's Owner column shows the new owner, for a manager reading every quotation.
+    const listed = await listSalesQuotationFlows({ search: row.inquiryNumber, pageSize: 10 }, people.manager);
+    assert.equal(listed.rows.find((r) => r.inquiryId === row.id)?.salesOwnerName, people.repC.name);
+
     // Naming the same owner again changes nothing and tells nobody again.
     await changeQuotationSalesOwner(row.id, { userId: people.repC.id }, people.manager);
     assert.equal(await prisma.userNotification.count({ where: { entityId: row.id, eventCode: 'SALES_OWNER_ASSIGNED' } }), 1);
@@ -157,6 +161,15 @@ describe('Change owner: the new owner gets the list, the counts and the notifica
     await getPrisma()!.$executeRawUnsafe(readFileSync(MIGRATION, 'utf8'));
     const flowRow = await getPrisma()!.quotationFlow.findUniqueOrThrow({ where: { inquiryId: row.id } });
     assert.equal(flowRow.salesUserId, people.repB.id);
+  });
+
+  it('the Sales list names the owner of a quotation never sent (its creator) (clean-install finding)', async () => {
+    const row = await quotation(people.repA);
+    const listed = await listSalesQuotationFlows({ search: row.inquiryNumber, pageSize: 10 }, people.manager);
+    assert.equal(listed.rows.find((r) => r.inquiryId === row.id)?.salesOwnerName, people.repA.name);
+    await send(row.id, people.repA);
+    const sent = await listSalesQuotationFlows({ search: row.inquiryNumber, pageSize: 10 }, people.manager);
+    assert.equal(sent.rows.find((r) => r.inquiryId === row.id)?.salesOwnerName, people.repA.name, 'after sending: the sender on the path row');
   });
 
   it('a quotation never sent: the named owner lists it, its creator does not', async () => {
