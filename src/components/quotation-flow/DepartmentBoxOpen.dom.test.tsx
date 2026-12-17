@@ -70,4 +70,27 @@ describe('Department box rows have an Open button', { skip }, () => {
     assert.ok(page.button(/Workflow/), 'Workflow is still there');
     await page.unmount();
   });
+
+  it('on a narrow screen Open brings the selected quotation (under the list) into view', async () => {
+    const dom = installDom(costing, (call: FetchCall) => {
+      const p = call.url.split('?')[0];
+      if (p === '/api/quotation-flow/departments/costing/quotations') return { body: { page: 1, pageSize: 20, total: 1, rows: [ROW] } };
+      return undefined;
+    });
+    restore = dom.restore;
+    const scrolled: string[] = [];
+    const proto = window.HTMLElement.prototype as unknown as { scrollIntoView?: () => void };
+    proto.scrollIntoView = function (this: HTMLElement) {
+      scrolled.push(this.getAttribute('aria-label') || this.tagName);
+    };
+    const Box: React.FC = () => {
+      const [selected, setSelected] = React.useState<string | null>(null);
+      return <DepartmentQuotationBox department="costing" selectedId={selected} onSelect={setSelected} />;
+    };
+    const page = await mount(<Box />, '/internal/costing?tab=quotation_box');
+    await page.waitFor(() => page.text().includes('QUO26-00007'), 'the row');
+    await page.click(page.button(/Open QUO26-00007 V1/));
+    assert.deepEqual(scrolled, ['Selected quotation']);
+    await page.unmount();
+  });
 });
