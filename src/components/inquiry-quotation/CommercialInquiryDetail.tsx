@@ -225,8 +225,8 @@ import {
   resolveVipJourneyStep,
   VIP_JOURNEY_STEPS,
 } from '../customer/customerInquiryDetailPresentation';
-import { recordNoun } from '../../domain/salesQuotationNumber';
-import { GenerateQuotationHeaderButton } from './GenerateQuotationHeaderButton';
+import { isSalesQuotationRecord, recordNoun } from '../../domain/salesQuotationNumber';
+import { GenerateQuotationHeaderButton, showHeaderGenerateQuotation } from './GenerateQuotationHeaderButton';
 
 interface CommercialInquiryDetailProps {
   inquiryId: string;
@@ -2778,7 +2778,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             <GenerateQuotationHeaderButton
               canQuote={canQuote}
               isVipInquiry={isVipInquiry}
+              isV2Inquiry={isV2Inquiry}
               olderVersion={staffOlderVersion}
+              isSalesQuotation={isSalesQuotationRecord(inquiry.commercialMetadata)}
               offers={inquiry.quotations}
               onGenerate={() => void handleGenerateQuotation()}
             />
@@ -3586,7 +3588,15 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   Official quotation snapshots linked to this commercial inquiry.
                 </p>
               </div>
-              {canQuote && isEditable && !isVipInquiry && (
+              {isEditable &&
+                showHeaderGenerateQuotation({
+                  canQuote,
+                  isVipInquiry,
+                  isV2Inquiry,
+                  olderVersion: staffOlderVersion,
+                  isSalesQuotation: isSalesQuotationRecord(inquiry.commercialMetadata),
+                  offers: inquiry.quotations,
+                }) && (
                 <button
                   type="button"
                   onClick={() => void handleGenerateQuotation()}

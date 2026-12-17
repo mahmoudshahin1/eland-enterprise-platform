@@ -12,23 +12,25 @@ export function versionHasCurrentOffer(offers: readonly InquiryOfferRef[] | null
   return (offers ?? []).some((offer) => offer.isCurrent !== false && offer.status !== 'SUPERSEDED');
 }
 
-export function showHeaderGenerateQuotation(input: {
+export type GenerateQuotationRule = {
   canQuote: boolean;
   isVipInquiry: boolean;
+  /** A V2-configuration inquiry is quoted from its configuration panel; the server refuses a quotation from the fields. */
+  isV2Inquiry: boolean;
   olderVersion: boolean;
+  /** A Sales quotation keeps one current offer per version; other inquiries may hold several offers. */
+  isSalesQuotation: boolean;
   offers: readonly InquiryOfferRef[] | null | undefined;
-}): boolean {
-  return input.canQuote && !input.isVipInquiry && !input.olderVersion && !versionHasCurrentOffer(input.offers);
+};
+
+/** Generate Quotation is offered only where the server would make the offer (createQuotationFromInquiry). */
+export function showHeaderGenerateQuotation(input: GenerateQuotationRule): boolean {
+  if (!input.canQuote || input.isVipInquiry || input.isV2Inquiry || input.olderVersion) return false;
+  return !(input.isSalesQuotation && versionHasCurrentOffer(input.offers));
 }
 
-/** The header's Generate Quotation button; hidden once this version has its offer (open it from the Quotation tab). */
-export const GenerateQuotationHeaderButton: React.FC<{
-  canQuote: boolean;
-  isVipInquiry: boolean;
-  olderVersion: boolean;
-  offers: readonly InquiryOfferRef[] | null | undefined;
-  onGenerate: () => void;
-}> = ({ onGenerate, ...rule }) => {
+/** The header's Generate Quotation button; hidden where the server would refuse it, e.g. once a Sales quotation version has its offer. */
+export const GenerateQuotationHeaderButton: React.FC<GenerateQuotationRule & { onGenerate: () => void }> = ({ onGenerate, ...rule }) => {
   if (!showHeaderGenerateQuotation(rule)) return null;
   return (
     <button
