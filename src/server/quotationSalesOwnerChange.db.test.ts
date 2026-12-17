@@ -6,6 +6,7 @@ import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import { getQuotationFlow, listSalesQuotationFlows, runQuotationFlowAction } from './quotationFlowService';
 import { changeQuotationSalesOwner } from './quotationSalesOwnerService';
+import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
 import { getSalesDashboard } from './salesDashboardService';
 import { assignIfUnassigned } from './salesWorkbenchRepository';
 import { SALES_OWNER_CHANGE_KEY, readSalesOwnerChange } from '../domain/quotationSalesOwner';
@@ -169,6 +170,40 @@ describe('Change owner: the new owner gets the list, the counts and the notifica
     assert.equal(saved.salesAssigneeUserId, last.userId);
     const audits = await getPrisma()!.auditEvent.count({ where: { action: 'SALES_OWNER_CHANGED', entityId: row.inquiryNumber } });
     assert.equal(audits, 2);
+  });
+
+  it('copying an older version keeps the newest Change owner, made on a later version (fx3 #1, case A)', async () => {
+    const v1 = await quotation(people.repA);
+    await send(v1.id, people.repA);
+    const v2 = await copyInquiryToNewVersion(v1.id, people.repA, { mode: 'STAFF' });
+    await send(v2.id, people.repA);
+    await changeQuotationSalesOwner(v2.id, { userId: people.repB.id }, people.manager);
+    const draftsB = (await getSalesDashboard(people.repB)).totals.drafts;
+    const v3 = await copyInquiryToNewVersion(v1.id, people.manager, { mode: 'STAFF' });
+
+    assert.equal(readSalesOwnerChange(v3.commercialMetadata)?.userId, people.repB.id);
+    assert.equal((await getQuotationFlow(v3.id, people.manager)).salesOwner?.userId, people.repB.id);
+    assert.ok((await mine(people.repB)).includes(v3.id), 'the owner the send rules name lists the copy');
+    assert.equal((await mine(people.repA)).includes(v3.id), false);
+    assert.equal((await getSalesDashboard(people.repB)).totals.drafts, draftsB + 1, 'and counts it as a draft');
+  });
+
+  it('copying an older version that carries an older Change owner takes the newest one (fx3 #1, case B)', async () => {
+    const v1 = await quotation(people.repA);
+    await send(v1.id, people.repA);
+    await changeQuotationSalesOwner(v1.id, { userId: people.repB.id }, people.manager);
+    const v2 = await copyInquiryToNewVersion(v1.id, people.repB, { mode: 'STAFF' });
+    await changeQuotationSalesOwner(v2.id, { userId: people.repC.id }, people.manager);
+    await send(v2.id, people.repC);
+    const draftsB = (await getSalesDashboard(people.repB)).totals.drafts;
+    const v3 = await copyInquiryToNewVersion(v1.id, people.manager, { mode: 'STAFF' });
+
+    assert.equal(readSalesOwnerChange(v3.commercialMetadata)?.userId, people.repC.id);
+    assert.equal((await getQuotationFlow(v3.id, people.repC)).salesOwner?.userId, people.repC.id);
+    assert.ok((await mine(people.repC)).includes(v3.id));
+    assert.equal((await mine(people.repB)).includes(v3.id), false, 'the older change does not come back with the copy');
+    assert.equal((await getSalesDashboard(people.repB)).totals.drafts, draftsB);
+    assert.equal((await send(v3.id, people.repC)).stage, 'TECHNICAL_OFFICE', 'the owner the list shows may send it');
   });
 
   it('a quotation off the Sales path: no Change owner on the page, and the server refuses it with the same rule', async () => {

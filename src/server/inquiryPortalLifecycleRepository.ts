@@ -35,7 +35,7 @@ import { notifyWorkflowTransition } from './workflowNotificationService';
 import { shouldEmitSalesHandoff, withSalesHandoffMarker } from '../domain/salesHandoff';
 import { isQuotationIssued } from '../domain/v2QuotationService';
 import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from '../domain/salesWorkbench';
-import { CREATED_BY_USER_ID_KEY, SALES_OWNER_CHANGE_KEY } from '../domain/quotationSalesOwner';
+import { CREATED_BY_USER_ID_KEY, SALES_OWNER_CHANGE_KEY, latestSalesOwnerChange } from '../domain/quotationSalesOwner';
 import { loadQuotationSalesOwners, type SalesOwnerFamilyRow } from './quotationSalesOwnerRepository';
 
 
@@ -570,6 +570,9 @@ export async function copyInquiryToNewVersion(
         salesRequestCancelledByCustomer: null,
         // Owner rules match the creator by id (item 0); the copied version's creator does not carry over.
         [CREATED_BY_USER_ID_KEY]: actor.id ?? null,
+        // A manager's Change owner belongs to the quotation, not to one version: the newest one on any version
+        // carries over, also when an older version is copied, so the lists agree with the send rules.
+        [SALES_OWNER_CHANGE_KEY]: latestSalesOwnerChange(family) ?? null,
         // The earlier version's path lock does not carry over; a lock for this version is written below.
         [FLOW_LOCK_META_KEY]: null,
         // Item 6: the new version was never known by an old INQ number and was not renumbered.
