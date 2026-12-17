@@ -27,6 +27,10 @@ interface InquiryQuotationWorkspaceProps {
    * to a new version, which opens the new version.
    */
   onOpenInquiry?: (inquiryId: string | null, changeNo: number) => void;
+  /** On a Sales quotation: drop the detail's own back link (the page around it has one). */
+  detailHideBackLink?: boolean;
+  /** On a Sales quotation: drop the detail's header Workflow button (the page around it shows one). */
+  detailHideWorkflowButton?: boolean;
 }
 
 export const InquiryQuotationWorkspace: React.FC<InquiryQuotationWorkspaceProps> = ({
@@ -38,6 +42,8 @@ export const InquiryQuotationWorkspace: React.FC<InquiryQuotationWorkspaceProps>
   onInitialStatusConsumed,
   onNewInquiry,
   onOpenInquiry,
+  detailHideBackLink = false,
+  detailHideWorkflowButton = false,
 }) => {
   const { jwtToken, currentUser } = useAuth();
   const [screen, setScreen] = useState<'home' | 'detail'>(initialInquiryId ? 'detail' : 'home');
@@ -131,6 +137,8 @@ export const InquiryQuotationWorkspace: React.FC<InquiryQuotationWorkspaceProps>
         }}
         onInquiryChanged={handleInquiryChanged}
         onAddNotification={onAddNotification}
+        hideBackLink={detailHideBackLink}
+        hideWorkflowButton={detailHideWorkflowButton}
       />
     </>
   );

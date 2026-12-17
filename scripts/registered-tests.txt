@@ -463,3 +463,4 @@ src/domain/costingDonePlan.test.ts
 src/server/quotationFlowCostingDone.db.test.ts
 src/components/quotation-flow/CostingDoneRefusal.dom.test.tsx
 src/components/cable-configurator/v2/components/QuotationSectionV2.dom.test.tsx
+src/components/inquiry-quotation/SalesQuotationDetail.dom.test.tsx

@@ -50,6 +50,8 @@ interface InquiryHeaderFormProps {
   /** When true, Cu/Al rates are locked (quotation already issued). */
   quotationIssued?: boolean;
   isCustomer: boolean;
+  /** Staff, Sales quotation: where the quotation is now on its path, shown in place of the record status. */
+  statusText?: string | null;
   canNewVersion?: boolean;
   onChange: (patch: Partial<InquiryHeaderFormState>) => void;
   onNewVersion?: () => void;
@@ -109,6 +111,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
   headerLocked = false,
   quotationIssued = false,
   isCustomer,
+  statusText = null,
   canNewVersion,
   onChange,
   onNewVersion,
@@ -143,7 +146,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
       setRemarksExpanded(true);
     }
   }, [expandSignal]);
-  const statusLabel = formatInquiryStatus(inquiry.status);
+  const statusLabel = (!isCustomer && statusText) || formatInquiryStatus(inquiry.status);
   // Item 6: a Sales quotation's header reads "Quotation Header"; a customer's (VIP) inquiry keeps "Inquiry Header".
   const headerTitle = `${recordNoun(inquiry.commercialMetadata)} Header`;
   const inquiryProcess = readInquiryProcessFromMetadata(inquiry.commercialMetadata);
@@ -921,7 +924,13 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
             {show('status') && (
               <HeaderField label="Status">
                 <div className="py-1">
-                  <StatusBadge status={inquiry.status} label={statusLabel} />
+                  {!isCustomer && statusText ? (
+                    <span className="text-xs font-semibold text-[#002f60]" data-testid="header-status-where-now">
+                      {statusText}
+                    </span>
+                  ) : (
+                    <StatusBadge status={inquiry.status} label={statusLabel} />
+                  )}
                 </div>
               </HeaderField>
             )}

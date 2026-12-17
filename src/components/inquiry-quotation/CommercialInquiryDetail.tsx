@@ -226,6 +226,8 @@ import {
   VIP_JOURNEY_STEPS,
 } from '../customer/customerInquiryDetailPresentation';
 import { isSalesQuotationRecord, recordNoun } from '../../domain/salesQuotationNumber';
+import { versionWhereNowLabel } from '../../domain/quotationFlow';
+import { StatusText } from '../quotation-flow/FlowBits';
 import { GenerateQuotationHeaderButton, showHeaderGenerateQuotation } from './GenerateQuotationHeaderButton';
 
 interface CommercialInquiryDetailProps {
@@ -236,6 +238,10 @@ interface CommercialInquiryDetailProps {
   portalMode?: 'internal' | 'customer';
   /** rc7 deep link (?tab=workflow_status): open on this tab. */
   initialTab?: InquiryWorkspaceTab;
+  /** Staff, Sales quotation only: the page around it has its own way back, so the header drops its back link. */
+  hideBackLink?: boolean;
+  /** Staff, Sales quotation only: the page around it shows the Workflow button (Where-now bar). */
+  hideWorkflowButton?: boolean;
 }
 
 type DetailTab = InquiryWorkspaceTab;
@@ -589,6 +595,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   onAddNotification,
   portalMode = 'internal',
   initialTab,
+  hideBackLink = false,
+  hideWorkflowButton = false,
 }) => {
   const { jwtToken, currentUser, hasPermission } = useAuth();
   // Items 4 and 7: another version of the same inquiry opens in place; the route's id is the start.
@@ -866,6 +874,14 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     },
   });
 
+  // Block 2 (UX review): a quotation Sales made, on a staff screen. It follows the Technical Office path, so the
+  // header reads its where-now line and the legacy inquiry Submit / status chip are not shown.
+  const salesQuotationStaff = !isCustomer && Boolean(inquiry && isSalesQuotationRecord(inquiry.commercialMetadata));
+  const salesWhereNow =
+    salesQuotationStaff && inquiry && inquiry.status !== 'CANCELLED' && inquiry.status !== 'CLOSED'
+      ? versionWhereNowLabel(inquiry.commercialMetadata, inquiry.id)
+      : null;
+
   const bannerQuotations: BannerQuotationRef[] = (inquiry?.quotations || []).map((q) => ({
     quotationNumber: q.quotationNumber || '',
     versionNo: q.versionNo,
@@ -873,7 +889,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   }));
   const bannerIdentity = inquiry
     ? resolveBannerDocumentIdentity({
-        inquiryNumber: inquiryDisplayRef(inquiry),
+        inquiryNumber: salesQuotationStaff ? inquiry.inquiryNumber : inquiryDisplayRef(inquiry),
+        salesQuotation: salesQuotationStaff ? { customerReference: inquiry.customerReference } : null,
         versionNo: inquiry.versionNo || 1,
         lifecycle: inquiryKpiBucketOf({ status: inquiry.status, isCurrent: inquiry.isCurrent !== false, commercialMetadata: inquiry.commercialMetadata }),
         quotations: bannerQuotations,
@@ -1042,9 +1059,22 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     [inquiry?.commercialMetadata]
   );
   const cuttingDrumsWorkspace = useMemo(
-    () => inquiryCuttingDrumsWorkspace({ isCustomer, tab }),
-    [isCustomer, tab]
+    () => inquiryCuttingDrumsWorkspace({ isCustomer, tab, combineCuttingDrums: salesQuotationStaff }),
+    [isCustomer, tab, salesQuotationStaff]
   );
+  // A Sales representative (not a manager, administrator or Costing user) on a Sales quotation: no Costing
+  // workbench or Audit Trail tab.
+  const salesRepresentativeOnly = useMemo(() => {
+    const roles = new Set(
+      [...(currentUser?.roles || []), currentUser?.role || ''].map((r) => String(r).trim().toUpperCase().replace(/[\s-]+/g, '_'))
+    );
+    return (
+      roles.has('SALES_REPRESENTATIVE') &&
+      !roles.has('SALES_MANAGER') &&
+      !roles.has('SYSTEM_ADMINISTRATOR') &&
+      !hasPermission('costingPricing')
+    );
+  }, [currentUser?.roles, currentUser?.role, hasPermission]);
   const v2CuttingDrumsBridgeTab = isV2Inquiry
     ? cuttingDrumsWorkspace.v2BridgeTabs[0] ?? null
     : null;
@@ -1069,6 +1099,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         isStandardWorkflow,
         withContract: isCustomer && isVipV2Inquiry,
         withWorkflowStatus: true,
+        salesQuotation: salesQuotationStaff ? { salesRepresentative: salesRepresentativeOnly } : null,
         counts: {
           lineCount: inquiry?.lines?.length || 0,
           documentCount: inquiry ? countInquiryWorkspaceDocuments(inquiry) : 0,
@@ -1080,7 +1111,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           activityCount: activityEvents.length || undefined,
         },
       }),
-    [isCustomer, isVipV2Inquiry, canViewCosting, canViewExtendedInternal, isStandardWorkflow, inquiry, versions.length, activityEvents.length]
+    [isCustomer, isVipV2Inquiry, canViewCosting, canViewExtendedInternal, isStandardWorkflow, inquiry, versions.length, activityEvents.length, salesQuotationStaff, salesRepresentativeOnly]
   );
 
   const allowedTabIds = useMemo(() => tabsList.map((t) => t.id), [tabsList]);
@@ -1198,6 +1229,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       allowedTabs={allowedTabIds}
       activeTab={tab}
       showOwner={!isCustomer}
+      showTabLinks={!salesQuotationStaff}
       onOpenVersion={setInquiryId}
       onCompareVersion={compareWithShownVersion}
       onOpenTab={setTab}
@@ -1207,8 +1239,12 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   // 16 Dec decision: on staff pages an older version is read-only (the server refuses every change to it too).
   // The customer (VIP) portal keeps its own behaviour.
   const staffOlderVersion = !isCustomer && Boolean(versionView?.isSuperseded);
+  // A Sales quotation goes to the Technical Office / Costing from the Where-now bar, not the legacy Submit.
   const canSubmit =
-    !staffOlderVersion && canShowInquirySubmit(inquiry?.status) && (inquiry ? canSubmitInquiry(inquiry) : false);
+    !staffOlderVersion &&
+    !salesQuotationStaff &&
+    canShowInquirySubmit(inquiry?.status) &&
+    (inquiry ? canSubmitInquiry(inquiry) : false);
   const canCalculate =
     !staffOlderVersion &&
     canShowInquiryCalculate(inquiry?.status, inquiry?.lines?.length || 0) &&
@@ -1367,6 +1403,16 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   };
 
 
+  // Staff copy dialog: Esc closes it (the customer dialog keeps its own behaviour).
+  useEffect(() => {
+    if (!revisionDialogOpen || isCustomer) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !revisionBusy) setRevisionDialogOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [revisionDialogOpen, isCustomer, revisionBusy]);
+
   const handleCreateRevision = async () => {
     if (!jwtToken || !inquiry) return;
     const reason = revisionReason.trim();
@@ -1382,10 +1428,16 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         : await createCommercialInquiryVersion(jwtToken, inquiry.id, reason || undefined);
       setRevisionDialogOpen(false);
       setRevisionReason('');
-      notify(`Copied V${versionView?.versionNo ?? inquiry.versionNo ?? 1} to new version V${created.versionNo}.`);
+      notify(
+        isCustomer
+          ? `Copied V${versionView?.versionNo ?? inquiry.versionNo ?? 1} to new version V${created.versionNo}.`
+          : `V${created.versionNo} created. It is with you as a draft.`
+      );
       notifyInquiryChanged(created);
       if (isCustomer) navigate(customerInquiryDetailPath(created.id));
       else {
+        // The new version is on screen at once, so opening it reads as a refresh (the notice stays up).
+        inquiryRef.current = created;
         setInquiry(created);
         onInquiryChangedRef.current?.(created);
       }
@@ -2405,8 +2457,11 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       )}
       {revisionDialogOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/40 p-4">
-          <div className="w-full max-w-md rounded-none bg-white p-5">
-            <h2 className="text-base font-bold text-slate-900">{isCustomer ? 'Edit makes a new version' : 'Copy to new version'}</h2>
+          <div
+            className="w-full max-w-md rounded-none bg-white p-5"
+            {...(isCustomer ? {} : { role: 'dialog', 'aria-modal': true, 'aria-labelledby': 'copy-version-title', 'data-testid': 'copy-version-dialog' })}
+          >
+            <h2 className="text-base font-bold text-slate-900" {...(isCustomer ? {} : { id: 'copy-version-title' })}>{isCustomer ? 'Edit makes a new version' : 'Copy to new version'}</h2>
             {isCustomer && (
               <div className="mt-2 border-l-2 border-[#0050a2] bg-[#f5f8fc] px-3 py-2 text-[13px] text-slate-700" data-testid="edit-new-version-explainer">
                 <p>
@@ -2426,6 +2481,12 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               version.
               {versionView?.copyNeedsReason ? ' Describe why this new version is needed.' : ' A reason is optional.'}
             </p>
+            {!isCustomer && (
+              <p className="mt-2 text-sm text-slate-600" data-testid="copy-version-where">
+                The new version opens here as a draft with you.
+                {salesQuotationStaff ? ' Send it to the Technical Office again when it is ready.' : ''}
+              </p>
+            )}
             <textarea
               className="mt-3 w-full rounded-none border border-slate-200 p-3 text-sm"
               rows={3}
@@ -2534,13 +2595,15 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       {/* Top Workspace Header Bar */}
       {!isCustomer && (
       <div className="eq-panel eq-panel-pad eq-panel-in space-y-3">
-        <button
-          onClick={onBack}
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline transition-colors"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Back to inquiries</span>
-        </button>
+        {!(salesQuotationStaff && hideBackLink) && (
+          <button
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline transition-colors"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>{salesQuotationStaff ? 'Back to quotations' : 'Back to inquiries'}</span>
+          </button>
+        )}
 
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pt-1">
           <div>
@@ -2572,14 +2635,24 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               <p className="mt-0.5 font-mono text-xs tabular-nums text-slate-600">{bannerIdentity.secondaryRef}</p>
             )}
             <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-slate-500">
-              <span className="font-mono">{inquiry.inquiryNumber}</span>
-              <span>•</span>
-              <span title={portalCanceledSubtitle(inquiry.commercialMetadata) ? `Canceled · ${portalCanceledSubtitle(inquiry.commercialMetadata)}` : undefined}>
-                <StatusBadge
-                  status={inquiry.status}
-                  label={formatInquiryStatus(inquiry.status, inquiry.commercialMetadata)}
-                />
-              </span>
+              {!salesQuotationStaff && (
+                <>
+                  <span className="font-mono">{inquiry.inquiryNumber}</span>
+                  <span>•</span>
+                </>
+              )}
+              {salesWhereNow ? (
+                <span data-testid="sales-quotation-where-now">
+                  <StatusText label={salesWhereNow} />
+                </span>
+              ) : (
+                <span title={portalCanceledSubtitle(inquiry.commercialMetadata) ? `Canceled · ${portalCanceledSubtitle(inquiry.commercialMetadata)}` : undefined}>
+                  <StatusBadge
+                    status={inquiry.status}
+                    label={formatInquiryStatus(inquiry.status, inquiry.commercialMetadata)}
+                  />
+                </span>
+              )}
               {portalCanceledSubtitle(inquiry.commercialMetadata) && (
                 <span className="text-[11px] text-slate-500">
                   Canceled · {portalCanceledSubtitle(inquiry.commercialMetadata)}
@@ -2616,7 +2689,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               </>
             )}
 
-            {isStandardWorkflow && (
+            {isStandardWorkflow && !(salesQuotationStaff && hideWorkflowButton) && (
               <button
                 type="button"
                 onClick={() => {
@@ -2879,6 +2952,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           headerLocked={isCustomer && portalInquiryHeaderLocked(inquiry)}
           quotationIssued={Boolean(v2Quotation?.issuedAt)}
           isCustomer={isCustomer}
+          statusText={salesWhereNow}
           expandSignal={deliveryFocusSignal + headerExpandSignal}
           destinationPorts={shipmentMasters.destinationPorts}
           allMasterPorts={allMasterPorts}
@@ -3048,7 +3122,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               </button>
               <button
                 type="button"
-                onClick={() => setTab('cutting')}
+                onClick={() => setTab(allowedTabIds.includes('cutting') ? 'cutting' : 'drum_plan')}
                 className="p-3 rounded-none border border-slate-200 bg-slate-50/50 hover:bg-blue-50/50 hover:border-blue-200 text-left transition-colors"
               >
                 <p className="font-bold text-slate-800">Cutting Schedule</p>
@@ -3675,7 +3749,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                         <p className="font-bold text-brand-800 font-mono">
                           {isCustomer ? customerOfferNumberLabel(q) : internalOfferNumberLabel(q)} · V{q.versionNo}
                         </p>
-                        <p className="text-slate-400 text-[11px] mt-0.5">Status: {q.status}</p>
+                        {isCustomer && <p className="text-slate-400 text-[11px] mt-0.5">Status: {q.status}</p>}
                       </div>
                       <StatusBadge status={q.status} />
                     </div>
