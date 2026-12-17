@@ -286,9 +286,13 @@ describe('Assign screen rules (items 1, 19, 34)', () => {
     assert.deepEqual(salesListArgsForView('unassigned'), { scope: 'box' });
     assert.deepEqual(salesListArgsForView('late'), { scope: 'all', lateOnly: true });
     assert.deepEqual(salesListArgsForView('near_limit'), { scope: 'all', nearOnly: true });
-    assert.equal(salesTimer({ technicalOfficeWorkingDays: 2.2, technicalOfficeTone: 'ON_TIME' }).tone, 'NEAR');
-    assert.equal(salesTimer({ technicalOfficeWorkingDays: 1.2, technicalOfficeTone: 'ON_TIME' }).tone, 'ON_TIME');
-    assert.equal(salesTimer({ technicalOfficeWorkingDays: 3.4, technicalOfficeTone: 'LATE' }).tone, 'LATE');
+    const day = 24 * 60 * 60 * 1000;
+    const timer = (days: number, tone: string) => salesTimer({ technicalOfficeWorkingDays: days, technicalOfficeTone: tone, technicalOfficeWorkingMs: days * day }, 'IN_PROGRESS');
+    assert.equal(timer(2.2, 'ON_TIME').tone, 'NEAR');
+    assert.equal(timer(1.2, 'ON_TIME').tone, 'ON_TIME');
+    assert.equal(timer(3.4, 'LATE').tone, 'LATE');
+    // Rounded to 2.00 days, 47.9 working hours is not yet within a day of the limit (the cards do not count it).
+    assert.equal(salesTimer({ technicalOfficeWorkingDays: 2, technicalOfficeTone: 'ON_TIME', technicalOfficeWorkingMs: 47.9 * 60 * 60 * 1000 }, 'IN_PROGRESS').tone, 'ON_TIME');
   });
 });
 

@@ -66,7 +66,14 @@ export function isNearTechnicalOfficeLimit(counter: { workingMs: number; late: b
   return !counter.late && toStatus !== 'ON_HOLD' && counter.workingMs >= (TECHNICAL_OFFICE_DUE_WORKING_DAYS - NEAR_LIMIT_WORKING_DAYS) * WORKING_DAY_MS;
 }
 
-export function salesTimer(counters: { technicalOfficeWorkingDays: number; technicalOfficeTone: string }): AssignTimer {
+/**
+ * The Assign screen's timer badge. NEAR asks isNearTechnicalOfficeLimit on the unrounded round time, like every card
+ * and list count, so a round at 47.9 hours (shown as 2.0 days) is not NEAR on the row while no card counts it.
+ */
+export function salesTimer(
+  counters: { technicalOfficeWorkingDays: number; technicalOfficeTone: string; technicalOfficeWorkingMs: number },
+  toStatus: string
+): AssignTimer {
   const days = counters.technicalOfficeWorkingDays;
   const due = TECHNICAL_OFFICE_DUE_WORKING_DAYS;
   const text = `${days.toFixed(1)} of ${due} working days`;
@@ -80,7 +87,7 @@ export function salesTimer(counters: { technicalOfficeWorkingDays: number; techn
     case 'PAUSED':
       return { tone: 'PAUSED', label: `Paused: ${text}` };
     default:
-      return { tone: days >= due - NEAR_LIMIT_WORKING_DAYS ? 'NEAR' : 'ON_TIME', label: text };
+      return { tone: isNearTechnicalOfficeLimit({ workingMs: counters.technicalOfficeWorkingMs, late: false }, toStatus) ? 'NEAR' : 'ON_TIME', label: text };
   }
 }
 

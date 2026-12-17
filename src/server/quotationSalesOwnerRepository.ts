@@ -94,8 +94,21 @@ export async function syncFamilyFlowSalesUser(db: Prisma.TransactionClient, fami
 }
 
 /**
+ * Locks every version of the quotation in id order, the order Change owner and Copy to new version lock them in.
+ * A transaction that writes the versions calls this before its first write, so two of them at the same moment
+ * wait for each other instead of deadlocking.
+ */
+export async function lockSalesOwnerFamily(db: Prisma.TransactionClient, inquiryId: string): Promise<void> {
+  const row = await db.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { inquiryGroupKey: true, inquiryNumber: true, customerId: true } });
+  if (!row) return;
+  const group = row.inquiryGroupKey || row.inquiryNumber;
+  await db.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${inquiryId} OR ("inquiryGroupKey" = ${group} AND "customerId" = ${row.customerId}) ORDER BY id FOR UPDATE`;
+}
+
+/**
  * A Sales assignment made after a manager's Change owner replaces it: the change is cleared from every version
  * (it carries over to later ones), so the owner rules read the new assignee, and the path rows follow them.
+ * The caller locks the family first (lockSalesOwnerFamily), before it writes the assigned version.
  */
 export async function clearSalesOwnerChangeOnAssign(db: Prisma.TransactionClient, inquiryId: string, assigneeUserId: string): Promise<void> {
   const row = await db.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { inquiryGroupKey: true, inquiryNumber: true, customerId: true } });
@@ -103,6 +116,7 @@ export async function clearSalesOwnerChangeOnAssign(db: Prisma.TransactionClient
   const family = await db.commercialInquiry.findMany({
     where: { OR: [{ inquiryGroupKey: row.inquiryGroupKey || row.inquiryNumber, customerId: row.customerId }, { id: inquiryId }] },
     select: { id: true, commercialMetadata: true },
+    orderBy: { id: 'asc' },
   });
   const changed = family.filter((f) => readSalesOwnerChange(f.commercialMetadata));
   if (!changed.length) return;

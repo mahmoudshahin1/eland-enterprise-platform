@@ -720,6 +720,9 @@ export async function ensureIdentitySeed(): Promise<void> {
  * Commercial records are read-only for the Finance Manager (view and export, src/domain/permissionCatalog.ts). A
  * database seeded before that rule keeps the earlier commercial write grants, because the seed only adds rows: this
  * removes exactly those rows (the Finance Manager's COMMERCIAL permissions other than VIEW and EXPORT), nothing else.
+ * It runs on every seed and deliberately removes any such grant, also one an administrator added by hand later:
+ * the server refuses Finance commercial writes anyway (the nav policy, assertCanWriteCommercialRecords in rbac.ts),
+ * so a kept grant would only make the role screen promise something the server never allows.
  */
 export async function pruneFinanceCommercialWrites(prisma: NonNullable<ReturnType<typeof getPrisma>>): Promise<number> {
   const { count } = await prisma.rolePermission.deleteMany({
