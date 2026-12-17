@@ -446,7 +446,7 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
               <TechQuoteCableGrid
                 lines={technical.lines}
                 canEdit={canEdit}
-                renderLineExtra={(line) => <TechQuoteLineCablePanel token={token} inquiryId={detail.inquiryId} line={line} canEdit={canEdit} canRematch={technical.canUseCableLibrary !== false} onChanged={onCableChanged} />}
+                renderLineExtra={(line) => <TechQuoteLineCablePanel token={token} inquiryId={detail.inquiryId} line={line} canEdit={canEdit} canRematch={technical.canUseCableLibrary === true} onChanged={onCableChanged} />}
                 busyLineId={busyLineId}
                 drums={technical.drums}
                 onSaveColour={(line, value) =>

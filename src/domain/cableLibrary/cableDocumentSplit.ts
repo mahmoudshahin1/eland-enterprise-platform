@@ -22,6 +22,17 @@ import {
   type CableParams,
 } from './cableParameters';
 
+/**
+ * The most cables one upload may hold: the reader stops there and the bulk add takes no more, so a cable
+ * the reader returned is never dropped on the way to the quotation.
+ */
+export const CABLE_UPLOAD_MAX_CABLES = 300;
+
+/** What the engineer is told when an upload holds more cables than one upload may add. */
+export function tooManyCablesMessage(count: number): string {
+  return `At most ${CABLE_UPLOAD_MAX_CABLES} cables can be added at once; ${count} were sent. Add the rest in a second upload.`;
+}
+
 export interface CableDocumentEntry {
   /** 1-based position in the whole upload. */
   index: number;

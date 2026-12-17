@@ -16,6 +16,7 @@ import { getTechnicalOfficeQuotation, suggestTechnicalOfficeDrums } from '../quo
 import { customCableRouter } from '../customCableRequestRoutes';
 import { uploadSingleTicketWorkbook } from '../ticketCableUploadService';
 import { rematchSpecs, readAndMatchCableFiles } from './cableRematchService';
+import { CABLE_UPLOAD_MAX_CABLES } from '../../domain/cableLibrary/cableDocumentSplit';
 import { addQuotationCablesInBulk, rematchQuotationCables, saveQuotationLineColour, saveQuotationLineSpec, useCableMatchOnLine } from './technicalQuotationCableService';
 import { findLibraryCable } from './cableLibraryRepository';
 import { getVipBuildGroup, vipCablePrefill } from './vipCableBuildService';
@@ -350,6 +351,23 @@ describe('cable library', { skip: !hasDb && 'DATABASE_URL not set' }, () => {
       assert.deepEqual([spec.origin, spec.fileName], ['DESIGN_FILE', 'all-cables.pdf']);
       assert.match(String(stored.notes), /^Design file/, 'labelled as from the design file, not "Built via parameters"');
     }
+  });
+
+  it('bulk add takes every cable the reader may return, and refuses more with a message instead of dropping them', async () => {
+    const prisma = getPrisma()!;
+    const row = await quotation([{ materialNumber: material, description: 'existing line' }], { take: true });
+    const cable = { description: '4x240 from the list', lengthMeters: 100, use: { source: 'CABLE_MASTER', id: material, materialNumber: material } };
+    // More than the old cut of 200: every one becomes a line.
+    const result = await addQuotationCablesInBulk(row.id, { cables: Array.from({ length: 201 }, () => cable) }, people.eng1);
+    assert.equal(result.added, 201);
+    assert.equal(result.failed.length, 0);
+    assert.equal(await prisma.commercialInquiryLine.count({ where: { inquiryId: row.id } }), 202);
+    // One more than the reader's limit: nothing is added and the engineer is told why.
+    await assert.rejects(
+      addQuotationCablesInBulk(row.id, { cables: Array.from({ length: CABLE_UPLOAD_MAX_CABLES + 1 }, () => cable) }, people.eng1),
+      (err: Error) => /At most 300 cables can be added at once; 301 were sent/.test(err.message)
+    );
+    assert.equal(await prisma.commercialInquiryLine.count({ where: { inquiryId: row.id } }), 202);
   });
 
   it('a picked cable is looked up by its id in its own source', async () => {

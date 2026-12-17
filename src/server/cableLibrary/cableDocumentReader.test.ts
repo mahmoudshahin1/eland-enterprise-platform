@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { readCableDocuments, readIntakeFileLines } from './cableDocumentReader';
+import { CABLE_DOCUMENT_MAX_ENTRIES, readCableDocuments, readIntakeFileLines } from './cableDocumentReader';
+import { CABLE_UPLOAD_MAX_CABLES } from '../../domain/cableLibrary/cableDocumentSplit';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixture = (name: string) => ({ name, contentBase64: readFileSync(path.join(here, 'fixtures', name)).toString('base64') });
@@ -92,7 +93,8 @@ describe('reading limits', () => {
     const { entries, warnings } = await readCableDocuments([big, fixture('customer-cable-list.xlsx')]);
     assert.equal(entries.length, 300);
     assert.ok(entries.every((e) => e.fileName === 'big.xlsx'), 'the second file is not read');
-    assert.ok(warnings.some((w) => /first 300 cables/.test(w)));
+    assert.equal(warnings.filter((w) => /first 300 cables/.test(w)).length, 1, 'said once');
+    assert.equal(CABLE_DOCUMENT_MAX_ENTRIES, CABLE_UPLOAD_MAX_CABLES, 'the reader and the bulk add share one limit');
   });
 
   it('reads at most 5000 rows of a sheet', async () => {

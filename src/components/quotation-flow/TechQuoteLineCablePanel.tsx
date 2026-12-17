@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { cableLibraryApi, type QuotationLineMatch, type TechnicalLineWithSpec } from '../../services/cableLibraryApiService';
 import { flowErrorMessage, type TechnicalLine, type TechnicalQuotation } from '../../services/quotationFlowApiService';
 import { CableSpecForm, paramsFromDraft, specDraftFrom, type CableSpecDraft } from '../cable-build/CableSpecForm';
@@ -11,7 +11,7 @@ export interface TechQuoteLineCablePanelProps {
   inquiryId: string;
   line: TechnicalLine;
   canEdit: boolean;
-  /** Rematch and the cable history are for the Technical Office only (other roles only read the specs). */
+  /** Rematch and the cable history are for the Technical Office only (other roles only read the specs). Off unless set. */
   canRematch?: boolean;
   onChanged: (next: TechnicalQuotation, message: string) => void;
 }
@@ -20,9 +20,23 @@ export interface TechQuoteLineCablePanelProps {
  * Under an opened cable row: the custom cable's specs (diameter and weight feed the drums), Rematch this
  * cable with % and differences, "Use this", and the cable's history.
  */
-export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = ({ token, inquiryId, line, canEdit, canRematch = true, onChanged }) => {
+export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = ({ token, inquiryId, line, canEdit, canRematch = false, onChanged }) => {
   const spec = (line as TechnicalLineWithSpec).spec ?? null;
   const [draft, setDraft] = useState<CableSpecDraft>(() => specDraftFrom(spec?.params));
+  // The colour can also be set in the grid. When the stored colour changes from outside, the draft takes it,
+  // so a later "Save specs" never puts the old colour back.
+  const storedColour = specDraftFrom(spec?.params).colour ?? '';
+  const seenColour = useRef(storedColour);
+  useEffect(() => {
+    if (storedColour === seenColour.current) return;
+    seenColour.current = storedColour;
+    setDraft((current) => {
+      const next = { ...current };
+      if (storedColour) next.colour = storedColour;
+      else delete next.colour;
+      return next;
+    });
+  }, [storedColour]);
   const [tolerance, setTolerance] = useState(line.cableTolerancePercent == null ? '' : String(line.cableTolerancePercent));
   const [match, setMatch] = useState<QuotationLineMatch | null>(null);
   const [busy, setBusy] = useState(false);

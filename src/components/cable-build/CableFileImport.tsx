@@ -6,6 +6,7 @@ import { flowErrorMessage } from '../../services/quotationFlowApiService';
 import { RematchResults, candidateKey } from './RematchResults';
 import { CableHistoryPanel } from './CableHistoryPanel';
 import { matchTone, paramsSummary } from './cableBuildFormat';
+import { CABLE_UPLOAD_MAX_CABLES, tooManyCablesMessage } from '../../domain/cableLibrary/cableDocumentSplit';
 
 interface Row {
   include: boolean;
@@ -76,6 +77,7 @@ export const CableFileImport: React.FC<CableFileImportProps> = ({ token, inquiry
   const setRow = (i: number, patch: Partial<Row>) => setRows((all) => all.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const chosen = rows.filter((r) => r.include);
   const missingLength = rows.some((r) => r.include && !(Number(r.length) > 0));
+  const tooMany = chosen.length > CABLE_UPLOAD_MAX_CABLES;
 
   const add = async () => {
     const cables: BulkCableInput[] = [];
@@ -187,10 +189,11 @@ export const CableFileImport: React.FC<CableFileImportProps> = ({ token, inquiry
             </tbody>
           </table>
           <div className="flex items-center gap-2">
-            <button type="button" className="eq-btn" disabled={busy || chosen.length === 0 || missingLength} onClick={() => void add()} data-testid="cable-file-add">
+            <button type="button" className="eq-btn" disabled={busy || chosen.length === 0 || missingLength || tooMany} onClick={() => void add()} data-testid="cable-file-add">
               Add {chosen.length} cable{chosen.length === 1 ? '' : 's'}
             </button>
             {missingLength && <span className="text-slate-500">Enter the length of every chosen cable.</span>}
+            {tooMany && <span className="text-[#9a3412]" role="alert">{tooManyCablesMessage(chosen.length)}</span>}
           </div>
         </>
       )}

@@ -25,6 +25,8 @@ import { CABLE_SOURCE_LABEL, type CableLibrarySourceKind } from '../../domain/ca
 import { CABLE_MASTER_SELECT, cableMasterParams, findLibraryCable, loadCableLibrary, type CableLibraryContext } from './cableLibraryRepository';
 import { matchAgainst, type CableMatchResult } from './cableRematchService';
 import { assertCanUseCableLibrary } from './cableLibraryAccess';
+import { CABLE_DOCUMENT_MAX_FILES } from './cableDocumentReader';
+import { CABLE_UPLOAD_MAX_CABLES, tooManyCablesMessage } from '../../domain/cableLibrary/cableDocumentSplit';
 
 function db() {
   const prisma = getPrisma();
@@ -207,9 +209,11 @@ export interface BulkAddResult {
 export async function addQuotationCablesInBulk(inquiryId: string, body: Record<string, unknown>, actor: RequestActor) {
   requireEngineer(actor);
   const inquiry = await loadWritableInquiry(inquiryId, actor);
-  const cables: BulkCable[] = Array.isArray(body.cables) ? (body.cables as BulkCable[]).slice(0, 200) : [];
-  const files = Array.isArray(body.files) ? (body.files as Array<Record<string, unknown>>).slice(0, 10) : [];
+  const cables: BulkCable[] = Array.isArray(body.cables) ? (body.cables as BulkCable[]) : [];
+  const files = Array.isArray(body.files) ? (body.files as Array<Record<string, unknown>>).slice(0, CABLE_DOCUMENT_MAX_FILES) : [];
   if (cables.length === 0) throw issue('VALIDATION_FAILED', 'Choose at least one cable to add.');
+  // The reader's own limit: more cables than that are refused whole, never cut without a word.
+  if (cables.length > CABLE_UPLOAD_MAX_CABLES) throw issue('VALIDATION_FAILED', tooManyCablesMessage(cables.length));
   const result: BulkAddResult = { added: 0, failed: [] };
   const stored = new Map<number, Promise<StoredDesignFileRef>>();
   const storedFile = (index: number) => {

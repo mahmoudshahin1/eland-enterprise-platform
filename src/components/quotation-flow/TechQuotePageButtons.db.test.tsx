@@ -52,6 +52,8 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
   /** Quiet reloads of the technical view, and a gate that holds the cable-order save while it is set. */
   let technicalGets = 0;
   let reorderGate: Promise<void> | null = null;
+  /** Every request the page sent (method and path), to check which endpoint a button used. */
+  const sent: Array<{ method: string; url: string }> = [];
 
   const doc = () => win.document;
   const byTestId = (id: string) => [...doc().querySelectorAll(`[data-testid="${id}"]`)] as HTMLElement[];
@@ -134,11 +136,14 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
     const { identityAuthRouter } = await import('../../server/identityAuthRoutes');
     const { masterDataRouter } = await import('../../server/masterDataRoutes');
     const { quotationFlowRouter } = await import('../../server/quotationFlowRoutes');
+    const { customCableRouter } = await import('../../server/customCableRequestRoutes');
     const app = express();
     app.use(express.json({ limit: '5mb' }));
     app.use('/api/auth', identityAuthRouter);
     app.use('/api/master', masterDataRouter);
     app.use('/api/quotation-flow', quotationFlowRouter);
+    // The cable library (colour, specs, Rematch) the cable grid uses.
+    app.use('/api/custom-cable-requests', customCableRouter);
     server = await new Promise<Server>((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });
@@ -146,6 +151,7 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
     const nodeFetch = globalThis.fetch.bind(globalThis);
     const relFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const optimize = typeof input === 'string' && input.includes('/drums/optimize');
+      if (typeof input === 'string') sent.push({ method: init?.method || 'GET', url: input });
       if (typeof input === 'string' && input.endsWith('/technical') && (!init?.method || init.method === 'GET')) technicalGets += 1;
       if (typeof input === 'string' && input.endsWith('/technical/lines/reorder') && reorderGate) await reorderGate;
       try {
@@ -372,6 +378,22 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
       await sleep(50);
     }
     assert.deepEqual(stored.map((l) => l.id), lineIds);
+  });
+
+  it('saves a colour typed in the grid through the line colour endpoint and shows it; the engineer is offered Rematch', async () => {
+    const box = await waitFor('the colour box', () => doc().querySelector<HTMLInputElement>('input[aria-label="Colour coding of line 1"]'));
+    const lineId = rowIds()[0]!;
+    typeInto(box, 'Red, Black');
+    leave(box);
+    await waitFor('the colour to be saved', () => /Colour coding saved/.test(doc().body.textContent ?? ''));
+    const put = sent.filter((c) => c.method === 'PUT' && c.url.endsWith(`/library/quotations/${inquiryId}/lines/${lineId}/colour`));
+    assert.equal(put.length, 1, 'one PUT to the line colour endpoint');
+    await waitFor('the new colour in the grid', () => doc().querySelector<HTMLInputElement>('input[aria-label="Colour coding of line 1"]')?.value === 'Red, Black');
+    const stored = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineId } });
+    assert.equal((stored.configurationPayload as { cableSpec?: { params?: { colour?: string } } }).cableSpec?.params?.colour, 'Red, Black');
+    // The Technical Office engineer opens the cable: Rematch this cable is there (hidden for other roles).
+    click(await waitFor('the open button', () => doc().querySelector('button[aria-label="Show drums of line 1"]')));
+    await waitFor('Rematch this cable', () => one('techquote-rematch-line'));
   });
 
   it('builds the container plan in the page when the engineer presses the button', async () => {

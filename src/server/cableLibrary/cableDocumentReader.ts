@@ -6,11 +6,13 @@
  */
 import * as XLSX from 'xlsx';
 import { extractBoqLines, extractTextLines, type IntakeLineInput } from '../../domain/rfqIntakeAgent';
-import { numberEntries, splitCableTable, splitCableText, type CableDocumentEntry } from '../../domain/cableLibrary/cableDocumentSplit';
+import { CABLE_UPLOAD_MAX_CABLES, numberEntries, splitCableTable, splitCableText, type CableDocumentEntry } from '../../domain/cableLibrary/cableDocumentSplit';
 
 export const CABLE_DOCUMENT_MAX_FILES = 10;
 export const CABLE_DOCUMENT_MAX_BYTES = 8 * 1024 * 1024;
-export const CABLE_DOCUMENT_MAX_ENTRIES = 300;
+/** The same limit the bulk add takes (one shared constant). */
+export const CABLE_DOCUMENT_MAX_ENTRIES = CABLE_UPLOAD_MAX_CABLES;
+const CABLES_CUT_WARNING = `Only the first ${CABLE_DOCUMENT_MAX_ENTRIES} cables were read.`;
 
 export interface CableDocumentFile {
   name?: string;
@@ -75,7 +77,7 @@ function readTableFile(name: string, bytes: Buffer, warnings: string[], room: nu
   for (const sheetName of wb.SheetNames) {
     // Enough cables found: the other sheets are not read.
     if (entries.length >= room) {
-      warnings.push(`Only the first ${CABLE_DOCUMENT_MAX_ENTRIES} cables were read.`);
+      if (!warnings.includes(CABLES_CUT_WARNING)) warnings.push(CABLES_CUT_WARNING);
       break;
     }
     const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sheetName], { header: 1, blankrows: false, raw: false });
@@ -167,7 +169,8 @@ export async function readCableDocuments(files: CableDocumentFile[]): Promise<{ 
   if (files.length > CABLE_DOCUMENT_MAX_FILES) warnings.push(`Only the first ${CABLE_DOCUMENT_MAX_FILES} files were read.`);
   let entries = numberEntries(groups);
   if (entries.length > CABLE_DOCUMENT_MAX_ENTRIES || stopped) {
-    warnings.push(`Only the first ${CABLE_DOCUMENT_MAX_ENTRIES} cables were read.`);
+    // Said once, however many files or sheets reached the limit.
+    if (!warnings.includes(CABLES_CUT_WARNING)) warnings.push(CABLES_CUT_WARNING);
     entries = entries.slice(0, CABLE_DOCUMENT_MAX_ENTRIES);
   }
   return { entries, warnings };
