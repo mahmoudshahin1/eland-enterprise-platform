@@ -168,7 +168,6 @@ async function loadVersion(inquiryId: string) {
     select: {
       id: true,
       inquiryNumber: true,
-      commercialMetadata: true,
       inquiryGroupKey: true,
       versionNo: true,
       isCurrent: true,
