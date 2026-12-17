@@ -13,7 +13,7 @@ import { salesOrderReleaseRouter } from './salesOrderReleaseRoutes';
 import { releaseCapabilities } from './salesOrderReleaseService';
 import { signTestToken, type RequestActor } from './auth';
 import { INITIAL_ROLES, PERMISSION_CATALOG } from '../domain/permissionCatalog';
-import { assertCanMutateCommercialFulfillment, assertCanMutateV2Quotation } from './rbac';
+import { assertCanMutateCommercialFulfillment, assertCanMutateV2Quotation, assertCanWriteCommercialRecords, canWriteCommercialRecords } from './rbac';
 import { DomainError } from '../platform/errors/domainError';
 
 dotenv.config();
@@ -136,6 +136,29 @@ describe('Hidden pages are not served by their APIs either', () => {
       assert.notEqual(await call(actorFor(role), '/api/admin/costing/formulas'), 403);
     });
   }
+
+  it('the yes-or-no commercial write rule and its 403 check agree for every role, a customer and an administrator (round 3)', () => {
+    const throws = (actor: RequestActor) => {
+      try {
+        assertCanWriteCommercialRecords(actor);
+        return false;
+      } catch (err) {
+        assert.ok(err instanceof DomainError);
+        return true;
+      }
+    };
+    const actors: RequestActor[] = [
+      ...INITIAL_ROLES.map((r) => actorFor(r.code)),
+      { id: 'u-cust', name: 'Customer', email: 'c@test.local', userType: 'customer', roles: [] },
+      { id: 'u-legacy', name: 'Legacy', email: 'l@test.local', userType: 'internal', roles: [], role: 'FINANCE_MANAGER' },
+    ];
+    for (const actor of actors) assert.equal(canWriteCommercialRecords(actor), !throws(actor), `${actor.roles?.[0] ?? actor.role ?? actor.userType}`);
+    assert.equal(canWriteCommercialRecords(actorFor('FINANCE_MANAGER')), false);
+    assert.equal(canWriteCommercialRecords(actorFor('SALES_REPRESENTATIVE')), true);
+    assert.equal(canWriteCommercialRecords(actorFor('SYSTEM_ADMINISTRATOR')), true);
+    assert.equal(canWriteCommercialRecords(actors[actors.length - 2]), true, 'customers are checked by their own rules');
+    assert.equal(canWriteCommercialRecords(actors[actors.length - 1]), false, 'the single role field counts too');
+  });
 
   it('Finance manager: the catalog keeps commercial records read-only', () => {
     const codes = codesFor('FINANCE_MANAGER').filter((c) => c.startsWith('COMMERCIAL:'));

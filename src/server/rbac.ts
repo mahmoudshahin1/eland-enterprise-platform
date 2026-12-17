@@ -14,21 +14,23 @@ function denyIfMissingGranular(actor: RequestActor, allowed: Array<[string, stri
  * follows the same lists, so a page a menu hides is not served by its API either. The administrator and roles
  * the policy does not list keep the permission-driven checks; customers are checked by their own rules.
  */
-export function assertRoleWorksInTab(actor: RequestActor, tab: InternalNavTab, message: string): void {
-  if (actor.userType === 'customer') return;
-  const roles = [...(actor.roles || []), actor.role || ''].filter(Boolean);
-  if (!isInternalTabAllowed(tab, roles)) throw issue('UNAUTHORIZED', message);
-}
-
-/** Creating or changing inquiries and quotations is Sales work (Finance and the others only view them). */
-export function assertCanWriteCommercialRecords(actor: RequestActor): void {
-  assertRoleWorksInTab(actor, 'sales_quotations', 'Your role can view quotations but not create or change them.');
-}
-
-/** The same rule as assertCanWriteCommercialRecords, as a yes or no (for capability lists). */
-export function canWriteCommercialRecords(actor: RequestActor): boolean {
+function roleWorksInTab(actor: RequestActor, tab: InternalNavTab): boolean {
   if (actor.userType === 'customer') return true;
-  return isInternalTabAllowed('sales_quotations', [...(actor.roles || []), actor.role || ''].filter(Boolean));
+  return isInternalTabAllowed(tab, [...(actor.roles || []), actor.role || ''].filter(Boolean));
+}
+
+export function assertRoleWorksInTab(actor: RequestActor, tab: InternalNavTab, message: string): void {
+  if (!roleWorksInTab(actor, tab)) throw issue('UNAUTHORIZED', message);
+}
+
+/** Creating or changing inquiries and quotations is Sales work (Finance and the others only view them), as a yes or no. */
+export function canWriteCommercialRecords(actor: RequestActor): boolean {
+  return roleWorksInTab(actor, 'sales_quotations');
+}
+
+/** The same rule as canWriteCommercialRecords, refusing with 403. */
+export function assertCanWriteCommercialRecords(actor: RequestActor): void {
+  if (!canWriteCommercialRecords(actor)) throw issue('UNAUTHORIZED', 'Your role can view quotations but not create or change them.');
 }
 
 /** The audit trail page: administrator, auditor and the Costing team (the same list as its menu entry). */
