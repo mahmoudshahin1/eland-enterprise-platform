@@ -15,6 +15,7 @@ import { findLibraryCable } from './cableLibraryRepository';
 import { updateInquiryLine } from '../commercialRepository';
 import { addTechnicalOfficeLine, deleteTechnicalOfficeLine } from '../quotationFlowTechnicalRepository';
 import { copyInquiryAsNew } from '../inquiryPortalLifecycleRepository';
+import { persistV2ConfigurationSnapshot } from '../v2InquiryConfigurationRepository';
 
 dotenv.config();
 const hasDb = Boolean(process.env.DATABASE_URL);
@@ -489,5 +490,17 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
     // The owner's own quotation still reads why.
     const own = await takenQuotation();
     await assert.rejects(addTechnicalOfficeLine(own.id, { materialNumber: hidden, requestedLengthMeters: 100 }, people.eng), /not approved yet/);
+  });
+  // Round 3: the V2 configuration save locks the quotation like the other line writes and keeps the stored record.
+  it('a V2 configuration save keeps the server record and ignores one sent by the client', async () => {
+    const prisma = getPrisma()!;
+    const q = await takenQuotation({ send: false });
+    const stored = { materialNumber: `NC-${stamp}-V2`, status: 'PENDING_APPROVAL', builtBy: 'eng', builtAt: new Date().toISOString(), approvedBy: null, approvedAt: null };
+    await prisma.commercialInquiryLine.update({ where: { id: q.lineId }, data: { configurationPayload: { colour: 'black', toNewCable: stored } } });
+    const selections = { toNewCable: { materialNumber: `NC-${stamp}-FORGED`, status: 'APPROVED' } } as never;
+    await persistV2ConfigurationSnapshot(q.id, q.lineId, { selections, catalogSource: 'POSTGRESQL', catalogAuthoritative: true }, people.sales);
+    const line = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: q.lineId } });
+    assert.equal(line.materialNumber, null);
+    assert.deepEqual((line.configurationPayload as { toNewCable?: unknown }).toNewCable, stored);
   });
 });

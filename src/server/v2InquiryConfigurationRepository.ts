@@ -770,6 +770,14 @@ export async function persistV2ConfigurationSnapshot(
   let createdToRequestId: string | null = null;
 
   const result = await prisma.$transaction(async (tx) => {
+    // Same lock order as line edits, Release and the new-cable build/approve: the quotation row first.
+    await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${inquiry.id} FOR UPDATE`;
+    const fresh = await tx.commercialInquiryLine.findUnique({
+      where: { id: line.id },
+      select: { materialNumber: true, configurationPayload: true },
+    });
+    const storedMaterialNumber = fresh ? fresh.materialNumber : line.materialNumber;
+    const storedPayload = fresh ? fresh.configurationPayload : line.configurationPayload;
     const row = await tx.v2ConfigurationSnapshot.create({
       data: {
         snapshotId: snapshot.snapshotId,
@@ -837,8 +845,8 @@ export async function persistV2ConfigurationSnapshot(
         // from the configuration sent.
         configurationPayload: withServerLineNewCable(
           snapshot.configInput,
-          line.configurationPayload,
-          (snapshot.cableMaterialNumber ?? null) === (line.materialNumber ?? null)
+          storedPayload,
+          (snapshot.cableMaterialNumber ?? null) === (storedMaterialNumber ?? null)
         ) as Prisma.InputJsonValue,
         cableAuthorityStatus: snapshot.validationStatus,
         technicalOfficeRequestId,
