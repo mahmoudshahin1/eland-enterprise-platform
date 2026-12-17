@@ -57,7 +57,7 @@ export function attachmentCount(files: QuotationFile[] | null, lines: TechnicalL
 
 /**
  * The Technical Office page for one quotation on the Technical Office path. Header with the stage strip and
- * attachment count; tabs Cables (default) · Attachments · Inquiry chat · Tracker · Activity. The Cables tab
+ * attachment count; tabs Cables (default) · Attachments · Quotation chat · Tracker · Activity. The Cables tab
  * holds the cable grid (technical fields only, no prices) with drums, cutting and TDS, one Recalculate for
  * all drums, and the container study under the grid. Read-only until the engineer takes it.
  */
@@ -153,6 +153,8 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
   const canEdit = technical.canEdit;
   const tds = tdsProgress(technical.lines);
   const currentVersion = currentVersionOf(detail);
+  // Item 6: a Sales quotation's chat is the "Quotation chat"; only a customer's inquiry keeps "Inquiry chat".
+  const chatTitle = `${detail.recordNoun ?? 'Quotation'} chat`;
   const cuttingLine = cuttingLineId ? technical.lines.find((l) => l.id === cuttingLineId) ?? null : null;
 
   /** Runs a change on one cable; on success the server's new technical view replaces ours. */
@@ -325,7 +327,7 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
             items={[
               { id: 'cables', label: `Cables (${technical.lines.length})` },
               { id: 'attachments', label: files === null ? 'Attachments' : `Attachments (${attachments})` },
-              { id: 'chat', label: chatCount ? `Inquiry chat (${chatCount})` : 'Inquiry chat' },
+              { id: 'chat', label: chatCount ? `${chatTitle} (${chatCount})` : chatTitle },
               { id: 'tracker', label: 'Tracker' },
               { id: 'activity', label: 'Activity' },
             ]}
@@ -342,7 +344,7 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
               onDownloadLineFile={(line, f) => download(() => quotationFlowApi.downloadLineFile(token, detail.inquiryId, line.id, f))}
             />
           )}
-          {tab === 'chat' && <TechQuoteChat token={token} inquiryId={detail.inquiryId} onCount={setChatCount} />}
+          {tab === 'chat' && <TechQuoteChat token={token} inquiryId={detail.inquiryId} title={chatTitle} onCount={setChatCount} />}
           {tab === 'tracker' && <FlowTracker flow={detail} onOpenVersion={(id) => navigate(quotationFlowLinks.technicalOffice(id))} />}
           {tab === 'activity' && <TechQuoteActivity token={token} inquiryId={detail.inquiryId} events={detail.events} refreshKey={activityKey} />}
 

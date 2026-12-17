@@ -114,7 +114,13 @@ const when = (iso: string) => {
  * The inquiry chat: one internal thread for the quotation and all its versions, between Sales, the
  * Technical Office and the other departments. The customer never sees it. Open before Take as well.
  */
-export const TechQuoteChat: React.FC<{ token: string; inquiryId: string; onCount?: (n: number) => void }> = ({ token, inquiryId, onCount }) => {
+/** `title` follows the record type (item 6): "Quotation chat" for a Sales quotation, "Inquiry chat" for a VIP inquiry. */
+export const TechQuoteChat: React.FC<{ token: string; inquiryId: string; title?: string; onCount?: (n: number) => void }> = ({
+  token,
+  inquiryId,
+  title = 'Quotation chat',
+  onCount,
+}) => {
   const [messages, setMessages] = useState<QuotationChatMessage[] | null>(null);
   const [available, setAvailable] = useState(true);
   const [reason, setReason] = useState<string | null>(null);
@@ -165,7 +171,7 @@ export const TechQuoteChat: React.FC<{ token: string; inquiryId: string; onCount
   return (
     <div className="eq-card space-y-3 p-4" data-testid="techquote-chat">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-bold text-[#002f60]">Inquiry chat</h3>
+        <h3 className="font-bold text-[#002f60]">{title}</h3>
         <button type="button" className="eq-btn2" onClick={() => void load()}>
           Refresh
         </button>

@@ -79,6 +79,7 @@ import {
   listInquiryLineAttachments,
   upsertInquiryLineAttachment,
 } from './attachmentRepository';
+import { resolveLegacyInquiryParam } from './legacyInquiryNumber';
 
 async function actorFromRequest(req: { headers: { authorization?: string } }) {
   return resolveRequestActor(req.headers.authorization);
@@ -201,6 +202,8 @@ async function primaryCustomerPhone(customerMasterId: string | null | undefined)
 
 export const inquiriesRouter = Router();
 export const quotationsRouter = Router();
+// Item 6: an old INQ number of a renumbered Sales quotation still opens it.
+inquiriesRouter.param('id', resolveLegacyInquiryParam);
 
 inquiriesRouter.get('/', async (req, res) => {
   const actor = await requireInquiryAuth(req, res);

@@ -55,6 +55,16 @@ async function start() {
       }
     }
 
+    if (process.env.APPLY_SALES_QUOTATION_RENUMBER !== '0') {
+      // Item 6, idempotent: Sales quotations still numbered INQ… become QUO… (no-op once done).
+      // Runs before the web server starts, so no number is handed out while it runs.
+      try {
+        await runCommand('npx', ['tsx', 'scripts/renumberSalesQuotations.ts']);
+      } catch (err) {
+        console.error('⚠️ [Deploy] Sales quotation renumber warning:', err.message);
+      }
+    }
+
     const allowDemo =
       process.env.ALLOW_DEMO_USERS === 'true' || process.env.DEMO_SEED === 'true';
     if (allowDemo) {

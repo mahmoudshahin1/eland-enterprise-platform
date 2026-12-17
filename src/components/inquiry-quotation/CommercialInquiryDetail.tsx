@@ -224,6 +224,7 @@ import {
   resolveVipJourneyStep,
   VIP_JOURNEY_STEPS,
 } from '../customer/customerInquiryDetailPresentation';
+import { recordNoun } from '../../domain/salesQuotationNumber';
 
 interface CommercialInquiryDetailProps {
   inquiryId: string;
@@ -1027,6 +1028,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
 
   /** Any VIP Fast Track inquiry, with or without V2 metadata. */
   const isVipInquiry = Boolean(inquiry && canCalculateInquiry(inquiry));
+  // Item 6: a Sales quotation reads "Quotation" on this page; a customer's (Eland / VIP) inquiry keeps "Inquiry".
+  const noun = recordNoun(inquiry?.commercialMetadata);
   const isVipV2Inquiry = Boolean(
     inquiry && canCalculateInquiry(inquiry) && isV2InquiryMetadata(inquiry.commercialMetadata)
   );
@@ -1260,7 +1263,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       const updated = await updateCommercialInquiry(jwtToken, inquiry.id, payload);
       setInquiry(updated);
       setHeaderForm(buildHeaderFormFromInquiry(updated));
-      notify('Inquiry header saved.');
+      notify(`${noun} header saved.`);
       notifyInquiryChanged(updated);
       if (deliveryFocusSignal > 0) {
         setTab('container_study');
@@ -1319,11 +1322,11 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       const updated = outcome.inquiry;
       setInquiry(updated);
       setShowSubmitModal(false);
-      notify('Inquiry submitted.');
+      notify(`${noun} submitted.`);
       notifyInquiryChanged(updated);
       onAddNotification?.({
         id: `notif-${Date.now()}`,
-        title: 'Inquiry submitted',
+        title: `${noun} submitted`,
         message: `${inquiryDisplayRef(updated)} has been submitted and is awaiting review.`,
         timestamp: new Date().toLocaleString(),
         read: false,
@@ -1420,7 +1423,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       setInquiry(result.inquiry);
       setIsEditing(false);
       setCancelReason('');
-      notify(result.cancelRequested ? 'Cancel requested. Sales will confirm or decline it.' : 'Inquiry cancelled.');
+      notify(result.cancelRequested ? 'Cancel requested. Sales will confirm or decline it.' : `${noun} cancelled.`);
       notifyInquiryChanged(result.inquiry);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Cancel failed');
@@ -1495,7 +1498,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     if (!jwtToken || !inquiry) return;
     try {
       await exportInquiryExcel(jwtToken, inquiry.id);
-      notify('Inquiry exported.');
+      notify(`${noun} exported.`);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Export failed');
     }
@@ -2789,7 +2792,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                       className="w-full px-4 py-2.5 text-left flex items-center gap-2 hover:bg-red-50 text-red-600 font-medium border-t border-slate-100"
                     >
                       <XCircle className="h-3.5 w-3.5" />
-                      <span>Cancel Inquiry</span>
+                      <span>Cancel {noun}</span>
                     </button>
                   )}
                 </div>
@@ -2913,7 +2916,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         {/* Item 9.4 / 10.7: the shared Tabs bar (sliding underline), the same for customer and staff. */}
         <Tabs
           className="px-4 scroll-smooth"
-          label="Inquiry sections"
+          label={`${noun} sections`}
           activeId={isCustomer ? presentationTabFromWorkspace(tab) : tab}
           onChange={(id) => {
             const nextTab = isCustomer
@@ -2959,7 +2962,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           <div className="p-4 sm:p-5 space-y-4 text-xs">
             <div data-tour="inquiry-header-cards" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="eq-panel eq-panel-pad">
-                <p className="text-slate-500 text-[11px] font-semibold uppercase tracking-wider">Inquiry Status</p>
+                <p className="text-slate-500 text-[11px] font-semibold uppercase tracking-wider">{noun} Status</p>
                 <div className="mt-1.5">
                   <StatusBadge status={inquiry.status} label={formatInquiryStatus(inquiry.status, inquiry.commercialMetadata)} />
                 </div>
@@ -3385,7 +3388,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             />
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="font-bold text-slate-800">Inquiry Documents & Attachments</h3>
+                <h3 className="font-bold text-slate-800">{noun} Documents & Attachments</h3>
                 <p className="text-slate-500 text-[11px] mt-0.5">
                   Files stored securely in PostgreSQL. Max 8 MB per file.
                 </p>
@@ -3637,7 +3640,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         {/* Tab 5: Notes & Remarks */}
         {tab === 'notes' && (
           <div className="p-4 sm:p-5 space-y-4 text-xs">
-            <h3 className="font-bold text-slate-800">Inquiry Notes & Remarks</h3>
+            <h3 className="font-bold text-slate-800">{noun} Notes & Remarks</h3>
             <div className="space-y-3">
               <div className="p-3.5 rounded-none border border-slate-200 bg-slate-50">
                 <p className="font-bold text-slate-700 mb-1">Customer Remarks</p>
@@ -4289,10 +4292,10 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           <div className="bg-white rounded-none max-w-md w-full p-5 border border-slate-200 space-y-4">
             <div className="flex items-center gap-2.5 text-emerald-600 pb-2 border-b border-slate-100">
               <Send className="h-5 w-5" />
-              <h3 className="font-bold text-base text-slate-900">Submit Commercial Inquiry</h3>
+              <h3 className="font-bold text-base text-slate-900">{noun === 'Quotation' ? 'Submit Quotation' : 'Submit Commercial Inquiry'}</h3>
             </div>
             <p className="text-xs text-slate-600">
-              Are you sure you want to submit inquiry <span className="font-bold text-slate-900 font-mono">{inquiryDisplayRef(inquiry)}</span>?
+              Are you sure you want to submit {noun.toLowerCase()} <span className="font-bold text-slate-900 font-mono">{inquiryDisplayRef(inquiry)}</span>?
               Submitting will lock the configuration and send it for technical and commercial evaluation.
             </p>
             <div className="flex items-center justify-end gap-2 pt-2">

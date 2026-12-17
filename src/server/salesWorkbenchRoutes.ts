@@ -10,8 +10,11 @@ import {
   runQuotationStep,
 } from './salesWorkbenchService';
 import type { SalesAction } from '../domain/salesWorkbench';
+import { resolveLegacyInquiryParam } from './legacyInquiryNumber';
 
 export const salesWorkbenchRouter = Router();
+// Item 6: an old INQ number of a renumbered Sales quotation still opens it.
+salesWorkbenchRouter.param('id', resolveLegacyInquiryParam);
 
 const ACTIONS: Record<string, SalesAction> = {
   assign: 'assign',

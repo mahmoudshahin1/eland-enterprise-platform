@@ -73,8 +73,11 @@ import {
   createShipmentGroup,
   listContainerStudiesForInquiry,
 } from './containerStudyRepository';
+import { resolveLegacyInquiryParam } from './legacyInquiryNumber';
 
 export const v2InquiryConfigurationRouter = Router();
+// Item 6: an old INQ number of a renumbered Sales quotation still opens it.
+v2InquiryConfigurationRouter.param('id', resolveLegacyInquiryParam);
 
 async function requireV2InquiryAuth(
   req: { headers: { authorization?: string } },

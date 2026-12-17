@@ -38,6 +38,7 @@ import {
 } from '../../services/inquiryFieldManifest';
 import { StatCard } from '../ui/StatCard';
 import { StatusBadge } from '../ui/Badge';
+import { commercialListWording } from './commercialListWording';
 
 interface CommercialInquiryListProps {
   onOpen: (id: string) => void;
@@ -63,6 +64,8 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
 }) => {
   const { jwtToken, currentUser, hasPermission } = useAuth();
   const isCustomer = currentUser?.userType === 'customer';
+  const wording = commercialListWording(isCustomer);
+  const columnLabel = (col: { id: string; label: string }) => (col.id === 'inquiryNumber' && wording.numberColumn) || col.label;
   const canCreate = isCustomer || hasPermission('salesQuotations');
   const canExport = hasPermission('salesQuotations') || hasPermission('reportsAnalytics') || isCustomer;
 
@@ -297,10 +300,10 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black text-brand-800 tracking-tight font-display">
-            {isCustomer ? 'My Inquiries' : 'Commercial Inquiries'}
+            {wording.title}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Track and manage all your commercial inquiries
+            {wording.subtitle}
           </p>
         </div>
 
@@ -310,7 +313,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
             className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-none bg-[#0050a2] hover:bg-[#3373b5] text-white font-bold text-xs shadow-sm transition-colors"
           >
             <Plus className="h-4 w-4" />
-            <span>New Inquiry</span>
+            <span>{wording.newLabel}</span>
           </button>
         )}
       </div>
@@ -319,7 +322,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
         <StatCard
           icon={FileText}
-          label="Open Inquiries"
+          label={wording.openKpi}
           value={kpiCounts.open}
           onViewAll={() => handleKpiFilter('DRAFT')}
           viewAllLabel="View all"
@@ -363,7 +366,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                 setPage(1);
                 setFilters((prev) => ({ ...prev, q: e.target.value }));
               }}
-              placeholder="Search by inquiry no., ref, project, customer…"
+              placeholder={wording.searchPlaceholder}
               className="w-full pl-9 pr-3 py-2 rounded-none border border-slate-200 text-xs placeholder-slate-400 focus:outline-none focus:border-[#0050a2] focus:ring-1 focus:ring-[#0050a2] transition-colors"
             />
           </div>
@@ -481,7 +484,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                     }}
                     className="rounded-none border-slate-300 text-[#0050a2] focus:ring-[#0050a2]"
                   />
-                  <span>{col.label}</span>
+                  <span>{columnLabel(col)}</span>
                 </label>
               ))}
             </div>
@@ -506,7 +509,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
               <tr>
                 {visibleColumns.map((col) => (
                   <th key={col.id} scope="col" className={isFigureColumn(col) ? 'eq-num' : undefined}>
-                    {col.label}
+                    {columnLabel(col)}
                   </th>
                 ))}
                 <th scope="col" className="eq-num">Actions</th>
@@ -525,11 +528,11 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
               ) : rows.length === 0 ? (
                 <tr>
                   <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-slate-500">
-                    <p className="font-semibold text-slate-700">No inquiries found.</p>
+                    <p className="font-semibold text-slate-700">{wording.empty}</p>
                     <p className="text-slate-400 text-xs mt-1">
                       {filters.q || filters.status
                         ? 'Try clearing your search or status filters.'
-                        : 'Create your first commercial inquiry to get started.'}
+                        : wording.emptyHint}
                     </p>
                   </td>
                 </tr>

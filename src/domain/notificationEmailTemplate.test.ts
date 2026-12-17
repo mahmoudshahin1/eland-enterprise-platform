@@ -37,4 +37,13 @@ describe('notification e-mail template', () => {
     assert.equal(firstReferenceIn('Sales Order SO26-00012 confirmed — INQ-26-11-000023'), 'SO26-00012');
     assert.match(plainTextToEmailHtml('Quotation QUO26-00004 accepted', 'Line one\nNext step: review.'), /Quotation · QUO26-00004/);
   });
+
+  it('badges a Sales quotation number as Quotation and a customer inquiry number as Inquiry (item 6)', () => {
+    assert.equal(referenceBadge('QUO26-00019'), 'Quotation');
+    assert.equal(referenceBadge('QUO26-00019-V2'), 'Quotation');
+    assert.equal(referenceBadge('INQ26-01489'), 'Inquiry');
+    assert.equal(referenceBadge('INQ-26-11-000023'), 'Inquiry');
+    assert.equal(firstReferenceIn('Your quotation QUO26-00019 · V2 was returned'), 'QUO26-00019');
+    assert.equal(firstReferenceIn('Inquiry INQ26-01489 submitted'), 'INQ26-01489');
+  });
 });

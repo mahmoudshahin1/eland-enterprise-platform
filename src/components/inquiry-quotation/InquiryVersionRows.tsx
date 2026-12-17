@@ -5,6 +5,7 @@ import { VersionLabel } from '../ui/VersionLabel';
 import { earlierInquiryVersions, inquiryVersionState, inquiryVersionStateLabel } from '../../domain/inquiryVersioning';
 import { fetchCommercialInquiryVersions, type CommercialInquiryDto } from '../../services/commercialInquiryApiService';
 import { inquiryVersionValueLabel } from './inquiryVersionValue';
+import { recordNumberLabel } from '../../domain/salesQuotationNumber';
 
 export { inquiryVersionValueLabel };
 
@@ -87,7 +88,8 @@ export const InquiryVersionRows: React.FC<{
       <thead className="text-[11px] uppercase tracking-wide text-slate-500">
         <tr>
           <th className="px-4 py-2 font-semibold">Version</th>
-          <th className="px-4 py-2 font-semibold">Inquiry No.</th>
+          {/* Item 6: the versions of one record: "Quotation No." for a Sales quotation, "Inquiry No." for a VIP inquiry. */}
+          <th className="px-4 py-2 font-semibold">{recordNumberLabel(state.rows[0]?.commercialMetadata)}</th>
           <th className="px-4 py-2 font-semibold">State</th>
           <th className="px-4 py-2 font-semibold">Date</th>
           <th className="px-4 py-2 text-right font-semibold">Value</th>

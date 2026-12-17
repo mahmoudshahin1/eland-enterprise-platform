@@ -46,6 +46,8 @@ import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER } from '../domain/inquiryLineAttac
 import { pairLinesWithPreviousVersion } from '../domain/technicalOfficeLine';
 import { TECHNICAL_OFFICE_ROLES, notifyQuotationFlow } from './quotationFlowNotifications';
 import { getQuotationTechnicalSummary } from './quotationFlowReleaseSummary';
+import { legacyNumberWhere } from './legacyInquiryNumber';
+import { recordNoun } from '../domain/salesQuotationNumber';
 
 type Code = 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT' | 'INVALID_STATE' | 'VALIDATION_FAILED' | 'REASON_REQUIRED' | 'ASSIGNEE_REQUIRED' | 'UNAUTHORIZED' | 'DB_UNAVAILABLE';
 
@@ -611,6 +613,8 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
     sentToTechnicalOfficeAt: version.quotationFlow?.sentToTechnicalOfficeAt ?? null,
     /** False for Eland (VIP Fast Track) inquiries, which keep their own flow. */
     onTechnicalOfficePath: onPath,
+    /** Item 6: how screens name the record: "Quotation" for a Sales quotation, "Inquiry" for a customer's inquiry. */
+    recordNoun: recordNoun(version.commercialMetadata),
     counters,
     availableActions: actions,
     /** Why a Sales user cannot send this version to the Technical Office (not its Sales owner), or null. */
@@ -835,6 +839,7 @@ function regionFilter(value: unknown): QuotationMarketRegion | undefined {
 function searchFilter(value: unknown): Prisma.QuotationFlowWhereInput | undefined {
   const text = typeof value === 'string' ? value.trim() : '';
   if (!text) return undefined;
+  const legacy = legacyNumberWhere(text);
   return {
     inquiry: {
       OR: [
@@ -843,6 +848,8 @@ function searchFilter(value: unknown): Prisma.QuotationFlowWhereInput | undefine
         { customerName: { contains: text, mode: 'insensitive' } },
         { projectName: { contains: text, mode: 'insensitive' } },
         { customerReference: { contains: text, mode: 'insensitive' } },
+        // Item 6: the old INQ number of a renumbered Sales quotation still finds it.
+        ...(legacy ? [legacy] : []),
       ],
     },
   };
@@ -1046,7 +1053,8 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
   const customer = text(filter.customer);
   if (customer) and.push({ inquiry: { customerName: { contains: customer, mode: 'insensitive' } } });
   const refNo = text(filter.refNo);
-  if (refNo) and.push({ inquiry: { OR: [{ inquiryNumber: { contains: refNo, mode: 'insensitive' } }, { inquiryGroupKey: { contains: refNo, mode: 'insensitive' } }] } });
+  const legacyRef = legacyNumberWhere(refNo);
+  if (refNo) and.push({ inquiry: { OR: [{ inquiryNumber: { contains: refNo, mode: 'insensitive' } }, { inquiryGroupKey: { contains: refNo, mode: 'insensitive' } }, ...(legacyRef ? [legacyRef] : [])] } });
   const from = cairoDayStart(filter.dateFrom);
   if (from) and.push({ inquiry: { createdAt: { gte: from } } });
   const to = cairoDayStart(filter.dateTo) ? cairoDayStart(nextYmd(text(filter.dateTo))) : null;

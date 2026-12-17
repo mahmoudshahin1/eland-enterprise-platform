@@ -4,6 +4,8 @@ import { applyCostingOverrides, type CostingInputOverrides } from './costing/cos
 import { getPrisma } from './db';
 import { isDemoFallbackAllowed } from './demoMode';
 import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
+import { inquiryNumberSequenceFor } from '../domain/salesQuotationNumber';
+import { legacyNumberWhere } from './legacyInquiryNumber';
 import { appendAudit } from '../platform/audit/auditLogService';
 import { evaluatePersistedCable, listDrums } from './masterDataRepository';
 import { sendToTechnicalOffice } from './customCableRequestService';
@@ -320,7 +322,8 @@ export async function createInquiry(
   });
 
   const inquiry = await prisma.$transaction(async (tx) => {
-    inquiryNumber = (await allocateNextNumberTx(tx, 'INQ_COMMERCIAL', new Date())).value;
+    // Item 6: a Sales quotation is numbered QUO…, a customer's inquiry INQ….
+    inquiryNumber = (await allocateNextNumberTx(tx, inquiryNumberSequenceFor(commercialMetadata), new Date())).value;
     // The inquiry number is the stable parent key; a shared customer reference must not merge two inquiries.
     groupKey = inquiryNumber;
     commercialMetadata.displayInquiryNumber = inquiryNumber;
@@ -504,12 +507,15 @@ export function inquiryListWhere(filter?: InquiryListFilter): Prisma.CommercialI
     }
   }
   if (filter?.q) {
+    const legacy = legacyNumberWhere(filter.q);
     andList.push({
       OR: [
         { inquiryNumber: { contains: filter.q, mode: 'insensitive' } },
         { customerName: { contains: filter.q, mode: 'insensitive' } },
         { customerReference: { contains: filter.q, mode: 'insensitive' } },
         { projectName: { contains: filter.q, mode: 'insensitive' } },
+        // Item 6: the old INQ number of a renumbered Sales quotation still finds it.
+        ...(legacy ? [legacy] : []),
       ],
     });
   }

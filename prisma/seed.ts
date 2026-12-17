@@ -108,6 +108,27 @@ async function main() {
   });
   console.log('Seeded QUO_COMMERCIAL number sequence for V2 quotations.');
 
+  // Item 6: Sales quotations are numbered QUO26-00019. The serial comes from the QUO_COMMERCIAL counter
+  // (numberSequenceService), so a Sales quotation never shares a number with a commercial offer.
+  await prisma.numberSequence.upsert({
+    where: { code: 'QUO_SALES' },
+    create: {
+      code: 'QUO_SALES',
+      name: 'Sales quotation',
+      prefix: 'QUO',
+      format: '{PREFIX}{YY}-{#####}',
+      nextSerial: 1,
+      active: true,
+      resetPolicy: 'YEARLY',
+      periodTimeZone: 'Africa/Cairo',
+      moduleId: 'INQUIRY_QUOTATION',
+      description:
+        'Numbers of quotations Sales creates (QUO26-00019). Serials come from the QUO_COMMERCIAL counter, so they never match a commercial offer number.',
+    },
+    update: {},
+  });
+  console.log('Seeded QUO_SALES number sequence for Sales quotations.');
+
   for (const sequence of [
     ['COMMERCIAL_COMMITMENT', 'Commercial commitment', 'CMT', '{PREFIX}{YY}-{#####}', 'QUOTE_TO_CASH'],
     ['SALES_AGREEMENT', 'Sales agreement', 'SA', '{PREFIX}{YY}-{#####}', 'QUOTE_TO_CASH'],

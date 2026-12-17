@@ -29,8 +29,9 @@ const esc = (value: string) =>
 const REFERENCE_BADGES: Array<[RegExp, string]> = [
   [/^TCR-/i, 'Cable request'],
   [/^SO\d/i, 'Sales Order'],
+  // Item 6: a Sales quotation is numbered QUO26-00019 (like a commercial offer); customers' inquiries stay INQ.
   [/^QUO/i, 'Quotation'],
-  [/^INQ-/i, 'Inquiry'],
+  [/^INQ-?\d/i, 'Inquiry'],
 ];
 
 export function referenceBadge(reference: string | null | undefined): string | null {
@@ -41,7 +42,7 @@ export function referenceBadge(reference: string | null | undefined): string | n
 
 /** First document reference found in a text (used to badge mails that only carry a plain body). */
 export function firstReferenceIn(text: string): string | null {
-  const match = /\b(TCR-[A-Z0-9-]+|SO\d{2}-\d{3,}|QUO\d{2}-\d{3,}|INQ-\d{2}-\d{2}-\d{3,})\b/i.exec(text);
+  const match = /\b(TCR-[A-Z0-9-]+|SO\d{2}-\d{3,}|QUO\d{2}-\d{3,}|INQ-\d{2}-\d{2}-\d{3,}|INQ\d{2}-\d{3,})\b/i.exec(text);
   return match ? match[1] : null;
 }
 

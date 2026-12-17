@@ -44,8 +44,11 @@ import { getTechnicalOfficeAssignSummary, listTechnicalOfficeAssignQueue } from 
 import { getTechnicalOfficeFollowUp } from './technicalOfficeFollowUpService';
 import { getTechnicalOfficeManagerInsights } from './technicalOfficeInsightsService';
 import { getSalesDashboard } from './salesDashboardService';
+import { resolveLegacyInquiryParam } from './legacyInquiryNumber';
 
 export const quotationFlowRouter = Router();
+// Item 6: an old INQ number of a renumbered Sales quotation still opens it.
+quotationFlowRouter.param('id', resolveLegacyInquiryParam);
 
 const STATUS: Record<string, number> = {
   UNAUTHORIZED: 401,

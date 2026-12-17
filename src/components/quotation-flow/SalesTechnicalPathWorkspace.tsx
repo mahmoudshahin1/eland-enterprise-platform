@@ -19,11 +19,12 @@ import {
 import { FlowActionDialog } from './FlowActionDialog';
 import { Pager, PriorityBadge, StatusText, TechnicalOfficeCounter, toStatusTone } from './FlowBits';
 import { FlowTracker } from './FlowTracker';
+import { SALES_REGISTER_TITLE } from '../../domain/salesQuotationNumber';
 
 /**
  * Sales side of the Technical Office path: every quotation Sales has sent, where it is now, the counters,
  * and the steps Sales may take. Sales sets the region and priority before sending; after that the version
- * is read-only and any change is a new version made in Inquiries & Quotes.
+ * is read-only and any change is a new version made in Quotations & Inquiries.
  */
 
 export const SALES_PATH_PAGE_SIZE = 25;
@@ -221,7 +222,7 @@ export const SalesPathTable: React.FC<{
 export interface SalesTechnicalPathWorkspaceProps {
   /** Opens this inquiry on load, e.g. from a notification link ?tab=technical_path&inquiry=<id>. */
   initialInquiryId?: string;
-  /** Switches the page to Inquiries & Quotes on this inquiry, to edit lines or copy it to a new version. */
+  /** Switches the page to Quotations & Inquiries on this quotation, to edit lines or copy it to a new version. */
   onOpenQuotation: (inquiryId: string) => void;
   /**
    * Starting filters carried by the page address (a dashboard card or chart bar opens the list already
@@ -471,10 +472,10 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
               <span className="mb-1 block">Open by number</span>
               <input
                 className={`${fieldCls} w-44`}
-                placeholder="Inquiry number"
+                placeholder="Quotation number"
                 value={openNumber}
                 onChange={(e) => setOpenNumber(e.target.value)}
-                aria-label="Inquiry number to open"
+                aria-label="Quotation number to open"
               />
             </label>
             <button type="submit" className="eq-btn2" disabled={!openNumber.trim()}>Open</button>
@@ -514,7 +515,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
                   </button>
                 ))}
                 <button type="button" className="eq-btn2" onClick={() => onOpenQuotation(detail.inquiryId)}>
-                  Open in Inquiries &amp; Quotes
+                  Open in {SALES_REGISTER_TITLE}
                 </button>
               </div>
 
@@ -537,12 +538,12 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
                 <div className="border-l-4 border-[#f05335] bg-[#fdf0ed] px-3 py-2 text-[13px]" role="note">
                   <span className="font-bold text-[#f05335]">Returned by the Technical Office. </span>
                   {detail.lastComment ?? 'No comment was given.'}
-                  <span className="mt-1 block text-slate-600">To change lines, open it in Inquiries &amp; Quotes and copy it to a new version, then send that version.</span>
+                  <span className="mt-1 block text-slate-600">To change lines, open it in {SALES_REGISTER_TITLE} and copy it to a new version, then send that version.</span>
                 </div>
               )}
               {detail.isCurrent && detail.toStatus !== 'NOT_SENT' && detail.stage !== 'SALES' && (
                 <p className="text-[12px] text-slate-600">
-                  Sent and read-only. To change it, copy it to a new version in Inquiries &amp; Quotes.
+                  Sent and read-only. To change it, copy it to a new version in {SALES_REGISTER_TITLE}.
                 </p>
               )}
 
