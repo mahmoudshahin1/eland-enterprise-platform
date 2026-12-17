@@ -766,7 +766,7 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
     stageLabel: STAGE_LABEL[state.stage],
     toStatus: state.toStatus,
     toStatusLabel: TO_STATUS_LABEL[state.toStatus],
-    whereNow: whereNowLabel(state, state.holderUserId ? names.get(state.holderUserId) : null),
+    whereNow: whereNowLabel(state, state.holderUserId ? names.get(state.holderUserId) : null, version.status),
     holderUserId: state.holderUserId,
     holderName: state.holderUserId ? names.get(state.holderUserId) ?? null : null,
     salesUserName: version.quotationFlow?.salesUserId ? names.get(version.quotationFlow.salesUserId) ?? null : null,
@@ -915,6 +915,7 @@ const LIST_SELECT = {
       marketRegion: true,
       priority: true,
       createdAt: true,
+      status: true,
     },
   },
 } satisfies Prisma.QuotationFlowSelect;
@@ -995,7 +996,7 @@ async function decorateRows(rows: ListRow[], roles: FlowActorRoles) {
       stageLabel: STAGE_LABEL[state.stage],
       toStatus: state.toStatus,
       toStatusLabel: TO_STATUS_LABEL[state.toStatus],
-      whereNow: whereNowLabel(state, holderName),
+      whereNow: whereNowLabel(state, holderName, r.inquiry.status),
       holderUserId: r.holderUserId,
       holderName,
       engineerName: holderName ?? (state.toStatus === 'IN_BOX' || state.toStatus === 'NOT_SENT' ? null : lastHolderName),
@@ -1366,6 +1367,7 @@ const SALES_LIST_SELECT = {
   marketRegion: true,
   priority: true,
   createdAt: true,
+  status: true,
   quotationFlow: { select: LIST_SELECT },
 } satisfies Prisma.CommercialInquirySelect;
 
@@ -1400,6 +1402,7 @@ function salesListRow(r: SalesInquiryRow): ListRow {
       marketRegion: r.marketRegion,
       priority: r.priority,
       createdAt: r.createdAt,
+      status: r.status,
     },
   };
 }
@@ -1561,6 +1564,7 @@ async function salesRowExtras(rows: ListRow[]) {
             versionNo: true,
             isCurrent: true,
             createdAt: true,
+            status: true,
             quotationFlow: { select: { stage: true, toStatus: true, holderUserId: true, lastAction: true } },
           },
         }),
@@ -1602,7 +1606,7 @@ async function salesRowExtras(rows: ListRow[]) {
             ? 'Replaced by a newer version'
             : !v.quotationFlow && !v.isCurrent
               ? 'Not sent'
-              : whereNowLabel(state, v.quotationFlow?.holderUserId ? holderNames.get(v.quotationFlow.holderUserId) : null),
+              : whereNowLabel(state, v.quotationFlow?.holderUserId ? holderNames.get(v.quotationFlow.holderUserId) : null, v.status),
         };
       }),
     };

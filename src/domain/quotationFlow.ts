@@ -803,8 +803,29 @@ export function compareBoxRows(
   return new Date(a.stageEnteredAt).getTime() - new Date(b.stageEnteredAt).getTime();
 }
 
-/** Plain "where is it now" line for lists. */
-export function whereNowLabel(state: { stage: FlowStage; toStatus: FlowToStatus }, holderName?: string | null): string {
+/**
+ * Once the quotation is with Sales, the inquiry's commercial status says what happened next: the offer was
+ * issued to the customer (QUOTED), or the inquiry was closed or cancelled. Null while none of these.
+ */
+export function commercialWhereNowLabel(inquiryStatus: string | null | undefined): string | null {
+  switch (inquiryStatus) {
+    case 'QUOTED':
+      return 'Offer issued · waiting for the customer';
+    case 'CLOSED':
+      return 'Closed';
+    case 'CANCELLED':
+      return 'Cancelled';
+    default:
+      return null;
+  }
+}
+
+/** Plain "where is it now" line for lists. With the inquiry's status, a quotation back with Sales shows its offer. */
+export function whereNowLabel(state: { stage: FlowStage; toStatus: FlowToStatus }, holderName?: string | null, inquiryStatus?: string | null): string {
+  if (state.stage === 'SALES') {
+    const commercial = commercialWhereNowLabel(inquiryStatus);
+    if (commercial) return commercial;
+  }
   if (state.stage === 'TECHNICAL_OFFICE') {
     if (state.toStatus === 'IN_BOX') return 'Technical Office box';
     if (state.toStatus === 'ON_HOLD') return holderName ? `On hold with ${holderName}` : 'On hold at the Technical Office';
