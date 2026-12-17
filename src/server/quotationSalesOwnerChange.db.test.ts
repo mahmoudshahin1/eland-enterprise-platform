@@ -157,6 +157,36 @@ describe('Change owner: the new owner gets the list, the counts and the notifica
     assert.equal((await mine(people.repB)).includes(row.id), false);
   });
 
+  it('an assignment and a Change owner at the same moment wait for each other instead of deadlocking (round 3, block 1)', async () => {
+    const prisma = getPrisma()!;
+    const v1 = await quotation(people.repA);
+    await prisma.commercialInquiry.update({ where: { id: v1.id }, data: { isCurrent: false } });
+    const v2 = await prisma.commercialInquiry.create({
+      data: { inquiryNumber: `${v1.inquiryNumber}-V2`, customerId: v1.customerId, customerName: v1.customerName, inquiryGroupKey: v1.inquiryGroupKey, versionNo: 2, isCurrent: true, status: 'DRAFT' },
+    });
+    // The older version carries an earlier change, so the assignment has to clear it there too.
+    const [low, high] = [v1.id, v2.id].sort();
+    const change = { userId: people.repB.id, at: new Date().toISOString(), byUserId: people.manager.id, byName: null, previousUserId: null };
+    await prisma.commercialInquiry.update({ where: { id: low }, data: { commercialMetadata: { [SALES_OWNER_CHANGE_KEY]: change } } });
+
+    // Change owner's lock, step by step: it holds the lower id and then asks for the higher one, while the
+    // assignment of the higher one runs.
+    let assigned: Promise<boolean> | null = null;
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${low} FOR UPDATE`;
+        assigned = assignIfUnassigned(high, people.repC.id);
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${high} FOR UPDATE`;
+      },
+      { timeout: 15_000 }
+    );
+    assert.equal(await assigned!, true, 'the assignment went through after Change owner finished');
+    const rows = await prisma.commercialInquiry.findMany({ where: { id: { in: [low, high] } } });
+    assert.ok(rows.every((r) => readSalesOwnerChange(r.commercialMetadata) === null), 'and cleared the change on every version');
+    await prisma.commercialInquiry.delete({ where: { id: v2.id } });
+  });
+
   it('two changes at the same moment are applied one after the other, each reading the other', async () => {
     const row = await quotation(people.repA);
     await Promise.all([

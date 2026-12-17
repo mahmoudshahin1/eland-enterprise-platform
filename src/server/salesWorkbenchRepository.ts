@@ -6,7 +6,7 @@
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { updateRequestIfUnchanged } from './customCableAtomicTransition';
-import { clearSalesOwnerChangeOnAssign } from './quotationSalesOwnerRepository';
+import { clearSalesOwnerChangeOnAssign, lockSalesOwnerFamily } from './quotationSalesOwnerRepository';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from '../domain/salesWorkbench';
 
@@ -166,6 +166,9 @@ export async function engineerAssignedAt(requestId: string): Promise<Array<{ cre
  */
 export async function assignIfUnassigned(inquiryId: string, userId: string): Promise<boolean> {
   return requirePrisma().$transaction(async (tx) => {
+    // Every version first, in id order, as Change owner locks them: otherwise this would hold the assigned row
+    // while waiting for an older version Change owner holds, and the two would deadlock.
+    await lockSalesOwnerFamily(tx, inquiryId);
     const { count } = await tx.commercialInquiry.updateMany({
       where: { id: inquiryId, salesAssigneeUserId: null, salesOutcome: null },
       data: { salesAssigneeUserId: userId, salesAssignedAt: new Date() },
