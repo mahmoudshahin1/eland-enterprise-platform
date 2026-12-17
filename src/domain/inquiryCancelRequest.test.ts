@@ -68,7 +68,7 @@ describe('customer cancel: reason and request helpers', () => {
     const request = planWorkflowNotification('CUSTOMER_CANCEL_REQUESTED', ctx);
     assert.deepEqual(request.audience, { kind: 'roles', roleCodes: ['SALES_REPRESENTATIVE', 'SALES_MANAGER'] });
     assert.match(request.message, /Reason: Project postponed/);
-    assert.equal(request.link, '/internal/quotations?request=inq-1');
+    assert.equal(request.link, '/internal/quotations?inquiry=inq-1');
     const cancelled = planWorkflowNotification('CUSTOMER_CANCELLED_INQUIRY', ctx);
     assert.equal(cancelled.audience.kind, 'roles');
     const confirmed = planWorkflowNotification('SALES_CANCEL_REQUEST_CONFIRMED', ctx);

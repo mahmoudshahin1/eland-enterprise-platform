@@ -311,6 +311,12 @@ scripts/lib/oneflowDumpReader.test.ts
 src/domain/costing/costSheetImportMapping.test.ts
 src/utils/formatNotificationTime.test.ts
 src/domain/notificationNavigation.test.ts
+src/domain/notificationTargets.test.ts
+src/server/live/liveHub.test.ts
+src/server/live/liveStream.db.test.ts
+src/server/userNotificationRecordLink.db.test.ts
+src/services/live/liveRefresh.test.ts
+src/services/live/liveRefresh.dom.test.tsx
 src/domain/technicalOfficeLanding.test.ts
 src/server/emailOutboxService.test.ts
 src/domain/queueFocusPlan.test.ts

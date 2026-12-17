@@ -47,8 +47,13 @@ describe('resolveNotificationTarget', () => {
   });
 
   it('internal inquiry-based notification follows its link and carries the inquiry as router state', () => {
+    const target = resolveNotificationTarget({ link: '/internal/quotations?inquiry=inq_1', entityType: 'CommercialInquiry', entityId: 'inq_1' }, 'internal');
+    assert.deepEqual(target, { kind: 'path', path: '/internal/quotations?inquiry=inq_1', inquiryId: 'inq_1' });
+  });
+
+  it('a Sales link focusing another id (a request) opens the quotation of the stored inquiry instead', () => {
     const target = resolveNotificationTarget({ link: '/internal/quotations?request=r1', entityType: 'CommercialInquiry', entityId: 'inq_1' }, 'internal');
-    assert.deepEqual(target, { kind: 'path', path: '/internal/quotations?request=r1', inquiryId: 'inq_1' });
+    assert.deepEqual(target, { kind: 'path', path: '/internal/quotations?inquiry=inq_1', inquiryId: 'inq_1' });
   });
 
   it('customer notification follows its customer link', () => {
@@ -56,29 +61,82 @@ describe('resolveNotificationTarget', () => {
     assert.deepEqual(target, { kind: 'path', path: '/customer/inquiries/inq_1' });
   });
 
-  it('an unsafe link falls back to the previous behaviour', () => {
+  it('an unsafe link opens the record rebuilt from the stored entity', () => {
     assert.deepEqual(resolveNotificationTarget({ link: 'https://evil', entityType: 'CommercialInquiry', entityId: 'inq_1' }, 'internal'), {
-      kind: 'internal_inquiry',
+      kind: 'path',
+      path: '/internal/quotations?inquiry=inq_1',
       inquiryId: 'inq_1',
     });
-    assert.deepEqual(resolveNotificationTarget({ link: '//evil', entityId: 'inq_1' }, 'customer'), { kind: 'customer_inquiry', inquiryId: 'inq_1' });
+    assert.deepEqual(resolveNotificationTarget({ link: '//evil', entityId: 'inq_1' }, 'customer'), { kind: 'path', path: '/customer/inquiries/inq_1' });
     // an internal link in a customer's notification is never followed
-    assert.deepEqual(resolveNotificationTarget({ link: '/internal/costing', entityId: 'inq_1' }, 'customer'), { kind: 'customer_inquiry', inquiryId: 'inq_1' });
+    assert.deepEqual(resolveNotificationTarget({ link: '/internal/costing', entityId: 'inq_1' }, 'customer'), { kind: 'path', path: '/customer/inquiries/inq_1' });
   });
 
-  it('a notification without a link keeps the old behaviour', () => {
-    assert.deepEqual(resolveNotificationTarget({ entityType: 'CommercialInquiry', entityId: 'inq_1' }, 'internal'), { kind: 'internal_inquiry', inquiryId: 'inq_1' });
-    assert.deepEqual(resolveNotificationTarget({ link: null, entityId: 'inq_1' }, 'customer'), { kind: 'customer_inquiry', inquiryId: 'inq_1' });
+  it('a notification without a link opens its record', () => {
+    assert.deepEqual(resolveNotificationTarget({ entityType: 'CommercialInquiry', entityId: 'inq_1' }, 'internal'), {
+      kind: 'path',
+      path: '/internal/quotations?inquiry=inq_1',
+      inquiryId: 'inq_1',
+    });
+    assert.deepEqual(resolveNotificationTarget({ link: null, entityId: 'inq_1' }, 'customer'), { kind: 'path', path: '/customer/inquiries/inq_1' });
     assert.deepEqual(resolveNotificationTarget({}, 'internal'), { kind: 'none' });
     assert.deepEqual(resolveNotificationTarget({ link: '' }, 'customer'), { kind: 'none' });
   });
 
-  it('a request-based row without a usable link is never treated as an inquiry', () => {
-    assert.deepEqual(resolveNotificationTarget({ link: 'nonsense', entityType: 'TechnicalOfficeRequest', entityId: 'r1' }, 'internal'), { kind: 'none' });
+  it('a request-based row without a usable link opens the request, never an inquiry', () => {
+    assert.deepEqual(resolveNotificationTarget({ link: 'nonsense', entityType: 'TechnicalOfficeRequest', entityId: 'r1' }, 'internal'), {
+      kind: 'path',
+      path: '/internal/technical-office/requests/r1',
+    });
   });
-  it('link-less internal TO / Costing events open their own workspace', () => {
-    assert.deepEqual(resolveNotificationTarget({ eventCode: 'TO_ASSIGNED_TO_ENGINEER', entityType: 'TechnicalOfficeRequest', entityId: 'r1' }, 'internal'), { kind: 'path', path: '/internal/technical-office?tab=custom_cables' });
-    assert.deepEqual(resolveNotificationTarget({ eventCode: 'TO_TO_COSTING', entityId: 'inq_1' }, 'internal'), { kind: 'path', path: '/internal/costing' });
-    assert.deepEqual(resolveNotificationTarget({ eventCode: 'QUOTATION_ISSUED', entityId: 'inq_1' }, 'internal'), { kind: 'internal_inquiry', inquiryId: 'inq_1' });
+
+  it('link-less internal TO / Costing events open their record', () => {
+    assert.deepEqual(resolveNotificationTarget({ eventCode: 'TO_ASSIGNED_TO_ENGINEER', entityType: 'TechnicalOfficeRequest', entityId: 'r1' }, 'internal'), {
+      kind: 'path',
+      path: '/internal/technical-office/vip-cables/request:r1',
+    });
+    assert.deepEqual(resolveNotificationTarget({ eventCode: 'TO_TO_COSTING', entityType: 'TechnicalOfficeRequest', entityId: 'r1' }, 'internal'), {
+      kind: 'path',
+      path: '/internal/costing?request=r1',
+    });
+    assert.deepEqual(resolveNotificationTarget({ eventCode: 'STANDARD_TO_REQUIRED', entityType: 'CommercialInquiry', entityId: 'inq_1' }, 'internal'), {
+      kind: 'path',
+      path: '/internal/technical-office/vip-cables/inq_1',
+      inquiryId: 'inq_1',
+    });
+  });
+
+  it('old generic or Technical Office path Sales links are upgraded to the record', () => {
+    // STANDARD_TO_REQUIRED used to store the generic TO landing page
+    assert.deepEqual(
+      resolveNotificationTarget({ eventCode: 'STANDARD_TO_REQUIRED', entityType: 'CommercialInquiry', entityId: 'inq_1', link: '/internal/technical-office?tab=custom_cables' }, 'internal'),
+      { kind: 'path', path: '/internal/technical-office/vip-cables/inq_1', inquiryId: 'inq_1' }
+    );
+    // Sales links used to open the Technical Office path tab
+    assert.deepEqual(
+      resolveNotificationTarget({ eventCode: 'QUOTATION_FLOW_RELEASE', entityType: 'CommercialInquiry', entityId: 'inq_1', link: '/internal/quotations?tab=technical_path&inquiry=inq_1' }, 'internal', ['SALES_REPRESENTATIVE']),
+      { kind: 'path', path: '/internal/quotations?inquiry=inq_1', inquiryId: 'inq_1' }
+    );
+    // ... or focused the inquiry in the Sales workbench list
+    assert.deepEqual(
+      resolveNotificationTarget({ eventCode: 'INQUIRY_SUBMITTED', entityType: 'CommercialInquiry', entityId: 'inq_1', link: '/internal/quotations?request=inq_1' }, 'internal'),
+      { kind: 'path', path: '/internal/quotations?inquiry=inq_1', inquiryId: 'inq_1' }
+    );
+    // the customer's "in production" notice used to open the generic orders list
+    assert.deepEqual(
+      resolveNotificationTarget({ eventCode: 'ORDER_RELEASED_CUSTOMER', entityType: 'EpcSalesOrder', entityId: 'so_1', link: '/customer/sales-orders' }, 'customer'),
+      { kind: 'path', path: '/customer/sales-orders?order=so_1&tab=prod' }
+    );
+  });
+
+  it('a link that already names the record is followed as stored', () => {
+    assert.deepEqual(
+      resolveNotificationTarget({ eventCode: 'QUOTATION_FLOW_ASSIGN', entityType: 'CommercialInquiry', entityId: 'inq_1', link: '/internal/technical-office/quotations/inq_1' }, 'internal'),
+      { kind: 'path', path: '/internal/technical-office/quotations/inq_1', inquiryId: 'inq_1' }
+    );
+    assert.deepEqual(resolveNotificationTarget({ eventCode: 'C2_BATCH_PROMOTED', link: '/internal/technical-office?tab=design' }, 'internal'), {
+      kind: 'path',
+      path: '/internal/technical-office?tab=design',
+    });
   });
 });

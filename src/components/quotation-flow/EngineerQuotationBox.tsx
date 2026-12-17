@@ -8,7 +8,9 @@ import { ErrorState } from '../ui/ErrorState';
 import { quotationFlowLinks, quotationFlowApi, type FlowAction, type FlowListRow, type EngineerDashboard } from '../../services/quotationFlowApiService';
 import { useEngineerDashboard } from '../dashboard/useDashboardData';
 import { FlowActionDialog } from './FlowActionDialog';
-import { ToFlowTable, ToRowActions, useFlowPage, useVisibleInterval, type ToFlowColumn } from './ToFlowParts';
+import { ToFlowTable, ToRowActions, useFlowPage, type ToFlowColumn } from './ToFlowParts';
+import { liveTopics } from '../../domain/liveTopics';
+import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 import { ToFlowFilters, useTechnicalOfficeFilterOptions } from './ToFlowFilters';
 import { useFlowRowActions } from './useFlowRowActions';
 import {
@@ -26,6 +28,7 @@ import {
 
 const PAGE_SIZE = 20;
 export const BOX_REFRESH_MS = 30_000;
+const BOX_TOPICS = [liveTopics.quotations, liveTopics.requests];
 
 const OPEN_COLUMNS: ToFlowColumn[] = ['take', 'quotation', 'priority', 'trxDate', 'customer', 'sales', 'region', 'status', 'engineer', 'days', 'statusDate', 'files'];
 const DONE_COLUMNS: ToFlowColumn[] = ['quotation', 'priority', 'trxDate', 'customer', 'sales', 'region', 'status', 'engineer', 'days', 'statusDate', 'files'];
@@ -56,7 +59,7 @@ export const EngineerQuotationBox: React.FC<{ onOpenFollowUp?: () => void }> = (
   const refreshAll = useCallback(async () => {
     await Promise.all([stats.refresh(), list.reload()]);
   }, [stats, list]);
-  useVisibleInterval(() => void list.reload(), BOX_REFRESH_MS, Boolean(token));
+  useLiveRefresh(BOX_TOPICS, () => void list.reload(), { fallbackMs: BOX_REFRESH_MS, enabled: Boolean(token) });
   const actions = useFlowRowActions(token, refreshAll);
   const open = (row: FlowListRow) => navigate(quotationFlowLinks.technicalOffice(row.inquiryId));
   const s: EngineerDashboard | null = stats.data;

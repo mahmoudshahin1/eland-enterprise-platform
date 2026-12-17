@@ -11,6 +11,9 @@ import { PlatformMode, CustomerPortalTab, SystemNotification, SalesOrderStatus }
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { isFocusedWorkspaceUser } from './domain/internalNavPolicy';
 import { resolveNotificationTarget } from './domain/notificationNavigation';
+import { liveTopics } from './domain/liveTopics';
+import { createLiveRefresh } from './services/live/liveRefresh';
+import { useLiveConnection } from './services/live/useLiveRefresh';
 import { LoginModal } from './components/auth/LoginModal';
 import LoginPage from './auth/LoginPage';
 import { RequireAuth } from './auth/RequireAuth';
@@ -19,7 +22,6 @@ import {
   customerPathForTab,
   customerTabFromPath,
   customerInquiryIdFromPath,
-  customerInquiryDetailPath,
   firstAuthorizedInternalTab,
   INTERNAL_TAB_PERMISSION,
   internalHomePathForRoles,
@@ -178,6 +180,7 @@ function CustomerBottomNav({
 
 function AuthenticatedShell() {
   const { currentUser, hasPermission, jwtToken } = useAuth();
+  useLiveConnection(jwtToken);
   const location = useLocation();
   const navigate = useNavigate();
   const [darkMode, setDarkMode] = useState(false);
@@ -273,10 +276,12 @@ function AuthenticatedShell() {
     };
 
     loadNotifications();
-    const interval = setInterval(loadNotifications, 10000);
+    // Live refresh (item 8): the bell reloads when a notification for this user arrives; it polls every
+    // 10 s only while the live stream is down.
+    const live = createLiveRefresh([liveTopics.notifications], loadNotifications, { fallbackMs: 10000, resyncMs: 60000, debounceMs: 200, guardEditing: false });
     return () => {
       cancelled = true;
-      clearInterval(interval);
+      live.dispose();
     };
   }, [jwtToken]);
 
@@ -301,20 +306,11 @@ function AuthenticatedShell() {
       }).catch(() => undefined);
     }
     setNotifications((prev) => prev.map((n) => (n.id === notification.id ? { ...n, read: true } : n)));
-    const target = resolveNotificationTarget(notification, shellMode === 'customer' ? 'customer' : 'internal');
-    switch (target.kind) {
-      case 'path':
-        navigate(target.path, target.inquiryId ? { state: { inquiryId: target.inquiryId } } : undefined);
-        return;
-      case 'customer_inquiry':
-        navigate(customerInquiryDetailPath(target.inquiryId));
-        return;
-      case 'internal_inquiry':
-        navigate(internalPathForTab('sales_quotations'), { state: { inquiryId: target.inquiryId } });
-        return;
-      default:
-        return;
-    }
+    // Every notification opens its own record (feedback item 5); the viewer's roles pick the department page
+    // for steps several departments hear about.
+    const viewerRoles = [...(currentUser?.roles || []), currentUser?.role || ''].filter(Boolean);
+    const target = resolveNotificationTarget(notification, shellMode === 'customer' ? 'customer' : 'internal', viewerRoles);
+    if (target.kind === 'path') navigate(target.path, target.inquiryId ? { state: { inquiryId: target.inquiryId } } : undefined);
   };
 
   const costingWorkspace = shellMode !== 'customer' && internalTab === 'costing_pricing' && !onProfile;

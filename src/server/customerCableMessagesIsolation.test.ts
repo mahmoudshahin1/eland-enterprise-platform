@@ -150,7 +150,7 @@ describe('customer cable request isolation', () => {
       assert.ok((spy.notified[0].context.messagePreview || '').length <= 140);
       const plan = planWorkflowNotification('CUSTOMER_TCR_MESSAGE', spy.notified[0].context);
       assert.deepEqual(plan.audience, { kind: 'users', userIds: [`leader-${department}`] });
-      const expectedPath = { TECHNICAL_OFFICE: '/internal/technical-office?tab=custom_cables&request=req-1', COSTING: '/internal/costing?request=req-1', SALES: '/internal/quotations?request=req-1' }[department];
+      const expectedPath = { TECHNICAL_OFFICE: '/internal/technical-office/requests/req-1', COSTING: '/internal/costing?request=req-1', SALES: '/internal/quotations?inquiry=inq-1' }[department];
       assert.equal(plan.link, expectedPath, state);
     }
   });

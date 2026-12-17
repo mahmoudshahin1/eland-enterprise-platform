@@ -3,6 +3,8 @@ import { ACTION_LABEL as ACTION_DONE_LABEL } from '../../domain/quotationFlow';
 import { useNavigate } from 'react-router-dom';
 import { Lock, Plus, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { liveTopics } from '../../domain/liveTopics';
+import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 import { Tabs } from '../ui/Tabs';
 import { Modal } from '../ui/Modal';
 import { ErrorState } from '../ui/ErrorState';
@@ -132,6 +134,13 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
     setTab('cables');
     void load(true);
   }, [load]);
+
+  // Live refresh (item 8): another user's change to this quotation reloads it quietly, but never while a
+  // field, dialog or line operation is open here.
+  useLiveRefresh([liveTopics.quotation(inquiryId)], () => {
+    void load(false);
+    setActivityKey((k) => k + 1);
+  }, { paused: Boolean(cuttingLineId || addingCable || confirm || confirmBusy || busyLineId || recalcBusy) });
 
   if (!jwtToken) {
     return <ErrorState title="Sign in required" message="Sign in to open this quotation." />;

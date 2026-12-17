@@ -10,6 +10,7 @@ import { getPrisma } from './db';
 import { createUserNotification } from './userNotificationService';
 import { enqueueEmail } from './emailOutboxService';
 import { resolveNotificationEmailRecipients } from './email/notificationRecipients';
+import { notificationPaths } from '../domain/notificationTargets';
 
 const FINANCE_ROLES = ['FINANCE_USER', 'FINANCE_MANAGER'];
 const PLANNING_ROLES = ['PROCUREMENT_USER', 'PROCUREMENT_MANAGER'];
@@ -30,7 +31,7 @@ export async function notifyOrderReleaseHandoff(input: {
   const prisma = getPrisma();
   if (!prisma) return;
   try {
-    const link = `/internal/order-release?order=${encodeURIComponent(input.salesOrderId)}`;
+    const link = notificationPaths.orderRelease(input.salesOrderId);
     let roles: string[] = [];
     let title = '';
     let message = '';
@@ -110,7 +111,8 @@ export async function notifyOrderReleaseHandoff(input: {
           eventCode: 'ORDER_RELEASED_CUSTOMER',
           entityType: 'EpcSalesOrder',
           entityId: input.salesOrderId,
-          link: '/customer/sales-orders',
+          // The order itself, on its Production tab (feedback item 5).
+          link: notificationPaths.customerOrder(input.salesOrderId, 'prod'),
         });
         if (l.userAccount?.email) {
           await enqueueEmail({

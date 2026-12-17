@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import { logPlatform } from '../platform/logging/logger';
+import { withLivePublishing } from './live/livePublisher';
 
 let prisma: PrismaClient | null | undefined;
 
@@ -43,13 +44,16 @@ export function getPrisma(): PrismaClient | null {
       process.env.DATABASE_URL = normalizedUrl;
     }
 
-    prisma = new PrismaClient({
-      datasources: normalizedUrl ? { db: { url: normalizedUrl } } : undefined,
-      transactionOptions: {
-        maxWait: 15000,
-        timeout: 60000,
-      },
-    });
+    // Writes of quotations, requests, orders and notifications publish live-refresh change notes (item 8).
+    prisma = withLivePublishing(
+      new PrismaClient({
+        datasources: normalizedUrl ? { db: { url: normalizedUrl } } : undefined,
+        transactionOptions: {
+          maxWait: 15000,
+          timeout: 60000,
+        },
+      })
+    );
   }
   return prisma;
 }

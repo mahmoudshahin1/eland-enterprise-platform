@@ -65,7 +65,8 @@ export const CostingHub: React.FC = () => {
           />
         </div>
       ) : null}
-      <CustomCableQueue stage="costing" focusRequestId={requestId} />
+      {/* ?inquiry=<id> without the box tab (a notification that stored only the inquiry) opens that inquiry's request. */}
+      <CustomCableQueue stage="costing" focusRequestId={requestId} focusInquiryId={tabParam === COSTING_QUOTATION_BOX_TAB ? null : inquiryParam} />
       <CostingWorkspaceShell token={jwtToken} />
     </>
   );

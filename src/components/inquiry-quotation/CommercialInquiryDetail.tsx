@@ -49,6 +49,8 @@ import {
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { liveTopics } from '../../domain/liveTopics';
+import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 import {
   buildHeaderFormFromInquiry,
   buildUpdatePayloadFromForm,
@@ -889,6 +891,25 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     setRefreshError(null);
     void load();
   }, [load]);
+
+  // Live refresh (item 8, internal staff only; the customer portal is unchanged): changes by others to this
+  // quotation reload it, never while the header or a line is being edited or a dialog is open.
+  useLiveRefresh([liveTopics.quotation(inquiryId)], () => void load(), {
+    enabled: !isCustomer && Boolean(jwtToken),
+    paused:
+      isEditing ||
+      savingHeader ||
+      editingLineId !== null ||
+      scheduleLineId !== null ||
+      showCableModal ||
+      showColumnModal ||
+      confirmCancelOpen ||
+      confirmDiscardOpen ||
+      confirmDeleteLinesOpen ||
+      deletingLines ||
+      revisionDialogOpen ||
+      revisionBusy,
+  });
 
   useEffect(() => {
     if (inquiry?.status === 'DRAFT' || inquiry?.status === 'UNDER_REVIEW') {

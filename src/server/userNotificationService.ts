@@ -5,6 +5,7 @@
 
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
+import { notificationRecordPath } from '../domain/notificationTargets';
 
 export interface CreateUserNotificationInput {
   userAccountId?: string | null;
@@ -64,8 +65,29 @@ async function fanOutRole(roleCode: string, input: CreateUserNotificationInput) 
   return { fannedOut: ids.length, roleCode };
 }
 
-export async function createUserNotification(input: CreateUserNotificationInput) {
+/**
+ * Every notification opens its own record (feedback item 5): a caller that passes no link gets the record
+ * page built from its event and entity. The portal is the recipient's: customers get /customer pages.
+ */
+async function withRecordLink(input: CreateUserNotificationInput): Promise<CreateUserNotificationInput> {
+  if (input.link) return input;
+  let portal: 'internal' | 'customer' = /^CUSTOMER/i.test(input.roleCode || '') ? 'customer' : 'internal';
+  const roles = input.roleCode ? [input.roleCode] : [];
+  if (input.userAccountId) {
+    const user = await requirePrisma().userAccount.findUnique({
+      where: { id: input.userAccountId },
+      select: { userType: true, roles: { select: { role: { select: { code: true } } } } },
+    });
+    if (user?.userType === 'customer') portal = 'customer';
+    for (const r of user?.roles ?? []) if (r.role?.code) roles.push(r.role.code);
+  }
+  const link = notificationRecordPath({ eventCode: input.eventCode, entityType: input.entityType, entityId: input.entityId }, portal, roles);
+  return link ? { ...input, link } : input;
+}
+
+export async function createUserNotification(rawInput: CreateUserNotificationInput) {
   const prisma = requirePrisma();
+  const input = await withRecordLink(rawInput);
   if (input.roleCode && !input.userAccountId) {
     return fanOutRole(input.roleCode, input);
   }

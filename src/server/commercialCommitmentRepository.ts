@@ -361,10 +361,12 @@ async function notifyFulfillmentEvent(input: {
   inquiryNumber?: string;
   customerMasterId?: string | null;
   notifyCustomer?: boolean;
+  record?: { entityType: 'EpcSalesOrder'; entityId: string };
 }) {
   try {
     const { notifyStandardWorkflowEvent } = await import('./standardWorkflowNotifications');
     await notifyStandardWorkflowEvent({
+      record: input.record,
       eventCode: input.eventCode,
       title: input.title,
       message: input.message,
@@ -1269,6 +1271,7 @@ export async function createAgreementRelease(
     eventCode: 'AGREEMENT_RELEASED',
     title: `Order released: ${salesOrderNumber}`,
     message: `Released ${releaseQty} ${agreement.quantityUom} from ${agreement.agreementNumber}.`,
+    record: result.salesOrder?.id ? { entityType: 'EpcSalesOrder', entityId: result.salesOrder.id } : undefined,
   });
 
   return result;

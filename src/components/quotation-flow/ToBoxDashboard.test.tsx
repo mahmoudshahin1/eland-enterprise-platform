@@ -185,10 +185,11 @@ describe('Engineer box: columns and row actions (B3, B4)', () => {
 });
 
 describe('Box refresh and landing (B6, B7)', () => {
-  it('the box refreshes every 30 seconds, and the timer skips a hidden tab', () => {
+  it('the box refreshes live (polling every 30 seconds while the stream is down), and skips a hidden tab', () => {
     const box = read('src/components/quotation-flow/EngineerQuotationBox.tsx');
     assert.match(box, /BOX_REFRESH_MS = 30_000/);
-    assert.match(box, /useVisibleInterval\(\(\) => void list\.reload\(\), BOX_REFRESH_MS/);
+    assert.match(box, /useLiveRefresh\(BOX_TOPICS, \(\) => void list\.reload\(\), \{ fallbackMs: BOX_REFRESH_MS/);
+    assert.match(read('src/services/live/liveRefresh.ts'), /document\.visibilityState !== 'hidden'/);
     const parts = read('src/components/quotation-flow/ToFlowParts.tsx');
     assert.match(parts, /document\.visibilityState !== 'hidden'/);
     assert.match(parts, /addEventListener\('visibilitychange'/);

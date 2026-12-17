@@ -56,6 +56,7 @@ import { fileRouter } from './src/server/fileRoutes';
 import { bomVersionRouter } from './src/server/bomVersionRoutes';
 import { technicalClarificationRouter } from './src/server/technicalClarificationRoutes';
 import { quotationFlowRouter } from './src/server/quotationFlowRoutes';
+import { liveRouter } from './src/server/live/liveRoutes';
 import { postAiAssistant } from './src/server/aiAssistantHandler';
 
 dotenv.config();
@@ -137,6 +138,7 @@ app.use('/api/v2/inquiries', v2InquiryConfigurationRouter);
 app.use('/api/v2/cables', v2CableSearchRouter);
 app.use('/api/v2/workflows', workflowRouter);
 app.use('/api/notifications', notificationRouter);
+app.use('/api/live', liveRouter);
 app.use('/api/v2', containerStudyRouter);
 app.use('/api/v2', shippingCostRouter);
 app.use('/api/v2', customerShippingCostRouter);

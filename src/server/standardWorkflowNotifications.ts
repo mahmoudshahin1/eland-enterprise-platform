@@ -7,6 +7,7 @@ import { getPrisma } from './db';
 import { createUserNotification } from './userNotificationService';
 import { enqueueEmail } from './emailOutboxService';
 import { resolveNotificationEmailRecipients } from './email/notificationRecipients';
+import { notificationPaths } from '../domain/notificationTargets';
 
 async function findCustomerContacts(customerMasterId: string | null | undefined): Promise<{ userIds: string[]; emails: string[] }> {
   if (!customerMasterId) return { userIds: [], emails: [] };
@@ -61,6 +62,23 @@ export interface StandardWorkflowNotificationInput {
   customerMasterId?: string | null;
   notifyCustomer?: boolean;
   notifyRole?: string;
+  /** The record the notice is about when it is not the inquiry (e.g. the sales order an agreement release created). */
+  record?: { entityType: 'EpcSalesOrder'; entityId: string };
+}
+
+/**
+ * The internal record page of a standard-workflow notice (feedback item 5): Technical Office opens the inquiry's
+ * open Technical Office request (or its build page), everyone else the quotation itself.
+ */
+async function internalRecordLink(input: StandardWorkflowNotificationInput): Promise<string | undefined> {
+  if (input.record?.entityType === 'EpcSalesOrder') return notificationPaths.orderRelease(input.record.entityId);
+  if (!input.inquiryId) return input.notifyRole?.startsWith('TECHNICAL_OFFICE') ? '/internal/technical-office' : undefined;
+  if (!input.notifyRole?.startsWith('TECHNICAL_OFFICE')) return notificationPaths.salesQuotation(input.inquiryId);
+  const prisma = getPrisma();
+  const request = prisma
+    ? await prisma.technicalOfficeRequest.findFirst({ where: { inquiryId: input.inquiryId }, orderBy: { createdAt: 'desc' }, select: { id: true } })
+    : null;
+  return request ? notificationPaths.toRequest(request.id) : notificationPaths.vipBuildForInquiry(input.inquiryId);
 }
 
 export async function notifyStandardWorkflowEvent(input: StandardWorkflowNotificationInput) {
@@ -71,14 +89,9 @@ export async function notifyStandardWorkflowEvent(input: StandardWorkflowNotific
         title: input.title,
         message: input.message,
         eventCode: input.eventCode,
-        entityType: 'CommercialInquiry',
-        entityId: input.inquiryId,
-        // rc6: open the inquiry's Sales drawer directly.
-        link: input.notifyRole.startsWith('TECHNICAL_OFFICE')
-          ? '/internal/technical-office?tab=custom_cables'
-          : input.inquiryId
-            ? `/internal/quotations?request=${encodeURIComponent(input.inquiryId)}`
-            : undefined,
+        entityType: input.record?.entityType ?? 'CommercialInquiry',
+        entityId: input.record?.entityId ?? input.inquiryId,
+        link: await internalRecordLink(input),
       });
     }
     const customer = input.notifyCustomer ? await findCustomerContacts(input.customerMasterId) : { userIds: [], emails: [] };
@@ -91,7 +104,7 @@ export async function notifyStandardWorkflowEvent(input: StandardWorkflowNotific
           eventCode: input.eventCode,
           entityType: 'CommercialInquiry',
           entityId: input.inquiryId,
-          link: input.inquiryId ? `/customer/inquiries/${encodeURIComponent(input.inquiryId)}` : undefined,
+          link: input.inquiryId ? notificationPaths.customerInquiry(input.inquiryId) : undefined,
         });
       }
     }

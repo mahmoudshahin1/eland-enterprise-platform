@@ -15,8 +15,11 @@ import {
   type SalesDashboard,
 } from '../../services/technicalOfficeDashboardApiService';
 import { useVisibleInterval } from '../quotation-flow/ToFlowParts';
+import { liveTopics } from '../../domain/liveTopics';
+import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 
 export const DASHBOARD_REFRESH_MS = 30_000;
+const DASHBOARD_TOPICS = [liveTopics.quotations, liveTopics.requests, liveTopics.orders];
 
 export interface DashboardData<T> {
   data: T | null;
@@ -62,7 +65,8 @@ export function useDashboardData<T>(load: (token: string) => Promise<T>, deps: u
   useEffect(() => {
     void refresh();
   }, [refresh]);
-  useVisibleInterval(() => void refresh(), refreshMs, Boolean(token) && refreshMs > 0);
+  // Live refresh (item 8): reload when a quotation, request or order changes; poll at refreshMs only while the stream is down.
+  useLiveRefresh(DASHBOARD_TOPICS, () => void refresh(), { fallbackMs: refreshMs, enabled: Boolean(token) && refreshMs > 0, debounceMs: 1_000 });
   useVisibleInterval(() => setNowMs(Date.now()), 5_000);
   return { data, error, loading, nowMs, refresh };
 }
