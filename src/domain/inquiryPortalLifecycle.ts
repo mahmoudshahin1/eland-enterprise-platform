@@ -103,6 +103,9 @@ export const SERVER_OWNED_PORTAL_METADATA_KEYS = [
   'cancelNote',
   // Technical Office path: who may write this version. Written by the path's steps only.
   'quotationFlowLock',
+  // Item 6: a renumbered quotation's old INQ numbers and renumber marks. Written by the renumber only: a
+  // client value would show another quotation's activity or stop this one from being renumbered.
+  ...SALES_QUOTATION_RENUMBER_META_KEYS,
 ] as const;
 
 /** The client's metadata with every server-owned key set back to the stored value (or left out). */
