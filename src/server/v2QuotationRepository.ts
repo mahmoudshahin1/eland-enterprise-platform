@@ -56,6 +56,7 @@ import { calculateCommercialSellingPrice } from '../domain/commercialPricingEngi
 import { loadPricingResolutionContext, toStoredPricingRule } from './commercialPricingRepository';
 import { V2_COSTING_WORKFLOW_CHANNEL } from '../domain/v2CostingRequestService';
 import { evaluateMissingSnapshotForCalculation } from '../domain/importedCableCalculationAuthority';
+import { lineNewCablePending } from '../domain/cableLibrary/lineNewCable';
 import type { InquiryLineAttachmentSummary } from '../domain/inquiryLineAttachments';
 import type { VipCalculateSnapshot } from '../domain/vipOptionalComponents';
 import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from '../domain/salesWorkbench';
@@ -162,6 +163,7 @@ async function loadLineReadinessInputs(
       lineStatus: line.status,
       materialNumber: line.materialNumber,
       importedCable: await loadImportedCableCalculationEvidence(line.materialNumber),
+      pendingNewCableMaterialNumber: line.materialNumber ? null : lineNewCablePending(line.configurationPayload)?.materialNumber ?? null,
       configurationSnapshot: snapshot
         ? {
             id: snapshot.id,

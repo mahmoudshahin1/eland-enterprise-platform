@@ -11,6 +11,7 @@ import {
   importedCableSatisfiesCalculationEngineering,
   isOfficialImportedCableIdentity,
 } from './importedCableCalculationAuthority';
+import { newCableAwaitingApprovalMessage } from './cableLibrary/lineNewCable';
 
 export const V2_QUOTATION_WORKFLOW_CHANNEL = V2_COSTING_WORKFLOW_CHANNEL;
 
@@ -27,6 +28,8 @@ export interface V2LineReadinessInput {
   lineStatus?: string | null;
   materialNumber?: string | null;
   importedCable?: import('./importedCableCalculationAuthority').ImportedCableCalculationEvidence | null;
+  /** A new cable the Technical Office built for this line and its manager has not approved yet. */
+  pendingNewCableMaterialNumber?: string | null;
   configurationSnapshot?: {
     id: string;
     snapshotId: string;
@@ -189,7 +192,11 @@ export function evaluateLineQuotationReadiness(
       },
     });
     if (snapshotGate.status === 'BLOCK') {
-      blockingReasons.push(snapshotGate.message);
+      blockingReasons.push(
+        input.pendingNewCableMaterialNumber
+          ? newCableAwaitingApprovalMessage(input.lineNumber, input.pendingNewCableMaterialNumber)
+          : snapshotGate.message
+      );
     }
     }
   } else {

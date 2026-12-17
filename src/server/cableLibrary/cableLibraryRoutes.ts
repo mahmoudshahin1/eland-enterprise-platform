@@ -10,6 +10,8 @@
  *   PUT  /quotations/:inquiryId/lines/:lineId/colour   the line's colour coding (any cable)
  *   POST /quotations/:inquiryId/lines/:lineId/use      "Use this" from a rematch
  *   POST /quotations/:inquiryId/lines/bulk             add the cables of an uploaded file as lines
+ *   POST /quotations/:inquiryId/lines/:lineId/new-cable          save a custom line's cable as a new cable (waits for the manager)
+ *   POST /quotations/:inquiryId/lines/:lineId/new-cable/approve  the Technical Office manager approves it
  *   GET  /vip/:groupKey                                VIP Custom Cables build page of one inquiry
  *   POST /vip/prefill                                  starting values of the cable editor for "Use this"
  */
@@ -28,6 +30,7 @@ import {
   useCableMatchOnLine,
 } from './technicalQuotationCableService';
 import { getVipBuildGroup, vipCablePrefill } from './vipCableBuildService';
+import { approveQuotationLineCable, buildQuotationLineCable } from './quotationNewCableService';
 import type { CableLibraryContext } from './cableLibraryRepository';
 import type { CableDocumentFile } from './cableDocumentReader';
 
@@ -98,6 +101,8 @@ cableLibraryRouter.put('/quotations/:inquiryId/lines/:lineId/colour', route((req
 cableLibraryRouter.put('/quotations/:inquiryId/lines/:lineId/spec', route((req, actor) => saveQuotationLineSpec(req.params.inquiryId, req.params.lineId, req.body || {}, actor)));
 cableLibraryRouter.post('/quotations/:inquiryId/lines/bulk', route((req, actor) => addQuotationCablesInBulk(req.params.inquiryId, req.body || {}, actor)));
 cableLibraryRouter.post('/quotations/:inquiryId/lines/:lineId/use', route((req, actor) => useCableMatchOnLine(req.params.inquiryId, req.params.lineId, req.body || {}, actor)));
+cableLibraryRouter.post('/quotations/:inquiryId/lines/:lineId/new-cable', route((req, actor) => buildQuotationLineCable(req.params.inquiryId, req.params.lineId, req.body || {}, actor)));
+cableLibraryRouter.post('/quotations/:inquiryId/lines/:lineId/new-cable/approve', route((req, actor) => approveQuotationLineCable(req.params.inquiryId, req.params.lineId, actor)));
 
 cableLibraryRouter.post('/vip/prefill', route((req, actor) => vipCablePrefill(req.body || {}, actor)));
 cableLibraryRouter.get('/vip/:groupKey', route((req, actor) => getVipBuildGroup(req.params.groupKey, actor)));

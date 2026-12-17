@@ -5,6 +5,9 @@ import { CableSpecForm, paramsFromDraft, specDraftFrom, type CableSpecDraft } fr
 import { RematchResults } from '../cable-build/RematchResults';
 import { CableHistoryPanel } from '../cable-build/CableHistoryPanel';
 import { paramPairs } from '../cable-build/cableBuildFormat';
+import { CustomCableBomForm } from '../custom-cable/CustomCableBomForm';
+import type { CustomCableMatchPrefill } from '../../domain/designBomCableMatch';
+import type { CreateCustomCableInput } from '../../services/customCableRequestApiService';
 
 export interface TechQuoteLineCablePanelProps {
   token: string;
@@ -13,14 +16,117 @@ export interface TechQuoteLineCablePanelProps {
   canEdit: boolean;
   /** Rematch and the cable history are for the Technical Office only (other roles only read the specs). Off unless set. */
   canRematch?: boolean;
+  /** The viewer is a Technical Office manager: approves a new cable built on the line. */
+  canApproveNewCable?: boolean;
   onChanged: (next: TechnicalQuotation, message: string) => void;
 }
+
+/** The saved new cable as the starting values of the cable form (to edit it before approval). */
+function prefillOf(line: TechnicalLine): CustomCableMatchPrefill | null {
+  const nc = line.newCable;
+  if (!nc || nc.status !== 'PENDING_APPROVAL' || !nc.cable) return null;
+  return {
+    materialNumber: nc.materialNumber,
+    description: nc.cable.description,
+    outerDiameterMm: nc.cable.outerDiameterMm == null ? '' : String(nc.cable.outerDiameterMm),
+    weightKgKm: nc.cable.weightKgKm == null ? '' : String(nc.cable.weightKgKm),
+    attributes: nc.cable.attributes as CustomCableMatchPrefill['attributes'],
+    bomLines: nc.cable.bomLines.map((b) => ({ rawMaterialCode: b.rawMaterialCode, consumption: String(b.consumption), uom: b.uom, stage: b.stage })),
+  };
+}
+
+/**
+ * A custom cable becomes a real cable: the engineer gives it a material number, its construction and BOM (it goes
+ * into the Cable Master for this customer, waiting for approval); the Technical Office manager approves it, and
+ * the line then uses it like any approved Cable Master cable.
+ */
+const NewCableSection: React.FC<{
+  token: string;
+  inquiryId: string;
+  line: TechnicalLine;
+  canBuild: boolean;
+  canApprove: boolean;
+  onChanged: (next: TechnicalQuotation, message: string) => void;
+}> = ({ token, inquiryId, line, canBuild, canApprove, onChanged }) => {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const nc = line.newCable ?? null;
+  const pending = nc?.status === 'PENDING_APPROVAL';
+  if (nc?.status === 'APPROVED') {
+    return (
+      <p className="text-slate-600" data-testid="techquote-new-cable-status">
+        New cable {nc.materialNumber} approved{nc.approvedBy ? ` by ${nc.approvedBy}` : ''}. The line uses it from the Cable Master.
+      </p>
+    );
+  }
+  if (!line.isCustom || (!canBuild && !pending)) return null;
+  const run = async (fn: () => Promise<void>, fallback: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError(flowErrorMessage(e, fallback));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = (input: CreateCustomCableInput) =>
+    run(async () => {
+      const next = await cableLibraryApi.buildNewCable(token, inquiryId, line.id, input);
+      setOpen(false);
+      onChanged(next, `New cable ${input.materialNumber} saved for line ${line.lineNumber}. It waits for the Technical Office manager's approval.`);
+    }, 'The new cable was not saved.');
+  const approve = () =>
+    run(async () => {
+      const next = await cableLibraryApi.approveNewCable(token, inquiryId, line.id);
+      onChanged(next, `New cable ${nc?.materialNumber ?? ''} approved. Line ${line.lineNumber} now uses it.`);
+    }, 'The new cable was not approved.');
+  return (
+    <div className="space-y-2 border border-[#ccdcec] bg-[#f8fbfe] p-2" data-testid="techquote-new-cable">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold text-[#002f60]">New cable</span>
+        {pending ? (
+          <span className="text-[#a35200]" data-testid="techquote-new-cable-status">
+            {nc!.materialNumber} saved{nc!.builtBy ? ` by ${nc!.builtBy}` : ''}. Waiting for the Technical Office manager's approval.
+          </span>
+        ) : (
+          <span className="text-slate-600">Not in the Cable Master yet. Give it a material number, its construction and BOM.</span>
+        )}
+        {canBuild && !open && (
+          <button type="button" className="eq-btn2" disabled={busy} onClick={() => setOpen(true)} data-testid="techquote-new-cable-open">
+            {pending ? 'Edit new cable' : 'Save as a new cable'}
+          </button>
+        )}
+        {pending && canApprove && (
+          <button type="button" className="eq-btn" disabled={busy} onClick={() => void approve()} data-testid="techquote-new-cable-approve">
+            {busy ? 'Approving…' : 'Approve new cable'}
+          </button>
+        )}
+      </div>
+      {open && (
+        <CustomCableBomForm
+          requestId=""
+          requestNumber={`line ${line.lineNumber}`}
+          initialMaterialNumber=""
+          initialPrefill={prefillOf(line)}
+          jwtToken={token}
+          busy={busy}
+          onSave={(input) => void save(input)}
+          onCancel={() => setOpen(false)}
+        />
+      )}
+      {error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-red-700" role="alert">{error}</p>}
+    </div>
+  );
+};
 
 /**
  * Under an opened cable row: the custom cable's specs (diameter and weight feed the drums), Rematch this
  * cable with % and differences, "Use this", and the cable's history.
  */
-export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = ({ token, inquiryId, line, canEdit, canRematch = false, onChanged }) => {
+export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = ({ token, inquiryId, line, canEdit, canRematch = false, canApproveNewCable = false, onChanged }) => {
   const spec = (line as TechnicalLineWithSpec).spec ?? null;
   const [draft, setDraft] = useState<CableSpecDraft>(() => specDraftFrom(spec?.params));
   // The colour can also be set in the grid. When the stored colour changes from outside, the draft takes it,
@@ -86,6 +192,7 @@ export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = (
       ) : spec && paramPairs(spec.params).length > 0 ? (
         <div className="text-slate-600">Specs: {paramPairs(spec.params).map(([k, v]) => `${k} ${v}`).join(' · ')}</div>
       ) : null}
+      <NewCableSection token={token} inquiryId={inquiryId} line={line} canBuild={canEdit && canRematch} canApprove={canEdit && canApproveNewCable} onChanged={onChanged} />
       {canRematch && (
         <div className="flex items-center gap-2">
           <button type="button" className="eq-btn2" disabled={busy} onClick={() => void rematch()} data-testid="techquote-rematch-line">

@@ -35,7 +35,7 @@ import { TechQuoteActivity, TechQuoteAttachments, TechQuoteChat } from './TechQu
 import { TechQuoteHeader } from './TechQuoteHeader';
 import { OlderVersionBanner } from './OlderVersionBanner';
 import { WorkflowButton } from './WorkflowButton';
-import { tdsProgress } from './TechQuoteHelpers';
+import { newCablesAwaitingApproval, tdsProgress } from './TechQuoteHelpers';
 
 interface ConfirmState {
   title: string;
@@ -446,7 +446,7 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
               <TechQuoteCableGrid
                 lines={technical.lines}
                 canEdit={canEdit}
-                renderLineExtra={(line) => <TechQuoteLineCablePanel token={token} inquiryId={detail.inquiryId} line={line} canEdit={canEdit} canRematch={technical.canUseCableLibrary === true} onChanged={onCableChanged} />}
+                renderLineExtra={(line) => <TechQuoteLineCablePanel token={token} inquiryId={detail.inquiryId} line={line} canEdit={canEdit} canRematch={technical.canUseCableLibrary === true} canApproveNewCable={technical.canApproveNewCables === true} onChanged={onCableChanged} />}
                 busyLineId={busyLineId}
                 drums={technical.drums}
                 onSaveColour={(line, value) =>
@@ -510,7 +510,7 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
         </div>
 
         <aside className="space-y-4">
-          <TechQuoteDecisions token={token} detail={detail} tds={tds} onChanged={onDecision} />
+          <TechQuoteDecisions token={token} detail={detail} tds={tds} cablesAwaitingApproval={newCablesAwaitingApproval(technical.lines)} onChanged={onDecision} />
         </aside>
       </div>
 

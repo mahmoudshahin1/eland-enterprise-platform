@@ -456,3 +456,6 @@ src/server/salesQuotationOfferAndCopy.db.test.ts
 src/server/salesQuotationRenumberBuckets.db.test.ts
 src/server/salesQuotationRenumberFamilies.test.ts
 src/components/inquiry-quotation/GenerateQuotationHeaderButton.dom.test.tsx
+src/server/cableLibrary/quotationNewCable.db.test.ts
+src/components/quotation-flow/TechQuoteNewCable.dom.test.tsx
+src/domain/cableLibrary/lineNewCable.test.ts

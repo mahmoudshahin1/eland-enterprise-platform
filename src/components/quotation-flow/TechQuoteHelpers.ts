@@ -109,6 +109,13 @@ export function releaseBlockedReason(progress: TdsProgress): string | null {
   return null;
 }
 
+/** Release waits while a new cable built on a line is not approved by the Technical Office manager. */
+export function newCablesAwaitingApproval(lines: ReadonlyArray<Pick<TechnicalLine, 'lineNumber' | 'newCable'>>): string | null {
+  const waiting = lines.filter((l) => l.newCable?.status === 'PENDING_APPROVAL');
+  if (waiting.length === 0) return null;
+  return `Waiting for the Technical Office manager to approve the new cable on line ${waiting.map((l) => l.lineNumber).join(', ')}. Release after the approval.`;
+}
+
 /** The decisions the Technical Office page shows, in the order they appear. */
 export const TECH_QUOTE_ACTIONS: FlowAction[] = [
   'take',

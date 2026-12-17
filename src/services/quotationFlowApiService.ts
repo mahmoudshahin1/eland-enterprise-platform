@@ -294,6 +294,26 @@ export interface TechnicalLine {
   cableToleranceNegativePercent?: number | null;
   /** Diameter and weight for drums and containers: Cable Master, the line itself, or an estimate. */
   engineering?: TechnicalLineEngineering;
+  /** The new cable built on this line (waiting for the Technical Office manager, or approved). */
+  newCable?: TechnicalLineNewCable | null;
+}
+
+export interface TechnicalLineNewCable {
+  materialNumber: string;
+  status: 'PENDING_APPROVAL' | 'APPROVED';
+  builtBy: string | null;
+  builtAt: string | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  /** What the engineer saved, while the cable waits for approval. */
+  cable: {
+    description: string;
+    itemCode: string;
+    outerDiameterMm: number | null;
+    weightKgKm: number | null;
+    attributes: Record<string, string>;
+    bomLines: Array<{ rawMaterialCode: string; consumption: number; uom: string; stage: string }>;
+  } | null;
 }
 
 export interface TechnicalLineEngineering {
@@ -347,6 +367,8 @@ export interface TechnicalQuotation {
   adverseConnected: boolean;
   /** Rematch and the cable history are for the Technical Office only. */
   canUseCableLibrary?: boolean;
+  /** A Technical Office manager approves a new cable an engineer built on a line. */
+  canApproveNewCables?: boolean;
   lines: TechnicalLine[];
   /** Export, and not Ex-Works. */
   containerStudyShownByDefault?: boolean;

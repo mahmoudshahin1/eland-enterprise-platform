@@ -6,6 +6,7 @@
  * notifications (bell + email, and WhatsApp once it is set up).
  */
 
+import { lineNewCablePending, newCableAwaitingApprovalMessage } from '../domain/cableLibrary/lineNewCable';
 import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
 import { FINISH_ACTIONS as FINISH_ACTION_NAMES, cairoWeekStartYmd, shiftYmd } from '../domain/technicalOfficeMetrics';
 import { Prisma, type QuotationMarketRegion, type QuotationPriority } from '@prisma/client';
@@ -251,6 +252,19 @@ async function previousEngineer(version: LoadedVersion): Promise<string | null> 
   return (await isActiveTechnicalOfficeUser(candidate)) ? candidate : null;
 }
 
+/** Lines whose new cable (built on the quotation) still waits for the Technical Office manager. */
+export async function linesWithNewCableAwaitingApproval(inquiryId: string): Promise<Array<{ lineNumber: number; materialNumber: string }>> {
+  const lines = await prismaOrThrow().commercialInquiryLine.findMany({
+    where: { inquiryId },
+    orderBy: { lineNumber: 'asc' },
+    select: { lineNumber: true, materialNumber: true, configurationPayload: true },
+  });
+  return lines.flatMap((l) => {
+    const pending = l.materialNumber ? null : lineNewCablePending(l.configurationPayload);
+    return pending ? [{ lineNumber: l.lineNumber, materialNumber: pending.materialNumber }] : [];
+  });
+}
+
 /** Lines still missing the technical offer file the engineer uploads (a TDS per cable). */
 export async function linesMissingEngineerTechnicalOffer(inquiryId: string): Promise<number[]> {
   const prisma = prismaOrThrow();
@@ -427,6 +441,15 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
   }
 
   if (action === 'release') {
+    // A new cable built on the quotation is released only once the Technical Office manager approved it.
+    const waiting = await linesWithNewCableAwaitingApproval(version.id);
+    if (waiting.length > 0) {
+      throw new QuotationFlowError(
+        `${waiting.map((w) => newCableAwaitingApprovalMessage(w.lineNumber, w.materialNumber)).join(' ')} Release after the manager approves it.`,
+        'VALIDATION_FAILED',
+        { linesAwaitingCableApproval: waiting.map((w) => w.lineNumber) }
+      );
+    }
     const missing = await linesMissingEngineerTechnicalOffer(version.id);
     if (missing.length > 0) {
       throw new QuotationFlowError(

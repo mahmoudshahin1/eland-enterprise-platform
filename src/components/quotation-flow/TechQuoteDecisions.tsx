@@ -13,6 +13,8 @@ export interface TechQuoteDecisionsProps {
   token: string;
   detail: QuotationFlowDetail;
   tds: TdsProgress;
+  /** Why Release waits for the Technical Office manager (a new cable not approved yet), or null. */
+  cablesAwaitingApproval?: string | null;
   /** Called after a step went through (or failed in a way that may have changed the state). */
   onChanged: (doneAction: FlowAction | null) => void;
 }
@@ -21,12 +23,12 @@ export interface TechQuoteDecisionsProps {
  * The decisions panel, built only from the server's availableActions. Take, Resume and Return to box run
  * with one click; the others open the shared action dialog. Release waits until every cable has its TDS.
  */
-export const TechQuoteDecisions: React.FC<TechQuoteDecisionsProps> = ({ token, detail, tds, onChanged }) => {
+export const TechQuoteDecisions: React.FC<TechQuoteDecisionsProps> = ({ token, detail, tds, cablesAwaitingApproval = null, onChanged }) => {
   const [dialogAction, setDialogAction] = useState<FlowAction | null>(null);
   const [running, setRunning] = useState<FlowAction | null>(null);
   const [error, setError] = useState<string | null>(null);
   const groups = groupDecisions(detail.availableActions);
-  const releaseBlocked = releaseBlockedReason(tds);
+  const releaseBlocked = releaseBlockedReason(tds) ?? cablesAwaitingApproval;
 
   const run = async (action: FlowAction) => {
     setError(null);

@@ -10,7 +10,7 @@ import type { CableHistory, CableLibrarySourceKind, RematchCandidate } from '../
 import type { CableDocumentEntry } from '../domain/cableLibrary/cableDocumentSplit';
 import type { LineCableSpec } from '../domain/cableLibrary/lineCableSpec';
 import type { CustomCableMatchPrefill } from '../domain/designBomCableMatch';
-import type { CustomCableRequestDto } from './customCableRequestApiService';
+import type { CreateCustomCableInput, CustomCableRequestDto } from './customCableRequestApiService';
 
 export type { CableParams, CableHistory, CableLibrarySourceKind, RematchCandidate, CableDocumentEntry, LineCableSpec };
 
@@ -112,6 +112,10 @@ export const cableLibraryApi = {
     httpClient.put<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/lines/${id(lineId)}/colour`, { colour }, { token }),
   useMatch: (token: string, inquiryId: string, lineId: string, candidate: { source: CableLibrarySourceKind; id: string; matchPercent?: number }) =>
     httpClient.post<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/lines/${id(lineId)}/use`, candidate, { token }),
+  buildNewCable: (token: string, inquiryId: string, lineId: string, input: CreateCustomCableInput) =>
+    httpClient.post<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/lines/${id(lineId)}/new-cable`, input, { token }),
+  approveNewCable: (token: string, inquiryId: string, lineId: string) =>
+    httpClient.post<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/lines/${id(lineId)}/new-cable/approve`, {}, { token }),
   addInBulk: (token: string, inquiryId: string, cables: BulkCableInput[], files: UploadedCableFile[]) =>
     httpClient.post<{ added: number; failed: Array<{ position: number; description: string; reason: string }>; technical: TechnicalQuotation }>(
       `${BASE}/quotations/${id(inquiryId)}/lines/bulk`,
