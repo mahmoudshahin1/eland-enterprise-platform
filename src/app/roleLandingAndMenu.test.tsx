@@ -45,17 +45,17 @@ const SEEDED_ACCOUNTS: ReadonlyArray<readonly [email: string, role: string]> = [
   ['auditor@energya.local', 'AUDITOR'],
 ];
 
-const SALES_MENU = ['overview', 'quotations', 'customer_requests', 'new_inquiry', 'crm', 'customer_service', 'sales_orders', 'order_release'];
+const SALES_MENU = ['sales_dashboard', 'overview', 'quotations', 'customer_requests', 'new_inquiry', 'crm', 'customer_service', 'sales_orders', 'order_release'];
 
 /** Expected landing path and sidebar entries per role. */
 const EXPECTED: Record<string, { home: string; menu: string[] }> = {
   SYSTEM_ADMINISTRATOR: {
     home: '/internal',
-    menu: ['overview', 'technical_office', ...SALES_MENU.slice(1, 4), 'costing_pricing', 'crm', 'customer_service', 'sales_orders',
+    menu: ['overview', 'sales_dashboard', 'technical_office', ...SALES_MENU.slice(2, 5), 'costing_pricing', 'crm', 'customer_service', 'sales_orders',
       'procurement_box', 'planning_box', 'order_release', 'shipments_logistics', 'master_data', 'audit_trail', 'user_management', 'v2'],
   },
-  SALES_MANAGER: { home: '/internal', menu: SALES_MENU },
-  SALES_REPRESENTATIVE: { home: '/internal', menu: SALES_MENU },
+  SALES_MANAGER: { home: '/internal/sales-dashboard', menu: SALES_MENU },
+  SALES_REPRESENTATIVE: { home: '/internal/sales-dashboard', menu: SALES_MENU },
   TECHNICAL_OFFICE_ENGINEER: { home: '/internal/technical-office?tab=quotations', menu: ['overview', 'technical_office'] },
   TECHNICAL_OFFICE_MANAGER: { home: '/internal/technical-office?tab=quotations-live', menu: ['overview', 'technical_office', 'master_data'] },
   COSTING_USER: { home: '/internal/costing?tab=quotation_box', menu: ['overview', 'costing_pricing', 'master_data', 'audit_trail'] },
@@ -153,9 +153,15 @@ describe('Every seeded account sees only its own menu (items 19, 26, 28, 29)', (
     });
   }
 
-  it('Sales: Dashboard, Quotations, Customer requests and exactly one New Quotation; no TO, Costing, Audit, Departments, V2 or Power BI', () => {
+  it('Sales: Dashboard, Company overview, Quotations, Customer requests and exactly one New Quotation; no TO, Costing, Audit, Departments, V2 or Power BI', () => {
     const html = renderAs(accountFor('sales@energya.com', 'SALES_MANAGER'), '/internal', sidebar('overview'));
-    for (const label of ['Dashboard', 'Quotations', 'Customer requests', 'New Quotation']) assert.match(html, new RegExp(`>${label}<`));
+    for (const label of ['Dashboard', 'Company overview', 'Quotations', 'Customer requests', 'New Quotation']) assert.match(html, new RegExp(`>${label}<`));
+    // "Dashboard" is the Sales dashboard; the company overview keeps /internal.
+    const items = internalMenuItems(['SALES_MANAGER'], (k) => Boolean(permissionsFor('SALES_MANAGER')[k]));
+    assert.deepEqual(
+      items.slice(0, 2).map((i) => [i.label, i.path]),
+      [['Dashboard', '/internal/sales-dashboard'], ['Company overview', '/internal']]
+    );
     assert.equal(html.match(/>New Quotation</g)?.length, 1);
     for (const gone of ['Technical Office', 'Costing', 'Audit Trail', 'Department Workspaces', 'V2 Platform', 'Power BI', 'Production', 'Finance']) {
       assert.doesNotMatch(html, new RegExp(`>${gone}[^<]*<`), `${gone} is not in the Sales menu`);
@@ -173,7 +179,7 @@ describe('Every seeded account sees only its own menu (items 19, 26, 28, 29)', (
     for (const path of ['/v2', '/v2/security', '/v2/internal']) {
       assert.deepEqual(resolveShellNavigation({ isAuthenticated: true, user: accountFor('sales@energya.com', 'SALES_MANAGER'), pathname: path }), {
         action: 'redirect',
-        to: '/internal',
+        to: '/internal/sales-dashboard',
       });
     }
     assert.deepEqual(resolveShellNavigation({ isAuthenticated: true, user: accountFor('admin@energya.com', 'SYSTEM_ADMINISTRATOR'), pathname: '/v2' }), {
@@ -208,8 +214,27 @@ describe('Technical Office tab bar per account (items 19, 24)', () => {
     assert.doesNotMatch(html, /Design Workbench|Dispatch Queue|Manager View|My Work/);
   });
 
-  it('the TO engineer has no Design Workbench tab', () => {
+  it('the TO engineer has no Design Workbench tab and opens VIP Custom Cables from a tab (items 24, 33)', () => {
     const html = renderAs(accountFor('technical@energya.com', 'TECHNICAL_OFFICE_ENGINEER'), '/internal/technical-office', <TechnicalOffice />);
-    assert.deepEqual(tabLabels(html), ['My Work', 'Quotation box']);
+    assert.deepEqual(tabLabels(html), ['My Work', 'Quotation box', 'VIP Custom Cables']);
+  });
+
+  it('the administrator sees VIP Custom Cables where the Dispatch Queue was (item 20)', () => {
+    const html = renderAs(accountFor('admin@energya.com', 'SYSTEM_ADMINISTRATOR'), '/internal/technical-office', <TechnicalOffice />);
+    assert.ok(tabLabels(html).includes('VIP Custom Cables'));
+    assert.doesNotMatch(html, /Dispatch Queue/);
+  });
+
+  it('the Technical Office pages under the TO tab are internal pages (VIP request, VIP Custom Cables)', () => {
+    for (const path of [
+      '/internal/technical-office/requests/r1',
+      '/internal/technical-office/quotations/q1',
+      '/internal/technical-office/vip-cables',
+      '/internal/technical-office/vip-cables/request%3Ar1',
+    ]) {
+      assert.equal(internalTabFromPath(path), 'technical_office', path);
+      assert.deepEqual(resolveShellNavigation({ isAuthenticated: true, user: accountFor('technical@energya.com', 'TECHNICAL_OFFICE_ENGINEER'), pathname: path }), { action: 'allow' }, path);
+    }
+    assert.equal(internalTabFromPath('/internal/technical-office/vip-cables/a/b'), null);
   });
 });

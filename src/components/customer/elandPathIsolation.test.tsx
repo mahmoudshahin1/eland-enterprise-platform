@@ -82,11 +82,14 @@ describe('Eland (VIP) pages stay off the Technical Office path', () => {
   it('the Technical Office quotation page is routed only under /internal', () => {
     const app = fs.readFileSync(path.join(src, 'App.tsx'), 'utf8');
     const start = app.indexOf('function CustomerPortalPages(');
-    const end = app.indexOf('function InternalPortalPages(');
+    const end = app.indexOf('function CustomerBottomNav(');
     assert.ok(start > 0 && end > start);
     const customerPortal = app.slice(start, end);
     assert.doesNotMatch(customerPortal, /TechnicalOfficeQuotationPage|quotation-flow|quotationFlow/);
-    assert.match(app, /useMatch\('\/internal\/technical-office\/quotations\/:id'\)/);
+    // The internal pages live in their own module; the TO quotation page is routed there only.
+    assert.doesNotMatch(app, /TechnicalOfficeQuotationPage/);
+    const internal = fs.readFileSync(path.join(src, 'app', 'InternalPortalPages.tsx'), 'utf8');
+    assert.match(internal, /useMatch\('\/internal\/technical-office\/quotations\/:id'\)/);
   });
 
   it('the customer header of an Eland inquiry shows nothing of the path', () => {

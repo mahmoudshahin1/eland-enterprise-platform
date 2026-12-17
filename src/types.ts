@@ -36,7 +36,8 @@ export type InternalPortalTab =
   | 'order_release'
   | 'audit_trail'
   | 'procurement_box'
-  | 'planning_box';
+  | 'planning_box'
+  | 'sales_dashboard';
 
 export interface ErpAttachment {
   id: string;

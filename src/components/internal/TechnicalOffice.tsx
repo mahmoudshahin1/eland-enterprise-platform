@@ -1,21 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { Activity, ClipboardList, Database, Inbox, LayoutDashboard, ShieldAlert, Wrench } from 'lucide-react';
+import { Activity, ClipboardList, Database, Inbox, LayoutDashboard, Layers, ShieldAlert, Wrench } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useOrgMe } from '../technical-office/useOrgMe';
 import { isTechnicalOfficeEngineerOnly } from '../../domain/technicalOfficeLanding';
-import { TeDesignWorkbench } from '../technical-office/TeDesignWorkbench';
 import { TechnicalOfficeDashboardS1 } from '../technical-office/TechnicalOfficeDashboardS1';
 import { TechnicalOfficeDispatchQueueS2 } from '../technical-office/TechnicalOfficeDispatchQueueS2';
 import { TechnicalManagerOverviewS5 } from '../technical-office/TechnicalManagerOverviewS5';
 import { TechnicalOfficeMyWorkS6 } from '../technical-office/TechnicalOfficeMyWorkS6';
 import { TechnicalOfficeQuotationBox } from '../quotation-flow/TechnicalOfficeQuotationBox';
 import { TechnicalOfficeLiveDashboard } from '../quotation-flow/TechnicalOfficeLiveDashboard';
+import { TeamFollowUpPage } from '../dashboard/TeamFollowUpPage';
 import { flowActorRoles } from '../../domain/quotationFlow';
 import {
   canOpenTechnicalOfficeTab,
   initialTechnicalOfficeTab,
+  technicalOfficeTabPage,
+  technicalOfficeTabRedirect,
   technicalOfficeTabs,
+  vipRequestBuildPath,
   type TechnicalOfficeTabId,
   type TechnicalOfficeViewer,
 } from '../../domain/technicalOfficeTabs';
@@ -32,6 +35,7 @@ const TAB_ICONS: Partial<Record<V3Tab, React.ComponentType<{ className?: string 
   'my-work': Wrench,
   quotations: ClipboardList,
   'quotations-live': Activity,
+  'vip-cables': Layers,
 };
 
 export const TechnicalOffice: React.FC = () => {
@@ -68,22 +72,28 @@ export const TechnicalOffice: React.FC = () => {
   if (rawTab === 'bom') {
     return <Navigate to="/internal/master-data?tab=bom-governance" replace />;
   }
-  if (rawRequest && rawTab !== 'design') {
+  // The retired Design Workbench (?tab=design[&request=<id>]) and VIP Custom Cables are pages of their own.
+  const pageRedirect = technicalOfficeTabRedirect(rawTab, rawRequest || null);
+  if (pageRedirect) return <Navigate to={pageRedirect} replace />;
+  if (rawRequest) {
     return <Navigate to={`/internal/technical-office/requests/${encodeURIComponent(rawRequest)}`} replace />;
   }
 
   const resolveInitialTab = (): V3Tab => initialTechnicalOfficeTab(rawTab, viewer);
 
   const [activeTab, setActiveTab] = useState<V3Tab>(resolveInitialTab);
-  const [designRequestId, setDesignRequestId] = useState<string | null>(rawRequest || null);
 
   useEffect(() => {
     setActiveTab(resolveInitialTab());
-    if (rawRequest) setDesignRequestId(rawRequest);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rawTab, rawRequest, engineerOnly, viewer.manager, canSeeS5, canSeeQuotationBox, canSeeLiveDashboard]);
+  }, [rawTab, engineerOnly, viewer.manager, canSeeS5, canSeeQuotationBox, canSeeLiveDashboard]);
 
   const selectTab = (next: V3Tab) => {
+    const page = technicalOfficeTabPage(next);
+    if (page) {
+      navigate(page);
+      return;
+    }
     setActiveTab(next);
     setSearchParams({ tab: next }, { replace: true });
   };
@@ -120,27 +130,16 @@ export const TechnicalOffice: React.FC = () => {
         items={technicalOfficeTabs(viewer).map((t) => ({ ...t, icon: TAB_ICONS[t.id] }))}
       />
 
-      {activeTab === 'dashboard' && can('dashboard') && <TechnicalOfficeDashboardS1 />}
+      {/* The manager's Dashboard is the office follow-up (item 32): the Assign screen took over S1's
+          VIP list and reassign (item 34). Administrators and team supervisors keep S1. */}
+      {activeTab === 'dashboard' && can('dashboard') && (viewer.manager ? <TeamFollowUpPage scope="office" /> : <TechnicalOfficeDashboardS1 />)}
       {activeTab === 'queue' && can('queue') && <TechnicalOfficeDispatchQueueS2 />}
       {activeTab === 'overview' && can('overview') && <TechnicalManagerOverviewS5 />}
       {activeTab === 'my-work' && can('my-work') && (
-        <TechnicalOfficeMyWorkS6
-          onOpenDesign={(reqId) => {
-            setDesignRequestId(reqId);
-            selectTab('design');
-          }}
-        />
+        <TechnicalOfficeMyWorkS6 onOpenDesign={(reqId) => navigate(vipRequestBuildPath(reqId))} />
       )}
       {activeTab === 'quotations' && can('quotations') && <TechnicalOfficeQuotationBox />}
       {activeTab === 'quotations-live' && can('quotations-live') && <TechnicalOfficeLiveDashboard />}
-      {/* Design Workbench has no tab any more (item 24); ?tab=design still opens it. */}
-      {activeTab === 'design' && (
-        <TeDesignWorkbench
-          requestId={designRequestId}
-          onPick={setDesignRequestId}
-          onOpenRelease={(id) => navigate(`/internal/technical-office/requests/${encodeURIComponent(id)}`)}
-        />
-      )}
     </div>
   );
 };

@@ -6,10 +6,10 @@
 import { lastCustomerListPath } from './components/customer/customerListMemory';
 import { customerTabFromFilter } from './components/common/salesOrdersViewModel';
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom';
-import { PlatformMode, CustomerPortalTab, InternalPortalTab, SystemNotification, SalesOrderStatus } from './types';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { PlatformMode, CustomerPortalTab, SystemNotification, SalesOrderStatus } from './types';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { isFocusedWorkspaceUser, isInternalTabAllowed } from './domain/internalNavPolicy';
+import { isFocusedWorkspaceUser } from './domain/internalNavPolicy';
 import { resolveNotificationTarget } from './domain/notificationNavigation';
 import { LoginModal } from './components/auth/LoginModal';
 import LoginPage from './auth/LoginPage';
@@ -26,7 +26,6 @@ import {
   internalPathForTab,
   internalTabFromPath,
   isProfilePath,
-  retiredInternalPageRedirect,
   resolveAuthenticatedShellKind,
   resolveShellNavigation,
 } from './app/shellRoutes';
@@ -39,7 +38,6 @@ import { BackButton } from './components/layout/BackButton';
 import { CustomerTourHost } from './components/customer/tour/CustomerTourHost';
 import { Footer } from './components/layout/Footer';
 import { RouteFallback } from './components/common/RouteFallback';
-import { AccessRestricted } from './components/common/AccessRestricted';
 import { MobileBottomNav } from './components/ui/MobileBottomNav';
 import { LayoutDashboard, Calculator, Menu as MenuIcon } from 'lucide-react';
 
@@ -53,23 +51,9 @@ const BuildViaParametersPage = lazy(() => import('./components/customer/BuildVia
 const CableStudioPage = lazy(() => import('./components/customer/CableStudioPage'));
 const CustomerProductsPage = lazy(() => import('./components/customer/CustomerProductsPage').then((m) => ({ default: m.CustomerProductsPage })));
 const CustomerOrdersPage = lazy(() => import('./components/customer/CustomerOrdersPage').then((m) => ({ default: m.CustomerOrdersPage })));
-const CommercialFulfillmentWorkspace = lazy(() => import('./components/fulfillment/CommercialFulfillmentWorkspace').then((m) => ({ default: m.CommercialFulfillmentWorkspace })));
 
-const InternalDashboard = lazy(() => import('./components/internal/InternalDashboard').then((m) => ({ default: m.InternalDashboard })));
-const TechnicalOffice = lazy(() => import('./components/internal/TechnicalOffice').then((m) => ({ default: m.TechnicalOffice })));
-const TechnicalOfficeRequestDetailS3 = lazy(() => import('./components/technical-office/TechnicalOfficeRequestDetailS3').then((m) => ({ default: m.TechnicalOfficeRequestDetailS3 })));
-const TechnicalOfficeQuotationPage = lazy(() => import('./components/quotation-flow/TechnicalOfficeQuotationPage').then((m) => ({ default: m.TechnicalOfficeQuotationPage })));
-const CostingHub = lazy(() => import('./components/internal/CostingHub').then((m) => ({ default: m.CostingHub })));
-const SalesQuotations = lazy(() => import('./components/internal/SalesQuotations').then((m) => ({ default: m.SalesQuotations })));
-const AdministrationHub = lazy(() => import('./components/internal/AdministrationHub').then((m) => ({ default: m.AdministrationHub })));
-const MasterDataHub = lazy(() => import('./components/internal/MasterDataHub').then((m) => ({ default: m.MasterDataHub })));
-const CrmModule = lazy(() => import('./components/crm/module/CrmModule').then((m) => ({ default: m.CrmModule })));
-const CustomerServiceDesk = lazy(() => import('./components/internal/CustomerServiceDesk').then((m) => ({ default: m.CustomerServiceDesk })));
-const LogisticsWorkspace = lazy(() => import('./components/internal/LogisticsWorkspace').then((m) => ({ default: m.LogisticsWorkspace })));
-const OrderReleasePage = lazy(() => import('./components/internal/OrderReleasePage').then((m) => ({ default: m.OrderReleasePage })));
-const AuditTrailPage = lazy(() => import('./components/internal/AuditTrailPage'));
-const DepartmentBoxPage = lazy(() => import('./components/internal/DepartmentBoxPage').then((m) => ({ default: m.DepartmentBoxPage })));
 
+import { InternalPortalPages } from './app/InternalPortalPages';
 import { AiAssistantWidget } from './components/ai/AiAssistantWidget';
 import { ENABLE_AI_QUOTATION_ASSISTANT } from './config/featureFlags';
 const UserProfilePage = lazy(() => import('./components/profile/UserProfilePage').then((m) => ({ default: m.UserProfilePage })));
@@ -162,134 +146,6 @@ function CustomerPortalPages({
       {customerTab === 'support' && <SupportCenter />}
         </>
       )}
-    </>
-  );
-}
-
-function InternalPortalPages({
-  onAddNotification,
-}: {
-  onAddNotification: (notif: SystemNotification) => void;
-}) {
-  const location = useLocation();
-  const navigate = useNavigate();
-  const { hasPermission, currentUser } = useAuth();
-  const internalTab = internalTabFromPath(location.pathname) ?? 'overview';
-
-  const goInternalTab = (tab: InternalPortalTab) => {
-    navigate(internalPathForTab(tab));
-  };
-
-  // Every role has its own menu (internalNavPolicy): a page outside it redirects to the role's own home,
-  // and a retired page's old link goes to where its content lives now.
-  const s3Match = useMatch('/internal/technical-office/requests/:id');
-  const toQuotationMatch = useMatch('/internal/technical-office/quotations/:id');
-  const workspaceRoles = [...(currentUser?.roles || []), currentUser?.role || ''];
-  const homePath = internalHomePathForRoles(workspaceRoles);
-  const retiredTarget = retiredInternalPageRedirect(internalTab, location.search, homePath);
-  if (retiredTarget) return <Navigate to={retiredTarget} replace />;
-  if (!isInternalTabAllowed(internalTab, workspaceRoles) && isFocusedWorkspaceUser(workspaceRoles)) {
-    return <Navigate to={homePath} replace />;
-  }
-
-  return (
-    <>
-      {(internalTab === 'overview') &&
-        (hasPermission('overview') ? (
-          <InternalDashboard onNavigateTab={goInternalTab} />
-        ) : (
-          <AccessRestricted moduleName="Internal Overview Dashboard" />
-        ))}
-
-      {internalTab === 'technical_office' &&
-        (hasPermission('technicalOffice') ? (
-          s3Match?.params?.id ? (
-            <TechnicalOfficeRequestDetailS3 requestId={s3Match.params.id} />
-          ) : toQuotationMatch?.params?.id ? (
-            <TechnicalOfficeQuotationPage inquiryId={toQuotationMatch.params.id} />
-          ) : (
-            <TechnicalOffice />
-          )
-        ) : (
-          <AccessRestricted moduleName="Technical Office & Cable Specs" />
-        ))}
-
-      {/* The internal Cable Parameters (cable builder) page is retired: its old links open the inquiries page.
-          The customer "Build via Parameters" flow is separate and unchanged. */}
-      {internalTab === 'cable_configurator' && <Navigate to={internalPathForTab('sales_quotations')} replace />}
-
-      {internalTab === 'costing_pricing' &&
-        (hasPermission('costingPricing') ? (
-          <CostingHub />
-        ) : (
-          <AccessRestricted moduleName="Costing Configuration" />
-        ))}
-
-      {internalTab === 'shipments_logistics' &&
-        (hasPermission('ordersProduction') ? (
-          <LogisticsWorkspace />
-        ) : (
-          <AccessRestricted moduleName="Logistics & Dispatch" />
-        ))}
-
-      {internalTab === 'sales_quotations' &&
-        (hasPermission('salesQuotations') ? (
-          <SalesQuotations onAddNotification={onAddNotification} />
-        ) : (
-          <AccessRestricted moduleName="Sales & CRM Quotations" />
-        ))}
-
-      {internalTab === 'sales_orders' &&
-        (hasPermission('salesQuotations') ? (
-          <CommercialFulfillmentWorkspace />
-        ) : (
-          <AccessRestricted moduleName="Sales Orders Management" />
-        ))}
-
-      {internalTab === 'user_management' &&
-        (hasPermission('userManagement') ? (
-          <AdministrationHub />
-        ) : (
-          <AccessRestricted moduleName="User Security & RBAC Administration" />
-        ))}
-
-      {internalTab === 'master_data' &&
-        (hasPermission('masterData') ? (
-          <MasterDataHub />
-        ) : (
-          <AccessRestricted moduleName="Master Data Excel Import" />
-        ))}
-
-      {internalTab === 'crm' &&
-        (hasPermission('salesQuotations') ? (
-          <CrmModule onOpenInquiry={(id) => navigate(internalPathForTab('sales_quotations'), { state: { inquiryId: id } })} />
-        ) : (
-          <AccessRestricted moduleName="CRM" />
-        ))}
-
-      {internalTab === 'procurement_box' && <DepartmentBoxPage department="procurement" />}
-      {internalTab === 'planning_box' && <DepartmentBoxPage department="planning" />}
-
-      {internalTab === 'order_release' &&
-        (hasPermission('salesQuotations') || hasPermission('financeCollections') || hasPermission('ordersProduction') ? (
-          <OrderReleasePage />
-        ) : (
-          <AccessRestricted moduleName="Order Release" />
-        ))}
-
-      {internalTab === 'audit_trail' &&
-        (hasPermission('userManagement') || hasPermission('salesQuotations') || hasPermission('financeCollections') || hasPermission('reportsAnalytics') || hasPermission('costingPricing') ? (
-          <AuditTrailPage />
-        ) : (
-          <AccessRestricted moduleName="Audit Trail" />
-        ))}
-
-      {internalTab === 'customer_service' &&
-        (hasPermission('salesQuotations') ? (
-          <CustomerServiceDesk />
-        ) : (
-          <AccessRestricted moduleName="Customer Service Desk" />
-        ))}
     </>
   );
 }

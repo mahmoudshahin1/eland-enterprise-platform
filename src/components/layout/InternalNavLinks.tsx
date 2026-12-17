@@ -2,6 +2,7 @@ import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   BarChart3,
+  Building2,
   ClipboardCheck,
   Coins,
   Cpu,
@@ -23,6 +24,7 @@ import { isInternalMenuItemActive, type InternalMenuIcon, type InternalMenuItem 
 
 const ICONS: Record<InternalMenuIcon, React.ElementType> = {
   dashboard: BarChart3,
+  company_overview: Building2,
   technical_office: Cpu,
   quotations: FileSpreadsheet,
   customer_requests: Inbox,

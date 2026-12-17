@@ -223,17 +223,42 @@ export interface SalesTechnicalPathWorkspaceProps {
   initialInquiryId?: string;
   /** Switches the page to Inquiries & Quotes on this inquiry, to edit lines or copy it to a new version. */
   onOpenQuotation: (inquiryId: string) => void;
+  /**
+   * Starting filters carried by the page address (a dashboard card or chart bar opens the list already
+   * filtered, item 31). Applied again whenever the address brings new ones.
+   */
+  initialFilters?: { status?: string; region?: string; scope?: SalesPathScope };
 }
 
-export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspaceProps> = ({ initialInquiryId, onOpenQuotation }) => {
+/** The list's filters for a link's starting filters (anything not carried keeps its default). */
+export function salesPathFiltersFrom(start: SalesTechnicalPathWorkspaceProps['initialFilters']): SalesPathFilters {
+  return {
+    scope: start?.scope ?? 'mine',
+    status: (start?.status ?? '') as FlowStage | '',
+    region: (start?.region ?? '') as MarketRegion | '',
+    search: '',
+  };
+}
+
+export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspaceProps> = ({ initialInquiryId, onOpenQuotation, initialFilters }) => {
   const { jwtToken, currentUser } = useAuth();
   const token = jwtToken ?? '';
   const isSales = currentUser ? flowActorRoles(currentUser).sales : false;
 
   // List
-  const [filters, setFilters] = useState<SalesPathFilters>({ scope: 'mine', status: '', region: '', search: '' });
+  const [filters, setFilters] = useState<SalesPathFilters>(() => salesPathFiltersFrom(initialFilters));
   const [searchText, setSearchText] = useState('');
   const [page, setPage] = useState(1);
+  const startKey = `${initialFilters?.status ?? ''}|${initialFilters?.region ?? ''}|${initialFilters?.scope ?? ''}`;
+  const appliedStartKey = useRef(startKey);
+  // A new link (another card clicked while the list is open) brings new starting filters.
+  useEffect(() => {
+    if (appliedStartKey.current === startKey) return;
+    appliedStartKey.current = startKey;
+    setFilters((f) => ({ ...salesPathFiltersFrom(initialFilters), search: f.search }));
+    setPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startKey]);
   const [list, setList] = useState<SalesFlowPage | null>(null);
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);

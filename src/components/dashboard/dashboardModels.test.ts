@@ -50,7 +50,7 @@ describe('dashboard links (item 31)', () => {
   it('a follow-up "Now" card: my own page goes to my box; the manager to Assign filtered to the engineer or team', () => {
     assert.equal(followNowLink('late', 'engineer', 'e1', true), engineerBoxLink('late'));
     assert.equal(followNowLink('onHold', 'engineer', 'e1', true), engineerBoxLink('myWork'));
-    assert.equal(followNowLink('vipOpen', 'engineer', 'e1', true), '/internal/technical-office?tab=my-work');
+    assert.equal(followNowLink('vipOpen', 'engineer', 'e1', true), '/internal/technical-office/vip-cables');
     assert.deepEqual(params(followNowLink('late', 'engineer', 'e2', false)), { tab: 'quotations', view: 'late', engineer: 'e2' });
     assert.deepEqual(params(followNowLink('inBox', 'team', 'LOCAL', false)), { tab: 'quotations', view: 'unassigned', source: 'SALES', region: 'LOCAL' });
     assert.deepEqual(params(followNowLink('vipOpen', 'office', null, false)), { tab: 'quotations', view: 'open', source: 'VIP' });
@@ -68,8 +68,19 @@ describe('dashboard links (item 31)', () => {
     const none = { technicalOffice: false, sales: false, costing: false, procurement: false, orders: false, masterData: false };
     for (const section of ['sales', 'technicalOffice', 'procurement', 'costing', 'orders', 'masterData']) assert.equal(overviewCardLink(section, 'x', none), null, section);
     const all = { technicalOffice: true, sales: true, costing: true, procurement: true, orders: true, masterData: true };
-    assert.equal(overviewCardLink('technicalOffice', 'open', all), '/internal/technical-office?tab=quotations');
+    // An engineer opens their own lists; the manager the Assign screen.
+    assert.equal(overviewCardLink('technicalOffice', 'inBox', all), '/internal/technical-office?tab=quotations&card=inBox');
+    assert.equal(overviewCardLink('technicalOffice', 'vip', all), '/internal/technical-office/vip-cables');
+    const manager = { ...all, technicalOfficeManager: true };
+    assert.deepEqual(params(overviewCardLink('technicalOffice', 'vip', manager)!), { tab: 'quotations', view: 'open', source: 'VIP' });
+    assert.deepEqual(params(overviewCardLink('technicalOffice', 'late', manager)!), { tab: 'quotations', view: 'late' });
     assert.equal(overviewCardLink('costing', 'box', all), '/internal/costing?tab=quotation_box');
+    // Procurement and Planning have their own pages; Orders opens Order Release on the card's stage.
+    assert.equal(overviewCardLink('procurement', 'atProcurement', all), '/internal/procurement');
+    assert.equal(overviewCardLink('planning', 'released', { ...all, planning: true }), '/internal/planning');
+    assert.equal(overviewCardLink('planning', 'released', all), null);
+    assert.equal(overviewCardLink('orders', 'financialRelease', all), '/internal/order-release?stage=FINANCIAL_RELEASE');
+    assert.equal(overviewCardLink('masterData', 'customers', all), '/internal/master-data');
     assert.equal(params(overviewCardLink('sales', 'returned', all)!).status, 'SALES');
     assert.equal(overviewCardLink('unknown', 'x', all), null);
   });

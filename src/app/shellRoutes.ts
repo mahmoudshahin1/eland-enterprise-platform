@@ -100,6 +100,7 @@ export const INTERNAL_TAB_PATHS: Record<InternalPortalTab, string> = {
   audit_trail: '/internal/audit',
   procurement_box: '/internal/procurement',
   planning_box: '/internal/planning',
+  sales_dashboard: '/internal/sales-dashboard',
 };
 
 const CUSTOMER_PATH_ALIASES: Record<string, CustomerPortalTab> = {
@@ -153,6 +154,7 @@ const INTERNAL_PATH_ALIASES: Record<string, InternalPortalTab> = {
   '/internal/audit-trail': 'audit_trail',
   '/internal/procurement': 'procurement_box',
   '/internal/planning': 'planning_box',
+  '/internal/sales-dashboard': 'sales_dashboard',
 };
 
 export const INTERNAL_TAB_PERMISSION: Record<InternalPortalTab, keyof ModulePermissions> = {
@@ -175,6 +177,7 @@ export const INTERNAL_TAB_PERMISSION: Record<InternalPortalTab, keyof ModulePerm
   audit_trail: 'overview',
   procurement_box: 'overview',
   planning_box: 'overview',
+  sales_dashboard: 'salesQuotations',
 };
 
 /** Retired customer routes (VIP wizard / process diagram) → the single standard inquiry journey. */
@@ -206,12 +209,15 @@ export function customerTabFromPath(pathname: string): CustomerPortalTab | null 
   return CUSTOMER_PATH_ALIASES[path] ?? null;
 }
 
-/** The Technical Office quotation page (Technical Office path) sits under the Technical Office tab. */
-const TECHNICAL_OFFICE_QUOTATION_PATH = /^\/internal\/technical-office\/quotations\/[^/]+$/;
+/**
+ * Pages under the Technical Office tab: a Sales quotation's TO page, a VIP request's page, and VIP Custom
+ * Cables (the list and one inquiry's build page).
+ */
+const TECHNICAL_OFFICE_SUB_PATHS = /^\/internal\/technical-office\/(?:(?:quotations|requests)\/[^/]+|vip-cables(?:\/[^/]+)?)$/;
 
 export function internalTabFromPath(pathname: string): InternalPortalTab | null {
   const path = normalizeAppPath(pathname);
-  if (TECHNICAL_OFFICE_QUOTATION_PATH.test(path)) return 'technical_office';
+  if (TECHNICAL_OFFICE_SUB_PATHS.test(path)) return 'technical_office';
   return INTERNAL_PATH_ALIASES[path] ?? null;
 }
 

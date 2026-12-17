@@ -127,9 +127,12 @@ describe('Where the boxes live', () => {
     // The tab list and the landing tab come from the pure rules in technicalOfficeTabs.ts (tested there).
     assert.match(shell, /items=\{technicalOfficeTabs\(viewer\)/);
     assert.match(shell, /initialTechnicalOfficeTab\(rawTab, viewer\)/);
-    for (const kept of ['<TechnicalOfficeDashboardS1', '<TechnicalOfficeDispatchQueueS2', '<TechnicalManagerOverviewS5', '<TechnicalOfficeMyWorkS6', '<TeDesignWorkbench']) {
+    for (const kept of ['<TechnicalOfficeDashboardS1', '<TechnicalOfficeDispatchQueueS2', '<TechnicalManagerOverviewS5', '<TechnicalOfficeMyWorkS6']) {
       assert.ok(shell.includes(kept), kept);
     }
+    // The manager's Dashboard is the office follow-up; the Design Workbench gave way to VIP Custom Cables.
+    assert.ok(shell.includes('<TeamFollowUpPage scope="office" />'));
+    assert.ok(!shell.includes('<TeDesignWorkbench'));
   });
 
   it('the live dashboard refreshes every 30 seconds while visible and has a Refresh button', () => {
@@ -158,7 +161,7 @@ describe('Where the boxes live', () => {
     const page = read('src/components/internal/DepartmentBoxPage.tsx');
     assert.match(page, /searchParams\.get\('inquiry'\)/);
     assert.match(page, /<DepartmentQuotationBox key=\{department\} department=\{department\}/);
-    const app = read('src/App.tsx');
+    const app = read('src/app/InternalPortalPages.tsx');
     assert.match(app, /internalTab === 'procurement_box' && <DepartmentBoxPage department="procurement" \/>/);
     assert.match(app, /internalTab === 'planning_box' && <DepartmentBoxPage department="planning" \/>/);
   });

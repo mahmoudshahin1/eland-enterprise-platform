@@ -11,6 +11,10 @@
  */
 import type { AssignView, AttentionTarget, FollowUpScope, SalesWhereNow } from '../../services/technicalOfficeDashboardApiService';
 import type { EngineerCard, LiveCardKey } from '../quotation-flow/ToFlowModel';
+import { VIP_CABLES_PATH } from '../../domain/technicalOfficeTabs';
+import { isInternalTabAllowed } from '../../domain/internalNavPolicy';
+import { flowActorRoles } from '../../domain/quotationFlow';
+import type { ModulePermissions } from '../../types';
 
 const TO = '/internal/technical-office';
 
@@ -70,7 +74,7 @@ export function followNowLink(card: FollowNowCard, scope: FollowUpScope, id: str
       nearLimit: 'nearLimit',
       vipOpen: 'myWork',
     };
-    if (card === 'vipOpen') return withParams(TO, { tab: 'my-work' });
+    if (card === 'vipOpen') return VIP_CABLES_PATH;
     return engineerBoxLink(map[card]);
   }
   const views: Record<FollowNowCard, AssignView> = {
@@ -124,24 +128,98 @@ export function salesFiltersFromSearch(search: string): { status?: string; regio
   return out;
 }
 
+/** What the reader of the company overview may open (each flag: the page is in their menu). */
+export interface OverviewLinkAccess {
+  technicalOffice: boolean;
+  /** The Technical Office manager (or an admin): his lists are the Assign screen, not the engineer box. */
+  technicalOfficeManager?: boolean;
+  sales: boolean;
+  costing: boolean;
+  procurement: boolean;
+  planning?: boolean;
+  orders: boolean;
+  masterData: boolean;
+}
+
+/**
+ * What a reader may open from the overview: a page in their role's menu that their permissions open
+ * (the same rules as the sidebar), so no card links to a page that would send them back home.
+ */
+export function overviewLinkAccess(roles: readonly string[], has: (key: keyof ModulePermissions) => boolean): OverviewLinkAccess {
+  const flow = flowActorRoles({ roles });
+  const tab = (t: Parameters<typeof isInternalTabAllowed>[0]) => isInternalTabAllowed(t, roles);
+  return {
+    technicalOffice: tab('technical_office') && has('technicalOffice'),
+    technicalOfficeManager: flow.technicalOfficeManager,
+    sales: tab('sales_quotations') && has('salesQuotations'),
+    costing: tab('costing_pricing') && has('costingPricing'),
+    procurement: tab('procurement_box') && flow.procurement,
+    planning: tab('planning_box') && flow.planning,
+    orders: tab('order_release') && (has('salesQuotations') || has('financeCollections') || has('ordersProduction')),
+    masterData: tab('master_data') && has('masterData'),
+  };
+}
+
+/** The Technical Office list behind an overview card: the manager's Assign screen, or the engineer's own lists. */
+function technicalOfficeCardLink(card: string, manager: boolean): string {
+  if (manager) {
+    switch (card) {
+      case 'inBox':
+        return assignLink('unassigned', { source: 'SALES' });
+      case 'inProgress':
+        return assignLink('in_progress');
+      case 'late':
+        return assignLink('late');
+      case 'vip':
+        return assignLink('open', { source: 'VIP' });
+      case 'releasedToday':
+        return assignLink('done_today');
+      default:
+        return assignLink('open');
+    }
+  }
+  switch (card) {
+    case 'inBox':
+      return engineerBoxLink('inBox');
+    case 'late':
+      return engineerBoxLink('late');
+    case 'releasedToday':
+      return engineerBoxLink('doneToday');
+    case 'vip':
+      return VIP_CABLES_PATH;
+    default:
+      return engineerBoxLink('myWork');
+  }
+}
+
 /** Company overview: the list behind each card, when the reader's role can open it (else no link). */
-export function overviewCardLink(section: string, card: string, can: { technicalOffice: boolean; sales: boolean; costing: boolean; procurement: boolean; orders: boolean; masterData: boolean }): string | null {
+export function overviewCardLink(section: string, card: string, can: OverviewLinkAccess): string | null {
   switch (section) {
     case 'sales':
       if (!can.sales) return null;
       return salesListLink({ whereNow: card === 'drafts' ? 'DRAFT' : card === 'returned' ? 'RETURNED' : card === 'priced' ? 'PRICED' : null });
     case 'technicalOffice':
       if (!can.technicalOffice) return null;
-      return card === 'vip' ? withParams(TO, { tab: 'my-work' }) : withParams(TO, { tab: 'quotations' });
+      return technicalOfficeCardLink(card, Boolean(can.technicalOfficeManager));
     case 'procurement':
-      return can.procurement ? '/internal/departments?box=procurement' : null;
+      return can.procurement ? '/internal/procurement' : null;
+    case 'planning':
+      return can.planning ? '/internal/planning' : null;
     case 'costing':
       return can.costing ? withParams('/internal/costing', { tab: 'quotation_box' }) : null;
     case 'orders':
-      return can.orders ? '/internal/order-release' : null;
+      return can.orders ? withParams('/internal/order-release', { stage: ORDER_STAGE_OF[card] ?? null }) : null;
     case 'masterData':
       return can.masterData ? '/internal/master-data' : null;
     default:
       return null;
   }
 }
+
+/** Order Release opens on the stage an Orders card counts. */
+const ORDER_STAGE_OF: Record<string, string> = {
+  poValidation: 'PO_VALIDATION',
+  financialRelease: 'FINANCIAL_RELEASE',
+  technicalRelease: 'TECHNICAL_RELEASE',
+  released: 'RELEASED',
+};

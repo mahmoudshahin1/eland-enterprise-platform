@@ -27,7 +27,8 @@ export type InternalNavTab =
   | 'order_release'
   | 'audit_trail'
   | 'procurement_box'
-  | 'planning_box';
+  | 'planning_box'
+  | 'sales_dashboard';
 
 /**
  * Pages retired for everyone (feedback items 28-29): Power BI Analytics repeats the overview's numbers,
@@ -42,7 +43,8 @@ export const RETIRED_INTERNAL_TABS: readonly InternalNavTab[] = [
 ];
 
 // The read-only company overview (/internal) is open to every internal role (feedback item 30).
-const SALES: readonly InternalNavTab[] = ['overview', 'sales_quotations', 'crm', 'customer_service', 'sales_orders', 'order_release'];
+// Sales also has its own dashboard (/internal/sales-dashboard), where it lands.
+const SALES: readonly InternalNavTab[] = ['sales_dashboard', 'overview', 'sales_quotations', 'crm', 'customer_service', 'sales_orders', 'order_release'];
 const TO_ENGINEER: readonly InternalNavTab[] = ['overview', 'technical_office'];
 // Master Data stays for the manager: Import Center approvals (approve / execute) are his job and live there.
 const TO_MANAGER: readonly InternalNavTab[] = ['overview', 'technical_office', 'master_data'];
@@ -74,13 +76,13 @@ export interface RoleHome {
 /**
  * Landing per role, in priority order for a user holding several roles (feedback items 18 and 25).
  * TO manager: his manager dashboard (Live dashboard). TO engineer: his box. Sales: the Sales dashboard
- * (the internal home). Other departments: their box or their stage of Order Release.
+ * (its own page; /internal stays the company overview). Other departments: their box or their stage of Order Release.
  */
 const ROLE_HOME: ReadonlyArray<readonly [string, RoleHome]> = [
   ['TECHNICAL_OFFICE_MANAGER', { tab: 'technical_office', search: '?tab=quotations-live' }],
   ['TECHNICAL_OFFICE_ENGINEER', { tab: 'technical_office', search: '?tab=quotations' }],
-  ['SALES_MANAGER', { tab: 'overview', search: '' }],
-  ['SALES_REPRESENTATIVE', { tab: 'overview', search: '' }],
+  ['SALES_MANAGER', { tab: 'sales_dashboard', search: '' }],
+  ['SALES_REPRESENTATIVE', { tab: 'sales_dashboard', search: '' }],
   ['COSTING_MANAGER', { tab: 'costing_pricing', search: '?tab=quotation_box' }],
   ['COSTING_USER', { tab: 'costing_pricing', search: '?tab=quotation_box' }],
   ['PROCUREMENT_MANAGER', { tab: 'procurement_box', search: '' }],

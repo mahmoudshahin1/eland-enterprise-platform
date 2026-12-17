@@ -6,7 +6,7 @@ import { DashboardStatCard } from '../common/DashboardStatCard';
 import { DashboardShell } from '../dashboard/DashboardShell';
 import { BarList, ChartFrame } from '../dashboard/DashboardCharts';
 import { useCompanyOverview } from '../dashboard/useDashboardData';
-import { overviewCardLink } from '../dashboard/dashboardLinks';
+import { overviewCardLink, overviewLinkAccess } from '../dashboard/dashboardLinks';
 
 interface InternalDashboardProps {
   /** Kept for the shell; the overview has no actions of its own. */
@@ -24,14 +24,7 @@ export const InternalDashboard: React.FC<InternalDashboardProps> = () => {
   const navigate = useNavigate();
   const overview = useCompanyOverview();
   const data = overview.data;
-  const can = {
-    technicalOffice: hasPermission('technicalOffice'),
-    sales: hasPermission('salesQuotations'),
-    costing: hasPermission('costingPricing'),
-    procurement: hasPermission('overview'),
-    orders: hasPermission('overview'),
-    masterData: hasPermission('masterData'),
-  };
+  const can = overviewLinkAccess([...(currentUser?.roles || []), currentUser?.role || ''], hasPermission);
 
   return (
     <div className="space-y-6" data-testid="company-overview">

@@ -11,6 +11,7 @@ import { INTERNAL_NEW_INQUIRY_PATH, internalPathForTab, isInternalNewInquiryPath
 
 export type InternalMenuIcon =
   | 'dashboard'
+  | 'company_overview'
   | 'technical_office'
   | 'quotations'
   | 'customer_requests'
@@ -48,6 +49,8 @@ interface MenuEntry extends Omit<InternalMenuItem, 'path'> {
 const SALES_QUOTATIONS = internalPathForTab('sales_quotations');
 
 const ENTRIES: readonly MenuEntry[] = [
+  // Sales has its own dashboard (its "Dashboard"); /internal is then its "Company overview" (see internalMenuItems).
+  { key: 'sales_dashboard', tab: 'sales_dashboard', label: 'Dashboard', group: 'Overview', icon: 'dashboard', allowed: ({ has, flow }) => flow.sales && has('salesQuotations') },
   { key: 'overview', tab: 'overview', label: 'Dashboard', group: 'Overview', icon: 'dashboard', allowed: () => true },
   { key: 'technical_office', tab: 'technical_office', label: 'Technical Office', group: 'Engineering', icon: 'technical_office', allowed: ({ has }) => has('technicalOffice') },
   // Sales: one list of quotations (with where each one is now), customer requests, and one New Quotation entry.
@@ -87,6 +90,18 @@ export function internalMenuItems(roles: readonly string[], has: (key: keyof Mod
   const items = ENTRIES.filter(
     (e) => !isInternalNavItemHidden(e.tab, roles) && isInternalTabAllowed(e.tab as InternalNavTab, roles) && e.allowed({ has, flow })
   ).map(({ allowed: _allowed, ...e }) => ({ ...e, path: e.path || internalPathForTab(e.tab) }));
+  // Two dashboards in one menu: the user's own keeps "Dashboard" and /internal reads "Company overview".
+  // The administrator's menu keeps "Dashboard" for the overview and names the Sales one.
+  const salesAt = items.findIndex((i) => i.key === 'sales_dashboard');
+  if (salesAt >= 0) {
+    if (flow.admin) {
+      const [sales] = items.splice(salesAt, 1);
+      const overviewAt = items.findIndex((i) => i.key === 'overview');
+      items.splice(overviewAt + 1, 0, { ...sales, label: 'Sales dashboard' });
+    } else {
+      for (const item of items) if (item.key === 'overview') Object.assign(item, { label: 'Company overview', icon: 'company_overview' });
+    }
+  }
   if (isV2PlatformAllowed(roles)) {
     items.push({ key: 'v2', tab: 'overview', label: 'V2 Platform', group: 'Administration', icon: 'v2', path: '/v2' });
   }

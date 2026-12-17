@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import {
   canOpenTechnicalOfficeTab,
   initialTechnicalOfficeTab,
+  technicalOfficeTabPage,
+  technicalOfficeTabRedirect,
   technicalOfficeTabs,
+  vipRequestBuildPath,
   type TechnicalOfficeViewer,
 } from './technicalOfficeTabs';
 
@@ -31,23 +34,30 @@ describe('Technical Office tabs', () => {
     assert.equal(canOpenTechnicalOfficeTab('my-work', manager), false);
   });
 
-  it('nobody has a Design Workbench tab, but ?tab=design still opens it (item 24)', () => {
-    for (const v of [manager, engineer, admin]) {
-      assert.equal(ids(v).includes('design'), false);
-      assert.equal(initialTechnicalOfficeTab('design', v), 'design');
-      assert.equal(canOpenTechnicalOfficeTab('design', v), true);
-    }
+  it('nobody has a Design Workbench tab; ?tab=design opens the VIP Custom Cables build page (items 24, 33)', () => {
+    for (const v of [manager, engineer, admin]) assert.equal((ids(v) as string[]).includes('design'), false);
+    assert.equal(technicalOfficeTabRedirect('design', 'tcr-1'), '/internal/technical-office/vip-cables/request%3Atcr-1');
+    assert.equal(technicalOfficeTabRedirect('design', null), '/internal/technical-office/vip-cables');
+    assert.equal(technicalOfficeTabRedirect('vip-cables', null), '/internal/technical-office/vip-cables');
+    assert.equal(technicalOfficeTabRedirect('quotations', null), null);
+    assert.equal(vipRequestBuildPath('tcr-1'), '/internal/technical-office/vip-cables/request%3Atcr-1');
   });
 
-  it('engineers keep My Work and the Quotation box and land on the box', () => {
-    assert.deepEqual(technicalOfficeTabs(engineer).map((t) => t.label), ['My Work', 'Quotation box']);
+  it('engineers keep My Work and the Quotation box, open VIP Custom Cables from a tab, and land on the box', () => {
+    assert.deepEqual(technicalOfficeTabs(engineer).map((t) => t.label), ['My Work', 'Quotation box', 'VIP Custom Cables']);
+    assert.equal(technicalOfficeTabPage('vip-cables'), '/internal/technical-office/vip-cables');
+    assert.equal(technicalOfficeTabPage('my-work'), null);
+    // A page tab never opens as a section of the Technical Office page.
+    assert.equal(initialTechnicalOfficeTab('vip-cables', engineer), 'my-work');
     assert.equal(initialTechnicalOfficeTab('', engineer), 'quotations');
     assert.equal(initialTechnicalOfficeTab('my_work', engineer), 'my-work');
     assert.equal(initialTechnicalOfficeTab('quotations-live', engineer), 'my-work');
   });
 
-  it('the administrator keeps every working tab and opens on the Dashboard', () => {
+  it('the administrator keeps every working tab and opens on the Dashboard; Dispatch Queue is VIP Custom Cables (item 20)', () => {
     assert.deepEqual(ids(admin), ['dashboard', 'queue', 'overview', 'my-work', 'quotations', 'quotations-live']);
+    assert.equal(technicalOfficeTabs(admin).find((t) => t.id === 'queue')?.label, 'VIP Custom Cables');
+    assert.equal(technicalOfficeTabs(admin).some((t) => t.label === 'Dispatch Queue'), false);
     assert.equal(initialTechnicalOfficeTab('', admin), 'dashboard');
   });
 });

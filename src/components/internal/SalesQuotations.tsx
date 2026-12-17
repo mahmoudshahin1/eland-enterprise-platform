@@ -13,6 +13,7 @@ import { SalesTechnicalPathWorkspace } from '../quotation-flow/SalesTechnicalPat
 import { useAuth } from '../../context/AuthContext';
 import { quotationFlowApi, type QuotationFlowDetail } from '../../services/quotationFlowApiService';
 import { PriorityBadge, StatusText, toStatusTone } from '../quotation-flow/FlowBits';
+import { salesFiltersFromSearch } from '../dashboard/dashboardLinks';
 
 interface SalesQuotationsProps {
   onAddNotification?: (notif: SystemNotification) => void;
@@ -65,6 +66,9 @@ const TechnicalPathBar: React.FC<{ inquiryId: string; reloadKey?: number; onOpen
     </div>
   );
 };
+
+/** New Quotation is a page of its own (header and breadcrumb of its own). */
+const isNewQuotationTab = (tab: Tab): boolean => tab === 'rfq_intake';
 
 const tabClass = (active: boolean) =>
   `border-b-[3px] px-[14px] py-3 text-[14px] tabular-nums ${
@@ -119,6 +123,11 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
 
   /** Switching away from New Quotation leaves its address, so the sidebar shows the right entry. */
   const selectTab = (next: Tab) => {
+    // New Quotation is its own page (with its own header): it always opens at its own address.
+    if (next === 'rfq_intake' && !onNewInquiryPath) {
+      navigate(INTERNAL_NEW_INQUIRY_PATH);
+      return;
+    }
     setTab(next);
     if (onNewInquiryPath && next !== 'rfq_intake') navigate(internalPathForTab('sales_quotations'), { replace: true });
     // Keep the address on the open tab, so the sidebar highlights the matching entry.
@@ -134,6 +143,9 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
 
   return (
     <div className="space-y-4">
+      {/* The New Quotation page has its own header and breadcrumb: the workbench header and tabs stay off it. */}
+      {!isNewQuotationTab(tab) && (
+        <>
       <PageHeader
         className="mb-0"
         title="Sales quotations"
@@ -162,6 +174,8 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
           Technical Office path
         </button>
       </div>
+        </>
+      )}
 
       <div hidden={tab !== 'requests'}>
         <SalesWorkbench
@@ -233,6 +247,7 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
       {tab === 'technical_path' && (
         <SalesTechnicalPathWorkspace
           initialInquiryId={pathInquiryId}
+          initialFilters={salesFiltersFromSearch(location.search)}
           onOpenQuotation={(inquiryId) => {
             setQuotationInquiryId(inquiryId);
             setTab('quotations');

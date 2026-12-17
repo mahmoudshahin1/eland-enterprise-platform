@@ -28,6 +28,10 @@ describe('internalNavPolicy: one menu per role', () => {
         assert.equal(isInternalTabAllowed(tab, [role]), false, `${role} must not reach ${tab}`);
       }
       assert.equal(isV2PlatformAllowed([role]), false);
+      assert.equal(isInternalTabAllowed('sales_dashboard', [role]), true, `${role} has the Sales dashboard`);
+    }
+    for (const role of ['TECHNICAL_OFFICE_ENGINEER', 'TECHNICAL_OFFICE_MANAGER', 'COSTING_USER', 'PROCUREMENT_USER', 'FINANCE_MANAGER', 'AUDITOR']) {
+      assert.equal(isInternalTabAllowed('sales_dashboard', [role]), false, `${role} has no Sales dashboard`);
     }
   });
 
@@ -71,8 +75,8 @@ describe('internalNavPolicy: every role lands on its own dashboard (items 18, 25
   it('maps each seeded role to its home', () => {
     assert.deepEqual(roleHome(['TECHNICAL_OFFICE_MANAGER']), { tab: 'technical_office', search: '?tab=quotations-live' });
     assert.deepEqual(roleHome(['TECHNICAL_OFFICE_ENGINEER']), { tab: 'technical_office', search: '?tab=quotations' });
-    assert.deepEqual(roleHome(['SALES_MANAGER']), { tab: 'overview', search: '' });
-    assert.deepEqual(roleHome(['SALES_REPRESENTATIVE']), { tab: 'overview', search: '' });
+    assert.deepEqual(roleHome(['SALES_MANAGER']), { tab: 'sales_dashboard', search: '' });
+    assert.deepEqual(roleHome(['SALES_REPRESENTATIVE']), { tab: 'sales_dashboard', search: '' });
     assert.deepEqual(roleHome(['COSTING_USER']), { tab: 'costing_pricing', search: '?tab=quotation_box' });
     assert.deepEqual(roleHome(['PROCUREMENT_USER']), { tab: 'procurement_box', search: '' });
     assert.deepEqual(roleHome(['PLANNING_USER']), { tab: 'planning_box', search: '' });

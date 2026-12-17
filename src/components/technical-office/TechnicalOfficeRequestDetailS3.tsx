@@ -19,6 +19,7 @@ import { TechnicalOfficeAssignControl } from './TechnicalOfficeAssignControl';
 import { RequestHistoryList } from './RequestHistoryList';
 import { RequestedParametersList } from './RequestedParametersList';
 import { requestedParameters } from './designWorkbenchPresentation';
+import { vipRequestBuildPath } from '../../domain/technicalOfficeTabs';
 import {
   canAnswerCustomerOnRequest,
   canAssignFromRow,
@@ -56,7 +57,8 @@ export const TechnicalOfficeRequestDetailS3: React.FC<{ requestId: string }> = (
   const open = isWithTechnicalOffice(state);
   const sla = computeStageSla(request.updatedAt, state);
   const primary = requestPrimaryAction({ state, holderUserId: request.holderUserId, canManage });
-  const openDesign = () => navigate(`/internal/technical-office?tab=design&request=${encodeURIComponent(request.id)}`);
+  // The cable is built on the VIP Custom Cables build page of the request's inquiry (items 20, 33).
+  const openDesign = () => navigate(vipRequestBuildPath(request.id));
   const assignControl = (primaryStyle: boolean) => (
     <TechnicalOfficeAssignControl
       requestId={request.id}
@@ -80,7 +82,7 @@ export const TechnicalOfficeRequestDetailS3: React.FC<{ requestId: string }> = (
       hidden: primary.kind !== 'submit_for_approval',
       onClick: () => page.transition('mark_cable_created'),
     },
-    { id: 'design', label: 'Open design workbench', inMenu: true, hidden: state === 'CABLE_CREATED', onClick: openDesign },
+    { id: 'design', label: 'Open build page', inMenu: true, hidden: state === 'CABLE_CREATED', onClick: openDesign },
     {
       id: 'return',
       label: 'Return to engineer',

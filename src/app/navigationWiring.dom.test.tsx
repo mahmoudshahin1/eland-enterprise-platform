@@ -1,0 +1,265 @@
+/**
+ * WP-W, pressed in a real DOM (jsdom) with a mocked server: each role signs in, lands on its own page
+ * through the same shell rules the app uses (resolveShellNavigation + InternalPortalPages), and the
+ * wired routes open from real clicks:
+ * - Sales lands on the Sales dashboard; a chart bar opens the Sales list already filtered (items 18, 31).
+ * - The TO manager has three tabs: Dashboard (office follow-up), Assign (with VIP rows) and Live (19, 34).
+ * - A TO engineer opens VIP Custom Cables from a tab and a build page from the list; old Design
+ *   Workbench links open the build page (items 20, 24, 33).
+ * - The New Quotation route shows only the New Quotation page's own header.
+ */
+import { afterEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import React, { Suspense } from 'react';
+import { Navigate, useLocation } from 'react-router-dom';
+import { installDom, mount, skip, type FetchCall, type TestUser } from '../components/dashboard/domTestHarness';
+import { emptyHistory } from '../components/cable-build/cableBuildTestData';
+import { useAuth } from '../context/AuthContext';
+import { resolveShellNavigation } from './shellRoutes';
+import { InternalPortalPages } from './InternalPortalPages';
+
+const NOW = new Date().toISOString();
+
+/** The internal shell's routing as AuthenticatedApp runs it: redirect, else the internal pages. */
+const Shell: React.FC = () => {
+  const { currentUser } = useAuth();
+  const location = useLocation();
+  if (!currentUser) return null;
+  const decision = resolveShellNavigation({ isAuthenticated: true, user: currentUser, pathname: location.pathname });
+  if (decision.action === 'redirect') return <Navigate to={decision.to} replace />;
+  return (
+    <Suspense fallback={null}>
+      <InternalPortalPages onAddNotification={() => undefined} />
+    </Suspense>
+  );
+};
+
+const salesRep: TestUser = { id: 's1', fullName: 'Sara Sales', roles: ['SALES_REPRESENTATIVE'], permissions: { overview: true, salesQuotations: true } };
+const manager: TestUser = { id: 'm1', fullName: 'Mona Manager', roles: ['TECHNICAL_OFFICE_MANAGER'], permissions: { overview: true, technicalOffice: true, masterData: true } };
+const engineer: TestUser = { id: 'e1', fullName: 'Omar Engineer', roles: ['TECHNICAL_OFFICE_ENGINEER'], permissions: { overview: true, technicalOffice: true } };
+
+const where = (key: string, label: string, count: number) => ({ key, label, count });
+const salesDashboard = {
+  generatedAt: NOW,
+  scope: 'mine',
+  totals: { open: 6, drafts: 1, waitingOnSales: 1, priced: 2, atTechnicalOffice: 3, atCosting: 1, sentMonth: 7, avgTurnaroundDays: 2.1, turnaroundMeasured: 5 },
+  byWhereNow: [where('TECHNICAL_OFFICE', 'Technical Office', 3), where('COSTING', 'Costing', 1), where('PRICED', 'Priced', 2)],
+  byRegion: [{ region: 'EXPORT_AFRICA', label: 'Export Africa', counts: { DRAFT: 0, TECHNICAL_OFFICE: 2, PROCUREMENT: 0, COSTING: 1, RETURNED: 0, PRICED: 0, REJECTED: 0 }, open: 3 }],
+  trend: [{ day: NOW.slice(0, 10), total: 2 }],
+  oldest: [],
+  customers: [],
+  reps: [],
+  attention: [],
+};
+
+const counts = (sales: number, vip: number) => ({ sales, vip, total: sales + vip });
+const assignSummary = {
+  generatedAt: NOW,
+  cards: {
+    open: counts(1, 1),
+    unassigned: counts(1, 1),
+    in_progress: counts(0, 0),
+    on_hold: counts(0, 0),
+    at_procurement: counts(0, 0),
+    near_limit: counts(0, 0),
+    late: counts(0, 0),
+    done_today: counts(0, 0),
+  },
+  engineers: [{ id: 'e1', name: 'Omar Engineer', teamName: 'Local', marketRegion: 'LOCAL', open: 1, late: 0 }],
+};
+const vipAssignRow = {
+  kind: 'VIP',
+  key: 'vip:inq-9',
+  number: 'INQ26-00900',
+  versionNo: null,
+  requestNumbers: ['TCR-2026-001'],
+  requestIds: ['tcr-1'],
+  inquiryId: 'inq-9',
+  customerName: 'Eland Cables',
+  projectName: null,
+  cableCount: 1,
+  cables: ['Cu/XLPE/PVC 4x240'],
+  sentByName: 'Eland portal',
+  sentAt: NOW,
+  marketRegion: 'LOCAL',
+  priority: 'NORMAL',
+  status: 'in_progress',
+  statusLabel: 'In design',
+  assigneeId: 'e1',
+  assigneeName: 'Omar Engineer',
+  timer: { tone: 'ON_TIME', label: '0.5 of 3 days' },
+  attachmentCount: 0,
+  lastActionAt: NOW,
+  isUpdate: false,
+  flow: null,
+};
+
+const output = { released: 0, returned: 0, rejected: 0, finished: 0 };
+const officeFollowUp = {
+  scope: 'office',
+  id: null,
+  label: 'Whole office',
+  generatedAt: NOW,
+  today: NOW.slice(0, 10),
+  weekStart: NOW.slice(0, 10),
+  monthStart: NOW.slice(0, 10),
+  limited: false,
+  people: [],
+  now: { open: 2, inProgress: 1, onHold: 0, atProcurement: 0, inBox: 1, late: 0, nearLimit: 0, vipOpen: 1, oldest: [] },
+  output: { today: output, week: output, month: output, trend: [] },
+  time: { avgHoursToTake: null, avgWorkingDaysPerQuotation: null, avgWorkingHoursPerCable: null, holdHoursThisWeek: 0 },
+  quality: { rightFirstTimePct: null, releasedMonth: 0, cameBack: 0, returnedToSales: 0, rejected: 0, versionsPerQuotation: null },
+  sla: { onTimePct: null, latePct: null, finishedMonth: 0, lateNow: 0, nearLimitNow: 0 },
+  reuse: { cables: 0, matched: 0, built: 0, reusePct: null },
+  load: { averageOpen: 1, rows: [], next: null },
+  teams: [],
+};
+
+const vipRequest = (id: string) => ({
+  id,
+  requestNumber: `TCR-2026-${id}`,
+  state: 'TO_IN_REVIEW',
+  inquiryId: 'inq-9',
+  inquiryNumber: 'INQ26-00900',
+  customerName: 'Eland Cables',
+  lineId: null,
+  lineNumber: 1,
+  description: 'Cu/XLPE/SWA/PVC 0.6/1 kV 4x240 mm2',
+  requestedLengthMeters: 1200,
+  requestedQuantity: null,
+  configuration: null,
+  holderUserId: 'e1',
+  holderName: 'Omar Engineer',
+  createdMaterialNumber: null,
+  lastReason: null,
+  lineCosted: false,
+  processCode: null,
+  approvedByUserName: null,
+  approvedAt: null,
+  createdAt: NOW,
+  updatedAt: NOW,
+});
+const vipGroup = {
+  key: 'inq-9',
+  inquiryId: 'inq-9',
+  inquiryNumber: 'INQ26-00900',
+  customerName: 'Eland Cables',
+  cables: [{ request: vipRequest('001'), params: { conductor: 'CU', cores: 4, sizeMm2: 240 }, requestedDescription: 'CU 4x240', uploadedDesigns: [], candidates: [], history: emptyHistory }],
+};
+
+function route(call: FetchCall) {
+  const u = new URL(call.url, 'http://localhost');
+  const p = u.pathname;
+  if (p === '/api/quotation-flow/sales/dashboard') return { body: salesDashboard };
+  if (p === '/api/quotation-flow/sales/quotations') return { body: { page: 1, pageSize: 25, total: 0, rows: [] } };
+  if (p === '/api/quotation-flow/technical-office/assign/summary') return { body: assignSummary };
+  if (p === '/api/quotation-flow/technical-office/assign') return { body: { page: 1, pageSize: 25, total: 1, view: 'unassigned', rows: [vipAssignRow] } };
+  if (p === '/api/quotation-flow/technical-office/filter-options') return { body: { salesAgents: [], engineers: [] } };
+  if (p === '/api/quotation-flow/technical-office/follow-up') return { body: officeFollowUp };
+  if (p === '/api/custom-cable-requests' && u.searchParams.get('stage') === 'technical_office') {
+    return { body: { requests: [vipRequest('001')], statusCounts: {} } };
+  }
+  if (p.startsWith('/api/custom-cable-requests/library/vip/')) return { body: vipGroup };
+  return undefined;
+}
+
+const gets = (calls: FetchCall[], path: string) =>
+  calls.filter((c) => c.method === 'GET' && new URL(c.url, 'http://localhost').pathname === path).map((c) => new URL(c.url, 'http://localhost').searchParams);
+
+/** The labels of the Technical Office page's own tab bar. */
+const toTabs = (host: HTMLElement) =>
+  Array.from(host.querySelectorAll('[aria-label="Technical Office sections"] [role="tab"]')).map((t) => t.textContent?.trim());
+
+describe('WP-W wiring in a real DOM', { skip }, () => {
+  let env: ReturnType<typeof installDom> | null = null;
+  let ui: Awaited<ReturnType<typeof mount>> | null = null;
+  const start = async (user: TestUser, url: string) => {
+    env = installDom(user, route);
+    ui = await mount(<Shell />, url);
+    return { ui, calls: env.calls };
+  };
+  afterEach(async () => {
+    await ui?.unmount();
+    env?.restore();
+    ui = null;
+    env = null;
+  });
+
+  it('Sales signs in on the Sales dashboard; a chart bar opens the Sales list already filtered (items 18, 31)', async () => {
+    const { ui, calls } = await start(salesRep, '/');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-where-now"]')), 'the Sales dashboard');
+    assert.equal(ui.where.path, '/internal/sales-dashboard');
+    assert.match(ui.text(), /Sales dashboard/);
+
+    await ui.click(ui.button(/Costing: 1\. Show the list/, ui.byTestId('sales-where-now')));
+    assert.equal(ui.where.path, '/internal/quotations');
+    await ui.waitFor(() => gets(calls, '/api/quotation-flow/sales/quotations').length > 0, 'the Sales list');
+    const q = gets(calls, '/api/quotation-flow/sales/quotations').at(-1)!;
+    assert.deepEqual([q.get('status'), q.get('scope')], ['COSTING', 'mine'], 'the list loads filtered to Costing, own quotations');
+    const status = ui.all('select').find((s) => Array.from((s as HTMLSelectElement).options).some((o) => o.value === 'COSTING')) as HTMLSelectElement;
+    assert.equal(status.value, 'COSTING', 'the Status filter shows the stage');
+  });
+
+  it('Sales: a region on the dashboard opens the list filtered to that region', async () => {
+    const { ui, calls } = await start(salesRep, '/internal/sales-dashboard');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-by-region"]')), 'the region chart');
+    await ui.click(ui.button('Export Africa', ui.byTestId('sales-by-region')));
+    await ui.waitFor(() => gets(calls, '/api/quotation-flow/sales/quotations').length > 0, 'the Sales list');
+    const q = gets(calls, '/api/quotation-flow/sales/quotations').at(-1)!;
+    assert.deepEqual([q.get('region'), q.get('status')], ['EXPORT_AFRICA', null]);
+  });
+
+  it('the TO manager has three tabs: Dashboard is the office follow-up, Assign holds the VIP rows, Live (items 19, 32, 34)', async () => {
+    const { ui, calls } = await start(manager, '/');
+    await ui.waitFor(() => toTabs(ui.host).length > 0, 'the Technical Office tabs');
+    assert.equal(ui.where.path, '/internal/technical-office');
+    assert.equal(new URLSearchParams(ui.where.search).get('tab'), 'quotations-live');
+    assert.deepEqual(toTabs(ui.host), ['Dashboard', 'Assign', 'Live dashboard']);
+
+    await ui.click(ui.button('Dashboard'));
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="team-follow-up"]')), 'the office follow-up page');
+    assert.equal(gets(calls, '/api/quotation-flow/technical-office/follow-up').at(-1)!.get('scope'), 'office');
+    assert.equal(new URLSearchParams(ui.where.search).get('tab'), 'dashboard');
+
+    await ui.click(ui.button('Assign'));
+    await ui.waitFor(() => ui.all('[data-testid="assign-row"]').length === 1, 'the Assign rows');
+    const row = ui.all('[data-testid="assign-row"]')[0];
+    assert.ok(ui.button(/Reassign/, row), 'a VIP request already with an engineer can be reassigned from the row');
+    // The manager opens the VIP request's own page.
+    await ui.click(row.querySelector('td') as HTMLElement);
+    assert.equal(ui.where.path, '/internal/technical-office/requests/tcr-1');
+    await ui.waitFor(() => env!.calls.some((c) => c.url.includes('/api/custom-cable-requests/tcr-1/detail')), 'the request page');
+  });
+
+  it('a TO engineer opens VIP Custom Cables from a tab, then a build page from the list (items 20, 33)', async () => {
+    const { ui, calls } = await start(engineer, '/');
+    await ui.waitFor(() => toTabs(ui.host).length > 0, 'the Technical Office tabs');
+    assert.deepEqual(toTabs(ui.host), ['My Work', 'Quotation box', 'VIP Custom Cables']);
+
+    await ui.click(ui.button('VIP Custom Cables'));
+    assert.equal(ui.where.path, '/internal/technical-office/vip-cables');
+    await ui.waitFor(() => ui.all('[data-testid="vip-group-row"]').length === 1, 'the VIP list');
+    await ui.click(ui.all('[data-testid="vip-group-row"]')[0]);
+    assert.equal(ui.where.path, '/internal/technical-office/vip-cables/inq-9');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="vip-build-page"]')), 'the build page');
+    assert.ok(calls.some((c) => c.url.endsWith('/library/vip/inq-9')));
+
+    await ui.click(ui.byTestId('vip-back'));
+    assert.equal(ui.where.path, '/internal/technical-office/vip-cables');
+  });
+
+  it("an old Design Workbench link opens the request's build page", async () => {
+    const { ui, calls } = await start(engineer, '/internal/technical-office?tab=design&request=001');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="vip-build-page"]')), 'the build page');
+    assert.equal(ui.where.path, '/internal/technical-office/vip-cables/request%3A001');
+    assert.ok(calls.some((c) => c.url.endsWith('/library/vip/request%3A001')));
+  });
+
+  it('the New Quotation route shows only the New Quotation page header', async () => {
+    const { ui } = await start(salesRep, '/internal/new-inquiry');
+    await ui.waitFor(() => /NEW QUOTATION/.test(ui.text()), 'the New Quotation page');
+    assert.equal(ui.host.querySelector('[aria-label="Sales workspace"]'), null, 'no Sales workbench tabs');
+    assert.equal(ui.host.querySelector('[data-testid="sales-new-inquiry"]'), null, 'no workbench header');
+    assert.doesNotMatch(ui.text(), /Sales quotationsRequests ready for Sales/);
+  });
+});

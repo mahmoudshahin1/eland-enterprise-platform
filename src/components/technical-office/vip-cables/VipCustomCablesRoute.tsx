@@ -3,13 +3,9 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
 import { PageHeader } from '../../ui/PageHeader';
 import { VipCustomCablesWorkspace } from './VipCustomCablesWorkspace';
+import { VIP_CABLES_PATH, vipCableBuildPath } from '../../../domain/technicalOfficeTabs';
 
-export const VIP_CABLES_PATH = '/internal/technical-office/vip-cables';
-
-/** The path of one inquiry's build page (an inquiry id, or `request:<id>`). */
-export function vipCableBuildPath(groupKey: string): string {
-  return `${VIP_CABLES_PATH}/${encodeURIComponent(groupKey)}`;
-}
+export { VIP_CABLES_PATH, vipCableBuildPath };
 
 /**
  * Routes `/internal/technical-office/vip-cables` (the list) and `/internal/technical-office/vip-cables/:groupKey`
@@ -24,7 +20,7 @@ export const VipCustomCablesRoute: React.FC = () => {
       {!groupKey && (
         <PageHeader
           className="mb-0"
-          breadcrumbs={[{ label: 'Technical Office' }, { label: 'VIP Custom Cables' }]}
+          breadcrumbs={[{ label: 'Technical Office', onClick: () => navigate('/internal/technical-office') }, { label: 'VIP Custom Cables' }]}
           title="VIP Custom Cables"
           description="Eland customer cables to build, one page per inquiry."
         />

@@ -12,7 +12,8 @@ describe('internal navigation: the Cable Parameters page is retired', () => {
   });
 
   it('old links to /internal/cable-parameters open the inquiries page instead of the builder', () => {
-    const app = read('src/App.tsx');
+    const app = read('src/app/InternalPortalPages.tsx');
+    assert.doesNotMatch(read('src/App.tsx'), /CableConfiguratorHub/);
     assert.doesNotMatch(app, /CableConfiguratorHub/);
     assert.match(app, /internalTab === 'cable_configurator' && <Navigate to=\{internalPathForTab\('sales_quotations'\)\} replace \/>/);
   });
