@@ -81,6 +81,7 @@ import {
   upsertInquiryLineAttachment,
 } from './attachmentRepository';
 import { resolveLegacyInquiryParam } from './legacyInquiryNumber';
+import type { CreateQuotationInput } from '../domain/commercialDomain';
 
 /** Create and change requests (not reads) are Sales work: Finance and the others only view. */
 function isWriteMethod(method: string | undefined): boolean {
@@ -1034,11 +1035,20 @@ inquiriesRouter.post('/:id/approve', async (req, res) => {
   }
 });
 
+/**
+ * The offer fields a client may send when it creates a quotation (offer). The offer number is never taken
+ * from the client: the server numbers it (a Sales quotation's own number, held by its lock, or the QUO counter).
+ */
+function offerInputFromBody(body: unknown): Partial<CreateQuotationInput> {
+  const { quotationNumber: _clientNumber, ...rest } = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  return rest as Partial<CreateQuotationInput>;
+}
+
 inquiriesRouter.post('/:id/quotation', async (req, res) => {
   const actor = await requireQuotationAuth(req, res);
   if (!actor) return;
   try {
-    const quotation = await createQuotationFromInquiry({ inquiryId: req.params.id, ...(req.body || {}) }, actor);
+    const quotation = await createQuotationFromInquiry({ ...offerInputFromBody(req.body), inquiryId: req.params.id }, actor);
     res.status(201).json({ quotation, message: 'Quotation generated from inquiry successfully.' });
   } catch (err: any) {
     if (err.code === 'EMPTY_INQUIRY') return res.status(400).json({ error: err.message });
@@ -1182,18 +1192,19 @@ quotationsRouter.post('/', async (req, res) => {
   const actor = await requireQuotationAuth(req, res);
   if (!actor) return;
 
-  const body = req.body || {};
+  const body = offerInputFromBody(req.body);
   if (!body.inquiryId) {
     return res.status(400).json({ error: 'inquiryId is required to create a quotation.' });
   }
 
   try {
-    const quotation = await createQuotationFromInquiry(body, actor);
+    const quotation = await createQuotationFromInquiry(body as CreateQuotationInput, actor);
     res.status(201).json({ quotation, message: 'Commercial quotation Version 1 created successfully.' });
   } catch (err: any) {
     if (err.code === 'EMPTY_INQUIRY') return res.status(400).json({ error: err.message });
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
+    if (err.code === 'INVALID_STATE' || err.code === 'CONFLICT') return res.status(409).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
   }
 });

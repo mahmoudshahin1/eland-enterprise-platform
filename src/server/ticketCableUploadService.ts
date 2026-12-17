@@ -87,63 +87,73 @@ export interface StagedTicketSheet {
   }>;
 }
 
-async function loadWorkbookWithFallback(file: WorkbookFile): Promise<{
+interface LoadedWorkbook {
   discovery: WorkbookDiscovery;
   readSheetRows: (sheetIndex: number, fromRow: number) => AsyncIterable<WorkbookRow>;
-}> {
-  try {
-    const discovery = await discoverWorkbook(file);
-    return {
-      discovery,
-      readSheetRows: (sheetIndex, fromRow) => readRows(file, sheetIndex, { fromRow }),
-    };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    // ExcelJS streaming WorkbookReader throws when ZIP places sharedStrings/rels before workbook.xml
-    // (common on SheetJS/ExcelJS-authored small .xlsx files). Fall back cleanly via SheetJS rows + discovery helpers.
-    if (file.kind !== 'xlsx' || !msg.includes("reading 'sheets'")) throw err;
-    const buffer = await fs.readFile(file.path);
-    const wb = XLSX.read(buffer, { type: 'buffer', cellDates: true });
-    const rowsByIndex = new Map<number, WorkbookRow[]>();
-    const sheets: SheetDiscovery[] = [];
-    const headerHashes: Record<string, string> = {};
+}
 
-    wb.SheetNames.forEach((sheetName, sheetIndex) => {
-      const ws = wb.Sheets[sheetName];
-      const aoa = XLSX.utils.sheet_to_json<CellValue[]>(ws, { header: 1, defval: null });
-      const rows: WorkbookRow[] = [];
-      aoa.forEach((cells, idx) => {
-        if (!cells.every((c) => c === null || c === undefined || String(c).trim() === '')) {
-          rows.push({ rowNumber: idx + 1, cells });
-        }
-      });
-      rowsByIndex.set(sheetIndex, rows);
-      const excludedReason = classifyExclusion(sheetName, rows);
-      const header = !excludedReason && rows.length > 0 ? detectHeaderRow(rows) : null;
-      const profiled = header ? profileColumnsAtHeaderRow(rows, header.rowNumber) : { columns: [], sample: [] };
-      if (header) headerHashes[sheetName] = `${sheetName}:${header.rowNumber}`;
-      sheets.push({
-        sheetIndex,
-        sheetName,
-        rowCount: rows.length,
-        dataRowCount: header ? rows.filter((r) => r.rowNumber > header.rowNumber).length : 0,
-        maxColumns: Math.max(0, ...rows.map((r) => r.cells.length)),
-        excludedReason,
-        header,
-        columns: profiled.columns,
-        sample: profiled.sample,
-      });
+/** The Import Center readers (ExcelJS streaming reader for .xlsx). */
+async function loadWorkbookWithImportCenter(file: WorkbookFile): Promise<LoadedWorkbook> {
+  return {
+    discovery: await discoverWorkbook(file),
+    readSheetRows: (sheetIndex, fromRow) => readRows(file, sheetIndex, { fromRow }),
+  };
+}
+
+/**
+ * ExcelJS's streaming WorkbookReader fails at random on .xlsx files written by SheetJS ("Cannot read
+ * properties of undefined (reading 'sheets')"): it handles the ZIP entries as they stream in, and whether
+ * the workbook part was read before a sheet needs it depends on timing, not on the file. The same file can
+ * pass once and fail the next time, in discovery or later while the rows are read.
+ */
+function isExcelJsStreamingSheetsError(file: WorkbookFile, err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return file.kind === 'xlsx' && msg.includes("reading 'sheets'");
+}
+
+/** The same discovery and rows read whole with SheetJS (used when the streaming reader fails, see above). */
+async function loadWorkbookWithSheetJs(file: WorkbookFile): Promise<LoadedWorkbook> {
+  const buffer = await fs.readFile(file.path);
+  const wb = XLSX.read(buffer, { type: 'buffer', cellDates: true });
+  const rowsByIndex = new Map<number, WorkbookRow[]>();
+  const sheets: SheetDiscovery[] = [];
+  const headerHashes: Record<string, string> = {};
+
+  wb.SheetNames.forEach((sheetName, sheetIndex) => {
+    const ws = wb.Sheets[sheetName];
+    const aoa = XLSX.utils.sheet_to_json<CellValue[]>(ws, { header: 1, defval: null });
+    const rows: WorkbookRow[] = [];
+    aoa.forEach((cells, idx) => {
+      if (!cells.every((c) => c === null || c === undefined || String(c).trim() === '')) {
+        rows.push({ rowNumber: idx + 1, cells });
+      }
     });
+    rowsByIndex.set(sheetIndex, rows);
+    const excludedReason = classifyExclusion(sheetName, rows);
+    const header = !excludedReason && rows.length > 0 ? detectHeaderRow(rows) : null;
+    const profiled = header ? profileColumnsAtHeaderRow(rows, header.rowNumber) : { columns: [], sample: [] };
+    if (header) headerHashes[sheetName] = `${sheetName}:${header.rowNumber}`;
+    sheets.push({
+      sheetIndex,
+      sheetName,
+      rowCount: rows.length,
+      dataRowCount: header ? rows.filter((r) => r.rowNumber > header.rowNumber).length : 0,
+      maxColumns: Math.max(0, ...rows.map((r) => r.cells.length)),
+      excludedReason,
+      header,
+      columns: profiled.columns,
+      sample: profiled.sample,
+    });
+  });
 
-    return {
-      discovery: { sheets, fingerprint: { sheetNames: wb.SheetNames, headerHashes } },
-      readSheetRows: async function* (sheetIndex, fromRow) {
-        for (const r of rowsByIndex.get(sheetIndex) ?? []) {
-          if (r.rowNumber >= fromRow) yield r;
-        }
-      },
-    };
-  }
+  return {
+    discovery: { sheets, fingerprint: { sheetNames: wb.SheetNames, headerHashes } },
+    readSheetRows: async function* (sheetIndex, fromRow) {
+      for (const r of rowsByIndex.get(sheetIndex) ?? []) {
+        if (r.rowNumber >= fromRow) yield r;
+      }
+    },
+  };
 }
 
 /**
@@ -151,7 +161,17 @@ async function loadWorkbookWithFallback(file: WorkbookFile): Promise<{
  * without mocking the individual Import Center modules).
  */
 export async function processTicketWorkbookFile(file: WorkbookFile): Promise<StagedTicketSheet[]> {
-  const { discovery, readSheetRows } = await loadWorkbookWithFallback(file);
+  try {
+    return await stageTicketWorkbook(await loadWorkbookWithImportCenter(file));
+  } catch (err) {
+    // The streaming reader's random failure (discovery or a later row read): stage the whole file again
+    // from SheetJS, so no sheet is half read by one reader and half by the other.
+    if (!isExcelJsStreamingSheetsError(file, err)) throw err;
+    return stageTicketWorkbook(await loadWorkbookWithSheetJs(file));
+  }
+}
+
+async function stageTicketWorkbook({ discovery, readSheetRows }: LoadedWorkbook): Promise<StagedTicketSheet[]> {
   const results: StagedTicketSheet[] = [];
 
   for (const sheet of discovery.sheets) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { buildFamilies, isRenumbered } from './salesQuotationRenumber';
+import { buildFamilies, isRenumbered, isRenumberedRow } from './salesQuotationRenumber';
 import { nextOfferVersionNo, salesQuotationFirstNumber } from './salesQuotationOfferNumber';
 import { commercialMetadataForCopy } from '../domain/inquiryPortalLifecycle';
 
@@ -96,5 +96,24 @@ describe('copy as new drops the renumber bookkeeping (item 6 fix)', () => {
     // Copied by an older release: the mark and the list are the source version's.
     assert.equal(isRenumbered({ inquiryNumber: 'INQ26-00044', commercialMetadata: { ...mark, legacyInquiryNumbers: ['INQ26-00019'] } }, 'INQ'), false);
     assert.equal(isRenumbered({ inquiryNumber: 'QUO26-00019', commercialMetadata: { legacyInquiryNumbers: ['INQ26-00019'] } }, 'INQ'), false);
+  });
+
+  it('the bucket scan decides from the mark and the first old number alone, as isRenumbered does', () => {
+    const at = '2026-12-01T00:00:00.000Z';
+    // Renumbered: its own number lost the INQ prefix.
+    assert.equal(isRenumberedRow({ inquiryNumber: 'QUO26-00019-V2', renumberedAt: at, firstLegacyNumber: 'INQ26-00019-V2' }, 'INQ'), true);
+    // Kept its old stored number on a clash: the first old number is that number (case does not matter).
+    assert.equal(isRenumberedRow({ inquiryNumber: 'INQ26-00019-V2', renumberedAt: at, firstLegacyNumber: 'inq26-00019-v2' }, 'INQ'), true);
+    // Copied by an older release: the first old number is the source's, not its own.
+    assert.equal(isRenumberedRow({ inquiryNumber: 'INQ26-00044', renumberedAt: at, firstLegacyNumber: 'INQ26-00019' }, 'INQ'), false);
+    assert.equal(isRenumberedRow({ inquiryNumber: 'INQ26-00044', renumberedAt: at, firstLegacyNumber: null }, 'INQ'), false);
+    // No mark (missing, empty or not a string): never renumbered.
+    for (const renumberedAt of [null, undefined, '', 17]) {
+      assert.equal(isRenumberedRow({ inquiryNumber: 'QUO26-00019', renumberedAt, firstLegacyNumber: 'INQ26-00019' }, 'INQ'), false);
+    }
+    // isRenumbered reads the same two values from the whole metadata: the first non-empty string old number.
+    const meta = { salesQuotationRenumberedAt: at, legacyInquiryNumbers: [3, '  ', 'INQ26-00019-V2'] };
+    assert.equal(isRenumbered({ inquiryNumber: 'INQ26-00019-V2', commercialMetadata: meta }, 'INQ'), true);
+    assert.equal(isRenumbered({ inquiryNumber: 'INQ26-00019-V2', commercialMetadata: { ...meta, legacyInquiryNumbers: 'INQ26-00019-V2' } }, 'INQ'), false);
   });
 });

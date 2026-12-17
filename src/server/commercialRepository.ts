@@ -2337,6 +2337,17 @@ export async function createQuotationFromInquiry(
       : await prisma.$transaction(async (tx) => {
           const salesOffer = await salesQuotationOfferIdentity(tx, inquiry, { lockIn: tx });
           if (!salesOffer) return null;
+          // One current offer per inquiry version: a second Create (a double click) made while the number
+          // was held finds the first one's offer here and is refused, not made a second current offer.
+          const offerNow = await tx.commercialQuotation.findFirst({
+            where: { inquiryId: inquiry.id, isCurrent: true, status: { not: 'SUPERSEDED' } },
+            select: { id: true },
+          });
+          if (offerNow) {
+            const err = new Error('A quotation for this inquiry version was just created. Reload to see it.');
+            (err as Error & { code: string }).code = 'CONFLICT';
+            throw err;
+          }
           return tx.commercialQuotation.create({
             data: offerData(salesOffer.quotationNumber, salesOffer.versionNo),
             include: { lines: true, inquiry: true },
@@ -2383,6 +2394,12 @@ export async function createQuotationFromInquiry(
   return quotation;
 }
 
+function quotationJustRevisedError(): Error {
+  const err = new Error('This quotation was just revised. Reload to see it.');
+  (err as Error & { code: string }).code = 'CONFLICT';
+  return err;
+}
+
 export async function createQuotationRevision(
   quotationNumber: string,
   updates: Partial<CreateQuotationInput> & { lines?: Array<any> },
@@ -2418,17 +2435,23 @@ export async function createQuotationRevision(
   const revised = await prisma.$transaction(async (tx) => {
     if (salesOfferRevision) {
       await lockSalesOfferNumberTx(tx, current.quotationNumber);
+    }
+
+    // 1. Mark existing version as SUPERSEDED and isCurrent = false (Immutable historical snapshot).
+    // `current` was read before the transaction: only the revision that still finds it current retires it.
+    // Two revisions at once then never leave two current offers; the one that lost answers CONFLICT.
+    const retired = await tx.commercialQuotation.updateMany({
+      where: { id: current.id, isCurrent: true },
+      data: { isCurrent: false, status: 'SUPERSEDED' },
+    });
+    if (retired.count !== 1) throw quotationJustRevisedError();
+
+    if (salesOfferRevision) {
       nextVersionNo = nextOfferVersionNo(
         current.versionNo + 1,
         (await tx.commercialQuotation.findMany({ where: { quotationNumber: current.quotationNumber }, select: { versionNo: true } })).map((row) => row.versionNo)
       );
     }
-
-    // 1. Mark existing version as SUPERSEDED and isCurrent = false (Immutable historical snapshot)
-    await tx.commercialQuotation.update({
-      where: { id: current.id },
-      data: { isCurrent: false, status: 'SUPERSEDED' },
-    });
 
     // 2. Create new Version V(N+1)
     const newQuotation = await tx.commercialQuotation.create({
@@ -2496,6 +2519,11 @@ export async function createQuotationRevision(
     });
 
     return newQuotation;
+  }).catch((err: unknown) => {
+    // A customer (Eland / VIP) revision is not held by the offer lock: if another revision took V(N+1)
+    // first, the (number, version) key refuses this one. That is the same conflict, not a server error.
+    if ((err as { code?: string })?.code === 'P2002') throw quotationJustRevisedError();
+    throw err;
   });
 
   appendAudit({

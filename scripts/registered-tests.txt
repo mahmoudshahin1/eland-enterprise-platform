@@ -361,6 +361,7 @@ src/server/t3AndT4BatchChecks.test.ts
 src/server/t7T8T10BatchChecks.test.ts
 src/server/t13CableMatchSchema.test.ts
 src/server/t14T15T18BatchChecks.test.ts
+src/server/ticketCableUploadReader.test.ts
 src/components/technical-office/designBomMatchingPanel.test.tsx
 src/server/sendInquiryToSalesVipAndStandard.test.ts
 src/domain/englishOnlyValidation.test.ts
@@ -452,4 +453,5 @@ src/components/quotation-flow/WorkflowButton.db.test.tsx
 src/server/hiddenPagesServerAccess.test.ts
 src/components/internal/SalesQuotations.dom.test.tsx
 src/server/salesQuotationOfferAndCopy.db.test.ts
+src/server/salesQuotationRenumberBuckets.db.test.ts
 src/server/salesQuotationRenumberFamilies.test.ts

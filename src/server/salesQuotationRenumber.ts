@@ -142,13 +142,27 @@ function hasPrefix(value: string, prefix: string): boolean {
  * copied from a renumbered one (rolling deploy) inherits the mark and the old-number list but carries a new
  * INQ number of its own. A row counts as renumbered only when its own stored number lost the INQ prefix, or
  * when it kept its old stored number on a clash (its old-number list then starts with that same number).
+ *
+ * Takes only the two metadata values it needs (the renumber mark and the first old number), so the bucket
+ * scan reads those from the database instead of every row's whole metadata.
  */
-export function isRenumbered(row: { inquiryNumber: string; commercialMetadata: unknown }, prefix: string): boolean {
-  const value = meta(row.commercialMetadata)[SALES_QUOTATION_RENUMBERED_AT_META_KEY];
-  if (typeof value !== 'string' || value === '') return false;
+export function isRenumberedRow(
+  row: { inquiryNumber: string; renumberedAt: unknown; firstLegacyNumber: string | null | undefined },
+  prefix: string
+): boolean {
+  if (typeof row.renumberedAt !== 'string' || row.renumberedAt === '') return false;
   if (!hasPrefix(row.inquiryNumber, prefix)) return true;
-  const [ownOld] = legacyInquiryNumbers(row.commercialMetadata);
-  return ownOld !== undefined && ownOld.toUpperCase() === row.inquiryNumber.toUpperCase();
+  const ownOld = row.firstLegacyNumber;
+  return typeof ownOld === 'string' && ownOld.toUpperCase() === row.inquiryNumber.toUpperCase();
+}
+
+/** isRenumberedRow for a row read with its whole metadata. */
+export function isRenumbered(row: { inquiryNumber: string; commercialMetadata: unknown }, prefix: string): boolean {
+  const [firstLegacyNumber] = legacyInquiryNumbers(row.commercialMetadata);
+  return isRenumberedRow(
+    { inquiryNumber: row.inquiryNumber, renumberedAt: meta(row.commercialMetadata)[SALES_QUOTATION_RENUMBERED_AT_META_KEY], firstLegacyNumber },
+    prefix
+  );
 }
 
 function escapeRegex(value: string): string {
@@ -229,24 +243,41 @@ export function buildFamilies<T extends { id: string; inquiryNumber: string; ver
   return { families: [...families.values()], unresolved };
 }
 
-/** (customer, group key) buckets holding a Sales quotation row that still carries an INQ number. */
-async function findBuckets(db: Db, prefix: string) {
-  const rows = await db.commercialInquiry.findMany({
-    where: {
-      commercialMetadata: { path: ['inquiryProcessSource'], equals: 'CREATED_BY_SALES' },
-      OR: [
-        { inquiryNumber: { startsWith: prefix } },
-        { commercialMetadata: { path: ['displayInquiryNumber'], string_starts_with: prefix } },
-      ],
-    },
-    select: { inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true },
-    orderBy: { createdAt: 'asc' },
-  });
+/**
+ * (customer, group key) buckets holding a Sales quotation row that still carries an INQ number.
+ * Reads only what the bucket and isRenumberedRow need: on a first run every Sales INQ row matches, and
+ * loading each one's whole metadata cost seconds and hundreds of MB at ~100k rows.
+ * The JSON reads mirror legacyInquiryNumbers (first non-empty string of an array) and the string-only mark.
+ */
+export async function findRenumberBuckets(db: Db | Tx, prefix: string) {
+  const rows = await db.$queryRaw<
+    Array<{ inquiryNumber: string; inquiryGroupKey: string | null; customerId: string; renumberedAt: string | null; firstLegacyNumber: string | null }>
+  >`
+    SELECT "inquiryNumber", "inquiryGroupKey", "customerId",
+      CASE WHEN jsonb_typeof("commercialMetadata"::jsonb -> ${SALES_QUOTATION_RENUMBERED_AT_META_KEY}) = 'string'
+        THEN "commercialMetadata"::jsonb ->> ${SALES_QUOTATION_RENUMBERED_AT_META_KEY} END AS "renumberedAt",
+      jsonb_path_query_first(
+        "commercialMetadata"::jsonb,
+        ${`strict $.${LEGACY_INQUIRY_NUMBERS_META_KEY}[*] ? (@.type() == "string" && @ like_regex "[^[:space:]]")`}::jsonpath,
+        '{}'::jsonb,
+        true
+      ) #>> '{}' AS "firstLegacyNumber"
+    FROM "CommercialInquiry"
+    WHERE "commercialMetadata"::jsonb -> 'inquiryProcessSource' = '"CREATED_BY_SALES"'::jsonb
+      AND (
+        starts_with("inquiryNumber", ${prefix})
+        OR (
+          jsonb_typeof("commercialMetadata"::jsonb -> 'displayInquiryNumber') = 'string'
+          AND starts_with("commercialMetadata"::jsonb ->> 'displayInquiryNumber', ${prefix})
+        )
+      )
+    ORDER BY "createdAt" ASC, id ASC
+  `;
   const buckets = new Map<string, { groupKey: string; customerId: string }>();
   for (const row of rows) {
     // A row renumbered earlier that kept its old stored number (a clash) is not looked at again; a row that
     // only inherited the mark from the version it was copied from still is.
-    if (isRenumbered(row, prefix)) continue;
+    if (isRenumberedRow(row, prefix)) continue;
     const groupKey = row.inquiryGroupKey || row.inquiryNumber;
     buckets.set(`${row.customerId}\u0000${groupKey}`, { groupKey, customerId: row.customerId });
   }
@@ -641,7 +672,7 @@ export async function renumberSalesQuotations(options: { dryRun?: boolean } = {}
   };
   const startedAt = Date.now();
   const prefix = await inquiryPrefix(prisma);
-  const buckets = await findBuckets(prisma, prefix);
+  const buckets = await findRenumberBuckets(prisma, prefix);
 
   for (const batch of chunks(buckets, BATCH_SIZE)) {
     const run = async (tx: Tx) => {
