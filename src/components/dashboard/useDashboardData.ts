@@ -1,0 +1,101 @@
+/**
+ * Data hooks of the dashboards: one generic loader (load once, refresh on a timer while the tab is
+ * visible, keep the last good answer on an error) and one hook per screen on top of it.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAuth } from '../../context/AuthContext';
+import { flowErrorMessage, quotationFlowApi, type EngineerDashboard, type ManagerDashboard } from '../../services/quotationFlowApiService';
+import {
+  technicalOfficeDashboardApi,
+  type AssignSummary,
+  type CompanyOverview,
+  type FollowUpPage,
+  type FollowUpScope,
+  type ManagerInsights,
+  type SalesDashboard,
+} from '../../services/technicalOfficeDashboardApiService';
+import { useVisibleInterval } from '../quotation-flow/ToFlowParts';
+
+export const DASHBOARD_REFRESH_MS = 30_000;
+
+export interface DashboardData<T> {
+  data: T | null;
+  error: string | null;
+  loading: boolean;
+  /** For "updated … ago": moves on every 5 seconds. */
+  nowMs: number;
+  refresh: () => Promise<void>;
+}
+
+export function useDashboardData<T>(load: (token: string) => Promise<T>, deps: unknown[], refreshMs = DASHBOARD_REFRESH_MS, fallback = 'The dashboard could not be loaded.'): DashboardData<T> {
+  const { jwtToken } = useAuth();
+  const token = jwtToken || '';
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  const ticket = useRef(0);
+
+  const refresh = useCallback(async () => {
+    if (!token) return;
+    const mine = ++ticket.current;
+    setLoading(true);
+    try {
+      const next = await loadRef.current(token);
+      if (mine === ticket.current) {
+        setData(next);
+        setError(null);
+      }
+    } catch (e) {
+      if (mine === ticket.current) setError(flowErrorMessage(e, fallback));
+    } finally {
+      if (mine === ticket.current) {
+        setLoading(false);
+        setNowMs(Date.now());
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, ...deps]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+  useVisibleInterval(() => void refresh(), refreshMs, Boolean(token) && refreshMs > 0);
+  useVisibleInterval(() => setNowMs(Date.now()), 5_000);
+  return { data, error, loading, nowMs, refresh };
+}
+
+/** The Technical Office manager's dashboard: the live counts and the insights, loaded together. */
+export function useTechnicalOfficeManagerDashboard() {
+  return useDashboardData<{ live: ManagerDashboard; insights: ManagerInsights }>(
+    async (token) => {
+      const [live, insights] = await Promise.all([quotationFlowApi.managerDashboard(token), technicalOfficeDashboardApi.managerInsights(token)]);
+      return { live, insights };
+    },
+    [],
+    DASHBOARD_REFRESH_MS,
+    'The live dashboard could not be loaded.'
+  );
+}
+
+export function useEngineerDashboard() {
+  return useDashboardData<EngineerDashboard>((token) => quotationFlowApi.engineerDashboard(token), [], DASHBOARD_REFRESH_MS, 'The counts could not be loaded.');
+}
+
+export function useAssignSummary() {
+  return useDashboardData<AssignSummary>((token) => technicalOfficeDashboardApi.assignSummary(token), [], DASHBOARD_REFRESH_MS, 'The counts could not be loaded.');
+}
+
+export function useTeamFollowUp(scope: FollowUpScope, id: string | null) {
+  return useDashboardData<FollowUpPage>((token) => technicalOfficeDashboardApi.followUp(token, scope, id), [scope, id], 60_000, 'The follow-up page could not be loaded.');
+}
+
+export function useSalesDashboard() {
+  return useDashboardData<SalesDashboard>((token) => technicalOfficeDashboardApi.salesDashboard(token), [], 60_000);
+}
+
+export function useCompanyOverview() {
+  return useDashboardData<CompanyOverview>((token) => technicalOfficeDashboardApi.companyOverview(token), [], 60_000, 'The overview could not be loaded.');
+}

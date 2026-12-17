@@ -1,19 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ExternalLink, Hand, Paperclip, Search } from 'lucide-react';
-import { TO_STATUS_LABEL, type FlowToStatus } from '../../domain/quotationFlow';
+import { ExternalLink, Hand, Paperclip } from 'lucide-react';
 import {
   ACTION_LABEL,
-  MARKET_REGIONS,
   flowErrorMessage,
   type FlowAction,
   type FlowListRow,
   type FlowPage,
-  type MarketRegion,
-  type QuotationPriority,
-  type TechnicalOfficeFilterOptions,
 } from '../../services/quotationFlowApiService';
 import { Pager, PriorityBadge, StatusDot, StatusText, TechnicalOfficeCounter, toStatusTone } from './FlowBits';
-import { EMPTY_FILTER, donutArcs, filterIsSet, shortDate, workingDays, type DonutSegment, type FlowFilterValue } from './ToFlowModel';
+import { donutArcs, shortDate, workingDays, type DonutSegment } from './ToFlowModel';
 import { costingSourceLabel, departmentDaysHere } from './DeptBoxModel';
 
 /** Loads one server page of a quotation list; reloads when `deps` change and goes back to page 1. */
@@ -88,139 +83,7 @@ export function useVisibleInterval(tick: () => void, ms: number, enabled = true)
   }, [ms, enabled]);
 }
 
-/** Region, priority and search for a quotation list. Search runs on Enter or the Search button. */
-export const ToFlowFilters: React.FC<{
-  value: FlowFilterValue;
-  onChange: (next: FlowFilterValue) => void;
-  showPriority?: boolean;
-  trailing?: React.ReactNode;
-  /** The Technical Office box filters: status, people, dates, attachments and late only. */
-  extended?: { statuses: string[]; options: TechnicalOfficeFilterOptions | null };
-}> = ({ value, onChange, showPriority = true, trailing, extended }) => {
-  const [text, setText] = useState({ search: value.search, customer: value.customer || '', refNo: value.refNo || '' });
-  useEffect(() => setText({ search: value.search, customer: value.customer || '', refNo: value.refNo || '' }), [value.search, value.customer, value.refNo]);
-  const select = 'border border-[#ccdcec] bg-white px-2 py-1.5 text-[13px] text-slate-800';
-  const input = 'border border-[#ccdcec] bg-white px-2 py-1.5 text-[13px] text-slate-800';
-  const label = 'text-[12px] text-[#3373b5]';
-  const set = (patch: Partial<FlowFilterValue>) => onChange({ ...value, ...patch });
-  const statusValue = value.status && extended?.statuses.includes(value.status) ? value.status : '';
-  return (
-    <form
-      className="flex flex-wrap items-end gap-2"
-      role="search"
-      onSubmit={(e) => {
-        e.preventDefault();
-        set({ search: text.search.trim(), customer: text.customer.trim(), refNo: text.refNo.trim() });
-      }}
-    >
-      <label className={label}>
-        <span className="mb-0.5 block">Region</span>
-        <select className={select} value={value.region} onChange={(e) => set({ region: e.target.value as MarketRegion | '' })}>
-          <option value="">All regions</option>
-          {MARKET_REGIONS.map((r) => (
-            <option key={r.value} value={r.value}>{r.label}</option>
-          ))}
-        </select>
-      </label>
-      {showPriority && (
-        <label className={label}>
-          <span className="mb-0.5 block">Priority</span>
-          <select className={select} value={value.priority} onChange={(e) => set({ priority: e.target.value as QuotationPriority | '' })}>
-            <option value="">All</option>
-            <option value="URGENT">Urgent</option>
-            <option value="NORMAL">Normal</option>
-          </select>
-        </label>
-      )}
-      {extended && extended.statuses.length > 0 && (
-        <label className={label}>
-          <span className="mb-0.5 block">Status</span>
-          <select className={select} value={statusValue} onChange={(e) => set({ status: e.target.value })}>
-            <option value="">All</option>
-            {extended.statuses.map((st) => (
-              <option key={st} value={st}>{TO_STATUS_LABEL[st as FlowToStatus] ?? st}</option>
-            ))}
-          </select>
-        </label>
-      )}
-      {extended && (
-        <>
-          <label className={label}>
-            <span className="mb-0.5 block">Sales agent</span>
-            <select className={`${select} max-w-[11rem]`} value={value.salesUserId || ''} onChange={(e) => set({ salesUserId: e.target.value })}>
-              <option value="">All</option>
-              {(extended.options?.salesAgents || []).map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
-          </label>
-          <label className={label}>
-            <span className="mb-0.5 block">Engineer</span>
-            <select className={`${select} max-w-[11rem]`} value={value.engineerId || ''} onChange={(e) => set({ engineerId: e.target.value })}>
-              <option value="">All</option>
-              <option value="none">Nobody (in the box)</option>
-              {(extended.options?.engineers || []).map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
-          </label>
-          <label className={label}>
-            <span className="mb-0.5 block">Customer</span>
-            <input className={`${input} w-40`} value={text.customer} onChange={(e) => setText({ ...text, customer: e.target.value })} />
-          </label>
-          <label className={label}>
-            <span className="mb-0.5 block">Ref No</span>
-            <input className={`${input} w-32`} value={text.refNo} onChange={(e) => setText({ ...text, refNo: e.target.value })} />
-          </label>
-          <label className={label}>
-            <span className="mb-0.5 block">From</span>
-            <input type="date" className={input} value={value.dateFrom || ''} max={value.dateTo || undefined} onChange={(e) => set({ dateFrom: e.target.value })} />
-          </label>
-          <label className={label}>
-            <span className="mb-0.5 block">To</span>
-            <input type="date" className={input} value={value.dateTo || ''} min={value.dateFrom || undefined} onChange={(e) => set({ dateTo: e.target.value })} />
-          </label>
-        </>
-      )}
-      <label className={label}>
-        <span className="mb-0.5 block">Search</span>
-        <input
-          type="search"
-          className={`${input} w-56`}
-          placeholder="Number, customer, project, reference"
-          value={text.search}
-          onChange={(e) => setText({ ...text, search: e.target.value })}
-        />
-      </label>
-      {extended && (
-        <div className="flex flex-col gap-1 pb-0.5 text-[13px] text-slate-800">
-          <label className="flex items-center gap-1.5">
-            <input type="checkbox" checked={Boolean(value.hasAttachments)} onChange={(e) => set({ hasAttachments: e.target.checked })} /> Has attachments
-          </label>
-          <label className="flex items-center gap-1.5">
-            <input type="checkbox" checked={Boolean(value.lateOnly)} onChange={(e) => set({ lateOnly: e.target.checked })} /> Late only
-          </label>
-        </div>
-      )}
-      <button type="submit" className="eq-btn2">
-        <Search className="h-3.5 w-3.5" aria-hidden /> Search
-      </button>
-      {filterIsSet(value) && (
-        <button
-          type="button"
-          className="eq-btn2"
-          onClick={() => {
-            setText({ search: '', customer: '', refNo: '' });
-            onChange(EMPTY_FILTER);
-          }}
-        >
-          Clear
-        </button>
-      )}
-      {trailing ? <div className="ml-auto flex items-end gap-2">{trailing}</div> : null}
-    </form>
-  );
-};
+export { ToFlowFilters } from './ToFlowFilters';
 
 export type ToFlowColumn =
   | 'quotation'

@@ -104,6 +104,8 @@ export interface FlowFilterValue {
   engineerId?: string;
   hasAttachments?: boolean;
   lateOnly?: boolean;
+  /** Open rounds within a working day of the limit. */
+  nearOnly?: boolean;
 }
 
 export const EMPTY_FILTER: FlowFilterValue = {
@@ -119,6 +121,7 @@ export const EMPTY_FILTER: FlowFilterValue = {
   engineerId: '',
   hasAttachments: false,
   lateOnly: false,
+  nearOnly: false,
 };
 
 /** The query string fields for a filter (empty ones are dropped by the API client). */
@@ -136,6 +139,7 @@ export function filterQuery(f: FlowFilterValue): FlowListQuery {
     engineerId: f.engineerId || '',
     hasAttachments: Boolean(f.hasAttachments),
     lateOnly: Boolean(f.lateOnly),
+    nearOnly: Boolean(f.nearOnly),
   };
 }
 
@@ -149,52 +153,59 @@ export function filterIsSet(f: FlowFilterValue): boolean {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The engineer box: tabs and the four counters
+// The engineer box: the cards are the filter (no tabs). Items 15, 17, 31.
 
-export type BoxTab = 'box' | 'mine' | 'all' | 'done';
+export type EngineerCard = 'inBox' | 'myWork' | 'onHold' | 'nearLimit' | 'late' | 'doneToday';
 
-export const BOX_TABS: Array<{ id: BoxTab; label: string; scope: string }> = [
-  { id: 'box', label: 'Box', scope: 'box' },
-  { id: 'mine', label: 'My work', scope: 'mine' },
-  { id: 'all', label: 'All', scope: 'all' },
-  { id: 'done', label: 'Done', scope: 'done' },
-];
-
-export function isBoxTab(value: unknown): value is BoxTab {
-  return value === 'box' || value === 'mine' || value === 'all' || value === 'done';
+export interface EngineerCardView {
+  card: EngineerCard;
+  /** The Technical Office list scope the card opens. */
+  scope: 'box' | 'mine' | 'all' | 'done_today';
+  label: string;
+  /** Fixed by the card: the More filters panel does not offer them. */
+  status: string;
+  lateOnly: boolean;
+  nearOnly: boolean;
+  /** Statuses the More filters panel still offers on this card. */
+  statuses: string[];
+  emptyText: string;
 }
 
-export type BoxCounter = 'inBox' | 'myWork' | 'onHold' | 'late';
+export const ENGINEER_CARDS: EngineerCard[] = ['inBox', 'myWork', 'onHold', 'nearLimit', 'late', 'doneToday'];
 
-/** A click on one of the four counters: which tab opens, and which filter is set on it. */
-export function counterTarget(counter: BoxCounter, current: FlowFilterValue): { tab: BoxTab; filter: FlowFilterValue } {
-  const base: FlowFilterValue = { ...current, status: '', lateOnly: false, engineerId: '' };
-  switch (counter) {
+export function isEngineerCard(value: unknown): value is EngineerCard {
+  return typeof value === 'string' && (ENGINEER_CARDS as string[]).includes(value);
+}
+
+/** What a click on one of the engineer's cards lists. */
+export function engineerCardView(card: EngineerCard): EngineerCardView {
+  const base = { status: '', lateOnly: false, nearOnly: false };
+  switch (card) {
     case 'inBox':
-      return { tab: 'box', filter: base };
+      return { card, scope: 'box', label: 'In the box', ...base, statuses: [], emptyText: 'The box is empty.' };
     case 'myWork':
-      return { tab: 'mine', filter: base };
+      return { card, scope: 'mine', label: 'My work', ...base, statuses: ['IN_PROGRESS', 'ON_HOLD', 'AT_PROCUREMENT'], emptyText: 'You hold no quotations. Take one from the box.' };
     case 'onHold':
-      return { tab: 'all', filter: { ...base, status: 'ON_HOLD' } };
+      return { card, scope: 'all', label: 'On hold', ...base, status: 'ON_HOLD', statuses: [], emptyText: 'Nothing is on hold.' };
+    case 'nearLimit':
+      return { card, scope: 'mine', label: 'Mine close to the limit', ...base, nearOnly: true, statuses: [], emptyText: 'None of yours is close to the limit.' };
     case 'late':
-      return { tab: 'all', filter: { ...base, lateOnly: true } };
+      return { card, scope: 'all', label: 'Late', ...base, lateOnly: true, statuses: ['IN_BOX', 'IN_PROGRESS', 'ON_HOLD', 'AT_PROCUREMENT'], emptyText: 'Nothing is late.' };
+    case 'doneToday':
+      return { card, scope: 'done_today', label: 'Done today (mine)', ...base, statuses: ['RELEASED', 'RETURNED_TO_SALES', 'REJECTED'], emptyText: 'You finished nothing yet today.' };
   }
 }
 
-/** Which counter is shown as selected for this tab and filter, if any. */
-export function selectedCounter(tab: BoxTab, f: FlowFilterValue): BoxCounter | null {
-  if (tab === 'all' && f.lateOnly && !f.status) return 'late';
-  if (tab === 'all' && f.status === 'ON_HOLD' && !f.lateOnly) return 'onHold';
-  if (tab === 'box' && !f.status && !f.lateOnly) return 'inBox';
-  if (tab === 'mine' && !f.status && !f.lateOnly) return 'myWork';
-  return null;
+/** The list query of a card with the filters of the More filters panel on top. */
+export function engineerListQuery(view: EngineerCardView, f: FlowFilterValue): FlowListQuery {
+  const q = filterQuery(f);
+  const status = view.status || (q.status && view.statuses.includes(q.status) ? q.status : '');
+  return { ...q, scope: view.scope, status, lateOnly: view.lateOnly, nearOnly: view.nearOnly };
 }
 
-/** Statuses the Status filter offers on each tab. */
-export const TAB_STATUSES: Record<BoxTab, string[]> = {
-  box: [],
-  mine: ['IN_PROGRESS', 'ON_HOLD', 'AT_PROCUREMENT'],
-  all: ['IN_BOX', 'IN_PROGRESS', 'ON_HOLD', 'AT_PROCUREMENT'],
+/** Statuses the Status filter offers on each list (the department boxes and the live dashboard). */
+export const LIST_STATUSES = {
+  open: ['IN_BOX', 'IN_PROGRESS', 'ON_HOLD', 'AT_PROCUREMENT'],
   done: ['RELEASED', 'RETURNED_TO_SALES', 'REJECTED'],
 };
 
@@ -227,9 +238,23 @@ export interface LiveView {
 
 export const LIVE_DEFAULT_VIEW: LiveView = { scope: 'all', filter: EMPTY_FILTER, label: 'All open quotations' };
 
+export type LiveCardKey =
+  | 'inBox'
+  | 'inProgress'
+  | 'onHold'
+  | 'atProcurement'
+  | 'returnedToSales'
+  | 'rejectedToday'
+  | 'releasedToday'
+  | 'late'
+  | 'urgent'
+  | 'nearLimit'
+  | 'doneToday'
+  | 'open';
+
 export type LiveTarget =
   | { kind: 'region'; region: MarketRegion | ''; label: string }
-  | { kind: 'card'; card: 'inBox' | 'inProgress' | 'onHold' | 'atProcurement' | 'returnedToSales' | 'rejectedToday' | 'releasedToday' | 'late' | 'urgent' }
+  | { kind: 'card'; card: LiveCardKey }
   | { kind: 'engineer'; userId: string; name: string }
   | { kind: 'teamBox'; region: MarketRegion | ''; label: string };
 
@@ -254,6 +279,12 @@ export function liveView(target: LiveTarget): LiveView {
           return { scope: 'all', filter: { ...f, status: 'AT_PROCUREMENT' }, label: 'At Procurement' };
         case 'late':
           return { scope: 'all', filter: { ...f, lateOnly: true }, label: 'Late' };
+        case 'nearLimit':
+          return { scope: 'all', filter: { ...f, nearOnly: true }, label: 'Close to the limit' };
+        case 'doneToday':
+          return { scope: 'done_today', filter: f, label: 'Done today' };
+        case 'open':
+          return LIVE_DEFAULT_VIEW;
         case 'urgent':
           return { scope: 'all', filter: { ...f, priority: 'URGENT' }, label: 'Urgent open' };
         case 'returnedToSales':

@@ -17,6 +17,7 @@ import {
   upsertPlatformFieldDefinition,
 } from './platformConfigurationRepository';
 import { getPlatformKpis } from './dashboardKpiService';
+import { getCompanyOverview } from './companyOverviewService';
 import { runWhitelistedReport } from './reportRuntimeService';
 import { ADMIN_SETTING_DEFINITIONS, listAdminSettings, setAdminSetting, type AdminSettingKey } from './platform/settingsRegistry';
 import { listBackgroundJobs, requestJobCancellation, retryFailedJob } from './jobs/jobQueue';
@@ -136,6 +137,16 @@ platformAdminRouter.get('/dashboard/kpis', async (req, res) => {
     assertCanViewPlatformDashboard(actor);
     const kpis = await getPlatformKpis();
     res.json({ kpis });
+  } catch (err: unknown) {
+    return handleAuthError(err, res);
+  }
+});
+
+// Item 30: the read-only company overview, one section per department, for every internal user.
+platformAdminRouter.get('/dashboard/overview', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  try {
+    res.json({ overview: await getCompanyOverview(actor) });
   } catch (err: unknown) {
     return handleAuthError(err, res);
   }

@@ -520,3 +520,24 @@ body {
     transform: none !important;
   }
 }
+
+/* WP-F dashboards: bars grow from their baseline and meters fill once, on mount only (CSS only). */
+@keyframes eq-bar-grow-x {
+  from { transform: scaleX(0); }
+}
+@keyframes eq-bar-grow-y {
+  from { transform: scaleY(0); }
+}
+@layer components {
+  .eq-bar-x { transform-origin: left center; animation: eq-bar-grow-x 420ms var(--motion-ease) backwards; }
+  .eq-bar-y { transform-origin: center bottom; animation: eq-bar-grow-y 420ms var(--motion-ease) backwards; }
+  /* An attention item with a critical count pulses its dot twice. */
+  .eq-attention-dot { animation: eq-panel-in 600ms var(--motion-ease) 2; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .eq-bar-x,
+  .eq-bar-y,
+  .eq-attention-dot {
+    animation: none !important;
+  }
+}
