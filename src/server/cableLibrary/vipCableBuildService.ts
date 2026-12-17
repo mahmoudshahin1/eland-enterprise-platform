@@ -14,7 +14,7 @@ import { describeCableParams, type CableParams } from '../../domain/cableLibrary
 import { CABLE_SOURCE_LABEL, type CableLibrarySourceKind } from '../../domain/cableLibrary/cableRematch';
 import { vipGroupKey } from '../../domain/cableLibrary/vipCableGroups';
 import { listCustomCableRequests, type CustomCableRequestView } from '../customCableRequestRepository';
-import { CABLE_MASTER_SELECT, cableMasterParams, loadCableLibrary, vipRequestCableParams } from './cableLibraryRepository';
+import { CABLE_MASTER_SELECT, cableMasterParams, findLibraryCable, loadCableLibrary, vipRequestCableParams } from './cableLibraryRepository';
 import { assertCanUseCableLibrary, matchAgainst, type CableMatchResult } from './cableRematchService';
 
 function db() {
@@ -164,8 +164,7 @@ export async function vipCablePrefill(body: { source?: unknown; id?: unknown }, 
     const prefill = prefillFromCableParams(cableMasterParams(cable), { description: cable.description, bomLines: await bomLinesOf(cable.materialNumber) });
     return { prefill, basedOn: `Cable Master ${cable.materialNumber}` };
   }
-  const library = await loadCableLibrary({}, [source]);
-  const picked = library.find((c) => c.id === id);
+  const picked = await findLibraryCable(source, id, {});
   if (!picked) throw issue('NOT_FOUND', 'That cable is no longer in the library. Rematch again.');
   const prefill = prefillFromCableParams(picked.params, { description: picked.description, bomLines: await bomLinesOf(picked.materialNumber) });
   return { prefill, basedOn: `${CABLE_SOURCE_LABEL[source]} ${picked.reference || picked.materialNumber || ''}`.trim() };

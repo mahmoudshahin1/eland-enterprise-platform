@@ -38,6 +38,8 @@ export interface TechQuoteCableGridProps {
   onReorder?: (lineIds: string[]) => void;
   /** Saves the line's + / − tolerance (null clears it); rejects with the error to show in the cell. */
   onSaveTolerance?: (line: TechnicalLine, plusPercent: number | null, minusPercent: number | null) => Promise<void>;
+  /** Saves the line's own colour coding (any cable; empty clears it). */
+  onSaveColour?: (line: TechnicalLine, value: string) => void;
   /** Extra content under an opened cable row (specs, rematch and history of the cable). */
   renderLineExtra?: (line: TechnicalLine) => React.ReactNode;
 }
@@ -182,6 +184,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
   onDownloadDesign,
   onReorder,
   onSaveTolerance,
+  onSaveColour,
   renderLineExtra,
 }) => {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -284,7 +287,18 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                   <td>{displayValue(line.conductorMaterial)}</td>
                   <td className="whitespace-nowrap">{displayValue(line.size)}</td>
                   <td>{displayValue(line.cores)}</td>
-                  <td>{displayValue(line.colorCoding)}</td>
+                  <td className="min-w-[140px]">
+                    {canEdit && onSaveColour ? (
+                      <InlineEdit
+                        label={`Colour coding of line ${line.lineNumber}`}
+                        value={line.colorCoding ?? ''}
+                        disabled={busy}
+                        onSave={(v) => onSaveColour(line, v)}
+                      />
+                    ) : (
+                      displayValue(line.colorCoding)
+                    )}
+                  </td>
                   <td className="tabular-nums">{displayValue(line.diameterMm)}</td>
                   <td className="tabular-nums">{displayValue(line.weightKgPerKm)}</td>
                   <td className="min-w-[110px] tabular-nums">

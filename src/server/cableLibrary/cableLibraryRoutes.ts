@@ -7,6 +7,7 @@
  *   GET  /cables?q=&page=&pageSize=                    every Cable Master cable, a page at a time
  *   POST /quotations/:inquiryId/rematch                Rematch all (or { lineId } for one cable)
  *   PUT  /quotations/:inquiryId/lines/:lineId/spec     save a custom cable's specs on its line
+ *   PUT  /quotations/:inquiryId/lines/:lineId/colour   the line's colour coding (any cable)
  *   POST /quotations/:inquiryId/lines/:lineId/use      "Use this" from a rematch
  *   POST /quotations/:inquiryId/lines/bulk             add the cables of an uploaded file as lines
  *   GET  /vip/:groupKey                                VIP Custom Cables build page of one inquiry
@@ -17,10 +18,12 @@ import { resolveRequestActor, type RequestActor } from '../auth';
 import { sendHttpError } from '../httpErrorMapper';
 import { flowErrorStatus } from '../quotationFlowRoutes';
 import { browseCables, readAndMatchCableFiles, rematchSpecs } from './cableRematchService';
+import { assertCanUseCableLibrary } from './cableLibraryAccess';
 import {
   addQuotationCablesInBulk,
   quotationLibraryContext,
   rematchQuotationCables,
+  saveQuotationLineColour,
   saveQuotationLineSpec,
   useCableMatchOnLine,
 } from './technicalQuotationCableService';
@@ -38,10 +41,10 @@ function fail(res: Response, err: unknown) {
 
 function route(handler: (req: Request, actor: RequestActor) => Promise<unknown>) {
   return async (req: Request, res: Response) => {
-    const actor = await resolveRequestActor(req.headers.authorization);
-    if (!actor.id) return res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
-    if (actor.userType === 'customer') return res.status(403).json({ error: 'The cable library is for the Technical Office.', code: 'FORBIDDEN' });
     try {
+      const actor = await resolveRequestActor(req.headers.authorization);
+      if (!actor.id) return res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
+      if (actor.userType === 'customer') return res.status(403).json({ error: 'The cable library is for the Technical Office.', code: 'FORBIDDEN' });
       res.json(await handler(req, actor));
     } catch (err) {
       fail(res, err);
@@ -61,6 +64,8 @@ cableLibraryRouter.post(
   route(async (req, actor) => {
     const body = (req.body || {}) as Record<string, unknown>;
     const files = Array.isArray(body.files) ? (body.files as CableDocumentFile[]) : [];
+    // The role first: the quotation is looked up only for someone allowed to read the library.
+    assertCanUseCableLibrary(actor);
     return readAndMatchCableFiles(files, actor, await contextOf(body));
   })
 );
@@ -70,6 +75,7 @@ cableLibraryRouter.post(
   route(async (req, actor) => {
     const body = (req.body || {}) as Record<string, unknown>;
     const cables = Array.isArray(body.cables) ? (body.cables as Array<{ params?: unknown; materialNumber?: unknown }>) : [];
+    assertCanUseCableLibrary(actor);
     return { cables: await rematchSpecs(cables, actor, await contextOf(body)) };
   })
 );
@@ -77,6 +83,7 @@ cableLibraryRouter.post(
 cableLibraryRouter.get(
   '/cables',
   route(async (req, actor) => {
+    assertCanUseCableLibrary(actor);
     const inquiryId = typeof req.query.inquiryId === 'string' ? req.query.inquiryId : '';
     const owners = inquiryId ? (await quotationLibraryContext(inquiryId)).customerMasterIds ?? [] : [];
     return browseCables(req.query, actor, owners);
@@ -87,6 +94,7 @@ cableLibraryRouter.post(
   '/quotations/:inquiryId/rematch',
   route((req, actor) => rematchQuotationCables(req.params.inquiryId, typeof req.body?.lineId === 'string' ? req.body.lineId : null, actor))
 );
+cableLibraryRouter.put('/quotations/:inquiryId/lines/:lineId/colour', route((req, actor) => saveQuotationLineColour(req.params.inquiryId, req.params.lineId, req.body || {}, actor)));
 cableLibraryRouter.put('/quotations/:inquiryId/lines/:lineId/spec', route((req, actor) => saveQuotationLineSpec(req.params.inquiryId, req.params.lineId, req.body || {}, actor)));
 cableLibraryRouter.post('/quotations/:inquiryId/lines/bulk', route((req, actor) => addQuotationCablesInBulk(req.params.inquiryId, req.body || {}, actor)));
 cableLibraryRouter.post('/quotations/:inquiryId/lines/:lineId/use', route((req, actor) => useCableMatchOnLine(req.params.inquiryId, req.params.lineId, req.body || {}, actor)));

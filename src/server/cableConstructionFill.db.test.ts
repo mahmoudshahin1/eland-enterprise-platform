@@ -15,6 +15,7 @@ import { getTechnicalOfficeQuotation, searchTechnicalCables } from './quotationF
 import { runQuotationFlowAction } from './quotationFlowService';
 import { parseAdvancedCableSearchQuery } from '../domain/v2AdvancedCableSearch';
 import type { RequestActor } from './auth';
+import { CABLE_DERIVED_ENTITY_TYPE, readCableDerivedRecord } from './cableDerivedFields';
 import type { ImportBatchRecord, MasterCableCatalogItem } from '../types';
 
 dotenv.config();
@@ -105,6 +106,7 @@ describe('Cable construction filled from the description', { skip: !hasDb && 'DA
     await prisma.importRecordLink.deleteMany({ where: { sourceKey: { startsWith: stamp } } }).catch(() => undefined);
     await prisma.importBatch.deleteMany({ where: { batchNumber: { startsWith: `IMP-${stamp}` } } }).catch(() => undefined);
     await prisma.cableMaster.deleteMany({ where: { materialNumber: { startsWith: stamp } } });
+    await prisma.masterSourceAttribute.deleteMany({ where: { entityType: CABLE_DERIVED_ENTITY_TYPE, entityKey: { startsWith: stamp } } });
     const users = await prisma.userAccount.findMany({ where: { email: { endsWith: `${stamp}@test.local`.toLowerCase() } }, select: { id: true } });
     await prisma.userNotification.deleteMany({ where: { userAccountId: { in: users.map((u) => u.id) } } });
     await prisma.userAccount.deleteMany({ where: { id: { in: users.map((u) => u.id) } } });
@@ -268,5 +270,52 @@ describe('Cable construction filled from the description', { skip: !hasDb && 'DA
     await backfillCableConstructionFromDescriptions({ actor });
     const after = await getTechnicalOfficeQuotation(inquiry.id, people.eng);
     assert.equal(after.lines[0].colorCoding, 'Cores Blue, Brown, Black, Grey, Y/G · Sheath Black');
+  });
+
+  it('values filled from the description follow a new description; real values never change', async () => {
+    const prisma = getPrisma()!;
+    const code = mat('REDESC');
+    const importOnce = (n: number, description: string, authority: MasterCableCatalogItem['authorityFields'] = {}) =>
+      persistImportTransaction({
+        kind: 'cables',
+        batch: {
+          batchNumber: `IMP-${stamp}-R${n}`, dataType: 'cables', sourceFile: 'cf-test.xlsx', status: 'COMMITTED', importedBy: actor.name,
+          importedDate: new Date().toISOString(), rowCount: 1, successCount: 1, errorCount: 0, warningCount: 0, skippedCount: 0, errors: [], warnings: [],
+        } as ImportBatchRecord,
+        cables: [sheetRow(code, description, authority)],
+        actor,
+      });
+    await importOnce(1, lv(4, '25'));
+    let row = await prisma.cableMaster.findUniqueOrThrow({ where: { materialNumber: code } });
+    assert.deepEqual([row.conductor, row.cores, row.conductorSize, row.sheath], ['Copper', '4', '25', 'LSHF']);
+    const record = await readCableDerivedRecord(prisma, code);
+    assert.equal(record?.fields.conductorSize, '25', 'the filled values are recorded as derived');
+
+    // A real value: an engineer edits the insulation by hand.
+    await updateCable(code, { insulation: 'EPR' } as Parameters<typeof updateCable>[1], actor);
+
+    // The description changes on the next import, and the sheet now gives the standard itself.
+    await importOnce(2, `Al / XLPE / PVC 0.6/1 kV 3X50 mm2 RMC ${standard}`, { standard: 'SHEET STANDARD' });
+    row = await prisma.cableMaster.findUniqueOrThrow({ where: { materialNumber: code } });
+    assert.deepEqual([row.conductor, row.cores, row.conductorSize, row.sheath], ['Aluminium', '3', '50', 'PVC'], 'derived values re-read');
+    assert.equal(row.insulation, 'EPR', 'a value set by hand is never overwritten');
+    assert.equal(row.standard, 'SHEET STANDARD', 'the sheet value wins');
+    const after = await readCableDerivedRecord(prisma, code);
+    assert.equal(after?.fields.insulation, undefined);
+    assert.equal(after?.fields.standard, undefined);
+
+    // An edit of the description alone re-reads the derived values too.
+    await updateCable(code, { description: `Al / XLPE / PVC 0.6/1 kV 3X95 mm2 RMC ${standard}` } as Parameters<typeof updateCable>[1], actor);
+    row = await prisma.cableMaster.findUniqueOrThrow({ where: { materialNumber: code } });
+    assert.equal(row.conductorSize, '95');
+    assert.equal(row.insulation, 'EPR');
+
+    // A cable filled before the record existed (no record) keeps its values: they cannot be told from real ones.
+    await prisma.cableMaster.create({
+      data: { materialNumber: mat('LEGACY'), itemCode: 'x', customerCode: 'y', diameter: 20, weight: 500, description: lv(4, '16'), conductorSize: '16', cores: '4' },
+    });
+    await updateCable(mat('LEGACY'), { description: lv(4, '35') } as Parameters<typeof updateCable>[1], actor);
+    const legacy = await prisma.cableMaster.findUniqueOrThrow({ where: { materialNumber: mat('LEGACY') } });
+    assert.equal(legacy.conductorSize, '16');
   });
 });

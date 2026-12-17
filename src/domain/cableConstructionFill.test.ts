@@ -13,6 +13,7 @@ import {
   normaliseColourList,
   withCableConstructionFill,
 } from './cableConstructionFill';
+import { rederiveCableConstruction, sameCableDerivedRecord } from './cableConstructionFill';
 
 const parse = parseCableDescriptionConstruction;
 
@@ -182,5 +183,50 @@ describe('colour coding from sibling cables of the same construction', () => {
     assert.equal(formatCableColourCoding('Brown,Black,Grey', 'Black'), 'Cores Brown, Black, Grey · Sheath Black');
     assert.equal(formatCableColourCoding(null, 'Black'), 'Sheath Black');
     assert.equal(formatCableColourCoding('', null), null);
+  });
+});
+
+describe('derived values follow the description', () => {
+  const first = 'Cu / XLPE / LSHF 0.6/1 kV 4X25 mm2 RMC BS 7870';
+  const second = 'Al / XLPE / PVC 0.6/1 kV 3X50 mm2 RMC BS 7870';
+
+  it('records what it filled, and a second run with the same description changes nothing', () => {
+    const one = rederiveCableConstruction({ description: first }, null);
+    assert.equal(one.values.conductor, 'Copper');
+    assert.equal(one.record.fields.cores, '4');
+    const again = rederiveCableConstruction({ description: first, ...one.values }, one.record);
+    assert.deepEqual(again.values, {});
+    assert.ok(sameCableDerivedRecord(again.record, one.record));
+  });
+
+  it('a new description re-reads the derived values but never a real one', () => {
+    const one = rederiveCableConstruction({ description: first }, null);
+    // The engineer set the sheath by hand since (a real value), and a colour was copied from siblings.
+    const stored = { description: second, ...one.values, sheath: 'HFFR', coreColour: 'Brown, Black, Grey' };
+    const record = { ...one.record, fields: { ...one.record.fields, coreColour: 'Brown, Black, Grey' } };
+    const next = rederiveCableConstruction(stored, record);
+    assert.equal(next.values.conductor, 'Aluminium');
+    assert.equal(next.values.cores, '3');
+    assert.equal(next.values.conductorSize, '50');
+    assert.equal('sheath' in next.values, false, 'a value changed by hand is real data and stays');
+    assert.equal('insulation' in next.values, false, 'XLPE read again from the new description: nothing to write');
+    assert.equal(next.values.coreColour, null, 'colour from the old construction is cleared for the sibling fill');
+    assert.equal(next.record.description, second);
+    assert.equal(next.record.fields.sheath, undefined);
+  });
+
+  it('a value the caller gives now is never cleared, even when it equals what was derived', () => {
+    const one = rederiveCableConstruction({ description: first }, null);
+    const next = rederiveCableConstruction({ description: second, ...one.values }, one.record, new Set(['conductor'] as const));
+    assert.equal('conductor' in next.values, false);
+    assert.equal(next.record.fields.conductor, undefined);
+  });
+
+  it('an unchanged construction keeps its derived colours when only the wording changes', () => {
+    const one = rederiveCableConstruction({ description: first }, null);
+    const record = { ...one.record, fields: { ...one.record.fields, sheathColour: 'Black' } };
+    const next = rederiveCableConstruction({ description: `${first} rev`, ...one.values, sheathColour: 'Black' }, record);
+    assert.deepEqual(next.values, {});
+    assert.equal(next.record.fields.sheathColour, 'Black');
   });
 });

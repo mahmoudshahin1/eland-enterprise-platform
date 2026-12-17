@@ -344,6 +344,8 @@ export interface TechnicalQuotation {
   canEdit: boolean;
   lockedReason: string | null;
   adverseConnected: boolean;
+  /** Rematch and the cable history are for the Technical Office only. */
+  canUseCableLibrary?: boolean;
   lines: TechnicalLine[];
   /** Export, and not Ex-Works. */
   containerStudyShownByDefault?: boolean;

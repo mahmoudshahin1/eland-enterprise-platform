@@ -324,7 +324,8 @@ export function parseCableDescriptionConstruction(description: string | null | u
     if (!result.armour && result.conductor && result.insulation && result.sheath) result.armour = 'Unarmoured';
   }
 
-  const screen = text.match(/(?:^|\s)(CTS\s*\+\s*CWS|CWS\s*\+\s*CTS|CWS|CTS|AWS|AF)(?=\s|$)/i);
+  // A screen layer stands alone ("Cu/XLPE/CTS/PVC", "Cu / XLPE / CWS / PVC") or as a word.
+  const screen = text.match(/(?:^|[\s/])(CTS\s*\+\s*CWS|CWS\s*\+\s*CTS|CWS|CTS|AWS|AF)(?=[\s/]|$)/i);
   if (screen) result.screen = SCREEN_TOKEN[screen[1].replace(/\s+/g, '').toUpperCase()] ?? screen[1].toUpperCase();
   else if (/\b(?:Al|Alumini?um)\s*foil\b/i.test(text)) result.screen = 'AF';
 

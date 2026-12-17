@@ -21,6 +21,7 @@ import {
   updateInquiryLine,
 } from './commercialRepository';
 import {
+  attachStoredFileToInquiryLine,
   deleteInquiryLineAttachment,
   getInquiryLineAttachmentContent,
   upsertInquiryLineAttachment,
@@ -54,6 +55,7 @@ import {
   technicalLineEngineering,
 } from '../domain/technicalOfficeLine';
 import { assertAddedLineSpec, technicalLineSpecView, writeAddedLineSpec } from './cableLibrary/technicalLineSpec';
+import { canUseCableLibrary } from './cableLibrary/cableLibraryAccess';
 
 function prismaOrThrow() {
   const prisma = getPrisma();
@@ -249,6 +251,8 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
     canEdit: lockedReason === null,
     lockedReason,
     adverseConnected: adverseCableSourceEnabled(),
+    /** Rematch and the cable history name other customers' quotations: the Technical Office only. */
+    canUseCableLibrary: canUseCableLibrary(actor),
     lines: inquiry.lines.map((l) => {
       const stored = l.materialNumber ? byMaterial.get(l.materialNumber) : undefined;
       // Blank Cable Master construction columns show what the cable's description states.
@@ -480,8 +484,32 @@ function englishText(value: unknown, label: string, max: number): string {
  */
 export async function addTechnicalOfficeLine(inquiryId: string, body: Record<string, unknown>, actor: RequestActor) {
   requireEngineer(actor);
-  const prisma = prismaOrThrow();
   const inquiry = await loadWritableInquiry(inquiryId, actor);
+  await addTechnicalOfficeLineTo(inquiry, body, actor);
+  return getTechnicalOfficeQuotation(inquiry.id, actor);
+}
+
+/** A design file already stored once (one upload holding many cables): each of its lines points at it. */
+export interface StoredDesignFileRef {
+  storedFileId: string;
+  fileName: string;
+  mimeType: string;
+  byteSize: number;
+}
+
+/**
+ * Adds one cable to a quotation the caller has already checked as writable by this engineer, and returns the
+ * new line; the technical view is not built here, so adding many cables reads it once at the end.
+ * A custom cable takes its design file either as content (`designFile`) or as a file already stored once
+ * (`designFileRef`, shared by every cable split from the same upload).
+ */
+export async function addTechnicalOfficeLineTo(
+  inquiry: { id: string; customerMasterId: string | null },
+  body: Record<string, unknown> & { designFileRef?: StoredDesignFileRef | null },
+  actor: RequestActor
+): Promise<{ id: string; lineNumber: number }> {
+  requireEngineer(actor);
+  const prisma = prismaOrThrow();
   const length = requiredLength(body.requestedLengthMeters);
   assertAddedLineSpec(body);
   if (body.custom === true) {
@@ -490,6 +518,7 @@ export async function addTechnicalOfficeLine(inquiryId: string, body: Record<str
     const source = body.source === 'PARAMETERS' ? 'Built via parameters' : 'Design file';
     const notes = englishText(body.notes ?? '', 'The note', 1000);
     const design = body.designFile && typeof body.designFile === 'object' ? (body.designFile as Record<string, unknown>) : null;
+    const designRef = body.designFileRef ?? null;
     if (design && !String(design.fileName || '').trim()) throw new QuotationFlowError('Choose the design file.', 'VALIDATION_FAILED');
     if (design && !String(design.contentBase64 || '').trim()) throw new QuotationFlowError('The design file is empty. Choose it again.', 'VALIDATION_FAILED');
     const added = await addInquiryLine(
@@ -497,19 +526,23 @@ export async function addTechnicalOfficeLine(inquiryId: string, body: Record<str
       { cableDescription: description, requestedLengthMeters: length, requestedQuantity: 1, notes: [source, notes].filter(Boolean).join(' · ') },
       actor
     );
-    if (design) {
+    if (design || designRef) {
       try {
-        await upsertInquiryLineAttachment(
-          added.id,
-          {
-            kind: LINE_ATTACHMENT_KIND_DESIGN_FILE,
-            fileName: String(design.fileName || ''),
-            mimeType: typeof design.mimeType === 'string' ? design.mimeType : undefined,
-            contentBase64: String(design.contentBase64 || ''),
-            source: 'MANUAL_UPLOAD',
-          },
-          actor
-        );
+        if (designRef) {
+          await attachStoredFileToInquiryLine(added.id, { kind: LINE_ATTACHMENT_KIND_DESIGN_FILE, ...designRef, source: 'MANUAL_UPLOAD' }, actor);
+        } else if (design) {
+          await upsertInquiryLineAttachment(
+            added.id,
+            {
+              kind: LINE_ATTACHMENT_KIND_DESIGN_FILE,
+              fileName: String(design.fileName || ''),
+              mimeType: typeof design.mimeType === 'string' ? design.mimeType : undefined,
+              contentBase64: String(design.contentBase64 || ''),
+              source: 'MANUAL_UPLOAD',
+            },
+            actor
+          );
+        }
       } catch (err) {
         // The cable and its design file go in together: without the file, take the new line out again.
         await deleteInquiryLine(inquiry.id, added.id, actor).catch(() => undefined);
@@ -517,9 +550,10 @@ export async function addTechnicalOfficeLine(inquiryId: string, body: Record<str
       }
     }
     // The cable's specs (read from its file or typed by the engineer) and its tolerance go on the line.
-    await writeAddedLineSpec(added.id, body, actor, design ? String(design.fileName || '') : null);
+    const fileName = designRef ? designRef.fileName : design ? String(design.fileName || '') : null;
+    await writeAddedLineSpec(added.id, body, actor, fileName);
     await recordTechnicalActivity(inquiry.id, actor, 'CABLE_ADDED', `Line ${added.lineNumber} added (${source.toLowerCase()}): ${description}, ${fmtMetres(length)}.`);
-    return getTechnicalOfficeQuotation(inquiry.id, actor);
+    return { id: added.id, lineNumber: added.lineNumber };
   }
   const materialNumber = typeof body.materialNumber === 'string' ? body.materialNumber.trim() : '';
   // Only an active cable this quotation's customer may see: shared, or that customer's own.
@@ -534,7 +568,7 @@ export async function addTechnicalOfficeLine(inquiryId: string, body: Record<str
   const added = await addInquiryLine(inquiry.id, { materialNumber, requestedLengthMeters: length, requestedQuantity: 1 }, actor);
   await writeAddedLineSpec(added.id, { tolerancePercent: body.tolerancePercent }, actor, null);
   await recordTechnicalActivity(inquiry.id, actor, 'CABLE_ADDED', `Line ${added.lineNumber} added: ${materialNumber}, ${fmtMetres(length)}.`);
-  return getTechnicalOfficeQuotation(inquiry.id, actor);
+  return { id: added.id, lineNumber: added.lineNumber };
 }
 
 export async function deleteTechnicalOfficeLine(inquiryId: string, lineId: string, actor: RequestActor) {

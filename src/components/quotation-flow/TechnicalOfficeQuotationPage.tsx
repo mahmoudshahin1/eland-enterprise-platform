@@ -27,6 +27,7 @@ import { TechQuoteCableGrid } from './TechQuoteCableGrid';
 import { TechQuoteCuttingDialog } from './TechQuoteCuttingDialog';
 import { TechQuoteAddCable } from './TechQuoteAddCable';
 import { TechQuoteRematchAll } from './TechQuoteRematchAll';
+import { cableLibraryApi } from '../../services/cableLibraryApiService';
 import { TechQuoteLineCablePanel } from './TechQuoteLineCablePanel';
 import { TechQuoteDecisions } from './TechQuoteDecisions';
 import { TechQuoteContainerStudy } from './TechQuoteContainerStudy';
@@ -434,9 +435,12 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
               <TechQuoteCableGrid
                 lines={technical.lines}
                 canEdit={canEdit}
-                renderLineExtra={(line) => <TechQuoteLineCablePanel token={token} inquiryId={detail.inquiryId} line={line} canEdit={canEdit} onChanged={onCableChanged} />}
+                renderLineExtra={(line) => <TechQuoteLineCablePanel token={token} inquiryId={detail.inquiryId} line={line} canEdit={canEdit} canRematch={technical.canUseCableLibrary !== false} onChanged={onCableChanged} />}
                 busyLineId={busyLineId}
                 drums={technical.drums}
+                onSaveColour={(line, value) =>
+                  void lineOp(line, () => cableLibraryApi.saveLineColour(token, detail.inquiryId, line.id, value), value.trim() ? 'Colour coding saved.' : 'Colour coding cleared.')
+                }
                 onSaveDescription2={(line, value) =>
                   void lineOp(line, () => quotationFlowApi.updateLine(token, detail.inquiryId, line.id, { description2: value }), 'Description 2 saved.')
                 }

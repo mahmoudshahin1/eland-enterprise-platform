@@ -7,8 +7,8 @@
  * candidate meets; the core construction (conductor, cores, size, voltage) weighs most. A parameter the
  * candidate does not state earns nothing and is listed as unknown, never as a difference.
  *
- * History lists the earlier requests for the same cable (same material number, or the same conductor, cores,
- * size and voltage) and what differed each time.
+ * History lists the earlier requests for the same cable family (same material number, or the same conductor,
+ * cores and voltage, any size), whether each was identical and which parameters differed each time.
  */
 import { CABLE_PARAM_FIELDS, CORE_PARAM_KEYS, type CableParamKey, type CableParams } from './cableParameters';
 
@@ -160,13 +160,19 @@ export interface CableHistory {
   items: CableHistoryItem[];
 }
 
-/** Same cable: same material number, or the same conductor, cores and size (and voltage when both state it). */
+/**
+ * Same cable family: the same material number, or the same conductor, cores and voltage (when both state
+ * them) with any size. Parameters are compared even when the two cables carry different material numbers, so
+ * a 16 mm² request lists the earlier 25 mm² one and a PVC Cable Master line lists its LSHF sibling; whether
+ * it was identical or which parameters changed is in the history item.
+ */
 export function isSameCable(target: { materialNumber?: string | null; params: CableParams }, other: { materialNumber?: string | null; params: CableParams }): boolean {
-  if (target.materialNumber && other.materialNumber) return target.materialNumber === other.materialNumber;
+  if (target.materialNumber && other.materialNumber && target.materialNumber === other.materialNumber) return true;
   const a = target.params;
   const b = other.params;
+  // A cable is only known well enough to compare when both state their cores and size.
   if (!a.cores || !a.sizeMm2 || !b.cores || !b.sizeMm2) return false;
-  if (a.cores !== b.cores || a.sizeMm2 !== b.sizeMm2) return false;
+  if (a.cores !== b.cores) return false;
   if (a.conductor && b.conductor && a.conductor !== b.conductor) return false;
   if (a.voltage && b.voltage && !sameValue('voltage', a.voltage, b.voltage)) return false;
   return true;
@@ -193,9 +199,12 @@ export function buildCableHistory(
     .filter((o) => (o.source === 'QUOTATION' || o.source === 'VIP_REQUEST') && isSameCable(target, o))
     .map((o) => {
       const differences = differencesBetween(target.params, o.params);
-      return { ...o, identical: differences.length === 0, differences };
+      // Two different material numbers are two different cables, even when the parameters read the same.
+      const otherMaterial = Boolean(target.materialNumber && o.materialNumber && target.materialNumber !== o.materialNumber);
+      return { ...o, identical: differences.length === 0 && !otherMaterial, differences };
     })
-    .sort((a, b) => String(b.at ?? '').localeCompare(String(a.at ?? '')));
+    // Identical first, then the closest siblings, newest first within each.
+    .sort((a, b) => Number(b.identical) - Number(a.identical) || a.differences.length - b.differences.length || String(b.at ?? '').localeCompare(String(a.at ?? '')));
   const byCustomer = new Map<string, number>();
   for (const item of items) {
     const name = (item.customerName || 'Unknown customer').trim();

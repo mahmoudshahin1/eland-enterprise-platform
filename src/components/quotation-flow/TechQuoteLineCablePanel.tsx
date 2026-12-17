@@ -11,6 +11,8 @@ export interface TechQuoteLineCablePanelProps {
   inquiryId: string;
   line: TechnicalLine;
   canEdit: boolean;
+  /** Rematch and the cable history are for the Technical Office only (other roles only read the specs). */
+  canRematch?: boolean;
   onChanged: (next: TechnicalQuotation, message: string) => void;
 }
 
@@ -18,7 +20,7 @@ export interface TechQuoteLineCablePanelProps {
  * Under an opened cable row: the custom cable's specs (diameter and weight feed the drums), Rematch this
  * cable with % and differences, "Use this", and the cable's history.
  */
-export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = ({ token, inquiryId, line, canEdit, onChanged }) => {
+export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = ({ token, inquiryId, line, canEdit, canRematch = true, onChanged }) => {
   const spec = (line as TechnicalLineWithSpec).spec ?? null;
   const [draft, setDraft] = useState<CableSpecDraft>(() => specDraftFrom(spec?.params));
   const [tolerance, setTolerance] = useState(line.cableTolerancePercent == null ? '' : String(line.cableTolerancePercent));
@@ -70,12 +72,14 @@ export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = (
       ) : spec && paramPairs(spec.params).length > 0 ? (
         <div className="text-slate-600">Specs: {paramPairs(spec.params).map(([k, v]) => `${k} ${v}`).join(' · ')}</div>
       ) : null}
-      <div className="flex items-center gap-2">
-        <button type="button" className="eq-btn2" disabled={busy} onClick={() => void rematch()} data-testid="techquote-rematch-line">
-          {busy && !match ? 'Rematching…' : 'Rematch this cable'}
-        </button>
-        {match && <span className="text-slate-500">Matched as: {paramPairs(match.params).map(([k, v]) => `${k} ${v}`).join(' · ') || match.description}</span>}
-      </div>
+      {canRematch && (
+        <div className="flex items-center gap-2">
+          <button type="button" className="eq-btn2" disabled={busy} onClick={() => void rematch()} data-testid="techquote-rematch-line">
+            {busy && !match ? 'Rematching…' : 'Rematch this cable'}
+          </button>
+          {match && <span className="text-slate-500">Matched as: {paramPairs(match.params).map(([k, v]) => `${k} ${v}`).join(' · ') || match.description}</span>}
+        </div>
+      )}
       {error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-red-700" role="alert">{error}</p>}
       {match && (
         <>

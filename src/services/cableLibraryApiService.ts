@@ -108,6 +108,8 @@ export const cableLibraryApi = {
     httpClient.post<{ lines: QuotationLineMatch[] }>(`${BASE}/quotations/${id(inquiryId)}/rematch`, lineId ? { lineId } : {}, { token }).then((r) => r.lines),
   saveLineSpec: (token: string, inquiryId: string, lineId: string, input: { params: CableParams; tolerancePercent?: number | null }) =>
     httpClient.put<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/lines/${id(lineId)}/spec`, input, { token }),
+  saveLineColour: (token: string, inquiryId: string, lineId: string, colour: string) =>
+    httpClient.put<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/lines/${id(lineId)}/colour`, { colour }, { token }),
   useMatch: (token: string, inquiryId: string, lineId: string, candidate: { source: CableLibrarySourceKind; id: string; matchPercent?: number }) =>
     httpClient.post<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/lines/${id(lineId)}/use`, candidate, { token }),
   addInBulk: (token: string, inquiryId: string, cables: BulkCableInput[], files: UploadedCableFile[]) =>

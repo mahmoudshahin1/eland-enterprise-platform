@@ -92,8 +92,11 @@ describe('TechQuoteAddCable in the browser', { skip }, () => {
     await ui.click(ui.byTestId('cable-file-keep-new-0'));
     await ui.click(ui.byTestId('cable-file-add'));
 
-    const { cables } = lastBulk();
+    const { cables, files } = lastBulk();
     assert.equal(cables.length, 3);
+    // Item 3: the one file holding every cable is sent once, and every cable split from it points at it.
+    assert.deepEqual(files.map((f) => f.fileName), ['customer-cable-list.xlsx']);
+    assert.deepEqual(cables.map((c) => c.fileIndex), [0, 0, 0]);
     assert.equal(cables[0].use, null, 'row 1 kept as a new cable although it matched exactly');
     assert.equal(cables[1].use.source, 'C2_LIBRARY');
     assert.equal(cables[1].use.id, 'dbom-1');
@@ -141,5 +144,18 @@ describe('TechQuoteAddCable in the browser', { skip }, () => {
     assert.ok(ui.byTestId('techquote-add-cable-confirm'));
     assert.match(ui.text(), /10023456 chosen from the rematch/);
     await ui.unmount();
+  });
+});
+
+describe('filesForCables', () => {
+  it('sends each file once, and gives no index (never file 0) for a cable whose file is missing', async () => {
+    const { filesForCables } = await import('../cable-build/CableFileImport');
+    const a = { fileName: 'a.xlsx', mimeType: 'x', contentBase64: 'QQ==' };
+    const b = { fileName: 'b.pdf', mimeType: 'y', contentBase64: 'Qg==' };
+    const { files, indexOf } = filesForCables([{ fileName: 'b.pdf' }, { fileName: 'a.xlsx' }, { fileName: 'b.pdf' }, { fileName: 'gone.pdf' }], [a, b]);
+    assert.deepEqual(files.map((f) => f.fileName), ['b.pdf', 'a.xlsx']);
+    assert.equal(indexOf('b.pdf'), 0);
+    assert.equal(indexOf('a.xlsx'), 1);
+    assert.equal(indexOf('gone.pdf'), undefined);
   });
 });

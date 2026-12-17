@@ -65,6 +65,90 @@ export function withCableConstructionFill<T extends CableConstructionRow>(row: T
   return { ...row, ...cableConstructionFillFromDescription(row) };
 }
 
+/* ------------------------------------------------------------------ */
+/* Which stored values were derived, so they can follow the description. */
+/* ------------------------------------------------------------------ */
+
+export type CableDerivedKey = CableConstructionFillKey | CableColourKey;
+
+/**
+ * The values the system filled itself (from the description, or colour coding from siblings), with the
+ * description they were read from. Only these may be changed again; a value from a sheet or an edit never is.
+ */
+export interface CableDerivedRecord {
+  description: string | null;
+  fields: Partial<Record<CableDerivedKey, string>>;
+}
+
+const DERIVED_KEYS: readonly CableDerivedKey[] = [...CABLE_CONSTRUCTION_FILL_KEYS, 'coreColour', 'sheathColour'];
+
+export function readCableDerivedRecord(json: unknown): CableDerivedRecord | null {
+  if (!json || typeof json !== 'object' || Array.isArray(json)) return null;
+  const raw = json as Record<string, unknown>;
+  const fields: CableDerivedRecord['fields'] = {};
+  const src = raw.fields && typeof raw.fields === 'object' ? (raw.fields as Record<string, unknown>) : {};
+  for (const key of DERIVED_KEYS) if (typeof src[key] === 'string' && String(src[key]).trim()) fields[key] = String(src[key]);
+  return { description: typeof raw.description === 'string' ? raw.description : null, fields };
+}
+
+const sameText = (a: unknown, b: unknown) => !isBlankCableValue(a) && !isBlankCableValue(b) && String(a).trim() === String(b).trim();
+const sameDescription = (a: unknown, b: unknown) => String(a ?? '').replace(/\s+/g, ' ').trim() === String(b ?? '').replace(/\s+/g, ' ').trim();
+
+/**
+ * Fills blank construction columns from the description and keeps the record of what was derived. When the
+ * description changed since the values were derived, every value still as it was derived (not changed since,
+ * and not now given by the caller in `authoritative`) is cleared and read again from the new description;
+ * colour coding is cleared so the sibling fill can set it again. Any other stored value is never touched.
+ * `values` holds only the columns to write (null clears one).
+ */
+export function rederiveCableConstruction(
+  row: CableConstructionRow,
+  previous: CableDerivedRecord | null,
+  authoritative: ReadonlySet<CableDerivedKey> = new Set()
+): { values: Partial<Record<CableDerivedKey, string | null>>; record: CableDerivedRecord } {
+  const working: CableConstructionRow = { ...row };
+  const values: Partial<Record<CableDerivedKey, string | null>> = {};
+  const carried: CableDerivedRecord['fields'] = {};
+  const stale = Boolean(previous) && !sameDescription(previous?.description, row.description);
+  // Still exactly as derived, and not given by the caller now: only these may change.
+  const stillDerived = (key: CableDerivedKey) => {
+    const derived = previous?.fields[key];
+    return derived && !authoritative.has(key) && sameText(working[key], derived) ? derived : null;
+  };
+  for (const key of CABLE_CONSTRUCTION_FILL_KEYS) {
+    const derived = stillDerived(key);
+    if (!derived) continue;
+    if (stale) {
+      working[key] = null;
+      values[key] = null;
+    } else {
+      carried[key] = derived;
+    }
+  }
+  const fill = cableConstructionFillFromDescription(working);
+  for (const [key, value] of Object.entries(fill) as Array<[CableConstructionFillKey, string]>) {
+    working[key] = value;
+    // Unchanged after a clear and refill: nothing to write.
+    if (values[key] === null && sameText(row[key], value)) delete values[key];
+    else values[key] = value;
+  }
+  // Colour coding came from siblings of the same construction: it follows only when the construction changed.
+  const constructionChanged = CABLE_CONSTRUCTION_FILL_KEYS.some((k) => !(isBlankCableValue(working[k]) && isBlankCableValue(row[k])) && !sameText(working[k], row[k]));
+  for (const key of ['coreColour', 'sheathColour'] as const) {
+    const derived = stillDerived(key);
+    if (!derived) continue;
+    if (stale && constructionChanged) values[key] = null;
+    else carried[key] = derived;
+  }
+  return { values, record: { description: row.description ?? null, fields: { ...carried, ...fill } } };
+}
+
+export function sameCableDerivedRecord(a: CableDerivedRecord | null, b: CableDerivedRecord | null): boolean {
+  if (!a || !b) return a === b;
+  if (!sameDescription(a.description, b.description)) return false;
+  return DERIVED_KEYS.every((k) => (a.fields[k] ?? null) === (b.fields[k] ?? null));
+}
+
 /** Construction family a cable belongs to for colour coding: everything but the size. Null when too little is known. */
 export function cableColourFamilyKey(row: CableConstructionRow): string | null {
   const filled = withCableConstructionFill(row);

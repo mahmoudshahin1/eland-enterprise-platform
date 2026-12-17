@@ -19,6 +19,12 @@ export interface CableDocumentFile {
 
 const TABLE_EXTENSIONS = ['xlsx', 'xls', 'xlsm', 'csv'];
 
+/**
+ * A customer workbook is read for its values only, at most 5000 rows a sheet: no formulas or HTML are built,
+ * so a large or hostile file cannot make the reader do much work. (SheetJS stays at the installed version.)
+ */
+export const XLSX_READ_OPTIONS = { type: 'buffer', sheetRows: 5000, cellFormula: false, cellHTML: false } as const;
+
 function extensionOf(name: string): string {
   return name.toLowerCase().split('.').pop() || '';
 }
@@ -44,7 +50,7 @@ export function readIntakeFileLines(file: CableDocumentFile, warnings: string[])
   const { name, bytes } = decoded;
   const ext = extensionOf(name);
   if (TABLE_EXTENSIONS.includes(ext)) {
-    const wb = XLSX.read(bytes, { type: 'buffer' });
+    const wb = XLSX.read(bytes, XLSX_READ_OPTIONS);
     const lines: IntakeLineInput[] = [];
     for (const sheetName of wb.SheetNames) {
       const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sheetName], { header: 1, blankrows: false, raw: false });
@@ -63,10 +69,15 @@ export function readIntakeFileLines(file: CableDocumentFile, warnings: string[])
   return [];
 }
 
-function readTableFile(name: string, bytes: Buffer, warnings: string[]): CableDocumentEntry[] {
-  const wb = XLSX.read(bytes, { type: 'buffer' });
+function readTableFile(name: string, bytes: Buffer, warnings: string[], room: number): CableDocumentEntry[] {
+  const wb = XLSX.read(bytes, XLSX_READ_OPTIONS);
   const entries: CableDocumentEntry[] = [];
   for (const sheetName of wb.SheetNames) {
+    // Enough cables found: the other sheets are not read.
+    if (entries.length >= room) {
+      warnings.push(`Only the first ${CABLE_DOCUMENT_MAX_ENTRIES} cables were read.`);
+      break;
+    }
     const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sheetName], { header: 1, blankrows: false, raw: false });
     if (rows.length === 0) continue;
     const out = splitCableTable(rows, name, wb.SheetNames.length > 1 ? sheetName : '');
@@ -122,14 +133,21 @@ export async function readPdfLines(bytes: Buffer): Promise<Array<{ text: string;
 export async function readCableDocuments(files: CableDocumentFile[]): Promise<{ entries: CableDocumentEntry[]; warnings: string[] }> {
   const warnings: string[] = [];
   const groups: CableDocumentEntry[][] = [];
+  let found = 0;
+  let stopped = false;
   for (const file of files.slice(0, CABLE_DOCUMENT_MAX_FILES)) {
+    // Splitting stops once the most cables one upload may hold are found.
+    if (found >= CABLE_DOCUMENT_MAX_ENTRIES) {
+      stopped = true;
+      break;
+    }
     const decoded = decode(file, warnings);
     if (!decoded) continue;
     const { name, bytes } = decoded;
     const ext = extensionOf(name);
     try {
       if (TABLE_EXTENSIONS.includes(ext)) {
-        groups.push(readTableFile(name, bytes, warnings));
+        groups.push(readTableFile(name, bytes, warnings, CABLE_DOCUMENT_MAX_ENTRIES - found));
       } else if (ext === 'pdf') {
         const out = splitCableText(await readPdfLines(bytes), name);
         if (out.entries.length === 0) warnings.push(`${name}: no cable text was found. A scanned PDF has no text to read; enter its cables by hand.`);
@@ -144,10 +162,11 @@ export async function readCableDocuments(files: CableDocumentFile[]): Promise<{ 
     } catch (err) {
       warnings.push(`${name}: the file could not be read (${err instanceof Error ? err.message : 'unknown error'}).`);
     }
+    found = groups.reduce((n, g) => n + g.length, 0);
   }
   if (files.length > CABLE_DOCUMENT_MAX_FILES) warnings.push(`Only the first ${CABLE_DOCUMENT_MAX_FILES} files were read.`);
   let entries = numberEntries(groups);
-  if (entries.length > CABLE_DOCUMENT_MAX_ENTRIES) {
+  if (entries.length > CABLE_DOCUMENT_MAX_ENTRIES || stopped) {
     warnings.push(`Only the first ${CABLE_DOCUMENT_MAX_ENTRIES} cables were read.`);
     entries = entries.slice(0, CABLE_DOCUMENT_MAX_ENTRIES);
   }

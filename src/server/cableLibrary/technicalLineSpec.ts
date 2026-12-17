@@ -17,11 +17,14 @@ export interface TechnicalLineSpecView {
   cores?: string;
   diameterMm?: number;
   weightKgPerKm?: number;
+  /** The colour coding set on the line (any cable); it wins over the Cable Master's colours. */
+  colorCoding?: string;
 }
 
 /**
- * Fields spread over a technical line. A Cable Master cable keeps the Cable Master's values; a custom cable
- * shows the specs on its line, which fill the columns that would otherwise stay empty.
+ * Fields spread over a technical line. A Cable Master cable keeps the Cable Master's values (only a colour
+ * coding set on the line replaces its colours); a custom cable shows the specs on its line, which fill the
+ * columns that would otherwise stay empty.
  */
 export function technicalLineSpecView(
   materialNumber: string | null,
@@ -31,6 +34,8 @@ export function technicalLineSpecView(
   const spec = readLineCableSpec(configurationPayload);
   if (!spec) return { spec: null };
   const view: TechnicalLineSpecView = { spec: { params: spec.params, origin: spec.origin, fileName: spec.fileName ?? null } };
+  // Colour coding is in no description and in few Cable Master rows: the engineer may set it on any line.
+  if (spec.params.colour) view.colorCoding = spec.params.colour;
   if (materialNumber) return view;
   const p = spec.params;
   if (p.voltage) view.voltage = p.voltage;
