@@ -60,8 +60,11 @@ export function assertLinePointerIsNotAuthoritativeMultiRequirementSource(input:
     );
   }
 
+  // Several requirements with different current plans. When every requirement points at the same plan (one
+  // drum plan covering all the line's cutting lengths, as Costing done writes on a Technical Office quotation),
+  // that plan is the complete set even if it is also the line pointer.
   if (
-    requirementIds.length > 1 &&
+    required.length > 1 &&
     input.lineCurrentDrumPlanId &&
     selected.length === 1 &&
     selected[0] === input.lineCurrentDrumPlanId

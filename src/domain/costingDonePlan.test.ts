@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { costingDoneRefusalMessage, cuttingToleranceOf, groupDrumRowsByCuttingLength, technicalDrumRows } from './costingDonePlan';
+import { NO_CABLES_TO_COST, costingDoneRefusalMessage, cuttingToleranceOf, groupDrumRowsByCuttingLength, technicalDrumRows } from './costingDonePlan';
 
 const tol = { plusPercent: 1, minusPercent: 2 };
 
@@ -47,6 +47,17 @@ describe('Costing done: the Technical Office drum schedule as V2 requirements', 
     );
   });
 
+  it('a length typed with more than three decimals is rounded in its group and in its rows alike', () => {
+    const groups = groupDrumRowsByCuttingLength([
+      { drumCode: 'A', numberOfDrums: 1, cuttingLengthM: 500.0004, drumTolerancePercent: 1 },
+      { drumCode: 'B', numberOfDrums: 2, cuttingLengthM: 499.9996, drumTolerancePercent: 1 },
+    ]);
+    assert.equal(groups.length, 1);
+    assert.equal(groups[0].nominalLengthM, 500);
+    assert.deepEqual(groups[0].rows.map((r) => r.cuttingLengthM), [500, 500]);
+    assert.equal(groups[0].requestedDrumCount, 3);
+  });
+
   it('the line tolerance as a V2 tolerance', () => {
     assert.deepEqual(cuttingToleranceOf({ plusPercent: 0, minusPercent: 0 }), { toleranceMode: 'NONE', positiveTolerancePercent: 0, negativeTolerancePercent: 0 });
     assert.deepEqual(cuttingToleranceOf(tol), { toleranceMode: 'SYMMETRIC', positiveTolerancePercent: 1, negativeTolerancePercent: 2 });
@@ -60,5 +71,9 @@ describe('Costing done: the Technical Office drum schedule as V2 requirements', 
       ]),
       'Costing done was not saved. These cables cannot be costed yet:\nLine 1: a\nLine 3: b'
     );
+  });
+
+  it('a quotation with no cables says so, without a line number', () => {
+    assert.equal(costingDoneRefusalMessage([{ lineNumber: 0, reason: NO_CABLES_TO_COST }]), 'This quotation has no cables to cost.');
   });
 });

@@ -14,8 +14,9 @@
  *    nothing it read has changed since, and writes.
  *
  * Re-pressing (or a later round after a re-release) supersedes cleanly: the line's requirements get a new
- * version, new cutting plans are added, every CONFIRMED drum plan of the line becomes SUPERSEDED and the new one
- * is CONFIRMED, and the line points at the new records.
+ * version, a requirement for a cutting length the engineer no longer uses is deleted, new cutting plans are
+ * added, every CONFIRMED drum plan of the line becomes SUPERSEDED and the new one is CONFIRMED, and the line
+ * points at the new records.
  */
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
@@ -54,6 +55,7 @@ import {
   type ComputedInquiryLineCosting,
 } from './costingOrchestrationService';
 import {
+  NO_CABLES_TO_COST,
   cuttingToleranceOf,
   groupDrumRowsByCuttingLength,
   technicalDrumRows,
@@ -137,7 +139,7 @@ export interface PreparedCostingDoneLine {
   materialNumber: string;
   snapshot: SnapshotPlan;
   requirements: RequirementPlan[];
-  /** Requirements of the line beyond the engineer's cutting lengths: marked SUPERSEDED. */
+  /** Requirements of the line beyond the engineer's cutting lengths: deleted. */
   retiredRequirementIds: string[];
   cuttingPlans: CuttingPlanPlan[];
   drumPlan: DrumPlanPlan;
@@ -285,6 +287,9 @@ async function prepareLine(
   actor: RequestActor
 ): Promise<{ refusal: string } | { prepared: PreparedCostingDoneLine }> {
   const prisma = prismaOrThrow();
+  // Taken first, before anything below reads the line's V2 records: a change made while this line is being
+  // prepared then shows as a different fingerprint at write time instead of slipping in unnoticed.
+  const fingerprint = await lineFingerprint(prisma, line);
   const materialNumber = String(line.materialNumber ?? '').trim();
   if (!materialNumber) {
     const pending = lineNewCablePending(line.configurationPayload);
@@ -423,7 +428,7 @@ async function prepareLine(
   for (const group of groups) {
     const validation = validateV2CuttingLength({
       nominalLengthM: group.nominalLengthM,
-      tolerancePercent: Math.max(toleranceSpec.positiveTolerancePercent, toleranceSpec.negativeTolerancePercent),
+      tolerancePercent: toleranceSpec.positiveTolerancePercent,
       toleranceMode: toleranceSpec.toleranceMode,
       positiveTolerancePercent: toleranceSpec.positiveTolerancePercent,
       negativeTolerancePercent: toleranceSpec.negativeTolerancePercent,
@@ -479,7 +484,10 @@ async function prepareLine(
       requirementId: requirementDbId,
       data: {
         nominalLengthM: validation.nominalLengthM,
-        tolerancePercent: validation.tolerancePercent,
+        // The drum must hold the length plus the + tolerance only, as the Technical Office's Cutting & Drums checks
+        // it (a shorter cut never needs more room). The validation's tolerancePercent is max(+, −); the + / − band
+        // stays in the fields below.
+        tolerancePercent: toleranceSpec.positiveTolerancePercent,
         toleranceMode: validation.toleranceMode,
         positiveTolerancePercent: validation.positiveTolerancePercent,
         negativeTolerancePercent: validation.negativeTolerancePercent,
@@ -598,11 +606,11 @@ async function prepareLine(
       materialNumber,
       snapshot,
       requirements,
-      retiredRequirementIds: existingRequirements.filter((r) => r.sequenceNo > groups.length && r.status !== 'SUPERSEDED').map((r) => r.id),
+      retiredRequirementIds: existingRequirements.filter((r) => r.sequenceNo > groups.length).map((r) => r.id),
       cuttingPlans,
       drumPlan,
       handoff,
-      fingerprint: await lineFingerprint(prisma, line),
+      fingerprint,
       costing: null,
     },
   };
@@ -683,7 +691,7 @@ export async function prepareCostingDone(
 ): Promise<{ refusals: CostingDoneRefusal[] } | { prepared: PreparedCostingDone }> {
   const prisma = prismaOrThrow();
   const lines = await loadCostingLines(prisma, version.id);
-  if (lines.length === 0) return { refusals: [{ lineNumber: 0, reason: 'the quotation has no cables to cost' }] };
+  if (lines.length === 0) return { refusals: [{ lineNumber: 0, reason: NO_CABLES_TO_COST }] };
   const refusals: CostingDoneRefusal[] = [];
   const prepared: PreparedCostingDoneLine[] = [];
   for (const line of lines) {
@@ -748,6 +756,14 @@ export async function writeCostingDone(tx: Tx, prepared: PreparedCostingDone, ac
   for (const plan of prepared.lines) {
     if (plan.costing) numbers.set(plan.lineId, await allocateInquiryLineCostingNumbersTx(tx));
   }
+  // Then the quotation's line rows, before reading them for the fingerprint check: a line save that commits after
+  // the check could otherwise slip in between the check and the writes below. Lock order: the quotation row (the
+  // caller), the number counters, the line rows (id order), then the line's V2 requirement and plan rows. A
+  // Technical Office line save takes the quotation row first too, so it waits for this step. The V2 cutting and
+  // drum screens write a requirement or plan row before the line, the opposite order; they are only writable by
+  // Costing or an administrator while the quotation is at Costing, so a cycle needs one of them saving during this
+  // press. Postgres then aborts one side (40P01), which the caller turns into a 409.
+  await tx.$queryRaw`SELECT id FROM "CommercialInquiryLine" WHERE "inquiryId" = ${prepared.inquiryId} ORDER BY id FOR UPDATE`;
   const lines = await loadCostingLines(tx, prepared.inquiryId);
   if (lines.length !== prepared.lines.length) throw new CostingDoneChangedError();
   for (const plan of prepared.lines) {
@@ -777,11 +793,14 @@ export async function writeCostingDone(tx: Tx, prepared: PreparedCostingDone, ac
         });
       }
     }
+    // A cutting length the engineer no longer uses: its requirement is deleted rather than kept as SUPERSEDED,
+    // because the V2 readers (cutting and drum screens, container study) read every requirement of the line, whatever
+    // its status. The lineage policy (v2EngineeringLineagePolicy) prefers supersession and forbids a hard delete once
+    // an authoritative record depends on the row; none does once this step is written: its earlier cutting and drum
+    // plans stay as history with the link cleared (onDelete: SetNull), the CONFIRMED drum plan that used it is
+    // superseded below, and the costing run on that plan is retired with this step's costing.
     if (plan.retiredRequirementIds.length > 0) {
-      await tx.v2CuttingLengthRequirement.updateMany({
-        where: { id: { in: plan.retiredRequirementIds } },
-        data: { status: 'SUPERSEDED' },
-      });
+      await tx.v2CuttingLengthRequirement.deleteMany({ where: { id: { in: plan.retiredRequirementIds }, inquiryLineId: plan.lineId } });
     }
 
     for (const cutting of plan.cuttingPlans) {

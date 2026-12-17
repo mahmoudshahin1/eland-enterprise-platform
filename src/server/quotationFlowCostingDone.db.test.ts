@@ -12,10 +12,12 @@ import {
   issueV2Quotation,
   persistV2QuotationPricing,
 } from './v2QuotationRepository';
-import { CostingDoneChangedError, costingDoneMetadataPatch, type PreparedCostingDone } from './quotationFlowCostingDone';
+import { CostingDoneChangedError, costingDoneMetadataPatch, prepareCostingDone, type PreparedCostingDone } from './quotationFlowCostingDone';
+import { costingDoneRefusalMessage } from '../domain/costingDonePlan';
+import { selectEligibleConfirmedDrumPlans } from '../domain/containerStudyEntireInquiryAggregation';
 import { FLOW_LOCK_META_KEY } from '../domain/quotationFlow';
 import type { RequestActor } from './auth';
-import { cleanupCostableMasters, deleteTestInquiries, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters } from './costingDoneTestFixture';
+import { cleanupCostableMasters, deleteTestInquiries, drumSchedule, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters } from './costingDoneTestFixture';
 
 dotenv.config();
 
@@ -318,6 +320,166 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     await persistV2QuotationPricing(inquiryId, people.sales, {});
     await approveV2Quotation(inquiryId, people.sales);
     assert.ok((await issueV2Quotation(inquiryId, people.sales)).issuedAt);
+  });
+
+  /** The Container Study's eligibility on the line's real rows, read the way its capture reads them. */
+  async function containerStudyEligibility(inquiryId: string) {
+    const prisma = getPrisma()!;
+    const lines = await prisma.commercialInquiryLine.findMany({ where: { inquiryId }, orderBy: { lineNumber: 'asc' } });
+    const requirements = await prisma.v2CuttingLengthRequirement.findMany({ where: { inquiryLineId: { in: lines.map((l) => l.id) } }, orderBy: { sequenceNo: 'asc' } });
+    const planIds = [...new Set(requirements.map((r) => r.currentDrumPlanId).filter((id): id is string => Boolean(id)))];
+    const plans = await prisma.v2DrumPlan.findMany({ where: { id: { in: planIds } }, select: { id: true, lifecycleStatus: true } });
+    const status = new Map(plans.map((p) => [p.id, p.lifecycleStatus]));
+    const line = new Map(lines.map((l) => [l.id, l]));
+    return selectEligibleConfirmedDrumPlans({
+      deliveryAllocationMode: 'ENTIRE_INQUIRY',
+      inquiryId,
+      lines: lines.map((l) => ({ lineId: l.id, lineNumber: l.lineNumber, inquiryId, currentDrumPlanId: l.v2CurrentDrumPlanId, currentDrumPlanStatus: l.v2CurrentDrumPlanId ? status.get(l.v2CurrentDrumPlanId) ?? null : null })),
+      requirements: requirements.map((r) => ({
+        lineId: r.inquiryLineId,
+        lineNumber: line.get(r.inquiryLineId)!.lineNumber,
+        inquiryId,
+        requirementId: r.id,
+        sequenceNo: r.sequenceNo,
+        currentDrumPlanId: r.currentDrumPlanId,
+        currentDrumPlanStatus: r.currentDrumPlanId ? status.get(r.currentDrumPlanId) ?? null : null,
+      })),
+    });
+  }
+
+  it('the tolerance band is + only around the length: +1/-5 % on a drum that holds 444 m but not 462 m', async () => {
+    const m = masters!;
+    // The small drum holds about 450 m of this cable: 440 m + 1 % (444.4 m) fits; 440 m + 5 % (462 m) would not.
+    const { inquiryId, lineIds } = await quotationWithCosting(
+      stamp,
+      'TOL',
+      [{ materialNumber: m.material, drums: [{ drumCode: m.drums.small, noOfDrums: 1, cuttingLengthM: 440 }], tolerancePercent: 1, negativeTolerancePercent: 5 }],
+      { sales: people.sales, engineer: people.engineer },
+      { engineerSavesDrums: true }
+    );
+    const done = await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    assert.equal(done.stage, 'SALES');
+    const prisma = getPrisma()!;
+    const line = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineIds[0] } });
+    const cutting = await prisma.v2CuttingLengthPlan.findUniqueOrThrow({ where: { id: line.v2CurrentCuttingPlanId! } });
+    assert.equal(Number(cutting.tolerancePercent), 1, 'the plan tolerance is the + side');
+    assert.deepEqual([Number(cutting.positiveTolerancePercent), Number(cutting.negativeTolerancePercent)], [1, 5]);
+    const [requirement] = await prisma.v2CuttingLengthRequirement.findMany({ where: { inquiryLineId: lineIds[0] } });
+    assert.deepEqual(
+      [Number(requirement.positiveTolerancePercent), Number(requirement.negativeTolerancePercent), Number(requirement.minLengthM)],
+      [1, 5, 418]
+    );
+    assert.ok(Math.abs(Number(requirement.maxLengthM) - 444.4) < 0.001, `max ${requirement.maxLengthM}`);
+    const drum = await prisma.v2DrumPlan.findUniqueOrThrow({ where: { id: line.v2CurrentDrumPlanId! } });
+    assert.equal(drum.lifecycleStatus, 'CONFIRMED');
+    assert.notEqual(drum.validationStatus, 'ERROR');
+  });
+
+  it('a later round with fewer cutting lengths deletes the retired requirement and keeps every link whole', async () => {
+    const m = masters!;
+    const { inquiryId, lineIds } = await quotationWithCosting(
+      stamp,
+      'FEWER',
+      [
+        {
+          materialNumber: m.material,
+          drums: [
+            { drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 900 },
+            { drumCode: m.drums.small, noOfDrums: 2, cuttingLengthM: 400 },
+          ],
+        },
+      ],
+      { sales: people.sales, engineer: people.engineer }
+    );
+    await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    const prisma = getPrisma()!;
+    const first = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineIds[0] } });
+    const firstRequirements = await prisma.v2CuttingLengthRequirement.findMany({ where: { inquiryLineId: lineIds[0] }, orderBy: { sequenceNo: 'asc' } });
+    assert.equal(firstRequirements.length, 2);
+    // The Container Study takes the one drum plan both cutting lengths share, once.
+    assert.deepEqual((await containerStudyEligibility(inquiryId)).currentDrumPlanIds, [first.v2CurrentDrumPlanId]);
+
+    // The next round: the engineer puts everything on one 1000 m drum.
+    await prisma.quotationFlow.update({ where: { inquiryId }, data: { stage: 'COSTING', toStatus: 'RELEASED', holderUserId: null } });
+    await prisma.commercialInquiryLine.update({
+      where: { id: lineIds[0] },
+      data: { drumSchedule: drumSchedule([{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }]), requestedLengthMeters: 1000 },
+    });
+    await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    const second = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineIds[0] } });
+
+    const requirements = await prisma.v2CuttingLengthRequirement.findMany({ where: { inquiryLineId: lineIds[0] } });
+    assert.deepEqual(requirements.map((r) => [r.id, r.sequenceNo, Number(r.nominalLengthM), r.status]), [[firstRequirements[0].id, 1, 1000, 'ACTIVE']]);
+    assert.equal(requirements[0].currentDrumPlanId, second.v2CurrentDrumPlanId);
+    assert.equal(requirements[0].currentCuttingPlanId, second.v2CurrentCuttingPlanId);
+    // The retired cutting length's earlier plans stay as history, no longer linked to a requirement.
+    const retiredCutting = await prisma.v2CuttingLengthPlan.findUniqueOrThrow({ where: { id: firstRequirements[1].currentCuttingPlanId! } });
+    assert.equal(retiredCutting.cuttingLengthRequirementId, null);
+    const firstDrum = await prisma.v2DrumPlan.findUniqueOrThrow({ where: { id: first.v2CurrentDrumPlanId! }, include: { lines: { orderBy: { lineNo: 'asc' } } } });
+    assert.equal(firstDrum.lifecycleStatus, 'SUPERSEDED');
+    assert.deepEqual(firstDrum.lines.map((l) => l.cuttingLengthRequirementId), [firstRequirements[0].id, null]);
+    const drum = await prisma.v2DrumPlan.findUniqueOrThrow({ where: { id: second.v2CurrentDrumPlanId! }, include: { lines: true } });
+    assert.equal(drum.lifecycleStatus, 'CONFIRMED');
+    assert.deepEqual(drum.lines.map((l) => [l.drumCode, l.numberOfDrums, Number(l.cuttingLengthM), l.cuttingLengthRequirementId]), [[m.drums.large, 1, 1000, firstRequirements[0].id]]);
+    assert.deepEqual((await containerStudyEligibility(inquiryId)).currentDrumPlanIds, [second.v2CurrentDrumPlanId]);
+    const run = await prisma.costingRun.findUniqueOrThrow({ where: { id: second.costingRunId! } });
+    assert.equal(run.isCurrent, true);
+    assert.equal(run.drumPlanId, second.v2CurrentDrumPlanId);
+  });
+
+  it('a line saved between the check and the write is a conflict (409), and nothing is written', async () => {
+    const m = masters!;
+    const { inquiryId, lineIds } = await quotationWithCosting(
+      stamp,
+      'RACE',
+      [{ materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] }],
+      { sales: people.sales, engineer: people.engineer }
+    );
+    const prisma = getPrisma()!;
+    // Hold the quotation row, as a Technical Office save does, so Costing done checks the cables and then waits.
+    let pressed: Promise<unknown> | null = null;
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${inquiryId} FOR UPDATE`;
+        pressed = runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing).then(
+          () => null,
+          (e: unknown) => e
+        );
+        const deadline = Date.now() + 30_000;
+        for (;;) {
+          const [{ waiting }] = await prisma.$queryRaw<Array<{ waiting: number }>>`SELECT count(*)::int AS waiting FROM pg_locks WHERE NOT granted`;
+          if (waiting > 0) break;
+          assert.ok(Date.now() < deadline, 'Costing done never reached the quotation lock');
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        await tx.commercialInquiryLine.update({ where: { id: lineIds[0] }, data: { cableDescription: `Cable 1 changed ${stamp}` } });
+      },
+      { timeout: 40_000 }
+    );
+    const err = await pressed!;
+    assert.ok(err instanceof QuotationFlowError, `expected a conflict, got ${String(err)}`);
+    assert.equal(err.code, 'CONFLICT');
+    assert.match(err.message, /changed while Costing done was being saved/);
+    await nothingWritten(inquiryId);
+    assert.equal(await prisma.v2CuttingLengthRequirement.count({ where: { inquiryLineId: lineIds[0] } }), 0);
+  });
+
+  it('a quotation with no cables says so, without a line number', async () => {
+    const prisma = getPrisma()!;
+    const inquiry = await prisma.commercialInquiry.create({
+      data: {
+        inquiryNumber: `INQ-${stamp}-EMPTY`,
+        customerId: `C-${stamp}`,
+        customerName: `Customer ${stamp}`,
+        inquiryGroupKey: `INQ-${stamp}-EMPTY`,
+        currency: 'USD',
+        createdBy: people.sales.name,
+        commercialMetadata: { workflowChannel: 'V2_CONFIGURATION' },
+      },
+    });
+    const outcome = await prepareCostingDone({ id: inquiry.id, inquiryNumber: inquiry.inquiryNumber }, people.costing);
+    assert.ok('refusals' in outcome);
+    assert.equal(costingDoneRefusalMessage(outcome.refusals), 'This quotation has no cables to cost.');
   });
 
   it('a second Costing done after the Technical Office changed the cable leaves one current costing run', async () => {

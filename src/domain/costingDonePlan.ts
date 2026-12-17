@@ -71,7 +71,8 @@ export function groupDrumRowsByCuttingLength(rows: TechnicalDrumRow[]): CuttingL
   const byLength = new Map<number, TechnicalDrumRow[]>();
   for (const row of rows) {
     const key = Math.round(row.cuttingLengthM * 1000) / 1000;
-    byLength.set(key, [...(byLength.get(key) ?? []), row]);
+    // The row keeps the rounded length too, so the drum plan lines and the requirement they belong to agree.
+    byLength.set(key, [...(byLength.get(key) ?? []), { ...row, cuttingLengthM: key }]);
   }
   return [...byLength.entries()]
     .sort((a, b) => b[0] - a[0])
@@ -95,8 +96,16 @@ export function cuttingToleranceOf(tolerance: LineTolerancePercent): {
   return { toleranceMode: 'SYMMETRIC', positiveTolerancePercent: tolerance.plusPercent, negativeTolerancePercent: tolerance.minusPercent };
 }
 
-/** The refusal Costing done answers with: every line that cannot be costed, and why. */
+/** A refusal about the quotation as a whole rather than one of its lines (line number 0). */
+export const NO_CABLES_TO_COST = 'This quotation has no cables to cost.';
+
+/**
+ * The refusal Costing done answers with: every line that cannot be costed, and why. A refusal with line number 0
+ * is about the quotation itself (it has no cables) and is shown as it is, without a line number.
+ */
 export function costingDoneRefusalMessage(refusals: Array<{ lineNumber: number; reason: string }>): string {
-  const sorted = [...refusals].sort((a, b) => a.lineNumber - b.lineNumber);
-  return ['Costing done was not saved. These cables cannot be costed yet:', ...sorted.map((r) => `Line ${r.lineNumber}: ${r.reason}`)].join('\n');
+  const whole = refusals.filter((r) => r.lineNumber <= 0).map((r) => r.reason);
+  const lines = refusals.filter((r) => r.lineNumber > 0).sort((a, b) => a.lineNumber - b.lineNumber);
+  if (lines.length === 0) return whole.join('\n');
+  return [...whole, 'Costing done was not saved. These cables cannot be costed yet:', ...lines.map((r) => `Line ${r.lineNumber}: ${r.reason}`)].join('\n');
 }
