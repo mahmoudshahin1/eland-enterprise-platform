@@ -5,6 +5,7 @@
  */
 
 import { getPrisma } from './db';
+import { liveHub } from './live/liveHub';
 import type { RequestActor } from './auth';
 import { containerStudyShownByDefault, flowActorRoles, flowWriteLockedReason, readFlowLockMeta } from '../domain/quotationFlow';
 import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER } from '../domain/inquiryLineAttachments';
@@ -857,6 +858,8 @@ export async function stampTechnicalContainerStudy(inquiryId: string, actor: Req
     UPDATE "CommercialInquiry"
     SET "commercialMetadata" = jsonb_set(COALESCE("commercialMetadata", '{}'::jsonb), ${[CONTAINER_STUDY_STAMP_KEY]}::text[], ${JSON.stringify(stamp)}::jsonb, true)
     WHERE id = ${inquiry.id}`;
+  // Raw SQL bypasses the live publisher: tell the other screens of this quotation themselves.
+  liveHub.publish([{ kind: 'quotation', scope: { kind: 'internal' }, inquiryIds: [inquiry.id] }]);
   const planWords = stamp.plan ? `: ${stamp.plan.containers} × ${stamp.plan.containerTypeCode}${stamp.plan.selected ? ' (chosen)' : ''}` : '';
   await recordTechnicalActivity(inquiry.id, actor, 'CONTAINERS_CALCULATED', `Containers calculated${planWords}.`);
   return getTechnicalOfficeQuotation(inquiry.id, actor);
