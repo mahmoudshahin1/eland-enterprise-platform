@@ -47,6 +47,7 @@
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
     "nodemailer": "^10.6.1",
+    "pdfjs-dist": "^4.10.38",
     "pdfkit": "^0.17.2",
     "prisma": "^6.16.2",
     "react": "^19.0.1",
