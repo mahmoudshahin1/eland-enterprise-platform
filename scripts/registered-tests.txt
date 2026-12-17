@@ -465,3 +465,5 @@ src/components/quotation-flow/CostingDoneRefusal.dom.test.tsx
 src/server/crmFinanceAccess.test.ts
 src/components/crm/module/CrmFinanceView.dom.test.tsx
 src/server/supportChatSessionRace.test.ts
+src/components/cable-configurator/v2/components/QuotationSectionV2.dom.test.tsx
+src/components/inquiry-quotation/SalesQuotationDetail.dom.test.tsx

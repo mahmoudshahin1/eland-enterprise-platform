@@ -36,6 +36,8 @@ interface CableConfiguratorV2Props {
   technicalOfficeCompany?: string;
   onTechnicalOfficeRequestSent?: (request: TechnicalOfficeRequestDto) => void;
   v2InquiryId?: string;
+  /** The V2 inquiry version's commercialMetadata, when the host has it (the offer panel reads its path lock). */
+  v2InquiryCommercialMetadata?: unknown;
   v2LineId?: string;
   customerMode?: boolean;
   onConfigurationSaved?: () => void;
@@ -55,6 +57,7 @@ export const CableConfiguratorV2: React.FC<CableConfiguratorV2Props> = ({
   technicalOfficeCompany,
   onTechnicalOfficeRequestSent,
   v2InquiryId,
+  v2InquiryCommercialMetadata,
   v2LineId,
   customerMode = false,
   onCancel,
@@ -254,7 +257,9 @@ export const CableConfiguratorV2: React.FC<CableConfiguratorV2Props> = ({
           onCostingUpdated={() => undefined}
         />
       )}
-      {v2InquiryId && selectedCable && drumPlanConfirmed && !isCustomerActor && <QuotationSectionV2 inquiryId={v2InquiryId} />}
+      {v2InquiryId && selectedCable && drumPlanConfirmed && !isCustomerActor && (
+        <QuotationSectionV2 inquiryId={v2InquiryId} commercialMetadata={v2InquiryCommercialMetadata} />
+      )}
       {selectedCable && downstream && !downstream.canCut && (
         <p className="px-3 py-2 rounded-none border border-slate-200 bg-white text-[12px] text-slate-600">
           Cutting length is blocked — flow state <strong>{downstream.snapshot.flowState}</strong>. Restore the database catalog to continue.

@@ -151,3 +151,29 @@ describe('inquiryWorkspaceTabs', () => {
     );
   });
 });
+
+describe('Sales quotation tabs for staff (Block 2)', () => {
+  const base = { isCustomer: false, canViewCosting: true, canViewExtendedInternal: true, withWorkflowStatus: true, counts: { lineCount: 0, documentCount: 0, quotationCount: 0 } };
+  it('one Drums & cutting tab; a Sales representative has no Costing or Audit Trail', () => {
+    const rep = resolveInquiryWorkspaceTabs({ ...base, salesQuotation: { salesRepresentative: true } });
+    const ids = rep.map((t) => t.id);
+    assert.equal(ids.includes('cutting'), false);
+    assert.equal(ids.includes('costing'), false);
+    assert.equal(ids.includes('audit'), false);
+    assert.equal(rep.find((t) => t.id === 'drum_plan')?.label, 'Drums & cutting');
+    const manager = resolveInquiryWorkspaceTabs({ ...base, salesQuotation: { salesRepresentative: false } }).map((t) => t.id);
+    assert.ok(manager.includes('costing') && manager.includes('audit') && !manager.includes('cutting'));
+    assert.equal(normalizeInquiryTab('cutting', ids), 'drum_plan');
+  });
+  it('other records and the customer keep Drums and Cutting', () => {
+    const other = resolveInquiryWorkspaceTabs(base);
+    assert.ok(other.some((t) => t.id === 'cutting'));
+    assert.equal(other.find((t) => t.id === 'drum_plan')?.label, 'Drums');
+    const customer = resolveInquiryWorkspaceTabs({ ...base, isCustomer: true, salesQuotation: { salesRepresentative: true } });
+    assert.ok(customer.some((t) => t.id === 'cutting'));
+  });
+  it('the merged tab shows packing, the cutting workbench and one combined V2 bridge', () => {
+    const ws = inquiryCuttingDrumsWorkspace({ isCustomer: false, tab: 'drum_plan', combineCuttingDrums: true });
+    assert.deepEqual(ws, { showPackingTable: true, showCuttingWorkbench: true, v2BridgeTabs: ['cutting_drums'] });
+  });
+});

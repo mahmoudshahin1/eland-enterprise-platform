@@ -18,6 +18,7 @@ import {
   isSentOnTechnicalOfficePath,
   workingDaysBetween,
   whereNowLabel,
+  versionWhereNowLabel,
   type FlowState,
 } from './quotationFlow';
 
@@ -295,5 +296,16 @@ describe('Where now after the offer (clean-install finding)', () => {
   it('a quotation at another department keeps its place', () => {
     assert.equal(whereNowLabel({ stage: 'COSTING', toStatus: 'RELEASED' }, null, 'QUOTED'), 'Costing');
     assert.equal(whereNowLabel({ stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX' }, null, 'QUOTED'), 'Technical Office box');
+  });
+});
+
+describe('where a version is now, from its own lock (Block 2)', () => {
+  it('reads the lock of this version; a version never sent is with Sales', () => {
+    const meta = (lock: Record<string, unknown>) => ({ quotationFlowLock: lock });
+    assert.equal(versionWhereNowLabel({}, 'q1'), 'With Sales');
+    assert.equal(versionWhereNowLabel(meta({ inquiryId: 'q1', stage: 'SALES', toStatus: 'RELEASED' }), 'q1'), 'Back with Sales after costing');
+    assert.equal(versionWhereNowLabel(meta({ inquiryId: 'q1', stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX' }), 'q1'), 'Technical Office box');
+    // A copy carries the old version's lock: the new version is a draft with Sales.
+    assert.equal(versionWhereNowLabel(meta({ inquiryId: 'q0', stage: 'COSTING', toStatus: 'RELEASED' }), 'q1'), 'With Sales');
   });
 });

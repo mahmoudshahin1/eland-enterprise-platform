@@ -101,8 +101,9 @@ export type InquiryV2TabBridgeKind = 'costing' | 'cutting' | 'drums' | 'cutting_
 export function resolveInquiryV2TabBridges(input: {
   isCustomer: boolean;
   tab: InquiryWorkspaceTab;
+  combineCuttingDrums?: boolean;
 }): InquiryV2TabBridgeKind[] {
-  if (input.isCustomer && isCustomerCuttingDrumsTab(input.tab)) {
+  if ((input.isCustomer || input.combineCuttingDrums === true) && isCustomerCuttingDrumsTab(input.tab)) {
     return ['cutting_drums'];
   }
   if (input.tab === 'drum_plan') return ['drums'];
@@ -113,12 +114,14 @@ export function resolveInquiryV2TabBridges(input: {
 export function inquiryCuttingDrumsWorkspace(input: {
   isCustomer: boolean;
   tab: InquiryWorkspaceTab;
+  /** Staff on a Sales quotation: Drums and Cutting are one tab, shown like the customer's combined one. */
+  combineCuttingDrums?: boolean;
 }): {
   showPackingTable: boolean;
   showCuttingWorkbench: boolean;
   v2BridgeTabs: InquiryV2TabBridgeKind[];
 } {
-  const combined = input.isCustomer && isCustomerCuttingDrumsTab(input.tab);
+  const combined = (input.isCustomer || input.combineCuttingDrums === true) && isCustomerCuttingDrumsTab(input.tab);
   return {
     showPackingTable: input.tab === 'drum_plan' || combined,
     showCuttingWorkbench: input.tab === 'cutting' || combined,
