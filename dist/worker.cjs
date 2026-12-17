@@ -34,6 +34,343 @@ var init_logger = __esm({
   }
 });
 
+// src/domain/liveTopics.ts
+var liveTopics, LIVE_EVENT_CHANGE, LIVE_EVENT_PING, LIVE_EVENT_EVICTED, LIVE_HEARTBEAT_MS;
+var init_liveTopics = __esm({
+  "src/domain/liveTopics.ts"() {
+    liveTopics = {
+      /** Any quotation (customer inquiry or Sales quotation, any version), its lines or its Technical Office path. */
+      quotations: "quotations",
+      quotation: (inquiryId) => `quotation:${inquiryId}`,
+      /** Any Technical Office / custom cable request. */
+      requests: "requests",
+      request: (requestId) => `request:${requestId}`,
+      orders: "orders",
+      order: (salesOrderId) => `order:${salesOrderId}`,
+      /** The signed-in user's own notifications (bell). */
+      notifications: "notifications"
+    };
+    LIVE_EVENT_CHANGE = "change";
+    LIVE_EVENT_PING = "ping";
+    LIVE_EVENT_EVICTED = "evicted";
+    LIVE_HEARTBEAT_MS = 25e3;
+  }
+});
+
+// src/server/live/liveHub.ts
+function scopeAllows(scope, c) {
+  if (scope.kind === "internal") return c.userType === "internal";
+  if (scope.kind === "users") return scope.userIds.includes(c.userId);
+  return scope.roles.some((r) => c.roles.includes(r));
+}
+function topicsOf(change) {
+  const topics = new Set(change.topics ?? []);
+  const inquiries = change.inquiryIds ?? [];
+  if (inquiries.length || change.lineIds?.length || change.threadIds?.length || change.kind === "quotation" || change.kind === "version" || change.kind === "line") {
+    topics.add(liveTopics.quotations);
+  }
+  for (const id of inquiries) topics.add(liveTopics.quotation(id));
+  if ((change.requestIds ?? []).length || change.kind === "request") topics.add(liveTopics.requests);
+  for (const id of change.requestIds ?? []) topics.add(liveTopics.request(id));
+  if ((change.orderIds ?? []).length || change.kind === "order") topics.add(liveTopics.orders);
+  for (const id of change.orderIds ?? []) topics.add(liveTopics.order(id));
+  if (change.kind === "notification") topics.add(liveTopics.notifications);
+  return [...topics];
+}
+var unique, LiveHub, liveHub;
+var init_liveHub = __esm({
+  "src/server/live/liveHub.ts"() {
+    init_liveTopics();
+    unique = (values) => [...new Set(values.filter((v) => Boolean(v)))];
+    LiveHub = class {
+      constructor(options = {}) {
+        this.connections = /* @__PURE__ */ new Map();
+        this.nextId = 1;
+        this.queue = [];
+        this.flushTimer = null;
+        this.heartbeatTimer = null;
+        this.windowMs = options.windowMs ?? 150;
+        this.heartbeatMs = options.heartbeatMs ?? LIVE_HEARTBEAT_MS;
+        this.maxPerUser = options.maxConnectionsPerUser ?? 12;
+        this.resolver = options.resolver ?? null;
+      }
+      setResolver(resolver) {
+        this.resolver = resolver;
+      }
+      get connectionCount() {
+        return this.connections.size;
+      }
+      connectionsOf(userId) {
+        return [...this.connections.values()].filter((c) => c.userId === userId).length;
+      }
+      /** Registers an open stream; returns the function that removes it (also run when the client goes away). */
+      add(res, info) {
+        const id = this.nextId++;
+        const conn = { ...info, id, res, openedAt: Date.now() };
+        this.connections.set(id, conn);
+        const mine = [...this.connections.values()].filter((c) => c.userId === info.userId).sort((a, b) => a.openedAt - b.openedAt || a.id - b.id);
+        for (const stale of mine.slice(0, Math.max(0, mine.length - this.maxPerUser))) {
+          this.write(stale, LIVE_EVENT_EVICTED, { reason: "too-many-streams", max: this.maxPerUser });
+          this.close(stale.id);
+        }
+        this.ensureHeartbeat();
+        return () => this.remove(id);
+      }
+      remove(id) {
+        this.connections.delete(id);
+        if (this.connections.size === 0 && this.heartbeatTimer) {
+          clearInterval(this.heartbeatTimer);
+          this.heartbeatTimer = null;
+        }
+      }
+      close(id) {
+        const conn = this.connections.get(id);
+        this.remove(id);
+        try {
+          conn?.res.end();
+        } catch {
+        }
+      }
+      ensureHeartbeat() {
+        if (this.heartbeatTimer) return;
+        this.heartbeatTimer = setInterval(() => this.heartbeat(), this.heartbeatMs);
+        this.heartbeatTimer.unref?.();
+      }
+      heartbeat() {
+        for (const conn of [...this.connections.values()]) this.write(conn, LIVE_EVENT_PING, { at: (/* @__PURE__ */ new Date()).toISOString() });
+      }
+      write(conn, event, data) {
+        try {
+          if (conn.res.writableEnded || conn.res.destroyed) {
+            this.remove(conn.id);
+            return;
+          }
+          conn.res.write(`event: ${event}
+data: ${JSON.stringify(data)}
+
+`);
+        } catch {
+          this.remove(conn.id);
+        }
+      }
+      /** Queues changes; they go out together when the collection window closes. */
+      publish(changes) {
+        const list = Array.isArray(changes) ? changes : [changes];
+        if (list.length === 0) return;
+        this.queue.push(...list);
+        if (!this.flushTimer) {
+          this.flushTimer = setTimeout(() => void this.flush(), this.windowMs);
+          this.flushTimer.unref?.();
+        }
+      }
+      /** Resolves, de-duplicates and delivers the queued changes now. */
+      async flush() {
+        if (this.flushTimer) clearTimeout(this.flushTimer);
+        this.flushTimer = null;
+        const batch = this.queue;
+        this.queue = [];
+        if (batch.length === 0 || this.connections.size === 0) return;
+        const resolved = await this.resolve(batch);
+        const at = (/* @__PURE__ */ new Date()).toISOString();
+        for (const conn of [...this.connections.values()]) {
+          const seen = /* @__PURE__ */ new Set();
+          const changes = [];
+          for (const { change, scope } of resolved) {
+            if (!scopeAllows(scope, conn)) continue;
+            const key = `${change.kind}|${change.topics.join(",")}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            changes.push(change);
+          }
+          if (changes.length) this.write(conn, LIVE_EVENT_CHANGE, { changes, at });
+        }
+      }
+      async resolve(batch) {
+        const lineIds = unique(batch.flatMap((c) => c.lineIds ?? []));
+        const threadIds = unique(batch.flatMap((c) => c.threadIds ?? []));
+        let lineInquiry = /* @__PURE__ */ new Map();
+        let threadRecord = /* @__PURE__ */ new Map();
+        if (this.resolver && lineIds.length) lineInquiry = await this.resolver.inquiriesOfLines(lineIds).catch(() => /* @__PURE__ */ new Map());
+        if (this.resolver && threadIds.length) threadRecord = await this.resolver.recordsOfThreads(threadIds).catch(() => /* @__PURE__ */ new Map());
+        return batch.map((c) => {
+          const threads = (c.threadIds ?? []).map((t) => threadRecord.get(t));
+          const inquiryIds = unique([...c.inquiryIds ?? [], ...(c.lineIds ?? []).map((l) => lineInquiry.get(l)), ...threads.map((t) => t?.inquiryId)]);
+          const requestIds = unique([...c.requestIds ?? [], ...threads.map((t) => t?.requestId)]);
+          const change = { kind: c.kind, topics: topicsOf({ ...c, inquiryIds, requestIds }) };
+          return { change, scope: c.scope };
+        });
+      }
+      /** Closes every stream (server shutdown and tests). */
+      closeAll() {
+        for (const id of [...this.connections.keys()]) this.close(id);
+        if (this.flushTimer) clearTimeout(this.flushTimer);
+        this.flushTimer = null;
+        this.queue = [];
+      }
+    };
+    liveHub = new LiveHub();
+  }
+});
+
+// src/server/live/livePublisher.ts
+function asRows(value) {
+  if (Array.isArray(value)) return value.filter((v) => Boolean(v) && typeof v === "object");
+  return value && typeof value === "object" ? [value] : [];
+}
+function whereValues(where, key) {
+  if (!where || typeof where !== "object") return [];
+  const v = where[key];
+  if (typeof v === "string") return [v];
+  if (v && typeof v === "object") {
+    const o = v;
+    if (typeof o.equals === "string") return [o.equals];
+    if (Array.isArray(o.in)) return o.in.filter((x) => typeof x === "string");
+  }
+  return [];
+}
+function valuesOf(key, args, result) {
+  const out = /* @__PURE__ */ new Set();
+  for (const row of asRows(result)) if (typeof row[key] === "string") out.add(row[key]);
+  for (const row of asRows(args.data)) if (typeof row[key] === "string") out.add(row[key]);
+  for (const row of asRows(args.create)) if (typeof row[key] === "string") out.add(row[key]);
+  for (const id of whereValues(args.where, key)) out.add(id);
+  return [...out];
+}
+function touches(args, field2) {
+  return asRows(args.data).some((row) => field2 in row) || asRows(args.update).some((row) => field2 in row);
+}
+function describeWrite(model, operation, args, result) {
+  if (!model || !WRITE_OPERATIONS.has(operation)) return [];
+  const rule = MODEL_RULES[model];
+  if (!rule) return [];
+  return rule(args && typeof args === "object" ? args : {}, result, operation);
+}
+function transactionBuffers() {
+  transactionBufferStore ??= new asyncHooks.AsyncLocalStorage();
+  return transactionBufferStore;
+}
+function emit(hub, changes) {
+  if (changes.length === 0) return;
+  const buffer = transactionBuffers().getStore();
+  if (buffer && !buffer.closed) buffer.changes.push(...changes);
+  else hub.publish(changes);
+}
+function prismaReferenceResolver(client) {
+  return {
+    async inquiriesOfLines(lineIds) {
+      const rows = await client.commercialInquiryLine.findMany({ where: { id: { in: lineIds } }, select: { id: true, inquiryId: true } });
+      return new Map(rows.map((r) => [r.id, r.inquiryId]));
+    },
+    async recordsOfThreads(threadIds) {
+      const rows = await client.technicalClarificationThread.findMany({
+        where: { id: { in: threadIds } },
+        select: { id: true, inquiryId: true, technicalOfficeRequestId: true }
+      });
+      return new Map(rows.map((r) => [r.id, { inquiryId: r.inquiryId, requestId: r.technicalOfficeRequestId }]));
+    }
+  };
+}
+function withLivePublishing(base, hub = liveHub) {
+  hub.setResolver(prismaReferenceResolver(base));
+  const handler = async ({ model, operation, args, query: query2 }) => {
+    const result = await query2(args);
+    try {
+      emit(hub, describeWrite(model, operation, args, result));
+    } catch (err) {
+      console.warn("[live] publish skipped", err);
+    }
+    return result;
+  };
+  const writeHandlers = Object.fromEntries([...WRITE_OPERATIONS].map((op) => [op, handler]));
+  const query = Object.fromEntries(LIVE_MODELS.map((m2) => [lowerFirst(m2), writeHandlers]));
+  const extended = base.$extends({ name: "live-refresh", query });
+  const originalTransaction = extended.$transaction.bind(extended);
+  const transaction = (arg, options) => {
+    if (typeof arg !== "function") return originalTransaction(arg, options);
+    const buffer = { changes: [], closed: false };
+    return transactionBuffers().run(buffer, () => originalTransaction(arg, options)).then(
+      (value) => {
+        buffer.closed = true;
+        hub.publish(buffer.changes);
+        return value;
+      },
+      (err) => {
+        buffer.closed = true;
+        buffer.changes = [];
+        throw err;
+      }
+    );
+  };
+  return new Proxy(extended, {
+    get(target, prop) {
+      if (prop === "$transaction") return transaction;
+      const value = Reflect.get(target, prop);
+      return typeof value === "function" ? value.bind(target) : value;
+    }
+  });
+}
+var asyncHooks, WRITE_OPERATIONS, INTERNAL, MODEL_RULES, LIVE_MODELS, transactionBufferStore, lowerFirst;
+var init_livePublisher = __esm({
+  "src/server/live/livePublisher.ts"() {
+    asyncHooks = __toESM(require("node:async_hooks"), 1);
+    init_liveHub();
+    WRITE_OPERATIONS = /* @__PURE__ */ new Set(["create", "createMany", "createManyAndReturn", "update", "updateMany", "updateManyAndReturn", "upsert", "delete", "deleteMany"]);
+    INTERNAL = { kind: "internal" };
+    MODEL_RULES = {
+      CommercialInquiry: (args, result, operation) => {
+        const ids = valuesOf("id", args, result);
+        const replaced = valuesOf("supersedesInquiryId", args, result);
+        const kind = operation.startsWith("create") && replaced.length ? "version" : "quotation";
+        return [{ kind, scope: INTERNAL, inquiryIds: [...ids, ...replaced] }];
+      },
+      CommercialInquiryLine: (args, result) => [
+        { kind: "line", scope: INTERNAL, inquiryIds: valuesOf("inquiryId", args, result), lineIds: valuesOf("id", args, result), requestIds: valuesOf("technicalOfficeRequestId", args, result) }
+      ],
+      CommercialInquiryAttachment: (args, result) => [{ kind: "quotation", scope: INTERNAL, inquiryIds: valuesOf("inquiryId", args, result) }],
+      CommercialInquiryLineAttachment: (args, result) => [{ kind: "line", scope: INTERNAL, lineIds: valuesOf("inquiryLineId", args, result) }],
+      V2DrumPlan: (args, result) => [{ kind: "line", scope: INTERNAL, lineIds: valuesOf("inquiryLineId", args, result) }],
+      InquiryLineCableMatch: (args, result) => [{ kind: "line", scope: INTERNAL, lineIds: valuesOf("inquiryLineId", args, result) }],
+      ContainerStudy: (args, result) => [{ kind: "quotation", scope: INTERNAL, inquiryIds: valuesOf("inquiryId", args, result) }],
+      ContainerShipmentGroup: (args, result) => [{ kind: "quotation", scope: INTERNAL, inquiryIds: valuesOf("inquiryId", args, result) }],
+      QuotationFlow: (args, result) => [{ kind: touches(args, "holderUserId") ? "assignment" : "status", scope: INTERNAL, inquiryIds: valuesOf("inquiryId", args, result) }],
+      QuotationFlowEvent: (args, result) => [{ kind: "status", scope: INTERNAL, inquiryIds: valuesOf("inquiryId", args, result) }],
+      CommercialQuotation: (args, result) => [{ kind: "quotation", scope: INTERNAL, inquiryIds: valuesOf("inquiryId", args, result) }],
+      TechnicalOfficeRequest: (args, result) => [
+        { kind: touches(args, "assignedToUserId") ? "assignment" : "request", scope: INTERNAL, requestIds: valuesOf("id", args, result), inquiryIds: valuesOf("inquiryId", args, result) }
+      ],
+      TechnicalOfficeRequestEvent: (args, result) => [{ kind: "request", scope: INTERNAL, requestIds: valuesOf("requestId", args, result) }],
+      ApprovedCustomCable: (args, result) => [
+        { kind: "request", scope: INTERNAL, requestIds: valuesOf("technicalOfficeRequestId", args, result), inquiryIds: valuesOf("inquiryId", args, result) }
+      ],
+      TechnicalClarificationThread: (args, result) => [
+        { kind: "quotation", scope: INTERNAL, inquiryIds: valuesOf("inquiryId", args, result), requestIds: valuesOf("technicalOfficeRequestId", args, result) }
+      ],
+      TechnicalClarificationMessage: (args, result) => [{ kind: "quotation", scope: INTERNAL, threadIds: valuesOf("threadId", args, result) }],
+      EpcSalesOrder: (args, result) => [{ kind: "order", scope: INTERNAL, orderIds: valuesOf("id", args, result), inquiryIds: valuesOf("inquiryId", args, result) }],
+      SalesOrderRelease: (args, result) => [{ kind: "order", scope: INTERNAL, orderIds: valuesOf("salesOrderId", args, result) }],
+      UserNotification: (args, result, operation) => {
+        if (operation === "updateMany") {
+          const where = args.where ?? {};
+          const ors = Array.isArray(where.OR) ? where.OR : [];
+          const userIds2 = [...new Set([where, ...ors].flatMap((w) => whereValues(w, "userAccountId")))];
+          return userIds2.length ? [{ kind: "notification", scope: { kind: "users", userIds: userIds2 } }] : [];
+        }
+        if (operation === "deleteMany") return [];
+        const rows = [...asRows(result), ...asRows(args.data)];
+        const userIds = [...new Set(rows.map((r) => r.userAccountId).filter((v) => typeof v === "string"))];
+        const roles = [...new Set(rows.filter((r) => !r.userAccountId).map((r) => r.roleCode).filter((v) => typeof v === "string"))];
+        const out = [];
+        if (userIds.length) out.push({ kind: "notification", scope: { kind: "users", userIds } });
+        if (roles.length) out.push({ kind: "notification", scope: { kind: "roles", roles } });
+        return out;
+      }
+    };
+    LIVE_MODELS = Object.keys(MODEL_RULES);
+    transactionBufferStore = null;
+    lowerFirst = (s) => s.charAt(0).toLowerCase() + s.slice(1);
+  }
+});
+
 // src/server/db.ts
 function normalizeDatabaseUrl(rawUrl) {
   if (!rawUrl) return rawUrl;
@@ -61,13 +398,15 @@ function getPrisma() {
     if (normalizedUrl && normalizedUrl !== process.env.DATABASE_URL) {
       process.env.DATABASE_URL = normalizedUrl;
     }
-    prisma = new import_client.PrismaClient({
-      datasources: normalizedUrl ? { db: { url: normalizedUrl } } : void 0,
-      transactionOptions: {
-        maxWait: 15e3,
-        timeout: 6e4
-      }
-    });
+    prisma = withLivePublishing(
+      new import_client.PrismaClient({
+        datasources: normalizedUrl ? { db: { url: normalizedUrl } } : void 0,
+        transactionOptions: {
+          maxWait: 15e3,
+          timeout: 6e4
+        }
+      })
+    );
   }
   return prisma;
 }
@@ -82,6 +421,7 @@ var init_db = __esm({
   "src/server/db.ts"() {
     import_client = require("@prisma/client");
     init_logger();
+    init_livePublisher();
   }
 });
 
@@ -395,16 +735,16 @@ function validateEngineeringParameters(input, context) {
   const errors = [];
   const checkParam = (field2, kind, val) => {
     if (!val || !val.trim()) return;
-    const clean = val.trim().toUpperCase();
-    const conductorSynonym = kind === "CONDUCTOR" && (clean === "CU" || clean === "COPPER" || clean === "AL" || clean === "ALUMINUM" || clean === "ALUMINIUM");
+    const clean2 = val.trim().toUpperCase();
+    const conductorSynonym = kind === "CONDUCTOR" && (clean2 === "CU" || clean2 === "COPPER" || clean2 === "AL" || clean2 === "ALUMINUM" || clean2 === "ALUMINIUM");
     const exists = context.parameters.some((p) => {
       if (p.kind !== kind || p.status === "INACTIVE") return false;
       const pCode = p.code.trim().toUpperCase();
       const pName = (p.name || "").trim().toUpperCase();
-      if (pCode === clean || pName === clean || pCode.replace(/\s+/g, "") === clean.replace(/\s+/g, "")) return true;
+      if (pCode === clean2 || pName === clean2 || pCode.replace(/\s+/g, "") === clean2.replace(/\s+/g, "")) return true;
       if (conductorSynonym) {
-        if ((clean === "CU" || clean === "COPPER") && (pCode === "CU" || pCode.includes("COPPER") || pName.includes("CU"))) return true;
-        if ((clean === "AL" || clean.startsWith("ALUM")) && (pCode === "AL" || pCode.includes("ALUM") || pName.includes("AL"))) return true;
+        if ((clean2 === "CU" || clean2 === "COPPER") && (pCode === "CU" || pCode.includes("COPPER") || pName.includes("CU"))) return true;
+        if ((clean2 === "AL" || clean2.startsWith("ALUM")) && (pCode === "AL" || pCode.includes("ALUM") || pName.includes("AL"))) return true;
       }
       return false;
     });
@@ -3077,12 +3417,12 @@ async function processPriceWorkflowAction(priceId, action, options, actor) {
   return updated;
 }
 async function processBulkPriceApprove(ids, actor) {
-  const unique = Array.from(new Set(ids.map((id) => String(id || "").trim()).filter(Boolean)));
+  const unique2 = Array.from(new Set(ids.map((id) => String(id || "").trim()).filter(Boolean)));
   const approved = [];
   const skipped = [];
   const failed = [];
   const prisma2 = requirePrisma3();
-  for (const id of unique) {
+  for (const id of unique2) {
     const current = await prisma2.rawMaterialPrice.findUnique({ where: { id } });
     if (!current) {
       skipped.push({ id, reason: "NOT_FOUND" });
@@ -3104,7 +3444,7 @@ async function processBulkPriceApprove(ids, actor) {
     }
   }
   return {
-    requested: unique.length,
+    requested: unique2.length,
     approvedCount: approved.length,
     skippedCount: skipped.length,
     failedCount: failed.length,
@@ -3374,10 +3714,392 @@ init_auditLogService();
 
 // src/domain/customerCableCatalog.ts
 init_v2AdvancedCableSearch();
+var CONDUCTOR_TOKEN = {
+  cu: "Copper",
+  copper: "Copper",
+  tcu: "Tinned Copper",
+  "tinned copper": "Tinned Copper",
+  al: "Aluminium",
+  aluminum: "Aluminium",
+  aluminium: "Aluminium",
+  aluminuim: "Aluminium"
+};
+function parseCableDescriptionConstruction(description) {
+  const result = {
+    conductor: null,
+    conductorSize: null,
+    cores: null,
+    insulation: null,
+    screen: null,
+    armour: null,
+    sheath: null,
+    standard: null
+  };
+  const text = String(description || "").replace(/\s+/g, " ").trim();
+  if (!text) return result;
+  const words = text.split(" ");
+  const firstNumeric = words.findIndex((w) => /^\(?\d/.test(w));
+  const prefix = (firstNumeric < 0 ? words : words.slice(0, firstNumeric)).join(" ");
+  const layers = prefix.split("/").map((layer) => layer.trim().split(" ")[0] || "").filter(Boolean);
+  let rest = layers;
+  const firstConductor = layers.length ? CONDUCTOR_TOKEN[layers[0].toLowerCase()] : void 0;
+  if (firstConductor) {
+    result.conductor = firstConductor;
+    rest = layers.slice(1);
+  } else {
+    result.conductor = conductorFromLooseText(text, layers.length === 1 ? layers[0] : "");
+  }
+  const layered = layers.length >= 2;
+  if (layered && rest.length) {
+    const insulation = INSULATION_TOKEN[rest[0].toUpperCase()];
+    if (insulation) result.insulation = insulation;
+    for (const layer of rest.slice(1)) {
+      const armour = ARMOUR_TOKEN[layer.toUpperCase()];
+      if (armour) result.armour = armour;
+    }
+    const last = rest[rest.length - 1].toUpperCase();
+    if (rest.length >= 2 && SHEATH_TOKEN[last]) result.sheath = SHEATH_TOKEN[last];
+    if (!result.armour && result.conductor && result.insulation && result.sheath) result.armour = "Unarmoured";
+  }
+  const screen = text.match(/(?:^|[\s/])(CTS\s*\+\s*CWS|CWS\s*\+\s*CTS|CWS|CTS|AWS|AF)(?=[\s/]|$)/i);
+  if (screen) result.screen = SCREEN_TOKEN[screen[1].replace(/\s+/g, "").toUpperCase()] ?? screen[1].toUpperCase();
+  else if (/\b(?:Al|Alumini?um)\s*foil\b/i.test(text)) result.screen = "AF";
+  const coresAndSize = parseCoresAndSize(text);
+  result.cores = coresAndSize.cores;
+  result.conductorSize = coresAndSize.size;
+  const standard = text.match(
+    /(?:^|[\s(])((?:IEC|BS|EN|HD|VDE|DIN|NFC|NF C|ICEA|AS\/NZS|SANS|UL|SASO|GSO)\s*\d[\dA-Za-z.\-]*(?:\s*(?:Pt|Part)\.?\s*[\dA-Za-z.\-]+)?)/i
+  );
+  if (standard) result.standard = standard[1].replace(/\s+/g, " ").trim();
+  return result;
+}
+function parseCableDescriptionVoltage(description) {
+  const text = String(description || "");
+  const kv = text.match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)(?:\s*\(\s*\d+(?:\.\d+)?\s*\))?\s*kV\b/i);
+  if (kv) return `${kv[1]}/${kv[2]} kV`;
+  const volts = text.match(/(?<![\d.])(\d{3,})\s*\/\s*(\d{3,})\s*V\b/);
+  if (volts) return `${volts[1]}/${volts[2]} V`;
+  return null;
+}
+var INSULATION_TOKEN = {
+  XLPE: "XLPE",
+  PVC: "PVC",
+  EPR: "EPR",
+  HEPR: "HEPR",
+  PE: "PE",
+  EPDM: "EPDM",
+  SIR: "SIR"
+};
+var ARMOUR_TOKEN = {
+  SWA: "SWA",
+  AWA: "AWA",
+  STA: "STA",
+  DSTA: "STA",
+  GSTA: "GSTA",
+  GDSTA: "GSTA",
+  ATA: "ATA",
+  DATA: "ATA",
+  SWB: "SWB"
+};
+var SHEATH_TOKEN = {
+  PVC: "PVC",
+  MDPE: "MDPE",
+  HDPE: "HDPE",
+  LLDPE: "LLDPE",
+  PE: "PE",
+  LSHF: "LSHF",
+  LSZH: "LSZH",
+  LSOH: "LSOH",
+  PCP: "PCP",
+  CSP: "CSP",
+  PUR: "PUR"
+};
+var SCREEN_TOKEN = {
+  CWS: "CWS",
+  CTS: "CTS",
+  AWS: "AWS",
+  AF: "AF",
+  "CTS+CWS": "CTS+CWS",
+  "CWS+CTS": "CTS+CWS"
+};
+function conductorFromLooseText(text, designation) {
+  const metal = text.match(/(?:^|[\s(/])(TCu|Cu|Al|Copper|Tinned Copper|Alumini?u?i?m|Aluminum)(?![\w])(?!\s*foil)/i);
+  if (metal) return CONDUCTOR_TOKEN[metal[1].toLowerCase()] ?? null;
+  const vde = designation.match(/^\(?N(A)?\)?(?:2X|Y)/);
+  if (vde) return vde[1] ? "Aluminium" : "Copper";
+  return null;
+}
+var NUM = "\\d+(?:\\.\\d+)?";
+function parseCoresAndSize(text) {
+  const pairs = text.match(new RegExp(`(?<![\\w.])(\\d+)\\s*[xX\xD7]\\s*(\\d+)\\s*[xX\xD7]\\s*(${NUM})`));
+  if (pairs) return { cores: String(Number(pairs[1]) * Number(pairs[2])), size: pairs[3] };
+  const main2 = text.match(
+    new RegExp(`(?<![\\w.])(${NUM})\\s*[xX\xD7]\\s*(${NUM})(?:\\s*\\/\\s*${NUM})?(?:\\s*\\+\\s*(?:(\\d+)\\s*[xX\xD7]\\s*)?(${NUM})(?:\\s*\\/\\s*${NUM})?)?`)
+  );
+  if (main2) {
+    const [, cores, size, extraCores, extraSize] = main2;
+    if (extraSize) return { cores: String(Number(cores) + Number(extraCores || 1)), size: `${size}+${extraSize}` };
+    return { cores, size };
+  }
+  const coreWord = text.match(/(?<![\w.])(\d+)\s*(?:C|cores?)(?![a-wyz])/i) ?? (/\bsingle[\s-]?core\b/i.test(text) ? [null, "1"] : null);
+  const coreSize = text.match(new RegExp(`(?<![\\w.])\\d+\\s*C\\s*[xX\xD7]\\s*(${NUM})`, "i"));
+  const plainSize = text.match(new RegExp(`(?<![\\w.])(${NUM})\\s*(?:mm2|mm\xB2|sq\\.?\\s*mm|sqmm)`, "i"));
+  return {
+    cores: coreWord ? String(coreWord[1]) : null,
+    size: coreSize ? coreSize[1] : plainSize ? plainSize[1] : null
+  };
+}
+
+// src/domain/customerCatalogFacetFilter.ts
+var clean = (raw) => String(raw ?? "").replace(/\s+/g, " ").trim();
+function canonicalVoltage(raw) {
+  const v = clean(raw);
+  if (!v) return null;
+  if (/^(L\.?V|M\.?V|H\.?V|LOW VOLTAGE|MEDIUM VOLTAGE|HIGH VOLTAGE)$/i.test(v)) return null;
+  const volts = v.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*V$/i);
+  if (volts) {
+    const kv2 = (n) => String(Number(n) / 1e3);
+    return `${kv2(volts[1])}/${kv2(volts[2])} kV`;
+  }
+  const kv = v.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*kV$/i);
+  if (kv) return `${Number(kv[1])}/${Number(kv[2])} kV`;
+  return v;
+}
+function voltageFromDescription(description) {
+  const text = clean(description);
+  const kv = text.match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*kV\b/i);
+  if (kv) return canonicalVoltage(`${kv[1]}/${kv[2]} kV`);
+  const volts = text.match(/(\d{3,})\s*\/\s*(\d{3,})\s*V\b/i);
+  if (volts) return canonicalVoltage(`${volts[1]}/${volts[2]}V`);
+  return null;
+}
+function catalogVoltageClass(voltage, family, rawVoltage) {
+  const rating = voltage?.match(/\/\s*(\d+(?:\.\d+)?)\s*kV$/i);
+  if (rating) {
+    const u = Number(rating[1]);
+    if (u <= 1) return "LV";
+    if (u <= 36) return "MV";
+    return "HV";
+  }
+  const words = `${clean(family)} ${clean(rawVoltage)}`.toUpperCase();
+  if (/\bL\.?V\b|LOW VOLTAGE/.test(words)) return "LV";
+  if (/\bM\.?V\b|MEDIUM VOLTAGE/.test(words)) return "MV";
+  if (/\bH\.?V\b|HIGH VOLTAGE/.test(words)) return "HV";
+  return null;
+}
+function canonicalCatalogValue(key, raw) {
+  const v = clean(raw);
+  if (!v) return null;
+  const k = v.toLowerCase();
+  switch (key) {
+    case "voltageClass": {
+      const upper = v.toUpperCase().replace(/\./g, "");
+      if (upper.startsWith("LV") || upper.startsWith("LOW")) return "LV";
+      if (upper.startsWith("MV") || upper.startsWith("MEDIUM")) return "MV";
+      if (upper.startsWith("HV") || upper.startsWith("HIGH")) return "HV";
+      return upper;
+    }
+    case "voltage":
+      return canonicalVoltage(v);
+    case "conductor":
+      if (k === "cu" || k === "copper") return "Copper";
+      if (k === "al" || k.startsWith("alumin")) return "Aluminium";
+      return v;
+    case "cores":
+    case "conductorSize": {
+      const n = v.match(/^(\d+(?:\.\d+)?)/);
+      return n ? String(Number(n[1])) : v;
+    }
+    case "screen":
+      if (k === "none" || k === "unscreened" || k === "no screen") return "Unscreened";
+      if (k === "cws" || k === "copper wire" || k === "copper wire screen") return "CWS";
+      if (k === "cts" || k === "copper tape" || k === "copper tape screen") return "CTS";
+      return v;
+    case "armour":
+      if (k === "none" || k === "unarmoured" || k === "unarmored" || k === "no armour") return "Unarmoured";
+      return v.toUpperCase();
+    case "sheath":
+    case "insulation":
+      return v.toUpperCase();
+    case "standard":
+      return v.toUpperCase().replace(/^IEC\s*/, "IEC ");
+    case "sheathColour":
+      if (k === "blk" || k === "black") return "Black";
+      return v;
+    default:
+      return v;
+  }
+}
 
 // src/server/masterDataRepository.ts
 init_db();
 init_importedCableCalculationAuthority();
+
+// src/domain/cableConstructionFill.ts
+var CABLE_CONSTRUCTION_FILL_KEYS = [
+  "voltage",
+  "conductor",
+  "conductorSize",
+  "cores",
+  "insulation",
+  "screen",
+  "armour",
+  "sheath",
+  "standard"
+];
+function isBlankCableValue(value) {
+  return value == null || String(value).trim() === "";
+}
+function cableConstructionFillFromDescription(row) {
+  const parsed = parseCableDescriptionConstruction(row.description);
+  const fromDescription = {
+    voltage: parseCableDescriptionVoltage(row.description),
+    conductor: parsed.conductor,
+    conductorSize: parsed.conductorSize,
+    cores: parsed.cores,
+    insulation: parsed.insulation,
+    screen: parsed.screen,
+    armour: parsed.armour,
+    sheath: parsed.sheath,
+    standard: parsed.standard
+  };
+  const fill = {};
+  for (const key of CABLE_CONSTRUCTION_FILL_KEYS) {
+    const value = fromDescription[key];
+    if (value && isBlankCableValue(row[key])) fill[key] = value;
+  }
+  return fill;
+}
+function withCableConstructionFill(row) {
+  return { ...row, ...cableConstructionFillFromDescription(row) };
+}
+var DERIVED_KEYS = [...CABLE_CONSTRUCTION_FILL_KEYS, "coreColour", "sheathColour"];
+function readCableDerivedRecord(json) {
+  if (!json || typeof json !== "object" || Array.isArray(json)) return null;
+  const raw = json;
+  const fields = {};
+  const src = raw.fields && typeof raw.fields === "object" ? raw.fields : {};
+  for (const key of DERIVED_KEYS) if (typeof src[key] === "string" && String(src[key]).trim()) fields[key] = String(src[key]);
+  return { description: typeof raw.description === "string" ? raw.description : null, fields };
+}
+var sameText = (a, b) => !isBlankCableValue(a) && !isBlankCableValue(b) && String(a).trim() === String(b).trim();
+var sameDescription = (a, b) => String(a ?? "").replace(/\s+/g, " ").trim() === String(b ?? "").replace(/\s+/g, " ").trim();
+function rederiveCableConstruction(row, previous, authoritative = /* @__PURE__ */ new Set()) {
+  const working = { ...row };
+  const values = {};
+  const carried = {};
+  const stale = Boolean(previous) && !sameDescription(previous?.description, row.description);
+  const stillDerived = (key) => {
+    const derived = previous?.fields[key];
+    return derived && !authoritative.has(key) && sameText(working[key], derived) ? derived : null;
+  };
+  for (const key of CABLE_CONSTRUCTION_FILL_KEYS) {
+    const derived = stillDerived(key);
+    if (!derived) continue;
+    if (stale) {
+      working[key] = null;
+      values[key] = null;
+    } else {
+      carried[key] = derived;
+    }
+  }
+  const fill = cableConstructionFillFromDescription(working);
+  for (const [key, value] of Object.entries(fill)) {
+    working[key] = value;
+    if (values[key] === null && sameText(row[key], value)) delete values[key];
+    else values[key] = value;
+  }
+  const constructionChanged = CABLE_CONSTRUCTION_FILL_KEYS.some((k) => !(isBlankCableValue(working[k]) && isBlankCableValue(row[k])) && !sameText(working[k], row[k]));
+  for (const key of ["coreColour", "sheathColour"]) {
+    const derived = stillDerived(key);
+    if (!derived) continue;
+    if (stale && constructionChanged) values[key] = null;
+    else carried[key] = derived;
+  }
+  return { values, record: { description: row.description ?? null, fields: { ...carried, ...fill } } };
+}
+function sameCableDerivedRecord(a, b) {
+  if (!a || !b) return a === b;
+  if (!sameDescription(a.description, b.description)) return false;
+  return DERIVED_KEYS.every((k) => (a.fields[k] ?? null) === (b.fields[k] ?? null));
+}
+function cableColourFamilyKey(row) {
+  const filled = withCableConstructionFill(row);
+  const conductor = canonicalCatalogValue("conductor", filled.conductor);
+  const insulation = canonicalCatalogValue("insulation", filled.insulation);
+  const sheath = canonicalCatalogValue("sheath", filled.sheath);
+  const cores = canonicalCatalogValue("cores", filled.cores);
+  const voltage = canonicalVoltage(filled.voltage) ?? voltageFromDescription(filled.description);
+  const voltageClass = catalogVoltageClass(voltage, filled.family, filled.voltage);
+  if (!conductor || !insulation || !sheath || !cores || !voltageClass) return null;
+  const screen = canonicalCatalogValue("screen", filled.screen) ?? "Unscreened";
+  const armour = canonicalCatalogValue("armour", filled.armour) ?? "Unarmoured";
+  const standard = canonicalCatalogValue("standard", filled.standard) ?? "";
+  return [conductor, insulation, screen, armour, sheath, standard, voltageClass, cores].join("|").toLowerCase();
+}
+function inferCableColoursFromSiblings(rows) {
+  const keyOf = /* @__PURE__ */ new Map();
+  const known = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    const key = cableColourFamilyKey(row);
+    keyOf.set(row, key);
+    if (!key) continue;
+    const entry = known.get(key) ?? { coreColour: /* @__PURE__ */ new Map(), sheathColour: /* @__PURE__ */ new Map() };
+    for (const colour of ["coreColour", "sheathColour"]) {
+      const value = normaliseColourList(row[colour]);
+      if (value && !entry[colour].has(value.toLowerCase())) entry[colour].set(value.toLowerCase(), String(row[colour]).trim());
+    }
+    known.set(key, entry);
+  }
+  const out = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    const key = keyOf.get(row);
+    if (!key || !row.materialNumber) continue;
+    const entry = known.get(key);
+    if (!entry) continue;
+    const patch = {};
+    for (const colour of ["coreColour", "sheathColour"]) {
+      if (isBlankCableValue(row[colour]) && entry[colour].size === 1) patch[colour] = [...entry[colour].values()][0];
+    }
+    if (Object.keys(patch).length) out.set(row.materialNumber, patch);
+  }
+  return out;
+}
+function normaliseColourList(value) {
+  const parts = String(value ?? "").split(",").map((p) => p.trim()).filter(Boolean).map((p) => /^[a-z]/.test(p) ? p.charAt(0).toUpperCase() + p.slice(1) : p);
+  return parts.length ? parts.join(", ") : null;
+}
+
+// src/server/cableDerivedFields.ts
+var CABLE_DERIVED_ENTITY_TYPE = "CableMasterDerivedFields";
+var CABLE_DERIVED_BATCH_KEY = "DESCRIPTION_FILL";
+async function readCableDerivedRecords(db, materialNumbers) {
+  const rows = await db.masterSourceAttribute.findMany({
+    where: { entityType: CABLE_DERIVED_ENTITY_TYPE, importBatchId: CABLE_DERIVED_BATCH_KEY, ...materialNumbers ? { entityKey: { in: materialNumbers } } : {} },
+    select: { entityKey: true, attributesJson: true }
+  });
+  const out = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    const record = readCableDerivedRecord(row.attributesJson);
+    if (record) out.set(row.entityKey, record);
+  }
+  return out;
+}
+function cableDerivedRecordWrite(db, materialNumber, record, previous) {
+  if (sameCableDerivedRecord(record, previous)) return null;
+  if (!previous && Object.keys(record.fields).length === 0) return null;
+  const attributesJson = { description: record.description, fields: record.fields };
+  return db.masterSourceAttribute.upsert({
+    where: { entityType_entityKey_importBatchId: { entityType: CABLE_DERIVED_ENTITY_TYPE, entityKey: materialNumber, importBatchId: CABLE_DERIVED_BATCH_KEY } },
+    create: { entityType: CABLE_DERIVED_ENTITY_TYPE, entityKey: materialNumber, importBatchId: CABLE_DERIVED_BATCH_KEY, sourceSystem: "DESCRIPTION", attributesJson },
+    update: { attributesJson }
+  });
+}
+async function writeCableDerivedRecord(db, materialNumber, record, previous) {
+  await cableDerivedRecordWrite(db, materialNumber, record, previous);
+}
+
+// src/server/masterDataRepository.ts
 var PersistenceUnavailableError = class extends Error {
   constructor() {
     super("PostgreSQL is not configured or not reachable.");
@@ -3389,7 +4111,82 @@ function requirePrisma4() {
   if (!prisma2) throw new PersistenceUnavailableError();
   return prisma2;
 }
-function cableWriteData(input) {
+var BACKFILL_FIELDS = [...CABLE_CONSTRUCTION_FILL_KEYS, "coreColour", "sheathColour"];
+var DERIVED_FIELDS = BACKFILL_FIELDS;
+async function backfillCableConstructionFromDescriptions(options = {}) {
+  const prisma2 = requirePrisma4();
+  const rows = await prisma2.cableMaster.findMany({
+    select: {
+      materialNumber: true,
+      description: true,
+      family: true,
+      voltage: true,
+      conductor: true,
+      conductorSize: true,
+      cores: true,
+      insulation: true,
+      screen: true,
+      armour: true,
+      sheath: true,
+      standard: true,
+      coreColour: true,
+      sheathColour: true
+    },
+    orderBy: { materialNumber: "asc" }
+  });
+  const countFilled = (list) => {
+    const out = {};
+    for (const field2 of BACKFILL_FIELDS) out[field2] = list.filter((r) => !isBlankCableValue(r[field2])).length;
+    return out;
+  };
+  const before = countFilled(rows);
+  const previousRecords = await readCableDerivedRecords(prisma2);
+  const patches = /* @__PURE__ */ new Map();
+  const records = /* @__PURE__ */ new Map();
+  const filledRows = rows.map((row) => {
+    const { values, record } = rederiveCableConstruction(row, previousRecords.get(row.materialNumber) ?? null);
+    if (Object.keys(values).length) patches.set(row.materialNumber, { ...values });
+    records.set(row.materialNumber, record);
+    return { ...row, ...values };
+  });
+  const colours = inferCableColoursFromSiblings(filledRows);
+  for (const [materialNumber, colour] of colours) {
+    patches.set(materialNumber, { ...patches.get(materialNumber) ?? {}, ...colour });
+    const record = records.get(materialNumber);
+    if (record) record.fields = { ...record.fields, ...colour };
+  }
+  const filled = {};
+  for (const field2 of BACKFILL_FIELDS) filled[field2] = 0;
+  for (const patch of patches.values()) for (const [key, value] of Object.entries(patch)) if (value !== null) filled[key] += 1;
+  if (!options.dryRun) {
+    const entries = [...patches.entries()];
+    for (let i = 0; i < entries.length; i += 200) {
+      await prisma2.$transaction(
+        entries.slice(i, i + 200).map(([materialNumber, data]) => prisma2.cableMaster.update({ where: { materialNumber }, data }))
+      );
+    }
+    const recordWrites = [...records.entries()].map(([materialNumber, record]) => cableDerivedRecordWrite(prisma2, materialNumber, record, previousRecords.get(materialNumber) ?? null)).filter((w) => w !== null);
+    for (let i = 0; i < recordWrites.length; i += 200) await prisma2.$transaction(recordWrites.slice(i, i + 200));
+  }
+  if (!options.dryRun && patches.size) {
+    await writeAudit({
+      actorId: options.actor?.id,
+      actorName: options.actor?.name || "cable-construction-backfill",
+      entity: "CableMaster",
+      entityId: "CONSTRUCTION_FROM_DESCRIPTION",
+      action: "UPDATE",
+      newValue: { updatedCables: patches.size, filled },
+      message: `Filled blank construction columns of ${patches.size} cable(s) from their descriptions and sibling colour coding.`
+    });
+  }
+  const after = options.dryRun ? countFilled(rows.map((row) => ({ ...row, ...patches.get(row.materialNumber) ?? {} }))) : countFilled(
+    await prisma2.cableMaster.findMany({
+      select: Object.fromEntries(BACKFILL_FIELDS.map((f) => [f, true]))
+    })
+  );
+  return { dryRun: Boolean(options.dryRun), scanned: rows.length, updatedCables: patches.size, filled, before, after };
+}
+function cableSheetWriteData(input) {
   const authority = input.authorityFields;
   return {
     materialNumber: input.cableCode,
@@ -3401,7 +4198,7 @@ function cableWriteData(input) {
     voltage: authority ? authority.voltage ?? null : input.voltageClass || null,
     conductor: authority ? authority.conductor ?? null : input.conductor || null,
     cores: authority ? authority.cores ?? null : input.cores || null,
-    conductorSize: authority ? authority.conductorSize ?? null : input.crossSectionMm2 != null ? String(input.crossSectionMm2) : null,
+    conductorSize: authority ? authority.conductorSize ?? null : input.crossSectionMm2 != null && input.crossSectionMm2 > 0 ? String(input.crossSectionMm2) : null,
     insulation: authority ? authority.insulation ?? null : input.insulation ?? null,
     screen: authority ? authority.screen ?? null : input.screen ?? null,
     armour: authority ? authority.armour ?? null : input.armour ?? null,
@@ -3431,31 +4228,39 @@ async function persistImportTransaction(args) {
       data: importBatchData(args.batch, "COMMITTED")
     });
     if (args.kind === "cables" && args.cables) {
+      const derivedRecords = await readCableDerivedRecords(tx, args.cables.map((c) => c.cableCode));
       for (const cable of args.cables) {
-        const write = cableWriteData(cable);
+        const write = cableSheetWriteData(cable);
         const existing = await tx.cableMaster.findUnique({ where: { materialNumber: cable.cableCode } });
         let written;
+        const given = new Set(DERIVED_FIELDS.filter((k) => !isBlankCableValue(write[k])));
         if (!existing) {
-          written = await tx.cableMaster.create({ data: write });
+          const { values, record } = rederiveCableConstruction(write, null, given);
+          written = await tx.cableMaster.create({ data: { ...write, ...values } });
+          await writeCableDerivedRecord(tx, written.materialNumber, record, null);
         } else {
+          const kept = {
+            ...write,
+            family: write.family ?? existing.family,
+            voltage: write.voltage ?? existing.voltage,
+            conductor: write.conductor ?? existing.conductor,
+            conductorSize: write.conductorSize ?? existing.conductorSize,
+            cores: write.cores ?? existing.cores,
+            insulation: write.insulation ?? existing.insulation,
+            screen: write.screen ?? existing.screen,
+            armour: write.armour ?? existing.armour,
+            sheath: write.sheath ?? existing.sheath,
+            sheathColour: write.sheathColour ?? existing.sheathColour,
+            coreColour: write.coreColour ?? existing.coreColour,
+            standard: write.standard ?? existing.standard
+          };
+          const previous = derivedRecords.get(cable.cableCode) ?? null;
+          const { values, record } = rederiveCableConstruction(kept, previous, given);
           written = await tx.cableMaster.update({
             where: { materialNumber: cable.cableCode },
-            data: {
-              ...write,
-              family: write.family ?? existing.family,
-              voltage: write.voltage ?? existing.voltage,
-              conductor: write.conductor ?? existing.conductor,
-              conductorSize: write.conductorSize ?? existing.conductorSize,
-              cores: write.cores ?? existing.cores,
-              insulation: write.insulation ?? existing.insulation,
-              screen: write.screen ?? existing.screen,
-              armour: write.armour ?? existing.armour,
-              sheath: write.sheath ?? existing.sheath,
-              sheathColour: write.sheathColour ?? existing.sheathColour,
-              coreColour: write.coreColour ?? existing.coreColour,
-              standard: write.standard ?? existing.standard
-            }
+            data: { ...kept, ...values }
           });
+          await writeCableDerivedRecord(tx, written.materialNumber, record, previous);
         }
         await createImportRecordLink(tx, committedBatch.id, "CableMaster", written.materialNumber, cable.cableCode, existing ? "UPDATE" : "CREATE", existing, written);
       }
@@ -3564,21 +4369,10 @@ async function persistImportTransaction(args) {
           })),
           skipDuplicates: true
         });
-      }
-      const importedBomLines = await tx.cableBomLine.findMany({ where: { sourceBatch: args.batch.batchNumber } });
-      if (importedBomLines.length > 0) {
-        await tx.importRecordLink.createMany({
-          data: importedBomLines.map((line) => ({
-            batchId: committedBatch.id,
-            entityType: "CableBomLine",
-            entityId: line.id,
-            sourceKey: `${line.cableMaterialNumber}|${line.rawMaterialCode}|${line.itemCode || ""}|${line.id}`,
-            operation: "CREATE",
-            beforeJson: jsonSafe(null),
-            afterSha256: recordSha256(line)
-          })),
-          skipDuplicates: true
-        });
+        const importedBomLines = await tx.cableBomLine.findMany({ where: { sourceBatch: args.batch.batchNumber } });
+        for (const line of importedBomLines) {
+          await createImportRecordLink(tx, committedBatch.id, "CableBomLine", line.id, `${line.cableMaterialNumber}|${line.rawMaterialCode}|${line.itemCode || ""}`, "CREATE", null, line);
+        }
       }
     }
     if (args.kind === "boms" && args.duplicateObservations) {
@@ -3676,6 +4470,13 @@ async function persistImportTransaction(args) {
       sourceFile: args.batch.sourceFile,
       batchNumber: args.batch.batchNumber
     });
+  }
+  if (args.kind === "cables") {
+    try {
+      await backfillCableConstructionFromDescriptions({ actor: args.actor });
+    } catch (err) {
+      console.warn("[CableMaster] construction backfill after import failed; run scripts/backfillCableConstruction.ts", err);
+    }
   }
   const entity = args.kind === "cables" ? "CableMaster" : args.kind === "boms" ? "CableBom" : args.kind === "drums" ? "DrumMaster" : "RawMaterial";
   const action = args.kind === "boms" ? "BOM_CHANGE" : args.kind === "drums" ? "DRUM_CHANGE" : args.kind === "raw_materials" ? "PRICE_CHANGE" : "IMPORT";
@@ -3816,8 +4617,9 @@ var esc = (value) => value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt
 var REFERENCE_BADGES = [
   [/^TCR-/i, "Cable request"],
   [/^SO\d/i, "Sales Order"],
+  // Item 6: a Sales quotation is numbered QUO26-00019 (like a commercial offer); customers' inquiries stay INQ.
   [/^QUO/i, "Quotation"],
-  [/^INQ-/i, "Inquiry"]
+  [/^INQ-?\d/i, "Inquiry"]
 ];
 function referenceBadge(reference) {
   const ref2 = String(reference ?? "").trim();
@@ -3825,7 +4627,7 @@ function referenceBadge(reference) {
   return REFERENCE_BADGES.find(([pattern]) => pattern.test(ref2))?.[1] ?? "Reference";
 }
 function firstReferenceIn(text) {
-  const match = /\b(TCR-[A-Z0-9-]+|SO\d{2}-\d{3,}|QUO\d{2}-\d{3,}|INQ-\d{2}-\d{2}-\d{3,})\b/i.exec(text);
+  const match = /\b(TCR-[A-Z0-9-]+|SO\d{2}-\d{3,}|QUO\d{2}-\d{3,}|INQ-\d{2}-\d{2}-\d{3,}|INQ\d{2}-\d{3,})\b/i.exec(text);
   return match ? match[1] : null;
 }
 function buildNotificationEmail(input) {
@@ -6584,6 +7386,251 @@ init_db();
 
 // src/server/userNotificationService.ts
 init_db();
+
+// src/domain/internalNavPolicy.ts
+var RETIRED_INTERNAL_TABS = [
+  "reports_analytics",
+  "departments",
+  "orders_production",
+  "finance_collections"
+];
+var SALES = ["sales_dashboard", "overview", "sales_quotations", "crm", "customer_service", "sales_orders", "order_release"];
+var TO_ENGINEER = ["overview", "technical_office"];
+var TO_MANAGER = ["overview", "technical_office", "master_data"];
+var COSTING = ["overview", "costing_pricing", "master_data", "audit_trail"];
+var ROLE_TABS = {
+  TECHNICAL_OFFICE_ENGINEER: TO_ENGINEER,
+  TECHNICAL_OFFICE_MANAGER: TO_MANAGER,
+  COSTING_USER: COSTING,
+  COSTING_MANAGER: COSTING,
+  SALES_REPRESENTATIVE: SALES,
+  SALES_MANAGER: SALES,
+  PROCUREMENT_USER: ["overview", "procurement_box"],
+  // The Procurement manager also holds raw-material rights (Master Data) and production visibility (Order Release).
+  PROCUREMENT_MANAGER: ["overview", "procurement_box", "order_release", "master_data"],
+  PLANNING_USER: ["overview", "planning_box", "order_release", "shipments_logistics"],
+  FINANCE_USER: ["overview", "order_release"],
+  FINANCE_MANAGER: ["overview", "order_release", "sales_orders"],
+  REPORT_VIEWER: ["overview"],
+  AUDITOR: ["overview", "audit_trail", "user_management"]
+};
+function normalizeRoleCodes(roles) {
+  return roles.map((r) => String(r).trim().toUpperCase().replace(/[\s-]+/g, "_")).filter(Boolean);
+}
+function focusedRoles(roles) {
+  const codes = normalizeRoleCodes(roles);
+  if (codes.includes("SYSTEM_ADMINISTRATOR")) return [];
+  return codes.filter((code) => code in ROLE_TABS);
+}
+function allowedInternalTabs(roles) {
+  const focused = focusedRoles(roles);
+  if (focused.length === 0) return null;
+  return Array.from(new Set(focused.flatMap((code) => ROLE_TABS[code])));
+}
+function isRetiredInternalTab(tab) {
+  return RETIRED_INTERNAL_TABS.includes(tab);
+}
+function isInternalTabAllowed(tab, roles) {
+  if (isRetiredInternalTab(tab)) return false;
+  const allowed = allowedInternalTabs(roles);
+  return allowed === null || allowed.includes(tab);
+}
+
+// src/domain/notificationTargets.ts
+var enc = encodeURIComponent;
+var notificationPaths = {
+  /** Technical Office page of one Sales quotation version. */
+  toQuotation: (inquiryId) => `/internal/technical-office/quotations/${enc(inquiryId)}`,
+  /** Technical Office request detail (TCR / custom cable request). */
+  toRequest: (requestId) => `/internal/technical-office/requests/${enc(requestId)}`,
+  /** VIP Custom Cables build page: every cable of the request's inquiry. */
+  vipBuildForRequest: (requestId) => `/internal/technical-office/vip-cables/request:${enc(requestId)}`,
+  /** VIP Custom Cables list: where cables are built and matched against the cable library (Rematch). */
+  vipCables: () => "/internal/technical-office/vip-cables",
+  /** VIP Custom Cables build page of one inquiry. */
+  vipBuildForInquiry: (inquiryId) => `/internal/technical-office/vip-cables/${enc(inquiryId)}`,
+  /** Sales: the quotation itself (that version) in Inquiries & Quotes. */
+  salesQuotation: (inquiryId) => `/internal/quotations?inquiry=${enc(inquiryId)}`,
+  /** Sales: one request focused in the Sales workbench. */
+  salesRequest: (requestId) => `/internal/quotations?request=${enc(requestId)}`,
+  costingQuotation: (inquiryId) => `/internal/costing?tab=quotation_box&inquiry=${enc(inquiryId)}`,
+  costingRequest: (requestId) => `/internal/costing?request=${enc(requestId)}`,
+  /** Costing: the custom cable queue opened on the inquiry's request (for rows that stored only the inquiry). */
+  costingInquiry: (inquiryId) => `/internal/costing?inquiry=${enc(inquiryId)}`,
+  departmentBox: (box, inquiryId) => `/internal/${box}?inquiry=${enc(inquiryId)}`,
+  orderRelease: (salesOrderId) => `/internal/order-release?order=${enc(salesOrderId)}`,
+  customerInquiry: (inquiryId) => `/customer/inquiries/${enc(inquiryId)}`,
+  customerCableRequest: (requestId) => `/customer/cable-requests?request=${enc(requestId)}`,
+  /** Customer Sales orders page with that order selected (optionally on its Production tab). */
+  customerOrder: (salesOrderId, tab) => `/customer/sales-orders?order=${enc(salesOrderId)}${tab ? `&tab=${tab}` : ""}`
+};
+var QUOTATION_FLOW_EVENT_PREFIX = "QUOTATION_FLOW_";
+var ORDER_RELEASE_EVENT_PREFIX = "ORDER_RELEASE_";
+var NOTIFICATION_EVENT_DEPARTMENT = {
+  // Custom cable / TCR hand-offs (workflowNotificationPlan)
+  CUSTOMER_TO_TO: "technical_office",
+  TO_ASSIGNED_TO_ENGINEER: "technical_office",
+  TO_REASSIGNED_FROM_ENGINEER: "technical_office",
+  TO_SUBMITTED_FOR_APPROVAL: "technical_office",
+  TO_RETURNED_TO_ENGINEER: "technical_office",
+  COSTING_RETURNED_TO_TO: "technical_office",
+  SALES_RETURNED_TO_TO: "technical_office",
+  CUSTOMER_TCR_MESSAGE: "technical_office",
+  C2_BATCH_PROMOTED: "technical_office",
+  STANDARD_TO_REQUIRED: "technical_office",
+  TO_TO_COSTING: "costing",
+  COSTING_TO_COSTING_APPROVAL: "costing",
+  COSTING_APPROVAL_RETURNED: "costing",
+  SALES_RETURNED_TO_COSTING: "costing",
+  VIP_AUTO_COST_FALLBACK: "costing",
+  CUSTOMER_TO_SALES: "sales",
+  CUSTOMER_ACCEPTED_TO_SALES: "sales",
+  CUSTOMER_APPROVED_TO_SALES: "sales",
+  CUSTOMER_TO_TO_SALES_OWNER: "sales",
+  COSTING_TO_SALES: "sales",
+  VIP_AUTO_COSTED_TO_SALES: "sales",
+  SALES_ASSIGNED: "sales",
+  SALES_RELEASED: "sales",
+  SALES_WON: "sales",
+  SALES_LOST: "sales",
+  CUSTOMER_CANCELLED_INQUIRY: "sales",
+  CUSTOMER_CANCEL_REQUESTED: "sales",
+  // Standard workflow and commercial events
+  INQUIRY_SUBMITTED: "sales",
+  COMMERCIAL_ORDER_SUBMITTED_TO_SALES: "sales",
+  STANDARD_QUOTATION_DRAFT_CREATED: "sales",
+  STANDARD_QUOTATION_RETURNED: "sales",
+  STANDARD_QUOTATION_ISSUED: "customer",
+  QUOTATION_COMMERCIALLY_APPROVED: "customer",
+  COMMERCIAL_ORDER_APPROVED: "customer",
+  QUOTATION_ISSUED: "customer",
+  QUOTATION_GENERATED: "customer",
+  INQUIRY_ACCEPTED: "customer",
+  SALES_TO_CUSTOMER: "customer",
+  TO_REJECTED: "customer",
+  STAFF_TCR_REPLY: "customer",
+  SALES_ORDER_CREATED: "customer",
+  SALES_ORDER_DOCUMENT_APPROVED: "customer",
+  SALES_CANCEL_REQUEST_CONFIRMED: "customer",
+  SALES_CANCEL_REQUEST_DECLINED: "customer",
+  ORDER_RELEASED_CUSTOMER: "customer",
+  AGREEMENT_RELEASED: "orders",
+  WORKFLOW_EMERGENCY_PUBLICATION: "admin",
+  // Technical Office path for Sales quotations: one event per step, heard by several departments.
+  QUOTATION_FLOW_SEND_TO_TECHNICAL_OFFICE: "viewer",
+  QUOTATION_FLOW_SEND_TO_COSTING: "costing",
+  QUOTATION_FLOW_COSTING_REPLY: "sales",
+  QUOTATION_FLOW_ASSIGN: "technical_office",
+  QUOTATION_FLOW_DELEGATE: "technical_office",
+  QUOTATION_FLOW_HOLD: "viewer",
+  QUOTATION_FLOW_SEND_TO_PROCUREMENT: "viewer",
+  QUOTATION_FLOW_PROCUREMENT_REPLY: "technical_office",
+  QUOTATION_FLOW_RETURN_TO_SALES: "sales",
+  QUOTATION_FLOW_REJECT: "viewer",
+  QUOTATION_FLOW_RELEASE: "viewer",
+  QUOTATION_FLOW_COSTING_COMPLETE: "sales",
+  QUOTATION_FLOW_RETURN_TO_BOX: "technical_office",
+  QUOTATION_FLOW_NEW_VERSION: "viewer",
+  ORDER_RELEASE_PO_VALIDATED: "orders",
+  ORDER_RELEASE_FINANCE_RELEASED: "orders",
+  ORDER_RELEASE_RELEASED_TO_PRODUCTION: "orders",
+  ORDER_RELEASE_RETURNED: "orders"
+};
+var ENGINEER_BUILD_EVENTS = /* @__PURE__ */ new Set(["TO_ASSIGNED_TO_ENGINEER", "TO_RETURNED_TO_ENGINEER"]);
+function notificationDepartment(eventCode) {
+  const code = (eventCode || "").trim();
+  if (!code) return null;
+  if (NOTIFICATION_EVENT_DEPARTMENT[code]) return NOTIFICATION_EVENT_DEPARTMENT[code];
+  if (code.startsWith(QUOTATION_FLOW_EVENT_PREFIX)) return "viewer";
+  if (code.startsWith(ORDER_RELEASE_EVENT_PREFIX)) return "orders";
+  return null;
+}
+function entityKind(entityType) {
+  const t = (entityType || "").replace(/[^a-z]/gi, "").toLowerCase();
+  if (t === "" || t === "commercialinquiry" || t === "inquiry") return "inquiry";
+  if (t === "technicalofficerequest" || t === "customcablerequest") return "request";
+  if (t === "epcsalesorder" || t === "salesorder") return "order";
+  return "other";
+}
+function viewerDepartment(roles) {
+  const set = new Set((roles || []).map((r) => String(r || "").toUpperCase()));
+  if ([...set].some((r) => r.startsWith("TECHNICAL_OFFICE"))) return "technical_office";
+  if ([...set].some((r) => r.startsWith("COSTING"))) return "costing";
+  if ([...set].some((r) => r.startsWith("PROCUREMENT"))) return "procurement";
+  if ([...set].some((r) => r.startsWith("PLANNING"))) return "planning";
+  return "sales";
+}
+function internalInquiryPath(department, eventCode, inquiryId) {
+  const flowStep = eventCode.startsWith(QUOTATION_FLOW_EVENT_PREFIX);
+  switch (department) {
+    case "technical_office":
+      return flowStep ? notificationPaths.toQuotation(inquiryId) : notificationPaths.vipBuildForInquiry(inquiryId);
+    case "costing":
+      return flowStep ? notificationPaths.costingQuotation(inquiryId) : notificationPaths.costingInquiry(inquiryId);
+    case "procurement":
+    case "planning":
+      return notificationPaths.departmentBox(department, inquiryId);
+    default:
+      return notificationPaths.salesQuotation(inquiryId);
+  }
+}
+function internalRequestPath(department, eventCode, requestId) {
+  switch (department) {
+    case "costing":
+      return notificationPaths.costingRequest(requestId);
+    case "sales":
+      return notificationPaths.salesRequest(requestId);
+    default:
+      return ENGINEER_BUILD_EVENTS.has(eventCode) ? notificationPaths.vipBuildForRequest(requestId) : notificationPaths.toRequest(requestId);
+  }
+}
+var DEPARTMENT_TAB = {
+  technical_office: "technical_office",
+  costing: "costing_pricing",
+  sales: "sales_quotations",
+  orders: "order_release",
+  procurement: "procurement_box",
+  planning: "planning_box",
+  admin: "user_management",
+  customer: "sales_quotations",
+  viewer: "sales_quotations"
+};
+var DEPARTMENT_HOME = {
+  technical_office: "/internal/technical-office",
+  costing: "/internal/costing",
+  sales: "/internal/quotations",
+  orders: "/internal/order-release",
+  procurement: "/internal/procurement",
+  planning: "/internal/planning",
+  admin: "/internal/administration?tab=workflows",
+  customer: "/internal/quotations",
+  viewer: "/internal/quotations"
+};
+function notificationRecordPath(input, portal, viewerRoles = []) {
+  const eventCode = (input.eventCode || "").trim();
+  const entityId = (input.entityId || "").trim();
+  const kind = entityKind(input.entityType);
+  if (portal === "customer") {
+    if (eventCode === "STAFF_TCR_REPLY" || kind === "request") return entityId ? notificationPaths.customerCableRequest(entityId) : "/customer/cable-requests";
+    if (kind === "order") return entityId ? notificationPaths.customerOrder(entityId, eventCode === "ORDER_RELEASED_CUSTOMER" ? "prod" : void 0) : "/customer/sales-orders";
+    if (kind === "inquiry" && entityId) return notificationPaths.customerInquiry(entityId);
+    return eventCode ? "/customer/inquiries" : null;
+  }
+  if (eventCode === "C2_BATCH_PROMOTED") return notificationPaths.vipCables();
+  if (eventCode === "WORKFLOW_EMERGENCY_PUBLICATION") return DEPARTMENT_HOME.admin;
+  const declared = notificationDepartment(eventCode);
+  const byViewer = declared === "viewer" || declared === "customer" || declared === null;
+  const hasViewer = viewerRoles.some(Boolean);
+  let department = !byViewer ? declared : hasViewer ? viewerDepartment(viewerRoles) : kind === "request" ? "technical_office" : "sales";
+  if (hasViewer && !isInternalTabAllowed(DEPARTMENT_TAB[department], viewerRoles)) department = viewerDepartment(viewerRoles);
+  if (kind === "order") return entityId ? notificationPaths.orderRelease(entityId) : DEPARTMENT_HOME.orders;
+  if (kind === "request" && entityId) return internalRequestPath(department, eventCode, entityId);
+  if (kind === "inquiry" && entityId) return internalInquiryPath(department, eventCode, entityId);
+  if (!eventCode && !entityId) return null;
+  return DEPARTMENT_HOME[department];
+}
+
+// src/server/userNotificationService.ts
 function requirePrisma6() {
   const prisma2 = getPrisma();
   if (!prisma2) {
@@ -6628,8 +7675,24 @@ async function fanOutRole(roleCode, input) {
   });
   return { fannedOut: ids.length, roleCode };
 }
-async function createUserNotification(input) {
+async function withRecordLink(input) {
+  if (input.link) return input;
+  let portal = /^CUSTOMER/i.test(input.roleCode || "") ? "customer" : "internal";
+  const roles = input.roleCode ? [input.roleCode] : [];
+  if (input.userAccountId) {
+    const user = await requirePrisma6().userAccount.findUnique({
+      where: { id: input.userAccountId },
+      select: { userType: true, roles: { select: { role: { select: { code: true } } } } }
+    });
+    if (user?.userType === "customer") portal = "customer";
+    for (const r of user?.roles ?? []) if (r.role?.code) roles.push(r.role.code);
+  }
+  const link = notificationRecordPath({ eventCode: input.eventCode, entityType: input.entityType, entityId: input.entityId }, portal, roles);
+  return link ? { ...input, link } : input;
+}
+async function createUserNotification(rawInput) {
   const prisma2 = requirePrisma6();
+  const input = await withRecordLink(rawInput);
   if (input.roleCode && !input.userAccountId) {
     return fanOutRole(input.roleCode, input);
   }
@@ -6690,13 +7753,19 @@ function absolute(path2, baseUrl) {
 function planWorkflowNotification(event, ctx) {
   const customer = ctx.customerName || "A customer";
   const reason = (ctx.reason || "").trim();
-  const inquiryPath = ctx.inquiryId ? `/customer/inquiries/${encodeURIComponent(ctx.inquiryId)}` : "/customer/inquiries";
+  const inquiryPath = ctx.inquiryId ? notificationPaths.customerInquiry(ctx.inquiryId) : "/customer/inquiries";
   const inquiryTarget = (path2) => ({ path: path2, entityType: "CommercialInquiry", entityId: ctx.inquiryId ?? null });
   const requestId = (ctx.requestId || "").trim();
-  const technicalOfficeTarget = () => requestId ? { path: `/internal/technical-office?tab=custom_cables&request=${encodeURIComponent(requestId)}`, entityType: "TechnicalOfficeRequest", entityId: requestId } : inquiryTarget("/internal/technical-office");
-  const costingTarget = () => requestId ? { path: `/internal/costing?request=${encodeURIComponent(requestId)}`, entityType: "TechnicalOfficeRequest", entityId: requestId } : inquiryTarget("/internal/costing");
-  const salesFocusId = requestId || (ctx.inquiryId || "").trim();
-  const salesTarget = () => inquiryTarget(salesFocusId ? `/internal/quotations?request=${encodeURIComponent(salesFocusId)}` : "/internal/quotations");
+  const inquiryId = (ctx.inquiryId || "").trim();
+  const technicalOfficeTarget = (opts = {}) => requestId ? {
+    path: opts.engineerBuild ? notificationPaths.vipBuildForRequest(requestId) : notificationPaths.toRequest(requestId),
+    entityType: "TechnicalOfficeRequest",
+    entityId: requestId
+  } : inquiryTarget(inquiryId ? notificationPaths.vipBuildForInquiry(inquiryId) : "/internal/technical-office");
+  const costingTarget = () => requestId ? { path: notificationPaths.costingRequest(requestId), entityType: "TechnicalOfficeRequest", entityId: requestId } : inquiryTarget(inquiryId ? notificationPaths.costingInquiry(inquiryId) : "/internal/costing");
+  const salesTarget = () => inquiryTarget(
+    inquiryId ? notificationPaths.salesQuotation(inquiryId) : requestId ? notificationPaths.salesRequest(requestId) : "/internal/quotations"
+  );
   const build = (audience, title, message, target, extraBody = "") => {
     const resolved = typeof target === "string" ? inquiryTarget(target) : target;
     return {
@@ -6761,7 +7830,7 @@ function planWorkflowNotification(event, ctx) {
         { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
         `Sales Order ${so} approved \u2014 ${ref(ctx)}`,
         `Sales approved Sales Order ${so} for your inquiry ${ref(ctx)}. The approved Sales Order is attached and available in the portal.`,
-        "/customer/sales-orders",
+        ctx.salesOrderId ? { path: notificationPaths.customerOrder(ctx.salesOrderId), entityType: "EpcSalesOrder", entityId: ctx.salesOrderId } : ctx.inquiryId ? inquiryPath : "/customer/sales-orders",
         [
           `Sales Order No.: ${so}`,
           `Inquiry No.: ${ref(ctx)}`,
@@ -6887,7 +7956,7 @@ function planWorkflowNotification(event, ctx) {
         { kind: "users", userIds: ctx.engineerUserId ? [ctx.engineerUserId] : [] },
         `${requestRef} assigned to you`,
         `The Tech Lead assigned custom cable request ${requestRef} from ${customer}${cableRef(ctx)} to you.`,
-        technicalOfficeTarget()
+        technicalOfficeTarget({ engineerBuild: true })
       );
     }
     case "TO_REASSIGNED_FROM_ENGINEER": {
@@ -6914,7 +7983,7 @@ function planWorkflowNotification(event, ctx) {
         { kind: "users", userIds: ctx.engineerUserId ? [ctx.engineerUserId] : [] },
         `${requestRef} returned to you by the Tech Lead`,
         `The Tech Lead returned the custom cable${cableRef(ctx)} of ${requestRef} for rework.${reason ? ` Reason: ${reason}` : ""}`,
-        technicalOfficeTarget()
+        technicalOfficeTarget({ engineerBuild: true })
       );
     }
     case "VIP_AUTO_COSTED_TO_SALES": {
@@ -6973,7 +8042,7 @@ function planWorkflowNotification(event, ctx) {
         `New reply on ${requestRef}`,
         `Energya replied on ${requestRef} (inquiry ${ref(ctx)})${preview ? `: "${preview}"` : "."}`,
         {
-          path: requestId ? `/customer/cable-requests?request=${encodeURIComponent(requestId)}` : "/customer/cable-requests",
+          path: requestId ? notificationPaths.customerCableRequest(requestId) : "/customer/cable-requests",
           entityType: "TechnicalOfficeRequest",
           entityId: requestId || null
         }
@@ -7010,13 +8079,44 @@ function planWorkflowNotification(event, ctx) {
     case "SALES_WON":
     case "SALES_LOST": {
       const won = event === "SALES_WON";
+      const department = ctx.outcomeDepartment ?? "sales";
+      const audience = { sales: "SALES_MANAGER", technical_office: "TECHNICAL_OFFICE_MANAGER", costing: "COSTING_MANAGER" };
+      const target = department === "technical_office" ? technicalOfficeTarget() : department === "costing" ? costingTarget() : salesTarget();
       return build(
-        { kind: "roles", roleCodes: ["SALES_MANAGER", "TECHNICAL_OFFICE_MANAGER", "COSTING_MANAGER"] },
+        { kind: "roles", roleCodes: [audience[department]] },
         `Inquiry ${won ? "won" : "lost"}: ${ref(ctx)}`,
         `Sales marked inquiry ${ref(ctx)} for ${customer} as ${won ? "won" : "lost"}.${reason ? ` Reason: ${reason}` : ""}`,
-        salesTarget()
+        target
       );
     }
+    case "CUSTOMER_CANCELLED_INQUIRY":
+      return build(
+        { kind: "roles", roleCodes: SALES_ROLE_CODES },
+        `Inquiry cancelled by the customer: ${ref(ctx)}`,
+        `${customer} cancelled inquiry ${ref(ctx)}. The Sales request is closed.${reason ? ` Reason: ${reason}` : ""}`,
+        salesTarget()
+      );
+    case "CUSTOMER_CANCEL_REQUESTED":
+      return build(
+        { kind: "roles", roleCodes: SALES_ROLE_CODES },
+        `Cancel request from ${customer}: ${ref(ctx)}`,
+        `${customer} asks to cancel inquiry ${ref(ctx)}, which already has a sales order. Confirm or decline the request in the Sales workbench.${reason ? ` Reason: ${reason}` : ""}`,
+        salesTarget()
+      );
+    case "SALES_CANCEL_REQUEST_CONFIRMED":
+      return build(
+        { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
+        `Cancellation confirmed: ${ref(ctx)}`,
+        `Sales confirmed your request to cancel inquiry ${ref(ctx)}. The inquiry and its sales order are cancelled.`,
+        inquiryPath
+      );
+    case "SALES_CANCEL_REQUEST_DECLINED":
+      return build(
+        { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
+        `Cancel request declined: ${ref(ctx)}`,
+        `Sales declined your request to cancel inquiry ${ref(ctx)}.${reason ? ` Sales replied: ${reason}` : ""}`,
+        inquiryPath
+      );
     case "WORKFLOW_EMERGENCY_PUBLICATION": {
       const version = ctx.workflowTemplateVersion ? ` v${ctx.workflowTemplateVersion}` : "";
       const template = `${ctx.workflowTemplateCode || "workflow"}${version}`;
@@ -7033,8 +8133,8 @@ function planWorkflowNotification(event, ctx) {
       return build(
         { kind: "roles", roleCodes: TECHNICAL_OFFICE_ROLE_CODES },
         `New candidate cables uploaded (${batchRef})`,
-        `Import Center batch ${batchRef} completed promotion${countNote}. Open Technical Office \u2192 Design Workbench / Uploaded Cables to review and link matching candidates.`,
-        "/internal/technical-office?tab=design"
+        `Import Center batch ${batchRef} added cables to the cable library${countNote}. Use Rematch on a VIP build page or a Technical Office quotation to match them to open cables.`,
+        notificationPaths.vipCables()
       );
     }
     default: {
@@ -7042,6 +8142,11 @@ function planWorkflowNotification(event, ctx) {
       throw new Error(`Unknown workflow notification event ${String(never)}`);
     }
   }
+}
+var OUTCOME_DEPARTMENTS = ["sales", "technical_office", "costing"];
+function planWorkflowNotifications(event, ctx) {
+  if (event !== "SALES_WON" && event !== "SALES_LOST") return [planWorkflowNotification(event, ctx)];
+  return OUTCOME_DEPARTMENTS.map((outcomeDepartment) => planWorkflowNotification(event, { ...ctx, outcomeDepartment }));
 }
 function distinctEmailAddresses(addresses) {
   const seen = /* @__PURE__ */ new Set();
@@ -7095,9 +8200,9 @@ async function resolveRecipients(plan, deps) {
 async function notifyWorkflowTransition(event, context, overrides = {}) {
   const deps = { ...defaultDeps2, ...overrides };
   const result = { eventCode: event, inAppCreated: 0, emailsQueued: 0, warnings: [] };
-  let plan;
+  let plans;
   try {
-    plan = planWorkflowNotification(event, {
+    plans = planWorkflowNotifications(event, {
       ...context,
       baseUrl: context.baseUrl ?? process.env.APP_BASE_URL ?? process.env.PUBLIC_APP_URL ?? null
     });
@@ -7106,8 +8211,11 @@ async function notifyWorkflowTransition(event, context, overrides = {}) {
     console.warn("[workflow-notification] plan failed (business not rolled back)", event, err);
     return result;
   }
-  plan = await applyConfiguredNotificationRules(event, plan, context, deps, result);
-  return deliverPlan(event, plan, context, deps, result);
+  const [first, ...copies] = plans;
+  const primary = await applyConfiguredNotificationRules(event, first, context, deps, result);
+  const toDeliver = primary.audience === first.audience ? [primary, ...copies] : [primary];
+  for (const plan of toDeliver) await deliverPlan(event, plan, context, deps, result);
+  return result;
 }
 function renderRuleTemplate(template, event, context, fallback) {
   if (!template?.trim()) return fallback;
