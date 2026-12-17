@@ -686,7 +686,8 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
     assert.equal(v2.versionNo, 2);
     // While V2 is a draft, a non-owner still hears that they may not copy (not that a draft exists).
     await assert.rejects(copy(v2.id, people.sales2), refused);
-    await send(v2.id);
+    // The Sales manager sends V2 too; the rep who sent V1 stays the owner.
+    await act(v2.id, 'send_to_technical_office', people.salesManager, { marketRegion: 'LOCAL', priority: 'NORMAL' });
     await act(v2.id, 'return_to_sales', people.eng1, { comment: 'Again' });
     // The Sales manager made V2, but that does not make another rep the owner, and the owner still copies.
     await assert.rejects(copy(v2.id, people.sales2), refused);
