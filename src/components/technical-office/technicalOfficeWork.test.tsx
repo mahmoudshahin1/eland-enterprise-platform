@@ -262,14 +262,13 @@ describe('item 16: request pages', () => {
     assert.match(s3, /<RequestCommentsPanel/);
   });
 
-  it('the workbench: the same header, key facts and section components, in the engineer order', () => {
+  it('VIP Custom Cables build card: the engineer sections in the order of the work', () => {
     const wb = read('src/components/technical-office/TeDesignWorkbench.tsx');
-    for (const c of ['<TechnicalOfficeRequestHeader', '<TechnicalOfficeKeyFacts', '<ActionBar', '<TechnicalOfficeSection']) assert.ok(wb.includes(c), c);
-    const order = ['title="Requested parameters"', 'title="Design"', 'title="Bill of materials"', 'title="Matching existing cables"', 'title="Messages"'].map((t) =>
-      wb.indexOf(t)
-    );
+    assert.ok(wb.includes('<VipCustomCablesWorkspace'), 'the workbench opens the VIP Custom Cables workspace');
+    const card = read('src/components/technical-office/vip-cables/VipCableBuildCard.tsx');
+    assert.ok(card.includes('<TechnicalOfficeSection'));
+    const order = ['title="Rematch"', 'title="Change specs and rematch"', 'title="Cable history"', 'title="Design files"', 'title="Messages"'].map((t) => card.indexOf(t));
     assert.ok(order.every((i) => i > 0) && order.every((i, k) => k === 0 || i > order[k - 1]), 'engineer section order');
-    assert.equal((wb.match(/className="eq-btn"/g) || []).length, 0, 'the primary lives in the ActionBar only');
   });
 
   it('neither the workbench nor the matching panel stays over about 300 lines', () => {
@@ -280,7 +279,12 @@ describe('item 16: request pages', () => {
       'UploadedCablesCatalogPanel.tsx',
       'MatchCandidateCard.tsx',
       'useTicketMatching.ts',
-      'useDesignWorkbench.ts',
+      'vip-cables/useVipCableBuild.ts',
+      'vip-cables/VipCableBuildCard.tsx',
+      'vip-cables/VipCableBuildPage.tsx',
+      'vip-cables/VipCableDocumentReader.tsx',
+      'vip-cables/VipCustomCablesList.tsx',
+      'TechnicalOfficeDispatchQueueS2.tsx',
       'TechnicalOfficeRequestDetailS3.tsx',
     ]) {
       assert.ok(lines(`src/components/technical-office/${f}`) <= 300, `${f} is ${lines(`src/components/technical-office/${f}`)} lines`);

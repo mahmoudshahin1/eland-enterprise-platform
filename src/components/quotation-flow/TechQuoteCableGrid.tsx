@@ -38,6 +38,8 @@ export interface TechQuoteCableGridProps {
   onReorder?: (lineIds: string[]) => void;
   /** Saves the line's + / − tolerance (null clears it); rejects with the error to show in the cell. */
   onSaveTolerance?: (line: TechnicalLine, plusPercent: number | null, minusPercent: number | null) => Promise<void>;
+  /** Extra content under an opened cable row (specs, rematch and history of the cable). */
+  renderLineExtra?: (line: TechnicalLine) => React.ReactNode;
 }
 
 /** A text or number cell that saves on Enter or when it loses focus; Escape puts the old value back. */
@@ -180,6 +182,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
   onDownloadDesign,
   onReorder,
   onSaveTolerance,
+  renderLineExtra,
 }) => {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const toggle = (id: string) => setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -384,6 +387,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                     <td />
                     <td colSpan={COLUMNS.length} className="bg-white p-2">
                       <TechQuoteDrumRows line={line} drums={drums} />
+                      {renderLineExtra?.(line)}
                     </td>
                   </tr>
                 )}

@@ -53,6 +53,7 @@ import {
   storedNegativeTolerance,
   technicalLineEngineering,
 } from '../domain/technicalOfficeLine';
+import { assertAddedLineSpec, technicalLineSpecView, writeAddedLineSpec } from './cableLibrary/technicalLineSpec';
 
 function prismaOrThrow() {
   const prisma = getPrisma();
@@ -60,7 +61,7 @@ function prismaOrThrow() {
   return prisma;
 }
 
-function requireViewer(actor: RequestActor) {
+export function requireViewer(actor: RequestActor) {
   if (!actor.id) throw new QuotationFlowError('Sign in is required.', 'UNAUTHORIZED');
   if (actor.userType === 'customer') throw new QuotationFlowError('Customers cannot open the Technical Office view.', 'FORBIDDEN');
   const roles = flowActorRoles(actor);
@@ -70,7 +71,7 @@ function requireViewer(actor: RequestActor) {
   return roles;
 }
 
-function requireEngineer(actor: RequestActor) {
+export function requireEngineer(actor: RequestActor) {
   const roles = requireViewer(actor);
   if (!roles.technicalOffice) throw new QuotationFlowError('Only the Technical Office changes the technical side of a quotation.', 'FORBIDDEN');
   return roles;
@@ -105,7 +106,7 @@ export function technicalContainerStudyHiddenReason(region: string | null | unde
 /** One line in the quotation's Activity tab. Never carries prices: only what was done and by whom. */
 const AUDIT_ENTITY = 'QuotationTechnical';
 
-async function recordTechnicalActivity(inquiryId: string, actor: RequestActor, action: string, message: string) {
+export async function recordTechnicalActivity(inquiryId: string, actor: RequestActor, action: string, message: string) {
   const prisma = getPrisma();
   if (!prisma) return;
   try {
@@ -291,12 +292,14 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
           configurationPayload: l.configurationPayload,
           description: l.cableDescription,
         }),
+        // A custom cable's specs (read from its design file or typed by the engineer) fill the empty columns.
+        ...technicalLineSpecView(l.materialNumber, l.configurationPayload, { diameterMm: num(cable?.diameter), weightKgPerKm: num(cable?.weight) }),
       };
     }),
   };
 }
 
-async function assertLineOfInquiry(inquiryId: string, lineId: string) {
+export async function assertLineOfInquiry(inquiryId: string, lineId: string) {
   const prisma = prismaOrThrow();
   const line = await prisma.commercialInquiryLine.findFirst({
     where: { id: lineId, inquiry: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] } },
@@ -322,7 +325,7 @@ function closedReason(status: string): string | null {
   return status === 'CANCELLED' || status === 'CLOSED' ? `This quotation is ${status.toLowerCase()} and is read-only.` : null;
 }
 
-function assertWritable(inquiry: { id: string; isCurrent: boolean; status: string; commercialMetadata: unknown }, actor: RequestActor) {
+export function assertWritable(inquiry: { id: string; isCurrent: boolean; status: string; commercialMetadata: unknown }, actor: RequestActor) {
   if (!inquiry.isCurrent) throw new QuotationFlowError('This is an earlier version and is read-only.', 'INVALID_STATE');
   const closed = closedReason(inquiry.status);
   if (closed) throw new QuotationFlowError(closed, 'INVALID_STATE');
@@ -445,7 +448,7 @@ export async function updateTechnicalOfficeLine(inquiryId: string, lineId: strin
   return getTechnicalOfficeQuotation(line.inquiryId, actor);
 }
 
-async function loadWritableInquiry(inquiryId: string, actor: RequestActor) {
+export async function loadWritableInquiry(inquiryId: string, actor: RequestActor) {
   const prisma = prismaOrThrow();
   const inquiry = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
@@ -480,6 +483,7 @@ export async function addTechnicalOfficeLine(inquiryId: string, body: Record<str
   const prisma = prismaOrThrow();
   const inquiry = await loadWritableInquiry(inquiryId, actor);
   const length = requiredLength(body.requestedLengthMeters);
+  assertAddedLineSpec(body);
   if (body.custom === true) {
     const description = englishText(body.description, 'The cable description', 500);
     if (!description) throw new QuotationFlowError('Describe the cable before you add it.', 'VALIDATION_FAILED');
@@ -512,6 +516,8 @@ export async function addTechnicalOfficeLine(inquiryId: string, body: Record<str
         throw err;
       }
     }
+    // The cable's specs (read from its file or typed by the engineer) and its tolerance go on the line.
+    await writeAddedLineSpec(added.id, body, actor, design ? String(design.fileName || '') : null);
     await recordTechnicalActivity(inquiry.id, actor, 'CABLE_ADDED', `Line ${added.lineNumber} added (${source.toLowerCase()}): ${description}, ${fmtMetres(length)}.`);
     return getTechnicalOfficeQuotation(inquiry.id, actor);
   }
@@ -526,6 +532,7 @@ export async function addTechnicalOfficeLine(inquiryId: string, body: Record<str
     : null;
   if (!cable) throw new QuotationFlowError('Choose a cable from the Cable Master.', 'VALIDATION_FAILED');
   const added = await addInquiryLine(inquiry.id, { materialNumber, requestedLengthMeters: length, requestedQuantity: 1 }, actor);
+  await writeAddedLineSpec(added.id, { tolerancePercent: body.tolerancePercent }, actor, null);
   await recordTechnicalActivity(inquiry.id, actor, 'CABLE_ADDED', `Line ${added.lineNumber} added: ${materialNumber}, ${fmtMetres(length)}.`);
   return getTechnicalOfficeQuotation(inquiry.id, actor);
 }

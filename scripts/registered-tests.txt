@@ -418,3 +418,8 @@ src/components/customer/elandPathIsolation.test.tsx
 src/domain/technicalOfficeTabs.test.ts
 src/app/roleLandingAndMenu.test.tsx
 src/server/quotationFlowSendOwner.db.test.ts
+src/domain/cableLibrary/cableLibrary.test.ts
+src/server/cableLibrary/cableDocumentReader.test.ts
+src/server/cableLibrary/cableLibrary.db.test.ts
+src/components/quotation-flow/TechQuoteAddCable.dom.test.tsx
+src/components/technical-office/vip-cables/VipCableBuildPage.dom.test.tsx

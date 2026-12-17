@@ -1,0 +1,107 @@
+import React, { useEffect, useState } from 'react';
+import { Search } from 'lucide-react';
+import { cableLibraryApi, type BrowseCable } from '../../services/cableLibraryApiService';
+import { flowErrorMessage } from '../../services/quotationFlowApiService';
+import { paramPairs } from './cableBuildFormat';
+
+const PAGE_SIZE = 25;
+
+export interface CableMasterBrowserProps {
+  token: string;
+  /** The quotation, so the customer's own cables are listed too. */
+  inquiryId?: string;
+  chosen: string | null;
+  onChoose: (cable: BrowseCable | null) => void;
+}
+
+/** Every Cable Master cable, a page at a time, with an optional filter (not a short search list). */
+export const CableMasterBrowser: React.FC<CableMasterBrowserProps> = ({ token, inquiryId, chosen, onChoose }) => {
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<{ total: number; cables: BrowseCable[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setLoading(true);
+      setError(null);
+      cableLibraryApi
+        .browse(token, { q: q.trim(), page, pageSize: PAGE_SIZE, inquiryId })
+        .then((res) => !cancelled && setData({ total: res.total, cables: res.cables }))
+        .catch((e) => !cancelled && setError(flowErrorMessage(e, 'The Cable Master could not be loaded.')))
+        .finally(() => !cancelled && setLoading(false));
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [token, inquiryId, q, page]);
+
+  const pages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
+
+  return (
+    <div className="space-y-2" data-testid="cable-master-browser">
+      <label className="flex items-center gap-2 border border-[#ccdcec] px-2 py-1.5 focus-within:border-[#0050a2]">
+        <Search className="h-4 w-4 text-slate-400" aria-hidden />
+        <input
+          type="search"
+          className="w-full text-[13px] outline-none"
+          placeholder="Filter by material number, item code or description"
+          aria-label="Filter cables"
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setPage(1);
+          }}
+        />
+      </label>
+      {error && <p className="text-[12px] text-red-700" role="alert">{error}</p>}
+      <div className="max-h-72 overflow-auto border border-[#ccdcec]">
+        <table className="eq-table w-full text-[12px]">
+          <thead>
+            <tr>
+              <th className="text-left">Material</th>
+              <th className="text-left">Item Code</th>
+              <th className="text-left">Description</th>
+              <th className="text-left">Construction</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {(data?.cables ?? []).map((c) => {
+              const isChosen = chosen === c.materialNumber;
+              return (
+                <tr key={c.materialNumber} className={isChosen ? 'bg-[#f2f6fb]' : undefined} data-testid="cable-master-row">
+                  <td className="font-semibold text-[#002f60]">{c.materialNumber}</td>
+                  <td>{c.itemCode}</td>
+                  <td className="min-w-[200px]">{c.description}</td>
+                  <td className="text-slate-600">{paramPairs(c.params).slice(0, 6).map(([k, v]) => `${k} ${v}`).join(' · ')}</td>
+                  <td className="text-right">
+                    <button type="button" className="eq-btn2" aria-pressed={isChosen} onClick={() => onChoose(isChosen ? null : c)}>
+                      {isChosen ? 'Chosen' : 'Choose'}
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+            {data && data.cables.length === 0 && (
+              <tr>
+                <td colSpan={5} className="text-center text-slate-500">No cable matches the filter.</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex items-center justify-between text-[12px] text-slate-600">
+        <span>{loading ? 'Loading…' : data ? `${data.total} cables` : ''}</span>
+        <span className="flex items-center gap-2">
+          <button type="button" className="eq-btn2" disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)}>Previous</button>
+          Page {page} of {pages}
+          <button type="button" className="eq-btn2" disabled={page >= pages || loading} onClick={() => setPage((p) => p + 1)}>Next</button>
+        </span>
+      </div>
+    </div>
+  );
+};
