@@ -31,6 +31,8 @@ interface InquiryQuotationWorkspaceProps {
   detailHideBackLink?: boolean;
   /** On a Sales quotation: drop the detail's header Workflow button (the page around it shows one). */
   detailHideWorkflowButton?: boolean;
+  /** Changing it reloads the open quotation (for example after a send from the page around it). */
+  detailReloadSignal?: number;
 }
 
 export const InquiryQuotationWorkspace: React.FC<InquiryQuotationWorkspaceProps> = ({
@@ -44,6 +46,7 @@ export const InquiryQuotationWorkspace: React.FC<InquiryQuotationWorkspaceProps>
   onOpenInquiry,
   detailHideBackLink = false,
   detailHideWorkflowButton = false,
+  detailReloadSignal = 0,
 }) => {
   const { jwtToken, currentUser } = useAuth();
   const [screen, setScreen] = useState<'home' | 'detail'>(initialInquiryId ? 'detail' : 'home');
@@ -139,6 +142,7 @@ export const InquiryQuotationWorkspace: React.FC<InquiryQuotationWorkspaceProps>
         onAddNotification={onAddNotification}
         hideBackLink={detailHideBackLink}
         hideWorkflowButton={detailHideWorkflowButton}
+        reloadSignal={detailReloadSignal}
       />
     </>
   );

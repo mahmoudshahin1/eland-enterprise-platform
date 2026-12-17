@@ -15,17 +15,20 @@ import type { SystemNotification } from '../../types';
 /** The sending steps the bar offers; the server's availableActions decides who may take them (owner rules). */
 const BAR_SEND_ACTIONS: readonly FlowAction[] = ['send_to_technical_office', 'send_to_costing'];
 
-/** Sending steps to show on the bar: only while the current version is with Sales and not sent yet. */
-export function whereNowBarSendActions(flow: Pick<QuotationFlowDetail, 'isCurrent' | 'stage' | 'toStatus' | 'availableActions'>): FlowAction[] {
-  if (!flow.isCurrent || flow.stage !== 'SALES' || flow.toStatus !== 'NOT_SENT') return [];
+/**
+ * Sending steps to show on the bar: only while the current version is with Sales, and only those the server
+ * offers (Send to Technical Office before it is sent or after a return; Send to Costing while with Sales).
+ */
+export function whereNowBarSendActions(flow: Pick<QuotationFlowDetail, 'isCurrent' | 'stage' | 'availableActions'>): FlowAction[] {
+  if (!flow.isCurrent || flow.stage !== 'SALES') return [];
   return BAR_SEND_ACTIONS.filter((a) => flow.availableActions.includes(a));
 }
 
 /**
  * Slim bar above the quotation being edited: where it is on the Technical Office path, with a button back to it
  * in the list. Hidden when the path cannot be read (for example a VIP inquiry, which keeps its own flow).
- * While the version is with Sales and not sent, it also offers Send to Technical Office / Send to Costing
- * (the same dialog and rules as the list's side panel).
+ * While the version is with Sales, it also offers Send to Technical Office / Send to Costing when the server
+ * allows them (the same dialog and rules as the list's side panel).
  */
 const WhereNowBar: React.FC<{
   inquiryId: string;
@@ -33,7 +36,9 @@ const WhereNowBar: React.FC<{
   onShowInList: (inquiryId: string) => void;
   /** Told whether the bar is on screen (the page then drops its own Workflow button). */
   onShownChange?: (shown: boolean) => void;
-}> = ({ inquiryId, reloadKey = 0, onShowInList, onShownChange }) => {
+  /** Called after a send from the bar, so the quotation below reloads too. */
+  onSent?: () => void;
+}> = ({ inquiryId, reloadKey = 0, onShowInList, onShownChange, onSent }) => {
   const { jwtToken } = useAuth();
   const [flow, setFlow] = useState<QuotationFlowDetail | null>(null);
   const [action, setAction] = useState<FlowAction | null>(null);
@@ -79,7 +84,7 @@ const WhereNowBar: React.FC<{
           Show in list
         </button>
       </div>
-      {flow.isCurrent && flow.stage === 'SALES' && flow.toStatus === 'NOT_SENT' && flow.sendToTechnicalOfficeBlockedReason && (
+      {flow.isCurrent && flow.stage === 'SALES' && flow.sendToTechnicalOfficeBlockedReason && (
         <p className="border border-[#ccdcec] bg-[#f4f8fc] px-3 py-1.5 text-[13px] text-[#002f60]" role="note">
           {flow.sendToTechnicalOfficeBlockedReason}
         </p>
@@ -101,6 +106,7 @@ const WhereNowBar: React.FC<{
           setAction(null);
           setNotice(`${ACTION_DONE_LABEL[done]}.`);
           setOwnReload((n) => n + 1);
+          onSent?.();
         }}
       />
     </div>
@@ -142,6 +148,8 @@ export const SalesQuotationsView: React.FC<SalesQuotationsViewProps> = ({
   const [open, setOpen] = useState<{ id: string | null; changeNo: number }>({ id: editing?.inquiryId ?? null, changeNo: 0 });
   useEffect(() => setOpen({ id: editing?.inquiryId ?? null, changeNo: 0 }), [editing?.inquiryId]);
   const [barShown, setBarShown] = useState(false);
+  // Bumped after a send from the Where-now bar: the quotation below reloads its header and panels.
+  const [detailReload, setDetailReload] = useState(0);
 
   if (!editing) {
     return (
@@ -163,7 +171,13 @@ export const SalesQuotationsView: React.FC<SalesQuotationsViewProps> = ({
         Back to quotations
       </button>
       {open.id && (
-        <WhereNowBar inquiryId={open.id} reloadKey={open.changeNo} onShowInList={(id) => onShowInList(id)} onShownChange={setBarShown} />
+        <WhereNowBar
+          inquiryId={open.id}
+          reloadKey={open.changeNo}
+          onShowInList={(id) => onShowInList(id)}
+          onShownChange={setBarShown}
+          onSent={() => setDetailReload((n) => n + 1)}
+        />
       )}
       <InquiryQuotationWorkspace
         key={editing.inquiryId ?? 'all'}
@@ -177,6 +191,7 @@ export const SalesQuotationsView: React.FC<SalesQuotationsViewProps> = ({
         // carries the Workflow button.
         detailHideBackLink={Boolean(editing.inquiryId)}
         detailHideWorkflowButton={Boolean(open.id) && barShown}
+        detailReloadSignal={detailReload}
       />
     </div>
   );

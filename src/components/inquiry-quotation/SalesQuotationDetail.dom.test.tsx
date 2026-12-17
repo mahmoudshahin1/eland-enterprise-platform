@@ -77,6 +77,7 @@ function route(inquiry: Record<string, unknown>, flow?: Record<string, unknown>)
       return { body: { inquiry: { ...inquiry, id: 'q2', versionNo: 2, status: 'DRAFT', commercialMetadata: { inquiryProcessSource: 'CREATED_BY_SALES' } } } };
     if (p === '/api/inquiries/q2' && call.method === 'GET')
       return { body: { inquiry: { ...inquiry, id: 'q2', versionNo: 2, status: 'DRAFT', commercialMetadata: { inquiryProcessSource: 'CREATED_BY_SALES' } } } };
+    if (flow && p === '/api/quotation-flow/quotations/q1/actions' && call.method === 'POST') return { body: { ok: true } };
     if (flow && p === '/api/quotation-flow/quotations/q1') return { body: flow };
     return undefined;
   };
@@ -110,6 +111,22 @@ describe('Sales quotation detail (staff)', { skip }, () => {
     assert.equal(ui.host.querySelector(HEADER_WORKFLOW), null, 'the Where-now bar carries Workflow');
     await ui.unmount();
   });
+
+  for (const [name, over] of [
+    ['approved', { status: 'CLOSED' }],
+    ['ordered', { status: 'SUBMITTED', commercialMetadata: { inquiryProcessSource: 'CREATED_BY_SALES', releasedSalesOrderId: 'so1' } }],
+    ['older', { status: 'SUBMITTED', isCurrent: false }],
+  ] as const) {
+    it(`an ${name} version keeps its own status chip, not the where-now line`, async () => {
+      const dom = installDom(salesRep, route(salesQuotation(over)));
+      restore = dom.restore;
+      const ui = await mount(<CommercialInquiryDetail inquiryId="q1" onBack={() => undefined} />, '/');
+      await ui.waitFor(() => /QUO26-00002/.test(ui.text()), 'the quotation');
+      assert.equal(ui.host.querySelector('[data-testid="sales-quotation-where-now"]'), null);
+      assert.equal(ui.host.querySelector('[data-testid="header-status-where-now"]'), null);
+      await ui.unmount();
+    });
+  }
 
   it('elsewhere the back link names quotations and the Workflow button stays', async () => {
     const dom = installDom(salesRep, route(salesQuotation()));
@@ -197,6 +214,37 @@ describe('Sales quotation detail (staff)', { skip }, () => {
   });
 });
 
+describe('Staff screens of other records keep their wording', { skip }, () => {
+  let restore: (() => void) | null = null;
+  afterEach(() => {
+    restore?.();
+    restore = null;
+  });
+
+  it('a customer (VIP) inquiry: the copy dialog has no Sales wording and the notice is the old one', async () => {
+    const vip = salesQuotation({ inquiryNumber: 'INQ26-00009', customerReference: null, commercialMetadata: {} });
+    const dom = installDom(salesManager, route(vip));
+    const savedCustomEvent = Object.getOwnPropertyDescriptor(globalThis, 'CustomEvent');
+    Object.defineProperty(globalThis, 'CustomEvent', { value: window.CustomEvent, configurable: true, writable: true });
+    restore = () => {
+      if (savedCustomEvent) Object.defineProperty(globalThis, 'CustomEvent', savedCustomEvent);
+      dom.restore();
+    };
+    const Host: React.FC = () => {
+      const [id, setId] = React.useState('q1');
+      return <CommercialInquiryDetail inquiryId={id} onBack={() => undefined} onInquiryChanged={(next) => setId(next.id)} />;
+    };
+    const ui = await mount(<Host />, '/');
+    await ui.waitFor(() => /INQ26-00009/.test(ui.text()), 'the inquiry');
+    await ui.click(ui.button('Copy to new version'));
+    assert.equal(ui.host.querySelector('[data-testid="copy-version-where"]'), null);
+    await ui.click(ui.button('Copy to new version', ui.byTestId('copy-version-dialog')));
+    await ui.waitFor(() => /Copied V1 to new version V2\./.test(document.body.textContent || ''), 'the notice');
+    assert.doesNotMatch(document.body.textContent || '', /It is with you as a draft/);
+    await ui.unmount();
+  });
+});
+
 describe('Where-now bar sends from the quotation page', { skip }, () => {
   let restore: (() => void) | null = null;
   afterEach(() => {
@@ -252,6 +300,40 @@ describe('Where-now bar sends from the quotation page', { skip }, () => {
     const ui = await mount(view, '/internal/quotations?inquiry=q1');
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-technical-path-bar"]')), 'the Where-now bar');
     assert.equal(buttonLabels(ui).some((b) => /^Send to/.test(b)), false);
+    await ui.unmount();
+  });
+
+  it('returned to Sales: Send to Technical Office is offered again when the server allows it', async () => {
+    const dom = installDom(
+      salesRep,
+      route(
+        salesQuotation(),
+        flowDetail({ toStatus: 'RETURNED_TO_SALES', whereNow: 'Returned to Sales', sentToTechnicalOfficeAt: '2026-12-01T10:00:00Z' })
+      )
+    );
+    restore = dom.restore;
+    const ui = await mount(view, '/internal/quotations?inquiry=q1');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-technical-path-bar"]')), 'the Where-now bar');
+    const bar = ui.byTestId('sales-technical-path-bar');
+    assert.ok(ui.button('Send to Technical Office', bar));
+    assert.ok(ui.button('Send to Costing', bar));
+    await ui.unmount();
+  });
+
+  it('after a send from the bar, the quotation below reloads too', async () => {
+    const dom = installDom(salesRep, route(salesQuotation({ status: 'DRAFT', commercialMetadata: { inquiryProcessSource: 'CREATED_BY_SALES' } }), flowDetail()));
+    restore = dom.restore;
+    const ui = await mount(view, '/internal/quotations?inquiry=q1');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-technical-path-bar"]')), 'the Where-now bar');
+    await ui.waitFor(() => ui.all('h1').some((h) => h.textContent === 'Quotation QUO26-00002 · V1'), 'the quotation');
+    const detailReads = () => dom.calls.filter((c) => c.method === 'GET' && pathOf(c.url) === '/api/inquiries/q1').length;
+    const before = detailReads();
+    await ui.click(ui.button('Send to Technical Office', ui.byTestId('sales-technical-path-bar')));
+    const confirm = document.querySelector<HTMLElement>('[data-testid="flow-action-confirm"]');
+    assert.ok(confirm, 'the send dialog');
+    await ui.click(confirm);
+    await ui.waitFor(() => dom.calls.some((c) => c.method === 'POST' && pathOf(c.url) === '/api/quotation-flow/quotations/q1/actions'), 'the send');
+    await ui.waitFor(() => detailReads() > before, 'the quotation reloads');
     await ui.unmount();
   });
 });
