@@ -546,47 +546,29 @@ export async function uploadSingleTicketWorkbook(
           weightKgKm: primary.seed.weightKgKm,
         });
         const breakdown = buildMatchedFieldsBreakdown(targetSpec, candidateSpec);
-        let matchRow: {
-          id: string;
-          inquiryLineId: string;
-          source: string;
-          designBomId: string | null;
-          cableMasterMaterialNumber: string | null;
-          status: string;
-          linkedByUserId: string | null;
-          linkedAt: Date | null;
-        };
-        if (lineId) {
-          await tx.inquiryLineCableMatch.updateMany({
-            where: { inquiryLineId: lineId, status: 'LINKED' },
-            data: { status: 'SUGGESTED', linkedByUserId: null, linkedAt: null },
-          });
-          matchRow = await tx.inquiryLineCableMatch.create({
-            data: {
-              inquiryLineId: lineId,
-              source: 'DESIGN_BOM_IMPORT',
-              designBomId: primary.id,
-              cableMasterMaterialNumber: primary.materialNumber,
-              matchScore: breakdown.score,
-              matchedFields: breakdown as unknown as Prisma.InputJsonValue,
-              status: 'LINKED',
-              linkedByUserId: actor.id,
-              linkedAt: now,
-            },
-          });
-        } else {
-          // No inquiry line to hold a match row: the request's event below is the link.
-          matchRow = {
-            id: `request:${request.id}:${primary.id}`,
-            inquiryLineId: '',
-            source: 'DESIGN_BOM_IMPORT',
-            designBomId: primary.id,
-            cableMasterMaterialNumber: primary.materialNumber,
-            status: 'LINKED',
-            linkedByUserId: actor.id ?? null,
-            linkedAt: now,
-          };
-        }
+        // A request without an inquiry line has no match row: the request's event below is the link, and no
+        // match is returned (a made-up id would let the screen try to link or unlink a row that does not exist).
+        const matchRow = lineId
+          ? await (async () => {
+              await tx.inquiryLineCableMatch.updateMany({
+                where: { inquiryLineId: lineId, status: 'LINKED' },
+                data: { status: 'SUGGESTED', linkedByUserId: null, linkedAt: null },
+              });
+              return tx.inquiryLineCableMatch.create({
+                data: {
+                  inquiryLineId: lineId,
+                  source: 'DESIGN_BOM_IMPORT',
+                  designBomId: primary.id,
+                  cableMasterMaterialNumber: primary.materialNumber,
+                  matchScore: breakdown.score,
+                  matchedFields: breakdown as unknown as Prisma.InputJsonValue,
+                  status: 'LINKED',
+                  linkedByUserId: actor.id,
+                  linkedAt: now,
+                },
+              });
+            })()
+          : null;
         await tx.technicalOfficeRequestEvent.create({
           data: {
             requestId: request.id,
@@ -602,12 +584,12 @@ export async function uploadSingleTicketWorkbook(
               importBatchId: batch.id,
               designBomId: primary.id,
               materialNumber: primary.materialNumber,
-              matchId: lineId ? matchRow.id : null,
+              matchId: matchRow?.id ?? null,
               linkedToRequestOnly: !lineId,
             },
           },
         });
-        linkedMatch = {
+        if (matchRow) linkedMatch = {
           id: matchRow.id,
           inquiryLineId: matchRow.inquiryLineId,
           source: matchRow.source,

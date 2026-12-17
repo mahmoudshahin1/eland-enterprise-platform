@@ -44,9 +44,12 @@ import {
   cableConstructionFillFromDescription,
   inferCableColoursFromSiblings,
   isBlankCableValue,
+  rederiveCableConstruction,
   withCableConstructionFill,
   type CableConstructionFillKey,
+  type CableDerivedKey,
 } from '../domain/cableConstructionFill';
+import { cableDerivedRecordWrite, readCableDerivedRecord, readCableDerivedRecords, writeCableDerivedRecord } from './cableDerivedFields';
 
 export class PersistenceUnavailableError extends Error {
   constructor() {
@@ -362,10 +365,12 @@ export async function listCableSearchFacets(options: { customerMasterIds?: strin
       select: { description: true, ...Object.fromEntries(FACET_FALLBACK_FIELDS.map((f) => [f, true])) },
     }),
   ]);
+  // Each blank row's description is read once, for every facet.
+  const blankFills = (blankRows as Array<Record<string, string | null>>).map((row) => cableConstructionFillFromDescription(row));
   const withFallback = (field: (typeof FACET_FALLBACK_FIELDS)[number], stored: string[]) => {
     const values = new Set(stored);
-    for (const row of blankRows as Array<Record<string, string | null>>) {
-      const value = cableConstructionFillFromDescription(row)[field];
+    for (const fill of blankFills) {
+      const value = fill[field];
       if (value) values.add(value);
     }
     return [...values].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })).slice(0, 200);
@@ -1194,9 +1199,12 @@ export async function createCable(input: MasterCableCatalogItem, actor: { id?: s
     (err as Error & { code: string }).code = 'DUPLICATE_MATERIAL_NUMBER';
     throw err;
   }
+  const sheet = cableSheetWriteData(input);
+  const { values, record } = rederiveCableConstruction(sheet, null);
   const created = await prisma.cableMaster.create({
-    data: cableWriteData(input),
+    data: { ...sheet, ...values },
   });
+  await writeCableDerivedRecord(prisma, created.materialNumber, record, null);
   await writeAudit({
     actorId: actor.id,
     actorName: actor.name,
@@ -1222,13 +1230,19 @@ export async function updateCable(
     cableCode: materialNumber,
     authorityFields: cableUpdateAuthority(existing, input),
   };
+  // Values filled from the old description follow a new one; values from a sheet or an edit stay.
+  const sheet = cableSheetWriteData(merged);
+  const previous = await readCableDerivedRecord(prisma, materialNumber);
+  const { values, record } = rederiveCableConstruction(sheet, previous, sentConstructionKeys(input));
   const updated = await prisma.cableMaster.update({
     where: { materialNumber },
     data: {
-      ...cableWriteData(merged),
+      ...sheet,
+      ...values,
       status: input.status === 'INACTIVE' ? 'INACTIVE' : input.status === 'ACTIVE' ? 'ACTIVE' : existing.status,
     },
   });
+  await writeCableDerivedRecord(prisma, materialNumber, record, previous);
   const action =
     existing.status !== updated.status
       ? updated.status === 'INACTIVE'
@@ -1245,6 +1259,20 @@ export async function updateCable(
     newValue: updated,
   });
   return cableFromRow(updated);
+}
+
+/** The construction columns an edit sets itself: they are real values and are never re-derived. */
+function sentConstructionKeys(input: Partial<MasterCableCatalogItem>): Set<CableDerivedKey> {
+  const out = new Set<CableDerivedKey>();
+  const has = (o: object | undefined, k: string) => Boolean(o) && Object.prototype.hasOwnProperty.call(o, k);
+  const inputKey: Partial<Record<CableDerivedKey, keyof MasterCableCatalogItem>> = {
+    voltage: 'voltageClass', conductor: 'conductor', conductorSize: 'crossSectionMm2', cores: 'cores', insulation: 'insulation',
+    screen: 'screen', armour: 'armour', sheath: 'sheath', standard: 'standard', coreColour: 'coreColour', sheathColour: 'sheathColour',
+  };
+  for (const key of Object.keys(inputKey) as CableDerivedKey[]) {
+    if (has(input.authorityFields, key) || has(input, inputKey[key] as string)) out.add(key);
+  }
+  return out;
 }
 
 /**
@@ -1295,6 +1323,7 @@ export type CableConstructionBackfillResult = {
 };
 
 const BACKFILL_FIELDS = [...CABLE_CONSTRUCTION_FILL_KEYS, 'coreColour', 'sheathColour'] as const;
+const DERIVED_FIELDS: readonly CableDerivedKey[] = BACKFILL_FIELDS;
 
 /**
  * One-off, idempotent: fills blank construction columns of every cable from its description, then blank
@@ -1329,27 +1358,39 @@ export async function backfillCableConstructionFromDescriptions(
     return out;
   };
   const before = countFilled(rows);
-  const patches = new Map<string, Record<string, string>>();
+  // Values filled earlier from a description that has since changed are read again; real values stay.
+  const previousRecords = await readCableDerivedRecords(prisma);
+  const patches = new Map<string, Record<string, string | null>>();
+  const records = new Map<string, ReturnType<typeof rederiveCableConstruction>['record']>();
   const filledRows = rows.map((row) => {
-    const fill = cableConstructionFillFromDescription(row);
-    if (Object.keys(fill).length) patches.set(row.materialNumber, { ...fill });
-    return { ...row, ...fill };
+    const { values, record } = rederiveCableConstruction(row, previousRecords.get(row.materialNumber) ?? null);
+    if (Object.keys(values).length) patches.set(row.materialNumber, { ...values });
+    records.set(row.materialNumber, record);
+    return { ...row, ...values };
   });
   const colours = inferCableColoursFromSiblings(filledRows);
   for (const [materialNumber, colour] of colours) {
     patches.set(materialNumber, { ...(patches.get(materialNumber) ?? {}), ...colour });
+    const record = records.get(materialNumber);
+    if (record) record.fields = { ...record.fields, ...colour };
   }
   const filled = {} as CableConstructionBackfillResult['filled'];
   for (const field of BACKFILL_FIELDS) filled[field] = 0;
-  for (const patch of patches.values()) for (const key of Object.keys(patch)) filled[key as keyof typeof filled] += 1;
+  for (const patch of patches.values()) for (const [key, value] of Object.entries(patch)) if (value !== null) filled[key as keyof typeof filled] += 1;
 
-  if (!options.dryRun && patches.size) {
+  if (!options.dryRun) {
     const entries = [...patches.entries()];
     for (let i = 0; i < entries.length; i += 200) {
       await prisma.$transaction(
         entries.slice(i, i + 200).map(([materialNumber, data]) => prisma.cableMaster.update({ where: { materialNumber }, data }))
       );
     }
+    const recordWrites = [...records.entries()]
+      .map(([materialNumber, record]) => cableDerivedRecordWrite(prisma, materialNumber, record, previousRecords.get(materialNumber) ?? null))
+      .filter((w): w is NonNullable<typeof w> => w !== null);
+    for (let i = 0; i < recordWrites.length; i += 200) await prisma.$transaction(recordWrites.slice(i, i + 200));
+  }
+  if (!options.dryRun && patches.size) {
     await writeAudit({
       actorId: options.actor?.id,
       actorName: options.actor?.name || 'cable-construction-backfill',
@@ -1368,12 +1409,6 @@ export async function backfillCableConstructionFromDescriptions(
         })
       );
   return { dryRun: Boolean(options.dryRun), scanned: rows.length, updatedCables: patches.size, filled, before, after };
-}
-
-/** Sheet values first, then what the description states for the columns the sheet left blank. */
-function cableWriteData(input: MasterCableCatalogItem) {
-  const sheet = cableSheetWriteData(input);
-  return { ...sheet, ...cableConstructionFillFromDescription(sheet) };
 }
 
 /** Only what the sheet (or the caller) provided; blanks stay null. */
@@ -1449,12 +1484,17 @@ export async function persistImportTransaction(args: {
       data: importBatchData(args.batch, 'COMMITTED'),
     });
     if (args.kind === 'cables' && args.cables) {
+      const derivedRecords = await readCableDerivedRecords(tx, args.cables.map((c) => c.cableCode));
       for (const cable of args.cables) {
         const write = cableSheetWriteData(cable);
         const existing = await tx.cableMaster.findUnique({ where: { materialNumber: cable.cableCode } });
         let written;
+        // What the sheet gives is real data: never re-derived.
+        const given = new Set(DERIVED_FIELDS.filter((k) => !isBlankCableValue(write[k])));
         if (!existing) {
-          written = await tx.cableMaster.create({ data: { ...write, ...cableConstructionFillFromDescription(write) } });
+          const { values, record } = rederiveCableConstruction(write, null, given);
+          written = await tx.cableMaster.create({ data: { ...write, ...values } });
+          await writeCableDerivedRecord(tx, written.materialNumber, record, null);
         } else {
           // A sheet value wins, then what is already stored, then what the description states.
           const kept = {
@@ -1472,10 +1512,14 @@ export async function persistImportTransaction(args: {
             coreColour: write.coreColour ?? existing.coreColour,
             standard: write.standard ?? existing.standard,
           };
+          // A changed description re-reads the values filled from the old one (not sheet values or edits).
+          const previous = derivedRecords.get(cable.cableCode) ?? null;
+          const { values, record } = rederiveCableConstruction(kept, previous, given);
           written = await tx.cableMaster.update({
             where: { materialNumber: cable.cableCode },
-            data: { ...kept, ...cableConstructionFillFromDescription(kept) },
+            data: { ...kept, ...values },
           });
+          await writeCableDerivedRecord(tx, written.materialNumber, record, previous);
         }
         await createImportRecordLink(tx, committedBatch.id, 'CableMaster', written.materialNumber, cable.cableCode, existing ? 'UPDATE' : 'CREATE', existing, written);
       }

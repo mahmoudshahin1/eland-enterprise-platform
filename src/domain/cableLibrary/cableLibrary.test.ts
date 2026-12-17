@@ -165,6 +165,40 @@ describe('cable history', () => {
   });
 });
 
+describe('cable history: the same family, any size', () => {
+  it('lists an earlier 25 mm² cable for a 16 mm² request, with Size as the difference', () => {
+    const target = { params: cleanCableParams({ conductor: 'CU', cores: 4, sizeMm2: 16, voltage: '0.6/1', sheath: 'PVC' }) };
+    const history = buildCableHistory(target, [
+      lib({ source: 'QUOTATION', id: 'q25', params: { ...target.params, sizeMm2: 25 }, customerName: 'Acme', at: '2026-11-01' }),
+      lib({ source: 'QUOTATION', id: 'q3c', params: { ...target.params, cores: 3 }, customerName: 'Acme' }),
+      lib({ source: 'QUOTATION', id: 'qal', params: { ...target.params, conductor: 'AL' }, customerName: 'Acme' }),
+      lib({ source: 'QUOTATION', id: 'qmv', params: { ...target.params, voltage: '6.35/11' }, customerName: 'Acme' }),
+    ]);
+    assert.deepEqual(history.items.map((i) => i.id), ['q25'], 'other cores, conductor or voltage are another family');
+    assert.equal(history.identicalCount, 0);
+    assert.deepEqual(history.items[0].differences.map((d) => [d.label, d.candidate, d.requested]), [['Size', '25 mm²', '16 mm²']]);
+  });
+  it('a PVC Cable Master line lists its LSHF sibling though the material numbers differ', () => {
+    const pvc = cleanCableParams({ conductor: 'CU', cores: 4, sizeMm2: 240, voltage: '0.6/1', insulation: 'XLPE', armour: 'SWA', sheath: 'PVC' });
+    const history = buildCableHistory({ materialNumber: 'CM-PVC', params: pvc }, [
+      lib({ source: 'QUOTATION', id: 'q-lshf', materialNumber: 'CM-LSHF', params: { ...pvc, sheath: 'LSHF' }, customerName: 'Nile', at: '2026-10-01' }),
+      lib({ source: 'QUOTATION', id: 'q-same', materialNumber: 'CM-PVC', params: pvc, customerName: 'Acme', at: '2026-09-01' }),
+    ]);
+    assert.equal(history.timesSeen, 2);
+    assert.equal(history.items[0].id, 'q-same', 'the identical cable comes first');
+    assert.equal(history.items[0].identical, true);
+    const sibling = history.items.find((i) => i.id === 'q-lshf')!;
+    assert.equal(sibling.identical, false);
+    assert.deepEqual(sibling.differences.map((d) => [d.label, d.candidate, d.requested]), [['Sheath', 'LSHF', 'PVC']]);
+  });
+  it('another material number with the same parameters is not "the same cable"', () => {
+    const p = cleanCableParams({ conductor: 'CU', cores: 4, sizeMm2: 240, voltage: '0.6/1' });
+    const history = buildCableHistory({ materialNumber: 'A', params: p }, [lib({ source: 'QUOTATION', id: 'x', materialNumber: 'B', params: p })]);
+    assert.equal(history.timesSeen, 1);
+    assert.equal(history.items[0].identical, false);
+  });
+});
+
 describe('line cable spec in configurationPayload', () => {
   it('stores diameter and weight under the VIP keys and keeps other payload keys', () => {
     const payload = writeLineCableSpec({ selections: { cores: 4 } }, { params: { cores: 4, sizeMm2: 240, outerDiameterMm: 52.4, approxWeightKgKm: 11250 }, origin: 'MANUAL' });

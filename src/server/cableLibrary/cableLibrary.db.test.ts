@@ -16,7 +16,8 @@ import { getTechnicalOfficeQuotation, suggestTechnicalOfficeDrums } from '../quo
 import { customCableRouter } from '../customCableRequestRoutes';
 import { uploadSingleTicketWorkbook } from '../ticketCableUploadService';
 import { rematchSpecs, readAndMatchCableFiles } from './cableRematchService';
-import { addQuotationCablesInBulk, rematchQuotationCables, saveQuotationLineSpec, useCableMatchOnLine } from './technicalQuotationCableService';
+import { addQuotationCablesInBulk, rematchQuotationCables, saveQuotationLineColour, saveQuotationLineSpec, useCableMatchOnLine } from './technicalQuotationCableService';
+import { findLibraryCable } from './cableLibraryRepository';
 import { getVipBuildGroup, vipCablePrefill } from './vipCableBuildService';
 
 dotenv.config();
@@ -282,6 +283,123 @@ describe('cable library', { skip: !hasDb && 'DATABASE_URL not set' }, () => {
     assert.equal(prefill.prefill.attributes.armour, 'SWA');
   });
 
+  it('only the Technical Office may rematch a quotation: its history names other customers', async () => {
+    const row = await quotation([{ description: `Cu/XLPE/SWA/PVC 0.6/1 kV 4x185 mm2 ${stamp}` }], { take: true });
+    await assert.rejects(rematchQuotationCables(row.id, null, people.sales), /Technical Office/);
+    const costing = { ...people.sales, role: 'COSTING_ENGINEER', roles: ['COSTING_ENGINEER'] };
+    await assert.rejects(rematchQuotationCables(row.id, null, costing), /Technical Office/);
+    const ok = await rematchQuotationCables(row.id, null, people.eng1);
+    assert.equal(ok.lines.length, 1);
+    const view = await getTechnicalOfficeQuotation(row.id, people.sales);
+    assert.equal(view.canUseCableLibrary, false, 'Sales sees no rematch on the page');
+    assert.equal((await getTechnicalOfficeQuotation(row.id, people.eng1)).canUseCableLibrary, true);
+  });
+
+  it('colour coding: set on a Cable Master line and on a custom line, shown in the grid, cleared back to the master', async () => {
+    const prisma = getPrisma()!;
+    await prisma.cableMaster.update({ where: { materialNumber: material }, data: { coreColour: 'Brown, Black, Grey, Blue', sheathColour: 'Black' } });
+    const row = await quotation([{ materialNumber: material, description: 'master line' }, { description: `Cu/XLPE/PVC 0.6/1 kV 3x50 mm2 ${stamp}` }], { take: true });
+    const [masterLine, customLine] = row.lines;
+    await saveQuotationLineSpec(row.id, customLine.id, { params: { cores: 3, sizeMm2: 50, outerDiameterMm: 30 } }, people.eng1);
+    let view = await saveQuotationLineColour(row.id, masterLine.id, { colour: 'Red, Yellow, Blue / Black sheath' }, people.eng1);
+    assert.equal(view.lines[0].colorCoding, 'Red, Yellow, Blue / Black sheath', 'the line colour replaces the Cable Master colours');
+    view = await saveQuotationLineColour(row.id, customLine.id, { colour: 'Grey' }, people.eng1);
+    assert.equal(view.lines[1].colorCoding, 'Grey');
+    const custom = view.lines[1] as unknown as { size: string; diameterMm: number };
+    assert.equal(custom.size, '50', 'the other specs of the custom line are kept');
+    assert.equal(custom.diameterMm, 30);
+    // A Cable Master line keeps its construction: only the colour is taken from a spec save.
+    await saveQuotationLineSpec(row.id, masterLine.id, { params: { cores: 9, colour: 'White' } }, people.eng1);
+    const stored = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: masterLine.id } });
+    assert.deepEqual((stored.configurationPayload as { cableSpec: { params: unknown } }).cableSpec.params, { colour: 'White' });
+    view = await saveQuotationLineColour(row.id, masterLine.id, { colour: '' }, people.eng1);
+    assert.equal(view.lines[0].colorCoding, 'Cores Brown, Black, Grey, Blue · Sheath Black', 'cleared: the Cable Master colours again');
+    await assert.rejects(saveQuotationLineColour(row.id, masterLine.id, { colour: 'Red' }, people.eng2), 'only the holder');
+    await assert.rejects(saveQuotationLineColour(row.id, masterLine.id, { colour: 'Red' }, people.sales));
+    await prisma.cableMaster.update({ where: { materialNumber: material }, data: { coreColour: null, sheathColour: null } });
+  });
+
+  it('one file holding many cables: stored once, every split cable keeps it as its design file', async () => {
+    const prisma = getPrisma()!;
+    const row = await quotation([{ materialNumber: material, description: 'existing line' }], { take: true });
+    const pdf = Buffer.from('%PDF-1.4 customer list').toString('base64');
+    const result = await addQuotationCablesInBulk(
+      row.id,
+      {
+        files: [{ fileName: 'all-cables.pdf', mimeType: 'application/pdf', contentBase64: pdf }],
+        cables: [
+          { description: 'Cu/XLPE/PVC 0.6/1 kV 4x16 mm2', lengthMeters: 100, fileIndex: 0, params: { cores: 4, sizeMm2: 16 } },
+          { description: 'Cu/XLPE/PVC 0.6/1 kV 4x25 mm2', lengthMeters: 200, fileIndex: 0, params: { cores: 4, sizeMm2: 25 } },
+          { description: '4x240 from the list', lengthMeters: 300, fileIndex: 0, use: { source: 'CABLE_MASTER', id: material, materialNumber: material } },
+          { description: 'Cu/XLPE/PVC 0.6/1 kV 4x35 mm2', lengthMeters: 400, fileIndex: 3, params: { cores: 4, sizeMm2: 35 } },
+        ],
+      },
+      people.eng1
+    );
+    assert.equal(result.added, 3);
+    assert.deepEqual(result.failed.map((f) => f.position), [4], 'a cable whose file was not sent is refused, not given another file');
+    const customs = result.technical.lines.filter((l) => l.isCustom);
+    assert.equal(customs.length, 2);
+    assert.ok(customs.every((l) => l.designFile?.fileName === 'all-cables.pdf'));
+    const attachments = await prisma.commercialInquiryLineAttachment.findMany({ where: { inquiryLineId: { in: customs.map((l) => l.id) } } });
+    assert.equal(attachments.length, 2);
+    assert.equal(new Set(attachments.map((a) => a.storedFileId)).size, 1, 'one stored file, not a copy per line');
+    for (const line of customs) {
+      const stored = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: line.id } });
+      const spec = (stored.configurationPayload as { cableSpec: { origin: string; fileName: string } }).cableSpec;
+      assert.deepEqual([spec.origin, spec.fileName], ['DESIGN_FILE', 'all-cables.pdf']);
+      assert.match(String(stored.notes), /^Design file/, 'labelled as from the design file, not "Built via parameters"');
+    }
+  });
+
+  it('a picked cable is looked up by its id in its own source', async () => {
+    const description = `Cu/XLPE/SWA/PVC 0.6/1 kV 4x70 mm2 ${stamp}`;
+    const earlier = await quotation([{ description }], { customer: `Pick ${stamp}` });
+    const cable = await findLibraryCable('QUOTATION', earlier.lines[0].id, {});
+    assert.equal(cable?.params.sizeMm2, 70);
+    assert.equal(cable?.customerName, `Pick ${stamp}`);
+    assert.equal(await findLibraryCable('QUOTATION', earlier.lines[0].id, { excludeInquiryIds: [earlier.id] }), null, 'the quotation being worked on is left out');
+    assert.equal((await findLibraryCable('CABLE_MASTER', material, {}))?.materialNumber, material);
+    const request = await vipRequest({ description, customer: `Pick ${stamp}` });
+    assert.equal((await findLibraryCable('VIP_REQUEST', request.id, {}))?.reference, request.requestNumber);
+    const prefill = await vipCablePrefill({ source: 'QUOTATION', id: earlier.lines[0].id }, people.eng1);
+    assert.match(prefill.basedOn, new RegExp(earlier.inquiryNumber));
+
+    const row = await quotation([{ description: 'cu' }], { take: true });
+    const used = await useCableMatchOnLine(row.id, row.lines[0].id, { source: 'QUOTATION', id: earlier.lines[0].id }, people.eng1);
+    assert.equal((used.lines[0] as unknown as { size: string }).size, '70');
+  });
+
+  it('the library routes check the role before reading the quotation', async () => {
+    const app = express();
+    app.use(express.json());
+    app.use('/api/custom-cable-requests', customCableRouter);
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise((r) => server.once('listening', r));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/custom-cable-requests/library`;
+    try {
+      const sessionId = `s2-${stamp}`;
+      await getPrisma()!.userSession.create({
+        data: { id: sessionId, userId: people.sales.id!, refreshTokenHash: `${sessionId}-refresh`, expiresAt: new Date(Date.now() + 3600_000) },
+      });
+      const headers = { Authorization: `Bearer ${signTestToken({ ...people.sales, sessionId })}`, 'Content-Type': 'application/json' };
+      const row = await quotation([{ description: 'cu' }]);
+      for (const [method, url, body] of [
+        ['POST', `${base}/read`, { files: [{ name: 'a.txt', contentBase64: 'YQ==' }], inquiryId: 'no-such-quotation' }],
+        ['POST', `${base}/rematch`, { cables: [{ params: { cores: 4 } }], inquiryId: 'no-such-quotation' }],
+        ['GET', `${base}/cables?inquiryId=no-such-quotation`, null],
+        ['POST', `${base}/quotations/${row.id}/rematch`, {}],
+      ] as const) {
+        const res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined });
+        assert.equal(res.status, 403, `${method} ${url}: refused for Sales before any lookup (not 404)`);
+      }
+      const noToken = await fetch(`${base}/cables`, { headers: { Authorization: 'Bearer not-a-token' } });
+      assert.ok([401, 403].includes(noToken.status), 'a bad token is answered, not left hanging');
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+
   it('a request without an inquiry line takes an uploaded design and shows it on its build page', async () => {
     const request = await vipRequest({ assignedTo: people.eng1.id, description: `Cu/XLPE/PVC 0.6/1 kV 4x25 mm2 ${stamp}` });
     const wb = XLSX.utils.book_new();
@@ -297,7 +415,8 @@ describe('cable library', { skip: !hasDb && 'DATABASE_URL not set' }, () => {
     const result = await uploadSingleTicketWorkbook(request.id, Readable.from(bytes), 'design.xlsx', people.eng1);
     try {
       assert.equal(result.promotedDesignBoms.length, 1);
-      assert.equal(result.linkedMatch?.designBomId, result.promotedDesignBoms[0].id);
+      // No inquiry line holds a match row: no made-up match is returned for the screen to link or unlink.
+      assert.equal(result.linkedMatch, null);
       const bom = await getPrisma()!.designBom.findUniqueOrThrow({ where: { id: result.promotedDesignBoms[0].id } });
       assert.equal(bom.sourceInquiryLineId, null);
       const group = await getVipBuildGroup(`request:${request.id}`, people.eng1);

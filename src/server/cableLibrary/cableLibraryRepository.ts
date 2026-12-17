@@ -29,6 +29,8 @@ export interface CableLibraryContext {
 export interface CableLibrarySource {
   kind: CableLibrarySourceKind;
   load(ctx: CableLibraryContext): Promise<LibraryCable[]>;
+  /** One cable by its id within the source (picking a rematch result); without it the source is loaded and searched. */
+  findById?(id: string, ctx: CableLibraryContext): Promise<LibraryCable | null>;
 }
 
 function prisma() {
@@ -69,107 +71,136 @@ export function cableMasterParams(row: CableMasterRow): CableParams {
   );
 }
 
+function cableMasterLibraryCable(r: CableMasterRow): LibraryCable {
+  return {
+    source: 'CABLE_MASTER',
+    id: r.materialNumber,
+    materialNumber: r.materialNumber,
+    description: r.description,
+    params: cableMasterParams(r),
+    reference: r.materialNumber,
+    status: r.approvalStatus,
+  };
+}
+
+function cableMasterWhere(ctx: CableLibraryContext): Prisma.CableMasterWhereInput {
+  const owners = ctx.customerMasterIds ?? [];
+  return { status: 'ACTIVE', OR: [{ visibilityScope: 'GLOBAL' }, ...(owners.length ? [{ ownerCustomerId: { in: owners } }] : [])] };
+}
+
 const cableMasterSource: CableLibrarySource = {
   kind: 'CABLE_MASTER',
   async load(ctx) {
-    const owners = ctx.customerMasterIds ?? [];
-    const rows = await prisma().cableMaster.findMany({
-      where: {
-        status: 'ACTIVE',
-        OR: [{ visibilityScope: 'GLOBAL' }, ...(owners.length ? [{ ownerCustomerId: { in: owners } }] : [])],
-      },
-      select: CABLE_MASTER_SELECT,
-      take: 20000,
-    });
-    return rows.map((r) => ({
-      source: 'CABLE_MASTER' as const,
-      id: r.materialNumber,
-      materialNumber: r.materialNumber,
-      description: r.description,
-      params: cableMasterParams(r),
-      reference: r.materialNumber,
-      status: r.approvalStatus,
-    }));
+    const rows = await prisma().cableMaster.findMany({ where: cableMasterWhere(ctx), select: CABLE_MASTER_SELECT, take: 20000 });
+    return rows.map(cableMasterLibraryCable);
+  },
+  async findById(id, ctx) {
+    const row = await prisma().cableMaster.findFirst({ where: { AND: [{ materialNumber: id }, cableMasterWhere(ctx)] }, select: CABLE_MASTER_SELECT });
+    return row ? cableMasterLibraryCable(row) : null;
   },
 };
+
+const DESIGN_BOM_SELECT = { id: true, materialNumber: true, designation: true, status: true, createdAt: true, importBatchId: true } satisfies Prisma.DesignBomSelect;
+type DesignBomRow = Prisma.DesignBomGetPayload<{ select: typeof DESIGN_BOM_SELECT }>;
+
+/** The newest C2 attribute set of each material number (one row per key, read in the database). */
+async function latestC2Attributes(keys: string[]): Promise<Map<string, Record<string, unknown>>> {
+  const out = new Map<string, Record<string, unknown>>();
+  if (keys.length === 0) return out;
+  const rows = await prisma().$queryRaw<Array<{ entityKey: string; attributesJson: unknown }>>`
+    SELECT DISTINCT ON ("entityKey") "entityKey", "attributesJson"
+    FROM "MasterSourceAttribute"
+    WHERE "entityType" = 'CableMaster' AND "entityKey" = ANY(${keys})
+    ORDER BY "entityKey", "createdAt" DESC`;
+  for (const a of rows) {
+    const root = (a.attributesJson && typeof a.attributesJson === 'object' ? a.attributesJson : {}) as Record<string, unknown>;
+    out.set(a.entityKey, flatBag(root.mapped && typeof root.mapped === 'object' ? root.mapped : root));
+  }
+  return out;
+}
+
+function c2LibraryCable(b: DesignBomRow, attrs: Record<string, unknown> | null): LibraryCable {
+  return {
+    source: 'C2_LIBRARY',
+    id: b.id,
+    materialNumber: b.materialNumber,
+    description: b.designation || b.materialNumber,
+    params: cableParamsFromAttributes(attrs, b.designation),
+    reference: b.materialNumber,
+    at: iso(b.createdAt),
+    status: b.status,
+  };
+}
 
 const c2LibrarySource: CableLibrarySource = {
   kind: 'C2_LIBRARY',
   async load() {
-    const db = prisma();
-    const boms = await db.designBom.findMany({
+    const boms = await prisma().designBom.findMany({
       where: { status: { not: 'REJECTED' } },
       orderBy: { createdAt: 'desc' },
       take: 2500,
-      select: { id: true, materialNumber: true, designation: true, status: true, createdAt: true, importBatchId: true },
+      select: DESIGN_BOM_SELECT,
     });
-    const keys = [...new Set(boms.map((b) => b.materialNumber))];
-    const attrs = keys.length
-      ? await db.masterSourceAttribute.findMany({
-          where: { entityType: 'CableMaster', entityKey: { in: keys } },
-          orderBy: { createdAt: 'desc' },
-          select: { entityKey: true, attributesJson: true },
-        })
-      : [];
-    const attrByKey = new Map<string, Record<string, unknown>>();
-    for (const a of attrs) {
-      if (attrByKey.has(a.entityKey)) continue;
-      const root = (a.attributesJson && typeof a.attributesJson === 'object' ? a.attributesJson : {}) as Record<string, unknown>;
-      attrByKey.set(a.entityKey, flatBag(root.mapped && typeof root.mapped === 'object' ? root.mapped : root));
-    }
-    return boms.map((b) => ({
-      source: 'C2_LIBRARY' as const,
-      id: b.id,
-      materialNumber: b.materialNumber,
-      description: b.designation || b.materialNumber,
-      params: cableParamsFromAttributes(attrByKey.get(b.materialNumber) ?? null, b.designation),
-      reference: b.materialNumber,
-      at: iso(b.createdAt),
-      status: b.status,
-    }));
+    const attrByKey = await latestC2Attributes([...new Set(boms.map((b) => b.materialNumber))]);
+    return boms.map((b) => c2LibraryCable(b, attrByKey.get(b.materialNumber) ?? null));
+  },
+  async findById(id) {
+    const bom = await prisma().designBom.findFirst({ where: { id, status: { not: 'REJECTED' } }, select: DESIGN_BOM_SELECT });
+    if (!bom) return null;
+    const attrs = await latestC2Attributes([bom.materialNumber]);
+    return c2LibraryCable(bom, attrs.get(bom.materialNumber) ?? null);
   },
 };
+
+const QUOTATION_LINE_SELECT = {
+  id: true, materialNumber: true, cableDescription: true, configurationPayload: true, createdAt: true,
+  inquiry: { select: { id: true, inquiryNumber: true, customerName: true, versionNo: true } },
+} satisfies Prisma.CommercialInquiryLineSelect;
+type QuotationLineRow = Prisma.CommercialInquiryLineGetPayload<{ select: typeof QUOTATION_LINE_SELECT }>;
+
+function quotationLineWhere(ctx: CableLibraryContext): Prisma.CommercialInquiryLineWhereInput {
+  return {
+    inquiry: { isCurrent: true, status: { not: 'CANCELLED' }, ...(ctx.excludeInquiryIds?.length ? { id: { notIn: ctx.excludeInquiryIds } } : {}) },
+    // A VIP request's line is counted once, as the request.
+    technicalOfficeRequests: { none: {} },
+    status: { not: 'CANCELLED' },
+  };
+}
+
+async function quotationLibraryCables(lines: QuotationLineRow[]): Promise<LibraryCable[]> {
+  const materials = [...new Set(lines.map((l) => l.materialNumber).filter((m): m is string => Boolean(m)))];
+  const masters = materials.length ? await prisma().cableMaster.findMany({ where: { materialNumber: { in: materials } }, select: CABLE_MASTER_SELECT }) : [];
+  const masterParams = new Map(masters.map((m) => [m.materialNumber, cableMasterParams(m)]));
+  return lines.map((l) => {
+    const spec = readLineCableSpec(l.configurationPayload);
+    const params = cleanCableParams({
+      ...readCableParameters(l.cableDescription),
+      ...(l.materialNumber ? masterParams.get(l.materialNumber) ?? {} : {}),
+      ...(spec?.params ?? {}),
+    });
+    return {
+      source: 'QUOTATION' as const,
+      id: l.id,
+      materialNumber: l.materialNumber,
+      description: l.cableDescription,
+      params,
+      customerName: l.inquiry.customerName,
+      reference: `${l.inquiry.inquiryNumber} · V${l.inquiry.versionNo}`,
+      referenceId: l.inquiry.id,
+      at: iso(l.createdAt),
+    };
+  });
+}
 
 const quotationSource: CableLibrarySource = {
   kind: 'QUOTATION',
   async load(ctx) {
-    const db = prisma();
-    const lines = await db.commercialInquiryLine.findMany({
-      where: {
-        inquiry: { isCurrent: true, status: { not: 'CANCELLED' }, ...(ctx.excludeInquiryIds?.length ? { id: { notIn: ctx.excludeInquiryIds } } : {}) },
-        // A VIP request's line is counted once, as the request.
-        technicalOfficeRequests: { none: {} },
-        status: { not: 'CANCELLED' },
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 3000,
-      select: {
-        id: true, materialNumber: true, cableDescription: true, configurationPayload: true, createdAt: true,
-        inquiry: { select: { id: true, inquiryNumber: true, customerName: true, versionNo: true } },
-      },
-    });
-    const materials = [...new Set(lines.map((l) => l.materialNumber).filter((m): m is string => Boolean(m)))];
-    const masters = materials.length ? await db.cableMaster.findMany({ where: { materialNumber: { in: materials } }, select: CABLE_MASTER_SELECT }) : [];
-    const masterParams = new Map(masters.map((m) => [m.materialNumber, cableMasterParams(m)]));
-    return lines.map((l) => {
-      const spec = readLineCableSpec(l.configurationPayload);
-      const params = cleanCableParams({
-        ...readCableParameters(l.cableDescription),
-        ...(l.materialNumber ? masterParams.get(l.materialNumber) ?? {} : {}),
-        ...(spec?.params ?? {}),
-      });
-      return {
-        source: 'QUOTATION' as const,
-        id: l.id,
-        materialNumber: l.materialNumber,
-        description: l.cableDescription,
-        params,
-        customerName: l.inquiry.customerName,
-        reference: `${l.inquiry.inquiryNumber} · V${l.inquiry.versionNo}`,
-        referenceId: l.inquiry.id,
-        at: iso(l.createdAt),
-      };
-    });
+    const lines = await prisma().commercialInquiryLine.findMany({ where: quotationLineWhere(ctx), orderBy: { createdAt: 'desc' }, take: 3000, select: QUOTATION_LINE_SELECT });
+    return quotationLibraryCables(lines);
+  },
+  async findById(id, ctx) {
+    const line = await prisma().commercialInquiryLine.findFirst({ where: { AND: [{ id }, quotationLineWhere(ctx)] }, select: QUOTATION_LINE_SELECT });
+    return line ? (await quotationLibraryCables([line]))[0] : null;
   },
 };
 
@@ -179,35 +210,43 @@ export function vipRequestCableParams(configuration: unknown, description: strin
   return cleanCableParams({ ...cableParamsFromAttributes(flatBag(configuration), description), ...(spec?.params ?? {}) });
 }
 
+const VIP_REQUEST_SELECT = {
+  id: true, requestNumber: true, configuration: true, freeTextSpecification: true, reason: true, customer: true, createdAt: true,
+  customCableState: true, createdMaterialNumber: true,
+  inquiry: { select: { customerName: true } },
+  inquiryLine: { select: { cableDescription: true, configurationPayload: true } },
+} satisfies Prisma.TechnicalOfficeRequestSelect;
+type VipRequestRow = Prisma.TechnicalOfficeRequestGetPayload<{ select: typeof VIP_REQUEST_SELECT }>;
+
+function vipRequestWhere(ctx: CableLibraryContext): Prisma.TechnicalOfficeRequestWhereInput {
+  return { customCableState: { not: null }, ...(ctx.excludeRequestIds?.length ? { id: { notIn: ctx.excludeRequestIds } } : {}) };
+}
+
+function vipLibraryCable(r: VipRequestRow): LibraryCable {
+  const description = r.inquiryLine?.cableDescription || r.freeTextSpecification || r.reason || '';
+  return {
+    source: 'VIP_REQUEST',
+    id: r.id,
+    materialNumber: r.createdMaterialNumber,
+    description,
+    params: vipRequestCableParams(r.configuration, description, r.inquiryLine?.configurationPayload),
+    customerName: r.inquiry?.customerName ?? r.customer ?? null,
+    reference: r.requestNumber,
+    referenceId: r.id,
+    at: iso(r.createdAt),
+    status: r.customCableState,
+  };
+}
+
 const vipRequestSource: CableLibrarySource = {
   kind: 'VIP_REQUEST',
   async load(ctx) {
-    const rows = await prisma().technicalOfficeRequest.findMany({
-      where: { customCableState: { not: null }, ...(ctx.excludeRequestIds?.length ? { id: { notIn: ctx.excludeRequestIds } } : {}) },
-      orderBy: { createdAt: 'desc' },
-      take: 2000,
-      select: {
-        id: true, requestNumber: true, configuration: true, freeTextSpecification: true, reason: true, customer: true, createdAt: true,
-        customCableState: true, createdMaterialNumber: true,
-        inquiry: { select: { customerName: true } },
-        inquiryLine: { select: { cableDescription: true, configurationPayload: true } },
-      },
-    });
-    return rows.map((r) => {
-      const description = r.inquiryLine?.cableDescription || r.freeTextSpecification || r.reason || '';
-      return {
-        source: 'VIP_REQUEST' as const,
-        id: r.id,
-        materialNumber: r.createdMaterialNumber,
-        description,
-        params: vipRequestCableParams(r.configuration, description, r.inquiryLine?.configurationPayload),
-        customerName: r.inquiry?.customerName ?? r.customer ?? null,
-        reference: r.requestNumber,
-        referenceId: r.id,
-        at: iso(r.createdAt),
-        status: r.customCableState,
-      };
-    });
+    const rows = await prisma().technicalOfficeRequest.findMany({ where: vipRequestWhere(ctx), orderBy: { createdAt: 'desc' }, take: 2000, select: VIP_REQUEST_SELECT });
+    return rows.map(vipLibraryCable);
+  },
+  async findById(id, ctx) {
+    const row = await prisma().technicalOfficeRequest.findFirst({ where: { AND: [{ id }, vipRequestWhere(ctx)] }, select: VIP_REQUEST_SELECT });
+    return row ? vipLibraryCable(row) : null;
   },
 };
 
@@ -223,6 +262,15 @@ export function registerCableLibrarySource(source: CableLibrarySource): () => vo
     const i = sources.indexOf(source);
     if (i >= 0) sources.splice(i, 1);
   };
+}
+
+/** One cable of the library, looked up by id in each source of that kind (not the whole library). */
+export async function findLibraryCable(kind: CableLibrarySourceKind, id: string, ctx: CableLibraryContext): Promise<LibraryCable | null> {
+  for (const source of sources.filter((s) => s.kind === kind)) {
+    const found = source.findById ? await source.findById(id, ctx) : (await source.load(ctx)).find((c) => c.id === id) ?? null;
+    if (found) return found;
+  }
+  return null;
 }
 
 export async function loadCableLibrary(ctx: CableLibraryContext, kinds?: readonly CableLibrarySourceKind[]): Promise<LibraryCable[]> {

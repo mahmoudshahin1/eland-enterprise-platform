@@ -7,8 +7,6 @@ import { RematchResults, candidateKey } from './RematchResults';
 import { CableHistoryPanel } from './CableHistoryPanel';
 import { matchTone, paramsSummary } from './cableBuildFormat';
 
-export type FileImportMode = 'split' | 'perCable';
-
 interface Row {
   include: boolean;
   length: string;
@@ -24,12 +22,26 @@ export interface CableFileImportProps {
 }
 
 /**
- * Upload: one file with many cables (each cable becomes a line) or one design file per cable (the file stays
- * on its cable's line). Every cable is read, its parameters extracted and rematched; the engineer keeps each
- * cable as new or uses a match, then adds them all at once.
+ * Upload: one file with many cables (each cable becomes a line) or one design file per cable. Every cable is
+ * read, its parameters extracted and rematched; the engineer keeps each cable as new or uses a match, then adds
+ * them all at once. Each new custom line keeps the file its cable was read from; the server stores a file once,
+ * however many cables it holds.
  */
+
+/** The files the chosen cables came from, each sent once, and each cable's index into that list. */
+export function filesForCables(entries: Array<{ fileName: string }>, uploaded: UploadedCableFile[]): { files: UploadedCableFile[]; indexOf: (fileName: string) => number | undefined } {
+  const files: UploadedCableFile[] = [];
+  const index = new Map<string, number>();
+  for (const e of entries) {
+    if (index.has(e.fileName)) continue;
+    const file = uploaded.find((f) => f.fileName === e.fileName);
+    if (!file) continue;
+    index.set(e.fileName, files.length);
+    files.push(file);
+  }
+  return { files, indexOf: (fileName) => index.get(fileName) };
+}
 export const CableFileImport: React.FC<CableFileImportProps> = ({ token, inquiryId, busy, onAdd }) => {
-  const [mode, setMode] = useState<FileImportMode>('split');
   const [uploaded, setUploaded] = useState<UploadedCableFile[]>([]);
   const [entries, setEntries] = useState<ReadCableEntry[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
@@ -67,20 +79,25 @@ export const CableFileImport: React.FC<CableFileImportProps> = ({ token, inquiry
 
   const add = async () => {
     const cables: BulkCableInput[] = [];
+    const picked: Array<{ entry: ReadCableEntry; row: Row }> = [];
     entries.forEach((e, i) => {
-      const row = rows[i];
-      if (!row?.include) return;
+      if (rows[i]?.include) picked.push({ entry: e, row: rows[i] });
+    });
+    const custom = picked.filter(({ entry, row }) => entry.candidates.find((c) => candidateKey(c) === row.choice)?.source !== 'CABLE_MASTER');
+    const { files, indexOf } = filesForCables(custom.map((p) => p.entry), uploaded);
+    for (const { entry: e, row } of picked) {
       const match = e.candidates.find((c) => candidateKey(c) === row.choice);
       cables.push({
         description: e.description,
         lengthMeters: Number(row.length),
         tolerancePercent: e.tolerancePercent ?? null,
         params: match && match.source !== 'CABLE_MASTER' ? { ...e.params, ...match.params } : e.params,
-        fileIndex: mode === 'perCable' ? Math.max(0, uploaded.findIndex((f) => f.fileName === e.fileName)) : undefined,
+        // A Cable Master cable needs no file; a custom one keeps the file it was read from (none if not found).
+        fileIndex: match?.source === 'CABLE_MASTER' ? undefined : indexOf(e.fileName),
         use: match ? { source: match.source, id: match.id, materialNumber: match.materialNumber, reference: match.reference ?? null, matchPercent: match.matchPercent } : null,
       });
-    });
-    await onAdd(cables, mode === 'perCable' ? uploaded : []);
+    }
+    await onAdd(cables, files);
     setEntries([]);
     setRows([]);
     setUploaded([]);
@@ -89,12 +106,7 @@ export const CableFileImport: React.FC<CableFileImportProps> = ({ token, inquiry
   return (
     <div className="space-y-3 text-[12px]" data-testid="cable-file-import">
       <div className="flex flex-wrap items-center gap-3">
-        <label className="inline-flex items-center gap-1">
-          <input type="radio" name="file-mode" checked={mode === 'split'} onChange={() => setMode('split')} /> One file with many cables (a line each)
-        </label>
-        <label className="inline-flex items-center gap-1">
-          <input type="radio" name="file-mode" checked={mode === 'perCable'} onChange={() => setMode('perCable')} /> One design file per cable (kept on its line)
-        </label>
+        <span className="text-slate-600">One file with many cables (a line each), or one design file per cable. Each new line keeps its file.</span>
         <label className="eq-btn2 inline-flex cursor-pointer items-center gap-1">
           <Upload className="h-3.5 w-3.5" aria-hidden /> {reading ? 'Reading…' : 'Choose files'}
           <input

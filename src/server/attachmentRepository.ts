@@ -298,6 +298,49 @@ export async function upsertInquiryLineAttachment(
   return attachmentSummary(row);
 }
 
+/**
+ * Stores an uploaded file once and returns a reference several lines can point at (one customer file that
+ * holds many cables), so its bytes are not copied onto every line.
+ */
+export async function storeInquiryLineFile(input: { fileName: string; mimeType?: string; contentBase64: string }, actor: RequestActor) {
+  assertCanProcessTechnicalOffice(actor);
+  const fileName = (input.fileName || '').trim();
+  if (!fileName) {
+    const err = new Error('fileName is required.');
+    (err as Error & { code: string }).code = 'INVALID_REQUEST_INPUTS';
+    throw err;
+  }
+  const mimeType = input.mimeType?.trim() || 'application/octet-stream';
+  const content = decodeAttachmentContent(input.contentBase64);
+  const stored = await writeStoredFile(actor, { fileName, mimeType, content });
+  return { storedFileId: stored.id, fileName, mimeType, byteSize: content.length };
+}
+
+/** A line attachment that points at a file already stored (see storeInquiryLineFile); replaces the line's file of that kind. */
+export async function attachStoredFileToInquiryLine(
+  inquiryLineId: string,
+  input: { kind: string; storedFileId: string; fileName: string; mimeType: string; byteSize: number; source?: string },
+  actor: RequestActor
+) {
+  assertCanProcessTechnicalOffice(actor);
+  await assertLineVersionWritable(inquiryLineId, actor);
+  const prisma = requirePrisma();
+  const data = {
+    fileName: input.fileName,
+    mimeType: input.mimeType,
+    byteSize: input.byteSize,
+    content: null,
+    storedFileId: input.storedFileId,
+    source: input.source?.trim() || ATTACHMENT_SOURCE_MANUAL,
+    uploadedBy: actor.name || actor.email || actor.id,
+  };
+  const existing = await prisma.commercialInquiryLineAttachment.findFirst({ where: { inquiryLineId, kind: input.kind } });
+  const row = existing
+    ? await prisma.commercialInquiryLineAttachment.update({ where: { id: existing.id }, data })
+    : await prisma.commercialInquiryLineAttachment.create({ data: { inquiryLineId, kind: input.kind, ...data } });
+  return attachmentSummary(row);
+}
+
 export async function getInquiryLineAttachmentContent(inquiryLineId: string, attachmentId: string) {
   const prisma = requirePrisma();
   const row = await prisma.commercialInquiryLineAttachment.findFirst({

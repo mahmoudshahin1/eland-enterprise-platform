@@ -5,24 +5,14 @@
  */
 import type { RequestActor } from '../auth';
 import { issue } from '../../platform/errors/domainError';
-import { flowActorRoles } from '../../domain/quotationFlow';
-import { customCableActorFrom } from '../../domain/customCableWorkflow';
+import { assertCanUseCableLibrary } from './cableLibraryAccess';
 import { cleanCableParams, describeCableParams, isEmptyCableParams, type CableParams } from '../../domain/cableLibrary/cableParameters';
 import { buildCableHistory, rankCableCandidates, type CableHistory, type LibraryCable, type RematchCandidate } from '../../domain/cableLibrary/cableRematch';
 import type { CableDocumentEntry } from '../../domain/cableLibrary/cableDocumentSplit';
 import { browseCableMaster, loadCableLibrary, type CableLibraryContext } from './cableLibraryRepository';
 import { readCableDocuments, type CableDocumentFile } from './cableDocumentReader';
 
-/** Technical Office engineers and managers (and administrators). */
-export function assertCanUseCableLibrary(actor: RequestActor): void {
-  if (!actor.id && !actor.email && !actor.name) throw issue('UNAUTHORIZED', 'Sign in is required.');
-  if (actor.userType === 'customer') throw issue('UNAUTHORIZED', 'The cable library is for the Technical Office.');
-  const roles = flowActorRoles(actor);
-  const caps = customCableActorFrom(actor);
-  if (!roles.technicalOffice && !caps.canWorkTechnicalOffice && !caps.canApproveCustomCable) {
-    throw issue('UNAUTHORIZED', 'Only the Technical Office can rematch cables.');
-  }
-}
+export { assertCanUseCableLibrary, canUseCableLibrary } from './cableLibraryAccess';
 
 export interface CableMatchTarget {
   materialNumber?: string | null;

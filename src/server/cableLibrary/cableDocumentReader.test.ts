@@ -74,3 +74,36 @@ describe('reading cable documents', () => {
     assert.ok(lines.length >= 4, `got ${lines.length}`);
   });
 });
+
+describe('reading limits', () => {
+  const workbook = async (sheets: Array<{ name: string; rows: number }>) => {
+    const XLSX = await import('xlsx');
+    const wb = XLSX.utils.book_new();
+    for (const sheet of sheets) {
+      const rows: unknown[][] = [['Description', 'Length (m)']];
+      for (let i = 0; i < sheet.rows; i += 1) rows.push([`Cu/XLPE/PVC 0.6/1 kV 4x${(i % 300) + 1} mm2`, 100 + i]);
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), sheet.name);
+    }
+    return { name: 'big.xlsx', contentBase64: (XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer).toString('base64') };
+  };
+
+  it('stops at 300 cables, reads no further sheet or file, and says so', async () => {
+    const big = await workbook([{ name: 'A', rows: 320 }, { name: 'B', rows: 50 }]);
+    const { entries, warnings } = await readCableDocuments([big, fixture('customer-cable-list.xlsx')]);
+    assert.equal(entries.length, 300);
+    assert.ok(entries.every((e) => e.fileName === 'big.xlsx'), 'the second file is not read');
+    assert.ok(warnings.some((w) => /first 300 cables/.test(w)));
+  });
+
+  it('reads at most 5000 rows of a sheet', async () => {
+    const { XLSX_READ_OPTIONS } = await import('./cableDocumentReader');
+    assert.equal(XLSX_READ_OPTIONS.sheetRows, 5000);
+    assert.equal(XLSX_READ_OPTIONS.cellFormula, false);
+    assert.equal(XLSX_READ_OPTIONS.cellHTML, false);
+    const XLSX = await import('xlsx');
+    const big = await workbook([{ name: 'A', rows: 6000 }]);
+    const wb = XLSX.read(Buffer.from(big.contentBase64, 'base64'), XLSX_READ_OPTIONS);
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets.A, { header: 1 });
+    assert.equal(rows.length, 5000);
+  });
+});

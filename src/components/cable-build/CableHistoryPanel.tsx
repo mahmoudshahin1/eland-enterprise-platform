@@ -42,7 +42,15 @@ export const CableHistoryPanel: React.FC<{ history: CableHistory; testId?: strin
                 <Badge tone={SOURCE_TONE[item.source]}>{sourceLabel(item.source)}</Badge> {item.reference}
               </td>
               <td>{item.customerName || ''}</td>
-              <td>{item.identical ? <span className="text-success-500">Same cable</span> : item.differences.map((d) => `${d.label} ${d.candidate} (now ${d.requested})`).join('; ')}</td>
+              <td>
+                {item.identical ? (
+                  <span className="text-success-500">Same cable</span>
+                ) : item.differences.length > 0 ? (
+                  item.differences.map((d) => `${d.label} ${d.candidate} (now ${d.requested})`).join('; ')
+                ) : (
+                  `Another material number (${item.materialNumber})`
+                )}
+              </td>
             </tr>
           ))}
         </tbody>
