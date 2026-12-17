@@ -10,6 +10,7 @@ import { getPrisma } from './db';
 import type { RequestActor } from './auth';
 import { assertCanAccessInquiryOwnership } from './rbac';
 import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
+import { inquiryNumberSequenceFor, isSalesQuotationRecord, versionStoredNumber } from '../domain/salesQuotationNumber';
 import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
 import {
   commercialMetadataForCopy,
@@ -369,7 +370,7 @@ export async function copyInquiryAsNew(inquiryId: string, actor: RequestActor) {
   const current = await loadInquiry(inquiryId);
   assertCanAccessInquiryOwnership(actor, current.customerId, current.customerMasterId);
   const prisma = requirePrisma();
-  // "Copy as new" is a new inquiry and uses the canonical yearly sequence.
+  // "Copy as new" is a new record numbered by its type: a Sales quotation QUO…, a customer's inquiry INQ….
   const metadata = withPortalLifecycle(commercialMetadataForCopy(current.commercialMetadata), 'OPEN', {
     displayInquiryNumber: '',
     copiedFromInquiryId: current.id,
@@ -377,7 +378,7 @@ export async function copyInquiryAsNew(inquiryId: string, actor: RequestActor) {
     copiedFromVersion: current.versionNo || 1,
   });
   const created = await prisma.$transaction(async (tx) => {
-    const inquiryNumber = (await allocateNextNumberTx(tx, 'INQ_COMMERCIAL', new Date())).value;
+    const inquiryNumber = (await allocateNextNumberTx(tx, inquiryNumberSequenceFor(metadata), new Date())).value;
     metadata.displayInquiryNumber = inquiryNumber;
     return tx.commercialInquiry.create({
       data: {
@@ -516,11 +517,13 @@ export async function copyInquiryToNewVersion(
       if (decision.ok === false) throwCode(decision.reason, 'INVALID_STATE');
       const nextVersion = decision.nextVersionNo;
       const display = displayInquiryNumber(locked);
-      // On the path the number is stored as "<first number>-V<n>", so a search by the quotation number finds every version.
+      // On the path, and for every Sales quotation (item 6: a quotation from the start, so no new number is
+      // used), the number is stored as "<first number>-V<n>", so a search by the quotation number finds every version.
+      const keepsFirstNumber = onTechnicalOfficePath || isSalesQuotationRecord(locked.commercialMetadata);
       const inquiryNumber =
-        options.numbering === 'ALLOCATE' && !onTechnicalOfficePath
+        options.numbering === 'ALLOCATE' && !keepsFirstNumber
           ? (await allocateNextNumberTx(tx, 'INQ_COMMERCIAL', new Date())).value
-          : `${display}-V${nextVersion}`;
+          : versionStoredNumber(display, nextVersion);
       const openedAt = new Date().toISOString();
       const current = family.find((row) => row.isCurrent === true) || null;
       previousCurrent = current ? { id: current.id, versionNo: current.versionNo } : null;

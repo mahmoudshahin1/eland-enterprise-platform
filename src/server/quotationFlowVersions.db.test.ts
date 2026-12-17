@@ -699,7 +699,7 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
     assert.equal(v3.versionNo, 3);
   });
 
-  it('a staff copy off the path still gets a new number of its own', async () => {
+  it('a Sales quotation copied off the path keeps its first number (item 6: no new number is used)', async () => {
     const prisma = getPrisma()!;
     seq += 1;
     const number = `INQ-${stamp}-${seq}`;
@@ -719,8 +719,7 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
     });
     const v2 = await copy(row.id, people.sales2);
     assert.equal(v2.versionNo, 2);
-    assert.notEqual(v2.inquiryNumber, `${number}-V2`);
-    assert.ok(!v2.inquiryNumber.startsWith(number), 'a newly allocated number');
+    assert.equal(v2.inquiryNumber, `${number}-V2`, 'the first number with -V2, not a newly allocated one');
   });
 
   // ------------------------------------------------------------------------------------------

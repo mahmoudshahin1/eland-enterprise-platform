@@ -46,8 +46,13 @@ export async function ensureNumberSequencesAheadOfExisting(
         where: { quotationNumber: { startsWith: seq.prefix } },
         select: { quotationNumber: true },
       });
+      // Sales quotations (QUO_SALES) draw from the same counter (item 6).
+      const quotations = await prisma.commercialInquiry.findMany({
+        where: { inquiryNumber: { startsWith: seq.prefix } },
+        select: { inquiryNumber: true },
+      });
       maxExisting = maxAllocatedSerial(
-        rows.map((r) => r.quotationNumber),
+        [...rows.map((r) => r.quotationNumber), ...quotations.map((r) => r.inquiryNumber)],
         seq.prefix
       );
     }

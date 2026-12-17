@@ -13,8 +13,11 @@ import { resolveRequestActor } from './auth';
 import { getPrisma } from './db';
 import { assertCanAccessInquiryOwnership } from './rbac';
 import { buildInquiryLifecycle, type LifecycleFacts } from '../domain/inquiryLifecycle';
+import { resolveLegacyInquiryParam } from './legacyInquiryNumber';
 
 export const inquiryLifecycleRouter = Router();
+// Item 6: an old INQ number of a renumbered Sales quotation still opens it.
+inquiryLifecycleRouter.param('inquiryId', resolveLegacyInquiryParam);
 
 inquiryLifecycleRouter.get('/:inquiryId', async (req, res) => {
   const actor = await resolveRequestActor(req.headers.authorization);

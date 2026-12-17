@@ -11,6 +11,14 @@ import type { RequestActor } from './auth';
 import {
   isVipInquirySequenceCode,
 } from '../domain/vipInquiryNumber';
+import {
+  isQuotationNumberSpace,
+  SALES_QUOTATION_FORMAT,
+  SALES_QUOTATION_PREFIX,
+  SALES_QUOTATION_SEQUENCE_CODE,
+  sequenceCounterCode,
+} from '../domain/salesQuotationNumber';
+import { randomUUID } from 'crypto';
 
 export const COSTING_WRAPPED_PREFIXES = new Set([
   COSTING_SCRAP_SEQUENCE_PREFIX,
@@ -78,14 +86,16 @@ async function sequenceValueIsTaken(
     });
     return Boolean(found);
   }
+  // Item 6: commercial offer numbers and Sales quotation numbers share one QUO number space, so a
+  // candidate is free only when neither an offer nor a quotation (Sales or renumbered) carries it.
+  if (isQuotationNumberSpace(key)) {
+    const [offer, quotation] = await Promise.all([
+      tx.commercialQuotation.findFirst({ where: { quotationNumber: candidate }, select: { id: true } }),
+      tx.commercialInquiry.findFirst({ where: { inquiryNumber: candidate }, select: { id: true } }),
+    ]);
+    return Boolean(offer || quotation);
+  }
   switch (key) {
-    case 'QUO_COMMERCIAL': {
-      const found = await tx.commercialQuotation.findFirst({
-        where: { quotationNumber: candidate },
-        select: { id: true },
-      });
-      return Boolean(found);
-    }
     case 'INQ_COMMERCIAL':
     case 'INQ_PORTAL': {
       const found = await tx.commercialInquiry.findFirst({
@@ -323,28 +333,40 @@ export async function allocateNextNumberTx(
   if (COSTING_WRAPPED_PREFIXES.has(key)) {
     throw new Error(`Costing sequence ${key} cannot be allocated through a caller transaction.`);
   }
+  if (key === SALES_QUOTATION_SEQUENCE_CODE) await ensureSalesQuotationSequenceTx(tx);
+  // A sequence that shares another's counter (QUO_SALES → QUO_COMMERCIAL) locks and advances that counter,
+  // so the two never hand out the same serial; its own row gives the name, prefix and format.
+  const counterKey = sequenceCounterCode(key);
   const result = await (async () => {
     const locked = await tx.$queryRaw<
       Array<{ code: string; prefix: string; format: string; nextSerial: number; active: boolean; resetPolicy: string; periodTimeZone: string; startingNumber: number }>
     >`
       SELECT code, prefix, format, "nextSerial", active, "resetPolicy", "periodTimeZone", "startingNumber"
       FROM "NumberSequence"
-      WHERE code = ${key}
+      WHERE code = ${counterKey}
       FOR UPDATE
     `;
-    const seq = locked[0];
-    if (!seq) {
+    const counterSeq = locked[0];
+    if (!counterSeq) {
+      throw new Error(`Number sequence '${counterKey}' not found.`);
+    }
+    const own =
+      counterKey === key
+        ? counterSeq
+        : await tx.numberSequence.findUnique({ where: { code: key }, select: { code: true, prefix: true, format: true, active: true } });
+    if (!own) {
       throw new Error(`Number sequence '${key}' not found.`);
     }
-    if (!seq.active) {
-      throw new Error(`Number sequence '${key}' is inactive.`);
+    if (!own.active || !counterSeq.active) {
+      throw new Error(`Number sequence '${own.active ? counterKey : key}' is inactive.`);
     }
+    const seq = { ...counterSeq, code: own.code, prefix: own.prefix, format: own.format };
     const periodKey = sequencePeriodKey(seq.resetPolicy, now, seq.periodTimeZone);
     let nextSerial = Number(seq.nextSerial);
     if (seq.resetPolicy !== 'NEVER') {
       const counter = await tx.numberSequenceCounter.upsert({
-        where: { sequenceCode_periodKey: { sequenceCode: key, periodKey } },
-        create: { sequenceCode: key, periodKey, nextSerial: Number(seq.startingNumber) || 1 },
+        where: { sequenceCode_periodKey: { sequenceCode: counterKey, periodKey } },
+        create: { sequenceCode: counterKey, periodKey, nextSerial: Number(seq.startingNumber) || 1 },
         update: {},
       });
       nextSerial = counter.nextSerial;
@@ -356,16 +378,29 @@ export async function allocateNextNumberTx(
       seq.periodTimeZone
     );
     if (seq.resetPolicy === 'NEVER') {
-      await tx.numberSequence.update({ where: { code: key }, data: { nextSerial: resolved.serial + 1 } });
+      await tx.numberSequence.update({ where: { code: counterKey }, data: { nextSerial: resolved.serial + 1 } });
     } else {
       await tx.numberSequenceCounter.update({
-        where: { sequenceCode_periodKey: { sequenceCode: key, periodKey } },
+        where: { sequenceCode_periodKey: { sequenceCode: counterKey, periodKey } },
         data: { nextSerial: resolved.serial + 1 },
       });
     }
     return { value: resolved.value, code: seq.code, serial: resolved.serial, source: 'PLATFORM' as const };
   })();
   return result;
+}
+
+/**
+ * Item 6: the Sales quotation sequence row (QUO_SALES), created on first use so a database seeded before
+ * it existed still numbers Sales quotations. ON CONFLICT keeps two first uses from failing the transaction.
+ */
+export async function ensureSalesQuotationSequenceTx(tx: Prisma.TransactionClient): Promise<void> {
+  await tx.$executeRaw`
+    INSERT INTO "NumberSequence" (id, code, name, prefix, format, "nextSerial", active, "scopeType", "resetPolicy", "periodTimeZone", "startingNumber", "moduleId", description, "createdAt", "updatedAt")
+    VALUES (${randomUUID()}, ${SALES_QUOTATION_SEQUENCE_CODE}, 'Sales quotation', ${SALES_QUOTATION_PREFIX}, ${SALES_QUOTATION_FORMAT}, 1, true, 'GLOBAL', 'YEARLY', 'Africa/Cairo', 1, 'INQUIRY_QUOTATION',
+      'Numbers of quotations Sales creates (QUO26-00019). Serials come from the QUO_COMMERCIAL counter, so they never match a commercial offer number.', NOW(), NOW())
+    ON CONFLICT (code) DO NOTHING
+  `;
 }
 
 function calendarParts(now: Date, timeZone: string) {

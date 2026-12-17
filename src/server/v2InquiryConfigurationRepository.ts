@@ -5,6 +5,7 @@ import { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
 import { freeLineScopedId } from './lineScopedRecordId';
 import { allocateNextNumberTx } from './numberSequenceService';
+import { inquiryNumberSequenceFor } from '../domain/salesQuotationNumber';
 import {
   assertCustomerBusinessScope,
   lookupCustomerMasterId,
@@ -417,8 +418,10 @@ export async function createV2Inquiry(input: CreateV2InquiryInput, actor: Reques
   );
 
   let inquiryNumber = '';
+  const commercialMetadata = applyInquiryProcessToMetadata(baseMetadata, resolvedProcess);
   const inquiry = await prisma.$transaction(async (tx) => {
-    inquiryNumber = (await allocateNextNumberTx(tx, 'INQ_COMMERCIAL', new Date())).value;
+    // Item 6: a Sales quotation is numbered QUO…, a customer's inquiry INQ….
+    inquiryNumber = (await allocateNextNumberTx(tx, inquiryNumberSequenceFor(commercialMetadata), new Date())).value;
     return tx.commercialInquiry.create({
         data: {
           inquiryNumber,
@@ -431,7 +434,7 @@ export async function createV2Inquiry(input: CreateV2InquiryInput, actor: Reques
           projectName: input.projectName || null,
           notes: input.notes || null,
           status: 'DRAFT',
-          commercialMetadata: applyInquiryProcessToMetadata(baseMetadata, resolvedProcess) as Prisma.InputJsonValue,
+          commercialMetadata: commercialMetadata as Prisma.InputJsonValue,
           // The inquiry number is the stable parent key; a shared customer reference must not merge two inquiries.
           inquiryGroupKey: inquiryNumber,
           createdBy: actor.name || actor.email || actor.id || null,
