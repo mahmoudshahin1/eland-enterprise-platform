@@ -19,6 +19,8 @@ import {
   updateTechnicalOfficeLine,
 } from './quotationFlowTechnicalRepository';
 import type { RequestActor } from './auth';
+import { parseContainerStudyPlan, technicalDrumFingerprint, type FingerprintLine } from './technicalContainerStamp';
+import { getQuotationTechnicalSummary } from './quotationFlowReleaseSummary';
 
 dotenv.config();
 
@@ -34,6 +36,37 @@ describe('container study shown by default', () => {
     assert.equal(technicalContainerStudyHiddenReason('LOCAL', 'FOB'), 'LOCAL');
     assert.equal(technicalContainerStudyHiddenReason('EXPORT_AFRICA', 'ex-works'), 'EX_WORKS');
     assert.equal(technicalContainerStudyHiddenReason('EXPORT_AFRICA', 'DAP'), null);
+  });
+});
+
+describe('container plan fingerprint and plan check', () => {
+  const line: FingerprintLine = {
+    id: 'l1',
+    materialNumber: null,
+    requestedLengthMeters: 500,
+    drumSchedule: { rows: [{ drumCode: 'D1', noOfDrums: 1, cuttingLengthM: 500, drumTolerancePercent: 0 }] },
+    diameterMm: 30,
+    weightKgPerKm: 1200,
+  };
+  it("changes when a cable's diameter or weight changes", () => {
+    const base = technicalDrumFingerprint([line]);
+    assert.equal(technicalDrumFingerprint([{ ...line }]), base);
+    assert.notEqual(technicalDrumFingerprint([{ ...line, diameterMm: 32 }]), base, 'diameter');
+    assert.notEqual(technicalDrumFingerprint([{ ...line, weightKgPerKm: 1500 }]), base, 'weight');
+    assert.notEqual(technicalDrumFingerprint([{ ...line, weightKgPerKm: null }]), base, 'weight removed');
+  });
+  it('accepts only the four container types and at least one container', () => {
+    for (const code of ['20STD', '40STD', '40HQ', '40OT']) {
+      assert.deepEqual(parseContainerStudyPlan({ containerTypeCode: code, containers: 2, selected: true }), { containerTypeCode: code, containers: 2, selected: true });
+    }
+    assert.equal(parseContainerStudyPlan({ containerTypeCode: '45HC', containers: 1 }), null);
+    assert.equal(parseContainerStudyPlan({ containerTypeCode: '40hq', containers: 1 }), null);
+    assert.equal(parseContainerStudyPlan({ containerTypeCode: ' 40HQ', containers: 1 }), null);
+    assert.equal(parseContainerStudyPlan({ containerTypeCode: '40HQ', containers: 0 }), null);
+    assert.equal(parseContainerStudyPlan({ containerTypeCode: '40HQ', containers: 1.5 }), null);
+    assert.equal(parseContainerStudyPlan({ containerTypeCode: '40HQ', containers: '2' }), null);
+    assert.equal(parseContainerStudyPlan({ containerTypeCode: '40HQ', containers: 1001 }), null);
+    assert.equal(parseContainerStudyPlan(null), null);
   });
 });
 
@@ -264,6 +297,51 @@ describe('Technical Office quotation page', { skip: !hasDb && 'DATABASE_URL not 
     assert.equal(again.containerStudy?.stale, false);
     const description2Only = await updateTechnicalOfficeLine(row.id, row.lines[0].id, { description2: 'Red sheath' }, people.eng1);
     assert.equal(description2Only.containerStudy?.stale, false, 'Description 2 does not change the containers');
+  });
+
+  it("the container count goes out of date when a cable's diameter or weight changes", async () => {
+    const prisma = getPrisma()!;
+    const row = await takenQuotation({ lines: 1 });
+    await runQuotationFlowAction(row.id, { action: 'take' }, people.eng1);
+    const added = await addTechnicalOfficeLine(
+      row.id,
+      { custom: true, source: 'PARAMETERS', description: 'Custom 3x95 Cu XLPE', requestedLengthMeters: 600 },
+      people.eng1
+    );
+    const custom = added.lines.find((l) => l.isCustom)!;
+    // The custom cable's own diameter and weight, as its specs keep them on the line.
+    await prisma.commercialInquiryLine.update({ where: { id: custom.id }, data: { configurationPayload: { outerDiameterMm: 40, approxWeightKgKm: 3000 } } });
+    await stampTechnicalContainerStudy(row.id, people.eng1, { plan: { containerTypeCode: '40HQ', containers: 2, selected: false } });
+    const summary = await getQuotationTechnicalSummary(row.id);
+    assert.equal(summary?.containers, 2, 'the recorded plan counts for Costing while it is current');
+
+    // The custom cable's specs change (the same cable, the same length, the same drums).
+    await prisma.commercialInquiryLine.update({ where: { id: custom.id }, data: { configurationPayload: { outerDiameterMm: 46, approxWeightKgKm: 3000 } } });
+    const view = await getTechnicalOfficeQuotation(row.id, people.eng1);
+    assert.equal(view.lines.find((l) => l.id === custom.id)?.engineering.diameterMm, 46);
+    assert.equal(view.containerStudy?.stale, true, 'a new diameter makes the container study out of date');
+    assert.equal((await getQuotationTechnicalSummary(row.id))?.containers, null, 'an out-of-date count is not given to Costing');
+
+    // Recorded again: current; then the Cable Master weight of the other cable changes.
+    await stampTechnicalContainerStudy(row.id, people.eng1, { plan: { containerTypeCode: '40HQ', containers: 2, selected: false } });
+    assert.equal((await getTechnicalOfficeQuotation(row.id, people.eng1)).containerStudy?.stale, false);
+    await prisma.cableMaster.update({ where: { materialNumber: material }, data: { weight: 950 } });
+    try {
+      assert.equal((await getTechnicalOfficeQuotation(row.id, people.eng1)).containerStudy?.stale, true, 'a new weight makes it out of date');
+      assert.equal((await getQuotationTechnicalSummary(row.id))?.containers, null);
+    } finally {
+      await prisma.cableMaster.update({ where: { materialNumber: material }, data: { weight: 900 } });
+    }
+  });
+
+  it('a container plan with an unknown type or no containers is not kept', async () => {
+    const row = await takenQuotation({ lines: 1 });
+    await runQuotationFlowAction(row.id, { action: 'take' }, people.eng1);
+    const odd = await stampTechnicalContainerStudy(row.id, people.eng1, { plan: { containerTypeCode: 'BIGBOX', containers: 3, selected: true } });
+    assert.equal(odd.containerStudy?.plan, null);
+    const none = await stampTechnicalContainerStudy(row.id, people.eng1, { plan: { containerTypeCode: '20STD', containers: 0, selected: false } });
+    assert.equal(none.containerStudy?.plan, null);
+    assert.equal((await getQuotationTechnicalSummary(row.id))?.containers, null);
   });
 
   it('a Local quotation starts with the container study hidden', async () => {

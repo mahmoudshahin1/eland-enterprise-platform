@@ -12,7 +12,7 @@ import {
   type StuffingMethod,
 } from '../../domain/energyaCertifiedContainerStudyEngine';
 import { CONTAINER_SPECS, type ContainerType } from '../customer/vipCableCatalogData';
-import type { TechnicalDrumInfo, TechnicalLine } from '../../services/quotationFlowApiService';
+import type { TechnicalContainerPlan, TechnicalContainerStudyStamp, TechnicalDrumInfo, TechnicalLine } from '../../services/quotationFlowApiService';
 
 export const CONTAINER_TYPES: ContainerType[] = ['20STD', '40STD', '40HQ', '40OT'];
 
@@ -145,4 +145,18 @@ export function containerStudyTotals(drums: ContainerDrum[]): ContainerStudyTota
     grossWeightKg: Math.round(gross),
     drumVolumeM3: Math.round(volume * 100) / 100,
   };
+}
+
+/**
+ * Whether the plan on screen should be recorded: only when nothing is recorded yet, the recorded plan is
+ * out of date (the drums or cables changed), or the type, count or the engineer's choice differ from it.
+ * Showing the study again on an unchanged quotation records nothing (no new activity entry).
+ */
+export function containerPlanNeedsRecording(
+  stamp: TechnicalContainerStudyStamp | null | undefined,
+  next: TechnicalContainerPlan
+): boolean {
+  const saved = stamp?.plan;
+  if (!stamp || !saved || stamp.stale) return true;
+  return saved.containerTypeCode !== next.containerTypeCode || saved.containers !== next.containers || Boolean(saved.selected) !== next.selected;
 }

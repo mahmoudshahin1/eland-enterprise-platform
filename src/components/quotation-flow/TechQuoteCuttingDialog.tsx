@@ -239,6 +239,10 @@ export const TechQuoteCuttingDialog: React.FC<TechQuoteCuttingDialogProps> = ({ 
             tolerance={tolerance}
           />
 
+          <p className="text-[12px] text-slate-500" data-testid="techquote-cutting-help">
+            The automatic choice picks the drums with tolerance 0, then applies the line tolerance (+{tolerance.plusPercent} % / −{tolerance.minusPercent} %) to them, as Eland does.
+          </p>
+
           {error && (
             <p className="border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-800" role="alert">
               {error}

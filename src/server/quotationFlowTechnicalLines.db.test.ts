@@ -163,7 +163,7 @@ describe('Technical Office cable lines', { skip: !hasDb && 'DATABASE_URL not set
     const [a, b, c] = row.lines;
     await assert.rejects(reorderTechnicalOfficeLines(row.id, { lineIds: [c.id, a.id, b.id] }, people.eng1), /Take/i);
     await runQuotationFlowAction(row.id, { action: 'take' }, people.eng1);
-    await assert.rejects(reorderTechnicalOfficeLines(row.id, { lineIds: [c.id, a.id, b.id] }, people.eng2), 'only the engineer holding it');
+    await assert.rejects(reorderTechnicalOfficeLines(row.id, { lineIds: [c.id, a.id, b.id] }, people.eng2), /Take the quotation first/, 'only the engineer holding it');
     await assert.rejects(reorderTechnicalOfficeLines(row.id, { lineIds: [c.id, a.id] }, people.eng1), /Reload/);
     await assert.rejects(reorderTechnicalOfficeLines(row.id, { lineIds: [c.id, a.id, a.id] }, people.eng1), /Reload/);
     await updateTechnicalOfficeLine(
@@ -197,6 +197,29 @@ describe('Technical Office cable lines', { skip: !hasDb && 'DATABASE_URL not set
     assert.deepEqual(same.lines.map((l) => l.id), [c.id, a.id, b.id]);
     const after = await listTechnicalActivity(row.id, people.eng1);
     assert.equal(after.items.filter((i) => i.action === 'LINES_REORDERED').length, 1, 'the same order writes no activity');
+  });
+
+  it('two reorders of the same cables at the same moment both finish (no deadlock)', async () => {
+    const row = await sentQuotation(4);
+    const [a, b, c, d] = row.lines;
+    await runQuotationFlowAction(row.id, { action: 'take' }, people.eng1);
+    // Opposite orders, so writing rows in the new order would lock them in opposite orders.
+    const one = [d.id, c.id, b.id, a.id];
+    const two = [a.id, b.id, d.id, c.id];
+    for (let round = 0; round < 8; round += 1) {
+      const results = await Promise.allSettled([
+        reorderTechnicalOfficeLines(row.id, { lineIds: one }, people.eng1),
+        reorderTechnicalOfficeLines(row.id, { lineIds: two }, people.eng1),
+      ]);
+      // A reorder may find the list already changed by the other one (it says Reload); never a deadlock.
+      for (const r of results) {
+        if (r.status === 'rejected') assert.doesNotMatch(String((r.reason as Error)?.message ?? r.reason), /deadlock|40P01/i);
+      }
+      const stored = await getPrisma()!.commercialInquiryLine.findMany({ where: { inquiryId: row.id }, orderBy: { lineNumber: 'asc' } });
+      assert.deepEqual(stored.map((l) => l.lineNumber), [1, 2, 3, 4], 'every line keeps its own number');
+      const order = stored.map((l) => l.id).join(',');
+      assert.ok(order === one.join(',') || order === two.join(','), 'the order is one of the two sent');
+    }
   });
 
   it('saves + and − tolerance on the line, and the saved drums follow it', async () => {

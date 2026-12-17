@@ -9,7 +9,14 @@ import type {
   TechnicalDrumInfo,
   TechnicalLine,
 } from '../../services/quotationFlowApiService';
-import { CONTAINER_TYPES, bestContainerType, containerStudyInputs, containerStudyTotals, containerTypePlans } from './TechQuoteContainerModel';
+import {
+  CONTAINER_TYPES,
+  bestContainerType,
+  containerPlanNeedsRecording,
+  containerStudyInputs,
+  containerStudyTotals,
+  containerTypePlans,
+} from './TechQuoteContainerModel';
 import { TechQuoteContainerCards, TechQuoteContainerDrums, TechQuoteContainerTotals } from './TechQuoteContainerCards';
 
 // The 3D view (three.js) loads only once the study is shown.
@@ -57,13 +64,17 @@ export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = (
   const plan = plans.find((p) => p.type === selected) ?? null;
   const totals = useMemo(() => (inputs ? containerStudyTotals(inputs.drums) : null), [inputs]);
 
-  const record = (type: ContainerType | null, chosen: boolean) => {
+  /** Records the plan; `always` for the engineer's own "Record this plan", else only when it changed. */
+  const record = (type: ContainerType | null, chosen: boolean, always = false) => {
     const p = plans.find((x) => x.type === type);
-    if (!canEdit || !p) return;
-    onCalculated({ containerTypeCode: p.type, containers: p.containers, selected: chosen });
+    if (!canEdit || !p || p.containers < 1) return;
+    const next = { containerTypeCode: p.type, containers: p.containers, selected: chosen };
+    if (!always && !containerPlanNeedsRecording(stamp, next)) return;
+    onCalculated(next);
   };
 
-  // Showing the study records the plan the engineer sees, once it is worked out.
+  // Showing the study records the plan the engineer sees, once it is worked out, unless the same plan is
+  // already recorded and still up to date.
   useEffect(() => {
     if (!recordWhenReady.current || !shown || !inputs) return;
     recordWhenReady.current = false;
@@ -104,7 +115,7 @@ export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = (
         {shown && (
           <div className="flex items-center gap-3">
             {canEdit && stamp?.stale && plan && (
-              <button type="button" className="eq-btn2" onClick={() => record(plan.type, picked !== null)} data-testid="techquote-container-record">
+              <button type="button" className="eq-btn2" onClick={() => record(plan.type, picked !== null, true)} data-testid="techquote-container-record">
                 Record this plan
               </button>
             )}

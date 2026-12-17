@@ -12,7 +12,7 @@ import {
   panelRowsProblem,
   scheduleFromPanelRows,
 } from './TechQuoteCuttingModel';
-import { bestContainerType, containerStudyInputs, containerStudyTotals, containerTypePlans } from './TechQuoteContainerModel';
+import { bestContainerType, containerPlanNeedsRecording, containerStudyInputs, containerStudyTotals, containerTypePlans } from './TechQuoteContainerModel';
 import { neededBy, sentToOffice, techQuoteHeaderFacts, workingDaysUntil } from './TechQuoteHeaderModel';
 import { TechQuoteHeader } from './TechQuoteHeader';
 
@@ -199,6 +199,22 @@ const technical = (over: Partial<TechnicalQuotation> = {}): TechnicalQuotation =
   adverseConnected: false,
   lines: [line(), line({ id: 'l2', lineNumber: 2 })],
   ...over,
+});
+
+describe('Recording the container plan', () => {
+  const plan = { containerTypeCode: '40HQ', containers: 2, selected: false };
+  const stamp = { calculatedAt: '2026-12-17T08:00:00Z', calculatedBy: 'Eng', stale: false, plan };
+  it('records when nothing is recorded, the record is out of date, or the plan differs', () => {
+    assert.equal(containerPlanNeedsRecording(null, plan), true);
+    assert.equal(containerPlanNeedsRecording({ ...stamp, plan: null }, plan), true);
+    assert.equal(containerPlanNeedsRecording({ ...stamp, stale: true }, plan), true);
+    assert.equal(containerPlanNeedsRecording(stamp, { ...plan, containerTypeCode: '20STD' }), true);
+    assert.equal(containerPlanNeedsRecording(stamp, { ...plan, containers: 3 }), true);
+    assert.equal(containerPlanNeedsRecording(stamp, { ...plan, selected: true }), true);
+  });
+  it('does not record the same plan again', () => {
+    assert.equal(containerPlanNeedsRecording(stamp, { ...plan }), false);
+  });
 });
 
 describe('Sales quotation header for the Technical Office', () => {

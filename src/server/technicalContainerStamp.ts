@@ -5,7 +5,10 @@
  */
 
 import { createHash } from 'node:crypto';
+import type { PrismaClient } from '@prisma/client';
 import { parseInquiryDrumSchedule } from '../domain/inquiryDrumSchedule';
+import { technicalLineEngineering } from '../domain/technicalOfficeLine';
+import type { CertifiedContainerResult } from '../domain/energyaCertifiedContainerStudyEngine';
 
 /** Where the Technical Office keeps the container study stamp in the inquiry's metadata. */
 export const CONTAINER_STUDY_STAMP_KEY = 'technicalOfficeContainerStudy';
@@ -16,27 +19,76 @@ function num(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** One cable line as the container study sees it: the cable, its length, its drums, its diameter and weight. */
+export interface FingerprintLine {
+  id: string;
+  materialNumber: string | null;
+  requestedLengthMeters: unknown;
+  drumSchedule: unknown;
+  /** Diameter and weight as technicalLineEngineering gives them (the Cable Master's, the line's own, or the estimate). */
+  diameterMm: number | null;
+  weightKgPerKm: number | null;
+}
+
 /**
- * What the container study depends on: each cable, its length and its drums. When this changes after
- * the containers were calculated, the result is out of date. Line numbers are left out on purpose: moving
- * a cable up or down the list does not change what goes in the containers.
+ * What the container study depends on: each cable, its length, its drums, and the cable's diameter and
+ * weight (a custom cable's specs can change while the cable stays the same). When this changes after the
+ * containers were calculated, the result is out of date. Line numbers are left out on purpose: moving a
+ * cable up or down the list does not change what goes in the containers.
  */
-export function technicalDrumFingerprint(
-  lines: Array<{ id: string; materialNumber: string | null; requestedLengthMeters: unknown; drumSchedule: unknown }>
-): string {
+export function technicalDrumFingerprint(lines: FingerprintLine[]): string {
   const parts = [...lines]
     .sort((a, b) => a.id.localeCompare(b.id))
     .map((l) => {
       const schedule = parseInquiryDrumSchedule(l.drumSchedule);
       const rows = (schedule?.rows ?? []).map((r) => `${r.drumCode}x${Number(r.noOfDrums)}@${Number(r.cuttingLengthM)}`).join(',');
-      return `${l.id}|${l.materialNumber ?? ''}|${num(l.requestedLengthMeters) ?? ''}|${rows}`;
+      return `${l.id}|${l.materialNumber ?? ''}|${num(l.requestedLengthMeters) ?? ''}|d${num(l.diameterMm) ?? ''}|w${num(l.weightKgPerKm) ?? ''}|${rows}`;
     });
   return createHash('sha1').update(parts.join(';')).digest('hex');
 }
 
+/** A stored line with its Cable Master figures, turned into what the fingerprint reads. */
+export function fingerprintLine(
+  line: { id: string; materialNumber: string | null; requestedLengthMeters: unknown; drumSchedule: unknown; configurationPayload?: unknown; cableDescription?: string | null },
+  master: { diameter?: unknown; weight?: unknown } | null | undefined
+): FingerprintLine {
+  const engineering = technicalLineEngineering({
+    masterDiameterMm: master?.diameter,
+    masterWeightKgPerKm: master?.weight,
+    configurationPayload: line.configurationPayload,
+    description: line.cableDescription ?? null,
+  });
+  return {
+    id: line.id,
+    materialNumber: line.materialNumber,
+    requestedLengthMeters: line.requestedLengthMeters,
+    drumSchedule: line.drumSchedule,
+    diameterMm: engineering.diameterMm,
+    weightKgPerKm: engineering.weightKgPerKm,
+  };
+}
+
+/** Loads one version's lines with their Cable Master diameter and weight, ready for the fingerprint. */
+export async function loadFingerprintLines(prisma: PrismaClient, inquiryId: string): Promise<FingerprintLine[]> {
+  const lines = await prisma.commercialInquiryLine.findMany({
+    where: { inquiryId },
+    select: { id: true, materialNumber: true, requestedLengthMeters: true, drumSchedule: true, configurationPayload: true, cableDescription: true },
+  });
+  const materials = [...new Set(lines.map((l) => l.materialNumber).filter((v): v is string => Boolean(v)))];
+  const cables = materials.length
+    ? await prisma.cableMaster.findMany({ where: { materialNumber: { in: materials } }, select: { materialNumber: true, diameter: true, weight: true } })
+    : [];
+  const byMaterial = new Map(cables.map((c) => [c.materialNumber, c]));
+  return lines.map((l) => fingerprintLine(l, l.materialNumber ? byMaterial.get(l.materialNumber) : null));
+}
+
+/** The container types the container engine plans with (its typeCodeKey), the same four the page offers. */
+export type ContainerTypeCode = CertifiedContainerResult['typeCodeKey'];
+export const CONTAINER_TYPE_CODES: readonly ContainerTypeCode[] = ['20STD', '40STD', '40HQ', '40OT'];
+
 /** The plan the engineer saw: the container type and how many of it. No freight or prices. */
 export interface ContainerStudyPlan {
-  containerTypeCode: string;
+  containerTypeCode: ContainerTypeCode;
   containers: number;
   /** True when the engineer picked the type; false when it is the study's own best type. */
   selected: boolean;
@@ -54,9 +106,10 @@ export interface ContainerStudyStamp {
 export function parseContainerStudyPlan(raw: unknown): ContainerStudyPlan | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const p = raw as Record<string, unknown>;
-  const code = typeof p.containerTypeCode === 'string' ? p.containerTypeCode.trim().slice(0, 20) : '';
+  const code = CONTAINER_TYPE_CODES.find((c) => c === p.containerTypeCode);
   const containers = Number(p.containers);
-  if (!code || !Number.isInteger(containers) || containers < 0 || containers > 1000) return null;
+  // A plan always holds at least one container; an empty study records no plan.
+  if (!code || typeof p.containers !== 'number' || !Number.isInteger(containers) || containers < 1 || containers > 1000) return null;
   return { containerTypeCode: code, containers, selected: p.selected === true };
 }
 

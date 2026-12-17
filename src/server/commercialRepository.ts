@@ -2216,11 +2216,15 @@ export async function reorderInquiryLines(
     throw err;
   }
   const prisma = requirePrisma();
+  // The rows are written in id order, not in the new order: two reorders of the same lines at the same
+  // moment then lock the rows in the same order and one waits for the other instead of deadlocking.
+  // The line numbers saved are the same either way.
+  const updates = mappedOrder.map((id, index) => ({ id, lineNumber: index + 1 })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   await prisma.$transaction(
-    mappedOrder.map((id, index) =>
+    updates.map(({ id, lineNumber }) =>
       prisma.commercialInquiryLine.update({
         where: { id },
-        data: { lineNumber: index + 1 },
+        data: { lineNumber },
       })
     )
   );

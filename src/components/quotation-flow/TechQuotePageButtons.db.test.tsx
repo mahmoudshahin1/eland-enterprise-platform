@@ -49,6 +49,9 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
   const errors: string[] = [];
   /** Automatic drum choices the page asked the server for (counted when the answer is back). */
   let optimizeCalls = 0;
+  /** Quiet reloads of the technical view, and a gate that holds the cable-order save while it is set. */
+  let technicalGets = 0;
+  let reorderGate: Promise<void> | null = null;
 
   const doc = () => win.document;
   const byTestId = (id: string) => [...doc().querySelectorAll(`[data-testid="${id}"]`)] as HTMLElement[];
@@ -143,6 +146,8 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
     const nodeFetch = globalThis.fetch.bind(globalThis);
     const relFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const optimize = typeof input === 'string' && input.includes('/drums/optimize');
+      if (typeof input === 'string' && input.endsWith('/technical') && (!init?.method || init.method === 'GET')) technicalGets += 1;
+      if (typeof input === 'string' && input.endsWith('/technical/lines/reorder') && reorderGate) await reorderGate;
       try {
         return await nodeFetch(typeof input === 'string' && input.startsWith('/') ? `${base}${input}` : input, init);
       } finally {
@@ -252,6 +257,7 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
     click(openButtons[0]);
     const dialog = await waitFor('the popup', () => one('techquote-cutting-dialog'));
     assert.match(dialog.textContent ?? '', /Cutting Length and Drum Selection/);
+    assert.match(one('techquote-cutting-help')?.textContent ?? '', /tolerance 0, then applies the line tolerance/);
     // The drums are chosen as the popup opens (no drums saved yet) with the Eland drum engine.
     await waitFor('automatic drums', () => /Scheduled Length\s*1,?200 m/.test(doc().querySelector('[data-testid="drum-schedule-summary-strip"]')?.textContent ?? ''));
     click(one('techquote-save-cutting'));
@@ -332,6 +338,42 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
     assert.ok(one('techquote-drum-summary'), 'the drums stay under their cable');
   });
 
+  it('holds a live refresh while a cable move is being saved, then runs it', async () => {
+    const { liveStream } = await import('../../services/live/liveStreamClient');
+    let release: () => void = () => undefined;
+    reorderGate = new Promise<void>((r) => {
+      release = r;
+    });
+    const handles = await waitFor('move handles', () => {
+      const h = byTestId('techquote-move-handle');
+      return h.length === 2 && h;
+    });
+    key(handles[0], 'ArrowDown');
+    await waitFor('the move on screen', () => rowIds()[0] === lineIds[1]);
+    const before = technicalGets;
+    liveStream.emit({ type: 'change', change: { kind: 'line', topics: [`quotation:${inquiryId}`] } });
+    await sleep(900); // well past the live refresh's 400 ms wait
+    assert.equal(technicalGets, before, 'no reload while the move is still being saved');
+    assert.deepEqual(rowIds(), [lineIds[1], lineIds[0]], 'the moved order stays on screen');
+    reorderGate = null;
+    release();
+    await waitFor('the order to be saved', () => /Cable order saved/.test(doc().body.textContent ?? ''));
+    await waitFor('the held refresh to run once the save is done', () => technicalGets > before);
+    await sleep(100);
+    assert.deepEqual(rowIds(), [lineIds[1], lineIds[0]], 'the refresh shows the saved order');
+
+    // Back to the first order for the tests after this one.
+    key(byTestId('techquote-move-handle')[1], 'ArrowUp');
+    await waitFor('the first order on screen', () => rowIds()[0] === lineIds[0]);
+    let stored: Array<{ id: string }> = [];
+    for (let i = 0; i < 200; i += 1) {
+      stored = await prisma.commercialInquiryLine.findMany({ where: { inquiryId }, orderBy: { lineNumber: 'asc' }, select: { id: true } });
+      if (stored[0]?.id === lineIds[0]) break;
+      await sleep(50);
+    }
+    assert.deepEqual(stored.map((l) => l.id), lineIds);
+  });
+
   it('builds the container plan in the page when the engineer presses the button', async () => {
     const button = await waitFor('Show container study', () => one('techquote-show-container'));
     assert.equal(one('techquote-container-plan'), undefined, 'nothing until the button is pressed');
@@ -351,6 +393,21 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
       if (!recorded) await sleep(50);
     }
     assert.ok(recorded && recorded.containers >= 1, 'the chosen plan is recorded for Costing');
+
+    // Hiding and showing the study again on an unchanged quotation records nothing new.
+    const recordedCount = () => prisma.auditEvent.count({ where: { entityId: inquiryId, action: 'CONTAINERS_CALCULATED' } });
+    await waitFor('the page to know the recorded plan', () => /\d+ × \w+/.test(one('techquote-container')?.textContent ?? ''));
+    const countBefore = await recordedCount();
+    assert.equal(countBefore, 1);
+    const stampBefore = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId }, select: { commercialMetadata: true } });
+    const hide = [...doc().querySelectorAll('[data-testid="techquote-container"] button')].find((b) => b.textContent === 'Hide')!;
+    click(hide);
+    click(await waitFor('Show container study again', () => one('techquote-show-container')));
+    await waitFor('the plan again', () => one('techquote-container-type-40HQ'));
+    await sleep(500);
+    assert.equal(await recordedCount(), countBefore, 'no second "Containers calculated" entry');
+    const stampAfter = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId }, select: { commercialMetadata: true } });
+    assert.deepEqual(stampAfter.commercialMetadata, stampBefore.commercialMetadata, 'the stamp is not written again');
     assert.deepEqual(errors, [], 'no errors in the page');
   });
 });
