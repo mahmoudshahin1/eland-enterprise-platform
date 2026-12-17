@@ -713,6 +713,22 @@ export async function ensureIdentitySeed(): Promise<void> {
       });
     }
   }
+  await pruneFinanceCommercialWrites(prisma);
+}
+
+/**
+ * Commercial records are read-only for the Finance Manager (view and export, src/domain/permissionCatalog.ts). A
+ * database seeded before that rule keeps the earlier commercial write grants, because the seed only adds rows: this
+ * removes exactly those rows (the Finance Manager's COMMERCIAL permissions other than VIEW and EXPORT), nothing else.
+ */
+export async function pruneFinanceCommercialWrites(prisma: NonNullable<ReturnType<typeof getPrisma>>): Promise<number> {
+  const { count } = await prisma.rolePermission.deleteMany({
+    where: {
+      role: { code: 'FINANCE_MANAGER' },
+      permission: { module: 'COMMERCIAL', action: { notIn: ['VIEW', 'EXPORT'] } },
+    },
+  });
+  return count;
 }
 
 export async function countSystemAdministrators(): Promise<number> {

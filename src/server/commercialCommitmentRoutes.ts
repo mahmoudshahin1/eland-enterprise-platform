@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { getPrisma } from './db';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor } from './auth';
-import { assertCanApproveCommercialQuotation, assertCanCreateCustomerCommitment, assertCanManageQuotations, assertCanMutateCommercialFulfillment, assertCanViewCustomerCommitment, assertCanViewCustomerFulfillment } from './rbac';
+import { assertCanApproveCommercialQuotation, assertCanCreateCustomerCommitment, assertCanManageQuotations, assertCanMutateCommercialFulfillment, assertCanViewCustomerCommitment, assertCanViewCustomerFulfillment, assertCanWriteCommercialRecords } from './rbac';
 import { assertCustomerBusinessScope, resolveCustomerScope } from './customerScope';
 import {
   approveAndReleaseQuotation,
@@ -106,6 +106,8 @@ async function requireCommitmentCreator(req: { headers: { authorization?: string
   }
   try {
     assertCanCreateCustomerCommitment(actor);
+    // Viewing roles (Finance) read commitments but do not create them.
+    assertCanWriteCommercialRecords(actor);
     assertCustomerBusinessScope(actor);
   } catch (err) {
     if (err instanceof DomainError) {
@@ -125,6 +127,7 @@ async function requireCommercialApprover(req: { headers: { authorization?: strin
   }
   try {
     assertCanApproveCommercialQuotation(actor);
+    assertCanWriteCommercialRecords(actor);
     assertCustomerBusinessScope(actor);
   } catch (err) {
     if (err instanceof DomainError) {

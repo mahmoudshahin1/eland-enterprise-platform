@@ -5,6 +5,7 @@ import {
   assertCanApprovePricingRules,
   assertCanManagePricingRules,
   assertCanManageQuotations,
+  assertCanWriteCommercialRecords,
 } from './rbac';
 import {
   createCommercialPricingRule,
@@ -307,6 +308,7 @@ export async function attachQuotationPricingRoutes(quotationsRouter: Router) {
     const actor = await actorFromRequest(req);
     try {
       assertCanManageQuotations(actor);
+      assertCanWriteCommercialRecords(actor);
     } catch (err) {
       if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
       return res.status(401).json({ error: 'Sign in required.', code: 'UNAUTHORIZED' });
@@ -342,6 +344,7 @@ export async function attachQuotationPricingRoutes(quotationsRouter: Router) {
     const actor = await actorFromRequest(req);
     try {
       assertCanManageQuotations(actor);
+      assertCanWriteCommercialRecords(actor);
     } catch (err) {
       if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
       return res.status(401).json({ error: 'Sign in required.', code: 'UNAUTHORIZED' });

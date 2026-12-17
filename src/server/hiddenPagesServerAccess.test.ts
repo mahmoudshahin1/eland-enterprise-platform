@@ -3,10 +3,14 @@ import { after, before, describe, it } from 'node:test';
 import http from 'node:http';
 import express from 'express';
 import dotenv from 'dotenv';
-import { disconnectPrisma } from './db';
+import { disconnectPrisma, getPrisma } from './db';
 import { costingAdminRouter } from './costingAdminRoutes';
 import { inquiriesRouter, quotationsRouter } from './commercialRoutes';
+import { attachCommercialApprovalRoutes, commercialCommitmentsRouter } from './commercialCommitmentRoutes';
+import { attachQuotationPricingRoutes } from './commercialPricingRoutes';
+import { ensureIdentitySeed } from './identityService';
 import { salesOrderReleaseRouter } from './salesOrderReleaseRoutes';
+import { releaseCapabilities } from './salesOrderReleaseService';
 import { signTestToken, type RequestActor } from './auth';
 import { INITIAL_ROLES, PERMISSION_CATALOG } from '../domain/permissionCatalog';
 import { assertCanMutateCommercialFulfillment, assertCanMutateV2Quotation } from './rbac';
@@ -66,7 +70,10 @@ describe('Hidden pages are not served by their APIs either', () => {
     app.use(express.json());
     app.use('/api/admin/costing', costingAdminRouter);
     app.use('/api/inquiries', inquiriesRouter);
+    await attachQuotationPricingRoutes(quotationsRouter);
+    attachCommercialApprovalRoutes(quotationsRouter);
     app.use('/api/quotations', quotationsRouter);
+    app.use('/api/commercial-commitments', commercialCommitmentsRouter);
     app.use('/api/order-release', salesOrderReleaseRouter);
     ({ server, base } = await listen(app));
   });
@@ -146,6 +153,58 @@ describe('Hidden pages are not served by their APIs either', () => {
     assert.throws(() => assertCanMutateCommercialFulfillment(finance), DomainError);
     assert.throws(() => assertCanMutateV2Quotation(finance), DomainError);
   });
+
+  it('Finance manager (even with the old full commercial rights) cannot create commitments, approve, price or release a PO', async () => {
+    const finance = actorFor('FINANCE_MANAGER', OLD_FINANCE_MANAGER_COMMERCIAL);
+    const post = (path: string) => call(finance, path, { method: 'POST', body: JSON.stringify({}) });
+    assert.equal(await post('/api/commercial-commitments'), 403);
+    assert.equal(await post('/api/quotations/any-id/commitments'), 403);
+    assert.equal(await post('/api/quotations/any-id/approve-commercial'), 403);
+    assert.equal(await post('/api/quotations/any-id/approve-and-release'), 403);
+    assert.equal(await post('/api/quotations/any-id/price'), 403);
+    assert.equal(await post('/api/quotations/any-id/submit-for-approval'), 403);
+    assert.equal(await post('/api/order-release/any-id/validate-po'), 403);
+    assert.equal(await call(finance, '/api/order-release/any-id/po', { method: 'PUT', body: JSON.stringify({}) }), 403);
+    assert.equal(releaseCapabilities(finance).po, false);
+    // Finance keeps its own step and the read.
+    assert.equal(releaseCapabilities(finance).finance, true);
+    assert.equal(releaseCapabilities(finance).view, true);
+  });
+
+  it('Sales still creates commitments, approves and records the PO (not refused by role)', async () => {
+    const manager = actorFor('SALES_MANAGER');
+    assert.equal(releaseCapabilities(manager).po, true);
+    assert.notEqual(await call(manager, '/api/commercial-commitments', { method: 'POST', body: JSON.stringify({}) }), 403);
+    assert.notEqual(await call(manager, '/api/quotations/any-id/approve-commercial', { method: 'POST', body: JSON.stringify({}) }), 403);
+  });
+
+  it(
+    'the seed removes the Finance manager\'s stale commercial write grants on an existing database, and nothing else',
+    { skip: !process.env.DATABASE_URL && 'DATABASE_URL not set' },
+    async () => {
+      const prisma = getPrisma()!;
+      await ensureIdentitySeed();
+      const [finance, sales] = await Promise.all([
+        prisma.role.findUniqueOrThrow({ where: { code: 'FINANCE_MANAGER' } }),
+        prisma.role.findUniqueOrThrow({ where: { code: 'SALES_MANAGER' } }),
+      ]);
+      const writes = await prisma.permission.findMany({ where: { module: 'COMMERCIAL', action: { in: ['CREATE', 'UPDATE', 'APPROVE'] } } });
+      assert.ok(writes.length > 0);
+      // As a database seeded before the catalog was narrowed holds them.
+      await prisma.rolePermission.createMany({ data: writes.map((p) => ({ roleId: finance.id, permissionId: p.id })), skipDuplicates: true });
+      await ensureIdentitySeed();
+      const financeCommercial = await prisma.rolePermission.findMany({
+        where: { roleId: finance.id, permission: { module: 'COMMERCIAL' } },
+        select: { permission: { select: { action: true } } },
+      });
+      assert.ok(financeCommercial.length > 0, 'Finance keeps its commercial view and export');
+      assert.ok(financeCommercial.every((r) => ['VIEW', 'EXPORT'].includes(r.permission.action)), financeCommercial.map((r) => r.permission.action).join(', '));
+      const financeOther = await prisma.rolePermission.count({ where: { roleId: finance.id, permission: { module: 'FINANCE' } } });
+      assert.ok(financeOther > 0, 'Finance keeps its own module');
+      const salesWrites = await prisma.rolePermission.count({ where: { roleId: sales.id, permissionId: { in: writes.map((p) => p.id) } } });
+      assert.ok(salesWrites > 0, 'Sales keeps its commercial write grants');
+    }
+  );
 
   it('Finance manager still reads quotations (Sales Orders and Order Release need it)', async () => {
     const finance = actorFor('FINANCE_MANAGER');

@@ -6,7 +6,7 @@ import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { issue } from '../platform/errors/domainError';
 import { hasPermission } from '../domain/rbacEngine';
-import { assertCanOpenAuditTrail } from './rbac';
+import { assertCanOpenAuditTrail, canWriteCommercialRecords } from './rbac';
 import type { RequestActor } from './auth';
 import { appendServerAuditTx } from './serverAudit';
 import { notifyOrderReleaseHandoff } from './orderReleaseNotifications';
@@ -53,7 +53,8 @@ export function releaseCapabilities(actor: RequestActor) {
       (hasPermission(actor, 'COMMERCIAL', 'INQUIRY', 'VIEW') ||
         hasPermission(actor, 'FINANCE', 'COLLECTION', 'VIEW') ||
         hasPermission(actor, 'PRODUCTION', 'ORDER', 'VIEW')),
-    po: internal && hasPermission(actor, 'COMMERCIAL', 'INQUIRY', 'UPDATE'),
+    // The PO release is Sales work: a role that only views quotations (Finance) does not release it.
+    po: internal && hasPermission(actor, 'COMMERCIAL', 'INQUIRY', 'UPDATE') && canWriteCommercialRecords(actor),
     finance: internal && hasPermission(actor, 'FINANCE', 'COLLECTION', 'VIEW'),
     technical: internal && hasPermission(actor, 'PRODUCTION', 'ORDER', 'VIEW'),
   };

@@ -25,6 +25,12 @@ export function assertCanWriteCommercialRecords(actor: RequestActor): void {
   assertRoleWorksInTab(actor, 'sales_quotations', 'Your role can view quotations but not create or change them.');
 }
 
+/** The same rule as assertCanWriteCommercialRecords, as a yes or no (for capability lists). */
+export function canWriteCommercialRecords(actor: RequestActor): boolean {
+  if (actor.userType === 'customer') return true;
+  return isInternalTabAllowed('sales_quotations', [...(actor.roles || []), actor.role || ''].filter(Boolean));
+}
+
 /** The audit trail page: administrator, auditor and the Costing team (the same list as its menu entry). */
 export function assertCanOpenAuditTrail(actor: RequestActor): void {
   assertRoleWorksInTab(actor, 'audit_trail', 'Your role cannot view the audit trail.');
