@@ -48,6 +48,8 @@ const SALES = new Set([
   'COSTING_TO_SALES',
   'VIP_AUTO_COSTED_TO_SALES',
   'SALES_ASSIGNED',
+  'SALES_OWNER_ASSIGNED',
+  'SALES_OWNER_REMOVED',
   'SALES_RELEASED',
   'SALES_WON',
   'SALES_LOST',
@@ -94,6 +96,7 @@ const ACTION_EVENTS = new Set([
   'COSTING_TO_SALES',
   'VIP_AUTO_COSTED_TO_SALES',
   'SALES_ASSIGNED',
+  'SALES_OWNER_ASSIGNED',
   // The customer asked to cancel after the order: Sales confirms or declines.
   'CUSTOMER_CANCEL_REQUESTED',
   'INQUIRY_SUBMITTED',
@@ -142,6 +145,9 @@ function flowStepRequiresAction(step: string, link: string): boolean {
   return Boolean(page && link.startsWith(page));
 }
 
+/** Events that only inform, even though their link opens one record (which would otherwise count as work). */
+const INFO_EVENTS = new Set(['SALES_OWNER_REMOVED']);
+
 export function notificationBadge(item: Pick<NotificationCenterItem, 'eventCode' | 'link'>, audience: 'internal' | 'customer'): NotificationBadge {
   const code = (item.eventCode || '').trim();
   const link = item.link || '';
@@ -163,6 +169,7 @@ export function isActionRequired(item: NotificationCenterItem): boolean {
   if (item.read) return false;
   const code = (item.eventCode || '').trim();
   if (ACTION_EVENTS.has(code)) return true;
+  if (INFO_EVENTS.has(code)) return false;
   // Technical Office path steps are decided step by step (hold and new version only inform).
   if (code.startsWith('QUOTATION_FLOW_')) return flowStepRequiresAction(code.slice('QUOTATION_FLOW_'.length), item.link || '');
   // Deep links that focus one request / inquiry are work items even for older event codes.

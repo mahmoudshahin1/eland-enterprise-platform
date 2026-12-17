@@ -13,6 +13,7 @@ import { lockSalesOwnerFamily, syncFamilyFlowSalesUser } from './quotationSalesO
 import { CONCURRENT_CHANGE_MESSAGE, flowErrorStatus } from './quotationFlowRoutes';
 import { SALES_OWNER_CHANGE_KEY, readSalesOwnerChange } from '../domain/quotationSalesOwner';
 import type { RequestActor } from './auth';
+import { isActionRequired } from '../domain/notificationCenter';
 
 dotenv.config();
 
@@ -111,6 +112,29 @@ describe('Change owner: the new owner gets the list, the counts and the notifica
     assert.equal(dashA.oldest.some((o) => o.inquiryId === row.id), false);
     // The new owner sends it again.
     assert.equal((await send(row.id, people.repB)).stage, 'TECHNICAL_OFFICE');
+  });
+
+  it('Change owner tells the new owner (an action, opening the quotation) and the earlier owner, not the manager (clean-install finding)', async () => {
+    const prisma = getPrisma()!;
+    const row = await quotation(people.repA);
+    await send(row.id, people.repA);
+    await changeQuotationSalesOwner(row.id, { userId: people.repC.id }, people.manager);
+    const bells = await prisma.userNotification.findMany({ where: { entityId: row.id, eventCode: { in: ['SALES_OWNER_ASSIGNED', 'SALES_OWNER_REMOVED'] } } });
+    const toC = bells.filter((b) => b.userAccountId === people.repC.id);
+    const toA = bells.filter((b) => b.userAccountId === people.repA.id);
+    assert.equal(toC.length, 1, 'the new owner hears once');
+    assert.equal(toC[0].eventCode, 'SALES_OWNER_ASSIGNED');
+    assert.equal(toC[0].link, `/internal/quotations?inquiry=${row.id}`);
+    assert.match(toC[0].title, /is now yours/);
+    assert.equal(isActionRequired({ id: toC[0].id, read: false, eventCode: toC[0].eventCode, link: toC[0].link }), true);
+    assert.equal(toA.length, 1, 'the earlier owner hears once');
+    assert.equal(toA[0].eventCode, 'SALES_OWNER_REMOVED');
+    assert.equal(isActionRequired({ id: toA[0].id, read: false, eventCode: toA[0].eventCode, link: toA[0].link }), false);
+    assert.equal(bells.some((b) => b.userAccountId === people.manager.id), false, 'never for your own step');
+
+    // Naming the same owner again changes nothing and tells nobody again.
+    await changeQuotationSalesOwner(row.id, { userId: people.repC.id }, people.manager);
+    assert.equal(await prisma.userNotification.count({ where: { entityId: row.id, eventCode: 'SALES_OWNER_ASSIGNED' } }), 1);
   });
 
   it('a row changed before the fix (its path row still names A) is B\'s in the list and the counts, and the data step brings the path row in line', async () => {
