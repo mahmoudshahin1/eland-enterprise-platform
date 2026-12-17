@@ -25,6 +25,8 @@ import { FlowTracker } from './FlowTracker';
 import { TechQuoteCableGrid } from './TechQuoteCableGrid';
 import { TechQuoteCuttingDialog } from './TechQuoteCuttingDialog';
 import { TechQuoteAddCable } from './TechQuoteAddCable';
+import { TechQuoteRematchAll } from './TechQuoteRematchAll';
+import { TechQuoteLineCablePanel } from './TechQuoteLineCablePanel';
 import { TechQuoteDecisions } from './TechQuoteDecisions';
 import { TechQuoteContainerStudy } from './TechQuoteContainerStudy';
 import { TechQuoteActivity, TechQuoteAttachments, TechQuoteChat, TechQuoteStageStrip } from './TechQuotePanels';
@@ -168,6 +170,14 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
     } finally {
       setBusyLineId(null);
     }
+  };
+
+  /** A cable changed from the cable library (specs saved, a rematch used): the server's view replaces ours. */
+  const onCableChanged = (next: TechnicalQuotation, message: string) => {
+    setTechnical(next);
+    setNotice(message);
+    setOpError(null);
+    setActivityKey((k) => k + 1);
   };
 
   const runConfirm = async () => {
@@ -394,6 +404,7 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
                     >
                       <RefreshCw className={`h-3.5 w-3.5 ${recalcBusy ? 'animate-spin' : ''}`} /> {recalcBusy ? 'Recalculating…' : 'Recalculate drums'}
                     </button>
+                    <TechQuoteRematchAll token={token} inquiryId={detail.inquiryId} canEdit={canEdit} disabled={technical.lines.length === 0} onChanged={onCableChanged} />
                     {!addingCable && (
                       <button type="button" className="eq-btn2 inline-flex items-center gap-1" onClick={() => setAddingCable(true)} data-testid="techquote-open-add-cable">
                         <Plus className="h-3.5 w-3.5" /> Add cable
@@ -440,6 +451,7 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
               <TechQuoteCableGrid
                 lines={technical.lines}
                 canEdit={canEdit}
+                renderLineExtra={(line) => <TechQuoteLineCablePanel token={token} inquiryId={detail.inquiryId} line={line} canEdit={canEdit} onChanged={onCableChanged} />}
                 busyLineId={busyLineId}
                 drums={technical.drums}
                 onSaveDescription2={(line, value) =>

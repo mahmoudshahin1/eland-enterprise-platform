@@ -190,7 +190,7 @@ export async function addQuotationCablesInBulk(inquiryId: string, body: Record<s
             custom: true,
             description,
             requestedLengthMeters: length,
-            source: 'DESIGN_FILE',
+            source: file ? 'DESIGN_FILE' : 'PARAMETERS',
             notes: use ? `Specs from ${String(use.reference ?? '')}`.trim() : '',
             designFile: file ? { fileName: file.fileName, mimeType: file.mimeType, contentBase64: file.contentBase64 } : undefined,
             spec: params,
