@@ -227,7 +227,8 @@ export function canTakeRow(row: Pick<FlowListRow, 'stage' | 'toStatus' | 'holder
 // ---------------------------------------------------------------------------------------------
 // The manager dashboard: what a click on a ring, card or engineer shows in the table
 
-export type LiveScope = 'all' | 'box' | 'done_today' | 'returned';
+/** received_today: every version sent to the office today (done or not); received_today_open: those not finished yet. */
+export type LiveScope = 'all' | 'box' | 'done_today' | 'returned' | 'received_today' | 'received_today_open';
 
 export interface LiveView {
   scope: LiveScope;
@@ -254,6 +255,8 @@ export type LiveCardKey =
 
 export type LiveTarget =
   | { kind: 'region'; region: MarketRegion | ''; label: string }
+  /** The "Received today" rings and meter: today's arrivals (in a region, or all), or those not done yet. */
+  | { kind: 'received'; region: MarketRegion | ''; label: string; openOnly?: boolean }
   | { kind: 'card'; card: LiveCardKey }
   | { kind: 'engineer'; userId: string; name: string }
   | { kind: 'teamBox'; region: MarketRegion | ''; label: string };
@@ -263,6 +266,12 @@ export function liveView(target: LiveTarget): LiveView {
   switch (target.kind) {
     case 'region':
       return target.region ? { scope: 'all', filter: { ...f, region: target.region }, label: `Open quotations: ${target.label}` } : LIVE_DEFAULT_VIEW;
+    case 'received':
+      return {
+        scope: target.openOnly ? 'received_today_open' : 'received_today',
+        filter: { ...f, region: target.region },
+        label: `${target.openOnly ? 'Received today, not done yet' : 'Received today'}${target.region ? `: ${target.label}` : ''}`,
+      };
     case 'teamBox':
       return { scope: 'box', filter: { ...f, region: target.region }, label: `In the box: ${target.label}` };
     case 'engineer':

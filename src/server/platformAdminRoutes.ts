@@ -127,7 +127,13 @@ function handleAuthError(err: unknown, res: { status: (n: number) => { json: (b:
     return res.status(status).json({ error: err.message, code: err.code });
   }
   const e = err as Error & { code?: string; http?: number };
-  return res.status(e.http || 403).json({ error: e.message, code: e.code || 'FORBIDDEN' });
+  return res.status(otherErrorStatus(e)).json({ error: e.message, code: e.code || 'FORBIDDEN' });
+}
+
+/** A database that cannot be reached is a server problem (503), not a refusal (403). */
+export function otherErrorStatus(e: { code?: string; http?: number }): number {
+  if (e.http) return e.http;
+  return e.code === 'DB_UNAVAILABLE' ? 503 : 403;
 }
 
 // Dashboard KPIs (real data)

@@ -5,24 +5,27 @@
  */
 import type { Prisma, QuotationMarketRegion } from '@prisma/client';
 import type { RequestActor } from './auth';
-import { getPrisma } from './db';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import { MARKET_REGIONS, REGION_LABEL, computeFlowCounters, workingDaysBetween } from '../domain/quotationFlow';
 import { SALES_WHERE_NOW, SALES_WHERE_NOW_LABEL, isOpenForSales, salesWhereNow, type SalesWhereNow } from '../domain/salesDashboard';
 import { cairoMonthStartYmd, cairoYmd, lastWorkingDays } from '../domain/technicalOfficeMetrics';
-import { QuotationFlowError, SALES_NEVER_SENT, cairoDayStart, requireActor, salesOwnerWhere, userNames } from './quotationFlowService';
+import {
+  LIVE_INQUIRY,
+  QuotationFlowError,
+  cairoDayStart,
+  prismaOrThrow,
+  requireActor,
+  salesListWhere,
+  salesWhereNowWhere,
+  userNames,
+  type SalesListFilter,
+} from './quotationFlowService';
 
 const TREND_DAYS = 20;
 const TURNAROUND_DAYS = 30;
 const TURNAROUND_LIMIT = 500;
 const LEADERBOARD_DAYS = 90;
 const OLDEST_LISTED = 6;
-
-function prismaOrThrow() {
-  const prisma = getPrisma();
-  if (!prisma) throw new QuotationFlowError('The database is not available.', 'DB_UNAVAILABLE');
-  return prisma;
-}
 
 function isSalesManager(actor: RequestActor): boolean {
   const roles = [...(actor.roles || []), actor.role || ''].map((r) => String(r).toUpperCase());
@@ -31,6 +34,8 @@ function isSalesManager(actor: RequestActor): boolean {
 
 type RegionKey = QuotationMarketRegion | 'NONE';
 const REGION_KEYS: RegionKey[] = [...MARKET_REGIONS, 'NONE'];
+/** The groups of the manager's per-rep table (drafts are not counted per rep). */
+const REP_GROUPS: SalesWhereNow[] = ['TECHNICAL_OFFICE', 'PROCUREMENT', 'COSTING', 'RETURNED', 'PRICED'];
 
 function emptyCounts(): Record<SalesWhereNow, number> {
   return Object.fromEntries(SALES_WHERE_NOW.map((w) => [w, 0])) as Record<SalesWhereNow, number>;
@@ -41,25 +46,22 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
   if (!who.roles.sales) throw new QuotationFlowError('Only Sales sees the Sales dashboard.', 'FORBIDDEN');
   const prisma = prismaOrThrow();
   const team = isSalesManager(actor);
-  const mine: Prisma.CommercialInquiryWhereInput = team ? {} : salesOwnerWhere(actor, who.id);
-  const current: Prisma.CommercialInquiryWhereInput = { AND: [{ isCurrent: true }, mine] };
+  const scope = team ? 'all' : 'mine';
+  // Every count below uses the Sales list's own condition, so the list a card opens shows its number.
+  const listWhere = (f: SalesListFilter) => salesListWhere({ scope, ...f }, { actor, userId: who.id });
   const flowOwner: Prisma.QuotationFlowWhereInput = team ? {} : { salesUserId: who.id };
-  const monthStart = cairoDayStart(cairoMonthStartYmd(now)) ?? now;
+  const monthStartYmd = cairoMonthStartYmd(now);
   const trendDays = lastWorkingDays(now, TREND_DAYS);
   const trendStart = cairoDayStart(trendDays[0]) ?? now;
+  const leadersFrom = cairoYmd(new Date(now.getTime() - LEADERBOARD_DAYS * 86_400_000));
 
-  // By region and where now: one grouped count per region on the path, one for versions never sent.
-  const regionWhere = (r: RegionKey): Prisma.CommercialInquiryWhereInput => ({ marketRegion: r === 'NONE' ? null : r });
-  const [onPath, neverSent, sends, completed, oldest, leaders, perRep] = await Promise.all([
-    Promise.all(
-      REGION_KEYS.map((r) =>
-        prisma.quotationFlow.groupBy({ by: ['stage', 'toStatus'], where: { inquiry: { AND: [current, regionWhere(r)] } }, _count: { _all: true } })
-      )
-    ),
-    prisma.commercialInquiry.groupBy({ by: ['marketRegion'], where: { AND: [current, SALES_NEVER_SENT] }, _count: { _all: true } }),
+  // By region and where now: one grouped count per group.
+  const [perGroup, sentMonth, sends, completed, oldest, leaders, perRep] = await Promise.all([
+    Promise.all(SALES_WHERE_NOW.map((w) => prisma.commercialInquiry.groupBy({ by: ['marketRegion'], where: listWhere({ whereNow: w }), _count: { _all: true } }))),
+    prisma.commercialInquiry.count({ where: listWhere({ sentFrom: monthStartYmd }) }),
     prisma.quotationFlowEvent.findMany({
-      where: { createdAt: { gte: new Date(Math.min(monthStart.getTime(), trendStart.getTime())) }, action: 'send_to_technical_office', ...(team ? {} : { actorUserId: who.id }) },
-      select: { inquiryId: true, createdAt: true, actorUserId: true },
+      where: { createdAt: { gte: trendStart }, action: 'send_to_technical_office', ...(team ? {} : { actorUserId: who.id }) },
+      select: { inquiryId: true, createdAt: true },
     }),
     prisma.quotationFlow.findMany({
       where: { ...flowOwner, lastAction: 'costing_complete', lastActionAt: { gte: new Date(now.getTime() - TURNAROUND_DAYS * 86_400_000) } },
@@ -70,7 +72,7 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
     prisma.quotationFlow.findMany({
       where: {
         ...flowOwner,
-        inquiry: { isCurrent: true, status: { notIn: ['CANCELLED', 'CLOSED'] } },
+        inquiry: LIVE_INQUIRY,
         OR: [{ stage: { in: ['TECHNICAL_OFFICE', 'PROCUREMENT', 'COSTING', 'COSTING_QUESTION'] } }, { stage: 'SALES', toStatus: 'RETURNED_TO_SALES' }],
         sentToTechnicalOfficeAt: { not: null },
       },
@@ -80,31 +82,30 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
     }),
     prisma.commercialInquiry.groupBy({
       by: ['customerName'],
-      where: { AND: [current, { createdAt: { gte: new Date(now.getTime() - LEADERBOARD_DAYS * 86_400_000) } }, { OR: [{ quotationFlow: { isNot: null } }, SALES_NEVER_SENT] }] },
+      where: listWhere({ dateFrom: leadersFrom }),
       _count: { _all: true },
       orderBy: { _count: { customerName: 'desc' } },
       take: 5,
     }),
     team
-      ? prisma.quotationFlow.groupBy({ by: ['salesUserId', 'stage', 'toStatus'], where: { salesUserId: { not: null }, inquiry: { isCurrent: true } }, _count: { _all: true } })
-      : Promise.resolve([] as Array<{ salesUserId: string | null; stage: string; toStatus: string; _count: { _all: number } }>),
+      ? Promise.all(
+          REP_GROUPS.map((w) =>
+            prisma.quotationFlow.groupBy({ by: ['salesUserId'], where: { salesUserId: { not: null }, inquiry: salesWhereNowWhere(w) }, _count: { _all: true } })
+          )
+        )
+      : Promise.resolve([] as Array<Array<{ salesUserId: string | null; _count: { _all: number } }>>),
   ]);
 
   // Region x where-now matrix.
   const byRegion = Object.fromEntries(REGION_KEYS.map((r) => [r, emptyCounts()])) as Record<RegionKey, Record<SalesWhereNow, number>>;
-  REGION_KEYS.forEach((r, i) => {
-    for (const g of onPath[i]) {
-      const w = salesWhereNow(g);
-      if (w) byRegion[r][w] += g._count._all;
-    }
+  SALES_WHERE_NOW.forEach((w, i) => {
+    for (const g of perGroup[i]) byRegion[(g.marketRegion ?? 'NONE') as RegionKey][w] += g._count._all;
   });
-  for (const g of neverSent) byRegion[(g.marketRegion ?? 'NONE') as RegionKey].DRAFT += g._count._all;
   const byWhereNow = emptyCounts();
   for (const r of REGION_KEYS) for (const w of SALES_WHERE_NOW) byWhereNow[w] += byRegion[r][w];
   const open = SALES_WHERE_NOW.filter(isOpenForSales).reduce((n, w) => n + byWhereNow[w], 0);
 
-  // Sent to the Technical Office: this month, and per working day for the trend.
-  const sentMonth = new Set(sends.filter((s) => s.createdAt >= monthStart).map((s) => s.inquiryId)).size;
+  // Sent to the Technical Office per working day, for the trend.
   const trendCounts = new Map(trendDays.map((d) => [d, new Set<string>()]));
   for (const s of sends) trendCounts.get(cairoYmd(s.createdAt))?.add(s.inquiryId);
   const trend = trendDays.map((day) => ({ day, total: trendCounts.get(day)?.size ?? 0 }));
@@ -136,24 +137,23 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
   const avgTurnaroundDays = turnarounds.length ? Math.round((turnarounds.reduce((n, v) => n + v, 0) / turnarounds.length) * 10) / 10 : null;
 
   // A row per rep for the manager.
-  const repIds = [...new Set(perRep.map((g) => g.salesUserId).filter((v): v is string => Boolean(v)))];
-  const names = await userNames(repIds);
+  const repCount = (w: SalesWhereNow, id: string) => perRep[REP_GROUPS.indexOf(w)]?.find((g) => g.salesUserId === id)?._count._all ?? 0;
+  const repIds = [...new Set(perRep.flat().map((g) => g.salesUserId).filter((v): v is string => Boolean(v)))];
+  const [names, repSent] = await Promise.all([
+    userNames(repIds),
+    team && repIds.length
+      ? prisma.quotationFlow.groupBy({ by: ['salesUserId'], where: { salesUserId: { in: repIds }, inquiry: listWhere({ sentFrom: monthStartYmd }) }, _count: { _all: true } })
+      : Promise.resolve([] as Array<{ salesUserId: string | null; _count: { _all: number } }>),
+  ]);
   const reps = repIds
-    .map((id) => {
-      const counts = emptyCounts();
-      for (const g of perRep.filter((x) => x.salesUserId === id)) {
-        const w = salesWhereNow(g);
-        if (w) counts[w] += g._count._all;
-      }
-      return {
-        id,
-        name: names.get(id) ?? 'Sales user',
-        open: SALES_WHERE_NOW.filter((w) => w !== 'DRAFT' && isOpenForSales(w)).reduce((n, w) => n + counts[w], 0),
-        waitingOnSales: counts.RETURNED,
-        priced: counts.PRICED,
-        sentMonth: new Set(sends.filter((s) => s.actorUserId === id && s.createdAt >= monthStart).map((s) => s.inquiryId)).size,
-      };
-    })
+    .map((id) => ({
+      id,
+      name: names.get(id) ?? 'Sales user',
+      open: REP_GROUPS.filter(isOpenForSales).reduce((n, w) => n + repCount(w, id), 0),
+      waitingOnSales: repCount('RETURNED', id),
+      priced: repCount('PRICED', id),
+      sentMonth: repSent.find((g) => g.salesUserId === id)?._count._all ?? 0,
+    }))
     .sort((a, b) => b.open - a.open || a.name.localeCompare(b.name));
 
   return {
@@ -167,6 +167,7 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
       atTechnicalOffice: byWhereNow.TECHNICAL_OFFICE,
       atCosting: byWhereNow.COSTING,
       sentMonth,
+      sentMonthFrom: monthStartYmd,
       avgTurnaroundDays,
       turnaroundMeasured: turnarounds.length,
     },
@@ -186,6 +187,8 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
       days: Math.round(workingDaysBetween(o.sentToTechnicalOfficeAt as Date, now) * 10) / 10,
     })),
     customers: leaders.map((l) => ({ name: l.customerName, quotations: l._count._all })),
+    /** The first day the top customers count from (the list a bar opens starts there too). */
+    customersFrom: leadersFrom,
     reps,
     attention: [
       { key: 'RETURNED', label: 'Returned to Sales', detail: 'Change and send again', count: byWhereNow.RETURNED, tone: 'warning' as const },

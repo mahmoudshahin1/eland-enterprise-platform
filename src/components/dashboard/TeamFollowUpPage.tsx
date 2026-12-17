@@ -7,7 +7,8 @@ import type { FollowUpScope } from '../../services/technicalOfficeDashboardApiSe
 import { DashboardShell } from './DashboardShell';
 import { LoadSection, NowSection, OutputSection, TeamsSection, TimeQualitySection } from './FollowUpSections';
 import { useTeamFollowUp } from './useDashboardData';
-import { followNowLink } from './dashboardLinks';
+import { followNowLink, type FollowNowCard } from './dashboardLinks';
+import { followUpAttention } from './attentionModels';
 
 export interface TeamFollowUpPageProps {
   scope: FollowUpScope;
@@ -45,6 +46,7 @@ export const TeamFollowUpPage: React.FC<TeamFollowUpPageProps> = ({ scope: start
     } else onBack?.();
   };
   const data = page.data;
+  const nowLink = (card: FollowNowCard) => followNowLink(card, at.scope, at.id, ownPage, currentUser?.id);
 
   return (
     <div className="space-y-4" data-testid="team-follow-up">
@@ -82,12 +84,13 @@ export const TeamFollowUpPage: React.FC<TeamFollowUpPageProps> = ({ scope: start
         error={page.error}
         onRefresh={() => void page.refresh()}
         note="Working days are Sunday to Thursday, hold time left out. This week starts on Sunday."
+        attention={data ? followUpAttention(data).map((a) => ({ ...a, onPick: () => navigate(nowLink(a.target)) })) : null}
       >
         {data && (
           <>
             {data.limited && <p className="bg-amber-50 px-3 py-2 text-[12px] text-amber-900">This month has more finished work than one page reads; the oldest finished rounds are left out of the averages.</p>}
-            <NowSection page={data} onPick={(card) => navigate(followNowLink(card, at.scope, at.id, ownPage))} onOpenQuotation={(id) => navigate(`/internal/technical-office/quotations/${encodeURIComponent(id)}`)} />
-            <OutputSection page={data} />
+            <NowSection page={data} onPick={(card) => navigate(nowLink(card))} onOpenQuotation={(id) => navigate(`/internal/technical-office/quotations/${encodeURIComponent(id)}`)} />
+            <OutputSection page={data} onOpenToday={() => navigate(nowLink('doneToday'))} />
             <TimeQualitySection page={data} />
             {data.scope !== 'engineer' && <LoadSection page={data} onOpenEngineer={(id) => go('engineer', id)} />}
             <TeamsSection page={data} onOpenTeam={(region) => go('team', region)} />

@@ -74,6 +74,11 @@ export function salesTimer(counters: { technicalOfficeWorkingDays: number; techn
 }
 
 export const VIP_TO_STATES = ['SUBMITTED_TO_TO', 'TO_IN_REVIEW', 'CABLE_CREATED', 'RETURNED_TO_TO'] as const;
+/**
+ * States in which a VIP request can be (re)assigned: the VIP workflow's own rule (customCableWorkflow
+ * 'assign'). A built cable waiting for approval (CABLE_CREATED) is with the office but cannot be.
+ */
+export const VIP_ASSIGNABLE_STATES = ['SUBMITTED_TO_TO', 'RETURNED_TO_TO', 'TO_IN_REVIEW'] as const;
 /** States a VIP request reaches once the Technical Office is done with it. */
 export const VIP_AFTER_TO_STATES = ['COSTING_IN_PROGRESS', 'COSTING_APPROVAL', 'SALES_READY', 'CUSTOMER_NOTIFIED'] as const;
 
@@ -119,10 +124,14 @@ export interface AssignRow {
   versionNo: number | null;
   /** VIP: the request numbers in the row. */
   requestNumbers: string[];
-  /** VIP: the requests still with the office (Assign covers them all). */
+  /** VIP: the requests still with the office. */
   requestIds: string[];
-  /** Sales: the quotation's inquiry id. */
+  /** VIP: the requests Assign can move now (VIP_ASSIGNABLE_STATES); Assign covers only these. */
+  assignableRequestIds: string[];
+  /** Sales: the quotation's inquiry id. VIP: the inquiry the requests belong to, if any. */
   inquiryId: string | null;
+  /** VIP: the build page's group (vipCableBuildPath): the inquiry id, or request:<id> for a lone request. */
+  vipGroupKey: string | null;
   customerName: string;
   projectName: string | null;
   cableCount: number;
@@ -136,10 +145,19 @@ export interface AssignRow {
   statusLabel: string;
   assigneeId: string | null;
   assigneeName: string | null;
+  /** VIP: every engineer holding one of its open requests (Sales: the holder, if any). */
+  assigneeIds: string[];
   timer: AssignTimer;
   attachmentCount: number;
   /** For the order of a finished list. */
   lastActionAt: string | null;
+  /**
+   * The list's order (compareAssignRows): for a Sales row the same fields the database sorts the
+   * Technical Office list on (stage entry time, then the path row id), so a page cut from the merged
+   * list never skips or repeats a row; for a VIP row its first request's time and its key.
+   */
+  sortAt: string | null;
+  sortKey: string;
   isUpdate: boolean;
   /** Sales: where the quotation is on its path, for the row's buttons (the server rule decides). */
   flow: { stage: string; toStatus: string; holderUserId: string | null } | null;
@@ -191,6 +209,8 @@ export function vipAssignRows(requests: VipRequestRef[], now: Date): AssignRow[]
       versionNo: first.versionNo,
       requestNumbers: list.map((r) => r.requestNumber),
       requestIds: open.map((r) => r.id),
+      vipGroupKey: first.inquiryId || `request:${first.id}`,
+      assignableRequestIds: open.filter((r) => (VIP_ASSIGNABLE_STATES as readonly string[]).includes(r.state)).map((r) => r.id),
       inquiryId: first.inquiryId,
       customerName: first.customerName,
       projectName: first.projectName,
@@ -204,9 +224,12 @@ export function vipAssignRows(requests: VipRequestRef[], now: Date): AssignRow[]
       statusLabel: status.label,
       assigneeId: assignees.length === 1 ? assignees[0] : null,
       assigneeName,
+      assigneeIds: assignees,
       timer: open.length ? vipTimer(timerFrom.updatedAt, timerFrom.state, now) : { tone: 'DONE', label: 'Sent on from the office' },
       attachmentCount: 0,
       lastActionAt: new Date(Math.max(...list.map((r) => r.updatedAt.getTime()))).toISOString(),
+      sortAt: sentAt.toISOString(),
+      sortKey: `V:${key}`,
       isUpdate: (first.versionNo ?? 1) > 1,
       flow: null,
     });
@@ -235,12 +258,17 @@ export function vipRowMatchesView(row: AssignRow, view: AssignView): boolean {
   }
 }
 
-/** Urgent first, then the oldest arrival; a finished list shows the newest step first. */
+/**
+ * Urgent first, then the oldest arrival; a finished list shows the newest step first. For Sales rows
+ * this is exactly the database's order of the Technical Office list (priority desc, stage entry asc,
+ * id asc; done: last step desc, id asc), so merging the first rows of that list stays in one order.
+ */
 export function compareAssignRows(view: AssignView) {
+  const key = (a: AssignRow, b: AssignRow) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0);
   return (a: AssignRow, b: AssignRow): number => {
-    if (view === 'done_today') return (b.lastActionAt ?? '').localeCompare(a.lastActionAt ?? '') || a.key.localeCompare(b.key);
+    if (view === 'done_today') return (b.lastActionAt ?? '').localeCompare(a.lastActionAt ?? '') || key(a, b);
     const urgent = (r: AssignRow) => (r.priority === 'URGENT' ? 0 : 1);
-    return urgent(a) - urgent(b) || (a.sentAt ?? '').localeCompare(b.sentAt ?? '') || a.key.localeCompare(b.key);
+    return urgent(a) - urgent(b) || (a.sortAt ?? '').localeCompare(b.sortAt ?? '') || key(a, b);
   };
 }
 
@@ -251,8 +279,12 @@ export interface AssignListFilter {
   priority?: string;
   /** An engineer id, or 'none' for nobody. */
   engineerId?: string;
+  /** Held by one of these engineers, or 'any' for held by anyone (the follow-up pages' team and office). */
+  holderIds?: string[] | 'any';
   dateFrom?: Date | null;
   dateToExclusive?: Date | null;
+  /** Sent to the office before this instant (the start of a Cairo day). */
+  sentBefore?: Date | null;
   /** Sales-only filters: a VIP row never matches them. */
   salesOnly?: boolean;
 }
@@ -266,8 +298,11 @@ export function vipRowMatchesFilter(row: AssignRow, f: AssignListFilter): boolea
   if (f.region && row.marketRegion !== f.region) return false;
   if (f.priority && row.priority !== f.priority) return false;
   if (f.engineerId === 'none' && row.status !== 'unassigned') return false;
-  if (f.engineerId && f.engineerId !== 'none' && row.assigneeId !== f.engineerId) return false;
+  if (f.engineerId && f.engineerId !== 'none' && !row.assigneeIds.includes(f.engineerId)) return false;
+  if (f.holderIds === 'any' && row.assigneeIds.length === 0) return false;
+  if (Array.isArray(f.holderIds) && !row.assigneeIds.some((id) => (f.holderIds as string[]).includes(id))) return false;
   if (f.dateFrom && (!row.sentAt || new Date(row.sentAt) < f.dateFrom)) return false;
   if (f.dateToExclusive && (!row.sentAt || new Date(row.sentAt) >= f.dateToExclusive)) return false;
+  if (f.sentBefore && (!row.sentAt || new Date(row.sentAt) >= f.sentBefore)) return false;
   return true;
 }

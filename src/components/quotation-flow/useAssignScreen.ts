@@ -10,12 +10,13 @@ import { useAssignSummary } from '../dashboard/useDashboardData';
 import { liveTopics } from '../../domain/liveTopics';
 import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 import { filterKey, filterQuery, type FlowFilterValue } from './ToFlowModel';
+import { vipAssignOutcome } from './AssignModel';
 
 export const ASSIGN_PAGE_SIZE = 25;
 export const ASSIGN_REFRESH_MS = 30_000;
 const ASSIGN_TOPICS = [liveTopics.quotations, liveTopics.requests];
 
-export function useAssignScreen(token: string, view: AssignView, source: AssignSource | '', filter: FlowFilterValue) {
+export function useAssignScreen(token: string, view: AssignView, source: AssignSource | '', filter: FlowFilterValue, holder: string | null = null, sentBefore: string | null = null) {
   const summary = useAssignSummary();
   const [page, setPage] = useState(1);
   const [data, setData] = useState<AssignPage | null>(null);
@@ -37,7 +38,8 @@ export function useAssignScreen(token: string, view: AssignView, source: AssignS
           page: p,
           pageSize: ASSIGN_PAGE_SIZE,
           search: q.search,
-          region: q.region,
+          // The Technical Office lists have no "no region" filter (the Sales list's NONE).
+          region: q.region === 'NONE' ? '' : q.region,
           priority: q.priority,
           customer: q.customer,
           refNo: q.refNo,
@@ -46,8 +48,14 @@ export function useAssignScreen(token: string, view: AssignView, source: AssignS
           salesUserId: q.salesUserId,
           engineerId: q.engineerId,
           hasAttachments: q.hasAttachments,
+          holder: holder ?? undefined,
+          sentBefore: sentBefore ?? undefined,
         });
-        if (mine === ticket.current) setData(next);
+        if (mine === ticket.current) {
+          setData(next);
+          // The server stops at its deepest page: show the page it served.
+          if (next.page !== p) setPage(next.page);
+        }
       } catch (e) {
         if (mine === ticket.current) setError(flowErrorMessage(e, 'The list could not be loaded.'));
       } finally {
@@ -55,7 +63,7 @@ export function useAssignScreen(token: string, view: AssignView, source: AssignS
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [token, view, source, filterKey(filter)]
+    [token, view, source, filterKey(filter), holder, sentBefore]
   );
 
   useEffect(() => {
@@ -72,16 +80,31 @@ export function useAssignScreen(token: string, view: AssignView, source: AssignS
     await Promise.all([summary.refresh(), load(page)]);
   };
 
-  /** Sales: the path's Assign step; VIP: each request of the row still with the office. */
+  /**
+   * Sales: the path's Assign step. VIP: each request of the row the workflow lets be assigned; every
+   * one is tried, and a partial result says which requests did not move and why.
+   */
   const assign = async (row: AssignRow, engineerId: string, comment: string) => {
     try {
       if (row.kind === 'SALES' && row.inquiryId) {
-        await quotationFlowApi.runAction(token, row.inquiryId, { action: 'assign', targetUserId: engineerId, ...(comment ? { comment } : {}) });
-      } else {
-        for (const id of row.requestIds) await assignCustomCableRequestApi(token, id, engineerId);
+        try {
+          await quotationFlowApi.runAction(token, row.inquiryId, { action: 'assign', targetUserId: engineerId, ...(comment ? { comment } : {}) });
+        } catch (e) {
+          throw new Error(flowErrorMessage(e, 'Assign did not go through.'));
+        }
+        return;
       }
-    } catch (e) {
-      throw new Error(flowErrorMessage(e, 'Assign did not go through.'));
+      const ids = row.assignableRequestIds;
+      const failures: Array<{ requestNumber: string; message: string }> = [];
+      for (const [i, id] of ids.entries()) {
+        try {
+          await assignCustomCableRequestApi(token, id, engineerId);
+        } catch (e) {
+          failures.push({ requestNumber: row.requestNumbers[row.requestIds.indexOf(id)] ?? `Request ${i + 1}`, message: flowErrorMessage(e, 'not assigned') });
+        }
+      }
+      const outcome = vipAssignOutcome(ids.length, failures);
+      if (!outcome.ok) throw new Error(outcome.message ?? 'Assign did not go through.');
     } finally {
       await refresh();
     }

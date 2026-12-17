@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { FlowCounters, SalesFlowListRow } from '../../services/quotationFlowApiService';
 import { intakeSendBlocker, saveIntakeExtras, sendCreatedQuotation } from '../inquiry-quotation/RfqIntakeWorkspace';
 import type { FlowActionInput } from '../../services/quotationFlowApiService';
-import { SALES_STAGE_FILTERS, SalesPathTable, canEditRouting, lastActionLabel, salesListQuery, salesWhereNow } from './SalesTechnicalPathWorkspace';
+import { SALES_STAGE_FILTERS, SalesPathTable, canEditRouting, lastActionLabel, salesLinkFilterText, salesListQuery, salesWhereNow } from './SalesTechnicalPathWorkspace';
 
 const counters: FlowCounters = {
   totalWorkingDays: 4.5,
@@ -61,6 +61,10 @@ describe('Sales Technical Office path', () => {
       status: undefined,
       region: undefined,
       search: undefined,
+      whereNow: undefined,
+      customer: undefined,
+      dateFrom: undefined,
+      sentFrom: undefined,
     });
     const q = salesListQuery({ scope: 'all', status: 'COSTING_QUESTION', region: 'LOCAL', search: ' acme ' }, 3);
     assert.equal(q.scope, undefined);
@@ -72,6 +76,15 @@ describe('Sales Technical Office path', () => {
       SALES_STAGE_FILTERS.map((s) => s.value),
       ['', 'SALES', 'TECHNICAL_OFFICE', 'PROCUREMENT', 'COSTING', 'COSTING_QUESTION', 'CLOSED']
     );
+  });
+
+  it('a dashboard link\'s filters go to the server as they came and are named over the list (review fx-4 #1, #18)', () => {
+    const q = salesListQuery({ scope: 'all', status: '', region: 'NONE', search: '', whereNow: 'DRAFT,RETURNED', customer: 'Acme', dateFrom: '2026-09-18', sentFrom: '2026-12-01' }, 1);
+    assert.deepEqual([q.whereNow, q.region, q.customer, q.dateFrom, q.sentFrom], ['DRAFT,RETURNED', 'NONE', 'Acme', '2026-09-18', '2026-12-01']);
+    assert.equal(salesLinkFilterText({}), '');
+    const text = salesLinkFilterText({ whereNow: 'OPEN', customer: 'Acme', sentFrom: '2026-12-01' });
+    assert.match(text, /customer Acme/);
+    assert.match(text, /sent to the Technical Office since 2026-12-01/);
   });
 
   it('lets Sales set region and priority only on the current version before it is sent', () => {

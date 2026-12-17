@@ -4,6 +4,7 @@
  */
 import type { AssignRow, AssignSource, AssignSummary, AssignTimerTone, AssignView } from '../../services/technicalOfficeDashboardApiService';
 import { rowFlowActions, type FlowUser } from './ToFlowModel';
+import { vipCableBuildPath } from '../../domain/technicalOfficeTabs';
 
 export interface AssignCardDef {
   view: AssignView;
@@ -43,20 +44,30 @@ export function cardCount(summary: AssignSummary | null, view: AssignView, sourc
 
 /**
  * Whether the manager may assign the row now. A Sales quotation follows the path rule (the server
- * rule, the same buttons the quotation page shows); a VIP row while one of its requests is still with
- * the office.
+ * rule, the same buttons the quotation page shows); a VIP row while one of its requests can still be
+ * assigned.
  */
 export function canAssignRow(row: AssignRow, user: FlowUser | null | undefined): boolean {
-  if (row.kind === 'VIP') return row.status !== 'done' && row.requestIds.length > 0;
+  // Only requests the VIP workflow lets be assigned (waiting, returned or in design; not a built cable).
+  if (row.kind === 'VIP') return row.status !== 'done' && row.assignableRequestIds.length > 0;
   if (!row.flow || !row.inquiryId) return false;
   return rowFlowActions(row.flow as Parameters<typeof rowFlowActions>[0], user).includes('assign');
 }
 
-/** Where a click on the row goes: the Technical Office quotation page, or the VIP request page. */
+/** Where a click on the row goes: the Technical Office quotation page, or the VIP build page of its inquiry (done rows too). */
 export function assignRowLink(row: AssignRow): string | null {
   if (row.kind === 'SALES') return row.inquiryId ? `/internal/technical-office/quotations/${encodeURIComponent(row.inquiryId)}` : null;
-  const first = row.requestIds[0] ?? null;
-  return first ? `/internal/technical-office/requests/${encodeURIComponent(first)}` : null;
+  const group = row.vipGroupKey ?? row.inquiryId;
+  return group ? vipCableBuildPath(group) : null;
+}
+
+/** What a VIP Assign did: every request moved, some, or none (with the first reason). */
+export function vipAssignOutcome(total: number, failures: Array<{ requestNumber: string; message: string }>): { ok: boolean; message: string | null } {
+  if (failures.length === 0) return { ok: true, message: null };
+  const done = total - failures.length;
+  const why = failures.map((f) => `${f.requestNumber}: ${f.message}`).join('; ');
+  if (done === 0) return { ok: false, message: `Assign did not go through. ${why}` };
+  return { ok: false, message: `Assigned ${done} of ${total} cable requests. Not assigned: ${why}` };
 }
 
 export function timerToneClass(tone: AssignTimerTone): string {

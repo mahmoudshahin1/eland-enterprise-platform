@@ -4,28 +4,21 @@
  * VIP request counts so the one dashboard covers both kinds of work.
  */
 import type { RequestActor } from './auth';
-import { getPrisma } from './db';
 import {
   COUNTER_DEPARTMENT_LABEL,
   computeFlowCounters,
   workingDaysBetween,
   type CounterDepartment,
 } from '../domain/quotationFlow';
-import { todayForecast, DAY_MS } from '../domain/technicalOfficeMetrics';
+import { todayForecast, DAY_MS, cairoYmd } from '../domain/technicalOfficeMetrics';
 import type { AssignView } from '../domain/technicalOfficeAssign';
-import { LIVE_INQUIRY, QuotationFlowError, cairoStartOfToday, getTechnicalOfficeManagerDashboard, requireActor } from './quotationFlowService';
+import { LIVE_INQUIRY, QuotationFlowError, cairoStartOfToday, prismaOrThrow, getTechnicalOfficeManagerDashboard, requireActor } from './quotationFlowService';
 import { readVipAssignRows } from './technicalOfficeAssignService';
-
-function prismaOrThrow() {
-  const prisma = getPrisma();
-  if (!prisma) throw new QuotationFlowError('The database is not available.', 'DB_UNAVAILABLE');
-  return prisma;
-}
 
 /** Where a click on an attention item goes: a card of the live dashboard or of the Assign screen. */
 export type AttentionTarget =
   | { screen: 'live'; card: 'late' | 'atProcurement' | 'returnedToSales' | 'inBox' }
-  | { screen: 'assign'; view: AssignView; source?: 'SALES' | 'VIP' };
+  | { screen: 'assign'; view: AssignView; source?: 'SALES' | 'VIP'; sentBefore?: string };
 
 export interface AttentionItem {
   key: string;
@@ -117,8 +110,17 @@ async function buildBottleneck(now: Date) {
       avgDaysPerQuotation: measured ? round(totals[d] / measured) : null,
     };
   });
-  const slowest = [...rows].filter((r) => (r.avgDaysPerQuotation ?? r.avgWaitNowDays ?? 0) > 0).sort((a, b) => (b.avgDaysPerQuotation ?? b.avgWaitNowDays ?? 0) - (a.avgDaysPerQuotation ?? a.avgWaitNowDays ?? 0))[0];
-  return { days: BOTTLENECK_DAYS, measured, departments: rows, slowest: slowest?.department ?? null };
+  return { days: BOTTLENECK_DAYS, measured, departments: rows, slowest: slowestDepartment(rows, measured) };
+}
+
+/**
+ * The department the bars show as slowest. The bars plot the measured average only, so with nothing
+ * measured there is no slowest (the text then says nothing is measured, matching the empty bars).
+ */
+export function slowestDepartment(rows: Array<{ department: CounterDepartment; avgDaysPerQuotation: number | null }>, measured: number): CounterDepartment | null {
+  if (!measured) return null;
+  const top = rows.filter((r) => (r.avgDaysPerQuotation ?? 0) > 0).sort((a, b) => (b.avgDaysPerQuotation ?? 0) - (a.avgDaysPerQuotation ?? 0))[0];
+  return top?.department ?? null;
 }
 
 async function bottleneck(now: Date) {
@@ -155,7 +157,7 @@ export async function getTechnicalOfficeManagerInsights(actor: RequestActor, now
     { key: 'late', label: 'Late quotations', detail: 'Over 3 working days at the office', count: s.late, tone: 'critical', target: { screen: 'live', card: 'late' } },
     { key: 'vipLate', label: 'VIP requests past their SLA', detail: 'Over 24 hours with the office', count: vipCounts.late, tone: 'critical', target: { screen: 'assign', view: 'late', source: 'VIP' } },
     { key: 'near', label: 'Close to the limit', detail: 'Within a working day of 3 days, or VIP at risk', count: s.nearLimit + vipCountsNear, tone: 'warning', target: { screen: 'assign', view: 'near_limit' } },
-    { key: 'waitingBox', label: 'In the box since yesterday', detail: 'Nobody took them yet', count: waitingSinceYesterday, tone: 'warning', target: { screen: 'assign', view: 'unassigned', source: 'SALES' } },
+    { key: 'waitingBox', label: 'In the box since yesterday', detail: 'Nobody took them yet', count: waitingSinceYesterday, tone: 'warning', target: { screen: 'assign', view: 'unassigned', source: 'SALES', sentBefore: cairoYmd(now) } },
     { key: 'vipUnassigned', label: 'VIP requests without an engineer', detail: 'Assign them from the Assign screen', count: vipCounts.unassigned, tone: 'warning', target: { screen: 'assign', view: 'unassigned', source: 'VIP' } },
     { key: 'procurement', label: 'Waiting on Procurement', detail: 'Material availability asked', count: s.atProcurement, tone: 'info', target: { screen: 'live', card: 'atProcurement' } },
     { key: 'sales', label: 'Waiting on Sales', detail: 'Returned to Sales for changes', count: s.returnedToSales, tone: 'info', target: { screen: 'live', card: 'returnedToSales' } },

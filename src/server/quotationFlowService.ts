@@ -7,7 +7,7 @@
  */
 
 import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
-import { cairoWeekStartYmd } from '../domain/technicalOfficeMetrics';
+import { FINISH_ACTIONS as FINISH_ACTION_NAMES, cairoWeekStartYmd, shiftYmd } from '../domain/technicalOfficeMetrics';
 import { Prisma, type QuotationMarketRegion, type QuotationPriority } from '@prisma/client';
 import { getPrisma } from './db';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
@@ -50,6 +50,7 @@ import { TECHNICAL_OFFICE_ROLES, notifyQuotationFlow } from './quotationFlowNoti
 import { getQuotationTechnicalSummary } from './quotationFlowReleaseSummary';
 import { legacyNumberWhere } from './legacyInquiryNumber';
 import { recordNoun } from '../domain/salesQuotationNumber';
+import { SALES_PRICED_DONE_STATUSES, parseSalesWhereNow, type SalesWhereNow } from '../domain/salesDashboard';
 
 type Code = 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT' | 'INVALID_STATE' | 'VALIDATION_FAILED' | 'REASON_REQUIRED' | 'ASSIGNEE_REQUIRED' | 'UNAUTHORIZED' | 'DB_UNAVAILABLE';
 
@@ -60,7 +61,8 @@ export class QuotationFlowError extends Error {
   }
 }
 
-function prismaOrThrow() {
+/** The database client, or a DB_UNAVAILABLE error (one helper for every quotation-flow service). */
+export function prismaOrThrow() {
   const prisma = getPrisma();
   if (!prisma) throw new QuotationFlowError('Database is not configured.', 'DB_UNAVAILABLE');
   return prisma;
@@ -744,6 +746,13 @@ export interface FlowListFilter {
   lateOnly?: unknown;
   /** Only open rounds within one working day of the limit (not late, not on hold). */
   nearOnly?: unknown;
+  /**
+   * Held by one of these engineers (an array of ids; on the done lists, finished by them), or 'any'
+   * for held by anyone. Set by the server (the Assign screen's team filter), never read from a query.
+   */
+  holderIds?: string[] | 'any';
+  /** Technical Office lists: last sent to the office before this Cairo day (YYYY-MM-DD), e.g. "in the box since yesterday". */
+  sentBefore?: unknown;
 }
 
 const LIST_SELECT = {
@@ -835,6 +844,8 @@ async function decorateRows(rows: ListRow[], roles: FlowActorRoles) {
     // Done and returned rows have no holder: show who worked on it last. In the box shows nobody.
     const lastHolderName = r.lastHolderUserId ? names.get(r.lastHolderUserId) ?? null : null;
     return {
+      /** The path row's id (the lists' last sort key); empty for a version never sent. */
+      flowId: r.id,
       inquiryId: r.inquiryId,
       inquiryNumber: displayInquiryNumber(r.inquiry),
       versionNo: r.versionNo,
@@ -891,11 +902,11 @@ function searchFilter(value: unknown): Prisma.QuotationFlowWhereInput | undefine
   };
 }
 
-/** Urgent first, then the oldest arrival. Done in the database so paging stays right. */
 /** Current versions that are still alive: a cancelled or closed inquiry leaves every box. */
 export const LIVE_INQUIRY = { isCurrent: true, status: { notIn: ['CANCELLED', 'CLOSED'] } } satisfies Prisma.CommercialInquiryWhereInput;
 
-const BOX_ORDER: Prisma.QuotationFlowOrderByWithRelationInput[] = [{ inquiry: { priority: 'desc' } }, { stageEnteredAt: 'asc' }];
+/** Urgent first, then the oldest arrival; the id keeps rows with the same time in one order across pages. */
+const BOX_ORDER: Prisma.QuotationFlowOrderByWithRelationInput[] = [{ inquiry: { priority: 'desc' } }, { stageEnteredAt: 'asc' }, { id: 'asc' }];
 
 export const OPEN_STAGES: FlowStage[] = ['TECHNICAL_OFFICE', 'PROCUREMENT'];
 const FINISHED_STATUSES: FlowToStatus[] = ['RELEASED', 'RETURNED_TO_SALES', 'REJECTED'];
@@ -938,11 +949,6 @@ export function cairoDayStart(ymd: unknown): Date | null {
   return null;
 }
 
-function nextYmd(ymd: string): string {
-  const [y, m, d] = ymd.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
-}
-
 /** The Technical Office step that finishes a round with each finished status. */
 const FINISH_ACTION_OF_STATUS: Record<string, string> = { RELEASED: 'release', RETURNED_TO_SALES: 'return_to_sales', REJECTED: 'reject' };
 
@@ -950,9 +956,9 @@ const FINISH_ACTION_OF_STATUS: Record<string, string> = { RELEASED: 'release', R
  * Versions finished today (Cairo day), read from the steps taken today, not from where each version is
  * now: a version released today still counts after Sales copies it to a new version (owner decision, 17 Dec).
  */
-async function finishedTodayInquiryIds(since: Date, actions: readonly string[], actorUserId: string | null): Promise<string[]> {
+async function finishedTodayInquiryIds(since: Date, actions: readonly string[], actor: string | string[] | null): Promise<string[]> {
   const rows = await prismaOrThrow().quotationFlowEvent.findMany({
-    where: { createdAt: { gte: since }, action: { in: [...actions] }, ...(actorUserId ? { actorUserId } : {}) },
+    where: { createdAt: { gte: since }, action: { in: [...actions] }, ...(Array.isArray(actor) ? { actorUserId: { in: actor } } : actor ? { actorUserId: actor } : {}) },
     distinct: ['inquiryId'],
     select: { inquiryId: true },
   });
@@ -1028,6 +1034,11 @@ function technicalOfficeScope(scope: string, who: { id: string; roles: FlowActor
       return { where: {} as Prisma.QuotationFlowWhereInput, order: DONE_ORDER, finished: true };
     case 'returned':
       return { where: { stage: 'SALES', toStatus: 'RETURNED_TO_SALES' } as Prisma.QuotationFlowWhereInput, order: DONE_ORDER, finished: true };
+    case 'received_today_open':
+      // Received today and not finished yet: still with the office or at Procurement (the versions are picked in the window).
+      return { where: { stage: { in: OPEN_STAGES } } as Prisma.QuotationFlowWhereInput, order: BOX_ORDER, finished: false };
+    case 'received_today':
+      return { where: {} as Prisma.QuotationFlowWhereInput, order: BOX_ORDER, finished: false };
     default:
       return { where: { stage: { in: OPEN_STAGES } } as Prisma.QuotationFlowWhereInput, order: BOX_ORDER, finished: false };
   }
@@ -1054,7 +1065,7 @@ export async function listTechnicalOfficeQuotations(filter: FlowListFilter, acto
   const who = requireActor(actor);
   if (!who.roles.technicalOffice) throw new QuotationFlowError('Only the Technical Office sees this box.', 'FORBIDDEN');
   const { page, pageSize, skip, take } = pageArgs(filter);
-  const result = await technicalOfficeListWindow(filter, who, skip, take);
+  const result = await technicalOfficeListWindow({ ...filter, holderIds: undefined }, who, skip, take);
   return { page, pageSize, ...result };
 }
 
@@ -1073,11 +1084,22 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
   const engineerId = text(filter.engineerId);
   // "Finished today" lists every version finished today, also one Sales has since copied to a new version,
   // so the list matches the manager's Released / Rejected / Finished today cards.
-  const and: Prisma.QuotationFlowWhereInput[] = [doneToday ? {} : { inquiry: LIVE_INQUIRY }, scope.where];
+  // A version received today and finished since may have been copied to a new version: it still counts.
+  const and: Prisma.QuotationFlowWhereInput[] = [doneToday || scopeName === 'received_today' ? {} : { inquiry: LIVE_INQUIRY }, scope.where];
+  if (scopeName === 'received_today' || scopeName === 'received_today_open') {
+    // The manager's "Received today" rings: every version sent to the office today, done or not.
+    const sent = await prisma.quotationFlowEvent.findMany({
+      where: { createdAt: { gte: since }, action: 'send_to_technical_office' },
+      distinct: ['inquiryId'],
+      select: { inquiryId: true },
+    });
+    and.push({ inquiryId: { in: sent.map((e) => e.inquiryId) } });
+  }
   if (doneToday) {
     // No status: every finishing step. A status that never finishes a round (in the box, on hold…) lists nothing.
     const actions = statusFilter ? (FINISH_ACTION_OF_STATUS[statusFilter] ? [FINISH_ACTION_OF_STATUS[statusFilter]] : []) : FINISH_ACTIONS;
-    const engineer = who.roles.technicalOfficeManager ? (engineerId && engineerId !== 'none' ? engineerId : null) : who.id;
+    const team = who.roles.technicalOfficeManager && Array.isArray(filter.holderIds) ? filter.holderIds : null;
+    const engineer = who.roles.technicalOfficeManager ? team ?? (engineerId && engineerId !== 'none' ? engineerId : null) : who.id;
     and.push({ inquiryId: { in: actions.length ? await finishedTodayInquiryIds(since, actions, engineer) : [] } });
   }
   const region = regionFilter(filter.region);
@@ -1093,7 +1115,7 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
   if (refNo) and.push({ inquiry: { OR: [{ inquiryNumber: { contains: refNo, mode: 'insensitive' } }, { inquiryGroupKey: { contains: refNo, mode: 'insensitive' } }, ...(legacyRef ? [legacyRef] : [])] } });
   const from = cairoDayStart(filter.dateFrom);
   if (from) and.push({ inquiry: { createdAt: { gte: from } } });
-  const to = cairoDayStart(filter.dateTo) ? cairoDayStart(nextYmd(text(filter.dateTo))) : null;
+  const to = cairoDayStart(filter.dateTo) ? cairoDayStart(shiftYmd(text(filter.dateTo), 1)) : null;
   if (to) and.push({ inquiry: { createdAt: { lt: to } } });
   const salesUserId = text(filter.salesUserId);
   if (salesUserId) and.push({ salesUserId });
@@ -1101,7 +1123,11 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
     // The engineer was applied to today's steps above.
   } else if (engineerId === 'none') and.push({ holderUserId: null });
   else if (engineerId) and.push(scope.finished ? { lastHolderUserId: engineerId } : { holderUserId: engineerId });
+  if (!doneToday && filter.holderIds === 'any') and.push(scope.finished ? { lastHolderUserId: { not: null } } : { holderUserId: { not: null } });
+  else if (!doneToday && Array.isArray(filter.holderIds)) and.push(scope.finished ? { lastHolderUserId: { in: filter.holderIds } } : { holderUserId: { in: filter.holderIds } });
   if (flag(filter.hasAttachments)) and.push({ inquiry: { attachments: { some: {} } } });
+  const sentBefore = cairoDayStart(filter.sentBefore);
+  if (sentBefore) and.push({ sentToTechnicalOfficeAt: { lt: sentBefore } });
   const finalWhere: Prisma.QuotationFlowWhereInput = { AND: and };
 
   const nearOnly = !flag(filter.lateOnly) && flag(filter.nearOnly);
@@ -1244,25 +1270,92 @@ export function salesOwnerWhere(actor: RequestActor, userId: string): Prisma.Com
   };
 }
 
-/** Sales: every quotation (current version), sent or not, with where it is now, the counters and its versions. */
-export async function listSalesQuotationFlows(filter: FlowListFilter, actor: RequestActor) {
-  const who = requireActor(actor);
-  if (!who.roles.sales) throw new QuotationFlowError('Only Sales sees this list.', 'FORBIDDEN');
-  const prisma = prismaOrThrow();
-  const { page, pageSize, skip, take } = pageArgs(filter);
+/**
+ * One "where now" group of the Sales list as a database condition: the rule of salesWhereNow
+ * (src/domain/salesDashboard.ts) on live current versions. The Sales dashboard counts with it and the
+ * list filters with it, so a card's number and the list it opens always agree.
+ */
+export function salesWhereNowWhere(where: SalesWhereNow): Prisma.CommercialInquiryWhereInput {
+  const sent = (f: Prisma.QuotationFlowWhereInput): Prisma.CommercialInquiryWhereInput => ({ quotationFlow: { is: { AND: [f, { toStatus: { not: 'NOT_SENT' } }] } } });
+  const group = ((): Prisma.CommercialInquiryWhereInput => {
+    switch (where) {
+      case 'DRAFT':
+        return {
+          OR: [
+            SALES_NEVER_SENT,
+            { quotationFlow: { is: { OR: [{ toStatus: 'NOT_SENT' }, { stage: 'SALES', toStatus: { notIn: ['RETURNED_TO_SALES', 'RELEASED'] } }] } } },
+          ],
+        };
+      case 'TECHNICAL_OFFICE':
+      case 'PROCUREMENT':
+        return sent({ stage: where });
+      case 'COSTING':
+        return sent({ stage: { in: ['COSTING', 'COSTING_QUESTION'] } });
+      case 'RETURNED':
+        return { quotationFlow: { is: { stage: 'SALES', toStatus: 'RETURNED_TO_SALES' } } };
+      case 'PRICED':
+        // Once the offer is made (QUOTED) or the inquiry is closed, it is no longer waiting to be sent.
+        return { quotationFlow: { is: { stage: 'SALES', toStatus: 'RELEASED' } }, status: { notIn: [...SALES_PRICED_DONE_STATUSES] } };
+      case 'REJECTED':
+        return { quotationFlow: { is: { stage: 'CLOSED', toStatus: 'REJECTED' } } };
+    }
+  })();
+  return { AND: [LIVE_INQUIRY, group] };
+}
+
+/** The filters of the Sales list that a dashboard card also counts with (see salesListWhere). */
+export interface SalesListFilter {
+  scope?: unknown;
+  status?: unknown;
+  /** "Where now" groups: one, several joined by commas, or OPEN (parseSalesWhereNow). */
+  whereNow?: unknown;
+  /** LOCAL, EXPORT_EUROPE, EXPORT_AFRICA, or NONE for a quotation without a region. */
+  region?: unknown;
+  search?: unknown;
+  /** The exact customer name. */
+  customer?: unknown;
+  /** Versions made on or after this Cairo day (YYYY-MM-DD). */
+  dateFrom?: unknown;
+  /** Last sent to the Technical Office on or after this Cairo day (YYYY-MM-DD). */
+  sentFrom?: unknown;
+}
+
+/**
+ * The Sales list's condition; the Sales dashboard and the company overview count with the same one.
+ * `owner` is the reader, for scope "mine" (without it, "mine" lists nothing).
+ */
+export function salesListWhere(filter: SalesListFilter, owner: { actor: RequestActor; userId: string } | null): Prisma.CommercialInquiryWhereInput {
   const and: Prisma.CommercialInquiryWhereInput[] = [{ isCurrent: true }, { OR: [{ quotationFlow: { isNot: null } }, SALES_NEVER_SENT] }];
-  if (filter.scope === 'mine') and.push(salesOwnerWhere(actor, who.id));
+  if (filter.scope === 'mine') and.push(owner ? salesOwnerWhere(owner.actor, owner.userId) : { id: { in: [] } });
   if (typeof filter.status === 'string' && filter.status) {
     if (filter.status === 'SALES') and.push({ OR: [{ quotationFlow: { is: null } }, { quotationFlow: { is: { stage: 'SALES' } } }] });
     else if (['TECHNICAL_OFFICE', 'PROCUREMENT', 'COSTING', 'COSTING_QUESTION', 'CLOSED'].includes(filter.status)) {
       and.push({ quotationFlow: { is: { stage: filter.status } } });
     }
   }
+  const groups = parseSalesWhereNow(filter.whereNow);
+  if (groups) and.push(groups.length === 1 ? salesWhereNowWhere(groups[0]) : { OR: groups.map(salesWhereNowWhere) });
+  if (filter.region === 'NONE') and.push({ marketRegion: null });
   const region = regionFilter(filter.region);
   if (region) and.push({ marketRegion: region });
   const search = searchFilter(filter.search);
   if (search?.inquiry) and.push(search.inquiry as Prisma.CommercialInquiryWhereInput);
-  const where: Prisma.CommercialInquiryWhereInput = { AND: and };
+  const customer = text(filter.customer);
+  if (customer) and.push({ customerName: customer });
+  const from = cairoDayStart(filter.dateFrom);
+  if (from) and.push({ createdAt: { gte: from } });
+  const sentFrom = cairoDayStart(filter.sentFrom);
+  if (sentFrom) and.push({ quotationFlow: { is: { sentToTechnicalOfficeAt: { gte: sentFrom } } } });
+  return { AND: and };
+}
+
+/** Sales: every quotation (current version), sent or not, with where it is now, the counters and its versions. */
+export async function listSalesQuotationFlows(filter: FlowListFilter & SalesListFilter, actor: RequestActor) {
+  const who = requireActor(actor);
+  if (!who.roles.sales) throw new QuotationFlowError('Only Sales sees this list.', 'FORBIDDEN');
+  const prisma = prismaOrThrow();
+  const { page, pageSize, skip, take } = pageArgs(filter);
+  const where = salesListWhere(filter, { actor, userId: who.id });
   // Every path step and every new version touches the version, so the newest activity comes first.
   const [total, inquiries] = await Promise.all([
     prisma.commercialInquiry.count({ where }),
@@ -1393,7 +1486,8 @@ export async function listDepartmentQuotations(department: unknown, filter: Flow
 // Dashboards
 
 const OPEN_TO_STATUSES: FlowToStatus[] = ['IN_BOX', 'IN_PROGRESS', 'ON_HOLD'];
-export const FINISH_ACTIONS = ['release', 'return_to_sales', 'reject'];
+/** The steps that finish a Technical Office round (one list, in src/domain/technicalOfficeMetrics.ts). */
+const FINISH_ACTIONS: string[] = [...FINISH_ACTION_NAMES];
 
 async function regionOfInquiries(ids: string[]) {
   const prisma = prismaOrThrow();

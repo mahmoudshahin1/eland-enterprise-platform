@@ -2,11 +2,14 @@ import React, { useCallback, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Hand, Hourglass, Inbox, PauseCircle, RefreshCw } from 'lucide-react';
 import { TECHNICAL_OFFICE_DUE_WORKING_DAYS } from '../../domain/quotationFlow';
+import { VIP_CABLES_PATH } from '../../domain/technicalOfficeTabs';
 import { useAuth } from '../../context/AuthContext';
 import { DashboardStatCard } from '../common/DashboardStatCard';
 import { ErrorState } from '../ui/ErrorState';
 import { quotationFlowLinks, quotationFlowApi, type FlowAction, type FlowListRow, type EngineerDashboard } from '../../services/quotationFlowApiService';
 import { useEngineerDashboard } from '../dashboard/useDashboardData';
+import { NeedsAttentionStrip } from '../dashboard/DashboardShell';
+import { engineerBoxAttention, type EngineerAttentionTarget } from '../dashboard/attentionModels';
 import { FlowActionDialog } from './FlowActionDialog';
 import { ToFlowTable, ToRowActions, useFlowPage, type ToFlowColumn } from './ToFlowParts';
 import { liveTopics } from '../../domain/liveTopics';
@@ -41,7 +44,8 @@ export function boxColumns(card: EngineerCard): ToFlowColumn[] {
 /**
  * The Technical Office engineer's box (items 15, 17, 31): six cards that are also the filter (no
  * tabs), a line with my own work at a glance, one compact filter row with "More filters", and the
- * server-paged list. `?card=` opens a card from a link. Refreshes every 30 seconds while visible.
+ * server-paged list. `?card=` opens a card from a link (`?status=` and `?engineer=` preset its filter).
+ * Refreshes when the work changes (live), and every 30 seconds while the live channel is down.
  */
 export const EngineerQuotationBox: React.FC<{ onOpenFollowUp?: () => void }> = ({ onOpenFollowUp }) => {
   const { jwtToken, currentUser } = useAuth();
@@ -50,7 +54,8 @@ export const EngineerQuotationBox: React.FC<{ onOpenFollowUp?: () => void }> = (
   const token = jwtToken || '';
   const asked = searchParams.get('card');
   const [card, setCard] = useState<EngineerCard>(isEngineerCard(asked) ? asked : 'inBox');
-  const [filter, setFilter] = useState<FlowFilterValue>(EMPTY_FILTER);
+  // A follow-up page's link may preset the status (My work on hold / at Procurement) or the engineer (my late ones).
+  const [filter, setFilter] = useState<FlowFilterValue>(() => ({ ...EMPTY_FILTER, status: searchParams.get('status') || '', engineerId: searchParams.get('engineer') || '' }));
   const stats = useEngineerDashboard();
   const people = useTechnicalOfficeFilterOptions(token);
   const view = engineerCardView(card);
@@ -64,11 +69,17 @@ export const EngineerQuotationBox: React.FC<{ onOpenFollowUp?: () => void }> = (
   const open = (row: FlowListRow) => navigate(quotationFlowLinks.technicalOffice(row.inquiryId));
   const s: EngineerDashboard | null = stats.data;
   const pick = (next: EngineerCard) => ({ selected: card === next, onViewAll: () => setCard(next), viewAllLabel: 'Show' });
+  const openAttention = (target: EngineerAttentionTarget) => {
+    if ('page' in target) return navigate(VIP_CABLES_PATH);
+    setCard(target.card);
+    if (target.mine) setFilter((f) => ({ ...f, engineerId: currentUser?.id ?? '' }));
+  };
 
   return (
     <div className="space-y-4" data-testid="to-quotation-box">
       {stats.error && <ErrorState title="The counts could not be loaded" message={stats.error} next="Press Refresh to try again." />}
       {actions.banner}
+      {s && <NeedsAttentionStrip items={engineerBoxAttention(s).map((a) => ({ ...a, onPick: () => openAttention(a.target) }))} />}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6" data-testid="to-box-counters">
         <DashboardStatCard size="compact" icon={Inbox} label="In the box" value={s?.inBox ?? '—'} subtitle={s && s.urgentInBox > 0 ? <span>{s.urgentInBox} urgent</span> : undefined} {...pick('inBox')} />
@@ -110,7 +121,7 @@ export const EngineerQuotationBox: React.FC<{ onOpenFollowUp?: () => void }> = (
           </span>
           <span>
             VIP cable requests with me:{' '}
-            <button type="button" className="font-semibold text-[#0050a2] hover:underline" onClick={() => navigate('/internal/technical-office?tab=my-work')}>
+            <button type="button" className="font-semibold text-[#0050a2] hover:underline" onClick={() => navigate(VIP_CABLES_PATH)}>
               {s.myVipRequests}
             </button>
           </span>

@@ -223,6 +223,19 @@ describe('Manager dashboard (B8)', () => {
     assert.deepEqual([eng.scope, eng.filter.engineerId, eng.label], ['all', 'e7', 'Held by Omar']);
   });
 
+  it('a received-today ring opens today\'s arrivals in its region; the meter\'s "not done" opens those still open (review fix)', () => {
+    const ring = liveView({ kind: 'received', region: 'EXPORT_AFRICA', label: 'Export Africa' });
+    assert.deepEqual([ring.scope, ring.filter.region, ring.label], ['received_today', 'EXPORT_AFRICA', 'Received today: Export Africa']);
+    const all = liveView({ kind: 'received', region: '', label: 'All regions' });
+    assert.deepEqual([all.scope, all.filter.region, all.label], ['received_today', '', 'Received today']);
+    const open = liveView({ kind: 'received', region: '', label: '', openOnly: true });
+    assert.deepEqual([open.scope, open.label], ['received_today_open', 'Received today, not done yet']);
+    const live = read('src/components/quotation-flow/TechnicalOfficeLiveDashboard.tsx');
+    assert.match(live, /kind: 'received', region: r\.value/);
+    assert.match(live, /onPickOpen=\{\(\) => pick\('received:open', \{ kind: 'received', region: '', label: '', openOnly: true \}\)\}/);
+    assert.ok(!live.includes('Refreshes every 30 seconds'));
+  });
+
   it('says how long ago it was updated', () => {
     const now = Date.parse('2026-12-16T10:00:00.000Z');
     assert.equal(agoText('2026-12-16T10:00:00.000Z', now), 'just now');

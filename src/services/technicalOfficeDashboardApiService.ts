@@ -31,7 +31,11 @@ export interface AssignRow {
   versionNo: number | null;
   requestNumbers: string[];
   requestIds: string[];
+  /** VIP: the requests Assign can move now (waiting, returned or in design; not a built cable). */
+  assignableRequestIds: string[];
   inquiryId: string | null;
+  /** VIP: the build page's group (the inquiry id, or request:<id>). */
+  vipGroupKey: string | null;
   customerName: string;
   projectName: string | null;
   cableCount: number;
@@ -47,14 +51,19 @@ export interface AssignRow {
   timer: { tone: AssignTimerTone; label: string };
   attachmentCount: number;
   lastActionAt: string | null;
+  sortAt?: string | null;
+  sortKey?: string;
   isUpdate: boolean;
   flow: { stage: string; toStatus: string; holderUserId: string | null } | null;
 }
 
 export interface AssignPage {
+  /** The page served (the server stops at maxPage). */
   page: number;
   pageSize: number;
   total: number;
+  /** The deepest page the server serves; past it, narrow the filter. */
+  maxPage?: number;
   view: AssignView;
   rows: AssignRow[];
   lateScanLimited?: boolean;
@@ -75,6 +84,10 @@ export interface AssignQuery {
   salesUserId?: string;
   engineerId?: string;
   hasAttachments?: boolean;
+  /** Held by anyone ('any') or by one team's engineers ('team:<REGION>'). */
+  holder?: string;
+  /** Sent to the office before this day (YYYY-MM-DD). */
+  sentBefore?: string;
 }
 
 export interface AssignSummary {
@@ -86,7 +99,7 @@ export interface AssignSummary {
 // --- Manager insights ------------------------------------------------------------------------
 
 export type LiveCard = 'late' | 'atProcurement' | 'returnedToSales' | 'inBox';
-export type AttentionTarget = { screen: 'live'; card: LiveCard } | { screen: 'assign'; view: AssignView; source?: AssignSource };
+export type AttentionTarget = { screen: 'live'; card: LiveCard } | { screen: 'assign'; view: AssignView; source?: AssignSource; sentBefore?: string };
 export type AttentionTone = 'critical' | 'warning' | 'info';
 
 export interface AttentionItem {
@@ -208,6 +221,8 @@ export interface SalesDashboard {
     atTechnicalOffice: number;
     atCosting: number;
     sentMonth: number;
+    /** The first day "Sent this month" counts from (YYYY-MM-DD). */
+    sentMonthFrom: string;
     avgTurnaroundDays: number | null;
     turnaroundMeasured: number;
   };
@@ -216,6 +231,8 @@ export interface SalesDashboard {
   trend: Array<{ day: string; total: number }>;
   oldest: Array<{ inquiryId: string; number: string; customerName: string; whereNow: string; days: number }>;
   customers: Array<{ name: string; quotations: number }>;
+  /** The first day the top customers count from (YYYY-MM-DD). */
+  customersFrom: string;
   reps: Array<{ id: string; name: string; open: number; waitingOnSales: number; priced: number; sentMonth: number }>;
   attention: Array<{ key: SalesWhereNow; label: string; detail: string; count: number; tone: AttentionTone }>;
 }
@@ -223,7 +240,10 @@ export interface SalesDashboard {
 export interface CompanyOverview {
   generatedAt: string;
   sections: Array<{ key: string; label: string; cards: Array<{ key: string; label: string; value: number; tone?: 'critical' }> }>;
-  flow: Array<{ key: string; label: string; value: number }>;
+  /** Needs attention: each item opens the list of the overview card it names. */
+  attention: Array<{ key: string; label: string; detail: string; count: number; tone: AttentionTone; section: string; card: string }>;
+  /** One bar per department; `groups` are the Sales list's "where now" groups it counts. */
+  flow: Array<{ key: string; label: string; value: number; groups: SalesWhereNow[] }>;
 }
 
 export const technicalOfficeDashboardApi = {

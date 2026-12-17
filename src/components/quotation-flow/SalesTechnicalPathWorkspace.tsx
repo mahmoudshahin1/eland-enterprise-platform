@@ -25,6 +25,8 @@ import { SALES_REGISTER_TITLE } from '../../domain/salesQuotationNumber';
 import { OlderVersionBanner } from './OlderVersionBanner';
 import { WorkflowButton } from './WorkflowButton';
 import { SalesOwnerPanel } from './SalesOwnerPanel';
+import { parseSalesWhereNow, salesWhereNowText } from '../../domain/salesDashboard';
+import type { SalesLinkFilters } from '../dashboard/dashboardLinks';
 
 /**
  * Sales side of the Technical Office path: every quotation Sales has sent, where it is now, the counters,
@@ -49,8 +51,14 @@ export type SalesPathScope = 'mine' | 'all';
 export interface SalesPathFilters {
   scope: SalesPathScope;
   status: FlowStage | '';
-  region: MarketRegion | '';
+  /** A region, NONE for quotations without one, or '' for every region. */
+  region: MarketRegion | 'NONE' | '';
   search: string;
+  /** Filters only a dashboard link sets (shown as one removable line over the list). */
+  whereNow?: string;
+  customer?: string;
+  dateFrom?: string;
+  sentFrom?: string;
 }
 
 /** The query sent to the server for one page of the Sales list. */
@@ -62,7 +70,22 @@ export function salesListQuery(filters: SalesPathFilters, page: number) {
     status: filters.status || undefined,
     region: filters.region || undefined,
     search: filters.search.trim() || undefined,
+    whereNow: filters.whereNow || undefined,
+    customer: filters.customer || undefined,
+    dateFrom: filters.dateFrom || undefined,
+    sentFrom: filters.sentFrom || undefined,
   };
+}
+
+/** The dashboard-link filters in plain words, for the line over the list; empty when there are none. */
+export function salesLinkFilterText(filters: Pick<SalesPathFilters, 'whereNow' | 'customer' | 'dateFrom' | 'sentFrom'>): string {
+  const parts: string[] = [];
+  const groups = parseSalesWhereNow(filters.whereNow);
+  if (groups) parts.push(salesWhereNowText(groups));
+  if (filters.customer) parts.push(`customer ${filters.customer}`);
+  if (filters.dateFrom) parts.push(`made since ${filters.dateFrom}`);
+  if (filters.sentFrom) parts.push(`sent to the Technical Office since ${filters.sentFrom}`);
+  return parts.join(' · ');
 }
 
 /** Region and priority can be set by Sales only on the current version before it is sent. */
@@ -233,7 +256,7 @@ export interface SalesTechnicalPathWorkspaceProps {
    * Starting filters carried by the page address (a dashboard card or chart bar opens the list already
    * filtered, item 31). Applied again whenever the address brings new ones.
    */
-  initialFilters?: { status?: string; region?: string; scope?: SalesPathScope };
+  initialFilters?: SalesLinkFilters;
 }
 
 /** The list's filters for a link's starting filters (anything not carried keeps its default). */
@@ -241,8 +264,12 @@ export function salesPathFiltersFrom(start: SalesTechnicalPathWorkspaceProps['in
   return {
     scope: start?.scope ?? 'mine',
     status: (start?.status ?? '') as FlowStage | '',
-    region: (start?.region ?? '') as MarketRegion | '',
+    region: (start?.region ?? '') as MarketRegion | 'NONE' | '',
     search: '',
+    whereNow: start?.whereNow,
+    customer: start?.customer,
+    dateFrom: start?.dateFrom,
+    sentFrom: start?.sentFrom,
   };
 }
 
@@ -255,7 +282,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
   const [filters, setFilters] = useState<SalesPathFilters>(() => salesPathFiltersFrom(initialFilters));
   const [searchText, setSearchText] = useState('');
   const [page, setPage] = useState(1);
-  const startKey = `${initialFilters?.status ?? ''}|${initialFilters?.region ?? ''}|${initialFilters?.scope ?? ''}`;
+  const startKey = JSON.stringify(initialFilters ?? {});
   const appliedStartKey = useRef(startKey);
   // A new link (another card clicked while the list is open) brings new starting filters.
   useEffect(() => {
@@ -446,6 +473,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
   const routingEditable = detail ? canEditRouting(detail, isSales) : false;
   const routingChanged = detail ? routingRegion !== (detail.marketRegion ?? '') || routingPriority !== detail.priority : false;
   const rows = list?.rows ?? [];
+  const linkFilterText = salesLinkFilterText(filters);
 
   return (
     <div className="space-y-4" data-testid="sales-technical-path">
@@ -467,7 +495,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
           </div>
           <label className="text-[12px] text-slate-600">
             <span className="mb-1 block">Stage</span>
-            <select className={fieldCls} value={filters.status} onChange={(e) => updateFilter({ status: e.target.value as FlowStage | '' })}>
+            <select className={fieldCls} value={filters.status} onChange={(e) => updateFilter({ status: e.target.value as FlowStage | '', whereNow: undefined })}>
               {SALES_STAGE_FILTERS.map((o) => (
                 <option key={o.value || 'any'} value={o.value}>{o.label}</option>
               ))}
@@ -475,11 +503,12 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
           </label>
           <label className="text-[12px] text-slate-600">
             <span className="mb-1 block">Region</span>
-            <select className={fieldCls} value={filters.region} onChange={(e) => updateFilter({ region: e.target.value as MarketRegion | '' })}>
+            <select className={fieldCls} value={filters.region} onChange={(e) => updateFilter({ region: e.target.value as MarketRegion | 'NONE' | '' })}>
               <option value="">All regions</option>
               {MARKET_REGIONS.map((r) => (
                 <option key={r.value} value={r.value}>{r.label}</option>
               ))}
+              <option value="NONE">No region</option>
             </select>
           </label>
           <label className="min-w-[200px] flex-1 text-[12px] text-slate-600">
@@ -506,6 +535,14 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
           </form>
         </div>
 
+        {linkFilterText && (
+          <p className="flex flex-wrap items-center gap-2 border-b border-[#ccdcec] bg-[#f4f8fc] px-3 py-2 text-[13px] text-[#002f60]" data-testid="sales-link-filter">
+            <span>Showing: {linkFilterText}</span>
+            <button type="button" className="text-[#0050a2] hover:underline" onClick={() => updateFilter({ whereNow: undefined, customer: undefined, dateFrom: undefined, sentFrom: undefined })}>
+              Clear
+            </button>
+          </p>
+        )}
         {listError && <p className="m-3 border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{listError}</p>}
         {!listError && list && rows.length === 0 && (
           <p className="p-4 text-[13px] text-slate-600">

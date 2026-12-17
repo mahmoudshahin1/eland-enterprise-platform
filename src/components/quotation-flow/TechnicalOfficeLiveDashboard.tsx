@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, CornerUpLeft, Hand, Hourglass, Inbox, PauseCircle, ShoppingCart, Sparkles, Users } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, CircleDashed, CornerUpLeft, Hand, Hourglass, Inbox, PauseCircle, ShoppingCart, Sparkles, Users } from 'lucide-react';
 import { TECHNICAL_OFFICE_DUE_WORKING_DAYS } from '../../domain/quotationFlow';
 import { useAuth } from '../../context/AuthContext';
 import { DashboardStatCard } from '../common/DashboardStatCard';
@@ -25,13 +25,13 @@ const LIVE_TOPICS = [liveTopics.quotations, liveTopics.requests];
 const PAGE_SIZE = 20;
 
 const LIVE_COLUMNS: ToFlowColumn[] = ['quotation', 'priority', 'trxDate', 'customer', 'sales', 'region', 'status', 'engineer', 'days', 'statusDate', 'files'];
-const SCOPE_STATUSES: Record<LiveScope, string[]> = { all: LIST_STATUSES.open, box: [], done_today: LIST_STATUSES.done, returned: [] };
+const SCOPE_STATUSES: Record<LiveScope, string[]> = { all: LIST_STATUSES.open, box: [], done_today: LIST_STATUSES.done, returned: [], received_today: [], received_today_open: LIST_STATUSES.open };
 const CARD_KEYS: LiveCardKey[] = ['inBox', 'inProgress', 'onHold', 'atProcurement', 'returnedToSales', 'rejectedToday', 'releasedToday', 'late', 'urgent', 'nearLimit', 'doneToday', 'open'];
 const isCardKey = (v: string | null): v is LiveCardKey => Boolean(v && (CARD_KEYS as string[]).includes(v));
 
 /**
- * The Technical Office manager's live dashboard (items 16, 18, 31, 32, 36), refreshed every 30
- * seconds while visible: the "needs attention" strip, what came in today per region with done and
+ * The Technical Office manager's live dashboard (items 16, 18, 31, 32, 36), refreshed when the work
+ * changes (every 30 seconds while the live channel is down): the "needs attention" strip, what came in today per region with done and
  * not done, a card per state (each opens its list), today's forecast, where quotations wait, the
  * teams, and the list. A team or an engineer's name opens their follow-up page (`?follow=`).
  */
@@ -96,7 +96,7 @@ export const TechnicalOfficeLiveDashboard: React.FC = () => {
       loading={dash.loading}
       error={dash.error}
       onRefresh={() => void refresh()}
-      note="Refreshes every 30 seconds. Days count Sunday to Thursday only."
+      note="Updates when the work changes. Days count Sunday to Thursday only."
       attention={attention}
       actions={
         <button type="button" className="eq-btn2" onClick={() => setFollow('office')}>
@@ -116,7 +116,7 @@ export const TechnicalOfficeLiveDashboard: React.FC = () => {
                   <RingButton
                     key={r.value}
                     selected={selectedKey === `region:${r.value}`}
-                    onClick={() => pick(`region:${r.value}`, { kind: 'region', region: r.value, label: r.label })}
+                    onClick={() => pick(`received:${r.value}`, { kind: 'received', region: r.value, label: r.label })}
                     label={r.label}
                     newCount={v.new}
                     updates={v.updates}
@@ -125,11 +125,8 @@ export const TechnicalOfficeLiveDashboard: React.FC = () => {
                 );
               })}
               <RingButton
-                selected={selectedKey === null}
-                onClick={() => {
-                  setSelectedKey(null);
-                  setView(LIVE_DEFAULT_VIEW);
-                }}
+                selected={selectedKey === 'received:all'}
+                onClick={() => pick('received:all', { kind: 'received', region: '', label: 'All regions' })}
                 label="Total"
                 newCount={live.newToday}
                 updates={live.updatesToday}
@@ -161,7 +158,7 @@ export const TechnicalOfficeLiveDashboard: React.FC = () => {
               subtitle={<span>{live.releasedToday} released · {live.returnedToday} returned · {live.rejectedToday} rejected</span>}
               {...card('doneToday')}
             />
-            <DashboardStatCard size="compact" icon={CheckCircle2} label="Not done (open)" value={live.openTotal} subtitle="Everything with the office now" {...card('open')} />
+            <DashboardStatCard size="compact" icon={CircleDashed} label="Not done (open)" value={live.openTotal} subtitle="Everything with the office now" {...card('open')} />
             <DashboardStatCard
               size="compact"
               icon={Sparkles}
@@ -178,7 +175,7 @@ export const TechnicalOfficeLiveDashboard: React.FC = () => {
               live={live}
               insights={insights}
               onPickDone={() => pick('card:doneToday', { kind: 'card', card: 'doneToday' })}
-              onPickOpen={() => pick('card:inBox', { kind: 'card', card: 'inBox' })}
+              onPickOpen={() => pick('received:open', { kind: 'received', region: '', label: '', openOnly: true })}
             />
             <BottleneckPanel insights={insights} />
           </div>

@@ -8,7 +8,6 @@
  * index), read in chunks, with at most FINISH_LIMIT finishing steps.
  */
 import type { RequestActor } from './auth';
-import { getPrisma } from './db';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import { REGION_LABEL, TECHNICAL_OFFICE_DUE_WORKING_DAYS, TO_STATUS_LABEL, isMarketRegion, type FlowToStatus, type QuotationMarketRegion } from '../domain/quotationFlow';
 import { NEAR_LIMIT_WORKING_DAYS, VIP_TO_STATES } from '../domain/technicalOfficeAssign';
@@ -35,6 +34,7 @@ import {
   QuotationFlowError,
   cairoDayStart,
   listTechnicalOfficeEngineers,
+  prismaOrThrow,
   requireActor,
   roundCounters,
 } from './quotationFlowService';
@@ -45,12 +45,6 @@ const FINISH_LIMIT = 6000;
 const CHUNK = 500;
 const TREND_DAYS = 20;
 const OLDEST_LISTED = 8;
-
-function prismaOrThrow() {
-  const prisma = getPrisma();
-  if (!prisma) throw new QuotationFlowError('The database is not available.', 'DB_UNAVAILABLE');
-  return prisma;
-}
 
 export function isFollowUpScope(value: unknown): value is FollowUpScope {
   return value === 'engineer' || value === 'team' || value === 'office';
@@ -123,11 +117,8 @@ export interface FollowUpRequest {
   id?: unknown;
 }
 
-/**
- * The follow-up page. The manager reads any engineer, team or the office; an engineer reads only their
- * own page.
- */
-export async function getTechnicalOfficeFollowUp(request: FollowUpRequest, actor: RequestActor, now = new Date()) {
+/** Who may read which page: the manager any engineer, team or the office; an engineer only their own. */
+function followUpTarget(request: FollowUpRequest, actor: RequestActor): { scope: FollowUpScope; id: string } {
   const who = requireActor(actor);
   if (!who.roles.technicalOffice) throw new QuotationFlowError('Only the Technical Office sees team follow-up.', 'FORBIDDEN');
   const scope: FollowUpScope = isFollowUpScope(request.scope) ? request.scope : 'office';
@@ -136,6 +127,39 @@ export async function getTechnicalOfficeFollowUp(request: FollowUpRequest, actor
     throw new QuotationFlowError('An engineer sees only their own follow-up page.', 'FORBIDDEN');
   }
   if (scope === 'team' && !isMarketRegion(id)) throw new QuotationFlowError('Choose Local, Export Europe or Export Africa.', 'VALIDATION_FAILED');
+  return { scope, id };
+}
+
+/** A page is built from a month of steps; it is kept this long per scope and id (like the bottleneck view). */
+const FOLLOW_UP_CACHE_MS = 45_000;
+const followUpCache = new Map<string, { at: number; value: Promise<Awaited<ReturnType<typeof buildFollowUp>>> }>();
+
+export function resetTechnicalOfficeFollowUpCache() {
+  followUpCache.clear();
+}
+
+/**
+ * The follow-up page. The manager reads any engineer, team or the office; an engineer reads only their
+ * own page. The access check runs on every call; the page itself is cached for FOLLOW_UP_CACHE_MS per
+ * scope and id. A caller passing its own `now` (a test, a report for another time) always gets a fresh build.
+ */
+export async function getTechnicalOfficeFollowUp(request: FollowUpRequest, actor: RequestActor, now?: Date) {
+  const { scope, id } = followUpTarget(request, actor);
+  if (now) return buildFollowUp(scope, id, actor, now);
+  const at = Date.now();
+  const key = `${scope}:${id}`;
+  const hit = followUpCache.get(key);
+  if (hit && at - hit.at < FOLLOW_UP_CACHE_MS) return hit.value;
+  const value = buildFollowUp(scope, id, actor, new Date(at));
+  followUpCache.set(key, { at, value });
+  // A failed build is not kept.
+  value.catch(() => {
+    if (followUpCache.get(key)?.value === value) followUpCache.delete(key);
+  });
+  return value;
+}
+
+async function buildFollowUp(scope: FollowUpScope, id: string, actor: RequestActor, now: Date) {
 
   const engineers = await listTechnicalOfficeEngineers(actor);
   const people =
@@ -155,7 +179,7 @@ export async function getTechnicalOfficeFollowUp(request: FollowUpRequest, actor
   const actorFilter = scope === 'office' ? {} : { actorUserId: { in: [...peopleIds] } };
 
   // --- Now: work held by these people, the box (of the team's region), and VIP requests.
-  const [held, box, finishSteps, vipOpen] = await Promise.all([
+  const [held, box, finishSteps, vipOpen, vipHeld] = await Promise.all([
     prisma.quotationFlow.findMany({
       where: { inquiry: LIVE_INQUIRY, stage: { in: OPEN_STAGES }, holderUserId: scope === 'office' ? { not: null } : { in: [...peopleIds] } },
       select: {
@@ -182,6 +206,11 @@ export async function getTechnicalOfficeFollowUp(request: FollowUpRequest, actor
       by: ['assignedToUserId'],
       where: { customCableState: { in: [...VIP_TO_STATES] }, cancelledAt: null, assignedToUserId: { in: [...peopleIds] } },
       _count: { _all: true },
+    }),
+    // The VIP rows these people hold, one per inquiry, as the Assign screen lists them (held by anyone for the office).
+    prisma.technicalOfficeRequest.findMany({
+      where: { customCableState: { in: [...VIP_TO_STATES] }, cancelledAt: null, assignedToUserId: scope === 'office' ? { not: null } : { in: [...peopleIds] } },
+      select: { id: true, inquiryId: true },
     }),
   ]);
   const limited = finishSteps.length > FINISH_LIMIT;
@@ -227,7 +256,7 @@ export async function getTechnicalOfficeFollowUp(request: FollowUpRequest, actor
     inBox: box,
     late: held2.filter((r) => r.counter.late).length,
     nearLimit: held2.filter((r) => isNear(r.counter, r.toStatus)).length,
-    vipOpen: vipOpen.reduce((n, g) => n + g._count._all, 0),
+    vipOpen: new Set(vipHeld.map((r) => r.inquiryId ?? `request:${r.id}`)).size,
     oldest: [...held2]
       .sort((a, b) => b.counter.days - a.counter.days)
       .slice(0, OLDEST_LISTED)

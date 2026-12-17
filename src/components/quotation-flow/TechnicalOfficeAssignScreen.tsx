@@ -11,6 +11,9 @@ import { ASSIGN_CARDS, ASSIGN_VIEW_TITLE, assignRowLink, canAssignRow, cardCount
 import { ToFlowFilters, useTechnicalOfficeFilterOptions } from './ToFlowFilters';
 import { EMPTY_FILTER, type FlowFilterValue } from './ToFlowModel';
 import { useAssignScreen } from './useAssignScreen';
+import { parseHolder, parseYmd } from '../dashboard/dashboardLinks';
+import { cairoYmd } from '../../domain/technicalOfficeMetrics';
+import { REGION_LABEL } from '../../domain/quotationFlow';
 
 const isRegion = (v: string | null): v is MarketRegion => v === 'LOCAL' || v === 'EXPORT_EUROPE' || v === 'EXPORT_AFRICA';
 
@@ -40,10 +43,14 @@ export const TechnicalOfficeAssignScreen: React.FC = () => {
     const region = searchParams.get('region');
     return { ...EMPTY_FILTER, engineerId: searchParams.get('engineer') || '', region: isRegion(region) ? region : '' };
   });
+  // A follow-up page's link may ask for the work held by a team or by anyone.
+  const [holder, setHolder] = useState<string | null>(() => parseHolder(searchParams.get('holder')));
+  // The manager's "In the box since yesterday": sent to the office before today.
+  const [sentBefore, setSentBefore] = useState<string | null>(() => parseYmd(searchParams.get('sentBefore')));
   const [assigning, setAssigning] = useState<AssignRow | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const people = useTechnicalOfficeFilterOptions(token);
-  const screen = useAssignScreen(token, view, source, filter);
+  const screen = useAssignScreen(token, view, source, filter, holder, sentBefore);
   const summary = screen.summary.data;
 
   const open = (row: AssignRow) => {
@@ -122,6 +129,22 @@ export const TechnicalOfficeAssignScreen: React.FC = () => {
             }
           />
         </div>
+        {holder && (
+          <p className="flex flex-wrap items-center gap-2 border-b border-[#ccdcec] bg-[#f4f8fc] px-4 py-2 text-[13px] text-[#002f60]" data-testid="assign-holder-filter">
+            <span>Held by {holder === 'any' ? 'an engineer' : `the ${REGION_LABEL[holder.slice(5) as keyof typeof REGION_LABEL]} team`}</span>
+            <button type="button" className="text-[#0050a2] hover:underline" onClick={() => setHolder(null)}>
+              Clear
+            </button>
+          </p>
+        )}
+        {sentBefore && (
+          <p className="flex flex-wrap items-center gap-2 border-b border-[#ccdcec] bg-[#f4f8fc] px-4 py-2 text-[13px] text-[#002f60]" data-testid="assign-sent-before-filter">
+            <span>Sent to the office before {sentBefore === cairoYmd(new Date()) ? 'today' : sentBefore}</span>
+            <button type="button" className="text-[#0050a2] hover:underline" onClick={() => setSentBefore(null)}>
+              Clear
+            </button>
+          </p>
+        )}
         {screen.error && <ErrorState className="m-3" title="The list could not be loaded" message={screen.error} next="Press Refresh to try again." />}
         <AssignTable
           rows={screen.data?.rows || []}
@@ -130,7 +153,7 @@ export const TechnicalOfficeAssignScreen: React.FC = () => {
           canAssign={(row) => canAssignRow(row, currentUser)}
           onAssign={setAssigning}
           onOpen={open}
-          page={screen.data ? { page: screen.page, pageSize: screen.data.pageSize, total: screen.data.total, onPage: screen.goTo } : undefined}
+          page={screen.data ? { page: screen.data.page, pageSize: screen.data.pageSize, total: screen.data.total, onPage: screen.goTo, maxPage: screen.data.maxPage } : undefined}
         />
       </section>
 

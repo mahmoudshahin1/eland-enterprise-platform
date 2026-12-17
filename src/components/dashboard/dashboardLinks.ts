@@ -3,11 +3,11 @@
  * the list it counts, already filtered. Pure functions, one place for every dashboard's links.
  *
  * Contracts with the list pages:
- * - Technical Office Assign screen: /internal/technical-office?tab=quotations&view=<AssignView>&source=<SALES|VIP>&engineer=<id>&region=<REGION>
+ * - Technical Office Assign screen: /internal/technical-office?tab=quotations&view=<AssignView>&source=<SALES|VIP>&engineer=<id>&region=<REGION>&holder=<any|team:REGION>&sentBefore=<YYYY-MM-DD>
  * - Technical Office engineer box: /internal/technical-office?tab=quotations&card=<EngineerCard>
  * - Technical Office live dashboard: /internal/technical-office?tab=quotations-live&card=<LiveCardKey>
  * - Team follow-up: /internal/technical-office?tab=quotations-live&follow=<office|team:REGION|engineer:id>
- * - Sales list: /internal/quotations?tab=technical_path&status=<FlowStage>&region=<REGION>&scope=<mine|all>
+ * - Sales list: /internal/quotations?tab=technical_path&whereNow=<groups|OPEN>&region=<REGION|NONE>&scope=<mine|all>&customer=&dateFrom=&sentFrom=
  */
 import type { AssignView, AttentionTarget, FollowUpScope, SalesWhereNow } from '../../services/technicalOfficeDashboardApiService';
 import type { EngineerCard, LiveCardKey } from '../quotation-flow/ToFlowModel';
@@ -15,6 +15,8 @@ import { VIP_CABLES_PATH } from '../../domain/technicalOfficeTabs';
 import { isInternalTabAllowed } from '../../domain/internalNavPolicy';
 import { flowActorRoles } from '../../domain/quotationFlow';
 import type { ModulePermissions } from '../../types';
+import { parseSalesWhereNow, salesWhereNowParam } from '../../domain/salesDashboard';
+import { cairoYmd } from '../../domain/technicalOfficeMetrics';
 
 const TO = '/internal/technical-office';
 
@@ -25,12 +27,44 @@ function withParams(path: string, params: Record<string, string | null | undefin
   return s ? `${path}?${s}` : path;
 }
 
-export function assignLink(view: AssignView, opts: { source?: 'SALES' | 'VIP' | null; engineer?: string | null; region?: string | null } = {}): string {
-  return withParams(TO, { tab: 'quotations', view, source: opts.source ?? null, engineer: opts.engineer ?? null, region: opts.region ?? null });
+export interface AssignLinkOptions {
+  source?: 'SALES' | 'VIP' | null;
+  /** Held (or, on Done today, finished) by this engineer. */
+  engineer?: string | null;
+  /** The quotation's region (the box of a team). */
+  region?: string | null;
+  /** Held by anyone ('any') or by one team's engineers ('team:<REGION>'). */
+  holder?: string | null;
+  /** Sent to the office before this day (YYYY-MM-DD): "in the box since yesterday". */
+  sentBefore?: string | null;
 }
 
-export function engineerBoxLink(card: EngineerCard): string {
-  return withParams(TO, { tab: 'quotations', card });
+export function assignLink(view: AssignView, opts: AssignLinkOptions = {}): string {
+  return withParams(TO, {
+    tab: 'quotations',
+    view,
+    source: opts.source ?? null,
+    engineer: opts.engineer ?? null,
+    region: opts.region ?? null,
+    holder: opts.holder ?? null,
+    sentBefore: opts.sentBefore ?? null,
+  });
+}
+
+/** A YYYY-MM-DD day from a link, or null. */
+export function parseYmd(value: string | null): string | null {
+  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
+}
+
+/** The engineer box on a card; `status` and `engineer` preset its filter (the follow-up page's own links). */
+export function engineerBoxLink(card: EngineerCard, opts: { status?: string | null; engineer?: string | null } = {}): string {
+  return withParams(TO, { tab: 'quotations', card, status: opts.status ?? null, engineer: opts.engineer ?? null });
+}
+
+/** The Assign screen's `holder` parameter: 'any', or 'team:<REGION>'. */
+export function parseHolder(value: string | null): string | null {
+  if (value === 'any') return value;
+  return value && /^team:(LOCAL|EXPORT_EUROPE|EXPORT_AFRICA)$/.test(value) ? value : null;
 }
 
 export function liveCardLink(card: LiveCardKey): string {
@@ -53,29 +87,36 @@ export function parseFollow(value: string | null): { scope: FollowUpScope; id: s
 
 /** An attention item of the manager's dashboard: a live card or an Assign card. */
 export function attentionLink(target: AttentionTarget): string {
-  return target.screen === 'live' ? liveCardLink(target.card) : assignLink(target.view, { source: target.source ?? null });
+  return target.screen === 'live' ? liveCardLink(target.card) : assignLink(target.view, { source: target.source ?? null, sentBefore: target.sentBefore ?? null });
 }
 
-export type FollowNowCard = 'open' | 'inProgress' | 'onHold' | 'atProcurement' | 'inBox' | 'late' | 'nearLimit' | 'vipOpen';
+export type FollowNowCard = 'open' | 'inProgress' | 'onHold' | 'atProcurement' | 'inBox' | 'late' | 'nearLimit' | 'vipOpen' | 'doneToday';
 
 /**
- * A "Now" card of a follow-up page. The engineer reading their own page goes to their box; the
- * manager to the Assign screen filtered to that engineer or team.
+ * A card of a follow-up page, opening the list of exactly what it counts. The page counts the Sales
+ * quotations its people hold (and, on the VIP card, the VIP rows they hold), so the list is filtered
+ * by holder: the engineer, the team's engineers, or anyone for the office. The box of a team is the
+ * box of quotations in the team's region. The engineer reading their own page goes to their box.
  */
-export function followNowLink(card: FollowNowCard, scope: FollowUpScope, id: string | null, ownPage: boolean): string {
+export function followNowLink(card: FollowNowCard, scope: FollowUpScope, id: string | null, ownPage: boolean, me?: string | null): string {
+  if (card === 'vipOpen' && ownPage) return VIP_CABLES_PATH;
   if (ownPage) {
-    const map: Record<FollowNowCard, EngineerCard> = {
-      open: 'myWork',
-      inProgress: 'myWork',
-      onHold: 'myWork',
-      atProcurement: 'myWork',
-      inBox: 'inBox',
-      late: 'late',
-      nearLimit: 'nearLimit',
-      vipOpen: 'myWork',
-    };
-    if (card === 'vipOpen') return VIP_CABLES_PATH;
-    return engineerBoxLink(map[card]);
+    switch (card) {
+      case 'onHold':
+        return engineerBoxLink('myWork', { status: 'ON_HOLD' });
+      case 'atProcurement':
+        return engineerBoxLink('myWork', { status: 'AT_PROCUREMENT' });
+      case 'late':
+        return engineerBoxLink('late', { engineer: me ?? id });
+      case 'nearLimit':
+        return engineerBoxLink('nearLimit');
+      case 'inBox':
+        return engineerBoxLink('inBox');
+      case 'doneToday':
+        return engineerBoxLink('doneToday');
+      default:
+        return engineerBoxLink('myWork');
+    }
   }
   const views: Record<FollowNowCard, AssignView> = {
     open: 'open',
@@ -86,45 +127,77 @@ export function followNowLink(card: FollowNowCard, scope: FollowUpScope, id: str
     late: 'late',
     nearLimit: 'near_limit',
     vipOpen: 'open',
+    doneToday: 'done_today',
   };
-  const source = card === 'vipOpen' ? 'VIP' : card === 'inBox' ? 'SALES' : null;
+  const source = card === 'vipOpen' ? 'VIP' : 'SALES';
+  if (card === 'inBox') return assignLink('unassigned', { source, region: scope === 'team' ? id : null });
   return assignLink(views[card], {
     source,
-    engineer: scope === 'engineer' && card !== 'inBox' ? id : null,
-    region: scope === 'team' ? id : null,
+    engineer: scope === 'engineer' ? id : null,
+    holder: scope === 'team' && id ? `team:${id}` : scope === 'office' ? 'any' : null,
   });
 }
 
-/** The Sales list's Status filter (a stage) for each "where now" group. */
-const SALES_STAGE_OF: Record<SalesWhereNow, string> = {
-  DRAFT: 'SALES',
-  TECHNICAL_OFFICE: 'TECHNICAL_OFFICE',
-  PROCUREMENT: 'PROCUREMENT',
-  COSTING: 'COSTING',
-  RETURNED: 'SALES',
-  PRICED: 'SALES',
-  REJECTED: 'CLOSED',
-};
+export interface SalesListLinkOptions {
+  /** One "where now" group, several, or 'OPEN' (every group not yet priced). */
+  whereNow?: SalesWhereNow | readonly SalesWhereNow[] | 'OPEN' | null;
+  region?: string | null;
+  /** The whole team's quotations (a Sales manager, or anyone reading the company overview). */
+  team?: boolean;
+  /** The exact customer name. */
+  customer?: string | null;
+  /** Versions made on or after this day (YYYY-MM-DD). */
+  dateFrom?: string | null;
+  /** Last sent to the Technical Office on or after this day (YYYY-MM-DD). */
+  sentFrom?: string | null;
+}
 
-export function salesListLink(opts: { whereNow?: SalesWhereNow | null; region?: string | null; team?: boolean } = {}): string {
+/** The Sales list, filtered with the same rule the dashboard counted with (the server's salesListWhere). */
+export function salesListLink(opts: SalesListLinkOptions = {}): string {
+  const w = opts.whereNow;
+  const whereNow = !w ? null : w === 'OPEN' ? 'OPEN' : salesWhereNowParam(typeof w === 'string' ? [w as SalesWhereNow] : w);
   return withParams('/internal/quotations', {
     tab: 'technical_path',
-    status: opts.whereNow ? SALES_STAGE_OF[opts.whereNow] : null,
-    region: opts.region && opts.region !== 'NONE' ? opts.region : null,
+    whereNow,
+    region: opts.region || null,
     scope: opts.team ? 'all' : null,
+    customer: opts.customer || null,
+    dateFrom: opts.dateFrom || null,
+    sentFrom: opts.sentFrom || null,
   });
 }
 
+export interface SalesLinkFilters {
+  status?: string;
+  /** The "where now" parameter, normalised (one group, groups joined by commas, or OPEN). */
+  whereNow?: string;
+  region?: string;
+  scope?: 'mine' | 'all';
+  customer?: string;
+  dateFrom?: string;
+  sentFrom?: string;
+}
+
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
+
 /** The filters a Sales list link carries (read once when the Sales list opens). */
-export function salesFiltersFromSearch(search: string): { status?: string; region?: string; scope?: 'mine' | 'all' } {
+export function salesFiltersFromSearch(search: string): SalesLinkFilters {
   const p = new URLSearchParams(search);
-  const out: { status?: string; region?: string; scope?: 'mine' | 'all' } = {};
+  const out: SalesLinkFilters = {};
   const status = p.get('status');
   if (status && ['SALES', 'TECHNICAL_OFFICE', 'PROCUREMENT', 'COSTING', 'COSTING_QUESTION', 'CLOSED'].includes(status)) out.status = status;
+  const groups = parseSalesWhereNow(p.get('whereNow'));
+  if (groups) out.whereNow = salesWhereNowParam(groups);
   const region = p.get('region');
-  if (region && ['LOCAL', 'EXPORT_EUROPE', 'EXPORT_AFRICA'].includes(region)) out.region = region;
+  if (region && ['LOCAL', 'EXPORT_EUROPE', 'EXPORT_AFRICA', 'NONE'].includes(region)) out.region = region;
   const scope = p.get('scope');
   if (scope === 'all' || scope === 'mine') out.scope = scope;
+  const customer = p.get('customer')?.trim();
+  if (customer) out.customer = customer;
+  for (const key of ['dateFrom', 'sentFrom'] as const) {
+    const v = p.get(key);
+    if (v && YMD.test(v)) out[key] = v;
+  }
   return out;
 }
 
@@ -160,53 +233,54 @@ export function overviewLinkAccess(roles: readonly string[], has: (key: keyof Mo
   };
 }
 
-/** The Technical Office list behind an overview card: the manager's Assign screen, or the engineer's own lists. */
-function technicalOfficeCardLink(card: string, manager: boolean): string {
-  if (manager) {
-    switch (card) {
-      case 'inBox':
-        return assignLink('unassigned', { source: 'SALES' });
-      case 'inProgress':
-        return assignLink('in_progress');
-      case 'late':
-        return assignLink('late');
-      case 'vip':
-        return assignLink('open', { source: 'VIP' });
-      case 'releasedToday':
-        return assignLink('done_today');
-      default:
-        return assignLink('open');
-    }
-  }
+/**
+ * The Technical Office list behind an overview card. The overview counts the whole office's Sales
+ * quotations, so only the manager's Assign screen (Sales source) lists the same rows; an engineer's own
+ * lists are narrower, so for an engineer only the shared box has a link.
+ */
+function technicalOfficeCardLink(card: string, manager: boolean): string | null {
+  if (!manager) return card === 'inBox' ? engineerBoxLink('inBox') : null;
   switch (card) {
     case 'inBox':
-      return engineerBoxLink('inBox');
+      return assignLink('unassigned', { source: 'SALES' });
+    case 'inProgress':
+      return assignLink('in_progress', { source: 'SALES' });
     case 'late':
-      return engineerBoxLink('late');
-    case 'releasedToday':
-      return engineerBoxLink('doneToday');
+      return assignLink('late', { source: 'SALES' });
     case 'vip':
-      return VIP_CABLES_PATH;
+      return assignLink('open', { source: 'VIP' });
+    case 'vipUnassigned':
+      return assignLink('unassigned', { source: 'VIP' });
+    case 'finishedToday':
+      return assignLink('done_today', { source: 'SALES' });
     default:
-      return engineerBoxLink('myWork');
+      return null;
   }
 }
 
-/** Company overview: the list behind each card, when the reader's role can open it (else no link). */
-export function overviewCardLink(section: string, card: string, can: OverviewLinkAccess): string | null {
+/** The overview's Sales cards: the Sales list's "where now" groups, or today's sends. */
+const OVERVIEW_SALES_GROUP: Record<string, SalesWhereNow> = { drafts: 'DRAFT', returned: 'RETURNED', priced: 'PRICED' };
+
+/**
+ * Company overview: the list behind each card, when the reader's role can open it (else no link). A
+ * card links only to a list that shows exactly what it counts; `today` is the Cairo day (YYYY-MM-DD).
+ */
+export function overviewCardLink(section: string, card: string, can: OverviewLinkAccess, today = cairoYmd(new Date())): string | null {
   switch (section) {
     case 'sales':
       if (!can.sales) return null;
-      return salesListLink({ whereNow: card === 'drafts' ? 'DRAFT' : card === 'returned' ? 'RETURNED' : card === 'priced' ? 'PRICED' : null });
+      if (card === 'sentToday') return salesListLink({ team: true, sentFrom: today });
+      return OVERVIEW_SALES_GROUP[card] ? salesListLink({ whereNow: OVERVIEW_SALES_GROUP[card], team: true }) : null;
     case 'technicalOffice':
       if (!can.technicalOffice) return null;
       return technicalOfficeCardLink(card, Boolean(can.technicalOfficeManager));
     case 'procurement':
-      return can.procurement ? '/internal/procurement' : null;
+      // Today's answers have no list of their own.
+      return can.procurement && card === 'atProcurement' ? '/internal/procurement' : null;
     case 'planning':
       return can.planning ? '/internal/planning' : null;
     case 'costing':
-      return can.costing ? withParams('/internal/costing', { tab: 'quotation_box' }) : null;
+      return can.costing && card !== 'pricedToday' ? withParams('/internal/costing', { tab: 'quotation_box' }) : null;
     case 'orders':
       return can.orders ? withParams('/internal/order-release', { stage: ORDER_STAGE_OF[card] ?? null }) : null;
     case 'masterData':
@@ -214,6 +288,11 @@ export function overviewCardLink(section: string, card: string, can: OverviewLin
     default:
       return null;
   }
+}
+
+/** A bar of the overview's "Where the quotations are now": the Sales list of those groups, for Sales. */
+export function overviewFlowLink(groups: readonly SalesWhereNow[], can: OverviewLinkAccess): string | null {
+  return can.sales && groups.length ? salesListLink({ whereNow: groups, team: true }) : null;
 }
 
 /** Order Release opens on the stage an Orders card counts. */

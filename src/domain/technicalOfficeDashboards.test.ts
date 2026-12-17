@@ -13,7 +13,9 @@ import {
   todayForecast,
   type MetricEvent,
 } from './technicalOfficeMetrics';
-import { compareAssignRows, salesListArgsForView, salesTimer, vipAssignRows, vipRowMatchesFilter, vipRowMatchesView, type VipRequestRef } from './technicalOfficeAssign';
+import { VIP_ASSIGNABLE_STATES, compareAssignRows, salesListArgsForView, salesTimer, vipAssignRows, vipRowMatchesFilter, vipRowMatchesView, type AssignRow, type VipRequestRef } from './technicalOfficeAssign';
+import { CUSTOM_CABLE_STATES, transitionCustomCable, type CustomCableActor } from './customCableWorkflow';
+import { slowestDepartment } from '../server/technicalOfficeInsightsService';
 import { isOpenForSales, salesWhereNow } from './salesDashboard';
 
 const ev = (action: string, iso: string, extra: Partial<MetricEvent> = {}): MetricEvent => {
@@ -99,6 +101,35 @@ describe('Technical Office metrics (item 32): Sunday to Thursday, Cairo time', (
     const to = new Date('2026-12-14T10:00:00Z');
     assert.equal(holdMsBetween(steps, from, to, new Set(['e1'])), 10 * HOUR_MS);
     assert.equal(holdMsBetween(steps, from, to, null), 12 * HOUR_MS);
+  });
+
+  it('a hold lasts until a step moves it off hold, not until any next step (review fx-4 #11)', () => {
+    // Hold Thursday 22:00 Cairo, a comment while on hold Sunday 10:00, resume Sunday 14:00: 14 h of Sunday (not 10 h).
+    const steps = [
+      ev('hold', '2026-12-10T20:00:00Z'),
+      ev('hold', '2026-12-13T08:00:00Z', { action: 'comment' }),
+      ev('resume', '2026-12-13T12:00:00Z'),
+    ];
+    const from = new Date('2026-12-12T22:00:00Z'); // Sunday 00:00 Cairo
+    assert.equal(holdMsBetween(steps, from, new Date('2026-12-14T00:00:00Z'), null), 14 * HOUR_MS);
+  });
+
+  it('per-quotation averages group the rounds of one quotation first (review fx-4 #12)', () => {
+    // Quotation A: V1 round of 1 day, V2 round of 0.5 day (one quotation, 2 versions). Quotation B: one round of 1 day.
+    const a = finishedRounds([
+      ev('send_to_technical_office', '2026-12-13T08:00:00Z', { inquiryId: 'A1', inquiryGroupKey: 'A' }),
+      ev('release', '2026-12-14T08:00:00Z', { inquiryId: 'A1', inquiryGroupKey: 'A' }),
+      ev('send_to_technical_office', '2026-12-15T08:00:00Z', { inquiryId: 'A2', inquiryGroupKey: 'A', versionNo: 2 }),
+      ev('release', '2026-12-15T20:00:00Z', { inquiryId: 'A2', inquiryGroupKey: 'A', versionNo: 2 }),
+    ]);
+    const b = finishedRounds([ev('send_to_technical_office', '2026-12-13T08:00:00Z', { inquiryId: 'B1' }), ev('release', '2026-12-14T08:00:00Z', { inquiryId: 'B1' })]);
+    assert.deepEqual(
+      [...a, ...b].map((r) => r.quotationKey),
+      ['A', 'A', 'B1']
+    );
+    const s = summarizeRounds([...a, ...b], () => 1);
+    assert.equal(s.avgWorkingDaysPerQuotation, 1.25, '(1.5 + 1) / 2 quotations, not 2.5 / 3 rounds');
+    assert.equal(s.versionsPerQuotation, 1.5, 'A has 2 versions, B has 1');
   });
 
   it('load balance: overloaded, room and the next engineer to assign', () => {
@@ -198,6 +229,57 @@ describe('Assign screen rules (items 1, 19, 34)', () => {
     const [b] = vipAssignRows([vip({ id: 'b', inquiryId: 'B', priority: 'URGENT' })], now);
     const [c] = vipAssignRows([vip({ id: 'c', inquiryId: 'C', createdAt: new Date('2026-12-15T08:00:00Z') })], now);
     assert.deepEqual([a, b, c].sort(compareAssignRows('open')).map((r) => r.key), ['V:B', 'V:C', 'V:A']);
+  });
+
+  it('only requests the workflow lets the manager assign are assigned from a VIP row (review fx-4 #2)', () => {
+    const manager = { userId: 'm', canWorkTechnicalOffice: true, canDistributeWork: true, canApproveCustomCable: true, canWorkCosting: false, canWorkSales: false, canApproveCosting: false } as CustomCableActor;
+    const assignable = CUSTOM_CABLE_STATES.filter((state) => transitionCustomCable({ state, holderUserId: null }, 'assign', manager, { assigneeUserId: 'e1' }).ok);
+    assert.deepEqual([...assignable].sort(), [...VIP_ASSIGNABLE_STATES].sort());
+    const [row] = vipAssignRows(
+      [
+        vip({ id: 'r1', state: 'SUBMITTED_TO_TO' }),
+        vip({ id: 'r2', requestNumber: 'TCR-2', state: 'CABLE_CREATED', assignedToUserId: 'e1', assignedToName: 'Eng One' }),
+        vip({ id: 'r3', requestNumber: 'TCR-3', state: 'RETURNED_TO_TO' }),
+      ],
+      now
+    );
+    assert.deepEqual(row.requestIds.sort(), ['r1', 'r2', 'r3']);
+    assert.deepEqual(row.assignableRequestIds.sort(), ['r1', 'r3'], 'a cable already built is not re-assigned');
+    assert.equal(row.vipGroupKey, 'I1');
+    const [lone] = vipAssignRows([vip({ id: 'r9', inquiryId: null, inquiryNumber: null })], now);
+    assert.equal(lone.vipGroupKey, 'request:r9');
+  });
+
+  it('rows with the same time keep one order across pages (review fx-4 #6)', () => {
+    const at = new Date('2026-12-16T08:00:00Z');
+    const rows = ['z', 'a', 'm'].map((id) => vipAssignRows([vip({ id, inquiryId: id.toUpperCase(), createdAt: at, updatedAt: at })], now)[0]);
+    const sales = { ...rows[0], key: 'S:f1', source: 'SALES', sortAt: at.toISOString(), sortKey: 'f1' } as AssignRow;
+    const once = [...rows, sales].sort(compareAssignRows('open')).map((r) => r.key);
+    const again = [sales, ...rows].reverse().sort(compareAssignRows('open')).map((r) => r.key);
+    assert.deepEqual(once, again);
+  });
+
+  it('the holder and "sent before" filters apply to VIP rows too (review fx-4 #4, #8)', () => {
+    const [held] = vipAssignRows([vip({ assignedToUserId: 'e1', assignedToName: 'Eng One', state: 'TO_IN_REVIEW' })], now);
+    const [free] = vipAssignRows([vip({ id: 'r5', inquiryId: 'I5' })], now);
+    assert.equal(vipRowMatchesFilter(held, { holderIds: 'any' }), true);
+    assert.equal(vipRowMatchesFilter(free, { holderIds: 'any' }), false);
+    assert.equal(vipRowMatchesFilter(held, { holderIds: ['e1', 'e2'] }), true);
+    assert.equal(vipRowMatchesFilter(held, { holderIds: ['e2'] }), false);
+    const today = new Date('2026-12-16T22:00:00Z');
+    const [old] = vipAssignRows([vip({ createdAt: new Date('2026-12-16T08:00:00Z'), updatedAt: new Date('2026-12-16T08:00:00Z') })], now);
+    assert.equal(vipRowMatchesFilter(old, { sentBefore: today }), true);
+    assert.equal(vipRowMatchesFilter(free, { sentBefore: today }), false);
+  });
+
+  it('the bottleneck names no slowest department when nothing was measured (review fx-4 #16)', () => {
+    const rows = [
+      { department: 'SALES' as const, avgDaysPerQuotation: null },
+      { department: 'TECHNICAL_OFFICE' as const, avgDaysPerQuotation: null },
+    ];
+    assert.equal(slowestDepartment(rows, 0), null);
+    assert.equal(slowestDepartment([{ department: 'SALES', avgDaysPerQuotation: 0.5 }, { department: 'COSTING', avgDaysPerQuotation: 1.5 }], 4), 'COSTING');
+    assert.equal(slowestDepartment([{ department: 'SALES', avgDaysPerQuotation: 0 }], 2), null);
   });
 
   it('each card maps to the Technical Office list filter, and the Sales timer warns a day before the limit', () => {
