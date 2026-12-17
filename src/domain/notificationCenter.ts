@@ -94,6 +94,8 @@ const ACTION_EVENTS = new Set([
   'COSTING_TO_SALES',
   'VIP_AUTO_COSTED_TO_SALES',
   'SALES_ASSIGNED',
+  // The customer asked to cancel after the order: Sales confirms or declines.
+  'CUSTOMER_CANCEL_REQUESTED',
   'INQUIRY_SUBMITTED',
   'INQUIRY_ACCEPTED',
   'COMMERCIAL_ORDER_SUBMITTED_TO_SALES',
@@ -106,6 +108,39 @@ const ACTION_EVENTS = new Set([
   'STANDARD_QUOTATION_RETURNED',
   'STAFF_TCR_REPLY',
 ]);
+
+/**
+ * Technical Office path steps (QUOTATION_FLOW_<step>) that hand the quotation, or a question on it, to the
+ * receiver: the box or the engineer who held it, an assignment or delegation, a question to Costing or its
+ * answer to Sales, Procurement's answer to the engineer, the quotation back with Sales, back in the box.
+ */
+const FLOW_ACTION_STEPS = new Set([
+  'SEND_TO_TECHNICAL_OFFICE',
+  'SEND_TO_COSTING',
+  'COSTING_REPLY',
+  'ASSIGN',
+  'DELEGATE',
+  'PROCUREMENT_REPLY',
+  'RETURN_TO_SALES',
+  'COSTING_COMPLETE',
+  'RETURN_TO_BOX',
+]);
+
+/**
+ * Steps heard by several departments with one event code: only the copy whose page is where the next work is
+ * asks to act (the others only inform: a manager hears about a send to Procurement, Sales about a release).
+ */
+const FLOW_ACTION_STEP_PAGES: Record<string, string> = {
+  SEND_TO_PROCUREMENT: '/internal/procurement',
+  RELEASE: '/internal/costing',
+  REJECT: '/internal/quotations',
+};
+
+function flowStepRequiresAction(step: string, link: string): boolean {
+  if (FLOW_ACTION_STEPS.has(step)) return true;
+  const page = FLOW_ACTION_STEP_PAGES[step];
+  return Boolean(page && link.startsWith(page));
+}
 
 export function notificationBadge(item: Pick<NotificationCenterItem, 'eventCode' | 'link'>, audience: 'internal' | 'customer'): NotificationBadge {
   const code = (item.eventCode || '').trim();
@@ -128,6 +163,8 @@ export function isActionRequired(item: NotificationCenterItem): boolean {
   if (item.read) return false;
   const code = (item.eventCode || '').trim();
   if (ACTION_EVENTS.has(code)) return true;
+  // Technical Office path steps are decided step by step (hold and new version only inform).
+  if (code.startsWith('QUOTATION_FLOW_')) return flowStepRequiresAction(code.slice('QUOTATION_FLOW_'.length), item.link || '');
   // Deep links that focus one request / inquiry are work items even for older event codes.
   return /[?&](request|inquiry|order|approvePricing)=/.test(item.link || '');
 }
