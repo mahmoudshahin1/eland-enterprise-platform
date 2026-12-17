@@ -49,6 +49,8 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
   const errors: string[] = [];
   /** Automatic drum choices the page asked the server for (counted when the answer is back). */
   let optimizeCalls = 0;
+  /** The + tolerance each automatic drum choice asked the server optimizer to hold. */
+  const optimizeTolerances: number[] = [];
   /** Quiet reloads of the technical view, and a gate that holds the cable-order save while it is set. */
   let technicalGets = 0;
   let reorderGate: Promise<void> | null = null;
@@ -152,6 +154,7 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
     const relFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const optimize = typeof input === 'string' && input.includes('/drums/optimize');
       if (typeof input === 'string') sent.push({ method: init?.method || 'GET', url: input });
+      if (optimize && typeof init?.body === 'string') optimizeTolerances.push(Number(JSON.parse(init.body).cableTolerancePercent));
       if (typeof input === 'string' && input.endsWith('/technical') && (!init?.method || init.method === 'GET')) technicalGets += 1;
       if (typeof input === 'string' && input.endsWith('/technical/lines/reorder') && reorderGate) await reorderGate;
       try {
@@ -263,9 +266,11 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
     click(openButtons[0]);
     const dialog = await waitFor('the popup', () => one('techquote-cutting-dialog'));
     assert.match(dialog.textContent ?? '', /Cutting Length and Drum Selection/);
-    assert.match(one('techquote-cutting-help')?.textContent ?? '', /tolerance 0, then applies the line tolerance/);
+    assert.match(one('techquote-cutting-help')?.textContent ?? '', /hold each length plus the line's \+ tolerance \(\+1 %\)/);
     // The drums are chosen as the popup opens (no drums saved yet) with the Eland drum engine.
     await waitFor('automatic drums', () => /Scheduled Length\s*1,?200 m/.test(doc().querySelector('[data-testid="drum-schedule-summary-strip"]')?.textContent ?? ''));
+    // The automatic choice holds the line's + tolerance (1 % when nobody set it), so Costing done can accept it.
+    assert.ok(optimizeTolerances.length > 0 && optimizeTolerances.every((t) => t === 1), `tolerances sent: ${optimizeTolerances.join(', ')}`);
     click(one('techquote-save-cutting'));
     await waitFor('the popup to close', () => !one('techquote-cutting-dialog'));
     const summary = await waitFor('drums under the cable', () => one('techquote-drum-summary'));

@@ -5,6 +5,10 @@ import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import { runQuotationFlowAction, QuotationFlowError } from './quotationFlowService';
 import { getV2DrumPlanHandoff } from './v2DrumPlanRepository';
+import { calculateV2CostingRun, previewV2CostingRun } from './v2CostingRunRepository';
+import { loadActiveDrums } from './v2DrumPlanRepository';
+import { optimizeDrumPlan, toDrumGeometry } from '../domain/drumOptimizationService';
+import { calculateDrumCapacity } from '../domain/drumCapacityCalculator';
 import {
   approveV2Quotation,
   buildCurrentCommercialOfferDocument,
@@ -38,6 +42,7 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     people.sales = await testPerson(stamp, 'sales', 'SALES_REPRESENTATIVE');
     people.engineer = await testPerson(stamp, 'eng', 'TECHNICAL_OFFICE_ENGINEER');
     people.costing = await testPerson(stamp, 'cost', 'COSTING_USER');
+    people.admin = await testPerson(stamp, 'admin', 'SYSTEM_ADMINISTRATOR');
     masters = await seedCostableMasters(stamp);
   });
 
@@ -284,6 +289,47 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     assert.ok(Math.abs(Number(offer.productsTotal) - total) < 0.01);
   });
 
+  it('V2 costing preview and calculate on the path cost the drum plan once, as Costing done; off the path the quantity stays', async () => {
+    const m = masters!;
+    const { inquiryId, lineIds } = await quotationWithCosting(
+      stamp,
+      'PREVIEW',
+      [{ materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 2, cuttingLengthM: 400 }] }],
+      { sales: people.sales, engineer: people.engineer },
+      { engineerSavesDrums: true }
+    );
+    const prisma = getPrisma()!;
+    const [lineId] = lineIds;
+    assert.equal(Number((await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineId } })).requestedQuantity), 2, 'the line quantity is the drum count');
+    await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    const line = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineId } });
+    const locked = await prisma.costingRun.findUniqueOrThrow({ where: { id: line.costingRunId! } });
+    const lockedCost = Number(locked.materialCost);
+    assert.ok(lockedCost > 0);
+
+    // Costing's preview on the path: the drum plan total once, the locked Costing done cost.
+    const preview = await previewV2CostingRun(inquiryId, lineId, people.costing);
+    assert.equal(preview.status, 'READY', preview.blockingReasons.join('; '));
+    assert.ok(Math.abs(preview.materialCost - lockedCost) < 0.01, `preview ${preview.materialCost}, Costing done ${lockedCost}`);
+
+    // An admin Calculate after Costing done makes a run current at the same cost, not once per drum.
+    const calculated = await calculateV2CostingRun(inquiryId, lineId, people.admin);
+    assert.equal(calculated.status, 'READY', calculated.blockingReasons.join('; '));
+    assert.ok(Math.abs(calculated.materialCost - lockedCost) < 0.01, `calculate ${calculated.materialCost}, Costing done ${lockedCost}`);
+    const run = await prisma.costingRun.findUniqueOrThrow({ where: { id: calculated.costingRunId! } });
+    assert.equal(Number(run.quantity), 1);
+    assert.equal(Number(run.lengthMeters), 800);
+
+    // A standard V2 version (never on the Technical Office path) keeps costing the line's requested quantity.
+    const inquiry = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } });
+    const meta = { ...(inquiry.commercialMetadata as Record<string, unknown>) };
+    delete meta[FLOW_LOCK_META_KEY];
+    await prisma.commercialInquiry.update({ where: { id: inquiryId }, data: { commercialMetadata: meta as object } });
+    const standard = await previewV2CostingRun(inquiryId, lineId, people.costing);
+    assert.equal(standard.status, 'READY', standard.blockingReasons.join('; '));
+    assert.ok(standard.materialCost > lockedCost + 0.01, `standard V2 ${standard.materialCost} costs quantity 2, Costing done ${lockedCost}`);
+  });
+
   it('Sales cannot make, price, approve or issue the offer before Costing done', async () => {
     const m = masters!;
     const { inquiryId } = await quotationWithCosting(
@@ -373,6 +419,39 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     const drum = await prisma.v2DrumPlan.findUniqueOrThrow({ where: { id: line.v2CurrentDrumPlanId! } });
     assert.equal(drum.lifecycleStatus, 'CONFIRMED');
     assert.notEqual(drum.validationStatus, 'ERROR');
+  });
+
+  it('the automatic drum choice with the line + tolerance passes Costing done where tolerance 0 fills the largest drum to capacity', async () => {
+    const m = masters!;
+    // The drums the Technical Office chooses from: the largest one holds L m of this cable (the fixture's cable,
+    // 36 mm and 3400 kg/km, as Costing done reads it from the Cable Master). L m with +1 % needs more than that.
+    const drums = (await loadActiveDrums()).filter((d) => d.drumCode === m.drums.small || d.drumCode === m.drums.large);
+    assert.equal(drums.length, 2);
+    const cable = { cableDiameterMm: 36, approxWeightKgKm: 3400 };
+    const large = drums.find((d) => d.drumCode === m.drums.large)!;
+    const usable = calculateDrumCapacity(toDrumGeometry(large), cable).maximumUsableLengthMeters!;
+    const lengthM = Math.floor(usable);
+    assert.ok(lengthM > 0 && drums.every((d) => (calculateDrumCapacity(toDrumGeometry(d), cable).maximumUsableLengthMeters ?? 0) < lengthM * 1.01));
+    const rowsOf = (plan: ReturnType<typeof optimizeDrumPlan>) =>
+      plan.lines.map((l) => ({ drumCode: l.drumCode, noOfDrums: l.numberOfDrums, cuttingLengthM: l.cuttingLengthM }));
+
+    // Tolerance 0 (the old automatic choice): one large drum filled to its capacity; Costing done refuses it.
+    const atZero = optimizeDrumPlan({ drums, cable, totalOrderLengthM: lengthM, cableTolerancePercent: 0 });
+    assert.ok(atZero.isValid);
+    assert.deepEqual(rowsOf(atZero), [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: lengthM }]);
+    const refused = await quotationWithCosting(stamp, 'AUTO0', [{ materialNumber: m.material, drums: rowsOf(atZero), tolerancePercent: 1 }], { sales: people.sales, engineer: people.engineer }, { engineerSavesDrums: true });
+    assert.match((await refusal(refused.inquiryId)).message, /Line 1: the drums do not hold the cable/);
+
+    // The line's + tolerance (what the Technical Office popup now sends): the server optimizer splits the length
+    // so no drum holds more than its capacity allows with +1 %, and Costing done passes.
+    const atLine = optimizeDrumPlan({ drums, cable, totalOrderLengthM: lengthM, cableTolerancePercent: 1 });
+    assert.ok(atLine.isValid, atLine.blockingReasons.join('; '));
+    const rows = rowsOf(atLine);
+    assert.ok(rows.length > 1 || rows[0].noOfDrums > 1, `split: ${JSON.stringify(rows)}`);
+    assert.equal(rows.reduce((n, r) => n + r.noOfDrums * r.cuttingLengthM, 0), lengthM);
+    const passed = await quotationWithCosting(stamp, 'AUTO1', [{ materialNumber: m.material, drums: rows, tolerancePercent: 1 }], { sales: people.sales, engineer: people.engineer }, { engineerSavesDrums: true });
+    const done = await runQuotationFlowAction(passed.inquiryId, { action: 'costing_complete' }, people.costing);
+    assert.equal(done.stage, 'SALES');
   });
 
   it('a later round with fewer cutting lengths deletes the retired requirement and keeps every link whole', async () => {
@@ -690,5 +769,8 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     });
     await assert.rejects(runQuotationFlowAction(vip.id, { action: 'costing_complete' }, people.costing), (e: unknown) => e instanceof QuotationFlowError && e.code === 'INVALID_STATE');
     assert.equal(await prisma.v2DrumPlan.count({ where: { inquiryLine: { inquiryId: vip.id } } }), 0);
+    // VIP is costed by its own calculate, never by the V2 costing run (whose quantity the path changes).
+    const vipLine = await prisma.commercialInquiryLine.findFirstOrThrow({ where: { inquiryId: vip.id } });
+    await assert.rejects(previewV2CostingRun(vip.id, vipLine.id, people.costing), (e: unknown) => (e as { code?: string }).code === 'NOT_FOUND');
   });
 });

@@ -11,6 +11,7 @@ import {
 } from '../domain/v2CostingRunService';
 import { DECISION5_STATUS, V2_COSTING_WORKFLOW_CHANNEL } from '../domain/v2CostingRequestService';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
+import { readFlowLockMeta } from '../domain/quotationFlow';
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -26,6 +27,20 @@ function assertCostingAllowed(inquiry: { inquiryNumber: string; status: string }
     (err as Error & { code: string }).code = 'COSTING_LOCKED';
     throw err;
   }
+}
+
+/**
+ * The quantity the V2 costing multiplies the drum plan by. On the Technical Office path (the version carries the
+ * quotation-flow lock, as the pricing guard reads it) the line's requestedQuantity is the drum count the engineer
+ * saved in Cutting & Drums, while the drum plan's total is already every metre of the line: the line is costed
+ * once (quantity 1), as Costing done costs it. VIP and standard V2 keep the line's requested quantity.
+ */
+function v2CostingLineQuantity(
+  inquiry: { id: string; commercialMetadata: unknown },
+  line: { requestedQuantity: unknown }
+): number {
+  if (readFlowLockMeta(inquiry.commercialMetadata, inquiry.id)) return 1;
+  return Number(line.requestedQuantity);
 }
 
 async function resolveV2Handoff(
@@ -69,7 +84,7 @@ export async function previewV2CostingRun(
         incoterms: inquiry.incoterms,
         commercialMetadata: inquiry.commercialMetadata as Record<string, unknown> | null,
       },
-      lineQuantity: Number(line.requestedQuantity),
+      lineQuantity: v2CostingLineQuantity(inquiry, line),
     },
     actor
   );
@@ -117,7 +132,7 @@ export async function calculateV2CostingRun(
         incoterms: inquiry.incoterms,
         commercialMetadata: inquiry.commercialMetadata as Record<string, unknown> | null,
       },
-      lineQuantity: Number(line.requestedQuantity),
+      lineQuantity: v2CostingLineQuantity(inquiry, line),
       containerStudyResultId: options?.containerStudyResultId,
     },
     actor

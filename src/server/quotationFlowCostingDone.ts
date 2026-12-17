@@ -945,6 +945,7 @@ export async function auditCostingDone(prepared: PreparedCostingDone, saved: Sav
         drumPlanVersionNo: plan.drumPlan.versionNo,
         totalPlannedLengthM: plan.drumPlan.mapped.totalPlannedLengthM,
         drumCount: plan.drumPlan.mapped.drumCount,
+        retiredRequirementIds: plan.retiredRequirementIds,
       },
       message: `Costing done built the V2 cutting and drum plans of line ${plan.lineNumber} from the Technical Office Cutting & Drums`,
     });

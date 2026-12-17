@@ -139,6 +139,11 @@ interface DrumSelectionWorkflowPanelProps {
   controlRef?: React.MutableRefObject<DrumPlanControl | null>;
   /** Line tolerance entered in the Cables & Requirements table (read-only here). */
   tolerance?: LineTolerance | null;
+  /**
+   * + tolerance (%) the automatic drum choice must hold on top of each length (Technical Office: the line's +
+   * tolerance, so a drum is never filled to its nominal capacity). Defaults to 0 (VIP keeps choosing as before).
+   */
+  automaticTolerancePercent?: number;
 }
 
 function drumSelectionDebug(message: string, payload?: Record<string, unknown>) {
@@ -177,6 +182,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
   onTotalRequiredCommit,
   controlRef,
   tolerance = null,
+  automaticTolerancePercent = 0,
 }) => {
   // Phase 6: the line tolerance set outside this modal is every drum line's +/− drum tolerance and
   // stays fixed here, so every schedule the panel emits carries it.
@@ -373,6 +379,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
   }, [totalMismatch]);
 
   const cableTol = 0;
+  const autoTol = Number.isFinite(automaticTolerancePercent) && automaticTolerancePercent > 0 ? automaticTolerancePercent : 0;
   const cableToleranceReady = true;
   void cableTolerancePercent;
   void onCableToleranceChange;
@@ -726,7 +733,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
               {
                 cable: cableInput,
                 totalOrderLengthM: targetTotalM,
-                cableTolerancePercent: cableTol,
+                cableTolerancePercent: autoTol,
                 drumTolerancePercent: 0,
               },
               { token: jwtTokenRef.current, signal }
@@ -795,7 +802,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
       physicalDrums: requirements.reduce((acc, req) => acc + req.requestedDrumCount, 0),
       cableDiameterMm: cableInput.cableDiameterMm,
       approxWeightKgKm: cableInput.approxWeightKgKm,
-      cableTolerancePercent: cableTol,
+      cableTolerancePercent: autoTol,
       drumCount: drumsRef.current.length,
     });
     try {
@@ -804,7 +811,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
         plan = await requestAutomaticDrumPlanFromPanel({
           cable: cableInput,
           rows,
-          cableTolerancePercent: cableTol,
+          cableTolerancePercent: autoTol,
           token: jwtTokenRef.current,
           signal,
         });
@@ -858,7 +865,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
     } finally {
       if (!signal?.aborted) setBusy(false);
     }
-  }, [rows, cableToleranceReady, cableTol, cableInput, targetTotalM]);
+  }, [rows, cableToleranceReady, autoTol, cableInput, targetTotalM]);
 
   const runAutomaticRef = useRef(runAutomatic);
   runAutomaticRef.current = runAutomatic;

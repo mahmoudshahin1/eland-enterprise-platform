@@ -237,10 +237,11 @@ export const TechQuoteCuttingDialog: React.FC<TechQuoteCuttingDialogProps> = ({ 
             initialTotalRequiredM={positive(committedRequired)}
             onTotalRequiredCommit={(totalM) => changeRequired(String(totalM), true)}
             tolerance={tolerance}
+            automaticTolerancePercent={tolerance.plusPercent}
           />
 
           <p className="text-[12px] text-slate-500" data-testid="techquote-cutting-help">
-            The automatic choice picks the drums with tolerance 0, then applies the line tolerance (+{tolerance.plusPercent} % / −{tolerance.minusPercent} %) to them, as Eland does.
+            The automatic choice picks drums that hold each length plus the line's + tolerance (+{tolerance.plusPercent} %), then applies the line tolerance (+{tolerance.plusPercent} % / −{tolerance.minusPercent} %) to them.
           </p>
 
           {error && (
