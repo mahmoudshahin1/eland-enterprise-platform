@@ -13,6 +13,7 @@ import type { RequestActor } from './auth';
 import { V2_QUOTATION_WORKFLOW_CHANNEL } from '../domain/v2QuotationService';
 import { commercialMetadataRecord } from '../domain/inquiryProcessResolver';
 import { vipSalesReleaseAcceptsCalculatedPrice } from '../domain/vipCommercialRelease';
+import { SalesPricingApprovalError, assertCanApproveSalesPricing } from './salesPricingApproval';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import { resolveInquiryCommercialTotals } from '../domain/inquiryGrandTotal';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
@@ -265,6 +266,15 @@ export async function approveCommercialQuotation(
   }
   if (!current.isCurrent) {
     throw issue('BUSINESS_RULE_REQUIRED', 'Only the current quotation revision can be commercially approved.');
+  }
+  if (acceptCalculatedVipPrice) {
+    // Accepting a calculated price approves the pricing: a Sales quotation keeps the Sales pricing rule (no-op for VIP).
+    try {
+      await assertCanApproveSalesPricing(current.inquiryId, current, actor);
+    } catch (err) {
+      if (err instanceof SalesPricingApprovalError) throw issue('FORBIDDEN', err.message);
+      throw err;
+    }
   }
 
   const approvedAt = new Date();

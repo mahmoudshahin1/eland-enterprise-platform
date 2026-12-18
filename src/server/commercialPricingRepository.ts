@@ -16,6 +16,8 @@ import { resolveCommercialQuotationId } from './commercialRepository';
 import { dateOnlyToUtc, dateRangesOverlap, formatDateOnlyUtc, parseDateOnly } from '../domain/shippingCostCanonical';
 import { dayBefore } from '../domain/customerShippingCost';
 import { allocateNextNumberTx } from './numberSequenceService';
+import { withSalesPricedBy } from './salesPricingApproval';
+import type { RequestActor } from './auth';
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -760,11 +762,14 @@ export async function priceQuotation(
 
   // Update Quotation Header with selling price and commercial status
   const finalQuoStatus = hasApprovalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED';
+  // A Sales quotation records who priced it, so that person cannot approve the pricing (D2). Null for VIP.
+  const pricedBySnapshot = withSalesPricedBy(quotation.inquiry, quotation.commercialOfferSnapshot, actor as RequestActor);
   const updatedQuotation = await prisma.commercialQuotation.update({
     where: { id: quotation.id },
     data: {
       sellingPrice: totalQuotationSellingPrice,
       commercialPricingStatus: finalQuoStatus,
+      ...(pricedBySnapshot ? { commercialOfferSnapshot: pricedBySnapshot as Prisma.InputJsonValue } : {}),
     },
     include: {
       lines: { include: { pricingSnapshot: true } },

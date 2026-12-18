@@ -6,6 +6,8 @@ import { ensureIdentitySeed } from './identityService';
 import { runQuotationFlowAction } from './quotationFlowService';
 import { approveV2Quotation, createV2QuotationDraft, persistV2QuotationPricing } from './v2QuotationRepository';
 import { salesPricingApprovalFor } from './salesPricingApproval';
+import { approveCommercialQuotation } from './commercialCommitmentRepository';
+import { priceQuotation } from './commercialPricingRepository';
 import type { RequestActor } from './auth';
 import { cleanupCostableMasters, deleteTestInquiries, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters } from './costingDoneTestFixture';
 
@@ -113,6 +115,30 @@ describe('Sales quotation pricing approval', { skip: !hasDb && 'DATABASE_URL not
     const inquiryId = await pricedQuotation('PRICER', people.rep, people.managerLocal);
     await assert.rejects(approveV2Quotation(inquiryId, people.managerLocal), /You priced this quotation/);
     await assert.rejects(approveV2Quotation(inquiryId, people.rep), /You own this quotation/);
+    const approved = await approveV2Quotation(inquiryId, people.admin);
+    assert.ok(approved.quotationApprovedAt);
+  });
+
+  it('approve-commercial cannot accept a calculated price the approver owns; another Sales manager can', async () => {
+    const inquiryId = await pricedQuotation('COMMERCIAL', people.managerOwner, people.managerOwner);
+    const q = await currentQuotation(inquiryId);
+    await assert.rejects(approveCommercialQuotation(q.id, { fulfillmentType: 'DIRECT_ORDER' }, people.managerOwner), (err: Error & { code?: string }) => {
+      assert.equal(err.code, 'FORBIDDEN');
+      assert.match(err.message, /You own this quotation/);
+      return true;
+    });
+    const after = await currentQuotation(inquiryId);
+    assert.equal(after.quotationApprovedAt, null, 'pricing not approved');
+    assert.notEqual(after.commercialApprovalStatus, 'APPROVED', 'not commercially approved');
+    const approved = await approveCommercialQuotation(q.id, { fulfillmentType: 'DIRECT_ORDER' }, people.managerLocal);
+    assert.equal(approved.commercialPricingStatus, 'PRICING_APPROVED');
+  });
+
+  it('re-pricing through the legacy price route records the new pricer, who then cannot approve', async () => {
+    const inquiryId = await pricedQuotation('LEGACY', people.rep, people.rep);
+    const q = await currentQuotation(inquiryId);
+    await priceQuotation(q.id, { requestedDiscountPercentage: 5 }, people.managerLocal);
+    await assert.rejects(approveV2Quotation(inquiryId, people.managerLocal), /You priced this quotation/);
     const approved = await approveV2Quotation(inquiryId, people.admin);
     assert.ok(approved.quotationApprovedAt);
   });
