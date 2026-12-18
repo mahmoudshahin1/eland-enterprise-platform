@@ -12,6 +12,8 @@ import { isSalesQuotationRecord } from './salesQuotationNumber';
 /** commercialOfferSnapshot key: who pressed Price on the current draft. Replaced by the frozen offer at Issue. */
 export const SALES_PRICED_BY_KEY = 'salesPricedBy';
 
+const UNKNOWN_PRICER_TEXT = 'We do not know who priced this quotation.';
+
 export const WAITING_FOR_SALES_MANAGER_TEXT = 'Waiting for a Sales manager to approve the pricing';
 
 export interface SalesPricedBy {
@@ -24,12 +26,21 @@ export interface SalesPricingApprovalFacts {
   actor: { id?: string | null; roles?: readonly string[]; role?: string | null };
   ownerUserIds: readonly string[];
   pricedByUserId: string | null;
+  /**
+   * The draft carries a price. A priced draft whose pricer is unknown (priced before the rule recorded it, and no
+   * Price entry in the audit log) is refused until someone prices it again, so the rule never fails open.
+   */
+  priced?: boolean;
 }
+
+/** Why the approval is refused. NEEDS_PRICE: nobody knows who priced the draft; it is priced again first. */
+export type SalesPricingRefusal = 'UNKNOWN_ACTOR' | 'OWNER' | 'PRICER' | 'NOT_SALES_MANAGER' | 'NEEDS_PRICE';
 
 export interface SalesPricingApprovalDecision {
   canApprove: boolean;
   /** Why this person cannot approve, in plain words; null when they can. */
   refusedReason: string | null;
+  refusedCode?: SalesPricingRefusal | null;
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -55,14 +66,41 @@ export function decideSalesPricingApproval(facts: SalesPricingApprovalFacts): Sa
   const admin = roles.has('SYSTEM_ADMINISTRATOR');
   const salesManager = roles.has('SALES_MANAGER');
   const id = facts.actor.id || null;
-  const refuse = (refusedReason: string): SalesPricingApprovalDecision => ({ canApprove: false, refusedReason });
+  const refuse = (refusedCode: SalesPricingRefusal, refusedReason: string): SalesPricingApprovalDecision => ({
+    canApprove: false,
+    refusedReason,
+    refusedCode,
+  });
   const who = salesManager || admin ? 'Another Sales manager or an administrator' : 'A Sales manager';
-  if (id && facts.ownerUserIds.includes(id)) {
-    return refuse(`You own this quotation, so you cannot approve its pricing. ${who} approves it.`);
+  if (!id) return refuse('UNKNOWN_ACTOR', 'We could not tell who you are. Sign in again to approve the pricing.');
+  // First, so whoever sees it (the owner too) can price it again; then a Sales manager approves as usual.
+  if (facts.priced && !facts.pricedByUserId) {
+    return refuse('NEEDS_PRICE', `${UNKNOWN_PRICER_TEXT} Price it again before approval.`);
   }
-  if (id && facts.pricedByUserId === id) {
-    return refuse(`You priced this quotation, so you cannot approve its pricing. ${who} approves it.`);
+  if (facts.ownerUserIds.includes(id)) {
+    return refuse('OWNER', `You own this quotation, so you cannot approve its pricing. ${who} approves it.`);
   }
-  if (!admin && !salesManager) return refuse('Only a Sales manager approves the pricing of a Sales quotation.');
+  if (facts.pricedByUserId === id) {
+    return refuse('PRICER', `You priced this quotation, so you cannot approve its pricing. ${who} approves it.`);
+  }
+  if (!admin && !salesManager) return refuse('NOT_SALES_MANAGER', 'Only a Sales manager approves the pricing of a Sales quotation.');
   return { canApprove: true, refusedReason: null };
+}
+
+/** Pricing statuses of a priced draft that waits for its pricing approval (V2 and the legacy price route). */
+const WAITING_PRICING_STATUSES = new Set(['PRICING_CALCULATED', 'PRICING_APPROVAL_REQUIRED']);
+
+/** The draft carries a price: a selling price or a priced status. */
+export function quotationIsPriced(quotation: { sellingPrice?: unknown; commercialPricingStatus?: string | null } | null | undefined): boolean {
+  if (!quotation) return false;
+  const status = String(quotation.commercialPricingStatus || '');
+  return quotation.sellingPrice != null || WAITING_PRICING_STATUSES.has(status) || status === 'PRICING_APPROVED';
+}
+
+/**
+ * Sales managers hear about a priced offer only when it starts waiting for approval: the first price, or a price
+ * after an approval. Re-pricing a draft that already waits does not tell them again.
+ */
+export function pricingStartsWaitingForApproval(previousStatus: string | null | undefined, nextStatus: string | null | undefined): boolean {
+  return WAITING_PRICING_STATUSES.has(String(nextStatus || '')) && !WAITING_PRICING_STATUSES.has(String(previousStatus || ''));
 }

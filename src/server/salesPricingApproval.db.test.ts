@@ -5,9 +5,11 @@ import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import { runQuotationFlowAction } from './quotationFlowService';
 import { approveV2Quotation, createV2QuotationDraft, persistV2QuotationPricing } from './v2QuotationRepository';
-import { salesPricingApprovalFor } from './salesPricingApproval';
+import { SalesPricingApprovalError, salesPricingApprovalFor } from './salesPricingApproval';
 import { approveCommercialQuotation } from './commercialCommitmentRepository';
-import { priceQuotation } from './commercialPricingRepository';
+import { approveQuotationPricing, priceQuotation } from './commercialPricingRepository';
+import { readSalesPricedBy } from '../domain/salesPricingApproval';
+import { FLOW_LOCK_META_KEY } from '../domain/quotationFlow';
 import type { RequestActor } from './auth';
 import { cleanupCostableMasters, deleteTestInquiries, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters } from './costingDoneTestFixture';
 
@@ -147,5 +149,122 @@ describe('Sales quotation pricing approval', { skip: !hasDb && 'DATABASE_URL not
     const other = await testPerson(stamp, 'rep2', 'SALES_REPRESENTATIVE');
     const inquiryId = await pricedQuotation('OTHERREP', people.rep, people.rep);
     await assert.rejects(approveV2Quotation(inquiryId, other), /Only a Sales manager approves the pricing/);
+  });
+  /** The managers' "waits for your approval" bells for one quotation. */
+  function waitingBells(inquiryId: string, userId: string) {
+    return getPrisma()!.userNotification.count({ where: { eventCode: 'SALES_PRICING_APPROVAL_WAITING', entityId: inquiryId, userAccountId: userId } });
+  }
+
+  it('the legacy approve-pricing applies the rule itself: the owner and the pricer are refused, a Sales manager approves', async () => {
+    const inquiryId = await pricedQuotation('LEGACYAPPROVE', people.rep, people.managerOwner);
+    const q = await currentQuotation(inquiryId);
+    const refused = (pattern: RegExp) => (err: unknown) => {
+      assert.ok(err instanceof SalesPricingApprovalError, 'a 403 the route maps');
+      assert.match((err as Error).message, pattern);
+      return true;
+    };
+    await assert.rejects(approveQuotationPricing(q.id, {}, people.rep), refused(/You own this quotation/));
+    await assert.rejects(approveQuotationPricing(q.id, {}, people.managerOwner), refused(/You priced this quotation/));
+    assert.notEqual((await currentQuotation(inquiryId)).commercialPricingStatus, 'PRICING_APPROVED', 'nothing approved');
+    const approved = await approveQuotationPricing(q.id, { comment: 'ok' }, people.managerLocal);
+    assert.equal(approved.commercialPricingStatus, 'PRICING_APPROVED');
+  });
+
+  it('never fails open: an unknown pricer falls back to the audit log, else the draft is priced again before approval', async () => {
+    const prisma = getPrisma()!;
+    const inquiryId = await pricedQuotation('UNKNOWNPRICER', people.rep, people.managerOwner);
+    const q = await currentQuotation(inquiryId);
+    // A draft priced before the rule recorded the pricer: no salesPricedBy on it.
+    const snapshot = { ...(q.commercialOfferSnapshot as Record<string, unknown>) };
+    delete snapshot.salesPricedBy;
+    await prisma.commercialQuotation.update({ where: { id: q.id }, data: { commercialOfferSnapshot: snapshot as never } });
+    // The audit log's Price entry still names the pricer, who stays refused.
+    await assert.rejects(approveV2Quotation(inquiryId, people.managerOwner), /You priced this quotation/);
+    // Nothing names the pricer any more: nobody approves until it is priced again.
+    await prisma.auditEvent.deleteMany({
+      where: { entity: 'CommercialQuotation', action: 'PRICE', entityId: { in: [q.id, `${q.quotationNumber}-V${q.versionNo}`] } },
+    });
+    await assert.rejects(approveV2Quotation(inquiryId, people.managerLocal), /Price it again before approval/);
+    assert.equal((await currentQuotation(inquiryId)).quotationApprovedAt, null);
+    // An actor without an id is refused, even a Sales manager.
+    const noId = await salesPricingApprovalFor(inquiryId, await currentQuotation(inquiryId), { name: 'No id', roles: ['SALES_MANAGER'] });
+    assert.deepEqual([noId.canApprove, /could not tell who you are/.test(String(noId.refusedReason))], [false, true]);
+    // Priced again: the pricer is known again, and another Sales manager approves.
+    await persistV2QuotationPricing(inquiryId, people.managerOwner, {});
+    assert.equal(readSalesPricedBy((await currentQuotation(inquiryId)).commercialOfferSnapshot)?.userId, people.managerOwner.id);
+    await assert.rejects(approveV2Quotation(inquiryId, people.managerOwner), /You priced this quotation/);
+    assert.ok((await approveV2Quotation(inquiryId, people.managerLocal)).quotationApprovedAt);
+  });
+
+  it('a new price clears the earlier approval (V2 and legacy), and the Sales managers hear once per wait', async () => {
+    const inquiryId = await pricedQuotation('REPRICE', people.rep, people.rep);
+    assert.equal(await waitingBells(inquiryId, people.managerLocal.id), 1);
+    await persistV2QuotationPricing(inquiryId, people.rep, {});
+    assert.equal(await waitingBells(inquiryId, people.managerLocal.id), 1, 're-pricing a draft that already waits tells nobody again');
+
+    await approveV2Quotation(inquiryId, people.managerLocal);
+    await persistV2QuotationPricing(inquiryId, people.rep, {});
+    let q = await currentQuotation(inquiryId);
+    assert.deepEqual([q.quotationApprovedAt, q.quotationApprovedBy], [null, null], 'V2 Price cleared the approval');
+    assert.notEqual(q.commercialPricingStatus, 'PRICING_APPROVED');
+    assert.equal(await waitingBells(inquiryId, people.managerLocal.id), 2, 'a price after an approval waits again');
+
+    await approveV2Quotation(inquiryId, people.managerLocal);
+    await priceQuotation(q.id, {}, people.rep);
+    q = await currentQuotation(inquiryId);
+    assert.deepEqual([q.quotationApprovedAt, q.quotationApprovedBy], [null, null], 'legacy Price cleared the approval');
+    assert.equal(await waitingBells(inquiryId, people.managerLocal.id), 3, 'the legacy Price tells them too, once');
+    await priceQuotation(q.id, {}, people.rep);
+    assert.equal(await waitingBells(inquiryId, people.managerLocal.id), 3);
+    await assert.rejects(approveV2Quotation(inquiryId, people.rep), /You own this quotation/);
+  });
+
+  it('an approval racing a re-price never approves a price the approver set', async () => {
+    for (const name of ['RACE1', 'RACE2']) {
+      const inquiryId = await pricedQuotation(name, people.rep, people.rep);
+      await Promise.allSettled([approveV2Quotation(inquiryId, people.managerLocal), persistV2QuotationPricing(inquiryId, people.managerLocal, {})]);
+      const q = await currentQuotation(inquiryId);
+      const pricedBy = readSalesPricedBy(q.commercialOfferSnapshot)?.userId;
+      assert.ok(!(q.quotationApprovedAt && pricedBy === people.managerLocal.id), `${name}: approved by the person who priced it`);
+    }
+  });
+
+  it('an Eland (VIP) inquiry keeps its approval: the same user prices and approves; no pricer or manager notice', async () => {
+    const prisma = getPrisma()!;
+    /** The costed fixture, then made a customer's VIP request: no Sales record, not on the Technical Office path. */
+    async function vipQuotation(name: string) {
+      const m = masters!;
+      const { inquiryId } = await quotationWithCosting(
+        stamp,
+        name,
+        [{ materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] }],
+        { sales: people.managerOwner, engineer: people.engineer }
+      );
+      await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+      await createV2QuotationDraft(inquiryId, people.managerOwner, {});
+      const row = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } });
+      const meta = { ...(row.commercialMetadata as Record<string, unknown>) };
+      delete meta[FLOW_LOCK_META_KEY];
+      await prisma.commercialInquiry.update({
+        where: { id: inquiryId },
+        data: { commercialMetadata: { ...meta, inquiryProcessCode: 'VIP_FAST_TRACK', submittedToSales: true } as never },
+      });
+      await persistV2QuotationPricing(inquiryId, people.managerOwner, {});
+      return inquiryId;
+    }
+
+    const viaApprove = await vipQuotation('VIPAPPROVE');
+    const q = await currentQuotation(viaApprove);
+    assert.equal(readSalesPricedBy(q.commercialOfferSnapshot), null, 'no pricer is recorded on a VIP quotation');
+    assert.equal((await salesPricingApprovalFor(viaApprove, q, people.managerOwner)).applies, false);
+    assert.ok((await approveV2Quotation(viaApprove, people.managerOwner)).quotationApprovedAt, 'the same user approves');
+
+    const viaCommercial = await vipQuotation('VIPCOMMERCIAL');
+    const q2 = await currentQuotation(viaCommercial);
+    const approved = await approveCommercialQuotation(q2.id, { fulfillmentType: 'DIRECT_ORDER' }, people.managerOwner);
+    assert.equal(approved.commercialPricingStatus, 'PRICING_APPROVED');
+
+    const bells = await prisma.userNotification.count({ where: { eventCode: 'SALES_PRICING_APPROVAL_WAITING', entityId: { in: [viaApprove, viaCommercial] } } });
+    assert.equal(bells, 0, 'no Sales manager notice for a VIP quotation');
   });
 });

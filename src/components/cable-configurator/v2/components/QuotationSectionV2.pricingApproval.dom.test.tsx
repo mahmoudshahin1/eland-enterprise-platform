@@ -40,6 +40,7 @@ function serverWith(pricingApproval: Record<string, unknown> | null) {
     if (p === '/api/v2/inquiries/inq1/quotation/readiness')
       return { body: { ready: true, stage: 'APPROVE', blockingReasons: [], warnings: [], decision5Status: 'SIGNED' } };
     if (p === '/api/v2/inquiries/inq1/quotation/approve') return { body: { quotation: { ...priced, commercialPricingStatus: 'PRICING_APPROVED' } } };
+    if (p === '/api/v2/inquiries/inq1/quotation/price' && call.method === 'POST') return { body: { quotation: priced } };
     return undefined;
   };
 }
@@ -75,6 +76,9 @@ describe('Sales pricing approval rules (pure)', () => {
     assert.equal(approveStepView('APPROVE', { canApprove: true }), 'BUTTON');
     assert.equal(approveStepView('APPROVE', null), 'BUTTON');
     assert.equal(approveStepView('ISSUE', { canApprove: false }), null);
+    // Nobody knows who priced the draft: the Price button comes back instead of a waiting line.
+    assert.equal(approveStepView('APPROVE', { canApprove: false, refusedCode: 'NEEDS_PRICE' }), 'REPRICE');
+    assert.equal(approveStepView('APPROVE', { canApprove: false, refusedCode: 'OWNER' }), 'WAITING');
   });
 });
 
@@ -114,6 +118,19 @@ describe('V2 quotation panel: who approves the pricing', { skip }, () => {
     restore = dom.restore;
     const ui = await mount(<QuotationSectionV2 inquiryId="inq1" />, '/');
     await ui.waitFor(() => buttons(ui).includes('Approve pricing'), 'Approve pricing');
+    await ui.unmount();
+  });
+  it('a draft whose pricer is unknown shows why and the Price button, not Approve pricing', async () => {
+    const reason = 'We do not know who priced this quotation. Price it again before approval.';
+    const dom = installDom(salesManager, serverWith({ applies: true, canApprove: false, refusedReason: reason, refusedCode: 'NEEDS_PRICE' }));
+    restore = dom.restore;
+    const ui = await mount(<QuotationSectionV2 inquiryId="inq1" />, '/');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="v2-quotation-approve-reprice"]')), 'the re-price line');
+    assert.equal(ui.byTestId('v2-quotation-approve-reprice').textContent, reason);
+    assert.equal(buttons(ui).includes('Approve pricing'), false);
+    assert.equal(ui.host.querySelector('[data-testid="v2-quotation-approve-waiting"]'), null);
+    await ui.click(ui.byTestId('v2-quotation-price'));
+    await ui.waitFor(() => dom.calls.some((c) => pathOf(c.url).endsWith('/quotation/price') && c.method === 'POST'), 'the Price call');
     await ui.unmount();
   });
 });

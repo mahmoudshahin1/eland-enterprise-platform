@@ -9,6 +9,7 @@ export type QuotationNextStep = 'CREATE_DRAFT' | 'PRICE' | 'APPROVE' | 'ISSUE' |
 export interface PricingApprovalInput {
   canApprove: boolean;
   refusedReason?: string | null;
+  refusedCode?: string | null;
 }
 
 export interface QuotationStepInput {
@@ -30,11 +31,16 @@ export function quotationNextStep(quotation: QuotationStepInput | null | undefin
 
 /**
  * The Approve pricing step for this user: the button, or a waiting line when the server says someone else approves
- * (a Sales quotation's owner, or whoever priced it, waits for a Sales manager). Null on any other step.
+ * (a Sales quotation's owner, or whoever priced it, waits for a Sales manager), or the Price button again when
+ * nobody knows who priced the draft (REPRICE). Null on any other step.
  */
-export function approveStepView(step: QuotationNextStep, approval: PricingApprovalInput | null | undefined): 'BUTTON' | 'WAITING' | null {
+export function approveStepView(
+  step: QuotationNextStep,
+  approval: PricingApprovalInput | null | undefined
+): 'BUTTON' | 'WAITING' | 'REPRICE' | null {
   if (step !== 'APPROVE') return null;
-  return approval && !approval.canApprove ? 'WAITING' : 'BUTTON';
+  if (approval && !approval.canApprove) return approval.refusedCode === 'NEEDS_PRICE' ? 'REPRICE' : 'WAITING';
+  return 'BUTTON';
 }
 
 /**

@@ -272,7 +272,12 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
                 Create draft
               </button>
             )}
-            {step === 'PRICE' && (
+            {approveView === 'REPRICE' && (
+              <p className="text-xs text-slate-600" data-testid="v2-quotation-approve-reprice">
+                {pricingApproval?.refusedReason}
+              </p>
+            )}
+            {(step === 'PRICE' || approveView === 'REPRICE') && (
               <button
                 type="button"
                 data-testid="v2-quotation-price"

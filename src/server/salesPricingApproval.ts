@@ -5,12 +5,15 @@
  */
 
 import type { QuotationMarketRegion } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import {
   SALES_PRICED_BY_KEY,
   decideSalesPricingApproval,
+  quotationIsPriced,
   readSalesPricedBy,
   salesPricingApprovalApplies,
   type SalesPricedBy,
+  type SalesPricingRefusal,
 } from '../domain/salesPricingApproval';
 import { REGION_LABEL } from '../domain/quotationFlow';
 import { notificationPaths } from '../domain/notificationTargets';
@@ -32,9 +35,10 @@ export interface SalesPricingApprovalView {
   applies: boolean;
   canApprove: boolean;
   refusedReason: string | null;
+  refusedCode?: SalesPricingRefusal | null;
 }
 
-const NOT_COVERED: SalesPricingApprovalView = { applies: false, canApprove: true, refusedReason: null };
+const NOT_COVERED: SalesPricingApprovalView = { applies: false, canApprove: true, refusedReason: null, refusedCode: null };
 
 async function loadInquiry(inquiryId: string) {
   const prisma = getPrisma();
@@ -45,10 +49,40 @@ async function loadInquiry(inquiryId: string) {
   });
 }
 
+/** The quotation fields the rule reads: who priced it, and whether it carries a price. */
+export interface SalesPricingQuotationFacts {
+  id?: string;
+  quotationNumber?: string | null;
+  versionNo?: number | null;
+  sellingPrice?: unknown;
+  commercialPricingStatus?: string | null;
+  commercialOfferSnapshot?: unknown;
+}
+
+/**
+ * Who priced the draft: the salesPricedBy the Price step records, else (a draft priced before it was recorded) the
+ * actor of the latest Price entry in the audit log for this quotation; null when neither knows.
+ */
+export async function resolveSalesPricedByUserId(quotation: SalesPricingQuotationFacts | null): Promise<string | null> {
+  const recorded = readSalesPricedBy(quotation?.commercialOfferSnapshot)?.userId;
+  if (recorded) return recorded;
+  const prisma = getPrisma();
+  if (!prisma || !quotation?.id) return null;
+  // The V2 Price step audits the quotation as NUMBER-V{version}, or by its row id while the draft has no number.
+  const entityIds = [quotation.id];
+  if (quotation.quotationNumber && quotation.versionNo != null) entityIds.push(`${quotation.quotationNumber}-V${quotation.versionNo}`);
+  const last = await prisma.auditEvent.findFirst({
+    where: { entity: 'CommercialQuotation', action: 'PRICE', entityId: { in: entityIds }, actorId: { not: null } },
+    orderBy: { at: 'desc' },
+    select: { actorId: true },
+  });
+  return last?.actorId ?? null;
+}
+
 /** Whether this actor may approve the pricing of the quotation on this inquiry version, with the reason if not. */
 export async function salesPricingApprovalFor(
   inquiryId: string,
-  quotation: { commercialOfferSnapshot?: unknown } | null,
+  quotation: SalesPricingQuotationFacts | null,
   actor: RequestActor
 ): Promise<SalesPricingApprovalView> {
   const inquiry = await loadInquiry(inquiryId);
@@ -64,7 +98,8 @@ export async function salesPricingApprovalFor(
   const decision = decideSalesPricingApproval({
     actor,
     ownerUserIds: owners.ownerUserIds,
-    pricedByUserId: readSalesPricedBy(quotation?.commercialOfferSnapshot)?.userId ?? null,
+    pricedByUserId: await resolveSalesPricedByUserId(quotation),
+    priced: quotationIsPriced(quotation),
   });
   return { applies: true, ...decision };
 }
@@ -72,24 +107,49 @@ export async function salesPricingApprovalFor(
 /** Refuses (403) an approval the rule does not allow. A no-op for Eland (VIP) inquiries. */
 export async function assertCanApproveSalesPricing(
   inquiryId: string,
-  quotation: { commercialOfferSnapshot?: unknown } | null,
+  quotation: SalesPricingQuotationFacts | null,
   actor: RequestActor
 ): Promise<void> {
   const view = await salesPricingApprovalFor(inquiryId, quotation, actor);
   if (!view.canApprove) throw new SalesPricingApprovalError(view.refusedReason || 'You cannot approve this pricing.');
 }
 
-/** The commercialOfferSnapshot with who priced the draft, for a Sales quotation; unchanged otherwise. */
+/**
+ * The commercialOfferSnapshot with who priced the draft, for a Sales quotation; null (leave it unchanged) for an
+ * Eland (VIP) inquiry. An actor without an id clears the previous pricer, so the approval waits for a known pricer.
+ */
 export function withSalesPricedBy(
   inquiry: { id?: string | null; commercialMetadata?: unknown },
   snapshot: unknown,
   actor: RequestActor,
   at = new Date()
 ): Record<string, unknown> | null {
-  if (!salesPricingApprovalApplies(inquiry) || !actor.id) return null;
-  const base = snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot) ? (snapshot as Record<string, unknown>) : {};
+  if (!salesPricingApprovalApplies(inquiry)) return null;
+  const base = snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot) ? { ...(snapshot as Record<string, unknown>) } : {};
+  if (!actor.id) {
+    delete base[SALES_PRICED_BY_KEY];
+    return base;
+  }
   const pricedBy: SalesPricedBy = { userId: actor.id, name: actor.name || actor.email || null, at: at.toISOString() };
   return { ...base, [SALES_PRICED_BY_KEY]: pricedBy };
+}
+
+/**
+ * Locks the quotation row inside an approval's transaction and reads it again, so the pricing rule is checked on
+ * the same row the approval writes (a Price between the check and the write waits, or is seen).
+ */
+export async function lockQuotationForApproval(tx: Prisma.TransactionClient, quotationId: string) {
+  await tx.$queryRaw`SELECT id FROM "CommercialQuotation" WHERE id = ${quotationId} FOR UPDATE`;
+  return tx.commercialQuotation.findUnique({
+    where: { id: quotationId },
+    include: { lines: { include: { pricingSnapshot: true } } },
+  });
+}
+
+/** The selling price compared as text (Prisma Decimal, number or null). */
+export function sameSellingPrice(a: unknown, b: unknown): boolean {
+  const text = (v: unknown) => (v == null ? '' : String(v));
+  return text(a) === text(b);
 }
 
 /**

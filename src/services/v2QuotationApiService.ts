@@ -79,6 +79,8 @@ export interface V2PricingApprovalDto {
   applies: boolean;
   canApprove: boolean;
   refusedReason: string | null;
+  /** NEEDS_PRICE: nobody knows who priced the draft; it is priced again before approval. */
+  refusedCode?: import('../domain/salesPricingApproval').SalesPricingRefusal | null;
 }
 
 export async function fetchV2Quotation(
