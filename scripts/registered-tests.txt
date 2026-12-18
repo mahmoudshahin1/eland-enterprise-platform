@@ -475,3 +475,6 @@ src/components/layout/PageNotFoundNotice.test.tsx
 src/components/internal/CostingHubHistory.dom.test.tsx
 src/domain/technicalOfficeManagerOverview.test.ts
 src/server/technicalOfficeManagerOverview.db.test.ts
+src/components/quotation-flow/managerPages.test.ts
+src/components/quotation-flow/managerPagesParts.test.tsx
+src/components/quotation-flow/managerPages.dom.test.tsx

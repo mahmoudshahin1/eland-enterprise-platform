@@ -77,8 +77,8 @@ describe('TO-1 BackButton and back navigation fallback', () => {
     assert.equal(isBackHiddenForPath('/internal/costing', 'internal', { ...costing, search: '' }), false);
     // Another role's landing is not this user's home.
     assert.equal(isBackHiddenForPath('/internal/costing', 'internal', { roles: ['SALES_MANAGER'], search: '?tab=quotation_box' }), false);
-    assert.equal(isRoleLandingPath('/internal/technical-office', '?tab=quotations-live', ['TECHNICAL_OFFICE_MANAGER']), true);
-    assert.equal(isRoleLandingPath('/internal/technical-office', '?tab=quotations', ['TECHNICAL_OFFICE_MANAGER']), false);
+    assert.equal(isRoleLandingPath('/internal/technical-office', '?tab=manager-dashboard', ['TECHNICAL_OFFICE_MANAGER']), true);
+    assert.equal(isRoleLandingPath('/internal/technical-office', '?tab=incoming', ['TECHNICAL_OFFICE_MANAGER']), false);
     assert.equal(isRoleLandingPath('/internal/technical-office', '?tab=quotations', ['TECHNICAL_OFFICE_ENGINEER']), true);
     // No roles: only the fixed homes hide Back; the customer side is unchanged.
     assert.equal(isBackHiddenForPath('/internal/costing', 'internal', { roles: [], search: '?tab=quotation_box' }), false);

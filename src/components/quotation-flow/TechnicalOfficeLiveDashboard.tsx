@@ -9,7 +9,7 @@ import { MARKET_REGIONS, quotationFlowApi, quotationFlowLinks, type FlowListRow,
 import { DashboardShell, type AttentionChip } from '../dashboard/DashboardShell';
 import { TeamFollowUpPage } from '../dashboard/TeamFollowUpPage';
 import { useTechnicalOfficeManagerDashboard } from '../dashboard/useDashboardData';
-import { assignLink, attentionLink, parseFollow } from '../dashboard/dashboardLinks';
+import { attentionLink, incomingLink, parseFollow } from '../dashboard/dashboardLinks';
 import { FlowActionDialog } from './FlowActionDialog';
 import { BottleneckPanel, ForecastPanel, RingButton, TeamsPanel } from './LiveDashboardPanels';
 import { ToFlowTable, ToRowActions, useFlowPage, type ToFlowColumn } from './ToFlowParts';
@@ -34,6 +34,9 @@ const isCardKey = (v: string | null): v is LiveCardKey => Boolean(v && (CARD_KEY
  * changes (every 30 seconds while the live channel is down): the "needs attention" strip, what came in today per region with done and
  * not done, a card per state (each opens its list), today's forecast, where quotations wait, the
  * teams, and the list. A team or an engineer's name opens their follow-up page (`?follow=`).
+ *
+ * Retired from the manager's tab bar in R3: the Dashboard and Incoming pages replace it, and its links
+ * redirect (managerLegacyLink). Not mounted any more; kept until its tests are moved, then removed.
  */
 export const TechnicalOfficeLiveDashboard: React.FC = () => {
   const { jwtToken, currentUser } = useAuth();
@@ -82,7 +85,10 @@ export const TechnicalOfficeLiveDashboard: React.FC = () => {
           ? () => {
               const t = a.target!;
               if (t.screen === 'live') pick(`card:${t.card}`, { kind: 'card', card: t.card });
-              else navigate(attentionLink(t));
+              else {
+                const link = attentionLink(t);
+                if (link) navigate(link);
+              }
             }
           : undefined,
       }))
@@ -165,7 +171,7 @@ export const TechnicalOfficeLiveDashboard: React.FC = () => {
               label="VIP cable requests"
               value={insights.vip.open}
               subtitle={<span>{insights.vip.unassigned} without an engineer · {insights.vip.late} late</span>}
-              onViewAll={() => navigate(assignLink('open', { source: 'VIP' }))}
+              onViewAll={() => navigate(incomingLink('open', { source: 'VIP' }))}
               viewAllLabel="Assign"
             />
           </div>

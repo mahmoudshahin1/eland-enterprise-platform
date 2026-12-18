@@ -1,15 +1,15 @@
 /**
  * Pieces of the Technical Office manager's Dashboard page (R3): the cards (each opens the Incoming
  * page on what it counts), the period switch, and region progress (Local, Export, Total) as a table
- * with a chart of what each region finished.
+ * beside Local against Export: finished in the period out of finished plus open now.
  */
 import React from 'react';
 import { AlertTriangle, CheckCircle2, Hand, Hourglass, Inbox, PauseCircle, Send, ShoppingCart } from 'lucide-react';
 import { DashboardStatCard } from '../common/DashboardStatCard';
-import { BarList, ChartFrame } from '../dashboard/DashboardCharts';
+import { ChartFrame, DoneMeter } from '../dashboard/DashboardCharts';
 import type { AssignSummary, AssignView, RegionProgress } from '../../services/technicalOfficeDashboardApiService';
 import { OVERVIEW_PERIODS, type OverviewPeriod } from '../../domain/technicalOfficeManagerOverview';
-import { MANAGER_CARDS, PERIOD_WORDS, managerCard, percentText, regionTableRows } from './ManagerDashboardModel';
+import { MANAGER_CARDS, PERIOD_WORDS, managerCard, percentText, regionMeters, regionTableRows } from './ManagerDashboardModel';
 
 const CARD_ICONS: Partial<Record<AssignView, React.ComponentType<{ className?: string }>>> = {
   unassigned: Inbox,
@@ -69,7 +69,7 @@ const NUM = 'px-2 py-1.5 text-right tabular-nums';
 export const RegionProgressPanel: React.FC<{ regions: RegionProgress; period: OverviewPeriod; onOpen: (link: string) => void }> = ({ regions, period, onOpen }) => {
   const rows = regionTableRows(regions);
   const words = PERIOD_WORDS[period];
-  const bars = regions.rows.filter((r) => r.region);
+  const meters = regionMeters(regions);
   return (
     <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
       <section className="eq-panel p-0" aria-label="Regions" data-testid="manager-regions">
@@ -117,12 +117,24 @@ export const RegionProgressPanel: React.FC<{ regions: RegionProgress; period: Ov
         <p className="px-4 py-2 text-[11px] text-slate-600">Received and finished count {words}; open now is the office at this moment. Days count Sunday to Thursday only.</p>
       </section>
       <ChartFrame
-        title={`Finished ${words} by region`}
-        rows={bars.map((r) => ({ label: r.label, value: `${r.finished} (${percentText(r.onTimePct)} on time)` }))}
-        valueHead="Finished"
+        title={`Local and Export: finished ${words}`}
+        rows={meters.map((m) => ({ label: m.label, value: `${m.done} finished, ${m.total - m.done} open now` }))}
+        valueHead="Finished, open"
         testId="manager-regions-chart"
       >
-        <BarList data={bars.map((r) => ({ key: r.label, label: r.label, value: r.finished, hint: `${r.label}: ${r.finished} finished ${words}, ${r.released} released, ${percentText(r.onTimePct)} on time` }))} />
+        <div className="space-y-4">
+          {meters.map((m) => (
+            <DoneMeter
+              key={m.key}
+              label={m.label}
+              done={m.done}
+              total={m.total}
+              onPickOpen={m.openLink ? () => onOpen(m.openLink!) : undefined}
+              testId={`manager-meter-${m.key.toLowerCase()}`}
+            />
+          ))}
+          <p className="text-[11px] text-slate-600">Done: finished {words}. Not done: with the office now.</p>
+        </div>
       </ChartFrame>
     </div>
   );

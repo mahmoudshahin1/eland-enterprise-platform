@@ -4,7 +4,7 @@
  *
  * Contracts with the list pages:
  * - Technical Office manager's Incoming page: /internal/technical-office?tab=incoming&view=<AssignView>&due=<near_limit|late>&source=<SALES|VIP>&engineer=<id>&region=<REGION>&priority=<URGENT|NORMAL>&holder=<any|team:REGION>&sentBefore=<YYYY-MM-DD>
- * - Technical Office manager's Dashboard: /internal/technical-office?tab=dashboard
+ * - Technical Office manager's Dashboard: /internal/technical-office?tab=manager-dashboard
  * - Technical Office engineer box: /internal/technical-office?tab=quotations&card=<EngineerCard>
  * - Old manager links (the Assign tab, the Live dashboard and its follow-up pages) redirect: managerLegacyLink.
  * - Sales list: /internal/quotations?tab=technical_path&whereNow=<groups|OPEN>&region=<REGION|NONE>&scope=<mine|all>&customer=&dateFrom=&sentFrom=
@@ -62,7 +62,10 @@ export function incomingLink(view: AssignView, opts: IncomingLinkOptions = {}): 
 }
 
 /** The manager's Dashboard page. */
-export const MANAGER_DASHBOARD_LINK = `${TO}?tab=dashboard`;
+export const MANAGER_DASHBOARD_LINK = `${TO}?tab=manager-dashboard`;
+
+/** The manager's Incoming page, unfiltered (all open work). */
+export const MANAGER_INCOMING_LINK = `${TO}?tab=incoming`;
 
 /** A YYYY-MM-DD day from a link, or null. */
 export function parseYmd(value: string | null): string | null {

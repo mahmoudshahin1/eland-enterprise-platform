@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { Activity, ClipboardList, Database, Inbox, LayoutDashboard, Layers, ShieldAlert, Wrench } from 'lucide-react';
+import { ClipboardList, Database, Inbox, LayoutDashboard, Layers, ListChecks, ShieldAlert, Wrench } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useOrgMe } from '../technical-office/useOrgMe';
 import { isTechnicalOfficeEngineerOnly } from '../../domain/technicalOfficeLanding';
@@ -9,8 +9,9 @@ import { TechnicalOfficeDispatchQueueS2 } from '../technical-office/TechnicalOff
 import { TechnicalManagerOverviewS5 } from '../technical-office/TechnicalManagerOverviewS5';
 import { TechnicalOfficeMyWorkS6 } from '../technical-office/TechnicalOfficeMyWorkS6';
 import { TechnicalOfficeQuotationBox } from '../quotation-flow/TechnicalOfficeQuotationBox';
-import { TechnicalOfficeLiveDashboard } from '../quotation-flow/TechnicalOfficeLiveDashboard';
-import { TeamFollowUpPage } from '../dashboard/TeamFollowUpPage';
+import { TechnicalOfficeManagerDashboard } from '../quotation-flow/TechnicalOfficeManagerDashboard';
+import { TechnicalOfficeIncomingPage } from '../quotation-flow/TechnicalOfficeIncomingPage';
+import { managerLegacyLink } from '../dashboard/dashboardLinks';
 import { flowActorRoles } from '../../domain/quotationFlow';
 import {
   canOpenTechnicalOfficeTab,
@@ -34,7 +35,8 @@ const TAB_ICONS: Partial<Record<V3Tab, React.ComponentType<{ className?: string 
   overview: ShieldAlert,
   'my-work': Wrench,
   quotations: ClipboardList,
-  'quotations-live': Activity,
+  'manager-dashboard': LayoutDashboard,
+  incoming: ListChecks,
   'vip-cables': Layers,
 };
 
@@ -48,7 +50,7 @@ export const TechnicalOffice: React.FC = () => {
   const isSystemAdmin = roleCodes.includes('SYSTEM_ADMINISTRATOR');
   const isDeptHead = Boolean((currentUser as any)?.isTechnicalOfficeDepartmentHead);
   const canSeeS5 = isSystemAdmin || (roleCodes.includes('TECHNICAL_OFFICE_MANAGER') && isDeptHead);
-  // Technical Office path for Sales quotations: every TO role sees the box; the manager (or an admin) the live dashboard.
+  // Technical Office path for Sales quotations: every TO role sees the box; the manager (or an admin) his Dashboard and Incoming pages.
   const flowRoles = flowActorRoles({ roles: roleCodes });
   const canSeeQuotationBox = flowRoles.technicalOffice;
   const canSeeLiveDashboard = flowRoles.technicalOfficeManager;
@@ -88,6 +90,10 @@ export const TechnicalOffice: React.FC = () => {
   if (rawRequest) {
     return <Navigate to={`/internal/technical-office/requests/${encodeURIComponent(rawRequest)}`} replace />;
   }
+  // The manager's retired screens (the Assign tab, the Live dashboard and its follow-up pages) open
+  // the Dashboard or Incoming with the same filters (R3).
+  const legacy = canSeeLiveDashboard ? managerLegacyLink(searchParams.toString()) : null;
+  if (legacy) return <Navigate to={legacy} replace />;
 
   const selectTab = (next: V3Tab) => {
     const page = technicalOfficeTabPage(next);
@@ -131,16 +137,17 @@ export const TechnicalOffice: React.FC = () => {
         items={technicalOfficeTabs(viewer).map((t) => ({ ...t, icon: TAB_ICONS[t.id] }))}
       />
 
-      {/* The manager's Dashboard is the office follow-up (item 32): the Assign screen took over S1's
-          VIP list and reassign (item 34). Administrators and team supervisors keep S1. */}
-      {activeTab === 'dashboard' && can('dashboard') && (viewer.manager ? <TeamFollowUpPage scope="office" /> : <TechnicalOfficeDashboardS1 />)}
+      {/* Administrators and team supervisors keep S1; the manager's Dashboard is its own page (R3). */}
+      {activeTab === 'dashboard' && can('dashboard') && <TechnicalOfficeDashboardS1 />}
       {activeTab === 'queue' && can('queue') && <TechnicalOfficeDispatchQueueS2 />}
       {activeTab === 'overview' && can('overview') && <TechnicalManagerOverviewS5 />}
       {activeTab === 'my-work' && can('my-work') && (
         <TechnicalOfficeMyWorkS6 onOpenDesign={(reqId) => navigate(vipRequestBuildPath(reqId))} />
       )}
       {activeTab === 'quotations' && can('quotations') && <TechnicalOfficeQuotationBox />}
-      {activeTab === 'quotations-live' && can('quotations-live') && <TechnicalOfficeLiveDashboard />}
+      {activeTab === 'manager-dashboard' && can('manager-dashboard') && <TechnicalOfficeManagerDashboard />}
+      {/* A link to other filters opens the page afresh (it reads its filters from the link once). */}
+      {activeTab === 'incoming' && can('incoming') && <TechnicalOfficeIncomingPage key={searchParams.toString()} />}
     </div>
   );
 };

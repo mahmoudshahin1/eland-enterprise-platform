@@ -41,6 +41,30 @@ export function regionTableRows(p: RegionProgress): RegionTableRow[] {
   ];
 }
 
+export interface RegionMeter {
+  key: 'LOCAL' | 'EXPORT';
+  label: string;
+  /** Finished in the period. */
+  done: number;
+  /** Finished in the period plus open now: what the office had to do. */
+  total: number;
+  /** The Incoming list of the open work it counts (Export spans two regions, so it has none). */
+  openLink: string | null;
+}
+
+/** Local against Export: finished in the period out of finished plus open now. */
+export function regionMeters(p: RegionProgress): RegionMeter[] {
+  const local = p.rows.find((r) => r.region === 'LOCAL');
+  const meter = (key: RegionMeter['key'], row: RegionProgressRow | undefined, openLink: string | null): RegionMeter => ({
+    key,
+    label: key === 'LOCAL' ? 'Local' : 'Export',
+    done: row?.finished ?? 0,
+    total: (row?.finished ?? 0) + (row?.openNow ?? 0),
+    openLink,
+  });
+  return [meter('LOCAL', local, incomingLink('open', { region: 'LOCAL' })), meter('EXPORT', p.exportTotal, null)];
+}
+
 export const PERIOD_WORDS: Record<OverviewPeriod, string> = { today: 'today', week: 'this week', month: 'this month' };
 
 /** "75%", or a dash when nothing was finished. */

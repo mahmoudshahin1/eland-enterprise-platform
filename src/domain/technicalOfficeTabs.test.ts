@@ -22,16 +22,19 @@ const admin: TechnicalOfficeViewer = {
 const ids = (v: TechnicalOfficeViewer) => technicalOfficeTabs(v).map((t) => t.id);
 
 describe('Technical Office tabs', () => {
-  it('the TO manager sees only Dashboard, Assign and Live dashboard, and lands on the Live dashboard (items 18, 19)', () => {
-    assert.deepEqual(technicalOfficeTabs(manager).map((t) => t.label), ['Dashboard', 'Assign', 'Live dashboard']);
-    assert.equal(initialTechnicalOfficeTab('', manager), 'quotations-live');
-    assert.equal(initialTechnicalOfficeTab('quotations', manager), 'quotations');
-    for (const old of ['queue', 'overview', 'my-work', 'my_work', 'custom_cables']) {
-      assert.equal(initialTechnicalOfficeTab(old, manager), 'quotations', `old link ?tab=${old} opens Assign`);
+  it('the TO manager sees only Dashboard and Incoming, and lands on the Dashboard (items 18, 19; R3)', () => {
+    assert.deepEqual(ids(manager), ['manager-dashboard', 'incoming']);
+    assert.deepEqual(technicalOfficeTabs(manager).map((t) => t.label), ['Dashboard', 'Incoming']);
+    assert.equal(initialTechnicalOfficeTab('', manager), 'manager-dashboard');
+    assert.equal(initialTechnicalOfficeTab('incoming', manager), 'incoming');
+    assert.equal(initialTechnicalOfficeTab('manager-dashboard', manager), 'manager-dashboard');
+    // The old office follow-up (Dashboard) opens the Dashboard; the other retired tabs open Incoming.
+    assert.equal(initialTechnicalOfficeTab('dashboard', manager), 'manager-dashboard');
+    for (const old of ['queue', 'overview', 'my-work', 'my_work', 'custom_cables', 'quotations', 'quotations-live']) {
+      assert.equal(initialTechnicalOfficeTab(old, manager), 'incoming', `old link ?tab=${old} opens Incoming`);
       assert.equal(canOpenTechnicalOfficeTab(initialTechnicalOfficeTab(old, manager), manager), true);
     }
-    assert.equal(canOpenTechnicalOfficeTab('queue', manager), false);
-    assert.equal(canOpenTechnicalOfficeTab('my-work', manager), false);
+    for (const gone of ['queue', 'my-work', 'quotations', 'dashboard'] as const) assert.equal(canOpenTechnicalOfficeTab(gone, manager), false, gone);
   });
 
   it('nobody has a Design Workbench tab; ?tab=design opens the VIP Custom Cables build page (items 24, 33)', () => {
@@ -52,10 +55,13 @@ describe('Technical Office tabs', () => {
     assert.equal(initialTechnicalOfficeTab('', engineer), 'quotations');
     assert.equal(initialTechnicalOfficeTab('my_work', engineer), 'my-work');
     assert.equal(initialTechnicalOfficeTab('quotations-live', engineer), 'my-work');
+    assert.equal(initialTechnicalOfficeTab('incoming', engineer), 'my-work', 'the manager\'s pages are not the engineer\'s');
+    assert.equal(initialTechnicalOfficeTab('manager-dashboard', engineer), 'my-work');
   });
 
-  it('the administrator keeps every working tab and opens on the Dashboard; Dispatch Queue is VIP Custom Cables (item 20)', () => {
-    assert.deepEqual(ids(admin), ['dashboard', 'queue', 'overview', 'my-work', 'quotations', 'quotations-live']);
+  it('the administrator keeps every working tab, has the manager\'s two pages, and opens on the Dashboard; Dispatch Queue is VIP Custom Cables (item 20; R3)', () => {
+    assert.deepEqual(ids(admin), ['dashboard', 'queue', 'overview', 'my-work', 'incoming', 'manager-dashboard']);
+    assert.equal(technicalOfficeTabs(admin).find((t) => t.id === 'manager-dashboard')?.label, 'Manager dashboard');
     assert.equal(technicalOfficeTabs(admin).find((t) => t.id === 'queue')?.label, 'VIP assign');
     assert.equal(technicalOfficeTabs(admin).some((t) => t.label === 'Dispatch Queue'), false);
     assert.equal(initialTechnicalOfficeTab('', admin), 'dashboard');

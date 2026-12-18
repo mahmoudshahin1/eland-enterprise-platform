@@ -122,7 +122,7 @@ describe('Department boxes', () => {
 });
 
 describe('Where the boxes live', () => {
-  it('Technical Office: Quotation box for every TO role, Live dashboard for the manager, existing tabs kept', () => {
+  it('Technical Office: Quotation box for the TO roles, the Dashboard and Incoming pages for the manager (R3), existing tabs kept', () => {
     const shell = read('src/components/internal/TechnicalOffice.tsx');
     // The tab list and the landing tab come from the pure rules in technicalOfficeTabs.ts (tested there).
     assert.match(shell, /items=\{technicalOfficeTabs\(viewer\)/);
@@ -130,12 +130,18 @@ describe('Where the boxes live', () => {
     for (const kept of ['<TechnicalOfficeDashboardS1', '<TechnicalOfficeDispatchQueueS2', '<TechnicalManagerOverviewS5', '<TechnicalOfficeMyWorkS6']) {
       assert.ok(shell.includes(kept), kept);
     }
-    // The manager's Dashboard is the office follow-up; the Design Workbench gave way to VIP Custom Cables.
-    assert.ok(shell.includes('<TeamFollowUpPage scope="office" />'));
+    // The manager has his own Dashboard and Incoming pages; his old links redirect; the Design Workbench gave way to VIP Custom Cables.
+    assert.ok(shell.includes('<TechnicalOfficeManagerDashboard />'));
+    assert.ok(shell.includes('<TechnicalOfficeIncomingPage key={searchParams.toString()} />'));
+    assert.match(shell, /managerLegacyLink\(searchParams\.toString\(\)\)/);
+    assert.ok(!shell.includes('<TechnicalOfficeLiveDashboard'));
     assert.ok(!shell.includes('<TeDesignWorkbench'));
   });
 
-  it('the live dashboard refreshes every 30 seconds while visible and has a Refresh button', () => {
+  it('the manager pages and the (retired) live dashboard refresh when the work changes, and have a Refresh button', () => {
+    const incoming = read('src/components/quotation-flow/useIncomingPage.ts');
+    assert.match(incoming, /useLiveRefresh\(INCOMING_TOPICS, \(\) => void load\(page\), \{ fallbackMs: INCOMING_REFRESH_MS/);
+    assert.match(read('src/components/dashboard/useDashboardData.ts'), /export function useTechnicalOfficeManagerHome\(period: OverviewPeriod\)/);
     const live = read('src/components/quotation-flow/TechnicalOfficeLiveDashboard.tsx');
     assert.match(live, /LIVE_REFRESH_MS = 30_000/);
     assert.match(live, /useLiveRefresh\(LIVE_TOPICS, \(\) => void list\.reload\(\), \{ fallbackMs: LIVE_REFRESH_MS/);

@@ -1,6 +1,6 @@
 /**
  * WP-F, pressed in a real DOM (jsdom) with a mocked server: the engineer box cards (items 15, 17), the
- * manager's Assign screen with Sales quotations and VIP requests together (items 1, 19, 34), the team
+ * manager's Incoming page with Sales quotations and VIP requests together (items 1, 19, 34; R3), the team
  * follow-up page (32), the live dashboard's needs-attention strip (36), the read-only company overview
  * (30) and the Sales dashboard's charts (18). Every card and row opens the list it counts (31).
  */
@@ -311,16 +311,15 @@ describe('WP-F dashboards in a real DOM', { skip }, () => {
     assert.equal(ui.where.search.includes('follow=me'), true);
   });
 
-  it('manager Assign screen: Sales and VIP rows together, cards filter, rows open, Assign from the row (items 1, 19, 34)', async () => {
+  it('manager Incoming page: Sales and VIP rows together, Status and Due filter, rows open, Assign from the row (items 1, 19, 34; R3)', async () => {
     const { ui, calls } = await start(manager, <TechnicalOfficeQuotationBox />, '/internal/technical-office?tab=quotations');
-    await ui.waitFor(() => ui.all('[data-testid="assign-row"]').length === 2, 'the Assign rows');
+    await ui.waitFor(() => ui.all('[data-testid="assign-row"]').length === 2, 'the Incoming rows');
     assert.equal(ui.all('[role="tablist"]').length, 0);
-    assert.equal(lastGet(calls, '/api/quotation-flow/technical-office/assign?')!.get('view'), 'unassigned');
-    assert.match(ui.byTestId('assign-cards').textContent || '', /2 Sales · 1 VIP/);
+    assert.equal(lastGet(calls, '/api/quotation-flow/technical-office/assign?')!.get('view'), 'open');
 
-    await ui.click(ui.card('Late'));
-    assert.equal(lastGet(calls, '/api/quotation-flow/technical-office/assign?')!.get('view'), 'late');
-    assert.match(ui.byTestId('assign-title').textContent || '', /^Late/);
+    await ui.change(ui.byTestId('incoming-due') as HTMLSelectElement, 'late');
+    assert.deepEqual([lastGet(calls, '/api/quotation-flow/technical-office/assign?')!.get('view'), lastGet(calls, '/api/quotation-flow/technical-office/assign?')!.get('due')], ['open', 'late']);
+    assert.match(ui.byTestId('incoming-title').textContent || '', /^All open · Late/);
 
     await ui.click(ui.button('VIP requests'));
     assert.equal(lastGet(calls, '/api/quotation-flow/technical-office/assign?')!.get('source'), 'VIP');
@@ -336,9 +335,9 @@ describe('WP-F dashboards in a real DOM', { skip }, () => {
     assert.equal(ui.where.path, '/internal/technical-office/vip-cables/inq-9');
   });
 
-  it('manager Assign: the Assign button on a Sales row assigns to the chosen engineer', async () => {
+  it('manager Incoming: the Assign button on a Sales row assigns to the chosen engineer', async () => {
     const { ui } = await start(manager, <TechnicalOfficeQuotationBox />, '/internal/technical-office?tab=quotations');
-    await ui.waitFor(() => ui.all('[data-testid="assign-row"]').length === 2, 'the Assign rows');
+    await ui.waitFor(() => ui.all('[data-testid="assign-row"]').length === 2, 'the Incoming rows');
     const salesRow = ui.all('[data-testid="assign-row"]')[0];
     await ui.click(ui.button(/^Assign/, salesRow));
     assert.equal(ui.where.path, '/internal/technical-office', 'pressing Assign does not open the row');
@@ -378,7 +377,7 @@ describe('WP-F dashboards in a real DOM', { skip }, () => {
     await ui.click(ui.byTestId('attention-vipLate'));
     assert.equal(ui.where.path, '/internal/technical-office');
     const p = new URLSearchParams(ui.where.search);
-    assert.deepEqual([p.get('tab'), p.get('view'), p.get('source')], ['quotations', 'late', 'VIP']);
+    assert.deepEqual([p.get('tab'), p.get('view'), p.get('due'), p.get('source')], ['incoming', 'open', 'late', 'VIP']);
   });
 
   it('live dashboard: a card filters the table under it', async () => {
@@ -410,7 +409,7 @@ describe('WP-F dashboards in a real DOM', { skip }, () => {
     const { ui } = await start(boss, <InternalDashboard />, '/internal');
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="attention-officeLate"]')), 'the attention strip');
     await ui.click(ui.byTestId('attention-officeLate'));
-    assert.deepEqual(Object.fromEntries(new URLSearchParams(ui.where.search)), { tab: 'quotations', view: 'late', source: 'SALES' });
+    assert.deepEqual(Object.fromEntries(new URLSearchParams(ui.where.search)), { tab: 'incoming', view: 'open', due: 'late', source: 'SALES' });
     await ui.click(ui.byTestId('attention-waitingOnSales'));
     assert.equal(ui.where.path, '/internal/quotations');
     assert.deepEqual(Object.fromEntries(new URLSearchParams(ui.where.search)), { tab: 'technical_path', whereNow: 'RETURNED', scope: 'all' });
@@ -433,12 +432,12 @@ describe('WP-F dashboards in a real DOM', { skip }, () => {
     assert.equal(p.get('whereNow'), 'RETURNED');
     assert.ok(ui.host.querySelector('[data-testid="sales-reps"]'), 'the team table for a Sales manager');
   });
-  it('manager Assign: a VIP row assigns only the cables the workflow allows, and a partial result says which did not move (review fx-4 #2)', async () => {
+  it('manager Incoming: a VIP row assigns only the cables the workflow allows, and a partial result says which did not move (review fx-4 #2)', async () => {
     vipOverride = { requestIds: ['tcr-1', 'tcr-2', 'tcr-3'], requestNumbers: ['TCR-1', 'TCR-2', 'TCR-3'], assignableRequestIds: ['tcr-1', 'tcr-2'] };
     vipAssigned.length = 0;
     try {
       const { ui } = await start(manager, <TechnicalOfficeQuotationBox />, '/internal/technical-office?tab=quotations');
-      await ui.waitFor(() => ui.all('[data-testid="assign-row"]').length === 2, 'the Assign rows');
+      await ui.waitFor(() => ui.all('[data-testid="assign-row"]').length === 2, 'the Incoming rows');
       await ui.click(ui.button(/^Assign/, ui.all('[data-testid="assign-row"]')[1]));
       const hana = ui.all('input[type="radio"]').find((r) => r.closest('label')?.textContent?.includes('Hana Engineer'))!;
       await ui.click(hana);
@@ -451,13 +450,13 @@ describe('WP-F dashboards in a real DOM', { skip }, () => {
     }
   });
 
-  it('manager Assign: past the deepest page the screen shows the page the server served and asks to narrow the filter (review fx-4 #7)', async () => {
+  it('manager Incoming: past the deepest page the screen shows the page the server served and asks to narrow the filter (review fx-4 #7)', async () => {
     const { ui } = await start(manager, <TechnicalOfficeQuotationBox />, '/internal/technical-office?tab=quotations&view=open&source=SALES');
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="pager-narrow"]')), 'the narrow-the-filter note');
     assert.match(ui.byTestId('pager-narrow').textContent || '', /first 2 pages/);
   });
 
-  it('manager Assign: a follow-up or attention link\'s holder and "sent before" filters are sent and can be cleared (review fx-4 #4, #8)', async () => {
+  it('manager Incoming: a follow-up or attention link\'s holder and "sent before" filters are sent and can be cleared (review fx-4 #4, #8)', async () => {
     const { ui, calls } = await start(manager, <TechnicalOfficeQuotationBox />, '/internal/technical-office?tab=quotations&view=unassigned&source=SALES&holder=team:LOCAL&sentBefore=2026-12-17');
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="assign-sent-before-filter"]')), 'the filter lines');
     let q = lastGet(calls, '/api/quotation-flow/technical-office/assign?')!;
@@ -480,13 +479,13 @@ describe('WP-F dashboards in a real DOM', { skip }, () => {
     assert.equal(ui.where.path, '/internal/technical-office/vip-cables');
   });
 
-  it('team follow-up: the strip and the Now cards open Assign filtered to what they count (review fx-4 #4, #5)', async () => {
+  it('team follow-up: the strip and the Now cards open Incoming filtered to what they count (review fx-4 #4, #5; R3)', async () => {
     const { ui } = await start(manager, <TeamFollowUpPage scope="team" id="LOCAL" />, '/internal/technical-office?tab=quotations-live&follow=team:LOCAL');
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="attention-late"]')), 'the attention strip');
     await ui.click(ui.byTestId('attention-late'));
-    assert.deepEqual(Object.fromEntries(new URLSearchParams(ui.where.search)), { tab: 'quotations', view: 'late', source: 'SALES', holder: 'team:LOCAL' });
+    assert.deepEqual(Object.fromEntries(new URLSearchParams(ui.where.search)), { tab: 'incoming', view: 'open', due: 'late', source: 'SALES', holder: 'team:LOCAL' });
     await ui.click(ui.byTestId('attention-inBox'));
-    assert.deepEqual(Object.fromEntries(new URLSearchParams(ui.where.search)), { tab: 'quotations', view: 'unassigned', source: 'SALES', region: 'LOCAL' });
+    assert.deepEqual(Object.fromEntries(new URLSearchParams(ui.where.search)), { tab: 'incoming', view: 'unassigned', source: 'SALES', region: 'LOCAL' });
   });
 
   it('live dashboard: a received-today ring lists today\'s arrivals in its region; "not done" lists those still open (review fx-4 #10)', async () => {

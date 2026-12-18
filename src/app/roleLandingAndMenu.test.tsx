@@ -15,7 +15,7 @@ import { flowActorRoles } from '../domain/quotationFlow';
 import { AuthContext } from '../context/AuthContext';
 import { Sidebar } from '../components/layout/Sidebar';
 import { TechnicalOffice } from '../components/internal/TechnicalOffice';
-import { internalMenuItems } from './internalNavMenu';
+import { internalMenuItems, isInternalMenuItemActive } from './internalNavMenu';
 import {
   INTERNAL_TAB_PERMISSION,
   internalTabFromPath,
@@ -57,7 +57,7 @@ const EXPECTED: Record<string, { home: string; menu: string[] }> = {
   SALES_MANAGER: { home: '/internal/sales-dashboard', menu: SALES_MENU },
   SALES_REPRESENTATIVE: { home: '/internal/sales-dashboard', menu: SALES_MENU },
   TECHNICAL_OFFICE_ENGINEER: { home: '/internal/technical-office?tab=quotations', menu: ['overview', 'technical_office'] },
-  TECHNICAL_OFFICE_MANAGER: { home: '/internal/technical-office?tab=quotations-live', menu: ['overview', 'technical_office', 'master_data'] },
+  TECHNICAL_OFFICE_MANAGER: { home: '/internal/technical-office?tab=manager-dashboard', menu: ['to_dashboard', 'overview', 'to_incoming', 'master_data'] },
   COSTING_USER: { home: '/internal/costing?tab=quotation_box', menu: ['overview', 'costing_pricing', 'master_data', 'audit_trail'] },
   COSTING_MANAGER: { home: '/internal/costing?tab=quotation_box', menu: ['overview', 'costing_pricing', 'master_data', 'audit_trail'] },
   PROCUREMENT_USER: { home: '/internal/procurement', menu: ['overview', 'procurement_box'] },
@@ -168,6 +168,32 @@ describe('Every seeded account sees only its own menu (items 19, 26, 28, 29)', (
     }
   });
 
+  it('TO manager: his Dashboard and Incoming in the menu, the company overview named so; the active entry follows the page (R3)', () => {
+    const role = 'TECHNICAL_OFFICE_MANAGER';
+    const items = internalMenuItems([role], (k) => Boolean(permissionsFor(role)[k]));
+    assert.deepEqual(
+      items.map((i) => [i.key, i.label, i.path]),
+      [
+        ['to_dashboard', 'Dashboard', '/internal/technical-office?tab=manager-dashboard'],
+        ['overview', 'Company overview', '/internal'],
+        ['to_incoming', 'Incoming', '/internal/technical-office?tab=incoming'],
+        ['master_data', 'Master Data', '/internal/master-data'],
+      ]
+    );
+    const [dash, , incoming] = items;
+    const active = (pathname: string, search: string) => [dash, incoming].filter((i) => isInternalMenuItemActive(i, pathname, search)).map((i) => i.key);
+    assert.deepEqual(active('/internal/technical-office', '?tab=manager-dashboard'), ['to_dashboard']);
+    assert.deepEqual(active('/internal/technical-office', ''), ['to_dashboard'], 'the landing');
+    assert.deepEqual(active('/internal/technical-office', '?tab=incoming&view=late'), ['to_incoming']);
+    assert.deepEqual(active('/internal/technical-office/quotations/inq-1', ''), ['to_incoming'], 'a quotation opened from Incoming');
+    assert.deepEqual(active('/internal/master-data', ''), []);
+    // The engineer and the administrator keep the one Technical Office entry.
+    for (const other of ['TECHNICAL_OFFICE_ENGINEER', 'SYSTEM_ADMINISTRATOR']) {
+      const keys = internalMenuItems([other], (k) => Boolean(permissionsFor(other)[k])).map((i) => i.key);
+      assert.ok(keys.includes('technical_office') && !keys.includes('to_dashboard') && !keys.includes('to_incoming'), other);
+    }
+  });
+
   it('Costing users keep the main menu and Profile beside the Costing navigation (item 29)', () => {
     const html = renderAs(accountFor('k.salem@energya.com', 'COSTING_MANAGER'), '/internal/costing?tab=quotation_box', sidebar('costing_pricing'));
     assert.match(html, />Main menu</);
@@ -208,9 +234,10 @@ describe('Technical Office tab bar per account (items 19, 24)', () => {
     return [...bar.matchAll(/role="tab"[^>]*>(?:<[^>]+>)*([^<]+)</g)].map((m) => m[1].trim());
   };
 
-  it('the TO manager sees Dashboard, Assign and Live dashboard only', () => {
+  it('the TO manager sees Dashboard and Incoming only (R3)', () => {
     const html = renderAs(accountFor('to.manager@energya.local', 'TECHNICAL_OFFICE_MANAGER'), '/internal/technical-office', <TechnicalOffice />);
-    assert.deepEqual(tabLabels(html), ['Dashboard', 'Assign', 'Live dashboard']);
+    assert.deepEqual(tabLabels(html), ['Dashboard', 'Incoming']);
+    assert.doesNotMatch(html, /Live dashboard|>Assign</);
     assert.doesNotMatch(html, /Design Workbench|Dispatch Queue|Manager View|My Work/);
   });
 

@@ -75,11 +75,11 @@ export interface RoleHome {
 
 /**
  * Landing per role, in priority order for a user holding several roles (feedback items 18 and 25).
- * TO manager: his manager dashboard (Live dashboard). TO engineer: his box. Sales: the Sales dashboard
+ * TO manager: his Dashboard (R3; its cards open his Incoming page). TO engineer: his box. Sales: the Sales dashboard
  * (its own page; /internal stays the company overview). Other departments: their box or their stage of Order Release.
  */
 const ROLE_HOME: ReadonlyArray<readonly [string, RoleHome]> = [
-  ['TECHNICAL_OFFICE_MANAGER', { tab: 'technical_office', search: '?tab=quotations-live' }],
+  ['TECHNICAL_OFFICE_MANAGER', { tab: 'technical_office', search: '?tab=manager-dashboard' }],
   ['TECHNICAL_OFFICE_ENGINEER', { tab: 'technical_office', search: '?tab=quotations' }],
   ['SALES_MANAGER', { tab: 'sales_dashboard', search: '' }],
   ['SALES_REPRESENTATIVE', { tab: 'sales_dashboard', search: '' }],

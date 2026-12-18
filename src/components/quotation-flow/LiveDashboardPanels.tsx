@@ -6,10 +6,10 @@ import React from 'react';
 import { TECHNICAL_OFFICE_DUE_WORKING_DAYS } from '../../domain/quotationFlow';
 import type { ManagerDashboard, MarketRegion } from '../../services/quotationFlowApiService';
 import type { ManagerInsights } from '../../services/technicalOfficeDashboardApiService';
-import { BarList, ChartFrame, DoneMeter, METER_DONE, METER_TRACK, SERIES_COLORS, STATUS_CRITICAL } from '../dashboard/DashboardCharts';
+import { DoneMeter, METER_DONE, METER_TRACK } from '../dashboard/DashboardCharts';
 import { ToDonut } from './ToFlowParts';
 import { workingDays } from './ToFlowModel';
-import { countLabel, formatWorkingDays, formatWorkingDaysShort } from '../../utils/plainCounts';
+import { countLabel } from '../../utils/plainCounts';
 
 /**
  * One "received today" ring: the done part in the brand blue on a light track, the total in the
@@ -81,39 +81,8 @@ export const ForecastPanel: React.FC<{ live: ManagerDashboard; insights: Manager
   );
 };
 
-export const BottleneckPanel: React.FC<{ insights: ManagerInsights }> = ({ insights }) => {
-  const b = insights.bottleneck;
-  const rows = b.departments;
-  return (
-    <ChartFrame
-      title={`Where quotations wait (average working days, last ${b.days} days)`}
-      rows={rows.map((r) => ({ label: r.label, value: `${formatWorkingDaysShort(r.avgDaysPerQuotation)} · ${r.waitingNow} waiting now (longest ${formatWorkingDaysShort(r.maxWaitNowDays)})` }))}
-      valueHead="Average, now"
-      testId="to-bottleneck"
-    >
-      <BarList
-        data={rows.map((r) => ({
-          key: r.department,
-          label: r.label,
-          value: r.avgDaysPerQuotation ?? 0,
-          color: r.department === b.slowest ? STATUS_CRITICAL : SERIES_COLORS[0],
-          hint: `${r.label}: ${formatWorkingDays(r.avgDaysPerQuotation)} a quotation; ${r.waitingNow} waiting now${r.maxWaitNowDays != null ? `, longest ${formatWorkingDays(r.maxWaitNowDays)}` : ''}`,
-        }))}
-      />
-      <p className="mt-2 text-[12px] text-slate-700">
-        {b.slowest ? (
-          <>
-            Slowest: <strong>{rows.find((r) => r.department === b.slowest)?.label}</strong> (red). Measured on {b.measured} priced quotations.
-          </>
-        ) : b.measured ? (
-          `Measured on ${b.measured} priced quotations; no department has waiting time yet.`
-        ) : (
-          `Nothing measured yet: no quotation was priced in the last ${b.days} days. Waiting now is listed beside each department.`
-        )}
-      </p>
-    </ChartFrame>
-  );
-};
+/** Where quotations wait: one panel, shared with the manager's Dashboard (R3). */
+export { BottleneckPanel } from './BottleneckPanel';
 
 export const TeamsPanel: React.FC<{
   live: ManagerDashboard;
