@@ -1,0 +1,1682 @@
+From 826808ddbdffafeca126674cb079289296a3d584 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 13:09:01 +0000
+Subject: [PATCH 2/2] WIP (handoff, not reviewed): TO manager Incoming page and
+ Dashboard client in progress; 5 new tsc errors from the Assign screen rename
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/components/dashboard/dashboardLinks.ts    | 120 ++++++++----
+ src/components/dashboard/useDashboardData.ts  |  22 +++
+ src/components/quotation-flow/AssignModel.ts  |  97 +++++++++-
+ src/components/quotation-flow/AssignParts.tsx |  24 +--
+ .../quotation-flow/BottleneckPanel.tsx        |  42 +++++
+ .../quotation-flow/IncomingParts.tsx          |  93 ++++++++++
+ .../quotation-flow/ManagerDashboardModel.ts   |  67 +++++++
+ .../quotation-flow/ManagerDashboardParts.tsx  | 129 +++++++++++++
+ .../quotation-flow/ManagerEngineersPanel.tsx  | 125 +++++++++++++
+ .../TechnicalOfficeAssignScreen.tsx           | 175 ------------------
+ .../TechnicalOfficeIncomingPage.tsx           | 173 +++++++++++++++++
+ .../TechnicalOfficeManagerDashboard.tsx       |  60 ++++++
+ .../quotation-flow/ToFlowFilters.tsx          |  48 +++--
+ ...{useAssignScreen.ts => useIncomingPage.ts} |  48 +++--
+ .../technicalOfficeManagerOverview.test.ts    |   1 +
+ src/domain/technicalOfficeManagerOverview.ts  |  12 +-
+ .../technicalOfficeManagerOverview.db.test.ts |   4 +
+ .../technicalOfficeManagerOverviewService.ts  |  10 +-
+ 18 files changed, 984 insertions(+), 266 deletions(-)
+ create mode 100644 src/components/quotation-flow/BottleneckPanel.tsx
+ create mode 100644 src/components/quotation-flow/IncomingParts.tsx
+ create mode 100644 src/components/quotation-flow/ManagerDashboardModel.ts
+ create mode 100644 src/components/quotation-flow/ManagerDashboardParts.tsx
+ create mode 100644 src/components/quotation-flow/ManagerEngineersPanel.tsx
+ delete mode 100644 src/components/quotation-flow/TechnicalOfficeAssignScreen.tsx
+ create mode 100644 src/components/quotation-flow/TechnicalOfficeIncomingPage.tsx
+ create mode 100644 src/components/quotation-flow/TechnicalOfficeManagerDashboard.tsx
+ rename src/components/quotation-flow/{useAssignScreen.ts => useIncomingPage.ts} (68%)
+
+diff --git a/src/components/dashboard/dashboardLinks.ts b/src/components/dashboard/dashboardLinks.ts
+index d76860a..00394aa 100644
+--- a/src/components/dashboard/dashboardLinks.ts
++++ b/src/components/dashboard/dashboardLinks.ts
+@@ -3,13 +3,13 @@
+  * the list it counts, already filtered. Pure functions, one place for every dashboard's links.
+  *
+  * Contracts with the list pages:
+- * - Technical Office Assign screen: /internal/technical-office?tab=quotations&view=<AssignView>&source=<SALES|VIP>&engineer=<id>&region=<REGION>&holder=<any|team:REGION>&sentBefore=<YYYY-MM-DD>
++ * - Technical Office manager's Incoming page: /internal/technical-office?tab=incoming&view=<AssignView>&due=<near_limit|late>&source=<SALES|VIP>&engineer=<id>&region=<REGION>&priority=<URGENT|NORMAL>&holder=<any|team:REGION>&sentBefore=<YYYY-MM-DD>
++ * - Technical Office manager's Dashboard: /internal/technical-office?tab=dashboard
+  * - Technical Office engineer box: /internal/technical-office?tab=quotations&card=<EngineerCard>
+- * - Technical Office live dashboard: /internal/technical-office?tab=quotations-live&card=<LiveCardKey>
+- * - Team follow-up: /internal/technical-office?tab=quotations-live&follow=<office|team:REGION|engineer:id>
++ * - Old manager links (the Assign tab, the Live dashboard and its follow-up pages) redirect: managerLegacyLink.
+  * - Sales list: /internal/quotations?tab=technical_path&whereNow=<groups|OPEN>&region=<REGION|NONE>&scope=<mine|all>&customer=&dateFrom=&sentFrom=
+  */
+-import type { AssignView, AttentionTarget, FollowUpScope, SalesWhereNow } from '../../services/technicalOfficeDashboardApiService';
++import type { AssignDue, AssignView, AttentionTarget, FollowUpScope, SalesWhereNow } from '../../services/technicalOfficeDashboardApiService';
+ import type { EngineerCard, LiveCardKey } from '../quotation-flow/ToFlowModel';
+ import { VIP_CABLES_PATH } from '../../domain/technicalOfficeTabs';
+ import { isInternalTabAllowed } from '../../domain/internalNavPolicy';
+@@ -27,30 +27,43 @@ function withParams(path: string, params: Record<string, string | null | undefin
+   return s ? `${path}?${s}` : path;
+ }
+ 
+-export interface AssignLinkOptions {
++export interface IncomingLinkOptions {
+   source?: 'SALES' | 'VIP' | null;
+-  /** Held (or, on Done today, finished) by this engineer. */
++  /** Late, or close to the limit, on top of the view. */
++  due?: AssignDue | null;
++  /** Held (or, on the finished views, finished) by this engineer. */
+   engineer?: string | null;
+   /** The quotation's region (the box of a team). */
+   region?: string | null;
++  priority?: 'URGENT' | 'NORMAL' | null;
+   /** Held by anyone ('any') or by one team's engineers ('team:<REGION>'). */
+   holder?: string | null;
+   /** Sent to the office before this day (YYYY-MM-DD): "in the box since yesterday". */
+   sentBefore?: string | null;
+ }
+ 
+-export function assignLink(view: AssignView, opts: AssignLinkOptions = {}): string {
++/**
++ * The manager's Incoming page, filtered. The views "late" and "near_limit" are written as all open
++ * work with the Due filter, as the page shows them.
++ */
++export function incomingLink(view: AssignView, opts: IncomingLinkOptions = {}): string {
++  const dueView = view === 'late' || view === 'near_limit' ? view : null;
+   return withParams(TO, {
+-    tab: 'quotations',
+-    view,
++    tab: 'incoming',
++    view: dueView ? 'open' : view,
++    due: opts.due ?? dueView,
+     source: opts.source ?? null,
+     engineer: opts.engineer ?? null,
+     region: opts.region ?? null,
++    priority: opts.priority ?? null,
+     holder: opts.holder ?? null,
+     sentBefore: opts.sentBefore ?? null,
+   });
+ }
+ 
++/** The manager's Dashboard page. */
++export const MANAGER_DASHBOARD_LINK = `${TO}?tab=dashboard`;
++
+ /** A YYYY-MM-DD day from a link, or null. */
+ export function parseYmd(value: string | null): string | null {
+   return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
+@@ -61,21 +74,12 @@ export function engineerBoxLink(card: EngineerCard, opts: { status?: string | nu
+   return withParams(TO, { tab: 'quotations', card, status: opts.status ?? null, engineer: opts.engineer ?? null });
+ }
+ 
+-/** The Assign screen's `holder` parameter: 'any', or 'team:<REGION>'. */
++/** The Incoming page's `holder` parameter: 'any', or 'team:<REGION>'. */
+ export function parseHolder(value: string | null): string | null {
+   if (value === 'any') return value;
+   return value && /^team:(LOCAL|EXPORT_EUROPE|EXPORT_AFRICA)$/.test(value) ? value : null;
+ }
+ 
+-export function liveCardLink(card: LiveCardKey): string {
+-  return withParams(TO, { tab: 'quotations-live', card });
+-}
+-
+-export function followUpLink(scope: FollowUpScope, id?: string | null): string {
+-  const follow = scope === 'office' ? 'office' : `${scope}:${id ?? ''}`;
+-  return withParams(TO, { tab: 'quotations-live', follow });
+-}
+-
+ /** `?follow=` back into a scope and id; anything else is no follow-up page. */
+ export function parseFollow(value: string | null): { scope: FollowUpScope; id: string | null } | null {
+   if (!value) return null;
+@@ -85,9 +89,61 @@ export function parseFollow(value: string | null): { scope: FollowUpScope; id: s
+   return null;
+ }
+ 
+-/** An attention item of the manager's dashboard: a live card or an Assign card. */
+-export function attentionLink(target: AttentionTarget): string {
+-  return target.screen === 'live' ? liveCardLink(target.card) : assignLink(target.view, { source: target.source ?? null, sentBefore: target.sentBefore ?? null });
++/** Where an old Live dashboard card's list is on the Incoming page; null where it has none (with Sales now). */
++const LIVE_CARD_INCOMING: Record<LiveCardKey, { view: AssignView; due?: AssignDue; priority?: 'URGENT' } | null> = {
++  inBox: { view: 'unassigned' },
++  inProgress: { view: 'in_progress' },
++  onHold: { view: 'on_hold' },
++  atProcurement: { view: 'at_procurement' },
++  late: { view: 'open', due: 'late' },
++  nearLimit: { view: 'open', due: 'near_limit' },
++  urgent: { view: 'open', priority: 'URGENT' },
++  doneToday: { view: 'done_today' },
++  releasedToday: { view: 'done_today' },
++  rejectedToday: { view: 'done_today' },
++  open: { view: 'open' },
++  returnedToSales: null,
++};
++
++/** An attention item of the manager's Dashboard: the Incoming list it counts, or null (waiting on Sales has no list there). */
++export function attentionLink(target: AttentionTarget): string | null {
++  if (target.screen === 'live') {
++    const to = LIVE_CARD_INCOMING[target.card];
++    return to ? incomingLink(to.view, { due: to.due ?? null, priority: to.priority ?? null }) : null;
++  }
++  return incomingLink(target.view, { source: target.source ?? null, sentBefore: target.sentBefore ?? null });
++}
++
++const LEGACY_KEPT = ['view', 'source', 'engineer', 'region', 'holder', 'sentBefore', 'due', 'priority'];
++
++/**
++ * Old links of the manager's retired screens, opened by the manager: the Assign tab
++ * (`?tab=quotations&…`) opens Incoming with the same filters; the Live dashboard (`?tab=quotations-live`)
++ * opens the Dashboard, its cards (`&card=`) the Incoming list they counted, and its follow-up pages
++ * (`&follow=`) the Dashboard (the office) or Incoming filtered to the team's or the engineer's work.
++ * Null: not an old link.
++ */
++export function managerLegacyLink(search: string): string | null {
++  const p = new URLSearchParams(search);
++  const tab = p.get('tab');
++  if (tab === 'quotations') {
++    const kept: Record<string, string | null> = { tab: 'incoming' };
++    for (const k of LEGACY_KEPT) kept[k] = p.get(k);
++    const view = kept.view;
++    if (view === 'late' || view === 'near_limit') {
++      kept.view = 'open';
++      kept.due = kept.due || view;
++    }
++    return withParams(TO, kept);
++  }
++  if (tab !== 'quotations-live') return null;
++  const follow = parseFollow(p.get('follow'));
++  if (follow?.scope === 'team' && follow.id) return incomingLink('open', { holder: `team:${follow.id}` });
++  if (follow?.scope === 'engineer' && follow.id) return incomingLink('open', { engineer: follow.id });
++  const card = p.get('card') as LiveCardKey | null;
++  const to = card && card in LIVE_CARD_INCOMING ? LIVE_CARD_INCOMING[card] : null;
++  if (to) return incomingLink(to.view, { due: to.due ?? null, priority: to.priority ?? null });
++  return MANAGER_DASHBOARD_LINK;
+ }
+ 
+ export type FollowNowCard = 'open' | 'inProgress' | 'onHold' | 'atProcurement' | 'inBox' | 'late' | 'nearLimit' | 'vipOpen' | 'doneToday';
+@@ -130,8 +186,8 @@ export function followNowLink(card: FollowNowCard, scope: FollowUpScope, id: str
+     doneToday: 'done_today',
+   };
+   const source = card === 'vipOpen' ? 'VIP' : 'SALES';
+-  if (card === 'inBox') return assignLink('unassigned', { source, region: scope === 'team' ? id : null });
+-  return assignLink(views[card], {
++  if (card === 'inBox') return incomingLink('unassigned', { source, region: scope === 'team' ? id : null });
++  return incomingLink(views[card], {
+     source,
+     engineer: scope === 'engineer' ? id : null,
+     holder: scope === 'team' && id ? `team:${id}` : scope === 'office' ? 'any' : null,
+@@ -204,7 +260,7 @@ export function salesFiltersFromSearch(search: string): SalesLinkFilters {
+ /** What the reader of the company overview may open (each flag: the page is in their menu). */
+ export interface OverviewLinkAccess {
+   technicalOffice: boolean;
+-  /** The Technical Office manager (or an admin): his lists are the Assign screen, not the engineer box. */
++  /** The Technical Office manager (or an admin): his lists are on the Incoming page, not the engineer box. */
+   technicalOfficeManager?: boolean;
+   sales: boolean;
+   costing: boolean;
+@@ -235,24 +291,24 @@ export function overviewLinkAccess(roles: readonly string[], has: (key: keyof Mo
+ 
+ /**
+  * The Technical Office list behind an overview card. The overview counts the whole office's Sales
+- * quotations, so only the manager's Assign screen (Sales source) lists the same rows; an engineer's own
++ * quotations, so only the manager's Incoming page (Sales source) lists the same rows; an engineer's own
+  * lists are narrower, so for an engineer only the shared box has a link.
+  */
+ function technicalOfficeCardLink(card: string, manager: boolean): string | null {
+   if (!manager) return card === 'inBox' ? engineerBoxLink('inBox') : null;
+   switch (card) {
+     case 'inBox':
+-      return assignLink('unassigned', { source: 'SALES' });
++      return incomingLink('unassigned', { source: 'SALES' });
+     case 'inProgress':
+-      return assignLink('in_progress', { source: 'SALES' });
++      return incomingLink('in_progress', { source: 'SALES' });
+     case 'late':
+-      return assignLink('late', { source: 'SALES' });
++      return incomingLink('late', { source: 'SALES' });
+     case 'vip':
+-      return assignLink('open', { source: 'VIP' });
++      return incomingLink('open', { source: 'VIP' });
+     case 'vipUnassigned':
+-      return assignLink('unassigned', { source: 'VIP' });
++      return incomingLink('unassigned', { source: 'VIP' });
+     case 'finishedToday':
+-      return assignLink('done_today', { source: 'SALES' });
++      return incomingLink('done_today', { source: 'SALES' });
+     default:
+       return null;
+   }
+diff --git a/src/components/dashboard/useDashboardData.ts b/src/components/dashboard/useDashboardData.ts
+index 2f70682..d4379d3 100644
+--- a/src/components/dashboard/useDashboardData.ts
++++ b/src/components/dashboard/useDashboardData.ts
+@@ -12,6 +12,8 @@ import {
+   type FollowUpPage,
+   type FollowUpScope,
+   type ManagerInsights,
++  type ManagerOverview,
++  type OverviewPeriod,
+   type SalesDashboard,
+ } from '../../services/technicalOfficeDashboardApiService';
+ import { useVisibleInterval } from '../quotation-flow/ToFlowParts';
+@@ -84,6 +86,26 @@ export function useTechnicalOfficeManagerDashboard() {
+   );
+ }
+ 
++/**
++ * The Technical Office manager's Dashboard page (R3): the cards (the Incoming page's counts), the
++ * regions and engineers of the chosen period, and the insights (needs attention, where quotations wait).
++ */
++export function useTechnicalOfficeManagerHome(period: OverviewPeriod) {
++  return useDashboardData<{ summary: AssignSummary; overview: ManagerOverview; insights: ManagerInsights }>(
++    async (token) => {
++      const [summary, overview, insights] = await Promise.all([
++        technicalOfficeDashboardApi.assignSummary(token),
++        technicalOfficeDashboardApi.managerOverview(token, period),
++        technicalOfficeDashboardApi.managerInsights(token),
++      ]);
++      return { summary, overview, insights };
++    },
++    [period],
++    DASHBOARD_REFRESH_MS,
++    'The dashboard could not be loaded.'
++  );
++}
++
+ export function useEngineerDashboard() {
+   return useDashboardData<EngineerDashboard>((token) => quotationFlowApi.engineerDashboard(token), [], DASHBOARD_REFRESH_MS, 'The counts could not be loaded.');
+ }
+diff --git a/src/components/quotation-flow/AssignModel.ts b/src/components/quotation-flow/AssignModel.ts
+index 110eb4f..7002e09 100644
+--- a/src/components/quotation-flow/AssignModel.ts
++++ b/src/components/quotation-flow/AssignModel.ts
+@@ -1,8 +1,10 @@
+ /**
+- * Pure rules of the manager's Assign screen (items 1, 19, 31, 34): the cards that filter the list,
+- * what a row's Assign does, where a row opens, and the engineer list of the Assign dialog.
++ * Pure rules of the manager's Incoming page and Dashboard cards (items 1, 19, 31, 34; R3): the cards
++ * that open the list, the list's Status and Due filters and how a link sets them, what a row's Assign
++ * does, where a row opens, and the engineer list of the Assign dialog.
+  */
+-import type { AssignRow, AssignSource, AssignSummary, AssignTimerTone, AssignView } from '../../services/technicalOfficeDashboardApiService';
++import type { AssignDue, AssignRow, AssignSource, AssignSummary, AssignTimerTone, AssignView } from '../../services/technicalOfficeDashboardApiService';
++import type { MarketRegion, QuotationPriority } from '../../services/quotationFlowApiService';
+ import { rowFlowActions, type FlowUser } from './ToFlowModel';
+ import { vipCableBuildPath } from '../../domain/technicalOfficeTabs';
+ 
+@@ -13,28 +15,87 @@ export interface AssignCardDef {
+   hint: string;
+ }
+ 
+-/** The cards over the list, in order. Each one is also the list's filter. */
++/** The manager Dashboard's cards, in order. Each one opens the Incoming page on what it counts. */
+ export const ASSIGN_CARDS: AssignCardDef[] = [
+-  { view: 'unassigned', label: 'Waiting for an engineer', hint: 'Nobody took or was given it yet' },
++  { view: 'unassigned', label: 'In the box', hint: 'Nobody took or was given it yet' },
+   { view: 'in_progress', label: 'In progress', hint: 'An engineer is on it' },
++  { view: 'on_hold', label: 'On hold', hint: 'Sales quotations paused by the engineer' },
++  { view: 'at_procurement', label: 'Waiting for Procurement', hint: 'Material availability asked' },
+   { view: 'near_limit', label: 'Close to the limit', hint: 'Within a working day of 3 days, or VIP at risk' },
+   { view: 'late', label: 'Late', hint: 'Over 3 working days, or VIP over 24 hours' },
+-  { view: 'on_hold', label: 'On hold', hint: 'Sales quotations paused by the engineer' },
+-  { view: 'at_procurement', label: 'At Procurement', hint: 'Material availability asked' },
+   { view: 'done_today', label: 'Done today', hint: 'Released, returned or rejected today' },
+-  { view: 'open', label: 'All open', hint: 'Everything with the office now' },
++  { view: 'released_week', label: 'Released this week', hint: 'Released to Costing since Sunday' },
++];
++
++/** The Incoming page's Status filter: the list's view. Late and close to the limit are the Due filter. */
++export const INCOMING_STATUSES: Array<{ view: AssignView; label: string }> = [
++  { view: 'open', label: 'All open' },
++  { view: 'unassigned', label: 'In the box' },
++  { view: 'in_progress', label: 'In progress' },
++  { view: 'on_hold', label: 'On hold' },
++  { view: 'at_procurement', label: 'Waiting for Procurement' },
++  { view: 'done_today', label: 'Done today' },
++  { view: 'released_week', label: 'Released this week' },
++  { view: 'released_month', label: 'Released this month' },
++];
++
++export const INCOMING_DUE: Array<{ value: AssignDue | ''; label: string }> = [
++  { value: '', label: 'Any time' },
++  { value: 'near_limit', label: 'Close to the limit' },
++  { value: 'late', label: 'Late' },
+ ];
+ 
+-export const ASSIGN_VIEW_TITLE: Record<AssignView, string> = Object.fromEntries(ASSIGN_CARDS.map((c) => [c.view, c.label])) as Record<AssignView, string>;
++export const ASSIGN_VIEW_TITLE: Record<AssignView, string> = {
++  ...(Object.fromEntries(INCOMING_STATUSES.map((s) => [s.view, s.label])) as Record<AssignView, string>),
++  near_limit: 'Close to the limit',
++  late: 'Late',
++};
++
++const ALL_VIEWS: AssignView[] = ['open', 'unassigned', 'in_progress', 'on_hold', 'at_procurement', 'near_limit', 'late', 'done_today', 'released_week', 'released_month'];
+ 
+ export function isAssignView(value: unknown): value is AssignView {
+-  return typeof value === 'string' && ASSIGN_CARDS.some((c) => c.view === value);
++  return typeof value === 'string' && (ALL_VIEWS as string[]).includes(value);
+ }
+ 
+ export function isAssignSource(value: unknown): value is AssignSource {
+   return value === 'SALES' || value === 'VIP';
+ }
+ 
++export function isAssignDue(value: unknown): value is AssignDue {
++  return value === 'near_limit' || value === 'late';
++}
++
++/** What a link to the Incoming page asks for (the Dashboard's cards and rows, old links, notifications). */
++export interface IncomingLinkState {
++  view: AssignView;
++  due: AssignDue | '';
++  source: AssignSource | '';
++  region: MarketRegion | '';
++  priority: QuotationPriority | '';
++  engineerId: string;
++}
++
++const isRegion = (v: string | null): v is MarketRegion => v === 'LOCAL' || v === 'EXPORT_EUROPE' || v === 'EXPORT_AFRICA';
++
++/** The link's filters; a view of late or close to the limit becomes all open work with that Due filter. */
++export function incomingStateFromSearch(params: URLSearchParams): IncomingLinkState {
++  const asked = params.get('view');
++  const view: AssignView = isAssignView(asked) ? asked : 'open';
++  const due = params.get('due');
++  const priority = params.get('priority');
++  const region = params.get('region');
++  const source = params.get('source');
++  const dueView = view === 'late' || view === 'near_limit' ? view : null;
++  return {
++    view: dueView ? 'open' : view,
++    due: isAssignDue(due) ? due : dueView ?? '',
++    source: isAssignSource(source) ? source : '',
++    region: isRegion(region) ? region : '',
++    priority: priority === 'URGENT' || priority === 'NORMAL' ? priority : '',
++    engineerId: params.get('engineer') || '',
++  };
++}
++
+ /** The number a card shows for the chosen source. */
+ export function cardCount(summary: AssignSummary | null, view: AssignView, source: AssignSource | ''): number | null {
+   const c = summary?.cards[view];
+@@ -120,3 +181,19 @@ export function engineerChoices(summary: AssignSummary | null, row: Pick<AssignR
+     group: inTeam(e) ? 'team' : 'other',
+   }));
+ }
++
++export type IncomingRowAction = 'take' | 'assign' | 'delegate';
++
++/**
++ * The buttons of an Incoming row besides Open, from the same rules the server uses: Take while the
++ * path lets this user take the Sales quotation; Assign as canAssignRow; Delegate on a Sales quotation
++ * this user holds (the manager hands his own work to an engineer). VIP rows are assigned only.
++ */
++export function incomingRowActions(row: AssignRow, user: FlowUser | null | undefined): IncomingRowAction[] {
++  const out: IncomingRowAction[] = [];
++  const allowed = row.kind === 'SALES' && row.flow && row.inquiryId ? rowFlowActions(row.flow as Parameters<typeof rowFlowActions>[0], user) : [];
++  if (allowed.includes('take')) out.push('take');
++  if (canAssignRow(row, user)) out.push('assign');
++  if (allowed.includes('delegate') && Boolean(user?.id) && row.flow?.holderUserId === user?.id) out.push('delegate');
++  return out;
++}
+diff --git a/src/components/quotation-flow/AssignParts.tsx b/src/components/quotation-flow/AssignParts.tsx
+index df14274..9b77e2c 100644
+--- a/src/components/quotation-flow/AssignParts.tsx
++++ b/src/components/quotation-flow/AssignParts.tsx
+@@ -1,10 +1,10 @@
+ /**
+- * The Assign screen's table and its Assign dialog (items 1, 19, 34). One row per Sales quotation or
+- * VIP inquiry: a type badge, the customer, the cable count, who sent it, the timer, the status, the
+- * engineer, and Assign on the row. A click on the row opens it.
++ * The Incoming page's table and its Assign dialog (items 1, 19, 34; R3). One row per Sales quotation
++ * or VIP inquiry: a type badge, the customer, the cable count, who sent it, the timer, the status, the
++ * engineer, and the row's buttons (IncomingRowActions). A click on the row opens it.
+  */
+ import React, { useState } from 'react';
+-import { Paperclip, UserPlus } from 'lucide-react';
++import { Paperclip } from 'lucide-react';
+ import { Modal } from '../ui/Modal';
+ import { REGION_LABEL } from '../../services/quotationFlowApiService';
+ import type { AssignRow } from '../../services/technicalOfficeDashboardApiService';
+@@ -23,11 +23,11 @@ export const AssignTable: React.FC<{
+   rows: AssignRow[];
+   loading: boolean;
+   emptyText: string;
+-  canAssign: (row: AssignRow) => boolean;
+-  onAssign: (row: AssignRow) => void;
++  /** The row's buttons (Open, Take, Assign, Delegate); a click on them does not open the row. */
++  renderActions: (row: AssignRow) => React.ReactNode;
+   onOpen: (row: AssignRow) => void;
+   page?: { page: number; pageSize: number; total: number; onPage: (p: number) => void; maxPage?: number };
+-}> = ({ rows, loading, emptyText, canAssign, onAssign, onOpen, page }) => (
++}> = ({ rows, loading, emptyText, renderActions, onOpen, page }) => (
+   <div data-testid="assign-table">
+     <div className="overflow-x-auto">
+       <table className="eq-table w-full">
+@@ -42,7 +42,7 @@ export const AssignTable: React.FC<{
+             <th className="text-left">Timer</th>
+             <th className="text-left">Status</th>
+             <th className="text-left">Engineer</th>
+-            <th className="text-right">Assign</th>
++            <th className="text-right">Actions</th>
+           </tr>
+         </thead>
+         <tbody>
+@@ -105,13 +105,7 @@ export const AssignTable: React.FC<{
+                 <td className="align-top text-[12px]">{row.statusLabel}</td>
+                 <td className="align-top">{row.assigneeName || <span className="text-slate-500">Nobody yet</span>}</td>
+                 <td className="text-right align-top" data-row-click="ignore">
+-                  {canAssign(row) ? (
+-                    <button type="button" className="eq-btn2 whitespace-nowrap" onClick={() => onAssign(row)} aria-label={`Assign ${row.number}`}>
+-                      <UserPlus className="h-3.5 w-3.5" aria-hidden /> {row.assigneeId ? 'Reassign' : 'Assign'}
+-                    </button>
+-                  ) : (
+-                    <span className="text-[12px] text-slate-400">—</span>
+-                  )}
++                  {renderActions(row)}
+                 </td>
+               </tr>
+             ))
+diff --git a/src/components/quotation-flow/BottleneckPanel.tsx b/src/components/quotation-flow/BottleneckPanel.tsx
+new file mode 100644
+index 0000000..5066dd4
+--- /dev/null
++++ b/src/components/quotation-flow/BottleneckPanel.tsx
+@@ -0,0 +1,42 @@
++/**
++ * Where quotations wait (item 36): the average working days a quotation spends with each department
++ * over the last weeks, with what waits there now; the slowest in red. On the manager's Dashboard.
++ */
++import React from 'react';
++import type { ManagerInsights } from '../../services/technicalOfficeDashboardApiService';
++import { BarList, ChartFrame, SERIES_COLORS, STATUS_CRITICAL } from '../dashboard/DashboardCharts';
++import { formatWorkingDays, formatWorkingDaysShort } from '../../utils/plainCounts';
++
++export const BottleneckPanel: React.FC<{ insights: ManagerInsights }> = ({ insights }) => {
++  const b = insights.bottleneck;
++  const rows = b.departments;
++  return (
++    <ChartFrame
++      title={`Where quotations wait (average working days, last ${b.days} days)`}
++      rows={rows.map((r) => ({ label: r.label, value: `${formatWorkingDaysShort(r.avgDaysPerQuotation)} · ${r.waitingNow} waiting now (longest ${formatWorkingDaysShort(r.maxWaitNowDays)})` }))}
++      valueHead="Average, now"
++      testId="to-bottleneck"
++    >
++      <BarList
++        data={rows.map((r) => ({
++          key: r.department,
++          label: r.label,
++          value: r.avgDaysPerQuotation ?? 0,
++          color: r.department === b.slowest ? STATUS_CRITICAL : SERIES_COLORS[0],
++          hint: `${r.label}: ${formatWorkingDays(r.avgDaysPerQuotation)} a quotation; ${r.waitingNow} waiting now${r.maxWaitNowDays != null ? `, longest ${formatWorkingDays(r.maxWaitNowDays)}` : ''}`,
++        }))}
++      />
++      <p className="mt-2 text-[12px] text-slate-700">
++        {b.slowest ? (
++          <>
++            Slowest: <strong>{rows.find((r) => r.department === b.slowest)?.label}</strong> (red). Measured on {b.measured} priced quotations.
++          </>
++        ) : b.measured ? (
++          `Measured on ${b.measured} priced quotations; no department has waiting time yet.`
++        ) : (
++          `Nothing measured yet: no quotation was priced in the last ${b.days} days. Waiting now is listed beside each department.`
++        )}
++      </p>
++    </ChartFrame>
++  );
++};
+diff --git a/src/components/quotation-flow/IncomingParts.tsx b/src/components/quotation-flow/IncomingParts.tsx
+new file mode 100644
+index 0000000..447673d
+--- /dev/null
++++ b/src/components/quotation-flow/IncomingParts.tsx
+@@ -0,0 +1,93 @@
++/**
++ * Pieces of the manager's Incoming page (R3): the Type / Status / Due controls of the filter row and
++ * the row's buttons (Open, Take, Assign or Reassign, Delegate). Which buttons show is decided by
++ * incomingRowActions (the server's own path rules); the server still has the final say.
++ */
++import React from 'react';
++import { ExternalLink, Hand, Share2, UserPlus } from 'lucide-react';
++import type { AssignDue, AssignRow, AssignSource, AssignView } from '../../services/technicalOfficeDashboardApiService';
++import { INCOMING_DUE, INCOMING_STATUSES, type IncomingRowAction } from './AssignModel';
++
++const SELECT = 'border border-[#ccdcec] bg-white px-2 py-1.5 text-[13px] text-slate-800';
++
++const SOURCES: Array<{ value: AssignSource | ''; label: string }> = [
++  { value: '', label: 'All' },
++  { value: 'SALES', label: 'Sales quotations' },
++  { value: 'VIP', label: 'VIP requests' },
++];
++
++/** Type (Sales quotations / VIP requests), Status and Due, in the filter row. */
++export const IncomingControls: React.FC<{
++  source: AssignSource | '';
++  view: AssignView;
++  due: AssignDue | '';
++  onSource: (source: AssignSource | '') => void;
++  onView: (view: AssignView) => void;
++  onDue: (due: AssignDue | '') => void;
++}> = ({ source, view, due, onSource, onView, onDue }) => (
++  <>
++    <div className="inline-flex border border-[#ccdcec]" role="group" aria-label="Type">
++      {SOURCES.map((s) => (
++        <button
++          key={s.value || 'all'}
++          type="button"
++          aria-pressed={source === s.value}
++          onClick={() => onSource(s.value)}
++          className={`px-3 py-1.5 text-[12px] font-semibold ${source === s.value ? 'bg-[#0050a2] text-white' : 'bg-white text-[#0050a2]'}`}
++        >
++          {s.label}
++        </button>
++      ))}
++    </div>
++    <label className="text-[12px] text-[#3373b5]">
++      <span className="sr-only">Status</span>
++      <select className={SELECT} value={view} onChange={(e) => onView(e.target.value as AssignView)} data-testid="incoming-status">
++        {INCOMING_STATUSES.map((s) => (
++          <option key={s.view} value={s.view}>{s.label}</option>
++        ))}
++      </select>
++    </label>
++    <label className="text-[12px] text-[#3373b5]">
++      <span className="sr-only">Due</span>
++      <select className={SELECT} value={due} onChange={(e) => onDue(e.target.value as AssignDue | '')} data-testid="incoming-due">
++        {INCOMING_DUE.map((d) => (
++          <option key={d.value || 'any'} value={d.value}>{d.label}</option>
++        ))}
++      </select>
++    </label>
++  </>
++);
++
++export const IncomingRowActions: React.FC<{
++  row: AssignRow;
++  actions: IncomingRowAction[];
++  canOpen: boolean;
++  busy: boolean;
++  onOpen: (row: AssignRow) => void;
++  onTake: (row: AssignRow) => void;
++  onAssign: (row: AssignRow) => void;
++  onDelegate: (row: AssignRow) => void;
++}> = ({ row, actions, canOpen, busy, onOpen, onTake, onAssign, onDelegate }) => (
++  <div className="flex flex-wrap justify-end gap-1.5">
++    {canOpen && (
++      <button type="button" className="eq-btn2 whitespace-nowrap" onClick={() => onOpen(row)} aria-label={`Open ${row.number}`}>
++        <ExternalLink className="h-3.5 w-3.5" aria-hidden /> Open
++      </button>
++    )}
++    {actions.includes('take') && (
++      <button type="button" className="eq-btn2 whitespace-nowrap" onClick={() => onTake(row)} disabled={busy} aria-label={`Take ${row.number}`}>
++        <Hand className="h-3.5 w-3.5" aria-hidden /> {busy ? 'Taking…' : 'Take'}
++      </button>
++    )}
++    {actions.includes('assign') && (
++      <button type="button" className="eq-btn2 whitespace-nowrap" onClick={() => onAssign(row)} aria-label={`Assign ${row.number}`}>
++        <UserPlus className="h-3.5 w-3.5" aria-hidden /> {row.assigneeId ? 'Reassign' : 'Assign'}
++      </button>
++    )}
++    {actions.includes('delegate') && (
++      <button type="button" className="eq-btn2 whitespace-nowrap" onClick={() => onDelegate(row)} aria-label={`Delegate ${row.number}`}>
++        <Share2 className="h-3.5 w-3.5" aria-hidden /> Delegate
++      </button>
++    )}
++  </div>
++);
+diff --git a/src/components/quotation-flow/ManagerDashboardModel.ts b/src/components/quotation-flow/ManagerDashboardModel.ts
+new file mode 100644
+index 0000000..eb0faeb
+--- /dev/null
++++ b/src/components/quotation-flow/ManagerDashboardModel.ts
+@@ -0,0 +1,67 @@
++/**
++ * Pure helpers of the Technical Office manager's Dashboard page (R3): the rows of the region table
++ * (Local, Export with Europe and Africa under it, No region, Total), the plain words of a figure, and
++ * where each click goes (the Incoming page filtered, or the quotation itself).
++ */
++import type { AssignSummary, RegionProgress, RegionProgressRow } from '../../services/technicalOfficeDashboardApiService';
++import type { OverviewPeriod } from '../../domain/technicalOfficeManagerOverview';
++import { incomingLink } from '../dashboard/dashboardLinks';
++import { ASSIGN_CARDS, type AssignCardDef } from './AssignModel';
++import { formatWorkingDaysShort } from '../../utils/plainCounts';
++
++export interface RegionTableRow {
++  key: string;
++  row: RegionProgressRow;
++  /** Europe and Africa sit under Export. */
++  indent: boolean;
++  /** Export and Total are sums. */
++  sum: boolean;
++  /** The Incoming page of the region's open work (a sum has none). */
++  link: string | null;
++}
++
++/** Local, Export (sum) with Export Europe and Export Africa under it, No region when present, Total. */
++export function regionTableRows(p: RegionProgress): RegionTableRow[] {
++  const of = (r: RegionProgressRow, indent = false): RegionTableRow => ({
++    key: r.region ?? 'NONE',
++    row: r,
++    indent,
++    sum: false,
++    link: r.region ? incomingLink('open', { region: r.region }) : null,
++  });
++  const local = p.rows.filter((r) => r.region === 'LOCAL').map((r) => of(r));
++  const exportRows = p.rows.filter((r) => r.region === 'EXPORT_EUROPE' || r.region === 'EXPORT_AFRICA').map((r) => of(r, true));
++  const none = p.rows.filter((r) => r.region === null).map((r) => of(r));
++  return [
++    ...local,
++    { key: 'EXPORT', row: p.exportTotal, indent: false, sum: true, link: null },
++    ...exportRows,
++    ...none,
++    { key: 'TOTAL', row: p.total, indent: false, sum: true, link: null },
++  ];
++}
++
++export const PERIOD_WORDS: Record<OverviewPeriod, string> = { today: 'today', week: 'this week', month: 'this month' };
++
++/** "75%", or a dash when nothing was finished. */
++export function percentText(value: number | null): string {
++  return value == null ? '—' : `${Math.round(value)}%`;
++}
++
++/** Average working days a quotation, or a dash. */
++export function workingDaysText(value: number | null): string {
++  return value == null ? '—' : formatWorkingDaysShort(value);
++}
++
++/** A Dashboard card: its count (Sales and VIP together), the Sales / VIP split, and the Incoming list it opens. */
++export function managerCard(def: AssignCardDef, summary: AssignSummary | null): { count: number | null; split: string | null; link: string } {
++  const c = summary?.cards[def.view];
++  return { count: c ? c.total : null, split: c ? `${c.sales} Sales · ${c.vip} VIP` : null, link: incomingLink(def.view) };
++}
++
++export const MANAGER_CARDS = ASSIGN_CARDS;
++
++/** Pressing an engineer opens the Incoming page on their open work. */
++export function engineerIncomingLink(userId: string): string {
++  return incomingLink('open', { engineer: userId });
++}
+diff --git a/src/components/quotation-flow/ManagerDashboardParts.tsx b/src/components/quotation-flow/ManagerDashboardParts.tsx
+new file mode 100644
+index 0000000..aecc976
+--- /dev/null
++++ b/src/components/quotation-flow/ManagerDashboardParts.tsx
+@@ -0,0 +1,129 @@
++/**
++ * Pieces of the Technical Office manager's Dashboard page (R3): the cards (each opens the Incoming
++ * page on what it counts), the period switch, and region progress (Local, Export, Total) as a table
++ * with a chart of what each region finished.
++ */
++import React from 'react';
++import { AlertTriangle, CheckCircle2, Hand, Hourglass, Inbox, PauseCircle, Send, ShoppingCart } from 'lucide-react';
++import { DashboardStatCard } from '../common/DashboardStatCard';
++import { BarList, ChartFrame } from '../dashboard/DashboardCharts';
++import type { AssignSummary, AssignView, RegionProgress } from '../../services/technicalOfficeDashboardApiService';
++import { OVERVIEW_PERIODS, type OverviewPeriod } from '../../domain/technicalOfficeManagerOverview';
++import { MANAGER_CARDS, PERIOD_WORDS, managerCard, percentText, regionTableRows } from './ManagerDashboardModel';
++
++const CARD_ICONS: Partial<Record<AssignView, React.ComponentType<{ className?: string }>>> = {
++  unassigned: Inbox,
++  in_progress: Hand,
++  on_hold: PauseCircle,
++  at_procurement: ShoppingCart,
++  near_limit: Hourglass,
++  late: AlertTriangle,
++  done_today: CheckCircle2,
++  released_week: Send,
++};
++
++export const ManagerCards: React.FC<{ summary: AssignSummary | null; onOpen: (link: string) => void }> = ({ summary, onOpen }) => (
++  <div className="grid grid-cols-2 gap-3 md:grid-cols-4" data-testid="manager-cards">
++    {MANAGER_CARDS.map((def) => {
++      const card = managerCard(def, summary);
++      const alarm = def.view === 'late' && (card.count ?? 0) > 0;
++      return (
++        <DashboardStatCard
++          key={def.view}
++          size="compact"
++          icon={CARD_ICONS[def.view]}
++          label={def.label}
++          value={card.count ?? '—'}
++          onViewAll={() => onOpen(card.link)}
++          viewAllLabel="Show"
++          subtitle={
++            <span title={def.hint} className={alarm ? 'text-red-700' : undefined}>
++              {card.split ?? def.hint}
++            </span>
++          }
++        />
++      );
++    })}
++  </div>
++);
++
++export const PeriodSwitch: React.FC<{ value: OverviewPeriod; onChange: (p: OverviewPeriod) => void }> = ({ value, onChange }) => (
++  <div className="inline-flex border border-[#ccdcec]" role="group" aria-label="Period">
++    {OVERVIEW_PERIODS.map((p) => (
++      <button
++        key={p.value}
++        type="button"
++        aria-pressed={value === p.value}
++        onClick={() => onChange(p.value)}
++        className={`px-3 py-1 text-[12px] font-semibold ${value === p.value ? 'bg-[#0050a2] text-white' : 'bg-white text-[#0050a2]'}`}
++      >
++        {p.label}
++      </button>
++    ))}
++  </div>
++);
++
++const NUM = 'px-2 py-1.5 text-right tabular-nums';
++
++/** Received, open now and finished per region for the period; a region's name opens its open work. */
++export const RegionProgressPanel: React.FC<{ regions: RegionProgress; period: OverviewPeriod; onOpen: (link: string) => void }> = ({ regions, period, onOpen }) => {
++  const rows = regionTableRows(regions);
++  const words = PERIOD_WORDS[period];
++  const bars = regions.rows.filter((r) => r.region);
++  return (
++    <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
++      <section className="eq-panel p-0" aria-label="Regions" data-testid="manager-regions">
++        <header className="border-b border-[#ccdcec] px-4 py-2.5">
++          <h3 className="text-[14px] font-semibold text-[#002f60]">Regions: Sales quotations {words}</h3>
++        </header>
++        <div className="overflow-x-auto">
++          <table className="w-full text-[12px]">
++            <thead>
++              <tr className="text-left text-slate-600">
++                <th className="px-4 py-1.5 font-normal">Region</th>
++                <th className={`${NUM} font-normal`}>Received</th>
++                <th className={`${NUM} font-normal`} title="With the office now">Open now</th>
++                <th className={`${NUM} font-normal`}>In the box</th>
++                <th className={`${NUM} font-normal`} title="Taken by an engineer, not finished yet">In progress</th>
++                <th className={`${NUM} font-normal`} title="Released, returned to Sales or rejected">Finished</th>
++                <th className={`${NUM} font-normal`}>Released</th>
++                <th className="px-4 py-1.5 text-right font-normal" title="Finished within 3 working days">On time</th>
++              </tr>
++            </thead>
++            <tbody>
++              {rows.map(({ key, row, indent, sum, link }) => (
++                <tr key={key} className={`border-t border-[#ccdcec] ${sum ? 'bg-[#f4f8fc] font-semibold' : ''}`} data-testid="manager-region-row">
++                  <td className={`py-1.5 ${indent ? 'pl-8 pr-4' : 'px-4'}`}>
++                    {link ? (
++                      <button type="button" className="text-left text-[#002f60] hover:underline" onClick={() => onOpen(link)} title={`Open work of ${row.label}`}>
++                        {row.label}
++                      </button>
++                    ) : (
++                      <span className="text-[#002f60]">{row.label}</span>
++                    )}
++                  </td>
++                  <td className={NUM}>{row.received}</td>
++                  <td className={NUM}>{row.openNow}</td>
++                  <td className={NUM}>{row.inBox}</td>
++                  <td className={NUM}>{row.working}</td>
++                  <td className={NUM}>{row.finished}</td>
++                  <td className={NUM}>{row.released}</td>
++                  <td className="px-4 py-1.5 text-right tabular-nums">{percentText(row.onTimePct)}</td>
++                </tr>
++              ))}
++            </tbody>
++          </table>
++        </div>
++        <p className="px-4 py-2 text-[11px] text-slate-600">Received and finished count {words}; open now is the office at this moment. Days count Sunday to Thursday only.</p>
++      </section>
++      <ChartFrame
++        title={`Finished ${words} by region`}
++        rows={bars.map((r) => ({ label: r.label, value: `${r.finished} (${percentText(r.onTimePct)} on time)` }))}
++        valueHead="Finished"
++        testId="manager-regions-chart"
++      >
++        <BarList data={bars.map((r) => ({ key: r.label, label: r.label, value: r.finished, hint: `${r.label}: ${r.finished} finished ${words}, ${r.released} released, ${percentText(r.onTimePct)} on time` }))} />
++      </ChartFrame>
++    </div>
++  );
++};
+diff --git a/src/components/quotation-flow/ManagerEngineersPanel.tsx b/src/components/quotation-flow/ManagerEngineersPanel.tsx
+new file mode 100644
+index 0000000..08579f1
+--- /dev/null
++++ b/src/components/quotation-flow/ManagerEngineersPanel.tsx
+@@ -0,0 +1,125 @@
++/**
++ * The engineers on the manager's Dashboard (R3): one row each, grouped by team, with what they work on
++ * now (each quotation opens), how much is open, what they finished in the period, the average working
++ * days a quotation (Sunday to Thursday, hold left out) and the share finished on time; a total row per
++ * team and for the whole office. An engineer's name or open count opens the Incoming page on their work.
++ */
++import React from 'react';
++import type { EngineerOverviewRow, TeamOverviewRow } from '../../services/technicalOfficeDashboardApiService';
++import type { OverviewPeriod } from '../../domain/technicalOfficeManagerOverview';
++import { PERIOD_WORDS, percentText, workingDaysText } from './ManagerDashboardModel';
++import { countLabel } from '../../utils/plainCounts';
++
++/** Quotations listed on an engineer's row; the rest are behind "+N more". */
++const SHOWN = 3;
++const NUM = 'px-2 py-1.5 text-right tabular-nums';
++
++const TotalsRow: React.FC<{ team: TeamOverviewRow; testId: string }> = ({ team, testId }) => (
++  <tr className="border-t border-[#ccdcec] bg-[#f4f8fc] font-semibold" data-testid={testId}>
++    <td className="px-4 py-1.5 text-[#002f60]">
++      {team.label} <span className="font-normal text-slate-600">({countLabel(team.engineers, 'engineer')})</span>
++    </td>
++    <td className="px-2 py-1.5" />
++    <td className={NUM}>{team.open}</td>
++    <td className={NUM}>{team.finished}</td>
++    <td className={NUM}>{workingDaysText(team.avgWorkingDays)}</td>
++    <td className={NUM}>{percentText(team.onTimePct)}</td>
++    <td className={`${NUM} pr-4 ${team.late > 0 ? 'text-red-700' : ''}`}>{team.late}</td>
++  </tr>
++);
++
++const EngineerRow: React.FC<{ eng: EngineerOverviewRow; onEngineer: (id: string) => void; onQuotation: (inquiryId: string) => void }> = ({ eng, onEngineer, onQuotation }) => {
++  const more = eng.current.length - SHOWN;
++  return (
++    <tr className="border-t border-[#ccdcec] align-top" data-testid="manager-engineer-row">
++      <td className="py-1.5 pl-8 pr-4">
++        <button type="button" className="text-left font-semibold text-[#002f60] hover:underline" onClick={() => onEngineer(eng.id)} title={`Show the work of ${eng.name}`}>
++          {eng.name}
++        </button>
++        {eng.isManager && <span className="ml-1 text-[11px] text-[#3373b5]">(manager)</span>}
++      </td>
++      <td className="px-2 py-1.5">
++        {eng.current.length === 0 && eng.vipOpen === 0 ? (
++          <span className="text-slate-500">Nothing now</span>
++        ) : (
++          <span className="flex flex-wrap gap-1">
++            {eng.current.slice(0, SHOWN).map((q) => (
++              <button
++                key={q.inquiryId}
++                type="button"
++                className={`border px-1.5 text-[11px] hover:underline ${q.late ? 'border-[#dc3c3d] text-red-700' : 'border-[#ccdcec] text-[#0050a2]'}`}
++                onClick={() => onQuotation(q.inquiryId)}
++                title={`${q.number} V${q.versionNo}: ${q.statusLabel}, ${q.days.toFixed(1)} working days${q.late ? ' (late)' : ''}`}
++              >
++                {q.number} V{q.versionNo}
++              </button>
++            ))}
++            {more > 0 && (
++              <button type="button" className="text-[11px] text-[#0050a2] hover:underline" onClick={() => onEngineer(eng.id)}>
++                +{more} more
++              </button>
++            )}
++            {eng.vipOpen > 0 && <span className="text-[11px] text-slate-600">{countLabel(eng.vipOpen, 'VIP request')}</span>}
++          </span>
++        )}
++      </td>
++      <td className={NUM}>
++        <button type="button" className="text-[#0050a2] hover:underline" onClick={() => onEngineer(eng.id)} aria-label={`${eng.open} open: show the work of ${eng.name}`}>
++          {eng.open}
++        </button>
++      </td>
++      <td className={NUM}>{eng.finished}</td>
++      <td className={NUM}>{workingDaysText(eng.avgWorkingDays)}</td>
++      <td className={NUM}>{percentText(eng.onTimePct)}</td>
++      <td className={`${NUM} pr-4 ${eng.late > 0 ? 'font-semibold text-red-700' : ''}`}>{eng.late}</td>
++    </tr>
++  );
++};
++
++export const ManagerEngineersPanel: React.FC<{
++  engineers: EngineerOverviewRow[];
++  teams: TeamOverviewRow[];
++  total: TeamOverviewRow;
++  period: OverviewPeriod;
++  onEngineer: (userId: string) => void;
++  onQuotation: (inquiryId: string) => void;
++}> = ({ engineers, teams, total, period, onEngineer, onQuotation }) => {
++  const words = PERIOD_WORDS[period];
++  return (
++    <section className="eq-panel p-0" aria-label="Engineers" data-testid="manager-engineers">
++      <header className="border-b border-[#ccdcec] px-4 py-2.5">
++        <h3 className="text-[14px] font-semibold text-[#002f60]">Engineers: work now and performance {words}</h3>
++      </header>
++      <div className="overflow-x-auto">
++        <table className="w-full text-[12px]">
++          <thead>
++            <tr className="text-left text-slate-600">
++              <th className="px-4 py-1.5 font-normal">Engineer</th>
++              <th className="px-2 py-1.5 font-normal">Working on now</th>
++              <th className={`${NUM} font-normal`} title="Sales quotations held and VIP requests assigned now">Open</th>
++              <th className={`${NUM} font-normal`} title={`Released, returned to Sales or rejected ${words}`}>Finished</th>
++              <th className={`${NUM} font-normal`} title="Average working days a quotation, Sunday to Thursday, hold left out">Avg days</th>
++              <th className={`${NUM} font-normal`} title="Finished within 3 working days">On time</th>
++              <th className={`${NUM} pr-4 font-normal`} title="Quotations held now past 3 working days">Late now</th>
++            </tr>
++          </thead>
++          <tbody>
++            {teams
++              .filter((t) => t.engineers > 0)
++              .map((team) => (
++                <React.Fragment key={team.region ?? 'none'}>
++                  <TotalsRow team={team} testId="manager-team-row" />
++                  {engineers
++                    .filter((e) => (e.marketRegion ?? null) === team.region)
++                    .map((eng) => (
++                      <EngineerRow key={eng.id} eng={eng} onEngineer={onEngineer} onQuotation={onQuotation} />
++                    ))}
++                </React.Fragment>
++              ))}
++            <TotalsRow team={total} testId="manager-office-row" />
++          </tbody>
++        </table>
++      </div>
++    </section>
++  );
++};
+diff --git a/src/components/quotation-flow/TechnicalOfficeAssignScreen.tsx b/src/components/quotation-flow/TechnicalOfficeAssignScreen.tsx
+deleted file mode 100644
+index 38c352c..0000000
+--- a/src/components/quotation-flow/TechnicalOfficeAssignScreen.tsx
++++ /dev/null
+@@ -1,175 +0,0 @@
+-import React, { useState } from 'react';
+-import { useNavigate, useSearchParams } from 'react-router-dom';
+-import { RefreshCw } from 'lucide-react';
+-import { useAuth } from '../../context/AuthContext';
+-import { DashboardStatCard } from '../common/DashboardStatCard';
+-import { ErrorState } from '../ui/ErrorState';
+-import type { MarketRegion } from '../../services/quotationFlowApiService';
+-import type { AssignRow, AssignSource, AssignView } from '../../services/technicalOfficeDashboardApiService';
+-import { AssignDialog, AssignTable } from './AssignParts';
+-import { ASSIGN_CARDS, ASSIGN_VIEW_TITLE, assignRowLink, canAssignRow, cardCount, engineerChoices, isAssignSource, isAssignView } from './AssignModel';
+-import { ToFlowFilters, useTechnicalOfficeFilterOptions } from './ToFlowFilters';
+-import { EMPTY_FILTER, type FlowFilterValue } from './ToFlowModel';
+-import { useAssignScreen } from './useAssignScreen';
+-import { parseHolder, parseYmd } from '../dashboard/dashboardLinks';
+-import { cairoYmd } from '../../domain/technicalOfficeMetrics';
+-import { REGION_LABEL } from '../../domain/quotationFlow';
+-
+-const isRegion = (v: string | null): v is MarketRegion => v === 'LOCAL' || v === 'EXPORT_EUROPE' || v === 'EXPORT_AFRICA';
+-
+-const SOURCES: Array<{ value: AssignSource | ''; label: string }> = [
+-  { value: '', label: 'All' },
+-  { value: 'SALES', label: 'Sales quotations' },
+-  { value: 'VIP', label: 'VIP requests' },
+-];
+-
+-/**
+- * The Technical Office manager's Assign screen (items 1, 19, 34): Sales quotations sent to the office
+- * and VIP custom cable requests in one list. The cards are the filter (no tabs); Sales / VIP picks one
+- * kind; Search and Refresh sit in one row and the rest behind "More filters". `?view=` and `?source=`
+- * open a card from a link (the dashboard's cards and attention items use them).
+- */
+-export const TechnicalOfficeAssignScreen: React.FC = () => {
+-  const { jwtToken, currentUser } = useAuth();
+-  const navigate = useNavigate();
+-  const [searchParams] = useSearchParams();
+-  const token = jwtToken || '';
+-  const askedView = searchParams.get('view');
+-  const askedSource = searchParams.get('source');
+-  const [view, setView] = useState<AssignView>(isAssignView(askedView) ? askedView : 'unassigned');
+-  const [source, setSource] = useState<AssignSource | ''>(isAssignSource(askedSource) ? askedSource : '');
+-  // A follow-up page's link may carry the engineer or the team's region.
+-  const [filter, setFilter] = useState<FlowFilterValue>(() => {
+-    const region = searchParams.get('region');
+-    return { ...EMPTY_FILTER, engineerId: searchParams.get('engineer') || '', region: isRegion(region) ? region : '' };
+-  });
+-  // A follow-up page's link may ask for the work held by a team or by anyone.
+-  const [holder, setHolder] = useState<string | null>(() => parseHolder(searchParams.get('holder')));
+-  // The manager's "In the box since yesterday": sent to the office before today.
+-  const [sentBefore, setSentBefore] = useState<string | null>(() => parseYmd(searchParams.get('sentBefore')));
+-  const [assigning, setAssigning] = useState<AssignRow | null>(null);
+-  const [notice, setNotice] = useState<string | null>(null);
+-  const people = useTechnicalOfficeFilterOptions(token);
+-  const screen = useAssignScreen(token, view, source, filter, holder, sentBefore);
+-  const summary = screen.summary.data;
+-
+-  const open = (row: AssignRow) => {
+-    const link = assignRowLink(row);
+-    if (link) navigate(link);
+-  };
+-
+-  return (
+-    <div className="space-y-4" data-testid="to-assign-screen">
+-      {screen.summary.error && <ErrorState title="The counts could not be loaded" message={screen.summary.error} next="Press Refresh to try again." />}
+-      {notice && (
+-        <div role="status" className="border border-[#ccdcec] bg-[#f4f8fc] px-4 py-2.5 text-[13px] text-[#0050a2]">
+-          {notice}
+-        </div>
+-      )}
+-
+-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4" data-testid="assign-cards">
+-        {ASSIGN_CARDS.map((c) => {
+-          const counts = summary?.cards[c.view];
+-          return (
+-            <DashboardStatCard
+-              key={c.view}
+-              size="compact"
+-              label={c.label}
+-              value={cardCount(summary, c.view, source) ?? '—'}
+-              selected={view === c.view}
+-              onViewAll={() => setView(c.view)}
+-              viewAllLabel="Show"
+-              subtitle={
+-                <span title={c.hint} className={c.view === 'late' && (counts?.total ?? 0) > 0 ? 'text-red-700' : undefined}>
+-                  {counts ? `${counts.sales} Sales · ${counts.vip} VIP` : c.hint}
+-                </span>
+-              }
+-            />
+-          );
+-        })}
+-      </div>
+-
+-      <section className="eq-panel p-0" aria-label={ASSIGN_VIEW_TITLE[view]}>
+-        <div className="space-y-2 border-b border-[#ccdcec] px-4 py-3">
+-          <h2 className="eq-h2" data-testid="assign-title">
+-            {ASSIGN_VIEW_TITLE[view]}
+-            {screen.data && <span className="ml-2 text-[13px] font-normal text-slate-600">({screen.data.total})</span>}
+-          </h2>
+-          <ToFlowFilters
+-            startOpen={Boolean(filter.engineerId || filter.region)}
+-            value={filter}
+-            onChange={setFilter}
+-            extended={{
+-              statuses: [],
+-              options: people.options,
+-              optionsError: people.error,
+-              onRetryOptions: people.retry,
+-              showLateOnly: false,
+-              salesOnlyNote: 'Sales agent, Ref No and Has attachments apply to Sales quotations only; VIP requests are left out while one is set.',
+-            }}
+-            inline={
+-              <div className="inline-flex border border-[#ccdcec]" role="group" aria-label="Show">
+-                {SOURCES.map((s) => (
+-                  <button
+-                    key={s.value || 'all'}
+-                    type="button"
+-                    aria-pressed={source === s.value}
+-                    onClick={() => setSource(s.value)}
+-                    className={`px-3 py-1.5 text-[12px] font-semibold ${source === s.value ? 'bg-[#0050a2] text-white' : 'bg-white text-[#0050a2]'}`}
+-                  >
+-                    {s.label}
+-                  </button>
+-                ))}
+-              </div>
+-            }
+-            trailing={
+-              <button type="button" className="eq-btn2" onClick={() => void screen.refresh()}>
+-                <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Refresh
+-              </button>
+-            }
+-          />
+-        </div>
+-        {holder && (
+-          <p className="flex flex-wrap items-center gap-2 border-b border-[#ccdcec] bg-[#f4f8fc] px-4 py-2 text-[13px] text-[#002f60]" data-testid="assign-holder-filter">
+-            <span>Held by {holder === 'any' ? 'an engineer' : `the ${REGION_LABEL[holder.slice(5) as keyof typeof REGION_LABEL]} team`}</span>
+-            <button type="button" className="text-[#0050a2] hover:underline" onClick={() => setHolder(null)}>
+-              Clear
+-            </button>
+-          </p>
+-        )}
+-        {sentBefore && (
+-          <p className="flex flex-wrap items-center gap-2 border-b border-[#ccdcec] bg-[#f4f8fc] px-4 py-2 text-[13px] text-[#002f60]" data-testid="assign-sent-before-filter">
+-            <span>Sent to the office before {sentBefore === cairoYmd(new Date()) ? 'today' : sentBefore}</span>
+-            <button type="button" className="text-[#0050a2] hover:underline" onClick={() => setSentBefore(null)}>
+-              Clear
+-            </button>
+-          </p>
+-        )}
+-        {screen.error && <ErrorState className="m-3" title="The list could not be loaded" message={screen.error} next="Press Refresh to try again." />}
+-        <AssignTable
+-          rows={screen.data?.rows || []}
+-          loading={screen.loading}
+-          emptyText="Nothing here."
+-          canAssign={(row) => canAssignRow(row, currentUser)}
+-          onAssign={setAssigning}
+-          onOpen={open}
+-          page={screen.data ? { page: screen.data.page, pageSize: screen.data.pageSize, total: screen.data.total, onPage: screen.goTo, maxPage: screen.data.maxPage } : undefined}
+-        />
+-      </section>
+-
+-      {assigning && (
+-        <AssignDialog
+-          row={assigning}
+-          choices={engineerChoices(summary, assigning)}
+-          onClose={() => setAssigning(null)}
+-          onConfirm={async (engineerId, comment) => {
+-            await screen.assign(assigning, engineerId, comment);
+-            const name = summary?.engineers.find((e) => e.id === engineerId)?.name ?? 'the engineer';
+-            setNotice(`${assigning.number} is assigned to ${name}.`);
+-            setAssigning(null);
+-          }}
+-        />
+-      )}
+-    </div>
+-  );
+-};
+diff --git a/src/components/quotation-flow/TechnicalOfficeIncomingPage.tsx b/src/components/quotation-flow/TechnicalOfficeIncomingPage.tsx
+new file mode 100644
+index 0000000..cc4329e
+--- /dev/null
++++ b/src/components/quotation-flow/TechnicalOfficeIncomingPage.tsx
+@@ -0,0 +1,173 @@
++import React, { useState } from 'react';
++import { useNavigate, useSearchParams } from 'react-router-dom';
++import { RefreshCw } from 'lucide-react';
++import { useAuth } from '../../context/AuthContext';
++import { ErrorState } from '../ui/ErrorState';
++import type { AssignDue, AssignRow, AssignSource, AssignView } from '../../services/technicalOfficeDashboardApiService';
++import { AssignDialog, AssignTable } from './AssignParts';
++import { IncomingControls, IncomingRowActions } from './IncomingParts';
++import { ASSIGN_VIEW_TITLE, INCOMING_DUE, assignRowLink, engineerChoices, incomingRowActions, incomingStateFromSearch } from './AssignModel';
++import { ToFlowFilters, useTechnicalOfficeFilterOptions } from './ToFlowFilters';
++import { EMPTY_FILTER, type FlowFilterValue } from './ToFlowModel';
++import { useIncomingPage } from './useIncomingPage';
++import { FlowActionDialog } from './FlowActionDialog';
++import { parseHolder, parseYmd } from '../dashboard/dashboardLinks';
++import { cairoYmd } from '../../domain/technicalOfficeMetrics';
++import { REGION_LABEL } from '../../domain/quotationFlow';
++
++/**
++ * The Technical Office manager's Incoming page (R3): every Sales quotation and VIP (Eland) request
++ * that comes to the office, in one list. Filters: Type, Status, Due, Region and Engineer in the row,
++ * the rest behind "More filters"; Search. Each row offers Open, Take, Assign (with the region team's
++ * suggestion) and Delegate where the path allows it. A link sets the filters (incomingStateFromSearch):
++ * the Dashboard's cards and engineer rows, old Assign and Live dashboard links.
++ */
++export const TechnicalOfficeIncomingPage: React.FC = () => {
++  const { jwtToken, currentUser } = useAuth();
++  const navigate = useNavigate();
++  const [searchParams] = useSearchParams();
++  const token = jwtToken || '';
++  const [asked] = useState(() => incomingStateFromSearch(searchParams));
++  const [view, setView] = useState<AssignView>(asked.view);
++  const [due, setDue] = useState<AssignDue | ''>(asked.due);
++  const [source, setSource] = useState<AssignSource | ''>(asked.source);
++  const [filter, setFilter] = useState<FlowFilterValue>({ ...EMPTY_FILTER, region: asked.region, priority: asked.priority, engineerId: asked.engineerId });
++  // A link may ask for the work held by a team or by anyone, or for the box since yesterday.
++  const [holder, setHolder] = useState<string | null>(() => parseHolder(searchParams.get('holder')));
++  const [sentBefore, setSentBefore] = useState<string | null>(() => parseYmd(searchParams.get('sentBefore')));
++  const [assigning, setAssigning] = useState<AssignRow | null>(null);
++  const [delegating, setDelegating] = useState<AssignRow | null>(null);
++  const [takingKey, setTakingKey] = useState<string | null>(null);
++  const [notice, setNotice] = useState<string | null>(null);
++  const [stepError, setStepError] = useState<string | null>(null);
++  const people = useTechnicalOfficeFilterOptions(token);
++  const page = useIncomingPage(token, { view, due, source, filter, holder, sentBefore });
++  const summary = page.summary.data;
++
++  const say = (text: string | null, error: string | null = null) => {
++    setNotice(text);
++    setStepError(error);
++  };
++  const open = (row: AssignRow) => {
++    const link = assignRowLink(row);
++    if (link) navigate(link);
++  };
++  const take = async (row: AssignRow) => {
++    say(null);
++    setTakingKey(row.key);
++    try {
++      await page.take(row);
++      say(`You took ${row.number}. It is now in your work.`);
++    } catch (e) {
++      say(null, e instanceof Error ? e.message : 'Take did not go through.');
++    } finally {
++      setTakingKey(null);
++    }
++  };
++  const dueLabel = due ? ` · ${INCOMING_DUE.find((d) => d.value === due)?.label}` : '';
++
++  return (
++    <div className="space-y-4" data-testid="to-incoming-page">
++      {stepError && <ErrorState title="That step did not go through" message={stepError} next="The list was refreshed." />}
++      {notice && !stepError && (
++        <div role="status" className="border border-[#ccdcec] bg-[#f4f8fc] px-4 py-2.5 text-[13px] text-[#0050a2]">
++          {notice}
++        </div>
++      )}
++
++      <section className="eq-panel p-0" aria-label="Incoming quotations and requests">
++        <div className="space-y-2 border-b border-[#ccdcec] px-4 py-3">
++          <h2 className="eq-h2" data-testid="incoming-title">
++            {ASSIGN_VIEW_TITLE[view]}
++            {dueLabel}
++            {page.data && <span className="ml-2 text-[13px] font-normal text-slate-600">({page.data.total})</span>}
++          </h2>
++          <ToFlowFilters
++            value={filter}
++            onChange={setFilter}
++            extended={{
++              statuses: [],
++              options: people.options,
++              optionsError: people.error,
++              onRetryOptions: people.retry,
++              showLateOnly: false,
++              rowFields: true,
++              salesOnlyNote: 'Sales agent, Ref No and Has attachments apply to Sales quotations only; VIP requests are left out while one is set.',
++            }}
++            inline={<IncomingControls source={source} view={view} due={due} onSource={setSource} onView={setView} onDue={setDue} />}
++            trailing={
++              <button type="button" className="eq-btn2" onClick={() => void page.refresh()}>
++                <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Refresh
++              </button>
++            }
++          />
++        </div>
++        {holder && (
++          <p className="flex flex-wrap items-center gap-2 border-b border-[#ccdcec] bg-[#f4f8fc] px-4 py-2 text-[13px] text-[#002f60]" data-testid="assign-holder-filter">
++            <span>Held by {holder === 'any' ? 'an engineer' : `the ${REGION_LABEL[holder.slice(5) as keyof typeof REGION_LABEL]} team`}</span>
++            <button type="button" className="text-[#0050a2] hover:underline" onClick={() => setHolder(null)}>
++              Clear
++            </button>
++          </p>
++        )}
++        {sentBefore && (
++          <p className="flex flex-wrap items-center gap-2 border-b border-[#ccdcec] bg-[#f4f8fc] px-4 py-2 text-[13px] text-[#002f60]" data-testid="assign-sent-before-filter">
++            <span>Sent to the office before {sentBefore === cairoYmd(new Date()) ? 'today' : sentBefore}</span>
++            <button type="button" className="text-[#0050a2] hover:underline" onClick={() => setSentBefore(null)}>
++              Clear
++            </button>
++          </p>
++        )}
++        {page.error && <ErrorState className="m-3" title="The list could not be loaded" message={page.error} next="Press Refresh to try again." />}
++        <AssignTable
++          rows={page.data?.rows || []}
++          loading={page.loading}
++          emptyText="Nothing here."
++          onOpen={open}
++          renderActions={(row) => (
++            <IncomingRowActions
++              row={row}
++              actions={incomingRowActions(row, currentUser)}
++              canOpen={Boolean(assignRowLink(row))}
++              busy={takingKey === row.key}
++              onOpen={open}
++              onTake={(r) => void take(r)}
++              onAssign={setAssigning}
++              onDelegate={setDelegating}
++            />
++          )}
++          page={page.data ? { page: page.data.page, pageSize: page.data.pageSize, total: page.data.total, onPage: page.goTo, maxPage: page.data.maxPage } : undefined}
++        />
++      </section>
++
++      {assigning && (
++        <AssignDialog
++          row={assigning}
++          choices={engineerChoices(summary, assigning)}
++          onClose={() => setAssigning(null)}
++          onConfirm={async (engineerId, comment) => {
++            await page.assign(assigning, engineerId, comment);
++            const name = summary?.engineers.find((e) => e.id === engineerId)?.name ?? 'the engineer';
++            say(`${assigning.number} is assigned to ${name}.`);
++            setAssigning(null);
++          }}
++        />
++      )}
++      {delegating?.inquiryId && (
++        <FlowActionDialog
++          token={token}
++          inquiryId={delegating.inquiryId}
++          action="delegate"
++          marketRegion={delegating.marketRegion}
++          holderUserId={delegating.flow?.holderUserId ?? null}
++          onClose={() => setDelegating(null)}
++          onDone={() => {
++            say(`${delegating.number} is delegated.`);
++            setDelegating(null);
++            void page.refresh();
++          }}
++        />
++      )}
++    </div>
++  );
++};
+diff --git a/src/components/quotation-flow/TechnicalOfficeManagerDashboard.tsx b/src/components/quotation-flow/TechnicalOfficeManagerDashboard.tsx
+new file mode 100644
+index 0000000..ecc35d2
+--- /dev/null
++++ b/src/components/quotation-flow/TechnicalOfficeManagerDashboard.tsx
+@@ -0,0 +1,60 @@
++import React, { useState } from 'react';
++import { useNavigate } from 'react-router-dom';
++import { DashboardShell, type AttentionChip } from '../dashboard/DashboardShell';
++import { useTechnicalOfficeManagerHome } from '../dashboard/useDashboardData';
++import { attentionLink } from '../dashboard/dashboardLinks';
++import { quotationFlowLinks } from '../../services/quotationFlowApiService';
++import type { OverviewPeriod } from '../../domain/technicalOfficeManagerOverview';
++import { BottleneckPanel } from './BottleneckPanel';
++import { ManagerCards, PeriodSwitch, RegionProgressPanel } from './ManagerDashboardParts';
++import { ManagerEngineersPanel } from './ManagerEngineersPanel';
++import { engineerIncomingLink } from './ManagerDashboardModel';
++
++/**
++ * The Technical Office manager's Dashboard (R3), his landing page: what needs attention, the cards
++ * (each opens the Incoming page already filtered), progress per region (Local, Export Europe, Export
++ * Africa, Export, Total) and each engineer's work now and performance for today, this week or this
++ * month, and where quotations wait. Updates when the work changes.
++ */
++export const TechnicalOfficeManagerDashboard: React.FC = () => {
++  const navigate = useNavigate();
++  const [period, setPeriod] = useState<OverviewPeriod>('week');
++  const dash = useTechnicalOfficeManagerHome(period);
++  const data = dash.data;
++  const attention: AttentionChip[] | null = data
++    ? data.insights.attention.map((a) => {
++        const link = a.target ? attentionLink(a.target) : null;
++        return { ...a, onPick: link ? () => navigate(link) : undefined };
++      })
++    : null;
++
++  return (
++    <DashboardShell
++      testId="to-manager-dashboard"
++      generatedAt={data?.overview.generatedAt}
++      nowMs={dash.nowMs}
++      loading={dash.loading}
++      error={dash.error}
++      onRefresh={() => void dash.refresh()}
++      note="Updates when the work changes. Days count Sunday to Thursday only."
++      attention={attention}
++      actions={<PeriodSwitch value={period} onChange={setPeriod} />}
++    >
++      <ManagerCards summary={data?.summary ?? null} onOpen={navigate} />
++      {data && (
++        <>
++          <RegionProgressPanel regions={data.overview.regions} period={data.overview.period} onOpen={navigate} />
++          <ManagerEngineersPanel
++            engineers={data.overview.engineers}
++            teams={data.overview.teams}
++            total={data.overview.total}
++            period={data.overview.period}
++            onEngineer={(id) => navigate(engineerIncomingLink(id))}
++            onQuotation={(inquiryId) => navigate(quotationFlowLinks.technicalOffice(inquiryId))}
++          />
++          <BottleneckPanel insights={data.insights} />
++        </>
++      )}
++    </DashboardShell>
++  );
++};
+diff --git a/src/components/quotation-flow/ToFlowFilters.tsx b/src/components/quotation-flow/ToFlowFilters.tsx
+index 7fffdd5..85eb3db 100644
+--- a/src/components/quotation-flow/ToFlowFilters.tsx
++++ b/src/components/quotation-flow/ToFlowFilters.tsx
+@@ -30,6 +30,8 @@ export interface ExtendedFilters {
+   showLateOnly?: boolean;
+   /** Sales-only filters (agent, Ref No, attachments) do not apply to VIP requests: say so. */
+   salesOnlyNote?: string;
++  /** Region and Engineer in the compact row instead of the More filters panel (the manager's Incoming page). */
++  rowFields?: boolean;
+ }
+ 
+ /** The Sales agent and Engineer lists of the Technical Office filters, with the error and a retry (item 1). */
+@@ -49,8 +51,9 @@ export function useTechnicalOfficeFilterOptions(token: string) {
+ }
+ 
+ /** How many filters of the "More filters" panel are set (search is in the row). */
+-export function moreFiltersCount(f: FlowFilterValue): number {
+-  return [f.region, f.priority, f.status, f.salesUserId, f.engineerId, f.customer, f.refNo, f.dateFrom, f.dateTo, f.hasAttachments, f.lateOnly].filter(Boolean).length;
++export function moreFiltersCount(f: FlowFilterValue, rowFields = false): number {
++  const inPanel = rowFields ? [f.priority, f.status, f.salesUserId] : [f.region, f.priority, f.status, f.salesUserId, f.engineerId];
++  return [...inPanel, f.customer, f.refNo, f.dateFrom, f.dateTo, f.hasAttachments, f.lateOnly].filter(Boolean).length;
+ }
+ 
+ export const ToFlowFilters: React.FC<{
+@@ -129,7 +132,31 @@ export const ToFlowFilters: React.FC<{
+     );
+   }
+ 
+-  const more = moreFiltersCount(value);
++  const rowFields = Boolean(extended.rowFields);
++  const more = moreFiltersCount(value, rowFields);
++  const engineerSelect = (
++    <label className={LABEL}>
++      <span className={rowFields ? 'sr-only' : 'mb-0.5 block'}>Engineer</span>
++      <select className={`${SELECT} max-w-[12rem]`} value={value.engineerId || ''} onChange={(e) => set({ engineerId: e.target.value })}>
++        <option value="">{rowFields ? 'All engineers' : 'All'}</option>
++        <option value="none">Nobody (in the box)</option>
++        {(extended.options?.engineers || []).map((p) => (
++          <option key={p.id} value={p.id}>{p.name}</option>
++        ))}
++      </select>
++    </label>
++  );
++  const regionInRow = (
++    <label className={LABEL}>
++      <span className="sr-only">Region</span>
++      <select className={SELECT} value={value.region} onChange={(e) => set({ region: e.target.value as MarketRegion | '' })}>
++        <option value="">All regions</option>
++        {MARKET_REGIONS.map((r) => (
++          <option key={r.value} value={r.value}>{r.label}</option>
++        ))}
++      </select>
++    </label>
++  );
+   const statusValue = value.status && extended.statuses.includes(value.status) ? value.status : '';
+   return (
+     <form className="space-y-2" role="search" onSubmit={submit} data-testid="to-filters">
+@@ -142,6 +169,8 @@ export const ToFlowFilters: React.FC<{
+           <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden /> More filters{more > 0 ? ` (${more})` : ''}
+         </button>
+         {inline}
++        {rowFields && regionInRow}
++        {rowFields && engineerSelect}
+         {filterIsSet(value) && (
+           <button type="button" className="eq-btn2" onClick={clear}>
+             Clear
+@@ -161,7 +190,7 @@ export const ToFlowFilters: React.FC<{
+               )}
+             </p>
+           )}
+-          {regionSelect}
++          {!rowFields && regionSelect}
+           {prioritySelect}
+           {extended.statuses.length > 0 && (
+             <label className={LABEL}>
+@@ -183,16 +212,7 @@ export const ToFlowFilters: React.FC<{
+               ))}
+             </select>
+           </label>
+-          <label className={LABEL}>
+-            <span className="mb-0.5 block">Engineer</span>
+-            <select className={`${SELECT} max-w-[12rem]`} value={value.engineerId || ''} onChange={(e) => set({ engineerId: e.target.value })}>
+-              <option value="">All</option>
+-              <option value="none">Nobody (in the box)</option>
+-              {(extended.options?.engineers || []).map((p) => (
+-                <option key={p.id} value={p.id}>{p.name}</option>
+-              ))}
+-            </select>
+-          </label>
++          {!rowFields && engineerSelect}
+           <label className={LABEL}>
+             <span className="mb-0.5 block">Customer</span>
+             <input className={`${SELECT} w-40`} value={text.customer} onChange={(e) => setText({ ...text, customer: e.target.value })} />
+diff --git a/src/components/quotation-flow/useAssignScreen.ts b/src/components/quotation-flow/useIncomingPage.ts
+similarity index 68%
+rename from src/components/quotation-flow/useAssignScreen.ts
+rename to src/components/quotation-flow/useIncomingPage.ts
+index 0e768b9..af1eed9 100644
+--- a/src/components/quotation-flow/useAssignScreen.ts
++++ b/src/components/quotation-flow/useIncomingPage.ts
+@@ -1,22 +1,33 @@
+ /**
+- * The data of the manager's Assign screen: the cards (one summary read), one page of the merged list
+- * for the chosen card, source and filters, and Assign for both kinds of row.
++ * The data of the manager's Incoming page (R3): the engineers' load for the Assign dialog (one summary
++ * read), one page of the merged list for the chosen status, due, type and filters, and the row steps:
++ * Take (Sales) and Assign (both kinds of row).
+  */
+ import { useCallback, useEffect, useRef, useState } from 'react';
+ import { flowErrorMessage, quotationFlowApi } from '../../services/quotationFlowApiService';
+ import { assignCustomCableRequestApi } from '../../services/customCableRequestApiService';
+-import { technicalOfficeDashboardApi, type AssignPage, type AssignRow, type AssignSource, type AssignView } from '../../services/technicalOfficeDashboardApiService';
++import { technicalOfficeDashboardApi, type AssignDue, type AssignPage, type AssignRow, type AssignSource, type AssignView } from '../../services/technicalOfficeDashboardApiService';
+ import { useAssignSummary } from '../dashboard/useDashboardData';
+ import { liveTopics } from '../../domain/liveTopics';
+ import { useLiveRefresh } from '../../services/live/useLiveRefresh';
+-import { filterKey, filterQuery, type FlowFilterValue } from './ToFlowModel';
++import { filterKey, filterQuery, isFlowConflict, type FlowFilterValue } from './ToFlowModel';
+ import { vipAssignOutcome } from './AssignModel';
+ 
+-export const ASSIGN_PAGE_SIZE = 25;
+-export const ASSIGN_REFRESH_MS = 30_000;
+-const ASSIGN_TOPICS = [liveTopics.quotations, liveTopics.requests];
++export const INCOMING_PAGE_SIZE = 25;
++export const INCOMING_REFRESH_MS = 30_000;
++const INCOMING_TOPICS = [liveTopics.quotations, liveTopics.requests];
+ 
+-export function useAssignScreen(token: string, view: AssignView, source: AssignSource | '', filter: FlowFilterValue, holder: string | null = null, sentBefore: string | null = null) {
++export interface IncomingQuery {
++  view: AssignView;
++  due: AssignDue | '';
++  source: AssignSource | '';
++  filter: FlowFilterValue;
++  holder: string | null;
++  sentBefore: string | null;
++}
++
++export function useIncomingPage(token: string, query: IncomingQuery) {
++  const { view, due, source, filter, holder, sentBefore } = query;
+   const summary = useAssignSummary();
+   const [page, setPage] = useState(1);
+   const [data, setData] = useState<AssignPage | null>(null);
+@@ -34,9 +45,10 @@ export function useAssignScreen(token: string, view: AssignView, source: AssignS
+         const q = filterQuery(filter);
+         const next = await technicalOfficeDashboardApi.assignList(token, {
+           view,
++          due,
+           source,
+           page: p,
+-          pageSize: ASSIGN_PAGE_SIZE,
++          pageSize: INCOMING_PAGE_SIZE,
+           search: q.search,
+           // The Technical Office lists have no "no region" filter (the Sales list's NONE).
+           region: q.region === 'NONE' ? '' : q.region,
+@@ -63,14 +75,14 @@ export function useAssignScreen(token: string, view: AssignView, source: AssignS
+       }
+     },
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+-    [token, view, source, filterKey(filter), holder, sentBefore]
++    [token, view, due, source, filterKey(filter), holder, sentBefore]
+   );
+ 
+   useEffect(() => {
+     setPage(1);
+     void load(1);
+   }, [load]);
+-  useLiveRefresh(ASSIGN_TOPICS, () => void load(page), { fallbackMs: ASSIGN_REFRESH_MS, enabled: Boolean(token) });
++  useLiveRefresh(INCOMING_TOPICS, () => void load(page), { fallbackMs: INCOMING_REFRESH_MS, enabled: Boolean(token) });
+ 
+   const goTo = (p: number) => {
+     setPage(p);
+@@ -110,5 +122,17 @@ export function useAssignScreen(token: string, view: AssignView, source: AssignS
+     }
+   };
+ 
+-  return { summary, data, loading, error, page, goTo, refresh, assign };
++  /** Take a Sales quotation from the box; a conflict (someone took it first) says so in plain words. */
++  const take = async (row: AssignRow) => {
++    if (!row.inquiryId) return;
++    try {
++      await quotationFlowApi.runAction(token, row.inquiryId, { action: 'take' });
++    } catch (e) {
++      throw new Error(isFlowConflict(e) ? `Someone else took ${row.number} first.` : flowErrorMessage(e, 'Take did not go through.'));
++    } finally {
++      await refresh();
++    }
++  };
++
++  return { summary, data, loading, error, page, goTo, refresh, assign, take };
+ }
+diff --git a/src/domain/technicalOfficeManagerOverview.test.ts b/src/domain/technicalOfficeManagerOverview.test.ts
+index dc101ab..7495955 100644
+--- a/src/domain/technicalOfficeManagerOverview.test.ts
++++ b/src/domain/technicalOfficeManagerOverview.test.ts
+@@ -79,6 +79,7 @@ describe('Manager Dashboard: region progress', () => {
+   it('reads the period', () => {
+     assert.equal(isOverviewPeriod('week'), true);
+     assert.equal(isOverviewPeriod('month'), true);
++    assert.equal(isOverviewPeriod('today'), true);
+     assert.equal(isOverviewPeriod('year'), false);
+   });
+ });
+diff --git a/src/domain/technicalOfficeManagerOverview.ts b/src/domain/technicalOfficeManagerOverview.ts
+index ceb1197..d024c98 100644
+--- a/src/domain/technicalOfficeManagerOverview.ts
++++ b/src/domain/technicalOfficeManagerOverview.ts
+@@ -1,15 +1,21 @@
+ /**
+  * The Technical Office manager's Dashboard page (R3): progress per region and each engineer's work and
+- * performance over a chosen period (this week or this month). Pure functions over rounds and open rows,
++ * performance over a chosen period (today, this week or this month). Pure functions over rounds and open rows,
+  * no database, no React. Working time counts Sunday to Thursday (the rounds carry it already).
+  */
+ import { REGION_LABEL, type QuotationMarketRegion } from './quotationFlow';
+ import { percent, summarizeRounds, type FinishAction, type FinishedRound } from './technicalOfficeMetrics';
+ 
+-export type OverviewPeriod = 'week' | 'month';
++export type OverviewPeriod = 'today' | 'week' | 'month';
++
++export const OVERVIEW_PERIODS: ReadonlyArray<{ value: OverviewPeriod; label: string }> = [
++  { value: 'today', label: 'Today' },
++  { value: 'week', label: 'This week' },
++  { value: 'month', label: 'This month' },
++];
+ 
+ export function isOverviewPeriod(value: unknown): value is OverviewPeriod {
+-  return value === 'week' || value === 'month';
++  return value === 'today' || value === 'week' || value === 'month';
+ }
+ 
+ export const OVERVIEW_REGIONS: readonly QuotationMarketRegion[] = ['LOCAL', 'EXPORT_EUROPE', 'EXPORT_AFRICA'];
+diff --git a/src/server/technicalOfficeManagerOverview.db.test.ts b/src/server/technicalOfficeManagerOverview.db.test.ts
+index 446e962..fdd6bb4 100644
+--- a/src/server/technicalOfficeManagerOverview.db.test.ts
++++ b/src/server/technicalOfficeManagerOverview.db.test.ts
+@@ -179,6 +179,10 @@ describe('Technical Office manager Dashboard and Incoming list', { skip: !hasDb
+     assert.equal(e.onTimePct, 0);
+     const month = await getTechnicalOfficeManagerOverview({ period: 'month' }, people.manager, NOW);
+     assert.equal(month.periodStart, '2027-03-01');
++    const today = await getTechnicalOfficeManagerOverview({ period: 'today' }, people.manager, NOW);
++    assert.equal(today.periodStart, '2027-03-11');
++    assert.equal(today.engineers.find((x) => x.id === people.engL.id)!.finished, 0);
++    assert.equal(today.regions.total.received, 0);
+     const lm = month.engineers.find((x) => x.id === people.engL.id)!;
+     assert.equal(lm.finished, 2);
+     assert.equal(lm.released, 2);
+diff --git a/src/server/technicalOfficeManagerOverviewService.ts b/src/server/technicalOfficeManagerOverviewService.ts
+index 981e5b8..aca74d8 100644
+--- a/src/server/technicalOfficeManagerOverviewService.ts
++++ b/src/server/technicalOfficeManagerOverviewService.ts
+@@ -1,7 +1,7 @@
+ /**
+  * The Technical Office manager's Dashboard page (R3): region progress (Local, Export Europe, Export
+- * Africa, Export together, total) and each engineer's work now and performance, for this week or this
+- * month. The cards over the page come from the Assign summary (one rule for a card and its list).
++ * Africa, Export together, total) and each engineer's work now and performance, for today, this week
++ * or this month. The cards over the page come from the Assign summary (one rule for a card and its list).
+  *
+  * Reads: the sends of the period (createdAt index), the open path rows (stage index), the finishing
+  * steps of the period and the whole steps of those quotations only (group index, chunked, bounded).
+@@ -10,7 +10,7 @@ import type { RequestActor } from './auth';
+ import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
+ import { TO_STATUS_LABEL, type FlowToStatus, type QuotationMarketRegion } from '../domain/quotationFlow';
+ import { VIP_TO_STATES } from '../domain/technicalOfficeAssign';
+-import { FINISH_ACTIONS, cairoMonthStartYmd, cairoWeekStartYmd, finishedRounds, type FinishedRound } from '../domain/technicalOfficeMetrics';
++import { FINISH_ACTIONS, cairoMonthStartYmd, cairoWeekStartYmd, cairoYmd, finishedRounds, type FinishedRound } from '../domain/technicalOfficeMetrics';
+ import { engineerOverview, isOverviewPeriod, regionProgress, type HeldQuotation, type OverviewPeriod } from '../domain/technicalOfficeManagerOverview';
+ import {
+   LIVE_INQUIRY,
+@@ -38,7 +38,7 @@ export function resetTechnicalOfficeManagerOverviewCache() {
+ export type ManagerOverview = Awaited<ReturnType<typeof buildOverview>>;
+ 
+ /**
+- * The Dashboard page for the manager. `period` is week (Sunday to now) or month (the 1st to now).
++ * The Dashboard page for the manager. `period` is today, week (Sunday to now) or month (the 1st to now).
+  * Cached CACHE_MS per period; a caller passing its own `now` (a test) always gets a fresh build.
+  */
+ export async function getTechnicalOfficeManagerOverview(request: { period?: unknown }, actor: RequestActor, now?: Date): Promise<ManagerOverview> {
+@@ -63,7 +63,7 @@ function startOf(ymd: string): Date {
+ 
+ async function buildOverview(period: OverviewPeriod, actor: RequestActor, now: Date) {
+   const prisma = prismaOrThrow();
+-  const startYmd = period === 'week' ? cairoWeekStartYmd(now) : cairoMonthStartYmd(now);
++  const startYmd = period === 'today' ? cairoYmd(now) : period === 'week' ? cairoWeekStartYmd(now) : cairoMonthStartYmd(now);
+   const since = startOf(startYmd);
+   const inPeriod = { gte: since, lte: now };
+ 
+-- 
+2.43.0
+
