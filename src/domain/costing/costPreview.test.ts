@@ -2,7 +2,18 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { computeCostSheetEstimate } from './costSheetEstimate';
 import type { CostSheetEstimateInput } from './costSheetTypes';
-import { costPreviewLine, costPreviewParts, costPreviewTotal, exchangeRateSourceLabel, metalSourceLabel, metalsUsed } from './costPreview';
+import {
+  costPreviewLine,
+  costPreviewParts,
+  costPreviewTotal,
+  costPreviewWarnings,
+  costingDoneFix,
+  costingDoneWouldPass,
+  exchangeRateSourceLabel,
+  metalSourceLabel,
+  metalsUsed,
+} from './costPreview';
+import { NO_CABLES_TO_COST } from '../costingDonePlan';
 
 const input: CostSheetEstimateInput = {
   orderMeters: 2000,
@@ -52,9 +63,11 @@ describe('Cost preview (pure)', () => {
     const ok = costPreviewLine({ lineNumber: 1, materialNumber: 'M1', description: 'd', metres: 2000, drums: 2, engine, blocker: null });
     assert.equal(ok.lineTotal, 12345.68);
     assert.equal(ok.costPerMetre, 6.1728);
+    assert.equal(ok.costPerKm, 6172.84, 'per km: the line total over 2 km');
     assert.equal(ok.blocker, null);
+    assert.deepEqual(ok.warnings, []);
     const blocked = costPreviewLine({ lineNumber: 2, materialNumber: 'M2', description: null, metres: 1000, drums: 1, engine, blocker: 'drum D18X has no price' });
-    assert.deepEqual([blocked.lineTotal, blocked.costPerMetre, blocked.parts, blocked.blocker], [null, null, null, 'drum D18X has no price']);
+    assert.deepEqual([blocked.lineTotal, blocked.costPerMetre, blocked.costPerKm, blocked.parts, blocked.blocker], [null, null, null, null, 'drum D18X has no price']);
     const unpriced = costPreviewLine({ lineNumber: 3, materialNumber: 'M3', description: null, metres: 1000, drums: 1, engine: null, blocker: null });
     assert.match(unpriced.blocker ?? '', /did not price/);
   });
@@ -78,5 +91,58 @@ describe('Cost preview (pure)', () => {
     assert.equal(metalSourceLabel(null, null), 'On the quotation');
     assert.equal(exchangeRateSourceLabel('GOVERNED_TABLE'), 'Exchange rate table');
     assert.equal(exchangeRateSourceLabel('INQUIRY_EXCHANGE_RATE'), 'Set on the quotation');
+  });
+
+  it('keeps the engine warnings that matter, once each, apart from its standing note and what already blocks', () => {
+    const warnings = costPreviewWarnings(
+      [
+        'Logistics and packing come from the CostSheet estimate (freight, drums); separate extension-layer charges are not added.',
+        'Raw material PVC price is in kg; BOM uses m.',
+        'Raw material PVC price is in kg; BOM uses m.',
+      ],
+      [
+        { status: 'PASS', message: 'Exchange rates are configured.', codes: [] },
+        { status: 'WARN', message: 'Drum plan is assumed and at least one drum has no price; packing was treated as 0.', codes: ['DRUM_PRICE_MISSING'] },
+        { status: 'WARN', message: 'Drum plan is assumed (no Technical Office drum plan on this line).', codes: ['ASSUMED_DRUM_PLAN'] },
+      ]
+    );
+    assert.deepEqual(warnings, ['Raw material PVC price is in kg; BOM uses m.', 'Drum plan is assumed (no Technical Office drum plan on this line).']);
+    assert.deepEqual(costPreviewWarnings(undefined, null), []);
+    const engine = { lineTotal: 100, lengthMeters: 1000, input, result };
+    const line = costPreviewLine({ lineNumber: 1, materialNumber: 'A', description: null, metres: 1000, drums: 1, engine, blocker: null, warnings: ['w', 'w'] });
+    assert.deepEqual(line.warnings, ['w']);
+  });
+
+  it('Costing done passes only with cables and no refused line (the same decision as its checks)', () => {
+    assert.equal(costingDoneWouldPass(null, [null, null]), true);
+    assert.equal(costingDoneWouldPass(null, [null, 'cable X has no BOM']), false);
+    assert.equal(costingDoneWouldPass(NO_CABLES_TO_COST, []), false);
+    assert.equal(costingDoneWouldPass(null, []), false);
+  });
+
+  it('says what to fix for every reason Costing done gives', () => {
+    const cases: Array<[string, RegExp]> = [
+      [NO_CABLES_TO_COST, /Technical Office to add its cables/],
+      ["the new cable NC-1 is waiting for the Technical Office manager's approval", /manager to approve the new cable/],
+      ['the Technical Office has not chosen a cable for this line', /choose the cable/],
+      ['cable M1 is not in the Cable Master', /Add the cable to the Cable Master/],
+      ['cable M1 is not approved (DRAFT)', /Approve the cable in the Cable Master/],
+      ['cable M1 has no BOM', /Import the BOM/],
+      ['cable M1 has 2 unresolved BOM conflicts', /Resolve the BOM conflicts/],
+      ['cable M1 has no diameter and weight, so its drums cannot be checked', /diameter and weight/],
+      ['the Technical Office saved no drums (Cutting & Drums) for this cable', /save the Cutting & Drums/],
+      ['Cutting & Drums: drum D1 is not in the Drum Master', /correct the Cutting & Drums/],
+      ['cutting length 1000 m is not valid: too long', /correct the Cutting & Drums/],
+      ['the drums for 1000 m cannot be planned: no plan', /correct the Cutting & Drums/],
+      ['the drums do not hold the cable: drum D1 is too small', /correct the Cutting & Drums/],
+      ['no approved raw material price for RM-1, RM-2', /Raw material prices/],
+      ['drum D18 has no price in the Drum Master, so its packing cannot be costed', /drum price in the Drum Master/],
+      ['drums D18, D20 have no price in the Drum Master, so their packing cannot be costed', /drum price in the Drum Master/],
+      ['the costing engine gave a material cost of 0', /BOM and its raw material prices/],
+      ['costing cannot start: no currency', /currency, date and incoterms/],
+      ['costing is not ready: Gate 1 Failed: mapping rejected', /costing master data/],
+    ];
+    for (const [reason, fix] of cases) assert.match(costingDoneFix(reason), fix, reason);
+    assert.equal(costingDoneFix('something new'), 'Fix this, then run the preview again.');
   });
 });

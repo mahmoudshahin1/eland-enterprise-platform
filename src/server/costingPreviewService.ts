@@ -15,6 +15,8 @@ import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import {
   costPreviewLine,
   costPreviewTotal,
+  costPreviewWarnings,
+  costingDoneWouldPass,
   exchangeRateSourceLabel,
   metalSourceLabel,
   metalsUsed,
@@ -102,6 +104,7 @@ function previewLine(line: CheckedCostingDoneLine) {
     drums: plan ? plan.drumCount : line.drumRows.reduce((n, r) => n + r.numberOfDrums, 0),
     engine: engineLine(line.computed),
     blocker: line.reason,
+    warnings: line.computed ? costPreviewWarnings(line.computed.preview.calculationWarnings, line.computed.preview.gates) : [],
   });
 }
 
@@ -130,6 +133,7 @@ export async function getCostingPreview(inquiryId: string, actor: RequestActor):
     lines,
     total,
     complete,
+    costingDoneWouldPass: costingDoneWouldPass(checks.quotationRefusal, checks.lines.map((l) => l.reason)),
     quotationBlocker: checks.quotationRefusal,
     metals: previewMetals(costed),
     exchangeRates: previewExchangeRates(costed),

@@ -33,10 +33,14 @@ export interface CostPreviewLine {
   drums: number;
   /** Null when the line cannot be costed (see blocker). */
   costPerMetre: number | null;
+  /** The line total per kilometre (what the cost sheet engine works in); null when the line cannot be costed. */
+  costPerKm: number | null;
   lineTotal: number | null;
   parts: CostPreviewParts | null;
   /** What stops Costing done on this line; null when Costing done would lock it. */
   blocker: string | null;
+  /** What the engine warned about on this line; they do not stop Costing done. */
+  warnings: string[];
 }
 
 export interface CostPreviewMetal {
@@ -73,6 +77,11 @@ export interface CostPreview {
   total: number | null;
   /** True when every line can be costed (Costing done would lock this preview). */
   complete: boolean;
+  /**
+   * Whether Costing done would pass its checks now: no quotation refusal and no line refused, exactly as the Costing
+   * done checks decided. The Costing box turns Costing done off only when this is false.
+   */
+  costingDoneWouldPass: boolean;
   /** A reason that stops Costing done for the whole quotation (no cables), else null. */
   quotationBlocker: string | null;
   metals: CostPreviewMetal[];
@@ -122,8 +131,10 @@ export function costPreviewLine(input: {
   drums: number;
   engine: CostPreviewEngineLine | null;
   blocker: string | null;
+  warnings?: readonly string[];
 }): CostPreviewLine {
   const priced = input.engine && !input.blocker ? input.engine : null;
+  const km = priced ? priced.lengthMeters / 1000 : 0;
   return {
     lineNumber: input.lineNumber,
     materialNumber: input.materialNumber,
@@ -131,10 +142,59 @@ export function costPreviewLine(input: {
     metres: input.metres,
     drums: input.drums,
     costPerMetre: priced && priced.lengthMeters > 0 ? Math.round((priced.lineTotal / priced.lengthMeters) * 10000) / 10000 : null,
+    costPerKm: priced && km > 0 ? roundMoney(priced.lineTotal / km) : null,
     lineTotal: priced ? roundMoney(priced.lineTotal) : null,
     parts: priced ? costPreviewParts(priced) : null,
     blocker: priced || input.blocker ? input.blocker : 'the costing engine did not price this cable',
+    warnings: Array.from(new Set(input.warnings ?? [])),
   };
+}
+
+/** Notes the engine always adds that are not warnings about this cable. */
+const ENGINE_NOTES: readonly RegExp[] = [/^Logistics and packing come from the CostSheet estimate/];
+
+/**
+ * What the engine warned about on a line, without its standing notes and without what already stops Costing done
+ * (a drum without a price is a blocker, not a warning).
+ */
+export function costPreviewWarnings(
+  calculationWarnings: readonly string[] | null | undefined,
+  gates: ReadonlyArray<{ status: string; message: string; codes?: readonly string[] }> | null | undefined
+): string[] {
+  const out = (calculationWarnings ?? []).filter((w) => w && !ENGINE_NOTES.some((n) => n.test(w)));
+  for (const g of gates ?? []) {
+    if (g.status === 'WARN' && !(g.codes ?? []).includes('DRUM_PRICE_MISSING') && g.message) out.push(g.message);
+  }
+  return Array.from(new Set(out));
+}
+
+/** Costing done passes its checks only when the quotation has cables and no line is refused (as the checks decided). */
+export function costingDoneWouldPass(quotationRefusal: string | null, lineReasons: ReadonlyArray<string | null>): boolean {
+  return !quotationRefusal && lineReasons.length > 0 && lineReasons.every((r) => !r);
+}
+
+/** What to do about each reason Costing done gives, in the order they are tried (first match wins). */
+const FIXES: ReadonlyArray<[RegExp, string]> = [
+  [/^This quotation has no cables to cost/, 'Return the quotation to the Technical Office to add its cables.'],
+  [/is waiting for the Technical Office manager's approval/, "Ask the Technical Office manager to approve the new cable."],
+  [/has not chosen a cable/, 'Ask the Technical Office to choose the cable for this line.'],
+  [/is not in the Cable Master/, 'Add the cable to the Cable Master, or ask the Technical Office to choose another cable.'],
+  [/^cable \S+ is not approved/, 'Approve the cable in the Cable Master.'],
+  [/has no BOM/, 'Import the BOM of this cable.'],
+  [/unresolved BOM conflicts/, 'Resolve the BOM conflicts of this cable.'],
+  [/has no diameter and weight/, 'Add the diameter and weight of this cable in the Cable Master.'],
+  [/saved no drums/, 'Ask the Technical Office to save the Cutting & Drums of this cable.'],
+  [/^Cutting & Drums:|^cutting length .* is not valid|^the drums for .* cannot be planned|^the drums do not hold the cable/, 'Ask the Technical Office to correct the Cutting & Drums of this cable.'],
+  [/^no approved raw material price/, 'Approve a price for these raw materials in Raw material prices.'],
+  [/has no price in the Drum Master|have no price in the Drum Master/, 'Add the drum price in the Drum Master.'],
+  [/material cost of 0/, "Check this cable's BOM and its raw material prices."],
+  [/^costing cannot start/, "Check the quotation's currency, date and incoterms."],
+  [/^costing is not ready/, 'Fix what the costing names above in the costing master data.'],
+];
+
+/** What to fix so Costing done accepts the line (or the quotation), for a reason the Costing done checks gave. */
+export function costingDoneFix(reason: string): string {
+  return FIXES.find(([re]) => re.test(reason))?.[1] ?? 'Fix this, then run the preview again.';
 }
 
 /** The quotation total of the lines that can be costed; complete only when every line can be and there is one. */

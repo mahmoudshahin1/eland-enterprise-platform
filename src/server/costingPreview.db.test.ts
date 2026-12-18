@@ -122,6 +122,7 @@ describe('Costing cost preview before Costing done', { skip: !hasDb && 'DATABASE
     assert.deepEqual(inquiryAfter, inquiryBefore, 'version, lock and header unchanged');
 
     assert.equal(preview.complete, true);
+    assert.equal(preview.costingDoneWouldPass, true, 'Costing done would pass, and below it does');
     assert.equal(preview.quotationBlocker, null);
     assert.equal(preview.currency, 'USD');
     assert.equal(preview.lines.length, 2);
@@ -132,6 +133,9 @@ describe('Costing cost preview before Costing done', { skip: !hasDb && 'DATABASE
     for (const line of preview.lines) {
       assert.ok(line.lineTotal! > 0 && line.costPerMetre! > 0 && line.parts, `line ${line.lineNumber} is priced`);
       assert.ok(Math.abs(line.costPerMetre! - line.lineTotal! / line.metres) <= 0.00005, `cost per metre of line ${line.lineNumber}`);
+      assert.ok(Math.abs(line.costPerKm! - (line.lineTotal! * 1000) / line.metres) <= 0.005, `cost per km of line ${line.lineNumber}`);
+      assert.ok(Array.isArray(line.warnings), `warnings of line ${line.lineNumber}`);
+      assert.ok(!line.warnings.some((w) => /^Logistics and packing come from the CostSheet estimate/.test(w)), 'no standing engine note as a warning');
     }
     assert.ok(preview.lines[0].parts!.metal > 0, 'copper is costed as metal');
     assert.equal(preview.lines[1].parts!.metal, 0, 'no metal in the PVC cable BOM');
@@ -180,6 +184,7 @@ describe('Costing cost preview before Costing done', { skip: !hasDb && 'DATABASE
     assert.deepEqual(changedTables(fingerprint, await databaseFingerprint()), [], 'the preview wrote nothing');
 
     assert.equal(preview.complete, false);
+    assert.equal(preview.costingDoneWouldPass, false, 'Costing done would refuse, and below it does');
     const [ok, noBom, noDrums, noPrice, drumNoPrice] = preview.lines;
     assert.equal(ok.blocker, null);
     assert.ok(ok.lineTotal! > 0);
@@ -211,6 +216,13 @@ describe('Costing cost preview before Costing done', { skip: !hasDb && 'DATABASE
     );
     for (const who of [people.sales, people.engineer, people.toManager]) {
       await assert.rejects(getCostingPreview(inquiryId, who), (e: unknown) => e instanceof QuotationFlowError && e.code === 'FORBIDDEN' && e.message === COST_PREVIEW_ONLY_COSTING);
+      // The same people cannot press Costing done either: the preview is for exactly those who can.
+      await assert.rejects(runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, who), (e: unknown) => e instanceof QuotationFlowError);
+    }
+    // Both Costing roles can (the preview runs; Costing done is pressed in the first test).
+    for (const who of [people.costing, people.costingManager]) {
+      const preview = await getCostingPreview(inquiryId, who);
+      assert.equal(preview.inquiryId, inquiryId);
     }
     const versionA = await quotationWithCosting(
       stamp,
