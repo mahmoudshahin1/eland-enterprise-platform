@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { installDom, mount, skip, type FetchCall, type TestUser } from '../../../dashboard/domTestHarness';
 import { QuotationSectionV2 } from './QuotationSectionV2';
-import { approveStepView } from './quotationSectionSteps';
+import { approveStepView, approveWaitingText } from './quotationSectionSteps';
 import {
   WAITING_FOR_SALES_MANAGER_TEXT,
   decideSalesPricingApproval,
@@ -78,7 +78,13 @@ describe('Sales pricing approval rules (pure)', () => {
     assert.equal(approveStepView('ISSUE', { canApprove: false }), null);
     // Nobody knows who priced the draft: the Price button comes back instead of a waiting line.
     assert.equal(approveStepView('APPROVE', { canApprove: false, refusedCode: 'NEEDS_PRICE' }), 'REPRICE');
-    assert.equal(approveStepView('APPROVE', { canApprove: false, refusedCode: 'OWNER' }), 'WAITING');
+    assert.equal(approveStepView('APPROVE', { canApprove: false, refusedCode: 'OWNER' }), 'WAITING');  });
+
+  it("the waiting line says the server's reason, else the plain waiting text", () => {
+    assert.equal(approveWaitingText({ canApprove: false, refusedReason: 'You priced this quotation.' }), 'You priced this quotation.');
+    assert.equal(approveWaitingText({ canApprove: false, refusedReason: null }), WAITING_FOR_SALES_MANAGER_TEXT);
+    assert.equal(approveWaitingText({ canApprove: false, refusedReason: '  ' }), WAITING_FOR_SALES_MANAGER_TEXT);
+    assert.equal(approveWaitingText(null), WAITING_FOR_SALES_MANAGER_TEXT);
   });
 });
 
@@ -89,15 +95,26 @@ describe('V2 quotation panel: who approves the pricing', { skip }, () => {
     restore = null;
   });
 
-  it('the owner sees the waiting line and no Approve pricing button', async () => {
-    const dom = installDom(salesRep, serverWith({ applies: true, canApprove: false, refusedReason: 'You own this quotation.' }));
+  it("the owner sees the server's reason on the waiting line and no Approve pricing button", async () => {
+    const reason = 'You own this quotation, so you cannot approve its pricing. A Sales manager approves it.';
+    const dom = installDom(salesRep, serverWith({ applies: true, canApprove: false, refusedReason: reason, refusedCode: 'OWNER' }));
+    restore = dom.restore;
+    const ui = await mount(<QuotationSectionV2 inquiryId="inq1" />, '/');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="v2-quotation-approve-waiting"]')), 'the waiting line');
+    assert.equal(ui.byTestId('v2-quotation-approve-waiting').textContent, reason);
+    assert.equal(ui.host.querySelector('[data-testid="v2-quotation-approve"]'), null);
+    assert.equal(buttons(ui).includes('Approve pricing'), false);
+    assert.equal(dom.calls.some((c) => pathOf(c.url).endsWith('/quotation/approve')), false);
+    await ui.unmount();
+  });
+
+  it('without a reason from the server the waiting line says a Sales manager approves', async () => {
+    const dom = installDom(salesRep, serverWith({ applies: true, canApprove: false, refusedReason: null }));
     restore = dom.restore;
     const ui = await mount(<QuotationSectionV2 inquiryId="inq1" />, '/');
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="v2-quotation-approve-waiting"]')), 'the waiting line');
     assert.equal(ui.byTestId('v2-quotation-approve-waiting').textContent, WAITING_FOR_SALES_MANAGER_TEXT);
-    assert.equal(ui.host.querySelector('[data-testid="v2-quotation-approve"]'), null);
     assert.equal(buttons(ui).includes('Approve pricing'), false);
-    assert.equal(dom.calls.some((c) => pathOf(c.url).endsWith('/quotation/approve')), false);
     await ui.unmount();
   });
 

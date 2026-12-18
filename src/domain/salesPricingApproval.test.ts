@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  approvalClearedOnReprice,
   decideSalesPricingApproval,
   pricingStartsWaitingForApproval,
   quotationIsPriced,
@@ -67,5 +68,22 @@ describe('Sales pricing approval rule', () => {
     assert.equal(pricingStartsWaitingForApproval('PRICING_CALCULATED', 'PRICING_CALCULATED'), false, 're-price while waiting');
     assert.equal(pricingStartsWaitingForApproval('PRICING_CALCULATED', 'PRICING_APPROVAL_REQUIRED'), false);
     assert.equal(pricingStartsWaitingForApproval('NOT_CONFIGURED', 'NOT_CONFIGURED'), false);
+  });
+});
+
+describe('approvalClearedOnReprice', () => {
+  it('a Sales quotation clears the earlier approval on the header and the line snapshots', () => {
+    assert.deepEqual(approvalClearedOnReprice({ id: 'a', commercialMetadata: { inquiryProcessSource: 'CREATED_BY_SALES' } }), {
+      quotation: { quotationApprovedAt: null, quotationApprovedBy: null },
+      lineSnapshot: { approvedBy: null, approvedAt: null },
+    });
+  });
+
+  it('an Eland (VIP) inquiry keeps its approval: nothing is cleared', () => {
+    assert.deepEqual(approvalClearedOnReprice({ id: 'a', commercialMetadata: { inquiryProcessCode: 'VIP_FAST_TRACK' } }), {
+      quotation: {},
+      lineSnapshot: {},
+    });
+    assert.deepEqual(approvalClearedOnReprice({ id: 'a', commercialMetadata: null }), { quotation: {}, lineSnapshot: {} });
   });
 });

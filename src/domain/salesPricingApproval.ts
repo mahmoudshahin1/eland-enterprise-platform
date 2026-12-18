@@ -104,3 +104,19 @@ export function quotationIsPriced(quotation: { sellingPrice?: unknown; commercia
 export function pricingStartsWaitingForApproval(previousStatus: string | null | undefined, nextStatus: string | null | undefined): boolean {
   return WAITING_PRICING_STATUSES.has(String(nextStatus || '')) && !WAITING_PRICING_STATUSES.has(String(previousStatus || ''));
 }
+
+/**
+ * What a new price clears on a quotation that already carried an approval. On a Sales quotation the earlier approval
+ * no longer holds (a Sales manager approves the new price before Issue): the header's quotationApprovedAt/By and
+ * each line snapshot's approvedBy/At are cleared. An Eland (VIP) inquiry keeps its old behaviour: nothing is cleared.
+ */
+export function approvalClearedOnReprice(inquiry: { id?: string | null; commercialMetadata?: unknown }): {
+  quotation: { quotationApprovedAt?: null; quotationApprovedBy?: null };
+  lineSnapshot: { approvedBy?: null; approvedAt?: null };
+} {
+  if (!salesPricingApprovalApplies(inquiry)) return { quotation: {}, lineSnapshot: {} };
+  return {
+    quotation: { quotationApprovedAt: null, quotationApprovedBy: null },
+    lineSnapshot: { approvedBy: null, approvedAt: null },
+  };
+}

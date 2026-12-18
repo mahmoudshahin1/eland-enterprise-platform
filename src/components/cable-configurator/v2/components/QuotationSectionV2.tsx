@@ -15,12 +15,12 @@ import {
   type V2QuotationDto,
   type V2QuotationReadinessDto,
 } from '../../../../services/v2QuotationApiService';
-import { WAITING_FOR_SALES_MANAGER_TEXT } from '../../../../domain/salesPricingApproval';
 import { Badge } from '../../../ui/Badge';
 import { AlertCircle, CheckCircle2, Download, FileText, MoreHorizontal, RefreshCw } from 'lucide-react';
 import { flowCostingDone, readFlowLockMeta } from '../../../../domain/quotationFlow';
 import {
   approveStepView,
+  approveWaitingText,
   groupReasons,
   limitReasonGroups,
   moneyLabel,
@@ -289,8 +289,8 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
               </button>
             )}
             {approveView === 'WAITING' && (
-              <p className="text-xs text-slate-600" data-testid="v2-quotation-approve-waiting" title={pricingApproval?.refusedReason ?? undefined}>
-                {WAITING_FOR_SALES_MANAGER_TEXT}
+              <p className="text-xs text-slate-600" data-testid="v2-quotation-approve-waiting">
+                {approveWaitingText(pricingApproval)}
               </p>
             )}
             {approveView === 'BUTTON' && (

@@ -69,7 +69,7 @@ import {
   sameSellingPrice,
   withSalesPricedBy,
 } from './salesPricingApproval';
-import { pricingStartsWaitingForApproval } from '../domain/salesPricingApproval';
+import { approvalClearedOnReprice, pricingStartsWaitingForApproval } from '../domain/salesPricingApproval';
 import {
   draftQuotationPlaceholderNumber,
   internalOfferNumberLabel,
@@ -697,6 +697,8 @@ export async function persistV2QuotationPricing(
   let totalMaterialCost = 0;
   let hasApprovalRequired = false;
   const pricedOnDrumPlanTotal = costingDoneOnTechnicalOfficePath(inquiry);
+  // Sales quotation: a new price clears the earlier approval. Eland (VIP) keeps it, as before.
+  const repriceClears = approvalClearedOnReprice(inquiry);
 
   for (const line of quotation.lines) {
     const readinessLine = readinessLines.find((r) => r.lineId === line.inquiryLineId);
@@ -786,8 +788,7 @@ export async function persistV2QuotationPricing(
         pricingStatus: result.approvalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
         approvalRequired: result.approvalRequired,
         approvalReason: result.approvalReason,
-        approvedBy: null,
-        approvedAt: null,
+        ...repriceClears.lineSnapshot,
       },
     });
 
@@ -829,9 +830,8 @@ export async function persistV2QuotationPricing(
       materialCostTotal: totalMaterialCost,
       commercialPricingStatus: hasApprovalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
       commercialOfferStatus: 'READY',
-      // A new price is a new pricing: an earlier approval no longer holds (it is approved again before Issue).
-      quotationApprovedAt: null,
-      quotationApprovedBy: null,
+      // Sales quotation: a new price is a new pricing, approved again before Issue. Eland (VIP) keeps its approval.
+      ...repriceClears.quotation,
       ...(options?.vipCalculateSnapshot
         ? {
             commercialOfferSnapshot: asJson({

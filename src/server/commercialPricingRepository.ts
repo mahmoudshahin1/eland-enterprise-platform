@@ -23,7 +23,8 @@ import {
   sameSellingPrice,
   withSalesPricedBy,
 } from './salesPricingApproval';
-import { pricingStartsWaitingForApproval } from '../domain/salesPricingApproval';
+import { approvalClearedOnReprice, pricingStartsWaitingForApproval } from '../domain/salesPricingApproval';
+import { isQuotationIssued } from '../domain/v2QuotationService';
 import type { RequestActor } from './auth';
 
 function requirePrisma() {
@@ -650,6 +651,15 @@ export async function priceQuotation(
     throw err;
   }
 
+  // As the V2 Price: an issued offer is frozen, so it is never priced again.
+  if (isQuotationIssued(quotation)) {
+    const err = new Error('Issued quotations are immutable.');
+    (err as Error & { code: string }).code = 'BUSINESS_RULE_REQUIRED';
+    throw err;
+  }
+  // Sales quotation: a new price clears the earlier approval. Eland (VIP) keeps it, as before.
+  const repriceClears = approvalClearedOnReprice(quotation.inquiry);
+
   const approvedRules = await prisma.commercialPricingRule.findMany({
     where: { workflowStatus: 'APPROVED' },
   });
@@ -751,8 +761,7 @@ export async function priceQuotation(
         pricingStatus: calcResult.pricingStatus,
         approvalRequired: calcResult.approvalRequired,
         approvalReason: calcResult.approvalReason || null,
-        approvedBy: null,
-        approvedAt: null,
+        ...repriceClears.lineSnapshot,
       },
     });
 
@@ -778,9 +787,8 @@ export async function priceQuotation(
     data: {
       sellingPrice: totalQuotationSellingPrice,
       commercialPricingStatus: finalQuoStatus,
-      // A new price is a new pricing: an earlier approval no longer holds.
-      quotationApprovedAt: null,
-      quotationApprovedBy: null,
+      // Sales quotation: a new price is a new pricing, approved again. Eland (VIP) keeps its approval.
+      ...repriceClears.quotation,
       ...(pricedBySnapshot ? { commercialOfferSnapshot: pricedBySnapshot as Prisma.InputJsonValue } : {}),
     },
     include: {

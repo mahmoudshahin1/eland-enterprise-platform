@@ -13,7 +13,13 @@ import type { RequestActor } from './auth';
 import { V2_QUOTATION_WORKFLOW_CHANNEL } from '../domain/v2QuotationService';
 import { commercialMetadataRecord } from '../domain/inquiryProcessResolver';
 import { vipSalesReleaseAcceptsCalculatedPrice } from '../domain/vipCommercialRelease';
-import { SalesPricingApprovalError, assertCanApproveSalesPricing } from './salesPricingApproval';
+import {
+  SalesPricingApprovalError,
+  assertCanApproveSalesPricing,
+  lockQuotationForApproval,
+  sameSellingPrice,
+  type SalesPricingQuotationFacts,
+} from './salesPricingApproval';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import { resolveInquiryCommercialTotals } from '../domain/inquiryGrandTotal';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
@@ -216,6 +222,16 @@ export function mapQuotationLineToSoLine(
   };
 }
 
+/** The Sales pricing rule (D2) for a commercial approval that accepts the calculated price, as a 403 issue. */
+async function assertSalesPricingRuleForCommercial(inquiryId: string, quotation: SalesPricingQuotationFacts, actor: RequestActor) {
+  try {
+    await assertCanApproveSalesPricing(inquiryId, quotation, actor);
+  } catch (err) {
+    if (err instanceof SalesPricingApprovalError) throw issue('FORBIDDEN', err.message);
+    throw err;
+  }
+}
+
 /**
  * Commercial approval of a quotation revision with fulfillment choice (Spec §8).
  * Does NOT change commercialPricingStatus — pricing approval remains Increment 12.
@@ -267,56 +283,75 @@ export async function approveCommercialQuotation(
   if (!current.isCurrent) {
     throw issue('BUSINESS_RULE_REQUIRED', 'Only the current quotation revision can be commercially approved.');
   }
-  if (acceptCalculatedVipPrice) {
-    // Accepting a calculated price approves the pricing: a Sales quotation keeps the Sales pricing rule (no-op for VIP).
-    try {
-      await assertCanApproveSalesPricing(current.inquiryId, current, actor);
-    } catch (err) {
-      if (err instanceof SalesPricingApprovalError) throw issue('FORBIDDEN', err.message);
-      throw err;
-    }
-  }
+  // Accepting a calculated price approves the pricing: a Sales quotation keeps the Sales pricing rule (no-op for VIP).
+  if (acceptCalculatedVipPrice) await assertSalesPricingRuleForCommercial(current.inquiryId, current, actor);
 
   const approvedAt = new Date();
   const approver = actorLabel(actor);
-  if (acceptCalculatedVipPrice) {
-    await prisma.commercialPricingSnapshot.updateMany({
-      where: { quotationId: current.id, pricingStatus: 'PRICING_CALCULATED' },
+  // One transaction on the locked quotation row: a Price that lands between the checks above and these writes either
+  // waits for the approval or is seen here, so the pricing rule is checked again on what is approved.
+  const updated = await prisma.$transaction(async (tx) => {
+    const locked = await lockQuotationForApproval(tx, current.id);
+    if (!locked) throw issue('NOT_FOUND', `Quotation ${quotationId} not found.`);
+    if (locked.commercialApprovalStatus === 'APPROVED') {
+      throw issue('CONFLICT', `Quotation ${current.quotationNumber} V${current.versionNo} is already commercially approved.`);
+    }
+    if (!locked.isCurrent) {
+      throw issue('BUSINESS_RULE_REQUIRED', 'Only the current quotation revision can be commercially approved.');
+    }
+    if (!sameSellingPrice(locked.sellingPrice, current.sellingPrice)) {
+      throw issue('CONFLICT', 'The pricing changed while you were approving. Reload and check the new price.');
+    }
+    const acceptLocked = vipSalesReleaseAcceptsCalculatedPrice({
+      commercialPricingStatus: locked.commercialPricingStatus,
+      inquiryMetadata: inquiry?.commercialMetadata,
+    });
+    if (!isPricingApproved(locked.commercialPricingStatus) && !acceptLocked) {
+      throw issue(
+        'BUSINESS_RULE_REQUIRED',
+        `Commercial approval requires pricing approval first (current commercialPricingStatus=${locked.commercialPricingStatus}).`
+      );
+    }
+    if (acceptLocked) {
+      await assertSalesPricingRuleForCommercial(locked.inquiryId, locked, actor);
+      await tx.commercialPricingSnapshot.updateMany({
+        where: { quotationId: locked.id, pricingStatus: 'PRICING_CALCULATED' },
+        data: {
+          pricingStatus: 'PRICING_APPROVED',
+          approvalRequired: false,
+          approvedBy: approver,
+          approvedAt,
+        },
+      });
+      await tx.commercialQuotationLine.updateMany({
+        where: { quotationId: locked.id, commercialStatus: 'PRICING_CALCULATED' },
+        data: { commercialStatus: 'PRICING_APPROVED' },
+      });
+    }
+    return tx.commercialQuotation.update({
+      where: { id: locked.id },
       data: {
-        pricingStatus: 'PRICING_APPROVED',
-        approvalRequired: false,
-        approvedBy: approver,
-        approvedAt,
+        commercialApprovalStatus: 'APPROVED',
+        ...(acceptLocked
+          ? {
+              commercialPricingStatus: 'PRICING_APPROVED',
+              quotationApprovedBy: approver,
+              quotationApprovedAt: approvedAt,
+            }
+          : {}),
+        fulfillmentType: input.fulfillmentType,
+        commerciallyApprovedBy: approver,
+        commerciallyApprovedAt: approvedAt,
+        billTo: input.billTo ?? locked.billTo,
+        shipTo: input.shipTo ?? locked.shipTo,
+        requestedDeliveryDate: input.requestedDeliveryDate
+          ? new Date(input.requestedDeliveryDate)
+          : locked.requestedDeliveryDate,
+        // Keep QuotationStatus OPEN/ACCEPTED semantics intact for Increment 11 — do not overload ACCEPTED.
       },
+      include: { lines: true },
     });
-    await prisma.commercialQuotationLine.updateMany({
-      where: { quotationId: current.id, commercialStatus: 'PRICING_CALCULATED' },
-      data: { commercialStatus: 'PRICING_APPROVED' },
-    });
-  }
-  const updated = await prisma.commercialQuotation.update({
-    where: { id: current.id },
-    data: {
-      commercialApprovalStatus: 'APPROVED',
-      ...(acceptCalculatedVipPrice
-        ? {
-            commercialPricingStatus: 'PRICING_APPROVED',
-            quotationApprovedBy: approver,
-            quotationApprovedAt: approvedAt,
-          }
-        : {}),
-      fulfillmentType: input.fulfillmentType,
-      commerciallyApprovedBy: approver,
-      commerciallyApprovedAt: approvedAt,
-      billTo: input.billTo ?? current.billTo,
-      shipTo: input.shipTo ?? current.shipTo,
-      requestedDeliveryDate: input.requestedDeliveryDate
-        ? new Date(input.requestedDeliveryDate)
-        : current.requestedDeliveryDate,
-      // Keep QuotationStatus OPEN/ACCEPTED semantics intact for Increment 11 — do not overload ACCEPTED.
-    },
-    include: { lines: true },
-  });
+  }, { timeout: 20_000 });
 
   await writeAudit({
     actorId: actor.id,

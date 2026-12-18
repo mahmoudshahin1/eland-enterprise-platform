@@ -5,7 +5,7 @@
  */
 
 import type { QuotationMarketRegion } from '@prisma/client';
-import type { Prisma } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import {
   SALES_PRICED_BY_KEY,
   decideSalesPricingApproval,
@@ -59,24 +59,30 @@ export interface SalesPricingQuotationFacts {
   commercialOfferSnapshot?: unknown;
 }
 
+/** The one table the audit fallback reads; a test passes a fake. */
+export type PricedByAuditReader = { auditEvent: Pick<PrismaClient['auditEvent'], 'findFirst'> };
+
 /**
  * Who priced the draft: the salesPricedBy the Price step records, else (a draft priced before it was recorded) the
- * actor of the latest Price entry in the audit log for this quotation; null when neither knows.
+ * actor of the latest Price entry in the audit log for this quotation; null when neither knows. The latest Price
+ * entry counts whoever made it: one without an actor gives null (priced again first), never an older pricer.
  */
-export async function resolveSalesPricedByUserId(quotation: SalesPricingQuotationFacts | null): Promise<string | null> {
+export async function resolveSalesPricedByUserId(
+  quotation: SalesPricingQuotationFacts | null,
+  db: PricedByAuditReader | null = getPrisma()
+): Promise<string | null> {
   const recorded = readSalesPricedBy(quotation?.commercialOfferSnapshot)?.userId;
   if (recorded) return recorded;
-  const prisma = getPrisma();
-  if (!prisma || !quotation?.id) return null;
+  if (!db || !quotation?.id) return null;
   // The V2 Price step audits the quotation as NUMBER-V{version}, or by its row id while the draft has no number.
   const entityIds = [quotation.id];
   if (quotation.quotationNumber && quotation.versionNo != null) entityIds.push(`${quotation.quotationNumber}-V${quotation.versionNo}`);
-  const last = await prisma.auditEvent.findFirst({
-    where: { entity: 'CommercialQuotation', action: 'PRICE', entityId: { in: entityIds }, actorId: { not: null } },
+  const last = await db.auditEvent.findFirst({
+    where: { entity: 'CommercialQuotation', action: 'PRICE', entityId: { in: entityIds } },
     orderBy: { at: 'desc' },
     select: { actorId: true },
   });
-  return last?.actorId ?? null;
+  return last?.actorId || null;
 }
 
 /** Whether this actor may approve the pricing of the quotation on this inquiry version, with the reason if not. */

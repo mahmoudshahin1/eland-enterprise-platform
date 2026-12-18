@@ -180,6 +180,11 @@ describe('Sales quotation pricing approval', { skip: !hasDb && 'DATABASE_URL not
     await prisma.commercialQuotation.update({ where: { id: q.id }, data: { commercialOfferSnapshot: snapshot as never } });
     // The audit log's Price entry still names the pricer, who stays refused.
     await assert.rejects(approveV2Quotation(inquiryId, people.managerOwner), /You priced this quotation/);
+    // A newer Price entry without an actor counts: the older pricer is not used, the draft is priced again first.
+    await prisma.auditEvent.create({
+      data: { entity: 'CommercialQuotation', action: 'PRICE', entityId: `${q.quotationNumber}-V${q.versionNo}`, at: new Date(Date.now() + 1000) },
+    });
+    await assert.rejects(approveV2Quotation(inquiryId, people.managerLocal), /Price it again before approval/);
     // Nothing names the pricer any more: nobody approves until it is priced again.
     await prisma.auditEvent.deleteMany({
       where: { entity: 'CommercialQuotation', action: 'PRICE', entityId: { in: [q.id, `${q.quotationNumber}-V${q.versionNo}`] } },
@@ -206,6 +211,8 @@ describe('Sales quotation pricing approval', { skip: !hasDb && 'DATABASE_URL not
     await persistV2QuotationPricing(inquiryId, people.rep, {});
     let q = await currentQuotation(inquiryId);
     assert.deepEqual([q.quotationApprovedAt, q.quotationApprovedBy], [null, null], 'V2 Price cleared the approval');
+    const snapshots = await getPrisma()!.commercialPricingSnapshot.findMany({ where: { quotationId: q.id } });
+    assert.ok(snapshots.length > 0 && snapshots.every((sn) => sn.approvedAt == null && sn.approvedBy == null), 'line snapshots cleared');
     assert.notEqual(q.commercialPricingStatus, 'PRICING_APPROVED');
     assert.equal(await waitingBells(inquiryId, people.managerLocal.id), 2, 'a price after an approval waits again');
 
@@ -227,6 +234,34 @@ describe('Sales quotation pricing approval', { skip: !hasDb && 'DATABASE_URL not
       const pricedBy = readSalesPricedBy(q.commercialOfferSnapshot)?.userId;
       assert.ok(!(q.quotationApprovedAt && pricedBy === people.managerLocal.id), `${name}: approved by the person who priced it`);
     }
+  });
+
+  it('approve-commercial racing a re-price never accepts a price the approver set', async () => {
+    for (const name of ['CRACE1', 'CRACE2']) {
+      const inquiryId = await pricedQuotation(name, people.rep, people.rep);
+      const q0 = await currentQuotation(inquiryId);
+      await Promise.allSettled([
+        approveCommercialQuotation(q0.id, { fulfillmentType: 'DIRECT_ORDER' }, people.managerLocal),
+        persistV2QuotationPricing(inquiryId, people.managerLocal, {}),
+      ]);
+      const q = await currentQuotation(inquiryId);
+      const pricedBy = readSalesPricedBy(q.commercialOfferSnapshot)?.userId;
+      const accepted = q.commercialApprovalStatus === 'APPROVED' || q.quotationApprovedAt != null;
+      assert.ok(!(accepted && pricedBy === people.managerLocal.id), `${name}: commercially approved by the person who priced it`);
+    }
+  });
+
+  it('the legacy Price refuses an issued quotation, as the V2 Price does', async () => {
+    const prisma = getPrisma()!;
+    const inquiryId = await pricedQuotation('LEGACYISSUED', people.rep, people.rep);
+    const q = await currentQuotation(inquiryId);
+    await prisma.commercialQuotation.update({ where: { id: q.id }, data: { issuedAt: new Date() } });
+    await assert.rejects(priceQuotation(q.id, {}, people.rep), (err: Error & { code?: string }) => {
+      assert.equal(err.code, 'BUSINESS_RULE_REQUIRED');
+      assert.match(err.message, /Issued quotations are immutable/);
+      return true;
+    });
+    assert.equal(String((await currentQuotation(inquiryId)).sellingPrice), String(q.sellingPrice), 'the price is unchanged');
   });
 
   it('an Eland (VIP) inquiry keeps its approval: the same user prices and approves; no pricer or manager notice', async () => {
@@ -257,7 +292,18 @@ describe('Sales quotation pricing approval', { skip: !hasDb && 'DATABASE_URL not
     const q = await currentQuotation(viaApprove);
     assert.equal(readSalesPricedBy(q.commercialOfferSnapshot), null, 'no pricer is recorded on a VIP quotation');
     assert.equal((await salesPricingApprovalFor(viaApprove, q, people.managerOwner)).applies, false);
-    assert.ok((await approveV2Quotation(viaApprove, people.managerOwner)).quotationApprovedAt, 'the same user approves');
+    const vipApproved = await approveV2Quotation(viaApprove, people.managerOwner);
+    assert.ok(vipApproved.quotationApprovedAt, 'the same user approves');
+    // A VIP re-price after the approval keeps the approval, as before (only a Sales quotation clears it).
+    await persistV2QuotationPricing(viaApprove, people.managerOwner, {});
+    let repriced = await prisma.commercialQuotation.findUniqueOrThrow({ where: { id: q.id }, include: { lines: { include: { pricingSnapshot: true } } } });
+    assert.equal(repriced.quotationApprovedAt?.toISOString(), vipApproved.quotationApprovedAt?.toISOString(), 'V2 Price kept the VIP approval');
+    assert.equal(repriced.quotationApprovedBy, vipApproved.quotationApprovedBy);
+    assert.ok(repriced.lines.every((l) => !l.pricingSnapshot || l.pricingSnapshot.approvedAt), 'line snapshots keep their approval');
+    await priceQuotation(q.id, {}, people.managerOwner);
+    repriced = await prisma.commercialQuotation.findUniqueOrThrow({ where: { id: q.id }, include: { lines: { include: { pricingSnapshot: true } } } });
+    assert.equal(repriced.quotationApprovedAt?.toISOString(), vipApproved.quotationApprovedAt?.toISOString(), 'legacy Price kept the VIP approval');
+    assert.ok(repriced.lines.every((l) => !l.pricingSnapshot || l.pricingSnapshot.approvedAt), 'line snapshots keep their approval');
 
     const viaCommercial = await vipQuotation('VIPCOMMERCIAL');
     const q2 = await currentQuotation(viaCommercial);
