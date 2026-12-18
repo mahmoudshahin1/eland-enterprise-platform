@@ -9,6 +9,7 @@ import {
   resolveInquiryLifecycleSteps,
 } from './customerInquiryDetailPresentation';
 import { InquiryLifecycleStepper } from './InquiryLifecycleStepper';
+import { CustomerRequestStageTrack } from './CustomerRequestStageTrack';
 import type { CommercialInquiryDto } from '../../services/commercialInquiryApiService';
 
 // Item 10.6: the screen's other pieces live in their own files; these re-exports keep the old imports working.
@@ -119,6 +120,7 @@ export function CustomerInquiryDetailHero({
         actions={<CustomerInquiryJourneySummary inquiry={inquiry} totalContractValue={totalContractValue} />}
       />
       {actions}
+      <CustomerRequestStageTrack inquiryId={inquiry.id} stage={inquiry.customerStage} />
     </section>
   );
 }

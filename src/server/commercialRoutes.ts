@@ -1,6 +1,7 @@
 import { attachMissingLineTds } from './lineTdsAttachment';
 import { isCancelRequestPending } from '../domain/inquiryCancelRequest';
 import { inquiryStage } from '../domain/inquiryStage';
+import { withCustomerRequestStages } from './customerRequestStageService';
 import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor } from './auth';
@@ -242,7 +243,9 @@ inquiriesRouter.get('/', async (req, res) => {
     });
     // Item 9.2: the stage is decided here, before the projection hides cost fields, so the customer
     // card, the staff register and the dashboard chart all read one rule on the same data.
-    const staged = (priced as any[]).map((inquiry) => ({ ...inquiry, stage: inquiryStage(inquiry) }));
+    let staged = (priced as any[]).map((inquiry) => ({ ...inquiry, stage: inquiryStage(inquiry) }));
+    // The customer follows where each request is, by department (owner decision 18 Dec).
+    if (actor.userType === 'customer') staged = await withCustomerRequestStages(staged);
     res.json({
       ...result,
       inquiries: projectInquiryListForActor(staged as typeof result.inquiries, actor),
@@ -398,9 +401,10 @@ inquiriesRouter.get('/:id', async (req, res) => {
       shipmentMasters = { destinationPorts: [], incoterms: [], combinations: [] };
     }
     const phone = await primaryCustomerPhone(inquiry.customerMasterId);
+    const withContact = { ...inquiry, customerContact: phone ? { phone } : null };
     res.json({
       inquiry: projectInquiryForActor(
-        { ...inquiry, customerContact: phone ? { phone } : null },
+        actor.userType === 'customer' ? (await withCustomerRequestStages([withContact]))[0] : withContact,
         actor
       ),
       shipmentMasters,
