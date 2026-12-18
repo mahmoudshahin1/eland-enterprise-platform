@@ -1,0 +1,137 @@
+/**
+ * Costing's cost preview: before Costing done, Costing sees what Costing done would lock for each cable (cost per
+ * metre, line total and its parts, the metal prices and exchange rates with their dates) and what would stop it.
+ *
+ * It runs the Costing done checks and the V2 costing engine through the same code as Costing done
+ * (dryRunCostingDone), as a dry run: it saves nothing, locks nothing, and changes no status, version or audit trail.
+ */
+import type { RequestActor } from './auth';
+import { availableFlowActions } from '../domain/quotationFlow';
+import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
+import { resolveFxRate } from '../domain/currencyConversion';
+import { readMetalPriceDate } from '../domain/cableMetalPriceResolution';
+import { COST_SHEET_BASE_CURRENCY } from '../domain/costing/costSheetTypes';
+import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
+import {
+  costPreviewLine,
+  costPreviewTotal,
+  exchangeRateSourceLabel,
+  metalSourceLabel,
+  metalsUsed,
+  type CostPreview,
+  type CostPreviewEngineLine,
+  type CostPreviewExchangeRate,
+  type CostPreviewMetal,
+} from '../domain/costing/costPreview';
+import { dryRunCostingDone, type CheckedCostingDoneLine } from './quotationFlowCostingDone';
+import type { ComputedInquiryLineCosting } from './costingOrchestrationService';
+import {
+  QuotationFlowError,
+  VIP_NOT_ON_PATH,
+  canJoinPath,
+  isVipInquiry,
+  loadVersion,
+  requireActor,
+  stateOf,
+} from './quotationFlowService';
+
+export const COST_PREVIEW_ONLY_COSTING = 'Only Costing sees the cost preview.';
+export const COST_PREVIEW_NOT_AT_COSTING = 'The cost preview is shown while the quotation is with Costing, before Costing done.';
+export const COST_PREVIEW_NOT_V2 = 'This quotation is not costed from the Technical Office Cutting & Drums, so it has no cost preview.';
+
+const day = (d: Date | string | null | undefined): string | null => {
+  if (!d) return null;
+  const t = d instanceof Date ? d : new Date(d);
+  return Number.isNaN(t.getTime()) ? null : t.toISOString().slice(0, 10);
+};
+
+function engineLine(computed: ComputedInquiryLineCosting | null): CostPreviewEngineLine | null {
+  const sheet = computed?.preview.costSheet;
+  if (!computed || !sheet?.input || !sheet.result) return null;
+  return { lineTotal: computed.lineTotalFinal, lengthMeters: Number(computed.request.lengthMeters), input: sheet.input, result: sheet.result };
+}
+
+/** The metal prices the engine used, with their source and quote date (only the metals the BOMs use). */
+function previewMetals(costed: ComputedInquiryLineCosting[]): CostPreviewMetal[] {
+  const first = costed[0];
+  if (!first) return [];
+  const inputs = costed.map((c) => c.preview.costSheet?.input).filter((i): i is NonNullable<typeof i> => Boolean(i));
+  const pricing = first.costSheetContext.metalPricing;
+  const metalDate = readMetalPriceDate(first.request.commercialMetadata as Record<string, unknown> | undefined);
+  return metalsUsed(inputs).map((m) => {
+    const copper = m === 'CU';
+    const lme = inputs[0]!.lme;
+    return {
+      metal: copper ? 'Copper' : 'Aluminium',
+      usdPerTonne: copper ? lme.CU : lme.AL,
+      source: metalSourceLabel(
+        copper ? pricing.copperPriceSource : pricing.aluminiumPriceSource,
+        copper ? pricing.copperMarketPriceId : pricing.aluminiumMarketPriceId
+      ),
+      quoteDate: (copper ? pricing.copperMarketQuoteDate : pricing.aluminiumMarketQuoteDate) ?? metalDate,
+    };
+  });
+}
+
+/** The exchange rates the engine used (to its base currency), with where each came from and its date. */
+function previewExchangeRates(costed: ComputedInquiryLineCosting[]): CostPreviewExchangeRate[] {
+  const seen = new Map<string, CostPreviewExchangeRate>();
+  for (const computed of costed) {
+    const result = computed.preview.costSheet?.result;
+    if (!result) continue;
+    const fx = computed.costSheetContext.fxContext;
+    for (const [currency, rate] of Object.entries(result.ratesUsed)) {
+      if (seen.has(currency)) continue;
+      const resolved = resolveFxRate(currency, COST_SHEET_BASE_CURRENCY, fx);
+      const source = resolved.ok ? resolved.resolution.source : 'GOVERNED_TABLE';
+      const code = resolved.ok ? resolved.resolution.governedCode : undefined;
+      const record = code ? (fx.governedRates ?? []).find((r) => r.code === code) : undefined;
+      seen.set(currency, { currency, rate, toCurrency: COST_SHEET_BASE_CURRENCY, source: exchangeRateSourceLabel(source), date: day(record?.effectiveFrom) });
+    }
+  }
+  return Array.from(seen.values());
+}
+
+function previewLine(line: CheckedCostingDoneLine) {
+  const plan = line.prepared?.drumPlan.mapped;
+  return costPreviewLine({
+    lineNumber: line.lineNumber,
+    materialNumber: line.materialNumber,
+    description: line.cableDescription,
+    metres: plan ? plan.totalPlannedLengthM : line.drumRows.reduce((n, r) => n + r.numberOfDrums * r.cuttingLengthM, 0),
+    drums: plan ? plan.drumCount : line.drumRows.reduce((n, r) => n + r.numberOfDrums, 0),
+    engine: engineLine(line.computed),
+    blocker: line.reason,
+  });
+}
+
+export async function getCostingPreview(inquiryId: string, actor: RequestActor): Promise<CostPreview> {
+  const who = requireActor(actor);
+  if (!who.roles.costing) throw new QuotationFlowError(COST_PREVIEW_ONLY_COSTING, 'FORBIDDEN');
+  const version = await loadVersion(inquiryId);
+  if (isVipInquiry(version)) throw new QuotationFlowError(VIP_NOT_ON_PATH, 'INVALID_STATE');
+  if (!isV2InquiryMetadata(version.commercialMetadata)) throw new QuotationFlowError(COST_PREVIEW_NOT_V2, 'INVALID_STATE');
+  // The same rule as the Costing done button: the current version, with Costing, for a Costing user.
+  const open = version.isCurrent && canJoinPath(version) && version.status !== 'CANCELLED' && version.status !== 'CLOSED';
+  if (!open || !availableFlowActions(stateOf(version), who.id, who.roles).includes('costing_complete')) {
+    throw new QuotationFlowError(COST_PREVIEW_NOT_AT_COSTING, 'INVALID_STATE');
+  }
+
+  const checks = await dryRunCostingDone({ id: version.id, inquiryNumber: version.inquiryNumber }, actor);
+  const lines = checks.lines.map(previewLine);
+  const costed = checks.lines.filter((l) => l.computed && !l.reason).map((l) => l.computed!);
+  const { total, complete } = costPreviewTotal(lines, checks.quotationRefusal);
+  return {
+    inquiryId: version.id,
+    inquiryNumber: displayInquiryNumber(version),
+    versionNo: version.versionNo,
+    computedAt: new Date().toISOString(),
+    currency: costed[0]?.request.currency ?? null,
+    lines,
+    total,
+    complete,
+    quotationBlocker: checks.quotationRefusal,
+    metals: previewMetals(costed),
+    exchangeRates: previewExchangeRates(costed),
+  };
+}

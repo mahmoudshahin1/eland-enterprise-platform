@@ -48,6 +48,7 @@ import { getTechnicalOfficeManagerInsights } from './technicalOfficeInsightsServ
 import { getSalesDashboard } from './salesDashboardService';
 import { changeQuotationSalesOwner } from './quotationSalesOwnerService';
 import { resolveLegacyInquiryParam } from './legacyInquiryNumber';
+import { getCostingPreview } from './costingPreviewService';
 
 export const quotationFlowRouter = Router();
 // Item 6: an old INQ number of a renumbered Sales quotation still opens it.
@@ -136,6 +137,8 @@ quotationFlowRouter.get('/departments/:department/quotations', route((req, actor
 
 quotationFlowRouter.get('/quotations/:id', route((req, actor) => getQuotationFlow(req.params.id, actor)));
 quotationFlowRouter.post('/quotations/:id/actions', route((req, actor) => runQuotationFlowAction(req.params.id, req.body || {}, actor)));
+// Costing's cost preview before Costing done: computed on request, saves and locks nothing.
+quotationFlowRouter.get('/quotations/:id/cost-preview', route((req, actor) => getCostingPreview(req.params.id, actor)));
 quotationFlowRouter.patch('/quotations/:id/routing', route((req, actor) => setQuotationRouting(req.params.id, req.body || {}, actor)));
 quotationFlowRouter.post('/quotations/:id/sales-owner', route((req, actor) => changeQuotationSalesOwner(req.params.id, req.body || {}, actor)));
 

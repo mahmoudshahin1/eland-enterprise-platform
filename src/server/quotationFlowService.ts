@@ -194,7 +194,7 @@ export async function listTechnicalOfficeEngineers(actor: RequestActor) {
 // ---------------------------------------------------------------------------------------------
 // Loading a version and its path
 
-async function loadVersion(inquiryId: string) {
+export async function loadVersion(inquiryId: string) {
   const prisma = prismaOrThrow();
   const inquiry = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
@@ -246,7 +246,7 @@ async function salesOwnerForSend(version: LoadedVersion, who: { id: string; role
   return (await salesOwnersOf(version)).ownerUserIds.includes(who.id);
 }
 
-function stateOf(version: LoadedVersion): FlowState {
+export function stateOf(version: LoadedVersion): FlowState {
   const f = version.quotationFlow;
   if (!f) return { stage: 'SALES', toStatus: 'NOT_SENT', holderUserId: null, lastHolderUserId: null, roundNo: 0 };
   return {
@@ -417,7 +417,7 @@ function departmentOfAction(action: FlowAction): string {
 }
 
 /** A quotation that was never on the path joins it only as a draft: one already quoted before the path stays where it is. */
-function canJoinPath(version: { quotationFlow: unknown; status: string; commercialMetadata: unknown }): boolean {
+export function canJoinPath(version: { quotationFlow: unknown; status: string; commercialMetadata: unknown }): boolean {
   return Boolean(version.quotationFlow) || version.status === 'DRAFT' || Boolean(metadataRecord(version.commercialMetadata)[FLOW_LOCK_META_KEY]);
 }
 

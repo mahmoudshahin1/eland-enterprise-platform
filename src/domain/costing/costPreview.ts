@@ -1,0 +1,177 @@
+/**
+ * Costing's cost preview (pure): what Costing done would lock, shaped for the Costing box before the step.
+ *
+ * Every number comes from the cost sheet engine run Costing done itself runs (in a dry run); this module only splits
+ * the engine's own result into the parts Costing reads (metal, other materials, scrap, drums, overheads, freight)
+ * and adds the lines up. The line total is the engine's total, exactly the one Costing done locks.
+ */
+import { roundMoney } from '../inquiryLineValue';
+import type { CostSheetEstimateInput, CostSheetEstimateResult } from './costSheetTypes';
+
+/** The parts of a line's cost, in the quotation currency, for the whole line (all its metres). */
+export interface CostPreviewParts {
+  /** Copper and aluminium, priced from the metal rates. */
+  metal: number;
+  /** Every other raw material of the BOM. */
+  otherMaterials: number;
+  /** The extra material the scrap rules (or the drum cut lengths) add. */
+  scrap: number;
+  /** The drums (packing). */
+  drums: number;
+  /** Manufacturing, finance and general overheads. */
+  overheads: number;
+  /** Freight and insurance from the container study (0 when none is included). */
+  shipping: number;
+}
+
+export interface CostPreviewLine {
+  lineNumber: number;
+  materialNumber: string | null;
+  description: string | null;
+  /** Metres the Technical Office put on drums (Cutting & Drums). */
+  metres: number;
+  drums: number;
+  /** Null when the line cannot be costed (see blocker). */
+  costPerMetre: number | null;
+  lineTotal: number | null;
+  parts: CostPreviewParts | null;
+  /** What stops Costing done on this line; null when Costing done would lock it. */
+  blocker: string | null;
+}
+
+export interface CostPreviewMetal {
+  metal: 'Copper' | 'Aluminium';
+  /** LME cash price the engine used, USD per tonne. */
+  usdPerTonne: number;
+  /** Where the price came from, in plain words. */
+  source: string;
+  /** Quote date of the price, YYYY-MM-DD; null when the quotation header gives none. */
+  quoteDate: string | null;
+}
+
+export interface CostPreviewExchangeRate {
+  /** One unit of this currency... */
+  currency: string;
+  /** ...is this many units of toCurrency (the cost sheet's base currency). */
+  rate: number;
+  toCurrency: string;
+  source: string;
+  /** Date the rate applies from, YYYY-MM-DD; null when it has no date (a rate typed on the quotation). */
+  date: string | null;
+}
+
+export interface CostPreview {
+  inquiryId: string;
+  inquiryNumber: string;
+  versionNo: number;
+  /** When the preview was computed (ISO). */
+  computedAt: string;
+  /** The currency of every amount below (the quotation currency the costing uses). */
+  currency: string | null;
+  lines: CostPreviewLine[];
+  /** Sum of the line totals of the lines that can be costed. */
+  total: number | null;
+  /** True when every line can be costed (Costing done would lock this preview). */
+  complete: boolean;
+  /** A reason that stops Costing done for the whole quotation (no cables), else null. */
+  quotationBlocker: string | null;
+  metals: CostPreviewMetal[];
+  exchangeRates: CostPreviewExchangeRate[];
+}
+
+/** What the engine gave for one line (the same objects Costing done saves in the locked calculation). */
+export interface CostPreviewEngineLine {
+  /** The line total the engine computed (the one Costing done locks). */
+  lineTotal: number;
+  lengthMeters: number;
+  input: CostSheetEstimateInput;
+  result: CostSheetEstimateResult;
+}
+
+/** Splits the engine's result for one line into the parts Costing reads (quotation currency, whole line). */
+export function costPreviewParts(engine: Pick<CostPreviewEngineLine, 'input' | 'result'>): CostPreviewParts {
+  const { input, result } = engine;
+  const q = result.quoteRate;
+  const km = result.km;
+  const metalCodes = new Set(input.materials.filter((m) => m.metal).map((m) => m.code));
+  let metal = 0;
+  let other = 0;
+  let scrap = 0;
+  for (const l of result.lines) {
+    const base = (l.kgPerKm * l.costPerKg) / q;
+    if (metalCodes.has(l.materialCode)) metal += base;
+    else other += base;
+    scrap += (l.kgPerKm * l.scrapFraction * l.costPerKg) / q;
+  }
+  return {
+    metal: roundMoney(metal * km),
+    otherMaterials: roundMoney(other * km),
+    scrap: roundMoney(scrap * km),
+    drums: roundMoney((result.drumCostPerKm / q) * km),
+    overheads: roundMoney((result.costPerKm - result.materialPerKmQuote) * km),
+    shipping: roundMoney(result.shipping),
+  };
+}
+
+/** One line of the preview: its numbers when the engine priced it and nothing blocks it, else its blocker. */
+export function costPreviewLine(input: {
+  lineNumber: number;
+  materialNumber: string | null;
+  description: string | null;
+  metres: number;
+  drums: number;
+  engine: CostPreviewEngineLine | null;
+  blocker: string | null;
+}): CostPreviewLine {
+  const priced = input.engine && !input.blocker ? input.engine : null;
+  return {
+    lineNumber: input.lineNumber,
+    materialNumber: input.materialNumber,
+    description: input.description,
+    metres: input.metres,
+    drums: input.drums,
+    costPerMetre: priced && priced.lengthMeters > 0 ? Math.round((priced.lineTotal / priced.lengthMeters) * 10000) / 10000 : null,
+    lineTotal: priced ? roundMoney(priced.lineTotal) : null,
+    parts: priced ? costPreviewParts(priced) : null,
+    blocker: priced || input.blocker ? input.blocker : 'the costing engine did not price this cable',
+  };
+}
+
+/** The quotation total of the lines that can be costed; complete only when every line can be and there is one. */
+export function costPreviewTotal(lines: readonly CostPreviewLine[], quotationBlocker: string | null): { total: number | null; complete: boolean } {
+  const priced = lines.filter((l) => l.lineTotal !== null);
+  const total = priced.length ? roundMoney(priced.reduce((n, l) => n + (l.lineTotal ?? 0), 0)) : null;
+  return { total, complete: !quotationBlocker && lines.length > 0 && priced.length === lines.length };
+}
+
+/** The metal header source, in plain words. */
+export function metalSourceLabel(source: string | null | undefined, marketPriceId: string | null | undefined): string {
+  if (source === 'INQUIRY_OVERRIDE') return 'Set on the quotation';
+  if (source === 'SYSTEM_DEFAULT' || marketPriceId) return 'Published market price';
+  return 'On the quotation';
+}
+
+/** Where an exchange rate came from, in plain words. */
+export function exchangeRateSourceLabel(source: string): string {
+  switch (source) {
+    case 'GOVERNED_TABLE':
+      return 'Exchange rate table';
+    case 'GOVERNED_TABLE_VIA_BASE':
+      return 'Exchange rate table (through the base currency)';
+    case 'INQUIRY_EXCHANGE_RATE':
+    case 'INQUIRY_RAW_MATERIAL_RATE':
+      return 'Set on the quotation';
+    default:
+      return 'Exchange rate table';
+  }
+}
+
+/** The metals the costed lines use (from their BOM), in a fixed order. */
+export function metalsUsed(inputs: readonly CostSheetEstimateInput[]): Array<'CU' | 'AL'> {
+  const used = new Set<string>();
+  for (const input of inputs) {
+    const inBom = new Set(input.bom.map((b) => b.materialCode));
+    for (const m of input.materials) if (m.metal && inBom.has(m.code)) used.add(m.metal);
+  }
+  return (['CU', 'AL'] as const).filter((m) => used.has(m));
+}

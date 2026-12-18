@@ -19,6 +19,7 @@ import {
   FxSnapshotEntry,
   GovernedExchangeRateRecord,
   normalizeCostingCurrency,
+  type FxConversionContext,
 } from '../domain/currencyConversion';
 import { resolveAllExtensionLayers } from './costingExtensionLayers';
 import type { ExtensionLayerResult } from './costingExtensionLayers';
@@ -31,6 +32,7 @@ import {
   buildInquiryMetalPricingFromMetadata,
   buildMetalPricingSnapshot,
   normalizePricingCategory,
+  type InquiryMetalPricing,
 } from '../domain/inquiryMetalPricing';
 import type { V2CostingLineageStamp } from '../domain/v2CostingRequestService';
 import { extractPriceIdMap } from '../domain/v2CostingRequestService';
@@ -295,7 +297,16 @@ function buildFxContextForRequest(
   return base;
 }
 
-export async function executeCostingPreview(request: StructuredCostingRequest): Promise<CostingPreviewResult> {
+/** What a dry run (Costing's cost preview) knows the costing write path would have made true before the costing. */
+export interface CostingPreviewOverrides {
+  /** The cable's engineering mapping as the costing auto-approval would leave it (nothing was written). */
+  engineeringMapping?: { status: string; revision: number };
+}
+
+export async function executeCostingPreview(
+  request: StructuredCostingRequest,
+  overrides: CostingPreviewOverrides = {}
+): Promise<CostingPreviewResult> {
   const prisma = requirePrisma();
   const matNo = request.materialNumber.trim();
   const effectiveBomVersion = await resolveEffectiveBomVersion(matNo, new Date(request.costingDate), request.bomVersion);
@@ -311,7 +322,7 @@ export async function executeCostingPreview(request: StructuredCostingRequest): 
   const val = validateCostingRequestInputs(costingReq);
   const baseBlocking: string[] = [...val.errors];
 
-  const [cable, mapping, governedBoms, sourceBoms, conflicts, rawMaterials, approvedPrices, scrapRules, governedExchangeRates] =
+  const [cable, storedMapping, governedBoms, sourceBoms, conflicts, rawMaterials, approvedPrices, scrapRules, governedExchangeRates] =
     await Promise.all([
       prisma.cableMaster.findUnique({ where: { materialNumber: matNo } }),
       prisma.cableEngineeringMapping.findFirst({ where: { materialNumber: matNo, isCurrent: true } }),
@@ -329,6 +340,21 @@ export async function executeCostingPreview(request: StructuredCostingRequest): 
   if (!cable) {
     return notReadyResult(request, val, [`Cable Master "${matNo}" not found.`], 'CABLE_NOT_FOUND');
   }
+  // A dry run reads the mapping as the auto-approval would leave it: created from the Cable Master when missing,
+  // its empty fields filled from it, with the approved status.
+  const mappingOverride = overrides.engineeringMapping;
+  const mapping = mappingOverride
+    ? {
+        status: mappingOverride.status,
+        revision: mappingOverride.revision,
+        family: storedMapping?.family ?? cable.family,
+        voltage: storedMapping?.voltage ?? cable.voltage,
+        conductor: storedMapping?.conductor ?? cable.conductor,
+        conductorSize: storedMapping?.conductorSize ?? cable.conductorSize,
+        cores: storedMapping?.cores ?? cable.cores,
+        insulation: storedMapping?.insulation ?? cable.insulation,
+      }
+    : storedMapping;
 
   const rmMap = new Map(
     rawMaterials.map((r) => [
@@ -751,6 +777,11 @@ export interface InquiryLineCostingComputeHooks {
   inquiryMetadata?: Record<string, unknown>;
   /** The drum rows of a drum plan that is not in the database yet. */
   drumPlanRows?: Array<{ drumCode: string; numberOfDrums: number; cuttingLengthM: number }>;
+  /**
+   * Costing's cost preview: the same computation, with the persist path's governance write (the engineering
+   * mapping auto-approval) only worked out, not made. Needs inquiryMetadata so no metal rate is written either.
+   */
+  dryRun?: boolean;
 }
 
 type ExtensionStamp = {
@@ -774,6 +805,8 @@ export interface ComputedInquiryLineCosting {
   inputSnapshot: Record<string, unknown>;
   referenceSnapshot: Record<string, unknown>;
   outputSnapshot: Record<string, unknown>;
+  /** The metal prices and FX context the cost sheet engine was given (read by Costing's cost preview; not saved). */
+  costSheetContext: { metalPricing: InquiryMetalPricing; fxContext: FxConversionContext };
 }
 
 export type InquiryLineCostingComputeOutcome =
@@ -815,6 +848,7 @@ export async function computeInquiryLineCosting(
     csPin = pin;
   }
 
+  if (hooks.dryRun && !hooks.inquiryMetadata) throw new Error('A costing dry run needs the inquiry metadata.');
   if (options.inquiryId && options.persist && !request.previewOnly) {
     const snapped = hooks.inquiryMetadata ?? (await snapshotMissingInquiryMetalPrices(options.inquiryId));
     request = { ...request, commercialMetadata: snapped };
@@ -833,11 +867,15 @@ export async function computeInquiryLineCosting(
     previewOnly: request.previewOnly,
   };
 
+  const overrides: CostingPreviewOverrides = {};
   if (options.persist && !request.previewOnly) {
-    await ensureEngineeringMappingApprovedForCosting(request.materialNumber.trim(), actor);
+    const mapping = await ensureEngineeringMappingApprovedForCosting(request.materialNumber.trim(), actor, { dryRun: hooks.dryRun });
+    if (hooks.dryRun && mapping.status === 'READY' && 'revision' in mapping) {
+      overrides.engineeringMapping = { status: 'APPROVED', revision: mapping.revision };
+    }
   }
 
-  const preview = await executeCostingPreview(previewRequest);
+  const preview = await executeCostingPreview(previewRequest, overrides);
 
   const costSheetMetalPricing = await metalPricingForCosting(
     request.commercialMetadata as Record<string, unknown> | undefined,
@@ -1032,6 +1070,7 @@ export async function computeInquiryLineCosting(
       inputSnapshot,
       referenceSnapshot,
       outputSnapshot,
+      costSheetContext: { metalPricing: costSheetMetalPricing, fxContext: costSheetFx },
     },
   };
 }
