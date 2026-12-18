@@ -620,17 +620,25 @@ const METAL_KEY = /^(copper|aluminium|metal)/i;
 const metalFields = (meta: Record<string, unknown>) =>
   JSON.stringify(Object.keys(meta).filter((k) => METAL_KEY.test(k)).sort().map((k) => [k, meta[k]]));
 
+interface LineCostingOutcome {
+  /** Why Costing done cannot lock this line's costing; null when it can. */
+  reason: string | null;
+  /** The engine's costing of the line, when the engine priced it (also when a reason still refuses it). */
+  computed: ComputedInquiryLineCosting | null;
+}
+
 /**
- * Costs one prepared line with the V2 costing engine, on the drum plan about to be written. Returns why it cannot
- * be costed, or null once line.costing holds the costing to save. A cost is never made up: a line the engine does
- * not price completely, or prices at zero, is refused.
+ * Costs one prepared line with the V2 costing engine, on the drum plan about to be written. Returns the costing
+ * and, when it cannot be locked, why. A cost is never made up: a line the engine does not price completely, or
+ * prices at zero, is refused. With dryRun (the cost preview) the engine runs the same way and writes nothing.
  */
 async function costPreparedLine(
   inquiry: { id: string; currency: string | null; inquiryDate: Date | null; incoterms: string | null; commercialMetadata: unknown },
   line: PreparedCostingDoneLine,
   inquiryMetadata: Record<string, unknown>,
-  actor: RequestActor
-): Promise<string | null> {
+  actor: RequestActor,
+  dryRun: boolean
+): Promise<LineCostingOutcome> {
   // The drum plan's total is every metre of the line (all drums, all cutting lengths), so it is costed once:
   // quantity 1. The line's requestedQuantity is the drum count the Technical Office saved (Cutting & Drums), and
   // the cost sheet orders lengthMeters x quantity, so passing it would cost the line once per drum.
@@ -645,7 +653,7 @@ async function costPreparedLine(
     1,
     { previewOnly: false, inquiryLineId: line.lineId }
   );
-  if ('error' in request) return `costing cannot start: ${request.error}`;
+  if ('error' in request) return { reason: `costing cannot start: ${request.error}`, computed: null };
   const outcome = await computeInquiryLineCosting(
     request,
     actor,
@@ -653,13 +661,22 @@ async function costPreparedLine(
     {
       inquiryMetadata,
       drumPlanRows: line.handoff.lines.map((l) => ({ drumCode: l.drumCode, numberOfDrums: l.numberOfDrums, cuttingLengthM: l.cuttingLengthM })),
+      dryRun,
     }
   );
   if (outcome.kind !== 'ready') {
     const reasons = outcome.result.blockingReasons.filter(Boolean);
-    return `costing is not ready: ${reasons.length ? reasons.join('; ') : outcome.result.errorCode || 'the costing engine did not price this cable'}`;
+    return {
+      reason: `costing is not ready: ${reasons.length ? reasons.join('; ') : outcome.result.errorCode || 'the costing engine did not price this cable'}`,
+      computed: null,
+    };
   }
   const { computed } = outcome;
+  return { reason: costingLockRefusal(computed), computed };
+}
+
+/** Why a priced line's costing is not locked (a missing price costed at 0, a zero cost); null when it can be. */
+function costingLockRefusal(computed: ComputedInquiryLineCosting): string | null {
   // The cost sheet costs a raw material without an approved price at 0 and only warns; Costing done does not
   // lock a cost built on a missing price.
   const unpriced = [
@@ -678,28 +695,73 @@ async function costPreparedLine(
       ? `drum ${drums[0]} has no price in the Drum Master, so its packing cannot be costed`
       : `drums ${drums.length ? drums.join(', ') : 'of this cable'} have no price in the Drum Master, so their packing cannot be costed`;
   }
-  line.costing = computed;
   return null;
 }
 
+/** One line as the Costing done checks saw it. */
+export interface CheckedCostingDoneLine {
+  lineId: string;
+  lineNumber: number;
+  materialNumber: string | null;
+  cableDescription: string | null;
+  /** The Technical Office's Cutting & Drums of the line (drums and metres), as saved. */
+  drumRows: Array<{ drumCode: string; numberOfDrums: number; cuttingLengthM: number }>;
+  /** The plans and costing to write; null when the line was refused before costing. */
+  prepared: PreparedCostingDoneLine | null;
+  /** The engine's costing; null when the line was refused before (or by) the engine. */
+  computed: ComputedInquiryLineCosting | null;
+  /** Why Costing done refuses this line; null when it would lock it. */
+  reason: string | null;
+}
+
+/** What the Costing done checks found, line by line (shared by Costing done and the cost preview). */
+export interface CostingDoneChecks {
+  inquiryId: string;
+  inquiryNumber: string;
+  lines: CheckedCostingDoneLine[];
+  /** A refusal of the whole quotation (no cables to cost), else null. */
+  quotationRefusal: string | null;
+  /** The quotation header the costing read, with any missing published metal rate filled (not saved here). */
+  inquiryMetadata: Record<string, unknown> | null;
+  metal: PreparedCostingDone['metal'];
+}
+
 /**
- * Reads and checks every line. Returns the lines that cannot be costed, or the rows to write. Writes nothing.
+ * The Costing done checks and costing, writing nothing. Costing done stops before the engine when a line is
+ * refused (as it always did); the cost preview (wholeQuotation) costs every line it can, so it shows every reason
+ * and every number at once. Both call the same prepare and engine code.
  */
-export async function prepareCostingDone(
+async function checkCostingDone(
   version: { id: string; inquiryNumber: string },
-  actor: RequestActor
-): Promise<{ refusals: CostingDoneRefusal[] } | { prepared: PreparedCostingDone }> {
+  actor: RequestActor,
+  mode: { dryRun: boolean; wholeQuotation: boolean }
+): Promise<CostingDoneChecks> {
   const prisma = prismaOrThrow();
   const lines = await loadCostingLines(prisma, version.id);
-  if (lines.length === 0) return { refusals: [{ lineNumber: 0, reason: NO_CABLES_TO_COST }] };
-  const refusals: CostingDoneRefusal[] = [];
-  const prepared: PreparedCostingDoneLine[] = [];
+  const checks: CostingDoneChecks = {
+    inquiryId: version.id,
+    inquiryNumber: version.inquiryNumber,
+    lines: [],
+    quotationRefusal: lines.length === 0 ? NO_CABLES_TO_COST : null,
+    inquiryMetadata: null,
+    metal: null,
+  };
   for (const line of lines) {
     const outcome = await prepareLine(version.inquiryNumber, line, actor);
-    if ('refusal' in outcome) refusals.push({ lineNumber: line.lineNumber, reason: outcome.refusal });
-    else prepared.push(outcome.prepared);
+    const drumRows = technicalDrumRows(line.drumSchedule, effectiveLineTolerance(line)).rows;
+    checks.lines.push({
+      lineId: line.id,
+      lineNumber: line.lineNumber,
+      materialNumber: String(line.materialNumber ?? '').trim() || null,
+      cableDescription: line.cableDescription,
+      drumRows: drumRows.map((r) => ({ drumCode: r.drumCode, numberOfDrums: r.numberOfDrums, cuttingLengthM: r.cuttingLengthM })),
+      prepared: 'prepared' in outcome ? outcome.prepared : null,
+      computed: null,
+      reason: 'refusal' in outcome ? outcome.refusal : null,
+    });
   }
-  if (refusals.length > 0) return { refusals };
+  const toCost = checks.lines.filter((l) => l.prepared);
+  if (toCost.length === 0 || (!mode.wholeQuotation && checks.lines.some((l) => l.reason))) return checks;
 
   // The V2 costing of every line, on the plans above. Missing published metal rates are filled as the V2 costing
   // always does, but saved with the step instead of before it.
@@ -710,19 +772,37 @@ export async function prepareCostingDone(
   const metalInputs = await inquiryMetalPriceSnapshotInputs(version.id);
   const metalPatch = metalInputs ? metalHeaderPatchFromPublished(metalInputs.meta, metalInputs.quotes, metalInputs.required) : {};
   const inquiryMetadata = { ...(metalInputs?.meta ?? {}), ...metalPatch };
-  for (const line of prepared) {
-    const reason = await costPreparedLine(inquiry, line, inquiryMetadata, actor);
-    if (reason) refusals.push({ lineNumber: line.lineNumber, reason });
+  checks.inquiryMetadata = inquiryMetadata;
+  checks.metal = metalInputs ? { quotes: metalInputs.quotes, required: metalInputs.required, patch: metalPatch } : null;
+  for (const line of toCost) {
+    const outcome = await costPreparedLine(inquiry, line.prepared!, inquiryMetadata, actor, mode.dryRun);
+    line.computed = outcome.computed;
+    line.reason = outcome.reason;
   }
+  return checks;
+}
+
+/**
+ * Reads and checks every line. Returns the lines that cannot be costed, or the rows to write. Writes nothing.
+ */
+export async function prepareCostingDone(
+  version: { id: string; inquiryNumber: string },
+  actor: RequestActor
+): Promise<{ refusals: CostingDoneRefusal[] } | { prepared: PreparedCostingDone }> {
+  const checks = await checkCostingDone(version, actor, { dryRun: false, wholeQuotation: false });
+  if (checks.quotationRefusal) return { refusals: [{ lineNumber: 0, reason: checks.quotationRefusal }] };
+  const refusals = checks.lines.filter((l) => l.reason).map((l) => ({ lineNumber: l.lineNumber, reason: l.reason! }));
   if (refusals.length > 0) return { refusals };
-  return {
-    prepared: {
-      inquiryId: version.id,
-      inquiryNumber: version.inquiryNumber,
-      lines: prepared,
-      metal: metalInputs ? { quotes: metalInputs.quotes, required: metalInputs.required, patch: metalPatch } : null,
-    },
-  };
+  const lines = checks.lines.map((l) => ({ ...l.prepared!, costing: l.computed }));
+  return { prepared: { inquiryId: version.id, inquiryNumber: version.inquiryNumber, lines, metal: checks.metal } };
+}
+
+/**
+ * Costing's cost preview: the Costing done checks and costing on the whole quotation, as a dry run. Nothing is
+ * written (no plan, costing, mapping approval, metal rate, number or audit entry) and nothing is locked.
+ */
+export function dryRunCostingDone(version: { id: string; inquiryNumber: string }, actor: RequestActor): Promise<CostingDoneChecks> {
+  return checkCostingDone(version, actor, { dryRun: true, wholeQuotation: true });
 }
 
 /**

@@ -473,3 +473,7 @@ src/components/quotation-flow/DepartmentBoxOpen.dom.test.tsx
 src/components/internal/administrationLabels.test.ts
 src/components/layout/PageNotFoundNotice.test.tsx
 src/components/internal/CostingHubHistory.dom.test.tsx
+src/domain/costing/costPreview.test.ts
+src/server/costingPreview.db.test.ts
+src/components/quotation-flow/CostPreviewPanel.test.tsx
+src/components/quotation-flow/CostPreview.dom.test.tsx

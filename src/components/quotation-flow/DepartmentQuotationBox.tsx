@@ -18,7 +18,8 @@ import { OlderVersionBanner } from './OlderVersionBanner';
 import { WorkflowButton } from './WorkflowButton';
 import { ToFlowFilters, ToFlowTable, useFlowPage, type ToFlowColumn } from './ToFlowParts';
 import { EMPTY_FILTER, type FlowFilterValue } from './ToFlowModel';
-import { DEPT_BOX_TEXT, DEPT_SHOWS_TECHNICAL_VIEW, deptActions, type DeptBoxDepartment, type CostingScope } from './DeptBoxModel';
+import { COSTING_DONE_BELOW_HINT, DEPT_BOX_TEXT, DEPT_SHOWS_TECHNICAL_VIEW, splitDeptActions, type DeptBoxDepartment, type CostingScope } from './DeptBoxModel';
+import { CostPreviewAndFinish } from './CostPreviewPanel';
 import { CostingTechnicalView } from './CostingTechnicalView';
 
 const PAGE_SIZE = 20;
@@ -151,7 +152,7 @@ export const DepartmentQuotationBox: React.FC<{
     { fallbackMs: 30_000, enabled: Boolean(token), paused: Boolean(action) }
   );
 
-  const buttons = detail ? deptActions(department, detail.availableActions) : [];
+  const { top: buttons, afterPreview } = detail ? splitDeptActions(department, detail.availableActions) : { top: [], afterPreview: [] };
 
   const onDone = async (done: FlowAction) => {
     setAction(null);
@@ -259,7 +260,7 @@ export const DepartmentQuotationBox: React.FC<{
                     </button>
                   ))
                 ) : (
-                  <span className="text-[13px] text-slate-600">{text.readOnly}</span>
+                  <span className="text-[13px] text-slate-600">{afterPreview.length > 0 ? COSTING_DONE_BELOW_HINT : text.readOnly}</span>
                 )}
                 <WorkflowButton inquiryId={detail.inquiryId} className="eq-btn2 ml-auto" />
                 <button type="button" className="eq-btn2" onClick={() => onSelect(null)}>
@@ -274,6 +275,9 @@ export const DepartmentQuotationBox: React.FC<{
       </div>
 
       {detail && DEPT_SHOWS_TECHNICAL_VIEW[department] && <CostingTechnicalView token={token} flow={detail} reloadKey={reloadKey} />}
+      {detail && afterPreview.length > 0 && (
+        <CostPreviewAndFinish token={token} inquiryId={detail.inquiryId} reloadKey={reloadKey} actions={afterPreview} onAction={setAction} />
+      )}
 
       {detail && action && (
         <FlowActionDialog

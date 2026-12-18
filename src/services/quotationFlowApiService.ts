@@ -4,6 +4,9 @@
  */
 import { HttpError, httpClient } from '../api/httpClient';
 import { fileToBase64 } from './rfqIntakeApiService';
+import type { CostPreview } from '../domain/costing/costPreview';
+
+export type { CostPreview, CostPreviewLine, CostPreviewParts, CostPreviewMetal, CostPreviewExchangeRate } from '../domain/costing/costPreview';
 
 export type MarketRegion = 'LOCAL' | 'EXPORT_EUROPE' | 'EXPORT_AFRICA';
 export type QuotationPriority = 'NORMAL' | 'URGENT';
@@ -613,6 +616,8 @@ export const quotationFlowApi = {
   changeSalesOwner: (token: string, inquiryId: string, userId: string) =>
     httpClient.post<QuotationFlowDetail>(`${BASE}/quotations/${id(inquiryId)}/sales-owner`, { userId }, { token }),
 
+  /** Costing: what Costing done would lock, computed now and saved nowhere (dry run). */
+  costPreview: (token: string, inquiryId: string) => httpClient.get<CostPreview>(`${BASE}/quotations/${id(inquiryId)}/cost-preview`, { token }),
   technical: (token: string, inquiryId: string) => httpClient.get<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical`, { token }),
   addLine: (token: string, inquiryId: string, input: { materialNumber: string; requestedLengthMeters?: number }) =>
     httpClient.post<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical/lines`, input, { token }),

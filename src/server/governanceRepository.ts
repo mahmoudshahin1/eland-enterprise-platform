@@ -622,14 +622,40 @@ async function writeMappingAudit(input: {
 }
 
 /**
+ * The steps the costing auto-approval takes from the cable's current mapping status (null: no mapping yet, so a
+ * DRAFT is created first). Pure: the write path and the dry run (cost preview) both follow it.
+ */
+export function engineeringMappingCostingSteps(status: string | null): {
+  create: boolean;
+  alreadyApproved: boolean;
+  submit: boolean;
+  approve: boolean;
+} {
+  const from = status ?? 'DRAFT';
+  const create = status === null;
+  if (from === 'APPROVED') return { create, alreadyApproved: true, submit: false, approve: false };
+  if (from === 'REJECTED' || from === 'CANCELLED') return { create, alreadyApproved: false, submit: false, approve: false };
+  const submit = from === 'DRAFT';
+  if (submit && !validateWorkflowTransition(from as MappingWorkflowStatus, 'SUBMITTED').valid) {
+    return { create, alreadyApproved: false, submit: false, approve: false };
+  }
+  const beforeApproval = (submit ? 'SUBMITTED' : from) as MappingWorkflowStatus;
+  return { create, alreadyApproved: false, submit, approve: validateWorkflowTransition(beforeApproval, 'APPROVED').valid };
+}
+
+/**
  * Persist-path costing helper: create a missing mapping from Cable Master SOURCE fields
  * and auto-approve DRAFT / SUBMITTED / UNDER_REVIEW so Gate 1 can pass.
  * Does not invent suggested description values, does not auto-approve REJECTED/CANCELLED,
  * and does not touch BOM or price gates.
+ *
+ * With dryRun (the Costing cost preview) nothing is written: it answers what the mapping would be after these
+ * steps (status READY with the revision Gate 1 would read, or BLOCKED).
  */
 export async function ensureEngineeringMappingApprovedForCosting(
   materialNumber: string,
-  actor: { id?: string; name?: string; email?: string }
+  actor: { id?: string; name?: string; email?: string },
+  options: { dryRun?: boolean } = {}
 ) {
   const prisma = requirePrisma();
   const cable = await prisma.cableMaster.findUnique({ where: { materialNumber } });
@@ -640,6 +666,17 @@ export async function ensureEngineeringMappingApprovedForCosting(
   let current = await prisma.cableEngineeringMapping.findFirst({
     where: { materialNumber, isCurrent: true },
   });
+  const steps = engineeringMappingCostingSteps(current?.status ?? null);
+  if (options.dryRun) {
+    const ready = steps.alreadyApproved || steps.approve;
+    return {
+      status: ready ? ('READY' as const) : ('BLOCKED' as const),
+      mappingId: current?.id ?? null,
+      autoApproved: steps.approve,
+      created: steps.create,
+      revision: current?.revision ?? 1,
+    };
+  }
 
   let created = false;
   if (!current) {
@@ -690,20 +727,12 @@ export async function ensureEngineeringMappingApprovedForCosting(
     });
   }
 
-  if (current.status === 'APPROVED') {
+  if (steps.alreadyApproved) {
     return { status: 'READY' as const, mappingId: current.id, autoApproved: false, created };
   }
 
-  if (current.status === 'REJECTED' || current.status === 'CANCELLED') {
-    return { status: 'BLOCKED' as const, mappingId: current.id, autoApproved: false, created };
-  }
-
   const previousStatus = current.status;
-  if (current.status === 'DRAFT') {
-    const submitCheck = validateWorkflowTransition(current.status, 'SUBMITTED');
-    if (!submitCheck.valid) {
-      return { status: 'BLOCKED' as const, mappingId: current.id, autoApproved: false, created };
-    }
+  if (steps.submit) {
     current = await prisma.cableEngineeringMapping.update({
       where: { id: current.id },
       data: {
@@ -723,8 +752,7 @@ export async function ensureEngineeringMappingApprovedForCosting(
     });
   }
 
-  const approveCheck = validateWorkflowTransition(current.status, 'APPROVED');
-  if (!approveCheck.valid) {
+  if (!steps.approve) {
     return { status: 'BLOCKED' as const, mappingId: current.id, autoApproved: false, created };
   }
 
