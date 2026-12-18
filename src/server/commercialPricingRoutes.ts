@@ -24,6 +24,8 @@ import {
   calculateCommercialSellingPrice,
 } from '../domain/commercialPricingEngine';
 import { getPrisma } from './db';
+import { salesPricingApprovalFor } from './salesPricingApproval';
+import { resolveCommercialQuotationId } from './commercialRepository';
 
 async function actorFromRequest(req: { headers: { authorization?: string } }) {
   return resolveRequestActor(req.headers.authorization);
@@ -368,6 +370,15 @@ export async function attachQuotationPricingRoutes(quotationsRouter: Router) {
     }
 
     try {
+      // Sales quotation: the same rule as the V2 Approve pricing (never the owner or whoever priced it).
+      const targetId = await resolveCommercialQuotationId(req.params.id);
+      const target = targetId
+        ? await getPrisma()?.commercialQuotation.findUnique({ where: { id: targetId }, select: { inquiryId: true, commercialOfferSnapshot: true } })
+        : null;
+      if (target) {
+        const view = await salesPricingApprovalFor(target.inquiryId, target, actor);
+        if (!view.canApprove) return res.status(403).json({ error: view.refusedReason, code: 'FORBIDDEN' });
+      }
       const approved = await approveQuotationPricing(req.params.id, req.body || {}, actor);
       res.json({ quotation: approved, message: 'Quotation commercial pricing approved successfully.' });
     } catch (err: any) {

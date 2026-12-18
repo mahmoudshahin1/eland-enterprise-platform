@@ -11,13 +11,16 @@ import {
   returnV2Quotation,
   reviseV2Quotation,
   fetchV2QuotationDocument,
+  type V2PricingApprovalDto,
   type V2QuotationDto,
   type V2QuotationReadinessDto,
 } from '../../../../services/v2QuotationApiService';
+import { WAITING_FOR_SALES_MANAGER_TEXT } from '../../../../domain/salesPricingApproval';
 import { Badge } from '../../../ui/Badge';
 import { AlertCircle, CheckCircle2, Download, FileText, MoreHorizontal, RefreshCw } from 'lucide-react';
 import { flowCostingDone, readFlowLockMeta } from '../../../../domain/quotationFlow';
 import {
+  approveStepView,
   groupReasons,
   limitReasonGroups,
   moneyLabel,
@@ -53,6 +56,7 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
   const waitingForCosting = Boolean(flowLock && !flowCostingDone(flowLock));
   const [readiness, setReadiness] = useState<V2QuotationReadinessDto | null>(null);
   const [quotation, setQuotation] = useState<V2QuotationDto | null>(null);
+  const [pricingApproval, setPricingApproval] = useState<V2PricingApprovalDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -90,9 +94,11 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
     setError(null);
     try {
       // The quotation first: readiness is asked for the next step only (no Issue reasons before a draft exists).
-      const q = (await fetchV2Quotation(jwtToken, inquiryId)).quotation;
+      const loaded = await fetchV2Quotation(jwtToken, inquiryId);
+      const q = loaded.quotation;
       // Shown at once, so a readiness failure does not hide an existing draft.
       setQuotation(q);
+      setPricingApproval(loaded.pricingApproval ?? null);
       const stage = readinessStageFor(quotationNextStep(q));
       try {
         setReadiness(stage ? await fetchV2QuotationReadiness(jwtToken, inquiryId, stage) : null);
@@ -139,6 +145,7 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
   }
 
   const step = quotationNextStep(quotation);
+  const approveView = approveStepView(step, pricingApproval);
   const badge = readiness ? readinessBadgeLabel(step, readiness.ready) : null;
   const blockingGroups = groupReasons(readiness?.blockingReasons ?? []);
   const warningGroups = groupReasons(readiness?.warnings ?? []);
@@ -276,7 +283,12 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
                 Price
               </button>
             )}
-            {step === 'APPROVE' && (
+            {approveView === 'WAITING' && (
+              <p className="text-xs text-slate-600" data-testid="v2-quotation-approve-waiting" title={pricingApproval?.refusedReason ?? undefined}>
+                {WAITING_FOR_SALES_MANAGER_TEXT}
+              </p>
+            )}
+            {approveView === 'BUTTON' && (
               <button
                 type="button"
                 data-testid="v2-quotation-approve"

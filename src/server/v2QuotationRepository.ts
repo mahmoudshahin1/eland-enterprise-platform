@@ -62,6 +62,7 @@ import type { VipCalculateSnapshot } from '../domain/vipOptionalComponents';
 import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from '../domain/salesWorkbench';
 import { assertVersionPriceable } from './inquiryVersionGuard';
 import { flowCostingDone, readFlowLockMeta } from '../domain/quotationFlow';
+import { assertCanApproveSalesPricing, notifySalesPricingWaiting, withSalesPricedBy } from './salesPricingApproval';
 import {
   draftQuotationPlaceholderNumber,
   internalOfferNumberLabel,
@@ -803,9 +804,12 @@ export async function persistV2QuotationPricing(
     });
   }
 
+  // A Sales quotation records who priced it: that person does not approve the pricing (owner decision 18 Dec).
+  const pricedBySnapshot = options?.vipCalculateSnapshot ? null : withSalesPricedBy(inquiry, quotation.commercialOfferSnapshot, actor);
   const updated = await prisma.commercialQuotation.update({
     where: { id: quotation.id },
     data: {
+      ...(pricedBySnapshot ? { commercialOfferSnapshot: asJson(pricedBySnapshot) } : {}),
       currency: inquiry.currency,
       incoterms: inquiry.incoterms,
       paymentTerms: inquiry.paymentTerms,
@@ -842,6 +846,15 @@ export async function persistV2QuotationPricing(
     message: `Priced V2 quotation ${quotationLogRef(quotation)}`,
   });
 
+  if (pricedBySnapshot) {
+    await notifySalesPricingWaiting({
+      inquiryId: inquiry.id,
+      label: `${inquiry.inquiryNumber} V${inquiry.versionNo ?? 1}`,
+      customerName: inquiry.customerName,
+      actor,
+    });
+  }
+
   return updated;
 }
 
@@ -863,6 +876,8 @@ export async function approveV2Quotation(inquiryId: string, actor: RequestActor)
   const quotation = await getV2CurrentQuotation(inquiryId, actor);
   if (!quotation) throwCode('No V2 quotation found.', 'NOT_FOUND');
   if (isQuotationIssued(quotation)) throwCode('Issued quotations are immutable.', 'BUSINESS_RULE_REQUIRED');
+  // Sales quotation: never the owner or whoever priced it; a Sales manager approves. Eland (VIP) keeps its approval.
+  await assertCanApproveSalesPricing(scoped.id, quotation, actor);
 
   // rc7: a mapped line's Cable Master TDS is its technical offer — attach it before the readiness check.
   await attachMissingLineTds(inquiryId, actor).catch(() => []);

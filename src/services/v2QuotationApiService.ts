@@ -73,10 +73,18 @@ export async function fetchV2QuotationReadiness(
   return request(token, `/${inquiryId}/quotation/readiness?stage=${encodeURIComponent(stage)}`);
 }
 
+/** Whether the signed-in user may approve the pricing (Sales quotations: never the owner or whoever priced it). */
+export interface V2PricingApprovalDto {
+  /** False for an Eland (VIP) inquiry, which keeps its own approval. */
+  applies: boolean;
+  canApprove: boolean;
+  refusedReason: string | null;
+}
+
 export async function fetchV2Quotation(
   token: string,
   inquiryId: string
-): Promise<{ quotation: V2QuotationDto | null }> {
+): Promise<{ quotation: V2QuotationDto | null; pricingApproval?: V2PricingApprovalDto | null }> {
   return request(token, `/${inquiryId}/quotation`);
 }
 

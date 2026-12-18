@@ -5,6 +5,12 @@
 
 export type QuotationNextStep = 'CREATE_DRAFT' | 'PRICE' | 'APPROVE' | 'ISSUE' | 'DONE';
 
+/** The server's answer on who may approve the pricing (absent on older servers and for customers). */
+export interface PricingApprovalInput {
+  canApprove: boolean;
+  refusedReason?: string | null;
+}
+
 export interface QuotationStepInput {
   issuedAt?: string | null;
   commercialPricingStatus?: string | null;
@@ -20,6 +26,15 @@ export function quotationNextStep(quotation: QuotationStepInput | null | undefin
   if (pricing === 'PRICING_APPROVED') return 'ISSUE';
   if (PRICED_WAITING.has(pricing)) return 'APPROVE';
   return 'PRICE';
+}
+
+/**
+ * The Approve pricing step for this user: the button, or a waiting line when the server says someone else approves
+ * (a Sales quotation's owner, or whoever priced it, waits for a Sales manager). Null on any other step.
+ */
+export function approveStepView(step: QuotationNextStep, approval: PricingApprovalInput | null | undefined): 'BUTTON' | 'WAITING' | null {
+  if (step !== 'APPROVE') return null;
+  return approval && !approval.canApprove ? 'WAITING' : 'BUTTON';
 }
 
 /**
