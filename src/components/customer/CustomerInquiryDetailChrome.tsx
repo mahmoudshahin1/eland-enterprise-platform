@@ -10,6 +10,7 @@ import {
 } from './customerInquiryDetailPresentation';
 import { InquiryLifecycleStepper } from './InquiryLifecycleStepper';
 import { CustomerRequestStageTrack } from './CustomerRequestStageTrack';
+import type { LoadCustomerRequestStage } from './useCustomerRequestStage';
 import type { CommercialInquiryDto } from '../../services/commercialInquiryApiService';
 
 // Item 10.6: the screen's other pieces live in their own files; these re-exports keep the old imports working.
@@ -87,11 +88,14 @@ export function CustomerInquiryDetailHero({
   actions,
   totalContractValue,
   headerForm,
+  loadCustomerStage,
 }: {
   inquiry: CommercialInquiryDto;
   actions?: React.ReactNode;
   totalContractValue?: CustomerInquiryTotalContractValue | null;
   headerForm?: any;
+  /** Reads the request's stage again after an action whose answer carries none. */
+  loadCustomerStage?: LoadCustomerRequestStage;
 }) {
   const navigate = useNavigate();
   const identity = customerBannerIdentity(inquiry);
@@ -120,7 +124,7 @@ export function CustomerInquiryDetailHero({
         actions={<CustomerInquiryJourneySummary inquiry={inquiry} totalContractValue={totalContractValue} />}
       />
       {actions}
-      <CustomerRequestStageTrack inquiryId={inquiry.id} stage={inquiry.customerStage} />
+      <CustomerRequestStageTrack inquiryId={inquiry.id} stage={inquiry.customerStage} refreshKey={inquiry} loadStage={loadCustomerStage} />
     </section>
   );
 }

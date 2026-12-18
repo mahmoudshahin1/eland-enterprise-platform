@@ -249,3 +249,64 @@ describe('Deep link and entity persisted on every in-app row', () => {
     assert.ok(String(rec.emails[0].bodyText).includes(`Open: https://app.example.com/internal/technical-office/requests/${REQ}`));
   });
 });
+
+/**
+ * Owner decision (18 Dec, D3): the customer is never told when an engineer is assigned or reassigned, even when an
+ * administrator configured a notification rule addressed to the customer for those events.
+ */
+describe('engineer assignment never reaches the customer (D3)', () => {
+  function withRules(rules: Array<Record<string, unknown>>) {
+    const made = makeDeps({
+      customerUsers: [{ userAccountId: 'c1', email: 'buyer@eland.com' }],
+      users: [
+        { id: 'eng-1', email: 'eng1@energya.com' },
+        { id: 'eng-0', email: 'eng0@energya.com' },
+      ],
+      roleMembers: [{ userId: 'tl-1', email: 'lead@energya.com' }],
+    });
+    const getPrisma = made.deps.getPrisma as unknown as () => Record<string, unknown>;
+    const prisma = getPrisma();
+    made.deps.getPrisma = (() => ({
+      ...prisma,
+      notificationRule: {
+        findMany: async (q: { where: { eventCode: string } }) => rules.filter((r) => r.eventCode === q.where.eventCode),
+      },
+    })) as never;
+    return made;
+  }
+  const rule = (eventCode: string, recipientType: string, recipientValue = '') => ({
+    code: `R-${eventCode}-${recipientType}`,
+    eventCode,
+    recipientType,
+    recipientValue,
+    active: true,
+    status: 'ACTIVE',
+  });
+  const assignCtx = { ...ctx, requestNumber: 'TCR-2026-000003', engineerUserId: 'eng-1', previousEngineerUserId: 'eng-0' };
+
+  for (const event of ['TO_ASSIGNED_TO_ENGINEER', 'TO_REASSIGNED_FROM_ENGINEER'] as const) {
+    it(`${event}: a rule addressed to the customer is ignored; only the engineer hears`, async () => {
+      const { deps, rec, queries } = withRules([rule(event, 'CUSTOMER'), rule(event, 'customer_users')]);
+      const result = await notifyWorkflowTransition(event, assignCtx, deps);
+      const engineer = event === 'TO_ASSIGNED_TO_ENGINEER' ? 'eng-1' : 'eng-0';
+      assert.deepEqual(rec.notifications.map((n) => n.userAccountId), [engineer]);
+      assert.deepEqual(rec.emails.map((e) => e.toAddress), [`${engineer.replace('-', '')}@energya.com`]);
+      assert.ok(!queries.some((q) => 'customerUser' in q), 'the customer users are never looked up');
+      assert.equal(result.inAppCreated, 1);
+    });
+
+    it(`${event}: a rule for staff still applies, and a mixed rule set still leaves the customer out`, async () => {
+      const { deps, rec, queries } = withRules([rule(event, 'CUSTOMER'), rule(event, 'ROLE', 'TECHNICAL_OFFICE_MANAGER')]);
+      await notifyWorkflowTransition(event, assignCtx, deps);
+      assert.deepEqual(rec.notifications.map((n) => n.userAccountId), ['tl-1']);
+      assert.deepEqual(rec.emails.map((e) => e.toAddress), ['lead@energya.com']);
+      assert.ok(!queries.some((q) => 'customerUser' in q));
+    });
+  }
+
+  it('other events keep their customer rules (Sales → Customer)', async () => {
+    const { deps, rec } = withRules([rule('TO_REJECTED', 'CUSTOMER')]);
+    await notifyWorkflowTransition('TO_REJECTED', assignCtx, deps);
+    assert.deepEqual(rec.notifications.map((n) => n.userAccountId), ['c1']);
+  });
+});

@@ -3,7 +3,7 @@
  * batch of inquiry versions: their custom cable states, whether Sales holds them, whether an offer was issued.
  */
 
-import { customerRequestStage, type CustomerRequestStage } from '../domain/customerRequestStage';
+import { customerRequestStage, customerRequestStageEnded, type CustomerRequestStage } from '../domain/customerRequestStage';
 import { isInquirySentOrSubmitted } from '../domain/inquiryPortalLifecycle';
 import { getPrisma } from './db';
 
@@ -15,7 +15,7 @@ export async function customerRequestStagesFor(inquiryIds: readonly string[]): P
   const [inquiries, requests, issued] = await Promise.all([
     prisma.commercialInquiry.findMany({
       where: { id: { in: ids } },
-      select: { id: true, status: true, commercialMetadata: true, salesAssigneeUserId: true },
+      select: { id: true, status: true, salesOutcome: true, commercialMetadata: true, salesAssigneeUserId: true },
     }),
     prisma.technicalOfficeRequest.findMany({
       where: { inquiryId: { in: ids }, customCableState: { not: null } },
@@ -33,8 +33,7 @@ export async function customerRequestStagesFor(inquiryIds: readonly string[]): P
   }
   const issuedIds = new Set(issued.map((q) => q.inquiryId));
   for (const inquiry of inquiries) {
-    const status = String(inquiry.status || '').toUpperCase();
-    if (status === 'CANCELLED') {
+    if (customerRequestStageEnded(inquiry)) {
       out.set(inquiry.id, null);
       continue;
     }

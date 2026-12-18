@@ -6,16 +6,25 @@ import {
   isCustomerRequestStage,
   type CustomerRequestStage,
 } from '../../domain/customerRequestStage';
+import { useCustomerRequestStage, type LoadCustomerRequestStage } from './useCustomerRequestStage';
 
 /**
  * "Where your request is": the five stages of an Eland (VIP) request, by department only (owner decision 18 Dec).
- * The stage comes from the server (customerStage); nothing is shown while the request is still a draft.
+ * The stage comes from the server (customerStage); nothing is shown while the request is still a draft. After an
+ * action whose answer carries no stage, `loadStage` reads it again (see useCustomerRequestStage).
  */
-export function CustomerRequestStageTrack({ inquiryId, stage: given }: { inquiryId: string; stage: CustomerRequestStage | string | null | undefined }) {
-  // An action's answer (Calculate, Send to Sales, ...) carries no stage: keep the last one read for this request.
-  const last = React.useRef<{ inquiryId: string; stage: CustomerRequestStage | string | null } | null>(null);
-  if (given !== undefined) last.current = { inquiryId, stage: given };
-  const stage = last.current?.inquiryId === inquiryId ? last.current.stage : null;
+export function CustomerRequestStageTrack({
+  inquiryId,
+  stage: given,
+  refreshKey,
+  loadStage,
+}: {
+  inquiryId: string;
+  stage: CustomerRequestStage | string | null | undefined;
+  refreshKey?: unknown;
+  loadStage?: LoadCustomerRequestStage;
+}) {
+  const stage = useCustomerRequestStage({ inquiryId, given, refreshKey, loadStage });
   if (!isCustomerRequestStage(stage)) return null;
   const steps = customerRequestSteps(stage);
   return (

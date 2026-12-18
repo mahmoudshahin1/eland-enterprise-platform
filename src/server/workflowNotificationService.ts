@@ -11,6 +11,7 @@ import { createUserNotification } from './userNotificationService';
 import { enqueueEmail } from './emailOutboxService';
 import { resolveNotificationEmailRecipients } from './email/notificationRecipients';
 import {
+  customerNeverNotifiedOf,
   distinctEmailAddresses,
   planWorkflowNotification,
   planWorkflowNotifications,
@@ -123,6 +124,10 @@ function renderRuleTemplate(template: string | null | undefined, event: string, 
   return template.replace(/\{\{\s*([A-Za-z]+)\s*\}\}/g, (_match, key: string) => values[key] ?? '');
 }
 
+function isCustomerRecipient(recipientType: unknown): boolean {
+  return ['CUSTOMER', 'CUSTOMER_USERS'].includes(String(recipientType).toUpperCase());
+}
+
 async function applyConfiguredNotificationRules(
   event: WorkflowNotificationEvent,
   plan: WorkflowNotificationPlan,
@@ -133,11 +138,13 @@ async function applyConfiguredNotificationRules(
   const prisma = deps.getPrisma() as (ReturnType<typeof getPrisma> & { notificationRule?: any }) | null;
   if (!prisma?.notificationRule) return plan;
   try {
-    const rules = await prisma.notificationRule.findMany({ where: { eventCode: event, active: true, status: 'ACTIVE' }, orderBy: { code: 'asc' } });
+    const found = await prisma.notificationRule.findMany({ where: { eventCode: event, active: true, status: 'ACTIVE' }, orderBy: { code: 'asc' } });
+    // Engineer assignment and reassignment never reach the customer (D3): a rule addressed to the customer is ignored.
+    const rules = customerNeverNotifiedOf(event) ? found.filter((r: any) => !isCustomerRecipient(r.recipientType)) : found;
     if (!rules.length) return plan;
     const roleCodes = rules.filter((r: any) => ['ROLE', 'ROLE_CODE', 'ROLES'].includes(String(r.recipientType).toUpperCase())).map((r: any) => String(r.recipientValue).trim().toUpperCase()).filter(Boolean);
     const userIds = rules.filter((r: any) => ['USER', 'USER_ID', 'USERS'].includes(String(r.recipientType).toUpperCase())).map((r: any) => String(r.recipientValue).trim()).filter(Boolean);
-    const customerUsers = rules.some((r: any) => ['CUSTOMER', 'CUSTOMER_USERS'].includes(String(r.recipientType).toUpperCase()));
+    const customerUsers = rules.some((r: any) => isCustomerRecipient(r.recipientType));
     const overrideAudience = roleCodes.length ? { kind: 'roles' as const, roleCodes } : userIds.length ? { kind: 'users' as const, userIds } : customerUsers ? { kind: 'customer' as const, customerMasterId: context.customerMasterId ?? null } : plan.audience;
     const first = rules[0];
     return {
@@ -186,6 +193,8 @@ async function deliverPlan(
   deps: WorkflowNotificationDeps,
   result: WorkflowNotificationResult
 ): Promise<WorkflowNotificationResult> {
+  // D3: whatever addressed it, an engineer (re)assignment is never delivered to the customer.
+  if (customerNeverNotifiedOf(event) && plan.audience.kind === 'customer') return result;
 
   let recipients: ResolvedRecipients = { userIds: [], emails: [] };
   try {
@@ -255,7 +264,7 @@ async function deliverPlan(
     result.warnings.push('no email recipient resolved');
   }
 
-  if (plan.customerNotice) await deliverCustomerNotice(event, context, plan.customerNotice, deps, result);
+  if (plan.customerNotice && !customerNeverNotifiedOf(event)) await deliverCustomerNotice(event, context, plan.customerNotice, deps, result);
 
   return result;
 }

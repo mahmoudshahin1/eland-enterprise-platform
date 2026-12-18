@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   customerRequestStage,
+  customerRequestStageEnded,
   customerRequestStageLine,
   customerRequestStageListLabel,
   customerRequestSteps,
@@ -36,6 +37,16 @@ describe('customer request stage (Eland / VIP)', () => {
     assert.equal(customerRequestStage({ ...base, customCableStates: ['REJECTED', 'CANCELLED'] }), null);
     assert.equal(customerRequestStage({ ...base, sentToSales: true, customCableStates: ['REJECTED'] }), 'RECEIVED');
     assert.equal(customerRequestStage({ ...base, customCableStates: [null, 'UNKNOWN'] }), null);
+  });
+
+  it('shows no stage once the request is over: cancelled, closed, or a version the customer cancelled and replaced', () => {
+    assert.equal(customerRequestStageEnded({ status: 'CANCELLED' }), true);
+    assert.equal(customerRequestStageEnded({ status: 'CLOSED' }), true);
+    assert.equal(customerRequestStageEnded({ status: 'closed' }), true);
+    assert.equal(customerRequestStageEnded({ status: 'SUBMITTED', salesOutcome: 'CANCELLED_BY_CUSTOMER' }), true);
+    assert.equal(customerRequestStageEnded({ status: 'SUBMITTED', salesOutcome: null }), false);
+    assert.equal(customerRequestStageEnded({ status: 'QUOTED', salesOutcome: 'WON' }), false);
+    assert.equal(customerRequestStageEnded({}), false);
   });
 
   it('marks the steps and names departments only', () => {

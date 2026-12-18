@@ -32,7 +32,10 @@ describe('customer request stage from the database', { skip: !hasDb && 'DATABASE
     await disconnectPrisma();
   });
 
-  async function inquiry(name: string, data: { status?: 'DRAFT' | 'SUBMITTED' | 'CANCELLED'; submittedToSales?: boolean; salesHasIt?: boolean } = {}) {
+  async function inquiry(
+    name: string,
+    data: { status?: 'DRAFT' | 'SUBMITTED' | 'CANCELLED' | 'CLOSED'; submittedToSales?: boolean; salesHasIt?: boolean; salesOutcome?: string } = {}
+  ) {
     return getPrisma()!.commercialInquiry.create({
       data: {
         inquiryNumber: `INQ-${stamp}-${name}`,
@@ -41,6 +44,7 @@ describe('customer request stage from the database', { skip: !hasDb && 'DATABASE
         status: data.status ?? 'DRAFT',
         commercialMetadata: data.submittedToSales ? { submittedToSales: true } : {},
         salesAssigneeUserId: data.salesHasIt ? salesUserId : null,
+        salesOutcome: data.salesOutcome ?? null,
       },
     });
   }
@@ -75,8 +79,13 @@ describe('customer request stage from the database', { skip: !hasDb && 'DATABASE
       data: { quotationNumber: `QUO-${stamp}`, inquiryId: offered.id, customerId: `C-${stamp}`, customerName: 'Eland', isCurrent: true, issuedAt: new Date() },
     });
     const cancelled = await inquiry('CANCELLED', { status: 'CANCELLED', submittedToSales: true });
+    const closed = await inquiry('CLOSED', { status: 'CLOSED', submittedToSales: true, salesHasIt: true });
+    // The customer cancelled this version and made a new one: Sales still held it, the stage goes with the new one.
+    const replaced = await inquiry('REPLACED', { status: 'SUBMITTED', submittedToSales: true, salesHasIt: true, salesOutcome: 'CANCELLED_BY_CUSTOMER' });
 
-    const rows = await withCustomerRequestStages([draft, sent, taken, review, costing, offered, cancelled].map((r) => ({ id: r.id, inquiryNumber: r.inquiryNumber })));
+    const rows = await withCustomerRequestStages(
+      [draft, sent, taken, review, costing, offered, cancelled, closed, replaced].map((r) => ({ id: r.id, inquiryNumber: r.inquiryNumber }))
+    );
     assert.deepEqual(
       rows.map((r) => [r.inquiryNumber.replace(`INQ-${stamp}-`, ''), r.customerStage]),
       [
@@ -87,6 +96,8 @@ describe('customer request stage from the database', { skip: !hasDb && 'DATABASE
         ['COSTING', 'COSTING'],
         ['OFFERED', 'OFFER_SENT'],
         ['CANCELLED', null],
+        ['CLOSED', null],
+        ['REPLACED', null],
       ]
     );
     // Only the stage is added: no holder, engineer or internal note rides along.

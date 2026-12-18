@@ -6,6 +6,7 @@
  */
 
 import { isCustomCableState, type CustomCableState } from './customCableWorkflow';
+import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from './salesWorkbench';
 
 export type CustomerRequestStage = 'RECEIVED' | 'TECHNICAL_REVIEW' | 'COSTING' | 'PREPARING_OFFER' | 'OFFER_SENT';
 
@@ -66,6 +67,15 @@ export function customerRequestStage(facts: CustomerRequestStageFacts): Customer
   if (facts.salesHasIt && (facts.sentToSales || open.length > 0)) return 'PREPARING_OFFER';
   if (facts.sentToSales || open.length > 0) return 'RECEIVED';
   return null;
+}
+
+/**
+ * A request that is over shows no stage: cancelled or closed, or a version the customer cancelled and replaced with a
+ * new one (the new version carries the stage).
+ */
+export function customerRequestStageEnded(inquiry: { status?: string | null; salesOutcome?: string | null }): boolean {
+  const status = String(inquiry.status || '').toUpperCase();
+  return status === 'CANCELLED' || status === 'CLOSED' || inquiry.salesOutcome === SALES_OUTCOME_CANCELLED_BY_CUSTOMER;
 }
 
 export type CustomerRequestStepState = 'done' | 'current' | 'upcoming';

@@ -78,4 +78,34 @@ describe('Where your request is (customer header)', { skip }, () => {
     assert.equal(ui.host.querySelector('[data-testid="customer-request-stage"]'), null);
     await ui.unmount();
   });
+  it('after an action whose answer carries no stage (Send to Sales from a draft), the track reads the stage again', async () => {
+    const dom = installDom(customer, () => undefined);
+    restore = dom.restore;
+    const reads: string[] = [];
+    const loadStage = async (id: string) => {
+      reads.push(id);
+      return 'RECEIVED' as const;
+    };
+    /** The page: holds the inquiry and replaces it with an action's answer, as CommercialInquiryDetail does. */
+    function Page() {
+      const [current, setCurrent] = React.useState(inquiry({ customerStage: null, status: 'DRAFT', commercialMetadata: {} }));
+      return (
+        <>
+          <button type="button" onClick={() => setCurrent(inquiry({ status: 'DRAFT' }))}>
+            Send to Sales
+          </button>
+          <CustomerInquiryDetailHero inquiry={current} loadCustomerStage={loadStage} />
+        </>
+      );
+    }
+    const ui = await mount(<Page />, '/');
+    assert.equal(ui.host.querySelector('[data-testid="customer-request-stage"]'), null, 'a draft shows no stage');
+    assert.deepEqual(reads, [], 'the read carried the stage: nothing read again');
+    await ui.click(ui.button('Send to Sales'));
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="customer-request-stage"]')), 'the stage after the action');
+    assert.deepEqual(reads, ['inq1']);
+    assert.equal(ui.host.querySelector('[aria-current="step"]')?.textContent?.trim(), 'Received');
+    assert.equal(ui.byTestId('customer-request-stage-line').textContent, 'With Sales now.');
+    await ui.unmount();
+  });
 });
