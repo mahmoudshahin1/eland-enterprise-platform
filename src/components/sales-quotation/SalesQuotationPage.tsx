@@ -1,0 +1,160 @@
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { ACTION_LABEL as ACTION_DONE_LABEL } from '../../domain/quotationFlow';
+import { SALES_SECTIONS, defaultSalesSection, salesSectionFromSearch, type SalesSection, type SalesStep } from '../../domain/salesQuotationPage';
+import type { FlowAction } from '../../services/quotationFlowApiService';
+import type { SystemNotification } from '../../types';
+import { Tabs } from '../ui/Tabs';
+import { CommercialInquiryDetail } from '../inquiry-quotation/CommercialInquiryDetail';
+import { FlowActionDialog } from '../quotation-flow/FlowActionDialog';
+import { SalesOwnerPanel } from '../quotation-flow/SalesOwnerPanel';
+import { SalesRoutingPanel } from '../quotation-flow/SalesRoutingPanel';
+import { SalesQuotationHeader } from './SalesQuotationHeader';
+import { SalesTechnicalCostingSection } from './SalesTechnicalCostingSection';
+import { useSalesQuotationPage } from './useSalesQuotationPage';
+
+/** The address of a section on the page (the other parameters, such as the quotation, stay). */
+export function salesSectionSearch(search: string, section: SalesSection): string {
+  const p = new URLSearchParams(search);
+  p.delete('tab');
+  p.set('section', section);
+  return `?${p.toString()}`;
+}
+
+interface SalesQuotationPageProps {
+  inquiryId: string;
+  /** Back to the Sales quotations list, with this quotation marked. */
+  onBackToList: (inquiryId: string) => void;
+  /** Opens another version (or a new copy) of the quotation on this page. */
+  onOpenVersion: (inquiryId: string) => void;
+  /** Shown instead when the record is not a quotation Sales made on the Technical Office path (a VIP inquiry). */
+  fallback: React.ReactNode;
+  onAddNotification?: (notif: SystemNotification) => void;
+}
+
+/**
+ * One page per Sales quotation (R2): a header with where it is now and the one next step, then its sections as
+ * tabs (Details, Lines, Technical Office & Costing, Offer, Drums & cutting, Versions, Workflow). Tabs, not one long
+ * page: the sections are long work areas (the line grid, the offer, the drum workbench and container study), so a
+ * tab keeps the header and its next step in view and loads only the section in use. The section is in the address.
+ */
+export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryId, onBackToList, onOpenVersion, fallback, onAddNotification }) => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const page = useSalesQuotationPage(inquiryId);
+  const { flow, salesQuotation, offer, salesOrder, steps } = page;
+  const [action, setAction] = useState<FlowAction | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [copyRequest, setCopyRequest] = useState(0);
+
+  const requested = salesSectionFromSearch(location.search);
+  const section: SalesSection = requested ?? (flow ? defaultSalesSection(flow) : 'details');
+  const changeSection = (next: SalesSection) => navigate({ search: salesSectionSearch(location.search, next) }, { replace: true });
+  // The section a quotation opens on is written into the address once, so later changes of state do not move it.
+  const flowShownId = flow && salesQuotation ? flow.inquiryId : null;
+  useEffect(() => {
+    if (flowShownId && !requested) changeSection(section);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flowShownId]);
+  useEffect(() => setNotice(null), [inquiryId]);
+
+  if (page.flowState === 'error' || (flow && !salesQuotation)) return <>{fallback}</>;
+
+  const runStep = async (step: SalesStep) => {
+    setNotice(null);
+    if (step.kind === 'flow') setAction(step.action);
+    else if (step.kind === 'copy') setCopyRequest((n) => n + 1);
+    else if (step.kind === 'sales_order') await salesOrder.create();
+    else {
+      // The offer's result (and any reason it was refused) shows in the Offer section.
+      if (section !== 'offer') changeSection('offer');
+      await offer.runStep(step.step);
+    }
+  };
+
+  return (
+    <div className="space-y-3" data-testid="sales-quotation-page">
+      <button type="button" className="eq-btn2" onClick={() => onBackToList(flow?.inquiryId ?? inquiryId)} data-testid="sales-back-to-quotations">
+        <ArrowLeft className="h-4 w-4" aria-hidden />
+        Back to quotations
+      </button>
+      {!flow && <p className="text-[13px] text-slate-500">Loading quotation…</p>}
+      {flow && (
+        <>
+          <SalesQuotationHeader flow={flow} steps={steps} busy={offer.loading || salesOrder.busy} onStep={(s) => void runStep(s)} />
+          {notice && (
+            <p className="border border-green-200 bg-green-50 px-3 py-2 text-[13px] text-green-800" role="status">
+              {notice}
+            </p>
+          )}
+          {page.flowError && <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{page.flowError}</p>}
+          {salesOrder.error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{salesOrder.error}</p>}
+          {salesOrder.existingNumber && (
+            <p className="text-[13px] text-slate-700" data-testid="sales-quotation-order">
+              Sales Order <span className="font-mono font-semibold">{salesOrder.existingNumber}</span>
+            </p>
+          )}
+          <div className="eq-panel eq-panel-in">
+            <Tabs
+              className="px-4"
+              label="Quotation sections"
+              activeId={section}
+              onChange={(id) => changeSection(id as SalesSection)}
+              items={SALES_SECTIONS.map((s) => ({ id: s.id, label: s.label }))}
+            />
+          </div>
+          {section === 'details' && (
+            <>
+              <SalesOwnerPanel token={page.token} detail={flow} onChanged={() => void page.refreshAll()} />
+              <SalesRoutingPanel
+                token={page.token}
+                detail={flow}
+                isSales={page.isSales}
+                onSaved={(text) => {
+                  setNotice(text);
+                  void page.refreshAll();
+                }}
+              />
+            </>
+          )}
+          {section === 'technical' && (
+            <SalesTechnicalCostingSection token={page.token} flow={flow} files={page.files} filesError={page.filesError} onOpenVersion={onOpenVersion} />
+          )}
+          <CommercialInquiryDetail
+            inquiryId={inquiryId}
+            portalMode="internal"
+            onBack={() => onBackToList(inquiryId)}
+            onInquiryChanged={(next) => {
+              if (next.id !== inquiryId) onOpenVersion(next.id);
+              else void page.reloadFlow();
+            }}
+            onAddNotification={onAddNotification}
+            reloadSignal={page.detailReload}
+            salesPage={{
+              section,
+              copyRequest,
+              offer: page.offerEnabled ? offer : undefined,
+              onOpenVersion,
+              onRecord: page.setRecord,
+            }}
+          />
+          <FlowActionDialog
+            token={page.token}
+            inquiryId={flow.inquiryId}
+            action={action}
+            marketRegion={flow.marketRegion}
+            priority={flow.priority}
+            routingFixed={Boolean(flow.sentToTechnicalOfficeAt)}
+            onClose={() => setAction(null)}
+            onDone={(done) => {
+              setAction(null);
+              setNotice(`${ACTION_DONE_LABEL[done]}.`);
+              void page.refreshAll();
+            }}
+          />
+        </>
+      )}
+    </div>
+  );
+};

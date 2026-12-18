@@ -115,10 +115,11 @@ const when = (iso: string) => {
  * Technical Office and the other departments. The customer never sees it. Open before Take as well.
  */
 /** `title` follows the record type (item 6): "Quotation chat" for a Sales quotation, "Inquiry chat" for a VIP inquiry. */
-export const TechQuoteChat: React.FC<{ token: string; inquiryId: string; title?: string; onCount?: (n: number) => void }> = ({
+export const TechQuoteChat: React.FC<{ token: string; inquiryId: string; title?: string; placeholder?: string; onCount?: (n: number) => void }> = ({
   token,
   inquiryId,
   title = 'Quotation chat',
+  placeholder = 'Ask Sales or answer a question…',
   onCount,
 }) => {
   const [messages, setMessages] = useState<QuotationChatMessage[] | null>(null);
@@ -205,7 +206,7 @@ export const TechQuoteChat: React.FC<{ token: string; inquiryId: string; title?:
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void send();
             }}
-            placeholder="Ask Sales or answer a question…"
+            placeholder={placeholder}
             aria-label="New chat message"
             className="w-full border border-[#ccdcec] px-2 py-1.5 text-[13px] focus:border-[#0050a2] focus:outline-none"
           />

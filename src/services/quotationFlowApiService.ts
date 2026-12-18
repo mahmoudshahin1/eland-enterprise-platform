@@ -683,7 +683,7 @@ export const quotationFlowApi = {
 /** Where each department opens a quotation. Matches the links in the server's notifications. */
 export const quotationFlowLinks = {
   technicalOffice: (inquiryId: string) => `/internal/technical-office/quotations/${id(inquiryId)}`,
-  sales: (inquiryId: string) => `/internal/quotations?tab=technical_path&inquiry=${id(inquiryId)}`,
+  sales: (inquiryId: string) => `/internal/quotations?inquiry=${id(inquiryId)}`,
   costing: (inquiryId: string) => `/internal/costing?tab=quotation_box&inquiry=${id(inquiryId)}`,
   procurement: (inquiryId: string) => `/internal/procurement?inquiry=${id(inquiryId)}`,
   planning: (inquiryId: string) => `/internal/planning?inquiry=${id(inquiryId)}`,

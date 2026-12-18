@@ -1,0 +1,199 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useAuth } from '../../../../context/AuthContext';
+import { offerFileStem, realQuotationNumber } from '../../../../domain/quotationDraftNumber';
+import {
+  approveV2Quotation,
+  createV2QuotationDraft,
+  fetchV2Quotation,
+  fetchV2QuotationDocument,
+  fetchV2QuotationReadiness,
+  issueV2Quotation,
+  priceV2Quotation,
+  returnV2Quotation,
+  reviseV2Quotation,
+  type V2PricingApprovalDto,
+  type V2QuotationDto,
+  type V2QuotationReadinessDto,
+} from '../../../../services/v2QuotationApiService';
+import { quotationNextStep, readinessStageFor, type QuotationNextStep } from './quotationSectionSteps';
+
+/** The version's place on the Technical Office path (its flow lock), or null for a version never on it. */
+export interface OfferFlowLock {
+  stage: string;
+  toStatus: string;
+}
+
+/** The offer is made only after Costing done (the Technical Office released it and Costing finished). */
+export function offerWaitsForCosting(lock: OfferFlowLock | null): boolean {
+  // Same rule as flowCostingDone (src/domain/quotationFlow.ts), on the two fields the offer needs.
+  return Boolean(lock && !(lock.toStatus === 'RELEASED' && lock.stage !== 'COSTING'));
+}
+
+export interface V2QuotationOffer {
+  inquiryId: string;
+  /** On the path and Costing not done: the panel shows one line instead of its actions. */
+  waitingForCosting: boolean;
+  /** The version was never sent (waiting for the Technical Office, not for Costing). */
+  notSentYet: boolean;
+  quotation: V2QuotationDto | null;
+  /** The server's answer on who approves the pricing (D2); null on older servers. */
+  pricingApproval: V2PricingApprovalDto | null;
+  /** The quotation was read at least once for this version (until then the next step is not known). */
+  loaded: boolean;
+  readiness: V2QuotationReadinessDto | null;
+  step: QuotationNextStep;
+  loading: boolean;
+  error: string | null;
+  message: string | null;
+  signedIn: boolean;
+  reload: () => Promise<void>;
+  /** The next step (Create draft, Price, Approve pricing, Issue); resolves true when it went through. */
+  runStep: (step: Exclude<QuotationNextStep, 'DONE'>) => Promise<boolean>;
+  priceAgain: () => Promise<boolean>;
+  returnQuotation: (reason: string) => Promise<boolean>;
+  revise: () => Promise<boolean>;
+  download: (draft: boolean) => Promise<void>;
+}
+
+const STEP_DONE: Record<Exclude<QuotationNextStep, 'DONE'>, string> = {
+  CREATE_DRAFT: 'Draft created.',
+  PRICE: 'Priced.',
+  APPROVE: 'Pricing approved.',
+  ISSUE: 'Quotation issued.',
+};
+
+/**
+ * The staff V2 offer of one version: its quotation, the readiness of its next step, and the steps. One hook feeds
+ * the offer panel (QuotationSectionV2) and, on the Sales quotation page, the header's next-step button, so both
+ * always show the same state and nothing is pressed twice.
+ */
+export function useV2QuotationOffer(options: {
+  inquiryId: string;
+  flowLock: OfferFlowLock | null;
+  /** False while the screen does not need the offer (nothing is fetched). */
+  enabled?: boolean;
+  /** Called after a step succeeds, so the surrounding screen can refresh its own copy. */
+  onChanged?: () => void | Promise<void>;
+}): V2QuotationOffer {
+  const { inquiryId, flowLock, enabled = true, onChanged } = options;
+  const { jwtToken } = useAuth();
+  const waitingForCosting = offerWaitsForCosting(flowLock);
+  const notSentYet = flowLock?.toStatus === 'NOT_SENT';
+  const [readiness, setReadiness] = useState<V2QuotationReadinessDto | null>(null);
+  const [quotation, setQuotation] = useState<V2QuotationDto | null>(null);
+  const [pricingApproval, setPricingApproval] = useState<V2PricingApprovalDto | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  // Another version or another place on the path: start clean.
+  useEffect(() => {
+    setQuotation(null);
+    setPricingApproval(null);
+    setLoaded(false);
+    setReadiness(null);
+    setError(null);
+    setMessage(null);
+  }, [inquiryId]);
+
+  const reload = useCallback(async () => {
+    if (!jwtToken || !inquiryId || waitingForCosting || !enabled) return;
+    setLoading(true);
+    setError(null);
+    try {
+      // The quotation first: readiness is asked for the next step only (no Issue reasons before a draft exists).
+      const loadedOffer = await fetchV2Quotation(jwtToken, inquiryId);
+      const q = loadedOffer.quotation;
+      // Shown at once, so a readiness failure does not hide an existing draft.
+      setQuotation(q);
+      setPricingApproval(loadedOffer.pricingApproval ?? null);
+      setLoaded(true);
+      const stage = readinessStageFor(quotationNextStep(q));
+      try {
+        setReadiness(stage ? await fetchV2QuotationReadiness(jwtToken, inquiryId, stage) : null);
+      } catch (err) {
+        setReadiness(null);
+        throw err;
+      }
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, [jwtToken, inquiryId, waitingForCosting, enabled]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const run = async (doneMessage: string, fn: (token: string) => Promise<unknown>): Promise<boolean> => {
+    if (!jwtToken) return false;
+    setLoading(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await fn(jwtToken);
+      setMessage(doneMessage);
+      await reload();
+      await onChanged?.();
+      return true;
+    } catch (err) {
+      setError((err as Error).message);
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const runStep = (step: Exclude<QuotationNextStep, 'DONE'>) =>
+    run(STEP_DONE[step], (token) => {
+      if (step === 'CREATE_DRAFT') return createV2QuotationDraft(token, inquiryId);
+      if (step === 'PRICE') return priceV2Quotation(token, inquiryId);
+      if (step === 'APPROVE') return approveV2Quotation(token, inquiryId);
+      return issueV2Quotation(token, inquiryId);
+    });
+
+  const download = async (draft: boolean) => {
+    if (!jwtToken) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const blob = await fetchV2QuotationDocument(jwtToken, inquiryId, { draft });
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      const realNumber = realQuotationNumber(quotation);
+      anchor.download = realNumber
+        ? `${draft ? 'DRAFT-' : ''}${realNumber}-REV${quotation?.versionNo ?? 0}.pdf`
+        : `${offerFileStem(quotation, inquiryId)}.pdf`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Commercial offer download failed.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return {
+    inquiryId,
+    waitingForCosting,
+    notSentYet,
+    quotation,
+    pricingApproval,
+    loaded,
+    readiness,
+    step: quotationNextStep(quotation),
+    loading,
+    error,
+    message,
+    signedIn: Boolean(jwtToken),
+    reload,
+    runStep,
+    priceAgain: () => run('Priced again.', (token) => priceV2Quotation(token, inquiryId)),
+    returnQuotation: (reason: string) => run('Returned.', (token) => returnV2Quotation(token, inquiryId, reason)),
+    revise: () => run('Revised.', (token) => reviseV2Quotation(token, inquiryId)),
+    download,
+  };
+}

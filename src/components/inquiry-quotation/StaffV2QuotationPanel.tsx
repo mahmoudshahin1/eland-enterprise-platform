@@ -1,5 +1,6 @@
 import React from 'react';
 import { QuotationSectionV2 } from '../cable-configurator/v2/components/QuotationSectionV2';
+import type { V2QuotationOffer } from '../cable-configurator/v2/components/useV2QuotationOffer';
 import { StaffApprovePricingControl } from './StaffApprovePricingControl';
 
 /**
@@ -22,6 +23,8 @@ export function StaffV2QuotationPanel(props: {
   /** The version's commercialMetadata: on the Technical Office path the offer waits for Costing done. */
   commercialMetadata?: unknown;
   onPricingApproved?: () => void | Promise<void>;
+  /** The Sales quotation page holds the offer (its header carries the next step); left out, the panel holds its own. */
+  offer?: V2QuotationOffer;
 }) {
   const {
     inquiryId,
@@ -35,6 +38,7 @@ export function StaffV2QuotationPanel(props: {
     showCustomerMetalOverrideMarker = false,
     commercialMetadata,
     onPricingApproved,
+    offer,
   } = props;
 
   if (isCustomer || !isV2Inquiry) return null;
@@ -52,7 +56,13 @@ export function StaffV2QuotationPanel(props: {
               Customer metal price override
             </div>
           ) : null}
-          <QuotationSectionV2 inquiryId={inquiryId} onChanged={onPricingApproved} commercialMetadata={commercialMetadata} />
+          <QuotationSectionV2
+            inquiryId={inquiryId}
+            onChanged={onPricingApproved}
+            commercialMetadata={commercialMetadata}
+            offer={offer}
+            hideNextStep={Boolean(offer)}
+          />
         </div>
       ) : null}
       {canApprovePricing ? (
