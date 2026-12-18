@@ -63,7 +63,7 @@ const EVENT_SELECT = {
 } as const;
 
 /** Every step of these quotations (whole groups), chunked so each query stays on the group index. */
-async function stepsOfQuotations(refs: Array<{ inquiryId: string; inquiryGroupKey: string | null }>, since?: Date) {
+export async function stepsOfQuotations(refs: Array<{ inquiryId: string; inquiryGroupKey: string | null }>, since?: Date) {
   const prisma = prismaOrThrow();
   const keys = [...new Set(refs.map((r) => r.inquiryGroupKey).filter((v): v is string => Boolean(v)))];
   const loneIds = [...new Set(refs.filter((r) => !r.inquiryGroupKey).map((r) => r.inquiryId))];

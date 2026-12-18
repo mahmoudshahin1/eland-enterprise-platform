@@ -13,12 +13,14 @@ import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import {
   VIP_AFTER_TO_STATES,
   VIP_TO_STATES,
+  assignDueOf,
   assignSourceOf,
   compareAssignRows,
   isAssignView,
   salesListArgsForView,
   salesTimer,
   vipAssignRows,
+  vipRowMatchesDue,
   vipRowMatchesFilter,
   vipRowMatchesView,
   type AssignListFilter,
@@ -26,7 +28,7 @@ import {
   type AssignView,
   type VipRequestRef,
 } from '../domain/technicalOfficeAssign';
-import { shiftYmd } from '../domain/technicalOfficeMetrics';
+import { cairoMonthStartYmd, cairoWeekStartYmd, shiftYmd } from '../domain/technicalOfficeMetrics';
 import { isMarketRegion, isPriority, type QuotationMarketRegion, type QuotationPriority } from '../domain/quotationFlow';
 import {
   QuotationFlowError,
@@ -60,6 +62,14 @@ export interface AssignListRequest extends FlowListFilter {
   source?: unknown;
   /** Held by someone ('any') or by an engineer of one team ('team:<REGION>'), as a follow-up page counts. */
   holder?: unknown;
+  /** The Incoming page's Due filter on top of the view: near_limit or late. */
+  due?: unknown;
+}
+
+/** Where a finished view starts: today, the Sunday of this week, or the 1st of this month (Cairo days). */
+export function doneSinceOf(view: AssignView, now: Date): Date {
+  const ymd = view === 'released_week' ? cairoWeekStartYmd(now) : view === 'released_month' ? cairoMonthStartYmd(now) : null;
+  return (ymd && cairoDayStart(ymd)) || cairoStartOfToday(now);
 }
 
 /** The engineers a `holder` filter means: 'any', the ids of one team's engineers, or no filter. */
@@ -111,28 +121,37 @@ function vipRef(r: VipRecord): VipRequestRef {
   };
 }
 
+/** VIP rows with the office now. */
+async function readVipOpenRows(now: Date): Promise<AssignRow[]> {
+  const open = await prismaOrThrow().technicalOfficeRequest.findMany({
+    where: { customCableState: { in: [...VIP_TO_STATES] }, cancelledAt: null },
+    select: VIP_SELECT,
+    orderBy: { createdAt: 'asc' },
+    take: VIP_READ_LIMIT,
+  });
+  return vipAssignRows(open.map(vipRef), now);
+}
+
 /**
  * VIP rows with the office now, and (for the Done today card) those the office sent on to Costing
  * today: the time is the office's approve step in the request's history, not the request's last change
- * (Costing working on it later the same day must not count it again or move it).
+ * (Costing working on it later the same day must not count it again or move it). `since` moves the
+ * start of "sent on" (Released this week or this month).
  */
-export async function readVipAssignRows(now = new Date()): Promise<AssignRow[]> {
+export async function readVipAssignRows(now = new Date(), since = cairoStartOfToday(now)): Promise<AssignRow[]> {
+  const [open, done] = await Promise.all([readVipOpenRows(now), readVipDoneRows(now, since)]);
+  return [...open, ...done];
+}
+
+/** VIP rows the office sent on to Costing since `since`, still past the office. */
+async function readVipDoneRows(now: Date, since: Date): Promise<AssignRow[]> {
   const prisma = prismaOrThrow();
-  const since = cairoStartOfToday(now);
-  const [open, sentOnSteps] = await Promise.all([
-    prisma.technicalOfficeRequest.findMany({
-      where: { customCableState: { in: [...VIP_TO_STATES] }, cancelledAt: null },
-      select: VIP_SELECT,
-      orderBy: { createdAt: 'asc' },
-      take: VIP_READ_LIMIT,
-    }),
-    prisma.technicalOfficeRequestEvent.findMany({
-      where: { createdAt: { gte: since }, metadata: { path: ['action'], equals: VIP_SENT_ON_ACTION } },
-      orderBy: { createdAt: 'desc' },
-      take: VIP_READ_LIMIT,
-      select: { requestId: true, createdAt: true },
-    }),
-  ]);
+  const sentOnSteps = await prisma.technicalOfficeRequestEvent.findMany({
+    where: { createdAt: { gte: since }, metadata: { path: ['action'], equals: VIP_SENT_ON_ACTION } },
+    orderBy: { createdAt: 'desc' },
+    take: VIP_READ_LIMIT,
+    select: { requestId: true, createdAt: true },
+  });
   const sentOnAt = new Map<string, Date>();
   for (const e of sentOnSteps) if (!sentOnAt.has(e.requestId)) sentOnAt.set(e.requestId, e.createdAt);
   const doneToday = sentOnAt.size
@@ -143,8 +162,8 @@ export async function readVipAssignRows(now = new Date()): Promise<AssignRow[]> 
       })
     : [];
   const done = doneToday.map((r) => ({ ...vipRef(r), updatedAt: sentOnAt.get(r.id) ?? r.updatedAt }));
-  // A VIP inquiry partly sent on stays one open row; the requests sent on today count as done.
-  return [...vipAssignRows(open.map(vipRef), now), ...vipAssignRows(done, now).map((r) => ({ ...r, key: `${r.key}:done`, sortKey: `${r.sortKey}:done` }))];
+  // A VIP inquiry partly sent on stays one open row; the requests sent on in the period count as done.
+  return vipAssignRows(done, now).map((r) => ({ ...r, key: `${r.key}:done`, sortKey: `${r.sortKey}:done` }));
 }
 
 type DecoratedSalesRow = Awaited<ReturnType<typeof technicalOfficeListWindow>>['rows'][number];
@@ -213,12 +232,19 @@ function vipFilterOf(filter: FlowListFilter): AssignListFilter {
   };
 }
 
+/** Versions released since `since` (each version once), as the done_since list picks them. */
+async function releasedVersionsSince(since: Date): Promise<number> {
+  const rows = await prismaOrThrow().quotationFlowEvent.findMany({ where: { createdAt: { gte: since }, action: 'release' }, distinct: ['inquiryId'], select: { inquiryId: true } });
+  return rows.length;
+}
+
 /** The Assign screen list: one page of Sales quotations and VIP requests together. */
 export async function listTechnicalOfficeAssignQueue(filter: AssignListRequest, actor: RequestActor) {
   const who = requireActor(actor);
   if (!who.roles.technicalOfficeManager) throw new QuotationFlowError('Only the Technical Office manager assigns work.', 'FORBIDDEN');
   const view: AssignView = isAssignView(filter.view) ? filter.view : 'open';
   const source = assignSourceOf(filter.source);
+  const due = assignDueOf(filter.due);
   const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, Number(filter.pageSize) || DEFAULT_PAGE_SIZE));
   // The deepest page served; the answer says so (maxPage), and the screen asks to narrow the filter past it.
   const maxPage = Math.floor(MAX_OFFSET / pageSize) + 1;
@@ -231,16 +257,16 @@ export async function listTechnicalOfficeAssignQueue(filter: AssignListRequest, 
   const vip =
     source === 'SALES'
       ? []
-      : (await readVipAssignRows(now)).filter((r) => vipRowMatchesView(r, view) && vipRowMatchesFilter(r, vipFilter));
+      : (await readVipAssignRows(now, doneSinceOf(view, now))).filter((r) => vipRowMatchesView(r, view) && vipRowMatchesDue(r, due) && vipRowMatchesFilter(r, vipFilter));
 
   let salesTotal = 0;
   let salesRows: AssignRow[] = [];
   let lateScanLimited = false;
   // VIP requests are never on hold or at Procurement, and a Sales-only filter keeps them out.
   if (source !== 'VIP') {
-    const args = salesListArgsForView(view);
+    const args = salesListArgsForView(view, due);
     const window = await technicalOfficeListWindow(
-      { ...filter, scope: args.scope, status: args.status ?? '', lateOnly: args.lateOnly ?? false, nearOnly: args.nearOnly ?? false, holderIds },
+      { ...filter, scope: args.scope, status: args.status ?? '', lateOnly: args.lateOnly ?? false, nearOnly: args.nearOnly ?? false, holderIds, doneSince: doneSinceOf(view, now) },
       who,
       0,
       skip + pageSize
@@ -269,9 +295,17 @@ export async function getTechnicalOfficeAssignSummary(actor: RequestActor) {
   const who = requireActor(actor);
   if (!who.roles.technicalOfficeManager) throw new QuotationFlowError('Only the Technical Office manager assigns work.', 'FORBIDDEN');
   const prisma = prismaOrThrow();
-  const [dashboard, vipRows, vipByEngineer] = await Promise.all([
+  const now = new Date();
+  const weekStart = doneSinceOf('released_week', now);
+  const monthStart = doneSinceOf('released_month', now);
+  const [dashboard, vipOpen, vipToday, vipWeek, vipMonth, releasedWeek, releasedMonth, vipByEngineer] = await Promise.all([
     getTechnicalOfficeManagerDashboard(actor),
-    readVipAssignRows(),
+    readVipOpenRows(now),
+    readVipDoneRows(now, cairoStartOfToday(now)),
+    readVipDoneRows(now, weekStart),
+    readVipDoneRows(now, monthStart),
+    releasedVersionsSince(weekStart),
+    releasedVersionsSince(monthStart),
     prisma.technicalOfficeRequest.groupBy({
       by: ['assignedToUserId'],
       where: { customCableState: { in: [...VIP_TO_STATES] }, cancelledAt: null, assignedToUserId: { not: null } },
@@ -279,7 +313,8 @@ export async function getTechnicalOfficeAssignSummary(actor: RequestActor) {
     }),
   ]);
   const vipOf = new Map(vipByEngineer.map((g) => [g.assignedToUserId, g._count._all]));
-  const vipCount = (view: AssignView) => vipRows.filter((r) => vipRowMatchesView(r, view)).length;
+  const vipRowsOf = (view: AssignView) => [...vipOpen, ...(view === 'released_week' ? vipWeek : view === 'released_month' ? vipMonth : vipToday)];
+  const vipCount = (view: AssignView) => vipRowsOf(view).filter((r) => vipRowMatchesView(r, view)).length;
   const s = dashboard.status;
   const sales: Record<AssignView, number> = {
     open: dashboard.openTotal,
@@ -290,6 +325,8 @@ export async function getTechnicalOfficeAssignSummary(actor: RequestActor) {
     near_limit: s.nearLimit,
     late: s.late,
     done_today: dashboard.finishedToday,
+    released_week: releasedWeek,
+    released_month: releasedMonth,
   };
   const views = Object.keys(sales) as AssignView[];
   const cards = Object.fromEntries(views.map((v) => [v, { sales: sales[v], vip: vipCount(v), total: sales[v] + vipCount(v) }])) as Record<

@@ -473,3 +473,5 @@ src/components/quotation-flow/DepartmentBoxOpen.dom.test.tsx
 src/components/internal/administrationLabels.test.ts
 src/components/layout/PageNotFoundNotice.test.tsx
 src/components/internal/CostingHubHistory.dom.test.tsx
+src/domain/technicalOfficeManagerOverview.test.ts
+src/server/technicalOfficeManagerOverview.db.test.ts

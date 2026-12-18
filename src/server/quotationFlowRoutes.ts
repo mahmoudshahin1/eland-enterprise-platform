@@ -45,6 +45,7 @@ import {
 import { getTechnicalOfficeAssignSummary, listTechnicalOfficeAssignQueue } from './technicalOfficeAssignService';
 import { getTechnicalOfficeFollowUp } from './technicalOfficeFollowUpService';
 import { getTechnicalOfficeManagerInsights } from './technicalOfficeInsightsService';
+import { getTechnicalOfficeManagerOverview } from './technicalOfficeManagerOverviewService';
 import { getSalesDashboard } from './salesDashboardService';
 import { changeQuotationSalesOwner } from './quotationSalesOwnerService';
 import { resolveLegacyInquiryParam } from './legacyInquiryNumber';
@@ -126,6 +127,7 @@ quotationFlowRouter.get('/technical-office/quotations', route((req, actor) => li
 quotationFlowRouter.get('/technical-office/filter-options', route((_req, actor) => listTechnicalOfficeFilterOptions(actor)));
 quotationFlowRouter.get('/technical-office/dashboard', route((_req, actor) => getTechnicalOfficeEngineerDashboard(actor)));
 quotationFlowRouter.get('/technical-office/manager-dashboard', route((_req, actor) => getTechnicalOfficeManagerDashboard(actor)));
+quotationFlowRouter.get('/technical-office/manager-overview', route((req, actor) => getTechnicalOfficeManagerOverview({ period: req.query.period }, actor)));
 quotationFlowRouter.get('/technical-office/manager-insights', route((_req, actor) => getTechnicalOfficeManagerInsights(actor)));
 quotationFlowRouter.get('/technical-office/assign', route((req, actor) => listTechnicalOfficeAssignQueue(req.query, actor)));
 quotationFlowRouter.get('/technical-office/assign/summary', route((_req, actor) => getTechnicalOfficeAssignSummary(actor)));

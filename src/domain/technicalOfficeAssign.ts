@@ -7,9 +7,23 @@ import { computeStageSla } from './stageTargets';
 import { TECHNICAL_OFFICE_DUE_WORKING_DAYS, type QuotationMarketRegion, type QuotationPriority } from './quotationFlow';
 
 /** The cards over the list; each one is also the list's filter. */
-export type AssignView = 'open' | 'unassigned' | 'in_progress' | 'on_hold' | 'at_procurement' | 'near_limit' | 'late' | 'done_today';
+export type AssignView = 'open' | 'unassigned' | 'in_progress' | 'on_hold' | 'at_procurement' | 'near_limit' | 'late' | 'done_today' | 'released_week' | 'released_month';
 
-export const ASSIGN_VIEWS: readonly AssignView[] = ['open', 'unassigned', 'in_progress', 'on_hold', 'at_procurement', 'near_limit', 'late', 'done_today'];
+export const ASSIGN_VIEWS: readonly AssignView[] = ['open', 'unassigned', 'in_progress', 'on_hold', 'at_procurement', 'near_limit', 'late', 'done_today', 'released_week', 'released_month'];
+
+/** The views that list finished work (done today, released this week or this month), newest step first. */
+export const DONE_VIEWS: readonly AssignView[] = ['done_today', 'released_week', 'released_month'];
+
+export function isDoneView(view: AssignView): boolean {
+  return DONE_VIEWS.includes(view);
+}
+
+/** The Incoming page's "Due" filter, on top of the status view: close to the limit, or late. */
+export type AssignDue = 'near_limit' | 'late';
+
+export function assignDueOf(value: unknown): AssignDue | null {
+  return value === 'near_limit' || value === 'late' ? value : null;
+}
 
 export function isAssignView(value: unknown): value is AssignView {
   return typeof value === 'string' && (ASSIGN_VIEWS as readonly string[]).includes(value);
@@ -22,7 +36,14 @@ export function assignSourceOf(value: unknown): AssignSource | null {
 }
 
 /** The list scope and status of the Sales list for each card. */
-export function salesListArgsForView(view: AssignView): { scope: string; status?: string; lateOnly?: boolean; nearOnly?: boolean } {
+export function salesListArgsForView(view: AssignView, due: AssignDue | null = null): { scope: string; status?: string; lateOnly?: boolean; nearOnly?: boolean } {
+  const args = salesArgsOfView(view);
+  if (due === 'late') return { ...args, lateOnly: true, nearOnly: false };
+  if (due === 'near_limit') return { ...args, nearOnly: !args.lateOnly };
+  return args;
+}
+
+function salesArgsOfView(view: AssignView): { scope: string; status?: string; lateOnly?: boolean; nearOnly?: boolean } {
   switch (view) {
     case 'unassigned':
       return { scope: 'box' };
@@ -38,6 +59,10 @@ export function salesListArgsForView(view: AssignView): { scope: string; status?
       return { scope: 'all', nearOnly: true };
     case 'done_today':
       return { scope: 'done_today' };
+    case 'released_week':
+    case 'released_month':
+      // The versions released since the start of the week or month (the server sets the day).
+      return { scope: 'done_since', status: 'RELEASED' };
     default:
       return { scope: 'all' };
   }
@@ -269,11 +294,21 @@ export function vipRowMatchesView(row: AssignRow, view: AssignView): boolean {
     case 'near_limit':
       return row.status !== 'done' && row.timer.tone === 'NEAR';
     case 'done_today':
+    case 'released_week':
+    case 'released_month':
+      // The done rows were read for the view's own period (sent on to Costing since then).
       return row.status === 'done';
     default:
       // VIP requests are never on hold or at Procurement.
       return false;
   }
+}
+
+/** The "Due" filter on a VIP row: its SLA timer is near the limit, or late (finished rows never match). */
+export function vipRowMatchesDue(row: AssignRow, due: AssignDue | null): boolean {
+  if (!due) return true;
+  if (row.status === 'done') return false;
+  return row.timer.tone === (due === 'late' ? 'LATE' : 'NEAR');
 }
 
 /**
@@ -284,7 +319,7 @@ export function vipRowMatchesView(row: AssignRow, view: AssignView): boolean {
 export function compareAssignRows(view: AssignView) {
   const key = (a: AssignRow, b: AssignRow) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0);
   return (a: AssignRow, b: AssignRow): number => {
-    if (view === 'done_today') return (b.lastActionAt ?? '').localeCompare(a.lastActionAt ?? '') || key(a, b);
+    if (isDoneView(view)) return (b.lastActionAt ?? '').localeCompare(a.lastActionAt ?? '') || key(a, b);
     const urgent = (r: AssignRow) => (r.priority === 'URGENT' ? 0 : 1);
     return urgent(a) - urgent(b) || (a.sortAt ?? '').localeCompare(b.sortAt ?? '') || key(a, b);
   };

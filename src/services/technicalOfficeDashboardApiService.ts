@@ -5,6 +5,22 @@
  */
 import { httpClient } from '../api/httpClient';
 import type { MarketRegion, QuotationPriority } from './quotationFlowApiService';
+import type { EngineerOverviewRow, OverviewPeriod, RegionProgress, TeamOverviewRow } from '../domain/technicalOfficeManagerOverview';
+
+export type { EngineerOverviewRow, OverviewPeriod, RegionProgress, RegionProgressRow, TeamOverviewRow } from '../domain/technicalOfficeManagerOverview';
+
+/** The manager's Dashboard page: regions and engineers for the period (GET technical-office/manager-overview). */
+export interface ManagerOverview {
+  generatedAt: string;
+  period: OverviewPeriod;
+  /** YYYY-MM-DD: the Sunday of the week or the 1st of the month. */
+  periodStart: string;
+  limited: boolean;
+  regions: RegionProgress;
+  engineers: EngineerOverviewRow[];
+  teams: TeamOverviewRow[];
+  total: TeamOverviewRow;
+}
 
 const BASE = '/api/quotation-flow';
 
@@ -19,7 +35,9 @@ function qs(query: object): string {
 
 // --- Assign screen ---------------------------------------------------------------------------
 
-export type AssignView = 'open' | 'unassigned' | 'in_progress' | 'on_hold' | 'at_procurement' | 'near_limit' | 'late' | 'done_today';
+export type AssignView = 'open' | 'unassigned' | 'in_progress' | 'on_hold' | 'at_procurement' | 'near_limit' | 'late' | 'done_today' | 'released_week' | 'released_month';
+/** The Incoming page's Due filter on top of the view. */
+export type AssignDue = 'near_limit' | 'late';
 export type AssignSource = 'SALES' | 'VIP';
 export type AssignTimerTone = 'ON_TIME' | 'NEAR' | 'LATE' | 'PAUSED' | 'DONE' | 'DONE_LATE';
 export type AssignRowStatus = 'unassigned' | 'in_progress' | 'on_hold' | 'at_procurement' | 'waiting_approval' | 'returned' | 'done';
@@ -88,6 +106,7 @@ export interface AssignQuery {
   holder?: string;
   /** Sent to the office before this day (YYYY-MM-DD). */
   sentBefore?: string;
+  due?: AssignDue | '';
 }
 
 export interface AssignSummary {
@@ -257,6 +276,7 @@ export interface CompanyOverview {
 
 export const technicalOfficeDashboardApi = {
   assignList: (token: string, query: AssignQuery) => httpClient.get<AssignPage>(`${BASE}/technical-office/assign${qs(query)}`, { token }),
+  managerOverview: (token: string, period: OverviewPeriod) => httpClient.get<ManagerOverview>(`${BASE}/technical-office/manager-overview${qs({ period })}`, { token }),
   assignSummary: (token: string) => httpClient.get<AssignSummary>(`${BASE}/technical-office/assign/summary`, { token }),
   managerInsights: (token: string) => httpClient.get<ManagerInsights>(`${BASE}/technical-office/manager-insights`, { token }),
   followUp: (token: string, scope: FollowUpScope, id?: string | null) =>

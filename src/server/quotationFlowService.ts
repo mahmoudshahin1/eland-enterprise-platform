@@ -884,6 +884,8 @@ export interface FlowListFilter {
    * for held by anyone. Set by the server (the Assign screen's team filter), never read from a query.
    */
   holderIds?: string[] | 'any';
+  /** Scope done_since: the start of the period (finishing steps on or after it). Set by the server, never read from a query. */
+  doneSince?: Date;
   /** Technical Office lists: last sent to the office before this Cairo day (YYYY-MM-DD), e.g. "in the box since yesterday". */
   sentBefore?: unknown;
 }
@@ -1178,7 +1180,8 @@ function technicalOfficeScope(scope: string, who: { id: string; roles: FlowActor
     case 'done':
       return { where: { toStatus: { in: FINISHED_STATUSES }, sentToTechnicalOfficeAt: { not: null } } as Prisma.QuotationFlowWhereInput, order: DONE_ORDER, finished: true };
     case 'done_today':
-      // The versions themselves are picked from today's steps in listTechnicalOfficeQuotations.
+    case 'done_since':
+      // The versions themselves are picked from the period's steps in technicalOfficeListWindow.
       return { where: {} as Prisma.QuotationFlowWhereInput, order: DONE_ORDER, finished: true };
     case 'returned':
       return { where: { stage: 'SALES', toStatus: 'RETURNED_TO_SALES' } as Prisma.QuotationFlowWhereInput, order: DONE_ORDER, finished: true };
@@ -1227,7 +1230,9 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
   const now = new Date();
   const since = cairoStartOfToday(now);
   const scope = technicalOfficeScope(scopeName, who);
-  const doneToday = scopeName === 'done_today';
+  // done_since (the Assign screen's "Released this week / month"): the same rule as done_today, from the period's start.
+  const doneSince = scopeName === 'done_since' && filter.doneSince instanceof Date ? filter.doneSince : null;
+  const doneToday = scopeName === 'done_today' || scopeName === 'done_since';
   const statusFilter = typeof filter.status === 'string' ? filter.status : '';
   const engineerId = text(filter.engineerId);
   // "Finished today" lists every version finished today, also one Sales has since copied to a new version,
@@ -1248,7 +1253,7 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
     const actions = statusFilter ? (FINISH_ACTION_OF_STATUS[statusFilter] ? [FINISH_ACTION_OF_STATUS[statusFilter]] : []) : FINISH_ACTIONS;
     const team = who.roles.technicalOfficeManager && Array.isArray(filter.holderIds) ? filter.holderIds : null;
     const engineer = who.roles.technicalOfficeManager ? team ?? (engineerId && engineerId !== 'none' ? engineerId : null) : who.id;
-    and.push({ inquiryId: { in: actions.length ? await finishedTodayInquiryIds(since, actions, engineer) : [] } });
+    and.push({ inquiryId: { in: actions.length ? await finishedTodayInquiryIds(doneSince ?? since, actions, engineer) : [] } });
   }
   const region = regionFilter(filter.region);
   if (region) and.push({ inquiry: { marketRegion: region } });
@@ -1677,7 +1682,7 @@ const OPEN_TO_STATUSES: FlowToStatus[] = ['IN_BOX', 'IN_PROGRESS', 'ON_HOLD'];
 /** The steps that finish a Technical Office round (one list, in src/domain/technicalOfficeMetrics.ts). */
 const FINISH_ACTIONS: string[] = [...FINISH_ACTION_NAMES];
 
-async function regionOfInquiries(ids: string[]) {
+export async function regionOfInquiries(ids: string[]) {
   const prisma = prismaOrThrow();
   if (ids.length === 0) return new Map<string, QuotationMarketRegion | null>();
   const rows = await prisma.commercialInquiry.findMany({ where: { id: { in: ids } }, select: { id: true, marketRegion: true } });
