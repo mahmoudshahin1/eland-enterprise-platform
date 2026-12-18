@@ -149,7 +149,7 @@ describe('Costing cost preview before Costing done', { skip: !hasDb && 'DATABASE
     for (const [i, lineId] of lineIds.entries()) {
       const calc = await prisma.costingCalculation.findFirstOrThrow({ where: { inquiryLineId: lineId, workflowChannel: 'V2_CONFIGURATION' }, orderBy: { createdAt: 'desc' } });
       assert.equal(calc.status, 'LOCKED');
-      const output = calc.outputSnapshot as { totals: { lineTotal: string }; costSheet: { input: CostSheetEstimateInput; result: CostSheetEstimateResult } };
+      const output = calc.outputSnapshot as unknown as { totals: { lineTotal: string }; costSheet: { input: CostSheetEstimateInput; result: CostSheetEstimateResult } };
       assert.equal(Number(output.totals.lineTotal), preview.lines[i].lineTotal, `line ${i + 1} total is what Costing done locked`);
       assert.deepEqual(costPreviewParts(output.costSheet), preview.lines[i].parts, `line ${i + 1} parts`);
       assert.equal(output.costSheet.result.km * 1000, preview.lines[i].metres);
