@@ -1,7 +1,7 @@
 /**
  * The Technical Office manager's Dashboard page (R3): region progress (Local, Export Europe, Export
- * Africa, Export together, total) and each engineer's work now and performance, for this week or this
- * month. The cards over the page come from the Assign summary (one rule for a card and its list).
+ * Africa, Export together, total) and each engineer's work now and performance, for today, this week
+ * or this month. The cards over the page come from the Assign summary (one rule for a card and its list).
  *
  * Reads: the sends of the period (createdAt index), the open path rows (stage index), the finishing
  * steps of the period and the whole steps of those quotations only (group index, chunked, bounded).
@@ -10,7 +10,7 @@ import type { RequestActor } from './auth';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import { TO_STATUS_LABEL, type FlowToStatus, type QuotationMarketRegion } from '../domain/quotationFlow';
 import { VIP_TO_STATES } from '../domain/technicalOfficeAssign';
-import { FINISH_ACTIONS, cairoMonthStartYmd, cairoWeekStartYmd, finishedRounds, type FinishedRound } from '../domain/technicalOfficeMetrics';
+import { FINISH_ACTIONS, cairoMonthStartYmd, cairoWeekStartYmd, cairoYmd, finishedRounds, type FinishedRound } from '../domain/technicalOfficeMetrics';
 import { engineerOverview, isOverviewPeriod, regionProgress, type HeldQuotation, type OverviewPeriod } from '../domain/technicalOfficeManagerOverview';
 import {
   LIVE_INQUIRY,
@@ -38,7 +38,7 @@ export function resetTechnicalOfficeManagerOverviewCache() {
 export type ManagerOverview = Awaited<ReturnType<typeof buildOverview>>;
 
 /**
- * The Dashboard page for the manager. `period` is week (Sunday to now) or month (the 1st to now).
+ * The Dashboard page for the manager. `period` is today, week (Sunday to now) or month (the 1st to now).
  * Cached CACHE_MS per period; a caller passing its own `now` (a test) always gets a fresh build.
  */
 export async function getTechnicalOfficeManagerOverview(request: { period?: unknown }, actor: RequestActor, now?: Date): Promise<ManagerOverview> {
@@ -63,7 +63,7 @@ function startOf(ymd: string): Date {
 
 async function buildOverview(period: OverviewPeriod, actor: RequestActor, now: Date) {
   const prisma = prismaOrThrow();
-  const startYmd = period === 'week' ? cairoWeekStartYmd(now) : cairoMonthStartYmd(now);
+  const startYmd = period === 'today' ? cairoYmd(now) : period === 'week' ? cairoWeekStartYmd(now) : cairoMonthStartYmd(now);
   const since = startOf(startYmd);
   const inPeriod = { gte: since, lte: now };
 

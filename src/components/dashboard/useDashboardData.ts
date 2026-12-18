@@ -12,6 +12,8 @@ import {
   type FollowUpPage,
   type FollowUpScope,
   type ManagerInsights,
+  type ManagerOverview,
+  type OverviewPeriod,
   type SalesDashboard,
 } from '../../services/technicalOfficeDashboardApiService';
 import { useVisibleInterval } from '../quotation-flow/ToFlowParts';
@@ -81,6 +83,26 @@ export function useTechnicalOfficeManagerDashboard() {
     [],
     DASHBOARD_REFRESH_MS,
     'The live dashboard could not be loaded.'
+  );
+}
+
+/**
+ * The Technical Office manager's Dashboard page (R3): the cards (the Incoming page's counts), the
+ * regions and engineers of the chosen period, and the insights (needs attention, where quotations wait).
+ */
+export function useTechnicalOfficeManagerHome(period: OverviewPeriod) {
+  return useDashboardData<{ summary: AssignSummary; overview: ManagerOverview; insights: ManagerInsights }>(
+    async (token) => {
+      const [summary, overview, insights] = await Promise.all([
+        technicalOfficeDashboardApi.assignSummary(token),
+        technicalOfficeDashboardApi.managerOverview(token, period),
+        technicalOfficeDashboardApi.managerInsights(token),
+      ]);
+      return { summary, overview, insights };
+    },
+    [period],
+    DASHBOARD_REFRESH_MS,
+    'The dashboard could not be loaded.'
   );
 }
 

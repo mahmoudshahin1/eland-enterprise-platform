@@ -179,6 +179,10 @@ describe('Technical Office manager Dashboard and Incoming list', { skip: !hasDb 
     assert.equal(e.onTimePct, 0);
     const month = await getTechnicalOfficeManagerOverview({ period: 'month' }, people.manager, NOW);
     assert.equal(month.periodStart, '2027-03-01');
+    const today = await getTechnicalOfficeManagerOverview({ period: 'today' }, people.manager, NOW);
+    assert.equal(today.periodStart, '2027-03-11');
+    assert.equal(today.engineers.find((x) => x.id === people.engL.id)!.finished, 0);
+    assert.equal(today.regions.total.received, 0);
     const lm = month.engineers.find((x) => x.id === people.engL.id)!;
     assert.equal(lm.finished, 2);
     assert.equal(lm.released, 2);

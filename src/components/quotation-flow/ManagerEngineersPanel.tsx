@@ -1,0 +1,125 @@
+/**
+ * The engineers on the manager's Dashboard (R3): one row each, grouped by team, with what they work on
+ * now (each quotation opens), how much is open, what they finished in the period, the average working
+ * days a quotation (Sunday to Thursday, hold left out) and the share finished on time; a total row per
+ * team and for the whole office. An engineer's name or open count opens the Incoming page on their work.
+ */
+import React from 'react';
+import type { EngineerOverviewRow, TeamOverviewRow } from '../../services/technicalOfficeDashboardApiService';
+import type { OverviewPeriod } from '../../domain/technicalOfficeManagerOverview';
+import { PERIOD_WORDS, percentText, workingDaysText } from './ManagerDashboardModel';
+import { countLabel } from '../../utils/plainCounts';
+
+/** Quotations listed on an engineer's row; the rest are behind "+N more". */
+const SHOWN = 3;
+const NUM = 'px-2 py-1.5 text-right tabular-nums';
+
+const TotalsRow: React.FC<{ team: TeamOverviewRow; testId: string }> = ({ team, testId }) => (
+  <tr className="border-t border-[#ccdcec] bg-[#f4f8fc] font-semibold" data-testid={testId}>
+    <td className="px-4 py-1.5 text-[#002f60]">
+      {team.label} <span className="font-normal text-slate-600">({countLabel(team.engineers, 'engineer')})</span>
+    </td>
+    <td className="px-2 py-1.5" />
+    <td className={NUM}>{team.open}</td>
+    <td className={NUM}>{team.finished}</td>
+    <td className={NUM}>{workingDaysText(team.avgWorkingDays)}</td>
+    <td className={NUM}>{percentText(team.onTimePct)}</td>
+    <td className={`${NUM} pr-4 ${team.late > 0 ? 'text-red-700' : ''}`}>{team.late}</td>
+  </tr>
+);
+
+const EngineerRow: React.FC<{ eng: EngineerOverviewRow; onEngineer: (id: string) => void; onQuotation: (inquiryId: string) => void }> = ({ eng, onEngineer, onQuotation }) => {
+  const more = eng.current.length - SHOWN;
+  return (
+    <tr className="border-t border-[#ccdcec] align-top" data-testid="manager-engineer-row">
+      <td className="py-1.5 pl-8 pr-4">
+        <button type="button" className="text-left font-semibold text-[#002f60] hover:underline" onClick={() => onEngineer(eng.id)} title={`Show the work of ${eng.name}`}>
+          {eng.name}
+        </button>
+        {eng.isManager && <span className="ml-1 text-[11px] text-[#3373b5]">(manager)</span>}
+      </td>
+      <td className="px-2 py-1.5">
+        {eng.current.length === 0 && eng.vipOpen === 0 ? (
+          <span className="text-slate-500">Nothing now</span>
+        ) : (
+          <span className="flex flex-wrap gap-1">
+            {eng.current.slice(0, SHOWN).map((q) => (
+              <button
+                key={q.inquiryId}
+                type="button"
+                className={`border px-1.5 text-[11px] hover:underline ${q.late ? 'border-[#dc3c3d] text-red-700' : 'border-[#ccdcec] text-[#0050a2]'}`}
+                onClick={() => onQuotation(q.inquiryId)}
+                title={`${q.number} V${q.versionNo}: ${q.statusLabel}, ${q.days.toFixed(1)} working days${q.late ? ' (late)' : ''}`}
+              >
+                {q.number} V{q.versionNo}
+              </button>
+            ))}
+            {more > 0 && (
+              <button type="button" className="text-[11px] text-[#0050a2] hover:underline" onClick={() => onEngineer(eng.id)}>
+                +{more} more
+              </button>
+            )}
+            {eng.vipOpen > 0 && <span className="text-[11px] text-slate-600">{countLabel(eng.vipOpen, 'VIP request')}</span>}
+          </span>
+        )}
+      </td>
+      <td className={NUM}>
+        <button type="button" className="text-[#0050a2] hover:underline" onClick={() => onEngineer(eng.id)} aria-label={`${eng.open} open: show the work of ${eng.name}`}>
+          {eng.open}
+        </button>
+      </td>
+      <td className={NUM}>{eng.finished}</td>
+      <td className={NUM}>{workingDaysText(eng.avgWorkingDays)}</td>
+      <td className={NUM}>{percentText(eng.onTimePct)}</td>
+      <td className={`${NUM} pr-4 ${eng.late > 0 ? 'font-semibold text-red-700' : ''}`}>{eng.late}</td>
+    </tr>
+  );
+};
+
+export const ManagerEngineersPanel: React.FC<{
+  engineers: EngineerOverviewRow[];
+  teams: TeamOverviewRow[];
+  total: TeamOverviewRow;
+  period: OverviewPeriod;
+  onEngineer: (userId: string) => void;
+  onQuotation: (inquiryId: string) => void;
+}> = ({ engineers, teams, total, period, onEngineer, onQuotation }) => {
+  const words = PERIOD_WORDS[period];
+  return (
+    <section className="eq-panel p-0" aria-label="Engineers" data-testid="manager-engineers">
+      <header className="border-b border-[#ccdcec] px-4 py-2.5">
+        <h3 className="text-[14px] font-semibold text-[#002f60]">Engineers: work now and performance {words}</h3>
+      </header>
+      <div className="overflow-x-auto">
+        <table className="w-full text-[12px]">
+          <thead>
+            <tr className="text-left text-slate-600">
+              <th className="px-4 py-1.5 font-normal">Engineer</th>
+              <th className="px-2 py-1.5 font-normal">Working on now</th>
+              <th className={`${NUM} font-normal`} title="Sales quotations held and VIP requests assigned now">Open</th>
+              <th className={`${NUM} font-normal`} title={`Released, returned to Sales or rejected ${words}`}>Finished</th>
+              <th className={`${NUM} font-normal`} title="Average working days a quotation, Sunday to Thursday, hold left out">Avg days</th>
+              <th className={`${NUM} font-normal`} title="Finished within 3 working days">On time</th>
+              <th className={`${NUM} pr-4 font-normal`} title="Quotations held now past 3 working days">Late now</th>
+            </tr>
+          </thead>
+          <tbody>
+            {teams
+              .filter((t) => t.engineers > 0)
+              .map((team) => (
+                <React.Fragment key={team.region ?? 'none'}>
+                  <TotalsRow team={team} testId="manager-team-row" />
+                  {engineers
+                    .filter((e) => (e.marketRegion ?? null) === team.region)
+                    .map((eng) => (
+                      <EngineerRow key={eng.id} eng={eng} onEngineer={onEngineer} onQuotation={onQuotation} />
+                    ))}
+                </React.Fragment>
+              ))}
+            <TotalsRow team={total} testId="manager-office-row" />
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+};

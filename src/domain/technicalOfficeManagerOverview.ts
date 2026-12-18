@@ -1,15 +1,21 @@
 /**
  * The Technical Office manager's Dashboard page (R3): progress per region and each engineer's work and
- * performance over a chosen period (this week or this month). Pure functions over rounds and open rows,
+ * performance over a chosen period (today, this week or this month). Pure functions over rounds and open rows,
  * no database, no React. Working time counts Sunday to Thursday (the rounds carry it already).
  */
 import { REGION_LABEL, type QuotationMarketRegion } from './quotationFlow';
 import { percent, summarizeRounds, type FinishAction, type FinishedRound } from './technicalOfficeMetrics';
 
-export type OverviewPeriod = 'week' | 'month';
+export type OverviewPeriod = 'today' | 'week' | 'month';
+
+export const OVERVIEW_PERIODS: ReadonlyArray<{ value: OverviewPeriod; label: string }> = [
+  { value: 'today', label: 'Today' },
+  { value: 'week', label: 'This week' },
+  { value: 'month', label: 'This month' },
+];
 
 export function isOverviewPeriod(value: unknown): value is OverviewPeriod {
-  return value === 'week' || value === 'month';
+  return value === 'today' || value === 'week' || value === 'month';
 }
 
 export const OVERVIEW_REGIONS: readonly QuotationMarketRegion[] = ['LOCAL', 'EXPORT_EUROPE', 'EXPORT_AFRICA'];

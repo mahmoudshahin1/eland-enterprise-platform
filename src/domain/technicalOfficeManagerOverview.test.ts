@@ -79,6 +79,7 @@ describe('Manager Dashboard: region progress', () => {
   it('reads the period', () => {
     assert.equal(isOverviewPeriod('week'), true);
     assert.equal(isOverviewPeriod('month'), true);
+    assert.equal(isOverviewPeriod('today'), true);
     assert.equal(isOverviewPeriod('year'), false);
   });
 });

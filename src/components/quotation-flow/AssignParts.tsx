@@ -1,10 +1,10 @@
 /**
- * The Assign screen's table and its Assign dialog (items 1, 19, 34). One row per Sales quotation or
- * VIP inquiry: a type badge, the customer, the cable count, who sent it, the timer, the status, the
- * engineer, and Assign on the row. A click on the row opens it.
+ * The Incoming page's table and its Assign dialog (items 1, 19, 34; R3). One row per Sales quotation
+ * or VIP inquiry: a type badge, the customer, the cable count, who sent it, the timer, the status, the
+ * engineer, and the row's buttons (IncomingRowActions). A click on the row opens it.
  */
 import React, { useState } from 'react';
-import { Paperclip, UserPlus } from 'lucide-react';
+import { Paperclip } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { REGION_LABEL } from '../../services/quotationFlowApiService';
 import type { AssignRow } from '../../services/technicalOfficeDashboardApiService';
@@ -23,11 +23,11 @@ export const AssignTable: React.FC<{
   rows: AssignRow[];
   loading: boolean;
   emptyText: string;
-  canAssign: (row: AssignRow) => boolean;
-  onAssign: (row: AssignRow) => void;
+  /** The row's buttons (Open, Take, Assign, Delegate); a click on them does not open the row. */
+  renderActions: (row: AssignRow) => React.ReactNode;
   onOpen: (row: AssignRow) => void;
   page?: { page: number; pageSize: number; total: number; onPage: (p: number) => void; maxPage?: number };
-}> = ({ rows, loading, emptyText, canAssign, onAssign, onOpen, page }) => (
+}> = ({ rows, loading, emptyText, renderActions, onOpen, page }) => (
   <div data-testid="assign-table">
     <div className="overflow-x-auto">
       <table className="eq-table w-full">
@@ -42,7 +42,7 @@ export const AssignTable: React.FC<{
             <th className="text-left">Timer</th>
             <th className="text-left">Status</th>
             <th className="text-left">Engineer</th>
-            <th className="text-right">Assign</th>
+            <th className="text-right">Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -105,13 +105,7 @@ export const AssignTable: React.FC<{
                 <td className="align-top text-[12px]">{row.statusLabel}</td>
                 <td className="align-top">{row.assigneeName || <span className="text-slate-500">Nobody yet</span>}</td>
                 <td className="text-right align-top" data-row-click="ignore">
-                  {canAssign(row) ? (
-                    <button type="button" className="eq-btn2 whitespace-nowrap" onClick={() => onAssign(row)} aria-label={`Assign ${row.number}`}>
-                      <UserPlus className="h-3.5 w-3.5" aria-hidden /> {row.assigneeId ? 'Reassign' : 'Assign'}
-                    </button>
-                  ) : (
-                    <span className="text-[12px] text-slate-400">—</span>
-                  )}
+                  {renderActions(row)}
                 </td>
               </tr>
             ))

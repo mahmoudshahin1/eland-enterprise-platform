@@ -3,13 +3,13 @@
  * the list it counts, already filtered. Pure functions, one place for every dashboard's links.
  *
  * Contracts with the list pages:
- * - Technical Office Assign screen: /internal/technical-office?tab=quotations&view=<AssignView>&source=<SALES|VIP>&engineer=<id>&region=<REGION>&holder=<any|team:REGION>&sentBefore=<YYYY-MM-DD>
+ * - Technical Office manager's Incoming page: /internal/technical-office?tab=incoming&view=<AssignView>&due=<near_limit|late>&source=<SALES|VIP>&engineer=<id>&region=<REGION>&priority=<URGENT|NORMAL>&holder=<any|team:REGION>&sentBefore=<YYYY-MM-DD>
+ * - Technical Office manager's Dashboard: /internal/technical-office?tab=dashboard
  * - Technical Office engineer box: /internal/technical-office?tab=quotations&card=<EngineerCard>
- * - Technical Office live dashboard: /internal/technical-office?tab=quotations-live&card=<LiveCardKey>
- * - Team follow-up: /internal/technical-office?tab=quotations-live&follow=<office|team:REGION|engineer:id>
+ * - Old manager links (the Assign tab, the Live dashboard and its follow-up pages) redirect: managerLegacyLink.
  * - Sales list: /internal/quotations?tab=technical_path&whereNow=<groups|OPEN>&region=<REGION|NONE>&scope=<mine|all>&customer=&dateFrom=&sentFrom=
  */
-import type { AssignView, AttentionTarget, FollowUpScope, SalesWhereNow } from '../../services/technicalOfficeDashboardApiService';
+import type { AssignDue, AssignView, AttentionTarget, FollowUpScope, SalesWhereNow } from '../../services/technicalOfficeDashboardApiService';
 import type { EngineerCard, LiveCardKey } from '../quotation-flow/ToFlowModel';
 import { VIP_CABLES_PATH } from '../../domain/technicalOfficeTabs';
 import { isInternalTabAllowed } from '../../domain/internalNavPolicy';
@@ -27,29 +27,42 @@ function withParams(path: string, params: Record<string, string | null | undefin
   return s ? `${path}?${s}` : path;
 }
 
-export interface AssignLinkOptions {
+export interface IncomingLinkOptions {
   source?: 'SALES' | 'VIP' | null;
-  /** Held (or, on Done today, finished) by this engineer. */
+  /** Late, or close to the limit, on top of the view. */
+  due?: AssignDue | null;
+  /** Held (or, on the finished views, finished) by this engineer. */
   engineer?: string | null;
   /** The quotation's region (the box of a team). */
   region?: string | null;
+  priority?: 'URGENT' | 'NORMAL' | null;
   /** Held by anyone ('any') or by one team's engineers ('team:<REGION>'). */
   holder?: string | null;
   /** Sent to the office before this day (YYYY-MM-DD): "in the box since yesterday". */
   sentBefore?: string | null;
 }
 
-export function assignLink(view: AssignView, opts: AssignLinkOptions = {}): string {
+/**
+ * The manager's Incoming page, filtered. The views "late" and "near_limit" are written as all open
+ * work with the Due filter, as the page shows them.
+ */
+export function incomingLink(view: AssignView, opts: IncomingLinkOptions = {}): string {
+  const dueView = view === 'late' || view === 'near_limit' ? view : null;
   return withParams(TO, {
-    tab: 'quotations',
-    view,
+    tab: 'incoming',
+    view: dueView ? 'open' : view,
+    due: opts.due ?? dueView,
     source: opts.source ?? null,
     engineer: opts.engineer ?? null,
     region: opts.region ?? null,
+    priority: opts.priority ?? null,
     holder: opts.holder ?? null,
     sentBefore: opts.sentBefore ?? null,
   });
 }
+
+/** The manager's Dashboard page. */
+export const MANAGER_DASHBOARD_LINK = `${TO}?tab=dashboard`;
 
 /** A YYYY-MM-DD day from a link, or null. */
 export function parseYmd(value: string | null): string | null {
@@ -61,19 +74,10 @@ export function engineerBoxLink(card: EngineerCard, opts: { status?: string | nu
   return withParams(TO, { tab: 'quotations', card, status: opts.status ?? null, engineer: opts.engineer ?? null });
 }
 
-/** The Assign screen's `holder` parameter: 'any', or 'team:<REGION>'. */
+/** The Incoming page's `holder` parameter: 'any', or 'team:<REGION>'. */
 export function parseHolder(value: string | null): string | null {
   if (value === 'any') return value;
   return value && /^team:(LOCAL|EXPORT_EUROPE|EXPORT_AFRICA)$/.test(value) ? value : null;
-}
-
-export function liveCardLink(card: LiveCardKey): string {
-  return withParams(TO, { tab: 'quotations-live', card });
-}
-
-export function followUpLink(scope: FollowUpScope, id?: string | null): string {
-  const follow = scope === 'office' ? 'office' : `${scope}:${id ?? ''}`;
-  return withParams(TO, { tab: 'quotations-live', follow });
 }
 
 /** `?follow=` back into a scope and id; anything else is no follow-up page. */
@@ -85,9 +89,61 @@ export function parseFollow(value: string | null): { scope: FollowUpScope; id: s
   return null;
 }
 
-/** An attention item of the manager's dashboard: a live card or an Assign card. */
-export function attentionLink(target: AttentionTarget): string {
-  return target.screen === 'live' ? liveCardLink(target.card) : assignLink(target.view, { source: target.source ?? null, sentBefore: target.sentBefore ?? null });
+/** Where an old Live dashboard card's list is on the Incoming page; null where it has none (with Sales now). */
+const LIVE_CARD_INCOMING: Record<LiveCardKey, { view: AssignView; due?: AssignDue; priority?: 'URGENT' } | null> = {
+  inBox: { view: 'unassigned' },
+  inProgress: { view: 'in_progress' },
+  onHold: { view: 'on_hold' },
+  atProcurement: { view: 'at_procurement' },
+  late: { view: 'open', due: 'late' },
+  nearLimit: { view: 'open', due: 'near_limit' },
+  urgent: { view: 'open', priority: 'URGENT' },
+  doneToday: { view: 'done_today' },
+  releasedToday: { view: 'done_today' },
+  rejectedToday: { view: 'done_today' },
+  open: { view: 'open' },
+  returnedToSales: null,
+};
+
+/** An attention item of the manager's Dashboard: the Incoming list it counts, or null (waiting on Sales has no list there). */
+export function attentionLink(target: AttentionTarget): string | null {
+  if (target.screen === 'live') {
+    const to = LIVE_CARD_INCOMING[target.card];
+    return to ? incomingLink(to.view, { due: to.due ?? null, priority: to.priority ?? null }) : null;
+  }
+  return incomingLink(target.view, { source: target.source ?? null, sentBefore: target.sentBefore ?? null });
+}
+
+const LEGACY_KEPT = ['view', 'source', 'engineer', 'region', 'holder', 'sentBefore', 'due', 'priority'];
+
+/**
+ * Old links of the manager's retired screens, opened by the manager: the Assign tab
+ * (`?tab=quotations&…`) opens Incoming with the same filters; the Live dashboard (`?tab=quotations-live`)
+ * opens the Dashboard, its cards (`&card=`) the Incoming list they counted, and its follow-up pages
+ * (`&follow=`) the Dashboard (the office) or Incoming filtered to the team's or the engineer's work.
+ * Null: not an old link.
+ */
+export function managerLegacyLink(search: string): string | null {
+  const p = new URLSearchParams(search);
+  const tab = p.get('tab');
+  if (tab === 'quotations') {
+    const kept: Record<string, string | null> = { tab: 'incoming' };
+    for (const k of LEGACY_KEPT) kept[k] = p.get(k);
+    const view = kept.view;
+    if (view === 'late' || view === 'near_limit') {
+      kept.view = 'open';
+      kept.due = kept.due || view;
+    }
+    return withParams(TO, kept);
+  }
+  if (tab !== 'quotations-live') return null;
+  const follow = parseFollow(p.get('follow'));
+  if (follow?.scope === 'team' && follow.id) return incomingLink('open', { holder: `team:${follow.id}` });
+  if (follow?.scope === 'engineer' && follow.id) return incomingLink('open', { engineer: follow.id });
+  const card = p.get('card') as LiveCardKey | null;
+  const to = card && card in LIVE_CARD_INCOMING ? LIVE_CARD_INCOMING[card] : null;
+  if (to) return incomingLink(to.view, { due: to.due ?? null, priority: to.priority ?? null });
+  return MANAGER_DASHBOARD_LINK;
 }
 
 export type FollowNowCard = 'open' | 'inProgress' | 'onHold' | 'atProcurement' | 'inBox' | 'late' | 'nearLimit' | 'vipOpen' | 'doneToday';
@@ -130,8 +186,8 @@ export function followNowLink(card: FollowNowCard, scope: FollowUpScope, id: str
     doneToday: 'done_today',
   };
   const source = card === 'vipOpen' ? 'VIP' : 'SALES';
-  if (card === 'inBox') return assignLink('unassigned', { source, region: scope === 'team' ? id : null });
-  return assignLink(views[card], {
+  if (card === 'inBox') return incomingLink('unassigned', { source, region: scope === 'team' ? id : null });
+  return incomingLink(views[card], {
     source,
     engineer: scope === 'engineer' ? id : null,
     holder: scope === 'team' && id ? `team:${id}` : scope === 'office' ? 'any' : null,
@@ -204,7 +260,7 @@ export function salesFiltersFromSearch(search: string): SalesLinkFilters {
 /** What the reader of the company overview may open (each flag: the page is in their menu). */
 export interface OverviewLinkAccess {
   technicalOffice: boolean;
-  /** The Technical Office manager (or an admin): his lists are the Assign screen, not the engineer box. */
+  /** The Technical Office manager (or an admin): his lists are on the Incoming page, not the engineer box. */
   technicalOfficeManager?: boolean;
   sales: boolean;
   costing: boolean;
@@ -235,24 +291,24 @@ export function overviewLinkAccess(roles: readonly string[], has: (key: keyof Mo
 
 /**
  * The Technical Office list behind an overview card. The overview counts the whole office's Sales
- * quotations, so only the manager's Assign screen (Sales source) lists the same rows; an engineer's own
+ * quotations, so only the manager's Incoming page (Sales source) lists the same rows; an engineer's own
  * lists are narrower, so for an engineer only the shared box has a link.
  */
 function technicalOfficeCardLink(card: string, manager: boolean): string | null {
   if (!manager) return card === 'inBox' ? engineerBoxLink('inBox') : null;
   switch (card) {
     case 'inBox':
-      return assignLink('unassigned', { source: 'SALES' });
+      return incomingLink('unassigned', { source: 'SALES' });
     case 'inProgress':
-      return assignLink('in_progress', { source: 'SALES' });
+      return incomingLink('in_progress', { source: 'SALES' });
     case 'late':
-      return assignLink('late', { source: 'SALES' });
+      return incomingLink('late', { source: 'SALES' });
     case 'vip':
-      return assignLink('open', { source: 'VIP' });
+      return incomingLink('open', { source: 'VIP' });
     case 'vipUnassigned':
-      return assignLink('unassigned', { source: 'VIP' });
+      return incomingLink('unassigned', { source: 'VIP' });
     case 'finishedToday':
-      return assignLink('done_today', { source: 'SALES' });
+      return incomingLink('done_today', { source: 'SALES' });
     default:
       return null;
   }
