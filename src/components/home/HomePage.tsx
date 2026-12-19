@@ -17,7 +17,7 @@ import { DepartmentHomePanel } from './DepartmentHomePanel';
  * It puts the role's own work first (the rules of homePlanFor: the TO manager's Dashboard, the engineer's box cards,
  * the Sales dashboard, the department's counts and waiting box), with one button to the role's work page, and folds
  * the read-only company overview under it. With no work of its own (administrator, Auditor, Report viewer) the company
- * overview is the page.
+ * overview is the page; the administrator's home also folds the Sales dashboard ("Sales").
  */
 export const HomePage: React.FC = () => {
   const navigate = useNavigate();
@@ -57,7 +57,19 @@ export const HomePage: React.FC = () => {
         }
       />
       {work}
-      {canSeeOverview && (work ? <CompanyOverviewFold /> : <InternalDashboard />)}
+      {plan.salesFold && hasPermission('salesQuotations') && (
+        <HomeFold title="Sales" summary="Every Sales quotation and where each one is now." testId="home-sales">
+          <SalesDashboard />
+        </HomeFold>
+      )}
+      {canSeeOverview &&
+        (work ? (
+          <HomeFold title="Across the company" summary="Where the work stands in every department today. Read-only." testId="home-company-overview">
+            <InternalDashboard />
+          </HomeFold>
+        ) : (
+          <InternalDashboard />
+        ))}
     </div>
   );
 };
@@ -81,16 +93,19 @@ function workPanel(plan: HomePlan, workPath: string | null, has: (key: 'technica
   }
 }
 
-/** The company overview under the role's own work: folded until opened (it loads only then). */
-const CompanyOverviewFold: React.FC = () => {
+/**
+ * A section of the home page folded until opened; its content mounts (and loads) only then: the company overview under
+ * the role's own work, and the administrator's Sales dashboard.
+ */
+const HomeFold: React.FC<{ title: string; summary: string; testId: string; children: React.ReactNode }> = ({ title, summary, testId, children }) => {
   const [open, setOpen] = useState(false);
   const Icon = open ? ChevronDown : ChevronRight;
   return (
-    <section className="space-y-3 border-t border-[#ccdcec] pt-4" aria-label="Across the company" data-testid="home-company-overview">
+    <section className="space-y-3 border-t border-[#ccdcec] pt-4" aria-label={title} data-testid={testId}>
       <button type="button" className="inline-flex items-center gap-1.5 text-[15px] font-semibold text-[#002f60] hover:text-[#0050a2]" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <Icon className="h-4 w-4" aria-hidden /> Across the company
+        <Icon className="h-4 w-4" aria-hidden /> {title}
       </button>
-      {open ? <InternalDashboard /> : <p className="text-[13px] text-slate-700">Where the work stands in every department today. Read-only.</p>}
+      {open ? children : <p className="text-[13px] text-slate-700">{summary}</p>}
     </section>
   );
 };

@@ -269,7 +269,9 @@ export async function r2Finance(ctx, report) {
     const s = await loginAs(who);
     ctx.sessions.push(s);
     await s.settle(2500);
+    // R5 review: Finance lands on its stage of Order Release again (WP-A); Home stays in its menu (FI6 below).
     report.check(`FI1 (${who}). Lands on Order Release, Finance release stage`, /\/internal\/order-release\?stage=FINANCIAL_RELEASE/.test(s.path()), s.path());
+    report.check(`FI1b (${who}). Home is in the menu`, s.all('aside a, nav a').some((a) => s.text(a) === 'Home'), s.path());
     const menu = s.all('aside a, nav a').map((a) => s.text(a)).filter(Boolean);
     report.note(`${who} menu: ${menu.join(' | ')}`);
     report.check(`FI2 (${who}). Menu has no Sales, Technical Office, Costing or Master Data`, !menu.some((t) => /Quotations|Technical Office|Costing|Master Data|New Quotation/.test(t)), menu.join(' | '));
@@ -420,11 +422,14 @@ export async function r2CostProc(ctx, report) {
   // 2. Procurement manager: landing, notification, box, reply.
   const p = await loginAs('procurement.flow.manager');
   ctx.sessions.push(p);
-  // R5: the Procurement manager lands on the home page: the waiting quotations first, then Open the Procurement box.
+  // R5 review: the Procurement manager lands on the Procurement box again (WP-A); Home lists what waits for
+  // Procurement, and its Open the Procurement box button returns to the box.
+  report.check('PM2. Procurement manager lands on the Procurement box', /\/internal\/procurement/.test(p.path()), p.path());
+  await p.click('Home', { within: 'aside, nav', exact: true });
   await p.waitFor(() => p.document.querySelector('[data-testid="home-waiting"]'), { what: 'Procurement home', timeout: 20000 }).catch(() => {});
-  report.check('PM2. Procurement manager lands on the home page with qd waiting for Procurement', p.path() === '/internal' && p.has(q.qd.number, p.document.querySelector('[data-testid="home-waiting"]') || p.document.createElement('i')), `${p.path()} :: ${p.text(p.document.querySelector('[data-testid="home-waiting"]') || p.document.createElement('i')).slice(0, 200)}`);
+  report.check('PM2b. Home lists qd waiting for Procurement', p.path() === '/internal' && p.has(q.qd.number, p.document.querySelector('[data-testid="home-waiting"]') || p.document.createElement('i')), `${p.path()} :: ${p.text(p.document.querySelector('[data-testid="home-waiting"]') || p.document.createElement('i')).slice(0, 200)}`);
   if (p.document.querySelector('[data-testid="home-open-work"]')) await p.click(p.document.querySelector('[data-testid="home-open-work"]'), { settle: 2000 });
-  report.check('PM2b. Open the Procurement box opens the box', /\/internal\/procurement/.test(p.path()), p.path());
+  report.check('PM2c. Open the Procurement box opens the box', /\/internal\/procurement/.test(p.path()), p.path());
   await p.waitFor(() => p.has(q.qd.number), { timeout: 15000 }).catch(() => {});
   const rowsBox = p.all('tbody tr').map((tr) => p.text(tr));
   report.check('PM3. qd is in the Procurement box with the engineer and the question', rowsBox.some((r) => r.includes(q.qd.number) && /XLPE compound/.test(r)), rowsBox.join(' || ').slice(0, 400));
@@ -469,11 +474,14 @@ export async function r2CostProc(ctx, report) {
   // 4. Costing manager.
   const c = await loginAs('costing.flow.manager');
   ctx.sessions.push(c);
-  // R5: the Costing manager lands on the home page; Open the Costing box opens the box.
+  // R5 review: the Costing manager lands on the Costing box again (WP-A); Home shows the Costing counts, and its
+  // Open the Costing box button returns to the box.
+  report.check('CM1. Costing manager lands on the Costing box', /\/internal\/costing\?tab=quotation_box/.test(c.path()), c.path());
+  await c.click('Home', { within: 'aside, nav', exact: true });
   await c.waitFor(() => c.document.querySelector('[data-testid="home-page"][data-work="costing"]'), { what: 'Costing home', timeout: 20000 }).catch(() => {});
-  report.check('CM1. Costing manager lands on the home page, the Costing counts first', c.path() === '/internal' && Boolean(c.document.querySelector('[data-testid="home-cards"]')), c.path());
+  report.check('CM1b. Home shows the Costing counts', c.path() === '/internal' && Boolean(c.document.querySelector('[data-testid="home-cards"]')), c.path());
   if (c.document.querySelector('[data-testid="home-open-work"]')) await c.click(c.document.querySelector('[data-testid="home-open-work"]'), { settle: 2000 });
-  report.check('CM1b. Open the Costing box opens the box', /\/internal\/costing\?tab=quotation_box/.test(c.path()), c.path());
+  report.check('CM1c. Open the Costing box opens the box', /\/internal\/costing\?tab=quotation_box/.test(c.path()), c.path());
   const box = await c.waitFor(() => c.document.querySelector('[data-testid="dept-box-costing"]'), { what: 'costing box', timeout: 20000 });
   await c.settle(1000);
   const scopeBtns = c.all('button', c.document.querySelector('[role="group"][aria-label="Which quotations"]') || c.document.createElement('i')).map((b) => `${c.text(b)}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}`);

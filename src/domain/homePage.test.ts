@@ -41,6 +41,14 @@ describe('R5 home page plan per role', () => {
     }
   });
 
+  it('only the administrator’s home folds the Sales dashboard (R5 review)', () => {
+    assert.equal(homePlanFor(['SYSTEM_ADMINISTRATOR']).salesFold, true);
+    assert.equal(homePlanFor(['TECHNICAL_OFFICE_MANAGER', 'SYSTEM_ADMINISTRATOR']).salesFold, true);
+    for (const role of ['SALES_MANAGER', 'SALES_REPRESENTATIVE', 'AUDITOR', 'REPORT_VIEWER', 'COSTING_USER', 'CUSTOM_ROLE']) {
+      assert.equal(homePlanFor([role]).salesFold, false, role);
+    }
+  });
+
   it('several roles: the first landing rule wins (the TO manager over Sales; Procurement over Finance)', () => {
     assert.equal(homePlanFor(['SALES_MANAGER', 'TECHNICAL_OFFICE_MANAGER']).work, 'technical_office_manager');
     assert.equal(homePlanFor(['FINANCE_USER', 'PROCUREMENT_USER']).work, 'procurement');

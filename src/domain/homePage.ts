@@ -3,7 +3,7 @@
  * the role's own work page (where WP-A used to land it), and whether the company overview is the page or folds under
  * the role's work. The page (src/components/home/HomePage.tsx) draws it from existing dashboard parts.
  */
-import { normalizeRoleCodes, roleWork, type RoleHome, type RoleWork } from './internalNavPolicy';
+import { isSystemAdministrator, normalizeRoleCodes, roleWork, type RoleHome, type RoleWork } from './internalNavPolicy';
 
 /** The departments whose home lists the quotations waiting in their box. */
 export type BoxDepartment = 'costing' | 'procurement' | 'planning';
@@ -22,6 +22,8 @@ export interface HomePlan {
   overviewSection: 'costing' | 'procurement' | 'orders' | null;
   /** A box department: the home lists what waits in its box. */
   boxDepartment: BoxDepartment | null;
+  /** The administrator's home also folds the Sales dashboard ("Sales"), loaded when opened (R5 review). */
+  salesFold: boolean;
 }
 
 const WORK: Record<RoleWork, { label: string; intro: string; overviewSection: HomePlan['overviewSection']; boxDepartment: BoxDepartment | null }> = {
@@ -76,6 +78,7 @@ export function homePlanFor(roles: readonly string[]): HomePlan {
       overview: 'page',
       overviewSection: null,
       boxDepartment: null,
+      salesFold: isSystemAdministrator(roles),
     };
   }
   const w = WORK[found.work];
@@ -89,6 +92,7 @@ export function homePlanFor(roles: readonly string[]): HomePlan {
     overview: 'folded',
     overviewSection: w.overviewSection,
     boxDepartment: w.boxDepartment,
+    salesFold: false,
   };
 }
 

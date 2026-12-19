@@ -2,8 +2,9 @@
  * WP-W, pressed in a real DOM (jsdom) with a mocked server: each role signs in, lands on its own page
  * through the same shell rules the app uses (resolveShellNavigation + InternalPortalPages), and the
  * wired routes open from real clicks:
- * - Every role lands on its one home page, /internal (R5). Sales: the Sales dashboard first; a chart bar opens the
- *   Sales list already filtered (items 18, 31); the old Sales dashboard address opens the home page.
+ * - Sales and the TO manager land on their home page, /internal (R5); box roles land on their box (WP-A, kept). Sales:
+ *   the Sales dashboard first; a chart bar opens the Sales list already filtered (items 18, 31); the old Sales dashboard
+ *   address opens the home page.
  * - The TO manager (R3, R5): his Dashboard (cards, regions, engineers) is first on his home page; his Technical Office
  *   page has Home and Incoming (with VIP rows); an old Live dashboard link opens the home page.
  * - A TO engineer opens VIP Custom Cables from a tab and a build page from the list; old Design
@@ -295,8 +296,13 @@ describe('WP-W wiring in a real DOM', { skip }, () => {
     assert.deepEqual(Object.fromEntries(new URLSearchParams(ui.where.search)), { tab: 'incoming', view: 'unassigned' });
   });
 
-  it('a TO engineer lands on the home page with the box cards; a card opens the box on that card (R5)', async () => {
-    const { ui } = await start(engineer, '/');
+  it('a TO engineer lands on his quotation box (WP-A, kept in R5); his home page shows the box cards and a card opens the box on that card', async () => {
+    const landed = await start(engineer, '/');
+    await landed.ui.waitFor(() => toTabs(landed.ui.host).length > 0, 'the Technical Office tabs');
+    assert.deepEqual([landed.ui.where.path, landed.ui.where.search], ['/internal/technical-office', '?tab=quotations']);
+    await landed.ui.unmount();
+    env?.restore();
+    const { ui } = await start(engineer, '/internal');
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="home-engineer"]')) && ui.text().includes('Q26-00007'), 'the engineer home');
     assert.equal(ui.where.path, '/internal');
     await ui.click(ui.card('Mine close to the limit'));

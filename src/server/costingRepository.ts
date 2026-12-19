@@ -174,6 +174,7 @@ function formatCostingRunDetail(run: {
   manufacturingCost: unknown;
   configurationVersionId?: string | null;
   containerStudyResultId?: string | null;
+  inquiryLineId?: string | null;
   isCurrent: boolean;
   createdBy: string | null;
   createdAt: Date;
@@ -193,6 +194,8 @@ function formatCostingRunDetail(run: {
     bomVersion: run.bomVersion,
     configurationVersionId: run.configurationVersionId || null,
     containerStudyResultId: run.containerStudyResultId || null,
+    /** The inquiry line the run was made for (null: a run from the Costing pages, not tied to an inquiry). */
+    inquiryLineId: run.inquiryLineId || null,
     costingStatus: run.status,
     materialCost: Number(run.materialCost),
     processCostStatus: run.processCostStatus,

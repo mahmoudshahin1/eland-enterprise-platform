@@ -263,7 +263,7 @@ export function resolveAuthenticatedShellKind(pathname: string): AuthenticatedSh
   return 'v1';
 }
 
-/** Every internal user lands on their one home page, /internal (R5); it puts the role's own work first (roleWork). */
+/** Where an internal user lands (roleHome): their box or stage, or the home page /internal (Sales, the TO manager, others). */
 export function internalHomePathForRoles(roles: readonly string[]): string {
   const home = roleHome(roles);
   return home ? `${internalPathForTab(home.tab)}${home.search}` : INTERNAL_HOME_PATH;

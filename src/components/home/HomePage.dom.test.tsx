@@ -20,6 +20,7 @@ const procurement = user('p1', 'Paul Procurement', ['PROCUREMENT_USER'], {});
 const planning = user('pl1', 'Pia Planning', ['PLANNING_USER'], { ordersProduction: true });
 const finance = user('f1', 'Fady Finance', ['FINANCE_USER'], { financeCollections: true });
 const auditor = user('a1', 'Ali Auditor', ['AUDITOR'], { userManagement: true });
+const admin = user('ad1', 'Adam Admin', ['SYSTEM_ADMINISTRATOR'], { salesQuotations: true, technicalOffice: true, costingPricing: true });
 
 const where = (key: string, label: string, count: number) => ({ key, label, count });
 const salesDashboard = (scope: 'mine' | 'team') => ({
@@ -267,5 +268,54 @@ describe('R5 one home page per user, in a real DOM', { skip }, () => {
     const { ui } = await start({ id: 'x1', fullName: 'No One', roles: ['REPORT_VIEWER'], permissions: {} });
     assert.equal(ui.host.querySelector('[data-testid="home-page"]'), null);
     assert.match(ui.text(), /Home/);
+  });
+
+  it('Administrator: the company overview is the page and the Sales dashboard folds under "Sales", loaded only when opened (R5 review)', async () => {
+    const { ui, calls } = await start(admin);
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="overview-costing"]')), 'the company overview');
+    assert.equal(ui.byTestId('home-page').getAttribute('data-work'), 'overview');
+    const fold = ui.byTestId('home-sales');
+    assert.equal(gets(calls, '/api/quotation-flow/sales/dashboard').length, 0, 'folded: not loaded');
+    assert.equal(ui.host.querySelector('[data-testid="sales-cards"]'), null);
+    assert.equal(ui.button('Sales', fold).getAttribute('aria-expanded'), 'false');
+    await ui.click(ui.button('Sales', fold));
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-cards"]')), 'the Sales dashboard');
+    assert.equal(gets(calls, '/api/quotation-flow/sales/dashboard').length, 1);
+    await ui.click(ui.card('At Costing'));
+    assert.deepEqual([ui.where.path, query(ui.where.search).whereNow], ['/internal/quotations', 'COSTING'], 'a card opens the Sales list');
+
+    const again2 = await again(admin);
+    await again2.ui.waitFor(() => Boolean(again2.ui.host.querySelector('[data-testid="home-sales"]')), 'the Sales fold');
+    await again2.ui.click(again2.ui.button('Sales', again2.ui.byTestId('home-sales')));
+    await again2.ui.click(again2.ui.button('Sales', again2.ui.byTestId('home-sales')));
+    assert.equal(again2.ui.host.querySelector('[data-testid="sales-cards"]'), null, 'folded again');
+  });
+
+  it('the Sales fold is the administrator’s only: Sales, the Auditor and an administrator without the Sales permission have none', async () => {
+    for (const who of [salesManager, auditor, user('ad2', 'Ada Admin', ['SYSTEM_ADMINISTRATOR'], {})]) {
+      const { ui } = await again(who);
+      await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="home-page"]')), 'the home page');
+      assert.equal(ui.host.querySelector('[data-testid="home-sales"]'), null, who.id);
+    }
+  });
+
+  it('TO engineer: when the counts fail, Refresh loads them again (R5 review)', async () => {
+    let fail = true;
+    env = installDom(engineer, (call) => {
+      if (new URL(call.url, 'http://localhost').pathname === '/api/quotation-flow/technical-office/dashboard' && fail) return { status: 500, body: { error: 'The server is busy.' } };
+      return route(call);
+    });
+    ui = await mount(<HomePage />, '/internal');
+    const u = ui;
+    await u.waitFor(() => /Your counts could not be loaded/.test(u.text()), 'the error');
+    assert.match(u.text(), /Press Refresh to try again\./);
+    assert.equal(u.host.querySelector('[data-testid="to-at-a-glance"]'), null);
+    const before = gets(env.calls, '/api/quotation-flow/technical-office/dashboard').length;
+    fail = false;
+    await u.click(u.byTestId('home-engineer-refresh'));
+    await u.waitFor(() => Boolean(u.host.querySelector('[data-testid="to-at-a-glance"]')), 'the engineer home');
+    assert.equal(gets(env.calls, '/api/quotation-flow/technical-office/dashboard').length, before + 1);
+    assert.doesNotMatch(u.text(), /Your counts could not be loaded/);
+    assert.equal(u.byTestId('home-engineer-refresh').textContent?.trim(), 'Refresh');
   });
 });

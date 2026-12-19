@@ -1,5 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
+import { RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { VIP_CABLES_PATH } from '../../domain/technicalOfficeTabs';
 import { quotationFlowLinks } from '../../services/quotationFlowApiService';
@@ -24,6 +25,11 @@ export const EngineerHomePanel: React.FC = () => {
   const s = stats.data;
   return (
     <section className="space-y-4" aria-label="Your work" data-testid="home-engineer">
+      <div className="flex justify-end">
+        <button type="button" className="eq-btn2" onClick={() => void stats.refresh()} disabled={stats.loading} data-testid="home-engineer-refresh">
+          <RefreshCw className={`h-3.5 w-3.5 ${stats.loading ? 'animate-spin motion-reduce:animate-none' : ''}`} aria-hidden /> Refresh
+        </button>
+      </div>
       {stats.error && <ErrorState title="Your counts could not be loaded" message={stats.error} next="Press Refresh to try again." />}
       {s && <NeedsAttentionStrip items={engineerBoxAttention(s).map((a) => ({ ...a, onPick: () => navigate(engineerAttentionLink(a.target, currentUser?.id)) }))} />}
       <EngineerBoxCards stats={s} cardProps={(card) => ({ onViewAll: () => navigate(engineerBoxLink(card)), viewAllLabel: 'Open list' })} />

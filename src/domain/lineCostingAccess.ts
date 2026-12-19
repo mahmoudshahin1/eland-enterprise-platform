@@ -26,3 +26,6 @@ export function mayViewLineCostBreakdown(viewer: LineCostingViewer, salesQuotati
 }
 
 export const LINE_COSTING_REFUSED_MESSAGE = 'A Sales representative does not see the line costing of a Sales quotation. Ask a Sales manager or Costing.';
+
+/** A costing run that is not tied to a quotation line is the Costing department's work: not for a Sales representative. */
+export const COSTING_RUN_REFUSED_MESSAGE = 'A Sales representative does not see costing runs. Ask a Sales manager or Costing.';

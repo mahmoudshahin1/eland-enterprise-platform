@@ -45,8 +45,10 @@ const SEEDED_ACCOUNTS: ReadonlyArray<readonly [email: string, role: string]> = [
   ['auditor@energya.local', 'AUDITOR'],
 ];
 
-// R5: one home page per user. Every role lands on /internal ("Home", first in the menu), which puts the role's own
-// work first; the Sales dashboard and the TO manager's Dashboard entries are gone from the menu (their pages open the home).
+// R5: one home page per user ("Home", first in the menu), which puts the role's own work first; the Sales dashboard and
+// the TO manager's Dashboard entries are gone from the menu (their pages open the home). R5 review: WP-A's per-role
+// landing is kept: Costing, Procurement, Planning, Finance and TO engineers land on their box or stage again (as at
+// 26795e1); Sales and the TO manager land on the home page, where their dashboard now lives (changed vs 26795e1).
 const SALES_MENU = ['overview', 'quotations', 'customer_requests', 'new_inquiry', 'crm', 'customer_service', 'sales_orders', 'order_release'];
 
 /** Expected landing path and sidebar entries per role. */
@@ -58,15 +60,15 @@ const EXPECTED: Record<string, { home: string; menu: string[] }> = {
   },
   SALES_MANAGER: { home: '/internal', menu: SALES_MENU },
   SALES_REPRESENTATIVE: { home: '/internal', menu: SALES_MENU },
-  TECHNICAL_OFFICE_ENGINEER: { home: '/internal', menu: ['overview', 'technical_office'] },
+  TECHNICAL_OFFICE_ENGINEER: { home: '/internal/technical-office?tab=quotations', menu: ['overview', 'technical_office'] },
   TECHNICAL_OFFICE_MANAGER: { home: '/internal', menu: ['overview', 'to_incoming', 'master_data'] },
-  COSTING_USER: { home: '/internal', menu: ['overview', 'costing_pricing', 'master_data', 'audit_trail'] },
-  COSTING_MANAGER: { home: '/internal', menu: ['overview', 'costing_pricing', 'master_data', 'audit_trail'] },
-  PROCUREMENT_USER: { home: '/internal', menu: ['overview', 'procurement_box'] },
-  PROCUREMENT_MANAGER: { home: '/internal', menu: ['overview', 'procurement_box', 'order_release', 'master_data'] },
-  PLANNING_USER: { home: '/internal', menu: ['overview', 'planning_box', 'order_release', 'shipments_logistics'] },
-  FINANCE_USER: { home: '/internal', menu: ['overview', 'order_release'] },
-  FINANCE_MANAGER: { home: '/internal', menu: ['overview', 'sales_orders', 'order_release'] },
+  COSTING_USER: { home: '/internal/costing?tab=quotation_box', menu: ['overview', 'costing_pricing', 'master_data', 'audit_trail'] },
+  COSTING_MANAGER: { home: '/internal/costing?tab=quotation_box', menu: ['overview', 'costing_pricing', 'master_data', 'audit_trail'] },
+  PROCUREMENT_USER: { home: '/internal/procurement', menu: ['overview', 'procurement_box'] },
+  PROCUREMENT_MANAGER: { home: '/internal/procurement', menu: ['overview', 'procurement_box', 'order_release', 'master_data'] },
+  PLANNING_USER: { home: '/internal/planning', menu: ['overview', 'planning_box', 'order_release', 'shipments_logistics'] },
+  FINANCE_USER: { home: '/internal/order-release?stage=FINANCIAL_RELEASE', menu: ['overview', 'order_release'] },
+  FINANCE_MANAGER: { home: '/internal/order-release?stage=FINANCIAL_RELEASE', menu: ['overview', 'sales_orders', 'order_release'] },
   REPORT_VIEWER: { home: '/internal', menu: ['overview'] },
   AUDITOR: { home: '/internal', menu: ['overview', 'audit_trail', 'user_management'] },
 };
@@ -113,7 +115,7 @@ const sidebar = (internalTab: 'overview' | 'costing_pricing') => (
 );
 const navKeys = (html: string) => [...html.matchAll(/data-nav-key="([^"]+)"/g)].map((m) => m[1]);
 
-describe('Every seeded account lands on its one home page (items 18, 25; R5)', () => {
+describe('Every seeded account lands on its box, its stage or its home page (items 18, 25; R5)', () => {
   for (const [email, role] of SEEDED_ACCOUNTS) {
     it(`${email} (${role})`, () => {
       const user = accountFor(email, role);

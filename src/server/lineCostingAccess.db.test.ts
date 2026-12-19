@@ -4,12 +4,14 @@ import http from 'node:http';
 import express from 'express';
 import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from './db';
-import { inquiriesRouter } from './commercialRoutes';
+import { inquiriesRouter, quotationsRouter } from './commercialRoutes';
 import { v2InquiryConfigurationRouter } from './v2InquiryConfigurationRoutes';
+import { salesWorkbenchRouter } from './salesWorkbenchRoutes';
+import { costingRouter } from './costingRoutes';
 import { signTestToken, type RequestActor } from './auth';
 import { INITIAL_ROLES, PERMISSION_CATALOG, permissionCode } from '../domain/permissionCatalog';
 import { deriveLegacyPermissions } from '../domain/rbacCompatibility';
-import { LINE_COSTING_REFUSED_MESSAGE } from '../domain/lineCostingAccess';
+import { COSTING_RUN_REFUSED_MESSAGE, LINE_COSTING_REFUSED_MESSAGE } from '../domain/lineCostingAccess';
 
 dotenv.config();
 const hasDb = Boolean(process.env.DATABASE_URL);
@@ -78,19 +80,65 @@ describe('Line costing endpoints: a Sales representative is refused on a Sales q
     return { id: row.id, lineId: row.lines[0].id };
   }
 
+  // Review round 2: a stored costing snapshot on each line, costing runs (one per record and one not tied to an
+  // inquiry) and a quotation per record, for the Sales drawer, /api/costing and /api/quotations/:id/costing.
+  const material = `LCA-${stamp}`;
+  const SNAPSHOT = {
+    totals: { totalCost: 1234.5, layerTotals: [{ layer: 'Conductor', cost: 900 }] },
+    materialBreakdown: [{ rawMaterialCode: 'CU-01', consumption: 12.5, price: 8.1 }],
+    layers: [{ layer: 'Conductor' }],
+    costSheet: { result: { totalCost: 1234.5 } },
+  };
+  const calculations: Record<'sales' | 'customer', string> = { sales: '', customer: '' };
+  const runs: Record<'sales' | 'customer' | 'untied', string> = { sales: '', customer: '', untied: '' };
+  const quotations: Record<'sales' | 'customer', string> = { sales: '', customer: '' };
+
+  async function costed(key: 'sales' | 'customer', q: { id: string; lineId: string }) {
+    const prisma = getPrisma()!;
+    const calc = await prisma.costingCalculation.create({
+      data: { calculationNumber: `CC-${stamp}-${key}`, costingDate: new Date(), inquiryId: q.id, inquiryLineId: q.lineId, materialNumber: material, status: 'LOCKED', outputSnapshot: SNAPSHOT },
+    });
+    calculations[key] = calc.id;
+    await prisma.commercialInquiryLine.update({ where: { id: q.lineId }, data: { costingCalculationId: calc.id } });
+    const run = await prisma.costingRun.create({
+      data: { costingRunNumber: `CR-${stamp}-${key}`, materialNumber: material, materialCost: 41, inquiryLineId: q.lineId, costingDate: new Date() },
+    });
+    runs[key] = run.id;
+    const row = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: q.id } });
+    const quotation = await prisma.commercialQuotation.create({
+      data: { quotationNumber: `QUO-${stamp}-${key}`, inquiryId: q.id, customerId: row.customerId, customerName: row.customerName, versionNo: 1 },
+    });
+    quotations[key] = quotation.id;
+  }
+
   before(async () => {
     salesQuotation = await inquiry(1, true);
     customerInquiry = await inquiry(2, false);
+    const prisma = getPrisma()!;
+    await prisma.cableMaster.create({ data: { materialNumber: material, itemCode: 'x', customerCode: 'y', diameter: 20, weight: 500, description: `LCA cable ${stamp}` } });
+    await costed('sales', salesQuotation);
+    await costed('customer', customerInquiry);
+    runs.untied = (
+      await prisma.costingRun.create({ data: { costingRunNumber: `CR-${stamp}-untied`, materialNumber: material, materialCost: 41, costingDate: new Date() } })
+    ).id;
     const app = express();
     app.use(express.json());
     app.use('/api/inquiries', inquiriesRouter);
     app.use('/api/v2/inquiries', v2InquiryConfigurationRouter);
+    app.use('/api/sales-workbench', salesWorkbenchRouter);
+    app.use('/api/costing', costingRouter);
+    app.use('/api/quotations', quotationsRouter);
     listening = await listen(app);
   });
 
   after(async () => {
     await new Promise<void>((resolve) => listening.server.close(() => resolve()));
-    await getPrisma()!.commercialInquiry.deleteMany({ where: { inquiryNumber: { startsWith: `INQ-${stamp}` } } });
+    const prisma = getPrisma()!;
+    await prisma.commercialQuotation.deleteMany({ where: { quotationNumber: { startsWith: `QUO-${stamp}` } } });
+    await prisma.costingRun.deleteMany({ where: { costingRunNumber: { startsWith: `CR-${stamp}` } } });
+    await prisma.commercialInquiry.deleteMany({ where: { inquiryNumber: { startsWith: `INQ-${stamp}` } } });
+    await prisma.costingCalculation.deleteMany({ where: { calculationNumber: { startsWith: `CC-${stamp}` } } });
+    await prisma.cableMaster.deleteMany({ where: { materialNumber: material } });
     await disconnectPrisma();
   });
 
@@ -132,5 +180,69 @@ describe('Line costing endpoints: a Sales representative is refused on a Sales q
       const managerBody = (await manager.json().catch(() => ({}))) as { error?: string };
       assert.notEqual(managerBody.error, LINE_COSTING_REFUSED_MESSAGE, `${method} ${path} (manager)`);
     }
+  });
+
+  type DrawerLine = { costing: { label: string | null; preview: Record<string, unknown> | null; breakdownWithheld?: boolean } | null };
+  const drawerLines = async (id: string, who: RequestActor) => {
+    const res = await call('GET', `/api/sales-workbench/${id}`, who);
+    assert.equal(res.status, 200, `${who.role} ${id}`);
+    return ((await res.json()) as { detail: { lines: DrawerLine[] } }).detail.lines;
+  };
+
+  it('GET /api/sales-workbench/:id: the representative gets the costing label only on a Sales quotation (no breakdown)', async () => {
+    const [line] = await drawerLines(salesQuotation.id, people.rep);
+    assert.deepEqual(line.costing, { label: 'Costing Approved', preview: null, breakdownWithheld: true });
+    assert.doesNotMatch(JSON.stringify(line), /materialBreakdown|CU-01|costSheet/);
+  });
+
+  it('GET /api/sales-workbench/:id: the Sales manager keeps the breakdown; the representative keeps it on a record Sales did not make', async () => {
+    const [managerLine] = await drawerLines(salesQuotation.id, people.manager);
+    assert.ok(managerLine.costing?.preview && 'materialBreakdown' in managerLine.costing.preview);
+    assert.equal(managerLine.costing?.breakdownWithheld, undefined);
+    const [customerLine] = await drawerLines(customerInquiry.id, people.rep);
+    assert.ok(customerLine.costing?.preview && 'materialBreakdown' in customerLine.costing.preview);
+  });
+
+  it('GET /api/costing/:id: the representative is refused a Sales quotation run and a run not tied to an inquiry, and reads the other', async () => {
+    const sales = await call('GET', `/api/costing/${runs.sales}`, people.rep);
+    assert.equal(sales.status, 403);
+    assert.equal(((await sales.json()) as { error: string }).error, LINE_COSTING_REFUSED_MESSAGE);
+    const untied = await call('GET', `/api/costing/${runs.untied}`, people.rep);
+    assert.equal(untied.status, 403);
+    assert.equal(((await untied.json()) as { error: string }).error, COSTING_RUN_REFUSED_MESSAGE);
+    assert.equal((await call('GET', `/api/costing/${runs.customer}`, people.rep)).status, 200);
+    for (const who of [people.manager, people.costing]) {
+      for (const id of [runs.sales, runs.untied]) assert.equal((await call('GET', `/api/costing/${id}`, who)).status, 200, `${who.role} ${id}`);
+    }
+  });
+
+  it('GET /api/costing?materialNumber=: the representative lists only the run of the record Sales did not make', async () => {
+    const list = async (who: RequestActor) =>
+      ((await (await call('GET', `/api/costing?materialNumber=${encodeURIComponent(material)}`, who)).json()) as { costingRuns: Array<{ id: string }> }).costingRuns
+        .map((r) => r.id)
+        .sort();
+    assert.deepEqual(await list(people.rep), [runs.customer]);
+    assert.deepEqual(await list(people.manager), [runs.sales, runs.customer, runs.untied].sort());
+  });
+
+  it('GET /api/quotations/:id/costing and the V2 costing run lineage refuse the representative on a Sales quotation only', async () => {
+    const quotation = await call('GET', `/api/quotations/${quotations.sales}/costing`, people.rep);
+    assert.equal(quotation.status, 403);
+    assert.equal(((await quotation.json()) as { error: string }).error, LINE_COSTING_REFUSED_MESSAGE);
+    for (const who of [people.manager, people.costing]) {
+      const body = (await (await call('GET', `/api/quotations/${quotations.sales}/costing`, who)).json().catch(() => ({}))) as { error?: string };
+      assert.notEqual(body.error, LINE_COSTING_REFUSED_MESSAGE, who.role);
+    }
+    const repOther = (await (await call('GET', `/api/quotations/${quotations.customer}/costing`, people.rep)).json().catch(() => ({}))) as { error?: string };
+    assert.notEqual(repOther.error, LINE_COSTING_REFUSED_MESSAGE);
+
+    const lineage = (q: { id: string; lineId: string }, calc: string) => `/api/v2/inquiries/${q.id}/lines/${q.lineId}/costing-runs/${calc}/lineage`;
+    const refused = await call('GET', lineage(salesQuotation, calculations.sales), people.rep);
+    assert.equal(refused.status, 403);
+    assert.equal(((await refused.json()) as { error: string }).error, LINE_COSTING_REFUSED_MESSAGE);
+    const managerBody = (await (await call('GET', lineage(salesQuotation, calculations.sales), people.manager)).json().catch(() => ({}))) as { error?: string };
+    assert.notEqual(managerBody.error, LINE_COSTING_REFUSED_MESSAGE);
+    const repOtherLineage = (await (await call('GET', lineage(customerInquiry, calculations.customer), people.rep)).json().catch(() => ({}))) as { error?: string };
+    assert.notEqual(repOtherLineage.error, LINE_COSTING_REFUSED_MESSAGE);
   });
 });

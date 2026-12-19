@@ -74,15 +74,40 @@ describe('internalNavPolicy: one menu per role', () => {
   });
 });
 
-describe('internalNavPolicy: every role lands on its one home page, which puts its own work first (items 18, 25; R5)', () => {
-  it('every seeded role lands on the home page (/internal); the administrator and custom roles too (null: the default /internal)', () => {
-    for (const role of ['TECHNICAL_OFFICE_MANAGER', 'TECHNICAL_OFFICE_ENGINEER', 'SALES_MANAGER', 'SALES_REPRESENTATIVE', 'COSTING_USER', 'COSTING_MANAGER',
-      'PROCUREMENT_USER', 'PROCUREMENT_MANAGER', 'PLANNING_USER', 'FINANCE_USER', 'FINANCE_MANAGER', 'REPORT_VIEWER', 'AUDITOR']) {
+describe('internalNavPolicy: per-role landing and one home page that puts the role’s own work first (items 18, 25; R5)', () => {
+  // R5 review: WP-A's landing is kept for the box and stage roles (as at 26795e1); Sales and the TO manager land on
+  // the home page, where their dashboard now lives (changed vs 26795e1: the Sales dashboard and ?tab=manager-dashboard).
+  it('Sales and the TO manager land on the home page; the Auditor and the Report viewer too; the administrator and custom roles null (/internal)', () => {
+    for (const role of ['TECHNICAL_OFFICE_MANAGER', 'SALES_MANAGER', 'SALES_REPRESENTATIVE', 'REPORT_VIEWER', 'AUDITOR']) {
       assert.deepEqual(roleHome([role]), { tab: 'overview', search: '' }, role);
-      assert.equal(isInternalTabAllowed(focusedHomeTab([role])!, [role]), true, `${role}: the home is in the menu`);
     }
     assert.equal(roleHome(['TECHNICAL_OFFICE_ENGINEER', 'SYSTEM_ADMINISTRATOR']), null);
     assert.equal(roleHome(['CUSTOM_ROLE']), null);
+  });
+
+  it('Costing, Procurement, Planning, Finance and TO engineers land on their box or stage again (as before R5)', () => {
+    const expected: Record<string, { tab: string; search: string }> = {
+      TECHNICAL_OFFICE_ENGINEER: { tab: 'technical_office', search: '?tab=quotations' },
+      COSTING_USER: { tab: 'costing_pricing', search: '?tab=quotation_box' },
+      COSTING_MANAGER: { tab: 'costing_pricing', search: '?tab=quotation_box' },
+      PROCUREMENT_USER: { tab: 'procurement_box', search: '' },
+      PROCUREMENT_MANAGER: { tab: 'procurement_box', search: '' },
+      PLANNING_USER: { tab: 'planning_box', search: '' },
+      FINANCE_USER: { tab: 'order_release', search: '?stage=FINANCIAL_RELEASE' },
+      FINANCE_MANAGER: { tab: 'order_release', search: '?stage=FINANCIAL_RELEASE' },
+    };
+    for (const [role, home] of Object.entries(expected)) assert.deepEqual(roleHome([role]), home, role);
+    // Several roles: the first in WP-A's order decides (the TO manager's home wins over Costing; Costing over Finance).
+    assert.deepEqual(roleHome(['COSTING_USER', 'TECHNICAL_OFFICE_MANAGER']), { tab: 'overview', search: '' });
+    assert.deepEqual(roleHome(['FINANCE_USER', 'COSTING_USER']), expected.COSTING_USER);
+  });
+
+  it('every landing is a page of the role’s own menu, and Home stays in every menu', () => {
+    for (const role of ['TECHNICAL_OFFICE_MANAGER', 'TECHNICAL_OFFICE_ENGINEER', 'SALES_MANAGER', 'SALES_REPRESENTATIVE', 'COSTING_USER', 'COSTING_MANAGER',
+      'PROCUREMENT_USER', 'PROCUREMENT_MANAGER', 'PLANNING_USER', 'FINANCE_USER', 'FINANCE_MANAGER', 'REPORT_VIEWER', 'AUDITOR']) {
+      assert.equal(isInternalTabAllowed(focusedHomeTab([role])!, [role]), true, `${role}: the landing is in the menu`);
+      assert.equal(isInternalTabAllowed('overview', [role]), true, `${role}: Home is in the menu`);
+    }
   });
 
   it("WP-A's landing rules decide what the home puts first and which page its main button opens", () => {

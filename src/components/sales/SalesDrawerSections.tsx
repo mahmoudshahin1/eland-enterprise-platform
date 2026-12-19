@@ -124,7 +124,13 @@ export const CostingSection: React.FC<{ lines: SalesLineDto[] }> = ({ lines }) =
                 </span>
               )}
             </p>
-            {preview ? <CostSheetBreakdownView preview={preview} /> : <p className="text-xs text-slate-500">The stored snapshot has no CostSheet breakdown.</p>}
+            {preview ? (
+              <CostSheetBreakdownView preview={preview} />
+            ) : l.costing?.breakdownWithheld ? (
+              <p className="text-xs text-slate-500">Costing is done. The cost breakdown is for the Sales manager and Costing.</p>
+            ) : (
+              <p className="text-xs text-slate-500">The stored snapshot has no CostSheet breakdown.</p>
+            )}
           </div>
         );
       })}

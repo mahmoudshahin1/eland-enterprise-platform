@@ -59,12 +59,14 @@ export async function toBox(ctx, report) {
   const q = ctx.state.q;
   const s = await loginAs('to.local.1');
   ctx.sessions.push(s);
-  // R5: the engineer lands on the home page with the box's cards (each opens the box on that card).
-  await s.waitFor(() => s.document.querySelector('[data-testid="home-engineer"] [data-testid="to-box-counters"]') && /\d/.test(cardText(s, 'In the box')), { what: 'engineer home', timeout: 20000 }).catch(() => {});
-  const homeInBox = cardCount(s, 'In the box');
-  report.check('TO engineer lands on the home page with the box cards', s.path() === '/internal' && homeInBox !== null, `${s.path()} in the box=${homeInBox}`);
+  // R5 review: the engineer lands on the quotation box again (WP-A); Home in the menu shows the box's cards too.
+  report.check('TO engineer lands on the quotation box', /\/internal\/technical-office\?tab=quotations/.test(s.path()) && s.has('Quotation box'), s.path());
   await openBox(s);
-  report.check('TO engineer: the home page and the box count the same "In the box"', cardCount(s, 'In the box') === homeInBox, `home=${homeInBox} box=${cardCount(s, 'In the box')}`);
+  const boxInBox = cardCount(s, 'In the box');
+  await s.click('Home', { within: 'aside, nav', exact: true });
+  await s.waitFor(() => s.document.querySelector('[data-testid="home-engineer"] [data-testid="to-box-counters"]') && /\d/.test(cardText(s, 'In the box')), { what: 'engineer home', timeout: 20000 }).catch(() => {});
+  report.check('TO engineer: Home shows the box cards with the same "In the box"', s.path() === '/internal' && cardCount(s, 'In the box') === boxInBox, `${s.path()} home=${cardCount(s, 'In the box')} box=${boxInBox}`);
+  await openBox(s);
   const inBox = cardText(s, 'In the box');
   report.check('TO box: "In the box" card counts the 4 sent quotations and the urgent one', cardCount(s, 'In the box') === 4 && /1 urgent/.test(inBox), inBox);
   const cardsSeen = ['In the box', 'My work', 'On hold', 'Mine close to the limit', 'Late (over', 'Done today (mine)'].filter((l) => cardEl(s, l));

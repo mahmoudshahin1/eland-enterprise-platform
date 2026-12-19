@@ -669,8 +669,6 @@ inquiriesRouter.post('/:id/calculate-cost', async (req, res) => {
 
   try {
     assertCanCalculateInquiryCost(actor);
-    // Its answer holds every line's cost breakdown: a Sales representative is refused on a Sales quotation.
-    await assertMayViewLineCostBreakdown(actor, req.params.id);
   } catch (err) {
     if (err instanceof DomainError) {
       return res.status(403).json({ error: err.message, code: err.code });
@@ -679,6 +677,9 @@ inquiriesRouter.post('/:id/calculate-cost', async (req, res) => {
   }
 
   try {
+    // Its answer holds every line's cost breakdown: a Sales representative is refused on a Sales quotation
+    // (inside this try, so its 403 and a database failure map to responses).
+    await assertMayViewLineCostBreakdown(actor, req.params.id);
     const { inquiry, lines } = await calculateInquiryCost(req.params.id, actor);
     res.json({
       inquiry: inquiry ? projectInquiryForActor(inquiry, actor) : undefined,
@@ -704,7 +705,6 @@ inquiriesRouter.post('/:id/lines/:lineId/calculate-cost', async (req, res) => {
 
   try {
     assertCanCalculateInquiryCost(actor);
-    await assertMayViewLineCostBreakdown(actor, req.params.id);
   } catch (err) {
     if (err instanceof DomainError) {
       return res.status(403).json({ error: err.message, code: err.code });
@@ -716,6 +716,8 @@ inquiriesRouter.post('/:id/lines/:lineId/calculate-cost', async (req, res) => {
   if (parsed.ok === false) return res.status(400).json({ error: parsed.error, code: 'VALIDATION_FAILED' });
 
   try {
+    // Inside this try, so its 403 and a database failure map to responses.
+    await assertMayViewLineCostBreakdown(actor, req.params.id);
     const { result, line } = await calculateInquiryLineCost(req.params.id, req.params.lineId, actor, { overrides: parsed.overrides });
     // The inquiry itself is only returned to users who may manage inquiries (costing users get the costing result only).
     const inquiry = canManageInquiryToo(actor) ? await getInquiryById(req.params.id) : null;

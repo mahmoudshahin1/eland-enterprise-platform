@@ -88,11 +88,11 @@ export type RoleWork =
   | 'finance';
 
 /**
- * The per-role landing rules (feedback items 18 and 25), in priority order for a user holding several roles. Since R5
- * every role lands on its one home page, and these rules say what that page puts first and which page its main
- * button opens (where the role used to land): TO manager his Dashboard (button: Incoming), TO engineer his box, Sales
- * the Sales dashboard (button: the quotations), Costing, Procurement and Planning their box, Finance its stage of
- * Order Release. The Auditor and the Report viewer read the company overview.
+ * The per-role landing rules (feedback items 18 and 25), in priority order for a user holding several roles. They say
+ * what the home page puts first and which page its main button opens: TO manager his Dashboard (button: Incoming),
+ * TO engineer his box, Sales the Sales dashboard (button: the quotations), Costing, Procurement and Planning their
+ * box, Finance its stage of Order Release. The page is also where the role lands (roleHome), except Sales and the TO
+ * manager, who land on the home page. The Auditor and the Report viewer read the company overview.
  */
 const ROLE_WORK: ReadonlyArray<readonly [string, RoleWork, RoleHome]> = [
   ['TECHNICAL_OFFICE_MANAGER', 'technical_office_manager', { tab: 'technical_office', search: '?tab=incoming' }],
@@ -149,9 +149,19 @@ export function isV2PlatformAllowed(roles: readonly string[]): boolean {
   return isSystemAdministrator(roles);
 }
 
-/** Landing of a role-driven user (their home page, R5), or null for the administrator and unknown roles (they land on /internal too). */
+/** The roles whose landing is the home page itself: their dashboard lives there since R5 (Sales, the TO manager). */
+const LANDS_ON_HOME: ReadonlySet<RoleWork> = new Set<RoleWork>(['sales', 'technical_office_manager']);
+
+/**
+ * Landing of a role-driven user (WP-A's per-role landing, kept in R5), or null for the administrator and unknown roles
+ * (they land on /internal). Roles whose landing was their box or their stage (Costing, Procurement, Planning, Finance,
+ * TO engineers) land there, with Home in their menu; Sales and the TO manager land on the home page, where their
+ * dashboard lives; the Auditor and the Report viewer land on the home page (the company overview).
+ */
 export function roleHome(roles: readonly string[]): RoleHome | null {
-  return focusedRoles(roles).length > 0 ? HOME_PAGE : null;
+  if (focusedRoles(roles).length === 0) return null;
+  const found = roleWork(roles);
+  return found && !LANDS_ON_HOME.has(found.work) ? found.page : HOME_PAGE;
 }
 
 /** Landing tab of a role-driven user, or null for every other internal user. */
