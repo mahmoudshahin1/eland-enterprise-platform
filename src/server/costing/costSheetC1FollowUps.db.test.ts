@@ -21,7 +21,8 @@ import { setCostingDrumStandardLength } from './costSheetDrumStandardLengthServi
 import { createQuotationFromInquiry } from '../commercialRepository';
 import { priceQuotation } from '../commercialPricingRepository';
 import { createFinancialOfferSnapshot } from '../financialOfferSnapshotRepository';
-import { createV2QuotationDraft, persistV2QuotationPricing } from '../v2QuotationRepository';
+import { createV2QuotationDraft, getV2CurrentQuotation, persistV2QuotationPricing } from '../v2QuotationRepository';
+import { recordedFreightAtCost, withLinesFreightAtCost } from '../v2QuotationFreightAtCost';
 import { attachInquiryCommercialPricing } from '../commercialLinePricingAttach';
 import { Prisma } from '@prisma/client';
 import { DomainError } from '../../platform/errors/domainError';
@@ -207,6 +208,10 @@ describe('C1 follow-ups: cost base from the inquiry, kept drum tick, Costing don
       Math.abs(Number(priced.pricingSnapshot!.finalSellingPrice) - expected) <= 0.01,
       `${priced.pricingSnapshot!.finalSellingPrice} vs ${expected}`
     );
+    // What the price carries is what is recorded: the shipping when the costing included freight, else nothing.
+    const recorded = recordedFreightAtCost(priced);
+    if (shipping > 0) assert.ok(recorded != null && Math.abs(recorded - shipping) <= 0.01, `recorded ${recorded} vs ${shipping}`);
+    else assert.equal(recorded, null);
   });
 
   it('an Eland (VIP) quotation costed with freight: price(manufacturing cost) + shipping, and the offer carries the freight once', async () => {
@@ -284,6 +289,9 @@ describe('C1 follow-ups: cost base from the inquiry, kept drum tick, Costing don
     assert.ok(Math.abs(final - (manufacturing + shipping) / 0.8) > 1, 'no margin on the freight (the base before 84faeaf)');
 
     assert.equal(qLine.pricingSnapshot!.v2CostingCalculationId, calc.id, 'the price records the costing it used');
+    // The freight the price carries is recorded at Price time, and the staff read shows that amount.
+    const recorded = recordedFreightAtCost(qLine);
+    assert.ok(recorded != null && Math.abs(recorded - shipping) <= 0.01, `freightAtCost ${recorded} = the freight added ${shipping}`);
 
     // The group's container study is pinned with a real, non-zero shipment cost (2,800 USD for one container).
     const pinned = await pinShipmentCost(vip.id, group.id, 2800);
@@ -367,6 +375,13 @@ describe('C1 follow-ups: cost base from the inquiry, kept drum tick, Costing don
     const expected = price + freight;
     assert.ok(Math.abs(Number(qLine.pricingSnapshot!.finalSellingPrice) - expected) <= 0.01, `${qLine.pricingSnapshot!.finalSellingPrice} vs price + containers + insurance on the price ${expected}`);
     assert.equal(qLine.pricingSnapshot!.v2CostingCalculationId, calc.id, 'the price records the costing it used');
+    // The freight the price carries (containers + insurance on the price) is recorded at Price time, and the staff
+    // quotation read shows exactly that amount.
+    const recorded = recordedFreightAtCost(qLine);
+    assert.ok(recorded != null && Math.abs(recorded - freight) <= 0.01, `recorded ${recorded} vs ${freight}`);
+    const current = await getV2CurrentQuotation(inquiryId, people.sales);
+    const staffView = withLinesFreightAtCost(current!);
+    assert.equal(staffView.lines.find((l) => l.id === qLine.id)?.freightAtCost, recorded, 'the staff read shows the recorded amount');
 
     const pinned = await pinShipmentCost(inquiryId, group.id, 2800);
     const offer = await createFinancialOfferSnapshot(

@@ -1,11 +1,13 @@
 /**
- * The freight at cost inside a priced line, read back for the staff Sales offer: the same amount the Price step put
- * on top of the price (freightForPrice), from the run and calculation the pricing snapshot recorded. No database.
+ * The freight at cost inside a priced line, for the staff Sales offer: the Price step records the amount
+ * withFreightOnTop added (priceWithFreightOnTop -> pricingSnapshot.freightAtCost), and the read shows that recorded
+ * amount only, never one worked out again from the costing run or calculation. No database.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { freightForPrice, freightInFinalPrice, salesPriceCostBase } from '../domain/costing/salesPriceCostBase';
-import { loadLinesFreightAtCost, withLinesFreightAtCost } from './v2QuotationFreightAtCost';
+import { Prisma } from '@prisma/client';
+import { freightForPrice, priceWithFreightOnTop, salesPriceCostBase } from '../domain/costing/salesPriceCostBase';
+import { pricingSnapshotFreightAtCostData, recordedFreightAtCost, withLinesFreightAtCost } from './v2QuotationFreightAtCost';
 
 const insured = {
   costingEngine: 'COSTSHEET',
@@ -13,67 +15,64 @@ const insured = {
   resultCurrency: 'USD',
   costSheet: { input: { shipping: { ins: 0.011 } }, result: { shipping: 3410.37, insuranceCharged: true, totalPrice: 12345.67, quoteCurrency: 'USD' } },
 };
-const flat = { costingEngine: 'COSTSHEET', freightIncluded: true, resultCurrency: 'USD', costSheet: { result: { shipping: 900, insuranceCharged: false, quoteCurrency: 'USD' } } };
-const noFreight = { costingEngine: 'COSTSHEET', freightIncluded: false, costSheet: { result: { shipping: 0 } } };
 const run = { materialCost: '7000', manufacturingCost: '9500', currency: 'USD' };
+const priced = {
+  success: true,
+  baseSellingPrice: 14321.5,
+  baseSellingPriceExact: '14321.5',
+  finalSellingPrice: 14321.5,
+  finalSellingPriceExact: '14321.5',
+  unitSellingPrice: 14321.5,
+  lengthMeters: 1000,
+  quantity: 1,
+};
 
-test('freightInFinalPrice is the inverse of freightForPrice (insurance on the price before freight)', () => {
+test('priceWithFreightOnTop: the price with the freight on top, and exactly the freight it added', () => {
   const base = salesPriceCostBase({ ...run, costingEngine: 'COSTSHEET', costingOutputSnapshot: insured }, 'USD');
-  assert.ok(base.freightParts && base.freightParts.insuranceRate > 0);
-  for (const price of [1, 999.99, 12500, 12500.37, 48213.05, 1234567.89]) {
-    const freight = freightForPrice(base, price);
-    const final = (Math.round((price + freight) * 100) / 100).toFixed(2);
-    assert.equal(freightInFinalPrice(base, final), freight, `price ${price}`);
-  }
-  const flatBase = salesPriceCostBase({ ...run, costingEngine: 'COSTSHEET', costingOutputSnapshot: flat }, 'USD');
-  assert.equal(freightInFinalPrice(flatBase, '15000'), 900, 'no insurance: the container freight');
-  assert.equal(freightInFinalPrice({ freight: 120, freightParts: null }, '15000'), 120, 'no split: the frozen freight');
-  assert.equal(freightInFinalPrice({ freight: 0, freightParts: null }, '15000'), 0);
+  const freight = freightForPrice(base, priced.finalSellingPriceExact);
+  assert.ok(freight > 0);
+  const out = priceWithFreightOnTop(priced, freight);
+  assert.equal(out.freightAtCost, freight);
+  assert.equal(new Prisma.Decimal(out.result.finalSellingPriceExact).sub(new Prisma.Decimal(priced.finalSellingPriceExact)).toNumber(), freight, 'recorded = what the price carries');
 });
 
-function fakeDb(rows: { runs: Array<Record<string, unknown>>; calcs: Array<{ id: string; outputSnapshot: unknown }> }) {
-  const db = {
-    costingRun: { findMany: async (a: { where: { id: { in: string[] } } }) => rows.runs.filter((r) => a.where.id.in.includes(r.id as string)) },
-    costingCalculation: { findMany: async (a: { where: { id: { in: string[] } } }) => rows.calcs.filter((c) => a.where.id.in.includes(c.id)) },
-  };
-  return db as unknown as Parameters<typeof loadLinesFreightAtCost>[0];
-}
+test('priceWithFreightOnTop: nothing added, nothing recorded', () => {
+  const none = priceWithFreightOnTop(priced, 0);
+  assert.equal(none.result, priced);
+  assert.equal(none.freightAtCost, null);
+  const unpriced = { ...priced, finalSellingPrice: null, baseSellingPrice: null };
+  const blocked = priceWithFreightOnTop(unpriced, 120);
+  assert.equal(blocked.result, unpriced, 'no price: withFreightOnTop adds nothing');
+  assert.equal(blocked.freightAtCost, null);
+});
 
-test('each priced line gets the freight its price carries; others get null', async () => {
-  const base = salesPriceCostBase({ ...run, costingEngine: 'COSTSHEET', costingOutputSnapshot: insured }, 'USD');
-  const priceBeforeFreight = 14321.5;
-  const freight = freightForPrice(base, priceBeforeFreight);
-  const db = fakeDb({
-    runs: [{ id: 'R1', ...run }, { id: 'R2', ...run }, { id: 'R3', ...run }, { id: 'R4', materialCost: '7000', manufacturingCost: null, currency: 'USD' }],
-    calcs: [
-      { id: 'C1', outputSnapshot: insured },
-      { id: 'C2', outputSnapshot: noFreight },
-      { id: 'C3', outputSnapshot: { ...flat, resultCurrency: 'EUR' } },
-      { id: 'C4', outputSnapshot: flat },
-    ],
-  });
+test('the write field: the amount as a Decimal, null clears an earlier price', () => {
+  const data = pricingSnapshotFreightAtCostData(3567.91);
+  assert.ok(data.freightAtCost instanceof Prisma.Decimal);
+  assert.equal(String(data.freightAtCost), '3567.91');
+  assert.deepEqual(pricingSnapshotFreightAtCostData(null), { freightAtCost: null });
+  assert.deepEqual(pricingSnapshotFreightAtCostData(0), { freightAtCost: null });
+});
+
+test('the read shows the recorded amount only; snapshots without it show nothing (no recomputation)', () => {
   const quotation = {
     currency: 'USD',
     lines: [
-      { id: 'a', pricingSnapshot: { costingRunId: 'R1', v2CostingCalculationId: 'C1', finalSellingPrice: (priceBeforeFreight + freight).toFixed(2) } },
-      { id: 'b', pricingSnapshot: { costingRunId: 'R2', v2CostingCalculationId: 'C2', finalSellingPrice: '9000' } },
-      { id: 'c', pricingSnapshot: { costingRunId: 'R3', v2CostingCalculationId: 'C3', finalSellingPrice: '9000' } },
-      { id: 'd', pricingSnapshot: { costingRunId: 'R4', v2CostingCalculationId: 'C4', finalSellingPrice: '9000' } },
-      { id: 'e', pricingSnapshot: null },
+      { id: 'a', pricingSnapshot: { costingRunId: 'R1', v2CostingCalculationId: 'C1', finalSellingPrice: '18000', freightAtCost: new Prisma.Decimal('3567.91') } },
+      // Priced before the amount was recorded: the run and calculation are there, but nothing is worked out from them.
+      { id: 'b', pricingSnapshot: { costingRunId: 'R1', v2CostingCalculationId: 'C1', finalSellingPrice: '18000' } },
+      { id: 'c', pricingSnapshot: { costingRunId: 'R2', v2CostingCalculationId: 'C2', finalSellingPrice: '9000', freightAtCost: null } },
+      { id: 'd', pricingSnapshot: { freightAtCost: '120.5' } },
+      { id: 'e', pricingSnapshot: { freightAtCost: '0' } },
+      { id: 'f', pricingSnapshot: null },
+      { id: 'g' },
     ],
   };
-  assert.deepEqual(await loadLinesFreightAtCost(db, quotation), [freight, null, null, null, null]);
-  const view = await withLinesFreightAtCost(db, quotation);
-  assert.deepEqual(view.lines.map((l) => [l.id, l.freightAtCost]), [['a', freight], ['b', null], ['c', null], ['d', null], ['e', null]]);
+  const view = withLinesFreightAtCost(quotation);
+  assert.deepEqual(
+    view.lines.map((l) => [l.id, l.freightAtCost]),
+    [['a', 3567.91], ['b', null], ['c', null], ['d', 120.5], ['e', null], ['f', null], ['g', null]]
+  );
   assert.equal(view.currency, 'USD');
-});
-
-test('nothing priced: nothing read', async () => {
-  let asked = 0;
-  const db = {
-    costingRun: { findMany: async () => (asked++, []) },
-    costingCalculation: { findMany: async () => (asked++, []) },
-  } as unknown as Parameters<typeof loadLinesFreightAtCost>[0];
-  assert.deepEqual(await loadLinesFreightAtCost(db, { currency: 'USD', lines: [{ pricingSnapshot: null }, {}] }), [null, null]);
-  assert.equal(asked, 0);
+  assert.equal(recordedFreightAtCost({ pricingSnapshot: { freightAtCost: 'not a number' } }), null);
 });

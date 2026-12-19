@@ -168,7 +168,7 @@ export async function costingPreview(ctx, report) {
 /**
  * C1 (OneFlow alignment): in the cost preview, per BOM line the scrap rule list and the "Scrap from drums" tick
  * (off, with the reason, until a drum has a standard production length), and per drum row the standard production
- * length with Save. Puts everything back as it was at the end (automatic rule, no standard length).
+ * length with Save. Puts everything back as it was at the end (the rule it had, no standard length when it had none).
  */
 export async function costingScrap(ctx, report) {
   const q = ctx.state.q.qa;
@@ -199,14 +199,21 @@ export async function costingScrap(ctx, report) {
   } else report.note('C1: a standard production length was already set on this line; the "off" check is skipped');
 
   // A scrap rule from the list: saved by the server, the preview runs again, the line says "(set by Costing)".
-  const options = Array.from(rule.options).map((o) => o.value);
-  const pick = options.find((v) => v && v !== rule.value && !/^__/.test(v)) || '';
-  n1 = s.requests.length;
-  await s.select(rule, pick);
-  await previewDone(s, n1);
-  const put = s.requests.slice(n1).find((r) => r.method === 'PUT' && /\/bom-scrap$/.test(r.url));
-  const row = s.document.querySelector(`[data-testid="cost-preview-bom-row-${material}"]`);
-  report.check(`C1: choosing scrap rule "${pick || 'No scrap rule'}" for ${material} is saved and the preview runs again`, put && put.status < 300 && row && /set by Costing/.test(s.text(row)), `${put ? put.status : 'no PUT'} :: ${row ? s.text(row).slice(0, 200) : ''}`);
+  // The rule as it was, put back at the end. Another rule when there is one, else "No scrap rule" (value ''), as long
+  // as it differs from the current choice; with no other choice the save check is skipped with a note.
+  const originalRule = rule.value;
+  const options = Array.from(rule.options).map((o) => o.value).filter((v) => !/^__/.test(v) && v !== originalRule);
+  const pick = options.find((v) => v) ?? options.find((v) => v === '');
+  if (pick === undefined) {
+    report.note(`C1: ${material} has no other scrap rule to choose (current "${originalRule || 'none'}"); the save check is skipped`);
+  } else {
+    n1 = s.requests.length;
+    await s.select(rule, pick);
+    await previewDone(s, n1);
+    const put = s.requests.slice(n1).find((r) => r.method === 'PUT' && /\/bom-scrap$/.test(r.url));
+    const row = s.document.querySelector(`[data-testid="cost-preview-bom-row-${material}"]`);
+    report.check(`C1: choosing scrap rule "${pick || 'No scrap rule'}" for ${material} is saved and the preview runs again`, put && put.status < 300 && row && /set by Costing/.test(s.text(row)), `${put ? put.status : 'no PUT'} :: ${row ? s.text(row).slice(0, 200) : ''}`);
+  }
 
   // A drum's standard production length: Save, then the drum tick is on offer.
   const input = lengthInput();
@@ -230,14 +237,12 @@ export async function costingScrap(ctx, report) {
       await previewDone(s, n1);
     }
   }
-  // Put the rule back to automatic.
+  // Put the rule back as it was before this step.
   const ruleNow = s.document.querySelector(`select[aria-label="Scrap rule for ${material}"]`);
-  if (ruleNow) {
-    const auto = Array.from(ruleNow.options).find((o) => /^Automatic/.test(s.text(o)));
-    if (auto && ruleNow.value !== auto.value) {
-      n1 = s.requests.length;
-      await s.select(ruleNow, auto.value);
-      await previewDone(s, n1);
-    }
+  if (ruleNow && ruleNow.value !== originalRule && Array.from(ruleNow.options).some((o) => o.value === originalRule)) {
+    n1 = s.requests.length;
+    await s.select(ruleNow, originalRule);
+    await previewDone(s, n1);
+    report.check(`C1: the scrap rule for ${material} is put back as it was`, s.document.querySelector(`select[aria-label="Scrap rule for ${material}"]`)?.value === originalRule, originalRule || 'none');
   }
 }

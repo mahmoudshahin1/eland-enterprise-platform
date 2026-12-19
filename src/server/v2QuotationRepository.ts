@@ -2,7 +2,8 @@
  * V2 quotation persistence — create, price, approve, issue, revise (Task 05F).
  */
 
-import { costingEngineOf, freightForPrice, salesPriceCostBase, withFreightOnTop } from '../domain/costing/salesPriceCostBase';
+import { costingEngineOf, freightForPrice, priceWithFreightOnTop, salesPriceCostBase } from '../domain/costing/salesPriceCostBase';
+import { pricingSnapshotFreightAtCostData } from './v2QuotationFreightAtCost';
 import { pricedCostingCalculationId } from '../domain/costing/costSheetFreightPolicy';
 import {
   offerLineToleranceLabel,
@@ -788,7 +789,8 @@ export async function persistV2QuotationPricing(
     );
     // Freight the costing included goes on top; its insurance part is worked out on this final price (OneFlow).
     const freight = runBase?.basis === 'COSTSHEET_COST' && priced.success ? freightForPrice(runBase, priced.finalSellingPriceExact || priced.finalSellingPrice) : 0;
-    const result = priced.success ? withFreightOnTop(priced, freight) : priced;
+    // The amount it added is recorded (freightAtCost) for the Sales offer's "Incl. freight at cost".
+    const { result, freightAtCost } = priced.success ? priceWithFreightOnTop(priced, freight) : { result: priced, freightAtCost: null };
 
     if (!result.success || result.finalSellingPrice == null || result.baseSellingPrice == null) {
       throwCode(
@@ -826,6 +828,7 @@ export async function persistV2QuotationPricing(
         pricingStatus: result.approvalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
         approvalRequired: result.approvalRequired,
         approvalReason: result.approvalReason,
+        ...pricingSnapshotFreightAtCostData(freightAtCost),
       },
       update: {
         materialCost: matCost,
@@ -846,6 +849,7 @@ export async function persistV2QuotationPricing(
         pricingStatus: result.approvalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
         approvalRequired: result.approvalRequired,
         approvalReason: result.approvalReason,
+        ...pricingSnapshotFreightAtCostData(freightAtCost),
         ...repriceClears.lineSnapshot,
       },
     }));

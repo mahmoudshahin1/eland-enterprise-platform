@@ -75,6 +75,11 @@ The R6 finishing work (branch `red-r6`, on top of cce5833) is listed at the end.
   `/app/.storage` owned by the app user). Before this, that stack had no worker: no daily fetch and no background job.
 - An issued Eland offer shows the freight row its own snapshot stored (same as its PDF); only a live draft follows the
   screen's "Included in cable prices".
+- "Incl. freight at cost" on the Sales offer shows what the Price added: the Price step (V2 and the quotation made
+  from an inquiry) records that amount in the pricing snapshot (`freightAtCost`, additive nullable column, migration
+  `20261219140000_r6_pricing_snapshot_freight_at_cost`); the staff read shows it as recorded and works nothing out
+  again. Lines priced before this show nothing until priced again. Needs `prisma migrate deploy` and
+  `prisma generate` where it is deployed.
 
 ## What is open
 - **DB-backed tests not run in the R6 environment**: the Prisma engines could not be downloaded there, so the
