@@ -104,7 +104,8 @@ e2e_require_server() {
     return 1
   fi
   local recorded
-  recorded="$(cat "$E2E_BASEFILE" 2>/dev/null)"
+  # Trimmed like Node (e2eEnv.mjs); stderr first, so a missing file prints no shell error.
+  recorded="$(tr -d '[:space:]' 2>/dev/null < "$E2E_BASEFILE")"
   if [ -z "$recorded" ]; then
     echo "[e2e] no $E2E_BASEFILE: restart the e2e server with server.sh, so it records the address it runs on." >&2
     return 1

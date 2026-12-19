@@ -17,6 +17,44 @@ must be run on your machine.
 
 ---
 
+## Order of a first full setup (checklist)
+
+Follow these top to bottom the first time. Each line names the section with the exact commands. Steps 1-13 use the
+development database `energya_dev`; steps 14-17 use the e2e database `eland_e2e`. Keep one shell open for steps 6-13
+(the variables of step 6 live only in that shell).
+
+1. Check the software: Node 22, npm 10, PostgreSQL 16 with `psql`, git; Git Bash or WSL on Windows (section 1).
+2. `npm ci`; if `registry.npmmirror.com` is slow or blocked, use the `--replace-registry-host` command (section 2).
+3. Install jsdom into `.e2e-work/tools`: `npm i --prefix .e2e-work/tools jsdom@31.3.0` (section 2). No variable and no
+   symlink is needed: the old machine paths (`/home/user/...`) are gone from the scripts and tests.
+4. Copy `.env.example` to `.env` and fill the placeholders for `energya_dev` (section 3). Never commit `.env`.
+5. Create the login role and the databases `energya_dev` and `eland_e2e` (section 4).
+6. In the shell: `DATABASE_URL` and `DATABASE_URL_UNPOOLED` (the same value, `energya_dev`), then
+   `TEST_ACCOUNTS_PASSWORD` and `ADMIN_SEED_PASSWORD` at hidden prompts (sections 4 and 6). Both passwords in the
+   shell only, never in a file.
+7. Migrations: `npx prisma migrate deploy`, `npx prisma generate`, `npx prisma migrate status` (section 5).
+8. The standard seed: `npx prisma db seed`, with `ADMIN_SEED_PASSWORD` set (section 6, step 1).
+9. The official master workbooks: `npm run import:masters` (section 6, step 2). **Known bug on a fresh database**: it
+   stops at the BOM import (read the warning in section 6 before you go on).
+10. The costing masters: `npx tsx scripts/importCostSheetMasters.ts` (dry run), then the same with `--apply`
+    (section 6, step 3). Without it costing fails with `SETTINGS_MISSING`.
+11. Every test account: `npm run seed:test-accounts` (section 6, step 4).
+12. Typecheck and the tests without a database (sections 8.1 and 8.2).
+13. The full suite: `npm run test:full` (section 8.3; read its note on the import bug: until it is fixed, run it with
+    `TEST_FULL_SKIP_PREPARE=1` on the database you prepared in steps 7-11).
+14. Switch `DATABASE_URL` / `DATABASE_URL_UNPOOLED` to `eland_e2e` (a name that ends in `_e2e`; the e2e harness
+    refuses any other) and prepare it: migrations, `npx prisma db seed`, `npm run seed:test-accounts`,
+    `npx tsx docs/handoff/e2e/seedContainers.mts` (section 8.4). `fresh.sh` does **not** seed the accounts or the
+    containers; it seeds only its own e2e masters. (`bash docs/handoff/e2e/cleanInstall.sh` does all of step 14 and
+    starts the built server instead; it needs `npm run build` first.)
+15. Stop `npm run dev` (or `export E2E_PORT=3850`), then start the e2e server:
+    `MARKET_PRICE_AUTO_FETCH=off bash docs/handoff/e2e/server.sh` (section 8.4).
+16. `bash docs/handoff/e2e/fresh.sh 2>&1 | tee e2e.log`, then `bash docs/handoff/e2e/stop.sh` (section 8.4; read its
+    note on the stale Sales checks).
+17. `npm run build` (section 8.5), then the app by hand per role (sections 9 and 10) on `energya_dev`.
+
+---
+
 ## 1. Software and versions
 
 | Software | Version | Notes |
@@ -107,8 +145,9 @@ Then edit `.env`:
 - Leave `NODE_ENV` unset.
 
 `.env` is git-ignored (`.gitignore`: `.env*` except `.env.example`). **Never commit it.**
-Do **not** put `TEST_ACCOUNTS_PASSWORD` in `.env` or any other file in the repository: set it in the shell only
-(section 6). A variable set in your shell always wins over `.env` (dotenv and the Prisma CLI never override it).
+Do **not** put `TEST_ACCOUNTS_PASSWORD` or `ADMIN_SEED_PASSWORD` in `.env` or any other file in the repository: set
+them in the shell only (section 6). A variable set in your shell always wins over `.env` (dotenv and the Prisma CLI
+never override it).
 
 ## 4. Database
 
@@ -188,17 +227,111 @@ Never use `prisma migrate dev` or `prisma migrate reset` on a database you care 
 
 ## 6. Seeding
 
+Run these in this order, after the migrations (section 5), in the shell where `DATABASE_URL` and
+`DATABASE_URL_UNPOOLED` name the database you prepare.
+
 1. **The standard seed** (`package.json` → `prisma.seed` = `tsx prisma/seed.ts`): parameter masters, roles and
    permissions, the development users (outside production), the governed Eland customer and the regional test
    customers (Local, Export Europe, Export Africa).
+
+   **Set `ADMIN_SEED_PASSWORD` first.** Outside production the seed (`seedDevelopmentUsers` in
+   `src/server/identityService.ts`) creates the administrator **`admin@energya.com`** (and the persona
+   `ehab.maher@energya.com`, with the same password) **only when `ADMIN_SEED_PASSWORD` is set** in the environment.
+   Without it the seed skips both accounts and prints no warning. About 35 DB tests sign in as `admin@energya.com`
+   with `ADMIN_SEED_PASSWORD` (9 files: `src/server/increment12b1.identity.test.ts`,
+   `increment12b1.hardening.test.ts`, `increment12b2.customerMaster.test.ts`, `increment12b2_1.securityHardening.test.ts`,
+   `customerMasterExcelExport.test.ts`, `customerServiceCase.test.ts`, `iccIncotermMasterLoad.test.ts`, and
+   `src/platform/v2CuttingLengthPersistence.test.ts`, `v2InquiryConfigurationPersistence.test.ts`); without the
+   account they fail with **401**. So:
+   - set it in the shell only (never in `.env` or any file in the repository), to a value of your own;
+   - keep the **same value** set in the shell when you run the tests (`npm run test:full` or `npm test`): the tests
+     read it to sign in;
+   - the seed never changes an existing account's password, so on a database where the administrator already exists
+     use the value it was created with (or start again from an empty database).
+
+   bash:
    ```bash
+   read -rsp 'Admin seed password: ' ADMIN_SEED_PASSWORD; echo; export ADMIN_SEED_PASSWORD
    npx prisma db seed
    ```
-2. **The official master workbooks** (Cable List, Cable BOM, Raw Materials, Drums from `data/official-source/`):
+   PowerShell (7.1 or newer):
+   ```powershell
+   $env:ADMIN_SEED_PASSWORD = Read-Host 'Admin seed password' -MaskInput
+   npx prisma db seed
+   ```
+   (Typed directly, the line would be `export ADMIN_SEED_PASSWORD='<admin-password>'` /
+   `$env:ADMIN_SEED_PASSWORD = '<admin-password>'`; the hidden prompt keeps the value out of your shell history.)
+   With `NODE_ENV=production` the seed instead requires it and refuses the known default passwords; never run the seed
+   that way on a test machine.
+
+2. **The official master workbooks** (`npm run import:masters` = `tsx scripts/importAllMasters.ts`): Raw Materials,
+   Cables (the Cable List sheet), the Cable BOM (the Cable Materials sheet) and Drums, in that order, read from
+   `data/source/` (`Raw Material List.xlsx`, `Energya Cable Master Data.xlsx`, `Drum List.xlsx`):
    ```bash
    npm run import:masters
    ```
-3. **Every test account** (`scripts/seedAllTestAccounts.ts`). The password is read from `TEST_ACCOUNTS_PASSWORD`, set
+
+   > **Known bug on a fresh database: not fixed yet, waiting for Ehab's decision.**
+   > Found by the first test run on Ehab's machine (commit 7239939). On an empty database the BOM import fails with
+   > Prisma **P2002** (unique constraint on `ImportRecordLink` (`batchId`, `entityType`, `sourceKey`)). Cause (reported by
+   > the test session, and the code reads that way):
+   > in `persistImportTransaction` (`src/server/masterDataRepository.ts`, the `kind === 'boms'` branch, around lines
+   > 1620-1642) the `findMany` of the batch's BOM lines and the `createImportRecordLink` loop sit **inside** the
+   > 500-row chunk loop instead of after it, so from the second chunk on the lines of the earlier chunks get a second
+   > link. The script then stops with exit code 1: Raw Materials and Cables are saved (each in its own transaction),
+   > but **no BOM line** is saved and the **Drums step never runs**.
+   > Effect: every test and screen that needs a BOM or a drum fails; the test run saw, among others,
+   > `cableBomConflictGovernance` (0 conflicts instead of 81), the increment 4/5/11/12 tests, foreign-key errors in the
+   > costing-run tests, time-outs in `TechQuotePageButtons.db.test.tsx`, and (as the test session linked them) the e2e
+   > steps `costingPreview` and `costingScrap`. Because `npm run test:full` stops at the first failing step, it also
+   > stops at this step on a fresh database (section 8.3). The code fix waits for Ehab's decision; keep the output of
+   > the failing run.
+
+3. **The costing masters from OneFlow** (`scripts/importCostSheetMasters.ts`). **Required** for any costing: in the
+   setup of the app and of `test:full` it is the only script that creates the **ACTIVE Costing Estimate Setting** (overheads MOH, Finance and G&A, insurance
+   rate, FX basis, margin mode). Without that row every cost sheet run, the cost preview and Costing done stop with
+   **`SETTINGS_MISSING`** ("No ACTIVE Costing Estimate Setting (overheads, insurance, FX basis).",
+   `src/server/costing/costSheetInputRepository.ts`). None of `npx prisma db seed`, `npm run import:masters` and the
+   preparation steps of `npm run test:full` creates it (a few costing tests add a temporary one for themselves through
+   `src/server/costingDoneTestFixture.ts`; the other tests and the app by hand need this one). Run it **after**
+   `import:masters`, because it matches OneFlow's material codes to the Raw Materials and OneFlow's drum prices to
+   the Drum Master rows already in the database.
+
+   First the dry run (the default; it reads only and prints what it would do), then the same command with `--apply`:
+   ```bash
+   npx tsx scripts/importCostSheetMasters.ts
+   npx tsx scripts/importCostSheetMasters.ts --apply
+   ```
+   (Same commands in PowerShell.) The dry run ends with "Dry-run only: nothing was written. Re-run with --apply to
+   write."
+
+   What it reads:
+   - `DATABASE_URL` (shell, or `.env` through dotenv).
+   - OneFlow's CostSheet data, read only: a `pg_dump` snapshot (`--dump <file>`) and `seed_master.json`
+     (`--seed <file>`), section by section from the dump and from the seed file where the dump lacks it. The defaults
+     (`DEFAULT_ONEFLOW_DUMP` and `DEFAULT_ONEFLOW_SEED` in `scripts/lib/oneflowCostSheetSource.ts`) are Windows paths
+     under a `OneFlow_Server_4.8\CostSheet_Docker` folder on drive `D:`; on another machine or folder pass
+     `--dump <file> --seed <file>` (both with and without `--apply`).
+   - When neither file is found it prints a warning ("Dump not found at ...; using seed fallback.") and still
+     creates the Estimate Setting from built-in defaults: MOH, Finance and G&A **0**, insurance rate 0.003, FX basis
+     SELL, margin on price, no default margin. That is enough to remove `SETTINGS_MISSING` for the tests, but the
+     costs then carry no overheads; use the OneFlow files for real figures. The exchange rates come from the dump only.
+
+   What it writes with `--apply` (every row ACTIVE and approved by `system:oneflow-import`; idempotent; it never
+   deletes a row, never creates a Raw Material and never touches raw material prices; a row a person created or edited
+   is reported as skipped and left alone): the Costing Estimate Setting; the raw-material cost parameters (add-on,
+   clearance, factor) of the materials that match; the CostSheet scrap rules and their parts; the volume tiers; the
+   insurance flag of the incoterms where it is not set yet; the CBE exchange rates from the dump (never over another
+   active governed rate); and the unit price of drums that have none.
+
+   It prints a report of every section. It writes the report to `docs/MIGRATION/costsheet-import-report.md` only when
+   that folder exists (it is not in the repository).
+   **It has no guard of its own**: it refuses only when `DATABASE_URL` is not set; it checks neither the database name
+   nor `NODE_ENV`. Check that `DATABASE_URL` names your development or test database before `--apply`.
+   The e2e harness does not need it: `fresh.sh` (`seedMasters.mts`) creates its own e2e Estimate Setting when there is
+   none.
+
+4. **Every test account** (`scripts/seedAllTestAccounts.ts`). The password is read from `TEST_ACCOUNTS_PASSWORD`, set
    in the shell only, typed at a hidden prompt:
 
    bash:
@@ -316,6 +449,7 @@ bash:
 export DATABASE_URL='postgresql://eland_app:<db-password>@localhost:5432/energya_dev?schema=public'
 export DATABASE_URL_UNPOOLED="$DATABASE_URL"
 read -rsp 'Test accounts password: ' TEST_ACCOUNTS_PASSWORD; echo; export TEST_ACCOUNTS_PASSWORD
+read -rsp 'Admin seed password: ' ADMIN_SEED_PASSWORD; echo; export ADMIN_SEED_PASSWORD
 npm run test:full 2>&1 | tee test-full.log
 ```
 PowerShell:
@@ -323,6 +457,7 @@ PowerShell:
 $env:DATABASE_URL = 'postgresql://eland_app:<db-password>@localhost:5432/energya_dev?schema=public'
 $env:DATABASE_URL_UNPOOLED = $env:DATABASE_URL
 $env:TEST_ACCOUNTS_PASSWORD = Read-Host 'Test accounts password' -MaskInput
+$env:ADMIN_SEED_PASSWORD = Read-Host 'Admin seed password' -MaskInput
 npm run test:full 2>&1 | Tee-Object test-full.log
 ```
 Options: `TEST_FULL_SKIP_PREPARE=1` skips steps 1-4 on a database already prepared; `TEST_TIMEOUT_MS` and
@@ -331,6 +466,19 @@ Expected end: `[test] completed 560 files; failed 0`. Known exceptions: the Impo
 database named exactly `energya_dev` (test:full prints a note otherwise), and `importCenter/routes.http` needs
 `data/c2-source/Energya_C2_Data_1_Cables_Drums.xlsx`, which is not in the repository (test:full prints a note when it
 is missing). Each failing file is printed as `[test] <file> exited with status 1`; send those lines and the log.
+
+Before you run it, three things from the first test run on Ehab's machine (commit 7239939):
+- **`ADMIN_SEED_PASSWORD`** must be set in the same shell (as above, the same value the administrator was created
+  with): step 2 creates `admin@energya.com` only when it is set, and about 35 tests sign in with it. Without it they
+  fail with 401 (section 6, step 1).
+- **The costing masters**: `test:full` does not run `scripts/importCostSheetMasters.ts`. Run it with `--apply` on
+  the database first (section 6, step 3), or the costing tests fail with `SETTINGS_MISSING`.
+- **The import bug**: on a fresh database step 3 (`scripts/importAllMasters.ts`) fails at the BOM import (section 6,
+  step 2, warning) and `test:full` stops there. Until the bug is fixed (not fixed yet, waiting for Ehab's decision),
+  prepare the database by hand (section 6, steps 1-4: `import:masters` then saves the Raw Materials and Cables and
+  stops) and run the suite with `TEST_FULL_SKIP_PREPARE=1`; the tests that need BOM lines or drums are then expected
+  to fail. That first run (commit 7239939, before T1, B1, B2 and F1, with these three gaps) gave **4266 of 4467 tests
+  passing, 65 failing, 93 cancelled, 43 skipped**.
 
 ### 8.4 The e2e button harness (every role, the real buttons)
 `docs/handoff/e2e/` (bash scripts: run them in Git Bash or WSL on Windows). It drives the real UI bundle in jsdom
@@ -352,7 +500,7 @@ Environment (all optional; defaults are inside the repository):
 |---|---|---|
 | `E2E_APP_ROOT` | the repository | the app checkout |
 | `E2E_SCRIPTS` | `docs/handoff/e2e` | the harness scripts |
-| `E2E_WORK` | `<repo>/.e2e-work` (git-ignored) | bundle, logs, state, server pid and log |
+| `E2E_WORK` | `<repo>/.e2e-work` (git-ignored) | bundle, logs, state, server pid, address (`server.base`) and log |
 | `E2E_TOOLS` | `<E2E_WORK>/tools/node_modules` | jsdom (section 2) |
 | `E2E_ENV_FILE` | none | a file you create with `export DATABASE_URL=...` and `export DATABASE_URL_UNPOOLED=...`, kept **outside the repository or under `E2E_WORK` (default `.e2e-work/`)** |
 | `E2E_PW_FILE` | none | a file you create with `export TEST_ACCOUNTS_PASSWORD=...`, kept **outside the repository or under `E2E_WORK` (default `.e2e-work/`)** |
@@ -378,6 +526,22 @@ If the server stopped without `server.sh` or `stop.sh` (a crash, a reboot), a re
 `run.mjs` refuses ("run server.sh from Git Bash so it records server.winpid"). Windows runs were not tested in the
 build environment.
 
+**Which database names are allowed** (both from `scripts/lib/testDatabaseGuard.mjs`, section 4): `npm run test:full`
+accepts a name ending in `_test`, `_dev` or `_e2e` (or any name you confirm with `TEST_FULL_CONFIRM_DB`); the e2e
+harness (`decideE2eRun`) accepts **only** a name ending in `_e2e`, with no override, for example `eland_e2e`, because
+`resetFlow.mts` deletes every quotation on it. So run `test:full` on `energya_dev` and the harness on `eland_e2e`.
+
+**What `fresh.sh` does not do.** `fresh.sh` rebuilds the bundle, resets the e2e quotations (`resetFlow.mts`), seeds
+its own e2e masters (`seedMasters.mts`) and one unowned quotation (`seedUnownedQuotation.mts`), then runs the steps.
+It does **not** migrate, run the standard seed, seed the test accounts or seed the containers. Do those once on the e2e
+database before the first `fresh.sh` (the commands below): `npm run seed:test-accounts` (or
+`npx tsx docs/handoff/e2e/seedRoleAccounts.mts`, the same seed run from the e2e folder; it refuses a name that does not
+end in `_e2e`) and `npx tsx docs/handoff/e2e/seedContainers.mts`. Or let `bash docs/handoff/e2e/cleanInstall.sh` do
+it all: it drops and recreates the local `_e2e` database, then migrate, seed, every test account
+(`scripts/seedAllTestAccounts.ts`) and the containers, and starts the built server (`npm run build` first).
+The harness does not sign in as `admin@energya.com` (no `ADMIN_SEED_PASSWORD` needed), and `seedMasters.mts` adds an
+e2e Costing Estimate Setting when there is none.
+
 In Git Bash or WSL, from the repository root (jsdom installed as in section 2):
 ```bash
 export DATABASE_URL='postgresql://eland_app:<db-password>@localhost:5432/eland_e2e?schema=public'
@@ -400,6 +564,29 @@ recreates the local `_e2e` database, installs from scratch and starts the built 
 the same port and start checks as `server.sh`).
 The step `marketRefresh` reaches the Central Bank of Egypt and Westmetall pages from your machine: on a normal
 internet connection it saves **draft** prices in `eland_e2e` (nothing is approved).
+
+Results of the first run on Ehab's machine (commit 7239939, before T1, B1, B2 and F1): **226 of 238 checks passed**.
+Two findings there are not fixed yet:
+
+> **Stale Sales checks: not fixed yet, waiting for Ehab's decision.**
+> Some e2e steps and one DB click test still wait for `data-testid="sales-path-detail"` (the path detail of the old
+> Sales list). That element no longer exists in the app since the one Sales quotation page (r2, commit 98527b4); in
+> `src/` only `WorkflowButton.db.test.tsx` still names it. So those checks fail or time out until they are updated, and the full
+> Sales-to-Issue path was **not** really exercised by them. The test run counted 9 such e2e checks. Where it is used
+> (`grep -rn sales-path-detail docs/handoff/e2e src`):
+> - `docs/handoff/e2e/steps/sales.mjs`, step `salesSendTO`: the check "Sales <q>: Technical Office path shows it in
+>   the TO box", once for each of qa, qb, qc and qd;
+> - `docs/handoff/e2e/steps/salesBack.mjs`, steps `salesBack` (with `salesOwnerChange`, which it calls) and
+>   `salesVersions` (the file's `selectRow` and `detailButtons`, and the read-only banner check); the notification
+>   check of `salesBack` also accepts `sales-technical-path-bar`, which still exists, so that one check may pass;
+> - `docs/handoff/e2e/steps/roles2.mjs`, step `r2SalesManager` (its `selectRow`, used twice);
+> - `src/components/quotation-flow/WorkflowButton.db.test.tsx` (lines 252 and 285).
+> A failure in these is expected for that reason alone; report it with the rest.
+
+> **Eland D3 request list: cause unknown, under investigation.**
+> In step `elandStageTrack` (`docs/handoff/e2e/steps/eland.mjs`) the check "Eland D3: the request list carries a stage
+> for each sent request (customerStage)" saw **0 requests** for the Eland customer, so the stage checks after it had
+> nothing to check. The cause is not known yet. If you see it, keep the log lines of that step.
 
 ### 8.5 The production build
 ```bash
@@ -580,6 +767,7 @@ The full list is `.env.example` (repository root). The ones you will use:
 | `PORT` | no (3847) | `.env` or shell | server port |
 | `MARKET_PRICE_AUTO_FETCH` | no (on) | `.env` | `off` while testing |
 | `TEST_ACCOUNTS_PASSWORD` | for seeds/tests | **shell only** | password of every test account |
+| `ADMIN_SEED_PASSWORD` | for the seed and the DB tests | **shell only** | the seed creates `admin@energya.com` (and `ehab.maher@energya.com`) only when it is set; about 35 DB tests sign in with it (401 without it); keep the same value when you run the tests (section 6) |
 | `SEED_TEST_ACCOUNTS` | no | shell | `1` lets the account seed write to a database with another name (disposable test DB only) |
 | `TEST_FULL_CONFIRM_DB` | no | shell | the exact database name, to let test:full run on a name that does not end in `_test/_dev/_e2e` |
 | `TEST_FULL_SKIP_PREPARE` | no | shell | `1` skips migrate/seed/masters/accounts in test:full |
@@ -632,6 +820,14 @@ Menus and landing pages per role: `src/domain/internalNavPolicy.ts` (`ROLE_TABS`
 - **Prisma engines**: downloaded by `npm ci` / `prisma generate` from `binaries.prisma.sh`.
 
 ## Known limitations
+- **Found by the first test run on Ehab's machine (commit 7239939), not fixed yet, waiting for Ehab's decision**:
+  `npm run import:masters` fails at the BOM import on a fresh database (no BOM lines, the Drums step never runs;
+  section 6, step 2); 9 Sales e2e checks and `WorkflowButton.db.test.tsx` wait for the removed
+  `data-testid="sales-path-detail"` (section 8.4). The Eland D3 request list showed 0 requests in `elandStageTrack`;
+  cause unknown, under investigation (section 8.4).
+- **Steps the first run showed were missing from the instructions, now documented**: `ADMIN_SEED_PASSWORD` for the
+  seed and the DB tests (section 6, step 1) and `scripts/importCostSheetMasters.ts --apply` for the Costing Estimate
+  Setting (section 6, step 3).
 - **Not run where it was built**: the Prisma engine download host was blocked in the cloud build environment, so the
   server, every DB-backed test (`*.db.test.ts` and any test that opens Prisma), `npm run test:full`, the migrations,
   the seeds and the e2e button harness were written and typechecked but **never run** there. They must be run on your

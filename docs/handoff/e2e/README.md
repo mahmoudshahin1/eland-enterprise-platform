@@ -33,8 +33,21 @@ tied to one machine. Full instructions: `docs/handoff/TESTING_GUIDE.md`, section
   `src/server/testAccountsCatalog.test.ts`).
 
 Last full result on 77504ee: 245/245 checks. The R6 steps below were written on cce5833, and `allAccountsSignIn`
-(and the `r2*` steps in the default order) on round 12 T1; they have not been run yet (no server or database where
-they were written).
+(and the `r2*` steps in the default order) on round 12 T1. The first run on Ehab's machine, on commit 7239939 (before
+T1, B1, B2 and F1, so without `allAccountsSignIn`, the B1/B2 steps and the F1 harness changes): **226/238 checks**.
+
+### Known failures from that run (not fixed yet, waiting for Ehab's decision)
+- **Stale `sales-path-detail` checks.** These steps still wait for `data-testid="sales-path-detail"`, the path detail
+  of the old Sales list, which the app no longer has since the one Sales quotation page (r2, commit 98527b4):
+  `steps/sales.mjs` step `salesSendTO` (the check "Sales <q>: Technical Office path shows it in the TO box" for qa,
+  qb, qc, qd), `steps/salesBack.mjs` steps `salesBack` (with `salesOwnerChange`, which it calls) and `salesVersions`,
+  and `steps/roles2.mjs` step `r2SalesManager`; outside the harness, `src/components/quotation-flow/WorkflowButton.db.test.tsx`.
+  That run counted 9 such checks failing or timing out, so the full Sales-to-Issue path was not really exercised by
+  them. List them with `grep -rn sales-path-detail docs/handoff/e2e src`.
+- **`costingPreview` and `costingScrap`** failed in that run; the test session linked them to the `npm run
+  import:masters` BOM import bug (TESTING_GUIDE section 6, step 2: no BOM lines, no drums).
+- **Eland D3 request list**: in `elandStageTrack` the check "Eland D3: the request list carries a stage for each sent
+  request (customerStage)" saw 0 requests. Cause unknown, under investigation.
 
 ## Steps (plan order, as in `fresh.sh`)
 | Step | File | What it presses and checks |
@@ -97,14 +110,21 @@ with the Quotation Flow accounts and the role test accounts (`accounts.mjs`, pas
 the Eland steps also use the development persona `eland.cables` (`DEMO_CUSTOMER_PASSWORD`).
 
 ## Running it (bash: Git Bash or WSL on Windows), from the repository root
-1. An empty `eland_e2e` database, migrated, seeded, with every test account and the containers:
+1. An empty `eland_e2e` database (any name that ends in `_e2e`; every script refuses other names, with no override,
+   while `npm run test:full` also accepts `_dev` and `_test`), migrated, seeded, with every test account and the
+   containers:
    `npx prisma migrate deploy && npx prisma db seed && npm run seed:test-accounts && npx tsx docs/handoff/e2e/seedContainers.mts`
-   (or `bash docs/handoff/e2e/cleanInstall.sh`, which also drops and recreates it and starts the built server).
+   (`npx tsx docs/handoff/e2e/seedRoleAccounts.mts` is the same account seed as `npm run seed:test-accounts`), or
+   `bash docs/handoff/e2e/cleanInstall.sh`, which also drops and recreates it and starts the built server.
+   **`fresh.sh` does not do this step**: it only resets the quotations and seeds its own masters
+   (`seedMasters.mts`, which also adds an e2e Costing Estimate Setting when there is none) and the unowned quotation.
+   Do it once before the first `fresh.sh`. The harness does not sign in as `admin@energya.com`, so it does not need
+   `ADMIN_SEED_PASSWORD`.
 2. Stop `npm run dev` first (or `export E2E_PORT=3850`, so every e2e script in this shell uses that port), then
    `MARKET_PRICE_AUTO_FETCH=off bash docs/handoff/e2e/server.sh`.
 3. `bash docs/handoff/e2e/fresh.sh` (all steps; it refuses unless the server of step 2 runs on this shell's
    `E2E_BASE`), or
    `cd docs/handoff/e2e && node run.mjs <step>` for one (it only drives the server of step 2).
 4. Stop the server: `bash docs/handoff/e2e/stop.sh` (the same as
-   `kill "$(cat .e2e-work/server.pid)" && rm -f .e2e-work/server.pid .e2e-work/server.winpid .e2e-work/server.base`,
+   `kill "$(cat .e2e-work/server.pid)"; rm -f .e2e-work/server.pid .e2e-work/server.winpid .e2e-work/server.base`,
    with `.e2e-work` being `E2E_WORK`).

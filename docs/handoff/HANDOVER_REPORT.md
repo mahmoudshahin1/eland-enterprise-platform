@@ -199,8 +199,37 @@ any database in the build environment** (no Prisma engine there). On your machin
 - The e2e button harness for every role (`docs/handoff/e2e/fresh.sh`).
 - Manual checks in the browser per role (TESTING_GUIDE section 10).
 - The first live "Refresh from market" (CBE and Westmetall were blocked in every build environment).
+- All of the above again on the **final commit**: the first run on Ehab's machine (below) was on 7239939, before T1,
+  B1, B2 and F1.
+
+### Results from the first test run on Ehab's machine (commit 7239939, before T1/B1/B2/F1)
+A Claude Code test session ran on Ehab's machine on commit **7239939** (the dist rebuild, before the blocks T1, B1, B2
+and F1), with PostgreSQL 16, Node 22 and npm 10.9. These are its numbers and findings, as it reported them; they are
+not a run of the final commit.
+- Migrations: **121 applied**. Standard seed: ok. **21 flow accounts** seeded.
+- DB suite: **4266 of 4467 tests pass, 65 fail, 93 cancelled, 43 skipped**.
+- e2e button harness: **226 of 238 checks pass**.
+
+| # | Finding | Status |
+|---|---|---|
+| 1 | `npm run import:masters` fails on a fresh database with Prisma P2002 (unique `ImportRecordLink` (`batchId`, `entityType`, `sourceKey`)) in the BOM import: 0 BOM lines, and the Drums step never runs. Cause: in `src/server/masterDataRepository.ts` (`persistImportTransaction`, BOM branch, around line 1636) the `findMany` and `createImportRecordLink` loop sit inside the 500-row chunk loop instead of after it. The session named commit e0dc93e as the origin; that id is not in this repository's history (`git log -S importedBomLines` points to 48aac04). Many failures follow from it: `cableBomConflictGovernance` (0 vs 81), the increment 4/5/11/12 tests, costing-run foreign-key errors, `TechQuotePageButtons` time-outs, and (as the session linked them) the e2e steps `costingPreview` and `costingScrap` | **Not fixed, waiting for Ehab's decision.** Documented now as a warning (TESTING_GUIDE section 6, step 2; section 8.3 says how to run `test:full` meanwhile) |
+| 2 | About 35 DB tests get 401: the seed creates `admin@energya.com` only when `ADMIN_SEED_PASSWORD` is set, and that was not documented | **Documented now** (TESTING_GUIDE section 6, step 1, section 8.3 and the variable table; `.env.example`). No code change |
+| 3 | `SETTINGS_MISSING` (no ACTIVE Costing Estimate Setting): only `scripts/importCostSheetMasters.ts --apply` creates it, and that was not documented | **Documented now** (TESTING_GUIDE section 6, step 3: dry run, `--apply`, inputs, what it writes, no guard of its own). No code change |
+| 4 | 9 e2e checks and `WorkflowButton.db.test.tsx` wait for `data-testid="sales-path-detail"`, removed in 98527b4 (r2, one Sales page); those scripts are stale, so the full Sales-to-Issue path was not really exercised | **Not fixed, waiting for Ehab's decision.** Documented now (TESTING_GUIDE section 8.4, e2e README: the steps and files) |
+| 5 | Eland D3 e2e (`elandStageTrack`): the request list showed 0 requests | **Cause unknown, under investigation.** Documented now (TESTING_GUIDE section 8.4, e2e README) |
+| 6 | Setup gaps: the e2e scripts refuse other database names than `eland_e2e`; `fresh.sh` does not run `seedRoleAccounts.mts` / `seedContainers.mts`; 198 `registry.npmmirror.com` URLs in the lockfile; jsdom installed by hand; hard-coded `/home/user` paths needed symlinks | **Documented now / done in F1**: the e2e guard accepts any name ending in `_e2e` (TESTING_GUIDE sections 4 and 8.4); the one-time e2e preparation and `cleanInstall.sh` are described (section 8.4, README); the registry note and command (section 2); jsdom into `.e2e-work/tools`, found by default (section 2); F1 removed the machine paths, no symlink is needed. The lockfile itself is unchanged |
 
 ## Outstanding issues
+- **Not fixed, waiting for Ehab's decision (found by the first run on Ehab's machine, finding 1)**: `npm run
+  import:masters` fails at the BOM import on a fresh database (Prisma P2002 on `ImportRecordLink`; the link loop is
+  inside the 500-row chunk loop in `src/server/masterDataRepository.ts`); no BOM lines, the Drums step never runs,
+  and `npm run test:full` stops at its step 3. Many costing and BOM tests fail as a result.
+- **Not fixed, waiting for Ehab's decision (finding 4)**: 9 Sales e2e checks (`salesSendTO`, `salesBack`,
+  `salesVersions`, `r2SalesManager`) and `WorkflowButton.db.test.tsx` wait for `data-testid="sales-path-detail"`,
+  which no longer exists since 98527b4; they fail or time out until updated, and the full Sales-to-Issue path is not
+  really exercised by them.
+- **Cause unknown, under investigation (finding 5)**: in the e2e step `elandStageTrack` the Eland request list showed
+  0 requests.
 - **Pre-existing, not fixed in this round, needs the user's decision**: a customer's
   `GET /api/commercial/quotations/:id` returns the raw `pricingSnapshot` of each line, including cost, margin and
   `freightAtCost` (`src/server/commercialRoutes.ts` ~1161-1194, `src/server/commercialRepository.ts` ~2716-2725).
@@ -228,11 +257,15 @@ any database in the build environment** (no Prisma engine there). On your machin
    prompt (section 4).
 8. Set `DATABASE_URL` and `DATABASE_URL_UNPOOLED` (same value, `energya_dev`) in the shell, then
    `npx prisma migrate deploy`, `npx prisma generate`, `npx prisma migrate status` (section 5).
-9. Set `TEST_ACCOUNTS_PASSWORD` in the shell at a hidden prompt (never in a file), then `npx prisma db seed`,
-   `npm run import:masters`, `npm run seed:test-accounts` (section 6).
+9. Set `TEST_ACCOUNTS_PASSWORD` and `ADMIN_SEED_PASSWORD` in the shell at hidden prompts (never in a file), then
+   `npx prisma db seed`, `npm run import:masters` (known BOM import bug on a fresh database: read the warning in
+   section 6), `npx tsx scripts/importCostSheetMasters.ts` (dry run) and the same with `--apply`, then
+   `npm run seed:test-accounts` (section 6). The order of a first full setup is the checklist at the top of the
+   guide.
 10. Typecheck: `npx tsc --noEmit -p . > tsc-now.txt` then `node scripts/compareTscErrors.mjs tsc-now.txt`; expect
     "No new errors" (section 8.1).
-11. `npm run test:full` on `energya_dev` and keep the log (section 8.3).
+11. `npm run test:full` on `energya_dev`, with `ADMIN_SEED_PASSWORD` still set, and keep the log (section 8.3; until
+    the import bug is fixed, run it with `TEST_FULL_SKIP_PREPARE=1` on the database prepared in step 9).
 12. Switch `DATABASE_URL` / `DATABASE_URL_UNPOOLED` to `eland_e2e`, prepare it, start `docs/handoff/e2e/server.sh` and
     run `docs/handoff/e2e/fresh.sh` in Git Bash or WSL; keep `.e2e-work/logs/last-report.json` (section 8.4).
 13. `npm run build` (section 8.5).
