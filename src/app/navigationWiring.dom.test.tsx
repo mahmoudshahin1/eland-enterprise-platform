@@ -2,9 +2,10 @@
  * WP-W, pressed in a real DOM (jsdom) with a mocked server: each role signs in, lands on its own page
  * through the same shell rules the app uses (resolveShellNavigation + InternalPortalPages), and the
  * wired routes open from real clicks:
- * - Sales lands on the Sales dashboard; a chart bar opens the Sales list already filtered (items 18, 31).
- * - The TO manager has two tabs (R3): Dashboard (cards, regions, engineers) and Incoming (with VIP rows);
- *   he lands on the Dashboard, and an old Live dashboard link opens it.
+ * - Every role lands on its one home page, /internal (R5). Sales: the Sales dashboard first; a chart bar opens the
+ *   Sales list already filtered (items 18, 31); the old Sales dashboard address opens the home page.
+ * - The TO manager (R3, R5): his Dashboard (cards, regions, engineers) is first on his home page; his Technical Office
+ *   page has Home and Incoming (with VIP rows); an old Live dashboard link opens the home page.
  * - A TO engineer opens VIP Custom Cables from a tab and a build page from the list; old Design
  *   Workbench links open the build page (items 20, 24, 33).
  * - The New Quotation route shows only the New Quotation page's own header.
@@ -185,6 +186,12 @@ const managerInsights = {
   vip: { open: 1, cables: 1, unassigned: 0, late: 0, doneToday: 0 },
 };
 
+const engineerStats = {
+  inBox: 4, urgentInBox: 1, myWork: 2, mineInProgress: 2, mineOnHold: 0, mineAtProcurement: 0, onHold: 1, late: 3, mineLate: 1,
+  releasedToday: 1, returnedToday: 0, rejectedToday: 0, doneToday: 1, doneThisWeek: 5, mineNearLimit: 1,
+  myOldest: { inquiryId: 'inq-7', number: 'Q26-00007', days: 2.5 }, myVipRequests: 1,
+};
+
 function route(call: FetchCall) {
   const u = new URL(call.url, 'http://localhost');
   const p = u.pathname;
@@ -196,6 +203,8 @@ function route(call: FetchCall) {
   if (p === '/api/quotation-flow/technical-office/follow-up') return { body: officeFollowUp };
   if (p === '/api/quotation-flow/technical-office/manager-overview') return { body: managerOverview };
   if (p === '/api/quotation-flow/technical-office/manager-insights') return { body: managerInsights };
+  if (p === '/api/quotation-flow/technical-office/dashboard') return { body: engineerStats };
+  if (p === '/api/quotation-flow/technical-office/quotations') return { body: { page: 1, pageSize: 20, total: 0, rows: [] } };
   if (p === '/api/custom-cable-requests' && u.searchParams.get('stage') === 'technical_office') {
     return { body: { requests: [vipRequest('001')], statusCounts: {} } };
   }
@@ -231,11 +240,12 @@ describe('WP-W wiring in a real DOM', { skip }, () => {
     env = null;
   });
 
-  it('Sales signs in on the Sales dashboard; a chart bar opens the Sales list already filtered (items 18, 31)', async () => {
+  it('Sales signs in on the home page, the Sales dashboard first; a chart bar opens the Sales list already filtered (items 18, 31; R5)', async () => {
     const { ui, calls } = await start(salesRep, '/');
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-where-now"]')), 'the Sales dashboard');
-    assert.equal(ui.where.path, '/internal/sales-dashboard');
-    assert.match(ui.text(), /Sales dashboard/);
+    assert.equal(ui.where.path, '/internal');
+    assert.equal(ui.byTestId('home-page').getAttribute('data-work'), 'sales');
+    assert.match(ui.text(), /Welcome back, Sara/);
 
     await ui.click(ui.button(/Costing: 1\. Show the list/, ui.byTestId('sales-where-now')));
     assert.equal(ui.where.path, '/internal/quotations');
@@ -248,26 +258,26 @@ describe('WP-W wiring in a real DOM', { skip }, () => {
     await ui.waitFor(() => gets(calls, '/api/quotation-flow/sales/quotations').at(-1)!.get('whereNow') === null, 'the list without the dashboard filter');
   });
 
-  it('Sales: a region on the dashboard opens the list filtered to that region', async () => {
+  it('Sales: the old Sales dashboard address opens the home page; a region opens the list filtered to that region (R5)', async () => {
     const { ui, calls } = await start(salesRep, '/internal/sales-dashboard');
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-by-region"]')), 'the region chart');
+    assert.deepEqual([ui.where.path, ui.where.search], ['/internal', '']);
     await ui.click(ui.button('Export Africa', ui.byTestId('sales-by-region')));
     await ui.waitFor(() => gets(calls, '/api/quotation-flow/sales/quotations').length > 0, 'the Sales list');
     const q = gets(calls, '/api/quotation-flow/sales/quotations').at(-1)!;
     assert.deepEqual([q.get('region'), q.get('status')], ['EXPORT_AFRICA', null]);
   });
 
-  it('the TO manager has two tabs: he lands on the Dashboard, Incoming holds the VIP rows (items 19, 34; R3)', async () => {
+  it('the TO manager lands on his home page, his Dashboard first; Incoming (Home and Incoming tabs) holds the VIP rows (items 19, 34; R3, R5)', async () => {
     const { ui, calls } = await start(manager, '/');
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="to-manager-dashboard"]')), 'the manager Dashboard');
-    assert.equal(ui.where.path, '/internal/technical-office');
-    assert.equal(new URLSearchParams(ui.where.search).get('tab'), 'manager-dashboard');
-    assert.deepEqual(toTabs(ui.host), ['Dashboard', 'Incoming']);
+    assert.deepEqual([ui.where.path, ui.where.search], ['/internal', '']);
     assert.equal(gets(calls, '/api/quotation-flow/technical-office/manager-overview').at(-1)!.get('period'), 'week');
 
-    await ui.click(ui.button('Incoming'));
+    await ui.click(ui.byTestId('home-open-work'));
     await ui.waitFor(() => ui.all('[data-testid="assign-row"]').length === 1, 'the Incoming rows');
     assert.equal(new URLSearchParams(ui.where.search).get('tab'), 'incoming');
+    assert.deepEqual(toTabs(ui.host), ['Home', 'Incoming']);
     const row = ui.all('[data-testid="assign-row"]')[0];
     assert.ok(ui.button(/Reassign/, row), 'a VIP request already with an engineer can be reassigned from the row');
     // The manager opens the VIP build page of the row's inquiry (review fx-4 #14).
@@ -276,17 +286,27 @@ describe('WP-W wiring in a real DOM', { skip }, () => {
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="vip-build-page"]')), 'the build page');
   });
 
-  it("the TO manager's old Live dashboard link opens the Dashboard; its cards open Incoming (R3)", async () => {
+  it("the TO manager's old Live dashboard link opens his home page; its cards open Incoming (R3, R5)", async () => {
     const { ui } = await start(manager, '/internal/technical-office?tab=quotations-live');
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="to-manager-dashboard"]')), 'the manager Dashboard');
-    assert.equal(new URLSearchParams(ui.where.search).get('tab'), 'manager-dashboard');
+    assert.deepEqual([ui.where.path, ui.where.search], ['/internal', '']);
     await ui.click(ui.card('In the box'));
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="to-incoming-page"]')), 'the Incoming page');
     assert.deepEqual(Object.fromEntries(new URLSearchParams(ui.where.search)), { tab: 'incoming', view: 'unassigned' });
   });
 
+  it('a TO engineer lands on the home page with the box cards; a card opens the box on that card (R5)', async () => {
+    const { ui } = await start(engineer, '/');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="home-engineer"]')) && ui.text().includes('Q26-00007'), 'the engineer home');
+    assert.equal(ui.where.path, '/internal');
+    await ui.click(ui.card('Mine close to the limit'));
+    assert.equal(ui.where.path, '/internal/technical-office');
+    assert.deepEqual(Object.fromEntries(new URLSearchParams(ui.where.search)), { tab: 'quotations', card: 'nearLimit' });
+    await ui.waitFor(() => ui.byTestId('to-box-title').textContent?.startsWith('Mine close to the limit') === true, 'the box on that card');
+  });
+
   it('a TO engineer opens VIP Custom Cables from a tab, then a build page from the list (items 20, 33)', async () => {
-    const { ui, calls } = await start(engineer, '/');
+    const { ui, calls } = await start(engineer, '/internal/technical-office?tab=quotations');
     await ui.waitFor(() => toTabs(ui.host).length > 0, 'the Technical Office tabs');
     assert.deepEqual(toTabs(ui.host), ['My Work', 'Quotation box', 'VIP Custom Cables']);
 

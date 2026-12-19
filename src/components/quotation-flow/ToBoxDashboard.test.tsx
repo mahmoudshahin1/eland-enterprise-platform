@@ -194,11 +194,12 @@ describe('Box refresh and landing (B6, B7)', () => {
     assert.match(parts, /removeEventListener\('visibilitychange'/);
   });
 
-  it('the manager lands on his Dashboard (R3) and an engineer on the box; admins keep the dashboard', () => {
+  it('the manager opens Incoming here (his Dashboard is on his home page, R5) and an engineer the box; admins keep the dashboard', () => {
     const shell = read('src/components/internal/TechnicalOffice.tsx');
     assert.match(shell, /initialTechnicalOfficeTab\(rawTab, viewer\)/);
+    assert.match(shell, /technicalOfficeManagerHomeRedirect\(searchParams\.toString\(\), viewer\)/);
     const base = { manager: false, systemAdmin: false, canSeeManagerView: false, canSeeQuotationBox: true, canSeeLiveDashboard: false };
-    assert.equal(initialTechnicalOfficeTab('', { ...base, engineerOnly: false, manager: true, canSeeLiveDashboard: true }), 'manager-dashboard');
+    assert.equal(initialTechnicalOfficeTab('', { ...base, engineerOnly: false, manager: true, canSeeLiveDashboard: true }), 'incoming');
     assert.equal(initialTechnicalOfficeTab('', { ...base, engineerOnly: true }), 'quotations');
     assert.equal(initialTechnicalOfficeTab('', { ...base, engineerOnly: false, systemAdmin: true, canSeeManagerView: true, canSeeLiveDashboard: true }), 'dashboard');
   });

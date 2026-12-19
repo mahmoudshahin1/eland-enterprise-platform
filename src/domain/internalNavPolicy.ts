@@ -40,11 +40,12 @@ export const RETIRED_INTERNAL_TABS: readonly InternalNavTab[] = [
   'departments',
   'orders_production',
   'finance_collections',
+  // R5: the Sales dashboard is part of the Sales home page (/internal); its old link opens the home.
+  'sales_dashboard',
 ];
 
-// The read-only company overview (/internal) is open to every internal role (feedback item 30).
-// Sales also has its own dashboard (/internal/sales-dashboard), where it lands.
-const SALES: readonly InternalNavTab[] = ['sales_dashboard', 'overview', 'sales_quotations', 'crm', 'customer_service', 'sales_orders', 'order_release'];
+// Every internal role's home page is /internal (R5): the role's own work first, the company overview under it.
+const SALES: readonly InternalNavTab[] = ['overview', 'sales_quotations', 'crm', 'customer_service', 'sales_orders', 'order_release'];
 const TO_ENGINEER: readonly InternalNavTab[] = ['overview', 'technical_office'];
 // Master Data stays for the manager: Import Center approvals (approve / execute) are his job and live there.
 const TO_MANAGER: readonly InternalNavTab[] = ['overview', 'technical_office', 'master_data'];
@@ -67,31 +68,44 @@ const ROLE_TABS: Readonly<Record<string, readonly InternalNavTab[]>> = {
   AUDITOR: ['overview', 'audit_trail', 'user_management'],
 };
 
-/** Where a role lands: a tab and, when the page opens on one of its own sections, that section's query. */
+/** A page of the app: a tab and, when the page opens on one of its own sections, that section's query. */
 export interface RoleHome {
   tab: InternalNavTab;
   search: string;
 }
 
+/** Every internal user's one home page (R5): /internal. */
+export const HOME_PAGE: RoleHome = { tab: 'overview', search: '' };
+
+/** The work a home page puts first (R5): the role's own box, queue or dashboard. */
+export type RoleWork =
+  | 'technical_office_manager'
+  | 'technical_office_engineer'
+  | 'sales'
+  | 'costing'
+  | 'procurement'
+  | 'planning'
+  | 'finance';
+
 /**
- * Landing per role, in priority order for a user holding several roles (feedback items 18 and 25).
- * TO manager: his Dashboard (R3; its cards open his Incoming page). TO engineer: his box. Sales: the Sales dashboard
- * (its own page; /internal stays the company overview). Other departments: their box or their stage of Order Release.
+ * The per-role landing rules (feedback items 18 and 25), in priority order for a user holding several roles. Since R5
+ * every role lands on its one home page, and these rules say what that page puts first and which page its main
+ * button opens (where the role used to land): TO manager his Dashboard (button: Incoming), TO engineer his box, Sales
+ * the Sales dashboard (button: the quotations), Costing, Procurement and Planning their box, Finance its stage of
+ * Order Release. The Auditor and the Report viewer read the company overview.
  */
-const ROLE_HOME: ReadonlyArray<readonly [string, RoleHome]> = [
-  ['TECHNICAL_OFFICE_MANAGER', { tab: 'technical_office', search: '?tab=manager-dashboard' }],
-  ['TECHNICAL_OFFICE_ENGINEER', { tab: 'technical_office', search: '?tab=quotations' }],
-  ['SALES_MANAGER', { tab: 'sales_dashboard', search: '' }],
-  ['SALES_REPRESENTATIVE', { tab: 'sales_dashboard', search: '' }],
-  ['COSTING_MANAGER', { tab: 'costing_pricing', search: '?tab=quotation_box' }],
-  ['COSTING_USER', { tab: 'costing_pricing', search: '?tab=quotation_box' }],
-  ['PROCUREMENT_MANAGER', { tab: 'procurement_box', search: '' }],
-  ['PROCUREMENT_USER', { tab: 'procurement_box', search: '' }],
-  ['PLANNING_USER', { tab: 'planning_box', search: '' }],
-  ['FINANCE_MANAGER', { tab: 'order_release', search: '?stage=FINANCIAL_RELEASE' }],
-  ['FINANCE_USER', { tab: 'order_release', search: '?stage=FINANCIAL_RELEASE' }],
-  ['AUDITOR', { tab: 'overview', search: '' }],
-  ['REPORT_VIEWER', { tab: 'overview', search: '' }],
+const ROLE_WORK: ReadonlyArray<readonly [string, RoleWork, RoleHome]> = [
+  ['TECHNICAL_OFFICE_MANAGER', 'technical_office_manager', { tab: 'technical_office', search: '?tab=incoming' }],
+  ['TECHNICAL_OFFICE_ENGINEER', 'technical_office_engineer', { tab: 'technical_office', search: '?tab=quotations' }],
+  ['SALES_MANAGER', 'sales', { tab: 'sales_quotations', search: '?tab=quotations' }],
+  ['SALES_REPRESENTATIVE', 'sales', { tab: 'sales_quotations', search: '?tab=quotations' }],
+  ['COSTING_MANAGER', 'costing', { tab: 'costing_pricing', search: '?tab=quotation_box' }],
+  ['COSTING_USER', 'costing', { tab: 'costing_pricing', search: '?tab=quotation_box' }],
+  ['PROCUREMENT_MANAGER', 'procurement', { tab: 'procurement_box', search: '' }],
+  ['PROCUREMENT_USER', 'procurement', { tab: 'procurement_box', search: '' }],
+  ['PLANNING_USER', 'planning', { tab: 'planning_box', search: '' }],
+  ['FINANCE_MANAGER', 'finance', { tab: 'order_release', search: '?stage=FINANCIAL_RELEASE' }],
+  ['FINANCE_USER', 'finance', { tab: 'order_release', search: '?stage=FINANCIAL_RELEASE' }],
 ];
 
 export function normalizeRoleCodes(roles: readonly string[]): string[] {
@@ -135,18 +149,23 @@ export function isV2PlatformAllowed(roles: readonly string[]): boolean {
   return isSystemAdministrator(roles);
 }
 
-/** Landing of a role-driven user, or null for the administrator and unknown roles (they land on /internal). */
+/** Landing of a role-driven user (their home page, R5), or null for the administrator and unknown roles (they land on /internal too). */
 export function roleHome(roles: readonly string[]): RoleHome | null {
-  const focused = focusedRoles(roles);
-  for (const [role, home] of ROLE_HOME) {
-    if (focused.includes(role)) return home;
-  }
-  return null;
+  return focusedRoles(roles).length > 0 ? HOME_PAGE : null;
 }
 
 /** Landing tab of a role-driven user, or null for every other internal user. */
 export function focusedHomeTab(roles: readonly string[]): InternalNavTab | null {
   return roleHome(roles)?.tab ?? null;
+}
+
+/** The work the home page puts first and the page of that work (WP-A's landing), or null (the overview is the page). */
+export function roleWork(roles: readonly string[]): { work: RoleWork; page: RoleHome } | null {
+  const focused = focusedRoles(roles);
+  for (const [role, work, page] of ROLE_WORK) {
+    if (focused.includes(role)) return { work, page };
+  }
+  return null;
 }
 
 /**

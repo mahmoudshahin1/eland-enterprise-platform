@@ -115,8 +115,8 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
         }
       />
       <div role="tablist" aria-label="Sales workspace" className="flex border border-[#ccdcec] bg-white">
-        <button type="button" role="tab" aria-selected={false} className={tabClass(false)} onClick={() => navigate(internalPathForTab('sales_dashboard'))}>
-          Dashboard
+        <button type="button" role="tab" aria-selected={false} className={tabClass(false)} onClick={() => navigate(internalPathForTab('overview'))}>
+          Home
         </button>
         <button type="button" role="tab" aria-selected={view === 'quotations'} className={tabClass(view === 'quotations')} onClick={() => selectView('quotations')}>
           Quotations

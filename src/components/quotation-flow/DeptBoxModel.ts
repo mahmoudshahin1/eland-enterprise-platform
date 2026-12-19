@@ -35,6 +35,11 @@ export function splitDeptActions(department: DeptBoxDepartment, available: reado
 /** What the top of the box says when its only step is under the cost preview. */
 export const COSTING_DONE_BELOW_HINT = 'Read the technical view and the cost preview below, then press Costing done.';
 
+/** The Costing box part a link names (`?scope=`): released by the Technical Office, questions from Sales, or all. */
+export function parseCostingScope(value: string | null | undefined): CostingScope {
+  return value === 'released' || value === 'questions' ? value : 'all';
+}
+
 export function isDeptBoxDepartment(value: unknown): value is DeptBoxDepartment {
   return value === 'procurement' || value === 'costing' || value === 'planning';
 }

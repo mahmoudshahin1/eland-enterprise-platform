@@ -17,7 +17,13 @@ export async function costingBox(ctx, report) {
   const q = ctx.state.q;
   const s = await loginAs('costing.flow.1');
   ctx.sessions.push(s);
-  report.check('Costing lands on the Costing box', /\/internal\/costing\?tab=quotation_box/.test(s.path()), s.path());
+  // R5: Costing lands on its home page; "To price" opens the box on the Technical Office releases, then All.
+  await s.waitFor(() => s.document.querySelector('[data-testid="home-page"][data-work="costing"] [data-testid="home-cards"]'), { what: 'Costing home', timeout: 20000 }).catch(() => {});
+  report.check('Costing lands on its home page with the Costing counts', s.path() === '/internal' && Boolean(s.document.querySelector('[data-testid="home-cards"]')), s.path());
+  const toPrice = Array.from(s.document.querySelectorAll('[data-testid="home-cards"] > *')).find((c) => s.text(c).startsWith('To price'));
+  const openList = toPrice && s.findClickable('Open list', { root: toPrice, exact: true });
+  if (openList) await s.click(openList, { settle: 1500 });
+  report.check('Costing home: "To price" opens the Costing box on its releases', /\/internal\/costing\?tab=quotation_box&scope=released/.test(s.path()), s.path());
   const box = await s.waitFor(() => s.document.querySelector('[data-testid="dept-box-costing"]'), { what: 'costing box' });
   await costingScope(s, 'All');
   await s.waitFor(() => s.has(q.qa.number, box) && s.has(q.qe.number, box), { what: 'rows', timeout: 15000 }).catch(() => {});

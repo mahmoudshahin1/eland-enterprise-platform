@@ -1,13 +1,12 @@
 import React, { useCallback, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, Hand, Hourglass, Inbox, PauseCircle, RefreshCw } from 'lucide-react';
-import { TECHNICAL_OFFICE_DUE_WORKING_DAYS } from '../../domain/quotationFlow';
+import { RefreshCw } from 'lucide-react';
 import { VIP_CABLES_PATH } from '../../domain/technicalOfficeTabs';
 import { useAuth } from '../../context/AuthContext';
-import { DashboardStatCard } from '../common/DashboardStatCard';
 import { ErrorState } from '../ui/ErrorState';
 import { quotationFlowLinks, quotationFlowApi, type FlowAction, type FlowListRow, type EngineerDashboard } from '../../services/quotationFlowApiService';
 import { useEngineerDashboard } from '../dashboard/useDashboardData';
+import { EngineerAtAGlance, EngineerBoxCards } from './EngineerBoxCards';
 import { NeedsAttentionStrip } from '../dashboard/DashboardShell';
 import { engineerBoxAttention, type EngineerAttentionTarget } from '../dashboard/attentionModels';
 import { FlowActionDialog } from './FlowActionDialog';
@@ -24,7 +23,6 @@ import {
   filterKey,
   isEngineerCard,
   rowDialogActions,
-  workingDays,
   type EngineerCard,
   type FlowFilterValue,
 } from './ToFlowModel';
@@ -81,56 +79,15 @@ export const EngineerQuotationBox: React.FC<{ onOpenFollowUp?: () => void }> = (
       {actions.banner}
       {s && <NeedsAttentionStrip items={engineerBoxAttention(s).map((a) => ({ ...a, onPick: () => openAttention(a.target) }))} />}
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6" data-testid="to-box-counters">
-        <DashboardStatCard size="compact" icon={Inbox} label="In the box" value={s?.inBox ?? '—'} subtitle={s && s.urgentInBox > 0 ? <span>{s.urgentInBox} urgent</span> : undefined} {...pick('inBox')} />
-        <DashboardStatCard size="compact" icon={Hand} label="My work" value={s?.myWork ?? '—'} subtitle={s ? <span>{s.mineInProgress} in progress · {s.mineAtProcurement} at Procurement</span> : undefined} {...pick('myWork')} />
-        <DashboardStatCard size="compact" icon={PauseCircle} label="On hold" value={s?.onHold ?? '—'} subtitle={s ? <span>Mine: {s.mineOnHold}</span> : undefined} {...pick('onHold')} />
-        <DashboardStatCard size="compact" icon={Hourglass} label="Mine close to the limit" value={s?.mineNearLimit ?? '—'} subtitle={<span>Within a day of {TECHNICAL_OFFICE_DUE_WORKING_DAYS} days</span>} {...pick('nearLimit')} />
-        <DashboardStatCard
-          size="compact"
-          icon={AlertTriangle}
-          label={`Late (over ${TECHNICAL_OFFICE_DUE_WORKING_DAYS} days)`}
-          value={s?.late ?? '—'}
-          subtitle={s ? <span className={s.mineLate > 0 ? 'text-red-700' : undefined}>Mine: {s.mineLate}</span> : undefined}
-          {...pick('late')}
-        />
-        <DashboardStatCard
-          size="compact"
-          icon={CheckCircle2}
-          label="Done today (mine)"
-          value={s?.doneToday ?? '—'}
-          subtitle={s ? <span>{s.releasedToday} released · {s.returnedToday} returned · {s.rejectedToday} rejected</span> : undefined}
-          {...pick('doneToday')}
-        />
-      </div>
+      <EngineerBoxCards stats={s} cardProps={pick} />
 
       {s && (
-        <p className="flex flex-wrap items-center gap-x-5 gap-y-1 border border-[#ccdcec] bg-[#f8fafd] px-4 py-2 text-[13px] text-slate-800" data-testid="to-at-a-glance">
-          <span>
-            Done this week: <strong className="tabular-nums">{s.doneThisWeek}</strong>
-          </span>
-          <span>
-            My oldest:{' '}
-            {s.myOldest ? (
-              <button type="button" className="font-semibold text-[#0050a2] hover:underline" onClick={() => navigate(quotationFlowLinks.technicalOffice(s.myOldest!.inquiryId))}>
-                {s.myOldest.number} · {workingDays(s.myOldest.days)}
-              </button>
-            ) : (
-              'none'
-            )}
-          </span>
-          <span>
-            VIP cable requests with me:{' '}
-            <button type="button" className="font-semibold text-[#0050a2] hover:underline" onClick={() => navigate(VIP_CABLES_PATH)}>
-              {s.myVipRequests}
-            </button>
-          </span>
-          {onOpenFollowUp && (
-            <button type="button" className="ml-auto text-[#0050a2] hover:underline" onClick={onOpenFollowUp}>
-              My follow-up
-            </button>
-          )}
-        </p>
+        <EngineerAtAGlance
+          stats={s}
+          onOpenOldest={(inquiryId) => navigate(quotationFlowLinks.technicalOffice(inquiryId))}
+          onOpenVip={() => navigate(VIP_CABLES_PATH)}
+          onOpenFollowUp={onOpenFollowUp}
+        />
       )}
 
       <section className="eq-panel p-0" aria-label={view.label}>

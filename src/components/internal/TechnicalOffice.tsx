@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { ClipboardList, Database, Inbox, LayoutDashboard, Layers, ListChecks, ShieldAlert, Wrench } from 'lucide-react';
+import { ClipboardList, Database, Home, Inbox, LayoutDashboard, Layers, ListChecks, ShieldAlert, Wrench } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useOrgMe } from '../technical-office/useOrgMe';
 import { isTechnicalOfficeEngineerOnly } from '../../domain/technicalOfficeLanding';
@@ -16,6 +16,7 @@ import { flowActorRoles } from '../../domain/quotationFlow';
 import {
   canOpenTechnicalOfficeTab,
   initialTechnicalOfficeTab,
+  technicalOfficeManagerHomeRedirect,
   technicalOfficeTabPage,
   technicalOfficeTabRedirect,
   technicalOfficeTabs,
@@ -38,6 +39,7 @@ const TAB_ICONS: Partial<Record<V3Tab, React.ComponentType<{ className?: string 
   'manager-dashboard': LayoutDashboard,
   incoming: ListChecks,
   'vip-cables': Layers,
+  home: Home,
 };
 
 export const TechnicalOffice: React.FC = () => {
@@ -95,6 +97,9 @@ export const TechnicalOffice: React.FC = () => {
   // Sales list for a reader who may open it.
   const legacy = canSeeLiveDashboard ? managerLegacyLink(searchParams.toString(), overviewLinkAccess(roleCodes, hasPermission).sales) : null;
   if (legacy) return <Navigate to={legacy} replace />;
+  // R5: the manager's Dashboard (and its follow-up pages) is on his home page.
+  const managerHome = technicalOfficeManagerHomeRedirect(searchParams.toString(), viewer);
+  if (managerHome) return <Navigate to={managerHome} replace />;
 
   const selectTab = (next: V3Tab) => {
     const page = technicalOfficeTabPage(next);

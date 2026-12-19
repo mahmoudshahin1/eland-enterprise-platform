@@ -59,8 +59,12 @@ export async function toBox(ctx, report) {
   const q = ctx.state.q;
   const s = await loginAs('to.local.1');
   ctx.sessions.push(s);
-  report.check('TO engineer lands on the quotation box', /technical-office/.test(s.path()) && s.has('Quotation box'), s.path());
+  // R5: the engineer lands on the home page with the box's cards (each opens the box on that card).
+  await s.waitFor(() => s.document.querySelector('[data-testid="home-engineer"] [data-testid="to-box-counters"]') && /\d/.test(cardText(s, 'In the box')), { what: 'engineer home', timeout: 20000 }).catch(() => {});
+  const homeInBox = cardCount(s, 'In the box');
+  report.check('TO engineer lands on the home page with the box cards', s.path() === '/internal' && homeInBox !== null, `${s.path()} in the box=${homeInBox}`);
   await openBox(s);
+  report.check('TO engineer: the home page and the box count the same "In the box"', cardCount(s, 'In the box') === homeInBox, `home=${homeInBox} box=${cardCount(s, 'In the box')}`);
   const inBox = cardText(s, 'In the box');
   report.check('TO box: "In the box" card counts the 4 sent quotations and the urgent one', cardCount(s, 'In the box') === 4 && /1 urgent/.test(inBox), inBox);
   const cardsSeen = ['In the box', 'My work', 'On hold', 'Mine close to the limit', 'Late (over', 'Done today (mine)'].filter((l) => cardEl(s, l));

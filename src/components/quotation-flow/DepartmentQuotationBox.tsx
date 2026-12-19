@@ -41,12 +41,14 @@ export const DepartmentQuotationBox: React.FC<{
   department: DeptBoxDepartment;
   selectedId: string | null;
   onSelect: (inquiryId: string | null) => void;
-}> = ({ department, selectedId, onSelect }) => {
+  /** Costing: the part of the box a link opens on (`?scope=released|questions`, the home page's cards). */
+  initialScope?: CostingScope;
+}> = ({ department, selectedId, onSelect, initialScope = 'all' }) => {
   const { jwtToken } = useAuth();
   const token = jwtToken || '';
   const text = DEPT_BOX_TEXT[department];
   const [filter, setFilter] = useState<FlowFilterValue>(EMPTY_FILTER);
-  const [scope, setScope] = useState<CostingScope>('all');
+  const [scope, setScope] = useState<CostingScope>(initialScope);
   const [detail, setDetail] = useState<QuotationFlowDetail | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);

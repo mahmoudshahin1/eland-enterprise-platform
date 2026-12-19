@@ -10,6 +10,7 @@ import {
   orderReleaseStageForRoles,
   RETIRED_INTERNAL_TABS,
   roleHome,
+  roleWork,
   type InternalNavTab,
 } from './internalNavPolicy';
 
@@ -28,7 +29,8 @@ describe('internalNavPolicy: one menu per role', () => {
         assert.equal(isInternalTabAllowed(tab, [role]), false, `${role} must not reach ${tab}`);
       }
       assert.equal(isV2PlatformAllowed([role]), false);
-      assert.equal(isInternalTabAllowed('sales_dashboard', [role]), true, `${role} has the Sales dashboard`);
+      // R5: the Sales dashboard is the first part of the Sales home page (/internal); its own page is retired.
+      assert.equal(isInternalTabAllowed('sales_dashboard', [role]), false, `${role}: the Sales dashboard is on the home page`);
     }
     for (const role of ['TECHNICAL_OFFICE_ENGINEER', 'TECHNICAL_OFFICE_MANAGER', 'COSTING_USER', 'PROCUREMENT_USER', 'FINANCE_MANAGER', 'AUDITOR']) {
       assert.equal(isInternalTabAllowed('sales_dashboard', [role]), false, `${role} has no Sales dashboard`);
@@ -50,7 +52,8 @@ describe('internalNavPolicy: one menu per role', () => {
   });
 
   it('retires Power BI Analytics, Department Workspaces, Production and Finance for everyone, the administrator too (item 29)', () => {
-    assert.deepEqual([...RETIRED_INTERNAL_TABS].sort(), ['departments', 'finance_collections', 'orders_production', 'reports_analytics']);
+    // R5 adds the Sales dashboard: it is part of the Sales home page now.
+    assert.deepEqual([...RETIRED_INTERNAL_TABS].sort(), ['departments', 'finance_collections', 'orders_production', 'reports_analytics', 'sales_dashboard']);
     for (const roles of [['SYSTEM_ADMINISTRATOR'], ['SALES_MANAGER'], ['CUSTOM_ROLE']]) {
       for (const tab of RETIRED_INTERNAL_TABS) assert.equal(isInternalTabAllowed(tab, roles), false, `${roles[0]} / ${tab}`);
     }
@@ -71,32 +74,43 @@ describe('internalNavPolicy: one menu per role', () => {
   });
 });
 
-describe('internalNavPolicy: every role lands on its own dashboard (items 18, 25)', () => {
-  it('maps each seeded role to its home', () => {
-    assert.deepEqual(roleHome(['TECHNICAL_OFFICE_MANAGER']), { tab: 'technical_office', search: '?tab=manager-dashboard' });
-    assert.deepEqual(roleHome(['TECHNICAL_OFFICE_ENGINEER']), { tab: 'technical_office', search: '?tab=quotations' });
-    assert.deepEqual(roleHome(['SALES_MANAGER']), { tab: 'sales_dashboard', search: '' });
-    assert.deepEqual(roleHome(['SALES_REPRESENTATIVE']), { tab: 'sales_dashboard', search: '' });
-    assert.deepEqual(roleHome(['COSTING_USER']), { tab: 'costing_pricing', search: '?tab=quotation_box' });
-    assert.deepEqual(roleHome(['PROCUREMENT_USER']), { tab: 'procurement_box', search: '' });
-    assert.deepEqual(roleHome(['PLANNING_USER']), { tab: 'planning_box', search: '' });
-    assert.deepEqual(roleHome(['FINANCE_MANAGER']), { tab: 'order_release', search: '?stage=FINANCIAL_RELEASE' });
-    assert.deepEqual(roleHome(['AUDITOR']), { tab: 'overview', search: '' });
+describe('internalNavPolicy: every role lands on its one home page, which puts its own work first (items 18, 25; R5)', () => {
+  it('every seeded role lands on the home page (/internal); the administrator and custom roles too (null: the default /internal)', () => {
+    for (const role of ['TECHNICAL_OFFICE_MANAGER', 'TECHNICAL_OFFICE_ENGINEER', 'SALES_MANAGER', 'SALES_REPRESENTATIVE', 'COSTING_USER', 'COSTING_MANAGER',
+      'PROCUREMENT_USER', 'PROCUREMENT_MANAGER', 'PLANNING_USER', 'FINANCE_USER', 'FINANCE_MANAGER', 'REPORT_VIEWER', 'AUDITOR']) {
+      assert.deepEqual(roleHome([role]), { tab: 'overview', search: '' }, role);
+      assert.equal(isInternalTabAllowed(focusedHomeTab([role])!, [role]), true, `${role}: the home is in the menu`);
+    }
+    assert.equal(roleHome(['TECHNICAL_OFFICE_ENGINEER', 'SYSTEM_ADMINISTRATOR']), null);
+    assert.equal(roleHome(['CUSTOM_ROLE']), null);
   });
 
-  it('every home is a page of the role’s own menu', () => {
+  it("WP-A's landing rules decide what the home puts first and which page its main button opens", () => {
+    assert.deepEqual(roleWork(['TECHNICAL_OFFICE_MANAGER']), { work: 'technical_office_manager', page: { tab: 'technical_office', search: '?tab=incoming' } });
+    assert.deepEqual(roleWork(['TECHNICAL_OFFICE_ENGINEER']), { work: 'technical_office_engineer', page: { tab: 'technical_office', search: '?tab=quotations' } });
+    assert.deepEqual(roleWork(['SALES_MANAGER']), { work: 'sales', page: { tab: 'sales_quotations', search: '?tab=quotations' } });
+    assert.deepEqual(roleWork(['SALES_REPRESENTATIVE']), { work: 'sales', page: { tab: 'sales_quotations', search: '?tab=quotations' } });
+    assert.deepEqual(roleWork(['COSTING_USER']), { work: 'costing', page: { tab: 'costing_pricing', search: '?tab=quotation_box' } });
+    assert.deepEqual(roleWork(['PROCUREMENT_USER']), { work: 'procurement', page: { tab: 'procurement_box', search: '' } });
+    assert.deepEqual(roleWork(['PLANNING_USER']), { work: 'planning', page: { tab: 'planning_box', search: '' } });
+    assert.deepEqual(roleWork(['FINANCE_MANAGER']), { work: 'finance', page: { tab: 'order_release', search: '?stage=FINANCIAL_RELEASE' } });
+    assert.equal(roleWork(['AUDITOR']), null);
+    assert.equal(roleWork(['REPORT_VIEWER']), null);
+    assert.equal(roleWork(['TECHNICAL_OFFICE_ENGINEER', 'SYSTEM_ADMINISTRATOR']), null, 'the administrator: the overview is the page');
+  });
+
+  it('every work page is a page of the role’s own menu', () => {
     for (const role of ['TECHNICAL_OFFICE_MANAGER', 'TECHNICAL_OFFICE_ENGINEER', 'SALES_MANAGER', 'SALES_REPRESENTATIVE', 'COSTING_USER',
-      'COSTING_MANAGER', 'PROCUREMENT_USER', 'PROCUREMENT_MANAGER', 'PLANNING_USER', 'FINANCE_USER', 'FINANCE_MANAGER', 'REPORT_VIEWER', 'AUDITOR']) {
-      const home = focusedHomeTab([role]);
-      assert.ok(home, role);
-      assert.equal(isInternalTabAllowed(home!, [role]), true, `${role} lands on ${home}`);
+      'COSTING_MANAGER', 'PROCUREMENT_USER', 'PROCUREMENT_MANAGER', 'PLANNING_USER', 'FINANCE_USER', 'FINANCE_MANAGER']) {
+      const work = roleWork([role]);
+      assert.ok(work, role);
+      assert.equal(isInternalTabAllowed(work!.page.tab, [role]), true, `${role}: ${work!.page.tab}`);
     }
   });
 
-  it('the TO manager role wins over Sales; the administrator and custom roles land on /internal', () => {
-    assert.equal(roleHome(['SALES_MANAGER', 'TECHNICAL_OFFICE_MANAGER'])?.tab, 'technical_office');
-    assert.equal(roleHome(['TECHNICAL_OFFICE_ENGINEER', 'SYSTEM_ADMINISTRATOR']), null);
-    assert.equal(roleHome(['CUSTOM_ROLE']), null);
+  it('the TO manager role wins over Sales; the old Sales dashboard page is retired for everyone', () => {
+    assert.equal(roleWork(['SALES_MANAGER', 'TECHNICAL_OFFICE_MANAGER'])?.work, 'technical_office_manager');
+    for (const roles of [['SALES_MANAGER'], ['SALES_REPRESENTATIVE'], ['SYSTEM_ADMINISTRATOR']]) assert.equal(isInternalTabAllowed('sales_dashboard', roles), false, roles[0]);
   });
 
   it('Order Release opens on the stage the role works (Production and Finance merged, item 29)', () => {

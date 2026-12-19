@@ -157,7 +157,8 @@ describe('Where the boxes live', () => {
     assert.match(hub, /COSTING_QUOTATION_BOX_TAB = 'quotation_box'/);
     assert.match(hub, /<CustomCableQueue stage="costing"/);
     assert.match(hub, /<CostingWorkspaceShell token=\{jwtToken\} \/>/);
-    assert.match(hub, /<DepartmentQuotationBox department="costing"/);
+    // R5: a link may open the box on its releases or its questions (?scope=, the Costing home page's cards).
+    assert.match(hub, /<DepartmentQuotationBox key=\{scopeParam\} department="costing" initialScope=\{scopeParam\}/);
   });
 
   it('Procurement and Planning have their own pages with their boxes (?inquiry= opens one)', () => {

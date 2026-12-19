@@ -71,15 +71,15 @@ describe('TO-1 BackButton and back navigation fallback', () => {
 
   it("hides Back on the signed-in user's own landing page and keeps it elsewhere", () => {
     const costing = { roles: ['COSTING_USER'] };
-    assert.equal(isBackHiddenForPath('/internal/costing', 'internal', { ...costing, search: '?tab=quotation_box' }), true);
-    assert.equal(isBackHiddenForPath('/internal/costing', 'internal', { ...costing, search: '?tab=quotation_box&inquiry=q1' }), true);
+    // R5: every role lands on its home page (/internal); the Costing box is opened from it, so Back shows there.
+    assert.equal(isBackHiddenForPath('/internal', 'internal', { ...costing, search: '' }), true);
+    assert.equal(isBackHiddenForPath('/internal/costing', 'internal', { ...costing, search: '?tab=quotation_box' }), false);
     assert.equal(isBackHiddenForPath('/internal/costing', 'internal', { ...costing, search: '?tab=raw_materials' }), false);
     assert.equal(isBackHiddenForPath('/internal/costing', 'internal', { ...costing, search: '' }), false);
-    // Another role's landing is not this user's home.
-    assert.equal(isBackHiddenForPath('/internal/costing', 'internal', { roles: ['SALES_MANAGER'], search: '?tab=quotation_box' }), false);
-    assert.equal(isRoleLandingPath('/internal/technical-office', '?tab=manager-dashboard', ['TECHNICAL_OFFICE_MANAGER']), true);
-    assert.equal(isRoleLandingPath('/internal/technical-office', '?tab=incoming', ['TECHNICAL_OFFICE_MANAGER']), false);
-    assert.equal(isRoleLandingPath('/internal/technical-office', '?tab=quotations', ['TECHNICAL_OFFICE_ENGINEER']), true);
+    assert.equal(isRoleLandingPath('/internal', '', ['TECHNICAL_OFFICE_MANAGER']), true);
+    assert.equal(isRoleLandingPath('/internal', '?follow=office', ['TECHNICAL_OFFICE_MANAGER']), true);
+    assert.equal(isRoleLandingPath('/internal/technical-office', '?tab=manager-dashboard', ['TECHNICAL_OFFICE_MANAGER']), false);
+    assert.equal(isRoleLandingPath('/internal/technical-office', '?tab=quotations', ['TECHNICAL_OFFICE_ENGINEER']), false);
     // No roles: only the fixed homes hide Back; the customer side is unchanged.
     assert.equal(isBackHiddenForPath('/internal/costing', 'internal', { roles: [], search: '?tab=quotation_box' }), false);
     assert.equal(isBackHiddenForPath('/customer/products', 'customer', { roles: ['COSTING_USER'], search: '' }), false);
