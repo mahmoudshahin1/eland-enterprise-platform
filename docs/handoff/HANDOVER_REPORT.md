@@ -374,9 +374,12 @@ Which command seeds what:
 - **Waiting for Ehab's decision: the Workflow button on the Sales page.** The Sales quotation page has had no Workflow
   button since R2; the same facts are on its Technical Office & Costing tab. X2 made the Sales cases of
   `WorkflowButton.db.test.tsx` read that tab. Whether the button should come back is Ehab's decision.
-- **Waiting for Ehab's decision: `costingPreview` and `costingScrap` on the e2e database.** X1 fixes the BOM import,
-  but `fresh.sh` does not run `import:masters` on `eland_e2e`; it seeds its own e2e cables (`seedMasters.mts`), some
-  without a BOM. If quotation qa's cable is matched to one of those, these two steps can still fail for that reason.
+- **`costingPreview` and `costingScrap` on the e2e database: BOM rows added (P3, Ehab approved "adding the required
+  BOM rows to the E2E test database only"), to be confirmed by a run.** X1 fixes the BOM import, but `fresh.sh` does
+  not run `import:masters` on `eland_e2e`; qa's cables (`E2E-NYY-4X50`, `E2E-N2XSY-1X240`, and `E2E-H07RNF-3X2.5`
+  added by the engineer) had no BOM. `seedMasters.mts` now writes BOM version 1 for every `E2E-` cable, the raw
+  materials it uses with approved prices and an e2e aluminium LME price, on the `_e2e` database only (rows in
+  `docs/handoff/e2e/e2eMasterData.mts`; pure test `scripts/e2eMasterData.test.ts`). Expected: both steps pass.
 - **To be confirmed by a run on Ehab's machine**: X2 (the Sales e2e checks and the Sales cases of
   `WorkflowButton.db.test.tsx` now drive the one Sales quotation page up to Issue) and X3 (`elandStageTrack` after
   `r2Customer` in `fresh.sh`). X1's DB test `src/server/masterImportSequence.db.test.ts` and the fresh-database
@@ -418,8 +421,8 @@ On the final commit, after the setup (steps 1-9 below), in this order; the comma
 7. **Report baseline failures separately from new ones** (TESTING_GUIDE section 8.7): the baseline is the 7239939 run
    above (4266 / 65 / 93 / 43 of 4467 tests; 226 / 238 checks) and the expected-red list: e2e SM10b and the DB
    copy-notice check (copy notice), the Import Center tests on a database not named `energya_dev`,
-   `importCenter/routes.http` without the C2 workbook, VIP9 if it fails for the D3 reason, and `costingPreview` /
-   `costingScrap` if they fail for the BOM-less e2e cable. Anything else that fails is new unless the same test or
+   `importCenter/routes.http` without the C2 workbook, and VIP9 if it fails for the D3 reason (`costingPreview` and
+   `costingScrap` are expected to pass since P3). Anything else that fails is new unless the same test or
    check failed in the 7239939 run for a cause other than the ones X1, X2, X3 and the setup notes fixed.
 
 ## Steps for Ehab in Claude Code (paste into Claude Code on your PC)

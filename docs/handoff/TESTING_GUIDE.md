@@ -613,10 +613,22 @@ to the BOM import bug, fixed in X1; see the note below) and the Eland D3 request
 > `scripts/e2eStepOrder.test.ts`). The step now also notes the HTTP status and the requests it read, and checks that
 > the inquiry `r2Customer` opened is in the customer's list. Run alone, run `r2Customer` first. No app code changed.
 
-> **`costingPreview` and `costingScrap`: a remaining risk, waiting for Ehab's decision.** The BOM import bug they were
-> linked to is fixed (X1), but `fresh.sh` does not run `import:masters` on the e2e database: `seedMasters.mts` adds its
-> own e2e cables, some without a BOM. If quotation qa's cable is matched to one of those, these two steps can still
-> fail for that reason. Report such a failure with its check line; it is this known risk, not a new failure.
+> **`costingPreview` and `costingScrap`: the e2e cables now have a BOM (P3, round 12), to be confirmed by a run.**
+> The BOM import bug they were linked to is fixed (X1), but `fresh.sh` does not run `import:masters` on the e2e
+> database. Quotation qa's two lines are matched to the e2e cables `E2E-NYY-4X50` and `E2E-N2XSY-1X240` (the same
+> agent as New Quotation, `src/domain/rfqIntakeAgent.ts`) and the engineer adds `E2E-H07RNF-3X2.5`. Before P3 these
+> had no BOM, so the cost preview refused each with "cable ... has no BOM" and offered no "BOM and scrap".
+> `seedMasters.mts` now writes BOM version 1 (kg per metre: conductor, insulation, the copper wire screen of
+> N2XSY, sheath) for all four `E2E-` cables (3, 5, 3 and 3 lines for NYY, N2XSY, NA2XY and H07RN-F), the raw
+> materials they use with an approved price, and a published e2e aluminium LME price (`E2E-LME-AL`, for NA2XY) when
+> it has none. The rows are in `docs/handoff/e2e/e2eMasterData.mts` and are checked without a database by
+> `scripts/e2eMasterData.test.ts`. They go only to the `_e2e` database: the seed refuses any other name before it
+> opens Prisma, and a re-run updates the same rows and adds none. Nothing is written to `energya_dev`, `eland_test`
+> or any shared database. **Expected on your machine**: `costingPreview` and `costingScrap` pass. The report notes
+> "R4 cables of <qa number>: line 1 E2E-NYY-4X50: 3 BOM lines | ..." (and, when "BOM and scrap" is missing, a
+> "C1 cables" note): each cable, its BOM lines and what stops it. If either step fails, report it as **new** with its
+> check line and that note. `npx tsx docs/handoff/e2e/seedMasters.mts` run by itself prints the BOM lines per e2e
+> cable (`fresh.sh` hides its output).
 
 > **The Workflow button on the Sales page** (waiting for Ehab's decision): the Sales quotation page has had no Workflow
 > button since R2; the same facts are on its Technical Office & Costing tab, and the Sales cases of
@@ -694,13 +706,13 @@ in Claude Code" (steps 10-16) are the same steps.
 - The baseline is the first run on Ehab's machine, commit 7239939: 4266 pass, 65 fail, 93 cancelled, 43 skipped of
   4467 tests; 226 of 238 e2e checks (section 8.3 and 8.4, and its logs). Its causes that round 12 removed: the BOM
   import bug (X1), `ADMIN_SEED_PASSWORD` and the cost sheet import not documented (now section 6), the stale Sales
-  checks (X2), the Eland D3 order (X3). A failure with one of these causes now is **new** (the fix did not hold).
+  checks (X2), the Eland D3 order (X3), the e2e cables without a BOM behind `costingPreview` / `costingScrap` (P3). A
+  failure with one of these causes now is **new** (the fix did not hold).
 - **Expected to fail (known, report under baseline)**: e2e **SM10b** and the DB test "a notice on the page confirms
   the copy" in `WorkflowButton.db.test.tsx` (the copy notice, waiting for Ehab's decision); the Import Center tests on
   a database not named `energya_dev`; `importCenter/routes.http` without the C2 workbook; **VIP9** if it fails because
-  the customer gets no notification on engineer assignment (D3); `costingPreview` / `costingScrap` if they fail
-  because qa's cable is one of the e2e cables without a BOM (section 8.4). About 41 skipped tests (section 8.3) are
-  not failures.
+  the customer gets no notification on engineer assignment (D3). About 41 skipped tests (section 8.3) are not
+  failures.
 - **Any other failure**: if the same test or check failed in the 7239939 run for the same reason, list it under
   baseline; otherwise list it as **new**, with the file or check, the test name and the first lines of its error.
 
@@ -940,8 +952,10 @@ Menus and landing pages per role: `src/domain/internalNavPolicy.ts` (`ROLE_TABS`
   seed and the DB tests (section 6, step 1) and `scripts/importCostSheetMasters.ts --apply` for the Costing Estimate
   Setting (section 6, step 3).
 - **Waiting for Ehab's decision**: whether the Workflow button comes back to the Sales quotation page (gone since R2;
-  the facts are on Technical Office & Costing); and the remaining risk that the e2e steps `costingPreview` and
-  `costingScrap` fail when qa's cable is one of the e2e cables without a BOM (section 8.4).
+  the facts are on Technical Office & Costing).
+- **Fixed in round 12 (P3), to be confirmed by a run**: the e2e cables quotation qa is matched to had no BOM, so the
+  e2e steps `costingPreview` and `costingScrap` could fail on "has no BOM"; `seedMasters.mts` now gives every `E2E-`
+  cable a BOM on the `_e2e` database only (section 8.4).
 - **`import:masters` re-run**: it does not update the consumption of a BOM line that already exists (existing
   behaviour, kept in X1).
 - **Pre-existing, latent, report only**: in `src/server/customerScope.ts` (lines 42-45) a customer user with two or
