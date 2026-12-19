@@ -2,6 +2,7 @@
  * V2 quotation persistence — create, price, approve, issue, revise (Task 05F).
  */
 
+import { costingEngineOf, salesPriceCostBase } from '../domain/costing/salesPriceCostBase';
 import {
   offerLineToleranceLabel,
   offerToleranceClauseText,
@@ -166,6 +167,13 @@ async function loadLineReadinessInputs(
     const run = line.costingRunId
       ? await prisma.costingRun.findUnique({ where: { id: line.costingRunId } })
       : null;
+    // The calculation saved with the run (same Costing step) tells which engine costed it.
+    const runCalculation =
+      run && line.costingCalculationId
+        ? calculation?.id === line.costingCalculationId
+          ? calculation
+          : await prisma.costingCalculation.findUnique({ where: { id: line.costingCalculationId }, select: { outputSnapshot: true } })
+        : null;
 
     const quotationLine = await prisma.commercialQuotationLine.findFirst({
       where: { inquiryLineId: line.id, quotation: { inquiryId: inquiry.id, isCurrent: true, workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL } },
@@ -223,7 +231,14 @@ async function loadLineReadinessInputs(
             workflowChannel: calculation.workflowChannel,
           }
         : null,
-      costingRun: run ? { id: run.id, materialCost: run.materialCost } : null,
+      costingRun: run
+        ? {
+            id: run.id,
+            materialCost: run.materialCost,
+            manufacturingCost: run.manufacturingCost,
+            costingEngine: costingEngineOf(runCalculation?.outputSnapshot),
+          }
+        : null,
       pricingSnapshot: quotationLine?.pricingSnapshot
         ? {
             id: quotationLine.pricingSnapshot.id,
@@ -728,12 +743,16 @@ export async function persistV2QuotationPricing(
       throwCode(`Line ${line.lineNumber} has no material cost.`, 'PRICE_NOT_READY');
     }
     totalMaterialCost += matCost > 0 ? matCost : 0;
+    // Owner decision (OneFlow): the price is built on materials + drums with the overheads when the CostSheet engine
+    // costed the line; other runs keep their material cost as the base.
+    const runBase = readinessLine?.costingRun ? salesPriceCostBase(readinessLine.costingRun) : null;
+    const costBase = runBase?.basis === 'COSTSHEET_COST' ? runBase.cost : matCost;
 
     const customerId = quotation.customerMasterId || quotation.customerId;
     const context = await loadPricingResolutionContext(customerId, line.materialNumber);
     const result = calculateCommercialSellingPrice(
       {
-        materialCost: matCost,
+        materialCost: costBase,
         currency: quotation.currency,
         materialNumber: line.materialNumber || undefined,
         customerId,
@@ -769,7 +788,7 @@ export async function persistV2QuotationPricing(
         costingRunId: readinessLine?.costingRun?.id || line.costingRunId,
         v2CostingCalculationId: readinessLine?.costingCalculation?.id || line.costingCalculationId,
         drumPlanId: readinessLine?.handoff?.drumPlanId ?? line.v2DrumPlanId,
-        materialCost: matCost,
+        materialCost: costBase,
         currency: result.currency,
         pricingRuleId: result.pricingRuleId || null,
         pricingRuleRevision: result.pricingRuleRevision || 1,
@@ -787,7 +806,7 @@ export async function persistV2QuotationPricing(
         approvalReason: result.approvalReason,
       },
       update: {
-        materialCost: matCost,
+        materialCost: costBase,
         costingRunId: readinessLine?.costingRun?.id || line.costingRunId,
         v2CostingCalculationId: readinessLine?.costingCalculation?.id || line.costingCalculationId,
         drumPlanId: readinessLine?.handoff?.drumPlanId ?? line.v2DrumPlanId,

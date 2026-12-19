@@ -71,6 +71,10 @@ export interface V2LineReadinessInput {
   costingRun?: {
     id: string;
     materialCost?: unknown;
+    /** CostSheet engine: (materials + drums) x (1 + overheads), the cost a Sales price is built on. */
+    manufacturingCost?: unknown;
+    /** Engine of the run's costing calculation (COSTSHEET for the CostSheet engine). */
+    costingEngine?: string | null;
   } | null;
   pricingSnapshot?: {
     id: string;

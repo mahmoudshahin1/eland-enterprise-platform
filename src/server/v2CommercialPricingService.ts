@@ -3,6 +3,7 @@
  */
 
 import { getPrisma } from './db';
+import { costingEngineOf, salesPriceCostBase } from '../domain/costing/salesPriceCostBase';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
 import { loadV2InquiryScoped } from './v2InquiryConfigurationRepository';
@@ -24,6 +25,8 @@ function requirePrisma() {
 
 export interface V2CommercialPricingPreview {
   materialCost: number;
+  /** The cost the price is built on: materials + drums with overheads (CostSheet engine), else materialCost. */
+  costBase: number;
   costingCurrency: string;
   pricingCurrency: string;
   finalSellingPrice: number | null;
@@ -70,6 +73,11 @@ export async function previewV2CommercialPricing(
 
   const run = await prisma.costingRun.findUnique({ where: { id: line.costingRunId } });
   const materialCost = Number(run?.materialCost ?? line.materialCost ?? 0);
+  // Owner decision (OneFlow): price on materials + drums with the overheads when the CostSheet engine costed the line.
+  const base = run
+    ? salesPriceCostBase({ materialCost, manufacturingCost: run.manufacturingCost, costingEngine: costingEngineOf(calculation.outputSnapshot) })
+    : null;
+  const costBase = base?.basis === 'COSTSHEET_COST' ? base.cost : materialCost;
   const costingCurrency = run?.currency ?? line.materialCostCurrency ?? inquiry.currency;
   const pricingCurrency = (options?.pricingCurrency || inquiry.currency).toUpperCase();
 
@@ -78,7 +86,7 @@ export async function previewV2CommercialPricing(
   });
 
   const request: PricingResolutionRequest = {
-    materialCost,
+    materialCost: costBase,
     currency: pricingCurrency,
     materialNumber: line.materialNumber || undefined,
     customerId: inquiry.customerMasterId || inquiry.customerId,
@@ -114,6 +122,7 @@ export async function previewV2CommercialPricing(
 
   const preview: V2CommercialPricingPreview = {
     materialCost,
+    costBase,
     costingCurrency,
     pricingCurrency,
     finalSellingPrice: result.success ? result.finalSellingPrice : null,
