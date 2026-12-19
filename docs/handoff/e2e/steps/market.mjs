@@ -40,7 +40,9 @@ async function refreshBar(s, report, kind, label, approvedBefore, approvedNow) {
   if (failed) {
     report.check(`D4 ${label}: the source could not be read, and the screen says so plainly (nothing was changed)`, post && post.status === 200 && /Nothing was changed/.test(text), `${post ? post.status : 'no POST'} :: ${text}`);
   } else {
-    report.check(`D4 ${label}: the fetch saved new drafts for approval, or found them already stored`, post && post.status < 300 && /submitted for approval|already stored|already running/i.test(text), `${post ? post.status : 'no POST'} :: ${text}`);
+    // 409 is the server's answer when another fetch of the same kind is already going on (BUSY); the screen says so.
+    const busy = Boolean(post) && post.status === 409 && /already running/i.test(text);
+    report.check(`D4 ${label}: the fetch saved new drafts for approval, found them already stored, or found a fetch already running`, busy || (post && post.status < 300 && /submitted for approval|already stored/i.test(text)), `${post ? post.status : 'no POST'} :: ${text}`);
   }
   const after = await approvedNow();
   report.check(`D4 ${label}: nothing was approved by the fetch`, JSON.stringify(after) === JSON.stringify(approvedBefore), `approved before ${approvedBefore.length}, after ${after.length}`);

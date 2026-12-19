@@ -69,6 +69,12 @@ The R6 finishing work (branch `red-r6`, on top of cce5833) is listed at the end.
   database, "Included in cable prices" on the Eland offer document and the issued PDF, "(in cable prices)" on the
   Container Study), one wording for the "No drum price" warning, the market price settings in the env examples, and
   these documents.
+- The company server stack (`deploy/onprem/docker-compose.yml`) now has a `worker` service (same image and settings
+  as the app, `node dist/worker.cjs`), so the daily market price fetch runs there; it also runs the Import Center
+  jobs, so the app and the worker share the `energya_storage` volume for uploaded files (the image makes
+  `/app/.storage` owned by the app user). Before this, that stack had no worker: no daily fetch and no background job.
+- An issued Eland offer shows the freight row its own snapshot stored (same as its PDF); only a live draft follows the
+  screen's "Included in cable prices".
 
 ## What is open
 - **DB-backed tests not run in the R6 environment**: the Prisma engines could not be downloaded there, so the

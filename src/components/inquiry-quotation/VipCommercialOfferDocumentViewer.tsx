@@ -365,7 +365,11 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
   const currency = presentText(offerDoc.currency);
   const resolvedProductsTotal = offerDoc.productsTotal ?? 0;
   const freightCost = offerDoc.shipmentTotal ?? 0;
-  const freightInCablePrices = offerFreightInCablePrices(offerDoc, freightIncludedInPrices);
+  // The screen's live flag only speaks for a live draft; an issued offer shows what its own snapshot (and PDF) says.
+  const freightInCablePrices = offerFreightInCablePrices(
+    offerDoc,
+    resolvedOffer.source === 'LIVE_DRAFT' && freightIncludedInPrices
+  );
   const resolvedGrandTotal = offerDoc.grandTotal ?? resolvedProductsTotal + freightCost;
   const destinationDisplay = presentText(
     [offerDoc.incoterms, offerDoc.destination].filter(Boolean).join(' ')

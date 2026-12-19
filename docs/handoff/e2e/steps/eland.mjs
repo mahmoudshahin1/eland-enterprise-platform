@@ -30,7 +30,15 @@ export async function elandView(ctx, report) {
   }
 }
 
-const STAGES = ['Received', 'Technical review', 'Costing', 'Preparing your offer', 'Offer sent'];
+// Mirror of CUSTOMER_REQUEST_STAGE_LABEL (src/domain/customerRequestStage.ts); keep the two in step.
+const STAGE_LABEL = {
+  RECEIVED: 'Received',
+  TECHNICAL_REVIEW: 'Technical review',
+  COSTING: 'Costing',
+  PREPARING_OFFER: 'Preparing your offer',
+  OFFER_SENT: 'Offer sent',
+};
+const STAGES = Object.values(STAGE_LABEL);
 
 /**
  * D3: on an Eland request the customer sees "Where your request is": the five stages by department only (no person,
@@ -53,7 +61,11 @@ export async function elandStageTrack(ctx, report) {
     const steps = track ? s.all('li', track).map((li) => s.text(li)) : [];
     const current = track ? s.all('li[aria-current="step"]', track).map((li) => s.text(li)) : [];
     report.check(`Eland D3: ${inq.inquiryNumber} shows "Where your request is" with the five stages in order`, Boolean(track) && JSON.stringify(steps) === JSON.stringify(STAGES), steps.join(' > '));
-    report.check(`Eland D3: ${inq.inquiryNumber} marks one current stage, the one the server gives (${inq.customerStage})`, current.length === 1, `${current.join('|')} :: ${track ? s.text(track.querySelector('[data-testid="customer-request-stage-line"]')) : ''}`);
+    // Once the offer is sent every step is done (none current); otherwise exactly one, the stage the server gives.
+    const stageOk = inq.customerStage === 'OFFER_SENT'
+      ? current.length === 0
+      : current.length === 1 && current[0] === STAGE_LABEL[inq.customerStage];
+    report.check(`Eland D3: ${inq.inquiryNumber} marks the stage the server gives (${inq.customerStage}): ${inq.customerStage === 'OFFER_SENT' ? 'none current, all done' : `"${STAGE_LABEL[inq.customerStage]}" current`}`, Boolean(track) && stageOk, `${current.join('|') || '(none current)'} :: ${track ? s.text(track.querySelector('[data-testid="customer-request-stage-line"]')) : ''}`);
     const line = track ? s.text(track.querySelector('[data-testid="customer-request-stage-line"]')) : '';
     report.check(`Eland D3: ${inq.inquiryNumber} names a department (or that the offer was sent), never a person or an internal comment`, /Sales|Technical Office|Costing|offer has been sent/.test(line) && !/engineer|assigned to|comment/i.test(line), line);
   }

@@ -1,6 +1,21 @@
 # Company server. Load images first: docker load -i images.tar
 # Copy .env.example to .env and set the two secrets before the first start.
 
+# Settings shared by the app and the worker (one place, so the two never drift apart).
+x-app-env: &app-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://${POSTGRES_USER:-energya}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-energya_connect}
+  JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+  ALLOW_DEMO_USERS: "false"
+  DEMO_MODE: "false"
+  # Daily market prices (see .env.example); empty values use the defaults in the code. The worker runs the schedule.
+  MARKET_PRICE_AUTO_FETCH: ${MARKET_PRICE_AUTO_FETCH:-on}
+  MARKET_FX_HOUR: ${MARKET_FX_HOUR:-}
+  MARKET_FX_UNTIL_HOUR: ${MARKET_FX_UNTIL_HOUR:-}
+  MARKET_LME_HOUR: ${MARKET_LME_HOUR:-}
+  CBE_URL: ${CBE_URL:-}
+  LME_URL: ${LME_URL:-}
+
 services:
   db:
     image: postgres:18-alpine
@@ -30,22 +45,31 @@ services:
       db:
         condition: service_healthy
     environment:
-      NODE_ENV: production
+      <<: *app-env
       HOST: 0.0.0.0
       PORT: 3000
-      DATABASE_URL: postgresql://${POSTGRES_USER:-energya}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-energya_connect}
-      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
-      ALLOW_DEMO_USERS: "false"
-      DEMO_MODE: "false"
-      # Daily market prices (see .env.example); empty values use the defaults in the code.
-      MARKET_PRICE_AUTO_FETCH: ${MARKET_PRICE_AUTO_FETCH:-on}
-      MARKET_FX_HOUR: ${MARKET_FX_HOUR:-}
-      MARKET_FX_UNTIL_HOUR: ${MARKET_FX_UNTIL_HOUR:-}
-      MARKET_LME_HOUR: ${MARKET_LME_HOUR:-}
-      CBE_URL: ${CBE_URL:-}
-      LME_URL: ${LME_URL:-}
+    volumes:
+      - energya_storage:/app/.storage
     ports:
       - "${APP_PORT:-3000}:3000"
 
+  # Background jobs: the daily market price fetch (exchange rates and LME prices, drafts only) and the Import
+  # Center jobs. Same image and settings as the app; it serves no page. The app writes uploaded files to
+  # .storage and the worker reads them, so both mount the same volume.
+  worker:
+    image: energya-connect:onprem
+    container_name: energya-connect-worker
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["node", "dist/worker.cjs"]
+    environment:
+      <<: *app-env
+      WORKER_ID: energya-connect-worker
+    volumes:
+      - energya_storage:/app/.storage
+
 volumes:
   energya_pgdata:
+  energya_storage:

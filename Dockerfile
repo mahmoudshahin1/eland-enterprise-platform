@@ -57,6 +57,9 @@ COPY --chown=eland:eland database ./database
 COPY --chown=eland:eland docker/entrypoint.sh docker/dbcheck.cjs docker/applyCostingSeed.cjs ./docker/
 # Strip Windows line endings in case the package was unzipped or edited on Windows.
 RUN sed -i 's/\r$//' docker/entrypoint.sh && chmod +x docker/entrypoint.sh
+# Uploaded files (.storage). Made here, owned by the app user, so a named volume mounted on it (deploy/onprem: shared
+# by the app and the worker) starts writable. dist/ holds both dist/server.cjs and dist/worker.cjs (npm run build).
+RUN mkdir -p /app/.storage && chown eland:eland /app/.storage
 
 USER eland
 EXPOSE 3847
