@@ -2,7 +2,6 @@ import type { InternalPortalTab, ModulePermissions } from '../types';
 import { isInternalTabAllowed, isV2PlatformAllowed, type InternalNavTab } from '../domain/internalNavPolicy';
 import { isInternalNavItemHidden } from '../domain/technicalOfficeHiddenModules';
 import { flowActorRoles, type FlowActorRoles } from '../domain/quotationFlow';
-import { initialTechnicalOfficeTab } from '../domain/technicalOfficeTabs';
 import { INTERNAL_NEW_INQUIRY_PATH, internalPathForTab, isInternalNewInquiryPath, normalizeAppPath } from './shellRoutes';
 import { salesViewSearch, salesWorkspaceRoute } from './salesWorkspaceRoute';
 
@@ -51,23 +50,12 @@ interface MenuEntry extends Omit<InternalMenuItem, 'path'> {
 const SALES_QUOTATIONS = internalPathForTab('sales_quotations');
 const TECHNICAL_OFFICE = internalPathForTab('technical_office');
 
-/** The Technical Office manager (not the administrator, who keeps the one Technical Office entry): his two pages (R3). */
+/** The Technical Office manager (not the administrator, who keeps the one Technical Office entry): his Incoming page (R3). */
 const isTechnicalOfficeManagerMenu = (flow: FlowActorRoles) => flow.technicalOfficeManager && !flow.admin;
 
 const ENTRIES: readonly MenuEntry[] = [
-  // Sales has its own dashboard (its "Dashboard"); /internal is then its "Company overview" (see internalMenuItems).
-  { key: 'sales_dashboard', tab: 'sales_dashboard', label: 'Dashboard', group: 'Overview', icon: 'dashboard', allowed: ({ has, flow }) => flow.sales && has('salesQuotations') },
-  // The Technical Office manager's own Dashboard and Incoming pages (R3) take the place of the Technical Office entry.
-  {
-    key: 'to_dashboard',
-    tab: 'technical_office',
-    path: `${TECHNICAL_OFFICE}?tab=manager-dashboard`,
-    label: 'Dashboard',
-    group: 'Overview',
-    icon: 'dashboard',
-    allowed: ({ has, flow }) => isTechnicalOfficeManagerMenu(flow) && has('technicalOffice'),
-  },
-  { key: 'overview', tab: 'overview', label: 'Dashboard', group: 'Overview', icon: 'dashboard', allowed: () => true },
+  // R5: one home page per user (/internal): the role's own work first, the company overview under it.
+  { key: 'overview', tab: 'overview', label: 'Home', group: 'Overview', icon: 'dashboard', allowed: () => true },
   { key: 'technical_office', tab: 'technical_office', label: 'Technical Office', group: 'Engineering', icon: 'technical_office', allowed: ({ has, flow }) => !isTechnicalOfficeManagerMenu(flow) && has('technicalOffice') },
   {
     key: 'to_incoming',
@@ -115,21 +103,6 @@ export function internalMenuItems(roles: readonly string[], has: (key: keyof Mod
   const items = ENTRIES.filter(
     (e) => !isInternalNavItemHidden(e.tab, roles) && isInternalTabAllowed(e.tab as InternalNavTab, roles) && e.allowed({ has, flow })
   ).map(({ allowed: _allowed, ...e }) => ({ ...e, path: e.path || internalPathForTab(e.tab) }));
-  // Two dashboards in one menu: the user's own keeps "Dashboard" and /internal reads "Company overview".
-  // The administrator's menu keeps "Dashboard" for the overview and names the Sales one.
-  const salesAt = items.findIndex((i) => i.key === 'sales_dashboard');
-  if (items.some((i) => i.key === 'to_dashboard')) {
-    for (const item of items) if (item.key === 'overview') Object.assign(item, { label: 'Company overview', icon: 'company_overview' });
-  }
-  if (salesAt >= 0) {
-    if (flow.admin) {
-      const [sales] = items.splice(salesAt, 1);
-      const overviewAt = items.findIndex((i) => i.key === 'overview');
-      items.splice(overviewAt + 1, 0, { ...sales, label: 'Sales dashboard' });
-    } else {
-      for (const item of items) if (item.key === 'overview') Object.assign(item, { label: 'Company overview', icon: 'company_overview' });
-    }
-  }
   if (isV2PlatformAllowed(roles)) {
     items.push({ key: 'v2', tab: 'overview', label: 'V2 Platform', group: 'Administration', icon: 'v2', path: '/v2' });
   }
@@ -147,20 +120,10 @@ export function isInternalMenuItemActive(item: InternalMenuItem, pathname: strin
     const onRequests = salesWorkspaceRoute(search).view === 'requests';
     return item.key === 'customer_requests' ? onRequests : !onRequests;
   }
-  if (item.key === 'to_dashboard' || item.key === 'to_incoming') {
-    if (path !== TECHNICAL_OFFICE && !path.startsWith(`${TECHNICAL_OFFICE}/`)) return false;
-    // The pages under the Technical Office (a quotation, a VIP request) are opened from Incoming.
-    const onDashboard = path === TECHNICAL_OFFICE && technicalOfficeManagerTab(search) === 'manager-dashboard';
-    return item.key === 'to_dashboard' ? onDashboard : !onDashboard;
-  }
+  // The manager's Technical Office page is Incoming; the pages under it (a quotation, a VIP request) are opened from it.
+  if (item.key === 'to_incoming') return path === TECHNICAL_OFFICE || path.startsWith(`${TECHNICAL_OFFICE}/`);
   const base = item.path.split('?')[0];
   if (base === '/internal') return path === '/internal';
   return path === base || path.startsWith(`${base}/`);
 }
 
-const MANAGER_VIEWER = { engineerOnly: false, manager: true, systemAdmin: false, canSeeManagerView: false, canSeeQuotationBox: true, canSeeLiveDashboard: true };
-
-/** The manager's page the Technical Office opens for this query (the page's own rule). */
-function technicalOfficeManagerTab(search: string): string {
-  return initialTechnicalOfficeTab((new URLSearchParams(search).get('tab') || '').trim(), MANAGER_VIEWER);
-}

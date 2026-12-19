@@ -57,7 +57,8 @@ export async function r2SalesManager(ctx, report) {
   const q = ctx.state.q;
   const m = await loginAs('sales.local.manager');
   ctx.sessions.push(m);
-  report.check('SM1. Sales manager lands on the Sales dashboard', /\/internal\/sales-dashboard/.test(m.path()), m.path());
+  // R5: one home page per user (/internal); the Sales dashboard is its first part.
+  report.check('SM1. Sales manager lands on the home page, the Sales dashboard first', m.path() === '/internal' && Boolean(m.document.querySelector('[data-testid="home-page"][data-work="sales"]')), m.path());
   await m.waitFor(() => m.document.querySelector('[data-testid="sales-cards"]'), { what: 'sales cards', timeout: 20000 });
   await m.settle(800);
   const card = (l) => statValue(m, '[data-testid="sales-cards"]', l);
@@ -70,7 +71,7 @@ export async function r2SalesManager(ctx, report) {
 
   // Each card's Show opens the list filtered; compare the row count with the card.
   for (const [label, key] of [['At the Technical Office', 'to'], ['At Costing', 'costing'], ['Drafts not sent', 'drafts'], ['Open quotations', 'open'], ['Sent this month', 'sent']]) {
-    await m.go('/internal/sales-dashboard');
+    await m.go('/internal');
     await m.waitFor(() => statCard(m, '[data-testid="sales-cards"]', label), { what: `card ${label}`, timeout: 20000 });
     await m.settle(600);
     const show = m.findClickable('Show', { root: statCard(m, '[data-testid="sales-cards"]', label), exact: true });
@@ -268,7 +269,9 @@ export async function r2Finance(ctx, report) {
     const s = await loginAs(who);
     ctx.sessions.push(s);
     await s.settle(2500);
+    // R5 review: Finance lands on its stage of Order Release again (WP-A); Home stays in its menu (FI6 below).
     report.check(`FI1 (${who}). Lands on Order Release, Finance release stage`, /\/internal\/order-release\?stage=FINANCIAL_RELEASE/.test(s.path()), s.path());
+    report.check(`FI1b (${who}). Home is in the menu`, s.all('aside a, nav a').some((a) => s.text(a) === 'Home'), s.path());
     const menu = s.all('aside a, nav a').map((a) => s.text(a)).filter(Boolean);
     report.note(`${who} menu: ${menu.join(' | ')}`);
     report.check(`FI2 (${who}). Menu has no Sales, Technical Office, Costing or Master Data`, !menu.some((t) => /Quotations|Technical Office|Costing|Master Data|New Quotation/.test(t)), menu.join(' | '));
@@ -297,8 +300,9 @@ export async function r2Finance(ctx, report) {
     const r1 = await apiCall(s, 'GET', `/api/quotation-flow/inquiries/${q.qa.id}`);
     report.note(`${who} GET quotation-flow qa: ${r1.status}`);
     // Overview: open a list from the Orders cards.
+    // R5: Finance's home page: its Orders cards first (each opens its stage of Order Release).
     await s.go('/internal');
-    await s.waitForText('COMPANY OVERVIEW', { timeout: 15000 }).catch(() => {});
+    await s.waitFor(() => s.document.querySelector('[data-testid="home-page"][data-work="finance"]'), { what: 'Finance home', timeout: 15000 }).catch(() => {});
     await s.settle(1500);
     const openLists = s.all('button', main(s)).filter((b) => s.text(b) === 'Open list');
     report.note(`${who} overview Open list buttons: ${openLists.length}`);
@@ -329,7 +333,8 @@ export async function r2Admin(ctx, report) {
   const s = await loginAs('admin.test');
   ctx.sessions.push(s);
   await s.settle(2000);
-  report.check('AD1. Administrator lands on the company overview (/internal)', s.path() === '/internal' && /COMPANY OVERVIEW/.test(mainText(s)), s.path());
+  await s.waitFor(() => s.document.querySelector('[data-testid="company-overview"]'), { what: 'company overview', timeout: 15000 }).catch(() => {});
+  report.check('AD1. Administrator lands on the home page: the company overview is the page (/internal)', s.path() === '/internal' && Boolean(s.document.querySelector('[data-testid="home-page"][data-work="overview"] [data-testid="company-overview"]')), s.path());
   const menu = s.all('aside a, nav a').map((a) => s.text(a)).filter(Boolean);
   report.check('AD2. Administrator menu holds Administration, Master Data, Costing, Audit Trail and V2 Platform', ['Administration', 'Master Data', 'Costing Configuration', 'Audit Trail', 'V2 Platform'].every((x) => menu.includes(x)), menu.join(' | '));
 
@@ -365,7 +370,7 @@ export async function r2Admin(ctx, report) {
       if (post && post.status < 300) {
         const nu = await loginAs(`e2e.viewer.${stamp}`).catch((e) => ({ err: e.message }));
         if (nu.err) report.check('AD9. The new user signs in with the initial password', false, nu.err);
-        else { ctx.sessions.push(nu); await nu.settle(1500); report.check('AD9. The new user signs in and lands on the overview', /\/internal/.test(nu.path()) && /COMPANY OVERVIEW/.test(mainText(nu)), nu.path()); }
+        else { ctx.sessions.push(nu); await nu.settle(1500); await nu.waitFor(() => nu.document.querySelector('[data-testid="home-page"]'), { what: 'home page', timeout: 15000 }).catch(() => {}); report.check('AD9. The new user signs in and lands on the home page', nu.path() === '/internal' && Boolean(nu.document.querySelector('[data-testid="home-page"]')), nu.path()); }
       }
     }
   }
@@ -417,7 +422,14 @@ export async function r2CostProc(ctx, report) {
   // 2. Procurement manager: landing, notification, box, reply.
   const p = await loginAs('procurement.flow.manager');
   ctx.sessions.push(p);
+  // R5 review: the Procurement manager lands on the Procurement box again (WP-A); Home lists what waits for
+  // Procurement, and its Open the Procurement box button returns to the box.
   report.check('PM2. Procurement manager lands on the Procurement box', /\/internal\/procurement/.test(p.path()), p.path());
+  await p.click('Home', { within: 'aside, nav', exact: true });
+  await p.waitFor(() => p.document.querySelector('[data-testid="home-waiting"]'), { what: 'Procurement home', timeout: 20000 }).catch(() => {});
+  report.check('PM2b. Home lists qd waiting for Procurement', p.path() === '/internal' && p.has(q.qd.number, p.document.querySelector('[data-testid="home-waiting"]') || p.document.createElement('i')), `${p.path()} :: ${p.text(p.document.querySelector('[data-testid="home-waiting"]') || p.document.createElement('i')).slice(0, 200)}`);
+  if (p.document.querySelector('[data-testid="home-open-work"]')) await p.click(p.document.querySelector('[data-testid="home-open-work"]'), { settle: 2000 });
+  report.check('PM2c. Open the Procurement box opens the box', /\/internal\/procurement/.test(p.path()), p.path());
   await p.waitFor(() => p.has(q.qd.number), { timeout: 15000 }).catch(() => {});
   const rowsBox = p.all('tbody tr').map((tr) => p.text(tr));
   report.check('PM3. qd is in the Procurement box with the engineer and the question', rowsBox.some((r) => r.includes(q.qd.number) && /XLPE compound/.test(r)), rowsBox.join(' || ').slice(0, 400));
@@ -462,7 +474,14 @@ export async function r2CostProc(ctx, report) {
   // 4. Costing manager.
   const c = await loginAs('costing.flow.manager');
   ctx.sessions.push(c);
+  // R5 review: the Costing manager lands on the Costing box again (WP-A); Home shows the Costing counts, and its
+  // Open the Costing box button returns to the box.
   report.check('CM1. Costing manager lands on the Costing box', /\/internal\/costing\?tab=quotation_box/.test(c.path()), c.path());
+  await c.click('Home', { within: 'aside, nav', exact: true });
+  await c.waitFor(() => c.document.querySelector('[data-testid="home-page"][data-work="costing"]'), { what: 'Costing home', timeout: 20000 }).catch(() => {});
+  report.check('CM1b. Home shows the Costing counts', c.path() === '/internal' && Boolean(c.document.querySelector('[data-testid="home-cards"]')), c.path());
+  if (c.document.querySelector('[data-testid="home-open-work"]')) await c.click(c.document.querySelector('[data-testid="home-open-work"]'), { settle: 2000 });
+  report.check('CM1c. Open the Costing box opens the box', /\/internal\/costing\?tab=quotation_box/.test(c.path()), c.path());
   const box = await c.waitFor(() => c.document.querySelector('[data-testid="dept-box-costing"]'), { what: 'costing box', timeout: 20000 });
   await c.settle(1000);
   const scopeBtns = c.all('button', c.document.querySelector('[role="group"][aria-label="Which quotations"]') || c.document.createElement('i')).map((b) => `${c.text(b)}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}`);
@@ -708,7 +727,7 @@ export async function r2VipInternal(ctx, report) {
   }
 }
 
-// ---------- TO manager extras (R3: Dashboard, follow-up pages, Incoming) ----------
+// ---------- TO manager extras (R3, R5: the Dashboard on the home page, follow-up pages, Incoming) ----------
 export async function r2TOManager(ctx, report) {
   const q = ctx.state.q;
   const m = await loginAs('to.mohamed.abdelsattar');
@@ -733,7 +752,11 @@ export async function r2TOManager(ctx, report) {
     await back();
     await back();
   }
-  for (const label of ['Dashboard', 'Incoming']) {
+  // R5: the Dashboard is on the home page; its button opens Incoming, whose tabs are Home and Incoming.
+  const openIncoming = m.document.querySelector('[data-testid="home-open-work"]');
+  report.check('TM3b. The home page has an Open Incoming button', Boolean(openIncoming) && m.text(openIncoming) === 'Open Incoming', openIncoming ? m.text(openIncoming) : 'none');
+  if (openIncoming) await m.click(openIncoming, { settle: 3000 });
+  for (const label of ['Home', 'Incoming']) {
     const t = await tab(label);
     const errs = m.takeErrors();
     report.check(`TM4. Tab "${label}" opens with no error`, Boolean(t) && errs.length === 0 && mainText(m).length > 150, `${m.path()} :: ${mainText(m).slice(0, 250)} ${errs.map((e) => e.msg).join(';').slice(0, 200)}`);
@@ -768,7 +791,7 @@ export async function r2TOManager(ctx, report) {
   }
   // Dashboard cards open Incoming on exactly what they count.
   for (const label of ['In the box', 'Late', 'Done today']) {
-    await tab('Dashboard');
+    await tab('Home');
     await m.waitFor(() => statValue(m, '[data-testid="manager-cards"]', label) !== null, { timeout: 15000 }).catch(() => {});
     const n = statValue(m, '[data-testid="manager-cards"]', label);
     const c = statCard(m, '[data-testid="manager-cards"]', label);

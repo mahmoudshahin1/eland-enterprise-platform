@@ -10,6 +10,7 @@ import {
   recalculateCostingRun,
 } from './costingRepository';
 import { evaluateCableCostingReadiness } from './governanceRepository';
+import { assertMayViewCostingRun, costingRunsVisibleTo } from './lineCostingAccess';
 
 async function actorFromRequest(req: { headers: { authorization?: string } }) {
   return resolveRequestActor(req.headers.authorization);
@@ -78,7 +79,8 @@ costingRouter.get('/', async (req, res) => {
       : undefined;
     const isCurrent = req.query.isCurrent !== undefined ? req.query.isCurrent === 'true' : undefined;
 
-    const runs = await listCostingRuns({ materialNumber, status, isCurrent });
+    // A Sales representative gets only the runs of lines of records Sales did not make (the line costing rule).
+    const runs = await costingRunsVisibleTo(actor, await listCostingRuns({ materialNumber, status, isCurrent }));
     res.json({ costingRuns: runs });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -91,8 +93,11 @@ costingRouter.get('/:id', async (req, res) => {
   try {
     const run = await getCostingRunById(req.params.id);
     if (!run) return res.status(404).json({ error: 'Costing run not found.' });
+    // Its raw materials, consumptions and prices: the line costing rule (a Sales representative is refused).
+    await assertMayViewCostingRun(actor, run);
     res.json({ costingRun: run });
   } catch (err: any) {
+    if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message });
   }
 });

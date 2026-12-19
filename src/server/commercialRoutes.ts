@@ -6,6 +6,7 @@ import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor } from './auth';
 import { canManageInquiryToo, requireCostingInquiryAuth } from './costingInquiryAuth';
+import { assertMayViewLineCostBreakdown } from './lineCostingAccess';
 import { parseCostingOverrides } from './costing/costingInputOverrides';
 import { listApprovedShipmentMasters, resolveShipmentCustomerMasterId } from './shippingCostRepository';
 import { getPublishedCableMetalQuotes, getPublishedCableMetalQuotesOnOrBefore } from './marketMetalPriceDefaultRepository';
@@ -676,6 +677,9 @@ inquiriesRouter.post('/:id/calculate-cost', async (req, res) => {
   }
 
   try {
+    // Its answer holds every line's cost breakdown: a Sales representative is refused on a Sales quotation
+    // (inside this try, so its 403 and a database failure map to responses).
+    await assertMayViewLineCostBreakdown(actor, req.params.id);
     const { inquiry, lines } = await calculateInquiryCost(req.params.id, actor);
     res.json({
       inquiry: inquiry ? projectInquiryForActor(inquiry, actor) : undefined,
@@ -712,6 +716,8 @@ inquiriesRouter.post('/:id/lines/:lineId/calculate-cost', async (req, res) => {
   if (parsed.ok === false) return res.status(400).json({ error: parsed.error, code: 'VALIDATION_FAILED' });
 
   try {
+    // Inside this try, so its 403 and a database failure map to responses.
+    await assertMayViewLineCostBreakdown(actor, req.params.id);
     const { result, line } = await calculateInquiryLineCost(req.params.id, req.params.lineId, actor, { overrides: parsed.overrides });
     // The inquiry itself is only returned to users who may manage inquiries (costing users get the costing result only).
     const inquiry = canManageInquiryToo(actor) ? await getInquiryById(req.params.id) : null;
@@ -743,6 +749,8 @@ inquiriesRouter.get('/:id/lines/:lineId/costing', async (req, res) => {
   if (!actor) return;
 
   try {
+    // The Costing workbench's breakdown: not for a Sales representative on a Sales quotation (the tab list's rule).
+    await assertMayViewLineCostBreakdown(actor, req.params.id);
     const costing = await getInquiryLineCosting(req.params.id, req.params.lineId, actor);
     res.json({
       ...costing,

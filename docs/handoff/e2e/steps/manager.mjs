@@ -1,5 +1,6 @@
-// TO manager (R3): the Dashboard (cards, today's rings and forecast, regions, engineers, follow-up
-// pages), the Incoming page (filters from a link, Assign), and an engineer's Delegate.
+// TO manager (R3, R5): his home page (/internal) with the Dashboard first (cards, today's rings and forecast, regions,
+// engineers, follow-up pages), the Incoming page (Home and Incoming tabs; filters from a link, Assign), and an
+// engineer's Delegate.
 import { loginAs } from '../harness.mjs';
 import { openBox, pickCard, boxRows } from './to.mjs';
 
@@ -40,12 +41,13 @@ export async function managerDashboard(ctx, report) {
   const q = ctx.state.q;
   const s = await loginAs('to.mohamed.abdelsattar');
   ctx.sessions.push(s);
-  const tabs = s.all('[role="tab"]').map((t) => s.text(t));
-  report.check('Manager: the Technical Office page has the Dashboard and Incoming tabs only', tabs.length === 2 && tabs[0] === 'Dashboard' && tabs[1] === 'Incoming', tabs.join(' | '));
   await waitDashboard(s);
   await s.waitForText(/Updated (just now|\d+ (s|sec|min))/, { timeout: 20000 });
   const main = () => s.text(s.document.querySelector('main'));
-  report.check('Manager lands on the Dashboard', query(s).tab === 'manager-dashboard', s.path());
+  // R5: one home page per user; the manager's Dashboard is its first part.
+  report.check('Manager lands on his home page with the Dashboard first', s.path() === '/internal' && Boolean(s.document.querySelector('[data-testid="home-page"][data-work="technical_office_manager"]')), s.path());
+  const menu = s.all('aside a, aside button').map((b) => s.text(b)).filter((t) => /^(Home|Dashboard|Company overview|Incoming)$/.test(t));
+  report.check('Manager: one Home entry in the menu (no second dashboard), and Incoming', menu.includes('Home') && menu.includes('Incoming') && !menu.includes('Dashboard') && !menu.includes('Company overview'), menu.join(' | '));
   report.check('Manager: "Updated x ago" shown', /Updated (just now|\d+)/.test(main()), (main().match(/Updated[^R]{0,30}/) || [''])[0]);
 
   // Cards: each opens Incoming on what it counts.
@@ -81,8 +83,11 @@ export async function managerDashboard(ctx, report) {
   );
 
   // Follow-up pages: an engineer's name, a team's name and Whole office; Back returns to the Dashboard.
-  await managerTab(s, 'Dashboard');
+  const tabs = s.all('[role="tab"]').map((t) => s.text(t));
+  report.check('Manager: the Technical Office page has the Home and Incoming tabs only', tabs.length === 2 && tabs[0] === 'Home' && tabs[1] === 'Incoming', tabs.join(' | '));
+  await managerTab(s, 'Home');
   await waitDashboard(s);
+  report.check('Manager: the Home tab returns to the home page', s.path() === '/internal', s.path());
   const firstEngineer = s.document.querySelector('[data-testid="manager-engineer-row"] td button');
   const engineerName = firstEngineer ? s.text(firstEngineer) : '';
   if (firstEngineer) await s.click(firstEngineer, { settle: 1200 });
@@ -94,7 +99,7 @@ export async function managerDashboard(ctx, report) {
   );
   await s.click(s.findClickable('Back', { root: s.document.querySelector('[data-testid="team-follow-up"]'), exact: true }), { settle: 1200 });
   await waitDashboard(s);
-  report.check('Manager: Back on a follow-up page returns to the Dashboard', query(s).tab === 'manager-dashboard' && !query(s).follow, s.path());
+  report.check('Manager: Back on a follow-up page returns to the home page', s.path() === '/internal', s.path());
   await s.click(s.findClickable('Local', { root: s.document.querySelector('[data-testid="manager-engineers"]'), exact: true }), { settle: 1200 });
   await s.waitFor(() => s.document.querySelector('[data-testid="team-follow-up"]'), { timeout: 10000, what: 'team follow-up' }).catch(() => {});
   report.check("Manager: a team's name opens the team's follow-up page with its load", query(s).follow === 'team:LOCAL' && Boolean(s.document.querySelector('[data-testid="follow-load"]')), s.path());

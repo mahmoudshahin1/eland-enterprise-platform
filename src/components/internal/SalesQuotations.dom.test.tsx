@@ -1,6 +1,6 @@
 /**
  * Block 1 review, finding 3 (item 29), pressed in a real DOM (jsdom) with a mocked server: the Sales page has
- * Dashboard, Quotations (one list with where each quotation is now) and Customer requests, plus one New Quotation
+ * Home, Quotations (one list with where each quotation is now) and Customer requests, plus one New Quotation
  * button. Old ?tab= links still open the same place. Also the Change owner panel (finding 1).
  */
 import { afterEach, describe, it } from 'node:test';
@@ -37,11 +37,11 @@ describe('Sales page tabs (item 29)', { skip }, () => {
   const tabs = (ui: Awaited<ReturnType<typeof mount>>) =>
     ui.all('[aria-label="Sales workspace"] [role="tab"]').map((t) => ({ label: (t.textContent || '').replace(/\s*\(\d+\)$/, '').trim(), selected: t.getAttribute('aria-selected') === 'true' }));
 
-  it('shows Dashboard, Quotations and Customer requests, and one New Quotation button', async () => {
+  it('shows Home, Quotations and Customer requests, and one New Quotation button (R5: Home in place of Dashboard)', async () => {
     const dom = installDom(salesRep, route);
     restore = dom.restore;
     const ui = await mount(<SalesQuotations />, '/internal/quotations?tab=requests');
-    assert.deepEqual(tabs(ui).map((t) => t.label), ['Dashboard', 'Quotations', 'Customer requests']);
+    assert.deepEqual(tabs(ui).map((t) => t.label), ['Home', 'Quotations', 'Customer requests']);
     assert.deepEqual(tabs(ui).find((t) => t.selected)?.label, 'Customer requests');
     // Requests ready for Sales and custom cables back from Costing are one view.
     assert.match(ui.text(), /Requests ready for Sales/);
@@ -95,12 +95,12 @@ describe('Sales page tabs (item 29)', { skip }, () => {
     await ui.unmount();
   });
 
-  it('Dashboard and New Quotation open their own pages', async () => {
+  it('Home and New Quotation open their own pages', async () => {
     const dom = installDom(salesRep, route);
     restore = dom.restore;
     const ui = await mount(<SalesQuotations />, '/internal/quotations?tab=quotations');
-    await ui.click(ui.button('Dashboard'));
-    assert.equal(ui.where.path, internalPathForTab('sales_dashboard'));
+    await ui.click(ui.button('Home'));
+    assert.equal(ui.where.path, internalPathForTab('overview'), 'the Sales home page (/internal)');
     await ui.unmount();
     const ui2 = await mount(<SalesQuotations />, '/internal/quotations?tab=quotations');
     await ui2.click(ui2.byTestId('sales-new-inquiry'));

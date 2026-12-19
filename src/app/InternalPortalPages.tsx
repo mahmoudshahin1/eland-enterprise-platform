@@ -1,6 +1,6 @@
 import React, { lazy } from 'react';
 import { Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom';
-import type { InternalPortalTab, SystemNotification } from '../types';
+import type { SystemNotification } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { isFocusedWorkspaceUser, isInternalTabAllowed } from '../domain/internalNavPolicy';
 import { VIP_CABLES_PATH } from '../domain/technicalOfficeTabs';
@@ -8,7 +8,7 @@ import { AccessRestricted } from '../components/common/AccessRestricted';
 import { internalHomePathForRoles, internalPathForTab, internalTabFromPath, retiredInternalPageRedirect } from './shellRoutes';
 
 const CommercialFulfillmentWorkspace = lazy(() => import('../components/fulfillment/CommercialFulfillmentWorkspace').then((m) => ({ default: m.CommercialFulfillmentWorkspace })));
-const InternalDashboard = lazy(() => import('../components/internal/InternalDashboard').then((m) => ({ default: m.InternalDashboard })));
+const HomePage = lazy(() => import('../components/home/HomePage').then((m) => ({ default: m.HomePage })));
 const TechnicalOffice = lazy(() => import('../components/internal/TechnicalOffice').then((m) => ({ default: m.TechnicalOffice })));
 const TechnicalOfficeRequestDetailS3 = lazy(() => import('../components/technical-office/TechnicalOfficeRequestDetailS3').then((m) => ({ default: m.TechnicalOfficeRequestDetailS3 })));
 const VipCustomCablesRoute = lazy(() => import('../components/technical-office/vip-cables/VipCustomCablesRoute').then((m) => ({ default: m.VipCustomCablesRoute })));
@@ -22,7 +22,6 @@ const CustomerServiceDesk = lazy(() => import('../components/internal/CustomerSe
 const LogisticsWorkspace = lazy(() => import('../components/internal/LogisticsWorkspace').then((m) => ({ default: m.LogisticsWorkspace })));
 const OrderReleasePage = lazy(() => import('../components/internal/OrderReleasePage').then((m) => ({ default: m.OrderReleasePage })));
 const AuditTrailPage = lazy(() => import('../components/internal/AuditTrailPage'));
-const SalesDashboardPage = lazy(() => import('../components/dashboard/SalesDashboardPage').then((m) => ({ default: m.SalesDashboardPage })));
 const DepartmentBoxPage = lazy(() => import('../components/internal/DepartmentBoxPage').then((m) => ({ default: m.DepartmentBoxPage })));
 
 /**
@@ -40,10 +39,6 @@ export function InternalPortalPages({
   const { hasPermission, currentUser } = useAuth();
   const internalTab = internalTabFromPath(location.pathname) ?? 'overview';
 
-  const goInternalTab = (tab: InternalPortalTab) => {
-    navigate(internalPathForTab(tab));
-  };
-
   // Every role has its own menu (internalNavPolicy): a page outside it redirects to the role's own home,
   // and a retired page's old link goes to where its content lives now.
   const s3Match = useMatch('/internal/technical-office/requests/:id');
@@ -59,14 +54,8 @@ export function InternalPortalPages({
 
   return (
     <>
-      {(internalTab === 'overview') &&
-        (hasPermission('overview') ? (
-          <InternalDashboard onNavigateTab={goInternalTab} />
-        ) : (
-          <AccessRestricted moduleName="Internal Overview Dashboard" />
-        ))}
-
-      {internalTab === 'sales_dashboard' && <SalesDashboardPage />}
+      {/* R5: every user's one home page: the role's own work first, the company overview under it. */}
+      {internalTab === 'overview' && <HomePage />}
 
       {internalTab === 'technical_office' &&
         (hasPermission('technicalOffice') ? (

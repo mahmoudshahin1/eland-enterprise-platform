@@ -8,9 +8,12 @@
  * - Technical Office engineer box: /internal/technical-office?tab=quotations&card=<EngineerCard>
  * - Old manager links (the Assign tab, the Live dashboard and its follow-up pages) redirect: managerLegacyLink.
  * - Sales list: /internal/quotations?tab=technical_path&whereNow=<groups|OPEN>&region=<REGION|NONE>&scope=<mine|all>&customer=&dateFrom=&sentFrom=
+ * - Costing box: /internal/costing?tab=quotation_box&scope=<released|questions>&inquiry=<id>
+ * - Procurement and Planning boxes: /internal/procurement?inquiry=<id>, /internal/planning?inquiry=<id>
  */
 import type { AssignDue, AssignReceived, AssignView, AttentionTarget, FollowUpScope, SalesWhereNow } from '../../services/technicalOfficeDashboardApiService';
 import type { EngineerCard, LiveCardKey } from '../quotation-flow/ToFlowModel';
+import type { EngineerAttentionTarget } from './attentionModels';
 import { VIP_CABLES_PATH } from '../../domain/technicalOfficeTabs';
 import { isInternalTabAllowed } from '../../domain/internalNavPolicy';
 import { flowActorRoles } from '../../domain/quotationFlow';
@@ -367,7 +370,9 @@ export function overviewCardLink(section: string, card: string, can: OverviewLin
     case 'planning':
       return can.planning ? '/internal/planning' : null;
     case 'costing':
-      return can.costing && card !== 'pricedToday' ? withParams('/internal/costing', { tab: 'quotation_box' }) : null;
+      // "To price" opens the box's Technical Office releases, "Questions from Sales" its questions (R5).
+      if (!can.costing || card === 'pricedToday') return null;
+      return costingBoxLink(card === 'toPrice' ? 'released' : card === 'questions' ? 'questions' : null);
     case 'orders':
       return can.orders ? withParams('/internal/order-release', { stage: ORDER_STAGE_OF[card] ?? null }) : null;
     case 'masterData':
@@ -389,3 +394,20 @@ const ORDER_STAGE_OF: Record<string, string> = {
   technicalRelease: 'TECHNICAL_RELEASE',
   released: 'RELEASED',
 };
+
+/** The Costing box, on one of its parts (released by the Technical Office, questions from Sales) and one quotation. */
+export function costingBoxLink(scope?: 'released' | 'questions' | null, inquiryId?: string | null): string {
+  return withParams('/internal/costing', { tab: 'quotation_box', scope: scope ?? null, inquiry: inquiryId ?? null });
+}
+
+/** A department's box (Costing, Procurement, Planning), with one quotation open. */
+export function departmentBoxLink(department: 'costing' | 'procurement' | 'planning', inquiryId?: string | null): string {
+  if (department === 'costing') return costingBoxLink(null, inquiryId);
+  return withParams(department === 'procurement' ? '/internal/procurement' : '/internal/planning', { inquiry: inquiryId ?? null });
+}
+
+/** An engineer box attention item, opened from outside the box (the home page): the box card, or VIP Custom Cables. */
+export function engineerAttentionLink(target: EngineerAttentionTarget, me: string | null | undefined): string {
+  if ('page' in target) return VIP_CABLES_PATH;
+  return engineerBoxLink(target.card, { engineer: target.mine ? me ?? null : null });
+}

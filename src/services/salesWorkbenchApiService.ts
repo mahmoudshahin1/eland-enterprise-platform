@@ -36,7 +36,17 @@ export interface SalesLineDto {
   uom: string;
   lengthMeters: number;
   tcr: { id: string; requestNumber: string; state: string | null } | null;
-  costing: { label: 'Costing Approved' | 'Auto-Costed VIP' | null; preview: unknown } | null;
+  /**
+   * `breakdownWithheld`: the server keeps the cost breakdown from a Sales representative on a Sales quotation (preview
+   * null) and sends only the drum facts offer readiness needs (`assumedDrumPlan`, `unpricedDrums`: drum codes, no prices).
+   */
+  costing: {
+    label: 'Costing Approved' | 'Auto-Costed VIP' | null;
+    preview: unknown;
+    breakdownWithheld?: boolean;
+    assumedDrumPlan?: boolean;
+    unpricedDrums?: string[];
+  } | null;
   bom: {
     total: number;
     rows: Array<{ rawMaterialCode: string; rawMaterialName: string | null; quantity: number; unit: string; processStage: string }>;

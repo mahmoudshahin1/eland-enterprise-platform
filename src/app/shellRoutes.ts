@@ -263,7 +263,7 @@ export function resolveAuthenticatedShellKind(pathname: string): AuthenticatedSh
   return 'v1';
 }
 
-/** Each internal role lands on its own dashboard or box (feedback items 18 and 25); others on /internal. */
+/** Where an internal user lands (roleHome): their box or stage, or the home page /internal (Sales, the TO manager, others). */
 export function internalHomePathForRoles(roles: readonly string[]): string {
   const home = roleHome(roles);
   return home ? `${internalPathForTab(home.tab)}${home.search}` : INTERNAL_HOME_PATH;
@@ -436,7 +436,8 @@ export function firstAuthorizedInternalTab(
 /**
  * Where an old link to a retired page goes (feedback items 28-29), or null when the page is not retired.
  * Department Workspaces' boxes moved to their own pages (`?box=procurement&inquiry=<id>` keeps the quotation),
- * Production and Finance are stages of Order Release, Power BI Analytics repeated the overview.
+ * Production and Finance are stages of Order Release, Power BI Analytics repeated the overview, and the Sales dashboard
+ * is the first part of the Sales home page (R5).
  */
 export function retiredInternalPageRedirect(tab: InternalPortalTab, search: string, homePath: string): string | null {
   const params = new URLSearchParams(search);
@@ -455,6 +456,9 @@ export function retiredInternalPageRedirect(tab: InternalPortalTab, search: stri
       return `${INTERNAL_TAB_PATHS.order_release}?stage=FINANCIAL_RELEASE`;
     case 'reports_analytics':
       return homePath;
+    // R5: the Sales dashboard is the first part of the Sales home page.
+    case 'sales_dashboard':
+      return INTERNAL_HOME_PATH;
     default:
       return null;
   }

@@ -7,6 +7,7 @@ import { resolveTechnicalOfficeLanding } from '../../domain/technicalOfficeLandi
 import { StaffApprovePricingControl } from '../inquiry-quotation/StaffApprovePricingControl';
 import { flowActorRoles } from '../../domain/quotationFlow';
 import { DepartmentQuotationBox } from '../quotation-flow/DepartmentQuotationBox';
+import { parseCostingScope } from '../quotation-flow/DeptBoxModel';
 import { Tabs } from '../ui/Tabs';
 import { COSTING_TAB_EVENT, isCostingV3Page } from '../costing/v3/costingV3Nav';
 
@@ -30,6 +31,7 @@ export const CostingHub: React.FC = () => {
   const canSeeQuotationBox = flowActorRoles({ roles: currentUser?.roles || [], role: currentUser?.role || '' }).costing;
   const tabParam = searchParams.get('tab');
   const inquiryParam = searchParams.get('inquiry');
+  const scopeParam = parseCostingScope(searchParams.get('scope'));
   const [view, setView] = useState<CostingHubView>(() => (tabParam === COSTING_QUOTATION_BOX_TAB && canSeeQuotationBox ? 'quotation_box' : 'workspace'));
   const locationKey = useLocation().key;
   // The view follows the address: a notification link (or the sidebar's Costing box entry) followed while the
@@ -100,7 +102,7 @@ export const CostingHub: React.FC = () => {
       {view === 'workspace' ? (
         workspace
       ) : (
-        <DepartmentQuotationBox department="costing" selectedId={inquiryParam} onSelect={selectInquiry} />
+        <DepartmentQuotationBox key={scopeParam} department="costing" initialScope={scopeParam} selectedId={inquiryParam} onSelect={selectInquiry} />
       )}
     </div>
   );

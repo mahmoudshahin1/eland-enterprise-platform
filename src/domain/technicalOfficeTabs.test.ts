@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   canOpenTechnicalOfficeTab,
   initialTechnicalOfficeTab,
+  technicalOfficeManagerHomeRedirect,
   technicalOfficeTabPage,
   technicalOfficeTabRedirect,
   technicalOfficeTabs,
@@ -22,19 +23,29 @@ const admin: TechnicalOfficeViewer = {
 const ids = (v: TechnicalOfficeViewer) => technicalOfficeTabs(v).map((t) => t.id);
 
 describe('Technical Office tabs', () => {
-  it('the TO manager sees only Dashboard and Incoming, and lands on the Dashboard (items 18, 19; R3)', () => {
-    assert.deepEqual(ids(manager), ['manager-dashboard', 'incoming']);
-    assert.deepEqual(technicalOfficeTabs(manager).map((t) => t.label), ['Dashboard', 'Incoming']);
-    assert.equal(initialTechnicalOfficeTab('', manager), 'manager-dashboard');
-    assert.equal(initialTechnicalOfficeTab('incoming', manager), 'incoming');
-    assert.equal(initialTechnicalOfficeTab('manager-dashboard', manager), 'manager-dashboard');
-    // The old office follow-up (Dashboard) opens the Dashboard; the other retired tabs open Incoming.
-    assert.equal(initialTechnicalOfficeTab('dashboard', manager), 'manager-dashboard');
+  it('the TO manager sees Home and Incoming; his Dashboard is on his home page (items 18, 19; R3, R5)', () => {
+    assert.deepEqual(ids(manager), ['home', 'incoming']);
+    assert.deepEqual(technicalOfficeTabs(manager).map((t) => t.label), ['Home', 'Incoming']);
+    // Home is a page of its own (the home page), never a section of the Technical Office page.
+    assert.equal(technicalOfficeTabPage('home'), '/internal');
+    for (const tab of ['', 'incoming', 'manager-dashboard', 'dashboard', 'home']) assert.equal(initialTechnicalOfficeTab(tab, manager), 'incoming', `?tab=${tab}`);
+    // Old links to the manager's retired tabs open Incoming.
     for (const old of ['queue', 'overview', 'my-work', 'my_work', 'custom_cables', 'quotations', 'quotations-live']) {
       assert.equal(initialTechnicalOfficeTab(old, manager), 'incoming', `old link ?tab=${old} opens Incoming`);
       assert.equal(canOpenTechnicalOfficeTab(initialTechnicalOfficeTab(old, manager), manager), true);
     }
-    for (const gone of ['queue', 'my-work', 'quotations', 'dashboard'] as const) assert.equal(canOpenTechnicalOfficeTab(gone, manager), false, gone);
+    for (const gone of ['queue', 'my-work', 'quotations', 'dashboard', 'manager-dashboard'] as const) assert.equal(canOpenTechnicalOfficeTab(gone, manager), false, gone);
+  });
+
+  it("the manager's Dashboard links open his home page, keeping a follow-up page; nobody else is sent there (R5)", () => {
+    assert.equal(technicalOfficeManagerHomeRedirect('tab=manager-dashboard', manager), '/internal');
+    assert.equal(technicalOfficeManagerHomeRedirect('', manager), '/internal', 'the Technical Office with no tab');
+    assert.equal(technicalOfficeManagerHomeRedirect('tab=dashboard', manager), '/internal', 'the old office follow-up');
+    assert.equal(technicalOfficeManagerHomeRedirect('tab=manager-dashboard&follow=engineer%3Ae1', manager), '/internal?follow=engineer%3Ae1');
+    assert.equal(technicalOfficeManagerHomeRedirect('tab=manager-dashboard&follow=office', manager), '/internal?follow=office');
+    assert.equal(technicalOfficeManagerHomeRedirect('tab=incoming&view=late', manager), null);
+    assert.equal(technicalOfficeManagerHomeRedirect('request=r1', manager), null, 'a VIP request link opens the request');
+    for (const v of [admin, engineer]) assert.equal(technicalOfficeManagerHomeRedirect('tab=manager-dashboard', v), null);
   });
 
   it('nobody has a Design Workbench tab; ?tab=design opens the VIP Custom Cables build page (items 24, 33)', () => {

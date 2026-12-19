@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { flowErrorMessage, quotationFlowApi, type EngineerDashboard, type ManagerDashboard } from '../../services/quotationFlowApiService';
+import { flowErrorMessage, quotationFlowApi, type EngineerDashboard, type FlowPage, type ManagerDashboard } from '../../services/quotationFlowApiService';
 import {
   technicalOfficeDashboardApi,
   type AssignSummary,
@@ -113,4 +113,23 @@ export function useSalesDashboard() {
 
 export function useCompanyOverview() {
   return useDashboardData<CompanyOverview>((token) => technicalOfficeDashboardApi.companyOverview(token), [], 60_000, 'The overview could not be loaded.');
+}
+
+/**
+ * A department's home page (R5): the company overview (its own section's cards) and, for a box department, the first
+ * quotations waiting in its box (the box's own list, first page).
+ */
+export function useDepartmentHome(department: 'costing' | 'procurement' | 'planning' | null, rows: number) {
+  return useDashboardData<{ overview: CompanyOverview; waiting: FlowPage | null }>(
+    async (token) => {
+      const [overview, waiting] = await Promise.all([
+        technicalOfficeDashboardApi.companyOverview(token),
+        department ? quotationFlowApi.departmentList(token, department, { page: 1, pageSize: rows }) : Promise.resolve(null),
+      ]);
+      return { overview, waiting };
+    },
+    [department, rows],
+    60_000,
+    'Your work could not be loaded.'
+  );
 }

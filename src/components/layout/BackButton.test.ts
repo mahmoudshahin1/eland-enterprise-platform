@@ -71,13 +71,18 @@ describe('TO-1 BackButton and back navigation fallback', () => {
 
   it("hides Back on the signed-in user's own landing page and keeps it elsewhere", () => {
     const costing = { roles: ['COSTING_USER'] };
+    // R5 review: Costing lands on its box again (as at 26795e1), so Back hides there; the home page (/internal) hides it too.
+    assert.equal(isBackHiddenForPath('/internal', 'internal', { ...costing, search: '' }), true);
     assert.equal(isBackHiddenForPath('/internal/costing', 'internal', { ...costing, search: '?tab=quotation_box' }), true);
     assert.equal(isBackHiddenForPath('/internal/costing', 'internal', { ...costing, search: '?tab=quotation_box&inquiry=q1' }), true);
     assert.equal(isBackHiddenForPath('/internal/costing', 'internal', { ...costing, search: '?tab=raw_materials' }), false);
     assert.equal(isBackHiddenForPath('/internal/costing', 'internal', { ...costing, search: '' }), false);
     // Another role's landing is not this user's home.
     assert.equal(isBackHiddenForPath('/internal/costing', 'internal', { roles: ['SALES_MANAGER'], search: '?tab=quotation_box' }), false);
-    assert.equal(isRoleLandingPath('/internal/technical-office', '?tab=manager-dashboard', ['TECHNICAL_OFFICE_MANAGER']), true);
+    // The TO manager lands on the home page (changed vs 26795e1: his Dashboard is there now); the engineer on his box.
+    assert.equal(isRoleLandingPath('/internal', '', ['TECHNICAL_OFFICE_MANAGER']), true);
+    assert.equal(isRoleLandingPath('/internal', '?follow=office', ['TECHNICAL_OFFICE_MANAGER']), true);
+    assert.equal(isRoleLandingPath('/internal/technical-office', '?tab=manager-dashboard', ['TECHNICAL_OFFICE_MANAGER']), false);
     assert.equal(isRoleLandingPath('/internal/technical-office', '?tab=incoming', ['TECHNICAL_OFFICE_MANAGER']), false);
     assert.equal(isRoleLandingPath('/internal/technical-office', '?tab=quotations', ['TECHNICAL_OFFICE_ENGINEER']), true);
     // No roles: only the fixed homes hide Back; the customer side is unchanged.

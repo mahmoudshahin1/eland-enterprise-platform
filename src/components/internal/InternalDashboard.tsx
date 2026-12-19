@@ -1,6 +1,5 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { InternalPortalTab } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { DashboardStatCard } from '../common/DashboardStatCard';
 import { DashboardShell } from '../dashboard/DashboardShell';
@@ -9,18 +8,13 @@ import { useCompanyOverview } from '../dashboard/useDashboardData';
 import { overviewCardLink, overviewFlowLink, overviewLinkAccess } from '../dashboard/dashboardLinks';
 import { countLabel } from '../../utils/plainCounts';
 
-interface InternalDashboardProps {
-  /** Kept for the shell; the overview has no actions of its own. */
-  onNavigateTab?: (tab: InternalPortalTab) => void;
-}
-
 /**
- * The internal home (item 30): a read-only overview of the whole company that every internal user can
- * open, one section per department, read from one server summary. It has no actions: a number opens
- * its list only where the reader's role can open that list, otherwise it is plain text. Each
- * department keeps its own dashboard.
+ * The company overview (item 30): a read-only view of the whole company that every internal user can open, one
+ * section per department, read from one server summary. It has no actions: a number opens its list only where the
+ * reader's role can open that list, otherwise it is plain text. Since R5 it is part of each user's home page (the
+ * page itself for the administrator, the Auditor and the Report viewer; folded under the role's own work for the rest).
  */
-export const InternalDashboard: React.FC<InternalDashboardProps> = () => {
+export const InternalDashboard: React.FC<{ note?: string }> = ({ note = 'Read-only. Each number opens its list where your role can open it.' }) => {
   const { currentUser, hasPermission } = useAuth();
   const navigate = useNavigate();
   const overview = useCompanyOverview();
@@ -29,24 +23,13 @@ export const InternalDashboard: React.FC<InternalDashboardProps> = () => {
 
   return (
     <div className="space-y-6" data-testid="company-overview">
-      <section className="relative overflow-hidden bg-[#0050a2] px-[26px] py-6 text-white">
-        <img src="/customer-home/hero-drums.jpg" alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-[0.22]" />
-        <div className="relative min-w-0">
-          <span className="block text-[12px] tracking-[0.14em] text-[#ccdcec]">INTERNAL WORKSPACE · COMPANY OVERVIEW</span>
-          <h1 className="mt-1 text-[30px] font-normal uppercase leading-tight text-white">
-            Welcome back{currentUser?.fullName ? `, ${currentUser.fullName.split(' ')[0]}` : ''}
-          </h1>
-          <p className="mt-1.5 max-w-3xl text-[15px] text-[#eef4fa]">Where the work stands in every department today.</p>
-        </div>
-      </section>
-
       <DashboardShell
         generatedAt={data?.generatedAt}
         nowMs={overview.nowMs}
         loading={overview.loading}
         error={overview.error}
         onRefresh={() => void overview.refresh()}
-        note="Read-only. Each department has its own dashboard for its work."
+        note={note}
         attention={
           data
             ? (data.attention ?? []).map((a) => {

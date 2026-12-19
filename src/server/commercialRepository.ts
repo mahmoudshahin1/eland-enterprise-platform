@@ -1,4 +1,5 @@
 import { resolveInquiryProcess } from './inquiryProcessRepository';
+import { assertMayViewLineCostBreakdown } from './lineCostingAccess';
 import { Prisma, InquiryStatus, InquiryLineStatus, QuotationStatus } from '@prisma/client';
 import { lineToleranceLocksDrumTolerance, resolveLineTolerance } from '../domain/drumScheduleSummary';
 import { applyCostingOverrides, type CostingInputOverrides } from './costing/costingInputOverrides';
@@ -3010,6 +3011,8 @@ export async function getQuotationCosting(quotationId: string, actor: RequestAct
     (err as Error & { code: string }).code = 'UNAUTHORIZED';
     throw err;
   }
+  // Every line's cost breakdown: not for a Sales representative on a Sales quotation (the Costing workbench rule).
+  await assertMayViewLineCostBreakdown(actor, quotation.inquiryId);
 
   return {
     quotationId: quotation.id,

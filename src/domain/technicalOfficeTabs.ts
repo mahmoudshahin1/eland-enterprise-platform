@@ -1,17 +1,21 @@
 /**
  * Which tabs the Technical Office page shows, and which one opens (pure).
  *
- * - The Technical Office manager sees only two (R3): Dashboard (cards, regions, engineers, per week or
- *   month) and Incoming (every Sales quotation and VIP request that comes to the office, with Take,
- *   Assign, Delegate and Open), and lands on the Dashboard. The administrator has both too, beside his
- *   own tabs. The old Assign tab and Live dashboard links redirect (managerLegacyLink).
+ * - The Technical Office manager's Dashboard (R3: cards, regions, engineers, per week or month) is the first part of
+ *   his home page (/internal, R5); his Technical Office page is Incoming (every Sales quotation and VIP request that
+ *   comes to the office, with Take, Assign, Delegate and Open), with a Home tab back to the home page. Old Dashboard
+ *   links open the home page (technicalOfficeManagerHomeRedirect). The administrator keeps the Dashboard here as
+ *   "Manager dashboard", beside his own tabs. The old Assign tab and Live dashboard links redirect (managerLegacyLink).
  * - Design Workbench is gone (items 24, 33): `?tab=design` (old links, My Work's "open design") goes to
  *   the VIP Custom Cables build page instead.
  * - Engineers keep My Work and the Quotation box, and open their VIP Custom Cables workspace from a tab;
  *   administrators and team supervisors keep the rest.
  */
 
-export type TechnicalOfficeTabId = 'dashboard' | 'queue' | 'overview' | 'my-work' | 'quotations' | 'manager-dashboard' | 'incoming' | 'vip-cables';
+export type TechnicalOfficeTabId = 'dashboard' | 'queue' | 'overview' | 'my-work' | 'quotations' | 'manager-dashboard' | 'incoming' | 'vip-cables' | 'home';
+
+/** Every internal user's home page (R5). */
+export const INTERNAL_HOME_PAGE = '/internal';
 
 /** VIP Custom Cables (item 20): the list grouped by inquiry, and one build page per inquiry. */
 export const VIP_CABLES_PATH = '/internal/technical-office/vip-cables';
@@ -27,7 +31,7 @@ export function vipRequestBuildPath(requestId: string): string {
 }
 
 /** Tabs that open a page of their own instead of a section of the Technical Office page. */
-const TAB_PAGES: Partial<Record<TechnicalOfficeTabId, string>> = { 'vip-cables': VIP_CABLES_PATH };
+const TAB_PAGES: Partial<Record<TechnicalOfficeTabId, string>> = { 'vip-cables': VIP_CABLES_PATH, home: INTERNAL_HOME_PAGE };
 
 export function technicalOfficeTabPage(id: TechnicalOfficeTabId): string | null {
   return TAB_PAGES[id] ?? null;
@@ -66,7 +70,7 @@ export interface TechnicalOfficeTab {
 export function technicalOfficeTabs(v: TechnicalOfficeViewer): TechnicalOfficeTab[] {
   if (v.manager) {
     return [
-      { id: 'manager-dashboard', label: 'Dashboard' },
+      { id: 'home', label: 'Home' },
       { id: 'incoming', label: 'Incoming' },
     ];
   }
@@ -97,13 +101,26 @@ export function initialTechnicalOfficeTab(rawTab: string, v: TechnicalOfficeView
   if (visible.includes(tab as TechnicalOfficeTabId)) return tab as TechnicalOfficeTabId;
   // Nothing (or a tab this viewer does not have) asked for: each role opens on its own screen.
   // (Old `?tab=quotations` and `?tab=quotations-live` links of the manager redirect before this: managerLegacyLink.)
-  if (v.manager) {
-    // Old links to the manager's retired tabs (Dispatch Queue, My Work, Manager View) open Incoming;
-    // the old office follow-up (Dashboard) and nothing at all open the Dashboard.
-    if (tab && tab !== 'dashboard') return 'incoming';
-    return 'manager-dashboard';
-  }
+  // The manager's Technical Office page is Incoming: old links to his retired tabs (Dispatch Queue, My Work, Manager
+  // View) open it. (Links to his Dashboard open the home page before this: technicalOfficeManagerHomeRedirect.)
+  if (v.manager) return 'incoming';
   if (!tab && !v.systemAdmin && v.canSeeQuotationBox) return 'quotations';
   if (v.engineerOnly) return 'my-work';
   return 'dashboard';
+}
+
+/** The manager's old Dashboard links: no tab, the old office follow-up (`dashboard`), `manager-dashboard` or `home`. */
+const MANAGER_HOME_TABS = new Set(['', 'dashboard', 'manager-dashboard', 'home']);
+
+/**
+ * R5: the Technical Office manager's Dashboard is on his home page. A link to it on the Technical Office page opens the
+ * home page, keeping its follow-up page (`?follow=office|team:<REGION>|engineer:<id>`). Null: not such a link, or not
+ * the manager (the administrator keeps the Dashboard on this page).
+ */
+export function technicalOfficeManagerHomeRedirect(search: string, v: Pick<TechnicalOfficeViewer, 'manager'>): string | null {
+  if (!v.manager) return null;
+  const p = new URLSearchParams(search);
+  if (!MANAGER_HOME_TABS.has((p.get('tab') || '').trim()) || p.get('request')) return null;
+  const follow = p.get('follow');
+  return follow ? `${INTERNAL_HOME_PAGE}?${new URLSearchParams({ follow }).toString()}` : INTERNAL_HOME_PAGE;
 }

@@ -16,6 +16,11 @@ import { installDom, mount, skip, type FetchCall, type TestUser } from '../dashb
 import { TechnicalOffice } from '../internal/TechnicalOffice';
 import { TechnicalOfficeManagerDashboard } from './TechnicalOfficeManagerDashboard';
 import { TechnicalOfficeIncomingPage } from './TechnicalOfficeIncomingPage';
+import { useLocation } from 'react-router-dom';
+import { HomePage } from '../home/HomePage';
+
+/** The two pages the manager moves between (R5): his home page (/internal, his Dashboard first) and the Technical Office page. */
+const ManagerPages: React.FC = () => (useLocation().pathname === '/internal' ? <HomePage /> : <TechnicalOffice />);
 import { regionProgress } from '../../domain/technicalOfficeManagerOverview';
 
 const NOW = new Date().toISOString();
@@ -458,34 +463,58 @@ describe('R3 TO manager pages in a real DOM', { skip }, () => {
     await ui.waitFor(() => ui.all('[role="status"]').some((s) => /Q26-00043 is delegated/.test(s.textContent || '')), 'the notice');
   });
 
-  it('The page: the manager has Dashboard and Incoming, lands on the Dashboard and switches with the tabs', async () => {
-    const { ui } = await start(<TechnicalOffice />, '/internal/technical-office');
-    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="to-manager-dashboard"]')), 'the Dashboard');
-    assert.deepEqual(toTabs(ui.host), ['Dashboard', 'Incoming']);
-    await ui.click(ui.button('Incoming'));
-    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="to-incoming-page"]')), 'the Incoming page');
-    assert.equal(new URLSearchParams(ui.where.search).get('tab'), 'incoming');
-    // A Dashboard card opens Incoming afresh with its filter, even with Incoming open.
-    await ui.click(ui.button('Dashboard'));
-    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="manager-cards"]')), 'the cards');
+  it('The page: the manager has Home and Incoming; his Dashboard is on the home page, and Home returns to it (R3, R5)', async () => {
+    const { ui } = await start(<ManagerPages />, '/internal/technical-office');
+    // The Technical Office with no tab is his old Dashboard link: it opens the home page.
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="to-manager-dashboard"]')), 'the Dashboard on the home page');
+    assert.deepEqual([ui.where.path, ui.where.search], ['/internal', '']);
+    assert.equal(ui.byTestId('home-page').getAttribute('data-work'), 'technical_office_manager');
+    // A Dashboard card opens Incoming with its filter.
     await ui.click(ui.card('Late'));
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="to-incoming-page"]')), 'the Incoming page');
     assert.match(ui.byTestId('incoming-title').textContent || '', /^All open · Late/);
+    assert.deepEqual(toTabs(ui.host), ['Home', 'Incoming']);
+    await ui.click(ui.button('Home'));
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="manager-cards"]')), 'back on the home page');
+    assert.equal(ui.where.path, '/internal');
+    // The home page's main button opens Incoming.
+    await ui.click(ui.byTestId('home-open-work'));
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="to-incoming-page"]')), 'Incoming from the home page');
+    assert.deepEqual(search(ui.where.search), { tab: 'incoming' });
+  });
+
+  it('The home page: the whole office and an engineer open their follow-up pages there; Back returns to the home page (R5)', async () => {
+    const { ui } = await start(<ManagerPages />, '/internal');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="manager-office-row"]')), 'the Dashboard');
+    await ui.click(ui.button('Whole office', ui.byTestId('manager-office-row')));
+    await ui.waitFor(() => ui.host.querySelector('[data-testid="follow-title"]')?.textContent === 'Whole office', 'the office page');
+    assert.deepEqual([ui.where.path, search(ui.where.search)], ['/internal', { follow: 'office' }]);
+    assert.equal(ui.host.querySelector('[data-testid="home-company-overview"]'), null, 'a follow-up page in place of the home page');
+    await ui.click(ui.button('Back'));
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="manager-engineers"]')), 'back on the home page');
+    assert.deepEqual([ui.where.path, ui.where.search], ['/internal', '']);
+    const omar = ui.all('[data-testid="manager-engineer-row"]').find((r) => r.textContent?.includes('Omar Engineer'))!;
+    await ui.click(ui.button('Omar Engineer', omar));
+    await ui.waitFor(() => ui.host.querySelector('[data-testid="follow-title"]')?.textContent === 'Omar Engineer', 'the engineer page');
+    assert.deepEqual([ui.where.path, search(ui.where.search)], ['/internal', { follow: 'engineer:e1' }]);
   });
 
   it('The page: old Assign and Live dashboard links open the new pages with the same filters', async () => {
-    const cases: Array<[string, string, Record<string, string>]> = [
-      ['/internal/technical-office?tab=quotations&view=late&source=VIP', 'to-incoming-page', { tab: 'incoming', view: 'open', due: 'late', source: 'VIP' }],
-      ['/internal/technical-office?tab=quotations-live', 'to-manager-dashboard', { tab: 'manager-dashboard' }],
-      ['/internal/technical-office?tab=quotations-live&card=inBox', 'to-incoming-page', { tab: 'incoming', view: 'unassigned' }],
-      ['/internal/technical-office?tab=quotations-live&follow=engineer:e1', 'team-follow-up', { tab: 'manager-dashboard', follow: 'engineer:e1' }],
-      ['/internal/technical-office?tab=quotations-live&follow=office', 'team-follow-up', { tab: 'manager-dashboard', follow: 'office' }],
-      ['/internal/technical-office?tab=quotations-live&card=returnedToSales', 'to-manager-dashboard', { tab: 'manager-dashboard' }],
-      ['/internal/technical-office?tab=dashboard', 'to-manager-dashboard', { tab: 'dashboard' }],
+    // R5: the Dashboard and its follow-up pages are on the home page (/internal).
+    const cases: Array<[string, string, string, Record<string, string>]> = [
+      ['/internal/technical-office?tab=quotations&view=late&source=VIP', 'to-incoming-page', '/internal/technical-office', { tab: 'incoming', view: 'open', due: 'late', source: 'VIP' }],
+      ['/internal/technical-office?tab=quotations-live', 'to-manager-dashboard', '/internal', {}],
+      ['/internal/technical-office?tab=quotations-live&card=inBox', 'to-incoming-page', '/internal/technical-office', { tab: 'incoming', view: 'unassigned' }],
+      ['/internal/technical-office?tab=quotations-live&follow=engineer:e1', 'team-follow-up', '/internal', { follow: 'engineer:e1' }],
+      ['/internal/technical-office?tab=quotations-live&follow=office', 'team-follow-up', '/internal', { follow: 'office' }],
+      ['/internal/technical-office?tab=quotations-live&card=returnedToSales', 'to-manager-dashboard', '/internal', {}],
+      ['/internal/technical-office?tab=dashboard', 'to-manager-dashboard', '/internal', {}],
+      ['/internal/technical-office?tab=manager-dashboard', 'to-manager-dashboard', '/internal', {}],
     ];
-    for (const [url, page, query] of cases) {
-      const { ui } = await start(<TechnicalOffice />, url);
+    for (const [url, page, path, query] of cases) {
+      const { ui } = await start(<ManagerPages />, url);
       await ui.waitFor(() => Boolean(ui.host.querySelector(`[data-testid="${page}"]`)), `${url} opens ${page}`);
+      assert.equal(ui.where.path, path, url);
       assert.deepEqual(search(ui.where.search), query, url);
       await ui.unmount();
       env?.restore();

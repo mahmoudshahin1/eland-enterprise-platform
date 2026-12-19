@@ -1,4 +1,5 @@
 import { offerStatusLabel } from '../../domain/inquiryPortalLifecycle';
+import { isSalesRepresentativeOnly } from '../../domain/lineCostingAccess';
 import { buildInquiryVersionView } from './inquiryVersionPresentation';
 import { InquiryVersionBanner } from './InquiryVersionBanner';
 import { InquiryHeaderNav } from './InquiryHeaderNav';
@@ -230,7 +231,6 @@ import { isSalesQuotationRecord, recordNoun } from '../../domain/salesQuotationN
 import { versionWhereNowLabel } from '../../domain/quotationFlow';
 import { GenerateQuotationHeaderButton, showHeaderGenerateQuotation } from './GenerateQuotationHeaderButton';
 import { salesSectionShownTabs, salesSectionTab, type SalesPageEmbed } from './salesPageEmbed';
-import { userRoleCodes } from '../../domain/salesQuotationPage';
 import { SalesDetailsActions } from './SalesDetailsActions';
 
 interface CommercialInquiryDetailProps {
@@ -1097,15 +1097,11 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   );
   // A Sales representative (not a manager, administrator or Costing user) on a Sales quotation: no Costing
   // workbench or Audit Trail tab.
-  const salesRepresentativeOnly = useMemo(() => {
-    const roles = userRoleCodes(currentUser);
-    return (
-      roles.has('SALES_REPRESENTATIVE') &&
-      !roles.has('SALES_MANAGER') &&
-      !roles.has('SYSTEM_ADMINISTRATOR') &&
-      !hasPermission('costingPricing')
-    );
-  }, [currentUser?.roles, currentUser?.role, hasPermission]);
+  // The same rule the server applies to the line costing endpoints (src/domain/lineCostingAccess.ts).
+  const salesRepresentativeOnly = useMemo(
+    () => isSalesRepresentativeOnly({ roles: currentUser?.roles, role: currentUser?.role, hasCostingPricing: hasPermission('costingPricing') }),
+    [currentUser?.roles, currentUser?.role, hasPermission]
+  );
   const v2CuttingDrumsBridgeTab = isV2Inquiry
     ? cuttingDrumsWorkspace.v2BridgeTabs[0] ?? null
     : null;
