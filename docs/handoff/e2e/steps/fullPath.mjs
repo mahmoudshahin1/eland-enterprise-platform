@@ -1,5 +1,6 @@
 // Full path from the real buttons, start to end, on quotations of their own (independent of qa..qe):
-//   fullPathApproved  — Sales -> TO (an approved Cable Master cable, 8-digit number + BOM) -> Costing -> Sales offer.
+//   fullPathApproved  — Sales -> TO (an approved Cable Master cable, 8-digit number + BOM) -> Costing -> Sales offer
+//                       on the quotation's own page: Create draft, Price, a Sales manager approves the pricing (D2), Issue.
 //   fullPathNewCable  — Sales -> TO engineer builds a new cable (number, construction, BOM) -> TO manager approves
 //                       -> Costing -> Sales offer; and before the approval Sales cannot make the offer, with a clear reason.
 // Each check row is one step of the table in the report (who, what was pressed, what happened).
@@ -7,6 +8,7 @@ import { loginAs } from '../harness.mjs';
 import { fillNewQuotation, OFFLINE_CUSTOMER, QNUM } from './sales.mjs';
 import { openQuotation, gridRows, PDF, cutLine, waitTechPage, blur } from './to.mjs';
 import { decide } from './to2.mjs';
+import { headerTitle, nextStepText, offerNote, offerPanel, offerStatus, offerText, openOffer, pressOfferStep, stepButton, stepLabels, waitStep } from '../salesPage.mjs';
 
 export const APPROVED_CABLE = '91000070';
 
@@ -143,64 +145,63 @@ async function costingDone(ctx, report, q, tag, n, after = null) {
   return n;
 }
 
-async function openRegisterQuotationTab(s, q) {
-  await s.go(`/internal/quotations?inquiry=${q.id}`);
-  await s.waitFor(() => s.has(q.number) && s.findClickable('Overview', { exact: true }), { what: `register ${q.number}`, timeout: 20000 });
-  await s.settle(1000);
-  await s.click(s.findClickable(/^Quotation\s*\d*$/), { settle: 1500 });
-  await s.waitFor(() => s.has('V2 Quotation') && (s.findClickable('Create draft', { exact: true }) || s.findClickable('Price', { exact: true })), { what: 'V2 quotation panel', timeout: 20000 }).catch(() => {});
-}
-function v2Panel(s) {
-  const h = s.all('h3').find((e) => s.text(e) === 'V2 Quotation');
-  return h ? h.closest('.border') || h.parentElement.parentElement.parentElement : null;
-}
-function panelText(s) { const p = v2Panel(s); return p ? s.text(p) : ''; }
+const OFFER_STEPS = /^(Create draft|Price|Approve pricing|Issue)( \(off\))?$/;
 
-async function pressPanel(s, label) {
-  const p = v2Panel(s);
-  const b = p && s.findClickable(label, { root: p, exact: true });
-  if (!b) return { pressed: false, text: panelText(s) };
-  const n1 = s.requests.length;
-  await s.click(b, { settle: 2500 });
-  const refresh = () => s.findClickable('Refresh', { root: v2Panel(s) });
-  await s.waitFor(() => s.requests.slice(n1).some((r) => r.method !== 'GET') && refresh() && !refresh().disabled, { timeout: 20000, what: `${label} done` }).catch(() => {});
-  await s.settle(1000);
-  const posts = s.requests.slice(n1).filter((r) => r.method !== 'GET');
-  return { pressed: true, disabled: b.disabled, statuses: posts.map((r) => `${r.method} ${r.url.replace(/^https?:\/\/[^/]+/, '')} ${r.status}`), text: panelText(s) };
-}
-
-/** Sales: Quotation tab, Create draft, then as far as the panel goes (Price, Approve pricing, Issue). */
+/**
+ * Sales makes the offer on the quotation's own page (R2), every step pressed in its header: the owner
+ * (sales.local.1) presses Create draft and Price; a Sales manager (sales.local.manager) approves the pricing (D2: never
+ * the owner or whoever priced it); the owner presses Issue.
+ */
 async function salesOffer(ctx, report, q, tag, n) {
   const s = await loginAs('sales.local.1');
   ctx.sessions.push(s);
-  await openRegisterQuotationTab(s, q);
-  const before = panelText(s);
-  report.note(`${tag}: Quotation tab before Create draft: ${before.slice(0, 600)}`);
+  await openOffer(s, q);
+  const create = await waitStep(s, 'Create draft');
+  const before = offerText(s);
+  report.note(`${tag}: Offer section before Create draft: ${before.slice(0, 600)}`);
   // The panel's status line is the Issue-stage readiness (cutting/drum/costing), shown even when a draft can be made.
   if (/BLOCKED/.test(before)) report.note(`${tag}: UI clarity: before Create draft the panel already shows BLOCKED with the Issue-stage reasons, although Create draft works.`);
-  report.check(`${tag} ${n++}. Sales opens the quotation, Quotation tab: the V2 panel offers Create draft`, Boolean(s.findClickable('Create draft', { exact: true, root: v2Panel(s) })), before.slice(0, 400));
-  const r1 = await pressPanel(s, 'Create draft');
-  report.check(`${tag} ${n++}. Sales presses Create draft: the offer draft is created`, r1.pressed && /Create draft succeeded|Draft created/.test(r1.text) && !s.findClickable('Create draft', { exact: true }), `${(r1.statuses || []).join(', ')} :: ${r1.text.slice(0, 500)}`);
-  ctx.state.fp[tag + 'Draft'] = /Create draft succeeded|Draft created/.test(r1.text);
-  if (!/Create draft succeeded|Draft created/.test(r1.text)) return n;
+  report.check(`${tag} ${n++}. Sales opens the quotation's page, Offer: no draft yet, and the next step in the header is Create draft`, Boolean(create) && nextStepText(s) === 'Create draft' && /No quotation draft yet/.test(before), `${headerTitle(s)} · steps ${stepLabels(s).join('|')} :: ${before.slice(0, 300)}`);
+  if (!create) return n;
+  const r1 = await pressOfferStep(s, q, 'Create draft');
+  const drafted = r1.pressed && r1.posted && r1.message === 'Draft created.' && !stepButton(s, 'Create draft');
+  report.check(`${tag} ${n++}. Sales presses Create draft: the offer draft is created`, drafted, `${(r1.statuses || []).join(', ')} :: ${r1.status} :: ${r1.text.slice(0, 500)}`);
+  ctx.state.fp[tag + 'Draft'] = drafted;
+  if (!drafted) return n;
   // Costing done locked a V2 costing for every cable, so Price, Approve pricing and Issue all go through.
-  const posted = (r, path) => (r.statuses || []).some((x) => new RegExp(`^POST \\S*/quotation${path} 2\\d\\d$`).test(x));
-  const r2 = await pressPanel(s, 'Price');
-  const priced = r2.pressed && /Price succeeded|Priced\./.test(r2.text) && posted(r2, '/price');
-  report.check(`${tag} ${n++}. Sales presses Price: the offer is priced from the locked costing`, priced, `${(r2.statuses || []).join(', ')} :: ${r2.text.slice(0, 500)}`);
-  ctx.state.fp[tag + 'Price'] = { ok: priced, text: r2.text.slice(0, 900), statuses: r2.statuses };
+  await waitStep(s, 'Price');
+  const r2 = await pressOfferStep(s, q, 'Price');
+  const total = s.text(s.document.querySelector('[data-testid="sales-quotation-offer-total"]') || s.document.createElement('i'));
+  const priced = r2.pressed && r2.posted && r2.message === 'Priced.' && /^Priced, waiting for approval/.test(r2.status) && Boolean(total);
+  report.check(`${tag} ${n++}. Sales presses Price: the offer is priced from the locked costing (the header shows its total)`, priced, `${(r2.statuses || []).join(', ')} :: ${r2.status} · total "${total}" :: ${r2.text.slice(0, 500)}`);
+  ctx.state.fp[tag + 'Price'] = { ok: priced, text: r2.text.slice(0, 900), statuses: r2.statuses, total };
   if (!priced) return n;
-  const r3 = await pressPanel(s, 'Approve pricing');
-  const approved = r3.pressed && /Approve pricing succeeded|Pricing approved\./.test(r3.text) && posted(r3, '/approve');
-  report.check(`${tag} ${n++}. Sales presses Approve pricing: the pricing is approved`, approved, `${(r3.statuses || []).join(', ')} :: ${r3.text.slice(0, 500)}`);
+  // D2: the owner, who priced it, is not offered Approve pricing; the header says a Sales manager approves.
+  const waiting = offerNote(s);
+  report.check(`${tag} ${n++}. The owner who priced it is not offered Approve pricing: the header says a Sales manager approves it`, !s.findClickable('Approve pricing', { exact: true }) && /Sales manager/.test(waiting), `note "${waiting}" · steps ${stepLabels(s).join('|')}`);
+
+  const m = await loginAs('sales.local.manager');
+  ctx.sessions.push(m);
+  await openOffer(m, q);
+  const approve = await waitStep(m, 'Approve pricing');
+  report.check(`${tag} ${n++}. A Sales manager (sales.local.manager) opens it: priced, waiting for approval, at the same total, and Approve pricing is the next step`, Boolean(approve) && nextStepText(m) === 'Approve pricing' && /^Priced, waiting for approval/.test(offerStatus(m)) && m.text(m.document.querySelector('[data-testid="sales-quotation-offer-total"]') || m.document.createElement('i')) === total, `${offerStatus(m)} · steps ${stepLabels(m).join('|')} :: ${offerText(m).slice(0, 300)}`);
+  if (!approve) return n;
+  const r3 = await pressOfferStep(m, q, 'Approve pricing');
+  const approved = r3.pressed && r3.posted && r3.message === 'Pricing approved.' && /^Pricing approved/.test(r3.status);
+  report.check(`${tag} ${n++}. The Sales manager presses Approve pricing: the pricing is approved`, approved, `${(r3.statuses || []).join(', ')} :: ${r3.status} :: ${r3.text.slice(0, 500)}`);
   ctx.state.fp[tag + 'Approve'] = { ok: approved, text: r3.text.slice(0, 900), statuses: r3.statuses };
   if (!approved) return n;
-  const issue = await s.waitFor(() => { const b = s.findClickable('Issue', { exact: true, root: v2Panel(s) }); return b && !b.disabled ? b : null; }, { what: 'Issue enabled', timeout: 15000 }).catch(() => null);
-  report.check(`${tag} ${n++}. After approval the Issue button is enabled`, Boolean(issue), panelText(s).slice(0, 500));
+
+  // The owner opens it again (a fresh load): Issue is the next step once it is ready.
+  await openOffer(s, q);
+  const issue = await waitStep(s, 'Issue');
+  report.check(`${tag} ${n++}. After approval the owner's next step is Issue, enabled`, Boolean(issue) && nextStepText(s) === 'Issue', `${offerStatus(s)} · steps ${stepLabels(s).join('|')} :: ${offerText(s).slice(0, 500)}`);
   if (!issue) return n;
-  const r4 = await pressPanel(s, 'Issue');
-  const issued = r4.pressed && /Issue succeeded|Quotation issued\./.test(r4.text) && posted(r4, '/issue') && !s.findClickable('Price', { exact: true, root: v2Panel(s) });
-  report.check(`${tag} ${n++}. Sales presses Issue: the quotation is issued (no more Price or Approve)`, issued, `${(r4.statuses || []).join(', ')} :: ${r4.text.slice(0, 500)}`);
+  const r4 = await pressOfferStep(s, q, 'Issue');
+  // No offer step is left anywhere on the page, not only in the header (the Offer panel's own buttons included).
+  const leftOnPage = ['Price', 'Approve pricing'].filter((label) => s.findClickable(label, { exact: true }));
+  const issued = r4.pressed && r4.posted && r4.message === 'Quotation issued.' && /^Issued on/.test(r4.status) && !r4.steps.some((t) => OFFER_STEPS.test(t)) && leftOnPage.length === 0;
+  report.check(`${tag} ${n++}. Sales presses Issue: the quotation is issued (no more Price, Approve pricing or Issue)`, issued, `${(r4.statuses || []).join(', ')} :: ${r4.status} · steps ${(r4.steps || []).join('|')} · still on the page: ${leftOnPage.join('|') || 'none'} :: ${r4.text.slice(0, 500)}`);
   ctx.state.fp[tag + 'Issue'] = issued ? 'issued' : 'not issued';
   return n;
 }
@@ -302,24 +303,23 @@ export async function fullPathNewCable(ctx, report) {
   const rel = decisionButton(s, 'Release');
   report.check(`${tag} ${n++}. Release is disabled while the new cable waits, with a clear reason`, rel && rel.disabled && /approve the new cable on line 1/.test(`${rel.title || ''} ${s.text(s.document.querySelector('[data-testid="techquote-decisions"]'))}`), rel ? `disabled=${rel.disabled} title=${rel.title || ''} :: ${s.text(s.document.querySelector('[data-testid="techquote-decisions"]')).slice(0, 300)}` : 'no Release');
 
-  // Sales tries before the approval.
+  // Sales tries before the approval: the quotation's page, Offer.
   {
     const ss = await loginAs('sales.local.1');
     ctx.sessions.push(ss);
-    await openRegisterQuotationTab(ss, q);
-    const text = panelText(ss);
-    const create = ss.findClickable('Create draft', { exact: true, root: v2Panel(ss) });
-    let after = text;
-    let statuses = [];
-    if (create && !create.disabled) {
-      const r = await pressPanel(ss, 'Create draft');
-      after = r.text;
-      statuses = r.statuses || [];
-    }
-    const shown = after || ss.text(main(ss)).slice(0, 600);
-    report.note(`${tag}: Sales before approval: ${statuses.join(', ')} :: ${shown.slice(0, 700)}`);
-    report.check(`${tag} ${n++}. Before the manager approves, Sales (sales.local.1) opens the Quotation tab and presses Create draft: no draft, and the reason says why`,
-      !/Create draft succeeded|Draft created/.test(shown) && /waiting for the Technical Office manager's approval|not been released yet|Technical Office|after Costing finishes/.test(shown), shown.slice(0, 500));
+    await openOffer(ss, q);
+    const steps = stepLabels(ss);
+    const panel = offerPanel(ss);
+    const shown = offerText(ss);
+    // The reason is read from the Offer panel only (QuotationSectionV2's WAITING_FOR_COSTING_TEXT, or the server's
+    // reasons in src/domain/quotationFlow.ts / cableLibrary/lineNewCable.ts), never from the page's other text.
+    const reason = /after Costing finishes|waiting for the Technical Office manager's approval|not been released yet/.test(shown);
+    // No draft: the panel waits for Costing (v2-quotation-waiting-costing) or says it has none; it never says one was made.
+    const noDraft = Boolean(panel) && Boolean(panel.querySelector('[data-testid="v2-quotation-waiting-costing"]') || /No quotation draft yet/.test(shown)) && !/Draft created/.test(shown);
+    report.note(`${tag}: Sales before approval: steps ${steps.join('|')} :: ${shown.slice(0, 700)}`);
+    report.check(`${tag} ${n++}. Before the manager approves, Sales (sales.local.1) opens the quotation's page, Offer: no Create draft step, no draft, and the Offer panel says why`,
+      Boolean(panel) && !steps.includes('Create draft') && noDraft && reason,
+      `${panel ? 'panel' : 'NO offer panel'} · steps ${steps.join('|')} :: ${shown.slice(0, 500)}`);
   }
 
   // The TO manager approves.

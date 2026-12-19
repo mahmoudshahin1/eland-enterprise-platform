@@ -553,6 +553,7 @@ src/server/customerReplyOnBehalf.db.test.ts
 src/components/sales-quotation/SalesQuotationCustomerReply.dom.test.tsx
 src/components/inquiry-quotation/new-quotation/newQuotationCatalog.dom.test.tsx
 src/components/sales-quotation/salesTimesAndReplyNote.test.tsx
+src/components/sales-quotation/salesPageE2eHelpers.dom.test.tsx
 scripts/writeManifest.test.ts
 scripts/compareTscErrors.test.ts
 scripts/e2eServerGuard.test.ts

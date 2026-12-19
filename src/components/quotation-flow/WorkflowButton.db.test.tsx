@@ -1,10 +1,13 @@
 /**
  * WP-T, in a browser DOM (jsdom) against the real routes and database:
- * - the Workflow button as Sales (Sales path workspace), as the Technical Office engineer (TO quotation page)
- *   and as Costing (Costing box): it opens the tracking view with where the quotation came from, the route,
- *   who has it now and every step with its times;
- * - an older version opens read-only with "You're viewing V1; V2 is the newest", and Copy to new version on it
- *   (Sales owner) makes a new newest version; the engineer sees the same banner without the copy button.
+ * - the Workflow button as the Technical Office engineer (TO quotation page) and as Costing (Costing box): it opens
+ *   the tracking view with where the quotation came from, the route, who has it now and every step with its times;
+ * - Sales (R2): the one Sales quotation page shows the same facts on its Technical Office & Costing section (the
+ *   header's where-now, the results, and the progress tracker: Created by Sales, each move between departments,
+ *   every step with its times). The page has no Workflow button of its own since R2 (98527b4);
+ * - an older version opens read-only with "You're viewing V1; V2 is the newest" on the Sales page, and Copy to new
+ *   version (the page header's step, Sales owner) makes a new newest version; the engineer sees the same banner
+ *   without the copy button.
  *
  * jsdom is not a dependency of the app; the test runs when it is found (JSDOM_PATH or the e2e tools folder)
  * and DATABASE_URL is set.
@@ -49,6 +52,8 @@ describe('Workflow button and older versions: real buttons', { skip }, () => {
   const groups: string[] = [];
   let flowId = '';
   let olderId = '';
+  /** Set by the copy test: the copy notice seen on the V3 page, or why it was not. */
+  let copyNotice: Promise<string | Error> | null = null;
 
   const doc = () => win.document;
   const byTestId = (id: string) => [...doc().querySelectorAll(`[data-testid="${id}"]`)] as HTMLElement[];
@@ -94,6 +99,34 @@ describe('Workflow button and older versions: real buttons', { skip }, () => {
     assert.deepEqual(route, ['Sales', 'Technical Office', 'Costing'], 'the departments in order');
     assert.match(one('workflow-now').textContent ?? '', holderPattern);
     const labels = byTestId('flow-tracker-step').map((s) => s.querySelector('[data-testid="flow-tracker-step-label"]')?.textContent ?? s.textContent ?? '');
+    for (const step of ['Created', 'Sent to the Technical Office', 'Taken', 'Released']) {
+      assert.ok(labels.some((l) => l.includes(step)), `step ${step}: ${labels.join(' | ')}`);
+    }
+    assert.match(t, /Technical Office → Costing/, 'each step says where it went');
+    assert.match(t, /Stayed |There .* so far/, 'each step says how long it stayed');
+  }
+
+  /**
+   * The same facts on the Sales quotation page (R2), read from its header and its Technical Office & Costing section:
+   * where it came from (the first step, Created by Sales, with who), the departments in order (each move between
+   * departments), who has it now (where now and the Costing result) and every step with where it went and how long.
+   */
+  function assertSalesPageWorkflow(section: HTMLElement, holderPattern: RegExp) {
+    const t = section.textContent ?? '';
+    const steps = [...section.querySelectorAll('[data-testid="flow-tracker-step"]')] as HTMLElement[];
+    const first = steps[0];
+    assert.match(first?.textContent ?? '', /^Created/, 'the first step is Created');
+    assert.match(first?.textContent ?? '', new RegExp(`Sales.*Sales ${stamp}`), 'created by Sales, with who');
+    const tos = steps
+      .map((li) => li.querySelector('[data-testid="flow-tracker-step-move"] > span > span')?.textContent?.trim())
+      .filter((d): d is string => Boolean(d));
+    const route = ['Sales', ...tos].filter((d, i, all) => i === 0 || all[i - 1] !== d);
+    assert.deepEqual(route, ['Sales', 'Technical Office', 'Costing'], 'the departments in order');
+    assert.match(one('sales-quotation-where-now').textContent ?? '', holderPattern);
+    assert.equal(one('sales-result-costing').getAttribute('data-state'), 'at_costing', one('sales-result-costing').textContent ?? '');
+    assert.equal(one('sales-result-technical-office').getAttribute('data-state'), 'released', one('sales-result-technical-office').textContent ?? '');
+    assert.match(one('sales-result-technical-office').textContent ?? '', new RegExp(`Released by Engineer ${stamp}`));
+    const labels = steps.map((li) => li.textContent ?? '');
     for (const step of ['Created', 'Sent to the Technical Office', 'Taken', 'Released']) {
       assert.ok(labels.some((l) => l.includes(step)), `step ${step}: ${labels.join(' | ')}`);
     }
@@ -246,12 +279,16 @@ describe('Workflow button and older versions: real buttons', { skip }, () => {
     }
   });
 
-  it('Sales presses Workflow on the Sales quotation and sees every step, where it went and who has it now', async () => {
-    const { SalesTechnicalPathWorkspace } = await import('./SalesTechnicalPathWorkspace');
-    mount('Sales', '/internal/quotations', React.createElement(SalesTechnicalPathWorkspace, { initialInquiryId: flowId, onOpenQuotation: () => undefined }));
-    const detail = await waitFor('the quotation', () => one('sales-path-detail')?.querySelector('[data-testid="workflow-button"]') && one('sales-path-detail'));
-    const panel = await openWorkflow(detail);
-    assertWorkflow(panel, /^Costing/);
+  it('Sales opens the Sales quotation and sees every step, where it went and who has it now (Technical Office & Costing)', async () => {
+    const { SalesQuotations } = await import('../internal/SalesQuotations');
+    mount('Sales', `/internal/quotations?inquiry=${flowId}`, React.createElement(SalesQuotations));
+    // At Costing the page opens on Technical Office & Costing, with the tracker of every step.
+    const section = await waitFor(
+      'the Technical Office & Costing section',
+      () => one('sales-technical-section') && one('sales-technical-section').querySelectorAll('[data-testid="flow-tracker-step"]').length >= 4 && one('sales-technical-section')
+    );
+    assert.match(one('sales-quotation-header').querySelector('h1')?.textContent ?? '', new RegExp(`^Quotation INQ-${stamp}-1 · V1$`));
+    assertSalesPageWorkflow(section, /^Costing/);
   });
 
   it('the Technical Office engineer presses Workflow on the TO quotation page and sees the same steps', async () => {
@@ -277,24 +314,56 @@ describe('Workflow button and older versions: real buttons', { skip }, () => {
   });
 
   it('an older version opens read-only for Sales; Copy to new version makes the newest version', async () => {
-    const { SalesTechnicalPathWorkspace } = await import('./SalesTechnicalPathWorkspace');
-    mount('Sales', '/internal/quotations', React.createElement(SalesTechnicalPathWorkspace, { initialInquiryId: olderId, onOpenQuotation: () => undefined }));
-    const banner = await waitFor('the older-version banner', () => one('older-version-banner'));
+    const { SalesQuotations } = await import('../internal/SalesQuotations');
+    mount('Sales', `/internal/quotations?inquiry=${olderId}`, React.createElement(SalesQuotations));
+    const banner = await waitFor('the older-version banner', () => {
+      const b = one('inquiry-version-banner');
+      return b && /You're viewing V1/.test(b.textContent ?? '') ? b : null;
+    });
     assert.match(banner.textContent ?? '', /You're viewing V1; V2 is the newest\./);
     assert.match(banner.textContent ?? '', /read-only/);
-    const detail = one('sales-path-detail');
-    const labels = [...detail.querySelectorAll('button')].map((b) => b.textContent?.trim());
+    assert.match(one('sales-quotation-header').textContent ?? '', /Older version · read-only/);
+    const page = one('sales-quotation-page');
+    const labels = [...page.querySelectorAll('button')].map((b) => b.textContent?.trim());
     for (const write of ['Send to Technical Office', 'Save region and priority']) assert.ok(!labels.includes(write), `no ${write} on an older version: ${labels.join(' | ')}`);
-    const copy = one('copy-to-new-version') as HTMLButtonElement;
-    assert.equal(copy.disabled, false, one('older-version-banner').textContent ?? '');
+    // Copy to new version is the page header's one step on an older version (offered once, not in the banner too).
+    const copy = await waitFor('Copy to new version', () => {
+      const b = one('sales-next-step') as HTMLButtonElement | undefined;
+      return b && b.textContent?.trim() === 'Copy to new version' ? b : null;
+    });
+    assert.equal(copy.disabled, false, copy.title);
+    assert.ok(!banner.querySelector('[data-testid="inquiry-version-banner-copy"]'), 'Copy is offered once, in the header');
     click(copy);
-    await waitFor('the new version to open', () => /Copied to a new version/.test(text()) && !one('older-version-banner'));
+    const dialog = await waitFor('the copy dialog', () => one('copy-version-dialog'));
+    const confirm = [...dialog.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Copy to new version') as HTMLButtonElement;
+    assert.equal(confirm.disabled, false, 'a reason is optional for staff');
+    // The notice that confirms the copy is checked on its own below. Watching starts now because a
+    // success notice closes by itself after a short moment: it must show on the V3 page, with V3 open.
+    copyNotice = waitFor('the copy notice on the V3 page', () => {
+      const onV3 = /^Quotation INQ-\S+ · V3$/.test(one('sales-quotation-header')?.querySelector('h1')?.textContent?.trim() ?? '');
+      // Anywhere on the page: a notice dialog, or the page's own status line (role="status"/"alert").
+      const notice = text().match(/V3 created\. It is with you as a draft\./)?.[0];
+      return onV3 && notice ? notice : null;
+    }).catch((e: Error) => e);
+    click(confirm);
+    await waitFor('the new version to open', () => /^Quotation INQ-\S+ · V3$/.test(one('sales-quotation-header')?.querySelector('h1')?.textContent?.trim() ?? '') && !one('copy-version-dialog'));
+    assert.ok(!/You're viewing/.test(one('inquiry-version-banner')?.textContent ?? ''), 'the newest version is not an older one');
     const family = await prisma.commercialInquiry.findMany({ where: { inquiryGroupKey: `INQ-${stamp}-2` }, orderBy: { createdAt: 'asc' } });
     assert.equal(family.length, 3);
     const current = family.filter((r) => r.isCurrent);
     assert.equal(current.length, 1);
     assert.equal(current[0].versionNo, 3, 'the copy is V3 and the newest');
     assert.equal(family.find((r) => r.id === olderId)?.isCurrent, false, 'V1 stays an older version');
+  });
+
+  // Expected to FAIL until the product decides on the copy notice: SalesQuotationPage is mounted with
+  // key={inquiryId}, so opening the new version remounts it and the notice set by the copy is lost.
+  // (The same fact as e2e SM10b. Before the one Sales page, the old detail showed "Copied to a new version".)
+  it('a notice on the page confirms the copy (V3 created. It is with you as a draft.)', async () => {
+    assert.ok(copyNotice, 'the copy above ran');
+    const seen = await copyNotice;
+    assert.ok(typeof seen === 'string', seen instanceof Error ? seen.message.split('\n')[0] : 'no notice');
+    assert.match(seen as string, /V3 created\. It is with you as a draft\./);
   });
 
   it('the engineer sees the same banner on the TO page, without Copy to new version', async () => {

@@ -1,6 +1,7 @@
 // Roles not covered well by the main run: Sales manager, Finance, System administrator, Costing / Procurement
 // managers, TO manager extras, customer portal (Eland VIP) and notifications. Read results with run.mjs.
 import { loginAs, Session } from '../harness.mjs';
+import { headerTitle, nextStepText, offerNote, offerStatus, offerText, openFromList, openList, openOffer, openSection, pathRow, pathRows, pathTable, pressOfferStep, stepButton, stepLabels, waitPage, waitStep } from '../salesPage.mjs';
 
 const ELAND_PASSWORD = process.env.DEMO_CUSTOMER_PASSWORD || 'Customer@2026!';
 const main = (s) => s.document.querySelector('main') || s.document.body;
@@ -34,24 +35,14 @@ async function visit(s, report, label, path, { wait, timeout = 20000, settle = 2
   return { ok, text: t, errs, bad };
 }
 
-// ---------- Sales list helpers (same DOM the main run uses) ----------
-const pathTable = (s) => s.document.querySelector('[data-testid="sales-path-table"]');
-function pathRows(s) {
-  const t = pathTable(s);
-  return t ? s.all('tbody tr', t).filter((tr) => tr.getAttribute('data-testid') !== 'sales-path-version-row') : [];
-}
-const pathRow = (s, number) => pathRows(s).find((tr) => s.has(number, tr));
+// ---------- Sales list helpers (same DOM the main run uses; R2: a row opens the quotation's own page) ----------
 async function scope(s, which) {
   const b = await s.waitFor(() => s.all('[role="radiogroup"][aria-label="Whose quotations"] [role="radio"]').find((x) => s.text(x) === which), { what: `scope ${which}`, timeout: 20000 });
   if (b.getAttribute('aria-checked') !== 'true') await s.click(b, { settle: 1200 });
   await s.settle(800);
 }
-async function selectRow(s, number) {
-  const row = await s.waitFor(() => pathRow(s, number), { what: `path row ${number}`, timeout: 15000 });
-  await s.click(row, { settle: 800 });
-  await s.waitFor(() => { const d = s.document.querySelector('[data-testid="sales-path-detail"]'); return d && s.has(number, d); }, { what: `detail ${number}`, timeout: 15000 });
-  return s.document.querySelector('[data-testid="sales-path-detail"]');
-}
+/** Opens the quotation's page from the list (the list must be on screen). */
+const selectRow = (s, number) => openFromList(s, number);
 
 export async function r2SalesManager(ctx, report) {
   const q = ctx.state.q;
@@ -98,8 +89,9 @@ export async function r2SalesManager(ctx, report) {
   const heads = m.all('thead th', pathTable(m)).map((th) => m.text(th));
   report.check('SM5b. The team list says whose quotation each row is (owner / Sales rep column)', heads.some((h) => /Owner|Sales/i.test(h)) || owners.size > 0, heads.join(' | '));
 
-  // Change owner of qd (urgent, Local, at the TO).
+  // Change owner of qd (urgent, Local, at the TO): its page, Details (the owner panel).
   await selectRow(m, q.qd.number);
+  await openSection(m, 'Details');
   const panel = await m.waitFor(() => m.document.querySelector('[data-testid="sales-owner-panel"]'), { what: 'owner panel', timeout: 10000 }).catch(() => null);
   const change = panel && m.findClickable('Change owner', { exact: true, root: panel });
   report.check('SM6. Change owner offered on a rep’s quotation (qd)', Boolean(change), panel ? m.text(panel) : 'no owner panel');
@@ -117,31 +109,32 @@ export async function r2SalesManager(ctx, report) {
       const after = await m.waitFor(() => { const t = m.text(m.document.querySelector('[data-testid="sales-owner-name"]') || m.document.createElement('i')); return t.includes(newName) ? t : null; }, { what: 'new owner', timeout: 10000 }).catch(() => '');
       report.check(`SM7. Save owner: qd owner ${before} → ${newName}`, Boolean(after), `${after} :: ${notices(m)}`);
       ctx.state.r2 = { ...(ctx.state.r2 || {}), qdOwner: newName };
-      // Row in the list shows the new owner.
+      // Back to quotations: the list row shows the new owner.
+      await openList(m);
+      await m.waitFor(() => m.text(pathRow(m, q.qd.number) || m.document.createElement('i')).includes(newName), { what: 'qd row with the new owner', timeout: 10000 }).catch(() => {});
       const rowText = m.text(pathRow(m, q.qd.number) || m.document.createElement('i'));
       report.check('SM8. The list row shows the new owner after the change', rowText.includes(newName), rowText.slice(0, 200));
     } else report.check('SM7. Owner list offers another Sales rep', false, options.join(' | '));
   }
 
-  // Copy to new version on a rep’s quotation: qc (rejected by the TO).
+  // Copy to new version on a rep’s quotation: qc (rejected by the TO). Its page's header offers it (one Copy button).
   await m.go('/internal/quotations?tab=technical_path&scope=all');
   await m.waitFor(() => pathTable(m), { what: 'table', timeout: 15000 });
   await selectRow(m, q.qc.number);
-  await m.click(m.findClickable('Open in Quotations & Inquiries', { exact: true }), { settle: 3000 });
-  const copy = await m.waitFor(() => m.findClickable('Copy to new version', { exact: true }), { what: 'Copy to new version', timeout: 20000 }).catch(() => null);
-  report.check('SM9. On a rep’s rejected quotation (qc) the Sales manager sees Copy to new version, enabled', Boolean(copy) && !copy.disabled, copy ? `disabled=${copy.disabled} title=${copy.title}` : mainText(m).slice(0, 300));
+  const copy = await m.waitFor(() => stepButton(m, 'Copy to new version'), { what: 'Copy to new version', timeout: 20000 }).catch(() => null);
+  report.check('SM9. On a rep’s rejected quotation (qc) the Sales manager sees Copy to new version, enabled', Boolean(copy) && !copy.disabled, copy ? `disabled=${copy.disabled} title=${copy.title}` : `${headerTitle(m)} steps ${stepLabels(m).join('|')} :: ${mainText(m).slice(0, 300)}`);
   if (copy && !copy.disabled) {
     await m.click(copy, { settle: 400 });
-    const reason = await m.waitFor(() => m.document.querySelector('textarea[placeholder="Reason"]'), { what: 'reason', timeout: 8000 }).catch(() => null);
+    const box = await m.waitFor(() => m.document.querySelector('[data-testid="copy-version-dialog"]'), { what: 'copy dialog', timeout: 8000 }).catch(() => null);
+    const reason = box && box.querySelector('textarea[placeholder="Reason"]');
     if (reason) {
-      const box = reason.closest('div.fixed') || reason.parentElement;
       await m.type(reason, 'Manager copy: customer accepted the alternative construction.');
       const n0 = m.requests.length;
       await m.click(m.all('button', box).find((b) => m.text(b) === 'Copy to new version'), { settle: 2500 });
       const note = await m.waitFor(() => m.all('[role="status"], [role="alert"], .fixed').map((e) => m.text(e)).find((t) => /V2|Copied|could not|not allowed/i.test(t)), { what: 'copy notice', timeout: 10000 }).catch(() => '');
       const post = m.requests.slice(n0).filter((r) => r.method === 'POST').map((r) => `${r.url.split('?')[0]} ${r.status}`);
-      const bar = m.text(m.document.querySelector('[data-testid="sales-technical-path-bar"]') || m.document.createElement('i'));
-      report.check('SM10. Manager copies qc to V2 (POST new-version 201, bar on V2)', post.some((p) => /new-version 201/.test(p)) && /V2/.test(bar), `notice="${note}" bar="${bar}" :: ${post.join(', ')}`);
+      const onV2 = await waitPage(m, q.qc.number, 2).then(() => true, () => false);
+      report.check('SM10. Manager copies qc to V2 (POST new-version 201, the page header on V2)', post.some((p) => /new-version 201/.test(p)) && onV2, `notice="${note}" header="${headerTitle(m)}" :: ${post.join(', ')}`);
       report.check('SM10b. A notice confirms the copy', /V2|Copied|new version/i.test(note) || /V2|Copied|new version/i.test(notices(m)), notices(m).slice(0, 200));
     } else report.check('SM10. Copy dialog opens with a reason box', false, mainText(m).slice(0, 300));
   }
@@ -165,28 +158,6 @@ async function takeOnPage(s, q) {
   if (dlg && dlg.querySelector('[data-testid="flow-action-confirm"]')) await s.click(dlg.querySelector('[data-testid="flow-action-confirm"]'), { settle: 1000 });
   return s.waitFor(() => s.document.querySelector('[data-testid="techquote-open-add-cable"]'), { what: 'editable after take', timeout: 15000 }).then(() => true, () => false);
 }
-function v2Panel(s) { const h = s.all('h3').find((e) => s.text(e) === 'V2 Quotation'); return h ? h.closest('.border') || h.parentElement.parentElement.parentElement : null; }
-const panelText = (s) => { const p = v2Panel(s); return p ? s.text(p) : ''; };
-async function pressPanel(s, label) {
-  const p = v2Panel(s);
-  const b = p && s.findClickable(label, { root: p, exact: true });
-  if (!b) return { pressed: false, text: panelText(s) };
-  const n1 = s.requests.length;
-  await s.click(b, { settle: 2500 });
-  const refresh = () => s.findClickable('Refresh', { root: v2Panel(s) });
-  await s.waitFor(() => s.requests.slice(n1).some((r) => r.method !== 'GET') && refresh() && !refresh().disabled, { timeout: 20000, what: `${label} done` }).catch(() => {});
-  await s.settle(1000);
-  const posts = s.requests.slice(n1).filter((r) => r.method !== 'GET');
-  return { pressed: true, disabled: b.disabled, statuses: posts.map((r) => `${r.method} ${r.url.replace(/^https?:\/\/[^/]+/, '').split('?')[0]} ${r.status}`), text: panelText(s) };
-}
-async function openRegisterQuotationTab(s, q) {
-  await s.go(`/internal/quotations?inquiry=${q.id}`);
-  await s.waitFor(() => s.has(q.number) && s.findClickable('Overview', { exact: true }), { what: `register ${q.number}`, timeout: 20000 });
-  await s.settle(1000);
-  await s.click(s.findClickable(/^Quotation\s*\d*$/), { settle: 1500 });
-  await s.waitFor(() => s.has('V2 Quotation') && (s.findClickable('Create draft', { exact: true }) || s.findClickable('Price', { exact: true })), { what: 'V2 quotation panel', timeout: 20000 }).catch(() => {});
-}
-
 export async function r2ManagerApprovePricing(ctx, report) {
   const tag = 'MP';
   const q = await salesSendOne(ctx, report, 'r2mp', 'NYY 0.6/1kV 4x70 sqmm Cu PVC PVC - 1 km', tag);
@@ -233,25 +204,29 @@ export async function r2ManagerApprovePricing(ctx, report) {
   }
   report.check(`${tag} 6. Costing done, back to Sales`, /Sales/.test(notices(c)), notices(c).slice(0, 200));
 
-  // The rep makes the draft and prices it, but does not approve.
+  // The rep makes the draft and prices it on the quotation's page (header steps), and is not offered Approve pricing.
   const r = await loginAs('sales.local.1');
   ctx.sessions.push(r);
-  await openRegisterQuotationTab(r, q);
-  const d1 = await pressPanel(r, 'Create draft');
-  const p1 = await pressPanel(r, 'Price');
-  report.check(`${tag} 7. Rep (sales.local.1) presses Create draft and Price: priced`, /Price succeeded/.test(p1.text), `${(d1.statuses || []).join(',')} | ${(p1.statuses || []).join(',')} :: ${p1.text.slice(0, 300)}`);
-  const repApprove = v2Panel(r) && r.findClickable('Approve pricing', { root: v2Panel(r), exact: true });
-  report.note(`${tag}: the rep also sees Approve pricing (enabled=${repApprove ? !repApprove.disabled : 'n/a'}) on their own quotation`);
+  await openOffer(r, q);
+  await waitStep(r, 'Create draft');
+  const d1 = await pressOfferStep(r, q, 'Create draft');
+  await waitStep(r, 'Price');
+  const p1 = await pressOfferStep(r, q, 'Price');
+  report.check(`${tag} 7. Rep (sales.local.1) presses Create draft and Price: priced`, d1.posted && p1.posted && p1.message === 'Priced.' && /^Priced, waiting for approval/.test(p1.status), `${(d1.statuses || []).join(',')} | ${(p1.statuses || []).join(',')} :: ${p1.status} :: ${p1.text.slice(0, 300)}`);
+  const repWaiting = offerNote(r);
+  report.check(`${tag} 7b. The rep (owner, who priced it) is not offered Approve pricing; the header says a Sales manager approves`, !r.findClickable('Approve pricing', { exact: true }) && /Sales manager/.test(repWaiting), `note "${repWaiting}" · steps ${stepLabels(r).join('|')}`);
 
   // The Sales manager approves the pricing.
   const m = await loginAs('sales.local.manager');
   ctx.sessions.push(m);
-  await openRegisterQuotationTab(m, q);
-  const before = panelText(m);
-  report.check(`${tag} 8. Sales manager opens the rep’s quotation, Quotation tab: priced, Approve pricing offered`, /PRICING_CALCULATED/.test(before) && Boolean(m.findClickable('Approve pricing', { root: v2Panel(m), exact: true })), before.slice(0, 400));
-  const a = await pressPanel(m, 'Approve pricing');
-  report.check(`${tag} 9. Sales manager presses Approve pricing: PRICING_APPROVED`, /Approve pricing succeeded/.test(a.text) && /PRICING_APPROVED/.test(a.text), `${(a.statuses || []).join(',')} :: ${a.text.slice(0, 400)}`);
-  ctx.state.r2.mpApproved = /PRICING_APPROVED/.test(a.text);
+  await openOffer(m, q);
+  const approve = await waitStep(m, 'Approve pricing');
+  const before = offerText(m);
+  report.check(`${tag} 8. Sales manager opens the rep’s quotation, Offer: priced, Approve pricing offered`, /^Priced, waiting for approval/.test(offerStatus(m)) && Boolean(approve) && nextStepText(m) === 'Approve pricing', `${offerStatus(m)} · steps ${stepLabels(m).join('|')} :: ${before.slice(0, 400)}`);
+  const a = approve ? await pressOfferStep(m, q, 'Approve pricing') : { posted: false, message: '', status: offerStatus(m), statuses: [], text: before };
+  const mpApproved = a.posted && a.message === 'Pricing approved.' && /^Pricing approved/.test(a.status);
+  report.check(`${tag} 9. Sales manager presses Approve pricing: PRICING_APPROVED`, mpApproved, `${(a.statuses || []).join(',')} :: ${a.status} :: ${a.text.slice(0, 400)}`);
+  ctx.state.r2.mpApproved = mpApproved;
 }
 
 // ---------- Finance ----------

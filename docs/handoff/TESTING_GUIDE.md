@@ -442,7 +442,7 @@ jsdom suites show as skipped, not passed.
 2. `prisma db seed`
 3. `scripts/importAllMasters.ts` (official master workbooks)
 4. `scripts/seedAllTestAccounts.ts` (every test account; needs `TEST_ACCOUNTS_PASSWORD`)
-5. `scripts/runRegisteredTests.mjs`: every file in `scripts/registered-tests.txt` (560 files), one process each.
+5. `scripts/runRegisteredTests.mjs`: every file in `scripts/registered-tests.txt` (561 files), one process each.
 
 bash:
 ```bash
@@ -462,7 +462,7 @@ npm run test:full 2>&1 | Tee-Object test-full.log
 ```
 Options: `TEST_FULL_SKIP_PREPARE=1` skips steps 1-4 on a database already prepared; `TEST_TIMEOUT_MS` and
 `TEST_FILE_TIMEOUT_MS` change the per-test (60 s) and per-file (180 s) limits. `npm test` runs step 5 only.
-Expected end: `[test] completed 560 files; failed 0`. Known exceptions: the Import Center tests run only on a
+Expected end: `[test] completed 561 files; failed 0`. Known exceptions: the Import Center tests run only on a
 database named exactly `energya_dev` (test:full prints a note otherwise), and `importCenter/routes.http` needs
 `data/c2-source/Energya_C2_Data_1_Cables_Drums.xlsx`, which is not in the repository (test:full prints a note when it
 is missing). Each failing file is printed as `[test] <file> exited with status 1`; send those lines and the log.
@@ -568,20 +568,26 @@ internet connection it saves **draft** prices in `eland_e2e` (nothing is approve
 Results of the first run on Ehab's machine (commit 7239939, before T1, B1, B2 and F1): **226 of 238 checks passed**.
 Two findings there are not fixed yet:
 
-> **Stale Sales checks: not fixed yet, waiting for Ehab's decision.**
-> Some e2e steps and one DB click test still wait for `data-testid="sales-path-detail"` (the path detail of the old
-> Sales list). That element no longer exists in the app since the one Sales quotation page (r2, commit 98527b4); in
-> `src/` only `WorkflowButton.db.test.tsx` still names it. So those checks fail or time out until they are updated, and the full
-> Sales-to-Issue path was **not** really exercised by them. The test run counted 9 such e2e checks. Where it is used
-> (`grep -rn sales-path-detail docs/handoff/e2e src`):
-> - `docs/handoff/e2e/steps/sales.mjs`, step `salesSendTO`: the check "Sales <q>: Technical Office path shows it in
->   the TO box", once for each of qa, qb, qc and qd;
-> - `docs/handoff/e2e/steps/salesBack.mjs`, steps `salesBack` (with `salesOwnerChange`, which it calls) and
->   `salesVersions` (the file's `selectRow` and `detailButtons`, and the read-only banner check); the notification
->   check of `salesBack` also accepts `sales-technical-path-bar`, which still exists, so that one check may pass;
-> - `docs/handoff/e2e/steps/roles2.mjs`, step `r2SalesManager` (its `selectRow`, used twice);
-> - `src/components/quotation-flow/WorkflowButton.db.test.tsx` (lines 252 and 285).
-> A failure in these is expected for that reason alone; report it with the rest.
+> **Stale Sales checks: updated in round 12 (X2), to be confirmed by a run on Ehab's machine.**
+> Some e2e steps and one DB click test waited for `data-testid="sales-path-detail"` (the path detail of the old
+> Sales list) or for the register's "Overview" and "Quotation" tabs, which Sales no longer gets since the one Sales
+> quotation page (r2, commits 98527b4 and a5e0dcd). They now open the quotation's own page from its list row and
+> assert the same facts there (helpers in `docs/handoff/e2e/salesPage.mjs`): `salesSendTO` (qa..qd in the Technical
+> Office box), `salesBack` with `salesOwnerChange`, `salesVersions`, `r2SalesManager`, `salesOfferHeader`,
+> `r2ManagerApprovePricing`, and the Sales offer of `fullPathApproved` and `fullPathNewCable`: the owner presses
+> Create draft and Price in the page header, is not offered Approve pricing (D2), a Sales manager approves the
+> pricing, and the owner presses Issue (the offer reads "Issued on ...", no offer step left). The Sales cases of
+> `src/components/quotation-flow/WorkflowButton.db.test.tsx` read the Sales quotation page too.
+> `grep -rn sales-path-detail docs/handoff/e2e src` now finds nothing in the steps or in `src/`.
+>
+> **Two of these checks are expected to fail until the product decides on the copy notice.** After Copy to new
+> version on the Sales quotation page, no notice confirms the copy: the page (`SalesQuotationPage`) is mounted with
+> `key={inquiryId}` (`src/components/internal/SalesQuotationsView.tsx`), so opening the new version mounts it again
+> and the notice the copy sets ("V3 created. It is with you as a draft.", `CommercialInquiryDetail.tsx`,
+> `handleCreateRevision`) is lost. The old Sales list detail showed "Copied to a new version". The checks are the
+> e2e check **SM10b** ("A notice confirms the copy", step `r2SalesManager`) and the DB click test "a notice on the page
+> confirms the copy" in `WorkflowButton.db.test.tsx`. They are kept as they are (not skipped) and stay red until the
+> product fix, which waits for Ehab's decision; a failure there is this known one.
 
 > **Eland D3 request list: test order, fixed in the e2e order (X3).**
 > In step `elandStageTrack` (`docs/handoff/e2e/steps/eland.mjs`) the check "Eland D3: the request list carries a stage
@@ -827,9 +833,14 @@ Menus and landing pages per role: `src/domain/internalNavPolicy.ts` (`ROLE_TABS`
 ## Known limitations
 - **Found by the first test run on Ehab's machine (commit 7239939), not fixed yet, waiting for Ehab's decision**:
   `npm run import:masters` fails at the BOM import on a fresh database (no BOM lines, the Drums step never runs;
-  section 6, step 2); 9 Sales e2e checks and `WorkflowButton.db.test.tsx` wait for the removed
-  `data-testid="sales-path-detail"` (section 8.4). The Eland D3 request list showed 0 requests in `elandStageTrack`
-  because no step had made an Eland request yet (test order; fixed in `fresh.sh`, section 8.4).
+  section 6, step 2). The Sales e2e checks and `WorkflowButton.db.test.tsx` that waited for the removed
+  `data-testid="sales-path-detail"` were updated to the one Sales quotation page in round 12 (X2), to be confirmed by
+  a run (section 8.4). The Eland D3 request list showed 0 requests in `elandStageTrack` because no step had made an
+  Eland request yet (test order; fixed in `fresh.sh`, section 8.4).
+- **Expected to fail until the product decides on the copy notice (waiting for Ehab's decision)**: e2e check SM10b
+  and the `WorkflowButton.db.test.tsx` test "a notice on the page confirms the copy". After Copy to new version the
+  Sales quotation page is mounted again for the new version (`key={inquiryId}`) and drops the notice that confirms
+  the copy (section 8.4).
 - **Steps the first run showed were missing from the instructions, now documented**: `ADMIN_SEED_PASSWORD` for the
   seed and the DB tests (section 6, step 1) and `scripts/importCostSheetMasters.ts --apply` for the Costing Estimate
   Setting (section 6, step 3).

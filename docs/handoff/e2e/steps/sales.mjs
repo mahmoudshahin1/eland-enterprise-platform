@@ -1,5 +1,6 @@
 // Sales: New Quotation from the sidebar, Save draft, Send to Technical Office, Send to Costing, list checks; B2: Add from catalog, customer reply on behalf.
 import { loginAs } from '../harness.mjs';
+import { headerTitle, openTechnical, result, waitPage, whereNow } from '../salesPage.mjs';
 
 export const QNUM = /((?:QUO|INQ)\d{2}-\d+)/;
 
@@ -93,9 +94,18 @@ export async function salesSendTO(ctx, report) {
     report.check(`Sales ${q.key}: new quotation numbered QUO26-xxxxx`, /^QUO\d{2}-\d{5}$/.test((m && m[1]) || ''), m && m[1]);
     const id = new URL('http://x' + s.path()).searchParams.get('inquiry');
     ctx.state.q[q.key] = { number: m && m[1], id, region: q.region, priority: q.priority };
-    // The quotations list opens on it, with its path: it is in the Technical Office box.
-    const detail = await s.waitFor(() => { const d = s.document.querySelector('[data-testid="sales-path-detail"]'); return d && m && s.has(m[1], d) && s.has(/In the box/, d) ? d : null; }, { timeout: 15000, what: 'path detail in the box' }).catch(() => null);
-    report.check(`Sales ${q.key}: Technical Office path shows it in the TO box`, Boolean(detail), detail ? '' : s.text(s.document.querySelector('[data-testid="sales-path-detail"]') || s.document.querySelector('main')).slice(0, 400));
+    // R2: the quotation's own page opens on it (header: number, V1, where it is now; the Technical Office & Costing
+    // section: the result and the progress tracker): it is in the Technical Office box.
+    const shown = m ? await waitPage(s, m[1], 1).then(() => true, () => false) : false;
+    const tech = shown ? await openTechnical(s).catch(() => null) : null;
+    const tracker = s.all('[data-testid="sales-technical-section"] [data-testid="flow-tracker-step"]').map((li) => s.text(li));
+    const newest = tracker[tracker.length - 1] || '';
+    const to = result(s, 'technical-office');
+    report.check(
+      `Sales ${q.key}: Technical Office path shows it in the TO box`,
+      shown && Boolean(tech) && /^Technical Office box$/.test(whereNow(s)) && /^Sent to the Technical Office/.test(newest) && /In the box/.test(newest) && to.state === 'with_technical_office',
+      `${headerTitle(s)} · where now "${whereNow(s)}" · TO result ${to.state} "${to.text}" · newest step "${newest.slice(0, 160)}"${shown ? '' : ` :: ${s.text(s.document.querySelector('main') || s.document.body).slice(0, 300)}`}`
+    );
   }
 }
 

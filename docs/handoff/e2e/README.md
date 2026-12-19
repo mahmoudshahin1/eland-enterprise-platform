@@ -14,7 +14,9 @@ tied to one machine. Full instructions: `docs/handoff/TESTING_GUIDE.md`, section
   unless `DATABASE_URL` passes the e2e guard and the server in `<E2E_WORK>/server.pid` is running, was started on the
   same `E2E_BASE` (`<E2E_WORK>/server.base`) and answers. The ad-hoc helpers `probe.mjs`, `smoke.mjs`, `look.mjs`,
   `explore.mjs` make the same checks.
-- `steps/*.mjs`: the steps, one exported function per step (see the table below).
+- `steps/*.mjs`: the steps, one exported function per step (see the table below). `salesPage.mjs`: helpers (not
+  steps) for the Sales list and the one Sales quotation page: open a quotation from its list row, its sections, the
+  header's steps, the offer panel.
 - `build.mjs`: builds the client bundle the harness loads (`node build.mjs [source dir] [out dir]`, defaults
   `E2E_APP_ROOT` and `E2E_BUILD`).
 - `fresh.sh`: rebuilds the bundle, resets the e2e quotations (`resetFlow.mts`), seeds the masters (`seedMasters.mts`)
@@ -37,13 +39,15 @@ Last full result on 77504ee: 245/245 checks. The R6 steps below were written on 
 T1, B1, B2 and F1, so without `allAccountsSignIn`, the B1/B2 steps and the F1 harness changes): **226/238 checks**.
 
 ### Known failures from that run (not fixed yet, waiting for Ehab's decision)
-- **Stale `sales-path-detail` checks.** These steps still wait for `data-testid="sales-path-detail"`, the path detail
-  of the old Sales list, which the app no longer has since the one Sales quotation page (r2, commit 98527b4):
-  `steps/sales.mjs` step `salesSendTO` (the check "Sales <q>: Technical Office path shows it in the TO box" for qa,
-  qb, qc, qd), `steps/salesBack.mjs` steps `salesBack` (with `salesOwnerChange`, which it calls) and `salesVersions`,
-  and `steps/roles2.mjs` step `r2SalesManager`; outside the harness, `src/components/quotation-flow/WorkflowButton.db.test.tsx`.
-  That run counted 9 such checks failing or timing out, so the full Sales-to-Issue path was not really exercised by
-  them. List them with `grep -rn sales-path-detail docs/handoff/e2e src`.
+- **Stale Sales checks: updated (round 12, X2), not yet run on Ehab's machine.** These steps waited for
+  `data-testid="sales-path-detail"`, the path detail of the old Sales list, or for the register's "Overview" and
+  "Quotation" tabs and its `sales-technical-path-bar`, all gone since the one Sales quotation page (r2, commits
+  98527b4 and a5e0dcd). They now drive the Sales quotation page (helpers in `salesPage.mjs`): `salesSendTO`,
+  `salesBack` (with `salesOwnerChange`), `salesVersions`, `r2SalesManager`, `salesOfferHeader`, the Sales offer of
+  `fullPathApproved` and `fullPathNewCable` (Create draft and Price by the owner, Approve pricing by a Sales manager
+  as D2 requires, Issue by the owner, every step pressed in the page header) and `r2ManagerApprovePricing`; and
+  `src/components/quotation-flow/WorkflowButton.db.test.tsx` (the Sales cases). Each asserts the same business fact
+  on the current page as before (see the X2 report).
 - **`costingPreview` and `costingScrap`** failed in that run; the test session linked them to the `npm run
   import:masters` BOM import bug (TESTING_GUIDE section 6, step 2: no BOM lines, no drums).
 - **Eland D3 request list (fixed in the order, X3)**: in `elandStageTrack` the check "Eland D3: the request list
@@ -69,8 +73,8 @@ T1, B1, B2 and F1, so without `allAccountsSignIn`, the B1/B2 steps and the F1 ha
 | salesBack, salesVersions | salesBack.mjs | Back to Sales, versions |
 | elandView | eland.mjs | Eland customer pages load |
 | marketRefresh | market.mjs | D4: "Refresh from market" on Costing > Exchange rates and Master Data > LME Prices as costing.flow.manager: a plain "Nothing was changed" failure when the source cannot be reached (or new drafts for approval), and nothing approved by the fetch; the server refuses it to Sales |
-| salesOfferHeader | offer.mjs | The V2 offer is made from the Offer panel, not the legacy Generate Quotation |
-| fullPathApproved, fullPathNewCable | fullPath.mjs | Sales > TO > Costing done > Sales offer (Create draft, Price, Approve pricing, Issue), approved cable and new cable |
+| salesOfferHeader | offer.mjs | On qa's Sales quotation page (at Costing): no legacy Generate Quotation anywhere, the Offer section says the offer comes after Costing, no Create draft step |
+| fullPathApproved, fullPathNewCable | fullPath.mjs | Sales > TO > Costing done > Sales offer on the quotation's page: the owner presses Create draft and Price, is not offered Approve pricing (D2), a Sales manager approves the pricing, the owner presses Issue (issued, no offer step left); approved cable and new cable |
 | r2SalesManager, r2ManagerApprovePricing, r2Finance, r2Admin, r2CostProc, r2Customer, r2VipInternal | roles2.mjs | The roles the main path touches less: Sales manager, Finance user and manager, System administrator, Costing and Procurement managers, the customer portal (Eland VIP) |
 | elandStageTrack | eland.mjs | D3: "Where your request is" on the Eland customer's requests that `r2Customer` made: five stages in order, one current, a department never a person; none on a draft; the inquiry `r2Customer` opened is in the list. Run alone, run `r2Customer` first |
 | r2TOManager | roles2.mjs | The TO manager extras |
