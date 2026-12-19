@@ -42,6 +42,30 @@ function p2(n: number) {
   return String(n).padStart(2, '0');
 }
 
+/** "YYYY-MM-DD HH:mm" in Cairo local time (the time the rates were fetched, as the Costing team reads it). */
+export function cairoStamp(now: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Cairo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '00';
+  return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}`;
+}
+
+/** A fetch error with its cause kept (Node's fetch says only "fetch failed"; the cause says why). */
+export function fetchErrorText(e: unknown): string {
+  if (!(e instanceof Error)) return String(e);
+  const cause = (e as Error & { cause?: unknown }).cause;
+  if (cause === undefined || cause === null) return e.message;
+  const causeText = cause instanceof Error ? cause.message : String(cause);
+  return causeText && causeText !== e.message ? `${e.message} (cause: ${causeText})` : e.message;
+}
+
 export interface OneFlowFxSide {
   buy: number;
   sell: number;
@@ -64,7 +88,7 @@ export interface OneFlowLmeParse {
 }
 
 /** OneFlow server.js parseCbe */
-export function parseCbe(html: string): OneFlowFxDoc {
+export function parseCbe(html: string, now: Date = new Date()): OneFlowFxDoc {
   const t = html
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/g, ' ')
@@ -92,9 +116,9 @@ export function parseCbe(html: string): OneFlowFxDoc {
   const d = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(t);
   const iso = d
     ? `${d[3]}-${p2(+d[2])}-${p2(+d[1])}`
-    : new Date().toISOString().slice(0, 10);
+    : now.toISOString().slice(0, 10);
   return {
-    fetched: new Date().toISOString().replace('T', ' ').slice(0, 16),
+    fetched: cairoStamp(now),
     fx: { date: iso, USD: fx.USD!, EUR: fx.EUR!, GBP: fx.GBP! },
   };
 }
@@ -136,7 +160,7 @@ export async function fetchOneFlowCbeRates(): Promise<
     const data = parseCbe(await r.text());
     return { ok: true, data };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    return { ok: false, error: fetchErrorText(e) };
   }
 }
 
@@ -156,6 +180,6 @@ export async function fetchOneFlowWestmetallLme(): Promise<
     const data = parseLme(await r.text());
     return { ok: true, data };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    return { ok: false, error: fetchErrorText(e) };
   }
 }
