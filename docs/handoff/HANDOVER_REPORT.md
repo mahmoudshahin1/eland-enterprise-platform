@@ -3,7 +3,8 @@
 - Repository: `mahmoudshahin1/eland-enterprise-platform`, branch **`technical-office`**
 - Final commit: `<FINAL_SHA>`
 - How to install, run and test: **`docs/handoff/TESTING_GUIDE.md`**. Environment variables: **`.env.example`**.
-  Test accounts: `docs/handoff/TEST_ACCOUNTS.md`. Manifest: `npm run manifest` writes `MANIFEST.md`.
+  Test accounts: `docs/handoff/TEST_ACCOUNTS.md`. Manifest: `npm run manifest` writes `MANIFEST.md` at
+  the repository root (another file: `npm run manifest -- <file>`; TESTING_GUIDE section 8.6).
 
 ## Summary
 Round 12 delivered the user's decisions D1-D5 and the follow-ups on top of the tested base 77504ee:
@@ -53,16 +54,16 @@ backup bundle, then finished and reviewed in this session.
   `src/server/costingOrchestrationService.ts`, `src/components/quotation-flow/` (cost preview), `src/domain/costing/`
   (19 files, +1702 / -52).
 - Migrations: none.
-- Built by: Opus 5.5 (Claude). Reviewed by: a separate Opus 5.5 reviewer, approved after `<n>` rounds.
+- Built by: Opus 5.5 (Claude). Approved by the separate Opus 5.5 reviewer.
 
 ### 2. r3: TO manager Dashboard and Incoming (6f66004)
 - What changed: Dashboard (cards that open filtered lists, Export vs Local, engineers' load and output, week/month,
   Today, follow-up pages) and Incoming (filters; Take, Assign, Delegate, Open); menu, landing and old-link redirects.
 - Main files: `src/server/technicalOfficeManagerOverviewService.ts`, `technicalOfficeFollowUpService.ts`,
-  `technicalOfficeAssignService.ts`, `src/components/quotation-flow/` (17 files), `src/components/dashboard/`
-  (50 files, +3885 / -1082).
+  `technicalOfficeAssignService.ts`, `src/components/quotation-flow/` (17 files), `src/components/dashboard/`.
+  The whole block: 50 files, +3885 / -1082.
 - Migrations: none.
-- Built by: Opus 5.5 (Claude). Reviewed by: a separate Opus 5.5 reviewer, approved after `<n>` rounds.
+- Built by: Opus 5.5 (Claude). Approved by the separate Opus 5.5 reviewer.
 
 ### 3. r1: D2 pricing approval and D3 Eland request stage (25fdf82)
 - What changed: D2 on every approve path (V2 approve, approve-commercial, legacy price/approve), Issue and approval
@@ -94,14 +95,14 @@ backup bundle, then finished and reviewed in this session.
   `src/components/market/`, `scripts/costing/`, `src/server/jobs/` (103 files, +8568 / -319).
 - Migrations: `20261219120000_c1_exchange_rate_buy_side`, `20261219130000_c1_drum_standard_length` (additive,
   nullable).
-- Built by: Opus 5.5 (Claude). Reviewed by: a separate Opus 5.5 reviewer, approved after `<n>` rounds.
+- Built by: Opus 5.5 (Claude). Approved by the separate Opus 5.5 reviewer.
 
 ### 6. R5: one home page per user (cce5833)
 - What changed: `/internal` puts each role's own work first; the old dashboards redirect; per-role landing kept.
 - Main files: `src/components/home/`, `src/components/internal/`, `src/components/dashboard/`,
   `src/server/salesWorkbenchDetail.ts`, `src/server/lineCostingAccess.ts` (58 files, +2130 / -364).
 - Migrations: none.
-- Built by: Opus 5.5 (Claude). Reviewed by: a separate Opus 5.5 reviewer, approved after `<n>` rounds.
+- Built by: Opus 5.5 (Claude). Approved by the separate Opus 5.5 reviewer.
 
 ### 7. R6: release finishing (377e736)
 - What changed: e2e steps for R4, C1, D4, D3, R2; "Incl. freight at cost" per Sales offer line, recorded at Price
@@ -109,7 +110,7 @@ backup bundle, then finished and reviewed in this session.
 - Main files: `src/server/v2QuotationFreightAtCost.ts`, `src/server/v2QuotationRepository.ts`,
   `src/server/v2QuotationPdfService.ts`, `deploy/`, `docs/handoff/` (60 files, +1622 / -127).
 - Migrations: `20261219140000_r6_pricing_snapshot_freight_at_cost` (additive, nullable).
-- Built by: Opus 5.5 (Claude). Reviewed by: a separate Opus 5.5 reviewer, approved after `<n>` rounds.
+- Built by: Opus 5.5 (Claude). Approved by the separate Opus 5.5 reviewer.
 
 ### 8. dist: rebuild for round 12 (7239939)
 - What changed: `npm run build` output (`dist/`, tracked) for the merged state; no source change (84 files).
@@ -122,7 +123,7 @@ backup bundle, then finished and reviewed in this session.
 - Main files: `src/server/salesTakeOwnershipService.ts`, `src/domain/salesTakeOwnership.ts`,
   `src/server/quotationSalesOwnerRepository.ts`, `src/components/quotation-flow/` (34 files, +2361 / -449).
 - Migrations: none.
-- Built by: Opus 5.5 (Claude). Reviewed by: a separate Opus 5.5 reviewer, approved after `<n>` rounds.
+- Built by: Opus 5.5 (Claude). Approved by the separate Opus 5.5 reviewer.
 
 ### 10. T1: old failing tests and one seed for every test account (bc78f80)
 - What changed: the user-approved fixes for the 50 old failures (blank comments refused, derived values ignored in
@@ -150,14 +151,23 @@ backup bundle, then finished and reviewed in this session.
     a jsdom test that an unticked catalog cable added again comes back once.
   - Sales quotation Offer: one line saying why there is no "Record customer reply" (customer on the portal, or not
     linked to a customer record).
-  - Times on the Sales list, the Sales quotation page and the flow tracker in Cairo time (`src/domain/cairoDateTime.ts`).
+  - Times on the Sales list, the Sales quotation page, the flow tracker, the Workflow panel, the quotation chat and
+    the Activity list in Cairo time (`src/domain/cairoDateTime.ts`). The tracker, Workflow panel, chat and Activity
+    are shared, so the Technical Office and Costing pages show their times in Cairo time too (internal pages only; the
+    Eland VIP customer pages are not changed).
+  - The e2e harness runs only against the server it started: `server.sh` and `cleanInstall.sh` refuse when anything
+    already answers on the port (for example `npm run dev`) and fail unless their server stays up and answers;
+    `fresh.sh`, `run.mjs` and the ad-hoc helpers refuse without that server. `E2E_ENV_FILE` / `E2E_PW_FILE` are refused
+    inside the repository unless under `.e2e-work/`.
+  - The jsdom click tests look for jsdom in `<repo>/.e2e-work/tools/node_modules` by default
+    (`src/testSupport/jsdomTools.ts`; `E2E_TOOLS` / `JSDOM_PATH` still override it).
   - The e2e button harness made portable (`docs/handoff/e2e/env.sh`, `e2eEnv.mjs`, `checkDb.mjs`; no machine paths;
     refuses any database whose name does not end in `_e2e`).
   - `.env.example` at the root; `.gitignore` covers `.env*` and `.e2e-work/`.
   - `docs/handoff/TESTING_GUIDE.md`, this report, `scripts/writeManifest.mjs` (`npm run manifest`),
     `scripts/compareTscErrors.mjs` with `docs/handoff/tsc-known-errors.txt`.
 - Migrations: none. No change to the Eland (VIP) customer pages.
-- Built by: Opus 5.5 (Claude). Reviewed by: a separate Opus 5.5 reviewer, approved after `<n>` rounds.
+- Built by: Opus 5.5 (Claude). Approved by the separate Opus 5.5 reviewer after `<n>` rounds.
 
 ## Migration status
 Three migrations were added in round 12, all additive (one nullable column each):

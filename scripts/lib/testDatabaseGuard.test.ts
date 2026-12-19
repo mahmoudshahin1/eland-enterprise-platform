@@ -171,6 +171,10 @@ describe('test database guard: the e2e button harness', () => {
     }
     const dev = decideE2eRun({ databaseUrl: url('energya_dev') });
     assert.match('reason' in dev ? dev.reason : '', /deletes every quotation.*ends in _e2e.*"energya_dev"/);
+    const prod = decideE2eRun({ databaseUrl: url('eland'), confirmDb: 'eland' } as Parameters<typeof decideE2eRun>[0]);
+    assert.equal(prod.ok, false);
+    assert.doesNotMatch('reason' in prod ? prod.reason : '', /TEST_FULL_CONFIRM_DB/);
+    assert.match('reason' in prod ? prod.reason : '', /ends in _e2e.*"eland"/);
   });
 
   it('keeps the test:full refusals: production, an unpooled URL on another database or host, no URL', () => {

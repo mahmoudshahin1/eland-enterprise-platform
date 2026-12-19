@@ -47,8 +47,11 @@ export async function appBoot(ctx, report) {
 
   // 2. The real production build.
   if (process.env.E2E_VITE_SKIP_BUILD !== '1') {
-    // npx is npx.cmd on Windows, which needs a shell.
-    const b = spawnSync('npx', ['vite', 'build', '--outDir', VITE_DIST, '--emptyOutDir', '--logLevel', 'warn'], { cwd: APP, encoding: 'utf8', timeout: 300000, env: process.env, shell: process.platform === 'win32' });
+    // npx is npx.cmd on Windows, which needs a shell; the shell splits arguments on spaces, so the output folder is
+    // quoted there (JSON.stringify gives "C:\\...\\vite-dist", which cmd reads as one argument).
+    const win = process.platform === 'win32';
+    const outDir = win ? JSON.stringify(VITE_DIST) : VITE_DIST;
+    const b = spawnSync('npx', ['vite', 'build', '--outDir', outDir, '--emptyOutDir', '--logLevel', 'warn'], { cwd: APP, encoding: 'utf8', timeout: 300000, env: process.env, shell: win });
     const bout = (b.stdout || '') + (b.stderr || '');
     const built = b.status === 0 && fs.existsSync(VITE_DIST + '/index.html');
     report.check('vite build succeeds (into a temp dir)', built, built ? '' : bout.slice(-400));

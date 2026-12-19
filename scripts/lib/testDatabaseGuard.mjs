@@ -78,7 +78,9 @@ export const E2E_DATABASE_NAME_PATTERN = /(^|_)e2e$/;
  * @returns {{ ok: true, dbName: string, warnings: string[] } | { ok: false, reason: string }}
  */
 export function decideE2eRun({ databaseUrl, databaseUrlUnpooled, nodeEnv }) {
-  const decision = decideFullTestRun({ databaseUrl, databaseUrlUnpooled, nodeEnv });
+  // The name rule is the stricter one below, so test:full's own name refusal (which offers TEST_FULL_CONFIRM_DB) is
+  // skipped by confirming the name here; every other test:full refusal still applies.
+  const decision = decideFullTestRun({ databaseUrl, databaseUrlUnpooled, nodeEnv, confirmDb: parseDatabaseUrl(databaseUrl)?.name });
   if (!decision.ok) return decision;
   if (!E2E_DATABASE_NAME_PATTERN.test(decision.dbName)) {
     return {

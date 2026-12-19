@@ -3,6 +3,8 @@
 ORDER_DEFAULT=appBoot,allAccountsSignIn,salesCreate,salesSendTO,salesSendCosting,salesNewQuotationFromCatalog,toBox,toPage,toDecisionsQa,procurementReply,toReleaseQa,toQbExport,toQbReturnToSales,toQcReject,managerDashboard,engineerDelegate,costingBox,costingPreview,costingScrap,salesQuotationPage,salesListFilters,salesTakeOwnership,planningView,salesBack,salesVersions,elandView,elandStageTrack,marketRefresh,salesOfferHeader,fullPathApproved,salesCustomerReplyOnBehalf,fullPathNewCable,r2SalesManager,r2ManagerApprovePricing,r2Finance,r2Admin,r2CostProc,r2Customer,r2VipInternal,r2TOManager
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh" || exit 1
 e2e_check_db || exit 1
+# The steps drive only the server server.sh (or cleanInstall.sh) started, never another one on the port.
+e2e_require_server || exit 1
 [ -n "$TEST_ACCOUNTS_PASSWORD" ] || { echo "[e2e] TEST_ACCOUNTS_PASSWORD is not set (in the shell, or in E2E_PW_FILE)." >&2; exit 1; }
 # Rebuild the run bundle from the app first: the normal bundle (no E2E_NODE_BUILTINS=lenient) unless that
 # flag is set on purpose. E2E_SKIP_BUILD=1 reuses the existing bundle (the harness still refuses a lenient one).

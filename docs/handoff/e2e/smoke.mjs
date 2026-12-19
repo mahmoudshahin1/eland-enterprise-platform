@@ -1,4 +1,6 @@
 import { loginAs } from './harness.mjs';
+import { refuseUnlessE2eServer } from './e2eEnv.mjs';
+await refuseUnlessE2eServer(); // only the server server.sh started, on an _e2e database
 const who = process.argv[2] || 'sales.local.1';
 const s = await loginAs(who);
 await s.settle(3000);

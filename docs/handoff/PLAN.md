@@ -41,7 +41,7 @@ The patches of the 2026-12-18 handoff are history only (`docs/handoff/history/pa
 | B1 | Sales list filters and Take ownership | Done, Opus review approved | c0477a1 | — |
 | T1 | Old failing tests fixed; one seed for every test account; `npm run test:full` | Done, Opus review approved (round 3) | bc78f80 | — |
 | B2 | Customer reply recorded by Sales for offline customers, Close as lost, Add from catalog | Done, Opus review approved (round 3) | 52e15cf | — |
-| F1 | Test preparation: TESTING_GUIDE, HANDOVER_REPORT, `.env.example`, portable e2e harness, manifest; B1/B2 follow-ups | Built, in review | — | The user runs the DB tests, the e2e button test and the build on his machine (TESTING_GUIDE) |
+| F1 | Test preparation: TESTING_GUIDE, HANDOVER_REPORT, `.env.example`, portable e2e harness, manifest; B1/B2 follow-ups | Built, in review | — | The user runs the DB tests, the e2e button test and the build on Ehab's machine (TESTING_GUIDE) |
 
 ### C1: OneFlow alignment (the user's decisions)
 - The user's five decisions:

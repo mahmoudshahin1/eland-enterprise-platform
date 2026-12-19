@@ -1,12 +1,15 @@
 // UI end-to-end runner. Usage: node run.mjs [step ...]   (no args = every step in order)
-// Needs: the server on E2E_BASE (an _e2e database), the app bundle built by build.mjs, TEST_ACCOUNTS_PASSWORD set.
+// Needs: the server server.sh started on E2E_BASE (an _e2e database), the app bundle built by build.mjs,
+// TEST_ACCOUNTS_PASSWORD set. Refuses unless DATABASE_URL passes the e2e guard (checkDb.mjs) and the server in
+// <E2E_WORK>/server.pid is running and answers, so a direct `node run.mjs <step>` never drives another server.
 // The state and the report go to the work folder (E2E_STATE, E2E_LOG_DIR; see e2eEnv.mjs), never into git.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { LOG_DIR, STATE, ensureDir } from './e2eEnv.mjs';
+import { LOG_DIR, STATE, ensureDir, refuseUnlessE2eServer } from './e2eEnv.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+await refuseUnlessE2eServer();
 ensureDir(path.dirname(STATE));
 
 class Report {

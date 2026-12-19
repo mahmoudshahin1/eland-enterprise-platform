@@ -5,7 +5,7 @@ import { createRequire, SourceMap } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { BUILD, LOG_DIR, TOOLS } from './e2eEnv.mjs';
+import { BASE, BUILD, LOG_DIR, TOOLS } from './e2eEnv.mjs';
 
 const require = createRequire(import.meta.url);
 function loadJsdom() {
@@ -17,7 +17,7 @@ function loadJsdom() {
 }
 const { JSDOM, VirtualConsole, CookieJar } = loadJsdom();
 
-export const BASE = process.env.E2E_BASE || `http://127.0.0.1:${process.env.E2E_PORT || 3847}`;
+export { BASE };
 fs.mkdirSync(LOG_DIR, { recursive: true });
 
 // The run uses the normal bundle (node built-ins as Vite's throwing browser externals). A bundle built with

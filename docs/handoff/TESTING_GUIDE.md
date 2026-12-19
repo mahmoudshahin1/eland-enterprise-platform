@@ -62,26 +62,30 @@ npm ci --registry=https://registry.npmjs.org/ --replace-registry-host=registry.n
 ```
 (Same command in PowerShell.)
 
-**jsdom for the click tests and the button harness.** jsdom is not a project dependency. The tests load it from the
-folder named by `E2E_TOOLS` (a `node_modules` folder), and skip with the message "jsdom is not available (set
-E2E_TOOLS)" when it is missing. Install it once into a tools folder outside `node_modules`; the default the harness
-expects is `.e2e-work/tools` in the repository (git-ignored):
+**jsdom for the click tests and the button harness.** jsdom is not a project dependency. Install it once into
+`.e2e-work/tools` in the repository (git-ignored); every jsdom test and the e2e harness look there by default, so no
+environment variable is needed:
+
+bash or PowerShell, from the repository root:
+```bash
+npm i --prefix .e2e-work/tools jsdom@31.3.0
+```
+To keep jsdom somewhere else, point `E2E_TOOLS` at that `node_modules` folder (and, for the two DB-backed button
+tests only, `JSDOM_PATH` at the jsdom folder itself; it defaults to `<E2E_TOOLS>/jsdom`):
 
 bash:
 ```bash
-npm i --prefix .e2e-work/tools jsdom@31.3.0
-export E2E_TOOLS="$PWD/.e2e-work/tools/node_modules"
-export JSDOM_PATH="$E2E_TOOLS/jsdom"     # two DB-backed button tests read this one
+export E2E_TOOLS=/path/to/tools/node_modules
 ```
 PowerShell:
 ```powershell
-npm i --prefix .e2e-work/tools jsdom@31.3.0
-$env:E2E_TOOLS = "$PWD\.e2e-work\tools\node_modules"
-$env:JSDOM_PATH = "$env:E2E_TOOLS\jsdom"
+$env:E2E_TOOLS = 'C:\path\to\tools\node_modules'
 ```
-Where each test reads it: `src/components/dashboard/domTestHarness.tsx` and `src/components/cable-build/jsdomHarness.ts`
-(`E2E_TOOLS`), `src/components/quotation-flow/TechQuotePageButtons.db.test.tsx` and `WorkflowButton.db.test.tsx`
-(`JSDOM_PATH`), and the e2e harness `docs/handoff/e2e/harness.mjs` (`E2E_TOOLS`, default `.e2e-work/tools/node_modules`).
+When jsdom is in neither place the click tests are skipped with "jsdom is not available (npm i --prefix
+.e2e-work/tools jsdom@31.3.0, or set E2E_TOOLS)". Where each test reads it: `src/testSupport/jsdomTools.ts` (the
+default, used by `src/components/dashboard/domTestHarness.tsx`, `src/components/cable-build/jsdomHarness.ts`,
+`src/components/quotation-flow/TechQuotePageButtons.db.test.tsx` and `WorkflowButton.db.test.tsx`), and the e2e
+harness `docs/handoff/e2e/e2eEnv.mjs` (`E2E_TOOLS`, default `<E2E_WORK>/tools/node_modules`).
 
 ## 3. Environment variables (the safe `.env.example`)
 
@@ -214,7 +218,7 @@ What `seed:test-accounts` does: in this order and idempotently, the development 
 `seedDevelopmentUsers`), the Quotation Flow accounts with their regional teams (`src/server/quotationFlowAccounts.ts`),
 the role test accounts, one per role (`src/server/testAccounts.ts`), the one-time org-hierarchy backfill, and each
 persona's name, department and role as listed in `docs/handoff/TEST_ACCOUNTS.md`. It prints every account and
-"N of M accounts ready".
+"[test-accounts] N of M accounts ready.".
 What it refuses: `NODE_ENV=production`; a database whose name does not end in `_dev`, `_test` or `_e2e` unless
 `SEED_TEST_ACCOUNTS=1`/`true`; a `TEST_ACCOUNTS_PASSWORD` shorter than 10 characters or equal to a known default
 password. It never changes a user the development or demo seed did not create (a real or production account with
@@ -285,7 +289,7 @@ Any test file runs with:
 ```bash
 npx tsx --test --test-concurrency=1 <file> [<file> ...]
 ```
-All jsdom click tests (needs `E2E_TOOLS`, section 2):
+All jsdom click tests (jsdom in `.e2e-work/tools`, or `E2E_TOOLS`; section 2):
 
 bash:
 ```bash
@@ -296,7 +300,7 @@ PowerShell:
 npx tsx --test --test-concurrency=1 (git ls-files '*.dom.test.tsx')
 ```
 Examples of pure test files: `src/domain/*.test.ts`, `scripts/lib/testDatabaseGuard.test.ts`,
-`scripts/writeManifest.test.ts`, `scripts/compareTscErrors.test.ts`. Expected: `# fail 0`. Without `E2E_TOOLS` the
+`scripts/writeManifest.test.ts`, `scripts/compareTscErrors.test.ts`. Expected: `# fail 0`. Without jsdom (section 2) the
 jsdom suites show as skipped, not passed.
 
 ### 8.3 The full registered suite with the database: `npm run test:full`
@@ -312,7 +316,6 @@ bash:
 export DATABASE_URL='postgresql://eland_app:<db-password>@localhost:5432/energya_dev?schema=public'
 export DATABASE_URL_UNPOOLED="$DATABASE_URL"
 read -rsp 'Test accounts password: ' TEST_ACCOUNTS_PASSWORD; echo; export TEST_ACCOUNTS_PASSWORD
-export E2E_TOOLS="$PWD/.e2e-work/tools/node_modules"; export JSDOM_PATH="$E2E_TOOLS/jsdom"
 npm run test:full 2>&1 | tee test-full.log
 ```
 PowerShell:
@@ -320,7 +323,6 @@ PowerShell:
 $env:DATABASE_URL = 'postgresql://eland_app:<db-password>@localhost:5432/energya_dev?schema=public'
 $env:DATABASE_URL_UNPOOLED = $env:DATABASE_URL
 $env:TEST_ACCOUNTS_PASSWORD = Read-Host 'Test accounts password' -MaskInput
-$env:E2E_TOOLS = "$PWD\.e2e-work\tools\node_modules"; $env:JSDOM_PATH = "$env:E2E_TOOLS\jsdom"
 npm run test:full 2>&1 | Tee-Object test-full.log
 ```
 Options: `TEST_FULL_SKIP_PREPARE=1` skips steps 1-4 on a database already prepared; `TEST_TIMEOUT_MS` and
@@ -332,8 +334,13 @@ is missing). Each failing file is printed as `[test] <file> exited with status 1
 
 ### 8.4 The e2e button harness (every role, the real buttons)
 `docs/handoff/e2e/` (bash scripts: run them in Git Bash or WSL on Windows). It drives the real UI bundle in jsdom
-against a running server on a database whose name ends in `_e2e`, signs in as each test account and presses the
-buttons of the whole path. Its README lists every step.
+against the server that `server.sh` (or `cleanInstall.sh`) started, on a database whose name ends in `_e2e`, signs in
+as each test account and presses the buttons of the whole path. Its README lists every step.
+
+**Stop `npm run dev` first** (or set another `E2E_PORT`). `server.sh` refuses to start when anything already answers
+on the port ("Something already answers on http://127.0.0.1:3847; stop it (e.g. npm run dev) or set E2E_PORT."),
+because the steps would otherwise run against that other server and its database. It also fails, with the end of
+the server log, when the server it started exits or never answers `/api/health`.
 
 Environment (all optional; defaults are inside the repository):
 
@@ -342,33 +349,42 @@ Environment (all optional; defaults are inside the repository):
 | `E2E_APP_ROOT` | the repository | the app checkout |
 | `E2E_SCRIPTS` | `docs/handoff/e2e` | the harness scripts |
 | `E2E_WORK` | `<repo>/.e2e-work` (git-ignored) | bundle, logs, state, server pid and log |
-| `E2E_TOOLS` | `<E2E_WORK>/tools/node_modules` | jsdom |
-| `E2E_ENV_FILE` | none | a file **outside the repository** you create with `export DATABASE_URL=...` and `export DATABASE_URL_UNPOOLED=...` |
-| `E2E_PW_FILE` | none | a file **outside the repository** you create with `export TEST_ACCOUNTS_PASSWORD=...` |
+| `E2E_TOOLS` | `<E2E_WORK>/tools/node_modules` | jsdom (section 2) |
+| `E2E_ENV_FILE` | none | a file you create with `export DATABASE_URL=...` and `export DATABASE_URL_UNPOOLED=...`, kept **outside the repository or under `.e2e-work/`** |
+| `E2E_PW_FILE` | none | a file you create with `export TEST_ACCOUNTS_PASSWORD=...`, kept **outside the repository or under `.e2e-work/`** |
 | `E2E_PORT` / `E2E_BASE` | 3847 / `http://127.0.0.1:3847` | where `server.sh` starts the app and the harness reaches it |
 | `E2E_ORDER` | every step, in plan order (`fresh.sh`) | the steps to run |
 | `E2E_SKIP_BUILD=1` | off | reuse the harness bundle |
 
-Every harness script refuses unless the database name ends in `_e2e` (and the test:full rules hold).
+What every harness script refuses:
+- a `DATABASE_URL` whose database name does not end in `_e2e`, or that breaks the test:full rules (`NODE_ENV=production`,
+  `DATABASE_URL_UNPOOLED` on another database or host): `server.sh`, `fresh.sh`, `cleanInstall.sh`, `run.mjs` and the
+  seed scripts;
+- an `E2E_ENV_FILE` or `E2E_PW_FILE` inside the repository but not under `.e2e-work/` (it could be committed);
+- another server on the port (`server.sh`, `cleanInstall.sh`);
+- no running server started by `server.sh` or `cleanInstall.sh` (its pid in `.e2e-work/server.pid`): `fresh.sh` and
+  `run.mjs` ("start the e2e server with server.sh first"); `run.mjs` also refuses when that server does not answer.
+  `run.mjs` only drives the server `server.sh` started.
 
-In Git Bash or WSL, from the repository root:
+In Git Bash or WSL, from the repository root (jsdom installed as in section 2):
 ```bash
 export DATABASE_URL='postgresql://eland_app:<db-password>@localhost:5432/eland_e2e?schema=public'
 export DATABASE_URL_UNPOOLED="$DATABASE_URL"
 read -rsp 'Test accounts password: ' TEST_ACCOUNTS_PASSWORD; echo; export TEST_ACCOUNTS_PASSWORD
-export E2E_TOOLS="$PWD/.e2e-work/tools/node_modules"
 npx prisma migrate deploy
 npx prisma db seed
 npm run seed:test-accounts
 npx tsx docs/handoff/e2e/seedContainers.mts
+# stop `npm run dev` first (or export E2E_PORT=3850)
 MARKET_PRICE_AUTO_FETCH=off bash docs/handoff/e2e/server.sh     # starts the server on 3847, log in .e2e-work/server.log
 bash docs/handoff/e2e/fresh.sh 2>&1 | tee e2e.log              # builds the bundle, resets, seeds the e2e masters, runs every step
 ```
 Expected: one `PASS`/`FAIL` line per check and at the end `N/N checks passed`; the report is
-`.e2e-work/logs/last-report.json`. One step: `cd docs/handoff/e2e && node run.mjs costingPreview` (steps after
-`salesSendTO` read the quotations from the state file). Stop the server with
-`kill "$(cat .e2e-work/server.pid)"`. `cleanInstall.sh` instead drops and recreates the local `_e2e` database,
-installs from scratch and starts the built server (needs `npm run build` first).
+`.e2e-work/logs/last-report.json`. One step, against the server `server.sh` started and with the same `DATABASE_URL`
+in the shell: `cd docs/handoff/e2e && node run.mjs costingPreview` (steps after `salesSendTO` read the quotations from
+the state file). Stop the server with `kill "$(cat .e2e-work/server.pid)"`. `cleanInstall.sh` instead drops and
+recreates the local `_e2e` database, installs from scratch and starts the built server (needs `npm run build` first;
+the same port and start checks as `server.sh`).
 The step `marketRefresh` reaches the Central Bank of Egypt and Westmetall pages from your machine: on a normal
 internet connection it saves **draft** prices in `eland_e2e` (nothing is approved).
 
@@ -378,6 +394,17 @@ npm run build
 ```
 Expected: Vite builds the client into `dist/`, then esbuild writes `dist/server.cjs` and `dist/worker.cjs`, with no
 error. `dist/` is tracked in git, so `git status` then shows it changed.
+
+### 8.6 The manifest: `npm run manifest`
+`scripts/writeManifest.mjs` writes **`MANIFEST.md` at the repository root** by default (npm runs it there; run
+directly, it writes into the current folder): the branch, the commit, the
+date (UTC), the round-12 blocks in merge order, the build status and the number of tracked files, read from git only.
+Another output file: `npm run manifest -- <file>`. The build line comes from `--build "<status>"` or
+`MANIFEST_BUILD_STATUS` ("not stated" when neither is given):
+```bash
+npm run manifest -- MANIFEST.md --build "passed at $(git rev-parse --short HEAD)"
+```
+`MANIFEST.md` is not git-ignored, so it can be committed with a release; it is not regenerated by any other command.
 
 ## 9. Opening the app in the browser
 
@@ -409,15 +436,15 @@ Customer** has portal users (`customer.std`, `standard.test`); **Eland** (`C-ELA
 | 1 | Sign in | — | Home page (`/internal`) with the Sales dashboard first; one Home entry in the menu |
 | 2 | Menu → **New Quotation** | Search customer "Delta", pick **Delta Power Contracting** | Contact and region filled from the customer; region still changeable |
 | 3 | New Quotation | Fill **Customer enquiry ref**, **Needed by**, **Project**; paste a line such as `NYY 0.6/1kV 4x50 sqmm Cu PVC - 2 km`; **Read with agent** | "Read 1 line: …"; the line is Exists / Close / New design; quantities are never guessed |
-| 4 | New Quotation | **Add from catalog**, filter **Type (armour)**, tick two cables, **Add 2 to this quotation** | Two lines "Picked from the catalog" with the quantity to confirm |
+| 4 | New Quotation | **Add from catalog**, filter **Type (armour)**, tick two cables, **Add N to this quotation** (N is the number ticked, here **Add 2 to this quotation**) | Two lines "Picked from the catalog" with the quantity to confirm |
 | 5 | New Quotation | Untick a catalog line, then **Add from catalog** the same cable again | The same line comes back ticked (not a second line); a cable still in use shows "Already on the list: …" |
 | 6 | New Quotation | Two chosen lines on the same cable (for example an agent's Close line set to a cable that is also a catalog line) | **Ready to save** shows a warning "The same cable is on more than one chosen line: …" (amber); saving is still allowed |
 | 7 | New Quotation | Enter every quantity | **Ready to save** "4 of 4"; **Save draft** enabled; **Send to Technical Office** needs a region |
 | 8 | New Quotation | **Send to Technical Office** | "… was sent to the Technical Office"; number `QUO26-xxxxx`; the Sales quotation page opens |
 | 9 | Menu → **Quotations** | Filters: **Created from / to**, customer picker, **Transaction type**, **Has attachments**, rows per page; reload | Filters kept in the address and after reload; a representative has **no** Sales owner filter; **Mine / All** |
-| 10 | Quotations list | On an unowned quotation of **your own region**: **Take** | "It is yours"; it is in **Mine**; the region's Sales manager is told. Not offered for another region |
+| 10 | Quotations list | On an unowned quotation of **your own region**: **Take** | "<quotation number> is now yours." (on the quotation page: "This quotation is now yours."); it is in **Mine**; the region's Sales manager is told. Not offered for another region |
 | 11 | Sales quotation page | Tabs **Details, Lines, Technical Office & Costing, Offer, Drums & cutting, Versions, Workflow** | Each tab kept in the address (`section=`); header: where it is now, at most one primary next step; every step that is off says why |
-| 12 | Offer (before Costing done) | — | "The offer comes after Costing"; no Create draft |
+| 12 | Offer (before Costing done) | — | "Sales can create the offer after Costing finishes."; no Create draft |
 | 13 | Offer (after Costing done) | **Create draft**, then **Price** | Draft made, priced from the locked costing; lines show "Incl. freight at cost" when the costing included freight |
 | 14 | Offer | Try **Approve pricing** on your own quotation | Not allowed: "You own this quotation, so you cannot approve its pricing. … approves it." / "Waiting for a Sales manager to approve the pricing" |
 | 15 | Offer (after a Sales manager approved) | **Issue** | Issued; no more Price or Approve |
@@ -425,14 +452,14 @@ Customer** has portal users (`customer.std`, `standard.test`); **Eland** (`C-ELA
 | 17 | Offer, offline customer | **Record customer reply** → Accepted + PO / reference + date (not in the future), optional file | "Accepted", PO and date shown; next step **Create Sales Order** |
 | 18 | Offer | **Create Sales Order** | A draft Sales Order number is shown; Workflow names who recorded the reply on behalf of the customer |
 | 19 | Offer, offline customer | Record **Rejected** with a reason, then **Close as lost** | Reason pre-filled with the customer's; "Closed as lost: <reason>" |
-| 20 | Offer, a customer with a portal user (Energya Standard Test Customer) or no linked customer record | — | No Record customer reply; one line: "This customer is on the portal and records their decision there." (or "…not linked to a customer record…") |
-| 21 | Times on the list and the quotation page | — | Shown in Cairo time (Africa/Cairo), whatever your PC's time zone |
+| 20 | Offer, a customer with a portal user (Energya Standard Test Customer) or no linked customer record | — | No Record customer reply; one line: "This customer is on the portal and records their decision there." (or "This quotation is not linked to a customer record, so the customer's reply cannot be recorded. Link the customer first."). The line shows on the Offer tab at every stage, even before an offer exists |
+| 21 | Times on the list, the quotation page, the Workflow tab, the quotation chat and Activity | — | Shown in Cairo time (Africa/Cairo), whatever your PC's time zone: the list's Last action and Created, the customer reply's recorded time, the Workflow tracker and its "Came from" time, chat messages and Activity rows. The same tracker, chat and Activity on the Technical Office and Costing pages are in Cairo time too (internal pages only; the Eland VIP customer pages are unchanged) |
 | 22 | Line costing | Open a line's costing on a Sales quotation | Refused for a Sales representative ("Ask a Sales manager or Costing") |
 
 ### 10.2 Sales manager: `sales.local.manager` (also `sales.europe.manager`, `sales.africa.manager`, `sales.manager`)
 | # | Screen | Press / do | Expected |
 |---|---|---|---|
-| 1 | Home | — | "Your team's quotations", numbers on every card; **Show** on a card opens the team list with that many rows |
+| 1 | Home | — | "Your team’s quotations.", numbers on every card; **Show** on a card opens the team list with that many rows |
 | 2 | Quotations | **All** | Every team quotation with its owner; the **Sales owner** filter lists only Sales users |
 | 3 | A representative's quotation | **Change owner** → pick another representative → **Save owner** | Owner changed, "set by a Sales manager"; the former owner loses Send |
 | 4 | A representative's priced quotation, Offer | **Approve pricing** (D2) | `PRICING_APPROVED`; the representative can now Issue |
@@ -543,7 +570,7 @@ The full list is `.env.example` (repository root). The ones you will use:
 | `SEED_TEST_ACCOUNTS` | no | shell | `1` lets the account seed write to a database with another name (disposable test DB only) |
 | `TEST_FULL_CONFIRM_DB` | no | shell | the exact database name, to let test:full run on a name that does not end in `_test/_dev/_e2e` |
 | `TEST_FULL_SKIP_PREPARE` | no | shell | `1` skips migrate/seed/masters/accounts in test:full |
-| `E2E_TOOLS`, `JSDOM_PATH` | for jsdom tests | shell | the jsdom tools folder |
+| `E2E_TOOLS`, `JSDOM_PATH` | optional, for jsdom tests | shell | another jsdom tools folder (default `<repo>/.e2e-work/tools/node_modules`) |
 | `E2E_*` | no | shell | the e2e harness (section 8.4) |
 
 ## Test accounts: roles and teams, and a safe setup
@@ -554,8 +581,8 @@ Eland customer), and 9 **development personas**.
 
 Safe setup:
 1. Never put the password in a file in the repository, in `.env`, in a commit message, a ticket or a chat. Set it only
-   in the shell (hidden prompt, section 6) or in a file **outside** the repository that only you can read (for the
-   harness: `E2E_PW_FILE`).
+   in the shell (hidden prompt, section 6) or in a file **outside** the repository (or under the git-ignored
+   `.e2e-work/`) that only you can read (for the harness: `E2E_PW_FILE`; any other place in the repository is refused).
 2. Seed only development/test databases (the seed refuses others and `NODE_ENV=production`). **Never on production.**
 3. To change the password later: set a new `TEST_ACCOUNTS_PASSWORD` in the shell and run `npm run
    seed:test-accounts` again on the same database (it is idempotent and sets the test accounts' password to the

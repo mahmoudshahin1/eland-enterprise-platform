@@ -11,6 +11,7 @@ import {
   type TechnicalOfferFile,
 } from '../../services/quotationFlowApiService';
 import { staffRoleLabel } from '../../domain/staffRoleLabel';
+import { cairoDateTime } from '../../domain/cairoDateTime';
 import { flowStageSteps, type StageStep } from './TechQuoteHelpers';
 
 const STEP_CLASS: Record<StageStep['state'], { dot: string; text: string }> = {
@@ -105,10 +106,8 @@ export const TechQuoteAttachments: React.FC<{
   );
 };
 
-const when = (iso: string) => {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString();
-};
+/** Chat and activity times in Cairo time ('' when not a date), as the tracker and the Sales list. */
+const when = (iso: string) => cairoDateTime(iso);
 
 /**
  * The inquiry chat: one internal thread for the quotation and all its versions, between Sales, the

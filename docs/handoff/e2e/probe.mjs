@@ -4,7 +4,8 @@ import { loginAs, Session } from './harness.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { STATE } from './e2eEnv.mjs';
+import { STATE, refuseUnlessE2eServer } from './e2eEnv.mjs';
+await refuseUnlessE2eServer(); // only the server server.sh started, on an _e2e database
 const [who, file] = process.argv.slice(2);
 let s;
 if (/^eland|customer/.test(who)) { s = new Session(who); await s.open('/login'); await s.login(who, process.env.DEMO_CUSTOMER_PASSWORD || 'Customer@2026!'); }

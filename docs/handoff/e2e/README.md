@@ -6,20 +6,23 @@ in jsdom. Paths come from environment variables with defaults inside this reposi
 tied to one machine. Full instructions: `docs/handoff/TESTING_GUIDE.md`, section 8.4.
 
 ## Files
-- `env.sh` (bash) and `e2eEnv.mjs` (Node): the paths and env files below; `checkDb.mjs`: refuses unless `DATABASE_URL`
-  may be used (every script calls it).
+- `env.sh` (bash) and `e2eEnv.mjs` (Node): the paths and env files below, and the checks every script makes;
+  `checkDb.mjs`: refuses unless `DATABASE_URL` may be used.
 - `harness.mjs`: the jsdom session (loads the bundled app, signs in, finds and presses buttons, types, reads the page).
 - `run.mjs`: runs the named steps (`node run.mjs step1 step2 ...`, or every step of `E2E_ORDER`) and writes
-  `<E2E_WORK>/logs/last-report.json`.
+  `<E2E_WORK>/logs/last-report.json`. It only drives the server `server.sh` (or `cleanInstall.sh`) started: it refuses
+  unless `DATABASE_URL` passes the e2e guard and the server in `<E2E_WORK>/server.pid` is running and answers. The
+  ad-hoc helpers `probe.mjs`, `smoke.mjs`, `look.mjs`, `explore.mjs` make the same checks.
 - `steps/*.mjs`: the steps, one exported function per step (see the table below).
 - `build.mjs`: builds the client bundle the harness loads (`node build.mjs [source dir] [out dir]`, defaults
   `E2E_APP_ROOT` and `E2E_BUILD`).
 - `fresh.sh`: rebuilds the bundle, resets the e2e quotations (`resetFlow.mts`), seeds the masters (`seedMasters.mts`)
   and runs the steps in plan order. `E2E_SKIP_BUILD=1 bash fresh.sh` reuses the bundle.
 - `server.sh`: starts `tsx server.ts` from `E2E_APP_ROOT` on `E2E_PORT` (3847); stops only the server it started
-  (its pid file). `cleanInstall.sh`: drops and recreates the local `_e2e` database, migrate, seed, every test account
+  (its pid file). It refuses when anything already answers on the port (stop `npm run dev` first, or set another
+  `E2E_PORT`), and fails, showing the end of the log, unless the server it started stays up and answers `/api/health`. `cleanInstall.sh`: drops and recreates the local `_e2e` database, migrate, seed, every test account
   (`scripts/seedAllTestAccounts.ts`) and containers, then the built server (`dist/server.cjs`; run `npm run build`
-  first); `E2E_INSTALL_ROOT` installs from another tree.
+  first), with the same port and start checks as `server.sh`; `E2E_INSTALL_ROOT` installs from another tree.
 - `seedRoleAccounts.mts`: every test account on the e2e database (the same seed as `npm run seed:test-accounts`, taken
   from `E2E_APP_ROOT`). `seedContainers.mts`, `seedMasters.mts`, `resetFlow.mts`, `seedUnownedQuotation.mts` (B1: one unowned
   Local quotation for salesTakeOwnership): data the steps need.
@@ -53,25 +56,26 @@ they were written).
 | fullPathApproved, fullPathNewCable | fullPath.mjs | Sales > TO > Costing done > Sales offer (Create draft, Price, Approve pricing, Issue), approved cable and new cable |
 | r2SalesManager, r2ManagerApprovePricing, r2Finance, r2Admin, r2CostProc, r2Customer, r2VipInternal, r2TOManager | roles2.mjs | The roles the main path touches less: Sales manager, Finance user and manager, System administrator, Costing and Procurement managers, the customer portal (Eland VIP) and the TO manager extras |
 
-Run one step: `node run.mjs costingPreview` (the steps after salesSendTO read the quotations from `state.json`).
+Run one step: `node run.mjs costingPreview`, with the server `server.sh` started and the same `DATABASE_URL` in the
+shell (the steps after salesSendTO read the quotations from `state.json`).
 
 ## Environment
 Never commit any of these values; never point `DATABASE_URL` at a production or demo database.
 - `DATABASE_URL` (and `DATABASE_URL_UNPOOLED`, set to the same value by `env.sh` when unset): the e2e database. Every
-  script refuses unless `decideE2eRun` (`scripts/lib/testDatabaseGuard.mjs`) passes: the `npm run test:full` rules
+  script (the shell scripts, `run.mjs`, the helpers and the `.mts` seeds) refuses unless `decideE2eRun` (`scripts/lib/testDatabaseGuard.mjs`) passes: the `npm run test:full` rules
   (never `NODE_ENV=production`, `DATABASE_URL_UNPOOLED` on the same database and host) and a name ending in `_e2e`
   (`eland_e2e`), because `resetFlow.mts` deletes every quotation on it.
 - `TEST_ACCOUNTS_PASSWORD`: the password of the test accounts (`npm run seed:test-accounts`). Set it in the shell.
-- `E2E_ENV_FILE`, `E2E_PW_FILE` (optional): files **you create outside the repository** with `export DATABASE_URL=...`
-  / `export DATABASE_URL_UNPOOLED=...` and `export TEST_ACCOUNTS_PASSWORD=...` lines; `env.sh` sources them (and warns
-  when one is inside the repository).
+- `E2E_ENV_FILE`, `E2E_PW_FILE` (optional): files **you create outside the repository, or under `.e2e-work/`**
+  (git-ignored), with `export DATABASE_URL=...` / `export DATABASE_URL_UNPOOLED=...` and
+  `export TEST_ACCOUNTS_PASSWORD=...` lines; `env.sh` sources them, and refuses one anywhere else in the repository.
 - Paths (all optional): `E2E_APP_ROOT` (the app checkout; default: this repository), `E2E_SCRIPTS` (default: this
   folder), `E2E_WORK` (default: `<repo>/.e2e-work`, git-ignored: the bundle `build/`, `build-strict/`, `vite-dist/`,
   `logs/`, `state.json`, `server.pid`, `server.log`), `E2E_TOOLS` (the `node_modules` folder that holds jsdom;
   default `<E2E_WORK>/tools/node_modules`; install with `npm i --prefix .e2e-work/tools jsdom@31.3.0`). The jsdom unit
-  tests (`*.dom.test.tsx`) read `E2E_TOOLS` too.
+  tests (`*.dom.test.tsx`) read `E2E_TOOLS` too, with the default `<repo>/.e2e-work/tools/node_modules`.
 - `DEMO_CUSTOMER_PASSWORD`: the Eland demo customer `eland.cables` (default: the app's development default).
-- Optional: `E2E_PORT` (3847), `E2E_BASE` (default `http://127.0.0.1:$E2E_PORT`), `E2E_BUILD`, `E2E_BUILD_STRICT`,
+- Optional: `E2E_PORT` (3847; nothing else may answer there), `E2E_BASE` (default `http://127.0.0.1:$E2E_PORT`), `E2E_BUILD`, `E2E_BUILD_STRICT`,
   `E2E_VITE_DIST_OUT`, `E2E_LOG_DIR`, `E2E_STATE` (each under `E2E_WORK` by default), `E2E_ORDER` (steps to run),
   `E2E_SKIP_BUILD=1`, `E2E_NODE_BUILTINS=lenient` (only with a bundle built that way), `E2E_VITE_DIST` (run the real
   Vite build instead of the harness bundle; needs `node --experimental-vm-modules`), `E2E_VITE_SKIP_BUILD=1`.
@@ -87,6 +91,7 @@ the Eland steps also use the development persona `eland.cables` (`DEMO_CUSTOMER_
 1. An empty `eland_e2e` database, migrated, seeded, with every test account and the containers:
    `npx prisma migrate deploy && npx prisma db seed && npm run seed:test-accounts && npx tsx docs/handoff/e2e/seedContainers.mts`
    (or `bash docs/handoff/e2e/cleanInstall.sh`, which also drops and recreates it and starts the built server).
-2. `MARKET_PRICE_AUTO_FETCH=off bash docs/handoff/e2e/server.sh`.
-3. `bash docs/handoff/e2e/fresh.sh` (all steps), or `cd docs/handoff/e2e && node run.mjs <step>` for one.
+2. Stop `npm run dev` first (or set another `E2E_PORT`), then `MARKET_PRICE_AUTO_FETCH=off bash docs/handoff/e2e/server.sh`.
+3. `bash docs/handoff/e2e/fresh.sh` (all steps; it refuses unless the server of step 2 runs), or
+   `cd docs/handoff/e2e && node run.mjs <step>` for one (it only drives the server of step 2).
 4. Stop the server: `kill "$(cat .e2e-work/server.pid)"`.

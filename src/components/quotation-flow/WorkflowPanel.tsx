@@ -4,7 +4,10 @@ import { FlowTracker } from './FlowTracker';
 import { buildWorkflowView } from './WorkflowModel';
 import { formatWorkingDays } from '../../utils/plainCounts';
 
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
+import { cairoDateTime } from '../../domain/cairoDateTime';
+
+/** Step times in Cairo time, as the tracker and the Sales list. */
+const when = (iso: string | null) => cairoDateTime(iso);
 
 /**
  * The Workflow view of one quotation: where it came from, the departments it went through in order,

@@ -1,14 +1,16 @@
 #!/bin/bash
 # Start or restart the app server for the UI run (tsx server.ts from E2E_APP_ROOT on E2E_PORT, default 3847).
-# Paths and env files: env.sh. Refuses unless DATABASE_URL is an e2e test database (checkDb.mjs).
+# Paths and env files: env.sh. Refuses unless DATABASE_URL is an e2e test database (checkDb.mjs), and when anything
+# already answers on the port (stop `npm run dev` first, or set another E2E_PORT). Fails unless the started server
+# stays up and answers /api/health.
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh" || exit 1
 e2e_check_db || exit 1
-PIDFILE="$E2E_WORK/server.pid"
 LOG="$E2E_WORK/server.log"
-# Only the server this script started (its pid file); nothing else is stopped.
-if [ -f "$PIDFILE" ]; then kill "$(cat "$PIDFILE")" 2>/dev/null; rm -f "$PIDFILE"; sleep 2; fi
+# Only the server this script started (its pid file) is stopped; then the port must be free, so the steps can never
+# reach another server (npm run dev) and its database.
+e2e_stop_own_server
+e2e_refuse_if_busy || exit 1
 cd "$E2E_APP_ROOT" || exit 1
 PORT="$E2E_PORT" nohup node "$E2E_APP_ROOT/node_modules/tsx/dist/cli.mjs" server.ts > "$LOG" 2>&1 &
-echo $! > "$PIDFILE"
-for i in $(seq 1 60); do curl -s -o /dev/null "$E2E_BASE/api/health" && break; sleep 1; done
-echo "server pid $(cat "$PIDFILE") on $E2E_BASE (log: $LOG)"; tail -3 "$LOG"
+e2e_record_pid $!
+e2e_wait_started "$LOG" || exit 1

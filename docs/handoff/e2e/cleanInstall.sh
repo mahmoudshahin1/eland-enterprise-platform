@@ -14,9 +14,10 @@ DB_HOST="$(node -e 'process.stdout.write(new URL(process.env.DATABASE_URL).hostn
 case "$DB_HOST" in localhost|127.0.0.1|::1|\[::1\]) ;; *) echo "[e2e] Refusing to drop a database on $DB_HOST; cleanInstall.sh only runs on a local database." >&2; exit 1 ;; esac
 # The same server and user, on the maintenance database "postgres", to drop and create the e2e database.
 ADMIN="$(node -e 'const u=new URL(process.env.DATABASE_URL);u.pathname="/postgres";process.stdout.write(u.toString())')"
-PIDFILE="$E2E_WORK/server.pid"
 LOGS="$E2E_WORK/logs"
-if [ -f "$PIDFILE" ]; then kill "$(cat "$PIDFILE")" 2>/dev/null || true; rm -f "$PIDFILE"; sleep 2; fi
+# Stop only the server this harness started; the port must then be free (stop `npm run dev` or set E2E_PORT).
+e2e_stop_own_server
+e2e_refuse_if_busy
 psql "$ADMIN" -q -c "DROP DATABASE IF EXISTS \"$DB_NAME\" WITH (FORCE)" -c "CREATE DATABASE \"$DB_NAME\""
 cd "$APP"
 step() { local name="$1" log="$LOGS/ci_$1.log"; shift; "$@" > "$log" 2>&1 || { echo "[e2e] $name failed; see $log" >&2; tail -5 "$log" >&2; exit 1; }; }
@@ -24,7 +25,7 @@ step migrate npx prisma migrate deploy; echo "migrate ok: $(grep -c migration.sq
 step seed npx prisma db seed; echo "seed ok"
 SEED_TEST_ACCOUNTS=1 step accounts npx tsx scripts/seedAllTestAccounts.ts; echo "accounts: $(tail -1 "$LOGS/ci_accounts.log")"
 cd "$E2E_APP_ROOT" && step containers npx tsx "$E2E_SCRIPTS/seedContainers.mts"; echo "containers ok"
-cd "$APP" && PORT="$E2E_PORT" nohup node dist/server.cjs > "$E2E_WORK/server.log" 2>&1 &
-echo $! > "$PIDFILE"
-for i in $(seq 1 60); do curl -s -o /dev/null "$E2E_BASE/api/health" && break; sleep 1; done
-echo "server pid $(cat "$PIDFILE") on $E2E_BASE"; tail -3 "$E2E_WORK/server.log"
+cd "$APP"
+PORT="$E2E_PORT" nohup node dist/server.cjs > "$E2E_WORK/server.log" 2>&1 &
+e2e_record_pid $!
+e2e_wait_started "$E2E_WORK/server.log"
