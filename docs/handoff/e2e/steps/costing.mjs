@@ -121,3 +121,123 @@ export async function planningView(ctx, report) {
   const acting = s.all('button', box || s.document).filter((b) => /Release|Reply|Take|Assign/.test(s.text(b)));
   report.check('Planning: read only (no decision buttons)', acting.length === 0, acting.map((b) => s.text(b)).join('|'));
 }
+
+/** Opens qa (released, at Costing) in the Costing box as costing.flow.1 and returns the session and the preview panel. */
+async function openPreview(ctx, q) {
+  const s = await loginAs('costing.flow.1');
+  ctx.sessions.push(s);
+  const box = await s.waitFor(() => s.document.querySelector('[data-testid="dept-box-costing"]'), { what: 'costing box' });
+  await costingScope(s, 'All');
+  const tr = await s.waitFor(() => s.all('tbody tr', box).find((r) => s.has(q.number, r)), { what: `costing row ${q.number}`, timeout: 15000 }).catch(() => null);
+  if (tr) await s.click(s.findClickable(q.number, { root: tr }) || tr, { settle: 1200 });
+  const panel = await s.waitFor(() => s.document.querySelector('[data-testid="cost-preview"]'), { what: 'cost preview', timeout: 15000 }).catch(() => null);
+  return { s, panel };
+}
+
+/** Presses Run preview (or waits for the rerun after a save) and returns once the preview shows a result. */
+async function previewDone(s, since) {
+  await s.waitFor(
+    () => s.requests.slice(since).some((r) => r.method === 'GET' && /\/cost-preview$/.test(r.url) && r.status > 0) &&
+      (s.document.querySelector('[data-testid="cost-preview-table"]') || s.document.querySelector('[data-testid="cost-preview-error"]') || s.document.querySelector('[data-testid="cost-preview-missing"]')),
+    { what: 'cost preview result', timeout: 30000 }
+  ).catch(() => {});
+  await s.settle(400);
+}
+
+/** R4: Costing's cost preview before Costing done (Run preview, nothing saved). */
+export async function costingPreview(ctx, report) {
+  const q = ctx.state.q.qa;
+  const { s, panel } = await openPreview(ctx, q);
+  report.check('R4: the Costing box shows the cost preview above Costing done', Boolean(panel) && Boolean(s.document.querySelector('[data-testid="costing-done-bar"]')), panel ? s.text(panel).slice(0, 200) : 'no preview panel');
+  if (!panel) return;
+  report.check('R4: before Run preview the panel says it has not run', Boolean(s.document.querySelector('[data-testid="cost-preview-empty"]')), s.text(panel).slice(0, 200));
+  const n1 = s.requests.length;
+  await s.click(s.document.querySelector('[data-testid="cost-preview-run"]'), { settle: 300 });
+  await previewDone(s, n1);
+  const posts = s.requests.slice(n1).filter((r) => r.method !== 'GET');
+  const table = s.document.querySelector('[data-testid="cost-preview-table"]');
+  const missing = s.document.querySelector('[data-testid="cost-preview-missing"]');
+  const error = s.document.querySelector('[data-testid="cost-preview-error"]');
+  report.check('R4: Run preview shows each cable and the total, or what stops Costing done', Boolean(table || missing) && !error, error ? s.text(error) : s.text(panel).slice(0, 400));
+  if (table) report.check('R4: the preview lists the quotation total and the rates used', Boolean(s.document.querySelector('[data-testid="cost-preview-total"]')) && Boolean(s.document.querySelector('[data-testid="cost-preview-rates"]')), '');
+  report.check('R4: Run preview saves nothing (no write request)', posts.length === 0, posts.map((r) => `${r.method} ${r.url} ${r.status}`).join(', '));
+  const note = s.document.querySelector('[data-testid="costing-done-note"]');
+  report.note(`R4 Costing done note: ${note ? s.text(note) : '(none)'}`);
+}
+
+/**
+ * C1 (OneFlow alignment): in the cost preview, per BOM line the scrap rule list and the "Scrap from drums" tick
+ * (off, with the reason, until a drum has a standard production length), and per drum row the standard production
+ * length with Save. Puts everything back as it was at the end (automatic rule, no standard length).
+ */
+export async function costingScrap(ctx, report) {
+  const q = ctx.state.q.qa;
+  const { s, panel } = await openPreview(ctx, q);
+  if (!panel) return report.check('C1: cost preview opens', false, 'no preview panel');
+  let n1 = s.requests.length;
+  await s.click(s.document.querySelector('[data-testid="cost-preview-run"]'), { settle: 300 });
+  await previewDone(s, n1);
+  const toggle = s.document.querySelector('[data-testid^="cost-preview-bom-toggle-"]');
+  report.check('C1: a costed cable offers "BOM and scrap"', Boolean(toggle), s.text(panel).slice(0, 300));
+  if (!toggle) return;
+  const lineNo = toggle.getAttribute('data-testid').replace('cost-preview-bom-toggle-', '');
+  await s.click(toggle, { settle: 400 });
+  const bom = await s.waitFor(() => s.document.querySelector(`[data-testid="cost-preview-bom-${lineNo}"]`), { what: 'BOM and scrap', timeout: 10000 }).catch(() => null);
+  report.check(`C1: line ${lineNo} shows its BOM lines with a scrap rule list and a "Scrap from drums" tick`, Boolean(bom) && Boolean(bom.querySelector('select[aria-label^="Scrap rule for "]')) && Boolean(bom.querySelector('input[type="checkbox"][aria-label^="Scrap from drums for "]')), bom ? s.text(bom).slice(0, 300) : 'no BOM');
+  if (!bom) return;
+  const rule = bom.querySelector('select[aria-label^="Scrap rule for "]');
+  const material = rule.getAttribute('aria-label').replace('Scrap rule for ', '');
+  const tickOf = () => s.document.querySelector(`input[type="checkbox"][aria-label="Scrap from drums for ${material}"]`);
+  const lengthInput = () => s.document.querySelector(`[data-testid="cost-preview-drums-${lineNo}"] input[aria-label^="Standard production length for drum"]`);
+
+  // The drum tick before any standard production length: off, with the reason next to it.
+  const tick = tickOf();
+  const why = tick && tick.getAttribute('aria-describedby') ? s.document.getElementById(tick.getAttribute('aria-describedby')) : null;
+  const hadLength = Boolean(lengthInput() && lengthInput().value.trim());
+  if (!hadLength) {
+    report.check('C1: "Scrap from drums" is off before a drum has a standard production length, and says why', tick && tick.disabled && why && /Enter a standard production length on a drum below first/.test(s.text(why)), tick ? `disabled=${tick.disabled} :: ${why ? s.text(why) : 'no reason'}` : 'no tick');
+  } else report.note('C1: a standard production length was already set on this line; the "off" check is skipped');
+
+  // A scrap rule from the list: saved by the server, the preview runs again, the line says "(set by Costing)".
+  const options = Array.from(rule.options).map((o) => o.value);
+  const pick = options.find((v) => v && v !== rule.value && !/^__/.test(v)) || '';
+  n1 = s.requests.length;
+  await s.select(rule, pick);
+  await previewDone(s, n1);
+  const put = s.requests.slice(n1).find((r) => r.method === 'PUT' && /\/bom-scrap$/.test(r.url));
+  const row = s.document.querySelector(`[data-testid="cost-preview-bom-row-${material}"]`);
+  report.check(`C1: choosing scrap rule "${pick || 'No scrap rule'}" for ${material} is saved and the preview runs again`, put && put.status < 300 && row && /set by Costing/.test(s.text(row)), `${put ? put.status : 'no PUT'} :: ${row ? s.text(row).slice(0, 200) : ''}`);
+
+  // A drum's standard production length: Save, then the drum tick is on offer.
+  const input = lengthInput();
+  report.check(`C1: line ${lineNo} lists its drums with a standard production length box and Save`, Boolean(input), s.text(bom).slice(-300));
+  if (input) {
+    const drumLength = Number(/\(([\d.]+) m\)/.exec(input.getAttribute('aria-label'))?.[1] || 0);
+    const standard = String(Math.round(drumLength + 100));
+    await s.type(input, standard);
+    const save = s.findClickable('Save', { root: input.parentElement, exact: true });
+    n1 = s.requests.length;
+    await s.click(save, { settle: 300 });
+    await previewDone(s, n1);
+    const putLen = s.requests.slice(n1).find((r) => r.method === 'PUT' && /\/drum-standard-length$/.test(r.url));
+    const after = tickOf();
+    report.check(`C1: Save of a ${standard} m standard production length is kept and "Scrap from drums" can now be ticked`, putLen && putLen.status < 300 && lengthInput()?.value === standard && after && !after.disabled, `${putLen ? putLen.status : 'no PUT'} :: value ${lengthInput()?.value} :: tick disabled=${after ? after.disabled : 'none'}`);
+    // Put it back: no standard production length.
+    if (!hadLength) {
+      await s.type(lengthInput(), '');
+      n1 = s.requests.length;
+      await s.click(s.findClickable('Save', { root: lengthInput().parentElement, exact: true }), { settle: 300 });
+      await previewDone(s, n1);
+    }
+  }
+  // Put the rule back to automatic.
+  const ruleNow = s.document.querySelector(`select[aria-label="Scrap rule for ${material}"]`);
+  if (ruleNow) {
+    const auto = Array.from(ruleNow.options).find((o) => /^Automatic/.test(s.text(o)));
+    if (auto && ruleNow.value !== auto.value) {
+      n1 = s.requests.length;
+      await s.select(ruleNow, auto.value);
+      await previewDone(s, n1);
+    }
+  }
+}

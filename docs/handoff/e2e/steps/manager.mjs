@@ -1,4 +1,4 @@
-// TO manager (R3, R5): his home page (/internal) with the Dashboard first (cards, today's rings and forecast, regions,
+// TO manager (R3, R5): their home page (/internal) with the Dashboard first (cards, today's rings and forecast, regions,
 // engineers, follow-up pages), the Incoming page (Home and Incoming tabs; filters from a link, Assign), and an
 // engineer's Delegate.
 import { loginAs } from '../harness.mjs';
@@ -45,7 +45,7 @@ export async function managerDashboard(ctx, report) {
   await s.waitForText(/Updated (just now|\d+ (s|sec|min))/, { timeout: 20000 });
   const main = () => s.text(s.document.querySelector('main'));
   // R5: one home page per user; the manager's Dashboard is its first part.
-  report.check('Manager lands on his home page with the Dashboard first', s.path() === '/internal' && Boolean(s.document.querySelector('[data-testid="home-page"][data-work="technical_office_manager"]')), s.path());
+  report.check('Manager lands on their home page with the Dashboard first', s.path() === '/internal' && Boolean(s.document.querySelector('[data-testid="home-page"][data-work="technical_office_manager"]')), s.path());
   const menu = s.all('aside a, aside button').map((b) => s.text(b)).filter((t) => /^(Home|Dashboard|Company overview|Incoming)$/.test(t));
   report.check('Manager: one Home entry in the menu (no second dashboard), and Incoming', menu.includes('Home') && menu.includes('Incoming') && !menu.includes('Dashboard') && !menu.includes('Company overview'), menu.join(' | '));
   report.check('Manager: "Updated x ago" shown', /Updated (just now|\d+)/.test(main()), (main().match(/Updated[^R]{0,30}/) || [''])[0]);

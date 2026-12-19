@@ -1,7 +1,67 @@
-# End-to-end button harness (copied from the build machine, was outside git)
-- Drives the real built UI in jsdom against a running server, every role, through real buttons.
-- `cleanInstall.sh`: fresh DB from the zip tree, migrate, seed, seed role accounts and containers, start the dist server.
-- `server.sh`: starts `tsx server.ts` on port 3847. `node build.mjs` builds the client bundle the harness loads.
-- `E2E_SKIP_BUILD=1 bash fresh.sh`: run all steps in `steps/`. Last result on 77504ee: 245/245.
-- Paths are hard-coded to /home/user/...; change them for your machine.
-- Needs env: DATABASE_URL (+ _UNPOOLED) from an env file you create, TEST_ACCOUNTS_PASSWORD. Never commit these.
+# End-to-end button harness
+
+Drives the real built UI in jsdom against a running server, as every role, through the real buttons. It was copied
+from the build machine (it was outside git); the scripts still carry that machine's paths (see "Paths" below).
+
+## Files
+- `harness.mjs`: the jsdom session (loads the bundled app, signs in, finds and presses buttons, types, reads the page).
+- `run.mjs`: runs the named steps (`node run.mjs step1 step2 ...`, or every step of `E2E_ORDER`) and writes
+  `logs/last-report.json`.
+- `steps/*.mjs`: the steps, one exported function per step (see the table below).
+- `build.mjs`: builds the client bundle the harness loads (`node build.mjs <source dir> <out dir>`).
+- `fresh.sh`: rebuilds the bundle, resets the e2e quotations (`resetFlow.mts`), seeds the masters (`seedMasters.mts`)
+  and runs the steps in plan order. `E2E_SKIP_BUILD=1 bash fresh.sh` reuses the bundle.
+- `server.sh`: starts `tsx server.ts` on port 3847. `cleanInstall.sh`: fresh DB from the zip tree, migrate, seed,
+  role accounts and containers, then the dist server.
+- `seedRoleAccounts.mts`, `seedContainers.mts`, `seedMasters.mts`, `resetFlow.mts`: data the steps need.
+
+Last full result on 77504ee: 245/245 checks. The R6 steps below were written on cce5833 and have not been run yet
+(no server or database where they were written).
+
+## Steps (plan order, as in `fresh.sh`)
+| Step | File | What it presses and checks |
+|---|---|---|
+| appBoot | boot.mjs | The app loads and every role signs in |
+| salesCreate, salesSendTO, salesSendCosting | sales.mjs | New Quotation, Save draft, Send to Technical Office (qa..qd), a question to Costing (qe) |
+| toBox, toPage, toDecisionsQa, procurementReply, toReleaseQa, toQbExport, toQbReturnToSales, toQcReject | to.mjs, to2.mjs | Technical Office box and page, decisions, Procurement, Release |
+| managerDashboard, engineerDelegate | manager.mjs | TO manager home page, Dashboard, Incoming, delegate |
+| costingBox | costing.mjs | Costing box columns and scopes, read-only technical view, Reply to Sales |
+| costingPreview | costing.mjs | R4: on qa, "Run preview" shows each cable and the total (or what stops Costing done) and saves nothing |
+| costingScrap | costing.mjs | C1: "BOM and scrap": the scrap rule list (saved, "(set by Costing)"); "Scrap from drums" off with its reason before a drum has a standard production length; a standard length + Save, after which the tick can be used. Puts both back at the end |
+| salesQuotationPage | sales.mjs | R2: qa's Sales quotation page: header (number, version, where now, facts, at most one primary step, a reason on every step that is off), the seven section tabs in order, each kept in the address, Offer waits for Costing |
+| planningView | costing.mjs | Planning sees the release (read only) |
+| salesBack, salesVersions | salesBack.mjs | Back to Sales, versions |
+| elandView | eland.mjs | Eland customer pages load |
+| elandStageTrack | eland.mjs | D3: "Where your request is" on an Eland request: five stages in order, one current, a department never a person; none on a draft |
+| marketRefresh | market.mjs | D4: "Refresh from market" on Costing > Exchange rates and Master Data > LME Prices as costing.flow.manager: a plain "Nothing was changed" failure when the source cannot be reached (or new drafts for approval), and nothing approved by the fetch; the server refuses it to Sales |
+| salesOfferHeader | offer.mjs | The V2 offer is made from the Offer panel, not the legacy Generate Quotation |
+| fullPathApproved, fullPathNewCable | fullPath.mjs | Sales > TO > Costing done > Sales offer (Create draft, Price, Approve pricing, Issue), approved cable and new cable |
+
+Run one step: `node run.mjs costingPreview` (the steps after salesSendTO read the quotations from `state.json`).
+
+## Environment
+Never commit any of these values.
+- `DATABASE_URL` (and `DATABASE_URL_UNPOOLED`): the e2e database (the build machine used `eland_e2e`), for the server
+  and the seed/reset scripts. The build machine set them in `/home/user/e2eenv.sh`.
+- `TEST_ACCOUNTS_PASSWORD`: the password of the sample accounts (`scripts/seedQuotationFlowAccounts.ts`); the build
+  machine set it in `/home/user/e2epw.sh`.
+- `E2E_TOOLS`: the folder whose `node_modules` holds jsdom (default `/home/user/e2e-tools/node_modules`). The jsdom
+  unit tests (`*.dom.test.tsx`) use the same variable.
+- `DEMO_CUSTOMER_PASSWORD`: the Eland demo customer `eland.cables` (default: the app's development default).
+- Optional: `E2E_BASE` (server, default `http://127.0.0.1:3847`), `E2E_BUILD` (bundle folder, default
+  `/home/user/e2e-build`), `E2E_LOG_DIR` (default `/home/user/e2e-scripts/logs`), `E2E_STATE` (state file),
+  `E2E_ORDER` (steps to run), `E2E_SKIP_BUILD=1`, `E2E_NODE_BUILTINS=lenient` (only with a bundle built that way),
+  `E2E_VITE_DIST` (run the real Vite build instead of the harness bundle; needs `node --experimental-vm-modules`).
+- `marketRefresh` reaches the Central Bank of Egypt and Westmetall pages from the server (`CBE_URL`, `LME_URL`); set
+  `MARKET_PRICE_AUTO_FETCH=off` on the server so the daily job does not run during the test.
+
+## Paths
+The scripts point to the build machine: the app source at `/home/user/wt-ui`, the scripts at
+`/home/user/e2e-scripts`, the clean install at `/home/user/fresh/energya-quotation-technical-office`. Change them in
+`fresh.sh`, `server.sh`, `cleanInstall.sh`, `build.mjs` (its two arguments), and the imports at the top of the `.mts`
+seed scripts, or make those paths links to your checkout.
+
+## Running it
+1. Database ready (see "How to run the DB tests and the e2e button test" in `docs/handoff/FAILING_TESTS_REPORT.md`).
+2. `bash server.sh` (or `cleanInstall.sh` for a fresh database).
+3. `bash fresh.sh` (all steps), or `node run.mjs <step>` for one.

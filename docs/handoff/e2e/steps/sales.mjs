@@ -113,3 +113,72 @@ export async function salesSendCosting(ctx, report) {
   await s.settle(1200);
   report.check('Sales: path shows the Costing question', s.has(/Costing question|At Costing/i), s.text(s.document.querySelector('main')).slice(-500));
 }
+
+const SECTIONS = [
+  ['details', 'Details'],
+  ['lines', 'Lines'],
+  ['technical', 'Technical Office & Costing'],
+  ['offer', 'Offer'],
+  ['drums', 'Drums & cutting'],
+  ['versions', 'Versions'],
+  ['workflow', 'Workflow'],
+];
+
+/**
+ * R2: one Sales quotation page. The header (number and version, where it is now, the facts, at most one primary
+ * next step, a reason on every step that is off), and the sections as tabs, each kept in the address. Read only:
+ * on qa (at Costing) no step is pressed.
+ */
+export async function salesQuotationPage(ctx, report) {
+  const q = ctx.state.q.qa;
+  const s = await loginAs('sales.local.1');
+  ctx.sessions.push(s);
+  await s.go(`/internal/quotations?inquiry=${q.id}`);
+  const page = await s.waitFor(() => s.document.querySelector('[data-testid="sales-quotation-page"]'), { what: 'Sales quotation page', timeout: 20000 }).catch(() => null);
+  report.check(`R2: ${q.number} opens on its own Sales quotation page`, Boolean(page), s.text(s.document.querySelector('main') || s.document.body).slice(0, 300));
+  if (!page) return;
+  const header = await s.waitFor(() => s.document.querySelector('[data-testid="sales-quotation-header"]'), { what: 'header', timeout: 20000 }).catch(() => null);
+  const h = header ? s.text(header) : '';
+  report.check('R2 header: quotation number and version', header && h.includes(q.number) && /· V\d+/.test(h), h.slice(0, 200));
+  const where = s.document.querySelector('[data-testid="sales-quotation-where-now"]');
+  report.check('R2 header: where it is now (at Costing)', where && /Costing/i.test(s.text(where)), where ? s.text(where) : 'none');
+  const owner = header && header.querySelector('[data-testid="sales-quotation-owner"]');
+  report.check('R2 header: customer, project, owner and region facts', /Customer/.test(h) && /Project/.test(h) && Boolean(owner) && /Region/.test(h), h.slice(0, 400));
+  const steps = s.document.querySelector('[data-testid="sales-quotation-steps"]');
+  const stepButtons = steps ? s.all('button', steps) : [];
+  const primaries = stepButtons.filter((b) => b.getAttribute('data-testid') === 'sales-next-step');
+  report.check('R2 header: at most one primary next step', primaries.length <= 1, stepButtons.map((b) => `${s.text(b)}${b.disabled ? ' (off)' : ''}`).join(' | '));
+  const offWithoutReason = stepButtons.filter((b) => b.disabled && !b.title);
+  report.check('R2 header: every step that is off says why', offWithoutReason.length === 0, offWithoutReason.map((b) => s.text(b)).join(' | '));
+  report.check('R2 header: no offer step while the quotation is at Costing', !stepButtons.some((b) => /^(Create draft|Price|Approve pricing|Issue)$/.test(s.text(b)) && !b.disabled), stepButtons.map((b) => s.text(b)).join(' | '));
+
+  // Sections as tabs, in order, each written into the address.
+  const tablist = await s.waitFor(() => s.document.querySelector('[role="tablist"][aria-label="Quotation sections"]'), { what: 'section tabs', timeout: 10000 }).catch(() => null);
+  const labels = tablist ? s.all('[role="tab"]', tablist).map((t) => s.text(t)) : [];
+  report.check('R2: sections Details, Lines, Technical Office & Costing, Offer, Drums & cutting, Versions, Workflow', JSON.stringify(labels) === JSON.stringify(SECTIONS.map(([, l]) => l)), labels.join(' | '));
+  const sectionNow = () => new URLSearchParams(s.window.location.search).get('section');
+  const opened = await s.waitFor(() => sectionNow(), { what: 'section in the address', timeout: 10000 }).catch(() => sectionNow());
+  report.check('R2: at Costing the page opens on Technical Office & Costing', opened === 'technical', `section=${opened}`);
+  for (const [id, label] of SECTIONS) {
+    const tab = tablist && s.all('[role="tab"]', tablist).find((t) => s.text(t) === label);
+    if (!tab) continue;
+    await s.click(tab, { settle: 800 });
+    const inAddress = new URLSearchParams(s.window.location.search).get('section');
+    report.check(`R2: the ${label} tab is selected and kept in the address (section=${id})`, tab.getAttribute('aria-selected') === 'true' && inAddress === id && new URLSearchParams(s.window.location.search).get('inquiry') === q.id, s.window.location.search);
+    if (id === 'technical') {
+      const results = await s.waitFor(() => s.document.getElementById('sales-results-title'), { what: 'results', timeout: 10000 }).catch(() => null);
+      report.check('R2 Technical Office & Costing: shows the results of this version', Boolean(results) && /Results · V\d+/.test(s.text(results)), results ? s.text(results) : '');
+    }
+    if (id === 'offer') {
+      const waiting = await s.waitFor(() => s.document.querySelector('[data-testid="v2-quotation-waiting-costing"]'), { what: 'offer waits', timeout: 10000 }).catch(() => null);
+      report.check('R2 Offer: says the offer comes after Costing (no Create draft)', Boolean(waiting) && !s.findClickable('Create draft', { exact: true, root: s.document.querySelector('[data-testid="v2-quotation-section"]') || s.document.body }), waiting ? s.text(waiting) : '');
+    }
+  }
+  // A fresh load of a section address opens that section.
+  await s.go(`/internal/quotations?inquiry=${q.id}&section=versions`);
+  await s.settle(1500);
+  const selected = s.all('[role="tablist"][aria-label="Quotation sections"] [role="tab"][aria-selected="true"]').map((t) => s.text(t));
+  report.check('R2: an address with section=versions opens the Versions tab', selected.join() === 'Versions', selected.join());
+  const back = s.document.querySelector('[data-testid="sales-back-to-quotations"]');
+  report.check('R2: Back to quotations is offered', Boolean(back), '');
+}
