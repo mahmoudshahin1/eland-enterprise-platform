@@ -43,6 +43,8 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     people.engineer = await testPerson(stamp, 'eng', 'TECHNICAL_OFFICE_ENGINEER');
     people.costing = await testPerson(stamp, 'cost', 'COSTING_USER');
     people.admin = await testPerson(stamp, 'admin', 'SYSTEM_ADMINISTRATOR');
+    // A Sales manager approves the pricing; the owner may not (owner decision 18 Dec).
+    people.salesManager = await testPerson(stamp, 'salesmgr', 'SALES_MANAGER');
     masters = await seedCostableMasters(stamp);
   });
 
@@ -175,7 +177,7 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     await createV2QuotationDraft(inquiryId, people.sales, {});
     const priced = await persistV2QuotationPricing(inquiryId, people.sales, {});
     assert.ok(Number(priced.sellingPrice) > 0);
-    const approved = await approveV2Quotation(inquiryId, people.sales);
+    const approved = await approveV2Quotation(inquiryId, people.salesManager);
     assert.ok(approved.quotationApprovedAt);
     const issued = await issueV2Quotation(inquiryId, people.sales);
     assert.ok(issued.issuedAt);
@@ -275,7 +277,7 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     assert.ok(Math.abs(ratio(0) - ratio(1)) < 1e-4);
     assert.ok(Math.abs(Number(priced.sellingPrice) - total) < 0.01);
 
-    await approveV2Quotation(inquiryId, people.sales);
+    await approveV2Quotation(inquiryId, people.salesManager);
     const issued = await issueV2Quotation(inquiryId, people.sales);
     assert.ok(issued.issuedAt);
     const offer = await buildCurrentCommercialOfferDocument(issued.id, people.sales);
@@ -356,7 +358,7 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
     await createV2QuotationDraft(inquiryId, people.sales, {});
     await persistV2QuotationPricing(inquiryId, people.sales, {});
-    await approveV2Quotation(inquiryId, people.sales);
+    await approveV2Quotation(inquiryId, people.salesManager);
     const prisma = getPrisma()!;
     await prisma.quotationFlow.update({ where: { inquiryId }, data: { stage: 'COSTING', toStatus: 'RELEASED', holderUserId: null } });
     const row = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } });
@@ -367,14 +369,14 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     });
     await assert.rejects(issueV2Quotation(inquiryId, people.sales), /Costing has not finished/);
     await assert.rejects(persistV2QuotationPricing(inquiryId, people.sales, {}), /Costing has not finished/);
-    await assert.rejects(approveV2Quotation(inquiryId, people.sales), /Costing has not finished/);
+    await assert.rejects(approveV2Quotation(inquiryId, people.salesManager), /Costing has not finished/);
     assert.equal((await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } })).status, row.status, 'nothing moved');
     assert.equal(await prisma.commercialQuotation.count({ where: { inquiryId, issuedAt: { not: null } } }), 0);
 
     // Costing done again: Sales prices and issues.
     await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
     await persistV2QuotationPricing(inquiryId, people.sales, {});
-    await approveV2Quotation(inquiryId, people.sales);
+    await approveV2Quotation(inquiryId, people.salesManager);
     assert.ok((await issueV2Quotation(inquiryId, people.sales)).issuedAt);
   });
 

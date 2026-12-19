@@ -482,3 +482,11 @@ src/server/technicalOfficeManagerOverview.db.test.ts
 src/components/quotation-flow/managerPages.test.ts
 src/components/quotation-flow/managerPagesParts.test.tsx
 src/components/quotation-flow/managerPages.dom.test.tsx
+src/server/salesPricingApproval.db.test.ts
+src/domain/salesPricingApproval.test.ts
+src/server/salesPricingApproval.test.ts
+src/components/cable-configurator/v2/components/QuotationSectionV2.pricingApproval.dom.test.tsx
+src/domain/customerRequestStage.test.ts
+src/server/customerRequestStage.db.test.ts
+src/server/customerRequestStage.routes.db.test.ts
+src/components/customer/CustomerRequestStageTrack.dom.test.tsx

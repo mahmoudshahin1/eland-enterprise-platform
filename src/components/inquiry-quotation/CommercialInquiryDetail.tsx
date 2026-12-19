@@ -861,6 +861,12 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     }
   }, [jwtToken, inquiryId]);
 
+  // Customer: an action's answer carries no request stage, so "Where your request is" reads it again.
+  const loadCustomerStage = useCallback(
+    async (id: string) => (jwtToken ? (await fetchCommercialInquiry(jwtToken, id)).customerStage : undefined),
+    [jwtToken]
+  );
+
   const notifyInquiryChanged = (next: CommercialInquiryDto) => {
     onInquiryChangedRef.current?.(next);
     window.dispatchEvent(new CustomEvent('portal-inquiry-changed'));
@@ -2528,6 +2534,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           <CustomerInquiryDetailHero
             inquiry={inquiry}
             headerForm={headerForm}
+            loadCustomerStage={loadCustomerStage}
             totalContractValue={
               (portalLifecycle === 'NOT_SUBMITTED' || portalLifecycle === 'ACCEPTED') &&
               !commercialFiguresPending &&

@@ -63,6 +63,20 @@ import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from '../domain/salesWorkbench';
 import { assertVersionPriceable } from './inquiryVersionGuard';
 import { flowCostingDone, readFlowLockMeta } from '../domain/quotationFlow';
 import {
+  assertCanApproveSalesPricing,
+  lockQuotationForApproval,
+  lockQuotationForSalesPrice,
+  notifySalesPricingWaiting,
+  sameSellingPrice,
+  withSalesPricedBy,
+} from './salesPricingApproval';
+import {
+  approvalClearedOnReprice,
+  pricingStartsWaitingForApproval,
+  salesPriceRefusal,
+  salesPricingApprovalApplies,
+} from '../domain/salesPricingApproval';
+import {
   draftQuotationPlaceholderNumber,
   internalOfferNumberLabel,
   isDraftQuotationPlaceholder,
@@ -668,6 +682,11 @@ export async function persistV2QuotationPricing(
   }
 
   const { lines: readinessLines, inquiry } = await loadLineReadinessInputs(inquiryId, actor);
+  // Sales quotation: a commercially approved offer is never priced again (as the legacy Price), and every write
+  // waits for one locked write phase. Eland (VIP) keeps its Price as it was.
+  const salesPrice = salesPricingApprovalApplies(inquiry);
+  const frozen = salesPrice ? salesPriceRefusal(quotation) : null;
+  if (frozen) throwCode(frozen.message, frozen.code);
   assertSalesRequestNotCancelledByCustomer(inquiry);
   // Technical Office path: priced only once released and costed (Costing done), as Create draft, Approve and Issue.
   assertVersionPriceable(inquiry);
@@ -689,6 +708,14 @@ export async function persistV2QuotationPricing(
   let totalMaterialCost = 0;
   let hasApprovalRequired = false;
   const pricedOnDrumPlanTotal = costingDoneOnTechnicalOfficePath(inquiry);
+  // Sales quotation: a new price clears the earlier approval. Eland (VIP) keeps it, as before.
+  const repriceClears = approvalClearedOnReprice(inquiry);
+  // Sales quotation: the writes run later, in the locked write phase. Eland (VIP) writes as it prices, as before.
+  const deferredWrites: Array<(db: Prisma.TransactionClient) => Promise<unknown>> = [];
+  const write = async (run: (db: Prisma.TransactionClient) => Promise<unknown>) => {
+    if (salesPrice) deferredWrites.push(run);
+    else await run(prisma);
+  };
 
   for (const line of quotation.lines) {
     const readinessLine = readinessLines.find((r) => r.lineId === line.inquiryLineId);
@@ -731,7 +758,7 @@ export async function persistV2QuotationPricing(
     if (result.approvalRequired) hasApprovalRequired = true;
     totalSelling += result.finalSellingPrice;
 
-    await prisma.commercialPricingSnapshot.upsert({
+    await write((db) => db.commercialPricingSnapshot.upsert({
       where: { quotationLineId: line.id },
       create: {
         quotationId: quotation.id,
@@ -778,8 +805,9 @@ export async function persistV2QuotationPricing(
         pricingStatus: result.approvalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
         approvalRequired: result.approvalRequired,
         approvalReason: result.approvalReason,
+        ...repriceClears.lineSnapshot,
       },
-    });
+    }));
 
     const inqLine = line.inquiryLineId
       ? await prisma.commercialInquiryLine.findUnique({
@@ -788,7 +816,7 @@ export async function persistV2QuotationPricing(
         })
       : null;
 
-    await prisma.commercialQuotationLine.update({
+    await write((db) => db.commercialQuotationLine.update({
       where: { id: line.id },
       data: {
         materialCost: matCost,
@@ -800,37 +828,56 @@ export async function persistV2QuotationPricing(
         ...(inqLine?.cuttingLengthMeters ? { cuttingLengthMeters: inqLine.cuttingLengthMeters } : {}),
         ...(inqLine?.requestedQuantity ? { drumQuantity: inqLine.requestedQuantity } : {}),
       },
-    });
+    }));
   }
 
-  const updated = await prisma.commercialQuotation.update({
-    where: { id: quotation.id },
-    data: {
-      currency: inquiry.currency,
-      incoterms: inquiry.incoterms,
-      paymentTerms: inquiry.paymentTerms,
-      deliveryTerms: inquiry.deliveryTerms,
-      inquiryVersionNo: inquiry.versionNo,
-      inquirySnapshot: asJson(buildInquiryHeaderSnapshot(inquiry)),
-      sellingPrice: totalSelling,
-      materialCostTotal: totalMaterialCost,
-      commercialPricingStatus: hasApprovalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
-      commercialOfferStatus: 'READY',
-      ...(options?.vipCalculateSnapshot
-        ? {
-            commercialOfferSnapshot: asJson({
-              ...(typeof quotation.commercialOfferSnapshot === 'object' && quotation.commercialOfferSnapshot
-                ? (quotation.commercialOfferSnapshot as Record<string, unknown>)
-                : {}),
-              vipCalculateSnapshot: options.vipCalculateSnapshot,
-              optionalComponents: options.vipCalculateSnapshot.optionalComponents,
-              optionalWarnings: options.vipCalculateSnapshot.warnings,
-            }),
-          }
-        : {}),
-    },
-    include: { lines: { include: { pricingSnapshot: true } } },
-  });
+  /** The header write; `source` is the row whose commercialOfferSnapshot it extends (the locked one for Sales). */
+  const writeHeader = async (db: Prisma.TransactionClient, source: { commercialOfferSnapshot: Prisma.JsonValue | null }) => {
+    // A Sales quotation records who priced it: that person does not approve the pricing (owner decision 18 Dec).
+    const pricedBySnapshot = options?.vipCalculateSnapshot ? null : withSalesPricedBy(inquiry, source.commercialOfferSnapshot, actor);
+    const updated = await db.commercialQuotation.update({
+      where: { id: quotation.id },
+      data: {
+        ...(pricedBySnapshot ? { commercialOfferSnapshot: asJson(pricedBySnapshot) } : {}),
+        currency: inquiry.currency,
+        incoterms: inquiry.incoterms,
+        paymentTerms: inquiry.paymentTerms,
+        deliveryTerms: inquiry.deliveryTerms,
+        inquiryVersionNo: inquiry.versionNo,
+        inquirySnapshot: asJson(buildInquiryHeaderSnapshot(inquiry)),
+        sellingPrice: totalSelling,
+        materialCostTotal: totalMaterialCost,
+        commercialPricingStatus: hasApprovalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
+        commercialOfferStatus: 'READY',
+        // Sales quotation: a new price is a new pricing, approved again before Issue. Eland (VIP) keeps its approval.
+        ...repriceClears.quotation,
+        ...(options?.vipCalculateSnapshot
+          ? {
+              commercialOfferSnapshot: asJson({
+                ...(typeof source.commercialOfferSnapshot === 'object' && source.commercialOfferSnapshot
+                  ? (source.commercialOfferSnapshot as Record<string, unknown>)
+                  : {}),
+                vipCalculateSnapshot: options.vipCalculateSnapshot,
+                optionalComponents: options.vipCalculateSnapshot.optionalComponents,
+                optionalWarnings: options.vipCalculateSnapshot.warnings,
+              }),
+            }
+          : {}),
+      },
+      include: { lines: { include: { pricingSnapshot: true } } },
+    });
+    return { updated, pricedBySnapshot };
+  };
+
+  // Sales quotation: one transaction on the locked row. An approval, a commercial approval or an Issue that committed
+  // while this Price computed wins (409), so a Price never lands on a price that was approved meanwhile.
+  const { updated, pricedBySnapshot } = salesPrice
+    ? await prisma.$transaction(async (tx) => {
+        const locked = await lockQuotationForSalesPrice(tx, quotation);
+        for (const run of deferredWrites) await run(tx);
+        return writeHeader(tx, locked);
+      }, { timeout: 20_000 })
+    : await writeHeader(prisma, quotation);
 
   await appendServerAudit({
     actorId: actor.id,
@@ -841,6 +888,16 @@ export async function persistV2QuotationPricing(
     newValue: { sellingPrice: totalSelling, commercialPricingStatus: updated.commercialPricingStatus },
     message: `Priced V2 quotation ${quotationLogRef(quotation)}`,
   });
+
+  // The region's Sales managers hear once, when the offer starts waiting for them, not on every re-price.
+  if (pricedBySnapshot && pricingStartsWaitingForApproval(quotation.commercialPricingStatus, updated.commercialPricingStatus)) {
+    await notifySalesPricingWaiting({
+      inquiryId: inquiry.id,
+      label: `${inquiry.inquiryNumber} V${inquiry.versionNo ?? 1}`,
+      customerName: inquiry.customerName,
+      actor,
+    });
+  }
 
   return updated;
 }
@@ -863,6 +920,8 @@ export async function approveV2Quotation(inquiryId: string, actor: RequestActor)
   const quotation = await getV2CurrentQuotation(inquiryId, actor);
   if (!quotation) throwCode('No V2 quotation found.', 'NOT_FOUND');
   if (isQuotationIssued(quotation)) throwCode('Issued quotations are immutable.', 'BUSINESS_RULE_REQUIRED');
+  // Sales quotation: never the owner or whoever priced it; a Sales manager approves. Eland (VIP) keeps its approval.
+  const pricingRule = await assertCanApproveSalesPricing(scoped.id, quotation, actor);
 
   // rc7: a mapped line's Cable Master TDS is its technical offer — attach it before the readiness check.
   await attachMissingLineTds(inquiryId, actor).catch(() => []);
@@ -873,36 +932,47 @@ export async function approveV2Quotation(inquiryId: string, actor: RequestActor)
   }
 
   const prisma = requirePrisma();
-  for (const line of quotation.lines) {
-    if (line.pricingSnapshot) {
-      await prisma.commercialPricingSnapshot.update({
-        where: { id: line.pricingSnapshot.id },
-        data: {
-          pricingStatus: 'PRICING_APPROVED',
-          approvalRequired: false,
-          approvedBy: actor.name || actor.email || 'approver',
-          approvedAt: new Date(),
-        },
+  const approvedAt = new Date();
+  // One transaction on the locked quotation row: a Price that lands between the check above and these writes either
+  // waits for the approval or is seen here, so the rule is checked again on what is approved.
+  const updated = await prisma.$transaction(async (tx) => {
+    const locked = await lockQuotationForApproval(tx, quotation.id);
+    if (!locked) throwCode('No V2 quotation found.', 'NOT_FOUND');
+    if (isQuotationIssued(locked)) throwCode('Issued quotations are immutable.', 'BUSINESS_RULE_REQUIRED');
+    if (!sameSellingPrice(locked.sellingPrice, quotation.sellingPrice)) {
+      throwCode('The pricing changed while you were approving. Reload and check the new price.', 'CONFLICT');
+    }
+    // Re-checked through the transaction on the locked row; Eland (VIP) is not covered, so nothing to re-check.
+    if (pricingRule.applies) await assertCanApproveSalesPricing(scoped.id, locked, actor, tx);
+    for (const line of locked.lines) {
+      if (line.pricingSnapshot) {
+        await tx.commercialPricingSnapshot.update({
+          where: { id: line.pricingSnapshot.id },
+          data: {
+            pricingStatus: 'PRICING_APPROVED',
+            approvalRequired: false,
+            approvedBy: actor.name || actor.email || 'approver',
+            approvedAt: new Date(),
+          },
+        });
+      }
+      await tx.commercialQuotationLine.update({
+        where: { id: line.id },
+        data: { commercialStatus: 'PRICING_APPROVED' },
       });
     }
-    await prisma.commercialQuotationLine.update({
-      where: { id: line.id },
-      data: { commercialStatus: 'PRICING_APPROVED' },
+    return tx.commercialQuotation.update({
+      where: { id: locked.id },
+      data: {
+        commercialPricingStatus: 'PRICING_APPROVED',
+        quotationApprovedBy: actor.name || actor.email || 'approver',
+        quotationApprovedAt: approvedAt,
+        technicalOfferStatus: 'READY',
+        commercialOfferStatus: 'READY',
+      },
+      include: { lines: { include: { pricingSnapshot: true } } },
     });
-  }
-
-  const approvedAt = new Date();
-  const updated = await prisma.commercialQuotation.update({
-    where: { id: quotation.id },
-    data: {
-      commercialPricingStatus: 'PRICING_APPROVED',
-      quotationApprovedBy: actor.name || actor.email || 'approver',
-      quotationApprovedAt: approvedAt,
-      technicalOfferStatus: 'READY',
-      commercialOfferStatus: 'READY',
-    },
-    include: { lines: { include: { pricingSnapshot: true } } },
-  });
+  }, { timeout: 20_000 });
 
   await appendServerAudit({
     actorId: actor.id,

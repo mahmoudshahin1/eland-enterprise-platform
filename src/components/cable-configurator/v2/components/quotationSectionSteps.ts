@@ -3,7 +3,16 @@
  * readiness stage that step is checked against, and words for the pricing status and the readiness reasons.
  */
 
+import { WAITING_FOR_SALES_MANAGER_TEXT } from '../../../../domain/salesPricingApproval';
+
 export type QuotationNextStep = 'CREATE_DRAFT' | 'PRICE' | 'APPROVE' | 'ISSUE' | 'DONE';
+
+/** The server's answer on who may approve the pricing (absent on older servers and for customers). */
+export interface PricingApprovalInput {
+  canApprove: boolean;
+  refusedReason?: string | null;
+  refusedCode?: string | null;
+}
 
 export interface QuotationStepInput {
   issuedAt?: string | null;
@@ -20,6 +29,25 @@ export function quotationNextStep(quotation: QuotationStepInput | null | undefin
   if (pricing === 'PRICING_APPROVED') return 'ISSUE';
   if (PRICED_WAITING.has(pricing)) return 'APPROVE';
   return 'PRICE';
+}
+
+/**
+ * The Approve pricing step for this user: the button, or a waiting line when the server says someone else approves
+ * (a Sales quotation's owner, or whoever priced it, waits for a Sales manager), or the Price button again when
+ * nobody knows who priced the draft (REPRICE). Null on any other step.
+ */
+export function approveStepView(
+  step: QuotationNextStep,
+  approval: PricingApprovalInput | null | undefined
+): 'BUTTON' | 'WAITING' | 'REPRICE' | null {
+  if (step !== 'APPROVE') return null;
+  if (approval && !approval.canApprove) return approval.refusedCode === 'NEEDS_PRICE' ? 'REPRICE' : 'WAITING';
+  return 'BUTTON';
+}
+
+/** The waiting line's words: the server's reason when it gives one, else the plain waiting text. */
+export function approveWaitingText(approval: PricingApprovalInput | null | undefined): string {
+  return approval?.refusedReason?.trim() || WAITING_FOR_SALES_MANAGER_TEXT;
 }
 
 /**

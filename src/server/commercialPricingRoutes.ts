@@ -24,6 +24,7 @@ import {
   calculateCommercialSellingPrice,
 } from '../domain/commercialPricingEngine';
 import { getPrisma } from './db';
+import { SalesPricingApprovalError } from './salesPricingApproval';
 
 async function actorFromRequest(req: { headers: { authorization?: string } }) {
   return resolveRequestActor(req.headers.authorization);
@@ -336,6 +337,8 @@ export async function attachQuotationPricingRoutes(quotationsRouter: Router) {
         return res.status(422).json({ error: err.message, code: err.code, blockingReasons: err.blockingReasons });
       }
       if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
+      // Sales quotation: approved, commercially approved or issued while it was being priced (nothing written).
+      if (err.code === 'CONFLICT') return res.status(409).json({ error: err.message, code: 'CONFLICT' });
       res.status(500).json({ error: err.message });
     }
   });
@@ -368,9 +371,13 @@ export async function attachQuotationPricingRoutes(quotationsRouter: Router) {
     }
 
     try {
+      // Sales quotation: approveQuotationPricing applies the same rule as the V2 Approve pricing (D2).
       const approved = await approveQuotationPricing(req.params.id, req.body || {}, actor);
       res.json({ quotation: approved, message: 'Quotation commercial pricing approved successfully.' });
     } catch (err: any) {
+      if (err instanceof SalesPricingApprovalError) return res.status(403).json({ error: err.message, code: 'FORBIDDEN' });
+      if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
+      if (err.code === 'CONFLICT') return res.status(409).json({ error: err.message, code: 'CONFLICT' });
       res.status(500).json({ error: err.message });
     }
   });

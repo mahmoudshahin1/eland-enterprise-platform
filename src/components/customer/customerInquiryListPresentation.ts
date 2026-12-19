@@ -1,4 +1,5 @@
 import type { BadgeTone } from '../ui';
+import { customerRequestStageListLabel } from '../../domain/customerRequestStage';
 import {
   displayInquiryNumber,
   portalInquiryEditable,
@@ -285,7 +286,8 @@ export function buildCustomerInquiryListRow(inquiry: CommercialInquiryDto): Cust
     quantityLabel: formatCustomerQuantityMeters(inquiryTotalQuantityMeters(inquiry)),
     status: inquiry.status,
     statusLabel: inquiryKpiBucketLabel(bucket),
-    statusDetail: portalCanceledSubtitle(inquiry.commercialMetadata),
+    // Where the request is (Technical review, Costing, ...) when the server sent it; a cancellation note first.
+    statusDetail: portalCanceledSubtitle(inquiry.commercialMetadata) ?? customerRequestStageListLabel(inquiry.customerStage),
     statusTone: inquiryBucketTone(bucket),
     lastUpdated: formatCustomerListDate(inquiry.updatedAt || inquiry.inquiryDate),
     lineCount: inquiry.lines?.length || 0,

@@ -167,6 +167,19 @@ function cableRef(ctx: WorkflowNotificationContext): string {
   return parts.length ? ` (${parts.join(', ')})` : '';
 }
 
+/**
+ * Owner decision (18 Dec): the customer is never told when an engineer is assigned or reassigned (they follow the
+ * request's stage in the app instead). A configured notification rule cannot address the customer for these.
+ */
+export const ENGINEER_ASSIGNMENT_EVENTS: ReadonlySet<WorkflowNotificationEvent> = new Set<WorkflowNotificationEvent>([
+  'TO_ASSIGNED_TO_ENGINEER',
+  'TO_REASSIGNED_FROM_ENGINEER',
+]);
+
+export function customerNeverNotifiedOf(event: WorkflowNotificationEvent): boolean {
+  return ENGINEER_ASSIGNMENT_EVENTS.has(event);
+}
+
 /** A link that works from an email: the app's base URL in front of a path inside the app. */
 export function absolute(path: string, baseUrl?: string | null): string {
   const base = (baseUrl || '').replace(/\/+$/, '');

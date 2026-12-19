@@ -62,6 +62,8 @@ export interface CommercialInquiryDto {
   id: string;
   /** Item 9.2: set by the list route from src/domain/inquiryStage.ts (null when cancelled). */
   stage?: import('../domain/inquiryStage').InquiryStage | null;
+  /** Customers only: where the request is, by department (src/domain/customerRequestStage.ts); null while a draft. */
+  customerStage?: import('../domain/customerRequestStage').CustomerRequestStage | null;
   inquiryNumber: string;
   customerId: string;
   customerName: string;

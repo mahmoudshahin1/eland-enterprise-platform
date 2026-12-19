@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { salesPricingApprovalFor } from './salesPricingApproval';
 import { isVipFastTrackOffer } from '../domain/inquiryProcessCommands';
 import { customerOfferNumberLabel, issuedOfferNumber, offerFileStem } from '../domain/quotationDraftNumber';
 import { InquiryStatus } from '@prisma/client';
@@ -629,7 +630,9 @@ v2InquiryConfigurationRouter.get('/:id/quotation', async (req, res) => {
     if (actor.userType === 'customer') {
       return res.json({ quotation: projectCustomerQuotation(quotation as Record<string, unknown>) });
     }
-    res.json({ quotation });
+    // Who may press Approve pricing on a Sales quotation (the server checks again on approve).
+    const pricingApproval = quotation ? await salesPricingApprovalFor(req.params.id, quotation, actor) : null;
+    res.json({ quotation, pricingApproval });
   } catch (err) {
     handleErr(err, res);
   }
