@@ -618,10 +618,10 @@ to the BOM import bug, fixed in X1; see the note below) and the Eland D3 request
 > database. Quotation qa's two lines are matched to the e2e cables `E2E-NYY-4X50` and `E2E-N2XSY-1X240` (the same
 > agent as New Quotation, `src/domain/rfqIntakeAgent.ts`) and the engineer adds `E2E-H07RNF-3X2.5`. Before P3 these
 > had no BOM, so the cost preview refused each with "cable ... has no BOM" and offered no "BOM and scrap".
-> `seedMasters.mts` now writes BOM version 1 (kg per metre: conductor, insulation, the copper wire screen of
-> N2XSY, sheath) for all four `E2E-` cables (3, 5, 3 and 3 lines for NYY, N2XSY, NA2XY and H07RN-F), the raw
-> materials they use with an approved price, and a published e2e aluminium LME price (`E2E-LME-AL`, for NA2XY) when
-> it has none. The rows are in `docs/handoff/e2e/e2eMasterData.mts` and are checked without a database by
+> `seedMasters.mts` now writes BOM version 1 (kg per km, the unit the costing engine reads: conductor, insulation,
+> the copper wire screen of N2XSY, sheath) for these three cables (3, 5 and 3 lines for NYY, N2XSY and H07RN-F), and
+> the raw materials they use with an approved price. `E2E-NA2XY-4X95` (quotation qb, which does not reach Costing)
+> gets no BOM. The rows are in `docs/handoff/e2e/e2eMasterData.mts` and are checked without a database by
 > `scripts/e2eMasterData.test.ts`. They go only to the `_e2e` database: the seed refuses any other name before it
 > opens Prisma, and a re-run updates the same rows and adds none. Nothing is written to `energya_dev`, `eland_test`
 > or any shared database. **Expected on your machine**: `costingPreview` and `costingScrap` pass. The report notes
@@ -954,8 +954,8 @@ Menus and landing pages per role: `src/domain/internalNavPolicy.ts` (`ROLE_TABS`
 - **Waiting for Ehab's decision**: whether the Workflow button comes back to the Sales quotation page (gone since R2;
   the facts are on Technical Office & Costing).
 - **Fixed in round 12 (P3), to be confirmed by a run**: the e2e cables quotation qa is matched to had no BOM, so the
-  e2e steps `costingPreview` and `costingScrap` could fail on "has no BOM"; `seedMasters.mts` now gives every `E2E-`
-  cable a BOM on the `_e2e` database only (section 8.4).
+  e2e steps `costingPreview` and `costingScrap` could fail on "has no BOM"; `seedMasters.mts` now gives the `E2E-`
+  cables that reach Costing a BOM on the `_e2e` database only (section 8.4).
 - **`import:masters` re-run**: it does not update the consumption of a BOM line that already exists (existing
   behaviour, kept in X1).
 - **Pre-existing, latent, report only**: in `src/server/customerScope.ts` (lines 42-45) a customer user with two or

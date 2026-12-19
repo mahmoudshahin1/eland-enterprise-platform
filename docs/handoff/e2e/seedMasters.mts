@@ -36,7 +36,8 @@ for (const { price, ...rm } of E2E_RAW_MATERIALS) {
 }
 const approvedCable = E2E_APPROVED_CABLE;
 await prisma.cableMaster.upsert({ where: { materialNumber: approvedCable.materialNumber }, update: approvedCable, create: { ...approvedCable, visibilityScope: 'GLOBAL', sourceBatch: 'E2E' } });
-// BOM version 1 of 91000070 and (P3) of the four E2E- cables, so the cost preview costs quotation qa's cables.
+// BOM version 1 of 91000070 and (P3) of E2E-NYY-4X50, E2E-N2XSY-1X240 and E2E-H07RNF-3X2.5 (kg per km), so the
+// cost preview costs the cables of quotations qa, qd and qe and the cable the engineer adds.
 // Keyed on (cable, raw material, version, stage): a re-run updates the same rows and adds none.
 for (const [cableMaterialNumber, lines] of Object.entries(E2E_BOM)) {
   for (const b of lines) {
@@ -62,8 +63,7 @@ await prisma.costingExchangeRate.upsert({
   update: { rate: 50, status: 'ACTIVE', workflowStatus: 'ACTIVE', isCurrent: true },
   create: { code: 'E2E-USD-LE', name: 'E2E USD to LE', fromCurrency: 'USD', toCurrency: 'LE', rate: 50, status: 'ACTIVE', workflowStatus: 'ACTIVE', isCurrent: true, effectiveFrom: new Date('2026-01-01'), sourceReference: 'E2E seed', createdBy: 'E2E seed' },
 });
-// One published LME cash ask per metal the e2e BOMs use (copper; aluminium for E2E-NA2XY-4X95), each added only
-// when its e2e instrument has none.
+// One published LME cash ask per metal the e2e BOMs use (copper only), added only when its e2e instrument has none.
 for (const m of E2E_METAL_PRICES) {
   const instrument = await prisma.marketMetalInstrument.upsert({
     where: { code: m.code },

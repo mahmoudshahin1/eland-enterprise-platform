@@ -377,9 +377,14 @@ Which command seeds what:
 - **`costingPreview` and `costingScrap` on the e2e database: BOM rows added (P3, Ehab approved "adding the required
   BOM rows to the E2E test database only"), to be confirmed by a run.** X1 fixes the BOM import, but `fresh.sh` does
   not run `import:masters` on `eland_e2e`; qa's cables (`E2E-NYY-4X50`, `E2E-N2XSY-1X240`, and `E2E-H07RNF-3X2.5`
-  added by the engineer) had no BOM. `seedMasters.mts` now writes BOM version 1 for every `E2E-` cable, the raw
-  materials it uses with approved prices and an e2e aluminium LME price, on the `_e2e` database only (rows in
-  `docs/handoff/e2e/e2eMasterData.mts`; pure test `scripts/e2eMasterData.test.ts`). Expected: both steps pass.
+  added by the engineer) had no BOM. `seedMasters.mts` now writes BOM version 1 in kg per km (the costing engine's
+  unit) for these three cables (3, 5 and 3 lines; no BOM for `E2E-NA2XY-4X95`, whose quotation qb does not reach
+  Costing, and no aluminium rows) and the raw materials they use with approved prices, on the `_e2e` database only
+  (rows in `docs/handoff/e2e/e2eMasterData.mts`; pure test `scripts/e2eMasterData.test.ts`). Expected: both steps
+  pass. The new raw material prices (`E2E-RM-SEMICON`, `-XLPE`, `-EPR-INS`, `-CR-SH`) are kept because the new BOM
+  lines use them: without a price the preview would cost those materials at 0 with warnings.
+- **Waiting for Ehab's decision: e2e cable 91000070's BOM is in kg per metre** (costs ~1000x low in e2e runs);
+  correcting it to kg per km needs Ehab's approval. Its pre-existing values (2.69, 0.42, 0.55) are unchanged in P3.
 - **To be confirmed by a run on Ehab's machine**: X2 (the Sales e2e checks and the Sales cases of
   `WorkflowButton.db.test.tsx` now drive the one Sales quotation page up to Issue) and X3 (`elandStageTrack` after
   `r2Customer` in `fresh.sh`). X1's DB test `src/server/masterImportSequence.db.test.ts` and the fresh-database

@@ -3,9 +3,10 @@
 // raw material codes, drum codes and instrument codes start with E2E- (the one approved catalog cable 91000070 is
 // the e2e full-path cable and carries sourceBatch 'E2E').
 //
-// BOM consumption is in kg per metre of cable (uom 'kg', as the BOM import and 91000070 use it); each cable's BOM
-// adds up to about its Cable Master weight (kg/km) / 1000. Costing done costs only kg lines: a line in another unit
-// is left out of the cost and blocks Costing done.
+// BOM consumption is in kg per km of cable (uom 'kg'), the unit the costing engine reads (costSheetTypes.ts, the
+// BOM import's "Unit/Km" column); each new cable's BOM adds up to about its Cable Master weight (kg/km). 91000070's
+// pre-existing BOM is in kg per metre (see HANDOVER_REPORT outstanding issues). Costing done costs only kg lines: a
+// line in another unit is left out of the cost and blocks Costing done.
 
 export interface E2eCable {
   materialNumber: string;
@@ -52,7 +53,7 @@ export type E2eBomStage = 'CONDUCTOR' | 'INSULATION' | 'SCREEN' | 'SHEATH';
 
 export interface E2eBomLine {
   rawMaterialCode: string;
-  /** kg per metre of cable. */
+  /** kg per km of cable. */
   consumption: number;
   processStage: E2eBomStage;
 }
@@ -87,7 +88,6 @@ export const E2E_RAW_MATERIALS: E2eRawMaterial[] = [
   { code: 'E2E-RM-CU', description: 'E2E copper rod 8 mm', pricingCategory: 'MARKET_METAL_COPPER', metalType: 'COPPER', uom: 'kg', price: 9.2 },
   { code: 'E2E-RM-PVC-INS', description: 'E2E PVC insulation compound', pricingCategory: 'STANDARD_RAW_MATERIAL', metalType: 'NONE', uom: 'kg', price: 1.6 },
   { code: 'E2E-RM-PVC-SH', description: 'E2E PVC sheath compound', pricingCategory: 'STANDARD_RAW_MATERIAL', metalType: 'NONE', uom: 'kg', price: 1.4 },
-  { code: 'E2E-RM-AL', description: 'E2E aluminium rod 9.5 mm', pricingCategory: 'MARKET_METAL_ALUMINIUM', metalType: 'ALUMINIUM', uom: 'kg', price: 2.8 },
   { code: 'E2E-RM-XLPE', description: 'E2E XLPE insulation compound', pricingCategory: 'STANDARD_RAW_MATERIAL', metalType: 'NONE', uom: 'kg', price: 2.3 },
   { code: 'E2E-RM-SEMICON', description: 'E2E semiconductive screen compound', pricingCategory: 'STANDARD_RAW_MATERIAL', metalType: 'NONE', uom: 'kg', price: 3.6 },
   { code: 'E2E-RM-EPR-INS', description: 'E2E EPR rubber insulation compound', pricingCategory: 'STANDARD_RAW_MATERIAL', metalType: 'NONE', uom: 'kg', price: 3.2 },
@@ -103,9 +103,11 @@ export const E2E_APPROVED_CABLE = {
 };
 
 /**
- * BOM version 1 of every e2e cable, by material number. 91000070's is the full-path BOM as before. The four E2E-
- * cables got theirs in P3 (round 12) so the cost preview can cost quotation qa's cables: without a BOM, Costing done
- * (and its dry run, the cost preview) refuses a line with "cable ... has no BOM", and "BOM and scrap" is not offered.
+ * BOM version 1 of the e2e cables that reach Costing, by material number. 91000070's is the full-path BOM as before
+ * (unchanged; its values are in kg per metre). E2E-NYY-4X50, E2E-N2XSY-1X240 and E2E-H07RNF-3X2.5 got theirs in P3
+ * (round 12) so the cost preview can cost the cables of quotations qa, qd and qe and the cable the engineer adds:
+ * without a BOM, Costing done (and its dry run, the cost preview) refuses a line with "cable ... has no BOM", and
+ * "BOM and scrap" is not offered. E2E-NA2XY-4X95 (quotation qb, which does not reach Costing) has no BOM.
  */
 export const E2E_BOM: Record<string, E2eBomLine[]> = {
   '91000070': [
@@ -113,31 +115,25 @@ export const E2E_BOM: Record<string, E2eBomLine[]> = {
     { rawMaterialCode: 'E2E-RM-PVC-INS', consumption: 0.42, processStage: 'INSULATION' },
     { rawMaterialCode: 'E2E-RM-PVC-SH', consumption: 0.55, processStage: 'SHEATH' },
   ],
-  // 4 x 50 mm² copper (about 8.9 kg/km per mm²), PVC insulation, PVC sheath: 2.33 kg/m against 2300 kg/km.
+  // 4 x 50 mm² copper (about 8.9 kg/km per mm²), PVC insulation, PVC sheath: 2330 kg per km against 2300 kg/km.
   'E2E-NYY-4X50': [
-    { rawMaterialCode: 'E2E-RM-CU', consumption: 1.78, processStage: 'CONDUCTOR' },
-    { rawMaterialCode: 'E2E-RM-PVC-INS', consumption: 0.22, processStage: 'INSULATION' },
-    { rawMaterialCode: 'E2E-RM-PVC-SH', consumption: 0.33, processStage: 'SHEATH' },
+    { rawMaterialCode: 'E2E-RM-CU', consumption: 1780, processStage: 'CONDUCTOR' },
+    { rawMaterialCode: 'E2E-RM-PVC-INS', consumption: 220, processStage: 'INSULATION' },
+    { rawMaterialCode: 'E2E-RM-PVC-SH', consumption: 330, processStage: 'SHEATH' },
   ],
-  // 1 x 240 mm² copper, semiconductive screens, XLPE, copper wire screen, PVC sheath: 3.12 kg/m against 3100 kg/km.
+  // 1 x 240 mm² copper, semiconductive screens, XLPE, copper wire screen, PVC sheath: 3120 kg per km against 3100 kg/km.
   'E2E-N2XSY-1X240': [
-    { rawMaterialCode: 'E2E-RM-CU', consumption: 2.14, processStage: 'CONDUCTOR' },
-    { rawMaterialCode: 'E2E-RM-SEMICON', consumption: 0.11, processStage: 'INSULATION' },
-    { rawMaterialCode: 'E2E-RM-XLPE', consumption: 0.41, processStage: 'INSULATION' },
-    { rawMaterialCode: 'E2E-RM-CU', consumption: 0.22, processStage: 'SCREEN' },
-    { rawMaterialCode: 'E2E-RM-PVC-SH', consumption: 0.24, processStage: 'SHEATH' },
+    { rawMaterialCode: 'E2E-RM-CU', consumption: 2140, processStage: 'CONDUCTOR' },
+    { rawMaterialCode: 'E2E-RM-SEMICON', consumption: 110, processStage: 'INSULATION' },
+    { rawMaterialCode: 'E2E-RM-XLPE', consumption: 410, processStage: 'INSULATION' },
+    { rawMaterialCode: 'E2E-RM-CU', consumption: 220, processStage: 'SCREEN' },
+    { rawMaterialCode: 'E2E-RM-PVC-SH', consumption: 240, processStage: 'SHEATH' },
   ],
-  // 4 x 95 mm² aluminium (about 2.7 kg/km per mm²), XLPE, PVC sheath: 1.61 kg/m against 1600 kg/km.
-  'E2E-NA2XY-4X95': [
-    { rawMaterialCode: 'E2E-RM-AL', consumption: 1.06, processStage: 'CONDUCTOR' },
-    { rawMaterialCode: 'E2E-RM-XLPE', consumption: 0.2, processStage: 'INSULATION' },
-    { rawMaterialCode: 'E2E-RM-PVC-SH', consumption: 0.35, processStage: 'SHEATH' },
-  ],
-  // 3 x 2.5 mm² flexible copper, EPR insulation, rubber sheath: 0.192 kg/m against 190 kg/km.
+  // 3 x 2.5 mm² flexible copper, EPR insulation, rubber sheath: 192 kg per km against 190 kg/km.
   'E2E-H07RNF-3X2.5': [
-    { rawMaterialCode: 'E2E-RM-CU', consumption: 0.072, processStage: 'CONDUCTOR' },
-    { rawMaterialCode: 'E2E-RM-EPR-INS', consumption: 0.035, processStage: 'INSULATION' },
-    { rawMaterialCode: 'E2E-RM-CR-SH', consumption: 0.085, processStage: 'SHEATH' },
+    { rawMaterialCode: 'E2E-RM-CU', consumption: 72, processStage: 'CONDUCTOR' },
+    { rawMaterialCode: 'E2E-RM-EPR-INS', consumption: 35, processStage: 'INSULATION' },
+    { rawMaterialCode: 'E2E-RM-CR-SH', consumption: 85, processStage: 'SHEATH' },
   ],
 };
 
@@ -148,5 +144,4 @@ export const E2E_BOM_UOM = 'kg';
 /** Published LME cash asks the costing reads for the metals the e2e BOMs use; each added only when it has none. */
 export const E2E_METAL_PRICES: E2eMetalPrice[] = [
   { code: 'E2E-LME-CU', name: 'E2E LME copper', costingUsage: 'CABLE_COPPER', cashAsk: 9800 },
-  { code: 'E2E-LME-AL', name: 'E2E LME aluminium', costingUsage: 'CABLE_ALUMINIUM', cashAsk: 2600 },
 ];

@@ -55,7 +55,11 @@ const catalogue: CableMasterCandidate[] = [
 const propose = (lines: string[]) => proposeLines(extractTextLines(lines.join('\n')).lines, catalogue).proposals;
 
 const allCables = [...E2E_CABLES, E2E_APPROVED_CABLE];
+/** The cables with a BOM: the ones that reach Costing (E2E-NA2XY-4X95, quotation qb, has none). */
+const bomCables = allCables.filter((c) => (E2E_BOM[c.materialNumber] ?? []).length > 0);
 const rmByCode = new Map(E2E_RAW_MATERIALS.map((r) => [r.code, r]));
+/** The e2e quotations that reach Costing (steps/costing.mjs, steps/to2.mjs): qa, qd and qe. qb and qc do not. */
+const COSTED_QUOTATIONS = ['qa', 'qd', 'qe'];
 
 describe('e2e master data (seedMasters.mts): every e2e cable can be costed', () => {
   it('reads the e2e quotation lines from steps/sales.mjs', () => {
@@ -76,8 +80,11 @@ describe('e2e master data (seedMasters.mts): every e2e cable can be costed', () 
     for (const p of proposals) assert.ok((E2E_BOM[p.best!.materialNumber] ?? []).length > 0, `${p.best!.materialNumber} has a BOM`);
   });
 
-  it('every line of every e2e quotation (qa..qe) is matched to a cable that has a BOM', () => {
-    for (const [key, lines] of Object.entries(salesLines())) {
+  it('every line of every e2e quotation that reaches Costing (qa, qd, qe) is matched to a cable that has a BOM', () => {
+    const all = salesLines();
+    for (const key of COSTED_QUOTATIONS) {
+      const lines = all[key];
+      assert.ok(lines?.length, `${key} has lines`);
       const proposals = propose(lines);
       assert.equal(proposals.length, lines.length, key);
       for (const p of proposals) {
@@ -98,8 +105,9 @@ describe('e2e master data (seedMasters.mts): every e2e cable can be costed', () 
     for (const material of named) assert.ok((E2E_BOM[material] ?? []).length > 0, `${material} has a BOM`);
   });
 
-  it('every seeded cable has a BOM with a conductor of its own metal, an insulation and a sheath (and a screen when it has one)', () => {
-    for (const cable of allCables) {
+  it('every cable with a BOM has a conductor of its own metal, an insulation and a sheath (and a screen when it has one)', () => {
+    assert.deepEqual(bomCables.map((c) => c.materialNumber).sort(), ['91000070', 'E2E-H07RNF-3X2.5', 'E2E-N2XSY-1X240', 'E2E-NYY-4X50']);
+    for (const cable of bomCables) {
       const bom = E2E_BOM[cable.materialNumber] ?? [];
       const stages = new Set<E2eBomStage>(bom.map((b) => b.processStage));
       for (const stage of ['CONDUCTOR', 'INSULATION', 'SHEATH'] as const) assert.ok(stages.has(stage), `${cable.materialNumber} has a ${stage} line`);
@@ -124,13 +132,13 @@ describe('e2e master data (seedMasters.mts): every e2e cable can be costed', () 
     }
   });
 
-  it("each cable's BOM adds up to about its Cable Master weight (kg per metre against kg/km)", () => {
-    for (const cable of allCables) {
-      const kgPerM = (E2E_BOM[cable.materialNumber] ?? []).reduce((n, b) => n + b.consumption, 0);
-      const ratio = kgPerM / (cable.weight / 1000);
-      // 91000070's BOM (2.69 + 0.42 + 0.55 = 3.66 kg/m against 3400 kg/km) was seeded before; the rest within 5%.
-      const limit = cable.materialNumber === '91000070' ? 0.1 : 0.05;
-      assert.ok(Math.abs(ratio - 1) <= limit, `${cable.materialNumber}: ${kgPerM.toFixed(3)} kg/m against ${cable.weight} kg/km`);
+  it("each cable's BOM adds up to about its Cable Master weight (both kg per km, within 5%)", () => {
+    for (const cable of bomCables) {
+      // 91000070's pre-existing BOM (2.69 + 0.42 + 0.55) is in kg per metre, not the kg per km the costing engine
+      // reads; it is left as it was (correcting it waits for Ehab's decision, HANDOVER_REPORT outstanding issues).
+      if (cable.materialNumber === E2E_APPROVED_CABLE.materialNumber) continue;
+      const kgPerKm = (E2E_BOM[cable.materialNumber] ?? []).reduce((n, b) => n + b.consumption, 0);
+      assert.ok(Math.abs(kgPerKm / cable.weight - 1) <= 0.05, `${cable.materialNumber}: ${kgPerKm} kg per km against ${cable.weight} kg/km`);
     }
   });
 

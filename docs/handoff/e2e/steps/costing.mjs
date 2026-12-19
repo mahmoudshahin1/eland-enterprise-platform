@@ -152,7 +152,7 @@ async function previewDone(s, since) {
 async function previewLinesNote(s, q) {
   try {
     const token = s.window.localStorage.getItem('jwt_access_token');
-    const res = await s.window.fetch(`/api/quotation-flow/quotations/${encodeURIComponent(q.id)}/cost-preview`, { headers: { Authorization: `Bearer ${token}` } });
+    const res = await s.window.fetch(`/api/quotation-flow/quotations/${encodeURIComponent(q.id)}/cost-preview`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
     if (!res.ok) return `cost preview GET ${res.status}`;
     const p = await res.json();
     const lines = (p.lines || []).map((l) => `line ${l.lineNumber} ${l.materialNumber ?? '(no cable)'}: ${(l.bom || []).length} BOM lines${l.blocker ? `, stopped by: ${l.blocker}` : ''}`);
