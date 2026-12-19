@@ -558,3 +558,6 @@ scripts/compareTscErrors.test.ts
 scripts/e2eServerGuard.test.ts
 src/components/quotation-flow/cairoTimes.dom.test.tsx
 src/testSupport/jsdomTools.test.ts
+src/server/bomImportLines.test.ts
+src/testSupport/masterImportFixture.test.ts
+src/server/masterImportSequence.db.test.ts
