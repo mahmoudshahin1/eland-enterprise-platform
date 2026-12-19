@@ -11,7 +11,7 @@ from. The development personas are created by the app's development seed, so onl
 persona keeps its password. `src/server/testAccountsCatalog.test.ts` checks that the seed matches this list.
 
 Safety: the seed refuses when `NODE_ENV=production`, and on any database whose name does not end in `_dev`, `_test`
-or `_e2e` (energya_dev, eland_test, eland_e2e) unless `SEED_TEST_ACCOUNTS=1` is set. It renames a persona and gives
+or `_e2e` (energya_dev, eland_test, eland_e2e) unless `SEED_TEST_ACCOUNTS=1` (or `true`) is set. It renames a persona and gives
 it its role only when the development seed is allowed and only if the development or demo seed created that user;
 a production or real account with the same email is left as it is.
 

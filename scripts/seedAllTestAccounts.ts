@@ -11,9 +11,10 @@
  *   takes TEST_STANDARD_USER_PASSWORD. An existing persona keeps its password.
  *
  * Safety: refuses when NODE_ENV=production, and unless the database name ends in _dev, _test or _e2e (energya_dev,
- * eland_test, eland_e2e) or SEED_TEST_ACCOUNTS=1 is set. Personas are renamed and given roles only when the
- * development identity seed is allowed (isDevelopmentIdentitySeedAllowed) and only if the dev or demo seed created
- * them; any other user with the same email (the production administrator, a real account) is left as it is.
+ * eland_test, eland_e2e) or SEED_TEST_ACCOUNTS=1 (or true) is set; the name is read from DATABASE_URL, or from
+ * DATABASE_URL_UNPOOLED when DATABASE_URL is unset (src/server/db.ts connects the same way). Personas are renamed and
+ * given roles only when the development identity seed is allowed (isDevelopmentIdentitySeedAllowed) and only if the
+ * dev or demo seed created them; any other user with the same email (the production administrator, a real account) is left as it is.
  *
  * Idempotent. Order: personas, then the flow teams (they create the department rows), then the role accounts, then
  * the one-time org hierarchy backfill, then each persona's name, department and role as listed.
@@ -39,7 +40,7 @@ export function assertTestAccountsPassword(raw: string | undefined): string {
 
 /** Throws unless this database may receive the test accounts (see the header). */
 export function assertTestAccountSeedAllowed(env: NodeJS.ProcessEnv = process.env): void {
-  const decision = decideTestAccountSeed({ databaseUrl: env.DATABASE_URL, nodeEnv: env.NODE_ENV, optIn: env.SEED_TEST_ACCOUNTS });
+  const decision = decideTestAccountSeed({ databaseUrl: env.DATABASE_URL, databaseUrlUnpooled: env.DATABASE_URL_UNPOOLED, nodeEnv: env.NODE_ENV, optIn: env.SEED_TEST_ACCOUNTS });
   if ('reason' in decision) throw new Error(`Refusing to seed test accounts: ${decision.reason}`);
 }
 

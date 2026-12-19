@@ -10,7 +10,8 @@
 //   4. scripts/seedAllTestAccounts.ts      (every test account; needs TEST_ACCOUNTS_PASSWORD)
 //   5. scripts/runRegisteredTests.mjs      (the registered suite, as `npm test`)
 // TEST_FULL_SKIP_PREPARE=1 skips steps 1-4 on a database already prepared.
-// Safety: refuses when NODE_ENV=production, and unless the database name ends in _test, _dev or _e2e (eland_test,
+// Safety: refuses when NODE_ENV=production, when DATABASE_URL_UNPOOLED names another database or host than
+// DATABASE_URL (every step gets DATABASE_URL_UNPOOLED, defaulting to DATABASE_URL, so .env cannot fill it), and unless the database name ends in _test, _dev or _e2e (eland_test,
 // energya_dev, eland_e2e) or TEST_FULL_CONFIRM_DB equals the database name. Warns when the host is not localhost.
 // Two groups need more than this, by design: the Import Center tests refuse any database not named energya_dev
 // (group 4), and importCenter/routes.http needs data/c2-source/Energya_C2_Data_1_Cables_Drums.xlsx (group 5).
@@ -20,7 +21,7 @@ import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decideFullTestRun } from './lib/testDatabaseGuard.mjs';
+import { decideFullTestRun, fullTestStepEnv } from './lib/testDatabaseGuard.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
@@ -35,6 +36,7 @@ function fail(message) {
 if (!process.env.DATABASE_URL) fail('DATABASE_URL is not set.');
 const decision = decideFullTestRun({
   databaseUrl: process.env.DATABASE_URL,
+  databaseUrlUnpooled: process.env.DATABASE_URL_UNPOOLED,
   nodeEnv: process.env.NODE_ENV,
   confirmDb: process.env.TEST_FULL_CONFIRM_DB,
 });
@@ -44,7 +46,8 @@ const dbName = decision.dbName;
 
 function run(label, args, extraEnv = {}) {
   console.log(`\n[test:full] ${label}`);
-  const env = { ...process.env, ...extraEnv };
+  // DATABASE_URL_UNPOOLED is always set (to itself or DATABASE_URL) so .env cannot fill it with another database.
+  const env = fullTestStepEnv(process.env, extraEnv);
   const result = spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit', env, windowsHide: true });
   if (result.error || result.status !== 0) fail(`${label} failed${result.error ? `: ${result.error.message}` : ` (status ${result.status})`}.`);
 }

@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { decideFullTestRun, decideTestAccountSeed, isTestDatabaseName, parseDatabaseUrl } from './testDatabaseGuard.mjs';
+import {
+  decideFullTestRun,
+  decideTestAccountSeed,
+  fullTestStepEnv,
+  isTestAccountSeedOptIn,
+  isTestDatabaseName,
+  normalizeNodeEnv,
+  parseDatabaseUrl,
+} from './testDatabaseGuard.mjs';
 
 const url = (name: string, host = 'localhost') => `postgresql://u:p@${host}:5432/${name}?schema=public`;
 
@@ -46,11 +54,62 @@ describe('test database guard: npm run test:full', () => {
     assert.equal(decideFullTestRun({ databaseUrl: 'postgresql://u:p@localhost:5432/' }).ok, false);
   });
 
+  it('reads NODE_ENV trimmed and in any case', () => {
+    assert.equal(normalizeNodeEnv(' Production\n'), 'production');
+    assert.equal(normalizeNodeEnv(undefined), '');
+    for (const nodeEnv of ['Production', 'PRODUCTION', ' production ', '\tproduction\n']) {
+      assert.equal(decideFullTestRun({ databaseUrl: url('eland_test'), nodeEnv, confirmDb: 'eland_test' }).ok, false, JSON.stringify(nodeEnv));
+    }
+    assert.equal(decideFullTestRun({ databaseUrl: url('eland_test'), nodeEnv: ' Test ' }).ok, true);
+  });
+
+  it('runs when DATABASE_URL_UNPOOLED is unset or names the same database on the same host', () => {
+    assert.equal(decideFullTestRun({ databaseUrl: url('eland_test') }).ok, true);
+    assert.equal(decideFullTestRun({ databaseUrl: url('eland_test'), databaseUrlUnpooled: '' }).ok, true);
+    // Another user, password, port or query still reaches the same database.
+    const same = decideFullTestRun({ databaseUrl: url('eland_test'), databaseUrlUnpooled: 'postgresql://other:pw@localhost:6543/eland_test' });
+    assert.deepEqual(same, { ok: true, dbName: 'eland_test', warnings: [] });
+    assert.equal(decideFullTestRun({ databaseUrl: url('eland'), databaseUrlUnpooled: url('eland'), confirmDb: 'eland' }).ok, true);
+  });
+
+  it('refuses when DATABASE_URL_UNPOOLED names another database or host, even a test one or with the confirmation', () => {
+    const otherDb = decideFullTestRun({ databaseUrl: url('eland_test'), databaseUrlUnpooled: url('energya') });
+    assert.equal(otherDb.ok, false);
+    assert.match(!otherDb.ok ? otherDb.reason : '', /DATABASE_URL_UNPOOLED names database "energya"/);
+    assert.equal(decideFullTestRun({ databaseUrl: url('eland_test'), databaseUrlUnpooled: url('eland_e2e') }).ok, false);
+    assert.equal(decideFullTestRun({ databaseUrl: url('eland_test'), databaseUrlUnpooled: url('energya'), confirmDb: 'energya' }).ok, false);
+    assert.equal(decideFullTestRun({ databaseUrl: url('eland_test'), databaseUrlUnpooled: url('energya'), confirmDb: 'eland_test' }).ok, false);
+    const otherHost = decideFullTestRun({ databaseUrl: url('eland_test'), databaseUrlUnpooled: url('eland_test', 'prod.example.com') });
+    assert.equal(otherHost.ok, false);
+    assert.match(!otherHost.ok ? otherHost.reason : '', /prod\.example\.com/);
+  });
+
+  it('refuses a DATABASE_URL_UNPOOLED that is not a URL or names no database', () => {
+    for (const bad of ['nonsense', 'postgresql://u:p@localhost:5432/']) {
+      const d = decideFullTestRun({ databaseUrl: url('eland_test'), databaseUrlUnpooled: bad });
+      assert.equal(d.ok, false, bad);
+      assert.match(!d.ok ? d.reason : '', /DATABASE_URL_UNPOOLED/);
+    }
+  });
+
   it('warns when the host is not localhost', () => {
     const d = decideFullTestRun({ databaseUrl: url('eland_e2e', 'db.internal.example') });
     assert.equal(d.ok, true);
     assert.equal(d.ok ? d.warnings.length : 0, 1);
     assert.match(d.ok ? d.warnings[0] : '', /db\.internal\.example/);
+  });
+});
+
+describe('test database guard: the environment of each test:full step', () => {
+  it('sets DATABASE_URL_UNPOOLED to DATABASE_URL when it is unset or empty, so .env cannot fill it', () => {
+    assert.equal(fullTestStepEnv({ DATABASE_URL: url('eland_test') }).DATABASE_URL_UNPOOLED, url('eland_test'));
+    assert.equal(fullTestStepEnv({ DATABASE_URL: url('eland_test'), DATABASE_URL_UNPOOLED: '' }).DATABASE_URL_UNPOOLED, url('eland_test'));
+  });
+
+  it('keeps a DATABASE_URL_UNPOOLED that is set, keeps the rest of the environment and adds the step extras', () => {
+    const direct = 'postgresql://u:p@localhost:6543/eland_test';
+    const env = fullTestStepEnv({ DATABASE_URL: url('eland_test'), DATABASE_URL_UNPOOLED: direct, PATH: '/bin' }, { SEED_TEST_ACCOUNTS: '1' });
+    assert.deepEqual(env, { DATABASE_URL: url('eland_test'), DATABASE_URL_UNPOOLED: direct, PATH: '/bin', SEED_TEST_ACCOUNTS: '1' });
   });
 });
 
@@ -63,12 +122,40 @@ describe('test database guard: npm run seed:test-accounts', () => {
     const d = decideTestAccountSeed({ databaseUrl: url('energya') });
     assert.equal(d.ok, false);
     assert.match(!d.ok ? d.reason : '', /SEED_TEST_ACCOUNTS=1/);
-    assert.equal(decideTestAccountSeed({ databaseUrl: url('energya'), optIn: 'true' }).ok, false);
     assert.equal(decideTestAccountSeed({ databaseUrl: url('energya'), optIn: '1' }).ok, true);
     assert.equal(decideTestAccountSeed({ databaseUrl: undefined }).ok, false);
   });
 
+  it('takes SEED_TEST_ACCOUNTS=1 or true, like scripts/seedTestAccounts.ts, and nothing else', () => {
+    for (const optIn of ['1', 'true', 'TRUE', ' True ', ' 1 ']) {
+      assert.equal(isTestAccountSeedOptIn(optIn), true, optIn);
+      assert.equal(decideTestAccountSeed({ databaseUrl: url('energya'), optIn }).ok, true, optIn);
+    }
+    for (const optIn of [undefined, '', '0', 'false', 'yes', 'on', '2', 'truee']) {
+      assert.equal(isTestAccountSeedOptIn(optIn), false, String(optIn));
+      assert.equal(decideTestAccountSeed({ databaseUrl: url('energya'), optIn }).ok, false, String(optIn));
+    }
+  });
+
+  it('reads the name from DATABASE_URL_UNPOOLED when DATABASE_URL is unset, as src/server/db.ts connects', () => {
+    assert.equal(decideTestAccountSeed({ databaseUrlUnpooled: url('eland_test') }).ok, true);
+    const d = decideTestAccountSeed({ databaseUrlUnpooled: url('energya') });
+    assert.equal(d.ok, false);
+    assert.match(!d.ok ? d.reason : '', /"energya" \(from DATABASE_URL_UNPOOLED\)/);
+    assert.equal(decideTestAccountSeed({ databaseUrl: '', databaseUrlUnpooled: url('energya') }).ok, false);
+    // DATABASE_URL wins when set, as in db.ts.
+    assert.equal(decideTestAccountSeed({ databaseUrl: url('eland_test'), databaseUrlUnpooled: url('energya') }).ok, true);
+    assert.equal(decideTestAccountSeed({ databaseUrl: url('energya'), databaseUrlUnpooled: url('eland_test') }).ok, false);
+  });
+
   it('refuses in production whatever else is set', () => {
     assert.equal(decideTestAccountSeed({ databaseUrl: url('energya_dev'), nodeEnv: 'production', optIn: '1' }).ok, false);
+  });
+
+  it('reads NODE_ENV trimmed and in any case', () => {
+    for (const nodeEnv of ['Production', 'PRODUCTION', ' production ', 'production\n']) {
+      assert.equal(decideTestAccountSeed({ databaseUrl: url('energya_dev'), nodeEnv, optIn: '1' }).ok, false, JSON.stringify(nodeEnv));
+    }
+    assert.equal(decideTestAccountSeed({ databaseUrl: url('energya_dev'), nodeEnv: ' Development ' }).ok, true);
   });
 });

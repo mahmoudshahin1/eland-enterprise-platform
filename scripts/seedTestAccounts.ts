@@ -1,7 +1,7 @@
 /**
  * Test accounts for every role, for on-premises testing of the standalone package.
  *
- * Opt-in only:   SEED_TEST_ACCOUNTS=1 TEST_ACCOUNTS_PASSWORD='<your password>' npx tsx scripts/seedTestAccounts.ts
+ * Opt-in only (SEED_TEST_ACCOUNTS=1 or true):   SEED_TEST_ACCOUNTS=1 TEST_ACCOUNTS_PASSWORD='<your password>' npx tsx scripts/seedTestAccounts.ts
  * The Docker entrypoint runs it when SEED_TEST_ACCOUNTS=1. The accounts and the seeding live in
  * src/server/testAccounts.ts; `npm run seed:test-accounts` seeds these together with every other test account.
  *
@@ -12,13 +12,14 @@ import dotenv from 'dotenv';
 import { disconnectPrisma } from '../src/server/db';
 import { INSECURE_DEFAULT_SEED_PASSWORDS } from '../src/server/identityService';
 import { seedTestAccounts } from '../src/server/testAccounts';
+import { isTestAccountSeedOptIn } from './lib/testDatabaseGuard.mjs';
 
 export { TEST_ACCOUNTS, type TestAccount } from '../src/server/testAccounts';
 
 dotenv.config();
 
 async function main() {
-  if (process.env.SEED_TEST_ACCOUNTS !== '1' && process.env.SEED_TEST_ACCOUNTS !== 'true') {
+  if (!isTestAccountSeedOptIn(process.env.SEED_TEST_ACCOUNTS)) {
     console.log('[test-accounts] SEED_TEST_ACCOUNTS is not set; nothing to do.');
     return;
   }
