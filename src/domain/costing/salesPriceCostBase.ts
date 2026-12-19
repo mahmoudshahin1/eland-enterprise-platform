@@ -166,6 +166,18 @@ export function withFreightOnTop<T extends Pick<
   };
 }
 
+/**
+ * withFreightOnTop and the freight it actually added (null when it added none): the Price step records that amount
+ * in the pricing snapshot (freightAtCost), so the Sales offer shows exactly what the price carries.
+ */
+export function priceWithFreightOnTop<T extends Parameters<typeof withFreightOnTop>[0]>(
+  calcResult: T,
+  freight: number
+): { result: T; freightAtCost: number | null } {
+  const result = withFreightOnTop(calcResult, freight);
+  return { result, freightAtCost: result !== calcResult && freight > 0 ? freight : null };
+}
+
 const positive = (v: unknown): number | null => {
   if (v === null || v === undefined || v === '') return null;
   const n = Number(v);

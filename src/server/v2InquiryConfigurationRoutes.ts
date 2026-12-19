@@ -1,10 +1,10 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { salesPricingApprovalFor } from './salesPricingApproval';
 import { isVipFastTrackOffer } from '../domain/inquiryProcessCommands';
 import { customerOfferNumberLabel, issuedOfferNumber, offerFileStem } from '../domain/quotationDraftNumber';
 import { InquiryStatus } from '@prisma/client';
 import { DomainError } from '../platform/errors/domainError';
-import { resolveRequestActor } from './auth';
+import { resolveRequestActor, type RequestActor } from './auth';
 import {
   assertCanManageInquiry,
   assertCanMutateV2Quotation,
@@ -62,6 +62,7 @@ import {
   reviseV2Quotation,
 } from './v2QuotationRepository';
 import { generateV2QuotationPdf } from './v2QuotationPdfService';
+import { withLinesFreightAtCost } from './v2QuotationFreightAtCost';
 import { calculateInquiry, projectCalculateResultForActor } from './vipCalculateService';
 import {
   assertCanCalculateVipInquiry,
@@ -625,23 +626,52 @@ v2InquiryConfigurationRouter.get('/:id/quotation/readiness', async (req, res) =>
   }
 });
 
-v2InquiryConfigurationRouter.get('/:id/quotation', async (req, res) => {
-  const actor = await requireV2InquiryAuth(req, res);
-  if (!actor) return;
-  try {
-    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:QUOTATION:VIEW');
-    assertCanViewCustomerQuotation(actor);
-    const quotation = await getV2CurrentQuotation(req.params.id, actor);
-    if (actor.userType === 'customer') {
-      return res.json({ quotation: projectCustomerQuotation(quotation as Record<string, unknown>) });
+/** What the quotation read needs; the route passes the real ones, a test passes stubs. */
+export interface V2QuotationReadDeps {
+  authenticate: (req: Request, res: Response) => Promise<RequestActor | null>;
+  /** Throws when the actor may not view the quotation. */
+  authorizeView: (actor: RequestActor) => Promise<void>;
+  getQuotation: typeof getV2CurrentQuotation;
+  pricingApprovalFor: typeof salesPricingApprovalFor;
+}
+
+/**
+ * GET /:id/quotation. A customer gets the customer projection only (never freightAtCost or any cost); staff get the
+ * quotation with each line's recorded freight at cost and who may approve its pricing.
+ */
+export function v2QuotationReadHandler(deps: V2QuotationReadDeps) {
+  return async (req: Request, res: Response) => {
+    const actor = await deps.authenticate(req, res);
+    if (!actor) return;
+    try {
+      await deps.authorizeView(actor);
+      const quotation = await deps.getQuotation(req.params.id, actor);
+      if (actor.userType === 'customer') {
+        return res.json({ quotation: projectCustomerQuotation(quotation as Record<string, unknown>) });
+      }
+      // Who may press Approve pricing on a Sales quotation (the server checks again on approve).
+      const pricingApproval = quotation ? await deps.pricingApprovalFor(req.params.id, quotation, actor) : null;
+      // Staff only: the freight at cost the Price step recorded in each line's price, so Sales sees why it is higher.
+      const view = quotation ? withLinesFreightAtCost(quotation) : quotation;
+      res.json({ quotation: view, pricingApproval });
+    } catch (err) {
+      handleErr(err, res);
     }
-    // Who may press Approve pricing on a Sales quotation (the server checks again on approve).
-    const pricingApproval = quotation ? await salesPricingApprovalFor(req.params.id, quotation, actor) : null;
-    res.json({ quotation, pricingApproval });
-  } catch (err) {
-    handleErr(err, res);
-  }
-});
+  };
+}
+
+v2InquiryConfigurationRouter.get(
+  '/:id/quotation',
+  v2QuotationReadHandler({
+    authenticate: requireV2InquiryAuth,
+    authorizeView: async (actor) => {
+      await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:QUOTATION:VIEW');
+      assertCanViewCustomerQuotation(actor);
+    },
+    getQuotation: getV2CurrentQuotation,
+    pricingApprovalFor: salesPricingApprovalFor,
+  })
+);
 
 v2InquiryConfigurationRouter.post('/:id/calculate', async (req, res) => {
   const actor = await requireV2InquiryAuth(req, res);

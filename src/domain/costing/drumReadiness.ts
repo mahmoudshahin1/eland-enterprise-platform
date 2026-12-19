@@ -5,12 +5,12 @@
  * Sales quotation); the Sales drawer reads them there, and from the breakdown itself on every other line.
  */
 
+import { parseNoDrumPriceWarning } from './drumPriceWarning';
+
 export interface LineDrumFlags {
   assumedDrumPlan: boolean;
   unpricedDrums: string[];
 }
-
-const UNPRICED_DRUM = /No drum price for ([^;]+);/i;
 
 const asRecord = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -24,8 +24,7 @@ export function drumFlagsFromCosting(costing: unknown): LineDrumFlags {
   const sheet = asRecord(result.costSheet);
   const assumedDrumPlan = Boolean(sheet?.assumedDrumPlan ?? result.assumedDrumPlan);
   const codes = [...strings(sheet?.warnings), ...strings(result.calculationWarnings)].flatMap((w) => {
-    const list = UNPRICED_DRUM.exec(w)?.[1];
-    return list ? list.split(',').map((c) => c.trim()).filter(Boolean) : [];
+    return parseNoDrumPriceWarning(w) ?? [];
   });
   return { assumedDrumPlan, unpricedDrums: Array.from(new Set(codes)) };
 }

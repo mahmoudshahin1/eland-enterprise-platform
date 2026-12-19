@@ -20,10 +20,12 @@ import {
   ENERGYA_COMMERCIAL_OFFER_TEMPLATE,
   NOT_SET,
   draftOfferMarking,
+  offerFreightInCablePrices,
   offerQuotationNumberText,
   presentText,
   resolveCommercialOfferDisplayDocument,
 } from '../../domain/commercialOfferDocument';
+import { CUSTOMER_FREIGHT_IN_CABLE_PRICES } from '../../domain/financialOfferCustomerProjection';
 
 interface VipCommercialOfferDocumentViewerProps {
   inquiry: CommercialInquiryDto;
@@ -31,6 +33,8 @@ interface VipCommercialOfferDocumentViewerProps {
   jwtToken: string | null;
   preferredContainerType?: string | null;
   freightTotal?: number | null;
+  /** Every group's freight is inside the cable prices: the freight row reads "Included in cable prices", not 0.00. */
+  freightIncludedInPrices?: boolean;
 }
 
 export interface CableTdsSpecs {
@@ -290,6 +294,7 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
   quotation,
   jwtToken = null,
   freightTotal = null,
+  freightIncludedInPrices = false,
 }) => {
   const [expandedDocuments, setExpandedDocuments] = useState({ commercialOffer: false });
   const [tdsViewerOpen, setTdsViewerOpen] = useState(false);
@@ -307,8 +312,9 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
         inquiry,
         quotation,
         freightTotal,
+        freightIncludedInPrices,
       }),
-    [inquiry, quotation, freightTotal]
+    [inquiry, quotation, freightTotal, freightIncludedInPrices]
   );
   const offerDoc = resolvedOffer.document;
 
@@ -359,6 +365,11 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
   const currency = presentText(offerDoc.currency);
   const resolvedProductsTotal = offerDoc.productsTotal ?? 0;
   const freightCost = offerDoc.shipmentTotal ?? 0;
+  // The screen's live flag only speaks for a live draft; an issued offer shows what its own snapshot (and PDF) says.
+  const freightInCablePrices = offerFreightInCablePrices(
+    offerDoc,
+    resolvedOffer.source === 'LIVE_DRAFT' && freightIncludedInPrices
+  );
   const resolvedGrandTotal = offerDoc.grandTotal ?? resolvedProductsTotal + freightCost;
   const destinationDisplay = presentText(
     [offerDoc.incoterms, offerDoc.destination].filter(Boolean).join(' ')
@@ -591,8 +602,10 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
                     <td colSpan={5} className="py-2.5 px-3 font-semibold text-slate-700 text-right">
                       {offerDoc.shippingLabel}
                     </td>
-                    <td colSpan={2} className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
-                      {currency} {freightCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    <td colSpan={2} className="py-2.5 px-3 text-right font-mono font-bold text-slate-900" data-testid="offer-freight-total">
+                      {freightInCablePrices
+                        ? CUSTOMER_FREIGHT_IN_CABLE_PRICES
+                        : `${currency} ${freightCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                     </td>
                   </tr>
                   <tr className="bg-[#003d7c] text-white font-bold">

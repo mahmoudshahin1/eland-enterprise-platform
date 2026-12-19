@@ -2,7 +2,8 @@
  * V2 quotation persistence — create, price, approve, issue, revise (Task 05F).
  */
 
-import { costingEngineOf, freightForPrice, salesPriceCostBase, withFreightOnTop } from '../domain/costing/salesPriceCostBase';
+import { costingEngineOf, freightForPrice, priceWithFreightOnTop, salesPriceCostBase } from '../domain/costing/salesPriceCostBase';
+import { pricingSnapshotFreightAtCostData } from './v2QuotationFreightAtCost';
 import { pricedCostingCalculationId } from '../domain/costing/costSheetFreightPolicy';
 import {
   offerLineToleranceLabel,
@@ -14,6 +15,7 @@ import {
 import { attachMissingLineTds } from './lineTdsAttachment';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
+import { loadFreightCoverage } from './freightCoverageLoader';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
 import { salesQuotationOfferIdentity } from './salesQuotationOfferNumber';
@@ -787,7 +789,8 @@ export async function persistV2QuotationPricing(
     );
     // Freight the costing included goes on top; its insurance part is worked out on this final price (OneFlow).
     const freight = runBase?.basis === 'COSTSHEET_COST' && priced.success ? freightForPrice(runBase, priced.finalSellingPriceExact || priced.finalSellingPrice) : 0;
-    const result = priced.success ? withFreightOnTop(priced, freight) : priced;
+    // The amount it added is recorded (freightAtCost) for the Sales offer's "Incl. freight at cost".
+    const { result, freightAtCost } = priced.success ? priceWithFreightOnTop(priced, freight) : { result: priced, freightAtCost: null };
 
     if (!result.success || result.finalSellingPrice == null || result.baseSellingPrice == null) {
       throwCode(
@@ -825,6 +828,7 @@ export async function persistV2QuotationPricing(
         pricingStatus: result.approvalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
         approvalRequired: result.approvalRequired,
         approvalReason: result.approvalReason,
+        ...pricingSnapshotFreightAtCostData(freightAtCost),
       },
       update: {
         materialCost: matCost,
@@ -845,6 +849,7 @@ export async function persistV2QuotationPricing(
         pricingStatus: result.approvalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
         approvalRequired: result.approvalRequired,
         approvalReason: result.approvalReason,
+        ...pricingSnapshotFreightAtCostData(freightAtCost),
         ...repriceClears.lineSnapshot,
       },
     }));
@@ -1096,7 +1101,7 @@ async function buildIssuedOfferForQuotation(
       materialNumber?: string | null;
       costingCalculationId?: string | null;
       sellingPrice?: unknown;
-      pricingSnapshot?: { unitSellingPrice?: unknown; finalSellingPrice?: unknown } | null;
+      pricingSnapshot?: { unitSellingPrice?: unknown; finalSellingPrice?: unknown; v2CostingCalculationId?: string | null } | null;
       inquiryLineId?: string | null;
       drumQuantity?: unknown;
       drumLengthMeters?: unknown;
@@ -1128,7 +1133,15 @@ async function buildIssuedOfferForQuotation(
 
   const offer = await prisma.financialOfferSnapshot.findFirst({
     where: { inquiryId: inquiry.id, isCurrent: true },
-    select: { id: true, productsTotal: true, shipmentTotal: true, inquiryTotal: true },
+    select: {
+      id: true,
+      productsTotal: true,
+      shipmentTotal: true,
+      inquiryTotal: true,
+      // Which groups' freight is inside the cable prices (the freight row then names it instead of 0.00).
+      warningsJson: true,
+      shipmentLines: { select: { shipmentGroupId: true, shipmentCostSnapshotId: true, groupTotal: true, typeLines: { select: { containerQuantity: true } } } },
+    },
   });
   const calcIds = quotation.lines.map((line) => line.costingCalculationId).filter((id): id is string => Boolean(id));
   const calculations = calcIds.length
@@ -1251,6 +1264,20 @@ async function buildIssuedOfferForQuotation(
 
   const computedGrandTotal = Math.round((finalProductsTotal + computedShipmentTotal) * 100) / 100;
 
+  // Every group's freight inside the cable prices (from the offer, else from the prices' costings), as the screens.
+  const freightCoverage = (
+    await loadFreightCoverage(prisma, [
+      {
+        id: inquiry.id,
+        lineIds: (inquiry.lines ?? []).map((l) => l.id),
+        pricedLines: quotation.lines
+          .filter((l): l is typeof l & { inquiryLineId: string } => Boolean(l.inquiryLineId))
+          .map((l) => ({ inquiryLineId: l.inquiryLineId, pricedCalculationId: l.pricingSnapshot?.v2CostingCalculationId ?? null })),
+        offer,
+      },
+    ])
+  ).get(inquiry.id);
+
   const rawOwner = quotation.quotationOwner || inquiry.quotationOwner || inquiry.salesAgent || null;
   const ownerName = rawOwner && !rawOwner.toLowerCase().includes('david') ? rawOwner : null;
   const ownerTitle = (typeof meta.ownerTitle === 'string' && meta.ownerTitle) || null;
@@ -1279,6 +1306,7 @@ async function buildIssuedOfferForQuotation(
     financialOfferSnapshotId: offer?.id ?? null,
     productsTotal: finalProductsTotal,
     shipmentTotal: computedShipmentTotal,
+    freightIncludedInPrices: Boolean(freightCoverage?.allGroupsCosted),
     grandTotal: computedGrandTotal,
     customerName: inquiry.customerName,
     contactPerson: inquiry.contactPerson,

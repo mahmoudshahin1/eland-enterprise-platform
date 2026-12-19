@@ -17,6 +17,7 @@ import {
 } from '../../domain/costing/costSheetTypes';
 import type { CostingContainerStudyPinSuccess } from '../costingContainerStudyPinService';
 import type { InquiryMetalPricing } from '../../domain/inquiryMetalPricing';
+import { formatNoDrumPriceWarning } from '../../domain/costing/drumPriceWarning';
 
 function prismaOrThrow() {
   const prisma = getPrisma();
@@ -119,7 +120,7 @@ export async function loadDrumPlan(args: {
         const cut = drumCutLength(len, standard);
         return { size: l.drumCode, count: l.numberOfDrums, len, cut, price: p?.price ?? 0, priceCurrency: p?.currency };
       });
-      const warnings = unpriced.size ? [`No drum price for ${Array.from(unpriced).join(', ')}; packing was treated as 0.`] : [];
+      const warnings = unpriced.size ? [formatNoDrumPriceWarning(unpriced)] : [];
       return { rows, assumedDrumPlan: false, priceMissing: unpriced.size > 0, warnings, source: 'V2_DRUM_PLAN' };
     }
   }

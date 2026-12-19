@@ -184,7 +184,7 @@ describe('Every seeded account sees only its own menu (items 19, 26, 28, 29)', (
     const [home, incoming] = items;
     const active = (pathname: string, search: string) => [home, incoming].filter((i) => isInternalMenuItemActive(i, pathname, search)).map((i) => i.key);
     assert.deepEqual(active('/internal', ''), ['overview'], 'the landing');
-    assert.deepEqual(active('/internal', '?follow=office'), ['overview'], 'a follow-up page of his Dashboard');
+    assert.deepEqual(active('/internal', '?follow=office'), ['overview'], 'a follow-up page of their Dashboard');
     assert.deepEqual(active('/internal/technical-office', '?tab=incoming&view=late'), ['to_incoming']);
     assert.deepEqual(active('/internal/technical-office/quotations/inq-1', ''), ['to_incoming'], 'a quotation opened from Incoming');
     assert.deepEqual(active('/internal/master-data', ''), []);

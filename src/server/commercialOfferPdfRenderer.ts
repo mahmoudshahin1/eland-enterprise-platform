@@ -11,6 +11,7 @@ import {
   draftOfferDisclaimer,
   draftOfferMarking,
   formatDocumentMoney,
+  offerShipmentValueText,
   formatDocumentNumber,
   hydrateCommercialOfferDocument,
   offerQuotationNumberText,
@@ -367,7 +368,7 @@ export function renderCommercialOfferPdfWithGeometry(offerInput: IssuedCommercia
 
     const totals = [
       [offer.productsTotalLabel, formatDocumentMoney(offer.productsTotal, offer.currency), false],
-      [presentText(offer.shippingLabel), formatDocumentMoney(offer.shipmentTotal, offer.currency), false],
+      [presentText(offer.shippingLabel), offerShipmentValueText(offer), false],
       [presentText(offer.grandTotalLabel), formatDocumentMoney(offer.grandTotal, offer.currency), true],
     ] as const;
     const totalsBlock = { x: 300, width: 267 };

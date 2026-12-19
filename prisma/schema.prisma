@@ -2655,6 +2655,8 @@ model CommercialPricingSnapshot {
   discountAmount     Decimal @default(0)
   finalSellingPrice  Decimal
   unitSellingPrice   Decimal
+  // The freight at cost the Price step added on top of the price (withFreightOnTop); null when it added none.
+  freightAtCost      Decimal?
 
   // Status & Governance
   pricingStatus    CommercialPricingStatus @default(PRICING_CALCULATED)

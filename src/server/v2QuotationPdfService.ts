@@ -16,6 +16,7 @@ import {
   formatDocumentNumber,
   hydrateCommercialOfferDocument,
   offerQuotationNumberText,
+  offerShipmentValueText,
   presentText,
   readIssuedCommercialOffer,
   type IssuedCommercialOfferDocument,
@@ -93,7 +94,7 @@ function renderHtml(offerInput: IssuedCommercialOfferDocument): string {
     <p>${escapeHtml(offer.greeting.salutation)} ${escapeHtml(offer.greeting.body)}</p>
     <table><thead><tr><th>#</th><th>Description</th><th>MOQ (Km)</th><th>CU Weight (kg/km)</th><th>AL Weight (kg/km)</th><th>Unit Price (${escapeHtml(offer.currency)}/Km)</th><th>Total Value (${escapeHtml(offer.currency)})</th></tr></thead><tbody>${rows}</tbody></table>
     <p>${escapeHtml(offer.productsTotalLabel)} ${escapeHtml(formatDocumentMoney(offer.productsTotal, offer.currency))}</p>
-    <p>${escapeHtml(presentText(offer.shippingLabel))} ${escapeHtml(formatDocumentMoney(offer.shipmentTotal, offer.currency))}</p>
+    <p>${escapeHtml(presentText(offer.shippingLabel))} ${escapeHtml(offerShipmentValueText(offer))}</p>
     <p><strong>${escapeHtml(presentText(offer.grandTotalLabel))} ${escapeHtml(formatDocumentMoney(offer.grandTotal, offer.currency))}</strong></p>
     <h2>2. TERMS &amp; CONDITIONS</h2>
     ${terms}

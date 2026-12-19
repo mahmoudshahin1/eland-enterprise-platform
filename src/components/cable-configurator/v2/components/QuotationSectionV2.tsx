@@ -6,6 +6,7 @@ import { readFlowLockMeta } from '../../../../domain/quotationFlow';
 import {
   approveStepView,
   approveWaitingText,
+  freightAtCostLabel,
   groupReasons,
   limitReasonGroups,
   moneyLabel,
@@ -164,7 +165,10 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
                       .map((line) => (
                         <tr key={line.id} className="border-t border-slate-200">
                           <td className="py-1 pr-2 text-slate-500">Line {line.lineNumber}</td>
-                          <td className="py-1 pr-2 text-slate-700">{line.itemDescription}</td>
+                          <td className="py-1 pr-2 text-slate-700">
+                            {line.itemDescription}
+                            <LineFreightAtCost label={freightAtCostLabel(line.freightAtCost, quotation.currency)} lineNumber={line.lineNumber} />
+                          </td>
                           <td className="py-1 text-right tabular-nums text-slate-900">
                             {moneyLabel(line.sellingPrice, quotation.currency) ?? '—'}
                           </td>
@@ -267,6 +271,14 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
     </div>
   );
 };
+
+/** Why a line's price is higher: the costed freight it carries at cost (staff screens only). */
+const LineFreightAtCost: React.FC<{ label: string | null; lineNumber: number }> = ({ label, lineNumber }) =>
+  label ? (
+    <div className="text-[11px] text-slate-500" data-testid={`v2-quotation-line-freight-${lineNumber}`}>
+      {label}
+    </div>
+  ) : null;
 
 const ReasonGroups: React.FC<{ groups: ReasonGroup[]; className: string }> = ({ groups, className }) => (
   <div className={`space-y-1 text-xs ${className}`}>

@@ -119,4 +119,19 @@ describe('market price routes', () => {
     assert.equal((await get('costing', 'GOLD')).status, 400);
     assert.equal((await post('costing', {})).status, 400);
   });
+
+  it('the rights check runs before the kind is validated', async () => {
+    // Callers without the rights are refused whatever kind they send (they do not learn the kind is wrong).
+    assert.equal((await get('customer', 'GOLD')).status, 403);
+    assert.equal((await get('anonymous', 'GOLD')).status, 401);
+    refreshed.length = 0;
+    assert.equal((await post('sales', { kind: 'GOLD' })).status, 403);
+    assert.equal((await post('viewer', {})).status, 403, 'a viewer may refresh no kind, so a bad kind is a 403');
+    assert.equal((await post('customer', {})).status, 403);
+    assert.equal((await post('anonymous', { kind: 'GOLD' })).status, 401);
+    assert.deepEqual(refreshed, [], 'nothing fetched');
+    // A caller with rights on one kind still gets the plain 400 for a bad kind.
+    assert.equal((await post('fxOnly', { kind: 'GOLD' })).status, 400);
+    assert.equal((await get('viewer', 'GOLD')).status, 400);
+  });
 });

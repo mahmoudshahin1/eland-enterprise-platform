@@ -3,7 +3,7 @@
  * The rules are pure (src/domain/offerFreightCoverage.ts); this reads what they need, in a few queries for a page.
  */
 
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import {
   offerFreightCoverage,
   pricedLinesFreightCoverage,
@@ -13,6 +13,30 @@ import {
 import { freightInProductGroupIds } from '../domain/financialOfferSnapshotAggregation';
 
 type Db = Pick<PrismaClient, 'containerStudy' | 'containerShipmentGroup' | 'costingCalculation'>;
+
+/**
+ * The database filter for the calculations whose price carries the costed freight: the same test as
+ * costingIncludesFreight (CostSheet engine and freightIncluded true), so only their ids are read.
+ */
+export const COSTED_FREIGHT_CALCULATION_FILTER: Prisma.CostingCalculationWhereInput = {
+  AND: [
+    { outputSnapshot: { path: ['costingEngine'], equals: 'COSTSHEET' } },
+    { outputSnapshot: { path: ['freightIncluded'], equals: true } },
+  ],
+};
+
+/** What the pure rules read of a calculation found by the filter above. */
+const COSTED_FREIGHT_SNAPSHOT = { costingEngine: 'COSTSHEET', freightIncluded: true } as const;
+
+/** Ids of the given calculations whose price carries the costed freight (filtered in the database). */
+export async function loadCalculationsWithCostedFreight(db: Db, calculationIds: readonly string[]): Promise<Array<{ id: string; outputSnapshot: unknown }>> {
+  if (calculationIds.length === 0) return [];
+  const rows = await db.costingCalculation.findMany({
+    where: { id: { in: [...calculationIds] }, ...COSTED_FREIGHT_CALCULATION_FILTER },
+    select: { id: true },
+  });
+  return rows.map((row) => ({ id: row.id, outputSnapshot: COSTED_FREIGHT_SNAPSHOT }));
+}
 
 export interface CoverageInquiry {
   id: string;
@@ -65,9 +89,7 @@ export async function loadFreightCoverage(db: Db, inquiries: readonly CoverageIn
     ...new Set(withoutOffer.flatMap((inq) => inq.pricedLines.map((l) => l.pricedCalculationId)).filter((id): id is string => Boolean(id))),
   ];
   const [calculations, groups] = await Promise.all([
-    calculationIds.length
-      ? db.costingCalculation.findMany({ where: { id: { in: calculationIds } }, select: { id: true, outputSnapshot: true } })
-      : Promise.resolve([] as Array<{ id: string; outputSnapshot: unknown }>),
+    loadCalculationsWithCostedFreight(db, calculationIds),
     withoutOffer.length
       ? db.containerShipmentGroup.findMany({
           where: { inquiryId: { in: withoutOffer.map((inq) => inq.id) }, status: { not: 'SUPERSEDED' } },

@@ -531,3 +531,11 @@ src/components/home/HomePage.dom.test.tsx
 src/components/cable-configurator/v2/components/LineCostingGate.dom.test.tsx
 src/components/sales/offerReadiness.test.ts
 src/components/sales/CostingSection.dom.test.tsx
+src/components/costing/costsheet/drumPriceWarning.roundTrip.test.ts
+src/server/v2QuotationFreightAtCost.test.ts
+src/server/v2QuotationRead.routes.test.ts
+src/components/cable-configurator/v2/components/QuotationSectionV2.freightAtCost.dom.test.tsx
+src/server/commercialOfferFreightInPrices.test.ts
+src/components/inquiry-quotation/VipCommercialOfferDocumentViewer.freight.dom.test.tsx
+src/components/inquiry-quotation/VipContainerStudyPlanner.freightHint.dom.test.tsx
+src/server/freightCoverageLoader.db.test.ts

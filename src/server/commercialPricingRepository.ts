@@ -26,7 +26,8 @@ import {
 } from './salesPricingApproval';
 import { approvalClearedOnReprice, pricingStartsWaitingForApproval, salesPricingApprovalApplies } from '../domain/salesPricingApproval';
 import { isQuotationIssued } from '../domain/v2QuotationService';
-import { freightForPrice, quotationLineCostBase, withFreightOnTop } from '../domain/costing/salesPriceCostBase';
+import { freightForPrice, priceWithFreightOnTop, quotationLineCostBase } from '../domain/costing/salesPriceCostBase';
+import { pricingSnapshotFreightAtCostData } from './v2QuotationFreightAtCost';
 import type { RequestActor } from './auth';
 
 function requirePrisma() {
@@ -733,9 +734,10 @@ export async function priceQuotation(
     // Freight the costing included goes on top after the margin and the discount (no profit on freight); the
     // financial offer adds nothing for that shipment group, so the offer carries it once.
     // Its insurance part is worked out on this final price (OneFlow insures the price).
-    const calcResult = priced.success
-      ? withFreightOnTop(priced, freightForPrice(lineBase, priced.finalSellingPriceExact || priced.finalSellingPrice))
-      : priced;
+    // The amount it added is recorded (freightAtCost) for the Sales offer's "Incl. freight at cost".
+    const { result: calcResult, freightAtCost } = priced.success
+      ? priceWithFreightOnTop(priced, freightForPrice(lineBase, priced.finalSellingPriceExact || priced.finalSellingPrice))
+      : { result: priced, freightAtCost: null };
 
     if (!calcResult.success) {
       const err = new Error(`Pricing calculation blocked for line #${line.lineNumber}: ${calcResult.blockingReasons.join('; ')}`);
@@ -784,6 +786,7 @@ export async function priceQuotation(
           pricingStatus: calcResult.pricingStatus,
           approvalRequired: calcResult.approvalRequired,
           approvalReason: calcResult.approvalReason || null,
+          ...pricingSnapshotFreightAtCostData(freightAtCost),
         },
         update: {
           // What this price used, so a re-price on another costing does not keep the earlier one's ids.
@@ -803,6 +806,7 @@ export async function priceQuotation(
           pricingStatus: calcResult.pricingStatus,
           approvalRequired: calcResult.approvalRequired,
           approvalReason: calcResult.approvalReason || null,
+          ...pricingSnapshotFreightAtCostData(freightAtCost),
           ...repriceClears.lineSnapshot,
         },
       });
