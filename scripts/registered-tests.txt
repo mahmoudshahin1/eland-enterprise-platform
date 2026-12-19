@@ -540,3 +540,4 @@ src/components/inquiry-quotation/VipCommercialOfferDocumentViewer.freight.dom.te
 src/components/inquiry-quotation/VipContainerStudyPlanner.freightHint.dom.test.tsx
 src/server/freightCoverageLoader.db.test.ts
 src/services/engineeringMappingArmourSynonym.test.ts
+src/server/testAccountsCatalog.test.ts

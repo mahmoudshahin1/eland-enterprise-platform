@@ -12,16 +12,21 @@ from the build machine (it was outside git); the scripts still carry that machin
 - `fresh.sh`: rebuilds the bundle, resets the e2e quotations (`resetFlow.mts`), seeds the masters (`seedMasters.mts`)
   and runs the steps in plan order. `E2E_SKIP_BUILD=1 bash fresh.sh` reuses the bundle.
 - `server.sh`: starts `tsx server.ts` on port 3847. `cleanInstall.sh`: fresh DB from the zip tree, migrate, seed,
-  role accounts and containers, then the dist server.
-- `seedRoleAccounts.mts`, `seedContainers.mts`, `seedMasters.mts`, `resetFlow.mts`: data the steps need.
+  every test account (`scripts/seedAllTestAccounts.ts`) and containers, then the dist server.
+- `seedRoleAccounts.mts`: every test account on `eland_e2e` (the same seed as `npm run seed:test-accounts`, taken from
+  `E2E_APP`). `seedContainers.mts`, `seedMasters.mts`, `resetFlow.mts`: data the steps need.
+- `accounts.mjs`: the accounts the run signs in with `TEST_ACCOUNTS_PASSWORD` (kept equal to the seed by
+  `src/server/testAccountsCatalog.test.ts`).
 
-Last full result on 77504ee: 245/245 checks. The R6 steps below were written on cce5833 and have not been run yet
-(no server or database where they were written).
+Last full result on 77504ee: 245/245 checks. The R6 steps below were written on cce5833, and `allAccountsSignIn`
+(and the `r2*` steps in the default order) on round 12 T1; they have not been run yet (no server or database where
+they were written).
 
 ## Steps (plan order, as in `fresh.sh`)
 | Step | File | What it presses and checks |
 |---|---|---|
-| appBoot | boot.mjs | The app loads and every role signs in |
+| appBoot | boot.mjs | The app loads; the production build boots and signs in |
+| allAccountsSignIn | accounts.mjs | Every account in `accounts.mjs` signs in through the login form and lands on a page with no app or server error; every role (all 15, and both customer kinds) is covered |
 | salesCreate, salesSendTO, salesSendCosting | sales.mjs | New Quotation, Save draft, Send to Technical Office (qa..qd), a question to Costing (qe) |
 | toBox, toPage, toDecisionsQa, procurementReply, toReleaseQa, toQbExport, toQbReturnToSales, toQcReject | to.mjs, to2.mjs | Technical Office box and page, decisions, Procurement, Release |
 | managerDashboard, engineerDelegate | manager.mjs | TO manager home page, Dashboard, Incoming, delegate |
@@ -36,6 +41,7 @@ Last full result on 77504ee: 245/245 checks. The R6 steps below were written on 
 | marketRefresh | market.mjs | D4: "Refresh from market" on Costing > Exchange rates and Master Data > LME Prices as costing.flow.manager: a plain "Nothing was changed" failure when the source cannot be reached (or new drafts for approval), and nothing approved by the fetch; the server refuses it to Sales |
 | salesOfferHeader | offer.mjs | The V2 offer is made from the Offer panel, not the legacy Generate Quotation |
 | fullPathApproved, fullPathNewCable | fullPath.mjs | Sales > TO > Costing done > Sales offer (Create draft, Price, Approve pricing, Issue), approved cable and new cable |
+| r2SalesManager, r2ManagerApprovePricing, r2Finance, r2Admin, r2CostProc, r2Customer, r2VipInternal, r2TOManager | roles2.mjs | The roles the main path touches less: Sales manager, Finance user and manager, System administrator, Costing and Procurement managers, the customer portal (Eland VIP) and the TO manager extras |
 
 Run one step: `node run.mjs costingPreview` (the steps after salesSendTO read the quotations from `state.json`).
 
@@ -43,8 +49,10 @@ Run one step: `node run.mjs costingPreview` (the steps after salesSendTO read th
 Never commit any of these values.
 - `DATABASE_URL` (and `DATABASE_URL_UNPOOLED`): the e2e database (the build machine used `eland_e2e`), for the server
   and the seed/reset scripts. The build machine set them in `/home/user/e2eenv.sh`.
-- `TEST_ACCOUNTS_PASSWORD`: the password of the sample accounts (`scripts/seedQuotationFlowAccounts.ts`); the build
-  machine set it in `/home/user/e2epw.sh`.
+- `TEST_ACCOUNTS_PASSWORD`: the password of the test accounts (`npm run seed:test-accounts`); the build machine set
+  it in `/home/user/e2epw.sh`.
+- `E2E_APP`: the app checkout `seedRoleAccounts.mts` takes the seed from (default
+  `/home/user/fresh/energya-quotation-technical-office`).
 - `E2E_TOOLS`: the folder whose `node_modules` holds jsdom (default `/home/user/e2e-tools/node_modules`). The jsdom
   unit tests (`*.dom.test.tsx`) use the same variable.
 - `DEMO_CUSTOMER_PASSWORD`: the Eland demo customer `eland.cables` (default: the app's development default).
@@ -58,10 +66,17 @@ Never commit any of these values.
 ## Paths
 The scripts point to the build machine: the app source at `/home/user/wt-ui`, the scripts at
 `/home/user/e2e-scripts`, the clean install at `/home/user/fresh/energya-quotation-technical-office`. Change them in
-`fresh.sh`, `server.sh`, `cleanInstall.sh`, `build.mjs` (its two arguments), and the imports at the top of the `.mts`
-seed scripts, or make those paths links to your checkout.
+`fresh.sh`, `server.sh`, `cleanInstall.sh`, `build.mjs` (its two arguments), the imports at the top of the `.mts`
+seed scripts (`seedRoleAccounts.mts` reads `E2E_APP` instead), or make those paths links to your checkout.
+
+## Accounts
+The accounts, their roles, departments and teams are listed in `docs/handoff/TEST_ACCOUNTS.md`. The run signs in
+with the Quotation Flow accounts and the role test accounts (`accounts.mjs`, password `TEST_ACCOUNTS_PASSWORD`);
+the Eland steps also use the development persona `eland.cables` (`DEMO_CUSTOMER_PASSWORD`).
 
 ## Running it
 1. Database ready (see "How to run the DB tests and the e2e button test" in `docs/handoff/FAILING_TESTS_REPORT.md`).
-2. `bash server.sh` (or `cleanInstall.sh` for a fresh database).
-3. `bash fresh.sh` (all steps), or `node run.mjs <step>` for one.
+2. Every test account: `npx tsx seedRoleAccounts.mts` (or `npm run seed:test-accounts` in the app checkout);
+   `cleanInstall.sh` does it for a fresh database.
+3. `bash server.sh` (or `cleanInstall.sh` for a fresh database).
+4. `bash fresh.sh` (all steps), or `node run.mjs <step>` for one.

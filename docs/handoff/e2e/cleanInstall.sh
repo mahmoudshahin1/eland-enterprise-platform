@@ -11,7 +11,7 @@ psql "$ADMIN" -q -c "DROP DATABASE IF EXISTS eland_e2e WITH (FORCE)" -c "CREATE 
 cd $APP
 npx prisma migrate deploy > /tmp/ci_migrate.log 2>&1; echo "migrate ok: $(grep -c migration.sql /tmp/ci_migrate.log) migrations"
 npx prisma db seed > /tmp/ci_seed.log 2>&1; echo "seed ok"
-SEED_QUOTATION_FLOW_ACCOUNTS=1 npx tsx scripts/seedQuotationFlowAccounts.ts > /tmp/ci_accounts.log 2>&1; echo "accounts ok: $(grep -c '@' /tmp/ci_accounts.log) lines"
+npx tsx scripts/seedAllTestAccounts.ts > /tmp/ci_accounts.log 2>&1; echo "accounts: $(tail -1 /tmp/ci_accounts.log)"
 cd /home/user/wt-ui && npx tsx /home/user/e2e-scripts/seedContainers.mts > /tmp/ci_containers.log 2>&1; echo "containers ok"
 cd $APP && PORT=3847 nohup node dist/server.cjs > /home/user/e2e-scripts/server.log 2>&1 &
 echo $! > $PIDFILE
