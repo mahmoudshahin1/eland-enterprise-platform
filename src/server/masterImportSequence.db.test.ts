@@ -72,7 +72,12 @@ describe('import:masters sequence: BOM over several chunks, then drums, and a cl
     const prisma = getPrisma();
     if (prisma) {
       const numbers = batchNumbers();
-      await prisma.importBatch.deleteMany({ where: { batchNumber: { in: numbers } } }); // links cascade
+      // A run that threw part-way never reached `runs`, but its committed batches still link to this test's rows:
+      // Raw Material, Cable and Drum links carry the stamped code as entityId, BOM-line links the line's id.
+      const bomLineIds = (await prisma.cableBomLine.findMany({ where: { cableMaterialNumber: { startsWith: stamp } }, select: { id: true } })).map((l) => l.id);
+      const linkedEntity = [{ entityId: { startsWith: stamp } }, ...(bomLineIds.length ? [{ entityId: { in: bomLineIds } }] : [])];
+      await prisma.importBatch.deleteMany({ where: { recordLinks: { some: { OR: linkedEntity } } } }); // links cascade
+      if (numbers.length) await prisma.importBatch.deleteMany({ where: { batchNumber: { in: numbers } } });
       await prisma.auditEvent.deleteMany({ where: { entityId: { in: numbers } } }).catch(() => undefined);
       await prisma.cableBomLine.deleteMany({ where: { cableMaterialNumber: { startsWith: stamp } } });
       await prisma.bomDuplicateObservation.deleteMany({ where: { cableMaterialNumber: { startsWith: stamp } } });
@@ -87,7 +92,8 @@ describe('import:masters sequence: BOM over several chunks, then drums, and a cl
     await disconnectPrisma();
   });
 
-  it('first run saves every BOM line with one link each, the conflict observation and the drums', { timeout: 170_000 }, async () => {
+  // Both tests together must stay under the runner's 180 s per-file kill (TEST_FILE_TIMEOUT_MS in scripts/runRegisteredTests.mjs).
+  it('first run saves every BOM line with one link each, the conflict observation and the drums', { timeout: 80_000 }, async () => {
     const result = await runMasterImportSequence({ rootDir, log: quiet });
     runs.push(result);
     assert.ok(fx.bomLines > 2 * BOM_IMPORT_CHUNK_SIZE);
@@ -127,7 +133,7 @@ describe('import:masters sequence: BOM over several chunks, then drums, and a cl
     assert.ok(result.readiness.rawMaterials >= fx.rawMaterialCodes.length);
   });
 
-  it('a second run adds no duplicate line, link, observation or drum and leaves the saved rows as they were', { timeout: 170_000 }, async () => {
+  it('a second run adds no duplicate line, link, observation or drum and leaves the saved rows as they were', { timeout: 80_000 }, async () => {
     assert.equal(runs.length, 1, 'needs the first run');
     const linesBefore = await bomSnapshot();
     const drumsBefore = await drumSnapshot();
