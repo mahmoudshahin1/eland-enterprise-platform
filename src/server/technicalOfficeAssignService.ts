@@ -14,6 +14,7 @@ import {
   VIP_AFTER_TO_STATES,
   VIP_TO_STATES,
   assignDueForView,
+  isDoneView,
   assignReceivedOf,
   assignSourceOf,
   compareAssignRows,
@@ -322,7 +323,7 @@ export async function listTechnicalOfficeAssignQueue(filter: AssignListRequest, 
     rows: merged.slice(skip, skip + pageSize),
     ...(lateScanLimited ? { lateScanLimited: true } : {}),
     // The finished VIP requests of the period were more than one read holds: the oldest are left out of the list.
-    ...(vipRead?.limited ? { vipLimited: true } : {}),
+    ...(vipRead?.limited && isDoneView(view) ? { vipLimited: true } : {}),
   };
 }
 
