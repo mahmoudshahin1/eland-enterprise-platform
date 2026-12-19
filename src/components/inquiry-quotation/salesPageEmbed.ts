@@ -13,8 +13,11 @@ export interface SalesPageEmbed {
   copyRequest: number;
   /** The offer the page holds; the Offer section's panel shows it without its own next-step button. */
   offer?: V2QuotationOffer;
-  /** Another version was asked for (Versions, the older-version banner): the page opens it in its address. */
-  onOpenVersion: (inquiryId: string) => void;
+  /**
+   * Another version was asked for (Versions, the older-version banner) or made (Copy to new version): the page
+   * opens it in its address, with the notice to show on it (the copy's confirmation).
+   */
+  onOpenVersion: (inquiryId: string, notice?: string) => void;
   /** Told the loaded version and its copy rules whenever they change. */
   onRecord: (record: SalesPageRecord) => void;
 }

@@ -50,10 +50,10 @@ T1, B1, B2, F1, X1, X2 and X3, so without `allAccountsSignIn`, the B1/B2 steps a
   as D2 requires, Issue by the owner, every step pressed in the page header) and `r2ManagerApprovePricing`; and
   `src/components/quotation-flow/WorkflowButton.db.test.tsx` (the Sales cases). Each asserts the same business fact
   on the current page as before (HANDOVER_REPORT, block 15).
-- **Expected to fail until Ehab decides on the copy notice**: **SM10b** ("A notice confirms the copy", step
-  `r2SalesManager`), and the DB click test "a notice on the page confirms the copy" in `WorkflowButton.db.test.tsx`.
-  The Sales quotation page is mounted again for the new version (`key={editing.inquiryId}`) and drops the notice. They stay
-  red, not skipped (TESTING_GUIDE section 8.4).
+- **The copy notice, fixed (P1), expected to pass now**: **SM10b** ("A notice confirms the copy", step
+  `r2SalesManager`) and the DB click test "a notice on the page confirms the copy" in `WorkflowButton.db.test.tsx`.
+  The new version's Sales page now shows "V<n> created. It is with you as a draft." in its notice line
+  (`role="status"`), with the server's version number. A failure there now is new (TESTING_GUIDE section 8.4).
 - **`costingPreview` and `costingScrap`** failed in that run; the test session linked them to the `npm run
   import:masters` BOM import bug, which is **fixed (X1**, TESTING_GUIDE section 6, step 2). A risk remains, waiting for
   Ehab's decision: `fresh.sh` does not run `import:masters` on the e2e database, and `seedMasters.mts` adds e2e cables

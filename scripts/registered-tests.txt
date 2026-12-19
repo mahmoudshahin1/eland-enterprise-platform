@@ -563,3 +563,4 @@ src/testSupport/jsdomTools.test.ts
 src/server/bomImportLines.test.ts
 src/testSupport/masterImportFixture.test.ts
 src/server/masterImportSequence.db.test.ts
+src/components/sales-quotation/SalesQuotationCopyNotice.dom.test.tsx

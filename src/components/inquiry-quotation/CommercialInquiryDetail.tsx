@@ -1492,11 +1492,17 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         : await createCommercialInquiryVersion(jwtToken, inquiry.id, reason || undefined);
       setRevisionDialogOpen(false);
       setRevisionReason('');
-      notify(
-        salesQuotationStaff
-          ? `V${created.versionNo} created. It is with you as a draft.`
-          : `Copied V${versionView?.versionNo ?? inquiry.versionNo ?? 1} to new version V${created.versionNo}.`
-      );
+      // The version number is the one the server gave the new version.
+      const copied = salesQuotationStaff
+        ? `V${created.versionNo} created. It is with you as a draft.`
+        : `Copied V${versionView?.versionNo ?? inquiry.versionNo ?? 1} to new version V${created.versionNo}.`;
+      if (salesPage) {
+        // The Sales quotation page opens the new version as a new page, and shows the notice there.
+        salesPage.onOpenVersion(created.id, copied);
+        window.dispatchEvent(new CustomEvent('portal-inquiry-changed'));
+        return;
+      }
+      notify(copied);
       notifyInquiryChanged(created);
       if (isCustomer) navigate(customerInquiryDetailPath(created.id));
       else {

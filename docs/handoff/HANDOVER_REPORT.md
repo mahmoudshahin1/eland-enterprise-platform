@@ -241,18 +241,59 @@ F1, X1, X3, X2 and D1 reach `technical-office` together in one final merge (7e85
   offered Approve pricing (D2), a Sales manager approves the pricing, the owner presses Issue ("Issued on ...", no
   offer step left). List cells are read by column heading. Shared helpers: `docs/handoff/e2e/salesPage.mjs`.
 - `WorkflowButton.db.test.tsx`: the Sales cases read the Sales quotation page. The page has had no Workflow button
-  since R2 (the same facts are on Technical Office & Costing); whether to bring the button back to the Sales page is
-  **Ehab's decision**. The older version is copied from the header's Copy to new version.
+  since R2 (the same facts are on Technical Office & Costing); Ehab decided to keep it off the Sales page (P2, below).
+  The older version is copied from the header's Copy to new version.
 - `src/components/sales-quotation/salesPageE2eHelpers.dom.test.tsx` (registered) drives the harness helpers on the
   real list and page in jsdom (mocked server), so the harness cannot drift from the page unnoticed again.
-- **Two checks stay red on purpose until Ehab decides on the copy notice**: e2e **SM10b** and the DB click test "a
-  notice on the page confirms the copy" (Outstanding issues).
+- e2e **SM10b** and the DB click test "a notice on the page confirms the copy" were red on purpose until Ehab's
+  decision on the copy notice; P1 (below) fixed the notice, so both are expected green now, to be confirmed by a run.
 - Files changed (against 1f70f7b): `docs/handoff/HANDOVER_REPORT.md`, `docs/handoff/TESTING_GUIDE.md`,
   `docs/handoff/e2e/README.md`, `docs/handoff/e2e/salesPage.mjs` (new), `docs/handoff/e2e/steps/fullPath.mjs`,
   `steps/offer.mjs`, `steps/roles2.mjs`, `steps/sales.mjs`, `steps/salesBack.mjs`, `scripts/registered-tests.txt`,
   `src/components/quotation-flow/WorkflowButton.db.test.tsx`,
   `src/components/sales-quotation/salesPageE2eHelpers.dom.test.tsx` (new) (12 files, +811 / -311).
 - Migrations: none. No app code changed. Built by: Opus 5.5. Approved by the separate Opus 5.5 reviewer in round 3.
+
+### 16. P1: the copy notice on the Sales page (Ehab's approval)
+- After Copy to new version on the Sales quotation page, the new version opens as its own page (the page is mounted
+  with `key={editing.inquiryId}`), which dropped the notice the copy set. The detail now hands the notice to the page
+  instead (`salesPage.onOpenVersion(id, notice)`, `CommercialInquiryDetail.tsx` `handleCreateRevision`);
+  `SalesQuotationsView` keeps it for that version only and the new page shows it in its notice line (`role="status"`):
+  "V<n> created. It is with you as a draft.", `<n>` being the version number in the server's answer (never a fixed V2).
+  The notice is gone once another version or the list is opened. Other users of the detail (the register editor, the
+  TO page, the customer pages) are unchanged.
+- Test: `src/components/sales-quotation/SalesQuotationCopyNotice.dom.test.tsx` (registered; jsdom, mocked server): the
+  copy opens V3 (and, in a second case, V5) with that notice; it fails on the code before P1. e2e **SM10b** and the DB
+  click test "a notice on the page confirms the copy" (`WorkflowButton.db.test.tsx`), unchanged, are expected green.
+
+### 17. P2 Workflow facts on the Sales page
+Ehab's decision: the Workflow button stays off the Sales quotation page, provided Sales can see what it showed on an
+authorized screen. Checked: every fact of the Workflow window (`WorkflowPanel`, `src/components/quotation-flow/`) is on
+the Sales quotation page for both Sales roles (`SALES_REPRESENTATIVE`, `SALES_MANAGER`), so no code was changed.
+**The server check is the same for both screens**: the Workflow window and the Sales page read the one endpoint
+`GET /api/quotation-flow/quotations/:id` (`WorkflowButton.tsx:20` and `useSalesQuotationPage.ts:55`, both through
+`quotationFlowApi.detail`, `quotationFlowApiService.ts:642`). The route (`quotationFlowRoutes.ts:143`) needs a
+signed-in internal user (`actorOf`, `quotationFlowRoutes.ts:95-106`; a customer gets 403), and `getQuotationFlow`
+(`quotationFlowService.ts:699-701`) lets in any role on the path; `flowActorRoles` counts `SALES_REPRESENTATIVE` and
+`SALES_MANAGER` as Sales (`src/domain/quotationFlow.ts:152`). The page itself opens for those two roles
+(`isSalesStaff`, `src/domain/salesQuotationPage.ts:75-78`), and its Technical Office & Costing tab has no further role
+condition (`SalesQuotationPage.tsx:180`).
+
+| Fact in the Workflow window | Where Sales sees it on the Sales quotation page |
+|---|---|
+| Came from: "Created by Sales", by whom, when | Technical Office & Costing, Progress: the first step "Created", department Sales, the person and the time (`FlowTracker.tsx:86-95`) |
+| Who has it now (department, the engineer holding it), where now | Header, where now (`SalesQuotationHeader.tsx:39`): the department, and while the Technical Office has it the engineer too ("Technical Office: <name>", "On hold with <name>", `whereNowLabel` in `src/domain/quotationFlow.ts`); also on top of the tracker (`FlowTracker.tsx:25`) and in Results (`SalesTechnicalCostingSection.tsx:70`). One nuance: while Procurement answers the engineer's question the engineer still holds it; the window wrote "Procurement · <engineer>", the page says "Procurement" and names the engineer on the last step, "Sent to Procurement", Technical Office → Procurement (`FlowTracker.tsx:95, 102`) |
+| How long it has been there (working time) and since when | Progress, last step: "There <time> so far" and its time (`FlowTracker.tsx:90, 107`) |
+| Total working time; "Sunday to Thursday" | Tracker counters: "Since created" and per department (`FlowTracker.tsx:33`, `FlowBits.tsx:49`); "working time, Sunday to Thursday" (`FlowTracker.tsx:76`) |
+| Number of steps | The Progress list itself (every step, oldest first) |
+| Route: the departments in order | Progress, each move "<from> → <to>" (`FlowTracker.tsx:102`), in order |
+| Every step: name, version, status, answer, time, department, who, to whom, comment, how long it stayed | The same `FlowTracker` component (`FlowTracker.tsx:86-112`) on Technical Office & Costing (`SalesTechnicalCostingSection.tsx:132`) |
+| Last comment | Top of the tracker (`FlowTracker.tsx:27`) and Answers (`SalesTechnicalCostingSection.tsx`) |
+| Versions, with Open | Tracker, Versions table (`FlowTracker.tsx:36-64`); Open opens that version's page |
+
+What differs is only the layout: the window put origin, holder, total and route in a summary row above the same
+tracker; on the page they are read from the header and the tracker. The Workflow button stays where it was for the
+Technical Office, Costing, and roles without the Sales page (the register's Where-now bar).
 
 ## Migration status
 Three migrations were added in round 12, all additive (one nullable column each):
@@ -303,7 +344,7 @@ not a run of the final commit.
 | 1 | `npm run import:masters` fails on a fresh database with Prisma P2002 (unique `ImportRecordLink` (`batchId`, `entityType`, `sourceKey`)) in the BOM import: 0 BOM lines, and the Drums step never runs. Many failures follow from it: `cableBomConflictGovernance` (0 vs 81), the increment 4/5/11/12 tests, costing-run foreign-key errors, `TechQuotePageButtons` time-outs, and (as the session linked them) the e2e steps `costingPreview` and `costingScrap` | **Fixed (X1, block 13).** Root cause: the BOM link loop sat inside the 500-row chunk loop (since the root commit 48aac04; block 13). Regression tests added (pure and DB) |
 | 2 | About 35 DB tests get 401: the seed creates `admin@energya.com` only when `ADMIN_SEED_PASSWORD` is set, and that was not documented | **Documented now** (TESTING_GUIDE section 6, step 1, section 8.3 and the variable table; `.env.example`). No code change |
 | 3 | `SETTINGS_MISSING` (no ACTIVE Costing Estimate Setting): only `scripts/importCostSheetMasters.ts --apply` creates it, and that was not documented | **Documented now** (TESTING_GUIDE section 6, step 3: dry run, `--apply`, inputs, what it writes, no guard of its own). No code change |
-| 4 | 9 e2e checks and `WorkflowButton.db.test.tsx` wait for `data-testid="sales-path-detail"`, removed in 98527b4 (r2, one Sales page); those scripts are stale, so the full Sales-to-Issue path was not really exercised | **Updated (X2, block 15).** They drive the one Sales quotation page up to Issue; to be confirmed by a run. SM10b and the DB copy-notice check stay red until Ehab decides on the copy notice |
+| 4 | 9 e2e checks and `WorkflowButton.db.test.tsx` wait for `data-testid="sales-path-detail"`, removed in 98527b4 (r2, one Sales page); those scripts are stale, so the full Sales-to-Issue path was not really exercised | **Updated (X2, block 15).** They drive the one Sales quotation page up to Issue; to be confirmed by a run. SM10b and the DB copy-notice check: fixed by P1, expected green, to be confirmed by a run |
 | 5 | Eland D3 e2e (`elandStageTrack`): the request list showed 0 requests | **Cause found (X3): test order, not the app.** `resetFlow.mts` removes every quotation, the Sales steps before it use the Standard and Offline test customers, and `r2Customer`, the only step that makes an Eland request, ran after it (`r2Customer` was not in 7239939's `ORDER_DEFAULT`; if that session ran the r2 steps, they ran after `elandStageTrack`). `fresh.sh` now runs it after `r2Customer` and `r2VipInternal`; `scripts/e2eStepOrder.test.ts` guards the order; the step notes the HTTP status and the requests it read. No app change |
 | 6 | Setup gaps: the e2e scripts refuse other database names than `eland_e2e`; `fresh.sh` does not run `seedRoleAccounts.mts` / `seedContainers.mts`; 198 `registry.npmmirror.com` URLs in the lockfile; jsdom installed by hand; hard-coded `/home/user` paths needed symlinks | **Documented now / done in F1**: the e2e guard accepts any name ending in `_e2e` (TESTING_GUIDE sections 4 and 8.4); the one-time e2e preparation and `cleanInstall.sh` are described (section 8.4, README); the registry note and command (section 2); jsdom into `.e2e-work/tools`, found by default (section 2); F1 removed the machine paths, no symlink is needed. The lockfile itself is unchanged |
 
@@ -364,16 +405,11 @@ Which command seeds what:
 | `npx tsx docs/handoff/e2e/seedRoleAccounts.mts` | the same seed as `npm run seed:test-accounts`, run from the e2e folder, on a database whose name ends in `_e2e` only (since T1; at 7239939 it added only five role accounts) |
 
 ## Outstanding issues
-- **Waiting for Ehab's decision: the copy notice (product bug; two checks red on purpose until then)**: after Copy to
-  new version on the Sales quotation page no notice confirms the copy. `SalesQuotationPage` is mounted with
-  `key={editing.inquiryId}` (`src/components/internal/SalesQuotationsView.tsx`), so opening the new version mounts it again
-  and the notice the copy sets ("V<n> created. It is with you as a draft.", `CommercialInquiryDetail.tsx`
-  `handleCreateRevision`) is lost. The e2e check **SM10b** ("A notice confirms the copy", step `r2SalesManager`) and
-  the DB click test "a notice on the page confirms the copy" (`WorkflowButton.db.test.tsx`) assert it and stay red,
-  not skipped, until the product decides.
-- **Waiting for Ehab's decision: the Workflow button on the Sales page.** The Sales quotation page has had no Workflow
-  button since R2; the same facts are on its Technical Office & Costing tab. X2 made the Sales cases of
-  `WorkflowButton.db.test.tsx` read that tab. Whether the button should come back is Ehab's decision.
+- **The copy notice: fixed (P1), to be confirmed by a run.** The e2e check **SM10b** ("A notice confirms the copy",
+  step `r2SalesManager`) and the DB click test "a notice on the page confirms the copy" (`WorkflowButton.db.test.tsx`),
+  both unchanged, are expected green now. A failure there is new.
+- **The Workflow button on the Sales page: decided (P2).** It stays off the Sales page; every fact it showed is on the
+  page for Sales, from the same server endpoint ("P2 Workflow facts on the Sales page" below).
 - **Waiting for Ehab's decision: `costingPreview` and `costingScrap` on the e2e database.** X1 fixes the BOM import,
   but `fresh.sh` does not run `import:masters` on `eland_e2e`; it seeds its own e2e cables (`seedMasters.mts`), some
   without a BOM. If quotation qa's cable is matched to one of those, these two steps can still fail for that reason.
@@ -416,11 +452,11 @@ On the final commit, after the setup (steps 1-9 below), in this order; the comma
 6. **Typecheck and the production build**: `node scripts/compareTscErrors.mjs` says "No new errors"; `npm run build`
    passes.
 7. **Report baseline failures separately from new ones** (TESTING_GUIDE section 8.7): the baseline is the 7239939 run
-   above (4266 / 65 / 93 / 43 of 4467 tests; 226 / 238 checks) and the expected-red list: e2e SM10b and the DB
-   copy-notice check (copy notice), the Import Center tests on a database not named `energya_dev`,
-   `importCenter/routes.http` without the C2 workbook, VIP9 if it fails for the D3 reason, and `costingPreview` /
+   above (4266 / 65 / 93 / 43 of 4467 tests; 226 / 238 checks) and the expected-red list: the Import Center tests on
+   a database not named `energya_dev`, `importCenter/routes.http` without the C2 workbook, VIP9 if it fails for the D3 reason, and `costingPreview` /
    `costingScrap` if they fail for the BOM-less e2e cable. Anything else that fails is new unless the same test or
-   check failed in the 7239939 run for a cause other than the ones X1, X2, X3 and the setup notes fixed.
+   check failed in the 7239939 run for a cause other than the ones X1, X2, X3, P1 and the setup notes fixed (SM10b
+   and the DB copy-notice check are expected green after P1).
 
 ## Steps for Ehab in Claude Code (paste into Claude Code on your PC)
 Setup:
