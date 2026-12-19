@@ -2,18 +2,24 @@ import jwt from 'jsonwebtoken';
 import { getPrisma } from './db';
 import { deriveLegacyPermissions } from '../domain/rbacCompatibility';
 import { permissionCode } from '../domain/permissionCatalog';
+import { randomBytes } from 'node:crypto';
+import { RETIRED_DEFAULT_SECRET_SHA256, isRetiredDefaultSecret } from './seedPasswordPolicy';
 
-/** Development-only JWT signing key. Never acceptable when NODE_ENV=production. */
-export const DEV_JWT_SECRET_FALLBACK = 'energya_connect_dotnet9_super_secret_jwt_key_2026_x89f!';
 export const MIN_PRODUCTION_JWT_SECRET_LENGTH = 32;
 
-/** Reject missing, default, or short JWT secrets for production/demo public hosts. */
-export function validateProductionJwtSecret(configured: string | undefined): string {
+/**
+ * Reject missing, retired (the former fixed development key, compared by fingerprint), or short JWT secrets for
+ * production/demo public hosts. `retired` is the fingerprint list (injectable for tests).
+ */
+export function validateProductionJwtSecret(
+  configured: string | undefined,
+  retired: readonly string[] = RETIRED_DEFAULT_SECRET_SHA256
+): string {
   if (!configured || !configured.trim()) {
     throw new Error('JWT_SECRET must be configured to a non-default value in production.');
   }
   const trimmed = configured.trim();
-  if (trimmed === DEV_JWT_SECRET_FALLBACK) {
+  if (isRetiredDefaultSecret(trimmed, retired)) {
     throw new Error('JWT_SECRET must be configured to a non-default value in production.');
   }
   if (trimmed.length < MIN_PRODUCTION_JWT_SECRET_LENGTH) {
@@ -24,13 +30,21 @@ export function validateProductionJwtSecret(configured: string | undefined): str
   return trimmed;
 }
 
-export const JWT_SECRET = (() => {
-  const configured = process.env.JWT_SECRET;
-  if (process.env.NODE_ENV === 'production') {
+/**
+ * Outside production without JWT_SECRET, a random key for this process only (no key is kept in code): sessions end
+ * when the server restarts, and a second process that must verify the same tokens needs JWT_SECRET set.
+ */
+export function resolveJwtSecret(env: NodeJS.ProcessEnv = process.env): string {
+  const configured = env.JWT_SECRET;
+  if (env.NODE_ENV === 'production') {
     return validateProductionJwtSecret(configured);
   }
-  return configured || DEV_JWT_SECRET_FALLBACK;
-})();
+  if (configured && configured.trim()) return configured;
+  console.warn('[auth] JWT_SECRET is not set: using a random key for this process (sessions end on restart).');
+  return randomBytes(48).toString('base64url');
+}
+
+export const JWT_SECRET = resolveJwtSecret();
 export const JWT_ISSUER = 'Energya.DotNet9.JwtAuthority';
 export const JWT_AUDIENCE = 'Energya.Connect.Api';
 

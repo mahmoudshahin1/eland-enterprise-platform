@@ -18,7 +18,6 @@ export interface LoginPortalConfig {
   subtitle: string;
   badge: string;
   defaultEmail: string;
-  defaultPassword: string;
   platformMode: PlatformMode;
   defaultInternalTab?: InternalPortalTab;
   accentClass: string;
@@ -33,7 +32,6 @@ export const LOGIN_PORTAL_CONFIG: Record<LoginPortalKind, LoginPortalConfig> = {
     subtitle: 'Sign in to manage inquiries, quotations, and orders.',
     badge: 'B2B Customer Access',
     defaultEmail: 'david.smith@elandcables.com',
-    defaultPassword: 'Customer@2026!',
     platformMode: 'customer',
     accentClass: 'text-brand-600',
     buttonClass: 'bg-brand-600 hover:bg-brand-700',
@@ -45,7 +43,6 @@ export const LOGIN_PORTAL_CONFIG: Record<LoginPortalKind, LoginPortalConfig> = {
     subtitle: 'Sign in for Sales, Technical Office, Costing, and Operations.',
     badge: 'Internal User Access',
     defaultEmail: 'm.ahmed@energya.com',
-    defaultPassword: 'Sales@2026!',
     platformMode: 'internal',
     defaultInternalTab: 'overview',
     accentClass: 'text-brand-800',
@@ -58,7 +55,6 @@ export const LOGIN_PORTAL_CONFIG: Record<LoginPortalKind, LoginPortalConfig> = {
     subtitle: 'Sign in for platform security, users, roles, and governance.',
     badge: 'System Administration',
     defaultEmail: 'admin@energya.com',
-    defaultPassword: 'Admin@2026!',
     platformMode: 'internal',
     defaultInternalTab: 'user_management',
     accentClass: 'text-accent-500',

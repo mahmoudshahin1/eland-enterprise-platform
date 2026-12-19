@@ -12,6 +12,7 @@ import path from 'node:path';
 import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from '../../src/server/db';
 import { hashPassword } from '../../src/domain/passwordService';
+import { isInsecureSeedPassword } from '../../src/server/seedPasswordPolicy';
 
 dotenv.config();
 
@@ -48,6 +49,9 @@ function parseCsv(text: string): CsvRow[] {
     const password = (parts[idx.password] || '').trim();
     if (!email || !name || !role || !password) {
       throw new Error(`Invalid row (email/name/role/password required): ${email || '(missing email)'}`);
+    }
+    if (/^<.*>$/.test(password) || isInsecureSeedPassword(password)) {
+      throw new Error(`Invalid row (set a real password, not the example placeholder or a retired default): ${email}`);
     }
     rows.push({ email, name, role, customerCode, password });
   }

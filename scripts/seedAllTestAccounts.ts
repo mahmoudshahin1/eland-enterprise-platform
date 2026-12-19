@@ -21,7 +21,8 @@
  */
 import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from '../src/server/db';
-import { INSECURE_DEFAULT_SEED_PASSWORDS, isDevelopmentIdentitySeedAllowed, seedDevelopmentUsers } from '../src/server/identityService';
+import { isDevelopmentIdentitySeedAllowed, seedDevelopmentUsers } from '../src/server/identityService';
+import { isInsecureSeedPassword } from '../src/server/seedPasswordPolicy';
 import { FLOW_ACCOUNTS, seedQuotationFlowAccounts } from '../src/server/quotationFlowAccounts';
 import { DEV_PERSONA_ACCOUNTS, devPersonaProfile, isDevSeededUser } from '../src/server/devPersonaAccounts';
 import { TEST_ACCOUNTS, seedTestAccounts } from '../src/server/testAccounts';
@@ -32,7 +33,7 @@ dotenv.config();
 
 export function assertTestAccountsPassword(raw: string | undefined): string {
   const password = (raw || '').trim();
-  if (password.length < 10 || INSECURE_DEFAULT_SEED_PASSWORDS.includes(password)) {
+  if (password.length < 10 || isInsecureSeedPassword(password)) {
     throw new Error('TEST_ACCOUNTS_PASSWORD must be set to at least 10 characters and not a known default.');
   }
   return password;

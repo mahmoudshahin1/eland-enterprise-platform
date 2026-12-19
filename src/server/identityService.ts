@@ -6,6 +6,13 @@ import { deriveLegacyPermissions } from '../domain/rbacCompatibility';
 import { permissionCode, PERMISSION_CATALOG, INITIAL_ROLES, SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
 import { JWT_SECRET, JWT_ISSUER, JWT_AUDIENCE, RequestActor } from './auth';
 import { seedGovernedElandCustomer, seedStandardTestCustomer, reconcileCommercialCustomerMasters } from './customerMigration';
+import { timingSafeEqual } from 'node:crypto';
+import {
+  isInsecureSeedPassword,
+  personaPassword,
+  personaPasswordVariables,
+  type PersonaPasswordKey,
+} from './seedPasswordPolicy';
 
 const LOCK_THRESHOLD = Number(process.env.LOGIN_LOCK_THRESHOLD || 5);
 const ACCESS_TTL = '1h';
@@ -130,13 +137,18 @@ async function writeAudit(params: {
   });
 }
 
+/**
+ * Personas of the no-database demo fallback (isDemoFallbackAllowed). None carries a password: each reads it from the
+ * environment (seedPasswordPolicy PERSONA_PASSWORD_ENV) when it signs in, and a persona whose variables are unset does
+ * not exist for login, refresh or /me (availableFallbackDevPersonas).
+ */
 export const FALLBACK_DEV_PERSONAS = [
   {
     id: 'dev-cust-eland',
     email: 'david.smith@elandcables.com',
     username: 'eland.cables',
     fullName: 'Eng. David Smith',
-    password: 'Customer@2026!',
+    passwordKey: 'customer' as PersonaPasswordKey,
     userType: 'customer' as const,
     department: 'Commercial Procurement',
     role: 'CUSTOMER_USER',
@@ -154,7 +166,7 @@ export const FALLBACK_DEV_PERSONAS = [
     email: 'david.smith@aramco-contractor.sa',
     username: 'david.smith',
     fullName: 'David Smith',
-    password: 'Customer@2026!',
+    passwordKey: 'customer' as PersonaPasswordKey,
     userType: 'customer' as const,
     department: 'Procurement & Contracting',
     role: 'CUSTOMER_USER',
@@ -172,7 +184,7 @@ export const FALLBACK_DEV_PERSONAS = [
     email: 'admin@energya.com',
     username: 'admin',
     fullName: 'System Administrator',
-    password: process.env.ADMIN_SEED_PASSWORD || 'Admin@2026!',
+    passwordKey: 'admin' as PersonaPasswordKey,
     userType: 'internal' as const,
     department: 'IT Administration',
     role: 'SYSTEM_ADMINISTRATOR',
@@ -188,7 +200,7 @@ export const FALLBACK_DEV_PERSONAS = [
     email: 'ehab.maher@energya.com',
     username: 'e.maher',
     fullName: 'Ehab Maher',
-    password: process.env.ADMIN_SEED_PASSWORD || 'Admin@2026!',
+    passwordKey: 'admin' as PersonaPasswordKey,
     userType: 'internal' as const,
     department: 'IT Administration',
     role: 'SYSTEM_ADMINISTRATOR',
@@ -204,7 +216,7 @@ export const FALLBACK_DEV_PERSONAS = [
     email: 'sales@energya.com',
     username: 'sales',
     fullName: 'Eng. Mohamed Ahmed',
-    password: 'Sales@2026!',
+    passwordKey: 'sales' as PersonaPasswordKey,
     userType: 'internal' as const,
     department: 'Commercial & Sales',
     role: 'SALES_MANAGER',
@@ -220,7 +232,7 @@ export const FALLBACK_DEV_PERSONAS = [
     email: 'm.ahmed@energya.com',
     username: 'm.ahmed',
     fullName: 'Mohamed Ahmed',
-    password: 'Sales@2026!',
+    passwordKey: 'sales' as PersonaPasswordKey,
     userType: 'internal' as const,
     department: 'Sales & Commercial',
     role: 'SALES_MANAGER',
@@ -236,7 +248,7 @@ export const FALLBACK_DEV_PERSONAS = [
     email: 'tech@energya.com',
     username: 'tech',
     fullName: 'Eng. Tarek Hasan',
-    password: 'Technical@2026!',
+    passwordKey: 'tech' as PersonaPasswordKey,
     userType: 'internal' as const,
     department: 'Technical Office',
     role: 'TECHNICAL_OFFICE_ENGINEER',
@@ -252,7 +264,7 @@ export const FALLBACK_DEV_PERSONAS = [
     email: 'technical@energya.com',
     username: 'technical',
     fullName: 'Eng. Tarek Hasan',
-    password: 'Tech@2026!',
+    passwordKey: 'tech' as PersonaPasswordKey,
     userType: 'internal' as const,
     department: 'Technical Office',
     role: 'TECHNICAL_OFFICE_ENGINEER',
@@ -268,7 +280,7 @@ export const FALLBACK_DEV_PERSONAS = [
     email: 'costing@energya.com',
     username: 'costing',
     fullName: 'Khaled Salem',
-    password: 'Costing@2026!',
+    passwordKey: 'costing' as PersonaPasswordKey,
     userType: 'internal' as const,
     department: 'Costing & Pricing',
     role: 'COSTING_MANAGER',
@@ -284,7 +296,7 @@ export const FALLBACK_DEV_PERSONAS = [
     email: 'k.salem@energya.com',
     username: 'k.salem',
     fullName: 'Khaled Salem',
-    password: 'Costing@2026!',
+    passwordKey: 'costing' as PersonaPasswordKey,
     userType: 'internal' as const,
     department: 'Costing & Pricing',
     role: 'COSTING_MANAGER',
@@ -300,7 +312,7 @@ export const FALLBACK_DEV_PERSONAS = [
     email: 'procurement@energya.com',
     username: 'procurement',
     fullName: 'Nader Nabil',
-    password: 'Production@2026!',
+    passwordKey: 'procurement' as PersonaPasswordKey,
     userType: 'internal' as const,
     department: 'Plant Production',
     role: 'PROCUREMENT_MANAGER',
@@ -316,7 +328,7 @@ export const FALLBACK_DEV_PERSONAS = [
     email: 'n.nabil@energya.com',
     username: 'n.nabil',
     fullName: 'Nader Nabil',
-    password: 'Admin@2026!',
+    passwordKey: 'procurement' as PersonaPasswordKey,
     userType: 'internal' as const,
     department: 'Plant Production',
     role: 'PROCUREMENT_MANAGER',
@@ -328,6 +340,11 @@ export const FALLBACK_DEV_PERSONAS = [
     updatedAt: new Date(),
   },
 ];
+
+/** The fallback personas whose password variable is set; the others do not exist in the no-database demo. */
+export function availableFallbackDevPersonas(env: NodeJS.ProcessEnv = process.env) {
+  return FALLBACK_DEV_PERSONAS.filter((persona) => Boolean(personaPassword(persona.passwordKey, env)));
+}
 
 function getCodesForRole(roleCode: string): string[] {
   if (roleCode === SYSTEM_ADMIN_ROLE_CODE || roleCode === 'SYSTEM_ADMINISTRATOR') {
@@ -438,6 +455,14 @@ export async function issueTokens(user: { id: string; email: string; fullName: s
   };
 }
 
+/** Constant-time comparison of a configured persona password with the one typed; false when none is configured. */
+function samePassword(expected: string | undefined, given: string): boolean {
+  if (!expected) return false;
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(String(given ?? ''), 'utf8');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 export async function loginWithPassword(emailOrUsername: string, password: string, ip?: string) {
   const prisma = getPrisma();
   if (!prisma) {
@@ -445,14 +470,14 @@ export async function loginWithPassword(emailOrUsername: string, password: strin
       throw Object.assign(new Error('PostgreSQL is not configured.'), { code: 'DATA_REQUIRED' });
     }
     const ident = emailOrUsername.trim().toLowerCase();
-    const match = FALLBACK_DEV_PERSONAS.find(
+    const match = availableFallbackDevPersonas().find(
       (u) => u.email.toLowerCase() === ident || u.username.toLowerCase() === ident
     );
     if (!match) {
       throw Object.assign(new Error('Invalid email or password credentials.'), { code: 'UNAUTHORIZED', http: 401 });
     }
-    // Demo personas accept only their own password (no shared or "any 6+ chars" passwords).
-    const isPasswordValid = match.password === password;
+    // Demo personas accept only their own password, read from the environment (no password in code).
+    const isPasswordValid = samePassword(personaPassword(match.passwordKey), password);
     if (!isPasswordValid) {
       throw Object.assign(new Error('Invalid email or password credentials.'), { code: 'UNAUTHORIZED', http: 401 });
     }
@@ -520,7 +545,11 @@ export async function refreshSession(refreshToken: string) {
     if (!isDemoFallbackAllowed()) {
       throw Object.assign(new Error('PostgreSQL is not configured.'), { code: 'DATA_REQUIRED' });
     }
-    return issueTokens(FALLBACK_DEV_PERSONAS[0]);
+    const persona = availableFallbackDevPersonas().find((u) => u.id === FALLBACK_DEV_PERSONAS[0].id);
+    if (!persona) {
+      throw Object.assign(new Error('Invalid or expired refresh token.'), { code: 'UNAUTHORIZED', http: 401 });
+    }
+    return issueTokens(persona);
   }
   const hash = hashOpaqueToken(refreshToken);
   const session = await prisma.userSession.findUnique({ where: { refreshTokenHash: hash }, include: { user: true } });
@@ -606,7 +635,7 @@ export async function getMe(userId: string) {
   const prisma = getPrisma();
   if (!prisma) {
     if (!isDemoFallbackAllowed()) return null;
-    const found = FALLBACK_DEV_PERSONAS.find(
+    const found = availableFallbackDevPersonas().find(
       (u) => u.id === userId || u.email.toLowerCase() === userId.toLowerCase() || u.username.toLowerCase() === userId.toLowerCase()
     );
     if (!found) return null;
@@ -743,24 +772,18 @@ export async function countSystemAdministrators(): Promise<number> {
 
 export { writeAudit, loadPermissionCodes, LOCK_THRESHOLD, requirePrisma };
 
-/** Development identity bootstrap never runs in production, even if ALLOW_DEV_IDENTITY_SEED is set. */
-export const INSECURE_DEFAULT_SEED_PASSWORDS = [
-  'Admin@2026!',
-  'Sales@2026!',
-  'Tech@2026!',
-  'Customer@2026!',
-  'admin',
-  'password',
-  '123456',
-  'energya_connect_dotnet9_super_secret_jwt_key_2026_x89f!',
-];
+/**
+ * Whether a seed password must be refused (empty, trivial, or a retired fixed value compared by fingerprint; see
+ * seedPasswordPolicy). Replaces the former list of literal defaults, which is no longer kept in code.
+ */
+export { isInsecureSeedPassword };
 
 export function validateProductionAdminSeedPassword(password: string | undefined): string {
   if (!password || !password.trim()) {
     throw new Error('ADMIN_SEED_PASSWORD must be explicitly configured in production.');
   }
   const trimmed = password.trim();
-  if (INSECURE_DEFAULT_SEED_PASSWORDS.includes(trimmed)) {
+  if (isInsecureSeedPassword(trimmed)) {
     throw new Error('ADMIN_SEED_PASSWORD cannot be set to a default development fallback in production.');
   }
   return trimmed;
@@ -827,6 +850,57 @@ export async function seedProductionAdministrator(adminPassword: string): Promis
   await reconcileCommercialCustomerMasters();
 }
 
+export type DevelopmentPersona = {
+  id: string;
+  email: string;
+  username: string;
+  fullName: string;
+  passwordKey: PersonaPasswordKey;
+  userType: 'internal' | 'customer';
+  department: string;
+  role: string;
+  customerId?: string;
+  createdBy: string;
+};
+
+/**
+ * Which development personas the development seed creates (pure). Every password comes from the environment
+ * (seedPasswordPolicy PERSONA_PASSWORD_ENV); a persona whose variables are unset or refused is not created and is
+ * listed in `skipped` by variable names (never a value). Outside production every persona is a candidate; in
+ * production only admin@energya.com (the seed does not run in production; kept as before).
+ */
+export function planDevelopmentPersonas(
+  env: NodeJS.ProcessEnv,
+  production: boolean
+): { bootstrap: Array<DevelopmentPersona & { password: string }>; skipped: Array<{ variables: string; emails: string[] }> } {
+  const candidates: DevelopmentPersona[] = [
+    { id: 'dev-admin-1', email: 'admin@energya.com', username: 'admin@energya.com', fullName: 'Development Bootstrap Administrator', passwordKey: 'admin', userType: 'internal', department: 'IT & Executive Board', role: 'SYSTEM_ADMINISTRATOR', createdBy: 'dev-seed' },
+  ];
+  if (!production) {
+    candidates.push(
+      { id: 'dev-admin-2', email: 'ehab.maher@energya.com', username: 'ehab.maher@energya.com', fullName: 'Ehab Maher', passwordKey: 'admin', userType: 'internal', department: 'IT Administration', role: 'SYSTEM_ADMINISTRATOR', createdBy: 'dev-seed' },
+      { id: 'dev-sales-1', email: 'sales@energya.com', username: 'sales@energya.com', fullName: 'Eng. Mohamed Ahmed', passwordKey: 'sales', userType: 'internal', department: 'Commercial & Sales', role: 'SALES_MANAGER', createdBy: 'dev-seed' },
+      { id: 'dev-sales-2', email: 'm.ahmed@energya.com', username: 'm.ahmed@energya.com', fullName: 'Mohamed Ahmed', passwordKey: 'sales', userType: 'internal', department: 'Sales & Commercial', role: 'SALES_MANAGER', createdBy: 'dev-seed' },
+      { id: 'dev-tech-1', email: 'technical@energya.com', username: 'technical@energya.com', fullName: 'Eng. Tarek Hasan', passwordKey: 'tech', userType: 'internal', department: 'Technical Office', role: 'TECHNICAL_OFFICE_ENGINEER', createdBy: 'dev-seed' },
+      { id: 'dev-cost-1', email: 'k.salem@energya.com', username: 'k.salem@energya.com', fullName: 'Khaled Salem', passwordKey: 'costing', userType: 'internal', department: 'Costing & Pricing', role: 'COSTING_MANAGER', createdBy: 'dev-seed' },
+      { id: 'dev-proc-1', email: 'n.nabil@energya.com', username: 'n.nabil@energya.com', fullName: 'Nader Nabil', passwordKey: 'procurement', userType: 'internal', department: 'Plant Production', role: 'PROCUREMENT_MANAGER', createdBy: 'dev-seed' },
+      { id: 'dev-cust-eland', email: 'david.smith@elandcables.com', username: 'eland.cables', fullName: 'Eng. David Smith', passwordKey: 'customer', userType: 'customer', department: 'Commercial Procurement', role: 'CUSTOMER_USER', customerId: 'c-eland', createdBy: 'dev-seed' }
+    );
+  }
+  const bootstrap: Array<DevelopmentPersona & { password: string }> = [];
+  const skippedByVariables = new Map<string, string[]>();
+  for (const candidate of candidates) {
+    const password = personaPassword(candidate.passwordKey, env);
+    if (password) {
+      bootstrap.push({ ...candidate, password });
+    } else {
+      const variables = personaPasswordVariables(candidate.passwordKey);
+      skippedByVariables.set(variables, [...(skippedByVariables.get(variables) || []), candidate.email]);
+    }
+  }
+  return { bootstrap, skipped: [...skippedByVariables].map(([variables, emails]) => ({ variables, emails })) };
+}
+
 export async function seedDevelopmentUsers(): Promise<void> {
   const prisma = getPrisma();
   if (!prisma) return;
@@ -837,47 +911,9 @@ export async function seedDevelopmentUsers(): Promise<void> {
     return;
   }
 
-  const adminPassword = process.env.ADMIN_SEED_PASSWORD;
-
-  const bootstrap: Array<{
-    id: string;
-    email: string;
-    username: string;
-    fullName: string;
-    password: string;
-    userType: 'internal' | 'customer';
-    department: string;
-    role: string;
-    customerId?: string;
-    createdBy: string;
-  }> = [];
-
-  if (adminPassword) {
-    bootstrap.push({
-      id: 'dev-admin-1',
-      email: 'admin@energya.com',
-      username: 'admin@energya.com',
-      fullName: 'Development Bootstrap Administrator',
-      password: adminPassword,
-      userType: 'internal',
-      department: 'IT & Executive Board',
-      role: 'SYSTEM_ADMINISTRATOR',
-      createdBy: 'dev-seed',
-    });
-  }
-
-  if (!production) {
-    bootstrap.push(
-      ...(adminPassword
-        ? [{ id: 'dev-admin-2', email: 'ehab.maher@energya.com', username: 'ehab.maher@energya.com', fullName: 'Ehab Maher', password: adminPassword, userType: 'internal' as const, department: 'IT Administration', role: 'SYSTEM_ADMINISTRATOR', createdBy: 'dev-seed' }]
-        : []),
-      { id: 'dev-sales-1', email: 'sales@energya.com', username: 'sales@energya.com', fullName: 'Eng. Mohamed Ahmed', password: 'Sales@2026!', userType: 'internal', department: 'Commercial & Sales', role: 'SALES_MANAGER', createdBy: 'dev-seed' },
-      { id: 'dev-sales-2', email: 'm.ahmed@energya.com', username: 'm.ahmed@energya.com', fullName: 'Mohamed Ahmed', password: 'Sales@2026!', userType: 'internal', department: 'Sales & Commercial', role: 'SALES_MANAGER', createdBy: 'dev-seed' },
-      { id: 'dev-tech-1', email: 'technical@energya.com', username: 'technical@energya.com', fullName: 'Eng. Tarek Hasan', password: 'Tech@2026!', userType: 'internal', department: 'Technical Office', role: 'TECHNICAL_OFFICE_ENGINEER', createdBy: 'dev-seed' },
-      { id: 'dev-cost-1', email: 'k.salem@energya.com', username: 'k.salem@energya.com', fullName: 'Khaled Salem', password: 'Admin@2026!', userType: 'internal', department: 'Costing & Pricing', role: 'COSTING_MANAGER', createdBy: 'dev-seed' },
-      { id: 'dev-proc-1', email: 'n.nabil@energya.com', username: 'n.nabil@energya.com', fullName: 'Nader Nabil', password: 'Admin@2026!', userType: 'internal', department: 'Plant Production', role: 'PROCUREMENT_MANAGER', createdBy: 'dev-seed' },
-      { id: 'dev-cust-eland', email: 'david.smith@elandcables.com', username: 'eland.cables', fullName: 'Eng. David Smith', password: 'Customer@2026!', userType: 'customer', department: 'Commercial Procurement', role: 'CUSTOMER_USER', customerId: 'c-eland', createdBy: 'dev-seed' }
-    );
+  const { bootstrap, skipped } = planDevelopmentPersonas(process.env, production);
+  for (const { variables, emails } of skipped) {
+    console.warn(`[dev-seed] ${variables} not set (or refused): skipped ${emails.join(', ')}; no password is kept in code.`);
   }
 
   for (const d of bootstrap) {
@@ -911,8 +947,8 @@ export async function seedDevelopmentUsers(): Promise<void> {
 /**
  * Explicit demo-persona bootstrap for public demos (Render, etc.).
  * Never runs unless ALLOW_DEMO_USERS=true or DEMO_SEED=true.
- * Passwords come from DEMO_*_PASSWORD env vars; documented demo passwords are
- * allowed as fallbacks only when this opt-in flag is set.
+ * Passwords come only from the environment (seedPasswordPolicy PERSONA_PASSWORD_ENV); a persona whose variables
+ * are unset is skipped. No password is kept in code.
  */
 export function isDemoUserSeedAllowed(
   allowFlag: string | undefined = process.env.ALLOW_DEMO_USERS ?? process.env.DEMO_SEED
@@ -925,6 +961,8 @@ export type DemoUserSeedSummary = {
   skippedExisting: string[];
   passwordReset: string[];
   rolesEnsured: string[];
+  /** Personas not created because their password variables are unset ("email: VARIABLES"). */
+  skippedNoPassword: string[];
 };
 
 type DemoPersonaDef = {
@@ -932,34 +970,21 @@ type DemoPersonaDef = {
   email: string;
   username: string;
   fullName: string;
-  password: string;
+  passwordKey: PersonaPasswordKey;
   userType: 'internal' | 'customer';
   department: string;
   role: string;
   customerId?: string;
 };
 
-function resolveDemoPersonaPassword(envName: string, documentedFallback: string): string {
-  const fromEnv = process.env[envName]?.trim();
-  if (fromEnv) return fromEnv;
-  return documentedFallback;
-}
-
 export function buildDemoPersonaDefinitions(): DemoPersonaDef[] {
-  const salesPassword = resolveDemoPersonaPassword('DEMO_SALES_PASSWORD', 'Sales@2026!');
-  const techPassword = resolveDemoPersonaPassword('DEMO_TECH_PASSWORD', 'Tech@2026!');
-  const costingPassword = resolveDemoPersonaPassword('DEMO_COSTING_PASSWORD', 'Admin@2026!');
-  const procurementPassword =
-    process.env.DEMO_PROCUREMENT_PASSWORD?.trim() || costingPassword;
-  const customerPassword = resolveDemoPersonaPassword('DEMO_CUSTOMER_PASSWORD', 'Customer@2026!');
-
   return [
     {
       id: 'demo-sales-1',
       email: 'sales@energya.com',
       username: 'sales@energya.com',
       fullName: 'Eng. Mohamed Ahmed',
-      password: salesPassword,
+      passwordKey: 'sales',
       userType: 'internal',
       department: 'Commercial & Sales',
       role: 'SALES_MANAGER',
@@ -969,7 +994,7 @@ export function buildDemoPersonaDefinitions(): DemoPersonaDef[] {
       email: 'm.ahmed@energya.com',
       username: 'm.ahmed@energya.com',
       fullName: 'Mohamed Ahmed',
-      password: salesPassword,
+      passwordKey: 'sales',
       userType: 'internal',
       department: 'Sales & Commercial',
       role: 'SALES_MANAGER',
@@ -979,7 +1004,7 @@ export function buildDemoPersonaDefinitions(): DemoPersonaDef[] {
       email: 'technical@energya.com',
       username: 'technical@energya.com',
       fullName: 'Eng. Tarek Hasan',
-      password: techPassword,
+      passwordKey: 'tech',
       userType: 'internal',
       department: 'Technical Office',
       role: 'TECHNICAL_OFFICE_ENGINEER',
@@ -989,7 +1014,7 @@ export function buildDemoPersonaDefinitions(): DemoPersonaDef[] {
       email: 'k.salem@energya.com',
       username: 'k.salem@energya.com',
       fullName: 'Khaled Salem',
-      password: costingPassword,
+      passwordKey: 'costing',
       userType: 'internal',
       department: 'Costing & Pricing',
       role: 'COSTING_MANAGER',
@@ -999,7 +1024,7 @@ export function buildDemoPersonaDefinitions(): DemoPersonaDef[] {
       email: 'n.nabil@energya.com',
       username: 'n.nabil@energya.com',
       fullName: 'Nader Nabil',
-      password: procurementPassword,
+      passwordKey: 'procurement',
       userType: 'internal',
       department: 'Plant Production',
       role: 'PROCUREMENT_MANAGER',
@@ -1009,7 +1034,7 @@ export function buildDemoPersonaDefinitions(): DemoPersonaDef[] {
       email: 'david.smith@elandcables.com',
       username: 'eland.cables',
       fullName: 'Eng. David Smith',
-      password: customerPassword,
+      passwordKey: 'customer',
       userType: 'customer',
       department: 'Commercial Procurement',
       role: 'CUSTOMER_USER',
@@ -1026,6 +1051,7 @@ export async function seedDemoPersonaUsers(options?: {
     skippedExisting: [],
     passwordReset: [],
     rolesEnsured: [],
+    skippedNoPassword: [],
   };
 
   if (!isDemoUserSeedAllowed()) {
@@ -1045,7 +1071,15 @@ export async function seedDemoPersonaUsers(options?: {
     options?.resetPasswords === true || process.env.DEMO_RESET_PASSWORDS === 'true';
   const personas = buildDemoPersonaDefinitions();
 
-  for (const d of personas) {
+  for (const persona of personas) {
+    const password = personaPassword(persona.passwordKey);
+    if (!password) {
+      const variables = personaPasswordVariables(persona.passwordKey);
+      console.warn(`[demo-seed] ${variables} not set (or refused): skipped ${persona.email}; no password is kept in code.`);
+      summary.skippedNoPassword.push(`${persona.email}: ${variables}`);
+      continue;
+    }
+    const d = { ...persona, password };
     const existing = await prisma.userAccount.findUnique({ where: { email: d.email } });
     let userId: string;
 
