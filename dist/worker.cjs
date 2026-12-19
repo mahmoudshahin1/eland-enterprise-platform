@@ -1790,6 +1790,7 @@ __export(governanceRepository_exports, {
   buildBomConflictGovernanceRegister: () => buildBomConflictGovernanceRegister,
   classifyBomConflict: () => classifyBomConflict,
   createRawMaterialPriceDraft: () => createRawMaterialPriceDraft,
+  engineeringMappingCostingSteps: () => engineeringMappingCostingSteps,
   engineeringMappingCounts: () => engineeringMappingCounts,
   ensureEngineeringMappingApprovedForCosting: () => ensureEngineeringMappingApprovedForCosting,
   evaluateCableCostingReadiness: () => evaluateCableCostingReadiness,
@@ -1870,7 +1871,7 @@ async function stampOfficialImportedMasterValidation(input) {
   if (!identities.length) return { stamped: 0, skipped: 0 };
   let stamped = 0;
   let skipped = 0;
-  const actorName = actorLabel(input.actor);
+  const actorName2 = actorLabel(input.actor);
   const sourceRef2 = `APPROVED_MD_IMPORT:${input.batchNumber || input.sourceFile || "Energya Cable Master Data.xlsx"}`;
   for (const materialNumber of identities) {
     const cable = await prisma2.cableMaster.findUnique({ where: { materialNumber } });
@@ -1906,7 +1907,7 @@ async function stampOfficialImportedMasterValidation(input) {
           mappingStatus,
           dataSource: "Energya Cable Master Data.xlsx / Cable List",
           sourceReference: sourceRef2,
-          approvedBy: actorName,
+          approvedBy: actorName2,
           approvedAt: /* @__PURE__ */ new Date(),
           family: cable.family,
           voltage: cable.voltage,
@@ -1940,7 +1941,7 @@ async function stampOfficialImportedMasterValidation(input) {
         where: { id: mapping.id },
         data: {
           status: "APPROVED",
-          approvedBy: mapping.approvedBy || actorName,
+          approvedBy: mapping.approvedBy || actorName2,
           approvedAt: mapping.approvedAt || /* @__PURE__ */ new Date(),
           sourceReference: mapping.sourceReference || sourceRef2,
           family: mapping.family ?? cable.family,
@@ -1965,13 +1966,13 @@ async function stampOfficialImportedMasterValidation(input) {
         message: `Engineering mapping APPROVED from approved Cable Master import for ${materialNumber}`
       });
     }
-    await upsertGovernedBomFromSource(materialNumber, actorName, sourceRef2);
+    await upsertGovernedBomFromSource(materialNumber, actorName2, sourceRef2);
     stamped += 1;
   }
   await prisma2.auditEvent.create({
     data: {
       actorId: input.actor.id,
-      actorName,
+      actorName: actorName2,
       entity: "CableMaster",
       entityId: input.batchNumber || identities[0],
       action: "IMPORT",
@@ -2324,7 +2325,19 @@ async function writeMappingAudit(input) {
     });
   }
 }
-async function ensureEngineeringMappingApprovedForCosting(materialNumber, actor) {
+function engineeringMappingCostingSteps(status) {
+  const from = status ?? "DRAFT";
+  const create = status === null;
+  if (from === "APPROVED") return { create, alreadyApproved: true, submit: false, approve: false };
+  if (from === "REJECTED" || from === "CANCELLED") return { create, alreadyApproved: false, submit: false, approve: false };
+  const submit = from === "DRAFT";
+  if (submit && !validateWorkflowTransition(from, "SUBMITTED").valid) {
+    return { create, alreadyApproved: false, submit: false, approve: false };
+  }
+  const beforeApproval = submit ? "SUBMITTED" : from;
+  return { create, alreadyApproved: false, submit, approve: validateWorkflowTransition(beforeApproval, "APPROVED").valid };
+}
+async function ensureEngineeringMappingApprovedForCosting(materialNumber, actor, options = {}) {
   const prisma2 = requirePrisma3();
   const cable = await prisma2.cableMaster.findUnique({ where: { materialNumber } });
   if (!cable) {
@@ -2333,6 +2346,17 @@ async function ensureEngineeringMappingApprovedForCosting(materialNumber, actor)
   let current = await prisma2.cableEngineeringMapping.findFirst({
     where: { materialNumber, isCurrent: true }
   });
+  const steps = engineeringMappingCostingSteps(current?.status ?? null);
+  if (options.dryRun) {
+    const ready = steps.alreadyApproved || steps.approve;
+    return {
+      status: ready ? "READY" : "BLOCKED",
+      mappingId: current?.id ?? null,
+      autoApproved: steps.approve,
+      created: steps.create,
+      revision: current?.revision ?? 1
+    };
+  }
   let created = false;
   if (!current) {
     const attributes = buildAttributesFromCable(cable);
@@ -2379,18 +2403,11 @@ async function ensureEngineeringMappingApprovedForCosting(materialNumber, actor)
       message: `Created engineering mapping DRAFT for ${materialNumber} from Cable Master during costing`
     });
   }
-  if (current.status === "APPROVED") {
+  if (steps.alreadyApproved) {
     return { status: "READY", mappingId: current.id, autoApproved: false, created };
   }
-  if (current.status === "REJECTED" || current.status === "CANCELLED") {
-    return { status: "BLOCKED", mappingId: current.id, autoApproved: false, created };
-  }
   const previousStatus = current.status;
-  if (current.status === "DRAFT") {
-    const submitCheck = validateWorkflowTransition(current.status, "SUBMITTED");
-    if (!submitCheck.valid) {
-      return { status: "BLOCKED", mappingId: current.id, autoApproved: false, created };
-    }
+  if (steps.submit) {
     current = await prisma2.cableEngineeringMapping.update({
       where: { id: current.id },
       data: {
@@ -2409,8 +2426,7 @@ async function ensureEngineeringMappingApprovedForCosting(materialNumber, actor)
       message: `Auto-submitted engineering mapping for ${materialNumber} during costing`
     });
   }
-  const approveCheck = validateWorkflowTransition(current.status, "APPROVED");
-  if (!approveCheck.valid) {
+  if (!steps.approve) {
     return { status: "BLOCKED", mappingId: current.id, autoApproved: false, created };
   }
   const promoted = promoteSourceAttributesToApproved(current.attributes);
@@ -2451,7 +2467,7 @@ ${autoComment}` : autoComment,
   });
   return { status: "READY", mappingId: current.id, autoApproved: true, created };
 }
-async function upsertGovernedBomFromSource(materialNumber, actorName, decisionReference) {
+async function upsertGovernedBomFromSource(materialNumber, actorName2, decisionReference) {
   const prisma2 = requirePrisma3();
   const unresolved = await prisma2.bomDuplicateObservation.count({
     where: { cableMaterialNumber: materialNumber, investigationStatus: { not: "APPROVED" } }
@@ -2478,7 +2494,7 @@ async function upsertGovernedBomFromSource(materialNumber, actorName, decisionRe
         bomVersion: line.bomVersion,
         processStage: line.processStage,
         status: "APPROVED",
-        approvedBy: actorName,
+        approvedBy: actorName2,
         decisionReference
       },
       update: {
@@ -3632,7 +3648,7 @@ async function* readXlsxRows(filePath, sheetIndex, opts) {
   }
 }
 async function* readCsvRows(filePath, opts) {
-  const stream = (0, import_node_fs.createReadStream)(filePath, { encoding: "utf8" });
+  const stream = (0, import_node_fs2.createReadStream)(filePath, { encoding: "utf8" });
   const rl = import_node_readline.default.createInterface({ input: stream, crlfDelay: Infinity });
   let rowNumber = 0;
   let emitted = 0;
@@ -3690,10 +3706,10 @@ function parseCsvLine(line) {
 function readRows(file, sheetIndex, opts) {
   return file.kind === "csv" ? readCsvRows(file.path, opts) : readXlsxRows(file.path, sheetIndex, opts);
 }
-var import_node_fs, import_node_readline, import_exceljs, XLSX2;
+var import_node_fs2, import_node_readline, import_exceljs, XLSX2;
 var init_workbookReader = __esm({
   "src/server/importCenter/workbookReader.ts"() {
-    import_node_fs = require("node:fs");
+    import_node_fs2 = require("node:fs");
     import_node_readline = __toESM(require("node:readline"), 1);
     import_exceljs = __toESM(require("exceljs"), 1);
     XLSX2 = __toESM(require("xlsx"), 1);
@@ -3701,7 +3717,7 @@ var init_workbookReader = __esm({
 });
 
 // src/server/jobs/worker.ts
-var import_node_crypto5 = require("node:crypto");
+var import_node_crypto6 = require("node:crypto");
 init_db();
 init_jobQueue();
 
@@ -4914,6 +4930,1094 @@ async function enqueueEmail(input, overrides = {}) {
 // src/server/jobs/jobRunner.ts
 init_db();
 
+// src/server/market/marketPriceJobs.ts
+init_jobQueue();
+
+// src/domain/market/marketPriceSchedule.ts
+var FX_HOUR_DEFAULT = 9;
+var FX_UNTIL_HOUR_DEFAULT = 16;
+var FX_RETRY_MINUTES = 30;
+var LME_HOUR_DEFAULT = 15;
+var LME_RETRY_MINUTES = 15;
+var WEEKDAYS = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+function cairoClock(now) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Africa/Cairo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(now);
+  const get = (type) => parts.find((p) => p.type === type)?.value ?? "";
+  return {
+    day: `${get("year")}-${get("month")}-${get("day")}`,
+    weekday: WEEKDAYS[get("weekday")] ?? 0,
+    hour: Number(get("hour")),
+    minute: Number(get("minute"))
+  };
+}
+var DAY_MS = 864e5;
+function previousLondonBusinessDay(day) {
+  let t = Date.parse(`${day}T00:00:00Z`) - DAY_MS;
+  for (; ; ) {
+    const wd = new Date(t).getUTCDay();
+    if (wd !== 0 && wd !== 6) return new Date(t).toISOString().slice(0, 10);
+    t -= DAY_MS;
+  }
+}
+function lmePageIsCurrent(pageDate, cairoDay) {
+  return pageDate >= previousLondonBusinessDay(cairoDay);
+}
+function latestCbeRateDay(day) {
+  let t = Date.parse(`${day}T00:00:00Z`);
+  for (; ; ) {
+    const wd = new Date(t).getUTCDay();
+    if (wd <= 4) return new Date(t).toISOString().slice(0, 10);
+    t -= DAY_MS;
+  }
+}
+function fxPageIsCurrent(pageDate, cairoDay) {
+  return pageDate >= latestCbeRateDay(cairoDay);
+}
+function fxFetchDue(now, state, fxHour = FX_HOUR_DEFAULT, fxUntilHour = FX_UNTIL_HOUR_DEFAULT) {
+  const c = cairoClock(now);
+  if (c.weekday > 4 || c.hour < fxHour || c.hour >= fxUntilHour) return false;
+  return state.okDay !== c.day;
+}
+function lmeFetchDue(now, state, lmeHour = LME_HOUR_DEFAULT) {
+  const c = cairoClock(now);
+  if (c.weekday > 4 || c.hour < lmeHour) return false;
+  if (state.okDay === c.day) return false;
+  const last = state.lastAttemptAt ? Date.parse(state.lastAttemptAt) : Number.NaN;
+  return !Number.isFinite(last) || now.getTime() - last >= LME_RETRY_MINUTES * 6e4;
+}
+function retrySlot(now, minutes) {
+  const c = cairoClock(now);
+  const minute = Math.floor(c.minute / minutes) * minutes;
+  return `${c.day}T${String(c.hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+function lmeRetrySlot(now) {
+  return retrySlot(now, LME_RETRY_MINUTES);
+}
+function fxRetrySlot(now) {
+  return retrySlot(now, FX_RETRY_MINUTES);
+}
+function marketAutoFetchEnabled(value) {
+  return !/^(off|0|false|no)$/i.test(String(value ?? "").trim());
+}
+function hourSetting(value, fallback) {
+  if (value === void 0 || String(value).trim() === "") return fallback;
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 0 && n <= 23 ? n : fallback;
+}
+
+// src/domain/market/marketPriceStatus.ts
+var MARKET_PRICE_STATUS_KEY = "market.prices.status";
+var MARKET_SOURCE_NAMES = {
+  FX: "Central Bank of Egypt",
+  LME: "Westmetall (LME official cash prices)"
+};
+function emptyKindStatus() {
+  return {
+    lastAttemptAt: null,
+    lastTrigger: null,
+    lastBy: null,
+    lastOutcome: null,
+    lastMessage: null,
+    error: null,
+    lastSuccessAt: null,
+    lastGood: null,
+    scheduledDay: null,
+    okDay: null,
+    runningUntil: null
+  };
+}
+var isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var str = (v) => typeof v === "string" && v.trim() ? v : null;
+function readLastGood(v) {
+  if (!isRecord(v) || !str(v.date) || !str(v.fetchedAt) || !isRecord(v.values)) return null;
+  const values = {};
+  for (const [k, raw] of Object.entries(v.values)) {
+    const n = Number(raw);
+    if (Number.isFinite(n) && n > 0) values[k] = n;
+  }
+  return { date: v.date, fetchedAt: v.fetchedAt, values, ...v.alreadyStored === true ? { alreadyStored: true } : {} };
+}
+var lastGoodState = (lastGood) => lastGood.alreadyStored ? "(already stored)" : "(drafts until approved)";
+function readKind(v) {
+  if (!isRecord(v)) return emptyKindStatus();
+  const outcome = v.lastOutcome === "CREATED" || v.lastOutcome === "UNCHANGED" || v.lastOutcome === "FAILED" ? v.lastOutcome : null;
+  return {
+    lastAttemptAt: str(v.lastAttemptAt),
+    lastTrigger: v.lastTrigger === "schedule" || v.lastTrigger === "user" ? v.lastTrigger : null,
+    lastBy: str(v.lastBy),
+    lastOutcome: outcome,
+    lastMessage: str(v.lastMessage),
+    error: str(v.error),
+    lastSuccessAt: str(v.lastSuccessAt),
+    lastGood: readLastGood(v.lastGood),
+    scheduledDay: str(v.scheduledDay),
+    okDay: str(v.okDay),
+    runningUntil: str(v.runningUntil)
+  };
+}
+function readMarketPriceStatus(value) {
+  const v = isRecord(value) ? value : {};
+  return { FX: readKind(v.FX), LME: readKind(v.LME) };
+}
+function plainFetchError(kind, raw) {
+  const source = kind === "FX" ? "The Central Bank of Egypt page" : "The Westmetall page";
+  const http = /HTTP (\d{3})/.exec(raw);
+  if (http && ["401", "403", "429"].includes(http[1])) return `${source} refused the request (HTTP ${http[1]}).`;
+  if (http) return `${source} answered with an error (HTTP ${http[1]}).`;
+  if (/not found in the page|was not found/i.test(raw)) return `${source} did not show the prices (${raw})`;
+  if (/timeout|aborted/i.test(raw)) return `${source} did not answer in time.`;
+  return `${source} could not be read: ${raw}`;
+}
+var pricesNoun = (kind) => kind === "FX" ? "rates" : "prices";
+function keptAfterFailure(kind, status) {
+  const source = MARKET_SOURCE_NAMES[kind];
+  return status.lastGood ? `Nothing was changed. The last ${pricesNoun(kind)} fetched from ${source} are of ${status.lastGood.date} ${lastGoodState(status.lastGood)}.` : `Nothing was changed. No ${pricesNoun(kind)} were fetched from ${source} yet.`;
+}
+
+// src/server/market/marketSources.ts
+var ONEFLOW_CBE_URL = process.env.CBE_URL || "https://www.cbe.org.eg/en/economic-research/statistics/cbe-exchange-rates";
+var ONEFLOW_LME_URL = process.env.LME_URL || "https://www.westmetall.com/en/markdaten.php";
+var FETCH_HEADERS = {
+  Accept: "text/html,application/xhtml+xml",
+  "Accept-Language": "en-US,en;q=0.9",
+  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
+};
+var MONTHS = {
+  january: 1,
+  february: 2,
+  march: 3,
+  april: 4,
+  may: 5,
+  june: 6,
+  july: 7,
+  august: 8,
+  september: 9,
+  october: 10,
+  november: 11,
+  december: 12,
+  januar: 1,
+  februar: 2,
+  "m\xE4rz": 3,
+  mai: 5,
+  juni: 6,
+  juli: 7,
+  oktober: 10,
+  dezember: 12
+};
+function p2(n) {
+  return String(n).padStart(2, "0");
+}
+function cairoStamp(now = /* @__PURE__ */ new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Cairo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(now);
+  const get = (type) => parts.find((p) => p.type === type)?.value ?? "00";
+  return `${get("year")}-${get("month")}-${get("day")} ${get("hour")}:${get("minute")}`;
+}
+function fetchErrorText(e) {
+  if (!(e instanceof Error)) return String(e);
+  const cause = e.cause;
+  if (cause === void 0 || cause === null) return e.message;
+  const causeText = cause instanceof Error ? cause.message : String(cause);
+  return causeText && causeText !== e.message ? `${e.message} (cause: ${causeText})` : e.message;
+}
+function parseCbe(html, now = /* @__PURE__ */ new Date()) {
+  const t = html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n));
+  const pat = {
+    USD: /US\s*Dollar/i,
+    EUR: /\bEuro\b/i,
+    GBP: /Pound\s*Sterling/i
+  };
+  const fx = {};
+  const got = [];
+  for (const c of ["USD", "EUR", "GBP"]) {
+    const m2 = new RegExp(pat[c].source + "\\D*?(\\d+\\.\\d+)\\D+?(\\d+\\.\\d+)", "i").exec(t);
+    if (m2 && +m2[1] > 1 && +m2[2] > 1) {
+      fx[c] = { buy: +m2[1], sell: +m2[2] };
+      got.push(c);
+    }
+  }
+  if (got.length < 3) {
+    throw new Error(
+      `Rates not found in the page (found: ${got.join(",") || "none"}). The page layout may have changed or the request was blocked.`
+    );
+  }
+  const d = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(t);
+  const iso = d ? `${d[3]}-${p2(+d[2])}-${p2(+d[1])}` : cairoStamp(now).slice(0, 10);
+  return {
+    fetched: cairoStamp(now),
+    fx: { date: iso, USD: fx.USD, EUR: fx.EUR, GBP: fx.GBP }
+  };
+}
+function parseLme(html) {
+  const s = String(html).replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/g, " ").replace(/\s+/g, " ");
+  const i = s.search(/Official LME-Prices/i);
+  if (i < 0) {
+    throw new Error(
+      'The section "Official LME-Prices" was not found (page layout changed or request blocked).'
+    );
+  }
+  const part = s.slice(i, i + 900);
+  const dm = /(\d{1,2})\.\s*([A-Za-zäÄ]+)\s+(\d{4})/.exec(part);
+  if (!dm || !MONTHS[dm[2].toLowerCase()]) throw new Error("The price date was not found.");
+  const date = `${dm[3]}-${p2(MONTHS[dm[2].toLowerCase()])}-${p2(+dm[1])}`;
+  const num2 = (name) => {
+    const m2 = new RegExp(name + "\\s+([\\d,]+(?:\\.\\d+)?)", "i").exec(part);
+    const v = m2 ? +m2[1].replace(/,/g, "") : NaN;
+    if (!(v > 0)) throw new Error(name + " cash price was not found.");
+    return v;
+  };
+  return { date, AL: num2("Aluminium"), CU: num2("Copper") };
+}
+var defaultFetch = (url, init) => fetch(url, init);
+var MAX_PAGE_BYTES = 2 * 1024 * 1024;
+var TOO_LARGE = "the answer is larger than 2 MB and was refused.";
+async function readCapped(r) {
+  const declared = Number(r.headers?.get("content-length") ?? NaN);
+  if (Number.isFinite(declared) && declared > MAX_PAGE_BYTES) throw new Error(TOO_LARGE);
+  if (!r.body) {
+    const text = await r.text();
+    if (Buffer.byteLength(text, "utf8") > MAX_PAGE_BYTES) throw new Error(TOO_LARGE);
+    return text;
+  }
+  const reader = r.body.getReader();
+  const chunks = [];
+  let size = 0;
+  for (; ; ) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_PAGE_BYTES) {
+      await reader.cancel().catch(() => void 0);
+      throw new Error(TOO_LARGE);
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString("utf8");
+}
+async function fetchPage(url, headers, fetchImpl) {
+  const r = await fetchImpl(url, { headers, signal: AbortSignal.timeout(3e4), redirect: "manual" });
+  if (r.type === "opaqueredirect" || r.status >= 300 && r.status < 400) {
+    throw new Error(`it sent the request to another address (redirect, status ${r.status || "unknown"}), which is not followed.`);
+  }
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return readCapped(r);
+}
+async function fetchCbeRates(fetchImpl = defaultFetch, now = () => /* @__PURE__ */ new Date()) {
+  try {
+    const html = await fetchPage(ONEFLOW_CBE_URL, { ...FETCH_HEADERS }, fetchImpl);
+    return { ok: true, data: parseCbe(html, now()) };
+  } catch (e) {
+    return { ok: false, error: fetchErrorText(e) };
+  }
+}
+async function fetchWestmetallLme(fetchImpl = defaultFetch) {
+  try {
+    const html = await fetchPage(
+      ONEFLOW_LME_URL,
+      { Accept: "text/html", "Accept-Language": "en-US,en;q=0.9", "User-Agent": FETCH_HEADERS["User-Agent"] },
+      fetchImpl
+    );
+    return { ok: true, data: parseLme(html) };
+  } catch (e) {
+    return { ok: false, error: fetchErrorText(e) };
+  }
+}
+
+// src/server/market/marketPriceService.ts
+var MARKET_SCHEDULE_ACTOR = { name: "Market price fetch (automatic)" };
+var FX_BASE_CURRENCY = "LE";
+var FX_CURRENCIES = ["USD", "EUR", "GBP"];
+var RUN_LEASE_MS = 2 * 6e4;
+var actorName = (a) => a.name || a.email || a.id || "system";
+var fmt = (n, digits) => n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+function fxDraftsOf(doc, fetchedStamp) {
+  return FX_CURRENCIES.map((c) => ({
+    fromCurrency: c,
+    toCurrency: FX_BASE_CURRENCY,
+    rate: doc.fx[c].sell,
+    buyRate: doc.fx[c].buy,
+    effectiveFrom: doc.fx.date,
+    sourceReference: `${MARKET_SOURCE_NAMES.FX}, rates of ${doc.fx.date} (fetched ${fetchedStamp} Cairo)`,
+    changeNotes: "Fetched from the market. The sell rate is the rate; the buy rate is kept next to it."
+  }));
+}
+function metalDraftOf(p) {
+  return { date: p.date, CU: p.CU, AL: p.AL, sourceName: `${MARKET_SOURCE_NAMES.LME}, cash prices of ${p.date}` };
+}
+function lmeTableText(d) {
+  const [y, m2, day] = d.date.split("-").map(Number);
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const label = `${String(day).padStart(2, "0")} ${months[m2 - 1]} ${String(y).slice(2)}`;
+  return [
+    "LME Official Prices",
+    `${label} | Cash Ask | 3M Ask`,
+    `Copper (${label}) | ${d.CU.toFixed(2)} |`,
+    `Aluminium (${label}) | ${d.AL.toFixed(2)} |`
+  ].join("\n");
+}
+var SAME = 1e-9;
+var close = (a, b) => a != null && Math.abs(Number(a) - b) <= SAME * Math.max(1, Math.abs(b));
+function fxDraftAlreadyStored(rows, draft) {
+  return rows.some((r) => close(r.rate, draft.rate) && close(r.buyRate, draft.buyRate));
+}
+function metalDraftAlreadyStored(rows, draft) {
+  const byBatch = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    const hit = byBatch.get(r.importBatchId) ?? { cu: false, al: false };
+    if (r.instrumentCode === "COPPER" && close(r.cashAsk, draft.CU)) hit.cu = true;
+    if (r.instrumentCode === "ALUMINIUM" && close(r.cashAsk, draft.AL)) hit.al = true;
+    byBatch.set(r.importBatchId, hit);
+  }
+  return [...byBatch.values()].some((h) => h.cu && h.al);
+}
+async function refreshMarketPrices(kind, trigger, deps) {
+  const startedAt = deps.now();
+  const by = trigger.by === "user" ? actorName(trigger.actor) : MARKET_SCHEDULE_ACTOR.name;
+  const actor = trigger.by === "user" ? trigger.actor : MARKET_SCHEDULE_ACTOR;
+  const today = cairoClock(startedAt).day;
+  if (!await deps.store.claimRun(kind, startedAt, RUN_LEASE_MS)) {
+    const status = (await deps.store.readStatus())[kind];
+    return {
+      kind,
+      outcome: "BUSY",
+      message: `A fetch from ${MARKET_SOURCE_NAMES[kind]} is already running. Try again in a minute.`,
+      date: null,
+      created: [],
+      status
+    };
+  }
+  const base = (current) => ({
+    ...current,
+    lastAttemptAt: startedAt.toISOString(),
+    lastTrigger: trigger.by,
+    lastBy: by,
+    runningUntil: null,
+    scheduledDay: kind === "FX" && trigger.by === "schedule" ? today : current.scheduledDay
+  });
+  let result;
+  let update;
+  try {
+    const run = kind === "FX" ? await runFx(deps, actor) : await runLme(deps, actor);
+    if (run.ok === false) {
+      const error = run.error;
+      result = { kind, outcome: "FAILED", message: "", date: null, created: [] };
+      update = (current) => {
+        result.message = `${error} ${keptAfterFailure(kind, current)}`;
+        return { ...base(current), lastOutcome: "FAILED", error, lastMessage: result.message };
+      };
+    } else {
+      const created = run.created;
+      const outcome = created.length > 0 ? "CREATED" : "UNCHANGED";
+      let message = run.message;
+      const current = kind === "LME" ? lmePageIsCurrent(run.date, today) : fxPageIsCurrent(run.date, today);
+      if (kind === "LME" && !current) {
+        message += ` The page still shows the prices of ${run.date}, not yet those of ${previousLondonBusinessDay(today)}; the daily fetch tries again every 15 minutes.`;
+      }
+      if (kind === "FX" && !current) {
+        message += ` The page still shows the rates of ${run.date}, not yet those of ${latestCbeRateDay(today)}; the daily fetch tries again every 30 minutes.`;
+      }
+      const lastGood = {
+        date: run.date,
+        values: run.values,
+        fetchedAt: startedAt.toISOString(),
+        ...outcome === "UNCHANGED" ? { alreadyStored: true } : {}
+      };
+      result = { kind, outcome, message, date: run.date, created };
+      update = (cur) => ({
+        ...base(cur),
+        lastOutcome: outcome,
+        error: null,
+        lastMessage: message,
+        lastSuccessAt: startedAt.toISOString(),
+        lastGood,
+        okDay: current ? today : cur.okDay
+      });
+    }
+  } catch (err) {
+    const error = `Saving the fetched prices failed: ${err instanceof Error ? err.message : String(err)}`;
+    result = { kind, outcome: "FAILED", message: "", date: null, created: [] };
+    update = (current) => {
+      result.message = `${error} ${keptAfterFailure(kind, current)}`;
+      return { ...base(current), lastOutcome: "FAILED", error, lastMessage: result.message };
+    };
+  }
+  let saved = emptyKindStatus();
+  await deps.store.saveKindStatus(kind, (current) => {
+    saved = update(current);
+    return saved;
+  });
+  return { ...result, status: saved };
+}
+async function runFx(deps, actor) {
+  const fetched = await fetchCbeRates(deps.fetch, deps.now);
+  if (fetched.ok === false) return { ok: false, error: plainFetchError("FX", fetched.error) };
+  const doc = fetched.data;
+  const drafts = fxDraftsOf(doc, doc.fetched);
+  const created = [];
+  const kept = [];
+  for (const d of drafts) {
+    if (await deps.store.fxRateStored(d)) {
+      kept.push(d.fromCurrency);
+      continue;
+    }
+    const row = await deps.store.createFxDraft(d, actor);
+    created.push({ label: `${d.fromCurrency} ${fmt(d.rate, 4)} (buy ${fmt(d.buyRate, 4)})`, id: row.id });
+  }
+  const values = {};
+  for (const c of FX_CURRENCIES) {
+    values[c] = doc.fx[c].sell;
+    values[`${c}_BUY`] = doc.fx[c].buy;
+  }
+  const date = doc.fx.date;
+  let message;
+  if (created.length === 0) message = `No new draft: the rates of ${date} from the ${MARKET_SOURCE_NAMES.FX} are already stored.`;
+  else {
+    message = `New draft rates of ${date} submitted for approval: ${created.map((c) => c.label).join(", ")}. They are used once approved.`;
+    if (kept.length) message += ` ${kept.join(", ")} already stored.`;
+  }
+  return { ok: true, date, values, created, message };
+}
+async function runLme(deps, actor) {
+  const fetched = await fetchWestmetallLme(deps.fetch);
+  if (fetched.ok === false) return { ok: false, error: plainFetchError("LME", fetched.error) };
+  const draft = metalDraftOf(fetched.data);
+  const values = { CU: draft.CU, AL: draft.AL };
+  const prices = `copper ${fmt(draft.CU, 2)}, aluminium ${fmt(draft.AL, 2)} USD per tonne`;
+  if (await deps.store.metalPricesStored(draft)) {
+    return { ok: true, date: draft.date, values, created: [], message: `No new draft: the LME cash prices of ${draft.date} (${prices}) are already stored.` };
+  }
+  const batch = await deps.store.createMetalDraft(draft, actor);
+  return {
+    ok: true,
+    date: draft.date,
+    values,
+    created: [{ label: `LME ${draft.date}`, id: batch.id }],
+    message: `New LME import of ${draft.date} in review: ${prices}. It is used once approved and published.`
+  };
+}
+
+// src/server/market/marketPriceStore.ts
+init_db();
+
+// src/server/costingExchangeRateRepository.ts
+var import_client3 = require("@prisma/client");
+init_db();
+
+// src/server/costingDocumentSequence.ts
+init_db();
+var COSTING_SCRAP_SEQUENCE_PREFIX = "SC";
+var COSTING_FORMULA_SEQUENCE_PREFIX = "FM";
+var COSTING_FX_SEQUENCE_PREFIX = "FX";
+function requirePrisma6() {
+  const prisma2 = getPrisma();
+  if (!prisma2) throw new Error("PostgreSQL is not configured or not reachable.");
+  return prisma2;
+}
+function formatCostingDocumentCode(prefix, yearFull, serial) {
+  const yy = String(yearFull % 100).padStart(2, "0");
+  return `${prefix.toUpperCase()}${yy}-${String(serial).padStart(5, "0")}`;
+}
+function parseCostingDocumentCode(code) {
+  const match = /^([A-Z]{2})(\d{2})-(\d{5})$/.exec(code.trim().toUpperCase());
+  if (!match) return null;
+  const yy = Number(match[2]);
+  const year = yy >= 70 ? 1900 + yy : 2e3 + yy;
+  return { prefix: match[1], year, serial: Number(match[3]) };
+}
+function isOfficialSequenceCode(code, prefix) {
+  const parsed = parseCostingDocumentCode(code);
+  return parsed != null && parsed.prefix === prefix.toUpperCase();
+}
+async function maxExistingSerial(tx, prefix, yearFull) {
+  const yy = String(yearFull % 100).padStart(2, "0");
+  const p = prefix.toUpperCase();
+  const startsWith = `${p}${yy}-`;
+  const [scrap, formulas, fxRates] = await Promise.all([
+    p === COSTING_SCRAP_SEQUENCE_PREFIX ? tx.costingScrapRule.findMany({
+      where: { code: { startsWith } },
+      select: { code: true }
+    }) : Promise.resolve([]),
+    p === COSTING_FORMULA_SEQUENCE_PREFIX ? tx.costingFormula.findMany({
+      where: { code: { startsWith } },
+      select: { code: true }
+    }) : Promise.resolve([]),
+    p === COSTING_FX_SEQUENCE_PREFIX ? tx.costingExchangeRate.findMany({
+      where: { code: { startsWith } },
+      select: { code: true }
+    }) : Promise.resolve([])
+  ]);
+  let max = 0;
+  for (const row of [...scrap, ...formulas, ...fxRates]) {
+    const parsed = parseCostingDocumentCode(row.code);
+    if (parsed && parsed.prefix === prefix.toUpperCase() && parsed.year === yearFull) {
+      max = Math.max(max, parsed.serial);
+    }
+  }
+  return max;
+}
+async function allocateNextCostingDocumentCode(prefix, now = /* @__PURE__ */ new Date()) {
+  const prisma2 = requirePrisma6();
+  const year = now.getFullYear();
+  const p = prefix.toUpperCase();
+  return prisma2.$transaction(async (tx) => {
+    const existingMax = await maxExistingSerial(tx, p, year);
+    const current = await tx.costingDocumentSequence.findUnique({
+      where: { prefix_year: { prefix: p, year } }
+    });
+    const baseline = Math.max(current?.lastSerial ?? 0, existingMax);
+    const next = baseline + 1;
+    await tx.costingDocumentSequence.upsert({
+      where: { prefix_year: { prefix: p, year } },
+      create: { prefix: p, year, lastSerial: next },
+      update: { lastSerial: next }
+    });
+    return formatCostingDocumentCode(p, year, next);
+  });
+}
+async function noteIssuedCostingDocumentCode(code) {
+  const parsed = parseCostingDocumentCode(code);
+  if (!parsed) return;
+  const prisma2 = requirePrisma6();
+  const current = await prisma2.costingDocumentSequence.findUnique({
+    where: { prefix_year: { prefix: parsed.prefix, year: parsed.year } }
+  });
+  const lastSerial = Math.max(current?.lastSerial ?? 0, parsed.serial);
+  await prisma2.costingDocumentSequence.upsert({
+    where: { prefix_year: { prefix: parsed.prefix, year: parsed.year } },
+    create: { prefix: parsed.prefix, year: parsed.year, lastSerial },
+    update: { lastSerial }
+  });
+}
+async function resolveExchangeRateCode(requested) {
+  const trimmed = (requested || "").trim().toUpperCase();
+  if (!trimmed) {
+    return allocateNextCostingDocumentCode(COSTING_FX_SEQUENCE_PREFIX);
+  }
+  if (isOfficialSequenceCode(trimmed, COSTING_FX_SEQUENCE_PREFIX)) {
+    await noteIssuedCostingDocumentCode(trimmed);
+    return trimmed;
+  }
+  return trimmed;
+}
+
+// src/domain/currencyConversion.ts
+function storedBuyRate(row) {
+  const v = row && typeof row === "object" ? row.buyRate : void 0;
+  if (v === null || v === void 0) return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+function parseBuyRateInput(value) {
+  if (value === void 0) return { ok: true, value: void 0 };
+  if (value === null || value === "") return { ok: true, value: null };
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return { ok: false, error: "buyRate must be a positive number when it is given." };
+  return { ok: true, value: n };
+}
+function buyRateCurrencyError(toCurrency, buyRate) {
+  if (buyRate === null || buyRate === void 0) return null;
+  return normalizeCostingCurrency(toCurrency) === "LE" ? null : "A buy rate can only be stored on a rate to LE (Egyptian pound).";
+}
+function normalizeCostingCurrency(currency) {
+  const c = (currency || "").trim().toUpperCase();
+  if (!c) return "";
+  if (c === "EGP") return "LE";
+  if (c === "EURO") return "EUR";
+  return c;
+}
+
+// src/server/costingExchangeRateRepository.ts
+function validationError(message) {
+  const err = new Error(message);
+  err.code = "VALIDATION_ERROR";
+  return err;
+}
+function assertBuyRateCurrency(toCurrency, buyRate) {
+  const error = buyRateCurrencyError(toCurrency, buyRate);
+  if (error) throw validationError(error);
+}
+function buyRateOrThrow(value) {
+  const parsed = parseBuyRateInput(value);
+  if (parsed.ok === false) {
+    const err = new Error(parsed.error);
+    err.code = "VALIDATION_ERROR";
+    throw err;
+  }
+  return parsed.value;
+}
+function buyRateData(value) {
+  if (value === void 0) return {};
+  return { buyRate: value === null ? null : new import_client3.Prisma.Decimal(String(value)) };
+}
+function requirePrisma7() {
+  const prisma2 = getPrisma();
+  if (!prisma2) throw new Error("PostgreSQL is not configured or not reachable.");
+  return prisma2;
+}
+function actorLabel2(actor) {
+  return actor.name || actor.email || actor.id || "system";
+}
+async function appendFxAudit(entityId, action, actor, oldValue, newValue, message) {
+  const prisma2 = requirePrisma7();
+  await prisma2.auditEvent.create({
+    data: {
+      actorId: actor.id,
+      actorName: actorLabel2(actor),
+      entity: "CostingExchangeRate",
+      entityId,
+      action,
+      oldValue: oldValue != null ? oldValue : void 0,
+      newValue: newValue != null ? newValue : void 0,
+      message
+    }
+  });
+}
+async function createCostingExchangeRate(data, actor) {
+  const prisma2 = requirePrisma7();
+  const buyRate = buyRateOrThrow(data.buyRate);
+  const fromCurrency = normalizeCostingCurrency(data.fromCurrency);
+  const toCurrency = normalizeCostingCurrency(data.toCurrency);
+  if (!fromCurrency || !toCurrency) {
+    const err = new Error("fromCurrency and toCurrency are required.");
+    err.code = "VALIDATION_ERROR";
+    throw err;
+  }
+  if (fromCurrency === toCurrency) {
+    const err = new Error("fromCurrency and toCurrency must be different.");
+    err.code = "VALIDATION_ERROR";
+    throw err;
+  }
+  assertBuyRateCurrency(toCurrency, buyRate);
+  const rateNum = Number(data.rate);
+  if (!Number.isFinite(rateNum) || rateNum <= 0) {
+    const err = new Error("rate must be a positive number entered by Costing Team.");
+    err.code = "VALIDATION_ERROR";
+    throw err;
+  }
+  const name = (data.name || "").trim() || `${fromCurrency} \u2192 ${toCurrency}`;
+  let lastError;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const code = await resolveExchangeRateCode(data.code);
+    try {
+      const created = await prisma2.costingExchangeRate.create({
+        data: {
+          code,
+          name,
+          description: data.description,
+          fromCurrency,
+          toCurrency,
+          rate: new import_client3.Prisma.Decimal(String(rateNum)),
+          ...buyRateData(buyRate),
+          effectiveFrom: data.effectiveFrom ? new Date(data.effectiveFrom) : null,
+          effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : null,
+          sourceReference: data.sourceReference,
+          changeNotes: data.changeNotes,
+          workflowStatus: "DRAFT",
+          createdBy: actorLabel2(actor)
+        }
+      });
+      await appendFxAudit(created.id, "COSTING_EXCHANGE_RATE_CREATED", actor, void 0, { code });
+      return created;
+    } catch (err) {
+      lastError = err;
+      const codeName = err.code;
+      if (codeName === "P2002" && !(data.code || "").trim()) continue;
+      throw err;
+    }
+  }
+  throw lastError;
+}
+async function transitionExchangeRate(id, from, to, actor) {
+  const prisma2 = requirePrisma7();
+  const existing = await prisma2.costingExchangeRate.findUnique({ where: { id } });
+  if (!existing) {
+    const err = new Error("Exchange rate not found.");
+    err.code = "NOT_FOUND";
+    throw err;
+  }
+  if (!from.includes(existing.workflowStatus)) {
+    const err = new Error(`Cannot transition exchange rate from ${existing.workflowStatus} to ${to}.`);
+    err.code = "INVALID_WORKFLOW_TRANSITION";
+    throw err;
+  }
+  const workflowStatus = to === "VALIDATED" ? "VALIDATION" : to;
+  const stamp = {
+    workflowStatus,
+    updatedBy: actorLabel2(actor)
+  };
+  if (to === "SUBMITTED") {
+    stamp.submittedBy = actorLabel2(actor);
+    stamp.submittedAt = /* @__PURE__ */ new Date();
+  }
+  if (to === "VALIDATED") {
+    stamp.validatedBy = actorLabel2(actor);
+    stamp.validatedAt = /* @__PURE__ */ new Date();
+  }
+  if (to === "APPROVED") {
+    stamp.approvedBy = actorLabel2(actor);
+    stamp.approvedAt = /* @__PURE__ */ new Date();
+  }
+  if (to === "ACTIVE") {
+    stamp.activatedAt = /* @__PURE__ */ new Date();
+  }
+  const updated = await prisma2.costingExchangeRate.update({ where: { id }, data: stamp });
+  await appendFxAudit(id, `COSTING_EXCHANGE_RATE_${to}`, actor, { workflowStatus: existing.workflowStatus }, { workflowStatus: to });
+  return updated;
+}
+var submitCostingExchangeRate = (id, actor) => transitionExchangeRate(id, ["DRAFT", "VALIDATION"], "SUBMITTED", actor);
+
+// src/server/marketMetalImportRepository.ts
+init_db();
+
+// src/server/fileStorage.ts
+var import_node_path = __toESM(require("node:path"), 1);
+var import_node_fs = require("node:fs");
+var import_node_crypto3 = __toESM(require("node:crypto"), 1);
+init_db();
+
+// src/platform/errors/domainError.ts
+var DomainError = class extends Error {
+  constructor(code, message, details) {
+    super(message);
+    this.name = "DomainError";
+    this.code = code;
+    this.details = details;
+  }
+};
+function issue(code, message, details) {
+  return new DomainError(code, message, details);
+}
+
+// src/server/fileStorage.ts
+var STORAGE_ROOT = import_node_path.default.resolve(process.env.STORAGE_ROOT || import_node_path.default.join(process.cwd(), ".storage"));
+function safeStoragePath(storageKey) {
+  const key = String(storageKey || "").trim();
+  if (!key || key.includes("\\") || key.includes("..") || import_node_path.default.isAbsolute(key)) throw issue("VALIDATION_FAILED", "Invalid storage key.");
+  const resolved = import_node_path.default.resolve(STORAGE_ROOT, key);
+  if (!resolved.startsWith(`${STORAGE_ROOT}${import_node_path.default.sep}`)) throw issue("VALIDATION_FAILED", "Invalid storage key.");
+  return resolved;
+}
+function assertMagicBytes(mimeType, content) {
+  const starts = (value) => content.subarray(0, value.length).toString("ascii") === value;
+  const isPng = content.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  const isJpeg = content.subarray(0, 3).equals(Buffer.from([255, 216, 255]));
+  const isZip = content.subarray(0, 2).toString("ascii") === "PK";
+  if (mimeType === "application/pdf" && !starts("%PDF-")) throw issue("VALIDATION_FAILED", "PDF content signature is invalid.");
+  if (mimeType === "image/png" && !isPng) throw issue("VALIDATION_FAILED", "PNG content signature is invalid.");
+  if (mimeType === "image/jpeg" && !isJpeg) throw issue("VALIDATION_FAILED", "JPEG content signature is invalid.");
+  if ((mimeType.includes("spreadsheet") || mimeType.includes("excel") || mimeType.includes("zip")) && !isZip) throw issue("VALIDATION_FAILED", "Workbook content signature is invalid.");
+}
+async function writeStoredFile(actor, input) {
+  const prisma2 = getPrisma();
+  if (!prisma2) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
+  if (!actor.id && !actor.email && !actor.name) throw issue("UNAUTHORIZED", "Sign in is required.");
+  if (!Buffer.isBuffer(input.content) || input.content.byteLength === 0) throw issue("VALIDATION_FAILED", "File content is required.");
+  if (input.content.byteLength > 10 * 1024 * 1024) throw issue("VALIDATION_FAILED", "Files are limited to 10 MB.");
+  const fileName = String(input.fileName || "upload.bin").replace(/[\\/\r\n\0]/g, "_").trim() || "upload.bin";
+  const mimeType = String(input.mimeType || "application/octet-stream").split(";")[0].trim().toLowerCase();
+  assertMagicBytes(mimeType, input.content);
+  const sha256 = import_node_crypto3.default.createHash("sha256").update(input.content).digest("hex");
+  const storageKey = `${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}/${import_node_crypto3.default.randomUUID()}-${fileName}`;
+  const target = safeStoragePath(storageKey);
+  await import_node_fs.promises.mkdir(import_node_path.default.dirname(target), { recursive: true });
+  await import_node_fs.promises.writeFile(target, input.content, { flag: "wx" });
+  try {
+    const stored = await prisma2.storedFile.create({ data: { storageKey, fileName, mimeType, sizeBytes: input.content.byteLength, sha256, ownerCustomerId: input.ownerCustomerId || null, uploadedById: actor.id || actor.email || null } });
+    return stored;
+  } catch (err) {
+    await import_node_fs.promises.rm(target, { force: true });
+    throw err;
+  }
+}
+
+// src/domain/lmeOfficialPriceImport.ts
+var LME_INSTRUMENTS = [
+  { code: "COPPER", name: "Copper", costingUsage: "CABLE_COPPER", sortOrder: 1 },
+  { code: "ALUMINIUM", name: "Aluminium", costingUsage: "CABLE_ALUMINIUM", sortOrder: 2 },
+  { code: "NICKEL", name: "Nickel", costingUsage: "NONE", sortOrder: 3 },
+  { code: "ZINC", name: "Zinc", costingUsage: "NONE", sortOrder: 4 },
+  { code: "LEAD", name: "Lead", costingUsage: "NONE", sortOrder: 5 },
+  { code: "TIN", name: "Tin", costingUsage: "NONE", sortOrder: 6 },
+  { code: "AL_ALLOY", name: "Al Alloy", costingUsage: "NONE", sortOrder: 7 },
+  { code: "NASAAC", name: "NASAAC", costingUsage: "NONE", sortOrder: 8 },
+  { code: "COBALT", name: "Cobalt", costingUsage: "NONE", sortOrder: 9 },
+  { code: "MOLYBDENUM", name: "Molybdenum", costingUsage: "NONE", sortOrder: 10 },
+  { code: "US_ALUMINIUM_PREMIUM", name: "US Aluminium Premium", costingUsage: "NONE", sortOrder: 11 }
+];
+var LME_OFFICIAL_FIXTURE_TEXT = [
+  "LME Official Prices",
+  "09 Sep 26 | Cash Ask | 3M Ask",
+  "Copper (09 Sep 26) | 14672.00 | 14632.00",
+  "Aluminium (09 Sep 26) | 3352.00 | 3338.00",
+  "Nickel (09 Sep 26) | 16675.00 | 16830.00",
+  "Zinc (09 Sep 26) | 4186.00 | 4036.00",
+  "Lead (09 Sep 26) | 1871.00 | 1908.00",
+  "Tin (09 Sep 26) | 55000.00 | 55150.00",
+  "Al Alloy (09 Sep 26) | 3200.00 | 3200.00",
+  "NASAAC (09 Sep 26) | 2750.00 | 2750.00",
+  "Cobalt (09 Sep 26) | 43250.00 | 43690.00",
+  "Molybdenum (Suspended) (08 Mar 19) | 26000.00 | 26000.00",
+  "US Aluminium Premium (30 Sep 16) | |"
+].join("\n");
+var MONTHS2 = {
+  jan: "01",
+  feb: "02",
+  mar: "03",
+  apr: "04",
+  may: "05",
+  jun: "06",
+  jul: "07",
+  aug: "08",
+  sep: "09",
+  oct: "10",
+  nov: "11",
+  dec: "12"
+};
+function parseLmeDate(token) {
+  const match = token.trim().match(/(\d{1,2})\s+([A-Za-z]{3})\s+(\d{2})/);
+  if (!match) return null;
+  const month = MONTHS2[match[2].toLowerCase()];
+  if (!month) return null;
+  const year = Number(match[3]) >= 70 ? `19${match[3]}` : `20${match[3]}`;
+  return `${year}-${month}-${match[1].padStart(2, "0")}`;
+}
+function parseAmount(token) {
+  const raw = (token || "").trim();
+  if (!raw) return null;
+  const n = Number(raw.replace(/,/g, ""));
+  return Number.isFinite(n) ? n : null;
+}
+function instrumentForLabel(label) {
+  const cleaned = label.replace(/\(suspended\)/i, "").replace(/\([^)]*\)/g, "").trim().toLowerCase();
+  return LME_INSTRUMENTS.find((row) => row.name.toLowerCase() === cleaned) || LME_INSTRUMENTS.find((row) => cleaned.startsWith(row.name.toLowerCase())) || null;
+}
+function parseLmeOfficialPriceTable(text) {
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const sheetDate = parseLmeDate(lines.find((line) => /^\d{1,2}\s+[A-Za-z]{3}\s+\d{2}/.test(line)) || "");
+  const rows = [];
+  for (const line of lines) {
+    if (/^lme official/i.test(line) || /cash ask/i.test(line)) continue;
+    const parts = line.split("|").map((part) => part.trim());
+    if (parts.length < 2) continue;
+    const label = parts[0];
+    const instrument = instrumentForLabel(label);
+    if (!instrument) continue;
+    const dateInLabel = label.match(/\(([^)]+)\)\s*$/);
+    const quoteDate = dateInLabel ? parseLmeDate(dateInLabel[1]) : sheetDate;
+    const cashAsk = parseAmount(parts[1]);
+    const threeMonthAsk = parseAmount(parts[2]);
+    const suspended = /suspended/i.test(label);
+    const blankCash = cashAsk == null;
+    const low = blankCash || suspended || !quoteDate;
+    rows.push({
+      code: instrument.code,
+      name: instrument.name,
+      costingUsage: instrument.costingUsage,
+      quoteDate,
+      cashAsk,
+      threeMonthAsk,
+      suspended,
+      blankCash,
+      confidence: low ? "LOW" : "HIGH"
+    });
+  }
+  const confidence = rows.length === LME_INSTRUMENTS.length && rows.every((row) => row.confidence === "HIGH" || row.blankCash || row.suspended) ? rows.some((row) => row.confidence === "LOW") ? "LOW" : "HIGH" : "LOW";
+  return { sheetDate, confidence, rows };
+}
+
+// src/server/marketMetalImportRepository.ts
+function requirePrisma8() {
+  const prisma2 = getPrisma();
+  if (!prisma2) throw new Error("PostgreSQL is not configured or not reachable.");
+  return prisma2;
+}
+function actorLabel3(actor) {
+  return actor.name || actor.email || actor.id || "system";
+}
+async function createMarketMetalImport(input, actor) {
+  const prisma2 = requirePrisma8();
+  const extracted = input.tableText?.trim() ? parseLmeOfficialPriceTable(input.tableText) : { sheetDate: null, confidence: "LOW", rows: [] };
+  const image = input.imageBase64 ? Buffer.from(input.imageBase64, "base64") : null;
+  const stored = image ? await writeStoredFile(actor, { fileName: input.sourceFileName || "market-metal-import.bin", mimeType: input.mimeType || "application/octet-stream", content: image }) : null;
+  const batch = await prisma2.marketMetalImportBatch.create({
+    data: {
+      status: "IN_REVIEW",
+      sourceFileName: input.sourceFileName || null,
+      mimeType: input.mimeType || null,
+      image: null,
+      storedFileId: stored?.id || null,
+      extractedJson: extracted,
+      quoteDate: extracted.sheetDate ? new Date(extracted.sheetDate) : null,
+      confidence: extracted.confidence,
+      createdBy: actorLabel3(actor),
+      rows: {
+        create: await rowsForExtract(extracted.rows)
+      }
+    },
+    include: { rows: { include: { instrument: true } } }
+  });
+  return batch;
+}
+async function rowsForExtract(rows) {
+  const prisma2 = requirePrisma8();
+  const instruments = await prisma2.marketMetalInstrument.findMany();
+  const byCode = new Map(instruments.map((row) => [row.code, row]));
+  return rows.flatMap((row) => {
+    const instrument = byCode.get(row.code);
+    if (!instrument || !row.quoteDate) return [];
+    return [{
+      instrumentId: instrument.id,
+      quoteDate: new Date(row.quoteDate),
+      cashAsk: row.cashAsk,
+      threeMonthAsk: row.threeMonthAsk,
+      suspended: row.suspended,
+      blankCash: row.blankCash,
+      status: "IN_REVIEW",
+      isCurrent: false
+    }];
+  });
+}
+
+// src/server/market/marketPriceStore.ts
+function requirePrisma9() {
+  const prisma2 = getPrisma();
+  if (!prisma2) throw new Error("PostgreSQL is not configured or not reachable.");
+  return prisma2;
+}
+var utcDay = (day) => /* @__PURE__ */ new Date(`${day}T00:00:00Z`);
+async function changeStatus(change) {
+  const prisma2 = requirePrisma9();
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const row = await prisma2.adminSetting.findUnique({ where: { key: MARKET_PRICE_STATUS_KEY } });
+    const next = change(readMarketPriceStatus(row?.valueJson));
+    if (!next) return false;
+    const valueJson = next;
+    if (!row) {
+      try {
+        await prisma2.adminSetting.create({ data: { key: MARKET_PRICE_STATUS_KEY, valueJson } });
+        return true;
+      } catch (err) {
+        if (err.code === "P2002") continue;
+        throw err;
+      }
+    }
+    const done = await prisma2.adminSetting.updateMany({
+      where: { key: MARKET_PRICE_STATUS_KEY, version: row.version },
+      data: { valueJson, version: { increment: 1 } }
+    });
+    if (done.count === 1) return true;
+  }
+  throw new Error("The market price status kept changing under this run. Try again.");
+}
+var prismaMarketPriceStore = {
+  async readStatus() {
+    const row = await requirePrisma9().adminSetting.findUnique({ where: { key: MARKET_PRICE_STATUS_KEY } });
+    return readMarketPriceStatus(row?.valueJson);
+  },
+  claimRun(kind, now, leaseMs) {
+    return changeStatus((current) => {
+      const until = current[kind].runningUntil ? Date.parse(current[kind].runningUntil) : Number.NaN;
+      if (Number.isFinite(until) && until > now.getTime()) return null;
+      return { ...current, [kind]: { ...current[kind], runningUntil: new Date(now.getTime() + leaseMs).toISOString() } };
+    });
+  },
+  async saveKindStatus(kind, update) {
+    await changeStatus((current) => ({ ...current, [kind]: update(current[kind]) }));
+  },
+  // Any state: a rate of the same pair, date and values (draft, submitted, approved, active, inactive or superseded)
+  // is not fetched again as a new draft. The rate table has no REJECTED state; a rate a Costing manager takes out of
+  // use stays stored, so its value is not drafted again either (as a rejected LME import below).
+  async fxRateStored(draft) {
+    const rows = await requirePrisma9().costingExchangeRate.findMany({
+      where: { fromCurrency: draft.fromCurrency, toCurrency: draft.toCurrency, effectiveFrom: utcDay(draft.effectiveFrom) }
+    });
+    return fxDraftAlreadyStored(rows.map((r) => ({ rate: r.rate, buyRate: storedBuyRate(r) })), draft);
+  },
+  async createFxDraft(draft, actor) {
+    const created = await createCostingExchangeRate(
+      {
+        fromCurrency: draft.fromCurrency,
+        toCurrency: draft.toCurrency,
+        rate: draft.rate,
+        buyRate: draft.buyRate,
+        effectiveFrom: draft.effectiveFrom,
+        sourceReference: draft.sourceReference,
+        changeNotes: draft.changeNotes
+      },
+      actor
+    );
+    await submitCostingExchangeRate(created.id, actor);
+    return { id: created.id, code: created.code };
+  },
+  // Any state of the import and its rows, REJECTED included, as for rates: a rejected LME import is not fetched again
+  // as a new draft for the same date and prices, so a Costing manager's rejection sticks.
+  async metalPricesStored(draft) {
+    const rows = await requirePrisma9().marketMetalPrice.findMany({
+      where: { quoteDate: utcDay(draft.date), instrument: { code: { in: ["COPPER", "ALUMINIUM"] } } },
+      select: { importBatchId: true, cashAsk: true, instrument: { select: { code: true } } }
+    });
+    return metalDraftAlreadyStored(rows.map((r) => ({ importBatchId: r.importBatchId, instrumentCode: r.instrument.code, cashAsk: r.cashAsk })), draft);
+  },
+  async createMetalDraft(draft, actor) {
+    const instruments = await requirePrisma9().marketMetalInstrument.count({ where: { code: { in: ["COPPER", "ALUMINIUM"] } } });
+    if (instruments < 2) throw new Error("The LME instruments Copper and Aluminium are not set up in Master Data.");
+    const batch = await createMarketMetalImport({ sourceFileName: draft.sourceName, mimeType: "text/plain", tableText: lmeTableText(draft) }, actor);
+    return { id: batch.id };
+  }
+};
+
+// src/server/market/marketPriceJobs.ts
+var MARKET_PRICE_JOB = "MARKET_PRICE_FETCH";
+function marketScheduleSettings(env = process.env) {
+  const fxHour = hourSetting(env.MARKET_FX_HOUR, FX_HOUR_DEFAULT);
+  return {
+    enabled: marketAutoFetchEnabled(env.MARKET_PRICE_AUTO_FETCH),
+    fxHour,
+    fxUntilHour: Math.max(hourSetting(env.MARKET_FX_UNTIL_HOUR, FX_UNTIL_HOUR_DEFAULT), fxHour + 1),
+    lmeHour: hourSetting(env.MARKET_LME_HOUR, LME_HOUR_DEFAULT)
+  };
+}
+function dueMarketJobs(now, status, settings) {
+  if (!settings.enabled) return [];
+  const out = [];
+  if (fxFetchDue(now, status.FX, settings.fxHour, settings.fxUntilHour)) out.push({ kind: "FX", key: `${MARKET_PRICE_JOB}:FX:${fxRetrySlot(now)}` });
+  if (lmeFetchDue(now, status.LME, settings.lmeHour)) out.push({ kind: "LME", key: `${MARKET_PRICE_JOB}:LME:${lmeRetrySlot(now)}` });
+  return out;
+}
+var defaultTickDeps = () => ({
+  now: () => /* @__PURE__ */ new Date(),
+  readStatus: () => prismaMarketPriceStore.readStatus(),
+  enqueue: ({ kind, key }) => enqueueJob({ type: MARKET_PRICE_JOB, payload: { kind, trigger: "schedule" }, idempotencyKey: key, maxAttempts: 1 }),
+  settings: marketScheduleSettings()
+});
+async function tickMarketPriceSchedule(deps = defaultTickDeps()) {
+  if (!deps.settings.enabled) return [];
+  const due = dueMarketJobs(deps.now(), await deps.readStatus(), deps.settings);
+  for (const job of due) await deps.enqueue(job);
+  return due.map((j) => j.kind);
+}
+async function runMarketPriceJob(payload, deps) {
+  const kind = payload && typeof payload === "object" ? payload.kind : void 0;
+  if (kind !== "FX" && kind !== "LME") throw new Error("MARKET_PRICE_FETCH payload requires kind FX or LME.");
+  return refreshMarketPrices(kind, { by: "schedule" }, deps ?? { now: () => /* @__PURE__ */ new Date(), store: prismaMarketPriceStore });
+}
+
 // src/server/importCenter/fieldCatalog.ts
 function field(f) {
   return f;
@@ -5432,21 +6536,8 @@ function isRawSourceType(value) {
 }
 
 // src/server/importCenter/jobs.ts
-var import_client4 = require("@prisma/client");
+var import_client5 = require("@prisma/client");
 init_db();
-
-// src/platform/errors/domainError.ts
-var DomainError = class extends Error {
-  constructor(code, message, details) {
-    super(message);
-    this.name = "DomainError";
-    this.code = code;
-    this.details = details;
-  }
-};
-function issue(code, message, details) {
-  return new DomainError(code, message, details);
-}
 
 // src/server/importCenter/lifecycle.ts
 var ALLOWED_TRANSITIONS = {
@@ -5478,7 +6569,7 @@ init_db();
 init_jobQueue();
 
 // src/server/importCenter/fileIntake.ts
-var import_node_path = __toESM(require("node:path"), 1);
+var import_node_path2 = __toESM(require("node:path"), 1);
 init_db();
 
 // src/services/importFileSecurity.ts
@@ -5491,12 +6582,12 @@ var IMPORT_FILE_LIMITS = {
 
 // src/server/importCenter/fileIntake.ts
 function storageRootDir() {
-  return import_node_path.default.resolve(process.env.STORAGE_ROOT || import_node_path.default.join(process.cwd(), ".storage"));
+  return import_node_path2.default.resolve(process.env.STORAGE_ROOT || import_node_path2.default.join(process.cwd(), ".storage"));
 }
-function safeStoragePath(storageKey) {
+function safeStoragePath2(storageKey) {
   const root = storageRootDir();
-  const resolved = import_node_path.default.resolve(root, storageKey);
-  if (!resolved.startsWith(`${root}${import_node_path.default.sep}`)) {
+  const resolved = import_node_path2.default.resolve(root, storageKey);
+  if (!resolved.startsWith(`${root}${import_node_path2.default.sep}`)) {
     throw issue("VALIDATION_FAILED", "Invalid storage key.");
   }
   return resolved;
@@ -5701,7 +6792,7 @@ async function resolveSheetFile(sheetId) {
   for (const m2 of confirmed) if (m2.targetField) mapping.set(m2.sourceColumnKey, m2.targetField);
   const isCsv = sheet.file.storedFile.fileName.toLowerCase().endsWith(".csv");
   return {
-    file: { path: safeStoragePath(sheet.file.storedFile.storageKey), kind: isCsv ? "csv" : "xlsx" },
+    file: { path: safeStoragePath2(sheet.file.storedFile.storageKey), kind: isCsv ? "csv" : "xlsx" },
     sheetIndex: sheet.sheetIndex,
     headerRowNumber: sheet.headerRowNumber ?? 1,
     dataType,
@@ -5866,7 +6957,7 @@ async function* stagedNormalizedRows(batchId, selectedDataType) {
     if (rows.length < PAGE_SIZE) return;
   }
 }
-function str(v) {
+function str2(v) {
   return v === null || v === void 0 || v === "" ? null : String(v);
 }
 async function upsertSourceMaterials(batchId, materialNumbers) {
@@ -5903,7 +6994,7 @@ async function writeComponentNotInMasterIssues(batchId, rawMaterialCodes) {
   };
   for (const dataType of ["c2_dbom_item", "c2_mbom"]) {
     for await (const row of stagedNormalizedRows(batchId, dataType)) {
-      const componentNo = str(row.n.componentNo);
+      const componentNo = str2(row.n.componentNo);
       if (!componentNo || rawMaterialCodes.has(componentNo)) continue;
       buffer.push({
         batchId,
@@ -5928,8 +7019,8 @@ async function buildRelations(batchId) {
   const materialNumbers = /* @__PURE__ */ new Set();
   const routingKeys = /* @__PURE__ */ new Set();
   for await (const row of stagedNormalizedRows(batchId, "c2_cable")) {
-    const materialNumber = str(row.n.materialNumber);
-    const putUp = str(row.n.putUp);
+    const materialNumber = str2(row.n.materialNumber);
+    const putUp = str2(row.n.putUp);
     if (materialNumber) materialNumbers.add(materialNumber);
     if (materialNumber && putUp) {
       drafts.push({ relationType: "CABLE_PUTUP", fromType: "CABLE", fromKey: materialNumber, toType: "PUTUP", toKey: putUp, resolved: false, sourceRowId: row.id });
@@ -5937,8 +7028,8 @@ async function buildRelations(batchId) {
   }
   const stagedPutUpCodes = /* @__PURE__ */ new Set();
   for await (const row of stagedNormalizedRows(batchId, "c2_putup_drum")) {
-    const putUpCode = str(row.n.putUpCode);
-    const drumCode = str(row.n.drumCode);
+    const putUpCode = str2(row.n.putUpCode);
+    const drumCode = str2(row.n.drumCode);
     if (putUpCode) stagedPutUpCodes.add(putUpCode);
     if (putUpCode && drumCode) {
       drafts.push({ relationType: "PUTUP_DRUM", fromType: "PUTUP", fromKey: putUpCode, toType: "DRUM", toKey: drumCode, resolved: false, sourceRowId: row.id });
@@ -5948,16 +7039,16 @@ async function buildRelations(batchId) {
     if (draft.relationType === "CABLE_PUTUP") draft.resolved = stagedPutUpCodes.has(draft.toKey);
   }
   for await (const row of stagedNormalizedRows(batchId, "c2_drum_usage")) {
-    const materialNumber = str(row.n.materialNumber);
-    const drumCode = str(row.n.drumCode);
+    const materialNumber = str2(row.n.materialNumber);
+    const drumCode = str2(row.n.drumCode);
     if (materialNumber) materialNumbers.add(materialNumber);
     if (materialNumber && drumCode) {
       drafts.push({ relationType: "MATERIAL_DRUM_USAGE", fromType: "MATERIAL", fromKey: materialNumber, toType: "DRUM", toKey: drumCode, resolved: false, sourceRowId: row.id });
     }
   }
   for await (const row of stagedNormalizedRows(batchId, "c2_dbom")) {
-    const materialNumber = str(row.n.materialNumber);
-    const variant = str(row.n.variant) ?? "0";
+    const materialNumber = str2(row.n.materialNumber);
+    const variant = str2(row.n.variant) ?? "0";
     if (materialNumber) {
       materialNumbers.add(materialNumber);
       drafts.push({
@@ -5974,10 +7065,10 @@ async function buildRelations(batchId) {
   }
   const componentFirstRow = /* @__PURE__ */ new Map();
   for await (const row of stagedNormalizedRows(batchId, "c2_dbom_item")) {
-    const materialNumber = str(row.n.materialNumber);
-    const variant = str(row.n.variant) ?? "0";
-    const position = str(row.n.position);
-    const componentNo = str(row.n.componentNo);
+    const materialNumber = str2(row.n.materialNumber);
+    const variant = str2(row.n.variant) ?? "0";
+    const position = str2(row.n.position);
+    const componentNo = str2(row.n.componentNo);
     if (materialNumber) materialNumbers.add(materialNumber);
     if (materialNumber && position) {
       drafts.push({
@@ -5993,8 +7084,8 @@ async function buildRelations(batchId) {
     if (componentNo && !componentFirstRow.has(componentNo)) componentFirstRow.set(componentNo, row.id);
   }
   for await (const row of stagedNormalizedRows(batchId, "c2_routing")) {
-    const materialNumber = str(row.n.materialNumber);
-    const variant = str(row.n.variant) ?? "0";
+    const materialNumber = str2(row.n.materialNumber);
+    const variant = str2(row.n.variant) ?? "0";
     if (materialNumber) {
       materialNumbers.add(materialNumber);
       routingKeys.add(`${materialNumber}|${variant}`);
@@ -6010,11 +7101,11 @@ async function buildRelations(batchId) {
     }
   }
   for await (const row of stagedNormalizedRows(batchId, "c2_mbom")) {
-    const materialNumber = str(row.n.materialNumber);
-    const routingVariant = str(row.n.routingVariant) ?? "0";
-    const operationNo = str(row.n.operationNo);
-    const item = str(row.n.item);
-    const componentNo = str(row.n.componentNo);
+    const materialNumber = str2(row.n.materialNumber);
+    const routingVariant = str2(row.n.routingVariant) ?? "0";
+    const operationNo = str2(row.n.operationNo);
+    const item = str2(row.n.item);
+    const componentNo = str2(row.n.componentNo);
     if (materialNumber) materialNumbers.add(materialNumber);
     if (materialNumber && operationNo && item) {
       const mbomKey = `${materialNumber}|${routingVariant}|${operationNo}|${item}`;
@@ -6041,7 +7132,7 @@ async function buildRelations(batchId) {
   }
   const stagedDrumCodes = /* @__PURE__ */ new Set();
   for await (const row of stagedNormalizedRows(batchId, "c2_drum")) {
-    const drumCode = str(row.n.drumCode);
+    const drumCode = str2(row.n.drumCode);
     if (drumCode) stagedDrumCodes.add(drumCode);
   }
   const drumCodesNeeded = [
@@ -6146,7 +7237,7 @@ var AUDIT_MIGRATION_NOTE = {
 };
 
 // src/server/importCenter/batchService.ts
-var import_node_crypto4 = __toESM(require("node:crypto"), 1);
+var import_node_crypto5 = __toESM(require("node:crypto"), 1);
 init_db();
 init_jobQueue();
 
@@ -6270,8 +7361,8 @@ var TYPE_SIGNATURES = {
 init_db();
 
 // src/server/importCenter/promotion.ts
-var import_node_crypto3 = __toESM(require("node:crypto"), 1);
-var import_client3 = require("@prisma/client");
+var import_node_crypto4 = __toESM(require("node:crypto"), 1);
+var import_client4 = require("@prisma/client");
 init_db();
 init_jobQueue();
 var PROMOTION_CHUNK_SIZE = 1e3;
@@ -6319,17 +7410,17 @@ function entityOf(result, name) {
 function targetOf(result, name) {
   return result.targets[name] ??= { toInsert: 0, unchanged: 0 };
 }
-function str2(v) {
+function str3(v) {
   return v === null || v === void 0 || v === "" ? null : String(v).trim() === "" ? null : String(v);
 }
 function intOf(v) {
-  const x = str2(v);
+  const x = str3(v);
   if (x === null) return null;
   const n = Number(x);
   return Number.isFinite(n) ? Math.trunc(n) : null;
 }
 function dateOf(v) {
-  const x = str2(v);
+  const x = str3(v);
   if (!x) return null;
   const d = new Date(x);
   return Number.isNaN(d.getTime()) ? null : d;
@@ -6338,7 +7429,7 @@ function boolOf(v) {
   return v === true || v === false ? v : null;
 }
 function numOf(v) {
-  const x = str2(v);
+  const x = str3(v);
   if (x === null) return null;
   const n = Number(x);
   return Number.isFinite(n) ? n : null;
@@ -6509,7 +7600,7 @@ async function computeMasterContentHash() {
     }),
     prisma2.rawMaterial.findMany({ select: { code: true }, orderBy: { code: "asc" } })
   ]);
-  const h = import_node_crypto3.default.createHash("sha256");
+  const h = import_node_crypto4.default.createHash("sha256");
   const byKey = (rows, key) => [...rows].sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
   for (const c of byKey(cables, (r) => r.materialNumber)) h.update(`C|${c.materialNumber}|${c.description ?? ""}|${num(c.diameter)}|${num(c.weight)}
 `);
@@ -6547,7 +7638,7 @@ async function loadGroupFlags(sheetIds, mField, vField) {
   const out = /* @__PURE__ */ new Map();
   if (sheetIds.length === 0) return out;
   const prisma2 = getPrisma();
-  const rows = await prisma2.$queryRaw(import_client3.Prisma.sql`
+  const rows = await prisma2.$queryRaw(import_client4.Prisma.sql`
     SELECT r."normalizedJson"->>${mField} AS m,
            COALESCE(NULLIF(r."normalizedJson"->>${vField}, ''), '0') AS v,
            bool_or(r.status IN ('ERROR', 'SKIPPED')) AS has_error,
@@ -6556,7 +7647,7 @@ async function loadGroupFlags(sheetIds, mField, vField) {
              SELECT 1 FROM "ValidationIssue" vi WHERE vi."rowId" = r.id AND vi.code = 'NEGATIVE_VALUE'
            )) AS has_neg
     FROM "ImportSourceRow" r
-    WHERE r."sheetId" IN (${import_client3.Prisma.join(sheetIds)}) AND NULLIF(r."normalizedJson"->>${mField}, '') IS NOT NULL
+    WHERE r."sheetId" IN (${import_client4.Prisma.join(sheetIds)}) AND NULLIF(r."normalizedJson"->>${mField}, '') IS NOT NULL
     GROUP BY 1, 2`);
   for (const r of rows) out.set(`${r.m}|${r.v}`, r);
   return out;
@@ -6588,7 +7679,7 @@ function sourceRef(env, row) {
 function planCable(env, row) {
   const hold = simpleHold(row);
   if (hold) return { row, reason: hold, writes: [] };
-  const materialNumber = str2(row.n.materialNumber);
+  const materialNumber = str3(row.n.materialNumber);
   if (!materialNumber) return { row, reason: HELD.ROW_ERROR, writes: [] };
   const master = env.cables.get(materialNumber);
   if (!master) return { row, reason: HELD.NEW_CABLE, writes: [] };
@@ -6615,7 +7706,7 @@ function planCable(env, row) {
       }
     }
   ];
-  const putUp = str2(row.n.putUp);
+  const putUp = str3(row.n.putUp);
   if (putUp) {
     writes.push({
       table: "cablePutUp",
@@ -6628,7 +7719,7 @@ function planCable(env, row) {
 function planDrum(env, row) {
   const hold = simpleHold(row);
   if (hold) return { row, reason: hold, writes: [] };
-  const drumCode = str2(row.n.drumCode);
+  const drumCode = str3(row.n.drumCode);
   if (!drumCode) return { row, reason: HELD.ROW_ERROR, writes: [] };
   const master = env.drums.get(drumCode);
   if (!master) return { row, reason: HELD.NEW_DRUM, writes: [] };
@@ -6664,8 +7755,8 @@ function planDrum(env, row) {
 function planPutUpDrum(env, row) {
   const hold = simpleHold(row);
   if (hold) return { row, reason: hold, writes: [] };
-  const putUpCode = str2(row.n.putUpCode);
-  const drumCode = str2(row.n.drumCode);
+  const putUpCode = str3(row.n.putUpCode);
+  const drumCode = str3(row.n.drumCode);
   if (!putUpCode || !drumCode) return { row, reason: HELD.ROW_ERROR, writes: [] };
   if (!env.drums.has(drumCode)) return { row, reason: HELD.DRUM_NOT_IN_MASTER, writes: [] };
   return {
@@ -6681,11 +7772,11 @@ function planPutUpDrum(env, row) {
           putUpCode,
           drumCode,
           materialCount: intOf(row.n.materialCount),
-          drumClass: str2(row.n.drumClass),
-          drumCategory: str2(row.n.drumCategory),
-          flangeDiameterMm: str2(row.n.flangeDiameterMm),
-          usableWidthMm: str2(row.n.usableWidthMm),
-          maxLoadKg: str2(row.n.maxLoadKg)
+          drumClass: str3(row.n.drumClass),
+          drumCategory: str3(row.n.drumCategory),
+          flangeDiameterMm: str3(row.n.flangeDiameterMm),
+          usableWidthMm: str3(row.n.usableWidthMm),
+          maxLoadKg: str3(row.n.maxLoadKg)
         }
       }
     ]
@@ -6694,8 +7785,8 @@ function planPutUpDrum(env, row) {
 function planUsage(env, row, resolved) {
   const hold = simpleHold(row);
   if (hold) return { row, reason: hold, writes: [] };
-  const materialNumber = str2(row.n.materialNumber);
-  const drumCode = str2(row.n.drumCode);
+  const materialNumber = str3(row.n.materialNumber);
+  const drumCode = str3(row.n.drumCode);
   if (!materialNumber || !drumCode) return { row, reason: HELD.ROW_ERROR, writes: [] };
   if (resolved.get(row.id.toString()) !== true) return { row, reason: HELD.UNRESOLVED, writes: [] };
   if (!env.drums.has(drumCode)) return { row, reason: HELD.DRUM_NOT_IN_MASTER, writes: [] };
@@ -6711,11 +7802,11 @@ function planUsage(env, row, resolved) {
           sourceRowId: row.id,
           materialNumber,
           drumCode,
-          designation: str2(row.n.designation),
-          lcTypeName: str2(row.n.lcTypeName),
-          drumClass: str2(row.n.drumClass),
+          designation: str3(row.n.designation),
+          lcTypeName: str3(row.n.lcTypeName),
+          drumClass: str3(row.n.drumClass),
           timesUsed: intOf(row.n.timesUsed),
-          totalQuantity: str2(row.n.totalQuantity),
+          totalQuantity: str3(row.n.totalQuantity),
           lastUsed: dateOf(row.n.lastUsed)
         }
       }
@@ -6723,9 +7814,9 @@ function planUsage(env, row, resolved) {
   };
 }
 function groupKey(n, variantField) {
-  const m2 = str2(n.materialNumber);
+  const m2 = str3(n.materialNumber);
   if (!m2) return null;
-  return `${m2}|${str2(n[variantField]) ?? "0"}`;
+  return `${m2}|${str3(n[variantField]) ?? "0"}`;
 }
 function planBomHeader(env, row) {
   const key = groupKey(row.n, "variant");
@@ -6743,11 +7834,11 @@ function planBomHeader(env, row) {
         data: {
           importBatchId: env.batchId,
           sourceRowId: row.id,
-          materialNumber: str2(row.n.materialNumber),
-          sourceAltNo: str2(row.n.sourceAltNo),
-          variant: str2(row.n.variant) ?? "0",
-          designation: str2(row.n.designation),
-          type: str2(row.n.type),
+          materialNumber: str3(row.n.materialNumber),
+          sourceAltNo: str3(row.n.sourceAltNo),
+          variant: str3(row.n.variant) ?? "0",
+          designation: str3(row.n.designation),
+          type: str3(row.n.type),
           status: mapRecordStatus(row.n.status, row.n.blocked).status,
           itemCount: intOf(row.n.itemCount),
           sourceCreated: dateOf(row.n.sourceCreated),
@@ -6759,12 +7850,12 @@ function planBomHeader(env, row) {
 }
 function planBomItem(env, row, rawCodes) {
   const key = groupKey(row.n, "variant");
-  const position = str2(row.n.position);
+  const position = str3(row.n.position);
   if (!key || !position) return { row, reason: HELD.ROW_ERROR, writes: [] };
   const state = env.dbomGroups.get(key);
   if (!state || !state.hasHeader) return { row, reason: HELD.UNRESOLVED, writes: [] };
   if (state.reason) return { row, reason: state.reason, writes: [] };
-  const componentNo = str2(row.n.componentNo);
+  const componentNo = str3(row.n.componentNo);
   return {
     row,
     reason: null,
@@ -6778,12 +7869,12 @@ function planBomItem(env, row, rawCodes) {
           sourceRowId: row.id,
           position,
           componentNo,
-          componentDesignation: str2(row.n.componentDesignation),
-          componentType: str2(row.n.componentType),
-          layerPart: str2(row.n.layerPart),
-          elementCount: str2(row.n.elementCount),
-          drumSpoolCount: str2(row.n.drumSpoolCount),
-          materialType: str2(row.n.materialType),
+          componentDesignation: str3(row.n.componentDesignation),
+          componentType: str3(row.n.componentType),
+          layerPart: str3(row.n.layerPart),
+          elementCount: str3(row.n.elementCount),
+          drumSpoolCount: str3(row.n.drumSpoolCount),
+          materialType: str3(row.n.materialType),
           rawMaterialCode: componentNo && rawCodes.has(componentNo) ? componentNo : null
         }
       }
@@ -6806,12 +7897,12 @@ function planRoutingHeader(env, row) {
         data: {
           importBatchId: env.batchId,
           sourceRowId: row.id,
-          materialNumber: str2(row.n.materialNumber),
-          sourceAltNo: str2(row.n.sourceAltNo),
-          variant: str2(row.n.variant) ?? "0",
+          materialNumber: str3(row.n.materialNumber),
+          sourceAltNo: str3(row.n.sourceAltNo),
+          variant: str3(row.n.variant) ?? "0",
           preferred: boolOf(row.n.preferred),
           status: mapRecordStatus(row.n.status, row.n.blocked).status,
-          lotSize: str2(row.n.lotSize),
+          lotSize: str3(row.n.lotSize),
           operationCount: intOf(row.n.operationCount),
           sourceCreated: dateOf(row.n.sourceCreated),
           sourceChanged: dateOf(row.n.sourceChanged)
@@ -6822,14 +7913,14 @@ function planRoutingHeader(env, row) {
 }
 function planMbomLine(env, row, rawCodes) {
   const key = groupKey(row.n, "routingVariant");
-  const operationNo = str2(row.n.operationNo);
-  const item = str2(row.n.item);
-  const operationType = str2(row.n.operationType);
+  const operationNo = str3(row.n.operationNo);
+  const item = str3(row.n.item);
+  const operationType = str3(row.n.operationType);
   if (!key || !operationNo || !item || !operationType) return { row, reason: HELD.ROW_ERROR, writes: [] };
   const state = env.routingGroups.get(key);
   if (!state || !state.hasHeader) return { row, reason: HELD.UNRESOLVED, writes: [] };
   if (state.reason) return { row, reason: state.reason === HELD.ROUTING_NEGATIVE ? HELD.MBOM_NEGATIVE : state.reason, writes: [] };
-  const componentNo = str2(row.n.componentNo);
+  const componentNo = str3(row.n.componentNo);
   return {
     row,
     reason: null,
@@ -6840,19 +7931,19 @@ function planMbomLine(env, row, rawCodes) {
         data: {
           importBatchId: env.batchId,
           sourceRowId: row.id,
-          materialNumber: str2(row.n.materialNumber),
-          routingVariant: str2(row.n.routingVariant) ?? "0",
+          materialNumber: str3(row.n.materialNumber),
+          routingVariant: str3(row.n.routingVariant) ?? "0",
           operationNo,
-          machine: str2(row.n.machine),
+          machine: str3(row.n.machine),
           operationType,
           item,
           componentNo,
-          componentDesignation: str2(row.n.componentDesignation),
-          componentType: str2(row.n.componentType),
-          quantity: str2(row.n.quantity),
-          quantityInclScrap: str2(row.n.quantityInclScrap),
-          scrapPercent: str2(row.n.scrapPercent),
-          forQuantity: str2(row.n.forQuantity),
+          componentDesignation: str3(row.n.componentDesignation),
+          componentType: str3(row.n.componentType),
+          quantity: str3(row.n.quantity),
+          quantityInclScrap: str3(row.n.quantityInclScrap),
+          scrapPercent: str3(row.n.scrapPercent),
+          forQuantity: str3(row.n.forQuantity),
           rawMaterialCode: componentNo && rawCodes.has(componentNo) ? componentNo : null
         }
       }
@@ -6999,13 +8090,13 @@ async function planChunk(env, stage, rows) {
     case "c2_dbom":
       return rows.map((r) => planBomHeader(env, r));
     case "c2_dbom_item": {
-      const raw = await rawMaterialCodesFor(rows.map((r) => str2(r.n.componentNo)).filter((x) => x !== null));
+      const raw = await rawMaterialCodesFor(rows.map((r) => str3(r.n.componentNo)).filter((x) => x !== null));
       return rows.map((r) => planBomItem(env, r, raw));
     }
     case "c2_routing":
       return rows.map((r) => planRoutingHeader(env, r));
     case "c2_mbom": {
-      const raw = await rawMaterialCodesFor(rows.map((r) => str2(r.n.componentNo)).filter((x) => x !== null));
+      const raw = await rawMaterialCodesFor(rows.map((r) => str3(r.n.componentNo)).filter((x) => x !== null));
       return rows.map((r) => planMbomLine(env, r, raw));
     }
     default:
@@ -7100,16 +8191,16 @@ async function processChunk(env, stage, rows, result, cp) {
 async function listSourceMaterials(batchId, mode) {
   const prisma2 = getPrisma();
   const outcomes = mode === "dry" ? [OUTCOME.dry.insert, OUTCOME.dry.unchanged] : [OUTCOME.execute.insert, OUTCOME.execute.unchanged];
-  const rows = await prisma2.$queryRaw(import_client3.Prisma.sql`
+  const rows = await prisma2.$queryRaw(import_client4.Prisma.sql`
     SELECT m FROM (
       SELECT r."normalizedJson"->>'materialNumber' AS m
       FROM "ImportSourceRow" r JOIN "ImportSourceSheet" s ON s.id = r."sheetId"
-      WHERE r."batchId" = ${batchId} AND r."promotionOutcome" IN (${import_client3.Prisma.join(outcomes)})
+      WHERE r."batchId" = ${batchId} AND r."promotionOutcome" IN (${import_client4.Prisma.join(outcomes)})
         AND s."selectedDataType" IN ('c2_cable','c2_drum_usage','c2_dbom','c2_dbom_item','c2_routing','c2_mbom')
       UNION
       SELECT r."normalizedJson"->>'componentNo' AS m
       FROM "ImportSourceRow" r JOIN "ImportSourceSheet" s ON s.id = r."sheetId"
-      WHERE r."batchId" = ${batchId} AND r."promotionOutcome" IN (${import_client3.Prisma.join(outcomes)})
+      WHERE r."batchId" = ${batchId} AND r."promotionOutcome" IN (${import_client4.Prisma.join(outcomes)})
         AND s."selectedDataType" IN ('c2_dbom_item','c2_mbom')
         AND NOT EXISTS (SELECT 1 FROM "RawMaterial" rm WHERE rm.code = r."normalizedJson"->>'componentNo')
     ) q WHERE m IS NOT NULL AND m <> '' ORDER BY m`);
@@ -7165,7 +8256,7 @@ async function processSourceMaterials(env, result, cp, startAfterKey, progress, 
                 sourceKey: u.materialNumber,
                 operation: "UPDATE",
                 beforeJson: u.before,
-                afterSha256: import_node_crypto3.default.createHash("sha256").update(JSON.stringify(u.after)).digest("hex")
+                afterSha256: import_node_crypto4.default.createHash("sha256").update(JSON.stringify(u.after)).digest("hex")
               }],
               skipDuplicates: true
             });
@@ -7299,7 +8390,7 @@ async function computeStagedFingerprint(batchId) {
   const prisma2 = getPrisma();
   const files = await prisma2.importSourceFile.findMany({ where: { batchId }, select: { sha256: true } });
   const sorted = files.map((f) => f.sha256).sort();
-  return import_node_crypto4.default.createHash("sha256").update(sorted.join("|")).digest("hex");
+  return import_node_crypto5.default.createHash("sha256").update(sorted.join("|")).digest("hex");
 }
 
 // src/server/importCenter/rollback.ts
@@ -7392,9 +8483,11 @@ var RETIRED_INTERNAL_TABS = [
   "reports_analytics",
   "departments",
   "orders_production",
-  "finance_collections"
+  "finance_collections",
+  // R5: the Sales dashboard is part of the Sales home page (/internal); its old link opens the home.
+  "sales_dashboard"
 ];
-var SALES = ["sales_dashboard", "overview", "sales_quotations", "crm", "customer_service", "sales_orders", "order_release"];
+var SALES = ["overview", "sales_quotations", "crm", "customer_service", "sales_orders", "order_release"];
 var TO_ENGINEER = ["overview", "technical_office"];
 var TO_MANAGER = ["overview", "technical_office", "master_data"];
 var COSTING = ["overview", "costing_pricing", "master_data", "audit_trail"];
@@ -7634,7 +8727,7 @@ function notificationRecordPath(input, portal, viewerRoles = []) {
 }
 
 // src/server/userNotificationService.ts
-function requirePrisma6() {
+function requirePrisma10() {
   const prisma2 = getPrisma();
   if (!prisma2) {
     const err = new Error("Database is not configured.");
@@ -7644,7 +8737,7 @@ function requirePrisma6() {
   return prisma2;
 }
 async function fanOutRole(roleCode, input) {
-  const prisma2 = requirePrisma6();
+  const prisma2 = requirePrisma10();
   const members = await prisma2.userRole.findMany({
     where: { role: { code: roleCode } },
     select: { userId: true }
@@ -7683,7 +8776,7 @@ async function withRecordLink(input) {
   let portal = /^CUSTOMER/i.test(input.roleCode || "") ? "customer" : "internal";
   const roles = input.roleCode ? [input.roleCode] : [];
   if (input.userAccountId) {
-    const user = await requirePrisma6().userAccount.findUnique({
+    const user = await requirePrisma10().userAccount.findUnique({
       where: { id: input.userAccountId },
       select: { userType: true, roles: { select: { role: { select: { code: true } } } } }
     });
@@ -7694,7 +8787,7 @@ async function withRecordLink(input) {
   return link ? { ...input, link } : input;
 }
 async function createUserNotification(rawInput) {
-  const prisma2 = requirePrisma6();
+  const prisma2 = requirePrisma10();
   const input = await withRecordLink(rawInput);
   if (input.roleCode && !input.userAccountId) {
     return fanOutRole(input.roleCode, input);
@@ -7749,15 +8842,22 @@ function cableRef(ctx) {
   if (ctx.materialNumber) parts.push(`cable ${ctx.materialNumber}`);
   return parts.length ? ` (${parts.join(", ")})` : "";
 }
-function absolute(path2, baseUrl) {
+var ENGINEER_ASSIGNMENT_EVENTS = /* @__PURE__ */ new Set([
+  "TO_ASSIGNED_TO_ENGINEER",
+  "TO_REASSIGNED_FROM_ENGINEER"
+]);
+function customerNeverNotifiedOf(event) {
+  return ENGINEER_ASSIGNMENT_EVENTS.has(event);
+}
+function absolute(path3, baseUrl) {
   const base = (baseUrl || "").replace(/\/+$/, "");
-  return base ? `${base}${path2}` : path2;
+  return base ? `${base}${path3}` : path3;
 }
 function planWorkflowNotification(event, ctx) {
   const customer = ctx.customerName || "A customer";
   const reason = (ctx.reason || "").trim();
   const inquiryPath = ctx.inquiryId ? notificationPaths.customerInquiry(ctx.inquiryId) : "/customer/inquiries";
-  const inquiryTarget = (path2) => ({ path: path2, entityType: "CommercialInquiry", entityId: ctx.inquiryId ?? null });
+  const inquiryTarget = (path3) => ({ path: path3, entityType: "CommercialInquiry", entityId: ctx.inquiryId ?? null });
   const requestId = (ctx.requestId || "").trim();
   const inquiryId = (ctx.inquiryId || "").trim();
   const technicalOfficeTarget = (opts = {}) => requestId ? {
@@ -8231,15 +9331,19 @@ function renderRuleTemplate(template, event, context, fallback) {
   };
   return template.replace(/\{\{\s*([A-Za-z]+)\s*\}\}/g, (_match, key) => values[key] ?? "");
 }
+function isCustomerRecipient(recipientType) {
+  return ["CUSTOMER", "CUSTOMER_USERS"].includes(String(recipientType).toUpperCase());
+}
 async function applyConfiguredNotificationRules(event, plan, context, deps, result) {
   const prisma2 = deps.getPrisma();
   if (!prisma2?.notificationRule) return plan;
   try {
-    const rules = await prisma2.notificationRule.findMany({ where: { eventCode: event, active: true, status: "ACTIVE" }, orderBy: { code: "asc" } });
+    const found = await prisma2.notificationRule.findMany({ where: { eventCode: event, active: true, status: "ACTIVE" }, orderBy: { code: "asc" } });
+    const rules = customerNeverNotifiedOf(event) ? found.filter((r) => !isCustomerRecipient(r.recipientType)) : found;
     if (!rules.length) return plan;
     const roleCodes = rules.filter((r) => ["ROLE", "ROLE_CODE", "ROLES"].includes(String(r.recipientType).toUpperCase())).map((r) => String(r.recipientValue).trim().toUpperCase()).filter(Boolean);
     const userIds = rules.filter((r) => ["USER", "USER_ID", "USERS"].includes(String(r.recipientType).toUpperCase())).map((r) => String(r.recipientValue).trim()).filter(Boolean);
-    const customerUsers = rules.some((r) => ["CUSTOMER", "CUSTOMER_USERS"].includes(String(r.recipientType).toUpperCase()));
+    const customerUsers = rules.some((r) => isCustomerRecipient(r.recipientType));
     const overrideAudience = roleCodes.length ? { kind: "roles", roleCodes } : userIds.length ? { kind: "users", userIds } : customerUsers ? { kind: "customer", customerMasterId: context.customerMasterId ?? null } : plan.audience;
     const first = rules[0];
     return {
@@ -8256,6 +9360,7 @@ async function applyConfiguredNotificationRules(event, plan, context, deps, resu
   }
 }
 async function deliverPlan(event, plan, context, deps, result) {
+  if (customerNeverNotifiedOf(event) && plan.audience.kind === "customer") return result;
   let recipients = { userIds: [], emails: [] };
   try {
     recipients = await resolveRecipients(plan, deps);
@@ -8316,7 +9421,7 @@ async function deliverPlan(event, plan, context, deps, result) {
   if (addresses.length === 0) {
     result.warnings.push("no email recipient resolved");
   }
-  if (plan.customerNotice) await deliverCustomerNotice(event, context, plan.customerNotice, deps, result);
+  if (plan.customerNotice && !customerNeverNotifiedOf(event)) await deliverCustomerNotice(event, context, plan.customerNotice, deps, result);
   return result;
 }
 async function deliverCustomerNotice(event, context, notice, deps, result) {
@@ -8521,7 +9626,7 @@ async function runExecuteBatchJob(payload, ctx = {}) {
     assertTransition(status, "PROCESSING");
     await auditTransition(
       batch0.id,
-      { lifecycleStatus: "PROCESSING", startedAt: /* @__PURE__ */ new Date(), stageLabel: "PROMOTING", progressPercent: 0, failureJson: import_client4.Prisma.DbNull },
+      { lifecycleStatus: "PROCESSING", startedAt: /* @__PURE__ */ new Date(), stageLabel: "PROMOTING", progressPercent: 0, failureJson: import_client5.Prisma.DbNull },
       "IMPORT_PROCESSING",
       { jobId: ctx.jobId ?? null },
       actor
@@ -8678,7 +9783,9 @@ var handlers = /* @__PURE__ */ new Map([
       }
     }
     return { ...result, nextJobId };
-  }]
+  }],
+  // The daily market price fetch (queued by the worker's market tick): saves drafts only, never approves.
+  [MARKET_PRICE_JOB, async (payload) => runMarketPriceJob(payload)]
 ]);
 function registeredJobTypes() {
   return [...handlers.keys()];
@@ -8710,7 +9817,7 @@ async function runOnce(workerId2, isStopping = () => false, types = registeredJo
 }
 
 // src/server/jobs/worker.ts
-var workerId = process.env.WORKER_ID || `worker-${(0, import_node_crypto5.randomUUID)()}`;
+var workerId = process.env.WORKER_ID || `worker-${(0, import_node_crypto6.randomUUID)()}`;
 var pollMs = Number(process.env.WORKER_POLL_MS || 2e3);
 var stopping = false;
 async function main() {
@@ -8718,6 +9825,11 @@ async function main() {
   const reaper = setInterval(() => {
     void reapExpiredJobs().catch((error) => console.error("[worker] reaper failed", error));
   }, 6e4);
+  const market = marketScheduleSettings();
+  console.log(`[worker] market price schedule: ${market.enabled ? `on (FX from ${market.fxHour}:00, LME from ${market.lmeHour}:00 Cairo, Sunday to Thursday)` : "off"}`);
+  const marketTick = market.enabled ? setInterval(() => {
+    void tickMarketPriceSchedule().catch((error) => console.error("[worker] market price schedule failed", error));
+  }, 6e4) : null;
   while (!stopping) {
     try {
       const hadWork = await runOnce(workerId, () => stopping);
@@ -8728,6 +9840,7 @@ async function main() {
     }
   }
   clearInterval(reaper);
+  if (marketTick) clearInterval(marketTick);
   await disconnectPrisma();
   console.log("[worker] stopped");
 }
