@@ -309,7 +309,7 @@ jsdom suites show as skipped, not passed.
 2. `prisma db seed`
 3. `scripts/importAllMasters.ts` (official master workbooks)
 4. `scripts/seedAllTestAccounts.ts` (every test account; needs `TEST_ACCOUNTS_PASSWORD`)
-5. `scripts/runRegisteredTests.mjs`: every file in `scripts/registered-tests.txt` (557 files), one process each.
+5. `scripts/runRegisteredTests.mjs`: every file in `scripts/registered-tests.txt` (560 files), one process each.
 
 bash:
 ```bash
@@ -327,7 +327,7 @@ npm run test:full 2>&1 | Tee-Object test-full.log
 ```
 Options: `TEST_FULL_SKIP_PREPARE=1` skips steps 1-4 on a database already prepared; `TEST_TIMEOUT_MS` and
 `TEST_FILE_TIMEOUT_MS` change the per-test (60 s) and per-file (180 s) limits. `npm test` runs step 5 only.
-Expected end: `[test] completed 557 files; failed 0`. Known exceptions: the Import Center tests run only on a
+Expected end: `[test] completed 560 files; failed 0`. Known exceptions: the Import Center tests run only on a
 database named exactly `energya_dev` (test:full prints a note otherwise), and `importCenter/routes.http` needs
 `data/c2-source/Energya_C2_Data_1_Cables_Drums.xlsx`, which is not in the repository (test:full prints a note when it
 is missing). Each failing file is printed as `[test] <file> exited with status 1`; send those lines and the log.
