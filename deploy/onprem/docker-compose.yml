@@ -37,6 +37,13 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       ALLOW_DEMO_USERS: "false"
       DEMO_MODE: "false"
+      # Daily market prices (see .env.example); empty values use the defaults in the code.
+      MARKET_PRICE_AUTO_FETCH: ${MARKET_PRICE_AUTO_FETCH:-on}
+      MARKET_FX_HOUR: ${MARKET_FX_HOUR:-}
+      MARKET_FX_UNTIL_HOUR: ${MARKET_FX_UNTIL_HOUR:-}
+      MARKET_LME_HOUR: ${MARKET_LME_HOUR:-}
+      CBE_URL: ${CBE_URL:-}
+      LME_URL: ${LME_URL:-}
     ports:
       - "${APP_PORT:-3000}:3000"
 
