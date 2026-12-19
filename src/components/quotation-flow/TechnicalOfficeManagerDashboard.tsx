@@ -1,29 +1,55 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Users } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import { DashboardShell, type AttentionChip } from '../dashboard/DashboardShell';
+import { TeamFollowUpPage } from '../dashboard/TeamFollowUpPage';
 import { useTechnicalOfficeManagerHome } from '../dashboard/useDashboardData';
-import { attentionLink } from '../dashboard/dashboardLinks';
+import { attentionLink, managerFollowLink, overviewLinkAccess, parseFollow } from '../dashboard/dashboardLinks';
 import { quotationFlowLinks } from '../../services/quotationFlowApiService';
 import type { OverviewPeriod } from '../../domain/technicalOfficeManagerOverview';
 import { BottleneckPanel } from './BottleneckPanel';
 import { ManagerCards, PeriodSwitch, RegionProgressPanel } from './ManagerDashboardParts';
 import { ManagerEngineersPanel } from './ManagerEngineersPanel';
+import { ManagerTodayPanel } from './ManagerTodayPanel';
 import { engineerIncomingLink } from './ManagerDashboardModel';
 
 /**
- * The Technical Office manager's Dashboard (R3), his landing page: what needs attention, the cards
- * (each opens the Incoming page already filtered), progress per region (Local, Export Europe, Export
- * Africa, Export, Total) and each engineer's work now and performance for today, this week or this
- * month, and where quotations wait. Updates when the work changes.
+ * The Technical Office manager's Dashboard (R3), his landing page. With `?follow=office`,
+ * `team:<REGION>` or `engineer:<id>` it shows that follow-up page (output, time and quality, load)
+ * instead; Back returns to the Dashboard.
  */
 export const TechnicalOfficeManagerDashboard: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const follow = parseFollow(searchParams.get('follow'));
+  if (follow) {
+    const back = () => {
+      const next = new URLSearchParams(searchParams);
+      next.delete('follow');
+      setSearchParams(next);
+    };
+    return <TeamFollowUpPage scope={follow.scope} id={follow.id} onBack={back} />;
+  }
+  return <ManagerDashboardHome />;
+};
+
+/**
+ * What needs attention, the cards (each opens the Incoming page already filtered), today (received per
+ * region, done and not done, and the forecast to 17:00), progress per region and each engineer's work
+ * now and performance for today, this week or this month, and where quotations wait. Updates when the
+ * work changes. A name of an engineer, a team or the whole office opens its follow-up page.
+ */
+const ManagerDashboardHome: React.FC = () => {
   const navigate = useNavigate();
+  const { currentUser, hasPermission } = useAuth();
   const [period, setPeriod] = useState<OverviewPeriod>('week');
   const dash = useTechnicalOfficeManagerHome(period);
   const data = dash.data;
+  // "Waiting on Sales" opens the Sales list only for a reader whose menu has it (an administrator).
+  const canOpenSales = overviewLinkAccess([...(currentUser?.roles || []), currentUser?.role || ''], hasPermission).sales;
   const attention: AttentionChip[] | null = data
     ? data.insights.attention.map((a) => {
-        const link = a.target ? attentionLink(a.target) : null;
+        const link = a.target ? attentionLink(a.target, canOpenSales) : null;
         return { ...a, onPick: link ? () => navigate(link) : undefined };
       })
     : null;
@@ -38,11 +64,19 @@ export const TechnicalOfficeManagerDashboard: React.FC = () => {
       onRefresh={() => void dash.refresh()}
       note="Updates when the work changes. Days count Sunday to Thursday only."
       attention={attention}
-      actions={<PeriodSwitch value={period} onChange={setPeriod} />}
+      actions={
+        <>
+          <button type="button" className="eq-btn2" onClick={() => navigate(managerFollowLink('office'))}>
+            <Users className="h-3.5 w-3.5" aria-hidden /> Whole office
+          </button>
+          <PeriodSwitch value={period} onChange={setPeriod} />
+        </>
+      }
     >
       <ManagerCards summary={data?.summary ?? null} onOpen={navigate} />
       {data && (
         <>
+          <ManagerTodayPanel today={data.today} forecast={data.insights.forecast} onOpen={navigate} />
           <RegionProgressPanel regions={data.overview.regions} period={data.overview.period} onOpen={navigate} />
           <ManagerEngineersPanel
             engineers={data.overview.engineers}
@@ -50,6 +84,7 @@ export const TechnicalOfficeManagerDashboard: React.FC = () => {
             total={data.overview.total}
             period={data.overview.period}
             onEngineer={(id) => navigate(engineerIncomingLink(id))}
+            onFollow={(scope, id) => navigate(managerFollowLink(scope, id))}
             onQuotation={(inquiryId) => navigate(quotationFlowLinks.technicalOffice(inquiryId))}
           />
           <BottleneckPanel insights={data.insights} />

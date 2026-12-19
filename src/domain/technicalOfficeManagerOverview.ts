@@ -177,7 +177,8 @@ function figures(rounds: FinishedRound[], cablesOf: (inquiryId: string) => numbe
 /**
  * One row per engineer: what they hold now and how they did in the period; one row per team and the
  * office total, over the same rounds. A round counts for the engineer who finished it. Managers are
- * listed only when they hold or finished something (they can take work too).
+ * listed only when they hold or finished something (they can take work too). The office total's
+ * figures are over every round of the period, whoever finished it.
  */
 export function engineerOverview(input: {
   people: OverviewPerson[];
@@ -220,5 +221,15 @@ export function engineerOverview(input: {
   const teams = OVERVIEW_REGIONS.map((r) => team(r, REGION_LABEL[r], engineers.filter((e) => e.marketRegion === r)));
   const noTeam = engineers.filter((e) => !e.marketRegion);
   if (noTeam.length) teams.push(team(null, 'No team', noTeam));
-  return { engineers, teams, total: team(null, 'Whole office', engineers) };
+  // The whole office counts every round finished in the period, also those finished by someone no
+  // longer listed (an administrator, a deactivated engineer), so it matches the regions' Total.
+  const total: TeamOverviewRow = {
+    region: null,
+    label: 'Whole office',
+    engineers: engineers.length,
+    open: engineers.reduce((n, m) => n + m.open, 0),
+    late: engineers.reduce((n, m) => n + m.late, 0),
+    ...figures(input.rounds, cablesOf),
+  };
+  return { engineers, teams, total };
 }

@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flowErrorMessage, quotationFlowApi } from '../../services/quotationFlowApiService';
 import { assignCustomCableRequestApi } from '../../services/customCableRequestApiService';
-import { technicalOfficeDashboardApi, type AssignDue, type AssignPage, type AssignRow, type AssignSource, type AssignView } from '../../services/technicalOfficeDashboardApiService';
+import { technicalOfficeDashboardApi, type AssignDue, type AssignPage, type AssignReceived, type AssignRow, type AssignSource, type AssignView } from '../../services/technicalOfficeDashboardApiService';
 import { useAssignSummary } from '../dashboard/useDashboardData';
 import { liveTopics } from '../../domain/liveTopics';
 import { useLiveRefresh } from '../../services/live/useLiveRefresh';
@@ -24,10 +24,11 @@ export interface IncomingQuery {
   filter: FlowFilterValue;
   holder: string | null;
   sentBefore: string | null;
+  received?: AssignReceived | '';
 }
 
 export function useIncomingPage(token: string, query: IncomingQuery) {
-  const { view, due, source, filter, holder, sentBefore } = query;
+  const { view, due, source, filter, holder, sentBefore, received = '' } = query;
   const summary = useAssignSummary();
   const [page, setPage] = useState(1);
   const [data, setData] = useState<AssignPage | null>(null);
@@ -62,6 +63,7 @@ export function useIncomingPage(token: string, query: IncomingQuery) {
           hasAttachments: q.hasAttachments,
           holder: holder ?? undefined,
           sentBefore: sentBefore ?? undefined,
+          received: received || undefined,
         });
         if (mine === ticket.current) {
           setData(next);
@@ -75,7 +77,7 @@ export function useIncomingPage(token: string, query: IncomingQuery) {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [token, view, due, source, filterKey(filter), holder, sentBefore]
+    [token, view, due, source, filterKey(filter), holder, sentBefore, received]
   );
 
   useEffect(() => {

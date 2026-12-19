@@ -634,23 +634,25 @@ export async function r2Customer(ctx, report) {
 
 export async function r2VipInternal(ctx, report) {
   const tcr = ctx.state.r2?.tcr;
-  // TO manager sees it on Assign and assigns it.
+  // TO manager sees it on Incoming (VIP requests) and assigns it.
   const m = await loginAs('to.mohamed.abdelsattar');
   ctx.sessions.push(m);
-  const t = m.all('[role="tab"]').find((x) => m.text(x) === 'Assign');
+  const t = m.all('[role="tab"]').find((x) => m.text(x) === 'Incoming');
   if (t) await m.click(t, { settle: 2500 });
   await m.waitFor(() => m.document.querySelector('[data-testid="assign-table"]'), { timeout: 20000 }).catch(() => {});
+  const vipOnly = m.findClickable('VIP requests', { root: m.document.querySelector('[data-testid="to-incoming-page"]') || m.document.body, exact: true });
+  if (vipOnly) await m.click(vipOnly, { settle: 1500 });
   await m.settle(1500);
   const rows = m.all('[data-testid="assign-row"]').map((r) => m.text(r));
-  report.note(`Assign rows: ${rows.map((r) => r.slice(0, 70)).join(' | ')}`);
+  report.note(`Incoming VIP rows: ${rows.map((r) => r.slice(0, 70)).join(' | ')}`);
   const row = rows.find((r) => tcr && r.includes(tcr));
-  report.check(`VIP1. TO manager’s Assign screen lists the customer request ${tcr}`, Boolean(row), rows.map((r) => r.slice(0, 60)).join(' | '));
+  report.check(`VIP1. TO manager’s Incoming page lists the customer request ${tcr}`, Boolean(row), rows.map((r) => r.slice(0, 60)).join(' | '));
   const inqNo = ctx.state.r2?.tcrInq;
   const btn = m.document.querySelector(`button[aria-label="Assign ${inqNo}"]`) || (tcr && m.document.querySelector(`button[aria-label="Assign ${tcr}"]`));
   if (btn) {
     await m.click(btn, { settle: 500 });
     const dlg = await m.waitFor(() => lastDialog(m), { timeout: 5000 }).catch(() => null);
-    const choices = dlg ? m.all('label', dlg).filter((l) => l.querySelector('input[type="radio"]')) : [];
+    const choices = dlg ? m.all('[data-testid="assign-engineer-choice"]', dlg) : [];
     report.note(`VIP assign choices: ${choices.map((c) => m.text(c).slice(0, 40)).join(' | ')}`);
     const target = choices.find((c) => /Eslam Farouk/.test(m.text(c))) || choices[0];
     if (target) {
@@ -706,7 +708,7 @@ export async function r2VipInternal(ctx, report) {
   }
 }
 
-// ---------- TO manager extras ----------
+// ---------- TO manager extras (R3: Dashboard, follow-up pages, Incoming) ----------
 export async function r2TOManager(ctx, report) {
   const q = ctx.state.q;
   const m = await loginAs('to.mohamed.abdelsattar');
@@ -714,34 +716,34 @@ export async function r2TOManager(ctx, report) {
   const tabs = m.all('[role="tab"]').map((t) => m.text(t));
   report.note(`TO manager tabs: ${tabs.join(' | ')}`);
   const tab = async (label) => { const t = m.all('[role="tab"]').find((x) => m.text(x) === label); if (t) { m.takeErrors(); await m.click(t, { settle: 3000 }); } return t; };
-  // Team follow-up page.
-  const tf = m.findClickable('Team follow-up', { exact: true });
-  report.check('TM1. Live dashboard has a Team follow-up link', Boolean(tf));
+  const follow = () => new URLSearchParams(m.window.location.search).get('follow');
+  const back = async () => { const b = m.findClickable('Back', { root: m.document.querySelector('[data-testid="team-follow-up"]'), exact: true }); if (b) await m.click(b, { settle: 2500 }); };
+  await m.waitFor(() => m.document.querySelector('[data-testid="manager-cards"]'), { timeout: 20000 }).catch(() => {});
+  // Follow-up pages from the Dashboard: Whole office, then an engineer from its load.
+  const tf = m.findClickable('Whole office', { exact: true });
+  report.check('TM1. The Dashboard has a Whole office (follow-up) link', Boolean(tf));
   if (tf) {
     await m.click(tf, { settle: 3500 });
     const t = mainText(m);
-    report.check('TM2. Team follow-up page opens with teams and engineers, no error', /Local|Export Europe|Export Africa/.test(t) && /Eslam Farouk|Mona Ragab/.test(t) && m.takeErrors().length === 0, `${m.path()} :: ${t.slice(0, 400)}`);
+    report.check('TM2. The office follow-up page opens with teams and engineers, no error', follow() === 'office' && /Local|Export Europe|Export Africa/.test(t) && /Eslam Farouk|Mona Ragab/.test(t) && m.takeErrors().length === 0, `${m.path()} :: ${t.slice(0, 400)}`);
     const tm = m.all('main button, main a').map((b) => m.text(b)).filter((x) => x && x.length < 40);
     report.note(`Team follow-up clickables: ${[...new Set(tm)].slice(0, 40).join(' | ')}`);
-    const eng = m.all('main button, main a').find((b) => /Eslam Farouk/.test(m.text(b)));
-    if (eng) { await m.click(eng, { settle: 2500 }); report.check('TM3. Clicking an engineer opens their work / filters to them', /Eslam Farouk/.test(mainText(m)) && m.takeErrors().length === 0, `${m.path()} :: ${mainText(m).slice(0, 200)}`); }
+    const eng = m.all('[data-testid="follow-engineer-row"] button').find((b) => /Eslam Farouk/.test(m.text(b)));
+    if (eng) { await m.click(eng, { settle: 2500 }); report.check('TM3. Clicking an engineer opens their follow-up page', m.text(m.document.querySelector('[data-testid="follow-title"]')) === 'Eslam Farouk' && m.takeErrors().length === 0, `${m.path()} :: ${mainText(m).slice(0, 200)}`); }
+    await back();
+    await back();
   }
-  await m.go('/internal/technical-office?tab=quotations-live');
-  await m.settle(2500);
-  for (const label of ['Dashboard', 'Cable Master & Governance']) {
+  for (const label of ['Dashboard', 'Incoming']) {
     const t = await tab(label);
     const errs = m.takeErrors();
     report.check(`TM4. Tab "${label}" opens with no error`, Boolean(t) && errs.length === 0 && mainText(m).length > 150, `${m.path()} :: ${mainText(m).slice(0, 250)} ${errs.map((e) => e.msg).join(';').slice(0, 200)}`);
   }
-  // Assign screen: reassign the Europe quotation qb to another Europe engineer.
-  await tab('Assign');
-  await m.waitFor(() => m.document.querySelector('[data-testid="assign-table"]'), { timeout: 20000 }).catch(() => {});
-  const cards = m.document.querySelector('[data-testid="assign-cards"]');
-  report.note(`Assign cards: ${cards ? Array.from(cards.children).map((c) => m.text(c).slice(0, 40)).join(' | ') : 'none'}`);
-  const prog = statCard(m, '[data-testid="assign-cards"]', 'In progress');
-  if (prog) await m.click(m.findClickable('Show', { root: prog, exact: true }), { settle: 2000 });
+  // Incoming: reassign the Europe quotation qb to another Europe engineer.
+  await m.waitFor(() => m.document.querySelector('[data-testid="to-incoming-page"]'), { timeout: 20000 }).catch(() => {});
+  await m.select(m.document.querySelector('[data-testid="incoming-status"]'), 'In progress');
+  await m.settle(2000);
   const rows = m.all('[data-testid="assign-row"]').map((r) => m.text(r));
-  report.note(`Assign In progress rows: ${rows.map((r) => r.slice(0, 90)).join(' | ')}`);
+  report.note(`Incoming In progress rows: ${rows.map((r) => r.slice(0, 90)).join(' | ')}`);
   const target = q.qb.number;
   const re = m.document.querySelector(`button[aria-label="Assign ${target}"]`);
   report.check(`TM5. In progress lists ${target} with a Reassign button`, Boolean(re) && /Reassign/.test(m.text(re)), re ? m.text(re) : rows.join(' | ').slice(0, 300));
@@ -749,7 +751,7 @@ export async function r2TOManager(ctx, report) {
     const before = rows.find((r) => r.includes(target)) || '';
     await m.click(re, { settle: 500 });
     const dlg = await m.waitFor(() => lastDialog(m), { timeout: 5000 }).catch(() => null);
-    const choices = dlg ? m.all('label', dlg).filter((l) => l.querySelector('input[type="radio"]')) : [];
+    const choices = dlg ? m.all('[data-testid="assign-engineer-choice"]', dlg) : [];
     report.note(`Reassign choices for ${target}: ${choices.map((c) => m.text(c).slice(0, 50)).join(' | ')}`);
     const pick = choices.find((c) => /Youssef Abdelaziz|Nouran Essam/.test(m.text(c)) && !before.includes((m.text(c).match(/^(Youssef Abdelaziz|Nouran Essam)/) || [])[1]));
     if (pick) {
@@ -764,15 +766,17 @@ export async function r2TOManager(ctx, report) {
       ctx.state.r2 = { ...(ctx.state.r2 || {}), qbHolder: name };
     } else report.check('TM6. Reassign offers another Export Europe engineer', false, choices.map((c) => m.text(c).slice(0, 40)).join(' | '));
   }
-  // Cards as filters on the Assign screen.
-  for (const label of ['Waiting for an engineer', 'Late', 'Done today']) {
-    const c = statCard(m, '[data-testid="assign-cards"]', label);
+  // Dashboard cards open Incoming on exactly what they count.
+  for (const label of ['In the box', 'Late', 'Done today']) {
+    await tab('Dashboard');
+    await m.waitFor(() => statValue(m, '[data-testid="manager-cards"]', label) !== null, { timeout: 15000 }).catch(() => {});
+    const n = statValue(m, '[data-testid="manager-cards"]', label);
+    const c = statCard(m, '[data-testid="manager-cards"]', label);
     const show = c && m.findClickable('Show', { root: c, exact: true });
     if (!show) continue;
-    await m.click(show, { settle: 1500 });
-    const n = statValue(m, '[data-testid="assign-cards"]', label);
-    const r = m.all('[data-testid="assign-row"]').length;
-    const empty = /No |Nothing/.test(m.text(m.document.querySelector('[data-testid="assign-table"]')));
-    report.check(`TM7. Assign card "${label}" (${n}) filters the table to ${n} rows`, r === n || (n === 0 && empty), `rows=${r} :: ${m.text(m.document.querySelector('[data-testid="assign-table"]')).slice(0, 160)}`);
+    await m.click(show, { settle: 2500 });
+    await m.waitFor(() => m.document.querySelector('[data-testid="incoming-title"]'), { timeout: 15000 }).catch(() => {});
+    const total = Number((m.text(m.document.querySelector('[data-testid="incoming-title"]')).match(/\((\d+)\)/) || [])[1]);
+    report.check(`TM7. Dashboard card "${label}" (${n}) opens Incoming with ${n} rows`, total === n, `${m.path()} :: ${m.text(m.document.querySelector('[data-testid="incoming-title"]'))}`);
   }
 }

@@ -3,10 +3,11 @@
  * that open the list, the list's Status and Due filters and how a link sets them, what a row's Assign
  * does, where a row opens, and the engineer list of the Assign dialog.
  */
-import type { AssignDue, AssignRow, AssignSource, AssignSummary, AssignTimerTone, AssignView } from '../../services/technicalOfficeDashboardApiService';
+import type { AssignDue, AssignReceived, AssignRow, AssignSource, AssignSummary, AssignTimerTone, AssignView } from '../../services/technicalOfficeDashboardApiService';
 import type { MarketRegion, QuotationPriority } from '../../services/quotationFlowApiService';
 import { rowFlowActions, type FlowUser } from './ToFlowModel';
 import { vipCableBuildPath } from '../../domain/technicalOfficeTabs';
+import { isDoneView } from '../../domain/technicalOfficeAssign';
 
 export interface AssignCardDef {
   view: AssignView;
@@ -45,6 +46,19 @@ export const INCOMING_DUE: Array<{ value: AssignDue | ''; label: string }> = [
   { value: 'late', label: 'Late' },
 ];
 
+/**
+ * Due applies to open work only: the finished views turn the Due select off (the server ignores it
+ * there), and so does "Received today" (it lists today's sends, done or not).
+ */
+export function incomingDueApplies(view: AssignView, received: AssignReceived | '' = ''): boolean {
+  return !received && !isDoneView(view);
+}
+
+/** The Due the list asks for: none on a finished view or a "Received today" list. */
+export function incomingDueFor(view: AssignView, due: AssignDue | '', received: AssignReceived | '' = ''): AssignDue | '' {
+  return incomingDueApplies(view, received) ? due : '';
+}
+
 export const ASSIGN_VIEW_TITLE: Record<AssignView, string> = {
   ...(Object.fromEntries(INCOMING_STATUSES.map((s) => [s.view, s.label])) as Record<AssignView, string>),
   near_limit: 'Close to the limit',
@@ -73,6 +87,8 @@ export interface IncomingLinkState {
   region: MarketRegion | '';
   priority: QuotationPriority | '';
   engineerId: string;
+  /** The Dashboard's "Received today" rings: Status and Due do not apply while it is set. */
+  received: AssignReceived | '';
 }
 
 const isRegion = (v: string | null): v is MarketRegion => v === 'LOCAL' || v === 'EXPORT_EUROPE' || v === 'EXPORT_AFRICA';
@@ -93,8 +109,16 @@ export function incomingStateFromSearch(params: URLSearchParams): IncomingLinkSt
     region: isRegion(region) ? region : '',
     priority: priority === 'URGENT' || priority === 'NORMAL' ? priority : '',
     engineerId: params.get('engineer') || '',
+    received: isAssignReceived(params.get('received')) ? (params.get('received') as AssignReceived) : '',
   };
 }
+
+export function isAssignReceived(value: unknown): value is AssignReceived {
+  return value === 'today' || value === 'today_open';
+}
+
+/** The words of a "Received today" filter. */
+export const RECEIVED_TITLE: Record<AssignReceived, string> = { today: 'Received today', today_open: 'Received today, not done yet' };
 
 /** The number a card shows for the chosen source. */
 export function cardCount(summary: AssignSummary | null, view: AssignView, source: AssignSource | ''): number | null {

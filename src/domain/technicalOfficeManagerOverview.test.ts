@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { engineerOverview, isOverviewPeriod, regionProgress, type HeldQuotation } from './technicalOfficeManagerOverview';
 import { DAY_MS, type FinishedRound } from './technicalOfficeMetrics';
-import { assignDueOf, isDoneView, salesListArgsForView, vipRowMatchesDue, vipRowMatchesView, type AssignRow } from './technicalOfficeAssign';
+import { assignDueForView, assignDueOf, assignReceivedOf, isDoneView, salesListArgsForReceived, salesListArgsForView, vipRowMatchesDue, vipRowMatchesView, type AssignRow } from './technicalOfficeAssign';
 
 function round(engineerId: string, inquiryId: string, finish: FinishedRound['finish'], days: number, late = days > 3): FinishedRound {
   const finishedAt = new Date('2026-12-16T10:00:00.000Z');
@@ -133,6 +133,20 @@ describe('Manager Dashboard: engineers', () => {
     assert.equal(withManager.engineers.some((e) => e.id === 'm'), true);
     assert.equal(withManager.teams.find((t) => t.label === 'No team')!.finished, 1);
   });
+
+  it('the whole office counts every round of the period, also one finished by someone not listed (an administrator, a deactivated engineer)', () => {
+    const extra = [round('admin', 'x', 'release', 1), round('gone', 'y', 'reject', 5)];
+    const o = engineerOverview({ people, rounds: [...rounds, ...extra], held, vipOpenOf: () => 0 });
+    assert.equal(o.engineers.some((e) => e.id === 'admin' || e.id === 'gone'), false, 'they have no row of their own');
+    assert.equal(o.total.finished, 6, 'the same as the regions Total over the same rounds');
+    assert.equal(o.total.released, 3);
+    assert.equal(o.total.engineers, 2, 'listed engineers');
+    const regions = regionProgress({ arrivals: [], open: [], rounds: [...rounds, ...extra].map((r) => ({ region: 'LOCAL' as const, finish: r.finish, late: r.late })) });
+    assert.equal(o.total.finished, regions.total.finished);
+    assert.equal(o.total.onTimePct, regions.total.onTimePct);
+    // The teams still count their own engineers' rounds only.
+    assert.equal(o.teams.reduce((n, t) => n + t.finished, 0), 4);
+  });
 });
 
 describe('Incoming list: due filter and released views', () => {
@@ -145,6 +159,27 @@ describe('Incoming list: due filter and released views', () => {
     assert.equal(assignDueOf('soon'), null);
     assert.equal(isDoneView('released_month'), true);
     assert.equal(isDoneView('open'), false);
+  });
+
+  it('the finished views ignore Due, for Sales and VIP rows alike', () => {
+    for (const view of ['done_today', 'released_week', 'released_month'] as const) {
+      assert.equal(assignDueForView(view, 'late'), null, view);
+      assert.equal(assignDueForView(view, 'near_limit'), null, view);
+      assert.deepEqual(salesListArgsForView(view, 'late'), salesListArgsForView(view), `${view}: the Sales list is the same with or without Due`);
+    }
+    assert.equal(assignDueForView('in_progress', 'late'), 'late');
+    assert.equal(assignDueForView('open', 'soon'), null);
+    // A finished VIP row stays on a finished view whatever Due the link carried.
+    const done = { status: 'done', timer: { tone: 'DONE', label: '' } } as AssignRow;
+    assert.equal(vipRowMatchesView(done, 'released_week') && vipRowMatchesDue(done, assignDueForView('released_week', 'late')), true);
+  });
+
+  it('"Received today" is the Technical Office list of today\'s sends, done or not, or those still open', () => {
+    assert.equal(assignReceivedOf('today'), 'today');
+    assert.equal(assignReceivedOf('today_open'), 'today_open');
+    assert.equal(assignReceivedOf('yesterday'), null);
+    assert.deepEqual(salesListArgsForReceived('today'), { scope: 'received_today' });
+    assert.deepEqual(salesListArgsForReceived('today_open'), { scope: 'received_today_open' });
   });
 
   it('matches VIP rows on their timer, and finished VIP rows on the released views', () => {

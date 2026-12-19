@@ -11,7 +11,7 @@ import { TechnicalOfficeMyWorkS6 } from '../technical-office/TechnicalOfficeMyWo
 import { TechnicalOfficeQuotationBox } from '../quotation-flow/TechnicalOfficeQuotationBox';
 import { TechnicalOfficeManagerDashboard } from '../quotation-flow/TechnicalOfficeManagerDashboard';
 import { TechnicalOfficeIncomingPage } from '../quotation-flow/TechnicalOfficeIncomingPage';
-import { managerLegacyLink } from '../dashboard/dashboardLinks';
+import { managerLegacyLink, overviewLinkAccess } from '../dashboard/dashboardLinks';
 import { flowActorRoles } from '../../domain/quotationFlow';
 import {
   canOpenTechnicalOfficeTab,
@@ -91,8 +91,9 @@ export const TechnicalOffice: React.FC = () => {
     return <Navigate to={`/internal/technical-office/requests/${encodeURIComponent(rawRequest)}`} replace />;
   }
   // The manager's retired screens (the Assign tab, the Live dashboard and its follow-up pages) open
-  // the Dashboard or Incoming with the same filters (R3).
-  const legacy = canSeeLiveDashboard ? managerLegacyLink(searchParams.toString()) : null;
+  // the Dashboard, its follow-up pages or Incoming with the same filters (R3); "Returned to Sales" the
+  // Sales list for a reader who may open it.
+  const legacy = canSeeLiveDashboard ? managerLegacyLink(searchParams.toString(), overviewLinkAccess(roleCodes, hasPermission).sales) : null;
   if (legacy) return <Navigate to={legacy} replace />;
 
   const selectTab = (next: V3Tab) => {

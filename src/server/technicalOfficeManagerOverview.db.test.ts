@@ -6,7 +6,7 @@ import { ensureIdentitySeed } from './identityService';
 import type { RequestActor } from './auth';
 import { resetTechnicalOfficeDashboardCache } from './quotationFlowService';
 import { getTechnicalOfficeManagerOverview } from './technicalOfficeManagerOverviewService';
-import { doneSinceOf, getTechnicalOfficeAssignSummary, listTechnicalOfficeAssignQueue } from './technicalOfficeAssignService';
+import { countVipDoneRows, doneSinceOf, getTechnicalOfficeAssignSummary, listTechnicalOfficeAssignQueue } from './technicalOfficeAssignService';
 
 dotenv.config();
 
@@ -15,7 +15,8 @@ const hasDb = Boolean(process.env.DATABASE_URL);
 /**
  * R3 on the server: the manager's Dashboard page (Local / Export split, each engineer's done count,
  * average working time in Sunday-to-Thursday working days, on-time share, for this week and this month)
- * and the Incoming list's Due filter and Released this week / month views.
+ * and the Incoming list's Due filter (ignored on finished views), Released this week / month views
+ * (the VIP count exact), the "Received today" list, and the whole office counting every round.
  *
  * The Dashboard is read "as of" Thursday 11 March 2027, 14:00 Cairo (UTC+2), a period no other test
  * writes to; the Incoming list reads the real clock, so its steps are written relative to now.
@@ -259,5 +260,99 @@ describe('Technical Office manager Dashboard and Incoming list', { skip: !hasDb 
     assert.ok(!near.rows.some((r) => r.number === late.number || r.number === fresh.number));
     const boxLate = await listTechnicalOfficeAssignQueue({ view: 'unassigned', due: 'late', search: stamp }, people.manager);
     assert.ok(!boxLate.rows.some((r) => r.number === late.number), 'a held quotation is not in the box');
+  });
+
+  it('Incoming: the finished views ignore Due, so Sales and VIP rows list the same with or without it', async () => {
+    for (const view of ['done_today', 'released_week', 'released_month']) {
+      const plain = await listTechnicalOfficeAssignQueue({ view, search: stamp }, people.manager);
+      for (const due of ['late', 'near_limit']) {
+        const withDue = await listTechnicalOfficeAssignQueue({ view, due, search: stamp }, people.manager);
+        assert.equal(withDue.total, plain.total, `${view} with ${due}`);
+        assert.deepEqual(
+          withDue.rows.map((r) => r.key),
+          plain.rows.map((r) => r.key),
+          `${view} with ${due}`
+        );
+      }
+    }
+    // On open work Due still filters.
+    const open = await listTechnicalOfficeAssignQueue({ view: 'in_progress', search: stamp }, people.manager);
+    const late = await listTechnicalOfficeAssignQueue({ view: 'in_progress', due: 'late', search: stamp }, people.manager);
+    assert.ok(late.total < open.total);
+  });
+
+  it('Incoming: "Received today" lists the Sales versions sent today, done or not; "today_open" those still open; no VIP request', async () => {
+    const all = await listTechnicalOfficeAssignQueue({ received: 'today', search: stamp, pageSize: 100 }, people.manager);
+    const numbers = all.rows.map((r) => r.number);
+    assert.ok(numbers.includes(`INQ-${stamp}-R1`), 'R1 was sent and released today');
+    assert.ok(numbers.includes(`INQ-${stamp}-D2`), 'D2 was sent today and is worked on');
+    assert.ok(!numbers.includes(`INQ-${stamp}-D1`), 'D1 was sent days ago');
+    assert.ok(all.rows.every((r) => r.kind === 'SALES'));
+    const open = await listTechnicalOfficeAssignQueue({ received: 'today_open', search: stamp, pageSize: 100 }, people.manager);
+    const openNumbers = open.rows.map((r) => r.number);
+    assert.ok(openNumbers.includes(`INQ-${stamp}-D2`));
+    assert.ok(!openNumbers.includes(`INQ-${stamp}-R1`), 'released: done');
+    // Status and Due do not apply to it.
+    const withView = await listTechnicalOfficeAssignQueue({ received: 'today', view: 'on_hold', due: 'late', search: stamp, pageSize: 100 }, people.manager);
+    assert.equal(withView.total, all.total);
+  });
+
+  it('Released this week / month: the VIP count is exact (grouped per inquiry, cancelled and returned requests left out)', async () => {
+    const prisma = getPrisma()!;
+    const since = doneSinceOf('released_week', new Date());
+    const before = await countVipDoneRows(since);
+    const inquiry = await prisma.commercialInquiry.create({
+      data: { inquiryNumber: `INQ-${stamp}-VIPX`, customerId: `C-${stamp}`, customerName: `VIP ${stamp}`, inquiryGroupKey: `INQ-${stamp}-VIPX`, marketRegion: 'LOCAL' },
+    });
+    const request = async (key: string, inquiryId: string | null, state: string, cancelled = false) => {
+      const r = await prisma.technicalOfficeRequest.create({
+        data: {
+          requestNumber: `TCR-${stamp}-${key}`,
+          canonicalStatus: 'IN_COSTING',
+          displayStatus: 'In costing',
+          configuration: {},
+          reason: `VIP ${stamp}`,
+          customer: `VIP ${stamp}`,
+          inquiryId,
+          customCableState: state,
+          cancelledAt: cancelled ? new Date() : null,
+        },
+      });
+      // Sent on twice in the period: still one request.
+      for (const at of [new Date(Date.now() - 120_000), new Date(Date.now() - 60_000)]) {
+        await prisma.technicalOfficeRequestEvent.create({ data: { requestId: r.id, toCanonicalStatus: 'IN_COSTING', toDisplayStatus: 'In costing', metadata: { action: 'approve' }, createdAt: at } });
+      }
+    };
+    await request('X1', inquiry.id, 'COSTING_IN_PROGRESS');
+    await request('X2', inquiry.id, 'COSTING_IN_PROGRESS');
+    await request('X3', null, 'COSTING_IN_PROGRESS');
+    await request('X4', null, 'COSTING_IN_PROGRESS', true);
+    await request('X5', null, 'RETURNED_TO_TO');
+    assert.equal((await countVipDoneRows(since)) - before, 2, 'one row for the inquiry with two cables, one for the request with none');
+    resetTechnicalOfficeDashboardCache();
+    const summary = await getTechnicalOfficeAssignSummary(people.manager);
+    assert.equal(summary.cards.released_week.vip, await countVipDoneRows(since));
+    const list = await listTechnicalOfficeAssignQueue({ view: 'released_week', source: 'VIP', pageSize: 100 }, people.manager);
+    if (!list.vipLimited) assert.equal(list.total, summary.cards.released_week.vip, 'the list holds them all when it is not limited');
+    await prisma.technicalOfficeRequestEvent.deleteMany({ where: { request: { requestNumber: { startsWith: `TCR-${stamp}-X` } } } });
+    await prisma.technicalOfficeRequest.deleteMany({ where: { requestNumber: { startsWith: `TCR-${stamp}-X` } } });
+  });
+
+  it('the whole office counts every round finished in the period, also by an engineer deactivated since (matches the regions Total)', async () => {
+    const prisma = getPrisma()!;
+    const gone = await person('gone', 'TECHNICAL_OFFICE_ENGINEER');
+    const S = people.sales.id as string;
+    // Sent Wednesday 10 March, released Thursday 11 March 08:00 Cairo by an engineer deactivated after.
+    await quotation('Q6', 'LOCAL', [
+      [SEND, 'TECHNICAL_OFFICE', 'IN_BOX', S, d('2027-03-10T10:00:00.000Z')],
+      ['take', 'TECHNICAL_OFFICE', 'IN_PROGRESS', gone.id as string, d('2027-03-10T11:00:00.000Z')],
+      ['release', 'COSTING', 'RELEASED', gone.id as string, d('2027-03-11T06:00:00.000Z')],
+    ]);
+    await prisma.userAccount.update({ where: { id: gone.id as string }, data: { isActive: false } });
+    const o = await getTechnicalOfficeManagerOverview({ period: 'today' }, people.manager, NOW);
+    assert.equal(o.engineers.some((e) => e.id === gone.id), false, 'no row for a deactivated engineer');
+    assert.equal(o.total.finished, o.regions.total.finished);
+    assert.ok(o.total.finished >= 1);
+    assert.equal(o.total.onTimePct, o.regions.total.onTimePct);
   });
 });

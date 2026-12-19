@@ -6,12 +6,13 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { ASSIGN_CARDS, incomingRowActions, incomingStateFromSearch } from './AssignModel';
-import { MANAGER_CARDS, engineerIncomingLink, managerCard, percentText, regionMeters, regionTableRows, workingDaysText } from './ManagerDashboardModel';
+import { ASSIGN_CARDS, RECEIVED_TITLE, incomingDueApplies, incomingDueFor, incomingRowActions, incomingStateFromSearch } from './AssignModel';
+import { MANAGER_CARDS, TODAY_LINKS, engineerIncomingLink, forecastState, managerCard, percentText, receivedRings, regionMeters, regionTableRows, workingDaysText } from './ManagerDashboardModel';
 import { moreFiltersCount } from './ToFlowFilters';
 import { EMPTY_FILTER } from './ToFlowModel';
 import { regionProgress } from '../../domain/technicalOfficeManagerOverview';
-import type { AssignRow, AssignSummary } from '../../services/technicalOfficeDashboardApiService';
+import type { AssignRow, AssignSummary, TodayForecast } from '../../services/technicalOfficeDashboardApiService';
+import type { ManagerDashboard } from '../../services/quotationFlowApiService';
 
 const params = (link: string) => Object.fromEntries(new URL(link, 'http://x').searchParams);
 const search = (q: string) => new URLSearchParams(q);
@@ -58,6 +59,7 @@ describe('Incoming page: a link sets the filters (R3)', () => {
       region: 'EXPORT_AFRICA',
       priority: 'URGENT',
       engineerId: 'e7',
+      received: '',
     });
     assert.deepEqual(incomingStateFromSearch(search('view=box&due=soon&source=vip&region=MARS&priority=HIGH')), {
       view: 'open',
@@ -66,7 +68,23 @@ describe('Incoming page: a link sets the filters (R3)', () => {
       region: '',
       priority: '',
       engineerId: '',
+      received: '',
     });
+    assert.equal(incomingStateFromSearch(search('received=today_open&region=LOCAL')).received, 'today_open');
+    assert.equal(incomingStateFromSearch(search('received=yesterday')).received, '');
+    assert.equal(RECEIVED_TITLE.today, 'Received today');
+  });
+
+  it('Due applies to open work only: finished views and "Received today" do not send it (the server ignores it there too)', () => {
+    for (const view of ['open', 'unassigned', 'in_progress', 'on_hold', 'at_procurement'] as const) {
+      assert.equal(incomingDueApplies(view), true, view);
+      assert.equal(incomingDueFor(view, 'late'), 'late', view);
+    }
+    for (const view of ['done_today', 'released_week', 'released_month'] as const) {
+      assert.equal(incomingDueApplies(view), false, view);
+      assert.equal(incomingDueFor(view, 'late'), '', view);
+    }
+    assert.equal(incomingDueFor('open', 'near_limit', 'today'), '', '"Received today" lists sends, done or not');
   });
 
   it('an old view of late or close to the limit is all open work with that Due filter', () => {
@@ -151,7 +169,9 @@ describe('Dashboard: cards, regions and engineers open the lists they count (R3)
         ['TOTAL', false, true],
       ]
     );
-    assert.deepEqual(params(rows[0].link!), { tab: 'incoming', view: 'open', region: 'LOCAL' });
+    // The table counts Sales quotations, so a region opens the Sales list of its open work (not Sales + VIP).
+    assert.deepEqual(params(rows[0].link!), { tab: 'incoming', view: 'open', source: 'SALES', region: 'LOCAL' });
+    assert.deepEqual(params(rows[3].link!), { tab: 'incoming', view: 'open', source: 'SALES', region: 'EXPORT_AFRICA' });
     assert.equal(rows[1].link, null, 'a sum has no list');
     assert.equal(rows[4].link, null, 'no region has no filter');
     assert.equal(rows[1].row.finished, 1);
@@ -161,7 +181,7 @@ describe('Dashboard: cards, regions and engineers open the lists they count (R3)
   it('Local against Export: finished in the period out of finished plus open now', () => {
     const [local, exp] = regionMeters(progress);
     assert.deepEqual([local.label, local.done, local.total], ['Local', 2, 3]);
-    assert.deepEqual(params(local.openLink!), { tab: 'incoming', view: 'open', region: 'LOCAL' });
+    assert.deepEqual(params(local.openLink!), { tab: 'incoming', view: 'open', source: 'SALES', region: 'LOCAL' });
     assert.deepEqual([exp.label, exp.done, exp.total, exp.openLink], ['Export', 1, 3, null]);
   });
 
@@ -171,5 +191,38 @@ describe('Dashboard: cards, regions and engineers open the lists they count (R3)
     assert.equal(percentText(66.6), '67%');
     assert.equal(workingDaysText(null), '—');
     assert.notEqual(workingDaysText(1.5), '—');
+  });
+});
+
+describe('Dashboard: today (R3, from the retired Live dashboard)', () => {
+  const live = {
+    receivedByRegion: { LOCAL: { new: 2, updates: 1, done: 1 }, EXPORT_EUROPE: { new: 1, updates: 0, done: 1 } },
+    newToday: 3,
+    updatesToday: 1,
+    finishedOfReceivedToday: 2,
+  } as unknown as ManagerDashboard;
+
+  it('a ring per region and the total: new and updates, done and not done; each opens those sends on Incoming', () => {
+    const rings = receivedRings(live);
+    assert.deepEqual(
+      rings.map((r) => [r.key, r.total, r.done, r.notDone]),
+      [
+        ['LOCAL', 3, 1, 2],
+        ['EXPORT_EUROPE', 1, 1, 0],
+        ['EXPORT_AFRICA', 0, 0, 0],
+        ['TOTAL', 4, 2, 2],
+      ]
+    );
+    assert.deepEqual(params(rings[0].link), { tab: 'incoming', view: 'open', source: 'SALES', region: 'LOCAL', received: 'today' });
+    assert.deepEqual(params(rings[3].link), { tab: 'incoming', view: 'open', source: 'SALES', received: 'today' });
+    assert.deepEqual(params(TODAY_LINKS.receivedOpen), { tab: 'incoming', view: 'open', source: 'SALES', received: 'today_open' });
+    assert.deepEqual(params(TODAY_LINKS.doneToday), { tab: 'incoming', view: 'done_today', source: 'SALES' });
+  });
+
+  it('the forecast to 17:00: not a working day, too early for a pace, or the projection', () => {
+    const f: TodayForecast = { workingDay: true, hoursElapsed: 3, hoursLeft: 5, pacePerHour: 0.5, receivedToday: 4, finishedOfReceivedToday: 1, projectedOfReceivedToday: 3, projectedFinishedToday: 4, projectedLeftOpen: 1 };
+    assert.deepEqual(forecastState(f), { kind: 'pace', pacePerHour: 0.5, finished: 4, received: 4, leftOpen: 1 });
+    assert.equal(forecastState({ ...f, pacePerHour: null }).kind, 'early');
+    assert.deepEqual(forecastState({ ...f, workingDay: false }), { kind: 'off', text: 'Not a working day.' });
   });
 });

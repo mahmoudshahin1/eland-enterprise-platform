@@ -3,13 +3,13 @@
  * the list it counts, already filtered. Pure functions, one place for every dashboard's links.
  *
  * Contracts with the list pages:
- * - Technical Office manager's Incoming page: /internal/technical-office?tab=incoming&view=<AssignView>&due=<near_limit|late>&source=<SALES|VIP>&engineer=<id>&region=<REGION>&priority=<URGENT|NORMAL>&holder=<any|team:REGION>&sentBefore=<YYYY-MM-DD>
- * - Technical Office manager's Dashboard: /internal/technical-office?tab=manager-dashboard
+ * - Technical Office manager's Incoming page: /internal/technical-office?tab=incoming&view=<AssignView>&due=<near_limit|late>&source=<SALES|VIP>&engineer=<id>&region=<REGION>&priority=<URGENT|NORMAL>&holder=<any|team:REGION>&sentBefore=<YYYY-MM-DD>&received=<today|today_open>
+ * - Technical Office manager's Dashboard: /internal/technical-office?tab=manager-dashboard[&follow=office|team:<REGION>|engineer:<id>]
  * - Technical Office engineer box: /internal/technical-office?tab=quotations&card=<EngineerCard>
  * - Old manager links (the Assign tab, the Live dashboard and its follow-up pages) redirect: managerLegacyLink.
  * - Sales list: /internal/quotations?tab=technical_path&whereNow=<groups|OPEN>&region=<REGION|NONE>&scope=<mine|all>&customer=&dateFrom=&sentFrom=
  */
-import type { AssignDue, AssignView, AttentionTarget, FollowUpScope, SalesWhereNow } from '../../services/technicalOfficeDashboardApiService';
+import type { AssignDue, AssignReceived, AssignView, AttentionTarget, FollowUpScope, SalesWhereNow } from '../../services/technicalOfficeDashboardApiService';
 import type { EngineerCard, LiveCardKey } from '../quotation-flow/ToFlowModel';
 import { VIP_CABLES_PATH } from '../../domain/technicalOfficeTabs';
 import { isInternalTabAllowed } from '../../domain/internalNavPolicy';
@@ -40,6 +40,8 @@ export interface IncomingLinkOptions {
   holder?: string | null;
   /** Sent to the office before this day (YYYY-MM-DD): "in the box since yesterday". */
   sentBefore?: string | null;
+  /** The Dashboard's "Received today" rings: every Sales version sent today, or those still open. */
+  received?: AssignReceived | null;
 }
 
 /**
@@ -58,7 +60,13 @@ export function incomingLink(view: AssignView, opts: IncomingLinkOptions = {}): 
     priority: opts.priority ?? null,
     holder: opts.holder ?? null,
     sentBefore: opts.sentBefore ?? null,
+    received: opts.received ?? null,
   });
+}
+
+/** The Incoming list behind a "Received today" figure: one region's or all (Sales; done and not done, or not done yet). */
+export function receivedTodayLink(region: string | null, openOnly = false): string {
+  return incomingLink('open', { source: 'SALES', region, received: openOnly ? 'today_open' : 'today' });
 }
 
 /** The manager's Dashboard page. */
@@ -92,7 +100,7 @@ export function parseFollow(value: string | null): { scope: FollowUpScope; id: s
   return null;
 }
 
-/** Where an old Live dashboard card's list is on the Incoming page; null where it has none (with Sales now). */
+/** Where an old Live dashboard card's list is on the Incoming page; null where it has none (with Sales now: liveCardLink). */
 const LIVE_CARD_INCOMING: Record<LiveCardKey, { view: AssignView; due?: AssignDue; priority?: 'URGENT' } | null> = {
   inBox: { view: 'unassigned' },
   inProgress: { view: 'in_progress' },
@@ -108,13 +116,35 @@ const LIVE_CARD_INCOMING: Record<LiveCardKey, { view: AssignView; due?: AssignDu
   returnedToSales: null,
 };
 
-/** An attention item of the manager's Dashboard: the Incoming list it counts, or null (waiting on Sales has no list there). */
-export function attentionLink(target: AttentionTarget): string | null {
-  if (target.screen === 'live') {
-    const to = LIVE_CARD_INCOMING[target.card];
-    return to ? incomingLink(to.view, { due: to.due ?? null, priority: to.priority ?? null }) : null;
-  }
+/**
+ * The Sales list of the quotations returned to Sales (waiting for Sales to change them), the whole
+ * team's, as the company overview links it.
+ */
+export const RETURNED_TO_SALES_LINK = salesListLink({ whereNow: 'RETURNED', team: true });
+
+/**
+ * The list an old Live dashboard card counted: its Incoming list, or for "Returned to Sales" the Sales
+ * list (when the reader may open it; else null).
+ */
+export function liveCardLink(card: LiveCardKey, canOpenSales: boolean): string | null {
+  if (card === 'returnedToSales') return canOpenSales ? RETURNED_TO_SALES_LINK : null;
+  const to = LIVE_CARD_INCOMING[card];
+  return to ? incomingLink(to.view, { due: to.due ?? null, priority: to.priority ?? null }) : null;
+}
+
+/**
+ * An attention item of the manager's Dashboard: the list it counts. "Waiting on Sales" opens the Sales
+ * list of returned quotations when the reader may open the Sales list (an administrator), else no link.
+ */
+export function attentionLink(target: AttentionTarget, canOpenSales = false): string | null {
+  if (target.screen === 'live') return liveCardLink(target.card, canOpenSales);
   return incomingLink(target.view, { source: target.source ?? null, sentBefore: target.sentBefore ?? null });
+}
+
+/** The manager Dashboard's follow-up page: `follow=office`, `team:<REGION>` or `engineer:<id>`. */
+export function managerFollowLink(scope: FollowUpScope, id: string | null = null): string {
+  const follow = scope === 'office' || !id ? 'office' : `${scope}:${id}`;
+  return withParams(TO, { tab: 'manager-dashboard', follow });
 }
 
 const LEGACY_KEPT = ['view', 'source', 'engineer', 'region', 'holder', 'sentBefore', 'due', 'priority'];
@@ -122,11 +152,11 @@ const LEGACY_KEPT = ['view', 'source', 'engineer', 'region', 'holder', 'sentBefo
 /**
  * Old links of the manager's retired screens, opened by the manager: the Assign tab
  * (`?tab=quotations&…`) opens Incoming with the same filters; the Live dashboard (`?tab=quotations-live`)
- * opens the Dashboard, its cards (`&card=`) the Incoming list they counted, and its follow-up pages
- * (`&follow=`) the Dashboard (the office) or Incoming filtered to the team's or the engineer's work.
- * Null: not an old link.
+ * opens the Dashboard, its cards (`&card=`) the list they counted, and its follow-up pages
+ * (`&follow=`) the same follow-up page on the Dashboard. `canOpenSales`: the reader may open the
+ * Sales list ("Returned to Sales"). Null: not an old link.
  */
-export function managerLegacyLink(search: string): string | null {
+export function managerLegacyLink(search: string, canOpenSales = false): string | null {
   const p = new URLSearchParams(search);
   const tab = p.get('tab');
   if (tab === 'quotations') {
@@ -141,12 +171,10 @@ export function managerLegacyLink(search: string): string | null {
   }
   if (tab !== 'quotations-live') return null;
   const follow = parseFollow(p.get('follow'));
-  if (follow?.scope === 'team' && follow.id) return incomingLink('open', { holder: `team:${follow.id}` });
-  if (follow?.scope === 'engineer' && follow.id) return incomingLink('open', { engineer: follow.id });
+  if (follow) return managerFollowLink(follow.scope, follow.id);
   const card = p.get('card') as LiveCardKey | null;
-  const to = card && card in LIVE_CARD_INCOMING ? LIVE_CARD_INCOMING[card] : null;
-  if (to) return incomingLink(to.view, { due: to.due ?? null, priority: to.priority ?? null });
-  return MANAGER_DASHBOARD_LINK;
+  const link = card && card in LIVE_CARD_INCOMING ? liveCardLink(card, canOpenSales) : null;
+  return link ?? MANAGER_DASHBOARD_LINK;
 }
 
 export type FollowNowCard = 'open' | 'inProgress' | 'onHold' | 'atProcurement' | 'inBox' | 'late' | 'nearLimit' | 'vipOpen' | 'doneToday';

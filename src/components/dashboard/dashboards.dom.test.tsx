@@ -1,7 +1,7 @@
 /**
  * WP-F, pressed in a real DOM (jsdom) with a mocked server: the engineer box cards (items 15, 17), the
  * manager's Incoming page with Sales quotations and VIP requests together (items 1, 19, 34; R3), the team
- * follow-up page (32), the live dashboard's needs-attention strip (36), the read-only company overview
+ * follow-up page (32), the read-only company overview
  * (30) and the Sales dashboard's charts (18). Every card and row opens the list it counts (31).
  */
 import { afterEach, before, describe, it } from 'node:test';
@@ -9,7 +9,6 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { installDom, mount, skip, type FetchCall, type TestUser } from './domTestHarness';
 import { TechnicalOfficeQuotationBox } from '../quotation-flow/TechnicalOfficeQuotationBox';
-import { TechnicalOfficeLiveDashboard } from '../quotation-flow/TechnicalOfficeLiveDashboard';
 import { TeamFollowUpPage } from './TeamFollowUpPage';
 import { SalesDashboard } from './SalesDashboard';
 import { InternalDashboard } from '../internal/InternalDashboard';
@@ -359,7 +358,7 @@ describe('WP-F dashboards in a real DOM', { skip }, () => {
   });
 
   it('team follow-up: clicking an engineer opens their page; Back returns (item 32)', async () => {
-    const { ui, calls } = await start(manager, <TeamFollowUpPage scope="office" />, '/internal/technical-office?tab=quotations-live&follow=office');
+    const { ui, calls } = await start(manager, <TeamFollowUpPage scope="office" />, '/internal/technical-office?tab=manager-dashboard&follow=office');
     await ui.waitFor(() => ui.all('[data-testid="follow-engineer-row"]').length === 2, 'the engineer rows');
     await ui.click(ui.button('Hana Engineer', ui.all('[data-testid="follow-engineer-row"]')[1]));
     await ui.waitFor(() => ui.byTestId('follow-title').textContent === 'Hana Engineer', 'the engineer page');
@@ -369,26 +368,7 @@ describe('WP-F dashboards in a real DOM', { skip }, () => {
     await ui.waitFor(() => ui.byTestId('follow-title').textContent === 'Whole office', 'back to the office');
   });
 
-  it('live dashboard: a needs-attention item opens the list it counts; Team follow-up opens the office page (items 31, 36)', async () => {
-    const { ui } = await start(manager, <TechnicalOfficeLiveDashboard />, '/internal/technical-office?tab=quotations-live');
-    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="attention-vipLate"]')), 'the attention strip');
-    assert.ok(ui.host.querySelector('[data-testid="to-forecast"]'));
-    assert.ok(ui.host.querySelector('[data-testid="to-bottleneck"]'));
-    await ui.click(ui.byTestId('attention-vipLate'));
-    assert.equal(ui.where.path, '/internal/technical-office');
-    const p = new URLSearchParams(ui.where.search);
-    assert.deepEqual([p.get('tab'), p.get('view'), p.get('due'), p.get('source')], ['incoming', 'open', 'late', 'VIP']);
-  });
 
-  it('live dashboard: a card filters the table under it', async () => {
-    const { ui, calls } = await start(manager, <TechnicalOfficeLiveDashboard />, '/internal/technical-office?tab=quotations-live');
-    await ui.waitFor(() => ui.text().includes('Close to the limit'), 'the cards');
-    await ui.click(ui.card('Close to the limit'));
-    const q = lastGet(calls, '/api/quotation-flow/technical-office/quotations')!;
-    assert.equal(q.get('nearOnly'), 'true');
-    await ui.click(ui.button(/Team follow-up/));
-    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="team-follow-up"]')), 'the follow-up page');
-  });
 
   it('company overview: read-only, cards link only where the reader may go (item 30)', async () => {
     const { ui } = await start(engineer, <InternalDashboard />, '/internal');
@@ -480,24 +460,11 @@ describe('WP-F dashboards in a real DOM', { skip }, () => {
   });
 
   it('team follow-up: the strip and the Now cards open Incoming filtered to what they count (review fx-4 #4, #5; R3)', async () => {
-    const { ui } = await start(manager, <TeamFollowUpPage scope="team" id="LOCAL" />, '/internal/technical-office?tab=quotations-live&follow=team:LOCAL');
+    const { ui } = await start(manager, <TeamFollowUpPage scope="team" id="LOCAL" />, '/internal/technical-office?tab=manager-dashboard&follow=team:LOCAL');
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="attention-late"]')), 'the attention strip');
     await ui.click(ui.byTestId('attention-late'));
     assert.deepEqual(Object.fromEntries(new URLSearchParams(ui.where.search)), { tab: 'incoming', view: 'open', due: 'late', source: 'SALES', holder: 'team:LOCAL' });
     await ui.click(ui.byTestId('attention-inBox'));
     assert.deepEqual(Object.fromEntries(new URLSearchParams(ui.where.search)), { tab: 'incoming', view: 'unassigned', source: 'SALES', region: 'LOCAL' });
-  });
-
-  it('live dashboard: a received-today ring lists today\'s arrivals in its region; "not done" lists those still open (review fx-4 #10)', async () => {
-    const { ui, calls } = await start(manager, <TechnicalOfficeLiveDashboard />, '/internal/technical-office?tab=quotations-live');
-    await ui.waitFor(() => ui.text().includes('Received today: done and not done'), 'the rings');
-    const ring = ui.all('[data-testid="to-received-ring"]').find((b) => (b.textContent || '').includes('Export Europe'))!;
-    await ui.click(ring);
-    let q = lastGet(calls, '/api/quotation-flow/technical-office/quotations')!;
-    assert.deepEqual([q.get('scope'), q.get('region')], ['received_today', 'EXPORT_EUROPE']);
-    assert.match(ui.byTestId('to-live-table-title').textContent || '', /Received today: Export Europe/);
-    await ui.click(ui.button(/not done/i, ui.byTestId('to-forecast')));
-    q = lastGet(calls, '/api/quotation-flow/technical-office/quotations')!;
-    assert.deepEqual([q.get('scope'), q.get('region')], ['received_today_open', null]);
   });
 });

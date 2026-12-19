@@ -85,7 +85,12 @@ export interface AssignPage {
   view: AssignView;
   rows: AssignRow[];
   lateScanLimited?: boolean;
+  /** The finished VIP requests of the period were more than one read holds: the oldest are not listed (the card's count is exact). */
+  vipLimited?: boolean;
 }
+
+/** The Dashboard's "Received today" rings on the Incoming page: every Sales version sent today, or those still open. */
+export type AssignReceived = 'today' | 'today_open';
 
 export interface AssignQuery {
   view?: AssignView;
@@ -107,6 +112,7 @@ export interface AssignQuery {
   /** Sent to the office before this day (YYYY-MM-DD). */
   sentBefore?: string;
   due?: AssignDue | '';
+  received?: AssignReceived | '';
 }
 
 export interface AssignSummary {

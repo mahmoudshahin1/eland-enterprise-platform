@@ -2,10 +2,11 @@
  * The engineers on the manager's Dashboard (R3): one row each, grouped by team, with what they work on
  * now (each quotation opens), how much is open, what they finished in the period, the average working
  * days a quotation (Sunday to Thursday, hold left out) and the share finished on time; a total row per
- * team and for the whole office. An engineer's name or open count opens the Incoming page on their work.
+ * team and for the whole office. An engineer's, a team's or the whole office's name opens its follow-up
+ * page (output, time and quality, load); an engineer's open count opens the Incoming page on their work.
  */
 import React from 'react';
-import type { EngineerOverviewRow, TeamOverviewRow } from '../../services/technicalOfficeDashboardApiService';
+import type { EngineerOverviewRow, FollowUpScope, TeamOverviewRow } from '../../services/technicalOfficeDashboardApiService';
 import type { OverviewPeriod } from '../../domain/technicalOfficeManagerOverview';
 import { PERIOD_WORDS, percentText, workingDaysText } from './ManagerDashboardModel';
 import { countLabel } from '../../utils/plainCounts';
@@ -14,10 +15,25 @@ import { countLabel } from '../../utils/plainCounts';
 const SHOWN = 3;
 const NUM = 'px-2 py-1.5 text-right tabular-nums';
 
-const TotalsRow: React.FC<{ team: TeamOverviewRow; testId: string }> = ({ team, testId }) => (
+type OnFollow = (scope: FollowUpScope, id: string | null) => void;
+
+/** A team's row (its name opens the team's follow-up page; "No team" has none) or the whole office's. */
+const TotalsRow: React.FC<{ team: TeamOverviewRow; office?: boolean; onFollow: OnFollow; testId: string }> = ({ team, office = false, onFollow, testId }) => (
   <tr className="border-t border-[#ccdcec] bg-[#f4f8fc] font-semibold" data-testid={testId}>
     <td className="px-4 py-1.5 text-[#002f60]">
-      {team.label} <span className="font-normal text-slate-600">({countLabel(team.engineers, 'engineer')})</span>
+      {office || team.region ? (
+        <button
+          type="button"
+          className="text-left font-semibold text-[#002f60] hover:underline"
+          onClick={() => onFollow(office ? 'office' : 'team', office ? null : team.region)}
+          title={`Follow-up of ${office ? 'the whole office' : `the ${team.label} team`}`}
+        >
+          {team.label}
+        </button>
+      ) : (
+        team.label
+      )}{' '}
+      <span className="font-normal text-slate-600">({countLabel(team.engineers, 'engineer')})</span>
     </td>
     <td className="px-2 py-1.5" />
     <td className={NUM}>{team.open}</td>
@@ -28,12 +44,17 @@ const TotalsRow: React.FC<{ team: TeamOverviewRow; testId: string }> = ({ team, 
   </tr>
 );
 
-const EngineerRow: React.FC<{ eng: EngineerOverviewRow; onEngineer: (id: string) => void; onQuotation: (inquiryId: string) => void }> = ({ eng, onEngineer, onQuotation }) => {
+const EngineerRow: React.FC<{ eng: EngineerOverviewRow; onEngineer: (id: string) => void; onFollow: OnFollow; onQuotation: (inquiryId: string) => void }> = ({
+  eng,
+  onEngineer,
+  onFollow,
+  onQuotation,
+}) => {
   const more = eng.current.length - SHOWN;
   return (
     <tr className="border-t border-[#ccdcec] align-top" data-testid="manager-engineer-row">
       <td className="py-1.5 pl-8 pr-4">
-        <button type="button" className="text-left font-semibold text-[#002f60] hover:underline" onClick={() => onEngineer(eng.id)} title={`Show the work of ${eng.name}`}>
+        <button type="button" className="text-left font-semibold text-[#002f60] hover:underline" onClick={() => onFollow('engineer', eng.id)} title={`Follow-up of ${eng.name}`}>
           {eng.name}
         </button>
         {eng.isManager && <span className="ml-1 text-[11px] text-[#3373b5]">(manager)</span>}
@@ -81,9 +102,12 @@ export const ManagerEngineersPanel: React.FC<{
   teams: TeamOverviewRow[];
   total: TeamOverviewRow;
   period: OverviewPeriod;
+  /** An engineer's open work on the Incoming page. */
   onEngineer: (userId: string) => void;
+  /** A follow-up page: an engineer, a team or the whole office. */
+  onFollow: OnFollow;
   onQuotation: (inquiryId: string) => void;
-}> = ({ engineers, teams, total, period, onEngineer, onQuotation }) => {
+}> = ({ engineers, teams, total, period, onEngineer, onFollow, onQuotation }) => {
   const words = PERIOD_WORDS[period];
   return (
     <section className="eq-panel p-0" aria-label="Engineers" data-testid="manager-engineers">
@@ -108,15 +132,15 @@ export const ManagerEngineersPanel: React.FC<{
               .filter((t) => t.engineers > 0)
               .map((team) => (
                 <React.Fragment key={team.region ?? 'none'}>
-                  <TotalsRow team={team} testId="manager-team-row" />
+                  <TotalsRow team={team} onFollow={onFollow} testId="manager-team-row" />
                   {engineers
                     .filter((e) => (e.marketRegion ?? null) === team.region)
                     .map((eng) => (
-                      <EngineerRow key={eng.id} eng={eng} onEngineer={onEngineer} onQuotation={onQuotation} />
+                      <EngineerRow key={eng.id} eng={eng} onEngineer={onEngineer} onFollow={onFollow} onQuotation={onQuotation} />
                     ))}
                 </React.Fragment>
               ))}
-            <TotalsRow team={total} testId="manager-office-row" />
+            <TotalsRow team={total} office onFollow={onFollow} testId="manager-office-row" />
           </tbody>
         </table>
       </div>

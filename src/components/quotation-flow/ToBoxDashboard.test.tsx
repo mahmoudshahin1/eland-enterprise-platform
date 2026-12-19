@@ -9,7 +9,6 @@ import {
   ENGINEER_CARDS,
   EMPTY_FILTER,
   LIST_STATUSES,
-  LIVE_DEFAULT_VIEW,
   agoText,
   canTakeRow,
   engineerCardView,
@@ -17,13 +16,12 @@ import {
   filterIsSet,
   filterQuery,
   isEngineerCard,
-  liveView,
   rowDialogActions,
 } from './ToFlowModel';
 import { ToFlowFilters, ToFlowTable, ToRowActions } from './ToFlowParts';
 import { STATUS_DOT_COLOR, StatusDot, toStatusTone } from './FlowBits';
 import { boxColumns } from './TechnicalOfficeQuotationBox';
-import { RingButton } from './TechnicalOfficeLiveDashboard';
+import { ReceivedRingButton } from './ManagerTodayPanel';
 import { initialTechnicalOfficeTab } from '../../domain/technicalOfficeTabs';
 
 const root = process.cwd();
@@ -206,36 +204,7 @@ describe('Box refresh and landing (B6, B7)', () => {
   });
 });
 
-describe('Manager dashboard (B8)', () => {
-  it('a click on a ring, card, team box or engineer filters the table', () => {
-    assert.deepEqual(liveView({ kind: 'region', region: 'EXPORT_EUROPE', label: 'Export Europe' }).filter.region, 'EXPORT_EUROPE');
-    assert.equal(liveView({ kind: 'region', region: '', label: 'Total' }), LIVE_DEFAULT_VIEW);
-    assert.equal(liveView({ kind: 'card', card: 'returnedToSales' }).scope, 'returned');
-    const rejected = liveView({ kind: 'card', card: 'rejectedToday' });
-    assert.deepEqual([rejected.scope, rejected.filter.status], ['done_today', 'REJECTED']);
-    const released = liveView({ kind: 'card', card: 'releasedToday' });
-    assert.deepEqual([released.scope, released.filter.status], ['done_today', 'RELEASED']);
-    assert.equal(liveView({ kind: 'card', card: 'late' }).filter.lateOnly, true);
-    assert.equal(liveView({ kind: 'card', card: 'inBox' }).scope, 'box');
-    const team = liveView({ kind: 'teamBox', region: 'LOCAL', label: 'Local' });
-    assert.deepEqual([team.scope, team.filter.region], ['box', 'LOCAL']);
-    const eng = liveView({ kind: 'engineer', userId: 'e7', name: 'Omar' });
-    assert.deepEqual([eng.scope, eng.filter.engineerId, eng.label], ['all', 'e7', 'Held by Omar']);
-  });
-
-  it('a received-today ring opens today\'s arrivals in its region; the meter\'s "not done" opens those still open (review fix)', () => {
-    const ring = liveView({ kind: 'received', region: 'EXPORT_AFRICA', label: 'Export Africa' });
-    assert.deepEqual([ring.scope, ring.filter.region, ring.label], ['received_today', 'EXPORT_AFRICA', 'Received today: Export Africa']);
-    const all = liveView({ kind: 'received', region: '', label: 'All regions' });
-    assert.deepEqual([all.scope, all.filter.region, all.label], ['received_today', '', 'Received today']);
-    const open = liveView({ kind: 'received', region: '', label: '', openOnly: true });
-    assert.deepEqual([open.scope, open.label], ['received_today_open', 'Received today, not done yet']);
-    const live = read('src/components/quotation-flow/TechnicalOfficeLiveDashboard.tsx');
-    assert.match(live, /kind: 'received', region: r\.value/);
-    assert.match(live, /onPickOpen=\{\(\) => pick\('received:open', \{ kind: 'received', region: '', label: '', openOnly: true \}\)\}/);
-    assert.ok(!live.includes('Refreshes every 30 seconds'));
-  });
-
+describe('Manager dashboard (B8; R3)', () => {
   it('says how long ago it was updated', () => {
     const now = Date.parse('2026-12-16T10:00:00.000Z');
     assert.equal(agoText('2026-12-16T10:00:00.000Z', now), 'just now');
@@ -245,18 +214,18 @@ describe('Manager dashboard (B8)', () => {
     assert.equal(agoText(null, now), '');
   });
 
-  it('rings show done and not done of what came today; the screen has every card and team columns (item 16)', () => {
-    const ring = renderToString(<RingButton label="Total" newCount={3} updates={1} done={2} selected onClick={() => undefined} />);
-    assert.match(ring, /aria-pressed="true"/);
+  it('a received-today ring shows done and not done of what came today and opens its list (item 16)', () => {
+    let opened = '';
+    const ring = renderToString(
+      <ReceivedRingButton
+        ring={{ key: 'TOTAL', label: 'Total', newCount: 3, updates: 1, done: 2, total: 4, notDone: 2, link: '/x?received=today' }}
+        onOpen={(l) => (opened = l)}
+      />
+    );
+    assert.match(ring, /<button/);
     assert.match(ring, /Total: 4 received today \(3 new, 1 update\), 2 done, 2 not done/);
     assert.match(ring, /3<!-- --> new · <!-- -->1 update</);
     assert.match(ring, /2<!-- --> done/);
-    const live = read('src/components/quotation-flow/TechnicalOfficeLiveDashboard.tsx');
-    for (const label of ['In the box', 'In progress', 'Returned to Sales', 'On hold', 'At Procurement', 'Close to the limit', 'label="Late"', 'Done today', 'Not done (open)', 'VIP cable requests', 'label="Total"']) {
-      assert.ok(live.includes(label), label);
-    }
-    const panels = read('src/components/quotation-flow/LiveDashboardPanels.tsx');
-    assert.match(panels, /teams\.map/);
-    assert.match(panels, /Oldest/);
+    assert.equal(opened, '', 'rendering opens nothing');
   });
 });

@@ -13,10 +13,12 @@ import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import {
   VIP_AFTER_TO_STATES,
   VIP_TO_STATES,
-  assignDueOf,
+  assignDueForView,
+  assignReceivedOf,
   assignSourceOf,
   compareAssignRows,
   isAssignView,
+  salesListArgsForReceived,
   salesListArgsForView,
   salesTimer,
   vipAssignRows,
@@ -62,8 +64,10 @@ export interface AssignListRequest extends FlowListFilter {
   source?: unknown;
   /** Held by someone ('any') or by an engineer of one team ('team:<REGION>'), as a follow-up page counts. */
   holder?: unknown;
-  /** The Incoming page's Due filter on top of the view: near_limit or late. */
+  /** The Incoming page's Due filter on top of the view: near_limit or late (ignored on finished views). */
   due?: unknown;
+  /** The Dashboard's "Received today" rings: today or today_open (Sales only; view and Due do not apply). */
+  received?: unknown;
 }
 
 /** Where a finished view starts: today, the Sunday of this week, or the 1st of this month (Cairo days). */
@@ -139,19 +143,51 @@ async function readVipOpenRows(now: Date): Promise<AssignRow[]> {
  * start of "sent on" (Released this week or this month).
  */
 export async function readVipAssignRows(now = new Date(), since = cairoStartOfToday(now)): Promise<AssignRow[]> {
-  const [open, done] = await Promise.all([readVipOpenRows(now), readVipDoneRows(now, since)]);
-  return [...open, ...done];
+  return (await readVipAssignRowsLimited(now, since)).rows;
 }
 
-/** VIP rows the office sent on to Costing since `since`, still past the office. */
-async function readVipDoneRows(now: Date, since: Date): Promise<AssignRow[]> {
+/** readVipAssignRows, saying whether the finished rows were cut at the read limit. */
+async function readVipAssignRowsLimited(now: Date, since: Date): Promise<{ rows: AssignRow[]; limited: boolean }> {
+  const [open, done] = await Promise.all([readVipOpenRows(now), readVipDoneRows(now, since)]);
+  return { rows: [...open, ...done.rows], limited: done.limited };
+}
+
+const vipSentOnSince = (since: Date) => ({ createdAt: { gte: since }, metadata: { path: ['action'], equals: VIP_SENT_ON_ACTION } }) satisfies Prisma.TechnicalOfficeRequestEventWhereInput;
+
+/** Ids per database call when a list of ids goes into one query. */
+const ID_CHUNK = 5000;
+
+/**
+ * How many VIP rows the office sent on to Costing since `since` and are still past the office, exactly:
+ * the requests are read grouped (one row a request, no read limit), then counted per inquiry, as the
+ * list groups them (vipAssignRows: one row an inquiry, a request with no inquiry a row of its own).
+ */
+export async function countVipDoneRows(since: Date): Promise<number> {
   const prisma = prismaOrThrow();
-  const sentOnSteps = await prisma.technicalOfficeRequestEvent.findMany({
-    where: { createdAt: { gte: since }, metadata: { path: ['action'], equals: VIP_SENT_ON_ACTION } },
+  const sentOn = await prisma.technicalOfficeRequestEvent.groupBy({ by: ['requestId'], where: vipSentOnSince(since) });
+  const ids = sentOn.map((g) => g.requestId);
+  const keys = new Set<string>();
+  for (let i = 0; i < ids.length; i += ID_CHUNK) {
+    const rows = await prisma.technicalOfficeRequest.findMany({
+      where: { id: { in: ids.slice(i, i + ID_CHUNK) }, customCableState: { in: [...VIP_AFTER_TO_STATES] }, cancelledAt: null },
+      select: { id: true, inquiryId: true },
+    });
+    for (const r of rows) keys.add(r.inquiryId || r.id);
+  }
+  return keys.size;
+}
+
+/** VIP rows the office sent on to Costing since `since`, still past the office (the newest VIP_READ_LIMIT steps). */
+async function readVipDoneRows(now: Date, since: Date): Promise<{ rows: AssignRow[]; limited: boolean }> {
+  const prisma = prismaOrThrow();
+  const read = await prisma.technicalOfficeRequestEvent.findMany({
+    where: vipSentOnSince(since),
     orderBy: { createdAt: 'desc' },
-    take: VIP_READ_LIMIT,
+    take: VIP_READ_LIMIT + 1,
     select: { requestId: true, createdAt: true },
   });
+  const limited = read.length > VIP_READ_LIMIT;
+  const sentOnSteps = read.slice(0, VIP_READ_LIMIT);
   const sentOnAt = new Map<string, Date>();
   for (const e of sentOnSteps) if (!sentOnAt.has(e.requestId)) sentOnAt.set(e.requestId, e.createdAt);
   const doneToday = sentOnAt.size
@@ -163,7 +199,7 @@ async function readVipDoneRows(now: Date, since: Date): Promise<AssignRow[]> {
     : [];
   const done = doneToday.map((r) => ({ ...vipRef(r), updatedAt: sentOnAt.get(r.id) ?? r.updatedAt }));
   // A VIP inquiry partly sent on stays one open row; the requests sent on in the period count as done.
-  return vipAssignRows(done, now).map((r) => ({ ...r, key: `${r.key}:done`, sortKey: `${r.sortKey}:done` }));
+  return { rows: vipAssignRows(done, now).map((r) => ({ ...r, key: `${r.key}:done`, sortKey: `${r.sortKey}:done` })), limited };
 }
 
 type DecoratedSalesRow = Awaited<ReturnType<typeof technicalOfficeListWindow>>['rows'][number];
@@ -244,7 +280,9 @@ export async function listTechnicalOfficeAssignQueue(filter: AssignListRequest, 
   if (!who.roles.technicalOfficeManager) throw new QuotationFlowError('Only the Technical Office manager assigns work.', 'FORBIDDEN');
   const view: AssignView = isAssignView(filter.view) ? filter.view : 'open';
   const source = assignSourceOf(filter.source);
-  const due = assignDueOf(filter.due);
+  // Finished views ignore Due (finished work has no due time left), for Sales and VIP rows alike.
+  const due = assignDueForView(view, filter.due);
+  const received = assignReceivedOf(filter.received);
   const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, Number(filter.pageSize) || DEFAULT_PAGE_SIZE));
   // The deepest page served; the answer says so (maxPage), and the screen asks to narrow the filter past it.
   const maxPage = Math.floor(MAX_OFFSET / pageSize) + 1;
@@ -254,17 +292,16 @@ export async function listTechnicalOfficeAssignQueue(filter: AssignListRequest, 
 
   const holderIds = await holderIdsOf(filter.holder, actor);
   const vipFilter = { ...vipFilterOf(filter), holderIds };
-  const vip =
-    source === 'SALES'
-      ? []
-      : (await readVipAssignRows(now, doneSinceOf(view, now))).filter((r) => vipRowMatchesView(r, view) && vipRowMatchesDue(r, due) && vipRowMatchesFilter(r, vipFilter));
+  // "Received today" counts Sales sends only, so it lists no VIP request.
+  const vipRead = source === 'SALES' || received ? null : await readVipAssignRowsLimited(now, doneSinceOf(view, now));
+  const vip = (vipRead?.rows ?? []).filter((r) => vipRowMatchesView(r, view) && vipRowMatchesDue(r, due) && vipRowMatchesFilter(r, vipFilter));
 
   let salesTotal = 0;
   let salesRows: AssignRow[] = [];
   let lateScanLimited = false;
   // VIP requests are never on hold or at Procurement, and a Sales-only filter keeps them out.
   if (source !== 'VIP') {
-    const args = salesListArgsForView(view, due);
+    const args: { scope: string; status?: string; lateOnly?: boolean; nearOnly?: boolean } = received ? salesListArgsForReceived(received) : salesListArgsForView(view, due);
     const window = await technicalOfficeListWindow(
       { ...filter, scope: args.scope, status: args.status ?? '', lateOnly: args.lateOnly ?? false, nearOnly: args.nearOnly ?? false, holderIds, doneSince: doneSinceOf(view, now) },
       who,
@@ -284,6 +321,8 @@ export async function listTechnicalOfficeAssignQueue(filter: AssignListRequest, 
     view,
     rows: merged.slice(skip, skip + pageSize),
     ...(lateScanLimited ? { lateScanLimited: true } : {}),
+    // The finished VIP requests of the period were more than one read holds: the oldest are left out of the list.
+    ...(vipRead?.limited ? { vipLimited: true } : {}),
   };
 }
 
@@ -301,9 +340,9 @@ export async function getTechnicalOfficeAssignSummary(actor: RequestActor) {
   const [dashboard, vipOpen, vipToday, vipWeek, vipMonth, releasedWeek, releasedMonth, vipByEngineer] = await Promise.all([
     getTechnicalOfficeManagerDashboard(actor),
     readVipOpenRows(now),
-    readVipDoneRows(now, cairoStartOfToday(now)),
-    readVipDoneRows(now, weekStart),
-    readVipDoneRows(now, monthStart),
+    countVipDoneRows(cairoStartOfToday(now)),
+    countVipDoneRows(weekStart),
+    countVipDoneRows(monthStart),
     releasedVersionsSince(weekStart),
     releasedVersionsSince(monthStart),
     prisma.technicalOfficeRequest.groupBy({
@@ -313,8 +352,9 @@ export async function getTechnicalOfficeAssignSummary(actor: RequestActor) {
     }),
   ]);
   const vipOf = new Map(vipByEngineer.map((g) => [g.assignedToUserId, g._count._all]));
-  const vipRowsOf = (view: AssignView) => [...vipOpen, ...(view === 'released_week' ? vipWeek : view === 'released_month' ? vipMonth : vipToday)];
-  const vipCount = (view: AssignView) => vipRowsOf(view).filter((r) => vipRowMatchesView(r, view)).length;
+  // Finished views count the VIP rows sent on in their period exactly (a grouped count, no read limit); the others the open rows.
+  const vipDone: Partial<Record<AssignView, number>> = { done_today: vipToday, released_week: vipWeek, released_month: vipMonth };
+  const vipCount = (view: AssignView) => vipDone[view] ?? vipOpen.filter((r) => vipRowMatchesView(r, view)).length;
   const s = dashboard.status;
   const sales: Record<AssignView, number> = {
     open: dashboard.openTotal,

@@ -3,10 +3,10 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ErrorState } from '../ui/ErrorState';
-import type { AssignDue, AssignRow, AssignSource, AssignView } from '../../services/technicalOfficeDashboardApiService';
+import type { AssignDue, AssignReceived, AssignRow, AssignSource, AssignView } from '../../services/technicalOfficeDashboardApiService';
 import { AssignDialog, AssignTable } from './AssignParts';
 import { IncomingControls, IncomingRowActions } from './IncomingParts';
-import { ASSIGN_VIEW_TITLE, INCOMING_DUE, assignRowLink, engineerChoices, incomingRowActions, incomingStateFromSearch } from './AssignModel';
+import { ASSIGN_VIEW_TITLE, INCOMING_DUE, RECEIVED_TITLE, assignRowLink, engineerChoices, incomingDueFor, incomingRowActions, incomingStateFromSearch } from './AssignModel';
 import { ToFlowFilters, useTechnicalOfficeFilterOptions } from './ToFlowFilters';
 import { EMPTY_FILTER, type FlowFilterValue } from './ToFlowModel';
 import { useIncomingPage } from './useIncomingPage';
@@ -35,13 +35,17 @@ export const TechnicalOfficeIncomingPage: React.FC = () => {
   // A link may ask for the work held by a team or by anyone, or for the box since yesterday.
   const [holder, setHolder] = useState<string | null>(() => parseHolder(searchParams.get('holder')));
   const [sentBefore, setSentBefore] = useState<string | null>(() => parseYmd(searchParams.get('sentBefore')));
+  // The Dashboard's "Received today" rings: today's sends, done or not (Status and Due are off meanwhile).
+  const [received, setReceived] = useState<AssignReceived | ''>(asked.received);
   const [assigning, setAssigning] = useState<AssignRow | null>(null);
   const [delegating, setDelegating] = useState<AssignRow | null>(null);
   const [takingKey, setTakingKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [stepError, setStepError] = useState<string | null>(null);
   const people = useTechnicalOfficeFilterOptions(token);
-  const page = useIncomingPage(token, { view, due, source, filter, holder, sentBefore });
+  // Due is kept while a finished view shows (it applies again on an open view), but not asked for.
+  const listDue = incomingDueFor(view, due, received);
+  const page = useIncomingPage(token, { view, due: listDue, source, filter, holder, sentBefore, received });
   const summary = page.summary.data;
 
   const say = (text: string | null, error: string | null = null) => {
@@ -64,7 +68,7 @@ export const TechnicalOfficeIncomingPage: React.FC = () => {
       setTakingKey(null);
     }
   };
-  const dueLabel = due ? ` · ${INCOMING_DUE.find((d) => d.value === due)?.label}` : '';
+  const dueLabel = listDue ? ` · ${INCOMING_DUE.find((d) => d.value === listDue)?.label}` : '';
 
   return (
     <div className="space-y-4" data-testid="to-incoming-page">
@@ -78,7 +82,7 @@ export const TechnicalOfficeIncomingPage: React.FC = () => {
       <section className="eq-panel p-0" aria-label="Incoming quotations and requests">
         <div className="space-y-2 border-b border-[#ccdcec] px-4 py-3">
           <h2 className="eq-h2" data-testid="incoming-title">
-            {ASSIGN_VIEW_TITLE[view]}
+            {received ? RECEIVED_TITLE[received] : ASSIGN_VIEW_TITLE[view]}
             {dueLabel}
             {page.data && <span className="ml-2 text-[13px] font-normal text-slate-600">({page.data.total})</span>}
           </h2>
@@ -94,7 +98,7 @@ export const TechnicalOfficeIncomingPage: React.FC = () => {
               rowFields: true,
               salesOnlyNote: 'Sales agent, Ref No and Has attachments apply to Sales quotations only; VIP requests are left out while one is set.',
             }}
-            inline={<IncomingControls source={source} view={view} due={due} onSource={setSource} onView={setView} onDue={setDue} />}
+            inline={<IncomingControls source={source} view={view} due={due} received={received} onSource={setSource} onView={setView} onDue={setDue} />}
             trailing={
               <button type="button" className="eq-btn2" onClick={() => void page.refresh()}>
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Refresh
@@ -116,6 +120,19 @@ export const TechnicalOfficeIncomingPage: React.FC = () => {
             <button type="button" className="text-[#0050a2] hover:underline" onClick={() => setSentBefore(null)}>
               Clear
             </button>
+          </p>
+        )}
+        {received && (
+          <p className="flex flex-wrap items-center gap-2 border-b border-[#ccdcec] bg-[#f4f8fc] px-4 py-2 text-[13px] text-[#002f60]" data-testid="incoming-received-filter">
+            <span>{RECEIVED_TITLE[received]}: Sales quotations sent to the office today</span>
+            <button type="button" className="text-[#0050a2] hover:underline" onClick={() => setReceived('')}>
+              Clear
+            </button>
+          </p>
+        )}
+        {page.data?.vipLimited && (
+          <p className="border-b border-[#ccdcec] bg-amber-50 px-4 py-2 text-[12px] text-amber-900" data-testid="incoming-vip-limited">
+            More VIP requests were sent on in this period than the list shows; the oldest are left out. The card's count is complete.
           </p>
         )}
         {page.error && <ErrorState className="m-3" title="The list could not be loaded" message={page.error} next="Press Refresh to try again." />}

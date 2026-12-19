@@ -25,6 +25,15 @@ export function assignDueOf(value: unknown): AssignDue | null {
   return value === 'near_limit' || value === 'late' ? value : null;
 }
 
+/**
+ * The Due filter as it applies to a view: finished work has no due time left, so the finished views
+ * (done today, released this week or this month) ignore it, for Sales and VIP rows alike. The page
+ * mirrors this by turning the Due select off on those views.
+ */
+export function assignDueForView(view: AssignView, value: unknown): AssignDue | null {
+  return isDoneView(view) ? null : assignDueOf(value);
+}
+
 export function isAssignView(value: unknown): value is AssignView {
   return typeof value === 'string' && (ASSIGN_VIEWS as readonly string[]).includes(value);
 }
@@ -35,9 +44,26 @@ export function assignSourceOf(value: unknown): AssignSource | null {
   return value === 'SALES' || value === 'VIP' ? value : null;
 }
 
+/**
+ * The Dashboard's "Received today" rings on the Incoming page: every Sales version sent to the office
+ * today ('today'), or those of them still open ('today_open'). The rings count sends, done or not, so
+ * Status and Due do not apply, and VIP requests are not part of them.
+ */
+export type AssignReceived = 'today' | 'today_open';
+
+export function assignReceivedOf(value: unknown): AssignReceived | null {
+  return value === 'today' || value === 'today_open' ? value : null;
+}
+
+/** The Sales list of a "Received today" filter (the Technical Office list's own received scopes). */
+export function salesListArgsForReceived(received: AssignReceived): { scope: string } {
+  return { scope: received === 'today' ? 'received_today' : 'received_today_open' };
+}
+
 /** The list scope and status of the Sales list for each card. */
 export function salesListArgsForView(view: AssignView, due: AssignDue | null = null): { scope: string; status?: string; lateOnly?: boolean; nearOnly?: boolean } {
   const args = salesArgsOfView(view);
+  if (isDoneView(view)) return args;
   if (due === 'late') return { ...args, lateOnly: true, nearOnly: false };
   if (due === 'near_limit') return { ...args, nearOnly: !args.lateOnly };
   return args;
@@ -304,7 +330,10 @@ export function vipRowMatchesView(row: AssignRow, view: AssignView): boolean {
   }
 }
 
-/** The "Due" filter on a VIP row: its SLA timer is near the limit, or late (finished rows never match). */
+/**
+ * The "Due" filter on a VIP row: its SLA timer is near the limit, or late (finished rows never match).
+ * Pass the Due of assignDueForView, so a finished view lists its finished rows whatever Due says.
+ */
 export function vipRowMatchesDue(row: AssignRow, due: AssignDue | null): boolean {
   if (!due) return true;
   if (row.status === 'done') return false;
