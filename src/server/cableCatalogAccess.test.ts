@@ -9,7 +9,7 @@ import { INITIAL_ROLES, PERMISSION_CATALOG } from '../domain/permissionCatalog';
 import { deriveLegacyPermissions } from '../domain/rbacCompatibility';
 import { cableVisibleTo } from '../domain/cableVisibility';
 import type { TechnicalOfficeVisibility } from '../domain/orgStructure';
-import { DomainError } from '../platform/errors/domainError';
+import { DomainError, issue } from '../platform/errors/domainError';
 import { customerCompanyGateDenial, type CustomerScope } from './customerScope';
 import { customerCatalogScopeFor } from './customerCatalogScope';
 import { cableSearchWhere, type CableSearchQuery } from './masterDataRepository';
@@ -19,7 +19,7 @@ import {
   approvedCustomCablesWhere,
   createApprovedCustomCablesHandler,
 } from './approvedCustomCablesRoute';
-import { createCableSearchHandler, customerCableSearchScope } from './cableSearchRoute';
+import { createCableSearchHandler, customerCableSearchScope, customerCatalogPermissionDenial } from './cableSearchRoute';
 
 /**
  * Q2: sign-in and permission checks on the approved custom cables list, and the customer catalog visibility rules
@@ -51,6 +51,8 @@ const customerTen: RequestActor = { id: 'u-c10', email: 'c10@test.local', userTy
 const ambiguous: RequestActor = { id: 'u-multi', email: 'multi@test.local', userType: 'customer', customerScopeStatus: 'ambiguous', customerMasterIds: [], customerScopeKeys: [] };
 const unassigned: RequestActor = { id: 'u-none', email: 'none@test.local', userType: 'customer', customerScopeStatus: 'none', customerMasterIds: [], customerScopeKeys: [] };
 const noCompanyId: RequestActor = { id: 'u-bare', email: 'bare@test.local', userType: 'customer' };
+/** A user of company C-1 whose portal permissions do not include CUSTOMER_PORTAL:CATALOG:VIEW. */
+const customerNoCatalog: RequestActor = { id: 'u-c1-nocat', email: 'c1-nocat@test.local', userType: 'customer', customerScopeStatus: 'resolved', customerId: 'm-1', customerCode: 'C-1', customerMasterIds: ['m-1'], customerScopeKeys: ['u-c1-nocat', 'c1-nocat@test.local', 'm-1', 'C-1'] };
 
 const actors: Record<string, RequestActor> = {
   customerOne,
@@ -58,6 +60,7 @@ const actors: Record<string, RequestActor> = {
   ambiguous,
   unassigned,
   noCompanyId,
+  customerNoCatalog,
   toEngineer: hydrated('u-eng', 'TECHNICAL_OFFICE_ENGINEER'),
   toManager: hydrated('u-tom', 'TECHNICAL_OFFICE_MANAGER'),
   admin: hydrated('u-admin', 'SYSTEM_ADMINISTRATOR'),
@@ -70,6 +73,15 @@ const actors: Record<string, RequestActor> = {
 };
 
 const resolveActor = async (authorization: string | undefined) => actors[String(authorization || '').replace('Bearer ', '')] ?? {};
+
+/** Mock of assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:CATALOG:VIEW'): staff pass, customers need the code. */
+const withoutCatalogView = new Set(['u-c1-nocat']);
+const permissionChecks: string[] = [];
+const assertCatalogPermission = async (actor: RequestActor) => {
+  permissionChecks.push(actor.id || '');
+  if (actor.userType !== 'customer') return;
+  if (withoutCatalogView.has(actor.id || '')) throw issue('FORBIDDEN', 'Customer portal permission required: CUSTOMER_PORTAL:CATALOG:VIEW');
+};
 
 function sendError(res: express.Response, err: unknown) {
   if (err instanceof DomainError) {
@@ -153,6 +165,7 @@ describe('GET /approved-custom-cables (handler, mocked data access)', () => {
       '/api/technical-office/approved-custom-cables',
       createApprovedCustomCablesHandler({
         resolveActor,
+        assertCatalogPermission,
         companyGateDenial: customerCompanyGateDenial,
         resolveVisibility: async (actor) => visibilityOf(actor),
         getPrisma: () => (prismaAvailable ? (prismaMock as never) : null),
@@ -237,6 +250,25 @@ describe('GET /approved-custom-cables (handler, mocked data access)', () => {
     for (const call of calls) assert.deepEqual(call.where, { customerId: 'm-1' });
   });
 
+  it('a customer is checked for CUSTOMER_PORTAL:CATALOG:VIEW; staff are not', async () => {
+    permissionChecks.length = 0;
+    assert.equal((await get('', 'customerOne')).status, 200);
+    assert.equal((await get('', 'toEngineer')).status, 200);
+    assert.deepEqual(permissionChecks, ['u-c1']);
+  });
+
+  it('a customer without CUSTOMER_PORTAL:CATALOG:VIEW: 403 FORBIDDEN and nothing is read', async () => {
+    calls.length = 0;
+    for (const path of ['', '?customerId=m-1', '?customerId=m-10']) {
+      const res = await get(path, 'customerNoCatalog');
+      assert.equal(res.status, 403, path);
+      const body = (await res.json()) as { code: string; cables?: unknown };
+      assert.equal(body.code, 'FORBIDDEN');
+      assert.equal(body.cables, undefined);
+    }
+    assert.equal(calls.length, 0);
+  });
+
   it('a customer with no, several or no established company gets 403 and nothing is read', async () => {
     calls.length = 0;
     for (const name of ['ambiguous', 'unassigned', 'noCompanyId']) {
@@ -284,6 +316,7 @@ describe('GET /api/cables/search (handler, customer catalog visibility)', () => 
       '/api/cables/search',
       createCableSearchHandler({
         resolveActor,
+        assertCatalogPermission,
         resolveCustomerScope: async (actor) => scopes[actor.id || ''] ?? { matchKeys: [], masterIds: [] },
         catalogScopeFor: (ids) => customerCatalogScopeFor(ids, async (customerIds) => customerIds.map((id) => ({ catalogPolicy: policies[id] ?? 'OPEN' }))),
         searchCables: async (query) => {
@@ -369,6 +402,24 @@ describe('GET /api/cables/search (handler, customer catalog visibility)', () => 
     assert.equal(queries.at(-1)!.assignedOnlyCustomerIds, null, 'OPEN policy: no assignment filter');
   });
 
+  it('a customer is checked for CUSTOMER_PORTAL:CATALOG:VIEW before its scope is resolved; staff are not', async () => {
+    permissionChecks.length = 0;
+    assert.equal((await get('', 'customerOne')).status, 200);
+    assert.equal((await get('', 'salesManager')).status, 200);
+    assert.deepEqual(permissionChecks, ['u-c1']);
+  });
+
+  it('a customer without CUSTOMER_PORTAL:CATALOG:VIEW: 403 FORBIDDEN and nothing is searched', async () => {
+    queries.length = 0;
+    for (const path of ['', '?customerCode=C-1', '?q=G']) {
+      const res = await get(path, 'customerNoCatalog');
+      assert.equal(res.status, 403, path);
+      assert.equal(res.body.code, 'FORBIDDEN', path);
+      assert.equal(res.body.cables, undefined, path);
+    }
+    assert.equal(queries.length, 0);
+  });
+
   it('a customer with no, several or no established company gets 403 and nothing is searched', async () => {
     queries.length = 0;
     for (const name of ['ambiguous', 'unassigned', 'noCompanyId']) {
@@ -416,12 +467,62 @@ describe('customerCableSearchScope (fails closed)', () => {
   });
 });
 
+describe('customerCatalogPermissionDenial', () => {
+  it('returns the FORBIDDEN refusal, null when allowed, and rethrows any other error', async () => {
+    const refusal = await customerCatalogPermissionDenial(assertCatalogPermission, customerNoCatalog);
+    assert.ok(refusal instanceof DomainError && refusal.code === 'FORBIDDEN');
+    assert.equal(await customerCatalogPermissionDenial(assertCatalogPermission, customerOne), null);
+    await assert.rejects(
+      customerCatalogPermissionDenial(async () => {
+        throw new Error('database down');
+      }, customerOne),
+      /database down/
+    );
+  });
+});
+
+describe('customerCatalogScopeFor (catalog policy)', () => {
+  const lookupOf = (policies: Record<string, string | null>) => {
+    const asked: string[][] = [];
+    const lookup = async (ids: string[]) => {
+      asked.push(ids);
+      return ids.filter((id) => id in policies).map((id) => ({ catalogPolicy: policies[id] }));
+    };
+    return { lookup, asked };
+  };
+
+  it('every ACTIVE company ASSIGNED_ONLY: the assignment filter applies', async () => {
+    const { lookup } = lookupOf({ 'm-1': 'ASSIGNED_ONLY', 'm-10': 'ASSIGNED_ONLY' });
+    assert.deepEqual(await customerCatalogScopeFor(['m-1', 'm-10'], lookup), { customerMasterIds: ['m-1', 'm-10'], assignedOnlyCustomerIds: ['m-1', 'm-10'] });
+  });
+
+  it('mixed policies (one OPEN, one ASSIGNED_ONLY): no assignment filter', async () => {
+    const { lookup } = lookupOf({ 'm-1': 'OPEN', 'm-10': 'ASSIGNED_ONLY' });
+    assert.deepEqual(await customerCatalogScopeFor(['m-1', 'm-10'], lookup), { customerMasterIds: ['m-1', 'm-10'], assignedOnlyCustomerIds: null });
+    const nullPolicy = lookupOf({ 'm-1': null, 'm-10': 'ASSIGNED_ONLY' });
+    assert.equal((await customerCatalogScopeFor(['m-1', 'm-10'], nullPolicy.lookup)).assignedOnlyCustomerIds, null, 'a company with no policy counts as open');
+  });
+
+  it('no ACTIVE company (the lookup returns nothing): no assignment filter, visibility by company id still applies', async () => {
+    const { lookup, asked } = lookupOf({});
+    assert.deepEqual(await customerCatalogScopeFor(['m-1'], lookup), { customerMasterIds: ['m-1'], assignedOnlyCustomerIds: null });
+    assert.deepEqual(asked, [['m-1']]);
+  });
+
+  it('no company ids: GLOBAL only, the lookup is not called', async () => {
+    const { lookup, asked } = lookupOf({ 'm-1': 'ASSIGNED_ONLY' });
+    assert.deepEqual(await customerCatalogScopeFor([], lookup), { customerMasterIds: [], assignedOnlyCustomerIds: null });
+    assert.equal(asked.length, 0);
+  });
+});
+
 describe('real routers wired (signed tokens, no database)', { skip: Boolean(process.env.DATABASE_URL || process.env.DATABASE_URL_UNPOOLED) && 'runs without a database only' }, () => {
   const token = (claims: Record<string, unknown>) => jwt.sign(claims, JWT_SECRET, { expiresIn: '5m', issuer: JWT_ISSUER, audience: JWT_AUDIENCE });
   const tokens = {
     sales: token({ sub: 'u-sales', email: 'sales@test.local', userType: 'internal', role: 'SALES_MANAGER', roles: ['SALES_MANAGER'] }),
     engineer: token({ sub: 'u-eng', email: 'eng@test.local', userType: 'internal', role: 'TECHNICAL_OFFICE_ENGINEER' }),
     twoClaims: token({ sub: 'u-two', email: 'two@test.local', userType: 'customer', customerId: 'm-1', customerMasterIds: ['m-1', 'm-10'] }),
+    oneCompany: token({ sub: 'u-one', email: 'one@test.local', userType: 'customer', customerId: 'm-1', customerCode: 'C-1', customerMasterIds: ['m-1'] }),
   };
   let server: Server;
   let base = '';
@@ -451,5 +552,13 @@ describe('real routers wired (signed tokens, no database)', { skip: Boolean(proc
   it('cable search: anonymous 401, a customer naming two companies 403', async () => {
     assert.equal((await get('/api/cables/search?customerCode=C-10')).status, 401);
     assert.equal((await get('/api/cables/search?customerCode=C-10', tokens.twoClaims)).status, 403);
+  });
+
+  it('a customer whose portal permissions cannot be read (no database) is refused with 403 FORBIDDEN on both routes', async () => {
+    for (const path of ['/api/cables/search', '/api/technical-office/approved-custom-cables']) {
+      const res = await get(path, tokens.oneCompany);
+      assert.equal(res.status, 403, path);
+      assert.equal(((await res.json()) as { code: string }).code, 'FORBIDDEN', path);
+    }
   });
 });

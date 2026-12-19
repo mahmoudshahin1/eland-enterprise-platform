@@ -381,11 +381,17 @@ describe('Technical Office approved custom cables and request filing (customer s
   }
 
   it('GET /approved-custom-cables: a single-company customer and staff are not denied by the guard', async () => {
-    for (const name of ['single', 'staff'] as const) {
-      const res = await call('/approved-custom-cables', tokens[name]);
-      assert.equal(res.status, 200, name);
-      assert.deepEqual((await res.json()) as unknown, { cables: [] }, `${name}: no database, empty list`);
-    }
+    const staff = await call('/approved-custom-cables', tokens.staff);
+    assert.equal(staff.status, 200);
+    assert.deepEqual((await staff.json()) as unknown, { cables: [] }, 'staff: no database, empty list');
+    // Q2: past the company gate a customer also needs CUSTOMER_PORTAL:CATALOG:VIEW; with no database its portal
+    // permissions cannot be read, so it is refused (fails closed) by the permission check, not by the company gate.
+    const single = await call('/approved-custom-cables', tokens.single);
+    assert.equal(single.status, 403);
+    const body = (await single.json()) as { code: string; error: string; cables?: unknown };
+    assert.equal(body.code, 'FORBIDDEN');
+    assert.match(body.error, /CUSTOMER_PORTAL:CATALOG:VIEW/);
+    assert.equal(body.cables, undefined);
   });
 
   it('POST /requests: a single-company customer and staff pass the guard (no FORBIDDEN)', async () => {

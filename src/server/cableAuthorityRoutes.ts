@@ -24,6 +24,7 @@ import { getPrisma } from './db';
 import { createCableSearchHandler } from './cableSearchRoute';
 import { createApprovedCustomCablesHandler } from './approvedCustomCablesRoute';
 import { customerCatalogScopeFor } from './customerCatalogScope';
+import { assertCustomerPortalPermission } from './customerPortalPermissions';
 import {
   getEngineerMyWork,
   getManagerOverviewDashboard,
@@ -64,6 +65,7 @@ cableAuthorityRouter.get(
   '/search',
   createCableSearchHandler({
     resolveActor: resolveRequestActor,
+    assertCatalogPermission: (actor) => assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:CATALOG:VIEW'),
     resolveCustomerScope,
     catalogScopeFor: (ids) => customerCatalogScopeFor(ids),
     searchCables,
@@ -288,6 +290,7 @@ technicalOfficeRouter.get(
   '/approved-custom-cables',
   createApprovedCustomCablesHandler({
     resolveActor: resolveRequestActor,
+    assertCatalogPermission: (actor) => assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:CATALOG:VIEW'),
     companyGateDenial: customerCompanyGateDenial,
     resolveVisibility: resolveActorVisibility,
     getPrisma: () => getPrisma(),

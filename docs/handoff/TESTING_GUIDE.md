@@ -1041,8 +1041,9 @@ Menus and landing pages per role: `src/domain/internalNavPolicy.ts` (`ROLE_TABS`
   `src/server/multiCompanyCustomerScope.routes.db.test.ts` (DB). Details, the behaviour change and the decisions it
   raised: HANDOVER_REPORT, "Outstanding issues".
 - **Fixed by Q2, to be confirmed by the DB tests**: `GET /api/technical-office/approved-custom-cables` now needs a
-  signed-in user (401) and, for staff, Technical Office rights (403 otherwise; a customer gets its own company only),
-  and `GET /api/cables/search` applies the customer catalog visibility (GLOBAL + own CUSTOMER_ONLY by company id, the
+  signed-in user (401) and, for staff, Technical Office rights (403 otherwise; a customer needs
+  `CUSTOMER_PORTAL:CATALOG:VIEW` and gets its own company only), and `GET /api/cables/search` needs
+  `CUSTOMER_PORTAL:CATALOG:VIEW` for customers (403 otherwise) and applies the customer catalog visibility (GLOBAL + own CUSTOMER_ONLY by company id, the
   ASSIGNED_ONLY policy; `?customerCode=` ignored for customers). Tests `src/server/cableCatalogAccess.test.ts` (pure)
   and `src/server/cableCatalogAccess.db.test.ts` (DB). Details: HANDOVER_REPORT, "Outstanding issues".
 - **Not run where it was built**: the Prisma engine download host was blocked in the cloud build environment, so the

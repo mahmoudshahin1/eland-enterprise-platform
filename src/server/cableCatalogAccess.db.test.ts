@@ -10,6 +10,7 @@ import { ensureIdentitySeed } from './identityService';
 import { signTestToken } from './auth';
 import { cableAuthorityRouter, technicalOfficeRouter } from './cableAuthorityRoutes';
 import { randomTestPassword } from './testCredentials';
+import { DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES, ensureDefaultCustomerPortalPermissions } from './customerPortalPermissions';
 
 dotenv.config();
 
@@ -22,6 +23,8 @@ const hasDb = Boolean(process.env.DATABASE_URL);
  *   company's, whatever ?customerCode= says; staff search everything as before.
  * - GET /api/technical-office/approved-custom-cables: anonymous 401; Sales 403; a customer its own company only
  *   (?customerId= ignored); the Technical Office manager every company and may filter; an engineer only its own work.
+ * - Customer users get the default customer portal permissions; a user of company C-1 whose permissions leave out
+ *   CUSTOMER_PORTAL:CATALOG:VIEW gets 403 on both routes.
  * Accounts never sign in with a password: each gets a random placeholder (testCredentials) and a session token.
  */
 describe('Q2: cable search visibility and approved custom cables access', { skip: !hasDb && 'DATABASE_URL not set' }, () => {
@@ -38,8 +41,9 @@ describe('Q2: cable search visibility and approved custom cables access', { skip
     ten: { id: '', code: '', ownCable: '', approvedId: '' },
   };
   const globalCable = `${stamp}G`;
-  const tokens: Record<'one' | 'ten' | 'sales' | 'toManager' | 'toEngineer', string> = {
+  const tokens: Record<'one' | 'ten' | 'noCatalog' | 'sales' | 'toManager' | 'toEngineer', string> = {
     one: '',
+    noCatalog: '',
     ten: '',
     sales: '',
     toManager: '',
@@ -121,20 +125,35 @@ describe('Q2: cable search visibility and approved custom cables access', { skip
     company[key] = { id: customer.id, code, ownCable, approvedId: approved.id };
   }
 
-  async function createCustomerUser(key: Key) {
+  /** A buyer of company `key`: the default portal permissions, or (noCatalog) all of them but CATALOG:VIEW. */
+  async function createCustomerUser(key: Key, as: 'one' | 'ten' | 'noCatalog' = key) {
     const prisma = getPrisma()!;
     const user = await prisma.userAccount.create({
       data: {
-        username: `buyer-${key}-${stamp}`.toLowerCase(),
-        email: `buyer-${key}-${stamp}@test.local`.toLowerCase(),
-        fullName: `Buyer ${key} ${stamp}`,
+        username: `buyer-${as}-${stamp}`.toLowerCase(),
+        email: `buyer-${as}-${stamp}@test.local`.toLowerCase(),
+        fullName: `Buyer ${as} ${stamp}`,
         passwordHash: randomTestPassword('Q2'),
         userType: 'customer',
         customerUsers: { create: [{ customerId: company[key].id, status: 'ACTIVE' }] },
       },
+      include: { customerUsers: true },
     });
     userIds.push(user.id);
-    tokens[key] = await sessionToken(user);
+    for (const link of user.customerUsers) {
+      if (as === 'noCatalog') {
+        await prisma.customerUserPermission.createMany({
+          data: DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES.filter((code) => code !== 'CUSTOMER_PORTAL:CATALOG:VIEW').map((permissionCode) => ({
+            customerUserId: link.id,
+            permissionCode,
+            createdBy: 'test',
+          })),
+        });
+      } else {
+        await ensureDefaultCustomerPortalPermissions(prisma, link.id, 'test');
+      }
+    }
+    tokens[as] = await sessionToken(user);
   }
 
   const get = async (path: string, token?: string) => {
@@ -171,6 +190,7 @@ describe('Q2: cable search visibility and approved custom cables access', { skip
     await createCompany('ten', toManager.user.id);
     await createCustomerUser('one');
     await createCustomerUser('ten');
+    await createCustomerUser('one', 'noCatalog');
 
     const app = express();
     app.use(express.json());
@@ -223,6 +243,16 @@ describe('Q2: cable search visibility and approved custom cables access', { skip
     assert.equal(res.body.customerScopeApplied, company.ten.code);
   });
 
+  it('cable search: a customer without CUSTOMER_PORTAL:CATALOG:VIEW gets 403 and no cable', async () => {
+    for (const query of ['', `?customerCode=${encodeURIComponent(company.one.code)}`]) {
+      const res = await get(`/api/cables/search${query}`, tokens.noCatalog);
+      assert.equal(res.status, 403, `${query}: ${res.text.slice(0, 200)}`);
+      assert.equal(res.body.code, 'FORBIDDEN');
+      assert.equal(res.text.includes(company.one.ownCable), false);
+      assert.equal(res.text.includes(globalCable), false);
+    }
+  });
+
   it('cable search: staff are unchanged and see every company\'s cables', async () => {
     const res = await get(`/api/cables/search?customerCode=${encodeURIComponent(company.one.code)}&pageSize=200`, tokens.sales);
     assert.equal(res.status, 200);
@@ -254,6 +284,13 @@ describe('Q2: cable search visibility and approved custom cables access', { skip
       assert.equal(ids.includes(company.ten.approvedId), false, `${path}: never the other company`);
       assert.ok((res.body.cables as Array<{ customerId: string }>).every((c) => c.customerId === company.one.id));
     }
+  });
+
+  it('approved custom cables: a customer without CUSTOMER_PORTAL:CATALOG:VIEW gets 403 and no cable', async () => {
+    const res = await get('/api/technical-office/approved-custom-cables', tokens.noCatalog);
+    assert.equal(res.status, 403, res.text.slice(0, 200));
+    assert.equal(res.body.code, 'FORBIDDEN');
+    assert.equal(res.text.includes(company.one.approvedId), false);
   });
 
   it('approved custom cables: the Technical Office manager sees every company and may filter one', async () => {

@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import type { RequestActor } from './auth';
+import { DomainError } from '../platform/errors/domainError';
 import type { CustomerScope } from './customerScope';
 import { assertCustomerScopeStatus, customerScopeForbidden } from './customerScopeGuard';
 import type { CustomerCatalogScope } from './customerCatalogScope';
@@ -10,10 +11,13 @@ import type { CableSearchQuery } from './masterDataRepository';
  * held to the customer catalog rules every other catalog route applies: GLOBAL cables plus the CUSTOMER_ONLY cables
  * of its own one company (by company id, never by code text), and the ASSIGNED_ONLY catalog policy. The customer
  * code filter of a customer is always its own company code from the signed-in scope; `?customerCode=` from the
- * query string is ignored. A customer with no established company (or more than one) gets 403.
+ * query string is ignored. A customer without the customer portal permission CUSTOMER_PORTAL:CATALOG:VIEW (as on every
+ * v2 catalog route) or with no established company (or more than one) gets 403.
  */
 export interface CableSearchRouteDeps {
   resolveActor(authorization: string | undefined): Promise<RequestActor>;
+  /** Customers only: throws FORBIDDEN without CUSTOMER_PORTAL:CATALOG:VIEW (wired to assertCustomerPortalPermission). */
+  assertCatalogPermission(actor: RequestActor): Promise<void>;
   resolveCustomerScope(actor: RequestActor): Promise<CustomerScope>;
   catalogScopeFor(customerMasterIds: string[]): Promise<CustomerCatalogScope>;
   searchCables(query: CableSearchQuery): Promise<object>;
@@ -49,6 +53,23 @@ export async function customerCableSearchScope(
   };
 }
 
+/**
+ * Runs the customer catalog permission check and returns its FORBIDDEN refusal (to be answered 403 by the route, as
+ * the shared Cable Master error mapper turns FORBIDDEN into 400), or null when allowed. Other errors propagate.
+ */
+export async function customerCatalogPermissionDenial(
+  assertCatalogPermission: (actor: RequestActor) => Promise<void>,
+  actor: RequestActor
+): Promise<DomainError | null> {
+  try {
+    await assertCatalogPermission(actor);
+    return null;
+  } catch (err) {
+    if (err instanceof DomainError && err.code === 'FORBIDDEN') return err;
+    throw err;
+  }
+}
+
 const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
 
 export function createCableSearchHandler(deps: CableSearchRouteDeps) {
@@ -59,6 +80,10 @@ export function createCableSearchHandler(deps: CableSearchRouteDeps) {
         return res.status(401).json({ error: 'Sign in is required to search Cable Master.', code: 'UNAUTHORIZED' });
       }
       const isCustomer = actor.userType === 'customer';
+      if (isCustomer) {
+        const denied = await customerCatalogPermissionDenial(deps.assertCatalogPermission, actor);
+        if (denied) return res.status(403).json({ error: denied.message, code: 'FORBIDDEN' });
+      }
       const customerScope = isCustomer ? await customerCableSearchScope(actor, deps) : null;
       const result = await deps.searchCables({
         q: text(req.query.q),

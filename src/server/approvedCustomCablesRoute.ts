@@ -8,11 +8,13 @@ import { issue } from '../platform/errors/domainError';
 import { assertCanProcessTechnicalOffice } from './rbac';
 import { customerScopeForbidden } from './customerScopeGuard';
 import { technicalOfficeRequestWhere } from './technicalOfficeVisibilityWhere';
+import { customerCatalogPermissionDenial } from './cableSearchRoute';
 
 /**
  * GET /api/technical-office/approved-custom-cables (Q2). The list holds each approved custom cable's design
  * parameters and BOM structure, so it is never served to an anonymous caller (401) and fails closed:
- * - a customer gets only the cables of its own one company (P4 company gate; `?customerId=` is ignored);
+ * - a customer passes the P4 company gate, then needs the customer portal permission CUSTOMER_PORTAL:CATALOG:VIEW
+ *   (403 otherwise), and gets only the cables of its own one company (`?customerId=` is ignored);
  * - staff need the Technical Office read gate of `GET /api/technical-office/requests` (which already returns each
  *   request's approved cable) and the Technical Office work capability the route used for its scope
  *   (`customCableActorFrom().canWorkTechnicalOffice`); everyone else gets 403. Their list keeps the
@@ -21,6 +23,8 @@ import { technicalOfficeRequestWhere } from './technicalOfficeVisibilityWhere';
  */
 export interface ApprovedCustomCablesRouteDeps {
   resolveActor(authorization: string | undefined): Promise<RequestActor>;
+  /** Customers only: throws FORBIDDEN without CUSTOMER_PORTAL:CATALOG:VIEW (wired to assertCustomerPortalPermission). */
+  assertCatalogPermission(actor: RequestActor): Promise<void>;
   companyGateDenial(actor: RequestActor): Promise<DomainError | null>;
   resolveVisibility(actor: RequestActor): Promise<TechnicalOfficeVisibility>;
   getPrisma(): { approvedCustomCable: { findMany(args: Prisma.ApprovedCustomCableFindManyArgs): Promise<unknown[]> } } | null;
@@ -29,7 +33,7 @@ export interface ApprovedCustomCablesRouteDeps {
 
 export type ApprovedCustomCablesAccess = { kind: 'customer'; customerId: string } | { kind: 'staff' };
 
-/** Who may read the list, as a pure decision: throws UNAUTHORIZED (403) or FORBIDDEN (403). */
+/** Who may read the list (pure): throws UNAUTHORIZED or FORBIDDEN, both answered 403. */
 export function approvedCustomCablesAccess(actor: RequestActor): ApprovedCustomCablesAccess {
   if (actor.userType === 'customer') {
     const customerId = actor.customerId?.trim();
@@ -68,6 +72,10 @@ export function createApprovedCustomCablesHandler(deps: ApprovedCustomCablesRout
       // P4 second guard: a customer with no or several companies never gets an unfiltered list.
       const denied = await deps.companyGateDenial(actor);
       if (denied) return res.status(403).json({ error: denied.message, code: denied.code });
+      if (actor.userType === 'customer') {
+        const noPermission = await customerCatalogPermissionDenial(deps.assertCatalogPermission, actor);
+        if (noPermission) return res.status(403).json({ error: noPermission.message, code: 'FORBIDDEN' });
+      }
       const access = approvedCustomCablesAccess(actor);
       const prisma = deps.getPrisma();
       if (!prisma) return res.json({ cables: [] });
