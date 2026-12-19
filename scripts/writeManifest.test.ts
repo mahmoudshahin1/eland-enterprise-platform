@@ -7,11 +7,12 @@ describe('writeManifest', () => {
     const text = formatManifest({ branch: 'technical-office', sha: 'abc1234', dateUtc: '2026-12-19T10:00:00.000Z', buildStatus: ' passed ', fileCount: 2247 });
     assert.match(text, /^# MANIFEST\n/);
     assert.match(text, /- Branch: technical-office\n- Commit: abc1234\n- Written \(UTC\): 2026-12-19T10:00:00.000Z\n- Build: passed\n- Tracked files: 2247\n/);
-    const rows = text.split('\n').filter((l) => /^\| (r|C|R|d|B|T|F)/.test(l) && !l.startsWith('| Block'));
-    assert.deepEqual(rows.map((r) => r.split('|')[1].trim()), ['r4', 'r3', 'r1', 'r2', 'C1', 'R5', 'R6', 'dist', 'B1', 'T1', 'B2', 'F1']);
+    const rows = text.split('\n').filter((l) => /^\| (r|C|R|d|B|T|F|X|D)/.test(l) && !l.startsWith('| Block'));
+    assert.deepEqual(rows.map((r) => r.split('|')[1].trim()), ['r4', 'r3', 'r1', 'r2', 'C1', 'R5', 'R6', 'dist', 'B1', 'T1', 'B2', 'F1', 'X1', 'X3', 'X2', 'D1']);
     assert.match(text, /\| B2 \| 52e15cf \|/);
     assert.match(text, /\| F1 \| in the commit above \|/);
-    assert.equal(ROUND_12_BLOCKS.length, 12);
+    assert.equal(ROUND_12_BLOCKS.length, 16);
+    assert.match(text, /\| D1 \| in the commit above \|/);
   });
 
   it('says "not stated" when no build status is given', () => {
