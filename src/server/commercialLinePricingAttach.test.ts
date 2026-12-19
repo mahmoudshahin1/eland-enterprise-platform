@@ -59,11 +59,25 @@ function fakeDb(rows: {
   studies?: Array<{ shipmentGroupId: string; status: string; containers: number }>;
 }) {
   const asked: string[] = [];
+  const calculationQueries: Array<{ where: unknown; select: Record<string, boolean> }> = [];
   const db = {
     costingCalculation: {
-      findMany: async (args: { where: { id: { in: string[] } } }) => {
+      // Applies the loader's JSON path filter the way Postgres does, and returns only the selected fields.
+      findMany: async (args: {
+        where: { id: { in: string[] }; AND?: Array<{ outputSnapshot: { path: string[]; equals: unknown } }> };
+        select: Record<string, boolean>;
+      }) => {
         asked.push('costingCalculation');
-        return (rows.calculations ?? []).filter((c) => args.where.id.in.includes(c.id));
+        calculationQueries.push(args);
+        return (rows.calculations ?? [])
+          .filter((c) => args.where.id.in.includes(c.id))
+          .filter((c) =>
+            (args.where.AND ?? []).every((f) => {
+              const snap = (c.outputSnapshot ?? {}) as Record<string, unknown>;
+              return snap[f.outputSnapshot.path[0]] === f.outputSnapshot.equals;
+            })
+          )
+          .map((c) => Object.fromEntries(Object.keys(args.select).map((k) => [k, (c as Record<string, unknown>)[k]])));
       },
     },
     containerShipmentGroup: {
@@ -81,7 +95,7 @@ function fakeDb(rows: {
       },
     },
   };
-  return { db: db as unknown as Parameters<typeof loadFreightCoverage>[0], asked };
+  return { db: db as unknown as Parameters<typeof loadFreightCoverage>[0], asked, calculationQueries };
 }
 
 const costedCalc = { id: 'CALC-F', outputSnapshot: { costingEngine: 'COSTSHEET', freightIncluded: true } };
@@ -127,4 +141,29 @@ test('with an offer: a group without a shipment cost is estimated from its own c
   assert.deepEqual(coverage.get('inq1'), { allGroupsCosted: false, costedContainers: 1, offerShipmentTotal: 1800, pricedFreight: 1800, estimatedContainers: 2 });
   const totals = resolveInquiryCommercialTotals({ productsTotal: 12500, containerType: '40HQ', destination: 'Doncaster', containerCount: 1, freightCoverage: coverage.get('inq1') });
   assert.equal(totals.freightTotal, 1800 + 2 * 3300, "G2's real freight plus G3's two estimated containers");
+});
+
+test('the calculations are filtered in the database and only their ids are read; results as before', async () => {
+  const { db, calculationQueries } = fakeDb({
+    calculations: [
+      costedCalc,
+      { id: 'CALC-N', outputSnapshot: { costingEngine: 'COSTSHEET', freightIncluded: false } },
+      { id: 'CALC-L', outputSnapshot: { costingEngine: 'LEGACY', freightIncluded: true } },
+    ],
+    groups: [{ id: 'G1', inquiryId: 'inq1', deliveryAllocationMode: 'ENTIRE_INQUIRY', inquiryLineId: null, memberLines: [] }],
+  });
+  const coverage = await loadFreightCoverage(db, [
+    { id: 'inq1', lineIds: ['L1'], pricedLines: [{ inquiryLineId: 'L1', pricedCalculationId: 'CALC-F' }], offer: null },
+    { id: 'inq2', lineIds: ['L2'], pricedLines: [{ inquiryLineId: 'L2', pricedCalculationId: 'CALC-N' }], offer: null },
+    { id: 'inq3', lineIds: ['L3'], pricedLines: [{ inquiryLineId: 'L3', pricedCalculationId: 'CALC-L' }], offer: null },
+  ]);
+  assert.equal(calculationQueries.length, 1, 'one query for the page');
+  assert.deepEqual(calculationQueries[0].select, { id: true }, 'no outputSnapshot read');
+  assert.deepEqual((calculationQueries[0].where as { AND: unknown }).AND, [
+    { outputSnapshot: { path: ['costingEngine'], equals: 'COSTSHEET' } },
+    { outputSnapshot: { path: ['freightIncluded'], equals: true } },
+  ]);
+  assert.deepEqual(coverage.get('inq1'), { allGroupsCosted: true, costedContainers: 0, offerShipmentTotal: 0, pricedFreight: 0, estimatedContainers: 0 });
+  assert.equal(coverage.get('inq2'), null, 'a COSTSHEET calculation without freight');
+  assert.equal(coverage.get('inq3'), null, 'another engine is not the costed freight');
 });

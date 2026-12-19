@@ -3,6 +3,7 @@ import { AlertCircle } from 'lucide-react';
 import { COST_SHEET_BASE_CURRENCY } from '../../../domain/costing/costSheetTypes';
 import type { CostSheetEstimateResult } from '../../../domain/costing/costSheetTypes';
 import type { CostSheetPreviewDto } from './costSheetPreviewTypes';
+import { parseNoDrumPriceWarning } from '../../../domain/costing/drumPriceWarning';
 
 const BASE = COST_SHEET_BASE_CURRENCY;
 
@@ -46,13 +47,13 @@ export function explainCostWarnings(assumed: boolean, raw: string[]): Array<{ te
   const seen = new Set<string>();
   for (const w of raw) {
     if (/drum plan (is|was) assumed/i.test(w)) continue;
-    const price = /No drum price for ([^;]+); packing (?:was )?treated as 0/i.exec(w);
-    if (price) {
-      const key = `price:${price[1]}`;
+    const unpricedDrums = parseNoDrumPriceWarning(w);
+    if (unpricedDrums) {
+      const key = `price:${unpricedDrums.join(',')}`;
       if (seen.has(key)) continue;
       seen.add(key);
       out.push({
-        text: `No price for drum ${price[1].trim()} — the packing (drum) cost of this line was counted as 0, so the price is too low.`,
+        text: `No price for drum ${unpricedDrums.join(', ')} — the packing (drum) cost of this line was counted as 0, so the price is too low.`,
         fix: 'Enter the drum unit price in Master data → Drum Master, then recalculate the cost.',
       });
       continue;

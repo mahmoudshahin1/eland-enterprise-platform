@@ -50,6 +50,26 @@ export function assertCanRefreshMarketPrices(kind: MarketPriceKind, actor: Reque
   else assertCanManageCostingConfiguration(actor);
 }
 
+const KINDS: MarketPriceKind[] = ['FX', 'LME'];
+
+/**
+ * The rights check that runs before the request's kind is read: the caller must pass `check` for at least one kind,
+ * so a caller without the rights is refused (401/403) whatever kind they send, and only an allowed caller learns
+ * that the kind is wrong (400).
+ */
+function assertForSomeKind(check: (kind: MarketPriceKind, actor: RequestActor) => void, actor: RequestActor): void {
+  let last: unknown;
+  for (const kind of KINDS) {
+    try {
+      check(kind, actor);
+      return;
+    } catch (err) {
+      last = err;
+    }
+  }
+  throw last;
+}
+
 function canRefresh(kind: MarketPriceKind, actor: RequestActor): boolean {
   try {
     assertCanRefreshMarketPrices(kind, actor);
@@ -86,8 +106,10 @@ export function createMarketPriceRouter(deps: MarketPriceRouteDeps = defaultDeps
     try {
       actor = await deps.resolveActor(req.headers.authorization);
       const kind = parseKind(req.query.kind);
+      // Rights first: a caller without them is refused whatever kind they send.
+      if (kind) assertCanViewMarketPrices(kind, actor);
+      else assertForSomeKind(assertCanViewMarketPrices, actor);
       if (!kind) return res.status(400).json({ error: 'kind must be FX or LME.', code: 'VALIDATION_FAILED' });
-      assertCanViewMarketPrices(kind, actor);
       const status = (await deps.readStatus())[kind];
       const view: MarketPriceStatusView = { kind, source: MARKET_SOURCE_NAMES[kind], status, canRefresh: canRefresh(kind, actor), schedule: deps.settings() };
       return res.json(view);
@@ -101,8 +123,10 @@ export function createMarketPriceRouter(deps: MarketPriceRouteDeps = defaultDeps
     try {
       actor = await deps.resolveActor(req.headers.authorization);
       const kind = parseKind((req.body as { kind?: unknown } | undefined)?.kind);
+      // Rights first: a caller without them is refused whatever kind they send.
+      if (kind) assertCanRefreshMarketPrices(kind, actor);
+      else assertForSomeKind(assertCanRefreshMarketPrices, actor);
       if (!kind) return res.status(400).json({ error: 'kind must be FX or LME.', code: 'VALIDATION_FAILED' });
-      assertCanRefreshMarketPrices(kind, actor);
       const result = await deps.refresh(kind, actor);
       // A fetch that failed is still an answer (the screen shows why); a run already going on is a conflict.
       return res.status(result.outcome === 'BUSY' ? 409 : 200).json(result);

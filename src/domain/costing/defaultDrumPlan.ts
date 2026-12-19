@@ -9,6 +9,7 @@ import {
   optimizeDrumPlan,
   type DrumMasterForOptimization,
 } from '../drumOptimizationService';
+import { formatNoDrumPriceWarning } from './drumPriceWarning';
 import type { CostSheetDrumRow } from './costSheetTypes';
 
 export interface DefaultDrumCandidate extends DrumMasterForOptimization {
@@ -80,7 +81,7 @@ export function buildDefaultDrumPlan(input: DefaultDrumPlanInput): DefaultDrumPl
       });
       if (plan.warnings?.length) warnings.push(...plan.warnings);
       if (unpriced.size > 0) {
-        warnings.push(`No drum price for ${Array.from(unpriced).join(', ')}; packing was treated as 0.`);
+        warnings.push(formatNoDrumPriceWarning(unpriced));
       }
       return { rows, assumedDrumPlan: true, source: 'OPTIMIZER', priceMissing: unpriced.size > 0, warnings };
     }
