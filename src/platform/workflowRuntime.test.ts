@@ -11,6 +11,10 @@ import { seedDevelopmentUsers } from '../server/identityService';
 import { hashPassword } from '../domain/passwordService';
 import { SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
 import { STANDARD_INQUIRY_TEMPLATE_CODE } from '../domain/workflowRuntimeService';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_WFTEST = randomTestPassword('WfTest');
+const PW_WF_ADMIN = randomTestPassword('WfAdmin');
 
 dotenv.config();
 
@@ -63,7 +67,7 @@ describe('Task 05I-B — workflow runtime foundation', () => {
         email: `wf-cust-${suffix}@test.local`,
         fullName: 'Workflow Customer User',
         userType: 'customer',
-        passwordHash: await hashPassword('WfTest@2026!'),
+        passwordHash: await hashPassword(PW_WFTEST),
         status: 'ACTIVE',
       },
     });
@@ -83,7 +87,7 @@ describe('Task 05I-B — workflow runtime foundation', () => {
         email: `wf-admin-${suffix}@test.local`,
         fullName: 'Workflow Runtime Admin',
         userType: 'internal',
-        passwordHash: await hashPassword('Admin@2026!'),
+        passwordHash: await hashPassword(PW_WF_ADMIN),
         status: 'ACTIVE',
       },
     });
@@ -101,12 +105,12 @@ describe('Task 05I-B — workflow runtime foundation', () => {
     const loginAdmin = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: admin.email, password: 'Admin@2026!' }),
+      body: JSON.stringify({ email: admin.email, password: PW_WF_ADMIN }),
     });
     const loginCust = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: customerUser.email, password: 'WfTest@2026!' }),
+      body: JSON.stringify({ email: customerUser.email, password: PW_WFTEST }),
     });
     assert.equal(loginAdmin.status, 200, JSON.stringify(loginAdmin.body));
     assert.equal(loginCust.status, 200, JSON.stringify(loginCust.body));

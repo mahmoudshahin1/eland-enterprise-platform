@@ -30,6 +30,9 @@ import {
 } from './commercialCommitmentRepository';
 import { deleteQuoteToCashDependentsForQuotations } from './quoteToCashTestCleanup';
 import type { RequestActor } from './auth';
+import { randomTestPassword } from './testCredentials';
+
+const PW_05HTEST = randomTestPassword('05HTest');
 
 dotenv.config();
 
@@ -196,7 +199,7 @@ describe('Task 05H — standalone commercial fulfillment', () => {
         email: `05h-cust-${suffix}@test.local`,
         fullName: '05H Customer User',
         userType: 'customer',
-        passwordHash: await hashPassword('05HTest@2026!'),
+        passwordHash: await hashPassword(PW_05HTEST),
         status: 'ACTIVE',
       },
     });
@@ -206,7 +209,7 @@ describe('Task 05H — standalone commercial fulfillment', () => {
         email: `05h-other-${suffix}@test.local`,
         fullName: '05H Other User',
         userType: 'customer',
-        passwordHash: await hashPassword('05HTest@2026!'),
+        passwordHash: await hashPassword(PW_05HTEST),
         status: 'ACTIVE',
       },
     });
@@ -216,7 +219,7 @@ describe('Task 05H — standalone commercial fulfillment', () => {
         email: `05h-sales-${suffix}@test.local`,
         fullName: '05H Sales',
         userType: 'internal',
-        passwordHash: await hashPassword('05HTest@2026!'),
+        passwordHash: await hashPassword(PW_05HTEST),
         status: 'ACTIVE',
       },
     });
@@ -294,17 +297,17 @@ describe('Task 05H — standalone commercial fulfillment', () => {
     const loginCustomer = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: customerUser.email, password: '05HTest@2026!' }),
+      body: JSON.stringify({ email: customerUser.email, password: PW_05HTEST }),
     });
     const loginOther = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: otherUser.email, password: '05HTest@2026!' }),
+      body: JSON.stringify({ email: otherUser.email, password: PW_05HTEST }),
     });
     const loginSales = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: salesAccount.email, password: '05HTest@2026!' }),
+      body: JSON.stringify({ email: salesAccount.email, password: PW_05HTEST }),
     });
     tokenCustomer = loginCustomer.body.accessToken as string;
     tokenOther = loginOther.body.accessToken as string;

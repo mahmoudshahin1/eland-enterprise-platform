@@ -23,6 +23,9 @@ import {
   resolveCustomerShippingCostRate,
   seedElandCustomerShippingCostRates,
 } from './customerShippingCostRepository';
+import { randomTestPassword } from './testCredentials';
+
+const PW_SHIPTEST = randomTestPassword('ShipTest');
 
 dotenv.config();
 
@@ -77,7 +80,7 @@ describe('customer shipping cost master', () => {
         email: `ship-admin-${suffix}@test.local`,
         fullName: 'Shipping Admin',
         userType: 'internal',
-        passwordHash: await hashPassword('ShipTest@2026!'),
+        passwordHash: await hashPassword(PW_SHIPTEST),
         status: 'ACTIVE',
       },
     });
@@ -94,7 +97,7 @@ describe('customer shipping cost master', () => {
     const login = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: admin.email, password: 'ShipTest@2026!' }),
+      body: JSON.stringify({ email: admin.email, password: PW_SHIPTEST }),
     });
     token = login.body.accessToken;
     assert.ok(token, JSON.stringify(login.body));

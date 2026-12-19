@@ -42,6 +42,9 @@ import {
   auditCostingContainerStudyPin,
   resolveCostingContainerStudyPin,
 } from '../server/costingContainerStudyPinService';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_DFETEST = randomTestPassword('DfeTest');
 
 dotenv.config();
 
@@ -519,7 +522,7 @@ describe('Task 05I-DF-E — persisted Standard gate + customer isolation', () =>
         email: `dfe-int-${suffix}@test.local`,
         fullName: 'DFE Internal',
         userType: 'internal',
-        passwordHash: await hashPassword('DfeTest@2026!'),
+        passwordHash: await hashPassword(PW_DFETEST),
         status: 'ACTIVE',
       },
     });
@@ -529,7 +532,7 @@ describe('Task 05I-DF-E — persisted Standard gate + customer isolation', () =>
         email: `dfe-a-${suffix}@test.local`,
         fullName: 'DFE A',
         userType: 'customer',
-        passwordHash: await hashPassword('DfeTest@2026!'),
+        passwordHash: await hashPassword(PW_DFETEST),
         status: 'ACTIVE',
       },
     });
@@ -558,12 +561,12 @@ describe('Task 05I-DF-E — persisted Standard gate + customer isolation', () =>
     const loginInt = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: internal.email, password: 'DfeTest@2026!' }),
+      body: JSON.stringify({ email: internal.email, password: PW_DFETEST }),
     });
     const loginA = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userA.email, password: 'DfeTest@2026!' }),
+      body: JSON.stringify({ email: userA.email, password: PW_DFETEST }),
     });
     tokenInternal = loginInt.body.accessToken;
     tokenA = loginA.body.accessToken;

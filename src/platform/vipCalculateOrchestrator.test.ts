@@ -24,6 +24,11 @@ import {
   evaluateVipOptionalComponents,
 } from '../domain/vipOptionalComponents';
 import { clearDomainEventListeners, onDomainEvent } from '../domain/domainEventBus';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_VIPCALC = randomTestPassword('VipCalc');
+const PW_STDCALC = randomTestPassword('StdCalc');
+const PW_OTHCALC = randomTestPassword('OthCalc');
 
 dotenv.config();
 
@@ -312,7 +317,7 @@ describe('Task 05I-C — VIP calculate orchestrator (integration)', () => {
         email: `vip-calc-${suffix}@test.local`,
         fullName: 'VIP Calc User',
         userType: 'customer',
-        passwordHash: await hashPassword('VipCalc@2026!'),
+        passwordHash: await hashPassword(PW_VIPCALC),
         status: 'ACTIVE',
       },
     });
@@ -322,7 +327,7 @@ describe('Task 05I-C — VIP calculate orchestrator (integration)', () => {
         email: `std-calc-${suffix}@test.local`,
         fullName: 'Std Calc User',
         userType: 'customer',
-        passwordHash: await hashPassword('StdCalc@2026!'),
+        passwordHash: await hashPassword(PW_STDCALC),
         status: 'ACTIVE',
       },
     });
@@ -332,7 +337,7 @@ describe('Task 05I-C — VIP calculate orchestrator (integration)', () => {
         email: `oth-calc-${suffix}@test.local`,
         fullName: 'Other Calc User',
         userType: 'customer',
-        passwordHash: await hashPassword('OthCalc@2026!'),
+        passwordHash: await hashPassword(PW_OTHCALC),
         status: 'ACTIVE',
       },
     });
@@ -367,17 +372,17 @@ describe('Task 05I-C — VIP calculate orchestrator (integration)', () => {
     const loginVip = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: vipUser.email, password: 'VipCalc@2026!' }),
+      body: JSON.stringify({ email: vipUser.email, password: PW_VIPCALC }),
     });
     const loginStd = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: stdUser.email, password: 'StdCalc@2026!' }),
+      body: JSON.stringify({ email: stdUser.email, password: PW_STDCALC }),
     });
     const loginOther = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: otherUser.email, password: 'OthCalc@2026!' }),
+      body: JSON.stringify({ email: otherUser.email, password: PW_OTHCALC }),
     });
     vipToken = loginVip.body.accessToken;
     stdToken = loginStd.body.accessToken;

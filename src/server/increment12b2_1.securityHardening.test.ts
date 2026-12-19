@@ -12,6 +12,14 @@ import { inquiriesRouter, quotationsRouter } from './commercialRoutes';
 import { seedDevelopmentUsers } from './identityService';
 import { hashPassword } from '../domain/passwordService';
 import { JWT_SECRET, JWT_ISSUER, JWT_AUDIENCE } from './auth';
+import { randomTestPassword, seededPersonaCredentials } from './testCredentials';
+
+const SEEDED = seededPersonaCredentials(['admin', 'sales']);
+const PW_CUSTB21 = randomTestPassword('CustB21');
+const PW_LOCKME = randomTestPassword('LockMe');
+const PW_DEACTME = randomTestPassword('DeactMe');
+const PW_RESETME = randomTestPassword('ResetMe');
+const PW_RESETME_2027 = randomTestPassword('ResetMe');
 
 dotenv.config();
 
@@ -31,7 +39,7 @@ async function json(base: string, path: string, init?: RequestInit) {
   return { status: res.status, body };
 }
 
-describe('Increment 12 B2.1 — Customer scope and session revocation', () => {
+describe('Increment 12 B2.1 — Customer scope and session revocation', { skip: SEEDED.skip }, () => {
   let base = '';
   let server: http.Server;
   let adminToken = '';
@@ -63,7 +71,7 @@ describe('Increment 12 B2.1 — Customer scope and session revocation', () => {
     const admin = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'admin@energya.com', password: process.env.ADMIN_SEED_PASSWORD || 'Admin@2026!' }),
+      body: JSON.stringify({ email: 'admin@energya.com', password: SEEDED.password('admin') }),
     });
     assert.equal(admin.status, 200, admin.body.error);
     adminToken = admin.body.accessToken;
@@ -72,7 +80,7 @@ describe('Increment 12 B2.1 — Customer scope and session revocation', () => {
     const prisma = getPrisma()!;
     const role = await prisma.role.findUnique({ where: { code: 'CUSTOMER_USER' } });
     assert.ok(role);
-    const pass = await hashPassword('CustB21@2026!');
+    const pass = await hashPassword(PW_CUSTB21);
     const ua = await prisma.userAccount.create({
       data: { email: `a-${suffix}@iso.test`, username: `a-${suffix}`, fullName: 'Cust A', passwordHash: pass, userType: 'customer' },
     });
@@ -107,12 +115,12 @@ describe('Increment 12 B2.1 — Customer scope and session revocation', () => {
     const loginA = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: ua.email, password: 'CustB21@2026!' }),
+      body: JSON.stringify({ email: ua.email, password: PW_CUSTB21 }),
     });
     const loginB = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: ub.email, password: 'CustB21@2026!' }),
+      body: JSON.stringify({ email: ub.email, password: PW_CUSTB21 }),
     });
     tokenA = loginA.body.accessToken;
     const createdA = await json(base, '/api/inquiries', {
@@ -187,7 +195,7 @@ describe('Increment 12 B2.1 — Customer scope and session revocation', () => {
     const login = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userAEmail, password: 'CustB21@2026!' }),
+      body: JSON.stringify({ email: userAEmail, password: PW_CUSTB21 }),
     });
     assert.equal(login.status, 200, login.body.error);
     const denied = await json(base, '/api/inquiries', {
@@ -211,7 +219,7 @@ describe('Increment 12 B2.1 — Customer scope and session revocation', () => {
     const login = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'sales@energya.com', password: 'Sales@2026!' }),
+      body: JSON.stringify({ email: 'sales@energya.com', password: SEEDED.password('sales') }),
     });
     assert.equal(login.status, 200);
     const access = login.body.accessToken;
@@ -236,12 +244,12 @@ describe('Increment 12 B2.1 — Customer scope and session revocation', () => {
     const created = await json(base, '/api/admin/users', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
-      body: JSON.stringify({ fullName: 'Lock me', email, username: `lock-${suffix}`, password: 'LockMe@2026!', roleCodes: ['SALES_MANAGER'] }),
+      body: JSON.stringify({ fullName: 'Lock me', email, username: `lock-${suffix}`, password: PW_LOCKME, roleCodes: ['SALES_MANAGER'] }),
     });
     const login = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password: 'LockMe@2026!' }),
+      body: JSON.stringify({ email, password: PW_LOCKME }),
     });
     const access = login.body.accessToken;
     await json(base, `/api/admin/users/${created.body.user.id}/lock`, {
@@ -263,12 +271,12 @@ describe('Increment 12 B2.1 — Customer scope and session revocation', () => {
     const created = await json(base, '/api/admin/users', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
-      body: JSON.stringify({ fullName: 'Deact me', email, username: `deact-${suffix}`, password: 'DeactMe@2026!', roleCodes: ['SALES_MANAGER'] }),
+      body: JSON.stringify({ fullName: 'Deact me', email, username: `deact-${suffix}`, password: PW_DEACTME, roleCodes: ['SALES_MANAGER'] }),
     });
     const login = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password: 'DeactMe@2026!' }),
+      body: JSON.stringify({ email, password: PW_DEACTME }),
     });
     await json(base, `/api/admin/users/${created.body.user.id}/deactivate`, {
       method: 'POST',
@@ -288,7 +296,7 @@ describe('Increment 12 B2.1 — Customer scope and session revocation', () => {
     const login = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'sales@energya.com', password: 'Sales@2026!' }),
+      body: JSON.stringify({ email: 'sales@energya.com', password: SEEDED.password('sales') }),
     });
     const access = login.body.accessToken;
     const sid = (jwt.decode(access) as any).sid;
@@ -300,7 +308,7 @@ describe('Increment 12 B2.1 — Customer scope and session revocation', () => {
     const login2 = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'sales@energya.com', password: 'Sales@2026!' }),
+      body: JSON.stringify({ email: 'sales@energya.com', password: SEEDED.password('sales') }),
     });
     const access2 = login2.body.accessToken;
     const sid2 = (jwt.decode(access2) as any).sid;
@@ -311,7 +319,7 @@ describe('Increment 12 B2.1 — Customer scope and session revocation', () => {
     const login3 = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'sales@energya.com', password: 'Sales@2026!' }),
+      body: JSON.stringify({ email: 'sales@energya.com', password: SEEDED.password('sales') }),
     });
     const access3 = login3.body.accessToken;
     const sid3 = (jwt.decode(access3) as any).sid;
@@ -324,7 +332,7 @@ describe('Increment 12 B2.1 — Customer scope and session revocation', () => {
     const login = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'sales@energya.com', password: 'Sales@2026!' }),
+      body: JSON.stringify({ email: 'sales@energya.com', password: SEEDED.password('sales') }),
     });
     await json(base, '/api/auth/logout', {
       method: 'POST',
@@ -344,12 +352,12 @@ describe('Increment 12 B2.1 — Customer scope and session revocation', () => {
     const created = await json(base, '/api/admin/users', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
-      body: JSON.stringify({ fullName: 'Reset me', email, username: `rst-${suffix}`, password: 'ResetMe@2026!', roleCodes: ['SALES_MANAGER'] }),
+      body: JSON.stringify({ fullName: 'Reset me', email, username: `rst-${suffix}`, password: PW_RESETME, roleCodes: ['SALES_MANAGER'] }),
     });
     const login = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password: 'ResetMe@2026!' }),
+      body: JSON.stringify({ email, password: PW_RESETME }),
     });
     const issued = await json(base, `/api/admin/users/${created.body.user.id}/reset-password`, {
       method: 'POST',
@@ -359,7 +367,7 @@ describe('Increment 12 B2.1 — Customer scope and session revocation', () => {
     const consume = await json(base, '/api/auth/reset-password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: issued.body.resetToken, newPassword: 'ResetMe@2027!' }),
+      body: JSON.stringify({ token: issued.body.resetToken, newPassword: PW_RESETME_2027 }),
     });
     assert.equal(consume.status, 200, consume.body.error);
     const me = await json(base, '/api/auth/me', { headers: { Authorization: `Bearer ${login.body.accessToken}` } });

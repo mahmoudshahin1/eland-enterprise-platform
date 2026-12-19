@@ -23,6 +23,9 @@ import { deleteCommercialInquiriesForTestSuffix } from '../server/commercialTest
 import { salesOrderIntegrationAdapter } from './integration/d365Adapters';
 import { EXPECTED_OFFICIAL_CONFLICT_COUNT } from '../server/bomConflictGovernanceService';
 import { canPromoteToPostgresqlSot, sotStatusForEntity } from './masterDataSoT';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_CEODEMO = randomTestPassword('CeoDemo');
 
 dotenv.config();
 
@@ -49,7 +52,7 @@ describe('CEO demo journey — login through quotation + security + low-code', (
   let tokenA = '';
   let tokenB = '';
   const suffix = `ceo-${Date.now()}-${process.pid}`;
-  const password = 'CeoDemo@Test-2026!';
+  const password = PW_CEODEMO;
   const ceoLabel = `CEO-DEMO Project ${suffix}`;
   const drumCode = `EWD-CEO-${suffix}`;
   let inquiryId = '';

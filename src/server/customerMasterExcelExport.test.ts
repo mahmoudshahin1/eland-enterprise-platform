@@ -15,6 +15,10 @@ import { hashPassword } from '../domain/passwordService';
 import { deleteCommercialInquiriesMatching } from './commercialTestCleanup';
 import { ELAND_APPROVED_DELIVERY_COMBINATIONS } from '../domain/customerDeliveryCombination';
 import { isSecretExportField } from './excelWorkbook';
+import { randomTestPassword, seededPersonaCredentials } from './testCredentials';
+
+const SEEDED = seededPersonaCredentials(['admin', 'sales']);
+const PW_CUSTCMX = randomTestPassword('CustCmx');
 
 dotenv.config();
 
@@ -40,7 +44,7 @@ async function bin(base: string, path: string, init?: RequestInit) {
   return { status: res.status, buffer, headers: res.headers };
 }
 
-describe('Customer Master + Excel export', () => {
+describe('Customer Master + Excel export', { skip: SEEDED.skip }, () => {
   let base = '';
   let server: http.Server;
   let adminToken = '';
@@ -76,14 +80,14 @@ describe('Customer Master + Excel export', () => {
     const admin = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'admin@energya.com', password: process.env.ADMIN_SEED_PASSWORD || 'Admin@2026!' }),
+      body: JSON.stringify({ email: 'admin@energya.com', password: SEEDED.password('admin') }),
     });
     assert.equal(admin.status, 200, admin.body.error);
     adminToken = admin.body.accessToken;
     const sales = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'sales@energya.com', password: 'Sales@2026!' }),
+      body: JSON.stringify({ email: 'sales@energya.com', password: SEEDED.password('sales') }),
     });
     assert.equal(sales.status, 200, sales.body.error);
     salesToken = sales.body.accessToken;
@@ -212,7 +216,7 @@ describe('Customer Master + Excel export', () => {
     const prisma = getPrisma()!;
     const role = await prisma.role.findUnique({ where: { code: 'CUSTOMER_USER' } });
     assert.ok(role);
-    const pass = await hashPassword('CustCmx@2026!');
+    const pass = await hashPassword(PW_CUSTCMX);
     const ua = await prisma.userAccount.create({
       data: {
         email: `cmx-${suffix}@iso.test`,
@@ -239,7 +243,7 @@ describe('Customer Master + Excel export', () => {
     const loginA = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: ua.email, password: 'CustCmx@2026!' }),
+      body: JSON.stringify({ email: ua.email, password: PW_CUSTCMX }),
     });
     assert.equal(loginA.status, 200, loginA.body.error);
     tokenA = loginA.body.accessToken;

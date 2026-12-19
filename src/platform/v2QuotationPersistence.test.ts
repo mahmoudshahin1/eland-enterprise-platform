@@ -13,6 +13,9 @@ import { DECISION5_STATUS } from '../domain/v2CostingRequestService';
 import { listServerAuditEvents } from '../server/serverAudit';
 import { V2_QUOTATION_WORKFLOW_CHANNEL } from '../domain/v2QuotationService';
 import { DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES } from '../server/customerPortalPermissions';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_V2TEST = randomTestPassword('V2Test');
 
 dotenv.config();
 
@@ -139,7 +142,7 @@ describe('Task 05F — V2 quotation persistence', () => {
         email: `v2quo-a-${suffix}@test.local`,
         fullName: 'Quo A',
         userType: 'customer',
-        passwordHash: await hashPassword('V2Test@2026!'),
+        passwordHash: await hashPassword(PW_V2TEST),
         status: 'ACTIVE',
       },
     });
@@ -149,7 +152,7 @@ describe('Task 05F — V2 quotation persistence', () => {
         email: `v2quo-b-${suffix}@test.local`,
         fullName: 'Quo B',
         userType: 'customer',
-        passwordHash: await hashPassword('V2Test@2026!'),
+        passwordHash: await hashPassword(PW_V2TEST),
         status: 'ACTIVE',
       },
     });
@@ -159,7 +162,7 @@ describe('Task 05F — V2 quotation persistence', () => {
         email: `v2quo-int-${suffix}@test.local`,
         fullName: 'Quo Internal',
         userType: 'internal',
-        passwordHash: await hashPassword('V2Test@2026!'),
+        passwordHash: await hashPassword(PW_V2TEST),
         status: 'ACTIVE',
       },
     });
@@ -195,19 +198,19 @@ describe('Task 05F — V2 quotation persistence', () => {
     const loginA = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userA.email, password: 'V2Test@2026!' }),
+      body: JSON.stringify({ email: userA.email, password: PW_V2TEST }),
     });
     const loginB = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userB.email, password: 'V2Test@2026!' }),
+      body: JSON.stringify({ email: userB.email, password: PW_V2TEST }),
     });
     tokenA = loginA.body.accessToken;
     tokenB = loginB.body.accessToken;
     const loginInternal = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userInternal.email, password: 'V2Test@2026!' }),
+      body: JSON.stringify({ email: userInternal.email, password: PW_V2TEST }),
     });
     tokenInternal = loginInternal.body.accessToken;
   });

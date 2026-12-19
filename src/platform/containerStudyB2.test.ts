@@ -13,6 +13,9 @@ import { SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
 import { createContainerTypeVersion } from '../server/containerMasterRepository';
 import { activateAlgorithmConfiguration } from '../server/algorithmConfigurationRepository';
 import { deleteV2LineageForInquiries } from './containerStudyTestCleanup';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_B2TEST = randomTestPassword('B2Test');
 
 dotenv.config();
 
@@ -205,7 +208,7 @@ describe('Task 05I-DF-B2 — ENTIRE_INQUIRY aggregation + Rolling calculation', 
         email: `b2-int-${suffix}@test.local`,
         fullName: 'B2 Internal',
         userType: 'internal',
-        passwordHash: await hashPassword('B2Test@2026!'),
+        passwordHash: await hashPassword(PW_B2TEST),
         status: 'ACTIVE',
       },
     });
@@ -215,7 +218,7 @@ describe('Task 05I-DF-B2 — ENTIRE_INQUIRY aggregation + Rolling calculation', 
         email: `b2-a-${suffix}@test.local`,
         fullName: 'B2 A',
         userType: 'customer',
-        passwordHash: await hashPassword('B2Test@2026!'),
+        passwordHash: await hashPassword(PW_B2TEST),
         status: 'ACTIVE',
       },
     });
@@ -225,7 +228,7 @@ describe('Task 05I-DF-B2 — ENTIRE_INQUIRY aggregation + Rolling calculation', 
         email: `b2-b-${suffix}@test.local`,
         fullName: 'B2 B',
         userType: 'customer',
-        passwordHash: await hashPassword('B2Test@2026!'),
+        passwordHash: await hashPassword(PW_B2TEST),
         status: 'ACTIVE',
       },
     });
@@ -259,17 +262,17 @@ describe('Task 05I-DF-B2 — ENTIRE_INQUIRY aggregation + Rolling calculation', 
     const loginInt = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: internal.email, password: 'B2Test@2026!' }),
+      body: JSON.stringify({ email: internal.email, password: PW_B2TEST }),
     });
     const loginA = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userA.email, password: 'B2Test@2026!' }),
+      body: JSON.stringify({ email: userA.email, password: PW_B2TEST }),
     });
     const loginB = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userB.email, password: 'B2Test@2026!' }),
+      body: JSON.stringify({ email: userB.email, password: PW_B2TEST }),
     });
     tokenInternal = loginInt.body.accessToken;
     tokenA = loginA.body.accessToken;

@@ -10,6 +10,9 @@ import { seedDevelopmentUsers } from '../server/identityService';
 import { hashPassword } from '../domain/passwordService';
 import { SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
 import { deleteNonIccTestIncoterm } from '../server/incotermTestCleanup';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_B4BTEST = randomTestPassword('B4BTest');
 
 dotenv.config();
 
@@ -77,7 +80,7 @@ describe('Task 05I-DF-B4-B — Shipping Cost Master', () => {
         email: `b4b-admin-${suffix}@test.local`,
         fullName: 'B4B Admin',
         userType: 'internal',
-        passwordHash: await hashPassword('B4BTest@2026!'),
+        passwordHash: await hashPassword(PW_B4BTEST),
         status: 'ACTIVE',
       },
     });
@@ -87,7 +90,7 @@ describe('Task 05I-DF-B4-B — Shipping Cost Master', () => {
         email: `b4b-cust-${suffix}@test.local`,
         fullName: 'B4B Customer',
         userType: 'customer',
-        passwordHash: await hashPassword('B4BTest@2026!'),
+        passwordHash: await hashPassword(PW_B4BTEST),
         status: 'ACTIVE',
       },
     });
@@ -97,7 +100,7 @@ describe('Task 05I-DF-B4-B — Shipping Cost Master', () => {
         email: `b4b-study-${suffix}@test.local`,
         fullName: 'B4B Study Only',
         userType: 'internal',
-        passwordHash: await hashPassword('B4BTest@2026!'),
+        passwordHash: await hashPassword(PW_B4BTEST),
         status: 'ACTIVE',
       },
     });
@@ -123,17 +126,17 @@ describe('Task 05I-DF-B4-B — Shipping Cost Master', () => {
     const loginAdmin = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: admin.email, password: 'B4BTest@2026!' }),
+      body: JSON.stringify({ email: admin.email, password: PW_B4BTEST }),
     });
     const loginCust = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: custUser.email, password: 'B4BTest@2026!' }),
+      body: JSON.stringify({ email: custUser.email, password: PW_B4BTEST }),
     });
     const loginStudy = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: studyOnly.email, password: 'B4BTest@2026!' }),
+      body: JSON.stringify({ email: studyOnly.email, password: PW_B4BTEST }),
     });
     tokenAdmin = loginAdmin.body.accessToken;
     tokenCustomer = loginCust.body.accessToken;
