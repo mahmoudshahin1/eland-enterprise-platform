@@ -1,9 +1,9 @@
-// Seed a few GLOBAL Cable Master rows and Drum Master rows for the UI end-to-end run (eland_e2e only), and (B2) one
-// Standard customer with no portal user.
-import { getPrisma, disconnectPrisma } from '/home/user/wt-ui/src/server/db';
+// Seed a few GLOBAL Cable Master rows and Drum Master rows for the UI end-to-end run (an _e2e database only), and (B2)
+// one Standard customer with no portal user. App: E2E_APP_ROOT.
+import { appImport, assertE2eDatabase } from './e2eEnv.mjs';
 
-const url = process.env.DATABASE_URL || '';
-if (!/\/eland_e2e(\?|$)/.test(url)) throw new Error('Refusing: DATABASE_URL must point at eland_e2e');
+await assertE2eDatabase();
+const { getPrisma, disconnectPrisma } = await appImport('src/server/db.ts');
 const prisma = getPrisma()!;
 
 const cables = [

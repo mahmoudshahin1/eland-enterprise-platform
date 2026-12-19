@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  decideE2eRun,
   decideFullTestRun,
   decideTestAccountSeed,
   fullTestStepEnv,
@@ -157,5 +158,28 @@ describe('test database guard: npm run seed:test-accounts', () => {
       assert.equal(decideTestAccountSeed({ databaseUrl: url('energya_dev'), nodeEnv, optIn: '1' }).ok, false, JSON.stringify(nodeEnv));
     }
     assert.equal(decideTestAccountSeed({ databaseUrl: url('energya_dev'), nodeEnv: ' Development ' }).ok, true);
+  });
+});
+
+describe('test database guard: the e2e button harness', () => {
+  it('runs only on a database ending in _e2e, with the test:full rules', () => {
+    const ok = decideE2eRun({ databaseUrl: url('eland_e2e') });
+    assert.deepEqual(ok, { ok: true, dbName: 'eland_e2e', warnings: [] });
+    for (const name of ['energya_dev', 'eland_test', 'eland', 'eland_e2e_copy']) {
+      const r = decideE2eRun({ databaseUrl: url(name) });
+      assert.equal(r.ok, false, name);
+    }
+    const dev = decideE2eRun({ databaseUrl: url('energya_dev') });
+    assert.match('reason' in dev ? dev.reason : '', /deletes every quotation.*ends in _e2e.*"energya_dev"/);
+  });
+
+  it('keeps the test:full refusals: production, an unpooled URL on another database or host, no URL', () => {
+    assert.equal(decideE2eRun({ databaseUrl: url('eland_e2e'), nodeEnv: ' Production ' }).ok, false);
+    assert.equal(decideE2eRun({ databaseUrl: url('eland_e2e'), databaseUrlUnpooled: url('eland_e2e', 'other-host') }).ok, false);
+    assert.equal(decideE2eRun({ databaseUrl: url('eland_e2e'), databaseUrlUnpooled: url('energya_dev') }).ok, false);
+    assert.equal(decideE2eRun({ databaseUrl: undefined }).ok, false);
+    const remote = decideE2eRun({ databaseUrl: url('eland_e2e', 'db.example.com') });
+    assert.equal(remote.ok, true);
+    assert.match(remote.ok ? remote.warnings[0] : '', /not localhost/);
   });
 });

@@ -67,6 +67,28 @@ export function decideFullTestRun({ databaseUrl, databaseUrlUnpooled, nodeEnv, c
   return { ok: true, dbName: db.name, warnings };
 }
 
+/** An e2e database: its name ends in e2e as a whole word (eland_e2e). */
+export const E2E_DATABASE_NAME_PATTERN = /(^|_)e2e$/;
+
+/**
+ * Whether the e2e button harness (docs/handoff/e2e) may use this database. The npm run test:full rules (never
+ * NODE_ENV=production, DATABASE_URL_UNPOOLED on the same database and host), and, because the harness's reset deletes
+ * every quotation on it, a name ending in _e2e; TEST_FULL_CONFIRM_DB does not widen this.
+ * @param {{ databaseUrl?: string, databaseUrlUnpooled?: string, nodeEnv?: string }} input
+ * @returns {{ ok: true, dbName: string, warnings: string[] } | { ok: false, reason: string }}
+ */
+export function decideE2eRun({ databaseUrl, databaseUrlUnpooled, nodeEnv }) {
+  const decision = decideFullTestRun({ databaseUrl, databaseUrlUnpooled, nodeEnv });
+  if (!decision.ok) return decision;
+  if (!E2E_DATABASE_NAME_PATTERN.test(decision.dbName)) {
+    return {
+      ok: false,
+      reason: `the e2e harness deletes every quotation on its database, so it runs only on a database whose name ends in _e2e (DATABASE_URL names "${decision.dbName}").`,
+    };
+  }
+  return decision;
+}
+
 /**
  * Whether the one test-account seed may write to this database.
  * The seed connects through src/server/db.ts, which uses DATABASE_URL and falls back to DATABASE_URL_UNPOOLED when

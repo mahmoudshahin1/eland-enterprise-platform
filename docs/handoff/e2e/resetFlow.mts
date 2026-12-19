@@ -1,7 +1,8 @@
-// Remove every quotation the UI run made in eland_e2e, so the run starts from an empty box.
-import { getPrisma, disconnectPrisma } from '/home/user/wt-ui/src/server/db';
-const url = process.env.DATABASE_URL || '';
-if (!/\/eland_e2e(\?|$)/.test(url)) throw new Error('Refusing: DATABASE_URL must point at eland_e2e');
+// Remove every quotation the UI run made in the e2e database, so the run starts from an empty box.
+// Refuses unless DATABASE_URL is a test database whose name ends in _e2e (assertE2eDatabase). App: E2E_APP_ROOT.
+import { appImport, assertE2eDatabase } from './e2eEnv.mjs';
+await assertE2eDatabase();
+const { getPrisma, disconnectPrisma } = await appImport('src/server/db.ts');
 const prisma = getPrisma()!;
 const ids = (await prisma.commercialInquiry.findMany({ select: { id: true } })).map((r) => r.id);
 await prisma.technicalClarificationThread.deleteMany({ where: { inquiryId: { in: ids } } }).catch((e) => console.log('threads', e.message));

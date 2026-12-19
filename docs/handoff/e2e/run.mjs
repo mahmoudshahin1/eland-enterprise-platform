@@ -1,11 +1,13 @@
 // UI end-to-end runner. Usage: node run.mjs [step ...]   (no args = every step in order)
-// Needs: server on 127.0.0.1:3847 (eland_e2e), app bundle built by build.mjs, TEST_ACCOUNTS_PASSWORD set.
+// Needs: the server on E2E_BASE (an _e2e database), the app bundle built by build.mjs, TEST_ACCOUNTS_PASSWORD set.
+// The state and the report go to the work folder (E2E_STATE, E2E_LOG_DIR; see e2eEnv.mjs), never into git.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LOG_DIR, STATE, ensureDir } from './e2eEnv.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const STATE = process.env.E2E_STATE || path.join(here, 'state.json');
+ensureDir(path.dirname(STATE));
 
 class Report {
   constructor() { this.rows = []; this.notes = []; }
@@ -18,7 +20,7 @@ class Report {
 
 const registry = {};
 for (const f of fs.readdirSync(path.join(here, 'steps')).filter((f) => f.endsWith('.mjs')).sort()) {
-  const mod = await import(path.join(here, 'steps', f));
+  const mod = await import(pathToFileURL(path.join(here, 'steps', f)).href);
   for (const [k, v] of Object.entries(mod)) if (typeof v === 'function' && v.length === 2) registry[k] = v;
 }
 const ORDER = (process.env.E2E_ORDER || '').split(',').filter(Boolean);
@@ -54,5 +56,5 @@ for (const name of wanted) {
 }
 const bad = report.rows.filter((r) => !r.ok);
 console.log(`\n${report.rows.length - bad.length}/${report.rows.length} checks passed`);
-fs.writeFileSync(path.join(here, 'logs', 'last-report.json'), JSON.stringify(report, null, 2));
+fs.writeFileSync(path.join(ensureDir(LOG_DIR), 'last-report.json'), JSON.stringify(report, null, 2));
 process.exit(bad.length || failed ? 1 : 0);
