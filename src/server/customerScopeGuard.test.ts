@@ -326,8 +326,8 @@ describe('customerCompanyGateDenial (customer must have exactly one established 
   });
 });
 
-describe('Technical Office approved custom cables and request filing (customer scope, real router, no database)', () => {
-  // Tokens are signed as the app signs them; with DATABASE_URL unset the claims are used as signed (no hydration).
+describe('Technical Office approved custom cables and request filing (customer scope, real router, no database)', { skip: Boolean(process.env.DATABASE_URL || process.env.DATABASE_URL_UNPOOLED) && 'runs without a database only' }, () => {
+  // Tokens are signed as the app signs them; this block is skipped when a database is configured, so the claims are used as signed (no hydration).
   const token = (claims: Record<string, unknown>) =>
     jwt.sign(claims, JWT_SECRET, { expiresIn: '5m', issuer: JWT_ISSUER, audience: JWT_AUDIENCE });
   const tokens = {
@@ -390,8 +390,11 @@ describe('Technical Office approved custom cables and request filing (customer s
 
   it('POST /requests: a single-company customer and staff pass the guard (no FORBIDDEN)', async () => {
     for (const name of ['single', 'staff'] as const) {
-      const res = await call('/requests', tokens[name], { method: 'POST', body: JSON.stringify({ reason: 'Scope check' }) });
+      // An inquiry id that cannot exist: with a database the route stops at the inquiry lookup (no request,
+      // no event, no notification is written); without one it stops at the database check.
+      const res = await call('/requests', tokens[name], { method: 'POST', body: JSON.stringify({ reason: 'Scope check', inquiryId: 'p4-no-such-inquiry' }) });
       const body = (await res.json()) as { code?: string };
+      assert.notEqual(res.status, 403, `${name}: ${res.status} ${JSON.stringify(body).slice(0, 200)}`);
       assert.notEqual(body.code, 'FORBIDDEN', `${name}: ${res.status} ${JSON.stringify(body).slice(0, 200)}`);
     }
   });
