@@ -46,6 +46,7 @@ import {
   isBlankCableValue,
   rederiveCableConstruction,
   withCableConstructionFill,
+  withoutDerivedCableValues,
   type CableConstructionFillKey,
   type CableDerivedKey,
 } from '../domain/cableConstructionFill';
@@ -687,10 +688,13 @@ export async function evaluatePersistedCable(
     prisma.cableEngineeringMapping.findMany({ where: { status: 'APPROVED', isCurrent: true } }),
   ]);
   const approvedMap = new Map(approvedMappings.map((m) => [m.materialNumber.toLowerCase(), m]));
+  // Values filled from the description are for display and search only: they never make an unmapped cable count as mapped.
+  const derivedRecords = await readCableDerivedRecords(prisma);
   const { evaluateCableAuthority } = await import('../domain/cableAuthority');
   return evaluateCableAuthority(config, {
-    cables: cables.map((row) => {
-      const approved = approvedMap.get(row.materialNumber.toLowerCase());
+    cables: cables.map((source) => {
+      const approved = approvedMap.get(source.materialNumber.toLowerCase());
+      const row = approved ? source : withoutDerivedCableValues(source, derivedRecords.get(source.materialNumber));
       return {
         id: row.id,
         materialNumber: row.materialNumber,

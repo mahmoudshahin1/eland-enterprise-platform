@@ -18,6 +18,7 @@
     "check:design": "node scripts/check-design-system.mjs",
     "check:release": "node scripts/checkReleaseVersion.mjs",
     "test": "node scripts/runRegisteredTests.mjs",
+    "test:full": "node scripts/runFullTests.mjs",
     "verify:domain": "node scripts/parity/verify-domain-sync.mjs",
     "test:parity:phase2a": "node scripts/parity/run-phase2a-parity.mjs",
     "prisma:migrate": "prisma migrate deploy",
@@ -25,6 +26,7 @@
     "import:masters": "tsx scripts/importAllMasters.ts",
     "costing:co1-import": "tsx scripts/costing/co1Import.ts",
     "seed:demo-masters": "tsx scripts/seed/demoMasters.ts",
+    "seed:test-accounts": "tsx scripts/seedAllTestAccounts.ts",
     "users:create": "tsx scripts/users/createUsers.ts",
     "migrate:local-to-supabase:dry-run": "tsx scripts/migrateLocalToSupabase.ts --dry-run"
   },

@@ -27,6 +27,7 @@ describe('Import Center R-4: MaterialDrumUsage', () => {
       SELECT indexname FROM pg_indexes WHERE tablename = 'MaterialDrumUsage' ORDER BY indexname`;
     assert.deepEqual(idx.map((i) => i.indexname), [
       'MaterialDrumUsage_drumCode_idx', 'MaterialDrumUsage_importBatchId_idx',
+      'MaterialDrumUsage_importBatchId_sourceRowId_key',
       'MaterialDrumUsage_materialNumber_idx', 'MaterialDrumUsage_pkey',
     ]);
     assert.equal(typeof (await prisma.materialDrumUsage.count()), 'number');

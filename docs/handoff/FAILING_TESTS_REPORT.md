@@ -1,7 +1,19 @@
 # The 50 old failing tests: what they cover and why they fail
 
-Status: finished (R0, 2026-12-18; groups 7 and 8 confirmed in R6, 2026-12-19). No test and no code was changed: every
-proposed change below is **awaiting the user's approval**.
+Status: finished (R0, 2026-12-18; groups 7 and 8 confirmed in R6, 2026-12-19). The user approved the proposed
+changes on 2026-12-19; they were made in round 12 block T1 (commits d9c754a and db92c8a). See "Outcome" below.
+
+## Outcome (T1, 2026-12-19)
+| # | Group | Outcome |
+|---|---|---|
+| 1, 2, 3, 6 | Need the official data, the seed and the accounts | **Environment.** Tests unchanged. `npm run test:full` (scripts/runFullTests.mjs, db92c8a) migrates, seeds, imports the official masters and seeds every test account before the registered suite |
+| 4 | Guarded to `energya_dev` | **Environment, by design.** Tests unchanged; `test:full` prints a note on any other database name |
+| 5 | C2 workbook not in the repo | **Environment.** Test unchanged; `test:full` prints a note when the workbook is missing |
+| 7 | 'Unarmoured' vs ARMOUR NONE | **Fixed in the product (d9c754a).** validateEngineeringParameters reads Unarmoured / Unarmored / Non-armoured / No Armour as the ARMOUR master code NONE; the stored value and the catalog facet stay "Unarmoured". The increment10.costing fixture was **not** changed: with the seeded masters its mapping draft now validates (checked by the pure test src/services/engineeringMappingArmourSynonym.test.ts on the Test 3 cable). The DB test itself was not run here (no Prisma engine) |
+| 8a | Real regression | **Fixed (d9c754a).** evaluatePersistedCable blanks the values the system derived from the description (the CableMasterDerivedFields record) for a cable without an approved mapping before the authority check; display and search keep them. Pure test in src/domain/cableConstructionFill.test.ts; increment5.governance unchanged, not run here. Limit: on a database where 319ed96's fill ran before the derived-value record existed (a2ff966), those cables have no record, so their filled values still count there |
+| 8b | Stale expectation | **Fixed (d9c754a):** the fifth index MaterialDrumUsage_importBatchId_sourceRowId_key is expected. Not run here (DB test) |
+| 9 | Stale expectation | **Fixed (d9c754a):** "own scope = held by me only (Option A)" expects `{ assignedToUserId: 'e1' }`. Runs and passes |
+| 10 | Real bug | **Fixed (d9c754a):** validateCommentContent trims, so a blank comment is refused; the existing test passes unchanged |
 
 ## Facts
 - Full registered suite (scripts/registered-tests.txt) on `technical-office` 77504ee: 4000 tests, 3743 pass, **50 fail**, in 37 files.
@@ -28,7 +40,7 @@ proposed change below is **awaiting the user's approval**.
 1. Fresh migrated DB, `npx tsx --test --test-concurrency=1 $(cat scripts/registered-tests.txt)` gives the 50 failures.
 2. Same DB after `npx prisma db seed` (plus the official imports) leaves groups 4, 5, 7, 8a, 8b, 9, 10.
 
-## Proposed next steps (each one is **awaiting the user's approval**; no test or code was changed)
+## Proposed next steps (as written in R0; all approved and done in T1, see "Outcome")
 - Group 10: add `.trim()` in validateCommentContent (one-line code fix; the existing test then passes).
 - Group 8a: in evaluatePersistedCable, ignore the derived construction fields for cables without an approved mapping.
 - Group 7: add armour 'NONE' to the engineering mapping draft of increment10.costing Test 3, and 'Unarmoured' accepted as a synonym of NONE in
@@ -44,14 +56,19 @@ database URL and the test password in an env file outside git.
 ```
 service postgresql start
 createdb eland_test                                  # or: psql -c 'create database eland_test'
-export DATABASE_URL=postgresql://<user>:<password>@localhost:5432/eland_test DATABASE_URL_UNPOOLED=$DATABASE_URL
+export DATABASE_URL=postgresql://<user>:<password>@localhost:5432/eland_test
+export DATABASE_URL_UNPOOLED="$DATABASE_URL"
 npx prisma migrate deploy
 npx prisma db seed
 npm run import:masters                               # the official master workbooks (scripts/importAllMasters.ts)
 export TEST_ACCOUNTS_PASSWORD=<the sample accounts' password>
-SEED_QUOTATION_FLOW_ACCOUNTS=1 npx tsx scripts/seedQuotationFlowAccounts.ts
+npm run seed:test-accounts                           # every test account (docs/handoff/TEST_ACCOUNTS.md)
 npx tsx --test --test-concurrency=1 $(cat scripts/registered-tests.txt)
 ```
+Or in one command: `npm run test:full` (migrate, seed, official masters, every test account, then the registered
+suite; `TEST_FULL_SKIP_PREPARE=1` skips the preparation on a database already prepared). It refuses when
+`NODE_ENV=production`, and unless the database name ends in `_test`, `_dev` or `_e2e` or `TEST_FULL_CONFIRM_DB` equals
+the database name; it warns when the database host is not localhost.
 The jsdom click tests (`*.dom.test.tsx`) need jsdom in `E2E_TOOLS` (default `/home/user/e2e-tools/node_modules`).
 The e2e button test (every role, the real buttons) is in `docs/handoff/e2e/`: start the server on that database
 (`server.sh`), then `bash fresh.sh`; its README lists the steps, the environment and the paths to change.

@@ -13,7 +13,8 @@ import {
   normaliseColourList,
   withCableConstructionFill,
 } from './cableConstructionFill';
-import { rederiveCableConstruction, sameCableDerivedRecord } from './cableConstructionFill';
+import { rederiveCableConstruction, sameCableDerivedRecord, withoutDerivedCableValues } from './cableConstructionFill';
+import { evaluateCableAuthority } from './cableAuthority';
 
 const parse = parseCableDescriptionConstruction;
 
@@ -228,5 +229,50 @@ describe('derived values follow the description', () => {
     const next = rederiveCableConstruction({ description: `${first} rev`, ...one.values, sheathColour: 'Black' }, record);
     assert.deepEqual(next.values, {});
     assert.equal(next.record.fields.sheathColour, 'Black');
+  });
+});
+
+describe('derived values never count as authoritative', () => {
+  const derived = {
+    description: 'CU/XLPE/PVC 1x16 mm2 0.6/1 kV',
+    fields: { voltage: '0.6/1 kV', conductor: 'Cu', conductorSize: '16', cores: '1', insulation: 'XLPE', armour: 'Unarmoured', coreColour: 'Black' },
+  };
+  const row = {
+    materialNumber: '10009487',
+    description: 'CU/XLPE/PVC 1x16 mm2 0.6/1 kV',
+    family: 'LV',
+    voltage: '0.6/1 kV',
+    conductor: 'Cu',
+    conductorSize: '16',
+    cores: '1',
+    insulation: 'XLPE',
+    armour: 'Unarmoured',
+    sheath: 'PVC',
+    coreColour: 'Black',
+  };
+
+  it('blanks exactly the values still as they were derived', () => {
+    const out = withoutDerivedCableValues(row, derived);
+    for (const key of ['voltage', 'conductor', 'conductorSize', 'cores', 'insulation', 'armour', 'coreColour'] as const) assert.equal(out[key], null, key);
+    assert.equal(out.family, 'LV');
+    assert.equal(out.sheath, 'PVC');
+    assert.equal(out.description, row.description);
+    assert.equal(row.voltage, '0.6/1 kV', 'the input row is not changed');
+  });
+
+  it('keeps a value changed since it was derived, and the whole row when nothing was derived', () => {
+    assert.equal(withoutDerivedCableValues({ ...row, insulation: 'EPR' }, derived).insulation, 'EPR');
+    assert.deepEqual(withoutDerivedCableValues(row, null), row);
+  });
+
+  it('an unmapped official cable stays CONFIGURATION_REQUIRED for structured configurator fields (8a regression)', () => {
+    const snapshot = { id: 'c1', itemCode: 'I1', customerCode: 'C1', status: 'ACTIVE', ...withoutDerivedCableValues(row, derived) };
+    const config = { materialNumber: '10009487', family: 'LV', voltage: '600/1000V', conductor: 'Copper', conductorSize: 16, cores: 1, insulation: 'XLPE' };
+    const compatibility = [{ fromKind: 'FAMILY', fromCode: 'LV', toKind: 'VOLTAGE', toCode: '600/1000V', relation: 'ALLOWED' as const }];
+    const decision = evaluateCableAuthority(config, { cables: [snapshot], parameters: [], compatibility });
+    assert.equal(decision.code, 'CONFIGURATION_REQUIRED');
+    // Before the fix the derived values made the same cable count as mapped.
+    const withDerived = evaluateCableAuthority(config, { cables: [{ ...snapshot, ...row }], parameters: [], compatibility });
+    assert.notEqual(withDerived.code, 'CONFIGURATION_REQUIRED');
   });
 });

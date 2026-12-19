@@ -204,7 +204,7 @@ describe('customer portal permission boundary', () => {
       'src/server/customerPortalRoutes.ts',
       'src/server/customerAdminRepository.ts',
       'src/server/customerMigration.ts',
-      'scripts/seedTestAccounts.ts',
+      'src/server/testAccounts.ts',
     ]) {
       assert.match(readFileSync(file, 'utf8'), /ensureDefaultCustomerPortalPermissions/);
     }

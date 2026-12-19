@@ -8,10 +8,8 @@ describe('technicalOfficeRequestWhere', () => {
   it('unrestricted sees everything', () => {
     assert.deepEqual(technicalOfficeRequestWhere({ kind: 'unrestricted' }), {});
   });
-  it('own scope = held by me, plus the unassigned pool I may take (rc7)', () => {
-    assert.deepEqual(technicalOfficeRequestWhere({ kind: 'own', userId: 'e1' }), {
-      OR: [{ assignedToUserId: 'e1' }, { assignedToUserId: null, customCableState: { in: ['SUBMITTED_TO_TO', 'RETURNED_TO_TO'] } }],
-    });
+  it('own scope = held by me only (Option A)', () => {
+    assert.deepEqual(technicalOfficeRequestWhere({ kind: 'own', userId: 'e1' }), { assignedToUserId: 'e1' });
   });
   it('co-worker filter narrows a supervisor scope', () => {
     const w = technicalOfficeRequestWhere(teams, 'e1');

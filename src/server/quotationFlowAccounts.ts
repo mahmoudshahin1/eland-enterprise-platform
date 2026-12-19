@@ -69,6 +69,8 @@ export const FLOW_ACCOUNTS: FlowAccountDef[] = [
   ]),
   acct('to.local.1', 'Eslam Farouk', 'TECHNICAL_OFFICE_ENGINEER', 'Technical Office', [{ code: 'TO-LOCAL', position: 'ENGINEER' }]),
   acct('to.local.2', 'Mona Ragab', 'TECHNICAL_OFFICE_ENGINEER', 'Technical Office', [{ code: 'TO-LOCAL', position: 'ENGINEER' }]),
+  // Added in round 12 (T1): a team supervisor, so the Technical Office "my team" scope has an account (see orgStructure).
+  acct('to.local.supervisor', 'Amira Kamal', 'TECHNICAL_OFFICE_ENGINEER', 'Technical Office', [{ code: 'TO-LOCAL', position: 'SUPERVISOR' }]),
   acct('to.europe.1', 'Youssef Abdelaziz', 'TECHNICAL_OFFICE_ENGINEER', 'Technical Office', [{ code: 'TO-EUROPE', position: 'ENGINEER' }]),
   acct('to.europe.2', 'Nouran Essam', 'TECHNICAL_OFFICE_ENGINEER', 'Technical Office', [{ code: 'TO-EUROPE', position: 'ENGINEER' }]),
   acct('to.africa.1', 'Hesham Saber', 'TECHNICAL_OFFICE_ENGINEER', 'Technical Office', [{ code: 'TO-AFRICA', position: 'ENGINEER' }]),

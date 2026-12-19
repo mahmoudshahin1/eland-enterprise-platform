@@ -5,6 +5,7 @@ import {
   PHASE3B_ORG_ACCOUNT_MATRIX,
   backfillOrgHierarchy,
 } from '../../scripts/backfillOrgHierarchy';
+import { DEV_PERSONA_ACCOUNTS } from './devPersonaAccounts';
 
 describe('Phase 3B org hierarchy matrix & backfill', () => {
   it('matrix has 24 unique accounts, zero reporting cycles, same-department manager links, and isTechnicalOfficeDepartmentHead=false', () => {
@@ -105,5 +106,14 @@ describe('Phase 3B org hierarchy matrix & backfill', () => {
     assert.equal(second.alreadyApplied, true);
     assert.equal(second.markerWritten, false);
     assert.equal(second.updatedAccounts, 0);
+  });
+
+  it('the development personas the test-account seed lists keep the name and department of this matrix', () => {
+    const byEmail = new Map(PHASE3B_ORG_ACCOUNT_MATRIX.map((a) => [a.email.toLowerCase(), a]));
+    for (const persona of DEV_PERSONA_ACCOUNTS) {
+      const spec = byEmail.get(persona.email.toLowerCase());
+      assert.ok(spec, persona.email);
+      assert.deepEqual([persona.fullName, persona.department], [spec.fullName, spec.department], persona.email);
+    }
   });
 });
