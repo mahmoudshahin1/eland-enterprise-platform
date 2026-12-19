@@ -5,6 +5,7 @@ import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor } from './auth';
 import { assertCanApproveCommercialQuotation, assertCanCreateCustomerCommitment, assertCanManageQuotations, assertCanMutateCommercialFulfillment, assertCanViewCustomerCommitment, assertCanViewCustomerFulfillment, assertCanWriteCommercialRecords } from './rbac';
 import { assertCustomerBusinessScope, resolveCustomerScope } from './customerScope';
+import { isCustomerScopeForbidden } from './customerScopeGuard';
 import {
   approveAndReleaseQuotation,
   approveCommercialQuotation,
@@ -33,7 +34,13 @@ async function actorFromRequest(req: { headers: { authorization?: string } }) {
 function sendDomainError(res: { status: (n: number) => { json: (b: unknown) => unknown } }, err: unknown) {
   if (err instanceof DomainError) {
     const status =
-      err.code === 'NOT_FOUND' ? 404 : err.code === 'UNAUTHORIZED' ? 403 : err.code === 'CONFLICT' ? 409 : 422;
+      err.code === 'NOT_FOUND'
+        ? 404
+        : err.code === 'UNAUTHORIZED' || isCustomerScopeForbidden(err)
+          ? 403
+          : err.code === 'CONFLICT'
+            ? 409
+            : 422;
     return res.status(status).json({ error: err.message, code: err.code, details: err.details });
   }
   const anyErr = err as { code?: string; message?: string };

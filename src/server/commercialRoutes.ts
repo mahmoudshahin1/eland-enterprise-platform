@@ -75,6 +75,7 @@ import {
   projectQuotationListForActor,
 } from './commercialProjection';
 import { resolveCustomerScope, assertCustomerBusinessScope, auditAmbiguousCustomerScope } from './customerScope';
+import { isCustomerScopeForbidden } from './customerScopeGuard';
 import { assertCustomerPortalPermission } from './customerPortalPermissions';
 import {
   deleteInquiryLineAttachment,
@@ -279,6 +280,9 @@ inquiriesRouter.get('/kpis', async (req, res) => {
       )
     );
   } catch (err: any) {
+    if (isCustomerScopeForbidden(err)) {
+      return res.status(403).json({ error: err.message, code: err.code });
+    }
     res.status(500).json({ error: err.message });
   }
 });

@@ -18,6 +18,7 @@ import { prismaTechnicalOfficeRequestScopeLookups } from './technicalOfficeReque
 import { isClosedForApprovalTcrStatus, toCanonicalTcrStatus } from '../domain/tcrStatus';
 import { TCR_CABLE_MASTER_PUBLISH_ENABLED } from '../domain/tcrCableMasterPublishPolicy';
 import { resolveCustomerScope } from './customerScope';
+import { assertCustomerScopeStatus, isCustomerScopeForbidden } from './customerScopeGuard';
 import { applyLegacyRequestAssignment } from './customCableRequestRepository';
 import { sendHttpError } from './httpErrorMapper';
 import {
@@ -45,7 +46,9 @@ function sendDomain(res: { status: (n: number) => { json: (b: unknown) => unknow
     return res.status(503).json({ error: 'Cable Master is temporarily unavailable.', code: 'DATA_REQUIRED' });
   }
   if (err instanceof DomainError) {
-    return res.status(err.code === 'UNAUTHORIZED' ? 403 : 400).json({ error: err.message, code: err.code, details: err.details });
+    return res
+      .status(err.code === 'UNAUTHORIZED' || isCustomerScopeForbidden(err) ? 403 : 400)
+      .json({ error: err.message, code: err.code, details: err.details });
   }
   const coded = err as { code?: string; message?: string };
   if (coded?.code === 'NOT_FOUND') return res.status(404).json({ error: coded.message, code: 'NOT_FOUND' });
@@ -59,6 +62,8 @@ cableAuthorityRouter.get('/search', async (req, res) => {
     if (!actor.id && !actor.email && !actor.name) {
       return res.status(401).json({ error: 'Sign in is required to search Cable Master.', code: 'UNAUTHORIZED' });
     }
+    // P4: a customer with no or several companies never falls back to a customerCode from the query string.
+    assertCustomerScopeStatus(actor);
     let customerCode = typeof req.query.customerCode === 'string' ? req.query.customerCode : undefined;
     if (actor.userType === 'customer' && actor.id) {
       const scope = await resolveCustomerScope(actor);
@@ -98,6 +103,8 @@ cableAuthorityRouter.get('/compatibility', async (_req, res) => {
 cableAuthorityRouter.post('/evaluate', async (req, res) => {
   try {
     const actor = await resolveRequestActor(req.headers.authorization);
+    // P4: a customer with no or several companies is denied before any customer-scoped evaluation.
+    assertCustomerScopeStatus(actor);
     // Configurator: legacy validation (per-core colours required) + verdict + exact catalog matches, per field.
     if (req.body?.selections && typeof req.body.selections === 'object') {
       const evaluation = await evaluateConfiguratorSelections(

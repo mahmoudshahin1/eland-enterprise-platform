@@ -383,11 +383,25 @@ Which command seeds what:
   import itself were not run in the build environment either.
 - **X1, existing behaviour kept**: a re-run of `import:masters` does not update an existing BOM line's consumption
   (lines that already exist are skipped).
-- **Pre-existing, latent, report only (defence-in-depth fix waits for Ehab)**: `src/server/customerScope.ts`
-  lines 42-45: a customer user with two or more ACTIVE customer links gets an empty scope, and `inquiryListWhere`
-  (`src/server/commercialRepository.ts` lines 494-498) would then add no customer filter. Today it cannot be reached:
-  `requireInquiryAuth` (`src/server/commercialRoutes.ts`) calls `assertCustomerBusinessScope`, which answers 403 for
-  the `ambiguous` scope status first.
+- **Fixed by P4 (Ehab approved the second guard), to be confirmed by the DB tests on Ehab's machine**: the latent
+  multi-company customer scope. Before P4, `resolveCustomerScope` (`src/server/customerScope.ts`) gave a customer user
+  with two or more ACTIVE customer links an empty scope, and `inquiryListWhere` (`src/server/commercialRepository.ts`),
+  `listQuotations`, `listCommitments`, `listSalesOrders` and `listSalesAgreements` would then add no customer filter.
+  Now a customer actor gets exactly one company or a FORBIDDEN error (HTTP 403, with the existing
+  `AMBIGUOUS_CUSTOMER_SCOPE` audit for two or more companies) at the scope resolver, at those where-builders
+  (`src/server/customerScopeGuard.ts`), and at the customer portal and custom cable request tracking gates. The route
+  gate (`assertCustomerBusinessScope`, 403 `CONFIGURATION_REQUIRED`) is unchanged and still answers first. Single-company
+  customers (Eland VIP included) and staff behave as before. Pure tests `src/server/customerScopeGuard.test.ts` run and
+  pass; the DB regression `src/server/multiCompanyCustomerScope.routes.db.test.ts` is written and typechecked, not run
+  here (no Prisma engine).
+- **Decision for Ehab (found by P4, not changed)**: an ACTIVE customer link to a Customer whose status is INACTIVE
+  still counts as the customer's one company (`hydrateActorFromDatabase` and `resolveCustomerScope` filter the link
+  status, not the customer status). Only `/api/customer/profile` and the catalog policy lookups filter
+  `status: 'ACTIVE'`. Deactivating a customer company does not lock its users out.
+- **Report only (found by P4, not changed)**: `GET /api/cables/search` filters a customer by its customer code text
+  only and does not apply `cableVisibilityWhere`, so a single-company customer could see other customers'
+  CUSTOMER_ONLY cables whose code text matches. The configurator, `/api/v2/cables` and the master catalog routes do
+  apply it.
 - **Pre-existing, not fixed in this round, needs the user's decision**: a customer's
   `GET /api/commercial/quotations/:id` returns the raw `pricingSnapshot` of each line, including cost, margin and
   `freightAtCost` (`src/server/commercialRoutes.ts` ~1161-1194, `src/server/commercialRepository.ts` ~2716-2725).

@@ -29,6 +29,7 @@ import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import { appendServerAudit } from './serverAudit';
 import { allocateSalesOrderNumber } from './salesOrderNumbering';
 import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
+import { customerOwnershipKeys } from './customerScopeGuard';
 
 type Actor = { id?: string; name?: string; email?: string; userType?: string };
 
@@ -562,11 +563,13 @@ export async function listCommitments(
   if (filter?.inquiryId) {
     where.quotation = { inquiryId: filter.inquiryId };
   }
-  if (actor.userType === 'customer' || filter?.customerIds || filter?.customerMasterIds) {
+  // P4: a customer actor or customer filter with no key is denied (403); it never lists every commitment.
+  const owned = customerOwnershipKeys(filter, { customerActor: actor.userType === 'customer' });
+  if (owned) {
     const or: object[] = [];
-    if (filter?.customerIds?.length) or.push({ customerId: { in: filter.customerIds } });
-    if (filter?.customerMasterIds?.length) or.push({ customerMasterId: { in: filter.customerMasterIds } });
-    if (or.length) where.OR = or;
+    if (owned.customerIds.length) or.push({ customerId: { in: owned.customerIds } });
+    if (owned.customerMasterIds.length) or.push({ customerMasterId: { in: owned.customerMasterIds } });
+    where.OR = or;
   }
   return prisma.commercialCommitment.findMany({
     where,
@@ -824,10 +827,12 @@ export async function listSalesOrders(
       },
     ];
   }
-  if (filter?.customerIds?.length || filter?.customerMasterIds?.length) {
+  // P4: a customer actor or customer filter with no key is denied (403); it never lists every order.
+  const owned = customerOwnershipKeys(filter, { customerActor: actor.userType === 'customer' });
+  if (owned) {
     const or: object[] = [];
-    if (filter.customerIds?.length) or.push({ customerId: { in: filter.customerIds } });
-    if (filter.customerMasterIds?.length) or.push({ customerMasterId: { in: filter.customerMasterIds } });
+    if (owned.customerIds.length) or.push({ customerId: { in: owned.customerIds } });
+    if (owned.customerMasterIds.length) or.push({ customerMasterId: { in: owned.customerMasterIds } });
     where.AND = [...((where.AND as object[]) || []), { OR: or }];
   }
   const orders = await prisma.epcSalesOrder.findMany({
@@ -1096,10 +1101,12 @@ export async function listSalesAgreements(
   if (filter?.commitmentId) {
     where.OR = [{ commitmentId: filter.commitmentId }, { commitment: { commitmentNumber: filter.commitmentId } }];
   }
-  if (filter?.customerIds?.length || filter?.customerMasterIds?.length) {
+  // P4: a customer actor or customer filter with no key is denied (403); it never lists every agreement.
+  const owned = customerOwnershipKeys(filter, { customerActor: actor.userType === 'customer' });
+  if (owned) {
     const or: object[] = [];
-    if (filter.customerIds?.length) or.push({ customerId: { in: filter.customerIds } });
-    if (filter.customerMasterIds?.length) or.push({ customerMasterId: { in: filter.customerMasterIds } });
+    if (owned.customerIds.length) or.push({ customerId: { in: owned.customerIds } });
+    if (owned.customerMasterIds.length) or.push({ customerMasterId: { in: owned.customerMasterIds } });
     where.AND = [{ OR: or }];
   }
   return prisma.salesAgreement.findMany({

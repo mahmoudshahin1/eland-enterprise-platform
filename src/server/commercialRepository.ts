@@ -65,6 +65,7 @@ import { assertInquiryVersionWritable, assertVersionPriceable, quotationFlowLock
 import { FLOW_LOCK_META_KEY } from '../domain/quotationFlow';
 import { INQUIRY_LOCKED_LINE, inquiryEditBlockedReason } from '../domain/inquiryVersioning';
 import { lookupCustomerMasterId, resolveCustomerMasterIdForActor, assertCustomerBusinessScope } from './customerScope';
+import { customerOwnershipKeys } from './customerScopeGuard';
 import { applyMarketMetalSourceOnUpdate, applySystemMarketMetalDefaultsOnCreate } from '../domain/marketMetalPriceDefaults';
 import { assertInquiryMetalOverridePatchAllowed } from '../domain/inquiryMetalOverridePolicy';
 import {
@@ -491,10 +492,12 @@ export type InquiryListFilter = {
 export function inquiryListWhere(filter?: InquiryListFilter): Prisma.CommercialInquiryWhereInput {
   const andList: Prisma.CommercialInquiryWhereInput[] = [];
 
-  if (filter?.customerIds?.length || filter?.customerMasterIds?.length) {
+  // P4: a customer filter that was asked for but is empty is denied (403), never dropped.
+  const owned = customerOwnershipKeys(filter);
+  if (owned) {
     const or: Prisma.CommercialInquiryWhereInput[] = [];
-    if (filter.customerIds?.length) or.push({ customerId: { in: filter.customerIds } });
-    if (filter.customerMasterIds?.length) or.push({ customerMasterId: { in: filter.customerMasterIds } });
+    if (owned.customerIds.length) or.push({ customerId: { in: owned.customerIds } });
+    if (owned.customerMasterIds.length) or.push({ customerMasterId: { in: owned.customerMasterIds } });
     andList.push({ OR: or });
   } else if (filter?.customerId) {
     andList.push({ customerId: filter.customerId });
@@ -2613,15 +2616,17 @@ export async function listQuotations(filter?: {
   const andList: Prisma.CommercialQuotationWhereInput[] = [];
 
   if (filter?.isCurrent !== undefined) andList.push({ isCurrent: filter.isCurrent });
-  if (filter?.customerIds?.length || filter?.customerMasterIds?.length) {
+  // P4: a customer filter that was asked for but is empty is denied (403), never dropped.
+  const owned = customerOwnershipKeys(filter);
+  if (owned) {
     const or: Prisma.CommercialQuotationWhereInput[] = [];
-    if (filter.customerIds?.length) {
-      or.push({ customerId: { in: filter.customerIds } });
-      or.push({ inquiry: { customerId: { in: filter.customerIds } } });
+    if (owned.customerIds.length) {
+      or.push({ customerId: { in: owned.customerIds } });
+      or.push({ inquiry: { customerId: { in: owned.customerIds } } });
     }
-    if (filter.customerMasterIds?.length) {
-      or.push({ customerMasterId: { in: filter.customerMasterIds } });
-      or.push({ inquiry: { customerMasterId: { in: filter.customerMasterIds } } });
+    if (owned.customerMasterIds.length) {
+      or.push({ customerMasterId: { in: owned.customerMasterIds } });
+      or.push({ inquiry: { customerMasterId: { in: owned.customerMasterIds } } });
     }
     andList.push({ OR: or });
   } else if (filter?.customerId) {

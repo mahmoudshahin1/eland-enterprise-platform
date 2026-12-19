@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor } from './auth';
 import { assertCustomerBusinessScope, auditAmbiguousCustomerScope } from './customerScope';
+import { isCustomerScopeForbidden } from './customerScopeGuard';
 import {
   assertCanCreateServiceCase,
   assertCanUpdateServiceCase,
@@ -72,7 +73,13 @@ async function requireServiceAuth(
 function sendDomainError(res: { status: (n: number) => { json: (b: unknown) => unknown } }, err: unknown) {
   if (err instanceof DomainError) {
     const status =
-      err.code === 'NOT_FOUND' ? 404 : err.code === 'UNAUTHORIZED' ? 403 : err.code === 'VALIDATION_FAILED' ? 400 : 409;
+      err.code === 'NOT_FOUND'
+        ? 404
+        : err.code === 'UNAUTHORIZED' || isCustomerScopeForbidden(err)
+          ? 403
+          : err.code === 'VALIDATION_FAILED'
+            ? 400
+            : 409;
     res.status(status).json({ error: err.message, code: err.code, details: err.details });
     return true;
   }
