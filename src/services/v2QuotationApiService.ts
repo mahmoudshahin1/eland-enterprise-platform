@@ -62,6 +62,11 @@ export interface V2QuotationDto {
     costingCalculationId?: string | null;
     /** The line's total once priced (the server sends a decimal string; read it with Number()). */
     sellingPrice?: number | null;
+    /**
+     * Staff reads only: the freight at cost already inside this line's price (the costing included the container-study
+     * freight, added on top at cost). Null or absent when the price carries none. Never sent to customers.
+     */
+    freightAtCost?: number | string | null;
   }>;
 }
 

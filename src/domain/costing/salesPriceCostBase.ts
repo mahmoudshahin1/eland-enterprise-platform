@@ -129,6 +129,30 @@ export function freightForPrice(
   );
 }
 
+/**
+ * The freight inside a final price that withFreightOnTop already raised (read back for the screens, which keep only
+ * the price with freight): the inverse of freightForPrice. With an insurance rate the freight depends on the price
+ * before freight, so the 2 dp freight f is the one for which freightForPrice(base, final - f) === f.
+ */
+export function freightInFinalPrice(
+  base: Pick<SalesPriceCostBase, 'freight' | 'freightParts'> | null | undefined,
+  finalPriceWithFreight: number | string | null | undefined
+): number {
+  if (!base || !(base.freight > 0)) return 0;
+  const parts = base.freightParts;
+  const final = finalPriceWithFreight === null || finalPriceWithFreight === undefined || finalPriceWithFreight === '' ? NaN : Number(finalPriceWithFreight);
+  if (!parts || !Number.isFinite(final)) return base.freight;
+  if (!parts.insuranceRate) return round2(parts.container);
+  const finalExact = new Prisma.Decimal(finalPriceWithFreight as number | string);
+  // final = price + container + price x rate, so price = (final - container) / (1 + rate).
+  const estimate = round2(final - (final - parts.container) / (1 + parts.insuranceRate));
+  for (const step of [0, -1, 1, -2, 2]) {
+    const candidate = round2(estimate + step / 100);
+    if (freightForPrice(base, finalExact.sub(new Prisma.Decimal(candidate)).toFixed()) === candidate) return candidate;
+  }
+  return estimate;
+}
+
 /** The km a price per km is over: the same rule as calculateCommercialSellingPrice. */
 function pricedKm(lengthMeters: number, quantity: number): number {
   const lengthKm = lengthMeters / 1000;

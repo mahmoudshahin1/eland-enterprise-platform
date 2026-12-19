@@ -184,6 +184,13 @@ export function limitReasonGroups(groups: readonly ReasonGroup[], limit: number)
   return { shown, hidden: Math.max(0, total - limit) };
 }
 
+/** "Incl. freight at cost: X" under a line whose price carries the costed freight at cost; null when none. */
+export function freightAtCostLabel(freightAtCost: unknown, currency: string | null | undefined): string | null {
+  if (freightAtCost === null || freightAtCost === undefined || freightAtCost === '' || !(Number(freightAtCost) > 0)) return null;
+  const amount = moneyLabel(freightAtCost, currency);
+  return amount ? `Incl. freight at cost: ${amount}` : null;
+}
+
 export function moneyLabel(value: unknown, currency: string | null | undefined): string | null {
   if (value === null || value === undefined || value === '') return null;
   const n = Number(value);

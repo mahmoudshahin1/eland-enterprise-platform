@@ -62,6 +62,8 @@ import {
   reviseV2Quotation,
 } from './v2QuotationRepository';
 import { generateV2QuotationPdf } from './v2QuotationPdfService';
+import { withLinesFreightAtCost } from './v2QuotationFreightAtCost';
+import { getPrisma } from './db';
 import { calculateInquiry, projectCalculateResultForActor } from './vipCalculateService';
 import {
   assertCanCalculateVipInquiry,
@@ -637,7 +639,10 @@ v2InquiryConfigurationRouter.get('/:id/quotation', async (req, res) => {
     }
     // Who may press Approve pricing on a Sales quotation (the server checks again on approve).
     const pricingApproval = quotation ? await salesPricingApprovalFor(req.params.id, quotation, actor) : null;
-    res.json({ quotation, pricingApproval });
+    // Staff only: the freight at cost inside each line's price, so Sales sees why the price is higher.
+    const prisma = getPrisma();
+    const view = quotation && prisma ? await withLinesFreightAtCost(prisma, quotation) : quotation;
+    res.json({ quotation: view, pricingApproval });
   } catch (err) {
     handleErr(err, res);
   }

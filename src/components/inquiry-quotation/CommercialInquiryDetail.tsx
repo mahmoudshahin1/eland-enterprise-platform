@@ -3563,6 +3563,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 jwtToken={jwtToken}
                 preferredContainerType={preferredContainerType}
                 freightTotal={commercialTotals.freightTotal}
+                freightIncludedInPrices={commercialTotals.freightIncludedInPrices}
               />
             ) : (
               <>
@@ -3775,6 +3776,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 jwtToken={jwtToken}
                 preferredContainerType={preferredContainerType}
                 freightTotal={commercialTotals.freightTotal}
+                freightIncludedInPrices={commercialTotals.freightIncludedInPrices}
               />
             )}
             <SalesOrderDocumentsPanel

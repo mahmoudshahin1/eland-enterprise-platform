@@ -325,6 +325,8 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
   }, [autoMode, isEditable, drumInputs.length, bestType, catalogLoaded]);
 
   const money = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // Every group's freight is already inside the cable prices: the estimate is shown for the plan only.
+  const freightInCablePrices = Boolean(freightCoverage?.allGroupsCosted);
   const productsKnown = productsTotal != null && Number.isFinite(productsTotal);
   // The chips' freight: the selected plan's estimate, without the freight already inside the cable prices.
   const chipFreight = resolveInquiryFreight({
@@ -478,6 +480,11 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
           <span>
             Estimated Sea Freight:{' '}
             <strong className="text-brand-800 font-mono font-bold">${currentDetails.totalFreight.toLocaleString()} USD</strong>
+            {freightInCablePrices && (
+              <span className="ml-1 text-[11px] text-slate-500" data-testid="planner-freight-in-prices">
+                (in cable prices)
+              </span>
+            )}
           </span>
         </div>
 

@@ -15,6 +15,7 @@ import {
   type CommercialOfferTemplate,
 } from './commercialOfferTemplate';
 import { resolveLineTolerance } from './drumScheduleSummary';
+import { CUSTOMER_FREIGHT_IN_CABLE_PRICES } from './financialOfferCustomerProjection';
 import { DRAFT_OFFER_NOT_ISSUED_LABEL, DRAFT_OFFER_NUMBER_LABEL, issuedOfferNumber } from './quotationDraftNumber';
 
 
@@ -108,6 +109,11 @@ export interface IssuedCommercialOfferDocument {
   financialOfferSnapshotId: string | null;
   productsTotal: number | null;
   shipmentTotal: number | null;
+  /**
+   * Every shipment group's freight is inside the cable prices (costed at cost): the freight row reads
+   * CUSTOMER_FREIGHT_IN_CABLE_PRICES instead of a 0.00 amount. Set only when true (older snapshots omit it).
+   */
+  freightIncludedInPrices?: boolean;
   grandTotal: number | null;
   productsTotalLabel?: string;
   grandTotalLabel: string;
@@ -448,6 +454,8 @@ export function buildIssuedCommercialOfferDocument(input: {
   financialOfferSnapshotId?: string | null;
   productsTotal?: unknown;
   shipmentTotal?: unknown;
+  /** Every group's freight is inside the cable prices (the freight row then names it instead of 0.00). */
+  freightIncludedInPrices?: boolean;
   grandTotal?: unknown;
   customerName: string;
   customerCountry?: string | null;
@@ -500,6 +508,9 @@ export function buildIssuedCommercialOfferDocument(input: {
     financialOfferSnapshotId: input.financialOfferSnapshotId ?? null,
     productsTotal: num(input.productsTotal),
     shipmentTotal: num(input.shipmentTotal),
+    ...(offerFreightInCablePrices({ shipmentTotal: num(input.shipmentTotal), freightIncludedInPrices: input.freightIncludedInPrices })
+      ? { freightIncludedInPrices: true }
+      : {}),
     grandTotal: num(input.grandTotal),
     productsTotalLabel: 'Grand Total (Products)',
     grandTotalLabel: grandTotalLabel(incoterms, destination),
@@ -663,6 +674,8 @@ export interface CommercialOfferDisplayInput {
     }> | null;
   } | null;
   freightTotal?: number | null;
+  /** The screen's totals say every group's freight is inside the cable prices. */
+  freightIncludedInPrices?: boolean;
 }
 
 export interface CommercialOfferDisplayResolution {
@@ -755,7 +768,7 @@ function parseOfferDate(value: string | null | undefined): Date | null {
 export function resolveCommercialOfferDisplayDocument(
   input: CommercialOfferDisplayInput
 ): CommercialOfferDisplayResolution {
-  const { inquiry, quotation, freightTotal } = input;
+  const { inquiry, quotation, freightTotal, freightIncludedInPrices } = input;
   const snapshot = quotation?.commercialOfferSnapshot as IssuedCommercialOfferDocument | null | undefined;
   if (quotation?.issuedAt && snapshot && typeof snapshot === 'object' && Array.isArray(snapshot.lines)) {
     const hydrated = hydrateCommercialOfferDocument({ ...snapshot, draft: false });
@@ -897,6 +910,7 @@ export function resolveCommercialOfferDisplayDocument(
     metalUnitBasis: text(meta.copperPriceUom) || null,
     productsTotal: pricedTotal,
     shipmentTotal: shipmentNum,
+    freightIncludedInPrices,
     grandTotal,
     customerName: text(inquiry.customerName) || NOT_SET,
     customerCountry,
@@ -959,6 +973,24 @@ export function formatDocumentNumber(value: unknown, fractionDigits = 0): string
     return n.toLocaleString(undefined, { maximumFractionDigits: 3 });
   }
   return n.toLocaleString(undefined, { minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits });
+}
+
+/**
+ * The freight row names the freight as inside the cable prices (instead of 0.00) when every group's freight is in
+ * them and no freight amount is added on top. A freight amount above 0 is always shown as an amount.
+ */
+export function offerFreightInCablePrices(
+  doc: { shipmentTotal?: number | null; freightIncludedInPrices?: boolean | null },
+  screenSaysIncluded = false
+): boolean {
+  if (!(doc.freightIncludedInPrices || screenSaysIncluded)) return false;
+  const amount = Number(doc.shipmentTotal ?? 0);
+  return !(Number.isFinite(amount) && amount > 0);
+}
+
+/** The freight row's value: CUSTOMER_FREIGHT_IN_CABLE_PRICES when offerFreightInCablePrices, else the amount. */
+export function offerShipmentValueText(doc: { shipmentTotal?: number | null; currency?: string | null; freightIncludedInPrices?: boolean | null }): string {
+  return offerFreightInCablePrices(doc) ? CUSTOMER_FREIGHT_IN_CABLE_PRICES : formatDocumentMoney(doc.shipmentTotal, doc.currency);
 }
 
 export function formatDocumentMoney(value: unknown, currency?: string | null): string {
