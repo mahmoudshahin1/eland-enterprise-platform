@@ -14,6 +14,7 @@ import {
   dirFindings,
   historyFindings,
   isDottedIdentifier,
+  isMinifiedCodeFragment,
   isRealEnvFileName,
   listFiles,
   looksLikeStrongPassword,
@@ -206,5 +207,15 @@ describe('checkNoHardcodedPasswords on this repository', () => {
     assert.ok(files.length > 100);
     const hits = scanFiles(base, files);
     assert.deepEqual(hits, [], hits.map((h: { file: string; line: number | string; rule: string }) => `${h.file}:${h.line} ${h.rule}`).join('\n'));
+  });
+
+  it('does not treat a minified code fragment between two string literals as a password', () => {
+    const fragment = [',read', 'Only:!0,val', 'ue:x,class', 'Name:'].join('');
+    assert.equal(isMinifiedCodeFragment(fragment), true);
+    assert.equal(looksLikeStrongPassword(fragment), false);
+    // A password-shaped value with one colon and a comma is still caught.
+    const pw = ['Qx7', ':Lm2', ',Rt9', '#kd'].join('');
+    assert.equal(isMinifiedCodeFragment(pw), false);
+    assert.equal(looksLikeStrongPassword(pw), true);
   });
 });

@@ -31,6 +31,12 @@ export function isDottedIdentifier(value) {
   return value.split('.').every((segment) => !/^\d+$/.test(segment));
 }
 
+/** Two or more `,key:` pieces (object properties in minified code), starting or ending with `,` or `:`. */
+export function isMinifiedCodeFragment(value) {
+  const pieces = value.match(/(?:^|,)[A-Za-z_$][\w$]*:/g) ?? [];
+  return pieces.length >= 2 && /^[,:]|[,:]$/.test(value);
+}
+
 /** Strong-password shape: 8+ characters, no spaces, upper and lower case, a digit and a symbol, no interpolation. */
 export function looksLikeStrongPassword(value) {
   if (value.length < 8 || /\s/.test(value) || value.includes('${')) return false;
@@ -40,6 +46,9 @@ export function looksLikeStrongPassword(value) {
   // Dotted identifiers (an issuer or namespace name such as Company.Product9.Authority: three or more segments, none
   // of them all digits) are not passwords. Two segments, or a segment of digits only, stay suspect.
   if (isDottedIdentifier(value)) return false;
+  // Minified code between two string literals (e.g. `,readOnly:!0,value:x,className:`): two or more
+  // `,key:` object-property pieces are code, not a password.
+  if (isMinifiedCodeFragment(value)) return false;
   return /[A-Z]/.test(value) && /[a-z]/.test(value) && /[0-9]/.test(value) && /[^A-Za-z0-9]/.test(value);
 }
 
