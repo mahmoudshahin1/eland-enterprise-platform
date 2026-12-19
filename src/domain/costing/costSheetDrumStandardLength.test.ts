@@ -9,6 +9,7 @@ import { checkBomScrapInput, isBomKgUnit } from './costSheetBomScrap';
 import { costPreviewLine } from './costPreview';
 import {
   DRUM_SCRAP_NEEDS_STANDARD_LENGTH,
+  DRUM_STANDARD_LENGTH_MAX_M,
   DRUM_STANDARD_LENGTH_META_KEY,
   checkDrumStandardLengthInput,
   drumCutLength,
@@ -150,6 +151,35 @@ test('the server refuses "Scrap from drums" while no drum has a standard length;
   });
 });
 
+test('a line already ticked "Scrap from drums" may change its rule after the lengths were cleared; a new tick is refused', () => {
+  const ctx = { bomCodes: ['SH1', 'AL1'], ruleNames: ['SHEATH'], drumScrapAvailable: false };
+  const stored = { SH1: { rule: null, drum: true } };
+  assert.deepEqual(checkBomScrapInput({ materialCode: 'sh1', rule: 'SHEATH', drum: true }, { ...ctx, storedChoices: stored }), {
+    ok: true, materialCode: 'SH1', choice: { rule: 'SHEATH', drum: true },
+  }, 'the tick is kept, the rule changes');
+  assert.deepEqual(checkBomScrapInput({ materialCode: 'SH1', rule: null, drum: true }, { ...ctx, storedChoices: stored }), {
+    ok: true, materialCode: 'SH1', choice: { rule: null, drum: true },
+  });
+  // From false to true: refused, whether the material had a choice stored or not.
+  assert.deepEqual(checkBomScrapInput({ materialCode: 'AL1', rule: null, drum: true }, { ...ctx, storedChoices: stored }), {
+    ok: false, error: DRUM_SCRAP_NEEDS_STANDARD_LENGTH,
+  });
+  assert.deepEqual(checkBomScrapInput({ materialCode: 'SH1', rule: null, drum: true }, { ...ctx, storedChoices: { SH1: { rule: 'SHEATH', drum: false } } }), {
+    ok: false, error: DRUM_SCRAP_NEEDS_STANDARD_LENGTH,
+  });
+});
+
+test('the standard production length is at most 50,000 m per drum (OneFlow)', () => {
+  const rows = [{ drumCode: 'D-1400', cuttingLengthM: 500 }];
+  assert.equal(DRUM_STANDARD_LENGTH_MAX_M, 50_000);
+  assert.deepEqual(checkDrumStandardLengthInput({ drumCode: 'D-1400', cuttingLengthM: 500, standardLengthM: 50_000 }, rows), {
+    ok: true, key: 'D-1400|500', drumCode: 'D-1400', cuttingLengthM: 500, standardLengthM: 50_000,
+  });
+  assert.deepEqual(checkDrumStandardLengthInput({ drumCode: 'D-1400', cuttingLengthM: 500, standardLengthM: '50000.5' }, rows), {
+    ok: false, error: 'The standard production length can be at most 50,000 m per drum.',
+  });
+});
+
 test('the cost preview line carries the drum rows and whether drum scrap is available', () => {
   const base = { lineNumber: 1, materialNumber: 'C1', description: null, metres: 1000, drums: 3, engine: null, blocker: 'x' };
   const without = costPreviewLine({ ...base, drumRows: [{ drumCode: 'D-1400', numberOfDrums: 2, cuttingLengthM: 500, standardLengthM: null }] });
@@ -160,6 +190,6 @@ test('the cost preview line carries the drum rows and whether drum scrap is avai
 });
 
 test('a BOM unit written kg/km in any case or spacing is kg; other units are not', () => {
-  for (const u of ['kg', 'KG', 'kg/km', 'KG/KM', 'Kg / Km', ' kg/ km ', 'kgs/km', 'kg per km', 'EGP/kg']) assert.equal(isBomKgUnit(u), true, u);
-  for (const u of ['m', 'km', 'pcs', 'kg/m', '', null, undefined, 'g/km']) assert.equal(isBomKgUnit(u), false, String(u));
+  for (const u of ['kg', 'KG', 'kg/km', 'KG/KM', 'Kg / Km', ' kg/ km ', 'kgs/km', 'kg per km']) assert.equal(isBomKgUnit(u), true, u);
+  for (const u of ['m', 'km', 'pcs', 'kg/m', '', null, undefined, 'g/km', 'EGP/kg', 'USD/kg', 'kg/m2']) assert.equal(isBomKgUnit(u), false, String(u));
 });

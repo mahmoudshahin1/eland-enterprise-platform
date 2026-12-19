@@ -15,6 +15,7 @@ import type {
   DrumStandardLengthInput,
 } from '../../services/quotationFlowApiService';
 import { costingDoneFix } from '../../domain/costing/costPreview';
+import { DRUM_STANDARD_LENGTH_MAX_M } from '../../domain/costing/costSheetDrumStandardLength';
 
 export const COST_PREVIEW_LABEL = 'Preview: not saved. Costing done saves and locks it.';
 
@@ -144,6 +145,7 @@ export function drumStandardLengthInput(
   const n = Number(t);
   if (!Number.isFinite(n) || n <= 0) return { ok: false, error: 'Enter the standard production length in metres.' };
   if (n < row.cuttingLengthM) return { ok: false, error: `It must be at least the drum length (${METRES.format(row.cuttingLengthM)} m).` };
+  if (n > DRUM_STANDARD_LENGTH_MAX_M) return { ok: false, error: `It can be at most ${METRES.format(DRUM_STANDARD_LENGTH_MAX_M)} m per drum.` };
   return { ok: true, input: { ...base, standardLengthM: n } };
 }
 

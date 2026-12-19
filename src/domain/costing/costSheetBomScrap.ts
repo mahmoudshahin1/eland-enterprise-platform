@@ -9,7 +9,7 @@
  */
 import type { CostSheetGateError } from './costSheetTypes';
 import { canonicalizePriceUom } from '../priceUom';
-import { DRUM_SCRAP_NEEDS_STANDARD_LENGTH } from './costSheetDrumStandardLength';
+import { DRUM_SCRAP_NEEDS_STANDARD_LENGTH, readDrumStandardLengths } from './costSheetDrumStandardLength';
 
 export const BOM_SCRAP_META_KEY = 'costSheetBomScrap';
 
@@ -33,6 +33,8 @@ const codeKey = (code: string) => code.trim().toUpperCase();
 export function isBomKgUnit(uom: string | null | undefined): boolean {
   const raw = String(uom ?? '').trim();
   if (/^kgs?\s*(\/|per)\s*km$/i.test(raw)) return true;
+  // Any other unit with a slash ("EGP/kg", "kg/m") is a price or another quantity, not kg per km of cable.
+  if (raw.includes('/')) return false;
   return canonicalizePriceUom(raw) === 'KG';
 }
 
@@ -92,8 +94,13 @@ export function checkBomScrapInput(
   context: {
     bomCodes: readonly string[];
     ruleNames: readonly string[];
-    /** False when no drum of the line has a standard production length: "Scrap from drums" is then refused. */
+    /**
+     * False when no drum of the line has a standard production length: ticking "Scrap from drums" is then refused.
+     * A line already ticked (storedChoices) may still change its rule, or keep the tick, after the lengths were cleared.
+     */
     drumScrapAvailable?: boolean;
+    /** The choices stored for this quotation line now (readBomScrapChoices), to tell a new tick from a kept one. */
+    storedChoices?: CostSheetBomScrapChoices;
   }
 ): BomScrapInputCheck {
   if (!isRecord(body)) return { ok: false, error: 'Send the material code, the scrap rule and the drum tick.' };
@@ -103,7 +110,8 @@ export function checkBomScrapInput(
   if (!bomCode) return { ok: false, error: `Material ${code} is not in the BOM of this cable.` };
   if (body.drum !== undefined && typeof body.drum !== 'boolean') return { ok: false, error: 'The drum tick must be true or false.' };
   const drum = body.drum === true;
-  if (drum && context.drumScrapAvailable === false) return { ok: false, error: DRUM_SCRAP_NEEDS_STANDARD_LENGTH };
+  const tickedBefore = context.storedChoices?.[codeKey(bomCode)]?.drum === true;
+  if (drum && !tickedBefore && context.drumScrapAvailable === false) return { ok: false, error: DRUM_SCRAP_NEEDS_STANDARD_LENGTH };
   let rule: string | null;
   if (body.rule === null || body.rule === undefined) rule = null;
   else if (typeof body.rule !== 'string') return { ok: false, error: 'The scrap rule must be a rule name.' };
@@ -133,4 +141,20 @@ export function withBomScrapChoice(
   if (Object.keys(all).length > 0) meta[BOM_SCRAP_META_KEY] = all;
   else delete meta[BOM_SCRAP_META_KEY];
   return meta;
+}
+
+const sortedEntries = <T>(r: Record<string, T>) => Object.keys(r).sort().map((k) => [k, r[k]] as const);
+
+/**
+ * What Costing entered for one quotation line that the costing reads from the quotation's metadata (the scrap choice
+ * per BOM line and the standard production length per drum row), as one comparable text. Costing done compares it
+ * between the costing and the save: a change in between is a conflict, not a cost on inputs that are no longer there.
+ */
+export function costSheetScrapInputsKey(metadata: unknown, inquiryLineId: string): string {
+  const choices = readBomScrapChoices(metadata, inquiryLineId);
+  const lengths = readDrumStandardLengths(metadata, inquiryLineId);
+  return JSON.stringify({
+    scrap: sortedEntries(choices).map(([k, c]) => [k, c.rule, c.drum]),
+    lengths: sortedEntries(lengths),
+  });
 }

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { calculateCommercialSellingPrice, type StoredPricingRule } from '../commercialPricingEngine';
 import { roundMoney } from '../inquiryLineValue';
 import { computeCostSheetEstimate } from './costSheetEstimate';
-import { costBaseLabel, costingEngineOf, pricingBoundaryNote, quotationLineCostBase, salesPriceCostBase } from './salesPriceCostBase';
+import { costBaseLabel, costingEngineOf, isRunOfCalculation, pricingBoundaryNote, quotationLineCostBase, salesPriceCostBase } from './salesPriceCostBase';
 import type { CostSheetEstimateInput } from './costSheetTypes';
 
 const input: CostSheetEstimateInput = {
@@ -104,15 +104,39 @@ test('runs of another engine, or without a manufacturing cost, keep the material
   assert.equal(costingEngineOf([]), null);
 });
 
-test('every price path (legacy quotation price too) uses the manufacturing cost of a CostSheet run of the same line', () => {
-  const run = { materialCost: 1000, manufacturingCost: 1150 };
-  assert.deepEqual(quotationLineCostBase(1000, run, 'COSTSHEET'), { cost: 1150, basis: 'COSTSHEET_COST' });
-  assert.deepEqual(quotationLineCostBase(1000.004, run, 'COSTSHEET'), { cost: 1150, basis: 'COSTSHEET_COST' }, 'rounding of the copied cost');
-  assert.deepEqual(quotationLineCostBase(1000, run, 'LEGACY'), { cost: 1000, basis: 'MATERIAL_COST' }, 'another engine');
-  assert.deepEqual(quotationLineCostBase(1000, run, null), { cost: 1000, basis: 'MATERIAL_COST' }, 'engine unknown');
-  assert.deepEqual(quotationLineCostBase(1000, null, 'COSTSHEET'), { cost: 1000, basis: 'MATERIAL_COST' }, 'no run');
-  assert.deepEqual(quotationLineCostBase(2000, run, 'COSTSHEET'), { cost: 2000, basis: 'MATERIAL_COST' }, 'a run of another quantity');
-  assert.deepEqual(quotationLineCostBase(1000, { materialCost: 1000, manufacturingCost: null }, 'COSTSHEET'), { cost: 1000, basis: 'MATERIAL_COST' });
+test('every price path (legacy quotation price too) uses the manufacturing cost of the CostSheet run of the line calculation', () => {
+  const run = { materialCost: 1000, manufacturingCost: 1150, inquiryLineId: 'L1', materialNumber: 'CAB-1' };
+  const calc = (costingEngine: string | null, over: Record<string, unknown> = {}) => ({
+    inquiryLineId: 'L1',
+    materialNumber: 'CAB-1',
+    outputSnapshot: costingEngine ? { costingEngine } : {},
+    ...over,
+  });
+  assert.deepEqual(quotationLineCostBase(1000, run, calc('COSTSHEET')), { cost: 1150, basis: 'COSTSHEET_COST' });
+  assert.deepEqual(quotationLineCostBase(1000, run, calc('LEGACY')), { cost: 1000, basis: 'MATERIAL_COST' }, 'another engine');
+  assert.deepEqual(quotationLineCostBase(1000, run, calc(null)), { cost: 1000, basis: 'MATERIAL_COST' }, 'engine unknown');
+  assert.deepEqual(quotationLineCostBase(1000, null, calc('COSTSHEET')), { cost: 1000, basis: 'MATERIAL_COST' }, 'no run');
+  assert.deepEqual(quotationLineCostBase(1000, run, null), { cost: 1000, basis: 'MATERIAL_COST' }, 'no calculation');
+  assert.deepEqual(quotationLineCostBase(1000, { ...run, manufacturingCost: null }, calc('COSTSHEET')), { cost: 1000, basis: 'MATERIAL_COST' });
+  // A run of another inquiry line or another cable than the calculation is not the line's costing.
+  assert.deepEqual(quotationLineCostBase(1000, run, calc('COSTSHEET', { inquiryLineId: 'L2' })), { cost: 1000, basis: 'MATERIAL_COST' }, 'another line');
+  assert.deepEqual(quotationLineCostBase(1000, run, calc('COSTSHEET', { materialNumber: 'CAB-2' })), { cost: 1000, basis: 'MATERIAL_COST' }, 'another cable');
+  assert.deepEqual(quotationLineCostBase(1000, { ...run, inquiryLineId: null }, calc('COSTSHEET', { inquiryLineId: null })), { cost: 1000, basis: 'MATERIAL_COST' }, 'no line link');
+  assert.equal(isRunOfCalculation(run, calc('COSTSHEET', { materialNumber: ' cab-1 ' })), true, 'cable compared as text');
+});
+
+test('a quotation made from the inquiry (line material cost = the line total with freight) still prices on the run manufacturing cost', () => {
+  // createQuotationFromInquiry copies inquiryLine.materialCost, which the line costing sets to grandCost (with freight),
+  // so the line cost is above the run's materials + drums and the old "same material cost" guard missed it.
+  const run = { materialCost: 1000, manufacturingCost: 1150, inquiryLineId: 'L1', materialNumber: 'CAB-1' };
+  const calculation = { inquiryLineId: 'L1', materialNumber: 'CAB-1', outputSnapshot: { costingEngine: 'COSTSHEET', freightIncluded: true } };
+  const grandCostWithFreight = 1270;
+  assert.deepEqual(quotationLineCostBase(grandCostWithFreight, run, calculation), { cost: 1150, basis: 'COSTSHEET_COST' });
+  assert.deepEqual(
+    quotationLineCostBase(grandCostWithFreight, run, calculation),
+    salesPriceCostBase({ materialCost: run.materialCost, manufacturingCost: run.manufacturingCost, costingEngine: 'COSTSHEET' }),
+    'the same base as the V2 Price'
+  );
 });
 
 test('the cost base is labelled and the boundary note says what the price is built on', () => {

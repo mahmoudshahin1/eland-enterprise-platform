@@ -6,7 +6,7 @@
 import { Prisma } from '@prisma/client';
 import { getPrisma } from '../db';
 import type { RequestActor } from '../auth';
-import { checkBomScrapInput, withBomScrapChoice, type CostSheetBomScrapChoice } from '../../domain/costing/costSheetBomScrap';
+import { checkBomScrapInput, readBomScrapChoices, withBomScrapChoice, type CostSheetBomScrapChoice } from '../../domain/costing/costSheetBomScrap';
 import { hasDrumStandardLength, readDrumStandardLengths, withStandardLengths } from '../../domain/costing/costSheetDrumStandardLength';
 import { loadLineWithDrumRows } from './costSheetDrumStandardLengthService';
 import { resolveEffectiveBomVersion } from '../bomVersionRepository';
@@ -61,8 +61,15 @@ export async function setCostingBomScrapChoice(
   const today = new Date();
   const [bomCodes, ruleNames] = await Promise.all([bomCodesOf(line.materialNumber.trim(), today), activeScrapRuleNames(today)]);
   // Scrap from drums only once a drum of the line has a standard production length (else it would cost 0 % scrap).
+  // A line already ticked keeps its tick (and may change its rule) after the lengths were cleared: only a new tick is refused.
   const drumScrapAvailable = (metadata: unknown) => hasDrumStandardLength(withStandardLengths(drumRows, readDrumStandardLengths(metadata, line.id)));
-  const checked = checkBomScrapInput(body, { bomCodes, ruleNames, drumScrapAvailable: drumScrapAvailable(version.commercialMetadata) });
+  const contextOf = (metadata: unknown) => ({
+    bomCodes,
+    ruleNames,
+    drumScrapAvailable: drumScrapAvailable(metadata),
+    storedChoices: readBomScrapChoices(metadata, line.id),
+  });
+  const checked = checkBomScrapInput(body, contextOf(version.commercialMetadata));
   if (checked.ok === false) throw new QuotationFlowError(checked.error, 'VALIDATION_FAILED');
 
   await prisma
@@ -70,9 +77,9 @@ export async function setCostingBomScrapChoice(
       // The quotation's metadata also holds the path lock: change only this key, on the row as it is now.
       await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${version.id} FOR UPDATE`;
       const fresh = await tx.commercialInquiry.findUnique({ where: { id: version.id }, select: { commercialMetadata: true } });
-      if (checked.choice?.drum && !drumScrapAvailable(fresh?.commercialMetadata)) {
-        // A standard length cleared since the check above: check again on the locked row.
-        const again = checkBomScrapInput(body, { bomCodes, ruleNames, drumScrapAvailable: false });
+      if (checked.choice?.drum) {
+        // A standard length cleared (or the stored tick changed) since the check above: check again on the locked row.
+        const again = checkBomScrapInput(body, contextOf(fresh?.commercialMetadata));
         if (again.ok === false) throw new QuotationFlowError(again.error, 'VALIDATION_FAILED');
       }
       const metadata = withBomScrapChoice(fresh?.commercialMetadata, line.id, checked.materialCode, checked.choice);

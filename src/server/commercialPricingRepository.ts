@@ -26,7 +26,7 @@ import {
 } from './salesPricingApproval';
 import { approvalClearedOnReprice, pricingStartsWaitingForApproval, salesPricingApprovalApplies } from '../domain/salesPricingApproval';
 import { isQuotationIssued } from '../domain/v2QuotationService';
-import { costingEngineOf, quotationLineCostBase } from '../domain/costing/salesPriceCostBase';
+import { quotationLineCostBase } from '../domain/costing/salesPriceCostBase';
 import type { RequestActor } from './auth';
 
 function requirePrisma() {
@@ -681,14 +681,17 @@ export async function priceQuotation(
   let hasApprovalRequired = false;
   const pricedLinesOutput: any[] = [];
 
-  // The costing runs and calculations the lines carry: a CostSheet run prices on its manufacturing cost (materials +
-  // drums with the overheads), as the V2 Price does, so every price path agrees.
+  // The costing runs and calculations the lines carry: a CostSheet run of the line's own calculation prices on its
+  // manufacturing cost (materials + drums with the overheads), as the V2 Price does, so every price path agrees.
   const runIds = quotation.lines.map((l) => l.costingRunId).filter((id): id is string => Boolean(id));
   const calculationIds = quotation.lines.map((l) => l.costingCalculationId).filter((id): id is string => Boolean(id));
   const [linkedRuns, linkedCalculations] = await Promise.all([
-    runIds.length ? prisma.costingRun.findMany({ where: { id: { in: runIds } }, select: { id: true, materialCost: true, manufacturingCost: true } }) : [],
+    runIds.length ? prisma.costingRun.findMany({ where: { id: { in: runIds } }, select: { id: true, materialCost: true, manufacturingCost: true, inquiryLineId: true, materialNumber: true } }) : [],
     calculationIds.length
-      ? prisma.costingCalculation.findMany({ where: { id: { in: calculationIds } }, select: { id: true, outputSnapshot: true } })
+      ? prisma.costingCalculation.findMany({
+          where: { id: { in: calculationIds } },
+          select: { id: true, outputSnapshot: true, inquiryLineId: true, materialNumber: true },
+        })
       : [],
   ]);
 
@@ -702,7 +705,7 @@ export async function priceQuotation(
     }
     const linkedRun = linkedRuns.find((r) => r.id === line.costingRunId) ?? null;
     const linkedCalculation = linkedCalculations.find((c) => c.id === line.costingCalculationId) ?? null;
-    const costBase = quotationLineCostBase(matCost, linkedRun, costingEngineOf(linkedCalculation?.outputSnapshot)).cost;
+    const costBase = quotationLineCostBase(matCost, linkedRun, linkedCalculation).cost;
 
     const customerId = quotation.customerId;
     const context = await loadPricingResolutionContext(

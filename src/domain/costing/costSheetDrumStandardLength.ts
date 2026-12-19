@@ -22,6 +22,9 @@ export interface CostSheetPlanDrumRow {
   standardProductionLengthM?: number | null;
 }
 
+/** The longest standard production length per drum, metres (OneFlow's limit for a length per drum). */
+export const DRUM_STANDARD_LENGTH_MAX_M = 50_000;
+
 export const DRUM_SCRAP_NEEDS_STANDARD_LENGTH =
   'Scrap from drums needs a standard production length on at least one drum of this cable. Enter it in the drum rows first.';
 
@@ -77,7 +80,7 @@ export type DrumStandardLengthInputCheck =
 
 /**
  * Checks what Costing sends for one drum row: the drum code and drum length of a row of this line's drums, and a
- * standard length (metres, positive, not below the drum length) or null to clear it.
+ * standard length (metres, positive, not below the drum length, at most 50,000 m) or null to clear it.
  */
 export function checkDrumStandardLengthInput(
   body: unknown,
@@ -99,6 +102,9 @@ export function checkDrumStandardLengthInput(
   }
   const value = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw.trim()) : Number.NaN;
   if (!Number.isFinite(value) || value <= 0) return { ok: false, error: 'The standard production length must be a positive number of metres.' };
+  if (round3(value) > DRUM_STANDARD_LENGTH_MAX_M) {
+    return { ok: false, error: 'The standard production length can be at most 50,000 m per drum.' };
+  }
   const drumLength = round3(row.cuttingLengthM);
   if (round3(value) < drumLength) {
     return { ok: false, error: `The standard production length must be at least the drum length (${drumLength} m).` };

@@ -8,7 +8,8 @@
 import type { RequestActor } from './auth';
 import { availableFlowActions } from '../domain/quotationFlow';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
-import { governedRateDate, resolveFxRate } from '../domain/currencyConversion';
+import { resolveFxRate } from '../domain/currencyConversion';
+import { governedRateDates } from '../domain/costing/costSheetStaleness';
 import { readMetalPriceDate } from '../domain/cableMetalPriceResolution';
 import { COST_SHEET_BASE_CURRENCY } from '../domain/costing/costSheetTypes';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
@@ -45,12 +46,6 @@ export const COST_PREVIEW_ONLY_COSTING = 'Only Costing sees the cost preview.';
 export const COST_PREVIEW_NOT_AT_COSTING = 'The cost preview is shown while the quotation is with Costing, before Costing done.';
 export const COST_PREVIEW_NOT_V2 = 'This quotation is not costed from the Technical Office Cutting & Drums, so it has no cost preview.';
 
-const day = (d: Date | string | null | undefined): string | null => {
-  if (!d) return null;
-  const t = d instanceof Date ? d : new Date(d);
-  return Number.isNaN(t.getTime()) ? null : t.toISOString().slice(0, 10);
-};
-
 function engineLine(computed: ComputedInquiryLineCosting | null): CostPreviewEngineLine | null {
   const sheet = computed?.preview.costSheet;
   if (!computed || !sheet?.input || !sheet.result) return null;
@@ -79,8 +74,11 @@ function previewMetals(costed: ComputedInquiryLineCosting[]): CostPreviewMetal[]
   });
 }
 
-/** The exchange rates the engine used (to its base currency), with where each came from and its date. */
-function previewExchangeRates(costed: ComputedInquiryLineCosting[]): CostPreviewExchangeRate[] {
+/**
+ * The exchange rates the engine used (to its base currency), with where each came from and its date: the Cairo day
+ * the rate applies from, the same day the FX age warning counts from (governedRateDates).
+ */
+export function previewExchangeRates(costed: ComputedInquiryLineCosting[]): CostPreviewExchangeRate[] {
   const seen = new Map<string, CostPreviewExchangeRate>();
   for (const computed of costed) {
     const result = computed.preview.costSheet?.result;
@@ -90,9 +88,8 @@ function previewExchangeRates(costed: ComputedInquiryLineCosting[]): CostPreview
       if (seen.has(currency)) continue;
       const resolved = resolveFxRate(currency, COST_SHEET_BASE_CURRENCY, fx);
       const source = resolved.ok ? resolved.resolution.source : 'GOVERNED_TABLE';
-      const code = resolved.ok ? resolved.resolution.governedCode : undefined;
-      const record = code ? (fx.governedRates ?? []).find((r) => r.code === code) : undefined;
-      seen.set(currency, { currency, rate, toCurrency: COST_SHEET_BASE_CURRENCY, source: exchangeRateSourceLabel(source), date: day(record ? governedRateDate(record) : null) });
+      const date = governedRateDates([currency], fx)[0]?.date ?? null;
+      seen.set(currency, { currency, rate, toCurrency: COST_SHEET_BASE_CURRENCY, source: exchangeRateSourceLabel(source), date });
     }
   }
   return Array.from(seen.values());

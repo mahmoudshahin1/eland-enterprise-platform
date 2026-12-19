@@ -55,6 +55,7 @@ import {
   type ComputedInquiryLineCosting,
 } from './costingOrchestrationService';
 import { readDrumStandardLengths, standardLengthOf } from '../domain/costing/costSheetDrumStandardLength';
+import { costSheetScrapInputsKey } from '../domain/costing/costSheetBomScrap';
 import {
   NO_CABLES_TO_COST,
   cuttingToleranceOf,
@@ -831,10 +832,17 @@ export function dryRunCostingDone(version: { id: string; inquiryNumber: string }
 
 /**
  * The published metal rates to save on the quotation header with the step, from the header as it is now (read
- * under the lock). The costing used the header as it was read before; if its metal rates changed since, the step
- * is a conflict rather than a costing on rates that are no longer the header's.
+ * under the lock). The costing used the header as it was read before; if its metal rates, or Costing's scrap choices
+ * or drum standard lengths of a line, changed since, the step is a conflict rather than a costing on inputs that are
+ * no longer the quotation's.
  */
 export function costingDoneMetadataPatch(prepared: PreparedCostingDone, freshMetadata: Record<string, unknown>): Record<string, unknown> {
+  for (const line of prepared.lines) {
+    if (!line.costing) continue;
+    if (costSheetScrapInputsKey(line.costing.request.commercialMetadata, line.lineId) !== costSheetScrapInputsKey(freshMetadata, line.lineId)) {
+      throw new CostingDoneChangedError(COSTING_INPUTS_CHANGED_MESSAGE);
+    }
+  }
   if (!prepared.metal) return {};
   const patch = metalHeaderPatchFromPublished(freshMetadata, prepared.metal.quotes, prepared.metal.required);
   const used = prepared.lines.find((l) => l.costing)?.costing?.request.commercialMetadata as Record<string, unknown> | undefined;
@@ -842,10 +850,13 @@ export function costingDoneMetadataPatch(prepared: PreparedCostingDone, freshMet
   return patch;
 }
 
-/** The cables changed between the check and the write: the caller turns this into a 409. */
+export const COSTING_INPUTS_CHANGED_MESSAGE =
+  'A scrap choice or a drum standard production length of this quotation changed while Costing done was being saved. Press Costing done again.';
+
+/** The cables (or Costing's inputs) changed between the check and the write: the caller turns this into a 409. */
 export class CostingDoneChangedError extends Error {
-  constructor() {
-    super('The cables of this quotation changed while Costing done was being saved. Press Costing done again.');
+  constructor(message = 'The cables of this quotation changed while Costing done was being saved. Press Costing done again.') {
+    super(message);
   }
 }
 

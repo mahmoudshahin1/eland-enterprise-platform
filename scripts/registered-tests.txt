@@ -501,3 +501,6 @@ src/components/quotation-flow/CostPreviewScrap.dom.test.tsx
 src/domain/costing/costSheetDrumStandardLength.test.ts
 src/server/costing/costSheetDrumStandardLength.db.test.ts
 src/components/cable-configurator/v2/components/CostingSectionV2.dom.test.tsx
+src/server/costing/costPreviewRateDate.test.ts
+src/server/costing/costingDoneScrapInputs.test.ts
+src/server/costing/costSheetC1FollowUps.db.test.ts

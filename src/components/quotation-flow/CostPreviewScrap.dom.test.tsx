@@ -266,6 +266,11 @@ describe('Cost preview: drum standard production length (drum scrap)', { skip },
     await page.click(saveButton(0));
     assert.match(q('cost-preview-drum-row-0')!.textContent || '', /It must be at least the drum length \(1,000 m\)\./);
     assert.equal(drumCalls(dom.calls).length, 0, 'nothing sent');
+    await typeInto(lengthInput(0), '60000');
+    await page.click(saveButton(0));
+    assert.match(q('cost-preview-drum-row-0')!.textContent || '', /It can be at most 50,000 m per drum\./);
+    assert.equal(drumCalls(dom.calls).length, 0, 'over 50,000 m: nothing sent');
+    assert.equal(lengthInput(0).max, '50000');
     await typeInto(lengthInput(0), '1020');
     await page.click(saveButton(0));
     await page.waitFor(() => Boolean(q('cost-preview-scrap-error')), 'the server refusal');

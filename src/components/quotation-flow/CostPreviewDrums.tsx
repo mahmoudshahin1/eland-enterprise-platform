@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { CostPreviewDrumRow, DrumStandardLengthInput } from '../../services/quotationFlowApiService';
 import { drumScrapMetres, drumStandardLengthInput, metres } from './CostPreviewModel';
+import { DRUM_STANDARD_LENGTH_MAX_M } from '../../domain/costing/costSheetDrumStandardLength';
 
 export interface CostPreviewDrumsProps {
   lineNumber: number;
@@ -42,6 +43,7 @@ const DrumRow: React.FC<{ row: CostPreviewDrumRow; index: number; saving: boolea
           <input
             type="number"
             min={row.cuttingLengthM}
+            max={DRUM_STANDARD_LENGTH_MAX_M}
             step="any"
             className="eq-input h-7 w-28 py-0 text-right text-[12px]"
             aria-label={`Standard production length for drum ${row.drumCode} (${row.cuttingLengthM} m)`}
