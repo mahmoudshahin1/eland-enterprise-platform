@@ -56,7 +56,8 @@ database URL and the test password in an env file outside git.
 ```
 service postgresql start
 createdb eland_test                                  # or: psql -c 'create database eland_test'
-export DATABASE_URL=postgresql://<user>:<password>@localhost:5432/eland_test DATABASE_URL_UNPOOLED=$DATABASE_URL
+export DATABASE_URL=postgresql://<user>:<password>@localhost:5432/eland_test
+export DATABASE_URL_UNPOOLED="$DATABASE_URL"
 npx prisma migrate deploy
 npx prisma db seed
 npm run import:masters                               # the official master workbooks (scripts/importAllMasters.ts)
