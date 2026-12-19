@@ -389,19 +389,38 @@ Which command seeds what:
   `listQuotations`, `listCommitments`, `listSalesOrders` and `listSalesAgreements` would then add no customer filter.
   Now a customer actor gets exactly one company or a FORBIDDEN error (HTTP 403, with the existing
   `AMBIGUOUS_CUSTOMER_SCOPE` audit for two or more companies) at the scope resolver, at those where-builders
-  (`src/server/customerScopeGuard.ts`), and at the customer portal and custom cable request tracking gates. The route
+  (`src/server/customerScopeGuard.ts`), at the customer portal and custom cable request tracking gates, and on the
+  customer clarification threads (`GET`/`POST /api/commercial/clarifications/threads` and
+  `POST .../threads/:id/messages`, `src/server/technicalClarificationRoutes.ts`): before P4 the thread list dropped the
+  customer filter for a customer with no or several companies and returned every company's customer-visible threads
+  with their messages and the authors' e-mails; now such a customer gets 403 and every customer list is filtered on its
+  one company. The gate also treats a customer whose company ids name two companies as ambiguous. The route
   gate (`assertCustomerBusinessScope`, 403 `CONFIGURATION_REQUIRED`) is unchanged and still answers first. Single-company
   customers (Eland VIP included) and staff behave as before. Pure tests `src/server/customerScopeGuard.test.ts` run and
   pass; the DB regression `src/server/multiCompanyCustomerScope.routes.db.test.ts` is written and typechecked, not run
   here (no Prisma engine).
+- **Behaviour change from P4 (for Ehab to confirm)**: a customer user with no ACTIVE company link, or with two or
+  more, now gets 403 on `GET /api/customer/documents` (and every other customer portal path) instead of an empty
+  list (`src/server/customerPortalRoutes.ts` `requireCustomerActor`, used by the route at line 126).
 - **Decision for Ehab (found by P4, not changed)**: an ACTIVE customer link to a Customer whose status is INACTIVE
-  still counts as the customer's one company (`hydrateActorFromDatabase` and `resolveCustomerScope` filter the link
-  status, not the customer status). Only `/api/customer/profile` and the catalog policy lookups filter
+  still counts as the customer's one company (`hydrateActorFromDatabase`, `src/server/auth.ts` lines 111-116, and
+  `resolveCustomerScope`, `src/server/customerScope.ts` line 86, filter the link status, not the customer status). Only `/api/customer/profile` and the catalog policy lookups filter
   `status: 'ACTIVE'`. Deactivating a customer company does not lock its users out.
 - **Report only (found by P4, not changed)**: `GET /api/cables/search` filters a customer by its customer code text
-  only and does not apply `cableVisibilityWhere`, so a single-company customer could see other customers'
-  CUSTOMER_ONLY cables whose code text matches. The configurator, `/api/v2/cables` and the master catalog routes do
+  only and does not apply `cableVisibilityWhere` (`src/server/cableAuthorityRoutes.ts` lines 70-84 pass no
+  `customerMasterIds`; `src/server/masterDataRepository.ts` line 140 matches the code with `contains`), so a
+  single-company customer could see other customers' CUSTOMER_ONLY cables whose code text matches. The configurator, `/api/v2/cables` and the master catalog routes do
   apply it.
+- **Pre-existing, not fixed (found by the P4 review), needs Ehab's decision**: the clarification threads router
+  (`src/server/technicalClarificationRoutes.ts`, mounted at `/api/commercial/clarifications` in `server.ts` line 160)
+  still has these gaps; P4 only added the customer company gate and the unconditional customer filter:
+  - `GET /threads` (line 89) has no sign-in check: an anonymous caller is treated as staff and can list every
+    customer-visible thread.
+  - `PATCH /threads/:id/resolve` (line 169) has no sign-in or permission check and takes any `status` from the body.
+  - `POST /threads` (line 54) takes `customerId` from the request body before the signed-in customer's company, and
+    falls back to `CUST-ELAND-01`.
+  - `POST /threads/:id/messages` (lines 142-144) does not check that a customer owns the thread's company; it only
+    hides INTERNAL threads.
 - **Pre-existing, not fixed in this round, needs the user's decision**: a customer's
   `GET /api/commercial/quotations/:id` returns the raw `pricingSnapshot` of each line, including cost, margin and
   `freightAtCost` (`src/server/commercialRoutes.ts` ~1161-1194, `src/server/commercialRepository.ts` ~2716-2725).

@@ -43,10 +43,16 @@ export async function recordAmbiguousCustomerScope(actor: RequestActor): Promise
  * when the actor is staff or a customer with exactly one company.
  */
 export async function customerScopeGateDenial(actor: RequestActor): Promise<DomainError | null> {
-  const reason = customerScopeStatusDenial(actor);
+  const reason = customerScopeStatusDenial(actor) ?? claimsNameSeveralCompanies(actor);
   if (!reason) return null;
   if (reason === 'ambiguous') await recordAmbiguousCustomerScope(actor);
   return customerScopeForbidden(reason);
+}
+
+/** A customer actor whose company ids (claims or hydrated) name two or more companies is ambiguous, whatever its status. */
+function claimsNameSeveralCompanies(actor: RequestActor): CustomerScopeDenialReason | null {
+  if (actor.userType !== 'customer') return null;
+  return uniqueNonEmpty(actor.customerMasterIds || []).length > 1 ? 'ambiguous' : null;
 }
 
 async function denyCustomerScope(actor: RequestActor, reason: CustomerScopeDenialReason): Promise<never> {

@@ -16,6 +16,7 @@ import { customerServiceRouter } from './customerServiceRoutes';
 import { commercialCommitmentsRouter, epcSalesOrdersRouter, salesAgreementsRouter } from './commercialCommitmentRoutes';
 import { v2InquiryConfigurationRouter } from './v2InquiryConfigurationRoutes';
 import { cableAuthorityRouter } from './cableAuthorityRoutes';
+import { technicalClarificationRouter } from './technicalClarificationRoutes';
 import { resolveCustomerScope } from './customerScope';
 import { listInquiries, listQuotations } from './commercialRepository';
 import { listCommitments, listSalesAgreements, listSalesOrders } from './commercialCommitmentRepository';
@@ -37,6 +38,7 @@ describe('multi-company customer scope fails closed', { skip: !hasDb && 'DATABAS
   const userIds: string[] = [];
   const customerIds: string[] = [];
   const inquiryIds: string[] = [];
+  const threadIds: Record<'a' | 'b', string> = { a: '', b: '' };
   const company: Record<'a' | 'b', { id: string; code: string; inquiryId: string; inquiryNumber: string }> = {
     a: { id: '', code: '', inquiryId: '', inquiryNumber: '' },
     b: { id: '', code: '', inquiryId: '', inquiryNumber: '' },
@@ -147,6 +149,10 @@ describe('multi-company customer scope fails closed', { skip: !hasDb && 'DATABAS
     [`/api/v2/inquiries/${company.b.inquiryId}`],
     [`/api/cables/search?customerCode=${encodeURIComponent(company.b.code)}`],
     ['/api/cables/evaluate', { method: 'POST', body: JSON.stringify({ config: { customerCode: company.b.code } }) }],
+    ['/api/commercial/clarifications/threads'],
+    [`/api/commercial/clarifications/threads?inquiryId=${company.b.inquiryId}`],
+    ['/api/commercial/clarifications/threads', { method: 'POST', body: JSON.stringify({ topic: 'Scope check', message: 'Hello' }) }],
+    [`/api/commercial/clarifications/threads/${threadIds.b}/messages`, { method: 'POST', body: JSON.stringify({ content: 'Hello' }) }],
   ];
 
   before(async () => {
@@ -173,6 +179,12 @@ describe('multi-company customer scope fails closed', { skip: !hasDb && 'DATABAS
     });
     userIds.push(staff.id);
     users.staff = { id: staff.id, email: staff.email || '', token: await sessionToken(staff, { roles: ['SALES_MANAGER'] }) };
+    for (const key of ['a', 'b'] as const) {
+      const thread = await prisma.technicalClarificationThread.create({
+        data: { inquiryId: company[key].inquiryId, customerId: company[key].id, topic: `Clarification ${key} ${stamp}`, createdByUserId: staff.id, visibility: 'CUSTOMER' },
+      });
+      threadIds[key] = thread.id;
+    }
 
     const app = express();
     app.use(express.json());
@@ -186,6 +198,7 @@ describe('multi-company customer scope fails closed', { skip: !hasDb && 'DATABAS
     app.use('/api/commercial-commitments', commercialCommitmentsRouter);
     app.use('/api/sales-orders', epcSalesOrdersRouter);
     app.use('/api/sales-agreements', salesAgreementsRouter);
+    app.use('/api/commercial/clarifications', technicalClarificationRouter);
     server = await new Promise<Server>((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });
@@ -196,6 +209,10 @@ describe('multi-company customer scope fails closed', { skip: !hasDb && 'DATABAS
     const prisma = getPrisma()!;
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await prisma.auditEvent.deleteMany({ where: { entityId: { in: userIds }, action: 'AMBIGUOUS_CUSTOMER_SCOPE' } });
+    await prisma.technicalClarificationMessage.deleteMany({ where: { threadId: { in: Object.values(threadIds).filter(Boolean) } } });
+    await prisma.technicalClarificationThread.deleteMany({
+      where: { OR: [{ id: { in: Object.values(threadIds).filter(Boolean) } }, { customerId: { in: customerIds } }] },
+    });
     await prisma.commercialInquiry.deleteMany({ where: { id: { in: inquiryIds } } });
     await prisma.userSession.deleteMany({ where: { userId: { in: userIds } } });
     await prisma.customerUserPermission.deleteMany({ where: { customerUser: { userAccountId: { in: userIds } } } });
@@ -243,11 +260,29 @@ describe('multi-company customer scope fails closed', { skip: !hasDb && 'DATABAS
     assert.equal(((await search.json()) as { customerScopeApplied: string | null }).customerScopeApplied, company.a.code);
   });
 
+  it('a single-company customer lists only its own clarification threads, and nothing is created for the denied customers', async () => {
+    const res = await request('/api/commercial/clarifications/threads', users.single.token);
+    assert.equal(res.status, 200);
+    const rows = ((await res.json()) as { threads: Array<{ id: string; customerId: string }> }).threads;
+    assert.ok(rows.some((row) => row.id === threadIds.a), 'lists its own thread');
+    assert.equal(rows.some((row) => row.id === threadIds.b), false, 'never lists the other company thread');
+    assert.ok(rows.every((row) => row.customerId === company.a.id));
+    const created = await getPrisma()!.technicalClarificationThread.count({
+      where: { createdByUserId: { in: [users.multi.id, users.inactiveOnly.id] } },
+    });
+    assert.equal(created, 0);
+    const messages = await getPrisma()!.technicalClarificationMessage.count({ where: { threadId: threadIds.b } });
+    assert.equal(messages, 0, 'no message was posted into the other company thread');
+  });
+
   it('staff are unchanged: they list any company by customerId', async () => {
     const res = await request(`/api/inquiries?customerId=${encodeURIComponent(company.b.code)}&pageSize=200`, users.staff.token);
     assert.equal(res.status, 200);
     const rows = ((await res.json()) as { inquiries: Array<{ id: string }> }).inquiries;
     assert.ok(rows.some((row) => row.id === company.b.inquiryId));
+    const threads = await request(`/api/commercial/clarifications/threads?inquiryId=${company.b.inquiryId}`, users.staff.token);
+    assert.equal(threads.status, 200);
+    assert.ok(((await threads.json()) as { threads: Array<{ id: string }> }).threads.some((row) => row.id === threadIds.b));
   });
 
   describe('second guard when the route gate is skipped', () => {

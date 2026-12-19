@@ -12,7 +12,8 @@ import {
   isCustomerScopeForbidden,
   requireSingleCustomerScope,
 } from './customerScopeGuard';
-import { resolveCustomerScope } from './customerScope';
+import { customerScopeGateDenial, resolveCustomerScope } from './customerScope';
+import { createTechnicalClarificationRouter, type TechnicalClarificationRouteDeps } from './technicalClarificationRoutes';
 import { inquiryListWhere } from './commercialRepository';
 import { createTdsRouter } from './tds/tdsRoutes';
 import { prismaTdsServiceDeps } from './tds/tdsServiceDeps';
@@ -178,5 +179,125 @@ describe('TDS route through the real scope resolver', () => {
   it('a single-company customer and staff still read the catalog sheet', async () => {
     assert.equal((await get('single')).status, 200);
     assert.equal((await get('staff')).status, 200);
+  });
+});
+
+describe('customerScopeGateDenial: claims naming several companies', () => {
+  it('a customer whose company ids name two companies is ambiguous even with a resolved status', async () => {
+    const err = await customerScopeGateDenial({ ...single, customerMasterIds: ['m-a', 'm-b'] });
+    assertForbidden(err, 'ambiguous');
+  });
+
+  it('a single-company customer and staff with several ids pass', async () => {
+    assert.equal(await customerScopeGateDenial(single), null);
+    assert.equal(await customerScopeGateDenial({ ...single, customerMasterIds: ['m-a', 'm-a', ''] }), null);
+    assert.equal(await customerScopeGateDenial({ ...staff, customerMasterIds: ['m-a', 'm-b'] }), null);
+  });
+});
+
+describe('clarification threads route (customer scope, mocked prisma)', () => {
+  type Call = { op: string; args: any };
+  const calls: Call[] = [];
+  const record = (op: string, result: unknown) => async (args: any) => {
+    calls.push({ op, args });
+    return result;
+  };
+  const prismaMock = {
+    technicalClarificationThread: {
+      findMany: record('thread.findMany', []),
+      create: record('thread.create', { id: 't-1' }),
+      findUnique: record('thread.findUnique', { id: 't-1', visibility: 'CUSTOMER', customerId: 'm-a' }),
+      update: record('thread.update', { id: 't-1' }),
+    },
+    technicalClarificationMessage: { create: record('message.create', { id: 'msg-1' }) },
+  };
+  const actors: Record<string, RequestActor> = {
+    ambiguous,
+    unassigned,
+    single,
+    staff,
+    // Signed in as a customer but no company id was established (for example a token without a hydrated account).
+    noCompanyId: { id: 'u-bare', email: 'bare@test.local', userType: 'customer' },
+    // Claims naming two companies, with no status.
+    twoClaims: { id: 'u-two', email: 'two@test.local', userType: 'customer', customerMasterIds: ['m-a', 'm-b'], customerId: 'm-a' },
+  };
+  let server: Server;
+  let base = '';
+
+  before(async () => {
+    const app = express();
+    app.use(express.json());
+    app.use('/api/commercial/clarifications', createTechnicalClarificationRouter({
+      resolveActor: async (authorization) => actors[String(authorization || '').replace('Bearer ', '')] ?? {},
+      getPrisma: () => prismaMock as unknown as ReturnType<TechnicalClarificationRouteDeps['getPrisma']>,
+    }));
+    await new Promise<void>((resolve) => { server = app.listen(0, () => resolve()); });
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/commercial/clarifications`;
+  });
+
+  after(() => { server.close(); });
+
+  const call = (path: string, token: string, init: RequestInit = {}) =>
+    fetch(`${base}${path}`, {
+      ...init,
+      headers: { Authorization: `Bearer ${token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
+    });
+  const post = (path: string, token: string, body: unknown) => call(path, token, { method: 'POST', body: JSON.stringify(body) });
+
+  async function expectForbidden(res: Response, reason: 'none' | 'ambiguous') {
+    assert.equal(res.status, 403);
+    const body = (await res.json()) as { code: string; error: string };
+    assert.equal(body.code, 'FORBIDDEN');
+    assert.match(body.error, reason === 'ambiguous' ? /more than one customer company/ : /no active customer assignment/);
+  }
+
+  for (const [token, reason] of [
+    ['ambiguous', 'ambiguous'],
+    ['twoClaims', 'ambiguous'],
+    ['unassigned', 'none'],
+    ['noCompanyId', 'none'],
+  ] as const) {
+    it(`GET /threads: ${token} customer gets 403 and no thread is read`, async () => {
+      calls.length = 0;
+      await expectForbidden(await call('/threads', token), reason);
+      await expectForbidden(await call('/threads?inquiryId=i-1', token), reason);
+      assert.deepEqual(calls, []);
+    });
+
+    it(`POST /threads and /threads/:id/messages: ${token} customer gets 403 and nothing is written`, async () => {
+      calls.length = 0;
+      await expectForbidden(await post('/threads', token, { topic: 'Sizing', message: 'Please confirm' }), reason);
+      await expectForbidden(await post('/threads/t-1/messages', token, { content: 'Hello' }), reason);
+      assert.deepEqual(calls, []);
+    });
+  }
+
+  it('GET /threads: a single-company customer always lists its own company only', async () => {
+    calls.length = 0;
+    assert.equal((await call('/threads', 'single')).status, 200);
+    assert.equal((await call('/threads?quotationId=q-1', 'single')).status, 200);
+    const wheres = calls.filter((c) => c.op === 'thread.findMany').map((c) => c.args.where);
+    assert.equal(wheres.length, 2);
+    for (const where of wheres) {
+      assert.equal(where.customerId, 'm-a');
+      assert.equal(where.visibility, 'CUSTOMER');
+    }
+    assert.equal(wheres[1].quotationId, 'q-1');
+  });
+
+  it('POST: a single-company customer still opens a thread on its company and posts a message', async () => {
+    calls.length = 0;
+    assert.equal((await post('/threads', 'single', { topic: 'Sizing' })).status, 201);
+    assert.equal(calls.find((c) => c.op === 'thread.create')?.args.data.customerId, 'm-a');
+    assert.equal((await post('/threads/t-1/messages', 'single', { content: 'Hello' })).status, 201);
+    assert.ok(calls.some((c) => c.op === 'message.create'));
+  });
+
+  it('staff are unchanged: no customer filter is added to the thread list', async () => {
+    calls.length = 0;
+    assert.equal((await call('/threads?inquiryId=i-1', 'staff')).status, 200);
+    const where = calls.find((c) => c.op === 'thread.findMany')?.args.where;
+    assert.deepEqual(where, { inquiryId: 'i-1', visibility: 'CUSTOMER' });
+    assert.equal((await post('/threads/t-1/messages', 'staff', { content: 'Reply' })).status, 201);
   });
 });
