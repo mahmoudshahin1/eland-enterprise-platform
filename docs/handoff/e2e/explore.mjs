@@ -1,6 +1,8 @@
 // Sweep a role: land, then click every sidebar entry; print path, heading, text start, errors, failed requests.
 // node --experimental-vm-modules --no-warnings explore.mjs <user> [maxChars] [extraPath ...]
 import { loginAs, Session } from './harness.mjs';
+import { refuseUnlessE2eServer } from './e2eEnv.mjs';
+await refuseUnlessE2eServer(); // only the server server.sh started, on an _e2e database
 const [who, max, ...extra] = process.argv.slice(2);
 const MAX = Number(max) || 700;
 let s;

@@ -1,5 +1,7 @@
 // Dump what a user sees at a path: node look.mjs <user> <path> [waitText] [maxChars]
 import { loginAs } from './harness.mjs';
+import { refuseUnlessE2eServer } from './e2eEnv.mjs';
+await refuseUnlessE2eServer(); // only the server server.sh started, on an _e2e database
 const [who, p, waitText, max] = process.argv.slice(2);
 const s = await loginAs(who);
 if (p) await s.go(p);

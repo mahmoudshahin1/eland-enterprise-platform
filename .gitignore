@@ -20,6 +20,9 @@ eland-demo-*.zip
 eland-demo-db-*.dump
 test-results/
 playwright-report/
+# The e2e button harness work folder: bundle, logs, state, server pid (see docs/handoff/e2e/env.sh)
+.e2e-work/
+docs/handoff/e2e/state*.json
 .sandbox/
 .storage/
 docker/storage/*

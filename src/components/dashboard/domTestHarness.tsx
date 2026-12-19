@@ -2,11 +2,13 @@
  * Test support for the WP-F dashboards: renders a screen into a jsdom window, signed in through the real
  * AuthProvider (the session comes from a mocked /api/auth/me), inside a router whose current address the
  * test can read, and presses its real buttons. jsdom is not a project dependency: it is loaded from
- * E2E_TOOLS (the shared e2e tools folder) and the tests skip when it is absent.
+ * E2E_TOOLS, by default <repo>/.e2e-work/tools/node_modules (src/testSupport/jsdomTools.ts), and the tests skip
+ * when it is absent.
  */
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import React from 'react';
+import { JSDOM_MISSING, jsdomToolsDir } from '../../testSupport/jsdomTools';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 const require = createRequire(import.meta.url);
@@ -15,7 +17,7 @@ type JsdomModule = { JSDOM: new (html: string, opts: Record<string, unknown>) =>
 
 function loadJsdom(): JsdomModule | null {
   try {
-    return require(path.join(process.env.E2E_TOOLS || '/home/user/e2e-tools/node_modules', 'jsdom')) as JsdomModule;
+    return require(path.join(jsdomToolsDir(), 'jsdom')) as JsdomModule;
   } catch {
     return null;
   }
@@ -23,7 +25,7 @@ function loadJsdom(): JsdomModule | null {
 
 const jsdom = loadJsdom();
 /** Pass as `{ skip }` to describe(): the reason when jsdom is not installed. */
-export const skip = jsdom ? false : 'jsdom is not available (set E2E_TOOLS)';
+export const skip = jsdom ? false : JSDOM_MISSING;
 
 export interface FetchCall {
   method: string;

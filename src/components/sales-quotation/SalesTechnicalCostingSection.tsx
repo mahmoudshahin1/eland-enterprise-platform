@@ -4,8 +4,9 @@ import { flowErrorMessage, quotationFlowApi, type QuotationFile, type QuotationF
 import { FlowTracker } from '../quotation-flow/FlowTracker';
 import { DEPARTMENT_LABEL } from '../quotation-flow/FlowTrackerModel';
 import { TechQuoteChat } from '../quotation-flow/TechQuotePanels';
+import { cairoDateTime } from '../../domain/cairoDateTime';
 
-const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
+const when = (iso: string | null | undefined) => cairoDateTime(iso);
 
 const RESULT_TONE: Record<string, string> = {
   released: 'text-green-800',

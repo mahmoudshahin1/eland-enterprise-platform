@@ -1,0 +1,469 @@
+# Handover report: round 12, Energya Quotation (Eland Enterprise Platform)
+
+- Repository: `mahmoudshahin1/eland-enterprise-platform`, branch **`technical-office`**
+- Final commit: `<FINAL_SHA>`
+- How to install, run and test: **`docs/handoff/TESTING_GUIDE.md`**. Environment variables: **`.env.example`**.
+  Test accounts: `docs/handoff/TEST_ACCOUNTS.md`. Manifest: `npm run manifest` writes `MANIFEST.md` at
+  the repository root (another file: `npm run manifest -- <file>`; TESTING_GUIDE section 8.6).
+
+## Summary
+Round 12 delivered the user's decisions D1-D5 and the follow-ups on top of the tested base 77504ee:
+- **D2** pricing approval on Sales quotations: nobody approves the pricing of a quotation they own or priced; a Sales
+  manager approves.
+- **D3** Eland (VIP) customers follow "Where your request is" by department; no e-mail or notification to the customer
+  when an engineer is assigned.
+- **D4** market prices (CBE exchange rates, Westmetall LME) fetched as drafts, daily and on "Refresh from market".
+- **D5** redesigns: one Sales quotation page, TO manager Dashboard and Incoming, cost preview before Costing done,
+  one home page per user.
+- **C1** costing aligned with OneFlow (the user's five decisions), freight on top at cost, drum standard length and
+  scrap choices.
+- **B1** Sales list filters and Take ownership; **B2** customer reply recorded by Sales for offline customers, Close
+  as lost, Add from catalog; **T1** the old failing tests fixed and one seed for every test account; **F1** test
+  preparation for the user's machine (this report, the testing guide, `.env.example`, a portable e2e harness) and
+  small follow-ups.
+- **X1, X2, X3**: the three fixes Ehab approved after the first test run on his machine (commit 7239939):
+  **X1** `npm run import:masters` no longer stops at the BOM step on a fresh database; **X2** the stale Sales e2e
+  checks and the Sales cases of `WorkflowButton.db.test.tsx` drive the one Sales quotation page up to Issue;
+  **X3** the empty Eland (VIP) request list in the e2e run was the test order, not the app.
+
+**How it was built.** Every block was built by **Opus 5.5 (Claude)** and reviewed by a **separate Opus 5.5 reviewer**
+(a different instance, at higher effort) until it approved; findings were fixed by the builder and reviewed again.
+**Sonnet was not available in this environment, so Opus did both the building and the fixing**, with a separate Opus
+instance reviewing. Sonnet was not used for any block. Some r1 and r4 commits were restored from an earlier session's
+backup bundle, then finished and reviewed in this session.
+
+**X1, X2, X3 and the final documents (D1), as they were actually run:** each was planned by the coordinating
+**Opus 5.5** thread (in its brief to the builder), built by **Opus 5.5**, and reviewed by a **separate Opus 5.5
+reviewer**; findings were fixed by the builder and reviewed again. X1 was approved in review round 2 (plus a
+re-check of its two small test-cleanup fixes), X2 in round 3, X3 in round 1; F1 in round 3. **Sonnet was not
+available and was not used** for any of them.
+
+## Blocks in merge order
+`git log --first-parent technical-office` (oldest first):
+
+| # | Block | Merge commit | Title |
+|---|---|---|---|
+| 1 | r4 | 5bbdaa9 | Costing preview before Costing done |
+| 2 | r3 | 6f66004 | TO manager Dashboard and Incoming pages |
+| 3 | r1 | 25fdf82 | Sales pricing approval rule (D2) and Eland request stage (D3) |
+| 4 | r2 | 26795e1 | One Sales quotation page and pricing-approval follow-ups |
+| 5 | C1 | c14b0cf | Costing aligned with OneFlow and D4 market prices |
+| 6 | R5 | cce5833 | One home page per user |
+| 7 | R6 | 377e736 | Release finishing (e2e steps, docs, freight text, on-prem worker) |
+| 8 | dist | 7239939 | Rebuild dist for round 12 |
+| 9 | B1 | c0477a1 | Sales list filters and Take ownership |
+| 10 | T1 | bc78f80 | Old failing tests fixed and one seed for all test accounts |
+| 11 | B2 | 52e15cf | Customer reply on behalf, close as lost, add from catalog |
+| 12 | F1 | `<final merge>` | Test preparation and follow-ups |
+| 13 | X1 | `<final merge>` | `import:masters` no longer stops at the BOM step (b0a9777, 965909e, 0defd7e) |
+| 14 | X3 | `<final merge>` | Eland D3 e2e: the empty request list was the test order (59c797a) |
+| 15 | X2 | `<final merge>` | e2e Sales checks drive the one Sales quotation page up to Issue (943c4a9, 4758eee, bf90326) |
+| 16 | D1 | `<final merge>` | Final docs: test-run findings, accounts and test-count reconciliation (e57adec, e684725) |
+
+F1, X1, X3, X2 and D1 reach `technical-office` together in one final merge (`<final merge>`), in that order.
+
+### 1. r4: cost preview before Costing done (5bbdaa9)
+- What changed: in the Costing box, "Run preview" runs the Costing done checks and the V2 costing as a dry run and
+  shows each cable's cost, the total, the rates used, what would stop Costing done and the warnings; nothing is saved.
+  Costing done mirrors the server.
+- Main files: `src/server/costingPreviewService.ts`, `src/server/quotationFlowCostingDone.ts`,
+  `src/server/costingOrchestrationService.ts`, `src/components/quotation-flow/` (cost preview), `src/domain/costing/`
+  (19 files, +1702 / -52).
+- Migrations: none.
+- Built by: Opus 5.5 (Claude). Approved by the separate Opus 5.5 reviewer.
+
+### 2. r3: TO manager Dashboard and Incoming (6f66004)
+- What changed: Dashboard (cards that open filtered lists, Export vs Local, engineers' load and output, week/month,
+  Today, follow-up pages) and Incoming (filters; Take, Assign, Delegate, Open); menu, landing and old-link redirects.
+- Main files: `src/server/technicalOfficeManagerOverviewService.ts`, `technicalOfficeFollowUpService.ts`,
+  `technicalOfficeAssignService.ts`, `src/components/quotation-flow/` (17 files), `src/components/dashboard/`.
+  The whole block: 50 files, +3885 / -1082.
+- Migrations: none.
+- Built by: Opus 5.5 (Claude). Approved by the separate Opus 5.5 reviewer.
+
+### 3. r1: D2 pricing approval and D3 Eland request stage (25fdf82)
+- What changed: D2 on every approve path (V2 approve, approve-commercial, legacy price/approve), Issue and approval
+  under a row lock, no re-price after approval; Eland keeps its own approval. D3: "Where your request is" (Received,
+  Technical review, Costing, Preparing your offer, Offer sent) from server data; engineer assignment notifies engineers
+  only.
+- Main files: `src/server/salesPricingApproval.ts`, `src/domain/salesPricingApproval.ts`,
+  `src/server/v2QuotationRepository.ts`, `src/server/customerRequestStageService.ts`, `src/components/customer/`
+  (32 files, +2455 / -197).
+- Migrations: none. Some commits were restored from the earlier session's backup and finished here.
+- Built by: Opus 5.5 (Claude). Reviewed by: a separate Opus 5.5 reviewer, approved after 4 rounds.
+
+### 4. r2: one Sales quotation page (26795e1)
+- What changed: one page per Sales quotation with a header (where it is now, facts, one next step) and the tabs
+  Details, Lines, Technical Office & Costing, Offer, Drums & cutting, Versions, Workflow kept in the address; old links
+  open it; a Sales representative never gets a line costing.
+- Main files: `src/components/sales-quotation/`, `src/domain/salesQuotationPage.ts`,
+  `src/server/commercialPricingRoutes.ts`, `src/server/legacyQuotationPriceErrors.ts` (37 files, +2906 / -598).
+- Migrations: none.
+- Built by: Opus 5.5 (Claude). Reviewed by: a separate Opus 5.5 reviewer, approved after 3 rounds.
+
+### 5. C1: costing aligned with OneFlow, and D4 market prices (c14b0cf)
+- What changed: sales price base = (materials + drums) × (1 + MOH + Fin + G&A) for CostSheet runs; a BOM line not in
+  kg blocks Costing done; OneFlow material prices imported as DRAFT raw material prices; no conversion cost; approval
+  as D2; freight the costing included goes on top at cost; drum standard production length and "Scrap from drums";
+  scrap rule per BOM line; the CBE buy rate; staleness warnings. D4: CBE and Westmetall fetch, daily job, Refresh from
+  market, drafts only. Eland screens show "Included in cable prices" where freight is already in the prices.
+- Main files: `src/domain/costing/`, `src/server/costing/`, `src/server/market/`, `src/domain/market/`,
+  `src/components/market/`, `scripts/costing/`, `src/server/jobs/` (103 files, +8568 / -319).
+- Migrations: `20261219120000_c1_exchange_rate_buy_side`, `20261219130000_c1_drum_standard_length` (additive,
+  nullable).
+- Built by: Opus 5.5 (Claude). Approved by the separate Opus 5.5 reviewer.
+
+### 6. R5: one home page per user (cce5833)
+- What changed: `/internal` puts each role's own work first; the old dashboards redirect; per-role landing kept.
+- Main files: `src/components/home/`, `src/components/internal/`, `src/components/dashboard/`,
+  `src/server/salesWorkbenchDetail.ts`, `src/server/lineCostingAccess.ts` (58 files, +2130 / -364).
+- Migrations: none.
+- Built by: Opus 5.5 (Claude). Approved by the separate Opus 5.5 reviewer.
+
+### 7. R6: release finishing (377e736)
+- What changed: e2e steps for R4, C1, D4, D3, R2; "Incl. freight at cost" per Sales offer line, recorded at Price
+  time; an issued Eland offer keeps its stored freight row; the on-prem stack gained a `worker` service; docs.
+- Main files: `src/server/v2QuotationFreightAtCost.ts`, `src/server/v2QuotationRepository.ts`,
+  `src/server/v2QuotationPdfService.ts`, `deploy/`, `docs/handoff/` (60 files, +1622 / -127).
+- Migrations: `20261219140000_r6_pricing_snapshot_freight_at_cost` (additive, nullable).
+- Built by: Opus 5.5 (Claude). Approved by the separate Opus 5.5 reviewer.
+
+### 8. dist: rebuild for round 12 (7239939)
+- What changed: `npm run build` output (`dist/`, tracked) for the merged state; no source change (84 files).
+- Migrations: none.
+
+### 9. B1: Sales list filters and Take ownership (c0477a1)
+- What changed: Sales list filters (Created from / to in Cairo days, customer, Sales owner, transaction type, Has
+  attachments, rows per page) kept in the address; Take for a Sales representative on an unowned quotation of their
+  own region; the region's Sales manager is told.
+- Main files: `src/server/salesTakeOwnershipService.ts`, `src/domain/salesTakeOwnership.ts`,
+  `src/server/quotationSalesOwnerRepository.ts`, `src/components/quotation-flow/` (34 files, +2361 / -449).
+- Migrations: none.
+- Built by: Opus 5.5 (Claude). Approved by the separate Opus 5.5 reviewer.
+
+### 10. T1: old failing tests and one seed for every test account (bc78f80)
+- What changed: the user-approved fixes for the 50 old failures (blank comments refused, derived values ignored in
+  cable authority, "Unarmoured" read as ARMOUR NONE, two stale expectations); `npm run seed:test-accounts` (one seed
+  for every account) and `npm run test:full`, with the test-database guards.
+- Main files: `scripts/seedAllTestAccounts.ts`, `scripts/runFullTests.mjs`, `scripts/lib/testDatabaseGuard.mjs`,
+  `src/server/requestCommentRepository.ts`, `src/server/masterDataRepository.ts`, `src/services/engineeringMapping.ts`
+  (30 files, +1159 / -199).
+- Migrations: none.
+- Built by: Opus 5.5 (Claude). Reviewed by: a separate Opus 5.5 reviewer, approved after 3 rounds.
+
+### 11. B2: customer reply on behalf, close as lost, add from catalog (52e15cf)
+- What changed: for a customer with no portal user, Sales records the customer's reply (Accepted with PO and date,
+  Rejected, Clarification) on the customer's behalf, with an optional file; the PO goes onto the draft Sales Order;
+  Close as lost; New Quotation adds cables from the catalog before saving (Type (armour) filter).
+- Main files: `src/server/customerReplyOnBehalfService.ts`, `src/domain/customerDecisionOnBehalf.ts`,
+  `src/components/sales-quotation/`, `src/components/inquiry-quotation/new-quotation/`, `src/server/rfqIntakeRoutes.ts`
+  (32 files, +2653 / -62).
+- Migrations: none.
+- Built by: Opus 5.5 (Claude). Reviewed by: a separate Opus 5.5 reviewer, approved after 3 rounds.
+
+### 12. F1: test preparation and follow-ups (`<final merge>`)
+- What changed:
+  - New Quotation: a non-blocking warning when two chosen lines use the same cable (the server accepts duplicates);
+    a jsdom test that an unticked catalog cable added again comes back once.
+  - Sales quotation Offer: one line saying why there is no "Record customer reply" (customer on the portal, or not
+    linked to a customer record).
+  - Times on the Sales list, the Sales quotation page, the flow tracker, the Workflow panel, the quotation chat and
+    the Activity list in Cairo time (`src/domain/cairoDateTime.ts`). The tracker, Workflow panel, chat and Activity
+    are shared, so the Technical Office and Costing pages show their times in Cairo time too (internal pages only; the
+    Eland VIP customer pages are not changed).
+  - The e2e harness runs only against the server it started: `server.sh` and `cleanInstall.sh` refuse when anything
+    already answers on the port (for example `npm run dev`) and fail unless their server stays up and answers;
+    `fresh.sh`, `run.mjs` and the ad-hoc helpers refuse without that server, or when it was started on another
+    address than their `E2E_BASE` (`server.base`; export the same `E2E_PORT`); `stop.sh` stops it.
+    `E2E_ENV_FILE` / `E2E_PW_FILE` are refused inside the repository unless under `E2E_WORK` (default `.e2e-work/`).
+  - The jsdom click tests look for jsdom in `<repo>/.e2e-work/tools/node_modules` by default
+    (`src/testSupport/jsdomTools.ts`; `E2E_TOOLS` / `JSDOM_PATH` still override it).
+  - The e2e button harness made portable (`docs/handoff/e2e/env.sh`, `e2eEnv.mjs`, `checkDb.mjs`; no machine paths;
+    refuses any database whose name does not end in `_e2e`).
+  - `.env.example` at the root; `.gitignore` covers `.env*` and `.e2e-work/`.
+  - `docs/handoff/TESTING_GUIDE.md`, this report, `scripts/writeManifest.mjs` (`npm run manifest`),
+    `scripts/compareTscErrors.mjs` with `docs/handoff/tsc-known-errors.txt`.
+- Migrations: none. No change to the Eland (VIP) customer pages.
+- Built by: Opus 5.5 (Claude). Approved by the separate Opus 5.5 reviewer after 3 rounds.
+
+### 13. X1: `import:masters` no longer stops at the BOM step (b0a9777, 965909e, 0defd7e; `<final merge>`)
+- The bug (finding 1 of the first run on Ehab's machine): on a fresh database `npm run import:masters` failed at the
+  BOM step with Prisma **P2002** on `ImportRecordLink` (`batchId`, `entityType`, `sourceKey`). Root cause: in
+  `persistImportTransaction` (`src/server/masterDataRepository.ts`, BOM branch) the `findMany` of the batch's lines
+  and the `createImportRecordLink` loop sat **inside** the 500-row `createMany` chunk loop, so the second chunk linked
+  the first chunk's lines again. P2002 rolled back the whole BOM transaction (0 BOM lines) and the script exited
+  before the Drums step. The code has been that way since the repository's root commit 48aac04 (the earlier note
+  that named e0dc93e as the origin was wrong: that id is not in this repository).
+- The fix: `src/server/bomImportLines.ts` (`writeImportedBomLines`) writes every chunk first, then links each line
+  this batch created once, in the same transaction (same line fields, same `sourceKey`, same `skipDuplicates`). The
+  `import:masters` steps moved unchanged into `src/server/masterImportSequence.ts` (`runMasterImportSequence`, with a
+  `rootDir` option so a DB test can run it on fixture workbooks); `scripts/importAllMasters.ts` calls it.
+- A re-run is safe: it gets a new batch number, existing lines are skipped (`skipDuplicates`) and get no new link.
+  **Not changed (existing behaviour):** a re-run does not update an existing BOM line's consumption.
+- Expected on a fresh database (the step lines `import:masters` prints): Raw Materials **74**, Cables **432**, BOM
+  **4822** (164 skipped, 81 duplicate observations), Drums **103**. Run `scripts/importCostSheetMasters.ts --apply`
+  after it (TESTING_GUIDE section 6, step 3).
+- Tests: `src/server/bomImportLines.test.ts` (pure; fails with P2002 on the old placement),
+  `src/testSupport/masterImportFixture.test.ts` (pure), `src/server/masterImportSequence.db.test.ts` (DB: 1100 BOM
+  lines over three chunks, drums, a conflict observation, then a re-run with no duplicates and unchanged rows;
+  written, not run in the build environment).
+- Files changed (against 1f70f7b): `scripts/importAllMasters.ts`, `scripts/registered-tests.txt`,
+  `src/server/bomImportLines.ts` (new), `src/server/bomImportLines.test.ts` (new), `src/server/masterDataRepository.ts`,
+  `src/server/masterImportSequence.ts` (new), `src/server/masterImportSequence.db.test.ts` (new),
+  `src/testSupport/masterImportFixture.ts` (new), `src/testSupport/masterImportFixture.test.ts` (new)
+  (9 files, +713 / -142).
+- Migrations: none. Built by: Opus 5.5. Approved by the separate Opus 5.5 reviewer in round 2 (and a re-check of the
+  two test-cleanup fixes 965909e, 0defd7e).
+
+### 14. X3: Eland D3 e2e request list (59c797a; `<final merge>`)
+- Finding 5 of the first run: in `elandStageTrack` the Eland customer's request list showed 0 requests. Cause: the
+  test order, not the app. The step only reads the Eland customer's own requests; `resetFlow.mts` removes every
+  quotation before a run; every Sales step before it uses the Standard or the Offline test customer; and `r2Customer`
+  is the only step that makes an Eland request. `r2Customer` was not in 7239939's `ORDER_DEFAULT`; if that session ran
+  the r2 steps, they ran after `elandStageTrack`.
+- The change: `fresh.sh` runs `elandStageTrack` after `r2Customer` and `r2VipInternal`;
+  `scripts/e2eStepOrder.test.ts` (registered) guards that order, that both steps exist and that no step is listed
+  twice; `steps/eland.mjs` (read only) notes the HTTP status and the requests it read when the list is empty, and
+  checks that the inquiry `r2Customer` opened is in the customer's list. Existing checks unchanged. **No app code
+  changed**; the Eland (VIP) pages are not touched.
+- Files changed (against 1f70f7b): `docs/handoff/HANDOVER_REPORT.md`, `docs/handoff/TESTING_GUIDE.md`,
+  `docs/handoff/e2e/README.md`, `docs/handoff/e2e/fresh.sh`, `docs/handoff/e2e/steps/eland.mjs`,
+  `scripts/e2eStepOrder.test.ts` (new), `scripts/registered-tests.txt` (7 files, +84 / -14).
+- Migrations: none. Built by: Opus 5.5. Approved by the separate Opus 5.5 reviewer in round 1.
+
+### 15. X2: e2e Sales checks on the one Sales quotation page, up to Issue (943c4a9, 4758eee, bf90326; `<final merge>`)
+- Finding 4 of the first run: 9 e2e checks and `WorkflowButton.db.test.tsx` waited for
+  `data-testid="sales-path-detail"` (the old Sales list detail) or the register's Overview / Quotation tabs, gone
+  since the one Sales quotation page (r2, 98527b4, a5e0dcd). They now open the quotation's own page from its list row
+  and assert the same business facts there: `salesSendTO`, `salesBack` (with `salesOwnerChange`), `salesVersions`,
+  `r2SalesManager`, `salesOfferHeader`, `r2ManagerApprovePricing`, and the Sales offer of `fullPathApproved` and
+  `fullPathNewCable`. The offer is pressed in the page header: the owner presses Create draft and Price, is not
+  offered Approve pricing (D2), a Sales manager approves the pricing, the owner presses Issue ("Issued on ...", no
+  offer step left). List cells are read by column heading. Shared helpers: `docs/handoff/e2e/salesPage.mjs`.
+- `WorkflowButton.db.test.tsx`: the Sales cases read the Sales quotation page. The page has had no Workflow button
+  since R2 (the same facts are on Technical Office & Costing); whether to bring the button back to the Sales page is
+  **Ehab's decision**. The older version is copied from the header's Copy to new version.
+- `src/components/sales-quotation/salesPageE2eHelpers.dom.test.tsx` (registered) drives the harness helpers on the
+  real list and page in jsdom (mocked server), so the harness cannot drift from the page unnoticed again.
+- **Two checks stay red on purpose until Ehab decides on the copy notice**: e2e **SM10b** and the DB click test "a
+  notice on the page confirms the copy" (Outstanding issues).
+- Files changed (against 1f70f7b): `docs/handoff/HANDOVER_REPORT.md`, `docs/handoff/TESTING_GUIDE.md`,
+  `docs/handoff/e2e/README.md`, `docs/handoff/e2e/salesPage.mjs` (new), `docs/handoff/e2e/steps/fullPath.mjs`,
+  `steps/offer.mjs`, `steps/roles2.mjs`, `steps/sales.mjs`, `steps/salesBack.mjs`, `scripts/registered-tests.txt`,
+  `src/components/quotation-flow/WorkflowButton.db.test.tsx`,
+  `src/components/sales-quotation/salesPageE2eHelpers.dom.test.tsx` (new) (12 files, +811 / -311).
+- Migrations: none. No app code changed. Built by: Opus 5.5. Approved by the separate Opus 5.5 reviewer in round 3.
+
+## Migration status
+Three migrations were added in round 12, all additive (one nullable column each):
+`20261219120000_c1_exchange_rate_buy_side`, `20261219130000_c1_drum_standard_length`,
+`20261219140000_r6_pricing_snapshot_freight_at_cost`. The repository has 121 migrations. They were **not applied to
+any database in the build environment** (no Prisma engine there). On your machine: `npx prisma migrate deploy`, then
+`npx prisma generate`, then `npx prisma migrate status` (TESTING_GUIDE section 5).
+
+## Test results
+
+### Verified in the cloud build environment
+- Typecheck: **45 errors, none new** against the round baseline (before F1). After F1: **39 errors, none new** (F1
+  removed the 6 errors caused by machine-specific paths in the e2e scripts); the list is
+  `docs/handoff/tsc-known-errors.txt`. After merging X1, X3 and X2: still **39 errors, none new**
+  (`node scripts/compareTscErrors.mjs`).
+- Non-DB tests (pure and jsdom): the changed-tests run of the round: **590 / 590 pass**. The latest Sales and customer
+  set (after B2): **177 pass, 0 fail, 3 cancelled** (the 3 need a database).
+- The earlier full registered run without a database: **4098 tests, 3264 pass, 12 fail, 784 cancelled**; every
+  failure and every cancellation needs a database.
+- `npm run build`: **passed at 7239939**.
+- F1, X1, X2, X3 (final): `<final test results>`
+- Final build: `<build result>`
+
+### Must be run on Ehab's machine
+- `npm run test:full` on a local PostgreSQL test database (migrations, seed, official masters, every test account,
+  then the registered suite).
+- `npx prisma migrate deploy` and `npx prisma migrate status` (the three new migrations).
+- `npm run seed:test-accounts`.
+- The e2e button harness for every role (`docs/handoff/e2e/fresh.sh`).
+- Manual checks in the browser per role (TESTING_GUIDE section 10).
+- The first live "Refresh from market" (CBE and Westmetall were blocked in every build environment).
+- All of the above again on the **final commit**: the first run on Ehab's machine (below) was on 7239939, before T1,
+  B1, B2, F1, X1, X2 and X3. The order and what to compare: "Final verification on Ehab's machine" below.
+
+### Results from the first test run on Ehab's machine (commit 7239939, before T1/B1/B2/F1/X1/X2/X3)
+A Claude Code test session ran on Ehab's machine on commit **7239939** (the dist rebuild, before the blocks T1, B1, B2,
+F1, X1, X2 and X3), with PostgreSQL 16, Node 22 and npm 10.9. These are its numbers and findings, as it reported them; they are
+not a run of the final commit.
+- Migrations: **121 applied**. Standard seed: ok. **21 flow accounts** seeded.
+- DB suite: **4266 of 4467 tests pass, 65 fail, 93 cancelled, 43 skipped** (4266 + 65 + 93 + 43 = 4467; the 43
+  skipped are explained below).
+- e2e button harness: **226 of 238 checks pass**. The 12 that did not, as the session's findings describe them: the 9
+  stale Sales checks (finding 4, X2), `costingPreview` and `costingScrap` (finding 1, X1) and the Eland D3 request list
+  in `elandStageTrack` (finding 5, X3). The exact list is in that run's `last-report.json`.
+
+| # | Finding | Status |
+|---|---|---|
+| 1 | `npm run import:masters` fails on a fresh database with Prisma P2002 (unique `ImportRecordLink` (`batchId`, `entityType`, `sourceKey`)) in the BOM import: 0 BOM lines, and the Drums step never runs. Many failures follow from it: `cableBomConflictGovernance` (0 vs 81), the increment 4/5/11/12 tests, costing-run foreign-key errors, `TechQuotePageButtons` time-outs, and (as the session linked them) the e2e steps `costingPreview` and `costingScrap` | **Fixed (X1, block 13).** Root cause: the BOM link loop sat inside the 500-row chunk loop (since the root commit 48aac04; block 13). Regression tests added (pure and DB) |
+| 2 | About 35 DB tests get 401: the seed creates `admin@energya.com` only when `ADMIN_SEED_PASSWORD` is set, and that was not documented | **Documented now** (TESTING_GUIDE section 6, step 1, section 8.3 and the variable table; `.env.example`). No code change |
+| 3 | `SETTINGS_MISSING` (no ACTIVE Costing Estimate Setting): only `scripts/importCostSheetMasters.ts --apply` creates it, and that was not documented | **Documented now** (TESTING_GUIDE section 6, step 3: dry run, `--apply`, inputs, what it writes, no guard of its own). No code change |
+| 4 | 9 e2e checks and `WorkflowButton.db.test.tsx` wait for `data-testid="sales-path-detail"`, removed in 98527b4 (r2, one Sales page); those scripts are stale, so the full Sales-to-Issue path was not really exercised | **Updated (X2, block 15).** They drive the one Sales quotation page up to Issue; to be confirmed by a run. SM10b and the DB copy-notice check stay red until Ehab decides on the copy notice |
+| 5 | Eland D3 e2e (`elandStageTrack`): the request list showed 0 requests | **Cause found (X3): test order, not the app.** `resetFlow.mts` removes every quotation, the Sales steps before it use the Standard and Offline test customers, and `r2Customer`, the only step that makes an Eland request, ran after it (`r2Customer` was not in 7239939's `ORDER_DEFAULT`; if that session ran the r2 steps, they ran after `elandStageTrack`). `fresh.sh` now runs it after `r2Customer` and `r2VipInternal`; `scripts/e2eStepOrder.test.ts` guards the order; the step notes the HTTP status and the requests it read. No app change |
+| 6 | Setup gaps: the e2e scripts refuse other database names than `eland_e2e`; `fresh.sh` does not run `seedRoleAccounts.mts` / `seedContainers.mts`; 198 `registry.npmmirror.com` URLs in the lockfile; jsdom installed by hand; hard-coded `/home/user` paths needed symlinks | **Documented now / done in F1**: the e2e guard accepts any name ending in `_e2e` (TESTING_GUIDE sections 4 and 8.4); the one-time e2e preparation and `cleanInstall.sh` are described (section 8.4, README); the registry note and command (section 2); jsdom into `.e2e-work/tools`, found by default (section 2); F1 removed the machine paths, no symlink is needed. The lockfile itself is unchanged |
+
+### Reconciling that run's numbers and accounts (Ehab's item 5)
+**The 4467 tests.** 4266 pass + 65 fail + 93 cancelled = 4424; the other **43 were skipped**: 4266 + 65 + 93 + 43 =
+4467. A skipped test is one that `node:test` did not run because its own `skip` condition held (`{ skip: ... }` or
+`t.skip(...)`); it is neither a pass nor a failure. Which tests skip, and on what condition, **inferred from the
+code (the exact list is in that run's output, where each skipped test is marked as skipped with its reason)**. Every
+one of these files was registered at 7239939 and none has changed since:
+
+| Condition | Files (skip sites) | Tests |
+|---|---|---|
+| The C2 Import Center workbooks are not in the repository (`data/c2-source/`, or `C2_FIXTURE_DIR`; the variants come from `scripts/c2/makeVariantFixtures.ts`) | `src/server/importCenter/`: `discovery.test.ts` (9), `staging.persistence.test.ts` (6), `routes.http.test.ts` (5), `workbookReader.test.ts` (4), `columnMatcher.test.ts` (3), `fileIntake.test.ts` (2), `jobs.test.ts` (2: one fixture, one "previous test did not run"), `sheetTypeDetector.test.ts` (2), `masterSnapshot.test.ts` (1), `promotion.realDrums.persistence.test.ts` (1), `routes.wizard.http.test.ts` (1); `src/server/jobs/worker.stageSheets.test.ts` (1) | 37 |
+| OneFlow's `CostSheet.html` and `seed_master.json` not found (`ONEFLOW_COSTSHEET_HTML`; the default is a `D:\` path) | `src/domain/costing/costSheetEstimate.parity.test.ts` | 4 |
+| The official master import is not in the database (fewer than 81 BOM duplicate observations): the X1 BOM bug | `src/server/increment8.bom.test.ts` | 2 |
+| **Total** | | **43** |
+
+Other skip conditions did not apply in that run: `DATABASE_URL` not set (many `*.db.test.ts` files, for example
+`quotationFlow.db.test.ts`, `liveStream.db.test.ts`) and jsdom not installed (the jsdom click tests and the two
+DB-backed button tests `TechQuotePageButtons.db.test.tsx` and `WorkflowButton.db.test.tsx` skip without it); that
+session had both. No registered test skips on the platform or on `ADMIN_SEED_PASSWORD`: a missing `ADMIN_SEED_PASSWORD` makes tests **fail** with 401 (finding 2), and
+the Import Center tests on a database not named `energya_dev` **fail** (an assertion), they do not skip. On the final
+commit, with X1, the 2 `increment8.bom` tests should run, so expect **41** skipped when the C2 workbooks and the
+OneFlow files are absent.
+
+**The accounts.** That run reported **21 flow accounts** seeded: the 21 Quotation Flow accounts of 7239939
+(`FLOW_ACCOUNTS` in `src/server/quotationFlowAccounts.ts` at that commit, without `to.local.supervisor`). At that
+commit `npm run seed:test-accounts` did not exist yet (T1 added it), `docs/handoff/e2e/seedRoleAccounts.mts` added
+only five role accounts (`admin.test`, `finance.user`, `finance.manager`, `auditor`, `reports.viewer`), and `fresh.sh`
+did not run it. Ehab's list has **45** accounts. Compared with
+`docs/handoff/TEST_ACCOUNTS.md` and the code (`src/server/quotationFlowAccounts.ts`, `src/server/testAccounts.ts`,
+`src/server/devPersonaAccounts.ts`, `scripts/seedAllTestAccounts.ts`):
+- All 45 are there, each with the same name, role, department and team. The one addition is
+  `to.local.supervisor@energya.local` (SUPERVISOR @ Technical Office: Local), so **46** in all: 22 Quotation Flow,
+  15 role test, 9 development personas. `src/server/testAccountsCatalog.test.ts` keeps the seed equal to that list.
+- `npm run seed:test-accounts` (`scripts/seedAllTestAccounts.ts`) creates all 46: the 22 Quotation Flow accounts and
+  the 15 role test accounts with `TEST_ACCOUNTS_PASSWORD`; the 9 personas through the app's development seed, of
+  which `admin@energya.com` and `ehab.maher@energya.com` only when `ADMIN_SEED_PASSWORD` is set.
+- Every role in the app's role list (`INITIAL_ROLES`, `src/domain/permissionCatalog.ts`, 15 roles) has at least one
+  account: SYSTEM_ADMINISTRATOR, TECHNICAL_OFFICE_ENGINEER, TECHNICAL_OFFICE_MANAGER, SALES_REPRESENTATIVE,
+  SALES_MANAGER, PROCUREMENT_USER, PROCUREMENT_MANAGER, PLANNING_USER (only `planning.flow.1`), FINANCE_USER,
+  FINANCE_MANAGER, COSTING_USER, COSTING_MANAGER, CUSTOMER_USER (Standard on the portal: `customer.std`,
+  `standard.test`; Eland VIP: `customer.vip`, `david.smith@elandcables.com`), REPORT_VIEWER, AUDITOR.
+- Every team has its members: Sales Local / Export Europe / Export Africa (a manager and two representatives each),
+  Technical Office Local / Export Europe / Export Africa (two engineers each, one manager over all three, and the
+  Local supervisor), Costing, Procurement and Planning, and the Technical Office Design Team (`to.engineer`,
+  `to.manager`).
+- Not covered, by the app's design: there is no Planning manager role, so no Planning manager account; the team
+  position SUPERVISOR has an account only in Technical Office: Local (no other team has a supervisor account); an
+  offline customer has no portal user by design (Sales records its reply). No account is missing from Ehab's list.
+
+Which command seeds what:
+
+| Command | Creates |
+|---|---|
+| `npx prisma db seed` | roles and permissions, parameter masters, the regional test customers, and the development personas outside production (`admin@energya.com` and `ehab.maher@energya.com` only with `ADMIN_SEED_PASSWORD`) |
+| `npm run seed:test-accounts` | all 46 accounts of `docs/handoff/TEST_ACCOUNTS.md` (above), with their teams |
+| `npx tsx docs/handoff/e2e/seedRoleAccounts.mts` | the same seed as `npm run seed:test-accounts`, run from the e2e folder, on a database whose name ends in `_e2e` only (since T1; at 7239939 it added only five role accounts) |
+
+## Outstanding issues
+- **Waiting for Ehab's decision: the copy notice (product bug; two checks red on purpose until then)**: after Copy to
+  new version on the Sales quotation page no notice confirms the copy. `SalesQuotationPage` is mounted with
+  `key={editing.inquiryId}` (`src/components/internal/SalesQuotationsView.tsx`), so opening the new version mounts it again
+  and the notice the copy sets ("V<n> created. It is with you as a draft.", `CommercialInquiryDetail.tsx`
+  `handleCreateRevision`) is lost. The e2e check **SM10b** ("A notice confirms the copy", step `r2SalesManager`) and
+  the DB click test "a notice on the page confirms the copy" (`WorkflowButton.db.test.tsx`) assert it and stay red,
+  not skipped, until the product decides.
+- **Waiting for Ehab's decision: the Workflow button on the Sales page.** The Sales quotation page has had no Workflow
+  button since R2; the same facts are on its Technical Office & Costing tab. X2 made the Sales cases of
+  `WorkflowButton.db.test.tsx` read that tab. Whether the button should come back is Ehab's decision.
+- **Waiting for Ehab's decision: `costingPreview` and `costingScrap` on the e2e database.** X1 fixes the BOM import,
+  but `fresh.sh` does not run `import:masters` on `eland_e2e`; it seeds its own e2e cables (`seedMasters.mts`), some
+  without a BOM. If quotation qa's cable is matched to one of those, these two steps can still fail for that reason.
+- **To be confirmed by a run on Ehab's machine**: X2 (the Sales e2e checks and the Sales cases of
+  `WorkflowButton.db.test.tsx` now drive the one Sales quotation page up to Issue) and X3 (`elandStageTrack` after
+  `r2Customer` in `fresh.sh`). X1's DB test `src/server/masterImportSequence.db.test.ts` and the fresh-database
+  import itself were not run in the build environment either.
+- **X1, existing behaviour kept**: a re-run of `import:masters` does not update an existing BOM line's consumption
+  (lines that already exist are skipped).
+- **Pre-existing, latent, report only (defence-in-depth fix waits for Ehab)**: `src/server/customerScope.ts`
+  lines 42-45: a customer user with two or more ACTIVE customer links gets an empty scope, and `inquiryListWhere`
+  (`src/server/commercialRepository.ts` lines 494-498) would then add no customer filter. Today it cannot be reached:
+  `requireInquiryAuth` (`src/server/commercialRoutes.ts`) calls `assertCustomerBusinessScope`, which answers 403 for
+  the `ambiguous` scope status first.
+- **Pre-existing, not fixed in this round, needs the user's decision**: a customer's
+  `GET /api/commercial/quotations/:id` returns the raw `pricingSnapshot` of each line, including cost, margin and
+  `freightAtCost` (`src/server/commercialRoutes.ts` ~1161-1194, `src/server/commercialRepository.ts` ~2716-2725).
+- The DB-backed tests, the server, the migrations, the seeds and the e2e harness were written and typechecked but not
+  run in the build environment (Prisma engine download host blocked).
+- Conductor-type filter not built (no such field on the Cable Master).
+- `src/components/internalScreenBytePreservation.test.tsx` fails on the base commit too and is not registered.
+- e2e check VIP9 (`r2VipInternal`) expects a customer notification on engineer assignment, which D3 removed; if it
+  fails for that reason the check is out of date.
+- Import Center tests run only on a database named `energya_dev`; one Import Center test needs a workbook that is not
+  in the repository.
+
+## Final verification on Ehab's machine (Ehab's item 7)
+On the final commit, after the setup (steps 1-9 below), in this order; the commands are in TESTING_GUIDE section 8.7:
+1. **The full DB suite**: `npm run test:full` on `energya_dev`.
+2. **The full e2e button suite**: `fresh.sh` on `eland_e2e`.
+3. **The Sales-to-Issue path**: the e2e checks of `salesSendTO`, `salesOfferHeader`, `fullPathApproved`,
+   `fullPathNewCable` and `r2ManagerApprovePricing` pass, and the path once by hand (TESTING_GUIDE 10.1 rows 2-15 and
+   10.2 row 4).
+4. **BOM, Drums and Costing data on a fresh database** (`eland_test`): `import:masters` prints Raw Materials 74,
+   Cables 432, BOM 4822 (164 skipped, 81 duplicate observations), Drums 103; the SQL counts match; a second
+   `import:masters` changes no count and adds no link; `importCostSheetMasters.ts --apply` leaves one ACTIVE Costing
+   Estimate Setting.
+5. **The Eland VIP request list**: the `elandStageTrack` checks pass in the e2e log, and by hand as `customer.vip`
+   (TESTING_GUIDE 10.12 rows 1-3).
+6. **Typecheck and the production build**: `node scripts/compareTscErrors.mjs` says "No new errors"; `npm run build`
+   passes.
+7. **Report baseline failures separately from new ones** (TESTING_GUIDE section 8.7): the baseline is the 7239939 run
+   above (4266 / 65 / 93 / 43 of 4467 tests; 226 / 238 checks) and the expected-red list: e2e SM10b and the DB
+   copy-notice check (copy notice), the Import Center tests on a database not named `energya_dev`,
+   `importCenter/routes.http` without the C2 workbook, VIP9 if it fails for the D3 reason, and `costingPreview` /
+   `costingScrap` if they fail for the BOM-less e2e cable. Anything else that fails is new unless the same test or
+   check failed in the 7239939 run for a cause other than the ones X1, X2, X3 and the setup notes fixed.
+
+## Steps for Ehab in Claude Code (paste into Claude Code on your PC)
+Setup:
+1. Clone the repository (or unzip the delivered zip) and open a terminal in it:
+   `git clone https://github.com/mahmoudshahin1/eland-enterprise-platform.git && cd eland-enterprise-platform`
+2. `git checkout technical-office` and `git log -1` (expect `<FINAL_SHA>`).
+3. Check the software: `node -v` (22.x), `npm -v`, `psql --version` (16), `git --version`
+   (TESTING_GUIDE section 1).
+4. `npm ci` (if `registry.npmmirror.com` is slow or blocked:
+   `npm ci --registry=https://registry.npmjs.org/ --replace-registry-host=registry.npmmirror.com`).
+5. Install jsdom: `npm i --prefix .e2e-work/tools jsdom@31.3.0` (no variable needed; TESTING_GUIDE section 2).
+6. Copy `.env.example` to `.env` and fill the placeholders for the **local development database** only; never commit
+   `.env` (section 3).
+7. Create the local databases `energya_dev`, `eland_e2e` and `eland_test` and their user with `psql`, typing the
+   password at the prompt (section 4).
+8. Set `DATABASE_URL` and `DATABASE_URL_UNPOOLED` (same value, `energya_dev`) in the shell, then
+   `npx prisma migrate deploy`, `npx prisma generate`, `npx prisma migrate status` (section 5).
+9. Set `TEST_ACCOUNTS_PASSWORD` and `ADMIN_SEED_PASSWORD` in the shell at hidden prompts (never in a file), then
+   `npx prisma db seed`, `npm run import:masters` (keep its four step lines), `npx tsx scripts/importCostSheetMasters.ts`
+   (dry run) and the same with `--apply` (after `import:masters`), then `npm run seed:test-accounts` (section 6).
+
+Verification, in the order above:
+10. `npm run test:full 2>&1 | tee test-full.log` on `energya_dev`, with both passwords still set (section 8.3). It
+    runs migrate, seed, `import:masters` (a re-run is safe) and the account seed again, then the registered suite.
+11. Switch `DATABASE_URL` / `DATABASE_URL_UNPOOLED` to `eland_e2e`, prepare it once (migrate, seed,
+    `npm run seed:test-accounts`, `npx tsx docs/handoff/e2e/seedContainers.mts`), stop `npm run dev`, start
+    `MARKET_PRICE_AUTO_FETCH=off bash docs/handoff/e2e/server.sh`, run `bash docs/handoff/e2e/fresh.sh 2>&1 | tee e2e.log`
+    in Git Bash or WSL, then `bash docs/handoff/e2e/stop.sh`; keep `.e2e-work/logs/last-report.json` (section 8.4).
+12. Sales-to-Issue: in `e2e.log`, the checks of `salesSendTO`, `salesOfferHeader`, `fullPathApproved`,
+    `fullPathNewCable` and `r2ManagerApprovePricing`; then set `DATABASE_URL` / `DATABASE_URL_UNPOOLED` back to `energya_dev` in this shell (TESTING_GUIDE section 4), run
+    `npm run dev` and do the path by hand
+    (section 10.1 rows 2-15, 10.2 row 4).
+13. BOM, Drums and Costing on the fresh `eland_test` (section 8.7, part 4): migrate, seed, `npm run import:masters`,
+    the SQL counts, `npm run import:masters` again and the same SQL, then `importCostSheetMasters.ts --apply` and the
+    Estimate Setting query.
+14. Eland VIP request list: the `elandStageTrack` lines in `e2e.log`; then, with `DATABASE_URL` / `DATABASE_URL_UNPOOLED` set back to `energya_dev` in this shell and `npm run dev`
+    running, sign in as `customer.vip` (password: your `TEST_ACCOUNTS_PASSWORD`)
+    (section 10.12 rows 1-3).
+15. `npx tsc --noEmit -p . > tsc-now.txt` (Windows PowerShell: `npx tsc --noEmit -p . | Out-File -Encoding utf8 tsc-now.txt`,
+    because a plain `>` there writes UTF-16 and the comparison would read 0 errors) then `node scripts/compareTscErrors.mjs tsc-now.txt` (expect "No new
+    errors", section 8.1); then `npm run build` (section 8.5).
+16. Report back, with baseline and new failures in two separate lists (section 8.7): the counts and every failing file
+    or check of steps 10 and 11, the results of steps 12-15, anything by hand that differs from the expected result,
+    and `npm run manifest -- MANIFEST.md --build "<result of step 15>"`.
+
+This project is not declared fully tested or production-ready until the database tests and the role-based button tests have been run and passed on a real database.

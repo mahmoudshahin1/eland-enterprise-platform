@@ -15,14 +15,16 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import dotenv from 'dotenv';
+import { jsdomPackageDir } from '../../testSupport/jsdomTools';
 
 dotenv.config();
 
 const require = createRequire(import.meta.url);
-const JSDOM_DIR = process.env.JSDOM_PATH || '/home/user/e2e-tools/node_modules/jsdom';
+// JSDOM_PATH, or jsdom under E2E_TOOLS / <repo>/.e2e-work/tools/node_modules (src/testSupport/jsdomTools.ts).
+const JSDOM_DIR = jsdomPackageDir();
 const hasJsdom = existsSync(path.join(JSDOM_DIR, 'package.json'));
 const hasDb = Boolean(process.env.DATABASE_URL);
-const skip = !hasDb ? 'DATABASE_URL not set' : !hasJsdom ? 'jsdom not found (set JSDOM_PATH)' : false;
+const skip = !hasDb ? 'DATABASE_URL not set' : !hasJsdom ? 'jsdom not found (npm i --prefix .e2e-work/tools jsdom@31.3.0, or set JSDOM_PATH)' : false;
 
 type AnyWindow = Window & typeof globalThis & Record<string, unknown>;
 

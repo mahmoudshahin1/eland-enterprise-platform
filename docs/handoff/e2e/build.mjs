@@ -1,12 +1,13 @@
 // Bundle the real app entry (src/main.tsx -> App) into an IIFE for the jsdom harness.
-// Usage: node build.mjs [srcRoot] [outDir]
+// Usage: node build.mjs [srcRoot] [outDir]   (defaults: E2E_APP_ROOT and E2E_BUILD, see e2eEnv.mjs)
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
+import { APP_ROOT, BUILD } from './e2eEnv.mjs';
 
 const require = createRequire(import.meta.url);
-const SRC = path.resolve(process.argv[2] || '/home/user/wt-ui');
-const OUT = path.resolve(process.argv[3] || '/home/user/e2e-build');
+const SRC = path.resolve(process.argv[2] || APP_ROOT);
+const OUT = path.resolve(process.argv[3] || BUILD);
 const esbuild = require(path.join(SRC, 'node_modules/esbuild'));
 
 // Vite's resolution order, and exact-case lookup (esbuild's own lookup confuses

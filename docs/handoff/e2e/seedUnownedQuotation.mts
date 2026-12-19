@@ -1,10 +1,9 @@
-// B1: one Sales quotation that nobody owns, in the Local region (eland_e2e only), for the salesTakeOwnership step.
-// It is made as a customer's inquiry copied to the Sales path is: a draft on the Sales path, created by a name that is
-// no Sales user, with no assignee. Prints its number. Running it again adds another.
-// The app source as the other seed scripts use it (the build machine's path); E2E_APP_ROOT points elsewhere.
-const appRoot = process.env.E2E_APP_ROOT || '/home/user/wt-ui';
-const { getPrisma, disconnectPrisma } = await import(`${appRoot}/src/server/db`);
-if (!/\/eland_e2e(\?|$)/.test(process.env.DATABASE_URL || '')) throw new Error('Refusing: DATABASE_URL must point at eland_e2e');
+// B1: one Sales quotation that nobody owns, in the Local region (an _e2e database only), for the salesTakeOwnership
+// step. It is made as a customer's inquiry copied to the Sales path is: a draft on the Sales path, created by a name
+// that is no Sales user, with no assignee. Prints its number. Running it again adds another. App: E2E_APP_ROOT.
+import { appImport, assertE2eDatabase } from './e2eEnv.mjs';
+await assertE2eDatabase();
+const { getPrisma, disconnectPrisma } = await appImport('src/server/db.ts');
 const prisma = getPrisma();
 if (!prisma) throw new Error('DATABASE_URL is required');
 const stamp = Date.now().toString(36).slice(-5).toUpperCase();

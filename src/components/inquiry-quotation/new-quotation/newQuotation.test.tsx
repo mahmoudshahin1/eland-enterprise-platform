@@ -18,7 +18,9 @@ import {
   chosenProposals,
   createNewQuotation,
   detailsReducer,
+  duplicateCableCodes,
   initialChoices,
+  isReadyToSave,
   neededByWarning,
   readinessChecks,
   stillNeededText,
@@ -153,6 +155,40 @@ describe('New Quotation: lines, readiness and empty states', () => {
     choices[2] = { ...choices[2], quantity: '1.5' };
     checks = readinessChecks(details, chosenProposals(proposals, choices), choices);
     assert.equal(stillNeededText(checks), undefined);
+  });
+
+  it('two chosen lines on the same cable: a warning that does not block saving (the server accepts it)', () => {
+    const proposals = [
+      proposal(1, { outcome: 'EXISTS' }),
+      proposal(2, { outcome: 'CLOSE' }),
+      proposal(3, { outcome: 'NEW_DESIGN' }),
+      proposal(4, { outcome: 'EXISTS' }),
+    ];
+    const choices = {
+      1: { use: true, quantity: '1', uom: 'KM' as const, materialNumber: 'CBL-001', requestDesign: false },
+      2: { use: true, quantity: '2', uom: 'KM' as const, materialNumber: ' CBL-001 ', requestDesign: false },
+      3: { use: true, quantity: '1', uom: 'KM' as const, materialNumber: 'CBL-001', requestDesign: true },
+      4: { use: true, quantity: '1', uom: 'KM' as const, materialNumber: 'CBL-004', requestDesign: false },
+    };
+    assert.deepEqual(duplicateCableCodes(proposals, choices), ['CBL-001'], 'EXISTS and CLOSE lines count; a new-design line is not saved with a cable');
+    const details = detailsReducer(run([{ type: 'pickCustomer', customer: customer() }]), { type: 'setText', field: 'neededBy', value: '2027-01-20' });
+    const checks = readinessChecks(details, proposals, choices);
+    const warning = checks.find((c) => c.warning);
+    assert.ok(warning, 'a warning is listed');
+    assert.equal(warning.ok, false);
+    assert.match(warning.text, /The same cable is on more than one chosen line: CBL-001\. Check this is intended; you can still save\./);
+    assert.equal(isReadyToSave(checks), true, 'the warning does not block saving');
+    assert.equal(stillNeededText(checks), undefined, 'and is not listed as still needed');
+    const html = renderToStaticMarkup(<ReadinessPanel checks={checks} />);
+    assert.match(html, /4 of 4/, 'the count is of the required checks only');
+    assert.match(html, /Warning: <\/span>The same cable/);
+
+    // An unticked line does not count, and a missing check still blocks.
+    const unticked = chosenProposals(proposals, { ...choices, 2: { ...choices[2], use: false } });
+    assert.deepEqual(duplicateCableCodes(unticked, choices), []);
+    assert.equal(readinessChecks(details, unticked, choices).some((c) => c.warning), false);
+    const noDate = readinessChecks({ ...details, neededBy: '' }, proposals, choices);
+    assert.equal(isReadyToSave(noDate), false);
   });
 
   it('a needed-by date in the past is pointed out', () => {

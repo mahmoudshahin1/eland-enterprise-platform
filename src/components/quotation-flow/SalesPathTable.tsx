@@ -4,6 +4,7 @@ import type { FlowListRow, SalesFlowListRow } from '../../services/quotationFlow
 import { PriorityBadge, StatusText, TechnicalOfficeCounter, toStatusTone } from './FlowBits';
 import { TakeOwnershipButton } from './TakeOwnershipButton';
 import { salesCreatedDay } from './salesPathFilters';
+import { cairoDateTime } from '../../domain/cairoDateTime';
 
 /**
  * The Sales quotations list table: one row per quotation (its current version), where it is now, the counters,
@@ -11,7 +12,8 @@ import { salesCreatedDay } from './salesPathFilters';
  */
 
 const fmtDays = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)} d`;
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+/** Last action and Created times in Cairo time, as the Created day and its filter. */
+const when = (iso: string | null) => cairoDateTime(iso, '—');
 
 /** Plain label for the last step on a row (the server sends the step's code). */
 export function lastActionLabel(action: string | null): string | null {

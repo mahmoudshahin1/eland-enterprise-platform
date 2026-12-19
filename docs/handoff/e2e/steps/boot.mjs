@@ -6,16 +6,13 @@
 // normal bundle for check 1 and says the rest of the run used the lenient one.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
 import { bundleIsLenient } from '../harness.mjs';
-
-const APP = '/home/user/wt-ui';
-const MAIN = process.env.E2E_BUILD || '/home/user/e2e-build';
-const STRICT = process.env.E2E_BUILD_STRICT || '/home/user/e2e-build-strict';
-const VITE_DIST = process.env.E2E_VITE_DIST_OUT || '/tmp/e2e-vite-dist';
+import { APP_ROOT as APP, BUILD as MAIN, BUILD_STRICT as STRICT, SCRIPTS, VITE_DIST_OUT as VITE_DIST, scriptFileUrl } from '../e2eEnv.mjs';
 
 function probe(env, label, { login = false } = {}) {
   const code = `
-    import { Session, password } from '/home/user/e2e-scripts/harness.mjs';
+    import { Session, password } from ${JSON.stringify(scriptFileUrl('harness.mjs'))};
     const s = new Session(${JSON.stringify(label)});
     try {
       await s.open('/login');
@@ -39,7 +36,7 @@ export async function appBoot(ctx, report) {
   let dir = MAIN;
   if (mainLenient) {
     report.note('E2E_NODE_BUILTINS=lenient: the rest of this run uses the LENIENT bundle; building a normal bundle for the boot check.');
-    const r = spawnSync(process.execPath, ['/home/user/e2e-scripts/build.mjs', APP, STRICT], { encoding: 'utf8', env: { ...process.env, E2E_NODE_BUILTINS: '' } });
+    const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'build.mjs'), APP, STRICT], { encoding: 'utf8', env: { ...process.env, E2E_NODE_BUILTINS: '' } });
     if (r.status !== 0 || !fs.existsSync(STRICT + '/app.js')) { report.check('Normal app bundle builds', false, (r.stderr || r.stdout).slice(-300)); return; }
     dir = STRICT;
   }
@@ -50,7 +47,11 @@ export async function appBoot(ctx, report) {
 
   // 2. The real production build.
   if (process.env.E2E_VITE_SKIP_BUILD !== '1') {
-    const b = spawnSync('npx', ['vite', 'build', '--outDir', VITE_DIST, '--emptyOutDir', '--logLevel', 'warn'], { cwd: APP, encoding: 'utf8', timeout: 300000, env: process.env });
+    // npx is npx.cmd on Windows, which needs a shell; the shell splits arguments on spaces, so the output folder is
+    // quoted there (JSON.stringify gives "C:\\...\\vite-dist", which cmd reads as one argument).
+    const win = process.platform === 'win32';
+    const outDir = win ? JSON.stringify(VITE_DIST) : VITE_DIST;
+    const b = spawnSync('npx', ['vite', 'build', '--outDir', outDir, '--emptyOutDir', '--logLevel', 'warn'], { cwd: APP, encoding: 'utf8', timeout: 300000, env: process.env, shell: win });
     const bout = (b.stdout || '') + (b.stderr || '');
     const built = b.status === 0 && fs.existsSync(VITE_DIST + '/index.html');
     report.check('vite build succeeds (into a temp dir)', built, built ? '' : bout.slice(-400));

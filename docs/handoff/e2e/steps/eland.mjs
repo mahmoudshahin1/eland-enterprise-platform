@@ -43,6 +43,9 @@ const STAGES = Object.values(STAGE_LABEL);
 /**
  * D3: on an Eland request the customer sees "Where your request is": the five stages by department only (no person,
  * no internal comment), the current one marked, and a draft shows none. Read only.
+ * It reads the Eland customer's own requests: only r2Customer makes them (a draft inquiry, CU3, and a custom cable
+ * request sent to the Technical Office, CU10), and resetFlow.mts removes every quotation before a run, so fresh.sh
+ * runs this step after r2Customer (and r2VipInternal). Run alone, run r2Customer first.
  */
 export async function elandStageTrack(ctx, report) {
   const s = new Session('eland.cables.stage');
@@ -54,7 +57,16 @@ export async function elandStageTrack(ctx, report) {
   const list = res.ok ? (await res.json()).inquiries || [] : [];
   const staged = list.filter((i) => i.customerStage);
   const draft = list.find((i) => !i.customerStage);
-  report.check('Eland D3: the request list carries a stage for each sent request (customerStage)', staged.length > 0, `${list.length} requests, ${staged.length} with a stage`);
+  // Say why the list is empty: the server refused the read, or the Eland customer has no request in this database.
+  if (!res.ok) report.note(`Eland D3: GET /api/inquiries answered HTTP ${res.status} for eland.cables`);
+  else if (!list.length) report.note('Eland D3: the Eland customer has no request in this database; only r2Customer makes one (resetFlow.mts removed every quotation): run r2Customer before this step');
+  report.note(`Eland D3 list: ${list.map((i) => `${i.inquiryNumber} ${i.status} ${i.customerStage || '(no stage)'}`).join(' | ').slice(0, 380)}`);
+  report.check('Eland D3: the request list carries a stage for each sent request (customerStage)', staged.length > 0, `HTTP ${res.status}: ${list.length} requests, ${staged.length} with a stage`);
+  // The draft inquiry r2Customer opened (CU3) is the customer's own, so it is in their list.
+  const made = ctx.state.r2?.custInq;
+  if (made?.id) {
+    report.check(`Eland D3: the inquiry r2Customer opened (${made.number || made.id}) is in the customer's request list`, list.some((i) => i.id === made.id), `${list.length} requests`);
+  } else report.note('Eland D3: no inquiry from r2Customer in the state file');
   for (const inq of staged.slice(0, 2)) {
     await s.go(`/customer/inquiries/${encodeURIComponent(inq.id)}`);
     const track = await s.waitFor(() => s.document.querySelector('[data-testid="customer-request-stage"]'), { what: `stage track ${inq.inquiryNumber}`, timeout: 20000 }).catch(() => null);

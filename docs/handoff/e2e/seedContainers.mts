@@ -1,10 +1,11 @@
 // Approve container dimensions, activate the container algorithm and add packing profiles for the E2E drums
-// (eland_e2e only), so the Technical Office page can calculate containers.
-import { getPrisma, disconnectPrisma } from '/home/user/wt-ui/src/server/db';
-import { createContainerTypeVersion } from '/home/user/wt-ui/src/server/containerMasterRepository';
-import { activateAlgorithmConfiguration } from '/home/user/wt-ui/src/server/algorithmConfigurationRepository';
-import { createPackingProfile } from '/home/user/wt-ui/src/server/packingProfileRepository';
-if (!/\/eland_e2e(\?|$)/.test(process.env.DATABASE_URL || '')) throw new Error('Refusing: DATABASE_URL must point at eland_e2e');
+// (an _e2e database only), so the Technical Office page can calculate containers. App: E2E_APP_ROOT.
+import { appImport, assertE2eDatabase } from './e2eEnv.mjs';
+await assertE2eDatabase();
+const { getPrisma, disconnectPrisma } = await appImport('src/server/db.ts');
+const { createContainerTypeVersion } = await appImport('src/server/containerMasterRepository.ts');
+const { activateAlgorithmConfiguration } = await appImport('src/server/algorithmConfigurationRepository.ts');
+const { createPackingProfile } = await appImport('src/server/packingProfileRepository.ts');
 const prisma = getPrisma()!;
 const actor = { id: 'e2e-seed', name: 'E2E seed', email: 'e2e-seed@energya.local', userType: 'internal', roles: ['SYSTEM_ADMINISTRATOR'] } as any;
 const dims: Record<string, { usableLengthMm: number; internalWidthMm: number; payloadCapacityKg: number }> = {

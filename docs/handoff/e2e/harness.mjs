@@ -1,17 +1,24 @@
 // jsdom harness: loads the REAL bundled app (src/main.tsx -> App) into a JSDOM window
-// that talks to the local server on 127.0.0.1:3847, and drives it like a user.
+// that talks to the local server (E2E_BASE, default 127.0.0.1:3847), and drives it like a user.
+// jsdom is loaded from <E2E_WORK>/tools/node_modules (git-ignored), or the node_modules folder E2E_TOOLS names (optional;
+// see e2eEnv.mjs and README.md).
 import { createRequire, SourceMap } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { BASE, BUILD, LOG_DIR, TOOLS } from './e2eEnv.mjs';
 
 const require = createRequire(import.meta.url);
-const TOOLS = process.env.E2E_TOOLS || '/home/user/e2e-tools/node_modules';
-const { JSDOM, VirtualConsole, CookieJar } = require(path.join(TOOLS, 'jsdom'));
+function loadJsdom() {
+  try {
+    return require(path.join(TOOLS, 'jsdom'));
+  } catch {
+    throw new Error(`jsdom was not found in ${TOOLS}. Install it there (npm i --prefix ${path.dirname(TOOLS)} jsdom@31.3.0), or set E2E_TOOLS to the node_modules folder that holds it.`);
+  }
+}
+const { JSDOM, VirtualConsole, CookieJar } = loadJsdom();
 
-export const BASE = process.env.E2E_BASE || 'http://127.0.0.1:3847';
-const BUILD = process.env.E2E_BUILD || '/home/user/e2e-build';
-const LOG_DIR = process.env.E2E_LOG_DIR || '/home/user/e2e-scripts/logs';
+export { BASE };
 fs.mkdirSync(LOG_DIR, { recursive: true });
 
 // The run uses the normal bundle (node built-ins as Vite's throwing browser externals). A bundle built with
@@ -48,7 +55,7 @@ export function mapStack(stack) {
   return String(stack).replace(/app\.js:(\d+):(\d+)/g, (m, l, c) => {
     try {
       const e = sourceMap.findEntry(Number(l) - 1, Number(c) - 1);
-      if (e && e.originalSource) return `${e.originalSource.replace(/^.*?wt-ui\//, '')}:${e.originalLine + 1}`;
+      if (e && e.originalSource) return `${e.originalSource.replace(/^.*?(?=src\/)/, '')}:${e.originalLine + 1}`;
     } catch {}
     return m;
   });
@@ -532,7 +539,7 @@ function installPolyfills(window, session) {
 
 export function password() {
   const p = process.env.TEST_ACCOUNTS_PASSWORD;
-  if (!p) throw new Error('TEST_ACCOUNTS_PASSWORD not set (source /home/user/e2epw.sh)');
+  if (!p) throw new Error('TEST_ACCOUNTS_PASSWORD is not set (set it in the shell, or in the file E2E_PW_FILE names; see README.md)');
   return p;
 }
 

@@ -1,8 +1,10 @@
-# State of the work (round 12, merged state at cce5833)
+# State of the work (round 12)
 
 Every package of round 12 is built, reviewed by a separate Opus reviewer until approved, and merged into
-`technical-office`. The patches handed over on 2026-12-18 are kept as history only in `docs/handoff/history/patches/`.
-The R6 finishing work (branch `red-r6`, on top of cce5833) is listed at the end.
+`technical-office` (last merges: R6 377e736, B1 c0477a1, T1 bc78f80, B2 52e15cf; F1, X1, X2 and X3 come in the
+final merge). The patches
+handed over on 2026-12-18 are kept as history only in `docs/handoff/history/patches/`.
+**Testing on your machine: `docs/handoff/TESTING_GUIDE.md`. Handover with every block: `docs/handoff/HANDOVER_REPORT.md`.**
 
 ## What was built, per package (merge commit, then the main commits)
 
@@ -63,7 +65,7 @@ The R6 finishing work (branch `red-r6`, on top of cce5833) is listed at the end.
 - /internal puts the role's own work first (Sales dashboard, TO manager Dashboard, Costing counts, ...); the old
   dashboards redirect; per-role landing kept (box roles still land on their box). Commits 91e0659, 5740174, b1667cb.
 
-## R6 finishing work (branch red-r6, not merged yet)
+## R6 finishing work, merge 377e736
 - e2e steps for R4, C1, D4, D3 and R2 (`docs/handoff/e2e/`), the Sales offer's "Incl. freight at cost" per line,
   the market price route checks rights before the kind, the C1 final-review minors (freight coverage filtered in the
   database, "Included in cable prices" on the Eland offer document and the issued PDF, "(in cable prices)" on the
@@ -81,13 +83,41 @@ The R6 finishing work (branch `red-r6`, on top of cce5833) is listed at the end.
   again. Lines priced before this show nothing until priced again. Needs `prisma migrate deploy` and
   `prisma generate` where it is deployed.
 
+## B1, T1, B2 and F1
+- B1 (c0477a1): Sales list filters and Take ownership. T1 (bc78f80): the old failing tests fixed, one seed for every
+  test account, `npm run test:full`. B2 (52e15cf): customer reply recorded by Sales for offline customers, Close as
+  lost, Add from catalog. F1: the testing guide, the handover report, `.env.example`, the portable e2e harness, `npm
+  run manifest`, and small B1/B2 follow-ups. Details per block: `docs/handoff/HANDOVER_REPORT.md`.
+
+## X1, X2 and X3: the fixes Ehab approved after the first test run on his machine (commit 7239939)
+- X1 (b0a9777, 965909e, 0defd7e): `npm run import:masters` no longer stops at the BOM step on a fresh database. The
+  link loop sat inside the 500-row chunk loop (since the root commit 48aac04), so the second chunk linked the first
+  chunk's lines again (P2002), the BOM transaction rolled back and Drums never ran. `src/server/bomImportLines.ts`
+  writes every chunk, then links each line once; the steps moved unchanged into `src/server/masterImportSequence.ts`.
+  Re-run safe. Expected on a fresh database: Raw Materials 74, Cables 432, BOM 4822 (164 skipped, 81 duplicate
+  observations), Drums 103.
+- X2 (943c4a9, 4758eee, bf90326): the stale Sales e2e checks and the Sales cases of `WorkflowButton.db.test.tsx` drive
+  the one Sales quotation page up to Issue (helpers in `docs/handoff/e2e/salesPage.mjs`, guarded by
+  `src/components/sales-quotation/salesPageE2eHelpers.dom.test.tsx`). SM10b and the DB copy-notice check stay red
+  until Ehab decides on the copy notice.
+- X3 (59c797a): the empty Eland request list in `elandStageTrack` was the test order; `fresh.sh` runs it after
+  `r2Customer` (`scripts/e2eStepOrder.test.ts`). No app change.
+- Each was planned by the coordinating Opus 5.5 thread, built by Opus 5.5 and approved by a separate Opus 5.5
+  reviewer (X1 round 2, X2 round 3, X3 round 1). Sonnet was not available and was not used.
+
 ## What is open
+- **Ehab runs the final verification** on his machine (`docs/handoff/TESTING_GUIDE.md` section 8.7): the full DB
+  suite, the full e2e button suite, the Sales-to-Issue path, BOM / Drums / Costing data on a fresh database, the Eland
+  VIP request list, the typecheck and the build, with baseline and new failures reported apart.
+- **Waiting for Ehab's decision**: the copy notice after Copy to new version (SM10b and the DB copy-notice check red
+  until then); the Workflow button on the Sales page; the risk that `costingPreview` / `costingScrap` fail on a
+  BOM-less e2e cable; a defence-in-depth fix for the latent customer-scope case in `src/server/customerScope.ts`
+  (unreachable today); the pre-existing raw `pricingSnapshot` in a customer's quotation read.
 - **DB-backed tests not run in the R6 environment**: the Prisma engines could not be downloaded there, so the
-  `*.db.test.ts` files and the server were not run. Pure and jsdom tests ran. Run the full suite on a database (see
-  "How to run the DB tests and the e2e button test" in `docs/handoff/FAILING_TESTS_REPORT.md`).
+  `*.db.test.ts` files and the server were not run. Pure and jsdom tests ran. Run the full suite on a database
+  (`npm run test:full`, `docs/handoff/TESTING_GUIDE.md` section 8.3).
 - **The e2e button test was not run after round 12** (no server or database where R6 was written). The new steps are
   in `docs/handoff/e2e/steps/` and in the `fresh.sh` order.
-- **R0, the old failing tests**: the report is finished; each proposed change waits for the user's approval
-  (`docs/handoff/FAILING_TESTS_REPORT.md`).
+- **R0, the old failing tests**: approved by the user and done in T1 (`docs/handoff/FAILING_TESTS_REPORT.md`).
 - **The live CBE and Westmetall fetch is untested**: both hosts were blocked from every build sandbox. The parsers are
   tested on saved pages; the first live "Refresh from market" (or the e2e step `marketRefresh`) is the real test.
