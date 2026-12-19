@@ -21,7 +21,8 @@ Tested base: commit 77504ee (clean install, 245/245 end-to-end button checks, ts
 
 ## Status per work package
 
-All packages are merged into `technical-office` (R6 377e736, B1 c0477a1, T1 bc78f80, B2 52e15cf; F1 is the last block).
+All packages are merged into `technical-office` (R6 377e736, B1 c0477a1, T1 bc78f80, B2 52e15cf); F1 and the three
+fixes Ehab approved after the first test run on his machine (X1, X2, X3) reach it in the final merge.
 The patches of the 2026-12-18 handoff are history only (`docs/handoff/history/patches/`); what was built is in
 `docs/handoff/WIP_STATE.md`. **How to test on your machine: `docs/handoff/TESTING_GUIDE.md`. Handover:
 `docs/handoff/HANDOVER_REPORT.md`.**
@@ -41,7 +42,10 @@ The patches of the 2026-12-18 handoff are history only (`docs/handoff/history/pa
 | B1 | Sales list filters and Take ownership | Done, Opus review approved | c0477a1 | — |
 | T1 | Old failing tests fixed; one seed for every test account; `npm run test:full` | Done, Opus review approved (round 3) | bc78f80 | — |
 | B2 | Customer reply recorded by Sales for offline customers, Close as lost, Add from catalog | Done, Opus review approved (round 3) | 52e15cf | — |
-| F1 | Test preparation: TESTING_GUIDE, HANDOVER_REPORT, `.env.example`, portable e2e harness, manifest; B1/B2 follow-ups | Built, in review | — | Ehab runs the DB tests, the e2e button test and the build on Ehab's own machine (TESTING_GUIDE) |
+| F1 | Test preparation: TESTING_GUIDE, HANDOVER_REPORT, `.env.example`, portable e2e harness, manifest; B1/B2 follow-ups | Done, Opus review approved (round 3) | final merge | Ehab runs the DB tests, the e2e button test and the build on Ehab's own machine (TESTING_GUIDE section 8.7) |
+| X1 | `npm run import:masters` no longer stops at the BOM step on a fresh database (P2002 on `ImportRecordLink`) | Done, Opus review approved (round 2) | final merge (b0a9777, 965909e, 0defd7e) | Confirm on a fresh database (TESTING_GUIDE section 8.7, part 4) |
+| X2 | Stale Sales e2e checks and `WorkflowButton.db.test.tsx` drive the one Sales quotation page up to Issue | Done, Opus review approved (round 3) | final merge (943c4a9, 4758eee, bf90326) | Confirm by a run; SM10b and the DB copy-notice check stay red until Ehab decides on the copy notice; the Workflow button on the Sales page is Ehab's decision |
+| X3 | Eland D3 e2e request list was empty: test order, not the app | Done, Opus review approved (round 1) | final merge (59c797a) | Confirm by a run of `fresh.sh` |
 
 ### C1: OneFlow alignment (the user's decisions)
 - The user's five decisions:

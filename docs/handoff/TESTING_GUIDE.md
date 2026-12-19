@@ -28,20 +28,21 @@ development database `energya_dev`; steps 14-17 use the e2e database `eland_e2e`
 3. Install jsdom into `.e2e-work/tools`: `npm i --prefix .e2e-work/tools jsdom@31.3.0` (section 2). No variable and no
    symlink is needed: the old machine paths (`/home/user/...`) are gone from the scripts and tests.
 4. Copy `.env.example` to `.env` and fill the placeholders for `energya_dev` (section 3). Never commit `.env`.
-5. Create the login role and the databases `energya_dev` and `eland_e2e` (section 4).
+5. Create the login role and the databases `energya_dev`, `eland_e2e` and `eland_test` (section 4; `eland_test` is
+   the fresh database of the final check in section 8.7).
 6. In the shell: `DATABASE_URL` and `DATABASE_URL_UNPOOLED` (the same value, `energya_dev`), then
    `TEST_ACCOUNTS_PASSWORD` and `ADMIN_SEED_PASSWORD` at hidden prompts (sections 4 and 6). Both passwords in the
    shell only, never in a file.
 7. Migrations: `npx prisma migrate deploy`, `npx prisma generate`, `npx prisma migrate status` (section 5).
 8. The standard seed: `npx prisma db seed`, with `ADMIN_SEED_PASSWORD` set (section 6, step 1).
-9. The official master workbooks: `npm run import:masters` (section 6, step 2). **Known bug on a fresh database**: it
-   stops at the BOM import (read the warning in section 6 before you go on).
+9. The official master workbooks: `npm run import:masters` (section 6, step 2). On a fresh database it prints Raw
+   Materials 74, Cables 432, BOM 4822 (164 skipped, 81 duplicate observations) and Drums 103.
 10. The costing masters: `npx tsx scripts/importCostSheetMasters.ts` (dry run), then the same with `--apply`
-    (section 6, step 3). Without it costing fails with `SETTINGS_MISSING`.
+    (section 6, step 3), always **after** step 9. Without it costing fails with `SETTINGS_MISSING`.
 11. Every test account: `npm run seed:test-accounts` (section 6, step 4).
 12. Typecheck and the tests without a database (sections 8.1 and 8.2).
-13. The full suite: `npm run test:full` (section 8.3; read its note on the import bug: until it is fixed, run it with
-    `TEST_FULL_SKIP_PREPARE=1` on the database you prepared in steps 7-11).
+13. The full suite: `npm run test:full` (section 8.3), with `ADMIN_SEED_PASSWORD` and `TEST_ACCOUNTS_PASSWORD` still
+    set. It runs migrate, seed, `import:masters` and the account seed again (all safe to repeat), then the suite.
 14. Switch `DATABASE_URL` / `DATABASE_URL_UNPOOLED` to `eland_e2e` (a name that ends in `_e2e`; the e2e harness
     refuses any other) and prepare it: migrations, `npx prisma db seed`, `npm run seed:test-accounts`,
     `npx tsx docs/handoff/e2e/seedContainers.mts` (section 8.4). `fresh.sh` does **not** seed the accounts or the
@@ -50,8 +51,9 @@ development database `energya_dev`; steps 14-17 use the e2e database `eland_e2e`
 15. Stop `npm run dev` (or `export E2E_PORT=3850`), then start the e2e server:
     `MARKET_PRICE_AUTO_FETCH=off bash docs/handoff/e2e/server.sh` (section 8.4).
 16. `bash docs/handoff/e2e/fresh.sh 2>&1 | tee e2e.log`, then `bash docs/handoff/e2e/stop.sh` (section 8.4; read its
-    note on the stale Sales checks).
+    notes on the checks expected to fail).
 17. `npm run build` (section 8.5), then the app by hand per role (sections 9 and 10) on `energya_dev`.
+18. The final verification of round 12 and the report with baseline and new failures apart (section 8.7).
 
 ---
 
@@ -160,11 +162,12 @@ psql -U postgres -h localhost -c "CREATE ROLE eland_app LOGIN CREATEDB"
 psql -U postgres -h localhost -c "\password eland_app"
 psql -U postgres -h localhost -c "CREATE DATABASE energya_dev OWNER eland_app"
 psql -U postgres -h localhost -c "CREATE DATABASE eland_e2e OWNER eland_app"
+psql -U postgres -h localhost -c "CREATE DATABASE eland_test OWNER eland_app"
 ```
 - `energya_dev`: the app by hand and `npm run test:full` (this name also lets the Import Center tests run; they
   refuse every other name on purpose).
 - `eland_e2e`: the e2e button harness only (its reset **deletes every quotation** on it).
-- Optional `eland_test` for a second test database.
+- `eland_test`: a second, fresh test database for the import check of section 8.7 (part 4).
 
 URL format (the same for both variables):
 ```
@@ -271,21 +274,20 @@ Run these in this order, after the migrations (section 5), in the shell where `D
    npm run import:masters
    ```
 
-   > **Known bug on a fresh database: not fixed yet, waiting for Ehab's decision.**
-   > Found by the first test run on Ehab's machine (commit 7239939). On an empty database the BOM import fails with
-   > Prisma **P2002** (unique constraint on `ImportRecordLink` (`batchId`, `entityType`, `sourceKey`)). Cause (reported by
-   > the test session, and the code reads that way):
-   > in `persistImportTransaction` (`src/server/masterDataRepository.ts`, the `kind === 'boms'` branch, around lines
-   > 1620-1642) the `findMany` of the batch's BOM lines and the `createImportRecordLink` loop sit **inside** the
-   > 500-row chunk loop instead of after it, so from the second chunk on the lines of the earlier chunks get a second
-   > link. The script then stops with exit code 1: Raw Materials and Cables are saved (each in its own transaction),
-   > but **no BOM line** is saved and the **Drums step never runs**.
-   > Effect: every test and screen that needs a BOM or a drum fails; the test run saw, among others,
-   > `cableBomConflictGovernance` (0 conflicts instead of 81), the increment 4/5/11/12 tests, foreign-key errors in the
-   > costing-run tests, time-outs in `TechQuotePageButtons.db.test.tsx`, and (as the test session linked them) the e2e
-   > steps `costingPreview` and `costingScrap`. Because `npm run test:full` stops at the first failing step, it also
-   > stops at this step on a fresh database (section 8.3). The code fix waits for Ehab's decision; keep the output of
-   > the failing run.
+   It prints one line per step (`label`, `valid`, `errors`, `skipped`, `duplicates`) and a `READINESS` block. On a
+   fresh database expect: `RAW_MATERIAL` valid **74**, `CABLE` valid **432**, `BOM` valid **4822** with **164**
+   skipped and **81** duplicates (BOM duplicate observations), `DRUM` valid **103**. A step whose rows have errors
+   stops the run before anything of that step is written (`MasterImportStepError`).
+
+   **Fixed in round 12 (X1).** The first test run on Ehab's machine (commit 7239939) found that on a fresh database
+   this command failed at the BOM step with Prisma **P2002** on `ImportRecordLink` (`batchId`, `entityType`,
+   `sourceKey`): the link loop sat inside the 500-row chunk loop, so the second chunk linked the first chunk's lines
+   again, the whole BOM transaction rolled back (0 BOM lines) and the Drums step never ran. Now
+   `src/server/bomImportLines.ts` writes every chunk first and then links each line once; the steps live in
+   `src/server/masterImportSequence.ts` (`scripts/importAllMasters.ts` calls it).
+   **Running it again is safe**: each run gets a new batch number, lines that already exist are skipped
+   (`skipDuplicates`) and get no new link, drums and raw materials are updated in place. A re-run does **not** update
+   the consumption of an existing BOM line (existing behaviour, not changed).
 
 3. **The costing masters from OneFlow** (`scripts/importCostSheetMasters.ts`). **Required** for any costing: in the
    setup of the app and of `test:full` it is the only script that creates the **ACTIVE Costing Estimate Setting** (overheads MOH, Finance and G&A, insurance
@@ -442,7 +444,7 @@ jsdom suites show as skipped, not passed.
 2. `prisma db seed`
 3. `scripts/importAllMasters.ts` (official master workbooks)
 4. `scripts/seedAllTestAccounts.ts` (every test account; needs `TEST_ACCOUNTS_PASSWORD`)
-5. `scripts/runRegisteredTests.mjs`: every file in `scripts/registered-tests.txt` (561 files), one process each.
+5. `scripts/runRegisteredTests.mjs`: every file in `scripts/registered-tests.txt` (565 files), one process each.
 
 bash:
 ```bash
@@ -460,25 +462,33 @@ $env:TEST_ACCOUNTS_PASSWORD = Read-Host 'Test accounts password' -MaskInput
 $env:ADMIN_SEED_PASSWORD = Read-Host 'Admin seed password' -MaskInput
 npm run test:full 2>&1 | Tee-Object test-full.log
 ```
-Options: `TEST_FULL_SKIP_PREPARE=1` skips steps 1-4 on a database already prepared; `TEST_TIMEOUT_MS` and
-`TEST_FILE_TIMEOUT_MS` change the per-test (60 s) and per-file (180 s) limits. `npm test` runs step 5 only.
-Expected end: `[test] completed 561 files; failed 0`. Known exceptions: the Import Center tests run only on a
-database named exactly `energya_dev` (test:full prints a note otherwise), and `importCenter/routes.http` needs
-`data/c2-source/Energya_C2_Data_1_Cables_Drums.xlsx`, which is not in the repository (test:full prints a note when it
-is missing). Each failing file is printed as `[test] <file> exited with status 1`; send those lines and the log.
+Options: `TEST_FULL_SKIP_PREPARE=1` skips steps 1-4 on a database already prepared (a general option, for a second
+run on the same database); `TEST_TIMEOUT_MS` and `TEST_FILE_TIMEOUT_MS` change the per-test (60 s) and per-file
+(180 s) limits. `npm test` runs step 5 only.
+Expected end: `[test] completed 565 files; failed <n>`, where the failing files are only the known ones:
+`src/components/quotation-flow/WorkflowButton.db.test.tsx` (its test "a notice on the page confirms the copy" is
+expected to fail until Ehab decides on the copy notice, section 8.4); the Import Center tests when the database is not
+named exactly `energya_dev` (test:full prints a note otherwise); and `importCenter/routes.http` when
+`data/c2-source/Energya_C2_Data_1_Cables_Drums.xlsx`, which is not in the repository, is missing (test:full prints a
+note). Each failing file is printed as `[test] <file> exited with status 1`; send those lines and the log, and sort
+them as section 8.7 says. Expect about **41 skipped** tests when the C2 workbooks (`data/c2-source/`) and OneFlow's
+`CostSheet.html` (`ONEFLOW_COSTSHEET_HTML`) are not on the machine (the list is in `HANDOVER_REPORT.md`, "Reconciling
+that run's numbers and accounts").
 
-Before you run it, three things from the first test run on Ehab's machine (commit 7239939):
+Before you run it, from the first test run on Ehab's machine (commit 7239939):
 - **`ADMIN_SEED_PASSWORD`** must be set in the same shell (as above, the same value the administrator was created
   with): step 2 creates `admin@energya.com` only when it is set, and about 35 tests sign in with it. Without it they
   fail with 401 (section 6, step 1).
 - **The costing masters**: `test:full` does not run `scripts/importCostSheetMasters.ts`. Run it with `--apply` on
-  the database first (section 6, step 3), or the costing tests fail with `SETTINGS_MISSING`.
-- **The import bug**: on a fresh database step 3 (`scripts/importAllMasters.ts`) fails at the BOM import (section 6,
-  step 2, warning) and `test:full` stops there. Until the bug is fixed (not fixed yet, waiting for Ehab's decision),
-  prepare the database by hand (section 6, steps 1-4: `import:masters` then saves the Raw Materials and Cables and
-  stops) and run the suite with `TEST_FULL_SKIP_PREPARE=1`; the tests that need BOM lines or drums are then expected
-  to fail. That first run (commit 7239939, before T1, B1, B2 and F1, with these three gaps) gave **4266 of 4467 tests
-  passing, 65 failing, 93 cancelled, 43 skipped**.
+  the database first, after `import:masters` (section 6, step 3), or the costing tests fail with `SETTINGS_MISSING`.
+- **The import bug is fixed (X1)**: step 3 now completes on a fresh database and is safe to run again (section 6,
+  step 2), so `test:full` runs its preparation as usual.
+
+That first run (commit 7239939, before T1, B1, B2, F1, X1, X2 and X3, with the import bug and the two setup gaps
+above) gave **4266 passing, 65 failing, 93 cancelled and 43 skipped, of 4467 tests** (4266 + 65 + 93 + 43 = 4467).
+The 43 skipped tests did not run because of their own `skip` condition: inferred from the code, 37 Import Center
+tests without the C2 workbooks, 4 OneFlow CostSheet parity tests without OneFlow's files, and 2 `increment8.bom` tests
+without the official BOM import (the X1 bug); details in the handover report.
 
 ### 8.4 The e2e button harness (every role, the real buttons)
 `docs/handoff/e2e/` (bash scripts: run them in Git Bash or WSL on Windows). It drives the real UI bundle in jsdom
@@ -565,8 +575,10 @@ the same port and start checks as `server.sh`).
 The step `marketRefresh` reaches the Central Bank of Egypt and Westmetall pages from your machine: on a normal
 internet connection it saves **draft** prices in `eland_e2e` (nothing is approved).
 
-Results of the first run on Ehab's machine (commit 7239939, before T1, B1, B2 and F1): **226 of 238 checks passed**.
-Two findings there are not fixed yet:
+Results of the first run on Ehab's machine (commit 7239939, before T1, B1, B2, F1, X1, X2 and X3): **226 of 238
+checks passed**. The 12 that did not, as that session's findings describe them (the exact list is in its
+`last-report.json`): the 9 stale Sales checks (X2, below), `costingPreview` and `costingScrap` (linked by the session
+to the BOM import bug, fixed in X1; see the note below) and the Eland D3 request list (X3, below).
 
 > **Stale Sales checks: updated in round 12 (X2), to be confirmed by a run on Ehab's machine.**
 > Some e2e steps and one DB click test waited for `data-testid="sales-path-detail"` (the path detail of the old
@@ -594,10 +606,20 @@ Two findings there are not fixed yet:
 > for each sent request (customerStage)" saw **0 requests** for the Eland customer. The cause is the run order, not
 > the app: the step only reads the Eland customer's own requests, `resetFlow.mts` removes every quotation before the
 > run, every Sales step before it uses Energya Standard Test Customer or Energya Offline Test Customer, and the only
-> step that makes an Eland request, `r2Customer`, ran after it (on 7239939 it was not in the default order at all).
+> step that makes an Eland request is `r2Customer`. `r2Customer` was not in 7239939's `ORDER_DEFAULT`; if that session
+> ran the r2 steps, they ran after `elandStageTrack`.
 > `fresh.sh` now runs `elandStageTrack` after `r2Customer` and `r2VipInternal` (guarded by
 > `scripts/e2eStepOrder.test.ts`). The step now also notes the HTTP status and the requests it read, and checks that
-> the inquiry `r2Customer` opened is in the customer's list. Run alone, run `r2Customer` first.
+> the inquiry `r2Customer` opened is in the customer's list. Run alone, run `r2Customer` first. No app code changed.
+
+> **`costingPreview` and `costingScrap`: a remaining risk, waiting for Ehab's decision.** The BOM import bug they were
+> linked to is fixed (X1), but `fresh.sh` does not run `import:masters` on the e2e database: `seedMasters.mts` adds its
+> own e2e cables, some without a BOM. If quotation qa's cable is matched to one of those, these two steps can still
+> fail for that reason. Report such a failure with its check line; it is this known risk, not a new failure.
+
+> **The Workflow button on the Sales page** (waiting for Ehab's decision): the Sales quotation page has had no Workflow
+> button since R2; the same facts are on its Technical Office & Costing tab, and the Sales cases of
+> `WorkflowButton.db.test.tsx` read them there.
 
 ### 8.5 The production build
 ```bash
@@ -616,6 +638,68 @@ Another output file: `npm run manifest -- <file>`. The build line comes from `--
 npm run manifest -- MANIFEST.md --build "passed at $(git rev-parse --short HEAD)"
 ```
 `MANIFEST.md` is not git-ignored, so it can be committed with a release; it is not regenerated by any other command.
+
+### 8.7 Final verification of round 12, and baseline failures apart from new ones
+Run on the final commit, after the setup (checklist steps 1-11), in this order. The handover report's "Steps for Ehab
+in Claude Code" (steps 10-16) are the same steps.
+
+1. **The full DB suite**: `npm run test:full 2>&1 | tee test-full.log` on `energya_dev` (section 8.3). Keep the log.
+2. **The full e2e button suite**: `bash docs/handoff/e2e/fresh.sh 2>&1 | tee e2e.log` on `eland_e2e` (section 8.4).
+   Keep `e2e.log` and `.e2e-work/logs/last-report.json`.
+3. **The Sales-to-Issue path**: in `e2e.log`, every check of `salesSendTO`, `salesOfferHeader`, `fullPathApproved`,
+   `fullPathNewCable` and `r2ManagerApprovePricing` passes (Sales > Technical Office > Costing done > Create draft >
+   Price > Approve pricing by a Sales manager > Issue, on the one Sales quotation page). Then once by hand on
+   `energya_dev` with `npm run dev`: section 10.1 rows 2-15 as `sales.local.1`, with the pricing approved by
+   `sales.local.manager` between rows 14 and 15 (section 10.2 row 4); the Technical Office and Costing steps in
+   between as sections 10.3 and 10.5 describe.
+4. **BOM, Drums and Costing data on a fresh database** (`eland_test`, created empty in section 4). In a shell where
+   `DATABASE_URL` and `DATABASE_URL_UNPOOLED` both name `eland_test`, with `ADMIN_SEED_PASSWORD` set:
+   ```bash
+   npx prisma migrate deploy
+   npx prisma db seed
+   npm run import:masters 2>&1 | tee import-1.log
+   psql -U eland_app -h localhost -d eland_test -c 'SELECT
+     (SELECT count(*) FROM "RawMaterial") AS raw_materials,
+     (SELECT count(*) FROM "CableMaster") AS cables,
+     (SELECT count(*) FROM "CableBomLine") AS bom_lines,
+     (SELECT count(*) FROM "DrumMaster") AS drums,
+     (SELECT count(*) FROM "BomDuplicateObservation") AS bom_duplicates,
+     (SELECT count(*) FROM "ImportRecordLink" WHERE "entityType" = '"'"'CableBomLine'"'"') AS bom_links'
+   npm run import:masters 2>&1 | tee import-2.log
+   # run the same psql query again
+   npx tsx scripts/importCostSheetMasters.ts
+   npx tsx scripts/importCostSheetMasters.ts --apply
+   psql -U eland_app -h localhost -d eland_test -c 'SELECT count(*) FROM "CostingEstimateSetting" WHERE status = '"'"'ACTIVE'"'"''
+   ```
+   (Run these in Git Bash or WSL, like the e2e scripts. `psql` takes the connection as `-U`/`-h`/`-d` here, because it
+   does not accept the `?schema=public` part of `DATABASE_URL`; it asks for the password.)
+   Expected: `import-1.log` has no error and its step lines read `RAW_MATERIAL` valid 74, `CABLE` valid 432, `BOM`
+   valid 4822 with 164 skipped and 81 duplicates, `DRUM` valid 103. The first query: raw_materials **74**, cables
+   **432**, bom_lines **4822**, drums **103**, bom_duplicates **81**, bom_links **4822**. After the second run
+   (`import-2.log`, a new batch number, no error) the same query gives the **same numbers** (no duplicate lines, no
+   second link). The last query gives **1** (one ACTIVE Costing Estimate Setting). Without OneFlow's files the cost
+   sheet import uses its built-in defaults (section 6, step 3); pass `--dump <file> --seed <file>` for real figures.
+5. **The Eland VIP request list**: in `e2e.log`, the checks of `elandStageTrack` pass (it runs after `r2Customer`, which
+   makes the Eland request); the step also prints the HTTP status and the requests it read. Then by hand on
+   `energya_dev` as `customer.vip`: section 10.12 rows 1-3 (send a request; it is listed with "Where your request is").
+6. **Typecheck and the production build**: section 8.1 (expect `[tsc] No new errors.`) and section 8.5
+   (`npm run build`, no error).
+7. **Report**, with baseline failures and new failures in two separate lists.
+
+**How to tell a baseline failure from a new one.** Compare per test file and per check, not by totals (the suite has
+565 registered files now, 541 at 7239939).
+- The baseline is the first run on Ehab's machine, commit 7239939: 4266 pass, 65 fail, 93 cancelled, 43 skipped of
+  4467 tests; 226 of 238 e2e checks (section 8.3 and 8.4, and its logs). Its causes that round 12 removed: the BOM
+  import bug (X1), `ADMIN_SEED_PASSWORD` and the cost sheet import not documented (now section 6), the stale Sales
+  checks (X2), the Eland D3 order (X3). A failure with one of these causes now is **new** (the fix did not hold).
+- **Expected to fail (known, report under baseline)**: e2e **SM10b** and the DB test "a notice on the page confirms
+  the copy" in `WorkflowButton.db.test.tsx` (the copy notice, waiting for Ehab's decision); the Import Center tests on
+  a database not named `energya_dev`; `importCenter/routes.http` without the C2 workbook; **VIP9** if it fails because
+  the customer gets no notification on engineer assignment (D3); `costingPreview` / `costingScrap` if they fail
+  because qa's cable is one of the e2e cables without a BOM (section 8.4). About 41 skipped tests (section 8.3) are
+  not failures.
+- **Any other failure**: if the same test or check failed in the 7239939 run for the same reason, list it under
+  baseline; otherwise list it as **new**, with the file or check, the test name and the first lines of its error.
 
 ## 9. Opening the app in the browser
 
@@ -791,6 +875,15 @@ Technical Office for Local, Export Europe and Export Africa, each with a manager
 all three; Costing, Procurement and Planning), 15 **role test** accounts (one per role, including the Standard and the
 Eland customer), and 9 **development personas**.
 
+**Against Ehab's 45-account list** (checked in round 12): all 45 are in `TEST_ACCOUNTS.md` with the same name, role,
+department and team; the one addition is `to.local.supervisor@energya.local`, so 46. `npm run seed:test-accounts`
+creates all 46 (the two administrator personas only with `ADMIN_SEED_PASSWORD`); `npx prisma db seed` creates only
+the development personas; `docs/handoff/e2e/seedRoleAccounts.mts` is the same seed as `seed:test-accounts` for an
+`_e2e` database. Every one of the app's 15 roles has an account (Planning only `planning.flow.1`); there is no
+Planning manager role, and only Technical Office: Local has a supervisor account. The first run on Ehab's machine
+(7239939) reported 21 accounts seeded: the Quotation Flow accounts of that commit (`seed:test-accounts` came in T1). Details: `HANDOVER_REPORT.md`, "Reconciling that
+run's numbers and accounts".
+
 Safe setup:
 1. Never put the password in a file in the repository, in `.env`, in a commit message, a ticket or a chat. Set it only
    in the shell (hidden prompt, section 6) or in a file **outside** the repository (or under the git-ignored
@@ -831,12 +924,11 @@ Menus and landing pages per role: `src/domain/internalNavPolicy.ts` (`ROLE_TABS`
 - **Prisma engines**: downloaded by `npm ci` / `prisma generate` from `binaries.prisma.sh`.
 
 ## Known limitations
-- **Found by the first test run on Ehab's machine (commit 7239939), not fixed yet, waiting for Ehab's decision**:
-  `npm run import:masters` fails at the BOM import on a fresh database (no BOM lines, the Drums step never runs;
-  section 6, step 2). The Sales e2e checks and `WorkflowButton.db.test.tsx` that waited for the removed
-  `data-testid="sales-path-detail"` were updated to the one Sales quotation page in round 12 (X2), to be confirmed by
-  a run (section 8.4). The Eland D3 request list showed 0 requests in `elandStageTrack` because no step had made an
-  Eland request yet (test order; fixed in `fresh.sh`, section 8.4).
+- **Found by the first test run on Ehab's machine (commit 7239939), fixed in round 12, to be confirmed by a run**:
+  the `npm run import:masters` BOM import on a fresh database (X1, section 6, step 2); the Sales e2e checks and
+  `WorkflowButton.db.test.tsx` that waited for the removed `data-testid="sales-path-detail"`, now on the one Sales
+  quotation page up to Issue (X2, section 8.4); the Eland D3 request list that showed 0 requests in
+  `elandStageTrack` because no step had made an Eland request yet (X3, test order; fixed in `fresh.sh`, section 8.4).
 - **Expected to fail until the product decides on the copy notice (waiting for Ehab's decision)**: e2e check SM10b
   and the `WorkflowButton.db.test.tsx` test "a notice on the page confirms the copy". After Copy to new version the
   Sales quotation page is mounted again for the new version (`key={inquiryId}`) and drops the notice that confirms
@@ -844,6 +936,16 @@ Menus and landing pages per role: `src/domain/internalNavPolicy.ts` (`ROLE_TABS`
 - **Steps the first run showed were missing from the instructions, now documented**: `ADMIN_SEED_PASSWORD` for the
   seed and the DB tests (section 6, step 1) and `scripts/importCostSheetMasters.ts --apply` for the Costing Estimate
   Setting (section 6, step 3).
+- **Waiting for Ehab's decision**: whether the Workflow button comes back to the Sales quotation page (gone since R2;
+  the facts are on Technical Office & Costing); and the remaining risk that the e2e steps `costingPreview` and
+  `costingScrap` fail when qa's cable is one of the e2e cables without a BOM (section 8.4).
+- **`import:masters` re-run**: it does not update the consumption of a BOM line that already exists (existing
+  behaviour, kept in X1).
+- **Pre-existing, latent, report only**: in `src/server/customerScope.ts` (lines 42-45) a customer user with two or
+  more ACTIVE customer links gets an empty scope, and `inquiryListWhere` (`src/server/commercialRepository.ts`
+  lines 494-498) would then add no customer filter. It cannot be reached today: `requireInquiryAuth` calls
+  `assertCustomerBusinessScope`, which answers 403 for the `ambiguous` status first. A defence-in-depth fix waits for
+  Ehab.
 - **Not run where it was built**: the Prisma engine download host was blocked in the cloud build environment, so the
   server, every DB-backed test (`*.db.test.ts` and any test that opens Prisma), `npm run test:full`, the migrations,
   the seeds and the e2e button harness were written and typechecked but **never run** there. They must be run on your

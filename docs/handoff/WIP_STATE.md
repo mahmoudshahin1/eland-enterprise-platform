@@ -1,7 +1,8 @@
 # State of the work (round 12)
 
 Every package of round 12 is built, reviewed by a separate Opus reviewer until approved, and merged into
-`technical-office` (last merges: R6 377e736, B1 c0477a1, T1 bc78f80, B2 52e15cf; F1 is the last block). The patches
+`technical-office` (last merges: R6 377e736, B1 c0477a1, T1 bc78f80, B2 52e15cf; F1, X1, X2 and X3 come in the
+final merge). The patches
 handed over on 2026-12-18 are kept as history only in `docs/handoff/history/patches/`.
 **Testing on your machine: `docs/handoff/TESTING_GUIDE.md`. Handover with every block: `docs/handoff/HANDOVER_REPORT.md`.**
 
@@ -88,7 +89,30 @@ handed over on 2026-12-18 are kept as history only in `docs/handoff/history/patc
   lost, Add from catalog. F1: the testing guide, the handover report, `.env.example`, the portable e2e harness, `npm
   run manifest`, and small B1/B2 follow-ups. Details per block: `docs/handoff/HANDOVER_REPORT.md`.
 
+## X1, X2 and X3: the fixes Ehab approved after the first test run on his machine (commit 7239939)
+- X1 (b0a9777, 965909e, 0defd7e): `npm run import:masters` no longer stops at the BOM step on a fresh database. The
+  link loop sat inside the 500-row chunk loop (since the root commit 48aac04), so the second chunk linked the first
+  chunk's lines again (P2002), the BOM transaction rolled back and Drums never ran. `src/server/bomImportLines.ts`
+  writes every chunk, then links each line once; the steps moved unchanged into `src/server/masterImportSequence.ts`.
+  Re-run safe. Expected on a fresh database: Raw Materials 74, Cables 432, BOM 4822 (164 skipped, 81 duplicate
+  observations), Drums 103.
+- X2 (943c4a9, 4758eee, bf90326): the stale Sales e2e checks and the Sales cases of `WorkflowButton.db.test.tsx` drive
+  the one Sales quotation page up to Issue (helpers in `docs/handoff/e2e/salesPage.mjs`, guarded by
+  `src/components/sales-quotation/salesPageE2eHelpers.dom.test.tsx`). SM10b and the DB copy-notice check stay red
+  until Ehab decides on the copy notice.
+- X3 (59c797a): the empty Eland request list in `elandStageTrack` was the test order; `fresh.sh` runs it after
+  `r2Customer` (`scripts/e2eStepOrder.test.ts`). No app change.
+- Each was planned by the coordinating Opus 5.5 thread, built by Opus 5.5 and approved by a separate Opus 5.5
+  reviewer (X1 round 2, X2 round 3, X3 round 1). Sonnet was not available and was not used.
+
 ## What is open
+- **Ehab runs the final verification** on his machine (`docs/handoff/TESTING_GUIDE.md` section 8.7): the full DB
+  suite, the full e2e button suite, the Sales-to-Issue path, BOM / Drums / Costing data on a fresh database, the Eland
+  VIP request list, the typecheck and the build, with baseline and new failures reported apart.
+- **Waiting for Ehab's decision**: the copy notice after Copy to new version (SM10b and the DB copy-notice check red
+  until then); the Workflow button on the Sales page; the risk that `costingPreview` / `costingScrap` fail on a
+  BOM-less e2e cable; a defence-in-depth fix for the latent customer-scope case in `src/server/customerScope.ts`
+  (unreachable today); the pre-existing raw `pricingSnapshot` in a customer's quotation read.
 - **DB-backed tests not run in the R6 environment**: the Prisma engines could not be downloaded there, so the
   `*.db.test.ts` files and the server were not run. Pure and jsdom tests ran. Run the full suite on a database
   (`npm run test:full`, `docs/handoff/TESTING_GUIDE.md` section 8.3).

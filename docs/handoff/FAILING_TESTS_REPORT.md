@@ -61,12 +61,16 @@ export DATABASE_URL_UNPOOLED="$DATABASE_URL"
 npx prisma migrate deploy
 npx prisma db seed
 npm run import:masters                               # the official master workbooks (scripts/importAllMasters.ts)
+npx tsx scripts/importCostSheetMasters.ts --apply    # the Costing Estimate Setting; after import:masters
 export TEST_ACCOUNTS_PASSWORD=<the sample accounts' password>
 npm run seed:test-accounts                           # every test account (docs/handoff/TEST_ACCOUNTS.md)
 npx tsx --test --test-concurrency=1 $(cat scripts/registered-tests.txt)
 ```
+Set `ADMIN_SEED_PASSWORD` in the shell before the seed and keep it set for the tests (the seed creates
+`admin@energya.com` only when it is set). Since round 12 X1, `npm run import:masters` completes on a fresh database
+(it used to stop at the BOM step) and is safe to run again.
 Or in one command: `npm run test:full` (migrate, seed, official masters, every test account, then the registered
-suite; `TEST_FULL_SKIP_PREPARE=1` skips the preparation on a database already prepared). It refuses when
+suite; it does not run `importCostSheetMasters.ts`; `TEST_FULL_SKIP_PREPARE=1` skips the preparation on a database already prepared). It refuses when
 `NODE_ENV=production`, and unless the database name ends in `_test`, `_dev` or `_e2e` or `TEST_FULL_CONFIRM_DB` equals
 the database name; it warns when the database host is not localhost.
 The jsdom click tests (`*.dom.test.tsx`) need jsdom in `<repo>/.e2e-work/tools/node_modules`

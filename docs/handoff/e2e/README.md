@@ -36,9 +36,11 @@ tied to one machine. Full instructions: `docs/handoff/TESTING_GUIDE.md`, section
 
 Last full result on 77504ee: 245/245 checks. The R6 steps below were written on cce5833, and `allAccountsSignIn`
 (and the `r2*` steps in the default order) on round 12 T1. The first run on Ehab's machine, on commit 7239939 (before
-T1, B1, B2 and F1, so without `allAccountsSignIn`, the B1/B2 steps and the F1 harness changes): **226/238 checks**.
+T1, B1, B2, F1, X1, X2 and X3, so without `allAccountsSignIn`, the B1/B2 steps and the F1 harness changes):
+**226/238 checks**. The 12 that did not, as that session's findings describe them: the 9 stale Sales checks,
+`costingPreview`, `costingScrap` and the Eland D3 request list (exact list: its `last-report.json`).
 
-### Known failures from that run (not fixed yet, waiting for Ehab's decision)
+### What round 12 did about that run's failures (X1, X2, X3; to be confirmed by a run)
 - **Stale Sales checks: updated (round 12, X2), not yet run on Ehab's machine.** These steps waited for
   `data-testid="sales-path-detail"`, the path detail of the old Sales list, or for the register's "Overview" and
   "Quotation" tabs and its `sales-technical-path-bar`, all gone since the one Sales quotation page (r2, commits
@@ -47,13 +49,20 @@ T1, B1, B2 and F1, so without `allAccountsSignIn`, the B1/B2 steps and the F1 ha
   `fullPathApproved` and `fullPathNewCable` (Create draft and Price by the owner, Approve pricing by a Sales manager
   as D2 requires, Issue by the owner, every step pressed in the page header) and `r2ManagerApprovePricing`; and
   `src/components/quotation-flow/WorkflowButton.db.test.tsx` (the Sales cases). Each asserts the same business fact
-  on the current page as before (see the X2 report).
+  on the current page as before (HANDOVER_REPORT, block 15).
+- **Expected to fail until Ehab decides on the copy notice**: **SM10b** ("A notice confirms the copy", step
+  `r2SalesManager`), and the DB click test "a notice on the page confirms the copy" in `WorkflowButton.db.test.tsx`.
+  The Sales quotation page is mounted again for the new version (`key={inquiryId}`) and drops the notice. They stay
+  red, not skipped (TESTING_GUIDE section 8.4).
 - **`costingPreview` and `costingScrap`** failed in that run; the test session linked them to the `npm run
-  import:masters` BOM import bug (TESTING_GUIDE section 6, step 2: no BOM lines, no drums).
+  import:masters` BOM import bug, which is **fixed (X1**, TESTING_GUIDE section 6, step 2). A risk remains, waiting for
+  Ehab's decision: `fresh.sh` does not run `import:masters` on the e2e database, and `seedMasters.mts` adds e2e cables
+  of which some have no BOM; if qa's cable is matched to one of those, these two steps can still fail for that reason.
 - **Eland D3 request list (fixed in the order, X3)**: in `elandStageTrack` the check "Eland D3: the request list
   carries a stage for each sent request (customerStage)" saw 0 requests, because no step before it made an Eland
-  request (`resetFlow.mts` removes every quotation; only `r2Customer` makes one, and it ran later). `fresh.sh` now runs
-  `elandStageTrack` after `r2Customer` and `r2VipInternal` (`scripts/e2eStepOrder.test.ts`).
+  request (`resetFlow.mts` removes every quotation; only `r2Customer` makes one; it was not in 7239939's
+  `ORDER_DEFAULT`, and if that session ran the r2 steps, they ran after `elandStageTrack`). `fresh.sh` now runs
+  `elandStageTrack` after `r2Customer` and `r2VipInternal` (`scripts/e2eStepOrder.test.ts`). No app code changed.
 
 ## Steps (plan order, as in `fresh.sh`)
 | Step | File | What it presses and checks |
