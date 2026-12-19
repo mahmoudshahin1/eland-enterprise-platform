@@ -134,6 +134,28 @@ export function hasConfirmedQuantity(choice: LineChoice | undefined): boolean {
 export interface ReadinessCheck {
   ok: boolean;
   text: string;
+  /** A warning: shown in the panel, never blocks saving. */
+  warning?: boolean;
+}
+
+/**
+ * The Cable Master number a chosen line is saved with, or null when it is saved as free text or a design request.
+ * The commit route uses the same rule: an EXISTS or CLOSE line with a material number becomes a catalog line.
+ */
+export function committedCableCode(p: Pick<IntakeProposalDto, 'outcome'>, choice: LineChoice | undefined): string | null {
+  if (p.outcome !== 'EXISTS' && p.outcome !== 'CLOSE') return null;
+  const code = choice?.materialNumber?.trim();
+  return code || null;
+}
+
+/** Cable Master numbers that two or more chosen lines point at, in the order they first appear. */
+export function duplicateCableCodes(chosen: IntakeProposalDto[], choices: Record<number, LineChoice>): string[] {
+  const seen = new Map<string, number>();
+  for (const p of chosen) {
+    const code = committedCableCode(p, choices[p.lineNo]);
+    if (code) seen.set(code, (seen.get(code) ?? 0) + 1);
+  }
+  return [...seen].filter(([, n]) => n > 1).map(([code]) => code);
 }
 
 export function readinessChecks(
@@ -142,17 +164,32 @@ export function readinessChecks(
   choices: Record<number, LineChoice>
 ): ReadinessCheck[] {
   const missingQty = chosen.filter((p) => !hasConfirmedQuantity(choices[p.lineNo]));
-  return [
+  const checks: ReadinessCheck[] = [
     { ok: !!details.customer, text: 'Customer chosen from Customer Master' },
     { ok: !!details.neededBy, text: 'Needed-by date set' },
     { ok: chosen.length > 0, text: `At least one line chosen (${chosen.length})` },
     { ok: chosen.length > 0 && missingQty.length === 0, text: 'Every chosen line has a confirmed quantity' },
   ];
+  // The server accepts the same cable on two lines (for example two lengths), so this only warns.
+  const duplicates = duplicateCableCodes(chosen, choices);
+  if (duplicates.length) {
+    checks.push({
+      ok: false,
+      warning: true,
+      text: `The same cable is on more than one chosen line: ${duplicates.join(', ')}. Check this is intended; you can still save.`,
+    });
+  }
+  return checks;
 }
 
-/** The tooltip on a disabled button: what is still missing, or undefined when ready. */
+/** Every check that blocks saving is met (warnings do not block). */
+export function isReadyToSave(checks: ReadinessCheck[]): boolean {
+  return checks.every((c) => c.ok || c.warning);
+}
+
+/** The tooltip on a disabled button: what is still missing, or undefined when ready. Warnings are not listed. */
 export function stillNeededText(checks: ReadinessCheck[]): string | undefined {
-  const missing = checks.filter((c) => !c.ok);
+  const missing = checks.filter((c) => !c.ok && !c.warning);
   return missing.length ? `Still needed: ${missing.map((c) => c.text).join('; ')}` : undefined;
 }
 

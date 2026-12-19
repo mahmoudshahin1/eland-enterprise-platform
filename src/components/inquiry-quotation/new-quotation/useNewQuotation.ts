@@ -21,6 +21,7 @@ import {
   detailsReducer,
   initialChoices,
   intakeSendBlocker,
+  isReadyToSave,
   readinessChecks,
   stillNeededText,
   type DetailsAction,
@@ -129,7 +130,7 @@ export function useNewQuotation(onCreated: CreatedHandler) {
   const lines = useMemo(() => [...(preview?.proposals || []), ...catalogLines], [preview, catalogLines]);
   const chosen = useMemo(() => chosenProposals(lines, choices), [lines, choices]);
   const checks = readinessChecks(details, chosen, choices);
-  const ready = checks.every((c) => c.ok);
+  const ready = isReadyToSave(checks);
   const stillNeeded = stillNeededText(checks);
   const marketRegion = details.region.region;
 

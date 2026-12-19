@@ -3,8 +3,9 @@ import { TO_STATUS_LABEL } from '../../domain/quotationFlow';
 import type { QuotationFlowDetail } from '../../services/quotationFlowApiService';
 import { FlowCountersPanel, PriorityBadge, StatusText, toStatusTone } from './FlowBits';
 import { buildTrackerSteps } from './FlowTrackerModel';
+import { cairoDateTime } from '../../domain/cairoDateTime';
 
-const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const when = (iso: string) => cairoDateTime(iso);
 
 /**
  * The request progress tracker, like the Approval Cycle: where the quotation is now, the counters,

@@ -1,17 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { Modal } from '../ui/Modal';
-import { CUSTOMER_DECISION_LABEL, MAX_LOST_REASON, replyRecordMatchesDecision, type CustomerDecision } from '../../domain/customerDecisionOnBehalf';
+import { CUSTOMER_DECISION_LABEL, MAX_LOST_REASON, customerReplyNoteForSales, replyRecordMatchesDecision, type CustomerDecision } from '../../domain/customerDecisionOnBehalf';
 import type { CustomerReplyStateDto } from '../../services/customerReplyApiService';
+import { cairoDateTime } from '../../domain/cairoDateTime';
 
-const when = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleString(undefined, { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : null;
+const when = (iso: string | null) => cairoDateTime(iso);
 
 const decisionLabel = (d: string) => CUSTOMER_DECISION_LABEL[d as CustomerDecision] ?? d;
 
 /**
  * B2, on the Offer section: the customer's reply to the issued offer (from the portal, or recorded by Sales on the
- * customer's behalf with who recorded it and when), and the Sales outcome once closed as lost. Shows nothing while
- * nobody replied. The steps themselves are the header's buttons.
+ * customer's behalf with who recorded it and when), and the Sales outcome once closed as lost. While nobody replied it
+ * shows nothing, or one line when the customer decides on the portal or no customer record is linked (so Sales has no
+ * reply step). The steps themselves are the header's buttons.
  */
 export const CustomerReplyPanel: React.FC<{ reply: CustomerReplyStateDto | null; loadError?: string | null }> = ({ reply, loadError }) => {
   if (loadError) {
@@ -21,7 +22,15 @@ export const CustomerReplyPanel: React.FC<{ reply: CustomerReplyStateDto | null;
       </p>
     );
   }
-  if (!reply?.decision) return null;
+  if (!reply?.decision) {
+    // Why Sales has no reply step on this quotation: the customer decides on the portal, or no customer record is linked.
+    const note = customerReplyNoteForSales(reply);
+    return note ? (
+      <p className="border-l-4 border-[#99b9da] bg-[#f4f8fc] px-3 py-2 text-[13px] text-slate-700" data-testid="customer-reply-note">
+        {note}
+      </p>
+    ) : null;
+  }
   // "On behalf of the customer" only for the reply Sales recorded for this very decision.
   const record = reply.record && replyRecordMatchesDecision(reply.record, reply.decision) ? reply.record : null;
   return (

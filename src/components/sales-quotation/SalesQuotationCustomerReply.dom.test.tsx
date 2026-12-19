@@ -218,6 +218,22 @@ describe('Sales quotation page: the customer reply recorded by Sales (B2)', { sk
     await ui.unmount();
   });
 
+  it('no reply yet and the customer is on the portal, or not linked: one line says why there is no reply step', async () => {
+    for (const reason of [CUSTOMER_REPLY_REFUSED.ON_PORTAL, CUSTOMER_REPLY_REFUSED.NO_CUSTOMER]) {
+      const dom = installDom(salesRep, server({ canRecord: false, recordRefusedReason: reason }));
+      try {
+        const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=offer');
+        await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="customer-reply-note"]')), 'the note');
+        assert.equal(ui.byTestId('customer-reply-note').textContent, reason);
+        assert.equal(ui.host.querySelector('[data-testid="customer-reply-panel"]'), null);
+        assert.equal(ui.all('button').some((b) => b.textContent?.trim() === 'Record customer reply'), false);
+        await ui.unmount();
+      } finally {
+        dom.restore();
+      }
+    }
+  });
+
   it('a reply Sales recorded earlier is not shown as "on behalf" once the customer decided again on the portal', async () => {
     const later = {
       canRecord: false,

@@ -117,6 +117,17 @@ export function customerReplyRefusal(input: CustomerReplyEligibilityInput): stri
   return null;
 }
 
+/**
+ * The one line Sales sees on the Offer section while nobody has replied and the reply step is not offered because of
+ * who the customer is: on the portal (they decide there), or not linked to a customer record. Null in every other
+ * case (a reason about the offer's state or the user's role is not repeated here). Reads only what the server sent.
+ */
+export function customerReplyNoteForSales(state: { decision: unknown; recordRefusedReason: string | null } | null | undefined): string | null {
+  if (!state || state.decision) return null;
+  const reason = state.recordRefusedReason;
+  return reason === CUSTOMER_REPLY_REFUSED.ON_PORTAL || reason === CUSTOMER_REPLY_REFUSED.NO_CUSTOMER ? reason : null;
+}
+
 /** A customer with at least one active portal user is on the portal, whatever their process (VIP or Standard). */
 export function hasActivePortalUser(input: { activePortalUsers: number }): boolean {
   return input.activePortalUsers > 0;

@@ -251,4 +251,35 @@ describe('New Quotation: Add from catalog (jsdom)', { skip }, () => {
     ]);
     await ui.unmount();
   });
+
+  it('a catalog cable Sales unticks and adds again from the catalog comes back once, ticked, not twice', async () => {
+    const dom = installDom(sales, server);
+    restore = dom.restore;
+    const ui = await mount(<RfqIntakeWorkspace onCancel={() => undefined} onCreated={() => undefined} />, '/internal/new-quotation');
+    const addFromCatalog = async (code: string) => {
+      await ui.click(ui.byTestId('intake-add-from-catalog'));
+      await ui.waitFor(() => Boolean(ui.host.querySelector(`[data-testid="cable-select-${code}"]`)), 'the catalog');
+      const row = Array.from(ui.byTestId('cable-search-select-modal').querySelectorAll<HTMLElement>('tbody tr')).find((r) => r.textContent?.includes(code))!;
+      await ui.click(ui.button('Add', row));
+      await ui.waitFor(() => !ui.host.querySelector('[data-testid="cable-search-select-modal"]'), 'the catalog to close');
+    };
+    const useBoxes = () => ui.all('input[type="checkbox"]').filter((el) => /^Use line /.test(el.getAttribute('aria-label') || '')) as HTMLInputElement[];
+
+    await addFromCatalog('CBL-001');
+    assert.deepEqual(useBoxes().map((b) => [b.getAttribute('aria-label'), b.checked]), [['Use line 1001', true]]);
+    assert.match(ui.text(), /1 line chosen/);
+    await typeInto(ui.host.querySelector<HTMLInputElement>('input[aria-label="Quantity line 1001"]')!, '3');
+
+    await ui.click(useBoxes()[0]);
+    await ui.waitFor(() => /0 lines chosen/.test(ui.text()), 'the line unticked');
+    assert.equal(useBoxes()[0].checked, false);
+
+    await addFromCatalog('CBL-001');
+    assert.deepEqual(useBoxes().map((b) => [b.getAttribute('aria-label'), b.checked]), [['Use line 1001', true]], 'one line, ticked again');
+    assert.match(ui.text(), /1 line chosen/);
+    assert.doesNotMatch(ui.text(), /Already on the list/, 'not reported as already on the list');
+    assert.equal(ui.host.querySelector<HTMLInputElement>('input[aria-label="Quantity line 1001"]')!.value, '3', 'the quantity Sales entered is kept');
+    assert.equal(ui.host.querySelector('[data-testid="intake-ready-warning"]'), null, 'no duplicate-cable warning');
+    await ui.unmount();
+  });
 });
