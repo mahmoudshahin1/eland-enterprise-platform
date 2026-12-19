@@ -163,6 +163,10 @@ export const SalesQuotationsView: React.FC<SalesQuotationsViewProps> = ({
   const [barShown, setBarShown] = useState(false);
   // Bumped after a send from the Where-now bar: the quotation below reloads its header and panels.
   const [detailReload, setDetailReload] = useState(0);
+  // A notice for the version opened next (Copy to new version's confirmation): the page of the new version is a
+  // new page, so the notice is handed to it. It lasts while that version stays open.
+  const [openedNotice, setOpenedNotice] = useState<{ inquiryId: string; text: string } | null>(null);
+  useEffect(() => setOpenedNotice((n) => (n && n.inquiryId === editing?.inquiryId ? n : null)), [editing?.inquiryId]);
 
   if (!editing) {
     return (
@@ -219,7 +223,11 @@ export const SalesQuotationsView: React.FC<SalesQuotationsViewProps> = ({
         key={editing.inquiryId}
         inquiryId={editing.inquiryId}
         onBackToList={(id) => onShowInList(id)}
-        onOpenVersion={(id) => onEdit(id)}
+        onOpenVersion={(id, notice) => {
+          setOpenedNotice(notice ? { inquiryId: id, text: notice } : null);
+          onEdit(id);
+        }}
+        openedNotice={openedNotice?.inquiryId === editing.inquiryId ? openedNotice.text : null}
         fallback={editor}
         onAddNotification={onAddNotification}
       />

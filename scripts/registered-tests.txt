@@ -568,3 +568,4 @@ src/server/seedPasswordPolicy.test.ts
 scripts/users/usersCsv.test.ts
 src/server/customerScopeGuard.test.ts
 src/server/multiCompanyCustomerScope.routes.db.test.ts
+src/components/sales-quotation/SalesQuotationCopyNotice.dom.test.tsx

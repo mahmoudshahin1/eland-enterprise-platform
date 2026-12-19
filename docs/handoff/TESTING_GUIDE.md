@@ -487,7 +487,7 @@ without failing; the message names the missing variables, never a value. Then in
 2. `prisma db seed`
 3. `scripts/importAllMasters.ts` (official master workbooks)
 4. `scripts/seedAllTestAccounts.ts` (every test account; needs `TEST_ACCOUNTS_PASSWORD`)
-5. `scripts/runRegisteredTests.mjs`: every file in `scripts/registered-tests.txt` (568 files), one process each.
+5. `scripts/runRegisteredTests.mjs`: every file in `scripts/registered-tests.txt` (571 files), one process each.
 
 bash:
 ```bash
@@ -508,10 +508,8 @@ npm run test:full 2>&1 | Tee-Object test-full.log
 Options: `TEST_FULL_SKIP_PREPARE=1` skips steps 1-4 on a database already prepared (a general option, for a second
 run on the same database); `TEST_TIMEOUT_MS` and `TEST_FILE_TIMEOUT_MS` change the per-test (60 s) and per-file
 (180 s) limits. `npm test` runs step 5 only.
-Expected end: `[test] completed 568 files; failed <n>`, where the failing files are only the known ones:
-`src/components/quotation-flow/WorkflowButton.db.test.tsx` (its test "a notice on the page confirms the copy" is
-expected to fail until Ehab decides on the copy notice, section 8.4); the Import Center tests when the database is not
-named exactly `energya_dev` (test:full prints a note otherwise); and `importCenter/routes.http` when
+Expected end: `[test] completed 571 files; failed <n>`, where the failing files are only the known ones: the Import
+Center tests when the database is not named exactly `energya_dev` (test:full prints a note otherwise); and `importCenter/routes.http` when
 `data/c2-source/Energya_C2_Data_1_Cables_Drums.xlsx`, which is not in the repository, is missing (test:full prints a
 note). Each failing file is printed as `[test] <file> exited with status 1`; send those lines and the log, and sort
 them as section 8.7 says. Expect about **41 skipped** tests when the C2 workbooks (`data/c2-source/`) and OneFlow's
@@ -635,14 +633,15 @@ to the BOM import bug, fixed in X1; see the note below) and the Eland D3 request
 > `src/components/quotation-flow/WorkflowButton.db.test.tsx` read the Sales quotation page too.
 > `grep -rn sales-path-detail docs/handoff/e2e src` now finds nothing in the steps or in `src/`.
 >
-> **Two of these checks are expected to fail until the product decides on the copy notice.** After Copy to new
-> version on the Sales quotation page, no notice confirms the copy: the page (`SalesQuotationPage`) is mounted with
-> `key={editing.inquiryId}` (`src/components/internal/SalesQuotationsView.tsx`), so opening the new version mounts it again
-> and the notice the copy sets ("V3 created. It is with you as a draft.", `CommercialInquiryDetail.tsx`,
-> `handleCreateRevision`) is lost. The old Sales list detail showed "Copied to a new version". The checks are the
-> e2e check **SM10b** ("A notice confirms the copy", step `r2SalesManager`) and the DB click test "a notice on the page
-> confirms the copy" in `WorkflowButton.db.test.tsx`. They are kept as they are (not skipped) and stay red until the
-> product fix, which waits for Ehab's decision; a failure there is this known one.
+> **The copy notice (P1, fixed after Ehab's approval): these two checks are now expected to pass.** After Copy to new
+> version on the Sales quotation page, the new version opens as a new page (`SalesQuotationPage` is mounted with
+> `key={editing.inquiryId}`), and the notice that confirms the copy now goes with it: the page shows
+> "V<n> created. It is with you as a draft." in its notice line (`role="status"`), where `<n>` is the version number
+> the server gave the copy. The checks are the e2e check **SM10b** ("A notice confirms the copy", step
+> `r2SalesManager`) and the DB click test "a notice on the page confirms the copy" in `WorkflowButton.db.test.tsx`
+> (both unchanged). They were red before P1; they are expected green now, to be confirmed by a run on Ehab's machine.
+> A failure there now is **new** (the fix did not hold). The jsdom test
+> `src/components/sales-quotation/SalesQuotationCopyNotice.dom.test.tsx` checks the same on a mocked server.
 
 > **Eland D3 request list: test order, fixed in the e2e order (X3).**
 > In step `elandStageTrack` (`docs/handoff/e2e/steps/eland.mjs`) the check "Eland D3: the request list carries a stage
@@ -660,8 +659,9 @@ to the BOM import bug, fixed in X1; see the note below) and the Eland D3 request
 > own e2e cables, some without a BOM. If quotation qa's cable is matched to one of those, these two steps can still
 > fail for that reason. Report such a failure with its check line; it is this known risk, not a new failure.
 
-> **The Workflow button on the Sales page** (waiting for Ehab's decision): the Sales quotation page has had no Workflow
-> button since R2; the same facts are on its Technical Office & Costing tab, and the Sales cases of
+> **The Workflow button on the Sales page** (decided by Ehab, P2: it stays off): the Sales quotation page has had no
+> Workflow button since R2; the same facts are on its Technical Office & Costing tab and header, from the same server
+> endpoint (HANDOVER_REPORT, "P2 Workflow facts on the Sales page"), and the Sales cases of
 > `WorkflowButton.db.test.tsx` read them there.
 
 ### 8.5 The production build
@@ -732,14 +732,13 @@ in Claude Code" (steps 10-16) are the same steps.
 7. **Report**, with baseline failures and new failures in two separate lists.
 
 **How to tell a baseline failure from a new one.** Compare per test file and per check, not by totals (the suite has
-568 registered files now, 541 at 7239939).
+571 registered files now, 541 at 7239939).
 - The baseline is the first run on Ehab's machine, commit 7239939: 4266 pass, 65 fail, 93 cancelled, 43 skipped of
   4467 tests; 226 of 238 e2e checks (section 8.3 and 8.4, and its logs). Its causes that round 12 removed: the BOM
   import bug (X1), `ADMIN_SEED_PASSWORD` and the cost sheet import not documented (now section 6), the stale Sales
   checks (X2), the Eland D3 order (X3). A failure with one of these causes now is **new** (the fix did not hold).
-- **Expected to fail (known, report under baseline)**: e2e **SM10b** and the DB test "a notice on the page confirms
-  the copy" in `WorkflowButton.db.test.tsx` (the copy notice, waiting for Ehab's decision); the Import Center tests on
-  a database not named `energya_dev`; `importCenter/routes.http` without the C2 workbook; **VIP9** if it fails because
+- **Expected to fail (known, report under baseline)**: the Import Center tests on a database not named
+  `energya_dev`; `importCenter/routes.http` without the C2 workbook; **VIP9** if it fails because
   the customer gets no notification on engineer assignment (D3); `costingPreview` / `costingScrap` if they fail
   because qa's cable is one of the e2e cables without a BOM (section 8.4). About 41 skipped tests (section 8.3) are
   not failures.
@@ -977,15 +976,16 @@ Menus and landing pages per role: `src/domain/internalNavPolicy.ts` (`ROLE_TABS`
   `WorkflowButton.db.test.tsx` that waited for the removed `data-testid="sales-path-detail"`, now on the one Sales
   quotation page up to Issue (X2, section 8.4); the Eland D3 request list that showed 0 requests in
   `elandStageTrack` because no step had made an Eland request yet (X3, test order; fixed in `fresh.sh`, section 8.4).
-- **Expected to fail until the product decides on the copy notice (waiting for Ehab's decision)**: e2e check SM10b
-  and the `WorkflowButton.db.test.tsx` test "a notice on the page confirms the copy". After Copy to new version the
-  Sales quotation page is mounted again for the new version (`key={editing.inquiryId}`) and drops the notice that confirms
-  the copy (section 8.4).
+- **Fixed after Ehab's approval (P1), expected to pass now, to be confirmed by a run**: e2e check SM10b and the
+  `WorkflowButton.db.test.tsx` test "a notice on the page confirms the copy". After Copy to new version the Sales
+  quotation page of the new version shows "V<n> created. It is with you as a draft." with the server's version number
+  (section 8.4). A failure there now is new.
 - **Steps the first run showed were missing from the instructions, now documented**: `ADMIN_SEED_PASSWORD` for the
   seed and the DB tests (section 6, step 1) and `scripts/importCostSheetMasters.ts --apply` for the Costing Estimate
   Setting (section 6, step 3).
-- **Waiting for Ehab's decision**: whether the Workflow button comes back to the Sales quotation page (gone since R2;
-  the facts are on Technical Office & Costing); and the remaining risk that the e2e steps `costingPreview` and
+- **Decided by Ehab (P2)**: the Workflow button stays off the Sales quotation page; each fact it showed is on the
+  page's Technical Office & Costing tab and header, from the same server endpoint (HANDOVER_REPORT, "P2 Workflow facts
+  on the Sales page"). **Waiting for Ehab's decision**: the remaining risk that the e2e steps `costingPreview` and
   `costingScrap` fail when qa's cable is one of the e2e cables without a BOM (section 8.4).
 - **`import:masters` re-run**: it does not update the consumption of a BOM line that already exists (existing
   behaviour, kept in X1).

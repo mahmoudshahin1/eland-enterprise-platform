@@ -33,8 +33,10 @@ interface SalesQuotationPageProps {
   inquiryId: string;
   /** Back to the Sales quotations list, with this quotation marked. */
   onBackToList: (inquiryId: string) => void;
-  /** Opens another version (or a new copy) of the quotation on this page. */
-  onOpenVersion: (inquiryId: string) => void;
+  /** Opens another version (or a new copy) of the quotation on this page, with the notice to show on it. */
+  onOpenVersion: (inquiryId: string, notice?: string) => void;
+  /** Shown in the page's notice line as it opens (Copy to new version's confirmation, from the version copied). */
+  openedNotice?: string | null;
   /** Shown instead when the record is not a quotation Sales made on the Technical Office path (a VIP inquiry). */
   fallback: React.ReactNode;
   onAddNotification?: (notif: SystemNotification) => void;
@@ -46,14 +48,14 @@ interface SalesQuotationPageProps {
  * page: the sections are long work areas (the line grid, the offer, the drum workbench and container study), so a
  * tab keeps the header and its next step in view and loads only the section in use. The section is in the address.
  */
-export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryId, onBackToList, onOpenVersion, fallback, onAddNotification }) => {
+export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryId, onBackToList, onOpenVersion, openedNotice = null, fallback, onAddNotification }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const page = useSalesQuotationPage(inquiryId);
   const { flow, salesQuotation, offer, salesOrder, customerReply, steps } = page;
   const [action, setAction] = useState<FlowAction | null>(null);
   const [replyDialog, setReplyDialog] = useState<'record' | 'lost' | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(openedNotice);
   const [copyRequest, setCopyRequest] = useState(0);
   const [takeError, setTakeError] = useState<string | null>(null);
 
@@ -67,8 +69,10 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flowShownId]);
   useEffect(() => {
-    setNotice(null);
+    setNotice(openedNotice);
     setTakeError(null);
+    // Only a new quotation resets the notice line (to the notice it was opened with).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inquiryId]);
 
   // A VIP (Eland) inquiry or a record without the path keeps the register editor.
