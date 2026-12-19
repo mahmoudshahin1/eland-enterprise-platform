@@ -46,8 +46,10 @@ T1, B1, B2 and F1, so without `allAccountsSignIn`, the B1/B2 steps and the F1 ha
   them. List them with `grep -rn sales-path-detail docs/handoff/e2e src`.
 - **`costingPreview` and `costingScrap`** failed in that run; the test session linked them to the `npm run
   import:masters` BOM import bug (TESTING_GUIDE section 6, step 2: no BOM lines, no drums).
-- **Eland D3 request list**: in `elandStageTrack` the check "Eland D3: the request list carries a stage for each sent
-  request (customerStage)" saw 0 requests. Cause unknown, under investigation.
+- **Eland D3 request list (fixed in the order, X3)**: in `elandStageTrack` the check "Eland D3: the request list
+  carries a stage for each sent request (customerStage)" saw 0 requests, because no step before it made an Eland
+  request (`resetFlow.mts` removes every quotation; only `r2Customer` makes one, and it ran later). `fresh.sh` now runs
+  `elandStageTrack` after `r2Customer` and `r2VipInternal` (`scripts/e2eStepOrder.test.ts`).
 
 ## Steps (plan order, as in `fresh.sh`)
 | Step | File | What it presses and checks |
@@ -66,11 +68,12 @@ T1, B1, B2 and F1, so without `allAccountsSignIn`, the B1/B2 steps and the F1 ha
 | planningView | costing.mjs | Planning sees the release (read only) |
 | salesBack, salesVersions | salesBack.mjs | Back to Sales, versions |
 | elandView | eland.mjs | Eland customer pages load |
-| elandStageTrack | eland.mjs | D3: "Where your request is" on an Eland request: five stages in order, one current, a department never a person; none on a draft |
 | marketRefresh | market.mjs | D4: "Refresh from market" on Costing > Exchange rates and Master Data > LME Prices as costing.flow.manager: a plain "Nothing was changed" failure when the source cannot be reached (or new drafts for approval), and nothing approved by the fetch; the server refuses it to Sales |
 | salesOfferHeader | offer.mjs | The V2 offer is made from the Offer panel, not the legacy Generate Quotation |
 | fullPathApproved, fullPathNewCable | fullPath.mjs | Sales > TO > Costing done > Sales offer (Create draft, Price, Approve pricing, Issue), approved cable and new cable |
-| r2SalesManager, r2ManagerApprovePricing, r2Finance, r2Admin, r2CostProc, r2Customer, r2VipInternal, r2TOManager | roles2.mjs | The roles the main path touches less: Sales manager, Finance user and manager, System administrator, Costing and Procurement managers, the customer portal (Eland VIP) and the TO manager extras |
+| r2SalesManager, r2ManagerApprovePricing, r2Finance, r2Admin, r2CostProc, r2Customer, r2VipInternal | roles2.mjs | The roles the main path touches less: Sales manager, Finance user and manager, System administrator, Costing and Procurement managers, the customer portal (Eland VIP) |
+| elandStageTrack | eland.mjs | D3: "Where your request is" on the Eland customer's requests that `r2Customer` made: five stages in order, one current, a department never a person; none on a draft; the inquiry `r2Customer` opened is in the list. Run alone, run `r2Customer` first |
+| r2TOManager | roles2.mjs | The TO manager extras |
 
 Run one step: `node run.mjs costingPreview`, with the server `server.sh` started and the same `DATABASE_URL` in the
 shell (the steps after salesSendTO read the quotations from `state.json`).

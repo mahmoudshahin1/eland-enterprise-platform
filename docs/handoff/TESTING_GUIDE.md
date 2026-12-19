@@ -583,10 +583,15 @@ Two findings there are not fixed yet:
 > - `src/components/quotation-flow/WorkflowButton.db.test.tsx` (lines 252 and 285).
 > A failure in these is expected for that reason alone; report it with the rest.
 
-> **Eland D3 request list: cause unknown, under investigation.**
+> **Eland D3 request list: test order, fixed in the e2e order (X3).**
 > In step `elandStageTrack` (`docs/handoff/e2e/steps/eland.mjs`) the check "Eland D3: the request list carries a stage
-> for each sent request (customerStage)" saw **0 requests** for the Eland customer, so the stage checks after it had
-> nothing to check. The cause is not known yet. If you see it, keep the log lines of that step.
+> for each sent request (customerStage)" saw **0 requests** for the Eland customer. The cause is the run order, not
+> the app: the step only reads the Eland customer's own requests, `resetFlow.mts` removes every quotation before the
+> run, every Sales step before it uses Energya Standard Test Customer or Energya Offline Test Customer, and the only
+> step that makes an Eland request, `r2Customer`, ran after it (on 7239939 it was not in the default order at all).
+> `fresh.sh` now runs `elandStageTrack` after `r2Customer` and `r2VipInternal` (guarded by
+> `scripts/e2eStepOrder.test.ts`). The step now also notes the HTTP status and the requests it read, and checks that
+> the inquiry `r2Customer` opened is in the customer's list. Run alone, run `r2Customer` first.
 
 ### 8.5 The production build
 ```bash
@@ -823,8 +828,8 @@ Menus and landing pages per role: `src/domain/internalNavPolicy.ts` (`ROLE_TABS`
 - **Found by the first test run on Ehab's machine (commit 7239939), not fixed yet, waiting for Ehab's decision**:
   `npm run import:masters` fails at the BOM import on a fresh database (no BOM lines, the Drums step never runs;
   section 6, step 2); 9 Sales e2e checks and `WorkflowButton.db.test.tsx` wait for the removed
-  `data-testid="sales-path-detail"` (section 8.4). The Eland D3 request list showed 0 requests in `elandStageTrack`;
-  cause unknown, under investigation (section 8.4).
+  `data-testid="sales-path-detail"` (section 8.4). The Eland D3 request list showed 0 requests in `elandStageTrack`
+  because no step had made an Eland request yet (test order; fixed in `fresh.sh`, section 8.4).
 - **Steps the first run showed were missing from the instructions, now documented**: `ADMIN_SEED_PASSWORD` for the
   seed and the DB tests (section 6, step 1) and `scripts/importCostSheetMasters.ts --apply` for the Costing Estimate
   Setting (section 6, step 3).

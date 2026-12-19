@@ -216,7 +216,7 @@ not a run of the final commit.
 | 2 | About 35 DB tests get 401: the seed creates `admin@energya.com` only when `ADMIN_SEED_PASSWORD` is set, and that was not documented | **Documented now** (TESTING_GUIDE section 6, step 1, section 8.3 and the variable table; `.env.example`). No code change |
 | 3 | `SETTINGS_MISSING` (no ACTIVE Costing Estimate Setting): only `scripts/importCostSheetMasters.ts --apply` creates it, and that was not documented | **Documented now** (TESTING_GUIDE section 6, step 3: dry run, `--apply`, inputs, what it writes, no guard of its own). No code change |
 | 4 | 9 e2e checks and `WorkflowButton.db.test.tsx` wait for `data-testid="sales-path-detail"`, removed in 98527b4 (r2, one Sales page); those scripts are stale, so the full Sales-to-Issue path was not really exercised | **Not fixed, waiting for Ehab's decision.** Documented now (TESTING_GUIDE section 8.4, e2e README: the steps and files) |
-| 5 | Eland D3 e2e (`elandStageTrack`): the request list showed 0 requests | **Cause unknown, under investigation.** Documented now (TESTING_GUIDE section 8.4, e2e README) |
+| 5 | Eland D3 e2e (`elandStageTrack`): the request list showed 0 requests | **Cause found (X3): test order, not the app.** `resetFlow.mts` removes every quotation, the Sales steps before it use the Standard and Offline test customers, and `r2Customer`, the only step that makes an Eland request, ran after it (not in the 7239939 order at all). `fresh.sh` now runs it after `r2Customer` and `r2VipInternal`; `scripts/e2eStepOrder.test.ts` guards the order; the step notes the HTTP status and the requests it read. No app change |
 | 6 | Setup gaps: the e2e scripts refuse other database names than `eland_e2e`; `fresh.sh` does not run `seedRoleAccounts.mts` / `seedContainers.mts`; 198 `registry.npmmirror.com` URLs in the lockfile; jsdom installed by hand; hard-coded `/home/user` paths needed symlinks | **Documented now / done in F1**: the e2e guard accepts any name ending in `_e2e` (TESTING_GUIDE sections 4 and 8.4); the one-time e2e preparation and `cleanInstall.sh` are described (section 8.4, README); the registry note and command (section 2); jsdom into `.e2e-work/tools`, found by default (section 2); F1 removed the machine paths, no symlink is needed. The lockfile itself is unchanged |
 
 ## Outstanding issues
@@ -228,8 +228,9 @@ not a run of the final commit.
   `salesVersions`, `r2SalesManager`) and `WorkflowButton.db.test.tsx` wait for `data-testid="sales-path-detail"`,
   which no longer exists since 98527b4; they fail or time out until updated, and the full Sales-to-Issue path is not
   really exercised by them.
-- **Cause unknown, under investigation (finding 5)**: in the e2e step `elandStageTrack` the Eland request list showed
-  0 requests.
+- **Finding 5, cause found (X3), to be confirmed on Ehab's machine**: in the e2e step `elandStageTrack` the Eland
+  request list showed 0 requests because no step had made an Eland request before it (test order). `fresh.sh` now
+  runs it after `r2Customer`; a run of `fresh.sh` confirms it.
 - **Pre-existing, not fixed in this round, needs the user's decision**: a customer's
   `GET /api/commercial/quotations/:id` returns the raw `pricingSnapshot` of each line, including cost, margin and
   `freightAtCost` (`src/server/commercialRoutes.ts` ~1161-1194, `src/server/commercialRepository.ts` ~2716-2725).

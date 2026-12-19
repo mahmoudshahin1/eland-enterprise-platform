@@ -1,6 +1,8 @@
 #!/bin/bash
 # Reset the e2e quotations and run the given steps (default: all, in plan order). Paths and env files: env.sh.
-ORDER_DEFAULT=appBoot,allAccountsSignIn,salesCreate,salesSendTO,salesSendCosting,salesNewQuotationFromCatalog,toBox,toPage,toDecisionsQa,procurementReply,toReleaseQa,toQbExport,toQbReturnToSales,toQcReject,managerDashboard,engineerDelegate,costingBox,costingPreview,costingScrap,salesQuotationPage,salesListFilters,salesTakeOwnership,planningView,salesBack,salesVersions,elandView,elandStageTrack,marketRefresh,salesOfferHeader,fullPathApproved,salesCustomerReplyOnBehalf,fullPathNewCable,r2SalesManager,r2ManagerApprovePricing,r2Finance,r2Admin,r2CostProc,r2Customer,r2VipInternal,r2TOManager
+# elandStageTrack reads the Eland customer's own requests, and only r2Customer makes one (resetFlow.mts below
+# removes every quotation first): keep it after r2Customer (scripts/e2eStepOrder.test.ts).
+ORDER_DEFAULT=appBoot,allAccountsSignIn,salesCreate,salesSendTO,salesSendCosting,salesNewQuotationFromCatalog,toBox,toPage,toDecisionsQa,procurementReply,toReleaseQa,toQbExport,toQbReturnToSales,toQcReject,managerDashboard,engineerDelegate,costingBox,costingPreview,costingScrap,salesQuotationPage,salesListFilters,salesTakeOwnership,planningView,salesBack,salesVersions,elandView,marketRefresh,salesOfferHeader,fullPathApproved,salesCustomerReplyOnBehalf,fullPathNewCable,r2SalesManager,r2ManagerApprovePricing,r2Finance,r2Admin,r2CostProc,r2Customer,r2VipInternal,elandStageTrack,r2TOManager
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh" || exit 1
 e2e_check_db || exit 1
 # The steps drive only the server server.sh (or cleanInstall.sh) started, never another one on the port.
