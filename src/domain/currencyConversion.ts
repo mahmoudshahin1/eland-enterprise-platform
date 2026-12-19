@@ -38,6 +38,14 @@ export interface GovernedExchangeRateRecord {
   effectiveTo: Date | null;
   workflowStatus: string;
   code?: string;
+  /** When the row was approved / created: the rate's date when it has no effectiveFrom. */
+  approvedAt?: Date | null;
+  createdAt?: Date | null;
+}
+
+/** The day a governed rate applies from: effectiveFrom, else when it was approved, else when it was created. */
+export function governedRateDate(record: Pick<GovernedExchangeRateRecord, 'effectiveFrom' | 'approvedAt' | 'createdAt'>): Date | null {
+  return record.effectiveFrom ?? record.approvedAt ?? record.createdAt ?? null;
 }
 
 /**
@@ -94,6 +102,15 @@ export interface FxSnapshotEntry {
 }
 
 /** Normalize LE ↔ EGP and trim. */
+/**
+ * A CBE buy rate is stored only on a rate to LE (the CBE quotes foreign currencies in pounds). Null when allowed,
+ * else the reason. `buyRate` null / undefined (none) is always allowed.
+ */
+export function buyRateCurrencyError(toCurrency: string | null | undefined, buyRate: number | null | undefined): string | null {
+  if (buyRate === null || buyRate === undefined) return null;
+  return normalizeCostingCurrency(toCurrency) === 'LE' ? null : 'A buy rate can only be stored on a rate to LE (Egyptian pound).';
+}
+
 export function normalizeCostingCurrency(currency?: string | null): string {
   const c = (currency || '').trim().toUpperCase();
   if (!c) return '';

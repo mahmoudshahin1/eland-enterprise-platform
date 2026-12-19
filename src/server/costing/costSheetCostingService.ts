@@ -20,6 +20,7 @@ import type { InquiryMetalPricing } from '../../domain/inquiryMetalPricing';
 import type { StructuredCostingRequest } from '../../services/costingRequestService';
 import type { CostingContainerStudyPinSuccess } from '../costingContainerStudyPinService';
 import { loadCostSheetInput } from './costSheetInputRepository';
+import type { CostSheetPlanDrumRow } from '../../domain/costing/costSheetDrumStandardLength';
 
 export const COSTSHEET_ENGINE = 'COSTSHEET';
 
@@ -85,7 +86,7 @@ export async function applyCostSheetEngine(
     inquiryLineId?: string;
     drumPlanId?: string | null;
     /** The drum rows of a drum plan not yet in the database (Costing done); used instead of reading drumPlanId. */
-    drumPlanRows?: Array<{ drumCode: string; numberOfDrums: number; cuttingLengthM: number }>;
+    drumPlanRows?: CostSheetPlanDrumRow[];
     csPin: CostingContainerStudyPinSuccess | null;
     inquiryMetalPricing: InquiryMetalPricing;
     fxContext: FxConversionContext;

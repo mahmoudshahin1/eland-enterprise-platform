@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import type { BomScrapInput, CostPreview, CostPreviewLine } from '../../services/quotationFlowApiService';
+import type { BomScrapInput, CostPreview, CostPreviewLine, DrumStandardLengthInput } from '../../services/quotationFlowApiService';
 import { COST_PART_COLUMNS, metalText, metres, money, rateText, totalCaption } from './CostPreviewModel';
 import { CostPreviewBom } from './CostPreviewBom';
 
@@ -10,6 +10,8 @@ const COLUMN_COUNT = 5 + COST_PART_COLUMNS.length;
 export interface CostPreviewScrapEditing {
   saving: boolean;
   onChange: (lineId: string, input: BomScrapInput) => void;
+  /** Saves the standard production length of one drum row of a cable line. */
+  onDrumLength?: (lineId: string, input: DrumStandardLengthInput) => void;
 }
 
 const LineRow: React.FC<{ line: CostPreviewLine; bomOpen?: boolean; onToggleBom?: () => void }> = ({ line, bomOpen, onToggleBom }) => (
@@ -92,6 +94,7 @@ export const CostPreviewTable: React.FC<{ preview: CostPreview; scrap?: CostPrev
                         rules={preview.scrapRules ?? []}
                         saving={scrap.saving}
                         onChange={(input) => scrap.onChange(line.lineId!, input)}
+                        onDrumLength={scrap.onDrumLength ? (input) => scrap.onDrumLength!(line.lineId!, input) : undefined}
                       />
                     </td>
                   </tr>

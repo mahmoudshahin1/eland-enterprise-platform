@@ -3,7 +3,7 @@
  */
 
 import { getPrisma } from './db';
-import { costingEngineOf, salesPriceCostBase } from '../domain/costing/salesPriceCostBase';
+import { costBaseLabel, costingEngineOf, pricingBoundaryNote, salesPriceCostBase } from '../domain/costing/salesPriceCostBase';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
 import { loadV2InquiryScoped } from './v2InquiryConfigurationRepository';
@@ -27,6 +27,10 @@ export interface V2CommercialPricingPreview {
   materialCost: number;
   /** The cost the price is built on: materials + drums with overheads (CostSheet engine), else materialCost. */
   costBase: number;
+  /** COSTSHEET_COST: costBase is the manufacturing cost; MATERIAL_COST: it is materialCost. */
+  costBaseBasis: 'COSTSHEET_COST' | 'MATERIAL_COST';
+  /** How costBase is labelled on screen. */
+  costBaseLabel: string;
   costingCurrency: string;
   pricingCurrency: string;
   finalSellingPrice: number | null;
@@ -74,9 +78,17 @@ export async function previewV2CommercialPricing(
   const run = await prisma.costingRun.findUnique({ where: { id: line.costingRunId } });
   const materialCost = Number(run?.materialCost ?? line.materialCost ?? 0);
   // Owner decision (OneFlow): price on materials + drums with the overheads when the CostSheet engine costed the line.
+  // The engine is read from the calculation saved with the line's run (line.costingCalculationId), as the persist path does.
+  const runCalculation =
+    run && line.costingCalculationId
+      ? calculation.id === line.costingCalculationId
+        ? calculation
+        : await prisma.costingCalculation.findUnique({ where: { id: line.costingCalculationId }, select: { outputSnapshot: true } })
+      : null;
   const base = run
-    ? salesPriceCostBase({ materialCost, manufacturingCost: run.manufacturingCost, costingEngine: costingEngineOf(calculation.outputSnapshot) })
+    ? salesPriceCostBase({ materialCost, manufacturingCost: run.manufacturingCost, costingEngine: costingEngineOf(runCalculation?.outputSnapshot) })
     : null;
+  const costBaseBasis = base?.basis === 'COSTSHEET_COST' ? 'COSTSHEET_COST' : 'MATERIAL_COST';
   const costBase = base?.basis === 'COSTSHEET_COST' ? base.cost : materialCost;
   const costingCurrency = run?.currency ?? line.materialCostCurrency ?? inquiry.currency;
   const pricingCurrency = (options?.pricingCurrency || inquiry.currency).toUpperCase();
@@ -123,6 +135,8 @@ export async function previewV2CommercialPricing(
   const preview: V2CommercialPricingPreview = {
     materialCost,
     costBase,
+    costBaseBasis,
+    costBaseLabel: costBaseLabel(costBaseBasis),
     costingCurrency,
     pricingCurrency,
     finalSellingPrice: result.success ? result.finalSellingPrice : null,
@@ -135,8 +149,7 @@ export async function previewV2CommercialPricing(
     costingCalculationId: calculation.id,
     drumPlanId: calculation.drumPlanId,
     decision5Status: DECISION5_STATUS,
-    boundaryNote:
-      'Commercial pricing consumes frozen engineering materialCost only — Direct RM is never recalculated here.',
+    boundaryNote: pricingBoundaryNote(costBaseBasis),
   };
 
   await appendServerAudit({
@@ -147,6 +160,8 @@ export async function previewV2CommercialPricing(
     action: result.success ? 'PREVIEW' : 'PREVIEW_BLOCKED',
     newValue: {
       materialCost,
+      costBase,
+      costBaseBasis,
       costingCurrency,
       pricingCurrency,
       finalSellingPrice: preview.finalSellingPrice,

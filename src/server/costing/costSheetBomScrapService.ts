@@ -7,6 +7,8 @@ import { Prisma } from '@prisma/client';
 import { getPrisma } from '../db';
 import type { RequestActor } from '../auth';
 import { checkBomScrapInput, withBomScrapChoice, type CostSheetBomScrapChoice } from '../../domain/costing/costSheetBomScrap';
+import { hasDrumStandardLength, readDrumStandardLengths, withStandardLengths } from '../../domain/costing/costSheetDrumStandardLength';
+import { loadLineWithDrumRows } from './costSheetDrumStandardLengthService';
 import { resolveEffectiveBomVersion } from '../bomVersionRepository';
 import { loadVersionWithCosting } from '../costingPreviewService';
 import { CONCURRENT_CHANGE_MESSAGE, QuotationFlowError, isConcurrentChangeAbort } from '../quotationFlowService';
@@ -54,15 +56,13 @@ export async function setCostingBomScrapChoice(
 ): Promise<BomScrapChoiceSaved> {
   const version = await loadVersionWithCosting(inquiryId, actor);
   const prisma = prismaOrThrow();
-  const line = await prisma.commercialInquiryLine.findFirst({
-    where: { id: lineId, inquiryId: version.id },
-    select: { id: true, materialNumber: true },
-  });
-  if (!line) throw new QuotationFlowError('This cable line is not on the quotation.', 'NOT_FOUND');
+  const { line, drumRows } = await loadLineWithDrumRows(version.id, lineId);
   if (!line.materialNumber) throw new QuotationFlowError('This line has no cable chosen, so it has no BOM.', 'INVALID_STATE');
   const today = new Date();
   const [bomCodes, ruleNames] = await Promise.all([bomCodesOf(line.materialNumber.trim(), today), activeScrapRuleNames(today)]);
-  const checked = checkBomScrapInput(body, { bomCodes, ruleNames });
+  // Scrap from drums only once a drum of the line has a standard production length (else it would cost 0 % scrap).
+  const drumScrapAvailable = (metadata: unknown) => hasDrumStandardLength(withStandardLengths(drumRows, readDrumStandardLengths(metadata, line.id)));
+  const checked = checkBomScrapInput(body, { bomCodes, ruleNames, drumScrapAvailable: drumScrapAvailable(version.commercialMetadata) });
   if (checked.ok === false) throw new QuotationFlowError(checked.error, 'VALIDATION_FAILED');
 
   await prisma
@@ -70,6 +70,11 @@ export async function setCostingBomScrapChoice(
       // The quotation's metadata also holds the path lock: change only this key, on the row as it is now.
       await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${version.id} FOR UPDATE`;
       const fresh = await tx.commercialInquiry.findUnique({ where: { id: version.id }, select: { commercialMetadata: true } });
+      if (checked.choice?.drum && !drumScrapAvailable(fresh?.commercialMetadata)) {
+        // A standard length cleared since the check above: check again on the locked row.
+        const again = checkBomScrapInput(body, { bomCodes, ruleNames, drumScrapAvailable: false });
+        if (again.ok === false) throw new QuotationFlowError(again.error, 'VALIDATION_FAILED');
+      }
       const metadata = withBomScrapChoice(fresh?.commercialMetadata, line.id, checked.materialCode, checked.choice);
       await tx.commercialInquiry.update({ where: { id: version.id }, data: { commercialMetadata: metadata as Prisma.InputJsonValue } });
     })

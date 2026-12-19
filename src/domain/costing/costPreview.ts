@@ -43,6 +43,16 @@ export interface CostPreviewBomLine {
   scrapPercent: number | null;
 }
 
+/** One drum row of a cable (the Technical Office's Cutting & Drums) with Costing's standard production length. */
+export interface CostPreviewDrumRow {
+  drumCode: string;
+  numberOfDrums: number;
+  /** Length wound on each drum, metres. */
+  cuttingLengthM: number;
+  /** Standard production length per drum (OneFlow `cut`), metres; null when Costing entered none. */
+  standardLengthM: number | null;
+}
+
 export interface CostPreviewLine {
   /** The quotation line (inquiry line) id. */
   lineId?: string;
@@ -64,6 +74,10 @@ export interface CostPreviewLine {
   warnings: string[];
   /** The BOM lines the engine costed, with their scrap choice (empty when the engine did not run). */
   bom?: CostPreviewBomLine[];
+  /** The drum rows of the cable with their standard production length (drum scrap). */
+  drumRows?: CostPreviewDrumRow[];
+  /** True when at least one drum row has a standard production length: only then can a BOM line take scrap from drums. */
+  drumScrapAvailable?: boolean;
 }
 
 export interface CostPreviewMetal {
@@ -186,6 +200,7 @@ export function costPreviewLine(input: {
   blocker: string | null;
   warnings?: readonly string[];
   bom?: readonly CostPreviewBomLine[];
+  drumRows?: readonly CostPreviewDrumRow[];
 }): CostPreviewLine {
   const priced = input.engine && !input.blocker ? input.engine : null;
   const km = priced ? priced.lengthMeters / 1000 : 0;
@@ -203,6 +218,8 @@ export function costPreviewLine(input: {
     blocker: priced || input.blocker ? input.blocker : 'the costing engine did not price this cable',
     warnings: Array.from(new Set(input.warnings ?? [])),
     bom: [...(input.bom ?? [])],
+    drumRows: [...(input.drumRows ?? [])],
+    drumScrapAvailable: (input.drumRows ?? []).some((r) => r.standardLengthM != null && r.standardLengthM > 0),
   };
 }
 

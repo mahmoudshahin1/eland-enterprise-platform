@@ -114,9 +114,8 @@ export function parseCbe(html: string, now: Date = new Date()): OneFlowFxDoc {
     );
   }
   const d = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(t);
-  const iso = d
-    ? `${d[3]}-${p2(+d[2])}-${p2(+d[1])}`
-    : now.toISOString().slice(0, 10);
+  // No date on the page: today's date in Cairo (the CBE's day), not the UTC day.
+  const iso = d ? `${d[3]}-${p2(+d[2])}-${p2(+d[1])}` : cairoStamp(now).slice(0, 10);
   return {
     fetched: cairoStamp(now),
     fx: { date: iso, USD: fx.USD!, EUR: fx.EUR!, GBP: fx.GBP! },

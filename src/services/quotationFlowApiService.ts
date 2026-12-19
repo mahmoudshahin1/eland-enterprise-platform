@@ -6,13 +6,29 @@ import { HttpError, httpClient } from '../api/httpClient';
 import { fileToBase64 } from './rfqIntakeApiService';
 import type { CostPreview } from '../domain/costing/costPreview';
 
-export type { CostPreview, CostPreviewLine, CostPreviewParts, CostPreviewMetal, CostPreviewExchangeRate, CostPreviewBomLine } from '../domain/costing/costPreview';
+export type {
+  CostPreview,
+  CostPreviewLine,
+  CostPreviewParts,
+  CostPreviewMetal,
+  CostPreviewExchangeRate,
+  CostPreviewBomLine,
+  CostPreviewDrumRow,
+} from '../domain/costing/costPreview';
 
 export interface BomScrapInput {
   materialCode: string;
   /** Scrap rule name, '' for no rule, null for the automatic rule. */
   rule: string | null;
   drum: boolean;
+}
+
+export interface DrumStandardLengthInput {
+  drumCode: string;
+  /** The drum length of the row (identifies it with the drum code). */
+  cuttingLengthM: number;
+  /** Standard production length in metres, at least the drum length; null clears it. */
+  standardLengthM: number | null;
 }
 
 export type MarketRegion = 'LOCAL' | 'EXPORT_EUROPE' | 'EXPORT_AFRICA';
@@ -628,6 +644,9 @@ export const quotationFlowApi = {
   /** Costing: the scrap rule ('' none, null automatic) and scrap-from-drums tick of one BOM line of a cable line. */
   setBomScrap: (token: string, inquiryId: string, lineId: string, input: BomScrapInput) =>
     httpClient.put<unknown>(`${BASE}/quotations/${id(inquiryId)}/lines/${id(lineId)}/bom-scrap`, input, { token }),
+  /** Costing: the standard production length of one drum row of a cable line (null clears it). */
+  setDrumStandardLength: (token: string, inquiryId: string, lineId: string, input: DrumStandardLengthInput) =>
+    httpClient.put<unknown>(`${BASE}/quotations/${id(inquiryId)}/lines/${id(lineId)}/drum-standard-length`, input, { token }),
   technical: (token: string, inquiryId: string) => httpClient.get<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical`, { token }),
   addLine: (token: string, inquiryId: string, input: { materialNumber: string; requestedLengthMeters?: number }) =>
     httpClient.post<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical/lines`, input, { token }),

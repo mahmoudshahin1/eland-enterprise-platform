@@ -54,6 +54,7 @@ import {
   persistInquiryLineCostingTx,
   type ComputedInquiryLineCosting,
 } from './costingOrchestrationService';
+import { readDrumStandardLengths, standardLengthOf } from '../domain/costing/costSheetDrumStandardLength';
 import {
   NO_CABLES_TO_COST,
   cuttingToleranceOf,
@@ -68,6 +69,14 @@ export interface CostingDoneRefusal {
 }
 
 type Tx = Prisma.TransactionClient;
+
+/**
+ * The standardProductionLengthM column of a drum plan line (migration 20261219130000) as a write field; cast so it
+ * compiles before the Prisma client is generated again. Null leaves it empty.
+ */
+function drumStandardLengthData(value: number | null): Record<string, Prisma.Decimal> {
+  return value == null ? {} : { standardProductionLengthM: new Prisma.Decimal(String(value)) };
+}
 type Db = Tx | NonNullable<ReturnType<typeof getPrisma>>;
 
 const SOURCE_NOTE = 'Built on Costing done from the Technical Office Cutting & Drums.';
@@ -131,6 +140,11 @@ interface DrumPlanPlan {
   /** Requirement id of each mapped line, in order. */
   lineRequirementIds: string[];
   selectionSource: string | null;
+  /**
+   * Costing's standard production length of each mapped line, in order (null = none), from the quotation's metadata;
+   * set when the line is costed and written to V2DrumPlanLine.standardProductionLengthM.
+   */
+  standardLengthsM?: Array<number | null>;
 }
 
 export interface PreparedCostingDoneLine {
@@ -660,7 +674,12 @@ async function costPreparedLine(
     { persist: true, inquiryId: inquiry.id, inquiryLineId: line.lineId, v2Lineage: buildV2LineageStamp(line.handoff) },
     {
       inquiryMetadata,
-      drumPlanRows: line.handoff.lines.map((l) => ({ drumCode: l.drumCode, numberOfDrums: l.numberOfDrums, cuttingLengthM: l.cuttingLengthM })),
+      drumPlanRows: line.handoff.lines.map((l, i) => ({
+        drumCode: l.drumCode,
+        numberOfDrums: l.numberOfDrums,
+        cuttingLengthM: l.cuttingLengthM,
+        standardProductionLengthM: line.drumPlan.standardLengthsM?.[i] ?? null,
+      })),
       dryRun,
     }
   );
@@ -775,6 +794,11 @@ async function checkCostingDone(
   checks.inquiryMetadata = inquiryMetadata;
   checks.metal = metalInputs ? { quotes: metalInputs.quotes, required: metalInputs.required, patch: metalPatch } : null;
   for (const line of toCost) {
+    // Costing's standard production length per drum row (entered before Costing done), for the costing and the plan.
+    const lengths = readDrumStandardLengths(inquiry.commercialMetadata, line.lineId);
+    line.prepared!.drumPlan.standardLengthsM = line.prepared!.drumPlan.mapped.lines.map((l) =>
+      standardLengthOf(lengths, l.drumCode, Number(l.cuttingLengthM))
+    );
     const outcome = await costPreparedLine(inquiry, line.prepared!, inquiryMetadata, actor, mode.dryRun);
     line.computed = outcome.computed;
     line.reason = outcome.reason;
@@ -947,6 +971,7 @@ export async function writeCostingDone(tx: Tx, prepared: PreparedCostingDone, ac
             capacityM: l.capacityM,
             maxLoadKg: l.maxLoadKg,
             plannedCableLengthM: l.plannedCableLengthM,
+            ...drumStandardLengthData(plan.drumPlan.standardLengthsM?.[i] ?? null),
             cableWeightKg: l.cableWeightKg,
             emptyDrumNetWeightKg: l.emptyDrumNetWeightKg,
             grossLoadedDrumWeightKg: l.grossLoadedDrumWeightKg,

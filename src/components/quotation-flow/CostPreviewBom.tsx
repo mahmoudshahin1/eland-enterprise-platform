@@ -1,24 +1,55 @@
 import React from 'react';
-import type { BomScrapInput, CostPreviewLine } from '../../services/quotationFlowApiService';
-import { bomScrapInput, scrapPercentText, scrapRuleOptions, scrapRuleValue } from './CostPreviewModel';
+import type { BomScrapInput, CostPreviewLine, DrumStandardLengthInput } from '../../services/quotationFlowApiService';
+import { bomScrapInput, drumTickDisabledReason, scrapPercentText, scrapRuleOptions, scrapRuleValue } from './CostPreviewModel';
+import { CostPreviewDrums } from './CostPreviewDrums';
 
 export interface CostPreviewBomProps {
   line: CostPreviewLine;
   rules: readonly string[];
   saving: boolean;
   onChange: (input: BomScrapInput) => void;
+  /** Saves a drum row's standard production length; the drum rows are read-only without it. */
+  onDrumLength?: (input: DrumStandardLengthInput) => void;
 }
+
+/** The "Scrap from drums" tick of one BOM line, off (with the reason) until a drum has a standard production length. */
+const DrumTick: React.FC<{ line: CostPreviewLine; materialCode: string; drum: boolean; saving: boolean; onToggle: (drum: boolean) => void }> = ({
+  line,
+  materialCode,
+  drum,
+  saving,
+  onToggle,
+}) => {
+  const reason = drumTickDisabledReason(line, { drum });
+  return (
+    <span className="inline-flex items-center gap-1">
+      <input
+        type="checkbox"
+        aria-label={`Scrap from drums for ${materialCode}`}
+        aria-describedby={reason ? `drum-tick-why-${line.lineNumber}-${materialCode}` : undefined}
+        checked={drum}
+        disabled={saving || Boolean(reason)}
+        onChange={(e) => onToggle(e.target.checked)}
+      />
+      {reason && (
+        <span id={`drum-tick-why-${line.lineNumber}-${materialCode}`} className="text-[11px] text-slate-500">
+          {reason}
+        </span>
+      )}
+    </span>
+  );
+};
 
 /**
  * The BOM lines of one costed cable with the scrap each was costed with. Costing picks the scrap rule or ticks
- * "Scrap from drums" per BOM line; the server checks and keeps the choice, and the preview runs again.
+ * "Scrap from drums" per BOM line, and enters each drum's standard production length; the server checks and keeps
+ * them, and the preview runs again. The drum tick is off until a drum has a standard production length.
  */
-export const CostPreviewBom: React.FC<CostPreviewBomProps> = ({ line, rules, saving, onChange }) => (
+export const CostPreviewBom: React.FC<CostPreviewBomProps> = ({ line, rules, saving, onChange, onDrumLength }) => (
   <div className="space-y-1 bg-[#f8fafc] px-3 py-2" data-testid={`cost-preview-bom-${line.lineNumber}`}>
     <p className="text-[12px] text-slate-600">
-      Scrap per BOM line. Your choice is kept for this cable line, also when its BOM is loaded again. Scrap from drums is
-      each drum&apos;s standard production length minus its length; drums have no standard production length yet, so it
-      adds no scrap for now.
+      Scrap per BOM line. Your choice is kept for this cable line, also when its BOM is loaded again. Scrap from drums
+      replaces the line&apos;s scrap rule with each drum&apos;s standard production length minus its length (drums below).
     </p>
     <table className="w-full text-[12px]">
       <thead>
@@ -55,18 +86,15 @@ export const CostPreviewBom: React.FC<CostPreviewBomProps> = ({ line, rules, sav
               </select>
             </td>
             <td className="px-2 py-1">
-              <input
-                type="checkbox"
-                aria-label={`Scrap from drums for ${b.materialCode}`}
-                checked={b.drum}
-                disabled={saving}
-                onChange={(e) => onChange(bomScrapInput(b, { drum: e.target.checked }))}
-              />
+              <DrumTick line={line} materialCode={b.materialCode} drum={b.drum} saving={saving} onToggle={(drum) => onChange(bomScrapInput(b, { drum }))} />
             </td>
             <td className="px-2 py-1 text-right tabular-nums">{scrapPercentText(b.scrapPercent)}</td>
           </tr>
         ))}
       </tbody>
     </table>
+    {onDrumLength && (line.drumRows ?? []).length > 0 && (
+      <CostPreviewDrums lineNumber={line.lineNumber} rows={line.drumRows ?? []} saving={saving} onSave={onDrumLength} />
+    )}
   </div>
 );

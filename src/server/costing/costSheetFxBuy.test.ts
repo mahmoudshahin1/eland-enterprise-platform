@@ -4,9 +4,9 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseBuyRateInput, resolveFxRate, storedBuyRate, type FxConversionContext } from '../../domain/currencyConversion';
+import { buyRateCurrencyError, governedRateDate, parseBuyRateInput, resolveFxRate, storedBuyRate, type FxConversionContext } from '../../domain/currencyConversion';
 import { csRate } from '../../domain/costing/costSheetMaterial';
-import { mapFxRates } from '../../domain/costing/costSheetImportMapping';
+import { fxEffectiveFrom, mapFxRates } from '../../domain/costing/costSheetImportMapping';
 import { resolveFxTable } from './costSheetReferenceLoaders';
 
 const ctx = (rates: FxConversionContext['governedRates']): FxConversionContext => ({
@@ -67,4 +67,36 @@ test('OneFlow CBE rates carry both sides into the import rows', () => {
       ['GBP', 66.2, 66],
     ]
   );
+});
+
+test('a buy rate is stored only on a rate to LE (EGP is LE); no buy rate is always fine', () => {
+  assert.equal(buyRateCurrencyError('LE', 49.5), null);
+  assert.equal(buyRateCurrencyError('egp', 49.5), null);
+  assert.equal(buyRateCurrencyError('USD', null), null);
+  assert.equal(buyRateCurrencyError('USD', undefined), null);
+  assert.equal(buyRateCurrencyError('USD', 1.08), 'A buy rate can only be stored on a rate to LE (Egyptian pound).');
+  assert.equal(buyRateCurrencyError('', 1.08), 'A buy rate can only be stored on a rate to LE (Egyptian pound).');
+});
+
+test('the import stamps the CBE date as effectiveFrom (not the import day); an undated or bad date falls back', () => {
+  const importDay = new Date('2026-12-19T00:00:00Z');
+  assert.equal(fxEffectiveFrom('2026-12-17', importDay).toISOString(), '2026-12-17T00:00:00.000Z');
+  assert.equal(fxEffectiveFrom(null, importDay), importDay);
+  assert.equal(fxEffectiveFrom('17/12/2026', importDay), importDay);
+  assert.equal(fxEffectiveFrom('2026-02-30', importDay), importDay);
+  assert.equal(mapFxRates({ date: '2026-12-17', USD: { buy: 49.4, sell: 49.5 }, EUR: { sell: 58 }, GBP: { sell: 66 } })[0].rateDate, '2026-12-17');
+});
+
+test('mapFxRates never writes the buy side into rate: BUY is refused, SELL keeps rate = sell and buyRate = buy', () => {
+  assert.throws(() => mapFxRates({ USD: { buy: 49.4, sell: 49.5 } }, 'BUY'), /sell rate in rate; the buy rate goes to buyRate/);
+  const [usd] = mapFxRates({ USD: { buy: 49.4, sell: 49.5 } }, 'SELL');
+  assert.deepEqual([usd.rate, usd.buyRate, usd.basis], [49.5, 49.4, 'SELL']);
+});
+
+test("a governed rate's date: effectiveFrom, else approvedAt, else createdAt", () => {
+  const d = (s: string) => new Date(s);
+  assert.equal(governedRateDate({ effectiveFrom: d('2026-12-10'), approvedAt: d('2026-12-01'), createdAt: d('2026-11-01') })?.toISOString().slice(0, 10), '2026-12-10');
+  assert.equal(governedRateDate({ effectiveFrom: null, approvedAt: d('2026-12-01'), createdAt: d('2026-11-01') })?.toISOString().slice(0, 10), '2026-12-01');
+  assert.equal(governedRateDate({ effectiveFrom: null, approvedAt: null, createdAt: d('2026-11-01') })?.toISOString().slice(0, 10), '2026-11-01');
+  assert.equal(governedRateDate({ effectiveFrom: null }), null);
 });

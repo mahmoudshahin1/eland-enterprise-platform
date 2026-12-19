@@ -2088,6 +2088,8 @@ model V2DrumPlanLine {
   capacityM           Decimal?
   maxLoadKg           Decimal?
   plannedCableLengthM Decimal
+  /// Standard production length per drum (OneFlow `cut`, >= cuttingLengthM), entered by Costing; null = none.
+  standardProductionLengthM Decimal?
 
   cableWeightKg            Decimal?
   emptyDrumNetWeightKg     Decimal?

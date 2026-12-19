@@ -3,7 +3,17 @@
  * plain-words lines for prices, rates, warnings and what stops Costing done, and whether Costing done is on. The
  * numbers and the pass / refuse decision come from the server.
  */
-import type { BomScrapInput, CostPreview, CostPreviewBomLine, CostPreviewExchangeRate, CostPreviewMetal, CostPreviewParts } from '../../services/quotationFlowApiService';
+import type {
+  BomScrapInput,
+  CostPreview,
+  CostPreviewBomLine,
+  CostPreviewDrumRow,
+  CostPreviewExchangeRate,
+  CostPreviewLine,
+  CostPreviewMetal,
+  CostPreviewParts,
+  DrumStandardLengthInput,
+} from '../../services/quotationFlowApiService';
 import { costingDoneFix } from '../../domain/costing/costPreview';
 
 export const COST_PREVIEW_LABEL = 'Preview: not saved. Costing done saves and locks it.';
@@ -113,3 +123,31 @@ export function bomScrapInput(line: CostPreviewBomLine, change: { ruleValue?: st
 }
 
 export const scrapPercentText = (p: number | null): string => (p == null ? '—' : `${RATE.format(p)} %`);
+
+/** Why the "Scrap from drums" tick of a BOM line is off (null: it can be changed). A ticked box can always be unticked. */
+export function drumTickDisabledReason(line: Pick<CostPreviewLine, 'drumScrapAvailable'>, bom: Pick<CostPreviewBomLine, 'drum'>): string | null {
+  if (bom.drum || line.drumScrapAvailable) return null;
+  return 'Enter a standard production length on a drum below first.';
+}
+
+/**
+ * What to send for a drum row's standard production length typed by Costing: empty clears it; otherwise a number of
+ * metres not below the drum length (the server checks it again).
+ */
+export function drumStandardLengthInput(
+  row: CostPreviewDrumRow,
+  text: string
+): { ok: true; input: DrumStandardLengthInput } | { ok: false; error: string } {
+  const base = { drumCode: row.drumCode, cuttingLengthM: row.cuttingLengthM };
+  const t = text.trim();
+  if (!t) return { ok: true, input: { ...base, standardLengthM: null } };
+  const n = Number(t);
+  if (!Number.isFinite(n) || n <= 0) return { ok: false, error: 'Enter the standard production length in metres.' };
+  if (n < row.cuttingLengthM) return { ok: false, error: `It must be at least the drum length (${METRES.format(row.cuttingLengthM)} m).` };
+  return { ok: true, input: { ...base, standardLengthM: n } };
+}
+
+/** The drum scrap one drum row adds per drum, in metres (standard length minus drum length); null when none is set. */
+export function drumScrapMetres(row: CostPreviewDrumRow): number | null {
+  return row.standardLengthM == null ? null : Math.max(0, row.standardLengthM - row.cuttingLengthM);
+}

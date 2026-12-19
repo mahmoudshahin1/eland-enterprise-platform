@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { flowErrorMessage, quotationFlowApi, type BomScrapInput, type CostPreview } from '../../services/quotationFlowApiService';
+import {
+  flowErrorMessage,
+  quotationFlowApi,
+  type BomScrapInput,
+  type CostPreview,
+  type DrumStandardLengthInput,
+} from '../../services/quotationFlowApiService';
 
 /**
  * Costing's cost preview of one quotation, run on request (Run preview): the server runs the Costing done checks
@@ -38,23 +44,40 @@ export function useCostPreview(token: string, inquiryId: string, reloadKey?: num
     }
   }, [token, inquiryId]);
 
-  /** Saves Costing's scrap choice for one BOM line, then works the preview out again with it. */
-  const saveScrap = useCallback(
-    async (lineId: string, input: BomScrapInput) => {
+  /** Saves one of Costing's scrap inputs, then works the preview out again with it. A refusal is shown instead. */
+  const saveThenRun = useCallback(
+    async (save: () => Promise<unknown>, failed: string) => {
       setSavingScrap(true);
       setScrapError(null);
       try {
-        await quotationFlowApi.setBomScrap(token, inquiryId, lineId, input);
+        await save();
       } catch (e) {
-        setScrapError(flowErrorMessage(e, 'The scrap choice could not be saved. Try again.'));
+        setScrapError(flowErrorMessage(e, failed));
         return;
       } finally {
         setSavingScrap(false);
       }
       await run();
     },
-    [token, inquiryId, run]
+    [run]
   );
 
-  return { preview, loading, error, run, savingScrap, scrapError, saveScrap };
+  /** Costing's scrap choice for one BOM line. */
+  const saveScrap = useCallback(
+    (lineId: string, input: BomScrapInput) =>
+      saveThenRun(() => quotationFlowApi.setBomScrap(token, inquiryId, lineId, input), 'The scrap choice could not be saved. Try again.'),
+    [token, inquiryId, saveThenRun]
+  );
+
+  /** Costing's standard production length of one drum row. */
+  const saveDrumLength = useCallback(
+    (lineId: string, input: DrumStandardLengthInput) =>
+      saveThenRun(
+        () => quotationFlowApi.setDrumStandardLength(token, inquiryId, lineId, input),
+        'The standard production length could not be saved. Try again.'
+      ),
+    [token, inquiryId, saveThenRun]
+  );
+
+  return { preview, loading, error, run, savingScrap, scrapError, saveScrap, saveDrumLength };
 }

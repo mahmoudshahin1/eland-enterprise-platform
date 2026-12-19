@@ -8,6 +8,8 @@
  * Pure domain: no Prisma / Express / React.
  */
 import type { CostSheetGateError } from './costSheetTypes';
+import { canonicalizePriceUom } from '../priceUom';
+import { DRUM_SCRAP_NEEDS_STANDARD_LENGTH } from './costSheetDrumStandardLength';
 
 export const BOM_SCRAP_META_KEY = 'costSheetBomScrap';
 
@@ -23,6 +25,16 @@ export type CostSheetBomScrapChoices = Record<string, CostSheetBomScrapChoice>;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 const codeKey = (code: string) => code.trim().toUpperCase();
+
+/**
+ * True when a BOM line's unit is kg (the consumption is kg per km of cable): "kg", and "kg/km" written in any case
+ * or spacing ("KG/KM", "kg / km", "kg per km").
+ */
+export function isBomKgUnit(uom: string | null | undefined): boolean {
+  const raw = String(uom ?? '').trim();
+  if (/^kgs?\s*(\/|per)\s*km$/i.test(raw)) return true;
+  return canonicalizePriceUom(raw) === 'KG';
+}
 
 /** Error for a BOM line whose unit is not kg: the line is left out of the cost and Costing done is refused. */
 export function bomUnitNotKgError(code: string, description: string | null | undefined, uom: string | null | undefined): CostSheetGateError {
@@ -77,7 +89,12 @@ export type BomScrapInputCheck =
  */
 export function checkBomScrapInput(
   body: unknown,
-  context: { bomCodes: readonly string[]; ruleNames: readonly string[] }
+  context: {
+    bomCodes: readonly string[];
+    ruleNames: readonly string[];
+    /** False when no drum of the line has a standard production length: "Scrap from drums" is then refused. */
+    drumScrapAvailable?: boolean;
+  }
 ): BomScrapInputCheck {
   if (!isRecord(body)) return { ok: false, error: 'Send the material code, the scrap rule and the drum tick.' };
   const code = typeof body.materialCode === 'string' ? body.materialCode.trim() : '';
@@ -86,6 +103,7 @@ export function checkBomScrapInput(
   if (!bomCode) return { ok: false, error: `Material ${code} is not in the BOM of this cable.` };
   if (body.drum !== undefined && typeof body.drum !== 'boolean') return { ok: false, error: 'The drum tick must be true or false.' };
   const drum = body.drum === true;
+  if (drum && context.drumScrapAvailable === false) return { ok: false, error: DRUM_SCRAP_NEEDS_STANDARD_LENGTH };
   let rule: string | null;
   if (body.rule === null || body.rule === undefined) rule = null;
   else if (typeof body.rule !== 'string') return { ok: false, error: 'The scrap rule must be a rule name.' };

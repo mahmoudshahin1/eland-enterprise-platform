@@ -13,6 +13,8 @@ import { ensureIdentitySeed } from '../identityService';
 import { QuotationFlowError, runQuotationFlowAction } from '../quotationFlowService';
 import { getCostingPreview } from '../costingPreviewService';
 import { setCostingBomScrapChoice } from './costSheetBomScrapService';
+import { setCostingDrumStandardLength } from './costSheetDrumStandardLengthService';
+import { DRUM_SCRAP_NEEDS_STANDARD_LENGTH } from '../../domain/costing/costSheetDrumStandardLength';
 import { createCostingExchangeRate, updateCostingExchangeRateDraft } from '../costingExchangeRateRepository';
 import { createV2QuotationDraft, persistV2QuotationPricing } from '../v2QuotationRepository';
 import { BOM_SCRAP_META_KEY } from '../../domain/costing/costSheetBomScrap';
@@ -95,6 +97,13 @@ describe('C1: BOM scrap choice, non-kg BOM lines, exchange-rate buy side', { ski
       (e: unknown) => e instanceof QuotationFlowError && e.code === 'VALIDATION_FAILED' && /not an active scrap rule/.test(e.message)
     );
 
+    // Scrap from drums is refused until a drum of the line has a standard production length (else it would add 0 %).
+    await assert.rejects(
+      setCostingBomScrapChoice(inquiryId, lineIds[0], { materialCode: sheath, rule: '', drum: true }, people.costing),
+      (e: unknown) => e instanceof QuotationFlowError && e.code === 'VALIDATION_FAILED' && e.message === DRUM_SCRAP_NEEDS_STANDARD_LENGTH
+    );
+    await setCostingDrumStandardLength(inquiryId, lineIds[0], { drumCode: m.drums.large, cuttingLengthM: 1000, standardLengthM: 1020 }, people.costing);
+
     const saved = await setCostingBomScrapChoice(inquiryId, lineIds[0], { materialCode: sheath.toLowerCase(), rule: '', drum: true }, people.costing);
     assert.deepEqual(saved, { lineId: lineIds[0], materialCode: sheath, choice: { rule: '', drum: true } });
     const meta = (await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } })).commercialMetadata as Record<string, unknown>;
@@ -111,6 +120,7 @@ describe('C1: BOM scrap choice, non-kg BOM lines, exchange-rate buy side', { ski
     const calc = await prisma.costingCalculation.findFirstOrThrow({ where: { inquiryLineId: lineIds[0], workflowChannel: 'V2_CONFIGURATION' }, orderBy: { createdAt: 'desc' } });
     const input = (calc.outputSnapshot as unknown as { costSheet: { input: CostSheetEstimateInput } }).costSheet.input;
     assert.deepEqual(input.bom.find((b) => b.materialCode === sheath), { materialCode: sheath, kg: 0.55, rule: '', drum: true });
+    assert.deepEqual(input.drums.map((d) => [d.len, d.cut]), [[1000, 1020]], 'the drum is cut at its standard production length');
 
     // After Costing done the choice cannot change any more.
     await assert.rejects(

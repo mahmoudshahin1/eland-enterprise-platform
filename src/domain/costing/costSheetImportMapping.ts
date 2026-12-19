@@ -318,13 +318,16 @@ export interface FxRateRow {
   rateDate: string | null;
 }
 
-/** USD/EUR/GBP -> LE rows from the OneFlow FX document, using the chosen basis (SELL by default). */
+/**
+ * The rate table rows of OneFlow's CBE rates: `rate` is always the CBE sell rate and `buyRate` the buy rate (when
+ * given). basis 'BUY' is refused: the buy side is never written into `rate`.
+ */
 export function mapFxRates(fx: OneflowFx | null | undefined, basis: 'SELL' | 'BUY' = 'SELL'): FxRateRow[] {
+  if (basis !== 'SELL') throw new Error('The rate table stores the CBE sell rate in rate; the buy rate goes to buyRate.');
   if (!fx) return [];
-  const side = basis === 'SELL' ? 'sell' : 'buy';
   const rows: FxRateRow[] = [];
   for (const ccy of ['USD', 'EUR', 'GBP'] as const) {
-    const rate = toFiniteNumber(fx[ccy]?.[side], Number.NaN);
+    const rate = toFiniteNumber(fx[ccy]?.sell, Number.NaN);
     if (!Number.isFinite(rate) || rate <= 0) continue;
     const buy = toFiniteNumber(fx[ccy]?.buy, Number.NaN);
     rows.push({
@@ -338,6 +341,14 @@ export function mapFxRates(fx: OneflowFx | null | undefined, basis: 'SELL' | 'BU
     });
   }
   return rows;
+}
+
+/** The day an imported CBE rate applies from: its CBE date (YYYY-MM-DD, as UTC midnight), else `fallback`. */
+export function fxEffectiveFrom(rateDate: string | null | undefined, fallback: Date): Date {
+  const day = String(rateDate ?? '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return fallback;
+  const d = new Date(`${day}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== day ? fallback : d;
 }
 
 // ---------------------------------------------------------------------------

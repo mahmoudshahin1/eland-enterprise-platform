@@ -10,7 +10,8 @@ import type { FxConversionContext } from '../../domain/currencyConversion';
 import type { InquiryMetalPricing } from '../../domain/inquiryMetalPricing';
 import type { StructuredCostingRequest } from '../../services/costingRequestService';
 import { csAutoRule } from '../../domain/costing/costSheetScrap';
-import { bomUnitNotKgError, readBomScrapChoices, resolveBomLineScrap } from '../../domain/costing/costSheetBomScrap';
+import { bomUnitNotKgError, isBomKgUnit, readBomScrapChoices, resolveBomLineScrap } from '../../domain/costing/costSheetBomScrap';
+import { drumScrapZeroWarnings, type CostSheetPlanDrumRow } from '../../domain/costing/costSheetDrumStandardLength';
 import type {
   CostSheetBomLine,
   CostSheetEstimateInput,
@@ -38,7 +39,7 @@ export interface CostSheetLoadArgs {
   inquiryLineId?: string;
   drumPlanId?: string | null;
   /** The drum rows of a drum plan not yet in the database (Costing done); used instead of reading drumPlanId. */
-  drumPlanRows?: Array<{ drumCode: string; numberOfDrums: number; cuttingLengthM: number }>;
+  drumPlanRows?: CostSheetPlanDrumRow[];
   csPin: CostingContainerStudyPinSuccess | null;
   inquiryMetalPricing: InquiryMetalPricing;
   fxContext: FxConversionContext;
@@ -154,8 +155,9 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
   for (const b of rawBom) {
     const rm = rmByCode.get(b.rawMaterialCode.toUpperCase());
     const consumption = Number(b.consumption);
-    if (rm && isExcludedFromDirectRawMaterialCost(b.rawMaterialCode, rm.description, b.uom)) continue;
-    if (canonicalizePriceUom(b.uom) !== 'KG') {
+    // An end cap (or any excluded item) is left out by its code / unit even without a raw material record.
+    if (isExcludedFromDirectRawMaterialCost(b.rawMaterialCode, rm?.description, b.uom)) continue;
+    if (!isBomKgUnit(b.uom)) {
       const key = `${b.rawMaterialCode.toUpperCase()}|${String(b.uom || '').toLowerCase()}`;
       if (!notKg.has(key)) notKg.set(key, bomUnitNotKgError(b.rawMaterialCode, rm?.description ?? null, b.uom));
       continue;
@@ -222,6 +224,7 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
     cableTolerancePercent: line?.cableTolerancePercent != null ? Number(line.cableTolerancePercent) : null,
   });
   warnings.push(...drumPlan.warnings);
+  warnings.push(...drumScrapZeroWarnings(bom, drumPlan.rows));
   drumPlan.rows.forEach((d) => d.priceCurrency && currencies.add(d.priceCurrency));
 
   const basis = settingRow.fxBasis === 'BUY' ? 'BUY' : 'SELL';

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { calculateCommercialSellingPrice, type StoredPricingRule } from '../commercialPricingEngine';
 import { roundMoney } from '../inquiryLineValue';
 import { computeCostSheetEstimate } from './costSheetEstimate';
-import { costingEngineOf, salesPriceCostBase } from './salesPriceCostBase';
+import { costBaseLabel, costingEngineOf, pricingBoundaryNote, quotationLineCostBase, salesPriceCostBase } from './salesPriceCostBase';
 import type { CostSheetEstimateInput } from './costSheetTypes';
 
 const input: CostSheetEstimateInput = {
@@ -102,4 +102,23 @@ test('runs of another engine, or without a manufacturing cost, keep the material
   assert.equal(costingEngineOf({ costingEngine: 'COSTSHEET', totals: {} }), 'COSTSHEET');
   assert.equal(costingEngineOf(null), null);
   assert.equal(costingEngineOf([]), null);
+});
+
+test('every price path (legacy quotation price too) uses the manufacturing cost of a CostSheet run of the same line', () => {
+  const run = { materialCost: 1000, manufacturingCost: 1150 };
+  assert.deepEqual(quotationLineCostBase(1000, run, 'COSTSHEET'), { cost: 1150, basis: 'COSTSHEET_COST' });
+  assert.deepEqual(quotationLineCostBase(1000.004, run, 'COSTSHEET'), { cost: 1150, basis: 'COSTSHEET_COST' }, 'rounding of the copied cost');
+  assert.deepEqual(quotationLineCostBase(1000, run, 'LEGACY'), { cost: 1000, basis: 'MATERIAL_COST' }, 'another engine');
+  assert.deepEqual(quotationLineCostBase(1000, run, null), { cost: 1000, basis: 'MATERIAL_COST' }, 'engine unknown');
+  assert.deepEqual(quotationLineCostBase(1000, null, 'COSTSHEET'), { cost: 1000, basis: 'MATERIAL_COST' }, 'no run');
+  assert.deepEqual(quotationLineCostBase(2000, run, 'COSTSHEET'), { cost: 2000, basis: 'MATERIAL_COST' }, 'a run of another quantity');
+  assert.deepEqual(quotationLineCostBase(1000, { materialCost: 1000, manufacturingCost: null }, 'COSTSHEET'), { cost: 1000, basis: 'MATERIAL_COST' });
+});
+
+test('the cost base is labelled and the boundary note says what the price is built on', () => {
+  assert.equal(costBaseLabel('COSTSHEET_COST'), 'Cost base (manufacturing cost)');
+  assert.equal(costBaseLabel('MATERIAL_COST'), 'Cost base (material cost)');
+  assert.match(pricingBoundaryNote('COSTSHEET_COST'), /manufacturing cost .*materials and drums with the overheads/);
+  assert.match(pricingBoundaryNote('MATERIAL_COST'), /frozen material cost/);
+  assert.doesNotMatch(pricingBoundaryNote('COSTSHEET_COST'), /materialCost only/);
 });

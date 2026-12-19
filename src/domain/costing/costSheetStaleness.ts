@@ -1,9 +1,10 @@
 /**
  * Market data age checks for the CostSheet estimate (OneFlow CostSheet.html checklist): the LME price should be the
- * previous London business day's (Monday to Friday) and the exchange rates at most 4 days old. They are warnings
+ * previous London business day's (Monday to Friday) and the exchange rates less than 4 calendar days old (a rate of
+ * Thursday is flagged on Monday). They are warnings
  * only: they never stop the costing or Costing done. Pure domain: no Prisma / Express / React.
  */
-import { resolveFxRate, type FxConversionContext } from '../currencyConversion';
+import { governedRateDate, resolveFxRate, type FxConversionContext } from '../currencyConversion';
 import { COST_SHEET_BASE_CURRENCY } from './costSheetTypes';
 
 export type CostSheetStaleCode = 'LME_STALE' | 'FX_STALE';
@@ -13,7 +14,7 @@ export interface CostSheetStaleWarning {
   message: string;
 }
 
-/** Exchange rates older than this many days are flagged. */
+/** Exchange rates this many calendar days old or older are flagged. */
 export const FX_MAX_AGE_DAYS = 4;
 
 const DAY_MS = 86_400_000;
@@ -68,7 +69,7 @@ export function costSheetStalenessWarnings(input: CostSheetStalenessInput): Cost
     const date = r.date && ISO_DAY.test(r.date.slice(0, 10)) ? r.date.slice(0, 10) : null;
     if (!date) continue;
     const age = daysBetween(date, input.today);
-    if (age > FX_MAX_AGE_DAYS) {
+    if (age >= FX_MAX_AGE_DAYS) {
       out.push({ code: 'FX_STALE', message: `The ${r.currency} exchange rate is ${age} days old (from ${date}).` });
     }
   }
@@ -76,8 +77,8 @@ export function costSheetStalenessWarnings(input: CostSheetStalenessInput): Cost
 }
 
 /**
- * The day each exchange rate the estimate used applies from, when it came from the rate table. A rate typed on the
- * quotation has no date and is left out. A rate worked out through the base currency takes its older part's date.
+ * The day each exchange rate the estimate used applies from, when it came from the rate table (its effectiveFrom,
+ * else the day it was approved, else created; as a Cairo day). A rate typed on the quotation has no date and is left out. A rate worked out through the base currency takes its older part's date.
  */
 export function governedRateDates(
   currencies: Iterable<string>,
@@ -90,8 +91,9 @@ export function governedRateDates(
     if (!r.ok || !r.resolution.governedCode) continue;
     const days = r.resolution.governedCode
       .split('+')
-      .map((code) => records.find((x) => x.code === code)?.effectiveFrom ?? null)
-      .map((d) => (d ? d.toISOString().slice(0, 10) : null));
+      .map((code) => records.find((x) => x.code === code))
+      .map((record) => (record ? governedRateDate(record) : null))
+      .map((d) => (d ? cairoDay(d) : null));
     const date = days.includes(null) ? null : days.sort()[0] ?? null;
     out.push({ currency, date });
   }

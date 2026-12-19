@@ -48,6 +48,8 @@ test('parseCbe names a page whose layout changed', () => {
 test('parseCbe without a date on the page falls back to the day it ran', () => {
   const doc = parseCbe(CBE_PAGE.replace('07/12/2026', 'today'), new Date('2026-12-08T09:00:00Z'));
   assert.equal(doc.fx.date, '2026-12-08');
+  // 23:00 UTC on the 8th is already the 9th in Cairo: the fallback is the Cairo day, not the UTC day.
+  assert.equal(parseCbe(CBE_PAGE.replace('07/12/2026', 'today'), new Date('2026-12-08T23:00:00Z')).fx.date, '2026-12-09');
 });
 
 test('parseLme reads the cash price of aluminium and copper and the date', () => {

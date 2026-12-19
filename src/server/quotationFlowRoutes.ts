@@ -51,6 +51,7 @@ import { changeQuotationSalesOwner } from './quotationSalesOwnerService';
 import { resolveLegacyInquiryParam } from './legacyInquiryNumber';
 import { getCostingPreview } from './costingPreviewService';
 import { setCostingBomScrapChoice } from './costing/costSheetBomScrapService';
+import { setCostingDrumStandardLength } from './costing/costSheetDrumStandardLengthService';
 
 export const quotationFlowRouter = Router();
 // Item 6: an old INQ number of a renumbered Sales quotation still opens it.
@@ -146,6 +147,11 @@ quotationFlowRouter.get('/quotations/:id/cost-preview', route((req, actor) => ge
 quotationFlowRouter.put(
   '/quotations/:id/lines/:lineId/bom-scrap',
   route((req, actor) => setCostingBomScrapChoice(req.params.id, req.params.lineId, req.body || {}, actor))
+);
+// Costing's standard production length of one drum row of a cable line (drum scrap), kept for the costing and Costing done.
+quotationFlowRouter.put(
+  '/quotations/:id/lines/:lineId/drum-standard-length',
+  route((req, actor) => setCostingDrumStandardLength(req.params.id, req.params.lineId, req.body || {}, actor))
 );
 quotationFlowRouter.patch('/quotations/:id/routing', route((req, actor) => setQuotationRouting(req.params.id, req.body || {}, actor)));
 quotationFlowRouter.post('/quotations/:id/sales-owner', route((req, actor) => changeQuotationSalesOwner(req.params.id, req.body || {}, actor)));

@@ -8,11 +8,12 @@
 import type { RequestActor } from './auth';
 import { availableFlowActions } from '../domain/quotationFlow';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
-import { resolveFxRate } from '../domain/currencyConversion';
+import { governedRateDate, resolveFxRate } from '../domain/currencyConversion';
 import { readMetalPriceDate } from '../domain/cableMetalPriceResolution';
 import { COST_SHEET_BASE_CURRENCY } from '../domain/costing/costSheetTypes';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import { readBomScrapChoices } from '../domain/costing/costSheetBomScrap';
+import { readDrumStandardLengths, standardLengthOf } from '../domain/costing/costSheetDrumStandardLength';
 import {
   costPreviewBomLines,
   costPreviewLine,
@@ -91,13 +92,14 @@ function previewExchangeRates(costed: ComputedInquiryLineCosting[]): CostPreview
       const source = resolved.ok ? resolved.resolution.source : 'GOVERNED_TABLE';
       const code = resolved.ok ? resolved.resolution.governedCode : undefined;
       const record = code ? (fx.governedRates ?? []).find((r) => r.code === code) : undefined;
-      seen.set(currency, { currency, rate, toCurrency: COST_SHEET_BASE_CURRENCY, source: exchangeRateSourceLabel(source), date: day(record?.effectiveFrom) });
+      seen.set(currency, { currency, rate, toCurrency: COST_SHEET_BASE_CURRENCY, source: exchangeRateSourceLabel(source), date: day(record ? governedRateDate(record) : null) });
     }
   }
   return Array.from(seen.values());
 }
 
 function previewLine(line: CheckedCostingDoneLine, metadata: unknown) {
+  const lengths = readDrumStandardLengths(metadata, line.lineId);
   const plan = line.prepared?.drumPlan.mapped;
   const sheet = line.computed?.preview.costSheet;
   return costPreviewLine({
@@ -111,6 +113,12 @@ function previewLine(line: CheckedCostingDoneLine, metadata: unknown) {
     blocker: line.reason,
     warnings: line.computed ? costPreviewWarnings(line.computed.preview.calculationWarnings, line.computed.preview.gates) : [],
     bom: sheet?.input ? costPreviewBomLines(sheet.input, sheet.result, readBomScrapChoices(metadata, line.lineId)) : [],
+    drumRows: line.drumRows.map((r) => ({
+      drumCode: r.drumCode,
+      numberOfDrums: r.numberOfDrums,
+      cuttingLengthM: r.cuttingLengthM,
+      standardLengthM: standardLengthOf(lengths, r.drumCode, r.cuttingLengthM),
+    })),
   });
 }
 

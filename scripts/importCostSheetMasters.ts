@@ -16,6 +16,7 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import {
   mapEstimateSetting,
   mapFxRates,
+  fxEffectiveFrom,
   mapIncotermInsurance,
   mapMaterialCostParameter,
   mapScrapRules,
@@ -255,6 +256,8 @@ async function importFx(prisma: PrismaClient, data: ReturnType<typeof loadOneflo
   const out: ImportSummary['fx'] = [];
   const today = new Date(now.toISOString().slice(0, 10));
   for (const fx of mapFxRates(data.fx, 'SELL')) {
+    // The rate applies from the CBE date it was published for, not the day of the import.
+    const effectiveFrom = fxEffectiveFrom(fx.rateDate, today);
     const pair = `${fx.fromCurrency}->${fx.toCurrency}`;
     const item = { code: fx.code, pair, rate: fx.rate, basis: fx.basis, rateDate: fx.rateDate };
     const governed = await prisma.costingExchangeRate.findFirst({
@@ -277,7 +280,8 @@ async function importFx(prisma: PrismaClient, data: ReturnType<typeof loadOneflo
     }
     const storedBuy = byCode ? storedBuyRate(byCode) : null;
     const buySame = fx.buyRate === null ? storedBuy === null : storedBuy !== null && same(storedBuy, fx.buyRate);
-    const action: RowAction = !byCode ? 'create' : same(byCode.rate, fx.rate) && buySame ? 'unchanged' : 'update';
+    const dateSame = byCode?.effectiveFrom?.getTime() === effectiveFrom.getTime();
+    const action: RowAction = !byCode ? 'create' : same(byCode.rate, fx.rate) && buySame && dateSame ? 'unchanged' : 'update';
     if (apply && action === 'create') {
       await prisma.costingExchangeRate.create({
         data: {
@@ -289,7 +293,7 @@ async function importFx(prisma: PrismaClient, data: ReturnType<typeof loadOneflo
           rate: fx.rate,
           // buyRate: column of migration 20261219120000 (cast until the Prisma client is generated again).
           buyRate: fx.buyRate,
-          effectiveFrom: today,
+          effectiveFrom,
           ...auditActive(now),
         } as Prisma.CostingExchangeRateUncheckedCreateInput,
       });
@@ -297,7 +301,7 @@ async function importFx(prisma: PrismaClient, data: ReturnType<typeof loadOneflo
     if (apply && action === 'update' && byCode) {
       await prisma.costingExchangeRate.update({
         where: { id: byCode.id },
-        data: { rate: fx.rate, buyRate: fx.buyRate, updatedBy: ACTOR } as Prisma.CostingExchangeRateUpdateInput,
+        data: { rate: fx.rate, buyRate: fx.buyRate, effectiveFrom, updatedBy: ACTOR } as Prisma.CostingExchangeRateUpdateInput,
       });
     }
     out.push({ item, action });

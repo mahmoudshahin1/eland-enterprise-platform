@@ -119,7 +119,7 @@ export const CostPreviewAndFinish: React.FC<{
   actions: readonly FlowAction[];
   onAction: (action: FlowAction) => void;
 }> = ({ token, inquiryId, reloadKey, actions, onAction }) => {
-  const { preview, loading, error, run, savingScrap, scrapError, saveScrap } = useCostPreview(token, inquiryId, reloadKey);
+  const { preview, loading, error, run, savingScrap, scrapError, saveScrap, saveDrumLength } = useCostPreview(token, inquiryId, reloadKey);
   return (
     <>
       <CostPreviewPanel
@@ -127,7 +127,11 @@ export const CostPreviewAndFinish: React.FC<{
         loading={loading}
         error={error}
         onRun={() => void run()}
-        scrap={{ saving: savingScrap, onChange: (lineId, input) => void saveScrap(lineId, input) }}
+        scrap={{
+          saving: savingScrap,
+          onChange: (lineId, input) => void saveScrap(lineId, input),
+          onDrumLength: (lineId, input) => void saveDrumLength(lineId, input),
+        }}
         scrapError={scrapError}
       />
       <CostingDoneBar preview={preview} actions={actions} onAction={onAction} />

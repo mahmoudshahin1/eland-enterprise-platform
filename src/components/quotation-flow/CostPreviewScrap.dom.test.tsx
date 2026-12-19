@@ -52,7 +52,17 @@ const detail = {
 
 const parts = { metal: 5000, otherMaterials: 600, scrap: 40, drums: 300, overheads: 0, shipping: 0 };
 
-const preview = (sheathRule: string, chosen: boolean, scrapPercent: number): CostPreview => ({
+type DrumRows = NonNullable<CostPreview['lines'][number]['drumRows']>;
+const DRUMS_NONE: DrumRows = [
+  { drumCode: 'D-1400', numberOfDrums: 1, cuttingLengthM: 1000, standardLengthM: null },
+  { drumCode: 'D-1800', numberOfDrums: 1, cuttingLengthM: 1000, standardLengthM: null },
+];
+const DRUMS_SET: DrumRows = [
+  { drumCode: 'D-1400', numberOfDrums: 1, cuttingLengthM: 1000, standardLengthM: 1030 },
+  { drumCode: 'D-1800', numberOfDrums: 1, cuttingLengthM: 1000, standardLengthM: null },
+];
+
+const preview = (sheathRule: string, chosen: boolean, scrapPercent: number, drumRows: DrumRows = DRUMS_SET): CostPreview => ({
   inquiryId: 'inq-9',
   inquiryNumber: 'QUO26-00009',
   versionNo: 1,
@@ -76,6 +86,8 @@ const preview = (sheathRule: string, chosen: boolean, scrapPercent: number): Cos
         { materialCode: 'AR01', description: 'Aluminium rod', kgPerKm: 131.25, rule: 'CONDUCTOR', autoRule: 'CONDUCTOR', drum: false, chosen: false, scrapPercent: 0.2 },
         { materialCode: 'HF02', description: 'LSHF compound', kgPerKm: 128.1, rule: sheathRule, autoRule: 'SHEATH', drum: false, chosen, scrapPercent },
       ],
+      drumRows,
+      drumScrapAvailable: drumRows.some((r) => r.standardLengthM != null),
     },
   ],
   total: 5940,
@@ -87,7 +99,7 @@ const preview = (sheathRule: string, chosen: boolean, scrapPercent: number): Cos
   scrapRules: ['CONDUCTOR', 'OTHER', 'SHEATH'],
 });
 
-function routes(previews: CostPreview[], refuse = false) {
+function routes(previews: CostPreview[], refuse = false, refuseDrum = false) {
   let served = 0;
   return installDom(costing, (call: FetchCall) => {
     const p = call.url.split('?')[0];
@@ -102,6 +114,11 @@ function routes(previews: CostPreview[], refuse = false) {
     }
     if (p === '/api/quotation-flow/quotations/inq-9/lines/line-a/bom-scrap') {
       return refuse ? { status: 400, body: { error: 'Scrap rule OLD is not an active scrap rule.', code: 'VALIDATION_FAILED' } } : { body: {} };
+    }
+    if (p === '/api/quotation-flow/quotations/inq-9/lines/line-a/drum-standard-length') {
+      return refuseDrum
+        ? { status: 400, body: { error: 'The standard production length must be at least the drum length (1000 m).', code: 'VALIDATION_FAILED' } }
+        : { body: {} };
     }
     if (p.startsWith('/api/quotation-flow/')) return { body: {} };
     return undefined;
@@ -118,8 +135,8 @@ const q = <T extends HTMLElement = HTMLElement>(id: string) => document.querySel
 const scrapCalls = (calls: FetchCall[]) => calls.filter((c) => c.url.endsWith('/bom-scrap'));
 const previewCalls = (calls: FetchCall[]) => calls.filter((c) => c.url.split('?')[0].endsWith('/cost-preview'));
 
-async function openPreview(previews: CostPreview[], refuse = false) {
-  const dom = routes(previews, refuse);
+async function openPreview(previews: CostPreview[], refuse = false, refuseDrum = false) {
+  const dom = routes(previews, refuse, refuseDrum);
   restore = dom.restore;
   const page = await mount(<DepartmentQuotationBox department="costing" selectedId="inq-9" onSelect={() => undefined} />, '/internal/costing?tab=quotation_box');
   await page.waitFor(() => Boolean(q('cost-preview-run')), 'the Run preview button');
@@ -176,6 +193,84 @@ describe('Cost preview: scrap rule and scrap from drums per BOM line', { skip },
     assert.match(q('cost-preview-scrap-error')!.textContent || '', /not an active scrap rule/);
     assert.equal(previewCalls(dom.calls).length, 1, 'not run again');
     assert.ok(q('cost-preview-table'), 'the preview is still shown');
+    await page.unmount();
+  });
+});
+
+const drumCalls = (calls: FetchCall[]) => calls.filter((c) => c.url.endsWith('/drum-standard-length'));
+
+/** Types into a React-controlled input the way a user does (the native value setter, then an input event). */
+async function typeInto(el: HTMLInputElement, value: string) {
+  const { act } = await import('react');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+const drumTick = (code: string) => q(`cost-preview-bom-row-${code}`)!.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+const lengthInput = (i: number) => q(`cost-preview-drum-row-${i}`)!.querySelector<HTMLInputElement>('input[type="number"]')!;
+const saveButton = (i: number) => q(`cost-preview-drum-row-${i}`)!.querySelector<HTMLButtonElement>('button')!;
+
+describe('Cost preview: drum standard production length (drum scrap)', { skip }, () => {
+  it('without a standard length on any drum the drum tick is off and says why', async () => {
+    const { page } = await openPreview([preview('SHEATH', false, 1, DRUMS_NONE)]);
+    assert.equal(drumTick('AR01').disabled, true);
+    assert.match(q('cost-preview-bom-row-AR01')!.textContent || '', /Enter a standard production length on a drum below first\./);
+    assert.ok(q('cost-preview-drums-1'), 'the drum rows are shown');
+    assert.deepEqual(
+      Array.from({ length: 2 }, (_, i) => lengthInput(i).value),
+      ['', ''],
+      'no standard length yet'
+    );
+    await page.unmount();
+  });
+
+  it('with a standard length on a drum the tick is on, and each drum shows its scrap per drum', async () => {
+    const { page } = await openPreview([preview('SHEATH', false, 1)]);
+    assert.equal(drumTick('AR01').disabled, false);
+    assert.doesNotMatch(q('cost-preview-bom-row-AR01')!.textContent || '', /Enter a standard production length/);
+    assert.equal(lengthInput(0).value, '1030');
+    assert.match(q('cost-preview-drum-row-0')!.textContent || '', /D-1400.*1.*1,000 m.*30 m/);
+    assert.match(q('cost-preview-drum-row-1')!.textContent || '', /—/);
+    await page.unmount();
+  });
+
+  it('typing a standard length and Save sends it for that drum row, then runs the preview again', async () => {
+    const { dom, page } = await openPreview([preview('SHEATH', false, 1, DRUMS_NONE), preview('SHEATH', false, 1)]);
+    assert.equal(saveButton(1).disabled, true, 'nothing to save yet');
+    await typeInto(lengthInput(1), '1050');
+    assert.equal(saveButton(1).disabled, false);
+    await page.click(saveButton(1));
+    await page.waitFor(() => previewCalls(dom.calls).length === 2, 'the preview run again');
+    const sent = drumCalls(dom.calls);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].method, 'PUT');
+    assert.deepEqual(sent[0].body, { drumCode: 'D-1800', cuttingLengthM: 1000, standardLengthM: 1050 });
+    await page.waitFor(() => drumTick('AR01').disabled === false, 'the drum tick turned on by the new preview');
+    await page.unmount();
+  });
+
+  it('emptying a standard length clears it', async () => {
+    const { dom, page } = await openPreview([preview('SHEATH', false, 1)]);
+    await typeInto(lengthInput(0), '');
+    await page.click(saveButton(0));
+    await page.waitFor(() => drumCalls(dom.calls).length === 1, 'the clear sent');
+    assert.deepEqual(drumCalls(dom.calls)[0].body, { drumCode: 'D-1400', cuttingLengthM: 1000, standardLengthM: null });
+    await page.unmount();
+  });
+
+  it('a length below the drum length is refused on screen and not sent; a server refusal is shown', async () => {
+    const { dom, page } = await openPreview([preview('SHEATH', false, 1, DRUMS_NONE)], false, true);
+    await typeInto(lengthInput(0), '900');
+    await page.click(saveButton(0));
+    assert.match(q('cost-preview-drum-row-0')!.textContent || '', /It must be at least the drum length \(1,000 m\)\./);
+    assert.equal(drumCalls(dom.calls).length, 0, 'nothing sent');
+    await typeInto(lengthInput(0), '1020');
+    await page.click(saveButton(0));
+    await page.waitFor(() => Boolean(q('cost-preview-scrap-error')), 'the server refusal');
+    assert.match(q('cost-preview-scrap-error')!.textContent || '', /at least the drum length/);
+    assert.equal(previewCalls(dom.calls).length, 1, 'not run again');
     await page.unmount();
   });
 });

@@ -1,7 +1,19 @@
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { resolveExchangeRateCode } from './costingDocumentSequence';
-import { normalizeCostingCurrency, parseBuyRateInput } from '../domain/currencyConversion';
+import { buyRateCurrencyError, normalizeCostingCurrency, parseBuyRateInput, storedBuyRate } from '../domain/currencyConversion';
+
+function validationError(message: string): Error {
+  const err = new Error(message);
+  (err as Error & { code: string }).code = 'VALIDATION_ERROR';
+  return err;
+}
+
+/** Refuses a buy rate on a row whose rate is not to LE. */
+function assertBuyRateCurrency(toCurrency: string | null | undefined, buyRate: number | null | undefined): void {
+  const error = buyRateCurrencyError(toCurrency, buyRate);
+  if (error) throw validationError(error);
+}
 
 function buyRateOrThrow(value: unknown): number | null | undefined {
   const parsed = parseBuyRateInput(value);
@@ -99,6 +111,7 @@ export async function createCostingExchangeRate(
     (err as Error & { code: string }).code = 'VALIDATION_ERROR';
     throw err;
   }
+  assertBuyRateCurrency(toCurrency, buyRate);
   const rateNum = Number(data.rate);
   if (!Number.isFinite(rateNum) || rateNum <= 0) {
     const err = new Error('rate must be a positive number entered by Costing Team.');
@@ -170,6 +183,11 @@ export async function updateCostingExchangeRateDraft(
     (err as Error & { code: string }).code = 'EXCHANGE_RATE_NOT_EDITABLE';
     throw err;
   }
+  // The row as it will be: a buy rate (sent or kept) only on a rate to LE.
+  assertBuyRateCurrency(
+    data.toCurrency !== undefined ? data.toCurrency : existing.toCurrency,
+    buyRate !== undefined ? buyRate : storedBuyRate(existing)
+  );
 
   const updated = await prisma.costingExchangeRate.update({
     where: { id },
