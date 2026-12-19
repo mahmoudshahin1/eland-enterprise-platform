@@ -1,6 +1,8 @@
 // The full registered suite on a prepared database (FAILING_TESTS_REPORT.md, groups 1-6).
 //
-//   DATABASE_URL=... DATABASE_URL_UNPOOLED=... TEST_ACCOUNTS_PASSWORD=... npm run test:full
+//   DATABASE_URL=... DATABASE_URL_UNPOOLED=... TEST_ACCOUNTS_PASSWORD=... ADMIN_SEED_PASSWORD=... npm run test:full
+//   (set the passwords in the shell; ADMIN_SEED_PASSWORD is checked before anything runs, even with
+//   TEST_FULL_SKIP_PREPARE=1, because the suites that sign in as the administrator would otherwise skip)
 //
 // Many DB-backed tests read the standard seed, the official master workbooks and the sample accounts; on an
 // empty database they fail for that reason alone. This runs, in order and stopping at the first failure:
@@ -22,6 +24,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decideFullTestRun, fullTestStepEnv } from './lib/testDatabaseGuard.mjs';
+import { PERSONA_PASSWORD_ENV, firstUsablePassword } from '../src/server/personaPasswordRules.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
@@ -43,6 +46,12 @@ const decision = decideFullTestRun({
 if (!decision.ok) fail(`Refusing: ${decision.reason}`);
 for (const warning of decision.warnings) console.warn(`[test:full] Warning: ${warning}`);
 const dbName = decision.dbName;
+// The administrator persona of the database suites reads ADMIN_SEED_PASSWORD (the seed creates admin@energya.com from
+// it); without a usable value the suites that sign in as the administrator would skip silently, so stop here, also
+// with TEST_FULL_SKIP_PREPARE.
+if (!firstUsablePassword(PERSONA_PASSWORD_ENV.admin, process.env)) {
+  fail('ADMIN_SEED_PASSWORD is not set to a usable value (at least 8 characters, not trivial); the database suites sign in with it.');
+}
 
 function run(label, args, extraEnv = {}) {
   console.log(`\n[test:full] ${label}`);

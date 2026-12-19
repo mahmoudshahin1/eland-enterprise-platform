@@ -3,7 +3,9 @@
 //
 //   npm run check:secrets                                   tracked files (git ls-files), without dist/
 //   node scripts/checkNoHardcodedPasswords.mjs --include-dist   tracked files with dist/ (after `npm run build`)
-//   node scripts/checkNoHardcodedPasswords.mjs --dir <folder>   every file under a folder (an unpacked ZIP), dist included
+//   node scripts/checkNoHardcodedPasswords.mjs --dir <folder>   every file under a folder (an unpacked ZIP), dist included;
+//                                                               a .git folder or a *.patch / *.diff / *.bundle file is a
+//                                                               finding too (history keeps removed values)
 //
 // Exit 0 when nothing is found, 1 when something is (or on a usage error). The rules and the allow-list are below;
 // scripts/checkNoHardcodedPasswords.test.ts covers both.
@@ -27,6 +29,8 @@ export function looksLikeStrongPassword(value) {
   if (PLACEHOLDER_VALUE.test(value)) return false;
   // Paths, file names, URLs and code references are not passwords.
   if (/[/\\]|:\/\/|^\.|\.[A-Za-z]{1,5}$|\(|\)|[<>{}]/.test(value)) return false;
+  // Dotted identifiers (an issuer or namespace name such as Company.Product9.Authority) are not passwords.
+  if (/^[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)+$/.test(value)) return false;
   return /[A-Z]/.test(value) && /[a-z]/.test(value) && /[0-9]/.test(value) && /[^A-Za-z0-9]/.test(value);
 }
 
@@ -34,8 +38,8 @@ export function looksLikeStrongPassword(value) {
 export const RULES = [
   {
     id: 'retired-default-shape',
-    what: 'a value shaped like the retired defaults (Word@20YY!)',
-    test: (line) => /\b[A-Z][a-z]+[A-Za-z0-9]*@20\d{2}!/.test(line),
+    what: 'a value shaped like the retired defaults (Word@20YY!, any case)',
+    test: (line) => /\b[A-Za-z][A-Za-z0-9]*@20\d{2}!/.test(line),
   },
   {
     id: 'pass-123',
@@ -146,30 +150,48 @@ export function scanMinified(file, text, allowList = ALLOW_LIST) {
 
 const SKIP_EXTENSIONS = /\.(?:png|jpe?g|gif|webp|ico|pdf|xlsx?|docx?|pptx?|zip|rar|7z|gz|tgz|woff2?|ttf|eot|glb|gltf|bin|mp4|mp3|wasm)$/i;
 
+/** In --dir mode, a Git folder or patch / bundle files: they carry history, including removed lines, so a ZIP with them cannot pass. */
+const HISTORY_FILE = /\.(?:patch|diff|bundle)$/i;
+
 /**
- * Which files to scan: tracked files (git ls-files) or every file under a folder.
+ * Which files to scan: tracked files (git ls-files) or every file under a folder. In --dir mode `history` lists every
+ * `.git` folder and every *.patch / *.diff / *.bundle file found (reported as findings by main and historyFindings).
  * @param {{ root: string, dir?: string, includeDist?: boolean }} options
  */
 export function listFiles({ root, dir, includeDist }) {
   if (dir) {
     const base = resolve(dir);
     const out = [];
+    const history = [];
     const walk = (folder) => {
       for (const name of readdirSync(folder)) {
-        if (name === 'node_modules' || name === '.git') continue;
+        if (name === 'node_modules') continue;
         const full = join(folder, name);
+        const rel = relative(base, full).split(sep).join('/');
+        if (name === '.git') {
+          history.push(rel);
+          continue;
+        }
         const st = statSync(full);
         if (st.isDirectory()) walk(full);
-        else out.push(relative(base, full).split(sep).join('/'));
+        else {
+          if (HISTORY_FILE.test(name)) history.push(rel);
+          out.push(rel);
+        }
       }
     };
     walk(base);
-    return { base, files: out };
+    return { base, files: out, history };
   }
   const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
     .split('\0')
     .filter(Boolean);
-  return { base: root, files: includeDist ? tracked : tracked.filter((f) => !f.startsWith('dist/')) };
+  return { base: root, files: includeDist ? tracked : tracked.filter((f) => !f.startsWith('dist/')), history: [] };
+}
+
+/** The `history` paths of listFiles as findings: [{ file, line: '-', rule: 'git-history-or-patch' }]. */
+export function historyFindings(history) {
+  return history.map((file) => ({ file, line: '-', rule: 'git-history-or-patch' }));
 }
 
 export function scanFiles(base, files) {
@@ -198,8 +220,8 @@ function main(argv) {
     console.error('Usage: node scripts/checkNoHardcodedPasswords.mjs [--include-dist] [--dir <folder>]');
     return 1;
   }
-  const { base, files } = listFiles({ root, dir, includeDist: argv.includes('--include-dist') });
-  const hits = scanFiles(base, files);
+  const { base, files, history } = listFiles({ root, dir, includeDist: argv.includes('--include-dist') });
+  const hits = [...historyFindings(history), ...scanFiles(base, files)];
   for (const hit of hits) console.log(`${hit.file}:${hit.line}  ${hit.rule}`);
   console.log(
     hits.length

@@ -1,14 +1,13 @@
 // S1 password cleanup: every development / demo persona password comes from the environment, a persona without one
 // is not created, and no test or script keeps a fixed password. Pure (no database).
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { describe, it } from 'node:test';
 import {
   MIN_PERSONA_PASSWORD_LENGTH,
   PERSONA_PASSWORD_ENV,
-  RETIRED_DEFAULT_SECRET_SHA256,
   isInsecureSeedPassword,
-  isRetiredDefaultSecret,
+  isWeakProductionAdminPassword,
   personaPassword,
   personaPasswordVariables,
 } from './seedPasswordPolicy';
@@ -24,7 +23,9 @@ import { PERSONA_PASSWORD_VARIABLES, envPassword, requireEnvPassword, requirePer
 import { ensureParityPassword, parityDatabaseUrl, parityPassword } from '../../scripts/parity/parityEnv.mjs';
 import { validateProductionJwtSecret } from './auth';
 
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+/** A run-time letters-only word (no value is written in this file). */
+const letters = (n = 6) => randomBytes(n).toString('hex').replace(/[0-9]/g, 'q');
+const year = () => String(1990 + (randomBytes(1)[0] % 40));
 const ALL_PERSONA_VARIABLES = [...new Set(Object.values(PERSONA_PASSWORD_ENV).flat())];
 
 /** An environment with none of the persona variables set. */
@@ -51,7 +52,7 @@ describe('S1 persona passwords come only from the environment', () => {
     assert.equal(personaPasswordVariables('customer'), 'DEMO_CUSTOMER_PASSWORD or TEST_ACCOUNTS_PASSWORD');
   });
 
-  it('a short, trivial or retired value counts as unset', () => {
+  it('a short or trivial value counts as unset, and the next variable is read', () => {
     assert.equal(personaPassword('sales', { DEMO_SALES_PASSWORD: 'x'.repeat(MIN_PERSONA_PASSWORD_LENGTH - 1) }), undefined);
     assert.equal(personaPassword('sales', { DEMO_SALES_PASSWORD: 'password' }), undefined);
     assert.equal(personaPassword('sales', { DEMO_SALES_PASSWORD: '   ' }), undefined);
@@ -64,6 +65,12 @@ describe('S1 persona passwords come only from the environment', () => {
     const value = randomTestPassword('Script');
     assert.equal(envPassword(['DEMO_CUSTOMER_PASSWORD', 'TEST_ACCOUNTS_PASSWORD'], { TEST_ACCOUNTS_PASSWORD: value }), value);
     assert.equal(envPassword(['DEMO_CUSTOMER_PASSWORD'], {}), undefined);
+    // Same rule as the seed: a short or trivial value counts as unset and the next variable is read.
+    const short = 'x'.repeat(MIN_PERSONA_PASSWORD_LENGTH - 1);
+    const fallbackEnv = { DEMO_CUSTOMER_PASSWORD: short, TEST_ACCOUNTS_PASSWORD: value };
+    assert.equal(envPassword(PERSONA_PASSWORD_VARIABLES.customer, fallbackEnv), value);
+    assert.equal(envPassword(PERSONA_PASSWORD_VARIABLES.customer, fallbackEnv), personaPassword('customer', fallbackEnv));
+    assert.equal(envPassword(['DEMO_SALES_PASSWORD'], { DEMO_SALES_PASSWORD: 'password' }), undefined);
     assert.throws(() => requireEnvPassword(['DEMO_CUSTOMER_PASSWORD'], 'Customer login', {}), /set DEMO_CUSTOMER_PASSWORD in the shell/);
     assert.throws(() => requirePersonaPassword('customer', {}), /DEMO_CUSTOMER_PASSWORD or TEST_ACCOUNTS_PASSWORD/);
     assert.equal(requirePersonaPassword('customer', { DEMO_CUSTOMER_PASSWORD: value }), value);
@@ -130,31 +137,47 @@ describe('S1 development and demo seeds create no persona without its password',
   });
 });
 
-describe('S1 retired defaults are refused by fingerprint only', () => {
-  it('keeps only well-formed, unique SHA-256 fingerprints (no plaintext)', () => {
-    assert.ok(RETIRED_DEFAULT_SECRET_SHA256.length >= 1);
-    assert.equal(new Set(RETIRED_DEFAULT_SECRET_SHA256).size, RETIRED_DEFAULT_SECRET_SHA256.length);
-    for (const fingerprint of RETIRED_DEFAULT_SECRET_SHA256) assert.match(fingerprint, /^[0-9a-f]{64}$/);
-  });
-
-  it('a value whose fingerprint is listed is refused; others are not', () => {
-    const value = randomTestPassword('Retired');
-    assert.equal(isRetiredDefaultSecret(value, [sha256(value)]), true);
-    assert.equal(isRetiredDefaultSecret(` ${value} `, [sha256(value)]), true);
-    assert.equal(isRetiredDefaultSecret(value, []), false);
-    assert.equal(isInsecureSeedPassword(value), false);
+describe('S1 seed and production secrets are refused by shape, never by a stored value', () => {
+  it('development / demo / test seeds refuse only empty and trivial values (no Word + year rule)', () => {
+    assert.equal(isInsecureSeedPassword(randomTestPassword('Seed')), false);
     assert.equal(isInsecureSeedPassword(''), true);
+    assert.equal(isInsecureSeedPassword('   '), true);
     assert.equal(isInsecureSeedPassword('admin'), true);
     assert.equal(isInsecureSeedPassword('123456'), true);
+    // A Word + year value stays usable for TEST_ACCOUNTS_PASSWORD and the persona variables.
+    const wordYear = `${letters()}Q@${year()}!`;
+    assert.equal(isInsecureSeedPassword(wordYear), false);
+    assert.equal(personaPassword('sales', { TEST_ACCOUNTS_PASSWORD: wordYear }), wordYear);
   });
 
-  it('production administrator and JWT secret checks keep their messages', () => {
+  it('the production administrator refuses Word + year and Word + short number shapes, any case', () => {
+    for (const weak of [
+      `${letters()}Q@${year()}!`,
+      `${letters().toLowerCase()}@${year()}!`,
+      `Q${letters()}${year()}`,
+      `Q${letters()}#${year()}!!`,
+      `Q${letters()}${100 + (randomBytes(1)[0] % 900)}!`,
+    ]) {
+      assert.equal(isWeakProductionAdminPassword(weak), true, `shape ${weak.replace(/[a-z]/gi, 'a').replace(/[0-9]/g, '9')}`);
+      assert.throws(() => validateProductionAdminSeedPassword(weak), /default development fallback/);
+    }
     assert.throws(() => validateProductionAdminSeedPassword('password'), /default development fallback/);
+    assert.throws(() => validateProductionAdminSeedPassword(''), /must be explicitly configured/);
     const strong = randomTestPassword('Prod');
+    assert.equal(isWeakProductionAdminPassword(strong), false);
     assert.equal(validateProductionAdminSeedPassword(strong), strong);
-    const key = randomTestPassword('Key').repeat(2);
-    assert.throws(() => validateProductionJwtSecret(key, [sha256(key)]), /non-default value/);
-    assert.equal(validateProductionJwtSecret(key, []), key);
+  });
+
+  it('the production JWT secret refuses empty, short and development-marked keys', () => {
+    assert.throws(() => validateProductionJwtSecret(''), /non-default value/);
+    assert.throws(() => validateProductionJwtSecret(randomBytes(8).toString('hex')), /at least 32 characters/);
+    for (const marker of ['super_secret', 'SuperSecret', 'super-secret', 'dev_secret', 'Dev-Secret', 'devsecret']) {
+      const key = `${randomBytes(12).toString('hex')}_${marker}_${randomBytes(12).toString('hex')}`;
+      assert.ok(key.length >= 32);
+      assert.throws(() => validateProductionJwtSecret(key), /non-default value/, marker);
+    }
+    const key = randomBytes(40).toString('base64url');
+    assert.equal(validateProductionJwtSecret(key), key);
   });
 });
 

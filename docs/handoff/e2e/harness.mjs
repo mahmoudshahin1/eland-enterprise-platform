@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { BASE, BUILD, LOG_DIR, TOOLS } from './e2eEnv.mjs';
+import { PERSONA_PASSWORD_ENV, firstUsablePassword } from '../../../src/server/personaPasswordRules.mjs';
 
 const require = createRequire(import.meta.url);
 function loadJsdom() {
@@ -544,15 +545,15 @@ export function password() {
 }
 
 /**
- * Password of the eland.cables development persona: DEMO_CUSTOMER_PASSWORD, else TEST_ACCOUNTS_PASSWORD (the same
- * order the app's development seed uses, src/server/seedPasswordPolicy.ts). No password is kept in the repository.
+ * Password of the eland.cables development persona: DEMO_CUSTOMER_PASSWORD, else TEST_ACCOUNTS_PASSWORD, with the
+ * same order and the same rule for unusable values (under 8 characters or trivial: the next variable is read) as the
+ * app's development seed (src/server/personaPasswordRules.mjs). No password is kept in the repository.
  */
 export function elandPassword() {
-  for (const name of ['DEMO_CUSTOMER_PASSWORD', 'TEST_ACCOUNTS_PASSWORD']) {
-    const value = process.env[name]?.trim();
-    if (value) return value;
-  }
-  throw new Error('DEMO_CUSTOMER_PASSWORD or TEST_ACCOUNTS_PASSWORD is not set (set it in the shell; see README.md)');
+  const names = PERSONA_PASSWORD_ENV.customer;
+  const value = firstUsablePassword(names, process.env);
+  if (value) return value;
+  throw new Error(`${names.join(' or ')} is not set to a usable value (set it in the shell; see README.md)`);
 }
 
 export async function loginAs(username, startPath = '/login') {

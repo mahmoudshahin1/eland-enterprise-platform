@@ -3,23 +3,20 @@ import { getPrisma } from './db';
 import { deriveLegacyPermissions } from '../domain/rbacCompatibility';
 import { permissionCode } from '../domain/permissionCatalog';
 import { randomBytes } from 'node:crypto';
-import { RETIRED_DEFAULT_SECRET_SHA256, isRetiredDefaultSecret } from './seedPasswordPolicy';
+import { DEV_JWT_SECRET_MARKER } from './seedPasswordPolicy';
 
 export const MIN_PRODUCTION_JWT_SECRET_LENGTH = 32;
 
 /**
- * Reject missing, retired (the former fixed development key, compared by fingerprint), or short JWT secrets for
- * production/demo public hosts. `retired` is the fingerprint list (injectable for tests).
+ * Reject missing, development-marked (seedPasswordPolicy DEV_JWT_SECRET_MARKER, the shape of the former fixed
+ * development key) or short JWT secrets for production/demo public hosts.
  */
-export function validateProductionJwtSecret(
-  configured: string | undefined,
-  retired: readonly string[] = RETIRED_DEFAULT_SECRET_SHA256
-): string {
+export function validateProductionJwtSecret(configured: string | undefined): string {
   if (!configured || !configured.trim()) {
     throw new Error('JWT_SECRET must be configured to a non-default value in production.');
   }
   const trimmed = configured.trim();
-  if (isRetiredDefaultSecret(trimmed, retired)) {
+  if (DEV_JWT_SECRET_MARKER.test(trimmed)) {
     throw new Error('JWT_SECRET must be configured to a non-default value in production.');
   }
   if (trimmed.length < MIN_PRODUCTION_JWT_SECRET_LENGTH) {

@@ -1,31 +1,26 @@
 // Passwords for scripts and the e2e harness come only from the environment (S1 password cleanup). The persona
-// variables follow src/server/seedPasswordPolicy.ts PERSONA_PASSWORD_ENV (the development seed creates each persona
-// from the same variables). Never logs a value.
+// variables and the rule for which values count as unset are shared with the development seed
+// (src/server/personaPasswordRules.mjs), so a script signs in with the same password the seed used. Never logs a value.
+import { PERSONA_PASSWORD_ENV, firstUsablePassword } from '../../src/server/personaPasswordRules.mjs';
 
 /** The development persona variables, in the order the seed reads them. */
-export const PERSONA_PASSWORD_VARIABLES = Object.freeze({
-  admin: ['ADMIN_SEED_PASSWORD'],
-  sales: ['DEMO_SALES_PASSWORD', 'TEST_ACCOUNTS_PASSWORD'],
-  tech: ['DEMO_TECH_PASSWORD', 'TEST_ACCOUNTS_PASSWORD'],
-  costing: ['DEMO_COSTING_PASSWORD', 'TEST_ACCOUNTS_PASSWORD'],
-  procurement: ['DEMO_PROCUREMENT_PASSWORD', 'DEMO_COSTING_PASSWORD', 'TEST_ACCOUNTS_PASSWORD'],
-  customer: ['DEMO_CUSTOMER_PASSWORD', 'TEST_ACCOUNTS_PASSWORD'],
-});
+export const PERSONA_PASSWORD_VARIABLES = PERSONA_PASSWORD_ENV;
 
-/** The first non-empty variable of `names`, or undefined (pure). */
+/**
+ * The first usable value among the variables `names`, or undefined (pure). As in the seed, a value shorter than
+ * 8 characters or trivial counts as unset and the next variable is read.
+ */
 export function envPassword(names, env = process.env) {
-  for (const name of names) {
-    const value = env[name]?.trim();
-    if (value) return value;
-  }
-  return undefined;
+  return firstUsablePassword(names, env);
 }
 
 /** Like envPassword, but throws a clear error naming the variables (never a value) when none is set. */
 export function requireEnvPassword(names, purpose, env = process.env) {
   const value = envPassword(names, env);
   if (!value) {
-    throw new Error(`${purpose}: set ${names.join(' or ')} in the shell first (no password is kept in the repository).`);
+    throw new Error(
+      `${purpose}: set ${names.join(' or ')} in the shell first, at least 8 characters and not trivial (no password is kept in the repository).`
+    );
   }
   return value;
 }

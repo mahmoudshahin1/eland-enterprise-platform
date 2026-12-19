@@ -9,6 +9,7 @@ import { seedGovernedElandCustomer, seedStandardTestCustomer, reconcileCommercia
 import { timingSafeEqual } from 'node:crypto';
 import {
   isInsecureSeedPassword,
+  isWeakProductionAdminPassword,
   personaPassword,
   personaPasswordVariables,
   type PersonaPasswordKey,
@@ -773,17 +774,21 @@ export async function countSystemAdministrators(): Promise<number> {
 export { writeAudit, loadPermissionCodes, LOCK_THRESHOLD, requirePrisma };
 
 /**
- * Whether a seed password must be refused (empty, trivial, or a retired fixed value compared by fingerprint; see
- * seedPasswordPolicy). Replaces the former list of literal defaults, which is no longer kept in code.
+ * Whether a development / demo seed password must be refused (empty or trivial; see seedPasswordPolicy). Replaces the
+ * former list of literal defaults, which is no longer kept in code.
  */
 export { isInsecureSeedPassword };
 
+/**
+ * The production administrator seed password: refused when empty, trivial, or a weak Word + year / Word + short number
+ * shape (seedPasswordPolicy isWeakProductionAdminPassword, which covers the shape of every retired fixed default).
+ */
 export function validateProductionAdminSeedPassword(password: string | undefined): string {
   if (!password || !password.trim()) {
     throw new Error('ADMIN_SEED_PASSWORD must be explicitly configured in production.');
   }
   const trimmed = password.trim();
-  if (isInsecureSeedPassword(trimmed)) {
+  if (isWeakProductionAdminPassword(trimmed)) {
     throw new Error('ADMIN_SEED_PASSWORD cannot be set to a default development fallback in production.');
   }
   return trimmed;

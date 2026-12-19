@@ -3,12 +3,15 @@
 // Every sample below is built at run time from random parts, so this file holds no credential itself.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { describe, it } from 'node:test';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ALLOW_LIST,
   RULES,
+  historyFindings,
   listFiles,
   looksLikeStrongPassword,
   scanFiles,
@@ -25,6 +28,8 @@ const rules = (text: string, file = 'sample.ts') => scanText(file, text).map((h:
 describe('checkNoHardcodedPasswords rules', () => {
   it('finds a retired-default shaped value and a PasswordNNN! value', () => {
     assert.ok(rules(`const p = ${q(`${word()}@20${27}!`)};`).includes('retired-default-shape'));
+    // The same shape in lower case (as a test that lower-cases a dump would write it) is found too.
+    assert.ok(rules(`x.includes(${q(`${word().toLowerCase()}@20${27}!`)})`).includes('retired-default-shape'));
     assert.ok(rules(`login(${q(`${'Pass'}word${321}!`)})`).includes('pass-123'));
   });
 
@@ -42,6 +47,10 @@ describe('checkNoHardcodedPasswords rules', () => {
     assert.equal(looksLikeStrongPassword(strong()), true);
     assert.equal(looksLikeStrongPassword('all-lower-case-1'), false);
     assert.equal(looksLikeStrongPassword('<your-password>'), false);
+    // A dotted issuer / namespace name next to JWT_SECRET in a bundle is not a password.
+    const dotted = `${word()}.${word()}${randomBytes(1)[0] % 10}.${word()}`;
+    assert.equal(looksLikeStrongPassword(dotted), false);
+    assert.deepEqual(rules(`const JWT_ISSUER = ${q(dotted)}; // next to JWT_SECRET`), []);
   });
 
   it('finds a connection string with a real password, not an environment or placeholder one', () => {
@@ -101,6 +110,41 @@ describe('checkNoHardcodedPasswords rules', () => {
     const hits = scanMinified('dist/assets/index.js', bundle);
     assert.ok(hits.some((h: { rule: string }) => h.rule === 'retired-default-shape'));
     assert.deepEqual(scanMinified('dist/assets/index.js', 'a'.repeat(9000)), []);
+  });
+});
+
+describe('checkNoHardcodedPasswords --dir (an unpacked ZIP)', () => {
+  it('reports a .git folder and patch / bundle files as findings, without reading them', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'check-secrets-'));
+    try {
+      mkdirSync(join(dir, '.git'));
+      writeFileSync(join(dir, '.git', 'HEAD'), 'ref: refs/heads/x\n');
+      mkdirSync(join(dir, 'out'));
+      writeFileSync(join(dir, 'out', 'change.patch'), 'diff --git a/x b/x\n');
+      writeFileSync(join(dir, 'repo.bundle'), 'bundle');
+      writeFileSync(join(dir, 'clean.ts'), 'export const x = 1;\n');
+      const { base, files, history } = listFiles({ root, dir, includeDist: false });
+      assert.deepEqual([...history].sort(), ['.git', 'out/change.patch', 'repo.bundle']);
+      const hits = [...historyFindings(history), ...scanFiles(base, files)];
+      assert.deepEqual(
+        hits.map((h: { file: string; rule: string }) => `${h.file} ${h.rule}`).sort(),
+        ['.git git-history-or-patch', 'out/change.patch git-history-or-patch', 'repo.bundle git-history-or-patch']
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a clean folder passes', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'check-secrets-'));
+    try {
+      writeFileSync(join(dir, 'clean.ts'), 'export const x = 1;\n');
+      const { base, files, history } = listFiles({ root, dir, includeDist: false });
+      assert.deepEqual(history, []);
+      assert.deepEqual(scanFiles(base, files), []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

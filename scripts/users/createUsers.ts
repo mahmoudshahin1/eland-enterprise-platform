@@ -51,7 +51,7 @@ function parseCsv(text: string): CsvRow[] {
       throw new Error(`Invalid row (email/name/role/password required): ${email || '(missing email)'}`);
     }
     if (/^<.*>$/.test(password) || isInsecureSeedPassword(password)) {
-      throw new Error(`Invalid row (set a real password, not the example placeholder or a retired default): ${email}`);
+      throw new Error(`Invalid row (set a real password, not the example placeholder or a trivial value): ${email}`);
     }
     rows.push({ email, name, role, customerCode, password });
   }

@@ -6,9 +6,11 @@
  *
  * Passwords (never logged, never stored in the repo):
  * - Quotation Flow accounts and role test accounts: TEST_ACCOUNTS_PASSWORD.
- * - Development personas: the app's own development seed (seedDevelopmentUsers) as before. It runs only outside
- *   production; admin@energya.com and ehab.maher@energya.com only when ADMIN_SEED_PASSWORD is set; standard.test
- *   takes TEST_STANDARD_USER_PASSWORD. An existing persona keeps its password.
+ * - Development personas: the app's own development seed (seedDevelopmentUsers), only outside production, each from
+ *   the environment (src/server/personaPasswordRules.mjs): admin@energya.com and ehab.maher@energya.com from
+ *   ADMIN_SEED_PASSWORD; the sales, technical, costing, procurement and Eland customer personas from their own
+ *   DEMO_*_PASSWORD, else TEST_ACCOUNTS_PASSWORD. A persona whose variables are unset (or under 8 characters, or
+ *   trivial) is not created. standard.test takes TEST_STANDARD_USER_PASSWORD. An existing persona keeps its password.
  *
  * Safety: refuses when NODE_ENV=production, and unless the database name ends in _dev, _test or _e2e (energya_dev,
  * eland_test, eland_e2e) or SEED_TEST_ACCOUNTS=1 (or true) is set; the name is read from DATABASE_URL, or from
@@ -34,7 +36,7 @@ dotenv.config();
 export function assertTestAccountsPassword(raw: string | undefined): string {
   const password = (raw || '').trim();
   if (password.length < 10 || isInsecureSeedPassword(password)) {
-    throw new Error('TEST_ACCOUNTS_PASSWORD must be set to at least 10 characters and not a known default.');
+    throw new Error('TEST_ACCOUNTS_PASSWORD must be set to at least 10 characters and not a trivial value.');
   }
   return password;
 }

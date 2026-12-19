@@ -12,8 +12,7 @@ import { cableAuthorityRouter } from './cableAuthorityRoutes';
 import { postAiAssistant } from './aiAssistantHandler';
 import { seedDevelopmentUsers, isDevelopmentIdentitySeedAllowed, validateProductionAdminSeedPassword } from './identityService';
 import { validateProductionJwtSecret } from './auth';
-import { createHash, randomBytes } from 'node:crypto';
-import { RETIRED_DEFAULT_SECRET_SHA256 } from './seedPasswordPolicy';
+import { randomBytes } from 'node:crypto';
 import { includeAdminResetTokenInResponse } from './identityAdminRepository';
 import { hashPassword, hashOpaqueToken } from '../domain/passwordService';
 import { SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
@@ -395,8 +394,10 @@ describe('Increment 12 B1 — Hardening gate', { skip: SEEDED.skip }, () => {
     });
     const dumped = JSON.stringify(events).toLowerCase();
     assert.equal(dumped.includes('passwordhash'), false);
-    assert.equal(dumped.includes('admin@2026!'), false);
-    assert.equal(dumped.includes('resetone@2026!'), false);
+    // The passwords this suite signs in and resets with must be absent from the dump (compared in lower case, as it is).
+    for (const used of [SEEDED.password('admin'), PW_RESETONE, PW_RESETTWO, PW_RESETTHREE, PW_LOCKSESS]) {
+      assert.equal(dumped.includes(used.toLowerCase()), false);
+    }
     assert.equal(/"eyj[a-z0-9_-]+\.[a-z0-9_-]+/i.test(dumped), false);
   });
 
@@ -470,9 +471,9 @@ describe('Production identity seed and reset-token guards', () => {
     assert.throws(() => validateProductionAdminSeedPassword(undefined), /must be explicitly configured/);
     assert.throws(() => validateProductionAdminSeedPassword(''), /must be explicitly configured/);
     assert.throws(() => validateProductionAdminSeedPassword('   '), /must be explicitly configured/);
-    // The retired fixed defaults are refused by SHA-256 fingerprint (seedPasswordPolicy); no value is written here.
-    // seedPasswordPolicy.test.ts proves the fingerprint check with a generated value.
-    assert.equal(RETIRED_DEFAULT_SECRET_SHA256.length > 0, true);
+    // A weak Word + year shape (the shape of the retired defaults) is refused; the sample is built at run time.
+    const wordYear = `${randomBytes(4).toString('hex').replace(/[0-9]/g, 'q')}Admin@20${10 + (randomBytes(1)[0] % 90)}!`;
+    assert.throws(() => validateProductionAdminSeedPassword(wordYear), /default development fallback/);
     assert.throws(() => validateProductionAdminSeedPassword('password'), /default development fallback/);
     const strongAdmin = randomTestPassword('ProdAdmin');
     assert.equal(validateProductionAdminSeedPassword(strongAdmin), strongAdmin);
@@ -482,11 +483,10 @@ describe('Production identity seed and reset-token guards', () => {
     assert.throws(() => validateProductionJwtSecret(undefined), /non-default value/);
     assert.throws(() => validateProductionJwtSecret(''), /non-default value/);
     assert.throws(() => validateProductionJwtSecret('   '), /non-default value/);
-    // A retired key (the former fixed development key is listed by fingerprint only) is refused: proven with a
-    // generated key whose fingerprint is passed as the retired list.
-    const retiredKey = randomBytes(40).toString('hex');
-    const retiredFingerprint = createHash('sha256').update(retiredKey).digest('hex');
-    assert.throws(() => validateProductionJwtSecret(retiredKey, [retiredFingerprint]), /non-default value/);
+    // A long key carrying a development marker (the shape of the former fixed development key) is refused.
+    const devMarked = `${randomBytes(12).toString('hex')}_Super_Secret_${randomBytes(12).toString('hex')}`;
+    assert.ok(devMarked.length >= 32);
+    assert.throws(() => validateProductionJwtSecret(devMarked), /non-default value/);
     assert.throws(() => validateProductionJwtSecret('short-but-not-default'), /at least 32 characters/);
     const strong = randomBytes(40).toString('base64url');
     assert.equal(validateProductionJwtSecret(strong), strong);

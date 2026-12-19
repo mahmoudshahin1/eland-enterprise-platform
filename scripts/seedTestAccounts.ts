@@ -25,7 +25,7 @@ async function main() {
   }
   const password = (process.env.TEST_ACCOUNTS_PASSWORD || '').trim();
   if (password.length < 10 || isInsecureSeedPassword(password)) {
-    throw new Error('TEST_ACCOUNTS_PASSWORD must be set to at least 10 characters and not a known default.');
+    throw new Error('TEST_ACCOUNTS_PASSWORD must be set to at least 10 characters and not a trivial value.');
   }
   const rows = await seedTestAccounts(password);
   console.log('[test-accounts] Ready (password = TEST_ACCOUNTS_PASSWORD from .env):');

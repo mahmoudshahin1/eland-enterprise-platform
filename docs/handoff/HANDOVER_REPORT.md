@@ -267,21 +267,26 @@ still in earlier commits: treat them as public and rotate them (below).
   Now every persona reads its password from the environment (`PERSONA_PASSWORD_ENV`: `ADMIN_SEED_PASSWORD` for the
   two administrators; `DEMO_SALES_PASSWORD`, `DEMO_TECH_PASSWORD`, `DEMO_COSTING_PASSWORD`, `DEMO_PROCUREMENT_PASSWORD`,
   `DEMO_CUSTOMER_PASSWORD`, else `TEST_ACCOUNTS_PASSWORD`, for the others). A persona whose variable is unset (or
-  shorter than 8 characters, or a retired default) is **not created** by the development or demo seed and cannot
+  shorter than 8 characters, or trivial) is **not created** by the development or demo seed and cannot
   sign in in the no-database demo; the seed prints one line naming the variable, never a value. An existing account's
   password is never changed by a re-seed (as before). Without `JWT_SECRET` a development server now makes a random key
-  at each start; production still requires `JWT_SECRET` (unchanged). The retired values are refused by SHA-256
-  fingerprint only (production administrator, production JWT key, test-account seeds); these fingerprints are
-  unsalted, so they identify the retired values but do not protect them: the values themselves must be rotated.
+  at each start; production still requires `JWT_SECRET` (unchanged). No retired value, and no fingerprint of one, is
+  kept in the code: the production checks refuse **shapes** (`src/server/seedPasswordPolicy.ts`). The production
+  administrator password (`ADMIN_SEED_PASSWORD` with `NODE_ENV=production`) is refused when empty, trivial, or a weak
+  Word + year / Word + short number shape (every retired default had one of these shapes). The production
+  `JWT_SECRET` is refused when empty, shorter than 32 characters, or carrying a development marker ("super secret" /
+  "dev secret", any case and separator; the former development key had it). Development, demo and test seeds
+  (`TEST_ACCOUNTS_PASSWORD`, `DEMO_*_PASSWORD`) refuse only values shorter than their minimum or trivial. The scripts
+  and the e2e harness read the persona variables with the same rule as the seed (`src/server/personaPasswordRules.mjs`,
+  shared), so a value the seed skipped is skipped by them too and the next variable is read.
 - **Tests** (42 files changed, 2 added): every user a test creates gets a random password per run (`randomTestPassword`,
   `src/server/testCredentials.ts`); the tests that sign in as a seeded persona read the same variable as the seed
   (`seededPersonaCredentials`) and are **skipped with the variable named** when it is unset (before, they fell back
   to the fixed value). The 6 assertion lines that named a fixed value (`increment12b1.hardening.test.ts`,
   `increment12b1.identity.test.ts`) now check the same rule with a generated or environment value: "the password never
-  appears in the login answer / the audit log" uses the administrator's environment password; the refusal of retired
-  values by the production administrator and JWT checks is proven with a generated value whose fingerprint is passed
-  as the retired list (`seedPasswordPolicy.test.ts`). A test can no longer name the exact retired values, so that the
-  real list refuses them is shown only by the fingerprints taken from the old code (reviewable in Git history).
+  appears in the login answer / the audit log" uses the administrator's environment password and the passwords the
+  suite itself resets with; the production administrator and JWT checks are proven with values of the refused shapes
+  built at run time (`seedPasswordPolicy.test.ts`, `increment12b1.hardening.test.ts`).
 - **Scripts and the e2e harness**: `scripts/smokeTestPages.ts`, `scripts/e2e_verify_customer_portal.ts`,
   `scripts/e2e_final_verification.mjs`, `scripts/e2e_full_verification.mjs` (new helper `scripts/lib/envPassword.mjs`);
   `docs/handoff/e2e/harness.mjs` (`elandPassword()`), `steps/eland.mjs`, `steps/roles2.mjs`, `probe.mjs`,
@@ -299,7 +304,9 @@ still in earlier commits: treat them as public and rotate them (below).
   tracked file (retired-default shapes, `PasswordNNN!` shapes, literals passed to `hashPassword`, strong-password
   literals on password lines, connection strings with a password, secret variables set to a value, full bcrypt
   hashes, well-known key formats). It prints `file:line` and the rule, never the value. `--include-dist` adds the
-  built `dist/`; `--dir <folder>` scans an unpacked ZIP. Allow-list (one entry): a made-up `sk-` value in
+  built `dist/`; `--dir <folder>` scans an unpacked ZIP and also reports every `.git` folder and every `*.patch`,
+  `*.diff` or `*.bundle` file in it as a finding (rule `git-history-or-patch`): history keeps removed values, so a
+  ZIP that carries it cannot pass. Allow-list (one entry): a made-up `sk-` value in
   `scripts/migrateLocalToSupabaseAuth.test.ts` that proves the redaction function removes it. Placeholders such as
   `change-me-...` in `deploy/env.standalone.example` and `deploy/onprem/.env.example` are not credentials and pass.
 - **Kept, reviewed**: `scripts/seedTechnicalOfficeTeam.ts` builds each password from a first-name prefix and
@@ -307,6 +314,25 @@ still in earlier commits: treat them as public and rotate them (below).
   and the `standard.test` persona use an environment value or a generated random one.
 - `dist/` still holds the old values until it is rebuilt (`npm run build`); scan it afterwards with
   `node scripts/checkNoHardcodedPasswords.mjs --include-dist`.
+- **Patches and bundle are delivered outside the ZIP.** The S1 patch files and the Git bundle contain the retired
+  values on their removed (`-`) lines, as any diff of this change must. They are handed over separately and must not
+  be put in the ZIP; `--dir` refuses a ZIP that holds any patch, bundle or `.git` folder. The repository's own
+  tracked history patches (`docs/handoff/history/patches/r1`-`r4`, 7 files, no credential in them) are refused the
+  same way, so leave that folder out of the ZIP too (or decide to keep it and accept those 7 findings).
+- **Shared or demo hosts: set a separate `DEMO_*_PASSWORD` for each persona.** With only `TEST_ACCOUNTS_PASSWORD`
+  set, every development persona (sales, technical, costing, procurement, the Eland customer) gets the same password
+  as the role test accounts, so anyone who knows one knows all. On any host other people can reach, set
+  `DEMO_SALES_PASSWORD`, `DEMO_TECH_PASSWORD`, `DEMO_COSTING_PASSWORD`, `DEMO_PROCUREMENT_PASSWORD` and
+  `DEMO_CUSTOMER_PASSWORD` to different values (and `ADMIN_SEED_PASSWORD` to another).
+- **Pending decision for Ehab: placeholder values at production start.** The production checks do not refuse the
+  example placeholders of the env templates (`change-me-...`, `replace-with-...`). A production server started with
+  `JWT_SECRET` or `ADMIN_SEED_PASSWORD` left at a template placeholder would pass the length / shape checks if the
+  placeholder is long enough. Refusing those words at production start is a separate change and needs his decision.
+- **Noted, not changed (pre-existing):** `src/server/dbNormalization.test.ts` parses a connection string with a
+  real-looking hosted PostgreSQL host name and a dummy password (it tests URL normalisation, it connects nowhere);
+  `scripts/seedTechnicalOfficeTeam.ts` builds every Technical Office password as the person's first-name prefix
+  plus one shared `TO_SEED_PASSWORD_SUFFIX`, so knowing one person's password and the names gives all of them: for
+  Ehab to decide whether to give each person their own value.
 
 **Credential rotation** (accounts whose fixed password was in the code; username or e-mail and role only). Any
 environment that ever seeded them with the old defaults (a demo such as Render, a shared development database, an

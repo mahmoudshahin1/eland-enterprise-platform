@@ -250,7 +250,7 @@ Run these in this order, after the migrations (section 5), in the shell where `D
      and `david.smith@elandcables.com` (`eland.cables`): from their own `DEMO_*_PASSWORD`, else from
      `TEST_ACCOUNTS_PASSWORD`.
 
-   A persona whose variable is unset (or shorter than 8 characters, or a retired default) is **not created**; the
+   A persona whose variable is unset (or shorter than 8 characters, or trivial) is **not created**; the
    seed prints one line naming the variable (never a value). The DB tests that sign in as these personas read the same
    variables (`src/server/testCredentials.ts`) and are **skipped** with that reason when they are unset (9 files:
    `src/server/increment12b1.identity.test.ts`, `increment12b1.hardening.test.ts`,
@@ -278,7 +278,8 @@ Run these in this order, after the migrations (section 5), in the shell where `D
    ```
    (Typed directly, the line would be `export ADMIN_SEED_PASSWORD='<admin-password>'` /
    `$env:ADMIN_SEED_PASSWORD = '<admin-password>'`; the hidden prompt keeps the value out of your shell history.)
-   With `NODE_ENV=production` the seed instead requires it and refuses the retired default passwords; never run the
+   With `NODE_ENV=production` the seed instead requires it and refuses trivial values and weak Word + year / Word +
+   number shapes (the shape of every retired default); never run the
    seed that way on a test machine.
 
    **Passwords: environment only (S1).** Every development, demo, test and script password comes from an environment
@@ -392,8 +393,7 @@ the role test accounts, one per role (`src/server/testAccounts.ts`), the one-tim
 persona's name, department and role as listed in `docs/handoff/TEST_ACCOUNTS.md`. It prints every account and
 "[test-accounts] N of M accounts ready.".
 What it refuses: `NODE_ENV=production`; a database whose name does not end in `_dev`, `_test` or `_e2e` unless
-`SEED_TEST_ACCOUNTS=1`/`true`; a `TEST_ACCOUNTS_PASSWORD` shorter than 10 characters or equal to a known default
-password. It never changes a user the development or demo seed did not create (a real or production account with
+`SEED_TEST_ACCOUNTS=1`/`true`; a `TEST_ACCOUNTS_PASSWORD` shorter than 10 characters or trivial. It never changes a user the development or demo seed did not create (a real or production account with
 the same e-mail is left alone), and an existing persona keeps its password. The personas `admin@energya.com` and
 `ehab.maher@energya.com` are created only when `ADMIN_SEED_PASSWORD` is set; the other personas take their
 `DEMO_*_PASSWORD`, else `TEST_ACCOUNTS_PASSWORD` (section 6, step 1).
@@ -477,7 +477,9 @@ Examples of pure test files: `src/domain/*.test.ts`, `scripts/lib/testDatabaseGu
 jsdom suites show as skipped, not passed.
 
 ### 8.3 The full registered suite with the database: `npm run test:full`
-`scripts/runFullTests.mjs` checks the guard (section 4), then in order, stopping at the first failure:
+`scripts/runFullTests.mjs` checks the guard (section 4) and that `ADMIN_SEED_PASSWORD` holds a usable value (at least 8
+characters, not trivial; checked also with `TEST_FULL_SKIP_PREPARE=1`, because the database suites that sign in as
+the administrator would otherwise skip without failing), then in order, stopping at the first failure:
 1. `prisma migrate deploy`
 2. `prisma db seed`
 3. `scripts/importAllMasters.ts` (official master workbooks)
