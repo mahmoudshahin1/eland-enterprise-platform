@@ -157,8 +157,9 @@ backup bundle, then finished and reviewed in this session.
     Eland VIP customer pages are not changed).
   - The e2e harness runs only against the server it started: `server.sh` and `cleanInstall.sh` refuse when anything
     already answers on the port (for example `npm run dev`) and fail unless their server stays up and answers;
-    `fresh.sh`, `run.mjs` and the ad-hoc helpers refuse without that server. `E2E_ENV_FILE` / `E2E_PW_FILE` are refused
-    inside the repository unless under `.e2e-work/`.
+    `fresh.sh`, `run.mjs` and the ad-hoc helpers refuse without that server, or when it was started on another
+    address than their `E2E_BASE` (`server.base`; export the same `E2E_PORT`); `stop.sh` stops it.
+    `E2E_ENV_FILE` / `E2E_PW_FILE` are refused inside the repository unless under `E2E_WORK` (default `.e2e-work/`).
   - The jsdom click tests look for jsdom in `<repo>/.e2e-work/tools/node_modules` by default
     (`src/testSupport/jsdomTools.ts`; `E2E_TOOLS` / `JSDOM_PATH` still override it).
   - The e2e button harness made portable (`docs/handoff/e2e/env.sh`, `e2eEnv.mjs`, `checkDb.mjs`; no machine paths;
@@ -220,8 +221,7 @@ any database in the build environment** (no Prisma engine there). On your machin
    (TESTING_GUIDE section 1).
 4. `npm ci` (if `registry.npmmirror.com` is slow or blocked:
    `npm ci --registry=https://registry.npmjs.org/ --replace-registry-host=registry.npmmirror.com`).
-5. Install jsdom for the click tests and the harness: `npm i --prefix .e2e-work/tools jsdom@31.3.0` and set
-   `E2E_TOOLS` and `JSDOM_PATH` (TESTING_GUIDE section 2).
+5. Install jsdom: `npm i --prefix .e2e-work/tools jsdom@31.3.0` (no variable needed; TESTING_GUIDE section 2).
 6. Copy `.env.example` to `.env` and fill the placeholders for the **local development database** only; never commit
    `.env` (section 3).
 7. Create the local databases `energya_dev` and `eland_e2e` and their user with `psql`, typing the password at the

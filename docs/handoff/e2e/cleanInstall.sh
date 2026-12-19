@@ -15,7 +15,8 @@ case "$DB_HOST" in localhost|127.0.0.1|::1|\[::1\]) ;; *) echo "[e2e] Refusing t
 # The same server and user, on the maintenance database "postgres", to drop and create the e2e database.
 ADMIN="$(node -e 'const u=new URL(process.env.DATABASE_URL);u.pathname="/postgres";process.stdout.write(u.toString())')"
 LOGS="$E2E_WORK/logs"
-# Stop only the server this harness started; the port must then be free (stop `npm run dev` or set E2E_PORT).
+# Stop only the server this harness started; the port must then be free (stop `npm run dev`, or `export E2E_PORT=3850`
+# so every e2e script in this shell uses that port).
 e2e_stop_own_server
 e2e_refuse_if_busy
 psql "$ADMIN" -q -c "DROP DATABASE IF EXISTS \"$DB_NAME\" WITH (FORCE)" -c "CREATE DATABASE \"$DB_NAME\""

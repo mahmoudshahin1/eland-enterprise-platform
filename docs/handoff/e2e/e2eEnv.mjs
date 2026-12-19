@@ -4,7 +4,8 @@
 //   E2E_WORK (default: <app root>/.e2e-work, git-ignored), and under it the bundle, logs and state unless
 //   E2E_BUILD, E2E_BUILD_STRICT, E2E_VITE_DIST_OUT, E2E_LOG_DIR, E2E_STATE are set. E2E_TOOLS: the node_modules
 //   folder that holds jsdom (default: <work>/tools/node_modules). E2E_BASE / E2E_PORT: the server (127.0.0.1:3847).
-//   The steps run only against the server server.sh or cleanInstall.sh started (its pid in <work>/server.pid).
+//   The steps run only against the server server.sh or cleanInstall.sh started (its pid in <work>/server.pid, the
+//   address it was started on in <work>/server.base, which must equal BASE).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -25,6 +26,8 @@ export const BASE = process.env.E2E_BASE || `http://127.0.0.1:${process.env.E2E_
 /** The pid of the server server.sh / cleanInstall.sh started (server.winpid: its Windows pid, written by Git Bash). */
 export const SERVER_PID_FILE = path.join(WORK, 'server.pid');
 export const SERVER_WINPID_FILE = path.join(WORK, 'server.winpid');
+/** The address (E2E_BASE) the server was started on, written by server.sh / cleanInstall.sh. */
+export const SERVER_BASE_FILE = path.join(WORK, 'server.base');
 
 /** A file:// URL for a path under the app root (Windows drive paths cannot be imported as plain strings). */
 export function appFileUrl(rel) {
@@ -65,26 +68,51 @@ export function processIsAlive(pid) {
 }
 
 /**
- * Whether the steps may run: the server server.sh (or cleanInstall.sh) started is still running. Pure: the pid files'
- * text (null when missing) and the liveness check are passed in. On Windows Node needs the Windows pid that Git Bash
- * wrote to server.winpid; elsewhere the pid in server.pid.
- * @param {{ pidText: string | null, winPidText?: string | null, platform?: string, isAlive: (pid: number) => boolean, pidFile?: string }} input
+ * Whether the steps may run: the server server.sh (or cleanInstall.sh) started is still running, and it was started on
+ * the same address (E2E_BASE) as this run's, so the steps can never reach another server that answers on this run's
+ * port (for example npm run dev). Pure: the pid and base files' text (null when missing), this run's base and the
+ * liveness check are passed in. On Windows Node needs the Windows pid that Git Bash wrote to server.winpid (the MSYS pid
+ * in server.pid is not a Windows pid), so a missing server.winpid is refused there; elsewhere the pid in server.pid.
+ * Residual risk: if the server stopped without server.sh, a reused pid can look alive; restart with server.sh first.
+ * @param {{ pidText: string | null, winPidText?: string | null, baseText?: string | null, base?: string, platform?: string, isAlive: (pid: number) => boolean, pidFile?: string }} input
  * @returns {{ ok: true, pid: number } | { ok: false, reason: string }}
  */
-export function decideE2eServer({ pidText, winPidText = null, platform = process.platform, isAlive, pidFile = SERVER_PID_FILE }) {
+export function decideE2eServer({ pidText, winPidText = null, baseText = null, base = BASE, platform = process.platform, isAlive, pidFile = SERVER_PID_FILE }) {
   const start = `start the e2e server with server.sh first (bash docs/handoff/e2e/server.sh); the steps drive only that server`;
   if (pidText == null) return { ok: false, reason: `no ${pidFile}: ${start}.` };
-  const text = platform === 'win32' && winPidText != null && winPidText.trim() ? winPidText : pidText;
+  let text = pidText;
+  if (platform === 'win32') {
+    if (winPidText == null || !winPidText.trim()) {
+      return { ok: false, reason: `no Windows pid next to ${pidFile} (server.winpid): run server.sh from Git Bash so it records server.winpid.` };
+    }
+    text = winPidText;
+  }
   const pid = Number(text.trim());
   if (!Number.isInteger(pid) || pid <= 0) return { ok: false, reason: `${pidFile} holds no pid: ${start}.` };
   if (!isAlive(pid)) return { ok: false, reason: `the server in ${pidFile} (pid ${pid}) is not running: ${start}.` };
+  if (baseText == null || !baseText.trim()) {
+    return { ok: false, reason: `the e2e server did not record the address it runs on (server.base): restart it with server.sh.` };
+  }
+  const recorded = baseText.trim();
+  if (recorded !== base) {
+    return {
+      ok: false,
+      reason: `the e2e server runs on ${recorded}, but E2E_BASE is ${base}; export the same E2E_PORT (export E2E_PORT=...) in this shell, so every e2e script uses that port.`,
+    };
+  }
   return { ok: true, pid };
 }
 
-/** decideE2eServer on this machine's pid files; throws with the reason when the steps may not run. */
+/** decideE2eServer on this machine's pid and base files and BASE; throws with the reason when the steps may not run. */
 export function assertE2eServer() {
   const read = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null);
-  const decision = decideE2eServer({ pidText: read(SERVER_PID_FILE), winPidText: read(SERVER_WINPID_FILE), isAlive: processIsAlive });
+  const decision = decideE2eServer({
+    pidText: read(SERVER_PID_FILE),
+    winPidText: read(SERVER_WINPID_FILE),
+    baseText: read(SERVER_BASE_FILE),
+    base: BASE,
+    isAlive: processIsAlive,
+  });
   if (!decision.ok) throw new Error(`Refusing: ${decision.reason}`);
   return decision;
 }

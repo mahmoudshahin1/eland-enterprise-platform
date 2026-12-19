@@ -41,7 +41,7 @@ The patches of the 2026-12-18 handoff are history only (`docs/handoff/history/pa
 | B1 | Sales list filters and Take ownership | Done, Opus review approved | c0477a1 | — |
 | T1 | Old failing tests fixed; one seed for every test account; `npm run test:full` | Done, Opus review approved (round 3) | bc78f80 | — |
 | B2 | Customer reply recorded by Sales for offline customers, Close as lost, Add from catalog | Done, Opus review approved (round 3) | 52e15cf | — |
-| F1 | Test preparation: TESTING_GUIDE, HANDOVER_REPORT, `.env.example`, portable e2e harness, manifest; B1/B2 follow-ups | Built, in review | — | The user runs the DB tests, the e2e button test and the build on Ehab's machine (TESTING_GUIDE) |
+| F1 | Test preparation: TESTING_GUIDE, HANDOVER_REPORT, `.env.example`, portable e2e harness, manifest; B1/B2 follow-ups | Built, in review | — | Ehab runs the DB tests, the e2e button test and the build on Ehab's own machine (TESTING_GUIDE) |
 
 ### C1: OneFlow alignment (the user's decisions)
 - The user's five decisions:
@@ -88,7 +88,7 @@ One landing page per role that replaces the two dashboards each user sees now, b
 ## Test and environment notes
 - Shared builder rules used this round: `docs/handoff/BUILDER_RULES.md`.
 - End-to-end button harness: `docs/handoff/e2e/` (steps and environment in its README; paths default to the
-  repository). Needs DATABASE_URL (a database ending in `_e2e`), TEST_ACCOUNTS_PASSWORD and jsdom in E2E_TOOLS (never
-  commit the values).
+  repository). Needs DATABASE_URL (a database ending in `_e2e`), TEST_ACCOUNTS_PASSWORD and jsdom in `.e2e-work/tools` (no
+  variable needed; `E2E_TOOLS` is an optional override; never commit the values).
 - How to install, run and test everything (DB tests, e2e button test, build, every role): `docs/handoff/TESTING_GUIDE.md`.
 - Every test account: `npm run seed:test-accounts` (`docs/handoff/TEST_ACCOUNTS.md`).

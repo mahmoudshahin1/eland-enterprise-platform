@@ -7,7 +7,8 @@
 #   E2E_ENV_FILE  optional file with `export DATABASE_URL=...` lines, kept OUTSIDE the repository or under $E2E_WORK
 #   E2E_PW_FILE   optional file with `export TEST_ACCOUNTS_PASSWORD=...`, kept OUTSIDE the repository or under $E2E_WORK
 #                 (a file anywhere else in the repository is refused)
-#   E2E_PORT      the server's port                 default: 3847 (E2E_BASE defaults to http://127.0.0.1:$E2E_PORT)
+#   E2E_PORT      the server's port                 default: 3847 (E2E_BASE defaults to http://127.0.0.1:$E2E_PORT);
+#                 export it (export E2E_PORT=3850) so server.sh, fresh.sh and run.mjs in that shell use the same port
 # Never commit DATABASE_URL or TEST_ACCOUNTS_PASSWORD; never point DATABASE_URL at a production or demo database.
 
 # An absolute path Node understands: Git Bash's `pwd -W` gives C:/..., elsewhere plain `pwd`.
@@ -47,26 +48,31 @@ export DATABASE_URL
 # Refuses (non-zero) unless DATABASE_URL is a test database ending in _e2e (checkDb.mjs, scripts/lib/testDatabaseGuard.mjs).
 e2e_check_db() { node "$E2E_SCRIPTS/checkDb.mjs"; }
 
-# The e2e server: only the one server.sh or cleanInstall.sh started (its pid in $E2E_WORK/server.pid) is used.
+# The e2e server: only the one server.sh or cleanInstall.sh started (its pid in $E2E_WORK/server.pid, the address it
+# was started on in $E2E_WORK/server.base) is used.
 E2E_PIDFILE="$E2E_WORK/server.pid"
+E2E_BASEFILE="$E2E_WORK/server.base"
 # Whether anything answers on $E2E_BASE/api/health (any HTTP answer counts).
 e2e_answers() { curl -s -o /dev/null --max-time 5 "$E2E_BASE/api/health"; }
 # Refuses when another server (for example `npm run dev`) already holds the port: the new server could not start and
 # the steps would run against that server and its database.
 e2e_refuse_if_busy() {
   if e2e_answers; then
-    echo "[e2e] Something already answers on $E2E_BASE; stop it (e.g. npm run dev) or set E2E_PORT." >&2
+    echo "[e2e] Something already answers on $E2E_BASE; stop it (e.g. npm run dev) or export another E2E_PORT (export E2E_PORT=3850), so every e2e script in this shell uses that port." >&2
     return 1
   fi
 }
 # Stops the server this harness started before (its pid file), and nothing else.
 e2e_stop_own_server() {
-  if [ -f "$E2E_PIDFILE" ]; then kill "$(cat "$E2E_PIDFILE")" 2>/dev/null || true; rm -f "$E2E_PIDFILE" "$E2E_WORK/server.winpid"; sleep 2; fi
+  if [ -f "$E2E_PIDFILE" ]; then kill "$(cat "$E2E_PIDFILE")" 2>/dev/null || true; sleep 2; fi
+  rm -f "$E2E_PIDFILE" "$E2E_WORK/server.winpid" "$E2E_BASEFILE"
   return 0
 }
-# Records the pid of the server just started (and, in Git Bash, its Windows pid for Node's checks in run.mjs).
+# Records the pid of the server just started and the address it was started on (and, in Git Bash, its Windows pid for
+# Node's checks in run.mjs).
 e2e_record_pid() {
   echo "$1" > "$E2E_PIDFILE"
+  echo "$E2E_BASE" > "$E2E_BASEFILE"
   if [ -r "/proc/$1/winpid" ]; then cat "/proc/$1/winpid" > "$E2E_WORK/server.winpid"; else rm -f "$E2E_WORK/server.winpid"; fi
 }
 # Whether the server in the pid file is still running.
@@ -89,9 +95,22 @@ e2e_wait_started() {
   return 1
 }
 # The steps run only against the server this harness started.
+# A recorded pid only proves that some server.sh server is alive, so the address it was started on must be this
+# shell's E2E_BASE too (otherwise the steps would reach whatever answers on this shell's port, e.g. npm run dev).
+# Residual risk: if the server stopped without server.sh, a reused pid can look alive; restart with server.sh first.
 e2e_require_server() {
   if ! e2e_server_running; then
     echo "[e2e] start the e2e server with server.sh first (no running server in $E2E_PIDFILE)." >&2
+    return 1
+  fi
+  local recorded
+  recorded="$(cat "$E2E_BASEFILE" 2>/dev/null)"
+  if [ -z "$recorded" ]; then
+    echo "[e2e] no $E2E_BASEFILE: restart the e2e server with server.sh, so it records the address it runs on." >&2
+    return 1
+  fi
+  if [ "$recorded" != "$E2E_BASE" ]; then
+    echo "[e2e] the e2e server runs on $recorded, but E2E_BASE is $E2E_BASE; export the same E2E_PORT (export E2E_PORT=...) in this shell, so every e2e script uses that port." >&2
     return 1
   fi
 }

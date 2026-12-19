@@ -1,8 +1,9 @@
 #!/bin/bash
 # Start or restart the app server for the UI run (tsx server.ts from E2E_APP_ROOT on E2E_PORT, default 3847).
 # Paths and env files: env.sh. Refuses unless DATABASE_URL is an e2e test database (checkDb.mjs), and when anything
-# already answers on the port (stop `npm run dev` first, or set another E2E_PORT). Fails unless the started server
-# stays up and answers /api/health.
+# already answers on the port (stop `npm run dev` first, or `export E2E_PORT=3850` so every e2e script in this shell
+# uses that port). Fails unless the started server stays up and answers /api/health. Records its pid and address
+# (server.pid, server.base under E2E_WORK); stop it with stop.sh.
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh" || exit 1
 e2e_check_db || exit 1
 LOG="$E2E_WORK/server.log"

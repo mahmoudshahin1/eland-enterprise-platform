@@ -1,6 +1,7 @@
 // jsdom harness: loads the REAL bundled app (src/main.tsx -> App) into a JSDOM window
 // that talks to the local server (E2E_BASE, default 127.0.0.1:3847), and drives it like a user.
-// jsdom is loaded from E2E_TOOLS (a node_modules folder outside the app; see e2eEnv.mjs and README.md).
+// jsdom is loaded from <E2E_WORK>/tools/node_modules (git-ignored), or the node_modules folder E2E_TOOLS names (optional;
+// see e2eEnv.mjs and README.md).
 import { createRequire, SourceMap } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,7 +13,7 @@ function loadJsdom() {
   try {
     return require(path.join(TOOLS, 'jsdom'));
   } catch {
-    throw new Error(`jsdom was not found in ${TOOLS}. Install it there (npm i --prefix <folder> jsdom@31.3.0) and set E2E_TOOLS=<folder>/node_modules.`);
+    throw new Error(`jsdom was not found in ${TOOLS}. Install it there (npm i --prefix ${path.dirname(TOOLS)} jsdom@31.3.0), or set E2E_TOOLS to the node_modules folder that holds it.`);
   }
 }
 const { JSDOM, VirtualConsole, CookieJar } = loadJsdom();

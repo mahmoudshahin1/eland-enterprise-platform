@@ -69,8 +69,8 @@ Or in one command: `npm run test:full` (migrate, seed, official masters, every t
 suite; `TEST_FULL_SKIP_PREPARE=1` skips the preparation on a database already prepared). It refuses when
 `NODE_ENV=production`, and unless the database name ends in `_test`, `_dev` or `_e2e` or `TEST_FULL_CONFIRM_DB` equals
 the database name; it warns when the database host is not localhost.
-The jsdom click tests (`*.dom.test.tsx`) need jsdom in the folder `E2E_TOOLS` names (`npm i --prefix .e2e-work/tools
-jsdom@31.3.0`, then `E2E_TOOLS=<repo>/.e2e-work/tools/node_modules`).
+The jsdom click tests (`*.dom.test.tsx`) need jsdom in `<repo>/.e2e-work/tools/node_modules`
+(`npm i --prefix .e2e-work/tools jsdom@31.3.0`; no variable needed; `E2E_TOOLS` optionally names another folder).
 The e2e button test (every role, the real buttons) is in `docs/handoff/e2e/`, on a database whose name ends in `_e2e`:
 start the server (`server.sh`), then `bash fresh.sh`; its README lists the steps and the environment.
 Full instructions for both, on Windows and Linux: `docs/handoff/TESTING_GUIDE.md`.

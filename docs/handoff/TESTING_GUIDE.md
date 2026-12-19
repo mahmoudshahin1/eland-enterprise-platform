@@ -337,10 +337,14 @@ is missing). Each failing file is printed as `[test] <file> exited with status 1
 against the server that `server.sh` (or `cleanInstall.sh`) started, on a database whose name ends in `_e2e`, signs in
 as each test account and presses the buttons of the whole path. Its README lists every step.
 
-**Stop `npm run dev` first** (or set another `E2E_PORT`). `server.sh` refuses to start when anything already answers
-on the port ("Something already answers on http://127.0.0.1:3847; stop it (e.g. npm run dev) or set E2E_PORT."),
-because the steps would otherwise run against that other server and its database. It also fails, with the end of
-the server log, when the server it started exits or never answers `/api/health`.
+**Stop `npm run dev` first** (or `export E2E_PORT=3850`, so every e2e script in that shell uses the same port).
+`server.sh` refuses to start when anything already answers on the port ("Something already answers on
+http://127.0.0.1:3847; stop it (e.g. npm run dev) or export another E2E_PORT ..."), because the steps would otherwise
+run against that other server and its database. It also fails, with the end of the server log, when the server it
+started exits or never answers `/api/health`. It records the server's pid and address (`server.pid`, `server.base`
+under `E2E_WORK`); `fresh.sh` and `run.mjs` refuse when this shell's `E2E_BASE` is another address ("the e2e server
+runs on http://127.0.0.1:3850, but E2E_BASE is http://127.0.0.1:3847; export the same E2E_PORT ..."), so set the port
+with `export`, not only on the `server.sh` line.
 
 Environment (all optional; defaults are inside the repository):
 
@@ -350,9 +354,9 @@ Environment (all optional; defaults are inside the repository):
 | `E2E_SCRIPTS` | `docs/handoff/e2e` | the harness scripts |
 | `E2E_WORK` | `<repo>/.e2e-work` (git-ignored) | bundle, logs, state, server pid and log |
 | `E2E_TOOLS` | `<E2E_WORK>/tools/node_modules` | jsdom (section 2) |
-| `E2E_ENV_FILE` | none | a file you create with `export DATABASE_URL=...` and `export DATABASE_URL_UNPOOLED=...`, kept **outside the repository or under `.e2e-work/`** |
-| `E2E_PW_FILE` | none | a file you create with `export TEST_ACCOUNTS_PASSWORD=...`, kept **outside the repository or under `.e2e-work/`** |
-| `E2E_PORT` / `E2E_BASE` | 3847 / `http://127.0.0.1:3847` | where `server.sh` starts the app and the harness reaches it |
+| `E2E_ENV_FILE` | none | a file you create with `export DATABASE_URL=...` and `export DATABASE_URL_UNPOOLED=...`, kept **outside the repository or under `E2E_WORK` (default `.e2e-work/`)** |
+| `E2E_PW_FILE` | none | a file you create with `export TEST_ACCOUNTS_PASSWORD=...`, kept **outside the repository or under `E2E_WORK` (default `.e2e-work/`)** |
+| `E2E_PORT` / `E2E_BASE` | 3847 / `http://127.0.0.1:3847` | where `server.sh` starts the app and the harness reaches it; `export` it so every e2e script in the shell uses the same port |
 | `E2E_ORDER` | every step, in plan order (`fresh.sh`) | the steps to run |
 | `E2E_SKIP_BUILD=1` | off | reuse the harness bundle |
 
@@ -360,11 +364,19 @@ What every harness script refuses:
 - a `DATABASE_URL` whose database name does not end in `_e2e`, or that breaks the test:full rules (`NODE_ENV=production`,
   `DATABASE_URL_UNPOOLED` on another database or host): `server.sh`, `fresh.sh`, `cleanInstall.sh`, `run.mjs` and the
   seed scripts;
-- an `E2E_ENV_FILE` or `E2E_PW_FILE` inside the repository but not under `.e2e-work/` (it could be committed);
+- an `E2E_ENV_FILE` or `E2E_PW_FILE` inside the repository but not under `E2E_WORK` (default `.e2e-work/`; anywhere
+  else in the repository it could be committed);
 - another server on the port (`server.sh`, `cleanInstall.sh`);
 - no running server started by `server.sh` or `cleanInstall.sh` (its pid in `.e2e-work/server.pid`): `fresh.sh` and
   `run.mjs` ("start the e2e server with server.sh first"); `run.mjs` also refuses when that server does not answer.
-  `run.mjs` only drives the server `server.sh` started.
+  `run.mjs` only drives the server `server.sh` started;
+- that server started on another address than this shell's `E2E_BASE` (`.e2e-work/server.base`; `fresh.sh` and
+  `run.mjs`): export the same `E2E_PORT`.
+
+If the server stopped without `server.sh` or `stop.sh` (a crash, a reboot), a reused pid can look alive; restart with
+`server.sh` before a run. On Windows, run the scripts in Git Bash so `server.sh` records `server.winpid`; without it
+`run.mjs` refuses ("run server.sh from Git Bash so it records server.winpid"). Windows runs were not tested in the
+build environment.
 
 In Git Bash or WSL, from the repository root (jsdom installed as in section 2):
 ```bash
@@ -382,7 +394,8 @@ bash docs/handoff/e2e/fresh.sh 2>&1 | tee e2e.log              # builds the bund
 Expected: one `PASS`/`FAIL` line per check and at the end `N/N checks passed`; the report is
 `.e2e-work/logs/last-report.json`. One step, against the server `server.sh` started and with the same `DATABASE_URL`
 in the shell: `cd docs/handoff/e2e && node run.mjs costingPreview` (steps after `salesSendTO` read the quotations from
-the state file). Stop the server with `kill "$(cat .e2e-work/server.pid)"`. `cleanInstall.sh` instead drops and
+the state file). Stop the server with `bash docs/handoff/e2e/stop.sh` (it stops only that server and removes
+`server.pid`, `server.winpid` and `server.base` under `E2E_WORK`). `cleanInstall.sh` instead drops and
 recreates the local `_e2e` database, installs from scratch and starts the built server (needs `npm run build` first;
 the same port and start checks as `server.sh`).
 The step `marketRefresh` reaches the Central Bank of Egypt and Westmetall pages from your machine: on a normal
@@ -582,7 +595,7 @@ Eland customer), and 9 **development personas**.
 Safe setup:
 1. Never put the password in a file in the repository, in `.env`, in a commit message, a ticket or a chat. Set it only
    in the shell (hidden prompt, section 6) or in a file **outside** the repository (or under the git-ignored
-   `.e2e-work/`) that only you can read (for the harness: `E2E_PW_FILE`; any other place in the repository is refused).
+   `E2E_WORK`, default `.e2e-work/`) that only you can read (for the harness: `E2E_PW_FILE`; any other place in the repository is refused).
 2. Seed only development/test databases (the seed refuses others and `NODE_ENV=production`). **Never on production.**
 3. To change the password later: set a new `TEST_ACCOUNTS_PASSWORD` in the shell and run `npm run
    seed:test-accounts` again on the same database (it is idempotent and sets the test accounts' password to the
