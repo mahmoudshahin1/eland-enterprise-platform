@@ -11,7 +11,9 @@ import {
   decideSalesPricingApproval,
   quotationIsPriced,
   readSalesPricedBy,
+  salesPriceWriteRefusal,
   salesPricingApprovalApplies,
+  type SalesPriceRow,
   type SalesPricedBy,
   type SalesPricingRefusal,
 } from '../domain/salesPricingApproval';
@@ -40,10 +42,12 @@ export interface SalesPricingApprovalView {
 
 const NOT_COVERED: SalesPricingApprovalView = { applies: false, canApprove: true, refusedReason: null, refusedCode: null };
 
-async function loadInquiry(inquiryId: string) {
-  const prisma = getPrisma();
-  if (!prisma) return null;
-  return prisma.commercialInquiry.findFirst({
+/** Where the rule reads: the global client, or an approval's transaction so it reads what that transaction locked. */
+type RuleReader = Prisma.TransactionClient;
+
+async function loadInquiry(inquiryId: string, db: RuleReader | null) {
+  if (!db) return null;
+  return db.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
     select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true },
   });
@@ -85,14 +89,18 @@ export async function resolveSalesPricedByUserId(
   return last?.actorId || null;
 }
 
-/** Whether this actor may approve the pricing of the quotation on this inquiry version, with the reason if not. */
+/**
+ * Whether this actor may approve the pricing of the quotation on this inquiry version, with the reason if not.
+ * `db`: an approval's transaction, so the re-check inside it reads through it; the global client otherwise.
+ */
 export async function salesPricingApprovalFor(
   inquiryId: string,
   quotation: SalesPricingQuotationFacts | null,
-  actor: RequestActor
+  actor: RequestActor,
+  db?: RuleReader
 ): Promise<SalesPricingApprovalView> {
-  const inquiry = await loadInquiry(inquiryId);
-  const prisma = getPrisma();
+  const prisma: RuleReader | null = db ?? getPrisma();
+  const inquiry = await loadInquiry(inquiryId, prisma);
   if (!inquiry || !prisma || !salesPricingApprovalApplies(inquiry)) return NOT_COVERED;
   const group = inquiry.inquiryGroupKey || inquiry.inquiryNumber;
   // Only this customer's rows: another customer's inquiry that shares an old key is not a version.
@@ -104,20 +112,25 @@ export async function salesPricingApprovalFor(
   const decision = decideSalesPricingApproval({
     actor,
     ownerUserIds: owners.ownerUserIds,
-    pricedByUserId: await resolveSalesPricedByUserId(quotation),
+    pricedByUserId: await resolveSalesPricedByUserId(quotation, prisma),
     priced: quotationIsPriced(quotation),
   });
   return { applies: true, ...decision };
 }
 
-/** Refuses (403) an approval the rule does not allow. A no-op for Eland (VIP) inquiries. */
+/**
+ * Refuses (403) an approval the rule does not allow. A no-op for Eland (VIP) inquiries (the view says applies:
+ * false, so the caller skips the re-check inside its transaction). `db` as in salesPricingApprovalFor.
+ */
 export async function assertCanApproveSalesPricing(
   inquiryId: string,
   quotation: SalesPricingQuotationFacts | null,
-  actor: RequestActor
-): Promise<void> {
-  const view = await salesPricingApprovalFor(inquiryId, quotation, actor);
+  actor: RequestActor,
+  db?: RuleReader
+): Promise<SalesPricingApprovalView> {
+  const view = await salesPricingApprovalFor(inquiryId, quotation, actor, db);
   if (!view.canApprove) throw new SalesPricingApprovalError(view.refusedReason || 'You cannot approve this pricing.');
+  return view;
 }
 
 /**
@@ -150,6 +163,20 @@ export async function lockQuotationForApproval(tx: Prisma.TransactionClient, quo
     where: { id: quotationId },
     include: { lines: { include: { pricingSnapshot: true } } },
   });
+}
+
+/**
+ * The write phase of a Sales Price (V2 and legacy): locks the quotation row and refuses (409) when an approval, a
+ * commercial approval or an Issue committed since the Price read `read`. Eland (VIP) Prices do not call it.
+ */
+export async function lockQuotationForSalesPrice(tx: Prisma.TransactionClient, read: SalesPriceRow & { id: string }) {
+  const locked = await lockQuotationForApproval(tx, read.id);
+  const refusal = salesPriceWriteRefusal(read, locked);
+  if (refusal || !locked) {
+    const r = refusal ?? { code: 'NOT_FOUND', message: 'Quotation not found.' };
+    throw Object.assign(new Error(r.message), { code: r.code });
+  }
+  return locked;
 }
 
 /** The selling price compared as text (Prisma Decimal, number or null). */

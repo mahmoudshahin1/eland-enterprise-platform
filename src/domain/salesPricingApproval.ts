@@ -120,3 +120,50 @@ export function approvalClearedOnReprice(inquiry: { id?: string | null; commerci
     lineSnapshot: { approvedBy: null, approvedAt: null },
   };
 }
+
+/** The legacy Price's words for a commercially approved quotation; the V2 Price of a Sales quotation says the same. */
+export function commerciallyApprovedImmutableMessage(quotation: { quotationNumber?: string | null; versionNo?: number | null }): string {
+  return `Commercially approved quotation ${quotation.quotationNumber} V${quotation.versionNo} is immutable. Create a new revision to reprice.`;
+}
+
+/** The quotation fields a Sales Price reads before it prices, and checks again on the locked row before it writes. */
+export interface SalesPriceRow {
+  quotationNumber?: string | null;
+  versionNo?: number | null;
+  commercialApprovalStatus?: string | null;
+  issuedAt?: Date | null;
+  commercialPricingStatus?: string | null;
+  quotationApprovedAt?: Date | string | null;
+  quotationApprovedBy?: string | null;
+}
+
+export interface SalesPriceRefusal {
+  code: 'NOT_FOUND' | 'BUSINESS_RULE_REQUIRED' | 'CONFLICT';
+  message: string;
+}
+
+/** A commercially approved or issued Sales quotation is never priced again: a new revision is. */
+export function salesPriceRefusal(row: SalesPriceRow): SalesPriceRefusal | null {
+  if (row.commercialApprovalStatus === 'APPROVED') return { code: 'BUSINESS_RULE_REQUIRED', message: commerciallyApprovedImmutableMessage(row) };
+  if (row.issuedAt != null) return { code: 'BUSINESS_RULE_REQUIRED', message: 'Issued quotations are immutable.' };
+  return null;
+}
+
+function pricingApprovalState(row: SalesPriceRow): string {
+  const at = row.quotationApprovedAt == null ? '' : new Date(row.quotationApprovedAt).toISOString();
+  return [row.commercialPricingStatus || '', at, row.quotationApprovedBy || ''].join('|');
+}
+
+/**
+ * Checked on the locked row just before a Sales Price writes (409 CONFLICT when refused): an approval, a commercial
+ * approval or an Issue that committed while the Price was computing wins, and the Price writes nothing.
+ */
+export function salesPriceWriteRefusal(read: SalesPriceRow, locked: SalesPriceRow | null): SalesPriceRefusal | null {
+  if (!locked) return { code: 'NOT_FOUND', message: 'Quotation not found.' };
+  const frozen = salesPriceRefusal(locked);
+  if (frozen) return { code: 'CONFLICT', message: frozen.message };
+  if (pricingApprovalState(read) !== pricingApprovalState(locked)) {
+    return { code: 'CONFLICT', message: 'The pricing approval changed while you were pricing. Reload and check the quotation before pricing again.' };
+  }
+  return null;
+}

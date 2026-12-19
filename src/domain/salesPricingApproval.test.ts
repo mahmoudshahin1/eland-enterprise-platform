@@ -6,6 +6,8 @@ import {
   pricingStartsWaitingForApproval,
   quotationIsPriced,
   readSalesPricedBy,
+  salesPriceRefusal,
+  salesPriceWriteRefusal,
   salesPricingApprovalApplies,
 } from './salesPricingApproval';
 
@@ -85,5 +87,40 @@ describe('approvalClearedOnReprice', () => {
       lineSnapshot: {},
     });
     assert.deepEqual(approvalClearedOnReprice({ id: 'a', commercialMetadata: null }), { quotation: {}, lineSnapshot: {} });
+  });
+});
+
+/** A Sales Price never changes a price that was approved for the offer, before it computes or under the row lock. */
+describe('Sales Price on an approved or issued quotation', () => {
+  const row = { quotationNumber: 'Q-1', versionNo: 2, commercialPricingStatus: 'PRICING_CALCULATED', quotationApprovedAt: null, quotationApprovedBy: null };
+
+  it('refuses a commercially approved quotation in the legacy Price words, and an issued one', () => {
+    assert.deepEqual(salesPriceRefusal({ ...row, commercialApprovalStatus: 'APPROVED' }), {
+      code: 'BUSINESS_RULE_REQUIRED',
+      message: 'Commercially approved quotation Q-1 V2 is immutable. Create a new revision to reprice.',
+    });
+    assert.deepEqual(salesPriceRefusal({ ...row, issuedAt: new Date() }), { code: 'BUSINESS_RULE_REQUIRED', message: 'Issued quotations are immutable.' });
+    assert.equal(salesPriceRefusal({ ...row, commercialApprovalStatus: 'PENDING' }), null);
+  });
+
+  it('under the lock: writes only when the row is still as the Price read it', () => {
+    assert.equal(salesPriceWriteRefusal(row, { ...row }), null);
+    const approvedAt = new Date('2026-12-19T10:00:00Z');
+    const approved = { ...row, quotationApprovedAt: approvedAt, quotationApprovedBy: 'M' };
+    // Re-pricing an approved draft (a Sales manager approves the new price again) is still allowed while unchanged.
+    assert.equal(salesPriceWriteRefusal({ ...approved, quotationApprovedAt: approvedAt.toISOString() }, { ...approved, commercialPricingStatus: 'PRICING_CALCULATED' }), null);
+    assert.equal(salesPriceWriteRefusal(row, null)?.code, 'NOT_FOUND');
+  });
+
+  it('under the lock: an approval, a commercial approval or an Issue that committed meanwhile is a conflict', () => {
+    const pricingApproved = salesPriceWriteRefusal(row, { ...row, commercialPricingStatus: 'PRICING_APPROVED', quotationApprovedAt: new Date(), quotationApprovedBy: 'M' });
+    assert.equal(pricingApproved?.code, 'CONFLICT');
+    assert.match(String(pricingApproved?.message), /pricing approval changed while you were pricing/);
+    const commercial = salesPriceWriteRefusal(row, { ...row, commercialApprovalStatus: 'APPROVED' });
+    assert.deepEqual(commercial, { code: 'CONFLICT', message: 'Commercially approved quotation Q-1 V2 is immutable. Create a new revision to reprice.' });
+    assert.equal(salesPriceWriteRefusal(row, { ...row, issuedAt: new Date() })?.code, 'CONFLICT');
+    // Approved again by someone else, at another time, while the Price computed.
+    const read = { ...row, commercialPricingStatus: 'PRICING_APPROVED', quotationApprovedAt: new Date('2026-12-19T10:00:00Z'), quotationApprovedBy: 'M' };
+    assert.equal(salesPriceWriteRefusal(read, { ...read, quotationApprovedAt: new Date('2026-12-19T10:05:00Z') })?.code, 'CONFLICT');
   });
 });

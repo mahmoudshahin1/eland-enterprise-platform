@@ -226,28 +226,85 @@ describe('Sales quotation pricing approval', { skip: !hasDb && 'DATABASE_URL not
     await assert.rejects(approveV2Quotation(inquiryId, people.rep), /You own this quotation/);
   });
 
-  it('an approval racing a re-price never approves a price the approver set', async () => {
+  it('a Sales manager cannot change the price after approving it commercially (V2 and legacy Price)', async () => {
+    const inquiryId = await pricedQuotation('APPROVEDTHENPRICE', people.rep, people.rep);
+    const q0 = await currentQuotation(inquiryId);
+    await approveCommercialQuotation(q0.id, { fulfillmentType: 'DIRECT_ORDER' }, people.managerLocal);
+    const approved = await currentQuotation(inquiryId);
+    assert.equal(approved.commercialApprovalStatus, 'APPROVED');
+    const immutable = (err: Error & { code?: string }) => {
+      assert.equal(err.code, 'BUSINESS_RULE_REQUIRED');
+      assert.equal(err.message, `Commercially approved quotation ${approved.quotationNumber} V${approved.versionNo} is immutable. Create a new revision to reprice.`);
+      return true;
+    };
+    await assert.rejects(persistV2QuotationPricing(inquiryId, people.managerLocal, { requestedDiscountPercentage: 5 }), immutable);
+    await assert.rejects(priceQuotation(approved.id, { requestedDiscountPercentage: 5 }, people.managerLocal), immutable);
+    const after = await currentQuotation(inquiryId);
+    assert.equal(String(after.sellingPrice), String(approved.sellingPrice), 'the approved price is unchanged');
+    assert.equal(readSalesPricedBy(after.commercialOfferSnapshot)?.userId, people.rep.id, 'still priced by the rep');
+    assert.equal(after.quotationApprovedAt?.toISOString(), approved.quotationApprovedAt?.toISOString());
+  });
+
+  it('a re-price first, then the approver is refused (V2 approve and approve-commercial)', async () => {
+    const inquiryId = await pricedQuotation('PRICETHENAPPROVE', people.rep, people.rep);
+    await persistV2QuotationPricing(inquiryId, people.managerLocal, {});
+    const q = await currentQuotation(inquiryId);
+    await assert.rejects(approveV2Quotation(inquiryId, people.managerLocal), /You priced this quotation/);
+    await assert.rejects(approveCommercialQuotation(q.id, { fulfillmentType: 'DIRECT_ORDER' }, people.managerLocal), /You priced this quotation/);
+    const after = await currentQuotation(inquiryId);
+    assert.deepEqual([after.quotationApprovedAt, after.commercialApprovalStatus === 'APPROVED'], [null, false]);
+  });
+
+  /**
+   * A race between an approval and a re-price by the approver is decided on the locked row, in either order:
+   * - the approval commits first: the Price is refused (409, or the frozen-quotation refusal when it read the approval
+   *   already), the rep's price stays approved. A pricing approval may also be followed by the Price (a re-price after
+   *   an approval is allowed and clears it): the approver's new price is then written and not approved;
+   * - the Price commits first: the approval is refused (the approver priced it), and nothing is approved.
+   * Never an approval of a price the approver set.
+   */
+  async function assertRaceOutcome(
+    name: string,
+    [approval, price]: [PromiseSettledResult<unknown>, PromiseSettledResult<unknown>],
+    inquiryId: string,
+    approved: (q: Awaited<ReturnType<typeof currentQuotation>>) => boolean,
+    priceMayFollowApproval: boolean
+  ) {
+    const q = await currentQuotation(inquiryId);
+    const pricedBy = readSalesPricedBy(q.commercialOfferSnapshot)?.userId;
+    assert.ok(!(approved(q) && pricedBy === people.managerLocal.id), `${name}: approved by the person who priced it`);
+    if (approval.status === 'fulfilled' && price.status === 'rejected') {
+      assert.ok(approved(q), `${name}: the approval committed`);
+      assert.equal(pricedBy, people.rep.id, `${name}: the approved price is the rep's`);
+      assert.ok(['CONFLICT', 'BUSINESS_RULE_REQUIRED'].includes(price.reason?.code), `${name}: the Price is refused (409)`);
+    } else if (approval.status === 'rejected' && price.status === 'fulfilled') {
+      assert.equal(pricedBy, people.managerLocal.id, `${name}: the approver's price is written`);
+      assert.ok(!approved(q), `${name}: and not approved`);
+      assert.match(String(approval.reason?.message), /You priced this quotation|pricing changed while you were approving/);
+    } else {
+      assert.ok(priceMayFollowApproval && approval.status === 'fulfilled' && price.status === 'fulfilled', `${name}: one of the two commits`);
+      assert.equal(pricedBy, people.managerLocal.id, `${name}: the Price came after the approval`);
+      assert.ok(!approved(q), `${name}: and cleared it`);
+    }
+  }
+
+  it('an approval racing a re-price by the approver: never an approval of the approver\'s price', async () => {
     for (const name of ['RACE1', 'RACE2']) {
       const inquiryId = await pricedQuotation(name, people.rep, people.rep);
-      await Promise.allSettled([approveV2Quotation(inquiryId, people.managerLocal), persistV2QuotationPricing(inquiryId, people.managerLocal, {})]);
-      const q = await currentQuotation(inquiryId);
-      const pricedBy = readSalesPricedBy(q.commercialOfferSnapshot)?.userId;
-      assert.ok(!(q.quotationApprovedAt && pricedBy === people.managerLocal.id), `${name}: approved by the person who priced it`);
+      const settled = await Promise.allSettled([approveV2Quotation(inquiryId, people.managerLocal), persistV2QuotationPricing(inquiryId, people.managerLocal, {})]);
+      await assertRaceOutcome(name, settled, inquiryId, (q) => q.quotationApprovedAt != null, true);
     }
   });
 
-  it('approve-commercial racing a re-price never accepts a price the approver set', async () => {
+  it('approve-commercial racing a re-price by the approver: never an acceptance of the approver\'s price', async () => {
     for (const name of ['CRACE1', 'CRACE2']) {
       const inquiryId = await pricedQuotation(name, people.rep, people.rep);
       const q0 = await currentQuotation(inquiryId);
-      await Promise.allSettled([
+      const settled = await Promise.allSettled([
         approveCommercialQuotation(q0.id, { fulfillmentType: 'DIRECT_ORDER' }, people.managerLocal),
         persistV2QuotationPricing(inquiryId, people.managerLocal, {}),
       ]);
-      const q = await currentQuotation(inquiryId);
-      const pricedBy = readSalesPricedBy(q.commercialOfferSnapshot)?.userId;
-      const accepted = q.commercialApprovalStatus === 'APPROVED' || q.quotationApprovedAt != null;
-      assert.ok(!(accepted && pricedBy === people.managerLocal.id), `${name}: commercially approved by the person who priced it`);
+      await assertRaceOutcome(name, settled, inquiryId, (q) => q.commercialApprovalStatus === 'APPROVED', false);
     }
   });
 
@@ -309,6 +366,8 @@ describe('Sales quotation pricing approval', { skip: !hasDb && 'DATABASE_URL not
     const q2 = await currentQuotation(viaCommercial);
     const approved = await approveCommercialQuotation(q2.id, { fulfillmentType: 'DIRECT_ORDER' }, people.managerOwner);
     assert.equal(approved.commercialPricingStatus, 'PRICING_APPROVED');
+    // As before (base): the V2 Price of a commercially approved VIP quotation is not refused; only Sales is frozen.
+    await persistV2QuotationPricing(viaCommercial, people.managerOwner, {});
 
     const bells = await prisma.userNotification.count({ where: { eventCode: 'SALES_PRICING_APPROVAL_WAITING', entityId: { in: [viaApprove, viaCommercial] } } });
     assert.equal(bells, 0, 'no Sales manager notice for a VIP quotation');

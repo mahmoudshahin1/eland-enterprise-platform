@@ -20,6 +20,8 @@ import {
   sameSellingPrice,
   type SalesPricingQuotationFacts,
 } from './salesPricingApproval';
+import { salesPricingApprovalApplies } from '../domain/salesPricingApproval';
+import type { Prisma } from '@prisma/client';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import { resolveInquiryCommercialTotals } from '../domain/inquiryGrandTotal';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
@@ -222,10 +224,18 @@ export function mapQuotationLineToSoLine(
   };
 }
 
-/** The Sales pricing rule (D2) for a commercial approval that accepts the calculated price, as a 403 issue. */
-async function assertSalesPricingRuleForCommercial(inquiryId: string, quotation: SalesPricingQuotationFacts, actor: RequestActor) {
+/**
+ * The Sales pricing rule (D2) for a commercial approval that accepts the calculated price, as a 403 issue. `tx`: the
+ * approval's transaction, so the re-check reads what it locked. Callers skip it for Eland (VIP): no query at all.
+ */
+async function assertSalesPricingRuleForCommercial(
+  inquiryId: string,
+  quotation: SalesPricingQuotationFacts,
+  actor: RequestActor,
+  tx?: Prisma.TransactionClient
+) {
   try {
-    await assertCanApproveSalesPricing(inquiryId, quotation, actor);
+    await assertCanApproveSalesPricing(inquiryId, quotation, actor, tx);
   } catch (err) {
     if (err instanceof SalesPricingApprovalError) throw issue('FORBIDDEN', err.message);
     throw err;
@@ -283,8 +293,10 @@ export async function approveCommercialQuotation(
   if (!current.isCurrent) {
     throw issue('BUSINESS_RULE_REQUIRED', 'Only the current quotation revision can be commercially approved.');
   }
-  // Accepting a calculated price approves the pricing: a Sales quotation keeps the Sales pricing rule (no-op for VIP).
-  if (acceptCalculatedVipPrice) await assertSalesPricingRuleForCommercial(current.inquiryId, current, actor);
+  // Accepting a calculated price approves the pricing: a Sales quotation keeps the Sales pricing rule. Eland (VIP) is
+  // not covered, so it is not asked (decided on the inquiry loaded above, no extra query).
+  const salesPricingRule = Boolean(inquiry && salesPricingApprovalApplies(inquiry));
+  if (acceptCalculatedVipPrice && salesPricingRule) await assertSalesPricingRuleForCommercial(current.inquiryId, current, actor);
 
   const approvedAt = new Date();
   const approver = actorLabel(actor);
@@ -313,7 +325,7 @@ export async function approveCommercialQuotation(
       );
     }
     if (acceptLocked) {
-      await assertSalesPricingRuleForCommercial(locked.inquiryId, locked, actor);
+      if (salesPricingRule) await assertSalesPricingRuleForCommercial(locked.inquiryId, locked, actor, tx);
       await tx.commercialPricingSnapshot.updateMany({
         where: { quotationId: locked.id, pricingStatus: 'PRICING_CALCULATED' },
         data: {

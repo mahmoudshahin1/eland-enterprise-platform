@@ -78,7 +78,8 @@ describe('Sales pricing approval rules (pure)', () => {
     assert.equal(approveStepView('ISSUE', { canApprove: false }), null);
     // Nobody knows who priced the draft: the Price button comes back instead of a waiting line.
     assert.equal(approveStepView('APPROVE', { canApprove: false, refusedCode: 'NEEDS_PRICE' }), 'REPRICE');
-    assert.equal(approveStepView('APPROVE', { canApprove: false, refusedCode: 'OWNER' }), 'WAITING');  });
+    assert.equal(approveStepView('APPROVE', { canApprove: false, refusedCode: 'OWNER' }), 'WAITING');
+  });
 
   it("the waiting line says the server's reason, else the plain waiting text", () => {
     assert.equal(approveWaitingText({ canApprove: false, refusedReason: 'You priced this quotation.' }), 'You priced this quotation.');
