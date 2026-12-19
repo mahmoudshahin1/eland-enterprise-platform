@@ -152,6 +152,20 @@ function num(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/**
+ * The freight an offer document shows when no screen figure is given: the financial offer's shipment total whenever
+ * an offer exists, even 0 (freight costed into the cable prices is not added again), else the inquiry header's freight
+ * or shipping cost, else 0.
+ */
+export function offerDocumentShipmentTotal(
+  offerShipmentTotal: unknown,
+  meta: { freightCost?: unknown; shippingCost?: unknown } | null | undefined
+): number {
+  const offer = num(offerShipmentTotal);
+  if (offer != null) return offer;
+  return num(meta?.freightCost) ?? num(meta?.shippingCost) ?? 0;
+}
+
 function text(value: unknown): string {
   return String(value ?? '').trim();
 }
@@ -605,6 +619,8 @@ export interface CommercialOfferDisplayInput {
     salesAgent?: string | null;
     quotationOwner?: string | null;
     commercialMetadata?: Record<string, unknown> | null;
+    /** The current financial offer's shipment total; when set (an offer exists) it is used, even 0. */
+    commercialOfferShipmentTotal?: number | string | null;
     lines?: Array<{
       id?: string;
       lineNumber: number;
@@ -838,10 +854,12 @@ export function resolveCommercialOfferDisplayDocument(
 
   const pricedTotal =
     Math.round(lines.reduce((sum, line) => sum + (line.lineTotal ?? 0), 0) * 100) / 100;
+  // The freight shown on screen first; else the offer's shipment total whenever an offer exists (0 stays 0: costed
+  // freight is inside the cable prices); the header's freight cost only without an offer.
   const shipmentNum =
     freightTotal != null && Number.isFinite(Number(freightTotal))
       ? Number(freightTotal)
-      : num(meta.freightCost) ?? num(meta.shippingCost);
+      : offerDocumentShipmentTotal(inquiry.commercialOfferShipmentTotal, meta);
   const grandTotal = Math.round((pricedTotal + (shipmentNum ?? 0)) * 100) / 100;
 
   const customerCountry =

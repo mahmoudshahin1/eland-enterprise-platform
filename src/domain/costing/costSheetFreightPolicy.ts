@@ -32,3 +32,45 @@ export function groupFreightAlreadyCosted(
   const covered = groupCoveredLineIds(group, allInquiryLineIds);
   return covered.length > 0 && covered.every((id) => costedLineIds.has(id));
 }
+
+export interface PricedLineCosting {
+  inquiryLineId: string;
+  /** The costing calculation the line's price recorded (pricing snapshot v2CostingCalculationId). */
+  pricedCalculationId?: string | null;
+  /** The inquiry line's current costing calculation: used only when the price recorded none (older snapshots). */
+  inquiryLineCalculationId?: string | null;
+}
+
+/**
+ * Inquiry lines whose price carries the container-study freight: the costing calculation the price used (else, for a
+ * price that recorded none, the line's current one) is a CostSheet calculation that included freight.
+ */
+export function linesPricedWithCostingFreight(
+  lines: readonly PricedLineCosting[],
+  calculations: ReadonlyArray<{ id: string; outputSnapshot: unknown }>
+): Set<string> {
+  const withFreight = new Set(calculations.filter((c) => costingIncludesFreight(c.outputSnapshot)).map((c) => c.id));
+  return new Set(
+    lines
+      .filter((l) => {
+        const id = l.pricedCalculationId || l.inquiryLineCalculationId;
+        return Boolean(id) && withFreight.has(id as string);
+      })
+      .map((l) => l.inquiryLineId)
+  );
+}
+
+/**
+ * The costing calculation a price used, recorded on its pricing snapshot (v2CostingCalculationId): the run's own
+ * calculation when the price was built from a costing run; otherwise the calculation the line's material cost came
+ * from (the inquiry line's costingCalculationId), never another calculation of the line such as the newest V2 one.
+ * null when unknown, so no freight coverage is claimed for the price.
+ */
+export function pricedCostingCalculationId(input: {
+  runCostingCalculationId?: string | null;
+  pricedFromRun: boolean;
+  lineCostingCalculationId?: string | null;
+}): string | null {
+  if (input.pricedFromRun) return input.runCostingCalculationId || null;
+  return input.lineCostingCalculationId || null;
+}

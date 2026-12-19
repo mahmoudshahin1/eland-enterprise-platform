@@ -13,7 +13,8 @@ import {
 } from '../../domain/energyaCertifiedContainerStudyEngine';
 import { VipContainerVisualizer } from './VipContainerVisualizer';
 import { parseInquiryDrumSchedule } from '../../domain/inquiryDrumSchedule';
-import { resolveInquiryCommercialTotals } from '../../domain/inquiryGrandTotal';
+import { inquiryFreightLabel, resolveInquiryCommercialTotals, resolveInquiryFreight } from '../../domain/inquiryGrandTotal';
+import type { OfferFreightCoverage } from '../../domain/offerFreightCoverage';
 import { useAuth } from '../../context/AuthContext';
 import { loadAuthoritativeCableCatalog } from '../../services/masterDataApiService';
 import { resolveLineCableEngineering } from './InquiryDrumPlanWorkflow';
@@ -37,6 +38,11 @@ interface VipContainerStudyPlannerProps {
   /** Products total from the last calculation; null while the inquiry needs recalculation. */
   productsTotal?: number | null;
   currency?: string | null;
+  /**
+   * Freight already inside the cable prices (inquiry.commercialFreightCoverage): the Products + Sea Freight = Grand
+   * Total chips add no estimate for it. The per-type estimates that pick the cheapest container stay as they are.
+   */
+  freightCoverage?: OfferFreightCoverage | null;
 }
 
 const CONTAINER_KEYS: ContainerType[] = ['20STD', '40STD', '40HQ', '40OT'];
@@ -55,6 +61,7 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
   inquiry,
   productsTotal = null,
   currency,
+  freightCoverage = null,
 }) => {
   const [stuffingMethod, setStuffingMethod] = useState<StuffingMethod>('Rolling');
 
@@ -319,6 +326,14 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
 
   const money = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const productsKnown = productsTotal != null && Number.isFinite(productsTotal);
+  // The chips' freight: the selected plan's estimate, without the freight already inside the cable prices.
+  const chipFreight = resolveInquiryFreight({
+    containerType: activeType,
+    destination,
+    containerCount: currentDetails.containersRequired,
+    defaultUnitFreightUsd: currentDetails.spec?.freightEst || 4200,
+    freightCoverage,
+  });
 
   return (
     <div className="space-y-6">
@@ -472,13 +487,13 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
           </span>
           <span className="text-slate-400 font-bold">+</span>
           <span className="px-2 py-0.5 rounded-none bg-blue-50 text-blue-700 font-mono text-[11px] border border-blue-200">
-            Sea Freight ({activeType}): <strong>${money(currentDetails.totalFreight)}</strong>
+            Sea Freight ({activeType}): <strong>{inquiryFreightLabel(chipFreight, (n) => `$${money(n)}`)}</strong>
           </span>
           <span className="text-slate-400 font-bold">=</span>
           <span className="px-2.5 py-0.5 rounded-none bg-emerald-50 text-emerald-800 font-mono font-bold text-[11px] border border-emerald-200">
             Grand Total ({incoterm || 'DAP'} {destination || '—'}):{' '}
             <strong>
-              {productsKnown ? `$${money((productsTotal as number) + currentDetails.totalFreight)} ${currency || 'USD'}` : '—'}
+              {productsKnown ? `$${money((productsTotal as number) + chipFreight.freightTotal)} ${currency || 'USD'}` : '—'}
             </strong>
           </span>
           {!productsKnown && <span className="text-[11px] font-semibold text-amber-700">Recalculate to update totals</span>}

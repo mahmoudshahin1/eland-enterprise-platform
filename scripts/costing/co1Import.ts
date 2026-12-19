@@ -366,13 +366,14 @@ function buildPricePlan(
 
 async function ensureFx(
   prisma: NonNullable<ReturnType<typeof getPrisma>>,
-  rates: { date: string; USD: { sell: number }; EUR: { sell: number }; GBP: { sell: number } },
+  rates: { date: string; USD: { sell: number; buy?: number }; EUR: { sell: number; buy?: number }; GBP: { sell: number; buy?: number } },
   sourceReference: string
 ) {
-  const pairs: Array<{ from: string; to: string; rate: number }> = [
-    { from: 'USD', to: 'LE', rate: rates.USD.sell },
-    { from: 'EUR', to: 'LE', rate: rates.EUR.sell },
-    { from: 'GBP', to: 'LE', rate: rates.GBP.sell },
+  // CBE gives both sides: the sell side is the rate, the buy side is stored next to it (CostSheet BUY basis).
+  const pairs: Array<{ from: string; to: string; rate: number; buyRate: number | null }> = [
+    { from: 'USD', to: 'LE', rate: rates.USD.sell, buyRate: rates.USD.buy ?? null },
+    { from: 'EUR', to: 'LE', rate: rates.EUR.sell, buyRate: rates.EUR.buy ?? null },
+    { from: 'GBP', to: 'LE', rate: rates.GBP.sell, buyRate: rates.GBP.buy ?? null },
   ];
   for (const p of pairs) {
     if (!(p.rate >= 30 && p.rate <= 100)) throw new Error(`FX ${p.from}->${p.to} ${p.rate} outside 30-100`);
@@ -407,9 +408,10 @@ async function ensureFx(
         fromCurrency: p.from,
         toCurrency: p.to,
         rate: p.rate,
+        buyRate: p.buyRate,
         effectiveFrom: rates.date,
         sourceReference,
-        changeNotes: 'CO-1b demo FX (SELL side; CostSheet default basis)',
+        changeNotes: 'CO-1b demo FX (CBE sell side as the rate, buy side stored too)',
       },
       ACTOR
     );

@@ -208,6 +208,16 @@ export const CostingSectionV2: React.FC<CostingSectionV2Props> = ({
         <div className="p-3 rounded-none bg-slate-50 text-xs space-y-1">
           <div className="font-semibold text-slate-700">Commercial pricing (boundary)</div>
           <div>Engineering cost: {pricingPreview.materialCost} {pricingPreview.costingCurrency}</div>
+          {pricingPreview.costBase != null && (
+            <div data-testid="pricing-cost-base">
+              {pricingPreview.costBaseLabel || 'Cost base'}: {pricingPreview.costBase} {pricingPreview.costingCurrency}
+            </div>
+          )}
+          {pricingPreview.freight != null && pricingPreview.freight > 0 && (
+            <div data-testid="pricing-freight">
+              Freight (at cost, no margin): {pricingPreview.freight} {pricingPreview.pricingCurrency}
+            </div>
+          )}
           {pricingPreview.finalSellingPrice != null && (
             <div>Selling price: {pricingPreview.finalSellingPrice} {pricingPreview.pricingCurrency}</div>
           )}

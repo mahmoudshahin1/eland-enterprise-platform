@@ -19,6 +19,7 @@ import {
   FxSnapshotEntry,
   GovernedExchangeRateRecord,
   normalizeCostingCurrency,
+  storedBuyRate,
   type FxConversionContext,
 } from '../domain/currencyConversion';
 import { resolveAllExtensionLayers } from './costingExtensionLayers';
@@ -44,6 +45,7 @@ import {
 import { applyCostSheetEngine } from './costing/costSheetCostingService';
 import type { CostSheetBreakdownPayload } from './costing/costSheetCostingService';
 import type { CostSheetGateResult } from '../domain/costing/costSheetGates';
+import type { CostSheetPlanDrumRow } from '../domain/costing/costSheetDrumStandardLength';
 
 export type CostingPreviewStatus = 'READY' | 'NOT_READY';
 
@@ -261,10 +263,13 @@ async function loadGovernedExchangeRates(_costingDate: Date): Promise<GovernedEx
     fromCurrency: r.fromCurrency,
     toCurrency: r.toCurrency,
     rate: Number(r.rate),
+    buyRate: storedBuyRate(r),
     effectiveFrom: r.effectiveFrom,
     effectiveTo: r.effectiveTo,
     workflowStatus: r.workflowStatus,
     code: r.code,
+    approvedAt: r.approvedAt,
+    createdAt: r.createdAt,
   }));
 }
 
@@ -776,7 +781,7 @@ export interface InquiryLineCostingComputeHooks {
   /** The inquiry metadata (with missing published metal rates already filled) used instead of writing it here. */
   inquiryMetadata?: Record<string, unknown>;
   /** The drum rows of a drum plan that is not in the database yet. */
-  drumPlanRows?: Array<{ drumCode: string; numberOfDrums: number; cuttingLengthM: number }>;
+  drumPlanRows?: CostSheetPlanDrumRow[];
   /**
    * Costing's cost preview: the same computation, with the persist path's governance write (the engineering
    * mapping auto-approval) only worked out, not made. Needs inquiryMetadata so no metal rate is written either.

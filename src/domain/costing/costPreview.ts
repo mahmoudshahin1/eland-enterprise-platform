@@ -7,6 +7,8 @@
  */
 import { roundMoney } from '../inquiryLineValue';
 import type { CostSheetEstimateInput, CostSheetEstimateResult } from './costSheetTypes';
+import { csAutoRule } from './costSheetScrap';
+import type { CostSheetBomScrapChoices } from './costSheetBomScrap';
 
 /** The parts of a line's cost, in the quotation currency, for the whole line (all its metres). */
 export interface CostPreviewParts {
@@ -24,7 +26,36 @@ export interface CostPreviewParts {
   shipping: number;
 }
 
+/** One BOM line of a costed cable, with the scrap it was costed with and whether Costing chose it. */
+export interface CostPreviewBomLine {
+  materialCode: string;
+  description: string | null;
+  kgPerKm: number;
+  /** Scrap rule the line was costed with ('' = none). */
+  rule: string;
+  /** The rule the line takes when Costing chooses nothing. */
+  autoRule: string;
+  /** Scrap from the drum plan instead of the rule. */
+  drum: boolean;
+  /** True when Costing chose the rule or the drum tick for this line. */
+  chosen: boolean;
+  /** Scrap the line was costed with, in percent; null when the engine did not price the line. */
+  scrapPercent: number | null;
+}
+
+/** One drum row of a cable (the Technical Office's Cutting & Drums) with Costing's standard production length. */
+export interface CostPreviewDrumRow {
+  drumCode: string;
+  numberOfDrums: number;
+  /** Length wound on each drum, metres. */
+  cuttingLengthM: number;
+  /** Standard production length per drum (OneFlow `cut`), metres; null when Costing entered none. */
+  standardLengthM: number | null;
+}
+
 export interface CostPreviewLine {
+  /** The quotation line (inquiry line) id. */
+  lineId?: string;
   lineNumber: number;
   materialNumber: string | null;
   description: string | null;
@@ -41,6 +72,12 @@ export interface CostPreviewLine {
   blocker: string | null;
   /** What the engine warned about on this line; they do not stop Costing done. */
   warnings: string[];
+  /** The BOM lines the engine costed, with their scrap choice (empty when the engine did not run). */
+  bom?: CostPreviewBomLine[];
+  /** The drum rows of the cable with their standard production length (drum scrap). */
+  drumRows?: CostPreviewDrumRow[];
+  /** True when at least one drum row has a standard production length: only then can a BOM line take scrap from drums. */
+  drumScrapAvailable?: boolean;
 }
 
 export interface CostPreviewMetal {
@@ -86,6 +123,8 @@ export interface CostPreview {
   quotationBlocker: string | null;
   metals: CostPreviewMetal[];
   exchangeRates: CostPreviewExchangeRate[];
+  /** The active scrap rules Costing can choose for a BOM line. */
+  scrapRules?: string[];
 }
 
 /** What the engine gave for one line (the same objects Costing done saves in the locked calculation). */
@@ -122,8 +161,36 @@ export function costPreviewParts(engine: Pick<CostPreviewEngineLine, 'input' | '
   };
 }
 
+/** The BOM lines of one engine input, with the scrap they were costed with and Costing's choices. */
+export function costPreviewBomLines(
+  input: CostSheetEstimateInput,
+  result: CostSheetEstimateResult | null,
+  choices: CostSheetBomScrapChoices
+): CostPreviewBomLine[] {
+  return input.bom.map((b) => {
+    const m = input.materials.find((x) => x.code === b.materialCode);
+    const priced = result?.lines.find((l) => l.materialCode === b.materialCode);
+    return {
+      materialCode: b.materialCode,
+      description: m?.description ?? null,
+      kgPerKm: b.kg,
+      rule: b.rule,
+      autoRule: m ? csAutoRule({ description: m.description, metal: m.metal }, b.materialCode, input.rules) : '',
+      drum: b.drum,
+      chosen: Boolean(choices[b.materialCode.trim().toUpperCase()]),
+      scrapPercent: priced ? Math.round(priced.scrapFraction * 100 * 1000) / 1000 : null,
+    };
+  });
+}
+
+/** The scrap rule names of the inputs, sorted (what Costing can choose from). */
+export function scrapRuleNames(inputs: readonly CostSheetEstimateInput[]): string[] {
+  return Array.from(new Set(inputs.flatMap((i) => Object.keys(i.rules)))).sort();
+}
+
 /** One line of the preview: its numbers when the engine priced it and nothing blocks it, else its blocker. */
 export function costPreviewLine(input: {
+  lineId?: string;
   lineNumber: number;
   materialNumber: string | null;
   description: string | null;
@@ -132,10 +199,13 @@ export function costPreviewLine(input: {
   engine: CostPreviewEngineLine | null;
   blocker: string | null;
   warnings?: readonly string[];
+  bom?: readonly CostPreviewBomLine[];
+  drumRows?: readonly CostPreviewDrumRow[];
 }): CostPreviewLine {
   const priced = input.engine && !input.blocker ? input.engine : null;
   const km = priced ? priced.lengthMeters / 1000 : 0;
   return {
+    ...(input.lineId ? { lineId: input.lineId } : {}),
     lineNumber: input.lineNumber,
     materialNumber: input.materialNumber,
     description: input.description,
@@ -147,6 +217,9 @@ export function costPreviewLine(input: {
     parts: priced ? costPreviewParts(priced) : null,
     blocker: priced || input.blocker ? input.blocker : 'the costing engine did not price this cable',
     warnings: Array.from(new Set(input.warnings ?? [])),
+    bom: [...(input.bom ?? [])],
+    drumRows: [...(input.drumRows ?? [])],
+    drumScrapAvailable: (input.drumRows ?? []).some((r) => r.standardLengthM != null && r.standardLengthM > 0),
   };
 }
 
@@ -189,6 +262,7 @@ const FIXES: ReadonlyArray<[RegExp, string]> = [
   [/has no price in the Drum Master|have no price in the Drum Master/, 'Add the drum price in the Drum Master.'],
   [/material cost of 0/, "Check this cable's BOM and its raw material prices."],
   [/^costing cannot start/, "Check the quotation's currency, date and incoterms."],
+  [/, not kg: it is left out of the cost/, 'Change the unit of this BOM line to kg (kg per km) in the BOM of the cable.'],
   [/^costing is not ready/, 'Fix what the costing names above in the costing master data.'],
 ];
 

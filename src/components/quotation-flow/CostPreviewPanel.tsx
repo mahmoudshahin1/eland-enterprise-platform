@@ -4,7 +4,7 @@ import { ACTION_LABEL, type CostPreview, type FlowAction } from '../../services/
 import { LoadingState } from '../ui/LoadingState';
 import { clockTime } from './ToFlowModel';
 import { COST_PREVIEW_LABEL, COST_PREVIEW_NOT_RUN, blockerItems, costingDoneState, warningItems, type PreviewProblem } from './CostPreviewModel';
-import { CostPreviewRates, CostPreviewTable } from './CostPreviewTable';
+import { CostPreviewRates, CostPreviewTable, type CostPreviewScrapEditing } from './CostPreviewTable';
 import { useCostPreview } from './useCostPreview';
 
 export interface CostPreviewPanelProps {
@@ -12,6 +12,10 @@ export interface CostPreviewPanelProps {
   loading: boolean;
   error: string | null;
   onRun: () => void;
+  /** Costing's scrap choice per BOM line; the table is read-only without it. */
+  scrap?: CostPreviewScrapEditing;
+  /** Why the last scrap choice was not saved. */
+  scrapError?: string | null;
 }
 
 const ProblemList: React.FC<{ testId: string; title: string; tone: 'block' | 'warn'; items: PreviewProblem[] }> = ({ testId, title, tone, items }) => (
@@ -36,7 +40,7 @@ const ProblemList: React.FC<{ testId: string; title: string; tone: 'block' | 'wa
  * without saving; the panel shows each cable's cost, the quotation total, the metal prices and exchange rates used,
  * what would stop Costing done (with what to fix) and, apart, what the costing only warns about.
  */
-export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loading, error, onRun }) => {
+export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loading, error, onRun, scrap, scrapError }) => {
   const blockers = preview ? blockerItems(preview) : [];
   const warnings = preview ? warningItems(preview) : [];
   return (
@@ -72,7 +76,12 @@ export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loa
       {preview && warnings.length > 0 && (
         <ProblemList testId="cost-preview-warnings" tone="warn" title="Warnings (they do not stop Costing done):" items={warnings} />
       )}
-      {preview && preview.lines.length > 0 && <CostPreviewTable preview={preview} />}
+      {scrapError && (
+        <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert" data-testid="cost-preview-scrap-error">
+          {scrapError}
+        </p>
+      )}
+      {preview && preview.lines.length > 0 && <CostPreviewTable preview={preview} scrap={scrap} />}
       {preview && <CostPreviewRates preview={preview} />}
     </section>
   );
@@ -110,10 +119,21 @@ export const CostPreviewAndFinish: React.FC<{
   actions: readonly FlowAction[];
   onAction: (action: FlowAction) => void;
 }> = ({ token, inquiryId, reloadKey, actions, onAction }) => {
-  const { preview, loading, error, run } = useCostPreview(token, inquiryId, reloadKey);
+  const { preview, loading, error, run, savingScrap, scrapError, saveScrap, saveDrumLength } = useCostPreview(token, inquiryId, reloadKey);
   return (
     <>
-      <CostPreviewPanel preview={preview} loading={loading} error={error} onRun={() => void run()} />
+      <CostPreviewPanel
+        preview={preview}
+        loading={loading}
+        error={error}
+        onRun={() => void run()}
+        scrap={{
+          saving: savingScrap,
+          onChange: (lineId, input) => void saveScrap(lineId, input),
+          onDrumLength: (lineId, input) => void saveDrumLength(lineId, input),
+        }}
+        scrapError={scrapError}
+      />
       <CostingDoneBar preview={preview} actions={actions} onAction={onAction} />
     </>
   );

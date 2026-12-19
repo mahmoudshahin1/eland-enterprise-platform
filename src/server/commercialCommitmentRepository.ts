@@ -4,6 +4,7 @@
  * Commercial approval is separate from Increment 12 pricing approval.
  */
 
+import { loadFreightCoverage } from './freightCoverageLoader';
 import { appendAudit } from '../platform/audit/auditLogService';
 import { issue } from '../platform/errors/domainError';
 import { getPrisma } from './db';
@@ -894,6 +895,48 @@ async function decorateSalesOrdersForDisplay<
       })
     : [];
   const inquiryById = new Map(inquiries.map((row) => [row.id, row]));
+  // Freight already inside the cable prices (costed with the container study) is not estimated: from the current
+  // offer, else from the order's quotation prices (the costing each price recorded).
+  const offers = inquiryIds.length
+    ? await prisma.financialOfferSnapshot.findMany({
+        where: { inquiryId: { in: inquiryIds }, isCurrent: true },
+        select: {
+          inquiryId: true,
+          shipmentTotal: true,
+          warningsJson: true,
+          shipmentLines: {
+            select: { shipmentGroupId: true, shipmentCostSnapshotId: true, groupTotal: true, typeLines: { select: { containerQuantity: true } } },
+          },
+        },
+      })
+    : [];
+  const offerByInquiry = new Map(offers.map((offer) => [offer.inquiryId, offer]));
+  const quotationIdByInquiry = new Map<string, string>();
+  for (const order of orders) {
+    const id = order.inquiryId || (order.quotationId ? inquiryIdByQuotation.get(order.quotationId) : null);
+    if (id && order.quotationId && !quotationIdByInquiry.has(id)) quotationIdByInquiry.set(id, order.quotationId);
+  }
+  const noOfferQuotationIds = inquiryIds.filter((id) => !offerByInquiry.has(id)).map((id) => quotationIdByInquiry.get(id)).filter((id): id is string => Boolean(id));
+  const [pricedQuotationLines, inquiryLines] = noOfferQuotationIds.length
+    ? await Promise.all([
+        prisma.commercialQuotationLine.findMany({
+          where: { quotationId: { in: noOfferQuotationIds } },
+          select: { quotationId: true, inquiryLineId: true, pricingSnapshot: { select: { v2CostingCalculationId: true } } },
+        }),
+        prisma.commercialInquiryLine.findMany({ where: { inquiryId: { in: inquiryIds } }, select: { id: true, inquiryId: true } }),
+      ])
+    : [[], []];
+  const freightCoverageByInquiry = await loadFreightCoverage(
+    prisma,
+    inquiryIds.map((id) => ({
+      id,
+      lineIds: inquiryLines.filter((line) => line.inquiryId === id).map((line) => line.id),
+      pricedLines: pricedQuotationLines
+        .filter((line) => line.quotationId === quotationIdByInquiry.get(id) && line.inquiryLineId)
+        .map((line) => ({ inquiryLineId: line.inquiryLineId as string, pricedCalculationId: line.pricingSnapshot?.v2CostingCalculationId ?? null })),
+      offer: offerByInquiry.get(id) ?? null,
+    }))
+  );
   return orders.map((order) => {
     const inquiryId = order.inquiryId || (order.quotationId ? inquiryIdByQuotation.get(order.quotationId) || null : null);
     const inquiry = inquiryId ? inquiryById.get(inquiryId) : undefined;
@@ -908,8 +951,9 @@ async function decorateSalesOrdersForDisplay<
             containerType,
             destination,
             containerCount: 1,
+            freightCoverage: inquiryId ? freightCoverageByInquiry.get(inquiryId) ?? null : null,
           })
-        : { productsTotal: products, freightTotal: 0, grandTotal: products };
+        : { productsTotal: products, freightTotal: 0, grandTotal: products, freightIncludedInPrices: false };
     const quotation = order.quotationId ? quotationById.get(order.quotationId) : undefined;
     return {
       ...order,

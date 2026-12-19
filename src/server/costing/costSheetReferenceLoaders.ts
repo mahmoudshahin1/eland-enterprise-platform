@@ -6,6 +6,7 @@ import { getPrisma } from '../db';
 import { resolveFxRate, type FxConversionContext } from '../../domain/currencyConversion';
 import { resolvePricingRule, type StoredPricingRule } from '../../domain/commercialPricingEngine';
 import { buildDefaultDrumPlan, type DefaultDrumCandidate } from '../../domain/costing/defaultDrumPlan';
+import { drumCutLength, type CostSheetPlanDrumRow } from '../../domain/costing/costSheetDrumStandardLength';
 import { canonicalizePriceUom } from '../../domain/priceUom';
 import { isBaseCurrency } from '../../domain/costing/costSheetMaterial';
 import {
@@ -26,17 +27,24 @@ function prismaOrThrow() {
 const ACTIVE_WORKFLOW = ['ACTIVE', 'APPROVED'] as const;
 export { ACTIVE_WORKFLOW };
 
-/** Base-currency-per-unit rates for every currency code, through the governed table / inquiry rule. */
+/**
+ * Base-currency-per-unit rates for every currency code, through the governed table / inquiry rule. A rate-table row
+ * that stores the CBE buy side gives a real BUY rate; any other rate (no buy side stored, or a rate typed on the
+ * quotation) uses its one rate for both sides, and its code is added to `buyMissing` when given.
+ */
 export function resolveFxTable(
   currencies: Iterable<string>,
-  fxContext: FxConversionContext
+  fxContext: FxConversionContext,
+  buyMissing?: string[]
 ): Record<string, CostSheetFxRate> {
   const fx: Record<string, CostSheetFxRate> = {};
   for (const raw of new Set(Array.from(currencies, (c) => String(c || '').trim().toUpperCase()).filter(Boolean))) {
     if (isBaseCurrency(raw)) continue;
     const r = resolveFxRate(raw, COST_SHEET_BASE_CURRENCY, fxContext);
-    // CostingExchangeRate stores one (SELL) rate per pair; BUY falls back to the same rate.
-    if (r.ok) fx[raw] = { sell: r.resolution.rate, buy: r.resolution.rate };
+    if (!r.ok) continue;
+    const buy = r.resolution.buyRate;
+    if (buy == null && buyMissing) buyMissing.push(raw);
+    fx[raw] = { sell: r.resolution.rate, buy: buy ?? r.resolution.rate };
   }
   return fx;
 }
@@ -78,7 +86,7 @@ export interface LoadedDrumPlan {
 export async function loadDrumPlan(args: {
   drumPlanId?: string | null;
   /** The plan's drum rows when the plan is not in the database yet; read instead of drumPlanId. */
-  rows?: Array<{ drumCode: string; numberOfDrums: number; cuttingLengthM: number }>;
+  rows?: CostSheetPlanDrumRow[];
   orderMeters: number;
   cable: { diameterMm: number | null; weightKgKm: number | null };
   preferredDrumCode?: string | null;
@@ -93,16 +101,23 @@ export async function loadDrumPlan(args: {
   };
 
   if (args.rows?.length || args.drumPlanId) {
-    const lines: Array<{ drumCode: string; numberOfDrums: number; cuttingLengthM: unknown }> = args.rows?.length
-      ? args.rows
-      : await prisma.v2DrumPlanLine.findMany({ where: { drumPlanId: args.drumPlanId! }, orderBy: { lineNo: 'asc' } });
+    const lines: Array<{ drumCode: string; numberOfDrums: number; cuttingLengthM: unknown; standardProductionLengthM?: unknown }> =
+      args.rows?.length
+        ? args.rows
+        : // standardProductionLengthM: column of migration 20261219130000, read untyped until the client is generated again.
+          ((await prisma.v2DrumPlanLine.findMany({ where: { drumPlanId: args.drumPlanId! }, orderBy: { lineNo: 'asc' } })) as Array<
+            { drumCode: string; numberOfDrums: number; cuttingLengthM: unknown } & Record<string, unknown>
+          >);
     if (lines.length > 0) {
       const unpriced = new Set<string>();
       const rows = lines.map((l): CostSheetDrumRow => {
         const p = priceOf(l.drumCode);
         if (!p) unpriced.add(l.drumCode);
         const len = Number(l.cuttingLengthM);
-        return { size: l.drumCode, count: l.numberOfDrums, len, cut: len, price: p?.price ?? 0, priceCurrency: p?.currency };
+        const standard = l.standardProductionLengthM == null ? null : Number(l.standardProductionLengthM);
+        // OneFlow `cut`: the drum's standard production length when Costing entered one, else the drum length (no scrap).
+        const cut = drumCutLength(len, standard);
+        return { size: l.drumCode, count: l.numberOfDrums, len, cut, price: p?.price ?? 0, priceCurrency: p?.currency };
       });
       const warnings = unpriced.size ? [`No drum price for ${Array.from(unpriced).join(', ')}; packing was treated as 0.`] : [];
       return { rows, assumedDrumPlan: false, priceMissing: unpriced.size > 0, warnings, source: 'V2_DRUM_PLAN' };

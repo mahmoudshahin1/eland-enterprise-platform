@@ -69,8 +69,10 @@ export const CustomerFinancialOfferPanel: React.FC<{ offer: CustomerFinancialOff
                     <td className="px-3 py-2">{line.incoterm}</td>
                     <td className="px-3 py-2">{line.containerType || '—'}</td>
                     <td className="px-3 py-2 font-mono">{line.quantity}</td>
-                    <td className="px-3 py-2 font-mono">{money(line.rate, offer.currency)}</td>
-                    <td className="px-3 py-2 font-mono font-semibold">{money(line.total, offer.currency)}</td>
+                    <td className="px-3 py-2 font-mono">{line.includedInCablePrices ? '—' : money(line.rate, offer.currency)}</td>
+                    <td className="px-3 py-2 font-mono font-semibold">
+                      {line.includedInCablePrices ? line.total : money(line.total, offer.currency)}
+                    </td>
                   </tr>
                 ))}
               </tbody>

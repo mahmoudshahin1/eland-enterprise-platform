@@ -10,6 +10,29 @@ export type FinancialOfferWarning = {
   shipmentGroupId?: string;
 };
 
+/**
+ * Not a warning: a note kept with the offer's internal warnings (warningsJson, no schema change) for each shipment
+ * group whose freight is inside the cable prices (CostSheet costing with the container-study freight, priced with the
+ * freight on top). The offer adds 0 for such a group; screens read the note so they do not add an estimate for it.
+ */
+export const FREIGHT_IN_PRODUCT_PRICES = 'FREIGHT_IN_PRODUCT_PRICES';
+
+export type FreightInProductPricesNote = { code: typeof FREIGHT_IN_PRODUCT_PRICES; shipmentGroupId: string };
+
+export function freightInProductPricesNotes(groupIds: Iterable<string>): FreightInProductPricesNote[] {
+  return [...new Set(groupIds)].sort((a, b) => a.localeCompare(b)).map((shipmentGroupId) => ({ code: FREIGHT_IN_PRODUCT_PRICES, shipmentGroupId }));
+}
+
+/** The shipment groups an offer's stored notes say carry their freight inside the cable prices. */
+export function freightInProductGroupIds(warningsJson: unknown): string[] {
+  if (!Array.isArray(warningsJson)) return [];
+  const ids = warningsJson
+    .map((row) => (row && typeof row === 'object' && !Array.isArray(row) ? (row as Record<string, unknown>) : null))
+    .filter((row) => row?.code === FREIGHT_IN_PRODUCT_PRICES && typeof row.shipmentGroupId === 'string' && row.shipmentGroupId.trim())
+    .map((row) => String(row!.shipmentGroupId).trim());
+  return [...new Set(ids)].sort((a, b) => a.localeCompare(b));
+}
+
 export type FinancialOfferPinSet = {
   pricingSnapshotIds: string[];
   shipmentCostSnapshotIds: string[];

@@ -62,6 +62,11 @@ export interface V2LineReadinessInput {
   commercialCuttingLengthM?: number | null;
   /** Drum code already stored on the commercial line. */
   commercialDrumCode?: string | null;
+  /**
+   * The inquiry line's own costing calculation: the one its material cost came from (Costing done writes both). Not the
+   * newest V2-channel calculation (costingCalculation), which may be a later, unused one.
+   */
+  inquiryLineCostingCalculationId?: string | null;
   costingCalculation?: {
     id: string;
     calculationNumber?: string | null;
@@ -71,6 +76,16 @@ export interface V2LineReadinessInput {
   costingRun?: {
     id: string;
     materialCost?: unknown;
+    /** CostSheet engine: (materials + drums) x (1 + overheads), the cost a Sales price is built on. */
+    manufacturingCost?: unknown;
+    /** Engine of the run's costing calculation (COSTSHEET for the CostSheet engine). */
+    costingEngine?: string | null;
+    /** The run's costing calculation outputSnapshot: whether the costing included freight, and how much. */
+    costingOutputSnapshot?: unknown;
+    /** The run's currency. */
+    currency?: string | null;
+    /** The costing calculation saved with the run (costingOutputSnapshot's), recorded on the price. */
+    costingCalculationId?: string | null;
   } | null;
   pricingSnapshot?: {
     id: string;

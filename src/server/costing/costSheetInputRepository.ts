@@ -10,6 +10,8 @@ import type { FxConversionContext } from '../../domain/currencyConversion';
 import type { InquiryMetalPricing } from '../../domain/inquiryMetalPricing';
 import type { StructuredCostingRequest } from '../../services/costingRequestService';
 import { csAutoRule } from '../../domain/costing/costSheetScrap';
+import { bomUnitNotKgError, isBomKgUnit, readBomScrapChoices, resolveBomLineScrap } from '../../domain/costing/costSheetBomScrap';
+import { drumScrapZeroWarnings, type CostSheetPlanDrumRow } from '../../domain/costing/costSheetDrumStandardLength';
 import type {
   CostSheetBomLine,
   CostSheetEstimateInput,
@@ -37,7 +39,7 @@ export interface CostSheetLoadArgs {
   inquiryLineId?: string;
   drumPlanId?: string | null;
   /** The drum rows of a drum plan not yet in the database (Costing done); used instead of reading drumPlanId. */
-  drumPlanRows?: Array<{ drumCode: string; numberOfDrums: number; cuttingLengthM: number }>;
+  drumPlanRows?: CostSheetPlanDrumRow[];
   csPin: CostingContainerStudyPinSuccess | null;
   inquiryMetalPricing: InquiryMetalPricing;
   fxContext: FxConversionContext;
@@ -146,23 +148,27 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
   }
   const tiers = tierRows.filter((t) => effectiveOn(t, costingDate)).map((t) => ({ min: Number(t.minMeters), adj: Number(t.adjFraction) }));
 
-  // BOM: kg per km only (CostSheet skips other units), duplicates summed.
+  // BOM: kg per km only, duplicates summed. A line in another unit is left out of the cost and blocks the costing
+  // (OneFlow: such a line is "not in the cost" and the quotation cannot be marked ready).
   const kgByCode = new Map<string, number>();
+  const notKg = new Map<string, CostSheetGateError>();
   for (const b of rawBom) {
     const rm = rmByCode.get(b.rawMaterialCode.toUpperCase());
     const consumption = Number(b.consumption);
-    if (rm && isExcludedFromDirectRawMaterialCost(b.rawMaterialCode, rm.description, b.uom)) continue;
-    if (canonicalizePriceUom(b.uom) !== 'KG') {
-      // A non-kg unit never stops the selling price: the consumption is taken as-is (factor 1) and flagged.
-      warnings.push(
-        `BOM line ${b.rawMaterialCode}: unit is ${b.uom || 'unknown'} (kg expected); costed at a conversion factor of 1, please review.`
-      );
+    // An end cap (or any excluded item) is left out by its code / unit even without a raw material record.
+    if (isExcludedFromDirectRawMaterialCost(b.rawMaterialCode, rm?.description, b.uom)) continue;
+    if (!isBomKgUnit(b.uom)) {
+      const key = `${b.rawMaterialCode.toUpperCase()}|${String(b.uom || '').toLowerCase()}`;
+      if (!notKg.has(key)) notKg.set(key, bomUnitNotKgError(b.rawMaterialCode, rm?.description ?? null, b.uom));
+      continue;
     }
     if (!(consumption > 0)) continue;
     kgByCode.set(b.rawMaterialCode, (kgByCode.get(b.rawMaterialCode) || 0) + consumption);
   }
+  loadErrors.push(...notKg.values());
   const materials: CostSheetMaterial[] = [];
   const bom: CostSheetBomLine[] = [];
+  const scrapChoices = readBomScrapChoices(meta, args.inquiryLineId);
   const currencies = new Set<string>([request.currency, 'USD', 'EUR', 'GBP']);
   for (const [code, kg] of kgByCode) {
     const rm = rmByCode.get(code.toUpperCase());
@@ -198,7 +204,9 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
       addon: p ? Number(p.addon) : 0, clr: p ? Number(p.clearance) : 0,
       clrPct: p ? Number(p.clearancePct) : 0, factor: p ? Number(p.factor) : 1,
     });
-    bom.push({ materialCode: code, kg, rule: csAutoRule({ description: rm.description, metal }, code, rules), drum: false });
+    // Costing's scrap choice for this BOM line (kept by material code when the cable is loaded again), else the automatic rule.
+    const scrap = resolveBomLineScrap(code, csAutoRule({ description: rm.description, metal }, code, rules), scrapChoices);
+    bom.push({ materialCode: code, kg, rule: scrap.rule, drum: scrap.drum });
   }
 
   const orderMeters = Number(request.lengthMeters) * Number(request.quantity);
@@ -216,10 +224,12 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
     cableTolerancePercent: line?.cableTolerancePercent != null ? Number(line.cableTolerancePercent) : null,
   });
   warnings.push(...drumPlan.warnings);
+  warnings.push(...drumScrapZeroWarnings(bom, drumPlan.rows));
   drumPlan.rows.forEach((d) => d.priceCurrency && currencies.add(d.priceCurrency));
 
   const basis = settingRow.fxBasis === 'BUY' ? 'BUY' : 'SELL';
-  const fx = resolveFxTable(currencies, args.fxContext);
+  const buyMissing: string[] = [];
+  const fx = resolveFxTable(currencies, args.fxContext, buyMissing);
   const lme = lmeUsdPerTonne(args.inquiryMetalPricing, fx);
   lme.errors.forEach((message) => loadErrors.push({ code: 'FX_NOT_CONFIGURED', message }));
   const shipping = await loadShipping({ csPin: args.csPin, inquiryId: args.inquiryId, fx });
@@ -231,7 +241,18 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
     setting: { marginMode: settingRow.marginMode, defaultMarginPct: settingRow.defaultMarginPct != null ? Number(settingRow.defaultMarginPct) : null },
   });
   warnings.push(...margin.warnings);
-  if (settingRow.fxBasis === 'BUY') warnings.push('FX basis is BUY; the single stored rate per pair is used for both sides.');
+  const usedCurrencies = new Set(
+    [
+      request.currency,
+      ...materials.map((m) => (m.metal ? 'USD' : m.currency)),
+      ...drumPlan.rows.map((d) => d.priceCurrency || ''),
+      shipping.c20 + shipping.c40 > 0 ? 'USD' : '',
+    ].map((c) => String(c).trim().toUpperCase())
+  );
+  const buyMissingUsed = buyMissing.filter((c) => usedCurrencies.has(c));
+  if (settingRow.fxBasis === 'BUY' && buyMissingUsed.length > 0) {
+    warnings.push(`FX basis is BUY but no buy rate is stored for ${buyMissingUsed.join(', ')}; the sell rate was used.`);
+  }
 
   const input: CostSheetEstimateInput = {
     orderMeters,

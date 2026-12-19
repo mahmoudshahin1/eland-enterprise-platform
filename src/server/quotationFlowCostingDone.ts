@@ -54,6 +54,8 @@ import {
   persistInquiryLineCostingTx,
   type ComputedInquiryLineCosting,
 } from './costingOrchestrationService';
+import { readDrumStandardLengths, standardLengthOf } from '../domain/costing/costSheetDrumStandardLength';
+import { costSheetScrapInputsKey } from '../domain/costing/costSheetBomScrap';
 import {
   NO_CABLES_TO_COST,
   cuttingToleranceOf,
@@ -68,6 +70,14 @@ export interface CostingDoneRefusal {
 }
 
 type Tx = Prisma.TransactionClient;
+
+/**
+ * The standardProductionLengthM column of a drum plan line (migration 20261219130000) as a write field; cast so it
+ * compiles before the Prisma client is generated again. Null leaves it empty.
+ */
+function drumStandardLengthData(value: number | null): Record<string, Prisma.Decimal> {
+  return value == null ? {} : { standardProductionLengthM: new Prisma.Decimal(String(value)) };
+}
 type Db = Tx | NonNullable<ReturnType<typeof getPrisma>>;
 
 const SOURCE_NOTE = 'Built on Costing done from the Technical Office Cutting & Drums.';
@@ -131,6 +141,11 @@ interface DrumPlanPlan {
   /** Requirement id of each mapped line, in order. */
   lineRequirementIds: string[];
   selectionSource: string | null;
+  /**
+   * Costing's standard production length of each mapped line, in order (null = none), from the quotation's metadata;
+   * set when the line is costed and written to V2DrumPlanLine.standardProductionLengthM.
+   */
+  standardLengthsM?: Array<number | null>;
 }
 
 export interface PreparedCostingDoneLine {
@@ -660,7 +675,12 @@ async function costPreparedLine(
     { persist: true, inquiryId: inquiry.id, inquiryLineId: line.lineId, v2Lineage: buildV2LineageStamp(line.handoff) },
     {
       inquiryMetadata,
-      drumPlanRows: line.handoff.lines.map((l) => ({ drumCode: l.drumCode, numberOfDrums: l.numberOfDrums, cuttingLengthM: l.cuttingLengthM })),
+      drumPlanRows: line.handoff.lines.map((l, i) => ({
+        drumCode: l.drumCode,
+        numberOfDrums: l.numberOfDrums,
+        cuttingLengthM: l.cuttingLengthM,
+        standardProductionLengthM: line.drumPlan.standardLengthsM?.[i] ?? null,
+      })),
       dryRun,
     }
   );
@@ -775,6 +795,13 @@ async function checkCostingDone(
   checks.inquiryMetadata = inquiryMetadata;
   checks.metal = metalInputs ? { quotes: metalInputs.quotes, required: metalInputs.required, patch: metalPatch } : null;
   for (const line of toCost) {
+    // Costing's standard production length per drum row (entered before Costing done), for the costing and the plan.
+    // Read from inquiryMetadata, the same metadata the costing uses (scrap choices) and the Costing done conflict
+    // check compares with, not from a separate read of the quotation.
+    const lengths = readDrumStandardLengths(inquiryMetadata, line.lineId);
+    line.prepared!.drumPlan.standardLengthsM = line.prepared!.drumPlan.mapped.lines.map((l) =>
+      standardLengthOf(lengths, l.drumCode, Number(l.cuttingLengthM))
+    );
     const outcome = await costPreparedLine(inquiry, line.prepared!, inquiryMetadata, actor, mode.dryRun);
     line.computed = outcome.computed;
     line.reason = outcome.reason;
@@ -807,10 +834,17 @@ export function dryRunCostingDone(version: { id: string; inquiryNumber: string }
 
 /**
  * The published metal rates to save on the quotation header with the step, from the header as it is now (read
- * under the lock). The costing used the header as it was read before; if its metal rates changed since, the step
- * is a conflict rather than a costing on rates that are no longer the header's.
+ * under the lock). The costing used the header as it was read before; if its metal rates, or Costing's scrap choices
+ * or drum standard lengths of a line, changed since, the step is a conflict rather than a costing on inputs that are
+ * no longer the quotation's.
  */
 export function costingDoneMetadataPatch(prepared: PreparedCostingDone, freshMetadata: Record<string, unknown>): Record<string, unknown> {
+  for (const line of prepared.lines) {
+    if (!line.costing) continue;
+    if (costSheetScrapInputsKey(line.costing.request.commercialMetadata, line.lineId) !== costSheetScrapInputsKey(freshMetadata, line.lineId)) {
+      throw new CostingDoneChangedError(COSTING_INPUTS_CHANGED_MESSAGE);
+    }
+  }
   if (!prepared.metal) return {};
   const patch = metalHeaderPatchFromPublished(freshMetadata, prepared.metal.quotes, prepared.metal.required);
   const used = prepared.lines.find((l) => l.costing)?.costing?.request.commercialMetadata as Record<string, unknown> | undefined;
@@ -818,10 +852,13 @@ export function costingDoneMetadataPatch(prepared: PreparedCostingDone, freshMet
   return patch;
 }
 
-/** The cables changed between the check and the write: the caller turns this into a 409. */
+export const COSTING_INPUTS_CHANGED_MESSAGE =
+  'A scrap choice or a drum standard production length of this quotation changed while Costing done was being saved. Press Costing done again.';
+
+/** The cables (or Costing's inputs) changed between the check and the write: the caller turns this into a 409. */
 export class CostingDoneChangedError extends Error {
-  constructor() {
-    super('The cables of this quotation changed while Costing done was being saved. Press Costing done again.');
+  constructor(message = 'The cables of this quotation changed while Costing done was being saved. Press Costing done again.') {
+    super(message);
   }
 }
 
@@ -947,6 +984,7 @@ export async function writeCostingDone(tx: Tx, prepared: PreparedCostingDone, ac
             capacityM: l.capacityM,
             maxLoadKg: l.maxLoadKg,
             plannedCableLengthM: l.plannedCableLengthM,
+            ...drumStandardLengthData(plan.drumPlan.standardLengthsM?.[i] ?? null),
             cableWeightKg: l.cableWeightKg,
             emptyDrumNetWeightKg: l.emptyDrumNetWeightKg,
             grossLoadedDrumWeightKg: l.grossLoadedDrumWeightKg,

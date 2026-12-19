@@ -26,6 +26,7 @@ import {
 } from './salesPricingApproval';
 import { approvalClearedOnReprice, pricingStartsWaitingForApproval, salesPricingApprovalApplies } from '../domain/salesPricingApproval';
 import { isQuotationIssued } from '../domain/v2QuotationService';
+import { freightForPrice, quotationLineCostBase, withFreightOnTop } from '../domain/costing/salesPriceCostBase';
 import type { RequestActor } from './auth';
 
 function requirePrisma() {
@@ -680,6 +681,21 @@ export async function priceQuotation(
   let hasApprovalRequired = false;
   const pricedLinesOutput: any[] = [];
 
+  // The costing runs and calculations the lines carry: a CostSheet run of the line's own calculation prices on its
+  // manufacturing cost (materials + drums with the overheads), as the V2 Price does, so every price path agrees. The
+  // freight that costing included is added on top of the price, at cost (OneFlow: grand price = price + ship).
+  const runIds = quotation.lines.map((l) => l.costingRunId).filter((id): id is string => Boolean(id));
+  const calculationIds = quotation.lines.map((l) => l.costingCalculationId).filter((id): id is string => Boolean(id));
+  const [linkedRuns, linkedCalculations] = await Promise.all([
+    runIds.length ? prisma.costingRun.findMany({ where: { id: { in: runIds } }, select: { id: true, materialCost: true, manufacturingCost: true, currency: true, inquiryLineId: true, materialNumber: true } }) : [],
+    calculationIds.length
+      ? prisma.costingCalculation.findMany({
+          where: { id: { in: calculationIds } },
+          select: { id: true, outputSnapshot: true, inquiryLineId: true, materialNumber: true },
+        })
+      : [],
+  ]);
+
   for (const line of quotation.lines) {
     const matCost = line.materialCost != null ? Number(line.materialCost) : 0;
 
@@ -688,15 +704,19 @@ export async function priceQuotation(
       (err as Error & { code: string }).code = 'PRICE_NOT_READY';
       throw err;
     }
+    const linkedRun = linkedRuns.find((r) => r.id === line.costingRunId) ?? null;
+    const linkedCalculation = linkedCalculations.find((c) => c.id === line.costingCalculationId) ?? null;
+    const lineBase = quotationLineCostBase(matCost, linkedRun, linkedCalculation, quotation.currency);
+    const costBase = lineBase.cost;
 
     const customerId = quotation.customerId;
     const context = await loadPricingResolutionContext(
       quotation.customerMasterId || quotation.customerId,
       line.materialNumber
     );
-    const calcResult = calculateCommercialSellingPrice(
+    const priced = calculateCommercialSellingPrice(
       {
-        materialCost: line.materialCost ?? matCost,
+        materialCost: costBase,
         currency: quotation.currency,
         materialNumber: line.materialNumber || undefined,
         customerId,
@@ -709,6 +729,13 @@ export async function priceQuotation(
       },
       { approvedPricingRules: storedRules }
     );
+
+    // Freight the costing included goes on top after the margin and the discount (no profit on freight); the
+    // financial offer adds nothing for that shipment group, so the offer carries it once.
+    // Its insurance part is worked out on this final price (OneFlow insures the price).
+    const calcResult = priced.success
+      ? withFreightOnTop(priced, freightForPrice(lineBase, priced.finalSellingPriceExact || priced.finalSellingPrice))
+      : priced;
 
     if (!calcResult.success) {
       const err = new Error(`Pricing calculation blocked for line #${line.lineNumber}: ${calcResult.blockingReasons.join('; ')}`);
@@ -739,6 +766,8 @@ export async function priceQuotation(
           versionNo: quotation.versionNo,
           materialNumber: line.materialNumber || 'UNMAPPED',
           costingRunId: line.costingRunId,
+          // The costing calculation this price used: the financial offer reads it to know which freight is inside.
+          v2CostingCalculationId: line.costingCalculationId,
           materialCost: line.materialCost ?? matCost,
           currency: calcResult.currency,
           pricingRuleId: calcResult.pricingRuleId || null,
@@ -757,6 +786,9 @@ export async function priceQuotation(
           approvalReason: calcResult.approvalReason || null,
         },
         update: {
+          // What this price used, so a re-price on another costing does not keep the earlier one's ids.
+          costingRunId: line.costingRunId,
+          v2CostingCalculationId: line.costingCalculationId,
           pricingRuleId: calcResult.pricingRuleId || null,
           pricingRuleRevision: calcResult.pricingRuleRevision || 1,
           pricingRuleType: calcResult.pricingRuleType || 'GROSS_MARGIN',

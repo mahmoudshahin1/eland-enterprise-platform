@@ -3,8 +3,19 @@
  * plain-words lines for prices, rates, warnings and what stops Costing done, and whether Costing done is on. The
  * numbers and the pass / refuse decision come from the server.
  */
-import type { CostPreview, CostPreviewExchangeRate, CostPreviewMetal, CostPreviewParts } from '../../services/quotationFlowApiService';
+import type {
+  BomScrapInput,
+  CostPreview,
+  CostPreviewBomLine,
+  CostPreviewDrumRow,
+  CostPreviewExchangeRate,
+  CostPreviewLine,
+  CostPreviewMetal,
+  CostPreviewParts,
+  DrumStandardLengthInput,
+} from '../../services/quotationFlowApiService';
 import { costingDoneFix } from '../../domain/costing/costPreview';
+import { DRUM_STANDARD_LENGTH_MAX_M } from '../../domain/costing/costSheetDrumStandardLength';
 
 export const COST_PREVIEW_LABEL = 'Preview: not saved. Costing done saves and locks it.';
 
@@ -83,4 +94,62 @@ export function totalCaption(preview: CostPreview): string {
   if (preview.complete) return preview.currency ? `Total for the quotation (${preview.currency})` : 'Total for the quotation';
   const priced = preview.lines.filter((l) => l.lineTotal !== null).length;
   return `Total of the lines that can be costed (${priced} of ${preview.lines.length})`;
+}
+
+/** Value of the scrap rule list for "the automatic rule" (a rule name can never be empty or start with two underscores). */
+export const AUTO_RULE_VALUE = '__auto__';
+
+/** The scrap rule list of one BOM line: the automatic rule (named), no rule, then every active rule. */
+export function scrapRuleOptions(line: CostPreviewBomLine, rules: readonly string[]): Array<{ value: string; label: string }> {
+  return [
+    { value: AUTO_RULE_VALUE, label: `Automatic (${line.autoRule || 'no rule'})` },
+    { value: '', label: 'No scrap rule' },
+    ...rules.map((r) => ({ value: r, label: r })),
+  ];
+}
+
+/** The list's value for what the line was costed with: automatic unless Costing chose a rule. */
+export function scrapRuleValue(line: CostPreviewBomLine): string {
+  return line.chosen && line.rule !== line.autoRule ? line.rule : AUTO_RULE_VALUE;
+}
+
+/** What to send when Costing picks a rule or ticks the drum box (the server checks it again). */
+export function bomScrapInput(line: CostPreviewBomLine, change: { ruleValue?: string; drum?: boolean }): BomScrapInput {
+  const ruleValue = change.ruleValue ?? scrapRuleValue(line);
+  return {
+    materialCode: line.materialCode,
+    rule: ruleValue === AUTO_RULE_VALUE ? null : ruleValue,
+    drum: change.drum ?? line.drum,
+  };
+}
+
+export const scrapPercentText = (p: number | null): string => (p == null ? '—' : `${RATE.format(p)} %`);
+
+/** Why the "Scrap from drums" tick of a BOM line is off (null: it can be changed). A ticked box can always be unticked. */
+export function drumTickDisabledReason(line: Pick<CostPreviewLine, 'drumScrapAvailable'>, bom: Pick<CostPreviewBomLine, 'drum'>): string | null {
+  if (bom.drum || line.drumScrapAvailable) return null;
+  return 'Enter a standard production length on a drum below first.';
+}
+
+/**
+ * What to send for a drum row's standard production length typed by Costing: empty clears it; otherwise a number of
+ * metres not below the drum length (the server checks it again).
+ */
+export function drumStandardLengthInput(
+  row: CostPreviewDrumRow,
+  text: string
+): { ok: true; input: DrumStandardLengthInput } | { ok: false; error: string } {
+  const base = { drumCode: row.drumCode, cuttingLengthM: row.cuttingLengthM };
+  const t = text.trim();
+  if (!t) return { ok: true, input: { ...base, standardLengthM: null } };
+  const n = Number(t);
+  if (!Number.isFinite(n) || n <= 0) return { ok: false, error: 'Enter the standard production length in metres.' };
+  if (n < row.cuttingLengthM) return { ok: false, error: `It must be at least the drum length (${METRES.format(row.cuttingLengthM)} m).` };
+  if (n > DRUM_STANDARD_LENGTH_MAX_M) return { ok: false, error: `It can be at most ${METRES.format(DRUM_STANDARD_LENGTH_MAX_M)} m per drum.` };
+  return { ok: true, input: { ...base, standardLengthM: n } };
+}
+
+/** The drum scrap one drum row adds per drum, in metres (standard length minus drum length); null when none is set. */
+export function drumScrapMetres(row: CostPreviewDrumRow): number | null {
+  return row.standardLengthM == null ? null : Math.max(0, row.standardLengthM - row.cuttingLengthM);
 }

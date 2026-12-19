@@ -2,6 +2,8 @@
  * V2 quotation persistence — create, price, approve, issue, revise (Task 05F).
  */
 
+import { costingEngineOf, freightForPrice, salesPriceCostBase, withFreightOnTop } from '../domain/costing/salesPriceCostBase';
+import { pricedCostingCalculationId } from '../domain/costing/costSheetFreightPolicy';
 import {
   offerLineToleranceLabel,
   offerToleranceClauseText,
@@ -27,6 +29,7 @@ import type { QuotationReadinessOptions } from '../domain/v2QuotationService';
 import {
   buildIssuedCommercialOfferDocument,
   conductorWeightsFromCostingOutput,
+  offerDocumentShipmentTotal,
   extractConductorWeightFromDescription,
   resolveAuthoritativeOfferTotals,
   resolveOfferIncotermAndDestination,
@@ -167,6 +170,13 @@ async function loadLineReadinessInputs(
     const run = line.costingRunId
       ? await prisma.costingRun.findUnique({ where: { id: line.costingRunId } })
       : null;
+    // The calculation saved with the run (same Costing step) tells which engine costed it.
+    const runCalculation =
+      run && line.costingCalculationId
+        ? calculation?.id === line.costingCalculationId
+          ? calculation
+          : await prisma.costingCalculation.findUnique({ where: { id: line.costingCalculationId }, select: { id: true, outputSnapshot: true } })
+        : null;
 
     const quotationLine = await prisma.commercialQuotationLine.findFirst({
       where: { inquiryLineId: line.id, quotation: { inquiryId: inquiry.id, isCurrent: true, workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL } },
@@ -177,6 +187,7 @@ async function loadLineReadinessInputs(
       lineId: line.id,
       lineNumber: line.lineNumber,
       lineStatus: line.status,
+      inquiryLineCostingCalculationId: line.costingCalculationId ?? null,
       materialNumber: line.materialNumber,
       importedCable: await loadImportedCableCalculationEvidence(line.materialNumber),
       pendingNewCableMaterialNumber: line.materialNumber ? null : lineNewCablePending(line.configurationPayload)?.materialNumber ?? null,
@@ -224,7 +235,17 @@ async function loadLineReadinessInputs(
             workflowChannel: calculation.workflowChannel,
           }
         : null,
-      costingRun: run ? { id: run.id, materialCost: run.materialCost } : null,
+      costingRun: run
+        ? {
+            id: run.id,
+            materialCost: run.materialCost,
+            manufacturingCost: run.manufacturingCost,
+            costingEngine: costingEngineOf(runCalculation?.outputSnapshot),
+            costingOutputSnapshot: runCalculation?.outputSnapshot ?? null,
+            currency: run.currency,
+            costingCalculationId: runCalculation?.id ?? null,
+          }
+        : null,
       pricingSnapshot: quotationLine?.pricingSnapshot
         ? {
             id: quotationLine.pricingSnapshot.id,
@@ -729,12 +750,27 @@ export async function persistV2QuotationPricing(
       throwCode(`Line ${line.lineNumber} has no material cost.`, 'PRICE_NOT_READY');
     }
     totalMaterialCost += matCost > 0 ? matCost : 0;
+    // Owner decision (OneFlow): the price is built on materials + drums with the overheads when the CostSheet engine
+    // costed the line (the run's manufacturingCost); other runs keep their material cost as the base. The snapshot and
+    // the line keep recording the material cost, as before. Freight that costing included goes on top of the price
+    // after the margin and the discount (OneFlow: grand price = price + ship); the financial offer adds nothing for
+    // that shipment group, so the offer carries it once.
+    const runBase = readinessLine?.costingRun ? salesPriceCostBase(readinessLine.costingRun, quotation.currency) : null;
+    const costBase = runBase?.basis === 'COSTSHEET_COST' ? runBase.cost : matCost;
+    // The costing calculation this price used (the run's own when priced from a run): the financial offer reads it to
+    // know which shipment groups' freight is already in the price.
+    // Without a run: the calculation the line's material cost came from (the inquiry line's own), else none.
+    const pricedCalculationId = pricedCostingCalculationId({
+      pricedFromRun: Boolean(readinessLine?.costingRun),
+      runCostingCalculationId: readinessLine?.costingRun?.costingCalculationId,
+      lineCostingCalculationId: readinessLine?.inquiryLineCostingCalculationId,
+    });
 
     const customerId = quotation.customerMasterId || quotation.customerId;
     const context = await loadPricingResolutionContext(customerId, line.materialNumber);
-    const result = calculateCommercialSellingPrice(
+    const priced = calculateCommercialSellingPrice(
       {
-        materialCost: matCost,
+        materialCost: costBase,
         currency: quotation.currency,
         materialNumber: line.materialNumber || undefined,
         customerId,
@@ -749,6 +785,9 @@ export async function persistV2QuotationPricing(
       },
       { approvedPricingRules: storedRules }
     );
+    // Freight the costing included goes on top; its insurance part is worked out on this final price (OneFlow).
+    const freight = runBase?.basis === 'COSTSHEET_COST' && priced.success ? freightForPrice(runBase, priced.finalSellingPriceExact || priced.finalSellingPrice) : 0;
+    const result = priced.success ? withFreightOnTop(priced, freight) : priced;
 
     if (!result.success || result.finalSellingPrice == null || result.baseSellingPrice == null) {
       throwCode(
@@ -768,7 +807,7 @@ export async function persistV2QuotationPricing(
         versionNo: quotation.versionNo,
         materialNumber: line.materialNumber || 'UNMAPPED',
         costingRunId: readinessLine?.costingRun?.id || line.costingRunId,
-        v2CostingCalculationId: readinessLine?.costingCalculation?.id || line.costingCalculationId,
+        v2CostingCalculationId: pricedCalculationId,
         drumPlanId: readinessLine?.handoff?.drumPlanId ?? line.v2DrumPlanId,
         materialCost: matCost,
         currency: result.currency,
@@ -790,7 +829,7 @@ export async function persistV2QuotationPricing(
       update: {
         materialCost: matCost,
         costingRunId: readinessLine?.costingRun?.id || line.costingRunId,
-        v2CostingCalculationId: readinessLine?.costingCalculation?.id || line.costingCalculationId,
+        v2CostingCalculationId: pricedCalculationId,
         drumPlanId: readinessLine?.handoff?.drumPlanId ?? line.v2DrumPlanId,
         pricingRuleId: result.pricingRuleId || null,
         pricingRuleRevision: result.pricingRuleRevision || 1,
@@ -1204,14 +1243,8 @@ async function buildIssuedOfferForQuotation(
     lines: mappedLines.map((l) => ({ lineNumber: l.lineNumber, lineTotal: l.lineTotal })),
   }).productsTotal;
 
-  const computedShipmentTotal =
-    offer?.shipmentTotal != null && Number(offer.shipmentTotal) > 0
-      ? Number(offer.shipmentTotal)
-      : meta.freightCost != null
-      ? Number(meta.freightCost)
-      : meta.shippingCost != null
-      ? Number(meta.shippingCost)
-      : 0;
+  // Whenever a financial offer exists its shipment total is used, even 0 (freight costed into the cable prices).
+  const computedShipmentTotal = offerDocumentShipmentTotal(offer ? offer.shipmentTotal : null, meta);
 
   const resolvedValidUntil = quotation.validUntil ?? null;
   const resolvedValidityDays = quotation.validityDays ?? null;

@@ -25,6 +25,13 @@ export interface V2CostingRunDto {
 
 export interface V2CommercialPricingPreviewDto {
   materialCost: number;
+  /** The cost the price is built on (the manufacturing cost for a CostSheet run, else materialCost). */
+  costBase?: number;
+  costBaseBasis?: 'COSTSHEET_COST' | 'MATERIAL_COST';
+  /** How costBase is labelled, e.g. "Cost base (manufacturing cost)". */
+  costBaseLabel?: string;
+  /** Freight the CostSheet costing included, added on top of the selling price at cost (0 when none). */
+  freight?: number;
   costingCurrency: string;
   pricingCurrency: string;
   finalSellingPrice: number | null;
