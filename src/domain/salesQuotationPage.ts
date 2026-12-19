@@ -4,6 +4,7 @@
  * server still decides every step (availableActions, copy access, offer readiness) and checks it again.
  */
 import { normalizeRoleCodes } from './internalNavPolicy';
+import { CLOSE_AS_LOST_LABEL, RECORD_CUSTOMER_REPLY_LABEL } from './customerDecisionOnBehalf';
 
 /** The V2 offer's next step (the same values as the offer panel's quotationNextStep). */
 export type QuotationNextStep = 'CREATE_DRAFT' | 'PRICE' | 'APPROVE' | 'ISSUE' | 'DONE';
@@ -88,7 +89,11 @@ export type SalesStep =
   | { kind: 'flow'; action: SalesFlowSend; label: string }
   | { kind: 'offer'; step: SalesOfferStep; label: string; disabledReason: string | null }
   | { kind: 'copy'; label: string; disabledReason: string | null }
-  | { kind: 'sales_order'; label: string };
+  | { kind: 'sales_order'; label: string }
+  /** B2: record the customer's reply to the issued offer on their behalf (a customer not on the portal). */
+  | { kind: 'customer_reply'; label: string }
+  /** B2: the customer rejected the offer: close the quotation in Sales as lost. */
+  | { kind: 'close_lost'; label: string };
 
 export const SALES_STEP_LABEL = {
   send_to_technical_office: 'Send to Technical Office',
@@ -120,14 +125,17 @@ export interface SalesStepsInput {
   copy: { offered: boolean; blockedReason: string | null };
   /** The Sales order can be created now. */
   salesOrder: { canCreate: boolean; label: string };
+  /** B2: the server's answer on the customer's reply (record it on their behalf, close as lost). Absent: neither. */
+  customerReply?: { canRecord: boolean; canCloseAsLost: boolean } | null;
 }
 
 /**
  * The one next step for the Sales user (the header's primary button) and the other steps open to them now
  * (shown beside it, never again elsewhere on the page):
  * - an older version: Copy to new version;
- * - a Sales order ready to create, then the offer step once Costing is done (Create draft, Price, Approve
- *   pricing, Issue), then Send to Technical Office, then Send to Costing;
+ * - a Sales order ready to create, then (B2) Record customer reply on an issued offer and Close as lost after a
+ *   rejection, then the offer step once Costing is done (Create draft, Price, Approve pricing, Issue), then Send to
+ *   Technical Office, then Send to Costing;
  * - Copy to new version on the current version stays a second step.
  */
 export interface SalesSteps {
@@ -165,6 +173,9 @@ export function salesQuotationSteps(input: SalesStepsInput): SalesSteps {
   // place (a send stays beside it, never instead of the waiting line).
   let waitingForApproval = false;
   if (input.salesOrder.canCreate) steps.push({ kind: 'sales_order', label: input.salesOrder.label });
+  // B2: the offer is issued and waits for the customer: Sales records the reply, or closes a rejected one.
+  if (input.customerReply?.canRecord) steps.push({ kind: 'customer_reply', label: RECORD_CUSTOMER_REPLY_LABEL });
+  if (input.customerReply?.canCloseAsLost) steps.push({ kind: 'close_lost', label: CLOSE_AS_LOST_LABEL });
   if (flow.stage === 'SALES' && salesCostingDone(flow)) {
     const { step, note, waiting } = offerStepFor(input);
     offerNote = note;

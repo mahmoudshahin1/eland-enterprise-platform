@@ -3,13 +3,14 @@ import { HttpError } from '../../api/httpClient';
 import { useAuth } from '../../context/AuthContext';
 import { liveTopics } from '../../domain/liveTopics';
 import { flowActorRoles } from '../../domain/quotationFlow';
-import { isSalesPathQuotation, salesQuotationSteps, type SalesSteps } from '../../domain/salesQuotationPage';
+import { isSalesPathQuotation, salesCostingDone, salesQuotationSteps, type SalesSteps } from '../../domain/salesQuotationPage';
 import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 import { flowErrorMessage, quotationFlowApi, type QuotationFlowDetail, type QuotationFile } from '../../services/quotationFlowApiService';
 import { useV2QuotationOffer } from '../cable-configurator/v2/components/useV2QuotationOffer';
 import { approveStepView, approveWaitingText } from '../cable-configurator/v2/components/quotationSectionSteps';
 import { useCreateSalesOrder } from '../inquiry-quotation/useCreateSalesOrder';
 import type { SalesPageRecord } from '../inquiry-quotation/salesPageEmbed';
+import { useCustomerReply } from './useCustomerReply';
 
 /** The Approve pricing step for this user (D2), with the line the header shows when it is not the button. */
 function offerApproveFor(step: Parameters<typeof approveStepView>[0], approval: Parameters<typeof approveStepView>[1]) {
@@ -113,9 +114,25 @@ export function useSalesQuotationPage(inquiryId: string) {
     onChanged: refreshAll,
   });
   const salesOrder = useCreateSalesOrder({ inquiry: shownRecord?.inquiry ?? null, jwtToken, isCustomer: false, onCreated: refreshAll });
+  // B2: the customer's reply to the issued offer (asked of the server once Costing is done; it says what is allowed).
+  const customerReply = useCustomerReply({
+    token,
+    inquiryId,
+    enabled: Boolean(salesQuotation && flow?.isCurrent && flow && salesCostingDone(flow)),
+    reloadSignal: detailReload,
+    onChanged: refreshAll,
+  });
+  const reloadReply = customerReply.reload;
 
   // Live refresh (item 8): changes by others to this quotation reload the path; the detail follows its own topic.
-  useLiveRefresh([liveTopics.quotation(inquiryId)], () => void loadFlow(), { enabled: Boolean(token) && salesQuotation });
+  useLiveRefresh(
+    [liveTopics.quotation(inquiryId)],
+    () => {
+      void loadFlow();
+      void reloadReply();
+    },
+    { enabled: Boolean(token) && salesQuotation }
+  );
 
   const steps = useMemo((): SalesSteps => {
     if (!flow || !salesQuotation) return { primary: null, others: [], offerNote: null };
@@ -128,8 +145,9 @@ export function useSalesQuotationPage(inquiryId: string) {
       offerApprove: offerApproveFor(offer.step, offer.pricingApproval),
       copy: { offered: copyOffered, blockedReason: shownRecord?.copyBlockedReason ?? flow.copyBlockedReason ?? null },
       salesOrder: { canCreate: salesOrder.canCreate, label: salesOrder.label },
+      customerReply: customerReply.state,
     });
-  }, [flow, salesQuotation, shownRecord, offerEnabled, offer.waitingForCosting, offer.loaded, offer.step, offer.pricingApproval, offer.readiness, salesOrder.canCreate, salesOrder.label]);
+  }, [flow, salesQuotation, shownRecord, offerEnabled, offer.waitingForCosting, offer.loaded, offer.step, offer.pricingApproval, offer.readiness, salesOrder.canCreate, salesOrder.label, customerReply.state]);
 
   return {
     token,
@@ -150,6 +168,7 @@ export function useSalesQuotationPage(inquiryId: string) {
     offer,
     offerEnabled,
     salesOrder,
+    customerReply,
     steps,
   };
 }

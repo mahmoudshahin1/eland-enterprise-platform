@@ -12,6 +12,8 @@ import { FlowActionDialog } from '../quotation-flow/FlowActionDialog';
 import { SalesOwnerPanel } from '../quotation-flow/SalesOwnerPanel';
 import { SalesRoutingPanel } from '../quotation-flow/SalesRoutingPanel';
 import { SalesQuotationHeader } from './SalesQuotationHeader';
+import { CustomerReplyDialog } from './CustomerReplyDialog';
+import { CloseAsLostDialog, CustomerReplyPanel } from './CustomerReplyPanel';
 import { SalesTechnicalCostingSection } from './SalesTechnicalCostingSection';
 import { useSalesQuotationPage } from './useSalesQuotationPage';
 
@@ -48,8 +50,9 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
   const location = useLocation();
   const navigate = useNavigate();
   const page = useSalesQuotationPage(inquiryId);
-  const { flow, salesQuotation, offer, salesOrder, steps } = page;
+  const { flow, salesQuotation, offer, salesOrder, customerReply, steps } = page;
   const [action, setAction] = useState<FlowAction | null>(null);
+  const [replyDialog, setReplyDialog] = useState<'record' | 'lost' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [copyRequest, setCopyRequest] = useState(0);
 
@@ -74,6 +77,10 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
     if (step.kind === 'flow') setAction(step.action);
     else if (step.kind === 'copy') setCopyRequest((n) => n + 1);
     else if (step.kind === 'sales_order') await salesOrder.create();
+    else if (step.kind === 'customer_reply' || step.kind === 'close_lost') {
+      customerReply.clearError();
+      setReplyDialog(step.kind === 'customer_reply' ? 'record' : 'lost');
+    }
     else {
       // The offer's result (and any reason it was refused) shows in the Offer section.
       if (section !== 'offer') changeSection('offer');
@@ -109,7 +116,7 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
             steps={steps}
             customerReference={page.record?.inquiry.customerReference ?? null}
             offerTotal={offerTotal}
-            busy={offer.loading || salesOrder.busy}
+            busy={offer.loading || salesOrder.busy || customerReply.busy}
             onStep={(s) => void runStep(s)}
           />
           {notice && (
@@ -147,6 +154,7 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
               />
             </>
           )}
+          {section === 'offer' && <CustomerReplyPanel reply={customerReply.state} />}
           {section === 'technical' && (
             <SalesTechnicalCostingSection token={page.token} flow={flow} files={page.files} filesError={page.filesError} onOpenVersion={onOpenVersion} />
           )}
@@ -167,6 +175,21 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
               onOpenVersion,
               onRecord: page.setRecord,
             }}
+          />
+          <CustomerReplyDialog
+            open={replyDialog === 'record'}
+            busy={customerReply.busy}
+            error={customerReply.error}
+            onClose={() => setReplyDialog(null)}
+            onSubmit={customerReply.record}
+          />
+          <CloseAsLostDialog
+            open={replyDialog === 'lost'}
+            busy={customerReply.busy}
+            error={customerReply.error}
+            defaultReason={customerReply.state?.decision?.reason ?? ''}
+            onClose={() => setReplyDialog(null)}
+            onSubmit={customerReply.closeAsLost}
           />
           <FlowActionDialog
             token={page.token}

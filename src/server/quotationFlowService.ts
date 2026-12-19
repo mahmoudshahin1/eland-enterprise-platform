@@ -225,7 +225,7 @@ export async function loadVersion(inquiryId: string) {
 type LoadedVersion = Awaited<ReturnType<typeof loadVersion>>;
 
 /** The quotation's Sales owners (rules in src/domain/quotationSalesOwner.ts), read over all its versions. */
-async function salesOwnersOf(version: Pick<LoadedVersion, 'id' | 'inquiryGroupKey' | 'inquiryNumber' | 'customerId'>) {
+export async function salesOwnersOf(version: Pick<LoadedVersion, 'id' | 'inquiryGroupKey' | 'inquiryNumber' | 'customerId'>) {
   const prisma = prismaOrThrow();
   const group = version.inquiryGroupKey || version.inquiryNumber;
   // Only this customer's rows: another customer's inquiry that shares an old key is not a version.
