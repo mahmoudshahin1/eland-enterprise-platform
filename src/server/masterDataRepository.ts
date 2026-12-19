@@ -124,6 +124,8 @@ export interface CableSearchQuery {
   excludeTestCables?: boolean;
   /** Customer scope: GLOBAL cables + CUSTOMER_ONLY cables owned by these customers. Omit for internal users. */
   customerMasterIds?: string[] | null;
+  /** Customer catalog policy ASSIGNED_ONLY: only cables assigned (available and approved) to these customers. */
+  assignedOnlyCustomerIds?: string[] | null;
 }
 
 /** Catalog filter shared by the paged search and the full customer configurator catalog. */
@@ -134,6 +136,9 @@ export function cableSearchWhere(query: CableSearchQuery): Prisma.CableMasterWhe
   const and: Prisma.CableMasterWhereInput[] = [{ status: 'ACTIVE' }];
   const visibility = cableVisibilityWhere(query.customerMasterIds);
   if (visibility) and.push(visibility as Prisma.CableMasterWhereInput);
+  if (query.assignedOnlyCustomerIds?.length) {
+    and.push({ customerAssignments: { some: { customerId: { in: query.assignedOnlyCustomerIds }, available: true, approved: true } } });
+  }
   // Exclude non-production test cables from catalog searches unless explicitly requested by materialNumber or disabled
   if (!query.materialNumber && query.excludeTestCables !== false) {
     and.push(excludeTestCablesWhere());

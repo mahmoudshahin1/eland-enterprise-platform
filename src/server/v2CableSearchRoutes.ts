@@ -22,7 +22,7 @@ import {
   workbookToBuffer,
 } from './excelWorkbook';
 import { assertCustomerPortalPermission } from './customerPortalPermissions';
-import { getPrisma } from './db';
+import { customerCatalogScopeFor, STAFF_CATALOG_SCOPE } from './customerCatalogScope';
 
 export const v2CableSearchRouter = Router();
 
@@ -50,14 +50,8 @@ function requireCatalogActor(req: { headers: { authorization?: string } }, res: 
 /** Customers see GLOBAL plus their own CUSTOMER_ONLY cables, exactly like the configurator; internal users get null. */
 async function catalogCustomerScope(actor: { userType?: string; customerMasterIds?: string[] }) {
   // Parity contract: customerMasterIds: actorKind === 'customer' is centralized here for every catalog entry point.
-  if (actor.userType !== 'customer') return { customerMasterIds: null as string[] | null, assignedOnlyCustomerIds: null as string[] | null };
-  const ids = actor.customerMasterIds ?? [];
-  const prisma = getPrisma();
-  const policies = prisma && ids.length
-    ? await prisma.customer.findMany({ where: { id: { in: ids }, status: 'ACTIVE' }, select: { catalogPolicy: true } })
-    : [];
-  const assignedOnly = policies.length > 0 && policies.every((p) => p.catalogPolicy === 'ASSIGNED_ONLY');
-  return { customerMasterIds: ids, assignedOnlyCustomerIds: assignedOnly ? ids : null };
+  if (actor.userType !== 'customer') return { ...STAFF_CATALOG_SCOPE };
+  return customerCatalogScopeFor(actor.customerMasterIds ?? []);
 }
 
 function parseProductQuery(query: Record<string, unknown>): CustomerCableProductQuery {

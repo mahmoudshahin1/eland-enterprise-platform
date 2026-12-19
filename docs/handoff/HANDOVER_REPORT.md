@@ -652,11 +652,21 @@ Which command seeds what:
   still counts as the customer's one company (`hydrateActorFromDatabase`, `src/server/auth.ts` lines 111-116, and
   `resolveCustomerScope`, `src/server/customerScope.ts` line 86, filter the link status, not the customer status). Only `/api/customer/profile` and the catalog policy lookups filter
   `status: 'ACTIVE'`. Deactivating a customer company does not lock its users out.
-- **Report only (found by P4, not changed)**: `GET /api/cables/search` filters a customer by its customer code text
-  only and does not apply `cableVisibilityWhere` (`src/server/cableAuthorityRoutes.ts` lines 70-84 pass no
-  `customerMasterIds`; `src/server/masterDataRepository.ts` line 140 matches the code with `contains`), so a
-  single-company customer could see other customers' CUSTOMER_ONLY cables whose code text matches. The configurator, `/api/v2/cables` and the master catalog routes do
-  apply it.
+- **Fixed by Q2 (Ehab approved "the correct visibility rules to cable search"), to be confirmed by the DB tests**:
+  `GET /api/cables/search` (`src/server/cableSearchRoute.ts`, mounted in `src/server/cableAuthorityRoutes.ts`). Before,
+  a customer was filtered only by its company code text (`contains`, so customer `C-1` also matched `C-10`) and
+  `cableVisibilityWhere` was never applied, so a customer could see another company's CUSTOMER_ONLY cables; a customer
+  token without a user id fell back to `?customerCode=` from the query string. Now every customer is resolved to
+  exactly one company (`resolveCustomerScope`; none, several, or no company code: 403 FORBIDDEN), its company id goes to
+  `searchCables` so `cableVisibilityWhere` applies (GLOBAL + its own CUSTOMER_ONLY cables), the ASSIGNED_ONLY catalog
+  policy applies as in the v2 catalog search (shared helper `src/server/customerCatalogScope.ts`, also used by
+  `src/server/v2CableSearchRoutes.ts` with no change in behaviour), and `?customerCode=` is ignored for customers. The
+  own-company code text filter of a customer is kept, so a customer's results are its old results minus other
+  companies' CUSTOMER_ONLY cables (and minus unassigned cables under ASSIGNED_ONLY). Staff are unchanged. No screen
+  calls this route (the app's cable search uses `/api/v2/cables/search`), so no Eland VIP page changes; the seeded and
+  imported cables are GLOBAL, and every CUSTOMER_ONLY cable the app creates carries its owner company id.
+  Tests: `src/server/cableCatalogAccess.test.ts` (pure, run, pass) and `src/server/cableCatalogAccess.db.test.ts`
+  (DB: companies `…-C-1` and `…-C-10`; written and typechecked, not run here: no Prisma engine).
 - **Pre-existing, not fixed (found by the P4 review), needs Ehab's decision**: the clarification threads router
   (`src/server/technicalClarificationRoutes.ts`, mounted at `/api/commercial/clarifications` in `server.ts` line 160)
   still has these gaps; P4 only added the customer company gate and the unconditional customer filter:
@@ -667,12 +677,24 @@ Which command seeds what:
     falls back to `CUST-ELAND-01`.
   - `POST /threads/:id/messages` (lines 142-144) does not check that a customer owns the thread's company; it only
     hides INTERNAL threads.
-- **Decision for Ehab (pre-existing, found by the P4 review, not fixed: outside P4)**:
-  `GET /api/technical-office/approved-custom-cables` (`src/server/cableAuthorityRoutes.ts`, mounted at
-  `/api/technical-office` in `server.ts` line 126) has no sign-in check and no permission check for anonymous callers
-  or for staff without Technical Office rights: such a caller gets the approved custom cables of every company, and the
-  route accepts `?customerId=` from anyone who is not a customer. Recommendation: answer 401 without a signed-in user
-  and require a Technical Office (or Sales) permission for staff. P4 only denies customers with no or several companies.
+- **Fixed by Q2 (Ehab approved "authentication and authorization for the approved custom cables list"), to be
+  confirmed by the DB tests**: `GET /api/technical-office/approved-custom-cables`
+  (`src/server/approvedCustomCablesRoute.ts`, mounted in `src/server/cableAuthorityRoutes.ts`). Before, it had no
+  sign-in check and no permission check: an anonymous caller or any staff user without Technical Office rights got the
+  approved custom cables of every company (design parameters, BOM structure, customer code) and could pick a company
+  with `?customerId=`. Now: no signed-in user, 401; a customer, the P4 company gate and then its own company only
+  (`?customerId=` ignored; no company id, 403); staff need the Technical Office read gate of
+  `GET /api/technical-office/requests` (`assertCanProcessTechnicalOffice`; that list already returns each request's
+  approved cable) and the Technical Office work capability the route already used for its scope
+  (`customCableActorFrom().canWorkTechnicalOffice`: the Technical Office engineer and manager roles, the system
+  administrator, or the Technical Office permission flag), otherwise 403. Their list keeps the organisation scope it had
+  (manager and administrator every company, supervisors their teams, engineers their own work) and `?customerId=`
+  narrows it. Behaviour change: Sales, Costing, Finance, Procurement and Planning users now get 403 here (before they
+  got every company's list). No screen calls this route. Tests: `src/server/cableCatalogAccess.test.ts` (pure, run,
+  pass) and `src/server/cableCatalogAccess.db.test.ts` (DB, written, not run here).
+- **Report only (found by Q2, not changed)**: a customer's own approved custom cables list (above) still returns the
+  cable's `bomStructure` and `designParameters` as stored; whether a customer should see the BOM structure is a
+  business decision.
 - **Pre-existing, not fixed in this round, needs the user's decision**: a customer's
   `GET /api/commercial/quotations/:id` returns the raw `pricingSnapshot` of each line, including cost, margin and
   `freightAtCost` (`src/server/commercialRoutes.ts` ~1161-1194, `src/server/commercialRepository.ts` ~2716-2725).

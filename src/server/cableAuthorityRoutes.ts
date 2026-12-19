@@ -3,7 +3,6 @@ import { resolveActorVisibility } from './orgStructureRepository';
 import { listAssignableEngineers } from './orgStructureAdminRepository';
 import { technicalOfficeRequestWhere } from './technicalOfficeVisibilityWhere';
 import { assertLegacyTcrEditable } from './legacyTcrGuard';
-import { customCableActorFrom } from '../domain/customCableWorkflow';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor, RequestActor } from './auth';
 import { assertCanApproveCustomCable, assertCanProcessTechnicalOffice, assertCanWriteCableMaster } from './rbac';
@@ -21,6 +20,10 @@ import { customerCompanyGateDenial, resolveCustomerScope } from './customerScope
 import { assertCustomerScopeStatus, isCustomerScopeForbidden } from './customerScopeGuard';
 import { applyLegacyRequestAssignment } from './customCableRequestRepository';
 import { sendHttpError } from './httpErrorMapper';
+import { getPrisma } from './db';
+import { createCableSearchHandler } from './cableSearchRoute';
+import { createApprovedCustomCablesHandler } from './approvedCustomCablesRoute';
+import { customerCatalogScopeFor } from './customerCatalogScope';
 import {
   getEngineerMyWork,
   getManagerOverviewDashboard,
@@ -56,41 +59,17 @@ function sendDomain(res: { status: (n: number) => { json: (b: unknown) => unknow
   return res.status(500).json({ error: 'A Cable Master request failed.', code: 'VALIDATION_FAILED' });
 }
 
-cableAuthorityRouter.get('/search', async (req, res) => {
-  try {
-    const actor = await resolveRequestActor(req.headers.authorization);
-    if (!actor.id && !actor.email && !actor.name) {
-      return res.status(401).json({ error: 'Sign in is required to search Cable Master.', code: 'UNAUTHORIZED' });
-    }
-    // P4: a customer with no or several companies never falls back to a customerCode from the query string.
-    assertCustomerScopeStatus(actor);
-    let customerCode = typeof req.query.customerCode === 'string' ? req.query.customerCode : undefined;
-    if (actor.userType === 'customer' && actor.id) {
-      const scope = await resolveCustomerScope(actor);
-      customerCode = scope.primaryCode || actor.customerCode || customerCode;
-    }
-    const result = await searchCables({
-      q: typeof req.query.q === 'string' ? req.query.q : undefined,
-      customerCode,
-      itemCode: typeof req.query.itemCode === 'string' ? req.query.itemCode : undefined,
-      materialNumber: typeof req.query.materialNumber === 'string' ? req.query.materialNumber : undefined,
-      family: typeof req.query.family === 'string' ? req.query.family : undefined,
-      voltage: typeof req.query.voltage === 'string' ? req.query.voltage : undefined,
-      conductor: typeof req.query.conductor === 'string' ? req.query.conductor : undefined,
-      cores: typeof req.query.cores === 'string' ? req.query.cores : undefined,
-      diameter: typeof req.query.diameter === 'string' ? req.query.diameter : undefined,
-      page: req.query.page ? Number(req.query.page) : 1,
-      pageSize: req.query.pageSize ? Number(req.query.pageSize) : 25,
-      excludeTestCables: actor.userType === 'customer',
-    });
-    res.json({
-      ...result,
-      customerScopeApplied: actor.userType === 'customer' ? customerCode || null : null,
-    });
-  } catch (err) {
-    sendDomain(res, err);
-  }
-});
+// Q2: customers are held to the customer catalog rules (GLOBAL + own CUSTOMER_ONLY by company id, catalog policy).
+cableAuthorityRouter.get(
+  '/search',
+  createCableSearchHandler({
+    resolveActor: resolveRequestActor,
+    resolveCustomerScope,
+    catalogScopeFor: (ids) => customerCatalogScopeFor(ids),
+    searchCables,
+    sendError: sendDomain,
+  })
+);
 
 cableAuthorityRouter.get('/compatibility', async (_req, res) => {
   try {
@@ -304,31 +283,17 @@ technicalOfficeRouter.post('/requests/:id/approve-custom', async (req, res) => {
   }
 });
 
-technicalOfficeRouter.get('/approved-custom-cables', async (req, res) => {
-  const actor = await resolveRequestActor(req.headers.authorization);
-  try {
-    // P4 second guard: a customer with no or several companies never gets an unfiltered list of every company's cables.
-    const denied = await customerCompanyGateDenial(actor);
-    if (denied) return res.status(403).json({ error: denied.message, code: denied.code });
-    const { getPrisma } = await import('./db');
-    const prisma = getPrisma();
-    if (!prisma) return res.json({ cables: [] });
-
-    const customerId = actor.userType === 'customer' ? actor.customerId : (req.query.customerId as string | undefined);
-    const scope =
-      actor.userType === 'customer' || !customCableActorFrom(actor).canWorkTechnicalOffice
-        ? {}
-        : { technicalOfficeRequest: technicalOfficeRequestWhere(await resolveActorVisibility(actor)) };
-    const cables = await prisma.approvedCustomCable.findMany({
-      where: { ...(customerId ? { customerId } : {}), ...scope },
-      orderBy: { createdAt: 'desc' },
-      take: 100,
-    });
-    res.json({ cables });
-  } catch (err) {
-    sendDomain(res, err);
-  }
-});
+// Q2: sign-in required; customers their own company only; staff need Technical Office rights (fails closed).
+technicalOfficeRouter.get(
+  '/approved-custom-cables',
+  createApprovedCustomCablesHandler({
+    resolveActor: resolveRequestActor,
+    companyGateDenial: customerCompanyGateDenial,
+    resolveVisibility: resolveActorVisibility,
+    getPrisma: () => getPrisma(),
+    sendError: sendDomain,
+  })
+);
 
 technicalOfficeRouter.patch('/requests/:id/status', async (req, res) => {
   const actor = await resolveRequestActor(req.headers.authorization);
