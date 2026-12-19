@@ -87,7 +87,7 @@ describe('Line costing endpoints: a Sales representative is refused on a Sales q
     totals: { totalCost: 1234.5, layerTotals: [{ layer: 'Conductor', cost: 900 }] },
     materialBreakdown: [{ rawMaterialCode: 'CU-01', consumption: 12.5, price: 8.1 }],
     layers: [{ layer: 'Conductor' }],
-    costSheet: { result: { totalCost: 1234.5 } },
+    costSheet: { result: { totalCost: 1234.5 }, assumedDrumPlan: true, warnings: ['No drum price for EWD800-9; packing was treated as 0.'] },
   };
   const calculations: Record<'sales' | 'customer', string> = { sales: '', customer: '' };
   const runs: Record<'sales' | 'customer' | 'untied', string> = { sales: '', customer: '', untied: '' };
@@ -182,17 +182,20 @@ describe('Line costing endpoints: a Sales representative is refused on a Sales q
     }
   });
 
-  type DrawerLine = { costing: { label: string | null; preview: Record<string, unknown> | null; breakdownWithheld?: boolean } | null };
+  type DrawerLine = {
+    costing: { label: string | null; preview: Record<string, unknown> | null; breakdownWithheld?: boolean; assumedDrumPlan?: boolean; unpricedDrums?: string[] } | null;
+  };
   const drawerLines = async (id: string, who: RequestActor) => {
     const res = await call('GET', `/api/sales-workbench/${id}`, who);
     assert.equal(res.status, 200, `${who.role} ${id}`);
     return ((await res.json()) as { detail: { lines: DrawerLine[] } }).detail.lines;
   };
 
-  it('GET /api/sales-workbench/:id: the representative gets the costing label only on a Sales quotation (no breakdown)', async () => {
+  it('GET /api/sales-workbench/:id: the representative gets the costing label and the drum flags only on a Sales quotation (no breakdown)', async () => {
     const [line] = await drawerLines(salesQuotation.id, people.rep);
-    assert.deepEqual(line.costing, { label: 'Costing Approved', preview: null, breakdownWithheld: true });
-    assert.doesNotMatch(JSON.stringify(line), /materialBreakdown|CU-01|costSheet/);
+    // Offer readiness needs the drum facts (standard drum assumed, drum codes with no price); no cost figure comes with them.
+    assert.deepEqual(line.costing, { label: 'Costing Approved', preview: null, breakdownWithheld: true, assumedDrumPlan: true, unpricedDrums: ['EWD800-9'] });
+    assert.doesNotMatch(JSON.stringify(line), /materialBreakdown|CU-01|costSheet|totalCost|layerTotals|1234|8\.1|"price"|warnings/);
   });
 
   it('GET /api/sales-workbench/:id: the Sales manager keeps the breakdown; the representative keeps it on a record Sales did not make', async () => {

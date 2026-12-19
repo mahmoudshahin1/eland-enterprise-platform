@@ -5,6 +5,7 @@ import type { SalesDetailDto, SalesLineDto } from '../../services/salesWorkbench
 import { CostSheetBreakdownView } from '../costing/costsheet/CostSheetBreakdownView';
 import { asCostSheetPreview } from '../costing/costsheet/costSheetPreviewTypes';
 import { SALES_WORKBENCH_STATE_LABEL } from '../../domain/salesWorkbench';
+import { drumFlagsFromCosting, type LineDrumFlags } from '../../domain/costing/drumReadiness';
 
 const dash = (value: string | number | null | undefined) => (value === null || value === undefined || value === '' ? '—' : String(value));
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : '—');
@@ -175,21 +176,21 @@ const CHECK_STYLE: Record<CheckState, { mark: string; cls: string; label: string
   warn: { mark: '!', cls: 'bg-[#fff4d6] text-[#7a4b00] border-[#f2d48a]', label: 'Check' },
 };
 
+/** Drum facts of a line: the server's flags where it withholds the breakdown, otherwise read from the breakdown. */
+function lineDrumFlags(line: SalesLineDto): LineDrumFlags {
+  const costing = line.costing;
+  if (!costing) return { assumedDrumPlan: false, unpricedDrums: [] };
+  if (costing.breakdownWithheld) return { assumedDrumPlan: costing.assumedDrumPlan === true, unpricedDrums: costing.unpricedDrums ?? [] };
+  return drumFlagsFromCosting(costing.preview);
+}
+
 export function offerReadiness(detail: SalesDetailDto, opts: { issued: boolean; accepted: boolean; soStatus: string | null; soApproved: boolean }): ReadinessItem[] {
   const { inquiry, lines } = detail;
   const notReleased = lines.filter((l) => !l.materialNumber);
   const notCosted = lines.filter((l) => !l.costing);
-  const previews = lines.map((l) => ({ l, p: asCostSheetPreview(l.costing?.preview) }));
-  const assumed = previews.filter(({ p }) => p && (p.costSheet?.assumedDrumPlan ?? p.assumedDrumPlan));
-  const unpricedDrums = Array.from(
-    new Set(
-      previews.flatMap(({ p }) =>
-        [...(p?.costSheet?.warnings ?? []), ...(p?.calculationWarnings ?? [])]
-          .map((w) => /No drum price for ([^;]+);/i.exec(w)?.[1]?.trim())
-          .filter((x): x is string => Boolean(x))
-      )
-    )
-  );
+  const drums = lines.map((l) => ({ l, flags: lineDrumFlags(l) }));
+  const assumed = drums.filter(({ flags }) => flags.assumedDrumPlan);
+  const unpricedDrums = Array.from(new Set(drums.flatMap(({ flags }) => flags.unpricedDrums)));
   const missingTerms = [
     !inquiry.incoterms && 'Incoterm',
     !inquiry.deliveryTerms && 'delivery place / port',

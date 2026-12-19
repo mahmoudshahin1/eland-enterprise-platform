@@ -11,6 +11,7 @@ import { inquiryHeader, isVipInquiry, stateOf } from './salesWorkbenchView';
 import { readCancelNote, readCancelRequest } from '../domain/inquiryCancelRequest';
 import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
 import { lineCostingRuleApplies } from './lineCostingAccess';
+import { drumFlagsFromCosting } from '../domain/costing/drumReadiness';
 
 const BOM_PREVIEW_ROWS = 12;
 
@@ -27,7 +28,8 @@ export async function buildSalesRequestDetail(row: SalesInquiryRow, sales: Sales
   ]);
 
   // The line cost breakdown (materials, layers, cost sheet) is not for a Sales representative on a quotation Sales
-  // made (the Costing workbench rule, src/domain/lineCostingAccess.ts): the line keeps its costing label only.
+  // made (the Costing workbench rule, src/domain/lineCostingAccess.ts): the line keeps its costing label and the two
+  // drum facts offer readiness needs (standard drum assumed, drum codes with no price), with no cost figure.
   const breakdownWithheld = lineCostingRuleApplies(actor) && isSalesQuotationRecord(row.commercialMetadata);
   const lines = row.lines.map((line) => {
     const tcr = tcrByLine.get(line.id) ?? null;
@@ -45,7 +47,7 @@ export async function buildSalesRequestDetail(row: SalesInquiryRow, sales: Sales
       tcr: tcr ? { id: tcr.id, requestNumber: tcr.requestNumber, state: tcr.customCableState } : null,
       costing: snapshot
         ? breakdownWithheld
-          ? { label, preview: null, breakdownWithheld: true }
+          ? { label, preview: null, breakdownWithheld: true, ...drumFlagsFromCosting(snapshot) }
           : { label, preview: projectLineCostingForActor(snapshot, actor) }
         : null,
       bom: {
