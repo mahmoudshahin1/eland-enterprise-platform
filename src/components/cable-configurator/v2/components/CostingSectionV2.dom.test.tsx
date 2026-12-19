@@ -22,8 +22,9 @@ const run = {
   lineage: { inquiryLineId: 'l1', configurationSnapshotId: 's', cuttingLengthPlanId: 'c', drumPlanId: 'd', drumPlanVersionNo: 1, bomVersion: 1, engineeringRevision: 1, workflowChannel: 'V2', decision5Status: 'X' },
 };
 
-const pricing = (costBaseBasis: 'COSTSHEET_COST' | 'MATERIAL_COST') => ({
+const pricing = (costBaseBasis: 'COSTSHEET_COST' | 'MATERIAL_COST', freight = 0) => ({
   materialCost: 1000,
+  freight,
   costBase: costBaseBasis === 'COSTSHEET_COST' ? 1150 : 1000,
   costBaseBasis,
   costBaseLabel: costBaseBasis === 'COSTSHEET_COST' ? 'Cost base (manufacturing cost)' : 'Cost base (material cost)',
@@ -47,10 +48,10 @@ afterEach(() => {
   restore = null;
 });
 
-async function open(basis: 'COSTSHEET_COST' | 'MATERIAL_COST') {
+async function open(basis: 'COSTSHEET_COST' | 'MATERIAL_COST', freight = 0) {
   const dom = installDom(costing, (call) => {
     if (call.url === '/api/v2/inquiries/inq-1/lines/l1/costing-runs/current') return { body: { run } };
-    if (call.url === '/api/v2/inquiries/inq-1/lines/l1/commercial-pricing/preview') return { body: pricing(basis) };
+    if (call.url === '/api/v2/inquiries/inq-1/lines/l1/commercial-pricing/preview') return { body: pricing(basis, freight) };
     return undefined;
   });
   restore = dom.restore;
@@ -68,6 +69,13 @@ describe('V2 commercial pricing preview shows its cost base', { skip }, () => {
     assert.match(page.text(), /Engineering cost: 1000 USD/);
     assert.match(page.text(), /built on the frozen manufacturing cost/);
     assert.doesNotMatch(page.text(), /materialCost only/);
+    assert.equal(page.host.querySelector('[data-testid="pricing-freight"]'), null, 'no freight line when the costing included none');
+    await page.unmount();
+  });
+
+  it('a CostSheet run that included freight: the freight is shown apart, at cost', async () => {
+    const page = await open('COSTSHEET_COST', 120);
+    assert.equal(page.byTestId('pricing-freight').textContent, 'Freight (at cost, no margin): 120 USD');
     await page.unmount();
   });
 

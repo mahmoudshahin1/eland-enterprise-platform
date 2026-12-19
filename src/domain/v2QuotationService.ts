@@ -75,6 +75,10 @@ export interface V2LineReadinessInput {
     manufacturingCost?: unknown;
     /** Engine of the run's costing calculation (COSTSHEET for the CostSheet engine). */
     costingEngine?: string | null;
+    /** The run's costing calculation outputSnapshot: whether the costing included freight, and how much. */
+    costingOutputSnapshot?: unknown;
+    /** The run's currency. */
+    currency?: string | null;
   } | null;
   pricingSnapshot?: {
     id: string;

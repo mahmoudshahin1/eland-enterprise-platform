@@ -213,6 +213,11 @@ export const CostingSectionV2: React.FC<CostingSectionV2Props> = ({
               {pricingPreview.costBaseLabel || 'Cost base'}: {pricingPreview.costBase} {pricingPreview.costingCurrency}
             </div>
           )}
+          {pricingPreview.freight != null && pricingPreview.freight > 0 && (
+            <div data-testid="pricing-freight">
+              Freight (at cost, no margin): {pricingPreview.freight} {pricingPreview.pricingCurrency}
+            </div>
+          )}
           {pricingPreview.finalSellingPrice != null && (
             <div>Selling price: {pricingPreview.finalSellingPrice} {pricingPreview.pricingCurrency}</div>
           )}

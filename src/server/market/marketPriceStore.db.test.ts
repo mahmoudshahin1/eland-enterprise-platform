@@ -1,7 +1,8 @@
 /**
  * The market price fetch against the database (the network is a synthetic page passed in): exchange rates are
  * created and submitted (never approved) with the buy side and the CBE date; an LME import is created in review
- * (never approved or published); the same prices again make nothing; the run status is kept in AdminSetting and one
+ * (never approved or published); the same prices again make nothing, also when they were rejected or made
+ * inactive (so a Costing manager's rejection sticks); the run status is kept in AdminSetting and one
  * run of a kind holds it at a time.
  */
 import assert from 'node:assert/strict';
@@ -86,6 +87,12 @@ describe('market prices in the database: drafts only, no duplicates, run status'
     assert.equal(status.FX.lastGood?.date, DAY);
     assert.equal(status.FX.runningUntil, null);
     assert.equal(status.FX.scheduledDay, DAY);
+
+    // The rate table has no REJECTED state; a rate taken out of use (INACTIVE) is still the same value: not drafted again.
+    await prisma.costingExchangeRate.updateMany({ where: { effectiveFrom: new Date(`${DAY}T00:00:00Z`) }, data: { workflowStatus: 'INACTIVE' } });
+    const afterInactive = await refreshMarketPrices('FX', { by: 'user', actor }, { ...deps, now: () => new Date(`${DAY}T09:00:00Z`) });
+    assert.equal(afterInactive.outcome, 'UNCHANGED');
+    assert.equal(await prisma.costingExchangeRate.count({ where: { effectiveFrom: new Date(`${DAY}T00:00:00Z`) } }), 3);
   });
 
   it('LME: an import in review with copper and aluminium cash; never approved or published; no duplicate', async () => {
@@ -107,6 +114,13 @@ describe('market prices in the database: drafts only, no duplicates, run status'
     const again = await refreshMarketPrices('LME', { by: 'user', actor }, deps);
     assert.equal(again.outcome, 'UNCHANGED');
     assert.equal(await prisma.marketMetalImportBatch.count({ where: { quoteDate: new Date(`${DAY}T00:00:00Z`) } }), 1);
+
+    // A Costing manager rejects the import: the same date and prices are not fetched again as a new draft.
+    await prisma.marketMetalPrice.updateMany({ where: { importBatchId: batch.id }, data: { status: 'REJECTED' } });
+    await prisma.marketMetalImportBatch.update({ where: { id: batch.id }, data: { status: 'REJECTED' } });
+    const afterReject = await refreshMarketPrices('LME', { by: 'user', actor }, { ...deps, now: () => new Date(`${DAY}T14:00:00Z`) });
+    assert.equal(afterReject.outcome, 'UNCHANGED', afterReject.message);
+    assert.equal(await prisma.marketMetalImportBatch.count({ where: { quoteDate: new Date(`${DAY}T00:00:00Z`) } }), 1, 'the rejection sticks');
   });
 
   it('one run of a kind at a time', async () => {

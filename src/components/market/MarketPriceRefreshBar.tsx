@@ -20,7 +20,7 @@ const OUTCOME_TONE: Record<MarketRefreshOutcome['outcome'], string> = {
 
 /**
  * The market source of a price screen: the date and source of the last fetched prices, a failed fetch said plainly
- * (the last good prices stay), when the prices are fetched on their own, and "Refresh from market" for the people
+ * (nothing is changed; fetched prices are drafts until approved), when the prices are fetched on their own, and "Refresh from market" for the people
  * who may manage these prices (the server checks it too).
  */
 export const MarketPriceRefreshBar: React.FC<MarketPriceRefreshBarProps> = ({ kind, token, onRefreshed }) => {
@@ -32,7 +32,7 @@ export const MarketPriceRefreshBar: React.FC<MarketPriceRefreshBarProps> = ({ ki
       </p>
     ) : null;
   }
-  const failure = failureLine(view.status);
+  const failure = failureLine(kind, view.status);
   return (
     <div className="flex flex-wrap items-start justify-between gap-3 border border-slate-200 bg-slate-50 px-3 py-2 text-xs" data-testid={`market-price-${kind}`}>
       <div className="min-w-0 space-y-0.5">

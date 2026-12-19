@@ -50,7 +50,7 @@ before(async () => {
         refreshed.push({ kind, actor: actor.name || '' });
         return { kind, outcome: kind === 'FX' ? 'CREATED' : 'BUSY', message: 'done', date: '2026-12-20', created: [], status: emptyKindStatus() };
       },
-      settings: () => ({ enabled: true, fxHour: 9, lmeHour: 15 }),
+      settings: () => ({ enabled: true, fxHour: 9, fxUntilHour: 16, lmeHour: 15 }),
     })
   );
   await new Promise<void>((resolve) => {
@@ -75,7 +75,7 @@ describe('market price routes', () => {
     assert.equal(body.kind, 'FX');
     assert.equal(body.source, 'Central Bank of Egypt');
     assert.equal(body.canRefresh, true);
-    assert.deepEqual(body.schedule, { enabled: true, fxHour: 9, lmeHour: 15 });
+    assert.deepEqual(body.schedule, { enabled: true, fxHour: 9, fxUntilHour: 16, lmeHour: 15 });
     assert.equal((body.status as { lastGood: { date: string } }).lastGood.date, '2026-12-20');
     assert.equal(((await (await get('costing', 'LME')).json()) as { canRefresh: boolean }).canRefresh, true);
 

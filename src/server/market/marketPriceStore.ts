@@ -15,7 +15,7 @@ import {
   type MarketPriceKind,
   type MarketPriceStatus,
 } from '../../domain/market/marketPriceStatus';
-import { lmeTableText, type FxDraft, type MarketPriceStore, type MetalDraft } from './marketPriceService';
+import { fxDraftAlreadyStored, lmeTableText, metalDraftAlreadyStored, type FxDraft, type MarketPriceStore, type MetalDraft } from './marketPriceService';
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -23,8 +23,6 @@ function requirePrisma() {
   return prisma;
 }
 
-const SAME = 1e-9;
-const close = (a: unknown, b: number) => a != null && Math.abs(Number(a) - b) <= SAME * Math.max(1, Math.abs(b));
 const utcDay = (day: string) => new Date(`${day}T00:00:00Z`);
 
 /**
@@ -74,11 +72,14 @@ export const prismaMarketPriceStore: MarketPriceStore = {
     await changeStatus((current) => ({ ...current, [kind]: update(current[kind]) }));
   },
 
+  // Any state: a rate of the same pair, date and values (draft, submitted, approved, active, inactive or superseded)
+  // is not fetched again as a new draft. The rate table has no REJECTED state; a rate a Costing manager takes out of
+  // use stays stored, so its value is not drafted again either (as a rejected LME import below).
   async fxRateStored(draft: FxDraft) {
     const rows = await requirePrisma().costingExchangeRate.findMany({
       where: { fromCurrency: draft.fromCurrency, toCurrency: draft.toCurrency, effectiveFrom: utcDay(draft.effectiveFrom) },
     });
-    return rows.some((r) => close(r.rate, draft.rate) && close(storedBuyRate(r), draft.buyRate));
+    return fxDraftAlreadyStored(rows.map((r) => ({ rate: r.rate, buyRate: storedBuyRate(r) })), draft);
   },
 
   async createFxDraft(draft: FxDraft, actor) {
@@ -98,24 +99,14 @@ export const prismaMarketPriceStore: MarketPriceStore = {
     return { id: created.id, code: created.code };
   },
 
+  // Any state of the import and its rows, REJECTED included, as for rates: a rejected LME import is not fetched again
+  // as a new draft for the same date and prices, so a Costing manager's rejection sticks.
   async metalPricesStored(draft: MetalDraft) {
     const rows = await requirePrisma().marketMetalPrice.findMany({
-      where: {
-        quoteDate: utcDay(draft.date),
-        instrument: { code: { in: ['COPPER', 'ALUMINIUM'] } },
-        status: { not: 'REJECTED' },
-        importBatch: { status: { not: 'REJECTED' } },
-      },
+      where: { quoteDate: utcDay(draft.date), instrument: { code: { in: ['COPPER', 'ALUMINIUM'] } } },
       select: { importBatchId: true, cashAsk: true, instrument: { select: { code: true } } },
     });
-    const byBatch = new Map<string, { cu: boolean; al: boolean }>();
-    for (const r of rows) {
-      const hit = byBatch.get(r.importBatchId) ?? { cu: false, al: false };
-      if (r.instrument.code === 'COPPER' && close(r.cashAsk, draft.CU)) hit.cu = true;
-      if (r.instrument.code === 'ALUMINIUM' && close(r.cashAsk, draft.AL)) hit.al = true;
-      byBatch.set(r.importBatchId, hit);
-    }
-    return [...byBatch.values()].some((h) => h.cu && h.al);
+    return metalDraftAlreadyStored(rows.map((r) => ({ importBatchId: r.importBatchId, instrumentCode: r.instrument.code, cashAsk: r.cashAsk })), draft);
   },
 
   async createMetalDraft(draft: MetalDraft, actor) {

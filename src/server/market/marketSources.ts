@@ -149,10 +149,17 @@ export function parseLme(html: string): OneFlowLmeParse {
   return { date, AL: num('Aluminium'), CU: num('Copper') };
 }
 
-/** The fetch the sources use; tests pass their own (synthetic pages, a refused request). */
-export type MarketFetch = (url: string, init: { headers: Record<string, string>; signal?: AbortSignal }) => Promise<{
+/** The fetch the sources use; tests pass their own (synthetic pages, a refused request, a redirect, a huge page). */
+export type MarketFetch = (
+  url: string,
+  init: { headers: Record<string, string>; signal?: AbortSignal; redirect?: 'manual' }
+) => Promise<{
   ok: boolean;
   status: number;
+  type?: string;
+  headers?: { get(name: string): string | null };
+  /** The body as a stream, read up to MAX_PAGE_BYTES; text() is used when there is none. */
+  body?: ReadableStream<Uint8Array> | null;
   text: () => Promise<string>;
 }>;
 
@@ -160,10 +167,47 @@ const defaultFetch: MarketFetch = (url, init) => fetch(url, init);
 
 export type MarketFetchResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
+/** A source page is read up to this size; a larger answer is refused (it is not the page we know). */
+export const MAX_PAGE_BYTES = 2 * 1024 * 1024;
+
+const TOO_LARGE = 'the answer is larger than 2 MB and was refused.';
+
+/** Reads the body, stopping (and refusing) past MAX_PAGE_BYTES. */
+async function readCapped(r: Awaited<ReturnType<MarketFetch>>): Promise<string> {
+  const declared = Number(r.headers?.get('content-length') ?? NaN);
+  if (Number.isFinite(declared) && declared > MAX_PAGE_BYTES) throw new Error(TOO_LARGE);
+  if (!r.body) {
+    const text = await r.text();
+    if (Buffer.byteLength(text, 'utf8') > MAX_PAGE_BYTES) throw new Error(TOO_LARGE);
+    return text;
+  }
+  const reader = r.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_PAGE_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      throw new Error(TOO_LARGE);
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
+}
+
+/**
+ * One source page. A redirect is not followed (redirect: 'manual'): the page we know is at its own address, and an
+ * answer that sends us elsewhere is a failure said plainly. The body is read up to 2 MB.
+ */
 async function fetchPage(url: string, headers: Record<string, string>, fetchImpl: MarketFetch): Promise<string> {
-  const r = await fetchImpl(url, { headers, signal: AbortSignal.timeout(30000) });
+  const r = await fetchImpl(url, { headers, signal: AbortSignal.timeout(30000), redirect: 'manual' });
+  if (r.type === 'opaqueredirect' || (r.status >= 300 && r.status < 400)) {
+    throw new Error(`it sent the request to another address (redirect, status ${r.status || 'unknown'}), which is not followed.`);
+  }
   if (!r.ok) throw new Error('HTTP ' + r.status);
-  return r.text();
+  return readCapped(r);
 }
 
 /** The CBE exchange rates now (OneFlow fetchRates). Never throws: a failure comes back with its reason. */

@@ -5,14 +5,18 @@
  * A fetch (the daily job, or "Refresh from market") saves what it found as drafts that go through the normal
  * approval (user decision): an exchange rate is created and submitted, never approved; an LME import is created in
  * review, never approved or published. A draft is made only when the value or the date changed: prices already
- * stored (same date and values, whatever their state) are not stored again. A failure changes no price: the last
- * good prices stay in use, and the run status says why it failed.
+ * stored (same date and values, whatever their state) are not stored again. That includes a REJECTED LME import and
+ * a rate taken out of use (the rate table has no REJECTED state): a value a Costing manager turned down is not
+ * fetched again as a new draft for the same date and values, so the decision sticks (a new date or a changed value
+ * is a new draft). A failure changes nothing, and the run status says
+ * why it failed. Fetched prices are drafts until approved: none is used before that.
  *
  * The database and the network are behind MarketPriceDeps, so the rules are tested without either.
  */
 import {
   MARKET_SOURCE_NAMES,
   emptyKindStatus,
+  keptAfterFailure,
   plainFetchError,
   type MarketKindStatus,
   type MarketLastGood,
@@ -20,7 +24,7 @@ import {
   type MarketPriceStatus,
   type MarketRunOutcome,
 } from '../../domain/market/marketPriceStatus';
-import { cairoClock, lmePageIsCurrent, previousLondonBusinessDay } from '../../domain/market/marketPriceSchedule';
+import { cairoClock, fxPageIsCurrent, latestCbeRateDay, lmePageIsCurrent, previousLondonBusinessDay } from '../../domain/market/marketPriceSchedule';
 import { fetchCbeRates, fetchWestmetallLme, type MarketFetch, type OneFlowFxDoc, type OneFlowLmeParse } from './marketSources';
 
 export interface MarketActor {
@@ -68,11 +72,11 @@ export interface MarketPriceStore {
   claimRun(kind: MarketPriceKind, now: Date, leaseMs: number): Promise<boolean>;
   /** Changes the kind's status (and frees the run). */
   saveKindStatus(kind: MarketPriceKind, update: (current: MarketKindStatus) => MarketKindStatus): Promise<void>;
-  /** True when the table already has this pair with this date and these values (any state). */
+  /** True when the table already has this pair with this date and these values (any state, taken out of use too). */
   fxRateStored(draft: FxDraft): Promise<boolean>;
   /** Creates the draft rate and submits it for approval (never approves it). */
   createFxDraft(draft: FxDraft, actor: MarketActor): Promise<{ id: string; code: string }>;
-  /** True when an LME import already has copper and aluminium at these cash prices on this date. */
+  /** True when an LME import already has copper and aluminium at these cash prices on this date (any state, REJECTED too). */
   metalPricesStored(draft: MetalDraft): Promise<boolean>;
   /** Creates the LME import in review (never approves or publishes it). */
   createMetalDraft(draft: MetalDraft, actor: MarketActor): Promise<{ id: string }>;
@@ -132,8 +136,34 @@ export function lmeTableText(d: MetalDraft): string {
   ].join('\n');
 }
 
-function keptSentence(current: MarketKindStatus): string {
-  return current.lastGood ? `The prices of ${current.lastGood.date} stay in use.` : 'No price was stored from the market yet.';
+const SAME = 1e-9;
+const close = (a: unknown, b: number) => a != null && Math.abs(Number(a) - b) <= SAME * Math.max(1, Math.abs(b));
+
+/**
+ * True when one of the stored rates of the pair and date (any state: draft, submitted, approved, inactive, …; the
+ * rate table has no REJECTED state) has the draft's rate and buy rate. A rate taken out of use counts on purpose: the
+ * same value for the same date is not fetched again as a new draft, so a Costing manager's decision sticks.
+ */
+export function fxDraftAlreadyStored(rows: ReadonlyArray<{ rate: unknown; buyRate: unknown }>, draft: Pick<FxDraft, 'rate' | 'buyRate'>): boolean {
+  return rows.some((r) => close(r.rate, draft.rate) && close(r.buyRate, draft.buyRate));
+}
+
+/**
+ * True when one LME import (any state of the import and of its rows, rejected too) has copper and aluminium at the
+ * draft's cash prices for that date. As for rates, a rejected import counts on purpose, so the rejection sticks.
+ */
+export function metalDraftAlreadyStored(
+  rows: ReadonlyArray<{ importBatchId: string; instrumentCode: string; cashAsk: unknown }>,
+  draft: Pick<MetalDraft, 'CU' | 'AL'>
+): boolean {
+  const byBatch = new Map<string, { cu: boolean; al: boolean }>();
+  for (const r of rows) {
+    const hit = byBatch.get(r.importBatchId) ?? { cu: false, al: false };
+    if (r.instrumentCode === 'COPPER' && close(r.cashAsk, draft.CU)) hit.cu = true;
+    if (r.instrumentCode === 'ALUMINIUM' && close(r.cashAsk, draft.AL)) hit.al = true;
+    byBatch.set(r.importBatchId, hit);
+  }
+  return [...byBatch.values()].some((h) => h.cu && h.al);
 }
 
 /**
@@ -174,16 +204,20 @@ export async function refreshMarketPrices(kind: MarketPriceKind, trigger: Market
       const error = run.error;
       result = { kind, outcome: 'FAILED', message: '', date: null, created: [] };
       update = (current) => {
-        result.message = `${error} ${keptSentence(current)}`;
+        result.message = `${error} ${keptAfterFailure(kind, current)}`;
         return { ...base(current), lastOutcome: 'FAILED', error, lastMessage: result.message };
       };
     } else {
       const created = run.created;
       const outcome: MarketRunOutcome = created.length > 0 ? 'CREATED' : 'UNCHANGED';
       let message = run.message;
-      const current = kind === 'LME' && lmePageIsCurrent(run.date, today);
+      // The page shows the newest prices for today: the schedule stops for the day (okDay). Otherwise it tries again.
+      const current = kind === 'LME' ? lmePageIsCurrent(run.date, today) : fxPageIsCurrent(run.date, today);
       if (kind === 'LME' && !current) {
         message += ` The page still shows the prices of ${run.date}, not yet those of ${previousLondonBusinessDay(today)}; the daily fetch tries again every 15 minutes.`;
+      }
+      if (kind === 'FX' && !current) {
+        message += ` The page still shows the rates of ${run.date}, not yet those of ${latestCbeRateDay(today)}; the daily fetch tries again every 30 minutes.`;
       }
       const lastGood: MarketLastGood = { date: run.date, values: run.values, fetchedAt: startedAt.toISOString() };
       result = { kind, outcome, message, date: run.date, created };
@@ -194,7 +228,7 @@ export async function refreshMarketPrices(kind: MarketPriceKind, trigger: Market
         lastMessage: message,
         lastSuccessAt: startedAt.toISOString(),
         lastGood,
-        okDay: kind === 'LME' ? (current ? today : cur.okDay) : cur.okDay,
+        okDay: current ? today : cur.okDay,
       });
     }
   } catch (err) {
@@ -202,7 +236,7 @@ export async function refreshMarketPrices(kind: MarketPriceKind, trigger: Market
     const error = `Saving the fetched prices failed: ${err instanceof Error ? err.message : String(err)}`;
     result = { kind, outcome: 'FAILED', message: '', date: null, created: [] };
     update = (current) => {
-      result.message = `${error} ${keptSentence(current)}`;
+      result.message = `${error} ${keptAfterFailure(kind, current)}`;
       return { ...base(current), lastOutcome: 'FAILED', error, lastMessage: result.message };
     };
   }

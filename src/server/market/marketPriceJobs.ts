@@ -1,17 +1,20 @@
 /**
  * The daily market price fetch on the job runner. The worker looks every minute (tickMarketPriceSchedule) and queues a
- * MARKET_PRICE_FETCH job when one is due (marketPriceSchedule.ts): exchange rates once on a working-day morning, LME
- * prices from 15:00 every 15 minutes until the page shows the previous London business day. The job key is per day
- * (FX) or per 15-minute slot (LME), so several workers queue it once. Env:
+ * MARKET_PRICE_FETCH job when one is due (marketPriceSchedule.ts): exchange rates on working days from 09:00 every
+ * 30 minutes until the CBE page shows the day's rates (last try before 16:00), LME prices from 15:00 every 15 minutes
+ * until the page shows the previous London business day. The job key is per 30-minute slot (FX) or 15-minute slot
+ * (LME), so several workers queue it once, and a run that failed or found another run going (BUSY) is tried again in
+ * the next slot. Env:
  *   MARKET_PRICE_AUTO_FETCH=off   turns the schedule off ("Refresh from market" still works)
- *   MARKET_FX_HOUR (default 9), MARKET_LME_HOUR (default 15)   Cairo hours
+ *   MARKET_FX_HOUR (default 9), MARKET_FX_UNTIL_HOUR (default 16), MARKET_LME_HOUR (default 15)   Cairo hours
  */
 import { enqueueJob } from '../jobs/jobQueue';
 import {
   FX_HOUR_DEFAULT,
+  FX_UNTIL_HOUR_DEFAULT,
   LME_HOUR_DEFAULT,
-  cairoClock,
   fxFetchDue,
+  fxRetrySlot,
   hourSetting,
   lmeFetchDue,
   lmeRetrySlot,
@@ -26,13 +29,17 @@ export const MARKET_PRICE_JOB = 'MARKET_PRICE_FETCH';
 export interface MarketScheduleSettings {
   enabled: boolean;
   fxHour: number;
+  /** No scheduled exchange-rate try from this hour on (always after fxHour). */
+  fxUntilHour: number;
   lmeHour: number;
 }
 
 export function marketScheduleSettings(env: NodeJS.ProcessEnv = process.env): MarketScheduleSettings {
+  const fxHour = hourSetting(env.MARKET_FX_HOUR, FX_HOUR_DEFAULT);
   return {
     enabled: marketAutoFetchEnabled(env.MARKET_PRICE_AUTO_FETCH),
-    fxHour: hourSetting(env.MARKET_FX_HOUR, FX_HOUR_DEFAULT),
+    fxHour,
+    fxUntilHour: Math.max(hourSetting(env.MARKET_FX_UNTIL_HOUR, FX_UNTIL_HOUR_DEFAULT), fxHour + 1),
     lmeHour: hourSetting(env.MARKET_LME_HOUR, LME_HOUR_DEFAULT),
   };
 }
@@ -41,7 +48,7 @@ export function marketScheduleSettings(env: NodeJS.ProcessEnv = process.env): Ma
 export function dueMarketJobs(now: Date, status: MarketPriceStatus, settings: MarketScheduleSettings): Array<{ kind: MarketPriceKind; key: string }> {
   if (!settings.enabled) return [];
   const out: Array<{ kind: MarketPriceKind; key: string }> = [];
-  if (fxFetchDue(now, status.FX, settings.fxHour)) out.push({ kind: 'FX', key: `${MARKET_PRICE_JOB}:FX:${cairoClock(now).day}` });
+  if (fxFetchDue(now, status.FX, settings.fxHour, settings.fxUntilHour)) out.push({ kind: 'FX', key: `${MARKET_PRICE_JOB}:FX:${fxRetrySlot(now)}` });
   if (lmeFetchDue(now, status.LME, settings.lmeHour)) out.push({ kind: 'LME', key: `${MARKET_PRICE_JOB}:LME:${lmeRetrySlot(now)}` });
   return out;
 }

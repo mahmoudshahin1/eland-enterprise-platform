@@ -1,10 +1,10 @@
 /**
  * The last market price fetch per kind (exchange rates from the Central Bank of Egypt, LME cash prices from
- * Westmetall): when it ran, by whom, what it found and stored, why it failed, and the last good prices, which stay
- * in use when a fetch fails. Kept as one JSON value (AdminSetting MARKET_PRICE_STATUS_KEY); the words shown on the
+ * Westmetall): when it ran, by whom, what it found and stored, why it failed, and the last prices fetched. Fetched
+ * prices are drafts until approved (they are never used before that), and a failed fetch changes nothing. Kept as one JSON value (AdminSetting MARKET_PRICE_STATUS_KEY); the words shown on the
  * screens are made here so every screen says the same. Pure domain: no Prisma / Express / React.
  */
-import { cairoClock } from './marketPriceSchedule';
+import { FX_UNTIL_HOUR_DEFAULT, cairoClock } from './marketPriceSchedule';
 
 export type MarketPriceKind = 'FX' | 'LME';
 export const MARKET_PRICE_KINDS: readonly MarketPriceKind[] = ['FX', 'LME'];
@@ -38,9 +38,13 @@ export interface MarketKindStatus {
   error: string | null;
   lastSuccessAt: string | null;
   lastGood: MarketLastGood | null;
-  /** FX: the Cairo day the morning fetch ran. */
+  /** FX: the Cairo day the schedule last ran (whatever its result). */
   scheduledDay: string | null;
-  /** LME: the Cairo day the page showed the previous London business day. */
+  /**
+   * The Cairo day the source already showed the newest prices, so the schedule stops for the day. FX: the CBE page
+   * showed that day's rates (or, on a weekend, the last working day's). LME: the page showed the previous London
+   * business day.
+   */
   okDay: string | null;
   /** A run is going on until then (ISO): a second press or job waits for it. */
   runningUntil: string | null;
@@ -125,25 +129,42 @@ export function plainFetchError(kind: MarketPriceKind, raw: string): string {
   return `${source} could not be read: ${raw}`;
 }
 
-/** The "last updated" line of a screen: the date of the prices, their source and when they were fetched. */
+const pricesNoun = (kind: MarketPriceKind) => (kind === 'FX' ? 'rates' : 'prices');
+
+/**
+ * The "last updated" line of a screen: the date of the prices last fetched, their source and when they were fetched.
+ * Fetched prices are drafts until approved, so the line never says they are in use.
+ */
 export function lastUpdatedLine(kind: MarketPriceKind, status: MarketKindStatus): string {
   const source = MARKET_SOURCE_NAMES[kind];
   if (!status.lastGood) return `Not fetched from ${source} yet.`;
-  const what = kind === 'FX' ? 'Rates of' : 'Prices of';
-  return `${what} ${status.lastGood.date} from ${source}, last fetched ${cairoDateTime(status.lastGood.fetchedAt)} (Cairo time).`;
+  return `Last fetched: ${pricesNoun(kind)} of ${status.lastGood.date} from ${source}, on ${cairoDateTime(status.lastGood.fetchedAt)} (Cairo time) (drafts until approved).`;
 }
 
-/** The failure line, when the last fetch failed: when, why, and that the last good price stays. */
-export function failureLine(status: MarketKindStatus): string | null {
+/**
+ * What a failed fetch leaves: nothing was changed, and the last prices fetched (drafts until approved). Said the same
+ * on the screen and in the result of the run.
+ */
+export function keptAfterFailure(kind: MarketPriceKind, status: Pick<MarketKindStatus, 'lastGood'>): string {
+  const source = MARKET_SOURCE_NAMES[kind];
+  return status.lastGood
+    ? `Nothing was changed. The last ${pricesNoun(kind)} fetched from ${source} are of ${status.lastGood.date} (drafts until approved).`
+    : `Nothing was changed. No ${pricesNoun(kind)} were fetched from ${source} yet.`;
+}
+
+/** The failure line, when the last fetch failed: when, why, and that nothing was changed. */
+export function failureLine(kind: MarketPriceKind, status: MarketKindStatus): string | null {
   if (status.lastOutcome !== 'FAILED' || !status.error || !status.lastAttemptAt) return null;
-  const kept = status.lastGood ? `The prices of ${status.lastGood.date} stay in use.` : 'No price was stored from the market yet.';
-  return `The last fetch (${cairoDateTime(status.lastAttemptAt)}) failed: ${status.error} ${kept}`;
+  return `The last fetch (${cairoDateTime(status.lastAttemptAt)}) failed: ${status.error} ${keptAfterFailure(kind, status)}`;
 }
 
 /** When the prices are fetched on their own, as one line (or that the daily fetch is off). */
-export function scheduleLine(kind: MarketPriceKind, schedule: { enabled: boolean; fxHour: number; lmeHour: number }): string {
+export function scheduleLine(
+  kind: MarketPriceKind,
+  schedule: { enabled: boolean; fxHour: number; lmeHour: number; fxUntilHour?: number }
+): string {
   if (!schedule.enabled) return 'The daily fetch is off. Use Refresh from market to fetch now.';
   return kind === 'FX'
-    ? `Fetched on its own Sunday to Thursday at ${schedule.fxHour}:00 (Cairo time). New rates are saved as drafts and submitted for approval.`
+    ? `Fetched on its own Sunday to Thursday from ${schedule.fxHour}:00 (Cairo time), every 30 minutes until the day's rates show, last try before ${schedule.fxUntilHour ?? FX_UNTIL_HOUR_DEFAULT}:00. New rates are saved as drafts and submitted for approval.`
     : `Fetched on its own Sunday to Thursday from ${schedule.lmeHour}:00 (Cairo time), every 15 minutes until the new prices show. New prices are saved as an import in review.`;
 }

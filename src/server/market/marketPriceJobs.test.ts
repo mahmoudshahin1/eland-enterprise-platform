@@ -10,24 +10,31 @@ import { emptyKindStatus, type MarketPriceStatus } from '../../domain/market/mar
 
 const cairo = (day: string, hhmm: string) => new Date(`${day}T${hhmm}:00+02:00`);
 const fresh = (): MarketPriceStatus => ({ FX: emptyKindStatus(), LME: emptyKindStatus() });
-const ON = { enabled: true, fxHour: 9, lmeHour: 15 };
+const ON = { enabled: true, fxHour: 9, fxUntilHour: 16, lmeHour: 15 };
 
-test('a working-day morning queues the exchange rates once (one key per Cairo day)', () => {
-  assert.deepEqual(dueMarketJobs(cairo('2026-12-20', '09:01'), fresh(), ON), [{ kind: 'FX', key: `${MARKET_PRICE_JOB}:FX:2026-12-20` }]);
+test('exchange rates are queued per 30-minute slot from 09:00 until the day is ok, last slot before 16:00', () => {
+  assert.deepEqual(dueMarketJobs(cairo('2026-12-20', '09:01'), fresh(), ON), [{ kind: 'FX', key: `${MARKET_PRICE_JOB}:FX:2026-12-20T09:00` }]);
+  // The 09:00 run failed, found the page on older rates, or found another run going (BUSY): okDay unchanged.
   const ran = fresh();
   ran.FX.scheduledDay = '2026-12-20';
-  assert.deepEqual(dueMarketJobs(cairo('2026-12-20', '10:00'), ran, ON), []);
+  ran.FX.lastOutcome = 'FAILED';
+  assert.deepEqual(dueMarketJobs(cairo('2026-12-20', '09:20'), ran, ON), [{ kind: 'FX', key: `${MARKET_PRICE_JOB}:FX:2026-12-20T09:00` }], 'the same slot: the queue keeps one job');
+  assert.deepEqual(dueMarketJobs(cairo('2026-12-20', '09:31'), ran, ON), [{ kind: 'FX', key: `${MARKET_PRICE_JOB}:FX:2026-12-20T09:30` }], 'the next slot tries again');
+  const ok = fresh();
+  ok.FX.okDay = '2026-12-20';
+  assert.deepEqual(dueMarketJobs(cairo('2026-12-20', '10:00'), ok, ON), [], 'the day\'s rates were seen');
+  assert.deepEqual(dueMarketJobs(cairo('2026-12-20', '16:00'), ran, { ...ON, lmeHour: 23 }), [], 'no FX try from 16:00');
   assert.deepEqual(dueMarketJobs(cairo('2026-12-18', '10:00'), fresh(), ON), [], 'Friday');
 });
 
 test('from 15:00 the LME prices are queued per 15-minute slot until the page is current', () => {
   const now = cairo('2026-12-17', '15:20');
   assert.deepEqual(
-    dueMarketJobs(now, { ...fresh(), FX: { ...emptyKindStatus(), scheduledDay: '2026-12-17' } }, ON),
+    dueMarketJobs(now, { ...fresh(), FX: { ...emptyKindStatus(), okDay: '2026-12-17' } }, ON),
     [{ kind: 'LME', key: `${MARKET_PRICE_JOB}:LME:2026-12-17T15:15` }]
   );
   const ok = fresh();
-  ok.FX.scheduledDay = '2026-12-17';
+  ok.FX.okDay = '2026-12-17';
   ok.LME.okDay = '2026-12-17';
   assert.deepEqual(dueMarketJobs(now, ok, ON), []);
 });
@@ -46,8 +53,12 @@ test('turned off, nothing is queued', async () => {
   assert.deepEqual(kinds, []);
   assert.equal(queued.length, 0);
   assert.equal(marketScheduleSettings({ MARKET_PRICE_AUTO_FETCH: 'off' } as NodeJS.ProcessEnv).enabled, false);
-  assert.deepEqual(marketScheduleSettings({} as NodeJS.ProcessEnv), { enabled: true, fxHour: 9, lmeHour: 15 });
-  assert.deepEqual(marketScheduleSettings({ MARKET_FX_HOUR: '8', MARKET_LME_HOUR: '16' } as NodeJS.ProcessEnv), { enabled: true, fxHour: 8, lmeHour: 16 });
+  assert.deepEqual(marketScheduleSettings({} as NodeJS.ProcessEnv), { enabled: true, fxHour: 9, fxUntilHour: 16, lmeHour: 15 });
+  assert.deepEqual(
+    marketScheduleSettings({ MARKET_FX_HOUR: '8', MARKET_FX_UNTIL_HOUR: '12', MARKET_LME_HOUR: '16' } as NodeJS.ProcessEnv),
+    { enabled: true, fxHour: 8, fxUntilHour: 12, lmeHour: 16 }
+  );
+  assert.equal(marketScheduleSettings({ MARKET_FX_HOUR: '10', MARKET_FX_UNTIL_HOUR: '9' } as NodeJS.ProcessEnv).fxUntilHour, 11, 'the cut-off is always after the start');
 });
 
 test('the tick queues what is due with its key', async () => {
@@ -60,7 +71,7 @@ test('the tick queues what is due with its key', async () => {
   });
   assert.deepEqual(kinds, ['FX', 'LME']);
   assert.deepEqual(queued, [
-    { kind: 'FX', key: `${MARKET_PRICE_JOB}:FX:2026-12-20` },
+    { kind: 'FX', key: `${MARKET_PRICE_JOB}:FX:2026-12-20T15:00` },
     { kind: 'LME', key: `${MARKET_PRICE_JOB}:LME:2026-12-20T15:00` },
   ]);
 });

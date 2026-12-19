@@ -2,7 +2,7 @@
  * V2 quotation persistence — create, price, approve, issue, revise (Task 05F).
  */
 
-import { costingEngineOf, salesPriceCostBase } from '../domain/costing/salesPriceCostBase';
+import { costingEngineOf, salesPriceCostBase, withFreightOnTop } from '../domain/costing/salesPriceCostBase';
 import {
   offerLineToleranceLabel,
   offerToleranceClauseText,
@@ -237,6 +237,8 @@ async function loadLineReadinessInputs(
             materialCost: run.materialCost,
             manufacturingCost: run.manufacturingCost,
             costingEngine: costingEngineOf(runCalculation?.outputSnapshot),
+            costingOutputSnapshot: runCalculation?.outputSnapshot ?? null,
+            currency: run.currency,
           }
         : null,
       pricingSnapshot: quotationLine?.pricingSnapshot
@@ -745,13 +747,16 @@ export async function persistV2QuotationPricing(
     totalMaterialCost += matCost > 0 ? matCost : 0;
     // Owner decision (OneFlow): the price is built on materials + drums with the overheads when the CostSheet engine
     // costed the line (the run's manufacturingCost); other runs keep their material cost as the base. The snapshot and
-    // the line keep recording the material cost, as before.
-    const runBase = readinessLine?.costingRun ? salesPriceCostBase(readinessLine.costingRun) : null;
+    // the line keep recording the material cost, as before. Freight that costing included goes on top of the price
+    // after the margin and the discount (OneFlow: grand price = price + ship); the financial offer adds nothing for
+    // that shipment group, so the offer carries it once.
+    const runBase = readinessLine?.costingRun ? salesPriceCostBase(readinessLine.costingRun, quotation.currency) : null;
     const costBase = runBase?.basis === 'COSTSHEET_COST' ? runBase.cost : matCost;
+    const freight = runBase?.basis === 'COSTSHEET_COST' ? runBase.freight : 0;
 
     const customerId = quotation.customerMasterId || quotation.customerId;
     const context = await loadPricingResolutionContext(customerId, line.materialNumber);
-    const result = calculateCommercialSellingPrice(
+    const priced = calculateCommercialSellingPrice(
       {
         materialCost: costBase,
         currency: quotation.currency,
@@ -768,6 +773,7 @@ export async function persistV2QuotationPricing(
       },
       { approvedPricingRules: storedRules }
     );
+    const result = priced.success ? withFreightOnTop(priced, freight) : priced;
 
     if (!result.success || result.finalSellingPrice == null || result.baseSellingPrice == null) {
       throwCode(

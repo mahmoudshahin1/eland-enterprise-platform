@@ -796,7 +796,9 @@ async function checkCostingDone(
   checks.metal = metalInputs ? { quotes: metalInputs.quotes, required: metalInputs.required, patch: metalPatch } : null;
   for (const line of toCost) {
     // Costing's standard production length per drum row (entered before Costing done), for the costing and the plan.
-    const lengths = readDrumStandardLengths(inquiry.commercialMetadata, line.lineId);
+    // Read from inquiryMetadata, the same metadata the costing uses (scrap choices) and the Costing done conflict
+    // check compares with, not from a separate read of the quotation.
+    const lengths = readDrumStandardLengths(inquiryMetadata, line.lineId);
     line.prepared!.drumPlan.standardLengthsM = line.prepared!.drumPlan.mapped.lines.map((l) =>
       standardLengthOf(lengths, l.drumCode, Number(l.cuttingLengthM))
     );

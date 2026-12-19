@@ -1,6 +1,6 @@
 /**
  * When the market prices are fetched on their own (OneFlow fetchRates / lmeTick): working days Sunday to Thursday in
- * Cairo; exchange rates once from the morning hour; LME from 15:00 every 15 minutes until the page shows the
+ * Cairo; exchange rates from 09:00 every 30 minutes until the day's rates show (until 16:00); LME from 15:00 every 15 minutes until the page shows the
  * previous London business day.
  */
 import test from 'node:test';
@@ -8,7 +8,10 @@ import assert from 'node:assert/strict';
 import {
   cairoClock,
   fxFetchDue,
+  fxPageIsCurrent,
+  fxRetrySlot,
   hourSetting,
+  latestCbeRateDay,
   isCairoWorkingDay,
   lmeFetchDue,
   lmePageIsCurrent,
@@ -46,14 +49,30 @@ test('the previous London business day skips Saturday and Sunday', () => {
   assert.equal(lmePageIsCurrent('2026-12-16', '2026-12-17'), true);
 });
 
-test('exchange rates: once on a working-day morning, from the FX hour', () => {
+test('exchange rates: from 09:00 on working days, every 30 minutes until the day\'s rates show, last try before 16:00', () => {
   assert.equal(fxFetchDue(cairo('2026-12-20', '08:59'), {}), false, 'before 9:00');
   assert.equal(fxFetchDue(cairo('2026-12-20', '09:00'), {}), true);
-  assert.equal(fxFetchDue(cairo('2026-12-20', '16:00'), { scheduledDay: '2026-12-17' }), true, 'not run today yet');
-  assert.equal(fxFetchDue(cairo('2026-12-20', '09:30'), { scheduledDay: '2026-12-20' }), false, 'once a day');
+  assert.equal(fxFetchDue(cairo('2026-12-20', '09:30'), { scheduledDay: '2026-12-20' }), true, 'the schedule ran but the day is not ok: tried again');
+  assert.equal(fxFetchDue(cairo('2026-12-20', '09:30'), { okDay: '2026-12-20' }), false, 'the day\'s rates were seen: done for the day');
+  assert.equal(fxFetchDue(cairo('2026-12-20', '15:59'), { okDay: '2026-12-17' }), true, 'until the cut-off');
+  assert.equal(fxFetchDue(cairo('2026-12-20', '16:00'), { okDay: '2026-12-17' }), false, 'no try from 16:00');
+  assert.equal(fxFetchDue(cairo('2026-12-20', '17:00'), {}, 9, 18), true, 'another cut-off from the setting');
   assert.equal(fxFetchDue(cairo('2026-12-18', '10:00'), {}), false, 'Friday');
   assert.equal(fxFetchDue(cairo('2026-12-19', '10:00'), {}), false, 'Saturday');
   assert.equal(fxFetchDue(cairo('2026-12-20', '07:00'), {}, 7), true, 'another hour from the setting');
+  assert.equal(fxRetrySlot(cairo('2026-12-20', '09:29')), '2026-12-20T09:00');
+  assert.equal(fxRetrySlot(cairo('2026-12-20', '09:30')), '2026-12-20T09:30');
+  assert.equal(fxRetrySlot(cairo('2026-12-20', '15:59')), '2026-12-20T15:30');
+});
+
+test('the CBE publishes on working days: on a weekend the last working day\'s rates are the newest', () => {
+  assert.equal(latestCbeRateDay('2026-12-20'), '2026-12-20', 'Sunday is a working day');
+  assert.equal(latestCbeRateDay('2026-12-17'), '2026-12-17', 'Thursday');
+  assert.equal(latestCbeRateDay('2026-12-18'), '2026-12-17', 'Friday -> Thursday');
+  assert.equal(latestCbeRateDay('2026-12-19'), '2026-12-17', 'Saturday -> Thursday');
+  assert.equal(fxPageIsCurrent('2026-12-20', '2026-12-20'), true);
+  assert.equal(fxPageIsCurrent('2026-12-17', '2026-12-20'), false, 'Sunday morning, still Thursday\'s rates');
+  assert.equal(fxPageIsCurrent('2026-12-17', '2026-12-19'), true, 'Saturday: Thursday\'s rates are the newest');
 });
 
 test('LME: from 15:00 Cairo, every 15 minutes until the page shows the previous London business day', () => {

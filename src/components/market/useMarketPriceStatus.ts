@@ -7,7 +7,7 @@ export interface MarketPriceStatusView {
   source: string;
   status: MarketKindStatus;
   canRefresh: boolean;
-  schedule: { enabled: boolean; fxHour: number; lmeHour: number };
+  schedule: { enabled: boolean; fxHour: number; lmeHour: number; fxUntilHour?: number };
 }
 
 /** What POST /api/market-prices/refresh answers. */

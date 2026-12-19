@@ -3,7 +3,7 @@
  */
 
 import { getPrisma } from './db';
-import { costBaseLabel, costingEngineOf, pricingBoundaryNote, salesPriceCostBase } from '../domain/costing/salesPriceCostBase';
+import { costBaseLabel, costingEngineOf, pricingBoundaryNote, salesPriceCostBase, withFreightOnTop } from '../domain/costing/salesPriceCostBase';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
 import { loadV2InquiryScoped } from './v2InquiryConfigurationRepository';
@@ -31,6 +31,8 @@ export interface V2CommercialPricingPreview {
   costBaseBasis: 'COSTSHEET_COST' | 'MATERIAL_COST';
   /** How costBase is labelled on screen. */
   costBaseLabel: string;
+  /** Freight the CostSheet costing included, added on top of the price at cost (0 when none). */
+  freight: number;
   costingCurrency: string;
   pricingCurrency: string;
   finalSellingPrice: number | null;
@@ -85,13 +87,24 @@ export async function previewV2CommercialPricing(
         ? calculation
         : await prisma.costingCalculation.findUnique({ where: { id: line.costingCalculationId }, select: { outputSnapshot: true } })
       : null;
+  const costingCurrency = run?.currency ?? line.materialCostCurrency ?? inquiry.currency;
+  const pricingCurrency = (options?.pricingCurrency || inquiry.currency).toUpperCase();
+  // As the Price: freight the costing included goes on top, after the margin and the discount (no profit on freight).
   const base = run
-    ? salesPriceCostBase({ materialCost, manufacturingCost: run.manufacturingCost, costingEngine: costingEngineOf(runCalculation?.outputSnapshot) })
+    ? salesPriceCostBase(
+        {
+          materialCost,
+          manufacturingCost: run.manufacturingCost,
+          costingEngine: costingEngineOf(runCalculation?.outputSnapshot),
+          costingOutputSnapshot: runCalculation?.outputSnapshot,
+          currency: run.currency,
+        },
+        pricingCurrency
+      )
     : null;
   const costBaseBasis = base?.basis === 'COSTSHEET_COST' ? 'COSTSHEET_COST' : 'MATERIAL_COST';
   const costBase = base?.basis === 'COSTSHEET_COST' ? base.cost : materialCost;
-  const costingCurrency = run?.currency ?? line.materialCostCurrency ?? inquiry.currency;
-  const pricingCurrency = (options?.pricingCurrency || inquiry.currency).toUpperCase();
+  const freight = base?.basis === 'COSTSHEET_COST' ? base.freight : 0;
 
   const pricingRules = await prisma.commercialPricingRule.findMany({
     where: { isCurrent: true, workflowStatus: 'APPROVED' },
@@ -109,7 +122,7 @@ export async function previewV2CommercialPricing(
     requestedDiscountPercentage: options?.requestedDiscountPercentage,
   };
 
-  const result = calculateCommercialSellingPrice(request, {
+  const priced = calculateCommercialSellingPrice(request, {
     approvedPricingRules: pricingRules.map((r) => ({
       id: r.id,
       ruleCode: r.ruleCode,
@@ -131,10 +144,12 @@ export async function previewV2CommercialPricing(
       maxDiscountAllowed: r.maxDiscountAllowed != null ? Number(r.maxDiscountAllowed) : null,
     })),
   });
+  const result = priced.success ? withFreightOnTop(priced, freight) : priced;
 
   const preview: V2CommercialPricingPreview = {
     materialCost,
     costBase,
+    freight,
     costBaseBasis,
     costBaseLabel: costBaseLabel(costBaseBasis),
     costingCurrency,
@@ -162,6 +177,7 @@ export async function previewV2CommercialPricing(
       materialCost,
       costBase,
       costBaseBasis,
+      freight,
       costingCurrency,
       pricingCurrency,
       finalSellingPrice: preview.finalSellingPrice,

@@ -26,7 +26,7 @@ import {
 } from './salesPricingApproval';
 import { approvalClearedOnReprice, pricingStartsWaitingForApproval, salesPricingApprovalApplies } from '../domain/salesPricingApproval';
 import { isQuotationIssued } from '../domain/v2QuotationService';
-import { quotationLineCostBase } from '../domain/costing/salesPriceCostBase';
+import { quotationLineCostBase, withFreightOnTop } from '../domain/costing/salesPriceCostBase';
 import type { RequestActor } from './auth';
 
 function requirePrisma() {
@@ -682,11 +682,12 @@ export async function priceQuotation(
   const pricedLinesOutput: any[] = [];
 
   // The costing runs and calculations the lines carry: a CostSheet run of the line's own calculation prices on its
-  // manufacturing cost (materials + drums with the overheads), as the V2 Price does, so every price path agrees.
+  // manufacturing cost (materials + drums with the overheads), as the V2 Price does, so every price path agrees. The
+  // freight that costing included is added on top of the price, at cost (OneFlow: grand price = price + ship).
   const runIds = quotation.lines.map((l) => l.costingRunId).filter((id): id is string => Boolean(id));
   const calculationIds = quotation.lines.map((l) => l.costingCalculationId).filter((id): id is string => Boolean(id));
   const [linkedRuns, linkedCalculations] = await Promise.all([
-    runIds.length ? prisma.costingRun.findMany({ where: { id: { in: runIds } }, select: { id: true, materialCost: true, manufacturingCost: true, inquiryLineId: true, materialNumber: true } }) : [],
+    runIds.length ? prisma.costingRun.findMany({ where: { id: { in: runIds } }, select: { id: true, materialCost: true, manufacturingCost: true, currency: true, inquiryLineId: true, materialNumber: true } }) : [],
     calculationIds.length
       ? prisma.costingCalculation.findMany({
           where: { id: { in: calculationIds } },
@@ -705,14 +706,15 @@ export async function priceQuotation(
     }
     const linkedRun = linkedRuns.find((r) => r.id === line.costingRunId) ?? null;
     const linkedCalculation = linkedCalculations.find((c) => c.id === line.costingCalculationId) ?? null;
-    const costBase = quotationLineCostBase(matCost, linkedRun, linkedCalculation).cost;
+    const lineBase = quotationLineCostBase(matCost, linkedRun, linkedCalculation, quotation.currency);
+    const costBase = lineBase.cost;
 
     const customerId = quotation.customerId;
     const context = await loadPricingResolutionContext(
       quotation.customerMasterId || quotation.customerId,
       line.materialNumber
     );
-    const calcResult = calculateCommercialSellingPrice(
+    const priced = calculateCommercialSellingPrice(
       {
         materialCost: costBase,
         currency: quotation.currency,
@@ -727,6 +729,10 @@ export async function priceQuotation(
       },
       { approvedPricingRules: storedRules }
     );
+
+    // Freight the costing included goes on top after the margin and the discount (no profit on freight); the
+    // financial offer adds nothing for that shipment group, so the offer carries it once.
+    const calcResult = priced.success ? withFreightOnTop(priced, lineBase.freight) : priced;
 
     if (!calcResult.success) {
       const err = new Error(`Pricing calculation blocked for line #${line.lineNumber}: ${calcResult.blockingReasons.join('; ')}`);

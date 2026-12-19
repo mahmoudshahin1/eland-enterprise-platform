@@ -1,12 +1,13 @@
 /**
  * The market price service with an injected fetch (synthetic pages written here, the same shape as the live ones;
- * a refused request; a block page) and an in-memory store: drafts only, only when the value or date changed, a
- * failure keeps the last good prices, one run at a time, and the LME "previous London business day" rule.
+ * a refused request; a block page; a redirect; a huge page) and an in-memory store: drafts only, only when the value
+ * or date changed (a rejected value is not fetched again), a failure changes nothing, one run at a time, the FX "day's
+ * rates" and the LME "previous London business day" rules.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { refreshMarketPrices, lmeTableText, metalDraftOf, MARKET_SCHEDULE_ACTOR, type FxDraft, type MarketActor, type MarketPriceStore, type MetalDraft } from './marketPriceService';
-import type { MarketFetch } from './marketSources';
+import { fxDraftAlreadyStored, metalDraftAlreadyStored, refreshMarketPrices, lmeTableText, metalDraftOf, MARKET_SCHEDULE_ACTOR, type FxDraft, type MarketActor, type MarketPriceStore, type MetalDraft } from './marketPriceService';
+import { MAX_PAGE_BYTES, fetchCbeRates, fetchWestmetallLme, type MarketFetch } from './marketSources';
 import { emptyKindStatus, type MarketKindStatus, type MarketPriceKind, type MarketPriceStatus } from '../../domain/market/marketPriceStatus';
 import { parseLmeOfficialPriceTable } from '../../domain/lmeOfficialPriceImport';
 
@@ -137,13 +138,18 @@ test('FX: a refused request (HTTP 403) changes no price, keeps the last good one
   await refreshMarketPrices('FX', costing, { fetch: pages({ body: cbePage('17/12/2026') }), now: at('2026-12-17T07:00:00Z'), store });
   const r = await refreshMarketPrices('FX', { by: 'schedule' }, { fetch: pages({ status: 403, body: 'Forbidden' }), now: at('2026-12-20T07:00:00Z'), store });
   assert.equal(r.outcome, 'FAILED');
-  assert.equal(r.message, 'The Central Bank of Egypt page refused the request (HTTP 403). The prices of 2026-12-17 stay in use.');
+  assert.equal(
+    r.message,
+    'The Central Bank of Egypt page refused the request (HTTP 403). Nothing was changed. The last rates fetched from Central Bank of Egypt are of 2026-12-17 (drafts until approved).'
+  );
+  assert.doesNotMatch(r.message, /in use/, 'fetched rates are drafts until approved, never "in use"');
   assert.equal(store.fx.length, 3, 'nothing new stored');
   assert.equal(store.status.FX.error, 'The Central Bank of Egypt page refused the request (HTTP 403).');
   assert.equal(store.status.FX.lastGood?.date, '2026-12-17', 'the last good prices are kept');
   assert.equal(store.status.FX.lastSuccessAt, '2026-12-17T07:00:00.000Z');
   assert.equal(store.status.FX.lastBy, MARKET_SCHEDULE_ACTOR.name);
-  assert.equal(store.status.FX.scheduledDay, '2026-12-20', 'the morning run counts as done for the day');
+  assert.equal(store.status.FX.scheduledDay, '2026-12-20', 'the schedule ran today');
+  assert.equal(store.status.FX.okDay, '2026-12-17', 'a failure is not an ok day for today: the next slot tries again');
   assert.equal(store.status.FX.runningUntil, null);
 });
 
@@ -152,7 +158,7 @@ test('FX: a block page (HTTP 200 without the rates) is a failure, not a price', 
   const r = await refreshMarketPrices('FX', costing, { fetch: pages({ body: BLOCK_PAGE }), now: at('2026-12-20T07:00:00Z'), store });
   assert.equal(r.outcome, 'FAILED');
   assert.match(r.message, /^The Central Bank of Egypt page did not show the prices \(Rates not found in the page \(found: none\)/);
-  assert.match(r.message, /No price was stored from the market yet\.$/);
+  assert.match(r.message, /Nothing was changed\. No rates were fetched from Central Bank of Egypt yet\.$/);
   assert.equal(store.fx.length, 0);
 });
 
@@ -209,7 +215,10 @@ test('LME: a refused request keeps the last good prices', async () => {
   await refreshMarketPrices('LME', costing, { fetch: pages({ body: lmePage('16. December 2026') }), now: at('2026-12-17T13:00:00Z'), store });
   const r = await refreshMarketPrices('LME', costing, { fetch: pages({ status: 403, body: BLOCK_PAGE }), now: at('2026-12-20T13:00:00Z'), store });
   assert.equal(r.outcome, 'FAILED');
-  assert.equal(r.message, 'The Westmetall page refused the request (HTTP 403). The prices of 2026-12-16 stay in use.');
+  assert.equal(
+    r.message,
+    'The Westmetall page refused the request (HTTP 403). Nothing was changed. The last prices fetched from Westmetall (LME official cash prices) are of 2026-12-16 (drafts until approved).'
+  );
   assert.equal(store.metals.length, 1);
   assert.equal(store.status.LME.lastGood?.date, '2026-12-16');
 });
@@ -226,4 +235,148 @@ test('the LME import text is read back by the import parser as copper and alumin
       ['ALUMINIUM', '2026-12-16', 2688, null],
     ]
   );
+});
+
+test('FX: the day is ok only when the page shows the day\'s rates; an older page is said and tried again', async () => {
+  const store = new MemoryStore();
+  // Sunday 20 Dec, 09:00 Cairo: the page still shows Thursday's rates.
+  const early = await refreshMarketPrices('FX', { by: 'schedule' }, { fetch: pages({ body: cbePage('17/12/2026') }), now: at('2026-12-20T07:00:00Z'), store });
+  assert.equal(early.outcome, 'CREATED', 'new values are still stored as drafts');
+  assert.match(early.message, /The page still shows the rates of 2026-12-17, not yet those of 2026-12-20; the daily fetch tries again every 30 minutes\.$/);
+  assert.equal(store.status.FX.okDay, null, 'not an ok day');
+  // 09:30: the day's rates show.
+  const later = await refreshMarketPrices('FX', { by: 'schedule' }, { fetch: pages({ body: cbePage('20/12/2026') }), now: at('2026-12-20T07:30:00Z'), store });
+  assert.equal(later.outcome, 'CREATED');
+  assert.doesNotMatch(later.message, /still shows/);
+  assert.equal(store.status.FX.okDay, '2026-12-20');
+  // A press on Friday: Thursday's rates are the newest the CBE publishes (weekend carry).
+  const friday = new MemoryStore();
+  await refreshMarketPrices('FX', costing, { fetch: pages({ body: cbePage('17/12/2026') }), now: at('2026-12-18T08:00:00Z'), store: friday });
+  assert.equal(friday.status.FX.okDay, '2026-12-18');
+});
+
+test('FX: a run that finds another one going (BUSY) changes nothing, so the next slot tries again', async () => {
+  const store = new MemoryStore();
+  store.status.FX.runningUntil = '2026-12-20T07:01:00.000Z';
+  const r = await refreshMarketPrices('FX', { by: 'schedule' }, { fetch: pages({ body: cbePage('20/12/2026') }), now: at('2026-12-20T07:00:00Z'), store });
+  assert.equal(r.outcome, 'BUSY');
+  assert.equal(store.status.FX.okDay, null);
+  assert.equal(store.status.FX.lastAttemptAt, null);
+});
+
+test('a rate taken out of use or a rejected LME import is not fetched again as a new draft for the same date and values', () => {
+  // The store hands every stored row of the pair and date (any state) to these checks: none is left out by its state.
+  assert.equal(fxDraftAlreadyStored([{ rate: '49.6', buyRate: '49.5' }], { rate: 49.6, buyRate: 49.5 }), true, 'a stored row (inactive) with the same values');
+  assert.equal(fxDraftAlreadyStored([{ rate: 49.6, buyRate: 49.4 }], { rate: 49.6, buyRate: 49.5 }), false, 'another buy rate is a new draft');
+  assert.equal(fxDraftAlreadyStored([], { rate: 49.6, buyRate: 49.5 }), false);
+  const rows = [
+    { importBatchId: 'rejected-batch', instrumentCode: 'COPPER', cashAsk: '11240.5' },
+    { importBatchId: 'rejected-batch', instrumentCode: 'ALUMINIUM', cashAsk: 2688 },
+  ];
+  assert.equal(metalDraftAlreadyStored(rows, { CU: 11240.5, AL: 2688 }), true, 'a rejected import with the same prices');
+  assert.equal(metalDraftAlreadyStored(rows, { CU: 11250, AL: 2688 }), false, 'a changed price is a new draft');
+  assert.equal(
+    metalDraftAlreadyStored([rows[0], { importBatchId: 'other', instrumentCode: 'ALUMINIUM', cashAsk: 2688 }], { CU: 11240.5, AL: 2688 }),
+    false,
+    'copper and aluminium must be in one import'
+  );
+});
+
+test('a draft taken out of use stays out: the same values are not drafted again', async () => {
+  const store = new MemoryStore();
+  await refreshMarketPrices('FX', costing, { fetch: pages({ body: cbePage('20/12/2026') }), now: at('2026-12-20T07:00:00Z'), store });
+  for (const r of store.fx) r.workflowStatus = 'INACTIVE';
+  const again = await refreshMarketPrices('FX', costing, { fetch: pages({ body: cbePage('20/12/2026') }), now: at('2026-12-20T08:00:00Z'), store });
+  assert.equal(again.outcome, 'UNCHANGED');
+  assert.equal(store.fx.length, 3);
+});
+
+/** A fetch that answers with a given status, headers and body (a stream when asked). */
+function answer(o: { status?: number; type?: string; headers?: Record<string, string>; body?: string; streamBytes?: number }) {
+  const seen: Array<{ redirect?: string }> = [];
+  const f: MarketFetch = async (_url, init) => {
+    seen.push({ redirect: init.redirect });
+    const status = o.status ?? 200;
+    let cancelled = false;
+    const stream =
+      o.streamBytes !== undefined
+        ? new ReadableStream<Uint8Array>({
+            pull(controller) {
+              if (cancelled) return;
+              controller.enqueue(new Uint8Array(256 * 1024).fill(97));
+            },
+            cancel() {
+              cancelled = true;
+              (f as unknown as { cancelled: boolean }).cancelled = true;
+            },
+          })
+        : null;
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      type: o.type,
+      headers: { get: (n: string) => o.headers?.[n.toLowerCase()] ?? null },
+      body: stream,
+      text: async () => o.body ?? '',
+    };
+  };
+  return Object.assign(f, { seen, cancelled: false });
+}
+
+test('a source page: a redirect is not followed and is a plain failure', async () => {
+  const moved = answer({ status: 302, headers: { location: 'https://elsewhere.example/' } });
+  const r = await fetchCbeRates(moved);
+  assert.deepEqual(moved.seen, [{ redirect: 'manual' }], 'asked not to follow redirects');
+  assert.equal(r.ok, false);
+  assert.match((r as { error: string }).error, /^it sent the request to another address \(redirect, status 302\), which is not followed\.$/);
+  const opaque = await fetchWestmetallLme(answer({ status: 0, type: 'opaqueredirect' }));
+  assert.equal(opaque.ok, false);
+  assert.match((opaque as { error: string }).error, /redirect/);
+
+  const store = new MemoryStore();
+  const run = await refreshMarketPrices('FX', costing, { fetch: answer({ status: 301 }), now: at('2026-12-20T07:00:00Z'), store });
+  assert.equal(run.outcome, 'FAILED');
+  assert.match(run.message, /^The Central Bank of Egypt page could not be read: it sent the request to another address \(redirect, status 301\)/);
+  assert.equal(store.fx.length, 0);
+});
+
+test('a source page is read up to 2 MB; a larger answer is refused', async () => {
+  const declared = await fetchCbeRates(answer({ headers: { 'content-length': String(MAX_PAGE_BYTES + 1) }, body: cbePage('20/12/2026') }));
+  assert.equal(declared.ok, false);
+  assert.match((declared as { error: string }).error, /larger than 2 MB/);
+
+  const streamed = answer({ streamBytes: Infinity });
+  const big = await fetchWestmetallLme(streamed);
+  assert.equal(big.ok, false);
+  assert.match((big as { error: string }).error, /larger than 2 MB/);
+  assert.equal(streamed.cancelled, true, 'the stream is stopped, not read to the end');
+
+  const text = await fetchCbeRates(answer({ body: 'x'.repeat(MAX_PAGE_BYTES + 1) }));
+  assert.equal(text.ok, false);
+  assert.match((text as { error: string }).error, /larger than 2 MB/);
+
+  const small = await fetchCbeRates(answer({ body: cbePage('20/12/2026') }));
+  assert.equal(small.ok, true, 'a normal page is read');
+});
+
+test('a normal page given as a stream is read whole', async () => {
+  const html = lmePage('16. December 2026');
+  const f: MarketFetch = async () => ({
+    ok: true,
+    status: 200,
+    body: new ReadableStream<Uint8Array>({
+      start(c) {
+        const bytes = new TextEncoder().encode(html);
+        c.enqueue(bytes.slice(0, 50));
+        c.enqueue(bytes.slice(50));
+        c.close();
+      },
+    }),
+    text: async () => {
+      throw new Error('not used');
+    },
+  });
+  const r = await fetchWestmetallLme(f);
+  assert.equal(r.ok, true);
+  assert.equal((r as { data: { CU: number } }).data.CU, 11240.5);
 });

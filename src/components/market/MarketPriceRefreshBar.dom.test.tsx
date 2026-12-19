@@ -15,7 +15,7 @@ import type { WorkspaceData } from '../costing/v3/useCostingWorkspaceData';
 
 const costing: TestUser = { id: 'c1', fullName: 'Cara Costing', roles: ['COSTING_USER'], permissions: { costingPricing: true } };
 
-const SCHEDULE = { enabled: true, fxHour: 9, lmeHour: 15 };
+const SCHEDULE = { enabled: true, fxHour: 9, fxUntilHour: 16, lmeHour: 15 };
 const good = (date: string, fetchedAt: string): MarketKindStatus => ({
   ...emptyKindStatus(),
   lastOutcome: 'UNCHANGED',
@@ -74,7 +74,7 @@ describe('Refresh from market: LME official prices (Master Data)', { skip }, () 
     await page.waitFor(() => Boolean(q('market-price-LME-last-updated')), 'the last-updated line');
     assert.equal(
       q('market-price-LME-last-updated')!.textContent,
-      'Prices of 2026-12-16 from Westmetall (LME official cash prices), last fetched 17 Dec 2026 15:00 (Cairo time).'
+      'Last fetched: prices of 2026-12-16 from Westmetall (LME official cash prices), on 17 Dec 2026 15:00 (Cairo time) (drafts until approved).'
     );
     assert.match(q('market-price-LME')!.textContent || '', /Fetched on its own Sunday to Thursday from 15:00 \(Cairo time\), every 15 minutes/);
     assert.equal(q('market-price-LME-failure'), null);
@@ -85,13 +85,13 @@ describe('Refresh from market: LME official prices (Master Data)', { skip }, () 
     await page.waitFor(() => Boolean(q('market-price-LME-outcome')), 'the outcome');
     assert.deepEqual(refreshCalls(dom.calls).map((c) => [c.method, c.body]), [['POST', { kind: 'LME' }]]);
     assert.match(q('market-price-LME-outcome')!.textContent || '', /^New LME import of 2026-12-17 in review/);
-    await page.waitFor(() => /Prices of 2026-12-17/.test(q('market-price-LME-last-updated')!.textContent || ''), 'the new date');
+    await page.waitFor(() => /prices of 2026-12-17/.test(q('market-price-LME-last-updated')!.textContent || ''), 'the new date');
     assert.equal(statusCalls(dom.calls).length, 2, 'the status is read again');
     assert.ok(importLoads() > before, 'the imports list is reloaded');
     await page.unmount();
   });
 
-  it('a failed fetch is said plainly and the last good prices stay', async () => {
+  it('a failed fetch is said plainly: nothing was changed, the last fetched prices are drafts until approved', async () => {
     const failed: MarketKindStatus = {
       ...good('2026-12-16', '2026-12-17T13:00:00Z'),
       lastOutcome: 'FAILED',
@@ -101,7 +101,13 @@ describe('Refresh from market: LME official prices (Master Data)', { skip }, () 
     const dom = routes({
       kind: 'LME',
       statuses: [good('2026-12-16', '2026-12-17T13:00:00Z'), failed],
-      refresh: { body: { outcome: 'FAILED', message: 'The Westmetall page refused the request (HTTP 403). The prices of 2026-12-16 stay in use.' } },
+      refresh: {
+        body: {
+          outcome: 'FAILED',
+          message:
+            'The Westmetall page refused the request (HTTP 403). Nothing was changed. The last prices fetched from Westmetall (LME official cash prices) are of 2026-12-16 (drafts until approved).',
+        },
+      },
     });
     restore = dom.restore;
     const page = await mount(<MarketMetalImportPanel />, '/internal/master-data?tab=metals');
@@ -110,10 +116,11 @@ describe('Refresh from market: LME official prices (Master Data)', { skip }, () 
     await page.waitFor(() => Boolean(q('market-price-LME-failure')), 'the failure line');
     assert.equal(
       q('market-price-LME-failure')!.textContent,
-      'The last fetch (20 Dec 2026 15:15) failed: The Westmetall page refused the request (HTTP 403). The prices of 2026-12-16 stay in use.'
+      'The last fetch (20 Dec 2026 15:15) failed: The Westmetall page refused the request (HTTP 403). Nothing was changed. The last prices fetched from Westmetall (LME official cash prices) are of 2026-12-16 (drafts until approved).'
     );
-    assert.match(q('market-price-LME-outcome')!.textContent || '', /HTTP 403\)\. The prices of 2026-12-16 stay in use\./);
-    assert.match(q('market-price-LME-last-updated')!.textContent || '', /^Prices of 2026-12-16/, 'the last good date is still shown');
+    assert.match(q('market-price-LME-outcome')!.textContent || '', /HTTP 403\)\. Nothing was changed\./);
+    assert.match(q('market-price-LME-last-updated')!.textContent || '', /^Last fetched: prices of 2026-12-16/, 'the last fetched date is still shown');
+    assert.doesNotMatch(q('market-price-LME')!.textContent || '', /in use/, 'never says fetched prices are in use');
     await page.unmount();
   });
 
@@ -152,6 +159,7 @@ describe('Refresh from market: Exchange Rates (Costing configuration)', { skip }
     );
     await page.waitFor(() => Boolean(q('market-price-FX-last-updated')), 'the last-updated line');
     assert.equal(q('market-price-FX-last-updated')!.textContent, 'Not fetched from Central Bank of Egypt yet.');
+    assert.match(q('market-price-FX')!.textContent || '', /from 9:00 \(Cairo time\), every 30 minutes until the day's rates show, last try before 16:00/);
     assert.equal(q('market-price-FX-refresh')!.textContent, 'Refresh from market');
     await page.click(q('market-price-FX-refresh')!);
     await page.waitFor(() => Boolean(q('market-price-FX-outcome')), 'the outcome');
@@ -159,7 +167,7 @@ describe('Refresh from market: Exchange Rates (Costing configuration)', { skip }
     assert.match(q('market-price-FX-outcome')!.textContent || '', /^New draft rates of 2026-12-20 submitted for approval/);
     assert.equal(
       q('market-price-FX-last-updated')!.textContent,
-      'Rates of 2026-12-20 from Central Bank of Egypt, last fetched 20 Dec 2026 09:05 (Cairo time).'
+      'Last fetched: rates of 2026-12-20 from Central Bank of Egypt, on 20 Dec 2026 09:05 (Cairo time) (drafts until approved).'
     );
     assert.equal(reloads, 1, 'the rates list is reloaded');
     await page.unmount();
