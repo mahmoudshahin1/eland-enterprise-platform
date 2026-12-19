@@ -58,8 +58,9 @@ available and was not used** for any of them.
 | 13 | X1 | `<final merge>` | `import:masters` no longer stops at the BOM step (b0a9777, 965909e, 0defd7e) |
 | 14 | X3 | `<final merge>` | Eland D3 e2e: the empty request list was the test order (59c797a) |
 | 15 | X2 | `<final merge>` | e2e Sales checks drive the one Sales quotation page up to Issue (943c4a9, 4758eee, bf90326) |
+| 16 | D1 | `<final merge>` | Final docs: test-run findings, accounts and test-count reconciliation (e57adec, e684725) |
 
-F1, X1, X3 and X2 reach `technical-office` together in one final merge (`<final merge>`), in that order.
+F1, X1, X3, X2 and D1 reach `technical-office` together in one final merge (`<final merge>`), in that order.
 
 ### 1. r4: cost preview before Costing done (5bbdaa9)
 - What changed: in the Costing box, "Run preview" runs the Costing done checks and the V2 costing as a dry run and
@@ -365,7 +366,7 @@ Which command seeds what:
 ## Outstanding issues
 - **Waiting for Ehab's decision: the copy notice (product bug; two checks red on purpose until then)**: after Copy to
   new version on the Sales quotation page no notice confirms the copy. `SalesQuotationPage` is mounted with
-  `key={inquiryId}` (`src/components/internal/SalesQuotationsView.tsx`), so opening the new version mounts it again
+  `key={editing.inquiryId}` (`src/components/internal/SalesQuotationsView.tsx`), so opening the new version mounts it again
   and the notice the copy sets ("V<n> created. It is with you as a draft.", `CommercialInquiryDetail.tsx`
   `handleCreateRevision`) is lost. The e2e check **SM10b** ("A notice confirms the copy", step `r2SalesManager`) and
   the DB click test "a notice on the page confirms the copy" (`WorkflowButton.db.test.tsx`) assert it and stay red,
@@ -449,14 +450,17 @@ Verification, in the order above:
     `MARKET_PRICE_AUTO_FETCH=off bash docs/handoff/e2e/server.sh`, run `bash docs/handoff/e2e/fresh.sh 2>&1 | tee e2e.log`
     in Git Bash or WSL, then `bash docs/handoff/e2e/stop.sh`; keep `.e2e-work/logs/last-report.json` (section 8.4).
 12. Sales-to-Issue: in `e2e.log`, the checks of `salesSendTO`, `salesOfferHeader`, `fullPathApproved`,
-    `fullPathNewCable` and `r2ManagerApprovePricing`; then on `energya_dev` with `npm run dev`, the path by hand
+    `fullPathNewCable` and `r2ManagerApprovePricing`; then set `DATABASE_URL` / `DATABASE_URL_UNPOOLED` back to `energya_dev` in this shell (TESTING_GUIDE section 4), run
+    `npm run dev` and do the path by hand
     (section 10.1 rows 2-15, 10.2 row 4).
 13. BOM, Drums and Costing on the fresh `eland_test` (section 8.7, part 4): migrate, seed, `npm run import:masters`,
     the SQL counts, `npm run import:masters` again and the same SQL, then `importCostSheetMasters.ts --apply` and the
     Estimate Setting query.
-14. Eland VIP request list: the `elandStageTrack` lines in `e2e.log`; then sign in as `customer.vip` on `energya_dev`
+14. Eland VIP request list: the `elandStageTrack` lines in `e2e.log`; then, with `DATABASE_URL` / `DATABASE_URL_UNPOOLED` set back to `energya_dev` in this shell and `npm run dev`
+    running, sign in as `customer.vip` (password: your `TEST_ACCOUNTS_PASSWORD`)
     (section 10.12 rows 1-3).
-15. `npx tsc --noEmit -p . > tsc-now.txt` then `node scripts/compareTscErrors.mjs tsc-now.txt` (expect "No new
+15. `npx tsc --noEmit -p . > tsc-now.txt` (Windows PowerShell: `npx tsc --noEmit -p . | Out-File -Encoding utf8 tsc-now.txt`,
+    because a plain `>` there writes UTF-16 and the comparison would read 0 errors) then `node scripts/compareTscErrors.mjs tsc-now.txt` (expect "No new
     errors", section 8.1); then `npm run build` (section 8.5).
 16. Report back, with baseline and new failures in two separate lists (section 8.7): the counts and every failing file
     or check of steps 10 and 11, the results of steps 12-15, anything by hand that differs from the expected result,

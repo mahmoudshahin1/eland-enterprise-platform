@@ -52,7 +52,7 @@ T1, B1, B2, F1, X1, X2 and X3, so without `allAccountsSignIn`, the B1/B2 steps a
   on the current page as before (HANDOVER_REPORT, block 15).
 - **Expected to fail until Ehab decides on the copy notice**: **SM10b** ("A notice confirms the copy", step
   `r2SalesManager`), and the DB click test "a notice on the page confirms the copy" in `WorkflowButton.db.test.tsx`.
-  The Sales quotation page is mounted again for the new version (`key={inquiryId}`) and drops the notice. They stay
+  The Sales quotation page is mounted again for the new version (`key={editing.inquiryId}`) and drops the notice. They stay
   red, not skipped (TESTING_GUIDE section 8.4).
 - **`costingPreview` and `costingScrap`** failed in that run; the test session linked them to the `npm run
   import:masters` BOM import bug, which is **fixed (X1**, TESTING_GUIDE section 6, step 2). A risk remains, waiting for

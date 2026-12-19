@@ -20,7 +20,7 @@ must be run on your machine.
 ## Order of a first full setup (checklist)
 
 Follow these top to bottom the first time. Each line names the section with the exact commands. Steps 1-13 use the
-development database `energya_dev`; steps 14-17 use the e2e database `eland_e2e`. Keep one shell open for steps 6-13
+development database `energya_dev`; steps 14-16 use the e2e database `eland_e2e`; step 17 goes back to `energya_dev`. Keep one shell open for steps 6-13
 (the variables of step 6 live only in that shell).
 
 1. Check the software: Node 22, npm 10, PostgreSQL 16 with `psql`, git; Git Bash or WSL on Windows (section 1).
@@ -52,7 +52,8 @@ development database `energya_dev`; steps 14-17 use the e2e database `eland_e2e`
     `MARKET_PRICE_AUTO_FETCH=off bash docs/handoff/e2e/server.sh` (section 8.4).
 16. `bash docs/handoff/e2e/fresh.sh 2>&1 | tee e2e.log`, then `bash docs/handoff/e2e/stop.sh` (section 8.4; read its
     notes on the checks expected to fail).
-17. `npm run build` (section 8.5), then the app by hand per role (sections 9 and 10) on `energya_dev`.
+17. Set `DATABASE_URL` and `DATABASE_URL_UNPOOLED` back to `energya_dev` in this shell (section 4), then `npm run build`
+    (section 8.5), then the app by hand per role (sections 9 and 10) on `energya_dev`.
 18. The final verification of round 12 and the report with baseline and new failures apart (section 8.7).
 
 ---
@@ -594,7 +595,7 @@ to the BOM import bug, fixed in X1; see the note below) and the Eland D3 request
 >
 > **Two of these checks are expected to fail until the product decides on the copy notice.** After Copy to new
 > version on the Sales quotation page, no notice confirms the copy: the page (`SalesQuotationPage`) is mounted with
-> `key={inquiryId}` (`src/components/internal/SalesQuotationsView.tsx`), so opening the new version mounts it again
+> `key={editing.inquiryId}` (`src/components/internal/SalesQuotationsView.tsx`), so opening the new version mounts it again
 > and the notice the copy sets ("V3 created. It is with you as a draft.", `CommercialInquiryDetail.tsx`,
 > `handleCreateRevision`) is lost. The old Sales list detail showed "Copied to a new version". The checks are the
 > e2e check **SM10b** ("A notice confirms the copy", step `r2SalesManager`) and the DB click test "a notice on the page
@@ -649,7 +650,8 @@ in Claude Code" (steps 10-16) are the same steps.
 3. **The Sales-to-Issue path**: in `e2e.log`, every check of `salesSendTO`, `salesOfferHeader`, `fullPathApproved`,
    `fullPathNewCable` and `r2ManagerApprovePricing` passes (Sales > Technical Office > Costing done > Create draft >
    Price > Approve pricing by a Sales manager > Issue, on the one Sales quotation page). Then once by hand on
-   `energya_dev` with `npm run dev`: section 10.1 rows 2-15 as `sales.local.1`, with the pricing approved by
+   `energya_dev`: first set `DATABASE_URL` and `DATABASE_URL_UNPOOLED` back to `energya_dev` in this shell (section 4),
+   then `npm run dev`: section 10.1 rows 2-15 as `sales.local.1`, with the pricing approved by
    `sales.local.manager` between rows 14 and 15 (section 10.2 row 4); the Technical Office and Costing steps in
    between as sections 10.3 and 10.5 describe.
 4. **BOM, Drums and Costing data on a fresh database** (`eland_test`, created empty in section 4). In a shell where
@@ -681,7 +683,8 @@ in Claude Code" (steps 10-16) are the same steps.
    sheet import uses its built-in defaults (section 6, step 3); pass `--dump <file> --seed <file>` for real figures.
 5. **The Eland VIP request list**: in `e2e.log`, the checks of `elandStageTrack` pass (it runs after `r2Customer`, which
    makes the Eland request); the step also prints the HTTP status and the requests it read. Then by hand on
-   `energya_dev` as `customer.vip`: section 10.12 rows 1-3 (send a request; it is listed with "Where your request is").
+   `energya_dev` (with `DATABASE_URL` and `DATABASE_URL_UNPOOLED` set back to `energya_dev` in this shell, section 4)
+   as `customer.vip`: section 10.12 rows 1-3 (send a request; it is listed with "Where your request is").
 6. **Typecheck and the production build**: section 8.1 (expect `[tsc] No new errors.`) and section 8.5
    (`npm run build`, no error).
 7. **Report**, with baseline failures and new failures in two separate lists.
@@ -840,7 +843,7 @@ Customer** has portal users (`customer.std`, `standard.test`); **Eland** (`C-ELA
 | 1 | Sign in | — | Customer portal; no Technical Office path or internal pages |
 | 2 | An issued offer | **Accept Offer** / **Request Clarification** (reason) / **Decline** (reason); **Download Offer PDF** | The decision is recorded as the customer's; Sales cannot record it for them |
 
-### 10.12 Eland (VIP) customer: `customer.vip`, `eland.cables` (password: `DEMO_CUSTOMER_PASSWORD` or the development default)
+### 10.12 Eland (VIP) customer: `customer.vip` (password: your `TEST_ACCOUNTS_PASSWORD`), `eland.cables` (`DEMO_CUSTOMER_PASSWORD` or the development default)
 | # | Screen | Press / do | Expected |
 |---|---|---|---|
 | 1 | Sign in | — | Eland customer portal; pages look and behave as before round 12 |
@@ -931,7 +934,7 @@ Menus and landing pages per role: `src/domain/internalNavPolicy.ts` (`ROLE_TABS`
   `elandStageTrack` because no step had made an Eland request yet (X3, test order; fixed in `fresh.sh`, section 8.4).
 - **Expected to fail until the product decides on the copy notice (waiting for Ehab's decision)**: e2e check SM10b
   and the `WorkflowButton.db.test.tsx` test "a notice on the page confirms the copy". After Copy to new version the
-  Sales quotation page is mounted again for the new version (`key={inquiryId}`) and drops the notice that confirms
+  Sales quotation page is mounted again for the new version (`key={editing.inquiryId}`) and drops the notice that confirms
   the copy (section 8.4).
 - **Steps the first run showed were missing from the instructions, now documented**: `ADMIN_SEED_PASSWORD` for the
   seed and the DB tests (section 6, step 1) and `scripts/importCostSheetMasters.ts --apply` for the Costing Estimate
