@@ -1043,9 +1043,10 @@ Menus and landing pages per role: `src/domain/internalNavPolicy.ts` (`ROLE_TABS`
 - **Fixed by Q1 (Ehab approved), to be confirmed by the DB test**: the customer clarification threads API
   (`/api/commercial/clarifications`, no screen uses it) now needs a signed-in user (401), staff need
   `COMMERCIAL:INQUIRY:VIEW` to read and `COMMERCIAL:INQUIRY:UPDATE` to open, answer or resolve (403), a customer
+  needs `CUSTOMER_PORTAL:INQUIRY:VIEW` to read and also `CUSTOMER_PORTAL:INQUIRY:UPDATE` to write (403), a customer
   reaches only its own company's threads (another company's thread is 404), the company of a new thread comes from its
-  inquiry or the customer's own company (no `CUST-ELAND-01` fallback), and only staff resolve, with `OPEN` or
-  `RESOLVED`. Tests: `src/server/technicalClarificationRoutes.test.ts` (pure, section 8.2) and
+  inquiry or the customer's own company (no `CUST-ELAND-01` fallback), only staff resolve, with `OPEN` or
+  `RESOLVED`, and a staff message is labelled with the author's role (not always `TECHNICAL_OFFICE`). Tests: `src/server/technicalClarificationRoutes.test.ts` (pure, section 8.2) and
   `src/server/technicalClarificationAccess.routes.db.test.ts` (DB, part of `npm run test:full`). Details:
   HANDOVER_REPORT, "Outstanding issues".
 - **Not run where it was built**: the Prisma engine download host was blocked in the cloud build environment, so the

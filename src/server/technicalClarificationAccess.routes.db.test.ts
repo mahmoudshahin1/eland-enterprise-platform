@@ -10,6 +10,7 @@ import { ensureIdentitySeed } from './identityService';
 import { signTestToken } from './auth';
 import { technicalClarificationRouter } from './technicalClarificationRoutes';
 import { randomTestPassword } from './testCredentials';
+import { ensureDefaultCustomerPortalPermissions } from './customerPortalPermissions';
 
 dotenv.config();
 
@@ -18,7 +19,8 @@ const hasDb = Boolean(process.env.DATABASE_URL);
 /**
  * Q1 regression against the database with real sign-in hydration: the clarification threads need a signed-in user,
  * staff need the inquiry permissions (Sales reads and writes, Finance Manager only reads, Planning nothing), a
- * customer reaches only its own company's CUSTOMER threads, a new thread's company comes from its inquiry or the
+ * customer needs the portal inquiry permissions (a narrowed CustomerUserPermission set is refused) and reaches only
+ * its own company's CUSTOMER threads, a new thread's company comes from its inquiry or the
  * customer's own company (never the body, never a fixed fallback), and only staff resolve with a known status.
  * Accounts get a random password placeholder (they never sign in with a password); everything created is removed.
  */
@@ -35,7 +37,7 @@ describe('clarification threads: access and company binding (Q1, database)', { s
     b: { id: '', code: '', inquiryId: '' },
   };
   const threads: Record<'a' | 'b' | 'internal' | 'request', string> = { a: '', b: '', internal: '', request: '' };
-  type Key = 'custA' | 'custB' | 'sales' | 'finance' | 'planning';
+  type Key = 'custA' | 'custB' | 'custCatalogOnly' | 'custReadOnly' | 'sales' | 'finance' | 'planning';
   const users = {} as Record<Key, { id: string; email: string; token: string }>;
 
   async function sessionToken(user: { id: string; fullName: string; email: string | null; userType: string }) {
@@ -63,7 +65,14 @@ describe('clarification threads: access and company binding (Q1, database)', { s
     company[key] = { id: customer.id, code, inquiryId: inquiry.id };
   }
 
-  async function createUser(key: Key, data: { userType: 'customer' | 'internal'; roleCode?: string; customerId?: string }) {
+  /**
+   * A customer link gets the default portal permissions (as every creation path seeds them) unless `portal` narrows
+   * the set, as a company owner can.
+   */
+  async function createUser(
+    key: Key,
+    data: { userType: 'customer' | 'internal'; roleCode?: string; customerId?: string; portal?: string[] }
+  ) {
     const prisma = getPrisma()!;
     const email = `${key}-${stamp}@test.local`.toLowerCase();
     const role = data.roleCode ? await prisma.role.findUniqueOrThrow({ where: { code: data.roleCode } }) : null;
@@ -77,8 +86,18 @@ describe('clarification threads: access and company binding (Q1, database)', { s
         ...(role ? { roles: { create: { roleId: role.id } } } : {}),
         ...(data.customerId ? { customerUsers: { create: { customerId: data.customerId, status: 'ACTIVE' } } } : {}),
       },
+      include: { customerUsers: { select: { id: true } } },
     });
     userIds.push(user.id);
+    for (const link of user.customerUsers) {
+      if (data.portal) {
+        await prisma.customerUserPermission.createMany({
+          data: data.portal.map((permissionCode) => ({ customerUserId: link.id, permissionCode, createdBy: 'test' })),
+        });
+      } else {
+        await ensureDefaultCustomerPortalPermissions(prisma, link.id, 'test');
+      }
+    }
     users[key] = { id: user.id, email, token: await sessionToken(user) };
   }
 
@@ -99,6 +118,12 @@ describe('clarification threads: access and company binding (Q1, database)', { s
     await createCompany('b');
     await createUser('custA', { userType: 'customer', customerId: company.a.id });
     await createUser('custB', { userType: 'customer', customerId: company.b.id });
+    await createUser('custCatalogOnly', { userType: 'customer', customerId: company.a.id, portal: ['CUSTOMER_PORTAL:CATALOG:VIEW'] });
+    await createUser('custReadOnly', {
+      userType: 'customer',
+      customerId: company.a.id,
+      portal: ['CUSTOMER_PORTAL:CATALOG:VIEW', 'CUSTOMER_PORTAL:INQUIRY:VIEW'],
+    });
     await createUser('sales', { userType: 'internal', roleCode: 'SALES_REPRESENTATIVE' });
     await createUser('finance', { userType: 'internal', roleCode: 'FINANCE_MANAGER' });
     await createUser('planning', { userType: 'internal', roleCode: 'PLANNING_USER' });
@@ -157,6 +182,7 @@ describe('clarification threads: access and company binding (Q1, database)', { s
     await prisma.technicalOfficeRequest.deleteMany({ where: { id: { in: requestIds } } });
     await prisma.commercialInquiry.deleteMany({ where: { id: { in: inquiryIds } } });
     await prisma.userSession.deleteMany({ where: { userId: { in: userIds } } });
+    await prisma.customerUserPermission.deleteMany({ where: { customerUser: { userAccountId: { in: userIds } } } });
     await prisma.customerUser.deleteMany({ where: { userAccountId: { in: userIds } } });
     await prisma.userRole.deleteMany({ where: { userId: { in: userIds } } });
     await prisma.userAccount.deleteMany({ where: { id: { in: userIds } } });
@@ -181,6 +207,26 @@ describe('clarification threads: access and company binding (Q1, database)', { s
     assert.equal((await post(`/threads/${threads.a}/messages`, token, { content: 'Hello' })).status, 403);
     assert.equal((await patch(`/threads/${threads.a}/resolve`, token, {})).status, 403);
     assert.equal(await getPrisma()!.technicalClarificationThread.count({ where: { createdByUserId: users.planning.id } }), 0);
+  });
+
+  it('a customer whose portal permissions were narrowed to the catalog gets 403 on every route and writes nothing', async () => {
+    const token = users.custCatalogOnly.token;
+    assert.equal((await request('/threads', token)).status, 403);
+    assert.equal((await post('/threads', token, { topic: `Q1 narrowed ${stamp}`, inquiryId: company.a.inquiryId })).status, 403);
+    assert.equal((await post(`/threads/${threads.a}/messages`, token, { content: 'Hello' })).status, 403);
+    assert.equal(await getPrisma()!.technicalClarificationThread.count({ where: { createdByUserId: users.custCatalogOnly.id } }), 0);
+    assert.equal(await getPrisma()!.technicalClarificationMessage.count({ where: { authorUserId: users.custCatalogOnly.id } }), 0);
+  });
+
+  it('a read-only customer (INQUIRY:VIEW without INQUIRY:UPDATE) lists its threads but cannot open or answer one', async () => {
+    const token = users.custReadOnly.token;
+    const res = await request('/threads', token);
+    assert.equal(res.status, 200);
+    assert.ok((await listIds(res)).includes(threads.a));
+    assert.equal((await post('/threads', token, { topic: `Q1 read-only ${stamp}`, inquiryId: company.a.inquiryId })).status, 403);
+    assert.equal((await post(`/threads/${threads.a}/messages`, token, { content: 'Hello' })).status, 403);
+    assert.equal(await getPrisma()!.technicalClarificationThread.count({ where: { createdByUserId: users.custReadOnly.id } }), 0);
+    assert.equal(await getPrisma()!.technicalClarificationMessage.count({ where: { authorUserId: users.custReadOnly.id } }), 0);
   });
 
   it('Finance Manager reads the threads but cannot write', async () => {

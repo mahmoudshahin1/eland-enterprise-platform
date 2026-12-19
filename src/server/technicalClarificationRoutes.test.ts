@@ -5,8 +5,11 @@ import type { Server } from 'node:http';
 import express from 'express';
 import type { RequestActor } from './auth';
 import { createTechnicalClarificationRouter, type TechnicalClarificationRouteDeps } from './technicalClarificationRoutes';
+import { DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES } from './customerPortalPermissions';
 import {
   CLARIFICATION_THREAD_STATUSES,
+  customerPortalPermissionDenial,
+  messageAuthorRole,
   parseThreadStatus,
   staffPermissionDenial,
   threadAccessDenial,
@@ -43,6 +46,15 @@ const actors: Record<string, RequestActor> = {
   toEngineer: { id: 'u-eng', email: 'eng@test.local', userType: 'internal', role: 'TECHNICAL_OFFICE_ENGINEER', roles: ['TECHNICAL_OFFICE_ENGINEER'], permissionCodes: [VIEW, UPDATE] },
   custA: customerActor('a'),
   custB: customerActor('b'),
+  // Same company as custA, but the company owner narrowed the portal permissions.
+  custCatalogOnly: { ...customerActor('a'), id: 'u-cust-catalog', email: 'catalog@test.local' },
+  custReadOnly: { ...customerActor('a'), id: 'u-cust-readonly', email: 'readonly@test.local' },
+};
+
+/** Customer portal permissions by account id (the default set unless narrowed). */
+const portalPermissions: Record<string, string[]> = {
+  'u-cust-catalog': ['CUSTOMER_PORTAL:CATALOG:VIEW'],
+  'u-cust-readonly': ['CUSTOMER_PORTAL:CATALOG:VIEW', 'CUSTOMER_PORTAL:INQUIRY:VIEW', 'CUSTOMER_PORTAL:QUOTATION:VIEW'],
 };
 
 type ThreadRow = {
@@ -154,6 +166,8 @@ describe('clarification threads: authentication, authorization, ownership and co
       createTechnicalClarificationRouter({
         resolveActor: async (authorization) => actors[String(authorization || '').replace('Bearer ', '')] ?? {},
         getPrisma: () => prismaMock as unknown as ReturnType<TechnicalClarificationRouteDeps['getPrisma']>,
+        customerPortalPermissions: async (actor) =>
+          actor.userType === 'customer' ? portalPermissions[actor.id ?? ''] ?? [...DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES] : [],
       })
     );
     await new Promise<void>((resolve) => {
@@ -219,6 +233,33 @@ describe('clarification threads: authentication, authorization, ownership and co
       await expectStatus(await post('/threads/t-a/messages', 'financeViewer', { content: 'Hello' }), 403, 'FORBIDDEN');
       await expectStatus(await patch('/threads/t-a/resolve', 'financeViewer', {}), 403, 'FORBIDDEN');
       assert.deepEqual(writes(), []);
+    });
+  });
+
+  describe('customer portal permission (403)', () => {
+    it('a customer with only CATALOG:VIEW gets 403 on every route and nothing is read or created', async () => {
+      await expectStatus(await call('/threads', 'custCatalogOnly'), 403, 'FORBIDDEN');
+      await expectStatus(await post('/threads', 'custCatalogOnly', { topic: 'Sizing', inquiryId: 'inq-a', message: 'Hi' }), 403, 'FORBIDDEN');
+      await expectStatus(await post('/threads/t-a/messages', 'custCatalogOnly', { content: 'Hello' }), 403, 'FORBIDDEN');
+      await expectStatus(await patch('/threads/t-a/resolve', 'custCatalogOnly', {}), 403, 'FORBIDDEN');
+      assert.deepEqual(calls, [], 'no thread is read or written');
+    });
+
+    it('a read-only customer (INQUIRY:VIEW without INQUIRY:UPDATE) lists its threads but cannot open or answer one', async () => {
+      const res = await call('/threads', 'custReadOnly');
+      assert.equal(res.status, 200);
+      assert.deepEqual(await listIds(res), ['t-a']);
+      calls.length = 0;
+      const text = await expectStatus(await post('/threads', 'custReadOnly', { topic: 'Sizing', inquiryId: 'inq-a' }), 403, 'FORBIDDEN');
+      assert.match(text, /CUSTOMER_PORTAL:INQUIRY:UPDATE/);
+      await expectStatus(await post('/threads/t-a/messages', 'custReadOnly', { content: 'Hello' }), 403, 'FORBIDDEN');
+      assert.deepEqual(calls, [], 'nothing is read or written');
+    });
+
+    it('a customer with the default portal set reads and writes (positive case)', async () => {
+      assert.equal((await call('/threads', 'custA')).status, 200);
+      await expectStatus(await post('/threads/t-a/messages', 'custA', { content: 'Hello' }), 201);
+      assert.equal(writes().length, 2, 'the message and the thread touch');
     });
   });
 
@@ -298,6 +339,7 @@ describe('clarification threads: authentication, authorization, ownership and co
       await expectStatus(await post('/threads', 'sales', { topic: 'Sizing', inquiryId: 'inq-b', message: 'Reply' }), 201);
       assert.deepEqual([created().customerId, created().inquiryId], ['m-b', 'inq-b']);
       assert.equal(created().messages.create[0].authorUserId, 'u-sales');
+      assert.equal(created().messages.create[0].authorRole, 'SALES_REPRESENTATIVE', "a Sales message is labelled with the author's role");
       calls.length = 0;
       await expectStatus(await post('/threads', 'sales', { topic: 'Sizing', quotationId: 'q-a' }), 201);
       assert.deepEqual([created().customerId, created().inquiryId], ['m-a', 'inq-a']);
@@ -358,7 +400,8 @@ describe('clarification threads: authentication, authorization, ownership and co
 
     it('staff with the permission answer any company thread, but not internal or request threads', async () => {
       await expectStatus(await post('/threads/t-b/messages', 'sales', { content: 'Reply' }), 201);
-      assert.equal(calls.find((c) => c.op === 'message.create')!.args.data.authorUserId, 'u-sales');
+      const msg = calls.find((c) => c.op === 'message.create')!.args.data;
+      assert.deepEqual([msg.authorUserId, msg.authorRole], ['u-sales', 'SALES_REPRESENTATIVE'], 'not labelled TECHNICAL_OFFICE');
       calls.length = 0;
       for (const id of ['t-internal', 't-tcr', 't-missing']) {
         await expectStatus(await post(`/threads/${id}/messages`, 'sales', { content: 'Reply' }), 404, 'NOT_FOUND');
@@ -420,6 +463,26 @@ describe('technicalClarificationAccess rules (pure)', () => {
     assert.equal(staffPermissionDenial(actors.noPermissions, 'read')?.status, 403);
     assert.equal(staffPermissionDenial(actors.toEngineer, 'read')?.status, 403);
     assert.equal(staffPermissionDenial(actors.custA, 'write'), null);
+  });
+
+  it('customer portal permissions: read needs INQUIRY:VIEW, write also INQUIRY:UPDATE; staff are decided elsewhere', () => {
+    const defaults = [...DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES];
+    assert.ok(defaults.includes('CUSTOMER_PORTAL:INQUIRY:VIEW') && defaults.includes('CUSTOMER_PORTAL:INQUIRY:UPDATE'));
+    assert.equal(customerPortalPermissionDenial(actors.custA, 'read', defaults), null);
+    assert.equal(customerPortalPermissionDenial(actors.custA, 'write', defaults), null);
+    assert.equal(customerPortalPermissionDenial(actors.custA, 'read', [])?.status, 403);
+    assert.equal(customerPortalPermissionDenial(actors.custA, 'read', ['CUSTOMER_PORTAL:CATALOG:VIEW'])?.status, 403);
+    assert.equal(customerPortalPermissionDenial(actors.custA, 'read', ['CUSTOMER_PORTAL:INQUIRY:VIEW']), null);
+    assert.equal(customerPortalPermissionDenial(actors.custA, 'write', ['CUSTOMER_PORTAL:INQUIRY:VIEW'])?.status, 403);
+    assert.equal(customerPortalPermissionDenial(actors.custA, 'write', ['CUSTOMER_PORTAL:INQUIRY:UPDATE'])?.status, 403, 'UPDATE alone does not read');
+    assert.equal(customerPortalPermissionDenial(actors.sales, 'write', []), null);
+  });
+
+  it("message author role: CUSTOMER for a customer, otherwise the author's main staff role", () => {
+    assert.equal(messageAuthorRole(actors.custA), 'CUSTOMER');
+    assert.equal(messageAuthorRole(actors.sales), 'SALES_REPRESENTATIVE');
+    assert.equal(messageAuthorRole({ id: 'u-sm', userType: 'internal', role: 'sales_manager', roles: ['SALES_MANAGER', 'FINANCE_MANAGER'] }), 'SALES_MANAGER');
+    assert.equal(messageAuthorRole({ id: 'u-x', userType: 'internal', roles: [] }), 'INTERNAL');
   });
 
   it('thread access: wrong visibility, request threads, other companies and unowned inquiries are 404', () => {

@@ -16,6 +16,7 @@ import {
 import { customerCompanyGateDenial, customerScopeGateDenial, resolveCustomerScope } from './customerScope';
 import { technicalOfficeRouter } from './cableAuthorityRoutes';
 import { createTechnicalClarificationRouter, type TechnicalClarificationRouteDeps } from './technicalClarificationRoutes';
+import { DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES } from './customerPortalPermissions';
 import { inquiryListWhere } from './commercialRepository';
 import { createTdsRouter } from './tds/tdsRoutes';
 import { prismaTdsServiceDeps } from './tds/tdsServiceDeps';
@@ -233,6 +234,8 @@ describe('clarification threads route (customer scope, mocked prisma)', () => {
     app.use('/api/commercial/clarifications', createTechnicalClarificationRouter({
       resolveActor: async (authorization) => actors[String(authorization || '').replace('Bearer ', '')] ?? {},
       getPrisma: () => prismaMock as unknown as ReturnType<TechnicalClarificationRouteDeps['getPrisma']>,
+      // Q1: customers also need the portal inquiry permissions; these customers hold the default set.
+      customerPortalPermissions: async (actor) => (actor.userType === 'customer' ? [...DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES] : []),
     }));
     await new Promise<void>((resolve) => { server = app.listen(0, () => resolve()); });
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/commercial/clarifications`;

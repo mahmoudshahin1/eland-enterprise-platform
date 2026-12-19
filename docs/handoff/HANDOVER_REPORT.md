@@ -670,7 +670,16 @@ Which command seeds what:
     permissions the inquiry pages use (`assertCanManageInquiry`, `requireInquiryAuth` in
     `src/server/commercialRoutes.ts`). Sales Representative and Sales Manager read and write; Finance Manager reads
     only; Technical Office engineers are refused as on every commercial inquiry route; an account with no permission
-    is refused (no fail-open on an empty permission list). Customers pass the P4 company gate as before.
+    is refused (no fail-open on an empty permission list). TO managers, Procurement, Planning and Costing can no
+    longer use this API (no screen uses it); Finance Manager can read only. If the Technical Office should answer
+    customer clarifications here later, that is a separate permission decision for Ehab.
+  - **Customers need the customer portal inquiry permissions (403)**: besides the P4 company gate, a customer needs
+    `CUSTOMER_PORTAL:INQUIRY:VIEW` to list threads and also `CUSTOMER_PORTAL:INQUIRY:UPDATE` to open a thread or post
+    a message, the same codes the other customer inquiry entry points check (`src/server/commercialRoutes.ts`,
+    `src/server/customerPortalRoutes.ts`, `src/server/v2InquiryConfigurationRoutes.ts`). The codes come from the
+    customer user's active `CustomerUserPermission` rows (`resolveCustomerPortalPermissions`,
+    `src/server/customerPortalPermissions.ts`); the default set has both, so an unchanged customer keeps access, while
+    a set a company owner narrowed (for example catalog only) is refused, and a read-only set can list but not write.
   - **Ownership on reads, replies and resolution**: a customer lists and posts into only CUSTOMER threads of its own
     company whose inquiry it owns (`assertCanAccessInquiryOwnership`, `src/server/rbac.ts`); another company's
     thread, an INTERNAL thread and a missing thread all answer the same 404. The router no longer serves INTERNAL
@@ -686,13 +695,19 @@ Which command seeds what:
     belong to their thread, whose company the ownership check enforces.
   - Customers no longer receive staff e-mail addresses in thread or message authors (names only). Unexpected errors
     answer a plain message instead of the internal error text.
-  - Unchanged: a staff message is still labelled `TECHNICAL_OFFICE` in `authorRole` whatever the staff role (existing
-    behaviour, noted only).
-  - Tests: `src/server/technicalClarificationRoutes.test.ts` (36 route and rule tests, real router with mocked
-    Prisma) run and pass; the P4 tests in `src/server/customerScopeGuard.test.ts` now give their staff actor the
-    inquiry permissions and expect the request-thread exclusion in the list filter (40 pass). The DB regression
-    `src/server/technicalClarificationAccess.routes.db.test.ts` is written and typechecked, not run here (no Prisma
-    engine).
+  - **Staff message label**: a staff message's `authorRole` is now the author's main staff role (for example
+    `SALES_REPRESENTATIVE`, `SALES_MANAGER`), by the same rule as the Technical Office request comments
+    (`primaryStaffRole(actorRoleCodes(actor))`, `src/server/requestCommentRepository.ts`); before, every staff message
+    was labelled `TECHNICAL_OFFICE` whatever the role. Customer messages stay `CUSTOMER`. Rows written before keep
+    their old label.
+  - Tests: `src/server/technicalClarificationRoutes.test.ts` (route and rule tests, real router with mocked Prisma,
+    including the customer portal permission cases and the staff label) run and pass. The round-12 P4 test
+    `src/server/customerScopeGuard.test.ts` (previously passing) was adjusted for this approved behaviour change: its
+    staff actor is now given the inquiry permissions, its expected list filter now includes
+    `technicalOfficeRequestId: null`, and its router is given the default customer portal permission set for its
+    customers (so the P4 gate cases still reach the same checks); no assertion was weakened. The DB regression
+    `src/server/technicalClarificationAccess.routes.db.test.ts` (including a customer with a narrowed
+    `CustomerUserPermission` set and a read-only one) is written and typechecked, not run here (no Prisma engine).
 - **Decision for Ehab (pre-existing, found by the P4 review, not fixed: outside P4)**:
   `GET /api/technical-office/approved-custom-cables` (`src/server/cableAuthorityRoutes.ts`, mounted at
   `/api/technical-office` in `server.ts` line 126) has no sign-in check and no permission check for anonymous callers

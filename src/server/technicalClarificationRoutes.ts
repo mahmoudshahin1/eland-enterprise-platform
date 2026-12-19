@@ -2,11 +2,14 @@ import { Router } from 'express';
 import { resolveRequestActor, type RequestActor } from './auth';
 import { getPrisma } from './db';
 import { customerCompanyGateDenial } from './customerScope';
+import { resolveCustomerPortalPermissions } from './customerPortalPermissions';
 import {
   customerOwnsInquiry,
+  customerPortalPermissionDenial,
   invalidStatus,
   isCustomerActor,
   isDenial,
+  messageAuthorRole,
   parseThreadStatus,
   resolveDenial,
   resolveNewThreadBinding,
@@ -20,16 +23,22 @@ import {
 
 /**
  * Customer clarification threads. Q1: every route needs a signed-in user; customers pass the P4 company gate and
- * reach only their own company's CUSTOMER threads; staff need the inquiry permissions; the company of a new thread
+ * need the customer portal inquiry permissions and reach only their own company's CUSTOMER threads; staff need the inquiry permissions; the company of a new thread
  * comes from its inquiry (or, for a customer, its own company), never from a fixed fallback. See
  * technicalClarificationAccess.ts for the rules.
  */
 export interface TechnicalClarificationRouteDeps {
   resolveActor: (authorization: string | undefined) => Promise<RequestActor>;
   getPrisma: typeof getPrisma;
+  /** The customer user's active portal permission codes (empty for staff). */
+  customerPortalPermissions: (actor: RequestActor) => Promise<string[]>;
 }
 
-const defaultDeps: TechnicalClarificationRouteDeps = { resolveActor: resolveRequestActor, getPrisma };
+const defaultDeps: TechnicalClarificationRouteDeps = {
+  resolveActor: resolveRequestActor,
+  getPrisma,
+  customerPortalPermissions: resolveCustomerPortalPermissions,
+};
 
 type Res = { status: (n: number) => { json: (b: unknown) => unknown } };
 type Prisma = NonNullable<ReturnType<typeof getPrisma>>;
@@ -51,7 +60,10 @@ const inquiryOwnerSelect = { select: { customerId: true, customerMasterId: true 
 export function createTechnicalClarificationRouter(deps: TechnicalClarificationRouteDeps = defaultDeps) {
   const technicalClarificationRouter = Router();
 
-  /** Sign-in (401), the P4 customer company gate (403) and the staff permission (403), in that order. */
+  /**
+   * Sign-in (401), the P4 customer company gate (403), the customer portal inquiry permission (403, customers only)
+   * and the staff permission (403), in that order.
+   */
   async function authorize(req: { headers: { authorization?: string } }, res: Res, need: ClarificationNeed): Promise<RequestActor | null> {
     const actor = await deps.resolveActor(req.headers.authorization);
     const signIn = signInDenial(actor);
@@ -63,6 +75,13 @@ export function createTechnicalClarificationRouter(deps: TechnicalClarificationR
     if (gate) {
       res.status(403).json({ error: gate.message, code: gate.code });
       return null;
+    }
+    if (isCustomerActor(actor)) {
+      const portal = customerPortalPermissionDenial(actor, need, await deps.customerPortalPermissions(actor));
+      if (portal) {
+        sendDenial(res, portal);
+        return null;
+      }
     }
     const permission = staffPermissionDenial(actor, need);
     if (permission) {
@@ -121,7 +140,7 @@ export function createTechnicalClarificationRouter(deps: TechnicalClarificationR
                 create: [
                   {
                     authorUserId: actor.id!,
-                    authorRole: isCustomerActor(actor) ? 'CUSTOMER' : 'TECHNICAL_OFFICE',
+                    authorRole: messageAuthorRole(actor),
                     content: text,
                   },
                 ],
@@ -192,7 +211,7 @@ export function createTechnicalClarificationRouter(deps: TechnicalClarificationR
         data: {
           threadId,
           authorUserId: actor.id!,
-          authorRole: isCustomerActor(actor) ? 'CUSTOMER' : 'TECHNICAL_OFFICE',
+          authorRole: messageAuthorRole(actor),
           content: content.trim(),
           attachments: (attachments as never) || undefined,
         },

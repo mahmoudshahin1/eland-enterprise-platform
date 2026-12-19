@@ -2,8 +2,10 @@
  * Q1: who may use the customer clarification threads (/api/commercial/clarifications) and on which company.
  *
  * - Every call needs a signed-in user (an account id), otherwise 401.
- * - Customers pass the P4 company gate (exactly one company) and only ever see or post into CUSTOMER threads of
- *   their own company whose inquiry they own. They cannot resolve a thread.
+ * - Customers pass the P4 company gate (exactly one company), need the customer portal inquiry permissions the other
+ *   inquiry pages use (CUSTOMER_PORTAL:INQUIRY:VIEW to read, plus CUSTOMER_PORTAL:INQUIRY:UPDATE to open or answer),
+ *   and only ever see or post into CUSTOMER threads of their own company whose inquiry they own. They cannot resolve
+ *   a thread.
  * - Staff need the inquiry permissions the inquiry pages use: COMMERCIAL:INQUIRY:VIEW to read, and
  *   COMMERCIAL:INQUIRY:UPDATE plus the Sales write rule (canWriteCommercialRecords) to open, reply or resolve.
  *   Technical Office engineers are refused, as on every commercial inquiry route (assertNotTechnicalOfficeEngineer).
@@ -21,6 +23,8 @@ import { DomainError } from '../platform/errors/domainError';
 import { hasPermission } from '../domain/rbacEngine';
 import { assertCanAccessInquiryOwnership, assertNotTechnicalOfficeEngineer, canWriteCommercialRecords } from './rbac';
 import { CUSTOMER_VISIBILITY } from './requestCommentRepository';
+import { actorRoleCodes } from './orgStructureRepository';
+import { primaryStaffRole } from '../domain/staffRoleLabel';
 
 /** The thread statuses the platform uses (column default OPEN; resolve sets RESOLVED). */
 export const CLARIFICATION_THREAD_STATUSES = ['OPEN', 'RESOLVED'] as const;
@@ -76,6 +80,39 @@ export function staffPermissionDenial(actor: RequestActor, need: ClarificationNe
     return deny(403, 'FORBIDDEN', 'Your role cannot open, answer or resolve customer clarification threads.');
   }
   return null;
+}
+
+/** The customer portal permission codes this router needs (the same codes the inquiry pages check). */
+export const CUSTOMER_INQUIRY_VIEW = 'CUSTOMER_PORTAL:INQUIRY:VIEW';
+export const CUSTOMER_INQUIRY_UPDATE = 'CUSTOMER_PORTAL:INQUIRY:UPDATE';
+
+/**
+ * Customer portal permission for the clarification threads (staff return null: staffPermissionDenial decides for
+ * them). Read: CUSTOMER_PORTAL:INQUIRY:VIEW. Write (open a thread, post a message): CUSTOMER_PORTAL:INQUIRY:VIEW and
+ * CUSTOMER_PORTAL:INQUIRY:UPDATE. `permissions` is the customer user's active portal permission list; an empty or
+ * narrowed list is refused, never let through.
+ */
+export function customerPortalPermissionDenial(
+  actor: RequestActor,
+  need: ClarificationNeed,
+  permissions: readonly string[]
+): ClarificationDenial | null {
+  if (!isCustomerActor(actor)) return null;
+  if (!permissions.includes(CUSTOMER_INQUIRY_VIEW)) {
+    return deny(403, 'FORBIDDEN', `Customer portal permission required: ${CUSTOMER_INQUIRY_VIEW}`);
+  }
+  if (need === 'write' && !permissions.includes(CUSTOMER_INQUIRY_UPDATE)) {
+    return deny(403, 'FORBIDDEN', `Customer portal permission required: ${CUSTOMER_INQUIRY_UPDATE}`);
+  }
+  return null;
+}
+
+/**
+ * The authorRole stored on a message: CUSTOMER for a customer, otherwise the author's main staff role (same rule as
+ * the Technical Office request comments, requestCommentRepository), so a Sales reply is not labelled Technical Office.
+ */
+export function messageAuthorRole(actor: RequestActor): string {
+  return isCustomerActor(actor) ? 'CUSTOMER' : primaryStaffRole(actorRoleCodes(actor));
 }
 
 /** Resolving or reopening a thread is staff work; the customer pages have no such action. */
