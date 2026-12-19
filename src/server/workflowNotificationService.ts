@@ -9,6 +9,7 @@
 import { getPrisma } from './db';
 import { createUserNotification } from './userNotificationService';
 import { enqueueEmail } from './emailOutboxService';
+import { ACTIVE_COMPANY_LINK, CUSTOMER_OF_INACTIVE_COMPANY } from './customerCompanyStatus';
 import { resolveNotificationEmailRecipients } from './email/notificationRecipients';
 import {
   customerNeverNotifiedOf,
@@ -54,7 +55,8 @@ async function resolveRecipients(plan: Pick<WorkflowNotificationPlan, 'audience'
 
   if (plan.audience.kind === 'roles') {
     const rows = await prisma.userRole.findMany({
-      where: { role: { code: { in: [...plan.audience.roleCodes] } }, user: { isActive: true } },
+      // A6: a customer user of an INACTIVE company gets no notice, even through a role.
+      where: { role: { code: { in: [...plan.audience.roleCodes] } }, user: { isActive: true, NOT: CUSTOMER_OF_INACTIVE_COMPANY } },
       select: { userId: true, user: { select: { email: true } } },
     });
     return {
@@ -67,7 +69,8 @@ async function resolveRecipients(plan: Pick<WorkflowNotificationPlan, 'audience'
     const ids = [...new Set(plan.audience.userIds)];
     if (ids.length === 0) return { userIds: [], emails: [] };
     const users = await prisma.userAccount.findMany({
-      where: { id: { in: ids }, isActive: true },
+      // A6: a customer user of an INACTIVE company gets no notice.
+      where: { id: { in: ids }, isActive: true, NOT: CUSTOMER_OF_INACTIVE_COMPANY },
       select: { id: true, email: true },
     });
     return { userIds: users.map((u) => u.id), emails: distinctEmailAddresses(users.map((u) => u.email)) };
@@ -75,7 +78,8 @@ async function resolveRecipients(plan: Pick<WorkflowNotificationPlan, 'audience'
 
   if (!plan.audience.customerMasterId) return { userIds: [], emails: [] };
   const links = await prisma.customerUser.findMany({
-    where: { customerId: plan.audience.customerMasterId, status: 'ACTIVE', userAccount: { isActive: true } },
+    // A6: no customer notice (in-app or e-mail) for an INACTIVE company.
+    where: { customerId: plan.audience.customerMasterId, ...ACTIVE_COMPANY_LINK, userAccount: { isActive: true } },
     select: { userAccountId: true, userAccount: { select: { email: true } } },
   });
   return {

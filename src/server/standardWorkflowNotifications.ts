@@ -6,6 +6,7 @@
 import { getPrisma } from './db';
 import { createUserNotification } from './userNotificationService';
 import { enqueueEmail } from './emailOutboxService';
+import { ACTIVE_COMPANY_LINK, CUSTOMER_OF_INACTIVE_COMPANY } from './customerCompanyStatus';
 import { resolveNotificationEmailRecipients } from './email/notificationRecipients';
 import { notificationPaths } from '../domain/notificationTargets';
 
@@ -14,7 +15,8 @@ async function findCustomerContacts(customerMasterId: string | null | undefined)
   const prisma = getPrisma();
   if (!prisma) return { userIds: [], emails: [] };
   const links = await prisma.customerUser.findMany({
-    where: { customerId: customerMasterId, status: 'ACTIVE' },
+    // A6: no customer notice (in-app or e-mail) for an INACTIVE company.
+    where: { customerId: customerMasterId, ...ACTIVE_COMPANY_LINK },
     select: { userAccountId: true, userAccount: { select: { email: true } } },
   });
   return {
@@ -29,7 +31,7 @@ async function findRoleMemberEmails(roleCode: string | undefined): Promise<strin
   const prisma = getPrisma();
   if (!prisma) return [];
   const rows = await prisma.userRole.findMany({
-    where: { role: { code: roleCode }, user: { isActive: true } },
+    where: { role: { code: roleCode }, user: { isActive: true, NOT: CUSTOMER_OF_INACTIVE_COMPANY } },
     select: { user: { select: { email: true } } },
   });
   return rows.map((r) => r.user?.email ?? '').filter(Boolean);

@@ -4,6 +4,7 @@ import { removeOrphanQuotationCableQuietly } from './cableLibrary/quotationNewCa
 import { InquiryStatus, Prisma } from '@prisma/client';
 import { CREATED_BY_USER_ID_KEY } from '../domain/quotationSalesOwner';
 import { getPrisma } from './db';
+import { assertCustomerActiveForQuoting } from './customerCompanyStatus';
 import { isDemoFallbackAllowed } from './demoMode';
 import { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
@@ -410,6 +411,8 @@ export async function createV2Inquiry(input: CreateV2InquiryInput, actor: Reques
   assertCanWriteCommercialRecords(actor);
   const prisma = requirePrisma();
   const { customerId, customerMasterId, customerName } = await resolveV2Customer(actor);
+  // A6: no new inquiry for an INACTIVE company.
+  await assertCustomerActiveForQuoting(prisma, customerMasterId);
   // Item 15: the same rule as every other create — sales-created runs the Standard path.
   const resolvedProcess = inquiryProcessForCreator(actor.userType, await resolveInquiryProcess(customerMasterId));
 

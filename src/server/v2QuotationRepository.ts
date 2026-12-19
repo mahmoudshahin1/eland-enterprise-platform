@@ -15,6 +15,7 @@ import {
 import { attachMissingLineTds } from './lineTdsAttachment';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
+import { ACTIVE_COMPANY_LINK, assertCustomerActiveForQuoting } from './customerCompanyStatus';
 import { loadFreightCoverage } from './freightCoverageLoader';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
@@ -504,6 +505,8 @@ export async function createV2QuotationDraft(
   if (!isV2InquiryMetadata(inquiry.commercialMetadata)) {
     throwCode('Inquiry is not a V2 configuration workflow.', 'INVALID_STATE');
   }
+  // A6: no new quotation (offer draft) for an INACTIVE company.
+  await assertCustomerActiveForQuoting(requirePrisma(), inquiry.customerMasterId);
   assertSalesRequestNotCancelledByCustomer(inquiry);
   assertVersionPriceable(inquiry);
 
@@ -1592,7 +1595,8 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
       const customerUserIds: string[] = [];
       if (inquiry.customerMasterId) {
         const links = await prisma.customerUser.findMany({
-          where: { customerId: inquiry.customerMasterId, status: 'ACTIVE' },
+          // A6: no "Offer ready" notice (in-app or e-mail) for an INACTIVE company.
+          where: { customerId: inquiry.customerMasterId, ...ACTIVE_COMPANY_LINK },
           select: { userAccountId: true, userAccount: { select: { email: true } } },
         });
         for (const link of links) {
@@ -1653,6 +1657,8 @@ export async function reviseV2Quotation(
   if (!quotation) throwCode('No V2 quotation found.', 'NOT_FOUND');
 
   const prisma = requirePrisma();
+  // A6: no new quotation version for an INACTIVE company.
+  await assertCustomerActiveForQuoting(prisma, quotation.customerMasterId);
   const nextVersionNo = quotation.versionNo + 1;
   // Inquiry lines that became ready after V1 (custom cables priced by Costing) join the new version.
   const alreadyQuoted = new Set(quotation.lines.map((l) => l.inquiryLineId).filter(Boolean));

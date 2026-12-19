@@ -7,6 +7,7 @@
 
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
+import { assertCustomerActiveForQuoting } from './customerCompanyStatus';
 import type { RequestActor } from './auth';
 import { assertCanAccessInquiryOwnership } from './rbac';
 import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
@@ -378,6 +379,8 @@ export async function copyInquiryAsNew(inquiryId: string, actor: RequestActor) {
   const current = await loadInquiry(inquiryId);
   assertCanAccessInquiryOwnership(actor, current.customerId, current.customerMasterId);
   const prisma = requirePrisma();
+  // A6: no new inquiry / quotation for an INACTIVE company.
+  await assertCustomerActiveForQuoting(prisma, current.customerMasterId);
   // "Copy as new" is a new record numbered by its type: a Sales quotation QUO…, a customer's inquiry INQ….
   const metadata = withPortalLifecycle(commercialMetadataForCopy(current.commercialMetadata), 'OPEN', {
     displayInquiryNumber: '',
@@ -486,6 +489,8 @@ export async function copyInquiryToNewVersion(
   const source = await loadInquiry(inquiryId);
   assertCanAccessInquiryOwnership(actor, source.customerId, source.customerMasterId);
   const prisma = requirePrisma();
+  // A6: no new inquiry / quotation version for an INACTIVE company.
+  await assertCustomerActiveForQuoting(prisma, source.customerMasterId);
   const group = familyGroupKey(source);
   let previousCurrent: { id: string; versionNo: number | null } | null = null;
   let created;

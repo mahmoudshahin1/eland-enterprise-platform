@@ -76,6 +76,7 @@ import {
 } from './commercialProjection';
 import { resolveCustomerScope, assertCustomerBusinessScope, auditAmbiguousCustomerScope } from './customerScope';
 import { isCustomerScopeForbidden } from './customerScopeGuard';
+import { respondIfCustomerInactiveForQuoting } from './customerCompanyStatus';
 import { assertCustomerPortalPermission } from './customerPortalPermissions';
 import {
   deleteInquiryLineAttachment,
@@ -448,6 +449,7 @@ inquiriesRouter.post('/', async (req, res) => {
       message: 'Commercial inquiry created successfully.',
     });
   } catch (err: any) {
+    if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err instanceof DomainError) {
       const status = err.code === 'UNAUTHORIZED' || err.code === 'CONFIGURATION_REQUIRED' ? 403 : 400;
       return res.status(status).json({ error: err.message, code: err.code });
@@ -899,6 +901,7 @@ inquiriesRouter.post('/:id/revisions', async (req, res) => {
       message: `Revision V${inquiry.versionNo} created.`,
     });
   } catch (err: any) {
+    if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'VALIDATION_FAILED') return res.status(400).json({ error: err.message, code: err.code });
@@ -937,6 +940,7 @@ inquiriesRouter.post('/:id/new-version', async (req, res) => {
       message: `Copied to new version V${inquiry.versionNo}.`,
     });
   } catch (err: any) {
+    if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
@@ -977,6 +981,7 @@ inquiriesRouter.post('/:id/copy', async (req, res) => {
       message: 'Inquiry copied as a new Open inquiry.',
     });
   } catch (err: any) {
+    if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
@@ -1067,6 +1072,7 @@ inquiriesRouter.post('/:id/quotation', async (req, res) => {
     const quotation = await createQuotationFromInquiry({ ...offerInputFromBody(req.body), inquiryId: req.params.id }, actor);
     res.status(201).json({ quotation, message: 'Quotation generated from inquiry successfully.' });
   } catch (err: any) {
+    if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err.code === 'EMPTY_INQUIRY') return res.status(400).json({ error: err.message });
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
@@ -1217,6 +1223,7 @@ quotationsRouter.post('/', async (req, res) => {
     const quotation = await createQuotationFromInquiry(body as CreateQuotationInput, actor);
     res.status(201).json({ quotation, message: 'Commercial quotation Version 1 created successfully.' });
   } catch (err: any) {
+    if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err.code === 'EMPTY_INQUIRY') return res.status(400).json({ error: err.message });
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
@@ -1233,6 +1240,7 @@ quotationsRouter.post('/:id/versions', async (req, res) => {
     const revised = await createQuotationRevision(req.params.id, req.body || {}, actor);
     res.status(201).json({ quotation: revised, message: `Quotation Version ${revised.versionNo} created (previous version preserved as immutable).` });
   } catch (err: any) {
+    if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'INVALID_STATE' || err.code === 'CONFLICT') return res.status(409).json({ error: err.message, code: err.code });

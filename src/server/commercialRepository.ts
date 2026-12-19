@@ -66,6 +66,7 @@ import { FLOW_LOCK_META_KEY } from '../domain/quotationFlow';
 import { INQUIRY_LOCKED_LINE, inquiryEditBlockedReason } from '../domain/inquiryVersioning';
 import { lookupCustomerMasterId, resolveCustomerMasterIdForActor, assertCustomerBusinessScope } from './customerScope';
 import { customerOwnershipKeys } from './customerScopeGuard';
+import { assertCustomerActiveForQuoting } from './customerCompanyStatus';
 import { applyMarketMetalSourceOnUpdate, applySystemMarketMetalDefaultsOnCreate } from '../domain/marketMetalPriceDefaults';
 import { assertInquiryMetalOverridePatchAllowed } from '../domain/inquiryMetalOverridePolicy';
 import {
@@ -269,6 +270,8 @@ export async function createInquiry(
     customerMasterId = (await lookupCustomerMasterId(customerId)) || (await resolveCustomerMasterIdForActor(actor));
     customerName = input.customerName || null;
   }
+  // A6: no new inquiry / RFQ / quotation for an INACTIVE company (409 "Activate customer before quoting").
+  await assertCustomerActiveForQuoting(prisma, customerMasterId);
 
   const strippedInputMetadata = stripClientInquiryProcessOverrides(
     commercialMetadataRecord(input.commercialMetadata)
@@ -2289,6 +2292,8 @@ export async function createQuotationFromInquiry(
   }
 
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
+  // A6: no new quotation for an INACTIVE company.
+  await assertCustomerActiveForQuoting(prisma, inquiry.customerMasterId);
   // Technical Office path: a version on the path is submitted or priced only after release.
   assertVersionPriceable(inquiry);
   // Owner decision (16 Dec): an older version is read-only; a quotation is made from the newest version.
@@ -2457,6 +2462,8 @@ export async function createQuotationRevision(
     (err as Error & { code: string }).code = 'NOT_FOUND';
     throw err;
   }
+  // A6: no new quotation version for an INACTIVE company.
+  await assertCustomerActiveForQuoting(prisma, current.customerMasterId);
   assertVersionPriceable(current.inquiry);
   // Owner decision (16 Dec): the quotation of an older inquiry version is history; revise the newest version's.
   if (current.inquiry && current.inquiry.isCurrent === false) {

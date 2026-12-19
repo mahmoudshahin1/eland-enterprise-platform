@@ -8,6 +8,7 @@ import { loadFreightCoverage } from './freightCoverageLoader';
 import { appendAudit } from '../platform/audit/auditLogService';
 import { issue } from '../platform/errors/domainError';
 import { getPrisma } from './db';
+import { assertCustomerActiveForQuoting } from './customerCompanyStatus';
 import { isDemoFallbackAllowed } from './demoMode';
 import { assertCanAccessInquiryOwnership } from './rbac';
 import type { RequestActor } from './auth';
@@ -1745,6 +1746,8 @@ export async function createDirectMtsSalesOrder(
     }
   }
   if (!customerName) customerName = input.customerId;
+  // A6: no new direct order for an INACTIVE company (the same refusal as a new quotation).
+  await assertCustomerActiveForQuoting(prisma, customerMasterId);
 
   const materialNumbers = [...new Set(input.lines.map((l) => String(l.materialNumber || '').trim()).filter(Boolean))];
   if (materialNumbers.length !== input.lines.length) {

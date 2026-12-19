@@ -9,6 +9,7 @@
 import { getPrisma } from './db';
 import { createUserNotification } from './userNotificationService';
 import { enqueueEmail } from './emailOutboxService';
+import { ACTIVE_COMPANY_LINK } from './customerCompanyStatus';
 import { resolveNotificationEmailRecipients } from './email/notificationRecipients';
 import { notificationPaths } from '../domain/notificationTargets';
 
@@ -116,7 +117,8 @@ export async function notifyOrderReleaseHandoff(input: {
     }
     if (notifyCustomer && input.customerMasterId) {
       const links = await prisma.customerUser.findMany({
-        where: { customerId: input.customerMasterId, status: 'ACTIVE', userAccount: { isActive: true } },
+        // A6: no customer notice for an INACTIVE company.
+        where: { customerId: input.customerMasterId, ...ACTIVE_COMPANY_LINK, userAccount: { isActive: true } },
         select: { userAccountId: true, userAccount: { select: { email: true } } },
       });
       for (const l of links) {

@@ -14,6 +14,7 @@ import { resolveRequestActor, type RequestActor } from './auth';
 import { assertCanManageInquiry, assertCanWriteCommercialRecords } from './rbac';
 import { getPrisma } from './db';
 import { appendServerAudit } from './serverAudit';
+import { assertCustomerActiveForQuoting, isCustomerInactiveForQuotingError } from './customerCompanyStatus';
 import { addInquiryLine } from './commercialRepository';
 import { createTechnicalOfficeRequest } from './masterDataRepository';
 import { toCanonicalTcrStatus } from '../domain/tcrStatus';
@@ -54,7 +55,8 @@ async function requireInternalSales(req: { headers: { authorization?: string } }
 
 function send(res: { status: (n: number) => { json: (b: unknown) => unknown } }, err: unknown) {
   if (err instanceof DomainError) {
-    const status = err.code === 'UNAUTHORIZED' ? 403 : err.code === 'NOT_FOUND' ? 404 : err.code === 'DATA_REQUIRED' ? 503 : 400;
+    const status =
+      err.code === 'UNAUTHORIZED' ? 403 : err.code === 'NOT_FOUND' ? 404 : err.code === 'DATA_REQUIRED' ? 503 : isCustomerInactiveForQuotingError(err) ? 409 : 400;
     return res.status(status).json({ error: err.message, code: err.code, details: err.details });
   }
   const e = err as { code?: string; message?: string };
@@ -145,6 +147,8 @@ rfqIntakeRouter.post('/inquiries/:id/commit', async (req, res) => {
       select: { id: true, inquiryNumber: true, customerName: true, customerMasterId: true },
     });
     if (!inquiry) throw issue('NOT_FOUND', `Inquiry ${req.params.id} not found.`);
+    // A6: no quotation lines are added for an INACTIVE company.
+    await assertCustomerActiveForQuoting(prisma, inquiry.customerMasterId);
 
     const lines: CommitLine[] = Array.isArray(req.body?.lines) ? req.body.lines.slice(0, MAX_LINES) : [];
     if (lines.length === 0) throw issue('VALIDATION_FAILED', 'Choose at least one line to add.');
