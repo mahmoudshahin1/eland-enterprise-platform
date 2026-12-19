@@ -13,6 +13,10 @@ import { seedDevelopmentUsers } from './identityService';
 import { hashPassword } from '../domain/passwordService';
 import { ensureCustomerServiceMasters } from './customerServiceRepository';
 import { deleteCommercialInquiriesMatching } from './commercialTestCleanup';
+import { randomTestPassword, seededPersonaCredentials } from './testCredentials';
+
+const SEEDED = seededPersonaCredentials(['admin']);
+const PW_CUSTCS = randomTestPassword('CustCs');
 
 dotenv.config();
 
@@ -32,7 +36,7 @@ async function json(base: string, path: string, init?: RequestInit) {
   return { status: res.status, body };
 }
 
-describe('Customer service cases — scope, visibility, commands', () => {
+describe('Customer service cases — scope, visibility, commands', { skip: SEEDED.skip }, () => {
   let base = '';
   let server: http.Server;
   let adminToken = '';
@@ -67,7 +71,7 @@ describe('Customer service cases — scope, visibility, commands', () => {
     const admin = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'admin@energya.com', password: process.env.ADMIN_SEED_PASSWORD || 'Admin@2026!' }),
+      body: JSON.stringify({ email: 'admin@energya.com', password: SEEDED.password('admin') }),
     });
     assert.equal(admin.status, 200, admin.body.error);
     adminToken = admin.body.accessToken;
@@ -75,7 +79,7 @@ describe('Customer service cases — scope, visibility, commands', () => {
     const prisma = getPrisma()!;
     const role = await prisma.role.findUnique({ where: { code: 'CUSTOMER_USER' } });
     assert.ok(role);
-    const pass = await hashPassword('CustCs@2026!');
+    const pass = await hashPassword(PW_CUSTCS);
     const ua = await prisma.userAccount.create({
       data: {
         email: `a-${suffix}@iso.test`,
@@ -130,14 +134,14 @@ describe('Customer service cases — scope, visibility, commands', () => {
     const loginA = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: ua.email, password: 'CustCs@2026!' }),
+      body: JSON.stringify({ email: ua.email, password: PW_CUSTCS }),
     });
     assert.equal(loginA.status, 200, loginA.body.error);
     tokenA = loginA.body.accessToken;
     const loginB = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: ub.email, password: 'CustCs@2026!' }),
+      body: JSON.stringify({ email: ub.email, password: PW_CUSTCS }),
     });
     assert.equal(loginB.status, 200, loginB.body.error);
     tokenB = loginB.body.accessToken;

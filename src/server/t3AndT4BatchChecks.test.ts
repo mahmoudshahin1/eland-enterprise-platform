@@ -20,6 +20,9 @@ import {
   isRevisionWorthyHeaderPatch,
 } from '../domain/inquiryPortalLifecycle';
 import type { RequestActor } from './auth';
+import { randomTestPassword } from './testCredentials';
+
+const PW_T3PASS = randomTestPassword('T3Pass');
 
 dotenv.config();
 
@@ -50,7 +53,7 @@ describe('Phase 2 T3 and T4 checks', () => {
         username: `t3-${stamp}`,
         email: `t3-${stamp}@test.local`,
         fullName: 'T3 Test User',
-        passwordHash: await hashPassword('T3Pass!123'),
+        passwordHash: await hashPassword(PW_T3PASS),
         userType: 'customer',
         isActive: true,
         status: 'ACTIVE',

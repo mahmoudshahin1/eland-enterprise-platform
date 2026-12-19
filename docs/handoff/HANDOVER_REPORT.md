@@ -254,6 +254,150 @@ F1, X1, X3, X2 and D1 reach `technical-office` together in one final merge (7e85
   `src/components/sales-quotation/salesPageE2eHelpers.dom.test.tsx` (new) (12 files, +811 / -311).
 - Migrations: none. No app code changed. Built by: Opus 5.5. Approved by the separate Opus 5.5 reviewer in round 3.
 
+## Password cleanup (S1)
+Approved by Ehab before the final ZIP: no development or test password, secret or credential is written in the
+repository any more. Git history was **not** rewritten (that needs a separately reviewed plan), so the old values are
+still in earlier commits: treat them as public and rotate them (below).
+
+**What was removed, by file group**
+- **App code** (`src/server/identityService.ts`, `src/server/auth.ts`, `src/auth/loginRoutes.ts`; new
+  `src/server/seedPasswordPolicy.ts`): the fixed passwords of the development seed, the demo seed and the
+  no-database demo personas; the fixed development JWT signing key; the passwords in the login page's portal settings
+  (they reached the built page `dist/assets/index-*.js`); the list of literal default passwords the seeds refused.
+  Now every persona reads its password from the environment (`PERSONA_PASSWORD_ENV`: `ADMIN_SEED_PASSWORD` for the
+  two administrators; `DEMO_SALES_PASSWORD`, `DEMO_TECH_PASSWORD`, `DEMO_COSTING_PASSWORD`, `DEMO_PROCUREMENT_PASSWORD`,
+  `DEMO_CUSTOMER_PASSWORD`, else `TEST_ACCOUNTS_PASSWORD`, for the others). A persona whose variable is unset (or
+  shorter than 8 characters, or trivial) is **not created** by the development or demo seed and cannot
+  sign in in the no-database demo; the seed prints one line naming the variable, never a value. An existing account's
+  password is never changed by a re-seed (as before). Without `JWT_SECRET` a development server now makes a random key
+  at each start; production still requires `JWT_SECRET` (unchanged). No retired value, and no fingerprint of one, is
+  kept in the code: the production checks refuse **shapes** (`src/server/seedPasswordPolicy.ts`). The production
+  administrator password (`ADMIN_SEED_PASSWORD` with `NODE_ENV=production`) is refused when empty or trivial, when it
+  carries the development-key marker ("super secret" / "dev secret", any case and separator, any length), and, when
+  shorter than 20 characters, when it is a weak Word + year / Word + short number shape (every retired password was 16
+  characters or fewer and had one of these shapes; the former development JWT key had the marker, so together the
+  rules cover the shape of every retired fixed default). The production
+  `JWT_SECRET` is refused when empty, shorter than 32 characters, or carrying a development marker ("super secret" /
+  "dev secret", any case and separator; the former development key had it). Development, demo and test seeds
+  (`TEST_ACCOUNTS_PASSWORD`, `DEMO_*_PASSWORD`) refuse only values shorter than their minimum or trivial. The scripts
+  and the e2e harness read the persona variables with the same rule as the seed (`src/server/personaPasswordRules.mjs`,
+  shared), so a value the seed skipped is skipped by them too and the next variable is read.
+- **Tests** (42 files changed, 2 added): every user a test creates gets a random password per run (`randomTestPassword`,
+  `src/server/testCredentials.ts`); the tests that sign in as a seeded persona read the same variable as the seed
+  (`seededPersonaCredentials`) and are **skipped with the variable named** when it is unset (before, they fell back
+  to the fixed value). The 6 assertion lines that named a fixed value (`increment12b1.hardening.test.ts`,
+  `increment12b1.identity.test.ts`) now check the same rule with a generated or environment value: "the password never
+  appears in the login answer / the audit log" uses the administrator's environment password and the passwords the
+  suite itself resets with; the production administrator and JWT checks are proven with values of the refused shapes
+  built at run time (`seedPasswordPolicy.test.ts`, `increment12b1.hardening.test.ts`).
+- **Scripts and the e2e harness**: `scripts/smokeTestPages.ts`, `scripts/e2e_verify_customer_portal.ts`,
+  `scripts/e2e_final_verification.mjs`, `scripts/e2e_full_verification.mjs` (new helper `scripts/lib/envPassword.mjs`);
+  `docs/handoff/e2e/harness.mjs` (`elandPassword()`), `steps/eland.mjs`, `steps/roles2.mjs`, `probe.mjs`,
+  `explore.mjs`; `scripts/parity/*` (new helper `scripts/parity/parityEnv.mjs`): the parity personas' password is
+  `PARITY_PASSWORD` (random per run in the two runners when unset), a bcrypt hash of a known password is gone, and
+  the local parity database connection strings with a user and password are replaced by `DATABASE_URL_LEGACY`,
+  `DATABASE_URL_TARGET`, `DATABASE_URL_SOURCE` (required, no default). `scripts/users/users.example.csv` holds a
+  placeholder instead of an example password. `scripts/users/createUsers.ts` (`npm run users:create`) creates real
+  accounts and overwrites an existing account's password, so it refuses the placeholder and every value the production
+  administrator check refuses (same rule, `isWeakProductionAdminPassword`; the CSV parsing moved to the pure
+  `scripts/users/usersCsv.ts`, test `scripts/users/usersCsv.test.ts`).
+- **Docs**: `.env.example`, `README.md`, `deploy/env.standalone.example`, `docs/handoff/TESTING_GUIDE.md` (section 6,
+  "Passwords: environment only"), `docs/handoff/TEST_ACCOUNTS.md`, `docs/handoff/e2e/README.md`: which variable each
+  account needs, that an account is skipped without it, and how to set it at a hidden prompt (bash and PowerShell);
+  the "development default" wording is gone.
+- **Guard**: `npm run check:secrets` (`scripts/checkNoHardcodedPasswords.mjs`, test
+  `scripts/checkNoHardcodedPasswords.test.ts`, registered) fails on a password, secret or credential written in a
+  tracked file (retired-default shapes, `PasswordNNN!` shapes, literals passed to `hashPassword`, strong-password
+  literals on password lines, connection strings with a password, secret variables set to a value, full bcrypt
+  hashes, well-known key formats). It prints `file:line` and the rule, never the value. `--include-dist` adds the
+  built `dist/`; `--dir <folder>` scans an unpacked ZIP and also reports as findings every `.git` folder and every `*.patch`,
+  `*.diff` or `*.bundle` file (rule `git-history-or-patch`: history keeps removed values), every `node_modules` folder
+  (rule `node-modules-present`, not read) and every `.env` / `.env.*` file other than `*.example` (rule `env-file`: a
+  real environment file), so a ZIP that carries any of them cannot pass. Dotted identifiers (an issuer name such as
+  `Company.Product.Authority`) are not taken for passwords only when they have three or more segments and no segment
+  of digits only. Allow-list (one entry): a made-up `sk-` value in
+  `scripts/migrateLocalToSupabaseAuth.test.ts` that proves the redaction function removes it. Placeholders such as
+  `change-me-...` in `deploy/env.standalone.example` and `deploy/onprem/.env.example` are not credentials and pass.
+- **Kept, reviewed**: `scripts/seedTechnicalOfficeTeam.ts` builds each password from a first-name prefix and
+  `TO_SEED_PASSWORD_SUFFIX` (required, no default): the secret part is environment only. `scripts/seed/demoMasters.ts`
+  and the `standard.test` persona use an environment value or a generated random one.
+- `dist/` still holds the old values until it is rebuilt (`npm run build`); scan it afterwards with
+  `node scripts/checkNoHardcodedPasswords.mjs --include-dist`.
+- **Patches and bundle are delivered outside the ZIP.** The S1 patch files and the Git bundle contain the retired
+  values on their removed (`-`) lines, as any diff of this change must. They are handed over separately and must not
+  be put in the ZIP; `--dir` refuses a ZIP that holds any patch, bundle or `.git` folder. The repository's own
+  tracked history patches (`docs/handoff/history/patches/r1`-`r4`, 7 files, no credential in them) are refused the
+  same way, so that folder is left out of the ZIP too (decision D below).
+- **Shared or demo hosts: set a separate `DEMO_*_PASSWORD` for each persona.** With only `TEST_ACCOUNTS_PASSWORD`
+  set, every development persona (sales, technical, costing, procurement, the Eland customer) gets the same password
+  as the role test accounts, so anyone who knows one knows all. On any host other people can reach, set
+  `DEMO_SALES_PASSWORD`, `DEMO_TECH_PASSWORD`, `DEMO_COSTING_PASSWORD`, `DEMO_PROCUREMENT_PASSWORD` and
+  `DEMO_CUSTOMER_PASSWORD` to different values (and `ADMIN_SEED_PASSWORD` to another).
+- **Upgrading a production host: check `ADMIN_SEED_PASSWORD` first.** `prisma/seed.ts` validates
+  `ADMIN_SEED_PASSWORD` (with `NODE_ENV=production`) before it looks for the existing administrator, and the standalone
+  container (`docker/entrypoint.sh`, `set -e`) runs that seed at every start (`RUN_SEED=1` by default). So a value the
+  new check refuses stops the container at start-up, also on a server whose administrator already exists. Before
+  deploying this build, check `ADMIN_SEED_PASSWORD` on every host and replace a refused value (trivial, carrying
+  "super secret" / "dev secret", or below 20 characters with a Word + year / Word + 1-3 digit shape) with a new random
+  value of 20+ characters. Changing the variable does **not** change an existing administrator's password (the seed
+  never overwrites it): rotate that password in the app (Profile, Change password; or Administration > Users > Reset
+  password). Steps in `deploy/STANDALONE.md` ("Upgrading"). The on-prem package (`deploy/onprem`) starts with
+  `scripts/deployStartup.mjs`, which does not run `prisma/seed.ts` and passes no `ADMIN_SEED_PASSWORD`, so its
+  upgrade steps are unchanged; a manual `npx prisma db seed` there follows the same rule.
+- **Noted, not changed (pre-existing):** `src/server/dbNormalization.test.ts` parses a connection string with a
+  real-looking hosted PostgreSQL host name and a dummy password (it tests URL normalisation, it connects nowhere);
+  `scripts/seedTechnicalOfficeTeam.ts` builds every Technical Office password as the person's first-name prefix
+  plus one shared `TO_SEED_PASSWORD_SUFFIX`, so knowing one person's password and the names gives all of them: for
+  Ehab to decide whether to give each person their own value.
+
+**Decisions for Ehab (S1)**
+- **(A) The production administrator rule is stricter than before.** Before S1 the production seed refused only trivial
+  values and the listed literal defaults. Now it refuses, for `ADMIN_SEED_PASSWORD` with `NODE_ENV=production` and for every row of
+  `npm run users:create`: trivial values and values carrying "super secret" / "dev secret" at any length, and, below
+  20 characters, any Word + year or Word + 1-3 digit shape, not only the retired values. A host whose current value
+  has such a shape stops at start-up until it is replaced (upgrade step above). Limiting the shape rules to values
+  shorter than 20 characters keeps long passphrases of that shape usable. Keep, or narrow further.
+- **(B) Placeholders are accepted at production start.** The production checks do not refuse the example placeholders
+  of the env templates (`change-me-...`, `replace-with-...`): a production server started with `JWT_SECRET` or
+  `ADMIN_SEED_PASSWORD` left at a template placeholder passes the length / shape checks when the placeholder is long
+  enough (the standalone template's administrator placeholder is). Refusing those words at production start is a
+  separate change and needs his decision.
+- **(C) Test and demo seeds refuse only short or trivial values.** `TEST_ACCOUNTS_PASSWORD` and the `DEMO_*_PASSWORD`
+  variables (development seed, demo seed, `seed:test-accounts`) accept a Word + year value, including a retired one, so
+  on a fresh shared database a retired value could re-create the personas with a public password. Recommendation:
+  refuse the retired shape there too (the same rule as the production administrator). That would change his current
+  test setup: a `TEST_ACCOUNTS_PASSWORD` of that shape would then count as unset and the personas and test accounts
+  would not be created until it is replaced. Not changed without his decision.
+- **(D) The ZIP leaves out `docs/handoff/history/patches`.** That folder (7 tracked patch files of r1-r4) holds no
+  credential, but `--dir` refuses every patch file. It is left out of the ZIP and delivered with the persistent
+  patches instead, so `--dir` stays a strict gate (no exception list for patch files).
+
+**Credential rotation** (accounts whose fixed password was in the code; username or e-mail and role only). Any
+environment that ever seeded them with the old defaults (a demo such as Render, a shared development database, an
+on-prem install, a parity database, a developer machine) must change these passwords, or delete the accounts:
+- `admin@energya.com` (`admin`), SYSTEM_ADMINISTRATOR: development seed and no-database demo when
+  `ADMIN_SEED_PASSWORD` was unset, the login page's portal settings, and the parity seed.
+- `ehab.maher@energya.com` (`e.maher`), SYSTEM_ADMINISTRATOR: no-database demo and the parity seed.
+- `sales@energya.com` and `m.ahmed@energya.com`, SALES_MANAGER: development seed, demo seed (`ALLOW_DEMO_USERS` /
+  `DEMO_SEED`), no-database demo, parity seed (`m.ahmed` also the login page's portal settings).
+- `technical@energya.com`, TECHNICAL_OFFICE_ENGINEER: development seed, demo seed, no-database demo, parity seed.
+- `k.salem@energya.com`, COSTING_MANAGER, and `n.nabil@energya.com`, PROCUREMENT_MANAGER: development seed, demo
+  seed, no-database demo, parity seed.
+- `david.smith@elandcables.com` (`eland.cables`), CUSTOMER_USER (Eland): development seed, demo seed, no-database demo,
+  the e2e harness fallback, the login page's portal settings.
+- No-database demo only: `tech@energya.com` (TECHNICAL_OFFICE_ENGINEER), `costing@energya.com` (COSTING_MANAGER),
+  `procurement@energya.com` (PROCUREMENT_MANAGER), `david.smith@aramco-contractor.sa` (CUSTOMER_USER). They exist
+  only in memory, but anyone who used the same value elsewhere should change it.
+- Parity databases only: `admin@parity.test`, `limited@parity.test`, `granular@parity.test`, `writer@parity.test`,
+  `custA@parity.test`, `custB@parity.test`.
+- From the example user file, if it was ever used as is: `alice.example@demo.local`, `bob.example@demo.local`.
+- Not an account: the former fixed development **JWT signing key**. Any non-production server that ran without
+  `JWT_SECRET` (for example a shared development or demo host without `NODE_ENV=production`) accepted tokens signed
+  with that public key: set `JWT_SECRET` there (32+ random characters). And the local parity PostgreSQL role
+  `energya`, whose password was in the parity scripts: change it wherever that role exists.
+- Users the tests create (random e-mails per run) and the Quotation Flow / role test accounts
+  (`TEST_ACCOUNTS_PASSWORD`) never had a fixed password in the code: nothing to rotate.
+
 ## Migration status
 Three migrations were added in round 12, all additive (one nullable column each):
 `20261219120000_c1_exchange_rate_buy_side`, `20261219130000_c1_drum_standard_length`,
@@ -324,7 +468,7 @@ one of these files was registered at 7239939 and none has changed since:
 Other skip conditions did not apply in that run: `DATABASE_URL` not set (many `*.db.test.ts` files, for example
 `quotationFlow.db.test.ts`, `liveStream.db.test.ts`) and jsdom not installed (the jsdom click tests and the two
 DB-backed button tests `TechQuotePageButtons.db.test.tsx` and `WorkflowButton.db.test.tsx` skip without it); that
-session had both. No registered test skips on the platform or on `ADMIN_SEED_PASSWORD`: a missing `ADMIN_SEED_PASSWORD` makes tests **fail** with 401 (finding 2), and
+session had both. No registered test skipped on the platform or on `ADMIN_SEED_PASSWORD` in that run: a missing `ADMIN_SEED_PASSWORD` made tests **fail** with 401 (finding 2; since S1 they are skipped with the variable named instead), and
 the Import Center tests on a database not named `energya_dev` **fail** (an assertion), they do not skip. On the final
 commit, with X1, the 2 `increment8.bom` tests should run, so expect **41** skipped when the C2 workbooks and the
 OneFlow files are absent.
@@ -341,7 +485,8 @@ did not run it. Ehab's list has **45** accounts. Compared with
   15 role test, 9 development personas. `src/server/testAccountsCatalog.test.ts` keeps the seed equal to that list.
 - `npm run seed:test-accounts` (`scripts/seedAllTestAccounts.ts`) creates all 46: the 22 Quotation Flow accounts and
   the 15 role test accounts with `TEST_ACCOUNTS_PASSWORD`; the 9 personas through the app's development seed, of
-  which `admin@energya.com` and `ehab.maher@energya.com` only when `ADMIN_SEED_PASSWORD` is set.
+  which `admin@energya.com` and `ehab.maher@energya.com` only when `ADMIN_SEED_PASSWORD` is set, and the others from
+  `DEMO_*_PASSWORD`, else `TEST_ACCOUNTS_PASSWORD` (since S1; "Password cleanup (S1)").
 - Every role in the app's role list (`INITIAL_ROLES`, `src/domain/permissionCatalog.ts`, 15 roles) has at least one
   account: SYSTEM_ADMINISTRATOR, TECHNICAL_OFFICE_ENGINEER, TECHNICAL_OFFICE_MANAGER, SALES_REPRESENTATIVE,
   SALES_MANAGER, PROCUREMENT_USER, PROCUREMENT_MANAGER, PLANNING_USER (only `planning.flow.1`), FINANCE_USER,
@@ -359,7 +504,7 @@ Which command seeds what:
 
 | Command | Creates |
 |---|---|
-| `npx prisma db seed` | roles and permissions, parameter masters, the regional test customers, and the development personas outside production (`admin@energya.com` and `ehab.maher@energya.com` only with `ADMIN_SEED_PASSWORD`) |
+| `npx prisma db seed` | roles and permissions, parameter masters, the regional test customers, and the development personas outside production (`admin@energya.com` and `ehab.maher@energya.com` only with `ADMIN_SEED_PASSWORD`, the others only with `DEMO_*_PASSWORD` or `TEST_ACCOUNTS_PASSWORD`) |
 | `npm run seed:test-accounts` | all 46 accounts of `docs/handoff/TEST_ACCOUNTS.md` (above), with their teams |
 | `npx tsx docs/handoff/e2e/seedRoleAccounts.mts` | the same seed as `npm run seed:test-accounts`, run from the e2e folder, on a database whose name ends in `_e2e` only (since T1; at 7239939 it added only five role accounts) |
 

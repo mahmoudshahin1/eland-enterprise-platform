@@ -17,6 +17,9 @@ import { V2_COSTING_WORKFLOW_CHANNEL } from '../domain/v2CostingRequestService';
 import { V2_QUOTATION_WORKFLOW_CHANNEL } from '../domain/v2QuotationService';
 import { draftQuotationPlaceholderNumber, isDraftQuotationPlaceholder } from '../domain/quotationDraftNumber';
 import type { RequestActor } from './auth';
+import { randomTestPassword } from './testCredentials';
+
+const PW_VDN = randomTestPassword('Vdn');
 
 dotenv.config();
 
@@ -214,7 +217,7 @@ describe('VIP draft offer: the quotation number is reserved at Send to Sales', {
         username: `vdn-${stamp}`,
         email: `vdn-${stamp}@test.local`,
         fullName: 'Draft Number Customer User',
-        passwordHash: await hashPassword('Vdn-Pass!123'),
+        passwordHash: await hashPassword(PW_VDN),
         userType: 'customer',
         customerId: row.code,
         isActive: true,

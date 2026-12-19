@@ -21,6 +21,19 @@ import {
 import { DomainError } from '../platform/errors/domainError';
 import { hasPermission } from '../domain/rbacEngine';
 import { resetSeedUserLoginState } from './testNumberSequenceIsolation';
+import { randomTestPassword, seededPersonaCredentials } from './testCredentials';
+
+const SEEDED = seededPersonaCredentials(['admin', 'customer', 'sales']);
+const PW_GOODPW = randomTestPassword('Goodpw');
+const PW_INACTIVE = randomTestPassword('Inactive');
+const PW_LOCKEDXX = randomTestPassword('Lockedxx');
+const PW_ATTEMPTS = randomTestPassword('Attempts');
+const PW_CREATED = randomTestPassword('Created');
+const PW_ROLETGT = randomTestPassword('Roletgt');
+const PW_ELEVATE = randomTestPassword('Elevate');
+const PW_NEWPASS = randomTestPassword('NewPass');
+const PW_CHGOLD = randomTestPassword('ChgOld');
+const PW_SALESNEW = randomTestPassword('SalesNew');
 
 dotenv.config();
 
@@ -40,7 +53,7 @@ async function json(base: string, path: string, init?: RequestInit) {
   return { status: res.status, body };
 }
 
-describe('Increment 12 B1 — Identity, login, and RBAC', () => {
+describe('Increment 12 B1 — Identity, login, and RBAC', { skip: SEEDED.skip }, () => {
   let base = '';
   let server: http.Server;
   let adminToken = '';
@@ -70,13 +83,13 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
     const login = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'admin@energya.com', password: process.env.ADMIN_SEED_PASSWORD || 'Admin@2026!' }),
+      body: JSON.stringify({ email: 'admin@energya.com', password: SEEDED.password('admin') }),
     });
     assert.equal(login.status, 200, login.body.error);
     adminToken = login.body.accessToken;
     adminId = login.body.user.id;
     assert.ok(!JSON.stringify(login.body).toLowerCase().includes('passwordhash'));
-    assert.ok(!JSON.stringify(login.body).includes('Admin@2026!'));
+    assert.ok(!JSON.stringify(login.body).includes(SEEDED.password('admin')));
   });
 
   after(async () => {
@@ -88,7 +101,7 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
     const res = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'sales@energya.com', password: 'Sales@2026!' }),
+      body: JSON.stringify({ email: 'sales@energya.com', password: SEEDED.password('sales') }),
     });
     assert.equal(res.status, 200);
     assert.ok(res.body.accessToken);
@@ -103,7 +116,7 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
         email,
         username: email,
         fullName: 'Bad Password',
-        passwordHash: await hashPassword('Goodpw@2026!'),
+        passwordHash: await hashPassword(PW_GOODPW),
         status: 'ACTIVE',
       },
     });
@@ -124,7 +137,7 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
         email,
         username: email,
         fullName: 'Inactive',
-        passwordHash: await hashPassword('Inactive@2026!'),
+        passwordHash: await hashPassword(PW_INACTIVE),
         isActive: false,
         status: 'INACTIVE',
       },
@@ -132,7 +145,7 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
     const res = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password: 'Inactive@2026!' }),
+      body: JSON.stringify({ email, password: PW_INACTIVE }),
     });
     assert.equal(res.status, 401);
     await prisma.userAccount.delete({ where: { id: user.id } }).catch(() => undefined);
@@ -146,7 +159,7 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
         email,
         username: email,
         fullName: 'Locked',
-        passwordHash: await hashPassword('Lockedxx@2026!'),
+        passwordHash: await hashPassword(PW_LOCKEDXX),
         isLocked: true,
         status: 'LOCKED',
       },
@@ -154,7 +167,7 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
     const res = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password: 'Lockedxx@2026!' }),
+      body: JSON.stringify({ email, password: PW_LOCKEDXX }),
     });
     assert.equal(res.status, 401);
     await prisma.userAccount.delete({ where: { id: user.id } }).catch(() => undefined);
@@ -168,7 +181,7 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
         email,
         username: email,
         fullName: 'Attempts',
-        passwordHash: await hashPassword('Attempts@2026!'),
+        passwordHash: await hashPassword(PW_ATTEMPTS),
       },
     });
     await json(base, '/api/auth/login', {
@@ -181,7 +194,7 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
     const ok = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password: 'Attempts@2026!' }),
+      body: JSON.stringify({ email, password: PW_ATTEMPTS }),
     });
     assert.equal(ok.status, 200);
     const afterOk = await prisma.userAccount.findUnique({ where: { id: user.id } });
@@ -197,7 +210,7 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
         fullName: 'B1 Created',
         email: `created-${suffix}@energya.test`,
         username: `created-${suffix}`,
-        password: 'Created@2026!',
+        password: PW_CREATED,
         department: 'QA',
         roleCodes: ['REPORT_VIEWER'],
       }),
@@ -214,7 +227,7 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
     const sales = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'sales@energya.com', password: 'Sales@2026!' }),
+      body: JSON.stringify({ email: 'sales@energya.com', password: SEEDED.password('sales') }),
     });
     assert.equal(sales.status, 200, sales.body.error);
     const res = await json(base, '/api/admin/users', {
@@ -231,7 +244,7 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
         fullName: 'Role Target',
         email: `roletgt-${suffix}@energya.test`,
         username: `roletgt-${suffix}`,
-        password: 'Roletgt@2026!',
+        password: PW_ROLETGT,
         roleCodes: ['REPORT_VIEWER'],
       }),
     });
@@ -249,7 +262,7 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
     const sales = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'sales@energya.com', password: 'Sales@2026!' }),
+      body: JSON.stringify({ email: 'sales@energya.com', password: SEEDED.password('sales') }),
     });
     const res = await json(base, `/api/admin/users/${adminId}/roles`, {
       method: 'POST',
@@ -295,7 +308,7 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
         fullName: 'Elevate me',
         email: `elevate-${suffix}@energya.test`,
         username: `elevate-${suffix}`,
-        password: 'Elevate@2026!',
+        password: PW_ELEVATE,
         roleCodes: ['REPORT_VIEWER'],
       }),
     });
@@ -327,7 +340,7 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
     });
     const dumped = JSON.stringify(events).toLowerCase();
     assert.equal(dumped.includes('passwordhash'), false);
-    assert.equal(dumped.includes('admin@2026!'), false);
+    assert.equal(dumped.includes(SEEDED.password('admin').toLowerCase()), false);
   });
 
   it('16. Existing customer isolation still works', () => {
@@ -453,7 +466,7 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
     const res = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'sales@energya.com', password: 'Sales@2026!' }),
+      body: JSON.stringify({ username: 'sales@energya.com', password: SEEDED.password('sales') }),
     });
     assert.equal(res.status, 200, res.body.error);
     assert.equal(res.body.user.email, 'sales@energya.com');
@@ -495,7 +508,7 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
     const customer = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'david.smith@elandcables.com', password: 'Customer@2026!' }),
+      body: JSON.stringify({ email: 'david.smith@elandcables.com', password: SEEDED.password('customer') }),
     });
     assert.equal(customer.status, 200, customer.body.error);
     assert.equal(customer.body.user.userType, 'customer');
@@ -511,7 +524,7 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
     const login = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'sales@energya.com', password: 'Sales@2026!' }),
+      body: JSON.stringify({ email: 'sales@energya.com', password: SEEDED.password('sales') }),
     });
     assert.equal(login.status, 200);
     const logout = await json(base, '/api/auth/logout', {
@@ -539,7 +552,7 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
     const unauth = await json(base, '/api/auth/change-password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ currentPassword: 'x', newPassword: 'NewPass@2026!' }),
+      body: JSON.stringify({ currentPassword: 'x', newPassword: PW_NEWPASS }),
     });
     assert.equal(unauth.status, 401);
 
@@ -550,14 +563,14 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
         email,
         username: email,
         fullName: 'Change Password',
-        passwordHash: await hashPassword('Sales@2026!'),
+        passwordHash: await hashPassword(PW_CHGOLD),
         status: 'ACTIVE',
       },
     });
     const login = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password: 'Sales@2026!' }),
+      body: JSON.stringify({ email, password: PW_CHGOLD }),
     });
     assert.equal(login.status, 200, login.body.error);
 
@@ -567,7 +580,7 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${login.body.accessToken}`,
       },
-      body: JSON.stringify({ currentPassword: 'not-the-password', newPassword: 'NewPass@2026!' }),
+      body: JSON.stringify({ currentPassword: 'not-the-password', newPassword: PW_NEWPASS }),
     });
     assert.equal(wrong.status, 400);
 
@@ -577,21 +590,21 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${login.body.accessToken}`,
       },
-      body: JSON.stringify({ currentPassword: 'Sales@2026!', newPassword: 'SalesNew@2026!' }),
+      body: JSON.stringify({ currentPassword: PW_CHGOLD, newPassword: PW_SALESNEW }),
     });
     assert.equal(ok.status, 200, ok.body.error);
 
     const oldLogin = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password: 'Sales@2026!' }),
+      body: JSON.stringify({ email, password: PW_CHGOLD }),
     });
     assert.equal(oldLogin.status, 401);
 
     const newLogin = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password: 'SalesNew@2026!' }),
+      body: JSON.stringify({ email, password: PW_SALESNEW }),
     });
     assert.equal(newLogin.status, 200, newLogin.body.error);
 
@@ -601,7 +614,7 @@ describe('Increment 12 B1 — Identity, login, and RBAC', () => {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${newLogin.body.accessToken}`,
       },
-      body: JSON.stringify({ currentPassword: 'SalesNew@2026!', newPassword: 'Sales@2026!' }),
+      body: JSON.stringify({ currentPassword: PW_SALESNEW, newPassword: PW_CHGOLD }),
     });
     assert.equal(restore.status, 200, restore.body.error);
     await prisma.userAccount.deleteMany({ where: { email } });

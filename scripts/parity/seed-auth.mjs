@@ -1,9 +1,10 @@
 import { PrismaClient as LegacyPrisma } from '../../node_modules/@prisma/client/index.js';
 import { PrismaClient as TargetPrisma } from '../../energya-backend/node_modules/@prisma/client/index.js';
 import bcrypt from 'bcryptjs';
+import { parityDatabaseUrl, parityPassword } from './parityEnv.mjs';
 
 async function seedUser(prisma, email, type, roles, permissions, scopes) {
-  const hash = await bcrypt.hash('Password123!', 10);
+  const hash = await bcrypt.hash(parityPassword(), 10);
   
   // Upsert user
   let user = await prisma.userAccount.findUnique({ where: { email } });
@@ -105,8 +106,8 @@ async function seedUser(prisma, email, type, roles, permissions, scopes) {
 }
 
 export async function seedAuthDatabases() {
-  const legacy = new LegacyPrisma({ datasources: { db: { url: process.env.DATABASE_URL_LEGACY || 'postgresql://energya:energya_dev@127.0.0.1:5432/energya_legacy?schema=public&connect_timeout=60' } } });
-  const target = new TargetPrisma({ datasources: { db: { url: process.env.DATABASE_URL_TARGET || 'postgresql://energya:energya_dev@127.0.0.1:5432/energya_nest?schema=public&connect_timeout=60' } } });
+  const legacy = new LegacyPrisma({ datasources: { db: { url: parityDatabaseUrl('energya_legacy') } } });
+  const target = new TargetPrisma({ datasources: { db: { url: parityDatabaseUrl('energya_nest') } } });
 
   console.log('🧹 Cleaning ephemeral test records on both DBs...');
   const standardUserEmails = [

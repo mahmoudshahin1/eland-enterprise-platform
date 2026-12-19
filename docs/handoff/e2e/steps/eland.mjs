@@ -1,14 +1,13 @@
 // Eland (VIP) customer pages still load. Read only: nothing is created.
-import { Session } from '../harness.mjs';
+import { Session, elandPassword } from '../harness.mjs';
 
-// eland.cables is a demo customer persona (identityService demo seed), not one of the TEST_ACCOUNTS accounts:
-// its password is DEMO_CUSTOMER_PASSWORD, or the app's development default when that is not set.
-const ELAND_PASSWORD = process.env.DEMO_CUSTOMER_PASSWORD || 'Customer@2026!';
+// eland.cables is a development customer persona (identityService development seed), not one of the TEST_ACCOUNTS
+// accounts: its password is DEMO_CUSTOMER_PASSWORD, else TEST_ACCOUNTS_PASSWORD (harness elandPassword()).
 
 export async function elandView(ctx, report) {
   const s = new Session('eland.cables');
   await s.open('/login');
-  await s.login('eland.cables', ELAND_PASSWORD);
+  await s.login('eland.cables', elandPassword());
   ctx.sessions.push(s);
   const landing = s.path();
   report.check('Eland: customer signs in and lands on the customer portal', /customer|portal/i.test(landing) || s.has(/Eland/i), landing);
@@ -50,7 +49,7 @@ const STAGES = Object.values(STAGE_LABEL);
 export async function elandStageTrack(ctx, report) {
   const s = new Session('eland.cables.stage');
   await s.open('/login');
-  await s.login('eland.cables', ELAND_PASSWORD);
+  await s.login('eland.cables', elandPassword());
   ctx.sessions.push(s);
   const token = s.window.localStorage.getItem('jwt_access_token');
   const res = await s.window.fetch('/api/inquiries?pageSize=50', { headers: token ? { Authorization: `Bearer ${token}` } : {} });

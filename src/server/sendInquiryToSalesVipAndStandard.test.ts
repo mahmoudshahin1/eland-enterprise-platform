@@ -8,6 +8,9 @@ import { identityAuthRouter } from './identityAuthRoutes';
 import { inquiriesRouter } from './commercialRoutes';
 import { seedDevelopmentUsers } from './identityService';
 import { hashPassword } from '../domain/passwordService';
+import { randomTestPassword } from './testCredentials';
+
+const PW_S2S = randomTestPassword('S2S');
 
 dotenv.config();
 
@@ -29,7 +32,7 @@ async function json(base: string, path: string, init?: RequestInit) {
 
 describe('sendInquiryToSales — VIP Fast Track vs Standard Workflow (v0.1.1)', () => {
   const stamp = `S2S${Date.now().toString(36)}`;
-  const password = 'S2S-Pass!123';
+  const password = PW_S2S;
   let server: http.Server;
   let base = '';
   let vipCustomerToken = '';

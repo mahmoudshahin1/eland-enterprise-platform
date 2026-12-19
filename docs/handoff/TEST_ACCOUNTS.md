@@ -6,9 +6,10 @@ Every account below is created by one command, with the name, role, department a
 TEST_ACCOUNTS_PASSWORD='<your password>' npm run seed:test-accounts
 ```
 
-(`scripts/seedAllTestAccounts.ts`; idempotent). Passwords are never in the repo: the column says where each one comes
-from. The development personas are created by the app's development seed, so only outside production; an existing
-persona keeps its password. `src/server/testAccountsCatalog.test.ts` checks that the seed matches this list.
+(`scripts/seedAllTestAccounts.ts`; idempotent). Passwords are never in the repo: the column says which environment
+variable each one comes from (set in the shell only). The development personas are created by the app's development
+seed, so only outside production, and only when their variable is set (no password is kept in the code since the S1
+cleanup; the seed prints one line naming a missing variable); an existing persona keeps its password. `src/server/testAccountsCatalog.test.ts` checks that the seed matches this list.
 
 Safety: the seed refuses when `NODE_ENV=production`, and on any database whose name does not end in `_dev`, `_test`
 or `_e2e` (energya_dev, eland_test, eland_e2e) unless `SEED_TEST_ACCOUNTS=1` (or `true`) is set. It renames a persona and gives
@@ -65,10 +66,10 @@ no Planning manager role in the app, so no Planning manager account.
 | Hany Gamal | to.manager@energya.local | TECHNICAL_OFFICE_MANAGER | Technical Office | MANAGER @ Technical Office Design Team | Role test | TEST_ACCOUNTS_PASSWORD |
 | Development Bootstrap Administrator | admin@energya.com | SYSTEM_ADMINISTRATOR | Administration | — | Development persona | ADMIN_SEED_PASSWORD (created only when it is set) |
 | Ehab Maher | ehab.maher@energya.com | SYSTEM_ADMINISTRATOR | Administration | — | Development persona | ADMIN_SEED_PASSWORD (created only when it is set) |
-| Khaled Salem | k.salem@energya.com | COSTING_MANAGER | Costing | — | Development persona | development seed default |
-| Eng. David Smith | david.smith@elandcables.com | CUSTOMER_USER | External Customer | — | Development persona | DEMO_CUSTOMER_PASSWORD or the development default (username eland.cables) |
+| Khaled Salem | k.salem@energya.com | COSTING_MANAGER | Costing | — | Development persona | DEMO_COSTING_PASSWORD, else TEST_ACCOUNTS_PASSWORD (created only when one is set) |
+| Eng. David Smith | david.smith@elandcables.com | CUSTOMER_USER | External Customer | — | Development persona | DEMO_CUSTOMER_PASSWORD, else TEST_ACCOUNTS_PASSWORD (created only when one is set; username eland.cables) |
 | Wael Mansour | standard.test@energya.local | CUSTOMER_USER | External Customer | — | Development persona | TEST_STANDARD_USER_PASSWORD (or a generated one, kept in logs/) |
-| Nader Nabil | n.nabil@energya.com | PROCUREMENT_MANAGER | Procurement | — | Development persona | development seed default |
-| Mohamed Ahmed | m.ahmed@energya.com | SALES_MANAGER | Sales | — | Development persona | development seed default |
-| Eng. Mohamed Ahmed | sales@energya.com | SALES_MANAGER | Sales | — | Development persona | development seed default |
-| Eng. Tarek Hasan | technical@energya.com | TECHNICAL_OFFICE_ENGINEER | Technical Office | — | Development persona | development seed default |
+| Nader Nabil | n.nabil@energya.com | PROCUREMENT_MANAGER | Procurement | — | Development persona | DEMO_PROCUREMENT_PASSWORD, else DEMO_COSTING_PASSWORD, else TEST_ACCOUNTS_PASSWORD (created only when one is set) |
+| Mohamed Ahmed | m.ahmed@energya.com | SALES_MANAGER | Sales | — | Development persona | DEMO_SALES_PASSWORD, else TEST_ACCOUNTS_PASSWORD (created only when one is set) |
+| Eng. Mohamed Ahmed | sales@energya.com | SALES_MANAGER | Sales | — | Development persona | DEMO_SALES_PASSWORD, else TEST_ACCOUNTS_PASSWORD (created only when one is set) |
+| Eng. Tarek Hasan | technical@energya.com | TECHNICAL_OFFICE_ENGINEER | Technical Office | — | Development persona | DEMO_TECH_PASSWORD, else TEST_ACCOUNTS_PASSWORD (created only when one is set) |

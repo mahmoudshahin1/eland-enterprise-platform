@@ -8,11 +8,13 @@ import { seedAuthDatabases } from './seed-auth.mjs';
 import { seedMasterDataDatabases } from './seed-master-data.mjs';
 import { normalizePayload, deepEqual } from './parityHarness.mjs';
 import { isNestRoute } from './nestRoutes.mjs';
+import { ensureParityPassword, parityDatabaseUrl } from './parityEnv.mjs';
 
 const legacyBase = process.env.LEGACY_URL || 'http://127.0.0.1:3847';
 const targetBase = process.env.TARGET_URL || 'http://127.0.0.1:3000';
 const RESULTS_PATH = 'docs/MIGRATION/phase-2a/parity_results.json';
-const PASSWORD = process.env.PARITY_PASSWORD || 'Password123!';
+// The parity personas get PARITY_PASSWORD, or a random password for this run (seed-auth.mjs reads the same variable).
+const PASSWORD = ensureParityPassword();
 const MAT = '10009487';
 const DRUM = 'EWD630-0';
 
@@ -35,7 +37,7 @@ function startServer(label, args, cwd, port, db) {
   const child = spawn('npx', args, {
     cwd,
     shell: true,
-    env: { ...process.env, PORT: String(port), DATABASE_URL: `postgresql://energya:energya_dev@127.0.0.1:5432/${db}?schema=public` },
+    env: { ...process.env, PORT: String(port), DATABASE_URL: parityDatabaseUrl(db) },
     stdio: 'inherit',
   });
   spawned.push(child);

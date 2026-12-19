@@ -20,6 +20,9 @@ import {
   SHIPPING_COST_NOT_CONFIGURED,
   mapContainerTypeToCanonicalShippingType,
 } from '../domain/customerShippingCost';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_DFCTEST = randomTestPassword('DfcTest');
 
 dotenv.config();
 
@@ -272,7 +275,7 @@ describe('Task 05I-DF-C — bind Container Study calculation + shipping to immut
         email: `dfc-int-${suffix}@test.local`,
         fullName: 'DFC Internal',
         userType: 'internal',
-        passwordHash: await hashPassword('DfcTest@2026!'),
+        passwordHash: await hashPassword(PW_DFCTEST),
         status: 'ACTIVE',
       },
     });
@@ -282,7 +285,7 @@ describe('Task 05I-DF-C — bind Container Study calculation + shipping to immut
         email: `dfc-a-${suffix}@test.local`,
         fullName: 'DFC A',
         userType: 'customer',
-        passwordHash: await hashPassword('DfcTest@2026!'),
+        passwordHash: await hashPassword(PW_DFCTEST),
         status: 'ACTIVE',
       },
     });
@@ -292,7 +295,7 @@ describe('Task 05I-DF-C — bind Container Study calculation + shipping to immut
         email: `dfc-b-${suffix}@test.local`,
         fullName: 'DFC B',
         userType: 'customer',
-        passwordHash: await hashPassword('DfcTest@2026!'),
+        passwordHash: await hashPassword(PW_DFCTEST),
         status: 'ACTIVE',
       },
     });
@@ -322,17 +325,17 @@ describe('Task 05I-DF-C — bind Container Study calculation + shipping to immut
     const loginInt = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: internal.email, password: 'DfcTest@2026!' }),
+      body: JSON.stringify({ email: internal.email, password: PW_DFCTEST }),
     });
     const loginA = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userA.email, password: 'DfcTest@2026!' }),
+      body: JSON.stringify({ email: userA.email, password: PW_DFCTEST }),
     });
     const loginB = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userB.email, password: 'DfcTest@2026!' }),
+      body: JSON.stringify({ email: userB.email, password: PW_DFCTEST }),
     });
     tokenInternal = loginInt.body.accessToken;
     tokenA = loginA.body.accessToken;

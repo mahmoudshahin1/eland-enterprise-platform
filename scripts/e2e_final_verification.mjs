@@ -1,6 +1,7 @@
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
+import { requirePersonaPassword } from './lib/envPassword.mjs';
 
 const SCREENSHOT_DIR = path.join(process.cwd(), 'docs', 'ui-redesign', 'live-test');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
@@ -25,7 +26,7 @@ async function main() {
     await page.goto('http://127.0.0.1:5173/login', { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#email', { timeout: 15000 });
     await page.fill('#email', 'david.smith@elandcables.com');
-    await page.fill('#password', 'Customer@2026!');
+    await page.fill('#password', requirePersonaPassword('customer'));
     const loginPromise = page.waitForResponse((r) => r.url().includes('/api/auth/login'), { timeout: 20000 });
     await page.click('button[type="submit"]');
     const loginRes = await loginPromise;

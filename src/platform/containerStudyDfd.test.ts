@@ -33,6 +33,9 @@ import {
 } from '../domain/costingContainerStudyPin';
 import { listServerAuditEvents } from '../server/serverAudit';
 import { ensureNumberSequencesAheadOfExisting } from '../server/testNumberSequenceIsolation';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_DFDTEST = randomTestPassword('DfdTest');
 
 dotenv.config();
 
@@ -343,7 +346,7 @@ describe('Task 05I-DF-D — CostingRun pins immutable ContainerStudyResult', () 
         email: `dfd-int-${suffix}@test.local`,
         fullName: 'DFD Internal',
         userType: 'internal',
-        passwordHash: await hashPassword('DfdTest@2026!'),
+        passwordHash: await hashPassword(PW_DFDTEST),
         status: 'ACTIVE',
       },
     });
@@ -353,7 +356,7 @@ describe('Task 05I-DF-D — CostingRun pins immutable ContainerStudyResult', () 
         email: `dfd-a-${suffix}@test.local`,
         fullName: 'DFD A',
         userType: 'customer',
-        passwordHash: await hashPassword('DfdTest@2026!'),
+        passwordHash: await hashPassword(PW_DFDTEST),
         status: 'ACTIVE',
       },
     });
@@ -382,12 +385,12 @@ describe('Task 05I-DF-D — CostingRun pins immutable ContainerStudyResult', () 
     const loginInt = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: internal.email, password: 'DfdTest@2026!' }),
+      body: JSON.stringify({ email: internal.email, password: PW_DFDTEST }),
     });
     const loginA = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userA.email, password: 'DfdTest@2026!' }),
+      body: JSON.stringify({ email: userA.email, password: PW_DFDTEST }),
     });
     tokenInternal = loginInt.body.accessToken;
     tokenA = loginA.body.accessToken;

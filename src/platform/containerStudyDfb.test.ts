@@ -15,6 +15,9 @@ import { activateAlgorithmConfiguration } from '../server/algorithmConfiguration
 import { deleteV2LineageForInquiries } from './containerStudyTestCleanup';
 import { CONTAINER_STUDY_DRUM_PLAN_REQUIRED_MESSAGE, CONTAINER_STUDY_DRUM_PLAN_UNCONFIRMED_MESSAGE } from '../domain/inquiryContainerStudyPresentation';
 import { ensureNumberSequencesAheadOfExisting } from '../server/testNumberSequenceIsolation';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_DFBTEST = randomTestPassword('DfbTest');
 
 dotenv.config();
 
@@ -238,7 +241,7 @@ describe('Task 05I-DF-B — Shipment Group + confirmed Drum Plan → immutable i
         email: `dfb-int-${suffix}@test.local`,
         fullName: 'DFB Internal',
         userType: 'internal',
-        passwordHash: await hashPassword('DfbTest@2026!'),
+        passwordHash: await hashPassword(PW_DFBTEST),
         status: 'ACTIVE',
       },
     });
@@ -248,7 +251,7 @@ describe('Task 05I-DF-B — Shipment Group + confirmed Drum Plan → immutable i
         email: `dfb-a-${suffix}@test.local`,
         fullName: 'DFB A',
         userType: 'customer',
-        passwordHash: await hashPassword('DfbTest@2026!'),
+        passwordHash: await hashPassword(PW_DFBTEST),
         status: 'ACTIVE',
       },
     });
@@ -276,12 +279,12 @@ describe('Task 05I-DF-B — Shipment Group + confirmed Drum Plan → immutable i
     const loginInt = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: internal.email, password: 'DfbTest@2026!' }),
+      body: JSON.stringify({ email: internal.email, password: PW_DFBTEST }),
     });
     const loginA = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userA.email, password: 'DfbTest@2026!' }),
+      body: JSON.stringify({ email: userA.email, password: PW_DFBTEST }),
     });
     assert.equal(loginInt.status, 200, loginInt.body.error);
     assert.equal(loginA.status, 200, loginA.body.error);

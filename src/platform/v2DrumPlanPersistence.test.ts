@@ -10,6 +10,9 @@ import { seedDevelopmentUsers } from '../server/identityService';
 import { hashPassword } from '../domain/passwordService';
 import { SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
 import { deleteCommercialInquiriesForTestSuffix } from '../server/commercialTestCleanup';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_V2TEST = randomTestPassword('V2Test');
 
 dotenv.config();
 
@@ -122,7 +125,7 @@ describe('Task 05D — V2 drum plan persistence', () => {
         email: `v2drum-a-${suffix}@test.local`,
         fullName: 'Drum A',
         userType: 'customer',
-        passwordHash: await hashPassword('V2Test@2026!'),
+        passwordHash: await hashPassword(PW_V2TEST),
         status: 'ACTIVE',
       },
     });
@@ -132,7 +135,7 @@ describe('Task 05D — V2 drum plan persistence', () => {
         email: `v2drum-b-${suffix}@test.local`,
         fullName: 'Drum B',
         userType: 'customer',
-        passwordHash: await hashPassword('V2Test@2026!'),
+        passwordHash: await hashPassword(PW_V2TEST),
         status: 'ACTIVE',
       },
     });
@@ -172,12 +175,12 @@ describe('Task 05D — V2 drum plan persistence', () => {
     const loginA = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userA.email, password: 'V2Test@2026!' }),
+      body: JSON.stringify({ email: userA.email, password: PW_V2TEST }),
     });
     const loginB = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userB.email, password: 'V2Test@2026!' }),
+      body: JSON.stringify({ email: userB.email, password: PW_V2TEST }),
     });
     tokenA = loginA.body.accessToken;
     tokenB = loginB.body.accessToken;

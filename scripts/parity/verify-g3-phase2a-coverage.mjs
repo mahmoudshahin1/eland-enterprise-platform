@@ -2,9 +2,10 @@
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
+import { parityPassword } from './parityEnv.mjs';
 
 const UI = process.env.UI_URL || 'http://localhost:5173';
-const PASSWORD = process.env.PARITY_PASSWORD || 'Password123!';
+const PASSWORD = parityPassword();
 const outDir = 'docs/MIGRATION/phase-2a/g3-screenshots';
 const requests = [];
 const consoleErrors = [];

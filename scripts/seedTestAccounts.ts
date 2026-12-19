@@ -10,7 +10,7 @@
  */
 import dotenv from 'dotenv';
 import { disconnectPrisma } from '../src/server/db';
-import { INSECURE_DEFAULT_SEED_PASSWORDS } from '../src/server/identityService';
+import { isInsecureSeedPassword } from '../src/server/seedPasswordPolicy';
 import { seedTestAccounts } from '../src/server/testAccounts';
 import { isTestAccountSeedOptIn } from './lib/testDatabaseGuard.mjs';
 
@@ -24,8 +24,8 @@ async function main() {
     return;
   }
   const password = (process.env.TEST_ACCOUNTS_PASSWORD || '').trim();
-  if (password.length < 10 || INSECURE_DEFAULT_SEED_PASSWORDS.includes(password)) {
-    throw new Error('TEST_ACCOUNTS_PASSWORD must be set to at least 10 characters and not a known default.');
+  if (password.length < 10 || isInsecureSeedPassword(password)) {
+    throw new Error('TEST_ACCOUNTS_PASSWORD must be set to at least 10 characters and not a trivial value.');
   }
   const rows = await seedTestAccounts(password);
   console.log('[test-accounts] Ready (password = TEST_ACCOUNTS_PASSWORD from .env):');

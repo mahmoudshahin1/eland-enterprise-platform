@@ -14,6 +14,9 @@ import { dateOnlyToUtc } from '../domain/shippingCostCanonical';
 import { deleteV2LineageForInquiries } from './containerStudyTestCleanup';
 import { appendServerAuditTx } from '../server/serverAudit';
 import { deleteNonIccTestIncoterm } from '../server/incotermTestCleanup';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_B4CTEST = randomTestPassword('B4CTest');
 
 dotenv.config();
 
@@ -246,7 +249,7 @@ describe('Task 05I-DF-B4-C — Shipment Cost Snapshot', () => {
         email: `b4c-admin-${suffix}@test.local`,
         fullName: 'B4C Admin',
         userType: 'internal',
-        passwordHash: await hashPassword('B4CTest@2026!'),
+        passwordHash: await hashPassword(PW_B4CTEST),
         status: 'ACTIVE',
       },
     });
@@ -256,7 +259,7 @@ describe('Task 05I-DF-B4-C — Shipment Cost Snapshot', () => {
         email: `b4c-cust-${suffix}@test.local`,
         fullName: 'B4C Customer',
         userType: 'customer',
-        passwordHash: await hashPassword('B4CTest@2026!'),
+        passwordHash: await hashPassword(PW_B4CTEST),
         status: 'ACTIVE',
       },
     });
@@ -266,7 +269,7 @@ describe('Task 05I-DF-B4-C — Shipment Cost Snapshot', () => {
         email: `b4c-confirm-${suffix}@test.local`,
         fullName: 'B4C Confirm',
         userType: 'internal',
-        passwordHash: await hashPassword('B4CTest@2026!'),
+        passwordHash: await hashPassword(PW_B4CTEST),
         status: 'ACTIVE',
       },
     });
@@ -276,7 +279,7 @@ describe('Task 05I-DF-B4-C — Shipment Cost Snapshot', () => {
         email: `b4c-study-${suffix}@test.local`,
         fullName: 'B4C Study Only',
         userType: 'internal',
-        passwordHash: await hashPassword('B4CTest@2026!'),
+        passwordHash: await hashPassword(PW_B4CTEST),
         status: 'ACTIVE',
       },
     });
@@ -305,7 +308,7 @@ describe('Task 05I-DF-B4-C — Shipment Cost Snapshot', () => {
       const res = await json(base, '/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password: 'B4CTest@2026!' }),
+        body: JSON.stringify({ email, password: PW_B4CTEST }),
       });
       return res.body.accessToken as string;
     };

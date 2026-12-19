@@ -10,6 +10,11 @@ import { seedDevelopmentUsers } from '../server/identityService';
 import { hashPassword } from '../domain/passwordService';
 import { SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
 import { deleteCommercialInquiriesForTestSuffix } from '../server/commercialTestCleanup';
+import { randomTestPassword, seededPersonaCredentials } from '../server/testCredentials';
+
+const PW_V2TEST = randomTestPassword('V2Test');
+
+const SEEDED = seededPersonaCredentials(['admin']);
 
 dotenv.config();
 
@@ -63,7 +68,7 @@ async function seedValidSnapshot(
   return snapshot;
 }
 
-describe('Task 05C — V2 cutting length persistence', () => {
+describe('Task 05C — V2 cutting length persistence', { skip: SEEDED.skip }, () => {
   let base = '';
   let server: http.Server;
   let tokenA = '';
@@ -86,7 +91,7 @@ describe('Task 05C — V2 cutting length persistence', () => {
         email: `v2cut-a-${suffix}@test.local`,
         fullName: 'Cut A',
         userType: 'customer',
-        passwordHash: await hashPassword('V2Test@2026!'),
+        passwordHash: await hashPassword(PW_V2TEST),
         status: 'ACTIVE',
       },
     });
@@ -96,7 +101,7 @@ describe('Task 05C — V2 cutting length persistence', () => {
         email: `v2cut-b-${suffix}@test.local`,
         fullName: 'Cut B',
         userType: 'customer',
-        passwordHash: await hashPassword('V2Test@2026!'),
+        passwordHash: await hashPassword(PW_V2TEST),
         status: 'ACTIVE',
       },
     });
@@ -136,19 +141,19 @@ describe('Task 05C — V2 cutting length persistence', () => {
     const loginA = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userA.email, password: 'V2Test@2026!' }),
+      body: JSON.stringify({ email: userA.email, password: PW_V2TEST }),
     });
     const loginB = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userB.email, password: 'V2Test@2026!' }),
+      body: JSON.stringify({ email: userB.email, password: PW_V2TEST }),
     });
     const loginAdmin = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         email: 'admin@energya.com',
-        password: process.env.ADMIN_SEED_PASSWORD || 'Admin@2026!',
+        password: SEEDED.password('admin'),
       }),
     });
     tokenA = loginA.body.accessToken;

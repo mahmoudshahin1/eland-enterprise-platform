@@ -1,12 +1,13 @@
 // Read-only: prints the effective permission codes of the parity personas in both parity DBs.
 import { PrismaClient } from '../../node_modules/@prisma/client/index.js';
+import { parityDatabaseUrl } from './parityEnv.mjs';
 
 const DBS = ['energya_legacy', 'energya_nest'];
 const PERSONAS = ['limited@parity.test', 'granular@parity.test', 'writer@parity.test', 'custA@parity.test'];
 
 for (const db of DBS) {
   const prisma = new PrismaClient({
-    datasources: { db: { url: `postgresql://energya:energya_dev@127.0.0.1:5432/${db}?schema=public&connect_timeout=60` } },
+    datasources: { db: { url: parityDatabaseUrl(db) } },
   });
   for (const email of PERSONAS) {
     const user = await prisma.userAccount.findUnique({

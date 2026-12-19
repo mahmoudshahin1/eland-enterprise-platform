@@ -8,9 +8,10 @@ import { chromium } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isNestRoute } from './nestRoutes.mjs';
+import { parityPassword } from './parityEnv.mjs';
 
 const UI = process.env.UI_URL || 'http://localhost:5173';
-const PASSWORD = process.env.PARITY_PASSWORD || 'Password123!';
+const PASSWORD = parityPassword();
 const screenshotsDir = 'docs/MIGRATION/screenshots';
 const bundleDir = 'docs/MIGRATION/phase-2a';
 

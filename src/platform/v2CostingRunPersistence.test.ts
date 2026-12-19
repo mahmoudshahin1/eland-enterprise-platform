@@ -12,6 +12,9 @@ import { SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
 import { DECISION5_STATUS, V2_COSTING_WORKFLOW_CHANNEL } from '../domain/v2CostingRequestService';
 import { listServerAuditEvents } from '../server/serverAudit';
 import { deleteCostingArtifactsForInquiryLines } from '../server/costingArtifactCleanup';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_V2TEST = randomTestPassword('V2Test');
 
 dotenv.config();
 
@@ -148,7 +151,7 @@ describe('Task 05E — V2 costing run persistence', () => {
         email: `v2cost-a-${suffix}@test.local`,
         fullName: 'Cost A',
         userType: 'customer',
-        passwordHash: await hashPassword('V2Test@2026!'),
+        passwordHash: await hashPassword(PW_V2TEST),
         status: 'ACTIVE',
       },
     });
@@ -158,7 +161,7 @@ describe('Task 05E — V2 costing run persistence', () => {
         email: `v2cost-b-${suffix}@test.local`,
         fullName: 'Cost B',
         userType: 'customer',
-        passwordHash: await hashPassword('V2Test@2026!'),
+        passwordHash: await hashPassword(PW_V2TEST),
         status: 'ACTIVE',
       },
     });
@@ -168,7 +171,7 @@ describe('Task 05E — V2 costing run persistence', () => {
         email: `v2cost-int-${suffix}@test.local`,
         fullName: 'Cost Internal',
         userType: 'internal',
-        passwordHash: await hashPassword('V2Test@2026!'),
+        passwordHash: await hashPassword(PW_V2TEST),
         status: 'ACTIVE',
       },
     });
@@ -197,19 +200,19 @@ describe('Task 05E — V2 costing run persistence', () => {
     const loginA = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userA.email, password: 'V2Test@2026!' }),
+      body: JSON.stringify({ email: userA.email, password: PW_V2TEST }),
     });
     const loginB = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userB.email, password: 'V2Test@2026!' }),
+      body: JSON.stringify({ email: userB.email, password: PW_V2TEST }),
     });
     tokenA = loginA.body.accessToken;
     tokenB = loginB.body.accessToken;
     const loginInternal = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userInternal.email, password: 'V2Test@2026!' }),
+      body: JSON.stringify({ email: userInternal.email, password: PW_V2TEST }),
     });
     internalToken = loginInternal.body.accessToken;
     assert.ok(internalToken);

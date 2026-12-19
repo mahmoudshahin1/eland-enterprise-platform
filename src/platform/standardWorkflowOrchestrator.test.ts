@@ -15,6 +15,11 @@ import { enqueueEmail, retryFailedEmail } from '../server/emailOutboxService';
 import { createUserNotification, listUserNotifications } from '../server/userNotificationService';
 import { evaluateStandardEngineering } from '../domain/standardWorkflowReadiness';
 import { DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES } from '../server/customerPortalPermissions';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_STDFLOW = randomTestPassword('StdFlow');
+const PW_OTHFLOW = randomTestPassword('OthFlow');
+const PW_ADMFLOW = randomTestPassword('AdmFlow');
 
 dotenv.config();
 
@@ -75,7 +80,7 @@ describe('STANDARD_WORKFLOW quotation V2', () => {
         email: `std-${suffix}@test.local`,
         fullName: 'Std Workflow User',
         userType: 'customer',
-        passwordHash: await hashPassword('StdFlow@Test-2026!'),
+        passwordHash: await hashPassword(PW_STDFLOW),
         status: 'ACTIVE',
         customerId: stdCustomer.code,
       },
@@ -87,7 +92,7 @@ describe('STANDARD_WORKFLOW quotation V2', () => {
         email: `oth-${suffix}@test.local`,
         fullName: 'Other Workflow User',
         userType: 'customer',
-        passwordHash: await hashPassword('OthFlow@Test-2026!'),
+        passwordHash: await hashPassword(PW_OTHFLOW),
         status: 'ACTIVE',
         customerId: otherCustomer.code,
       },
@@ -98,7 +103,7 @@ describe('STANDARD_WORKFLOW quotation V2', () => {
         email: `adm-${suffix}@test.local`,
         fullName: 'Admin Workflow User',
         userType: 'internal',
-        passwordHash: await hashPassword('AdmFlow@Test-2026!'),
+        passwordHash: await hashPassword(PW_ADMFLOW),
         status: 'ACTIVE',
       },
     });
@@ -142,17 +147,17 @@ describe('STANDARD_WORKFLOW quotation V2', () => {
     const loginStd = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: stdUser.email, password: 'StdFlow@Test-2026!' }),
+      body: JSON.stringify({ email: stdUser.email, password: PW_STDFLOW }),
     });
     const loginOth = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: otherUser.email, password: 'OthFlow@Test-2026!' }),
+      body: JSON.stringify({ email: otherUser.email, password: PW_OTHFLOW }),
     });
     const loginAdm = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: adminUser.email, password: 'AdmFlow@Test-2026!' }),
+      body: JSON.stringify({ email: adminUser.email, password: PW_ADMFLOW }),
     });
     assert.equal(loginStd.status, 200, loginStd.body.error);
     assert.equal(loginOth.status, 200, loginOth.body.error);

@@ -44,6 +44,9 @@ import {
 import { evaluateContainerStudyGate } from '../domain/containerStudyReadiness';
 import { containerStudyRequiredForCosting } from '../domain/costingContainerStudyPin';
 import { ensureNumberSequencesAheadOfExisting } from '../server/testNumberSequenceIsolation';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_E2E05I = randomTestPassword('E2e05i');
 
 dotenv.config();
 
@@ -73,7 +76,7 @@ describe('Task 05I dedicated E2E — Container Study → Costing → Standard Wo
   const suffix = `e2e05i-${Date.now()}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
   const drumCode = `EWD-05I-${suffix}`;
   const materialNumber = `TEST-MAT-05I-${suffix}`;
-  const password = 'E2e05i@Test-2026!';
+  const password = PW_E2E05I;
   const inquiryIds: string[] = [];
   const inquiryLineIds: string[] = [];
 

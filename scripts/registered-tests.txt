@@ -563,3 +563,6 @@ src/testSupport/jsdomTools.test.ts
 src/server/bomImportLines.test.ts
 src/testSupport/masterImportFixture.test.ts
 src/server/masterImportSequence.db.test.ts
+scripts/checkNoHardcodedPasswords.test.ts
+src/server/seedPasswordPolicy.test.ts
+scripts/users/usersCsv.test.ts

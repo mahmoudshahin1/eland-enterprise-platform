@@ -11,11 +11,20 @@ import { masterDataRouter } from './masterDataRoutes';
 import { cableAuthorityRouter } from './cableAuthorityRoutes';
 import { postAiAssistant } from './aiAssistantHandler';
 import { seedDevelopmentUsers, isDevelopmentIdentitySeedAllowed, validateProductionAdminSeedPassword } from './identityService';
-import { DEV_JWT_SECRET_FALLBACK, validateProductionJwtSecret } from './auth';
+import { validateProductionJwtSecret } from './auth';
+import { randomBytes } from 'node:crypto';
 import { includeAdminResetTokenInResponse } from './identityAdminRepository';
 import { hashPassword, hashOpaqueToken } from '../domain/passwordService';
 import { SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
 import { DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES } from './customerPortalPermissions';
+import { randomTestPassword, seededPersonaCredentials } from './testCredentials';
+
+const SEEDED = seededPersonaCredentials(['admin', 'sales']);
+const PW_LOCKSESS = randomTestPassword('Locksess');
+const PW_RESETONE = randomTestPassword('Resetone');
+const PW_RESETTWO = randomTestPassword('ResetTwo');
+const PW_RESETTHREE = randomTestPassword('ResetThree');
+const PW_CUSTISO = randomTestPassword('CustIso');
 
 dotenv.config();
 
@@ -35,7 +44,7 @@ async function json(base: string, path: string, init?: RequestInit) {
   return { status: res.status, body };
 }
 
-describe('Increment 12 B1 — Hardening gate', () => {
+describe('Increment 12 B1 — Hardening gate', { skip: SEEDED.skip }, () => {
   let base = '';
   let server: http.Server;
   let adminToken = '';
@@ -67,7 +76,7 @@ describe('Increment 12 B1 — Hardening gate', () => {
     const login = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'admin@energya.com', password: process.env.ADMIN_SEED_PASSWORD || 'Admin@2026!' }),
+      body: JSON.stringify({ email: 'admin@energya.com', password: SEEDED.password('admin') }),
     });
     assert.equal(login.status, 200, login.body.error);
     adminToken = login.body.accessToken;
@@ -85,7 +94,7 @@ describe('Increment 12 B1 — Hardening gate', () => {
     const login = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'sales@energya.com', password: 'Sales@2026!' }),
+      body: JSON.stringify({ email: 'sales@energya.com', password: SEEDED.password('sales') }),
     });
     const refresh = login.body.refreshToken;
     const logout = await json(base, '/api/auth/logout', {
@@ -106,7 +115,7 @@ describe('Increment 12 B1 — Hardening gate', () => {
     const login = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'sales@energya.com', password: 'Sales@2026!' }),
+      body: JSON.stringify({ email: 'sales@energya.com', password: SEEDED.password('sales') }),
     });
     const first = login.body.refreshToken;
     const rotated = await json(base, '/api/auth/refresh-token', {
@@ -132,14 +141,14 @@ describe('Increment 12 B1 — Hardening gate', () => {
         fullName: 'Lock Session',
         email,
         username: email,
-        password: 'Locksess@2026!',
+        password: PW_LOCKSESS,
         roleCodes: ['REPORT_VIEWER'],
       }),
     });
     const login = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password: 'Locksess@2026!' }),
+      body: JSON.stringify({ email, password: PW_LOCKSESS }),
     });
     assert.equal(login.status, 200);
     await json(base, `/api/admin/users/${created.body.user.id}/lock`, {
@@ -159,7 +168,7 @@ describe('Increment 12 B1 — Hardening gate', () => {
     const relogin = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password: 'Locksess@2026!' }),
+      body: JSON.stringify({ email, password: PW_LOCKSESS }),
     });
     assert.equal(relogin.status, 401);
   });
@@ -173,7 +182,7 @@ describe('Increment 12 B1 — Hardening gate', () => {
         fullName: 'Reset User',
         email,
         username: email,
-        password: 'Resetone@2026!',
+        password: PW_RESETONE,
         roleCodes: ['REPORT_VIEWER'],
       }),
     });
@@ -191,19 +200,19 @@ describe('Increment 12 B1 — Hardening gate', () => {
     const consume = await json(base, '/api/auth/reset-password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: issued.body.resetToken, newPassword: 'ResetTwo@2026!' }),
+      body: JSON.stringify({ token: issued.body.resetToken, newPassword: PW_RESETTWO }),
     });
     assert.equal(consume.status, 200);
     const reuse = await json(base, '/api/auth/reset-password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: issued.body.resetToken, newPassword: 'ResetThree@2026!' }),
+      body: JSON.stringify({ token: issued.body.resetToken, newPassword: PW_RESETTHREE }),
     });
     assert.equal(reuse.status, 400);
     const loginNew = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password: 'ResetTwo@2026!' }),
+      body: JSON.stringify({ email, password: PW_RESETTWO }),
     });
     assert.equal(loginNew.status, 200);
   });
@@ -248,7 +257,7 @@ describe('Increment 12 B1 — Hardening gate', () => {
     const sales = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'sales@energya.com', password: 'Sales@2026!' }),
+      body: JSON.stringify({ email: 'sales@energya.com', password: SEEDED.password('sales') }),
     });
     const patch = await json(base, `/api/admin/users/${adminId}`, {
       method: 'PATCH',
@@ -273,7 +282,7 @@ describe('Increment 12 B1 — Hardening gate', () => {
     const sales = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'sales@energya.com', password: 'Sales@2026!' }),
+      body: JSON.stringify({ email: 'sales@energya.com', password: SEEDED.password('sales') }),
     });
     for (const path of paths) {
       const forbidden = await json(base, path, { headers: { Authorization: `Bearer ${sales.body.accessToken}` } });
@@ -285,7 +294,7 @@ describe('Increment 12 B1 — Hardening gate', () => {
     const prisma = getPrisma()!;
     const role = await prisma.role.findUnique({ where: { code: 'CUSTOMER_USER' } });
     assert.ok(role);
-    const pass = await hashPassword('CustIso@2026!');
+    const pass = await hashPassword(PW_CUSTISO);
     const a = await prisma.userAccount.create({
       data: {
         email: `cust-a-${suffix}@iso.test`,
@@ -337,12 +346,12 @@ describe('Increment 12 B1 — Hardening gate', () => {
     const loginA = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: a.email, password: 'CustIso@2026!' }),
+      body: JSON.stringify({ email: a.email, password: PW_CUSTISO }),
     });
     const loginB = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: b.email, password: 'CustIso@2026!' }),
+      body: JSON.stringify({ email: b.email, password: PW_CUSTISO }),
     });
     assert.equal(loginA.status, 200, loginA.body.error);
     assert.equal(loginB.status, 200, loginB.body.error);
@@ -385,8 +394,10 @@ describe('Increment 12 B1 — Hardening gate', () => {
     });
     const dumped = JSON.stringify(events).toLowerCase();
     assert.equal(dumped.includes('passwordhash'), false);
-    assert.equal(dumped.includes('admin@2026!'), false);
-    assert.equal(dumped.includes('resetone@2026!'), false);
+    // The passwords this suite signs in and resets with must be absent from the dump (compared in lower case, as it is).
+    for (const used of [SEEDED.password('admin'), PW_RESETONE, PW_RESETTWO, PW_RESETTHREE, PW_LOCKSESS]) {
+      assert.equal(dumped.includes(used.toLowerCase()), false);
+    }
     assert.equal(/"eyj[a-z0-9_-]+\.[a-z0-9_-]+/i.test(dumped), false);
   });
 
@@ -460,19 +471,24 @@ describe('Production identity seed and reset-token guards', () => {
     assert.throws(() => validateProductionAdminSeedPassword(undefined), /must be explicitly configured/);
     assert.throws(() => validateProductionAdminSeedPassword(''), /must be explicitly configured/);
     assert.throws(() => validateProductionAdminSeedPassword('   '), /must be explicitly configured/);
-    assert.throws(() => validateProductionAdminSeedPassword('Admin@2026!'), /default development fallback/);
-    assert.throws(() => validateProductionAdminSeedPassword('Sales@2026!'), /default development fallback/);
+    // A weak Word + year shape (the shape of the retired defaults) is refused; the sample is built at run time.
+    const wordYear = `${randomBytes(4).toString('hex').replace(/[0-9]/g, 'q')}Admin@20${10 + (randomBytes(1)[0] % 90)}!`;
+    assert.throws(() => validateProductionAdminSeedPassword(wordYear), /default development fallback/);
     assert.throws(() => validateProductionAdminSeedPassword('password'), /default development fallback/);
-    assert.equal(validateProductionAdminSeedPassword('StrongProdAdm!n#992026!'), 'StrongProdAdm!n#992026!');
+    const strongAdmin = randomTestPassword('ProdAdmin');
+    assert.equal(validateProductionAdminSeedPassword(strongAdmin), strongAdmin);
   });
 
   it('validateProductionJwtSecret rejects missing, default, and weak secrets', () => {
     assert.throws(() => validateProductionJwtSecret(undefined), /non-default value/);
     assert.throws(() => validateProductionJwtSecret(''), /non-default value/);
     assert.throws(() => validateProductionJwtSecret('   '), /non-default value/);
-    assert.throws(() => validateProductionJwtSecret(DEV_JWT_SECRET_FALLBACK), /non-default value/);
+    // A long key carrying a development marker (the shape of the former fixed development key) is refused.
+    const devMarked = `${randomBytes(12).toString('hex')}_Super_Secret_${randomBytes(12).toString('hex')}`;
+    assert.ok(devMarked.length >= 32);
+    assert.throws(() => validateProductionJwtSecret(devMarked), /non-default value/);
     assert.throws(() => validateProductionJwtSecret('short-but-not-default'), /at least 32 characters/);
-    const strong = 'ReplaceWithSecureRandomSecretKeyOfAtLeast32BytesLength_2026_x92!';
+    const strong = randomBytes(40).toString('base64url');
     assert.equal(validateProductionJwtSecret(strong), strong);
   });
 });

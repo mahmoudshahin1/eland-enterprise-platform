@@ -13,6 +13,9 @@ import { hashPassword } from '../domain/passwordService';
 import { HttpError } from '../api/httpClient';
 import { executeInquirySubmitWithRecovery } from '../services/commercialInquiryApiService';
 import { submitV2InquiryWithRecovery } from '../services/v2InquiryConfigurationApiService';
+import { randomTestPassword } from './testCredentials';
+
+const PW_T6T11 = randomTestPassword('T6T11');
 
 dotenv.config();
 
@@ -34,7 +37,7 @@ async function json(base: string, path: string, init?: RequestInit) {
 
 describe('Phase 1 T6 and T11 checks', () => {
   const stamp = `T6T11${Date.now().toString(36)}`;
-  const password = 'T6T11-Pass!123';
+  const password = PW_T6T11;
   let server: http.Server;
   let base = '';
   let salesToken = '';

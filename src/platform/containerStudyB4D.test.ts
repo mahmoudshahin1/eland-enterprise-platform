@@ -14,6 +14,9 @@ import { SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
 import { dateOnlyToUtc } from '../domain/shippingCostCanonical';
 import { deleteV2LineageForInquiries } from './containerStudyTestCleanup';
 import { deleteNonIccTestIncoterm } from '../server/incotermTestCleanup';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_B4DTEST = randomTestPassword('B4DTest');
 
 dotenv.config();
 
@@ -289,7 +292,7 @@ describe('Task 05I-DF-B4-D — Financial Offer Snapshot', () => {
         email: `b4d-admin-${suffix}@test.local`,
         fullName: 'B4D Admin',
         userType: 'internal',
-        passwordHash: await hashPassword('B4DTest@2026!'),
+        passwordHash: await hashPassword(PW_B4DTEST),
         status: 'ACTIVE',
       },
     });
@@ -299,7 +302,7 @@ describe('Task 05I-DF-B4-D — Financial Offer Snapshot', () => {
         email: `b4d-cust-${suffix}@test.local`,
         fullName: 'B4D Customer',
         userType: 'customer',
-        passwordHash: await hashPassword('B4DTest@2026!'),
+        passwordHash: await hashPassword(PW_B4DTEST),
         status: 'ACTIVE',
       },
     });
@@ -326,7 +329,7 @@ describe('Task 05I-DF-B4-D — Financial Offer Snapshot', () => {
       const res = await json(base, '/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password: 'B4DTest@2026!' }),
+        body: JSON.stringify({ email, password: PW_B4DTEST }),
       });
       return res.body.accessToken as string;
     };

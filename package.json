@@ -17,6 +17,7 @@
     "lint": "tsc --noEmit",
     "check:design": "node scripts/check-design-system.mjs",
     "check:release": "node scripts/checkReleaseVersion.mjs",
+    "check:secrets": "node scripts/checkNoHardcodedPasswords.mjs",
     "test": "node scripts/runRegisteredTests.mjs",
     "test:full": "node scripts/runFullTests.mjs",
     "verify:domain": "node scripts/parity/verify-domain-sync.mjs",

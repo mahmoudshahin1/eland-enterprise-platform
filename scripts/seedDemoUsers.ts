@@ -5,8 +5,8 @@
  * Safety:
  * - Requires ALLOW_DEMO_USERS=true or DEMO_SEED=true
  * - Does not create/overwrite the production admin (use prisma/seed.ts + ADMIN_SEED_PASSWORD)
- * - Passwords from DEMO_*_PASSWORD env vars; documented demo passwords used only as
- *   fallbacks when the opt-in flag is set
+ * - Passwords only from the environment (DEMO_*_PASSWORD, else TEST_ACCOUNTS_PASSWORD; see
+ *   src/server/seedPasswordPolicy.ts). A persona whose variables are unset is skipped; no password is in code.
  * - Existing users are skipped unless DEMO_RESET_PASSWORDS=true
  *
  * Usage:
@@ -51,6 +51,7 @@ async function main() {
         skippedExisting: summary.skippedExisting,
         passwordReset: summary.passwordReset,
         rolesEnsured: summary.rolesEnsured,
+        skippedNoPassword: summary.skippedNoPassword,
       },
       null,
       2

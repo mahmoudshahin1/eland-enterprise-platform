@@ -20,6 +20,9 @@ import {
   ICC_INCOTERM_LOAD_DESCRIPTION,
   ICC_INCOTERMS_2020,
 } from '../domain/globalIncotermMaster';
+import { seededPersonaCredentials } from './testCredentials';
+
+const SEEDED = seededPersonaCredentials(['admin']);
 
 dotenv.config();
 
@@ -41,7 +44,7 @@ async function json(base: string, pathName: string, init?: RequestInit) {
   return { status: res.status, body };
 }
 
-describe('ICC Incoterms 2020 global master load', () => {
+describe('ICC Incoterms 2020 global master load', { skip: SEEDED.skip }, () => {
   let base = '';
   let server: http.Server;
   let adminToken = '';
@@ -87,7 +90,7 @@ describe('ICC Incoterms 2020 global master load', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         email: 'admin@energya.com',
-        password: process.env.ADMIN_SEED_PASSWORD || 'Admin@2026!',
+        password: SEEDED.password('admin'),
       }),
     });
     assert.equal(login.status, 200, login.body.error);

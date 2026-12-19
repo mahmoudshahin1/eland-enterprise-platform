@@ -1,3 +1,5 @@
+import { envPassword, PERSONA_PASSWORD_VARIABLES } from './lib/envPassword.mjs';
+
 const BASE = process.env.SMOKE_BASE_URL || 'http://localhost:3847';
 
 const LOGIN_ROUTES = ['/login', '/login/customer', '/login/users', '/login/admin'];
@@ -113,8 +115,13 @@ async function main() {
     results.push(await checkPage(path));
   }
 
-  const customerToken = await login('david.smith@elandcables.com', 'Customer@2026!');
-  const internalToken = await login('m.ahmed@energya.com', 'Sales@2026!');
+  // Persona passwords come only from the environment (scripts/lib/envPassword.mjs); unset means that login is skipped.
+  const customerPassword = envPassword(PERSONA_PASSWORD_VARIABLES.customer);
+  const salesPassword = envPassword(PERSONA_PASSWORD_VARIABLES.sales);
+  if (!customerPassword) console.warn(`[smoke] ${PERSONA_PASSWORD_VARIABLES.customer.join(' or ')} not set: customer login skipped.`);
+  if (!salesPassword) console.warn(`[smoke] ${PERSONA_PASSWORD_VARIABLES.sales.join(' or ')} not set: internal login skipped.`);
+  const customerToken = customerPassword ? await login('david.smith@elandcables.com', customerPassword) : null;
+  const internalToken = salesPassword ? await login('m.ahmed@energya.com', salesPassword) : null;
 
   for (const check of API_CHECKS) {
     const token = check.needsAuth ? internalToken || customerToken : null;
