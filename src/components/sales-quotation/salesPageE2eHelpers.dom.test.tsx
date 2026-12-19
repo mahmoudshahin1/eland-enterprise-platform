@@ -3,7 +3,8 @@
  * page in jsdom with a mocked server. The harness runs only against a live server; this keeps its selectors in step
  * with the page (round 12 X2: nine e2e checks waited for an element the page no longer had). It drives the same
  * calls the steps make: the header's offer steps Create draft > Price > Approve pricing > Issue, the owner's D2
- * waiting line, a quotation in the Technical Office box, and Copy to new version on an older version.
+ * waiting line, a quotation in the Technical Office box, Copy to new version on an older version, and the Sales list
+ * (columns by heading, a row opening its page, a searched number opening on Offer).
  */
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -36,6 +37,14 @@ const flowDetail = (over: Over = {}) => ({
   versions: [], created: { at: '2026-12-01T08:00:00Z', byName: 'Sara Sales' }, events: [], ...over,
 });
 
+const LIST_API = '/api/quotation-flow/sales/quotations';
+/** One row of the Sales list as the server answers it. */
+const listRow = (over: Over = {}) => ({
+  inquiryId: 'q1', inquiryNumber: q.number, versionNo: 1, isUpdate: false, customerName: 'Acme Cables', projectName: 'Substation 4',
+  marketRegion: 'LOCAL', marketRegionLabel: 'Local', priority: 'NORMAL', stage: 'SALES', toStatus: 'RELEASED', whereNow: 'Back with Sales after costing',
+  counters, versions: [], departmentNow: { department: null, label: null, workingDays: 0 }, versionCreatedAt: '2026-12-01T10:00:00Z', salesOwnerName: 'Sara Sales', ...over,
+});
+
 /** A server whose offer moves through Create draft, Price, Approve pricing and Issue; every answer is recorded. */
 function server(requests: Req[], options: { inquiry?: Over; flow?: Over; pricingApproval?: Over; offer?: Over; extra?: FetchRoute } = {}): FetchRoute {
   let quotation: Record<string, unknown> | null = options.offer ?? null;
@@ -63,15 +72,31 @@ function server(requests: Req[], options: { inquiry?: Over; flow?: Over; pricing
   };
 }
 
-/** The harness Session's reading and pressing calls, on the mounted page (requests as the harness records them). */
-function session(ui: Awaited<ReturnType<typeof mount>>, requests: Req[]) {
+type Ui = Awaited<ReturnType<typeof mount>>;
+/**
+ * The harness Session's reading and pressing calls, on the mounted page (requests as the harness records them).
+ * `go` loads another address as the browser does (the page is mounted again there), when `reopen` is given.
+ */
+function session(ui: Ui, requests: Req[], reopen?: (url: string) => Promise<Ui>) {
   const norm = (t: string | null | undefined) => (t || '').replace(/\s+/g, ' ').trim();
+  let current = ui;
   const s = {
     get document() {
       return document;
     },
+    get ui() {
+      return current;
+    },
+    go: async (url: string) => {
+      if (!reopen) throw new Error(`go(${url}) is not wired in this test`);
+      current = await reopen(url);
+    },
     requests,
     text: (root?: Element | null) => norm((root || document.body).textContent),
+    has: (want: string | RegExp, root?: Element | null) => {
+      const t = norm((root || document.body).textContent);
+      return want instanceof RegExp ? want.test(t) : t.includes(want);
+    },
     all: (selector: string, root?: ParentNode) => Array.from((root || document).querySelectorAll(selector)),
     settle: async (ms = 50) => act(async () => new Promise((r) => setTimeout(r, Math.min(ms, 100)))),
     waitFor: async <T,>(fn: () => T, { what = 'condition' }: { what?: string; timeout?: number } = {}) => {
@@ -82,7 +107,7 @@ function session(ui: Awaited<ReturnType<typeof mount>>, requests: Req[]) {
       }
       throw new Error(`timeout waiting for ${what}`);
     },
-    click: async (el: HTMLElement) => ui.click(el),
+    click: async (el: HTMLElement) => current.click(el),
     findClickable: (label: string, { root }: { root?: ParentNode; exact?: boolean } = {}) =>
       (Array.from((root || document).querySelectorAll('button, a, [role="button"], [role="tab"]')) as HTMLElement[]).find((el) => norm(el.textContent) === label) ?? null,
   };
@@ -96,6 +121,12 @@ describe('e2e Sales page helpers on the Sales quotation page', { skip }, () => {
   let mounted: Awaited<ReturnType<typeof mount>> | null = null;
   /** Mounts the Sales page; afterEach unmounts it, so a failed check ends the test instead of leaving it running. */
   const open = async (url: string) => (mounted = await mount(<SalesQuotations />, url));
+  /** Another address in the same browser: the page now shown is left, the new one mounted. */
+  const reopen = async (url: string) => {
+    await mounted?.unmount();
+    mounted = null;
+    return open(url);
+  };
   afterEach(async () => {
     await mounted?.unmount();
     mounted = null;
@@ -194,5 +225,65 @@ describe('e2e Sales page helpers on the Sales quotation page', { skip }, () => {
     await s.click(confirm);
     await s.waitFor(() => requests.some((r) => r.method === 'POST' && pathOf(r.url) === '/api/inquiries/q1/new-version'), { what: 'the copy' });
     await ui.waitFor(() => ui.where.search === '?inquiry=q3', 'the page on the new version');
+  });
+  it('the Sales list: cells by column heading, a row opens its page, a searched number opens on Offer (openList, pathCell, openFromList, openOffer)', async () => {
+    const sp = await loadHelpers();
+    const requests: Req[] = [];
+    // Two rows with different Where now / Department now, so a cell read from the wrong row or column shows.
+    const rows = [
+      listRow({ inquiryId: 'q8', inquiryNumber: 'QUO26-00001', customerName: 'Nile Grid', stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', whereNow: 'Technical Office box', departmentNow: { department: 'TECHNICAL_OFFICE', label: 'Technical Office', workingDays: 3 } }),
+      listRow({ inquiryId: 'q1', inquiryNumber: q.number, customerName: 'Acme Cables', whereNow: 'Back with Sales after costing', departmentNow: { department: 'SALES', label: 'Sales', workingDays: 1 } }),
+    ];
+    const extra: FetchRoute = (call) => {
+      const p = pathOf(call.url);
+      if (p === LIST_API) {
+        const search = new URL(call.url, 'http://x').searchParams.get('search');
+        const found = rows.filter((r) => !search || String(r.inquiryNumber).includes(search));
+        return { body: { page: 1, pageSize: 25, total: found.length, rows: found } };
+      }
+      if (p === '/api/sales-workbench') return { body: { requests: [], statusCounts: { all: 0 }, canAssign: false } };
+      return undefined;
+    };
+    restore = installDom(salesRep, server(requests, { extra })).restore;
+    const s = session(await open('/internal/quotations?tab=quotations'), requests, reopen);
+    const listReads = () => requests.filter((r) => pathOf(r.url) === LIST_API).map((r) => new URL(r.url, 'http://x').searchParams);
+
+    // openList: a representative's list opens on Mine; the helper presses All, so the list is read for everybody.
+    await s.waitFor(() => listReads().length > 0, { what: 'the first list read' });
+    assert.equal(listReads()[0].get('scope'), 'mine');
+    await sp.openList(s);
+    assert.equal(listReads().pop()!.get('scope'), null, 'All: every quotation');
+    assert.ok(sp.pathTable(s));
+    assert.deepEqual(sp.pathHeads(s), ['Quotation', 'Customer', 'Project', 'Created', 'Owner', 'Region', 'Priority', 'Where now', 'Department now', 'Technical Office', 'Total', 'Last action']);
+    assert.equal(sp.pathRows(s).length, 2);
+
+    // pathRow finds the row by its number; pathCell reads a cell by its heading.
+    const row = sp.pathRow(s, q.number);
+    assert.ok(row, 'the row of the quotation');
+    assert.match(s.text(row), new RegExp(`^${q.number} V1`));
+    assert.equal(sp.pathCell(s, row, 'Customer'), 'Acme Cables');
+    assert.equal(sp.pathCell(s, row, 'Where now'), 'Back with Sales after costing');
+    assert.equal(sp.pathCell(s, row, 'Department now'), 'Sales 1 d');
+    const other = sp.pathRow(s, 'QUO26-00001');
+    assert.equal(sp.pathCell(s, other, 'Where now'), 'Technical Office box');
+    assert.equal(sp.pathCell(s, other, 'Department now'), 'Technical Office 3 d');
+    assert.equal(sp.pathCell(s, row, 'No such column'), '', 'an unknown heading reads nothing, never a neighbouring cell');
+    assert.equal(sp.pathRow(s, 'QUO26-99999'), null);
+
+    // openFromList: pressing the row opens the quotation's own page.
+    assert.ok(await sp.openFromList(s, q.number, 1));
+    assert.equal(sp.headerTitle(s), `Quotation ${q.number} · V1`);
+    assert.match(s.ui.where.search, /inquiry=q1/);
+
+    // openOffer: back to the list, the number searched (a new address, read by the server), its row, the Offer section.
+    await sp.openOffer(s, q);
+    const searched = listReads().pop()!;
+    assert.equal(searched.get('search'), q.number, 'the list is searched by the number');
+    assert.equal(searched.get('scope'), null);
+    assert.equal(sp.headerTitle(s), `Quotation ${q.number} · V1`);
+    const offerTab = s.all('[role="tablist"][aria-label="Quotation sections"] [role="tab"]').find((t) => s.text(t) === 'Offer');
+    assert.equal(offerTab?.getAttribute('aria-selected'), 'true');
+    assert.ok(sp.offerPanel(s), 'the offer panel');
+    assert.match(sp.offerText(s), /No quotation draft yet/);
   });
 });

@@ -8,7 +8,7 @@ import { loginAs } from '../harness.mjs';
 import { fillNewQuotation, OFFLINE_CUSTOMER, QNUM } from './sales.mjs';
 import { openQuotation, gridRows, PDF, cutLine, waitTechPage, blur } from './to.mjs';
 import { decide } from './to2.mjs';
-import { headerTitle, nextStepText, offerNote, offerStatus, offerText, openOffer, pressOfferStep, stepButton, stepLabels, waitStep } from '../salesPage.mjs';
+import { headerTitle, nextStepText, offerNote, offerPanel, offerStatus, offerText, openOffer, pressOfferStep, stepButton, stepLabels, waitStep } from '../salesPage.mjs';
 
 export const APPROVED_CABLE = '91000070';
 
@@ -198,8 +198,10 @@ async function salesOffer(ctx, report, q, tag, n) {
   report.check(`${tag} ${n++}. After approval the owner's next step is Issue, enabled`, Boolean(issue) && nextStepText(s) === 'Issue', `${offerStatus(s)} · steps ${stepLabels(s).join('|')} :: ${offerText(s).slice(0, 500)}`);
   if (!issue) return n;
   const r4 = await pressOfferStep(s, q, 'Issue');
-  const issued = r4.pressed && r4.posted && r4.message === 'Quotation issued.' && /^Issued on/.test(r4.status) && !r4.steps.some((t) => OFFER_STEPS.test(t));
-  report.check(`${tag} ${n++}. Sales presses Issue: the quotation is issued (no more Price, Approve pricing or Issue)`, issued, `${(r4.statuses || []).join(', ')} :: ${r4.status} · steps ${(r4.steps || []).join('|')} :: ${r4.text.slice(0, 500)}`);
+  // No offer step is left anywhere on the page, not only in the header (the Offer panel's own buttons included).
+  const leftOnPage = ['Price', 'Approve pricing'].filter((label) => s.findClickable(label, { exact: true }));
+  const issued = r4.pressed && r4.posted && r4.message === 'Quotation issued.' && /^Issued on/.test(r4.status) && !r4.steps.some((t) => OFFER_STEPS.test(t)) && leftOnPage.length === 0;
+  report.check(`${tag} ${n++}. Sales presses Issue: the quotation is issued (no more Price, Approve pricing or Issue)`, issued, `${(r4.statuses || []).join(', ')} :: ${r4.status} · steps ${(r4.steps || []).join('|')} · still on the page: ${leftOnPage.join('|') || 'none'} :: ${r4.text.slice(0, 500)}`);
   ctx.state.fp[tag + 'Issue'] = issued ? 'issued' : 'not issued';
   return n;
 }
@@ -307,18 +309,17 @@ export async function fullPathNewCable(ctx, report) {
     ctx.sessions.push(ss);
     await openOffer(ss, q);
     const steps = stepLabels(ss);
-    let shown = offerText(ss);
-    let statuses = [];
-    // The header offers no Create draft here; were it offered, it is pressed and must make no draft.
-    if (stepButton(ss, 'Create draft') && !stepButton(ss, 'Create draft').disabled) {
-      const r = await pressOfferStep(ss, q, 'Create draft');
-      shown = r.text;
-      statuses = r.statuses || [];
-    }
-    shown = shown || ss.text(main(ss)).slice(0, 600);
-    report.note(`${tag}: Sales before approval: steps ${steps.join('|')} ${statuses.join(', ')} :: ${shown.slice(0, 700)}`);
-    report.check(`${tag} ${n++}. Before the manager approves, Sales (sales.local.1) opens the quotation's page, Offer: no draft, and the reason says why`,
-      !/Create draft succeeded|Draft created/.test(shown) && /waiting for the Technical Office manager's approval|not been released yet|Technical Office|after Costing finishes/.test(shown), `steps ${steps.join('|')} :: ${shown.slice(0, 500)}`);
+    const panel = offerPanel(ss);
+    const shown = offerText(ss);
+    // The reason is read from the Offer panel only (QuotationSectionV2's WAITING_FOR_COSTING_TEXT, or the server's
+    // reasons in src/domain/quotationFlow.ts / cableLibrary/lineNewCable.ts), never from the page's other text.
+    const reason = /after Costing finishes|waiting for the Technical Office manager's approval|not been released yet/.test(shown);
+    // No draft: the panel waits for Costing (v2-quotation-waiting-costing) or says it has none; it never says one was made.
+    const noDraft = Boolean(panel) && Boolean(panel.querySelector('[data-testid="v2-quotation-waiting-costing"]') || /No quotation draft yet/.test(shown)) && !/Draft created/.test(shown);
+    report.note(`${tag}: Sales before approval: steps ${steps.join('|')} :: ${shown.slice(0, 700)}`);
+    report.check(`${tag} ${n++}. Before the manager approves, Sales (sales.local.1) opens the quotation's page, Offer: no Create draft step, no draft, and the Offer panel says why`,
+      Boolean(panel) && !steps.includes('Create draft') && noDraft && reason,
+      `${panel ? 'panel' : 'NO offer panel'} · steps ${steps.join('|')} :: ${shown.slice(0, 500)}`);
   }
 
   // The TO manager approves.

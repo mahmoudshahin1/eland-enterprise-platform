@@ -224,10 +224,16 @@ not a run of the final commit.
   import:masters` fails at the BOM import on a fresh database (Prisma P2002 on `ImportRecordLink`; the link loop is
   inside the 500-row chunk loop in `src/server/masterDataRepository.ts`); no BOM lines, the Drums step never runs,
   and `npm run test:full` stops at its step 3. Many costing and BOM tests fail as a result.
-- **Not fixed, waiting for Ehab's decision (finding 4)**: 9 Sales e2e checks (`salesSendTO`, `salesBack`,
-  `salesVersions`, `r2SalesManager`) and `WorkflowButton.db.test.tsx` wait for `data-testid="sales-path-detail"`,
-  which no longer exists since 98527b4; they fail or time out until updated, and the full Sales-to-Issue path is not
-  really exercised by them.
+- **Updated in round 12 (X2), to be confirmed by a run on Ehab's machine (finding 4)**: the Sales e2e checks
+  (`salesSendTO`, `salesBack`, `salesVersions`, `r2SalesManager`, `salesOfferHeader`, `r2ManagerApprovePricing`, the
+  Sales offer of `fullPathApproved` and `fullPathNewCable`) and the Sales cases of `WorkflowButton.db.test.tsx` now
+  drive the one Sales quotation page up to Issue (TESTING_GUIDE section 8.4).
+- **Product bug, fix waits for Ehab's decision; two checks expected to fail until then**: after Copy to new version
+  on the Sales quotation page no notice confirms the copy. `SalesQuotationPage` is mounted with `key={inquiryId}`
+  (`src/components/internal/SalesQuotationsView.tsx`), so opening the new version mounts it again and the notice the
+  copy sets ("V<n> created. It is with you as a draft.", `CommercialInquiryDetail.tsx` `handleCreateRevision`) is
+  lost. The e2e check SM10b ("A notice confirms the copy") and the DB click test "a notice on the page confirms the
+  copy" (`WorkflowButton.db.test.tsx`) assert it and stay red, not skipped, until the product decides.
 - **Cause unknown, under investigation (finding 5)**: in the e2e step `elandStageTrack` the Eland request list showed
   0 requests.
 - **Pre-existing, not fixed in this round, needs the user's decision**: a customer's

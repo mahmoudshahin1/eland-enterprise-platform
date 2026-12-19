@@ -579,6 +579,15 @@ Two findings there are not fixed yet:
 > pricing, and the owner presses Issue (the offer reads "Issued on ...", no offer step left). The Sales cases of
 > `src/components/quotation-flow/WorkflowButton.db.test.tsx` read the Sales quotation page too.
 > `grep -rn sales-path-detail docs/handoff/e2e src` now finds nothing in the steps or in `src/`.
+>
+> **Two of these checks are expected to fail until the product decides on the copy notice.** After Copy to new
+> version on the Sales quotation page, no notice confirms the copy: the page (`SalesQuotationPage`) is mounted with
+> `key={inquiryId}` (`src/components/internal/SalesQuotationsView.tsx`), so opening the new version mounts it again
+> and the notice the copy sets ("V3 created. It is with you as a draft.", `CommercialInquiryDetail.tsx`,
+> `handleCreateRevision`) is lost. The old Sales list detail showed "Copied to a new version". The checks are the
+> e2e check **SM10b** ("A notice confirms the copy", step `r2SalesManager`) and the DB click test "a notice on the page
+> confirms the copy" in `WorkflowButton.db.test.tsx`. They are kept as they are (not skipped) and stay red until the
+> product fix, which waits for Ehab's decision; a failure there is this known one.
 
 > **Eland D3 request list: cause unknown, under investigation.**
 > In step `elandStageTrack` (`docs/handoff/e2e/steps/eland.mjs`) the check "Eland D3: the request list carries a stage
@@ -823,6 +832,10 @@ Menus and landing pages per role: `src/domain/internalNavPolicy.ts` (`ROLE_TABS`
   `data-testid="sales-path-detail"` were updated to the one Sales quotation page in round 12 (X2), to be confirmed by
   a run (section 8.4). The Eland D3 request list showed 0 requests in `elandStageTrack`;
   cause unknown, under investigation (section 8.4).
+- **Expected to fail until the product decides on the copy notice (waiting for Ehab's decision)**: e2e check SM10b
+  and the `WorkflowButton.db.test.tsx` test "a notice on the page confirms the copy". After Copy to new version the
+  Sales quotation page is mounted again for the new version (`key={inquiryId}`) and drops the notice that confirms
+  the copy (section 8.4).
 - **Steps the first run showed were missing from the instructions, now documented**: `ADMIN_SEED_PASSWORD` for the
   seed and the DB tests (section 6, step 1) and `scripts/importCostSheetMasters.ts --apply` for the Costing Estimate
   Setting (section 6, step 3).

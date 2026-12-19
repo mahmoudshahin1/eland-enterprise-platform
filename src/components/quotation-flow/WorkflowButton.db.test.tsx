@@ -52,6 +52,8 @@ describe('Workflow button and older versions: real buttons', { skip }, () => {
   const groups: string[] = [];
   let flowId = '';
   let olderId = '';
+  /** Set by the copy test: the copy notice seen on the V3 page, or why it was not. */
+  let copyNotice: Promise<string | Error> | null = null;
 
   const doc = () => win.document;
   const byTestId = (id: string) => [...doc().querySelectorAll(`[data-testid="${id}"]`)] as HTMLElement[];
@@ -335,6 +337,13 @@ describe('Workflow button and older versions: real buttons', { skip }, () => {
     const dialog = await waitFor('the copy dialog', () => one('copy-version-dialog'));
     const confirm = [...dialog.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Copy to new version') as HTMLButtonElement;
     assert.equal(confirm.disabled, false, 'a reason is optional for staff');
+    // The notice that confirms the copy is checked on its own below. Watching starts now because a
+    // success notice closes by itself after a short moment: it must show on the V3 page, with V3 open.
+    copyNotice = waitFor('the copy notice on the V3 page', () => {
+      const onV3 = /^Quotation INQ-\S+ · V3$/.test(one('sales-quotation-header')?.querySelector('h1')?.textContent?.trim() ?? '');
+      const notice = [...doc().querySelectorAll('[role="dialog"], [role="alertdialog"]')].map((d) => d.textContent ?? '').find((t) => /V3 created\. It is with you as a draft\./.test(t));
+      return onV3 && notice ? notice : null;
+    }).catch((e: Error) => e);
     click(confirm);
     await waitFor('the new version to open', () => /^Quotation INQ-\S+ · V3$/.test(one('sales-quotation-header')?.querySelector('h1')?.textContent?.trim() ?? '') && !one('copy-version-dialog'));
     assert.ok(!/You're viewing/.test(one('inquiry-version-banner')?.textContent ?? ''), 'the newest version is not an older one');
@@ -344,6 +353,16 @@ describe('Workflow button and older versions: real buttons', { skip }, () => {
     assert.equal(current.length, 1);
     assert.equal(current[0].versionNo, 3, 'the copy is V3 and the newest');
     assert.equal(family.find((r) => r.id === olderId)?.isCurrent, false, 'V1 stays an older version');
+  });
+
+  // Expected to FAIL until the product decides on the copy notice: SalesQuotationPage is mounted with
+  // key={inquiryId}, so opening the new version remounts it and the notice set by the copy is lost.
+  // (The same fact as e2e SM10b. Before the one Sales page, the old detail showed "Copied to a new version".)
+  it('a notice on the page confirms the copy (V3 created. It is with you as a draft.)', async () => {
+    assert.ok(copyNotice, 'the copy above ran');
+    const seen = await copyNotice;
+    assert.ok(typeof seen === 'string', seen instanceof Error ? seen.message.split('\n')[0] : 'no notice');
+    assert.match(seen as string, /V3 created\. It is with you as a draft\./);
   });
 
   it('the engineer sees the same banner on the TO page, without Copy to new version', async () => {
