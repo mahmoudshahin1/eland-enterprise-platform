@@ -217,7 +217,8 @@ describe('clarification threads route (customer scope, mocked prisma)', () => {
     ambiguous,
     unassigned,
     single,
-    staff,
+    // Q1: staff need the inquiry permissions on the clarification threads (Sales holds them).
+    staff: { ...staff, roles: ['SALES_MANAGER'], permissionCodes: ['COMMERCIAL:INQUIRY:VIEW', 'COMMERCIAL:INQUIRY:UPDATE'] },
     // Signed in as a customer but no company id was established (for example a token without a hydrated account).
     noCompanyId: { id: 'u-bare', email: 'bare@test.local', userType: 'customer' },
     // Claims naming two companies, with no status.
@@ -295,11 +296,12 @@ describe('clarification threads route (customer scope, mocked prisma)', () => {
     assert.ok(calls.some((c) => c.op === 'message.create'));
   });
 
-  it('staff are unchanged: no customer filter is added to the thread list', async () => {
+  it('staff with the inquiry permissions: no customer filter is added to the thread list', async () => {
     calls.length = 0;
     assert.equal((await call('/threads?inquiryId=i-1', 'staff')).status, 200);
     const where = calls.find((c) => c.op === 'thread.findMany')?.args.where;
-    assert.deepEqual(where, { inquiryId: 'i-1', visibility: 'CUSTOMER' });
+    // Q1: a Technical Office request's conversation is served by the request pages, not this list.
+    assert.deepEqual(where, { inquiryId: 'i-1', visibility: 'CUSTOMER', technicalOfficeRequestId: null });
     assert.equal((await post('/threads/t-1/messages', 'staff', { content: 'Reply' })).status, 201);
   });
 });

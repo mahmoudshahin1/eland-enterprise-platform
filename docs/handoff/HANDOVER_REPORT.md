@@ -657,16 +657,42 @@ Which command seeds what:
   `customerMasterIds`; `src/server/masterDataRepository.ts` line 140 matches the code with `contains`), so a
   single-company customer could see other customers' CUSTOMER_ONLY cables whose code text matches. The configurator, `/api/v2/cables` and the master catalog routes do
   apply it.
-- **Pre-existing, not fixed (found by the P4 review), needs Ehab's decision**: the clarification threads router
-  (`src/server/technicalClarificationRoutes.ts`, mounted at `/api/commercial/clarifications` in `server.ts` line 160)
-  still has these gaps; P4 only added the customer company gate and the unconditional customer filter:
-  - `GET /threads` (line 89) has no sign-in check: an anonymous caller is treated as staff and can list every
-    customer-visible thread.
-  - `PATCH /threads/:id/resolve` (line 169) has no sign-in or permission check and takes any `status` from the body.
-  - `POST /threads` (line 54) takes `customerId` from the request body before the signed-in customer's company, and
-    falls back to `CUST-ELAND-01`.
-  - `POST /threads/:id/messages` (lines 142-144) does not check that a customer owns the thread's company; it only
-    hides INTERNAL threads.
+- **Fixed by Q1 (Ehab approved: authentication, authorization, ownership and company binding of the clarification
+  threads), to be confirmed by the DB test on Ehab's machine**: the clarification threads router
+  (`src/server/technicalClarificationRoutes.ts`, mounted at `/api/commercial/clarifications` in `server.ts` line 160;
+  rules in `src/server/technicalClarificationAccess.ts`). No screen calls this router, so no page changes. Before Q1
+  P4 had only added the customer company gate; now:
+  - **Every route needs a signed-in user (401)**: before, `GET /threads` and `PATCH /threads/:id/resolve` had no
+    sign-in check (an anonymous caller was treated as staff and listed every company's threads with the authors'
+    e-mails), and a token with an e-mail but no account id passed the other two. Now an account id is required.
+  - **Staff need the inquiry permissions (403)**: reading needs `COMMERCIAL:INQUIRY:VIEW`; opening, answering and
+    resolving need `COMMERCIAL:INQUIRY:UPDATE` and the Sales write rule (`canWriteCommercialRecords`), the same
+    permissions the inquiry pages use (`assertCanManageInquiry`, `requireInquiryAuth` in
+    `src/server/commercialRoutes.ts`). Sales Representative and Sales Manager read and write; Finance Manager reads
+    only; Technical Office engineers are refused as on every commercial inquiry route; an account with no permission
+    is refused (no fail-open on an empty permission list). Customers pass the P4 company gate as before.
+  - **Ownership on reads, replies and resolution**: a customer lists and posts into only CUSTOMER threads of its own
+    company whose inquiry it owns (`assertCanAccessInquiryOwnership`, `src/server/rbac.ts`); another company's
+    thread, an INTERNAL thread and a missing thread all answer the same 404. The router no longer serves INTERNAL
+    threads (ticket comments, quotation chat) or the customer conversation of a custom cable request to anyone: those
+    have their own pages and rules (`src/server/customerMessagesStaffService.ts`: leaders only, scoped). Customers
+    cannot resolve (403). Resolve accepts only the statuses the platform uses, `OPEN` and `RESOLVED` (default
+    `RESOLVED`; anything else 400).
+  - **Company binding**: `POST /threads` takes the company from the inquiry (given directly or through the line or the
+    quotation, which must all belong to one inquiry), as its Customer Master customer. A customer must own that
+    inquiry; its body `customerId` is ignored and a thread without an inquiry is on its own company. Staff may name a
+    `customerId` only without an inquiry, and it must be a Customer Master row; a staff `customerId` that differs from
+    the inquiry's company is refused (400). The `CUST-ELAND-01` fallback is removed: with no company, 400. Messages
+    belong to their thread, whose company the ownership check enforces.
+  - Customers no longer receive staff e-mail addresses in thread or message authors (names only). Unexpected errors
+    answer a plain message instead of the internal error text.
+  - Unchanged: a staff message is still labelled `TECHNICAL_OFFICE` in `authorRole` whatever the staff role (existing
+    behaviour, noted only).
+  - Tests: `src/server/technicalClarificationRoutes.test.ts` (36 route and rule tests, real router with mocked
+    Prisma) run and pass; the P4 tests in `src/server/customerScopeGuard.test.ts` now give their staff actor the
+    inquiry permissions and expect the request-thread exclusion in the list filter (40 pass). The DB regression
+    `src/server/technicalClarificationAccess.routes.db.test.ts` is written and typechecked, not run here (no Prisma
+    engine).
 - **Decision for Ehab (pre-existing, found by the P4 review, not fixed: outside P4)**:
   `GET /api/technical-office/approved-custom-cables` (`src/server/cableAuthorityRoutes.ts`, mounted at
   `/api/technical-office` in `server.ts` line 126) has no sign-in check and no permission check for anonymous callers

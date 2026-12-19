@@ -570,3 +570,5 @@ scripts/users/usersCsv.test.ts
 src/server/customerScopeGuard.test.ts
 src/server/multiCompanyCustomerScope.routes.db.test.ts
 src/components/sales-quotation/SalesQuotationCopyNotice.dom.test.tsx
+src/server/technicalClarificationRoutes.test.ts
+src/server/technicalClarificationAccess.routes.db.test.ts
