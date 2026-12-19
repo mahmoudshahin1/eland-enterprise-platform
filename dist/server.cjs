@@ -1013,13 +1013,62 @@ var init_rbacCompatibility = __esm({
   }
 });
 
+// src/server/personaPasswordRules.mjs
+function isInsecureSeedPassword(value) {
+  const trimmed = (value || "").trim();
+  if (!trimmed) return true;
+  return TRIVIAL_SEED_PASSWORDS.includes(trimmed.toLowerCase());
+}
+function isUsablePersonaPassword(value) {
+  const trimmed = (value || "").trim();
+  return trimmed.length >= MIN_PERSONA_PASSWORD_LENGTH && !isInsecureSeedPassword(trimmed);
+}
+function firstUsablePassword(names, env) {
+  for (const name of names) {
+    const value = env[name]?.trim();
+    if (value && isUsablePersonaPassword(value)) return value;
+  }
+  return void 0;
+}
+var PERSONA_PASSWORD_ENV, MIN_PERSONA_PASSWORD_LENGTH, TRIVIAL_SEED_PASSWORDS;
+var init_personaPasswordRules = __esm({
+  "src/server/personaPasswordRules.mjs"() {
+    PERSONA_PASSWORD_ENV = Object.freeze({
+      admin: Object.freeze(["ADMIN_SEED_PASSWORD"]),
+      sales: Object.freeze(["DEMO_SALES_PASSWORD", "TEST_ACCOUNTS_PASSWORD"]),
+      tech: Object.freeze(["DEMO_TECH_PASSWORD", "TEST_ACCOUNTS_PASSWORD"]),
+      costing: Object.freeze(["DEMO_COSTING_PASSWORD", "TEST_ACCOUNTS_PASSWORD"]),
+      procurement: Object.freeze(["DEMO_PROCUREMENT_PASSWORD", "DEMO_COSTING_PASSWORD", "TEST_ACCOUNTS_PASSWORD"]),
+      customer: Object.freeze(["DEMO_CUSTOMER_PASSWORD", "TEST_ACCOUNTS_PASSWORD"])
+    });
+    MIN_PERSONA_PASSWORD_LENGTH = 8;
+    TRIVIAL_SEED_PASSWORDS = Object.freeze(["admin", "password", "123456"]);
+  }
+});
+
+// src/server/seedPasswordPolicy.ts
+function personaPassword(key2, env = process.env) {
+  return firstUsablePassword(PERSONA_PASSWORD_ENV2[key2], env);
+}
+function personaPasswordVariables(key2) {
+  return PERSONA_PASSWORD_ENV2[key2].join(" or ");
+}
+var PERSONA_PASSWORD_ENV2, DEV_JWT_SECRET_MARKER;
+var init_seedPasswordPolicy = __esm({
+  "src/server/seedPasswordPolicy.ts"() {
+    init_personaPasswordRules();
+    PERSONA_PASSWORD_ENV2 = PERSONA_PASSWORD_ENV;
+    DEV_JWT_SECRET_MARKER = /super[-_ ]?secret|dev[-_ ]?secret/i;
+  }
+});
+
 // src/server/auth.ts
 function validateProductionJwtSecret(configured) {
   if (!configured || !configured.trim()) {
     throw new Error("JWT_SECRET must be configured to a non-default value in production.");
   }
   const trimmed = configured.trim();
-  if (trimmed === DEV_JWT_SECRET_FALLBACK) {
+  if (DEV_JWT_SECRET_MARKER.test(trimmed)) {
     throw new Error("JWT_SECRET must be configured to a non-default value in production.");
   }
   if (trimmed.length < MIN_PRODUCTION_JWT_SECRET_LENGTH) {
@@ -1028,6 +1077,15 @@ function validateProductionJwtSecret(configured) {
     );
   }
   return trimmed;
+}
+function resolveJwtSecret(env = process.env) {
+  const configured = env.JWT_SECRET;
+  if (env.NODE_ENV === "production") {
+    return validateProductionJwtSecret(configured);
+  }
+  if (configured && configured.trim()) return configured;
+  console.warn("[auth] JWT_SECRET is not set: using a random key for this process (sessions end on restart).");
+  return (0, import_node_crypto.randomBytes)(48).toString("base64url");
 }
 function actorFromAuthorizationHeader(authorization) {
   if (!authorization?.startsWith("Bearer ")) return {};
@@ -1157,22 +1215,17 @@ async function resolveRequestActor(authorization) {
   const actor = actorFromAuthorizationHeader(authorization);
   return hydrateActorFromDatabase(actor);
 }
-var import_jsonwebtoken, DEV_JWT_SECRET_FALLBACK, MIN_PRODUCTION_JWT_SECRET_LENGTH, JWT_SECRET, JWT_ISSUER, JWT_AUDIENCE;
+var import_jsonwebtoken, import_node_crypto, MIN_PRODUCTION_JWT_SECRET_LENGTH, JWT_SECRET, JWT_ISSUER, JWT_AUDIENCE;
 var init_auth = __esm({
   "src/server/auth.ts"() {
     import_jsonwebtoken = __toESM(require("jsonwebtoken"), 1);
     init_db();
     init_rbacCompatibility();
     init_permissionCatalog();
-    DEV_JWT_SECRET_FALLBACK = "energya_connect_dotnet9_super_secret_jwt_key_2026_x89f!";
+    import_node_crypto = require("node:crypto");
+    init_seedPasswordPolicy();
     MIN_PRODUCTION_JWT_SECRET_LENGTH = 32;
-    JWT_SECRET = (() => {
-      const configured = process.env.JWT_SECRET;
-      if (process.env.NODE_ENV === "production") {
-        return validateProductionJwtSecret(configured);
-      }
-      return configured || DEV_JWT_SECRET_FALLBACK;
-    })();
+    JWT_SECRET = resolveJwtSecret();
     JWT_ISSUER = "Energya.DotNet9.JwtAuthority";
     JWT_AUDIENCE = "Energya.Connect.Api";
   }
@@ -5740,7 +5793,7 @@ async function importEngineeringMappingsFromRows(rows, sourceFile, actor) {
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: "CableEngineeringMapping",
-    entityId: `BATCH-IMPORT-${(0, import_node_crypto.randomUUID)()}`,
+    entityId: `BATCH-IMPORT-${(0, import_node_crypto2.randomUUID)()}`,
     action: "IMPORT",
     newValue: {
       sourceFile,
@@ -6124,10 +6177,10 @@ function masterDataKeyAnalysis() {
     }
   ];
 }
-var import_node_crypto, PENDING_PRICE_APPROVAL_STATUSES;
+var import_node_crypto2, PENDING_PRICE_APPROVAL_STATUSES;
 var init_governanceRepository = __esm({
   "src/server/governanceRepository.ts"() {
-    import_node_crypto = require("node:crypto");
+    import_node_crypto2 = require("node:crypto");
     init_engineeringMapping();
     init_auditLogService();
     init_db();
@@ -7806,7 +7859,7 @@ function jsonSafe(value) {
   return JSON.parse(JSON.stringify(value));
 }
 function recordSha256(value) {
-  return import_node_crypto2.default.createHash("sha256").update(JSON.stringify(value === void 0 ? null : JSON.parse(JSON.stringify(value)))).digest("hex");
+  return import_node_crypto3.default.createHash("sha256").update(JSON.stringify(value === void 0 ? null : JSON.parse(JSON.stringify(value)))).digest("hex");
 }
 async function createImportRecordLink(tx, batchId, entityType, entityId, sourceKey, operation, before, after) {
   await tx.importRecordLink.create({
@@ -8152,10 +8205,10 @@ async function increment5Readiness() {
     drumOptimization: "CONFIGURATION_REQUIRED"
   };
 }
-var import_node_crypto2, PersistenceUnavailableError, FACET_FALLBACK_FIELDS, CUSTOMER_CATALOG_SELECT, CUSTOMER_CATALOG_SCAN_CAP, BACKFILL_FIELDS, DERIVED_FIELDS, ImportRollbackError;
+var import_node_crypto3, PersistenceUnavailableError, FACET_FALLBACK_FIELDS, CUSTOMER_CATALOG_SELECT, CUSTOMER_CATALOG_SCAN_CAP, BACKFILL_FIELDS, DERIVED_FIELDS, ImportRollbackError;
 var init_masterDataRepository = __esm({
   "src/server/masterDataRepository.ts"() {
-    import_node_crypto2 = __toESM(require("node:crypto"), 1);
+    import_node_crypto3 = __toESM(require("node:crypto"), 1);
     init_cableVisibility();
     init_bomImportLines();
     init_auditLogService();
@@ -8358,16 +8411,16 @@ async function verifyPassword(plain, passwordHash) {
   return false;
 }
 function hashOpaqueToken(token3) {
-  return import_node_crypto3.default.createHash("sha256").update(token3).digest("hex");
+  return import_node_crypto4.default.createHash("sha256").update(token3).digest("hex");
 }
 function randomOpaqueToken() {
-  return import_node_crypto3.default.randomBytes(32).toString("hex");
+  return import_node_crypto4.default.randomBytes(32).toString("hex");
 }
-var import_bcryptjs, import_node_crypto3, BCRYPT_COST;
+var import_bcryptjs, import_node_crypto4, BCRYPT_COST;
 var init_passwordService = __esm({
   "src/domain/passwordService.ts"() {
     import_bcryptjs = __toESM(require("bcryptjs"), 1);
-    import_node_crypto3 = __toESM(require("node:crypto"), 1);
+    import_node_crypto4 = __toESM(require("node:crypto"), 1);
     BCRYPT_COST = 10;
   }
 });
@@ -8563,7 +8616,7 @@ async function seedGovernedElandCustomer() {
   });
 }
 function generateStandardTestPassword() {
-  return `Std.${import_node_crypto4.default.randomBytes(16).toString("base64url")}.9!`;
+  return `Std.${import_node_crypto5.default.randomBytes(16).toString("base64url")}.9!`;
 }
 async function persistStandardTestCredentials(password) {
   const fs9 = await import("node:fs/promises");
@@ -8746,11 +8799,11 @@ async function seedStandardTestCustomer() {
     passwordReset
   };
 }
-var import_node_crypto4, STANDARD_TEST_CUSTOMER_CODE, STANDARD_TEST_CUSTOMER_NAME, STANDARD_TEST_USERNAME, STANDARD_TEST_EMAIL, STANDARD_TEST_FULL_NAME, STANDARD_TEST_CREDENTIALS_FILE;
+var import_node_crypto5, STANDARD_TEST_CUSTOMER_CODE, STANDARD_TEST_CUSTOMER_NAME, STANDARD_TEST_USERNAME, STANDARD_TEST_EMAIL, STANDARD_TEST_FULL_NAME, STANDARD_TEST_CREDENTIALS_FILE;
 var init_customerMigration = __esm({
   "src/server/customerMigration.ts"() {
     init_db();
-    import_node_crypto4 = __toESM(require("node:crypto"), 1);
+    import_node_crypto5 = __toESM(require("node:crypto"), 1);
     init_customerPortalPermissions();
     STANDARD_TEST_CUSTOMER_CODE = "TEST-STANDARD-001";
     STANDARD_TEST_CUSTOMER_NAME = "Energya Standard Test Customer";
@@ -8841,6 +8894,9 @@ async function writeAudit2(params) {
       message: params.message
     }
   });
+}
+function availableFallbackDevPersonas(env = process.env) {
+  return FALLBACK_DEV_PERSONAS.filter((persona) => Boolean(personaPassword(persona.passwordKey, env)));
 }
 function getCodesForRole(roleCode) {
   if (roleCode === SYSTEM_ADMIN_ROLE_CODE || roleCode === "SYSTEM_ADMINISTRATOR") {
@@ -8949,6 +9005,12 @@ async function issueTokens(user) {
     claims: decoded
   };
 }
+function samePassword(expected, given2) {
+  if (!expected) return false;
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(String(given2 ?? ""), "utf8");
+  return a.length === b.length && (0, import_node_crypto6.timingSafeEqual)(a, b);
+}
 async function loginWithPassword(emailOrUsername, password, ip) {
   const prisma5 = getPrisma();
   if (!prisma5) {
@@ -8956,13 +9018,13 @@ async function loginWithPassword(emailOrUsername, password, ip) {
       throw Object.assign(new Error("PostgreSQL is not configured."), { code: "DATA_REQUIRED" });
     }
     const ident2 = emailOrUsername.trim().toLowerCase();
-    const match = FALLBACK_DEV_PERSONAS.find(
+    const match = availableFallbackDevPersonas().find(
       (u) => u.email.toLowerCase() === ident2 || u.username.toLowerCase() === ident2
     );
     if (!match) {
       throw Object.assign(new Error("Invalid email or password credentials."), { code: "UNAUTHORIZED", http: 401 });
     }
-    const isPasswordValid = match.password === password;
+    const isPasswordValid = samePassword(personaPassword(match.passwordKey), password);
     if (!isPasswordValid) {
       throw Object.assign(new Error("Invalid email or password credentials."), { code: "UNAUTHORIZED", http: 401 });
     }
@@ -9024,7 +9086,11 @@ async function refreshSession(refreshToken) {
     if (!isDemoFallbackAllowed()) {
       throw Object.assign(new Error("PostgreSQL is not configured."), { code: "DATA_REQUIRED" });
     }
-    return issueTokens(FALLBACK_DEV_PERSONAS[0]);
+    const persona = availableFallbackDevPersonas().find((u) => u.id === FALLBACK_DEV_PERSONAS[0].id);
+    if (!persona) {
+      throw Object.assign(new Error("Invalid or expired refresh token."), { code: "UNAUTHORIZED", http: 401 });
+    }
+    return issueTokens(persona);
   }
   const hash = hashOpaqueToken(refreshToken);
   const session = await prisma5.userSession.findUnique({ where: { refreshTokenHash: hash }, include: { user: true } });
@@ -9101,7 +9167,7 @@ async function getMe(userId) {
   const prisma5 = getPrisma();
   if (!prisma5) {
     if (!isDemoFallbackAllowed()) return null;
-    const found = FALLBACK_DEV_PERSONAS.find(
+    const found = availableFallbackDevPersonas().find(
       (u) => u.id === userId || u.email.toLowerCase() === userId.toLowerCase() || u.username.toLowerCase() === userId.toLowerCase()
     );
     if (!found) return null;
@@ -9228,6 +9294,34 @@ function isDevelopmentIdentitySeedAllowed(nodeEnv = process.env.NODE_ENV, allowF
   }
   return true;
 }
+function planDevelopmentPersonas(env, production) {
+  const candidates = [
+    { id: "dev-admin-1", email: "admin@energya.com", username: "admin@energya.com", fullName: "Development Bootstrap Administrator", passwordKey: "admin", userType: "internal", department: "IT & Executive Board", role: "SYSTEM_ADMINISTRATOR", createdBy: "dev-seed" }
+  ];
+  if (!production) {
+    candidates.push(
+      { id: "dev-admin-2", email: "ehab.maher@energya.com", username: "ehab.maher@energya.com", fullName: "Ehab Maher", passwordKey: "admin", userType: "internal", department: "IT Administration", role: "SYSTEM_ADMINISTRATOR", createdBy: "dev-seed" },
+      { id: "dev-sales-1", email: "sales@energya.com", username: "sales@energya.com", fullName: "Eng. Mohamed Ahmed", passwordKey: "sales", userType: "internal", department: "Commercial & Sales", role: "SALES_MANAGER", createdBy: "dev-seed" },
+      { id: "dev-sales-2", email: "m.ahmed@energya.com", username: "m.ahmed@energya.com", fullName: "Mohamed Ahmed", passwordKey: "sales", userType: "internal", department: "Sales & Commercial", role: "SALES_MANAGER", createdBy: "dev-seed" },
+      { id: "dev-tech-1", email: "technical@energya.com", username: "technical@energya.com", fullName: "Eng. Tarek Hasan", passwordKey: "tech", userType: "internal", department: "Technical Office", role: "TECHNICAL_OFFICE_ENGINEER", createdBy: "dev-seed" },
+      { id: "dev-cost-1", email: "k.salem@energya.com", username: "k.salem@energya.com", fullName: "Khaled Salem", passwordKey: "costing", userType: "internal", department: "Costing & Pricing", role: "COSTING_MANAGER", createdBy: "dev-seed" },
+      { id: "dev-proc-1", email: "n.nabil@energya.com", username: "n.nabil@energya.com", fullName: "Nader Nabil", passwordKey: "procurement", userType: "internal", department: "Plant Production", role: "PROCUREMENT_MANAGER", createdBy: "dev-seed" },
+      { id: "dev-cust-eland", email: "david.smith@elandcables.com", username: "eland.cables", fullName: "Eng. David Smith", passwordKey: "customer", userType: "customer", department: "Commercial Procurement", role: "CUSTOMER_USER", customerId: "c-eland", createdBy: "dev-seed" }
+    );
+  }
+  const bootstrap = [];
+  const skippedByVariables = /* @__PURE__ */ new Map();
+  for (const candidate of candidates) {
+    const password = personaPassword(candidate.passwordKey, env);
+    if (password) {
+      bootstrap.push({ ...candidate, password });
+    } else {
+      const variables = personaPasswordVariables(candidate.passwordKey);
+      skippedByVariables.set(variables, [...skippedByVariables.get(variables) || [], candidate.email]);
+    }
+  }
+  return { bootstrap, skipped: [...skippedByVariables].map(([variables, emails]) => ({ variables, emails })) };
+}
 async function seedDevelopmentUsers() {
   const prisma5 = getPrisma();
   if (!prisma5) return;
@@ -9236,31 +9330,9 @@ async function seedDevelopmentUsers() {
   if (!isDevelopmentIdentitySeedAllowed()) {
     return;
   }
-  const adminPassword = process.env.ADMIN_SEED_PASSWORD;
-  const bootstrap = [];
-  if (adminPassword) {
-    bootstrap.push({
-      id: "dev-admin-1",
-      email: "admin@energya.com",
-      username: "admin@energya.com",
-      fullName: "Development Bootstrap Administrator",
-      password: adminPassword,
-      userType: "internal",
-      department: "IT & Executive Board",
-      role: "SYSTEM_ADMINISTRATOR",
-      createdBy: "dev-seed"
-    });
-  }
-  if (!production) {
-    bootstrap.push(
-      ...adminPassword ? [{ id: "dev-admin-2", email: "ehab.maher@energya.com", username: "ehab.maher@energya.com", fullName: "Ehab Maher", password: adminPassword, userType: "internal", department: "IT Administration", role: "SYSTEM_ADMINISTRATOR", createdBy: "dev-seed" }] : [],
-      { id: "dev-sales-1", email: "sales@energya.com", username: "sales@energya.com", fullName: "Eng. Mohamed Ahmed", password: "Sales@2026!", userType: "internal", department: "Commercial & Sales", role: "SALES_MANAGER", createdBy: "dev-seed" },
-      { id: "dev-sales-2", email: "m.ahmed@energya.com", username: "m.ahmed@energya.com", fullName: "Mohamed Ahmed", password: "Sales@2026!", userType: "internal", department: "Sales & Commercial", role: "SALES_MANAGER", createdBy: "dev-seed" },
-      { id: "dev-tech-1", email: "technical@energya.com", username: "technical@energya.com", fullName: "Eng. Tarek Hasan", password: "Tech@2026!", userType: "internal", department: "Technical Office", role: "TECHNICAL_OFFICE_ENGINEER", createdBy: "dev-seed" },
-      { id: "dev-cost-1", email: "k.salem@energya.com", username: "k.salem@energya.com", fullName: "Khaled Salem", password: "Admin@2026!", userType: "internal", department: "Costing & Pricing", role: "COSTING_MANAGER", createdBy: "dev-seed" },
-      { id: "dev-proc-1", email: "n.nabil@energya.com", username: "n.nabil@energya.com", fullName: "Nader Nabil", password: "Admin@2026!", userType: "internal", department: "Plant Production", role: "PROCUREMENT_MANAGER", createdBy: "dev-seed" },
-      { id: "dev-cust-eland", email: "david.smith@elandcables.com", username: "eland.cables", fullName: "Eng. David Smith", password: "Customer@2026!", userType: "customer", department: "Commercial Procurement", role: "CUSTOMER_USER", customerId: "c-eland", createdBy: "dev-seed" }
-    );
+  const { bootstrap, skipped } = planDevelopmentPersonas(process.env, production);
+  for (const { variables, emails } of skipped) {
+    console.warn(`[dev-seed] ${variables} not set (or refused): skipped ${emails.join(", ")}; no password is kept in code.`);
   }
   for (const d of bootstrap) {
     const existing = await prisma5.userAccount.findUnique({ where: { email: d.email } });
@@ -9289,7 +9361,7 @@ async function seedDevelopmentUsers() {
   await seedStandardTestCustomer();
   await reconcileCommercialCustomerMasters();
 }
-var import_jsonwebtoken2, LOCK_THRESHOLD, ACCESS_TTL, REFRESH_DAYS, FALLBACK_DEV_PERSONAS;
+var import_jsonwebtoken2, import_node_crypto6, LOCK_THRESHOLD, ACCESS_TTL, REFRESH_DAYS, FALLBACK_DEV_PERSONAS;
 var init_identityService = __esm({
   "src/server/identityService.ts"() {
     import_jsonwebtoken2 = __toESM(require("jsonwebtoken"), 1);
@@ -9300,6 +9372,8 @@ var init_identityService = __esm({
     init_permissionCatalog();
     init_auth();
     init_customerMigration();
+    import_node_crypto6 = require("node:crypto");
+    init_seedPasswordPolicy();
     LOCK_THRESHOLD = Number(process.env.LOGIN_LOCK_THRESHOLD || 5);
     ACCESS_TTL = "1h";
     REFRESH_DAYS = 7;
@@ -9309,7 +9383,7 @@ var init_identityService = __esm({
         email: "david.smith@elandcables.com",
         username: "eland.cables",
         fullName: "Eng. David Smith",
-        password: "Customer@2026!",
+        passwordKey: "customer",
         userType: "customer",
         department: "Commercial Procurement",
         role: "CUSTOMER_USER",
@@ -9327,7 +9401,7 @@ var init_identityService = __esm({
         email: "david.smith@aramco-contractor.sa",
         username: "david.smith",
         fullName: "David Smith",
-        password: "Customer@2026!",
+        passwordKey: "customer",
         userType: "customer",
         department: "Procurement & Contracting",
         role: "CUSTOMER_USER",
@@ -9345,7 +9419,7 @@ var init_identityService = __esm({
         email: "admin@energya.com",
         username: "admin",
         fullName: "System Administrator",
-        password: process.env.ADMIN_SEED_PASSWORD || "Admin@2026!",
+        passwordKey: "admin",
         userType: "internal",
         department: "IT Administration",
         role: "SYSTEM_ADMINISTRATOR",
@@ -9361,7 +9435,7 @@ var init_identityService = __esm({
         email: "ehab.maher@energya.com",
         username: "e.maher",
         fullName: "Ehab Maher",
-        password: process.env.ADMIN_SEED_PASSWORD || "Admin@2026!",
+        passwordKey: "admin",
         userType: "internal",
         department: "IT Administration",
         role: "SYSTEM_ADMINISTRATOR",
@@ -9377,7 +9451,7 @@ var init_identityService = __esm({
         email: "sales@energya.com",
         username: "sales",
         fullName: "Eng. Mohamed Ahmed",
-        password: "Sales@2026!",
+        passwordKey: "sales",
         userType: "internal",
         department: "Commercial & Sales",
         role: "SALES_MANAGER",
@@ -9393,7 +9467,7 @@ var init_identityService = __esm({
         email: "m.ahmed@energya.com",
         username: "m.ahmed",
         fullName: "Mohamed Ahmed",
-        password: "Sales@2026!",
+        passwordKey: "sales",
         userType: "internal",
         department: "Sales & Commercial",
         role: "SALES_MANAGER",
@@ -9409,7 +9483,7 @@ var init_identityService = __esm({
         email: "tech@energya.com",
         username: "tech",
         fullName: "Eng. Tarek Hasan",
-        password: "Technical@2026!",
+        passwordKey: "tech",
         userType: "internal",
         department: "Technical Office",
         role: "TECHNICAL_OFFICE_ENGINEER",
@@ -9425,7 +9499,7 @@ var init_identityService = __esm({
         email: "technical@energya.com",
         username: "technical",
         fullName: "Eng. Tarek Hasan",
-        password: "Tech@2026!",
+        passwordKey: "tech",
         userType: "internal",
         department: "Technical Office",
         role: "TECHNICAL_OFFICE_ENGINEER",
@@ -9441,7 +9515,7 @@ var init_identityService = __esm({
         email: "costing@energya.com",
         username: "costing",
         fullName: "Khaled Salem",
-        password: "Costing@2026!",
+        passwordKey: "costing",
         userType: "internal",
         department: "Costing & Pricing",
         role: "COSTING_MANAGER",
@@ -9457,7 +9531,7 @@ var init_identityService = __esm({
         email: "k.salem@energya.com",
         username: "k.salem",
         fullName: "Khaled Salem",
-        password: "Costing@2026!",
+        passwordKey: "costing",
         userType: "internal",
         department: "Costing & Pricing",
         role: "COSTING_MANAGER",
@@ -9473,7 +9547,7 @@ var init_identityService = __esm({
         email: "procurement@energya.com",
         username: "procurement",
         fullName: "Nader Nabil",
-        password: "Production@2026!",
+        passwordKey: "procurement",
         userType: "internal",
         department: "Plant Production",
         role: "PROCUREMENT_MANAGER",
@@ -9489,7 +9563,7 @@ var init_identityService = __esm({
         email: "n.nabil@energya.com",
         username: "n.nabil",
         fullName: "Nader Nabil",
-        password: "Admin@2026!",
+        passwordKey: "procurement",
         userType: "internal",
         department: "Plant Production",
         role: "PROCUREMENT_MANAGER",
@@ -9504,14 +9578,107 @@ var init_identityService = __esm({
   }
 });
 
-// src/server/customerScope.ts
+// src/server/customerScopeGuard.ts
 function uniqueNonEmpty(values) {
+  return [...new Set((values || []).filter((v) => Boolean(v && String(v).trim())))];
+}
+function isCustomerActor(actor) {
+  return actor?.userType === "customer";
+}
+function customerScopeStatusDenial(actor) {
+  if (!isCustomerActor(actor)) return null;
+  if (actor.customerScopeStatus === "none") return "none";
+  if (actor.customerScopeStatus === "ambiguous") return "ambiguous";
+  return null;
+}
+function activeLinkCountDenial(activeLinkCount) {
+  if (activeLinkCount === 1) return null;
+  return activeLinkCount > 1 ? "ambiguous" : "none";
+}
+function resolvedScopeDenial(actor, scope) {
+  if (!isCustomerActor(actor)) return null;
+  const masterIds = uniqueNonEmpty(scope.masterIds);
+  if (masterIds.length > 1) return "ambiguous";
+  if (masterIds.length === 0 && uniqueNonEmpty(scope.matchKeys).length === 0) return "none";
+  return null;
+}
+function customerScopeForbidden(reason) {
+  return issue("FORBIDDEN", reason === "ambiguous" ? CUSTOMER_SCOPE_AMBIGUOUS_MESSAGE : CUSTOMER_SCOPE_NONE_MESSAGE, {
+    customerScopeStatus: reason
+  });
+}
+function isCustomerScopeForbidden(err) {
+  if (!(err instanceof DomainError) || err.code !== "FORBIDDEN") return false;
+  const status = err.details?.customerScopeStatus;
+  return status === "none" || status === "ambiguous";
+}
+function assertCustomerScopeStatus(actor) {
+  const reason = customerScopeStatusDenial(actor);
+  if (reason) throw customerScopeForbidden(reason);
+}
+function requireSingleCustomerScope(actor, scope) {
+  const reason = customerScopeStatusDenial(actor) ?? resolvedScopeDenial(actor, scope);
+  if (reason) throw customerScopeForbidden(reason);
+  return scope;
+}
+function customerOwnershipKeys(filter, options = {}) {
+  const requested = Boolean(options.customerActor) || filter?.customerIds !== void 0 || filter?.customerMasterIds !== void 0;
+  if (!requested) return null;
+  const customerIds = uniqueNonEmpty(filter?.customerIds);
+  const customerMasterIds = uniqueNonEmpty(filter?.customerMasterIds);
+  if (customerIds.length === 0 && customerMasterIds.length === 0) throw customerScopeForbidden("none");
+  return { customerIds, customerMasterIds };
+}
+var CUSTOMER_SCOPE_NONE_MESSAGE, CUSTOMER_SCOPE_AMBIGUOUS_MESSAGE;
+var init_customerScopeGuard = __esm({
+  "src/server/customerScopeGuard.ts"() {
+    init_domainError();
+    CUSTOMER_SCOPE_NONE_MESSAGE = "Customer user has no active customer assignment. Access to customer records is denied until an administrator assigns exactly one customer.";
+    CUSTOMER_SCOPE_AMBIGUOUS_MESSAGE = "Customer user is linked to more than one customer company. Access to customer records is denied until an administrator leaves exactly one active assignment.";
+  }
+});
+
+// src/server/customerScope.ts
+function uniqueNonEmpty2(values) {
   return [...new Set(values.filter((v) => Boolean(v && String(v).trim())))];
 }
 async function resolveCustomerScope(actor) {
+  const statusDenial = customerScopeStatusDenial(actor);
+  if (statusDenial) await denyCustomerScope(actor, statusDenial);
+  return requireSingleCustomerScope(actor, await deriveCustomerScope(actor));
+}
+async function recordAmbiguousCustomerScope(actor) {
+  try {
+    await auditAmbiguousCustomerScope({ ...actor, customerScopeStatus: "ambiguous" });
+  } catch (err) {
+    console.warn("[customerScope] ambiguous scope audit failed", err instanceof Error ? err.message : err);
+  }
+}
+async function customerScopeGateDenial(actor) {
+  const reason = customerScopeStatusDenial(actor) ?? claimsNameSeveralCompanies(actor);
+  if (!reason) return null;
+  if (reason === "ambiguous") await recordAmbiguousCustomerScope(actor);
+  return customerScopeForbidden(reason);
+}
+async function customerCompanyGateDenial(actor) {
+  if (actor.userType !== "customer") return null;
+  const denied = await customerScopeGateDenial(actor);
+  if (denied) return denied;
+  if (!actor.customerId) return customerScopeForbidden("none");
+  return null;
+}
+function claimsNameSeveralCompanies(actor) {
+  if (actor.userType !== "customer") return null;
+  return uniqueNonEmpty2(actor.customerMasterIds || []).length > 1 ? "ambiguous" : null;
+}
+async function denyCustomerScope(actor, reason) {
+  if (reason === "ambiguous") await recordAmbiguousCustomerScope(actor);
+  throw customerScopeForbidden(reason);
+}
+async function deriveCustomerScope(actor) {
   const prisma5 = getPrisma();
   if (!prisma5 || !actor.id) {
-    const base = uniqueNonEmpty([
+    const base = uniqueNonEmpty2([
       actor.id,
       actor.email,
       actor.customerId,
@@ -9526,59 +9693,60 @@ async function resolveCustomerScope(actor) {
       primaryMasterId: actor.customerMasterIds?.[0]
     };
   }
-  try {
-    const account = await prisma5.userAccount.findUnique({ where: { id: actor.id } });
-    const links = await prisma5.customerUser.findMany({
+  const loaded = await prisma5.userAccount.findUnique({ where: { id: actor.id } }).then(async (account2) => ({
+    account: account2,
+    links: await prisma5.customerUser.findMany({
       where: { userAccountId: actor.id, status: "ACTIVE" },
       include: { customer: true }
-    });
-    if (account?.userType === "customer") {
-      if (links.length !== 1) {
-        return { matchKeys: [], masterIds: [] };
-      }
-      const only = links[0];
-      return {
-        matchKeys: uniqueNonEmpty([
-          account.id,
-          account.email,
-          account.customerId,
-          only.customerId,
-          only.customer.code
-        ]),
-        masterIds: [only.customerId],
-        primaryCode: only.customer.code,
-        primaryMasterId: only.customerId
-      };
-    }
-    const matchKeys = uniqueNonEmpty([
-      actor.id,
-      actor.email,
-      actor.customerId,
-      actor.customerCode,
-      account?.id,
-      account?.email,
-      account?.customerId,
-      ...links.map((l) => l.customerId),
-      ...links.map((l) => l.customer.code),
-      ...actor.customerScopeKeys || [],
-      ...actor.customerMasterIds || []
-    ]);
-    const masterIds = uniqueNonEmpty(links.map((l) => l.customerId));
-    const primary = links[0]?.customer;
+    })
+  })).catch(() => null);
+  if (!loaded) {
     return {
-      matchKeys,
-      masterIds,
-      primaryCode: primary?.code || actor.customerCode,
-      primaryMasterId: primary?.id || actor.customerMasterIds?.[0]
-    };
-  } catch {
-    return {
-      matchKeys: uniqueNonEmpty([actor.id, actor.email, actor.customerId, actor.customerCode]),
+      matchKeys: uniqueNonEmpty2([actor.id, actor.email, actor.customerId, actor.customerCode]),
       masterIds: actor.customerMasterIds || [],
       primaryCode: actor.customerCode,
       primaryMasterId: actor.customerMasterIds?.[0]
     };
   }
+  const { account, links } = loaded;
+  if (account?.userType === "customer") {
+    const linkDenial = activeLinkCountDenial(links.length);
+    if (linkDenial) return denyCustomerScope({ ...actor, userType: "customer" }, linkDenial);
+    const only = links[0];
+    return {
+      matchKeys: uniqueNonEmpty2([
+        account.id,
+        account.email,
+        account.customerId,
+        only.customerId,
+        only.customer.code
+      ]),
+      masterIds: [only.customerId],
+      primaryCode: only.customer.code,
+      primaryMasterId: only.customerId
+    };
+  }
+  const matchKeys = uniqueNonEmpty2([
+    actor.id,
+    actor.email,
+    actor.customerId,
+    actor.customerCode,
+    account?.id,
+    account?.email,
+    account?.customerId,
+    ...links.map((l) => l.customerId),
+    ...links.map((l) => l.customer.code),
+    ...actor.customerScopeKeys || [],
+    ...actor.customerMasterIds || []
+  ]);
+  const masterIds = uniqueNonEmpty2(links.map((l) => l.customerId));
+  const primary = links[0]?.customer;
+  return {
+    matchKeys,
+    masterIds,
+    primaryCode: primary?.code || actor.customerCode,
+    primaryMasterId: primary?.id || actor.customerMasterIds?.[0]
+  };
 }
 function assertCustomerBusinessScope(actor) {
   if (actor.userType !== "customer") return;
@@ -9618,20 +9786,20 @@ async function lookupCustomerMasterId(legacyOrCode) {
 }
 async function resolveCustomerMasterIdForActor(actor) {
   if (actor.customerMasterIds?.[0]) return actor.customerMasterIds[0];
-  for (const key2 of uniqueNonEmpty([actor.customerId, actor.customerCode, actor.id])) {
+  for (const key2 of uniqueNonEmpty2([actor.customerId, actor.customerCode, actor.id])) {
     const found = await lookupCustomerMasterId(key2);
     if (found) return found;
   }
   const prisma5 = getPrisma();
   if (!prisma5) return null;
-  const identityKeys = uniqueNonEmpty([actor.id, actor.email]);
+  const identityKeys = uniqueNonEmpty2([actor.id, actor.email]);
   if (identityKeys.length === 0) return null;
   const account = await prisma5.userAccount.findFirst({
     where: { OR: [{ id: { in: identityKeys } }, { email: { in: identityKeys } }] },
     include: { customerUsers: { where: { status: "ACTIVE" } } }
   });
   if (!account) return null;
-  const assigned = uniqueNonEmpty(account.customerUsers.map((row2) => row2.customerId));
+  const assigned = uniqueNonEmpty2(account.customerUsers.map((row2) => row2.customerId));
   if (assigned.length === 1) return assigned[0];
   if (assigned.length > 1) return null;
   return lookupCustomerMasterId(account.customerId);
@@ -9641,6 +9809,7 @@ var init_customerScope = __esm({
     init_db();
     init_domainError();
     init_identityService();
+    init_customerScopeGuard();
   }
 });
 
@@ -12537,8 +12706,8 @@ async function writeStoredFile(actor, input) {
   const fileName = String(input.fileName || "upload.bin").replace(/[\\/\r\n\0]/g, "_").trim() || "upload.bin";
   const mimeType = String(input.mimeType || "application/octet-stream").split(";")[0].trim().toLowerCase();
   assertMagicBytes(mimeType, input.content);
-  const sha256 = import_node_crypto5.default.createHash("sha256").update(input.content).digest("hex");
-  const storageKey = `${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}/${import_node_crypto5.default.randomUUID()}-${fileName}`;
+  const sha256 = import_node_crypto7.default.createHash("sha256").update(input.content).digest("hex");
+  const storageKey = `${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}/${import_node_crypto7.default.randomUUID()}-${fileName}`;
   const target = safeStoragePath(storageKey);
   await import_node_fs2.promises.mkdir(import_node_path2.default.dirname(target), { recursive: true });
   await import_node_fs2.promises.writeFile(target, input.content, { flag: "wx" });
@@ -12574,12 +12743,12 @@ async function deleteUnusedStoredFile(id) {
     console.warn("[file-storage] could not remove an unused file", id, err);
   }
 }
-var import_node_path2, import_node_fs2, import_node_crypto5, STORAGE_ROOT;
+var import_node_path2, import_node_fs2, import_node_crypto7, STORAGE_ROOT;
 var init_fileStorage = __esm({
   "src/server/fileStorage.ts"() {
     import_node_path2 = __toESM(require("node:path"), 1);
     import_node_fs2 = require("node:fs");
-    import_node_crypto5 = __toESM(require("node:crypto"), 1);
+    import_node_crypto7 = __toESM(require("node:crypto"), 1);
     init_db();
     init_domainError();
     STORAGE_ROOT = import_node_path2.default.resolve(process.env.STORAGE_ROOT || import_node_path2.default.join(process.cwd(), ".storage"));
@@ -23941,7 +24110,7 @@ function toTemplateView(template) {
   };
 }
 function workflowContentHash(input) {
-  return (0, import_node_crypto12.createHash)("sha256").update(JSON.stringify(input)).digest("hex");
+  return (0, import_node_crypto14.createHash)("sha256").update(JSON.stringify(input)).digest("hex");
 }
 async function appendWorkflowEvent(tx, input) {
   await tx.workflowEvent.create({
@@ -24880,10 +25049,10 @@ async function noteVipFastTrackWorkflowBoundary(inquiry, actor) {
     message: `VIP fast track boundary recorded for ${inquiry.inquiryNumber}`
   });
 }
-var import_node_crypto12, instanceInclude;
+var import_node_crypto14, instanceInclude;
 var init_workflowRuntimeRepository = __esm({
   "src/server/workflowRuntimeRepository.ts"() {
-    import_node_crypto12 = require("node:crypto");
+    import_node_crypto14 = require("node:crypto");
     init_db();
     init_serverAudit();
     init_rbac();
@@ -38346,7 +38515,7 @@ function technicalDrumFingerprint(lines) {
     const rows = (schedule?.rows ?? []).map((r) => `${r.drumCode}x${Number(r.noOfDrums)}@${Number(r.cuttingLengthM)}`).join(",");
     return `${l.id}|${l.materialNumber ?? ""}|${num5(l.requestedLengthMeters) ?? ""}|d${num5(l.diameterMm) ?? ""}|w${num5(l.weightKgPerKm) ?? ""}|${rows}`;
   });
-  return (0, import_node_crypto13.createHash)("sha1").update(parts.join(";")).digest("hex");
+  return (0, import_node_crypto15.createHash)("sha1").update(parts.join(";")).digest("hex");
 }
 function fingerprintLine(line, master) {
   const engineering = technicalLineEngineering({
@@ -38396,10 +38565,10 @@ function readContainerStudyStamp(metadata, inquiryId) {
     plan: parseContainerStudyPlan(stamp2.plan)
   };
 }
-var import_node_crypto13, CONTAINER_STUDY_STAMP_KEY, CONTAINER_TYPE_CODES;
+var import_node_crypto15, CONTAINER_STUDY_STAMP_KEY, CONTAINER_TYPE_CODES;
 var init_technicalContainerStamp = __esm({
   "src/server/technicalContainerStamp.ts"() {
-    import_node_crypto13 = require("node:crypto");
+    import_node_crypto15 = require("node:crypto");
     init_inquiryDrumSchedule();
     init_technicalOfficeLine();
     CONTAINER_STUDY_STAMP_KEY = "technicalOfficeContainerStudy";
@@ -39299,7 +39468,7 @@ async function prepareLine(inquiryNumber, line, actor) {
       bomGovernanceBlocked: false,
       matchingCable: { materialNumber }
     });
-    const id = (0, import_node_crypto14.randomUUID)();
+    const id = (0, import_node_crypto16.randomUUID)();
     snapshot = {
       id,
       snapshotId,
@@ -39368,7 +39537,7 @@ async function prepareLine(inquiryNumber, line, actor) {
       return { refusal: `cutting length ${group.nominalLengthM} m is not valid: ${message || "cutting length validation failed"}` };
     }
     const existing = existingRequirements.find((r) => r.sequenceNo === group.sequenceNo);
-    const requirementDbId = existing?.id ?? (0, import_node_crypto14.randomUUID)();
+    const requirementDbId = existing?.id ?? (0, import_node_crypto16.randomUUID)();
     const requirementId = existing?.requirementId ?? await freeLineScopedId(
       `v2clr-${inquiryNumber}-L${line.lineNumber}-R${group.sequenceNo}`,
       line.id,
@@ -39397,7 +39566,7 @@ async function prepareLine(inquiryNumber, line, actor) {
       async (id) => Boolean(await prisma5.v2CuttingLengthPlan.findUnique({ where: { planId: id }, select: { id: true } }))
     );
     const plan = {
-      id: (0, import_node_crypto14.randomUUID)(),
+      id: (0, import_node_crypto16.randomUUID)(),
       planId,
       versionNo: cuttingVersion,
       requirementId: requirementDbId,
@@ -39481,7 +39650,7 @@ async function prepareLine(inquiryNumber, line, actor) {
   );
   const requirementIdOfGroup = new Map(groups.map((g, i) => [g.sequenceNo, requirements[i].id]));
   const drumPlan = {
-    id: (0, import_node_crypto14.randomUUID)(),
+    id: (0, import_node_crypto16.randomUUID)(),
     planId: drumPlanId,
     versionNo: drumVersion,
     mapped: merged.mapped,
@@ -39837,10 +40006,10 @@ async function auditCostingDone(prepared, saved, actor) {
     });
   }
 }
-var import_node_crypto14, import_client13, SOURCE_NOTE, num6, round33, METAL_KEY, metalFields, COSTING_INPUTS_CHANGED_MESSAGE, CostingDoneChangedError;
+var import_node_crypto16, import_client13, SOURCE_NOTE, num6, round33, METAL_KEY, metalFields, COSTING_INPUTS_CHANGED_MESSAGE, CostingDoneChangedError;
 var init_quotationFlowCostingDone = __esm({
   "src/server/quotationFlowCostingDone.ts"() {
-    import_node_crypto14 = require("node:crypto");
+    import_node_crypto16 = require("node:crypto");
     import_client13 = require("@prisma/client");
     init_db();
     init_serverAudit();
@@ -42297,11 +42466,12 @@ async function listCommitments(actor, filter) {
   if (filter?.inquiryId) {
     where.quotation = { inquiryId: filter.inquiryId };
   }
-  if (actor.userType === "customer" || filter?.customerIds || filter?.customerMasterIds) {
+  const owned = customerOwnershipKeys(filter, { customerActor: actor.userType === "customer" });
+  if (owned) {
     const or = [];
-    if (filter?.customerIds?.length) or.push({ customerId: { in: filter.customerIds } });
-    if (filter?.customerMasterIds?.length) or.push({ customerMasterId: { in: filter.customerMasterIds } });
-    if (or.length) where.OR = or;
+    if (owned.customerIds.length) or.push({ customerId: { in: owned.customerIds } });
+    if (owned.customerMasterIds.length) or.push({ customerMasterId: { in: owned.customerMasterIds } });
+    where.OR = or;
   }
   return prisma5.commercialCommitment.findMany({
     where,
@@ -42483,10 +42653,11 @@ async function listSalesOrders(actor, filter) {
       }
     ];
   }
-  if (filter?.customerIds?.length || filter?.customerMasterIds?.length) {
+  const owned = customerOwnershipKeys(filter, { customerActor: actor.userType === "customer" });
+  if (owned) {
     const or = [];
-    if (filter.customerIds?.length) or.push({ customerId: { in: filter.customerIds } });
-    if (filter.customerMasterIds?.length) or.push({ customerMasterId: { in: filter.customerMasterIds } });
+    if (owned.customerIds.length) or.push({ customerId: { in: owned.customerIds } });
+    if (owned.customerMasterIds.length) or.push({ customerMasterId: { in: owned.customerMasterIds } });
     where.AND = [...where.AND || [], { OR: or }];
   }
   const orders = await prisma5.epcSalesOrder.findMany({
@@ -42703,10 +42874,11 @@ async function listSalesAgreements(actor, filter) {
   if (filter?.commitmentId) {
     where.OR = [{ commitmentId: filter.commitmentId }, { commitment: { commitmentNumber: filter.commitmentId } }];
   }
-  if (filter?.customerIds?.length || filter?.customerMasterIds?.length) {
+  const owned = customerOwnershipKeys(filter, { customerActor: actor.userType === "customer" });
+  if (owned) {
     const or = [];
-    if (filter.customerIds?.length) or.push({ customerId: { in: filter.customerIds } });
-    if (filter.customerMasterIds?.length) or.push({ customerMasterId: { in: filter.customerMasterIds } });
+    if (owned.customerIds.length) or.push({ customerId: { in: owned.customerIds } });
+    if (owned.customerMasterIds.length) or.push({ customerMasterId: { in: owned.customerMasterIds } });
     where.AND = [{ OR: or }];
   }
   return prisma5.salesAgreement.findMany({
@@ -43348,6 +43520,7 @@ var init_commercialCommitmentRepository = __esm({
     init_serverAudit();
     init_salesOrderNumbering();
     init_numberSequenceService();
+    init_customerScopeGuard();
     createReleaseFromSalesAgreement = createAgreementRelease;
   }
 });
@@ -44981,10 +45154,11 @@ function portalLifecycleWhere(status) {
 }
 function inquiryListWhere(filter) {
   const andList = [];
-  if (filter?.customerIds?.length || filter?.customerMasterIds?.length) {
+  const owned = customerOwnershipKeys(filter);
+  if (owned) {
     const or = [];
-    if (filter.customerIds?.length) or.push({ customerId: { in: filter.customerIds } });
-    if (filter.customerMasterIds?.length) or.push({ customerMasterId: { in: filter.customerMasterIds } });
+    if (owned.customerIds.length) or.push({ customerId: { in: owned.customerIds } });
+    if (owned.customerMasterIds.length) or.push({ customerMasterId: { in: owned.customerMasterIds } });
     andList.push({ OR: or });
   } else if (filter?.customerId) {
     andList.push({ customerId: filter.customerId });
@@ -46646,15 +46820,16 @@ async function listQuotations(filter) {
   }
   const andList = [];
   if (filter?.isCurrent !== void 0) andList.push({ isCurrent: filter.isCurrent });
-  if (filter?.customerIds?.length || filter?.customerMasterIds?.length) {
+  const owned = customerOwnershipKeys(filter);
+  if (owned) {
     const or = [];
-    if (filter.customerIds?.length) {
-      or.push({ customerId: { in: filter.customerIds } });
-      or.push({ inquiry: { customerId: { in: filter.customerIds } } });
+    if (owned.customerIds.length) {
+      or.push({ customerId: { in: owned.customerIds } });
+      or.push({ inquiry: { customerId: { in: owned.customerIds } } });
     }
-    if (filter.customerMasterIds?.length) {
-      or.push({ customerMasterId: { in: filter.customerMasterIds } });
-      or.push({ inquiry: { customerMasterId: { in: filter.customerMasterIds } } });
+    if (owned.customerMasterIds.length) {
+      or.push({ customerMasterId: { in: owned.customerMasterIds } });
+      or.push({ inquiry: { customerMasterId: { in: owned.customerMasterIds } } });
     }
     andList.push({ OR: or });
   } else if (filter?.customerId) {
@@ -47201,6 +47376,7 @@ var init_commercialRepository = __esm({
     init_quotationFlow();
     init_inquiryVersioning();
     init_customerScope();
+    init_customerScopeGuard();
     init_marketMetalPriceDefaults();
     init_inquiryMetalOverridePolicy();
     init_marketMetalPriceDefaultRepository();
@@ -52736,7 +52912,7 @@ function loginRateLimit(req, res, next) {
 
 // src/server/masterDataRoutes.ts
 var import_path = __toESM(require("path"), 1);
-var import_node_crypto7 = __toESM(require("node:crypto"), 1);
+var import_node_crypto9 = __toESM(require("node:crypto"), 1);
 var XLSX7 = __toESM(require("xlsx"), 1);
 
 // src/server/engineeringMappingApprovalGuard.ts
@@ -54850,7 +55026,7 @@ async function commitCableScrapImport(rows, actor) {
 
 // src/services/importWorkbookAnalysis.ts
 var XLSX6 = __toESM(require("xlsx"), 1);
-var import_node_crypto6 = __toESM(require("node:crypto"), 1);
+var import_node_crypto8 = __toESM(require("node:crypto"), 1);
 var ALIASES = {
   cables: {
     materialNumber: ["material number", "material no", "materialnumber", "cable code", "sku"],
@@ -54946,7 +55122,7 @@ function analyzeWorkbook(wb, input = {}) {
     }
   }
   return {
-    workbookSha256: import_node_crypto6.default.createHash("sha256").update(input.fingerprint || JSON.stringify(wb.SheetNames)).digest("hex"),
+    workbookSha256: import_node_crypto8.default.createHash("sha256").update(input.fingerprint || JSON.stringify(wb.SheetNames)).digest("hex"),
     sourceFile: input.sourceFile || "upload.xlsx",
     requestedKind,
     detectedKind,
@@ -56496,7 +56672,7 @@ async function runImport(req, persist) {
     enforceForeignKeys: true
   });
   const fingerprintInput = typeof req.body.workbookBase64 === "string" ? req.body.workbookBase64.replace(/^data:.*?;base64,/, "").trim() : JSON.stringify(rows);
-  result.batch.workbookSha256 = import_node_crypto7.default.createHash("sha256").update(fingerprintInput || "").digest("hex");
+  result.batch.workbookSha256 = import_node_crypto9.default.createHash("sha256").update(fingerprintInput || "").digest("hex");
   if (persist) result.batch.idempotencyKey = String(req.body.idempotencyKey || `C2_IMPORT:${result.batch.workbookSha256}`);
   return { result, actor, kind };
 }
@@ -56601,7 +56777,7 @@ init_auth();
 init_rbacEngine();
 
 // src/server/importCenter/batchService.ts
-var import_node_crypto11 = __toESM(require("node:crypto"), 1);
+var import_node_crypto13 = __toESM(require("node:crypto"), 1);
 var import_node_fs7 = require("node:fs");
 init_db();
 init_domainError();
@@ -56635,7 +56811,7 @@ function assertTransition(from, to) {
 
 // src/server/importCenter/fileIntake.ts
 var import_node_path3 = __toESM(require("node:path"), 1);
-var import_node_crypto8 = __toESM(require("node:crypto"), 1);
+var import_node_crypto10 = __toESM(require("node:crypto"), 1);
 var import_node_fs3 = require("node:fs");
 var import_promises = require("node:stream/promises");
 var import_node_fs4 = require("node:fs");
@@ -56669,7 +56845,7 @@ async function inspectUpload(filePath, fileName) {
     });
   }
   const bytes = await import_node_fs3.promises.readFile(filePath);
-  const sha256 = import_node_crypto8.default.createHash("sha256").update(bytes).digest("hex");
+  const sha256 = import_node_crypto10.default.createHash("sha256").update(bytes).digest("hex");
   if (olePrefix(bytes)) {
     throw issue("VALIDATION_FAILED", "UNSUPPORTED_FILE_TYPE: legacy .xls/OLE workbooks are not accepted.", {
       code: "UNSUPPORTED_FILE_TYPE"
@@ -56705,7 +56881,7 @@ async function receiveUpload(body, opts) {
   const maxBytes = opts?.maxBytes ?? importCenterLimits().maxBytes;
   const tempDir = opts?.tempDir ?? import_node_path3.default.join(storageRootDir(), "tmp-uploads");
   await import_node_fs3.promises.mkdir(tempDir, { recursive: true });
-  const tempPath = import_node_path3.default.join(tempDir, `upload-${import_node_crypto8.default.randomUUID()}.bin`);
+  const tempPath = import_node_path3.default.join(tempDir, `upload-${import_node_crypto10.default.randomUUID()}.bin`);
   let written = 0;
   const out = (0, import_node_fs4.createWriteStream)(tempPath);
   try {
@@ -56747,7 +56923,7 @@ async function persistSourceFile(tempPath, inspected, fileName, actor) {
   const prisma5 = getPrisma();
   if (!prisma5) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
   const safeName = String(fileName || "upload.bin").replace(/[\\/\r\n\0]/g, "_").trim() || "upload.bin";
-  const storageKey = `${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}/${import_node_crypto8.default.randomUUID()}-${safeName}`;
+  const storageKey = `${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}/${import_node_crypto10.default.randomUUID()}-${safeName}`;
   const target = safeStoragePath2(storageKey);
   await import_node_fs3.promises.mkdir(import_node_path3.default.dirname(target), { recursive: true });
   await import_node_fs3.promises.rename(tempPath, target);
@@ -56771,7 +56947,7 @@ async function persistSourceFile(tempPath, inspected, fileName, actor) {
 }
 
 // src/server/importCenter/discovery.ts
-var import_node_crypto9 = __toESM(require("node:crypto"), 1);
+var import_node_crypto11 = __toESM(require("node:crypto"), 1);
 init_workbookReader();
 
 // src/server/importCenter/normalize.ts
@@ -56972,7 +57148,7 @@ function profileColumns(headerCells, dataRows, maxColumns, distinctAll) {
   return profiles;
 }
 function hashHeader(cells) {
-  return import_node_crypto9.default.createHash("sha256").update(JSON.stringify(cells.map((c) => isBlank2(c) ? "" : String(c)))).digest("hex");
+  return import_node_crypto11.default.createHash("sha256").update(JSON.stringify(cells.map((c) => isBlank2(c) ? "" : String(c)))).digest("hex");
 }
 function profileColumnsAtHeaderRow(rows, headerRowNumber, sampleRows = 50) {
   const headerRow = rows.find((r) => r.rowNumber === headerRowNumber);
@@ -57946,7 +58122,7 @@ async function archiveProfile(id, actor) {
 init_serverAudit();
 
 // src/server/importCenter/promotion.ts
-var import_node_crypto10 = __toESM(require("node:crypto"), 1);
+var import_node_crypto12 = __toESM(require("node:crypto"), 1);
 var import_client3 = require("@prisma/client");
 init_db();
 init_domainError();
@@ -58067,7 +58243,7 @@ async function computeMasterContentHash() {
     }),
     prisma5.rawMaterial.findMany({ select: { code: true }, orderBy: { code: "asc" } })
   ]);
-  const h = import_node_crypto10.default.createHash("sha256");
+  const h = import_node_crypto12.default.createHash("sha256");
   const byKey = (rows, key2) => [...rows].sort((a, b) => key2(a) < key2(b) ? -1 : key2(a) > key2(b) ? 1 : 0);
   for (const c of byKey(cables, (r) => r.materialNumber)) h.update(`C|${c.materialNumber}|${c.description ?? ""}|${num(c.diameter)}|${num(c.weight)}
 `);
@@ -58109,7 +58285,7 @@ function isImportDataType(v) {
 async function createBatch(actor, name) {
   const prisma5 = getPrisma();
   if (!prisma5) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
-  const batchNumber = `IC-${(/* @__PURE__ */ new Date()).toISOString().replace(/[-:TZ.]/g, "").slice(0, 14)}-${import_node_crypto11.default.randomBytes(3).toString("hex")}`;
+  const batchNumber = `IC-${(/* @__PURE__ */ new Date()).toISOString().replace(/[-:TZ.]/g, "").slice(0, 14)}-${import_node_crypto13.default.randomBytes(3).toString("hex")}`;
   const batch = await prisma5.importBatch.create({
     data: {
       batchNumber,
@@ -58415,7 +58591,7 @@ async function startValidate(batchId, actor) {
     where: { batchId, status: "CONFIRMED" },
     orderBy: [{ sheetId: "asc" }, { sourceColumnKey: "asc" }]
   });
-  const mappingVersion = import_node_crypto11.default.createHash("sha256").update(JSON.stringify(mappingRows.map((m2) => [m2.sheetId, m2.sourceColumnKey, m2.targetField]))).digest("hex").slice(0, 16);
+  const mappingVersion = import_node_crypto13.default.createHash("sha256").update(JSON.stringify(mappingRows.map((m2) => [m2.sheetId, m2.sourceColumnKey, m2.targetField]))).digest("hex").slice(0, 16);
   const job = await enqueueJob({
     type: "IMPORT_STAGE_SHEETS",
     payload: { batchId },
@@ -58467,7 +58643,7 @@ async function computeStagedFingerprint(batchId) {
   const prisma5 = getPrisma();
   const files = await prisma5.importSourceFile.findMany({ where: { batchId }, select: { sha256: true } });
   const sorted = files.map((f) => f.sha256).sort();
-  return import_node_crypto11.default.createHash("sha256").update(sorted.join("|")).digest("hex");
+  return import_node_crypto13.default.createHash("sha256").update(sorted.join("|")).digest("hex");
 }
 async function findActiveDuplicate(fingerprint, excludeBatchId) {
   const prisma5 = getPrisma();
@@ -58507,7 +58683,7 @@ async function startDryRun(batchId, actor) {
   const job = await enqueueJob({
     type: "IMPORT_DRY_RUN",
     payload: { batchId, actorId: actor.id || actor.email || null, actorName: actor.name || actor.email || null },
-    idempotencyKey: `dryrun:${batchId}:${Date.now()}:${import_node_crypto11.default.randomBytes(3).toString("hex")}`
+    idempotencyKey: `dryrun:${batchId}:${Date.now()}:${import_node_crypto13.default.randomBytes(3).toString("hex")}`
   });
   return { jobId: job.id };
 }
@@ -58689,7 +58865,7 @@ async function startRollback(batchId, actor) {
     const job = await enqueueJob({
       type: "IMPORT_ROLLBACK_BATCH",
       payload: { batchId, actorId: actor.id || null, actorName: actor.name || null, actorEmail: actor.email || null },
-      idempotencyKey: `rollback:${batchId}:${Date.now()}:${import_node_crypto11.default.randomBytes(3).toString("hex")}`,
+      idempotencyKey: `rollback:${batchId}:${Date.now()}:${import_node_crypto13.default.randomBytes(3).toString("hex")}`,
       maxAttempts: 1
     });
     await prisma5.importBatch.update({ where: { id: batchId }, data: { queuedJobId: job.id } });
@@ -62752,6 +62928,7 @@ var TCR_CABLE_MASTER_PUBLISH_ENABLED = false;
 
 // src/server/cableAuthorityRoutes.ts
 init_customerScope();
+init_customerScopeGuard();
 
 // src/server/customCableRequestRepository.ts
 var import_client18 = require("@prisma/client");
@@ -64807,7 +64984,7 @@ function sendDomain(res, err) {
     return res.status(503).json({ error: "Cable Master is temporarily unavailable.", code: "DATA_REQUIRED" });
   }
   if (err instanceof DomainError) {
-    return res.status(err.code === "UNAUTHORIZED" ? 403 : 400).json({ error: err.message, code: err.code, details: err.details });
+    return res.status(err.code === "UNAUTHORIZED" || isCustomerScopeForbidden(err) ? 403 : 400).json({ error: err.message, code: err.code, details: err.details });
   }
   const coded2 = err;
   if (coded2?.code === "NOT_FOUND") return res.status(404).json({ error: coded2.message, code: "NOT_FOUND" });
@@ -64820,6 +64997,7 @@ cableAuthorityRouter.get("/search", async (req, res) => {
     if (!actor.id && !actor.email && !actor.name) {
       return res.status(401).json({ error: "Sign in is required to search Cable Master.", code: "UNAUTHORIZED" });
     }
+    assertCustomerScopeStatus(actor);
     let customerCode = typeof req.query.customerCode === "string" ? req.query.customerCode : void 0;
     if (actor.userType === "customer" && actor.id) {
       const scope = await resolveCustomerScope(actor);
@@ -64857,6 +65035,7 @@ cableAuthorityRouter.get("/compatibility", async (_req, res) => {
 cableAuthorityRouter.post("/evaluate", async (req, res) => {
   try {
     const actor = await resolveRequestActor(req.headers.authorization);
+    assertCustomerScopeStatus(actor);
     if (req.body?.selections && typeof req.body.selections === "object") {
       const evaluation = await evaluateConfiguratorSelections(
         req.body.selections,
@@ -64899,6 +65078,8 @@ technicalOfficeRouter.post("/requests", async (req, res) => {
     return res.status(401).json({ error: "Sign in is required to submit a Technical Office request.", code: "UNAUTHORIZED" });
   }
   try {
+    const denied = await customerCompanyGateDenial(actor);
+    if (denied) return res.status(403).json({ error: denied.message, code: denied.code });
     const body = req.body || {};
     const { customerId, inquiryId, inquiryLineId, assignedToUserId } = await resolveTechnicalOfficeRequestScope(
       actor,
@@ -65035,6 +65216,8 @@ technicalOfficeRouter.post("/requests/:id/approve-custom", async (req, res) => {
 technicalOfficeRouter.get("/approved-custom-cables", async (req, res) => {
   const actor = await resolveRequestActor(req.headers.authorization);
   try {
+    const denied = await customerCompanyGateDenial(actor);
+    if (denied) return res.status(403).json({ error: denied.message, code: denied.code });
     const { getPrisma: getPrisma2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const prisma5 = getPrisma2();
     if (!prisma5) return res.json({ cables: [] });
@@ -65207,6 +65390,7 @@ init_masterDataRepository();
 init_tdsService();
 init_tdsServiceDeps();
 init_tdsPdfDocument();
+init_customerScopeGuard();
 var defaultDeps4 = {
   resolveActor: resolveRequestActor,
   service: prismaTdsServiceDeps,
@@ -65219,7 +65403,7 @@ function sendTdsError(res, err) {
   if (err instanceof DomainError && err.code === "NOT_FOUND") {
     return res.status(404).json({ error: err.message, code: err.code });
   }
-  if (err instanceof DomainError && err.code === "UNAUTHORIZED") {
+  if (err instanceof DomainError && (err.code === "UNAUTHORIZED" || isCustomerScopeForbidden(err))) {
     return res.status(403).json({ error: err.message, code: err.code });
   }
   return res.status(500).json({ error: "The Technical Data Sheet could not be produced.", code: "VALIDATION_FAILED" });
@@ -65582,7 +65766,7 @@ function createTechnicalOfficeRequestRouter(deps = { resolveActor: resolveReques
 var technicalOfficeRequestRouter = createTechnicalOfficeRequestRouter();
 
 // src/server/email/outlookBridgeRoutes.ts
-var import_node_crypto15 = __toESM(require("node:crypto"), 1);
+var import_node_crypto17 = __toESM(require("node:crypto"), 1);
 var import_express11 = require("express");
 init_emailDelivery();
 init_mailConfig();
@@ -65592,7 +65776,7 @@ function tokenMatches(supplied, expected) {
   if (!expected || typeof supplied !== "string") return false;
   const a = Buffer.from(supplied);
   const b = Buffer.from(expected);
-  return a.length === b.length && import_node_crypto15.default.timingSafeEqual(a, b);
+  return a.length === b.length && import_node_crypto17.default.timingSafeEqual(a, b);
 }
 function createOutlookBridgeRouter(deps = defaultDeps5) {
   const router = (0, import_express11.Router)();
@@ -67077,7 +67261,7 @@ async function rejectMatchForRequest(requestId, matchId, actor) {
 }
 
 // src/server/ticketCableUploadService.ts
-var import_node_crypto16 = __toESM(require("node:crypto"), 1);
+var import_node_crypto18 = __toESM(require("node:crypto"), 1);
 var import_node_fs9 = require("node:fs");
 var import_client19 = require("@prisma/client");
 var XLSX10 = __toESM(require("xlsx"), 1);
@@ -67269,7 +67453,7 @@ async function uploadSingleTicketWorkbook(requestId, body, fileName, actor) {
         "No valid cable or DBOM rows were detected in the uploaded workbook (check that a Material No. / DBOM Material No. column is present)."
       );
     }
-    const batchNumber = `TU-${(/* @__PURE__ */ new Date()).toISOString().replace(/[-:TZ.]/g, "").slice(0, 14)}-${import_node_crypto16.default.randomBytes(3).toString("hex")}`;
+    const batchNumber = `TU-${(/* @__PURE__ */ new Date()).toISOString().replace(/[-:TZ.]/g, "").slice(0, 14)}-${import_node_crypto18.default.randomBytes(3).toString("hex")}`;
     const actorName6 = actor.name || actor.email || "unknown";
     const now = /* @__PURE__ */ new Date();
     const dbOutcome = await prisma5.$transaction(async (tx) => {
@@ -67584,7 +67768,7 @@ async function uploadSingleTicketWorkbook(requestId, body, fileName, actor) {
 }
 
 // src/server/escalationRepository.ts
-var import_node_crypto17 = require("node:crypto");
+var import_node_crypto19 = require("node:crypto");
 init_db();
 init_domainError();
 init_orgStructureRepository();
@@ -67694,7 +67878,7 @@ async function escalateRequest(actor, requestId, input) {
     if (!chosenRecipient) {
       throw issue("VALIDATION_FAILED", "Selected escalation recipient is not an active independent resolver.");
     }
-    const cycleId = `esc_${(0, import_node_crypto17.randomUUID)().replace(/-/g, "").slice(0, 20)}`;
+    const cycleId = `esc_${(0, import_node_crypto19.randomUUID)().replace(/-/g, "").slice(0, 20)}`;
     const nextCycleNumber = (current.escalationCycleCount || 0) + 1;
     const now = /* @__PURE__ */ new Date();
     const updated = await tx.technicalOfficeRequest.updateMany({
@@ -85271,7 +85455,7 @@ init_lineCostingAccess2();
 
 // src/server/containerStudyRepository.ts
 init_inquiryVersionGuard();
-var import_node_crypto18 = require("node:crypto");
+var import_node_crypto20 = require("node:crypto");
 var import_client26 = require("@prisma/client");
 init_db();
 init_serverAudit();
@@ -87530,7 +87714,7 @@ async function captureInputSnapshot(studyId, input, actor) {
     where: { id: { in: versionIds } },
     include: { containerType: true }
   });
-  const snapshotId = `css-${study.studyNumber}-v${study.versionNo}-${(0, import_node_crypto18.randomUUID)()}`;
+  const snapshotId = `css-${study.studyNumber}-v${study.versionNo}-${(0, import_node_crypto20.randomUUID)()}`;
   const created = await prisma5.$transaction(async (tx) => {
     const snapshot = await tx.containerStudyInputSnapshot.create({
       data: {
@@ -92654,6 +92838,7 @@ async function loadInquiriesByIds(ids) {
 // src/server/commercialRoutes.ts
 init_db();
 init_customerScope();
+init_customerScopeGuard();
 init_customerPortalPermissions();
 init_attachmentRepository();
 init_legacyInquiryNumber();
@@ -92819,6 +93004,9 @@ inquiriesRouter.get("/kpis", async (req, res) => {
       )
     );
   } catch (err) {
+    if (isCustomerScopeForbidden(err)) {
+      return res.status(403).json({ error: err.message, code: err.code });
+    }
     res.status(500).json({ error: err.message });
   }
 });
@@ -93678,6 +93866,7 @@ var import_express32 = require("express");
 init_domainError();
 init_auth();
 init_customerScope();
+init_customerScopeGuard();
 init_rbac();
 init_customerServiceRepository();
 
@@ -93970,7 +94159,7 @@ async function requireServiceAuth(req, res, mode) {
 }
 function sendDomainError6(res, err) {
   if (err instanceof DomainError) {
-    const status = err.code === "NOT_FOUND" ? 404 : err.code === "UNAUTHORIZED" ? 403 : err.code === "VALIDATION_FAILED" ? 400 : 409;
+    const status = err.code === "NOT_FOUND" ? 404 : err.code === "UNAUTHORIZED" || isCustomerScopeForbidden(err) ? 403 : err.code === "VALIDATION_FAILED" ? 400 : 409;
     res.status(status).json({ error: err.message, code: err.code, details: err.details });
     return true;
   }
@@ -94565,13 +94754,14 @@ init_domainError();
 init_auth();
 init_rbac();
 init_customerScope();
+init_customerScopeGuard();
 init_commercialCommitmentRepository();
 async function actorFromRequest10(req) {
   return resolveRequestActor(req.headers.authorization);
 }
 function sendDomainError7(res, err) {
   if (err instanceof DomainError) {
-    const status = err.code === "NOT_FOUND" ? 404 : err.code === "UNAUTHORIZED" ? 403 : err.code === "CONFLICT" ? 409 : 422;
+    const status = err.code === "NOT_FOUND" ? 404 : err.code === "UNAUTHORIZED" || isCustomerScopeForbidden(err) ? 403 : err.code === "CONFLICT" ? 409 : 422;
     return res.status(status).json({ error: err.message, code: err.code, details: err.details });
   }
   const anyErr = err;
@@ -96643,6 +96833,7 @@ function sendCustomerCableError(res, err) {
 }
 
 // src/server/customerCableRequestRoutes.ts
+init_customerScope();
 var customerCableRequestRouter = (0, import_express39.Router)();
 async function requireCustomer(authorization, res) {
   const actor = await resolveRequestActor(authorization);
@@ -96652,6 +96843,11 @@ async function requireCustomer(authorization, res) {
   }
   if (actor.userType !== "customer") {
     res.status(403).json({ error: "Custom cable request tracking is available to customer users only.", code: "UNAUTHORIZED" });
+    return null;
+  }
+  const denied = await customerScopeGateDenial(actor);
+  if (denied) {
+    res.status(403).json({ error: denied.message, code: denied.code });
     return null;
   }
   return actor;
@@ -99827,6 +100023,7 @@ function customerShippingIsRestricted(policies) {
 }
 
 // src/server/customerPortalRoutes.ts
+init_customerScope();
 var customerPortalRouter = (0, import_express46.Router)();
 async function requireCustomerActor(authorization, res) {
   const actor = await resolveRequestActor(authorization);
@@ -99836,6 +100033,11 @@ async function requireCustomerActor(authorization, res) {
   }
   if (actor.userType !== "customer") {
     res.status(403).json({ error: "This endpoint is for customer users only.", code: "FORBIDDEN" });
+    return null;
+  }
+  const denied = await customerScopeGateDenial(actor);
+  if (denied) {
+    res.status(403).json({ error: denied.message, code: denied.code });
     return null;
   }
   return actor;
@@ -100338,135 +100540,147 @@ var import_express49 = require("express");
 init_auth();
 init_db();
 init_domainError();
-var technicalClarificationRouter = (0, import_express49.Router)();
+init_customerScope();
+var defaultDeps6 = { resolveActor: resolveRequestActor, getPrisma };
 function sendErr5(res, err) {
   if (err instanceof DomainError) {
     return res.status(err.code === "UNAUTHORIZED" ? 403 : 400).json({ error: err.message, code: err.code });
   }
   return res.status(500).json({ error: err instanceof Error ? err.message : "Clarification request failed" });
 }
-technicalClarificationRouter.post("/threads", async (req, res) => {
-  const actor = await resolveRequestActor(req.headers.authorization);
-  if (!actor.id && !actor.email) {
-    return res.status(401).json({ error: "Sign in is required.", code: "UNAUTHORIZED" });
-  }
-  try {
-    const prisma5 = getPrisma();
-    if (!prisma5) return res.status(503).json({ error: "Database unavailable" });
-    const { inquiryId, inquiryLineId, quotationId, topic, message, customerId } = req.body || {};
-    if (!topic || !topic.trim()) {
-      return res.status(400).json({ error: "Topic is required", code: "VALIDATION_FAILED" });
+function createTechnicalClarificationRouter(deps = defaultDeps6) {
+  const technicalClarificationRouter2 = (0, import_express49.Router)();
+  technicalClarificationRouter2.post("/threads", async (req, res) => {
+    const actor = await deps.resolveActor(req.headers.authorization);
+    if (!actor.id && !actor.email) {
+      return res.status(401).json({ error: "Sign in is required.", code: "UNAUTHORIZED" });
     }
-    const resolvedCustomerId = customerId || actor.customerId || "CUST-ELAND-01";
-    const thread = await prisma5.technicalClarificationThread.create({
-      data: {
-        inquiryId,
-        inquiryLineId,
-        quotationId,
-        customerId: resolvedCustomerId,
-        topic: topic.trim(),
-        status: "OPEN",
-        createdByUserId: actor.id || "system-user",
-        messages: message ? {
-          create: [
-            {
-              authorUserId: actor.id || "system-user",
-              authorRole: actor.userType === "customer" ? "CUSTOMER" : "TECHNICAL_OFFICE",
-              content: message.trim()
-            }
-          ]
-        } : void 0
-      },
-      include: {
-        messages: { orderBy: { createdAt: "asc" } },
-        createdByUser: { select: { id: true, fullName: true, email: true } }
+    try {
+      const denied = await customerCompanyGateDenial(actor);
+      if (denied) return res.status(403).json({ error: denied.message, code: denied.code });
+      const prisma5 = deps.getPrisma();
+      if (!prisma5) return res.status(503).json({ error: "Database unavailable" });
+      const { inquiryId, inquiryLineId, quotationId, topic, message, customerId } = req.body || {};
+      if (!topic || !topic.trim()) {
+        return res.status(400).json({ error: "Topic is required", code: "VALIDATION_FAILED" });
       }
-    });
-    res.status(201).json({ thread });
-  } catch (err) {
-    sendErr5(res, err);
-  }
-});
-technicalClarificationRouter.get("/threads", async (req, res) => {
-  const actor = await resolveRequestActor(req.headers.authorization);
-  try {
-    const prisma5 = getPrisma();
-    if (!prisma5) return res.json({ threads: [] });
-    const { inquiryId, quotationId, status } = req.query;
-    const where = {};
-    if (inquiryId && typeof inquiryId === "string") where.inquiryId = inquiryId;
-    if (quotationId && typeof quotationId === "string") where.quotationId = quotationId;
-    if (status && typeof status === "string") where.status = status;
-    if (actor.userType === "customer" && actor.customerId) where.customerId = actor.customerId;
-    Object.assign(where, withCustomerVisibility(where));
-    const threads = await prisma5.technicalClarificationThread.findMany({
-      where,
-      orderBy: { updatedAt: "desc" },
-      include: {
-        messages: {
-          orderBy: { createdAt: "asc" },
-          include: { authorUser: { select: { id: true, fullName: true, email: true } } }
+      const resolvedCustomerId = customerId || actor.customerId || "CUST-ELAND-01";
+      const thread = await prisma5.technicalClarificationThread.create({
+        data: {
+          inquiryId,
+          inquiryLineId,
+          quotationId,
+          customerId: resolvedCustomerId,
+          topic: topic.trim(),
+          status: "OPEN",
+          createdByUserId: actor.id || "system-user",
+          messages: message ? {
+            create: [
+              {
+                authorUserId: actor.id || "system-user",
+                authorRole: actor.userType === "customer" ? "CUSTOMER" : "TECHNICAL_OFFICE",
+                content: message.trim()
+              }
+            ]
+          } : void 0
         },
-        createdByUser: { select: { id: true, fullName: true, email: true } }
-      }
-    });
-    res.json({ threads });
-  } catch (err) {
-    sendErr5(res, err);
-  }
-});
-technicalClarificationRouter.post("/threads/:id/messages", async (req, res) => {
-  const actor = await resolveRequestActor(req.headers.authorization);
-  if (!actor.id && !actor.email) {
-    return res.status(401).json({ error: "Sign in is required.", code: "UNAUTHORIZED" });
-  }
-  try {
-    const prisma5 = getPrisma();
-    if (!prisma5) return res.status(503).json({ error: "Database unavailable" });
-    const { id } = req.params;
-    const { content, attachments } = req.body || {};
-    if (!content || !content.trim()) {
-      return res.status(400).json({ error: "Message content is required", code: "VALIDATION_FAILED" });
+        include: {
+          messages: { orderBy: { createdAt: "asc" } },
+          createdByUser: { select: { id: true, fullName: true, email: true } }
+        }
+      });
+      res.status(201).json({ thread });
+    } catch (err) {
+      sendErr5(res, err);
     }
-    const thread = await prisma5.technicalClarificationThread.findUnique({ where: { id } });
-    if (!thread) return res.status(404).json({ error: "Clarification thread not found" });
-    assertThreadOpenToActor(thread, actor);
-    const msg = await prisma5.technicalClarificationMessage.create({
-      data: {
-        threadId: id,
-        authorUserId: actor.id || "system-user",
-        authorRole: actor.userType === "customer" ? "CUSTOMER" : "TECHNICAL_OFFICE",
-        content: content.trim(),
-        attachments: attachments || void 0
-      },
-      include: { authorUser: { select: { id: true, fullName: true, email: true } } }
-    });
-    await prisma5.technicalClarificationThread.update({
-      where: { id },
-      data: { updatedAt: /* @__PURE__ */ new Date() }
-    });
-    res.status(201).json({ message: msg });
-  } catch (err) {
-    sendErr5(res, err);
-  }
-});
-technicalClarificationRouter.patch("/threads/:id/resolve", async (req, res) => {
-  const actor = await resolveRequestActor(req.headers.authorization);
-  try {
-    const prisma5 = getPrisma();
-    if (!prisma5) return res.status(503).json({ error: "Database unavailable" });
-    const { id } = req.params;
-    const { status = "RESOLVED" } = req.body || {};
-    const thread = await prisma5.technicalClarificationThread.update({
-      where: { id },
-      data: { status, updatedAt: /* @__PURE__ */ new Date() },
-      include: { messages: true }
-    });
-    res.json({ thread });
-  } catch (err) {
-    sendErr5(res, err);
-  }
-});
+  });
+  technicalClarificationRouter2.get("/threads", async (req, res) => {
+    const actor = await deps.resolveActor(req.headers.authorization);
+    try {
+      const denied = await customerCompanyGateDenial(actor);
+      if (denied) return res.status(403).json({ error: denied.message, code: denied.code });
+      const prisma5 = deps.getPrisma();
+      if (!prisma5) return res.json({ threads: [] });
+      const { inquiryId, quotationId, status } = req.query;
+      const where = {};
+      if (inquiryId && typeof inquiryId === "string") where.inquiryId = inquiryId;
+      if (quotationId && typeof quotationId === "string") where.quotationId = quotationId;
+      if (status && typeof status === "string") where.status = status;
+      if (actor.userType === "customer") where.customerId = actor.customerId;
+      Object.assign(where, withCustomerVisibility(where));
+      const threads = await prisma5.technicalClarificationThread.findMany({
+        where,
+        orderBy: { updatedAt: "desc" },
+        include: {
+          messages: {
+            orderBy: { createdAt: "asc" },
+            include: { authorUser: { select: { id: true, fullName: true, email: true } } }
+          },
+          createdByUser: { select: { id: true, fullName: true, email: true } }
+        }
+      });
+      res.json({ threads });
+    } catch (err) {
+      sendErr5(res, err);
+    }
+  });
+  technicalClarificationRouter2.post("/threads/:id/messages", async (req, res) => {
+    const actor = await deps.resolveActor(req.headers.authorization);
+    if (!actor.id && !actor.email) {
+      return res.status(401).json({ error: "Sign in is required.", code: "UNAUTHORIZED" });
+    }
+    try {
+      const denied = await customerCompanyGateDenial(actor);
+      if (denied) return res.status(403).json({ error: denied.message, code: denied.code });
+      const prisma5 = deps.getPrisma();
+      if (!prisma5) return res.status(503).json({ error: "Database unavailable" });
+      const { id } = req.params;
+      const { content, attachments } = req.body || {};
+      if (!content || !content.trim()) {
+        return res.status(400).json({ error: "Message content is required", code: "VALIDATION_FAILED" });
+      }
+      const thread = await prisma5.technicalClarificationThread.findUnique({ where: { id } });
+      if (!thread) return res.status(404).json({ error: "Clarification thread not found" });
+      assertThreadOpenToActor(thread, actor);
+      const msg = await prisma5.technicalClarificationMessage.create({
+        data: {
+          threadId: id,
+          authorUserId: actor.id || "system-user",
+          authorRole: actor.userType === "customer" ? "CUSTOMER" : "TECHNICAL_OFFICE",
+          content: content.trim(),
+          attachments: attachments || void 0
+        },
+        include: { authorUser: { select: { id: true, fullName: true, email: true } } }
+      });
+      await prisma5.technicalClarificationThread.update({
+        where: { id },
+        data: { updatedAt: /* @__PURE__ */ new Date() }
+      });
+      res.status(201).json({ message: msg });
+    } catch (err) {
+      sendErr5(res, err);
+    }
+  });
+  technicalClarificationRouter2.patch("/threads/:id/resolve", async (req, res) => {
+    const actor = await deps.resolveActor(req.headers.authorization);
+    try {
+      const prisma5 = deps.getPrisma();
+      if (!prisma5) return res.status(503).json({ error: "Database unavailable" });
+      const { id } = req.params;
+      const { status = "RESOLVED" } = req.body || {};
+      const thread = await prisma5.technicalClarificationThread.update({
+        where: { id },
+        data: { status, updatedAt: /* @__PURE__ */ new Date() },
+        include: { messages: true }
+      });
+      res.json({ thread });
+    } catch (err) {
+      sendErr5(res, err);
+    }
+  });
+  return technicalClarificationRouter2;
+}
+var technicalClarificationRouter = createTechnicalClarificationRouter();
 
 // src/server/live/liveRoutes.ts
 var import_express50 = require("express");
