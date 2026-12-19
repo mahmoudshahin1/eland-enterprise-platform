@@ -8,6 +8,7 @@ import type { RequestActor } from './auth';
 import { getPrisma } from './db';
 import { appendServerAudit } from './serverAudit';
 import { assertCanAccessInquiryOwnership } from './rbac';
+import { lookupCustomerMasterId } from './customerScope';
 import { deleteUnusedStoredFile, writeStoredFile } from './fileStorage';
 import { salesOwnersOf } from './quotationFlowService';
 import { getV2CurrentQuotation, recordCustomerQuotationDecision } from './v2QuotationRepository';
@@ -67,17 +68,31 @@ async function loadContext(inquiryId: string, actor: RequestActor) {
   const roles = userRoleCodes(actor);
   const isSalesManager = roles.has('SALES_MANAGER') || roles.has('SYSTEM_ADMINISTRATOR');
   const isSalesOwner = isSalesQuotation ? (await salesOwnersOf(inquiry)).ownerUserIds.includes(actor.id as string) : false;
-  // The user's rule (B2): only a customer who is not on the portal. Any active portal user of the quotation's
-  // customer, whatever the customer's process, means the customer records their decision on the portal.
-  const portalCustomerId = inquiry.customerMasterId || inquiry.customerId;
-  const activePortalUsers =
-    isSalesQuotation && portalCustomerId
-      ? await prisma.customerUser.count({
-          where: { customerId: portalCustomerId, status: 'ACTIVE', userAccount: { isActive: true, status: 'ACTIVE' } },
-        })
-      : 0;
+  // The quotation's Customer Master record. inquiry.customerId is not a safe stand-in (on a Sales quotation it can hold
+  // a customer code or the Sales user's id), so it is only looked up as an id or a code; when nothing resolves the
+  // reply is refused (fail closed: nobody can tell whether the customer is on the portal).
+  const customerMasterId = isSalesQuotation
+    ? (await lookupCustomerMasterId(inquiry.customerMasterId)) ?? (await lookupCustomerMasterId(inquiry.customerId))
+    : null;
+  // The user's rule (B2): only a customer who is not on the portal. Any active portal user (a customer-type account)
+  // of the quotation's customer, whatever the customer's process, means the customer records their decision on the
+  // portal. An internal account linked to the customer is not a portal user.
+  const activePortalUsers = customerMasterId
+    ? await prisma.customerUser.count({
+        where: { customerId: customerMasterId, status: 'ACTIVE', userAccount: { userType: 'customer', isActive: true, status: 'ACTIVE' } },
+      })
+    : 0;
   const quotation = isSalesQuotation ? await getV2CurrentQuotation(inquiry.id, actor) : null;
-  return { inquiry, quotation, isSalesQuotation, isSalesManager, isSalesOwner, hasActivePortalUser: hasActivePortalUser({ activePortalUsers }) };
+  return {
+    inquiry,
+    quotation,
+    customerMasterId,
+    isSalesQuotation,
+    customerResolved: customerMasterId !== null,
+    isSalesManager,
+    isSalesOwner,
+    hasActivePortalUser: hasActivePortalUser({ activePortalUsers }),
+  };
 }
 
 type ReplyContext = Awaited<ReturnType<typeof loadContext>>;
@@ -150,7 +165,7 @@ async function storeReplyAttachment(raw: unknown, ctx: ReplyContext, actor: Requ
     fileName,
     mimeType,
     content,
-    ownerCustomerId: ctx.inquiry.customerMasterId || ctx.inquiry.customerId,
+    ownerCustomerId: ctx.customerMasterId,
   });
   return { storedFileId: stored.id, fileName, mimeType, byteSize: content.length };
 }

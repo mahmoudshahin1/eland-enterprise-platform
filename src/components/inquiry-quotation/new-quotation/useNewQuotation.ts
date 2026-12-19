@@ -113,7 +113,7 @@ export function useNewQuotation(onCreated: CreatedHandler) {
   const addFromCatalog = useCallback(
     (picks: CatalogPick[]) => {
       const onList = materialsOnList([...(preview?.proposals || []), ...catalogLines], choices);
-      const result = addCatalogPicks(catalogLines, picks, onList);
+      const result = addCatalogPicks(catalogLines, picks, onList, choices);
       setCatalogLines(result.lines);
       setChoices((c) => ({ ...c, ...result.choices }));
       setCatalogNotice(result.skipped.length ? `Already on the list: ${result.skipped.join(', ')}.` : null);

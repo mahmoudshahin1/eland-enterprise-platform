@@ -89,6 +89,11 @@ export function parseCustomerReplyInput(raw: unknown, today: string): CustomerRe
 export interface CustomerReplyEligibilityInput {
   /** The record is a Sales quotation (commercialMetadata.inquiryProcessSource = CREATED_BY_SALES). */
   isSalesQuotation: boolean;
+  /**
+   * The quotation's customer resolves to a Customer Master record. When it does not, nobody can tell whether the
+   * customer is on the portal, so the reply is refused (fail closed).
+   */
+  customerResolved: boolean;
   /** The quotation's customer has at least one active portal user: they record their decision on the portal. */
   hasActivePortalUser: boolean;
   isSalesOwner: boolean;
@@ -100,11 +105,13 @@ export const CUSTOMER_REPLY_REFUSED = {
   NOT_SALES_QUOTATION: 'The customer records their decision on this inquiry in the portal.',
   ON_PORTAL: 'This customer is on the portal and records their decision there.',
   NOT_OWNER: "Only the quotation's Sales owner or a Sales manager can record the customer's reply.",
+  NO_CUSTOMER: "This quotation is not linked to a customer record, so the customer's reply cannot be recorded. Link the customer first.",
 } as const;
 
 /** Why this user may not record the customer's reply on this quotation, or null when they may. */
 export function customerReplyRefusal(input: CustomerReplyEligibilityInput): string | null {
   if (!input.isSalesQuotation) return CUSTOMER_REPLY_REFUSED.NOT_SALES_QUOTATION;
+  if (!input.customerResolved) return CUSTOMER_REPLY_REFUSED.NO_CUSTOMER;
   if (input.hasActivePortalUser) return CUSTOMER_REPLY_REFUSED.ON_PORTAL;
   if (!input.isSalesOwner && !input.isSalesManager) return CUSTOMER_REPLY_REFUSED.NOT_OWNER;
   return null;

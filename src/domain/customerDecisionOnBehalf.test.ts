@@ -69,7 +69,7 @@ describe('customer reply input', () => {
 });
 
 describe('who records the customer reply', () => {
-  const base = { isSalesQuotation: true, hasActivePortalUser: false, isSalesOwner: true, isSalesManager: false };
+  const base = { isSalesQuotation: true, customerResolved: true, hasActivePortalUser: false, isSalesOwner: true, isSalesManager: false };
 
   it('the Sales owner or a Sales manager, on a Sales quotation', () => {
     assert.equal(customerReplyRefusal(base), null);
@@ -83,6 +83,12 @@ describe('who records the customer reply', () => {
     assert.equal(CUSTOMER_REPLY_REFUSED.ON_PORTAL, 'This customer is on the portal and records their decision there.');
     assert.equal(hasActivePortalUser({ activePortalUsers: 1 }), true, 'a Standard or VIP customer with a portal user decides there');
     assert.equal(hasActivePortalUser({ activePortalUsers: 0 }), false, 'a customer not on the portal replies to Sales');
+  });
+
+  it('fails closed when the quotation’s customer does not resolve to a customer record', () => {
+    assert.equal(customerReplyRefusal({ ...base, customerResolved: false, isSalesManager: true }), CUSTOMER_REPLY_REFUSED.NO_CUSTOMER);
+    assert.match(CUSTOMER_REPLY_REFUSED.NO_CUSTOMER, /not linked to a customer record/);
+    assert.equal(customerReplyRefusal({ ...base, isSalesQuotation: false, customerResolved: false }), CUSTOMER_REPLY_REFUSED.NOT_SALES_QUOTATION, 'a customer’s own inquiry keeps its own message');
   });
 
   it('the Sales owner and Sales managers are told when the reply could not be loaded', () => {

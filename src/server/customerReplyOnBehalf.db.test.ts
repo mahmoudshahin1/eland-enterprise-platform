@@ -23,6 +23,15 @@ describe('B2 customer reply recorded by Sales', () => {
   const customerId = `cust-${stamp}`;
   const vipCustomerId = `vip-${stamp}`;
   const portalStdCustomerId = `std-${stamp}`;
+  // Customers whose only portal link or account is not active, and one linked only to an internal account: not on the portal.
+  const inactiveLinkCustomerId = `ilk-${stamp}`;
+  const inactiveAccountCustomerId = `iac-${stamp}`;
+  const lockedAccountCustomerId = `lck-${stamp}`;
+  const internalLinkCustomerId = `int-${stamp}`;
+  // A customer the inquiry names only by its code (no customer master id on the inquiry).
+  const codeOnlyCustomerId = `cod-${stamp}`;
+  const codeOnlyCustomerCode = `K-${stamp}`;
+  const linkedUsernames = ['ilk', 'iac', 'lck', 'int'].map((p) => `${p}user-${stamp}`.toLowerCase());
   const owner: RequestActor = { id: `owner-${stamp}`, name: 'Sara Sales', email: `owner-${stamp}@test.local`, userType: 'internal', roles: ['SALES_REPRESENTATIVE'] };
   const otherRep: RequestActor = { id: `rep2-${stamp}`, name: 'Rami Rep', email: `rep2-${stamp}@test.local`, userType: 'internal', roles: ['SALES_REPRESENTATIVE'] };
   const manager: RequestActor = { id: `mgr-${stamp}`, name: 'Mona Manager', email: `mgr-${stamp}@test.local`, userType: 'internal', roles: ['SALES_MANAGER'] };
@@ -52,35 +61,58 @@ describe('B2 customer reply recorded by Sales', () => {
       data: { username: `stduser-${stamp}`.toLowerCase(), email: `stduser-${stamp}@test.local`.toLowerCase(), fullName: 'Standard Buyer', passwordHash: 'x', userType: 'customer' },
     });
     await prisma.customerUser.create({ data: { customerId: portalStdCustomerId, userAccountId: stdUser.id, status: 'ACTIVE' } });
+    const linked = async (cid: string, prefix: string, link: 'ACTIVE' | 'INACTIVE', account: { userType?: 'customer' | 'internal'; isActive?: boolean; status?: 'ACTIVE' | 'LOCKED' }) => {
+      await prisma.customer.create({ data: { id: cid, code: `${prefix.toUpperCase()}-${stamp}`, name: `${prefix} ${stamp}`, defaultInquiryProcessCode: 'STANDARD_WORKFLOW' } });
+      const user = await prisma.userAccount.create({
+        data: {
+          username: `${prefix}user-${stamp}`.toLowerCase(),
+          email: `${prefix}user-${stamp}@test.local`.toLowerCase(),
+          fullName: `${prefix} user`,
+          passwordHash: 'x',
+          userType: account.userType ?? 'customer',
+          isActive: account.isActive ?? true,
+          status: account.status ?? 'ACTIVE',
+        },
+      });
+      await prisma.customerUser.create({ data: { customerId: cid, userAccountId: user.id, status: link } });
+    };
+    await linked(inactiveLinkCustomerId, 'ilk', 'INACTIVE', {});
+    await linked(inactiveAccountCustomerId, 'iac', 'ACTIVE', { isActive: false });
+    await linked(lockedAccountCustomerId, 'lck', 'ACTIVE', { status: 'LOCKED' });
+    await linked(internalLinkCustomerId, 'int', 'ACTIVE', { userType: 'internal' });
+    await prisma.customer.create({ data: { id: codeOnlyCustomerId, code: codeOnlyCustomerCode, name: `Code only ${stamp}`, defaultInquiryProcessCode: 'STANDARD_WORKFLOW' } });
   });
 
   after(async () => {
     const prisma = getPrisma();
     if (prisma) {
-      const ids = [customerId, vipCustomerId, portalStdCustomerId];
-      const inquiries = await prisma.commercialInquiry.findMany({ where: { customerId: { in: ids } }, select: { id: true } });
+      const ids = [customerId, vipCustomerId, portalStdCustomerId, inactiveLinkCustomerId, inactiveAccountCustomerId, lockedAccountCustomerId, internalLinkCustomerId, codeOnlyCustomerId];
+      const inquiries = await prisma.commercialInquiry.findMany({ where: { inquiryNumber: { startsWith: `QUO-${stamp}-` } }, select: { id: true } });
       const inquiryIds = inquiries.map((i) => i.id);
       await prisma.commercialInquiryAttachment.deleteMany({ where: { inquiryId: { in: inquiryIds } } });
-      await prisma.epcSalesOrder.deleteMany({ where: { customerId: { in: ids } } });
-      await prisma.commercialQuotation.deleteMany({ where: { customerId: { in: ids } } });
-      await prisma.commercialInquiry.deleteMany({ where: { customerId: { in: ids } } });
+      await prisma.epcSalesOrder.deleteMany({ where: { OR: [{ customerId: { in: ids } }, { inquiryId: { in: inquiryIds } }] } });
+      await prisma.commercialQuotation.deleteMany({ where: { inquiryId: { in: inquiryIds } } });
+      await prisma.commercialInquiry.deleteMany({ where: { id: { in: inquiryIds } } });
       await prisma.customerUser.deleteMany({ where: { customerId: { in: ids } } });
-      await prisma.userAccount.deleteMany({ where: { username: { in: [`vipuser-${stamp}`.toLowerCase(), `stduser-${stamp}`.toLowerCase()] } } });
+      await prisma.userAccount.deleteMany({ where: { username: { in: [`vipuser-${stamp}`.toLowerCase(), `stduser-${stamp}`.toLowerCase(), ...linkedUsernames] } } });
       await prisma.storedFile.deleteMany({ where: { ownerCustomerId: { in: ids } } });
       await prisma.customer.deleteMany({ where: { id: { in: ids } } });
     }
     await disconnectPrisma();
   });
 
-  async function seedIssued(suffix: string, options: { customer?: string; salesQuotation?: boolean; issued?: boolean } = {}) {
+  async function seedIssued(
+    suffix: string,
+    options: { customer?: string; salesQuotation?: boolean; issued?: boolean; inquiryCustomerId?: string; inquiryCustomerMasterId?: string | null } = {}
+  ) {
     const prisma = getPrisma()!;
     const cid = options.customer ?? customerId;
     const inquiry = await prisma.commercialInquiry.create({
       data: {
         inquiryNumber: `QUO-${stamp}-${suffix}`,
         customerReference: 'RFQ-EMAIL-7',
-        customerId: cid,
-        customerMasterId: cid,
+        customerId: options.inquiryCustomerId ?? cid,
+        customerMasterId: options.inquiryCustomerMasterId === undefined ? cid : options.inquiryCustomerMasterId,
         customerName: `Customer ${stamp}`,
         status: 'QUOTED',
         currency: 'USD',
@@ -98,7 +130,7 @@ describe('B2 customer reply recorded by Sales', () => {
       data: {
         quotationNumber: `QUO-${stamp}-${suffix}`,
         inquiryId: inquiry.id,
-        customerId: cid,
+        customerId: options.inquiryCustomerId ?? cid,
         customerName: `Customer ${stamp}`,
         versionNo: 1,
         isCurrent: true,
@@ -222,6 +254,45 @@ describe('B2 customer reply recorded by Sales', () => {
     );
     const nothing = await getPrisma()!.commercialQuotation.count({ where: { inquiryId: { in: [inquiry.id, notIssued.inquiry.id, vipPortal.inquiry.id, stdPortal.inquiry.id, vipInquiry.inquiry.id] }, customerDecision: { not: null } } });
     assert.equal(nothing, 0);
+  });
+
+  it('not on the portal: an inactive portal link, an inactive or locked account, or only an internal account linked', async () => {
+    const prisma = getPrisma()!;
+    for (const [suffix, cid] of [
+      ['ILK', inactiveLinkCustomerId],
+      ['IAC', inactiveAccountCustomerId],
+      ['LCK', lockedAccountCustomerId],
+      ['INT', internalLinkCustomerId],
+    ] as const) {
+      const { inquiry, quotation } = await seedIssued(suffix, { customer: cid });
+      assert.equal((await getCustomerReplyState(inquiry.id, owner)).canRecord, true, `${suffix}: Sales records the reply`);
+      const state = await recordCustomerReplyOnBehalf(inquiry.id, { decision: 'REJECT', reason: `No (${suffix})` }, owner);
+      assert.equal(state.decision?.decision, 'REJECT', suffix);
+      const q = await prisma.commercialQuotation.findUniqueOrThrow({ where: { id: quotation.id } });
+      assert.equal(q.customerDecision, 'REJECT', suffix);
+      assert.equal(q.customerDecisionBy, 'Sara Sales (on behalf of the customer)', suffix);
+    }
+  });
+
+  it('the customer is resolved by id or code; with no customer record the reply is refused (fail closed)', async () => {
+    // The inquiry names the customer only by its code: it resolves to the customer master record.
+    const byCode = await seedIssued('CODE', { customer: codeOnlyCustomerId, inquiryCustomerId: codeOnlyCustomerCode, inquiryCustomerMasterId: null });
+    assert.equal((await getCustomerReplyState(byCode.inquiry.id, owner)).canRecord, true);
+    const recorded = await recordCustomerReplyOnBehalf(byCode.inquiry.id, { decision: 'REJECT', reason: 'By code' }, owner);
+    assert.equal(recorded.decision?.decision, 'REJECT');
+    // A code that matches a customer on the portal still finds them on the portal.
+    const portalByCode = await seedIssued('VCODE', { customer: vipCustomerId, inquiryCustomerId: `V-${stamp}`, inquiryCustomerMasterId: null });
+    await assert.rejects(recordCustomerReplyOnBehalf(portalByCode.inquiry.id, { decision: 'REJECT', reason: 'x' }, manager), (err: Error) => err.message === CUSTOMER_REPLY_REFUSED.ON_PORTAL);
+    // The inquiry's customerId holds the Sales user's id and there is no customer master id: nothing resolves.
+    const unresolved = await seedIssued('NOCUST', { inquiryCustomerId: owner.id as string, inquiryCustomerMasterId: null });
+    const state = await getCustomerReplyState(unresolved.inquiry.id, owner);
+    assert.equal(state.canRecord, false);
+    assert.equal(state.recordRefusedReason, CUSTOMER_REPLY_REFUSED.NO_CUSTOMER);
+    await assert.rejects(
+      recordCustomerReplyOnBehalf(unresolved.inquiry.id, { decision: 'REJECT', reason: 'x' }, manager),
+      (err: Error & { code?: string }) => err.code === 'UNAUTHORIZED' && err.message === CUSTOMER_REPLY_REFUSED.NO_CUSTOMER
+    );
+    assert.equal(await getPrisma()!.commercialQuotation.count({ where: { inquiryId: unresolved.inquiry.id, customerDecision: { not: null } } }), 0);
   });
 
   it('when the decision fails after the file was stored, the stored file is removed', async () => {

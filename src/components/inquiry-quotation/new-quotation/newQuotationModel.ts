@@ -201,11 +201,13 @@ export function catalogProposal(lineNo: number, pick: CatalogPick): IntakePropos
 
 /**
  * The Cable Master numbers already on the draft: every catalog line, and every line the agent matched to an existing
- * cable (the number Sales kept for it, else the agent's match).
+ * cable (the number Sales kept for it, else the agent's match). Only lines in use count: a line Sales unticked does
+ * not stop the same cable being added.
  */
 export function materialsOnList(lines: IntakeProposalDto[], choices: Record<number, LineChoice>): Set<string> {
   const have = new Set<string>();
   for (const l of lines) {
+    if (choices[l.lineNo]?.use === false) continue;
     const code = isCatalogLine(l) ? l.best?.materialNumber : l.outcome === 'EXISTS' ? choices[l.lineNo]?.materialNumber ?? l.best?.materialNumber : null;
     if (code && code.trim()) have.add(code.trim());
   }
@@ -214,16 +216,25 @@ export function materialsOnList(lines: IntakeProposalDto[], choices: Record<numb
 
 /**
  * Adds the cables picked in the catalog to the draft's catalog lines: each new cable once (a cable already on the
- * list, a catalog line or an agent's line matched to it, is not added again), numbered after the last catalog line,
- * used, with the quantity left for Sales to enter. `onList` is materialsOnList of every current line.
+ * list in use, a catalog line or an agent's line matched to it, is not added again), numbered after the last catalog
+ * line, used, with the quantity left for Sales to enter. `onList` is materialsOnList of every current line. A catalog
+ * line Sales unticked (`current` choices, use false) is ticked again instead of being added twice.
  */
 export function addCatalogPicks(
   lines: IntakeProposalDto[],
   picks: CatalogPick[],
-  onList: Iterable<string> = []
+  onList: Iterable<string> = [],
+  current: Record<number, LineChoice> = {}
 ): { lines: IntakeProposalDto[]; choices: Record<number, LineChoice>; skipped: string[] } {
   const have = new Set<string>(onList);
-  for (const l of lines) if (l.best?.materialNumber) have.add(l.best.materialNumber);
+  const unticked = new Map<string, number>();
+  for (const l of lines) {
+    const code = l.best?.materialNumber?.trim();
+    if (!code) continue;
+    if (current[l.lineNo]?.use === false) {
+      if (!unticked.has(code)) unticked.set(code, l.lineNo);
+    } else have.add(code);
+  }
   let next = lines.reduce((max, l) => Math.max(max, l.lineNo), CATALOG_LINE_START - 1);
   const added: IntakeProposalDto[] = [];
   const choices: Record<number, LineChoice> = {};
@@ -233,6 +244,12 @@ export function addCatalogPicks(
     if (!code) continue;
     if (have.has(code)) {
       skipped.push(code);
+      continue;
+    }
+    const again = unticked.get(code);
+    if (again !== undefined) {
+      have.add(code);
+      choices[again] = { ...current[again], use: true };
       continue;
     }
     have.add(code);

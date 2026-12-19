@@ -126,6 +126,28 @@ describe('New Quotation: catalog lines against the agent’s lines (pure)', () =
     assert.deepEqual([...materialsOnList(agent, changed)], ['CBL-009']);
   });
 
+  it('only lines in use block the same cable: an unticked agent line lets it be added, an unticked catalog line is ticked again', () => {
+    const agent = [agentLine(1, 'EXISTS', 'CBL-001')];
+    const off = { 1: { use: false, quantity: '1', uom: 'KM' as const, materialNumber: 'CBL-001', requestDesign: false } };
+    assert.deepEqual([...materialsOnList(agent, off)], [], 'an unticked agent line does not count');
+    const added = addCatalogPicks([], [{ cableCode: 'CBL-001', itemDescription: 'x' }], materialsOnList(agent, off), off);
+    assert.deepEqual(added.skipped, []);
+    assert.deepEqual(added.lines.map((l) => l.best?.materialNumber), ['CBL-001']);
+
+    const first = addCatalogPicks([], [{ cableCode: 'CBL-005', itemDescription: 'Cable five' }]);
+    const lineNo = first.lines[0].lineNo;
+    const unticked = { [lineNo]: { ...first.choices[lineNo], quantity: '3', use: false } };
+    assert.deepEqual([...materialsOnList(first.lines, unticked)], [], 'an unticked catalog line does not count');
+    const again = addCatalogPicks(first.lines, [{ cableCode: 'CBL-005', itemDescription: 'Cable five' }], materialsOnList(first.lines, unticked), unticked);
+    assert.equal(again.lines.length, 1, 'no second line for the same cable');
+    assert.deepEqual(again.skipped, []);
+    assert.deepEqual(again.choices[lineNo], { ...unticked[lineNo], use: true }, 'the line is ticked again with what Sales entered');
+    // A catalog line in use still blocks the same cable.
+    const inUse = addCatalogPicks(first.lines, [{ cableCode: 'CBL-005', itemDescription: 'x' }], materialsOnList(first.lines, first.choices), first.choices);
+    assert.deepEqual(inUse.skipped, ['CBL-005']);
+    assert.deepEqual(inUse.choices, {});
+  });
+
   it('the stored note of a catalog line reads "From the cable catalog"; a file line keeps its file name', () => {
     assert.equal(intakeLineSourceNote(CATALOG_LINE_SOURCE), 'From the cable catalog');
     assert.equal(intakeLineSourceNote('boq.xlsx'), 'From boq.xlsx');
