@@ -15,7 +15,7 @@ import { customerCableRequestRouter } from './customerCableRequestRoutes';
 import { customerServiceRouter } from './customerServiceRoutes';
 import { commercialCommitmentsRouter, epcSalesOrdersRouter, salesAgreementsRouter } from './commercialCommitmentRoutes';
 import { v2InquiryConfigurationRouter } from './v2InquiryConfigurationRoutes';
-import { cableAuthorityRouter } from './cableAuthorityRoutes';
+import { cableAuthorityRouter, technicalOfficeRouter } from './cableAuthorityRoutes';
 import { technicalClarificationRouter } from './technicalClarificationRoutes';
 import { resolveCustomerScope } from './customerScope';
 import { listInquiries, listQuotations } from './commercialRepository';
@@ -39,6 +39,8 @@ describe('multi-company customer scope fails closed', { skip: !hasDb && 'DATABAS
   const customerIds: string[] = [];
   const inquiryIds: string[] = [];
   const threadIds: Record<'a' | 'b', string> = { a: '', b: '' };
+  const toRequestIds: string[] = [];
+  const approvedCableIds: Record<'a' | 'b', string> = { a: '', b: '' };
   const company: Record<'a' | 'b', { id: string; code: string; inquiryId: string; inquiryNumber: string }> = {
     a: { id: '', code: '', inquiryId: '', inquiryNumber: '' },
     b: { id: '', code: '', inquiryId: '', inquiryNumber: '' },
@@ -153,6 +155,9 @@ describe('multi-company customer scope fails closed', { skip: !hasDb && 'DATABAS
     [`/api/commercial/clarifications/threads?inquiryId=${company.b.inquiryId}`],
     ['/api/commercial/clarifications/threads', { method: 'POST', body: JSON.stringify({ topic: 'Scope check', message: 'Hello' }) }],
     [`/api/commercial/clarifications/threads/${threadIds.b}/messages`, { method: 'POST', body: JSON.stringify({ content: 'Hello' }) }],
+    ['/api/technical-office/approved-custom-cables'],
+    [`/api/technical-office/approved-custom-cables?customerId=${encodeURIComponent(company.b.id)}`],
+    ['/api/technical-office/requests', { method: 'POST', body: JSON.stringify({ reason: 'Scope check', customerId: company.b.id }) }],
   ];
 
   before(async () => {
@@ -184,6 +189,32 @@ describe('multi-company customer scope fails closed', { skip: !hasDb && 'DATABAS
         data: { inquiryId: company[key].inquiryId, customerId: company[key].id, topic: `Clarification ${key} ${stamp}`, createdByUserId: staff.id, visibility: 'CUSTOMER' },
       });
       threadIds[key] = thread.id;
+      const toRequest = await prisma.technicalOfficeRequest.create({
+        data: {
+          requestNumber: `TCR-${stamp}-${key}`.toUpperCase(),
+          canonicalStatus: 'APPROVED',
+          displayStatus: 'Approved - Custom',
+          configuration: {},
+          reason: 'P4 scope test',
+          customerId: company[key].id,
+          inquiryId: company[key].inquiryId,
+        },
+      });
+      toRequestIds.push(toRequest.id);
+      const cable = await prisma.approvedCustomCable.create({
+        data: {
+          technicalOfficeRequestId: toRequest.id,
+          customerId: company[key].id,
+          inquiryId: company[key].inquiryId,
+          advarisCode: `ADV-${stamp}-${key}`.toUpperCase(),
+          description: `Custom cable ${key} ${stamp}`,
+          designParameters: {},
+          outerDiameter: 30,
+          weightKgKm: 1500,
+          approvedByUserId: staff.id,
+        },
+      });
+      approvedCableIds[key] = cable.id;
     }
 
     const app = express();
@@ -199,6 +230,7 @@ describe('multi-company customer scope fails closed', { skip: !hasDb && 'DATABAS
     app.use('/api/sales-orders', epcSalesOrdersRouter);
     app.use('/api/sales-agreements', salesAgreementsRouter);
     app.use('/api/commercial/clarifications', technicalClarificationRouter);
+    app.use('/api/technical-office', technicalOfficeRouter);
     server = await new Promise<Server>((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });
@@ -212,6 +244,11 @@ describe('multi-company customer scope fails closed', { skip: !hasDb && 'DATABAS
     await prisma.technicalClarificationMessage.deleteMany({ where: { threadId: { in: Object.values(threadIds).filter(Boolean) } } });
     await prisma.technicalClarificationThread.deleteMany({
       where: { OR: [{ id: { in: Object.values(threadIds).filter(Boolean) } }, { customerId: { in: customerIds } }] },
+    });
+    await prisma.approvedCustomCable.deleteMany({ where: { customerId: { in: customerIds } } });
+    await prisma.technicalOfficeRequestEvent.deleteMany({ where: { request: { customerId: { in: customerIds } } } });
+    await prisma.technicalOfficeRequest.deleteMany({
+      where: { OR: [{ id: { in: toRequestIds } }, { customerId: { in: customerIds } }, { requesterId: { in: userIds } }] },
     });
     await prisma.commercialInquiry.deleteMany({ where: { id: { in: inquiryIds } } });
     await prisma.userSession.deleteMany({ where: { userId: { in: userIds } } });
@@ -273,6 +310,19 @@ describe('multi-company customer scope fails closed', { skip: !hasDb && 'DATABAS
     assert.equal(created, 0);
     const messages = await getPrisma()!.technicalClarificationMessage.count({ where: { threadId: threadIds.b } });
     assert.equal(messages, 0, 'no message was posted into the other company thread');
+  });
+
+  it('a single-company customer lists only its own approved custom cables, and the denied customers filed no request', async () => {
+    const res = await request(`/api/technical-office/approved-custom-cables?customerId=${encodeURIComponent(company.b.id)}`, users.single.token);
+    assert.equal(res.status, 200);
+    const rows = ((await res.json()) as { cables: Array<{ id: string; customerId: string }> }).cables;
+    assert.ok(rows.some((row) => row.id === approvedCableIds.a), 'lists its own approved custom cable');
+    assert.equal(rows.some((row) => row.id === approvedCableIds.b), false, 'never lists the other company cable');
+    assert.ok(rows.every((row) => row.customerId === company.a.id));
+    const filed = await getPrisma()!.technicalOfficeRequest.count({
+      where: { requesterId: { in: [users.multi.id, users.inactiveOnly.id] } },
+    });
+    assert.equal(filed, 0, 'no Technical Office request was filed by the denied customers');
   });
 
   it('staff are unchanged: they list any company by customerId', async () => {

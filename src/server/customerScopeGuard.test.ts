@@ -3,7 +3,8 @@ import { after, before, describe, it } from 'node:test';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import express from 'express';
-import type { RequestActor } from './auth';
+import jwt from 'jsonwebtoken';
+import { JWT_AUDIENCE, JWT_ISSUER, JWT_SECRET, type RequestActor } from './auth';
 import { DomainError } from '../platform/errors/domainError';
 import { mapErrorToHttp } from './httpErrorMapper';
 import {
@@ -12,7 +13,8 @@ import {
   isCustomerScopeForbidden,
   requireSingleCustomerScope,
 } from './customerScopeGuard';
-import { customerScopeGateDenial, resolveCustomerScope } from './customerScope';
+import { customerCompanyGateDenial, customerScopeGateDenial, resolveCustomerScope } from './customerScope';
+import { technicalOfficeRouter } from './cableAuthorityRoutes';
 import { createTechnicalClarificationRouter, type TechnicalClarificationRouteDeps } from './technicalClarificationRoutes';
 import { inquiryListWhere } from './commercialRepository';
 import { createTdsRouter } from './tds/tdsRoutes';
@@ -299,5 +301,98 @@ describe('clarification threads route (customer scope, mocked prisma)', () => {
     const where = calls.find((c) => c.op === 'thread.findMany')?.args.where;
     assert.deepEqual(where, { inquiryId: 'i-1', visibility: 'CUSTOMER' });
     assert.equal((await post('/threads/t-1/messages', 'staff', { content: 'Reply' })).status, 201);
+  });
+});
+
+describe('customerCompanyGateDenial (customer must have exactly one established company)', () => {
+  const reasonOf = (err: DomainError | null) => err?.details?.customerScopeStatus;
+
+  it('denies a customer with no company, several companies, two company claims or no company id', async () => {
+    assert.equal(reasonOf(await customerCompanyGateDenial(unassigned)), 'none');
+    assert.equal(reasonOf(await customerCompanyGateDenial(ambiguous)), 'ambiguous');
+    assert.equal(reasonOf(await customerCompanyGateDenial({ id: 'u-two', userType: 'customer', customerId: 'm-a', customerMasterIds: ['m-a', 'm-b'] })), 'ambiguous');
+    assert.equal(reasonOf(await customerCompanyGateDenial({ id: 'u-bare', userType: 'customer' })), 'none');
+    for (const actor of [unassigned, ambiguous, { id: 'u-bare', userType: 'customer' }]) {
+      const denied = await customerCompanyGateDenial(actor);
+      assert.ok(denied);
+      assertForbidden(denied, reasonOf(denied) as 'none' | 'ambiguous');
+    }
+  });
+
+  it('lets a single-company customer and staff through (null)', async () => {
+    assert.equal(await customerCompanyGateDenial(single), null);
+    assert.equal(await customerCompanyGateDenial(staff), null);
+    assert.equal(await customerCompanyGateDenial({ ...staff, customerId: undefined, customerMasterIds: ['m-a', 'm-b'] }), null);
+  });
+});
+
+describe('Technical Office approved custom cables and request filing (customer scope, real router, no database)', () => {
+  // Tokens are signed as the app signs them; with DATABASE_URL unset the claims are used as signed (no hydration).
+  const token = (claims: Record<string, unknown>) =>
+    jwt.sign(claims, JWT_SECRET, { expiresIn: '5m', issuer: JWT_ISSUER, audience: JWT_AUDIENCE });
+  const tokens = {
+    noCompanyId: token({ sub: 'u-bare', email: 'bare@test.local', userType: 'customer' }),
+    twoClaims: token({ sub: 'u-two', email: 'two@test.local', userType: 'customer', customerId: 'm-a', customerMasterIds: ['m-a', 'm-b'] }),
+    single: token({ sub: 'u-one', email: 'one@test.local', userType: 'customer', customerId: 'm-a', customerCode: 'C-A', customerMasterIds: ['m-a'] }),
+    staff: token({ sub: 'u-staff', email: 'staff@test.local', userType: 'internal', role: 'TECHNICAL_OFFICE_ENGINEER' }),
+  };
+  let server: Server;
+  let base = '';
+
+  before(async () => {
+    const app = express();
+    app.use(express.json());
+    app.use('/api/technical-office', technicalOfficeRouter);
+    await new Promise<void>((resolve) => { server = app.listen(0, () => resolve()); });
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/technical-office`;
+  });
+
+  after(() => { server.close(); });
+
+  const call = (path: string, bearer: string, init: RequestInit = {}) =>
+    fetch(`${base}${path}`, {
+      ...init,
+      headers: { Authorization: `Bearer ${bearer}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
+    });
+
+  for (const [name, reason] of [
+    ['noCompanyId', 'none'],
+    ['twoClaims', 'ambiguous'],
+  ] as const) {
+    it(`GET /approved-custom-cables: ${name} customer gets 403, also with ?customerId=`, async () => {
+      for (const path of ['/approved-custom-cables', '/approved-custom-cables?customerId=m-b']) {
+        const res = await call(path, tokens[name]);
+        assert.equal(res.status, 403, path);
+        const body = (await res.json()) as { code: string; error: string; cables?: unknown };
+        assert.equal(body.code, 'FORBIDDEN');
+        assert.match(body.error, reason === 'ambiguous' ? /more than one customer company/ : /no active customer assignment/);
+        assert.equal(body.cables, undefined);
+      }
+    });
+
+    it(`POST /requests: ${name} customer gets 403 and no request is filed`, async () => {
+      const res = await call('/requests', tokens[name], { method: 'POST', body: JSON.stringify({ customerId: 'm-b', reason: 'Scope check' }) });
+      assert.equal(res.status, 403);
+      const body = (await res.json()) as { code: string; error: string; request?: unknown };
+      assert.equal(body.code, 'FORBIDDEN');
+      assert.match(body.error, reason === 'ambiguous' ? /more than one customer company/ : /no active customer assignment/);
+      assert.equal(body.request, undefined);
+    });
+  }
+
+  it('GET /approved-custom-cables: a single-company customer and staff are not denied by the guard', async () => {
+    for (const name of ['single', 'staff'] as const) {
+      const res = await call('/approved-custom-cables', tokens[name]);
+      assert.equal(res.status, 200, name);
+      assert.deepEqual((await res.json()) as unknown, { cables: [] }, `${name}: no database, empty list`);
+    }
+  });
+
+  it('POST /requests: a single-company customer and staff pass the guard (no FORBIDDEN)', async () => {
+    for (const name of ['single', 'staff'] as const) {
+      const res = await call('/requests', tokens[name], { method: 'POST', body: JSON.stringify({ reason: 'Scope check' }) });
+      const body = (await res.json()) as { code?: string };
+      assert.notEqual(body.code, 'FORBIDDEN', `${name}: ${res.status} ${JSON.stringify(body).slice(0, 200)}`);
+    }
   });
 });

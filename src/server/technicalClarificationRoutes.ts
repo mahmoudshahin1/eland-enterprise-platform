@@ -3,8 +3,7 @@ import { Router } from 'express';
 import { resolveRequestActor, type RequestActor } from './auth';
 import { getPrisma } from './db';
 import { DomainError } from '../platform/errors/domainError';
-import { customerScopeGateDenial } from './customerScope';
-import { customerScopeForbidden } from './customerScopeGuard';
+import { customerCompanyGateDenial } from './customerScope';
 
 export interface TechnicalClarificationRouteDeps {
   resolveActor: (authorization: string | undefined) => Promise<RequestActor>;
@@ -12,18 +11,6 @@ export interface TechnicalClarificationRouteDeps {
 }
 
 const defaultDeps: TechnicalClarificationRouteDeps = { resolveActor: resolveRequestActor, getPrisma };
-
-/**
- * P4 second guard for the customer clarification threads: a customer with no or several companies (or no established
- * company id) gets FORBIDDEN (HTTP 403), never an unfiltered thread list. Staff get null (unchanged).
- */
-export async function clarificationCustomerScopeDenial(actor: RequestActor): Promise<DomainError | null> {
-  if (actor.userType !== 'customer') return null;
-  const denied = await customerScopeGateDenial(actor);
-  if (denied) return denied;
-  if (!actor.customerId) return customerScopeForbidden('none');
-  return null;
-}
 
 function sendErr(res: any, err: unknown) {
   if (err instanceof DomainError) {
@@ -41,7 +28,7 @@ export function createTechnicalClarificationRouter(deps: TechnicalClarificationR
       return res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
     }
     try {
-      const denied = await clarificationCustomerScopeDenial(actor);
+      const denied = await customerCompanyGateDenial(actor);
       if (denied) return res.status(403).json({ error: denied.message, code: denied.code });
       const prisma = deps.getPrisma();
       if (!prisma) return res.status(503).json({ error: 'Database unavailable' });
@@ -89,7 +76,7 @@ export function createTechnicalClarificationRouter(deps: TechnicalClarificationR
   technicalClarificationRouter.get('/threads', async (req, res) => {
     const actor = await deps.resolveActor(req.headers.authorization);
     try {
-      const denied = await clarificationCustomerScopeDenial(actor);
+      const denied = await customerCompanyGateDenial(actor);
       if (denied) return res.status(403).json({ error: denied.message, code: denied.code });
       const prisma = deps.getPrisma();
       if (!prisma) return res.json({ threads: [] });
@@ -128,7 +115,7 @@ export function createTechnicalClarificationRouter(deps: TechnicalClarificationR
       return res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
     }
     try {
-      const denied = await clarificationCustomerScopeDenial(actor);
+      const denied = await customerCompanyGateDenial(actor);
       if (denied) return res.status(403).json({ error: denied.message, code: denied.code });
       const prisma = deps.getPrisma();
       if (!prisma) return res.status(503).json({ error: 'Database unavailable' });

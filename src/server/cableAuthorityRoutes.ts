@@ -17,7 +17,7 @@ import { resolveTechnicalOfficeRequestScope } from './technicalOfficeRequestScop
 import { prismaTechnicalOfficeRequestScopeLookups } from './technicalOfficeRequestScopeDeps';
 import { isClosedForApprovalTcrStatus, toCanonicalTcrStatus } from '../domain/tcrStatus';
 import { TCR_CABLE_MASTER_PUBLISH_ENABLED } from '../domain/tcrCableMasterPublishPolicy';
-import { resolveCustomerScope } from './customerScope';
+import { customerCompanyGateDenial, resolveCustomerScope } from './customerScope';
 import { assertCustomerScopeStatus, isCustomerScopeForbidden } from './customerScopeGuard';
 import { applyLegacyRequestAssignment } from './customCableRequestRepository';
 import { sendHttpError } from './httpErrorMapper';
@@ -150,6 +150,9 @@ technicalOfficeRouter.post('/requests', async (req, res) => {
     return res.status(401).json({ error: 'Sign in is required to submit a Technical Office request.', code: 'UNAUTHORIZED' });
   }
   try {
+    // P4 second guard: a customer with no or several companies (or no company id) cannot file a request with no company.
+    const denied = await customerCompanyGateDenial(actor);
+    if (denied) return res.status(403).json({ error: denied.message, code: denied.code });
     const body = req.body || {};
     const { customerId, inquiryId, inquiryLineId, assignedToUserId } = await resolveTechnicalOfficeRequestScope(
       actor,
@@ -304,6 +307,9 @@ technicalOfficeRouter.post('/requests/:id/approve-custom', async (req, res) => {
 technicalOfficeRouter.get('/approved-custom-cables', async (req, res) => {
   const actor = await resolveRequestActor(req.headers.authorization);
   try {
+    // P4 second guard: a customer with no or several companies never gets an unfiltered list of every company's cables.
+    const denied = await customerCompanyGateDenial(actor);
+    if (denied) return res.status(403).json({ error: denied.message, code: denied.code });
     const { getPrisma } = await import('./db');
     const prisma = getPrisma();
     if (!prisma) return res.json({ cables: [] });

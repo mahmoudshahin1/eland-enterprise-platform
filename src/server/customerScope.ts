@@ -49,6 +49,19 @@ export async function customerScopeGateDenial(actor: RequestActor): Promise<Doma
   return customerScopeForbidden(reason);
 }
 
+/**
+ * P4 second guard for routes that filter a customer on its own customerId: a customer with no or several companies (or no
+ * established company id) gets FORBIDDEN (HTTP 403), never an unfiltered list or a record with no company. Staff get
+ * null (unchanged).
+ */
+export async function customerCompanyGateDenial(actor: RequestActor): Promise<DomainError | null> {
+  if (actor.userType !== 'customer') return null;
+  const denied = await customerScopeGateDenial(actor);
+  if (denied) return denied;
+  if (!actor.customerId) return customerScopeForbidden('none');
+  return null;
+}
+
 /** A customer actor whose company ids (claims or hydrated) name two or more companies is ambiguous, whatever its status. */
 function claimsNameSeveralCompanies(actor: RequestActor): CustomerScopeDenialReason | null {
   if (actor.userType !== 'customer') return null;

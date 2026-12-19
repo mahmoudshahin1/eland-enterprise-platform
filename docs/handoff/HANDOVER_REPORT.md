@@ -394,7 +394,11 @@ Which command seeds what:
   `POST .../threads/:id/messages`, `src/server/technicalClarificationRoutes.ts`): before P4 the thread list dropped the
   customer filter for a customer with no or several companies and returned every company's customer-visible threads
   with their messages and the authors' e-mails; now such a customer gets 403 and every customer list is filtered on its
-  one company. The gate also treats a customer whose company ids name two companies as ambiguous. The route
+  one company. The same company gate (`customerCompanyGateDenial`, `src/server/customerScope.ts`) now also guards
+  `GET /api/technical-office/approved-custom-cables` and `POST /api/technical-office/requests`
+  (`src/server/cableAuthorityRoutes.ts`): before, a customer with no or several companies got every company's approved
+  custom cables, and could file a Technical Office request with no company; now such a customer gets 403 (FORBIDDEN).
+  The gate also treats a customer whose company ids name two companies as ambiguous. The route
   gate (`assertCustomerBusinessScope`, 403 `CONFIGURATION_REQUIRED`) is unchanged and still answers first. Single-company
   customers (Eland VIP included) and staff behave as before. Pure tests `src/server/customerScopeGuard.test.ts` run and
   pass; the DB regression `src/server/multiCompanyCustomerScope.routes.db.test.ts` is written and typechecked, not run
@@ -421,6 +425,12 @@ Which command seeds what:
     falls back to `CUST-ELAND-01`.
   - `POST /threads/:id/messages` (lines 142-144) does not check that a customer owns the thread's company; it only
     hides INTERNAL threads.
+- **Decision for Ehab (pre-existing, found by the P4 review, not fixed: outside P4)**:
+  `GET /api/technical-office/approved-custom-cables` (`src/server/cableAuthorityRoutes.ts`, mounted at
+  `/api/technical-office` in `server.ts` line 126) has no sign-in check and no permission check for anonymous callers
+  or for staff without Technical Office rights: such a caller gets the approved custom cables of every company, and the
+  route accepts `?customerId=` from anyone who is not a customer. Recommendation: answer 401 without a signed-in user
+  and require a Technical Office (or Sales) permission for staff. P4 only denies customers with no or several companies.
 - **Pre-existing, not fixed in this round, needs the user's decision**: a customer's
   `GET /api/commercial/quotations/:id` returns the raw `pricingSnapshot` of each line, including cost, margin and
   `freightAtCost` (`src/server/commercialRoutes.ts` ~1161-1194, `src/server/commercialRepository.ts` ~2716-2725).
