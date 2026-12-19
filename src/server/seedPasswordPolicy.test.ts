@@ -7,6 +7,7 @@ import {
   MIN_PERSONA_PASSWORD_LENGTH,
   PERSONA_PASSWORD_ENV,
   isInsecureSeedPassword,
+  WEAK_SHAPE_MAX_LENGTH,
   isWeakProductionAdminPassword,
   personaPassword,
   personaPasswordVariables,
@@ -22,6 +23,7 @@ import {
 import { PERSONA_PASSWORD_VARIABLES, envPassword, requireEnvPassword, requirePersonaPassword } from '../../scripts/lib/envPassword.mjs';
 import { ensureParityPassword, parityDatabaseUrl, parityPassword } from '../../scripts/parity/parityEnv.mjs';
 import { validateProductionJwtSecret } from './auth';
+import { nonAdminPersonaGroupsWithoutPassword } from './personaPasswordRules.mjs';
 
 /** A run-time letters-only word (no value is written in this file). */
 const letters = (n = 6) => randomBytes(n).toString('hex').replace(/[0-9]/g, 'q');
@@ -150,14 +152,16 @@ describe('S1 seed and production secrets are refused by shape, never by a stored
     assert.equal(personaPassword('sales', { TEST_ACCOUNTS_PASSWORD: wordYear }), wordYear);
   });
 
-  it('the production administrator refuses Word + year and Word + short number shapes, any case', () => {
+  it('the production administrator refuses Word + year and Word + short number shapes below 20 characters, any case', () => {
+    // Every sample is shorter than WEAK_SHAPE_MAX_LENGTH (a 9-character word, as the retired values had).
     for (const weak of [
-      `${letters()}Q@${year()}!`,
-      `${letters().toLowerCase()}@${year()}!`,
-      `Q${letters()}${year()}`,
-      `Q${letters()}#${year()}!!`,
-      `Q${letters()}${100 + (randomBytes(1)[0] % 900)}!`,
+      `${letters(4)}Q@${year()}!`,
+      `${letters(4).toLowerCase()}@${year()}!`,
+      `Q${letters(4)}${year()}`,
+      `Q${letters(4)}#${year()}!!`,
+      `Q${letters(4)}${100 + (randomBytes(1)[0] % 900)}!`,
     ]) {
+      assert.ok(weak.length < WEAK_SHAPE_MAX_LENGTH);
       assert.equal(isWeakProductionAdminPassword(weak), true, `shape ${weak.replace(/[a-z]/gi, 'a').replace(/[0-9]/g, '9')}`);
       assert.throws(() => validateProductionAdminSeedPassword(weak), /default development fallback/);
     }
@@ -166,6 +170,37 @@ describe('S1 seed and production secrets are refused by shape, never by a stored
     const strong = randomTestPassword('Prod');
     assert.equal(isWeakProductionAdminPassword(strong), false);
     assert.equal(validateProductionAdminSeedPassword(strong), strong);
+  });
+
+  it('the Word + number shapes stop at 20 characters; the trivial list still applies at any length', () => {
+    assert.equal(WEAK_SHAPE_MAX_LENGTH, 20);
+    // Word + year, 19 characters: refused. Same shape, 20 or more characters: accepted (a long passphrase).
+    const word15 = `Q${letters(7)}`.slice(0, 15);
+    const below = `${word15}${year()}`;
+    assert.equal(below.length, 19);
+    assert.equal(isWeakProductionAdminPassword(below), true);
+    const atLimit = `${word15}@${year()}`;
+    assert.equal(atLimit.length, 20);
+    assert.equal(isWeakProductionAdminPassword(atLimit), false);
+    const longShort = `Q${letters(12)}${100 + (randomBytes(1)[0] % 900)}!`;
+    assert.ok(longShort.length >= 20);
+    assert.equal(isWeakProductionAdminPassword(longShort), false);
+    assert.equal(validateProductionAdminSeedPassword(longShort), longShort);
+    // Trivial values (any length the list holds) and surrounding spaces stay refused.
+    assert.equal(isWeakProductionAdminPassword(`   password   `), true);
+  });
+
+  it('the production administrator refuses a value carrying the development-key marker, at any length', () => {
+    for (const marker of ['super_secret', 'SuperSecret', 'super-secret', 'dev_secret', 'Dev-Secret', 'devsecret']) {
+      // Long, mixed and random around the marker: no shape rule would refuse it, only the marker does.
+      const value = `${randomBytes(16).toString('base64url')}_${marker}_${randomBytes(16).toString('hex')}`;
+      assert.ok(value.length >= WEAK_SHAPE_MAX_LENGTH);
+      assert.equal(isWeakProductionAdminPassword(value), true, marker);
+      assert.throws(() => validateProductionAdminSeedPassword(value), /default development fallback/, marker);
+    }
+    const short = `Q${letters(2)}devsecret`;
+    assert.ok(short.length < WEAK_SHAPE_MAX_LENGTH);
+    assert.equal(isWeakProductionAdminPassword(short), true);
   });
 
   it('the production JWT secret refuses empty, short and development-marked keys', () => {
@@ -215,6 +250,24 @@ describe('S1 test and script helpers', () => {
     assert.equal(parityPassword(env), generated);
     assert.throws(() => parityDatabaseUrl('energya_legacy', {}), /DATABASE_URL_LEGACY is not set/);
     assert.equal(parityDatabaseUrl('energya_nest', { DATABASE_URL_TARGET: 'postgresql://host/energya_nest' }), 'postgresql://host/energya_nest');
+  });
+
+  it('test:full names every non-admin persona group without a usable value (also with TEST_FULL_SKIP_PREPARE)', () => {
+    assert.deepEqual(
+      nonAdminPersonaGroupsWithoutPassword({}).map((g) => g.key),
+      ['sales', 'tech', 'costing', 'procurement', 'customer']
+    );
+    assert.deepEqual(nonAdminPersonaGroupsWithoutPassword({ TEST_ACCOUNTS_PASSWORD: randomTestPassword('All') }), []);
+    // A short value counts as unset; only the groups that still lack a usable value are named, with their variables.
+    const short = 'x'.repeat(MIN_PERSONA_PASSWORD_LENGTH - 1);
+    const sales = randomTestPassword('Sales');
+    const costing = randomTestPassword('Cost');
+    const env = { TEST_ACCOUNTS_PASSWORD: short, DEMO_SALES_PASSWORD: sales, DEMO_COSTING_PASSWORD: costing };
+    const missing = nonAdminPersonaGroupsWithoutPassword(env);
+    assert.deepEqual(missing.map((g) => g.key), ['tech', 'customer']);
+    assert.deepEqual(missing[0].variables, ['DEMO_TECH_PASSWORD', 'TEST_ACCOUNTS_PASSWORD']);
+    // The administrator group is never listed here (test:full checks ADMIN_SEED_PASSWORD on its own).
+    assert.ok(nonAdminPersonaGroupsWithoutPassword({}).every((g) => g.key !== 'admin'));
   });
 
   it('the persona variable list names only environment variables', () => {

@@ -58,3 +58,16 @@ export function firstUsablePassword(names, env) {
   }
   return undefined;
 }
+
+/**
+ * The persona groups other than the administrators that have no usable value in `env`, each with the variables it
+ * reads (for a message naming the variables, never a value). npm run test:full stops early when this is not empty,
+ * because the suites that sign in as those personas would otherwise skip without failing.
+ * @param {Record<string, string | undefined>} env
+ * @returns {Array<{ key: string, variables: readonly string[] }>}
+ */
+export function nonAdminPersonaGroupsWithoutPassword(env) {
+  return Object.entries(PERSONA_PASSWORD_ENV)
+    .filter(([key, names]) => key !== 'admin' && !firstUsablePassword(names, env))
+    .map(([key, names]) => ({ key, variables: names }));
+}

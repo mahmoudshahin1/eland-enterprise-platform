@@ -5,7 +5,9 @@
 //   node scripts/checkNoHardcodedPasswords.mjs --include-dist   tracked files with dist/ (after `npm run build`)
 //   node scripts/checkNoHardcodedPasswords.mjs --dir <folder>   every file under a folder (an unpacked ZIP), dist included;
 //                                                               a .git folder or a *.patch / *.diff / *.bundle file is a
-//                                                               finding too (history keeps removed values)
+//                                                               finding too (history keeps removed values), and so is a
+//                                                               node_modules folder or a .env / .env.* file other than
+//                                                               *.example (real environment files)
 //
 // Exit 0 when nothing is found, 1 when something is (or on a usage error). The rules and the allow-list are below;
 // scripts/checkNoHardcodedPasswords.test.ts covers both.
@@ -23,14 +25,21 @@ const PLACEHOLDER_DB_PASSWORDS = new Set(['p', 'pw', 'pass', 'x', 'xxx']);
 const KEYWORD = /passw(?:or)?d|pwd|secret|credential|\bpass\s*[:=]/i;
 const QUOTED = /(['"`])((?:(?!\1)[^\\\n]|\\.)*)\1/g;
 
+/** Three or more dot-separated letter/digit segments, none of them digits only. */
+export function isDottedIdentifier(value) {
+  if (!/^[A-Za-z0-9]+(?:\.[A-Za-z0-9]+){2,}$/.test(value)) return false;
+  return value.split('.').every((segment) => !/^\d+$/.test(segment));
+}
+
 /** Strong-password shape: 8+ characters, no spaces, upper and lower case, a digit and a symbol, no interpolation. */
 export function looksLikeStrongPassword(value) {
   if (value.length < 8 || /\s/.test(value) || value.includes('${')) return false;
   if (PLACEHOLDER_VALUE.test(value)) return false;
   // Paths, file names, URLs and code references are not passwords.
   if (/[/\\]|:\/\/|^\.|\.[A-Za-z]{1,5}$|\(|\)|[<>{}]/.test(value)) return false;
-  // Dotted identifiers (an issuer or namespace name such as Company.Product9.Authority) are not passwords.
-  if (/^[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)+$/.test(value)) return false;
+  // Dotted identifiers (an issuer or namespace name such as Company.Product9.Authority: three or more segments, none
+  // of them all digits) are not passwords. Two segments, or a segment of digits only, stay suspect.
+  if (isDottedIdentifier(value)) return false;
   return /[A-Z]/.test(value) && /[a-z]/.test(value) && /[0-9]/.test(value) && /[^A-Za-z0-9]/.test(value);
 }
 
@@ -153,9 +162,15 @@ const SKIP_EXTENSIONS = /\.(?:png|jpe?g|gif|webp|ico|pdf|xlsx?|docx?|pptx?|zip|r
 /** In --dir mode, a Git folder or patch / bundle files: they carry history, including removed lines, so a ZIP with them cannot pass. */
 const HISTORY_FILE = /\.(?:patch|diff|bundle)$/i;
 
+/** In --dir mode, a real environment file: `.env` or `.env.<anything>`, except the `*.example` templates. */
+export function isRealEnvFileName(name) {
+  return (name === '.env' || name.startsWith('.env.')) && !/\.example$/i.test(name);
+}
+
 /**
  * Which files to scan: tracked files (git ls-files) or every file under a folder. In --dir mode `history` lists every
- * `.git` folder and every *.patch / *.diff / *.bundle file found (reported as findings by main and historyFindings).
+ * `.git` folder and every *.patch / *.diff / *.bundle file found, `nodeModules` every node_modules folder (not walked)
+ * and `envFiles` every real environment file (still scanned); dirFindings reports all three as findings.
  * @param {{ root: string, dir?: string, includeDist?: boolean }} options
  */
 export function listFiles({ root, dir, includeDist }) {
@@ -163,11 +178,16 @@ export function listFiles({ root, dir, includeDist }) {
     const base = resolve(dir);
     const out = [];
     const history = [];
+    const nodeModules = [];
+    const envFiles = [];
     const walk = (folder) => {
       for (const name of readdirSync(folder)) {
-        if (name === 'node_modules') continue;
         const full = join(folder, name);
         const rel = relative(base, full).split(sep).join('/');
+        if (name === 'node_modules') {
+          nodeModules.push(rel);
+          continue;
+        }
         if (name === '.git') {
           history.push(rel);
           continue;
@@ -176,22 +196,42 @@ export function listFiles({ root, dir, includeDist }) {
         if (st.isDirectory()) walk(full);
         else {
           if (HISTORY_FILE.test(name)) history.push(rel);
+          if (isRealEnvFileName(name)) envFiles.push(rel);
           out.push(rel);
         }
       }
     };
     walk(base);
-    return { base, files: out, history };
+    return { base, files: out, history, nodeModules, envFiles };
   }
   const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
     .split('\0')
     .filter(Boolean);
-  return { base: root, files: includeDist ? tracked : tracked.filter((f) => !f.startsWith('dist/')), history: [] };
+  return {
+    base: root,
+    files: includeDist ? tracked : tracked.filter((f) => !f.startsWith('dist/')),
+    history: [],
+    nodeModules: [],
+    envFiles: [],
+  };
 }
 
 /** The `history` paths of listFiles as findings: [{ file, line: '-', rule: 'git-history-or-patch' }]. */
 export function historyFindings(history) {
   return history.map((file) => ({ file, line: '-', rule: 'git-history-or-patch' }));
+}
+
+/**
+ * Every --dir packaging finding: history (rule git-history-or-patch), node_modules folders (rule node-modules-present:
+ * a delivery ZIP carries no installed packages) and real environment files (rule env-file: a .env holds real secrets).
+ * @param {{ history?: string[], nodeModules?: string[], envFiles?: string[] }} lists
+ */
+export function dirFindings({ history = [], nodeModules = [], envFiles = [] }) {
+  return [
+    ...historyFindings(history),
+    ...nodeModules.map((file) => ({ file, line: '-', rule: 'node-modules-present' })),
+    ...envFiles.map((file) => ({ file, line: '-', rule: 'env-file' })),
+  ];
 }
 
 export function scanFiles(base, files) {
@@ -220,8 +260,9 @@ function main(argv) {
     console.error('Usage: node scripts/checkNoHardcodedPasswords.mjs [--include-dist] [--dir <folder>]');
     return 1;
   }
-  const { base, files, history } = listFiles({ root, dir, includeDist: argv.includes('--include-dist') });
-  const hits = [...historyFindings(history), ...scanFiles(base, files)];
+  const listed = listFiles({ root, dir, includeDist: argv.includes('--include-dist') });
+  const { base, files } = listed;
+  const hits = [...dirFindings(listed), ...scanFiles(base, files)];
   for (const hit of hits) console.log(`${hit.file}:${hit.line}  ${hit.rule}`);
   console.log(
     hits.length

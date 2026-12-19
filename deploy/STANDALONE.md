@@ -70,6 +70,18 @@ cd ../energya-quotation-1.0.0-rc8 && cp ../energya-quotation-1.0.0-rc4/.env .env
 docker compose -f docker-compose.standalone.yml up -d --build
 ```
 
+**Before upgrading to a build with the password cleanup (S1), check `ADMIN_SEED_PASSWORD` in `.env` on every host.**
+The container runs the base seed at every start (`RUN_SEED=1`, `NODE_ENV=production`, `set -e`), and the seed checks
+`ADMIN_SEED_PASSWORD` before it looks for the existing administrator. A value the new check refuses therefore stops
+the container at start-up, also on a server whose administrator already exists. Refused: a trivial value, a value
+containing "super secret" / "dev secret" (any length), and, when shorter than 20 characters, a word followed by a year
+or by a 1-3 digit number (with at most one symbol between and up to two after). If yours is one of these, put a new
+random value of 20+ characters in `.env` before `up -d` (or set `RUN_SEED=0` for that start). Changing the variable
+does **not** change the existing administrator's password (the seed never overwrites it): if the old value was ever
+used as that password, change it in the app as well (the administrator's Profile page, Change password; or
+Administration > Users > Reset password). A value that was one of the repository's former fixed defaults is public:
+rotate it in the app whatever the check says (`docs/handoff/HANDOVER_REPORT.md`, "Password cleanup (S1)", Credential rotation).
+
 ## 4. Login accounts
 
 | Username | E-mail | Role | Notes |

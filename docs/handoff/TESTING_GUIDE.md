@@ -278,16 +278,17 @@ Run these in this order, after the migrations (section 5), in the shell where `D
    ```
    (Typed directly, the line would be `export ADMIN_SEED_PASSWORD='<admin-password>'` /
    `$env:ADMIN_SEED_PASSWORD = '<admin-password>'`; the hidden prompt keeps the value out of your shell history.)
-   With `NODE_ENV=production` the seed instead requires it and refuses trivial values and weak Word + year / Word +
-   number shapes (the shape of every retired default); never run the
-   seed that way on a test machine.
+   With `NODE_ENV=production` the seed instead requires it and refuses trivial values, a value carrying the
+   development-key marker ("super secret" / "dev secret", any length), and, below 20 characters, weak Word + year /
+   Word + number shapes (together, the shape of every retired default); never run the seed that way on a test machine.
 
    **Passwords: environment only (S1).** Every development, demo, test and script password comes from an environment
    variable set in the shell; none is written in the code, the tests or the docs, and an account whose variable is
    unset is not created. Tests make a random password for each user they create. `npm run check:secrets`
    (`scripts/checkNoHardcodedPasswords.mjs`) fails when a password, secret or credential is written in a tracked
    file, printing only `file:line` and the rule; `--include-dist` adds the built `dist/`, and `--dir <folder>` scans
-   an unpacked ZIP. The variables:
+   an unpacked ZIP and also fails on a `.git` folder, a patch / diff / bundle file, a `node_modules` folder or a real
+   `.env` / `.env.*` file (anything but `*.example`) in it. The variables:
 
    | Accounts | Variable (first one set wins) |
    |---|---|
@@ -477,14 +478,16 @@ Examples of pure test files: `src/domain/*.test.ts`, `scripts/lib/testDatabaseGu
 jsdom suites show as skipped, not passed.
 
 ### 8.3 The full registered suite with the database: `npm run test:full`
-`scripts/runFullTests.mjs` checks the guard (section 4) and that `ADMIN_SEED_PASSWORD` holds a usable value (at least 8
-characters, not trivial; checked also with `TEST_FULL_SKIP_PREPARE=1`, because the database suites that sign in as
-the administrator would otherwise skip without failing), then in order, stopping at the first failure:
+`scripts/runFullTests.mjs` checks the guard (section 4), that `ADMIN_SEED_PASSWORD` holds a usable value (at least 8
+characters, not trivial), and that every other persona group (sales, tech, costing, procurement, customer) has a usable
+value in one of its variables (its `DEMO_*_PASSWORD`, else `TEST_ACCOUNTS_PASSWORD`; section 6). Both are checked also
+with `TEST_FULL_SKIP_PREPARE=1`, because the database suites that sign in as those personas would otherwise skip
+without failing; the message names the missing variables, never a value. Then in order, stopping at the first failure:
 1. `prisma migrate deploy`
 2. `prisma db seed`
 3. `scripts/importAllMasters.ts` (official master workbooks)
 4. `scripts/seedAllTestAccounts.ts` (every test account; needs `TEST_ACCOUNTS_PASSWORD`)
-5. `scripts/runRegisteredTests.mjs`: every file in `scripts/registered-tests.txt` (565 files), one process each.
+5. `scripts/runRegisteredTests.mjs`: every file in `scripts/registered-tests.txt` (568 files), one process each.
 
 bash:
 ```bash
@@ -505,7 +508,7 @@ npm run test:full 2>&1 | Tee-Object test-full.log
 Options: `TEST_FULL_SKIP_PREPARE=1` skips steps 1-4 on a database already prepared (a general option, for a second
 run on the same database); `TEST_TIMEOUT_MS` and `TEST_FILE_TIMEOUT_MS` change the per-test (60 s) and per-file
 (180 s) limits. `npm test` runs step 5 only.
-Expected end: `[test] completed 565 files; failed <n>`, where the failing files are only the known ones:
+Expected end: `[test] completed 568 files; failed <n>`, where the failing files are only the known ones:
 `src/components/quotation-flow/WorkflowButton.db.test.tsx` (its test "a notice on the page confirms the copy" is
 expected to fail until Ehab decides on the copy notice, section 8.4); the Import Center tests when the database is not
 named exactly `energya_dev` (test:full prints a note otherwise); and `importCenter/routes.http` when
@@ -729,7 +732,7 @@ in Claude Code" (steps 10-16) are the same steps.
 7. **Report**, with baseline failures and new failures in two separate lists.
 
 **How to tell a baseline failure from a new one.** Compare per test file and per check, not by totals (the suite has
-565 registered files now, 541 at 7239939).
+568 registered files now, 541 at 7239939).
 - The baseline is the first run on Ehab's machine, commit 7239939: 4266 pass, 65 fail, 93 cancelled, 43 skipped of
   4467 tests; 226 of 238 e2e checks (section 8.3 and 8.4, and its logs). Its causes that round 12 removed: the BOM
   import bug (X1), `ADMIN_SEED_PASSWORD` and the cost sheet import not documented (now section 6), the stale Sales

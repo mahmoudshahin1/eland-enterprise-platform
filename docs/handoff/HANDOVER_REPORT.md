@@ -272,8 +272,11 @@ still in earlier commits: treat them as public and rotate them (below).
   password is never changed by a re-seed (as before). Without `JWT_SECRET` a development server now makes a random key
   at each start; production still requires `JWT_SECRET` (unchanged). No retired value, and no fingerprint of one, is
   kept in the code: the production checks refuse **shapes** (`src/server/seedPasswordPolicy.ts`). The production
-  administrator password (`ADMIN_SEED_PASSWORD` with `NODE_ENV=production`) is refused when empty, trivial, or a weak
-  Word + year / Word + short number shape (every retired default had one of these shapes). The production
+  administrator password (`ADMIN_SEED_PASSWORD` with `NODE_ENV=production`) is refused when empty or trivial, when it
+  carries the development-key marker ("super secret" / "dev secret", any case and separator, any length), and, when
+  shorter than 20 characters, when it is a weak Word + year / Word + short number shape (every retired password was 16
+  characters or fewer and had one of these shapes; the former development JWT key had the marker, so together the
+  rules cover the shape of every retired fixed default). The production
   `JWT_SECRET` is refused when empty, shorter than 32 characters, or carrying a development marker ("super secret" /
   "dev secret", any case and separator; the former development key had it). Development, demo and test seeds
   (`TEST_ACCOUNTS_PASSWORD`, `DEMO_*_PASSWORD`) refuse only values shorter than their minimum or trivial. The scripts
@@ -294,7 +297,10 @@ still in earlier commits: treat them as public and rotate them (below).
   `PARITY_PASSWORD` (random per run in the two runners when unset), a bcrypt hash of a known password is gone, and
   the local parity database connection strings with a user and password are replaced by `DATABASE_URL_LEGACY`,
   `DATABASE_URL_TARGET`, `DATABASE_URL_SOURCE` (required, no default). `scripts/users/users.example.csv` holds a
-  placeholder instead of an example password, and `scripts/users/createUsers.ts` refuses the placeholder.
+  placeholder instead of an example password. `scripts/users/createUsers.ts` (`npm run users:create`) creates real
+  accounts and overwrites an existing account's password, so it refuses the placeholder and every value the production
+  administrator check refuses (same rule, `isWeakProductionAdminPassword`; the CSV parsing moved to the pure
+  `scripts/users/usersCsv.ts`, test `scripts/users/usersCsv.test.ts`).
 - **Docs**: `.env.example`, `README.md`, `deploy/env.standalone.example`, `docs/handoff/TESTING_GUIDE.md` (section 6,
   "Passwords: environment only"), `docs/handoff/TEST_ACCOUNTS.md`, `docs/handoff/e2e/README.md`: which variable each
   account needs, that an account is skipped without it, and how to set it at a hidden prompt (bash and PowerShell);
@@ -304,9 +310,12 @@ still in earlier commits: treat them as public and rotate them (below).
   tracked file (retired-default shapes, `PasswordNNN!` shapes, literals passed to `hashPassword`, strong-password
   literals on password lines, connection strings with a password, secret variables set to a value, full bcrypt
   hashes, well-known key formats). It prints `file:line` and the rule, never the value. `--include-dist` adds the
-  built `dist/`; `--dir <folder>` scans an unpacked ZIP and also reports every `.git` folder and every `*.patch`,
-  `*.diff` or `*.bundle` file in it as a finding (rule `git-history-or-patch`): history keeps removed values, so a
-  ZIP that carries it cannot pass. Allow-list (one entry): a made-up `sk-` value in
+  built `dist/`; `--dir <folder>` scans an unpacked ZIP and also reports as findings every `.git` folder and every `*.patch`,
+  `*.diff` or `*.bundle` file (rule `git-history-or-patch`: history keeps removed values), every `node_modules` folder
+  (rule `node-modules-present`, not read) and every `.env` / `.env.*` file other than `*.example` (rule `env-file`: a
+  real environment file), so a ZIP that carries any of them cannot pass. Dotted identifiers (an issuer name such as
+  `Company.Product.Authority`) are not taken for passwords only when they have three or more segments and no segment
+  of digits only. Allow-list (one entry): a made-up `sk-` value in
   `scripts/migrateLocalToSupabaseAuth.test.ts` that proves the redaction function removes it. Placeholders such as
   `change-me-...` in `deploy/env.standalone.example` and `deploy/onprem/.env.example` are not credentials and pass.
 - **Kept, reviewed**: `scripts/seedTechnicalOfficeTeam.ts` builds each password from a first-name prefix and
@@ -318,21 +327,50 @@ still in earlier commits: treat them as public and rotate them (below).
   values on their removed (`-`) lines, as any diff of this change must. They are handed over separately and must not
   be put in the ZIP; `--dir` refuses a ZIP that holds any patch, bundle or `.git` folder. The repository's own
   tracked history patches (`docs/handoff/history/patches/r1`-`r4`, 7 files, no credential in them) are refused the
-  same way, so leave that folder out of the ZIP too (or decide to keep it and accept those 7 findings).
+  same way, so that folder is left out of the ZIP too (decision D below).
 - **Shared or demo hosts: set a separate `DEMO_*_PASSWORD` for each persona.** With only `TEST_ACCOUNTS_PASSWORD`
   set, every development persona (sales, technical, costing, procurement, the Eland customer) gets the same password
   as the role test accounts, so anyone who knows one knows all. On any host other people can reach, set
   `DEMO_SALES_PASSWORD`, `DEMO_TECH_PASSWORD`, `DEMO_COSTING_PASSWORD`, `DEMO_PROCUREMENT_PASSWORD` and
   `DEMO_CUSTOMER_PASSWORD` to different values (and `ADMIN_SEED_PASSWORD` to another).
-- **Pending decision for Ehab: placeholder values at production start.** The production checks do not refuse the
-  example placeholders of the env templates (`change-me-...`, `replace-with-...`). A production server started with
-  `JWT_SECRET` or `ADMIN_SEED_PASSWORD` left at a template placeholder would pass the length / shape checks if the
-  placeholder is long enough. Refusing those words at production start is a separate change and needs his decision.
+- **Upgrading a production host: check `ADMIN_SEED_PASSWORD` first.** `prisma/seed.ts` validates
+  `ADMIN_SEED_PASSWORD` (with `NODE_ENV=production`) before it looks for the existing administrator, and the standalone
+  container (`docker/entrypoint.sh`, `set -e`) runs that seed at every start (`RUN_SEED=1` by default). So a value the
+  new check refuses stops the container at start-up, also on a server whose administrator already exists. Before
+  deploying this build, check `ADMIN_SEED_PASSWORD` on every host and replace a refused value (trivial, carrying
+  "super secret" / "dev secret", or below 20 characters with a Word + year / Word + 1-3 digit shape) with a new random
+  value of 20+ characters. Changing the variable does **not** change an existing administrator's password (the seed
+  never overwrites it): rotate that password in the app (Profile, Change password; or Administration > Users > Reset
+  password). Steps in `deploy/STANDALONE.md` ("Upgrading"). The on-prem package (`deploy/onprem`) starts with
+  `scripts/deployStartup.mjs`, which does not run `prisma/seed.ts` and passes no `ADMIN_SEED_PASSWORD`, so its
+  upgrade steps are unchanged; a manual `npx prisma db seed` there follows the same rule.
 - **Noted, not changed (pre-existing):** `src/server/dbNormalization.test.ts` parses a connection string with a
   real-looking hosted PostgreSQL host name and a dummy password (it tests URL normalisation, it connects nowhere);
   `scripts/seedTechnicalOfficeTeam.ts` builds every Technical Office password as the person's first-name prefix
   plus one shared `TO_SEED_PASSWORD_SUFFIX`, so knowing one person's password and the names gives all of them: for
   Ehab to decide whether to give each person their own value.
+
+**Decisions for Ehab (S1)**
+- **(A) The production administrator rule is stricter than before.** Before S1 the production seed refused only trivial
+  values and the listed literal defaults. Now it refuses, for `ADMIN_SEED_PASSWORD` with `NODE_ENV=production` and for every row of
+  `npm run users:create`: trivial values and values carrying "super secret" / "dev secret" at any length, and, below
+  20 characters, any Word + year or Word + 1-3 digit shape, not only the retired values. A host whose current value
+  has such a shape stops at start-up until it is replaced (upgrade step above). Limiting the shape rules to values
+  shorter than 20 characters keeps long passphrases of that shape usable. Keep, or narrow further.
+- **(B) Placeholders are accepted at production start.** The production checks do not refuse the example placeholders
+  of the env templates (`change-me-...`, `replace-with-...`): a production server started with `JWT_SECRET` or
+  `ADMIN_SEED_PASSWORD` left at a template placeholder passes the length / shape checks when the placeholder is long
+  enough (the standalone template's administrator placeholder is). Refusing those words at production start is a
+  separate change and needs his decision.
+- **(C) Test and demo seeds refuse only short or trivial values.** `TEST_ACCOUNTS_PASSWORD` and the `DEMO_*_PASSWORD`
+  variables (development seed, demo seed, `seed:test-accounts`) accept a Word + year value, including a retired one, so
+  on a fresh shared database a retired value could re-create the personas with a public password. Recommendation:
+  refuse the retired shape there too (the same rule as the production administrator). That would change his current
+  test setup: a `TEST_ACCOUNTS_PASSWORD` of that shape would then count as unset and the personas and test accounts
+  would not be created until it is replaced. Not changed without his decision.
+- **(D) The ZIP leaves out `docs/handoff/history/patches`.** That folder (7 tracked patch files of r1-r4) holds no
+  credential, but `--dir` refuses every patch file. It is left out of the ZIP and delivered with the persistent
+  patches instead, so `--dir` stays a strict gate (no exception list for patch files).
 
 **Credential rotation** (accounts whose fixed password was in the code; username or e-mail and role only). Any
 environment that ever seeded them with the old defaults (a demo such as Render, a shared development database, an

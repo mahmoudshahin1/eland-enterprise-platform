@@ -44,24 +44,38 @@ export function isInsecureSeedPassword(value: string | undefined | null): boolea
 }
 
 /**
- * Weak shapes refused for the production administrator seed password: a word followed by a year or by a short number,
- * with at most one separator before the number and up to two symbols after it ("Word" + "2026" + "!", "Word" + "123" +
- * "!"). Every fixed default this repository used to hold had one of these shapes; the rule names no value.
+ * Development-key markers ("super secret" / "dev secret" in any case, with or without a separator). The former fixed
+ * development JWT key had this shape: it is refused as a production JWT secret and as a production administrator
+ * password at any length. The rule names no value.
+ */
+export const DEV_JWT_SECRET_MARKER = /super[-_ ]?secret|dev[-_ ]?secret/i;
+
+/**
+ * Weak shapes refused for the production administrator seed password when it is shorter than
+ * WEAK_SHAPE_MAX_LENGTH: a word followed by a year or by a short number, with at most one separator before the number
+ * and up to two symbols after it ("Word" + "2026" + "!", "Word" + "123" + "!"). The rule names no value.
  */
 const WEAK_PRODUCTION_PASSWORD_SHAPES: readonly RegExp[] = [
   /^[A-Za-z]+[^A-Za-z0-9]?(19|20)\d{2}[^A-Za-z0-9]{0,2}$/,
   /^[A-Za-z]+[^A-Za-z0-9]?\d{1,3}[^A-Za-z0-9]{0,2}$/,
 ];
 
-/** Whether a production administrator seed password must be refused: empty, trivial, or a weak Word + number shape. */
+/**
+ * The Word + number shapes apply only below this length (every retired fixed password was 16 characters or fewer), so
+ * a long passphrase of that shape is not refused.
+ */
+export const WEAK_SHAPE_MAX_LENGTH = 20;
+
+/**
+ * Whether a production administrator password must be refused (production seed, scripts/users/createUsers.ts): empty
+ * or trivial at any length; carrying the development-key marker at any length; a Word + year or Word + short number
+ * shape when shorter than WEAK_SHAPE_MAX_LENGTH. Together these cover the shape of every retired fixed default
+ * (passwords and the former development JWT key).
+ */
 export function isWeakProductionAdminPassword(value: string | undefined | null): boolean {
   const trimmed = (value || '').trim();
   if (isInsecureSeedPassword(trimmed)) return true;
+  if (DEV_JWT_SECRET_MARKER.test(trimmed)) return true;
+  if (trimmed.length >= WEAK_SHAPE_MAX_LENGTH) return false;
   return WEAK_PRODUCTION_PASSWORD_SHAPES.some((shape) => shape.test(trimmed));
 }
-
-/**
- * Development-key markers refused in a production JWT secret ("super secret" / "dev secret" in any case, with or
- * without a separator). The former fixed development key had this shape; the rule names no value.
- */
-export const DEV_JWT_SECRET_MARKER = /super[-_ ]?secret|dev[-_ ]?secret/i;

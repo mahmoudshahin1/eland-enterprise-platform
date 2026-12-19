@@ -11,7 +11,10 @@ import { fileURLToPath } from 'node:url';
 import {
   ALLOW_LIST,
   RULES,
+  dirFindings,
   historyFindings,
+  isDottedIdentifier,
+  isRealEnvFileName,
   listFiles,
   looksLikeStrongPassword,
   scanFiles,
@@ -51,6 +54,24 @@ describe('checkNoHardcodedPasswords rules', () => {
     const dotted = `${word()}.${word()}${randomBytes(1)[0] % 10}.${word()}`;
     assert.equal(looksLikeStrongPassword(dotted), false);
     assert.deepEqual(rules(`const JWT_ISSUER = ${q(dotted)}; // next to JWT_SECRET`), []);
+  });
+
+  it('exempts only dotted identifiers of three or more segments with no all-digit segment', () => {
+    const digits = () => String(100 + (randomBytes(1)[0] % 900));
+    assert.equal(isDottedIdentifier(`${word()}.${word()}9.${word()}`), true);
+    assert.equal(isDottedIdentifier(`${word()}.${word()}.${word()}.${word()}`), true);
+    // Two segments: not exempt, so a strong two-part value on a password line is still found.
+    const twoPart = `${word()}9.${word()}`;
+    assert.equal(isDottedIdentifier(twoPart), false);
+    assert.ok(rules(`const password = ${q(`${twoPart}!`)};`).includes('password-literal'));
+    // An all-digit segment (Word.2026.x style): not exempt.
+    const withDigits = `${word()}.${digits()}.${word()}`;
+    assert.equal(isDottedIdentifier(withDigits), false);
+    // A strong value with a symbol and an all-digit segment is found on a password line.
+    const strongDotted = `${word()}.${digits()}.${word()}`;
+    assert.equal(isDottedIdentifier(strongDotted), false);
+    assert.equal(looksLikeStrongPassword(`${strongDotted}!`), true);
+    assert.ok(rules(`const password = ${q(`${strongDotted}!`)};`).includes('password-literal'));
   });
 
   it('finds a connection string with a real password, not an environment or placeholder one', () => {
@@ -135,13 +156,44 @@ describe('checkNoHardcodedPasswords --dir (an unpacked ZIP)', () => {
     }
   });
 
+  it('reports a node_modules folder without reading it, and every real .env file (not *.example)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'check-secrets-'));
+    try {
+      mkdirSync(join(dir, 'node_modules', 'pkg'), { recursive: true });
+      writeFileSync(join(dir, 'node_modules', 'pkg', 'index.js'), 'module.exports = 1;\n');
+      mkdirSync(join(dir, 'deploy'));
+      writeFileSync(join(dir, '.env'), 'NODE_ENV=development\n');
+      writeFileSync(join(dir, 'deploy', '.env.production'), 'NODE_ENV=production\n');
+      writeFileSync(join(dir, '.env.example'), 'NODE_ENV=development\n');
+      writeFileSync(join(dir, 'deploy', '.env.local.example'), 'NODE_ENV=development\n');
+      writeFileSync(join(dir, 'clean.ts'), 'export const x = 1;\n');
+      const listed = listFiles({ root, dir, includeDist: false });
+      assert.deepEqual(listed.nodeModules, ['node_modules']);
+      assert.ok(!listed.files.some((f: string) => f.startsWith('node_modules/')));
+      assert.deepEqual([...listed.envFiles].sort(), ['.env', 'deploy/.env.production']);
+      const hits = [...dirFindings(listed), ...scanFiles(listed.base, listed.files)];
+      assert.deepEqual(
+        hits.map((h: { file: string; rule: string }) => `${h.file} ${h.rule}`).sort(),
+        ['.env env-file', 'deploy/.env.production env-file', 'node_modules node-modules-present']
+      );
+      assert.equal(isRealEnvFileName('.env'), true);
+      assert.equal(isRealEnvFileName('.env.staging'), true);
+      assert.equal(isRealEnvFileName('.env.example'), false);
+      assert.equal(isRealEnvFileName('env.standalone.example'), false);
+      assert.equal(isRealEnvFileName('.envrc'), false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('a clean folder passes', () => {
     const dir = mkdtempSync(join(tmpdir(), 'check-secrets-'));
     try {
       writeFileSync(join(dir, 'clean.ts'), 'export const x = 1;\n');
-      const { base, files, history } = listFiles({ root, dir, includeDist: false });
-      assert.deepEqual(history, []);
-      assert.deepEqual(scanFiles(base, files), []);
+      const listed = listFiles({ root, dir, includeDist: false });
+      assert.deepEqual(listed.history, []);
+      assert.deepEqual(dirFindings(listed), []);
+      assert.deepEqual(scanFiles(listed.base, listed.files), []);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

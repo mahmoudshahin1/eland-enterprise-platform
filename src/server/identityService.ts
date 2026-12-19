@@ -780,8 +780,9 @@ export { writeAudit, loadPermissionCodes, LOCK_THRESHOLD, requirePrisma };
 export { isInsecureSeedPassword };
 
 /**
- * The production administrator seed password: refused when empty, trivial, or a weak Word + year / Word + short number
- * shape (seedPasswordPolicy isWeakProductionAdminPassword, which covers the shape of every retired fixed default).
+ * The production administrator seed password: refused when empty or trivial, when it carries the development-key
+ * marker (any length), or when shorter than 20 characters and of a weak Word + year / Word + short number shape
+ * (seedPasswordPolicy isWeakProductionAdminPassword; together these cover the shape of every retired fixed default).
  */
 export function validateProductionAdminSeedPassword(password: string | undefined): string {
   if (!password || !password.trim()) {
