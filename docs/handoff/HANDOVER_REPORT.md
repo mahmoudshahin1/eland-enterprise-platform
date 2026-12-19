@@ -204,12 +204,44 @@ F1, X1, X3, X2 and D1 reach `technical-office` together in one final merge (7e85
   (4822 links, unchanged by the second run), BOM duplicate observations 81, drums 30 → 133. The `ImportRecordLink`
   rows of raw materials, cables and drums grew by **+74 / +432 / +103** per run. This is intended provenance, not
   duplicate data: every run is a new `ImportBatch`; the link is unique per batch and row (`batchId`, `entityType`,
-  `sourceKey`); a re-run updates each raw material, cable and drum in place and writes the new batch number in its
-  `sourceBatch`, so the batch records one `UPDATE` link per row with the row before it (`beforeJson`).
-  `rollbackImportBatch` needs these links to undo that batch (without them it answers
-  `IMPORT_ROLLBACK_UNAVAILABLE` and could not restore the previous `sourceBatch`); the import report lists them as
-  that batch's applied rows; no readiness count reads them. No code change. TESTING_GUIDE section 8.7 (part 4) now
-  lists the expected link counts, and `masterImportSequence.db.test.ts` checks the second run's links.
+  `sourceKey`); a re-run writes each raw material, cable and drum again in place, and because the row already exists
+  its batch records one `UPDATE` link per row (`existing ? 'UPDATE' : 'CREATE'` in `src/server/masterDataRepository.ts`
+  lines 1529, 1581, 1712) holding the row before it (`beforeJson`). The new batch number the re-run writes in
+  `sourceBatch` only explains why that before image differs from the row after it. `rollbackImportBatch` needs these
+  links to undo that batch (without them it answers `IMPORT_ROLLBACK_UNAVAILABLE` and could not restore the previous
+  `sourceBatch`); it restores only the rows whose newest change is that batch, and rows changed since (a later batch,
+  the cost-sheet import, the family overlay or the construction backfill) are reported as conflicts and left
+  untouched. The import report lists the links as that batch's applied rows; no readiness count reads them. No code
+  change. TESTING_GUIDE section 8.7 (part 4) now lists the expected link counts, and
+  `masterImportSequence.db.test.ts` checks the second run's links.
+- **Where the 30 drums before the first run came from.** Nothing in the repository seeds `DrumMaster`, `RawMaterial`,
+  `CableMaster` or `CableBomLine`: `prisma/seed.ts`, the migrations, `seed:demo-masters` (`scripts/seed/demoMasters.ts`)
+  and `scripts/seedAllTestAccounts.ts` write none of them, and `scripts/importCostSheetMasters.ts` only updates the
+  price of drums that already exist (line 327). So the 30 drums on `energya_dev` are leftovers of earlier work on that
+  database: DB tests that create a drum and do not delete it (`src/server/increment11.commercial.test.ts:57`
+  `I11-DRM-WOOD220`, `increment12.pricing.test.ts:136` `I12-DRM`, `increment13.fx.test.ts:70` `I13F-DRM`,
+  `increment13.phaseE.test.ts:105` `I13E-DRM`, the `src/platform/containerStudy*` tests with `EWD-<id>-<suffix>`
+  codes such as `containerStudyB1.test.ts:80` and `containerStudyVersionACompatibility.test.ts:48-50,115`), the e2e
+  seed `docs/handoff/e2e/seedMasters.mts` (`E2E-D1000` … `E2E-D2200`, lines 17-20) if it was run there, or drums
+  added by hand or by an Excel upload. None of these codes is a workbook drum code (the 103 codes in
+  `data/source/Drum List.xlsx` are `EWD<size>-…`, none starts `EWD-`, `I1` or `E2E`), so all 103 first-run drum
+  links were `CREATE` and 133 = 30 + 103 is expected. The same leftover sources (the same tests and the e2e seed)
+  explain any extra rows in `CableMaster` and `RawMaterial` there. On a fresh isolated database the counts are
+  exactly 74 / 432 / 4822 / 103. Read-only check of the leftovers (import batches are numbered `IMP-…`,
+  `nextBatchNumber` in `src/services/excelFieldUtils.ts:48`):
+  ```sql
+  SELECT "drumCode", "sourceBatch", "createdAt" FROM "DrumMaster"
+    WHERE "sourceBatch" IS NULL OR "sourceBatch" NOT LIKE 'IMP-%' ORDER BY 1;
+  SELECT "materialNumber", "sourceBatch", "createdAt" FROM "CableMaster"
+    WHERE "sourceBatch" IS NULL OR "sourceBatch" NOT LIKE 'IMP-%' ORDER BY 1;
+  SELECT "code", "sourceBatch", "createdAt" FROM "RawMaterial"
+    WHERE "sourceBatch" IS NULL OR "sourceBatch" NOT LIKE 'IMP-%' ORDER BY 1;
+  ```
+  A row added through the admin Excel upload also gets an `IMP-…` batch, so it is not in that list; to see every row
+  the last `import:masters` run did not write, group by batch (after the run, the batch of its Drums step holds 103
+  rows, of its Cables step 432, of its Raw Materials step 74):
+  `SELECT "sourceBatch", count(*) FROM "DrumMaster" GROUP BY 1 ORDER BY 2 DESC;` (and the same for `CableMaster`
+  and `RawMaterial`).
 - Expected on a fresh database (the step lines `import:masters` prints): Raw Materials **74**, Cables **432**, BOM
   **4822** (164 skipped, 81 duplicate observations), Drums **103**. Run `scripts/importCostSheetMasters.ts --apply`
   after it (TESTING_GUIDE section 6, step 3).
