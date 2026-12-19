@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { FileSpreadsheet, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Ban, FileSpreadsheet, Pencil, Plus, X } from 'lucide-react';
 import { downloadMasterExcel } from '../../services/masterDataApiService';
 import { MARKET_REGIONS, REGION_LABEL, type MarketRegion } from '../../services/quotationFlowApiService';
 
@@ -364,7 +364,7 @@ export function CustomerMasterAdminPanel({
   };
 
   const deactivate = async (id: string) => {
-    if (!window.confirm('Deactivate this customer? Historical inquiries remain intact.')) return;
+    if (!window.confirm('Deactivate this customer? Its users lose portal access until it is activated again. Nothing is deleted.')) return;
     setBusy(true);
     try {
       await call(`/api/admin/customers/${id}`, { method: 'DELETE' });
@@ -513,7 +513,7 @@ export function CustomerMasterAdminPanel({
                     </button>
                     {row.status === 'ACTIVE' ? (
                       <button type="button" className="text-red-700 font-bold" onClick={() => void deactivate(row.id)}>
-                        <Trash2 className="h-3.5 w-3.5 inline" /> Delete / Deactivate
+                        <Ban className="h-3.5 w-3.5 inline" /> Deactivate
                       </button>
                     ) : (
                       <button type="button" className="text-emerald-700 font-bold" onClick={() => void activate(row.id)}>
@@ -769,7 +769,7 @@ export function CustomerMasterAdminPanel({
 
           <section className="space-y-2">
             <h5 className="text-xs font-bold uppercase tracking-wider text-brand-800">8. Audit / Status</h5>
-            <p className="text-xs text-slate-600">Status is changed with Activate or Delete/Deactivate. Hard delete is refused when inquiries exist.</p>
+            <p className="text-xs text-slate-600">Status is changed with Activate or Deactivate. Deactivate keeps the customer, its users and its history; its users lose portal access until it is activated again. Nothing is deleted.</p>
             <ul className="text-[11px] text-slate-500 max-h-32 overflow-auto">
               {audit.slice(0, 12).map((event) => (
                 <li key={event.id}>
@@ -795,7 +795,7 @@ export function CustomerMasterAdminPanel({
                 onClick={() => void deactivate(editingId)}
                 className="px-3 py-2 text-xs font-bold rounded-none border border-red-200 text-red-700"
               >
-                Delete / Deactivate
+                Deactivate
               </button>
             ) : null}
           </div>

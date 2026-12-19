@@ -306,6 +306,8 @@ describe('GET /api/cables/search (handler, customer catalog visibility)', () => 
     'u-c1': { matchKeys: ['u-c1', 'm-1', 'C-1'], masterIds: ['m-1'], primaryCode: 'C-1', primaryMasterId: 'm-1' },
     'u-c10': { matchKeys: ['u-c10', 'm-10', 'C-10'], masterIds: ['m-10'], primaryCode: 'C-10', primaryMasterId: 'm-10' },
     'u-bare': { matchKeys: ['u-bare', 'bare@test.local'], masterIds: [], primaryCode: undefined },
+    // The customer without CUSTOMER_PORTAL:CATALOG:VIEW has a resolved company, so only the permission check refuses it.
+    'u-c1-nocat': { matchKeys: ['u-c1-nocat', 'm-1', 'C-1'], masterIds: ['m-1'], primaryCode: 'C-1', primaryMasterId: 'm-1' },
   };
   let server: Server;
   let base = '';
@@ -336,7 +338,7 @@ describe('GET /api/cables/search (handler, customer catalog visibility)', () => 
 
   const get = async (path: string, token?: string) => {
     const res = await fetch(`${base}/api/cables/search${path}`, token ? { headers: { Authorization: `Bearer ${token}` } } : {});
-    const body = (await res.json()) as { cables?: Array<{ materialNumber: string }>; customerScopeApplied?: string | null; code?: string };
+    const body = (await res.json()) as { cables?: Array<{ materialNumber: string }>; customerScopeApplied?: string | null; code?: string; error?: string };
     return { status: res.status, body, materials: (body.cables || []).map((c) => c.materialNumber).sort() };
   };
 
@@ -416,6 +418,7 @@ describe('GET /api/cables/search (handler, customer catalog visibility)', () => 
       assert.equal(res.status, 403, path);
       assert.equal(res.body.code, 'FORBIDDEN', path);
       assert.equal(res.body.cables, undefined, path);
+      assert.match(res.body.error ?? '', /CUSTOMER_PORTAL:CATALOG:VIEW/, path);
     }
     assert.equal(queries.length, 0);
   });

@@ -1,4 +1,4 @@
-import { CustomerAssignmentStatus, CustomerStatus, CustomerType, CustomerUserRole, InquiryProcessCode, Prisma, QuotationMarketRegion } from '@prisma/client';
+import { CustomerAssignmentStatus, CustomerStatus, CustomerType, CustomerUserRole, InquiryProcessCode, Prisma, PrismaClient, QuotationMarketRegion } from '@prisma/client';
 import { issue } from '../platform/errors/domainError';
 import { hasPermission } from '../domain/rbacEngine';
 import { RequestActor } from './auth';
@@ -641,16 +641,32 @@ export async function updateCustomer(actor: RequestActor, id: string, input: Cus
   return detail.customer;
 }
 
-export async function setCustomerActive(actor: RequestActor, id: string, active: boolean) {
+/**
+ * What activation and deactivation touch: the Customer row (read and status update) and the audit log. Nothing else,
+ * so neither can delete a customer, its users' links, their permissions or any related record. Tests pass a fake.
+ */
+export type CustomerStatusDeps = {
+  db: Pick<PrismaClient, 'customer'>;
+  audit: typeof writeAudit;
+};
+
+const liveCustomerStatusDeps = (): CustomerStatusDeps => ({ db: requirePrisma(), audit: writeAudit });
+
+export async function setCustomerActive(
+  actor: RequestActor,
+  id: string,
+  active: boolean,
+  deps?: CustomerStatusDeps
+) {
   denyCustomerActors(actor);
-  const prisma = requirePrisma();
-  const previous = await prisma.customer.findFirst({ where: { OR: [{ id }, { code: id }] } });
+  const { db, audit } = deps ?? liveCustomerStatusDeps();
+  const previous = await db.customer.findFirst({ where: { OR: [{ id }, { code: id }] } });
   if (!previous) throw issue('NOT_FOUND', 'Customer not found.');
-  const customer = await prisma.customer.update({
+  const customer = await db.customer.update({
     where: { id: previous.id },
     data: { status: active ? 'ACTIVE' : 'INACTIVE', updatedBy: actor.id || actor.email },
   });
-  await writeAudit({
+  await audit({
     actor,
     entity: 'Customer',
     entityId: customer.id,
@@ -662,65 +678,27 @@ export async function setCustomerActive(actor: RequestActor, id: string, active:
   return toPublicCustomer(customer);
 }
 
-export async function deleteOrDeactivateCustomer(actor: RequestActor, id: string) {
-  denyCustomerActors(actor);
-  const prisma = requirePrisma();
-  const previous = await prisma.customer.findFirst({
-    where: { OR: [{ id }, { code: id }] },
-    include: {
-      _count: {
-        select: {
-          inquiries: true,
-          quotations: true,
-          containerStudies: true,
-          users: true,
-          deliveryCombinations: true,
-        },
-      },
-    },
-  });
-  if (!previous) throw issue('NOT_FOUND', 'Customer not found.');
-  const historicalKeys = [previous.id, previous.code];
-  const [commitmentCount, salesOrderCount] = await Promise.all([
-    prisma.commercialCommitment.count({
-      where: { OR: [{ customerMasterId: previous.id }, { customerId: { in: historicalKeys } }] },
-    }),
-    prisma.epcSalesOrder.count({
-      where: { OR: [{ customerMasterId: previous.id }, { customerId: { in: historicalKeys } }] },
-    }),
-  ]);
-  const referenced =
-    previous._count.inquiries +
-      previous._count.quotations +
-      previous._count.containerStudies +
-      commitmentCount +
-      salesOrderCount >
-    0;
-  if (referenced) {
-    const customer = await setCustomerActive(actor, previous.id, false);
-    return {
-      action: 'deactivated' as const,
-      reason: 'Customer is referenced by historical commercial transactions and cannot be hard-deleted.',
-      customer,
-    };
-  }
-  await prisma.$transaction(async (tx) => {
-    await tx.customerDeliveryCombination.deleteMany({ where: { customerId: previous.id } });
-    await tx.customerAddress.deleteMany({ where: { customerId: previous.id } });
-    await tx.customerContact.deleteMany({ where: { customerId: previous.id } });
-    await tx.customerExternalMapping.deleteMany({ where: { customerId: previous.id } });
-    await tx.customerUser.deleteMany({ where: { customerId: previous.id } });
-    await tx.customer.delete({ where: { id: previous.id } });
-  });
-  await writeAudit({
-    actor,
-    entity: 'Customer',
-    entityId: previous.id,
-    action: 'DELETE_CUSTOMER',
-    oldValue: toPublicCustomer(previous),
-    message: `Deleted unreferenced customer ${previous.code}`,
-  });
-  return { action: 'deleted' as const, reason: null, customer: toPublicCustomer(previous) };
+export const CUSTOMER_DEACTIVATED_NOTHING_DELETED =
+  'Customer deactivated. Nothing is deleted; activate it again to restore its users\' portal access.';
+
+/**
+ * DELETE /api/admin/customers/:id ("Deactivate" in Customer Master). A6 (Ehab, 19 Dec): deactivating a company never
+ * deletes its record or its user links, whether it has historical data or not. So this always deactivates (status
+ * INACTIVE, audited as DEACTIVATE_CUSTOMER) and never hard-deletes the customer, its CustomerUser links and their
+ * permissions, addresses, contacts, external mappings or delivery combinations. Activate restores access.
+ */
+export async function deleteOrDeactivateCustomer(
+  actor: RequestActor,
+  id: string,
+  deps?: CustomerStatusDeps
+) {
+  const customer = await setCustomerActive(actor, id, false, deps);
+  return {
+    action: 'deactivated' as const,
+    deactivated: true as const,
+    reason: CUSTOMER_DEACTIVATED_NOTHING_DELETED,
+    customer,
+  };
 }
 
 export async function listCustomerReferenceMasters() {

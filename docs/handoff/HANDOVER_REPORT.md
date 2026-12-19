@@ -774,25 +774,28 @@ Which command seeds what:
 - **Reactivation** (`setCustomerActive`, Activate) restores the same users, links and portal permissions; nothing is
   recreated. Deactivation and reactivation were already audited (`DEACTIVATE_CUSTOMER` / `ACTIVATE_CUSTOMER`, actor,
   company id, old and new status); the DB test checks both.
+- **Changed: Deactivate always deactivates** (Ehab, 19 Dec: "verify that deactivating a company never deletes its
+  record or user links, whether it has historical data or not"). The Customer Master button, now labelled
+  **Deactivate** (`src/components/internal/CustomerMasterAdminPanel.tsx`, list row and edit form), calls
+  `DELETE /api/admin/customers/:id` → `deleteOrDeactivateCustomer` (`src/server/customerAdminRepository.ts`), which now
+  only sets the company INACTIVE through `setCustomerActive` (audited `DEACTIVATE_CUSTOMER`) and answers
+  `{ action: 'deactivated', deactivated: true, reason, customer }`. Before, a company with no inquiries, quotations,
+  container studies, commitments or sales orders was hard-deleted with its delivery combinations, addresses, contacts,
+  external mappings and all its CustomerUser links (and, by cascade, their portal permissions). That hard delete is
+  removed; no new delete feature was added. The company record, its user links and their permissions, addresses,
+  contacts, external mappings, delivery combinations and history all stay, with or without history; Activate restores
+  access. The confirm text is now "Deactivate this customer? Its users lose portal access until it is activated
+  again. Nothing is deleted." and the Audit / Status help text says the same (the old "Hard delete is refused when
+  inquiries exist" is gone). `setCustomerActive` and `deleteOrDeactivateCustomer` take an optional data-access
+  argument (Customer table and audit writer only) so a test can prove no delete is called. No other server path
+  deletes a Customer or CustomerUser row as part of deactivation: the remaining `deleteMany` calls on
+  `customerUserPermission` (`updateCustomerUserPermissions` and the owner's permission edit in
+  `customerPortalRoutes.ts`) replace one user's permission list when it is edited, and the Customer / CustomerUser
+  deletes in `scripts/seed/demoMasters.ts` and `scripts/parity/seed-auth.mjs` are seed and parity set-up scripts;
+  none was changed. `scripts/parity/run-full-parity.mjs` still names its `DELETE /api/admin/customers/:id` check
+  "Hard Delete Customer" (it compares two servers' answers; both now deactivate); the label was left as it is.
 
 **Not changed, for Ehab's decision:**
-- **Delete / Deactivate hard-deletes some companies.** The admin button "Delete / Deactivate"
-  (`src/components/internal/CustomerMasterAdminPanel.tsx`, confirm text "Deactivate this customer? Historical
-  inquiries remain intact.") calls `DELETE /api/admin/customers/:id` → `deleteOrDeactivateCustomer`
-  (`src/server/customerAdminRepository.ts`). When the company has no inquiries, quotations, container studies,
-  commitments or sales orders (counted by master id; commitments and sales orders also by code, so an old inquiry that
-  names the company only by code does not count), it is **hard
-  deleted** in one transaction, with its delivery combinations, addresses, contacts, external mappings and **all its
-  CustomerUser links** (their portal permissions go with them by cascade); the user accounts stay. Portal users do not
-  count as history, so a company with users and no transactions is deleted. The database also cascades its
-  Technical Office customer assignments, org-team links, finance snapshots and clarification threads, and sets the
-  company to empty on its Technical Office requests; a company with cable, drum or accessory assignments, approved
-  custom cables, documents, service cases, support chats, CRM records or shipping rates cannot be deleted (the
-  database refuses, and the request fails). Only a company with history is deactivated instead. This conflicts with
-  "do not delete company records or user links". Options: (1) the button always deactivates and the hard delete is
-  removed or kept for an administrator-only "Delete" for companies with no users and no records at all; (2) keep the
-  hard delete but count users and every related record as history, so it runs only for an empty company; (3) keep it
-  as it is. The confirm text should then match what happens.
 - **Assigning a user to an INACTIVE company** is still allowed (`assignUserToCustomer`); the user gets no access until
   the company is activated. The one-company rule still counts an ACTIVE link to an INACTIVE company, so such a user
   must have that link deactivated before being assigned to another company.
@@ -800,8 +803,12 @@ Which command seeds what:
   counts the portal users of an INACTIVE company as portal users. The admin security view
   (`securityAccessService.ts`) and the legacy migration (`customerMigration.ts`) still list every ACTIVE link.
 
-**Tests:** `src/server/customerCompanyStatus.test.ts` (pure, run, pass) and
-`src/server/inactiveCompanyAccess.routes.db.test.ts` (DB, written and typechecked, not run here: no Prisma engine).
+**Tests:** `src/server/customerCompanyStatus.test.ts` (pure, run, pass; it also proves with a recording fake
+database that Deactivate, for a company with and without history, reads and updates only the Customer row and calls
+no delete, plus a source guard) and `src/server/inactiveCompanyAccess.routes.db.test.ts` (DB, written and
+typechecked, not run here: no Prisma engine; it includes Deactivate through `DELETE /api/admin/customers/:id` for a
+company with users and no history and for one with history: the record, link, permissions, contact and address stay,
+the audit row is written, sign-in is refused, and Activate restores the same user, link and permissions).
 The P4 test's customer endpoint list moved to `src/testSupport/customerEndpoints.ts`, shared by both DB tests.
 
 ## Final verification on Ehab's machine (Ehab's item 7)

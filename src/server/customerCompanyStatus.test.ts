@@ -23,6 +23,8 @@ import {
 } from './customerCompanyStatus';
 import { accessoriesAreRestricted, drumsAreAssignedOnly } from './customerPolicyLookups';
 import { customerCatalogScopeFor } from './customerCatalogScope';
+import { CUSTOMER_DEACTIVATED_NOTHING_DELETED, deleteOrDeactivateCustomer, setCustomerActive, type CustomerStatusDeps } from './customerAdminRepository';
+import type { RequestActor } from './auth';
 
 /**
  * A6 (Ehab, 19 Dec): the company's status controls its customer users' access; the company's cable visibility
@@ -227,5 +229,113 @@ describe('A6 source guards: every access path and every create path uses the rul
       assert.ok(functionBody(source(file), name).includes('assertCustomerActiveForQuoting('), `${file} ${name}`);
     }
     assert.ok(source('rfqIntakeRoutes.ts').includes('assertCustomerActiveForQuoting(prisma, inquiry.customerMasterId)'), 'RFQ intake commit');
+  });
+});
+
+describe('A6 Deactivate never deletes: DELETE /api/admin/customers/:id always deactivates', () => {
+  const admin = { id: 'admin-1', email: 'admin@test.local', name: 'Admin', userType: 'internal', roles: ['ADMIN'], permissions: [] } as unknown as RequestActor;
+  const now = new Date('2026-12-19T00:00:00Z');
+  const customerRow = (history: boolean) => ({
+    id: 'cust-1',
+    code: 'C-1',
+    name: 'Company 1',
+    type: 'STANDARD',
+    status: 'ACTIVE',
+    defaultCurrency: 'USD',
+    allowedQuotationCurrencies: ['USD'],
+    createdAt: now,
+    updatedAt: now,
+    _count: history
+      ? { inquiries: 3, quotations: 2, containerStudies: 1, users: 2, deliveryCombinations: 1 }
+      : { inquiries: 0, quotations: 0, containerStudies: 0, users: 2, deliveryCombinations: 1 },
+  });
+
+  /**
+   * A fake database that records every call. Customer reads and the status update answer; any other model or method
+   * (a delete, deleteMany, a CustomerUser, permission, address, contact, mapping or delivery-combination write) is
+   * recorded and fails the call, so a hard delete cannot pass unnoticed.
+   */
+  function fakeDeps(history: boolean) {
+    const calls: string[] = [];
+    const audits: Array<Record<string, unknown>> = [];
+    const row = customerRow(history);
+    const unexpected = (name: string) => {
+      calls.push(name);
+      return async () => {
+        throw new Error(`unexpected database call ${name}`);
+      };
+    };
+    const customer = new Proxy(
+      {
+        findFirst: async () => {
+          calls.push('customer.findFirst');
+          return row;
+        },
+        update: async ({ data }: { data: Record<string, unknown> }) => {
+          calls.push('customer.update');
+          return { ...row, ...data };
+        },
+      } as Record<string, unknown>,
+      { get: (target, key) => (key in target ? target[key as string] : unexpected(`customer.${String(key)}`)) }
+    );
+    const db = new Proxy({ customer } as Record<string, unknown>, {
+      get: (target, key) =>
+        key in target
+          ? target[key as string]
+          : new Proxy({}, { get: (_t, method) => unexpected(`${String(key)}.${String(method)}`) }),
+    });
+    const deps = {
+      db,
+      audit: async (event: Record<string, unknown>) => {
+        audits.push(event);
+      },
+    } as unknown as CustomerStatusDeps;
+    return { deps, calls, audits };
+  }
+
+  for (const history of [false, true]) {
+    it(`a company ${history ? 'with' : 'without'} history is deactivated and nothing is deleted`, async () => {
+      const { deps, calls, audits } = fakeDeps(history);
+      const result = await deleteOrDeactivateCustomer(admin, 'cust-1', deps);
+      assert.equal(result.action, 'deactivated');
+      assert.equal(result.deactivated, true);
+      assert.equal(result.reason, CUSTOMER_DEACTIVATED_NOTHING_DELETED);
+      assert.equal(result.customer.status, 'INACTIVE');
+      assert.deepEqual(calls, ['customer.findFirst', 'customer.update'], 'only the customer is read and its status set');
+      assert.equal(calls.some((name) => /delete/i.test(name)), false, 'no delete of any kind');
+      assert.equal(audits.length, 1);
+      assert.equal(audits[0].action, 'DEACTIVATE_CUSTOMER');
+      assert.deepEqual(audits[0].oldValue, { status: 'ACTIVE' });
+      assert.deepEqual(audits[0].newValue, { status: 'INACTIVE' });
+    });
+  }
+
+  it('activation uses the same path: status ACTIVE, audited, nothing deleted or recreated', async () => {
+    const { deps, calls, audits } = fakeDeps(false);
+    const customer = await setCustomerActive(admin, 'cust-1', true, deps);
+    assert.equal(customer.status, 'ACTIVE');
+    assert.deepEqual(calls, ['customer.findFirst', 'customer.update']);
+    assert.equal(audits[0].action, 'ACTIVATE_CUSTOMER');
+  });
+
+  it('a customer user cannot deactivate a company (refused before any database call)', async () => {
+    const { deps, calls } = fakeDeps(false);
+    await assert.rejects(deleteOrDeactivateCustomer({ ...admin, userType: 'customer' } as RequestActor, 'cust-1', deps));
+    assert.deepEqual(calls, []);
+  });
+
+  it('source guard: the deactivation path has no delete call and the route uses it', () => {
+    const repo = readFileSync(new URL('./customerAdminRepository.ts', import.meta.url), 'utf8');
+    for (const name of ['setCustomerActive', 'deleteOrDeactivateCustomer']) {
+      const start = repo.indexOf(`export async function ${name}(`);
+      assert.ok(start >= 0, `${name} exists`);
+      const rest = repo.slice(start + 10);
+      const next = rest.search(/\nexport (async )?function /);
+      const body = next < 0 ? rest : rest.slice(0, next);
+      assert.equal(/\.delete(Many)?\(/.test(body), false, `${name} has no delete call`);
+    }
+    assert.equal(/tx\.customer\.delete\(|tx\.customerUser\.deleteMany\(/.test(repo), false, 'no customer hard delete left in the repository');
+    const routes = readFileSync(new URL('./adminCustomerRoutes.ts', import.meta.url), 'utf8');
+    assert.ok(routes.includes('res.json(await deleteOrDeactivateCustomer(actor, req.params.id))'));
   });
 });

@@ -20,9 +20,10 @@ import { commercialCommitmentsRouter, epcSalesOrdersRouter, salesAgreementsRoute
 import { v2InquiryConfigurationRouter } from './v2InquiryConfigurationRoutes';
 import { cableAuthorityRouter, technicalOfficeRouter } from './cableAuthorityRoutes';
 import { technicalClarificationRouter } from './technicalClarificationRoutes';
+import { adminCustomerRouter } from './adminCustomerRoutes';
 import { rfqIntakeRouter } from './rfqIntakeRoutes';
 import { resolveCustomerScope } from './customerScope';
-import { setCustomerActive } from './customerAdminRepository';
+import { CUSTOMER_DEACTIVATED_NOTHING_DELETED, setCustomerActive } from './customerAdminRepository';
 import { createV2QuotationDraft, reviseV2Quotation } from './v2QuotationRepository';
 import { createDirectMtsSalesOrder } from './commercialCommitmentRepository';
 import { createUserNotification } from './userNotificationService';
@@ -58,6 +59,7 @@ describe('A6 inactive company: company status controls access', { skip: !hasDb &
   type UserKey = 'single' | 'mixed' | 'bothInactive' | 'otherCompany';
   const users = {} as Record<UserKey, { id: string; email: string; password: string; linkIds: string[] }>;
   const staff = { id: '', token: '', actor: {} as RequestActor };
+  const admin = { id: '', token: '' };
   let quotationAId = '';
   let quotationANumber = '';
   let singleSession: { accessToken: string; refreshToken: string } = { accessToken: '', refreshToken: '' };
@@ -180,6 +182,22 @@ describe('A6 inactive company: company status controls access', { skip: !hasDb &
     staff.actor = await resolveRequestActor(`Bearer ${staff.token}`);
     assert.ok(staff.actor.id, 'staff actor hydrates');
 
+    // An administrator for Customer Master "Deactivate" (DELETE /api/admin/customers/:id).
+    const adminRole = await prisma.role.findUniqueOrThrow({ where: { code: 'SYSTEM_ADMINISTRATOR' } });
+    const adminUser = await prisma.userAccount.create({
+      data: {
+        username: `admin-${stamp}`.toLowerCase(),
+        email: `admin-${stamp}@test.local`.toLowerCase(),
+        fullName: `Admin ${stamp}`,
+        passwordHash: randomTestPassword('A6admin'),
+        userType: 'internal',
+        roles: { create: { roleId: adminRole.id } },
+      },
+    });
+    userIds.push(adminUser.id);
+    admin.id = adminUser.id;
+    admin.token = await sessionToken(adminUser.id, { name: adminUser.fullName, email: adminUser.email ?? undefined, userType: 'internal', roles: ['SYSTEM_ADMINISTRATOR'] });
+
     for (const key of ['a', 'b'] as const) {
       const thread = await prisma.technicalClarificationThread.create({
         data: { inquiryId: company[key].inquiryId, customerId: company[key].id, topic: `Clarification ${key} ${stamp}`, createdByUserId: staffUser.id, visibility: 'CUSTOMER' },
@@ -218,6 +236,7 @@ describe('A6 inactive company: company status controls access', { skip: !hasDb &
     app.use('/api/commercial/clarifications', technicalClarificationRouter);
     app.use('/api/technical-office', technicalOfficeRouter);
     app.use('/api/rfq-intake', rfqIntakeRouter);
+    app.use('/api/admin', adminCustomerRouter);
     server = await new Promise<Server>((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });
@@ -469,6 +488,117 @@ describe('A6 inactive company: company status controls access', { skip: !hasDb &
     // Quoting works again for the reactivated company.
     const created = await request('/api/inquiries', staff.token, { method: 'POST', body: JSON.stringify({ customerMasterId: company.a.id, customerReference: `${stamp}-a2` }) });
     assert.equal(created.status, 201, await created.clone().text());
+  });
+
+  describe('Customer Master "Deactivate" (DELETE /api/admin/customers/:id) never deletes', () => {
+    type DeactivateBody = { action?: string; deactivated?: boolean; reason?: string; customer?: { id: string; status: string } };
+
+    async function deactivateViaAdmin(customerId: string) {
+      const res = await request(`/api/admin/customers/${customerId}`, admin.token, { method: 'DELETE' });
+      const body = (await res.json()) as DeactivateBody;
+      assert.equal(res.status, 200, JSON.stringify(body));
+      assert.equal(body.action, 'deactivated');
+      assert.equal(body.deactivated, true);
+      assert.equal(body.reason, CUSTOMER_DEACTIVATED_NOTHING_DELETED);
+      assert.equal(body.customer?.status, 'INACTIVE');
+      return body;
+    }
+
+    it('a company with users and no history: deactivated, record, links, permissions, contacts and addresses stay; audited; reactivation restores access', async () => {
+      const prisma = getPrisma()!;
+      const code = `C-${stamp}-E`.toUpperCase();
+      const empty = await prisma.customer.create({
+        data: {
+          code,
+          name: `Company e ${stamp}`,
+          status: 'ACTIVE',
+          contacts: { create: { name: `Contact ${stamp}`, isPrimary: true } },
+          addresses: { create: { code: 'MAIN', line1: `Street ${stamp}`, isDefault: true } },
+        },
+      });
+      customerIds.push(empty.id);
+      const email = `empty-${stamp}@test.local`.toLowerCase();
+      const password = randomTestPassword('A6');
+      const user = await prisma.userAccount.create({
+        data: {
+          username: `empty-${stamp}`.toLowerCase(),
+          email,
+          fullName: `Buyer empty ${stamp}`,
+          passwordHash: await hashPassword(password),
+          userType: 'customer',
+          customerUsers: { create: { customerId: empty.id, status: 'ACTIVE' } },
+        },
+        include: { customerUsers: true },
+      });
+      userIds.push(user.id);
+      emails.push(email);
+      const linkId = user.customerUsers[0].id;
+      await ensureDefaultCustomerPortalPermissions(prisma, linkId, 'test');
+      const permissionsBefore = (await prisma.customerUserPermission.findMany({ where: { customerUserId: linkId }, select: { id: true } })).map((p) => p.id).sort();
+      assert.ok(permissionsBefore.length > 0);
+      const portalPermissionsBefore = (await resolveCustomerPortalPermissions({ id: user.id, userType: 'customer' })).sort();
+      // No history: no inquiry, quotation, container study, commitment or sales order.
+      assert.equal(await prisma.commercialInquiry.count({ where: { customerMasterId: empty.id } }), 0);
+      assert.equal(await prisma.commercialQuotation.count({ where: { customerMasterId: empty.id } }), 0);
+      assert.equal((await login(email, password)).status, 200, 'signs in while ACTIVE');
+
+      await deactivateViaAdmin(empty.id);
+
+      const row = await prisma.customer.findUnique({ where: { id: empty.id }, include: { contacts: true, addresses: true } });
+      assert.ok(row, 'the customer record stays');
+      assert.equal(row.status, 'INACTIVE');
+      assert.equal(row.contacts.length, 1, 'its contact stays');
+      assert.equal(row.addresses.length, 1, 'its address stays');
+      const links = await prisma.customerUser.findMany({ where: { customerId: empty.id } });
+      assert.deepEqual(links.map((l) => [l.id, l.status]), [[linkId, 'ACTIVE']], 'the same user link stays');
+      const permissionsAfter = (await prisma.customerUserPermission.findMany({ where: { customerUserId: linkId }, select: { id: true } })).map((p) => p.id).sort();
+      assert.deepEqual(permissionsAfter, permissionsBefore, 'its permissions stay');
+      const account = await prisma.userAccount.findUniqueOrThrow({ where: { id: user.id } });
+      assert.equal(account.isActive, true);
+      assert.equal(account.status, 'ACTIVE');
+      const audit = await prisma.auditEvent.findFirst({ where: { entity: 'Customer', entityId: empty.id, action: 'DEACTIVATE_CUSTOMER' }, orderBy: { at: 'desc' } });
+      assert.ok(audit, 'DEACTIVATE_CUSTOMER audit row');
+      assert.equal(audit.actorId, admin.id);
+      assert.deepEqual(audit.oldValue, { status: 'ACTIVE' });
+      assert.deepEqual(audit.newValue, { status: 'INACTIVE' });
+      assert.equal(await prisma.auditEvent.count({ where: { entityId: empty.id, action: 'DELETE_CUSTOMER' } }), 0, 'nothing was deleted');
+
+      const refused = await login(email, password);
+      assert.equal(refused.status, 403);
+      assert.equal(((await refused.json()) as { error: string }).error, COMPANY_INACTIVE_SIGN_IN_MESSAGE);
+
+      const activated = await request(`/api/admin/customers/${empty.id}/activate`, admin.token, { method: 'POST' });
+      assert.equal(activated.status, 200, await activated.clone().text());
+      assert.ok(await prisma.auditEvent.findFirst({ where: { entity: 'Customer', entityId: empty.id, action: 'ACTIVATE_CUSTOMER', actorId: admin.id } }));
+      const res = await login(email, password);
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as { accessToken: string; user: { id: string; customerMasterIds: string[] } };
+      assert.equal(body.user.id, user.id, 'the same account');
+      assert.deepEqual(body.user.customerMasterIds, [empty.id]);
+      assert.equal((await request('/api/customer/profile', body.accessToken)).status, 200);
+      assert.deepEqual((await prisma.customerUser.findMany({ where: { userAccountId: user.id } })).map((l) => l.id), [linkId], 'the same link, not a new one');
+      assert.deepEqual((await resolveCustomerPortalPermissions({ id: user.id, userType: 'customer' })).sort(), portalPermissionsBefore);
+    });
+
+    it('a company with history: deactivated the same way, its inquiry and quotation stay; then activated again', async () => {
+      const prisma = getPrisma()!;
+      await deactivateViaAdmin(company.a.id);
+      assert.equal((await prisma.customer.findUniqueOrThrow({ where: { id: company.a.id } })).status, 'INACTIVE');
+      assert.ok(await prisma.commercialInquiry.findUnique({ where: { id: company.a.inquiryId } }), 'its inquiry stays');
+      assert.ok(await prisma.commercialQuotation.findUnique({ where: { id: quotationAId } }), 'its quotation stays');
+      assert.deepEqual((await prisma.customerUser.findMany({ where: { userAccountId: users.single.id } })).map((l) => l.id), users.single.linkIds);
+      const activated = await request(`/api/admin/customers/${company.a.id}/activate`, admin.token, { method: 'POST' });
+      assert.equal(activated.status, 200);
+      assert.equal((await login(users.single.email, users.single.password)).status, 200);
+    });
+
+    it('a customer user cannot use it', async () => {
+      const res = await login(users.otherCompany.email, users.otherCompany.password);
+      const token = ((await res.json()) as { accessToken: string }).accessToken;
+      const denied = await request(`/api/admin/customers/${company.b.id}`, token, { method: 'DELETE' });
+      assert.equal(denied.status === 401 || denied.status === 403, true, `got ${denied.status}`);
+      assert.equal((await getPrisma()!.customer.findUniqueOrThrow({ where: { id: company.b.id } })).status, 'ACTIVE');
+    });
   });
 
   it('Eland VIP and every other ACTIVE customer are unaffected', async () => {
