@@ -106,7 +106,9 @@ Never commit any of these values; never point `DATABASE_URL` at a production or 
   `logs/`, `state.json`, `server.pid`, `server.base`, `server.winpid` in Git Bash, `server.log`), `E2E_TOOLS` (the `node_modules` folder that holds jsdom;
   default `<E2E_WORK>/tools/node_modules`; install with `npm i --prefix .e2e-work/tools jsdom@31.3.0`). The jsdom unit
   tests (`*.dom.test.tsx`) read `E2E_TOOLS` too, with the default `<repo>/.e2e-work/tools/node_modules`.
-- `DEMO_CUSTOMER_PASSWORD`: the Eland demo customer `eland.cables` (default: the app's development default).
+- `DEMO_CUSTOMER_PASSWORD` (optional): the Eland development customer `eland.cables`; when unset the harness (and the
+  app's development seed) uses `TEST_ACCOUNTS_PASSWORD` for it. No password is kept in the repository: with neither
+  set, the seed does not create `eland.cables` and the Eland steps stop with an error naming both variables.
 - Optional: `E2E_PORT` (3847; nothing else may answer there; **export** it, `export E2E_PORT=3850`, so `server.sh`,
   `fresh.sh` and `run.mjs` in that shell use the same port: they refuse when the server was started on another
   `E2E_BASE`), `E2E_BASE` (default `http://127.0.0.1:$E2E_PORT`), `E2E_BUILD`, `E2E_BUILD_STRICT`,

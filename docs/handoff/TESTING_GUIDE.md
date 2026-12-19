@@ -34,7 +34,8 @@ development database `energya_dev`; steps 14-16 use the e2e database `eland_e2e`
    `TEST_ACCOUNTS_PASSWORD` and `ADMIN_SEED_PASSWORD` at hidden prompts (sections 4 and 6). Both passwords in the
    shell only, never in a file.
 7. Migrations: `npx prisma migrate deploy`, `npx prisma generate`, `npx prisma migrate status` (section 5).
-8. The standard seed: `npx prisma db seed`, with `ADMIN_SEED_PASSWORD` set (section 6, step 1).
+8. The standard seed: `npx prisma db seed`, with `ADMIN_SEED_PASSWORD` and `TEST_ACCOUNTS_PASSWORD` set: the
+   development personas take their passwords from them and are not created without them (section 6, step 1).
 9. The official master workbooks: `npm run import:masters` (section 6, step 2). On a fresh database it prints Raw
    Materials 74, Cables 432, BOM 4822 (164 skipped, 81 duplicate observations) and Drums 103.
 10. The costing masters: `npx tsx scripts/importCostSheetMasters.ts` (dry run), then the same with `--apply`
@@ -143,13 +144,15 @@ Copy-Item .env.example .env
 ```
 Then edit `.env`:
 - `DATABASE_URL` and `DATABASE_URL_UNPOOLED`: your local development database (section 4); both the **same** value.
-- `JWT_SECRET`: any random string of 32+ characters (only required when `NODE_ENV=production`).
+- `JWT_SECRET`: any random string of 32+ characters (only required when `NODE_ENV=production`; without it a
+  development server makes a random key at each start, so sign-ins end when it restarts).
 - `MARKET_PRICE_AUTO_FETCH=off` (already in the example) so the daily market-price fetch does not run while you test.
 - Leave `NODE_ENV` unset.
 
 `.env` is git-ignored (`.gitignore`: `.env*` except `.env.example`). **Never commit it.**
-Do **not** put `TEST_ACCOUNTS_PASSWORD` or `ADMIN_SEED_PASSWORD` in `.env` or any other file in the repository: set
-them in the shell only (section 6). A variable set in your shell always wins over `.env` (dotenv and the Prisma CLI
+Do **not** put `TEST_ACCOUNTS_PASSWORD`, `ADMIN_SEED_PASSWORD` or any `DEMO_*_PASSWORD` in `.env` or any other file in
+the repository: set them in the shell only (section 6). No password is kept in the code (see "Passwords: environment
+only" in section 6). A variable set in your shell always wins over `.env` (dotenv and the Prisma CLI
 never override it).
 
 ## 4. Database
@@ -238,20 +241,30 @@ Run these in this order, after the migrations (section 5), in the shell where `D
    permissions, the development users (outside production), the governed Eland customer and the regional test
    customers (Local, Export Europe, Export Africa).
 
-   **Set `ADMIN_SEED_PASSWORD` first.** Outside production the seed (`seedDevelopmentUsers` in
-   `src/server/identityService.ts`) creates the administrator **`admin@energya.com`** (and the persona
-   `ehab.maher@energya.com`, with the same password) **only when `ADMIN_SEED_PASSWORD` is set** in the environment.
-   Without it the seed skips both accounts and prints no warning. About 35 DB tests sign in as `admin@energya.com`
-   with `ADMIN_SEED_PASSWORD` (9 files: `src/server/increment12b1.identity.test.ts`,
-   `increment12b1.hardening.test.ts`, `increment12b2.customerMaster.test.ts`, `increment12b2_1.securityHardening.test.ts`,
+   **Set `ADMIN_SEED_PASSWORD` and `TEST_ACCOUNTS_PASSWORD` first.** Outside production the seed
+   (`seedDevelopmentUsers` in `src/server/identityService.ts`) creates each development persona only from a password
+   in the environment (no password is kept in the code; "Passwords: environment only" below):
+   - the administrator **`admin@energya.com`** and the persona `ehab.maher@energya.com` (same password): only when
+     `ADMIN_SEED_PASSWORD` is set;
+   - `sales@energya.com`, `m.ahmed@energya.com`, `technical@energya.com`, `k.salem@energya.com`, `n.nabil@energya.com`
+     and `david.smith@elandcables.com` (`eland.cables`): from their own `DEMO_*_PASSWORD`, else from
+     `TEST_ACCOUNTS_PASSWORD`.
+
+   A persona whose variable is unset (or shorter than 8 characters, or a retired default) is **not created**; the
+   seed prints one line naming the variable (never a value). The DB tests that sign in as these personas read the same
+   variables (`src/server/testCredentials.ts`) and are **skipped** with that reason when they are unset (9 files:
+   `src/server/increment12b1.identity.test.ts`, `increment12b1.hardening.test.ts`,
+   `increment12b2.customerMaster.test.ts`, `increment12b2_1.securityHardening.test.ts`,
    `customerMasterExcelExport.test.ts`, `customerServiceCase.test.ts`, `iccIncotermMasterLoad.test.ts`, and
-   `src/platform/v2CuttingLengthPersistence.test.ts`, `v2InquiryConfigurationPersistence.test.ts`); without the
-   account they fail with **401**. So:
-   - set it in the shell only (never in `.env` or any file in the repository), to a value of your own;
-   - keep the **same value** set in the shell when you run the tests (`npm run test:full` or `npm test`): the tests
-     read it to sign in;
-   - the seed never changes an existing account's password, so on a database where the administrator already exists
-     use the value it was created with (or start again from an empty database).
+   `src/platform/v2CuttingLengthPersistence.test.ts`, `v2InquiryConfigurationPersistence.test.ts`). So:
+   - set them in the shell only (never in `.env` or any file in the repository), to values of your own;
+   - keep the **same values** set in the shell when you run the tests (`npm run test:full` or `npm test`): the tests
+     read them to sign in;
+   - the seed never changes an existing account's password, so on a database where the personas already exist use
+     the values they were created with. A database seeded **before the S1 password cleanup** has personas with the
+     old fixed passwords: start again from an empty database (section 4) or set their passwords from the
+     administration screen, and rotate them anywhere else they were used (`HANDOVER_REPORT.md`, "Credential
+     rotation").
 
    bash:
    ```bash
@@ -265,8 +278,31 @@ Run these in this order, after the migrations (section 5), in the shell where `D
    ```
    (Typed directly, the line would be `export ADMIN_SEED_PASSWORD='<admin-password>'` /
    `$env:ADMIN_SEED_PASSWORD = '<admin-password>'`; the hidden prompt keeps the value out of your shell history.)
-   With `NODE_ENV=production` the seed instead requires it and refuses the known default passwords; never run the seed
-   that way on a test machine.
+   With `NODE_ENV=production` the seed instead requires it and refuses the retired default passwords; never run the
+   seed that way on a test machine.
+
+   **Passwords: environment only (S1).** Every development, demo, test and script password comes from an environment
+   variable set in the shell; none is written in the code, the tests or the docs, and an account whose variable is
+   unset is not created. Tests make a random password for each user they create. `npm run check:secrets`
+   (`scripts/checkNoHardcodedPasswords.mjs`) fails when a password, secret or credential is written in a tracked
+   file, printing only `file:line` and the rule; `--include-dist` adds the built `dist/`, and `--dir <folder>` scans
+   an unpacked ZIP. The variables:
+
+   | Accounts | Variable (first one set wins) |
+   |---|---|
+   | `admin@energya.com`, `ehab.maher@energya.com` | `ADMIN_SEED_PASSWORD` |
+   | `sales@energya.com`, `m.ahmed@energya.com` | `DEMO_SALES_PASSWORD`, `TEST_ACCOUNTS_PASSWORD` |
+   | `technical@energya.com` | `DEMO_TECH_PASSWORD`, `TEST_ACCOUNTS_PASSWORD` |
+   | `k.salem@energya.com` | `DEMO_COSTING_PASSWORD`, `TEST_ACCOUNTS_PASSWORD` |
+   | `n.nabil@energya.com` | `DEMO_PROCUREMENT_PASSWORD`, `DEMO_COSTING_PASSWORD`, `TEST_ACCOUNTS_PASSWORD` |
+   | `david.smith@elandcables.com` (`eland.cables`) | `DEMO_CUSTOMER_PASSWORD`, `TEST_ACCOUNTS_PASSWORD` |
+   | Quotation Flow and role test accounts | `TEST_ACCOUNTS_PASSWORD` |
+   | `standard.test@energya.local` | `TEST_STANDARD_USER_PASSWORD` (or a generated one, kept in `logs/`) |
+   | parity personas (`scripts/parity`) | `PARITY_PASSWORD` (random per run in the two runners when unset) |
+
+   To give a persona its own password, set its `DEMO_*_PASSWORD` the same hidden way, for example
+   `read -rsp 'Demo customer password: ' DEMO_CUSTOMER_PASSWORD; echo; export DEMO_CUSTOMER_PASSWORD` (bash) or
+   `$env:DEMO_CUSTOMER_PASSWORD = Read-Host 'Demo customer password' -MaskInput` (PowerShell).
 
 2. **The official master workbooks** (`npm run import:masters` = `tsx scripts/importAllMasters.ts`): Raw Materials,
    Cables (the Cable List sheet), the Cable BOM (the Cable Materials sheet) and Drums, in that order, read from
@@ -359,7 +395,8 @@ What it refuses: `NODE_ENV=production`; a database whose name does not end in `_
 `SEED_TEST_ACCOUNTS=1`/`true`; a `TEST_ACCOUNTS_PASSWORD` shorter than 10 characters or equal to a known default
 password. It never changes a user the development or demo seed did not create (a real or production account with
 the same e-mail is left alone), and an existing persona keeps its password. The personas `admin@energya.com` and
-`ehab.maher@energya.com` are created only when `ADMIN_SEED_PASSWORD` is set.
+`ehab.maher@energya.com` are created only when `ADMIN_SEED_PASSWORD` is set; the other personas take their
+`DEMO_*_PASSWORD`, else `TEST_ACCOUNTS_PASSWORD` (section 6, step 1).
 
 ## 7. Starting the backend and the frontend
 
@@ -478,8 +515,8 @@ that run's numbers and accounts").
 
 Before you run it, from the first test run on Ehab's machine (commit 7239939):
 - **`ADMIN_SEED_PASSWORD`** must be set in the same shell (as above, the same value the administrator was created
-  with): step 2 creates `admin@energya.com` only when it is set, and about 35 tests sign in with it. Without it they
-  fail with 401 (section 6, step 1).
+  with): step 2 creates `admin@energya.com` only when it is set, and the tests that sign in with it are skipped
+  without it (before the S1 cleanup they failed with 401; section 6, step 1).
 - **The costing masters**: `test:full` does not run `scripts/importCostSheetMasters.ts`. Run it with `--apply` on
   the database first, after `import:masters` (section 6, step 3), or the costing tests fail with `SETTINGS_MISSING`.
 - **The import bug is fixed (X1)**: step 3 now completes on a fresh database and is safe to run again (section 6,
@@ -843,7 +880,7 @@ Customer** has portal users (`customer.std`, `standard.test`); **Eland** (`C-ELA
 | 1 | Sign in | — | Customer portal; no Technical Office path or internal pages |
 | 2 | An issued offer | **Accept Offer** / **Request Clarification** (reason) / **Decline** (reason); **Download Offer PDF** | The decision is recorded as the customer's; Sales cannot record it for them |
 
-### 10.12 Eland (VIP) customer: `customer.vip` (password: your `TEST_ACCOUNTS_PASSWORD`), `eland.cables` (`DEMO_CUSTOMER_PASSWORD` or the development default)
+### 10.12 Eland (VIP) customer: `customer.vip` (password: your `TEST_ACCOUNTS_PASSWORD`), `eland.cables` (`DEMO_CUSTOMER_PASSWORD`, else `TEST_ACCOUNTS_PASSWORD`)
 | # | Screen | Press / do | Expected |
 |---|---|---|---|
 | 1 | Sign in | — | Eland customer portal; pages look and behave as before round 12 |
@@ -861,11 +898,13 @@ The full list is `.env.example` (repository root). The ones you will use:
 |---|---|---|---|
 | `DATABASE_URL` | yes | `.env` (dev) or shell (tests) | PostgreSQL URL of a dev/test database |
 | `DATABASE_URL_UNPOOLED` | yes (Prisma CLI) | same | the same URL on a local database |
-| `JWT_SECRET` | production only | `.env` | 32+ random characters |
+| `JWT_SECRET` | production only | `.env` | 32+ random characters (development without it: a random key per start) |
 | `PORT` | no (3847) | `.env` or shell | server port |
 | `MARKET_PRICE_AUTO_FETCH` | no (on) | `.env` | `off` while testing |
 | `TEST_ACCOUNTS_PASSWORD` | for seeds/tests | **shell only** | password of every test account |
-| `ADMIN_SEED_PASSWORD` | for the seed and the DB tests | **shell only** | the seed creates `admin@energya.com` (and `ehab.maher@energya.com`) only when it is set; about 35 DB tests sign in with it (401 without it); keep the same value when you run the tests (section 6) |
+| `ADMIN_SEED_PASSWORD` | for the seed and the DB tests | **shell only** | the seed creates `admin@energya.com` (and `ehab.maher@energya.com`) only when it is set; the DB tests that sign in with it are skipped without it; keep the same value when you run the tests (section 6) |
+| `DEMO_SALES_PASSWORD`, `DEMO_TECH_PASSWORD`, `DEMO_COSTING_PASSWORD`, `DEMO_PROCUREMENT_PASSWORD`, `DEMO_CUSTOMER_PASSWORD` | no (else `TEST_ACCOUNTS_PASSWORD`) | **shell only** | the development personas' passwords; a persona with neither is not created (section 6, step 1) |
+| `PARITY_PASSWORD`, `DATABASE_URL_LEGACY/TARGET/SOURCE` | only for `scripts/parity` | **shell only** | no default (section 6, "Passwords: environment only") |
 | `SEED_TEST_ACCOUNTS` | no | shell | `1` lets the account seed write to a database with another name (disposable test DB only) |
 | `TEST_FULL_CONFIRM_DB` | no | shell | the exact database name, to let test:full run on a name that does not end in `_test/_dev/_e2e` |
 | `TEST_FULL_SKIP_PREPARE` | no | shell | `1` skips migrate/seed/masters/accounts in test:full |
@@ -880,7 +919,8 @@ Eland customer), and 9 **development personas**.
 
 **Against Ehab's 45-account list** (checked in round 12): all 45 are in `TEST_ACCOUNTS.md` with the same name, role,
 department and team; the one addition is `to.local.supervisor@energya.local`, so 46. `npm run seed:test-accounts`
-creates all 46 (the two administrator personas only with `ADMIN_SEED_PASSWORD`); `npx prisma db seed` creates only
+creates all 46 (the two administrator personas only with `ADMIN_SEED_PASSWORD`, the other personas from
+`DEMO_*_PASSWORD` or `TEST_ACCOUNTS_PASSWORD`); `npx prisma db seed` creates only
 the development personas; `docs/handoff/e2e/seedRoleAccounts.mts` is the same seed as `seed:test-accounts` for an
 `_e2e` database. Every one of the app's 15 roles has an account (Planning only `planning.flow.1`); there is no
 Planning manager role, and only Technical Office: Local has a supervisor account. The first run on Ehab's machine
