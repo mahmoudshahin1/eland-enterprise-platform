@@ -6,6 +6,7 @@ import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor } from './auth';
 import { canManageInquiryToo, requireCostingInquiryAuth } from './costingInquiryAuth';
+import { assertMayViewLineCostBreakdown } from './lineCostingAccess';
 import { parseCostingOverrides } from './costing/costingInputOverrides';
 import { listApprovedShipmentMasters, resolveShipmentCustomerMasterId } from './shippingCostRepository';
 import { getPublishedCableMetalQuotes, getPublishedCableMetalQuotesOnOrBefore } from './marketMetalPriceDefaultRepository';
@@ -668,6 +669,8 @@ inquiriesRouter.post('/:id/calculate-cost', async (req, res) => {
 
   try {
     assertCanCalculateInquiryCost(actor);
+    // Its answer holds every line's cost breakdown: a Sales representative is refused on a Sales quotation.
+    await assertMayViewLineCostBreakdown(actor, req.params.id);
   } catch (err) {
     if (err instanceof DomainError) {
       return res.status(403).json({ error: err.message, code: err.code });
@@ -701,6 +704,7 @@ inquiriesRouter.post('/:id/lines/:lineId/calculate-cost', async (req, res) => {
 
   try {
     assertCanCalculateInquiryCost(actor);
+    await assertMayViewLineCostBreakdown(actor, req.params.id);
   } catch (err) {
     if (err instanceof DomainError) {
       return res.status(403).json({ error: err.message, code: err.code });
@@ -743,6 +747,8 @@ inquiriesRouter.get('/:id/lines/:lineId/costing', async (req, res) => {
   if (!actor) return;
 
   try {
+    // The Costing workbench's breakdown: not for a Sales representative on a Sales quotation (the tab list's rule).
+    await assertMayViewLineCostBreakdown(actor, req.params.id);
     const costing = await getInquiryLineCosting(req.params.id, req.params.lineId, actor);
     res.json({
       ...costing,

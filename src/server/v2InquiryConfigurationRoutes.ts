@@ -69,6 +69,7 @@ import {
   assertCanViewContainerStudy,
 } from './rbac';
 import { requireCostingInquiryAuth } from './costingInquiryAuth';
+import { assertMayViewLineCostBreakdown } from './lineCostingAccess';
 import {
   createContainerStudy,
   createShipmentGroup,
@@ -536,6 +537,7 @@ v2InquiryConfigurationRouter.post('/:id/lines/:lineId/costing-runs/preview', asy
   if (!actor) return;
   try {
     assertCanRunV2Costing(actor);
+    await assertMayViewLineCostBreakdown(actor, req.params.id);
     const result = await previewV2CostingRun(req.params.id, req.params.lineId, actor);
     res.json(result);
   } catch (err) {
@@ -548,6 +550,7 @@ v2InquiryConfigurationRouter.post('/:id/lines/:lineId/costing-runs/calculate', a
   if (!actor) return;
   try {
     assertCanRunV2Costing(actor);
+    await assertMayViewLineCostBreakdown(actor, req.params.id);
     const requestedResultId =
       typeof req.body?.containerStudyResultId === 'string' ? req.body.containerStudyResultId : undefined;
     const result = await calculateV2CostingRun(req.params.id, req.params.lineId, actor, {
@@ -564,6 +567,7 @@ v2InquiryConfigurationRouter.get('/:id/lines/:lineId/costing-runs/current', asyn
   if (!actor) return;
   try {
     assertCanRunV2Costing(actor);
+    await assertMayViewLineCostBreakdown(actor, req.params.id);
     const result = await getV2CurrentCostingRun(req.params.id, req.params.lineId, actor);
     res.json(result);
   } catch (err) {
@@ -578,6 +582,7 @@ v2InquiryConfigurationRouter.get(
     if (!actor) return;
     try {
       assertCanRunV2Costing(actor);
+      await assertMayViewLineCostBreakdown(actor, req.params.id);
       const result = await getV2CostingRunLineage(
         req.params.id,
         req.params.lineId,
