@@ -16,8 +16,9 @@ export interface CostPreviewBomProps {
 export const CostPreviewBom: React.FC<CostPreviewBomProps> = ({ line, rules, saving, onChange }) => (
   <div className="space-y-1 bg-[#f8fafc] px-3 py-2" data-testid={`cost-preview-bom-${line.lineNumber}`}>
     <p className="text-[12px] text-slate-600">
-      Scrap per BOM line. Your choice is kept for this cable line, also when its BOM is loaded again. Scrap from drums uses
-      each drum&apos;s standard production length minus its length.
+      Scrap per BOM line. Your choice is kept for this cable line, also when its BOM is loaded again. Scrap from drums is
+      each drum&apos;s standard production length minus its length; drums have no standard production length yet, so it
+      adds no scrap for now.
     </p>
     <table className="w-full text-[12px]">
       <thead>
