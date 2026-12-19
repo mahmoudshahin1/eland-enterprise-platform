@@ -287,8 +287,11 @@ Run these in this order, after the migrations (section 5), in the shell where `D
    `src/server/bomImportLines.ts` writes every chunk first and then links each line once; the steps live in
    `src/server/masterImportSequence.ts` (`scripts/importAllMasters.ts` calls it).
    **Running it again is safe**: each run gets a new batch number, lines that already exist are skipped
-   (`skipDuplicates`) and get no new link, drums and raw materials are updated in place. A re-run does **not** update
-   the consumption of an existing BOM line (existing behaviour, not changed).
+   (`skipDuplicates`) and get no new link, raw materials, cables and drums are updated in place (no new row). Each
+   run's batch records one provenance link (`ImportRecordLink`, operation `UPDATE`, with the row before it) per raw
+   material, cable and drum it re-applied, so the link table grows by 74 + 432 + 103 per run: that is the rollback
+   record of that batch, not duplicate data (section 8.7, part 4). A re-run does **not** update the consumption of an
+   existing BOM line (existing behaviour, not changed).
 
 3. **The costing masters from OneFlow** (`scripts/importCostSheetMasters.ts`). **Required** for any costing: in the
    setup of the app and of `test:full` it is the only script that creates the **ACTIVE Costing Estimate Setting** (overheads MOH, Finance and G&A, insurance
@@ -666,7 +669,10 @@ in Claude Code" (steps 10-16) are the same steps.
      (SELECT count(*) FROM "CableBomLine") AS bom_lines,
      (SELECT count(*) FROM "DrumMaster") AS drums,
      (SELECT count(*) FROM "BomDuplicateObservation") AS bom_duplicates,
-     (SELECT count(*) FROM "ImportRecordLink" WHERE "entityType" = '"'"'CableBomLine'"'"') AS bom_links'
+     (SELECT count(*) FROM "ImportRecordLink" WHERE "entityType" = '"'"'CableBomLine'"'"') AS bom_links,
+     (SELECT count(*) FROM "ImportRecordLink" WHERE "entityType" = '"'"'RawMaterial'"'"') AS raw_material_links,
+     (SELECT count(*) FROM "ImportRecordLink" WHERE "entityType" = '"'"'CableMaster'"'"') AS cable_links,
+     (SELECT count(*) FROM "ImportRecordLink" WHERE "entityType" = '"'"'DrumMaster'"'"') AS drum_links'
    npm run import:masters 2>&1 | tee import-2.log
    # run the same psql query again
    npx tsx scripts/importCostSheetMasters.ts
@@ -677,9 +683,18 @@ in Claude Code" (steps 10-16) are the same steps.
    does not accept the `?schema=public` part of `DATABASE_URL`; it asks for the password.)
    Expected: `import-1.log` has no error and its step lines read `RAW_MATERIAL` valid 74, `CABLE` valid 432, `BOM`
    valid 4822 with 164 skipped and 81 duplicates, `DRUM` valid 103. The first query: raw_materials **74**, cables
-   **432**, bom_lines **4822**, drums **103**, bom_duplicates **81**, bom_links **4822**. After the second run
-   (`import-2.log`, a new batch number, no error) the same query gives the **same numbers** (no duplicate lines, no
-   second link). The last query gives **1** (one ACTIVE Costing Estimate Setting). Without OneFlow's files the cost
+   **432**, bom_lines **4822**, drums **103**, bom_duplicates **81**, bom_links **4822**, raw_material_links **74**,
+   cable_links **432**, drum_links **103**. After the second run (`import-2.log`, a new batch number, no error) the
+   same query gives the **same** raw_materials, cables, bom_lines, drums, bom_duplicates and bom_links (no duplicate
+   row, no second BOM link), and raw_material_links **148**, cable_links **864**, drum_links **206**: every run adds
+   exactly **+74 / +432 / +103** of these (and **0** BOM links). That is expected and is **not** duplicate data. An
+   `ImportRecordLink` row is the import's provenance and rollback record, one per batch and row (unique on `batchId`,
+   `entityType`, `sourceKey`); it is not a raw material, cable or drum. A re-run re-applies every raw material, cable
+   and drum in place (it writes the new batch number in their `sourceBatch`), so its batch gets one `UPDATE` link per
+   row holding the row as it was before (`beforeJson`), which `rollbackImportBatch` uses to undo that batch. BOM lines
+   that already exist are not written again, so they get no new link. On a database that already had data (for
+   example `energya_dev`) the entity counts can start higher; the link counts still grow by +74 / +432 / +103 per run.
+   The last query gives **1** (one ACTIVE Costing Estimate Setting). Without OneFlow's files the cost
    sheet import uses its built-in defaults (section 6, step 3); pass `--dump <file> --seed <file>` for real figures.
 5. **The Eland VIP request list**: in `e2e.log`, the checks of `elandStageTrack` pass (it runs after `r2Customer`, which
    makes the Eland request); the step also prints the HTTP status and the requests it read. Then by hand on

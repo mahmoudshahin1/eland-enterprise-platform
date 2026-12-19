@@ -200,6 +200,16 @@ F1, X1, X3, X2 and D1 reach `technical-office` together in one final merge (7e85
   `rootDir` option so a DB test can run it on fixture workbooks); `scripts/importAllMasters.ts` calls it.
 - A re-run is safe: it gets a new batch number, existing lines are skipped (`skipDuplicates`) and get no new link.
   **Not changed (existing behaviour):** a re-run does not update an existing BOM line's consumption.
+- Checked on a real database (X1b, `energya_dev`, `import:masters` run twice on 7c01f16): BOM lines 0 → 4822, each linked once
+  (4822 links, unchanged by the second run), BOM duplicate observations 81, drums 30 → 133. The `ImportRecordLink`
+  rows of raw materials, cables and drums grew by **+74 / +432 / +103** per run. This is intended provenance, not
+  duplicate data: every run is a new `ImportBatch`; the link is unique per batch and row (`batchId`, `entityType`,
+  `sourceKey`); a re-run updates each raw material, cable and drum in place and writes the new batch number in its
+  `sourceBatch`, so the batch records one `UPDATE` link per row with the row before it (`beforeJson`).
+  `rollbackImportBatch` needs these links to undo that batch (without them it answers
+  `IMPORT_ROLLBACK_UNAVAILABLE` and could not restore the previous `sourceBatch`); the import report lists them as
+  that batch's applied rows; no readiness count reads them. No code change. TESTING_GUIDE section 8.7 (part 4) now
+  lists the expected link counts, and `masterImportSequence.db.test.ts` checks the second run's links.
 - Expected on a fresh database (the step lines `import:masters` prints): Raw Materials **74**, Cables **432**, BOM
   **4822** (164 skipped, 81 duplicate observations), Drums **103**. Run `scripts/importCostSheetMasters.ts --apply`
   after it (TESTING_GUIDE section 6, step 3).

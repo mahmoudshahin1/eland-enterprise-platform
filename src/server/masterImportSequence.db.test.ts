@@ -135,7 +135,10 @@ describe('import:masters sequence: BOM over several chunks, then drums, and a cl
     assert.ok(result.readiness.rawMaterials >= fx.rawMaterialCodes.length);
   });
 
-  it('a second run adds no duplicate line, link, observation or drum and leaves the saved rows as they were', { timeout: 80_000 }, async () => {
+  // Each run is a new ImportBatch. A re-run re-applies every raw material, cable and drum (it stamps the new batch
+  // number in sourceBatch), so that batch gets one UPDATE link per row with the row before it (its rollback record).
+  // Existing BOM lines are skipped and get no link. Links are provenance per batch, not data: no row is duplicated.
+  it('a second run adds no duplicate line, BOM link, observation or drum, and one UPDATE provenance link per re-applied row', { timeout: 80_000 }, async () => {
     assert.equal(runs.length, 1, 'needs the first run');
     const linesBefore = await bomSnapshot();
     const drumsBefore = await drumSnapshot();
@@ -156,5 +159,25 @@ describe('import:masters sequence: BOM over several chunks, then drums, and a cl
     assert.equal((await linksOf(result.boms.batch.batchNumber, 'CableBomLine')).length, 0);
     assert.equal((await linksOf(runs[0].boms.batch.batchNumber, 'CableBomLine')).length, fx.bomLines);
     assert.equal((await linksOf(result.drums.batch.batchNumber, 'DrumMaster')).length, fx.drumCodes.length);
+
+    // The provenance links of the re-applied rows: one per row and batch, UPDATE, holding the first run's row.
+    const steps = [
+      { entityType: 'RawMaterial', codes: fx.rawMaterialCodes, first: runs[0].rawMaterials, second: result.rawMaterials },
+      { entityType: 'CableMaster', codes: fx.cableCodes, first: runs[0].cables, second: result.cables },
+      { entityType: 'DrumMaster', codes: fx.drumCodes, first: runs[0].drums, second: result.drums },
+    ];
+    for (const step of steps) {
+      const firstLinks = await prisma.importRecordLink.findMany({ where: { entityType: step.entityType, batch: { batchNumber: step.first.batch.batchNumber } } });
+      const secondLinks = await prisma.importRecordLink.findMany({ where: { entityType: step.entityType, batch: { batchNumber: step.second.batch.batchNumber } } });
+      assert.equal(firstLinks.length, step.codes.length, `${step.entityType}: the first batch keeps its links`);
+      assert.ok(firstLinks.every((l) => l.operation === 'CREATE'), `${step.entityType}: first run created the rows`);
+      assert.equal(secondLinks.length, step.codes.length, `${step.entityType}: one link per re-applied row`);
+      assert.deepEqual(new Set(secondLinks.map((l) => l.entityId)), new Set(step.codes), `${step.entityType}: links name the same rows`);
+      assert.ok(secondLinks.every((l) => l.operation === 'UPDATE'), `${step.entityType}: a re-run updates, never creates`);
+      assert.ok(
+        secondLinks.every((l) => (l.beforeJson as { sourceBatch?: string } | null)?.sourceBatch === step.first.batch.batchNumber),
+        `${step.entityType}: the before-image is the first run's row (rollback restores it)`,
+      );
+    }
   });
 });
