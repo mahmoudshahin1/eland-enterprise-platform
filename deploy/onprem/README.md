@@ -76,6 +76,14 @@ docker load -i images.tar
 docker compose up -d
 ```
 
+أول تحديث من نسخة قبل الـ volume `energya_storage`: الملفات المرفوعة كانت جوه الحاوية نفسها، وهتختفي لما الحاوية تتعمل من جديد. قبل `up -d` انسخها برّه، وبعده رجّعها:
+
+```bash
+docker cp energya-connect-app:/app/.storage ./storage-backup
+docker compose up -d
+docker cp ./storage-backup/. energya-connect-app:/app/.storage/
+```
+
 البيانات الموجودة في الـ volume تفضل. ملف SQL مش هيتعمله تحميل تاني طالما الـ volume موجود.
 
 ## 5) نسخة احتياطية من السيرفر
