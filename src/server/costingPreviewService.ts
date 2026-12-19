@@ -12,7 +12,9 @@ import { resolveFxRate } from '../domain/currencyConversion';
 import { readMetalPriceDate } from '../domain/cableMetalPriceResolution';
 import { COST_SHEET_BASE_CURRENCY } from '../domain/costing/costSheetTypes';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
+import { readBomScrapChoices } from '../domain/costing/costSheetBomScrap';
 import {
+  costPreviewBomLines,
   costPreviewLine,
   costPreviewTotal,
   costPreviewWarnings,
@@ -20,6 +22,7 @@ import {
   exchangeRateSourceLabel,
   metalSourceLabel,
   metalsUsed,
+  scrapRuleNames,
   type CostPreview,
   type CostPreviewEngineLine,
   type CostPreviewExchangeRate,
@@ -94,9 +97,11 @@ function previewExchangeRates(costed: ComputedInquiryLineCosting[]): CostPreview
   return Array.from(seen.values());
 }
 
-function previewLine(line: CheckedCostingDoneLine) {
+function previewLine(line: CheckedCostingDoneLine, metadata: unknown) {
   const plan = line.prepared?.drumPlan.mapped;
+  const sheet = line.computed?.preview.costSheet;
   return costPreviewLine({
+    lineId: line.lineId,
     lineNumber: line.lineNumber,
     materialNumber: line.materialNumber,
     description: line.cableDescription,
@@ -105,23 +110,32 @@ function previewLine(line: CheckedCostingDoneLine) {
     engine: engineLine(line.computed),
     blocker: line.reason,
     warnings: line.computed ? costPreviewWarnings(line.computed.preview.calculationWarnings, line.computed.preview.gates) : [],
+    bom: sheet?.input ? costPreviewBomLines(sheet.input, sheet.result, readBomScrapChoices(metadata, line.lineId)) : [],
   });
 }
 
-export async function getCostingPreview(inquiryId: string, actor: RequestActor): Promise<CostPreview> {
+/**
+ * The quotation version Costing works on before Costing done, for a Costing user: the same rule as the Costing done
+ * button (the current version, with Costing). Used by the cost preview and by the BOM scrap choice.
+ */
+export async function loadVersionWithCosting(inquiryId: string, actor: RequestActor) {
   const who = requireActor(actor);
   if (!who.roles.costing) throw new QuotationFlowError(COST_PREVIEW_ONLY_COSTING, 'FORBIDDEN');
   const version = await loadVersion(inquiryId);
   if (isVipInquiry(version)) throw new QuotationFlowError(VIP_NOT_ON_PATH, 'INVALID_STATE');
   if (!isV2InquiryMetadata(version.commercialMetadata)) throw new QuotationFlowError(COST_PREVIEW_NOT_V2, 'INVALID_STATE');
-  // The same rule as the Costing done button: the current version, with Costing, for a Costing user.
   const open = version.isCurrent && canJoinPath(version) && version.status !== 'CANCELLED' && version.status !== 'CLOSED';
   if (!open || !availableFlowActions(stateOf(version), who.id, who.roles).includes('costing_complete')) {
     throw new QuotationFlowError(COST_PREVIEW_NOT_AT_COSTING, 'INVALID_STATE');
   }
+  return version;
+}
+
+export async function getCostingPreview(inquiryId: string, actor: RequestActor): Promise<CostPreview> {
+  const version = await loadVersionWithCosting(inquiryId, actor);
 
   const checks = await dryRunCostingDone({ id: version.id, inquiryNumber: version.inquiryNumber }, actor);
-  const lines = checks.lines.map(previewLine);
+  const lines = checks.lines.map((l) => previewLine(l, checks.inquiryMetadata ?? version.commercialMetadata));
   const costed = checks.lines.filter((l) => l.computed && !l.reason).map((l) => l.computed!);
   const { total, complete } = costPreviewTotal(lines, checks.quotationRefusal);
   return {
@@ -137,5 +151,8 @@ export async function getCostingPreview(inquiryId: string, actor: RequestActor):
     quotationBlocker: checks.quotationRefusal,
     metals: previewMetals(costed),
     exchangeRates: previewExchangeRates(costed),
+    scrapRules: scrapRuleNames(
+      checks.lines.map((l) => l.computed?.preview.costSheet?.input).filter((i): i is NonNullable<typeof i> => Boolean(i))
+    ),
   };
 }

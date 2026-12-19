@@ -3837,6 +3837,8 @@ model CostingExchangeRate {
   fromCurrency    String
   toCurrency      String
   rate            Decimal
+  /// CBE buy side of the same pair (base currency per unit); `rate` is the sell side. Null = only one side stored.
+  buyRate         Decimal?
   status          RecordStatus        @default(ACTIVE)
   workflowStatus  CostingConfigStatus @default(DRAFT)
   versionNo       Int                 @default(1)

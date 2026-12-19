@@ -1,7 +1,23 @@
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { resolveExchangeRateCode } from './costingDocumentSequence';
-import { normalizeCostingCurrency } from '../domain/currencyConversion';
+import { normalizeCostingCurrency, parseBuyRateInput } from '../domain/currencyConversion';
+
+function buyRateOrThrow(value: unknown): number | null | undefined {
+  const parsed = parseBuyRateInput(value);
+  if (parsed.ok === false) {
+    const err = new Error(parsed.error);
+    (err as Error & { code: string }).code = 'VALIDATION_ERROR';
+    throw err;
+  }
+  return parsed.value;
+}
+
+/** The buyRate column (migration 20261219120000) as a write field; cast so it compiles before the client is generated again. */
+function buyRateData(value: number | null | undefined): Record<string, Prisma.Decimal | null> {
+  if (value === undefined) return {};
+  return { buyRate: value === null ? null : new Prisma.Decimal(String(value)) };
+}
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -60,6 +76,8 @@ export async function createCostingExchangeRate(
     fromCurrency: string;
     toCurrency: string;
     rate: number | string;
+    /** CBE buy side of the pair (optional); `rate` is the sell side. */
+    buyRate?: number | string | null;
     effectiveFrom?: string;
     effectiveTo?: string;
     sourceReference?: string;
@@ -68,6 +86,7 @@ export async function createCostingExchangeRate(
   actor: { id?: string; name?: string; email?: string }
 ) {
   const prisma = requirePrisma();
+  const buyRate = buyRateOrThrow(data.buyRate);
   const fromCurrency = normalizeCostingCurrency(data.fromCurrency);
   const toCurrency = normalizeCostingCurrency(data.toCurrency);
   if (!fromCurrency || !toCurrency) {
@@ -100,13 +119,14 @@ export async function createCostingExchangeRate(
           fromCurrency,
           toCurrency,
           rate: new Prisma.Decimal(String(rateNum)),
+          ...buyRateData(buyRate),
           effectiveFrom: data.effectiveFrom ? new Date(data.effectiveFrom) : null,
           effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : null,
           sourceReference: data.sourceReference,
           changeNotes: data.changeNotes,
           workflowStatus: 'DRAFT',
           createdBy: actorLabel(actor),
-        },
+        } as Prisma.CostingExchangeRateUncheckedCreateInput,
       });
 
       await appendFxAudit(created.id, 'COSTING_EXCHANGE_RATE_CREATED', actor, undefined, { code });
@@ -129,6 +149,7 @@ export async function updateCostingExchangeRateDraft(
     fromCurrency: string;
     toCurrency: string;
     rate: number | string;
+    buyRate: number | string | null;
     effectiveFrom: string | null;
     effectiveTo: string | null;
     sourceReference: string;
@@ -137,6 +158,7 @@ export async function updateCostingExchangeRateDraft(
   actor: { id?: string; name?: string; email?: string }
 ) {
   const prisma = requirePrisma();
+  const buyRate = buyRateOrThrow(data.buyRate);
   const existing = await prisma.costingExchangeRate.findUnique({ where: { id } });
   if (!existing) {
     const err = new Error('Exchange rate not found.');
@@ -157,6 +179,7 @@ export async function updateCostingExchangeRateDraft(
       ...(data.fromCurrency !== undefined ? { fromCurrency: normalizeCostingCurrency(data.fromCurrency) } : {}),
       ...(data.toCurrency !== undefined ? { toCurrency: normalizeCostingCurrency(data.toCurrency) } : {}),
       ...(data.rate !== undefined ? { rate: new Prisma.Decimal(String(data.rate)) } : {}),
+      ...buyRateData(buyRate),
       ...(data.effectiveFrom !== undefined
         ? { effectiveFrom: data.effectiveFrom ? new Date(data.effectiveFrom) : null }
         : {}),
@@ -166,7 +189,7 @@ export async function updateCostingExchangeRateDraft(
       ...(data.sourceReference !== undefined ? { sourceReference: data.sourceReference } : {}),
       ...(data.changeNotes !== undefined ? { changeNotes: data.changeNotes } : {}),
       updatedBy: actorLabel(actor),
-    },
+    } as Prisma.CostingExchangeRateUpdateInput,
   });
 
   await appendFxAudit(id, 'COSTING_EXCHANGE_RATE_UPDATED', actor, existing, updated);

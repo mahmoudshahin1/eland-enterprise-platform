@@ -1,16 +1,34 @@
-import React from 'react';
-import type { CostPreview, CostPreviewLine } from '../../services/quotationFlowApiService';
+import React, { useState } from 'react';
+import type { BomScrapInput, CostPreview, CostPreviewLine } from '../../services/quotationFlowApiService';
 import { COST_PART_COLUMNS, metalText, metres, money, rateText, totalCaption } from './CostPreviewModel';
+import { CostPreviewBom } from './CostPreviewBom';
 
 /** Line, cable, quantity, the parts, cost per km, line total. */
 const COLUMN_COUNT = 5 + COST_PART_COLUMNS.length;
 
-const LineRow: React.FC<{ line: CostPreviewLine }> = ({ line }) => (
+/** Costing's scrap choice per BOM line (absent: the table is read-only). */
+export interface CostPreviewScrapEditing {
+  saving: boolean;
+  onChange: (lineId: string, input: BomScrapInput) => void;
+}
+
+const LineRow: React.FC<{ line: CostPreviewLine; bomOpen?: boolean; onToggleBom?: () => void }> = ({ line, bomOpen, onToggleBom }) => (
   <tr className="border-t border-[#ccdcec] align-top" data-testid={`cost-preview-line-${line.lineNumber}`}>
     <td className="px-2 py-1.5 tabular-nums">{line.lineNumber}</td>
     <td className="px-2 py-1.5">
       <div className="font-semibold text-[#002f60]">{line.materialNumber ?? 'No cable chosen'}</div>
       {line.description && <div className="max-w-[16rem] truncate text-[12px] text-slate-500" title={line.description}>{line.description}</div>}
+      {onToggleBom && (
+        <button
+          type="button"
+          className="mt-0.5 text-[12px] font-semibold text-[#0050a2] underline"
+          aria-expanded={Boolean(bomOpen)}
+          onClick={onToggleBom}
+          data-testid={`cost-preview-bom-toggle-${line.lineNumber}`}
+        >
+          {bomOpen ? 'Hide BOM and scrap' : 'BOM and scrap'}
+        </button>
+      )}
     </td>
     <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">
       {metres(line.metres)}
@@ -33,8 +51,16 @@ const LineRow: React.FC<{ line: CostPreviewLine }> = ({ line }) => (
 );
 
 /** Each cable with the parts of its cost, its cost per km and line total, and the quotation total. */
-export const CostPreviewTable: React.FC<{ preview: CostPreview }> = ({ preview }) => {
+export const CostPreviewTable: React.FC<{ preview: CostPreview; scrap?: CostPreviewScrapEditing }> = ({ preview, scrap }) => {
   const unit = preview.currency ? ` (${preview.currency})` : '';
+  const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
+  const toggle = (n: number) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(n)) next.delete(n);
+      else next.add(n);
+      return next;
+    });
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[60rem] text-[13px]" data-testid="cost-preview-table">
@@ -52,9 +78,27 @@ export const CostPreviewTable: React.FC<{ preview: CostPreview }> = ({ preview }
           </tr>
         </thead>
         <tbody>
-          {preview.lines.map((line) => (
-            <LineRow key={line.lineNumber} line={line} />
-          ))}
+          {preview.lines.map((line) => {
+            const editable = Boolean(scrap && line.lineId && line.bom && line.bom.length > 0);
+            const isOpen = editable && open.has(line.lineNumber);
+            return (
+              <React.Fragment key={line.lineNumber}>
+                <LineRow line={line} bomOpen={isOpen} onToggleBom={editable ? () => toggle(line.lineNumber) : undefined} />
+                {isOpen && scrap && line.lineId && (
+                  <tr>
+                    <td colSpan={COLUMN_COUNT}>
+                      <CostPreviewBom
+                        line={line}
+                        rules={preview.scrapRules ?? []}
+                        saving={scrap.saving}
+                        onChange={(input) => scrap.onChange(line.lineId!, input)}
+                      />
+                    </td>
+                  </tr>
+                )}
+              </React.Fragment>
+            );
+          })}
         </tbody>
         <tfoot>
           <tr className="border-t-2 border-[#0050a2]" data-testid="cost-preview-total">

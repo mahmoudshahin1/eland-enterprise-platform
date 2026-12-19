@@ -6,6 +6,8 @@
 import type { CostingPreviewResult, MaterialLinePreview } from '../costingOrchestrationService';
 import { computeCostSheetEstimate } from '../../domain/costing/costSheetEstimate';
 import { buildCostSheetGates } from '../../domain/costing/costSheetGates';
+import { cairoDay, costSheetStalenessWarnings, governedRateDates, type CostSheetStaleWarning } from '../../domain/costing/costSheetStaleness';
+import { readMetalPriceDate } from '../../domain/cableMetalPriceResolution';
 import type {
   CostSheetEstimateInput,
   CostSheetEstimateResult,
@@ -48,6 +50,32 @@ export interface CostSheetApplyOutcome {
 }
 
 const LEGACY_GATE = /Gate [123] Failed/;
+
+/**
+ * Old market data (OneFlow checklist): the LME price of each metal the BOM prices from the LME (not a fixed metal
+ * base) should be the previous London business day's, and each rate-table exchange rate used at most 4 days old.
+ */
+function marketStaleness(
+  input: CostSheetEstimateInput,
+  currenciesUsed: readonly string[],
+  args: { request: StructuredCostingRequest; inquiryMetalPricing: InquiryMetalPricing; fxContext: FxConversionContext },
+  now: Date = new Date()
+): CostSheetStaleWarning[] {
+  const inBom = new Set(input.bom.map((b) => b.materialCode));
+  const metals = input.metalBase.mode === 'fixed'
+    ? []
+    : (['CU', 'AL'] as const).filter((m) => input.materials.some((x) => x.metal === m && inBom.has(x.code)));
+  const metalDate = readMetalPriceDate(args.request.commercialMetadata as Record<string, unknown> | undefined);
+  const pricing = args.inquiryMetalPricing;
+  return costSheetStalenessWarnings({
+    today: cairoDay(now),
+    metals: metals.map((metal) => ({
+      metal,
+      date: (metal === 'CU' ? pricing.copperMarketQuoteDate : pricing.aluminiumMarketQuoteDate) ?? metalDate,
+    })),
+    rates: governedRateDates(currenciesUsed, args.fxContext),
+  });
+}
 
 export async function applyCostSheetEngine(
   preview: CostingPreviewResult,
@@ -92,12 +120,16 @@ export async function applyCostSheetEngine(
     : loaded
       ? loaded.loadErrors
       : null;
+  const staleWarnings = loaded?.input
+    ? marketStaleness(loaded.input, outcome && outcome.ok === true ? Object.keys(outcome.result.ratesUsed) : [], args)
+    : [];
   const { gates, bomStatus, fxStatus } = buildCostSheetGates({
     legacyBlockingReasons: legacyReasons,
     engineErrors: outcome ? engineErrors : loaded && loaded.loadErrors.length ? loaded.loadErrors : null,
     loadErrors: outcome ? loaded?.loadErrors ?? [] : [],
     assumedDrumPlan: loaded?.assumedDrumPlan ?? false,
     drumPriceMissing: loaded?.drumPriceMissing ?? false,
+    staleWarnings,
   });
 
   const blocking = [...keptReasons];

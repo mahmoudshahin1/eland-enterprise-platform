@@ -3,7 +3,7 @@
  * plain-words lines for prices, rates, warnings and what stops Costing done, and whether Costing done is on. The
  * numbers and the pass / refuse decision come from the server.
  */
-import type { CostPreview, CostPreviewExchangeRate, CostPreviewMetal, CostPreviewParts } from '../../services/quotationFlowApiService';
+import type { BomScrapInput, CostPreview, CostPreviewBomLine, CostPreviewExchangeRate, CostPreviewMetal, CostPreviewParts } from '../../services/quotationFlowApiService';
 import { costingDoneFix } from '../../domain/costing/costPreview';
 
 export const COST_PREVIEW_LABEL = 'Preview: not saved. Costing done saves and locks it.';
@@ -84,3 +84,32 @@ export function totalCaption(preview: CostPreview): string {
   const priced = preview.lines.filter((l) => l.lineTotal !== null).length;
   return `Total of the lines that can be costed (${priced} of ${preview.lines.length})`;
 }
+
+/** Value of the scrap rule list for "the automatic rule" (a rule name can never be empty or start with two underscores). */
+export const AUTO_RULE_VALUE = '__auto__';
+
+/** The scrap rule list of one BOM line: the automatic rule (named), no rule, then every active rule. */
+export function scrapRuleOptions(line: CostPreviewBomLine, rules: readonly string[]): Array<{ value: string; label: string }> {
+  return [
+    { value: AUTO_RULE_VALUE, label: `Automatic (${line.autoRule || 'no rule'})` },
+    { value: '', label: 'No scrap rule' },
+    ...rules.map((r) => ({ value: r, label: r })),
+  ];
+}
+
+/** The list's value for what the line was costed with: automatic unless Costing chose a rule. */
+export function scrapRuleValue(line: CostPreviewBomLine): string {
+  return line.chosen && line.rule !== line.autoRule ? line.rule : AUTO_RULE_VALUE;
+}
+
+/** What to send when Costing picks a rule or ticks the drum box (the server checks it again). */
+export function bomScrapInput(line: CostPreviewBomLine, change: { ruleValue?: string; drum?: boolean }): BomScrapInput {
+  const ruleValue = change.ruleValue ?? scrapRuleValue(line);
+  return {
+    materialCode: line.materialCode,
+    rule: ruleValue === AUTO_RULE_VALUE ? null : ruleValue,
+    drum: change.drum ?? line.drum,
+  };
+}
+
+export const scrapPercentText = (p: number | null): string => (p == null ? '—' : `${RATE.format(p)} %`);

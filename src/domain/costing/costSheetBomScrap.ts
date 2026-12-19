@@ -1,0 +1,118 @@
+/**
+ * BOM lines of the CostSheet estimate: which unit can be costed, and the scrap choice per BOM line.
+ *
+ * OneFlow lets Costing pick, per BOM line of a cost sheet, the scrap rule and the "scrap from drums" tick, and keeps
+ * both (by material code) when the cable's lines are loaded again. Here the choice is stored per quotation line in the
+ * quotation's commercialMetadata under BOM_SCRAP_META_KEY: { [inquiryLineId]: { [rawMaterialCode]: choice } }.
+ * A material without a stored choice takes the automatic rule (csAutoRule) and no drum scrap.
+ * Pure domain: no Prisma / Express / React.
+ */
+import type { CostSheetGateError } from './costSheetTypes';
+
+export const BOM_SCRAP_META_KEY = 'costSheetBomScrap';
+
+export interface CostSheetBomScrapChoice {
+  /** Scrap rule name; '' = no scrap rule; null = the automatic rule. */
+  rule: string | null;
+  /** True = scrap from the drum plan (standard production length minus the drum length) instead of the rule. */
+  drum: boolean;
+}
+
+export type CostSheetBomScrapChoices = Record<string, CostSheetBomScrapChoice>;
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+const codeKey = (code: string) => code.trim().toUpperCase();
+
+/** Error for a BOM line whose unit is not kg: the line is left out of the cost and Costing done is refused. */
+export function bomUnitNotKgError(code: string, description: string | null | undefined, uom: string | null | undefined): CostSheetGateError {
+  const name = description ? `${code} (${description})` : code;
+  const unit = uom && String(uom).trim() ? String(uom).trim() : 'no unit';
+  return {
+    code: 'BOM_UNIT_NOT_KG',
+    message: `BOM line ${name} is in ${unit}, not kg: it is left out of the cost. Change it to kg per km in the BOM.`,
+    materialCode: code,
+  };
+}
+
+function readChoice(v: unknown): CostSheetBomScrapChoice | null {
+  if (!isRecord(v)) return null;
+  const rule = v.rule === null || v.rule === undefined ? null : typeof v.rule === 'string' ? v.rule : null;
+  return { rule, drum: v.drum === true };
+}
+
+/** The stored choices of one quotation line (keys upper-cased material codes). */
+export function readBomScrapChoices(metadata: unknown, inquiryLineId: string | null | undefined): CostSheetBomScrapChoices {
+  if (!inquiryLineId || !isRecord(metadata)) return {};
+  const all = metadata[BOM_SCRAP_META_KEY];
+  if (!isRecord(all)) return {};
+  const line = all[inquiryLineId];
+  if (!isRecord(line)) return {};
+  const out: CostSheetBomScrapChoices = {};
+  for (const [code, raw] of Object.entries(line)) {
+    const choice = readChoice(raw);
+    if (choice) out[codeKey(code)] = choice;
+  }
+  return out;
+}
+
+/** The scrap rule and drum tick a BOM line is costed with: the stored choice, else the automatic rule. */
+export function resolveBomLineScrap(
+  code: string,
+  autoRule: string,
+  choices: CostSheetBomScrapChoices
+): { rule: string; drum: boolean; chosen: boolean } {
+  const c = choices[codeKey(code)];
+  if (!c) return { rule: autoRule, drum: false, chosen: false };
+  return { rule: c.rule === null ? autoRule : c.rule, drum: c.drum, chosen: true };
+}
+
+export type BomScrapInputCheck =
+  | { ok: true; materialCode: string; choice: CostSheetBomScrapChoice | null }
+  | { ok: false; error: string };
+
+/**
+ * Checks a change Costing asks for. `choice` null in the result means "back to automatic" (rule automatic, no drum
+ * scrap), which removes the stored choice.
+ */
+export function checkBomScrapInput(
+  body: unknown,
+  context: { bomCodes: readonly string[]; ruleNames: readonly string[] }
+): BomScrapInputCheck {
+  if (!isRecord(body)) return { ok: false, error: 'Send the material code, the scrap rule and the drum tick.' };
+  const code = typeof body.materialCode === 'string' ? body.materialCode.trim() : '';
+  if (!code) return { ok: false, error: 'The material code is required.' };
+  const bomCode = context.bomCodes.find((c) => codeKey(c) === codeKey(code));
+  if (!bomCode) return { ok: false, error: `Material ${code} is not in the BOM of this cable.` };
+  if (body.drum !== undefined && typeof body.drum !== 'boolean') return { ok: false, error: 'The drum tick must be true or false.' };
+  const drum = body.drum === true;
+  let rule: string | null;
+  if (body.rule === null || body.rule === undefined) rule = null;
+  else if (typeof body.rule !== 'string') return { ok: false, error: 'The scrap rule must be a rule name.' };
+  else {
+    const name = body.rule.trim();
+    if (name && !context.ruleNames.includes(name)) return { ok: false, error: `Scrap rule ${name} is not an active scrap rule.` };
+    rule = name;
+  }
+  return { ok: true, materialCode: codeKey(bomCode), choice: rule === null && !drum ? null : { rule, drum } };
+}
+
+/** The metadata with one line's choice for one material set (or removed when `choice` is null). Never mutates. */
+export function withBomScrapChoice(
+  metadata: unknown,
+  inquiryLineId: string,
+  materialCode: string,
+  choice: CostSheetBomScrapChoice | null
+): Record<string, unknown> {
+  const meta: Record<string, unknown> = isRecord(metadata) ? { ...metadata } : {};
+  const all: Record<string, unknown> = isRecord(meta[BOM_SCRAP_META_KEY]) ? { ...(meta[BOM_SCRAP_META_KEY] as Record<string, unknown>) } : {};
+  const line: Record<string, unknown> = isRecord(all[inquiryLineId]) ? { ...(all[inquiryLineId] as Record<string, unknown>) } : {};
+  const key = codeKey(materialCode);
+  for (const k of Object.keys(line)) if (codeKey(k) === key) delete line[k];
+  if (choice) line[key] = { rule: choice.rule, drum: choice.drum };
+  if (Object.keys(line).length > 0) all[inquiryLineId] = line;
+  else delete all[inquiryLineId];
+  if (Object.keys(all).length > 0) meta[BOM_SCRAP_META_KEY] = all;
+  else delete meta[BOM_SCRAP_META_KEY];
+  return meta;
+}

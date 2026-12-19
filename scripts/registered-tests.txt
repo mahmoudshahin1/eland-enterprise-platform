@@ -490,3 +490,11 @@ src/domain/customerRequestStage.test.ts
 src/server/customerRequestStage.db.test.ts
 src/server/customerRequestStage.routes.db.test.ts
 src/components/customer/CustomerRequestStageTrack.dom.test.tsx
+scripts/costing/oneflowMarketFetch.test.ts
+src/domain/costing/oneflowMaterialPrices.test.ts
+src/domain/costing/costSheetStaleness.test.ts
+src/domain/costing/costSheetBomScrap.test.ts
+src/domain/costing/salesPriceCostBase.test.ts
+src/server/costing/costSheetFxBuy.test.ts
+src/server/costing/costSheetC1.db.test.ts
+src/components/quotation-flow/CostPreviewScrap.dom.test.tsx

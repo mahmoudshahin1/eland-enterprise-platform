@@ -312,6 +312,8 @@ export interface FxRateRow {
   fromCurrency: string;
   toCurrency: string;
   rate: number;
+  /** The CBE buy side of the pair when OneFlow has it (stored next to the sell rate). */
+  buyRate: number | null;
   basis: 'SELL' | 'BUY';
   rateDate: string | null;
 }
@@ -324,11 +326,13 @@ export function mapFxRates(fx: OneflowFx | null | undefined, basis: 'SELL' | 'BU
   for (const ccy of ['USD', 'EUR', 'GBP'] as const) {
     const rate = toFiniteNumber(fx[ccy]?.[side], Number.NaN);
     if (!Number.isFinite(rate) || rate <= 0) continue;
+    const buy = toFiniteNumber(fx[ccy]?.buy, Number.NaN);
     rows.push({
       code: `FX-${ccy}-${ELAND_BASE_CURRENCY}`,
       fromCurrency: ccy,
       toCurrency: ELAND_BASE_CURRENCY,
       rate,
+      buyRate: Number.isFinite(buy) && buy > 0 ? buy : null,
       basis,
       rateDate: fx.date ?? null,
     });

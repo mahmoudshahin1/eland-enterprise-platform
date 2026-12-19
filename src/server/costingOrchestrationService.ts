@@ -19,6 +19,7 @@ import {
   FxSnapshotEntry,
   GovernedExchangeRateRecord,
   normalizeCostingCurrency,
+  storedBuyRate,
   type FxConversionContext,
 } from '../domain/currencyConversion';
 import { resolveAllExtensionLayers } from './costingExtensionLayers';
@@ -261,6 +262,7 @@ async function loadGovernedExchangeRates(_costingDate: Date): Promise<GovernedEx
     fromCurrency: r.fromCurrency,
     toCurrency: r.toCurrency,
     rate: Number(r.rate),
+    buyRate: storedBuyRate(r),
     effectiveFrom: r.effectiveFrom,
     effectiveTo: r.effectiveTo,
     workflowStatus: r.workflowStatus,

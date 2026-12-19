@@ -12,7 +12,7 @@
 import dotenv from 'dotenv';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import {
   mapEstimateSetting,
   mapFxRates,
@@ -24,6 +24,7 @@ import {
   matchMaterialCodes,
 } from '../src/domain/costing/costSheetImportMapping';
 import { disconnectPrisma, getPrisma } from '../src/server/db';
+import { storedBuyRate } from '../src/domain/currencyConversion';
 import { renderImportReport, type ActionRow, type ImportSummary, type RowAction } from './lib/costSheetImportReport';
 import { DEFAULT_ONEFLOW_DUMP, DEFAULT_ONEFLOW_SEED, loadOneflowCostSheetData } from './lib/oneflowCostSheetSource';
 
@@ -274,7 +275,9 @@ async function importFx(prisma: PrismaClient, data: ReturnType<typeof loadOneflo
       out.push({ item, action: 'skipped', note: `${byCode.code} was edited outside this import` });
       continue;
     }
-    const action: RowAction = !byCode ? 'create' : same(byCode.rate, fx.rate) ? 'unchanged' : 'update';
+    const storedBuy = byCode ? storedBuyRate(byCode) : null;
+    const buySame = fx.buyRate === null ? storedBuy === null : storedBuy !== null && same(storedBuy, fx.buyRate);
+    const action: RowAction = !byCode ? 'create' : same(byCode.rate, fx.rate) && buySame ? 'unchanged' : 'update';
     if (apply && action === 'create') {
       await prisma.costingExchangeRate.create({
         data: {
@@ -284,12 +287,19 @@ async function importFx(prisma: PrismaClient, data: ReturnType<typeof loadOneflo
           fromCurrency: fx.fromCurrency,
           toCurrency: fx.toCurrency,
           rate: fx.rate,
+          // buyRate: column of migration 20261219120000 (cast until the Prisma client is generated again).
+          buyRate: fx.buyRate,
           effectiveFrom: today,
           ...auditActive(now),
-        },
+        } as Prisma.CostingExchangeRateUncheckedCreateInput,
       });
     }
-    if (apply && action === 'update' && byCode) await prisma.costingExchangeRate.update({ where: { id: byCode.id }, data: { rate: fx.rate, updatedBy: ACTOR } });
+    if (apply && action === 'update' && byCode) {
+      await prisma.costingExchangeRate.update({
+        where: { id: byCode.id },
+        data: { rate: fx.rate, buyRate: fx.buyRate, updatedBy: ACTOR } as Prisma.CostingExchangeRateUpdateInput,
+      });
+    }
     out.push({ item, action });
   }
   return out;

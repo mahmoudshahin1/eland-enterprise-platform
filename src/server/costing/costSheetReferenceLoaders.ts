@@ -26,17 +26,24 @@ function prismaOrThrow() {
 const ACTIVE_WORKFLOW = ['ACTIVE', 'APPROVED'] as const;
 export { ACTIVE_WORKFLOW };
 
-/** Base-currency-per-unit rates for every currency code, through the governed table / inquiry rule. */
+/**
+ * Base-currency-per-unit rates for every currency code, through the governed table / inquiry rule. A rate-table row
+ * that stores the CBE buy side gives a real BUY rate; any other rate (no buy side stored, or a rate typed on the
+ * quotation) uses its one rate for both sides, and its code is added to `buyMissing` when given.
+ */
 export function resolveFxTable(
   currencies: Iterable<string>,
-  fxContext: FxConversionContext
+  fxContext: FxConversionContext,
+  buyMissing?: string[]
 ): Record<string, CostSheetFxRate> {
   const fx: Record<string, CostSheetFxRate> = {};
   for (const raw of new Set(Array.from(currencies, (c) => String(c || '').trim().toUpperCase()).filter(Boolean))) {
     if (isBaseCurrency(raw)) continue;
     const r = resolveFxRate(raw, COST_SHEET_BASE_CURRENCY, fxContext);
-    // CostingExchangeRate stores one (SELL) rate per pair; BUY falls back to the same rate.
-    if (r.ok) fx[raw] = { sell: r.resolution.rate, buy: r.resolution.rate };
+    if (!r.ok) continue;
+    const buy = r.resolution.buyRate;
+    if (buy == null && buyMissing) buyMissing.push(raw);
+    fx[raw] = { sell: r.resolution.rate, buy: buy ?? r.resolution.rate };
   }
   return fx;
 }

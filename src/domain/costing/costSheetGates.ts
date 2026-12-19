@@ -3,6 +3,7 @@
  * costingEngine.evaluateCostingGates) and prices, fx, drums (from the CostSheet engine outcome).
  */
 import type { CostSheetGateCode, CostSheetGateError } from './costSheetTypes';
+import type { CostSheetStaleWarning } from './costSheetStaleness';
 
 export type CostSheetGateName = 'engineering' | 'bom' | 'rawMaterials' | 'prices' | 'fx' | 'drums';
 export type CostSheetGateStatus = 'PASS' | 'BLOCKED' | 'WARN';
@@ -22,6 +23,8 @@ export interface CostSheetGateInput {
   loadErrors: readonly CostSheetGateError[];
   assumedDrumPlan: boolean;
   drumPriceMissing: boolean;
+  /** Old LME / exchange-rate dates: a passing prices / fx gate becomes a warning (never a block). */
+  staleWarnings?: readonly CostSheetStaleWarning[];
 }
 
 const PRICE_CODES: ReadonlySet<CostSheetGateCode> = new Set([
@@ -43,6 +46,15 @@ function legacyGate(gate: CostSheetGateName, marker: string, passMessage: string
   return hits.length
     ? { gate, status: 'BLOCKED', message: hits.join(' '), codes: [marker.replace(/\s+/g, '_').toUpperCase()] }
     : { gate, status: 'PASS', message: passMessage, codes: [] };
+}
+
+/** A passing gate becomes a warning carrying the age messages of `code`. */
+function warnWhenStale(gate: CostSheetGateResult, stale: readonly CostSheetStaleWarning[], code: CostSheetStaleWarning['code']): void {
+  const hits = stale.filter((w) => w.code === code);
+  if (gate.status !== 'PASS' || hits.length === 0) return;
+  gate.status = 'WARN';
+  gate.message = hits.map((w) => w.message).join(' ');
+  gate.codes = [code];
 }
 
 function engineGate(
@@ -82,6 +94,17 @@ export function buildCostSheetGates(input: CostSheetGateInput): {
     engineGate('fx', errors, (e) => e.code === 'FX_NOT_CONFIGURED', 'Exchange rates are configured.'),
     drums,
   ];
+  // A BOM line in a unit other than kg cannot be costed from a price per tonne: the BOM gate blocks.
+  const unitErrors = (errors ?? []).filter((e) => e.code === 'BOM_UNIT_NOT_KG');
+  if (unitErrors.length > 0) {
+    const bom = gates[1];
+    const text = unitErrors.map((e) => e.message).join(' ');
+    bom.message = bom.status === 'BLOCKED' ? `${bom.message} ${text}` : text;
+    bom.status = 'BLOCKED';
+    bom.codes = Array.from(new Set([...bom.codes, 'BOM_UNIT_NOT_KG']));
+  }
+  warnWhenStale(gates[3], input.staleWarnings ?? [], 'LME_STALE');
+  warnWhenStale(gates[4], input.staleWarnings ?? [], 'FX_STALE');
   return {
     gates,
     bomStatus: gates[1].status === 'BLOCKED' ? 'BLOCKED' : 'READY',

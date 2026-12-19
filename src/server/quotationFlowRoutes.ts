@@ -50,6 +50,7 @@ import { getSalesDashboard } from './salesDashboardService';
 import { changeQuotationSalesOwner } from './quotationSalesOwnerService';
 import { resolveLegacyInquiryParam } from './legacyInquiryNumber';
 import { getCostingPreview } from './costingPreviewService';
+import { setCostingBomScrapChoice } from './costing/costSheetBomScrapService';
 
 export const quotationFlowRouter = Router();
 // Item 6: an old INQ number of a renumbered Sales quotation still opens it.
@@ -141,6 +142,11 @@ quotationFlowRouter.get('/quotations/:id', route((req, actor) => getQuotationFlo
 quotationFlowRouter.post('/quotations/:id/actions', route((req, actor) => runQuotationFlowAction(req.params.id, req.body || {}, actor)));
 // Costing's cost preview before Costing done: computed on request, saves and locks nothing.
 quotationFlowRouter.get('/quotations/:id/cost-preview', route((req, actor) => getCostingPreview(req.params.id, actor)));
+// Costing's scrap rule / scrap-from-drums choice for one BOM line of a cable line, kept for the costing and Costing done.
+quotationFlowRouter.put(
+  '/quotations/:id/lines/:lineId/bom-scrap',
+  route((req, actor) => setCostingBomScrapChoice(req.params.id, req.params.lineId, req.body || {}, actor))
+);
 quotationFlowRouter.patch('/quotations/:id/routing', route((req, actor) => setQuotationRouting(req.params.id, req.body || {}, actor)));
 quotationFlowRouter.post('/quotations/:id/sales-owner', route((req, actor) => changeQuotationSalesOwner(req.params.id, req.body || {}, actor)));
 

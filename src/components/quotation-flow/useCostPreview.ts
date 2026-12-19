@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { flowErrorMessage, quotationFlowApi, type CostPreview } from '../../services/quotationFlowApiService';
+import { flowErrorMessage, quotationFlowApi, type BomScrapInput, type CostPreview } from '../../services/quotationFlowApiService';
 
 /**
  * Costing's cost preview of one quotation, run on request (Run preview): the server runs the Costing done checks
@@ -10,6 +10,8 @@ export function useCostPreview(token: string, inquiryId: string, reloadKey?: num
   const [preview, setPreview] = useState<CostPreview | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [savingScrap, setSavingScrap] = useState(false);
+  const [scrapError, setScrapError] = useState<string | null>(null);
   const seq = useRef(0);
 
   useEffect(() => {
@@ -17,6 +19,7 @@ export function useCostPreview(token: string, inquiryId: string, reloadKey?: num
     setPreview(null);
     setError(null);
     setLoading(false);
+    setScrapError(null);
   }, [inquiryId, reloadKey]);
 
   const run = useCallback(async () => {
@@ -35,5 +38,23 @@ export function useCostPreview(token: string, inquiryId: string, reloadKey?: num
     }
   }, [token, inquiryId]);
 
-  return { preview, loading, error, run };
+  /** Saves Costing's scrap choice for one BOM line, then works the preview out again with it. */
+  const saveScrap = useCallback(
+    async (lineId: string, input: BomScrapInput) => {
+      setSavingScrap(true);
+      setScrapError(null);
+      try {
+        await quotationFlowApi.setBomScrap(token, inquiryId, lineId, input);
+      } catch (e) {
+        setScrapError(flowErrorMessage(e, 'The scrap choice could not be saved. Try again.'));
+        return;
+      } finally {
+        setSavingScrap(false);
+      }
+      await run();
+    },
+    [token, inquiryId, run]
+  );
+
+  return { preview, loading, error, run, savingScrap, scrapError, saveScrap };
 }
