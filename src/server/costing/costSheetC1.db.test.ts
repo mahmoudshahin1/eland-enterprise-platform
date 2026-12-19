@@ -143,7 +143,7 @@ describe('C1: BOM scrap choice, non-kg BOM lines, exchange-rate buy side', { ski
     await persistV2QuotationPricing(inquiryId, people.sales, {});
     const qLine = await prisma.commercialQuotationLine.findFirstOrThrow({ where: { inquiryLineId: lineIds[0], quotation: { isCurrent: true } }, include: { pricingSnapshot: true } });
     assert.equal(Number(qLine.materialCost), Number(run.materialCost), 'the line still shows its material cost');
-    assert.equal(Number(qLine.pricingSnapshot!.materialCost), Number(run.manufacturingCost), 'the price is built on the cost with overheads');
+    assert.equal(Number(qLine.pricingSnapshot!.materialCost), Number(run.materialCost), 'the snapshot keeps recording the material cost');
     // The fixture's approved rule: 20 % gross margin for this customer and cable.
     assert.ok(Math.abs(Number(qLine.sellingPrice) - Number(run.manufacturingCost) / 0.8) <= 0.01, `${qLine.sellingPrice} vs ${Number(run.manufacturingCost) / 0.8}`);
   });

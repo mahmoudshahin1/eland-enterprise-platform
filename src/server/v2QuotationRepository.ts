@@ -744,7 +744,8 @@ export async function persistV2QuotationPricing(
     }
     totalMaterialCost += matCost > 0 ? matCost : 0;
     // Owner decision (OneFlow): the price is built on materials + drums with the overheads when the CostSheet engine
-    // costed the line; other runs keep their material cost as the base.
+    // costed the line (the run's manufacturingCost); other runs keep their material cost as the base. The snapshot and
+    // the line keep recording the material cost, as before.
     const runBase = readinessLine?.costingRun ? salesPriceCostBase(readinessLine.costingRun) : null;
     const costBase = runBase?.basis === 'COSTSHEET_COST' ? runBase.cost : matCost;
 
@@ -788,7 +789,7 @@ export async function persistV2QuotationPricing(
         costingRunId: readinessLine?.costingRun?.id || line.costingRunId,
         v2CostingCalculationId: readinessLine?.costingCalculation?.id || line.costingCalculationId,
         drumPlanId: readinessLine?.handoff?.drumPlanId ?? line.v2DrumPlanId,
-        materialCost: costBase,
+        materialCost: matCost,
         currency: result.currency,
         pricingRuleId: result.pricingRuleId || null,
         pricingRuleRevision: result.pricingRuleRevision || 1,
@@ -806,7 +807,7 @@ export async function persistV2QuotationPricing(
         approvalReason: result.approvalReason,
       },
       update: {
-        materialCost: costBase,
+        materialCost: matCost,
         costingRunId: readinessLine?.costingRun?.id || line.costingRunId,
         v2CostingCalculationId: readinessLine?.costingCalculation?.id || line.costingCalculationId,
         drumPlanId: readinessLine?.handoff?.drumPlanId ?? line.v2DrumPlanId,
