@@ -59,3 +59,18 @@ export function linesPricedWithCostingFreight(
       .map((l) => l.inquiryLineId)
   );
 }
+
+/**
+ * The costing calculation a price used, recorded on its pricing snapshot (v2CostingCalculationId): the run's own
+ * calculation when the price was built from a costing run; otherwise the calculation the line's material cost came
+ * from (the inquiry line's costingCalculationId), never another calculation of the line such as the newest V2 one.
+ * null when unknown, so no freight coverage is claimed for the price.
+ */
+export function pricedCostingCalculationId(input: {
+  runCostingCalculationId?: string | null;
+  pricedFromRun: boolean;
+  lineCostingCalculationId?: string | null;
+}): string | null {
+  if (input.pricedFromRun) return input.runCostingCalculationId || null;
+  return input.lineCostingCalculationId || null;
+}

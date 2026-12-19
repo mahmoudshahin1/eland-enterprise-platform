@@ -3,6 +3,7 @@
  */
 
 import { costingEngineOf, freightForPrice, salesPriceCostBase, withFreightOnTop } from '../domain/costing/salesPriceCostBase';
+import { pricedCostingCalculationId } from '../domain/costing/costSheetFreightPolicy';
 import {
   offerLineToleranceLabel,
   offerToleranceClauseText,
@@ -185,6 +186,7 @@ async function loadLineReadinessInputs(
       lineId: line.id,
       lineNumber: line.lineNumber,
       lineStatus: line.status,
+      inquiryLineCostingCalculationId: line.costingCalculationId ?? null,
       materialNumber: line.materialNumber,
       importedCable: await loadImportedCableCalculationEvidence(line.materialNumber),
       pendingNewCableMaterialNumber: line.materialNumber ? null : lineNewCablePending(line.configurationPayload)?.materialNumber ?? null,
@@ -756,9 +758,12 @@ export async function persistV2QuotationPricing(
     const costBase = runBase?.basis === 'COSTSHEET_COST' ? runBase.cost : matCost;
     // The costing calculation this price used (the run's own when priced from a run): the financial offer reads it to
     // know which shipment groups' freight is already in the price.
-    const pricedCalculationId = readinessLine?.costingRun
-      ? readinessLine.costingRun.costingCalculationId ?? null
-      : readinessLine?.costingCalculation?.id || line.costingCalculationId;
+    // Without a run: the calculation the line's material cost came from (the inquiry line's own), else none.
+    const pricedCalculationId = pricedCostingCalculationId({
+      pricedFromRun: Boolean(readinessLine?.costingRun),
+      runCostingCalculationId: readinessLine?.costingRun?.costingCalculationId,
+      lineCostingCalculationId: readinessLine?.inquiryLineCostingCalculationId,
+    });
 
     const customerId = quotation.customerMasterId || quotation.customerId;
     const context = await loadPricingResolutionContext(customerId, line.materialNumber);

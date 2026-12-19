@@ -23,6 +23,9 @@ import { priceQuotation } from '../commercialPricingRepository';
 import { createFinancialOfferSnapshot } from '../financialOfferSnapshotRepository';
 import { createV2QuotationDraft, persistV2QuotationPricing } from '../v2QuotationRepository';
 import { attachInquiryCommercialPricing } from '../commercialLinePricingAttach';
+import { Prisma } from '@prisma/client';
+import { DomainError } from '../../platform/errors/domainError';
+import { V2_COSTING_WORKFLOW_CHANNEL } from '../../domain/v2CostingRequestService';
 import { resolveInquiryCommercialTotals } from '../../domain/inquiryGrandTotal';
 import { dateOnlyToUtc } from '../../domain/shippingCostCanonical';
 import { CostingDoneChangedError, costingDoneMetadataPatch, prepareCostingDone } from '../quotationFlowCostingDone';
@@ -298,7 +301,8 @@ describe('C1 follow-ups: cost base from the inquiry, kept drum tick, Costing don
 
     // The Eland (VIP) screen: no sea-freight estimate on top of that offer.
     const screen = await attachInquiryCommercialPricing(await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: vip.id }, include: { lines: true } }));
-    assert.deepEqual(screen.commercialFreightCoverage, { allGroupsCosted: true, costedContainers: 1, offerShipmentTotal: 0 });
+    assert.deepEqual(screen.commercialFreightCoverage, { allGroupsCosted: true, costedContainers: 1, offerShipmentTotal: 0, pricedFreight: 0, estimatedContainers: 0 });
+    assert.equal(resolveInquiryCommercialTotals({ productsTotal: 1, freightCoverage: screen.commercialFreightCoverage }).freightIncludedInPrices, true);
     const totals = resolveInquiryCommercialTotals({ productsTotal: screen.commercialProductsTotal, containerType: '40HQ', destination: 'Doncaster', containerCount: 1, freightCoverage: screen.commercialFreightCoverage });
     assert.equal(totals.freightTotal, 0);
     assert.ok(Math.abs(Number(totals.grandTotal) - expected) <= 0.01, `screen grand total ${totals.grandTotal}`);
@@ -374,6 +378,179 @@ describe('C1 follow-ups: cost base from the inquiry, kept drum tick, Costing don
     assert.ok(Math.abs(Number(offer.snapshot.inquiryTotal) - expected) <= 0.01, `offer total ${offer.snapshot.inquiryTotal} = price + shipping once`);
 
     await dropShipment(inquiryId);
+  });
+
+  /**
+   * An Eland (VIP) inquiry priced from a CostSheet costing (with the container-study freight when `withFreight`), one
+   * ENTIRE_INQUIRY shipment group pinned at 2,800 USD, ready for createFinancialOfferSnapshot.
+   */
+  async function vipPricedWithPinnedGroup(tag: string, withFreight: boolean) {
+    const m = masters!;
+    const prisma = getPrisma()!;
+    const { lineIds } = await quotationWithCosting(
+      stamp,
+      `${tag}SRC`,
+      [{ materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] }],
+      { sales: people.sales, engineer: people.engineer }
+    );
+    const source = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineIds[0] } });
+    await runQuotationFlowAction(source.inquiryId, { action: 'costing_complete' }, people.costing);
+    const costed = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineIds[0] } });
+    const calc = await prisma.costingCalculation.findUniqueOrThrow({ where: { id: costed.costingCalculationId! } });
+    const out = (calc.outputSnapshot ?? {}) as Record<string, unknown>;
+    const costSheet = (out.costSheet ?? {}) as Record<string, unknown>;
+    await prisma.costingCalculation.update({
+      where: { id: calc.id },
+      data: {
+        outputSnapshot: {
+          ...out,
+          freightIncluded: withFreight,
+          costSheet: { ...costSheet, freightIncluded: withFreight, result: { ...((costSheet.result ?? {}) as Record<string, unknown>), shipping: withFreight ? 125 : 0, quoteCurrency: 'USD' } },
+        } as never,
+      },
+    });
+    const vip = await prisma.commercialInquiry.create({
+      data: {
+        inquiryNumber: `INQ-${stamp}-${tag}`,
+        customerId: `C-${stamp}`,
+        customerName: `Customer ${stamp}`,
+        inquiryGroupKey: `INQ-${stamp}-${tag}`,
+        currency: 'USD',
+        createdBy: people.sales.name,
+        commercialMetadata: { inquiryProcessCode: 'VIP_FAST_TRACK', inquiryProcessSource: 'CUSTOMER_OVERRIDE' },
+        lines: {
+          create: [
+            {
+              lineNumber: 1,
+              materialNumber: m.material,
+              cableDescription: `VIP cable ${stamp} ${tag}`,
+              requestedLengthMeters: 1000,
+              requestedQuantity: 1,
+              status: 'COSTING_READY',
+              costingRunId: costed.costingRunId,
+              costingCalculationId: calc.id,
+              materialCost: costed.materialCost,
+              materialCostCurrency: 'USD',
+            },
+          ],
+        },
+      },
+    });
+    const group = await prisma.containerShipmentGroup.create({
+      data: { inquiryId: vip.id, groupCode: `G-${tag}-${up}`.slice(0, 40), deliveryAllocationMode: 'ENTIRE_INQUIRY', incotermCode: 'CFR' },
+    });
+    await createQuotationFromInquiry({ inquiryId: vip.id }, people.sales);
+    const quotation = await prisma.commercialQuotation.findFirstOrThrow({ where: { inquiryId: vip.id, isCurrent: true } });
+    await priceQuotation(quotation.id, {}, people.sales);
+    const qLine = await prisma.commercialQuotationLine.findFirstOrThrow({ where: { quotationId: quotation.id }, include: { pricingSnapshot: true } });
+    const pinned = await pinShipmentCost(vip.id, group.id, 2800);
+    const pins = { inquiryId: vip.id, commercialPricingSnapshotIds: [qLine.pricingSnapshot!.id], shipmentCostSnapshotIds: [pinned.snapshot.id] };
+    const cleanup = async () => {
+      await dropShipment(vip.id);
+      await prisma.commercialQuotation.deleteMany({ where: { inquiryId: vip.id } });
+      await prisma.commercialInquiryLine.updateMany({ where: { inquiryId: vip.id }, data: { costingRunId: null, costingCalculationId: null } });
+    };
+    return { inquiryId: vip.id, quotationId: quotation.id, pins, cleanup };
+  }
+
+  it('an offer made before the freight notes, with the same pins, is made again once and then reused', async () => {
+    const prisma = getPrisma()!;
+    const vip = await vipPricedWithPinnedGroup('RECR', true);
+    const first = await createFinancialOfferSnapshot(vip.pins, people.sales);
+    assert.equal(first.created, true);
+    assert.equal(Number(first.snapshot.shipmentTotal), 0, 'the costed group adds 0');
+    // The offer as it was stored before the notes: no FREIGHT_IN_PRODUCT_PRICES note, the group's freight in the total.
+    await prisma.financialOfferSnapshot.update({
+      where: { id: first.snapshot.id },
+      data: { warningsJson: Prisma.JsonNull, shipmentTotal: 2800, inquiryTotal: Number(first.snapshot.productsTotal) + 2800 },
+    });
+    const remade = await createFinancialOfferSnapshot(vip.pins, people.sales);
+    assert.equal(remade.created, true, 'same pins, but the stored freight differs: made again');
+    assert.equal(remade.snapshot.versionNo, first.snapshot.versionNo + 1);
+    assert.equal(Number(remade.snapshot.shipmentTotal), 0);
+    assert.equal(remade.snapshot.shipmentLines[0].freightInProductPrices, true, 'with the note this time');
+    const old = await prisma.financialOfferSnapshot.findUniqueOrThrow({ where: { id: first.snapshot.id } });
+    assert.equal(old.isCurrent, false, 'the older offer is superseded');
+
+    const reused = await createFinancialOfferSnapshot(vip.pins, people.sales);
+    assert.equal(reused.created, false, 'nothing changed since: reused');
+    assert.equal(reused.snapshot.id, remade.snapshot.id);
+    assert.equal(await prisma.financialOfferSnapshot.count({ where: { inquiryId: vip.inquiryId } }), 2, 'made again once only');
+    await vip.cleanup();
+  });
+
+  it('an offer whose freight did not change gives no new version (freight not in the prices)', async () => {
+    const prisma = getPrisma()!;
+    const vip = await vipPricedWithPinnedGroup('SAME', false);
+    const first = await createFinancialOfferSnapshot(vip.pins, people.sales);
+    assert.equal(first.created, true);
+    assert.equal(Number(first.snapshot.shipmentTotal), 2800, 'the pinned group adds its real cost');
+    assert.equal(first.snapshot.shipmentLines[0].freightInProductPrices, false);
+    const again = await createFinancialOfferSnapshot(vip.pins, people.sales);
+    assert.equal(again.created, false);
+    assert.equal(again.snapshot.id, first.snapshot.id);
+    assert.equal(again.snapshot.versionNo, first.snapshot.versionNo);
+    assert.equal(await prisma.financialOfferSnapshot.count({ where: { inquiryId: vip.inquiryId } }), 1);
+    await vip.cleanup();
+  });
+
+  it('a SUBMITTED quotation is refused: its offer is not made again, even without the freight notes', async () => {
+    const prisma = getPrisma()!;
+    const vip = await vipPricedWithPinnedGroup('SUBM', true);
+    const first = await createFinancialOfferSnapshot(vip.pins, people.sales);
+    await prisma.financialOfferSnapshot.update({ where: { id: first.snapshot.id }, data: { warningsJson: Prisma.JsonNull, shipmentTotal: 2800 } });
+    await prisma.commercialQuotation.update({ where: { id: vip.quotationId }, data: { status: 'SUBMITTED' } });
+    await assert.rejects(
+      () => createFinancialOfferSnapshot(vip.pins, people.sales),
+      (err: unknown) => err instanceof DomainError && err.details?.issueCode === 'PRICING_SNAPSHOT_REQUIRED'
+    );
+    const offers = await prisma.financialOfferSnapshot.findMany({ where: { inquiryId: vip.inquiryId } });
+    assert.equal(offers.length, 1, 'no new version');
+    assert.equal(offers[0].isCurrent, true);
+    assert.equal(Number(offers[0].shipmentTotal), 2800, 'the submitted offer is left as it was');
+    await vip.cleanup();
+  });
+
+  it('the V2 Price records the inquiry line costing its cost came from, and none when unknown (no run attached)', async () => {
+    const prisma = getPrisma()!;
+    const { inquiryId, lineIds } = await quotationWithCosting(
+      stamp,
+      'V2NORUN',
+      [{ materialNumber: masters!.material, drums: [{ drumCode: masters!.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] }],
+      { sales: people.sales, engineer: people.engineer }
+    );
+    await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    const line = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineIds[0] } });
+    await createV2QuotationDraft(inquiryId, people.sales, {});
+    // No costing run attached: the price is built on the line's stored material cost.
+    await prisma.commercialInquiryLine.update({ where: { id: line.id }, data: { costingRunId: null } });
+    await prisma.commercialQuotationLine.updateMany({ where: { inquiryLineId: line.id }, data: { costingRunId: null, materialCost: line.materialCost } });
+    // A newer V2-channel calculation of the line that the cost did not come from.
+    const own = await prisma.costingCalculation.findUniqueOrThrow({ where: { id: line.costingCalculationId! } });
+    const newer = await prisma.costingCalculation.create({
+      data: {
+        calculationNumber: `${own.calculationNumber}-N`,
+        inquiryId: own.inquiryId,
+        inquiryLineId: line.id,
+        materialNumber: own.materialNumber,
+        costingDate: new Date(),
+        // LOCKED and newest on the V2 channel: the Price readiness takes it as the line's V2 costing.
+        status: 'LOCKED',
+        workflowChannel: V2_COSTING_WORKFLOW_CHANNEL,
+        outputSnapshot: { costingEngine: 'COSTSHEET', freightIncluded: true },
+      },
+    });
+    await persistV2QuotationPricing(inquiryId, people.sales, {});
+    const priced = await prisma.commercialQuotationLine.findFirstOrThrow({ where: { inquiryLineId: line.id, quotation: { isCurrent: true } }, include: { pricingSnapshot: true } });
+    assert.equal(priced.pricingSnapshot!.v2CostingCalculationId, own.id, `the line's own costing, not the newer ${newer.id}`);
+
+    await prisma.commercialInquiryLine.update({ where: { id: line.id }, data: { costingCalculationId: null } });
+    await persistV2QuotationPricing(inquiryId, people.sales, {});
+    const unknown = await prisma.commercialQuotationLine.findFirstOrThrow({ where: { inquiryLineId: line.id, quotation: { isCurrent: true } }, include: { pricingSnapshot: true } });
+    assert.equal(unknown.pricingSnapshot!.v2CostingCalculationId, null, 'unknown: none recorded, so no freight coverage is claimed');
+    await prisma.commercialPricingSnapshot.updateMany({ where: { v2CostingCalculationId: newer.id }, data: { v2CostingCalculationId: null } });
+    await prisma.commercialQuotationLine.updateMany({ where: { costingCalculationId: newer.id }, data: { costingCalculationId: null } });
+    await prisma.costingCalculation.delete({ where: { id: newer.id } }).catch(() => undefined);
   });
 
   it('a ticked line keeps its tick and may change its rule after the standard lengths were cleared; a new tick is refused', async () => {

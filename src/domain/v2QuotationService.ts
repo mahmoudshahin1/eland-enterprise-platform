@@ -62,6 +62,11 @@ export interface V2LineReadinessInput {
   commercialCuttingLengthM?: number | null;
   /** Drum code already stored on the commercial line. */
   commercialDrumCode?: string | null;
+  /**
+   * The inquiry line's own costing calculation: the one its material cost came from (Costing done writes both). Not the
+   * newest V2-channel calculation (costingCalculation), which may be a later, unused one.
+   */
+  inquiryLineCostingCalculationId?: string | null;
   costingCalculation?: {
     id: string;
     calculationNumber?: string | null;

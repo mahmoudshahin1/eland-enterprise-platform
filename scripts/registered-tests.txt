@@ -511,3 +511,9 @@ src/server/market/marketPriceJobs.test.ts
 src/server/market/marketPriceRoutes.test.ts
 src/server/market/marketPriceStore.db.test.ts
 src/components/market/MarketPriceRefreshBar.dom.test.tsx
+src/domain/offerFreightCoverage.test.ts
+src/server/commercialLinePricingAttach.test.ts
+src/server/inquiryExportCommercialTotals.test.ts
+src/components/inquiry-quotation/VipFreightInCablePrices.dom.test.tsx
+src/components/customer/CustomerFinancialOfferPanel.dom.test.tsx
+src/domain/commercialOfferDocumentFreight.test.ts

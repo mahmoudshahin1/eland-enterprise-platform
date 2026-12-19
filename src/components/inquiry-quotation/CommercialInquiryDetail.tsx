@@ -203,6 +203,7 @@ import { formatCommercialPriceAmount } from '../../domain/commercialLinePricingD
 import {
   inquiryCommercialFiguresPending,
   resolveInquiryCommercialTotals,
+  inquiryFreightLabel,
   resolveSubmittedProductsTotal,
 } from '../../domain/inquiryGrandTotal';
 import { Badge, StatusBadge } from '../ui/Badge';
@@ -3656,6 +3657,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             currency={inquiry.currency || 'USD'}
             productsTotal={commercialFiguresPending || commercialTotals.productsTotal == null ? null : Number(commercialTotals.productsTotal)}
             freightTotal={commercialFiguresPending || commercialTotals.freightTotal == null ? null : Number(commercialTotals.freightTotal)}
+            freightIncludedInPrices={commercialTotals.freightIncludedInPrices}
             grandTotal={commercialFiguresPending || commercialTotals.grandTotal == null ? null : Number(commercialTotals.grandTotal)}
             metalBasisDate={headerForm?.metalPriceDate || null}
             validUntil={v2Quotation?.validUntil || null}
@@ -3904,7 +3906,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                     <div>
                       <span className="text-slate-400 block text-[11px]">Sea Freight:</span>
                       <span className="font-bold text-base text-slate-800 font-mono">
-                        {commercialTotals.freightTotal == null ? '—' : formatCommercialMoney(commercialTotals.freightTotal)}
+                        {inquiryFreightLabel(commercialTotals, formatCommercialMoney) ?? '—'}
                       </span>
                     </div>
                     <div>
@@ -4215,6 +4217,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   savedContainerCount={preferredContainerCount}
                   productsTotal={submittedProductsTotal}
                   currency={inquiry.currency}
+                  freightCoverage={inquiry.commercialFreightCoverage ?? null}
                   onSelectContainerType={(t, count) => {
                     setPreferredContainerType(t);
                     setPreferredContainerCount(count);
@@ -4279,13 +4282,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   ? null
                   : `${Number(inquiry.commercialProductsTotal).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${inquiry.currency}`
           }
-          freightCostLabel={
-            commercialFiguresPending
-              ? '—'
-              : commercialTotals.freightTotal == null
-                ? null
-                : formatCommercialMoney(commercialTotals.freightTotal)
-          }
+          freightCostLabel={commercialFiguresPending ? '—' : inquiryFreightLabel(commercialTotals, formatCommercialMoney)}
           grandTotalLabel={
             commercialFiguresPending
               ? '—'
@@ -4310,6 +4307,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           recalculationRequired={inquiry.commercialValueState === 'RECALCULATION_REQUIRED'}
           totalsPending={commercialFiguresPending}
           freightValue={commercialFiguresPending ? null : commercialTotals.freightTotal}
+          freightIncludedInPrices={commercialTotals.freightIncludedInPrices}
           grandTotalValue={commercialFiguresPending ? null : commercialTotals.grandTotal}
           incoterm={headerForm?.incoterms || inquiry.incoterms || ''}
           containerType={preferredContainerType || '20STD'}
