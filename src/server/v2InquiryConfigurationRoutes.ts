@@ -70,6 +70,7 @@ import {
   assertCanViewContainerStudy,
 } from './rbac';
 import { requireCostingInquiryAuth } from './costingInquiryAuth';
+import { closeSalesQuotationAsLost, getCustomerReplyState, recordCustomerReplyOnBehalf } from './customerReplyOnBehalfService';
 import { assertMayViewLineCostBreakdown } from './lineCostingAccess';
 import {
   createContainerStudy,
@@ -755,6 +756,39 @@ v2InquiryConfigurationRouter.post('/:id/quotation/customer-decision', async (req
       reason: body.reason,
     });
     res.json({ quotation: actor.userType === 'customer' ? projectCustomerQuotation(quotation as unknown as Record<string, unknown>) : quotation });
+  } catch (err) {
+    handleErr(err, res);
+  }
+});
+
+/** B2: the customer's reply as Sales sees it on the Sales quotation page (record it, close as lost). */
+v2InquiryConfigurationRouter.get('/:id/quotation/customer-reply', async (req, res) => {
+  const actor = await requireV2InquiryAuth(req, res);
+  if (!actor) return;
+  try {
+    res.json({ reply: await getCustomerReplyState(req.params.id, actor) });
+  } catch (err) {
+    handleErr(err, res);
+  }
+});
+
+/** B2: Sales records the customer's reply on the customer's behalf (a customer not on the portal). */
+v2InquiryConfigurationRouter.post('/:id/quotation/customer-reply', async (req, res) => {
+  const actor = await requireV2InquiryAuth(req, res);
+  if (!actor) return;
+  try {
+    res.json({ reply: await recordCustomerReplyOnBehalf(req.params.id, req.body || {}, actor) });
+  } catch (err) {
+    handleErr(err, res);
+  }
+});
+
+/** B2: a Sales quotation the customer rejected is closed in Sales as lost. */
+v2InquiryConfigurationRouter.post('/:id/quotation/close-as-lost', async (req, res) => {
+  const actor = await requireV2InquiryAuth(req, res);
+  if (!actor) return;
+  try {
+    res.json({ reply: await closeSalesQuotationAsLost(req.params.id, req.body || {}, actor) });
   } catch (err) {
     handleErr(err, res);
   }

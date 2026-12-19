@@ -38,6 +38,8 @@ export interface TestUser {
   fullName: string;
   roles: string[];
   permissions: Record<string, boolean>;
+  /** Default internal; 'customer' signs in a customer portal user. */
+  userType?: 'internal' | 'customer';
 }
 
 const GLOBALS = [
@@ -73,7 +75,7 @@ export function installDom(user: TestUser, route: FetchRoute): { calls: FetchCal
     const call: FetchCall = { method: init.method || 'GET', url: String(input), body: typeof init.body === 'string' ? JSON.parse(init.body) : init.body ?? null };
     calls.push(call);
     let answer: { status?: number; body: unknown } | undefined;
-    if (call.url === '/api/auth/me') answer = { body: { user: { ...user, userType: 'internal', email: `${user.id}@test.local`, isActive: true }, claims: {} } };
+    if (call.url === '/api/auth/me') answer = { body: { user: { ...user, userType: user.userType ?? 'internal', email: `${user.id}@test.local`, isActive: true }, claims: {} } };
     else if (call.url === '/api/auth/roles') answer = { body: { roles: [] } };
     else answer = route(call);
     answer ??= { status: 404, body: { error: `No mock for ${call.method} ${call.url}` } };

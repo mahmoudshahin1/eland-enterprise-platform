@@ -1,7 +1,7 @@
 import React from 'react';
 import type { IntakeOutcome } from '../../../domain/rfqIntakeAgent';
 import type { IntakeProposalDto } from '../../../services/rfqIntakeApiService';
-import { hasConfirmedQuantity, type LineChoice } from './newQuotationModel';
+import { hasConfirmedQuantity, isCatalogLine, type LineChoice } from './newQuotationModel';
 
 const OUTCOME_STYLE: Record<IntakeOutcome, { label: string; className: string }> = {
   EXISTS: { label: 'EXISTS', className: 'bg-[#0050a2] text-white' },
@@ -20,7 +20,7 @@ const Row: React.FC<{ p: IntakeProposalDto; c: LineChoice | undefined; onChange:
         <input type="checkbox" aria-label={`Use line ${p.lineNo}`} className="h-5 w-5" checked={!!c?.use} onChange={(e) => onChange({ use: e.target.checked })} />
       </td>
       <td className="p-2.5">
-        <div className="font-semibold">{p.lineNo}. {p.text}</div>
+        <div className="font-semibold">{isCatalogLine(p) ? p.text : `${p.lineNo}. ${p.text}`}</div>
         {p.source && <div className="mt-0.5 text-xs text-[#3373b5]">{p.source}</div>}
       </td>
       <td className={`p-2.5 ${qtyMissing ? 'bg-[#fcddd7]' : ''}`}>

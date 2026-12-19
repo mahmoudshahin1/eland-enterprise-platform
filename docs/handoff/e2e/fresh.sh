@@ -1,6 +1,6 @@
 #!/bin/bash
 # Reset the e2e quotations and run the given steps (default: all, in plan order).
-ORDER_DEFAULT=appBoot,allAccountsSignIn,salesCreate,salesSendTO,salesSendCosting,toBox,toPage,toDecisionsQa,procurementReply,toReleaseQa,toQbExport,toQbReturnToSales,toQcReject,managerDashboard,engineerDelegate,costingBox,costingPreview,costingScrap,salesQuotationPage,salesListFilters,salesTakeOwnership,planningView,salesBack,salesVersions,elandView,elandStageTrack,marketRefresh,salesOfferHeader,fullPathApproved,fullPathNewCable,r2SalesManager,r2ManagerApprovePricing,r2Finance,r2Admin,r2CostProc,r2Customer,r2VipInternal,r2TOManager
+ORDER_DEFAULT=appBoot,allAccountsSignIn,salesCreate,salesSendTO,salesSendCosting,salesNewQuotationFromCatalog,toBox,toPage,toDecisionsQa,procurementReply,toReleaseQa,toQbExport,toQbReturnToSales,toQcReject,managerDashboard,engineerDelegate,costingBox,costingPreview,costingScrap,salesQuotationPage,salesListFilters,salesTakeOwnership,planningView,salesBack,salesVersions,elandView,elandStageTrack,marketRefresh,salesOfferHeader,fullPathApproved,salesCustomerReplyOnBehalf,fullPathNewCable,r2SalesManager,r2ManagerApprovePricing,r2Finance,r2Admin,r2CostProc,r2Customer,r2VipInternal,r2TOManager
 # Rebuild the run bundle from the worktree first: the normal bundle (no E2E_NODE_BUILTINS=lenient) unless that
 # flag is set on purpose. E2E_SKIP_BUILD=1 reuses the existing bundle (the harness still refuses a lenient one).
 if [ "$E2E_SKIP_BUILD" != "1" ]; then node /home/user/e2e-scripts/build.mjs || exit 1; fi

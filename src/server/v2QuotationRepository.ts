@@ -20,6 +20,13 @@ import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
 import { salesQuotationOfferIdentity } from './salesQuotationOfferNumber';
 import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
+import {
+  CUSTOMER_REPLY_ON_BEHALF_KEY,
+  customerReplySummary,
+  onBehalfDecidedBy,
+  type CustomerDecisionActorKind,
+  type CustomerReplyRecord,
+} from '../domain/customerDecisionOnBehalf';
 import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
 import { loadV2InquiryScoped } from './v2InquiryConfigurationRepository';
 import { getV2DrumPlanHandoff } from './v2DrumPlanRepository';
@@ -2070,13 +2077,56 @@ async function throwIfVersionSuperseded(db: Pick<Prisma.TransactionClient, 'comm
   if (row && row.isCurrent === false) throwCode(EARLIER_VERSION_DECISION_MESSAGE, 'CONFLICT');
 }
 
+/**
+ * B2: a decision Sales records on the customer's behalf (the customer is not on the portal). Built only by
+ * customerReplyOnBehalfService, after it checked who may record it on this quotation.
+ */
+export interface CustomerDecisionOnBehalf {
+  record: CustomerReplyRecord;
+  /** The customer's written acceptance, already stored (writeStoredFile); kept as an attachment of the version. */
+  attachment: { storedFileId: string; fileName: string; mimeType: string; byteSize: number } | null;
+}
+
+/** Keeps the reply (and its attachment) on the inquiry version, in the decision's own transaction. */
+async function writeCustomerReplyRecord(db: Prisma.TransactionClient, inquiryId: string, onBehalf: CustomerDecisionOnBehalf) {
+  let record = onBehalf.record;
+  if (onBehalf.attachment) {
+    const row = await db.commercialInquiryAttachment.create({
+      data: {
+        inquiryId,
+        fileName: onBehalf.attachment.fileName,
+        mimeType: onBehalf.attachment.mimeType,
+        byteSize: onBehalf.attachment.byteSize,
+        content: null,
+        storedFileId: onBehalf.attachment.storedFileId,
+        uploadedBy: record.recordedByName,
+      },
+      select: { id: true },
+    });
+    record = { ...record, attachmentId: row.id, attachmentName: onBehalf.attachment.fileName };
+  }
+  // One key only, written in place, so a flow action saving the lock at the same moment is not lost.
+  await db.$executeRaw`
+    UPDATE "CommercialInquiry"
+    SET "commercialMetadata" = jsonb_set(COALESCE("commercialMetadata", '{}'::jsonb), ${[CUSTOMER_REPLY_ON_BEHALF_KEY]}::text[], ${JSON.stringify(record)}::jsonb, true)
+    WHERE id = ${inquiryId}`;
+}
+
 export async function recordCustomerQuotationDecision(
   inquiryId: string,
   actor: RequestActor,
-  input: { decision: 'ACCEPT' | 'REJECT' | 'CLARIFICATION'; reason?: string }
+  input: { decision: 'ACCEPT' | 'REJECT' | 'CLARIFICATION'; reason?: string },
+  options: { onBehalf?: CustomerDecisionOnBehalf } = {}
 ) {
-  if (actor.userType !== 'customer') {
+  const decidedAt = new Date();
+  // The reply Sales recorded carries the decision's own time, so the page can tell it belongs to this decision.
+  const onBehalf = options.onBehalf ? { ...options.onBehalf, record: { ...options.onBehalf.record, recordedAt: decidedAt.toISOString() } } : null;
+  const actorKind: CustomerDecisionActorKind = onBehalf ? 'SALES_ON_BEHALF' : 'CUSTOMER';
+  if (actorKind === 'CUSTOMER' && actor.userType !== 'customer') {
     throwCode('Only the customer can record a quotation decision.', 'UNAUTHORIZED');
+  }
+  if (actorKind === 'SALES_ON_BEHALF' && actor.userType === 'customer') {
+    throwCode('Customers record their decision themselves.', 'UNAUTHORIZED');
   }
   const decision = input.decision;
   const reason = String(input.reason || '').trim();
@@ -2099,8 +2149,9 @@ export async function recordCustomerQuotationDecision(
   }
 
   const prisma = requirePrisma();
-  const decidedAt = new Date();
-  const decidedBy = actor.name || actor.email || actor.id || 'customer';
+  const decidedBy = onBehalf
+    ? onBehalfDecidedBy(onBehalf.record.recordedByName)
+    : actor.name || actor.email || actor.id || 'customer';
   const status =
     decision === 'ACCEPT' ? 'ACCEPTED' : decision === 'REJECT' ? 'REJECTED' : quotation.status;
 
@@ -2153,7 +2204,9 @@ export async function recordCustomerQuotationDecision(
         const inquiryRow = await tx.commercialInquiry.findUniqueOrThrow({ where: { id: inquiry.id } });
 
         await createPortalSalesOrder(tx, {
-          current: inquiryRow,
+          // A reply Sales recorded carries the customer's PO: it goes onto the draft Sales Order only (the inquiry's
+          // own customer reference is unchanged). The customer's portal Accept is unchanged.
+          current: onBehalf?.record.customerReference ? { ...inquiryRow, customerReference: onBehalf.record.customerReference } : inquiryRow,
           quotation: quoteRow,
           createdBy: decidedBy,
           status: 'DRAFT',
@@ -2174,6 +2227,7 @@ export async function recordCustomerQuotationDecision(
             modifiedBy: decidedBy,
           },
         });
+        if (onBehalf) await writeCustomerReplyRecord(tx, inquiry.id, onBehalf);
 
         return quoteRow;
       });
@@ -2185,20 +2239,26 @@ export async function recordCustomerQuotationDecision(
       throw err;
     }
   } else {
-    const gated = await prisma.commercialQuotation.updateMany({
-      where: decisionWhere,
-      data: {
-        customerDecision: decision,
-        customerDecisionReason: reason || null,
-        customerDecisionAt: decidedAt,
-        customerDecisionBy: decidedBy,
-        status,
-      },
-    });
-    if (gated.count === 0) {
-      await throwIfVersionSuperseded(prisma, inquiry.id);
-      throwCode(`Quotation already ${quotation.customerDecision || 'decided'}.`, 'CONFLICT');
-    }
+    const decideOpen = async (db: Prisma.TransactionClient) => {
+      const gated = await db.commercialQuotation.updateMany({
+        where: decisionWhere,
+        data: {
+          customerDecision: decision,
+          customerDecisionReason: reason || null,
+          customerDecisionAt: decidedAt,
+          customerDecisionBy: decidedBy,
+          status,
+        },
+      });
+      if (gated.count === 0) {
+        await throwIfVersionSuperseded(db, inquiry.id);
+        throwCode(`Quotation already ${quotation.customerDecision || 'decided'}.`, 'CONFLICT');
+      }
+      if (onBehalf) await writeCustomerReplyRecord(db, inquiry.id, onBehalf);
+    };
+    // The customer's own decision is one update, as before; a reply Sales records also keeps its record with it.
+    if (onBehalf) await prisma.$transaction((tx) => decideOpen(tx));
+    else await decideOpen(prisma as unknown as Prisma.TransactionClient);
     updated = await prisma.commercialQuotation.findUniqueOrThrow({
       where: { id: quotation.id },
       include: { lines: { include: { pricingSnapshot: true } }, inquiry: true },
@@ -2211,9 +2271,25 @@ export async function recordCustomerQuotationDecision(
     entity: 'CommercialQuotation',
     entityId: quotationAuditId(quotation),
     action: `CUSTOMER_${decision}`,
-    newValue: { decision, reason: reason || null },
-    message: `Customer ${decision} on quotation ${quotation.quotationNumber}`,
+    newValue: onBehalf
+      ? { decision, reason: reason || null, actorKind, ...onBehalf.record }
+      : { decision, reason: reason || null },
+    message: onBehalf
+      ? `Customer ${decision} on quotation ${quotation.quotationNumber}, recorded by ${onBehalf.record.recordedByName} on behalf of the customer`
+      : `Customer ${decision} on quotation ${quotation.quotationNumber}`,
   });
+  if (onBehalf) {
+    // The inquiry's own activity (Workflow section) shows who recorded the reply and what the customer said.
+    await appendServerAudit({
+      actorId: actor.id,
+      actorName: actor.name || actor.email,
+      entity: 'CommercialInquiry',
+      entityId: inquiry.inquiryNumber,
+      action: 'CUSTOMER_REPLY_RECORDED_BY_SALES',
+      newValue: { actorKind, ...onBehalf.record },
+      message: customerReplySummary(onBehalf.record),
+    }).catch((err) => console.warn('[customer-reply] inquiry audit failed', inquiry.inquiryNumber, err));
+  }
 
   if (decision === 'ACCEPT') {
     try {
@@ -2230,7 +2306,7 @@ export async function recordCustomerQuotationDecision(
     await notifyStandardWorkflowEvent({
       eventCode: decision === 'CLARIFICATION' ? 'STANDARD_CLARIFICATION_REQUESTED' : 'STANDARD_CUSTOMER_DECISION',
       title: `Customer ${decision.toLowerCase()}: ${quotation.quotationNumber}`,
-      message: reason || `Customer recorded ${decision} for ${inquiry.inquiryNumber}.`,
+      message: onBehalf ? customerReplySummary(onBehalf.record) : reason || `Customer recorded ${decision} for ${inquiry.inquiryNumber}.`,
       inquiryId: inquiry.id,
       inquiryNumber: inquiry.inquiryNumber,
       customerMasterId: inquiry.customerMasterId,

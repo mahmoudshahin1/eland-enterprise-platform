@@ -10,6 +10,7 @@ import {
   type QuotationPriority,
 } from '../../../services/quotationFlowApiService';
 import type { IntakeCommitLine, IntakeCustomerOption, IntakeProposalDto } from '../../../services/rfqIntakeApiService';
+import { CATALOG_LINE_SOURCE } from '../../../domain/rfqIntakeAgent';
 import { regionAfterCustomerPick, regionChosenBySales, type QuotationRegionState } from '../../../domain/customerRegion';
 
 /** What the New Quotation buttons do after the quotation is created. */
@@ -160,6 +161,103 @@ export function intakeSendBlocker(mode: IntakeSubmitMode, input: { marketRegion:
   if (mode === 'technical_office' && !input.marketRegion) return 'Choose the region before sending to the Technical Office.';
   if (mode === 'costing' && !input.question.trim()) return 'Write the question for Costing.';
   return null;
+}
+
+/* ------------------------------------------------------------------ lines picked from the catalog */
+
+/** Where a line picked in the cable catalog (not read by the agent) came from; shown under the line. */
+export { CATALOG_LINE_SOURCE };
+/** Catalog lines are numbered from here, so they never share a number with the agent's lines (read again or not). */
+export const CATALOG_LINE_START = 1001;
+
+/** A cable picked in the catalog (CableSearchSelectModal's item). */
+export interface CatalogPick {
+  cableCode: string;
+  itemDescription: string;
+}
+
+export function isCatalogLine(p: Pick<IntakeProposalDto, 'lineNo' | 'source'>): boolean {
+  return p.lineNo >= CATALOG_LINE_START && p.source === CATALOG_LINE_SOURCE;
+}
+
+/** A picked cable as a line of the draft: an existing Cable Master record, its quantity still to confirm. */
+export function catalogProposal(lineNo: number, pick: CatalogPick): IntakeProposalDto {
+  const description = pick.itemDescription || pick.cableCode;
+  return {
+    lineNo,
+    text: description,
+    source: CATALOG_LINE_SOURCE,
+    parsed: {},
+    quantity: null,
+    uom: null,
+    outcome: 'EXISTS',
+    confidence: 100,
+    reason: `Cable Master ${pick.cableCode}, chosen by Sales.`,
+    best: { materialNumber: pick.cableCode, description, coreMatch: true, matched: [], differs: [], score: 100 },
+    alternatives: [],
+    questions: [],
+  };
+}
+
+/**
+ * The Cable Master numbers already on the draft: every catalog line, and every line the agent matched to an existing
+ * cable (the number Sales kept for it, else the agent's match). Only lines in use count: a line Sales unticked does
+ * not stop the same cable being added.
+ */
+export function materialsOnList(lines: IntakeProposalDto[], choices: Record<number, LineChoice>): Set<string> {
+  const have = new Set<string>();
+  for (const l of lines) {
+    if (choices[l.lineNo]?.use === false) continue;
+    const code = isCatalogLine(l) ? l.best?.materialNumber : l.outcome === 'EXISTS' ? choices[l.lineNo]?.materialNumber ?? l.best?.materialNumber : null;
+    if (code && code.trim()) have.add(code.trim());
+  }
+  return have;
+}
+
+/**
+ * Adds the cables picked in the catalog to the draft's catalog lines: each new cable once (a cable already on the
+ * list in use, a catalog line or an agent's line matched to it, is not added again), numbered after the last catalog
+ * line, used, with the quantity left for Sales to enter. `onList` is materialsOnList of every current line. A catalog
+ * line Sales unticked (`current` choices, use false) is ticked again instead of being added twice.
+ */
+export function addCatalogPicks(
+  lines: IntakeProposalDto[],
+  picks: CatalogPick[],
+  onList: Iterable<string> = [],
+  current: Record<number, LineChoice> = {}
+): { lines: IntakeProposalDto[]; choices: Record<number, LineChoice>; skipped: string[] } {
+  const have = new Set<string>(onList);
+  const unticked = new Map<string, number>();
+  for (const l of lines) {
+    const code = l.best?.materialNumber?.trim();
+    if (!code) continue;
+    if (current[l.lineNo]?.use === false) {
+      if (!unticked.has(code)) unticked.set(code, l.lineNo);
+    } else have.add(code);
+  }
+  let next = lines.reduce((max, l) => Math.max(max, l.lineNo), CATALOG_LINE_START - 1);
+  const added: IntakeProposalDto[] = [];
+  const choices: Record<number, LineChoice> = {};
+  const skipped: string[] = [];
+  for (const pick of picks) {
+    const code = String(pick.cableCode || '').trim();
+    if (!code) continue;
+    if (have.has(code)) {
+      skipped.push(code);
+      continue;
+    }
+    const again = unticked.get(code);
+    if (again !== undefined) {
+      have.add(code);
+      choices[again] = { ...current[again], use: true };
+      continue;
+    }
+    have.add(code);
+    next += 1;
+    added.push(catalogProposal(next, { ...pick, cableCode: code }));
+    choices[next] = { use: true, quantity: '', uom: 'KM', materialNumber: code, requestDesign: false };
+  }
+  return { lines: [...lines, ...added], choices, skipped };
 }
 
 /* ------------------------------------------------------------------ create steps */

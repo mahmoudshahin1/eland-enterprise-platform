@@ -4,7 +4,7 @@
 //                       -> Costing -> Sales offer; and before the approval Sales cannot make the offer, with a clear reason.
 // Each check row is one step of the table in the report (who, what was pressed, what happened).
 import { loginAs } from '../harness.mjs';
-import { fillNewQuotation, QNUM } from './sales.mjs';
+import { fillNewQuotation, OFFLINE_CUSTOMER, QNUM } from './sales.mjs';
 import { openQuotation, gridRows, PDF, cutLine, waitTechPage, blur } from './to.mjs';
 import { decide } from './to2.mjs';
 
@@ -22,10 +22,10 @@ function decisionButton(s, label) {
 }
 
 /** Sales: New Quotation, one cable line, Local, Send to Technical Office. */
-export async function salesSendOne(ctx, report, key, line, tag) {
+export async function salesSendOne(ctx, report, key, line, tag, customer) {
   const s = await loginAs('sales.local.1');
   ctx.sessions.push(s);
-  await fillNewQuotation(s, { project: `E2E ${key.toUpperCase()} ${ctx.stamp}`, ref: `PO-${key}-${ctx.stamp}`, lines: [line], region: 'Local' });
+  await fillNewQuotation(s, { project: `E2E ${key.toUpperCase()} ${ctx.stamp}`, ref: `PO-${key}-${ctx.stamp}`, lines: [line], region: 'Local', ...(customer ? { customer } : {}) });
   const proposals = s.tableRows('What the customer asked for');
   report.note(`${tag}: agent read the line as ${JSON.stringify(proposals.map((r) => r.slice(1, 4)))}`);
   await s.click(s.document.querySelector('[data-testid="intake-send-technical-office"]'), { settle: 300 });
@@ -207,7 +207,8 @@ async function salesOffer(ctx, report, q, tag, n) {
 
 export async function fullPathApproved(ctx, report) {
   const tag = 'Case A';
-  const q = await salesSendOne(ctx, report, 'fpa', 'NYY 0.6/1kV 4x70 sqmm Cu PVC PVC - 1 km', tag);
+  // B2: Case A is for a customer not on the portal, so Sales records the customer's reply (salesCustomerReplyOnBehalf).
+  const q = await salesSendOne(ctx, report, 'fpa', 'NYY 0.6/1kV 4x70 sqmm Cu PVC PVC - 1 km', tag, OFFLINE_CUSTOMER);
   let n = 2;
   // TO engineer
   const s = await loginAs('to.local.1');

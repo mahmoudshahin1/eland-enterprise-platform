@@ -547,3 +547,8 @@ src/server/quotationSalesOwnerRepository.test.ts
 src/services/engineeringMappingArmourSynonym.test.ts
 src/server/testAccountsCatalog.test.ts
 scripts/lib/testDatabaseGuard.test.ts
+src/domain/customerDecisionOnBehalf.test.ts
+src/domain/salesQuotationPageReply.test.ts
+src/server/customerReplyOnBehalf.db.test.ts
+src/components/sales-quotation/SalesQuotationCustomerReply.dom.test.tsx
+src/components/inquiry-quotation/new-quotation/newQuotationCatalog.dom.test.tsx

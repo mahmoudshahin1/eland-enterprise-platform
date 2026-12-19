@@ -1,15 +1,20 @@
-// Sales: New Quotation from the sidebar, Save draft, Send to Technical Office, Send to Costing, list checks.
+// Sales: New Quotation from the sidebar, Save draft, Send to Technical Office, Send to Costing, list checks; B2: Add from catalog, customer reply on behalf.
 import { loginAs } from '../harness.mjs';
 
 export const QNUM = /((?:QUO|INQ)\d{2}-\d+)/;
 
-export async function fillNewQuotation(s, { project, ref, lines, region, priority = 'Normal', files = [] }) {
+/** The Standard customer on the portal (portal user standard.test). */
+export const STANDARD_CUSTOMER = { search: 'Standard', name: 'Energya Standard Test Customer' };
+/** B2: a Standard customer with no portal user (seeded by seedMasters.mts in eland_e2e). */
+export const OFFLINE_CUSTOMER = { search: 'Offline', name: 'Energya Offline Test Customer' };
+
+export async function fillNewQuotation(s, { project, ref, lines, region, priority = 'Normal', files = [], customer = STANDARD_CUSTOMER }) {
   await s.click('New Quotation', { within: 'aside, nav' });
   await s.waitForText('NEW QUOTATION');
   // Customer from Customer Master (combobox + listbox).
   const search = await s.waitFor(() => s.document.querySelector('input[aria-label="Search customer"]'), { what: 'customer search' });
-  await s.type(search, 'Standard');
-  const pick = await s.waitFor(() => s.all('[role="listbox"][aria-label="Customers"] [role="option"]').find((o) => /Energya Standard Test Customer/.test(s.text(o))), { what: 'customer option' });
+  await s.type(search, customer.search);
+  const pick = await s.waitFor(() => s.all('[role="listbox"][aria-label="Customers"] [role="option"]').find((o) => s.text(o).includes(customer.name)), { what: `customer option ${customer.name}` });
   await s.click(pick);
   await s.waitFor(() => s.document.querySelector('[data-testid="intake-customer-terms"]'), { what: 'customer chosen' });
   await s.waitForText('Standard sales-led workflow');
@@ -287,4 +292,137 @@ export async function salesTakeOwnership(ctx, report) {
   ctx.sessions.push(manager);
   await manager.settle(1500);
   report.check('B1 Take: the Local Sales manager is told', manager.has(new RegExp(`took ${number}`)) || (await manager.clickNotification(new RegExp(number)).then(() => true).catch(() => false)), '');
+}
+
+/**
+ * B2: New Quotation, "Add from catalog" before the quotation is saved. The catalog opens with the Type (armour)
+ * filter; two ticked cables become lines of the draft (Picked from the catalog) with the quantity to confirm; the
+ * same cable again is not added twice; Save draft creates the quotation with them.
+ */
+export async function salesNewQuotationFromCatalog(ctx, report) {
+  const s = await loginAs('sales.local.1');
+  ctx.sessions.push(s);
+  await s.click('New Quotation', { within: 'aside, nav' });
+  await s.waitForText('NEW QUOTATION');
+  const search = await s.waitFor(() => s.document.querySelector('input[aria-label="Search customer"]'), { what: 'customer search' });
+  await s.type(search, 'Standard');
+  const pick = await s.waitFor(() => s.all('[role="listbox"][aria-label="Customers"] [role="option"]').find((o) => /Energya Standard Test Customer/.test(s.text(o))), { what: 'customer option' });
+  await s.click(pick);
+  await s.waitFor(() => s.document.querySelector('[data-testid="intake-customer-terms"]'), { what: 'customer chosen' });
+  await s.type(s.input('Customer enquiry ref'), `PO-CAT-${ctx.stamp}`);
+  await s.type(s.input('Needed by'), '2027-02-15');
+  await s.type(s.input('Project'), `E2E catalog ${ctx.stamp}`);
+
+  const open = s.document.querySelector('[data-testid="intake-add-from-catalog"]');
+  report.check('B2 New Quotation: "Add from catalog" is offered before saving', Boolean(open) && !open.disabled, open ? open.title : 'none');
+  if (!open) return;
+  await s.click(open, { settle: 800 });
+  const modal = await s.waitFor(() => s.document.querySelector('[data-testid="cable-search-select-modal"]'), { what: 'catalog', timeout: 15000 }).catch(() => null);
+  report.check('B2 New Quotation: the cable catalog opens', Boolean(modal), '');
+  if (!modal) return;
+  const typeFilter = s.all('label', modal).find((l) => /^Type \(armour\)/.test(s.text(l)));
+  const typeOptions = typeFilter ? s.all('option', typeFilter).map((o) => o.value).filter(Boolean) : [];
+  report.check('B2 catalog: the Type (armour) filter is offered with the catalog values', Boolean(typeFilter) && typeOptions.length > 0, typeOptions.join(' | '));
+  const boxes = await s.waitFor(() => { const b = s.all('input[type="checkbox"][data-testid^="cable-select-"]', modal).filter((x) => x.getAttribute('data-testid') !== 'cable-select-page'); return b.length >= 2 ? b : null; }, { what: 'two cables', timeout: 20000 }).catch(() => []);
+  report.check('B2 catalog: lists cables to tick', boxes.length >= 2, `${boxes.length} cables`);
+  if (boxes.length < 2) return;
+  const codes = boxes.slice(0, 2).map((b) => b.getAttribute('data-testid').replace('cable-select-', ''));
+  for (const b of boxes.slice(0, 2)) await s.click(b, { settle: 150 });
+  const add = s.document.querySelector('[data-testid="cable-select-add"]');
+  report.check('B2 catalog: "Add 2 to this quotation"', add && s.text(add) === 'Add 2 to this quotation', add ? s.text(add) : 'none');
+  await s.click(add, { settle: 800 });
+  await s.waitFor(() => !s.document.querySelector('[data-testid="cable-search-select-modal"]'), { what: 'catalog closed' }).catch(() => {});
+  const rows = s.all('[data-testid="intake-lines"] tbody tr');
+  report.check('B2 New Quotation: the two cables are lines of the draft, picked from the catalog', rows.length === 2 && rows.every((r) => /Picked from the catalog/.test(s.text(r))), rows.map((r) => s.text(r).slice(0, 120)).join(' | '));
+
+  await s.click(open, { settle: 800 });
+  const again = await s.waitFor(() => s.document.querySelector(`[data-testid="cable-select-${codes[0]}"]`), { what: 'catalog again', timeout: 15000 }).catch(() => null);
+  if (again) {
+    const row = again.closest('tr');
+    await s.click(s.findClickable('Add', { root: row, exact: true }), { settle: 600 });
+    report.check('B2 New Quotation: the same cable is not added twice', s.has(`Already on the list: ${codes[0]}.`) && s.all('[data-testid="intake-lines"] tbody tr').length === 2, s.text(s.document.querySelector('[data-testid="intake-lines"]')).slice(0, 300));
+  }
+
+  for (const q of s.all('input[aria-label^="Quantity line"]')) await s.type(q, '1.5');
+  const save = await s.waitFor(() => { const b = s.document.querySelector('[data-testid="intake-save-draft"]'); return b && !b.disabled ? b : null; }, { what: 'Save draft enabled' }).catch(() => null);
+  report.check('B2 New Quotation: ready to save once the catalog lines have quantities', Boolean(save), '');
+  if (!save) return;
+  const n1 = s.requests.length;
+  await s.click(save, { settle: 300 });
+  await s.waitFor(() => !s.has('NEW QUOTATION') || s.has(/created|saved|draft/i), { timeout: 20000, what: 'draft saved' }).catch(() => {});
+  const commit = s.requests.slice(n1).find((r) => r.method === 'POST' && /\/rfq-intake\/inquiries\/[^/]+\/commit$/.test(r.url));
+  report.check('B2 New Quotation: Save draft commits the catalog lines', Boolean(commit) && commit.status < 300, commit ? `${commit.status}` : 'no commit');
+  const id = new URL('http://x' + s.path()).searchParams.get('inquiry');
+  ctx.state.q ??= {};
+  ctx.state.q.qcat = { id, codes };
+}
+
+/**
+ * B2: Sales records the customer's reply on the customer's behalf on the issued offer of Case A (fullPathApproved,
+ * made for Energya Offline Test Customer, who has no portal user); a customer on the portal is refused first:
+ * first a Clarification (the offer stays open), then Accepted with the PO number and date. The Offer section says
+ * who recorded it; the next step is Create Sales Order, which Sales presses.
+ */
+export async function salesCustomerReplyOnBehalf(ctx, report) {
+  const q = ctx.state.fp && ctx.state.fp.fpa;
+  if (!q || ctx.state.fp['Case AIssue'] !== 'issued') {
+    report.check('B2 customer reply: needs the issued offer of fullPathApproved (Case A)', false, JSON.stringify(ctx.state.fp || {}).slice(0, 200));
+    return;
+  }
+  const s = await loginAs('sales.local.1');
+  ctx.sessions.push(s);
+  // A customer on the portal (Energya Standard Test Customer, portal user standard.test) records their decision
+  // there: the server refuses Sales recording it, whatever the quotation's state (the catalog quotation qcat).
+  const onPortal = ctx.state.q && ctx.state.q.qcat && ctx.state.q.qcat.id;
+  if (onPortal) {
+    const token = s.window.localStorage.getItem('jwt_access_token');
+    const headers = { 'content-type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+    const url = `/api/v2/inquiries/${onPortal}/quotation/customer-reply`;
+    const got = await s.window.fetch(url, { headers }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+    const posted = await s.window.fetch(url, { method: 'POST', headers, body: JSON.stringify({ decision: 'REJECT', reason: 'E2E: must be refused' }) }).then(async (r) => ({ status: r.status, text: await r.text() }));
+    const PORTAL = 'This customer is on the portal and records their decision there.';
+    report.check(
+      'B2: a customer on the portal (Energya Standard Test Customer): Sales cannot record their reply',
+      got.status === 200 && got.body && got.body.reply && got.body.reply.canRecord === false && got.body.reply.recordRefusedReason === PORTAL && posted.status >= 400 && posted.text.includes(PORTAL),
+      `GET ${got.status} ${JSON.stringify(got.body && got.body.reply ? got.body.reply.recordRefusedReason : got.body)} · POST ${posted.status} ${posted.text.slice(0, 160)}`
+    );
+  } else {
+    report.note('B2: no catalog quotation (qcat) of the portal customer to check the refusal on');
+  }
+  await s.go(`/internal/quotations?inquiry=${q.id}&section=offer`);
+  const next = () => s.document.querySelector('[data-testid="sales-next-step"]');
+  const record = await s.waitFor(() => (next() && s.text(next()) === 'Record customer reply' && !next().disabled ? next() : null), { what: 'Record customer reply', timeout: 20000 }).catch(() => null);
+  report.check(`B2 ${q.number}: the issued offer's next step is Record customer reply`, Boolean(record), next() ? s.text(next()) : 'no next step');
+  if (!record) return;
+
+  const reply = async (decision, fill) => {
+    await s.click(next(), { settle: 500 });
+    await s.waitFor(() => s.document.querySelector('[data-testid="customer-reply-save"]'), { what: 'reply dialog' });
+    await s.click(s.document.querySelector(`[data-testid="customer-reply-${decision}"]`), { settle: 100 });
+    await fill();
+    const n1 = s.requests.length;
+    await s.click(s.document.querySelector('[data-testid="customer-reply-save"]'), { settle: 1500 });
+    await s.waitFor(() => !s.document.querySelector('[data-testid="customer-reply-save"]'), { what: 'dialog closed', timeout: 15000 }).catch(() => {});
+    return s.requests.slice(n1).find((r) => r.method === 'POST' && /\/quotation\/customer-reply$/.test(r.url));
+  };
+
+  const clar = await reply('clarification', () => s.type(s.document.querySelector('[data-testid="customer-reply-reason"]'), 'Customer asks for the drum sizes by e-mail.'));
+  const panel = () => s.document.querySelector('[data-testid="customer-reply-panel"]');
+  report.check('B2: Clarification recorded on behalf of the customer; the offer stays open for the final reply', clar && clar.status < 300 && panel() && /Clarification requested/.test(s.text(panel())) && /on behalf of the customer/.test(s.text(panel())) && next() && s.text(next()) === 'Record customer reply', `${clar ? clar.status : 'no POST'} :: ${panel() ? s.text(panel()) : ''}`);
+
+  const acc = await reply('accept', async () => {
+    await s.type(s.document.querySelector('[data-testid="customer-reply-reference"]'), `PO-ACC-${ctx.stamp}`);
+    await s.type(s.document.querySelector('[data-testid="customer-reply-date"]'), '2026-12-18');
+  });
+  report.check('B2: Accepted with the PO number and date, recorded by sales.local.1 on behalf of the customer', acc && acc.status < 300 && panel() && /Accepted/.test(s.text(panel())) && s.has(`PO-ACC-${ctx.stamp}`, panel()) && /Recorded by .* on behalf of the customer/.test(s.text(panel())), `${acc ? acc.status : 'no POST'} :: ${panel() ? s.text(panel()) : ''}`);
+  const so = await s.waitFor(() => (next() && s.text(next()) === 'Create Sales Order' && !next().disabled ? next() : null), { what: 'Create Sales Order', timeout: 20000 }).catch(() => null);
+  report.check('B2: after the recorded acceptance the next step is Create Sales Order', Boolean(so), next() ? s.text(next()) : 'no next step');
+  if (!so) return;
+  await s.click(so, { settle: 2500 });
+  const order = await s.waitFor(() => s.document.querySelector('[data-testid="sales-quotation-order"]'), { what: 'Sales Order number', timeout: 20000 }).catch(() => null);
+  report.check('B2: Create Sales Order makes the order from the recorded acceptance', Boolean(order), order ? s.text(order) : s.text(s.document.querySelector('main')).slice(0, 300));
+  // The Workflow section shows the decision with who recorded it.
+  await s.go(`/internal/quotations?inquiry=${q.id}&section=workflow`);
+  await s.settle(2500);
+  report.check('B2 Workflow: the history names who recorded the reply on behalf of the customer', s.has(/on behalf of the customer/), s.text(s.document.querySelector('main')).slice(0, 400));
 }

@@ -20,10 +20,12 @@ function assertMagicBytes(mimeType: string, content: Buffer) {
   const isPng = content.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
   const isJpeg = content.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
   const isZip = content.subarray(0, 2).toString('ascii') === 'PK';
+  // A legacy Excel workbook (.xls) is an OLE compound file, not a zip.
+  const isOle = content.subarray(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]));
   if (mimeType === 'application/pdf' && !starts('%PDF-')) throw issue('VALIDATION_FAILED', 'PDF content signature is invalid.');
   if (mimeType === 'image/png' && !isPng) throw issue('VALIDATION_FAILED', 'PNG content signature is invalid.');
   if (mimeType === 'image/jpeg' && !isJpeg) throw issue('VALIDATION_FAILED', 'JPEG content signature is invalid.');
-  if ((mimeType.includes('spreadsheet') || mimeType.includes('excel') || mimeType.includes('zip')) && !isZip) throw issue('VALIDATION_FAILED', 'Workbook content signature is invalid.');
+  if ((mimeType.includes('spreadsheet') || mimeType.includes('excel') || mimeType.includes('zip')) && !isZip && !(mimeType === 'application/vnd.ms-excel' && isOle)) throw issue('VALIDATION_FAILED', 'Workbook content signature is invalid.');
 }
 
 export async function readStoredFile(actor: RequestActor, id: string) {
@@ -62,5 +64,35 @@ export async function writeStoredFile(actor: RequestActor, input: { fileName: st
   } catch (err) {
     await fs.rm(target, { force: true });
     throw err;
+  }
+}
+
+/**
+ * Removes a stored file that nothing uses yet (its row and its blob), for example when the step it was uploaded for
+ * failed afterwards. Never throws: a file left behind is only clutter.
+ */
+export async function deleteUnusedStoredFile(id: string) {
+  const prisma = getPrisma();
+  if (!prisma || !id) return;
+  try {
+    const file = await prisma.storedFile.findUnique({ where: { id }, select: { storageKey: true } });
+    if (!file) return;
+    // Only when nothing points at it (checked in the delete itself): a used file is never removed.
+    const none = { none: {} };
+    const { count } = await prisma.storedFile.deleteMany({
+      where: {
+        id,
+        customerDocuments: none,
+        commercialInquiryAttachments: none,
+        cableMasterAttachments: none,
+        inquiryLineAttachments: none,
+        caseAttachments: none,
+        marketMetalImportBatches: none,
+        importSourceFiles: none,
+      },
+    });
+    if (count === 1) await fs.rm(safeStoragePath(file.storageKey), { force: true });
+  } catch (err) {
+    console.warn('[file-storage] could not remove an unused file', id, err);
   }
 }

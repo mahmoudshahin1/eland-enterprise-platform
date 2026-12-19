@@ -1,4 +1,5 @@
-// Seed a few GLOBAL Cable Master rows and Drum Master rows for the UI end-to-end run (eland_e2e only).
+// Seed a few GLOBAL Cable Master rows and Drum Master rows for the UI end-to-end run (eland_e2e only), and (B2) one
+// Standard customer with no portal user.
 import { getPrisma, disconnectPrisma } from '/home/user/wt-ui/src/server/db';
 
 const url = process.env.DATABASE_URL || '';
@@ -84,6 +85,28 @@ if (!(await prisma.marketMetalPrice.findFirst({ where: { instrumentId: copper.id
 }
 console.log('full path: cable', approvedCable.materialNumber, 'BOM lines', await prisma.cableBomLine.count({ where: { cableMaterialNumber: approvedCable.materialNumber } }), 'raw materials', await prisma.rawMaterial.count({ where: { code: { startsWith: 'E2E-RM-' } } }));
 console.log('cables', await prisma.cableMaster.count(), 'drums', await prisma.drumMaster.count());
+// B2: a Standard customer who is NOT on the portal (no portal user), for Sales recording the customer's reply on
+// their behalf. A copy of the Energya Standard Test Customer's commercial settings and delivery combinations.
+const OFFLINE = { code: 'E2E-OFFLINE-001', name: 'Energya Offline Test Customer' };
+const standardCustomer = await prisma.customer.findUnique({ where: { code: 'TEST-STANDARD-001' } });
+if (standardCustomer) {
+  const { id: _id, code: _code, name: _name, createdAt: _c, updatedAt: _u, ...settings } = standardCustomer as Record<string, unknown> & { id: string; code: string; name: string };
+  const offline = await prisma.customer.upsert({
+    where: { code: OFFLINE.code },
+    update: { name: OFFLINE.name, defaultInquiryProcessCode: 'STANDARD_WORKFLOW' },
+    create: { ...(settings as object), code: OFFLINE.code, name: OFFLINE.name, defaultInquiryProcessCode: 'STANDARD_WORKFLOW', companyTagline: 'E2E customer not on the portal' } as never,
+  });
+  if (!(await prisma.customerDeliveryCombination.findFirst({ where: { customerId: offline.id, active: true } }))) {
+    for (const combo of await prisma.customerDeliveryCombination.findMany({ where: { customerId: standardCustomer.id, active: true } })) {
+      const { id: _cid, customerId: _cust, createdAt: _cc, updatedAt: _cu, ...rest } = combo as Record<string, unknown> & { id: string; customerId: string };
+      await prisma.customerDeliveryCombination.create({ data: { ...(rest as object), customerId: offline.id } as never });
+    }
+  }
+  const portalUsers = await prisma.customerUser.count({ where: { customerId: offline.id, status: 'ACTIVE' } });
+  console.log('offline customer', OFFLINE.code, 'portal users', portalUsers);
+} else {
+  console.log('offline customer not seeded: TEST-STANDARD-001 is missing');
+}
 const customers = await prisma.customer.findMany({ select: { code: true, name: true, defaultInquiryProcessCode: true } });
 console.log('customers', JSON.stringify(customers));
 await disconnectPrisma();
