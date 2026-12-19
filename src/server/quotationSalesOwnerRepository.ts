@@ -33,7 +33,10 @@ const isSalesUser = (u: UserWithRoles) => u.userType === 'internal' && codesOf(u
 
 /**
  * The creator's Sales user ids for one version. A version that stored the creator's id is matched by id only;
- * an older version stored only a name (or email), so it is matched by that.
+ * an older version stored only a name (or email), so it is matched by that, exactly as the users query matches it
+ * (id, the email as stored or in lower case, the full name): a user loaded for another reason (a sender, another
+ * quotation of the same page) is never matched more loosely, so one quotation's owners do not depend on what else
+ * was read with it.
  */
 function creatorSalesUserIds(row: SalesOwnerFamilyRow, byId: Map<string, UserWithRoles>, users: UserWithRoles[]): string[] {
   const storedId = readCreatedByUserId(row.commercialMetadata);
@@ -44,7 +47,7 @@ function creatorSalesUserIds(row: SalesOwnerFamilyRow, byId: Map<string, UserWit
   const name = row.createdBy?.trim();
   if (!name) return [];
   const lower = name.toLowerCase();
-  return users.filter((u) => isSalesUser(u) && (u.id === name || u.email.toLowerCase() === lower || u.fullName === name)).map((u) => u.id);
+  return users.filter((u) => isSalesUser(u) && (u.id === name || u.email === name || u.email === lower || u.fullName === name)).map((u) => u.id);
 }
 
 /** Works out the quotation's Sales owners from its versions (see decideSalesOwners for the rules). */

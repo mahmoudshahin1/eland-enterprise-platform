@@ -543,3 +543,4 @@ src/domain/salesTakeOwnership.test.ts
 src/components/quotation-flow/salesPathFilters.test.ts
 src/components/quotation-flow/SalesPathFilters.dom.test.tsx
 src/server/salesTakeOwnership.db.test.ts
+src/server/quotationSalesOwnerRepository.test.ts

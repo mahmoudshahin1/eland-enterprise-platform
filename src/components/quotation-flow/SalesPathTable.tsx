@@ -3,6 +3,7 @@ import { ACTION_LABEL as ACTION_DONE_LABEL } from '../../domain/quotationFlow';
 import type { FlowListRow, SalesFlowListRow } from '../../services/quotationFlowApiService';
 import { PriorityBadge, StatusText, TechnicalOfficeCounter, toStatusTone } from './FlowBits';
 import { TakeOwnershipButton } from './TakeOwnershipButton';
+import { salesCreatedDay } from './salesPathFilters';
 
 /**
  * The Sales quotations list table: one row per quotation (its current version), where it is now, the counters,
@@ -10,7 +11,6 @@ import { TakeOwnershipButton } from './TakeOwnershipButton';
  */
 
 const fmtDays = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)} d`;
-const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '—');
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—');
 
 /** Plain label for the last step on a row (the server sends the step's code). */
@@ -122,7 +122,7 @@ export const SalesPathTable: React.FC<{
                   </td>
                   <td>{r.customerName ?? '—'}</td>
                   <td>{r.projectName ?? '—'}</td>
-                  <td className="whitespace-nowrap tabular-nums" data-testid="sales-path-created">{day(r.versionCreatedAt)}</td>
+                  <td className="whitespace-nowrap tabular-nums" data-testid="sales-path-created">{salesCreatedDay(r.versionCreatedAt)}</td>
                   <td className="whitespace-nowrap" data-testid="sales-path-owner">
                     {r.canTakeOwnership && take ? (
                       <TakeOwnershipButton

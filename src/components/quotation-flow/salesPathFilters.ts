@@ -8,6 +8,17 @@ import { SALES_LIST_PAGE_SIZES, isSalesListPageSize, isTransactionType } from '.
 import type { SalesLinkFilters } from '../dashboard/dashboardLinks';
 import { SALES_LIST_FILTER_PARAMS } from '../../app/salesWorkspaceRoute';
 
+/**
+ * The Created column's day: the Cairo day the version was made on, the day the Created from / to filter reads
+ * (a version made at 00:30 Cairo time shows the Cairo day, wherever the browser is).
+ */
+export function salesCreatedDay(iso: string | null | undefined, locale?: string): string {
+  if (!iso) return '—';
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return '—';
+  return at.toLocaleDateString(locale, { dateStyle: 'medium', timeZone: 'Africa/Cairo' });
+}
+
 export const SALES_PATH_PAGE_SIZE = 25;
 export { SALES_LIST_PAGE_SIZES };
 

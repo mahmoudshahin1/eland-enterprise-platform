@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { salesDateRangeProblem, salesListAddress, salesListQuery, salesPathFiltersFrom, type SalesPathFilters } from './salesPathFilters';
+import { salesCreatedDay, salesDateRangeProblem, salesListAddress, salesListQuery, salesPathFiltersFrom, type SalesPathFilters } from './salesPathFilters';
+import { cairoYmd } from '../../domain/technicalOfficeMetrics';
 import { salesFiltersFromSearch } from '../dashboard/dashboardLinks';
 import { salesListSearch } from '../../app/salesWorkspaceRoute';
 
@@ -78,5 +79,17 @@ describe('Sales list filters in the address (B1)', () => {
     assert.equal(back.get('dateFrom'), '2026-12-01');
     assert.equal(back.get('page'), '2');
     assert.equal(back.get('inquiry'), null);
+  });
+
+  it('shows Created as the Cairo day, the day the Created from / to filter reads', () => {
+    // 22:30 UTC on 31 December is 00:30 on 1 January in Cairo (UTC+2).
+    const late = '2026-12-31T22:30:00Z';
+    assert.equal(cairoYmd(new Date(late)), '2027-01-01');
+    assert.equal(salesCreatedDay(late, 'en-GB'), '1 Jan 2027');
+    assert.equal(salesCreatedDay('2026-12-01T10:00:00Z', 'en-GB'), '1 Dec 2026');
+    // Summer time (UTC+3): 21:30 UTC is already the next Cairo day.
+    assert.equal(salesCreatedDay('2026-06-15T21:30:00Z', 'en-GB'), '16 Jun 2026');
+    assert.equal(salesCreatedDay(null), '—');
+    assert.equal(salesCreatedDay('not a date'), '—');
   });
 });

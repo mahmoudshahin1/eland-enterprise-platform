@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
-import type { QuotationMarketRegion } from '@prisma/client';
+import { Prisma, type QuotationMarketRegion } from '@prisma/client';
 import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import { QuotationFlowError, getQuotationFlow, listSalesQuotationFlows, runQuotationFlowAction } from './quotationFlowService';
@@ -47,9 +47,30 @@ describe('Sales list filters and Take ownership (B1)', { skip: !hasDb && 'DATABA
   }
 
   /** A Sales quotation never sent. createdBy: a Sales user's name makes them its owner; any other name leaves it unowned. */
-  async function quotation(opts: { createdBy?: string; region?: QuotationMarketRegion | null; createdAt?: Date; transactionType?: string; customer?: string } = {}) {
+  async function quotation(
+    opts: { createdBy?: string; region?: QuotationMarketRegion | null; createdAt?: Date; transactionType?: string; customer?: string; noMetadata?: boolean } = {}
+  ) {
     seq += 1;
     const number = `INQ-${stamp}-${seq}`;
+    if (opts.noMetadata) {
+      // An older quotation with no metadata at all: it is on the Sales list through its path row.
+      const row = await getPrisma()!.commercialInquiry.create({
+        data: {
+          inquiryNumber: number,
+          customerId: `C-${stamp}`,
+          customerName: opts.customer ?? `Customer ${stamp}`,
+          projectName: `P-${stamp}-${seq}`,
+          inquiryGroupKey: number,
+          createdBy: opts.createdBy ?? `Customer portal ${stamp}`,
+          status: 'DRAFT',
+          marketRegion: 'LOCAL',
+          commercialMetadata: Prisma.DbNull,
+          lines: { create: [{ lineNumber: 1, cableDescription: 'NYY 4x16', requestedLengthMeters: 1000 }] },
+        },
+      });
+      await getPrisma()!.quotationFlow.create({ data: { inquiryId: row.id, inquiryGroupKey: number } });
+      return row;
+    }
     return getPrisma()!.commercialInquiry.create({
       data: {
         inquiryNumber: number,
@@ -64,7 +85,7 @@ describe('Sales list filters and Take ownership (B1)', { skip: !hasDb && 'DATABA
         commercialMetadata: {
           inquiryProcessCode: 'STANDARD_WORKFLOW',
           inquiryProcessSource: 'CREATED_BY_SALES',
-          ...(opts.transactionType ? { transactionType: opts.transactionType } : {}),
+          ...(opts.transactionType !== undefined ? { transactionType: opts.transactionType } : {}),
         },
         lines: { create: [{ lineNumber: 1, cableDescription: 'NYY 4x16', requestedLengthMeters: 1000 }] },
       },
@@ -148,6 +169,26 @@ describe('Sales list filters and Take ownership (B1)', { skip: !hasDb && 'DATABA
     assert.equal((await refusal(takeQuotationSalesOwnership(free.id, people.localRep2))).code, 'CONFLICT');
   });
 
+  it('two representatives taking at the same moment: one takes it, the other is refused (409), one audit entry', async () => {
+    const prisma = getPrisma()!;
+    const row = await quotation();
+    const takers = [people.localRep, people.localRep2];
+    const results = await Promise.allSettled(takers.map((who) => takeQuotationSalesOwnership(row.id, who)));
+    const won = results.flatMap((r, i) => (r.status === 'fulfilled' ? [takers[i]] : []));
+    const lost = results.flatMap((r) => (r.status === 'rejected' ? [r.reason as unknown] : []));
+    assert.equal(won.length, 1, 'exactly one take succeeds');
+    assert.equal(lost.length, 1, 'the other is refused');
+    assert.ok(lost[0] instanceof QuotationFlowError, String(lost[0]));
+    assert.equal(lost[0].code, 'CONFLICT');
+    assert.equal(flowErrorStatus(lost[0])?.status, 409);
+
+    const saved = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: row.id } });
+    assert.equal(saved.salesAssigneeUserId, won[0].id, 'the winner owns it');
+    const audit = await prisma.auditEvent.findMany({ where: { entityId: row.inquiryNumber, action: 'SALES_OWNER_TAKEN' } });
+    assert.equal(audit.length, 1, 'one audit entry');
+    assert.equal(audit[0].actorId, won[0].id);
+  });
+
   it('a representative of another region, or in no Sales team, is refused (403); a quotation without a region too', async () => {
     const row = await quotation();
     const other = await refusal(takeQuotationSalesOwnership(row.id, people.europeRep));
@@ -188,10 +229,18 @@ describe('Sales list filters and Take ownership (B1)', { skip: !hasDb && 'DATABA
     const tenders = await ids(people.localRep, { transactionType: 'Tender Inquiry' });
     assert.ok(tenders.includes(nov.id));
     assert.equal(tenders.includes(dec.id), false);
-    // A quotation with no stored type reads as Customer Request.
+    // A quotation with no stored type reads as Customer Request: no type key, an empty type, no metadata at all.
+    const emptyType = await quotation({ transactionType: '' });
+    const noMetadata = await quotation({ noMetadata: true });
+    const salesQuote = await quotation({ transactionType: 'Sales Quotation' });
     const requests = await ids(people.localRep, { transactionType: 'Customer Request' });
-    assert.ok(requests.includes(dec.id));
+    assert.ok(requests.includes(dec.id), 'no type key');
+    assert.ok(requests.includes(emptyType.id), 'an empty type');
+    assert.ok(requests.includes(noMetadata.id), 'no metadata at all');
     assert.equal(requests.includes(nov.id), false);
+    assert.equal(requests.includes(salesQuote.id), false);
+    const quotes = await ids(people.localRep, { transactionType: 'Sales Quotation' });
+    assert.deepEqual(quotes, [salesQuote.id], 'the other types never list the untyped ones');
 
     assert.deepEqual(await ids(people.localRep, { hasAttachments: 'true' }), [dec.id]);
     assert.deepEqual(await ids(people.localRep, { customer: `Delta ${stamp}` }), [dec.id]);

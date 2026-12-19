@@ -1545,9 +1545,18 @@ export function salesListWhere(filter: SalesListFilter, owner: { actor: RequestA
   if (to) and.push({ createdAt: { lt: to } });
   if (isTransactionType(filter.transactionType)) {
     const typeKey = ['transactionType'];
+    // The default type also lists the quotations that never stored one: no metadata at all, no type key (or a null
+    // one), or an empty type.
     and.push(
       filter.transactionType === DEFAULT_TRANSACTION_TYPE
-        ? { OR: [{ commercialMetadata: { path: typeKey, equals: filter.transactionType } }, { commercialMetadata: { path: typeKey, equals: Prisma.AnyNull } }] }
+        ? {
+            OR: [
+              { commercialMetadata: { path: typeKey, equals: filter.transactionType } },
+              { commercialMetadata: { path: typeKey, equals: Prisma.AnyNull } },
+              { commercialMetadata: { path: typeKey, equals: '' } },
+              { commercialMetadata: { equals: Prisma.AnyNull } },
+            ],
+          }
         : { commercialMetadata: { path: typeKey, equals: filter.transactionType } }
     );
   }
