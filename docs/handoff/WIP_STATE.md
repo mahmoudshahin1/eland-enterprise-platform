@@ -1,8 +1,9 @@
-# State of the work (round 12, merged state at cce5833)
+# State of the work (round 12)
 
 Every package of round 12 is built, reviewed by a separate Opus reviewer until approved, and merged into
-`technical-office`. The patches handed over on 2026-12-18 are kept as history only in `docs/handoff/history/patches/`.
-The R6 finishing work (branch `red-r6`, on top of cce5833) is listed at the end.
+`technical-office` (last merges: R6 377e736, B1 c0477a1, T1 bc78f80, B2 52e15cf; F1 is the last block). The patches
+handed over on 2026-12-18 are kept as history only in `docs/handoff/history/patches/`.
+**Testing on your machine: `docs/handoff/TESTING_GUIDE.md`. Handover with every block: `docs/handoff/HANDOVER_REPORT.md`.**
 
 ## What was built, per package (merge commit, then the main commits)
 
@@ -63,7 +64,7 @@ The R6 finishing work (branch `red-r6`, on top of cce5833) is listed at the end.
 - /internal puts the role's own work first (Sales dashboard, TO manager Dashboard, Costing counts, ...); the old
   dashboards redirect; per-role landing kept (box roles still land on their box). Commits 91e0659, 5740174, b1667cb.
 
-## R6 finishing work (branch red-r6, not merged yet)
+## R6 finishing work, merge 377e736
 - e2e steps for R4, C1, D4, D3 and R2 (`docs/handoff/e2e/`), the Sales offer's "Incl. freight at cost" per line,
   the market price route checks rights before the kind, the C1 final-review minors (freight coverage filtered in the
   database, "Included in cable prices" on the Eland offer document and the issued PDF, "(in cable prices)" on the
@@ -81,13 +82,18 @@ The R6 finishing work (branch `red-r6`, on top of cce5833) is listed at the end.
   again. Lines priced before this show nothing until priced again. Needs `prisma migrate deploy` and
   `prisma generate` where it is deployed.
 
+## B1, T1, B2 and F1
+- B1 (c0477a1): Sales list filters and Take ownership. T1 (bc78f80): the old failing tests fixed, one seed for every
+  test account, `npm run test:full`. B2 (52e15cf): customer reply recorded by Sales for offline customers, Close as
+  lost, Add from catalog. F1: the testing guide, the handover report, `.env.example`, the portable e2e harness, `npm
+  run manifest`, and small B1/B2 follow-ups. Details per block: `docs/handoff/HANDOVER_REPORT.md`.
+
 ## What is open
 - **DB-backed tests not run in the R6 environment**: the Prisma engines could not be downloaded there, so the
-  `*.db.test.ts` files and the server were not run. Pure and jsdom tests ran. Run the full suite on a database (see
-  "How to run the DB tests and the e2e button test" in `docs/handoff/FAILING_TESTS_REPORT.md`).
+  `*.db.test.ts` files and the server were not run. Pure and jsdom tests ran. Run the full suite on a database
+  (`npm run test:full`, `docs/handoff/TESTING_GUIDE.md` section 8.3).
 - **The e2e button test was not run after round 12** (no server or database where R6 was written). The new steps are
   in `docs/handoff/e2e/steps/` and in the `fresh.sh` order.
-- **R0, the old failing tests**: the report is finished; each proposed change waits for the user's approval
-  (`docs/handoff/FAILING_TESTS_REPORT.md`).
+- **R0, the old failing tests**: approved by the user and done in T1 (`docs/handoff/FAILING_TESTS_REPORT.md`).
 - **The live CBE and Westmetall fetch is untested**: both hosts were blocked from every build sandbox. The parsers are
   tested on saved pages; the first live "Refresh from market" (or the e2e step `marketRefresh`) is the real test.

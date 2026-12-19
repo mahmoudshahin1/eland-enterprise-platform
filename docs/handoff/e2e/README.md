@@ -1,20 +1,27 @@
 # End-to-end button harness
 
-Drives the real built UI in jsdom against a running server, as every role, through the real buttons. It was copied
-from the build machine (it was outside git); the scripts still carry that machine's paths (see "Paths" below).
+Drives the real built UI in jsdom against a running server, as every role, through the real buttons. The scripts are
+**bash** (on Windows run them in **Git Bash** or **WSL**); the steps are Node. No browser is needed: the app bundle runs
+in jsdom. Paths come from environment variables with defaults inside this repository (see "Environment"); nothing is
+tied to one machine. Full instructions: `docs/handoff/TESTING_GUIDE.md`, section 8.4.
 
 ## Files
+- `env.sh` (bash) and `e2eEnv.mjs` (Node): the paths and env files below; `checkDb.mjs`: refuses unless `DATABASE_URL`
+  may be used (every script calls it).
 - `harness.mjs`: the jsdom session (loads the bundled app, signs in, finds and presses buttons, types, reads the page).
 - `run.mjs`: runs the named steps (`node run.mjs step1 step2 ...`, or every step of `E2E_ORDER`) and writes
-  `logs/last-report.json`.
+  `<E2E_WORK>/logs/last-report.json`.
 - `steps/*.mjs`: the steps, one exported function per step (see the table below).
-- `build.mjs`: builds the client bundle the harness loads (`node build.mjs <source dir> <out dir>`).
+- `build.mjs`: builds the client bundle the harness loads (`node build.mjs [source dir] [out dir]`, defaults
+  `E2E_APP_ROOT` and `E2E_BUILD`).
 - `fresh.sh`: rebuilds the bundle, resets the e2e quotations (`resetFlow.mts`), seeds the masters (`seedMasters.mts`)
   and runs the steps in plan order. `E2E_SKIP_BUILD=1 bash fresh.sh` reuses the bundle.
-- `server.sh`: starts `tsx server.ts` on port 3847. `cleanInstall.sh`: fresh DB from the zip tree, migrate, seed,
-  every test account (`scripts/seedAllTestAccounts.ts`) and containers, then the dist server.
-- `seedRoleAccounts.mts`: every test account on `eland_e2e` (the same seed as `npm run seed:test-accounts`, taken from
-  `E2E_APP`). `seedContainers.mts`, `seedMasters.mts`, `resetFlow.mts`, `seedUnownedQuotation.mts` (B1: one unowned
+- `server.sh`: starts `tsx server.ts` from `E2E_APP_ROOT` on `E2E_PORT` (3847); stops only the server it started
+  (its pid file). `cleanInstall.sh`: drops and recreates the local `_e2e` database, migrate, seed, every test account
+  (`scripts/seedAllTestAccounts.ts`) and containers, then the built server (`dist/server.cjs`; run `npm run build`
+  first); `E2E_INSTALL_ROOT` installs from another tree.
+- `seedRoleAccounts.mts`: every test account on the e2e database (the same seed as `npm run seed:test-accounts`, taken
+  from `E2E_APP_ROOT`). `seedContainers.mts`, `seedMasters.mts`, `resetFlow.mts`, `seedUnownedQuotation.mts` (B1: one unowned
   Local quotation for salesTakeOwnership): data the steps need.
 - `accounts.mjs`: the accounts the run signs in with `TEST_ACCOUNTS_PASSWORD` (kept equal to the seed by
   `src/server/testAccountsCatalog.test.ts`).
@@ -49,37 +56,37 @@ they were written).
 Run one step: `node run.mjs costingPreview` (the steps after salesSendTO read the quotations from `state.json`).
 
 ## Environment
-Never commit any of these values.
-- `DATABASE_URL` (and `DATABASE_URL_UNPOOLED`): the e2e database (the build machine used `eland_e2e`), for the server
-  and the seed/reset scripts. The build machine set them in `/home/user/e2eenv.sh`.
-- `TEST_ACCOUNTS_PASSWORD`: the password of the test accounts (`npm run seed:test-accounts`); the build machine set
-  it in `/home/user/e2epw.sh`.
-- `E2E_APP`: the app checkout `seedRoleAccounts.mts` takes the seed from (default
-  `/home/user/fresh/energya-quotation-technical-office`).
-- `E2E_TOOLS`: the folder whose `node_modules` holds jsdom (default `/home/user/e2e-tools/node_modules`). The jsdom
-  unit tests (`*.dom.test.tsx`) use the same variable.
+Never commit any of these values; never point `DATABASE_URL` at a production or demo database.
+- `DATABASE_URL` (and `DATABASE_URL_UNPOOLED`, set to the same value by `env.sh` when unset): the e2e database. Every
+  script refuses unless `decideE2eRun` (`scripts/lib/testDatabaseGuard.mjs`) passes: the `npm run test:full` rules
+  (never `NODE_ENV=production`, `DATABASE_URL_UNPOOLED` on the same database and host) and a name ending in `_e2e`
+  (`eland_e2e`), because `resetFlow.mts` deletes every quotation on it.
+- `TEST_ACCOUNTS_PASSWORD`: the password of the test accounts (`npm run seed:test-accounts`). Set it in the shell.
+- `E2E_ENV_FILE`, `E2E_PW_FILE` (optional): files **you create outside the repository** with `export DATABASE_URL=...`
+  / `export DATABASE_URL_UNPOOLED=...` and `export TEST_ACCOUNTS_PASSWORD=...` lines; `env.sh` sources them (and warns
+  when one is inside the repository).
+- Paths (all optional): `E2E_APP_ROOT` (the app checkout; default: this repository), `E2E_SCRIPTS` (default: this
+  folder), `E2E_WORK` (default: `<repo>/.e2e-work`, git-ignored: the bundle `build/`, `build-strict/`, `vite-dist/`,
+  `logs/`, `state.json`, `server.pid`, `server.log`), `E2E_TOOLS` (the `node_modules` folder that holds jsdom;
+  default `<E2E_WORK>/tools/node_modules`; install with `npm i --prefix .e2e-work/tools jsdom@31.3.0`). The jsdom unit
+  tests (`*.dom.test.tsx`) read `E2E_TOOLS` too.
 - `DEMO_CUSTOMER_PASSWORD`: the Eland demo customer `eland.cables` (default: the app's development default).
-- Optional: `E2E_BASE` (server, default `http://127.0.0.1:3847`), `E2E_BUILD` (bundle folder, default
-  `/home/user/e2e-build`), `E2E_LOG_DIR` (default `/home/user/e2e-scripts/logs`), `E2E_STATE` (state file),
-  `E2E_ORDER` (steps to run), `E2E_SKIP_BUILD=1`, `E2E_NODE_BUILTINS=lenient` (only with a bundle built that way),
-  `E2E_VITE_DIST` (run the real Vite build instead of the harness bundle; needs `node --experimental-vm-modules`).
-- `marketRefresh` reaches the Central Bank of Egypt and Westmetall pages from the server (`CBE_URL`, `LME_URL`); set
-  `MARKET_PRICE_AUTO_FETCH=off` on the server so the daily job does not run during the test.
-
-## Paths
-The scripts point to the build machine: the app source at `/home/user/wt-ui`, the scripts at
-`/home/user/e2e-scripts`, the clean install at `/home/user/fresh/energya-quotation-technical-office`. Change them in
-`fresh.sh`, `server.sh`, `cleanInstall.sh`, `build.mjs` (its two arguments), the imports at the top of the `.mts`
-seed scripts (`seedRoleAccounts.mts` reads `E2E_APP` instead), or make those paths links to your checkout.
+- Optional: `E2E_PORT` (3847), `E2E_BASE` (default `http://127.0.0.1:$E2E_PORT`), `E2E_BUILD`, `E2E_BUILD_STRICT`,
+  `E2E_VITE_DIST_OUT`, `E2E_LOG_DIR`, `E2E_STATE` (each under `E2E_WORK` by default), `E2E_ORDER` (steps to run),
+  `E2E_SKIP_BUILD=1`, `E2E_NODE_BUILTINS=lenient` (only with a bundle built that way), `E2E_VITE_DIST` (run the real
+  Vite build instead of the harness bundle; needs `node --experimental-vm-modules`), `E2E_VITE_SKIP_BUILD=1`.
+- `marketRefresh` reaches the Central Bank of Egypt and Westmetall pages from the server (`CBE_URL`, `LME_URL`); start
+  the server with `MARKET_PRICE_AUTO_FETCH=off` so the daily job does not run during the test.
 
 ## Accounts
 The accounts, their roles, departments and teams are listed in `docs/handoff/TEST_ACCOUNTS.md`. The run signs in
 with the Quotation Flow accounts and the role test accounts (`accounts.mjs`, password `TEST_ACCOUNTS_PASSWORD`);
 the Eland steps also use the development persona `eland.cables` (`DEMO_CUSTOMER_PASSWORD`).
 
-## Running it
-1. Database ready (see "How to run the DB tests and the e2e button test" in `docs/handoff/FAILING_TESTS_REPORT.md`).
-2. Every test account: `npx tsx seedRoleAccounts.mts` (or `npm run seed:test-accounts` in the app checkout);
-   `cleanInstall.sh` does it for a fresh database.
-3. `bash server.sh` (or `cleanInstall.sh` for a fresh database).
-4. `bash fresh.sh` (all steps), or `node run.mjs <step>` for one.
+## Running it (bash: Git Bash or WSL on Windows), from the repository root
+1. An empty `eland_e2e` database, migrated, seeded, with every test account and the containers:
+   `npx prisma migrate deploy && npx prisma db seed && npm run seed:test-accounts && npx tsx docs/handoff/e2e/seedContainers.mts`
+   (or `bash docs/handoff/e2e/cleanInstall.sh`, which also drops and recreates it and starts the built server).
+2. `MARKET_PRICE_AUTO_FETCH=off bash docs/handoff/e2e/server.sh`.
+3. `bash docs/handoff/e2e/fresh.sh` (all steps), or `cd docs/handoff/e2e && node run.mjs <step>` for one.
+4. Stop the server: `kill "$(cat .e2e-work/server.pid)"`.
