@@ -7,8 +7,8 @@
  * because its manufacturingCost means something else.
  *
  * Freight (OneFlow: grand price = total price + ship): when the CostSheet costing included the container-study
- * freight, that freight is added to the price after the margin and the discount, at cost (it carries no profit).
- * The financial offer then adds nothing for that shipment group (costSheetFreightPolicy), so the freight is in the
+ * freight, that freight is added to the price after the margin and the discount, at cost (it carries no profit); its
+ * insurance part follows the final price (freightForPrice), as OneFlow insures the price. The financial offer then adds nothing for that shipment group (costSheetFreightPolicy), so the freight is in the
  * offer exactly once. Pure domain.
  */
 
@@ -30,6 +30,20 @@ export interface SalesPriceCostBase {
    * MATERIAL_COST (a line total copied from the inquiry already carries its freight in the cost).
    */
   freight: number;
+  /**
+   * The freight split as the costing recorded it, so the insurance follows the final price (OneFlow insures the
+   * price: ship = containers x rate + price x insurance). null when the costing records no split (the frozen freight is
+   * then used as is) and for MATERIAL_COST.
+   */
+  freightParts: CostingFreightParts | null;
+}
+
+/** The freight of a CostSheet costing: container freight and the insurance rate on the price (0 when not charged). */
+export interface CostingFreightParts {
+  /** Containers x rate, in the quotation currency. */
+  container: number;
+  /** Insurance as a fraction of the price; 0 when the incoterm charges none. */
+  insuranceRate: number;
 }
 
 const codedError = (message: string, code: string) => Object.assign(new Error(message), { code });
@@ -71,6 +85,48 @@ export function costSheetFreight(
     }
   }
   return round2(shipping);
+}
+
+/**
+ * The split of the freight a CostSheet costing included (costSheetFreight must already have accepted it): the
+ * container part is the recorded freight less the insurance the costing charged on its own price
+ * (result.totalPrice x input.shipping.ins). null when the costing does not record the insurance rate or its price, so
+ * no split can be made.
+ */
+export function costSheetFreightParts(outputSnapshot: unknown, freight: number): CostingFreightParts | null {
+  if (!(freight > 0)) return null;
+  const costSheet = record(record(outputSnapshot).costSheet);
+  const result = record(costSheet.result);
+  const shippingInput = record(record(costSheet.input).shipping);
+  if (result.insuranceCharged === false) return { container: freight, insuranceRate: 0 };
+  if (result.insuranceCharged !== true) return null;
+  const rate = shippingInput.ins === null || shippingInput.ins === undefined || shippingInput.ins === '' ? NaN : Number(shippingInput.ins);
+  const price = result.totalPrice === null || result.totalPrice === undefined || result.totalPrice === '' ? NaN : Number(result.totalPrice);
+  if (!Number.isFinite(rate) || rate < 0 || !Number.isFinite(price) || price < 0) return null;
+  const container = round2(freight - price * rate);
+  if (container < 0) return null;
+  return { container, insuranceRate: rate };
+}
+
+/**
+ * The freight added on top of a price: the container freight plus the insurance on the final price before freight
+ * (OneFlow insures the price, so a margin or a discount moves the insurance with it). Without a split the frozen
+ * freight is used as is.
+ */
+export function freightForPrice(
+  base: Pick<SalesPriceCostBase, 'freight' | 'freightParts'> | null | undefined,
+  finalPriceBeforeFreight: number | string | null | undefined
+): number {
+  if (!base || !(base.freight > 0)) return 0;
+  const parts = base.freightParts;
+  const price = finalPriceBeforeFreight === null || finalPriceBeforeFreight === undefined || finalPriceBeforeFreight === '' ? NaN : Number(finalPriceBeforeFreight);
+  if (!parts || !Number.isFinite(price)) return base.freight;
+  if (!parts.insuranceRate) return round2(parts.container);
+  return Number(
+    new Prisma.Decimal(parts.container)
+      .add(new Prisma.Decimal(price).mul(new Prisma.Decimal(parts.insuranceRate)))
+      .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+  );
 }
 
 /** The km a price per km is over: the same rule as calculateCommercialSellingPrice. */
@@ -132,10 +188,11 @@ export function salesPriceCostBase(
 ): SalesPriceCostBase {
   const withOverheads = run.costingEngine === COSTSHEET_ENGINE_NAME ? positive(run.manufacturingCost) : null;
   if (withOverheads !== null) {
-    return { cost: withOverheads, basis: 'COSTSHEET_COST', freight: costSheetFreight(run.costingOutputSnapshot, run.currency, quotationCurrency) };
+    const freight = costSheetFreight(run.costingOutputSnapshot, run.currency, quotationCurrency);
+    return { cost: withOverheads, basis: 'COSTSHEET_COST', freight, freightParts: costSheetFreightParts(run.costingOutputSnapshot, freight) };
   }
   const material = Number(run.materialCost);
-  return { cost: Number.isFinite(material) ? material : 0, basis: 'MATERIAL_COST', freight: 0 };
+  return { cost: Number.isFinite(material) ? material : 0, basis: 'MATERIAL_COST', freight: 0, freightParts: null };
 }
 
 /** The costing engine recorded in a costing calculation's outputSnapshot (null when none). */
@@ -204,7 +261,7 @@ export function quotationLineCostBase(
   calculation: LineCostingCalculation | null | undefined,
   quotationCurrency?: string | null
 ): SalesPriceCostBase {
-  const own: SalesPriceCostBase = { cost: lineMaterialCost, basis: 'MATERIAL_COST', freight: 0 };
+  const own: SalesPriceCostBase = { cost: lineMaterialCost, basis: 'MATERIAL_COST', freight: 0, freightParts: null };
   if (!run || !isRunOfCalculation(run, calculation)) return own;
   const base = salesPriceCostBase(
     {

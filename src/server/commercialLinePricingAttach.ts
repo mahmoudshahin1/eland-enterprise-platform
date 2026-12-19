@@ -9,6 +9,7 @@ import {
   resolveCommercialLinePricing,
   type CommercialPricingState,
 } from '../domain/commercialLinePricingDisplay';
+import { offerFreightCoverage, type OfferFreightCoverage } from '../domain/offerFreightCoverage';
 
 function num(value: unknown): number | null {
   if (value == null || value === '') return null;
@@ -37,6 +38,10 @@ type QuotationWithLines = {
 
 type OfferWithLines = {
   productsTotal?: unknown;
+  shipmentTotal?: unknown;
+  /** Internal warnings and the FREIGHT_IN_PRODUCT_PRICES notes. */
+  warningsJson?: unknown;
+  shipmentLines?: Array<{ shipmentGroupId: string; typeLines?: Array<{ containerQuantity?: unknown }> | null }> | null;
   productLines?: Array<{
     inquiryLineId?: string | null;
     unitPrice?: unknown;
@@ -47,7 +52,14 @@ type OfferWithLines = {
   }>;
 } | null;
 
-type Attached<T> = T & { commercialProductsTotal: number | null; commercialValueState: CommercialPricingState };
+type Attached<T> = T & {
+  commercialProductsTotal: number | null;
+  commercialValueState: CommercialPricingState;
+  /** The current offer's shipment total (null without an offer); 0 is a real 0. */
+  commercialOfferShipmentTotal: number | null;
+  /** The offer's groups whose freight is inside the cable prices (null when none): no freight estimate for them. */
+  commercialFreightCoverage: OfferFreightCoverage | null;
+};
 
 function blankPricing<T extends { id: string; lines?: InquiryLineRow[] | null }>(inquiry: T): Attached<T> {
   const lines = inquiry.lines || [];
@@ -61,6 +73,8 @@ function blankPricing<T extends { id: string; lines?: InquiryLineRow[] | null }>
     })),
     commercialProductsTotal: null,
     commercialValueState: 'UNPRICED',
+    commercialOfferShipmentTotal: null,
+    commercialFreightCoverage: null,
   };
 }
 
@@ -108,8 +122,13 @@ export function applyCommercialPricing<T extends { id: string; lines?: InquiryLi
     lines: pricedLines,
     commercialProductsTotal: summary.amount,
     commercialValueState: summary.recalculationRequired ? 'RECALCULATION_REQUIRED' : summary.amount == null ? 'UNPRICED' : 'PRICED',
+    commercialOfferShipmentTotal: offer ? num(offer.shipmentTotal) : null,
+    commercialFreightCoverage: offerFreightCoverage(offer),
   };
 }
+
+/** The offer rows the pricing display reads: product lines, and shipment lines for the freight coverage. */
+const offerPricingInclude = { productLines: true, shipmentLines: { include: { typeLines: true } } } as const;
 
 export async function attachInquiryCommercialPricing<T extends { id: string; lines?: InquiryLineRow[] | null }>(
   inquiry: T
@@ -125,7 +144,7 @@ export async function attachInquiryCommercialPricing<T extends { id: string; lin
     }),
     prisma.financialOfferSnapshot.findFirst({
       where: { inquiryId: inquiry.id, isCurrent: true },
-      include: { productLines: true },
+      include: offerPricingInclude,
     }),
   ]);
   return applyCommercialPricing(inquiry, quotation as QuotationWithLines, offer as OfferWithLines);
@@ -149,7 +168,7 @@ export async function attachInquiryCommercialPricingMany<T extends { id: string;
     }),
     prisma.financialOfferSnapshot.findMany({
       where: { inquiryId: { in: ids }, isCurrent: true },
-      include: { productLines: true },
+      include: offerPricingInclude,
     }),
   ]);
   const quotationByInquiry = new Map<string, QuotationWithLines>();

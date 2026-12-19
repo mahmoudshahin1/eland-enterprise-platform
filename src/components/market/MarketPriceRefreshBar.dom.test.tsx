@@ -188,4 +188,24 @@ describe('Refresh from market: Exchange Rates (Costing configuration)', { skip }
     assert.equal(reloads, 0);
     await page.unmount();
   });
+
+  it('prices a run found already stored are said to be already stored, not drafts', async () => {
+    const stored: MarketKindStatus = {
+      ...emptyKindStatus(),
+      lastOutcome: 'UNCHANGED',
+      lastGood: { date: '2026-12-20', values: { USD: 49.6 }, fetchedAt: '2026-12-20T07:05:00Z', alreadyStored: true },
+    };
+    const dom = routes({ kind: 'FX', statuses: [stored] });
+    restore = dom.restore;
+    const page = await mount(
+      <ExchangeRatesPanel token="tok" data={EMPTY} loading={false} refresh={async () => undefined} setError={() => undefined} onNavigate={() => undefined} />,
+      '/internal/costing?tab=exchange_rates'
+    );
+    await page.waitFor(() => Boolean(q('market-price-FX-last-updated')), 'the last-updated line');
+    assert.equal(
+      q('market-price-FX-last-updated')!.textContent,
+      'Last fetched: rates of 2026-12-20 from Central Bank of Egypt, on 20 Dec 2026 09:05 (Cairo time) (already stored).'
+    );
+    await page.unmount();
+  });
 });

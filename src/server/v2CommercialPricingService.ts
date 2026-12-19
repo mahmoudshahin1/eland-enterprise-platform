@@ -3,7 +3,7 @@
  */
 
 import { getPrisma } from './db';
-import { costBaseLabel, costingEngineOf, pricingBoundaryNote, salesPriceCostBase, withFreightOnTop } from '../domain/costing/salesPriceCostBase';
+import { costBaseLabel, costingEngineOf, freightForPrice, pricingBoundaryNote, salesPriceCostBase, withFreightOnTop } from '../domain/costing/salesPriceCostBase';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
 import { loadV2InquiryScoped } from './v2InquiryConfigurationRepository';
@@ -104,7 +104,7 @@ export async function previewV2CommercialPricing(
     : null;
   const costBaseBasis = base?.basis === 'COSTSHEET_COST' ? 'COSTSHEET_COST' : 'MATERIAL_COST';
   const costBase = base?.basis === 'COSTSHEET_COST' ? base.cost : materialCost;
-  const freight = base?.basis === 'COSTSHEET_COST' ? base.freight : 0;
+  const freightBase = base?.basis === 'COSTSHEET_COST' ? base : null;
 
   const pricingRules = await prisma.commercialPricingRule.findMany({
     where: { isCurrent: true, workflowStatus: 'APPROVED' },
@@ -144,6 +144,8 @@ export async function previewV2CommercialPricing(
       maxDiscountAllowed: r.maxDiscountAllowed != null ? Number(r.maxDiscountAllowed) : null,
     })),
   });
+  // The insurance part of the freight is worked out on this final price (OneFlow insures the price).
+  const freight = priced.success ? freightForPrice(freightBase, priced.finalSellingPriceExact || priced.finalSellingPrice) : freightBase?.freight ?? 0;
   const result = priced.success ? withFreightOnTop(priced, freight) : priced;
 
   const preview: V2CommercialPricingPreview = {

@@ -101,3 +101,43 @@ describe('resolveInquiryCommercialTotals', () => {
     assert.equal(totals.grandTotal, null);
   });
 });
+
+describe('resolveInquiryCommercialTotals with freight inside the cable prices (no double freight)', () => {
+  it('every group costed with the container study: no estimate, the offer shipment total is the freight', () => {
+    const totals = resolveInquiryCommercialTotals({
+      productsTotal: 10_000,
+      containerType: '40HQ',
+      destination: 'Doncaster',
+      containerCount: 2,
+      freightCoverage: { allGroupsCosted: true, costedContainers: 2, offerShipmentTotal: 0 },
+    });
+    assert.deepEqual(totals, { productsTotal: 10_000, freightTotal: 0, grandTotal: 10_000 });
+  });
+
+  it('some groups costed: the estimate covers only the other containers', () => {
+    const totals = resolveInquiryCommercialTotals({
+      productsTotal: 10_000,
+      containerType: '40HQ',
+      destination: 'Doncaster',
+      containerCount: 3,
+      freightCoverage: { allGroupsCosted: false, costedContainers: 2, offerShipmentTotal: 3300 },
+    });
+    assert.equal(totals.freightTotal, 3300, 'one container estimated, the two costed ones are in the prices');
+    assert.equal(totals.grandTotal, 13_300);
+    const none = resolveInquiryCommercialTotals({
+      productsTotal: 10_000,
+      containerType: '40HQ',
+      destination: 'Doncaster',
+      containerCount: 1,
+      freightCoverage: { allGroupsCosted: false, costedContainers: 2, offerShipmentTotal: 0 },
+    });
+    assert.equal(none.freightTotal, 0, 'never a negative estimate');
+  });
+
+  it('no group costed: the estimate exactly as before', () => {
+    const before = resolveInquiryCommercialTotals({ productsTotal: 1000, containerType: '20STD', destination: 'Doncaster', containerCount: 2 });
+    const now = resolveInquiryCommercialTotals({ productsTotal: 1000, containerType: '20STD', destination: 'Doncaster', containerCount: 2, freightCoverage: null });
+    assert.deepEqual(now, before);
+    assert.equal(now.freightTotal, 6200);
+  });
+});

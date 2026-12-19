@@ -4,7 +4,8 @@
  *    the manufacturing cost of the CostSheet run of the line's own calculation, like the V2 Price, with the freight that
  *    costing included added on top at cost (OneFlow gp = tp + ship);
  *  - an Eland (VIP) quotation costed with freight: price(manufacturing cost) + shipping, and the financial offer carries
- *    that freight exactly once;
+ *    that freight exactly once, with the group's container study pinned at a real cost (decided from the costing the
+ *    price used); the V2 Price the same, with the insurance part on the final price;
  *  - a line already ticked "Scrap from drums" may change its rule after the standard lengths were cleared;
  *  - Costing done is a conflict when a scrap choice or a drum standard length changed between the costing and the save;
  *  - a standard production length is at most 50,000 m.
@@ -20,6 +21,10 @@ import { setCostingDrumStandardLength } from './costSheetDrumStandardLengthServi
 import { createQuotationFromInquiry } from '../commercialRepository';
 import { priceQuotation } from '../commercialPricingRepository';
 import { createFinancialOfferSnapshot } from '../financialOfferSnapshotRepository';
+import { createV2QuotationDraft, persistV2QuotationPricing } from '../v2QuotationRepository';
+import { attachInquiryCommercialPricing } from '../commercialLinePricingAttach';
+import { resolveInquiryCommercialTotals } from '../../domain/inquiryGrandTotal';
+import { dateOnlyToUtc } from '../../domain/shippingCostCanonical';
 import { CostingDoneChangedError, costingDoneMetadataPatch, prepareCostingDone } from '../quotationFlowCostingDone';
 import { BOM_SCRAP_META_KEY } from '../../domain/costing/costSheetBomScrap';
 import type { RequestActor } from '../auth';
@@ -34,6 +39,112 @@ describe('C1 follow-ups: cost base from the inquiry, kept drum tick, Costing don
   const up = stamp.toUpperCase();
   const people: Record<string, RequestActor> = {};
   let masters: CostableMasters | null = null;
+  const shipping = { port: `P${up}`.slice(0, 20), incoterm: `I${up}`.slice(0, 20), type: `T${up}`.slice(0, 20) };
+
+  /**
+   * A confirmed container study of the group with its pinned shipment cost (one container, `amount` USD), as the
+   * Container Study's Calculate shipment leaves it: the financial offer then has a real non-zero group total.
+   */
+  async function pinShipmentCost(inquiryId: string, groupId: string, amount: number) {
+    const prisma = getPrisma()!;
+    const cfg = (await prisma.algorithmConfiguration.findFirst({ where: { id: 'CFG-LEGACY-FIRST-FIT-V1' } })) ?? (await prisma.algorithmConfiguration.findFirst());
+    assert.ok(cfg, 'AlgorithmConfiguration seed is required');
+    await prisma.costingCurrency.upsert({ where: { code: 'USD' }, create: { code: 'USD', name: 'US Dollar', status: 'ACTIVE' }, update: {} });
+    await prisma.containerType.upsert({ where: { code: shipping.type }, create: { code: shipping.type, description: 'C1 HQ', active: true }, update: { active: true } });
+    await prisma.destinationPort.upsert({ where: { code: shipping.port }, create: { code: shipping.port, name: 'C1 Port', countryCode: 'GB', active: true }, update: {} });
+    await prisma.incoterm.upsert({ where: { code: shipping.incoterm }, create: { code: shipping.incoterm, name: 'C1 Incoterm', active: true }, update: {} });
+    const rate = await prisma.shippingCostRate.create({
+      data: {
+        destinationPortCode: shipping.port,
+        incotermCode: shipping.incoterm,
+        containerTypeCode: shipping.type,
+        rateAmount: amount,
+        currencyCode: 'USD',
+        effectiveFrom: dateOnlyToUtc('2026-01-01'),
+        active: true,
+      },
+    });
+    const study = await prisma.containerStudy.create({
+      data: {
+        studyNumber: `CST-${up}-${Math.random().toString(36).slice(2, 8)}`,
+        versionNo: 1,
+        inquiryId,
+        shipmentGroupId: groupId,
+        customerId: `C-${stamp}`,
+        status: 'CONFIRMED',
+        stuffingMethod: 'Rolling',
+        region: 'Europe',
+        deliveryAllocationMode: 'ENTIRE_INQUIRY',
+      },
+    });
+    const input = await prisma.containerStudyInputSnapshot.create({
+      data: {
+        snapshotId: `SNAP-${study.id}`,
+        studyId: study.id,
+        stuffingMethod: 'Rolling',
+        region: 'Europe',
+        deliveryAllocationMode: 'ENTIRE_INQUIRY',
+        algorithmVersionCode: 'LEGACY',
+        configurationId: cfg.id,
+        configurationVersion: 'CFG-LEGACY-FIRST-FIT-V1',
+        containerMasterPinJson: {},
+        packingProfilePinJson: {},
+        algorithmParameterPinJson: {},
+      },
+    });
+    const result = await prisma.containerStudyResult.create({
+      data: {
+        resultId: `RES-${study.id}`,
+        studyId: study.id,
+        studyVersionNo: 1,
+        inputSnapshotId: input.id,
+        algorithmVersionCode: 'LEGACY',
+        configurationVersion: 'CFG-LEGACY-FIRST-FIT-V1',
+        containerMasterPinJson: {},
+        packingProfilePinJson: {},
+      },
+    });
+    await prisma.containerStudyResultContainer.create({ data: { resultId: result.id, containerIndex: 0, typeCode: shipping.type, drumCountQ3: 1 } });
+    await prisma.containerStudy.update({ where: { id: study.id }, data: { currentSnapshotId: input.id, currentResultId: result.id } });
+    const snapshot = await prisma.shipmentCostSnapshot.create({
+      data: {
+        inquiryId,
+        shipmentGroupId: groupId,
+        containerStudyId: study.id,
+        containerStudyResultId: result.id,
+        destinationPortCode: shipping.port,
+        incotermCode: shipping.incoterm,
+        rateAsOfDate: dateOnlyToUtc('2026-06-15'),
+        totalAmount: amount,
+        currencyCode: 'USD',
+        lines: {
+          create: {
+            containerTypeCode: shipping.type,
+            containerQuantity: 1,
+            shippingCostRateId: rate.id,
+            rateAmount: amount,
+            currencyCode: 'USD',
+            effectiveFrom: dateOnlyToUtc('2026-01-01'),
+            lineTotal: amount,
+          },
+        },
+      },
+    });
+    return { snapshot, study, rate };
+  }
+
+  /** Removes what pinShipmentCost and the offer left, so the inquiry can be deleted. */
+  async function dropShipment(inquiryId: string) {
+    const prisma = getPrisma()!;
+    await prisma.financialOfferSnapshot.deleteMany({ where: { inquiryId } });
+    await prisma.shipmentCostSnapshot.deleteMany({ where: { inquiryId } });
+    const studies = await prisma.containerStudy.findMany({ where: { inquiryId }, select: { id: true } });
+    await prisma.containerStudy.updateMany({ where: { inquiryId }, data: { currentSnapshotId: null, currentResultId: null } });
+    await prisma.containerStudyResult.deleteMany({ where: { studyId: { in: studies.map((s) => s.id) } } });
+    await prisma.containerStudyInputSnapshot.deleteMany({ where: { studyId: { in: studies.map((s) => s.id) } } });
+    await prisma.containerStudy.deleteMany({ where: { inquiryId } });
+    await prisma.containerShipmentGroup.deleteMany({ where: { inquiryId } });
+  }
 
   before(async () => {
     await ensureIdentitySeed();
@@ -51,6 +162,10 @@ describe('C1 follow-ups: cost base from the inquiry, kept drum tick, Costing don
     await prisma.userNotification.deleteMany({ where: { userAccountId: { in: users.map((u) => u.id) } } });
     await prisma.userAccount.deleteMany({ where: { id: { in: users.map((u) => u.id) } } });
     await cleanupCostableMasters(stamp, masters);
+    await prisma.shippingCostRate.deleteMany({ where: { destinationPortCode: shipping.port } }).catch(() => undefined);
+    await prisma.destinationPort.deleteMany({ where: { code: shipping.port } }).catch(() => undefined);
+    await prisma.incoterm.deleteMany({ where: { code: shipping.incoterm } }).catch(() => undefined);
+    await prisma.containerType.deleteMany({ where: { code: shipping.type } }).catch(() => undefined);
     await disconnectPrisma();
   });
 
@@ -165,19 +280,100 @@ describe('C1 follow-ups: cost base from the inquiry, kept drum tick, Costing don
     assert.ok(Math.abs(Number(qLine.sellingPrice) - expected) <= 0.01, 'the line selling price too');
     assert.ok(Math.abs(final - (manufacturing + shipping) / 0.8) > 1, 'no margin on the freight (the base before 84faeaf)');
 
+    assert.equal(qLine.pricingSnapshot!.v2CostingCalculationId, calc.id, 'the price records the costing it used');
+
+    // The group's container study is pinned with a real, non-zero shipment cost (2,800 USD for one container).
+    const pinned = await pinShipmentCost(vip.id, group.id, 2800);
     const offer = await createFinancialOfferSnapshot(
-      { inquiryId: vip.id, commercialPricingSnapshotIds: [qLine.pricingSnapshot!.id], shipmentCostSnapshotIds: [] },
+      { inquiryId: vip.id, commercialPricingSnapshotIds: [qLine.pricingSnapshot!.id], shipmentCostSnapshotIds: [pinned.snapshot.id] },
       people.sales
     );
     // The group's freight is already in the costed line: the offer adds 0 for it, so the freight is in it once.
     assert.ok(Math.abs(Number(offer.snapshot.productsTotal) - expected) <= 0.01, `products ${offer.snapshot.productsTotal}`);
+    const groupLine = offer.snapshot.shipmentLines.find((l) => l.shipmentGroupId === group.id)!;
+    assert.equal(Number(groupLine.groupTotal), 2800, 'the group keeps its real shipment cost on the offer');
+    assert.equal(groupLine.freightInProductPrices, true, 'and is marked as inside the cable prices');
     assert.equal(Number(offer.snapshot.shipmentTotal), 0, 'no second freight from the shipment group');
-    assert.ok(Math.abs(Number(offer.snapshot.inquiryTotal) - expected) <= 0.01, `offer total ${offer.snapshot.inquiryTotal}`);
+    assert.ok(Math.abs(Number(offer.snapshot.inquiryTotal) - expected) <= 0.01, `offer total = price + shipping once: ${offer.snapshot.inquiryTotal}`);
 
+    // The Eland (VIP) screen: no sea-freight estimate on top of that offer.
+    const screen = await attachInquiryCommercialPricing(await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: vip.id }, include: { lines: true } }));
+    assert.deepEqual(screen.commercialFreightCoverage, { allGroupsCosted: true, costedContainers: 1, offerShipmentTotal: 0 });
+    const totals = resolveInquiryCommercialTotals({ productsTotal: screen.commercialProductsTotal, containerType: '40HQ', destination: 'Doncaster', containerCount: 1, freightCoverage: screen.commercialFreightCoverage });
+    assert.equal(totals.freightTotal, 0);
+    assert.ok(Math.abs(Number(totals.grandTotal) - expected) <= 0.01, `screen grand total ${totals.grandTotal}`);
+
+    // The offer reads the costing the price used, not the inquiry line's current one: the line loses its costing
+    // link, the price still carries the freight, so the group still adds 0.
     await prisma.financialOfferSnapshot.deleteMany({ where: { inquiryId: vip.id } });
+    await prisma.commercialInquiryLine.updateMany({ where: { inquiryId: vip.id }, data: { costingCalculationId: null } });
+    const again = await createFinancialOfferSnapshot(
+      { inquiryId: vip.id, commercialPricingSnapshotIds: [qLine.pricingSnapshot!.id], shipmentCostSnapshotIds: [pinned.snapshot.id] },
+      people.sales
+    );
+    assert.equal(Number(again.snapshot.shipmentTotal), 0, 'decided from the pricing snapshot');
+
+    await dropShipment(vip.id);
     await prisma.commercialQuotation.deleteMany({ where: { inquiryId: vip.id } });
-    await prisma.containerShipmentGroup.delete({ where: { id: group.id } });
     await prisma.commercialInquiryLine.updateMany({ where: { inquiryId: vip.id }, data: { costingRunId: null, costingCalculationId: null } });
+  });
+
+  it('the V2 Price (also Eland Calculate): freight on top with its insurance on the final price, and the pinned group adds 0 to the offer', async () => {
+    const m = masters!;
+    const prisma = getPrisma()!;
+    const { inquiryId, lineIds } = await quotationWithCosting(
+      stamp,
+      'V2FREIGHT',
+      [{ materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] }],
+      { sales: people.sales, engineer: people.engineer }
+    );
+    await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    const line = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineIds[0] } });
+    const run = await prisma.costingRun.findUniqueOrThrow({ where: { id: line.costingRunId! } });
+    const calc = await prisma.costingCalculation.findUniqueOrThrow({ where: { id: line.costingCalculationId! } });
+    // The costing included the container-study freight: 100 USD of containers plus 1 % insurance on its own price
+    // (5,000 USD at costing time), so 150 recorded.
+    const out = (calc.outputSnapshot ?? {}) as Record<string, unknown>;
+    const costSheet = (out.costSheet ?? {}) as Record<string, unknown>;
+    const csInput = (costSheet.input ?? {}) as Record<string, unknown>;
+    await prisma.costingCalculation.update({
+      where: { id: calc.id },
+      data: {
+        outputSnapshot: {
+          ...out,
+          freightIncluded: true,
+          costSheet: {
+            ...costSheet,
+            freightIncluded: true,
+            input: { ...csInput, shipping: { ...((csInput.shipping ?? {}) as Record<string, unknown>), ins: 0.01 } },
+            result: { ...((costSheet.result ?? {}) as Record<string, unknown>), shipping: 150, insuranceCharged: true, totalPrice: 5000, quoteCurrency: 'USD' },
+          },
+        } as never,
+      },
+    });
+    const group = await prisma.containerShipmentGroup.create({
+      data: { inquiryId, groupCode: `GV2-${up}`, deliveryAllocationMode: 'ENTIRE_INQUIRY', incotermCode: 'CIF' },
+    });
+
+    await createV2QuotationDraft(inquiryId, people.sales, {});
+    await persistV2QuotationPricing(inquiryId, people.sales, {});
+    const qLine = await prisma.commercialQuotationLine.findFirstOrThrow({ where: { inquiryLineId: lineIds[0], quotation: { isCurrent: true } }, include: { pricingSnapshot: true } });
+    const price = Math.round((Number(run.manufacturingCost) / 0.8) * 100) / 100;
+    const freight = Math.round((100 + price * 0.01) * 100) / 100;
+    const expected = price + freight;
+    assert.ok(Math.abs(Number(qLine.pricingSnapshot!.finalSellingPrice) - expected) <= 0.01, `${qLine.pricingSnapshot!.finalSellingPrice} vs price + containers + insurance on the price ${expected}`);
+    assert.equal(qLine.pricingSnapshot!.v2CostingCalculationId, calc.id, 'the price records the costing it used');
+
+    const pinned = await pinShipmentCost(inquiryId, group.id, 2800);
+    const offer = await createFinancialOfferSnapshot(
+      { inquiryId, commercialPricingSnapshotIds: [qLine.pricingSnapshot!.id], shipmentCostSnapshotIds: [pinned.snapshot.id] },
+      people.sales
+    );
+    assert.equal(Number(offer.snapshot.shipmentLines[0].groupTotal), 2800);
+    assert.equal(Number(offer.snapshot.shipmentTotal), 0, 'the costed group adds 0');
+    assert.ok(Math.abs(Number(offer.snapshot.inquiryTotal) - expected) <= 0.01, `offer total ${offer.snapshot.inquiryTotal} = price + shipping once`);
+
+    await dropShipment(inquiryId);
   });
 
   it('a ticked line keeps its tick and may change its rule after the standard lengths were cleared; a new tick is refused', async () => {

@@ -6,7 +6,7 @@ import { issue } from '../platform/errors/domainError';
 import { assertCanAccessInquiryOwnership } from './rbac';
 import { isLineAwaitingTechnicalOffice } from '../domain/customCableWorkflow';
 import { readInquiryProcessFromMetadata } from '../domain/inquiryProcessResolver';
-import { costingIncludesFreight, groupFreightAlreadyCosted } from '../domain/costing/costSheetFreightPolicy';
+import { groupFreightAlreadyCosted, linesPricedWithCostingFreight } from '../domain/costing/costSheetFreightPolicy';
 import {
   SHIPPING_CHARGES_NOT_AVAILABLE,
   VIP_SHIPMENT_NOT_CONFIGURED,
@@ -15,6 +15,8 @@ import {
   canonicalizePinSet,
   idListsMatch,
   isVipFastTrack,
+  freightInProductGroupIds,
+  freightInProductPricesNotes,
   pinSetsEqual,
   type FinancialOfferPinSet,
   type FinancialOfferWarning,
@@ -98,6 +100,8 @@ export type FinancialOfferShipmentLineView = {
   incotermCode: string;
   currencyCode: string;
   groupTotal: string;
+  /** The group's freight is inside the cable prices: the offer adds 0 for it (shipmentTotal leaves it out). */
+  freightInProductPrices: boolean;
   typeLines: FinancialOfferShipmentTypeLineView[];
 };
 
@@ -213,6 +217,7 @@ function serializeOffer(row: OfferRow): FinancialOfferSnapshotView {
       lineTotal: line.lineTotal.toString(),
       currencyCode: line.currencyCode,
     }));
+  const costedGroups = new Set(freightInProductGroupIds(row.warningsJson));
   const shipmentLines = [...row.shipmentLines]
     .sort((a, b) => a.shipmentGroupId.localeCompare(b.shipmentGroupId))
     .map((line) => ({
@@ -223,6 +228,7 @@ function serializeOffer(row: OfferRow): FinancialOfferSnapshotView {
       incotermCode: line.incotermCode,
       currencyCode: line.currencyCode,
       groupTotal: line.groupTotal.toString(),
+      freightInProductPrices: costedGroups.has(line.shipmentGroupId),
       typeLines: [...line.typeLines]
         .sort((a, b) => a.containerTypeCode.localeCompare(b.containerTypeCode))
         .map((typeLine) => ({
@@ -632,15 +638,24 @@ export async function createFinancialOfferSnapshot(
         fail('CURRENCY_INCOMPATIBLE', 'Product, shipment, and inquiry currencies must match. No FX is performed.');
       }
 
-      // No double freight: groups whose freight is already inside the CostSheet cost of every covered line add 0.
-      const costingIds = inquiryLines.map((l) => l.costingCalculationId).filter((id): id is string => Boolean(id));
+      // No double freight: groups whose freight is already inside the price of every covered line add 0. Which
+      // costing a line's price used is read from its pricing snapshot (the calculation the Price recorded), so the
+      // offer and the price cannot disagree; a snapshot without one falls back to the inquiry line's costing.
+      const pricedCalculations = inquiryLines.map((l) => {
+        const quotationLine = quotation.lines.find((line) => line.inquiryLineId === l.id);
+        return {
+          inquiryLineId: l.id,
+          pricedCalculationId: quotationLine?.pricingSnapshot?.v2CostingCalculationId ?? null,
+          inquiryLineCalculationId: l.costingCalculationId,
+        };
+      });
+      const costingIds = [
+        ...new Set(pricedCalculations.flatMap((l) => [l.pricedCalculationId, l.inquiryLineCalculationId]).filter((id): id is string => Boolean(id))),
+      ];
       const costings = costingIds.length
         ? await tx.costingCalculation.findMany({ where: { id: { in: costingIds } }, select: { id: true, outputSnapshot: true } })
         : [];
-      const freightCostedIds = new Set(costings.filter((c) => costingIncludesFreight(c.outputSnapshot)).map((c) => c.id));
-      const costedLineIds = new Set(
-        inquiryLines.filter((l) => l.costingCalculationId && freightCostedIds.has(l.costingCalculationId)).map((l) => l.id)
-      );
+      const costedLineIds = linesPricedWithCostingFreight(pricedCalculations, costings);
       const allLineIds = inquiryLines.map((l) => l.id);
       const costedGroupIds = new Set(
         includedGroups
@@ -671,7 +686,12 @@ export async function createFinancialOfferSnapshot(
       });
       if (current) {
         const currentView = serializeOffer(current);
-        if (pinSetsEqual(storedPinSet(currentView), pinSet)) {
+        // Same pins, same freight notes and the same shipment total: the current offer stands. An offer made before
+        // the notes (or on another costing decision) is made again, so screens learn which freight is in the prices.
+        const sameFreight =
+          freightInProductGroupIds(current.warningsJson).join('\0') === freightInProductGroupIds(freightInProductPricesNotes(costedGroupIds)).join('\0') &&
+          current.shipmentTotal.equals(shipmentTotal);
+        if (pinSetsEqual(storedPinSet(currentView), pinSet) && sameFreight) {
           return { snapshot: currentView, created: false };
         }
       }
@@ -694,7 +714,11 @@ export async function createFinancialOfferSnapshot(
           productsTotal,
           shipmentTotal,
           inquiryTotal,
-          warningsJson: warnings.length ? (warnings as unknown as Prisma.InputJsonValue) : Prisma.JsonNull,
+          // The FREIGHT_IN_PRODUCT_PRICES notes ride with the internal warnings (no schema change).
+          warningsJson:
+            warnings.length || costedGroupIds.size
+              ? ([...warnings, ...freightInProductPricesNotes(costedGroupIds)] as unknown as Prisma.InputJsonValue)
+              : Prisma.JsonNull,
           pricingSnapshotIdsJson: pinSet.pricingSnapshotIds,
           shipmentCostSnapshotIdsJson: pinSet.shipmentCostSnapshotIds,
           createdBy: actorId(actor),

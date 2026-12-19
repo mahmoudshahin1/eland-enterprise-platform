@@ -61,3 +61,16 @@ test('the schedule line, or that the daily fetch is off', () => {
   assert.match(scheduleLine('LME', on), /from 15:00 \(Cairo time\), every 15 minutes/);
   assert.equal(scheduleLine('LME', { ...on, enabled: false }), 'The daily fetch is off. Use Refresh from market to fetch now.');
 });
+
+test('prices a run found already stored (no draft made) are said to be already stored, not drafts', () => {
+  const stored = { ...emptyKindStatus(), lastOutcome: 'UNCHANGED' as const, lastGood: { date: '2026-12-20', values: { USD: 49.6 }, fetchedAt: '2026-12-20T07:05:00Z', alreadyStored: true } };
+  assert.equal(lastUpdatedLine('FX', stored), 'Last fetched: rates of 2026-12-20 from Central Bank of Egypt, on 20 Dec 2026 09:05 (Cairo time) (already stored).');
+  assert.doesNotMatch(lastUpdatedLine('FX', stored), /draft/);
+  assert.equal(
+    keptAfterFailure('FX', stored),
+    'Nothing was changed. The last rates fetched from Central Bank of Egypt are of 2026-12-20 (already stored).'
+  );
+  // The flag is kept when the status is read back; a broken one reads as a draft.
+  assert.equal(readMarketPriceStatus({ FX: { lastGood: stored.lastGood } }).FX.lastGood?.alreadyStored, true);
+  assert.equal(readMarketPriceStatus({ FX: { lastGood: { ...stored.lastGood, alreadyStored: 'yes' } } }).FX.lastGood?.alreadyStored, undefined);
+});

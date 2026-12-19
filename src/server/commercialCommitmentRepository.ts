@@ -4,6 +4,7 @@
  * Commercial approval is separate from Increment 12 pricing approval.
  */
 
+import { offerFreightCoverage } from '../domain/offerFreightCoverage';
 import { appendAudit } from '../platform/audit/auditLogService';
 import { issue } from '../platform/errors/domainError';
 import { getPrisma } from './db';
@@ -894,6 +895,19 @@ async function decorateSalesOrdersForDisplay<
       })
     : [];
   const inquiryById = new Map(inquiries.map((row) => [row.id, row]));
+  // The current offers: freight already inside the cable prices (costed with the container study) is not estimated.
+  const offers = inquiryIds.length
+    ? await prisma.financialOfferSnapshot.findMany({
+        where: { inquiryId: { in: inquiryIds }, isCurrent: true },
+        select: {
+          inquiryId: true,
+          shipmentTotal: true,
+          warningsJson: true,
+          shipmentLines: { select: { shipmentGroupId: true, typeLines: { select: { containerQuantity: true } } } },
+        },
+      })
+    : [];
+  const freightCoverageByInquiry = new Map(offers.map((offer) => [offer.inquiryId, offerFreightCoverage(offer)]));
   return orders.map((order) => {
     const inquiryId = order.inquiryId || (order.quotationId ? inquiryIdByQuotation.get(order.quotationId) || null : null);
     const inquiry = inquiryId ? inquiryById.get(inquiryId) : undefined;
@@ -908,6 +922,7 @@ async function decorateSalesOrdersForDisplay<
             containerType,
             destination,
             containerCount: 1,
+            freightCoverage: inquiryId ? freightCoverageByInquiry.get(inquiryId) ?? null : null,
           })
         : { productsTotal: products, freightTotal: 0, grandTotal: products };
     const quotation = order.quotationId ? quotationById.get(order.quotationId) : undefined;

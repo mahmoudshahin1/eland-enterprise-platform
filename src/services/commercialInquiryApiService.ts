@@ -4,6 +4,7 @@ import { InquiryLineAttachmentSummary, LINE_ATTACHMENT_KIND_TECHNICAL_OFFER } fr
 import { parseInquiryDrumSchedule } from '../domain/inquiryDrumSchedule';
 import { portalLifecycleFromInquiry, portalLifecycleLabel } from '../domain/inquiryPortalLifecycle';
 import type { InquiryKpiBucket, KpiCounts, QuotationKpiBucket } from '../domain/customerListKpi';
+import type { OfferFreightCoverage } from '../domain/offerFreightCoverage';
 
 export type InquiryLineAttachmentDto = InquiryLineAttachmentSummary;
 
@@ -106,6 +107,10 @@ export interface CommercialInquiryDto {
   }[];
   commercialProductsTotal?: number | null;
   commercialValueState?: 'UNPRICED' | 'PRICED' | 'RECALCULATION_REQUIRED';
+  /** The current financial offer's shipment total (null without an offer). */
+  commercialOfferShipmentTotal?: number | null;
+  /** The offer's groups whose freight is already inside the cable prices (null when none). */
+  commercialFreightCoverage?: OfferFreightCoverage | null;
   attachments?: InquiryAttachmentDto[];
 }
 

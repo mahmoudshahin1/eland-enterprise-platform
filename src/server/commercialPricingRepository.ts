@@ -26,7 +26,7 @@ import {
 } from './salesPricingApproval';
 import { approvalClearedOnReprice, pricingStartsWaitingForApproval, salesPricingApprovalApplies } from '../domain/salesPricingApproval';
 import { isQuotationIssued } from '../domain/v2QuotationService';
-import { quotationLineCostBase, withFreightOnTop } from '../domain/costing/salesPriceCostBase';
+import { freightForPrice, quotationLineCostBase, withFreightOnTop } from '../domain/costing/salesPriceCostBase';
 import type { RequestActor } from './auth';
 
 function requirePrisma() {
@@ -732,7 +732,10 @@ export async function priceQuotation(
 
     // Freight the costing included goes on top after the margin and the discount (no profit on freight); the
     // financial offer adds nothing for that shipment group, so the offer carries it once.
-    const calcResult = priced.success ? withFreightOnTop(priced, lineBase.freight) : priced;
+    // Its insurance part is worked out on this final price (OneFlow insures the price).
+    const calcResult = priced.success
+      ? withFreightOnTop(priced, freightForPrice(lineBase, priced.finalSellingPriceExact || priced.finalSellingPrice))
+      : priced;
 
     if (!calcResult.success) {
       const err = new Error(`Pricing calculation blocked for line #${line.lineNumber}: ${calcResult.blockingReasons.join('; ')}`);
@@ -763,6 +766,8 @@ export async function priceQuotation(
           versionNo: quotation.versionNo,
           materialNumber: line.materialNumber || 'UNMAPPED',
           costingRunId: line.costingRunId,
+          // The costing calculation this price used: the financial offer reads it to know which freight is inside.
+          v2CostingCalculationId: line.costingCalculationId,
           materialCost: line.materialCost ?? matCost,
           currency: calcResult.currency,
           pricingRuleId: calcResult.pricingRuleId || null,
@@ -781,6 +786,9 @@ export async function priceQuotation(
           approvalReason: calcResult.approvalReason || null,
         },
         update: {
+          // What this price used, so a re-price on another costing does not keep the earlier one's ids.
+          costingRunId: line.costingRunId,
+          v2CostingCalculationId: line.costingCalculationId,
           pricingRuleId: calcResult.pricingRuleId || null,
           pricingRuleRevision: calcResult.pricingRuleRevision || 1,
           pricingRuleType: calcResult.pricingRuleType || 'GROSS_MARGIN',

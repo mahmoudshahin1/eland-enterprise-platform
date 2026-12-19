@@ -79,6 +79,8 @@ export interface V2LineReadinessInput {
     costingOutputSnapshot?: unknown;
     /** The run's currency. */
     currency?: string | null;
+    /** The costing calculation saved with the run (costingOutputSnapshot's), recorded on the price. */
+    costingCalculationId?: string | null;
   } | null;
   pricingSnapshot?: {
     id: string;

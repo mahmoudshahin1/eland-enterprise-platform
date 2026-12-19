@@ -122,6 +122,7 @@ test('FX: the same rates and date again make no draft; a changed rate or a new d
   assert.equal(again.outcome, 'UNCHANGED');
   assert.equal(again.message, 'No new draft: the rates of 2026-12-20 from the Central Bank of Egypt are already stored.');
   assert.equal(store.fx.length, 3, 'no duplicate');
+  assert.equal(store.status.FX.lastGood?.alreadyStored, true, 'no draft made: said to be already stored, not a draft');
 
   const usdMoved = await refreshMarketPrices('FX', costing, { fetch: pages({ body: cbePage('20/12/2026', ['49.7000', '49.8000']) }), now: at('2026-12-20T09:00:00Z'), store });
   assert.equal(usdMoved.outcome, 'CREATED');

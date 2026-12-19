@@ -219,7 +219,12 @@ export async function refreshMarketPrices(kind: MarketPriceKind, trigger: Market
       if (kind === 'FX' && !current) {
         message += ` The page still shows the rates of ${run.date}, not yet those of ${latestCbeRateDay(today)}; the daily fetch tries again every 30 minutes.`;
       }
-      const lastGood: MarketLastGood = { date: run.date, values: run.values, fetchedAt: startedAt.toISOString() };
+      const lastGood: MarketLastGood = {
+        date: run.date,
+        values: run.values,
+        fetchedAt: startedAt.toISOString(),
+        ...(outcome === 'UNCHANGED' ? { alreadyStored: true } : {}),
+      };
       result = { kind, outcome, message, date: run.date, created };
       update = (cur) => ({
         ...base(cur),

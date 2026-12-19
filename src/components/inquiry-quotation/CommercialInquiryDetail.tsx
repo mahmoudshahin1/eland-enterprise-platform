@@ -2292,6 +2292,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     destination: commercialDestination,
     // Same container count as the Container Study plan, so both totals agree.
     containerCount: preferredContainerCount,
+    // Freight already inside the cable prices (costed with the container study) is not estimated again.
+    freightCoverage: inquiry.commercialFreightCoverage ?? null,
   });
   const releasedSalesOrderId =
     typeof inquiry.commercialMetadata?.releasedSalesOrderId === 'string'

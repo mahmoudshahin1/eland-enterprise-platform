@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { calculateCommercialSellingPrice, type StoredPricingRule } from '../commercialPricingEngine';
 import { roundMoney } from '../inquiryLineValue';
 import { computeCostSheetEstimate } from './costSheetEstimate';
-import { costBaseLabel, costingEngineOf, costSheetFreight, isRunOfCalculation, pricingBoundaryNote, quotationLineCostBase, salesPriceCostBase, withFreightOnTop } from './salesPriceCostBase';
+import { costBaseLabel, costingEngineOf, costSheetFreight, costSheetFreightParts, freightForPrice, isRunOfCalculation, pricingBoundaryNote, quotationLineCostBase, salesPriceCostBase, withFreightOnTop } from './salesPriceCostBase';
 import type { CostSheetEstimateInput } from './costSheetTypes';
 
 const input: CostSheetEstimateInput = {
@@ -71,7 +71,7 @@ test('a CostSheet run is priced on materials + drums with the overheads (its man
   assert.equal(manufacturingCost, roundMoney(r.materialPerKmQuote * (1 + 0.05 + 0.02 + 0.03) * r.km), '(materials + drums) x (1 + MOH + Fin + G&A)');
 
   const base = salesPriceCostBase({ materialCost, manufacturingCost, costingEngine: 'COSTSHEET' });
-  assert.deepEqual(base, { cost: manufacturingCost, basis: 'COSTSHEET_COST', freight: 0 });
+  assert.deepEqual(base, { cost: manufacturingCost, basis: 'COSTSHEET_COST', freight: 0, freightParts: null });
 
   const price = (cost: number) =>
     calculateCommercialSellingPrice(
@@ -95,10 +95,10 @@ test('with no overheads the base is the same number as before', () => {
 });
 
 test('runs of another engine, or without a manufacturing cost, keep the material cost as the base', () => {
-  assert.deepEqual(salesPriceCostBase({ materialCost: 1000, manufacturingCost: 1500, costingEngine: null }), { cost: 1000, basis: 'MATERIAL_COST', freight: 0 });
-  assert.deepEqual(salesPriceCostBase({ materialCost: '1000', manufacturingCost: 1500, costingEngine: 'LAYERED' }), { cost: 1000, basis: 'MATERIAL_COST', freight: 0 });
-  assert.deepEqual(salesPriceCostBase({ materialCost: 1000, manufacturingCost: null, costingEngine: 'COSTSHEET' }), { cost: 1000, basis: 'MATERIAL_COST', freight: 0 });
-  assert.deepEqual(salesPriceCostBase({ materialCost: undefined, manufacturingCost: 0, costingEngine: 'COSTSHEET' }), { cost: 0, basis: 'MATERIAL_COST', freight: 0 });
+  assert.deepEqual(salesPriceCostBase({ materialCost: 1000, manufacturingCost: 1500, costingEngine: null }), { cost: 1000, basis: 'MATERIAL_COST', freight: 0, freightParts: null });
+  assert.deepEqual(salesPriceCostBase({ materialCost: '1000', manufacturingCost: 1500, costingEngine: 'LAYERED' }), { cost: 1000, basis: 'MATERIAL_COST', freight: 0, freightParts: null });
+  assert.deepEqual(salesPriceCostBase({ materialCost: 1000, manufacturingCost: null, costingEngine: 'COSTSHEET' }), { cost: 1000, basis: 'MATERIAL_COST', freight: 0, freightParts: null });
+  assert.deepEqual(salesPriceCostBase({ materialCost: undefined, manufacturingCost: 0, costingEngine: 'COSTSHEET' }), { cost: 0, basis: 'MATERIAL_COST', freight: 0, freightParts: null });
   assert.equal(costingEngineOf({ costingEngine: 'COSTSHEET', totals: {} }), 'COSTSHEET');
   assert.equal(costingEngineOf(null), null);
   assert.equal(costingEngineOf([]), null);
@@ -112,16 +112,16 @@ test('every price path (legacy quotation price too) uses the manufacturing cost 
     outputSnapshot: costingEngine ? { costingEngine } : {},
     ...over,
   });
-  assert.deepEqual(quotationLineCostBase(1000, run, calc('COSTSHEET')), { cost: 1150, basis: 'COSTSHEET_COST', freight: 0 });
-  assert.deepEqual(quotationLineCostBase(1000, run, calc('LEGACY')), { cost: 1000, basis: 'MATERIAL_COST', freight: 0 }, 'another engine');
-  assert.deepEqual(quotationLineCostBase(1000, run, calc(null)), { cost: 1000, basis: 'MATERIAL_COST', freight: 0 }, 'engine unknown');
-  assert.deepEqual(quotationLineCostBase(1000, null, calc('COSTSHEET')), { cost: 1000, basis: 'MATERIAL_COST', freight: 0 }, 'no run');
-  assert.deepEqual(quotationLineCostBase(1000, run, null), { cost: 1000, basis: 'MATERIAL_COST', freight: 0 }, 'no calculation');
-  assert.deepEqual(quotationLineCostBase(1000, { ...run, manufacturingCost: null }, calc('COSTSHEET')), { cost: 1000, basis: 'MATERIAL_COST', freight: 0 });
+  assert.deepEqual(quotationLineCostBase(1000, run, calc('COSTSHEET')), { cost: 1150, basis: 'COSTSHEET_COST', freight: 0, freightParts: null });
+  assert.deepEqual(quotationLineCostBase(1000, run, calc('LEGACY')), { cost: 1000, basis: 'MATERIAL_COST', freight: 0, freightParts: null }, 'another engine');
+  assert.deepEqual(quotationLineCostBase(1000, run, calc(null)), { cost: 1000, basis: 'MATERIAL_COST', freight: 0, freightParts: null }, 'engine unknown');
+  assert.deepEqual(quotationLineCostBase(1000, null, calc('COSTSHEET')), { cost: 1000, basis: 'MATERIAL_COST', freight: 0, freightParts: null }, 'no run');
+  assert.deepEqual(quotationLineCostBase(1000, run, null), { cost: 1000, basis: 'MATERIAL_COST', freight: 0, freightParts: null }, 'no calculation');
+  assert.deepEqual(quotationLineCostBase(1000, { ...run, manufacturingCost: null }, calc('COSTSHEET')), { cost: 1000, basis: 'MATERIAL_COST', freight: 0, freightParts: null });
   // A run of another inquiry line or another cable than the calculation is not the line's costing.
-  assert.deepEqual(quotationLineCostBase(1000, run, calc('COSTSHEET', { inquiryLineId: 'L2' })), { cost: 1000, basis: 'MATERIAL_COST', freight: 0 }, 'another line');
-  assert.deepEqual(quotationLineCostBase(1000, run, calc('COSTSHEET', { materialNumber: 'CAB-2' })), { cost: 1000, basis: 'MATERIAL_COST', freight: 0 }, 'another cable');
-  assert.deepEqual(quotationLineCostBase(1000, { ...run, inquiryLineId: null }, calc('COSTSHEET', { inquiryLineId: null })), { cost: 1000, basis: 'MATERIAL_COST', freight: 0 }, 'no line link');
+  assert.deepEqual(quotationLineCostBase(1000, run, calc('COSTSHEET', { inquiryLineId: 'L2' })), { cost: 1000, basis: 'MATERIAL_COST', freight: 0, freightParts: null }, 'another line');
+  assert.deepEqual(quotationLineCostBase(1000, run, calc('COSTSHEET', { materialNumber: 'CAB-2' })), { cost: 1000, basis: 'MATERIAL_COST', freight: 0, freightParts: null }, 'another cable');
+  assert.deepEqual(quotationLineCostBase(1000, { ...run, inquiryLineId: null }, calc('COSTSHEET', { inquiryLineId: null })), { cost: 1000, basis: 'MATERIAL_COST', freight: 0, freightParts: null }, 'no line link');
   assert.equal(isRunOfCalculation(run, calc('COSTSHEET', { materialNumber: ' cab-1 ' })), true, 'cable compared as text');
 });
 
@@ -137,7 +137,7 @@ test('a quotation made from the inquiry prices on the run manufacturing cost and
   };
   const grandCostWithFreight = 1270;
   const base = quotationLineCostBase(grandCostWithFreight, run, calculation, 'USD');
-  assert.deepEqual(base, { cost: 1150, basis: 'COSTSHEET_COST', freight: 120 });
+  assert.deepEqual(base, { cost: 1150, basis: 'COSTSHEET_COST', freight: 120, freightParts: null }, 'no insurance recorded: the frozen freight');
   assert.deepEqual(
     base,
     salesPriceCostBase(
@@ -167,6 +167,7 @@ test('a quotation made from the inquiry prices on the run manufacturing cost and
     cost: grandCostWithFreight,
     basis: 'MATERIAL_COST',
     freight: 0,
+    freightParts: null,
   });
 });
 
@@ -236,4 +237,61 @@ test('the cost base is labelled and the boundary note says what the price is bui
   assert.match(pricingBoundaryNote('COSTSHEET_COST'), /manufacturing cost .*materials and drums with the overheads/);
   assert.match(pricingBoundaryNote('MATERIAL_COST'), /frozen material cost/);
   assert.doesNotMatch(pricingBoundaryNote('COSTSHEET_COST'), /materialCost only/);
+});
+
+test('insurance follows the final price (OneFlow insures the price): freight on top = containers x rate + final price x insurance', () => {
+  // CIF charges insurance: the costing recorded ship = containers + its own price x ins.
+  const shipped = { ...input, margin: 0.2, shipping: { c20: 1, c40: 0, r20: 1500, r40: null, term: 'CIF', ins: 0.01 } };
+  const out = computeCostSheetEstimate(shipped);
+  assert.ok(out.ok);
+  const r = out.result;
+  assert.equal(r.insuranceCharged, true);
+  const outputSnapshot = { costingEngine: 'COSTSHEET', freightIncluded: true, resultCurrency: 'USD', costSheet: { input: shipped, result: r } };
+  const base = salesPriceCostBase({ materialCost: 1, manufacturingCost: r.totalCost, costingEngine: 'COSTSHEET', costingOutputSnapshot: outputSnapshot, currency: 'USD' }, 'USD');
+  const containerFreight = r.shipping - r.totalPrice * 0.01;
+  assert.ok(base.freightParts);
+  assert.ok(Math.abs(base.freightParts.container - containerFreight) <= 0.01, 'the container part is the freight less the costing-time insurance');
+  assert.equal(base.freightParts.insuranceRate, 0.01);
+
+  // Same margin as the costing: the price matches OneFlow's grand price.
+  const priced = calculateCommercialSellingPrice(
+    { materialCost: base.cost, currency: 'USD', quantity: 1, lengthMeters: 2000, pricingDate: new Date('2026-12-19') },
+    { approvedPricingRules: [MARGIN_20] }
+  );
+  assert.ok(priced.success);
+  const freight = freightForPrice(base, priced.finalSellingPriceExact || priced.finalSellingPrice);
+  const final = withFreightOnTop(priced, freight).finalSellingPrice as number;
+  assert.ok(Math.abs(final - r.grandPrice) <= 0.03, `${final} vs OneFlow grand price ${r.grandPrice}`);
+
+  // A discount lowers the price, so the insurance on it drops too; the container freight stays.
+  const discounted = calculateCommercialSellingPrice(
+    { materialCost: base.cost, currency: 'USD', quantity: 1, lengthMeters: 2000, pricingDate: new Date('2026-12-19'), requestedDiscountPercentage: 10 },
+    { approvedPricingRules: [{ ...MARGIN_20, maxDiscountAllowed: 50 } as StoredPricingRule] }
+  );
+  assert.ok(discounted.success);
+  const discountedFreight = freightForPrice(base, discounted.finalSellingPrice);
+  assert.equal(discountedFreight, roundMoney(base.freightParts.container + (discounted.finalSellingPrice as number) * 0.01));
+  assert.ok(discountedFreight < freight, 'less insurance on a lower price');
+});
+
+test('freight parts: no insurance charged keeps the whole freight; no recorded rate or price keeps the frozen freight', () => {
+  const snap = (result: Record<string, unknown>, shipping?: Record<string, unknown>) => ({
+    costingEngine: 'COSTSHEET',
+    freightIncluded: true,
+    costSheet: { result, ...(shipping ? { input: { shipping } } : {}) },
+  });
+  assert.deepEqual(costSheetFreightParts(snap({ shipping: 300, insuranceCharged: false, totalPrice: 5000 }, { ins: 0.01 }), 300), { container: 300, insuranceRate: 0 });
+  assert.deepEqual(costSheetFreightParts(snap({ shipping: 300, insuranceCharged: true, totalPrice: 10000 }, { ins: 0.01 }), 300), { container: 200, insuranceRate: 0.01 });
+  assert.equal(costSheetFreightParts(snap({ shipping: 300, insuranceCharged: true, totalPrice: 10000 }), 300), null, 'no insurance rate recorded');
+  assert.equal(costSheetFreightParts(snap({ shipping: 300, insuranceCharged: true }, { ins: 0.01 }), 300), null, 'no costing price recorded');
+  assert.equal(costSheetFreightParts(snap({ shipping: 300 }, { ins: 0.01 }), 300), null, 'not said whether insurance was charged');
+  assert.equal(costSheetFreightParts(snap({ shipping: 0, insuranceCharged: true, totalPrice: 1 }, { ins: 0.01 }), 0), null, 'no freight');
+
+  // Without a split, the frozen freight is used as is.
+  assert.equal(freightForPrice({ freight: 120, freightParts: null }, 9999), 120);
+  assert.equal(freightForPrice({ freight: 300, freightParts: { container: 200, insuranceRate: 0.01 } }, 12000), 320);
+  assert.equal(freightForPrice({ freight: 300, freightParts: { container: 300, insuranceRate: 0 } }, 12000), 300);
+  assert.equal(freightForPrice({ freight: 0, freightParts: null }, 12000), 0);
+  assert.equal(freightForPrice(null, 12000), 0);
+  assert.equal(freightForPrice({ freight: 300, freightParts: { container: 200, insuranceRate: 0.01 } }, null), 300, 'no price: the frozen freight');
 });

@@ -25,6 +25,8 @@ export interface MarketLastGood {
   values: Record<string, number>;
   /** When they were fetched (ISO). */
   fetchedAt: string;
+  /** The run found these values already stored (UNCHANGED): no draft was made, so they are not called drafts. */
+  alreadyStored?: boolean;
 }
 
 export interface MarketKindStatus {
@@ -78,8 +80,11 @@ function readLastGood(v: unknown): MarketLastGood | null {
     const n = Number(raw);
     if (Number.isFinite(n) && n > 0) values[k] = n;
   }
-  return { date: v.date as string, fetchedAt: v.fetchedAt as string, values };
+  return { date: v.date as string, fetchedAt: v.fetchedAt as string, values, ...(v.alreadyStored === true ? { alreadyStored: true } : {}) };
 }
+
+/** How the last fetched prices stand: drafts until approved, or already stored when the run made no draft. */
+const lastGoodState = (lastGood: MarketLastGood) => (lastGood.alreadyStored ? '(already stored)' : '(drafts until approved)');
 
 function readKind(v: unknown): MarketKindStatus {
   if (!isRecord(v)) return emptyKindStatus();
@@ -133,12 +138,13 @@ const pricesNoun = (kind: MarketPriceKind) => (kind === 'FX' ? 'rates' : 'prices
 
 /**
  * The "last updated" line of a screen: the date of the prices last fetched, their source and when they were fetched.
- * Fetched prices are drafts until approved, so the line never says they are in use.
+ * Fetched prices are drafts until approved, so the line never says they are in use; prices a run found already stored
+ * are said to be already stored.
  */
 export function lastUpdatedLine(kind: MarketPriceKind, status: MarketKindStatus): string {
   const source = MARKET_SOURCE_NAMES[kind];
   if (!status.lastGood) return `Not fetched from ${source} yet.`;
-  return `Last fetched: ${pricesNoun(kind)} of ${status.lastGood.date} from ${source}, on ${cairoDateTime(status.lastGood.fetchedAt)} (Cairo time) (drafts until approved).`;
+  return `Last fetched: ${pricesNoun(kind)} of ${status.lastGood.date} from ${source}, on ${cairoDateTime(status.lastGood.fetchedAt)} (Cairo time) ${lastGoodState(status.lastGood)}.`;
 }
 
 /**
@@ -148,7 +154,7 @@ export function lastUpdatedLine(kind: MarketPriceKind, status: MarketKindStatus)
 export function keptAfterFailure(kind: MarketPriceKind, status: Pick<MarketKindStatus, 'lastGood'>): string {
   const source = MARKET_SOURCE_NAMES[kind];
   return status.lastGood
-    ? `Nothing was changed. The last ${pricesNoun(kind)} fetched from ${source} are of ${status.lastGood.date} (drafts until approved).`
+    ? `Nothing was changed. The last ${pricesNoun(kind)} fetched from ${source} are of ${status.lastGood.date} ${lastGoodState(status.lastGood)}.`
     : `Nothing was changed. No ${pricesNoun(kind)} were fetched from ${source} yet.`;
 }
 

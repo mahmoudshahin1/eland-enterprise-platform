@@ -10,6 +10,8 @@
  * Freight is still calculated in the browser. There is no persisted Grand Total field.
  */
 
+import type { OfferFreightCoverage } from './offerFreightCoverage';
+
 export interface InquiryCommercialTotals {
   productsTotal: number | null;
   freightTotal: number | null;
@@ -97,14 +99,25 @@ export function resolveInquiryCommercialTotals(input: {
   destination?: string | null;
   containerCount?: number | null;
   defaultUnitFreightUsd?: number | null;
+  /**
+   * The offer's groups whose freight is already inside the cable prices (offerFreightCoverage). No estimate is added
+   * for them: when every group is costed the offer's shipment total is the freight; otherwise the estimate covers only
+   * the containers of the other groups. null keeps the estimate as before.
+   */
+  freightCoverage?: OfferFreightCoverage | null;
 }): InquiryCommercialTotals {
   const products = Number(input.productsTotal);
   if (input.productsTotal == null || input.productsTotal === '' || !Number.isFinite(products)) {
     return { productsTotal: null, freightTotal: null, grandTotal: null };
   }
   const count = Math.max(1, Math.floor(Number(input.containerCount) || 1));
+  const coverage = input.freightCoverage;
+  if (coverage?.allGroupsCosted) {
+    return { productsTotal: products, freightTotal: coverage.offerShipmentTotal, grandTotal: products + coverage.offerShipmentTotal };
+  }
+  const estimatedContainers = coverage ? Math.max(0, count - coverage.costedContainers) : count;
   const freightTotal =
-    unitSeaFreightUsd(input.containerType, input.destination, input.defaultUnitFreightUsd) * count;
+    unitSeaFreightUsd(input.containerType, input.destination, input.defaultUnitFreightUsd) * estimatedContainers;
   return {
     productsTotal: products,
     freightTotal,
