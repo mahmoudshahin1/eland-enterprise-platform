@@ -504,3 +504,10 @@ src/components/cable-configurator/v2/components/CostingSectionV2.dom.test.tsx
 src/server/costing/costPreviewRateDate.test.ts
 src/server/costing/costingDoneScrapInputs.test.ts
 src/server/costing/costSheetC1FollowUps.db.test.ts
+src/domain/market/marketPriceSchedule.test.ts
+src/domain/market/marketPriceStatus.test.ts
+src/server/market/marketPriceService.test.ts
+src/server/market/marketPriceJobs.test.ts
+src/server/market/marketPriceRoutes.test.ts
+src/server/market/marketPriceStore.db.test.ts
+src/components/market/MarketPriceRefreshBar.dom.test.tsx

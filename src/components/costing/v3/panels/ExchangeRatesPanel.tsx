@@ -23,6 +23,7 @@ import {
 import { pendingApprovalIds, summarizeBulkApprove, usePagedRows } from '../costingUiUtils';
 import { costingApi, downloadCostingFile } from '../costingV3Api';
 import { CostingPanelProps } from './types';
+import { MarketPriceRefreshBar } from '../../../market/MarketPriceRefreshBar';
 
 export const ExchangeRatesPanel: React.FC<CostingPanelProps> = ({
   token,
@@ -148,6 +149,9 @@ export const ExchangeRatesPanel: React.FC<CostingPanelProps> = ({
   return (
     <>
       <CostingPageHeader title="Exchange Rates" breadcrumb="Costing Configuration > Exchange Rates" />
+      <div className="mb-3">
+        <MarketPriceRefreshBar kind="FX" token={token} onRefreshed={refresh} />
+      </div>
       <CostingSplit
         table={
           <div className="w-full">

@@ -2,6 +2,7 @@ import { claimNextJob, completeJob, failJob, heartbeatJob, requeueJob } from './
 import { persistImportTransaction } from '../masterDataRepository';
 import { drainEmailOutbox, scheduleEmailOutboxDrain } from '../emailOutboxService';
 import { getPrisma } from '../db';
+import { MARKET_PRICE_JOB, runMarketPriceJob } from '../market/marketPriceJobs';
 import {
   runDryRunJob,
   runExecuteBatchJob,
@@ -84,6 +85,8 @@ export const handlers = new Map<string, JobHandler>([
     }
     return { ...result, nextJobId };
   }],
+  // The daily market price fetch (queued by the worker's market tick): saves drafts only, never approves.
+  [MARKET_PRICE_JOB, async (payload) => runMarketPriceJob(payload)],
 ]);
 
 export function registeredJobTypes() {

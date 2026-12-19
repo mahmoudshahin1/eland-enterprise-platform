@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { MarketPriceRefreshBar } from '../market/MarketPriceRefreshBar';
 
 type ImportRow = {
   id: string;
@@ -139,6 +140,7 @@ export function MarketMetalImportPanel() {
           Store the sheet, confirm the extracted cash ask and 3-month ask, then approve and publish. Nothing publishes automatically.
         </p>
       </div>
+      <MarketPriceRefreshBar kind="LME" token={jwtToken} onRefreshed={loadLatest} />
       {message ? <p className="text-amber-800 font-semibold">{message}</p> : null}
       <textarea
         value={tableText}

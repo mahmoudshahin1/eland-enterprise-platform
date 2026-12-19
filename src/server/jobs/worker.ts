@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { disconnectPrisma } from '../db';
 import { reapExpiredJobs } from './jobQueue';
 import { runOnce } from './jobRunner';
+import { marketScheduleSettings, tickMarketPriceSchedule } from '../market/marketPriceJobs';
 
 const workerId = process.env.WORKER_ID || `worker-${randomUUID()}`;
 const pollMs = Number(process.env.WORKER_POLL_MS || 2000);
@@ -12,6 +13,14 @@ async function main() {
   const reaper = setInterval(() => {
     void reapExpiredJobs().catch((error) => console.error('[worker] reaper failed', error));
   }, 60_000);
+  // The daily market price fetch (exchange rates and LME prices); MARKET_PRICE_AUTO_FETCH=off turns it off.
+  const market = marketScheduleSettings();
+  console.log(`[worker] market price schedule: ${market.enabled ? `on (FX from ${market.fxHour}:00, LME from ${market.lmeHour}:00 Cairo, Sunday to Thursday)` : 'off'}`);
+  const marketTick = market.enabled
+    ? setInterval(() => {
+        void tickMarketPriceSchedule().catch((error) => console.error('[worker] market price schedule failed', error));
+      }, 60_000)
+    : null;
   while (!stopping) {
     try {
       const hadWork = await runOnce(workerId, () => stopping);
@@ -22,6 +31,7 @@ async function main() {
     }
   }
   clearInterval(reaper);
+  if (marketTick) clearInterval(marketTick);
   await disconnectPrisma();
   console.log('[worker] stopped');
 }
