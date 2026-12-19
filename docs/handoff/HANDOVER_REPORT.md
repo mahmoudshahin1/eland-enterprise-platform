@@ -62,6 +62,17 @@ available and was not used** for any of them.
 
 F1, X1, X3, X2 and D1 reach `technical-office` together in one final merge (7e85c3a), in that order.
 
+After that, on the local branch `round12-local` only (not pushed; Ehab ordered local only), each one approved by the separate Opus reviewer:
+
+| # | Block | Local merge commit | Title |
+|---|---|---|---|
+| 17 | S1 | 2a37596 | Password cleanup: passwords from environment variables only, random test passwords, `npm run check:secrets` |
+| 18 | P4 | f1baafd | Second guard: a customer without exactly one company gets 403 on every customer path |
+| 19 | P1/P2 | 25a7746 | Copy to new version notice with the real version number; Workflow facts on the Sales page |
+| 20 | P3 | 9881531 | BOM rows (kg per km) for the e2e cables, e2e database only |
+| 21 | X1b | d8ecf25 | Re-run import links are per-batch provenance (docs and DB test only) |
+
+
 ### 1. r4: cost preview before Costing done (5bbdaa9)
 - What changed: in the Costing box, "Run preview" runs the Costing done checks and the V2 costing as a dry run and
   shows each cable's cost, the total, the rates used, what would stop Costing done and the warnings; nothing is saved.
