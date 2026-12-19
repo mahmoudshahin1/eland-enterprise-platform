@@ -731,17 +731,22 @@ function validateWorkflowTransition(currentStatus, targetStatus) {
   }
   return { valid: true };
 }
+function isNoArmourSynonym(upperValue) {
+  return NO_ARMOUR_SYNONYMS.has(upperValue.replace(/[\s-]+/g, ""));
+}
 function validateEngineeringParameters(input, context) {
   const errors = [];
   const checkParam = (field2, kind, val) => {
     if (!val || !val.trim()) return;
     const clean2 = val.trim().toUpperCase();
     const conductorSynonym = kind === "CONDUCTOR" && (clean2 === "CU" || clean2 === "COPPER" || clean2 === "AL" || clean2 === "ALUMINUM" || clean2 === "ALUMINIUM");
+    const noArmourSynonym = kind === "ARMOUR" && isNoArmourSynonym(clean2);
     const exists = context.parameters.some((p) => {
       if (p.kind !== kind || p.status === "INACTIVE") return false;
       const pCode = p.code.trim().toUpperCase();
       const pName = (p.name || "").trim().toUpperCase();
       if (pCode === clean2 || pName === clean2 || pCode.replace(/\s+/g, "") === clean2.replace(/\s+/g, "")) return true;
+      if (noArmourSynonym && pCode === "NONE") return true;
       if (conductorSynonym) {
         if ((clean2 === "CU" || clean2 === "COPPER") && (pCode === "CU" || pCode.includes("COPPER") || pName.includes("CU"))) return true;
         if ((clean2 === "AL" || clean2.startsWith("ALUM")) && (pCode === "AL" || pCode.includes("ALUM") || pName.includes("AL"))) return true;
@@ -792,7 +797,7 @@ function validateEngineeringParameters(input, context) {
   }
   return { valid: errors.length === 0, errors };
 }
-var ENGINEERING_FIELDS, BOM_CONFLICT_CLASSIFICATIONS;
+var ENGINEERING_FIELDS, BOM_CONFLICT_CLASSIFICATIONS, NO_ARMOUR_SYNONYMS;
 var init_engineeringMapping = __esm({
   "src/services/engineeringMapping.ts"() {
     ENGINEERING_FIELDS = [
@@ -823,6 +828,7 @@ var init_engineeringMapping = __esm({
       "OTHER",
       "BUSINESS_DECISION_REQUIRED"
     ];
+    NO_ARMOUR_SYNONYMS = /* @__PURE__ */ new Set(["UNARMOURED", "UNARMORED", "NONARMOURED", "NONARMORED", "NOARMOUR", "NOARMOR"]);
   }
 });
 
@@ -3726,6 +3732,39 @@ init_jobQueue();
 
 // src/server/masterDataRepository.ts
 var import_node_crypto2 = __toESM(require("node:crypto"), 1);
+
+// src/server/bomImportLines.ts
+var BOM_IMPORT_CHUNK_SIZE = 500;
+function bomLineSourceKey(line) {
+  return `${line.cableMaterialNumber}|${line.rawMaterialCode}|${line.itemCode || ""}`;
+}
+function bomImportLineData(line, batchNumber) {
+  return {
+    cableMaterialNumber: line.cableMaterialNumber,
+    rawMaterialCode: line.rawMaterial,
+    itemCode: line.itemCode || null,
+    customerCode: line.customerCode || null,
+    consumption: line.weight,
+    uom: line.unitKm,
+    bomVersion: 1,
+    status: line.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
+    sourceBatch: batchNumber
+  };
+}
+async function writeImportedBomLines(args) {
+  const chunkSize = args.chunkSize ?? BOM_IMPORT_CHUNK_SIZE;
+  for (let i = 0; i < args.boms.length; i += chunkSize) {
+    const chunk = args.boms.slice(i, i + chunkSize);
+    await args.createChunk(chunk.map((line) => bomImportLineData(line, args.batchNumber)));
+  }
+  const created = await args.readBatchLines(args.batchNumber);
+  for (const line of created) {
+    await args.linkLine(line, bomLineSourceKey(line));
+  }
+  return { created: created.length };
+}
+
+// src/server/masterDataRepository.ts
 init_auditLogService();
 
 // src/domain/customerCableCatalog.ts
@@ -4368,28 +4407,13 @@ async function persistImportTransaction(args) {
       }
     }
     if (args.kind === "boms" && args.boms) {
-      const chunkSize = 500;
-      for (let i = 0; i < args.boms.length; i += chunkSize) {
-        const chunk = args.boms.slice(i, i + chunkSize);
-        await tx.cableBomLine.createMany({
-          data: chunk.map((line) => ({
-            cableMaterialNumber: line.cableMaterialNumber,
-            rawMaterialCode: line.rawMaterial,
-            itemCode: line.itemCode || null,
-            customerCode: line.customerCode || null,
-            consumption: line.weight,
-            uom: line.unitKm,
-            bomVersion: 1,
-            status: line.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
-            sourceBatch: args.batch.batchNumber
-          })),
-          skipDuplicates: true
-        });
-        const importedBomLines = await tx.cableBomLine.findMany({ where: { sourceBatch: args.batch.batchNumber } });
-        for (const line of importedBomLines) {
-          await createImportRecordLink(tx, committedBatch.id, "CableBomLine", line.id, `${line.cableMaterialNumber}|${line.rawMaterialCode}|${line.itemCode || ""}`, "CREATE", null, line);
-        }
-      }
+      await writeImportedBomLines({
+        boms: args.boms,
+        batchNumber: args.batch.batchNumber,
+        createChunk: (data) => tx.cableBomLine.createMany({ data, skipDuplicates: true }),
+        readBatchLines: (sourceBatch) => tx.cableBomLine.findMany({ where: { sourceBatch } }),
+        linkLine: (line, sourceKey) => createImportRecordLink(tx, committedBatch.id, "CableBomLine", line.id, sourceKey, "CREATE", null, line)
+      });
     }
     if (args.kind === "boms" && args.duplicateObservations) {
       for (const obs of args.duplicateObservations) {
@@ -5718,10 +5742,11 @@ function assertMagicBytes(mimeType, content) {
   const isPng = content.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
   const isJpeg = content.subarray(0, 3).equals(Buffer.from([255, 216, 255]));
   const isZip = content.subarray(0, 2).toString("ascii") === "PK";
+  const isOle = content.subarray(0, 8).equals(Buffer.from([208, 207, 17, 224, 161, 177, 26, 225]));
   if (mimeType === "application/pdf" && !starts("%PDF-")) throw issue("VALIDATION_FAILED", "PDF content signature is invalid.");
   if (mimeType === "image/png" && !isPng) throw issue("VALIDATION_FAILED", "PNG content signature is invalid.");
   if (mimeType === "image/jpeg" && !isJpeg) throw issue("VALIDATION_FAILED", "JPEG content signature is invalid.");
-  if ((mimeType.includes("spreadsheet") || mimeType.includes("excel") || mimeType.includes("zip")) && !isZip) throw issue("VALIDATION_FAILED", "Workbook content signature is invalid.");
+  if ((mimeType.includes("spreadsheet") || mimeType.includes("excel") || mimeType.includes("zip")) && !isZip && !(mimeType === "application/vnd.ms-excel" && isOle)) throw issue("VALIDATION_FAILED", "Workbook content signature is invalid.");
 }
 async function writeStoredFile(actor, input) {
   const prisma2 = getPrisma();
@@ -8586,6 +8611,8 @@ var NOTIFICATION_EVENT_DEPARTMENT = {
   // Change owner on a Sales quotation: the new owner, and the earlier one.
   SALES_OWNER_ASSIGNED: "sales",
   SALES_OWNER_REMOVED: "sales",
+  // Take ownership: the region's Sales managers hear who took an unowned quotation.
+  SALES_OWNER_TAKEN: "sales",
   SALES_RELEASED: "sales",
   SALES_WON: "sales",
   SALES_LOST: "sales",
