@@ -1,7 +1,7 @@
 # Handover report: round 12, Energya Quotation (Eland Enterprise Platform)
 
 - Repository: `mahmoudshahin1/eland-enterprise-platform`, branch **`technical-office`**
-- Final commit: `<FINAL_SHA>`
+- Final commit: the commit named in `MANIFEST.md` (the latest commit of `technical-office`; the code and `dist` are at f1cb065, the docs commit after it only fills these values)
 - How to install, run and test: **`docs/handoff/TESTING_GUIDE.md`**. Environment variables: **`.env.example`**.
   Test accounts: `docs/handoff/TEST_ACCOUNTS.md`. Manifest: `npm run manifest` writes `MANIFEST.md` at
   the repository root (another file: `npm run manifest -- <file>`; TESTING_GUIDE section 8.6).
@@ -54,13 +54,13 @@ available and was not used** for any of them.
 | 9 | B1 | c0477a1 | Sales list filters and Take ownership |
 | 10 | T1 | bc78f80 | Old failing tests fixed and one seed for all test accounts |
 | 11 | B2 | 52e15cf | Customer reply on behalf, close as lost, add from catalog |
-| 12 | F1 | `<final merge>` | Test preparation and follow-ups |
-| 13 | X1 | `<final merge>` | `import:masters` no longer stops at the BOM step (b0a9777, 965909e, 0defd7e) |
-| 14 | X3 | `<final merge>` | Eland D3 e2e: the empty request list was the test order (59c797a) |
-| 15 | X2 | `<final merge>` | e2e Sales checks drive the one Sales quotation page up to Issue (943c4a9, 4758eee, bf90326) |
-| 16 | D1 | `<final merge>` | Final docs: test-run findings, accounts and test-count reconciliation (e57adec, e684725) |
+| 12 | F1 | 7e85c3a | Test preparation and follow-ups |
+| 13 | X1 | 7e85c3a | `import:masters` no longer stops at the BOM step (b0a9777, 965909e, 0defd7e) |
+| 14 | X3 | 7e85c3a | Eland D3 e2e: the empty request list was the test order (59c797a) |
+| 15 | X2 | 7e85c3a | e2e Sales checks drive the one Sales quotation page up to Issue (943c4a9, 4758eee, bf90326) |
+| 16 | D1 | 7e85c3a | Final docs: test-run findings, accounts and test-count reconciliation (e57adec, e684725) |
 
-F1, X1, X3, X2 and D1 reach `technical-office` together in one final merge (`<final merge>`), in that order.
+F1, X1, X3, X2 and D1 reach `technical-office` together in one final merge (7e85c3a), in that order.
 
 ### 1. r4: cost preview before Costing done (5bbdaa9)
 - What changed: in the Costing box, "Run preview" runs the Costing done checks and the V2 costing as a dry run and
@@ -161,7 +161,7 @@ F1, X1, X3, X2 and D1 reach `technical-office` together in one final merge (`<fi
 - Migrations: none.
 - Built by: Opus 5.5 (Claude). Reviewed by: a separate Opus 5.5 reviewer, approved after 3 rounds.
 
-### 12. F1: test preparation and follow-ups (`<final merge>`)
+### 12. F1: test preparation and follow-ups (7e85c3a)
 - What changed:
   - New Quotation: a non-blocking warning when two chosen lines use the same cable (the server accepts duplicates);
     a jsdom test that an unticked catalog cable added again comes back once.
@@ -186,7 +186,7 @@ F1, X1, X3, X2 and D1 reach `technical-office` together in one final merge (`<fi
 - Migrations: none. No change to the Eland (VIP) customer pages.
 - Built by: Opus 5.5 (Claude). Approved by the separate Opus 5.5 reviewer after 3 rounds.
 
-### 13. X1: `import:masters` no longer stops at the BOM step (b0a9777, 965909e, 0defd7e; `<final merge>`)
+### 13. X1: `import:masters` no longer stops at the BOM step (b0a9777, 965909e, 0defd7e; 7e85c3a)
 - The bug (finding 1 of the first run on Ehab's machine): on a fresh database `npm run import:masters` failed at the
   BOM step with Prisma **P2002** on `ImportRecordLink` (`batchId`, `entityType`, `sourceKey`). Root cause: in
   `persistImportTransaction` (`src/server/masterDataRepository.ts`, BOM branch) the `findMany` of the batch's lines
@@ -215,7 +215,7 @@ F1, X1, X3, X2 and D1 reach `technical-office` together in one final merge (`<fi
 - Migrations: none. Built by: Opus 5.5. Approved by the separate Opus 5.5 reviewer in round 2 (and a re-check of the
   two test-cleanup fixes 965909e, 0defd7e).
 
-### 14. X3: Eland D3 e2e request list (59c797a; `<final merge>`)
+### 14. X3: Eland D3 e2e request list (59c797a; 7e85c3a)
 - Finding 5 of the first run: in `elandStageTrack` the Eland customer's request list showed 0 requests. Cause: the
   test order, not the app. The step only reads the Eland customer's own requests; `resetFlow.mts` removes every
   quotation before a run; every Sales step before it uses the Standard or the Offline test customer; and `r2Customer`
@@ -231,7 +231,7 @@ F1, X1, X3, X2 and D1 reach `technical-office` together in one final merge (`<fi
   `scripts/e2eStepOrder.test.ts` (new), `scripts/registered-tests.txt` (7 files, +84 / -14).
 - Migrations: none. Built by: Opus 5.5. Approved by the separate Opus 5.5 reviewer in round 1.
 
-### 15. X2: e2e Sales checks on the one Sales quotation page, up to Issue (943c4a9, 4758eee, bf90326; `<final merge>`)
+### 15. X2: e2e Sales checks on the one Sales quotation page, up to Issue (943c4a9, 4758eee, bf90326; 7e85c3a)
 - Finding 4 of the first run: 9 e2e checks and `WorkflowButton.db.test.tsx` waited for
   `data-testid="sales-path-detail"` (the old Sales list detail) or the register's Overview / Quotation tabs, gone
   since the one Sales quotation page (r2, 98527b4, a5e0dcd). They now open the quotation's own page from its list row
@@ -273,8 +273,8 @@ any database in the build environment** (no Prisma engine there). On your machin
 - The earlier full registered run without a database: **4098 tests, 3264 pass, 12 fail, 784 cancelled**; every
   failure and every cancellation needs a database.
 - `npm run build`: **passed at 7239939**.
-- F1, X1, X2, X3 (final): `<final test results>`
-- Final build: `<build result>`
+- F1, X1, X2, X3, D1 (final, in the cloud, after merging): tsc 39 errors, all known, no new ones; all 40 `*.dom.test.tsx` files plus `writeManifest`, `e2eStepOrder`, `bomImportLines`, `masterImportFixture`, `compareTscErrors` and `testDatabaseGuard`: 296 tests, 296 pass, 0 fail, 0 skipped. DB tests and the e2e harness were not run here (no Prisma engine).
+- Final build: `npm run build` passed on 7e85c3a; `dist` rebuilt and committed as f1cb065.
 
 ### Must be run on Ehab's machine
 - `npm run test:full` on a local PostgreSQL test database (migrations, seed, official masters, every test account,
@@ -426,7 +426,7 @@ On the final commit, after the setup (steps 1-9 below), in this order; the comma
 Setup:
 1. Clone the repository (or unzip the delivered zip) and open a terminal in it:
    `git clone https://github.com/mahmoudshahin1/eland-enterprise-platform.git && cd eland-enterprise-platform`
-2. `git checkout technical-office` and `git log -1` (expect `<FINAL_SHA>`).
+2. `git checkout technical-office` and `git log -1` (expect the commit named in `MANIFEST.md`).
 3. Check the software: `node -v` (22.x), `npm -v`, `psql --version` (16), `git --version`
    (TESTING_GUIDE section 1).
 4. `npm ci` (if `registry.npmmirror.com` is slow or blocked:
