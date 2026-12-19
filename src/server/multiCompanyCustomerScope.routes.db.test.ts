@@ -21,6 +21,7 @@ import { resolveCustomerScope } from './customerScope';
 import { listInquiries, listQuotations } from './commercialRepository';
 import { listCommitments, listSalesAgreements, listSalesOrders } from './commercialCommitmentRepository';
 import { DomainError } from '../platform/errors/domainError';
+import { customerEndpointList } from '../testSupport/customerEndpoints';
 
 dotenv.config();
 
@@ -123,42 +124,8 @@ describe('multi-company customer scope fails closed', { skip: !hasDb && 'DATABAS
     );
   }
 
-  const customerEndpoints = (): Array<[string, RequestInit?]> => [
-    ['/api/inquiries?pageSize=200'],
-    ['/api/inquiries/kpis'],
-    [`/api/inquiries/${company.a.inquiryId}`],
-    [`/api/inquiries/${company.b.inquiryId}`],
-    ['/api/quotations'],
-    ['/api/quotations/kpis'],
-    ['/api/customer/profile'],
-    ['/api/customer/inquiries'],
-    [`/api/customer/inquiries/${company.a.inquiryId}`],
-    [`/api/customer/inquiries/${company.b.inquiryId}`],
-    ['/api/customer/quotations'],
-    ['/api/customer/documents'],
-    ['/api/customer/users'],
-    ['/api/customer/accessories'],
-    ['/api/customer/cable-requests'],
-    ['/api/customer-service/cases'],
-    ['/api/customer-service/cases/summary'],
-    ['/api/customer-service/references/inquiries'],
-    [`/api/customer-service/references/inquiries/${company.b.inquiryId}/lines`],
-    ['/api/customer-service/chat'],
-    ['/api/commercial-commitments'],
-    ['/api/sales-orders'],
-    ['/api/sales-agreements'],
-    ['/api/v2/inquiries'],
-    [`/api/v2/inquiries/${company.b.inquiryId}`],
-    [`/api/cables/search?customerCode=${encodeURIComponent(company.b.code)}`],
-    ['/api/cables/evaluate', { method: 'POST', body: JSON.stringify({ config: { customerCode: company.b.code } }) }],
-    ['/api/commercial/clarifications/threads'],
-    [`/api/commercial/clarifications/threads?inquiryId=${company.b.inquiryId}`],
-    ['/api/commercial/clarifications/threads', { method: 'POST', body: JSON.stringify({ topic: 'Scope check', message: 'Hello' }) }],
-    [`/api/commercial/clarifications/threads/${threadIds.b}/messages`, { method: 'POST', body: JSON.stringify({ content: 'Hello' }) }],
-    ['/api/technical-office/approved-custom-cables'],
-    [`/api/technical-office/approved-custom-cables?customerId=${encodeURIComponent(company.b.id)}`],
-    ['/api/technical-office/requests', { method: 'POST', body: JSON.stringify({ reason: 'Scope check', customerId: company.b.id }) }],
-  ];
+  const customerEndpoints = () =>
+    customerEndpointList({ a: { inquiryId: company.a.inquiryId }, b: { ...company.b, threadId: threadIds.b } });
 
   before(async () => {
     const prisma = getPrisma()!;
