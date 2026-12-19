@@ -65,6 +65,7 @@ import { flowCostingDone, readFlowLockMeta } from '../domain/quotationFlow';
 import {
   assertCanApproveSalesPricing,
   lockQuotationForApproval,
+  lockQuotationForSalesIssue,
   lockQuotationForSalesPrice,
   notifySalesPricingWaiting,
   sameSellingPrice,
@@ -1415,7 +1416,11 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
     ) as unknown as typeof commercialOfferSnapshot;
   }
 
+  // Sales quotation: the Issue writes on the locked row only if nothing it read changed since (a Price, an approval or
+  // another Issue that committed meanwhile wins: 409, nothing written). Eland (VIP) issues as before.
+  const salesIssue = salesPricingApprovalApplies(inquiry);
   const updated = await prisma.$transaction(async (tx) => {
+    if (salesIssue) await lockQuotationForSalesIssue(tx, quotation);
     const q = await tx.commercialQuotation.update({
       where: { id: quotation.id },
       data: {

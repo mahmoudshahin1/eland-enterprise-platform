@@ -339,6 +339,8 @@ export async function attachQuotationPricingRoutes(quotationsRouter: Router) {
       if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
       // Sales quotation: approved, commercially approved or issued while it was being priced (nothing written).
       if (err.code === 'CONFLICT') return res.status(409).json({ error: err.message, code: 'CONFLICT' });
+      // Sales quotation already commercially approved or issued: it is not priced again (a new revision is).
+      if (err.code === 'BUSINESS_RULE_REQUIRED') return res.status(409).json({ error: err.message, code: 'BUSINESS_RULE_REQUIRED' });
       res.status(500).json({ error: err.message });
     }
   });

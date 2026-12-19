@@ -11,8 +11,10 @@ import {
   decideSalesPricingApproval,
   quotationIsPriced,
   readSalesPricedBy,
+  salesIssueWriteRefusal,
   salesPriceWriteRefusal,
   salesPricingApprovalApplies,
+  type SalesIssueRow,
   type SalesPriceRow,
   type SalesPricedBy,
   type SalesPricingRefusal,
@@ -172,6 +174,20 @@ export async function lockQuotationForApproval(tx: Prisma.TransactionClient, quo
 export async function lockQuotationForSalesPrice(tx: Prisma.TransactionClient, read: SalesPriceRow & { id: string }) {
   const locked = await lockQuotationForApproval(tx, read.id);
   const refusal = salesPriceWriteRefusal(read, locked);
+  if (refusal || !locked) {
+    const r = refusal ?? { code: 'NOT_FOUND', message: 'Quotation not found.' };
+    throw Object.assign(new Error(r.message), { code: r.code });
+  }
+  return locked;
+}
+
+/**
+ * The write phase of an Issue of a Sales quotation: locks the quotation row and refuses (409) when a Price, an
+ * approval or another Issue committed since the Issue read `read`. Eland (VIP) issues do not call it.
+ */
+export async function lockQuotationForSalesIssue(tx: Prisma.TransactionClient, read: SalesIssueRow & { id: string }) {
+  const locked = await lockQuotationForApproval(tx, read.id);
+  const refusal = salesIssueWriteRefusal(read, locked);
   if (refusal || !locked) {
     const r = refusal ?? { code: 'NOT_FOUND', message: 'Quotation not found.' };
     throw Object.assign(new Error(r.message), { code: r.code });

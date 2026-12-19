@@ -163,7 +163,36 @@ export function salesPriceWriteRefusal(read: SalesPriceRow, locked: SalesPriceRo
   const frozen = salesPriceRefusal(locked);
   if (frozen) return { code: 'CONFLICT', message: frozen.message };
   if (pricingApprovalState(read) !== pricingApprovalState(locked)) {
-    return { code: 'CONFLICT', message: 'The pricing approval changed while you were pricing. Reload and check the quotation before pricing again.' };
+    return { code: 'CONFLICT', message: 'The quotation changed while you were pricing. Reload and price again.' };
+  }
+  return null;
+}
+
+/** The quotation fields an Issue of a Sales quotation read before it builds the offer, checked again on the locked row. */
+export interface SalesIssueRow {
+  sellingPrice?: unknown;
+  quotationApprovedAt?: Date | string | null;
+  commercialPricingStatus?: string | null;
+  issuedAt?: Date | string | null;
+}
+
+const issueStateText = (row: SalesIssueRow) =>
+  [
+    row.sellingPrice == null ? '' : String(row.sellingPrice),
+    row.quotationApprovedAt == null ? '' : new Date(row.quotationApprovedAt).toISOString(),
+    row.commercialPricingStatus || '',
+  ].join('|');
+
+/**
+ * Checked on the locked row just before an Issue of a Sales quotation writes (409 CONFLICT when refused): a Price,
+ * an approval or another Issue that committed while the Issue built the offer wins, and the Issue writes nothing.
+ * Eland (VIP) issues do not call it.
+ */
+export function salesIssueWriteRefusal(read: SalesIssueRow, locked: SalesIssueRow | null): SalesPriceRefusal | null {
+  if (!locked) return { code: 'NOT_FOUND', message: 'Quotation not found.' };
+  if (locked.issuedAt != null) return { code: 'CONFLICT', message: 'Quotation already issued.' };
+  if (issueStateText(read) !== issueStateText(locked)) {
+    return { code: 'CONFLICT', message: 'The quotation changed while you were issuing it. Reload and check it before issuing.' };
   }
   return null;
 }

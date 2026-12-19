@@ -6,6 +6,7 @@ import {
   pricingStartsWaitingForApproval,
   quotationIsPriced,
   readSalesPricedBy,
+  salesIssueWriteRefusal,
   salesPriceRefusal,
   salesPriceWriteRefusal,
   salesPricingApprovalApplies,
@@ -115,12 +116,32 @@ describe('Sales Price on an approved or issued quotation', () => {
   it('under the lock: an approval, a commercial approval or an Issue that committed meanwhile is a conflict', () => {
     const pricingApproved = salesPriceWriteRefusal(row, { ...row, commercialPricingStatus: 'PRICING_APPROVED', quotationApprovedAt: new Date(), quotationApprovedBy: 'M' });
     assert.equal(pricingApproved?.code, 'CONFLICT');
-    assert.match(String(pricingApproved?.message), /pricing approval changed while you were pricing/);
+    assert.match(String(pricingApproved?.message), /The quotation changed while you were pricing\. Reload and price again\./);
     const commercial = salesPriceWriteRefusal(row, { ...row, commercialApprovalStatus: 'APPROVED' });
     assert.deepEqual(commercial, { code: 'CONFLICT', message: 'Commercially approved quotation Q-1 V2 is immutable. Create a new revision to reprice.' });
     assert.equal(salesPriceWriteRefusal(row, { ...row, issuedAt: new Date() })?.code, 'CONFLICT');
     // Approved again by someone else, at another time, while the Price computed.
     const read = { ...row, commercialPricingStatus: 'PRICING_APPROVED', quotationApprovedAt: new Date('2026-12-19T10:00:00Z'), quotationApprovedBy: 'M' };
     assert.equal(salesPriceWriteRefusal(read, { ...read, quotationApprovedAt: new Date('2026-12-19T10:05:00Z') })?.code, 'CONFLICT');
+  });
+});
+
+describe('Issue of a Sales quotation under the lock (r1 review follow-up)', () => {
+  const approvedAt = new Date('2026-12-19T10:00:00Z');
+  const read = { sellingPrice: '1250.50', quotationApprovedAt: approvedAt, commercialPricingStatus: 'PRICING_APPROVED', issuedAt: null };
+
+  it('writes only when the price, the approval and the pricing status are as the Issue read them', () => {
+    assert.equal(salesIssueWriteRefusal(read, { ...read }), null);
+    // A Date and its ISO text are the same value.
+    assert.equal(salesIssueWriteRefusal(read, { ...read, quotationApprovedAt: approvedAt.toISOString() }), null);
+    assert.equal(salesIssueWriteRefusal(read, null)?.code, 'NOT_FOUND');
+  });
+
+  it('a re-price, a new approval or another Issue that committed meanwhile is a conflict', () => {
+    assert.equal(salesIssueWriteRefusal(read, { ...read, sellingPrice: '1300.00' })?.code, 'CONFLICT');
+    assert.equal(salesIssueWriteRefusal(read, { ...read, quotationApprovedAt: null, commercialPricingStatus: 'PRICING_CALCULATED' })?.code, 'CONFLICT');
+    assert.equal(salesIssueWriteRefusal(read, { ...read, quotationApprovedAt: new Date('2026-12-19T10:05:00Z') })?.code, 'CONFLICT');
+    assert.deepEqual(salesIssueWriteRefusal(read, { ...read, issuedAt: new Date() }), { code: 'CONFLICT', message: 'Quotation already issued.' });
+    assert.match(String(salesIssueWriteRefusal(read, { ...read, sellingPrice: '1' })?.message), /changed while you were issuing/);
   });
 });
