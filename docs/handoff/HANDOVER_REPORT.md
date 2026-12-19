@@ -528,11 +528,54 @@ Which command seeds what:
   import itself were not run in the build environment either.
 - **X1, existing behaviour kept**: a re-run of `import:masters` does not update an existing BOM line's consumption
   (lines that already exist are skipped).
-- **Pre-existing, latent, report only (defence-in-depth fix waits for Ehab)**: `src/server/customerScope.ts`
-  lines 42-45: a customer user with two or more ACTIVE customer links gets an empty scope, and `inquiryListWhere`
-  (`src/server/commercialRepository.ts` lines 494-498) would then add no customer filter. Today it cannot be reached:
-  `requireInquiryAuth` (`src/server/commercialRoutes.ts`) calls `assertCustomerBusinessScope`, which answers 403 for
-  the `ambiguous` scope status first.
+- **Fixed by P4 (Ehab approved the second guard), to be confirmed by the DB tests on Ehab's machine**: the latent
+  multi-company customer scope. Before P4, `resolveCustomerScope` (`src/server/customerScope.ts`) gave a customer user
+  with two or more ACTIVE customer links an empty scope, and `inquiryListWhere` (`src/server/commercialRepository.ts`),
+  `listQuotations`, `listCommitments`, `listSalesOrders` and `listSalesAgreements` would then add no customer filter.
+  Now a customer actor gets exactly one company or a FORBIDDEN error (HTTP 403, with the existing
+  `AMBIGUOUS_CUSTOMER_SCOPE` audit for two or more companies) at the scope resolver, at those where-builders
+  (`src/server/customerScopeGuard.ts`), at the customer portal and custom cable request tracking gates, and on the
+  customer clarification threads (`GET`/`POST /api/commercial/clarifications/threads` and
+  `POST .../threads/:id/messages`, `src/server/technicalClarificationRoutes.ts`): before P4 the thread list dropped the
+  customer filter for a customer with no or several companies and returned every company's customer-visible threads
+  with their messages and the authors' e-mails; now such a customer gets 403 and every customer list is filtered on its
+  one company. The same company gate (`customerCompanyGateDenial`, `src/server/customerScope.ts`) now also guards
+  `GET /api/technical-office/approved-custom-cables` and `POST /api/technical-office/requests`
+  (`src/server/cableAuthorityRoutes.ts`): before, a customer with no or several companies got every company's approved
+  custom cables, and could file a Technical Office request with no company; now such a customer gets 403 (FORBIDDEN).
+  The gate also treats a customer whose company ids name two companies as ambiguous. The route
+  gate (`assertCustomerBusinessScope`, 403 `CONFIGURATION_REQUIRED`) is unchanged and still answers first. Single-company
+  customers (Eland VIP included) and staff behave as before. Pure tests `src/server/customerScopeGuard.test.ts` run and
+  pass; the DB regression `src/server/multiCompanyCustomerScope.routes.db.test.ts` is written and typechecked, not run
+  here (no Prisma engine).
+- **Behaviour change from P4 (for Ehab to confirm)**: a customer user with no ACTIVE company link, or with two or
+  more, now gets 403 on `GET /api/customer/documents` (and every other customer portal path) instead of an empty
+  list (`src/server/customerPortalRoutes.ts` `requireCustomerActor`, used by the route at line 126).
+- **Decision for Ehab (found by P4, not changed)**: an ACTIVE customer link to a Customer whose status is INACTIVE
+  still counts as the customer's one company (`hydrateActorFromDatabase`, `src/server/auth.ts` lines 111-116, and
+  `resolveCustomerScope`, `src/server/customerScope.ts` line 86, filter the link status, not the customer status). Only `/api/customer/profile` and the catalog policy lookups filter
+  `status: 'ACTIVE'`. Deactivating a customer company does not lock its users out.
+- **Report only (found by P4, not changed)**: `GET /api/cables/search` filters a customer by its customer code text
+  only and does not apply `cableVisibilityWhere` (`src/server/cableAuthorityRoutes.ts` lines 70-84 pass no
+  `customerMasterIds`; `src/server/masterDataRepository.ts` line 140 matches the code with `contains`), so a
+  single-company customer could see other customers' CUSTOMER_ONLY cables whose code text matches. The configurator, `/api/v2/cables` and the master catalog routes do
+  apply it.
+- **Pre-existing, not fixed (found by the P4 review), needs Ehab's decision**: the clarification threads router
+  (`src/server/technicalClarificationRoutes.ts`, mounted at `/api/commercial/clarifications` in `server.ts` line 160)
+  still has these gaps; P4 only added the customer company gate and the unconditional customer filter:
+  - `GET /threads` (line 89) has no sign-in check: an anonymous caller is treated as staff and can list every
+    customer-visible thread.
+  - `PATCH /threads/:id/resolve` (line 169) has no sign-in or permission check and takes any `status` from the body.
+  - `POST /threads` (line 54) takes `customerId` from the request body before the signed-in customer's company, and
+    falls back to `CUST-ELAND-01`.
+  - `POST /threads/:id/messages` (lines 142-144) does not check that a customer owns the thread's company; it only
+    hides INTERNAL threads.
+- **Decision for Ehab (pre-existing, found by the P4 review, not fixed: outside P4)**:
+  `GET /api/technical-office/approved-custom-cables` (`src/server/cableAuthorityRoutes.ts`, mounted at
+  `/api/technical-office` in `server.ts` line 126) has no sign-in check and no permission check for anonymous callers
+  or for staff without Technical Office rights: such a caller gets the approved custom cables of every company, and the
+  route accepts `?customerId=` from anyone who is not a customer. Recommendation: answer 401 without a signed-in user
+  and require a Technical Office (or Sales) permission for staff. P4 only denies customers with no or several companies.
 - **Pre-existing, not fixed in this round, needs the user's decision**: a customer's
   `GET /api/commercial/quotations/:id` returns the raw `pricingSnapshot` of each line, including cost, margin and
   `freightAtCost` (`src/server/commercialRoutes.ts` ~1161-1194, `src/server/commercialRepository.ts` ~2716-2725).

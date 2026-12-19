@@ -6,6 +6,7 @@ import { loadTdsCableInputForActor, loadTdsSheetForActor, type TdsServiceDeps } 
 import { prismaTdsServiceDeps } from './tdsServiceDeps';
 import { renderTdsPdfFile, tdsPdfFileName, type TdsPdfResult } from './tdsPdfDocument';
 import type { TdsSheet } from '../../domain/tds/tdsSheetModel';
+import { isCustomerScopeForbidden } from '../customerScopeGuard';
 
 /**
  * Technical Data Sheet endpoints (mounted under /api/cables).
@@ -33,7 +34,7 @@ function sendTdsError(res: Response, err: unknown) {
   if (err instanceof DomainError && err.code === 'NOT_FOUND') {
     return res.status(404).json({ error: err.message, code: err.code });
   }
-  if (err instanceof DomainError && err.code === 'UNAUTHORIZED') {
+  if (err instanceof DomainError && (err.code === 'UNAUTHORIZED' || isCustomerScopeForbidden(err))) {
     return res.status(403).json({ error: err.message, code: err.code });
   }
   return res.status(500).json({ error: 'The Technical Data Sheet could not be produced.', code: 'VALIDATION_FAILED' });

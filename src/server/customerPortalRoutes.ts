@@ -14,6 +14,7 @@ import { appendServerAudit } from './serverAudit';
 import { customerShippingIsRestricted } from './customerShippingPolicy';
 import { listAccessories } from './accessoryRepository';
 import { listCustomerDocuments } from './customerDocumentRepository';
+import { customerScopeGateDenial } from './customerScope';
 
 export const customerPortalRouter = Router();
 
@@ -25,6 +26,12 @@ async function requireCustomerActor(authorization: string | undefined, res: Resp
   }
   if (actor.userType !== 'customer') {
     res.status(403).json({ error: 'This endpoint is for customer users only.', code: 'FORBIDDEN' });
+    return null;
+  }
+  // P4: every customer portal path needs exactly one established company; no or several companies is a 403.
+  const denied = await customerScopeGateDenial(actor);
+  if (denied) {
+    res.status(403).json({ error: denied.message, code: denied.code });
     return null;
   }
   return actor;
