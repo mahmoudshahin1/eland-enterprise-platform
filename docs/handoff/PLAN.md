@@ -14,33 +14,48 @@ Tested base: commit 77504ee (clean install, 245/245 end-to-end button checks, ts
 
 ## Decisions the user took (10:52 UTC)
 - **D1 Finance import of credit figures:** any Finance user (not only the manager) may import credit figures. Keep as built. Nothing to do.
-- **D2 Approve pricing on a Sales quotation:** the user asked us to apply our recommendation. Rule: nobody approves the pricing of a quotation they own or priced themselves; a Sales manager approves. **Done in R1 (unreviewed).**
-- **D3 Eland customer:** no email and no notification when an engineer is assigned. The customer can follow the request stage (Technical Office, Costing, ...) inside the app. **Done in R1 (unreviewed).**
-- **D4 Market prices:** aluminium and copper (LME) and the exchange rates come from the same source OneFlow used. **Not built.** See "OneFlow" below.
+- **D2 Approve pricing on a Sales quotation:** the user asked us to apply our recommendation. Rule: nobody approves the pricing of a quotation they own or priced themselves; a Sales manager approves. **Done (R1, merge 25fdf82).**
+- **D3 Eland customer:** no email and no notification when an engineer is assigned. The customer can follow the request stage (Technical Office, Costing, ...) inside the app. **Done (R1, merge 25fdf82).**
+- **D4 Market prices:** aluminium and copper (LME) and the exchange rates come from the same source OneFlow used. **Done (with C1, merge c14b0cf); the live fetch is untested.**
 - **D5 Redesigns (all in English):** one Sales quotation page; TO manager Dashboard + Incoming pages; costing preview before Costing done; one home page per user (the user said: build it if we think it is better; we do).
 
 ## Status per work package
 
-Work for each package is saved as git patches in `docs/handoff/patches/<pkg>/`. Apply with:
-```
-git checkout -b red-<pkg> technical-office
-git am docs/handoff/patches/<pkg>/*.patch
-```
-The last patch of r2, r3 and r4 is a WIP commit: unreviewed, may not typecheck (see `docs/handoff/WIP_STATE.md`).
+All packages are merged into `technical-office` (merged state: cce5833). The patches of the 2026-12-18 handoff are
+history only (`docs/handoff/history/patches/`); what was built is in `docs/handoff/WIP_STATE.md`.
 
-| Pkg | Item | State | Left to do |
-|---|---|---|---|
-| R0 | Report on the 50 old failing tests | Draft written: `docs/handoff/FAILING_TESTS_REPORT.md` | Confirm group 8 (2 tests), then give the user the report in Arabic. Ask before changing any test |
-| R1 | D2 approve pricing | Built, tests added (commit "Sales quotation pricing: ..."); not reviewed | Review, merge |
-| R1 | D3 Eland stage follow | Built, tests added (commit "Eland customer: Where your request is ..."); not reviewed | Review, merge. Check no notification or email goes to the customer on engineer assignment |
-| R1 | D4 market prices | Not started | Build (spec below) |
-| R2 | One Sales quotation page | Client WIP (new `src/components/sales-quotation/`, `src/domain/salesQuotationPage.ts`, `useV2QuotationOffer.ts`, `SalesRoutingPanel.tsx`, `SalesDetailsActions.tsx`); not committed before, no tests yet | Finish, tests, review |
-| R3 | TO manager Dashboard + Incoming | Server done and tested (commit ce4e4b2: regions Local/Export, engineers per week or month, Incoming Due filter, released this week/month). Client WIP (Incoming page renamed from Assign screen, Dashboard parts) | Finish client (R3.3 Incoming page, R3.4 Dashboard page, R3.5 menu, landing and old URL redirects), jsdom tests, review |
-| R4 | Costing preview before Costing done | Server done and tested (commit c7a9221: dry run of the Costing-done checks and the V2 costing). Client WIP (CostPreviewPanel, useCostPreview, CostPreviewModel, a jsdom test) | Finish, run tests, review |
-| R5 | One home page per user | Not started | Build after R2 and R3 merge |
-| R6 | Reviews, full test, push, zip, report | Not started | As in the working rules |
+| Pkg | Item | State | Merge commit | Left to do |
+|---|---|---|---|---|
+| R0 | Report on the 50 old failing tests | Finished: `docs/handoff/FAILING_TESTS_REPORT.md` | (docs) | Every proposed test or code change waits for the user's approval |
+| R1 | D2 approve pricing | Done, Opus review approved (round 4) | 25fdf82 | — |
+| R1 | D3 Eland stage follow | Done, Opus review approved (round 4); no notification or e-mail to the customer on engineer assignment | 25fdf82 | — |
+| D4 | Market prices (CBE exchange rates, Westmetall LME), daily job and Refresh from market, drafts only | Done with C1, Opus review approved | c14b0cf | Live fetch untested (hosts blocked in the build sandboxes) |
+| R2 | One Sales quotation page | Done, Opus review approved (round 3) | 26795e1 | — |
+| R3 | TO manager Dashboard + Incoming | Done, Opus review approved | 6f66004 | — |
+| R4 | Costing preview before Costing done | Done, Opus review approved | 5bbdaa9 | — |
+| R5 | One home page per user | Done, Opus review approved | cce5833 | — |
+| C1 | Costing aligned with OneFlow (see below) | Done, Opus review approved | c14b0cf | — |
+| R6 | Finishing work, full test, push, zip, report | In progress on `red-r6`: e2e steps, C1 final-review minors, freight at cost on the Sales offer, docs | — | Run the DB tests and the e2e button test on a machine with a database; build, push, zip, report |
 
-## Specs for what is left
+### C1: OneFlow alignment (the user's decisions)
+- The user's five decisions:
+  1. Price base: (materials + drums) x (1 + MOH + finance + G&A) for CostSheet runs.
+  2. A BOM line that is not in kg blocks Costing done.
+  3. OneFlow material prices are imported as DRAFT raw material prices.
+  4. No conversion cost.
+  5. Approval stays as D2.
+- Freight the costing included goes on top of the price at cost (OneFlow gp = tp + ship), its insurance on the final
+  price; the financial offer does not add it again.
+- Drum standard production length per drum row (OneFlow `cut`); scrap from drums = that length minus the drum length.
+- BOM scrap choice per BOM line: a scrap rule, or "Scrap from drums" (off until a drum has a standard length).
+- FX: the CBE buy rate. Staleness warnings when the LME or FX prices used are old.
+- Eland (VIP) changes: freight already inside the cable prices is not added again on the Container Study chips, the
+  contract step, the customer footer, the staff summary bar, the financial offer panel, the inquiry export and the
+  offer document; where every group's freight is in the cable prices they read "Included in cable prices" instead of
+  0.00 (R6 adds the same on the Eland offer document viewer and the issued PDF, and "(in cable prices)" next to the
+  Container Study's estimated sea freight). Layouts unchanged; without such freight nothing changes.
+
+## Specs (as planned; all built)
 
 ### D4 market prices (R1, part 3)
 - OneFlow is not on GitHub any more (its branch `reference/oneflow-4.8` is gone and its objects are not in the repo). What survives is the port in `scripts/costing/oneflowMarketFetch.ts` ("Ported read-only from origin/reference/oneflow-4.8 server.js"), used once by `scripts/costing/co1Import.ts`.
@@ -66,5 +81,6 @@ One landing page per role that replaces the two dashboards each user sees now, b
 
 ## Test and environment notes
 - Shared builder rules used this round: `docs/handoff/BUILDER_RULES.md`.
-- End-to-end button harness (was outside git): `docs/handoff/e2e/`. Paths inside point to /home/user/...; adjust. Needs env vars DATABASE_URL, TEST_ACCOUNTS_PASSWORD (never commit them).
+- End-to-end button harness: `docs/handoff/e2e/` (steps, env and paths in its README). Needs env vars DATABASE_URL, TEST_ACCOUNTS_PASSWORD and E2E_TOOLS (never commit the values).
+- How to run the DB tests and the e2e button test: `docs/handoff/FAILING_TESTS_REPORT.md`.
 - Sample accounts: scripts/seedQuotationFlowAccounts.ts with SEED_QUOTATION_FLOW_ACCOUNTS=1.
