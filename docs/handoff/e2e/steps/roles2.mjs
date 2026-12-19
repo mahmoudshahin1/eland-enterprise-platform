@@ -1,9 +1,8 @@
 // Roles not covered well by the main run: Sales manager, Finance, System administrator, Costing / Procurement
 // managers, TO manager extras, customer portal (Eland VIP) and notifications. Read results with run.mjs.
-import { loginAs, Session } from '../harness.mjs';
+import { elandPassword, loginAs, Session } from '../harness.mjs';
 import { headerTitle, nextStepText, offerNote, offerStatus, offerText, openFromList, openList, openOffer, openSection, pathRow, pathRows, pathTable, pressOfferStep, stepButton, stepLabels, waitPage, waitStep } from '../salesPage.mjs';
 
-const ELAND_PASSWORD = process.env.DEMO_CUSTOMER_PASSWORD || 'Customer@2026!';
 const main = (s) => s.document.querySelector('main') || s.document.body;
 const mainText = (s) => s.text(main(s));
 const lastDialog = (s) => { const d = s.all('[role="dialog"]'); return d[d.length - 1] || null; };
@@ -486,7 +485,7 @@ export async function r2CostProc(ctx, report) {
 async function customerLogin(ctx) {
   const s = new Session('eland.cables');
   await s.open('/login');
-  await s.login('eland.cables', ELAND_PASSWORD);
+  await s.login('eland.cables', elandPassword());
   ctx.sessions.push(s);
   return s;
 }

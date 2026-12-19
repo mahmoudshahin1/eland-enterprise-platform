@@ -543,6 +543,18 @@ export function password() {
   return p;
 }
 
+/**
+ * Password of the eland.cables development persona: DEMO_CUSTOMER_PASSWORD, else TEST_ACCOUNTS_PASSWORD (the same
+ * order the app's development seed uses, src/server/seedPasswordPolicy.ts). No password is kept in the repository.
+ */
+export function elandPassword() {
+  for (const name of ['DEMO_CUSTOMER_PASSWORD', 'TEST_ACCOUNTS_PASSWORD']) {
+    const value = process.env[name]?.trim();
+    if (value) return value;
+  }
+  throw new Error('DEMO_CUSTOMER_PASSWORD or TEST_ACCOUNTS_PASSWORD is not set (set it in the shell; see README.md)');
+}
+
 export async function loginAs(username, startPath = '/login') {
   const s = new Session(username);
   await s.open(startPath);
