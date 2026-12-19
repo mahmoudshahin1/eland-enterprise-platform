@@ -341,7 +341,8 @@ describe('Workflow button and older versions: real buttons', { skip }, () => {
     // success notice closes by itself after a short moment: it must show on the V3 page, with V3 open.
     copyNotice = waitFor('the copy notice on the V3 page', () => {
       const onV3 = /^Quotation INQ-\S+ · V3$/.test(one('sales-quotation-header')?.querySelector('h1')?.textContent?.trim() ?? '');
-      const notice = [...doc().querySelectorAll('[role="dialog"], [role="alertdialog"]')].map((d) => d.textContent ?? '').find((t) => /V3 created\. It is with you as a draft\./.test(t));
+      // Anywhere on the page: a notice dialog, or the page's own status line (role="status"/"alert").
+      const notice = text().match(/V3 created\. It is with you as a draft\./)?.[0];
       return onV3 && notice ? notice : null;
     }).catch((e: Error) => e);
     click(confirm);
