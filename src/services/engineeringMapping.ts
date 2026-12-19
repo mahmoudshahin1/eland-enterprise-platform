@@ -227,6 +227,13 @@ export function validateWorkflowTransition(
   return { valid: true };
 }
 
+const NO_ARMOUR_SYNONYMS = new Set(['UNARMOURED', 'UNARMORED', 'NONARMOURED', 'NONARMORED', 'NOARMOUR', 'NOARMOR']);
+
+/** Spellings of "no armour" that mean the ARMOUR master code NONE (upper-case input; spaces and hyphens ignored). */
+export function isNoArmourSynonym(upperValue: string): boolean {
+  return NO_ARMOUR_SYNONYMS.has(upperValue.replace(/[\s-]+/g, ''));
+}
+
 export function validateEngineeringParameters(
   input: ControlledEngineeringInput,
   context: {
@@ -242,11 +249,14 @@ export function validateEngineeringParameters(
     const conductorSynonym =
       kind === 'CONDUCTOR' &&
       (clean === 'CU' || clean === 'COPPER' || clean === 'AL' || clean === 'ALUMINUM' || clean === 'ALUMINIUM');
+    // 'Unarmoured' (as the description fill and the catalog write it) is the ARMOUR master's NONE.
+    const noArmourSynonym = kind === 'ARMOUR' && isNoArmourSynonym(clean);
     const exists = context.parameters.some((p) => {
       if (p.kind !== kind || p.status === 'INACTIVE') return false;
       const pCode = p.code.trim().toUpperCase();
       const pName = (p.name || '').trim().toUpperCase();
       if (pCode === clean || pName === clean || pCode.replace(/\s+/g, '') === clean.replace(/\s+/g, '')) return true;
+      if (noArmourSynonym && pCode === 'NONE') return true;
       if (conductorSynonym) {
         if ((clean === 'CU' || clean === 'COPPER') && (pCode === 'CU' || pCode.includes('COPPER') || pName.includes('CU'))) return true;
         if ((clean === 'AL' || clean.startsWith('ALUM')) && (pCode === 'AL' || pCode.includes('ALUM') || pName.includes('AL'))) return true;

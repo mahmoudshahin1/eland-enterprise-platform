@@ -143,6 +143,25 @@ export function rederiveCableConstruction(
   return { values, record: { description: row.description ?? null, fields: { ...carried, ...fill } } };
 }
 
+/**
+ * The row with every value the system derived itself (from the description, or colour coding from siblings)
+ * blanked, so that only sheet, edited or approved values remain. A value changed since it was derived is kept.
+ * Used where only authoritative values may count, e.g. matching configurator fields against a cable that has no
+ * approved engineering mapping; display and search keep the derived values.
+ */
+export function withoutDerivedCableValues<T extends Partial<Record<CableDerivedKey, string | null>>>(
+  row: T,
+  record: CableDerivedRecord | null | undefined
+): T {
+  if (!record) return row;
+  const out: T = { ...row };
+  for (const key of DERIVED_KEYS) {
+    const derived = record.fields[key];
+    if (derived && sameText(row[key], derived)) (out as Partial<Record<CableDerivedKey, string | null>>)[key] = null;
+  }
+  return out;
+}
+
 export function sameCableDerivedRecord(a: CableDerivedRecord | null, b: CableDerivedRecord | null): boolean {
   if (!a || !b) return a === b;
   if (!sameDescription(a.description, b.description)) return false;

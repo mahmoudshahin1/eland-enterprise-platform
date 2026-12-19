@@ -44,7 +44,7 @@ export function assertThreadOpenToActor(thread: { visibility: string }, actor: R
 }
 
 export function validateCommentContent(raw: unknown): string {
-  const content = assertEnglishOnlyText(String(raw ?? ''), 'Comment');
+  const content = assertEnglishOnlyText(String(raw ?? ''), 'Comment').trim();
   if (!content) fail('VALIDATION_FAILED', 'Write a comment before adding it.');
   if (content.length > MAX_COMMENT_LENGTH) fail('VALIDATION_FAILED', `A comment can have at most ${MAX_COMMENT_LENGTH} characters.`);
   return content;

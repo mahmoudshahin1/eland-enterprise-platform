@@ -539,3 +539,4 @@ src/server/commercialOfferFreightInPrices.test.ts
 src/components/inquiry-quotation/VipCommercialOfferDocumentViewer.freight.dom.test.tsx
 src/components/inquiry-quotation/VipContainerStudyPlanner.freightHint.dom.test.tsx
 src/server/freightCoverageLoader.db.test.ts
+src/services/engineeringMappingArmourSynonym.test.ts
