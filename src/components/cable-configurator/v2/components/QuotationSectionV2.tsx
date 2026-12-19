@@ -1,36 +1,21 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { internalOfferReference, offerFileStem, realQuotationNumber } from '../../../../domain/quotationDraftNumber';
-import { useAuth } from '../../../../context/AuthContext';
-import {
-  approveV2Quotation,
-  createV2QuotationDraft,
-  fetchV2Quotation,
-  fetchV2QuotationReadiness,
-  issueV2Quotation,
-  priceV2Quotation,
-  returnV2Quotation,
-  reviseV2Quotation,
-  fetchV2QuotationDocument,
-  type V2PricingApprovalDto,
-  type V2QuotationDto,
-  type V2QuotationReadinessDto,
-} from '../../../../services/v2QuotationApiService';
+import React, { useState } from 'react';
+import { internalOfferReference } from '../../../../domain/quotationDraftNumber';
 import { Badge } from '../../../ui/Badge';
 import { AlertCircle, CheckCircle2, Download, FileText, MoreHorizontal, RefreshCw } from 'lucide-react';
-import { flowCostingDone, readFlowLockMeta } from '../../../../domain/quotationFlow';
+import { readFlowLockMeta } from '../../../../domain/quotationFlow';
 import {
   approveStepView,
   approveWaitingText,
   groupReasons,
   limitReasonGroups,
   moneyLabel,
-  quotationNextStep,
   quotationStatusLabel,
   readinessBadgeLabel,
-  readinessStageFor,
   technicalOfferLabel,
   type ReasonGroup,
 } from './quotationSectionSteps';
+import { useV2QuotationOffer, type V2QuotationOffer } from './useV2QuotationOffer';
+import { OfferMoreActions } from './QuotationSectionV2More';
 
 export const V2_QUOTATION_APPROVE_PRICING_LABEL = 'Approve pricing';
 export const WAITING_FOR_COSTING_TEXT = 'Sales can create the offer after Costing finishes.';
@@ -48,95 +33,35 @@ interface QuotationSectionV2Props {
    * made only after Costing done, so until then the panel shows one line instead of its actions.
    */
   commercialMetadata?: unknown;
+  /**
+   * The offer as the page around the panel holds it (the Sales quotation page, whose header carries the next
+   * step). Left out, the panel loads and runs its own.
+   */
+  offer?: V2QuotationOffer;
+  /** The page's header carries the next step (Create draft, Price, Approve pricing, Issue): the panel leaves it out. */
+  hideNextStep?: boolean;
 }
 
-export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryId, onChanged, commercialMetadata }) => {
-  const { jwtToken } = useAuth();
-  const flowLock = readFlowLockMeta(commercialMetadata, inquiryId);
-  const waitingForCosting = Boolean(flowLock && !flowCostingDone(flowLock));
-  const [readiness, setReadiness] = useState<V2QuotationReadinessDto | null>(null);
-  const [quotation, setQuotation] = useState<V2QuotationDto | null>(null);
-  const [pricingApproval, setPricingApproval] = useState<V2PricingApprovalDto | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [returnReason, setReturnReason] = useState('');
-  const [returnOpen, setReturnOpen] = useState(false);
+/** The panel with its own offer (every screen but the Sales quotation page). */
+const OwnOfferSection: React.FC<Pick<QuotationSectionV2Props, 'inquiryId' | 'onChanged' | 'commercialMetadata'>> = ({ inquiryId, onChanged, commercialMetadata }) => {
+  const offer = useV2QuotationOffer({ inquiryId, flowLock: readFlowLockMeta(commercialMetadata, inquiryId), onChanged });
+  return <QuotationSectionV2View offer={offer} />;
+};
+
+export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ offer, hideNextStep = false, ...own }) =>
+  offer ? <QuotationSectionV2View offer={offer} hideNextStep={hideNextStep} /> : <OwnOfferSection {...own} />;
+
+const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?: boolean }> = ({ offer, hideNextStep = false }) => {
+  const { quotation, pricingApproval, readiness, loading, error, message, step, waitingForCosting } = offer;
   const [moreOpen, setMoreOpen] = useState(false);
   const [showAllReasons, setShowAllReasons] = useState(false);
 
-  const downloadOffer = async (draft: boolean) => {
-    if (!jwtToken) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const blob = await fetchV2QuotationDocument(jwtToken, inquiryId, { draft });
-      const objectUrl = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = objectUrl;
-      const realNumber = realQuotationNumber(quotation);
-      anchor.download = realNumber
-        ? `${draft ? 'DRAFT-' : ''}${realNumber}-REV${quotation?.versionNo ?? 0}.pdf`
-        : `${offerFileStem(quotation, inquiryId)}.pdf`;
-      anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Commercial offer download failed.');
-    } finally {
-      setLoading(false);
-    }
+  /** A step from the panel; on success the More row closes. */
+  const act = async (fn: () => Promise<boolean>) => {
+    if (await fn()) setMoreOpen(false);
   };
 
-
-  const reload = useCallback(async () => {
-    if (!jwtToken || !inquiryId || waitingForCosting) return;
-    setLoading(true);
-    setError(null);
-    try {
-      // The quotation first: readiness is asked for the next step only (no Issue reasons before a draft exists).
-      const loaded = await fetchV2Quotation(jwtToken, inquiryId);
-      const q = loaded.quotation;
-      // Shown at once, so a readiness failure does not hide an existing draft.
-      setQuotation(q);
-      setPricingApproval(loaded.pricingApproval ?? null);
-      const stage = readinessStageFor(quotationNextStep(q));
-      try {
-        setReadiness(stage ? await fetchV2QuotationReadiness(jwtToken, inquiryId, stage) : null);
-      } catch (err) {
-        setReadiness(null);
-        throw err;
-      }
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [jwtToken, inquiryId, waitingForCosting]);
-
-  useEffect(() => {
-    void reload();
-  }, [reload]);
-
-  const runAction = async (doneMessage: string, fn: () => Promise<void>) => {
-    if (!jwtToken) return;
-    setLoading(true);
-    setError(null);
-    setMessage(null);
-    try {
-      await fn();
-      setMessage(doneMessage);
-      setReturnOpen(false);
-      setMoreOpen(false);
-      await reload();
-      await onChanged?.();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  if (!jwtToken) {
+  if (!offer.signedIn) {
     return (
       <div className="rounded-none border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
         Sign in to manage V2 quotations.
@@ -144,7 +69,6 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
     );
   }
 
-  const step = quotationNextStep(quotation);
   const approveView = approveStepView(step, pricingApproval);
   const badge = readiness ? readinessBadgeLabel(step, readiness.ready) : null;
   const blockingGroups = groupReasons(readiness?.blockingReasons ?? []);
@@ -171,7 +95,7 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
         {!waitingForCosting && (
           <button
             type="button"
-            onClick={() => void reload()}
+            onClick={() => void offer.reload()}
             disabled={loading}
             className="inline-flex items-center gap-1 rounded-none border border-slate-200 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
           >
@@ -183,7 +107,7 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
 
       {waitingForCosting ? (
         <p className="text-sm text-slate-600" data-testid="v2-quotation-waiting-costing">
-          {flowLock?.toStatus === 'NOT_SENT' ? NOT_SENT_YET_TEXT : WAITING_FOR_COSTING_TEXT}
+          {offer.notSentYet ? NOT_SENT_YET_TEXT : WAITING_FOR_COSTING_TEXT}
         </p>
       ) : (
         <>
@@ -261,62 +185,62 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
           )}
 
           <div className="flex flex-wrap items-center gap-2">
-            {step === 'CREATE_DRAFT' && (
+            {!hideNextStep && step === 'CREATE_DRAFT' && (
               <button
                 type="button"
                 data-testid="v2-quotation-create"
                 disabled={loading}
-                onClick={() => void runAction('Draft created.', () => createV2QuotationDraft(jwtToken, inquiryId).then(() => undefined))}
+                onClick={() => void act(() => offer.runStep('CREATE_DRAFT'))}
                 className={primaryClass}
               >
                 Create draft
               </button>
             )}
-            {approveView === 'REPRICE' && (
+            {!hideNextStep && approveView === 'REPRICE' && (
               <p className="text-xs text-slate-600" data-testid="v2-quotation-approve-reprice">
                 {pricingApproval?.refusedReason}
               </p>
             )}
-            {(step === 'PRICE' || approveView === 'REPRICE') && (
+            {!hideNextStep && (step === 'PRICE' || approveView === 'REPRICE') && (
               <button
                 type="button"
                 data-testid="v2-quotation-price"
                 disabled={loading}
-                onClick={() => void runAction('Priced.', () => priceV2Quotation(jwtToken, inquiryId).then(() => undefined))}
+                onClick={() => void act(() => offer.runStep('PRICE'))}
                 className={primaryClass}
               >
                 Price
               </button>
             )}
-            {approveView === 'WAITING' && (
+            {!hideNextStep && approveView === 'WAITING' && (
               <p className="text-xs text-slate-600" data-testid="v2-quotation-approve-waiting">
                 {approveWaitingText(pricingApproval)}
               </p>
             )}
-            {approveView === 'BUTTON' && (
+            {!hideNextStep && approveView === 'BUTTON' && (
               <button
                 type="button"
                 data-testid="v2-quotation-approve"
                 disabled={loading}
-                onClick={() => void runAction('Pricing approved.', () => approveV2Quotation(jwtToken, inquiryId).then(() => undefined))}
+                onClick={() => void act(() => offer.runStep('APPROVE'))}
                 className={primaryClass}
               >
                 {V2_QUOTATION_APPROVE_PRICING_LABEL}
               </button>
             )}
-            {step === 'ISSUE' && (
+            {!hideNextStep && step === 'ISSUE' && (
               <button
                 type="button"
                 data-testid="v2-quotation-issue"
                 disabled={loading || !readiness?.ready}
-                onClick={() => void runAction('Quotation issued.', () => issueV2Quotation(jwtToken, inquiryId).then(() => undefined))}
+                onClick={() => void act(() => offer.runStep('ISSUE'))}
                 className="rounded-none bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
               >
                 Issue
               </button>
             )}
             {step === 'DONE' && (
-              <button type="button" disabled={loading} onClick={() => void downloadOffer(false)} className={secondaryClass}>
+              <button type="button" disabled={loading} onClick={() => void offer.download(false)} className={secondaryClass}>
                 <Download className="h-3.5 w-3.5" />
                 Export Final Commercial Offer PDF
               </button>
@@ -336,72 +260,7 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
           </div>
 
           {quotation && step !== 'DONE' && moreOpen && (
-            <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2" data-testid="v2-quotation-more-actions">
-              {(step === 'APPROVE' || step === 'ISSUE') && (
-                <button
-                  type="button"
-                  data-testid="v2-quotation-reprice"
-                  disabled={loading}
-                  onClick={() => void runAction('Priced again.', () => priceV2Quotation(jwtToken, inquiryId).then(() => undefined))}
-                  className={secondaryClass}
-                >
-                  Price again
-                </button>
-              )}
-              <button
-                type="button"
-                data-testid="v2-quotation-return"
-                disabled={loading}
-                aria-expanded={returnOpen}
-                onClick={() => setReturnOpen((v) => !v)}
-                className="rounded-none border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-900 hover:bg-amber-100 disabled:opacity-50"
-              >
-                Return
-              </button>
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => void runAction('Revised.', () => reviseV2Quotation(jwtToken, inquiryId).then(() => undefined))}
-                className={secondaryClass}
-              >
-                Revise
-              </button>
-              <button type="button" disabled={loading} onClick={() => void downloadOffer(true)} className={secondaryClass}>
-                <Download className="h-3.5 w-3.5" />
-                Export Commercial Offer PDF
-              </button>
-            </div>
-          )}
-
-          {quotation && step !== 'DONE' && moreOpen && returnOpen && (
-            <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="v2-quotation-return-box">
-              <label className="inline-flex items-center gap-1">
-                <span className="sr-only">Return reason</span>
-                <input
-                  type="text"
-                  value={returnReason}
-                  onChange={(e) => setReturnReason(e.target.value)}
-                  placeholder="Why is it returned? (required)"
-                  className="w-64 rounded-none border border-slate-300 px-2 py-1.5 text-xs"
-                />
-              </label>
-              <button
-                type="button"
-                disabled={loading || !returnReason.trim()}
-                onClick={() =>
-                  void runAction('Returned.', async () => {
-                    await returnV2Quotation(jwtToken, inquiryId, returnReason);
-                    setReturnReason('');
-                  })
-                }
-                className="rounded-none bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-50"
-              >
-                Return quotation
-              </button>
-              <button type="button" onClick={() => setReturnOpen(false)} className="px-2 py-1.5 text-xs text-slate-600 hover:underline">
-                Cancel
-              </button>
-            </div>
+            <OfferMoreActions offer={offer} buttonClass={secondaryClass} onDone={() => setMoreOpen(false)} />
           )}
         </>
       )}

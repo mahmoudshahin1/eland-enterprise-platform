@@ -9,6 +9,8 @@ export type QuotationNextStep = 'CREATE_DRAFT' | 'PRICE' | 'APPROVE' | 'ISSUE' |
 
 /** The server's answer on who may approve the pricing (absent on older servers and for customers). */
 export interface PricingApprovalInput {
+  /** True for a Sales quotation (the D2 rule applies); false for an Eland (VIP) inquiry. */
+  applies?: boolean;
   canApprove: boolean;
   refusedReason?: string | null;
   refusedCode?: string | null;
@@ -48,6 +50,20 @@ export function approveStepView(
 /** The waiting line's words: the server's reason when it gives one, else the plain waiting text. */
 export function approveWaitingText(approval: PricingApprovalInput | null | undefined): string {
   return approval?.refusedReason?.trim() || WAITING_FOR_SALES_MANAGER_TEXT;
+}
+
+/**
+ * "Price again" (in More) on a priced or approved draft. Not at Issue on a Sales quotation whose commercial approval
+ * is given: the server refuses to price it again (D2). An Eland (VIP) inquiry keeps it.
+ */
+export function priceAgainOffered(
+  step: QuotationNextStep,
+  approval: PricingApprovalInput | null | undefined,
+  quotation: { commercialApprovalStatus?: string | null } | null | undefined
+): boolean {
+  if (step !== 'APPROVE' && step !== 'ISSUE') return false;
+  if (step === 'ISSUE' && approval?.applies === true && quotation?.commercialApprovalStatus === 'APPROVED') return false;
+  return true;
 }
 
 /**

@@ -228,6 +228,9 @@ import {
 import { isSalesQuotationRecord, recordNoun } from '../../domain/salesQuotationNumber';
 import { versionWhereNowLabel } from '../../domain/quotationFlow';
 import { GenerateQuotationHeaderButton, showHeaderGenerateQuotation } from './GenerateQuotationHeaderButton';
+import { salesSectionShownTabs, salesSectionTab, type SalesPageEmbed } from './salesPageEmbed';
+import { userRoleCodes } from '../../domain/salesQuotationPage';
+import { SalesDetailsActions } from './SalesDetailsActions';
 
 interface CommercialInquiryDetailProps {
   inquiryId: string;
@@ -243,6 +246,11 @@ interface CommercialInquiryDetailProps {
   hideWorkflowButton?: boolean;
   /** Changing it reloads the record (the page around it changed it, for example a send from the Where-now bar). */
   reloadSignal?: number;
+  /**
+   * Staff, Sales quotation, on the one Sales quotation page: the page draws the header, the section tabs and the
+   * next step; the detail shows only the section's part (no header bar, tab bar or second Copy button).
+   */
+  salesPage?: SalesPageEmbed;
 }
 
 type DetailTab = InquiryWorkspaceTab;
@@ -599,6 +607,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   hideBackLink = false,
   hideWorkflowButton = false,
   reloadSignal = 0,
+  salesPage,
 }) => {
   const { jwtToken, currentUser, hasPermission } = useAuth();
   // Items 4 and 7: another version of the same inquiry opens in place; the route's id is the start.
@@ -635,8 +644,17 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   const inquiryRef = useRef<CommercialInquiryDto | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [tab, setTab] = useState<DetailTab>(
-    initialTab || (requestedTab === 'quotation' || requestedTab === 'workflow_status' ? requestedTab : 'lines')
+    salesPage
+      ? // The section's tab is set once the user's tab list is known (below); nothing opens before it.
+        'overview'
+      : initialTab || (requestedTab === 'quotation' || requestedTab === 'workflow_status' ? requestedTab : 'lines')
   );
+  // On the Sales quotation page the page's section decides what shows; elsewhere the tab bar does.
+  const salesSection = salesPage?.section;
+  // On the page a section shows the detail's tabs this user's tab list allows (allowedTabIds, set below).
+  const shows = (id: DetailTab) => (salesSection ? salesSectionShownTabs(salesSection, allowedTabIds).includes(id) : tab === id);
+  // Another version opens through the page's address on the Sales quotation page, in place elsewhere.
+  const openVersion = (id: string) => (salesPage ? salesPage.onOpenVersion(id) : setInquiryId(id));
   const [headerForm, setHeaderForm] = useState<InquiryHeaderFormState | null>(null);
   const [savingHeader, setSavingHeader] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
@@ -1022,21 +1040,14 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   }, [headerForm, jwtToken, inquiry?.id, isEditable, preferredContainerType]);
 
   useEffect(() => {
-    if ((tab === 'activity' || tab === 'audit') && jwtToken && inquiry) {
+    if ((shows('activity') || shows('audit')) && jwtToken && inquiry) {
       setActivityLoading(true);
       fetchInquiryActivity(jwtToken, inquiry.id)
         .then(setActivityEvents)
         .catch(() => setActivityEvents([]))
         .finally(() => setActivityLoading(false));
     }
-  }, [tab, jwtToken, inquiry?.id]);
-
-  useEffect(() => {
-    if (isCustomer || tab !== 'costing' || !jwtToken || !inquiry || !costingLineId) return;
-    fetchInquiryLineCosting(jwtToken, inquiry.id, costingLineId)
-      .then((data) => setCostingBreakdown((data.breakdown as LineCostingResult) || null))
-      .catch(() => setCostingBreakdown(null));
-  }, [isCustomer, tab, jwtToken, inquiry?.id, costingLineId]);
+  }, [tab, salesSection, jwtToken, inquiry?.id]);
 
   useEffect(() => {
     const lines = inquiry?.lines || [];
@@ -1086,9 +1097,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   // A Sales representative (not a manager, administrator or Costing user) on a Sales quotation: no Costing
   // workbench or Audit Trail tab.
   const salesRepresentativeOnly = useMemo(() => {
-    const roles = new Set(
-      [...(currentUser?.roles || []), currentUser?.role || ''].map((r) => String(r).trim().toUpperCase().replace(/[\s-]+/g, '_'))
-    );
+    const roles = userRoleCodes(currentUser);
     return (
       roles.has('SALES_REPRESENTATIVE') &&
       !roles.has('SALES_MANAGER') &&
@@ -1140,6 +1149,21 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   useEffect(() => {
     setTab((current) => normalizeInquiryTab(current, allowedTabIds));
   }, [allowedTabIds.join('|')]);
+
+  // On the Sales quotation page the section's tab is the first one this user's tab list allows (never Costing for a
+  // Sales representative), set again when the section or the tab list changes.
+  useEffect(() => {
+    if (salesSection) setTab(salesSectionTab(salesSection, allowedTabIds));
+  }, [salesSection, allowedTabIds.join('|')]);
+
+  // The line costing is loaded only on the Costing tab, and only for a user whose tab list allows it.
+  const costingTabAllowed = allowedTabIds.includes('costing');
+  useEffect(() => {
+    if (isCustomer || !costingTabAllowed || tab !== 'costing' || !jwtToken || !inquiry || !costingLineId) return;
+    fetchInquiryLineCosting(jwtToken, inquiry.id, costingLineId)
+      .then((data) => setCostingBreakdown((data.breakdown as LineCostingResult) || null))
+      .catch(() => setCostingBreakdown(null));
+  }, [isCustomer, costingTabAllowed, tab, jwtToken, inquiry?.id, costingLineId]);
 
   // rc7: older inquiries may hold released cables without their TDS attached as technical offer ("Missing Offer").
   // Internal users backfill once per inquiry; the server never replaces a manual upload.
@@ -1273,6 +1297,28 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   // isVipV2Inquiry is defined above for tabsList
   // Item 8: Copy to new version is the only way a version is created (staff and customer alike).
   const canCreateRevision = Boolean(versionView?.canCopyToNewVersion && !versionView.copyBlockedReason);
+
+  // The Sales quotation page: its header's Copy to new version opens this detail's copy dialog, and the page hears
+  // which version is loaded with the copy rules (one Copy button, today's rules and dialog).
+  const copyRequest = salesPage?.copyRequest ?? 0;
+  const copyRequestSeen = useRef(copyRequest);
+  useEffect(() => {
+    if (copyRequest === copyRequestSeen.current) return;
+    copyRequestSeen.current = copyRequest;
+    setRevisionDialogOpen(true);
+  }, [copyRequest]);
+  const onSalesRecordRef = useRef(salesPage?.onRecord);
+  onSalesRecordRef.current = salesPage?.onRecord;
+  const salesRecordOfferManaged = !isCustomer && isV2Inquiry && canManageV2Quotation;
+  useEffect(() => {
+    if (!inquiry || !versionView) return;
+    onSalesRecordRef.current?.({
+      inquiry,
+      copyOffered: versionView.canCopyToNewVersion,
+      copyBlockedReason: versionView.copyBlockedReason,
+      offerManaged: salesRecordOfferManaged,
+    });
+  }, [inquiry, versionView, salesRecordOfferManaged]);
   const portalLifecycle = inquiry ? portalLifecycleFromInquiry(inquiry) : 'OPEN';
   const isDraftRevision = Boolean(
     inquiry &&
@@ -2611,8 +2657,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         />
       )}
 
-      {/* Top Workspace Header Bar */}
-      {!isCustomer && (
+      {/* Top Workspace Header Bar (the Sales quotation page draws its own header) */}
+      {!isCustomer && !salesPage && (
       <div className="eq-panel eq-panel-pad eq-panel-in space-y-3">
         {!(salesQuotationStaff && hideBackLink) && (
           <button
@@ -2946,12 +2992,13 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         <InquiryVersionBanner
           inquiry={inquiry}
           view={versionView}
-          onOpenVersion={setInquiryId}
+          onOpenVersion={openVersion}
           staff={
             isCustomer
               ? undefined
               : {
-                  onCopy: versionView?.canCopyToNewVersion ? () => setRevisionDialogOpen(true) : undefined,
+                  // On the Sales quotation page the header carries Copy to new version.
+                  onCopy: versionView?.canCopyToNewVersion && !salesPage ? () => setRevisionDialogOpen(true) : undefined,
                   copyDisabledReason: versionView?.copyBlockedReason,
                 }
           }
@@ -2961,8 +3008,22 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       {Boolean(inquiry) && (
       <div className={isCustomer ? 'min-w-0 space-y-3' : 'contents'}>
 
-      {/* 4-Section Inquiry Header Form */}
-      {headerForm && (
+      {salesSection === 'details' && (
+        <SalesDetailsActions
+          canSave={isEditable}
+          saving={savingHeader}
+          dirty={headerIsDirty}
+          canCancel={Boolean(canCancel)}
+          noun={noun}
+          onSave={() => void saveHeader()}
+          onDiscard={handleDiscardHeader}
+          onExport={() => void handleExportData()}
+          onCancel={() => setConfirmCancelOpen(true)}
+        />
+      )}
+
+      {/* 4-Section Inquiry Header Form (on the Sales quotation page: its Details section) */}
+      {headerForm && (!salesSection || salesSection === 'details') && (
         <InquiryHeaderForm
           form={headerForm}
           inquiry={inquiry}
@@ -3009,7 +3070,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         />
       )}
 
-      <WorkflowStatusIndicator inquiryId={inquiryId} refreshToken={refreshGeneration} className="mt-1" />
+      {(!salesSection || salesSection === 'workflow') && (
+        <WorkflowStatusIndicator inquiryId={inquiryId} refreshToken={refreshGeneration} className="mt-1" />
+      )}
 
 
       {/* Workspace Tabs Navigation Bar */}
@@ -3045,8 +3108,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         );
       })()}
 
-      <div id="inquiry-workspace" className="eq-panel eq-panel-in overflow-hidden">
+      <div id="inquiry-workspace" className="eq-panel eq-panel-in overflow-hidden" hidden={Boolean(salesSection) && salesSectionShownTabs(salesSection!, allowedTabIds).length === 0}>
         {/* Item 9.4 / 10.7: the shared Tabs bar (sliding underline), the same for customer and staff. */}
+        {!salesPage && (
         <Tabs
           className="px-4 scroll-smooth"
           label={`${noun} sections`}
@@ -3087,11 +3151,13 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           }
         />
 
-        {/* Item 4: every tab, document and offer states which version it belongs to. */}
-        <InquiryTabVersionStrip inquiry={inquiry} tab={tab} readOnlyEarlier={Boolean(versionView?.isSuperseded)} />
+        )}
+
+        {/* Item 4: every tab, document and offer states which version it belongs to (the Sales page's header does). */}
+        {!salesPage && <InquiryTabVersionStrip inquiry={inquiry} tab={tab} readOnlyEarlier={Boolean(versionView?.isSuperseded)} />}
 
         {/* Tab 0: Overview */}
-        {tab === 'overview' && (
+        {shows('overview') && (
           <div className="p-4 sm:p-5 space-y-4 text-xs">
             <div data-tour="inquiry-header-cards" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="eq-panel eq-panel-pad">
@@ -3193,8 +3259,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         )}
 
         {/* Tab: Workflow status & lifecycle (rc7: every inquiry; stage timings below for the standard workflow) */}
-        {tab === 'workflow_status' && <InquiryLifecyclePanel inquiryId={inquiry.id} token={jwtToken} refreshKey={refreshGeneration} />}
-        {tab === 'workflow_status' && isStandardWorkflow && (
+        {shows('workflow_status') && <InquiryLifecyclePanel inquiryId={inquiry.id} token={jwtToken} refreshKey={refreshGeneration} />}
+        {shows('workflow_status') && isStandardWorkflow && (
           <WorkflowStatusWorkspaceTab
             inquiryId={inquiry.id}
             inquiryNumber={inquiry.inquiryNumber}
@@ -3206,7 +3272,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         )}
 
         {/* Tab 1: Cables & Requirements */}
-        {tab === 'lines' && (
+        {shows('lines') && (
           <div className="p-4 sm:p-5 space-y-4">
             {/* Cables Header & Controls */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -3489,7 +3555,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         )}
 
         {/* Tab 2: Documents */}
-        {tab === 'documents' && (
+        {shows('documents') && (
           <div className="p-4 sm:p-5 space-y-4 text-xs">
             {isVipV2Inquiry || inquiry.commercialMetadata?.inquiryProcessCode === 'VIP_FAST_TRACK' ? (
               <VipCommercialOfferDocumentViewer
@@ -3600,7 +3666,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         )}
 
         {/* Tab 3: Technical Offer */}
-        {tab === 'technical_offer' && (
+        {shows('technical_offer') && (
           <div className="p-4 sm:p-5 space-y-4 text-xs">
             <div>
               <h3 className="font-bold text-slate-800">Technical Offer Documentation</h3>
@@ -3646,7 +3712,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         )}
 
         {/* Tab 4: Quotations */}
-        {tab === 'contract' && isCustomer && (
+        {shows('contract') && isCustomer && (
           <VipContractStep
             inquiryId={inquiry.id}
             inquiryNumber={inquiry.inquiryNumber}
@@ -3671,7 +3737,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           />
         )}
 
-        {tab === 'quotation' && (
+        {shows('quotation') && (
           <div className="p-4 sm:p-5 space-y-4 text-xs">
             <QuotationRevisionDiffPanel inquiryId={inquiry.id} refreshKey={inquiry.quotations?.length ?? 0} />
             <div className="flex items-center justify-between">
@@ -3743,6 +3809,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   setRefreshGeneration((n) => n + 1);
                   void load();
                 }}
+                offer={salesPage?.offer}
               />
             )}
 
@@ -3780,7 +3847,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         )}
 
         {/* Tab 5: Notes & Remarks */}
-        {tab === 'notes' && (
+        {shows('notes') && (
           <div className="p-4 sm:p-5 space-y-4 text-xs">
             <h3 className="font-bold text-slate-800">{noun} Notes & Remarks</h3>
             <div className="space-y-3">
@@ -3803,7 +3870,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         )}
 
         {/* Tab 6: History & Versions */}
-        {tab === 'history' && (
+        {shows('history') && (
           <InquiryVersionsPanel
             versions={versions}
             inquiry={inquiry}
@@ -3812,13 +3879,13 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             compareVersionB={compareVersionB}
             setCompareVersionA={setCompareVersionA}
             setCompareVersionB={setCompareVersionB}
-            setInquiryId={setInquiryId}
+            setInquiryId={openVersion}
             compareWithShownVersion={compareWithShownVersion}
           />
         )}
 
         {/* Tab 7 & 8: Audit Trail & Activity */}
-        {(tab === 'audit' || tab === 'activity') && (
+        {(shows('audit') || shows('activity')) && (
           <div className="p-4 sm:p-5 space-y-3 text-xs">
             <h3 className="font-bold text-slate-800">Activity & Audit Trail</h3>
             {activityLoading ? (
@@ -3850,7 +3917,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         )}
 
         {/* Preserved Tab: Costing (Option B / Decision 5 Frozen) */}
-        {tab === 'costing' && (
+        {shows('costing') && (
           <div className="p-4 sm:p-5 space-y-4 text-xs">
             {isCustomer ? (
               <>
@@ -4198,7 +4265,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           </div>
         )}
 
-        {tab === 'container_study' && (
+        {shows('container_study') && (
           <div id="inquiry-container-study" className="p-4 sm:p-5 space-y-4">
             {inquiry ? (
               <>

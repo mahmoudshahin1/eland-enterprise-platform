@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { FilePlus2 } from 'lucide-react';
 import { INTERNAL_NEW_INQUIRY_PATH, internalPathForTab, isInternalNewInquiryPath } from '../../app/shellRoutes';
-import { salesViewSearch, salesWorkspaceRoute, type SalesView } from '../../app/salesWorkspaceRoute';
+import { salesListSearch, salesQuotationSearch, salesStateInquirySearch, salesViewSearch, salesWorkspaceRoute, type SalesView } from '../../app/salesWorkspaceRoute';
 import { RfqIntakeWorkspace } from '../inquiry-quotation/RfqIntakeWorkspace';
 import type { SystemNotification } from '../../types';
 import { SalesCustomerRequestsView } from './SalesCustomerRequestsView';
@@ -39,6 +39,15 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
   const [intakeNotice, setIntakeNotice] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null);
   const [requestCount, setRequestCount] = useState<number | null>(null);
 
+  // A quotation handed over in the router state goes into the address (replacing this entry), so the quotation's
+  // page keeps it when it writes its section.
+  useEffect(() => {
+    if (onNewQuotationPath) return;
+    const next = salesStateInquirySearch(location.search, stateInquiryId);
+    if (next) navigate({ pathname: location.pathname, search: next }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onNewQuotationPath, location.key]);
+
   // The address decides the view: a sidebar entry, a dashboard link or a notification clicked while this page
   // is open changes only the address (old ?tab= links included).
   useEffect(() => {
@@ -57,15 +66,16 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
 
   const selectView = (next: SalesView) => navigate(`${SALES_PATH}${salesViewSearch(next)}`);
   const openNewQuotation = () => navigate(INTERNAL_NEW_INQUIRY_PATH);
+  // A quotation and the list each have their own address (R2: the quotation's page keeps its section there too).
   const editQuotation = (inquiryId: string | null) => {
+    if (inquiryId) {
+      navigate(`${SALES_PATH}${salesQuotationSearch(inquiryId)}`);
+      return;
+    }
     setView('quotations');
     setEditing({ inquiryId, workflowTab: false });
   };
-  const showInList = (inquiryId: string | null) => {
-    setView('quotations');
-    setEditing(null);
-    setListInquiryId(inquiryId);
-  };
+  const showInList = (inquiryId: string | null) => navigate(`${SALES_PATH}${salesListSearch(inquiryId)}`);
 
   if (onNewQuotationPath) {
     return (
@@ -80,6 +90,7 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
                 ? { text: notice ?? `${inquiry.inquiryNumber} was saved but not sent.`, tone: 'warn' }
                 : { text: `${inquiry.inquiryNumber} was sent to ${where}.`, tone: 'ok' }
             );
+            // R2: this address opens the quotation's own page, which shows where it is now.
             navigate(`${SALES_PATH}?tab=technical_path&inquiry=${encodeURIComponent(inquiry.id)}`, { replace: true });
             return;
           }

@@ -2,8 +2,8 @@
  * Block 2 (UX review), items 4-8, pressed in a real DOM (jsdom) with a mocked server: a quotation Sales made,
  * opened on a staff screen, reads its where-now line instead of the legacy status, has no legacy Submit, one way
  * back, a "Quotation QUO… · Vn" title, one "Drums & cutting" tab, no tab shortcuts in the header, and a copy dialog
- * that is a real dialog (Esc closes it) and says where the new version goes. The Where-now bar offers Send to
- * Technical Office while the version is with Sales and not sent.
+ * that is a real dialog (Esc closes it) and says where the new version goes. The Sales quotation page header (R2) offers
+ * Send to Technical Office while the version is with Sales and not sent.
  */
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -245,7 +245,7 @@ describe('Staff screens of other records keep their wording', { skip }, () => {
   });
 });
 
-describe('Where-now bar sends from the quotation page', { skip }, () => {
+describe('Sends from the quotation page (R2: the Sales quotation page header, which replaced the Where-now bar for Sales)', { skip }, () => {
   let restore: (() => void) | null = null;
   afterEach(() => {
     restore?.();
@@ -262,43 +262,41 @@ describe('Where-now bar sends from the quotation page', { skip }, () => {
       onNewQuotation={() => undefined}
     />
   );
+  const steps = (ui: Ui) => ui.byTestId('sales-quotation-steps');
+  const withPath = (over: Record<string, unknown> = {}) => flowDetail({ versions: [], ...over });
 
   it('with Sales and not sent: Send to Technical Office and Send to Costing open the path dialog', async () => {
-    const dom = installDom(salesRep, route(salesQuotation({ status: 'DRAFT', commercialMetadata: { inquiryProcessSource: 'CREATED_BY_SALES' } }), flowDetail()));
+    const dom = installDom(salesRep, route(salesQuotation({ status: 'DRAFT', commercialMetadata: { inquiryProcessSource: 'CREATED_BY_SALES' } }), withPath()));
     restore = dom.restore;
     const ui = await mount(view, '/internal/quotations?inquiry=q1');
-    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-technical-path-bar"]')), 'the Where-now bar');
-    const bar = ui.byTestId('sales-technical-path-bar');
-    assert.ok(ui.button('Send to Technical Office', bar));
-    assert.ok(ui.button('Send to Costing', bar));
-    await ui.waitFor(() => ui.all('h1').some((h) => h.textContent === 'Quotation QUO26-00002 · V1'), 'the quotation');
-    // The page's own Back to quotations and the bar's Workflow are the only ones.
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-quotation-steps"]')), 'the page header');
+    assert.ok(ui.button('Send to Technical Office', steps(ui)));
+    assert.ok(ui.button('Send to Costing', steps(ui)));
+    assert.equal(ui.all('h1').filter((h) => /QUO26-00002/.test(h.textContent || '')).map((h) => h.textContent).join(), 'Quotation QUO26-00002 · V1');
+    // One way back, and no Workflow button in the header (Workflow is a section).
     assert.equal(ui.host.querySelector(HEADER_WORKFLOW), null);
-    assert.equal(buttonLabels(ui).some((b) => b === 'Back to inquiries'), false);
-    await ui.click(ui.button('Send to Technical Office', bar));
+    assert.equal(buttonLabels(ui).filter((b) => /^Back to/.test(b)).length, 1);
+    await ui.click(ui.button('Send to Technical Office', steps(ui)));
     assert.match(document.body.textContent || '', /Pick the region and the priority/);
     await ui.unmount();
   });
 
   it('only the Sales owner gets the send buttons; others see why', async () => {
     const reason = "Only the quotation's Sales owner sends it to the Technical Office.";
-    const dom = installDom(salesRep, route(salesQuotation(), flowDetail({ availableActions: [], sendToTechnicalOfficeBlockedReason: reason })));
+    const dom = installDom(salesRep, route(salesQuotation(), withPath({ availableActions: [], sendToTechnicalOfficeBlockedReason: reason })));
     restore = dom.restore;
     const ui = await mount(view, '/internal/quotations?inquiry=q1');
-    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-technical-path-bar"]')), 'the Where-now bar');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-quotation-steps"]')), 'the page header');
     assert.equal(buttonLabels(ui).includes('Send to Technical Office'), false);
     assert.match(ui.text(), new RegExp(reason.replace(/[.']/g, '.')));
     await ui.unmount();
   });
 
-  it('once sent, the bar has no send buttons', async () => {
-    const dom = installDom(
-      salesRep,
-      route(salesQuotation(), flowDetail({ stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', whereNow: 'Technical Office box', availableActions: [] }))
-    );
+  it('once sent, the header has no send buttons', async () => {
+    const dom = installDom(salesRep, route(salesQuotation(), withPath({ stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', whereNow: 'Technical Office box', availableActions: [] })));
     restore = dom.restore;
     const ui = await mount(view, '/internal/quotations?inquiry=q1');
-    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-technical-path-bar"]')), 'the Where-now bar');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-quotation-steps"]')), 'the page header');
     assert.equal(buttonLabels(ui).some((b) => /^Send to/.test(b)), false);
     await ui.unmount();
   });
@@ -306,29 +304,25 @@ describe('Where-now bar sends from the quotation page', { skip }, () => {
   it('returned to Sales: Send to Technical Office is offered again when the server allows it', async () => {
     const dom = installDom(
       salesRep,
-      route(
-        salesQuotation(),
-        flowDetail({ toStatus: 'RETURNED_TO_SALES', whereNow: 'Returned to Sales', sentToTechnicalOfficeAt: '2026-12-01T10:00:00Z' })
-      )
+      route(salesQuotation(), withPath({ toStatus: 'RETURNED_TO_SALES', whereNow: 'Returned to Sales', sentToTechnicalOfficeAt: '2026-12-01T10:00:00Z' }))
     );
     restore = dom.restore;
     const ui = await mount(view, '/internal/quotations?inquiry=q1');
-    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-technical-path-bar"]')), 'the Where-now bar');
-    const bar = ui.byTestId('sales-technical-path-bar');
-    assert.ok(ui.button('Send to Technical Office', bar));
-    assert.ok(ui.button('Send to Costing', bar));
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-quotation-steps"]')), 'the page header');
+    assert.ok(ui.button('Send to Technical Office', steps(ui)));
+    assert.ok(ui.button('Send to Costing', steps(ui)));
     await ui.unmount();
   });
 
-  it('after a send from the bar, the quotation below reloads too', async () => {
-    const dom = installDom(salesRep, route(salesQuotation({ status: 'DRAFT', commercialMetadata: { inquiryProcessSource: 'CREATED_BY_SALES' } }), flowDetail()));
+  it('after a send from the header, the quotation below reloads too', async () => {
+    const dom = installDom(salesRep, route(salesQuotation({ status: 'DRAFT', commercialMetadata: { inquiryProcessSource: 'CREATED_BY_SALES' } }), withPath()));
     restore = dom.restore;
     const ui = await mount(view, '/internal/quotations?inquiry=q1');
-    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-technical-path-bar"]')), 'the Where-now bar');
-    await ui.waitFor(() => ui.all('h1').some((h) => h.textContent === 'Quotation QUO26-00002 · V1'), 'the quotation');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-quotation-steps"]')), 'the page header');
+    await ui.waitFor(() => dom.calls.some((c) => c.method === 'GET' && pathOf(c.url) === '/api/inquiries/q1'), 'the quotation');
     const detailReads = () => dom.calls.filter((c) => c.method === 'GET' && pathOf(c.url) === '/api/inquiries/q1').length;
     const before = detailReads();
-    await ui.click(ui.button('Send to Technical Office', ui.byTestId('sales-technical-path-bar')));
+    await ui.click(ui.button('Send to Technical Office', steps(ui)));
     const confirm = document.querySelector<HTMLElement>('[data-testid="flow-action-confirm"]');
     assert.ok(confirm, 'the send dialog');
     await ui.click(confirm);

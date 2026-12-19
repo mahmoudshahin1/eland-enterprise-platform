@@ -1,8 +1,11 @@
 /**
  * The Sales page has two views (feedback item 29): Quotations (one list with where each quotation is now, which
- * opens a quotation for editing) and Customer requests (requests ready for Sales and custom cables back from
- * Costing). Dashboard is its own page and New Quotation its own route. Older links (?tab=technical_path,
- * ?tab=custom_cables, ?inquiry=<id> ...) keep opening the same place.
+ * opens a quotation) and Customer requests (requests ready for Sales and custom cables back from Costing).
+ * Dashboard is its own page and New Quotation its own route. Older links (?tab=technical_path, ?tab=custom_cables,
+ * ?inquiry=<id> ...) keep opening the same place.
+ *
+ * R2: a quotation link (?inquiry=<id>, and the old ?tab=technical_path&inquiry=<id>) opens that quotation's page;
+ * ?tab=quotations&selected=<id> is the list with that quotation marked (Back to quotations).
  */
 
 export type SalesView = 'quotations' | 'requests';
@@ -11,7 +14,7 @@ export interface SalesWorkspaceRoute {
   view: SalesView;
   /** Quotations view: open this quotation for editing (the old register deep link). */
   editInquiryId: string | null;
-  /** Quotations view: select this quotation in the list (the old Technical Office path deep link). */
+  /** Quotations view: mark this quotation in the list (?selected=, where Back to quotations returns). */
   listInquiryId: string | null;
   /** The editor opens on its workflow tab. */
   editorWorkflowTab: boolean;
@@ -39,16 +42,48 @@ export function salesWorkspaceRoute(search: string, stateInquiryId?: string | nu
     focusCustomCables: tab === 'custom_cables',
   };
   if (tab && REQUEST_TABS.has(tab)) return base;
-  if (tab === 'technical_path') return { ...base, view: 'quotations', listInquiryId: p.get('inquiry') };
-  if (tab === 'quotations' || (tab && WORKFLOW_TABS.has(tab))) {
-    return { ...base, view: 'quotations', editInquiryId: inquiry, editorWorkflowTab: Boolean(tab && WORKFLOW_TABS.has(tab)) };
+  const selected = p.get('selected');
+  if (tab === 'technical_path' || tab === 'quotations' || (tab && WORKFLOW_TABS.has(tab))) {
+    return {
+      ...base,
+      view: 'quotations',
+      editInquiryId: inquiry,
+      listInquiryId: inquiry ? null : selected,
+      editorWorkflowTab: Boolean(tab && WORKFLOW_TABS.has(tab)),
+    };
   }
   // No tab: an inquiry link opens that quotation; a request link (or nothing) opens Customer requests.
   if (inquiry && !request) return { ...base, view: 'quotations', editInquiryId: inquiry };
   return base;
 }
 
+/** The address of one quotation on the Sales page. */
+export function salesQuotationSearch(inquiryId: string): string {
+  return `?inquiry=${encodeURIComponent(inquiryId)}`;
+}
+
+/** The Quotations list with one quotation marked (where Back to quotations returns). */
+export function salesListSearch(selectedInquiryId: string | null): string {
+  return selectedInquiryId ? `?tab=quotations&selected=${encodeURIComponent(selectedInquiryId)}` : '?tab=quotations';
+}
+
 /** The address of a view, as its tab and the sidebar link use it. */
 export function salesViewSearch(view: SalesView): string {
   return `?tab=${view}`;
+}
+
+/**
+ * A quotation handed over in the router state (CRM, notifications, Technical Office dashboards open it with
+ * navigate(path, { state: { inquiryId } })) is written into the address, so it survives the quotation page's own
+ * address changes (its section) and a reload. Returns the address to replace the current one with, or null when
+ * the address already names the quotation or the state does not open one.
+ */
+export function salesStateInquirySearch(search: string, stateInquiryId: string | null | undefined): string | null {
+  if (!stateInquiryId) return null;
+  const p = new URLSearchParams(search);
+  if (p.get('inquiry')) return null;
+  if (salesWorkspaceRoute(search, stateInquiryId).editInquiryId !== stateInquiryId) return null;
+  p.delete('selected');
+  p.set('inquiry', stateInquiryId);
+  return `?${p.toString()}`;
 }

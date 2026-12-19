@@ -490,3 +490,9 @@ src/domain/customerRequestStage.test.ts
 src/server/customerRequestStage.db.test.ts
 src/server/customerRequestStage.routes.db.test.ts
 src/components/customer/CustomerRequestStageTrack.dom.test.tsx
+src/domain/salesQuotationPage.test.ts
+src/components/sales-quotation/SalesQuotationPage.dom.test.tsx
+src/server/salesQuotationWriteLocks.db.test.ts
+src/app/salesWorkspaceRoute.test.ts
+src/components/inquiry-quotation/salesPageEmbed.test.ts
+src/server/legacyQuotationPriceErrors.test.ts

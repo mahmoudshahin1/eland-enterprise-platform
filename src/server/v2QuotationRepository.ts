@@ -65,6 +65,7 @@ import { flowCostingDone, readFlowLockMeta } from '../domain/quotationFlow';
 import {
   assertCanApproveSalesPricing,
   lockQuotationForApproval,
+  lockQuotationForSalesIssue,
   lockQuotationForSalesPrice,
   notifySalesPricingWaiting,
   sameSellingPrice,
@@ -1356,8 +1357,12 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
 
   const prisma = requirePrisma();
   const issuedAt = new Date();
+  // Sales quotation: the line writes (technical offer files, lineage) join the Issue's transaction, after the row
+  // lock, so a refused Issue (409) writes nothing. Eland (VIP) writes them before, as it always did.
+  const salesIssue = salesPricingApprovalApplies(inquiry);
 
   const lineSnapshots = [];
+  const lineUpdates: Array<{ id: string; data: Prisma.CommercialQuotationLineUpdateInput }> = [];
   for (const line of quotation.lines) {
     const readinessLine = readinessLines.find((l) => l.lineId === line.inquiryLineId);
     const attachmentMeta = (readinessLine?.attachments || [])
@@ -1370,29 +1375,28 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
         capturedAt: a.createdAt,
       }));
 
-    await prisma.commercialQuotationLine.update({
-      where: { id: line.id },
-      data: {
-        technicalOfferAttachmentIds: asJson(attachmentMeta),
-        lineageSnapshot:
-          line.lineageSnapshot ||
-          (readinessLine?.handoff &&
-          readinessLine.configurationSnapshot &&
-          readinessLine.costingCalculation &&
-          readinessLine.costingRun
-            ? asJson(
-                buildLineageSnapshot({
-                  configurationSnapshot: readinessLine.configurationSnapshot,
-                  cuttingPlan: readinessLine.cuttingPlan,
-                  handoff: readinessLine.handoff,
-                  costingCalculation: readinessLine.costingCalculation,
-                  costingRun: readinessLine.costingRun,
-                  pricingSnapshot: readinessLine.pricingSnapshot,
-                })
-              )
-            : undefined),
-      },
-    });
+    const lineData: Prisma.CommercialQuotationLineUpdateInput = {
+      technicalOfferAttachmentIds: asJson(attachmentMeta),
+      lineageSnapshot:
+        line.lineageSnapshot ||
+        (readinessLine?.handoff &&
+        readinessLine.configurationSnapshot &&
+        readinessLine.costingCalculation &&
+        readinessLine.costingRun
+          ? asJson(
+              buildLineageSnapshot({
+                configurationSnapshot: readinessLine.configurationSnapshot,
+                cuttingPlan: readinessLine.cuttingPlan,
+                handoff: readinessLine.handoff,
+                costingCalculation: readinessLine.costingCalculation,
+                costingRun: readinessLine.costingRun,
+                pricingSnapshot: readinessLine.pricingSnapshot,
+              })
+            )
+          : undefined),
+    };
+    if (salesIssue) lineUpdates.push({ id: line.id, data: lineData });
+    else await prisma.commercialQuotationLine.update({ where: { id: line.id }, data: lineData });
 
     lineSnapshots.push({
       lineNumber: line.lineNumber,
@@ -1415,7 +1419,13 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
     ) as unknown as typeof commercialOfferSnapshot;
   }
 
+  // Sales quotation: the Issue writes on the locked row only if nothing it read changed since (a Price, an approval or
+  // another Issue that committed meanwhile wins: 409, nothing written). Eland (VIP) issues as before.
   const updated = await prisma.$transaction(async (tx) => {
+    if (salesIssue) {
+      await lockQuotationForSalesIssue(tx, quotation);
+      for (const u of lineUpdates) await tx.commercialQuotationLine.update({ where: { id: u.id }, data: u.data });
+    }
     const q = await tx.commercialQuotation.update({
       where: { id: quotation.id },
       data: {
