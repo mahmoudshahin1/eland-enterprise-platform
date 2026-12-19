@@ -10,36 +10,24 @@
  *   production; admin@energya.com and ehab.maher@energya.com only when ADMIN_SEED_PASSWORD is set; standard.test
  *   takes TEST_STANDARD_USER_PASSWORD. An existing persona keeps its password.
  *
+ * Safety: refuses when NODE_ENV=production, and unless the database name ends in _dev, _test or _e2e (energya_dev,
+ * eland_test, eland_e2e) or SEED_TEST_ACCOUNTS=1 is set. Personas are renamed and given roles only when the
+ * development identity seed is allowed (isDevelopmentIdentitySeedAllowed) and only if the dev or demo seed created
+ * them; any other user with the same email (the production administrator, a real account) is left as it is.
+ *
  * Idempotent. Order: personas, then the flow teams (they create the department rows), then the role accounts, then
  * the one-time org hierarchy backfill, then each persona's name, department and role as listed.
  */
 import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from '../src/server/db';
-import { INSECURE_DEFAULT_SEED_PASSWORDS, seedDevelopmentUsers } from '../src/server/identityService';
+import { INSECURE_DEFAULT_SEED_PASSWORDS, isDevelopmentIdentitySeedAllowed, seedDevelopmentUsers } from '../src/server/identityService';
 import { FLOW_ACCOUNTS, seedQuotationFlowAccounts } from '../src/server/quotationFlowAccounts';
+import { DEV_PERSONA_ACCOUNTS, devPersonaProfile, isDevSeededUser } from '../src/server/devPersonaAccounts';
 import { TEST_ACCOUNTS, seedTestAccounts } from '../src/server/testAccounts';
-import { backfillOrgHierarchy, PHASE3B_ORG_ACCOUNT_MATRIX } from './backfillOrgHierarchy';
+import { backfillOrgHierarchy } from './backfillOrgHierarchy';
+import { decideTestAccountSeed } from './lib/testDatabaseGuard.mjs';
 
 dotenv.config();
-
-/** The development personas (identityService seedDevelopmentUsers, customerMigration seedStandardTestCustomer) and their role. */
-export const DEV_PERSONA_ACCOUNTS: ReadonlyArray<{ email: string; role: string }> = [
-  { email: 'admin@energya.com', role: 'SYSTEM_ADMINISTRATOR' },
-  { email: 'ehab.maher@energya.com', role: 'SYSTEM_ADMINISTRATOR' },
-  { email: 'sales@energya.com', role: 'SALES_MANAGER' },
-  { email: 'm.ahmed@energya.com', role: 'SALES_MANAGER' },
-  { email: 'technical@energya.com', role: 'TECHNICAL_OFFICE_ENGINEER' },
-  { email: 'k.salem@energya.com', role: 'COSTING_MANAGER' },
-  { email: 'n.nabil@energya.com', role: 'PROCUREMENT_MANAGER' },
-  { email: 'david.smith@elandcables.com', role: 'CUSTOMER_USER' },
-  { email: 'standard.test@energya.local', role: 'CUSTOMER_USER' },
-];
-
-/** Name and department each persona is listed with (the org hierarchy matrix). */
-export function devPersonaProfile(email: string): { fullName: string; department: string } | null {
-  const spec = PHASE3B_ORG_ACCOUNT_MATRIX.find((s) => s.email.toLowerCase() === email.toLowerCase());
-  return spec ? { fullName: spec.fullName, department: spec.department } : null;
-}
 
 export function assertTestAccountsPassword(raw: string | undefined): string {
   const password = (raw || '').trim();
@@ -49,7 +37,14 @@ export function assertTestAccountsPassword(raw: string | undefined): string {
   return password;
 }
 
+/** Throws unless this database may receive the test accounts (see the header). */
+export function assertTestAccountSeedAllowed(env: NodeJS.ProcessEnv = process.env): void {
+  const decision = decideTestAccountSeed({ databaseUrl: env.DATABASE_URL, nodeEnv: env.NODE_ENV, optIn: env.SEED_TEST_ACCOUNTS });
+  if ('reason' in decision) throw new Error(`Refusing to seed test accounts: ${decision.reason}`);
+}
+
 export async function seedAllTestAccounts(password: string) {
+  assertTestAccountSeedAllowed();
   const prisma = getPrisma();
   if (!prisma) throw new Error('DATABASE_URL is required');
   await seedDevelopmentUsers();
@@ -60,9 +55,12 @@ export async function seedAllTestAccounts(password: string) {
   await prisma.orgTeam.updateMany({ where: { code: 'DEMO-TO' }, data: { name: 'Technical Office Design Team' } });
 
   const personas: Array<{ email: string; role: string; present: boolean }> = [];
+  const personasAllowed = isDevelopmentIdentitySeedAllowed();
   for (const persona of DEV_PERSONA_ACCOUNTS) {
-    const user = await prisma.userAccount.findUnique({ where: { email: persona.email } });
-    personas.push({ ...persona, present: Boolean(user) });
+    const found = await prisma.userAccount.findUnique({ where: { email: persona.email } });
+    // Only users the development or demo seed created; never a real or production account with the same email.
+    const user = personasAllowed && found && isDevSeededUser(found) ? found : null;
+    personas.push({ email: persona.email, role: persona.role, present: Boolean(user) });
     if (!user) continue;
     const profile = devPersonaProfile(persona.email);
     if (profile && (user.fullName !== profile.fullName || user.department !== profile.department)) {
@@ -84,7 +82,7 @@ async function main() {
   console.log(`[test-accounts] Role test accounts (${roles.length}, password = TEST_ACCOUNTS_PASSWORD):`);
   for (const r of roles) console.log(`  ${r.email.padEnd(40)} ${r.role}${r.customerCode ? ` (${r.customerCode})` : ''}`);
   console.log('[test-accounts] Development personas (their own development-seed passwords):');
-  for (const p of personas) console.log(`  ${p.email.padEnd(40)} ${p.role.padEnd(26)} ${p.present ? 'ready' : 'not created (see the header of this script)'}`);
+  for (const p of personas) console.log(`  ${p.email.padEnd(40)} ${p.role.padEnd(26)} ${p.present ? 'ready' : 'not created by the development seed, left as it is (see the header of this script)'}`);
   const expected = FLOW_ACCOUNTS.length + TEST_ACCOUNTS.length + DEV_PERSONA_ACCOUNTS.length;
   console.log(`[test-accounts] ${flow.length + roles.length + personas.filter((p) => p.present).length} of ${expected} accounts ready.`);
 }

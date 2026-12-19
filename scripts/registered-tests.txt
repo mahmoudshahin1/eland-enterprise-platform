@@ -541,3 +541,4 @@ src/components/inquiry-quotation/VipContainerStudyPlanner.freightHint.dom.test.t
 src/server/freightCoverageLoader.db.test.ts
 src/services/engineeringMappingArmourSynonym.test.ts
 src/server/testAccountsCatalog.test.ts
+scripts/lib/testDatabaseGuard.test.ts

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { FLOW_ACCOUNTS, FLOW_TEAMS } from './quotationFlowAccounts';
 import { TEST_ACCOUNTS } from './testAccounts';
-import { DEV_PERSONA_ACCOUNTS, devPersonaProfile } from '../../scripts/seedAllTestAccounts';
+import { DEV_PERSONA_ACCOUNTS, devPersonaProfile, isDevSeededUser } from './devPersonaAccounts';
+import { INITIAL_ROLES } from '../domain/permissionCatalog';
 import { E2E_ACCOUNTS } from '../../docs/handoff/e2e/accounts.mjs';
 
 /**
@@ -98,9 +99,12 @@ describe('test accounts: the seed matches the account list', () => {
     assert.deepEqual([...got.keys()].sort(), EXPECTED.map((r) => r[0]).sort());
   });
 
-  it('every role is covered by an account that signs in with TEST_ACCOUNTS_PASSWORD', () => {
+  it('every role of the role catalog is covered by an account that signs in with TEST_ACCOUNTS_PASSWORD', () => {
     const withTestPassword = new Set([...FLOW_ACCOUNTS.map((a) => a.role), ...TEST_ACCOUNTS.map((a) => a.role)]);
-    for (const role of new Set(EXPECTED.map((r) => r[2]))) assert.ok(withTestPassword.has(role), role);
+    assert.ok(INITIAL_ROLES.length > 0);
+    for (const role of INITIAL_ROLES) assert.ok(withTestPassword.has(role.code), role.code);
+    const catalog = new Set(INITIAL_ROLES.map((r) => r.code));
+    for (const role of withTestPassword) assert.ok(catalog.has(role), `${role} is not in the role catalog`);
     assert.ok(TEST_ACCOUNTS.some((a) => a.customerCode === 'C-ELAND'), 'an Eland (VIP) customer');
     assert.ok(TEST_ACCOUNTS.some((a) => a.customerCode === 'C-TEST-STD'), 'a standard customer');
   });
@@ -109,5 +113,28 @@ describe('test accounts: the seed matches the account list', () => {
     const expected = [...FLOW_ACCOUNTS, ...TEST_ACCOUNTS].map((a) => `${a.username} ${a.role}`).sort();
     const e2e = E2E_ACCOUNTS.map((a) => `${a.username} ${a.role}`).sort();
     assert.deepEqual(e2e, expected);
+  });
+});
+
+describe('test accounts: personas the seed may touch', () => {
+  it('users the development or demo seed created', () => {
+    assert.equal(isDevSeededUser({ id: 'dev-admin-1', createdBy: 'dev-seed' }), true);
+    assert.equal(isDevSeededUser({ id: 'demo-sales-1', createdBy: 'demo-seed' }), true);
+    assert.equal(isDevSeededUser({ id: 'cuid123', createdBy: 'dev-seed' }), true);
+    assert.equal(isDevSeededUser({ id: 'cuid456', createdBy: 'demo-seed' }), true);
+    assert.equal(isDevSeededUser({ id: 'dev-cust-standard-test', createdBy: null }), true);
+    assert.equal(isDevSeededUser({ id: 'demo-cust-eland', createdBy: null }), true);
+  });
+
+  it('never the production administrator or a real account with a persona email', () => {
+    assert.equal(isDevSeededUser({ id: 'prod-admin-1', createdBy: 'prod-seed' }), false);
+    assert.equal(isDevSeededUser({ id: 'clx0realuser', createdBy: 'admin@energya.com' }), false);
+    assert.equal(isDevSeededUser({ id: 'clx0realuser', createdBy: null }), false);
+    assert.equal(isDevSeededUser({ id: 'developer-1', createdBy: 'test-accounts-seed' }), false);
+  });
+
+  it('every persona has a profile, and other emails have none', () => {
+    for (const p of DEV_PERSONA_ACCOUNTS) assert.ok(devPersonaProfile(p.email.toUpperCase()), p.email);
+    assert.equal(devPersonaProfile('admin.test@energya.local'), null);
   });
 });

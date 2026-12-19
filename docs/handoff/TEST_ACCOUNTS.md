@@ -10,10 +10,15 @@ TEST_ACCOUNTS_PASSWORD='<your password>' npm run seed:test-accounts
 from. The development personas are created by the app's development seed, so only outside production; an existing
 persona keeps its password. `src/server/testAccountsCatalog.test.ts` checks that the seed matches this list.
 
+Safety: the seed refuses when `NODE_ENV=production`, and on any database whose name does not end in `_dev`, `_test`
+or `_e2e` (energya_dev, eland_test, eland_e2e) unless `SEED_TEST_ACCOUNTS=1` is set. It renames a persona and gives
+it its role only when the development seed is allowed and only if the development or demo seed created that user;
+a production or real account with the same email is left as it is.
+
 Kinds: **Quotation Flow** (`src/server/quotationFlowAccounts.ts`, teams by region), **Role test**
 (`src/server/testAccounts.ts`, one per role, also run by the Docker entrypoint with `SEED_TEST_ACCOUNTS=1`),
-**Development persona** (`src/server/identityService.ts` development seed; names and departments from
-`scripts/backfillOrgHierarchy.ts`).
+**Development persona** (`src/server/identityService.ts` development seed; listed in
+`src/server/devPersonaAccounts.ts` with the names and departments of `scripts/backfillOrgHierarchy.ts`).
 
 Added in round 12 (not in the Dec 19 list): `to.local.supervisor@energya.local`, a Technical Office team supervisor,
 so the supervisor scope (my team's requests, KPI, engineering mapping approval, delegation) has an account. There is

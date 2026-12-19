@@ -53,8 +53,8 @@ describe('TO-2 roleJobTitles & UserIdentityText', () => {
     assert.ok(html.indexOf('Hany Gamal') < html.indexOf('Technical Office Manager'));
   });
 
-  it('keeps scripts/seedTestAccounts.ts free of "Test ..." full names', () => {
-    const seedSrc = readFileSync('scripts/seedTestAccounts.ts', 'utf8');
+  it('keeps src/server/testAccounts.ts free of "Test ..." full names', () => {
+    const seedSrc = readFileSync('src/server/testAccounts.ts', 'utf8');
     const matches = [...seedSrc.matchAll(/fullName:\s*'([^']+)'/g)].map((m) => m[1]);
     assert.equal(matches.length, 15);
     for (const name of matches) {

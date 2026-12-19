@@ -65,7 +65,9 @@ npm run seed:test-accounts                           # every test account (docs/
 npx tsx --test --test-concurrency=1 $(cat scripts/registered-tests.txt)
 ```
 Or in one command: `npm run test:full` (migrate, seed, official masters, every test account, then the registered
-suite; `TEST_FULL_SKIP_PREPARE=1` skips the preparation on a database already prepared).
+suite; `TEST_FULL_SKIP_PREPARE=1` skips the preparation on a database already prepared). It refuses when
+`NODE_ENV=production`, and unless the database name ends in `_test`, `_dev` or `_e2e` or `TEST_FULL_CONFIRM_DB` equals
+the database name; it warns when the database host is not localhost.
 The jsdom click tests (`*.dom.test.tsx`) need jsdom in `E2E_TOOLS` (default `/home/user/e2e-tools/node_modules`).
 The e2e button test (every role, the real buttons) is in `docs/handoff/e2e/`: start the server on that database
 (`server.sh`), then `bash fresh.sh`; its README lists the steps, the environment and the paths to change.
