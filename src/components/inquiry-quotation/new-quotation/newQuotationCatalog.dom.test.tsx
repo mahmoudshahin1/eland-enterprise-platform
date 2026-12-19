@@ -10,9 +10,13 @@ import React, { act } from 'react';
 import { installDom, mount, skip, type FetchCall, type TestUser } from '../../dashboard/domTestHarness';
 import type { IntakeCustomerOption } from '../../../services/rfqIntakeApiService';
 import { RfqIntakeWorkspace } from '../RfqIntakeWorkspace';
-import { CATALOG_LINE_SOURCE, CATALOG_LINE_START, addCatalogPicks, chosenProposals, commitLines, isCatalogLine } from './newQuotationModel';
+import { CATALOG_LINE_SOURCE, CATALOG_LINE_START, addCatalogPicks, catalogProposal, chosenProposals, commitLines, isCatalogLine, materialsOnList } from './newQuotationModel';
+import { CableSearchSelectModal } from '../../common/CableSearchSelectModal';
+import { intakeLineSourceNote } from '../../../domain/rfqIntakeAgent';
+import type { IntakeProposalDto } from '../../../services/rfqIntakeApiService';
 
 const sales: TestUser = { id: 's1', fullName: 'Sara Sales', roles: ['SALES_REPRESENTATIVE'], permissions: { salesQuotations: true } };
+const portalCustomer: TestUser = { id: 'cu1', fullName: 'Delta Buyer', roles: ['CUSTOMER'], permissions: {}, userType: 'customer' };
 const pathOf = (url: string) => url.split('?')[0];
 
 const CUSTOMER: IntakeCustomerOption = {
@@ -96,6 +100,61 @@ describe('New Quotation: catalog lines (pure)', () => {
       { lineNo: line.lineNo, quantity: line.quantity, uom: line.uom, outcome: line.outcome, materialNumber: line.materialNumber, requestDesign: line.requestDesign, source: line.source },
       { lineNo: 1001, quantity: 2.5, uom: 'KM', outcome: 'EXISTS', materialNumber: 'CBL-001', requestDesign: false, source: CATALOG_LINE_SOURCE }
     );
+  });
+});
+
+describe('New Quotation: catalog lines against the agent’s lines (pure)', () => {
+  const agentLine = (lineNo: number, outcome: IntakeProposalDto['outcome'], materialNumber: string | null): IntakeProposalDto => ({
+    ...catalogProposal(lineNo, { cableCode: materialNumber ?? 'x', itemDescription: 'agent line' }),
+    source: 'boq.xlsx',
+    outcome,
+    best: materialNumber ? { materialNumber, description: 'agent line', coreMatch: true, matched: [], differs: [], score: 90 } : null,
+  });
+
+  it('a cable the agent already matched (EXISTS) is not added again; a close or new-design line does not count', () => {
+    const agent = [agentLine(1, 'EXISTS', 'CBL-001'), agentLine(2, 'CLOSE', 'CBL-002'), agentLine(3, 'NEW_DESIGN', null)];
+    const choices = {
+      1: { use: true, quantity: '1', uom: 'KM' as const, materialNumber: 'CBL-001', requestDesign: false },
+      2: { use: true, quantity: '1', uom: 'KM' as const, materialNumber: 'CBL-002', requestDesign: false },
+    };
+    assert.deepEqual([...materialsOnList(agent, choices)], ['CBL-001']);
+    const result = addCatalogPicks([], [{ cableCode: 'CBL-001', itemDescription: 'x' }, { cableCode: 'CBL-002', itemDescription: 'y' }], materialsOnList(agent, choices));
+    assert.deepEqual(result.skipped, ['CBL-001']);
+    assert.deepEqual(result.lines.map((l) => l.best?.materialNumber), ['CBL-002']);
+    // The number Sales kept on an EXISTS line counts, not the agent's first match.
+    const changed = { ...choices, 1: { ...choices[1], materialNumber: 'CBL-009' } };
+    assert.deepEqual([...materialsOnList(agent, changed)], ['CBL-009']);
+  });
+
+  it('the stored note of a catalog line reads "From the cable catalog"; a file line keeps its file name', () => {
+    assert.equal(intakeLineSourceNote(CATALOG_LINE_SOURCE), 'From the cable catalog');
+    assert.equal(intakeLineSourceNote('boq.xlsx'), 'From boq.xlsx');
+    assert.equal(intakeLineSourceNote(''), null);
+    assert.equal(intakeLineSourceNote(null), null);
+  });
+});
+
+describe('Cable catalog modal for a customer (jsdom)', { skip }, () => {
+  it('a customer does not see Type (armour), and the Add bar adds to this inquiry', async () => {
+    const dom = installDom(portalCustomer, server);
+    try {
+      const picked: string[] = [];
+      const ui = await mount(
+        <CableSearchSelectModal isOpen onClose={() => undefined} onSelectItem={() => undefined} onSelectMany={(items) => void picked.push(...items.map((i) => i.cableCode ?? ''))} />,
+        '/customer/inquiries'
+      );
+      await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="cable-select-CBL-001"]')), 'the cables');
+      assert.equal(ui.all('label').some((l) => /Type \(armour\)/.test(l.textContent || '')), false, 'no Type (armour) filter for a customer');
+      assert.ok(ui.all('label').some((l) => /^Standard/.test(l.textContent || '')), 'the customer keeps their filters');
+      await ui.click(ui.byTestId('cable-select-CBL-001'));
+      assert.equal(ui.byTestId('cable-select-add').textContent, 'Add 1 to this inquiry');
+      await ui.click(ui.byTestId('cable-select-add'));
+      await ui.waitFor(() => picked.length === 1, 'the cable added');
+      assert.deepEqual(picked, ['CBL-001']);
+      await ui.unmount();
+    } finally {
+      dom.restore();
+    }
   });
 });
 

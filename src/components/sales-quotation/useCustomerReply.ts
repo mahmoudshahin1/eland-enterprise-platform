@@ -13,7 +13,8 @@ export interface CustomerReplyForm {
 /**
  * B2, part of the Sales quotation page's data (useSalesQuotationPage): the customer's reply to the issued offer as
  * the server states it (may this user record it, may it be closed as lost, what was recorded), and the two steps.
- * Loaded only once the offer is issued; the server checks every rule again.
+ * Asked of the server once Costing is done on the current version (`enabled`); the server says whether the offer is
+ * issued and what this user may do, and checks every rule again.
  */
 export function useCustomerReply(options: {
   token: string;
@@ -27,20 +28,27 @@ export function useCustomerReply(options: {
   const [state, setState] = useState<CustomerReplyStateDto | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The reply could not be loaded (the page still works: no reply steps are offered). */
+  const [loadError, setLoadError] = useState<string | null>(null);
   const seq = useRef(0);
 
   const load = useCallback(async () => {
     const mine = ++seq.current;
     if (!token || !enabled) {
       setState(null);
+      setLoadError(null);
       return;
     }
     try {
       const next = await customerReplyApi.get(token, inquiryId);
-      if (mine === seq.current) setState(next);
+      if (mine !== seq.current) return;
+      setState(next);
+      setLoadError(null);
     } catch {
       // The page still works without it: no reply steps are offered.
-      if (mine === seq.current) setState(null);
+      if (mine !== seq.current) return;
+      setState(null);
+      setLoadError("The customer's reply could not be loaded. Reload the page to try again.");
     }
   }, [token, inquiryId, enabled]);
 
@@ -83,7 +91,7 @@ export function useCustomerReply(options: {
 
   const closeAsLost = useCallback((reason: string) => run(() => customerReplyApi.closeAsLost(token, inquiryId, reason)), [run, token, inquiryId]);
 
-  return { state, busy, error, clearError: () => setError(null), reload: load, record, closeAsLost };
+  return { state, loadError, busy, error, clearError: () => setError(null), reload: load, record, closeAsLost };
 }
 
 export type CustomerReplyData = ReturnType<typeof useCustomerReply>;

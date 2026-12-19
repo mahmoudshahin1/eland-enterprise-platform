@@ -3,7 +3,8 @@ import { HttpError } from '../../api/httpClient';
 import { useAuth } from '../../context/AuthContext';
 import { liveTopics } from '../../domain/liveTopics';
 import { flowActorRoles } from '../../domain/quotationFlow';
-import { isSalesPathQuotation, salesCostingDone, salesQuotationSteps, type SalesSteps } from '../../domain/salesQuotationPage';
+import { isSalesPathQuotation, salesCostingDone, salesQuotationSteps, userRoleCodes, type SalesSteps } from '../../domain/salesQuotationPage';
+import { seesCustomerReplyLoadError } from '../../domain/customerDecisionOnBehalf';
 import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 import { flowErrorMessage, quotationFlowApi, type QuotationFlowDetail, type QuotationFile } from '../../services/quotationFlowApiService';
 import { useV2QuotationOffer } from '../cable-configurator/v2/components/useV2QuotationOffer';
@@ -123,6 +124,12 @@ export function useSalesQuotationPage(inquiryId: string) {
     onChanged: refreshAll,
   });
   const reloadReply = customerReply.reload;
+  /** A failed load of the reply is said, in one line, to the Sales owner and Sales managers. */
+  const customerReplyLoadError =
+    customerReply.loadError &&
+    seesCustomerReplyLoadError({ userId: currentUser?.id, salesOwnerUserId: flow?.salesOwner?.userId, roles: userRoleCodes(currentUser) })
+      ? customerReply.loadError
+      : null;
 
   // Live refresh (item 8): changes by others to this quotation reload the path; the detail follows its own topic.
   useLiveRefresh(
@@ -169,6 +176,7 @@ export function useSalesQuotationPage(inquiryId: string) {
     offerEnabled,
     salesOrder,
     customerReply,
+    customerReplyLoadError,
     steps,
   };
 }

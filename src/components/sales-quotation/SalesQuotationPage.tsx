@@ -154,7 +154,7 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
               />
             </>
           )}
-          {section === 'offer' && <CustomerReplyPanel reply={customerReply.state} />}
+          {section === 'offer' && <CustomerReplyPanel reply={customerReply.state} loadError={page.customerReplyLoadError} />}
           {section === 'technical' && (
             <SalesTechnicalCostingSection token={page.token} flow={flow} files={page.files} filesError={page.filesError} onOpenVersion={onOpenVersion} />
           )}

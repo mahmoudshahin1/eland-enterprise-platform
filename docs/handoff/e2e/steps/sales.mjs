@@ -3,13 +3,18 @@ import { loginAs } from '../harness.mjs';
 
 export const QNUM = /((?:QUO|INQ)\d{2}-\d+)/;
 
-export async function fillNewQuotation(s, { project, ref, lines, region, priority = 'Normal', files = [] }) {
+/** The Standard customer on the portal (portal user standard.test). */
+export const STANDARD_CUSTOMER = { search: 'Standard', name: 'Energya Standard Test Customer' };
+/** B2: a Standard customer with no portal user (seeded by seedMasters.mts in eland_e2e). */
+export const OFFLINE_CUSTOMER = { search: 'Offline', name: 'Energya Offline Test Customer' };
+
+export async function fillNewQuotation(s, { project, ref, lines, region, priority = 'Normal', files = [], customer = STANDARD_CUSTOMER }) {
   await s.click('New Quotation', { within: 'aside, nav' });
   await s.waitForText('NEW QUOTATION');
   // Customer from Customer Master (combobox + listbox).
   const search = await s.waitFor(() => s.document.querySelector('input[aria-label="Search customer"]'), { what: 'customer search' });
-  await s.type(search, 'Standard');
-  const pick = await s.waitFor(() => s.all('[role="listbox"][aria-label="Customers"] [role="option"]').find((o) => /Energya Standard Test Customer/.test(s.text(o))), { what: 'customer option' });
+  await s.type(search, customer.search);
+  const pick = await s.waitFor(() => s.all('[role="listbox"][aria-label="Customers"] [role="option"]').find((o) => s.text(o).includes(customer.name)), { what: `customer option ${customer.name}` });
   await s.click(pick);
   await s.waitFor(() => s.document.querySelector('[data-testid="intake-customer-terms"]'), { what: 'customer chosen' });
   await s.waitForText('Standard sales-led workflow');
@@ -247,7 +252,8 @@ export async function salesNewQuotationFromCatalog(ctx, report) {
 }
 
 /**
- * B2: Sales records the customer's reply on the customer's behalf on the issued offer of Case A (fullPathApproved):
+ * B2: Sales records the customer's reply on the customer's behalf on the issued offer of Case A (fullPathApproved,
+ * made for Energya Offline Test Customer, who has no portal user); a customer on the portal is refused first:
  * first a Clarification (the offer stays open), then Accepted with the PO number and date. The Offer section says
  * who recorded it; the next step is Create Sales Order, which Sales presses.
  */
@@ -259,6 +265,24 @@ export async function salesCustomerReplyOnBehalf(ctx, report) {
   }
   const s = await loginAs('sales.local.1');
   ctx.sessions.push(s);
+  // A customer on the portal (Energya Standard Test Customer, portal user standard.test) records their decision
+  // there: the server refuses Sales recording it, whatever the quotation's state (the catalog quotation qcat).
+  const onPortal = ctx.state.q && ctx.state.q.qcat && ctx.state.q.qcat.id;
+  if (onPortal) {
+    const token = s.window.localStorage.getItem('jwt_access_token');
+    const headers = { 'content-type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+    const url = `/api/v2/inquiries/${onPortal}/quotation/customer-reply`;
+    const got = await s.window.fetch(url, { headers }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+    const posted = await s.window.fetch(url, { method: 'POST', headers, body: JSON.stringify({ decision: 'REJECT', reason: 'E2E: must be refused' }) }).then(async (r) => ({ status: r.status, text: await r.text() }));
+    const PORTAL = 'This customer is on the portal and records their decision there.';
+    report.check(
+      'B2: a customer on the portal (Energya Standard Test Customer): Sales cannot record their reply',
+      got.status === 200 && got.body && got.body.reply && got.body.reply.canRecord === false && got.body.reply.recordRefusedReason === PORTAL && posted.status >= 400 && posted.text.includes(PORTAL),
+      `GET ${got.status} ${JSON.stringify(got.body && got.body.reply ? got.body.reply.recordRefusedReason : got.body)} · POST ${posted.status} ${posted.text.slice(0, 160)}`
+    );
+  } else {
+    report.note('B2: no catalog quotation (qcat) of the portal customer to check the refusal on');
+  }
   await s.go(`/internal/quotations?inquiry=${q.id}&section=offer`);
   const next = () => s.document.querySelector('[data-testid="sales-next-step"]');
   const record = await s.waitFor(() => (next() && s.text(next()) === 'Record customer reply' && !next().disabled ? next() : null), { what: 'Record customer reply', timeout: 20000 }).catch(() => null);

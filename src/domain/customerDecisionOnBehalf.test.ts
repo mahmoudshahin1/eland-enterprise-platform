@@ -11,10 +11,16 @@ import {
   customerReplyRefusal,
   customerReplyStateRefusal,
   customerReplySummary,
-  isVipPortalCustomer,
+  customerReplyFileMime,
+  customerReplyFileRefusal,
+  CUSTOMER_REPLY_FILE_ACCEPT,
+  hasActivePortalUser,
+  lostReasonFor,
   onBehalfDecidedBy,
   parseCustomerReplyInput,
   readCustomerReplyRecord,
+  replyRecordMatchesDecision,
+  seesCustomerReplyLoadError,
 } from './customerDecisionOnBehalf';
 
 const TODAY = '2026-12-19';
@@ -63,7 +69,7 @@ describe('customer reply input', () => {
 });
 
 describe('who records the customer reply', () => {
-  const base = { isSalesQuotation: true, vipPortalCustomer: false, isSalesOwner: true, isSalesManager: false };
+  const base = { isSalesQuotation: true, hasActivePortalUser: false, isSalesOwner: true, isSalesManager: false };
 
   it('the Sales owner or a Sales manager, on a Sales quotation', () => {
     assert.equal(customerReplyRefusal(base), null);
@@ -71,13 +77,20 @@ describe('who records the customer reply', () => {
     assert.equal(customerReplyRefusal({ ...base, isSalesOwner: false }), CUSTOMER_REPLY_REFUSED.NOT_OWNER);
   });
 
-  it('never on a customer’s own (Eland / VIP) inquiry, nor for a VIP customer who uses the portal', () => {
+  it('never on a customer’s own (Eland / VIP) inquiry, nor for a customer on the portal (any process)', () => {
     assert.equal(customerReplyRefusal({ ...base, isSalesQuotation: false, isSalesManager: true }), CUSTOMER_REPLY_REFUSED.NOT_SALES_QUOTATION);
-    assert.equal(customerReplyRefusal({ ...base, vipPortalCustomer: true, isSalesManager: true }), CUSTOMER_REPLY_REFUSED.VIP_PORTAL_CUSTOMER);
-    assert.equal(isVipPortalCustomer({ customerProcessCode: 'VIP_FAST_TRACK', activePortalUsers: 2 }), true);
-    assert.equal(isVipPortalCustomer({ customerProcessCode: 'VIP_FAST_TRACK', activePortalUsers: 0 }), false, 'a VIP customer with no portal user replies to Sales');
-    assert.equal(isVipPortalCustomer({ customerProcessCode: 'STANDARD_WORKFLOW', activePortalUsers: 5 }), false);
-    assert.equal(isVipPortalCustomer({ customerProcessCode: null, activePortalUsers: 1 }), false);
+    assert.equal(customerReplyRefusal({ ...base, hasActivePortalUser: true, isSalesManager: true }), CUSTOMER_REPLY_REFUSED.ON_PORTAL);
+    assert.equal(CUSTOMER_REPLY_REFUSED.ON_PORTAL, 'This customer is on the portal and records their decision there.');
+    assert.equal(hasActivePortalUser({ activePortalUsers: 1 }), true, 'a Standard or VIP customer with a portal user decides there');
+    assert.equal(hasActivePortalUser({ activePortalUsers: 0 }), false, 'a customer not on the portal replies to Sales');
+  });
+
+  it('the Sales owner and Sales managers are told when the reply could not be loaded', () => {
+    const roles = (...r: string[]) => new Set(r);
+    assert.equal(seesCustomerReplyLoadError({ userId: 'u1', salesOwnerUserId: 'u1', roles: roles('SALES_REPRESENTATIVE') }), true);
+    assert.equal(seesCustomerReplyLoadError({ userId: 'u2', salesOwnerUserId: 'u1', roles: roles('SALES_MANAGER') }), true);
+    assert.equal(seesCustomerReplyLoadError({ userId: 'u2', salesOwnerUserId: 'u1', roles: roles('SALES_REPRESENTATIVE') }), false);
+    assert.equal(seesCustomerReplyLoadError({ userId: null, salesOwnerUserId: null, roles: roles('SALES_REPRESENTATIVE') }), false);
   });
 
   it('only on the current version, once the offer is issued, until a final decision', () => {
@@ -102,6 +115,31 @@ describe('Close as lost', () => {
     assert.match(closeAsLostRefusal({ ...base, salesOutcome: 'LOST' }) ?? '', /already closed/);
     assert.match(closeAsLostRefusal({ ...base, isSalesQuotation: false }) ?? '', /Only a Sales quotation/);
   });
+
+  it('the reason: what Sales entered, else the customer’s; never empty, at most 2000 characters', () => {
+    assert.deepEqual(lostReasonFor(' Lost on price ', 'Too high'), { ok: true, reason: 'Lost on price' });
+    assert.deepEqual(lostReasonFor('', ' Too high '), { ok: true, reason: 'Too high' });
+    assert.deepEqual(lostReasonFor(undefined, null), { ok: false, message: 'Enter the reason the quotation was lost.' });
+    assert.deepEqual(lostReasonFor('x'.repeat(2000), null), { ok: true, reason: 'x'.repeat(2000) });
+    assert.deepEqual(lostReasonFor('x'.repeat(2001), null), { ok: false, message: 'Keep the reason under 2000 characters.' });
+  });
+});
+
+describe('the customer’s written acceptance (attachment)', () => {
+  it('allows PDF, pictures, Word, Excel and e-mails up to 8 MB; the type comes from the extension', () => {
+    assert.equal(CUSTOMER_REPLY_FILE_ACCEPT, '.pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.msg,.eml');
+    for (const name of ['po.pdf', 'scan.PNG', 'a.jpg', 'a.jpeg', 'a.doc', 'a.docx', 'a.xls', 'a.xlsx', 'mail.msg', 'mail.eml']) {
+      assert.equal(customerReplyFileRefusal({ fileName: name, byteSize: 10 }), null, name);
+    }
+    assert.match(customerReplyFileRefusal({ fileName: 'run.exe', byteSize: 10 }) ?? '', /Attach a PDF/);
+    assert.match(customerReplyFileRefusal({ fileName: 'noext', byteSize: 10 }) ?? '', /Attach a PDF/);
+    assert.match(customerReplyFileRefusal({ fileName: 'a.pdf', byteSize: 0 }) ?? '', /empty/);
+    assert.equal(customerReplyFileRefusal({ fileName: 'a.pdf', byteSize: 8 * 1024 * 1024 }), null);
+    assert.match(customerReplyFileRefusal({ fileName: 'a.pdf', byteSize: 8 * 1024 * 1024 + 1 }) ?? '', /larger than 8 MB/);
+    assert.equal(customerReplyFileMime('PO.PDF'), 'application/pdf');
+    assert.equal(customerReplyFileMime('mail.eml'), 'message/rfc822');
+    assert.equal(customerReplyFileMime('run.exe'), null);
+  });
 });
 
 describe('the record Sales keeps', () => {
@@ -121,6 +159,12 @@ describe('the record Sales keeps', () => {
     assert.equal(readCustomerReplyRecord({}), null);
     assert.equal(readCustomerReplyRecord(null), null);
     assert.equal(readCustomerReplyRecord({ [CUSTOMER_REPLY_ON_BEHALF_KEY]: { decision: 'WHAT' } }), null);
+    const at = '2026-12-19T08:00:00.000Z';
+    assert.equal(replyRecordMatchesDecision(record, { decision: 'ACCEPT', at }), true);
+    assert.equal(replyRecordMatchesDecision(record, { decision: 'ACCEPT', at: '2026-12-19T09:00:00.000Z' }), false, 'a later decision on the portal');
+    assert.equal(replyRecordMatchesDecision(record, { decision: 'REJECT', at }), false);
+    assert.equal(replyRecordMatchesDecision(record, { decision: 'ACCEPT', at: null }), false);
+    assert.equal(replyRecordMatchesDecision(null, { decision: 'ACCEPT', at }), false);
     assert.equal(onBehalfDecidedBy('Sara Sales'), 'Sara Sales (on behalf of the customer)');
     assert.equal(
       customerReplySummary(record as Parameters<typeof customerReplySummary>[0]),

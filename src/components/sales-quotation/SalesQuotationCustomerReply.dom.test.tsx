@@ -8,9 +8,10 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { installDom, mount, skip, type FetchCall, type TestUser } from '../dashboard/domTestHarness';
 import { SalesQuotations } from '../internal/SalesQuotations';
-import { cairoToday } from '../../domain/customerDecisionOnBehalf';
+import { CUSTOMER_REPLY_REFUSED, cairoToday } from '../../domain/customerDecisionOnBehalf';
 
 const salesRep: TestUser = { id: 's1', fullName: 'Sara Sales', roles: ['SALES_REPRESENTATIVE'], permissions: { salesQuotations: true } };
+const otherRep: TestUser = { id: 's2', fullName: 'Rami Rep', roles: ['SALES_REPRESENTATIVE'], permissions: { salesQuotations: true } };
 const pathOf = (url: string) => url.split('?')[0];
 type Over = Record<string, unknown>;
 
@@ -84,7 +85,7 @@ const flowDetail = {
 const noReply = { canRecord: true, recordRefusedReason: null, canCloseAsLost: false, decision: null, record: null, salesOutcome: null, salesOutcomeReason: null };
 
 /** A server whose customer reply moves as Sales records it. */
-function server(start: Over = {}) {
+function server(start: Over = {}, options: { replyGetFails?: boolean } = {}) {
   let state: 'open' | 'accepted' | 'rejected' = 'open';
   let reply: Record<string, unknown> = { ...noReply, ...start };
   return (call: FetchCall) => {
@@ -94,7 +95,9 @@ function server(start: Over = {}) {
     if (p === '/api/quotation-flow/quotations/q1/files') return { body: { files: [] } };
     if (p === '/api/v2/inquiries/q1/quotation' && call.method === 'GET') return { body: { quotation: issuedOffer, pricingApproval: null } };
     if (p === '/api/v2/inquiries/q1/quotation/readiness') return { body: { ready: true, stage: 'X', blockingReasons: [], warnings: [], decision5Status: 'SIGNED' } };
-    if (p === '/api/v2/inquiries/q1/quotation/customer-reply' && call.method === 'GET') return { body: { reply } };
+    if (p === '/api/v2/inquiries/q1/quotation/customer-reply' && call.method === 'GET') {
+      return options.replyGetFails ? { status: 500, body: { error: 'Database is not reachable.' } } : { body: { reply } };
+    }
     if (p === '/api/v2/inquiries/q1/quotation/customer-reply' && call.method === 'POST') {
       const body = call.body as { decision: string; customerReference?: string; customerDecisionDate?: string; reason?: string };
       state = body.decision === 'ACCEPT' ? 'accepted' : body.decision === 'REJECT' ? 'rejected' : 'open';
@@ -202,7 +205,7 @@ describe('Sales quotation page: the customer reply recorded by Sales (B2)', { sk
   it('a customer who decides on the portal: no reply step, and the portal decision is shown as the customer’s', async () => {
     const portalDecision = {
       canRecord: false,
-      recordRefusedReason: 'This customer decides on the portal. Their decision is recorded there.',
+      recordRefusedReason: CUSTOMER_REPLY_REFUSED.ON_PORTAL,
       decision: { decision: 'CLARIFICATION', at: '2026-12-18T09:00:00Z', by: 'Portal Buyer', reason: 'Which drums?' },
     };
     const dom = installDom(salesRep, server(portalDecision));
@@ -212,6 +215,82 @@ describe('Sales quotation page: the customer reply recorded by Sales (B2)', { sk
     assert.equal(nextStep(ui), null);
     assert.equal(ui.all('button').some((b) => b.textContent?.trim() === 'Record customer reply'), false);
     assert.match(ui.byTestId('customer-reply-by').textContent || '', /^Recorded by Portal Buyer on the portal/);
+    await ui.unmount();
+  });
+
+  it('a reply Sales recorded earlier is not shown as "on behalf" once the customer decided again on the portal', async () => {
+    const later = {
+      canRecord: false,
+      recordRefusedReason: CUSTOMER_REPLY_REFUSED.ON_PORTAL,
+      decision: { decision: 'CLARIFICATION', at: '2026-12-18T09:00:00Z', by: 'Portal Buyer', reason: 'Which drums?' },
+      record: {
+        decision: 'CLARIFICATION',
+        customerReference: null,
+        customerDecisionDate: null,
+        reason: 'Old question',
+        recordedByUserId: 's1',
+        recordedByName: 'Sara Sales',
+        recordedAt: '2026-12-15T09:00:00Z',
+        attachmentId: null,
+        attachmentName: null,
+      },
+    };
+    const dom = installDom(salesRep, server(later));
+    restore = dom.restore;
+    const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=offer');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="customer-reply-panel"]')), 'the reply panel');
+    assert.match(ui.byTestId('customer-reply-by').textContent || '', /^Recorded by Portal Buyer on the portal/);
+    await ui.unmount();
+  });
+
+  it('the reply could not be loaded: one line for the Sales owner, nothing for another Sales rep', async () => {
+    const dom = installDom(salesRep, server({}, { replyGetFails: true }));
+    restore = dom.restore;
+    const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=offer');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="customer-reply-load-error"]')), 'the error line');
+    assert.equal(ui.byTestId('customer-reply-load-error').textContent, "The customer's reply could not be loaded. Reload the page to try again.");
+    assert.equal(ui.all('button').some((b) => b.textContent?.trim() === 'Record customer reply'), false);
+    await ui.unmount();
+    restore();
+    restore = null;
+
+    const dom2 = installDom(otherRep, server({}, { replyGetFails: true }));
+    restore = dom2.restore;
+    const ui2 = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=offer');
+    await ui2.waitFor(() => dom2.calls.some((c) => pathOf(c.url) === '/api/v2/inquiries/q1/quotation/customer-reply'), 'the reply asked');
+    // Let the failed answer land before checking that nothing is said.
+    await act(async () => new Promise((r) => setTimeout(r, 50)));
+    assert.equal(ui2.host.querySelector('[data-testid="customer-reply-load-error"]'), null);
+    await ui2.unmount();
+  });
+
+  it('the attachment: only the allowed types, up to 8 MB, checked before anything is uploaded', async () => {
+    const dom = installDom(salesRep, server());
+    restore = dom.restore;
+    const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=offer');
+    await waitForStep(ui, 'Record customer reply');
+    await ui.click(nextStep(ui)!);
+    const input = ui.byTestId('customer-reply-file') as HTMLInputElement;
+    assert.equal(input.getAttribute('accept'), '.pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.msg,.eml');
+    const win = input.ownerDocument.defaultView as unknown as { File: typeof File };
+    const pick = async (file: File) => {
+      Object.defineProperty(input, 'files', { value: [file], configurable: true });
+      await act(async () => {
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    };
+    await pick(new win.File(['x'], 'tool.exe', { type: 'application/octet-stream' }));
+    await ui.waitFor(() => /Attach a PDF, a picture \(PNG or JPG\), a Word or Excel file, or an e-mail \(MSG or EML\)\./.test(ui.text()), 'the type message');
+    const big = new win.File(['%PDF-1.4'], 'po.pdf', { type: 'application/pdf' });
+    Object.defineProperty(big, 'size', { value: 8 * 1024 * 1024 + 1 });
+    await pick(big);
+    await ui.waitFor(() => /The attached file is larger than 8 MB\. Attach a smaller file\./.test(ui.text()), 'the size message');
+    // The refused file is not kept: the reply goes without it.
+    await type(ui.byTestId('customer-reply-reference'), 'PO-1');
+    await type(ui.byTestId('customer-reply-date'), '2026-12-18');
+    await ui.click(ui.byTestId('customer-reply-save'));
+    await ui.waitFor(() => posts(dom.calls, '/quotation/customer-reply').length === 1, 'the reply');
+    assert.equal((posts(dom.calls, '/quotation/customer-reply')[0].body as Record<string, unknown>).attachment, undefined);
     await ui.unmount();
   });
 });

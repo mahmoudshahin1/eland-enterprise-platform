@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { Modal } from '../ui/Modal';
 import {
   CUSTOMER_DECISION_LABEL,
+  CUSTOMER_REPLY_FILE_ACCEPT,
   cairoToday,
+  customerReplyFileRefusal,
   parseCustomerReplyInput,
   type CustomerDecision,
 } from '../../domain/customerDecisionOnBehalf';
@@ -43,10 +45,22 @@ export const CustomerReplyDialog: React.FC<{
     setForm((f) => ({ ...f, ...patch }));
   };
 
+  /** The file is checked before anything is uploaded (type and 8 MB); the server checks it again. */
+  const pickFile = (file: File | null) => {
+    const refusal = file ? customerReplyFileRefusal({ fileName: file.name, byteSize: file.size }) : null;
+    setForm((f) => ({ ...f, file: refusal ? null : file }));
+    setProblem(refusal);
+  };
+
   const submit = async () => {
     const parsed = parseCustomerReplyInput(form, cairoToday());
     if (parsed.ok === false) {
       setProblem(parsed.message);
+      return;
+    }
+    const fileRefusal = form.file ? customerReplyFileRefusal({ fileName: form.file.name, byteSize: form.file.size }) : null;
+    if (fileRefusal) {
+      setProblem(fileRefusal);
       return;
     }
     if (await onSubmit(form)) onClose();
@@ -99,7 +113,14 @@ export const CustomerReplyDialog: React.FC<{
       </label>
       <label className="block text-[13px]">
         {isAccept ? "Customer's written acceptance (optional)" : "Customer's letter (optional)"}
-        <input type="file" className="mt-1 block w-full text-[13px]" onChange={(e) => set({ file: e.target.files?.[0] ?? null })} data-testid="customer-reply-file" />
+        <input
+          type="file"
+          accept={CUSTOMER_REPLY_FILE_ACCEPT}
+          className="mt-1 block w-full text-[13px]"
+          onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
+          data-testid="customer-reply-file"
+        />
+        <span className="mt-0.5 block text-[12px] text-slate-500">PDF, PNG, JPG, Word, Excel, MSG or EML, up to 8 MB.</span>
       </label>
       {shownError && (
         <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">

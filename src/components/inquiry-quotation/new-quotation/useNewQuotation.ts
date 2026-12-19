@@ -15,6 +15,7 @@ import {
 import {
   EMPTY_DETAILS,
   addCatalogPicks,
+  materialsOnList,
   chosenProposals,
   createNewQuotation,
   detailsReducer,
@@ -111,12 +112,13 @@ export function useNewQuotation(onCreated: CreatedHandler) {
   /** Adds the cables picked in the catalog as lines of the draft (each cable once); Sales enters each quantity. */
   const addFromCatalog = useCallback(
     (picks: CatalogPick[]) => {
-      const result = addCatalogPicks(catalogLines, picks);
+      const onList = materialsOnList([...(preview?.proposals || []), ...catalogLines], choices);
+      const result = addCatalogPicks(catalogLines, picks, onList);
       setCatalogLines(result.lines);
       setChoices((c) => ({ ...c, ...result.choices }));
       setCatalogNotice(result.skipped.length ? `Already on the list: ${result.skipped.join(', ')}.` : null);
     },
-    [catalogLines]
+    [catalogLines, preview, choices]
   );
 
   const setChoice = useCallback(

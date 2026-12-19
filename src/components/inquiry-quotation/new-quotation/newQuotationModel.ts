@@ -10,6 +10,7 @@ import {
   type QuotationPriority,
 } from '../../../services/quotationFlowApiService';
 import type { IntakeCommitLine, IntakeCustomerOption, IntakeProposalDto } from '../../../services/rfqIntakeApiService';
+import { CATALOG_LINE_SOURCE } from '../../../domain/rfqIntakeAgent';
 import { regionAfterCustomerPick, regionChosenBySales, type QuotationRegionState } from '../../../domain/customerRegion';
 
 /** What the New Quotation buttons do after the quotation is created. */
@@ -165,7 +166,7 @@ export function intakeSendBlocker(mode: IntakeSubmitMode, input: { marketRegion:
 /* ------------------------------------------------------------------ lines picked from the catalog */
 
 /** Where a line picked in the cable catalog (not read by the agent) came from; shown under the line. */
-export const CATALOG_LINE_SOURCE = 'Picked from the catalog';
+export { CATALOG_LINE_SOURCE };
 /** Catalog lines are numbered from here, so they never share a number with the agent's lines (read again or not). */
 export const CATALOG_LINE_START = 1001;
 
@@ -199,14 +200,30 @@ export function catalogProposal(lineNo: number, pick: CatalogPick): IntakePropos
 }
 
 /**
+ * The Cable Master numbers already on the draft: every catalog line, and every line the agent matched to an existing
+ * cable (the number Sales kept for it, else the agent's match).
+ */
+export function materialsOnList(lines: IntakeProposalDto[], choices: Record<number, LineChoice>): Set<string> {
+  const have = new Set<string>();
+  for (const l of lines) {
+    const code = isCatalogLine(l) ? l.best?.materialNumber : l.outcome === 'EXISTS' ? choices[l.lineNo]?.materialNumber ?? l.best?.materialNumber : null;
+    if (code && code.trim()) have.add(code.trim());
+  }
+  return have;
+}
+
+/**
  * Adds the cables picked in the catalog to the draft's catalog lines: each new cable once (a cable already on the
- * list is not added again), numbered after the last catalog line, used, with the quantity left for Sales to enter.
+ * list, a catalog line or an agent's line matched to it, is not added again), numbered after the last catalog line,
+ * used, with the quantity left for Sales to enter. `onList` is materialsOnList of every current line.
  */
 export function addCatalogPicks(
   lines: IntakeProposalDto[],
-  picks: CatalogPick[]
+  picks: CatalogPick[],
+  onList: Iterable<string> = []
 ): { lines: IntakeProposalDto[]; choices: Record<number, LineChoice>; skipped: string[] } {
-  const have = new Set(lines.map((l) => l.best?.materialNumber).filter(Boolean));
+  const have = new Set<string>(onList);
+  for (const l of lines) if (l.best?.materialNumber) have.add(l.best.materialNumber);
   let next = lines.reduce((max, l) => Math.max(max, l.lineNo), CATALOG_LINE_START - 1);
   const added: IntakeProposalDto[] = [];
   const choices: Record<number, LineChoice> = {};

@@ -23,6 +23,7 @@ import { readIntakeFileLines } from './cableLibrary/cableDocumentReader';
 import { searchIntakeCustomerOptions } from './rfqIntakeCustomers';
 import {
   intakeLineLengthMeters,
+  intakeLineSourceNote,
   extractTextLines,
   proposeLines,
   type CableMasterCandidate,
@@ -185,7 +186,7 @@ rfqIntakeRouter.post('/inquiries/:id/commit', async (req, res) => {
           quantityUom: uom,
           // The required length the Technical Office cuts drums for: 2 km is 2000 m, not the 1000 m default.
           requestedLengthMeters: intakeLineLengthMeters(Number(l.quantity), uom),
-          notes: [l.source ? `From ${l.source}` : null, tcrNumber ? `Design requested: ${tcrNumber}` : null].filter(Boolean).join(' · ') || undefined,
+          notes: [intakeLineSourceNote(l.source ? String(l.source) : null), tcrNumber ? `Design requested: ${tcrNumber}` : null].filter(Boolean).join(' · ') || undefined,
         },
         actor
       );

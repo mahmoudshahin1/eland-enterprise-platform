@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Modal } from '../ui/Modal';
-import { CUSTOMER_DECISION_LABEL, type CustomerDecision } from '../../domain/customerDecisionOnBehalf';
+import { CUSTOMER_DECISION_LABEL, MAX_LOST_REASON, replyRecordMatchesDecision, type CustomerDecision } from '../../domain/customerDecisionOnBehalf';
 import type { CustomerReplyStateDto } from '../../services/customerReplyApiService';
 
 const when = (iso: string | null) =>
@@ -13,9 +13,17 @@ const decisionLabel = (d: string) => CUSTOMER_DECISION_LABEL[d as CustomerDecisi
  * customer's behalf with who recorded it and when), and the Sales outcome once closed as lost. Shows nothing while
  * nobody replied. The steps themselves are the header's buttons.
  */
-export const CustomerReplyPanel: React.FC<{ reply: CustomerReplyStateDto | null }> = ({ reply }) => {
+export const CustomerReplyPanel: React.FC<{ reply: CustomerReplyStateDto | null; loadError?: string | null }> = ({ reply, loadError }) => {
+  if (loadError) {
+    return (
+      <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert" data-testid="customer-reply-load-error">
+        {loadError}
+      </p>
+    );
+  }
   if (!reply?.decision) return null;
-  const record = reply.record && reply.record.decision === reply.decision.decision ? reply.record : null;
+  // "On behalf of the customer" only for the reply Sales recorded for this very decision.
+  const record = reply.record && replyRecordMatchesDecision(reply.record, reply.decision) ? reply.record : null;
   return (
     <section className="eq-panel eq-panel-pad eq-panel-in space-y-1.5 text-[13px]" data-testid="customer-reply-panel">
       <h2 className="font-semibold text-slate-800">
@@ -83,7 +91,7 @@ export const CloseAsLostDialog: React.FC<{
       <p className="text-[13px] text-slate-600">The customer rejected the offer. The quotation is closed in Sales as lost, with this reason.</p>
       <label className="block text-[13px]">
         Reason
-        <textarea className="mt-1 w-full border border-[#ccdcec] px-2 py-1.5" rows={3} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="close-lost-reason" />
+        <textarea className="mt-1 w-full border border-[#ccdcec] px-2 py-1.5" rows={3} maxLength={MAX_LOST_REASON} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="close-lost-reason" />
       </label>
       {error && (
         <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">

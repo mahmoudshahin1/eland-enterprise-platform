@@ -2,7 +2,8 @@
  * B2 (database): Sales records the customer's reply on the customer's behalf. The decision goes through the one
  * decision service (actor kind SALES_ON_BEHALF), so an Accept prepares the draft Sales Order and makes the inquiry
  * ready for "Create Sales Order" exactly like a portal Accept; Reject and Clarification are recorded with who and
- * when; Close as lost writes the existing Sales outcome. Eland / VIP portal customers stay with the portal.
+ * when; Close as lost writes the existing Sales outcome. A customer with an active portal user (VIP or Standard)
+ * records their decision on the portal; the seeded customer here has no portal user.
  */
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
@@ -21,6 +22,7 @@ describe('B2 customer reply recorded by Sales', () => {
   const stamp = `B2R${Date.now().toString(36)}`;
   const customerId = `cust-${stamp}`;
   const vipCustomerId = `vip-${stamp}`;
+  const portalStdCustomerId = `std-${stamp}`;
   const owner: RequestActor = { id: `owner-${stamp}`, name: 'Sara Sales', email: `owner-${stamp}@test.local`, userType: 'internal', roles: ['SALES_REPRESENTATIVE'] };
   const otherRep: RequestActor = { id: `rep2-${stamp}`, name: 'Rami Rep', email: `rep2-${stamp}@test.local`, userType: 'internal', roles: ['SALES_REPRESENTATIVE'] };
   const manager: RequestActor = { id: `mgr-${stamp}`, name: 'Mona Manager', email: `mgr-${stamp}@test.local`, userType: 'internal', roles: ['SALES_MANAGER'] };
@@ -44,12 +46,18 @@ describe('B2 customer reply recorded by Sales', () => {
       data: { username: `vipuser-${stamp}`.toLowerCase(), email: `vipuser-${stamp}@test.local`.toLowerCase(), fullName: 'VIP Buyer', passwordHash: 'x', userType: 'customer' },
     });
     await prisma.customerUser.create({ data: { customerId: vipCustomerId, userAccountId: portalUser.id, status: 'ACTIVE' } });
+    // A Standard customer on the portal: the reply is refused too, whatever the process.
+    await prisma.customer.create({ data: { id: portalStdCustomerId, code: `S-${stamp}`, name: `Standard portal ${stamp}`, defaultInquiryProcessCode: 'STANDARD_WORKFLOW' } });
+    const stdUser = await prisma.userAccount.create({
+      data: { username: `stduser-${stamp}`.toLowerCase(), email: `stduser-${stamp}@test.local`.toLowerCase(), fullName: 'Standard Buyer', passwordHash: 'x', userType: 'customer' },
+    });
+    await prisma.customerUser.create({ data: { customerId: portalStdCustomerId, userAccountId: stdUser.id, status: 'ACTIVE' } });
   });
 
   after(async () => {
     const prisma = getPrisma();
     if (prisma) {
-      const ids = [customerId, vipCustomerId];
+      const ids = [customerId, vipCustomerId, portalStdCustomerId];
       const inquiries = await prisma.commercialInquiry.findMany({ where: { customerId: { in: ids } }, select: { id: true } });
       const inquiryIds = inquiries.map((i) => i.id);
       await prisma.commercialInquiryAttachment.deleteMany({ where: { inquiryId: { in: inquiryIds } } });
@@ -57,7 +65,8 @@ describe('B2 customer reply recorded by Sales', () => {
       await prisma.commercialQuotation.deleteMany({ where: { customerId: { in: ids } } });
       await prisma.commercialInquiry.deleteMany({ where: { customerId: { in: ids } } });
       await prisma.customerUser.deleteMany({ where: { customerId: { in: ids } } });
-      await prisma.userAccount.deleteMany({ where: { username: `vipuser-${stamp}`.toLowerCase() } });
+      await prisma.userAccount.deleteMany({ where: { username: { in: [`vipuser-${stamp}`.toLowerCase(), `stduser-${stamp}`.toLowerCase()] } } });
+      await prisma.storedFile.deleteMany({ where: { ownerCustomerId: { in: ids } } });
       await prisma.customer.deleteMany({ where: { id: { in: ids } } });
     }
     await disconnectPrisma();
@@ -69,6 +78,7 @@ describe('B2 customer reply recorded by Sales', () => {
     const inquiry = await prisma.commercialInquiry.create({
       data: {
         inquiryNumber: `QUO-${stamp}-${suffix}`,
+        customerReference: 'RFQ-EMAIL-7',
         customerId: cid,
         customerMasterId: cid,
         customerName: `Customer ${stamp}`,
@@ -141,11 +151,17 @@ describe('B2 customer reply recorded by Sales', () => {
     assert.equal(q.customerDecisionBy, 'Sara Sales (on behalf of the customer)');
     assert.deepEqual(await readiness(inquiry.id), { ready: true });
     assert.equal(await prisma.epcSalesOrder.count({ where: { inquiryId: inquiry.id, status: 'DRAFT' } }), 1);
+    // The customer's PO goes onto the draft Sales Order; the inquiry keeps its own customer reference.
+    const draft = await prisma.epcSalesOrder.findFirstOrThrow({ where: { inquiryId: inquiry.id, status: 'DRAFT' } });
+    assert.equal(draft.customerReference, 'PO-4500123');
     const row = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiry.id } });
+    assert.equal(row.customerReference, 'RFQ-EMAIL-7');
     const record = readCustomerReplyRecord(row.commercialMetadata);
     assert.equal(record?.customerReference, 'PO-4500123');
     assert.equal(record?.customerDecisionDate, '2026-12-18');
     assert.equal(record?.recordedByUserId, owner.id);
+    assert.equal(record?.recordedAt, q.customerDecisionAt?.toISOString(), 'the record carries the decision’s own time');
+    assert.equal(state.record?.recordedAt, state.decision?.at);
     assert.equal(record?.attachmentName, 'po.pdf');
     assert.ok(record?.attachmentId);
     assert.equal(await prisma.commercialInquiryAttachment.count({ where: { inquiryId: inquiry.id, fileName: 'po.pdf' } }), 1);
@@ -168,6 +184,7 @@ describe('B2 customer reply recorded by Sales', () => {
     assert.equal(q.customerDecisionBy, 'Mona Manager (on behalf of the customer)');
     assert.equal(await prisma.epcSalesOrder.count({ where: { inquiryId: inquiry.id } }), 0);
     await assert.rejects(closeSalesQuotationAsLost(inquiry.id, {}, otherRep), /Sales owner or a Sales manager/);
+    await assert.rejects(closeSalesQuotationAsLost(inquiry.id, { reason: 'x'.repeat(2001) }, owner), /under 2000 characters/);
     const closed = await closeSalesQuotationAsLost(inquiry.id, {}, owner);
     assert.equal(closed.salesOutcome, 'LOST');
     assert.equal(closed.salesOutcomeReason, 'Price too high', 'the customer’s reason is the default');
@@ -192,11 +209,36 @@ describe('B2 customer reply recorded by Sales', () => {
     const notIssued = await seedIssued('NI', { issued: false });
     await assert.rejects(recordCustomerReplyOnBehalf(notIssued.inquiry.id, { decision: 'REJECT', reason: 'x' }, owner), /Issue the offer/);
     const vipPortal = await seedIssued('VP', { customer: vipCustomerId });
-    await assert.rejects(recordCustomerReplyOnBehalf(vipPortal.inquiry.id, { decision: 'REJECT', reason: 'x' }, manager), (err: Error) => err.message === CUSTOMER_REPLY_REFUSED.VIP_PORTAL_CUSTOMER);
+    await assert.rejects(recordCustomerReplyOnBehalf(vipPortal.inquiry.id, { decision: 'REJECT', reason: 'x' }, manager), (err: Error) => err.message === CUSTOMER_REPLY_REFUSED.ON_PORTAL);
+    const stdPortal = await seedIssued('SP', { customer: portalStdCustomerId });
+    assert.equal((await getCustomerReplyState(stdPortal.inquiry.id, owner)).canRecord, false, 'no step for a customer on the portal');
+    await assert.rejects(recordCustomerReplyOnBehalf(stdPortal.inquiry.id, { decision: 'REJECT', reason: 'x' }, owner), (err: Error) => err.message === 'This customer is on the portal and records their decision there.');
     const vipInquiry = await seedIssued('VI', { salesQuotation: false });
     await assert.rejects(recordCustomerReplyOnBehalf(vipInquiry.inquiry.id, { decision: 'REJECT', reason: 'x' }, manager), (err: Error) => err.message === CUSTOMER_REPLY_REFUSED.NOT_SALES_QUOTATION);
-    const nothing = await getPrisma()!.commercialQuotation.count({ where: { inquiryId: { in: [inquiry.id, notIssued.inquiry.id, vipPortal.inquiry.id, vipInquiry.inquiry.id] }, customerDecision: { not: null } } });
+    // A file type outside the allow-list is refused before anything is stored.
+    await assert.rejects(
+      recordCustomerReplyOnBehalf(inquiry.id, { decision: 'REJECT', reason: 'x', attachment: { fileName: 'run.exe', mimeType: 'application/pdf', contentBase64: Buffer.from('%PDF-1').toString('base64') } }, owner),
+      /Attach a PDF/
+    );
+    const nothing = await getPrisma()!.commercialQuotation.count({ where: { inquiryId: { in: [inquiry.id, notIssued.inquiry.id, vipPortal.inquiry.id, stdPortal.inquiry.id, vipInquiry.inquiry.id] }, customerDecision: { not: null } } });
     assert.equal(nothing, 0);
+  });
+
+  it('when the decision fails after the file was stored, the stored file is removed', async () => {
+    const prisma = getPrisma()!;
+    const { inquiry } = await seedIssued('RACE');
+    const body = (n: number) => ({
+      decision: 'ACCEPT',
+      customerReference: `PO-R${n}`,
+      customerDecisionDate: '2026-12-18',
+      attachment: { fileName: `race-${stamp}.pdf`, mimeType: 'application/pdf', contentBase64: Buffer.from(`%PDF-1.4 ${n}`).toString('base64') },
+    });
+    const results = await Promise.allSettled([recordCustomerReplyOnBehalf(inquiry.id, body(1), owner), recordCustomerReplyOnBehalf(inquiry.id, body(2), manager)]);
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1, 'only the first decision counts');
+    // The losing reply's file (if it got as far as storing it) is gone; the winner's is kept and used.
+    const files = await prisma.storedFile.findMany({ where: { fileName: `race-${stamp}.pdf` }, include: { commercialInquiryAttachments: true } });
+    assert.equal(files.length, 1);
+    assert.equal(files[0].commercialInquiryAttachments.length, 1);
   });
 
   it('the customer’s own portal decision is unchanged: staff still cannot call it without the on-behalf kind, and no record is written', async () => {

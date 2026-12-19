@@ -2118,7 +2118,9 @@ export async function recordCustomerQuotationDecision(
   input: { decision: 'ACCEPT' | 'REJECT' | 'CLARIFICATION'; reason?: string },
   options: { onBehalf?: CustomerDecisionOnBehalf } = {}
 ) {
-  const onBehalf = options.onBehalf ?? null;
+  const decidedAt = new Date();
+  // The reply Sales recorded carries the decision's own time, so the page can tell it belongs to this decision.
+  const onBehalf = options.onBehalf ? { ...options.onBehalf, record: { ...options.onBehalf.record, recordedAt: decidedAt.toISOString() } } : null;
   const actorKind: CustomerDecisionActorKind = onBehalf ? 'SALES_ON_BEHALF' : 'CUSTOMER';
   if (actorKind === 'CUSTOMER' && actor.userType !== 'customer') {
     throwCode('Only the customer can record a quotation decision.', 'UNAUTHORIZED');
@@ -2147,7 +2149,6 @@ export async function recordCustomerQuotationDecision(
   }
 
   const prisma = requirePrisma();
-  const decidedAt = new Date();
   const decidedBy = onBehalf
     ? onBehalfDecidedBy(onBehalf.record.recordedByName)
     : actor.name || actor.email || actor.id || 'customer';
@@ -2203,7 +2204,9 @@ export async function recordCustomerQuotationDecision(
         const inquiryRow = await tx.commercialInquiry.findUniqueOrThrow({ where: { id: inquiry.id } });
 
         await createPortalSalesOrder(tx, {
-          current: inquiryRow,
+          // A reply Sales recorded carries the customer's PO: it goes onto the draft Sales Order only (the inquiry's
+          // own customer reference is unchanged). The customer's portal Accept is unchanged.
+          current: onBehalf?.record.customerReference ? { ...inquiryRow, customerReference: onBehalf.record.customerReference } : inquiryRow,
           quotation: quoteRow,
           createdBy: decidedBy,
           status: 'DRAFT',

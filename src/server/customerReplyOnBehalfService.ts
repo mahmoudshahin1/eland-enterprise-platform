@@ -1,6 +1,6 @@
 /**
  * B2: Sales records the customer's reply to an issued Sales quotation on the customer's behalf (the customer is not
- * on the portal), and closes a rejected one as lost. The decision itself goes through the one decision service
+ * on the portal: no active portal user), and closes a rejected one as lost. The decision itself goes through the one decision service
  * (recordCustomerQuotationDecision) with the actor kind SALES_ON_BEHALF, so it reaches the same readiness and Sales
  * Order path as a portal decision. Rules: src/domain/customerDecisionOnBehalf.ts.
  */
@@ -8,8 +8,7 @@ import type { RequestActor } from './auth';
 import { getPrisma } from './db';
 import { appendServerAudit } from './serverAudit';
 import { assertCanAccessInquiryOwnership } from './rbac';
-import { writeStoredFile } from './fileStorage';
-import { resolveInquiryProcess } from './inquiryProcessRepository';
+import { deleteUnusedStoredFile, writeStoredFile } from './fileStorage';
 import { salesOwnersOf } from './quotationFlowService';
 import { getV2CurrentQuotation, recordCustomerQuotationDecision } from './v2QuotationRepository';
 import { flowActorRoles } from '../domain/quotationFlow';
@@ -19,9 +18,12 @@ import { isQuotationIssued } from '../domain/v2QuotationService';
 import {
   cairoToday,
   closeAsLostRefusal,
+  customerReplyFileMime,
+  customerReplyFileRefusal,
   customerReplyRefusal,
   customerReplyStateRefusal,
-  isVipPortalCustomer,
+  hasActivePortalUser,
+  lostReasonFor,
   parseCustomerReplyInput,
   readCustomerReplyRecord,
   type CustomerReplyRecord,
@@ -31,8 +33,6 @@ type Coded = Error & { code: string };
 const fail = (code: string, message: string): never => {
   throw Object.assign(new Error(message), { code }) as Coded;
 };
-
-const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -67,18 +67,17 @@ async function loadContext(inquiryId: string, actor: RequestActor) {
   const roles = userRoleCodes(actor);
   const isSalesManager = roles.has('SALES_MANAGER') || roles.has('SYSTEM_ADMINISTRATOR');
   const isSalesOwner = isSalesQuotation ? (await salesOwnersOf(inquiry)).ownerUserIds.includes(actor.id as string) : false;
-  let vipPortalCustomer = false;
-  if (isSalesQuotation && inquiry.customerMasterId) {
-    const [process, activePortalUsers] = await Promise.all([
-      resolveInquiryProcess(inquiry.customerMasterId),
-      prisma.customerUser.count({
-        where: { customerId: inquiry.customerMasterId, status: 'ACTIVE', userAccount: { isActive: true, status: 'ACTIVE' } },
-      }),
-    ]);
-    vipPortalCustomer = isVipPortalCustomer({ customerProcessCode: process.processCode, activePortalUsers });
-  }
+  // The user's rule (B2): only a customer who is not on the portal. Any active portal user of the quotation's
+  // customer, whatever the customer's process, means the customer records their decision on the portal.
+  const portalCustomerId = inquiry.customerMasterId || inquiry.customerId;
+  const activePortalUsers =
+    isSalesQuotation && portalCustomerId
+      ? await prisma.customerUser.count({
+          where: { customerId: portalCustomerId, status: 'ACTIVE', userAccount: { isActive: true, status: 'ACTIVE' } },
+        })
+      : 0;
   const quotation = isSalesQuotation ? await getV2CurrentQuotation(inquiry.id, actor) : null;
-  return { inquiry, quotation, isSalesQuotation, isSalesManager, isSalesOwner, vipPortalCustomer };
+  return { inquiry, quotation, isSalesQuotation, isSalesManager, isSalesOwner, hasActivePortalUser: hasActivePortalUser({ activePortalUsers }) };
 }
 
 type ReplyContext = Awaited<ReturnType<typeof loadContext>>;
@@ -143,9 +142,10 @@ async function storeReplyAttachment(raw: unknown, ctx: ReplyContext, actor: Requ
   if (!fileName) return fail('VALIDATION', 'The attached file has no name.');
   const contentBase64 = typeof a.contentBase64 === 'string' ? a.contentBase64.replace(/^data:[^;]+;base64,/, '') : '';
   const content = Buffer.from(contentBase64, 'base64');
-  if (!content.length) return fail('VALIDATION', 'The attached file is empty.');
-  if (content.length > MAX_ATTACHMENT_BYTES) return fail('VALIDATION', 'The attached file is larger than 8 MB.');
-  const mimeType = (typeof a.mimeType === 'string' && a.mimeType.trim()) || 'application/octet-stream';
+  const refusal = customerReplyFileRefusal({ fileName, byteSize: content.length });
+  if (refusal) return fail('VALIDATION', refusal);
+  // The stored type comes from the allowed extension, not from what the browser sent.
+  const mimeType = customerReplyFileMime(fileName) as string;
   const stored = await writeStoredFile(actor, {
     fileName,
     mimeType,
@@ -174,7 +174,13 @@ export async function recordCustomerReplyOnBehalf(inquiryId: string, body: unkno
     attachmentId: null,
     attachmentName: null,
   };
-  await recordCustomerQuotationDecision(ctx.inquiry.id, actor, { decision: input.decision, reason: input.reason ?? undefined }, { onBehalf: { record, attachment } });
+  try {
+    await recordCustomerQuotationDecision(ctx.inquiry.id, actor, { decision: input.decision, reason: input.reason ?? undefined }, { onBehalf: { record, attachment } });
+  } catch (err) {
+    // The decision was not recorded, so nothing points at the stored file: remove it (row and blob).
+    if (attachment) await deleteUnusedStoredFile(attachment.storedFileId);
+    throw err;
+  }
   return getCustomerReplyState(ctx.inquiry.id, actor);
 }
 
@@ -190,9 +196,9 @@ export async function closeSalesQuotationAsLost(inquiryId: string, body: unknown
     salesOutcome: ctx.inquiry.salesOutcome,
   });
   if (refusal) fail(ctx.isSalesOwner || ctx.isSalesManager ? 'CONFLICT' : 'UNAUTHORIZED', refusal);
-  const given = typeof (body as Record<string, unknown> | null)?.reason === 'string' ? String((body as Record<string, unknown>).reason).trim() : '';
-  const reason = given || ctx.quotation?.customerDecisionReason?.trim() || '';
-  if (!reason) fail('VALIDATION', 'Enter the reason the quotation was lost.');
+  const lost = lostReasonFor((body as Record<string, unknown> | null)?.reason, ctx.quotation?.customerDecisionReason);
+  if (lost.ok === false) return fail('VALIDATION', lost.message);
+  const reason = lost.reason;
   const prisma = requirePrisma();
   const { count } = await prisma.commercialInquiry.updateMany({
     where: { id: ctx.inquiry.id, salesOutcome: null },

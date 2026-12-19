@@ -262,6 +262,16 @@ export function normaliseUom(raw: string | null | undefined): string | null {
 }
 
 /** Classify one requested line against the released catalogue. */
+/** Where a line picked in the cable catalog on New Quotation (not read by the agent) came from (its `source`). */
+export const CATALOG_LINE_SOURCE = 'Picked from the catalog';
+
+/** The note kept on a committed intake line saying where it came from: the file it was read from, or the catalog. */
+export function intakeLineSourceNote(source: string | null | undefined): string | null {
+  const s = String(source || '').trim();
+  if (!s) return null;
+  return s === CATALOG_LINE_SOURCE ? 'From the cable catalog' : `From ${s}`;
+}
+
 /** The metres a confirmed intake line asks for: kilometres times 1000, metres as they are. */
 export function intakeLineLengthMeters(quantity: number, uom: string | null | undefined): number {
   return String(uom || 'KM').toUpperCase() === 'M' ? quantity : quantity * 1000;
