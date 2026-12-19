@@ -300,3 +300,129 @@ describe('Sales quotation page: the steps', { skip }, () => {
     await ui.unmount();
   });
 });
+
+describe('Sales quotation page: R2 review follow-ups', { skip }, () => {
+  let restore: (() => void) | null = null;
+  afterEach(() => {
+    restore?.();
+    restore = null;
+  });
+  const shown = (ui: Ui, testId: string) => Boolean(ui.host.querySelector(`[data-testid="${testId}"]`));
+
+  it('a quotation handed over in the router state (CRM, notifications, TO dashboards) opens the page and stays open', async () => {
+    const dom = installDom(salesRep, server());
+    restore = dom.restore;
+    const ui = await mount(<SalesQuotations />, { pathname: '/internal/quotations', state: { inquiryId: 'q1' } });
+    await ui.waitFor(() => shown(ui, 'sales-quotation-header'), 'the header');
+    // The quotation went into the address, and the section is written beside it.
+    await ui.waitFor(() => ui.where.search === '?inquiry=q1&section=offer', 'the address');
+    await new Promise((r) => setTimeout(r, 50));
+    assert.ok(shown(ui, 'sales-quotation-page'), 'the page is still open');
+    await ui.click(ui.button('Lines'));
+    assert.equal(ui.where.search, '?inquiry=q1&section=lines');
+    assert.ok(shown(ui, 'sales-quotation-page'));
+    await ui.unmount();
+  });
+
+  const toEvents = [
+    { id: 'e0', versionNo: 1, action: 'send_to_technical_office', actionLabel: 'Sent', department: 'SALES', actorName: 'Sara Sales', comment: null, answer: null, createdAt: '2026-12-01T10:00:00Z' },
+    { id: 'e1', versionNo: 1, action: 'release', actionLabel: 'Released', department: 'TECHNICAL_OFFICE', actorName: 'Tarek Engineer', comment: null, answer: null, createdAt: '2026-12-05T10:00:00Z' },
+    { id: 'e2', versionNo: 1, action: 'costing_complete', actionLabel: 'Costing done', department: 'COSTING', actorName: 'Cora Costing', comment: null, answer: null, createdAt: '2026-12-10T09:00:00Z' },
+  ];
+
+  it('Technical Office & Costing states the results without a comment; a representative gets no Costing workbench', async () => {
+    const dom = installDom(salesRep, server({ flow: { events: toEvents } }));
+    restore = dom.restore;
+    const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=technical');
+    await ui.waitFor(() => shown(ui, 'sales-path-results'), 'the results');
+    const to = ui.byTestId('sales-result-technical-office');
+    assert.equal(to.getAttribute('data-state'), 'released');
+    assert.match(to.textContent || '', /Released · Released by Tarek Engineer · /);
+    const costing = ui.byTestId('sales-result-costing');
+    assert.equal(costing.getAttribute('data-state'), 'done');
+    assert.match(costing.textContent || '', /Costing done · Done by Cora Costing · /);
+    // No comment was given, so nothing is listed under Answers: the results still say it.
+    assert.match(ui.text(), /No answer from the Technical Office or Costing yet\./);
+    await ui.waitFor(() => Boolean(ui.host.querySelector('#inquiry-workspace')), 'the detail');
+    assert.doesNotMatch(ui.text(), /Costing Engine Workbench/);
+    assert.equal(ui.host.querySelector<HTMLElement>('#inquiry-workspace')?.hidden, true, 'nothing of the detail under the section');
+    await ui.unmount();
+  });
+
+  it('a Sales manager keeps the Costing workbench under Technical Office & Costing, below the results', async () => {
+    const dom = installDom(salesManager, server({ flow: { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_PROGRESS', events: toEvents.slice(0, 1) } }));
+    restore = dom.restore;
+    const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=technical');
+    await ui.waitFor(() => shown(ui, 'sales-path-results'), 'the results');
+    assert.match(ui.byTestId('sales-result-technical-office').textContent || '', /With the Technical Office · Sent by Sara Sales/);
+    assert.equal(ui.byTestId('sales-result-costing').getAttribute('data-state'), 'not_yet');
+    await ui.waitFor(() => /Costing Engine Workbench/.test(ui.text()), 'the Costing workbench');
+    await ui.unmount();
+  });
+
+  it('the attachments sit under Lines, not under Offer', async () => {
+    const dom = installDom(salesRep, server());
+    restore = dom.restore;
+    const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=lines');
+    await ui.waitFor(() => /Quotation Documents & Attachments/.test(ui.text()), 'the attachments under Lines');
+    await ui.click(ui.button('Offer'));
+    assert.equal(ui.where.search, '?inquiry=q1&section=offer');
+    await ui.waitFor(() => !/Quotation Documents & Attachments/.test(ui.text()), 'no attachments under Offer');
+    await ui.unmount();
+  });
+
+  it('the quotation cannot be read: a short message and Retry, which opens it', async () => {
+    let fail = true;
+    const base = server();
+    const dom = installDom(salesRep, (call) => {
+      if (pathOf(call.url) === '/api/quotation-flow/quotations/q1' && fail) return { status: 500, body: { error: 'The quotation could not be loaded. Try again.' } };
+      return base(call);
+    });
+    restore = dom.restore;
+    const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1');
+    await ui.waitFor(() => shown(ui, 'sales-quotation-load-error'), 'the message');
+    assert.match(ui.byTestId('sales-quotation-load-error').textContent || '', /could not be loaded/);
+    assert.equal(shown(ui, 'sales-quotation-editor'), false, 'not the old editor');
+    fail = false;
+    await ui.click(ui.button('Retry'));
+    await ui.waitFor(() => shown(ui, 'sales-quotation-header'), 'the header after Retry');
+    assert.equal(shown(ui, 'sales-quotation-load-error'), false);
+    await ui.unmount();
+  });
+
+  const withRegister = (options: Parameters<typeof server>[0] = {}) => {
+    const base = server(options);
+    return (call: FetchCall) => {
+      const p = pathOf(call.url);
+      if (p === '/api/inquiries' && call.method === 'GET') return { body: { inquiries: [inquiry(options.inquiry)], total: 1, page: 1, pageSize: 25 } };
+      if (p === '/api/quotation-flow/sales/quotations') return { body: { page: 1, pageSize: 25, total: 0, rows: [] } };
+      return base(call);
+    };
+  };
+
+  it('Search all records: a Sales quotation on the path opens its page', async () => {
+    const dom = installDom(salesRep, withRegister());
+    restore = dom.restore;
+    const ui = await mount(<SalesQuotations />, '/internal/quotations?tab=quotations');
+    await ui.click(ui.byTestId('sales-open-register'));
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[title="Open QUO26-00002"]')), 'the record in the register');
+    await ui.click(ui.host.querySelector<HTMLElement>('[title="Open QUO26-00002"]')!);
+    await ui.waitFor(() => shown(ui, 'sales-quotation-header'), 'the quotation page');
+    assert.match(ui.where.search, /^\?inquiry=q1/);
+    await ui.unmount();
+  });
+
+  it('Search all records: a VIP (Eland) inquiry stays in the register editor', async () => {
+    const dom = installDom(salesRep, withRegister({ flow: { onTechnicalOfficePath: false, recordNoun: 'Inquiry' }, inquiry: { commercialMetadata: {} } }));
+    restore = dom.restore;
+    const ui = await mount(<SalesQuotations />, '/internal/quotations?tab=quotations');
+    await ui.click(ui.byTestId('sales-open-register'));
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[title="Open QUO26-00002"]')), 'the record in the register');
+    await ui.click(ui.host.querySelector<HTMLElement>('[title="Open QUO26-00002"]')!);
+    await ui.waitFor(() => dom.calls.some((c) => pathOf(c.url) === '/api/quotation-flow/quotations/q1'), 'the path read');
+    await new Promise((r) => setTimeout(r, 50));
+    assert.ok(shown(ui, 'sales-quotation-editor'));
+    assert.equal(shown(ui, 'sales-quotation-header'), false);
+    await ui.unmount();
+  });
+});

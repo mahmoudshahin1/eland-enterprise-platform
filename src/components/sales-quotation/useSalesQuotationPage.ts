@@ -2,18 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { liveTopics } from '../../domain/liveTopics';
 import { flowActorRoles } from '../../domain/quotationFlow';
-import { salesQuotationSteps, type SalesSteps } from '../../domain/salesQuotationPage';
+import { isSalesPathQuotation, salesQuotationSteps, type SalesSteps } from '../../domain/salesQuotationPage';
 import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 import { flowErrorMessage, quotationFlowApi, type QuotationFlowDetail, type QuotationFile } from '../../services/quotationFlowApiService';
 import { useV2QuotationOffer } from '../cable-configurator/v2/components/useV2QuotationOffer';
 import { approveStepView, approveWaitingText } from '../cable-configurator/v2/components/quotationSectionSteps';
 import { useCreateSalesOrder } from '../inquiry-quotation/useCreateSalesOrder';
 import type { SalesPageRecord } from '../inquiry-quotation/salesPageEmbed';
-
-/** A quotation Sales made, on the Technical Office path: the only record the Sales page is for. */
-export function isSalesPathQuotation(flow: Pick<QuotationFlowDetail, 'onTechnicalOfficePath' | 'recordNoun'> | null): boolean {
-  return Boolean(flow && flow.onTechnicalOfficePath && flow.recordNoun === 'Quotation');
-}
 
 /** The Approve pricing step for this user (D2), with the line the header shows when it is not the button. */
 function offerApproveFor(step: Parameters<typeof approveStepView>[0], approval: Parameters<typeof approveStepView>[1]) {
@@ -85,6 +80,13 @@ export function useSalesQuotationPage(inquiryId: string) {
     void loadFiles();
   }, [loadFiles]);
 
+  /** Tries to open the quotation again after its first load failed. */
+  const retryFlow = useCallback(async () => {
+    setFlowState('loading');
+    setFlowError(null);
+    await loadFlow();
+  }, [loadFlow]);
+
   const refreshAll = useCallback(async () => {
     await loadFlow();
     setDetailReload((n) => n + 1);
@@ -131,6 +133,7 @@ export function useSalesQuotationPage(inquiryId: string) {
     setRecord,
     detailReload,
     reloadFlow: loadFlow,
+    retryFlow,
     refreshAll,
     offer,
     offerEnabled,

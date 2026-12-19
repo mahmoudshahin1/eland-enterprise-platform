@@ -25,6 +25,7 @@ import {
 } from '../domain/commercialPricingEngine';
 import { getPrisma } from './db';
 import { SalesPricingApprovalError } from './salesPricingApproval';
+import { legacyQuotationPriceErrorResponse } from './legacyQuotationPriceErrors';
 
 async function actorFromRequest(req: { headers: { authorization?: string } }) {
   return resolveRequestActor(req.headers.authorization);
@@ -333,15 +334,9 @@ export async function attachQuotationPricingRoutes(quotationsRouter: Router) {
         message: 'Commercial selling price calculated and frozen in pricing snapshot.',
       });
     } catch (err: any) {
-      if (err.code === 'PRICE_NOT_READY' || err.code === 'PRICING_NOT_CONFIGURED' || err.code === 'PRICING_RULE_CONFLICT' || err.code === 'PRICING_CURRENCY_MISMATCH') {
-        return res.status(422).json({ error: err.message, code: err.code, blockingReasons: err.blockingReasons });
-      }
-      if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
-      // Sales quotation: approved, commercially approved or issued while it was being priced (nothing written).
-      if (err.code === 'CONFLICT') return res.status(409).json({ error: err.message, code: 'CONFLICT' });
-      // Sales quotation already commercially approved or issued: it is not priced again (a new revision is).
-      if (err.code === 'BUSINESS_RULE_REQUIRED') return res.status(409).json({ error: err.message, code: 'BUSINESS_RULE_REQUIRED' });
-      res.status(500).json({ error: err.message });
+      // 422 not ready, 404, 409 for a Sales quotation approved or issued (CONFLICT, BUSINESS_RULE_REQUIRED), else 500.
+      const answer = legacyQuotationPriceErrorResponse(err);
+      res.status(answer.status).json(answer.body);
     }
   });
 

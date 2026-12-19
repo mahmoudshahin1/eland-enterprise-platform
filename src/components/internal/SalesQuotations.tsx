@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { FilePlus2 } from 'lucide-react';
 import { INTERNAL_NEW_INQUIRY_PATH, internalPathForTab, isInternalNewInquiryPath } from '../../app/shellRoutes';
-import { salesListSearch, salesQuotationSearch, salesViewSearch, salesWorkspaceRoute, type SalesView } from '../../app/salesWorkspaceRoute';
+import { salesListSearch, salesQuotationSearch, salesStateInquirySearch, salesViewSearch, salesWorkspaceRoute, type SalesView } from '../../app/salesWorkspaceRoute';
 import { RfqIntakeWorkspace } from '../inquiry-quotation/RfqIntakeWorkspace';
 import type { SystemNotification } from '../../types';
 import { SalesCustomerRequestsView } from './SalesCustomerRequestsView';
@@ -38,6 +38,15 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
   const [listInquiryId, setListInquiryId] = useState<string | null>(route.listInquiryId);
   const [intakeNotice, setIntakeNotice] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null);
   const [requestCount, setRequestCount] = useState<number | null>(null);
+
+  // A quotation handed over in the router state goes into the address (replacing this entry), so the quotation's
+  // page keeps it when it writes its section.
+  useEffect(() => {
+    if (onNewQuotationPath) return;
+    const next = salesStateInquirySearch(location.search, stateInquiryId);
+    if (next) navigate({ pathname: location.pathname, search: next }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onNewQuotationPath, location.key]);
 
   // The address decides the view: a sidebar entry, a dashboard link or a notification clicked while this page
   // is open changes only the address (old ?tab= links included).

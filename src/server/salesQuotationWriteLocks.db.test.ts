@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
+import { Prisma } from '@prisma/client';
 import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import { runQuotationFlowAction } from './quotationFlowService';
@@ -106,6 +107,8 @@ describe('Sales quotation write locks (Price and Issue)', { skip: !hasDb && 'DAT
       const inquiryId = await pricedQuotation(name);
       await approveV2Quotation(inquiryId, people.manager);
       const approved = await currentQuotation(inquiryId);
+      // A sentinel on the lines: a refused Issue writes none of its line data (it runs after the row lock).
+      await getPrisma()!.commercialQuotationLine.updateMany({ where: { quotationId: approved.id }, data: { technicalOfferAttachmentIds: Prisma.DbNull } });
       const [issue, price] = await Promise.allSettled([issueV2Quotation(inquiryId, people.rep), persistV2QuotationPricing(inquiryId, people.rep, {})]);
       const q = await currentQuotation(inquiryId);
       if (issue.status === 'fulfilled') {
@@ -115,15 +118,20 @@ describe('Sales quotation write locks (Price and Issue)', { skip: !hasDb && 'DAT
         assert.equal(String(q.sellingPrice), String(approved.sellingPrice), `${name}: at the approved price`);
       } else {
         assert.equal(q.issuedAt, null, `${name}: not issued`);
+        const lines = await getPrisma()!.commercialQuotationLine.findMany({ where: { quotationId: approved.id }, select: { technicalOfferAttachmentIds: true } });
+        assert.ok(lines.every((l) => l.technicalOfferAttachmentIds === null), `${name}: no line written by the refused Issue`);
         assert.match(String((issue.reason as Error).message), /changed while you were issuing|must be approved before issue|Pricing is not approved|PRICING_APPROVED/i);
       }
     }
   });
 
-  it('the Issue still goes through when nothing changed', async () => {
+  it('the Issue still goes through when nothing changed, and writes its line data in the same transaction', async () => {
     const inquiryId = await pricedQuotation('ISSUEOK');
     await approveV2Quotation(inquiryId, people.manager);
     const issued = await issueV2Quotation(inquiryId, people.rep);
     assert.ok(issued.issuedAt);
+    const q = await currentQuotation(inquiryId);
+    const lines = await getPrisma()!.commercialQuotationLine.findMany({ where: { quotationId: q.id }, select: { technicalOfferAttachmentIds: true } });
+    assert.ok(lines.length > 0 && lines.every((l) => Array.isArray(l.technicalOfferAttachmentIds)), 'technical offer files recorded on every line');
   });
 });

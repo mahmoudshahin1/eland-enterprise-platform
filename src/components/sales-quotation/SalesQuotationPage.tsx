@@ -15,10 +15,14 @@ import { SalesQuotationHeader } from './SalesQuotationHeader';
 import { SalesTechnicalCostingSection } from './SalesTechnicalCostingSection';
 import { useSalesQuotationPage } from './useSalesQuotationPage';
 
-/** The address of a section on the page (the other parameters, such as the quotation, stay). */
-export function salesSectionSearch(search: string, section: SalesSection): string {
+/**
+ * The address of a section on the page. The other parameters stay, and the quotation is always in it: a page
+ * opened from a link that handed the quotation over in the router state keeps it when the section is written.
+ */
+export function salesSectionSearch(search: string, section: SalesSection, inquiryId: string): string {
   const p = new URLSearchParams(search);
   p.delete('tab');
+  if (!p.get('inquiry')) p.set('inquiry', inquiryId);
   p.set('section', section);
   return `?${p.toString()}`;
 }
@@ -51,7 +55,7 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
 
   const requested = salesSectionFromSearch(location.search);
   const section: SalesSection = requested ?? (flow ? defaultSalesSection(flow) : 'details');
-  const changeSection = (next: SalesSection) => navigate({ search: salesSectionSearch(location.search, next) }, { replace: true });
+  const changeSection = (next: SalesSection) => navigate({ search: salesSectionSearch(location.search, next, inquiryId) }, { replace: true });
   // The section a quotation opens on is written into the address once, so later changes of state do not move it.
   const flowShownId = flow && salesQuotation ? flow.inquiryId : null;
   useEffect(() => {
@@ -60,7 +64,8 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
   }, [flowShownId]);
   useEffect(() => setNotice(null), [inquiryId]);
 
-  if (page.flowState === 'error' || (flow && !salesQuotation)) return <>{fallback}</>;
+  // A VIP (Eland) inquiry or a record without the path keeps the register editor.
+  if (flow && !salesQuotation) return <>{fallback}</>;
   const offerTotal =
     page.offerEnabled && offer.quotation && salesOfferPriced(offer.step) ? moneyLabel(offer.quotation.sellingPrice, offer.quotation.currency) : null;
 
@@ -82,7 +87,15 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
         <ArrowLeft className="h-4 w-4" aria-hidden />
         Back to quotations
       </button>
-      {!flow && <p className="text-[13px] text-slate-500">Loading quotation…</p>}
+      {!flow && page.flowState === 'error' && (
+        <div className="flex flex-wrap items-center gap-3 border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert" data-testid="sales-quotation-load-error">
+          <span className="flex-1">{page.flowError ?? 'This quotation could not be opened.'}</span>
+          <button type="button" className="eq-btn2" onClick={() => void page.retryFlow()}>
+            Retry
+          </button>
+        </div>
+      )}
+      {!flow && page.flowState !== 'error' && <p className="text-[13px] text-slate-500">Loading quotation…</p>}
       {flow && (
         <>
           <SalesQuotationHeader

@@ -228,7 +228,8 @@ import {
 import { isSalesQuotationRecord, recordNoun } from '../../domain/salesQuotationNumber';
 import { versionWhereNowLabel } from '../../domain/quotationFlow';
 import { GenerateQuotationHeaderButton, showHeaderGenerateQuotation } from './GenerateQuotationHeaderButton';
-import { SALES_SECTION_TABS, salesSectionTab, type SalesPageEmbed } from './salesPageEmbed';
+import { salesSectionShownTabs, salesSectionTab, type SalesPageEmbed } from './salesPageEmbed';
+import { userRoleCodes } from '../../domain/salesQuotationPage';
 import { SalesDetailsActions } from './SalesDetailsActions';
 
 interface CommercialInquiryDetailProps {
@@ -652,7 +653,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   useEffect(() => {
     if (salesSection) setTab(salesSectionTab(salesSection));
   }, [salesSection]);
-  const shows = (id: DetailTab) => (salesSection ? SALES_SECTION_TABS[salesSection].includes(id) : tab === id);
+  // On the page a section shows the detail's tabs this user's tab list allows (allowedTabIds, set below).
+  const shows = (id: DetailTab) => (salesSection ? salesSectionShownTabs(salesSection, allowedTabIds).includes(id) : tab === id);
   // Another version opens through the page's address on the Sales quotation page, in place elsewhere.
   const openVersion = (id: string) => (salesPage ? salesPage.onOpenVersion(id) : setInquiryId(id));
   const [headerForm, setHeaderForm] = useState<InquiryHeaderFormState | null>(null);
@@ -1104,9 +1106,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   // A Sales representative (not a manager, administrator or Costing user) on a Sales quotation: no Costing
   // workbench or Audit Trail tab.
   const salesRepresentativeOnly = useMemo(() => {
-    const roles = new Set(
-      [...(currentUser?.roles || []), currentUser?.role || ''].map((r) => String(r).trim().toUpperCase().replace(/[\s-]+/g, '_'))
-    );
+    const roles = userRoleCodes(currentUser);
     return (
       roles.has('SALES_REPRESENTATIVE') &&
       !roles.has('SALES_MANAGER') &&
@@ -3102,7 +3102,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         );
       })()}
 
-      <div id="inquiry-workspace" className="eq-panel eq-panel-in overflow-hidden" hidden={Boolean(salesSection) && SALES_SECTION_TABS[salesSection!].length === 0}>
+      <div id="inquiry-workspace" className="eq-panel eq-panel-in overflow-hidden" hidden={Boolean(salesSection) && salesSectionShownTabs(salesSection!, allowedTabIds).length === 0}>
         {/* Item 9.4 / 10.7: the shared Tabs bar (sliding underline), the same for customer and staff. */}
         {!salesPage && (
         <Tabs

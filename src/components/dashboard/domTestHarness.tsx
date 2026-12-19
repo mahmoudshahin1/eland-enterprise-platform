@@ -93,8 +93,11 @@ export function installDom(user: TestUser, route: FetchRoute): { calls: FetchCal
   };
 }
 
-/** Mounts the screen at `url`, signed in, and returns helpers that find and press elements. */
-export async function mount(element: React.ReactElement, url: string) {
+/**
+ * Mounts the screen at `url`, signed in, and returns helpers that find and press elements. `url` may also be a
+ * location with router state ({ pathname, search, state }), as navigate(path, { state }) opens a screen.
+ */
+export async function mount(element: React.ReactElement, url: string | { pathname: string; search?: string; state?: unknown }) {
   const { createRoot } = await import('react-dom/client');
   const { act } = await import('react');
   const { AuthProvider } = await import('../../context/AuthContext');

@@ -20,6 +20,8 @@ const pathOf = (url: string) => url.split('?')[0];
 
 function route(call: FetchCall) {
   const p = pathOf(call.url);
+  // q1 is a record the Technical Office path does not take (as a VIP inquiry): the register's editor opens it.
+  if (p === '/api/quotation-flow/quotations/q1') return { body: { inquiryId: 'q1', recordNoun: 'Inquiry', onTechnicalOfficePath: false, isCurrent: true, stage: 'SALES', toStatus: 'NOT_SENT', availableActions: [], events: [], versions: [] } };
   if (p === '/api/quotation-flow/sales/quotations') return { body: { page: 1, pageSize: 25, total: 0, rows: [] } };
   if (p === '/api/sales-workbench') return { body: { requests: [], statusCounts: { all: 2 }, canAssign: false } };
   return undefined;
@@ -64,8 +66,8 @@ describe('Sales page tabs (item 29)', { skip }, () => {
   it('old ?tab= links still open the same place', async () => {
     const dom = installDom(salesRep, route);
     restore = dom.restore;
-    // R2: the old Technical Office path link opens the quotation itself (its page; here the server has no path for
-    // it, so the register's editor), not the list.
+    // R2: the old Technical Office path link opens the quotation itself (its page; here the path does not take the
+    // record, so the register's editor), not the list.
     let ui = await mount(<SalesQuotations />, '/internal/quotations?tab=technical_path&inquiry=q1');
     assert.equal(tabs(ui).find((t) => t.selected)?.label, 'Quotations');
     assert.equal(ui.host.querySelector('[data-testid="sales-quotations-list"]'), null);

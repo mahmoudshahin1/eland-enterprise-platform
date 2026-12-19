@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { departmentAnswers } from '../../domain/salesQuotationPage';
+import { departmentAnswers, salesPathResults, type SalesPathResult } from '../../domain/salesQuotationPage';
 import { flowErrorMessage, quotationFlowApi, type QuotationFile, type QuotationFlowDetail } from '../../services/quotationFlowApiService';
 import { FlowTracker } from '../quotation-flow/FlowTracker';
 import { DEPARTMENT_LABEL } from '../quotation-flow/FlowTrackerModel';
@@ -7,8 +7,33 @@ import { TechQuoteChat } from '../quotation-flow/TechQuotePanels';
 
 const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
 
+const RESULT_TONE: Record<string, string> = {
+  released: 'text-green-800',
+  done: 'text-green-800',
+  returned: 'text-[#f05335]',
+  rejected: 'text-red-700',
+};
+
+/** One result line: the state in words, who took the step and when (shown with or without a comment). */
+const ResultRow: React.FC<{ title: string; result: SalesPathResult<string>; testId: string }> = ({ title, result, testId }) => (
+  <div className="py-2" data-testid={testId} data-state={result.state}>
+    <dt className="text-[12px] font-semibold uppercase tracking-wide text-[#3373b5]">{title}</dt>
+    <dd className="text-[13px]">
+      <span className={`font-bold ${RESULT_TONE[result.state] ?? 'text-[#002f60]'}`}>{result.label}</span>
+      {result.by && (
+        <span className="text-slate-600">
+          {' · '}
+          {result.byVerb} {result.by}
+        </span>
+      )}
+      {result.at && <span className="text-slate-600"> · {when(result.at)}</span>}
+    </dd>
+  </div>
+);
+
 /**
- * Technical Office & Costing: what they answered and said (returns, rejections, release notes, Costing replies),
+ * Technical Office & Costing: first the results stated plainly (the Technical Office's and Costing's, by whom and
+ * when), then what they answered and said (returns, rejections, release notes, Costing replies),
  * the drums and containers they planned, the quotation's files, the chat with them, and the progress tracker.
  */
 export const SalesTechnicalCostingSection: React.FC<{
@@ -20,6 +45,7 @@ export const SalesTechnicalCostingSection: React.FC<{
 }> = ({ token, flow, files, filesError, onOpenVersion }) => {
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const answers = departmentAnswers(flow.events);
+  const results = salesPathResults(flow);
   const summary = flow.technicalSummary;
 
   const download = async (file: QuotationFile) => {
@@ -40,6 +66,13 @@ export const SalesTechnicalCostingSection: React.FC<{
           <span className="mt-1 block text-slate-600">Send it again, or copy it to a new version to change its lines.</span>
         </div>
       )}
+      <section className="eq-card p-4" aria-labelledby="sales-results-title" data-testid="sales-path-results">
+        <h3 id="sales-results-title" className="mb-1 font-bold text-[#002f60]">Results · V{flow.versionNo}</h3>
+        <dl className="grid gap-x-6 divide-y divide-[#ccdcec] sm:grid-cols-2 sm:divide-y-0">
+          <ResultRow title="Technical Office" result={results.technicalOffice} testId="sales-result-technical-office" />
+          <ResultRow title="Costing" result={results.costing} testId="sales-result-costing" />
+        </dl>
+      </section>
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="space-y-4">
           <section className="eq-card p-4" aria-labelledby="sales-answers-title">

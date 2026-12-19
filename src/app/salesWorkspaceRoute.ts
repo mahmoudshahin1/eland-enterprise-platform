@@ -71,3 +71,19 @@ export function salesListSearch(selectedInquiryId: string | null): string {
 export function salesViewSearch(view: SalesView): string {
   return `?tab=${view}`;
 }
+
+/**
+ * A quotation handed over in the router state (CRM, notifications, Technical Office dashboards open it with
+ * navigate(path, { state: { inquiryId } })) is written into the address, so it survives the quotation page's own
+ * address changes (its section) and a reload. Returns the address to replace the current one with, or null when
+ * the address already names the quotation or the state does not open one.
+ */
+export function salesStateInquirySearch(search: string, stateInquiryId: string | null | undefined): string | null {
+  if (!stateInquiryId) return null;
+  const p = new URLSearchParams(search);
+  if (p.get('inquiry')) return null;
+  if (salesWorkspaceRoute(search, stateInquiryId).editInquiryId !== stateInquiryId) return null;
+  p.delete('selected');
+  p.set('inquiry', stateInquiryId);
+  return `?${p.toString()}`;
+}

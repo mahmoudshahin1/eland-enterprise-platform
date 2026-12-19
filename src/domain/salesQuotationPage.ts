@@ -3,6 +3,7 @@
  * gets the page, and the one next step for the signed-in Sales user. The page only renders these answers; the
  * server still decides every step (availableActions, copy access, offer readiness) and checks it again.
  */
+import { normalizeRoleCodes } from './internalNavPolicy';
 
 /** The V2 offer's next step (the same values as the offer panel's quotationNextStep). */
 export type QuotationNextStep = 'CREATE_DRAFT' | 'PRICE' | 'APPROVE' | 'ISSUE' | 'DONE';
@@ -60,14 +61,24 @@ export function defaultSalesSection(flow: SalesFlowState): SalesSection {
   return 'technical';
 }
 
+/** The signed-in user's role codes, normalised the one way the app does it (normalizeRoleCodes). */
+export function userRoleCodes(user: { roles?: readonly string[] | null; role?: string | null } | null | undefined): Set<string> {
+  if (!user) return new Set();
+  return new Set(normalizeRoleCodes([...(user.roles || []), user.role || '']));
+}
+
 /**
  * Who gets the page: a Sales representative or Sales manager. Everyone else (Costing, Finance, an administrator
  * without a Sales role, ...) keeps the register page as it is.
  */
 export function isSalesStaff(user: { roles?: readonly string[] | null; role?: string | null } | null | undefined): boolean {
-  if (!user) return false;
-  const roles = new Set([...(user.roles || []), user.role || ''].map((r) => String(r).trim().toUpperCase().replace(/[\s-]+/g, '_')));
+  const roles = userRoleCodes(user);
   return roles.has('SALES_REPRESENTATIVE') || roles.has('SALES_MANAGER');
+}
+
+/** A quotation Sales made, on the Technical Office path (the flow detail says so): the only record the page is for. */
+export function isSalesPathQuotation(flow: { onTechnicalOfficePath: boolean; recordNoun?: 'Quotation' | 'Inquiry' } | null | undefined): boolean {
+  return Boolean(flow && flow.onTechnicalOfficePath && flow.recordNoun === 'Quotation');
 }
 
 export type SalesFlowSend = 'send_to_technical_office' | 'send_to_costing';
@@ -130,15 +141,15 @@ export interface SalesSteps {
 }
 
 /** The offer step the header offers, after the Approve pricing rule (D2): none while waiting, Price for REPRICE. */
-function offerStepFor(input: SalesStepsInput): { step: SalesOfferStep | null; note: string | null } {
+function offerStepFor(input: SalesStepsInput): { step: SalesOfferStep | null; note: string | null; waiting: boolean } {
   const step = input.offerStep;
-  if (!step || step === 'DONE') return { step: null, note: null };
-  if (step !== 'APPROVE') return { step, note: null };
+  if (!step || step === 'DONE') return { step: null, note: null, waiting: false };
+  if (step !== 'APPROVE') return { step, note: null, waiting: false };
   const view = input.offerApprove?.view ?? 'BUTTON';
   const note = input.offerApprove?.text?.trim() || null;
-  if (view === 'WAITING') return { step: null, note };
-  if (view === 'REPRICE') return { step: 'PRICE', note };
-  return { step, note: null };
+  if (view === 'WAITING') return { step: null, note, waiting: true };
+  if (view === 'REPRICE') return { step: 'PRICE', note, waiting: false };
+  return { step, note: null, waiting: false };
 }
 
 export function salesQuotationSteps(input: SalesStepsInput): SalesSteps {
@@ -150,10 +161,14 @@ export function salesQuotationSteps(input: SalesStepsInput): SalesSteps {
 
   const steps: SalesStep[] = [];
   let offerNote: string | null = null;
+  // Waiting for a Sales manager to approve the pricing: the offer is the work, so nothing else takes the primary
+  // place (a send stays beside it, never instead of the waiting line).
+  let waitingForApproval = false;
   if (input.salesOrder.canCreate) steps.push({ kind: 'sales_order', label: input.salesOrder.label });
   if (flow.stage === 'SALES' && salesCostingDone(flow)) {
-    const { step, note } = offerStepFor(input);
+    const { step, note, waiting } = offerStepFor(input);
     offerNote = note;
+    waitingForApproval = waiting;
     if (step) {
       steps.push({
         kind: 'offer',
@@ -167,6 +182,7 @@ export function salesQuotationSteps(input: SalesStepsInput): SalesSteps {
     for (const action of SENDS) if (flow.availableActions.includes(action)) steps.push({ kind: 'flow', action, label: SALES_STEP_LABEL[action] });
   }
   if (copy) steps.push(copy);
+  if (waitingForApproval && !steps.some((st) => st.kind === 'offer')) return { primary: null, others: steps, offerNote };
   const [primary = null, ...others] = steps;
   // Copy is never the first step on the current version: it is offered beside the work, not instead of it.
   if (primary?.kind === 'copy') return { primary: null, others: [primary, ...others], offerNote };
@@ -208,4 +224,104 @@ export function departmentAnswers<T extends SalesFlowEvent>(events: readonly T[]
   return events
     .filter((e) => ANSWERING_DEPARTMENTS.has(e.department) && Boolean((e.comment && e.comment.trim()) || e.answer))
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+}
+
+/** The Technical Office's result on this version, as the page states it (with or without a comment). */
+export type TechnicalOfficeResultState = 'not_sent' | 'with_technical_office' | 'released' | 'returned' | 'rejected';
+/** Costing's result on this version. */
+export type CostingResultState = 'not_yet' | 'at_costing' | 'question' | 'done';
+
+export interface SalesPathResult<S extends string> {
+  state: S;
+  label: string;
+  /** Who took the step that gave this result ("Released by", "Sent by" ...), and when (null while nobody has). */
+  byVerb: string;
+  by: string | null;
+  at: string | null;
+  comment: string | null;
+}
+
+export interface SalesPathResults {
+  technicalOffice: SalesPathResult<TechnicalOfficeResultState>;
+  costing: SalesPathResult<CostingResultState>;
+}
+
+const TO_RESULT_ACTION: Partial<Record<string, TechnicalOfficeResultState>> = {
+  release: 'released',
+  return_to_sales: 'returned',
+  reject: 'rejected',
+};
+const TO_RESULT_STATUS: Partial<Record<string, TechnicalOfficeResultState>> = {
+  RELEASED: 'released',
+  RETURNED_TO_SALES: 'returned',
+  REJECTED: 'rejected',
+};
+const TO_RESULT_LABEL: Record<TechnicalOfficeResultState, string> = {
+  not_sent: 'Not sent to the Technical Office yet',
+  with_technical_office: 'With the Technical Office',
+  released: 'Released',
+  returned: 'Returned to Sales',
+  rejected: 'Rejected',
+};
+const COSTING_RESULT_LABEL: Record<CostingResultState, string> = {
+  not_yet: 'Not at Costing yet',
+  at_costing: 'At Costing',
+  question: 'Question with Costing',
+  done: 'Costing done',
+};
+
+function newestOf<T extends SalesFlowEvent>(events: readonly T[], test: (e: T) => boolean): T | null {
+  let found: T | null = null;
+  for (const e of events) if (test(e) && (!found || e.createdAt > found.createdAt)) found = e;
+  return found;
+}
+
+const BY_VERB: Record<TechnicalOfficeResultState | CostingResultState, string> = {
+  not_sent: '',
+  with_technical_office: 'Sent by',
+  released: 'Released by',
+  returned: 'Returned by',
+  rejected: 'Rejected by',
+  not_yet: '',
+  at_costing: 'Released to Costing by',
+  question: 'Asked by',
+  done: 'Done by',
+};
+
+function resultOf<S extends TechnicalOfficeResultState | CostingResultState>(state: S, label: string, event: SalesFlowEvent | null): SalesPathResult<S> {
+  return { state, label, byVerb: BY_VERB[state], by: event ? event.actorName ?? 'System' : null, at: event?.createdAt ?? null, comment: event?.comment?.trim() || null };
+}
+
+/**
+ * The results the Sales page states on its Technical Office & Costing section, from the version's place on the path
+ * and its steps: the Technical Office's (released, returned or rejected, by whom and when) and Costing's (at
+ * Costing, a question with Costing, or done, by whom and when). Shown whether or not a comment was given.
+ */
+export function salesPathResults(flow: SalesFlowState & { versionNo: number; events: readonly SalesFlowEvent[] }): SalesPathResults {
+  const events = flow.events.filter((e) => e.versionNo === flow.versionNo);
+  const toState: TechnicalOfficeResultState =
+    TO_RESULT_STATUS[flow.toStatus] ?? (flow.toStatus === 'NOT_SENT' ? 'not_sent' : 'with_technical_office');
+  const toEvent =
+    toState === 'not_sent'
+      ? null
+      : toState === 'with_technical_office'
+        ? newestOf(events, (e) => e.action === 'send_to_technical_office')
+        : newestOf(events, (e) => TO_RESULT_ACTION[e.action] === toState);
+  const technicalOffice = resultOf(toState, TO_RESULT_LABEL[toState], toEvent);
+
+  let costingState: CostingResultState = 'not_yet';
+  let costingEvent: SalesFlowEvent | null = null;
+  if (flow.toStatus === 'RELEASED') {
+    if (flow.stage === 'COSTING') {
+      costingState = 'at_costing';
+      costingEvent = newestOf(events, (e) => e.action === 'release');
+    } else if (flow.stage === 'COSTING_QUESTION') {
+      costingState = 'question';
+      costingEvent = newestOf(events, (e) => e.action === 'send_to_costing');
+    } else {
+      costingEvent = newestOf(events, (e) => e.action === 'costing_complete');
+      if (costingEvent) costingState = 'done';
+    }
+  }
+  return { technicalOffice, costing: resultOf(costingState, COSTING_RESULT_LABEL[costingState], costingEvent) };
 }
