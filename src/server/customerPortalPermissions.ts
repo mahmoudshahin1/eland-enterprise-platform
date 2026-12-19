@@ -1,6 +1,7 @@
 import { getPrisma } from './db';
 import { RequestActor } from './auth';
 import { issue } from '../platform/errors/domainError';
+import { ACTIVE_COMPANY_LINK } from './customerCompanyStatus';
 
 export const CUSTOMER_PORTAL_PERMISSION_PREFIX = 'CUSTOMER_PORTAL:';
 
@@ -44,7 +45,8 @@ export async function resolveCustomerPortalPermissions(actor: RequestActor): Pro
   const prisma = getPrisma();
   if (!prisma) return [];
   const links = await prisma.customerUser.findMany({
-    where: { userAccountId: actor.id, status: 'ACTIVE' },
+    // A6: only links whose company is ACTIVE give portal permissions.
+    where: { userAccountId: actor.id, ...ACTIVE_COMPANY_LINK },
     select: { permissions: { where: { active: true }, select: { permissionCode: true } } },
   });
   return [...new Set(links.flatMap((link) => link.permissions.map((permission) => permission.permissionCode)))];

@@ -4,6 +4,7 @@ import { deriveLegacyPermissions } from '../domain/rbacCompatibility';
 import { permissionCode } from '../domain/permissionCatalog';
 import { randomBytes } from 'node:crypto';
 import { DEV_JWT_SECRET_MARKER } from './seedPasswordPolicy';
+import { ACTIVE_COMPANY_LINK } from './customerCompanyStatus';
 
 export const MIN_PRODUCTION_JWT_SECRET_LENGTH = 32;
 
@@ -124,11 +125,14 @@ export async function hydrateActorFromDatabase(actor: RequestActor): Promise<Req
             },
           },
         },
-        customerUsers: { where: { status: 'ACTIVE' }, include: { customer: true } },
+        // A6: a link counts only when the link and its company are ACTIVE (company status controls access).
+        customerUsers: { where: ACTIVE_COMPANY_LINK, include: { customer: true } },
       },
     });
     if (!user) {
-      // Increment 1–11 / unit-test JWTs: no UserAccount row, claims stay as signed.
+      // A6: a session-bound customer token whose account cannot be read back keeps no access (fail closed).
+      if (actor.userType === 'customer' && actor.sessionId) return {};
+      // Increment 1–11 / unit-test JWTs (no session id): no UserAccount row, claims stay as signed.
       return actor;
     }
     if (!actor.sessionId || !(await sessionIsActive(actor.sessionId, user.id))) {

@@ -7,6 +7,7 @@ import { permissionCode, PERMISSION_CATALOG, INITIAL_ROLES, SYSTEM_ADMIN_ROLE_CO
 import { JWT_SECRET, JWT_ISSUER, JWT_AUDIENCE, RequestActor } from './auth';
 import { seedGovernedElandCustomer, seedStandardTestCustomer, reconcileCommercialCustomerMasters } from './customerMigration';
 import { timingSafeEqual } from 'node:crypto';
+import { ACTIVE_COMPANY_LINK, companyInactiveSignInError, customerCompanyIsInactive } from './customerCompanyStatus';
 import {
   isInsecureSeedPassword,
   isWeakProductionAdminPassword,
@@ -528,6 +529,13 @@ export async function loginWithPassword(emailOrUsername: string, password: strin
   const ok = await verifyPassword(password, user!.passwordHash);
   if (!ok) await fail(user!.id);
 
+  // A6: a customer user of an INACTIVE company cannot sign in. Checked after the password, so the company's
+  // status is told only to the account's owner; the account itself is not changed.
+  if (await customerCompanyClosesAccess(user!.id, user!.userType)) {
+    await writeAudit({ entity: 'UserAccount', entityId: user!.id, action: 'LOGIN_FAILURE', message: 'Customer company is inactive' });
+    throw companyInactiveSignInError();
+  }
+
   const refreshed = await prisma.userAccount.update({
     where: { id: user!.id },
     data: { lastLoginAt: new Date(), failedLoginAttempts: 0 },
@@ -561,8 +569,29 @@ export async function refreshSession(refreshToken: string) {
     await prisma.userSession.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
     throw Object.assign(new Error('Account is not permitted to refresh a session.'), { code: 'UNAUTHORIZED', http: 401 });
   }
+  // A6: a customer user of an INACTIVE company gets no new tokens; the refresh session is revoked.
+  if (await customerCompanyClosesAccess(session.user.id, session.user.userType)) {
+    await prisma.userSession.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
+    await writeAudit({ entity: 'UserSession', entityId: session.id, action: 'REFRESH_REFUSED', message: 'Customer company is inactive' });
+    throw companyInactiveSignInError();
+  }
   await prisma.userSession.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
   return issueTokens(session.user);
+}
+
+/**
+ * A6: true when the user is a customer user whose company is INACTIVE (an ACTIVE link to an INACTIVE company and
+ * no ACTIVE link to an ACTIVE company). Staff, users with an ACTIVE company and users with no link are not refused here.
+ */
+export async function customerCompanyClosesAccess(userId: string, userType: string | null | undefined): Promise<boolean> {
+  if (userType !== 'customer') return false;
+  const prisma = getPrisma();
+  if (!prisma) return false;
+  const links = await prisma.customerUser.findMany({
+    where: { userAccountId: userId, status: 'ACTIVE' },
+    select: { status: true, customer: { select: { status: true } } },
+  });
+  return customerCompanyIsInactive({ userType, links });
 }
 
 export async function revokeRefreshToken(refreshToken: string) {
@@ -614,8 +643,9 @@ async function withCustomerMasterChrome<T extends Record<string, unknown>>(
       customerCode: fallbackCustomerId || undefined,
     };
   }
+  // A6: a link counts only when the link and its company are ACTIVE.
   const links = await prisma.customerUser.findMany({
-    where: { userAccountId: userId, status: 'ACTIVE' },
+    where: { userAccountId: userId, ...ACTIVE_COMPANY_LINK },
     include: { customer: true },
     orderBy: { assignedAt: 'asc' },
   });
@@ -657,7 +687,7 @@ export async function getMe(userId: string) {
   }
   const user = await prisma.userAccount.findUnique({
     where: { id: userId },
-    include: { roles: { include: { role: true } }, customerUsers: { where: { status: 'ACTIVE' }, include: { customer: true } } },
+    include: { roles: { include: { role: true } }, customerUsers: { where: ACTIVE_COMPANY_LINK, include: { customer: true } } },
   });
   if (!user) return null;
   const codes = await loadPermissionCodes(user.id);

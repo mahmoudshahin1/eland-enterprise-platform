@@ -12,6 +12,8 @@ import {
 import { hashPassword } from '../domain/passwordService';
 import { appendServerAudit } from './serverAudit';
 import { customerShippingIsRestricted } from './customerShippingPolicy';
+import { ACTIVE_COMPANY_LINK } from './customerCompanyStatus';
+import { accessoriesAreRestricted, customerAccessoryPolicies, customerShippingPolicies } from './customerPolicyLookups';
 import { listAccessories } from './accessoryRepository';
 import { listCustomerDocuments } from './customerDocumentRepository';
 import { customerScopeGateDenial } from './customerScope';
@@ -45,7 +47,7 @@ async function requireCustomerOwnerManager(actor: RequestActor, res: Response) {
     return null;
   }
   const link = await prisma.customerUser.findFirst({
-    where: { userAccountId: actor.id, customerId: { in: scope }, status: 'ACTIVE' },
+    where: { userAccountId: actor.id, customerId: { in: scope }, ...ACTIVE_COMPANY_LINK },
     include: { customer: { select: { id: true, code: true, ownersCanManageUsers: true } } },
   });
   if (!link || link.customerRole !== 'OWNER' || !link.customer.ownersCanManageUsers) {
@@ -112,8 +114,8 @@ customerPortalRouter.get('/accessories', async (req, res) => {
     const prisma = getPrisma();
     const ids = requireCustomerScope(actor, res);
     if (!ids) return;
-    const policies = ids.length ? await prisma?.customer.findMany({ where: { id: { in: ids }, status: 'ACTIVE' }, select: { accessoryPolicy: true } }) : [];
-    const restricted = policies && policies.length > 0 && policies.every((p) => p.accessoryPolicy === 'RESTRICTED');
+    // A6: the company's accessory policy applies whatever its status.
+    const restricted = prisma ? accessoriesAreRestricted(await customerAccessoryPolicies(prisma, ids)) : false;
     if (!restricted) return res.json({ accessories: await listAccessories(true), restricted: false });
     const assignments = await prisma?.customerAccessoryAssignment.findMany({ where: { customerId: { in: ids }, available: true }, include: { accessory: true }, orderBy: { accessoryCode: 'asc' } });
     res.json({ accessories: (assignments || []).map((a) => a.accessory), restricted: true });
@@ -387,9 +389,8 @@ customerPortalRouter.get('/destination-ports', async (req, res) => {
     const prisma = getPrisma();
     const scope = requireCustomerScope(actor, res);
     if (!scope) return;
-    const policies = prisma && scope.length
-      ? await prisma.customer.findMany({ where: { id: { in: scope }, status: 'ACTIVE' }, select: { shippingPolicy: true } })
-      : [];
+    // A6: the company's shipping policy applies whatever its status.
+    const policies = prisma ? await customerShippingPolicies(prisma, scope) : [];
     const restricted = customerShippingIsRestricted(policies);
     if (restricted) {
       const combinations = (await Promise.all(scope.map((customerId) => listCustomerDeliveryCombinations(customerId)))).flat();

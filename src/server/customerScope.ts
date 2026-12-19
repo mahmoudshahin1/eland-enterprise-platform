@@ -2,6 +2,7 @@ import { getPrisma } from './db';
 import { RequestActor } from './auth';
 import { DomainError, issue } from '../platform/errors/domainError';
 import { writeAudit } from './identityService';
+import { ACTIVE_COMPANY_LINK } from './customerCompanyStatus';
 import {
   activeLinkCountDenial,
   customerScopeForbidden,
@@ -96,7 +97,8 @@ async function deriveCustomerScope(actor: RequestActor): Promise<CustomerScope> 
     .then(async (account) => ({
       account,
       links: await prisma.customerUser.findMany({
-        where: { userAccountId: actor.id, status: 'ACTIVE' },
+        // A6: a link counts only when the link and its company are ACTIVE.
+        where: { userAccountId: actor.id, ...ACTIVE_COMPANY_LINK },
         include: { customer: true },
       }),
     }))
@@ -224,7 +226,7 @@ export async function resolveCustomerMasterIdForActor(actor: RequestActor): Prom
   if (identityKeys.length === 0) return null;
   const account = await prisma.userAccount.findFirst({
     where: { OR: [{ id: { in: identityKeys } }, { email: { in: identityKeys } }] },
-    include: { customerUsers: { where: { status: 'ACTIVE' } } },
+    include: { customerUsers: { where: ACTIVE_COMPANY_LINK } },
   });
   if (!account) return null;
   const assigned = uniqueNonEmpty(account.customerUsers.map((row) => row.customerId));

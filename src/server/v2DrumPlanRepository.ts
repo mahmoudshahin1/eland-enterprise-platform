@@ -21,6 +21,7 @@ import {
 } from '../domain/v2DrumPlanService';
 import type { DrumMasterForOptimization } from '../domain/drumOptimizationService';
 import { filterDrumsByCompatibility } from '../domain/drumCompatibility';
+import { customerDrumPolicies, drumsAreAssignedOnly } from './customerPolicyLookups';
 import {
   loadV2InquiryScoped,
   getV2Inquiry,
@@ -70,10 +71,8 @@ export async function loadActiveDrums(actor?: RequestActor, compatibilityContext
   let assignedOnlyCustomerIds: string[] | null = null;
   if (actor?.userType === 'customer') {
     const ids = actor.customerMasterIds ?? [];
-    const policies = ids.length
-      ? await prisma.customer.findMany({ where: { id: { in: ids }, status: 'ACTIVE' }, select: { drumPolicy: true } })
-      : [];
-    if (policies.length > 0 && policies.every((p) => p.drumPolicy === 'ASSIGNED_ONLY')) assignedOnlyCustomerIds = ids;
+    // A6: the company's drum policy applies whatever its status.
+    if (drumsAreAssignedOnly(await customerDrumPolicies(prisma, ids))) assignedOnlyCustomerIds = ids;
   }
   const rows = await prisma.drumMaster.findMany({
     where: {
