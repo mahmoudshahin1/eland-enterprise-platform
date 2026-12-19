@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ACTION_LABEL as ACTION_DONE_LABEL } from '../../domain/quotationFlow';
-import { SALES_SECTIONS, defaultSalesSection, salesSectionFromSearch, type SalesSection, type SalesStep } from '../../domain/salesQuotationPage';
+import { SALES_SECTIONS, defaultSalesSection, salesOfferPriced, salesSectionFromSearch, type SalesSection, type SalesStep } from '../../domain/salesQuotationPage';
+import { moneyLabel } from '../cable-configurator/v2/components/quotationSectionSteps';
 import type { FlowAction } from '../../services/quotationFlowApiService';
 import type { SystemNotification } from '../../types';
 import { Tabs } from '../ui/Tabs';
@@ -60,6 +61,8 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
   useEffect(() => setNotice(null), [inquiryId]);
 
   if (page.flowState === 'error' || (flow && !salesQuotation)) return <>{fallback}</>;
+  const offerTotal =
+    page.offerEnabled && offer.quotation && salesOfferPriced(offer.step) ? moneyLabel(offer.quotation.sellingPrice, offer.quotation.currency) : null;
 
   const runStep = async (step: SalesStep) => {
     setNotice(null);
@@ -82,7 +85,14 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
       {!flow && <p className="text-[13px] text-slate-500">Loading quotation…</p>}
       {flow && (
         <>
-          <SalesQuotationHeader flow={flow} steps={steps} busy={offer.loading || salesOrder.busy} onStep={(s) => void runStep(s)} />
+          <SalesQuotationHeader
+            flow={flow}
+            steps={steps}
+            customerReference={page.record?.inquiry.customerReference ?? null}
+            offerTotal={offerTotal}
+            busy={offer.loading || salesOrder.busy}
+            onStep={(s) => void runStep(s)}
+          />
           {notice && (
             <p className="border border-green-200 bg-green-50 px-3 py-2 text-[13px] text-green-800" role="status">
               {notice}

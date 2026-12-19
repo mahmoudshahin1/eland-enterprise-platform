@@ -91,10 +91,18 @@ export const SALES_STEP_LABEL = {
 
 const SENDS: readonly SalesFlowSend[] = ['send_to_technical_office', 'send_to_costing'];
 
+/**
+ * The Approve pricing step for this user (D2), as the offer panel decides it (approveStepView): the button, a
+ * waiting line (a Sales manager approves), or Price again first (nobody knows who priced the draft).
+ */
+export type OfferApproveView = 'BUTTON' | 'WAITING' | 'REPRICE' | null;
+
 export interface SalesStepsInput {
   flow: SalesFlowState;
   /** The offer's next step for this user, or null when the offer is not this user's to make (or not loaded). */
   offerStep: QuotationNextStep | null;
+  /** At Approve pricing: who approves, and the line to show when it is not this user (the server's words). */
+  offerApprove?: { view: OfferApproveView; text: string | null };
   /** Readiness for the offer step (Issue is pressed only when ready). Null while not known. */
   offerReady: boolean | null;
   /** Copy to new version is offered (the register's and the server's copy rules); with the reason it would be refused. */
@@ -111,23 +119,49 @@ export interface SalesStepsInput {
  *   pricing, Issue), then Send to Technical Office, then Send to Costing;
  * - Copy to new version on the current version stays a second step.
  */
-export function salesQuotationSteps(input: SalesStepsInput): { primary: SalesStep | null; others: SalesStep[] } {
+export interface SalesSteps {
+  primary: SalesStep | null;
+  others: SalesStep[];
+  /**
+   * A line about the offer step instead of (or beside) its button: at Approve pricing, "waiting for a Sales manager"
+   * for the owner or whoever priced it, or why the draft is priced again first.
+   */
+  offerNote: string | null;
+}
+
+/** The offer step the header offers, after the Approve pricing rule (D2): none while waiting, Price for REPRICE. */
+function offerStepFor(input: SalesStepsInput): { step: SalesOfferStep | null; note: string | null } {
+  const step = input.offerStep;
+  if (!step || step === 'DONE') return { step: null, note: null };
+  if (step !== 'APPROVE') return { step, note: null };
+  const view = input.offerApprove?.view ?? 'BUTTON';
+  const note = input.offerApprove?.text?.trim() || null;
+  if (view === 'WAITING') return { step: null, note };
+  if (view === 'REPRICE') return { step: 'PRICE', note };
+  return { step, note: null };
+}
+
+export function salesQuotationSteps(input: SalesStepsInput): SalesSteps {
   const { flow } = input;
   const copy: SalesStep | null = input.copy.offered
     ? { kind: 'copy', label: SALES_STEP_LABEL.copy, disabledReason: input.copy.blockedReason }
     : null;
-  if (!flow.isCurrent) return { primary: copy, others: [] };
+  if (!flow.isCurrent) return { primary: copy, others: [], offerNote: null };
 
   const steps: SalesStep[] = [];
+  let offerNote: string | null = null;
   if (input.salesOrder.canCreate) steps.push({ kind: 'sales_order', label: input.salesOrder.label });
-  if (flow.stage === 'SALES' && salesCostingDone(flow) && input.offerStep && input.offerStep !== 'DONE') {
-    const step = input.offerStep;
-    steps.push({
-      kind: 'offer',
-      step,
-      label: SALES_STEP_LABEL[step],
-      disabledReason: step === 'ISSUE' && input.offerReady !== true ? 'Not ready to issue yet. The Offer section says why.' : null,
-    });
+  if (flow.stage === 'SALES' && salesCostingDone(flow)) {
+    const { step, note } = offerStepFor(input);
+    offerNote = note;
+    if (step) {
+      steps.push({
+        kind: 'offer',
+        step,
+        label: SALES_STEP_LABEL[step],
+        disabledReason: step === 'ISSUE' && input.offerReady !== true ? 'Not ready to issue yet. The Offer section says why.' : null,
+      });
+    }
   }
   if (flow.stage === 'SALES') {
     for (const action of SENDS) if (flow.availableActions.includes(action)) steps.push({ kind: 'flow', action, label: SALES_STEP_LABEL[action] });
@@ -135,8 +169,13 @@ export function salesQuotationSteps(input: SalesStepsInput): { primary: SalesSte
   if (copy) steps.push(copy);
   const [primary = null, ...others] = steps;
   // Copy is never the first step on the current version: it is offered beside the work, not instead of it.
-  if (primary?.kind === 'copy') return { primary: null, others: [primary, ...others] };
-  return { primary, others };
+  if (primary?.kind === 'copy') return { primary: null, others: [primary, ...others], offerNote };
+  return { primary, others, offerNote };
+}
+
+/** The offer is priced (waiting for approval, approved or issued): its total is shown in the page header. */
+export function salesOfferPriced(step: QuotationNextStep | null | undefined): boolean {
+  return step === 'APPROVE' || step === 'ISSUE' || step === 'DONE';
 }
 
 /** A stable key for a step (button keys and test ids). */

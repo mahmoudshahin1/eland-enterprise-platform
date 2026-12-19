@@ -1,6 +1,6 @@
 import React from 'react';
 import type { QuotationFlowDetail } from '../../services/quotationFlowApiService';
-import { salesStepKey, type SalesStep } from '../../domain/salesQuotationPage';
+import { salesStepKey, type SalesStep, type SalesSteps } from '../../domain/salesQuotationPage';
 import { KeyFacts } from '../ui/KeyFacts';
 import { PriorityBadge, StatusText, toStatusTone } from '../quotation-flow/FlowBits';
 import { salesWhereNow } from '../quotation-flow/SalesTechnicalPathWorkspace';
@@ -12,11 +12,15 @@ import { salesWhereNow } from '../quotation-flow/SalesTechnicalPathWorkspace';
  */
 export const SalesQuotationHeader: React.FC<{
   flow: QuotationFlowDetail;
-  steps: { primary: SalesStep | null; others: SalesStep[] };
+  steps: SalesSteps;
+  /** The customer's own reference, when the quotation has one. */
+  customerReference?: string | null;
+  /** The offer's total once priced ("12,500.00 USD"), else null. */
+  offerTotal?: string | null;
   /** A step is running (the buttons wait). */
   busy: boolean;
   onStep: (step: SalesStep) => void;
-}> = ({ flow, steps, busy, onStep }) => {
+}> = ({ flow, steps, customerReference, offerTotal, busy, onStep }) => {
   const owner = flow.salesOwner?.name ?? flow.salesUserName ?? null;
   const all = [...steps.others, ...(steps.primary ? [steps.primary] : [])];
   const reasons = all.map((s) => ('disabledReason' in s ? s.disabledReason : null)).filter((r): r is string => Boolean(r));
@@ -49,11 +53,18 @@ export const SalesQuotationHeader: React.FC<{
           { label: 'Project', value: flow.projectName ?? '—' },
           { label: 'Owner', value: owner ?? 'Nobody yet', testId: 'sales-quotation-owner' },
           { label: 'Region', value: flow.marketRegionLabel ?? 'Not set', tone: flow.marketRegionLabel ? 'normal' : 'attention' },
+          ...(customerReference ? [{ label: 'Customer ref', value: customerReference }] : []),
+          ...(offerTotal ? [{ label: 'Offer total', value: offerTotal, testId: 'sales-quotation-offer-total' }] : []),
         ]}
       />
       {flow.isCurrent && flow.stage === 'SALES' && flow.sendToTechnicalOfficeBlockedReason && (
         <p className="border border-[#ccdcec] bg-[#f4f8fc] px-3 py-1.5 text-[13px] text-[#002f60]" role="note" data-testid="sales-path-send-owner-only">
           {flow.sendToTechnicalOfficeBlockedReason}
+        </p>
+      )}
+      {steps.offerNote && (
+        <p className="border border-[#ccdcec] bg-[#f4f8fc] px-3 py-1.5 text-[13px] text-[#002f60]" role="note" data-testid="sales-offer-note">
+          {steps.offerNote}
         </p>
       )}
       {reasons.map((r) => (

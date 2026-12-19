@@ -9,7 +9,7 @@ import React from 'react';
 import { installDom, mount, skip, type FetchCall, type TestUser } from '../dashboard/domTestHarness';
 import { SalesQuotations } from './SalesQuotations';
 import { SalesOwnerPanel } from '../quotation-flow/SalesOwnerPanel';
-import { salesWorkspaceRoute } from '../../app/salesWorkspaceRoute';
+import { salesListSearch, salesQuotationSearch, salesWorkspaceRoute } from '../../app/salesWorkspaceRoute';
 import { internalMenuItems, isInternalMenuItemActive } from '../../app/internalNavMenu';
 import { INTERNAL_NEW_INQUIRY_PATH, internalPathForTab } from '../../app/shellRoutes';
 
@@ -64,10 +64,17 @@ describe('Sales page tabs (item 29)', { skip }, () => {
   it('old ?tab= links still open the same place', async () => {
     const dom = installDom(salesRep, route);
     restore = dom.restore;
+    // R2: the old Technical Office path link opens the quotation itself (its page; here the server has no path for
+    // it, so the register's editor), not the list.
     let ui = await mount(<SalesQuotations />, '/internal/quotations?tab=technical_path&inquiry=q1');
     assert.equal(tabs(ui).find((t) => t.selected)?.label, 'Quotations');
+    assert.equal(ui.host.querySelector('[data-testid="sales-quotations-list"]'), null);
+    await ui.waitFor(() => dom.calls.some((c) => pathOf(c.url) === '/api/quotation-flow/quotations/q1'), 'the quotation');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-quotation-editor"]')), 'the quotation opened');
+    await ui.unmount();
+
+    ui = await mount(<SalesQuotations />, '/internal/quotations?tab=quotations&selected=q1');
     assert.ok(ui.host.querySelector('[data-testid="sales-quotations-list"]'));
-    await ui.waitFor(() => dom.calls.some((c) => pathOf(c.url) === '/api/quotation-flow/quotations/q1'), 'the quotation selected in the list');
     await ui.unmount();
 
     ui = await mount(<SalesQuotations />, '/internal/quotations?tab=custom_cables');
@@ -144,7 +151,16 @@ describe('Sales address rules and sidebar highlight', () => {
     assert.equal(salesWorkspaceRoute('?tab=quotations').view, 'quotations');
     assert.equal(salesWorkspaceRoute('?tab=requests').view, 'requests');
     assert.equal(salesWorkspaceRoute('?tab=custom_cables').focusCustomCables, true);
-    assert.equal(salesWorkspaceRoute('?tab=technical_path&inquiry=q1').listInquiryId, 'q1');
+    // R2: a quotation link, old or new, opens the quotation's page; ?selected= marks it in the list.
+    assert.equal(salesWorkspaceRoute('?tab=technical_path&inquiry=q1').editInquiryId, 'q1');
+    assert.equal(salesWorkspaceRoute('?tab=technical_path&inquiry=q1').listInquiryId, null);
+    assert.equal(salesWorkspaceRoute('?tab=quotations&inquiry=q1').editInquiryId, 'q1');
+    assert.equal(salesWorkspaceRoute('?inquiry=q1&section=offer').editInquiryId, 'q1');
+    assert.deepEqual([salesWorkspaceRoute('?tab=quotations&selected=q1').editInquiryId, salesWorkspaceRoute('?tab=quotations&selected=q1').listInquiryId], [null, 'q1']);
+    assert.equal(salesWorkspaceRoute('?tab=technical_path').view, 'quotations');
+    assert.equal(salesQuotationSearch('q 1'), '?inquiry=q%201');
+    assert.equal(salesListSearch('q1'), '?tab=quotations&selected=q1');
+    assert.equal(salesListSearch(null), '?tab=quotations');
     assert.equal(salesWorkspaceRoute('?inquiry=q1').editInquiryId, 'q1');
     assert.equal(salesWorkspaceRoute('?inquiry=q1&tab=workflow').editorWorkflowTab, true);
     assert.equal(salesWorkspaceRoute('?request=r1').view, 'requests');

@@ -10,6 +10,8 @@ import { ACTION_LABEL as ACTION_DONE_LABEL } from '../../domain/quotationFlow';
 import { ACTION_LABEL, quotationFlowApi, type FlowAction, type QuotationFlowDetail } from '../../services/quotationFlowApiService';
 import { SALES_REGISTER_TITLE } from '../../domain/salesQuotationNumber';
 import { salesFiltersFromSearch } from '../dashboard/dashboardLinks';
+import { isSalesStaff } from '../../domain/salesQuotationPage';
+import { SalesQuotationPage } from '../sales-quotation/SalesQuotationPage';
 import type { SystemNotification } from '../../types';
 
 /** The sending steps the bar offers; the server's availableActions decides who may take them (owner rules). */
@@ -134,7 +136,8 @@ interface SalesQuotationsViewProps {
 
 /**
  * Quotations (feedback item 29): one list of Sales quotations with where each one is now (the Technical Office
- * path list). A quotation opens from it for editing in the register's editor, with a way back to the list.
+ * path list). For Sales staff a quotation opens on its own page (R2: SalesQuotationPage); a VIP (Eland) inquiry,
+ * a record the path cannot read, and every other role keep the register's editor, with a way back to the list.
  */
 export const SalesQuotationsView: React.FC<SalesQuotationsViewProps> = ({
   editing,
@@ -147,6 +150,7 @@ export const SalesQuotationsView: React.FC<SalesQuotationsViewProps> = ({
 }) => {
   const [open, setOpen] = useState<{ id: string | null; changeNo: number }>({ id: editing?.inquiryId ?? null, changeNo: 0 });
   useEffect(() => setOpen({ id: editing?.inquiryId ?? null, changeNo: 0 }), [editing?.inquiryId]);
+  const { currentUser } = useAuth();
   const [barShown, setBarShown] = useState(false);
   // Bumped after a send from the Where-now bar: the quotation below reloads its header and panels.
   const [detailReload, setDetailReload] = useState(0);
@@ -164,7 +168,7 @@ export const SalesQuotationsView: React.FC<SalesQuotationsViewProps> = ({
       </div>
     );
   }
-  return (
+  const editor = (
     <div className="space-y-3" data-testid="sales-quotation-editor">
       <button type="button" className="eq-btn2" onClick={() => onShowInList(editing.inquiryId)} data-testid="sales-back-to-quotations">
         <ArrowLeft className="h-4 w-4" aria-hidden />
@@ -195,4 +199,17 @@ export const SalesQuotationsView: React.FC<SalesQuotationsViewProps> = ({
       />
     </div>
   );
+  if (editing.inquiryId && isSalesStaff(currentUser)) {
+    return (
+      <SalesQuotationPage
+        key={editing.inquiryId}
+        inquiryId={editing.inquiryId}
+        onBackToList={(id) => onShowInList(id)}
+        onOpenVersion={(id) => onEdit(id)}
+        fallback={editor}
+        onAddNotification={onAddNotification}
+      />
+    );
+  }
+  return editor;
 };

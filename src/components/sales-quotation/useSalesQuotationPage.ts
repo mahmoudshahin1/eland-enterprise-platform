@@ -2,16 +2,25 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { liveTopics } from '../../domain/liveTopics';
 import { flowActorRoles } from '../../domain/quotationFlow';
-import { salesQuotationSteps } from '../../domain/salesQuotationPage';
+import { salesQuotationSteps, type SalesSteps } from '../../domain/salesQuotationPage';
 import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 import { flowErrorMessage, quotationFlowApi, type QuotationFlowDetail, type QuotationFile } from '../../services/quotationFlowApiService';
 import { useV2QuotationOffer } from '../cable-configurator/v2/components/useV2QuotationOffer';
+import { approveStepView, approveWaitingText } from '../cable-configurator/v2/components/quotationSectionSteps';
 import { useCreateSalesOrder } from '../inquiry-quotation/useCreateSalesOrder';
 import type { SalesPageRecord } from '../inquiry-quotation/salesPageEmbed';
 
 /** A quotation Sales made, on the Technical Office path: the only record the Sales page is for. */
 export function isSalesPathQuotation(flow: Pick<QuotationFlowDetail, 'onTechnicalOfficePath' | 'recordNoun'> | null): boolean {
   return Boolean(flow && flow.onTechnicalOfficePath && flow.recordNoun === 'Quotation');
+}
+
+/** The Approve pricing step for this user (D2), with the line the header shows when it is not the button. */
+function offerApproveFor(step: Parameters<typeof approveStepView>[0], approval: Parameters<typeof approveStepView>[1]) {
+  const view = approveStepView(step, approval);
+  if (view === 'WAITING') return { view, text: approveWaitingText(approval) };
+  if (view === 'REPRICE') return { view, text: approval?.refusedReason ?? null };
+  return { view, text: null };
 }
 
 /**
@@ -95,18 +104,19 @@ export function useSalesQuotationPage(inquiryId: string) {
   // Live refresh (item 8): changes by others to this quotation reload the path; the detail follows its own topic.
   useLiveRefresh([liveTopics.quotation(inquiryId)], () => void loadFlow(), { enabled: Boolean(token) && salesQuotation });
 
-  const steps = useMemo(() => {
-    if (!flow || !salesQuotation) return { primary: null, others: [] };
+  const steps = useMemo((): SalesSteps => {
+    if (!flow || !salesQuotation) return { primary: null, others: [], offerNote: null };
     // An older version: the server's copy access (Sales owner or a Sales manager) and the register's rule.
     const copyOffered = Boolean(shownRecord?.copyOffered) && (flow.isCurrent || Boolean(flow.canCopyToNewVersion));
     return salesQuotationSteps({
       flow,
       offerStep: offerEnabled && !offer.waitingForCosting && offer.loaded ? offer.step : null,
       offerReady: offer.readiness ? offer.readiness.ready : null,
+      offerApprove: offerApproveFor(offer.step, offer.pricingApproval),
       copy: { offered: copyOffered, blockedReason: shownRecord?.copyBlockedReason ?? flow.copyBlockedReason ?? null },
       salesOrder: { canCreate: salesOrder.canCreate, label: salesOrder.label },
     });
-  }, [flow, salesQuotation, shownRecord, offerEnabled, offer.waitingForCosting, offer.loaded, offer.step, offer.readiness, salesOrder.canCreate, salesOrder.label]);
+  }, [flow, salesQuotation, shownRecord, offerEnabled, offer.waitingForCosting, offer.loaded, offer.step, offer.pricingApproval, offer.readiness, salesOrder.canCreate, salesOrder.label]);
 
   return {
     token,

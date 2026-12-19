@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { installDom, mount, skip, type FetchCall, type TestUser } from '../../../dashboard/domTestHarness';
 import { QuotationSectionV2 } from './QuotationSectionV2';
-import { approveStepView, approveWaitingText } from './quotationSectionSteps';
+import { approveStepView, approveWaitingText, priceAgainOffered } from './quotationSectionSteps';
 import {
   WAITING_FOR_SALES_MANAGER_TEXT,
   decideSalesPricingApproval,
@@ -151,4 +151,50 @@ describe('V2 quotation panel: who approves the pricing', { skip }, () => {
     await ui.waitFor(() => dom.calls.some((c) => pathOf(c.url).endsWith('/quotation/price') && c.method === 'POST'), 'the Price call');
     await ui.unmount();
   });
+});
+
+describe('Price again at Issue (r1 review follow-up)', () => {
+  it('is not offered at Issue on a Sales quotation already commercially approved; an Eland (VIP) inquiry keeps it', () => {
+    const sales = { applies: true, canApprove: true };
+    assert.equal(priceAgainOffered('ISSUE', sales, { commercialApprovalStatus: 'APPROVED' }), false);
+    assert.equal(priceAgainOffered('ISSUE', sales, { commercialApprovalStatus: 'PENDING' }), true);
+    assert.equal(priceAgainOffered('ISSUE', { applies: false, canApprove: true }, { commercialApprovalStatus: 'APPROVED' }), true);
+    assert.equal(priceAgainOffered('ISSUE', null, { commercialApprovalStatus: 'APPROVED' }), true);
+    assert.equal(priceAgainOffered('APPROVE', sales, { commercialApprovalStatus: 'APPROVED' }), true);
+    for (const step of ['CREATE_DRAFT', 'PRICE', 'DONE'] as const) assert.equal(priceAgainOffered(step, null, null), false);
+  });
+});
+
+describe('V2 quotation panel: Price again at Issue', { skip }, () => {
+  let restore: (() => void) | null = null;
+  afterEach(() => {
+    restore?.();
+    restore = null;
+  });
+
+  const approvedServer = (pricingApproval: Record<string, unknown>, commercialApprovalStatus: string) => (call: FetchCall) => {
+    const p = pathOf(call.url);
+    const quotation = { ...priced, commercialPricingStatus: 'PRICING_APPROVED', quotationApprovedAt: '2026-12-19T10:00:00Z', commercialApprovalStatus };
+    if (p === '/api/v2/inquiries/inq1/quotation' && call.method === 'GET') return { body: { quotation, pricingApproval } };
+    if (p === '/api/v2/inquiries/inq1/quotation/readiness')
+      return { body: { ready: true, stage: 'ISSUE', blockingReasons: [], warnings: [], decision5Status: 'SIGNED' } };
+    return undefined;
+  };
+
+  for (const [name, approval, status, shown] of [
+    ['a commercially approved Sales quotation has no Price again', { applies: true, canApprove: true, refusedReason: null }, 'APPROVED', false],
+    ['a Sales quotation not commercially approved keeps Price again', { applies: true, canApprove: true, refusedReason: null }, 'PENDING', true],
+    ['an Eland (VIP) inquiry keeps Price again', { applies: false, canApprove: true, refusedReason: null }, 'APPROVED', true],
+  ] as const) {
+    it(name, async () => {
+      const dom = installDom(salesManager, approvedServer(approval, status));
+      restore = dom.restore;
+      const ui = await mount(<QuotationSectionV2 inquiryId="inq1" />, '/');
+      await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="v2-quotation-issue"]')), 'the Issue step');
+      await ui.click(ui.byTestId('v2-quotation-more'));
+      assert.ok(ui.host.querySelector('[data-testid="v2-quotation-more-actions"]'));
+      assert.equal(Boolean(ui.host.querySelector('[data-testid="v2-quotation-reprice"]')), shown);
+      await ui.unmount();
+    });
+  }
 });

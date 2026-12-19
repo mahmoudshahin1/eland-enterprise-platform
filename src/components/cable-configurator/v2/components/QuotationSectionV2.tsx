@@ -9,13 +9,13 @@ import {
   groupReasons,
   limitReasonGroups,
   moneyLabel,
-  priceAgainOffered,
   quotationStatusLabel,
   readinessBadgeLabel,
   technicalOfferLabel,
   type ReasonGroup,
 } from './quotationSectionSteps';
 import { useV2QuotationOffer, type V2QuotationOffer } from './useV2QuotationOffer';
+import { OfferMoreActions } from './QuotationSectionV2More';
 
 export const V2_QUOTATION_APPROVE_PRICING_LABEL = 'Approve pricing';
 export const WAITING_FOR_COSTING_TEXT = 'Sales can create the offer after Costing finishes.';
@@ -53,17 +53,12 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ offer, h
 
 const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?: boolean }> = ({ offer, hideNextStep = false }) => {
   const { quotation, pricingApproval, readiness, loading, error, message, step, waitingForCosting } = offer;
-  const [returnReason, setReturnReason] = useState('');
-  const [returnOpen, setReturnOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [showAllReasons, setShowAllReasons] = useState(false);
 
-  /** A step from the panel; on success the More row and the Return box close. */
+  /** A step from the panel; on success the More row closes. */
   const act = async (fn: () => Promise<boolean>) => {
-    if (await fn()) {
-      setReturnOpen(false);
-      setMoreOpen(false);
-    }
+    if (await fn()) setMoreOpen(false);
   };
 
   if (!offer.signedIn) {
@@ -265,73 +260,7 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
           </div>
 
           {quotation && step !== 'DONE' && moreOpen && (
-            <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2" data-testid="v2-quotation-more-actions">
-              {priceAgainOffered(step, pricingApproval, quotation) && (
-                <button
-                  type="button"
-                  data-testid="v2-quotation-reprice"
-                  disabled={loading}
-                  onClick={() => void act(offer.priceAgain)}
-                  className={secondaryClass}
-                >
-                  Price again
-                </button>
-              )}
-              <button
-                type="button"
-                data-testid="v2-quotation-return"
-                disabled={loading}
-                aria-expanded={returnOpen}
-                onClick={() => setReturnOpen((v) => !v)}
-                className="rounded-none border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-900 hover:bg-amber-100 disabled:opacity-50"
-              >
-                Return
-              </button>
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => void act(offer.revise)}
-                className={secondaryClass}
-              >
-                Revise
-              </button>
-              <button type="button" disabled={loading} onClick={() => void offer.download(true)} className={secondaryClass}>
-                <Download className="h-3.5 w-3.5" />
-                Export Commercial Offer PDF
-              </button>
-            </div>
-          )}
-
-          {quotation && step !== 'DONE' && moreOpen && returnOpen && (
-            <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="v2-quotation-return-box">
-              <label className="inline-flex items-center gap-1">
-                <span className="sr-only">Return reason</span>
-                <input
-                  type="text"
-                  value={returnReason}
-                  onChange={(e) => setReturnReason(e.target.value)}
-                  placeholder="Why is it returned? (required)"
-                  className="w-64 rounded-none border border-slate-300 px-2 py-1.5 text-xs"
-                />
-              </label>
-              <button
-                type="button"
-                disabled={loading || !returnReason.trim()}
-                onClick={() =>
-                  void act(async () => {
-                    const done = await offer.returnQuotation(returnReason);
-                    if (done) setReturnReason('');
-                    return done;
-                  })
-                }
-                className="rounded-none bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-50"
-              >
-                Return quotation
-              </button>
-              <button type="button" onClick={() => setReturnOpen(false)} className="px-2 py-1.5 text-xs text-slate-600 hover:underline">
-                Cancel
-              </button>
-            </div>
+            <OfferMoreActions offer={offer} buttonClass={secondaryClass} onDone={() => setMoreOpen(false)} />
           )}
         </>
       )}
