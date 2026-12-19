@@ -23,7 +23,10 @@ describe('Sales quotation page: the detail tabs each section shows (R2 review)',
   it('a Sales manager keeps the Costing workbench under Technical Office & Costing; a representative does not get it', () => {
     assert.deepEqual(salesSectionShownTabs('technical', allowedFor(false)), ['costing']);
     assert.deepEqual(salesSectionShownTabs('technical', allowedFor(true)), []);
-    assert.equal(salesSectionTab('technical'), 'costing');
+    assert.equal(salesSectionTab('technical', allowedFor(false)), 'costing');
+    assert.equal(salesSectionTab('technical', allowedFor(true)), 'overview');
+    assert.equal(salesSectionTab('technical', []), 'overview');
+    assert.equal(salesSectionTab('drums', allowedFor(true)), 'drum_plan');
   });
 
   it('the other sections show what the tab list allows', () => {

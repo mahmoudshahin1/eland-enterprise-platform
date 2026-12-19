@@ -360,6 +360,40 @@ describe('Sales quotation page: R2 review follow-ups', { skip }, () => {
     await ui.unmount();
   });
 
+  const withLine = { lines: [{ id: 'l1', lineNumber: 1, cableDescription: 'CU/XLPE 3x95', requestedQuantity: 1, requestedLengthMeters: 1000, attachments: [] }] };
+  const lineCostingCalls = (calls: FetchCall[]) => calls.filter((c) => c.method === 'GET' && /^\/api\/inquiries\/[^/]+\/lines\/[^/]+\/costing$/.test(pathOf(c.url))).length;
+  const costingServer = () => {
+    const base = server({ inquiry: withLine, flow: { events: toEvents } });
+    return (call: FetchCall) =>
+      pathOf(call.url) === '/api/inquiries/q1/lines/l1/costing' ? { body: { breakdown: null } } : base(call);
+  };
+
+  it('a representative going from Lines to Technical Office & Costing never loads the line costing', async () => {
+    const dom = installDom(salesRep, costingServer());
+    restore = dom.restore;
+    const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=lines');
+    await ui.waitFor(() => /CU\/XLPE 3x95/.test(ui.text()), 'the line under Lines');
+    await ui.click(ui.button('Technical Office & Costing'));
+    assert.equal(ui.where.search, '?inquiry=q1&section=technical');
+    await ui.waitFor(() => shown(ui, 'sales-path-results'), 'the results');
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(lineCostingCalls(dom.calls), 0, 'no line costing reaches a representative');
+    assert.doesNotMatch(ui.text(), /Costing Engine Workbench/);
+    await ui.unmount();
+  });
+
+  it('a Sales manager going from Lines to Technical Office & Costing gets the line costing', async () => {
+    const dom = installDom(salesManager, costingServer());
+    restore = dom.restore;
+    const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=lines');
+    await ui.waitFor(() => /CU\/XLPE 3x95/.test(ui.text()), 'the line under Lines');
+    assert.equal(lineCostingCalls(dom.calls), 0, 'not loaded under Lines');
+    await ui.click(ui.button('Technical Office & Costing'));
+    await ui.waitFor(() => lineCostingCalls(dom.calls) > 0, 'the line costing');
+    await ui.waitFor(() => /Costing Engine Workbench/.test(ui.text()), 'the Costing workbench');
+    await ui.unmount();
+  });
+
   it('the attachments sit under Lines, not under Offer', async () => {
     const dom = installDom(salesRep, server());
     restore = dom.restore;
@@ -387,6 +421,26 @@ describe('Sales quotation page: R2 review follow-ups', { skip }, () => {
     await ui.click(ui.button('Retry'));
     await ui.waitFor(() => shown(ui, 'sales-quotation-header'), 'the header after Retry');
     assert.equal(shown(ui, 'sales-quotation-load-error'), false);
+    await ui.unmount();
+  });
+
+  it('the quotation is not found: the message and Back to quotations, no Retry', async () => {
+    const dom = installDom(salesRep, (call) =>
+      pathOf(call.url) === '/api/quotation-flow/quotations/q1'
+        ? { status: 404, body: { error: 'Quotation not found.', code: 'NOT_FOUND' } }
+        : pathOf(call.url) === '/api/quotation-flow/sales/quotations'
+          ? { body: { page: 1, pageSize: 25, total: 0, rows: [] } }
+          : server()(call)
+    );
+    restore = dom.restore;
+    const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1');
+    await ui.waitFor(() => shown(ui, 'sales-quotation-load-error'), 'the message');
+    const box = ui.byTestId('sales-quotation-load-error');
+    assert.match(box.textContent || '', /Quotation not found\./);
+    assert.equal([...box.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Retry'), false, 'no Retry');
+    await ui.click(ui.byTestId('sales-load-error-back'));
+    assert.equal(ui.where.search, '?tab=quotations&selected=q1');
+    await ui.waitFor(() => shown(ui, 'sales-quotations-list'), 'the list');
     await ui.unmount();
   });
 

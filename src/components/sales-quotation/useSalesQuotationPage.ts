@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { HttpError } from '../../api/httpClient';
 import { useAuth } from '../../context/AuthContext';
 import { liveTopics } from '../../domain/liveTopics';
 import { flowActorRoles } from '../../domain/quotationFlow';
@@ -18,6 +19,11 @@ function offerApproveFor(step: Parameters<typeof approveStepView>[0], approval: 
   return { view, text: null };
 }
 
+/** A 404 (NOT_FOUND) answer: the quotation cannot be opened by trying again. */
+export function isNotFound(err: unknown): boolean {
+  return err instanceof HttpError && (err.status === 404 || err.code === 'NOT_FOUND');
+}
+
 /**
  * The one data hook of the Sales quotation page: the version's place on the path (flow detail) and its files, the
  * version the embedded detail loaded (with its copy rules), the offer, the Sales order, and from them the one next
@@ -31,6 +37,8 @@ export function useSalesQuotationPage(inquiryId: string) {
   const [flow, setFlow] = useState<QuotationFlowDetail | null>(null);
   const [flowState, setFlowState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [flowError, setFlowError] = useState<string | null>(null);
+  /** The quotation does not exist (or is not this user's to see): a retry would not open it. */
+  const [flowNotFound, setFlowNotFound] = useState(false);
   const flowSeq = useRef(0);
   const [files, setFiles] = useState<QuotationFile[] | null>(null);
   const [filesError, setFilesError] = useState<string | null>(null);
@@ -46,10 +54,12 @@ export function useSalesQuotationPage(inquiryId: string) {
       if (seq !== flowSeq.current) return;
       setFlow(d);
       setFlowError(null);
+      setFlowNotFound(false);
       setFlowState('ready');
     } catch (e) {
       if (seq !== flowSeq.current) return;
       setFlowError(flowErrorMessage(e, 'This quotation could not be opened.'));
+      setFlowNotFound(isNotFound(e));
       setFlowState((s) => (s === 'ready' ? s : 'error'));
     }
   }, [token, inquiryId]);
@@ -59,6 +69,7 @@ export function useSalesQuotationPage(inquiryId: string) {
     setFlow(null);
     setFlowState('loading');
     setFlowError(null);
+    setFlowNotFound(false);
     setFiles(null);
     setFilesError(null);
     setRecord((r) => (r && r.inquiry.id === inquiryId ? r : null));
@@ -126,6 +137,7 @@ export function useSalesQuotationPage(inquiryId: string) {
     flow,
     flowState,
     flowError,
+    flowNotFound,
     salesQuotation,
     files,
     filesError,

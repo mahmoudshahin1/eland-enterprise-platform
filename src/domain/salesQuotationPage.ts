@@ -227,9 +227,9 @@ export function departmentAnswers<T extends SalesFlowEvent>(events: readonly T[]
 }
 
 /** The Technical Office's result on this version, as the page states it (with or without a comment). */
-export type TechnicalOfficeResultState = 'not_sent' | 'with_technical_office' | 'released' | 'returned' | 'rejected';
+export type TechnicalOfficeResultState = 'not_sent' | 'with_technical_office' | 'released' | 'returned' | 'rejected' | 'replaced';
 /** Costing's result on this version. */
-export type CostingResultState = 'not_yet' | 'at_costing' | 'question' | 'done';
+export type CostingResultState = 'not_yet' | 'at_costing' | 'question' | 'done' | 'replaced' | 'replaced_at_costing';
 
 export interface SalesPathResult<S extends string> {
   state: S;
@@ -262,12 +262,15 @@ const TO_RESULT_LABEL: Record<TechnicalOfficeResultState, string> = {
   released: 'Released',
   returned: 'Returned to Sales',
   rejected: 'Rejected',
+  replaced: 'Replaced by a new version',
 };
 const COSTING_RESULT_LABEL: Record<CostingResultState, string> = {
   not_yet: 'Not at Costing yet',
   at_costing: 'At Costing',
   question: 'Question with Costing',
   done: 'Costing done',
+  replaced: 'Replaced by a new version',
+  replaced_at_costing: 'Replaced while at Costing',
 };
 
 function newestOf<T extends SalesFlowEvent>(events: readonly T[], test: (e: T) => boolean): T | null {
@@ -286,6 +289,8 @@ const BY_VERB: Record<TechnicalOfficeResultState | CostingResultState, string> =
   at_costing: 'Released to Costing by',
   question: 'Asked by',
   done: 'Done by',
+  replaced: 'Replaced by',
+  replaced_at_costing: 'Replaced by',
 };
 
 function resultOf<S extends TechnicalOfficeResultState | CostingResultState>(state: S, label: string, event: SalesFlowEvent | null): SalesPathResult<S> {
@@ -296,32 +301,42 @@ function resultOf<S extends TechnicalOfficeResultState | CostingResultState>(sta
  * The results the Sales page states on its Technical Office & Costing section, from the version's place on the path
  * and its steps: the Technical Office's (released, returned or rejected, by whom and when) and Costing's (at
  * Costing, a question with Costing, or done, by whom and when). Shown whether or not a comment was given.
+ * A version closed by a new version (CLOSED, not rejected) keeps the results it got; what was still open says it
+ * was replaced (by whom and when: the step that made the new version).
  */
 export function salesPathResults(flow: SalesFlowState & { versionNo: number; events: readonly SalesFlowEvent[] }): SalesPathResults {
   const events = flow.events.filter((e) => e.versionNo === flow.versionNo);
+  const replaced = flow.stage === 'CLOSED' && flow.toStatus !== 'REJECTED';
+  const replacedEvent = replaced ? newestOf(events, (e) => e.action === 'new_version') : null;
+  const toResult = TO_RESULT_STATUS[flow.toStatus];
   const toState: TechnicalOfficeResultState =
-    TO_RESULT_STATUS[flow.toStatus] ?? (flow.toStatus === 'NOT_SENT' ? 'not_sent' : 'with_technical_office');
+    toResult ?? (replaced ? 'replaced' : flow.toStatus === 'NOT_SENT' ? 'not_sent' : 'with_technical_office');
   const toEvent =
     toState === 'not_sent'
       ? null
-      : toState === 'with_technical_office'
-        ? newestOf(events, (e) => e.action === 'send_to_technical_office')
-        : newestOf(events, (e) => TO_RESULT_ACTION[e.action] === toState);
+      : toState === 'replaced'
+        ? replacedEvent
+        : toState === 'with_technical_office'
+          ? newestOf(events, (e) => e.action === 'send_to_technical_office')
+          : newestOf(events, (e) => TO_RESULT_ACTION[e.action] === toState);
   const technicalOffice = resultOf(toState, TO_RESULT_LABEL[toState], toEvent);
 
   let costingState: CostingResultState = 'not_yet';
   let costingEvent: SalesFlowEvent | null = null;
-  if (flow.toStatus === 'RELEASED') {
-    if (flow.stage === 'COSTING') {
-      costingState = 'at_costing';
-      costingEvent = newestOf(events, (e) => e.action === 'release');
-    } else if (flow.stage === 'COSTING_QUESTION') {
-      costingState = 'question';
-      costingEvent = newestOf(events, (e) => e.action === 'send_to_costing');
-    } else {
-      costingEvent = newestOf(events, (e) => e.action === 'costing_complete');
-      if (costingEvent) costingState = 'done';
-    }
+  const costingDone = newestOf(events, (e) => e.action === 'costing_complete');
+  if (flow.stage === 'COSTING_QUESTION') {
+    // A question with Costing, from any place with Sales (not sent, returned, or back from Costing).
+    costingState = 'question';
+    costingEvent = newestOf(events, (e) => e.action === 'send_to_costing');
+  } else if (flow.toStatus === 'RELEASED' && flow.stage === 'COSTING') {
+    costingState = 'at_costing';
+    costingEvent = newestOf(events, (e) => e.action === 'release');
+  } else if (flow.toStatus === 'RELEASED' && costingDone) {
+    costingState = 'done';
+    costingEvent = costingDone;
+  } else if (replaced) {
+    costingState = flow.toStatus === 'RELEASED' ? 'replaced_at_costing' : 'replaced';
+    costingEvent = replacedEvent;
   }
   return { technicalOffice, costing: resultOf(costingState, COSTING_RESULT_LABEL[costingState], costingEvent) };
 }

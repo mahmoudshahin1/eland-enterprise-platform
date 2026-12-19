@@ -90,9 +90,15 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
       {!flow && page.flowState === 'error' && (
         <div className="flex flex-wrap items-center gap-3 border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert" data-testid="sales-quotation-load-error">
           <span className="flex-1">{page.flowError ?? 'This quotation could not be opened.'}</span>
-          <button type="button" className="eq-btn2" onClick={() => void page.retryFlow()}>
-            Retry
-          </button>
+          {page.flowNotFound ? (
+            <button type="button" className="eq-btn2" onClick={() => onBackToList(inquiryId)} data-testid="sales-load-error-back">
+              Back to quotations
+            </button>
+          ) : (
+            <button type="button" className="eq-btn2" onClick={() => void page.retryFlow()}>
+              Retry
+            </button>
+          )}
         </div>
       )}
       {!flow && page.flowState !== 'error' && <p className="text-[13px] text-slate-500">Loading quotation…</p>}

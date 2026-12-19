@@ -239,6 +239,38 @@ describe('Sales quotation page: the results stated on Technical Office & Costing
     assert.deepEqual([asked.costing.state, asked.costing.by, asked.costing.at], ['question', 'Sara Sales', '2026-12-06T00:00:00Z']);
   });
 
+  it('a question sent to Costing before the Technical Office released it shows the question is with Costing', () => {
+    const question = ev({ id: 'q', action: 'send_to_costing', department: 'SALES', actorName: 'Sara Sales', createdAt: '2026-12-06T00:00:00Z' });
+    const notSent = at({ stage: 'COSTING_QUESTION', toStatus: 'NOT_SENT' }, [question]);
+    assert.deepEqual([notSent.technicalOffice.state, notSent.costing.state, notSent.costing.label, notSent.costing.by], ['not_sent', 'question', 'Question with Costing', 'Sara Sales']);
+    const returned = at({ stage: 'COSTING_QUESTION', toStatus: 'RETURNED_TO_SALES' }, [sent, ev({ id: 'r', action: 'return_to_sales' }), question]);
+    assert.deepEqual([returned.technicalOffice.state, returned.costing.state, returned.costing.at], ['returned', 'question', '2026-12-06T00:00:00Z']);
+  });
+
+  const copied = ev({ id: 'nv', action: 'new_version', department: 'SALES', actorName: 'Sara Sales', comment: 'Copied to V3.', createdAt: '2026-12-08T00:00:00Z' });
+
+  it('replaced while at Costing: released, closed by a new version before Costing finished', () => {
+    const release = ev({ id: 'rel', action: 'release', createdAt: '2026-12-03T00:00:00Z' });
+    const r = at({ stage: 'CLOSED', toStatus: 'RELEASED', isCurrent: false }, [sent, release, copied]);
+    assert.deepEqual([r.technicalOffice.state, r.technicalOffice.label], ['released', 'Released']);
+    assert.deepEqual([r.costing.state, r.costing.label, r.costing.byVerb, r.costing.by, r.costing.at], ['replaced_at_costing', 'Replaced while at Costing', 'Replaced by', 'Sara Sales', '2026-12-08T00:00:00Z']);
+    // Costing had finished: the version keeps its result.
+    const done = ev({ id: 'd', action: 'costing_complete', department: 'COSTING', actorName: 'Cora Costing', createdAt: '2026-12-05T00:00:00Z' });
+    assert.equal(at({ stage: 'CLOSED', toStatus: 'RELEASED', isCurrent: false }, [sent, release, done, copied]).costing.state, 'done');
+  });
+
+  it('an older version closed before a result says it was replaced by a new version', () => {
+    const r = at({ stage: 'CLOSED', toStatus: 'IN_PROGRESS', isCurrent: false }, [sent, copied]);
+    assert.deepEqual([r.technicalOffice.state, r.technicalOffice.label, r.technicalOffice.by, r.technicalOffice.comment], ['replaced', 'Replaced by a new version', 'Sara Sales', 'Copied to V3.']);
+    assert.deepEqual([r.costing.state, r.costing.label], ['replaced', 'Replaced by a new version']);
+    // Returned before it was replaced: the Technical Office's result stays.
+    const returned = at({ stage: 'CLOSED', toStatus: 'RETURNED_TO_SALES', isCurrent: false }, [sent, ev({ id: 'r', action: 'return_to_sales' }), copied]);
+    assert.deepEqual([returned.technicalOffice.state, returned.costing.state], ['returned', 'replaced']);
+    // Rejected is not replaced, even after a new version was made from it.
+    const rejected = at({ stage: 'CLOSED', toStatus: 'REJECTED', isCurrent: false }, [ev({ id: 'x', action: 'reject' }), copied]);
+    assert.deepEqual([rejected.technicalOffice.state, rejected.costing.state], ['rejected', 'not_yet']);
+  });
+
   it('only this version\'s steps count', () => {
     const r = at({ stage: 'SALES' }, [ev({ id: 'old', versionNo: 1, action: 'costing_complete', department: 'COSTING' }), ev({ id: 'rel', action: 'release' })]);
     assert.equal(r.costing.state, 'not_yet');

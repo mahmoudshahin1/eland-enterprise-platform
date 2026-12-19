@@ -645,14 +645,12 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   const [toast, setToast] = useState<string | null>(null);
   const [tab, setTab] = useState<DetailTab>(
     salesPage
-      ? salesSectionTab(salesPage.section)
+      ? // The section's tab is set once the user's tab list is known (below); nothing opens before it.
+        'overview'
       : initialTab || (requestedTab === 'quotation' || requestedTab === 'workflow_status' ? requestedTab : 'lines')
   );
   // On the Sales quotation page the page's section decides what shows; elsewhere the tab bar does.
   const salesSection = salesPage?.section;
-  useEffect(() => {
-    if (salesSection) setTab(salesSectionTab(salesSection));
-  }, [salesSection]);
   // On the page a section shows the detail's tabs this user's tab list allows (allowedTabIds, set below).
   const shows = (id: DetailTab) => (salesSection ? salesSectionShownTabs(salesSection, allowedTabIds).includes(id) : tab === id);
   // Another version opens through the page's address on the Sales quotation page, in place elsewhere.
@@ -1052,13 +1050,6 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   }, [tab, salesSection, jwtToken, inquiry?.id]);
 
   useEffect(() => {
-    if (isCustomer || tab !== 'costing' || !jwtToken || !inquiry || !costingLineId) return;
-    fetchInquiryLineCosting(jwtToken, inquiry.id, costingLineId)
-      .then((data) => setCostingBreakdown((data.breakdown as LineCostingResult) || null))
-      .catch(() => setCostingBreakdown(null));
-  }, [isCustomer, tab, jwtToken, inquiry?.id, costingLineId]);
-
-  useEffect(() => {
     const lines = inquiry?.lines || [];
     if (lines.length && !costingLineId) {
       setCostingLineId(lines[0].id);
@@ -1158,6 +1149,21 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   useEffect(() => {
     setTab((current) => normalizeInquiryTab(current, allowedTabIds));
   }, [allowedTabIds.join('|')]);
+
+  // On the Sales quotation page the section's tab is the first one this user's tab list allows (never Costing for a
+  // Sales representative), set again when the section or the tab list changes.
+  useEffect(() => {
+    if (salesSection) setTab(salesSectionTab(salesSection, allowedTabIds));
+  }, [salesSection, allowedTabIds.join('|')]);
+
+  // The line costing is loaded only on the Costing tab, and only for a user whose tab list allows it.
+  const costingTabAllowed = allowedTabIds.includes('costing');
+  useEffect(() => {
+    if (isCustomer || !costingTabAllowed || tab !== 'costing' || !jwtToken || !inquiry || !costingLineId) return;
+    fetchInquiryLineCosting(jwtToken, inquiry.id, costingLineId)
+      .then((data) => setCostingBreakdown((data.breakdown as LineCostingResult) || null))
+      .catch(() => setCostingBreakdown(null));
+  }, [isCustomer, costingTabAllowed, tab, jwtToken, inquiry?.id, costingLineId]);
 
   // rc7: older inquiries may hold released cables without their TDS attached as technical offer ("Missing Offer").
   // Internal users backfill once per inquiry; the server never replaces a manual upload.

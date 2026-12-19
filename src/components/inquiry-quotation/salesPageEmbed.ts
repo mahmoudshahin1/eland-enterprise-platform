@@ -49,7 +49,11 @@ export function salesSectionShownTabs(section: SalesSection, allowed: readonly I
   return SALES_SECTION_TABS[section].filter((id) => allowed.includes(id));
 }
 
-/** The detail's tab state for a section (drives the drums workbench and the Costing workbench, which read the tab). */
-export function salesSectionTab(section: SalesSection): InquiryWorkspaceTab {
-  return SALES_SECTION_TABS[section][0] ?? 'overview';
+/**
+ * The detail's tab state for a section (drives the drums workbench and the Costing workbench, which read the tab):
+ * the section's first tab this user's tab list allows, never a tab the user may not open (a Sales representative
+ * on Technical Office & Costing gets no Costing tab, so nothing loads the line costing).
+ */
+export function salesSectionTab(section: SalesSection, allowed: readonly InquiryWorkspaceTab[]): InquiryWorkspaceTab {
+  return salesSectionShownTabs(section, allowed)[0] ?? 'overview';
 }
