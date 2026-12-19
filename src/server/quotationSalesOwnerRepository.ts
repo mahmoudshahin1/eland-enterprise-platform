@@ -33,7 +33,10 @@ const isSalesUser = (u: UserWithRoles) => u.userType === 'internal' && codesOf(u
 
 /**
  * The creator's Sales user ids for one version. A version that stored the creator's id is matched by id only;
- * an older version stored only a name (or email), so it is matched by that.
+ * an older version stored only a name (or email), so it is matched by that, exactly as the users query matches it
+ * (id, the email as stored or in lower case, the full name): a user loaded for another reason (a sender, another
+ * quotation of the same page) is never matched more loosely, so one quotation's owners do not depend on what else
+ * was read with it.
  */
 function creatorSalesUserIds(row: SalesOwnerFamilyRow, byId: Map<string, UserWithRoles>, users: UserWithRoles[]): string[] {
   const storedId = readCreatedByUserId(row.commercialMetadata);
@@ -44,24 +47,50 @@ function creatorSalesUserIds(row: SalesOwnerFamilyRow, byId: Map<string, UserWit
   const name = row.createdBy?.trim();
   if (!name) return [];
   const lower = name.toLowerCase();
-  return users.filter((u) => isSalesUser(u) && (u.id === name || u.email.toLowerCase() === lower || u.fullName === name)).map((u) => u.id);
+  return users.filter((u) => isSalesUser(u) && (u.id === name || u.email === name || u.email === lower || u.fullName === name)).map((u) => u.id);
 }
 
 /** Works out the quotation's Sales owners from its versions (see decideSalesOwners for the rules). */
 export async function loadQuotationSalesOwners(db: Prisma.TransactionClient, family: SalesOwnerFamilyRow[]): Promise<SalesOwners> {
-  const ownerChange = latestSalesOwnerChange(family);
-  if (ownerChange) return decideSalesOwners({ versions: [], ownerChange, senderUserIds: [] });
-  const sends = await db.quotationFlowEvent.findMany({
-    where: { inquiryId: { in: family.map((row) => row.id) }, action: 'send_to_technical_office', actorUserId: { not: null } },
-    select: { actorUserId: true },
-    distinct: ['actorUserId'],
+  return (await loadSalesOwnersOfFamilies(db, [family]))[0];
+}
+
+/**
+ * The Sales owners of several quotations at once (one result per family, in order), with the same rules as
+ * loadQuotationSalesOwners and three reads in all: the Sales list asks it for a page of rows.
+ */
+export async function loadSalesOwnersOfFamilies(db: Prisma.TransactionClient, families: SalesOwnerFamilyRow[][]): Promise<SalesOwners[]> {
+  const results: Array<SalesOwners | null> = families.map((family) => {
+    const ownerChange = latestSalesOwnerChange(family);
+    return ownerChange ? decideSalesOwners({ versions: [], ownerChange, senderUserIds: [] }) : null;
   });
-  const senderIds = sends.map((s) => s.actorUserId).filter((id): id is string => Boolean(id));
-  const storedIds = family.map((row) => readCreatedByUserId(row.commercialMetadata)).filter((id): id is string => Boolean(id));
-  const names = family
-    .filter((row) => !readCreatedByUserId(row.commercialMetadata))
-    .map((row) => row.createdBy?.trim())
-    .filter((n): n is string => Boolean(n));
+  const open = families.map((family, i) => ({ family, i })).filter((f) => !results[f.i]);
+  if (!open.length) return results as SalesOwners[];
+  const rows = open.flatMap((f) => f.family);
+  const familyOf = new Map<string, number>();
+  for (const f of open) for (const row of f.family) familyOf.set(row.id, f.i);
+  const sends = await db.quotationFlowEvent.findMany({
+    where: { inquiryId: { in: rows.map((row) => row.id) }, action: 'send_to_technical_office', actorUserId: { not: null } },
+    select: { inquiryId: true, actorUserId: true },
+  });
+  const sendersOf = new Map<number, string[]>();
+  for (const s of sends) {
+    const i = familyOf.get(s.inquiryId);
+    if (i === undefined || !s.actorUserId) continue;
+    const list = sendersOf.get(i) ?? [];
+    if (!list.includes(s.actorUserId)) list.push(s.actorUserId);
+    sendersOf.set(i, list);
+  }
+  const senderIds = [...new Set(sends.map((s) => s.actorUserId).filter((id): id is string => Boolean(id)))];
+  const storedIds = rows.map((row) => readCreatedByUserId(row.commercialMetadata)).filter((id): id is string => Boolean(id));
+  const names = [
+    ...new Set(
+      rows
+        .filter((row) => !readCreatedByUserId(row.commercialMetadata))
+        .map((row) => row.createdBy?.trim())
+        .filter((n): n is string => Boolean(n))
+    ),
+  ];
   const users = (await db.userAccount.findMany({
     where: {
       OR: [
@@ -72,19 +101,31 @@ export async function loadQuotationSalesOwners(db: Prisma.TransactionClient, fam
     select: { id: true, email: true, fullName: true, userType: true, roles: { select: { role: { select: { code: true } } } } },
   })) as UserWithRoles[];
   const byId = new Map(users.map((u) => [u.id, u]));
-  const senderUserIds = senderIds.filter((id) => {
-    const user = byId.get(id);
-    return Boolean(user && isSalesUser(user) && !codesOf(user).some((c) => NOT_AN_OWNER_BY_SENDING.has(c)));
+  for (const { family, i } of open) {
+    const senderUserIds = (sendersOf.get(i) ?? []).filter((id) => {
+      const user = byId.get(id);
+      return Boolean(user && isSalesUser(user) && !codesOf(user).some((c) => NOT_AN_OWNER_BY_SENDING.has(c)));
+    });
+    results[i] = decideSalesOwners({
+      versions: family.map((row) => ({
+        versionNo: row.versionNo ?? 1,
+        assigneeUserId: row.salesAssigneeUserId ?? null,
+        creatorSalesUserIds: creatorSalesUserIds(row, byId, users),
+      })),
+      ownerChange: null,
+      senderUserIds,
+    });
+  }
+  return results as SalesOwners[];
+}
+
+/** The market regions of the user's active Sales teams (the regions whose unowned quotations they may take). */
+export async function salesTeamRegions(db: Prisma.TransactionClient, userId: string): Promise<string[]> {
+  const rows = await db.orgTeamMember.findMany({
+    where: { userId, isActive: true, team: { isActive: true, marketRegion: { not: null }, department: { code: 'SALES' } } },
+    select: { team: { select: { marketRegion: true } } },
   });
-  return decideSalesOwners({
-    versions: family.map((row) => ({
-      versionNo: row.versionNo ?? 1,
-      assigneeUserId: row.salesAssigneeUserId ?? null,
-      creatorSalesUserIds: creatorSalesUserIds(row, byId, users),
-    })),
-    ownerChange: null,
-    senderUserIds,
-  });
+  return [...new Set(rows.map((r) => r.team.marketRegion).filter((r): r is NonNullable<typeof r> => Boolean(r)))];
 }
 
 /** Every version's path row names this Sales user (the "mine" list, the dashboards and the notifications read it). */

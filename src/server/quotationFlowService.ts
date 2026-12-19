@@ -13,7 +13,9 @@ import { Prisma, type QuotationMarketRegion, type QuotationPriority } from '@pri
 import { getPrisma } from './db';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import type { RequestActor } from './auth';
-import { loadQuotationSalesOwners } from './quotationSalesOwnerRepository';
+import { loadQuotationSalesOwners, loadSalesOwnersOfFamilies, salesTeamRegions } from './quotationSalesOwnerRepository';
+import { isSalesRepresentative, takeOwnershipRefusal } from '../domain/salesTakeOwnership';
+import { DEFAULT_TRANSACTION_TYPE, isTransactionType, salesListParamsRefusal } from '../domain/salesQuotationListFilters';
 import { CHANGE_SALES_OWNER_MANAGER_ONLY, canChangeSalesOwner, readSalesOwnerChange, SALES_OWNER_CHANGE_KEY } from '../domain/quotationSalesOwner';
 import { flowVersionAccess } from './quotationFlowCopyAccess';
 import {
@@ -741,6 +743,19 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
   const owners = asksSendOwner || (onPath && (who.roles.sales || who.roles.admin)) ? await salesOwnersOf(version) : null;
   const salesOwner = asksSendOwner && owners ? owners.ownerUserIds.includes(who.id) : undefined;
   const ownerNames = owners?.primaryOwnerUserId ? await userNames([owners.primaryOwnerUserId]) : new Map<string, string>();
+  // B1: a Sales representative may take this quotation when nobody owns it and it is of their region.
+  const mayTake =
+    Boolean(version.isCurrent && owners && owners.ownerUserIds.length === 0 && isSalesRepresentative(actor) && !canChangeSalesOwner(actor)) &&
+    takeOwnershipRefusal({
+      isSalesRepresentative: true,
+      canChangeOwner: false,
+      actorRegions: await salesTeamRegions(prisma, who.id),
+      quotationRegion: version.marketRegion,
+      status: version.status,
+      vip: !onPath,
+      onSalesPath: canJoinPath(version),
+      ownerUserIds: [],
+    }) === null;
   const actions = canAct ? availableFlowActions(state, who.id, who.roles, { salesOwner }) : [];
   const sendBlockedReason =
     canAct && state.stage === 'SALES' && ['NOT_SENT', 'RETURNED_TO_SALES'].includes(state.toStatus)
@@ -776,6 +791,8 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
       : null,
     /** A Sales manager (or administrator) may change the owner of this quotation. */
     canChangeSalesOwner: salesOwnerChangeRefusal(version, actor) === null,
+    /** A Sales representative may take this unowned quotation of their region (Take ownership). */
+    canTakeSalesOwnership: mayTake,
     lastComment: visibleComment(who.roles, version.quotationFlow?.lastAction, version.quotationFlow?.lastComment),
     stageEnteredAt: version.quotationFlow?.stageEnteredAt ?? null,
     sentToTechnicalOfficeAt: version.quotationFlow?.sentToTechnicalOfficeAt ?? null,
@@ -1375,6 +1392,7 @@ const SALES_LIST_SELECT = {
   status: true,
   salesAssigneeUserId: true,
   createdBy: true,
+  customerId: true,
   quotationFlow: { select: LIST_SELECT },
 } satisfies Prisma.CommercialInquirySelect;
 
@@ -1488,6 +1506,12 @@ export interface SalesListFilter {
   dateFrom?: unknown;
   /** Last sent to the Technical Office on or after this Cairo day (YYYY-MM-DD). */
   sentFrom?: unknown;
+  /** Versions made on or before this Cairo day (YYYY-MM-DD), with dateFrom the list's Created From / To. */
+  dateTo?: unknown;
+  /** The transaction type (commercialMetadata.transactionType; none stored reads as the default type). */
+  transactionType?: unknown;
+  /** 'true': only versions with at least one attached file. */
+  hasAttachments?: unknown;
 }
 
 /**
@@ -1516,6 +1540,27 @@ export function salesListWhere(filter: SalesListFilter, owner: { actor: RequestA
   if (from) and.push({ createdAt: { gte: from } });
   const sentFrom = cairoDayStart(filter.sentFrom);
   if (sentFrom) and.push({ quotationFlow: { is: { sentToTechnicalOfficeAt: { gte: sentFrom } } } });
+  // Created To includes the whole day: before the start of the next Cairo day.
+  const to = cairoDayStart(filter.dateTo) ? cairoDayStart(shiftYmd(text(filter.dateTo), 1)) : null;
+  if (to) and.push({ createdAt: { lt: to } });
+  if (isTransactionType(filter.transactionType)) {
+    const typeKey = ['transactionType'];
+    // The default type also lists the quotations that never stored one: no metadata at all, no type key (or a null
+    // one), or an empty type.
+    and.push(
+      filter.transactionType === DEFAULT_TRANSACTION_TYPE
+        ? {
+            OR: [
+              { commercialMetadata: { path: typeKey, equals: filter.transactionType } },
+              { commercialMetadata: { path: typeKey, equals: Prisma.AnyNull } },
+              { commercialMetadata: { path: typeKey, equals: '' } },
+              { commercialMetadata: { equals: Prisma.AnyNull } },
+            ],
+          }
+        : { commercialMetadata: { path: typeKey, equals: filter.transactionType } }
+    );
+  }
+  if (flag(filter.hasAttachments)) and.push({ attachments: { some: {} } });
   return { AND: and };
 }
 
@@ -1537,12 +1582,18 @@ export function salesListOwnerRef(r: {
 }
 
 /** Sales: every quotation (current version), sent or not, with where it is now, the counters and its versions. */
-export async function listSalesQuotationFlows(filter: FlowListFilter & SalesListFilter, actor: RequestActor) {
+export async function listSalesQuotationFlows(filter: FlowListFilter & SalesListFilter & { owner?: unknown }, actor: RequestActor) {
   const who = requireActor(actor);
   if (!who.roles.sales) throw new QuotationFlowError('Only Sales sees this list.', 'FORBIDDEN');
+  // B1: the list's parameters are checked here (the screen offers the same choices); the owner filter is a Sales
+  // manager's, a representative uses Mine / All.
+  const refused = salesListParamsRefusal(filter, canChangeSalesOwner(actor));
+  if (refused) throw new QuotationFlowError(refused.message, refused.code);
   const prisma = prismaOrThrow();
   const { page, pageSize, skip, take } = pageArgs(filter);
-  const where = salesListWhere(filter, { actor, userId: who.id });
+  const ownerWhere = await salesOwnerFilterWhere(filter.owner);
+  const listWhere = salesListWhere(filter, { actor, userId: who.id });
+  const where: Prisma.CommercialInquiryWhereInput = ownerWhere ? { AND: [listWhere, ownerWhere] } : listWhere;
   // Every path step and every new version touches the version, so the newest activity comes first.
   const [total, inquiries] = await Promise.all([
     prisma.commercialInquiry.count({ where }),
@@ -1550,7 +1601,12 @@ export async function listSalesQuotationFlows(filter: FlowListFilter & SalesList
   ]);
   const rows = inquiries.map(salesListRow);
   const owners = inquiries.map(salesListOwnerRef);
-  const [decorated, extras, ownerNames] = await Promise.all([decorateRows(rows, who.roles), salesRowExtras(rows), userNames(owners.map((o) => o.userId))]);
+  const [decorated, extras, ownerNames, takeable] = await Promise.all([
+    decorateRows(rows, who.roles),
+    salesRowExtras(rows),
+    userNames(owners.map((o) => o.userId)),
+    takeableSalesRows(inquiries, actor, who.id),
+  ]);
   return {
     page,
     pageSize,
@@ -1560,8 +1616,65 @@ export async function listSalesQuotationFlows(filter: FlowListFilter & SalesList
       ...extras[i],
       /** The quotation's current Sales owner, for the Owner column. */
       salesOwnerName: (owners[i].userId ? ownerNames.get(owners[i].userId!) : owners[i].name) ?? null,
+      /** The reader (a Sales representative) may take this unowned quotation of their region (takeOwnershipRefusal). */
+      canTakeOwnership: takeable.has(inquiries[i].id),
     })),
   };
+}
+
+/**
+ * The Sales owner filter (a Sales manager's): the quotations of that Sales user, by the rule of their own "Mine"
+ * list. An unknown user lists nothing.
+ */
+async function salesOwnerFilterWhere(owner: unknown): Promise<Prisma.CommercialInquiryWhereInput | null> {
+  const userId = typeof owner === 'string' ? owner.trim() : '';
+  if (!userId) return null;
+  const user = await prismaOrThrow().userAccount.findUnique({ where: { id: userId }, select: { id: true, fullName: true, email: true } });
+  if (!user) return { id: { in: [] } };
+  return salesOwnerWhere({ id: user.id, name: user.fullName, email: user.email, userType: 'internal', roles: [] }, user.id);
+}
+
+/**
+ * The rows of a list page the reader may take (B1): only for a Sales representative, only rows of their Sales
+ * teams' regions that nobody is assigned to, and then the full owner rules over each quotation's versions.
+ */
+async function takeableSalesRows(rows: SalesInquiryRow[], actor: RequestActor, userId: string): Promise<Set<string>> {
+  if (!isSalesRepresentative(actor) || canChangeSalesOwner(actor)) return new Set();
+  const prisma = prismaOrThrow();
+  const regions = await salesTeamRegions(prisma, userId);
+  if (!regions.length) return new Set();
+  const candidates = rows.filter(
+    (r) =>
+      r.marketRegion &&
+      regions.includes(r.marketRegion) &&
+      !r.salesAssigneeUserId &&
+      !readSalesOwnerChange(r.commercialMetadata) &&
+      !isVipInquiry(r) &&
+      canJoinPath({ quotationFlow: r.quotationFlow, status: r.status, commercialMetadata: r.commercialMetadata })
+  );
+  if (!candidates.length) return new Set();
+  const groupOf = (r: { inquiryGroupKey: string | null; inquiryNumber: string }) => r.inquiryGroupKey || r.inquiryNumber;
+  const versions = await prisma.commercialInquiry.findMany({
+    where: { OR: candidates.map((c) => ({ OR: [{ inquiryGroupKey: groupOf(c), customerId: c.customerId }, { id: c.id }] })) },
+    select: { id: true, versionNo: true, salesAssigneeUserId: true, createdBy: true, commercialMetadata: true, inquiryGroupKey: true, customerId: true },
+  });
+  const families = candidates.map((c) => versions.filter((v) => v.id === c.id || (v.inquiryGroupKey === groupOf(c) && v.customerId === c.customerId)));
+  const owners = await loadSalesOwnersOfFamilies(prisma, families);
+  const out = new Set<string>();
+  candidates.forEach((c, i) => {
+    const refused = takeOwnershipRefusal({
+      isSalesRepresentative: true,
+      canChangeOwner: false,
+      actorRegions: regions,
+      quotationRegion: c.marketRegion,
+      status: c.status,
+      vip: false,
+      onSalesPath: true,
+      ownerUserIds: owners[i].ownerUserIds,
+    });
+    if (!refused) out.add(c.id);
+  });
+  return out;
 }
 
 /**

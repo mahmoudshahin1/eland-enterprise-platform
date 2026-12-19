@@ -52,6 +52,7 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
   const [action, setAction] = useState<FlowAction | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [copyRequest, setCopyRequest] = useState(0);
+  const [takeError, setTakeError] = useState<string | null>(null);
 
   const requested = salesSectionFromSearch(location.search);
   const section: SalesSection = requested ?? (flow ? defaultSalesSection(flow) : 'details');
@@ -62,7 +63,10 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
     if (flowShownId && !requested) changeSection(section);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flowShownId]);
-  useEffect(() => setNotice(null), [inquiryId]);
+  useEffect(() => {
+    setNotice(null);
+    setTakeError(null);
+  }, [inquiryId]);
 
   // A VIP (Eland) inquiry or a record without the path keeps the register editor.
   if (flow && !salesQuotation) return <>{fallback}</>;
@@ -111,10 +115,24 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
             offerTotal={offerTotal}
             busy={offer.loading || salesOrder.busy}
             onStep={(s) => void runStep(s)}
+            take={{
+              token: page.token,
+              onTaken: () => {
+                setTakeError(null);
+                setNotice('This quotation is now yours.');
+                void page.refreshAll();
+              },
+              onFailed: setTakeError,
+            }}
           />
           {notice && (
             <p className="border border-green-200 bg-green-50 px-3 py-2 text-[13px] text-green-800" role="status">
               {notice}
+            </p>
+          )}
+          {takeError && (
+            <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert" data-testid="sales-take-error">
+              {takeError}
             </p>
           )}
           {page.flowError && <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{page.flowError}</p>}

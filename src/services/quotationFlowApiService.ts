@@ -173,6 +173,8 @@ export interface SalesFlowListRow extends FlowListRow {
   versions: SalesRowVersion[];
   /** The quotation's current Sales owner (null when nobody owns it). */
   salesOwnerName?: string | null;
+  /** The reader (a Sales representative) may take this unowned quotation of their region. */
+  canTakeOwnership?: boolean;
 }
 
 export interface SalesFlowPage extends Omit<FlowPage, 'rows'> {
@@ -248,6 +250,8 @@ export interface QuotationFlowDetail {
   salesOwner?: { userId: string; name: string | null; changedByManager: boolean } | null;
   /** The signed-in Sales manager may change the owner. */
   canChangeSalesOwner?: boolean;
+  /** The signed-in Sales representative may take this unowned quotation of their region. */
+  canTakeSalesOwnership?: boolean;
   lastComment: string | null;
   stageEnteredAt: string | null;
   counters: FlowCounters;
@@ -573,6 +577,10 @@ export interface FlowListQuery {
   salesUserId?: string;
   engineerId?: string;
   hasAttachments?: boolean;
+  /** Sales list only (a Sales manager): the quotations of this Sales user. */
+  owner?: string;
+  /** Sales list only: the transaction type. */
+  transactionType?: string;
   lateOnly?: boolean;
   nearOnly?: boolean;
 }
@@ -638,6 +646,9 @@ export const quotationFlowApi = {
   /** Sales manager: name the active Sales user who owns the quotation from now on (item 0). */
   changeSalesOwner: (token: string, inquiryId: string, userId: string) =>
     httpClient.post<QuotationFlowDetail>(`${BASE}/quotations/${id(inquiryId)}/sales-owner`, { userId }, { token }),
+  /** A Sales representative takes an unowned quotation of their region. */
+  takeSalesOwnership: (token: string, inquiryId: string) =>
+    httpClient.post<QuotationFlowDetail>(`${BASE}/quotations/${id(inquiryId)}/take-ownership`, {}, { token }),
 
   /** Costing: what Costing done would lock, computed now and saved nowhere (dry run). */
   costPreview: (token: string, inquiryId: string) => httpClient.get<CostPreview>(`${BASE}/quotations/${id(inquiryId)}/cost-preview`, { token }),

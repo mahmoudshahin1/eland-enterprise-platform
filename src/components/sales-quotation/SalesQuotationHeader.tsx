@@ -3,7 +3,8 @@ import type { QuotationFlowDetail } from '../../services/quotationFlowApiService
 import { salesStepKey, type SalesStep, type SalesSteps } from '../../domain/salesQuotationPage';
 import { KeyFacts } from '../ui/KeyFacts';
 import { PriorityBadge, StatusText, toStatusTone } from '../quotation-flow/FlowBits';
-import { salesWhereNow } from '../quotation-flow/SalesTechnicalPathWorkspace';
+import { salesWhereNow } from '../quotation-flow/SalesPathTable';
+import { TakeOwnershipButton } from '../quotation-flow/TakeOwnershipButton';
 
 /**
  * The Sales quotation page's header: number and version, customer, project, owner, region and where it is now,
@@ -20,7 +21,9 @@ export const SalesQuotationHeader: React.FC<{
   /** A step is running (the buttons wait). */
   busy: boolean;
   onStep: (step: SalesStep) => void;
-}> = ({ flow, steps, customerReference, offerTotal, busy, onStep }) => {
+  /** Take (B1), shown when the server allows the reader to take this unowned quotation. */
+  take?: { token: string; onTaken: () => void; onFailed: (message: string) => void };
+}> = ({ flow, steps, customerReference, offerTotal, busy, onStep, take }) => {
   const owner = flow.salesOwner?.name ?? flow.salesUserName ?? null;
   const all = [...steps.others, ...(steps.primary ? [steps.primary] : [])];
   const reasons = all.map((s) => ('disabledReason' in s ? s.disabledReason : null)).filter((r): r is string => Boolean(r));
@@ -40,6 +43,15 @@ export const SalesQuotationHeader: React.FC<{
           </div>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2" data-testid="sales-quotation-steps">
+          {flow.canTakeSalesOwnership && take && (
+            <TakeOwnershipButton
+              token={take.token}
+              inquiryId={flow.inquiryId}
+              label={`${flow.inquiryNumber} V${flow.versionNo}`}
+              onTaken={take.onTaken}
+              onFailed={take.onFailed}
+            />
+          )}
           {steps.others.map((step) => (
             <StepButton key={salesStepKey(step)} step={step} primary={false} busy={busy} onStep={onStep} />
           ))}

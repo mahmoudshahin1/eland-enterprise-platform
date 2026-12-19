@@ -182,3 +182,109 @@ export async function salesQuotationPage(ctx, report) {
   const back = s.document.querySelector('[data-testid="sales-back-to-quotations"]');
   report.check('R2: Back to quotations is offered', Boolean(back), '');
 }
+
+const listParams = (s) => new URLSearchParams(s.window.location.search);
+const salesListRows = (s) => s.all('[data-testid="sales-path-table"] tbody tr').filter((r) => !r.hasAttribute('data-testid'));
+const waitList = (s, what) => s.waitFor(() => s.document.querySelector('[data-testid="sales-path-table"], [data-testid="sales-technical-path"] p'), { what, timeout: 15000 });
+
+/**
+ * B1: the Sales list's new filters, pressed as a Sales manager and a representative: Created from / to, the customer
+ * picker, the Sales owner (manager only), the transaction type, Has attachments and rows per page, each kept in the
+ * address (a fresh load of that address shows the same filters), and the Created column.
+ */
+export async function salesListFilters(ctx, report) {
+  const s = await loginAs('sales.local.manager');
+  ctx.sessions.push(s);
+  await s.go('/internal/quotations?tab=quotations');
+  await waitList(s, 'the Sales list');
+  const heads = s.all('[data-testid="sales-path-table"] th').map((th) => s.text(th));
+  report.check('B1: the list has a Created column', heads.includes('Created'), heads.join(' | '));
+
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+  await s.type(s.document.querySelector('[data-testid="sales-filter-created-from"]'), '2026-01-01');
+  await s.type(s.document.querySelector('[data-testid="sales-filter-created-to"]'), today);
+  await s.settle(800);
+  report.check('B1: Created from / to are kept in the address', listParams(s).get('dateFrom') === '2026-01-01' && listParams(s).get('dateTo') === today, s.window.location.search);
+
+  const owner = s.document.querySelector('[data-testid="sales-filter-owner"]');
+  report.check('B1: a Sales manager has the Sales owner filter', Boolean(owner), '');
+  if (owner) {
+    await s.select(owner, 'Mai Ezzat');
+    await s.settle(1000);
+    const owners = salesListRows(s).map((r) => s.text(r.querySelector('[data-testid="sales-path-owner"]')));
+    report.check('B1: the owner filter lists only that Sales user\'s quotations', owners.every((o) => o === 'Mai Ezzat'), owners.join(' | '));
+    await s.select(owner, 'Every owner');
+  }
+
+  await s.select(s.document.querySelector('[data-testid="sales-filter-type"]'), 'Customer Request');
+  await s.check(s.document.querySelector('[data-testid="sales-filter-attachments"]'), true);
+  await s.settle(1000);
+  const qa = ctx.state.q?.qa;
+  const withFiles = salesListRows(s).map((r) => s.text(r));
+  report.check('B1: Has attachments keeps the quotation sent with a drawing (qa)', !qa || withFiles.some((t) => t.includes(qa.number)), withFiles.slice(0, 5).join(' || '));
+  report.check('B1: type and attachments are in the address', listParams(s).get('type') === 'Customer Request' && listParams(s).get('attachments') === '1', s.window.location.search);
+
+  const search = s.document.querySelector('[data-testid="sales-more-filters"] input[aria-label="Search customer"]');
+  await s.type(search, 'Standard');
+  const pick = await s.waitFor(() => s.all('[data-testid="sales-more-filters"] [role="option"]').find((o) => /Energya Standard Test Customer/.test(s.text(o))), { what: 'customer option', timeout: 10000 }).catch(() => null);
+  if (pick) await s.click(pick, { settle: 1000 });
+  const customers = salesListRows(s).map((r) => s.text(r.children[1]));
+  report.check('B1: the customer picker filters by the customer picked', Boolean(pick) && customers.every((c) => c === 'Energya Standard Test Customer'), customers.join(' | '));
+
+  await s.select(s.document.querySelector('[data-testid="sales-page-size"]'), '50');
+  await s.settle(800);
+  report.check('B1: rows per page 50 is kept in the address', listParams(s).get('pageSize') === '50', s.window.location.search);
+
+  // A fresh load of the address (a copied link, Back) shows the same filters.
+  const address = s.window.location.search;
+  await s.go('/internal/quotations?tab=requests');
+  await s.go(`/internal/quotations${address}`);
+  await waitList(s, 'the list again');
+  const from = s.document.querySelector('[data-testid="sales-filter-created-from"]');
+  const chosen = s.document.querySelector('[data-testid="sales-filter-customer-chosen"]');
+  report.check('B1: the address reopens the list with the same filters', from?.value === '2026-01-01' && Boolean(chosen) && s.document.querySelector('[data-testid="sales-filter-attachments"]')?.checked === true, address);
+  await s.click('Clear these filters', { settle: 800 });
+
+  const rep = await loginAs('sales.local.1');
+  ctx.sessions.push(rep);
+  await rep.go('/internal/quotations?tab=quotations');
+  await waitList(rep, 'the representative\'s list');
+  report.check('B1: a representative has no owner filter, and keeps Mine / All', !rep.document.querySelector('[data-testid="sales-filter-owner"]') && Boolean(rep.document.querySelector('[aria-label="Whose quotations"]')), '');
+}
+
+/**
+ * B1: Take. Needs one unowned Local quotation: `npx tsx seedUnownedQuotation.mts` (eland_e2e) before this step. The
+ * Europe representative sees no Take on it; the Local representative presses Take in the list row, becomes its
+ * owner and finds it in Mine; the Local Sales manager is told in the bell.
+ */
+export async function salesTakeOwnership(ctx, report) {
+  const find = (s) => salesListRows(s).find((r) => /E2E-UNOWNED-/.test(s.text(r)) && r.querySelector('[data-testid="sales-take-ownership"]'));
+  const europe = await loginAs('sales.europe.1');
+  ctx.sessions.push(europe);
+  await europe.go('/internal/quotations?tab=quotations&scope=all&q=E2E-UNOWNED');
+  await waitList(europe, 'the Europe list');
+  await europe.settle(800);
+  report.check('B1 Take: a representative of another region is not offered Take', !europe.document.querySelector('[data-testid="sales-take-ownership"]'), '');
+
+  const s = await loginAs('sales.local.1');
+  ctx.sessions.push(s);
+  await s.go('/internal/quotations?tab=quotations&scope=all&q=E2E-UNOWNED');
+  await waitList(s, 'the Local list');
+  const row = await s.waitFor(() => find(s), { what: 'an unowned Local quotation with Take', timeout: 10000 }).catch(() => null);
+  report.check('B1 Take: the Local representative sees Take on an unowned Local quotation (run seedUnownedQuotation.mts first)', Boolean(row), salesListRows(s).map((r) => s.text(r)).slice(0, 3).join(' || '));
+  if (!row) return;
+  const number = /E2E-UNOWNED-[A-Z0-9]+/.exec(s.text(row))[0];
+  await s.click(row.querySelector('[data-testid="sales-take-ownership"]'), { settle: 1200 });
+  const notice = s.document.querySelector('[data-testid="sales-list-notice"]');
+  report.check('B1 Take: the list says it is yours', notice && /is now yours/.test(s.text(notice)), notice ? s.text(notice) : '');
+  await s.go(`/internal/quotations?tab=quotations&q=${number}`);
+  await waitList(s, 'Mine');
+  await s.settle(800);
+  const mine = salesListRows(s).find((r) => s.text(r).includes(number));
+  report.check('B1 Take: it is in Mine with the representative as owner', mine && s.text(mine.querySelector('[data-testid="sales-path-owner"]')) === 'Mai Ezzat', mine ? s.text(mine) : 'not in Mine');
+
+  const manager = await loginAs('sales.local.manager');
+  ctx.sessions.push(manager);
+  await manager.settle(1500);
+  report.check('B1 Take: the Local Sales manager is told', manager.has(new RegExp(`took ${number}`)) || (await manager.clickNotification(new RegExp(number)).then(() => true).catch(() => false)), '');
+}

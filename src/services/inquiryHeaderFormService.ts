@@ -55,11 +55,8 @@ export interface InquiryHeaderFormState {
   deliveryAddress: string;
 }
 
-export const TRANSACTION_TYPE_OPTIONS = [
-  'Customer Request',
-  'Sales Quotation',
-  'Tender Inquiry',
-] as const;
+// One list for the header form and the Sales list's filter (src/domain/salesQuotationListFilters.ts).
+export { TRANSACTION_TYPE_OPTIONS } from '../domain/salesQuotationListFilters';
 
 export const ORGANIZATION_OPTIONS = ['1 - Energya Cables', 'ELAND Cables', 'Energya Export'] as const;
 
