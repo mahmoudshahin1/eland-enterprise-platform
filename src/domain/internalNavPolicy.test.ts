@@ -73,7 +73,7 @@ describe('internalNavPolicy: one menu per role', () => {
 
 describe('internalNavPolicy: every role lands on its own dashboard (items 18, 25)', () => {
   it('maps each seeded role to its home', () => {
-    assert.deepEqual(roleHome(['TECHNICAL_OFFICE_MANAGER']), { tab: 'technical_office', search: '?tab=quotations-live' });
+    assert.deepEqual(roleHome(['TECHNICAL_OFFICE_MANAGER']), { tab: 'technical_office', search: '?tab=manager-dashboard' });
     assert.deepEqual(roleHome(['TECHNICAL_OFFICE_ENGINEER']), { tab: 'technical_office', search: '?tab=quotations' });
     assert.deepEqual(roleHome(['SALES_MANAGER']), { tab: 'sales_dashboard', search: '' });
     assert.deepEqual(roleHome(['SALES_REPRESENTATIVE']), { tab: 'sales_dashboard', search: '' });

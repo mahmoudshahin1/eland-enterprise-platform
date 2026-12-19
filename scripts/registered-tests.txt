@@ -477,3 +477,8 @@ src/domain/costing/costPreview.test.ts
 src/server/costingPreview.db.test.ts
 src/components/quotation-flow/CostPreviewPanel.test.tsx
 src/components/quotation-flow/CostPreview.dom.test.tsx
+src/domain/technicalOfficeManagerOverview.test.ts
+src/server/technicalOfficeManagerOverview.db.test.ts
+src/components/quotation-flow/managerPages.test.ts
+src/components/quotation-flow/managerPagesParts.test.tsx
+src/components/quotation-flow/managerPages.dom.test.tsx

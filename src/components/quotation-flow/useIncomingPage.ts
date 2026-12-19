@@ -1,22 +1,34 @@
 /**
- * The data of the manager's Assign screen: the cards (one summary read), one page of the merged list
- * for the chosen card, source and filters, and Assign for both kinds of row.
+ * The data of the manager's Incoming page (R3): the engineers' load for the Assign dialog (one summary
+ * read), one page of the merged list for the chosen status, due, type and filters, and the row steps:
+ * Take (Sales) and Assign (both kinds of row).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flowErrorMessage, quotationFlowApi } from '../../services/quotationFlowApiService';
 import { assignCustomCableRequestApi } from '../../services/customCableRequestApiService';
-import { technicalOfficeDashboardApi, type AssignPage, type AssignRow, type AssignSource, type AssignView } from '../../services/technicalOfficeDashboardApiService';
+import { technicalOfficeDashboardApi, type AssignDue, type AssignPage, type AssignReceived, type AssignRow, type AssignSource, type AssignView } from '../../services/technicalOfficeDashboardApiService';
 import { useAssignSummary } from '../dashboard/useDashboardData';
 import { liveTopics } from '../../domain/liveTopics';
 import { useLiveRefresh } from '../../services/live/useLiveRefresh';
-import { filterKey, filterQuery, type FlowFilterValue } from './ToFlowModel';
+import { filterKey, filterQuery, isFlowConflict, type FlowFilterValue } from './ToFlowModel';
 import { vipAssignOutcome } from './AssignModel';
 
-export const ASSIGN_PAGE_SIZE = 25;
-export const ASSIGN_REFRESH_MS = 30_000;
-const ASSIGN_TOPICS = [liveTopics.quotations, liveTopics.requests];
+export const INCOMING_PAGE_SIZE = 25;
+export const INCOMING_REFRESH_MS = 30_000;
+const INCOMING_TOPICS = [liveTopics.quotations, liveTopics.requests];
 
-export function useAssignScreen(token: string, view: AssignView, source: AssignSource | '', filter: FlowFilterValue, holder: string | null = null, sentBefore: string | null = null) {
+export interface IncomingQuery {
+  view: AssignView;
+  due: AssignDue | '';
+  source: AssignSource | '';
+  filter: FlowFilterValue;
+  holder: string | null;
+  sentBefore: string | null;
+  received?: AssignReceived | '';
+}
+
+export function useIncomingPage(token: string, query: IncomingQuery) {
+  const { view, due, source, filter, holder, sentBefore, received = '' } = query;
   const summary = useAssignSummary();
   const [page, setPage] = useState(1);
   const [data, setData] = useState<AssignPage | null>(null);
@@ -34,9 +46,10 @@ export function useAssignScreen(token: string, view: AssignView, source: AssignS
         const q = filterQuery(filter);
         const next = await technicalOfficeDashboardApi.assignList(token, {
           view,
+          due,
           source,
           page: p,
-          pageSize: ASSIGN_PAGE_SIZE,
+          pageSize: INCOMING_PAGE_SIZE,
           search: q.search,
           // The Technical Office lists have no "no region" filter (the Sales list's NONE).
           region: q.region === 'NONE' ? '' : q.region,
@@ -50,6 +63,7 @@ export function useAssignScreen(token: string, view: AssignView, source: AssignS
           hasAttachments: q.hasAttachments,
           holder: holder ?? undefined,
           sentBefore: sentBefore ?? undefined,
+          received: received || undefined,
         });
         if (mine === ticket.current) {
           setData(next);
@@ -63,14 +77,14 @@ export function useAssignScreen(token: string, view: AssignView, source: AssignS
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [token, view, source, filterKey(filter), holder, sentBefore]
+    [token, view, due, source, filterKey(filter), holder, sentBefore, received]
   );
 
   useEffect(() => {
     setPage(1);
     void load(1);
   }, [load]);
-  useLiveRefresh(ASSIGN_TOPICS, () => void load(page), { fallbackMs: ASSIGN_REFRESH_MS, enabled: Boolean(token) });
+  useLiveRefresh(INCOMING_TOPICS, () => void load(page), { fallbackMs: INCOMING_REFRESH_MS, enabled: Boolean(token) });
 
   const goTo = (p: number) => {
     setPage(p);
@@ -110,5 +124,17 @@ export function useAssignScreen(token: string, view: AssignView, source: AssignS
     }
   };
 
-  return { summary, data, loading, error, page, goTo, refresh, assign };
+  /** Take a Sales quotation from the box; a conflict (someone took it first) says so in plain words. */
+  const take = async (row: AssignRow) => {
+    if (!row.inquiryId) return;
+    try {
+      await quotationFlowApi.runAction(token, row.inquiryId, { action: 'take' });
+    } catch (e) {
+      throw new Error(isFlowConflict(e) ? `Someone else took ${row.number} first.` : flowErrorMessage(e, 'Take did not go through.'));
+    } finally {
+      await refresh();
+    }
+  };
+
+  return { summary, data, loading, error, page, goTo, refresh, assign, take };
 }

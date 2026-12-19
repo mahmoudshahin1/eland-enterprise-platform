@@ -158,6 +158,14 @@ export async function mount(element: React.ReactElement, url: string) {
     });
     await settle();
   };
+  /** Picks `value` in a select (or types it into an input) the way a user's change does. */
+  const change = async (el: HTMLSelectElement | HTMLInputElement, value: string) => {
+    await act(async () => {
+      el.value = value;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await settle();
+  };
   const waitFor = async (check: () => boolean, what = 'the page to update') => {
     for (let i = 0; i < 80; i += 1) {
       if (check()) return;
@@ -169,5 +177,5 @@ export async function mount(element: React.ReactElement, url: string) {
     await act(async () => root.unmount());
     host.remove();
   };
-  return { host, all, byTestId, button, card, click, waitFor, where, text: () => host.textContent || '', unmount };
+  return { host, all, byTestId, button, card, click, change, waitFor, where, text: () => host.textContent || '', unmount };
 }

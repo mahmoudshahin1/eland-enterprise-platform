@@ -1,0 +1,141 @@
+/**
+ * Pieces of the Technical Office manager's Dashboard page (R3): the cards (each opens the Incoming
+ * page on what it counts), the period switch, and region progress (Local, Export, Total) as a table
+ * beside Local against Export: finished in the period out of finished plus open now.
+ */
+import React from 'react';
+import { AlertTriangle, CheckCircle2, Hand, Hourglass, Inbox, PauseCircle, Send, ShoppingCart } from 'lucide-react';
+import { DashboardStatCard } from '../common/DashboardStatCard';
+import { ChartFrame, DoneMeter } from '../dashboard/DashboardCharts';
+import type { AssignSummary, AssignView, RegionProgress } from '../../services/technicalOfficeDashboardApiService';
+import { OVERVIEW_PERIODS, type OverviewPeriod } from '../../domain/technicalOfficeManagerOverview';
+import { MANAGER_CARDS, PERIOD_WORDS, managerCard, percentText, regionMeters, regionTableRows } from './ManagerDashboardModel';
+
+const CARD_ICONS: Partial<Record<AssignView, React.ComponentType<{ className?: string }>>> = {
+  unassigned: Inbox,
+  in_progress: Hand,
+  on_hold: PauseCircle,
+  at_procurement: ShoppingCart,
+  near_limit: Hourglass,
+  late: AlertTriangle,
+  done_today: CheckCircle2,
+  released_week: Send,
+};
+
+export const ManagerCards: React.FC<{ summary: AssignSummary | null; onOpen: (link: string) => void }> = ({ summary, onOpen }) => (
+  <div className="grid grid-cols-2 gap-3 md:grid-cols-4" data-testid="manager-cards">
+    {MANAGER_CARDS.map((def) => {
+      const card = managerCard(def, summary);
+      const alarm = def.view === 'late' && (card.count ?? 0) > 0;
+      return (
+        <DashboardStatCard
+          key={def.view}
+          size="compact"
+          icon={CARD_ICONS[def.view]}
+          label={def.label}
+          value={card.count ?? '—'}
+          onViewAll={() => onOpen(card.link)}
+          viewAllLabel="Show"
+          subtitle={
+            <span title={def.hint} className={alarm ? 'text-red-700' : undefined}>
+              {card.split ?? def.hint}
+            </span>
+          }
+        />
+      );
+    })}
+  </div>
+);
+
+export const PeriodSwitch: React.FC<{ value: OverviewPeriod; onChange: (p: OverviewPeriod) => void }> = ({ value, onChange }) => (
+  <div className="inline-flex border border-[#ccdcec]" role="group" aria-label="Period">
+    {OVERVIEW_PERIODS.map((p) => (
+      <button
+        key={p.value}
+        type="button"
+        aria-pressed={value === p.value}
+        onClick={() => onChange(p.value)}
+        className={`px-3 py-1 text-[12px] font-semibold ${value === p.value ? 'bg-[#0050a2] text-white' : 'bg-white text-[#0050a2]'}`}
+      >
+        {p.label}
+      </button>
+    ))}
+  </div>
+);
+
+const NUM = 'px-2 py-1.5 text-right tabular-nums';
+
+/** Received, open now and finished per region for the period; a region's name opens its open work. */
+export const RegionProgressPanel: React.FC<{ regions: RegionProgress; period: OverviewPeriod; onOpen: (link: string) => void }> = ({ regions, period, onOpen }) => {
+  const rows = regionTableRows(regions);
+  const words = PERIOD_WORDS[period];
+  const meters = regionMeters(regions);
+  return (
+    <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
+      <section className="eq-panel p-0" aria-label="Regions" data-testid="manager-regions">
+        <header className="border-b border-[#ccdcec] px-4 py-2.5">
+          <h3 className="text-[14px] font-semibold text-[#002f60]">Regions: Sales quotations {words}</h3>
+        </header>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12px]">
+            <thead>
+              <tr className="text-left text-slate-600">
+                <th className="px-4 py-1.5 font-normal">Region</th>
+                <th className={`${NUM} font-normal`}>Received</th>
+                <th className={`${NUM} font-normal`} title="With the office now">Open now</th>
+                <th className={`${NUM} font-normal`}>In the box</th>
+                <th className={`${NUM} font-normal`} title="Taken by an engineer, not finished yet">In progress</th>
+                <th className={`${NUM} font-normal`} title="Released, returned to Sales or rejected">Finished</th>
+                <th className={`${NUM} font-normal`}>Released</th>
+                <th className="px-4 py-1.5 text-right font-normal" title="Finished within 3 working days">On time</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ key, row, indent, sum, link }) => (
+                <tr key={key} className={`border-t border-[#ccdcec] ${sum ? 'bg-[#f4f8fc] font-semibold' : ''}`} data-testid="manager-region-row">
+                  <td className={`py-1.5 ${indent ? 'pl-8 pr-4' : 'px-4'}`}>
+                    {link ? (
+                      <button type="button" className="text-left text-[#002f60] hover:underline" onClick={() => onOpen(link)} title={`Open work of ${row.label}`}>
+                        {row.label}
+                      </button>
+                    ) : (
+                      <span className="text-[#002f60]">{row.label}</span>
+                    )}
+                  </td>
+                  <td className={NUM}>{row.received}</td>
+                  <td className={NUM}>{row.openNow}</td>
+                  <td className={NUM}>{row.inBox}</td>
+                  <td className={NUM}>{row.working}</td>
+                  <td className={NUM}>{row.finished}</td>
+                  <td className={NUM}>{row.released}</td>
+                  <td className="px-4 py-1.5 text-right tabular-nums">{percentText(row.onTimePct)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="px-4 py-2 text-[11px] text-slate-600">Received and finished count {words}; open now is the office at this moment. Days count Sunday to Thursday only.</p>
+      </section>
+      <ChartFrame
+        title={`Local and Export: finished ${words}`}
+        rows={meters.map((m) => ({ label: m.label, value: `${m.done} finished, ${m.total - m.done} open now` }))}
+        valueHead="Finished, open"
+        testId="manager-regions-chart"
+      >
+        <div className="space-y-4">
+          {meters.map((m) => (
+            <DoneMeter
+              key={m.key}
+              label={m.label}
+              done={m.done}
+              total={m.total}
+              onPickOpen={m.openLink ? () => onOpen(m.openLink!) : undefined}
+              testId={`manager-meter-${m.key.toLowerCase()}`}
+            />
+          ))}
+          <p className="text-[11px] text-slate-600">Done: finished {words}. Not done: with the office now.</p>
+        </div>
+      </ChartFrame>
+    </div>
+  );
+};

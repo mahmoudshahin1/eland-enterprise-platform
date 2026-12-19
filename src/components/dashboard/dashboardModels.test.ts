@@ -1,17 +1,19 @@
 /**
  * WP-F pure rules of the dashboards: where each card, chart part and attention item goes (item 31), the
- * Assign screen's row rules and engineer suggestions (items 1, 34), and the More filters count.
+ * Incoming page's row rules and engineer suggestions (items 1, 34; R3), old manager links, and the More filters count.
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  assignLink,
   attentionLink,
   engineerBoxLink,
   followNowLink,
-  followUpLink,
-  liveCardLink,
+  incomingLink,
+  MANAGER_DASHBOARD_LINK,
+  managerFollowLink,
+  managerLegacyLink,
   overviewCardLink,
+  RETURNED_TO_SALES_LINK,
   overviewFlowLink,
   parseFollow,
   parseHolder,
@@ -22,19 +24,49 @@ import {
 import { ASSIGN_CARDS, assignRowLink, canAssignRow, cardCount, engineerChoices, isAssignSource, isAssignView, vipAssignOutcome } from '../quotation-flow/AssignModel';
 import { vipCableBuildPath } from '../../domain/technicalOfficeTabs';
 import { moreFiltersCount } from '../quotation-flow/ToFlowFilters';
-import { EMPTY_FILTER, liveView } from '../quotation-flow/ToFlowModel';
+import { EMPTY_FILTER } from '../quotation-flow/ToFlowModel';
 import type { AssignRow, AssignSummary } from '../../services/technicalOfficeDashboardApiService';
 
 const params = (link: string) => Object.fromEntries(new URL(link, 'http://x').searchParams);
 
 describe('dashboard links (item 31)', () => {
-  it('Assign, engineer box, live card and follow-up links carry their filters', () => {
-    assert.equal(assignLink('late', { source: 'VIP' }), '/internal/technical-office?tab=quotations&view=late&source=VIP');
-    assert.deepEqual(params(assignLink('open', { engineer: 'e1', region: 'LOCAL' })), { tab: 'quotations', view: 'open', engineer: 'e1', region: 'LOCAL' });
+  it('Incoming and engineer box links carry their filters; late and close to the limit are the Due filter (R3)', () => {
+    assert.equal(incomingLink('late', { source: 'VIP' }), '/internal/technical-office?tab=incoming&view=open&due=late&source=VIP');
+    assert.deepEqual(params(incomingLink('open', { engineer: 'e1', region: 'LOCAL' })), { tab: 'incoming', view: 'open', engineer: 'e1', region: 'LOCAL' });
+    assert.deepEqual(params(incomingLink('near_limit')), { tab: 'incoming', view: 'open', due: 'near_limit' });
+    assert.deepEqual(params(incomingLink('released_month', { priority: 'URGENT' })), { tab: 'incoming', view: 'released_month', priority: 'URGENT' });
     assert.equal(engineerBoxLink('doneToday'), '/internal/technical-office?tab=quotations&card=doneToday');
-    assert.equal(liveCardLink('late'), '/internal/technical-office?tab=quotations-live&card=late');
-    assert.equal(followUpLink('office'), '/internal/technical-office?tab=quotations-live&follow=office');
-    assert.equal(params(followUpLink('team', 'EXPORT_AFRICA')).follow, 'team:EXPORT_AFRICA');
+    assert.equal(MANAGER_DASHBOARD_LINK, '/internal/technical-office?tab=manager-dashboard');
+  });
+
+  it("the manager's old links open the Dashboard or Incoming with the same filters (R3)", () => {
+    // The old Assign tab: Incoming, filters kept.
+    assert.deepEqual(params(managerLegacyLink('?tab=quotations&view=unassigned&source=VIP&region=LOCAL')!), { tab: 'incoming', view: 'unassigned', source: 'VIP', region: 'LOCAL' });
+    assert.deepEqual(params(managerLegacyLink('?tab=quotations&view=late&holder=any')!), { tab: 'incoming', view: 'open', due: 'late', holder: 'any' });
+    assert.deepEqual(params(managerLegacyLink('?tab=quotations')!), { tab: 'incoming' });
+    // The old Live dashboard: the Dashboard; its cards the list they counted; its follow-up pages.
+    assert.equal(managerLegacyLink('?tab=quotations-live'), MANAGER_DASHBOARD_LINK);
+    assert.deepEqual(params(managerLegacyLink('?tab=quotations-live&card=late')!), { tab: 'incoming', view: 'open', due: 'late' });
+    assert.deepEqual(params(managerLegacyLink('?tab=quotations-live&card=urgent')!), { tab: 'incoming', view: 'open', priority: 'URGENT' });
+    // Returned to Sales: the Sales list for a reader who may open it, else the Dashboard.
+    assert.equal(managerLegacyLink('?tab=quotations-live&card=returnedToSales'), MANAGER_DASHBOARD_LINK);
+    assert.equal(managerLegacyLink('?tab=quotations-live&card=returnedToSales', true), RETURNED_TO_SALES_LINK);
+    // Its follow-up pages: the same follow-up page on the Dashboard (not Incoming).
+    assert.deepEqual(params(managerLegacyLink('?tab=quotations-live&follow=office')!), { tab: 'manager-dashboard', follow: 'office' });
+    assert.deepEqual(params(managerLegacyLink('?tab=quotations-live&follow=team:EXPORT_AFRICA')!), { tab: 'manager-dashboard', follow: 'team:EXPORT_AFRICA' });
+    assert.deepEqual(params(managerLegacyLink('?tab=quotations-live&follow=engineer:e7')!), { tab: 'manager-dashboard', follow: 'engineer:e7' });
+    assert.equal(managerLegacyLink('?tab=quotations-live&follow=boss:1'), MANAGER_DASHBOARD_LINK, 'an unknown follow-up is the Dashboard');
+    // Anything else is not an old link.
+    for (const search of ['', '?tab=incoming&view=late', '?tab=manager-dashboard', '?tab=manager-dashboard&follow=office', '?tab=dashboard', '?tab=queue'])
+      assert.equal(managerLegacyLink(search), null, search);
+  });
+
+  it("the Dashboard's follow-up pages: the whole office, a team, an engineer", () => {
+    assert.equal(managerFollowLink('office'), '/internal/technical-office?tab=manager-dashboard&follow=office');
+    assert.deepEqual(params(managerFollowLink('team', 'LOCAL')), { tab: 'manager-dashboard', follow: 'team:LOCAL' });
+    assert.deepEqual(params(managerFollowLink('engineer', 'e7')), { tab: 'manager-dashboard', follow: 'engineer:e7' });
+    assert.deepEqual(params(managerFollowLink('engineer', null)), { tab: 'manager-dashboard', follow: 'office' }, 'no id: the whole office');
+    assert.deepEqual(parseFollow(params(managerFollowLink('team', 'EXPORT_EUROPE')).follow), { scope: 'team', id: 'EXPORT_EUROPE' });
   });
 
   it('parses ?follow= back and refuses anything else', () => {
@@ -46,12 +78,19 @@ describe('dashboard links (item 31)', () => {
     assert.equal(parseFollow(null), null);
   });
 
-  it('an attention item opens a live card or an Assign card', () => {
-    assert.equal(attentionLink({ screen: 'live', card: 'late' }), liveCardLink('late'));
-    assert.equal(attentionLink({ screen: 'assign', view: 'unassigned', source: 'VIP' }), assignLink('unassigned', { source: 'VIP' }));
+  it('an attention item opens the Incoming list it counts (R3)', () => {
+    assert.equal(attentionLink({ screen: 'live', card: 'late' }), incomingLink('open', { due: 'late' }));
+    assert.equal(attentionLink({ screen: 'live', card: 'inBox' }), incomingLink('unassigned'));
+    // Waiting on Sales: the Sales list of returned quotations (whole team), as the company overview links it,
+    // for a reader who may open the Sales list; no link for one who may not.
+    assert.equal(attentionLink({ screen: 'live', card: 'returnedToSales' }, true), salesListLink({ whereNow: 'RETURNED', team: true }));
+    assert.deepEqual(params(RETURNED_TO_SALES_LINK), { tab: 'technical_path', whereNow: 'RETURNED', scope: 'all' });
+    assert.equal(attentionLink({ screen: 'live', card: 'returnedToSales' }), null);
+    assert.equal(attentionLink({ screen: 'live', card: 'late' }, true), incomingLink('open', { due: 'late' }), 'the Sales access changes only the Sales link');
+    assert.equal(attentionLink({ screen: 'assign', view: 'unassigned', source: 'VIP' }), incomingLink('unassigned', { source: 'VIP' }));
     // "In the box since yesterday" opens the box sent before today, not the whole box (review fx-4 #8).
-    assert.deepEqual(params(attentionLink({ screen: 'assign', view: 'unassigned', source: 'SALES', sentBefore: '2026-12-17' })), {
-      tab: 'quotations',
+    assert.deepEqual(params(attentionLink({ screen: 'assign', view: 'unassigned', source: 'SALES', sentBefore: '2026-12-17' })!), {
+      tab: 'incoming',
       view: 'unassigned',
       source: 'SALES',
       sentBefore: '2026-12-17',
@@ -66,12 +105,12 @@ describe('dashboard links (item 31)', () => {
     assert.equal(followNowLink('onHold', 'engineer', 'e1', true), engineerBoxLink('myWork', { status: 'ON_HOLD' }));
     assert.equal(followNowLink('atProcurement', 'engineer', 'e1', true), engineerBoxLink('myWork', { status: 'AT_PROCUREMENT' }));
     assert.equal(followNowLink('vipOpen', 'engineer', 'e1', true), '/internal/technical-office/vip-cables');
-    // The manager: Assign, Sales rows held by the engineer, the team's engineers or anyone.
-    assert.deepEqual(params(followNowLink('late', 'engineer', 'e2', false)), { tab: 'quotations', view: 'late', source: 'SALES', engineer: 'e2' });
-    assert.deepEqual(params(followNowLink('open', 'team', 'LOCAL', false)), { tab: 'quotations', view: 'open', source: 'SALES', holder: 'team:LOCAL' });
-    assert.deepEqual(params(followNowLink('onHold', 'office', null, false)), { tab: 'quotations', view: 'on_hold', source: 'SALES', holder: 'any' });
-    assert.deepEqual(params(followNowLink('inBox', 'team', 'LOCAL', false)), { tab: 'quotations', view: 'unassigned', source: 'SALES', region: 'LOCAL' });
-    assert.deepEqual(params(followNowLink('vipOpen', 'office', null, false)), { tab: 'quotations', view: 'open', source: 'VIP', holder: 'any' });
+    // The manager: Incoming, Sales rows held by the engineer, the team's engineers or anyone.
+    assert.deepEqual(params(followNowLink('late', 'engineer', 'e2', false)), { tab: 'incoming', view: 'open', due: 'late', source: 'SALES', engineer: 'e2' });
+    assert.deepEqual(params(followNowLink('open', 'team', 'LOCAL', false)), { tab: 'incoming', view: 'open', source: 'SALES', holder: 'team:LOCAL' });
+    assert.deepEqual(params(followNowLink('onHold', 'office', null, false)), { tab: 'incoming', view: 'on_hold', source: 'SALES', holder: 'any' });
+    assert.deepEqual(params(followNowLink('inBox', 'team', 'LOCAL', false)), { tab: 'incoming', view: 'unassigned', source: 'SALES', region: 'LOCAL' });
+    assert.deepEqual(params(followNowLink('vipOpen', 'office', null, false)), { tab: 'incoming', view: 'open', source: 'VIP', holder: 'any' });
     assert.equal(parseHolder('team:LOCAL'), 'team:LOCAL');
     assert.equal(parseHolder('team:MARS'), null);
   });
@@ -93,13 +132,13 @@ describe('dashboard links (item 31)', () => {
     const none = { technicalOffice: false, sales: false, costing: false, procurement: false, orders: false, masterData: false };
     for (const section of ['sales', 'technicalOffice', 'procurement', 'costing', 'orders', 'masterData']) assert.equal(overviewCardLink(section, 'x', none), null, section);
     const all = { technicalOffice: true, sales: true, costing: true, procurement: true, orders: true, masterData: true };
-    // An engineer opens their own lists; the manager the Assign screen.
+    // An engineer opens their own lists; the manager his Incoming page.
     assert.equal(overviewCardLink('technicalOffice', 'inBox', all), '/internal/technical-office?tab=quotations&card=inBox');
     // The overview counts the whole office's VIP requests; an engineer's VIP page shows only theirs: no link (review fx-4 #17).
     assert.equal(overviewCardLink('technicalOffice', 'vip', all), null);
     const manager = { ...all, technicalOfficeManager: true };
-    assert.deepEqual(params(overviewCardLink('technicalOffice', 'vip', manager)!), { tab: 'quotations', view: 'open', source: 'VIP' });
-    assert.deepEqual(params(overviewCardLink('technicalOffice', 'late', manager)!), { tab: 'quotations', view: 'late', source: 'SALES' });
+    assert.deepEqual(params(overviewCardLink('technicalOffice', 'vip', manager)!), { tab: 'incoming', view: 'open', source: 'VIP' });
+    assert.deepEqual(params(overviewCardLink('technicalOffice', 'late', manager)!), { tab: 'incoming', view: 'open', due: 'late', source: 'SALES' });
     assert.equal(overviewCardLink('costing', 'box', all), '/internal/costing?tab=quotation_box');
     // Procurement and Planning have their own pages; Orders opens Order Release on the card's stage.
     assert.equal(overviewCardLink('procurement', 'atProcurement', all), '/internal/procurement');
@@ -113,12 +152,6 @@ describe('dashboard links (item 31)', () => {
     assert.equal(overviewFlowLink(['COSTING'], none), null);
     assert.equal(overviewCardLink('procurement', 'answeredToday', all), null, 'today\'s answers have no list');
     assert.equal(overviewCardLink('unknown', 'x', all), null);
-  });
-
-  it('the live dashboard cards added by items 16 and 36 filter the table', () => {
-    assert.equal(liveView({ kind: 'card', card: 'nearLimit' }).filter.nearOnly, true);
-    assert.equal(liveView({ kind: 'card', card: 'doneToday' }).scope, 'done_today');
-    assert.equal(liveView({ kind: 'card', card: 'open' }).scope, 'all');
   });
 });
 

@@ -30,6 +30,8 @@ export interface ExtendedFilters {
   showLateOnly?: boolean;
   /** Sales-only filters (agent, Ref No, attachments) do not apply to VIP requests: say so. */
   salesOnlyNote?: string;
+  /** Region and Engineer in the compact row instead of the More filters panel (the manager's Incoming page). */
+  rowFields?: boolean;
 }
 
 /** The Sales agent and Engineer lists of the Technical Office filters, with the error and a retry (item 1). */
@@ -49,8 +51,9 @@ export function useTechnicalOfficeFilterOptions(token: string) {
 }
 
 /** How many filters of the "More filters" panel are set (search is in the row). */
-export function moreFiltersCount(f: FlowFilterValue): number {
-  return [f.region, f.priority, f.status, f.salesUserId, f.engineerId, f.customer, f.refNo, f.dateFrom, f.dateTo, f.hasAttachments, f.lateOnly].filter(Boolean).length;
+export function moreFiltersCount(f: FlowFilterValue, rowFields = false): number {
+  const inPanel = rowFields ? [f.priority, f.status, f.salesUserId] : [f.region, f.priority, f.status, f.salesUserId, f.engineerId];
+  return [...inPanel, f.customer, f.refNo, f.dateFrom, f.dateTo, f.hasAttachments, f.lateOnly].filter(Boolean).length;
 }
 
 export const ToFlowFilters: React.FC<{
@@ -129,7 +132,31 @@ export const ToFlowFilters: React.FC<{
     );
   }
 
-  const more = moreFiltersCount(value);
+  const rowFields = Boolean(extended.rowFields);
+  const more = moreFiltersCount(value, rowFields);
+  const engineerSelect = (
+    <label className={LABEL}>
+      <span className={rowFields ? 'sr-only' : 'mb-0.5 block'}>Engineer</span>
+      <select className={`${SELECT} max-w-[12rem]`} value={value.engineerId || ''} onChange={(e) => set({ engineerId: e.target.value })}>
+        <option value="">{rowFields ? 'All engineers' : 'All'}</option>
+        <option value="none">Nobody (in the box)</option>
+        {(extended.options?.engineers || []).map((p) => (
+          <option key={p.id} value={p.id}>{p.name}</option>
+        ))}
+      </select>
+    </label>
+  );
+  const regionInRow = (
+    <label className={LABEL}>
+      <span className="sr-only">Region</span>
+      <select className={SELECT} value={value.region} onChange={(e) => set({ region: e.target.value as MarketRegion | '' })}>
+        <option value="">All regions</option>
+        {MARKET_REGIONS.map((r) => (
+          <option key={r.value} value={r.value}>{r.label}</option>
+        ))}
+      </select>
+    </label>
+  );
   const statusValue = value.status && extended.statuses.includes(value.status) ? value.status : '';
   return (
     <form className="space-y-2" role="search" onSubmit={submit} data-testid="to-filters">
@@ -142,6 +169,8 @@ export const ToFlowFilters: React.FC<{
           <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden /> More filters{more > 0 ? ` (${more})` : ''}
         </button>
         {inline}
+        {rowFields && regionInRow}
+        {rowFields && engineerSelect}
         {filterIsSet(value) && (
           <button type="button" className="eq-btn2" onClick={clear}>
             Clear
@@ -161,7 +190,7 @@ export const ToFlowFilters: React.FC<{
               )}
             </p>
           )}
-          {regionSelect}
+          {!rowFields && regionSelect}
           {prioritySelect}
           {extended.statuses.length > 0 && (
             <label className={LABEL}>
@@ -183,16 +212,7 @@ export const ToFlowFilters: React.FC<{
               ))}
             </select>
           </label>
-          <label className={LABEL}>
-            <span className="mb-0.5 block">Engineer</span>
-            <select className={`${SELECT} max-w-[12rem]`} value={value.engineerId || ''} onChange={(e) => set({ engineerId: e.target.value })}>
-              <option value="">All</option>
-              <option value="none">Nobody (in the box)</option>
-              {(extended.options?.engineers || []).map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
-          </label>
+          {!rowFields && engineerSelect}
           <label className={LABEL}>
             <span className="mb-0.5 block">Customer</span>
             <input className={`${SELECT} w-40`} value={text.customer} onChange={(e) => setText({ ...text, customer: e.target.value })} />

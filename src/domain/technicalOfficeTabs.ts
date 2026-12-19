@@ -1,16 +1,17 @@
 /**
  * Which tabs the Technical Office page shows, and which one opens (pure).
  *
- * - The Technical Office manager sees only three: Dashboard (the office follow-up page), Assign (Sales
- *   quotations and VIP requests on one screen) and the Live dashboard, and lands on the Live dashboard
- *   (feedback items 18, 19, 34).
+ * - The Technical Office manager sees only two (R3): Dashboard (cards, regions, engineers, per week or
+ *   month) and Incoming (every Sales quotation and VIP request that comes to the office, with Take,
+ *   Assign, Delegate and Open), and lands on the Dashboard. The administrator has both too, beside his
+ *   own tabs. The old Assign tab and Live dashboard links redirect (managerLegacyLink).
  * - Design Workbench is gone (items 24, 33): `?tab=design` (old links, My Work's "open design") goes to
  *   the VIP Custom Cables build page instead.
  * - Engineers keep My Work and the Quotation box, and open their VIP Custom Cables workspace from a tab;
  *   administrators and team supervisors keep the rest.
  */
 
-export type TechnicalOfficeTabId = 'dashboard' | 'queue' | 'overview' | 'my-work' | 'quotations' | 'quotations-live' | 'vip-cables';
+export type TechnicalOfficeTabId = 'dashboard' | 'queue' | 'overview' | 'my-work' | 'quotations' | 'manager-dashboard' | 'incoming' | 'vip-cables';
 
 /** VIP Custom Cables (item 20): the list grouped by inquiry, and one build page per inquiry. */
 export const VIP_CABLES_PATH = '/internal/technical-office/vip-cables';
@@ -52,7 +53,7 @@ export interface TechnicalOfficeViewer {
   canSeeManagerView: boolean;
   /** Any Technical Office role (or admin): the quotation box. */
   canSeeQuotationBox: boolean;
-  /** Technical Office manager (or admin): the live dashboard. */
+  /** Technical Office manager (or admin): the manager's Dashboard and Incoming pages. */
   canSeeLiveDashboard: boolean;
 }
 
@@ -65,9 +66,8 @@ export interface TechnicalOfficeTab {
 export function technicalOfficeTabs(v: TechnicalOfficeViewer): TechnicalOfficeTab[] {
   if (v.manager) {
     return [
-      { id: 'dashboard', label: 'Dashboard' },
-      ...(v.canSeeQuotationBox ? [{ id: 'quotations' as const, label: 'Assign' }] : []),
-      ...(v.canSeeLiveDashboard ? [{ id: 'quotations-live' as const, label: 'Live dashboard' }] : []),
+      { id: 'manager-dashboard', label: 'Dashboard' },
+      { id: 'incoming', label: 'Incoming' },
     ];
   }
   return [
@@ -76,8 +76,9 @@ export function technicalOfficeTabs(v: TechnicalOfficeViewer): TechnicalOfficeTa
     ...(!v.engineerOnly ? [{ id: 'queue' as const, label: 'VIP assign' }] : []),
     ...(v.canSeeManagerView ? [{ id: 'overview' as const, label: 'Manager View' }] : []),
     { id: 'my-work', label: 'My Work' },
-    ...(v.canSeeQuotationBox ? [{ id: 'quotations' as const, label: v.canSeeLiveDashboard ? 'Assign' : 'Quotation box' }] : []),
-    ...(v.canSeeLiveDashboard ? [{ id: 'quotations-live' as const, label: 'Live dashboard' }] : []),
+    // The manager's pages (an administrator) replace the shared box; everyone else keeps the box.
+    ...(v.canSeeQuotationBox && !v.canSeeLiveDashboard ? [{ id: 'quotations' as const, label: 'Quotation box' }] : []),
+    ...(v.canSeeLiveDashboard ? [{ id: 'incoming' as const, label: 'Incoming' }, { id: 'manager-dashboard' as const, label: 'Manager dashboard' }] : []),
     // The engineer's own VIP cables to build (item 33; the Design Workbench tab was removed).
     ...(v.engineerOnly ? [{ id: 'vip-cables' as const, label: 'VIP Custom Cables' }] : []),
   ];
@@ -95,10 +96,12 @@ export function initialTechnicalOfficeTab(rawTab: string, v: TechnicalOfficeView
   const visible = technicalOfficeTabs(v).map((t) => t.id).filter((id) => !technicalOfficeTabPage(id));
   if (visible.includes(tab as TechnicalOfficeTabId)) return tab as TechnicalOfficeTabId;
   // Nothing (or a tab this viewer does not have) asked for: each role opens on its own screen.
+  // (Old `?tab=quotations` and `?tab=quotations-live` links of the manager redirect before this: managerLegacyLink.)
   if (v.manager) {
-    // Old links to the manager's retired tabs (Dispatch Queue, My Work, Manager View) open Assign.
-    if (tab && visible.includes('quotations')) return 'quotations';
-    return visible.includes('quotations-live') ? 'quotations-live' : visible[0];
+    // Old links to the manager's retired tabs (Dispatch Queue, My Work, Manager View) open Incoming;
+    // the old office follow-up (Dashboard) and nothing at all open the Dashboard.
+    if (tab && tab !== 'dashboard') return 'incoming';
+    return 'manager-dashboard';
   }
   if (!tab && !v.systemAdmin && v.canSeeQuotationBox) return 'quotations';
   if (v.engineerOnly) return 'my-work';

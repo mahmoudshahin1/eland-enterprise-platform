@@ -205,7 +205,7 @@ export function engineerListQuery(view: EngineerCardView, f: FlowFilterValue): F
   return { ...q, scope: view.scope, status, lateOnly: view.lateOnly, nearOnly: view.nearOnly };
 }
 
-/** Statuses the Status filter offers on each list (the department boxes and the live dashboard). */
+/** Statuses the Status filter offers on an open list and a finished list. */
 export const LIST_STATUSES = {
   open: ['IN_BOX', 'IN_PROGRESS', 'ON_HOLD', 'AT_PROCUREMENT'],
   done: ['RELEASED', 'RETURNED_TO_SALES', 'REJECTED'],
@@ -226,21 +226,7 @@ export function canTakeRow(row: Pick<FlowListRow, 'stage' | 'toStatus' | 'holder
   return rowFlowActions(row, user).includes('take');
 }
 
-// ---------------------------------------------------------------------------------------------
-// The manager dashboard: what a click on a ring, card or engineer shows in the table
-
-/** received_today: every version sent to the office today (done or not); received_today_open: those not finished yet. */
-export type LiveScope = 'all' | 'box' | 'done_today' | 'returned' | 'received_today' | 'received_today_open';
-
-export interface LiveView {
-  scope: LiveScope;
-  filter: FlowFilterValue;
-  /** Plain words for the table heading. */
-  label: string;
-}
-
-export const LIVE_DEFAULT_VIEW: LiveView = { scope: 'all', filter: EMPTY_FILTER, label: 'All open quotations' };
-
+/** The cards of the retired Live dashboard; its old `card=` links still open the list they counted (managerLegacyLink). */
 export type LiveCardKey =
   | 'inBox'
   | 'inProgress'
@@ -254,59 +240,6 @@ export type LiveCardKey =
   | 'nearLimit'
   | 'doneToday'
   | 'open';
-
-export type LiveTarget =
-  | { kind: 'region'; region: MarketRegion | ''; label: string }
-  /** The "Received today" rings and meter: today's arrivals (in a region, or all), or those not done yet. */
-  | { kind: 'received'; region: MarketRegion | ''; label: string; openOnly?: boolean }
-  | { kind: 'card'; card: LiveCardKey }
-  | { kind: 'engineer'; userId: string; name: string }
-  | { kind: 'teamBox'; region: MarketRegion | ''; label: string };
-
-export function liveView(target: LiveTarget): LiveView {
-  const f = EMPTY_FILTER;
-  switch (target.kind) {
-    case 'region':
-      return target.region ? { scope: 'all', filter: { ...f, region: target.region }, label: `Open quotations: ${target.label}` } : LIVE_DEFAULT_VIEW;
-    case 'received':
-      return {
-        scope: target.openOnly ? 'received_today_open' : 'received_today',
-        filter: { ...f, region: target.region },
-        label: `${target.openOnly ? 'Received today, not done yet' : 'Received today'}${target.region ? `: ${target.label}` : ''}`,
-      };
-    case 'teamBox':
-      return { scope: 'box', filter: { ...f, region: target.region }, label: `In the box: ${target.label}` };
-    case 'engineer':
-      return { scope: 'all', filter: { ...f, engineerId: target.userId }, label: `Held by ${target.name}` };
-    case 'card':
-      switch (target.card) {
-        case 'inBox':
-          return { scope: 'box', filter: f, label: 'In the box' };
-        case 'inProgress':
-          return { scope: 'all', filter: { ...f, status: 'IN_PROGRESS' }, label: 'In progress' };
-        case 'onHold':
-          return { scope: 'all', filter: { ...f, status: 'ON_HOLD' }, label: 'On hold' };
-        case 'atProcurement':
-          return { scope: 'all', filter: { ...f, status: 'AT_PROCUREMENT' }, label: 'At Procurement' };
-        case 'late':
-          return { scope: 'all', filter: { ...f, lateOnly: true }, label: 'Late' };
-        case 'nearLimit':
-          return { scope: 'all', filter: { ...f, nearOnly: true }, label: 'Close to the limit' };
-        case 'doneToday':
-          return { scope: 'done_today', filter: f, label: 'Done today' };
-        case 'open':
-          return LIVE_DEFAULT_VIEW;
-        case 'urgent':
-          return { scope: 'all', filter: { ...f, priority: 'URGENT' }, label: 'Urgent open' };
-        case 'returnedToSales':
-          return { scope: 'returned', filter: f, label: 'Returned to Sales' };
-        case 'rejectedToday':
-          return { scope: 'done_today', filter: { ...f, status: 'REJECTED' }, label: 'Rejected today' };
-        case 'releasedToday':
-          return { scope: 'done_today', filter: { ...f, status: 'RELEASED' }, label: 'Released today' };
-      }
-  }
-}
 
 /** "just now", "25 s ago", "3 min ago", "2 h ago" since the dashboard was built. */
 export function agoText(at: string | Date | null | undefined, nowMs: number): string {

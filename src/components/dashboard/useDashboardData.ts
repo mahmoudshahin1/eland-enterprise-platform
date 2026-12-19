@@ -12,6 +12,8 @@ import {
   type FollowUpPage,
   type FollowUpScope,
   type ManagerInsights,
+  type ManagerOverview,
+  type OverviewPeriod,
   type SalesDashboard,
 } from '../../services/technicalOfficeDashboardApiService';
 import { useVisibleInterval } from '../quotation-flow/ToFlowParts';
@@ -71,16 +73,25 @@ export function useDashboardData<T>(load: (token: string) => Promise<T>, deps: u
   return { data, error, loading, nowMs, refresh };
 }
 
-/** The Technical Office manager's dashboard: the live counts and the insights, loaded together. */
-export function useTechnicalOfficeManagerDashboard() {
-  return useDashboardData<{ live: ManagerDashboard; insights: ManagerInsights }>(
+/**
+ * The Technical Office manager's Dashboard page (R3): the cards (the Incoming page's counts), today's
+ * live counts (received per region, worked on, finished), the regions and engineers of the chosen
+ * period, and the insights (needs attention, the forecast, where quotations wait).
+ */
+export function useTechnicalOfficeManagerHome(period: OverviewPeriod) {
+  return useDashboardData<{ summary: AssignSummary; today: ManagerDashboard; overview: ManagerOverview; insights: ManagerInsights }>(
     async (token) => {
-      const [live, insights] = await Promise.all([quotationFlowApi.managerDashboard(token), technicalOfficeDashboardApi.managerInsights(token)]);
-      return { live, insights };
+      const [summary, today, overview, insights] = await Promise.all([
+        technicalOfficeDashboardApi.assignSummary(token),
+        quotationFlowApi.managerDashboard(token),
+        technicalOfficeDashboardApi.managerOverview(token, period),
+        technicalOfficeDashboardApi.managerInsights(token),
+      ]);
+      return { summary, today, overview, insights };
     },
-    [],
+    [period],
     DASHBOARD_REFRESH_MS,
-    'The live dashboard could not be loaded.'
+    'The dashboard could not be loaded.'
   );
 }
 

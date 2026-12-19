@@ -3,7 +3,8 @@
  * through the same shell rules the app uses (resolveShellNavigation + InternalPortalPages), and the
  * wired routes open from real clicks:
  * - Sales lands on the Sales dashboard; a chart bar opens the Sales list already filtered (items 18, 31).
- * - The TO manager has three tabs: Dashboard (office follow-up), Assign (with VIP rows) and Live (19, 34).
+ * - The TO manager has two tabs (R3): Dashboard (cards, regions, engineers) and Incoming (with VIP rows);
+ *   he lands on the Dashboard, and an old Live dashboard link opens it.
  * - A TO engineer opens VIP Custom Cables from a tab and a build page from the list; old Design
  *   Workbench links open the build page (items 20, 24, 33).
  * - The New Quotation route shows only the New Quotation page's own header.
@@ -160,6 +161,30 @@ const vipGroup = {
   cables: [{ request: vipRequest('001'), params: { conductor: 'CU', cores: 4, sizeMm2: 240 }, requestedDescription: 'CU 4x240', uploadedDesigns: [], candidates: [], history: emptyHistory }],
 };
 
+const noFigures = { finished: 0, released: 0, avgWorkingDays: null, onTimePct: null };
+const regionRow = (region: string | null, label: string) => ({ region, label, received: 0, openNow: 0, inBox: 0, working: 0, finished: 0, released: 0, returned: 0, rejected: 0, onTime: 0, onTimePct: null });
+const managerOverview = {
+  generatedAt: NOW,
+  period: 'week',
+  periodStart: NOW.slice(0, 10),
+  limited: false,
+  regions: {
+    rows: [regionRow('LOCAL', 'Local'), regionRow('EXPORT_EUROPE', 'Export Europe'), regionRow('EXPORT_AFRICA', 'Export Africa')],
+    exportTotal: regionRow(null, 'Export'),
+    total: regionRow(null, 'Total'),
+  },
+  engineers: [{ id: 'e1', name: 'Omar Engineer', teamName: 'Local', marketRegion: 'LOCAL', isManager: false, ...noFigures, open: 1, late: 0, vipOpen: 1, current: [] }],
+  teams: [{ region: 'LOCAL', label: 'Local', engineers: 1, open: 1, late: 0, ...noFigures }],
+  total: { region: null, label: 'Whole office', engineers: 1, open: 1, late: 0, ...noFigures },
+};
+const managerInsights = {
+  generatedAt: NOW,
+  attention: [],
+  forecast: { workingDay: true, hoursElapsed: 1, hoursLeft: 7, pacePerHour: null, receivedToday: 0, finishedOfReceivedToday: 0, projectedOfReceivedToday: 0, projectedFinishedToday: 0, projectedLeftOpen: 0 },
+  bottleneck: { days: 30, measured: 0, departments: [], slowest: null },
+  vip: { open: 1, cables: 1, unassigned: 0, late: 0, doneToday: 0 },
+};
+
 function route(call: FetchCall) {
   const u = new URL(call.url, 'http://localhost');
   const p = u.pathname;
@@ -169,6 +194,8 @@ function route(call: FetchCall) {
   if (p === '/api/quotation-flow/technical-office/assign') return { body: { page: 1, pageSize: 25, total: 1, view: 'unassigned', rows: [vipAssignRow] } };
   if (p === '/api/quotation-flow/technical-office/filter-options') return { body: { salesAgents: [], engineers: [] } };
   if (p === '/api/quotation-flow/technical-office/follow-up') return { body: officeFollowUp };
+  if (p === '/api/quotation-flow/technical-office/manager-overview') return { body: managerOverview };
+  if (p === '/api/quotation-flow/technical-office/manager-insights') return { body: managerInsights };
   if (p === '/api/custom-cable-requests' && u.searchParams.get('stage') === 'technical_office') {
     return { body: { requests: [vipRequest('001')], statusCounts: {} } };
   }
@@ -230,26 +257,32 @@ describe('WP-W wiring in a real DOM', { skip }, () => {
     assert.deepEqual([q.get('region'), q.get('status')], ['EXPORT_AFRICA', null]);
   });
 
-  it('the TO manager has three tabs: Dashboard is the office follow-up, Assign holds the VIP rows, Live (items 19, 32, 34)', async () => {
+  it('the TO manager has two tabs: he lands on the Dashboard, Incoming holds the VIP rows (items 19, 34; R3)', async () => {
     const { ui, calls } = await start(manager, '/');
-    await ui.waitFor(() => toTabs(ui.host).length > 0, 'the Technical Office tabs');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="to-manager-dashboard"]')), 'the manager Dashboard');
     assert.equal(ui.where.path, '/internal/technical-office');
-    assert.equal(new URLSearchParams(ui.where.search).get('tab'), 'quotations-live');
-    assert.deepEqual(toTabs(ui.host), ['Dashboard', 'Assign', 'Live dashboard']);
+    assert.equal(new URLSearchParams(ui.where.search).get('tab'), 'manager-dashboard');
+    assert.deepEqual(toTabs(ui.host), ['Dashboard', 'Incoming']);
+    assert.equal(gets(calls, '/api/quotation-flow/technical-office/manager-overview').at(-1)!.get('period'), 'week');
 
-    await ui.click(ui.button('Dashboard'));
-    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="team-follow-up"]')), 'the office follow-up page');
-    assert.equal(gets(calls, '/api/quotation-flow/technical-office/follow-up').at(-1)!.get('scope'), 'office');
-    assert.equal(new URLSearchParams(ui.where.search).get('tab'), 'dashboard');
-
-    await ui.click(ui.button('Assign'));
-    await ui.waitFor(() => ui.all('[data-testid="assign-row"]').length === 1, 'the Assign rows');
+    await ui.click(ui.button('Incoming'));
+    await ui.waitFor(() => ui.all('[data-testid="assign-row"]').length === 1, 'the Incoming rows');
+    assert.equal(new URLSearchParams(ui.where.search).get('tab'), 'incoming');
     const row = ui.all('[data-testid="assign-row"]')[0];
     assert.ok(ui.button(/Reassign/, row), 'a VIP request already with an engineer can be reassigned from the row');
     // The manager opens the VIP build page of the row's inquiry (review fx-4 #14).
     await ui.click(row.querySelector('td') as HTMLElement);
     assert.equal(ui.where.path, '/internal/technical-office/vip-cables/inq-9');
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="vip-build-page"]')), 'the build page');
+  });
+
+  it("the TO manager's old Live dashboard link opens the Dashboard; its cards open Incoming (R3)", async () => {
+    const { ui } = await start(manager, '/internal/technical-office?tab=quotations-live');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="to-manager-dashboard"]')), 'the manager Dashboard');
+    assert.equal(new URLSearchParams(ui.where.search).get('tab'), 'manager-dashboard');
+    await ui.click(ui.card('In the box'));
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="to-incoming-page"]')), 'the Incoming page');
+    assert.deepEqual(Object.fromEntries(new URLSearchParams(ui.where.search)), { tab: 'incoming', view: 'unassigned' });
   });
 
   it('a TO engineer opens VIP Custom Cables from a tab, then a build page from the list (items 20, 33)', async () => {
