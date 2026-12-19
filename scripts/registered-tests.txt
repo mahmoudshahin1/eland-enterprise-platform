@@ -539,3 +539,8 @@ src/server/commercialOfferFreightInPrices.test.ts
 src/components/inquiry-quotation/VipCommercialOfferDocumentViewer.freight.dom.test.tsx
 src/components/inquiry-quotation/VipContainerStudyPlanner.freightHint.dom.test.tsx
 src/server/freightCoverageLoader.db.test.ts
+src/domain/customerDecisionOnBehalf.test.ts
+src/domain/salesQuotationPageReply.test.ts
+src/server/customerReplyOnBehalf.db.test.ts
+src/components/sales-quotation/SalesQuotationCustomerReply.dom.test.tsx
+src/components/inquiry-quotation/new-quotation/newQuotationCatalog.dom.test.tsx

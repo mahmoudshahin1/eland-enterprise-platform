@@ -29,7 +29,7 @@ import {
 
 const PAGE_SIZE = 25;
 
-const EMPTY = { category: '', voltage: '', conductor: '', conductorSize: '', cores: '', standard: '', customerCode: '' };
+const EMPTY = { category: '', voltage: '', conductor: '', conductorSize: '', cores: '', standard: '', armour: '', customerCode: '' };
 type Filters = typeof EMPTY;
 
 interface CableSearchSelectModalProps {
@@ -49,6 +49,8 @@ interface CableSearchSelectModalProps {
    * "Add N selected" bar appear. Resolve the promise once the lines exist; the modal then closes.
    */
   onSelectMany?: (items: Array<Omit<ErpRequestItem, 'serial'>>) => Promise<void> | void;
+  /** What the cables are added to, in the Add buttons ("Add 3 to this quotation"). Default: inquiry. */
+  targetNoun?: string;
 }
 
 export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
@@ -61,8 +63,11 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
   onTechnicalOfficeRequestSent,
   title = 'Search & Select Cable Master Code',
   onSelectMany,
+  targetNoun = 'inquiry',
 }) => {
   const { jwtToken, currentUser } = useAuth();
+  // B2: the construction type (armour) filter is for internal users; the customer's view keeps its filters.
+  const internal = currentUser?.userType !== 'customer';
   const [qInput, setQInput] = useState('');
   const [q, setQ] = useState('');
   const [filters, setFilters] = useState<Filters>(EMPTY);
@@ -265,10 +270,11 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
               {facetSelect('voltage', 'Voltage', facets?.voltage)}
               {facetSelect('conductor', 'Conductor', facets?.conductor)}
             </div>
-            <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+            <div className={`grid grid-cols-2 gap-2 ${internal ? 'md:grid-cols-5' : 'md:grid-cols-4'}`}>
               {facetSelect('conductorSize', 'Size', facets?.conductorSize, formatCatalogSize)}
               {facetSelect('cores', 'Cores', facets?.cores, formatCatalogCores)}
               {facetSelect('standard', 'Standard', facets?.standard)}
+              {internal && facetSelect('armour', 'Type (armour)', facets?.armour)}
               <label className="eq-label">
                 Customer code
                 <select className="eq-input" value={filters.customerCode} onChange={(e) => setFilter('customerCode', e.target.value)}>
@@ -417,7 +423,7 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
                 disabled={addingMany}
                 data-testid="cable-select-add"
               >
-                {addingMany ? 'Adding…' : `Add ${picked.size} to this inquiry`}
+                {addingMany ? 'Adding…' : `Add ${picked.size} to this ${targetNoun}`}
               </button>
             </div>
           ) : null}
@@ -488,7 +494,7 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
                   addProduct(v);
                 }}
               >
-                Add to inquiry
+                Add to {targetNoun}
               </button>
             </footer>
           </div>

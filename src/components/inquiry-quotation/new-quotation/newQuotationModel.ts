@@ -162,6 +162,70 @@ export function intakeSendBlocker(mode: IntakeSubmitMode, input: { marketRegion:
   return null;
 }
 
+/* ------------------------------------------------------------------ lines picked from the catalog */
+
+/** Where a line picked in the cable catalog (not read by the agent) came from; shown under the line. */
+export const CATALOG_LINE_SOURCE = 'Picked from the catalog';
+/** Catalog lines are numbered from here, so they never share a number with the agent's lines (read again or not). */
+export const CATALOG_LINE_START = 1001;
+
+/** A cable picked in the catalog (CableSearchSelectModal's item). */
+export interface CatalogPick {
+  cableCode: string;
+  itemDescription: string;
+}
+
+export function isCatalogLine(p: Pick<IntakeProposalDto, 'lineNo' | 'source'>): boolean {
+  return p.lineNo >= CATALOG_LINE_START && p.source === CATALOG_LINE_SOURCE;
+}
+
+/** A picked cable as a line of the draft: an existing Cable Master record, its quantity still to confirm. */
+export function catalogProposal(lineNo: number, pick: CatalogPick): IntakeProposalDto {
+  const description = pick.itemDescription || pick.cableCode;
+  return {
+    lineNo,
+    text: description,
+    source: CATALOG_LINE_SOURCE,
+    parsed: {},
+    quantity: null,
+    uom: null,
+    outcome: 'EXISTS',
+    confidence: 100,
+    reason: `Cable Master ${pick.cableCode}, chosen by Sales.`,
+    best: { materialNumber: pick.cableCode, description, coreMatch: true, matched: [], differs: [], score: 100 },
+    alternatives: [],
+    questions: [],
+  };
+}
+
+/**
+ * Adds the cables picked in the catalog to the draft's catalog lines: each new cable once (a cable already on the
+ * list is not added again), numbered after the last catalog line, used, with the quantity left for Sales to enter.
+ */
+export function addCatalogPicks(
+  lines: IntakeProposalDto[],
+  picks: CatalogPick[]
+): { lines: IntakeProposalDto[]; choices: Record<number, LineChoice>; skipped: string[] } {
+  const have = new Set(lines.map((l) => l.best?.materialNumber).filter(Boolean));
+  let next = lines.reduce((max, l) => Math.max(max, l.lineNo), CATALOG_LINE_START - 1);
+  const added: IntakeProposalDto[] = [];
+  const choices: Record<number, LineChoice> = {};
+  const skipped: string[] = [];
+  for (const pick of picks) {
+    const code = String(pick.cableCode || '').trim();
+    if (!code) continue;
+    if (have.has(code)) {
+      skipped.push(code);
+      continue;
+    }
+    have.add(code);
+    next += 1;
+    added.push(catalogProposal(next, { ...pick, cableCode: code }));
+    choices[next] = { use: true, quantity: '', uom: 'KM', materialNumber: code, requestDesign: false };
+  }
+  return { lines: [...lines, ...added], choices, skipped };
+}
+
 /* ------------------------------------------------------------------ create steps */
 
 /**

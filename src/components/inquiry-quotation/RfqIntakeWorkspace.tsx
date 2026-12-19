@@ -81,7 +81,7 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
         className="mb-0"
         breadcrumbs={[{ label: 'Sales quotations', onClick: onCancel }, { label: 'New quotation' }]}
         title={<>NEW QUOTATION</>}
-        description="Choose the customer, let the agent read the cable lines and confirm them. Save a draft, or send it to the Technical Office or to Costing."
+        description="Choose the customer, let the agent read the cable lines or add cables from the catalog, and confirm them. Save a draft, or send it to the Technical Office or to Costing."
         actions={actions}
       />
 
@@ -132,6 +132,9 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
             pasted={nq.pasted}
             onPasted={nq.setPasted}
             preview={nq.preview}
+            lines={nq.lines}
+            catalogNotice={nq.catalogNotice}
+            onAddFromCatalog={nq.addFromCatalog}
             choices={nq.choices}
             onChoice={nq.setChoice}
             reading={busy === 'reading'}

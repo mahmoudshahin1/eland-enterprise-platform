@@ -1,8 +1,9 @@
-import React from 'react';
-import { Paperclip, Sparkles, X } from 'lucide-react';
-import type { IntakePreviewDto } from '../../../services/rfqIntakeApiService';
+import React, { useState } from 'react';
+import { Library, Paperclip, Sparkles, X } from 'lucide-react';
+import type { IntakePreviewDto, IntakeProposalDto } from '../../../services/rfqIntakeApiService';
+import { CableSearchSelectModal } from '../../common/CableSearchSelectModal';
 import { IntakeProposalsTable } from './IntakeProposalsTable';
-import type { LineChoice } from './newQuotationModel';
+import type { CatalogPick, LineChoice } from './newQuotationModel';
 
 const MAX_FILES = 5;
 
@@ -12,6 +13,12 @@ interface Props {
   pasted: string;
   onPasted: (text: string) => void;
   preview: IntakePreviewDto | null;
+  /** Every line of the draft: the agent's, then the ones picked in the catalog. Default: the agent's lines. */
+  lines?: IntakeProposalDto[];
+  /** Says which picked cables were already on the list, else null. */
+  catalogNotice?: string | null;
+  /** Adds cables picked in the catalog as lines; without it the section offers no catalog. */
+  onAddFromCatalog?: (picks: CatalogPick[]) => void;
   choices: Record<number, LineChoice>;
   onChoice: (lineNo: number, patch: Partial<LineChoice>) => void;
   reading: boolean;
@@ -24,14 +31,40 @@ function summaryText(preview: IntakePreviewDto): string {
   return `Read ${s.total} line${s.total === 1 ? '' : 's'}: ${s.exists} exist, ${s.close} close, ${s.newDesign} new design, ${s.needsInfo} need information.`;
 }
 
-/** Section 2 of New Quotation: attach or paste the cable lines, let the agent read them, confirm each line. */
-export const NewQuotationLinesSection: React.FC<Props> = ({ files, onFiles, pasted, onPasted, preview, choices, onChoice, reading, disabled, onRead }) => {
+/**
+ * Section 2 of New Quotation: attach or paste the cable lines and let the agent read them, or add cables straight
+ * from the catalog (B2); then confirm each line and its quantity.
+ */
+export const NewQuotationLinesSection: React.FC<Props> = ({
+  files,
+  onFiles,
+  pasted,
+  onPasted,
+  preview,
+  lines = preview?.proposals ?? [],
+  catalogNotice = null,
+  onAddFromCatalog,
+  choices,
+  onChoice,
+  reading,
+  disabled,
+  onRead,
+}) => {
   const nothingToRead = files.length === 0 && !pasted.trim();
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const pick = (items: Array<{ cableCode?: string; itemDescription: string }>) =>
+    onAddFromCatalog?.(items.map((i) => ({ cableCode: i.cableCode ?? '', itemDescription: i.itemDescription })));
   return (
     <section className="eq-card p-4 space-y-4" aria-labelledby="intake-lines-title" data-testid="intake-lines">
       <div className="flex flex-wrap items-center gap-3">
         <h2 id="intake-lines-title" className="eq-h2 text-[#0050a2]">2 · Cable lines</h2>
         <span className="flex-1" />
+        {onAddFromCatalog && (
+          <button type="button" className="eq-btn2" disabled={disabled} onClick={() => setCatalogOpen(true)} data-testid="intake-add-from-catalog">
+            <Library className="h-4 w-4" aria-hidden />
+            Add from catalog
+          </button>
+        )}
         <button type="button" className="eq-btn" disabled={disabled || nothingToRead} onClick={onRead} title={nothingToRead ? 'Attach a BOQ or paste cable lines first.' : undefined}>
           <Sparkles className="h-4 w-4" aria-hidden />
           {reading ? 'Reading…' : preview ? 'Read again' : 'Read with agent'}
@@ -85,12 +118,30 @@ export const NewQuotationLinesSection: React.FC<Props> = ({ files, onFiles, past
         </ul>
       ) : null}
 
-      {preview && preview.proposals.length > 0 ? (
-        <IntakeProposalsTable proposals={preview.proposals} choices={choices} onChange={onChoice} />
+      {catalogNotice && (
+        <p className="m-0 text-sm text-[#003d7c]" role="status">
+          {catalogNotice}
+        </p>
+      )}
+
+      {lines.length > 0 ? (
+        <IntakeProposalsTable proposals={lines} choices={choices} onChange={onChoice} />
       ) : (
         <div className="border border-dashed border-[#ccdcec] px-4 py-8 text-center text-sm text-slate-600" data-testid="intake-lines-empty">
           {preview ? 'The agent found no cable lines. Check the file or paste the lines.' : 'No lines yet. Attach the BOQ or paste the lines, then read them with the agent.'}
+          {onAddFromCatalog ? ' Or add cables from the catalog.' : ''}
         </div>
+      )}
+
+      {onAddFromCatalog && (
+        <CableSearchSelectModal
+          isOpen={catalogOpen}
+          onClose={() => setCatalogOpen(false)}
+          title="Add cables from the catalog"
+          targetNoun="quotation"
+          onSelectItem={(item) => pick([item])}
+          onSelectMany={(items) => pick(items)}
+        />
       )}
     </section>
   );
