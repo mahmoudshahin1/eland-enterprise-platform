@@ -648,10 +648,9 @@ Which command seeds what:
 - **Behaviour change from P4 (for Ehab to confirm)**: a customer user with no ACTIVE company link, or with two or
   more, now gets 403 on `GET /api/customer/documents` (and every other customer portal path) instead of an empty
   list (`src/server/customerPortalRoutes.ts` `requireCustomerActor`, used by the route at line 126).
-- **Decision for Ehab (found by P4, not changed)**: an ACTIVE customer link to a Customer whose status is INACTIVE
-  still counts as the customer's one company (`hydrateActorFromDatabase`, `src/server/auth.ts` lines 111-116, and
-  `resolveCustomerScope`, `src/server/customerScope.ts` line 86, filter the link status, not the customer status). Only `/api/customer/profile` and the catalog policy lookups filter
-  `status: 'ACTIVE'`. Deactivating a customer company does not lock its users out.
+- **Resolved by A6 (was a decision for Ehab, found by P4)**: an ACTIVE customer link to an INACTIVE company used to
+  count as the customer's one company, so deactivating a company did not lock its users out. A6 below makes the
+  company status the controlling rule.
 - **Fixed by Q2 (Ehab approved "the correct visibility rules to cable search"), to be confirmed by the DB tests**:
   `GET /api/cables/search` (`src/server/cableSearchRoute.ts`, mounted in `src/server/cableAuthorityRoutes.ts`). Before,
   a customer was filtered only by its company code text (`contains`, so customer `C-1` also matched `C-10`) and
@@ -717,11 +716,12 @@ Which command seeds what:
 - **Report only (found by the Q2 review, not changed, outside Q2)**:
   - `/api/master/cables` (customer branch, `src/server/masterDataRoutes.ts` lines 280 and 286) applies neither the
     `CUSTOMER_PORTAL:CATALOG:VIEW` permission nor the ASSIGNED_ONLY catalog policy for customers.
-  - `customerCatalogScopeFor` (`src/server/customerCatalogScope.ts`) looks up the catalog policy of ACTIVE companies
-    only, so a customer of an ASSIGNED_ONLY company that has been deactivated sees the full GLOBAL catalog instead of
-    its assigned cables. This belongs to A6 (suspended-company access policy, awaiting Ehab's decision).
-  - Platform-wide: a signed token whose user row no longer exists keeps the claims it was signed with until it
-    expires (`src/server/auth.ts` lines 130-133).
+  - Resolved by A6: `customerCatalogScopeFor` (`src/server/customerCatalogScope.ts`) now reads the catalog policy
+    whatever the company's status, so a deactivated ASSIGNED_ONLY company stays restricted.
+  - Partly resolved by A6: a signed token whose user row no longer exists keeps the claims it was signed with until
+    it expires (`src/server/auth.ts`, `hydrateActorFromDatabase`). A6 refuses such a token when it is a customer token
+    bound to a session (every token the sign-in issues carries a session id); a token without a session id (unit
+    tests, Increment 1-11 tokens) keeps its claims as before.
 - **Pre-existing, not fixed in this round, needs the user's decision**: a customer's
   `GET /api/commercial/quotations/:id` returns the raw `pricingSnapshot` of each line, including cost, margin and
   `freightAtCost` (`src/server/commercialRoutes.ts` ~1161-1194, `src/server/commercialRepository.ts` ~2716-2725).
@@ -733,6 +733,76 @@ Which command seeds what:
   fails for that reason the check is out of date.
 - Import Center tests run only on a database named `energya_dev`; one Import Center test needs a workbook that is not
   in the repository.
+
+## A6: inactive customer company (Ehab's decision, 19 Dec: Option 1 + always apply restrictions + server-side quotation refusal)
+
+**What changed** (shared rule in `src/server/customerCompanyStatus.ts`; nothing is deleted or switched off on a user):
+- **The company status controls access.** A customer link counts only when the link is ACTIVE and its company is
+  ACTIVE (`ACTIVE_COMPANY_LINK`), everywhere a customer's company is read: per-request sign-in hydration
+  (`src/server/auth.ts`), the customer scope (`src/server/customerScope.ts`), `getMe` and the sign-in response
+  (`src/server/identityService.ts`), portal permissions (`src/server/customerPortalPermissions.ts`) and the owner
+  check (`src/server/customerPortalRoutes.ts`). A user of an INACTIVE company resolves to no company, so the P4 gate
+  answers 403 on every customer endpoint, also for tokens issued before the deactivation (each request re-reads the
+  database).
+- **Sign-in and refresh** of a customer user whose company is INACTIVE (an ACTIVE link to an INACTIVE company and no
+  ACTIVE link to an ACTIVE company) are refused with 403 `COMPANY_INACTIVE` and the message "Your company account is
+  inactive. Contact your account manager." The check comes after the password, so only the account owner learns the
+  company status; the refresh session is revoked; both refusals are audited (`LOGIN_FAILURE`, `REFRESH_REFUSED`).
+- **A user linked to two companies**: a link to an INACTIVE company does not count. One INACTIVE and one ACTIVE: the
+  user resolves to the ACTIVE company and keeps working there. Both INACTIVE: no company, sign-in refused, 403.
+  Several ACTIVE companies: unchanged (ambiguous, 403).
+- **Tokens without a database row**: a customer token bound to a session whose account cannot be read back now gets
+  no access (fail closed). The no-database demo mode is unchanged (no database, no hydration), and test tokens with
+  no session id keep their claims as before.
+- **Customer notifications stop** for users of an INACTIVE company: the recipient queries of
+  `orderReleaseNotifications.ts`, `standardWorkflowNotifications.ts`, `workflowNotificationService.ts` (customer,
+  user and role audiences) and the "Offer ready" notice in `v2QuotationRepository.ts` leave them out (in-app and
+  e-mail), and `createUserNotification` (`userNotificationService.ts`) skips such a recipient as a backstop (also for
+  role fan-out). Staff notifications are unchanged.
+- **Restrictions always apply** (`src/server/customerPolicyLookups.ts`): the catalogue (`customerCatalogScope.ts`),
+  drums (`v2DrumPlanRepository.ts`), accessories and shipping (`customerPortalRoutes.ts`) read the company's policy
+  whatever its status (before, an INACTIVE company fell back to the open lists).
+- **Server-side quotation refusal**: every path that creates an inquiry, RFQ, quotation, offer version or direct order
+  for a company refuses an INACTIVE company with HTTP 409 `CONFLICT`, message "Activate customer before quoting"
+  (`details.reason = CUSTOMER_INACTIVE`): `createInquiry` (customer, Sales RFQ / New Quotation, CRM),
+  `createQuotationFromInquiry`, `createQuotationRevision`, `createV2Inquiry`, `createV2QuotationDraft` (also the
+  VIP Calculate and Sales workbench drafts), `reviseV2Quotation` (also the custom-cable revision),
+  `copyInquiryAsNew`, `copyInquiryToNewVersion` (staff new version and customer revision), `createDirectMtsSalesOrder`
+  and the RFQ intake commit (`rfqIntakeRoutes.ts`). Existing records stay readable for staff. Commitments, sales
+  orders and agreements made from an already approved quotation are not changed.
+- **Staff and administrators** keep the company's history (inquiries, quotations, clarification threads, audit).
+- **Reactivation** (`setCustomerActive`, Activate) restores the same users, links and portal permissions; nothing is
+  recreated. Deactivation and reactivation were already audited (`DEACTIVATE_CUSTOMER` / `ACTIVATE_CUSTOMER`, actor,
+  company id, old and new status); the DB test checks both.
+
+**Not changed, for Ehab's decision:**
+- **Delete / Deactivate hard-deletes some companies.** The admin button "Delete / Deactivate"
+  (`src/components/internal/CustomerMasterAdminPanel.tsx`, confirm text "Deactivate this customer? Historical
+  inquiries remain intact.") calls `DELETE /api/admin/customers/:id` → `deleteOrDeactivateCustomer`
+  (`src/server/customerAdminRepository.ts`). When the company has no inquiries, quotations, container studies,
+  commitments or sales orders (counted by master id; commitments and sales orders also by code, so an old inquiry that
+  names the company only by code does not count), it is **hard
+  deleted** in one transaction, with its delivery combinations, addresses, contacts, external mappings and **all its
+  CustomerUser links** (their portal permissions go with them by cascade); the user accounts stay. Portal users do not
+  count as history, so a company with users and no transactions is deleted. The database also cascades its
+  Technical Office customer assignments, org-team links, finance snapshots and clarification threads, and sets the
+  company to empty on its Technical Office requests; a company with cable, drum or accessory assignments, approved
+  custom cables, documents, service cases, support chats, CRM records or shipping rates cannot be deleted (the
+  database refuses, and the request fails). Only a company with history is deactivated instead. This conflicts with
+  "do not delete company records or user links". Options: (1) the button always deactivates and the hard delete is
+  removed or kept for an administrator-only "Delete" for companies with no users and no records at all; (2) keep the
+  hard delete but count users and every related record as history, so it runs only for an empty company; (3) keep it
+  as it is. The confirm text should then match what happens.
+- **Assigning a user to an INACTIVE company** is still allowed (`assignUserToCustomer`); the user gets no access until
+  the company is activated. The one-company rule still counts an ACTIVE link to an INACTIVE company, so such a user
+  must have that link deactivated before being assigned to another company.
+- `customerReplyOnBehalfService.ts` (B2: Sales records a reply only for a customer with no active portal user) still
+  counts the portal users of an INACTIVE company as portal users. The admin security view
+  (`securityAccessService.ts`) and the legacy migration (`customerMigration.ts`) still list every ACTIVE link.
+
+**Tests:** `src/server/customerCompanyStatus.test.ts` (pure, run, pass) and
+`src/server/inactiveCompanyAccess.routes.db.test.ts` (DB, written and typechecked, not run here: no Prisma engine).
+The P4 test's customer endpoint list moved to `src/testSupport/customerEndpoints.ts`, shared by both DB tests.
 
 ## Final verification on Ehab's machine (Ehab's item 7)
 On the final commit, after the setup (steps 1-9 below), in this order; the commands are in TESTING_GUIDE section 8.7:

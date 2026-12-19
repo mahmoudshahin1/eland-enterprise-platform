@@ -914,6 +914,9 @@ Customer** has portal users (`customer.std`, `standard.test`); **Eland** (`C-ELA
 | 2 | Administration → Users | **Create user** (readable labels) | The user is listed and can sign in |
 | 3 | Any Sales quotation | **Approve pricing** | Allowed for an administrator who did not own or price it |
 | 4 | Retired pages | Open an old address | Redirects somewhere useful (no blank page) |
+| 5 | Administration → Customers (A6) | Pick a test customer with a portal user; **Delete / Deactivate** (a customer with history is deactivated; see the handover report for when this button hard-deletes) | Status INACTIVE; its portal user cannot sign in ("Your company account is inactive. Contact your account manager."); a signed-in portal user of it gets 403 on the next request; the company's inquiries and quotations still open for staff |
+| 6 | Sales → New Quotation for that INACTIVE customer (A6) | Create, or copy an old quotation of it to a new version | Refused: "Activate customer before quoting" (409); nothing is created |
+| 7 | Administration → Customers (A6) | **Activate** the same customer | The same portal user signs in again with the same permissions; quoting works again; Audit Trail lists DEACTIVATE_CUSTOMER and ACTIVATE_CUSTOMER with you as the actor |
 
 ### 10.10 Auditor `auditor`, Report viewer `reports.viewer`
 | # | Screen | Press / do | Expected |
