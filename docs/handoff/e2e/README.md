@@ -55,9 +55,13 @@ T1, B1, B2, F1, X1, X2 and X3, so without `allAccountsSignIn`, the B1/B2 steps a
   The new version's Sales page now shows "V<n> created. It is with you as a draft." in its notice line
   (`role="status"`), with the server's version number. A failure there now is new (TESTING_GUIDE section 8.4).
 - **`costingPreview` and `costingScrap`** failed in that run; the test session linked them to the `npm run
-  import:masters` BOM import bug, which is **fixed (X1**, TESTING_GUIDE section 6, step 2). A risk remains, waiting for
-  Ehab's decision: `fresh.sh` does not run `import:masters` on the e2e database, and `seedMasters.mts` adds e2e cables
-  of which some have no BOM; if qa's cable is matched to one of those, these two steps can still fail for that reason.
+  import:masters` BOM import bug, which is **fixed (X1**, TESTING_GUIDE section 6, step 2). `fresh.sh` does not run
+  `import:masters` on the e2e database, and qa's cables (`E2E-NYY-4X50`, `E2E-N2XSY-1X240`, and `E2E-H07RNF-3X2.5`
+  the engineer adds) had no BOM, so the preview refused them with "has no BOM". **P3 (round 12)**: `seedMasters.mts`
+  now gives these three cables a BOM in kg per km (3, 5 and 3 lines; rows in `e2eMasterData.mts`, checked by
+  `scripts/e2eMasterData.test.ts`), with the raw material prices it needs, on the `_e2e` database only. Expected: both steps
+  pass; the report notes each qa cable with its BOM lines and what stops it ("R4 cables of ..."). A failure here is
+  new (TESTING_GUIDE section 8.4).
 - **Eland D3 request list (fixed in the order, X3)**: in `elandStageTrack` the check "Eland D3: the request list
   carries a stage for each sent request (customerStage)" saw 0 requests, because no step before it made an Eland
   request (`resetFlow.mts` removes every quotation; only `r2Customer` makes one; it was not in 7239939's

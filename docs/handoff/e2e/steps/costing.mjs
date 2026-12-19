@@ -144,6 +144,24 @@ async function previewDone(s, since) {
   await s.settle(400);
 }
 
+/**
+ * Read only, for diagnosis (P3): each cable of the quotation as the cost preview sees it, its material number, how
+ * many BOM lines the engine costed and what stops Costing done on it. A GET of the same preview the panel shows; it
+ * saves nothing and checks nothing.
+ */
+async function previewLinesNote(s, q) {
+  try {
+    const token = s.window.localStorage.getItem('jwt_access_token');
+    const res = await s.window.fetch(`/api/quotation-flow/quotations/${encodeURIComponent(q.id)}/cost-preview`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (!res.ok) return `cost preview GET ${res.status}`;
+    const p = await res.json();
+    const lines = (p.lines || []).map((l) => `line ${l.lineNumber} ${l.materialNumber ?? '(no cable)'}: ${(l.bom || []).length} BOM lines${l.blocker ? `, stopped by: ${l.blocker}` : ''}`);
+    return [...lines, p.quotationBlocker ? `quotation: ${p.quotationBlocker}` : ''].filter(Boolean).join(' | ') || '(no lines)';
+  } catch (e) {
+    return `cost preview not read: ${e instanceof Error ? e.message : e}`;
+  }
+}
+
 /** R4: Costing's cost preview before Costing done (Run preview, nothing saved). */
 export async function costingPreview(ctx, report) {
   const q = ctx.state.q.qa;
@@ -163,6 +181,7 @@ export async function costingPreview(ctx, report) {
   report.check('R4: Run preview saves nothing (no write request)', posts.length === 0, posts.map((r) => `${r.method} ${r.url} ${r.status}`).join(', '));
   const note = s.document.querySelector('[data-testid="costing-done-note"]');
   report.note(`R4 Costing done note: ${note ? s.text(note) : '(none)'}`);
+  report.note(`R4 cables of ${q.number}: ${await previewLinesNote(s, q)}`);
 }
 
 /**
@@ -179,7 +198,7 @@ export async function costingScrap(ctx, report) {
   await previewDone(s, n1);
   const toggle = s.document.querySelector('[data-testid^="cost-preview-bom-toggle-"]');
   report.check('C1: a costed cable offers "BOM and scrap"', Boolean(toggle), s.text(panel).slice(0, 300));
-  if (!toggle) return;
+  if (!toggle) return report.note(`C1 cables of ${q.number}: ${await previewLinesNote(s, q)}`);
   const lineNo = toggle.getAttribute('data-testid').replace('cost-preview-bom-toggle-', '');
   await s.click(toggle, { settle: 400 });
   const bom = await s.waitFor(() => s.document.querySelector(`[data-testid="cost-preview-bom-${lineNo}"]`), { what: 'BOM and scrap', timeout: 10000 }).catch(() => null);

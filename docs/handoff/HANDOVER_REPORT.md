@@ -555,9 +555,17 @@ Which command seeds what:
   both unchanged, are expected green now. A failure there is new.
 - **The Workflow button on the Sales page: decided (P2).** It stays off the Sales page; every fact it showed is on the
   page for Sales, from the same server endpoint ("P2 Workflow facts on the Sales page", block 17 above).
-- **Waiting for Ehab's decision: `costingPreview` and `costingScrap` on the e2e database.** X1 fixes the BOM import,
-  but `fresh.sh` does not run `import:masters` on `eland_e2e`; it seeds its own e2e cables (`seedMasters.mts`), some
-  without a BOM. If quotation qa's cable is matched to one of those, these two steps can still fail for that reason.
+- **`costingPreview` and `costingScrap` on the e2e database: BOM rows added (P3, Ehab approved "adding the required
+  BOM rows to the E2E test database only"), to be confirmed by a run.** X1 fixes the BOM import, but `fresh.sh` does
+  not run `import:masters` on `eland_e2e`; qa's cables (`E2E-NYY-4X50`, `E2E-N2XSY-1X240`, and `E2E-H07RNF-3X2.5`
+  added by the engineer) had no BOM. `seedMasters.mts` now writes BOM version 1 in kg per km (the costing engine's
+  unit) for these three cables (3, 5 and 3 lines; no BOM for `E2E-NA2XY-4X95`, whose quotation qb does not reach
+  Costing, and no aluminium rows) and the raw materials they use with approved prices, on the `_e2e` database only
+  (rows in `docs/handoff/e2e/e2eMasterData.mts`; pure test `scripts/e2eMasterData.test.ts`). Expected: both steps
+  pass. The new raw material prices (`E2E-RM-SEMICON`, `-XLPE`, `-EPR-INS`, `-CR-SH`) are kept because the new BOM
+  lines use them: without a price the preview would cost those materials at 0 with warnings.
+- **Waiting for Ehab's decision: e2e cable 91000070's BOM is in kg per metre** (costs ~1000x low in e2e runs);
+  correcting it to kg per km needs Ehab's approval. Its pre-existing values (2.69, 0.42, 0.55) are unchanged in P3.
 - **To be confirmed by a run on Ehab's machine**: X2 (the Sales e2e checks and the Sales cases of
   `WorkflowButton.db.test.tsx` now drive the one Sales quotation page up to Issue) and X3 (`elandStageTrack` after
   `r2Customer` in `fresh.sh`). X1's DB test `src/server/masterImportSequence.db.test.ts` and the fresh-database
@@ -641,10 +649,10 @@ On the final commit, after the setup (steps 1-9 below), in this order; the comma
    passes.
 7. **Report baseline failures separately from new ones** (TESTING_GUIDE section 8.7): the baseline is the 7239939 run
    above (4266 / 65 / 93 / 43 of 4467 tests; 226 / 238 checks) and the expected-red list: the Import Center tests on
-   a database not named `energya_dev`, `importCenter/routes.http` without the C2 workbook, VIP9 if it fails for the D3 reason, and `costingPreview` /
-   `costingScrap` if they fail for the BOM-less e2e cable. Anything else that fails is new unless the same test or
-   check failed in the 7239939 run for a cause other than the ones X1, X2, X3, P1 and the setup notes fixed (SM10b
-   and the DB copy-notice check are expected green after P1).
+   a database not named `energya_dev`, `importCenter/routes.http` without the C2 workbook, and VIP9 if it fails for
+   the D3 reason (`costingPreview` and `costingScrap` are expected to pass since P3). Anything else that fails is new
+   unless the same test or check failed in the 7239939 run for a cause other than the ones X1, X2, X3, P1, P3 and the
+   setup notes fixed (SM10b and the DB copy-notice check are expected green after P1).
 
 ## Steps for Ehab in Claude Code (paste into Claude Code on your PC)
 Setup:

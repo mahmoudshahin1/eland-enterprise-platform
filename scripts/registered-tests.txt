@@ -558,6 +558,7 @@ scripts/writeManifest.test.ts
 scripts/compareTscErrors.test.ts
 scripts/e2eServerGuard.test.ts
 scripts/e2eStepOrder.test.ts
+scripts/e2eMasterData.test.ts
 src/components/quotation-flow/cairoTimes.dom.test.tsx
 src/testSupport/jsdomTools.test.ts
 src/server/bomImportLines.test.ts
