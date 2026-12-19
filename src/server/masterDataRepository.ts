@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import crypto from 'node:crypto';
 import { cableVisibilityWhere } from '../domain/cableVisibility';
+import { writeImportedBomLines } from './bomImportLines';
 import { appendAudit } from '../platform/audit/auditLogService';
 import {
   CableBomRawMaterial,
@@ -1618,28 +1619,13 @@ export async function persistImportTransaction(args: {
       }
     }
     if (args.kind === 'boms' && args.boms) {
-      const chunkSize = 500;
-      for (let i = 0; i < args.boms.length; i += chunkSize) {
-        const chunk = args.boms.slice(i, i + chunkSize);
-        await tx.cableBomLine.createMany({
-          data: chunk.map((line) => ({
-            cableMaterialNumber: line.cableMaterialNumber,
-            rawMaterialCode: line.rawMaterial,
-            itemCode: line.itemCode || null,
-            customerCode: line.customerCode || null,
-            consumption: line.weight,
-            uom: line.unitKm,
-            bomVersion: 1,
-            status: line.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
-            sourceBatch: args.batch.batchNumber,
-          })),
-          skipDuplicates: true,
-        });
-      const importedBomLines = await tx.cableBomLine.findMany({ where: { sourceBatch: args.batch.batchNumber } });
-      for (const line of importedBomLines) {
-        await createImportRecordLink(tx, committedBatch.id, 'CableBomLine', line.id, `${line.cableMaterialNumber}|${line.rawMaterialCode}|${line.itemCode || ''}`, 'CREATE', null, line);
-      }
-      }
+      await writeImportedBomLines({
+        boms: args.boms,
+        batchNumber: args.batch.batchNumber,
+        createChunk: (data) => tx.cableBomLine.createMany({ data, skipDuplicates: true }),
+        readBatchLines: (sourceBatch) => tx.cableBomLine.findMany({ where: { sourceBatch } }),
+        linkLine: (line, sourceKey) => createImportRecordLink(tx, committedBatch.id, 'CableBomLine', line.id, sourceKey, 'CREATE', null, line),
+      });
     }
     if (args.kind === 'boms' && args.duplicateObservations) {
       for (const obs of args.duplicateObservations) {
