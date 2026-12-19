@@ -48,6 +48,7 @@ import { getTechnicalOfficeManagerInsights } from './technicalOfficeInsightsServ
 import { getTechnicalOfficeManagerOverview } from './technicalOfficeManagerOverviewService';
 import { getSalesDashboard } from './salesDashboardService';
 import { changeQuotationSalesOwner } from './quotationSalesOwnerService';
+import { takeQuotationSalesOwnership } from './salesTakeOwnershipService';
 import { resolveLegacyInquiryParam } from './legacyInquiryNumber';
 import { getCostingPreview } from './costingPreviewService';
 import { setCostingBomScrapChoice } from './costing/costSheetBomScrapService';
@@ -155,6 +156,8 @@ quotationFlowRouter.put(
 );
 quotationFlowRouter.patch('/quotations/:id/routing', route((req, actor) => setQuotationRouting(req.params.id, req.body || {}, actor)));
 quotationFlowRouter.post('/quotations/:id/sales-owner', route((req, actor) => changeQuotationSalesOwner(req.params.id, req.body || {}, actor)));
+// B1: a Sales representative takes an unowned quotation of their region.
+quotationFlowRouter.post('/quotations/:id/take-ownership', route((req, actor) => takeQuotationSalesOwnership(req.params.id, actor)));
 
 quotationFlowRouter.get('/quotations/:id/technical', route((req, actor) => getTechnicalOfficeQuotation(req.params.id, actor)));
 quotationFlowRouter.post('/quotations/:id/technical/lines', route((req, actor) => addTechnicalOfficeLine(req.params.id, req.body || {}, actor)));

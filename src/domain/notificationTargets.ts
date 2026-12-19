@@ -79,6 +79,8 @@ export const NOTIFICATION_EVENT_DEPARTMENT: Readonly<Record<string, Notification
   // Change owner on a Sales quotation: the new owner, and the earlier one.
   SALES_OWNER_ASSIGNED: 'sales',
   SALES_OWNER_REMOVED: 'sales',
+  // Take ownership: the region's Sales managers hear who took an unowned quotation.
+  SALES_OWNER_TAKEN: 'sales',
   SALES_RELEASED: 'sales',
   SALES_WON: 'sales',
   SALES_LOST: 'sales',

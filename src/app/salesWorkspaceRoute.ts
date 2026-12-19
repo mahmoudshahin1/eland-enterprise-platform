@@ -62,9 +62,38 @@ export function salesQuotationSearch(inquiryId: string): string {
   return `?inquiry=${encodeURIComponent(inquiryId)}`;
 }
 
-/** The Quotations list with one quotation marked (where Back to quotations returns). */
-export function salesListSearch(selectedInquiryId: string | null): string {
-  return selectedInquiryId ? `?tab=quotations&selected=${encodeURIComponent(selectedInquiryId)}` : '?tab=quotations';
+/** The parameters of the Quotations list's filters in its address (B1; written by the list itself). */
+export const SALES_LIST_FILTER_PARAMS = [
+  'status',
+  'whereNow',
+  'region',
+  'scope',
+  'customer',
+  'dateFrom',
+  'dateTo',
+  'sentFrom',
+  'owner',
+  'type',
+  'attachments',
+  'q',
+  'pageSize',
+  'page',
+] as const;
+
+/**
+ * The Quotations list with one quotation marked (where Back to quotations returns). `listSearch`: the list's last
+ * address, whose filters are kept (B1), so Back to quotations reopens the list as it was filtered.
+ */
+export function salesListSearch(selectedInquiryId: string | null, listSearch?: string | null): string {
+  const p = new URLSearchParams();
+  p.set('tab', 'quotations');
+  if (selectedInquiryId) p.set('selected', selectedInquiryId);
+  const from = new URLSearchParams(listSearch ?? '');
+  for (const key of SALES_LIST_FILTER_PARAMS) {
+    const v = from.get(key);
+    if (v) p.set(key, v);
+  }
+  return `?${p.toString()}`;
 }
 
 /** The address of a view, as its tab and the sidebar link use it. */

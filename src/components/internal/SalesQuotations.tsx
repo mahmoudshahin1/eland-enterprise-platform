@@ -1,5 +1,5 @@
 import { PageHeader } from '../ui/PageHeader';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { FilePlus2 } from 'lucide-react';
 import { INTERNAL_NEW_INQUIRY_PATH, internalPathForTab, isInternalNewInquiryPath } from '../../app/shellRoutes';
@@ -75,7 +75,12 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
     setView('quotations');
     setEditing({ inquiryId, workflowTab: false });
   };
-  const showInList = (inquiryId: string | null) => navigate(`${SALES_PATH}${salesListSearch(inquiryId)}`);
+  // The list's last address (its filters, B1): Back to quotations reopens the list as it was filtered.
+  const lastListSearch = useRef('');
+  useEffect(() => {
+    if (!onNewQuotationPath && route.view === 'quotations' && !route.editInquiryId) lastListSearch.current = location.search;
+  }, [onNewQuotationPath, route, location.search]);
+  const showInList = (inquiryId: string | null) => navigate(`${SALES_PATH}${salesListSearch(inquiryId, lastListSearch.current)}`);
 
   if (onNewQuotationPath) {
     return (

@@ -27,8 +27,8 @@ import {
 
 export type CustomerSearchState = 'idle' | 'loading' | 'ready' | 'error';
 
-/** Customer search for the picker: debounced, with loading and error states. */
-function useCustomerSearch(token: string | null, query: string, active: boolean) {
+/** Customer search for the picker: debounced, with loading and error states (also the Sales list's customer filter). */
+export function useCustomerSearch(token: string | null, query: string, active: boolean) {
   const [options, setOptions] = useState<IntakeCustomerOption[]>([]);
   const [state, setState] = useState<CustomerSearchState>('idle');
   const [retry, setRetry] = useState(0);

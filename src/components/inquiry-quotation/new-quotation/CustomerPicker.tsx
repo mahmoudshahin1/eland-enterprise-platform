@@ -13,6 +13,8 @@ interface Props {
   onRetry: () => void;
   onPick: (c: IntakeCustomerOption) => void;
   onClear: () => void;
+  /** The field is required (New Quotation); a filter leaves it optional. Default true. */
+  required?: boolean;
 }
 
 const isVip = (c: IntakeCustomerOption) => c.defaultInquiryProcessCode === 'VIP_FAST_TRACK';
@@ -34,7 +36,7 @@ const OptionText: React.FC<{ c: IntakeCustomerOption }> = ({ c }) => (
  * closes after a pick; Up/Down move through the customers, Enter picks, Escape closes. It says when it is
  * loading, when nothing matches and when the search failed.
  */
-export const CustomerPicker: React.FC<Props> = ({ customer, query, onQuery, options, searchState, onRetry, onPick, onClear }) => {
+export const CustomerPicker: React.FC<Props> = ({ customer, query, onQuery, options, searchState, onRetry, onPick, onClear, required = true }) => {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -112,7 +114,7 @@ export const CustomerPicker: React.FC<Props> = ({ customer, query, onQuery, opti
         ref={inputRef}
         role="combobox"
         aria-label="Search customer"
-        aria-required
+        aria-required={required}
         aria-autocomplete="list"
         aria-expanded={showList}
         aria-controls={listId}

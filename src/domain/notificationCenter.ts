@@ -50,6 +50,7 @@ const SALES = new Set([
   'SALES_ASSIGNED',
   'SALES_OWNER_ASSIGNED',
   'SALES_OWNER_REMOVED',
+  'SALES_OWNER_TAKEN',
   'SALES_RELEASED',
   'SALES_WON',
   'SALES_LOST',
@@ -146,7 +147,7 @@ function flowStepRequiresAction(step: string, link: string): boolean {
 }
 
 /** Events that only inform, even though their link opens one record (which would otherwise count as work). */
-const INFO_EVENTS = new Set(['SALES_OWNER_REMOVED']);
+const INFO_EVENTS = new Set(['SALES_OWNER_REMOVED', 'SALES_OWNER_TAKEN']);
 
 export function notificationBadge(item: Pick<NotificationCenterItem, 'eventCode' | 'link'>, audience: 'internal' | 'customer'): NotificationBadge {
   const code = (item.eventCode || '').trim();

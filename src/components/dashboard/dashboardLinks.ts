@@ -8,6 +8,7 @@
  * - Technical Office engineer box: /internal/technical-office?tab=quotations&card=<EngineerCard>
  * - Old manager links (the Assign tab, the Live dashboard and its follow-up pages) redirect: managerLegacyLink.
  * - Sales list: /internal/quotations?tab=technical_path&whereNow=<groups|OPEN>&region=<REGION|NONE>&scope=<mine|all>&customer=&dateFrom=&sentFrom=
+ *   The list writes its own filters there too (B1): &status=&dateTo=&owner=<userId>&type=<transaction type>&attachments=1&q=<search>&pageSize=<50|100>&page=<n>
  * - Costing box: /internal/costing?tab=quotation_box&scope=<released|questions>&inquiry=<id>
  * - Procurement and Planning boxes: /internal/procurement?inquiry=<id>, /internal/planning?inquiry=<id>
  */
@@ -20,6 +21,7 @@ import { flowActorRoles } from '../../domain/quotationFlow';
 import type { ModulePermissions } from '../../types';
 import { parseSalesWhereNow, salesWhereNowParam } from '../../domain/salesDashboard';
 import { cairoYmd } from '../../domain/technicalOfficeMetrics';
+import { isSalesListPageSize, isTransactionType } from '../../domain/salesQuotationListFilters';
 
 const TO = '/internal/technical-office';
 
@@ -266,6 +268,14 @@ export interface SalesLinkFilters {
   customer?: string;
   dateFrom?: string;
   sentFrom?: string;
+  /** B1: the list's own filters, kept in its address (q is the search box). */
+  dateTo?: string;
+  owner?: string;
+  transactionType?: string;
+  hasAttachments?: boolean;
+  search?: string;
+  pageSize?: number;
+  page?: number;
 }
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
@@ -284,10 +294,21 @@ export function salesFiltersFromSearch(search: string): SalesLinkFilters {
   if (scope === 'all' || scope === 'mine') out.scope = scope;
   const customer = p.get('customer')?.trim();
   if (customer) out.customer = customer;
-  for (const key of ['dateFrom', 'sentFrom'] as const) {
+  for (const key of ['dateFrom', 'sentFrom', 'dateTo'] as const) {
     const v = p.get(key);
     if (v && YMD.test(v)) out[key] = v;
   }
+  const owner = p.get('owner')?.trim();
+  if (owner) out.owner = owner;
+  const type = p.get('type');
+  if (isTransactionType(type)) out.transactionType = type;
+  if (p.get('attachments') === '1') out.hasAttachments = true;
+  const q = p.get('q')?.trim();
+  if (q) out.search = q;
+  const pageSize = Number(p.get('pageSize'));
+  if (isSalesListPageSize(pageSize)) out.pageSize = pageSize;
+  const page = Number(p.get('page'));
+  if (Number.isInteger(page) && page > 1) out.page = page;
   return out;
 }
 

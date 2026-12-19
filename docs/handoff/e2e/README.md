@@ -13,7 +13,7 @@ from the build machine (it was outside git); the scripts still carry that machin
   and runs the steps in plan order. `E2E_SKIP_BUILD=1 bash fresh.sh` reuses the bundle.
 - `server.sh`: starts `tsx server.ts` on port 3847. `cleanInstall.sh`: fresh DB from the zip tree, migrate, seed,
   role accounts and containers, then the dist server.
-- `seedRoleAccounts.mts`, `seedContainers.mts`, `seedMasters.mts`, `resetFlow.mts`: data the steps need.
+- `seedRoleAccounts.mts`, `seedContainers.mts`, `seedMasters.mts`, `resetFlow.mts`, `seedUnownedQuotation.mts` (B1: one unowned Local quotation for salesTakeOwnership): data the steps need.
 
 Last full result on 77504ee: 245/245 checks. The R6 steps below were written on cce5833 and have not been run yet
 (no server or database where they were written).
@@ -29,6 +29,8 @@ Last full result on 77504ee: 245/245 checks. The R6 steps below were written on 
 | costingPreview | costing.mjs | R4: on qa, "Run preview" shows each cable and the total (or what stops Costing done) and saves nothing |
 | costingScrap | costing.mjs | C1: "BOM and scrap": the scrap rule list (saved, "(set by Costing)"); "Scrap from drums" off with its reason before a drum has a standard production length; a standard length + Save, after which the tick can be used. Puts both back at the end |
 | salesQuotationPage | sales.mjs | R2: qa's Sales quotation page: header (number, version, where now, facts, at most one primary step, a reason on every step that is off), the seven section tabs in order, each kept in the address, Offer waits for Costing |
+| salesListFilters | sales.mjs | B1: the Sales list's filters as the Local Sales manager (Created from / to, customer picker, Sales owner, transaction type, Has attachments, rows per page), each kept in the address and shown again on a fresh load; the Created column; a representative has no owner filter |
+| salesTakeOwnership | sales.mjs | B1: Take on an unowned Local quotation (made by `seedUnownedQuotation.mts`): not offered to the Europe representative; the Local representative takes it from the list row, sees it in Mine as its owner; the Local Sales manager is told |
 | planningView | costing.mjs | Planning sees the release (read only) |
 | salesBack, salesVersions | salesBack.mjs | Back to Sales, versions |
 | elandView | eland.mjs | Eland customer pages load |
