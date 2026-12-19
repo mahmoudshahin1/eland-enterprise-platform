@@ -76,9 +76,11 @@ describe('import:masters sequence: BOM over several chunks, then drums, and a cl
       // Raw Material, Cable and Drum links carry the stamped code as entityId, BOM-line links the line's id.
       const bomLineIds = (await prisma.cableBomLine.findMany({ where: { cableMaterialNumber: { startsWith: stamp } }, select: { id: true } })).map((l) => l.id);
       const linkedEntity = [{ entityId: { startsWith: stamp } }, ...(bomLineIds.length ? [{ entityId: { in: bomLineIds } }] : [])];
+      // Batch-level audit rows carry the batch number: collect those of half-finished runs before their batches go.
+      const orphanNumbers = (await prisma.importBatch.findMany({ where: { recordLinks: { some: { OR: linkedEntity } } }, select: { batchNumber: true } })).map((b) => b.batchNumber);
       await prisma.importBatch.deleteMany({ where: { recordLinks: { some: { OR: linkedEntity } } } }); // links cascade
       if (numbers.length) await prisma.importBatch.deleteMany({ where: { batchNumber: { in: numbers } } });
-      await prisma.auditEvent.deleteMany({ where: { entityId: { in: numbers } } }).catch(() => undefined);
+      await prisma.auditEvent.deleteMany({ where: { entityId: { in: [...numbers, ...orphanNumbers] } } }).catch(() => undefined);
       await prisma.cableBomLine.deleteMany({ where: { cableMaterialNumber: { startsWith: stamp } } });
       await prisma.bomDuplicateObservation.deleteMany({ where: { cableMaterialNumber: { startsWith: stamp } } });
       await prisma.cableEngineeringMapping.deleteMany({ where: { materialNumber: { startsWith: stamp } } }).catch(() => undefined);
