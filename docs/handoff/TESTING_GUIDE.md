@@ -836,6 +836,9 @@ Customer** has portal users (`customer.std`, `standard.test`); **Eland** (`C-ELA
 | 20 | Offer, a customer with a portal user (Energya Standard Test Customer) or no linked customer record | — | No Record customer reply; one line: "This customer is on the portal and records their decision there." (or "This quotation is not linked to a customer record, so the customer's reply cannot be recorded. Link the customer first."). The line shows on the Offer tab at every stage, even before an offer exists |
 | 21 | Times on the list, the quotation page, the Workflow tab, the quotation chat and Activity | — | Shown in Cairo time (Africa/Cairo), whatever your PC's time zone: the list's Last action and Created, the customer reply's recorded time, the Workflow tracker and its "Came from" time, chat messages and Activity rows. The same tracker, chat and Activity on the Technical Office and Costing pages are in Cairo time too (internal pages only; the Eland VIP customer pages are unchanged) |
 | 22 | Line costing | Open a line's costing on a Sales quotation | Refused for a Sales representative ("Ask a Sales manager or Costing") |
+| 23 | Offer of a quotation you do **not** own (B3), e.g. `sales.local.2` on a quotation owned by `sales.local.1`, after Costing done | Look at **Create draft**, then (once its owner made and priced it) **Price** / More → **Price again**, **Issue**, and after the customer accepted **Create Sales Order** | Each is disabled with "Only the quotation's Sales owner or a Sales manager creates, prices and issues this offer and creates its Sales Order." (said once in the header); a direct API call answers 403 "Only the quotation's Sales owner or a Sales manager can …" |
+| 24 | The same steps on your **own** quotation (B3) | **Create draft**, **Price**, **Issue**, **Create Sales Order** | All work as in rows 13, 15 and 18 |
+| 25 | An Eland (VIP) inquiry on a staff screen (B3) | Its offer steps | Unchanged: not limited to an owner |
 
 ### 10.2 Sales manager: `sales.local.manager` (also `sales.europe.manager`, `sales.africa.manager`, `sales.manager`)
 | # | Screen | Press / do | Expected |
@@ -847,6 +850,10 @@ Customer** has portal users (`customer.std`, `standard.test`); **Eland** (`C-ELA
 | 5 | Your own priced quotation | **Approve pricing** | Refused: you own it; another Sales manager (or an administrator) approves |
 | 6 | A rejected quotation of a representative | **Copy to new version** with a reason | V2 created, notice shown |
 | 7 | Take ownership | — | Not offered to a manager ("A Sales manager uses Change owner") |
+| 8 | A representative's quotation you do not own (B3) | **Create draft** / **Price** / **Issue** / **Create Sales Order** | Allowed: the existing Sales manager exception (as Record customer reply, Close as lost, Copy to new version) |
+| 9 | A **Local** representative's priced quotation, signed in as `sales.europe.manager` (B4) | Offer: **Approve pricing** | No button; the line "This is a Local quotation. Only a Sales manager of the Local region approves its pricing."; a direct API call answers 403 |
+| 10 | The same quotation as `sales.local.manager` (B4) | **Approve pricing** | `PRICING_APPROVED` (as row 4); only the Local Sales managers got the "Pricing waits for your approval" bell |
+| 11 | A priced Sales quotation with no market region (old data), as any Sales manager, then as `admin.test` (B4) | **Approve pricing** | Sales manager: no button, "This quotation has no market region, so a Sales manager cannot approve its pricing. An administrator approves it."; administrator: approves |
 
 ### 10.3 Technical Office engineer: `to.local.1` (also `to.local.2`, `to.europe.*`, `to.africa.*`, `to.engineer`); supervisor `to.local.supervisor`
 | # | Screen | Press / do | Expected |

@@ -8,7 +8,7 @@ import { runQuotationFlowAction } from './quotationFlowService';
 import { approveV2Quotation, createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing } from './v2QuotationRepository';
 import { lockQuotationForSalesIssue, lockQuotationForSalesPrice } from './salesPricingApproval';
 import type { RequestActor } from './auth';
-import { cleanupCostableMasters, deleteTestInquiries, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters } from './costingDoneTestFixture';
+import { cleanupCostableMasters, deleteTestInquiries, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters, deleteSalesTeams, joinSalesTeam } from './costingDoneTestFixture';
 
 dotenv.config();
 
@@ -29,12 +29,15 @@ describe('Sales quotation write locks (Price and Issue)', { skip: !hasDb && 'DAT
     people.manager = await testPerson(stamp, 'mgr', 'SALES_MANAGER');
     people.engineer = await testPerson(stamp, 'eng', 'TECHNICAL_OFFICE_ENGINEER');
     people.costing = await testPerson(stamp, 'cost', 'COSTING_USER');
+    // B4: the approving Sales manager is a Sales manager of the quotation's region (Local).
+    await joinSalesTeam(stamp, people.manager, 'LOCAL');
     masters = await seedCostableMasters(stamp);
   });
 
   after(async () => {
     const prisma = getPrisma()!;
     await deleteTestInquiries(`INQ-${stamp}`);
+    await deleteSalesTeams(stamp);
     const users = await prisma.userAccount.findMany({ where: { email: { endsWith: `${stamp}@test.local`.toLowerCase() } }, select: { id: true } });
     await prisma.userNotification.deleteMany({ where: { userAccountId: { in: users.map((u) => u.id) } } });
     await prisma.userAccount.deleteMany({ where: { id: { in: users.map((u) => u.id) } } });

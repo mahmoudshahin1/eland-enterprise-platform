@@ -201,6 +201,30 @@ export async function deleteTestInquiries(inquiryNumberPrefix: string) {
   await prisma.commercialInquiry.deleteMany({ where: { id: { in: ids } } });
 }
 
+/**
+ * B4: Approve pricing is limited to the Sales managers of the quotation's region (salesManagersForRegion), so a test
+ * whose Sales manager approves puts them in a Sales team of that region (quotationWithCosting sends LOCAL). The team's
+ * code ends with the stamp: deleteSalesTeams(stamp) removes it.
+ */
+export async function joinSalesTeam(stamp: string, user: RequestActor, region: 'LOCAL' | 'EXPORT_EUROPE' | 'EXPORT_AFRICA'): Promise<string> {
+  const prisma = getPrisma()!;
+  const department = await prisma.orgDepartment.upsert({ where: { code: 'SALES' }, update: {}, create: { code: 'SALES', name: 'Sales' } });
+  const team = await prisma.orgTeam.create({
+    data: { departmentId: department.id, code: `S-${region}-${user.id}-${stamp}`, name: `Sales ${region} ${stamp}`, marketRegion: region },
+  });
+  await prisma.orgTeamMember.create({ data: { teamId: team.id, userId: user.id!, position: 'MANAGER' } });
+  return team.id;
+}
+
+/** Removes the Sales teams joinSalesTeam made for this stamp (their members first). */
+export async function deleteSalesTeams(stamp: string): Promise<void> {
+  const prisma = getPrisma()!;
+  const teams = await prisma.orgTeam.findMany({ where: { code: { startsWith: 'S-', endsWith: `-${stamp}` } }, select: { id: true } });
+  const ids = teams.map((t) => t.id);
+  await prisma.orgTeamMember.deleteMany({ where: { teamId: { in: ids } } });
+  await prisma.orgTeam.deleteMany({ where: { id: { in: ids } } });
+}
+
 export async function testPerson(stamp: string, key: string, role: string): Promise<RequestActor> {
   const prisma = getPrisma()!;
   const roleRow = await prisma.role.findUniqueOrThrow({ where: { code: role } });

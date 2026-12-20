@@ -575,3 +575,11 @@ src/server/cableCatalogAccess.db.test.ts
 src/server/customerCompanyStatus.test.ts
 src/server/companyInactiveGuard.test.ts
 src/server/inactiveCompanyAccess.routes.db.test.ts
+src/domain/salesOfferOwnerRule.test.ts
+src/server/salesOfferOwnerGuard.test.ts
+src/domain/salesPricingRegion.test.ts
+src/server/salesPricingRegion.test.ts
+src/domain/salesQuotationPageOwner.test.ts
+src/components/cable-configurator/v2/components/QuotationSectionV2.offerOwner.dom.test.tsx
+src/components/sales-quotation/SalesQuotationHeader.offerOwner.dom.test.tsx
+src/server/salesOfferOwnerRegion.db.test.ts

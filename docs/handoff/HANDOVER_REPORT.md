@@ -831,6 +831,105 @@ company with users and no history and for one with history: the record, link, pe
 the audit row is written, sign-in is refused, and Activate restores the same user, link and permissions).
 The P4 test's customer endpoint list moved to `src/testSupport/customerEndpoints.ts`, shared by both DB tests.
 
+## B3 and B4: Sales owner steps and the region of Approve pricing (Ehab's approval, 19 Dec)
+
+Ehab's words: B3 "missing quotation-owner authorization for Create draft, Price, Issue and Create Sales Order, while
+preserving the legitimate Sales Manager approval exceptions"; B4 "D2 approval not restricted to the region".
+
+**B3: what changed.** On a Sales quotation (the same scope as the D2 approval, `salesPricingApprovalApplies`: a record
+Sales created, or any version sent on the Technical Office path), Create draft, Price (also Price again), Issue and
+Create Sales Order are refused with **403** unless the user is the quotation's **Sales owner** (read as D2 reads
+owners: `loadQuotationSalesOwners` over every version of the same customer) or a **Sales manager / system
+administrator**. Words: "Only the quotation's Sales owner or a Sales manager can create the offer draft." (… price the
+offer / issue the offer / create the Sales Order). Fail closed: a user the server cannot name is refused ("We could not
+tell who you are. Sign in again to …"), and without a database nobody counts as an owner. An Eland (VIP) inquiry, a
+customer's inquiry never sent on the path, and the automatic VIP Calculate / Standard workflow steps (which call with
+their own bypass, `createV2QuotationDraftForVipCalculate`, `persistV2QuotationPricingForVipCalculate`) are unchanged.
+Rule: `src/domain/salesOfferOwnerRule.ts`; server guard: `src/server/salesOfferOwnerGuard.ts`.
+
+Entry points covered (each calls the guard):
+- Create draft: `createV2QuotationDraft` (`src/server/v2QuotationRepository.ts:509`; route `POST /api/v2/inquiries/:id/quotation`,
+  and the Sales workbench's Generate `POST /api/sales-workbench/:id/quotation/generate` through it); the legacy
+  `createQuotationFromInquiry` (`src/server/commercialRepository.ts:2314`; `POST /api/inquiries/:id/quotation` and
+  `POST /api/quotations`, which now answer FORBIDDEN with 403 as well; a V2 inquiry is still refused there first with
+  CONFIGURATION_REQUIRED).
+- Price: `persistV2QuotationPricing` (`v2QuotationRepository.ts:723`; `POST /api/v2/inquiries/:id/quotation/price`,
+  Price and Price again) and the legacy `priceQuotation` (`src/server/commercialPricingRepository.ts:649`;
+  `POST /api/quotations/:id/price`, 403 through `legacyQuotationPriceErrorResponse`).
+- Issue: `issueV2Quotation` (`v2QuotationRepository.ts:1392`; `POST /api/v2/inquiries/:id/quotation/issue`, and the
+  workbench's Send through it).
+- Create Sales Order: `createSalesOrderForInquiry` through `SalesOrderCreationDeps.assertCanActOnQuotation`
+  (`src/server/salesOrderCreationService.ts`, `src/server/salesOrderCreationDeps.ts:57`): `POST /api/inquiries/:id/sales-order`
+  and the legacy `POST /api/sales-orders/from-quotation/:id` (403 UNAUTHORIZED, details.reason NOT_SALES_OWNER). The
+  legacy commitment paths that also make a Sales Order of a quotation (`src/server/commercialCommitmentRepository.ts`):
+  `createSalesOrderFromCommitment` (:605), `createSalesOrderFromApprovedQuotation` (:1421, before the commitment is
+  made), `approveAndReleaseQuotation` as DIRECT_ORDER (:1573, before anything is approved) and `createAgreementRelease`
+  (:1151); their routes answer 403.
+- The quotation-flow routes (`src/server/quotationFlowRoutes.ts`) take none of the four steps.
+
+Exceptions kept (the ones the code already gave a Sales manager, and a system administrator, over a quotation they do
+not own; no new one was invented):
+- Sales workbench Generate / Send: `MANAGER_ROLES = ['SALES_MANAGER', 'SYSTEM_ADMINISTRATOR']`
+  (`src/server/salesWorkbenchService.ts:36`) and "Only the assigned Sales user or a Sales manager can do this."
+  (`salesWorkbenchService.ts:196`, which then calls `createV2QuotationDraft` / `issueV2Quotation`, :197-198).
+- Record customer reply / Close as lost: `isSalesManager = SALES_MANAGER || SYSTEM_ADMINISTRATOR`
+  (`src/server/customerReplyOnBehalfService.ts:69`; `src/domain/customerDecisionOnBehalf.ts:100`, :107, :225).
+- Copy to new version on the path: `copyOnPathRefusedReason` (`src/domain/quotationFlow.ts:506`).
+- Change owner: `canChangeSalesOwner` (`src/domain/quotationSalesOwner.ts:100`).
+- Approve pricing (D2, unchanged by B3): a Sales manager or an administrator approves a quotation they do not own
+  (`src/domain/salesPricingApproval.ts:89`).
+So the system administrator exemption in the earlier unreviewed WIP is **kept**: the existing code already lets an
+administrator take these steps (workbench Generate / Send) and the sibling Sales-manager actions on a quotation they do
+not own. A Sales manager is not limited to their region for B3 (none of the existing exceptions is).
+
+**B3: screens.** `GET /api/v2/inquiries/:id/quotation` now also answers `offerOwner: { applies, canAct, refusedReason }`
+for staff (never for a customer). The offer panel (`QuotationSectionV2`, also on the Sales quotation page) shows
+Create draft, Price, Price again and Issue disabled with the server's line ("Only the quotation's Sales owner or a Sales
+manager creates, prices and issues this offer and creates its Sales Order."); the Sales quotation page's header shows
+the offer step and **Create Sales Order** disabled with the same line (said once); the register page's Create Sales
+Order button (`CreateSalesOrderButton`) does the same, its hook asking the server only for a Sales quotation
+(`useCreateSalesOrder`). Eland (VIP) records keep every button. The Sales workbench drawer's Create Sales Order
+(`SalesRequestDrawer`) is not mirrored: the server refuses it with the same words.
+
+**B4: what changed.** Approve pricing (V2 `approveV2Quotation`, legacy `approveQuotationPricing` and
+`approveCommercialQuotation`, which all ask `salesPricingApprovalFor`) is, after the D2 rule allows it, limited to the
+Sales managers of the quotation version's region by the **same rule that chooses who gets the D2 bell**:
+`salesManagersForRegion` (`src/server/salesPricingApproval.ts`, now one shared function for the bell and the
+approval): the active Sales managers in an active Sales team of the region, or every active Sales manager when the
+region has no Sales manager of its own. A Sales manager of another region gets 403: "This is a Local quotation. Only a
+Sales manager of the Local region approves its pricing." (refusedCode OTHER_REGION). The re-check inside the
+approval's transaction reads through the transaction. An administrator is not limited (D2 lets an administrator
+approve); the D2 rule (nobody approves a quotation they own or priced) still comes first. Pure rule:
+`salesPricingRegionRefusal` in `src/domain/salesPricingApproval.ts`.
+
+**B4: unknown region (my choice, for Ehab to confirm).** A quotation version with no market region is **refused for
+every Sales manager** (fail closed, REGION_UNKNOWN: "This quotation has no market region, so a Sales manager cannot
+approve its pricing. An administrator approves it."); an administrator approves it. Why: a version cannot be sent to
+the Technical Office without a region and its region is then fixed, so on the normal path every priced Sales quotation
+has one; a quotation without one is old or off-path data, and the brief asked to fail closed. Difference from the bell,
+left unchanged: for such a quotation the bell still tells every active Sales manager (they then see the refusal line
+instead of Approve pricing). If Ehab prefers, the bell can be made to match (tell nobody, or the administrators); that
+is a notification change and was not made.
+
+**B4: screens.** No new button logic: the server's refusal comes back on `pricingApproval` (refusedReason,
+refusedCode OTHER_REGION / REGION_UNKNOWN) and the offer panel and the Sales page header show it on the waiting line
+instead of Approve pricing.
+
+**Tests.** Run here, pass: `src/domain/salesOfferOwnerRule.test.ts`, `src/server/salesOfferOwnerGuard.test.ts`
+(guard with a fake owners loader for all four steps, the exceptions, VIP / customer inquiry not covered, fail closed,
+Create Sales Order service and its route 403 / 201), `src/domain/salesPricingRegion.test.ts`,
+`src/server/salesPricingRegion.test.ts` (salesManagersForRegion's query, same / other / unknown region, administrator,
+D2 first, VIP not covered, through `salesPricingApprovalFor` and `assertCanApproveSalesPricing` with a fake reader),
+`src/domain/salesQuotationPageOwner.test.ts`, the jsdom tests
+`src/components/cable-configurator/v2/components/QuotationSectionV2.offerOwner.dom.test.tsx` and
+`src/components/sales-quotation/SalesQuotationHeader.offerOwner.dom.test.tsx`, and `src/server/v2QuotationRead.routes.test.ts`
+(offerOwner for staff, never for a customer). Written and typechecked, not run here (no Prisma engine):
+`src/server/salesOfferOwnerRegion.db.test.ts`. Two DB tests whose unteamed Sales manager approves a Local quotation
+(`src/server/quotationFlowCostingDone.db.test.ts`, `src/server/salesQuotationWriteLocks.db.test.ts`) now put that
+manager in a Local Sales team first (new fixture `joinSalesTeam` / `deleteSalesTeams` in
+`src/server/costingDoneTestFixture.ts`), because with the seeded Local Sales manager in the database B4 would refuse
+them; nothing else in those tests changed.
+
 ## Final verification on Ehab's machine (Ehab's item 7)
 On the final commit, after the setup (steps 1-9 below), in this order; the commands are in TESTING_GUIDE section 8.7:
 1. **The full DB suite**: `npm run test:full` on `energya_dev`.

@@ -21,7 +21,7 @@ import { costingDoneRefusalMessage } from '../domain/costingDonePlan';
 import { selectEligibleConfirmedDrumPlans } from '../domain/containerStudyEntireInquiryAggregation';
 import { FLOW_LOCK_META_KEY } from '../domain/quotationFlow';
 import type { RequestActor } from './auth';
-import { cleanupCostableMasters, deleteTestInquiries, drumSchedule, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters } from './costingDoneTestFixture';
+import { cleanupCostableMasters, deleteTestInquiries, drumSchedule, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters, deleteSalesTeams, joinSalesTeam } from './costingDoneTestFixture';
 
 dotenv.config();
 
@@ -45,12 +45,15 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     people.admin = await testPerson(stamp, 'admin', 'SYSTEM_ADMINISTRATOR');
     // A Sales manager approves the pricing; the owner may not (owner decision 18 Dec).
     people.salesManager = await testPerson(stamp, 'salesmgr', 'SALES_MANAGER');
+    // B4: the approving Sales manager is a Sales manager of the quotation's region (Local).
+    await joinSalesTeam(stamp, people.salesManager, 'LOCAL');
     masters = await seedCostableMasters(stamp);
   });
 
   after(async () => {
     const prisma = getPrisma()!;
     await deleteTestInquiries(`INQ-${stamp}`);
+    await deleteSalesTeams(stamp);
     const users = await prisma.userAccount.findMany({ where: { email: { endsWith: `${stamp}@test.local`.toLowerCase() } }, select: { id: true } });
     await prisma.userNotification.deleteMany({ where: { userAccountId: { in: users.map((u) => u.id) } } });
     await prisma.userAccount.deleteMany({ where: { id: { in: users.map((u) => u.id) } } });
