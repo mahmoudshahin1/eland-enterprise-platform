@@ -761,6 +761,9 @@ Which command seeds what:
   the v2 platform reads, `POST /api/ai/assistant`, `POST /api/auth/change-password`). Staff tokens and requests
   without a token cost no database read and pass to the route, which checks sign-in as before. The per-route
   guards above stay as a second line. Gated customer endpoints answer with the gate's 403 first.
+  Two expected answers for the verification run: the gate reads the signed token, not the session, so a revoked but
+  unexpired token of such a customer gets 403 COMPANY_INACTIVE rather than 401 (still refused); and because the check
+  fails closed, a passing database error gives a customer 403 COMPANY_INACTIVE for that request.
 - **Sign-in and refresh** of a customer user whose company is INACTIVE (an ACTIVE link to an INACTIVE company and no
   ACTIVE link to an ACTIVE company) are refused with 403 `COMPANY_INACTIVE` and the message "Your company account is
   inactive. Contact your account manager." The check comes after the password, so only the account owner learns the
