@@ -1020,9 +1020,9 @@ row and an audit event (`CUSTOM_CABLE_SALES_RETURN_TO_COSTING` / `_TO_TO`) are w
 request changed meanwhile (CONFLICT). Customers are refused by the route (403), unknown actions still get 404. The
 drawer's buttons were already correct and are unchanged.
 
-**Observations, not changed (outside the frozen scope).** (1) Which Sales users may return: the same as who may see
-and notify a Sales-ready / customer-notified custom cable today (any Sales user; no Sales-team scope on these states,
-as for Notify Customer). (2) A return from Customer notified does not withdraw the offer already sent to the customer;
+**Observations, not changed (outside the frozen scope).** (1) Which Sales users may return: changed in the review
+round below (the workbench's owner rule); who may see and notify a Sales-ready / customer-notified custom cable is
+unchanged (any Sales user; no Sales-team scope on these states, as for Notify Customer). (2) A return from Customer notified does not withdraw the offer already sent to the customer;
 that is the existing state machine's design. (3) The Sales return reason is not checked for English-only text (the
 Costing returns are not either). Ehab decides if any of these should change.
 
@@ -1040,6 +1040,76 @@ the waiting line; a Tech Lead assigns and the cable becomes buildable). Written 
 Prisma engine): `src/server/customCableTakeAndSalesReturn.db.test.ts` (Take refused and nothing changed; manager
 assigns; engineer cannot; nobody assigns past review; two assigns at once never write from the same snapshot; Sales
 returns with reason, history and audit; other roles, other states and a blank reason refused with nothing changed).
+
+### B1/B2 review round 1 (Opus: CHANGES REQUIRED; controller decisions applied, 20 Dec)
+
+Ehab's rule: "All tenant and ownership checks must be enforced server-side and fail closed." Scope frozen.
+
+**1. MAJOR, fixed: the drawer's Sales returns had no ownership check.** `sales_return_to_costing` /
+`sales_return_to_to` through `POST /api/custom-cable-requests/:id/:action` checked only the Sales role, the state and
+the reason. `transitionCustomCableRequest` (src/server/customCableRequestRepository.ts) now applies the Sales
+workbench's rule to both, after the state machine and before anything is written
+(`src/server/customCableSalesReturnAccess.ts`, rule `salesMayReturnCustomCable` in `src/domain/salesWorkbench.ts`,
+which shares `isSalesHolderOrManager` with the workbench's `salesActionsFor`):
+- a Sales manager or system administrator, as `resolveSalesActor` decides it (the workbench's own helper);
+- otherwise the inquiry's `salesAssigneeUserId`;
+- on an inquiry nobody holds in Sales, a rep whose Sales team owns the inquiry's customer (`ownedCustomerIdsOf`, as the
+  workbench's `loadVisible` reads it);
+- everyone else is refused with 403 FORBIDDEN "Only the assigned Sales user or a Sales manager can do this." (the
+  workbench's message). Fail closed: a request with no inquiry, or an inquiry that cannot be read, is refused for a
+  rep (a Sales manager may still return it); without a database nothing is read and only a manager passes.
+- Inside the write transaction the inquiry row is locked (`FOR UPDATE`, before the request row: the order the
+  workbench's own return locks them in) and the rule is checked again, so a Sales assignment that commits in between
+  wins (refused), and one that comes later waits; a changed customer answers CONFLICT.
+- Note: the state machine still refuses a system administrator who has no Sales role (`canWorkSales`) before this
+  check runs; that is unchanged.
+- The difference to the workbench, by the controller's decision: on an unheld inquiry the workbench lets only a Sales
+  manager return; the drawer also lets a rep whose team owns the customer return.
+- The drawer does not mirror the rule: it has no data on the inquiry's Sales holder or team, so it shows both Return
+  buttons to every Sales user in a Sales state and shows the server's refusal (no rule in JSX).
+
+**Side effects differ from the workbench return (existing state-machine behaviour, left for a later decision).** The
+drawer return moves only the custom cable request (state, no holder, last reason, history row, audit
+`CUSTOM_CABLE_SALES_RETURN_*`). The workbench return (`performSalesAction` → `returnUpstream`) also closes the inquiry
+in Sales (`salesOutcome` RETURNED with the reason, Sales assignee cleared), moves every custom cable of the inquiry in a
+Sales state, and sends the SALES_RETURNED_TO_COSTING / SALES_RETURNED_TO_TO notifications. None of these side effects
+was changed. Also existing behaviour, not changed: returning from Customer notified does not withdraw the offer already
+sent to the customer, and the Sales return reason is not checked for English-only text.
+
+**2. MINOR, fixed: the VIP assign control had no loading or error state.** `useVipCableBuild` swallowed a failed
+`GET /api/org/team-engineers` and, while `GET /api/org/me` loaded, a Tech Lead saw the waiting line. The hook now
+returns `assignLoading` and `assignError` (org/me through the new `useOrgMeState` in
+`src/components/technical-office/useOrgMe.ts`; `useOrgMe` keeps its old behaviour for its other callers).
+`VipCableAssignControl` renders nothing while loading and shows the failed call's message (role alert) instead of a
+guess.
+
+**3. Note only: the assign list can be wider than what the server accepts.** The list comes from
+`GET /api/org/team-engineers` (`listAssignableEngineers`): a team-position MANAGER without the
+TECHNICAL_OFFICE_MANAGER role, and a supervisor's list may include team members who are not ENGINEER. The server's
+assign check refuses those with its own message, which the page shows. Existing behaviour, copied from
+CustomCableQueue; not changed.
+
+**4. Nit, fixed.** In `src/server/customCableSalesReturnRoute.test.ts` the Take case is renamed to what it proves
+without a database: Take is routed (never 404 "Unknown action"); it now asserts the answer is DB_UNAVAILABLE /
+NOT_FOUND. The workflow's refusal of Take is proved in the domain and DB tests.
+
+**5. Nit, fixed.** The drawer's jsdom test header says it mocks the server and that the route test is the regression
+proof.
+
+**Tests of this round.** Run here, pass: `src/server/customCableSalesReturnAccess.test.ts` (16: the rule; holder
+allowed; another rep refused, also when their team owns the customer; Sales manager and administrator allowed without
+reading; owning team on an unheld inquiry; no inquiry / unreadable inquiry refused; customer, engineer and Costing
+refused; 403 mapping; the in-transaction re-check with a fake transaction: lock, holder changed, inquiry gone,
+customer changed = CONFLICT, released inquiry; the repository source runs the check before the transaction and the
+re-check after the user locks and before the request lock / guarded write), the renamed route test (6),
+`VipCableBuildPage.dom.test.tsx` (9, three new: held org/me shows nothing then Assign; failed engineer list shown;
+failed org/me shown), `CustomCableRequestDrawer.salesReturn.dom.test.tsx` (one new: the server's owner refusal is
+shown, nothing moves), and the related `salesWorkbench.test.ts`, `customCableTakeAndSalesReturn.test.ts`,
+`liveScreens.dom.test.tsx`, `managerPages.dom.test.tsx`. Written and typechecked, not run here (no Prisma engine):
+`src/server/customCableSalesReturnOwner.db.test.ts` (repository and route: another rep 403 and nothing changes, the
+assigned rep 200, a Sales manager 200, a customer 403, the owning team on an unheld inquiry, no inquiry, holder changed
+before the write), and the updated `customCableTakeAndSalesReturn.db.test.ts` (its Sales requests now sit on an inquiry
+the Sales user holds).
 
 ## Final verification on Ehab's machine (Ehab's item 7)
 On the final commit, after the setup (steps 1-9 below), in this order; the commands are in TESTING_GUIDE section 8.7:
