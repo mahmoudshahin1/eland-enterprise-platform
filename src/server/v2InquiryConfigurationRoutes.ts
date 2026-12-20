@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import { salesPricingApprovalFor } from './salesPricingApproval';
+import { salesOfferOwnerViewFor } from './salesOfferOwnerGuard';
 import { isVipFastTrackOffer } from '../domain/inquiryProcessCommands';
 import { customerOfferNumberLabel, issuedOfferNumber, offerFileStem } from '../domain/quotationDraftNumber';
 import { InquiryStatus } from '@prisma/client';
@@ -634,6 +635,8 @@ export interface V2QuotationReadDeps {
   authorizeView: (actor: RequestActor) => Promise<void>;
   getQuotation: typeof getV2CurrentQuotation;
   pricingApprovalFor: typeof salesPricingApprovalFor;
+  /** B3: whether this user may make, price and issue the offer and create its Sales Order (absent: not asked). */
+  offerOwnerFor?: typeof salesOfferOwnerViewFor;
 }
 
 /**
@@ -652,9 +655,11 @@ export function v2QuotationReadHandler(deps: V2QuotationReadDeps) {
       }
       // Who may press Approve pricing on a Sales quotation (the server checks again on approve).
       const pricingApproval = quotation ? await deps.pricingApprovalFor(req.params.id, quotation, actor) : null;
+      // B3: who may press Create draft, Price, Issue and Create Sales Order (the server checks again on each step).
+      const offerOwner = deps.offerOwnerFor ? await deps.offerOwnerFor(req.params.id, actor) : null;
       // Staff only: the freight at cost the Price step recorded in each line's price, so Sales sees why it is higher.
       const view = quotation ? withLinesFreightAtCost(quotation) : quotation;
-      res.json({ quotation: view, pricingApproval });
+      res.json({ quotation: view, pricingApproval, offerOwner });
     } catch (err) {
       handleErr(err, res);
     }
@@ -671,6 +676,7 @@ v2InquiryConfigurationRouter.get(
     },
     getQuotation: getV2CurrentQuotation,
     pricingApprovalFor: salesPricingApprovalFor,
+    offerOwnerFor: salesOfferOwnerViewFor,
   })
 );
 

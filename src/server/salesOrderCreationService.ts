@@ -47,6 +47,11 @@ export interface PersistedOrder {
 export interface SalesOrderCreationDeps {
   assertCanCreate(actor: RequestActor): void;
   loadTarget(inquiryId: string, actor: RequestActor): Promise<CreationTarget>;
+  /**
+   * B3: on a Sales quotation only its Sales owner, a Sales manager or an administrator creates the Sales Order
+   * (throws a 403 DomainError otherwise). A no-op for an Eland (VIP) or customer inquiry.
+   */
+  assertCanActOnQuotation(actor: RequestActor, target: CreationTarget): Promise<void>;
   findActiveOrder(quotationId: string): Promise<ExistingOrder | null>;
   persist(input: { target: CreationTarget; existing: ExistingOrder | null; releasedBy: string; releasedAt: string }): Promise<PersistedOrder>;
   audit(entry: { actor: RequestActor; target: CreationTarget; order: PersistedOrder }): Promise<void>;
@@ -71,6 +76,7 @@ export async function createSalesOrderForInquiry(
 ): Promise<SalesOrderCreationResult> {
   deps.assertCanCreate(actor);
   const target = await deps.loadTarget(inquiryId, actor);
+  await deps.assertCanActOnQuotation(actor, target);
   if (options.expectedQuotationId && target.quotation && target.quotation.id !== options.expectedQuotationId) {
     throw new DomainError(
       'CONFLICT',

@@ -84,6 +84,7 @@ import {
   sameSellingPrice,
   withSalesPricedBy,
 } from './salesPricingApproval';
+import { assertSalesOfferOwner } from './salesOfferOwnerGuard';
 import {
   approvalClearedOnReprice,
   pricingStartsWaitingForApproval,
@@ -505,6 +506,9 @@ export async function createV2QuotationDraft(
   if (!isV2InquiryMetadata(inquiry.commercialMetadata)) {
     throwCode('Inquiry is not a V2 configuration workflow.', 'INVALID_STATE');
   }
+  // B3: on a Sales quotation only its Sales owner (or a Sales manager / administrator) creates the offer draft. The
+  // automatic VIP / Standard flows call with their bypass and are not asked.
+  if (!options?.vipOrchestratorBypassRbac) await assertSalesOfferOwner(inquiry, actor, 'CREATE_DRAFT');
   // A6: no new quotation (offer draft) for an INACTIVE company.
   await assertCustomerActiveForQuoting(requirePrisma(), inquiry.customerMasterId);
   assertSalesRequestNotCancelledByCustomer(inquiry);
@@ -716,6 +720,9 @@ export async function persistV2QuotationPricing(
   }
 
   const { lines: readinessLines, inquiry } = await loadLineReadinessInputs(inquiryId, actor);
+  // B3: on a Sales quotation only its Sales owner (or a Sales manager / administrator) prices it (Price and Price
+  // again). The automatic VIP / Standard flows call with their bypass and are not asked.
+  if (!options?.vipOrchestratorBypassRbac) await assertSalesOfferOwner(inquiry, actor, 'PRICE');
   // Sales quotation: a commercially approved offer is never priced again (as the legacy Price), and every write
   // waits for one locked write phase. Eland (VIP) keeps its Price as it was.
   const salesPrice = salesPricingApprovalApplies(inquiry);
@@ -1382,6 +1389,8 @@ export async function buildCurrentCommercialOfferDocument(quotationId: string, a
 export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
   assertCanIssueQuotation(actor);
   const inquiry = await loadV2InquiryScoped(inquiryId, actor);
+  // B3: on a Sales quotation only its Sales owner (or a Sales manager / administrator) issues the offer.
+  await assertSalesOfferOwner(inquiry, actor, 'ISSUE');
   assertSalesRequestNotCancelledByCustomer(inquiry);
   assertVersionPriceable(inquiry);
   const quotation = await getV2CurrentQuotation(inquiry.id, actor);

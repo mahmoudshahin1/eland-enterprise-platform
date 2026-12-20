@@ -13,6 +13,7 @@ import {
   loadInquiry,
 } from './inquiryPortalLifecycleRepository';
 import { DomainError } from '../platform/errors/domainError';
+import { salesOfferOwnerRefusalFor } from './salesOfferOwnerGuard';
 import type { SalesOrderCreationDeps, SalesOrderFromQuotationDeps } from './salesOrderCreationService';
 
 function requirePrisma() {
@@ -51,6 +52,12 @@ export const prismaSalesOrderCreationDeps: SalesOrderCreationDeps = {
           }
         : null,
     };
+  },
+
+  async assertCanActOnQuotation(actor, target) {
+    const refused = await salesOfferOwnerRefusalFor({ id: target.inquiryId, commercialMetadata: target.metadata }, actor, 'CREATE_SALES_ORDER');
+    // UNAUTHORIZED: both Sales Order routes answer it with 403, as the role checks.
+    if (refused) throw new DomainError('UNAUTHORIZED', refused, { reason: 'NOT_SALES_OWNER' });
   },
 
   async findActiveOrder(quotationId) {

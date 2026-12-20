@@ -20,4 +20,9 @@ describe('legacy POST /quotations/:id/price error answers', () => {
     assert.deepEqual(legacyQuotationPriceErrorResponse({ code: 'NOT_FOUND', message: 'gone' }), { status: 404, body: { error: 'gone' } });
     assert.deepEqual(legacyQuotationPriceErrorResponse(new Error('boom')), { status: 500, body: { error: 'boom' } });
   });
+
+  it("B3: a price by someone who is not the quotation's Sales owner or a Sales manager (FORBIDDEN) is 403", () => {
+    const message = "Only the quotation's Sales owner or a Sales manager can price the offer.";
+    assert.deepEqual(legacyQuotationPriceErrorResponse({ code: 'FORBIDDEN', message }), { status: 403, body: { error: message, code: 'FORBIDDEN' } });
+  });
 });

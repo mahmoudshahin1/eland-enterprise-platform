@@ -61,6 +61,7 @@ function makeWorld(over: { existing?: ExistingOrder | null; failEmail?: boolean 
   const deps: SalesOrderCreationDeps = {
     assertCanCreate: assertCanMutateCommercialFulfillment,
     loadTarget: async () => ({ ...state.target, metadata: { ...(state.target.metadata as object) } }),
+    assertCanActOnQuotation: async () => undefined,
     findActiveOrder: async () => state.orders.find((o) => o.status !== 'CANCELLED') ?? null,
     persist: async ({ existing, releasedAt }) => {
       state.persistCalls += 1;
@@ -140,6 +141,7 @@ describe('Create Sales Order', () => {
     const deps: SalesOrderCreationDeps = {
       assertCanCreate: assertCanMutateCommercialFulfillment,
       loadTarget: async () => ({ ...state.target, metadata: { ...(state.target.metadata as object) } }),
+      assertCanActOnQuotation: async () => undefined,
       findActiveOrder: async () => state.orders.find((o) => o.status !== 'CANCELLED') ?? null,
       persist: async ({ existing }) => {
         state.persistCalls += 1;

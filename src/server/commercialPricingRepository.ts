@@ -25,6 +25,7 @@ import {
   withSalesPricedBy,
 } from './salesPricingApproval';
 import { approvalClearedOnReprice, pricingStartsWaitingForApproval, salesPricingApprovalApplies } from '../domain/salesPricingApproval';
+import { assertSalesOfferOwner } from './salesOfferOwnerGuard';
 import { isQuotationIssued } from '../domain/v2QuotationService';
 import { freightForPrice, priceWithFreightOnTop, quotationLineCostBase } from '../domain/costing/salesPriceCostBase';
 import { pricingSnapshotFreightAtCostData } from './v2QuotationFreightAtCost';
@@ -626,7 +627,7 @@ export async function priceQuotation(
     pricingDate?: Date | string;
     overridePricingRuleId?: string;
   },
-  actor: { id?: string; name?: string; email?: string }
+  actor: { id?: string; name?: string; email?: string; roles?: string[]; role?: string }
 ) {
   const prisma = requirePrisma();
   const resolvedQuotationId = await resolveCommercialQuotationId(quotationId);
@@ -645,6 +646,8 @@ export async function priceQuotation(
     (err as Error & { code: string }).code = 'NOT_FOUND';
     throw err;
   }
+  // B3: as the V2 Price, a Sales quotation is priced only by its Sales owner (or a Sales manager / administrator).
+  await assertSalesOfferOwner(quotation.inquiry, actor, 'PRICE');
 
   if ((quotation as { commercialApprovalStatus?: string }).commercialApprovalStatus === 'APPROVED') {
     const err = new Error(
