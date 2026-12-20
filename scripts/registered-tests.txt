@@ -583,3 +583,7 @@ src/domain/salesQuotationPageOwner.test.ts
 src/components/cable-configurator/v2/components/QuotationSectionV2.offerOwner.dom.test.tsx
 src/components/sales-quotation/SalesQuotationHeader.offerOwner.dom.test.tsx
 src/server/salesOfferOwnerRegion.db.test.ts
+src/domain/customCableTakeAndSalesReturn.test.ts
+src/server/customCableSalesReturnRoute.test.ts
+src/components/custom-cable/CustomCableRequestDrawer.salesReturn.dom.test.tsx
+src/server/customCableTakeAndSalesReturn.db.test.ts

@@ -839,6 +839,9 @@ Customer** has portal users (`customer.std`, `standard.test`); **Eland** (`C-ELA
 | 23 | Offer of a quotation you do **not** own (B3), e.g. `sales.local.2` on a quotation owned by `sales.local.1`, after Costing done | Look at **Create draft**, then (once its owner made and priced it) **Price** / More → **Price again**, **Issue**, and after the customer accepted **Create Sales Order** | Each is disabled with "Only the quotation's Sales owner or a Sales manager creates, prices and issues this offer and creates its Sales Order." (said once in the header); a direct API call answers 403 "Only the quotation's Sales owner or a Sales manager can …" |
 | 24 | The same steps on your **own** quotation (B3) | **Create draft**, **Price**, **Issue**, **Create Sales Order** | All work as in rows 13, 15 and 18 |
 | 25 | An Eland (VIP) inquiry on a staff screen (B3) | Its offer steps | Unchanged: not limited to an owner |
+| 26 | Customer requests → **Custom cables back from Costing**: a custom cable in Sales ready (or Customer notified) (bug B2) | **Return to Costing** with a reason → **Confirm return to Costing** | "Returned to Costing."; the request is in Costing in progress (Costing box) with your reason; before the fix this answered "Unknown action" |
+| 27 | The same on another such cable (bug B2) | **Return to Technical Office** with a reason → **Confirm return to Technical Office** | "Returned to the Technical Office."; the request is back with the Technical Office, unassigned, waiting for the Tech Lead to assign it |
+| 28 | The same drawer (bug B2) | Press a Return button and leave the reason empty | The confirm button stays disabled; a direct API call without a reason, by a non-Sales user, or on a request not with Sales is refused (422 / 403 / 409) |
 
 ### 10.2 Sales manager: `sales.local.manager` (also `sales.europe.manager`, `sales.africa.manager`, `sales.manager`)
 | # | Screen | Press / do | Expected |
@@ -870,6 +873,7 @@ Customer** has portal users (`customer.std`, `standard.test`); **Eland** (`C-ELA
 | 10 | TO page, custom line | **Save as a new cable** (number, construction, BOM) → **Save cable & BOM** | Waits for the manager; Release disabled with the reason |
 | 11 | TO page | **Release** with a comment | Released to Costing; read-only; Done today +1 |
 | 12 | My work | **Delegate** | It leaves your list; the colleague holds it |
+| 13 | VIP Custom Cables, an inquiry with a cable nobody holds yet (bug B1), as `to.local.1` | — | No **Take** button; the cable says "Waiting for the Tech Lead or a supervisor to assign this cable."; once assigned to you it shows **Build new** / Rematch |
 
 ### 10.4 Technical Office manager: `to.mohamed.abdelsattar` (also `to.manager`)
 | # | Screen | Press / do | Expected |
@@ -879,6 +883,7 @@ Customer** has portal users (`customer.std`, `standard.test`); **Eland** (`C-ELA
 | 3 | **Incoming** | Filters (region, due, state); **Assign** / **Reassign** / **Delegate** / **Open** | The quotation goes to the engineer chosen |
 | 4 | A new-cable line | **Approve new cable** | Approved; the line uses the new number; the engineer can Release |
 | 5 | Incoming | An Eland custom cable request (VIP) | Assign to an engineer; the engineer sees it under VIP Custom Cables |
+| 6 | VIP Custom Cables → the build page of an inquiry with an unassigned cable (submitted, or returned by Costing / Sales) (bug B1) | **Assign to…** → pick an engineer | "TCR-… is assigned to <name>."; the cable shows the engineer and is in design; no **Take** button anywhere (a direct `take` call answers 403 "Self-claiming requests is disabled; …") |
 
 ### 10.5 Costing user: `costing.flow.1` (also `costing.user`); Costing manager: `costing.flow.manager` (also `costing.manager`)
 | # | Screen | Press / do | Expected |

@@ -930,6 +930,77 @@ manager in a Local Sales team first (new fixture `joinSalesTeam` / `deleteSalesT
 `src/server/costingDoneTestFixture.ts`), because with the seeded Local Sales manager in the database B4 would refuse
 them; nothing else in those tests changed.
 
+## Bugs B1 and B2: VIP Custom Cable Take and the Sales return buttons (Ehab's approval, 19 Dec)
+
+Ehab's words: B1 "VIP Custom Cable Take always refused."; B2 "Sales Return buttons calling a nonexistent route.";
+"Positive and negative regression tests for each." (Not the earlier round's B1 "Sales list filters" / B2 "customer
+reply" packages above.) Scope frozen: only these two bugs; no workflow or commercial rule changed.
+
+**B1: what was wrong and which side was the bug.** The VIP Custom Cables build page
+(`src/components/technical-office/vip-cables/VipCableBuildCard.tsx`) showed **Take** on a cable in Submitted or
+Returned to Technical Office, and the page posted `take`. The server always refuses `take`
+(`src/domain/customCableWorkflow.ts`, `case 'take'`: "Self-claiming requests is disabled; a Technical Office manager or
+supervisor must assign the request."). The evidence says the refusal is intended and the button is the bug:
+- c129162 (15 Dec, "enforce Option A take") replaced the old engineer Take with that refusal on purpose ("Gate 4
+  (Option A): engineers never self-claim from the pool; managers/supervisors assign work") and updated its tests
+  (`src/domain/customCableWorkflow.test.ts`: engineers and managers never take).
+- The Take button came later (e7391f9, 17 Dec, WP-G build page) and was only tested against a mocked server.
+- The rest of the app already follows assignment: TESTING_GUIDE 10.4 row 5 ("An Eland custom cable request (VIP):
+  Assign to an engineer; the engineer sees it under VIP Custom Cables"); the Technical Office Incoming page offers no
+  Take on a VIP row (`src/components/quotation-flow/managerPages.dom.test.tsx`: "VIP is assigned"); the custom cable
+  queue and drawer offer only Assign (`canOfferTakeOrAssign`, Tech Lead / supervisor); engineers see only what they
+  hold (Option A scope, FAILING_TESTS_REPORT row 9).
+
+**B1: the fix (screens only; the server rule is unchanged).** The Take button is gone. On an unheld cable in
+Submitted / Returned to Technical Office the card now shows the real action
+(`src/components/technical-office/vip-cables/VipCableAssignControl.tsx`): a Tech Lead or supervisor (`GET /api/org/me`
+`isSupervisor`, which is true for the Technical Office manager, an administrator and a team supervisor) gets
+**Assign to…** with the engineers of their teams (`GET /api/org/team-engineers`); choosing one posts `assign`
+("TCR-… is assigned to <name>.") and the page reloads with the cable in design. Everyone else sees "Waiting for the
+Tech Lead or a supervisor to assign this cable." (a supervisor with no engineer to assign sees "No engineer of your
+teams is available to assign this cable to."). Server checks for Assign are the existing ones
+(`transitionCustomCable` `case 'assign'` and `transitionCustomCableRequest`): Tech Lead / supervisor only, an
+engineer is required and must be an active engineer of a Technical Office team (supervisors: their own team), only
+Submitted / Returned / In review, organisation scope, and a guarded write so a request changed meanwhile is refused
+with CONFLICT. Take stays routed and refused for everyone (403). Data for the control: `useVipCableBuild` (the page's
+one hook); the display rule `awaitsAssignment` is in `src/domain/customCableQueueRules.ts`.
+
+**B2: what was wrong.** The Sales drawer of a custom cable back from Costing
+(`src/components/custom-cable/CustomCableRequestDrawer.tsx`, Sales → Customer requests → "Custom cables back from
+Costing") posts `sales_return_to_costing` / `sales_return_to_to` to `POST /api/custom-cable-requests/:id/:action`, but
+that route's action list (`src/server/customCableRequestRoutes.ts`) did not include them, so both buttons always got
+404 "Unknown action". The state machine already had both transitions.
+
+**B2: the fix (server).** Both actions are added to the route's list (`STAFF_TRANSITION_ROUTE_ACTIONS`, exported with
+`isStaffTransitionRouteAction`). Every rule stays in the existing state machine and repository: Sales only
+(`SALES_REPRESENTATIVE`, `SALES_MANAGER`, or the legacy Sales module flag), only on a request in Sales ready or Customer
+notified, a reason is required (blank counts as none); Return to Costing → Costing in progress, Return to Technical
+Office → Returned to Technical Office, no holder in both; the reason is saved as the request's last reason, a history
+row and an audit event (`CUSTOM_CABLE_SALES_RETURN_TO_COSTING` / `_TO_TO`) are written; the guarded write refuses a
+request changed meanwhile (CONFLICT). Customers are refused by the route (403), unknown actions still get 404. The
+drawer's buttons were already correct and are unchanged.
+
+**Observations, not changed (outside the frozen scope).** (1) Which Sales users may return: the same as who may see
+and notify a Sales-ready / customer-notified custom cable today (any Sales user; no Sales-team scope on these states,
+as for Notify Customer). (2) A return from Customer notified does not withdraw the offer already sent to the customer;
+that is the existing state machine's design. (3) The Sales return reason is not checked for English-only text (the
+Costing returns are not either). Ehab decides if any of these should change.
+
+**Tests.** Run here, pass: `src/domain/customCableTakeAndSalesReturn.test.ts` (Take refused for every role in every
+state; Assign allowed for the manager / administrator / own-team supervisor, refused for engineer, Sales, Costing,
+customer, other team, no engineer, wrong states; the build page's display rule; Sales return allowed for Sales in both
+states, refused for every other role, every other state and a blank reason), `src/server/customCableSalesReturnRoute.test.ts`
+(the route lists both actions; every routed action is known to the workflow; a Sales user reaches the workflow
+instead of "Unknown action"; not signed in 401, customer 403, unknown action 404; Take reaches the workflow's refusal),
+the jsdom tests `src/components/custom-cable/CustomCableRequestDrawer.salesReturn.dom.test.tsx` (both buttons ask for
+a reason, post the routed action with the trimmed reason, show the outcome; a server refusal is shown and nothing
+moves; not offered outside Sales states) and `src/components/technical-office/vip-cables/VipCableBuildPage.dom.test.tsx`
+(its old Take case, which only passed against a mocked server, is replaced: an engineer gets no Take and no Assign and
+the waiting line; a Tech Lead assigns and the cable becomes buildable). Written and typechecked, not run here (no
+Prisma engine): `src/server/customCableTakeAndSalesReturn.db.test.ts` (Take refused and nothing changed; manager
+assigns; engineer cannot; nobody assigns past review; two assigns at once never write from the same snapshot; Sales
+returns with reason, history and audit; other roles, other states and a blank reason refused with nothing changed).
+
 ## Final verification on Ehab's machine (Ehab's item 7)
 On the final commit, after the setup (steps 1-9 below), in this order; the commands are in TESTING_GUIDE section 8.7:
 1. **The full DB suite**: `npm run test:full` on `energya_dev`.
