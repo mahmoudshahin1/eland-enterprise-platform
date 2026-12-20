@@ -1,7 +1,8 @@
 /**
  * B4 on the server without a database: Approve pricing (V2, legacy approve-pricing and approve-commercial all ask
- * salesPricingApprovalFor) is limited to the Sales managers the bell tells for the quotation's region
- * (salesManagersForRegion, one rule for both). A fake reader stands in for the tables the rule reads.
+ * salesPricingApprovalFor) is limited to the Sales managers of the quotation's region (salesManagersInRegion, no
+ * fallback); the bell (salesManagersForRegion) builds on the same query and falls back to every Sales manager.
+ * A fake reader stands in for the tables the rule reads.
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
@@ -10,6 +11,7 @@ import {
   SalesPricingApprovalError,
   assertCanApproveSalesPricing,
   salesManagersForRegion,
+  salesManagersInRegion,
   salesPricingApprovalFor,
   salesPricingRegionRefusalFor,
   type SalesManagerReader,
@@ -78,15 +80,26 @@ const noTeamManager = who('mgr-noteam', 'SALES_MANAGER');
 const admin = who('adm', 'SYSTEM_ADMINISTRATOR');
 const owner = who('rep-owner', 'SALES_REPRESENTATIVE');
 
-describe('salesManagersForRegion: the one rule for the bell and the approval', () => {
-  it("a region's Sales managers; every Sales manager when the region has none or the quotation has no region", async () => {
+describe('salesManagersInRegion (the approval) and salesManagersForRegion (the bell)', () => {
+  it("salesManagersInRegion: only the region's active, unlocked Sales managers in an active Sales team; none: none", async () => {
     const asked: ManagerQuery[] = [];
-    assert.deepEqual((await salesManagersForRegion('LOCAL', managerReader(asked))).map((u) => u.id), ['mgr-local']);
+    assert.deepEqual((await salesManagersInRegion('LOCAL', managerReader(asked))).map((u) => u.id), ['mgr-local']);
     const where = asked[0].where as Record<string, unknown>;
     assert.deepEqual(where.isActive, true);
     assert.deepEqual(where.isLocked, false);
     assert.deepEqual(where.roles, { some: { role: { code: 'SALES_MANAGER' } } });
     assert.deepEqual(where.orgTeamMemberships, {
+      some: { isActive: true, team: { isActive: true, marketRegion: 'LOCAL', department: { code: 'SALES' } } },
+    });
+    assert.deepEqual(await salesManagersInRegion('EXPORT_AFRICA', managerReader()), [], 'no fallback to every Sales manager');
+    assert.deepEqual(await salesManagersInRegion('LOCAL', null), [], 'no database: nobody');
+  });
+
+  it("salesManagersForRegion (the bell): the region's Sales managers; every Sales manager when the region has none or there is no region", async () => {
+    const asked: ManagerQuery[] = [];
+    assert.deepEqual((await salesManagersForRegion('LOCAL', managerReader(asked))).map((u) => u.id), ['mgr-local']);
+    assert.equal(asked.length, 1, 'the bell builds on the same in-region query');
+    assert.deepEqual((asked[0].where as Record<string, unknown>).orgTeamMemberships, {
       some: { isActive: true, team: { isActive: true, marketRegion: 'LOCAL', department: { code: 'SALES' } } },
     });
     assert.deepEqual((await salesManagersForRegion('EXPORT_AFRICA', managerReader())).map((u) => u.id), ['mgr-local', 'mgr-europe', 'mgr-noteam']);
@@ -102,8 +115,15 @@ describe('B4: salesPricingRegionRefusalFor', () => {
     assert.equal((await salesPricingRegionRefusalFor(noTeamManager, 'LOCAL', managerReader()))?.refusedCode, 'OTHER_REGION');
   });
 
-  it('a region without its own Sales manager: every Sales manager approves, as every one is told', async () => {
-    for (const actor of [localManager, europeManager, noTeamManager]) assert.equal(await salesPricingRegionRefusalFor(actor, 'EXPORT_AFRICA', managerReader()), null);
+  it('a region without its own Sales manager: every Sales manager is refused (REGION_NO_MANAGER), an administrator is not', async () => {
+    for (const actor of [localManager, europeManager, noTeamManager]) {
+      const refused = await salesPricingRegionRefusalFor(actor, 'EXPORT_AFRICA', managerReader());
+      assert.deepEqual(refused, {
+        refusedCode: 'REGION_NO_MANAGER',
+        refusedReason: 'No Sales manager of the Export Africa region is set up. An administrator approves it.',
+      });
+    }
+    assert.equal(await salesPricingRegionRefusalFor(admin, 'EXPORT_AFRICA', managerReader()), null);
   });
 
   it('unknown region refused for a Sales manager, without reading anyone; an administrator is not limited', async () => {
@@ -142,6 +162,20 @@ describe('B4 with D2: salesPricingApprovalFor and assertCanApproveSalesPricing',
       assert.deepEqual([view.canApprove, view.refusedCode], [false, 'REGION_UNKNOWN']);
     }
     assert.equal((await salesPricingApprovalFor('inq-1', quotation, admin, quotationReader(null))).canApprove, true);
+  });
+
+  it('a region with no Sales manager of its own: every Sales manager refused with 403, an administrator approves', async () => {
+    for (const actor of [localManager, europeManager, noTeamManager]) {
+      const view = await salesPricingApprovalFor('inq-1', quotation, actor, quotationReader('EXPORT_AFRICA'));
+      assert.deepEqual([view.canApprove, view.refusedCode], [false, 'REGION_NO_MANAGER']);
+      await assert.rejects(assertCanApproveSalesPricing('inq-1', quotation, actor, quotationReader('EXPORT_AFRICA')), (err: unknown) => {
+        assert.ok(err instanceof SalesPricingApprovalError);
+        assert.equal(err.statusCode, 403);
+        assert.equal(err.message, 'No Sales manager of the Export Africa region is set up. An administrator approves it.');
+        return true;
+      });
+    }
+    assert.equal((await salesPricingApprovalFor('inq-1', quotation, admin, quotationReader('EXPORT_AFRICA'))).canApprove, true);
   });
 
   it('D2 still comes first: the owner and pricer is refused as the owner, a representative as not a Sales manager', async () => {

@@ -13,7 +13,7 @@ import {
   loadInquiry,
 } from './inquiryPortalLifecycleRepository';
 import { DomainError } from '../platform/errors/domainError';
-import { salesOrderOwnerCheck } from './salesOfferOwnerGuard';
+import { assertSalesOfferOwnerDomainInTx, salesOrderOwnerCheck } from './salesOfferOwnerGuard';
 import type { SalesOrderCreationDeps, SalesOrderFromQuotationDeps } from './salesOrderCreationService';
 
 function requirePrisma() {
@@ -68,7 +68,7 @@ export const prismaSalesOrderCreationDeps: SalesOrderCreationDeps = {
     return order;
   },
 
-  async persist({ target, existing, releasedBy, releasedAt }) {
+  async persist({ target, existing, actor, releasedBy, releasedAt }) {
     const prisma = requirePrisma();
     const current = await loadInquiry(target.inquiryId);
     const quotation = await currentQuotation(target.inquiryId);
@@ -76,6 +76,11 @@ export const prismaSalesOrderCreationDeps: SalesOrderCreationDeps = {
     // The number is allocated before the transaction; a gap after a rollback is acceptable.
     const newNumber = existing ? null : await allocateSalesOrderNumber();
     return prisma.$transaction(async (tx) => {
+      // B3: the quotation row first, then its versions (the order Price and Issue lock them in), and the Sales owner
+      // again through this transaction: a Change owner that landed after the first check wins (403), and one that
+      // comes later waits until this Sales Order is committed.
+      await tx.$queryRaw`SELECT id FROM "CommercialQuotation" WHERE id = ${quotation.id} FOR UPDATE`;
+      await assertSalesOfferOwnerDomainInTx(tx, { inquiry: current, actor, step: 'CREATE_SALES_ORDER' });
       let order: { id: string; salesOrderNumber: string };
       let adopted = false;
       if (existing) {

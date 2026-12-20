@@ -583,3 +583,6 @@ src/domain/salesQuotationPageOwner.test.ts
 src/components/cable-configurator/v2/components/QuotationSectionV2.offerOwner.dom.test.tsx
 src/components/sales-quotation/SalesQuotationHeader.offerOwner.dom.test.tsx
 src/server/salesOfferOwnerRegion.db.test.ts
+src/server/salesOfferOwnerGuardOrder.test.ts
+src/server/salesOfferOwnerTx.test.ts
+src/server/salesOfferOwnerLegacy.db.test.ts

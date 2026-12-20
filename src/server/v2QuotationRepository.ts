@@ -935,7 +935,8 @@ export async function persistV2QuotationPricing(
   // while this Price computed wins (409), so a Price never lands on a price that was approved meanwhile.
   const { updated, pricedBySnapshot } = salesPrice
     ? await prisma.$transaction(async (tx) => {
-        const locked = await lockQuotationForSalesPrice(tx, quotation);
+        // B3: the Sales owner again, through this transaction (a Change owner meanwhile wins); not for the VIP bypass.
+        const locked = await lockQuotationForSalesPrice(tx, quotation, options?.vipOrchestratorBypassRbac ? null : { inquiry, actor });
         for (const run of deferredWrites) await run(tx);
         return writeHeader(tx, locked);
       }, { timeout: 20_000 })
@@ -1503,7 +1504,8 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
   // another Issue that committed meanwhile wins: 409, nothing written). Eland (VIP) issues as before.
   const updated = await prisma.$transaction(async (tx) => {
     if (salesIssue) {
-      await lockQuotationForSalesIssue(tx, quotation);
+      // B3: the Sales owner again, through this transaction (a Change owner meanwhile wins).
+      await lockQuotationForSalesIssue(tx, quotation, { inquiry, actor });
       for (const u of lineUpdates) await tx.commercialQuotationLine.update({ where: { id: u.id }, data: u.data });
     }
     const q = await tx.commercialQuotation.update({
@@ -1664,6 +1666,10 @@ export async function reviseV2Quotation(
   assertCanManageQuotations(actor);
   const quotation = await getV2CurrentQuotation(inquiryId, actor);
   if (!quotation) throwCode('No V2 quotation found.', 'NOT_FOUND');
+  // B3: Revise makes a new offer draft, so on a Sales quotation it is the Create draft step: its Sales owner (or a
+  // Sales manager / administrator) only, before anything is written. The custom-cable revise-quotation route comes
+  // through here too. An Eland (VIP) inquiry is not covered.
+  await assertSalesOfferOwner(quotation.inquiry, actor, 'CREATE_DRAFT');
 
   const prisma = requirePrisma();
   // A6: no new quotation version for an INACTIVE company.

@@ -1,6 +1,6 @@
 /**
  * B3 and B4 pressed in a real DOM (jsdom) with a mocked server. B3: on a Sales quotation a Sales representative who is
- * not its owner sees Create draft, Price, Price again and Issue disabled with the server's reason, and pressing them
+ * not its owner sees Create draft, Price, Price again, Issue and More → Revise disabled with the server's reason, and pressing them
  * sends nothing; the owner (and a Sales manager) press them; an Eland (VIP) inquiry keeps them. B4: a Sales manager
  * of another region sees the server's region reason instead of Approve pricing.
  */
@@ -122,6 +122,35 @@ describe('V2 quotation panel: B3 Sales owner steps', { skip }, () => {
     await ui.click(issue);
     assert.deepEqual(posts(dom.calls), []);
     await ui.unmount();
+  });
+
+  it('More → Revise (a new offer draft): disabled with the reason for a non-owner; pressing sends nothing', async () => {
+    const { dom, ui } = await panel(rep, draft('PRICING_APPROVED'), refused, { applies: true, canApprove: false, refusedReason: 'x' });
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="v2-quotation-more"]')), 'More');
+    await ui.click(ui.byTestId('v2-quotation-more'));
+    const revise = ui.byTestId('v2-quotation-revise') as HTMLButtonElement;
+    assert.equal(revise.disabled, true);
+    assert.equal(revise.title, SALES_OFFER_OWNER_ONLY);
+    await ui.click(revise);
+    assert.deepEqual(posts(dom.calls), []);
+    await ui.unmount();
+  });
+
+  it('More → Revise: the owner (allowed) and an Eland (VIP) inquiry press it and the revision is asked for once', async () => {
+    for (const offerOwner of [allowed, vip]) {
+      const { dom, ui } = await panel(rep, draft('PRICING_APPROVED'), offerOwner, { applies: true, canApprove: false, refusedReason: 'x' });
+      await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="v2-quotation-more"]')), 'More');
+      await ui.click(ui.byTestId('v2-quotation-more'));
+      const revise = ui.byTestId('v2-quotation-revise') as HTMLButtonElement;
+      assert.equal(revise.disabled, false);
+      assert.equal(revise.title, '');
+      await ui.click(revise);
+      await ui.waitFor(() => posts(dom.calls).length > 0, 'the revise call');
+      assert.deepEqual(posts(dom.calls), ['/api/v2/inquiries/inq1/quotation/revise']);
+      await ui.unmount();
+      restore?.();
+      restore = null;
+    }
   });
 
   it('an Eland (VIP) inquiry keeps every step for any Sales user', async () => {

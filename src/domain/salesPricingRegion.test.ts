@@ -24,9 +24,17 @@ describe('Approve pricing: the region (B4)', () => {
     );
   });
 
-  it('a region with no Sales manager of its own: every Sales manager the bell tells approves', () => {
-    // salesManagersForRegion falls back to every active Sales manager; the approval reads the same list.
-    assert.equal(salesPricingRegionRefusal({ actor: europeManager, region: 'EXPORT_AFRICA', regionApproverIds: ['mgr-local', 'mgr-europe'] }), null);
+  it('fails closed: a region with no Sales manager of its own is refused for every Sales manager (an administrator approves)', () => {
+    // The approval reads only the region's own Sales managers (salesManagersInRegion): no fallback to every manager.
+    for (const actor of [europeManager, localManager]) {
+      assert.deepEqual(salesPricingRegionRefusal({ actor, region: 'EXPORT_AFRICA', regionApproverIds: [] }), {
+        refusedCode: 'REGION_NO_MANAGER',
+        refusedReason: 'No Sales manager of the Export Africa region is set up. An administrator approves it.',
+      });
+    }
+    assert.equal(salesPricingRegionRefusal({ actor: localManager, region: 'LOCAL', regionApproverIds: [] })?.refusedReason,
+      'No Sales manager of the Local region is set up. An administrator approves it.');
+    assert.equal(salesPricingRegionRefusal({ actor: { id: 'adm', roles: ['SYSTEM_ADMINISTRATOR'] }, region: 'EXPORT_AFRICA', regionApproverIds: [] }), null);
   });
 
   it('fails closed: a quotation without a market region is never approved by a Sales manager', () => {

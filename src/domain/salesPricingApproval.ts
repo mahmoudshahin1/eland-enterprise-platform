@@ -35,9 +35,18 @@ export interface SalesPricingApprovalFacts {
 
 /**
  * Why the approval is refused. NEEDS_PRICE: nobody knows who priced the draft; it is priced again first. B4:
- * OTHER_REGION, a Sales manager of another region; REGION_UNKNOWN, the quotation has no market region.
+ * OTHER_REGION, a Sales manager of another region; REGION_UNKNOWN, the quotation has no market region;
+ * REGION_NO_MANAGER, the quotation's region has no active Sales manager in an active Sales team.
  */
-export type SalesPricingRefusal = 'UNKNOWN_ACTOR' | 'OWNER' | 'PRICER' | 'NOT_SALES_MANAGER' | 'NEEDS_PRICE' | 'OTHER_REGION' | 'REGION_UNKNOWN';
+export type SalesPricingRefusal =
+  | 'UNKNOWN_ACTOR'
+  | 'OWNER'
+  | 'PRICER'
+  | 'NOT_SALES_MANAGER'
+  | 'NEEDS_PRICE'
+  | 'OTHER_REGION'
+  | 'REGION_UNKNOWN'
+  | 'REGION_NO_MANAGER';
 
 export interface SalesPricingApprovalDecision {
   canApprove: boolean;
@@ -93,9 +102,10 @@ export function decideSalesPricingApproval(facts: SalesPricingApprovalFacts): Sa
 /**
  * B4 (Ehab's approval, 19 Dec): the region part of Approve pricing, checked after the D2 rule allows the approval.
  * Only a Sales manager is limited (an administrator approves as D2 allows). The Sales managers who may approve are
- * the ones the app tells that the priced offer waits for them (the bell, salesManagersForRegion): those in an active
- * Sales team of the quotation's region, or every active Sales manager when that region has none. Fail closed: a
- * quotation without a market region is approved by an administrator, never by a Sales manager.
+ * the active, unlocked Sales managers in an active Sales team of the quotation's region (salesManagersInRegion), and
+ * no others. Fail closed: a quotation without a market region, or whose region has no such Sales manager, is
+ * approved by an administrator, never by a Sales manager (the bell still tells every Sales manager then; they see
+ * this refusal).
  */
 export function salesPricingRegionApplies(actor: SalesPricingApprovalFacts['actor']): boolean {
   const roles = new Set(normalizeRoleCodes([...(actor.roles || []), actor.role || '']));
@@ -106,9 +116,9 @@ export function salesPricingRegionRefusal(input: {
   actor: SalesPricingApprovalFacts['actor'];
   /** The quotation version's market region (null or anything else: not known). */
   region: string | null | undefined;
-  /** The Sales managers who hear that this region's priced offers wait for them (salesManagersForRegion). */
+  /** The active Sales managers in an active Sales team of this region (salesManagersInRegion; no fallback). */
   regionApproverIds: readonly string[];
-}): { refusedCode: Extract<SalesPricingRefusal, 'OTHER_REGION' | 'REGION_UNKNOWN'>; refusedReason: string } | null {
+}): { refusedCode: Extract<SalesPricingRefusal, 'OTHER_REGION' | 'REGION_UNKNOWN' | 'REGION_NO_MANAGER'>; refusedReason: string } | null {
   if (!salesPricingRegionApplies(input.actor)) return null;
   if (!isMarketRegion(input.region)) {
     return {
@@ -116,9 +126,15 @@ export function salesPricingRegionRefusal(input: {
       refusedReason: 'This quotation has no market region, so a Sales manager cannot approve its pricing. An administrator approves it.',
     };
   }
+  const label = REGION_LABEL[input.region];
+  if (input.regionApproverIds.length === 0) {
+    return {
+      refusedCode: 'REGION_NO_MANAGER',
+      refusedReason: `No Sales manager of the ${label} region is set up. An administrator approves it.`,
+    };
+  }
   const id = input.actor.id || null;
   if (id && input.regionApproverIds.includes(id)) return null;
-  const label = REGION_LABEL[input.region];
   return {
     refusedCode: 'OTHER_REGION',
     refusedReason: `This is a ${label} quotation. Only a Sales manager of the ${label} region approves its pricing.`,
