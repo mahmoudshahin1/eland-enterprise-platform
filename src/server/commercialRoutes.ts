@@ -1075,7 +1075,8 @@ inquiriesRouter.post('/:id/quotation', async (req, res) => {
     if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err.code === 'EMPTY_INQUIRY') return res.status(400).json({ error: err.message });
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
-    if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
+    // B3: FORBIDDEN, a Sales quotation's offer made by someone who is not its Sales owner or a Sales manager.
+    if (err.code === 'UNAUTHORIZED' || err.code === 'FORBIDDEN') return res.status(403).json({ error: err.message, code: err.code });
     if (
       err.code === 'CONFIGURATION_REQUIRED' ||
       err.code === 'INVALID_CONFIGURATION' ||
@@ -1226,7 +1227,8 @@ quotationsRouter.post('/', async (req, res) => {
     if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err.code === 'EMPTY_INQUIRY') return res.status(400).json({ error: err.message });
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
-    if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
+    // B3: FORBIDDEN, as POST /inquiries/:id/quotation.
+    if (err.code === 'UNAUTHORIZED' || err.code === 'FORBIDDEN') return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'INVALID_STATE' || err.code === 'CONFLICT') return res.status(409).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
   }

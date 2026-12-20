@@ -54,6 +54,11 @@ before(async () => {
       authorizeView: async () => undefined,
       getQuotation: (async () => quotation) as never,
       pricingApprovalFor: (async () => ({ canApprove: false })) as never,
+      offerOwnerFor: (async (_id: string, actor: RequestActor) => ({
+        applies: true,
+        canAct: actor.id === 'u-sales',
+        refusedReason: actor.id === 'u-sales' ? null : 'Only the owner.',
+      })) as never,
     })
   );
   await new Promise<void>((resolve) => {
@@ -66,7 +71,10 @@ after(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
 const get = async (who: string) => {
   const res = await fetch(`${base}/inq-1/quotation`, { headers: { Authorization: `Bearer ${who}` } });
-  return { status: res.status, body: (await res.json()) as { quotation: { lines: Array<Record<string, unknown>> }; pricingApproval?: unknown } };
+  return {
+    status: res.status,
+    body: (await res.json()) as { quotation: { lines: Array<Record<string, unknown>> }; pricingApproval?: unknown; offerOwner?: unknown },
+  };
 };
 
 describe('GET /:id/quotation: freight at cost is staff only', () => {
@@ -78,6 +86,7 @@ describe('GET /:id/quotation: freight at cost is staff only', () => {
     assert.doesNotMatch(text, /pricingSnapshot/);
     assert.deepEqual(Object.keys(body.quotation.lines[0]).sort(), ['id', 'itemDescription', 'lineNumber', 'plannedLengthM', 'sellingPrice']);
     assert.equal('pricingApproval' in body, false);
+    assert.equal('offerOwner' in body, false, 'B3: a customer is never told about the Sales owner rule');
   });
 
   it('staff get each line\'s recorded freight at cost (null where none was recorded)', async () => {
@@ -85,5 +94,6 @@ describe('GET /:id/quotation: freight at cost is staff only', () => {
     assert.equal(status, 200);
     assert.deepEqual(body.quotation.lines.map((l) => [l.id, l.freightAtCost]), [['ql-1', 3567.91], ['ql-2', null]]);
     assert.deepEqual(body.pricingApproval, { canApprove: false });
+    assert.deepEqual(body.offerOwner, { applies: true, canAct: true, refusedReason: null }, 'B3: the server says who may make the offer');
   });
 });

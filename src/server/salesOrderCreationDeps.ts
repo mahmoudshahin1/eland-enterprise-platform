@@ -13,7 +13,7 @@ import {
   loadInquiry,
 } from './inquiryPortalLifecycleRepository';
 import { DomainError } from '../platform/errors/domainError';
-import { salesOfferOwnerRefusalFor } from './salesOfferOwnerGuard';
+import { salesOrderOwnerCheck } from './salesOfferOwnerGuard';
 import type { SalesOrderCreationDeps, SalesOrderFromQuotationDeps } from './salesOrderCreationService';
 
 function requirePrisma() {
@@ -54,11 +54,10 @@ export const prismaSalesOrderCreationDeps: SalesOrderCreationDeps = {
     };
   },
 
-  async assertCanActOnQuotation(actor, target) {
-    const refused = await salesOfferOwnerRefusalFor({ id: target.inquiryId, commercialMetadata: target.metadata }, actor, 'CREATE_SALES_ORDER');
-    // UNAUTHORIZED: both Sales Order routes answer it with 403, as the role checks.
-    if (refused) throw new DomainError('UNAUTHORIZED', refused, { reason: 'NOT_SALES_OWNER' });
-  },
+  // B3: the quotation's Sales owner, a Sales manager or an administrator. UNAUTHORIZED: both Sales Order routes answer
+  // it with 403, as the role checks.
+  assertCanActOnQuotation: salesOrderOwnerCheck(),
+
 
   async findActiveOrder(quotationId) {
     const order = await requirePrisma().epcSalesOrder.findFirst({

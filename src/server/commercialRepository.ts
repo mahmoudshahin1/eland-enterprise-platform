@@ -110,6 +110,7 @@ import { stampSalesReceived } from './salesReceivedStamp';
 import { realQuotationNumber } from '../domain/quotationDraftNumber';
 import { readLineNewCable, withServerLineNewCable, withoutLineNewCable } from '../domain/cableLibrary/lineNewCable';
 import { removeOrphanQuotationCableQuietly } from './cableLibrary/quotationNewCableBinding';
+import { assertSalesOfferOwner } from './salesOfferOwnerGuard';
 
 /** A JSON column value: a missing or null payload is stored as JSON null. */
 function jsonOrNull(value: unknown): Prisma.InputJsonValue | typeof Prisma.JsonNull {
@@ -2277,7 +2278,7 @@ export async function reorderInquiryLines(
 
 export async function createQuotationFromInquiry(
   input: CreateQuotationInput,
-  actor: { id?: string; name?: string; email?: string; userType?: string; customerId?: string }
+  actor: { id?: string; name?: string; email?: string; userType?: string; customerId?: string; roles?: string[]; role?: string }
 ) {
   const prisma = requirePrisma();
   const inquiry = await prisma.commercialInquiry.findFirst({
@@ -2310,6 +2311,8 @@ export async function createQuotationFromInquiry(
     (err as Error & { code: string }).code = 'CONFIGURATION_REQUIRED';
     throw err;
   }
+  // B3: as the V2 Create draft, a Sales quotation's offer is made by its Sales owner (or a Sales manager / administrator).
+  await assertSalesOfferOwner(inquiry, actor, 'CREATE_DRAFT');
 
   if (inquiry.lines.length === 0) {
     const err = new Error('Cannot quote an inquiry with zero lines.');

@@ -1,9 +1,14 @@
 /**
  * B3 (Ehab's approval, 19 Dec): on a Sales quotation, Create draft, Price (and Price again), Issue and Create Sales
- * Order belong to the quotation's Sales owner. The legitimate exceptions are the ones the app already gives a Sales
- * manager over a quotation they do not own (Record customer reply, Close as lost, Copy to new version on the path,
- * the Sales workbench's Generate / Send): a Sales manager or a system administrator may act too. Approve pricing is
- * not here: it stays governed by D2 (never the owner or the pricer) and B4 (the quotation's region).
+ * Order belong to the quotation's Sales owner. The legitimate exceptions kept are the ones the app already gives a
+ * Sales manager (and a system administrator) over a quotation they do not own:
+ * - the Sales workbench's Generate (Create draft) and Send (Issue): "the assigned Sales user or a Sales manager"
+ *   (src/server/salesWorkbenchService.ts, MANAGER_ROLES and runQuotationStep);
+ * - Record customer reply and Close as lost: "the quotation's Sales owner or a Sales manager", where a Sales manager
+ *   includes a system administrator (src/domain/customerDecisionOnBehalf.ts, src/server/customerReplyOnBehalfService.ts);
+ * - Copy to new version on the path (copyOnPathRefusedReason in src/domain/quotationFlow.ts);
+ * - Change owner (canChangeSalesOwner in src/domain/quotationSalesOwner.ts).
+ * Approve pricing is not here: it stays governed by D2 (never the owner or the pricer) and B4 (the quotation's region).
  * Pure rules: the server loads the owners and asks here; the screen shows what the server answered.
  */
 
@@ -18,7 +23,7 @@ const STEP_WORDS: Record<SalesOfferOwnerStep, string> = {
   CREATE_SALES_ORDER: 'create the Sales Order',
 };
 
-/** The one line the Sales screens show a Sales user who may not make, price or issue this offer. */
+/** The one line the Sales screens show a user who may not make, price or issue this offer or create its Sales Order. */
 export const SALES_OFFER_OWNER_ONLY =
   "Only the quotation's Sales owner or a Sales manager creates, prices and issues this offer and creates its Sales Order.";
 
@@ -50,4 +55,23 @@ export function salesOfferOwnerRefusal(input: {
   if (salesOfferOwnerExempt(input.actor)) return null;
   if (input.ownerUserIds.includes(id)) return null;
   return `Only the quotation's Sales owner or a Sales manager can ${words}.`;
+}
+
+/** What the screens read: whether the rule covers this record, whether this user may act, and why not. */
+export interface SalesOfferOwnerView {
+  /** False when the rule does not cover this record (an Eland (VIP) or customer inquiry): the screen keeps its steps. */
+  applies: boolean;
+  canAct: boolean;
+  refusedReason: string | null;
+}
+
+export const SALES_OFFER_OWNER_NOT_COVERED: SalesOfferOwnerView = { applies: false, canAct: true, refusedReason: null };
+
+/**
+ * The line a screen shows beside a Create draft, Price, Issue or Create Sales Order button the server would refuse,
+ * or null when the button works (or the server did not say: it still checks on the step).
+ */
+export function salesOfferOwnerBlockedReason(view: SalesOfferOwnerView | null | undefined): string | null {
+  if (!view || !view.applies || view.canAct) return null;
+  return view.refusedReason?.trim() || SALES_OFFER_OWNER_ONLY;
 }

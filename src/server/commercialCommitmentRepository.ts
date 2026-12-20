@@ -28,6 +28,7 @@ import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import { resolveInquiryCommercialTotals } from '../domain/inquiryGrandTotal';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import { appendServerAudit } from './serverAudit';
+import { assertSalesOfferOwnerOfInquiryDomain } from './salesOfferOwnerGuard';
 import { allocateSalesOrderNumber } from './salesOrderNumbering';
 import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
 import { customerOwnershipKeys } from './customerScopeGuard';
@@ -601,6 +602,8 @@ export async function createSalesOrderFromCommitment(
   });
   if (!commitment) throw issue('NOT_FOUND', `Commitment ${commitmentId} not found.`);
   assertCanAccessInquiryOwnership(actor, commitment.customerId, commitment.customerMasterId);
+  // B3: a Sales quotation's Sales Order is created by its Sales owner (or a Sales manager / administrator) only.
+  await assertSalesOfferOwnerOfInquiryDomain(commitment.quotation.inquiryId, actor, 'CREATE_SALES_ORDER');
 
   if (commitment.status !== 'ACTIVE' && commitment.status !== 'COMPLETED') {
     throw issue('BUSINESS_RULE_REQUIRED', `Commitment ${commitment.commitmentNumber} is not ACTIVE.`);
@@ -1145,6 +1148,8 @@ export async function createAgreementRelease(
   });
   if (!agreement) throw issue('NOT_FOUND', `Sales agreement ${agreementId} not found.`);
   assertCanAccessInquiryOwnership(actor, agreement.customerId, agreement.customerMasterId);
+  // B3: a release creates a Sales Order of the agreement's quotation: its Sales owner (or a Sales manager) only.
+  await assertSalesOfferOwnerOfInquiryDomain(agreement.commitment.quotation.inquiryId, actor, 'CREATE_SALES_ORDER');
 
   if (agreement.status !== 'ACTIVE' && agreement.status !== 'COMPLETED') {
     throw issue('BUSINESS_RULE_REQUIRED', `Sales agreement ${agreement.agreementNumber} is not ACTIVE.`);
@@ -1413,6 +1418,8 @@ export async function createSalesOrderFromApprovedQuotation(
   });
   if (!quotation) throw issue('NOT_FOUND', `Quotation ${quotationRevisionId} not found.`);
   assertCanAccessInquiryOwnership(actor, quotation.customerId, quotation.customerMasterId);
+  // B3: before the commitment is made, so a refused Sales Order leaves nothing behind.
+  await assertSalesOfferOwnerOfInquiryDomain(quotation.inquiryId, actor, 'CREATE_SALES_ORDER');
 
   const { eligible, isV2Issued } = isCommitmentEligibleQuotation(quotation);
   if (!eligible) {
@@ -1563,6 +1570,8 @@ export async function approveAndReleaseQuotation(
   });
   if (!current) throw issue('NOT_FOUND', `Quotation ${quotationId} not found.`);
   assertCanAccessInquiryOwnership(actor, current.customerId, current.customerMasterId);
+  // B3: a release as a direct order creates the Sales Order: checked before anything is approved.
+  if (input.fulfillmentType === 'DIRECT_ORDER') await assertSalesOfferOwnerOfInquiryDomain(current.inquiryId, actor, 'CREATE_SALES_ORDER');
   if (current.commercialApprovalStatus === 'APPROVED' && current.fulfillmentType && current.fulfillmentType !== input.fulfillmentType) {
     throw issue('CONFLICT', `Quotation ${current.quotationNumber} is already approved as ${current.fulfillmentType}. The fulfillment path is locked.`);
   }
