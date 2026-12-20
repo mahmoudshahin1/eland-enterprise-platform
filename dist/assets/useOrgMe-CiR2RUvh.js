@@ -1,1 +1,0 @@
-import{a as u}from"./react-_yAtKRf_.js";import{b as a}from"./orgStructureApiService-DcN9X6bS.js";function n(e){const[f,r]=u.useState(null);return u.useEffect(()=>{let t=!1;if(e)return a(e).then(s=>{t||r(s)}).catch(()=>{t||r(null)}),()=>{t=!0}},[e]),f}export{n as u};

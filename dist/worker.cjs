@@ -8753,6 +8753,20 @@ function notificationRecordPath(input, portal, viewerRoles = []) {
   return DEPARTMENT_HOME[department];
 }
 
+// src/server/customerCompanyStatus.ts
+var ACTIVE_COMPANY_LINK = {
+  status: "ACTIVE",
+  customer: { status: "ACTIVE" }
+};
+var INACTIVE_COMPANY_LINK = {
+  status: "ACTIVE",
+  customer: { status: "INACTIVE" }
+};
+var CUSTOMER_OF_INACTIVE_COMPANY = {
+  userType: "customer",
+  customerUsers: { some: INACTIVE_COMPANY_LINK, none: ACTIVE_COMPANY_LINK }
+};
+
 // src/server/userNotificationService.ts
 function requirePrisma10() {
   const prisma2 = getPrisma();
@@ -8766,7 +8780,8 @@ function requirePrisma10() {
 async function fanOutRole(roleCode, input) {
   const prisma2 = requirePrisma10();
   const members = await prisma2.userRole.findMany({
-    where: { role: { code: roleCode } },
+    // A6: a customer user of an INACTIVE company gets no notice through a role either.
+    where: { role: { code: roleCode }, user: { NOT: CUSTOMER_OF_INACTIVE_COMPANY } },
     select: { userId: true }
   });
   const ids = [...new Set(members.map((m2) => m2.userId))];
@@ -8813,8 +8828,15 @@ async function withRecordLink(input) {
   const link = notificationRecordPath({ eventCode: input.eventCode, entityType: input.entityType, entityId: input.entityId }, portal, roles);
   return link ? { ...input, link } : input;
 }
+async function recipientIsCustomerOfInactiveCompany(userAccountId) {
+  const found = await requirePrisma10().userAccount.count({ where: { id: userAccountId, ...CUSTOMER_OF_INACTIVE_COMPANY } });
+  return found > 0;
+}
 async function createUserNotification(rawInput) {
   const prisma2 = requirePrisma10();
+  if (rawInput.userAccountId && await recipientIsCustomerOfInactiveCompany(rawInput.userAccountId)) {
+    return { skipped: true, reason: "CUSTOMER_COMPANY_INACTIVE", userAccountId: rawInput.userAccountId };
+  }
   const input = await withRecordLink(rawInput);
   if (input.roleCode && !input.userAccountId) {
     return fanOutRole(input.roleCode, input);
@@ -9300,7 +9322,8 @@ async function resolveRecipients(plan, deps) {
   if (!prisma2) return { userIds: [], emails: [] };
   if (plan.audience.kind === "roles") {
     const rows = await prisma2.userRole.findMany({
-      where: { role: { code: { in: [...plan.audience.roleCodes] } }, user: { isActive: true } },
+      // A6: a customer user of an INACTIVE company gets no notice, even through a role.
+      where: { role: { code: { in: [...plan.audience.roleCodes] } }, user: { isActive: true, NOT: CUSTOMER_OF_INACTIVE_COMPANY } },
       select: { userId: true, user: { select: { email: true } } }
     });
     return {
@@ -9312,14 +9335,16 @@ async function resolveRecipients(plan, deps) {
     const ids = [...new Set(plan.audience.userIds)];
     if (ids.length === 0) return { userIds: [], emails: [] };
     const users = await prisma2.userAccount.findMany({
-      where: { id: { in: ids }, isActive: true },
+      // A6: a customer user of an INACTIVE company gets no notice.
+      where: { id: { in: ids }, isActive: true, NOT: CUSTOMER_OF_INACTIVE_COMPANY },
       select: { id: true, email: true }
     });
     return { userIds: users.map((u) => u.id), emails: distinctEmailAddresses(users.map((u) => u.email)) };
   }
   if (!plan.audience.customerMasterId) return { userIds: [], emails: [] };
   const links = await prisma2.customerUser.findMany({
-    where: { customerId: plan.audience.customerMasterId, status: "ACTIVE", userAccount: { isActive: true } },
+    // A6: no customer notice (in-app or e-mail) for an INACTIVE company.
+    where: { customerId: plan.audience.customerMasterId, ...ACTIVE_COMPANY_LINK, userAccount: { isActive: true } },
     select: { userAccountId: true, userAccount: { select: { email: true } } }
   });
   return {
