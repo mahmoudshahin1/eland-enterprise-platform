@@ -125,3 +125,55 @@ test('live stream: an open customer stream ends at the next re-check after the c
   ]);
   assert.equal(ended, true, 'the stream ended');
 });
+
+// A6 review round 2: one gate in front of every /api router.
+import { companyGateExempt, createCompanyInactiveGate } from './companyInactiveGuard';
+
+async function runGate(path: string, actor: RequestActor, inactive: boolean) {
+  let asked = false;
+  let nexted = false;
+  const res = fakeRes();
+  await createCompanyInactiveGate({ readActor: () => actor, closes: async () => ((asked = true), inactive) })(
+    { path, headers: { authorization: 'Bearer x' } },
+    res,
+    () => (nexted = true),
+  );
+  return { asked, nexted, status: res.out.status, body: res.out.body };
+}
+
+test('gate: a customer of an INACTIVE company gets 403 COMPANY_INACTIVE on any /api path', async () => {
+  for (const path of ['/master/cables', '/master/drums', '/v2/workflows/my-tasks', '/v2/modules', '/ai/assistant', '/auth/change-password', '/auth/me']) {
+    const r = await runGate(path, customer, true);
+    assert.equal(r.status, 403, path);
+    assert.deepEqual(r.body, { error: COMPANY_INACTIVE_SIGN_IN_MESSAGE, code: 'COMPANY_INACTIVE' });
+    assert.equal(r.nexted, false, `${path} goes no further`);
+  }
+});
+
+test('gate: sign-in, refresh, logout, password reset and health stay open', async () => {
+  for (const path of ['/auth/login', '/auth/refresh-token', '/auth/logout', '/auth/forgot-password', '/auth/reset-password', '/health', '/platform/health', '/AUTH/LOGIN/']) {
+    const r = await runGate(path, customer, true);
+    assert.equal(r.nexted, true, path);
+    assert.equal(r.asked, false, `${path} costs no database read`);
+  }
+  assert.equal(companyGateExempt('/auth/login-as'), false);
+  assert.equal(companyGateExempt('/auth/me'), false);
+});
+
+test('gate: an ACTIVE customer, staff and a request without a token pass; staff cost no database read', async () => {
+  assert.equal((await runGate('/master/cables', customer, false)).nexted, true);
+  const s = await runGate('/master/cables', staffActor, true);
+  assert.equal(s.nexted, true);
+  assert.equal(s.asked, false);
+  const anon = await runGate('/master/cables', {} as RequestActor, true);
+  assert.equal(anon.nexted, true);
+  assert.equal(anon.asked, false);
+});
+
+test('server.ts mounts the gate on /api before any router', () => {
+  const server = readFileSync(new URL('../../server.ts', import.meta.url), 'utf8');
+  const gateAt = server.indexOf("app.use('/api', createCompanyInactiveGate())");
+  assert.ok(gateAt > 0, 'the gate is mounted');
+  const firstRouter = server.search(/app\.(use|get|post)\('\/(api|health)/);
+  assert.equal(firstRouter, gateAt, 'nothing under /api is mounted before the gate');
+});

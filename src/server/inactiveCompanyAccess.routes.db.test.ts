@@ -14,6 +14,10 @@ import { ensureDefaultCustomerPortalPermissions, resolveCustomerPortalPermission
 import { identityAuthRouter } from './identityAuthRoutes';
 import { notificationRouter } from './notificationRoutes';
 import { liveRouter } from './live/liveRoutes';
+import { createCompanyInactiveGate } from './companyInactiveGuard';
+import { masterDataRouter } from './masterDataRoutes';
+import { workflowRouter } from './workflowRoutes';
+import { v2PlatformRouter } from './v2PlatformRoutes';
 import { inquiriesRouter, quotationsRouter } from './commercialRoutes';
 import { customerPortalRouter } from './customerPortalRoutes';
 import { customerCableRequestRouter } from './customerCableRequestRoutes';
@@ -224,6 +228,7 @@ describe('A6 inactive company: company status controls access', { skip: !hasDb &
 
     const app = express();
     app.use(express.json());
+    app.use('/api', createCompanyInactiveGate()); // as in server.ts
     app.use('/api/auth', identityAuthRouter);
     app.use('/api/cables', cableAuthorityRouter);
     app.use('/api/customer/cable-requests', customerCableRequestRouter);
@@ -241,6 +246,9 @@ describe('A6 inactive company: company status controls access', { skip: !hasDb &
     app.use('/api/admin', adminCustomerRouter);
     app.use('/api/notifications', notificationRouter);
     app.use('/api/live', liveRouter);
+    app.use('/api/master', masterDataRouter);
+    app.use('/api/v2/workflows', workflowRouter);
+    app.use('/api/v2', v2PlatformRouter);
     server = await new Promise<Server>((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });
@@ -356,6 +364,31 @@ describe('A6 inactive company: company status controls access', { skip: !hasDb &
     const stream = await request('/api/live/stream', activeToken, { signal: controller.signal });
     assert.equal(stream.status, 200, 'the live stream opens for an ACTIVE company');
     controller.abort();
+  });
+
+  it('the /api gate: routes outside the company gate (master data, workflows, v2 platform, change-password) answer 403 COMPANY_INACTIVE; ACTIVE customers and staff are not refused', async () => {
+    // A6 review round 2, finding 1.
+    const inactiveToken = singleSession.accessToken;
+    const activeToken = await sessionToken(users.otherCompany.id, { userType: 'customer' });
+    const sample: Array<[string, RequestInit]> = [
+      ['/api/master/cables', {}],
+      ['/api/master/drums', {}],
+      ['/api/v2/workflows/my-tasks', {}],
+      ['/api/v2/modules', {}],
+      ['/api/auth/change-password', { method: 'POST', body: JSON.stringify({}) }],
+    ];
+    for (const [path, init] of sample) {
+      const res = await request(path, inactiveToken, init);
+      const body = (await res.json()) as { code?: string; error?: string };
+      assert.equal(res.status, 403, `${init.method || 'GET'} ${path} must be 403 for the INACTIVE company`);
+      assert.equal(body.code, 'COMPANY_INACTIVE');
+      assert.equal(body.error, COMPANY_INACTIVE_SIGN_IN_MESSAGE);
+      const active = await request(path, activeToken, init);
+      const activeBody = (await active.json()) as { code?: string };
+      assert.notEqual(activeBody.code, 'COMPANY_INACTIVE', `${path}: an ACTIVE company is not refused for its status`);
+    }
+    assert.equal((await request('/api/master/cables', activeToken)).status, 200, 'an ACTIVE customer reads the configurator catalogue');
+    assert.equal((await request('/api/v2/modules', staff.token)).status, 200, 'staff are not refused');
   });
 
   it('a session-token check with a fresh session also gets 403 (per-request hydration reads the company)', async () => {

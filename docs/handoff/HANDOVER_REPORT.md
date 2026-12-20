@@ -749,9 +749,18 @@ Which command seeds what:
   the live stream `GET /api/live/stream` (`src/server/live/liveRoutes.ts`) check neither company scope nor portal
   permission, so they call `refuseIfCompanyInactive` (`src/server/companyInactiveGuard.ts`) and answer a customer of
   an INACTIVE company with 403 `{ code: 'COMPANY_INACTIVE', error: "Your company account is inactive. Contact your
-  account manager." }` (fails closed if the check errors; staff are never refused). /me answering 403 lets the app
-  sign the user out with the clear message. An open live stream ends at its next re-check after the deactivation.
-  Gated customer endpoints keep the P4 answer (403, "no customer assignment"); they leak nothing.
+  account manager." }` (fails closed if the check errors; staff are never refused). On a 403 from /me the app's
+  session restore fails and it signs the user out; the clear message shows at the next sign-in attempt. An open live
+  stream ends at its next re-check after the deactivation (a passing database error during that re-check also ends a
+  customer's stream; the browser reconnects).
+- **One gate for every /api request** (A6 review round 2): `createCompanyInactiveGate` is mounted in `server.ts` on
+  `/api` before every router. A verified token whose user type is customer, whose company is INACTIVE, gets 403
+  `COMPANY_INACTIVE` on every path except `/api/auth/login`, `/refresh-token` (both refuse with COMPANY_INACTIVE
+  themselves), `/logout`, `/forgot-password`, `/reset-password` and the health endpoints. This covers routes that
+  let customers through without a company check (master data reads and drum tools, `/api/v2/workflows/my-tasks`,
+  the v2 platform reads, `POST /api/ai/assistant`, `POST /api/auth/change-password`). Staff tokens and requests
+  without a token cost no database read and pass to the route, which checks sign-in as before. The per-route
+  guards above stay as a second line. Gated customer endpoints answer with the gate's 403 first.
 - **Sign-in and refresh** of a customer user whose company is INACTIVE (an ACTIVE link to an INACTIVE company and no
   ACTIVE link to an ACTIVE company) are refused with 403 `COMPANY_INACTIVE` and the message "Your company account is
   inactive. Contact your account manager." The check comes after the password, so only the account owner learns the

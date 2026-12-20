@@ -75,7 +75,9 @@ export function createLiveRouter(hub: LiveHub = liveHub, options: LiveRouterOpti
       resolveActor(req.headers.authorization)
         .then(async (current) => {
           if (current.id !== actor.id) res.end();
-          else if (await companyClosed(current)) res.end(); // A6: the company was deactivated while the stream was open.
+          // A6: the company was deactivated while the stream was open. The check fails closed, so a passing database
+          // error also ends a customer's stream; the browser reconnects on its own.
+          else if (await companyClosed(current)) res.end();
         })
         .catch(() => undefined)
         .finally(() => {
