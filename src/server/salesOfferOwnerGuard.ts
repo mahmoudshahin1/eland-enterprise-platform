@@ -148,6 +148,25 @@ export async function assertSalesOfferOwnerDomainInTx(tx: Reader, check: SalesOf
 }
 
 /**
+ * assertSalesOfferOwnerDomainInTx for a service that holds only the inquiry id (the legacy Sales Order paths:
+ * createSalesOrderFromCommitment, which approve-and-release as a direct order and the Sales Order from an approved
+ * quotation go through, and createAgreementRelease). The inquiry is read through the transaction; an unknown one is
+ * answered by the service, as assertSalesOfferOwnerOfInquiryDomain.
+ */
+export async function assertSalesOfferOwnerOfInquiryDomainInTx(
+  tx: Reader,
+  inquiryId: string,
+  actor: SalesOfferOwnerActor,
+  step: SalesOfferOwnerStep
+): Promise<void> {
+  const inquiry = await tx.commercialInquiry.findUnique({
+    where: { id: inquiryId },
+    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true },
+  });
+  if (inquiry) await assertSalesOfferOwnerDomainInTx(tx, { inquiry, actor, step });
+}
+
+/**
  * Create Sales Order's check (SalesOrderCreationDeps.assertCanActOnQuotation, both Sales Order routes): the target
  * names the inquiry version and carries its commercialMetadata.
  */

@@ -14,6 +14,7 @@ import {
   SalesOfferOwnerError,
   assertSalesOfferOwnerDomainInTx,
   assertSalesOfferOwnerInTx,
+  assertSalesOfferOwnerOfInquiryDomainInTx,
   findSalesOfferInquiry,
   salesOfferOwnerRefusalInTx,
   salesOfferOwnerViewFor,
@@ -49,7 +50,7 @@ const quotationRow = {
  * A transaction in which Change owner has already committed: the current version records the new owner. `calls`
  * keeps what was asked, in order ('lock-quotation', 'lock-versions', 'read-versions').
  */
-function txAfterChangeOwner(opts: { ownerNow?: string; inquiryExists?: boolean } = {}) {
+function txAfterChangeOwner(opts: { ownerNow?: string; inquiryExists?: boolean; meta?: Record<string, unknown> } = {}) {
   const calls: string[] = [];
   const ownerNow = opts.ownerNow ?? 'rep-new';
   const change = { userId: ownerNow, at: '2026-12-20T10:00:00Z', byUserId: 'mgr', byName: 'Manager', previousUserId: 'rep-old' };
@@ -63,7 +64,9 @@ function txAfterChangeOwner(opts: { ownerNow?: string; inquiryExists?: boolean }
     commercialQuotation: { findUnique: async () => quotationRow },
     commercialInquiry: {
       findUnique: async () =>
-        opts.inquiryExists === false ? null : { id: 'inq-1', inquiryNumber: 'QUO26-00040', inquiryGroupKey: null, customerId: 'cust' },
+        opts.inquiryExists === false
+          ? null
+          : { id: 'inq-1', inquiryNumber: 'QUO26-00040', inquiryGroupKey: null, customerId: 'cust', commercialMetadata: opts.meta ?? SALES_META },
       findMany: async () => {
         calls.push('read-versions');
         return [
@@ -145,6 +148,31 @@ describe('B3: the owner checked again inside the write transaction', () => {
     await assert.rejects(lockQuotationForSalesIssue(tx, quotationRow, { inquiry: salesInquiry, actor: oldOwner }), /can issue the offer/);
     assert.deepEqual(calls, ['lock-quotation', 'lock-versions', 'read-versions']);
     assert.equal((await lockQuotationForSalesIssue(txAfterChangeOwner().tx, quotationRow, { inquiry: salesInquiry, actor: newOwner })).id, 'q-1');
+  });
+});
+
+describe('B3: the legacy Sales Order transactions re-check the owner by inquiry id', () => {
+  it('the replaced owner: UNAUTHORIZED (403), the versions locked first; the new owner and a Sales manager go on', async () => {
+    const { tx, calls } = txAfterChangeOwner();
+    await assert.rejects(assertSalesOfferOwnerOfInquiryDomainInTx(tx, 'inq-1', oldOwner, 'CREATE_SALES_ORDER'), (err: unknown) => {
+      assert.ok(err instanceof DomainError);
+      assert.equal(err.code, 'UNAUTHORIZED');
+      assert.deepEqual(err.details, { reason: 'NOT_SALES_OWNER' });
+      assert.match(err.message, /can create the Sales Order/);
+      return true;
+    });
+    assert.deepEqual(calls, ['lock-versions', 'read-versions']);
+    await assertSalesOfferOwnerOfInquiryDomainInTx(txAfterChangeOwner().tx, 'inq-1', newOwner, 'CREATE_SALES_ORDER');
+    await assertSalesOfferOwnerOfInquiryDomainInTx(txAfterChangeOwner().tx, 'inq-1', manager, 'CREATE_SALES_ORDER');
+  });
+
+  it('an Eland (VIP) inquiry is not covered (nothing locked); an unknown inquiry is left to the service', async () => {
+    const vip = txAfterChangeOwner({ meta: { inquiryProcessCode: 'VIP_FAST_TRACK' } });
+    await assertSalesOfferOwnerOfInquiryDomainInTx(vip.tx, 'inq-1', oldOwner, 'CREATE_SALES_ORDER');
+    assert.deepEqual(vip.calls, []);
+    const gone = txAfterChangeOwner({ inquiryExists: false });
+    await assertSalesOfferOwnerOfInquiryDomainInTx(gone.tx, 'missing', oldOwner, 'CREATE_SALES_ORDER');
+    assert.deepEqual(gone.calls, []);
   });
 });
 

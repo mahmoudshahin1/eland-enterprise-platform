@@ -121,7 +121,9 @@ describe('B3: the Sales owner guard runs before any write (source order)', () =>
     assertGuardFirst(
       'approveAndReleaseQuotation',
       functionBody(file, 'approveAndReleaseQuotation'),
-      /if \(input\.fulfillmentType === 'DIRECT_ORDER'\) await assertSalesOfferOwnerOfInquiryDomain\(current\.inquiryId, actor, 'CREATE_SALES_ORDER'\)/
+      /if \(input\.fulfillmentType === 'DIRECT_ORDER'\) await assertSalesOfferOwnerOfInquiryDomain\(current\.inquiryId, actor, 'CREATE_SALES_ORDER'\)/,
+      // Its first write is the commercial approval (then the Sales Order), before any database call of its own.
+      new RegExp(`approveCommercialQuotation\\(|createSalesOrderFromApprovedQuotation\\(|${WRITE.source}`)
     );
   });
 });
@@ -146,6 +148,22 @@ describe('B3: the owner is checked again inside the write transaction (source or
     assert.match(issue, /lockQuotationForSalesIssue\(tx, quotation, \{ inquiry, actor \}\)/);
     const legacy = functionBody('commercialPricingRepository.ts', 'priceQuotation');
     assert.match(legacy, /lockQuotationForSalesPrice\(tx, quotation, quotation\.inquiry \? \{ inquiry: quotation\.inquiry, actor \} : null\)/);
+  });
+
+  it('the legacy Sales Order transactions (from a commitment, which direct-order releases reach; an agreement release) re-check the owner first', () => {
+    const file = 'commercialCommitmentRepository.ts';
+    for (const [name, inquiryId] of [
+      ['createSalesOrderFromCommitment', 'commitment\\.quotation\\.inquiryId'],
+      ['createAgreementRelease', 'agreement\\.commitment\\.quotation\\.inquiryId'],
+    ] as const) {
+      const body = functionBody(file, name);
+      const tx = body.slice(body.indexOf('prisma.$transaction(async (tx) => {'));
+      assert.ok(tx.length < body.length, `${name}: its write transaction`);
+      const recheck = firstIndex(tx, new RegExp(`await assertSalesOfferOwnerOfInquiryDomainInTx\\(tx, ${inquiryId}, actor, 'CREATE_SALES_ORDER'\\)`));
+      assert.ok(recheck > 0, `${name}: the owner is checked again inside the transaction`);
+      const firstWrite = firstIndex(tx, /\.(create|update|updateMany|upsert)\(|allocateNextNumberTx\(/);
+      assert.ok(recheck < firstWrite, `${name}: before the transaction's first write`);
+    }
   });
 
   it('Create Sales Order: persist locks the quotation row, then re-checks the owner before its first write in the transaction', () => {
