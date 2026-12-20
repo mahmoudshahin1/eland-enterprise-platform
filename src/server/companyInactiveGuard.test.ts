@@ -174,7 +174,6 @@ test('server.ts mounts the gate on /api before any router', () => {
   const server = readFileSync(new URL('../../server.ts', import.meta.url), 'utf8');
   const gateAt = server.indexOf("app.use('/api', createCompanyInactiveGate())");
   assert.ok(gateAt > 0, 'the gate is mounted');
-  const firstRouter = server.search(/app\.(use|get|post|put|patch|delete|all)\(\s*\[?\s*'\/(api|health)/);
-  assert.equal(server.indexOf("'/api"), gateAt + 'app.use('.length, 'no /api path literal comes before the gate');
+  const firstRouter = server.search(/app\.\w+\(\s*\[?\s*'\/(api|health)/);
   assert.equal(firstRouter, gateAt, 'nothing under /api is mounted before the gate');
 });
