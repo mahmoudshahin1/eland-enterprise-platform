@@ -1,7 +1,8 @@
 /**
  * WP-G items 20, 21, 33, pressed in a real DOM (jsdom): the VIP Custom Cables list grouped by inquiry, and the
- * build page of one inquiry: Take, Rematch "Use this", "Build new" with the parameters prefilled, the
- * document reader that splits a file into cables, and the design file upload. The server is a mocked fetch.
+ * build page of one inquiry: Assign (B1: Take was always refused by the server and is gone), Rematch "Use this",
+ * "Build new" with the parameters prefilled, the document reader that splits a file into cables, and the design
+ * file upload. The server is a mocked fetch.
  */
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -37,7 +38,20 @@ const request = (id: string, over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+/** Picks an option the way React sees it (the native value setter, then a change event). */
+async function choose(ui: Awaited<ReturnType<typeof mount>>, el: HTMLSelectElement, value: string) {
+  const { act } = await import('react');
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el) as object, 'value')?.set;
+  await act(async () => {
+    setter?.call(el, value);
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await ui.settle();
+}
+
 let taken = false;
+/** B1: whether the signed-in user is a Tech Lead / supervisor (GET /api/org/me). */
+let supervisor = false;
 const group = () => ({
   key: 'inq-9',
   inquiryId: 'inq-9',
@@ -53,7 +67,7 @@ const group = () => ({
       history: seenTwice,
     },
     {
-      request: request('002', { state: taken ? 'TO_IN_REVIEW' : 'SUBMITTED_TO_TO', description: 'Al/XLPE/PVC 0.6/1 kV 1x300 mm2', lineNumber: 2 }),
+      request: request('002', { state: taken ? 'TO_IN_REVIEW' : 'SUBMITTED_TO_TO', ...(taken ? {} : { holderUserId: null, holderName: null }), description: 'Al/XLPE/PVC 0.6/1 kV 1x300 mm2', lineNumber: 2 }),
       params: { conductor: 'AL', cores: 1, sizeMm2: 300, voltage: '0.6/1' },
       requestedDescription: 'AL/XLPE/PVC 0.6/1 kV 1x300 mm2',
       uploadedDesigns: [{ designBomId: 'dbom-up', materialNumber: 'C2-1X300', designation: 'Al 1x300', fileName: 'design.xlsx', uploadedAt: '2026-12-16T09:00:00.000Z', uploadedBy: 'Engineer One', itemCount: 6 }],
@@ -75,9 +89,16 @@ function route(call: FetchCall) {
       },
     };
   }
+  if (method === 'GET' && url.endsWith('/api/org/me')) return { body: { visibility: supervisor ? 'unrestricted' : 'own', isSupervisor: supervisor, coworkers: [] } };
+  if (method === 'GET' && url.endsWith('/api/org/team-engineers')) {
+    return supervisor ? { body: { engineers: [{ userId: 'eng-1', name: 'Engineer One' }, { userId: 'eng-2', name: 'Engineer Two' }] } } : { status: 403, body: { error: 'Forbidden', code: 'FORBIDDEN' } };
+  }
   if (method === 'POST' && url.endsWith('/002/take')) {
+    return { status: 403, body: { error: 'Self-claiming requests is disabled; a Technical Office manager or supervisor must assign the request.', code: 'FORBIDDEN' } };
+  }
+  if (method === 'POST' && url.endsWith('/002/assign')) {
     taken = true;
-    return { body: { request: request('002') } };
+    return { body: { request: request('002', { holderUserId: (call.body as { assigneeUserId: string }).assigneeUserId }) } };
   }
   if (method === 'POST' && url.endsWith('/library/read')) {
     const entry = (index: number, text: string, params: Record<string, unknown>) => ({ index, source: 'excel', fileName: 'list.xlsx', description: text, quantity: null, uom: null, lengthMeters: 500, tolerancePercent: null, params, candidates: [], history: emptyHistory });
@@ -153,13 +174,33 @@ describe('VIP Custom Cables in the browser', { skip }, () => {
     await ui.unmount();
   });
 
-  it('Take makes a submitted cable buildable; the document reader pairs each read cable with its card', async () => {
+  it('B1: an engineer is offered no Take (and no Assign) on an unassigned cable; it says it waits for assignment', async () => {
     taken = false;
+    supervisor = false;
     const ui = await mount(<VipCableBuildPage token="tok" groupKey="inq-9" />);
-    await ui.click(ui.byTestId('vip-take'));
-    assert.ok(dom.calls.some((c) => c.method === 'POST' && c.url.endsWith('/002/take')));
-    assert.equal(ui.all('[data-testid="vip-take"]').length, 0, 'after the reload the cable is in design');
+    assert.equal(ui.all('[data-testid="vip-take"]').length, 0, 'the always-refused Take button is gone');
+    assert.equal(ui.all('[data-testid="vip-assign"]').length, 0, 'engineers never assign');
+    assert.match(ui.byTestId('vip-awaits-assignment').textContent || '', /Waiting for the Tech Lead or a supervisor to assign this cable/);
+    assert.equal(ui.all('[data-testid="vip-build-new"]').length, 1, 'only the assigned cable can be built');
+    assert.ok(!dom.calls.some((c) => c.method === 'POST' && /\/(take|assign)$/.test(c.url)), 'nothing was posted');
+    await ui.unmount();
+  });
+
+  it('B1: a Tech Lead assigns the unassigned cable to an engineer, then it is buildable; the document reader pairs each read cable with its card', async () => {
+    taken = false;
+    supervisor = true;
+    const ui = await mount(<VipCableBuildPage token="tok" groupKey="inq-9" />);
+    assert.equal(ui.all('[data-testid="vip-take"]').length, 0);
+    const assign = ui.byTestId('vip-assign') as HTMLSelectElement;
+    assert.deepEqual(Array.from(assign.options).map((o) => o.textContent), ['Assign to…', 'Engineer One', 'Engineer Two']);
+    await choose(ui, assign, 'eng-2');
+    const posted = dom.calls.find((c) => c.method === 'POST' && c.url.endsWith('/002/assign'));
+    assert.ok(posted, 'Assign posts the assign action of the pressed cable');
+    assert.deepEqual(posted!.body, { assigneeUserId: 'eng-2' });
+    assert.match(ui.text(), /TCR-2026-002 is assigned to Engineer Two\./);
+    assert.equal(ui.all('[data-testid="vip-assign"]').length, 0, 'after the reload the cable is held and in design');
     assert.equal(ui.all('[data-testid="vip-build-new"]').length, 2);
+    supervisor = false;
 
     await ui.click(ui.button(/Read cable documents/));
     await ui.upload(ui.byTestId('vip-document-input'), [{ name: 'list.xlsx', content: 'a,b' }]);

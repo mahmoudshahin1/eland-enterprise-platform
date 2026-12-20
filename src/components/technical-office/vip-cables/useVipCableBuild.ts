@@ -4,6 +4,8 @@ import { flowErrorMessage } from '../../../services/quotationFlowApiService';
 import type { CustomCableMatchPrefill } from '../../../domain/designBomCableMatch';
 import { liveTopics } from '../../../domain/liveTopics';
 import { useLiveRefresh } from '../../../services/live/useLiveRefresh';
+import { fetchTeamEngineers } from '../../../services/orgStructureApiService';
+import { useOrgMe } from '../useOrgMe';
 
 export interface VipEditor {
   requestId: string;
@@ -22,6 +24,20 @@ export function useVipCableBuild(token: string, groupKey: string) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [editor, setEditor] = useState<VipEditor | null>(null);
+  // B1: an unheld cable is assigned by the Tech Lead or a supervisor (self-claiming is disabled on the server).
+  const orgMe = useOrgMe(token || null);
+  const canAssign = Boolean(orgMe?.isSupervisor);
+  const [engineers, setEngineers] = useState<Array<{ userId: string; name: string }>>([]);
+  useEffect(() => {
+    if (!canAssign || !token) return undefined;
+    let cancelled = false;
+    fetchTeamEngineers(token)
+      .then((list) => !cancelled && setEngineers(list))
+      .catch(() => !cancelled && setEngineers([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [canAssign, token]);
 
   const load = useCallback(async () => {
     if (!token || !groupKey) return;
@@ -74,5 +90,5 @@ export function useVipCableBuild(token: string, groupKey: string) {
       { reload: false }
     );
 
-  return { group, loading, busy, error, setError, notice, setNotice, editor, setEditor, load, run, openFromCandidate };
+  return { group, loading, busy, error, setError, notice, setNotice, editor, setEditor, load, run, openFromCandidate, canAssign, engineers };
 }

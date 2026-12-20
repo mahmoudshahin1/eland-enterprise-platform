@@ -103,7 +103,14 @@ export const VipCableBuildPage: React.FC<VipCableBuildPageProps> = ({ token, gro
               )
             }
             onSubmit={() => void b.run('Sent for approval. The Technical Office manager is notified.', () => transitionCustomCableRequestApi(token, id, 'mark_cable_created'))}
-            onTake={() => void b.run(`${cable.request.requestNumber} is yours to build.`, () => transitionCustomCableRequestApi(token, id, 'take'))}
+            canAssign={b.canAssign}
+            engineers={b.engineers}
+            onAssign={(engineerUserId) =>
+              void b.run(
+                `${cable.request.requestNumber} is assigned to ${b.engineers.find((e) => e.userId === engineerUserId)?.name ?? 'the engineer'}.`,
+                () => transitionCustomCableRequestApi(token, id, 'assign', undefined, engineerUserId)
+              )
+            }
             onUpload={(file) => void b.run(`Design file ${file.name} uploaded and read.`, () => uploadSingleTicketWorkbookApi(token, id, file))}
             onUseDesign={(d) => void b.openFromCandidate(id, 'C2_LIBRARY', d.designBomId)}
           />

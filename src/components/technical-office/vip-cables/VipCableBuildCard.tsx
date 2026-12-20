@@ -14,6 +14,7 @@ import { RequestCommentsPanel } from '../RequestCommentsPanel';
 import { WorkStatusDot } from '../TechnicalOfficeWorkTable';
 import { technicalOfficeStateLabel } from '../technicalOfficeWorkPresentation';
 import { VipCableDesignFiles } from './VipCableDesignFiles';
+import { VipCableAssignControl } from './VipCableAssignControl';
 import type { VipEditor } from './useVipCableBuild';
 
 export interface VipCableBuildCardProps {
@@ -27,13 +28,14 @@ export interface VipCableBuildCardProps {
   onCloseEditor: () => void;
   onSave: (input: CreateCustomCableInput) => void;
   onSubmit: () => void;
-  onTake: () => void;
+  /** B1: Tech Lead / supervisor (mirrors the server); an unheld cable is assigned, never taken. */
+  canAssign: boolean;
+  engineers: ReadonlyArray<{ userId: string; name: string }>;
+  onAssign: (engineerUserId: string) => void;
   onUpload: (file: File) => void;
   onUseDesign: (design: VipUploadedDesign) => void;
   onOpenRelease?: (requestId: string) => void;
 }
-
-const TAKE_STATES = new Set(['SUBMITTED_TO_TO', 'RETURNED_TO_TO']);
 
 /**
  * One cable of the inquiry on the build page: what the customer asked for, the rematch with % and
@@ -66,9 +68,14 @@ export const VipCableBuildCard: React.FC<VipCableBuildCardProps> = (props) => {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {TAKE_STATES.has(r.state) && (
-          <button type="button" className="eq-btn" disabled={busy} onClick={props.onTake} data-testid="vip-take">Take</button>
-        )}
+        <VipCableAssignControl
+          state={r.state}
+          holderUserId={r.holderUserId}
+          canAssign={props.canAssign}
+          engineers={props.engineers}
+          busy={busy}
+          onAssign={props.onAssign}
+        />
         {canBuild && !r.createdMaterialNumber && (
           <button type="button" className="eq-btn" disabled={busy} onClick={() => props.onBuildNew(cable.params)} data-testid="vip-build-new">Build new</button>
         )}
