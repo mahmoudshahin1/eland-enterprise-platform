@@ -6,7 +6,7 @@
  */
 
 import { normalizeRoleCodes } from './internalNavPolicy';
-import { isSentOnTechnicalOfficePath } from './quotationFlow';
+import { REGION_LABEL, isMarketRegion, isSentOnTechnicalOfficePath } from './quotationFlow';
 import { isSalesQuotationRecord } from './salesQuotationNumber';
 
 /** commercialOfferSnapshot key: who pressed Price on the current draft. Replaced by the frozen offer at Issue. */
@@ -33,8 +33,11 @@ export interface SalesPricingApprovalFacts {
   priced?: boolean;
 }
 
-/** Why the approval is refused. NEEDS_PRICE: nobody knows who priced the draft; it is priced again first. */
-export type SalesPricingRefusal = 'UNKNOWN_ACTOR' | 'OWNER' | 'PRICER' | 'NOT_SALES_MANAGER' | 'NEEDS_PRICE';
+/**
+ * Why the approval is refused. NEEDS_PRICE: nobody knows who priced the draft; it is priced again first. B4:
+ * OTHER_REGION, a Sales manager of another region; REGION_UNKNOWN, the quotation has no market region.
+ */
+export type SalesPricingRefusal = 'UNKNOWN_ACTOR' | 'OWNER' | 'PRICER' | 'NOT_SALES_MANAGER' | 'NEEDS_PRICE' | 'OTHER_REGION' | 'REGION_UNKNOWN';
 
 export interface SalesPricingApprovalDecision {
   canApprove: boolean;
@@ -85,6 +88,41 @@ export function decideSalesPricingApproval(facts: SalesPricingApprovalFacts): Sa
   }
   if (!admin && !salesManager) return refuse('NOT_SALES_MANAGER', 'Only a Sales manager approves the pricing of a Sales quotation.');
   return { canApprove: true, refusedReason: null };
+}
+
+/**
+ * B4 (Ehab's approval, 19 Dec): the region part of Approve pricing, checked after the D2 rule allows the approval.
+ * Only a Sales manager is limited (an administrator approves as D2 allows). The Sales managers who may approve are
+ * the ones the app tells that the priced offer waits for them (the bell, salesManagersForRegion): those in an active
+ * Sales team of the quotation's region, or every active Sales manager when that region has none. Fail closed: a
+ * quotation without a market region is approved by an administrator, never by a Sales manager.
+ */
+export function salesPricingRegionApplies(actor: SalesPricingApprovalFacts['actor']): boolean {
+  const roles = new Set(normalizeRoleCodes([...(actor.roles || []), actor.role || '']));
+  return roles.has('SALES_MANAGER') && !roles.has('SYSTEM_ADMINISTRATOR');
+}
+
+export function salesPricingRegionRefusal(input: {
+  actor: SalesPricingApprovalFacts['actor'];
+  /** The quotation version's market region (null or anything else: not known). */
+  region: string | null | undefined;
+  /** The Sales managers who hear that this region's priced offers wait for them (salesManagersForRegion). */
+  regionApproverIds: readonly string[];
+}): { refusedCode: Extract<SalesPricingRefusal, 'OTHER_REGION' | 'REGION_UNKNOWN'>; refusedReason: string } | null {
+  if (!salesPricingRegionApplies(input.actor)) return null;
+  if (!isMarketRegion(input.region)) {
+    return {
+      refusedCode: 'REGION_UNKNOWN',
+      refusedReason: 'This quotation has no market region, so a Sales manager cannot approve its pricing. An administrator approves it.',
+    };
+  }
+  const id = input.actor.id || null;
+  if (id && input.regionApproverIds.includes(id)) return null;
+  const label = REGION_LABEL[input.region];
+  return {
+    refusedCode: 'OTHER_REGION',
+    refusedReason: `This is a ${label} quotation. Only a Sales manager of the ${label} region approves its pricing.`,
+  };
 }
 
 /** Pricing statuses of a priced draft that waits for its pricing approval (V2 and the legacy price route). */

@@ -1,7 +1,8 @@
 /**
  * Who may approve the pricing of a Sales quotation (rules in src/domain/salesPricingApproval.ts): the facts are
- * loaded here (the quotation's Sales owners, who priced it), and the Sales managers of the quotation's region hear
- * when a priced offer waits for their approval. Eland (VIP) inquiries are not covered and keep their approval.
+ * loaded here (the quotation's Sales owners, who priced it, its region), and the Sales managers of the quotation's
+ * region hear when a priced offer waits for their approval. B4: the same Sales managers, and no others, approve it
+ * (salesManagersForRegion is the one rule for both). Eland (VIP) inquiries are not covered and keep their approval.
  */
 
 import type { QuotationMarketRegion } from '@prisma/client';
@@ -14,12 +15,14 @@ import {
   salesIssueWriteRefusal,
   salesPriceWriteRefusal,
   salesPricingApprovalApplies,
+  salesPricingRegionApplies,
+  salesPricingRegionRefusal,
   type SalesIssueRow,
   type SalesPriceRow,
   type SalesPricedBy,
   type SalesPricingRefusal,
 } from '../domain/salesPricingApproval';
-import { REGION_LABEL } from '../domain/quotationFlow';
+import { REGION_LABEL, isMarketRegion } from '../domain/quotationFlow';
 import { notificationPaths } from '../domain/notificationTargets';
 import { absolute } from '../domain/workflowNotificationPlan';
 import type { RequestActor } from './auth';
@@ -51,7 +54,7 @@ async function loadInquiry(inquiryId: string, db: RuleReader | null) {
   if (!db) return null;
   return db.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
-    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true },
+    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true, marketRegion: true },
   });
 }
 
@@ -117,7 +120,25 @@ export async function salesPricingApprovalFor(
     pricedByUserId: await resolveSalesPricedByUserId(quotation, prisma),
     priced: quotationIsPriced(quotation),
   });
-  return { applies: true, ...decision };
+  if (!decision.canApprove) return { applies: true, ...decision };
+  // B4: then the quotation's region (read through `db` too, so the re-check inside an approval sees the same rows).
+  const region = await salesPricingRegionRefusalFor(actor, inquiry.marketRegion, prisma);
+  return region ? { applies: true, canApprove: false, ...region } : { applies: true, ...decision };
+}
+
+/**
+ * B4: why this Sales manager may not approve the pricing of a quotation of this region, or null (also null for
+ * anyone the region rule does not limit: an administrator, or someone D2 already refuses as not a Sales manager).
+ */
+export async function salesPricingRegionRefusalFor(
+  actor: RequestActor,
+  region: QuotationMarketRegion | string | null | undefined,
+  db: SalesManagerReader | null = getPrisma()
+): Promise<ReturnType<typeof salesPricingRegionRefusal>> {
+  if (!salesPricingRegionApplies(actor)) return null;
+  const known = isMarketRegion(region) ? region : null;
+  const regionApproverIds = known ? (await salesManagersForRegion(known, db)).map((u) => u.id) : [];
+  return salesPricingRegionRefusal({ actor, region: known, regionApproverIds });
 }
 
 /**
@@ -201,12 +222,19 @@ export function sameSellingPrice(a: unknown, b: unknown): boolean {
   return text(a) === text(b);
 }
 
+/** The one table salesManagersForRegion reads; an approval passes its transaction, a test passes a fake. */
+export type SalesManagerReader = { userAccount: Pick<PrismaClient['userAccount'], 'findMany'> };
+
 /**
  * Sales managers who hear that a priced offer waits for approval: those in a Sales team of the quotation's region;
- * when that region has none (or the quotation has no region), every active Sales manager.
+ * when that region has none (or the quotation has no region), every active Sales manager. B4: for a quotation with a
+ * region, these are also the only Sales managers who approve its pricing (salesPricingRegionRefusalFor).
  */
-export async function salesManagersForRegion(region: QuotationMarketRegion | null): Promise<Array<{ id: string; email: string | null }>> {
-  const prisma = getPrisma();
+export async function salesManagersForRegion(
+  region: QuotationMarketRegion | null,
+  db: SalesManagerReader | null = getPrisma()
+): Promise<Array<{ id: string; email: string | null }>> {
+  const prisma = db;
   if (!prisma) return [];
   const base = { isActive: true, isLocked: false, roles: { some: { role: { code: 'SALES_MANAGER' } } } };
   if (region) {
