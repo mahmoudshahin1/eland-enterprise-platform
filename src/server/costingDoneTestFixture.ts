@@ -202,7 +202,7 @@ export async function deleteTestInquiries(inquiryNumberPrefix: string) {
 }
 
 /**
- * B4: Approve pricing is limited to the Sales managers of the quotation's region (salesManagersForRegion), so a test
+ * B4: Approve pricing is limited to the Sales managers of the quotation's region (salesManagersInRegion, no fallback), so a test
  * whose Sales manager approves puts them in a Sales team of that region (quotationWithCosting sends LOCAL). The team's
  * code ends with the stamp: deleteSalesTeams(stamp) removes it.
  */

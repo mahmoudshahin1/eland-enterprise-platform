@@ -105,6 +105,67 @@ export async function assertSalesOfferOwnerDomain(
   if (refused) throw new DomainError('UNAUTHORIZED', refused, { reason: 'NOT_SALES_OWNER' });
 }
 
+/** Who takes the step, on which inquiry version: what a write transaction re-checks (B3, inside the locked write). */
+export interface SalesOfferOwnerTxCheck {
+  inquiry: SalesOfferOwnerInquiry;
+  actor: SalesOfferOwnerActor;
+  step: SalesOfferOwnerStep;
+}
+
+/**
+ * B3 inside a step's write transaction: locks the quotation's versions (the rows Change owner and Take ownership lock,
+ * in the same order: by id, FOR UPDATE) and reads the owners again through the transaction. A Change owner that
+ * committed after the first check is seen here, and one that comes later waits until this step has committed, so an
+ * owner who was replaced in between never completes the step. Call it after the step's quotation-row lock (the
+ * order Price, Issue and Create Sales Order all keep: quotation, then versions). Null where the rule does not apply
+ * (Eland (VIP), a customer inquiry) or the actor is a Sales manager / administrator (nothing locked or read).
+ */
+export async function salesOfferOwnerRefusalInTx(tx: Reader, check: SalesOfferOwnerTxCheck): Promise<string | null> {
+  const { inquiry, actor, step } = check;
+  if (!salesPricingApprovalApplies(inquiry)) return null;
+  if (!actor.id || salesOfferOwnerExempt(actor)) return salesOfferOwnerRefusal({ step, actor, ownerUserIds: [] });
+  const keys = await tx.commercialInquiry.findUnique({
+    where: { id: inquiry.id },
+    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true },
+  });
+  // The version is gone: nobody can be named its owner (fail closed).
+  if (!keys) return salesOfferOwnerRefusal({ step, actor, ownerUserIds: [] });
+  const group = keys.inquiryGroupKey || keys.inquiryNumber;
+  await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${keys.id} OR ("inquiryGroupKey" = ${group} AND "customerId" = ${keys.customerId}) ORDER BY id FOR UPDATE`;
+  return salesOfferOwnerRefusal({ step, actor, ownerUserIds: await familyOwnerIds(tx, { ...inquiry, ...keys }) });
+}
+
+/** salesOfferOwnerRefusalInTx as a 403 (SalesOfferOwnerError, code FORBIDDEN): the V2 and legacy Price, and Issue. */
+export async function assertSalesOfferOwnerInTx(tx: Reader, check: SalesOfferOwnerTxCheck): Promise<void> {
+  const refused = await salesOfferOwnerRefusalInTx(tx, check);
+  if (refused) throw new SalesOfferOwnerError(refused);
+}
+
+/** salesOfferOwnerRefusalInTx as a DomainError UNAUTHORIZED (403 on the Sales Order routes): Create Sales Order. */
+export async function assertSalesOfferOwnerDomainInTx(tx: Reader, check: SalesOfferOwnerTxCheck): Promise<void> {
+  const refused = await salesOfferOwnerRefusalInTx(tx, check);
+  if (refused) throw new DomainError('UNAUTHORIZED', refused, { reason: 'NOT_SALES_OWNER' });
+}
+
+/**
+ * assertSalesOfferOwnerDomainInTx for a service that holds only the inquiry id (the legacy Sales Order paths:
+ * createSalesOrderFromCommitment, which approve-and-release as a direct order and the Sales Order from an approved
+ * quotation go through, and createAgreementRelease). The inquiry is read through the transaction; an unknown one is
+ * answered by the service, as assertSalesOfferOwnerOfInquiryDomain.
+ */
+export async function assertSalesOfferOwnerOfInquiryDomainInTx(
+  tx: Reader,
+  inquiryId: string,
+  actor: SalesOfferOwnerActor,
+  step: SalesOfferOwnerStep
+): Promise<void> {
+  const inquiry = await tx.commercialInquiry.findUnique({
+    where: { id: inquiryId },
+    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true },
+  });
+  if (inquiry) await assertSalesOfferOwnerDomainInTx(tx, { inquiry, actor, step });
+}
+
 /**
  * Create Sales Order's check (SalesOrderCreationDeps.assertCanActOnQuotation, both Sales Order routes): the target
  * names the inquiry version and carries its commercialMetadata.
@@ -143,13 +204,32 @@ export async function salesOfferOwnerView(
   return { applies: true, canAct: false, refusedReason: actor.id ? SALES_OFFER_OWNER_ONLY : refused };
 }
 
-/** salesOfferOwnerView for the inquiry named by id or number (the V2 quotation read). */
-export async function salesOfferOwnerViewFor(inquiryId: string, actor: SalesOfferOwnerActor): Promise<SalesOfferOwnerView> {
-  const prisma = getPrisma();
-  if (!prisma) return SALES_OFFER_OWNER_NOT_COVERED;
-  const inquiry = await prisma.commercialInquiry.findFirst({
-    where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
-    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true },
+/** The one table salesOfferOwnerViewFor reads to name the inquiry version; a test passes a fake. */
+export type SalesOfferInquiryReader = { commercialInquiry: Pick<Prisma.TransactionClient['commercialInquiry'], 'findUnique' | 'findFirst'> };
+
+const VIEW_INQUIRY_SELECT = { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true } as const;
+
+/**
+ * The inquiry version named by id or number: the exact id first; else the newest version with that number (versions
+ * share an inquiry number), never an arbitrary one.
+ */
+export async function findSalesOfferInquiry(db: SalesOfferInquiryReader, inquiryIdOrNumber: string): Promise<SalesOfferOwnerInquiry | null> {
+  const exact = await db.commercialInquiry.findUnique({ where: { id: inquiryIdOrNumber }, select: VIEW_INQUIRY_SELECT });
+  if (exact) return exact;
+  return db.commercialInquiry.findFirst({
+    where: { inquiryNumber: inquiryIdOrNumber },
+    orderBy: { versionNo: 'desc' },
+    select: VIEW_INQUIRY_SELECT,
   });
-  return salesOfferOwnerView(inquiry, actor);
+}
+
+/** salesOfferOwnerView for the inquiry named by id or number (the V2 quotation read). */
+export async function salesOfferOwnerViewFor(
+  inquiryId: string,
+  actor: SalesOfferOwnerActor,
+  db: SalesOfferInquiryReader | null = getPrisma(),
+  loadOwners: SalesOwnerIdsLoader = prismaSalesOwnerIds
+): Promise<SalesOfferOwnerView> {
+  if (!db) return SALES_OFFER_OWNER_NOT_COVERED;
+  return salesOfferOwnerView(await findSalesOfferInquiry(db, inquiryId), actor, loadOwners);
 }

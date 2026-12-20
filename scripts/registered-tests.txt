@@ -587,3 +587,6 @@ src/domain/customCableTakeAndSalesReturn.test.ts
 src/server/customCableSalesReturnRoute.test.ts
 src/components/custom-cable/CustomCableRequestDrawer.salesReturn.dom.test.tsx
 src/server/customCableTakeAndSalesReturn.db.test.ts
+src/server/salesOfferOwnerGuardOrder.test.ts
+src/server/salesOfferOwnerTx.test.ts
+src/server/salesOfferOwnerLegacy.db.test.ts

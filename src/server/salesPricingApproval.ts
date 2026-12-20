@@ -1,8 +1,9 @@
 /**
  * Who may approve the pricing of a Sales quotation (rules in src/domain/salesPricingApproval.ts): the facts are
  * loaded here (the quotation's Sales owners, who priced it, its region), and the Sales managers of the quotation's
- * region hear when a priced offer waits for their approval. B4: the same Sales managers, and no others, approve it
- * (salesManagersForRegion is the one rule for both). Eland (VIP) inquiries are not covered and keep their approval.
+ * region hear when a priced offer waits for their approval. B4: only the Sales managers of the quotation's region
+ * (salesManagersInRegion) approve it; the bell builds on the same query and, when the region has none, tells every
+ * Sales manager (who are then refused). Eland (VIP) inquiries are not covered and keep their approval.
  */
 
 import type { QuotationMarketRegion } from '@prisma/client';
@@ -31,6 +32,7 @@ import { createUserNotification } from './userNotificationService';
 import { enqueueEmail } from './emailOutboxService';
 import { resolveNotificationEmailRecipients } from './email/notificationRecipients';
 import { loadQuotationSalesOwners } from './quotationSalesOwnerRepository';
+import { assertSalesOfferOwnerInTx, type SalesOfferOwnerTxCheck } from './salesOfferOwnerGuard';
 
 export class SalesPricingApprovalError extends Error {
   readonly code = 'FORBIDDEN';
@@ -137,7 +139,8 @@ export async function salesPricingRegionRefusalFor(
 ): Promise<ReturnType<typeof salesPricingRegionRefusal>> {
   if (!salesPricingRegionApplies(actor)) return null;
   const known = isMarketRegion(region) ? region : null;
-  const regionApproverIds = known ? (await salesManagersForRegion(known, db)).map((u) => u.id) : [];
+  // Only the region's own Sales managers: no fallback to every Sales manager (that is the bell's, not the approval's).
+  const regionApproverIds = known ? (await salesManagersInRegion(known, db)).map((u) => u.id) : [];
   return salesPricingRegionRefusal({ actor, region: known, regionApproverIds });
 }
 
@@ -190,29 +193,42 @@ export async function lockQuotationForApproval(tx: Prisma.TransactionClient, quo
 
 /**
  * The write phase of a Sales Price (V2 and legacy): locks the quotation row and refuses (409) when an approval, a
- * commercial approval or an Issue committed since the Price read `read`. Eland (VIP) Prices do not call it.
+ * commercial approval or an Issue committed since the Price read `read`. B3: then re-checks the Sales owner through
+ * the transaction (`owner`, 403 when a Change owner removed the actor meanwhile; null only where the step is not
+ * owner-limited). Eland (VIP) Prices do not call it.
  */
-export async function lockQuotationForSalesPrice(tx: Prisma.TransactionClient, read: SalesPriceRow & { id: string }) {
+export async function lockQuotationForSalesPrice(
+  tx: Prisma.TransactionClient,
+  read: SalesPriceRow & { id: string },
+  owner: Omit<SalesOfferOwnerTxCheck, 'step'> | null
+) {
   const locked = await lockQuotationForApproval(tx, read.id);
   const refusal = salesPriceWriteRefusal(read, locked);
   if (refusal || !locked) {
     const r = refusal ?? { code: 'NOT_FOUND', message: 'Quotation not found.' };
     throw Object.assign(new Error(r.message), { code: r.code });
   }
+  if (owner) await assertSalesOfferOwnerInTx(tx, { ...owner, step: 'PRICE' });
   return locked;
 }
 
 /**
  * The write phase of an Issue of a Sales quotation: locks the quotation row and refuses (409) when a Price, an
- * approval or another Issue committed since the Issue read `read`. Eland (VIP) issues do not call it.
+ * approval or another Issue committed since the Issue read `read`. B3: then re-checks the Sales owner through the
+ * transaction (`owner`, as lockQuotationForSalesPrice). Eland (VIP) issues do not call it.
  */
-export async function lockQuotationForSalesIssue(tx: Prisma.TransactionClient, read: SalesIssueRow & { id: string }) {
+export async function lockQuotationForSalesIssue(
+  tx: Prisma.TransactionClient,
+  read: SalesIssueRow & { id: string },
+  owner: Omit<SalesOfferOwnerTxCheck, 'step'> | null
+) {
   const locked = await lockQuotationForApproval(tx, read.id);
   const refusal = salesIssueWriteRefusal(read, locked);
   if (refusal || !locked) {
     const r = refusal ?? { code: 'NOT_FOUND', message: 'Quotation not found.' };
     throw Object.assign(new Error(r.message), { code: r.code });
   }
+  if (owner) await assertSalesOfferOwnerInTx(tx, { ...owner, step: 'ISSUE' });
   return locked;
 }
 
@@ -222,32 +238,45 @@ export function sameSellingPrice(a: unknown, b: unknown): boolean {
   return text(a) === text(b);
 }
 
-/** The one table salesManagersForRegion reads; an approval passes its transaction, a test passes a fake. */
+/** The one table salesManagersInRegion / salesManagersForRegion read; an approval passes its transaction, a test a fake. */
 export type SalesManagerReader = { userAccount: Pick<PrismaClient['userAccount'], 'findMany'> };
 
+const ACTIVE_SALES_MANAGER = { isActive: true, isLocked: false, roles: { some: { role: { code: 'SALES_MANAGER' } } } };
+
 /**
- * Sales managers who hear that a priced offer waits for approval: those in a Sales team of the quotation's region;
- * when that region has none (or the quotation has no region), every active Sales manager. B4: for a quotation with a
- * region, these are also the only Sales managers who approve its pricing (salesPricingRegionRefusalFor).
+ * The active, unlocked Sales managers in an active Sales team of this region, and no others. B4: the only Sales
+ * managers who approve the pricing of a quotation of this region (salesPricingRegionRefusalFor); none, and every
+ * Sales manager is refused (REGION_NO_MANAGER), so an administrator approves.
+ */
+export async function salesManagersInRegion(
+  region: QuotationMarketRegion,
+  db: SalesManagerReader | null = getPrisma()
+): Promise<Array<{ id: string; email: string | null }>> {
+  if (!db) return [];
+  return db.userAccount.findMany({
+    where: {
+      ...ACTIVE_SALES_MANAGER,
+      orgTeamMemberships: { some: { isActive: true, team: { isActive: true, marketRegion: region, department: { code: 'SALES' } } } },
+    },
+    select: { id: true, email: true },
+  });
+}
+
+/**
+ * Sales managers who hear that a priced offer waits for approval (the bell; also Take ownership's notice): those of
+ * the quotation's region (salesManagersInRegion); when that region has none, or the quotation has no region, every
+ * active Sales manager. The approval does not use this fallback: it asks salesManagersInRegion only.
  */
 export async function salesManagersForRegion(
   region: QuotationMarketRegion | null,
   db: SalesManagerReader | null = getPrisma()
 ): Promise<Array<{ id: string; email: string | null }>> {
-  const prisma = db;
-  if (!prisma) return [];
-  const base = { isActive: true, isLocked: false, roles: { some: { role: { code: 'SALES_MANAGER' } } } };
+  if (!db) return [];
   if (region) {
-    const inRegion = await prisma.userAccount.findMany({
-      where: {
-        ...base,
-        orgTeamMemberships: { some: { isActive: true, team: { isActive: true, marketRegion: region, department: { code: 'SALES' } } } },
-      },
-      select: { id: true, email: true },
-    });
+    const inRegion = await salesManagersInRegion(region, db);
     if (inRegion.length) return inRegion;
   }
-  return prisma.userAccount.findMany({ where: base, select: { id: true, email: true } });
+  return db.userAccount.findMany({ where: ACTIVE_SALES_MANAGER, select: { id: true, email: true } });
 }
 
 /**

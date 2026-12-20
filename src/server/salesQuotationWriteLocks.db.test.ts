@@ -76,7 +76,7 @@ describe('Sales quotation write locks (Price and Issue)', { skip: !hasDb && 'DAT
     assert.ok(approved.quotationApprovedAt);
 
     await assert.rejects(
-      getPrisma()!.$transaction((tx) => lockQuotationForSalesPrice(tx, staleRead)),
+      getPrisma()!.$transaction((tx) => lockQuotationForSalesPrice(tx, staleRead, null)),
       (err: Error & { code?: string }) => {
         assert.equal(err.code, 'CONFLICT');
         assert.match(err.message, /The quotation changed while you were pricing\. Reload and price again\./);
@@ -96,7 +96,7 @@ describe('Sales quotation write locks (Price and Issue)', { skip: !hasDb && 'DAT
     assert.equal(repriced.quotationApprovedAt, null);
 
     await assert.rejects(
-      getPrisma()!.$transaction((tx) => lockQuotationForSalesIssue(tx, staleRead)),
+      getPrisma()!.$transaction((tx) => lockQuotationForSalesIssue(tx, staleRead, null)),
       (err: Error & { code?: string }) => {
         assert.equal(err.code, 'CONFLICT');
         return true;

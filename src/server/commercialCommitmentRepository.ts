@@ -28,7 +28,7 @@ import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import { resolveInquiryCommercialTotals } from '../domain/inquiryGrandTotal';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import { appendServerAudit } from './serverAudit';
-import { assertSalesOfferOwnerOfInquiryDomain } from './salesOfferOwnerGuard';
+import { assertSalesOfferOwnerOfInquiryDomain, assertSalesOfferOwnerOfInquiryDomainInTx } from './salesOfferOwnerGuard';
 import { allocateSalesOrderNumber } from './salesOrderNumbering';
 import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
 import { customerOwnershipKeys } from './customerScopeGuard';
@@ -680,6 +680,8 @@ export async function createSalesOrderFromCommitment(
 
   const salesOrderNumber = await allocateSalesOrderNumber(actor);
   const result = await prisma.$transaction(async (tx) => {
+    // B3: the Sales owner again, through this transaction (a Change owner that landed after the first check wins).
+    await assertSalesOfferOwnerOfInquiryDomainInTx(tx, commitment.quotation.inquiryId, actor, 'CREATE_SALES_ORDER');
     const so = await tx.epcSalesOrder.create({
       data: {
         salesOrderNumber,
@@ -1288,6 +1290,8 @@ export async function createAgreementRelease(
   }));
 
   const result = await prisma.$transaction(async (tx) => {
+    // B3: the Sales owner again, through this transaction (a Change owner that landed after the first check wins).
+    await assertSalesOfferOwnerOfInquiryDomainInTx(tx, agreement.commitment.quotation.inquiryId, actor, 'CREATE_SALES_ORDER');
     const allocatedReleaseNumber = (await allocateNextNumberTx(tx, 'AGREEMENT_RELEASE')).value;
     const release = await tx.agreementRelease.create({
       data: {

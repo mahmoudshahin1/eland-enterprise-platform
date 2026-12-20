@@ -2450,7 +2450,7 @@ function quotationJustRevisedError(): Error {
 export async function createQuotationRevision(
   quotationNumber: string,
   updates: Partial<CreateQuotationInput> & { lines?: Array<any> },
-  actor: { id?: string; name?: string; email?: string }
+  actor: { id?: string; name?: string; email?: string; roles?: readonly string[]; role?: string | null }
 ) {
   const prisma = requirePrisma();
   const current = await prisma.commercialQuotation.findFirst({
@@ -2465,6 +2465,9 @@ export async function createQuotationRevision(
     (err as Error & { code: string }).code = 'NOT_FOUND';
     throw err;
   }
+  // B3: a new version is a new offer draft (the Create draft step): on a Sales quotation its Sales owner (or a Sales
+  // manager / administrator) only, before anything is written. A quotation with no inquiry is no Sales quotation.
+  if (current.inquiry) await assertSalesOfferOwner(current.inquiry, actor, 'CREATE_DRAFT');
   // A6: no new quotation version for an INACTIVE company.
   await assertCustomerActiveForQuoting(prisma, current.customerMasterId);
   assertVersionPriceable(current.inquiry);

@@ -1244,7 +1244,8 @@ quotationsRouter.post('/:id/versions', async (req, res) => {
   } catch (err: any) {
     if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
-    if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
+    // B3: FORBIDDEN (not the quotation's Sales owner), as POST /inquiries/:id/quotation.
+    if (err.code === 'UNAUTHORIZED' || err.code === 'FORBIDDEN') return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'INVALID_STATE' || err.code === 'CONFLICT') return res.status(409).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
   }

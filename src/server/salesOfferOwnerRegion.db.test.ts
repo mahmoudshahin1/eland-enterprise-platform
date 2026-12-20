@@ -4,13 +4,20 @@ import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import { runQuotationFlowAction } from './quotationFlowService';
-import { approveV2Quotation, createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing } from './v2QuotationRepository';
+import { approveV2Quotation, createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing, reviseV2Quotation } from './v2QuotationRepository';
 import { approveQuotationPricing, priceQuotation } from './commercialPricingRepository';
 import { approveCommercialQuotation, createSalesOrderFromApprovedQuotation } from './commercialCommitmentRepository';
 import { createSalesOrderForInquiry } from './salesOrderCreationService';
 import { prismaSalesOrderCreationDeps } from './salesOrderCreationDeps';
 import { salesOfferOwnerViewFor } from './salesOfferOwnerGuard';
-import { SalesPricingApprovalError, salesPricingApprovalFor } from './salesPricingApproval';
+import {
+  SalesPricingApprovalError,
+  lockQuotationForSalesIssue,
+  lockQuotationForSalesPrice,
+  salesManagersInRegion,
+  salesPricingApprovalFor,
+} from './salesPricingApproval';
+import { changeQuotationSalesOwner } from './quotationSalesOwnerService';
 import { DomainError } from '../platform/errors/domainError';
 import type { RequestActor } from './auth';
 import {
@@ -31,8 +38,10 @@ const hasDb = Boolean(process.env.DATABASE_URL);
 /**
  * B3 and B4 (Ehab, 19 Dec) against a real database. B3: on a Sales quotation, Create draft, Price (V2 and legacy),
  * Issue and Create Sales Order belong to its Sales owner; a Sales manager (or an administrator) keeps the existing
- * exception; another Sales representative is refused with 403 and nothing is written. B4: Approve pricing is limited
- * to the Sales managers of the quotation's region (the ones the bell tells); unknown region: an administrator approves.
+ * exception; another Sales representative is refused with 403 and nothing is written (Revise too, a new offer draft);
+ * a Change owner that lands between the first check and the write is seen inside the write transaction. B4: Approve
+ * pricing is limited to the Sales managers in a Sales team of the quotation's region (no fallback); unknown region or a
+ * region with no such Sales manager: an administrator approves.
  */
 describe('B3 Sales owner steps and B4 approval region', { skip: !hasDb && 'DATABASE_URL not set' }, () => {
   const stamp = `B34${Date.now().toString(36)}`;
@@ -124,8 +133,17 @@ describe('B3 Sales owner steps and B4 approval region', { skip: !hasDb && 'DATAB
     await approveV2Quotation(inquiryId, people.managerLocal);
     await assert.rejects(issueV2Quotation(inquiryId, people.otherRep), forbidden(/can issue the offer/));
     assert.equal((await currentQuotation(inquiryId))?.issuedAt, null, 'not issued');
-    // The owner rule lets the owner through: whatever else Issue then asks, it is not the owner refusal.
-    await issueV2Quotation(inquiryId, people.owner).catch((err: Error & { code?: string }) => assert.notEqual(err.code, 'FORBIDDEN'));
+    // The owner rule lets the owner through: whatever else Issue then asks, it is not the owner refusal, and when the
+    // Issue goes through the quotation is issued.
+    const issued = await issueV2Quotation(inquiryId, people.owner).then(
+      () => true,
+      (err: Error & { code?: string }) => {
+        assert.notEqual(err.code, 'FORBIDDEN');
+        assert.doesNotMatch(err.message, /Sales owner/);
+        return false;
+      }
+    );
+    if (issued) assert.ok((await currentQuotation(inquiryId))?.issuedAt, 'issued by its owner');
   });
 
   it('B3 Create Sales Order: another representative is refused (403 UNAUTHORIZED), on the new and the legacy route', async () => {
@@ -141,14 +159,83 @@ describe('B3 Sales owner steps and B4 approval region', { skip: !hasDb && 'DATAB
     const q = await currentQuotation(inquiryId);
     await assert.rejects(createSalesOrderFromApprovedQuotation(q!.id, {}, people.otherRep), notOwner);
     assert.equal(await getPrisma()!.commercialCommitment.count({ where: { quotationId: q!.id } }), 0, 'no commitment left behind');
-    // The owner and a Sales manager pass the owner rule (the order is then refused only because it is not accepted).
+    // The owner and a Sales manager pass the owner rule: the order is then refused only by the readiness rule (the
+    // customer has not accepted), never as not the owner, and nothing is ordered.
     for (const actor of [people.owner, people.managerEurope]) {
       await assert.rejects(createSalesOrderForInquiry(actor, inquiryId, prismaSalesOrderCreationDeps), (err: unknown) => {
         assert.ok(err instanceof DomainError);
-        assert.notEqual(err.code, 'UNAUTHORIZED');
+        assert.equal(err.code, 'BUSINESS_RULE_REQUIRED');
+        assert.notEqual((err.details as { reason?: string } | undefined)?.reason, 'NOT_SALES_OWNER');
+        assert.doesNotMatch(err.message, /Sales owner/);
         return true;
       });
     }
+    assert.equal(await getPrisma()!.epcSalesOrder.count({ where: { quotationId: q!.id } }), 0, 'no Sales Order');
+  });
+
+  it('B3 Revise (V2, a new offer draft): another representative is refused (403) and no version is made; owner and manager revise', async () => {
+    const inquiryId = await costedQuotation('B3REVISE');
+    await createV2QuotationDraft(inquiryId, people.owner, {});
+    const first = (await currentQuotation(inquiryId))!;
+    await assert.rejects(reviseV2Quotation(inquiryId, people.otherRep), forbidden(/can create the offer draft/));
+    const after = (await currentQuotation(inquiryId))!;
+    assert.deepEqual([after.id, after.versionNo, after.isCurrent], [first.id, first.versionNo, true], 'nothing revised');
+    assert.equal(await getPrisma()!.commercialQuotation.count({ where: { inquiryId } }), 1);
+    const byManager = await reviseV2Quotation(inquiryId, people.managerEurope);
+    assert.equal(byManager.versionNo, first.versionNo + 1);
+    const byOwner = await reviseV2Quotation(inquiryId, people.owner);
+    assert.equal(byOwner.versionNo, first.versionNo + 2);
+  });
+
+  /** The inquiry version as the owner re-check reads it. */
+  async function inquiryRow(inquiryId: string) {
+    return getPrisma()!.commercialInquiry.findUniqueOrThrow({
+      where: { id: inquiryId },
+      select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true },
+    });
+  }
+
+  it('B3 inside the write: after a Change owner, the replaced owner is refused at the Price and Issue write locks (403); the new owner passes', async () => {
+    const inquiryId = await costedQuotation('B3RACE');
+    await createV2QuotationDraft(inquiryId, people.owner, {});
+    const q = (await currentQuotation(inquiryId))!;
+    // The owner passed the first check; then a Sales manager names another owner before the write.
+    await changeQuotationSalesOwner(inquiryId, { userId: people.otherRep.id }, people.managerLocal);
+    const inquiry = await inquiryRow(inquiryId);
+    const prisma = getPrisma()!;
+    await assert.rejects(
+      prisma.$transaction((tx) => lockQuotationForSalesPrice(tx, q, { inquiry, actor: people.owner })),
+      forbidden(/can price the offer/)
+    );
+    await assert.rejects(
+      prisma.$transaction((tx) => lockQuotationForSalesIssue(tx, q, { inquiry, actor: people.owner })),
+      forbidden(/can issue the offer/)
+    );
+    assert.equal((await prisma.$transaction((tx) => lockQuotationForSalesPrice(tx, q, { inquiry, actor: people.otherRep })))?.id, q.id);
+    assert.equal((await prisma.$transaction((tx) => lockQuotationForSalesIssue(tx, q, { inquiry, actor: people.otherRep })))?.id, q.id);
+    // And the steps themselves: the replaced owner is refused, nothing priced.
+    await assert.rejects(persistV2QuotationPricing(inquiryId, people.owner, {}), forbidden(/can price the offer/));
+    assert.equal(String((await currentQuotation(inquiryId))?.sellingPrice), String(q.sellingPrice));
+  });
+
+  it('B3 inside the write: after a Change owner, the replaced owner cannot persist a Sales Order (UNAUTHORIZED, nothing written)', async () => {
+    const inquiryId = await costedQuotation('B3RACESO');
+    await createV2QuotationDraft(inquiryId, people.owner, {});
+    const q = (await currentQuotation(inquiryId))!;
+    const target = await prismaSalesOrderCreationDeps.loadTarget(inquiryId, people.owner);
+    await changeQuotationSalesOwner(inquiryId, { userId: people.otherRep.id }, people.managerLocal);
+    const metaBefore = JSON.stringify((await inquiryRow(inquiryId)).commercialMetadata);
+    await assert.rejects(
+      prismaSalesOrderCreationDeps.persist({ target, existing: null, actor: people.owner, releasedBy: 'owner', releasedAt: new Date().toISOString() }),
+      (err: unknown) => {
+        assert.ok(err instanceof DomainError);
+        assert.equal(err.code, 'UNAUTHORIZED');
+        assert.match(err.message, /can create the Sales Order/);
+        return true;
+      }
+    );
+    assert.equal(await getPrisma()!.epcSalesOrder.count({ where: { quotationId: q.id } }), 0, 'no Sales Order');
+    assert.equal(JSON.stringify((await inquiryRow(inquiryId)).commercialMetadata), metaBefore, 'no release recorded');
   });
 
   async function pricedQuotation(name: string) {
@@ -183,6 +270,23 @@ describe('B3 Sales owner steps and B4 approval region', { skip: !hasDb && 'DATAB
     for (const actor of [people.managerLocal, people.managerEurope]) {
       await assert.rejects(approveV2Quotation(inquiryId, actor), /has no market region/);
     }
+    assert.ok((await approveV2Quotation(inquiryId, people.admin)).quotationApprovedAt);
+  });
+
+  it('B4: a region with no Sales manager in an active Sales team of its own refuses every Sales manager (REGION_NO_MANAGER); an administrator approves', async (t) => {
+    // The seeded test accounts may give Export Africa a Sales manager; then there is nothing to check here.
+    if ((await salesManagersInRegion('EXPORT_AFRICA')).length > 0) {
+      t.skip('this database has an Export Africa Sales manager');
+      return;
+    }
+    const inquiryId = await pricedQuotation('B4NOMGR');
+    await getPrisma()!.commercialInquiry.update({ where: { id: inquiryId }, data: { marketRegion: 'EXPORT_AFRICA' } });
+    for (const actor of [people.managerLocal, people.managerEurope, people.managerNoTeam]) {
+      const view = await salesPricingApprovalFor(inquiryId, await currentQuotation(inquiryId), actor);
+      assert.deepEqual([view.canApprove, view.refusedCode], [false, 'REGION_NO_MANAGER']);
+      await assert.rejects(approveV2Quotation(inquiryId, actor), /No Sales manager of the Export Africa region is set up\. An administrator approves it\./);
+    }
+    assert.equal((await currentQuotation(inquiryId))?.quotationApprovedAt, null, 'nothing approved');
     assert.ok((await approveV2Quotation(inquiryId, people.admin)).quotationApprovedAt);
   });
 });

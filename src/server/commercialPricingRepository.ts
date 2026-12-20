@@ -854,7 +854,8 @@ export async function priceQuotation(
   // while this Price computed wins (409 CONFLICT) and nothing is written.
   const { updatedQuotation, pricedBySnapshot } = salesPrice
     ? await prisma.$transaction(async (tx) => {
-        const locked = await lockQuotationForSalesPrice(tx, quotation);
+        // B3: the Sales owner again, through this transaction (a Change owner meanwhile wins).
+        const locked = await lockQuotationForSalesPrice(tx, quotation, quotation.inquiry ? { inquiry: quotation.inquiry, actor } : null);
         for (const run of deferredWrites) await run(tx);
         return writeHeader(tx, locked);
       }, { timeout: 20_000 })

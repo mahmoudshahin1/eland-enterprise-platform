@@ -53,7 +53,14 @@ export interface SalesOrderCreationDeps {
    */
   assertCanActOnQuotation(actor: RequestActor, target: CreationTarget): Promise<void>;
   findActiveOrder(quotationId: string): Promise<ExistingOrder | null>;
-  persist(input: { target: CreationTarget; existing: ExistingOrder | null; releasedBy: string; releasedAt: string }): Promise<PersistedOrder>;
+  /** `actor`: B3, the write transaction checks the Sales owner again (a Change owner meanwhile wins: 403). */
+  persist(input: {
+    target: CreationTarget;
+    existing: ExistingOrder | null;
+    actor: RequestActor;
+    releasedBy: string;
+    releasedAt: string;
+  }): Promise<PersistedOrder>;
   audit(entry: { actor: RequestActor; target: CreationTarget; order: PersistedOrder }): Promise<void>;
   notify(event: WorkflowNotificationEvent, context: WorkflowNotificationContext): Promise<unknown>;
   now(): Date;
@@ -100,7 +107,7 @@ export async function createSalesOrderForInquiry(
 
   const existing = await deps.findActiveOrder(quotation.id);
   const releasedAt = deps.now().toISOString();
-  const order = await deps.persist({ target, existing, releasedBy: actor.name || actor.email || 'Sales', releasedAt });
+  const order = await deps.persist({ target, existing, actor, releasedBy: actor.name || actor.email || 'Sales', releasedAt });
 
   const warnings: string[] = [];
   try {
