@@ -41,7 +41,9 @@ customCableRouter.use('/library', cableLibraryRouter);
  * `customer_approve` and `customer_cancel` have their own routes above. `take` stays routed so a caller gets the
  * workflow's plain refusal (self-claiming is disabled; a Tech Lead or supervisor assigns), not "Unknown action".
  * B2: the Sales drawer's Return to Costing / Return to Technical Office post `sales_return_to_costing` and
- * `sales_return_to_to`; before, this list left them out and the route answered 404 "Unknown action".
+ * `sales_return_to_to`; before, this list left them out and the route answered 404 "Unknown action". B2 review: the
+ * repository limits both to the inquiry's Sales holder, a Sales manager / administrator, or (inquiry unheld) a rep whose
+ * Sales team owns the customer (src/server/customCableSalesReturnAccess.ts); others get 403.
  */
 export const STAFF_TRANSITION_ROUTE_ACTIONS: readonly CustomCableAction[] = [
   'take',

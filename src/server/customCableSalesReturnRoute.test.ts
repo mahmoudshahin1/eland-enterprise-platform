@@ -3,7 +3,10 @@
  * `/api/custom-cable-requests/:id/sales_return_to_costing|sales_return_to_to`. Before the fix the route answered
  * 404 "Unknown action" for both. Now it hands them to the workflow (which checks role, state and reason; see
  * src/domain/customCableTakeAndSalesReturn.test.ts and src/server/customCableTakeAndSalesReturn.db.test.ts), and still refuses
- * callers who are not signed in, customers, and unknown actions. B1: Take reaches the workflow's own refusal.
+ * callers who are not signed in, customers, and unknown actions. B1: Take is routed (not "Unknown action").
+ * B2 review: who among Sales may return (the inquiry's holder, a Sales manager, or a rep whose team owns the customer
+ * of an unheld inquiry) needs a database; those cases, through this route too, are in
+ * customCableSalesReturnOwner.db.test.ts, and the rule without a database in customCableSalesReturnAccess.test.ts.
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
@@ -93,13 +96,18 @@ describe('B2: the Sales return routes exist and stay closed to the wrong callers
     });
   });
 
-  it('B1: Take is routed to the workflow, which refuses it (no route-level "Unknown action")', async () => {
+  // What this proves: the route hands Take on (never 404 "Unknown action"). Without a database the repository answers
+  // DB_UNAVAILABLE before the workflow runs; the workflow's refusal of Take itself is proved in
+  // src/domain/customCableTakeAndSalesReturn.test.ts and, end to end, in customCableTakeAndSalesReturn.db.test.ts.
+  it('B1: Take is routed (never 404 "Unknown action"); its refusal is proved in the domain and DB tests', async () => {
     const eng = token('b1-eng', 'internal', ['TECHNICAL_OFFICE_ENGINEER']);
     await withServer(async (base) => {
       const res = await post(`${base}/${missing}/take`, eng, {});
-      const body = (await res.json()) as { error?: string };
+      const body = (await res.json()) as { error?: string; code?: string };
       assert.notEqual(res.status, 200);
+      assert.notEqual(res.status, 404, 'routed: not "Unknown action"');
       assert.doesNotMatch(body.error || '', /Unknown action/);
+      assert.ok(['DB_UNAVAILABLE', 'NOT_FOUND'].includes(body.code || ''), `${res.status} ${body.code}`);
     });
   });
 });

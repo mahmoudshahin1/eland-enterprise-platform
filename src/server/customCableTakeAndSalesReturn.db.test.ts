@@ -23,12 +23,14 @@ const withCode = (code: string, detail?: string) => (err: unknown) => {
  *   request to a team engineer; an engineer cannot assign; two assigns at once never write from the same snapshot.
  * - B2: Sales returns a Sales-ready / customer-notified request to Costing or to the Technical Office with a
  *   reason (state, holder, reason, event and audit written); other roles, other states and a blank reason are refused
- *   and change nothing.
+ *   and change nothing. B2 review: the Sales requests here sit on an inquiry the Sales user holds; who among Sales
+ *   may return is covered in customCableSalesReturnOwner.db.test.ts.
  */
 describe('B1 / B2: Take and Sales return on custom cable requests', { skip: !hasDb && 'DATABASE_URL not set' }, () => {
   const stamp = `B12${Date.now().toString(36)}`;
   const people: Record<string, RequestActor> = {};
   const requestIds: string[] = [];
+  const inquiryIds: string[] = [];
   let teamId = '';
   let seq = 0;
 
@@ -49,8 +51,15 @@ describe('B1 / B2: Take and Sales return on custom cable requests', { skip: !has
     return { id: user.id, name: user.fullName, email: user.email, userType: 'internal', role, roles: [role] };
   }
 
-  async function request(state: string, assignedToUserId: string | null = null) {
+  /** `salesHolder`: the request gets an inquiry held in Sales by that user (B2 review: only the holder or a manager returns). */
+  async function request(state: string, assignedToUserId: string | null = null, salesHolder?: string) {
     seq += 1;
+    const inquiry = salesHolder
+      ? await getPrisma()!.commercialInquiry.create({
+          data: { inquiryNumber: `INQ-${stamp}-${seq}`, customerId: `C-${stamp}`, customerName: `VIP customer ${stamp}`, currency: 'USD', salesAssigneeUserId: salesHolder },
+        })
+      : null;
+    if (inquiry) inquiryIds.push(inquiry.id);
     const row = await getPrisma()!.technicalOfficeRequest.create({
       data: {
         requestNumber: `TCR-${stamp}-${seq}`,
@@ -63,6 +72,7 @@ describe('B1 / B2: Take and Sales return on custom cable requests', { skip: !has
         customCableState: state,
         assignedToUserId,
         processCode: 'VIP_FAST_TRACK',
+        ...(inquiry ? { inquiryId: inquiry.id } : {}),
       },
     });
     requestIds.push(row.id);
@@ -90,6 +100,7 @@ describe('B1 / B2: Take and Sales return on custom cable requests', { skip: !has
     await prisma.technicalOfficeRequestEvent.deleteMany({ where: { requestId: { in: requestIds } } });
     await prisma.technicalOfficeRequest.deleteMany({ where: { id: { in: requestIds } } });
     await prisma.auditEvent.deleteMany({ where: { entity: 'TechnicalOfficeRequest', entityId: { in: numbers } } });
+    await prisma.commercialInquiry.deleteMany({ where: { id: { in: inquiryIds } } });
     await prisma.orgTeamMember.deleteMany({ where: { teamId } });
     await prisma.orgTeam.deleteMany({ where: { id: teamId } });
     const users = await prisma.userAccount.findMany({ where: { email: { endsWith: `${stamp}@test.local`.toLowerCase() } }, select: { id: true } });
@@ -149,7 +160,7 @@ describe('B1 / B2: Take and Sales return on custom cable requests', { skip: !has
 
   describe('B2: Sales returns a costed request', () => {
     it('returns a Sales-ready request to Costing with the reason', async () => {
-      const r = await request('SALES_READY');
+      const r = await request('SALES_READY', null, people.sales.id);
       const view = await transitionCustomCableRequest(r.id, 'sales_return_to_costing', { reason: '  Customer asked for a lower copper price.  ' }, people.sales);
       assert.equal(view.state, 'COSTING_IN_PROGRESS');
       assert.deepEqual(await read(r.id), { customCableState: 'COSTING_IN_PROGRESS', assignedToUserId: null, lastReason: 'Customer asked for a lower copper price.' });
@@ -161,7 +172,7 @@ describe('B1 / B2: Take and Sales return on custom cable requests', { skip: !has
     });
 
     it('returns a customer-notified request to the Technical Office pool', async () => {
-      const r = await request('CUSTOMER_NOTIFIED');
+      const r = await request('CUSTOMER_NOTIFIED', null, people.sales.id);
       const view = await transitionCustomCableRequest(r.id, 'sales_return_to_to', { reason: 'Customer changed the armour.' }, people.sales);
       assert.equal(view.state, 'RETURNED_TO_TO');
       assert.equal(view.holderUserId, null);
@@ -178,9 +189,9 @@ describe('B1 / B2: Take and Sales return on custom cable requests', { skip: !has
     });
 
     it('refuses a request that is not with Sales, and a blank reason', async () => {
-      const inCosting = await request('COSTING_IN_PROGRESS');
+      const inCosting = await request('COSTING_IN_PROGRESS', null, people.sales.id);
       await assert.rejects(transitionCustomCableRequest(inCosting.id, 'sales_return_to_to', { reason: 'Because.' }, people.sales), withCode('INVALID_STATE'));
-      const ready = await request('SALES_READY');
+      const ready = await request('SALES_READY', null, people.sales.id);
       await assert.rejects(transitionCustomCableRequest(ready.id, 'sales_return_to_costing', { reason: '   ' }, people.sales), withCode('VALIDATION_FAILED', 'REASON_REQUIRED'));
       assert.equal((await read(inCosting.id)).customCableState, 'COSTING_IN_PROGRESS');
       assert.equal((await read(ready.id)).customCableState, 'SALES_READY');

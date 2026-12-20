@@ -69,6 +69,25 @@ export interface SalesActionFlags {
   canReturnToTechnicalOffice: boolean;
 }
 
+/** The assigned Sales user, or a Sales manager / system administrator (SalesActor.isManager). */
+export function isSalesHolderOrManager(assigneeUserId: string | null, actor: SalesActor): boolean {
+  return actor.isManager || (assigneeUserId != null && assigneeUserId === actor.userId);
+}
+
+/** The refusal for a Sales step that only the request's holder or a Sales manager may take. */
+export const SALES_HOLDER_OR_MANAGER_MESSAGE = 'Only the assigned Sales user or a Sales manager can do this.';
+
+/**
+ * B2 review: who may use the custom cable drawer's Return to Costing / Return to Technical Office. The workbench's
+ * holder-or-manager rule (isSalesHolderOrManager); on an inquiry nobody holds, also a Sales rep whose Sales team owns
+ * the inquiry's customer (the reps the workbench's loadVisible shows it to by ownership). A rep of another team, or a
+ * rep on an inquiry someone else holds, is refused.
+ */
+export function salesMayReturnCustomCable(assigneeUserId: string | null, actor: SalesActor, ownsCustomer: boolean): boolean {
+  if (isSalesHolderOrManager(assigneeUserId, actor)) return true;
+  return assigneeUserId == null && ownsCustomer;
+}
+
 /**
  * rc7: Take is for Sales reps only; the manager assigns or acts directly without taking.
  * Assign / Take exist only while nobody holds the request. Everything else needs the holder or a manager;
@@ -82,7 +101,7 @@ export function salesActionsFor(
 ): SalesActionFlags {
   const open = isOpenSalesState(state);
   const unassigned = assigneeUserId == null;
-  const holderOrManager = actor.isManager || (assigneeUserId != null && assigneeUserId === actor.userId);
+  const holderOrManager = isSalesHolderOrManager(assigneeUserId, actor);
   const actsOnIt = open && (unassigned ? actor.isManager : holderOrManager);
   // rc7: the Sales manager never takes — they assign to a rep or work the request directly (won / lost / returns).
   return {
@@ -137,7 +156,7 @@ export function checkSalesAction(
     return {
       ok: false,
       code: 'FORBIDDEN',
-      message: action === 'assign' ? 'Only a Sales manager can assign a request.' : 'Only the assigned Sales user or a Sales manager can do this.',
+      message: action === 'assign' ? 'Only a Sales manager can assign a request.' : SALES_HOLDER_OR_MANAGER_MESSAGE,
     };
   }
   if (SALES_ACTION_REASON_REQUIRED.includes(action) && !(input.reason || '').trim()) {
