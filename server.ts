@@ -59,6 +59,7 @@ import { technicalClarificationRouter } from './src/server/technicalClarificatio
 import { quotationFlowRouter } from './src/server/quotationFlowRoutes';
 import { liveRouter } from './src/server/live/liveRoutes';
 import { postAiAssistant } from './src/server/aiAssistantHandler';
+import { createCompanyInactiveGate } from './src/server/companyInactiveGuard';
 
 dotenv.config();
 
@@ -82,6 +83,9 @@ if (process.env.VERCEL) {
   });
 }
 
+// A6: a customer of an INACTIVE company gets 403 COMPANY_INACTIVE on every /api request except sign-in, refresh,
+// logout, password reset and health (src/server/companyInactiveGuard.ts).
+app.use('/api', createCompanyInactiveGate());
 app.use('/api/auth', identityAuthRouter);
 app.use('/api/admin', adminIdentityRouter);
 app.use('/api/admin', adminCustomerRouter);
