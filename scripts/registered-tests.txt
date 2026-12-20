@@ -586,3 +586,5 @@ src/server/salesOfferOwnerRegion.db.test.ts
 src/server/salesOfferOwnerGuardOrder.test.ts
 src/server/salesOfferOwnerTx.test.ts
 src/server/salesOfferOwnerLegacy.db.test.ts
+src/server/technicalClarificationRoutes.test.ts
+src/server/technicalClarificationAccess.routes.db.test.ts

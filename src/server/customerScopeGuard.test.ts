@@ -16,6 +16,7 @@ import {
 import { customerCompanyGateDenial, customerScopeGateDenial, resolveCustomerScope } from './customerScope';
 import { technicalOfficeRouter } from './cableAuthorityRoutes';
 import { createTechnicalClarificationRouter, type TechnicalClarificationRouteDeps } from './technicalClarificationRoutes';
+import { DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES } from './customerPortalPermissions';
 import { inquiryListWhere } from './commercialRepository';
 import { createTdsRouter } from './tds/tdsRoutes';
 import { prismaTdsServiceDeps } from './tds/tdsServiceDeps';
@@ -217,7 +218,8 @@ describe('clarification threads route (customer scope, mocked prisma)', () => {
     ambiguous,
     unassigned,
     single,
-    staff,
+    // Q1: staff need the inquiry permissions on the clarification threads (Sales holds them).
+    staff: { ...staff, roles: ['SALES_MANAGER'], permissionCodes: ['COMMERCIAL:INQUIRY:VIEW', 'COMMERCIAL:INQUIRY:UPDATE'] },
     // Signed in as a customer but no company id was established (for example a token without a hydrated account).
     noCompanyId: { id: 'u-bare', email: 'bare@test.local', userType: 'customer' },
     // Claims naming two companies, with no status.
@@ -232,6 +234,8 @@ describe('clarification threads route (customer scope, mocked prisma)', () => {
     app.use('/api/commercial/clarifications', createTechnicalClarificationRouter({
       resolveActor: async (authorization) => actors[String(authorization || '').replace('Bearer ', '')] ?? {},
       getPrisma: () => prismaMock as unknown as ReturnType<TechnicalClarificationRouteDeps['getPrisma']>,
+      // Q1: customers also need the portal inquiry permissions; these customers hold the default set.
+      customerPortalPermissions: async (actor) => (actor.userType === 'customer' ? [...DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES] : []),
     }));
     await new Promise<void>((resolve) => { server = app.listen(0, () => resolve()); });
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/commercial/clarifications`;
@@ -295,11 +299,12 @@ describe('clarification threads route (customer scope, mocked prisma)', () => {
     assert.ok(calls.some((c) => c.op === 'message.create'));
   });
 
-  it('staff are unchanged: no customer filter is added to the thread list', async () => {
+  it('staff with the inquiry permissions: no customer filter is added to the thread list', async () => {
     calls.length = 0;
     assert.equal((await call('/threads?inquiryId=i-1', 'staff')).status, 200);
     const where = calls.find((c) => c.op === 'thread.findMany')?.args.where;
-    assert.deepEqual(where, { inquiryId: 'i-1', visibility: 'CUSTOMER' });
+    // Q1: a Technical Office request's conversation is served by the request pages, not this list.
+    assert.deepEqual(where, { inquiryId: 'i-1', visibility: 'CUSTOMER', technicalOfficeRequestId: null });
     assert.equal((await post('/threads/t-1/messages', 'staff', { content: 'Reply' })).status, 201);
   });
 });

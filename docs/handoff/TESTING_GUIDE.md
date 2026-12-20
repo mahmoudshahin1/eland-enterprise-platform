@@ -1063,6 +1063,15 @@ Menus and landing pages per role: `src/domain/internalNavPolicy.ts` (`ROLE_TABS`
   `CUSTOMER_PORTAL:CATALOG:VIEW` for customers (403 otherwise) and applies the customer catalog visibility (GLOBAL + own CUSTOMER_ONLY by company id, the
   ASSIGNED_ONLY policy; `?customerCode=` ignored for customers). Tests `src/server/cableCatalogAccess.test.ts` (pure)
   and `src/server/cableCatalogAccess.db.test.ts` (DB). Details: HANDOVER_REPORT, "Outstanding issues".
+- **Fixed by Q1 (Ehab approved), to be confirmed by the DB test**: the customer clarification threads API
+  (`/api/commercial/clarifications`, no screen uses it) now needs a signed-in user (401), staff need
+  `COMMERCIAL:INQUIRY:VIEW` to read and `COMMERCIAL:INQUIRY:UPDATE` to open, answer or resolve (403), a customer
+  needs `CUSTOMER_PORTAL:INQUIRY:VIEW` to read and also `CUSTOMER_PORTAL:INQUIRY:UPDATE` to write (403), a customer
+  reaches only its own company's threads (another company's thread is 404), the company of a new thread comes from its
+  inquiry or the customer's own company (no `CUST-ELAND-01` fallback), only staff resolve, with `OPEN` or
+  `RESOLVED`, and a staff message is labelled with the author's role (not always `TECHNICAL_OFFICE`). Tests: `src/server/technicalClarificationRoutes.test.ts` (pure, section 8.2) and
+  `src/server/technicalClarificationAccess.routes.db.test.ts` (DB, part of `npm run test:full`). Details:
+  HANDOVER_REPORT, "Outstanding issues".
 - **Not run where it was built**: the Prisma engine download host was blocked in the cloud build environment, so the
   server, every DB-backed test (`*.db.test.ts` and any test that opens Prisma), `npm run test:full`, the migrations,
   the seeds and the e2e button harness were written and typechecked but **never run** there. They must be run on your
