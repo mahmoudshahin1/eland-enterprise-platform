@@ -11,6 +11,11 @@ export function canOfferTakeOrAssign(
   return user.canDistribute && holderUserId == null && (state === 'SUBMITTED_TO_TO' || state === 'RETURNED_TO_TO');
 }
 
+/** Nobody holds the request and it waits in the Technical Office pool for a Tech Lead or supervisor to assign it. */
+export function awaitsAssignment(state: CustomCableState, holderUserId: string | null): boolean {
+  return holderUserId == null && (state === 'SUBMITTED_TO_TO' || state === 'RETURNED_TO_TO');
+}
+
 /** rc7: Take is offered to engineers (never to the manager) on a pooled, unassigned request. */
 export function canOfferTake(
   state: CustomCableState,
