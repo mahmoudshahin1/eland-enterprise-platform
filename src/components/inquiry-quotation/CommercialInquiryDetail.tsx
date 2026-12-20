@@ -2693,7 +2693,13 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 </div>
               )}
               {salesOrder.canCreate && (
-                <CreateSalesOrderButton label={salesOrder.label} busy={salesOrder.busy} error={salesOrder.error} onClick={() => void salesOrder.create()} />
+                <CreateSalesOrderButton
+                  label={salesOrder.label}
+                  busy={salesOrder.busy}
+                  error={salesOrder.error}
+                  disabledReason={salesOrder.blockedReason}
+                  onClick={() => void salesOrder.create()}
+                />
               )}
               {salesOrder.existingNumber && (
                 <span className="rounded-none border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-mono text-xs font-bold tabular-nums text-emerald-800">

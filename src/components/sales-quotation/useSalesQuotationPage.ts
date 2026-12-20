@@ -9,6 +9,7 @@ import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 import { flowErrorMessage, quotationFlowApi, type QuotationFlowDetail, type QuotationFile } from '../../services/quotationFlowApiService';
 import { useV2QuotationOffer } from '../cable-configurator/v2/components/useV2QuotationOffer';
 import { approveStepView, approveWaitingText } from '../cable-configurator/v2/components/quotationSectionSteps';
+import { salesOfferOwnerBlockedReason } from '../../domain/salesOfferOwnerRule';
 import { useCreateSalesOrder } from '../inquiry-quotation/useCreateSalesOrder';
 import type { SalesPageRecord } from '../inquiry-quotation/salesPageEmbed';
 import { useCustomerReply } from './useCustomerReply';
@@ -114,7 +115,14 @@ export function useSalesQuotationPage(inquiryId: string) {
     enabled: offerEnabled,
     onChanged: refreshAll,
   });
-  const salesOrder = useCreateSalesOrder({ inquiry: shownRecord?.inquiry ?? null, jwtToken, isCustomer: false, onCreated: refreshAll });
+  const salesOrder = useCreateSalesOrder({
+    inquiry: shownRecord?.inquiry ?? null,
+    jwtToken,
+    isCustomer: false,
+    onCreated: refreshAll,
+    // B3: the offer's read already says who may act; without the offer the hook asks the server itself.
+    ownerView: offerEnabled ? offer.offerOwner : undefined,
+  });
   // B2: the customer's reply to the issued offer (asked of the server once Costing is done; it says what is allowed).
   const customerReply = useCustomerReply({
     token,
@@ -151,10 +159,26 @@ export function useSalesQuotationPage(inquiryId: string) {
       offerReady: offer.readiness ? offer.readiness.ready : null,
       offerApprove: offerApproveFor(offer.step, offer.pricingApproval),
       copy: { offered: copyOffered, blockedReason: shownRecord?.copyBlockedReason ?? flow.copyBlockedReason ?? null },
-      salesOrder: { canCreate: salesOrder.canCreate, label: salesOrder.label },
+      salesOrder: { canCreate: salesOrder.canCreate, label: salesOrder.label, blockedReason: salesOrder.blockedReason },
+      offerOwnerBlocked: salesOfferOwnerBlockedReason(offer.offerOwner),
       customerReply: customerReply.state,
     });
-  }, [flow, salesQuotation, shownRecord, offerEnabled, offer.waitingForCosting, offer.loaded, offer.step, offer.pricingApproval, offer.readiness, salesOrder.canCreate, salesOrder.label, customerReply.state]);
+  }, [
+    flow,
+    salesQuotation,
+    shownRecord,
+    offerEnabled,
+    offer.waitingForCosting,
+    offer.loaded,
+    offer.step,
+    offer.pricingApproval,
+    offer.offerOwner,
+    offer.readiness,
+    salesOrder.canCreate,
+    salesOrder.label,
+    salesOrder.blockedReason,
+    customerReply.state,
+  ]);
 
   return {
     token,

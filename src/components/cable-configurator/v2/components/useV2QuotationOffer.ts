@@ -11,6 +11,7 @@ import {
   priceV2Quotation,
   returnV2Quotation,
   reviseV2Quotation,
+  type V2OfferOwnerDto,
   type V2PricingApprovalDto,
   type V2QuotationDto,
   type V2QuotationReadinessDto,
@@ -36,8 +37,10 @@ export interface V2QuotationOffer {
   /** The version was never sent (waiting for the Technical Office, not for Costing). */
   notSentYet: boolean;
   quotation: V2QuotationDto | null;
-  /** The server's answer on who approves the pricing (D2); null on older servers. */
+  /** The server's answer on who approves the pricing (D2, B4); null on older servers. */
   pricingApproval: V2PricingApprovalDto | null;
+  /** B3: the server's answer on who creates, prices and issues the offer (the Sales owner or a Sales manager). */
+  offerOwner: V2OfferOwnerDto | null;
   /** The quotation was read at least once for this version (until then the next step is not known). */
   loaded: boolean;
   readiness: V2QuotationReadinessDto | null;
@@ -82,6 +85,7 @@ export function useV2QuotationOffer(options: {
   const [readiness, setReadiness] = useState<V2QuotationReadinessDto | null>(null);
   const [quotation, setQuotation] = useState<V2QuotationDto | null>(null);
   const [pricingApproval, setPricingApproval] = useState<V2PricingApprovalDto | null>(null);
+  const [offerOwner, setOfferOwner] = useState<V2OfferOwnerDto | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -91,6 +95,7 @@ export function useV2QuotationOffer(options: {
   useEffect(() => {
     setQuotation(null);
     setPricingApproval(null);
+    setOfferOwner(null);
     setLoaded(false);
     setReadiness(null);
     setError(null);
@@ -108,6 +113,7 @@ export function useV2QuotationOffer(options: {
       // Shown at once, so a readiness failure does not hide an existing draft.
       setQuotation(q);
       setPricingApproval(loadedOffer.pricingApproval ?? null);
+      setOfferOwner(loadedOffer.offerOwner ?? null);
       setLoaded(true);
       const stage = readinessStageFor(quotationNextStep(q));
       try {
@@ -182,6 +188,7 @@ export function useV2QuotationOffer(options: {
     notSentYet,
     quotation,
     pricingApproval,
+    offerOwner,
     loaded,
     readiness,
     step: quotationNextStep(quotation),

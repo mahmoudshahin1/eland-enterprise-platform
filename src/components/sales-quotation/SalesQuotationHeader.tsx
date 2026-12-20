@@ -26,7 +26,8 @@ export const SalesQuotationHeader: React.FC<{
 }> = ({ flow, steps, customerReference, offerTotal, busy, onStep, take }) => {
   const owner = flow.salesOwner?.name ?? flow.salesUserName ?? null;
   const all = [...steps.others, ...(steps.primary ? [steps.primary] : [])];
-  const reasons = all.map((s) => ('disabledReason' in s ? s.disabledReason : null)).filter((r): r is string => Boolean(r));
+  // One line per reason (B3 gives the offer step and Create Sales Order the same one).
+  const reasons = [...new Set(all.map((s) => ('disabledReason' in s ? s.disabledReason : null)).filter((r): r is string => Boolean(r)))];
   return (
     <header className="eq-panel eq-panel-pad eq-panel-in space-y-3" data-testid="sales-quotation-header">
       <div className="flex flex-wrap items-start gap-3">

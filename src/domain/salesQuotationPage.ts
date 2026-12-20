@@ -89,7 +89,8 @@ export type SalesStep =
   | { kind: 'flow'; action: SalesFlowSend; label: string }
   | { kind: 'offer'; step: SalesOfferStep; label: string; disabledReason: string | null }
   | { kind: 'copy'; label: string; disabledReason: string | null }
-  | { kind: 'sales_order'; label: string }
+  /** B3: disabled, with the server's reason, for a user who is not the Sales owner or a Sales manager. */
+  | { kind: 'sales_order'; label: string; disabledReason?: string | null }
   /** B2: record the customer's reply to the issued offer on their behalf (a customer not on the portal). */
   | { kind: 'customer_reply'; label: string }
   /** B2: the customer rejected the offer: close the quotation in Sales as lost. */
@@ -123,8 +124,13 @@ export interface SalesStepsInput {
   offerReady: boolean | null;
   /** Copy to new version is offered (the register's and the server's copy rules); with the reason it would be refused. */
   copy: { offered: boolean; blockedReason: string | null };
-  /** The Sales order can be created now. */
-  salesOrder: { canCreate: boolean; label: string };
+  /** The Sales order can be created now; blockedReason (B3): the server would refuse this user (not owner or manager). */
+  salesOrder: { canCreate: boolean; label: string; blockedReason?: string | null };
+  /**
+   * B3: the server's reason this user may not create, price or issue the offer (not the Sales owner or a Sales
+   * manager). Null or absent: they may, or the server did not say (it checks again on each step).
+   */
+  offerOwnerBlocked?: string | null;
   /** B2: the server's answer on the customer's reply (record it on their behalf, close as lost). Absent: neither. */
   customerReply?: { canRecord: boolean; canCloseAsLost: boolean } | null;
 }
@@ -146,6 +152,15 @@ export interface SalesSteps {
    * for the owner or whoever priced it, or why the draft is priced again first.
    */
   offerNote: string | null;
+}
+
+/**
+ * Why the header's offer step is disabled: B3 first (Create draft, Price and Issue are the Sales owner's or a Sales
+ * manager's; Approve pricing keeps its own D2 / B4 rule), then an Issue that is not ready.
+ */
+function offerStepDisabledReason(step: SalesOfferStep, input: SalesStepsInput): string | null {
+  if (step !== 'APPROVE' && input.offerOwnerBlocked) return input.offerOwnerBlocked;
+  return step === 'ISSUE' && input.offerReady !== true ? 'Not ready to issue yet. The Offer section says why.' : null;
 }
 
 /** The offer step the header offers, after the Approve pricing rule (D2): none while waiting, Price for REPRICE. */
@@ -172,7 +187,9 @@ export function salesQuotationSteps(input: SalesStepsInput): SalesSteps {
   // Waiting for a Sales manager to approve the pricing: the offer is the work, so nothing else takes the primary
   // place (a send stays beside it, never instead of the waiting line).
   let waitingForApproval = false;
-  if (input.salesOrder.canCreate) steps.push({ kind: 'sales_order', label: input.salesOrder.label });
+  if (input.salesOrder.canCreate) {
+    steps.push({ kind: 'sales_order', label: input.salesOrder.label, disabledReason: input.salesOrder.blockedReason ?? null });
+  }
   // B2: the offer is issued and waits for the customer: Sales records the reply, or closes a rejected one.
   if (input.customerReply?.canRecord) steps.push({ kind: 'customer_reply', label: RECORD_CUSTOMER_REPLY_LABEL });
   if (input.customerReply?.canCloseAsLost) steps.push({ kind: 'close_lost', label: CLOSE_AS_LOST_LABEL });
@@ -185,7 +202,7 @@ export function salesQuotationSteps(input: SalesStepsInput): SalesSteps {
         kind: 'offer',
         step,
         label: SALES_STEP_LABEL[step],
-        disabledReason: step === 'ISSUE' && input.offerReady !== true ? 'Not ready to issue yet. The Offer section says why.' : null,
+        disabledReason: offerStepDisabledReason(step, input),
       });
     }
   }

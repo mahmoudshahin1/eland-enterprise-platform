@@ -88,10 +88,13 @@ export interface V2PricingApprovalDto {
   refusedCode?: import('../domain/salesPricingApproval').SalesPricingRefusal | null;
 }
 
+/** B3: whether the signed-in user may create, price and issue the offer and create its Sales Order (Sales quotations). */
+export type V2OfferOwnerDto = import('../domain/salesOfferOwnerRule').SalesOfferOwnerView;
+
 export async function fetchV2Quotation(
   token: string,
   inquiryId: string
-): Promise<{ quotation: V2QuotationDto | null; pricingApproval?: V2PricingApprovalDto | null }> {
+): Promise<{ quotation: V2QuotationDto | null; pricingApproval?: V2PricingApprovalDto | null; offerOwner?: V2OfferOwnerDto | null }> {
   return request(token, `/${inquiryId}/quotation`);
 }
 

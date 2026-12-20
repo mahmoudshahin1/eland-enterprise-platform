@@ -10,6 +10,7 @@ import {
   groupReasons,
   limitReasonGroups,
   moneyLabel,
+  offerOwnerStepBlocked,
   quotationStatusLabel,
   readinessBadgeLabel,
   technicalOfferLabel,
@@ -71,6 +72,8 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
   }
 
   const approveView = approveStepView(step, pricingApproval);
+  // B3: Create draft, Price and Issue belong to the quotation's Sales owner or a Sales manager (the server's answer).
+  const ownerBlocked = offerOwnerStepBlocked(step, approveView, offer.offerOwner);
   const badge = readiness ? readinessBadgeLabel(step, readiness.ready) : null;
   const blockingGroups = groupReasons(readiness?.blockingReasons ?? []);
   const warningGroups = groupReasons(readiness?.warnings ?? []);
@@ -188,12 +191,18 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
             <p className="mb-4 text-sm text-slate-600">No quotation draft yet.</p>
           )}
 
+          {!hideNextStep && ownerBlocked && (
+            <p className="mb-2 text-xs text-slate-600" role="note" data-testid="v2-quotation-owner-only">
+              {ownerBlocked}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             {!hideNextStep && step === 'CREATE_DRAFT' && (
               <button
                 type="button"
                 data-testid="v2-quotation-create"
-                disabled={loading}
+                disabled={loading || Boolean(ownerBlocked)}
+                title={ownerBlocked ?? undefined}
                 onClick={() => void act(() => offer.runStep('CREATE_DRAFT'))}
                 className={primaryClass}
               >
@@ -209,7 +218,8 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
               <button
                 type="button"
                 data-testid="v2-quotation-price"
-                disabled={loading}
+                disabled={loading || Boolean(ownerBlocked)}
+                title={ownerBlocked ?? undefined}
                 onClick={() => void act(() => offer.runStep('PRICE'))}
                 className={primaryClass}
               >
@@ -236,7 +246,8 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
               <button
                 type="button"
                 data-testid="v2-quotation-issue"
-                disabled={loading || !readiness?.ready}
+                disabled={loading || !readiness?.ready || Boolean(ownerBlocked)}
+                title={ownerBlocked ?? undefined}
                 onClick={() => void act(() => offer.runStep('ISSUE'))}
                 className="rounded-none bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
               >

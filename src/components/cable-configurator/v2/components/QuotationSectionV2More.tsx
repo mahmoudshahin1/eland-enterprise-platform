@@ -1,14 +1,17 @@
 import React, { useState } from 'react';
 import { Download } from 'lucide-react';
 import { priceAgainOffered } from './quotationSectionSteps';
+import { salesOfferOwnerBlockedReason } from '../../../../domain/salesOfferOwnerRule';
 import type { V2QuotationOffer } from './useV2QuotationOffer';
 
 /**
- * The offer panel's More row (QuotationSectionV2): Price again (where the server allows it, D2), Return with a
+ * The offer panel's More row (QuotationSectionV2): Price again (where the server allows it, D2 and B3), Return with a
  * reason, Revise, and the draft PDF. `onDone` closes the row after a step went through.
  */
 export const OfferMoreActions: React.FC<{ offer: V2QuotationOffer; buttonClass: string; onDone: () => void }> = ({ offer, buttonClass, onDone }) => {
   const { quotation, pricingApproval, loading, step } = offer;
+  // B3: Price again is the Sales owner's or a Sales manager's on a Sales quotation (the server's answer).
+  const priceAgainBlocked = salesOfferOwnerBlockedReason(offer.offerOwner);
   const [returnReason, setReturnReason] = useState('');
   const [returnOpen, setReturnOpen] = useState(false);
 
@@ -23,7 +26,14 @@ export const OfferMoreActions: React.FC<{ offer: V2QuotationOffer; buttonClass: 
     <>
       <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2" data-testid="v2-quotation-more-actions">
         {priceAgainOffered(step, pricingApproval, quotation) && (
-          <button type="button" data-testid="v2-quotation-reprice" disabled={loading} onClick={() => void act(offer.priceAgain)} className={buttonClass}>
+          <button
+            type="button"
+            data-testid="v2-quotation-reprice"
+            disabled={loading || Boolean(priceAgainBlocked)}
+            title={priceAgainBlocked ?? undefined}
+            onClick={() => void act(offer.priceAgain)}
+            className={buttonClass}
+          >
             Price again
           </button>
         )}

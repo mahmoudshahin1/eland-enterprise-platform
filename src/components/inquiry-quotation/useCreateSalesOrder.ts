@@ -1,6 +1,9 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { portalLifecycleFromInquiry } from '../../domain/inquiryPortalLifecycle';
 import { CREATE_SALES_ORDER_LABEL, salesOrderReadiness, type SalesOrderReadiness } from '../../domain/salesOrderCreation';
+import { salesOfferOwnerBlockedReason, type SalesOfferOwnerView } from '../../domain/salesOfferOwnerRule';
+import { salesPricingApprovalApplies } from '../../domain/salesPricingApproval';
+import { fetchV2Quotation } from '../../services/v2QuotationApiService';
 import {
   createSalesOrderForInquiry,
   type CommercialInquiryDto,
@@ -49,8 +52,13 @@ export function useCreateSalesOrder(options: {
   jwtToken: string | null;
   isCustomer: boolean;
   onCreated: (order: CreatedSalesOrderDto) => void | Promise<void>;
+  /**
+   * B3: the server's answer on who creates this Sales quotation's Sales Order (the offer read carries it). Left out,
+   * the hook asks the server itself once the order could be created; null: the caller is still reading it.
+   */
+  ownerView?: SalesOfferOwnerView | null;
 }) {
-  const { inquiry, jwtToken, isCustomer, onCreated } = options;
+  const { inquiry, jwtToken, isCustomer, onCreated, ownerView } = options;
   const flow = useSalesOrderCreate({ jwtToken, onCreated });
 
   const readiness: SalesOrderReadiness | null = useMemo(() => {
@@ -73,14 +81,42 @@ export function useCreateSalesOrder(options: {
 
   const metadata = (inquiry?.commercialMetadata || {}) as Record<string, unknown>;
   const existingNumber = typeof metadata.salesOrderNumber === 'string' ? metadata.salesOrderNumber : null;
+  const canCreate = !isCustomer && readiness?.ready === true;
+  // Only a Sales quotation is covered (the server's scope), so an Eland (VIP) inquiry asks nothing more.
+  const salesQuotation = inquiry ? salesPricingApprovalApplies(inquiry) : false;
+  const askedOwnerView = useAskedOwnerView(jwtToken, inquiry?.id ?? null, canCreate && ownerView === undefined && salesQuotation);
 
   return {
     label: CREATE_SALES_ORDER_LABEL,
     /** Only internal users with a ready inquiry see the button. */
-    canCreate: !isCustomer && readiness?.ready === true,
+    canCreate,
+    /** B3: the server's reason this user may not create it (not the Sales owner or a Sales manager), else null. */
+    blockedReason: salesOfferOwnerBlockedReason(ownerView === undefined ? askedOwnerView : ownerView),
     existingNumber,
     busy: flow.busy,
     error: flow.error,
     create,
   };
+}
+
+/**
+ * B3: the server's answer on who may act on this quotation, read with the offer (GET /v2/inquiries/:id/quotation)
+ * when the screen does not already hold it. A failed read says nothing: the server still checks on Create Sales Order.
+ */
+function useAskedOwnerView(jwtToken: string | null, inquiryId: string | null, enabled: boolean): SalesOfferOwnerView | null {
+  const [view, setView] = useState<SalesOfferOwnerView | null>(null);
+  useEffect(() => {
+    setView(null);
+    if (!enabled || !jwtToken || !inquiryId) return;
+    let live = true;
+    fetchV2Quotation(jwtToken, inquiryId)
+      .then((read) => {
+        if (live) setView(read.offerOwner ?? null);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [jwtToken, inquiryId, enabled]);
+  return view;
 }

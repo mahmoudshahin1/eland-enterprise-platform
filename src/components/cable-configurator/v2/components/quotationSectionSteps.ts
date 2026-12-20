@@ -4,6 +4,7 @@
  */
 
 import { WAITING_FOR_SALES_MANAGER_TEXT } from '../../../../domain/salesPricingApproval';
+import { salesOfferOwnerBlockedReason, type SalesOfferOwnerView } from '../../../../domain/salesOfferOwnerRule';
 
 export type QuotationNextStep = 'CREATE_DRAFT' | 'PRICE' | 'APPROVE' | 'ISSUE' | 'DONE';
 
@@ -64,6 +65,19 @@ export function priceAgainOffered(
   if (step !== 'APPROVE' && step !== 'ISSUE') return false;
   if (step === 'ISSUE' && approval?.applies === true && quotation?.commercialApprovalStatus === 'APPROVED') return false;
   return true;
+}
+
+/**
+ * B3: on a Sales quotation, the server's reason this user may not press Create draft, Price (also Price again first)
+ * or Issue: they are not its Sales owner or a Sales manager. Null when the step is not one of those or the user may.
+ */
+export function offerOwnerStepBlocked(
+  step: QuotationNextStep,
+  approveView: ReturnType<typeof approveStepView>,
+  offerOwner: SalesOfferOwnerView | null | undefined
+): string | null {
+  const ownerStep = step === 'CREATE_DRAFT' || step === 'PRICE' || step === 'ISSUE' || approveView === 'REPRICE';
+  return ownerStep ? salesOfferOwnerBlockedReason(offerOwner) : null;
 }
 
 /**
