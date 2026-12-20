@@ -105,6 +105,8 @@ export const VipCableBuildPage: React.FC<VipCableBuildPageProps> = ({ token, gro
             onSubmit={() => void b.run('Sent for approval. The Technical Office manager is notified.', () => transitionCustomCableRequestApi(token, id, 'mark_cable_created'))}
             canAssign={b.canAssign}
             engineers={b.engineers}
+            assignLoading={b.assignLoading}
+            assignError={b.assignError}
             onAssign={(engineerUserId) =>
               void b.run(
                 `${cable.request.requestNumber} is assigned to ${b.engineers.find((e) => e.userId === engineerUserId)?.name ?? 'the engineer'}.`,

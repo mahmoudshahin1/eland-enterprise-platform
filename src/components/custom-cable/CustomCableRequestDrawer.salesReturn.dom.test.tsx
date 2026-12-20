@@ -2,6 +2,11 @@
  * B2, pressed in a real DOM (jsdom): the Sales drawer's "Return to Costing" and "Return to Technical Office" buttons.
  * Before the fix both posted to an action the route did not serve (404 "Unknown action"). The drawer is wired the
  * way the Sales queue wires it (onTransition = transitionCustomCableRequestApi); the server is a mocked fetch.
+ * This test mocks the server: it proves the drawer posts the right action and shows the server's answer, not that
+ * the server serves it. The regression proof for the route is src/server/customCableSalesReturnRoute.test.ts (and,
+ * against a database, customCableTakeAndSalesReturn.db.test.ts / customCableSalesReturnOwner.db.test.ts).
+ * B2 review: the drawer has no data on the inquiry's Sales holder or team, so it shows the buttons to every Sales
+ * user in a Sales state and relies on the server's refusal for a rep who may not return (shown, nothing moves).
  */
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -116,6 +121,20 @@ describe('B2: Sales return buttons in the custom cable drawer', { skip }, () => 
     assert.match(ui.text(), /Only Sales users can return a costed request\./);
     assert.ok(ui.button('Return to Costing'), 'the buttons stay for another try');
     assert.equal(state, 'CUSTOMER_NOTIFIED', 'nothing moved');
+    dom.calls.length = 0;
+    refuse = null;
+    await ui.unmount();
+  });
+
+  it('B2 review: a rep the server refuses (not the holder, not a Sales manager) sees the server\'s message', async () => {
+    state = 'SALES_READY';
+    refuse = { status: 403, error: 'Only the assigned Sales user or a Sales manager can do this.', code: 'FORBIDDEN' };
+    const ui = await mount(drawer(viaApi));
+    await ui.click(ui.button('Return to Technical Office'));
+    await ui.type(ui.host.querySelector('textarea')!, 'Armour changed.');
+    await ui.click(ui.host.querySelector<HTMLButtonElement>('[data-action="sales_return_to_to-confirm"]')!);
+    assert.match(ui.text(), /Only the assigned Sales user or a Sales manager can do this\./);
+    assert.equal(state, 'SALES_READY', 'nothing moved');
     dom.calls.length = 0;
     refuse = null;
     await ui.unmount();

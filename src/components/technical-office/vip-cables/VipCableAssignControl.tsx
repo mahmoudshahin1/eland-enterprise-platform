@@ -8,6 +8,10 @@ export interface VipCableAssignControlProps {
   /** Tech Lead / supervisor / administrator (the server decides; this only mirrors it). */
   canAssign: boolean;
   engineers: ReadonlyArray<{ userId: string; name: string }>;
+  /** GET /api/org/me or the engineer list is still loading: nothing is shown yet (no guessing). */
+  loading: boolean;
+  /** Why the user's scope or the engineer list could not be loaded. */
+  error: string | null;
   busy: boolean;
   onAssign: (engineerUserId: string) => void;
 }
@@ -16,8 +20,15 @@ export interface VipCableAssignControlProps {
  * B1: an unheld VIP cable is assigned, never self-claimed (the server refuses Take for everyone). A Tech Lead or
  * supervisor picks the engineer; everyone else sees that the cable waits for assignment.
  */
-export const VipCableAssignControl: React.FC<VipCableAssignControlProps> = ({ state, holderUserId, canAssign, engineers, busy, onAssign }) => {
-  if (!awaitsAssignment(state, holderUserId)) return null;
+export const VipCableAssignControl: React.FC<VipCableAssignControlProps> = ({ state, holderUserId, canAssign, engineers, loading, error, busy, onAssign }) => {
+  if (!awaitsAssignment(state, holderUserId) || loading) return null;
+  if (error) {
+    return (
+      <span role="alert" className="text-[12px] text-red-700" data-testid="vip-assign-error">
+        {error}
+      </span>
+    );
+  }
   if (canOfferTakeOrAssign(state, holderUserId, { canDistribute: canAssign }) && engineers.length > 0) {
     return (
       <select

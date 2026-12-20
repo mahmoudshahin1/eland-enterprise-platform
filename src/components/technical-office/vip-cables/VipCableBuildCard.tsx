@@ -31,6 +31,9 @@ export interface VipCableBuildCardProps {
   /** B1: Tech Lead / supervisor (mirrors the server); an unheld cable is assigned, never taken. */
   canAssign: boolean;
   engineers: ReadonlyArray<{ userId: string; name: string }>;
+  /** The assign control's data is still loading / could not be loaded. */
+  assignLoading: boolean;
+  assignError: string | null;
   onAssign: (engineerUserId: string) => void;
   onUpload: (file: File) => void;
   onUseDesign: (design: VipUploadedDesign) => void;
@@ -73,6 +76,8 @@ export const VipCableBuildCard: React.FC<VipCableBuildCardProps> = (props) => {
           holderUserId={r.holderUserId}
           canAssign={props.canAssign}
           engineers={props.engineers}
+          loading={props.assignLoading}
+          error={props.assignError}
           busy={busy}
           onAssign={props.onAssign}
         />

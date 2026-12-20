@@ -2,7 +2,8 @@
  * WP-G items 20, 21, 33, pressed in a real DOM (jsdom): the VIP Custom Cables list grouped by inquiry, and the
  * build page of one inquiry: Assign (B1: Take was always refused by the server and is gone), Rematch "Use this",
  * "Build new" with the parameters prefilled, the document reader that splits a file into cables, and the design
- * file upload. The server is a mocked fetch.
+ * file upload. The server is a mocked fetch. B1 review: while GET /api/org/me (or the engineer list) loads the assign
+ * control shows nothing, and a failed call is shown instead of a guess.
  */
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -52,6 +53,9 @@ async function choose(ui: Awaited<ReturnType<typeof mount>>, el: HTMLSelectEleme
 let taken = false;
 /** B1: whether the signed-in user is a Tech Lead / supervisor (GET /api/org/me). */
 let supervisor = false;
+/** B1 review: GET /api/org/me or GET /api/org/team-engineers answers with an error. */
+let orgMeFails = false;
+let engineersFail = false;
 const group = () => ({
   key: 'inq-9',
   inquiryId: 'inq-9',
@@ -89,7 +93,11 @@ function route(call: FetchCall) {
       },
     };
   }
+  if (method === 'GET' && url.endsWith('/api/org/me') && orgMeFails) return { status: 503, body: { error: 'Database is not configured.', code: 'DB_UNAVAILABLE' } };
   if (method === 'GET' && url.endsWith('/api/org/me')) return { body: { visibility: supervisor ? 'unrestricted' : 'own', isSupervisor: supervisor, coworkers: [] } };
+  if (method === 'GET' && url.endsWith('/api/org/team-engineers') && engineersFail) {
+    return { status: 500, body: { error: 'The engineer list failed on the server.', code: 'INTERNAL' } };
+  }
   if (method === 'GET' && url.endsWith('/api/org/team-engineers')) {
     return supervisor ? { body: { engineers: [{ userId: 'eng-1', name: 'Engineer One' }, { userId: 'eng-2', name: 'Engineer Two' }] } } : { status: 403, body: { error: 'Forbidden', code: 'FORBIDDEN' } };
   }
@@ -214,5 +222,66 @@ describe('VIP Custom Cables in the browser', { skip }, () => {
     assert.match(editorCard.getAttribute('aria-label') || '', /TCR-2026-002/);
     assert.match(ui.byTestId('vip-cable-editor').textContent || '', /Started from the parameters read from the document/);
     await ui.unmount();
+  });
+  it('B1 review: while GET /api/org/me loads, a Tech Lead sees neither the waiting line nor Assign; then Assign appears', async () => {
+    taken = false;
+    supervisor = true;
+    const realFetch = globalThis.fetch;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/api/org/me')) await held;
+      return realFetch(input, init);
+    }) as typeof fetch;
+    try {
+      const ui = await mount(<VipCableBuildPage token="tok" groupKey="inq-9" />);
+      assert.equal(ui.all('[data-testid="vip-cable-card"]').length, 2, 'the page itself has loaded');
+      assert.equal(ui.all('[data-testid="vip-awaits-assignment"]').length, 0, 'no waiting line while the scope loads');
+      assert.equal(ui.all('[data-testid="vip-assign"]').length, 0);
+      assert.equal(ui.all('[data-testid="vip-assign-error"]').length, 0);
+      release();
+      await ui.settle();
+      await ui.settle();
+      assert.equal(ui.all('[data-testid="vip-assign"]').length, 1, 'Assign once the scope and the engineers are loaded');
+      assert.equal(ui.all('[data-testid="vip-awaits-assignment"]').length, 0);
+      await ui.unmount();
+    } finally {
+      globalThis.fetch = realFetch;
+      supervisor = false;
+    }
+  });
+
+  it('B1 review: a failed engineer list is shown to the Tech Lead (not "no engineer available"); nothing is posted', async () => {
+    taken = false;
+    supervisor = true;
+    engineersFail = true;
+    const before = dom.calls.length;
+    try {
+      const ui = await mount(<VipCableBuildPage token="tok" groupKey="inq-9" />);
+      assert.match(ui.byTestId('vip-assign-error').textContent || '', /The engineer list failed on the server\./);
+      assert.equal(ui.all('[data-testid="vip-assign"]').length, 0);
+      assert.equal(ui.all('[data-testid="vip-awaits-assignment"]').length, 0);
+      assert.ok(!dom.calls.slice(before).some((c) => c.method === 'POST' && /\/(take|assign)$/.test(c.url)), 'nothing was posted');
+      await ui.unmount();
+    } finally {
+      engineersFail = false;
+      supervisor = false;
+    }
+  });
+
+  it('B1 review: a failed GET /api/org/me is shown instead of the waiting line', async () => {
+    taken = false;
+    orgMeFails = true;
+    try {
+      const ui = await mount(<VipCableBuildPage token="tok" groupKey="inq-9" />);
+      assert.match(ui.byTestId('vip-assign-error').textContent || '', /Database is not configured\./);
+      assert.equal(ui.all('[data-testid="vip-awaits-assignment"]').length, 0);
+      assert.equal(ui.all('[data-testid="vip-assign"]').length, 0);
+      await ui.unmount();
+    } finally {
+      orgMeFails = false;
+    }
   });
 });

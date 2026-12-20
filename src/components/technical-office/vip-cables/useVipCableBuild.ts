@@ -5,7 +5,7 @@ import type { CustomCableMatchPrefill } from '../../../domain/designBomCableMatc
 import { liveTopics } from '../../../domain/liveTopics';
 import { useLiveRefresh } from '../../../services/live/useLiveRefresh';
 import { fetchTeamEngineers } from '../../../services/orgStructureApiService';
-import { useOrgMe } from '../useOrgMe';
+import { useOrgMeState } from '../useOrgMe';
 
 export interface VipEditor {
   requestId: string;
@@ -25,19 +25,35 @@ export function useVipCableBuild(token: string, groupKey: string) {
   const [notice, setNotice] = useState<string | null>(null);
   const [editor, setEditor] = useState<VipEditor | null>(null);
   // B1: an unheld cable is assigned by the Tech Lead or a supervisor (self-claiming is disabled on the server).
-  const orgMe = useOrgMe(token || null);
-  const canAssign = Boolean(orgMe?.isSupervisor);
+  // While GET /api/org/me or the engineer list loads the assign control shows nothing; a failed call is shown.
+  const orgMe = useOrgMeState(token || null);
+  const canAssign = Boolean(orgMe.me?.isSupervisor);
   const [engineers, setEngineers] = useState<Array<{ userId: string; name: string }>>([]);
+  const [engineersSettled, setEngineersSettled] = useState(false);
+  const [engineersError, setEngineersError] = useState<string | null>(null);
   useEffect(() => {
     if (!canAssign || !token) return undefined;
     let cancelled = false;
+    setEngineersSettled(false);
+    setEngineersError(null);
     fetchTeamEngineers(token)
-      .then((list) => !cancelled && setEngineers(list))
-      .catch(() => !cancelled && setEngineers([]));
+      .then((list) => {
+        if (!cancelled) setEngineers(list);
+      })
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        setEngineers([]);
+        setEngineersError(flowErrorMessage(e, 'The engineers you can assign could not be loaded.'));
+      })
+      .finally(() => {
+        if (!cancelled) setEngineersSettled(true);
+      });
     return () => {
       cancelled = true;
     };
   }, [canAssign, token]);
+  const assignLoading = orgMe.loading || (canAssign && !engineersSettled);
+  const assignError = orgMe.error ? flowErrorMessage(orgMe.error, 'Your Technical Office scope could not be loaded.') : engineersError;
 
   const load = useCallback(async () => {
     if (!token || !groupKey) return;
@@ -90,5 +106,5 @@ export function useVipCableBuild(token: string, groupKey: string) {
       { reload: false }
     );
 
-  return { group, loading, busy, error, setError, notice, setNotice, editor, setEditor, load, run, openFromCandidate, canAssign, engineers };
+  return { group, loading, busy, error, setError, notice, setNotice, editor, setEditor, load, run, openFromCandidate, canAssign, engineers, assignLoading, assignError };
 }
