@@ -4,6 +4,7 @@ import { listUserNotifications, markAllNotificationsRead, markNotificationRead }
 import { drainEmailOutbox, listEmailOutbox, retryFailedEmail } from './emailOutboxService';
 import { DomainError } from '../platform/errors/domainError';
 import { MINIMUM_NOTIFICATION_EVENTS, WORKFLOW_HANDOFF_NOTIFICATION_EVENTS } from '../platform/notificationCatalog';
+import { refuseIfCompanyInactive } from './companyInactiveGuard';
 
 export const notificationRouter = Router();
 
@@ -28,6 +29,7 @@ notificationRouter.get('/catalog', async (req, res) => {
     if (!actor.id && !actor.email) {
       return res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
     }
+    if (await refuseIfCompanyInactive(actor, res)) return;
     res.json({
       events: [...MINIMUM_NOTIFICATION_EVENTS, ...WORKFLOW_HANDOFF_NOTIFICATION_EVENTS],
       note: 'Minimum in-app + email-queue catalog. Not an enterprise messaging platform.',
@@ -43,6 +45,7 @@ notificationRouter.get('/', async (req, res) => {
     if (!actor.id && !actor.email) {
       return res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
     }
+    if (await refuseIfCompanyInactive(actor, res)) return;
     const rows = await listUserNotifications(actor);
     res.json({
       notifications: rows.map((n) => ({
@@ -66,6 +69,7 @@ notificationRouter.get('/', async (req, res) => {
 notificationRouter.post('/:id/read', async (req, res) => {
   try {
     const actor = await actorFromRequest(req);
+    if (await refuseIfCompanyInactive(actor, res)) return;
     const row = await markNotificationRead(req.params.id, actor);
     res.json({ notification: row });
   } catch (err) {
@@ -76,6 +80,7 @@ notificationRouter.post('/:id/read', async (req, res) => {
 notificationRouter.post('/read-all', async (req, res) => {
   try {
     const actor = await actorFromRequest(req);
+    if (await refuseIfCompanyInactive(actor, res)) return;
     await markAllNotificationsRead(actor);
     res.json({ ok: true });
   } catch (err) {

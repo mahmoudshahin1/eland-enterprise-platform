@@ -573,4 +573,5 @@ src/components/sales-quotation/SalesQuotationCopyNotice.dom.test.tsx
 src/server/cableCatalogAccess.test.ts
 src/server/cableCatalogAccess.db.test.ts
 src/server/customerCompanyStatus.test.ts
+src/server/companyInactiveGuard.test.ts
 src/server/inactiveCompanyAccess.routes.db.test.ts

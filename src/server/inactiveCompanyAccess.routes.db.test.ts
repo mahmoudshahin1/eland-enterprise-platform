@@ -12,6 +12,8 @@ import { hashPassword } from '../domain/passwordService';
 import { randomTestPassword } from './testCredentials';
 import { ensureDefaultCustomerPortalPermissions, resolveCustomerPortalPermissions } from './customerPortalPermissions';
 import { identityAuthRouter } from './identityAuthRoutes';
+import { notificationRouter } from './notificationRoutes';
+import { liveRouter } from './live/liveRoutes';
 import { inquiriesRouter, quotationsRouter } from './commercialRoutes';
 import { customerPortalRouter } from './customerPortalRoutes';
 import { customerCableRequestRouter } from './customerCableRequestRoutes';
@@ -237,6 +239,8 @@ describe('A6 inactive company: company status controls access', { skip: !hasDb &
     app.use('/api/technical-office', technicalOfficeRouter);
     app.use('/api/rfq-intake', rfqIntakeRouter);
     app.use('/api/admin', adminCustomerRouter);
+    app.use('/api/notifications', notificationRouter);
+    app.use('/api/live', liveRouter);
     server = await new Promise<Server>((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });
@@ -318,6 +322,40 @@ describe('A6 inactive company: company status controls access', { skip: !hasDb &
     const actor = await resolveRequestActor(`Bearer ${singleSession.accessToken}`);
     assert.equal(actor.customerScopeStatus, 'none');
     assert.deepEqual(actor.customerMasterIds, []);
+  });
+
+  it('notifications, the live stream and /api/auth/me answer 403 COMPANY_INACTIVE for the INACTIVE company and 200 for an ACTIVE one', async () => {
+    // A6 review round 1, finding 1: these routes check neither company scope nor portal permission.
+    const inactiveToken = singleSession.accessToken;
+    const activeToken = await sessionToken(users.otherCompany.id, { userType: 'customer' });
+    const notificationRow = await getPrisma()!.userNotification.create({
+      data: { userAccountId: users.single.id, title: `A6 ${stamp}`, message: `A6 ${stamp}`, eventCode: 'A6_GUARD_TEST' },
+    });
+    const checks: Array<[string, RequestInit]> = [
+      ['/api/notifications', {}],
+      ['/api/notifications/catalog', {}],
+      [`/api/notifications/${notificationRow.id}/read`, { method: 'POST' }],
+      ['/api/notifications/read-all', { method: 'POST' }],
+      ['/api/auth/me', {}],
+      ['/api/live/stream', {}],
+    ];
+    for (const [path, init] of checks) {
+      const res = await request(path, inactiveToken, init);
+      const body = (await res.json()) as { error: string; code: string };
+      assert.equal(res.status, 403, `${init.method || 'GET'} ${path} must be 403 for the INACTIVE company`);
+      assert.equal(body.code, 'COMPANY_INACTIVE');
+      assert.equal(body.error, COMPANY_INACTIVE_SIGN_IN_MESSAGE);
+    }
+    const unread = await getPrisma()!.userNotification.findUniqueOrThrow({ where: { id: notificationRow.id } });
+    assert.equal(unread.readAt, null, 'the refused read changed nothing');
+    for (const [path, init] of checks.filter(([p]) => !p.includes(notificationRow.id) && p !== '/api/live/stream')) {
+      const res = await request(path, activeToken, init);
+      assert.equal(res.status, 200, `${init.method || 'GET'} ${path} must be 200 for an ACTIVE company`);
+    }
+    const controller = new AbortController();
+    const stream = await request('/api/live/stream', activeToken, { signal: controller.signal });
+    assert.equal(stream.status, 200, 'the live stream opens for an ACTIVE company');
+    controller.abort();
   });
 
   it('a session-token check with a fresh session also gets 403 (per-request hydration reads the company)', async () => {

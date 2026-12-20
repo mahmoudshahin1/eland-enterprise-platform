@@ -744,6 +744,14 @@ Which command seeds what:
   check (`src/server/customerPortalRoutes.ts`). A user of an INACTIVE company resolves to no company, so the P4 gate
   answers 403 on every customer endpoint, also for tokens issued before the deactivation (each request re-reads the
   database).
+- **Routes outside the company gate** (A6 review round 1): `GET /api/notifications`, `/catalog`, `POST /:id/read`,
+  `POST /read-all` (`src/server/notificationRoutes.ts`), `GET /api/auth/me` (`src/server/identityAuthRoutes.ts`) and
+  the live stream `GET /api/live/stream` (`src/server/live/liveRoutes.ts`) check neither company scope nor portal
+  permission, so they call `refuseIfCompanyInactive` (`src/server/companyInactiveGuard.ts`) and answer a customer of
+  an INACTIVE company with 403 `{ code: 'COMPANY_INACTIVE', error: "Your company account is inactive. Contact your
+  account manager." }` (fails closed if the check errors; staff are never refused). /me answering 403 lets the app
+  sign the user out with the clear message. An open live stream ends at its next re-check after the deactivation.
+  Gated customer endpoints keep the P4 answer (403, "no customer assignment"); they leak nothing.
 - **Sign-in and refresh** of a customer user whose company is INACTIVE (an ACTIVE link to an INACTIVE company and no
   ACTIVE link to an ACTIVE company) are refused with 403 `COMPANY_INACTIVE` and the message "Your company account is
   inactive. Contact your account manager." The check comes after the password, so only the account owner learns the

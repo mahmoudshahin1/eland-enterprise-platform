@@ -4,6 +4,7 @@ import { loginWithPassword, refreshSession, getMe, seedDevelopmentUsers, isDevel
 import { consumePasswordReset } from './identityAdminRepository';
 import { loginRateLimit } from './httpSecurity';
 import { getPrisma } from './db';
+import { refuseIfCompanyInactive } from './companyInactiveGuard';
 
 export const identityAuthRouter = Router();
 
@@ -79,6 +80,8 @@ identityAuthRouter.get('/me', async (req, res) => {
   if (!actor.id) {
     return res.status(401).json({ error: 'Invalid or expired session.', code: 'UNAUTHORIZED' });
   }
+  // A6: a customer of an INACTIVE company gets the clear message, so the app signs the user out with it.
+  if (await refuseIfCompanyInactive(actor, res)) return;
   try {
     const prisma = getPrisma();
     if (prisma) {
