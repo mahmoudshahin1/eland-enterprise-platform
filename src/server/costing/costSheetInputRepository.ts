@@ -197,9 +197,11 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
         }
         currency = v.currency || currency;
       } else {
-        // A missing price never stops the selling price: the material is costed at 0 and flagged.
+        // A missing price never stops the selling price: the material is costed at 0 and flagged (R13-0 item 6:
+        // the flag also reaches the cost gates, as loadErrors does for every other non-fatal engine condition).
         pricePerTonne = 0;
         warnings.push(`Missing price: ${code}. Costed at 0; please add an approved price.`);
+        loadErrors.push({ code: 'MISSING_PRICE', message: `Missing price: ${code}.`, materialCode: code });
       }
     }
     currencies.add(currency);

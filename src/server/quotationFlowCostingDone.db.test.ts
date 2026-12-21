@@ -634,6 +634,7 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     assert.ok(line.v2CurrentDrumPlanId, 'the line is costed and saved, not refused');
     const run = await prisma.costingRun.findUniqueOrThrow({ where: { id: line.costingRunId! } });
     assert.equal(Number(run.materialCost), 0);
+    assert.deepEqual(line.alarmCodes, ['ZERO_MATERIAL_COST']);
   });
 
   it('costs a copper cable when no copper rate is on the header or published for its metal price date, instead of refusing', async () => {
@@ -655,6 +656,7 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     assert.equal(done.stage, 'SALES');
     const line = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineIds[0] } });
     assert.ok(line.v2CurrentDrumPlanId, 'the line is costed and saved, not refused');
+    assert.deepEqual(line.alarmCodes, ['LME_NOT_PUBLISHED']);
   });
 
   it('a change of the header metal rates between the costing and the save is a conflict', () => {
@@ -690,6 +692,8 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     const prisma = getPrisma()!;
     const [one, two] = await prisma.commercialInquiryLine.findMany({ where: { id: { in: lineIds } }, orderBy: { lineNumber: 'asc' } });
     assert.ok(one.v2CurrentDrumPlanId && two.v2CurrentDrumPlanId, 'both lines are costed and saved, not refused');
+    assert.deepEqual(one.alarmCodes, []);
+    assert.deepEqual(two.alarmCodes, ['UNPRICED_RAW_MATERIAL']);
   });
 
   it('refuses, naming each line and why, and writes nothing', async () => {

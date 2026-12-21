@@ -50,6 +50,7 @@ export function computeCostSheetEstimate(input: CostSheetEstimateInput): CostShe
   });
 
   const lines: CostSheetLineBreakdown[] = [];
+  const priceAlarms: CostSheetGateError[] = [];
   let tot = 0;
   for (const b of input.bom) {
     const m = input.materials.find((x) => x.code === b.materialCode);
@@ -74,6 +75,7 @@ export function computeCostSheetEstimate(input: CostSheetEstimateInput): CostShe
       }
     }
     const mk = csMatKg(matCtx, m);
+    if (mk.ok === false) priceAlarms.push(mk.error);
     const costPerKg = mk.ok && Number.isFinite(mk.value) ? mk.value : 0;
     const v = b.kg * (1 + s) * costPerKg;
     tot += v;
@@ -151,6 +153,7 @@ export function computeCostSheetEstimate(input: CostSheetEstimateInput): CostShe
       marginMode: input.marginMode,
       margin: mg,
       ratesUsed,
+      priceAlarms,
     },
   };
 }

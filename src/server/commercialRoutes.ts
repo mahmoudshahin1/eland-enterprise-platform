@@ -78,17 +78,13 @@ import { resolveCustomerScope, assertCustomerBusinessScope, auditAmbiguousCustom
 import { isCustomerScopeForbidden } from './customerScopeGuard';
 import { respondIfCustomerInactiveForQuoting } from './customerCompanyStatus';
 import { assertCustomerPortalPermission } from './customerPortalPermissions';
-import {
-  deleteInquiryLineAttachment,
-  getInquiryLineAttachmentContent,
-  listInquiryLineAttachments,
-  upsertInquiryLineAttachment,
-} from './attachmentRepository';
 import { resolveLegacyInquiryParam } from './legacyInquiryNumber';
-import { assertLineOfInquiry } from './quotationFlowTechnicalRepository';
-import { LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET } from '../domain/inquiryLineAttachments';
-import { flowActorRoles } from '../domain/quotationFlow';
-import { actorMaySeeCostingTechnicalSheet, visibleLineAttachments } from './lineAttachmentVisibility';
+import {
+  deleteLineAttachmentForActor,
+  downloadLineAttachmentForActor,
+  listLineAttachmentsForActor,
+  uploadLineAttachmentForActor,
+} from './inquiryLineAttachmentService';
 import type { CreateQuotationInput } from '../domain/commercialDomain';
 
 /** Create and change requests (not reads) are Sales work: Finance and the others only view. */
@@ -615,43 +611,12 @@ inquiriesRouter.post('/:id/lines/:lineId/duplicate', async (req, res) => {
   }
 });
 
-/**
- * A line's attachments belong to the inquiry's owner/customer, same as the inquiry itself: confirm the line is
- * actually one of `:id`'s lines, then apply the same ownership check as `GET /:id`. Returns the inquiry on success,
- * or null after it has already written the right error response.
- */
-async function requireInquiryLineOwnership(req: any, res: any, actor: RequestActor) {
-  const inquiry = await getInquiryById(req.params.id);
-  if (!inquiry) {
-    res.status(404).json({ error: 'Inquiry not found.' });
-    return null;
-  }
-  try {
-    assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
-  } catch (err) {
-    if (err instanceof DomainError) {
-      res.status(403).json({ error: err.message, code: err.code });
-      return null;
-    }
-    throw err;
-  }
-  try {
-    await assertLineOfInquiry(req.params.id, req.params.lineId);
-  } catch (err: any) {
-    res.status(404).json({ error: err.message || 'Inquiry line not found.' });
-    return null;
-  }
-  return inquiry;
-}
-
 inquiriesRouter.get('/:id/lines/:lineId/attachments', async (req, res) => {
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    if (!(await requireInquiryLineOwnership(req, res, actor))) return;
-    const attachments = await listInquiryLineAttachments(req.params.lineId);
-    const visible = visibleLineAttachments(actor, attachments);
-    res.json({ attachments: visible });
+    const attachments = await listLineAttachmentsForActor(actor, req.params.id, req.params.lineId);
+    res.json({ attachments });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
@@ -663,12 +628,7 @@ inquiriesRouter.post('/:id/lines/:lineId/attachments', async (req, res) => {
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    if (!(await requireInquiryLineOwnership(req, res, actor))) return;
-    const body = req.body || {};
-    if (body.kind === LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET && !flowActorRoles(actor).technicalOffice) {
-      return res.status(403).json({ error: 'Only Technical Office may upload the Technical Sheet.', code: 'UNAUTHORIZED' });
-    }
-    const attachment = await upsertInquiryLineAttachment(req.params.lineId, body, actor);
+    const attachment = await uploadLineAttachmentForActor(actor, req.params.id, req.params.lineId, req.body || {});
     res.status(201).json({ attachment });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
@@ -683,11 +643,7 @@ inquiriesRouter.get('/:id/lines/:lineId/attachments/:attachmentId', async (req, 
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    if (!(await requireInquiryLineOwnership(req, res, actor))) return;
-    const kindFilter = actorMaySeeCostingTechnicalSheet(actor)
-      ? undefined
-      : { exclude: LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET };
-    const row = await getInquiryLineAttachmentContent(req.params.lineId, req.params.attachmentId, kindFilter);
+    const row = await downloadLineAttachmentForActor(actor, req.params.id, req.params.lineId, req.params.attachmentId);
     res.setHeader('Content-Type', row.mimeType);
     res.setHeader('Content-Disposition', `attachment; filename="${row.fileName.replace(/"/g, '')}"`);
     res.send(row.content);
@@ -702,15 +658,7 @@ inquiriesRouter.delete('/:id/lines/:lineId/attachments/:attachmentId', async (re
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    if (!(await requireInquiryLineOwnership(req, res, actor))) return;
-    if (!actorMaySeeCostingTechnicalSheet(actor)) {
-      const existing = await listInquiryLineAttachments(req.params.lineId);
-      const target = existing.find((a) => a.id === req.params.attachmentId);
-      if (target?.kind === LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET) {
-        return res.status(404).json({ error: 'Attachment not found.' });
-      }
-    }
-    const result = await deleteInquiryLineAttachment(req.params.lineId, req.params.attachmentId, actor);
+    const result = await deleteLineAttachmentForActor(actor, req.params.id, req.params.lineId, req.params.attachmentId);
     res.json(result);
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
