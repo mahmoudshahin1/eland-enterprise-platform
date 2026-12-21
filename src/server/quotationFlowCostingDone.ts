@@ -802,9 +802,13 @@ export async function prepareCostingDone(
 ): Promise<{ refusals: CostingDoneRefusal[] } | { prepared: PreparedCostingDone }> {
   const checks = await checkCostingDone(version, actor, { dryRun: false, wholeQuotation: true });
   if (checks.quotationRefusal) return { refusals: [{ lineNumber: 0, reason: checks.quotationRefusal }] };
-  // Non-blocking policy: persist all lines that have prepared plans/costing; lines with missing BOM/drums/prices
-  // emit ALARM warnings in the preview and never block Costing done from returning to Sales.
-  const lines = checks.lines.filter((l) => l.prepared).map((l) => ({ ...l.prepared!, costing: l.computed }));
+  // A line that failed its prepareLine check (no chosen/approved cable, unresolved BOM, no saved Cutting & Drums,
+  // an invalid cutting/drum plan, ...) still refuses the whole Costing done step, named with its existing message.
+  // A missing price, a zero cost or a missing drum price does not: costingLockRefusal no longer sets `reason` for
+  // those, so they stay ALARM warnings on the preview and never reach this filter.
+  const refusals = checks.lines.filter((l) => l.reason).map((l) => ({ lineNumber: l.lineNumber, reason: l.reason! }));
+  if (refusals.length > 0) return { refusals };
+  const lines = checks.lines.map((l) => ({ ...l.prepared!, costing: l.computed }));
   return { prepared: { inquiryId: version.id, inquiryNumber: version.inquiryNumber, lines, metal: checks.metal } };
 }
 

@@ -8,6 +8,8 @@ import { identityAuthRouter } from './identityAuthRoutes';
 import { adminIdentityRouter } from './adminIdentityRoutes';
 import { inquiriesRouter, quotationsRouter } from './commercialRoutes';
 import { masterDataRouter } from './masterDataRoutes';
+import { masterDataCutoverRouter } from './masterDataCutoverRoutes';
+import { marketMetalImportRouter } from './marketMetalImportRoutes';
 import { cableAuthorityRouter } from './cableAuthorityRoutes';
 import { postAiAssistant } from './aiAssistantHandler';
 import { seedDevelopmentUsers, isDevelopmentIdentitySeedAllowed, validateProductionAdminSeedPassword } from './identityService';
@@ -52,11 +54,13 @@ describe('Increment 12 B1 — Hardening gate', { skip: SEEDED.skip }, () => {
   let adminId = '';
   const suffix = `h1-${Date.now()}`;
   const prevResetFlag = process.env.ADMIN_RESET_TOKEN_IN_RESPONSE;
+  const prevAiFlag = process.env.ENABLE_AI_QUOTATION_ASSISTANT;
 
   before(async () => {
     const health = await checkDatabase();
     assert.equal(health.ok, true, health.error);
     process.env.ADMIN_RESET_TOKEN_IN_RESPONSE = 'true';
+    process.env.ENABLE_AI_QUOTATION_ASSISTANT = 'true';
     await seedDevelopmentUsers();
     const { resetSeedUserLoginState } = await import('./testNumberSequenceIsolation');
     const prisma = getPrisma();
@@ -68,6 +72,8 @@ describe('Increment 12 B1 — Hardening gate', { skip: SEEDED.skip }, () => {
     app.use('/api/inquiries', inquiriesRouter);
     app.use('/api/quotations', quotationsRouter);
     app.use('/api/master', masterDataRouter);
+    app.use('/api/master', masterDataCutoverRouter);
+    app.use('/api/master', marketMetalImportRouter);
     app.use('/api/cables', cableAuthorityRouter);
     app.post('/api/ai/assistant', postAiAssistant);
     const listening = await listen(app);
@@ -87,6 +93,8 @@ describe('Increment 12 B1 — Hardening gate', { skip: SEEDED.skip }, () => {
   after(async () => {
     if (prevResetFlag === undefined) delete process.env.ADMIN_RESET_TOKEN_IN_RESPONSE;
     else process.env.ADMIN_RESET_TOKEN_IN_RESPONSE = prevResetFlag;
+    if (prevAiFlag === undefined) delete process.env.ENABLE_AI_QUOTATION_ASSISTANT;
+    else process.env.ENABLE_AI_QUOTATION_ASSISTANT = prevAiFlag;
     await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
   });
 
@@ -451,6 +459,161 @@ describe('Increment 12 B1 — Hardening gate', { skip: SEEDED.skip }, () => {
       body: JSON.stringify({}),
     });
     assert.equal(missingPrompt.status, 400);
+  });
+
+  it('POST /api/ai/assistant is 404 when ENABLE_AI_QUOTATION_ASSISTANT is not enabled', async () => {
+    const prev = process.env.ENABLE_AI_QUOTATION_ASSISTANT;
+    delete process.env.ENABLE_AI_QUOTATION_ASSISTANT;
+    try {
+      const res = await json(base, '/api/ai/assistant', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ prompt: 'recommend a cable' }),
+      });
+      assert.equal(res.status, 404);
+    } finally {
+      if (prev === undefined) delete process.env.ENABLE_AI_QUOTATION_ASSISTANT;
+      else process.env.ENABLE_AI_QUOTATION_ASSISTANT = prev;
+    }
+  });
+
+  it('POST /api/ai/assistant refuses customer users even when enabled', async () => {
+    const prisma = getPrisma()!;
+    const role = await prisma.role.findUnique({ where: { code: 'CUSTOMER_USER' } });
+    assert.ok(role);
+    const pass = await hashPassword(PW_CUSTISO);
+    const custUser = await prisma.userAccount.create({
+      data: {
+        email: `cust-ai-${suffix}@iso.test`,
+        username: `cust-ai-${suffix}`,
+        fullName: 'Customer AI',
+        passwordHash: pass,
+        userType: 'customer',
+        customerId: `iso-ai-${suffix}`,
+      },
+    });
+    await prisma.userRole.create({ data: { userId: custUser.id, roleId: role.id } });
+    const loginCust = await json(base, '/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: custUser.email, password: PW_CUSTISO }),
+    });
+    assert.equal(loginCust.status, 200, loginCust.body.error);
+    const res = await json(base, '/api/ai/assistant', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${loginCust.body.accessToken}` },
+      body: JSON.stringify({ prompt: 'recommend a cable' }),
+    });
+    assert.equal(res.status, 403);
+    assert.equal(res.body.code, 'UNAUTHORIZED');
+  });
+});
+
+describe('D11: customer master-data allowlist replaces the blanket customer bypass', { skip: SEEDED.skip }, () => {
+  let base = '';
+  let server: http.Server;
+  let adminToken = '';
+  let customerToken = '';
+  let globalMaterialNumber = '';
+  const suffix = `d11-${Date.now()}`;
+  const pwCust = randomTestPassword('D11Cust');
+
+  before(async () => {
+    const health = await checkDatabase();
+    assert.equal(health.ok, true, health.error);
+    await seedDevelopmentUsers();
+    const prisma = getPrisma()!;
+
+    const cable = await prisma.cableMaster.create({
+      data: {
+        materialNumber: `D11-${suffix}`,
+        itemCode: `D11-ITEM-${suffix}`,
+        customerCode: 'GLOBAL',
+        description: 'D11 allowlist test cable',
+        diameter: 10,
+        weight: 100,
+        // visibilityScope left at its default (GLOBAL): visible to every customer catalog.
+      },
+    });
+    globalMaterialNumber = cable.materialNumber;
+
+    const role = await prisma.role.findUnique({ where: { code: 'CUSTOMER_USER' } });
+    assert.ok(role);
+    const custUser = await prisma.userAccount.create({
+      data: {
+        email: `cust-${suffix}@d11.test`,
+        username: `cust-${suffix}`,
+        fullName: 'D11 Customer',
+        passwordHash: await hashPassword(pwCust),
+        userType: 'customer',
+        customerId: `d11-cust-${suffix}`,
+      },
+    });
+    await prisma.userRole.create({ data: { userId: custUser.id, roleId: role.id } });
+
+    const app = express();
+    app.use(express.json());
+    app.use('/api/auth', identityAuthRouter);
+    app.use('/api/master', masterDataRouter);
+    app.use('/api/master', masterDataCutoverRouter);
+    app.use('/api/master', marketMetalImportRouter);
+    const listening = await listen(app);
+    server = listening.server;
+    base = listening.base;
+
+    const adminLogin = await json(base, '/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@energya.com', password: SEEDED.password('admin') }),
+    });
+    assert.equal(adminLogin.status, 200, adminLogin.body.error);
+    adminToken = adminLogin.body.accessToken;
+
+    const custLogin = await json(base, '/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: custUser.email, password: pwCust }),
+    });
+    assert.equal(custLogin.status, 200, custLogin.body.error);
+    customerToken = custLogin.body.accessToken;
+  });
+
+  after(async () => {
+    await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+  });
+
+  it('customer is refused (403) on every master-data route not on the allowlist', async () => {
+    const paths = ['/api/master/boms', '/api/master/raw-materials', '/api/master/sot-status', '/api/master/market-metals/imports'];
+    for (const path of paths) {
+      const res = await json(base, path, { headers: { Authorization: `Bearer ${customerToken}` } });
+      assert.equal(res.status, 403, path);
+      assert.equal(res.body.code, 'UNAUTHORIZED', path);
+    }
+  });
+
+  it('customer keeps allowlisted access: drums and cable read', async () => {
+    const drums = await json(base, '/api/master/drums', { headers: { Authorization: `Bearer ${customerToken}` } });
+    assert.equal(drums.status, 200, JSON.stringify(drums.body));
+    const cable = await json(base, `/api/master/cables/${globalMaterialNumber}`, {
+      headers: { Authorization: `Bearer ${customerToken}` },
+    });
+    assert.equal(cable.status, 200, JSON.stringify(cable.body));
+    const attachments = await json(base, `/api/master/cables/${globalMaterialNumber}/attachments`, {
+      headers: { Authorization: `Bearer ${customerToken}` },
+    });
+    assert.equal(attachments.status, 200, JSON.stringify(attachments.body));
+  });
+
+  it('GET cable attachments now requires sign-in (previously anonymous)', async () => {
+    const list = await json(base, `/api/master/cables/${globalMaterialNumber}/attachments`);
+    assert.equal(list.status, 401);
+    const byId = await json(base, `/api/master/cables/${globalMaterialNumber}/attachments/does-not-exist`);
+    assert.equal(byId.status, 401);
+  });
+
+  it('internal (non-customer) access to the non-allowlisted routes is unaffected', async () => {
+    const res = await json(base, '/api/master/boms', { headers: { Authorization: `Bearer ${adminToken}` } });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
   });
 });
 

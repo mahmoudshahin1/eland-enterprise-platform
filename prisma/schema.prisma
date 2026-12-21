@@ -1847,6 +1847,8 @@ model CommercialInquiryLine {
   costingCalculation     CostingCalculation? @relation(fields: [costingCalculationId], references: [id], onDelete: SetNull)
   materialCost           Decimal?
   materialCostCurrency   String?             @default("USD")
+  /// D12 pricing-alarm codes raised by this line's current costing (src/domain/pricingAlarms.ts); written at Costing done.
+  alarmCodes             Json?
 
   status    InquiryLineStatus @default(DRAFT)
   notes     String?
@@ -2154,6 +2156,14 @@ model CommercialQuotation {
   quotationApprovedBy     String?
   quotationApprovedAt     DateTime?
 
+  /// D12: the pricing-alarm approval recorded with the same Approve pricing action (quotationApprovedBy/At above are
+  /// its approver/time). Null fields mean no alarms were approval-required when it was given. A re-cost that changes
+  /// any line's live alarm set makes this stale (src/domain/pricingAlarms.ts#alarmApprovalMatches): Issue is refused
+  /// again until a Sales manager (of the quotation's region) or an Admin approves the new alarm set.
+  pricingAlarmApprovalReason   String?
+  pricingAlarmApprovedLineIds  Json?
+  pricingAlarmApprovedCodes    Json?
+
   /// STANDARD_WORKFLOW customer decision (Accept / Reject / Clarification). Additive — does not replace commitment.
   customerDecision       String?
   customerDecisionReason String?
@@ -2232,6 +2242,8 @@ model CommercialQuotationLine {
   pricingSnapshotId String?
   pricingSnapshot   CommercialPricingSnapshot?
   notes             String?
+  /// D12 pricing-alarm codes of this line: costing-side (Costing done) merged with pricing-side (Price); live.
+  alarmCodes        Json?
 
   /// V2 lineage pins (Task 05F)
   workflowChannel                 String?
@@ -2665,6 +2677,8 @@ model CommercialPricingSnapshot {
   approvedBy       String?
   approvedAt       DateTime?
   createdAt        DateTime                @default(now())
+  /// D12 pricing-alarm codes frozen at Price time (cost-side + price-side merged); historical, not rewritten later.
+  alarmCodes       Json?
 
   financialOfferProductLines FinancialOfferProductLine[]
 
@@ -2702,6 +2716,9 @@ model UserAccount {
   company                         String?
   reportToUserId                  String?
   isTechnicalOfficeDepartmentHead Boolean @default(false)
+  /// D8: Admin-only flag, audited (src/server/identityAdminRepository.ts). Head-of-Sales scope = Admin or this flag;
+  /// no managedRegions-count heuristic, no name/email comparison. Additive migration leaves it false for everyone.
+  isHeadOfSales                   Boolean @default(false)
   /// Legacy/denormalized customer key. Canonical scope is CustomerUser → Customer (B2).
   customerId                      String?
   passwordHash        String

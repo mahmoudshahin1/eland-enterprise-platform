@@ -19,12 +19,18 @@ function getGenAI(): GoogleGenAI {
 }
 
 export async function postAiAssistant(req: Request, res: Response) {
+  if (process.env.ENABLE_AI_QUOTATION_ASSISTANT !== 'true') {
+    return res.status(404).json({ error: 'Not found.' });
+  }
   const actor = await resolveRequestActor(req.headers.authorization);
   if (!actor.id && !actor.email && !actor.name) {
     return res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
   }
+  if (actor.userType === 'customer') {
+    return res.status(403).json({ error: 'Customer users cannot use the AI Assistant.', code: 'UNAUTHORIZED' });
+  }
   try {
-    const { prompt, context } = req.body;
+    const { prompt } = req.body;
     if (!prompt) {
       return res.status(400).json({ error: 'Prompt is required' });
     }
@@ -33,20 +39,19 @@ export async function postAiAssistant(req: Request, res: Response) {
     const systemInstruction = `
 You are the AI Engineering & Quotation Assistant for Energya Connect Platform (Energya Cables / Elsewedy Helal).
 You are a senior cable manufacturing engineer and pricing specialist.
-You assist B2B customers and internal teams with:
+You assist internal teams with:
 - Cable configuration & selection (MV 11kV-33kV, LV 1kV, HV 66kV-220kV, Control Cables)
 - Automatic Cable Code generation according to IEC 60502 standards (e.g., MV-33KV-CU-3C-240-XLPE-PVC-SWA-PVC)
 - Drum size optimization and waste minimization advice
-- Metal commodity price impact (Copper LME $9,250/MT, Aluminum LME $2,480/MT)
 - Technical data sheet (TDS) recommendations for soil, duct, or tray installations
 - Direct B2B quotation budgetary suggestions
 
-Keep your responses structured, concise, professional, and formatted in clear markdown. Provide exact cable code recommendations where relevant.
+Keep your responses structured, concise, professional, and formatted in clear markdown. Provide exact cable code recommendations where relevant. You are not given current metal commodity prices: do not state or estimate a Copper or Aluminum LME price.
 `;
 
     const response = await ai.models.generateContent({
       model: 'gemini-3.6-flash',
-      contents: `Context: ${JSON.stringify(context || {})}\n\nUser Question: ${prompt}`,
+      contents: `User Question: ${prompt}`,
       config: {
         systemInstruction,
         temperature: 0.7,

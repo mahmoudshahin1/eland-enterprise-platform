@@ -135,7 +135,8 @@ async function requireWriteAuth(req: { headers: { authorization?: string } }, re
 async function requireMasterReadAuth(
   req: { headers: { authorization?: string } },
   res: { status: (n: number) => { json: (b: unknown) => unknown } },
-  message = 'Sign in is required to view master data.'
+  message = 'Sign in is required to view master data.',
+  resource?: 'DRUMS' | 'CABLES'
 ) {
   const actor = await actorFromRequest(req);
   if (!actor.id && !actor.email && !actor.name) {
@@ -143,7 +144,7 @@ async function requireMasterReadAuth(
     return null;
   }
   try {
-    assertCanViewMasterDataCatalog(actor);
+    assertCanViewMasterDataCatalog(actor, resource);
   } catch (err) {
     if (err instanceof DomainError) {
       const status = /sign in/i.test(err.message) ? 401 : 403;
@@ -292,7 +293,7 @@ masterDataRouter.get('/cables', async (req, res) => {
 });
 
 masterDataRouter.get('/cables/:materialNumber', async (req, res) => {
-  const actor = await requireMasterReadAuth(req, res, 'Sign in is required to view Cable Master.');
+  const actor = await requireMasterReadAuth(req, res, 'Sign in is required to view Cable Master.', 'CABLES');
   if (!actor) return;
   try {
     const cable = await getCable(req.params.materialNumber, {
@@ -356,7 +357,13 @@ masterDataRouter.put('/cables/:materialNumber', async (req, res) => {
 });
 
 masterDataRouter.get('/cables/:materialNumber/attachments', async (req, res) => {
+  const actor = await requireMasterReadAuth(req, res, 'Sign in is required to view Cable Master.', 'CABLES');
+  if (!actor) return;
   try {
+    const cable = await getCable(req.params.materialNumber, {
+      customerMasterIds: actor.userType === 'customer' ? actor.customerMasterIds ?? [] : null,
+    });
+    if (!cable) return res.status(404).json({ error: 'Cable not found.' });
     const attachments = await listCableMasterAttachments(req.params.materialNumber);
     res.json({ attachments });
   } catch (err) {
@@ -379,7 +386,13 @@ masterDataRouter.post('/cables/:materialNumber/attachments', async (req, res) =>
 });
 
 masterDataRouter.get('/cables/:materialNumber/attachments/:attachmentId', async (req, res) => {
+  const actor = await requireMasterReadAuth(req, res, 'Sign in is required to view Cable Master.', 'CABLES');
+  if (!actor) return;
   try {
+    const cable = await getCable(req.params.materialNumber, {
+      customerMasterIds: actor.userType === 'customer' ? actor.customerMasterIds ?? [] : null,
+    });
+    if (!cable) return res.status(404).json({ error: 'Cable not found.' });
     const row = await getCableMasterAttachmentContent(req.params.materialNumber, req.params.attachmentId);
     res.setHeader('Content-Type', row.mimeType);
     res.setHeader('Content-Disposition', `attachment; filename="${row.fileName.replace(/"/g, '')}"`);
@@ -867,7 +880,7 @@ masterDataRouter.post('/raw-material-prices/import/commit', async (req, res) => 
 });
 
 masterDataRouter.get('/drums', async (req, res) => {
-  const actor = await requireMasterReadAuth(req, res, 'Sign in is required to view drums.');
+  const actor = await requireMasterReadAuth(req, res, 'Sign in is required to view drums.', 'DRUMS');
   if (!actor) return;
   try {
     res.json({ drums: await listDrums() });

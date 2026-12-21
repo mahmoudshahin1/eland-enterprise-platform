@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import {
   SALES_OWNER_CHANGE_KEY,
   decideSalesOwners,
@@ -126,6 +126,12 @@ export async function salesTeamRegions(db: Prisma.TransactionClient, userId: str
     select: { team: { select: { marketRegion: true } } },
   });
   return [...new Set(rows.map((r) => r.team.marketRegion).filter((r): r is NonNullable<typeof r> => Boolean(r)))];
+}
+
+/** D8: Head of Sales scope = Admin or this flag; no managedRegions-count heuristic, no name/email comparison. */
+export async function isUserHeadOfSales(db: Prisma.TransactionClient | PrismaClient, userId: string): Promise<boolean> {
+  const row = await db.userAccount.findUnique({ where: { id: userId }, select: { isHeadOfSales: true } });
+  return Boolean(row?.isHeadOfSales);
 }
 
 /** Every version's path row names this Sales user (the "mine" list, the dashboards and the notifications read it). */

@@ -68,7 +68,7 @@ function prismaOrThrow() {
 const effectiveOn = (r: { effectiveFrom: Date | null; effectiveTo: Date | null }, d: Date) =>
   (!r.effectiveFrom || r.effectiveFrom <= d) && (!r.effectiveTo || r.effectiveTo >= d);
 
-function metalOf(rm: { metalType: string; pricingCategory: string; code?: string | null; description?: string | null }): 'AL' | 'CU' | '' {
+export function metalOf(rm: { metalType: string; pricingCategory: string; code?: string | null; description?: string | null }): 'AL' | 'CU' | '' {
   const t = (rm.metalType || '').toUpperCase();
   if (t === 'ALUMINIUM' || rm.pricingCategory === 'MARKET_METAL_ALUMINIUM') return 'AL';
   if (t === 'COPPER' || rm.pricingCategory === 'MARKET_METAL_COPPER') return 'CU';

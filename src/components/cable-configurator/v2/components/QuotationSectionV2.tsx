@@ -3,6 +3,7 @@ import { internalOfferReference } from '../../../../domain/quotationDraftNumber'
 import { Badge } from '../../../ui/Badge';
 import { AlertCircle, CheckCircle2, Download, FileText, MoreHorizontal, RefreshCw } from 'lucide-react';
 import { readFlowLockMeta } from '../../../../domain/quotationFlow';
+import { pricingAlarmLabel } from '../../../../domain/pricingAlarms';
 import {
   approveStepView,
   approveWaitingText,
@@ -54,9 +55,10 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ offer, h
   offer ? <QuotationSectionV2View offer={offer} hideNextStep={hideNextStep} /> : <OwnOfferSection {...own} />;
 
 const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?: boolean }> = ({ offer, hideNextStep = false }) => {
-  const { quotation, pricingApproval, readiness, loading, error, message, step, waitingForCosting } = offer;
+  const { quotation, pricingApproval, pricingAlarm, readiness, loading, error, message, step, waitingForCosting } = offer;
   const [moreOpen, setMoreOpen] = useState(false);
   const [showAllReasons, setShowAllReasons] = useState(false);
+  const [alarmReason, setAlarmReason] = useState('');
 
   /** A step from the panel; on success the More row closes. */
   const act = async (fn: () => Promise<boolean>) => {
@@ -83,6 +85,9 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
   const grandTotal = quotation ? moneyLabel(quotation.sellingPrice, quotation.currency) : null;
   const showTotals = Boolean(quotation && grandTotal && (step === 'APPROVE' || step === 'ISSUE' || step === 'DONE'));
   const technical = quotation ? technicalOfferLabel(quotation.technicalOfferStatus) : null;
+  // D12: the pricing alarms of this quotation (empty/null for an Eland VIP inquiry, or an older server).
+  const alarmApprovalNeeded = Boolean(pricingAlarm?.approvalRequiredLines.length) && pricingAlarm?.approved === false;
+  const alarmReasonValid = alarmReason.trim().length >= 10;
 
   const primaryClass =
     'rounded-none bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50';
@@ -191,6 +196,41 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
             <p className="mb-4 text-sm text-slate-600">No quotation draft yet.</p>
           )}
 
+          {!hideNextStep && pricingAlarm && (pricingAlarm.hardBlockedLines.length > 0 || pricingAlarm.approvalRequiredLines.length > 0) && (
+            <div className="mb-3 rounded-none border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900" data-testid="v2-quotation-pricing-alarms">
+              {pricingAlarm.hardBlockedLines.length > 0 && (
+                <div className="mb-1">
+                  <span className="font-medium">Blocks issue, no override: </span>
+                  {pricingAlarm.hardBlockedLines
+                    .map((l) => `Line ${l.lineNumber}: ${l.codes.map(pricingAlarmLabel).join(' ')}`)
+                    .join(' · ')}
+                </div>
+              )}
+              {pricingAlarm.approvalRequiredLines.length > 0 && (
+                <div>
+                  <span className="font-medium">Needs a Sales manager or Admin's approval before issue: </span>
+                  {pricingAlarm.approvalRequiredLines
+                    .map((l) => `Line ${l.lineNumber}: ${l.codes.map(pricingAlarmLabel).join(' ')}`)
+                    .join(' · ')}
+                </div>
+              )}
+              {alarmApprovalNeeded && approveView === 'BUTTON' && (
+                <div className="mt-2">
+                  <label className="mb-1 block font-medium" htmlFor="v2-quotation-alarm-reason">
+                    Reason for approving with these alarms (at least 10 characters)
+                  </label>
+                  <textarea
+                    id="v2-quotation-alarm-reason"
+                    data-testid="v2-quotation-alarm-reason"
+                    value={alarmReason}
+                    onChange={(e) => setAlarmReason(e.target.value)}
+                    rows={2}
+                    className="w-full rounded-none border border-amber-300 p-2 text-xs"
+                  />
+                </div>
+              )}
+            </div>
+          )}
           {!hideNextStep && ownerBlocked && (
             <p className="mb-2 text-xs text-slate-600" role="note" data-testid="v2-quotation-owner-only">
               {ownerBlocked}
@@ -235,8 +275,8 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
               <button
                 type="button"
                 data-testid="v2-quotation-approve"
-                disabled={loading}
-                onClick={() => void act(() => offer.runStep('APPROVE'))}
+                disabled={loading || (alarmApprovalNeeded && !alarmReasonValid)}
+                onClick={() => void act(() => offer.runStep('APPROVE', { alarmApprovalReason: alarmReason }))}
                 className={primaryClass}
               >
                 {V2_QUOTATION_APPROVE_PRICING_LABEL}

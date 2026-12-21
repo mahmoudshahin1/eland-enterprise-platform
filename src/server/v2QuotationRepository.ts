@@ -66,6 +66,16 @@ import {
   V2_QUOTATION_WORKFLOW_CHANNEL,
 } from '../domain/v2QuotationService';
 import { calculateCommercialSellingPrice } from '../domain/commercialPricingEngine';
+import {
+  alarmApprovalMatches,
+  approvalRequiredAlarms,
+  approvalRequiredLineSnapshot,
+  asAlarmCodeArray,
+  hasHardBlockAlarm,
+  isPricingAlarmHardBlock,
+  mergeAlarmCodes,
+  pricingAlarmLabel,
+} from '../domain/pricingAlarms';
 import { loadPricingResolutionContext, toStoredPricingRule } from './commercialPricingRepository';
 import { V2_COSTING_WORKFLOW_CHANNEL } from '../domain/v2CostingRequestService';
 import { evaluateMissingSnapshotForCalculation } from '../domain/importedCableCalculationAuthority';
@@ -818,6 +828,16 @@ export async function persistV2QuotationPricing(
     if (result.approvalRequired) hasApprovalRequired = true;
     totalSelling += result.finalSellingPrice;
 
+    const inqLine = line.inquiryLineId
+      ? await prisma.commercialInquiryLine.findUnique({
+          where: { id: line.inquiryLineId },
+          select: { drumType: true, cuttingLengthMeters: true, requestedQuantity: true, alarmCodes: true },
+        })
+      : null;
+    // D12: this line's cost-side alarms (Costing done, src/domain/pricingAlarms.ts) merged with the engine's own
+    // price-side alarms (ZERO_MATERIAL_COST, ZERO_SELLING_PRICE, FALLBACK_0PCT_MARGIN) from this Price.
+    const lineAlarmCodes = mergeAlarmCodes(asAlarmCodeArray(inqLine?.alarmCodes), result.alarms);
+
     await write((db) => db.commercialPricingSnapshot.upsert({
       where: { quotationLineId: line.id },
       create: {
@@ -845,6 +865,7 @@ export async function persistV2QuotationPricing(
         pricingStatus: result.approvalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
         approvalRequired: result.approvalRequired,
         approvalReason: result.approvalReason,
+        alarmCodes: lineAlarmCodes as unknown as Prisma.InputJsonValue,
         ...pricingSnapshotFreightAtCostData(freightAtCost),
       },
       update: {
@@ -866,17 +887,11 @@ export async function persistV2QuotationPricing(
         pricingStatus: result.approvalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
         approvalRequired: result.approvalRequired,
         approvalReason: result.approvalReason,
+        alarmCodes: lineAlarmCodes as unknown as Prisma.InputJsonValue,
         ...pricingSnapshotFreightAtCostData(freightAtCost),
         ...repriceClears.lineSnapshot,
       },
     }));
-
-    const inqLine = line.inquiryLineId
-      ? await prisma.commercialInquiryLine.findUnique({
-          where: { id: line.inquiryLineId },
-          select: { drumType: true, cuttingLengthMeters: true, requestedQuantity: true },
-        })
-      : null;
 
     await write((db) => db.commercialQuotationLine.update({
       where: { id: line.id },
@@ -886,6 +901,7 @@ export async function persistV2QuotationPricing(
         costingCalculationId: readinessLine?.costingCalculation?.id || line.costingCalculationId,
         sellingPrice: result.finalSellingPrice,
         commercialStatus: result.approvalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
+        alarmCodes: lineAlarmCodes as unknown as Prisma.InputJsonValue,
         ...(inqLine?.drumType ? { drumType: inqLine.drumType } : {}),
         ...(inqLine?.cuttingLengthMeters ? { cuttingLengthMeters: inqLine.cuttingLengthMeters } : {}),
         ...(inqLine?.requestedQuantity ? { drumQuantity: inqLine.requestedQuantity } : {}),
@@ -975,7 +991,11 @@ function assertSalesRequestNotCancelledByCustomer(inquiry: { salesOutcome?: stri
   }
 }
 
-export async function approveV2Quotation(inquiryId: string, actor: RequestActor) {
+export async function approveV2Quotation(
+  inquiryId: string,
+  actor: RequestActor,
+  options?: { alarmApprovalReason?: string }
+) {
   assertCanApproveQuotation(actor);
   const scoped = await loadV2InquiryScoped(inquiryId, actor);
   assertSalesRequestNotCancelledByCustomer(scoped);
@@ -994,6 +1014,17 @@ export async function approveV2Quotation(inquiryId: string, actor: RequestActor)
     throwCode(readiness.blockingReasons.join('; '), 'QUOTATION_NOT_READY');
   }
 
+  // D12: on an internal/Sales quotation, approving pricing that carries an approval-required alarm needs a reason
+  // (at least 10 characters); the reason, the approver/time (above) and the approved lines/codes are stored with
+  // this same approval. Eland (VIP) is not covered (pricingRule.applies is false for it).
+  const approvalRequiredSnapshot = pricingRule.applies
+    ? approvalRequiredLineSnapshot(quotation.lines.map((l) => ({ id: l.id, alarmCodes: (l as { alarmCodes?: unknown }).alarmCodes })))
+    : [];
+  const alarmApprovalReason = options?.alarmApprovalReason?.trim() || '';
+  if (approvalRequiredSnapshot.length > 0 && alarmApprovalReason.length < 10) {
+    throwCode('A reason of at least 10 characters is required to approve pricing with alarms.', 'BUSINESS_RULE_REQUIRED');
+  }
+
   const prisma = requirePrisma();
   const approvedAt = new Date();
   // One transaction on the locked quotation row: a Price that lands between the check above and these writes either
@@ -1007,6 +1038,16 @@ export async function approveV2Quotation(inquiryId: string, actor: RequestActor)
     }
     // Re-checked through the transaction on the locked row; Eland (VIP) is not covered, so nothing to re-check.
     if (pricingRule.applies) await assertCanApproveSalesPricing(scoped.id, locked, actor, tx);
+    // D12: recomputed on the locked row, not the pre-lock read, so a re-cost that lands between them is what is
+    // actually approved and stored (never a stale, already-superseded alarm set).
+    const lockedAlarmSnapshot = pricingRule.applies
+      ? approvalRequiredLineSnapshot(locked.lines.map((l) => ({ id: l.id, alarmCodes: (l as { alarmCodes?: unknown }).alarmCodes })))
+      : [];
+    if (lockedAlarmSnapshot.length > 0 && alarmApprovalReason.length < 10) {
+      throwCode('A reason of at least 10 characters is required to approve pricing with alarms.', 'BUSINESS_RULE_REQUIRED');
+    }
+    const lockedAlarmLineIds = lockedAlarmSnapshot.map((l) => l.lineId);
+    const lockedAlarmCodes = mergeAlarmCodes(...lockedAlarmSnapshot.map((l) => l.codes));
     for (const line of locked.lines) {
       if (line.pricingSnapshot) {
         await tx.commercialPricingSnapshot.update({
@@ -1032,6 +1073,9 @@ export async function approveV2Quotation(inquiryId: string, actor: RequestActor)
         quotationApprovedAt: approvedAt,
         technicalOfferStatus: 'READY',
         commercialOfferStatus: 'READY',
+        pricingAlarmApprovalReason: lockedAlarmSnapshot.length > 0 ? alarmApprovalReason : null,
+        pricingAlarmApprovedLineIds: asJson(lockedAlarmLineIds),
+        pricingAlarmApprovedCodes: asJson(lockedAlarmCodes),
       },
       include: { lines: { include: { pricingSnapshot: true } } },
     });
@@ -1406,6 +1450,30 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
   }
   if (!quotation.quotationApprovedAt) {
     throwCode('Quotation must be approved before issue.', 'BUSINESS_RULE_REQUIRED');
+  }
+
+  // D12: pricing-alarm hard blocks and approval, on internal/Sales quotations only. Eland (VIP) issues are not covered.
+  if (salesPricingApprovalApplies(inquiry)) {
+    const liveAlarmCodes = quotation.lines.flatMap((l) => asAlarmCodeArray((l as { alarmCodes?: unknown }).alarmCodes));
+    if (hasHardBlockAlarm(liveAlarmCodes)) {
+      const labels = Array.from(new Set(liveAlarmCodes.filter(isPricingAlarmHardBlock).map(pricingAlarmLabel)));
+      throwCode(`Quotation is not ready to issue: ${labels.join(' ')}`, 'QUOTATION_NOT_READY');
+    }
+    const approvalRequiredSnapshot = approvalRequiredLineSnapshot(
+      quotation.lines.map((l) => ({ id: l.id, alarmCodes: (l as { alarmCodes?: unknown }).alarmCodes }))
+    );
+    if (approvalRequiredSnapshot.length > 0) {
+      const stored = {
+        lineIds: (quotation as { pricingAlarmApprovedLineIds?: unknown }).pricingAlarmApprovedLineIds,
+        codes: (quotation as { pricingAlarmApprovedCodes?: unknown }).pricingAlarmApprovedCodes,
+      };
+      if (!alarmApprovalMatches(stored, approvalRequiredSnapshot)) {
+        throwCode(
+          'Quotation pricing has alarms that need approval by a Sales manager of this region or an Admin before issue. Approve the pricing again.',
+          'QUOTATION_NOT_READY'
+        );
+      }
+    }
   }
 
   await attachMissingLineTds(inquiryId, actor).catch(() => []);

@@ -20,7 +20,7 @@ import {
   userNames,
   type SalesListFilter,
 } from './quotationFlowService';
-import { salesTeamRegions } from './quotationSalesOwnerRepository';
+import { isUserHeadOfSales, salesTeamRegions } from './quotationSalesOwnerRepository';
 
 const TREND_DAYS = 20;
 const TURNAROUND_DAYS = 30;
@@ -49,7 +49,9 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
   const team = isSalesManager(actor);
   const isAdmin = [...(actor.roles || []), actor.role || ''].map((r) => String(r).toUpperCase()).includes('SYSTEM_ADMINISTRATOR');
   const managedRegions = team && !isAdmin ? await salesTeamRegions(prisma, who.id) : [];
-  const isHeadOfSales = isAdmin || (team && (managedRegions.length === 0 || managedRegions.length >= MARKET_REGIONS.length));
+  // D8: Head of Sales scope is Admin or the explicit UserAccount.isHeadOfSales flag only; no managed-region-count
+  // heuristic, no name/email comparison.
+  const isHeadOfSales = isAdmin || (team && (await isUserHeadOfSales(prisma, who.id)));
   const regionFilter: Prisma.CommercialInquiryWhereInput =
     team && !isHeadOfSales ? { marketRegion: { in: managedRegions } } : {};
   const scope = team ? 'all' : 'mine';
