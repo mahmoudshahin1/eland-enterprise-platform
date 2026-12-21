@@ -13,6 +13,7 @@ import {
   type OfferToleranceLine,
 } from '../domain/commercialOfferDocument';
 import { attachMissingLineTds } from './lineTdsAttachment';
+import { visibleLineAttachments } from './lineAttachmentVisibility';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { ACTIVE_COMPANY_LINK, assertCustomerActiveForQuoting } from './customerCompanyStatus';
@@ -274,7 +275,7 @@ async function loadLineReadinessInputs(
             finalSellingPrice: quotationLine.pricingSnapshot.finalSellingPrice,
           }
         : null,
-      attachments: (line.attachments || []).map((a) => ({
+      attachments: visibleLineAttachments(actor, line.attachments || []).map((a) => ({
         ...a,
         createdAt: a.createdAt instanceof Date ? a.createdAt.toISOString() : String(a.createdAt),
       })) as InquiryLineAttachmentSummary[],

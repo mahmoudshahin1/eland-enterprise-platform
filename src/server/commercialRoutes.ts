@@ -88,6 +88,7 @@ import { resolveLegacyInquiryParam } from './legacyInquiryNumber';
 import { assertLineOfInquiry } from './quotationFlowTechnicalRepository';
 import { LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET } from '../domain/inquiryLineAttachments';
 import { flowActorRoles } from '../domain/quotationFlow';
+import { actorMaySeeCostingTechnicalSheet, visibleLineAttachments } from './lineAttachmentVisibility';
 import type { CreateQuotationInput } from '../domain/commercialDomain';
 
 /** Create and change requests (not reads) are Sales work: Finance and the others only view. */
@@ -643,21 +644,13 @@ async function requireInquiryLineOwnership(req: any, res: any, actor: RequestAct
   return inquiry;
 }
 
-/** Technical Office, TO manager, Costing and Admin may see the Costing-only Technical Sheet; nobody else may. */
-function actorMaySeeCostingTechnicalSheet(actor: RequestActor): boolean {
-  const roles = flowActorRoles(actor);
-  return roles.technicalOffice || roles.costing;
-}
-
 inquiriesRouter.get('/:id/lines/:lineId/attachments', async (req, res) => {
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
     if (!(await requireInquiryLineOwnership(req, res, actor))) return;
     const attachments = await listInquiryLineAttachments(req.params.lineId);
-    const visible = actorMaySeeCostingTechnicalSheet(actor)
-      ? attachments
-      : attachments.filter((a) => a.kind !== LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET);
+    const visible = visibleLineAttachments(actor, attachments);
     res.json({ attachments: visible });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });

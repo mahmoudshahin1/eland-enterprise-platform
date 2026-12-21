@@ -8,6 +8,7 @@ import { getPrisma } from './db';
 import { liveHub } from './live/liveHub';
 import type { RequestActor } from './auth';
 import { containerStudyShownByDefault, flowActorRoles, flowWriteLockedReason, readFlowLockMeta } from '../domain/quotationFlow';
+import { actorMaySeeCostingTechnicalSheet } from './lineAttachmentVisibility';
 import {
   LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET,
   LINE_ATTACHMENT_KIND_TECHNICAL_OFFER,
@@ -283,10 +284,7 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
         l.attachments.find((a) => a.kind === LINE_ATTACHMENT_KIND_TECHNICAL_OFFER && a.source === 'MANUAL_UPLOAD') ?? null;
       const designFile = l.attachments.find((a) => a.kind === LINE_ATTACHMENT_KIND_DESIGN_FILE) ?? null;
       const techSheetFile = l.attachments.find((a) => a.kind === LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET) ?? null;
-      const actorRoles = flowActorRoles(actor);
-      const canSeeTechSheet = Boolean(
-        actorRoles.technicalOffice || actorRoles.technicalOfficeManager || actorRoles.costing || actorRoles.admin
-      );
+      const canSeeTechSheet = actorMaySeeCostingTechnicalSheet(actor);
       return {
         id: l.id,
         lineNumber: l.lineNumber,
@@ -916,8 +914,7 @@ export async function readTechnicalOffer(inquiryId: string, lineId: string, atta
 
 /** Costing-only Technical Sheet / BOM uploaded by the Technical Office (hidden from Sales). */
 function requireTechSheetViewer(actor: RequestActor) {
-  const roles = flowActorRoles(actor);
-  if (!roles.technicalOffice && !roles.technicalOfficeManager && !roles.costing && !roles.admin) {
+  if (!actorMaySeeCostingTechnicalSheet(actor)) {
     throw new QuotationFlowError('Technical Sheet / BOM files are restricted to Technical Office and Costing only.', 'FORBIDDEN');
   }
 }
