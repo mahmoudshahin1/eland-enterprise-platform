@@ -2,6 +2,7 @@ import { Router, type Response } from 'express';
 import { customerOfferNumberLabel } from '../domain/quotationDraftNumber';
 import { resolveRequestActor, type RequestActor } from './auth';
 import { listInquiries, getInquiryById } from './commercialRepository';
+import { projectInquiryForActor } from './commercialProjection';
 import { getPrisma } from './db';
 import { listCustomerDeliveryCombinations, listDestinationPorts } from './shippingCostRepository';
 import {
@@ -323,7 +324,7 @@ customerPortalRouter.get('/inquiries/:id', async (req, res) => {
       res.status(403).json({ error: 'Access denied.' });
       return;
     }
-    res.json({ inquiry });
+    res.json({ inquiry: projectInquiryForActor(inquiry, actor) });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load inquiry.' });
   }

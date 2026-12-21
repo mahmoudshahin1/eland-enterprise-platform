@@ -588,3 +588,12 @@ src/server/salesOfferOwnerTx.test.ts
 src/server/salesOfferOwnerLegacy.db.test.ts
 src/server/technicalClarificationRoutes.test.ts
 src/server/technicalClarificationAccess.routes.db.test.ts
+src/server/costing/metalDetection.test.ts
+src/domain/pricingAlarms.test.ts
+src/server/commercialRoutes.lineAttachmentScope.db.test.ts
+src/server/headOfSales.db.test.ts
+src/server/technicalSheetKindIsolation.db.test.ts
+src/server/pricingAlarmsApproveIssue.db.test.ts
+src/server/salesDashboardHeadOfSalesScope.db.test.ts
+src/server/noCaseOnlyDuplicateFilenames.test.ts
+src/server/lineAttachmentVisibility.db.test.ts

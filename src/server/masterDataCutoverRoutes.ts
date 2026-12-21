@@ -59,7 +59,8 @@ async function requireCableWrite(
 
 async function requireMasterRead(
   req: { headers: { authorization?: string } },
-  res: { status: (n: number) => { json: (b: unknown) => unknown } }
+  res: { status: (n: number) => { json: (b: unknown) => unknown } },
+  resource?: 'DRUMS' | 'CABLES'
 ) {
   const actor = await resolveRequestActor(req.headers.authorization);
   if (!actor.id && !actor.email && !actor.name) {
@@ -67,7 +68,7 @@ async function requireMasterRead(
     return null;
   }
   try {
-    assertCanViewMasterDataCatalog(actor);
+    assertCanViewMasterDataCatalog(actor, resource);
   } catch (err) {
     if (err instanceof DomainError) {
       const status = /sign in/i.test(err.message) ? 401 : 403;
@@ -170,7 +171,7 @@ masterDataCutoverRouter.delete('/drums/:drumCode', async (req, res) => {
 });
 
 masterDataCutoverRouter.get('/drums/:drumCode', async (req, res) => {
-  const actor = await requireMasterRead(req, res);
+  const actor = await requireMasterRead(req, res, 'DRUMS');
   if (!actor) return;
   try {
     const drum = await getDrum(req.params.drumCode);

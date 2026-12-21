@@ -785,13 +785,18 @@ export function assertCanViewCostingAudit(actor: RequestActor): void {
   }
 }
 
-/** Authenticated master-data / drum read+compute — deny anonymous; customers may read drums for packaging. */
-export function assertCanViewMasterDataCatalog(actor: RequestActor): void {
+/**
+ * Authenticated master-data read — deny anonymous. A customer is refused everything except the resource kinds on
+ * this explicit allowlist (drum fields/compute for packaging, cable read for their own catalog): fail-closed, not a
+ * blanket bypass, so a new master-data route is private to internal roles unless it opts a customer in by name.
+ */
+export function assertCanViewMasterDataCatalog(actor: RequestActor, resource?: 'DRUMS' | 'CABLES'): void {
   if (!actor.id && !actor.email && !actor.name) {
     throw issue('UNAUTHORIZED', 'Sign in is required to view master data.');
   }
   if (actor.userType === 'customer') {
-    return;
+    if (resource === 'DRUMS' || resource === 'CABLES') return;
+    throw issue('UNAUTHORIZED', 'Customer users cannot view this master data.');
   }
   if (
     denyIfMissingGranular(actor, [
@@ -818,9 +823,9 @@ export function assertCanViewMasterDataCatalog(actor: RequestActor): void {
   }
 }
 
-/** Drum capacity / optimize / validate — signed-in only; same catalog gate as master reads. */
+/** Drum capacity / optimize / validate — signed-in only; same catalog gate as master reads, drums allowed for customers. */
 export function assertCanUseDrumOptimization(actor: RequestActor): void {
-  assertCanViewMasterDataCatalog(actor);
+  assertCanViewMasterDataCatalog(actor, 'DRUMS');
 }
 
 function denyIfMissingWorkflow(actor: RequestActor, action: string): boolean {

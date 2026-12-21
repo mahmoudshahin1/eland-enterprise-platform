@@ -4,7 +4,7 @@ import { inquiryStage } from '../domain/inquiryStage';
 import { withCustomerRequestStages } from './customerRequestStageService';
 import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
-import { resolveRequestActor } from './auth';
+import { resolveRequestActor, type RequestActor } from './auth';
 import { canManageInquiryToo, requireCostingInquiryAuth } from './costingInquiryAuth';
 import { assertMayViewLineCostBreakdown } from './lineCostingAccess';
 import { parseCostingOverrides } from './costing/costingInputOverrides';
@@ -78,13 +78,13 @@ import { resolveCustomerScope, assertCustomerBusinessScope, auditAmbiguousCustom
 import { isCustomerScopeForbidden } from './customerScopeGuard';
 import { respondIfCustomerInactiveForQuoting } from './customerCompanyStatus';
 import { assertCustomerPortalPermission } from './customerPortalPermissions';
-import {
-  deleteInquiryLineAttachment,
-  getInquiryLineAttachmentContent,
-  listInquiryLineAttachments,
-  upsertInquiryLineAttachment,
-} from './attachmentRepository';
 import { resolveLegacyInquiryParam } from './legacyInquiryNumber';
+import {
+  deleteLineAttachmentForActor,
+  downloadLineAttachmentForActor,
+  listLineAttachmentsForActor,
+  uploadLineAttachmentForActor,
+} from './inquiryLineAttachmentService';
 import type { CreateQuotationInput } from '../domain/commercialDomain';
 
 /** Create and change requests (not reads) are Sales work: Finance and the others only view. */
@@ -615,7 +615,7 @@ inquiriesRouter.get('/:id/lines/:lineId/attachments', async (req, res) => {
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    const attachments = await listInquiryLineAttachments(req.params.lineId);
+    const attachments = await listLineAttachmentsForActor(actor, req.params.id, req.params.lineId);
     res.json({ attachments });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
@@ -628,7 +628,7 @@ inquiriesRouter.post('/:id/lines/:lineId/attachments', async (req, res) => {
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    const attachment = await upsertInquiryLineAttachment(req.params.lineId, req.body || {}, actor);
+    const attachment = await uploadLineAttachmentForActor(actor, req.params.id, req.params.lineId, req.body || {});
     res.status(201).json({ attachment });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
@@ -643,7 +643,7 @@ inquiriesRouter.get('/:id/lines/:lineId/attachments/:attachmentId', async (req, 
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    const row = await getInquiryLineAttachmentContent(req.params.lineId, req.params.attachmentId);
+    const row = await downloadLineAttachmentForActor(actor, req.params.id, req.params.lineId, req.params.attachmentId);
     res.setHeader('Content-Type', row.mimeType);
     res.setHeader('Content-Disposition', `attachment; filename="${row.fileName.replace(/"/g, '')}"`);
     res.send(row.content);
@@ -658,7 +658,7 @@ inquiriesRouter.delete('/:id/lines/:lineId/attachments/:attachmentId', async (re
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    const result = await deleteInquiryLineAttachment(req.params.lineId, req.params.attachmentId, actor);
+    const result = await deleteLineAttachmentForActor(actor, req.params.id, req.params.lineId, req.params.attachmentId);
     res.json(result);
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });

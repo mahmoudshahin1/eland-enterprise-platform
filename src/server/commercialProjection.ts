@@ -2,6 +2,7 @@ import { presentCustomerCostingFromLine } from '../domain/calculationCompletenes
 import { readCancelRequest } from '../domain/inquiryCancelRequest';
 import type { RequestActor } from './auth';
 import { customerOfferNumberLabel } from '../domain/quotationDraftNumber';
+import { visibleLineAttachments, withVisibleLineAttachments } from './lineAttachmentVisibility';
 
 type InquiryRecord = {
   lines?: Array<Record<string, unknown>>;
@@ -206,7 +207,7 @@ export function projectInquiryForActor<T extends InquiryRecord>(
   actor: RequestActor
 ): T {
   if (canViewInternalInquiryCosts(actor)) {
-    return inquiry;
+    return withVisibleLineAttachments(actor, inquiry);
   }
 
   const projected = { ...inquiry } as T;
@@ -227,6 +228,9 @@ export function projectInquiryForActor<T extends InquiryRecord>(
       });
       next.costingCalculated = customerCosting.calculated;
       next.customerCostingStatus = customerCosting.status;
+      if (Array.isArray(next.attachments)) {
+        next.attachments = visibleLineAttachments(actor, next.attachments as Array<{ kind: string }>);
+      }
       for (const field of CUSTOMER_HIDDEN_LINE_FIELDS) {
         delete next[field];
       }

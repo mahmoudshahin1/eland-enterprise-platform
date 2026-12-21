@@ -33,7 +33,9 @@ export async function seedCostableMasters(stamp: string): Promise<CostableMaster
   const prisma = getPrisma()!;
   const up = stamp.toUpperCase();
   const rawMaterials = [
-    { code: `RM-CU-${up}`, description: `Copper rod ${stamp}`, pricingCategory: 'STANDARD_RAW_MATERIAL', metalType: 'NONE', uom: 'kg', price: 9.2 },
+    // Named so its description never matches the copper/aluminium metal-name detection (metalOf): it is deliberately
+    // a STANDARD_RAW_MATERIAL priced like any other raw material, not the metal/LME path RM-CUM below exercises.
+    { code: `RM-CU-${up}`, description: `Conductor core ${stamp}`, pricingCategory: 'STANDARD_RAW_MATERIAL', metalType: 'NONE', uom: 'kg', price: 9.2 },
     { code: `RM-INS-${up}`, description: `PVC insulation ${stamp}`, pricingCategory: 'STANDARD_RAW_MATERIAL', metalType: 'NONE', uom: 'kg', price: 1.6 },
     { code: `RM-SH-${up}`, description: `PVC sheath ${stamp}`, pricingCategory: 'STANDARD_RAW_MATERIAL', metalType: 'NONE', uom: 'kg', price: 1.4 },
     // No approved price: a cable using it cannot be costed.

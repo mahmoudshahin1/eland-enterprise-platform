@@ -12,6 +12,7 @@ import {
   returnV2Quotation,
   reviseV2Quotation,
   type V2OfferOwnerDto,
+  type V2PricingAlarmDto,
   type V2PricingApprovalDto,
   type V2QuotationDto,
   type V2QuotationReadinessDto,
@@ -39,6 +40,8 @@ export interface V2QuotationOffer {
   quotation: V2QuotationDto | null;
   /** The server's answer on who approves the pricing (D2, B4); null on older servers. */
   pricingApproval: V2PricingApprovalDto | null;
+  /** D12: this quotation's pricing alarms in plain words, and whether a stored approval still covers them. */
+  pricingAlarm: V2PricingAlarmDto | null;
   /** B3: the server's answer on who creates, prices and issues the offer (the Sales owner or a Sales manager). */
   offerOwner: V2OfferOwnerDto | null;
   /** The quotation was read at least once for this version (until then the next step is not known). */
@@ -50,8 +53,9 @@ export interface V2QuotationOffer {
   message: string | null;
   signedIn: boolean;
   reload: () => Promise<void>;
-  /** The next step (Create draft, Price, Approve pricing, Issue); resolves true when it went through. */
-  runStep: (step: Exclude<QuotationNextStep, 'DONE'>) => Promise<boolean>;
+  /** The next step (Create draft, Price, Approve pricing, Issue); resolves true when it went through. `alarmApprovalReason`
+   * is required by the server (10+ characters) only when the quotation currently carries an approval-required alarm. */
+  runStep: (step: Exclude<QuotationNextStep, 'DONE'>, options?: { alarmApprovalReason?: string }) => Promise<boolean>;
   priceAgain: () => Promise<boolean>;
   returnQuotation: (reason: string) => Promise<boolean>;
   revise: () => Promise<boolean>;
@@ -85,6 +89,7 @@ export function useV2QuotationOffer(options: {
   const [readiness, setReadiness] = useState<V2QuotationReadinessDto | null>(null);
   const [quotation, setQuotation] = useState<V2QuotationDto | null>(null);
   const [pricingApproval, setPricingApproval] = useState<V2PricingApprovalDto | null>(null);
+  const [pricingAlarm, setPricingAlarm] = useState<V2PricingAlarmDto | null>(null);
   const [offerOwner, setOfferOwner] = useState<V2OfferOwnerDto | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -95,6 +100,7 @@ export function useV2QuotationOffer(options: {
   useEffect(() => {
     setQuotation(null);
     setPricingApproval(null);
+    setPricingAlarm(null);
     setOfferOwner(null);
     setLoaded(false);
     setReadiness(null);
@@ -113,6 +119,7 @@ export function useV2QuotationOffer(options: {
       // Shown at once, so a readiness failure does not hide an existing draft.
       setQuotation(q);
       setPricingApproval(loadedOffer.pricingApproval ?? null);
+      setPricingAlarm(loadedOffer.pricingAlarm ?? null);
       setOfferOwner(loadedOffer.offerOwner ?? null);
       setLoaded(true);
       const stage = readinessStageFor(quotationNextStep(q));
@@ -152,11 +159,11 @@ export function useV2QuotationOffer(options: {
     }
   };
 
-  const runStep = (step: Exclude<QuotationNextStep, 'DONE'>) =>
+  const runStep = (step: Exclude<QuotationNextStep, 'DONE'>, options?: { alarmApprovalReason?: string }) =>
     run(STEP_DONE[step], (token) => {
       if (step === 'CREATE_DRAFT') return createV2QuotationDraft(token, inquiryId);
       if (step === 'PRICE') return priceV2Quotation(token, inquiryId);
-      if (step === 'APPROVE') return approveV2Quotation(token, inquiryId);
+      if (step === 'APPROVE') return approveV2Quotation(token, inquiryId, { alarmApprovalReason: options?.alarmApprovalReason });
       return issueV2Quotation(token, inquiryId);
     });
 
@@ -188,6 +195,7 @@ export function useV2QuotationOffer(options: {
     notSentYet,
     quotation,
     pricingApproval,
+    pricingAlarm,
     offerOwner,
     loaded,
     readiness,

@@ -184,6 +184,12 @@ export interface CostSheetEstimateResult {
   margin: number;
   /** Rates (base per unit, on `basis`) of every currency that was needed. */
   ratesUsed: Record<string, number>;
+  /**
+   * A material line costed at 0 because its own price could not be resolved (missing LME, missing raw-material
+   * price, a missing fixed metal base or FX rate): never blocks the estimate, costed at 0 and continued, but kept
+   * here so the caller can raise it as an alarm (R13-0 item 6) instead of silently losing it.
+   */
+  priceAlarms: CostSheetGateError[];
 }
 
 export type CostSheetEstimateOutcome =

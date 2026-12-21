@@ -45,6 +45,7 @@ import {
 import { applyCostSheetEngine } from './costing/costSheetCostingService';
 import type { CostSheetBreakdownPayload } from './costing/costSheetCostingService';
 import type { CostSheetGateResult } from '../domain/costing/costSheetGates';
+import { ALARM_ZERO_MATERIAL_COST, mergeAlarmCodes, pricingAlarmsFromCostGates } from '../domain/pricingAlarms';
 import type { CostSheetPlanDrumRow } from '../domain/costing/costSheetDrumStandardLength';
 
 export type CostingPreviewStatus = 'READY' | 'NOT_READY';
@@ -1218,6 +1219,11 @@ export async function persistInquiryLineCostingTx(
         materialCost: lineTotalFinal,
         materialCostCurrency: request.currency,
         status: 'COSTING_READY',
+        // D12: the line's cost-side pricing-alarm codes (src/domain/pricingAlarms.ts), written as Prisma.JsonValue.
+        alarmCodes: mergeAlarmCodes(
+          pricingAlarmsFromCostGates(preview.gates),
+          materialCost === 0 ? [ALARM_ZERO_MATERIAL_COST] : []
+        ) as unknown as Prisma.InputJsonValue,
       },
     });
   }

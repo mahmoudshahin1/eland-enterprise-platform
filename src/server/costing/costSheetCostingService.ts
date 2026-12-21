@@ -114,10 +114,12 @@ export async function applyCostSheetEngine(
     : null;
 
   const outcome = loaded?.input ? computeCostSheetEstimate(loaded.input) : null;
+  // A material costed at 0 for its own missing price (R13-0 item 6) never fails the estimate; its alarm still
+  // reaches the gates the same way a hard engine error would.
   const engineErrors: CostSheetGateError[] | null = outcome
     ? outcome.ok === false
       ? outcome.errors
-      : []
+      : outcome.result.priceAlarms
     : loaded
       ? loaded.loadErrors
       : null;

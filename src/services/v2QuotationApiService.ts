@@ -67,7 +67,18 @@ export interface V2QuotationDto {
      * freight, added on top at cost). Null or absent when the price carries none. Never sent to customers.
      */
     freightAtCost?: number | string | null;
+    /** D12 pricing-alarm codes of this line (src/domain/pricingAlarms.ts); plain-worded on screen with pricingAlarmLabel. */
+    alarmCodes?: string[] | null;
   }>;
+}
+
+/** D12: this quotation's pricing alarms, in plain words, and whether a stored approval still covers them. */
+export interface V2PricingAlarmDto {
+  /** False for an Eland (VIP) inquiry: D12 does not apply. */
+  applies: boolean;
+  hardBlockedLines: Array<{ lineNumber: number; codes: string[] }>;
+  approvalRequiredLines: Array<{ lineNumber: number; codes: string[] }>;
+  approved: boolean;
 }
 
 export async function fetchV2QuotationReadiness(
@@ -94,7 +105,12 @@ export type V2OfferOwnerDto = import('../domain/salesOfferOwnerRule').SalesOffer
 export async function fetchV2Quotation(
   token: string,
   inquiryId: string
-): Promise<{ quotation: V2QuotationDto | null; pricingApproval?: V2PricingApprovalDto | null; offerOwner?: V2OfferOwnerDto | null }> {
+): Promise<{
+  quotation: V2QuotationDto | null;
+  pricingApproval?: V2PricingApprovalDto | null;
+  pricingAlarm?: V2PricingAlarmDto | null;
+  offerOwner?: V2OfferOwnerDto | null;
+}> {
   return request(token, `/${inquiryId}/quotation`);
 }
 
@@ -122,9 +138,10 @@ export async function priceV2Quotation(
 
 export async function approveV2Quotation(
   token: string,
-  inquiryId: string
+  inquiryId: string,
+  body?: { alarmApprovalReason?: string }
 ): Promise<{ quotation: V2QuotationDto }> {
-  return request(token, `/${inquiryId}/quotation/approve`, { method: 'POST', body: '{}' });
+  return request(token, `/${inquiryId}/quotation/approve`, { method: 'POST', body: JSON.stringify(body || {}) });
 }
 
 export async function issueV2Quotation(

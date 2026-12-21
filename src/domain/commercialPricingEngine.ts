@@ -6,6 +6,7 @@ import {
   PriceWorkflowStatus,
 } from '@prisma/client';
 import { dateCovers, formatDateOnlyUtc, parseDateOnly } from './shippingCostCanonical';
+import { ALARM_FALLBACK_0PCT_MARGIN, ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE } from './pricingAlarms';
 
 export const PRICING_MONEY_DECIMAL_PLACES = 2;
 
@@ -125,6 +126,9 @@ export interface CommercialPriceCalculationResult {
   approvalReason?: string;
   blockingReasons: string[];
   errorCode?: string;
+
+  /** D12 pricing-alarm codes raised by this calculation (ZERO_MATERIAL_COST, ZERO_SELLING_PRICE, FALLBACK_0PCT_MARGIN). */
+  alarms: string[];
 }
 
 export function normalizePricingFamily(value: string | null | undefined): string | null {
@@ -501,6 +505,7 @@ function emptyMoneyResult(
     finalSellingPriceExact: null,
     unitSellingPrice: null,
     approvalRequired: false,
+    alarms: [],
     ...extras,
   };
 }
@@ -657,6 +662,11 @@ export function calculateCommercialSellingPrice(
   const unitSellingPrice =
     lengthKm > 0 ? moneyDecimal(finalSellingPrice.div(new Prisma.Decimal(totalKm))) : finalSellingPrice;
 
+  const alarms: string[] = [];
+  if (cost.isZero()) alarms.push(ALARM_ZERO_MATERIAL_COST);
+  if (finalSellingPrice.isZero()) alarms.push(ALARM_ZERO_SELLING_PRICE);
+  if (usingFallbackRule) alarms.push(ALARM_FALLBACK_0PCT_MARGIN);
+
   return {
     success: true,
     pricingStatus: approvalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
@@ -685,5 +695,6 @@ export function calculateCommercialSellingPrice(
     approvalRequired,
     approvalReason,
     blockingReasons: [],
+    alarms,
   };
 }

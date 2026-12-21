@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import { salesPricingApprovalFor } from './salesPricingApproval';
+import { buildPricingAlarmView } from '../domain/pricingAlarms';
 import { salesOfferOwnerViewFor } from './salesOfferOwnerGuard';
 import { isVipFastTrackOffer } from '../domain/inquiryProcessCommands';
 import { customerOfferNumberLabel, issuedOfferNumber, offerFileStem } from '../domain/quotationDraftNumber';
@@ -656,11 +657,19 @@ export function v2QuotationReadHandler(deps: V2QuotationReadDeps) {
       }
       // Who may press Approve pricing on a Sales quotation (the server checks again on approve).
       const pricingApproval = quotation ? await deps.pricingApprovalFor(req.params.id, quotation, actor) : null;
+      // D12: each line's alarm codes in plain words, and whether a stored approval still covers them.
+      const pricingAlarm = quotation
+        ? buildPricingAlarmView(
+            pricingApproval?.applies === true,
+            quotation.lines.map((l) => ({ id: l.id, lineNumber: l.lineNumber, alarmCodes: (l as { alarmCodes?: unknown }).alarmCodes })),
+            (quotation as { pricingAlarmApprovedCodes?: unknown }).pricingAlarmApprovedCodes
+          )
+        : null;
       // B3: who may press Create draft, Price, Issue and Create Sales Order (the server checks again on each step).
       const offerOwner = await deps.offerOwnerFor(req.params.id, actor);
       // Staff only: the freight at cost the Price step recorded in each line's price, so Sales sees why it is higher.
       const view = quotation ? withLinesFreightAtCost(quotation) : quotation;
-      res.json({ quotation: view, pricingApproval, offerOwner });
+      res.json({ quotation: view, pricingApproval, pricingAlarm, offerOwner });
     } catch (err) {
       handleErr(err, res);
     }
@@ -729,7 +738,8 @@ v2InquiryConfigurationRouter.post('/:id/quotation/approve', async (req, res) => 
   if (!actor) return;
   try {
     assertCanMutateV2Quotation(actor);
-    const quotation = await approveV2Quotation(req.params.id, actor);
+    const body = (req.body || {}) as { alarmApprovalReason?: string };
+    const quotation = await approveV2Quotation(req.params.id, actor, { alarmApprovalReason: body.alarmApprovalReason });
     res.json({ quotation });
   } catch (err) {
     handleErr(err, res);

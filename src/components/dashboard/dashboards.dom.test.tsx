@@ -200,6 +200,7 @@ const where = (key: string, label: string, count: number) => ({ key, label, coun
 const salesDashboard = {
   generatedAt: NOW,
   scope: 'team',
+  noRegionAssigned: false,
   totals: { open: 6, drafts: 1, waitingOnSales: 1, priced: 2, atTechnicalOffice: 3, atCosting: 1, sentMonth: 7, avgTurnaroundDays: 2.1, turnaroundMeasured: 5 },
   byWhereNow: [where('TECHNICAL_OFFICE', 'Technical Office', 3), where('COSTING', 'Costing', 1), where('RETURNED', 'Returned to Sales', 1), where('PRICED', 'Priced', 2)],
   byRegion: [{ region: 'LOCAL', label: 'Local', counts: { DRAFT: 1, TECHNICAL_OFFICE: 3, PROCUREMENT: 0, COSTING: 1, RETURNED: 1, PRICED: 2, REJECTED: 0 }, open: 5 }],
@@ -209,6 +210,20 @@ const salesDashboard = {
   reps: [{ id: 's1', name: 'Sara Sales', open: 6, waitingOnSales: 1, priced: 2, sentMonth: 7 }],
   attention: [{ key: 'RETURNED', label: 'Returned to you', detail: 'Change and send again', count: 1, tone: 'warning' }],
 };
+const noRegionSalesDashboard = {
+  generatedAt: NOW,
+  scope: 'team',
+  noRegionAssigned: true,
+  totals: { open: 0, drafts: 0, waitingOnSales: 0, priced: 0, atTechnicalOffice: 0, atCosting: 0, sentMonth: 0, avgTurnaroundDays: null, turnaroundMeasured: 0 },
+  byWhereNow: [where('TECHNICAL_OFFICE', 'Technical Office', 0), where('COSTING', 'Costing', 0), where('RETURNED', 'Returned to Sales', 0), where('PRICED', 'Priced', 0)],
+  byRegion: [],
+  trend: [],
+  oldest: [],
+  customers: [],
+  reps: [],
+  attention: [],
+};
+let salesDashboardOverride: Record<string, unknown> | null = null;
 
 const overview = {
   generatedAt: NOW,
@@ -251,7 +266,7 @@ function route(call: FetchCall) {
   if (p === '/api/quotation-flow/technical-office/follow-up') return { body: followUp(u.searchParams.get('scope') || 'office', u.searchParams.get('id')) };
   if (p === '/api/quotation-flow/technical-office/manager-dashboard') return { body: managerDashboard };
   if (p === '/api/quotation-flow/technical-office/manager-insights') return { body: insights };
-  if (p === '/api/quotation-flow/sales/dashboard') return { body: salesDashboard };
+  if (p === '/api/quotation-flow/sales/dashboard') return { body: salesDashboardOverride ?? salesDashboard };
   if (p === '/api/admin/platform/dashboard/overview') return { body: { overview } };
   if (call.method === 'POST' && p === '/api/quotation-flow/quotations/inq-1/actions') {
     assigned.push(JSON.stringify(call.body));
@@ -281,6 +296,9 @@ describe('WP-F dashboards in a real DOM', { skip }, () => {
   });
   before(() => {
     assigned.length = 0;
+  });
+  afterEach(() => {
+    salesDashboardOverride = null;
   });
 
   it('engineer box: the cards are the filter, Done today is a card, and the at-a-glance line opens my follow-up (items 15, 17)', async () => {
@@ -411,6 +429,14 @@ describe('WP-F dashboards in a real DOM', { skip }, () => {
     p = new URLSearchParams(ui.where.search);
     assert.equal(p.get('whereNow'), 'RETURNED');
     assert.ok(ui.host.querySelector('[data-testid="sales-reps"]'), 'the team table for a Sales manager');
+  });
+  it('Sales dashboard: a manager with no region assigned and no Head of Sales flag sees the empty-state message, not zero-value cards (D8)', async () => {
+    salesDashboardOverride = noRegionSalesDashboard;
+    const sales: TestUser = { id: 'm2', fullName: 'No Region Manager', roles: ['SALES_MANAGER'], permissions: { salesQuotations: true } };
+    const { ui } = await start(sales, <SalesDashboard />, '/internal');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-no-region"]')), 'the empty-state message');
+    assert.equal(ui.byTestId('sales-no-region').textContent?.trim(), 'No region is assigned to you yet.');
+    assert.equal(ui.all('[data-testid="sales-cards"]').length, 0, 'no stat cards are shown instead');
   });
   it('manager Incoming: a VIP row assigns only the cables the workflow allows, and a partial result says which did not move (review fx-4 #2)', async () => {
     vipOverride = { requestIds: ['tcr-1', 'tcr-2', 'tcr-3'], requestNumbers: ['TCR-1', 'TCR-2', 'TCR-3'], assignableRequestIds: ['tcr-1', 'tcr-2'] };

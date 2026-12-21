@@ -68,7 +68,7 @@ function prismaOrThrow() {
 const effectiveOn = (r: { effectiveFrom: Date | null; effectiveTo: Date | null }, d: Date) =>
   (!r.effectiveFrom || r.effectiveFrom <= d) && (!r.effectiveTo || r.effectiveTo >= d);
 
-function metalOf(rm: { metalType: string; pricingCategory: string; code?: string | null; description?: string | null }): 'AL' | 'CU' | '' {
+export function metalOf(rm: { metalType: string; pricingCategory: string; code?: string | null; description?: string | null }): 'AL' | 'CU' | '' {
   const t = (rm.metalType || '').toUpperCase();
   if (t === 'ALUMINIUM' || rm.pricingCategory === 'MARKET_METAL_ALUMINIUM') return 'AL';
   if (t === 'COPPER' || rm.pricingCategory === 'MARKET_METAL_COPPER') return 'CU';
@@ -197,9 +197,11 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
         }
         currency = v.currency || currency;
       } else {
-        // A missing price never stops the selling price: the material is costed at 0 and flagged.
+        // A missing price never stops the selling price: the material is costed at 0 and flagged (R13-0 item 6:
+        // the flag also reaches the cost gates, as loadErrors does for every other non-fatal engine condition).
         pricePerTonne = 0;
         warnings.push(`Missing price: ${code}. Costed at 0; please add an approved price.`);
+        loadErrors.push({ code: 'MISSING_PRICE', message: `Missing price: ${code}.`, materialCode: code });
       }
     }
     currencies.add(currency);

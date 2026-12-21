@@ -116,6 +116,10 @@ describe('Technical Office dashboards, Assign screen and team follow-up', { skip
     people.sales = await person('sales', 'SALES_REPRESENTATIVE');
     people.salesNever = await person('salesnever', 'SALES_REPRESENTATIVE');
     people.salesMgr = await person('salesmgr', 'SALES_MANAGER');
+    // This manager has no Sales team/region membership here, so the Sales dashboard's team-wide view (rather than a
+    // region-restricted one) needs the explicit D8 Head of Sales flag — the no-team-means-everything heuristic it
+    // replaced is gone, on purpose.
+    await prisma.userAccount.update({ where: { id: people.salesMgr.id as string }, data: { isHeadOfSales: true } });
     people.costing = await person('costing', 'COSTING_USER');
     people.eng1 = await person('eng1', 'TECHNICAL_OFFICE_ENGINEER', teamId);
     people.eng2 = await person('eng2', 'TECHNICAL_OFFICE_ENGINEER', teamId);

@@ -36,6 +36,7 @@ type SafeUser = {
   company?: string;
   reportToUserId?: string | null;
   isTechnicalOfficeDepartmentHead?: boolean;
+  isHeadOfSales?: boolean;
   customerId?: string;
   userType: string;
   status: string;
@@ -479,7 +480,7 @@ export const AdministrationHub: React.FC = () => {
                 </div>
                 <div className="text-slate-600 break-all">{u.email}</div>
                 <div className="text-slate-600">
-                  {u.department || '—'}{u.section ? ` / ${u.section}` : ''}{u.isTechnicalOfficeDepartmentHead ? ' · TO Dept Head' : ''}
+                  {u.department || '—'}{u.section ? ` / ${u.section}` : ''}{u.isTechnicalOfficeDepartmentHead ? ' · TO Dept Head' : ''}{u.isHeadOfSales ? ' · Head of Sales' : ''}
                 </div>
                 <div className="flex flex-wrap gap-2 pt-1">
                   <button className="underline" onClick={() => setEditUser(u)}>Edit</button>
@@ -520,6 +521,11 @@ export const AdministrationHub: React.FC = () => {
                       {u.isTechnicalOfficeDepartmentHead && (
                         <span className="ml-1.5 px-1.5 py-0.5 text-[10px] bg-blue-50 border border-blue-200 text-blue-800 font-bold">
                           TO Head
+                        </span>
+                      )}
+                      {u.isHeadOfSales && (
+                        <span className="ml-1.5 px-1.5 py-0.5 text-[10px] bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
+                          Head of Sales
                         </span>
                       )}
                     </td>
@@ -805,6 +811,7 @@ function EditUserForm({
   const [company, setCompany] = useState(user.company || '');
   const [reportToUserId, setReportToUserId] = useState(user.reportToUserId || '');
   const [isDeptHead, setIsDeptHead] = useState(Boolean(user.isTechnicalOfficeDepartmentHead));
+  const [isHeadOfSales, setIsHeadOfSales] = useState(Boolean(user.isHeadOfSales));
   const [customerId, setCustomerId] = useState(user.customerId || '');
   const [roleCode, setRoleCode] = useState(user.roles?.[0] || '');
   return (
@@ -827,6 +834,10 @@ function EditUserForm({
         <input type="checkbox" checked={isDeptHead} onChange={(e) => setIsDeptHead(e.target.checked)} />
         Technical Office Department Head (S5 Director Access)
       </label>
+      <label className="flex items-center gap-2 py-1 font-semibold">
+        <input type="checkbox" checked={isHeadOfSales} onChange={(e) => setIsHeadOfSales(e.target.checked)} />
+        Head of Sales (sees every region's Sales dashboard)
+      </label>
       <input className="border rounded-none px-2 py-1.5 w-full" placeholder="Customer id" value={customerId} onChange={(e) => setCustomerId(e.target.value)} />
       <select className="border rounded-none px-2 py-1.5 w-full" value={roleCode} onChange={(e) => setRoleCode(e.target.value)}>
         {roles.map((r) => (
@@ -844,6 +855,7 @@ function EditUserForm({
               company: company || null,
               reportToUserId: reportToUserId || null,
               isTechnicalOfficeDepartmentHead: isDeptHead,
+              isHeadOfSales,
               customerId: customerId || null,
             },
             roleCode

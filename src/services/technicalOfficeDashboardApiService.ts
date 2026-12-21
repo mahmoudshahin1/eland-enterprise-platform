@@ -247,6 +247,8 @@ export type SalesWhereNow = 'DRAFT' | 'TECHNICAL_OFFICE' | 'PROCUREMENT' | 'COST
 export interface SalesDashboard {
   generatedAt: string;
   scope: 'mine' | 'team';
+  /** D8: a Sales manager with no team/region membership and no Head of Sales flag — nothing to show. */
+  noRegionAssigned: boolean;
   totals: {
     open: number;
     drafts: number;

@@ -341,12 +341,22 @@ export async function attachStoredFileToInquiryLine(
   return attachmentSummary(row);
 }
 
-export async function getInquiryLineAttachmentContent(inquiryLineId: string, attachmentId: string) {
+/**
+ * `kindFilter.only`, when given, confines the read to that exact attachment kind (the Costing Technical Sheet
+ * route's own file, say); `kindFilter.exclude` instead refuses one named kind and allows every other (the Technical
+ * Offer / design-file routes, which must never read a Costing Technical Sheet). Either way, a row that fails the
+ * filter reads as not found (404), the same as one that does not exist at all.
+ */
+export async function getInquiryLineAttachmentContent(
+  inquiryLineId: string,
+  attachmentId: string,
+  kindFilter?: { only?: string; exclude?: string }
+) {
   const prisma = requirePrisma();
   const row = await prisma.commercialInquiryLineAttachment.findFirst({
-    where: { id: attachmentId, inquiryLineId },
+    where: { id: attachmentId, inquiryLineId, ...(kindFilter?.only ? { kind: kindFilter.only } : {}) },
   });
-  if (!row) {
+  if (!row || (kindFilter?.exclude && row.kind === kindFilter.exclude)) {
     const err = new Error('Attachment not found.');
     (err as Error & { code: string }).code = 'NOT_FOUND';
     throw err;
@@ -355,16 +365,18 @@ export async function getInquiryLineAttachmentContent(inquiryLineId: string, att
   return row;
 }
 
+/** `expectedKind`, when given, confines the write to that exact attachment kind (see getInquiryLineAttachmentContent). */
 export async function deleteInquiryLineAttachment(
   inquiryLineId: string,
   attachmentId: string,
-  actor: RequestActor
+  actor: RequestActor,
+  expectedKind?: string
 ) {
   assertCanProcessTechnicalOffice(actor);
   await assertLineVersionWritable(inquiryLineId, actor);
   const prisma = requirePrisma();
   const existing = await prisma.commercialInquiryLineAttachment.findFirst({
-    where: { id: attachmentId, inquiryLineId },
+    where: { id: attachmentId, inquiryLineId, ...(expectedKind ? { kind: expectedKind } : {}) },
   });
   if (!existing) {
     const err = new Error('Attachment not found.');
