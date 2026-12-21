@@ -2,8 +2,21 @@ import { Request, Response } from 'express';
 import { GoogleGenAI } from '@google/genai';
 import { resolveRequestActor } from './auth';
 
-let aiInstance: GoogleGenAI | null = null;
-function getGenAI(): GoogleGenAI {
+/** The one call this handler makes on the model client — small enough to fake in a test, never over the network. */
+export interface AiAssistantModelClient {
+  models: { generateContent: (args: unknown) => Promise<{ text?: string }> };
+}
+
+let aiInstance: AiAssistantModelClient | null = null;
+let testClient: AiAssistantModelClient | null = null;
+
+/** Test-only seam: replace the model client so a test can count calls with no real outbound request. Pass null to restore the real client. */
+export function __setAiAssistantModelClientForTests(client: AiAssistantModelClient | null): void {
+  testClient = client;
+}
+
+function getGenAI(): AiAssistantModelClient {
+  if (testClient) return testClient;
   if (!aiInstance) {
     const apiKey = process.env.GEMINI_API_KEY || '';
     aiInstance = new GoogleGenAI({

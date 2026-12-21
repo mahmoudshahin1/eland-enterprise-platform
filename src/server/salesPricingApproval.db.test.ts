@@ -4,7 +4,7 @@ import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import { runQuotationFlowAction } from './quotationFlowService';
-import { approveV2Quotation, createV2QuotationDraft, persistV2QuotationPricing } from './v2QuotationRepository';
+import { approveV2Quotation, createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing } from './v2QuotationRepository';
 import { SalesPricingApprovalError, salesPricingApprovalFor } from './salesPricingApproval';
 import { approveCommercialQuotation } from './commercialCommitmentRepository';
 import { approveQuotationPricing, priceQuotation } from './commercialPricingRepository';
@@ -371,5 +371,41 @@ describe('Sales quotation pricing approval', { skip: !hasDb && 'DATABASE_URL not
 
     const bells = await prisma.userNotification.count({ where: { eventCode: 'SALES_PRICING_APPROVAL_WAITING', entityId: { in: [viaApprove, viaCommercial] } } });
     assert.equal(bells, 0, 'no Sales manager notice for a VIP quotation');
+  });
+
+  it('D12 does not apply to an Eland (VIP) inquiry: Issue is unaffected by a hard-block or approval-required alarm', async () => {
+    const prisma = getPrisma()!;
+    const m = masters!;
+    const { inquiryId } = await quotationWithCosting(
+      stamp,
+      'VIPALARM',
+      [{ materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] }],
+      { sales: people.managerOwner, engineer: people.engineer }
+    );
+    await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    await createV2QuotationDraft(inquiryId, people.managerOwner, {});
+    // Not a Sales quotation (no inquiryProcessSource: CREATED_BY_SALES) and, with the flow lock stripped, not on the
+    // Technical Office path either: salesPricingApprovalApplies is false, exactly as the VIP test above relies on.
+    const row = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } });
+    const meta = { ...(row.commercialMetadata as Record<string, unknown>) };
+    delete meta[FLOW_LOCK_META_KEY];
+    await prisma.commercialInquiry.update({
+      where: { id: inquiryId },
+      data: { commercialMetadata: { ...meta, inquiryProcessCode: 'VIP_FAST_TRACK', submittedToSales: true } as never },
+    });
+    const priced = await persistV2QuotationPricing(inquiryId, people.managerOwner, {});
+
+    // A hard-block alarm (would refuse Issue outright on a Sales quotation) and an approval-required alarm
+    // (would need a matching approval), both forced onto the line directly — D12 must still never apply.
+    for (const line of priced.lines) {
+      await prisma.commercialQuotationLine.update({ where: { id: line.id }, data: { alarmCodes: ['ZERO_MATERIAL_COST', 'FX_NOT_CONFIGURED'] } });
+    }
+    const vipApproved = await approveV2Quotation(inquiryId, people.managerOwner);
+    assert.ok(vipApproved.quotationApprovedAt);
+    assert.equal(vipApproved.pricingAlarmApprovalReason, null, 'VIP approval never records a D12 alarm reason');
+
+    const issued = await issueV2Quotation(inquiryId, people.managerOwner);
+    assert.ok(issued.issuedAt, 'the hard-block and approval-required alarms never reach a VIP Issue');
+    assert.equal(issued.commercialOfferStatus, 'ISSUED');
   });
 });

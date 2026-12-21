@@ -593,3 +593,6 @@ src/domain/pricingAlarms.test.ts
 src/server/commercialRoutes.lineAttachmentScope.db.test.ts
 src/server/headOfSales.db.test.ts
 src/server/technicalSheetKindIsolation.db.test.ts
+src/server/pricingAlarmsApproveIssue.db.test.ts
+src/server/salesDashboardHeadOfSalesScope.db.test.ts
+src/server/noCaseOnlyDuplicateFilenames.test.ts

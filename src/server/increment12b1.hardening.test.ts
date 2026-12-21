@@ -11,7 +11,7 @@ import { masterDataRouter } from './masterDataRoutes';
 import { masterDataCutoverRouter } from './masterDataCutoverRoutes';
 import { marketMetalImportRouter } from './marketMetalImportRoutes';
 import { cableAuthorityRouter } from './cableAuthorityRoutes';
-import { postAiAssistant } from './aiAssistantHandler';
+import { postAiAssistant, __setAiAssistantModelClientForTests } from './aiAssistantHandler';
 import { seedDevelopmentUsers, isDevelopmentIdentitySeedAllowed, validateProductionAdminSeedPassword } from './identityService';
 import { validateProductionJwtSecret } from './auth';
 import { randomBytes } from 'node:crypto';
@@ -461,9 +461,11 @@ describe('Increment 12 B1 — Hardening gate', { skip: SEEDED.skip }, () => {
     assert.equal(missingPrompt.status, 400);
   });
 
-  it('POST /api/ai/assistant is 404 when ENABLE_AI_QUOTATION_ASSISTANT is not enabled', async () => {
+  it('POST /api/ai/assistant is 404 when ENABLE_AI_QUOTATION_ASSISTANT is not enabled, and never calls the model', async () => {
     const prev = process.env.ENABLE_AI_QUOTATION_ASSISTANT;
     delete process.env.ENABLE_AI_QUOTATION_ASSISTANT;
+    let calls = 0;
+    __setAiAssistantModelClientForTests({ models: { generateContent: async () => { calls += 1; return { text: 'unused' }; } } });
     try {
       const res = await json(base, '/api/ai/assistant', {
         method: 'POST',
@@ -471,9 +473,38 @@ describe('Increment 12 B1 — Hardening gate', { skip: SEEDED.skip }, () => {
         body: JSON.stringify({ prompt: 'recommend a cable' }),
       });
       assert.equal(res.status, 404);
+      assert.equal(calls, 0, 'the flag check must refuse before the model client is ever reached');
     } finally {
+      __setAiAssistantModelClientForTests(null);
       if (prev === undefined) delete process.env.ENABLE_AI_QUOTATION_ASSISTANT;
       else process.env.ENABLE_AI_QUOTATION_ASSISTANT = prev;
+    }
+  });
+
+  it('POST /api/ai/assistant: with the flag on, an internal user gets a reply and the free-form context is never sent to the model', async () => {
+    let calls = 0;
+    let sentContents = '';
+    __setAiAssistantModelClientForTests({
+      models: {
+        generateContent: async (args: unknown) => {
+          calls += 1;
+          sentContents = JSON.stringify(args);
+          return { text: 'Use MV-33KV-CU-3C-240-XLPE-PVC-SWA-PVC.' };
+        },
+      },
+    });
+    try {
+      const res = await json(base, '/api/ai/assistant', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ prompt: 'recommend a cable', context: 'SECRET-INTERNAL-MARGIN-DATA' }),
+      });
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      assert.ok(res.body.reply);
+      assert.equal(calls, 1);
+      assert.ok(!sentContents.includes('SECRET-INTERNAL-MARGIN-DATA'), 'the context field must never reach the model');
+    } finally {
+      __setAiAssistantModelClientForTests(null);
     }
   });
 
@@ -515,6 +546,8 @@ describe('D11: customer master-data allowlist replaces the blanket customer bypa
   let adminToken = '';
   let customerToken = '';
   let globalMaterialNumber = '';
+  let otherCustomerMaterialNumber = '';
+  let otherCustomerAttachmentId = '';
   const suffix = `d11-${Date.now()}`;
   const pwCust = randomTestPassword('D11Cust');
 
@@ -537,6 +570,49 @@ describe('D11: customer master-data allowlist replaces the blanket customer bypa
     });
     globalMaterialNumber = cable.materialNumber;
 
+    // A drum priced for internal costing (CostSheet's OneFlow drum plan price) — the catalog read must never
+    // include it, for staff or a customer alike (drumFromRow never maps it onto DrumMasterRecord).
+    await prisma.drumMaster.create({
+      data: {
+        drumCode: `D11-DRUM-${suffix}`,
+        flange: 1000,
+        barrel: 500,
+        innerWidth: 400,
+        outerWidth: 600,
+        capacity: 2000,
+        unitPrice: 1234.56,
+        priceCurrency: 'USD',
+      },
+    });
+
+    // A second cable scoped to a different customer, with its own attachment — proves the D11 allowlist and the
+    // pre-existing per-customer catalog scope compose: an allowlisted route still 404s a cable this customer cannot see.
+    const otherCustomer = await prisma.customer.create({ data: { code: `D11-OTHER-${suffix}`, name: 'D11 Other Customer', status: 'ACTIVE' } });
+    const otherCable = await prisma.cableMaster.create({
+      data: {
+        materialNumber: `D11-OTHER-${suffix}`,
+        itemCode: `D11-OTHER-ITEM-${suffix}`,
+        customerCode: otherCustomer.code,
+        description: 'D11 other-customer cable',
+        diameter: 10,
+        weight: 100,
+        visibilityScope: 'CUSTOMER_ONLY',
+        ownerCustomerId: otherCustomer.id,
+      },
+    });
+    otherCustomerMaterialNumber = otherCable.materialNumber;
+    const otherAttachment = await prisma.cableMasterAttachment.create({
+      data: {
+        materialNumber: otherCable.materialNumber,
+        kind: 'DATASHEET',
+        fileName: 'other-customer.pdf',
+        mimeType: 'application/pdf',
+        byteSize: 3,
+        content: Buffer.from('pdf'),
+      },
+    });
+    otherCustomerAttachmentId = otherAttachment.id;
+
     const role = await prisma.role.findUnique({ where: { code: 'CUSTOMER_USER' } });
     assert.ok(role);
     const custUser = await prisma.userAccount.create({
@@ -547,6 +623,8 @@ describe('D11: customer master-data allowlist replaces the blanket customer bypa
         passwordHash: await hashPassword(pwCust),
         userType: 'customer',
         customerId: `d11-cust-${suffix}`,
+        // No customerUsers link to otherCustomer: this actor's customerMasterIds stays empty, so the CUSTOMER_ONLY
+        // cable above is out of scope for it regardless of the D11 allowlist.
       },
     });
     await prisma.userRole.create({ data: { userId: custUser.id, roleId: role.id } });
@@ -583,10 +661,40 @@ describe('D11: customer master-data allowlist replaces the blanket customer bypa
   });
 
   it('customer is refused (403) on every master-data route not on the allowlist', async () => {
-    const paths = ['/api/master/boms', '/api/master/raw-materials', '/api/master/sot-status', '/api/master/market-metals/imports'];
+    const paths = [
+      '/api/master/boms',
+      '/api/master/raw-materials',
+      '/api/master/raw-material-prices',
+      '/api/master/raw-material-prices/DOES-NOT-EXIST',
+      '/api/master/reference',
+      '/api/master/readiness',
+      '/api/master/bom-identical-pairs',
+      '/api/master/costing-readiness',
+      '/api/master/raw-material-price-readiness',
+      '/api/master/keys',
+      '/api/master/uniqueness',
+      '/api/master/bom-duplicate-observations',
+      '/api/master/imports',
+      '/api/master/imports/DOES-NOT-EXIST/report',
+      '/api/master/quality',
+      '/api/master/sot-status',
+    ];
     for (const path of paths) {
       const res = await json(base, path, { headers: { Authorization: `Bearer ${customerToken}` } });
       assert.equal(res.status, 403, path);
+      assert.equal(res.body.code, 'UNAUTHORIZED', path);
+    }
+  });
+
+  // marketMetalImportRoutes.ts' own error mapping (handle()) answers every DomainError coded UNAUTHORIZED with 401,
+  // not 403 — unlike the other master-data routers, which look at the message to tell "sign in" from "forbidden"
+  // apart. Pre-existing and unrelated to D11 (assertCanViewMasterDataCatalog refuses the same way as everywhere
+  // else); documented here as the status this signed-in, refused customer actually gets, not fixed in this round.
+  it('customer is refused on the market-metal-import routes not on the allowlist (401, this router\'s own status mapping)', async () => {
+    const paths = ['/api/master/market-metals/imports', '/api/master/market-metals/imports/does-not-exist', '/api/master/market-metals/imports/does-not-exist/image'];
+    for (const path of paths) {
+      const res = await json(base, path, { headers: { Authorization: `Bearer ${customerToken}` } });
+      assert.equal(res.status, 401, path);
       assert.equal(res.body.code, 'UNAUTHORIZED', path);
     }
   });
@@ -604,7 +712,30 @@ describe('D11: customer master-data allowlist replaces the blanket customer bypa
     assert.equal(attachments.status, 200, JSON.stringify(attachments.body));
   });
 
-  it('GET cable attachments now requires sign-in (previously anonymous)', async () => {
+  it('the drum catalog read never includes a priced (unitPrice) field, for a customer or staff', async () => {
+    for (const token of [customerToken, adminToken]) {
+      const drums = await json(base, '/api/master/drums', { headers: { Authorization: `Bearer ${token}` } });
+      assert.equal(drums.status, 200, JSON.stringify(drums.body));
+      assert.ok(Array.isArray(drums.body.drums) && drums.body.drums.length > 0);
+      for (const drum of drums.body.drums) {
+        assert.equal(Object.prototype.hasOwnProperty.call(drum, 'unitPrice'), false, JSON.stringify(drum));
+        assert.equal(Object.prototype.hasOwnProperty.call(drum, 'priceCurrency'), false, JSON.stringify(drum));
+      }
+    }
+  });
+
+  it('a customer cannot reach another customer\'s cable or its attachment through the allowlisted routes', async () => {
+    const cable = await json(base, `/api/master/cables/${otherCustomerMaterialNumber}`, { headers: { Authorization: `Bearer ${customerToken}` } });
+    assert.equal(cable.status, 404, JSON.stringify(cable.body));
+    const list = await json(base, `/api/master/cables/${otherCustomerMaterialNumber}/attachments`, { headers: { Authorization: `Bearer ${customerToken}` } });
+    assert.equal(list.status, 404, JSON.stringify(list.body));
+    const byId = await json(base, `/api/master/cables/${otherCustomerMaterialNumber}/attachments/${otherCustomerAttachmentId}`, {
+      headers: { Authorization: `Bearer ${customerToken}` },
+    });
+    assert.equal(byId.status, 404, JSON.stringify(byId.body));
+  });
+
+  it('GET cable attachments requires sign-in: anonymous is refused (401) on the list and by-id routes', async () => {
     const list = await json(base, `/api/master/cables/${globalMaterialNumber}/attachments`);
     assert.equal(list.status, 401);
     const byId = await json(base, `/api/master/cables/${globalMaterialNumber}/attachments/does-not-exist`);
