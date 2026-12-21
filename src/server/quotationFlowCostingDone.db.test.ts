@@ -659,6 +659,33 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     assert.deepEqual(line.alarmCodes, ['LME_NOT_PUBLISHED']);
   });
 
+  it('costs a copper cable whose header fixes a metal base for aluminium but not copper, instead of refusing', async () => {
+    const m = masters!;
+    const { inquiryId, lineIds } = await quotationWithCosting(
+      stamp,
+      'FIXEDBASE',
+      [{ materialNumber: m.copperMaterial, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] }],
+      { sales: people.sales, engineer: people.engineer }
+    );
+    const prisma = getPrisma()!;
+    const row = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } });
+    // The header fixes a metal base for aluminium only; the line's own metal (copper) has none.
+    await prisma.commercialInquiry.update({
+      where: { id: inquiryId },
+      data: {
+        commercialMetadata: {
+          ...(row.commercialMetadata as Record<string, unknown>),
+          metalBase: { mode: 'fixed', AL: { v: 2.5, ccy: 'USD' } },
+        },
+      },
+    });
+    const done = await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    assert.equal(done.stage, 'SALES');
+    const line = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineIds[0] } });
+    assert.ok(line.v2CurrentDrumPlanId, 'the line is costed and saved, not refused');
+    assert.deepEqual(line.alarmCodes, ['LME_NOT_PUBLISHED']);
+  });
+
   it('a change of the header metal rates between the costing and the save is a conflict', () => {
     const prepared = {
       inquiryId: 'i',

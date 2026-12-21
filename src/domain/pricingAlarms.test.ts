@@ -90,10 +90,11 @@ test('mergeAlarmCodes dedupes across lists, preserving first-seen order', () => 
   assert.deepEqual(mergeAlarmCodes(), []);
 });
 
-test('pricingAlarmsFromCostGates maps only the 5 known gate codes, ignores the rest, dedupes', () => {
+test('pricingAlarmsFromCostGates maps only the 6 known gate codes, ignores the rest, dedupes', () => {
   const gates = [
     { codes: ['MISSING_PRICE', 'NO_DRUMS'] },
     { codes: ['MISSING_LME'] },
+    { codes: ['FIXED_METAL_BASE_MISSING'] },
     { codes: ['FX_NOT_CONFIGURED', 'MISSING_PRICE'] },
     { codes: ['DRUM_PRICE_MISSING', 'MATERIAL_NOT_FOUND'] },
     { codes: ['BOM_UNIT_NOT_KG'] },
