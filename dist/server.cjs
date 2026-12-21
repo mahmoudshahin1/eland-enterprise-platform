@@ -30169,6 +30169,7 @@ function computeCostSheetEstimate(input) {
     kg[b.materialCode] = +b.kg;
   });
   const lines = [];
+  const priceAlarms = [];
   let tot = 0;
   for (const b of input.bom) {
     const m2 = input.materials.find((x) => x.code === b.materialCode);
@@ -30192,6 +30193,7 @@ function computeCostSheetEstimate(input) {
       }
     }
     const mk = csMatKg(matCtx, m2);
+    if (mk.ok === false) priceAlarms.push(mk.error);
     const costPerKg = mk.ok && Number.isFinite(mk.value) ? mk.value : 0;
     const v = b.kg * (1 + s2) * costPerKg;
     tot += v;
@@ -30264,7 +30266,8 @@ function computeCostSheetEstimate(input) {
       quoteCurrency: input.quoteCurrency,
       marginMode: input.marginMode,
       margin: mg,
-      ratesUsed
+      ratesUsed,
+      priceAlarms
     }
   };
 }
@@ -31602,6 +31605,7 @@ async function loadCostSheetInput(args) {
       } else {
         pricePerTonne = 0;
         warnings.push(`Missing price: ${code}. Costed at 0; please add an approved price.`);
+        loadErrors.push({ code: "MISSING_PRICE", message: `Missing price: ${code}.`, materialCode: code });
       }
     }
     currencies.add(currency);
@@ -31746,7 +31750,7 @@ async function applyCostSheetEngine(preview, args) {
     fxContext: args.fxContext
   }) : null;
   const outcome = loaded?.input ? computeCostSheetEstimate(loaded.input) : null;
-  const engineErrors = outcome ? outcome.ok === false ? outcome.errors : [] : loaded ? loaded.loadErrors : null;
+  const engineErrors = outcome ? outcome.ok === false ? outcome.errors : outcome.result.priceAlarms : loaded ? loaded.loadErrors : null;
   const staleWarnings = loaded?.input ? marketStaleness(loaded.input, outcome && outcome.ok === true ? Object.keys(outcome.result.ratesUsed) : [], args) : [];
   const { gates, bomStatus, fxStatus } = buildCostSheetGates({
     legacyBlockingReasons: legacyReasons,
@@ -32657,7 +32661,10 @@ async function persistInquiryLineCostingTx(tx, computed, actor, persistOptions =
         materialCostCurrency: request.currency,
         status: "COSTING_READY",
         // D12: the line's cost-side pricing-alarm codes (src/domain/pricingAlarms.ts), written as Prisma.JsonValue.
-        alarmCodes: pricingAlarmsFromCostGates(preview.gates)
+        alarmCodes: mergeAlarmCodes(
+          pricingAlarmsFromCostGates(preview.gates),
+          materialCost === 0 ? [ALARM_ZERO_MATERIAL_COST] : []
+        )
       }
     });
   }
@@ -93578,11 +93585,60 @@ init_customerScope();
 init_customerScopeGuard();
 init_customerCompanyStatus();
 init_customerPortalPermissions();
-init_attachmentRepository();
 init_legacyInquiryNumber();
+
+// src/server/inquiryLineAttachmentService.ts
+init_rbac();
+init_commercialRepository();
+init_attachmentRepository();
 init_inquiryLineAttachments();
 init_quotationFlow();
 init_lineAttachmentVisibility();
+function codedError2(code, message) {
+  const err = new Error(message);
+  err.code = code;
+  return err;
+}
+async function requireLineAccess(actor, inquiryId, lineId) {
+  const inquiry = await getInquiryById(inquiryId);
+  if (!inquiry) throw codedError2("NOT_FOUND", "Inquiry not found.");
+  assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
+  try {
+    await assertLineOfInquiry(inquiryId, lineId);
+  } catch (err) {
+    throw codedError2("NOT_FOUND", err.message || "Inquiry line not found.");
+  }
+}
+async function listLineAttachmentsForActor(actor, inquiryId, lineId) {
+  await requireLineAccess(actor, inquiryId, lineId);
+  const attachments = await listInquiryLineAttachments(lineId);
+  return visibleLineAttachments(actor, attachments);
+}
+async function uploadLineAttachmentForActor(actor, inquiryId, lineId, body) {
+  await requireLineAccess(actor, inquiryId, lineId);
+  if (body.kind === LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET && !flowActorRoles(actor).technicalOffice) {
+    throw codedError2("UNAUTHORIZED", "Only Technical Office may upload the Technical Sheet.");
+  }
+  return upsertInquiryLineAttachment(lineId, body, actor);
+}
+async function downloadLineAttachmentForActor(actor, inquiryId, lineId, attachmentId) {
+  await requireLineAccess(actor, inquiryId, lineId);
+  const kindFilter = actorMaySeeCostingTechnicalSheet(actor) ? void 0 : { exclude: LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET };
+  return getInquiryLineAttachmentContent(lineId, attachmentId, kindFilter);
+}
+async function deleteLineAttachmentForActor(actor, inquiryId, lineId, attachmentId) {
+  await requireLineAccess(actor, inquiryId, lineId);
+  if (!actorMaySeeCostingTechnicalSheet(actor)) {
+    const existing = await listInquiryLineAttachments(lineId);
+    const target = existing.find((a) => a.id === attachmentId);
+    if (target?.kind === LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET) {
+      throw codedError2("NOT_FOUND", "Attachment not found.");
+    }
+  }
+  return deleteInquiryLineAttachment(lineId, attachmentId, actor);
+}
+
+// src/server/commercialRoutes.ts
 function isWriteMethod(method) {
   return Boolean(method) && method !== "GET" && method !== "HEAD" && method !== "OPTIONS";
 }
@@ -94039,37 +94095,12 @@ inquiriesRouter.post("/:id/lines/:lineId/duplicate", async (req, res) => {
     res.status(500).json({ error: err.message, code: err.code });
   }
 });
-async function requireInquiryLineOwnership(req, res, actor) {
-  const inquiry = await getInquiryById(req.params.id);
-  if (!inquiry) {
-    res.status(404).json({ error: "Inquiry not found." });
-    return null;
-  }
-  try {
-    assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
-  } catch (err) {
-    if (err instanceof DomainError) {
-      res.status(403).json({ error: err.message, code: err.code });
-      return null;
-    }
-    throw err;
-  }
-  try {
-    await assertLineOfInquiry(req.params.id, req.params.lineId);
-  } catch (err) {
-    res.status(404).json({ error: err.message || "Inquiry line not found." });
-    return null;
-  }
-  return inquiry;
-}
 inquiriesRouter.get("/:id/lines/:lineId/attachments", async (req, res) => {
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    if (!await requireInquiryLineOwnership(req, res, actor)) return;
-    const attachments = await listInquiryLineAttachments(req.params.lineId);
-    const visible = visibleLineAttachments(actor, attachments);
-    res.json({ attachments: visible });
+    const attachments = await listLineAttachmentsForActor(actor, req.params.id, req.params.lineId);
+    res.json({ attachments });
   } catch (err) {
     if (err.code === "NOT_FOUND") return res.status(404).json({ error: err.message });
     if (err.code === "UNAUTHORIZED") return res.status(403).json({ error: err.message, code: err.code });
@@ -94080,12 +94111,7 @@ inquiriesRouter.post("/:id/lines/:lineId/attachments", async (req, res) => {
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    if (!await requireInquiryLineOwnership(req, res, actor)) return;
-    const body = req.body || {};
-    if (body.kind === LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET && !flowActorRoles(actor).technicalOffice) {
-      return res.status(403).json({ error: "Only Technical Office may upload the Technical Sheet.", code: "UNAUTHORIZED" });
-    }
-    const attachment = await upsertInquiryLineAttachment(req.params.lineId, body, actor);
+    const attachment = await uploadLineAttachmentForActor(actor, req.params.id, req.params.lineId, req.body || {});
     res.status(201).json({ attachment });
   } catch (err) {
     if (err.code === "NOT_FOUND") return res.status(404).json({ error: err.message });
@@ -94099,9 +94125,7 @@ inquiriesRouter.get("/:id/lines/:lineId/attachments/:attachmentId", async (req, 
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    if (!await requireInquiryLineOwnership(req, res, actor)) return;
-    const kindFilter = actorMaySeeCostingTechnicalSheet(actor) ? void 0 : { exclude: LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET };
-    const row2 = await getInquiryLineAttachmentContent(req.params.lineId, req.params.attachmentId, kindFilter);
+    const row2 = await downloadLineAttachmentForActor(actor, req.params.id, req.params.lineId, req.params.attachmentId);
     res.setHeader("Content-Type", row2.mimeType);
     res.setHeader("Content-Disposition", `attachment; filename="${row2.fileName.replace(/"/g, "")}"`);
     res.send(row2.content);
@@ -94115,15 +94139,7 @@ inquiriesRouter.delete("/:id/lines/:lineId/attachments/:attachmentId", async (re
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    if (!await requireInquiryLineOwnership(req, res, actor)) return;
-    if (!actorMaySeeCostingTechnicalSheet(actor)) {
-      const existing = await listInquiryLineAttachments(req.params.lineId);
-      const target = existing.find((a) => a.id === req.params.attachmentId);
-      if (target?.kind === LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET) {
-        return res.status(404).json({ error: "Attachment not found." });
-      }
-    }
-    const result = await deleteInquiryLineAttachment(req.params.lineId, req.params.attachmentId, actor);
+    const result = await deleteLineAttachmentForActor(actor, req.params.id, req.params.lineId, req.params.attachmentId);
     res.json(result);
   } catch (err) {
     if (err.code === "NOT_FOUND") return res.status(404).json({ error: err.message });
