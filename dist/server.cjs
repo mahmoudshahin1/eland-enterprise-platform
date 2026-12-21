@@ -23318,6 +23318,32 @@ var init_lineTdsAttachment = __esm({
   }
 });
 
+// src/server/lineAttachmentVisibility.ts
+function actorMaySeeCostingTechnicalSheet(actor) {
+  const roles = flowActorRoles(actor);
+  return roles.technicalOffice || roles.costing;
+}
+function visibleLineAttachments(actor, attachments) {
+  const list = attachments ? [...attachments] : [];
+  if (actorMaySeeCostingTechnicalSheet(actor)) return list;
+  return list.filter((a) => a.kind !== LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET);
+}
+function withVisibleLineAttachments(actor, record6) {
+  if (!record6 || !Array.isArray(record6.lines) || actorMaySeeCostingTechnicalSheet(actor)) return record6;
+  return {
+    ...record6,
+    lines: record6.lines.map(
+      (line) => Array.isArray(line.attachments) ? { ...line, attachments: visibleLineAttachments(actor, line.attachments) } : line
+    )
+  };
+}
+var init_lineAttachmentVisibility = __esm({
+  "src/server/lineAttachmentVisibility.ts"() {
+    init_inquiryLineAttachments();
+    init_quotationFlow();
+  }
+});
+
 // src/domain/offerFreightCoverage.ts
 function offerFreightCoverage(offer, containersByGroup) {
   if (!offer) return null;
@@ -48753,7 +48779,7 @@ async function loadLineReadinessInputs(inquiryId, actor) {
         pricingStatus: quotationLine.pricingSnapshot.pricingStatus,
         finalSellingPrice: quotationLine.pricingSnapshot.finalSellingPrice
       } : null,
-      attachments: (line.attachments || []).map((a) => ({
+      attachments: visibleLineAttachments(actor, line.attachments || []).map((a) => ({
         ...a,
         createdAt: a.createdAt instanceof Date ? a.createdAt.toISOString() : String(a.createdAt)
       }))
@@ -50366,6 +50392,7 @@ var init_v2QuotationRepository = __esm({
     init_costSheetFreightPolicy();
     init_commercialOfferDocument();
     init_lineTdsAttachment();
+    init_lineAttachmentVisibility();
     init_db();
     init_customerCompanyStatus();
     init_freightCoverageLoader();
@@ -68679,6 +68706,7 @@ init_quotationFlowService();
 init_db();
 init_liveHub();
 init_quotationFlow();
+init_lineAttachmentVisibility();
 init_inquiryLineAttachments();
 init_inquiryPortalLifecycle();
 init_commercialRepository();
@@ -69522,10 +69550,7 @@ async function getTechnicalOfficeQuotation(inquiryId, actor) {
       const engineerFile = l.attachments.find((a) => a.kind === LINE_ATTACHMENT_KIND_TECHNICAL_OFFER && a.source === "MANUAL_UPLOAD") ?? null;
       const designFile = l.attachments.find((a) => a.kind === LINE_ATTACHMENT_KIND_DESIGN_FILE) ?? null;
       const techSheetFile = l.attachments.find((a) => a.kind === LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET) ?? null;
-      const actorRoles = flowActorRoles(actor);
-      const canSeeTechSheet = Boolean(
-        actorRoles.technicalOffice || actorRoles.technicalOfficeManager || actorRoles.costing || actorRoles.admin
-      );
+      const canSeeTechSheet = actorMaySeeCostingTechnicalSheet(actor);
       return {
         id: l.id,
         lineNumber: l.lineNumber,
@@ -70004,8 +70029,7 @@ async function readTechnicalOffer(inquiryId, lineId, attachmentId, actor) {
   return getInquiryLineAttachmentContent(lineId, attachmentId, { exclude: LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET });
 }
 function requireTechSheetViewer(actor) {
-  const roles = flowActorRoles(actor);
-  if (!roles.technicalOffice && !roles.technicalOfficeManager && !roles.costing && !roles.admin) {
+  if (!actorMaySeeCostingTechnicalSheet(actor)) {
     throw new QuotationFlowError("Technical Sheet / BOM files are restricted to Technical Office and Costing only.", "FORBIDDEN");
   }
 }
@@ -74052,6 +74076,7 @@ function inquiryHeader(row2) {
 init_calculationCompleteness();
 init_inquiryCancelRequest();
 init_quotationDraftNumber();
+init_lineAttachmentVisibility();
 var CUSTOMER_HIDDEN_LINE_FIELDS = /* @__PURE__ */ new Set([
   "costingRunId",
   "costingReadinessStatus",
@@ -74230,7 +74255,7 @@ function canViewInternalInquiryCosts(actor) {
 }
 function projectInquiryForActor(inquiry, actor) {
   if (canViewInternalInquiryCosts(actor)) {
-    return inquiry;
+    return withVisibleLineAttachments(actor, inquiry);
   }
   const projected = { ...inquiry };
   projected.commercialMetadata = projectCommercialMetadataForActor(
@@ -74249,6 +74274,9 @@ function projectInquiryForActor(inquiry, actor) {
       });
       next.costingCalculated = customerCosting.calculated;
       next.customerCostingStatus = customerCosting.status;
+      if (Array.isArray(next.attachments)) {
+        next.attachments = visibleLineAttachments(actor, next.attachments);
+      }
       for (const field2 of CUSTOMER_HIDDEN_LINE_FIELDS) {
         delete next[field2];
       }
@@ -93554,6 +93582,7 @@ init_attachmentRepository();
 init_legacyInquiryNumber();
 init_inquiryLineAttachments();
 init_quotationFlow();
+init_lineAttachmentVisibility();
 function isWriteMethod(method) {
   return Boolean(method) && method !== "GET" && method !== "HEAD" && method !== "OPTIONS";
 }
@@ -94033,17 +94062,13 @@ async function requireInquiryLineOwnership(req, res, actor) {
   }
   return inquiry;
 }
-function actorMaySeeCostingTechnicalSheet(actor) {
-  const roles = flowActorRoles(actor);
-  return roles.technicalOffice || roles.costing;
-}
 inquiriesRouter.get("/:id/lines/:lineId/attachments", async (req, res) => {
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
     if (!await requireInquiryLineOwnership(req, res, actor)) return;
     const attachments = await listInquiryLineAttachments(req.params.lineId);
-    const visible = actorMaySeeCostingTechnicalSheet(actor) ? attachments : attachments.filter((a) => a.kind !== LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET);
+    const visible = visibleLineAttachments(actor, attachments);
     res.json({ attachments: visible });
   } catch (err) {
     if (err.code === "NOT_FOUND") return res.status(404).json({ error: err.message });
@@ -101087,7 +101112,7 @@ customerPortalRouter.get("/inquiries/:id", async (req, res) => {
       res.status(403).json({ error: "Access denied." });
       return;
     }
-    res.json({ inquiry });
+    res.json({ inquiry: projectInquiryForActor(inquiry, actor) });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : "Failed to load inquiry." });
   }
