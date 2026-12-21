@@ -48,7 +48,12 @@ export const SalesDashboard: React.FC = () => {
       note={dashboardNote}
       attention={d ? d.attention.map((a) => ({ ...a, onPick: () => go(a.key) })) : null}
     >
-      {d && (
+      {d && d.noRegionAssigned && (
+        <section className="eq-panel p-4" aria-label="No region assigned" data-testid="sales-no-region">
+          <p className="text-[13px] text-slate-700">No region is assigned to you yet.</p>
+        </section>
+      )}
+      {d && !d.noRegionAssigned && (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4" data-testid="sales-cards">
             <DashboardStatCard size="compact" label="Open quotations" value={d.totals.open} subtitle="Not yet priced" onViewAll={() => go('OPEN')} viewAllLabel="Show" />

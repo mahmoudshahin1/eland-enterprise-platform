@@ -91,21 +91,25 @@ describe('D8: Head of Sales dashboard scope, distinguished from covering every r
   it('the Head of Sales flag (no team) sees all three regions and the regionless record', async () => {
     const d = await getSalesDashboard(people.flagManager);
     assert.equal(repRow(d).waitingOnSales, 4);
+    assert.equal(d.noRegionAssigned, false, 'the flag means there is something to show, even with no team');
   });
 
   it('a manager whose only team covers LOCAL sees LOCAL only', async () => {
     const d = await getSalesDashboard(people.localManager);
     assert.equal(repRow(d).waitingOnSales, 1);
+    assert.equal(d.noRegionAssigned, false);
   });
 
   it('a manager covering all three regions through team membership, but without the flag, still misses the regionless record', async () => {
     const d = await getSalesDashboard(people.allRegionsManager);
     assert.equal(repRow(d).waitingOnSales, 3, 'LOCAL + EXPORT_EUROPE + EXPORT_AFRICA, never the regionless one');
+    assert.equal(d.noRegionAssigned, false);
   });
 
-  it('a manager with no team and no flag sees nothing: every counter is 0, the rep list is empty', async () => {
+  it('a manager with no team and no flag sees nothing: every counter is 0, the rep list is empty, and noRegionAssigned is true', async () => {
     const d = await getSalesDashboard(people.noRegionManager);
     assert.equal(d.scope, 'team');
+    assert.equal(d.noRegionAssigned, true);
     assert.equal(d.totals.waitingOnSales, 0);
     assert.equal(d.totals.open, 0);
     assert.equal(d.totals.atTechnicalOffice, 0);
@@ -113,5 +117,11 @@ describe('D8: Head of Sales dashboard scope, distinguished from covering every r
     assert.equal(d.totals.priced, 0);
     assert.deepEqual(d.reps, []);
     for (const w of d.byWhereNow) assert.equal(w.count, 0, w.key);
+  });
+
+  it('a Sales rep (not a manager) is never flagged noRegionAssigned', async () => {
+    const d = await getSalesDashboard(people.rep);
+    assert.equal(d.scope, 'mine');
+    assert.equal(d.noRegionAssigned, false);
   });
 });

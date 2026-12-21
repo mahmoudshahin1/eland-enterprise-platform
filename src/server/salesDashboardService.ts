@@ -179,6 +179,8 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
   return {
     generatedAt: now.toISOString(),
     scope: team ? 'team' : 'mine',
+    /** D8: a Sales manager with no team/region membership and no Head of Sales flag — nothing to show. */
+    noRegionAssigned: team && !isHeadOfSales && managedRegions.length === 0,
     totals: {
       open,
       drafts: byWhereNow.DRAFT,

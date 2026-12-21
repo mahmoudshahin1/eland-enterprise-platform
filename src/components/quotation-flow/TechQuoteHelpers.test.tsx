@@ -183,6 +183,16 @@ describe('TechQuote components', () => {
     assert.ok(!html.includes('<input'), 'no inline editing when read-only');
   });
 
+  it('the compact cable grid renders its 6 named columns', () => {
+    const html = renderToStaticMarkup(<TechQuoteCableGrid lines={[line()]} canEdit={false} {...gridProps} />);
+    const headerRow = html.slice(html.indexOf('<thead>'), html.indexOf('</thead>'));
+    const headers = [...headerRow.matchAll(/<th\b[^>]*>(.*?)<\/th>/g)].map((m) => m[1]);
+    // The leading Expand column has no label (an icon toggle), so only the 6 named columns are text.
+    const named = headers.filter((h) => h.trim().length > 0);
+    assert.deepEqual(named, ['Cable &amp; Specs', 'Required length', 'Tolerance', 'Drums &amp; Cutting', 'TDS &amp; Tech Sheet', 'Actions']);
+    assert.equal(named.length, 6);
+  });
+
   it('lets the holder edit Description 2 and upload the TDS', () => {
     const html = renderToStaticMarkup(<TechQuoteCableGrid lines={[line()]} canEdit {...gridProps} />);
     assert.ok(html.includes('aria-label="Description 2 of line 1"'));
