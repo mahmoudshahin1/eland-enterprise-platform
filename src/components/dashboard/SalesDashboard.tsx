@@ -28,6 +28,15 @@ export const SalesDashboard: React.FC = () => {
   const team = d?.scope === 'team';
   const go = (whereNow?: SalesWhereNow | 'OPEN' | null, region?: string | null) => navigate(salesListLink({ whereNow, region, team }));
 
+  const regionNames = d?.byRegion?.filter((r) => r.region !== 'NONE' && (r.open > 0 || Object.values(r.counts).some((v) => v > 0))).map((r) => r.label) ?? [];
+  const dashboardNote = !team
+    ? 'Your quotations.'
+    : d && d.byRegion.filter((r) => r.region !== 'NONE').length >= 3 && regionNames.length !== 1
+      ? 'Head of Sales — All Sales Regions overview.'
+      : regionNames.length === 1
+        ? `${regionNames[0]} division — your team’s quotations.`
+        : 'Your team’s quotations.';
+
   return (
     <DashboardShell
       testId="sales-dashboard"
@@ -36,7 +45,7 @@ export const SalesDashboard: React.FC = () => {
       loading={dash.loading}
       error={dash.error}
       onRefresh={() => void dash.refresh()}
-      note={team ? 'Your team’s quotations.' : 'Your quotations.'}
+      note={dashboardNote}
       attention={d ? d.attention.map((a) => ({ ...a, onPick: () => go(a.key) })) : null}
     >
       {d && (

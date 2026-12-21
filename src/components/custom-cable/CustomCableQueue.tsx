@@ -248,6 +248,9 @@ export const CustomCableQueue: React.FC<{
   const danger = BTN_DANGER;
 
   if (forbidden) return null;
+  if (stage === 'costing' && !loading && requests.length === 0 && !error && !notice && !drawerId && !focus.missing) {
+    return null;
+  }
 
   return (
     <section aria-label={STAGE_TITLE[stage]} className="space-y-3 rounded-none border border-slate-200 bg-white p-4 shadow-sm">

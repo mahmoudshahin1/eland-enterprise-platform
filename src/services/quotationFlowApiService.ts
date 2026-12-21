@@ -320,6 +320,8 @@ export interface TechnicalLine {
   /** True for a cable built from parameters or designed by the engineer (not in the Cable Master). */
   isCustom?: boolean;
   technicalOffer: TechnicalOfferFile | null;
+  /** Costing-only Technical Sheet / BOM file (hidden from Sales & Customers). */
+  technicalSheet?: TechnicalOfferFile | null;
   /** The design file kept on a custom cable. */
   designFile?: TechnicalOfferFile | null;
   /** The − side of the line tolerance; null when only the + side (or nothing) is set. */
@@ -715,6 +717,16 @@ export const quotationFlowApi = {
     httpClient.del<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/technical-offer/${id(attachmentId)}`, { token }),
   downloadTechnicalOffer: (token: string, inquiryId: string, lineId: string, file: TechnicalOfferFile) =>
     download(token, `${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/technical-offer/${id(file.id)}`, file.fileName),
+  uploadTechnicalSheet: async (token: string, inquiryId: string, lineId: string, file: File) =>
+    httpClient.post<TechnicalQuotation>(
+      `${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/technical-sheet`,
+      { fileName: file.name, mimeType: file.type, contentBase64: await fileToBase64(file) },
+      { token }
+    ),
+  removeTechnicalSheet: (token: string, inquiryId: string, lineId: string, attachmentId: string) =>
+    httpClient.del<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/technical-sheet/${id(attachmentId)}`, { token }),
+  downloadTechnicalSheet: (token: string, inquiryId: string, lineId: string, file: TechnicalOfferFile) =>
+    download(token, `${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/technical-sheet/${id(file.id)}`, file.fileName),
 
   files: (token: string, inquiryId: string) => httpClient.get<{ files: QuotationFile[] }>(`${BASE}/quotations/${id(inquiryId)}/files`, { token }).then((r) => r.files),
   downloadFile: (token: string, inquiryId: string, file: QuotationFile) => download(token, `${BASE}/quotations/${id(inquiryId)}/files/${id(file.id)}`, file.fileName),

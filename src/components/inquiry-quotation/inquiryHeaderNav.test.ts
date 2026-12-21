@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { inquiryHeaderNavLinks, inquiryVersionMenuEntries, versionMenuPlacement } from './inquiryHeaderNav';
+import { inquiryHeaderNavLinks, inquiryVersionMenuEntries, versionMenuPlacement } from './inquiryHeaderNavModel';
 import { resolveInquiryWorkspaceTabs } from './inquiryWorkspaceTabs';
 
 describe('inquiry header navigation (item 7)', () => {

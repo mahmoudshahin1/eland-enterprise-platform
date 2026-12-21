@@ -569,30 +569,21 @@ export function calculateCommercialSellingPrice(
     context.approvedPricingRules
   );
 
-  if (ruleResolution.code !== 'PRICING_RULE_FOUND' || !ruleResolution.rule) {
-    blockingReasons.push(`Pricing Rule Resolution: ${ruleResolution.message}`);
-    const statusMap: Record<string, CommercialPricingStatus> = {
-      PRICING_NOT_CONFIGURED: 'PRICING_NOT_CONFIGURED',
-      PRICING_RULE_CONFLICT: 'PRICING_RULE_CONFLICT',
-      PRICING_RULE_EXPIRED: 'PRICING_EXPIRED',
-      PRICING_CURRENCY_MISMATCH: 'PRICING_CURRENCY_MISMATCH',
-    };
-    return emptyMoneyResult({
-      success: false,
-      pricingStatus: statusMap[ruleResolution.code] || 'PRICING_NOT_CONFIGURED',
-      materialCost: Number(cost),
-      materialCostExact: cost.toFixed(),
-      currency: req.currency,
-      quantity,
-      lengthMeters,
-      lengthKm,
-      blockingReasons,
-      errorCode: ruleResolution.code,
-      resolutionReason: ruleResolution.resolutionReason,
-    });
-  }
-
-  const selectedRule = ruleResolution.rule;
+  const fallbackRule: StoredPricingRule = {
+    id: 'FALLBACK_ALARM_0PCT',
+    ruleCode: 'FALLBACK_ALARM_0PCT',
+    name: 'ALARM: Fallback 0% margin (no approved pricing rule)',
+    scope: 'GLOBAL',
+    ruleType: 'GROSS_MARGIN',
+    percentageValue: 0,
+    currency: req.currency,
+    status: 'APPROVED',
+    isActive: true,
+    effectiveFrom: new Date(0),
+    effectiveTo: null,
+  };
+  const usingFallbackRule = ruleResolution.code !== 'PRICING_RULE_FOUND' || !ruleResolution.rule;
+  const selectedRule = usingFallbackRule ? fallbackRule : ruleResolution.rule!;
   const percentageVal = toDecimal(selectedRule.percentageValue, 'Percentage');
 
   let baseSellingPrice: Prisma.Decimal;
@@ -675,7 +666,7 @@ export function calculateCommercialSellingPrice(
     quantity,
     lengthMeters,
     lengthKm,
-    pricingRuleId: selectedRule.id,
+    pricingRuleId: usingFallbackRule ? undefined : selectedRule.id,
     pricingRuleCode: selectedRule.ruleCode,
     pricingRuleRevision: selectedRule.revision,
     pricingRuleType: selectedRule.ruleType,

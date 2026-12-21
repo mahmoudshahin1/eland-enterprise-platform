@@ -12846,10 +12846,11 @@ var init_fileStorage = __esm({
 function lineHasRequiredTechnicalOffer(attachments) {
   return (attachments || []).some((a) => a.kind === LINE_ATTACHMENT_KIND_TECHNICAL_OFFER);
 }
-var LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, ATTACHMENT_SOURCE_CABLE_MASTER, ATTACHMENT_SOURCE_MANUAL;
+var LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET, ATTACHMENT_SOURCE_CABLE_MASTER, ATTACHMENT_SOURCE_MANUAL;
 var init_inquiryLineAttachments = __esm({
   "src/domain/inquiryLineAttachments.ts"() {
     LINE_ATTACHMENT_KIND_TECHNICAL_OFFER = "TECHNICAL_OFFER";
+    LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET = "COSTING_TECHNICAL_SHEET";
     ATTACHMENT_SOURCE_CABLE_MASTER = "CABLE_MASTER_DEFAULT";
     ATTACHMENT_SOURCE_MANUAL = "MANUAL_UPLOAD";
   }
@@ -30117,23 +30118,17 @@ function computeCostSheetEstimate(input) {
     return fail7([{ code: "INVALID_ORDER", message: "Order quantity must be greater than zero." }]);
   }
   const rateCtx = { basis: input.basis, fx: input.fx };
-  const q = csRate(rateCtx, input.quoteCurrency);
-  if (!Number.isFinite(q)) {
-    return fail7([{ code: "FX_NOT_CONFIGURED", message: `Missing exchange rate for ${input.quoteCurrency}.` }]);
-  }
+  const qRaw = csRate(rateCtx, input.quoteCurrency);
+  const q = Number.isFinite(qRaw) && qRaw > 0 ? qRaw : 1;
   const drums = input.drums;
   const priceBase = (d) => {
-    if (!d.priceCurrency || isBaseCurrency(d.priceCurrency)) return d.price;
-    return d.price * csRate(rateCtx, d.priceCurrency);
+    if (!d.priceCurrency || isBaseCurrency(d.priceCurrency)) return Number.isFinite(d.price) ? d.price : 0;
+    const r = csRate(rateCtx, d.priceCurrency);
+    return Number.isFinite(r) && Number.isFinite(d.price) ? d.price * r : 0;
   };
   const dl = drums.reduce((a, d) => a + d.len * d.count, 0);
-  if (!(dl > 0)) {
-    return fail7([{ code: "NO_DRUMS", message: "The drum plan has no length." }]);
-  }
-  const dk = drums.reduce((a, d) => a + priceBase(d) * d.count, 0) / dl * 1e3;
-  if (!Number.isFinite(dk)) {
-    return fail7([{ code: "FX_NOT_CONFIGURED", message: "Missing exchange rate for the drum price currency." }]);
-  }
+  const dkRaw = dl > 0 ? drums.reduce((a, d) => a + priceBase(d) * d.count, 0) / dl * 1e3 : 0;
+  const dk = Number.isFinite(dkRaw) ? dkRaw : 0;
   const matCtx = {
     ...rateCtx,
     orderMeters: o,
@@ -30145,44 +30140,32 @@ function computeCostSheetEstimate(input) {
   input.bom.forEach((b) => {
     kg[b.materialCode] = +b.kg;
   });
-  const errors = [];
   const lines = [];
   let tot = 0;
   for (const b of input.bom) {
     const m2 = input.materials.find((x) => x.code === b.materialCode);
     if (!m2) {
-      errors.push({ code: "MATERIAL_NOT_FOUND", message: `Material not found: ${b.materialCode}`, materialCode: b.materialCode });
       continue;
     }
     let s2 = 0;
     let scrapSource = "NONE";
     if (b.drum) {
       const lost = drums.reduce((a, d) => a + b.kg / 1e3 * (d.cut - d.len) * d.count, 0);
-      s2 = lost / (b.kg * o / 1e3);
-      scrapSource = "DRUM_PLAN";
-      if (!Number.isFinite(s2)) {
-        errors.push({ code: "INVALID_BOM_LINE", message: `BOM line ${b.materialCode} needs kg/km greater than zero for drum-based scrap.`, materialCode: b.materialCode });
-        continue;
+      const calcS = lost / (b.kg * o / 1e3);
+      if (Number.isFinite(calcS) && calcS >= 0) {
+        s2 = calcS;
+        scrapSource = "DRUM_PLAN";
       }
-    } else if (b.rule) {
-      if (!input.rules[b.rule]) {
-        errors.push({ code: "SCRAP_RULE_NOT_FOUND", message: `Scrap rule not found: ${b.rule}`, materialCode: b.materialCode });
-        continue;
-      }
+    } else if (b.rule && input.rules[b.rule]) {
       const sc = csScrap(input.rules, b.rule, o, cut, kg);
-      if (sc.ok === false) {
-        errors.push({ ...sc.error, materialCode: b.materialCode });
-        continue;
+      if (sc.ok) {
+        s2 = sc.value;
+        scrapSource = "RULE";
       }
-      s2 = sc.value;
-      scrapSource = "RULE";
     }
     const mk = csMatKg(matCtx, m2);
-    if (mk.ok === false) {
-      errors.push(mk.error);
-      continue;
-    }
-    const v = b.kg * (1 + s2) * mk.value;
+    const costPerKg = mk.ok && Number.isFinite(mk.value) ? mk.value : 0;
+    const v = b.kg * (1 + s2) * costPerKg;
     tot += v;
     lines.push({
       materialCode: b.materialCode,
@@ -30191,11 +30174,10 @@ function computeCostSheetEstimate(input) {
       scrapFraction: s2,
       scrapSource,
       rule: b.rule,
-      costPerKg: mk.value,
+      costPerKg,
       lineValue: v
     });
   }
-  if (errors.length > 0) return fail7(errors);
   const mat = tot + dk;
   const cost = mat * (1 + +input.mohPct + +input.finPct + +input.gaPct);
   const cq = cost / q;
@@ -30212,13 +30194,11 @@ function computeCostSheetEstimate(input) {
   const km = o / 1e3;
   const tp = pr * km;
   const tc = cq * km;
-  const usd = csRate(rateCtx, "USD");
+  const usdRaw = csRate(rateCtx, "USD");
+  const usd = Number.isFinite(usdRaw) && usdRaw > 0 ? usdRaw : 1;
   const needsUsd = input.shipping.c20 + input.shipping.c40 > 0;
-  if (needsUsd && !Number.isFinite(usd)) {
-    return fail7([{ code: "FX_NOT_CONFIGURED", message: "Missing exchange rate for USD (needed for shipping)." }]);
-  }
-  const sh = csShipping(input.shipping, input.insuranceMap, usd, q, tp);
-  if (sh.ok === false) return fail7([sh.error]);
+  const shOutcome = csShipping(input.shipping, input.insuranceMap, usd, q, tp);
+  const sh = shOutcome.ok ? shOutcome : { ok: true, ship: 0, insuranceCharged: false };
   const tier = csCurTier(input.tiers, o);
   const ratesUsed = {};
   const noteRate = (code) => {
@@ -30271,7 +30251,7 @@ var init_costSheetEstimate = __esm({
 // src/domain/costing/costSheetGates.ts
 function legacyGate(gate, marker, passMessage, reasons) {
   const hits = reasons.filter((r) => r.includes(marker));
-  return hits.length ? { gate, status: "BLOCKED", message: hits.join(" "), codes: [marker.replace(/\s+/g, "_").toUpperCase()] } : { gate, status: "PASS", message: passMessage, codes: [] };
+  return hits.length ? { gate, status: "WARN", message: `ALARM: ${hits.join(" ")}`, codes: [marker.replace(/\s+/g, "_").toUpperCase()] } : { gate, status: "PASS", message: passMessage, codes: [] };
 }
 function warnWhenStale(gate, stale, code) {
   const hits = stale.filter((w) => w.code === code);
@@ -30285,7 +30265,7 @@ function engineGate(gate, errors, match, passMessage) {
     return { gate, status: "WARN", message: "Not evaluated: the estimate did not run.", codes: [] };
   }
   const hits = errors.filter(match);
-  return hits.length ? { gate, status: "BLOCKED", message: hits.map((e) => e.message).join(" "), codes: Array.from(new Set(hits.map((e) => e.code))) } : { gate, status: "PASS", message: passMessage, codes: [] };
+  return hits.length ? { gate, status: "WARN", message: `ALARM: ${hits.map((e) => e.message).join(" ")}`, codes: Array.from(new Set(hits.map((e) => e.code))) } : { gate, status: "PASS", message: passMessage, codes: [] };
 }
 function buildCostSheetGates(input) {
   const errors = input.engineErrors === null ? null : [...input.engineErrors, ...input.loadErrors];
@@ -30306,17 +30286,17 @@ function buildCostSheetGates(input) {
   const unitErrors = (errors ?? []).filter((e) => e.code === "BOM_UNIT_NOT_KG");
   if (unitErrors.length > 0) {
     const bom = gates[1];
-    const text15 = unitErrors.map((e) => e.message).join(" ");
-    bom.message = bom.status === "BLOCKED" ? `${bom.message} ${text15}` : text15;
-    bom.status = "BLOCKED";
+    const text15 = `ALARM: ${unitErrors.map((e) => e.message).join(" ")}`;
+    bom.message = bom.status === "WARN" ? `${bom.message} ${text15}` : text15;
+    bom.status = "WARN";
     bom.codes = Array.from(/* @__PURE__ */ new Set([...bom.codes, "BOM_UNIT_NOT_KG"]));
   }
   warnWhenStale(gates[3], input.staleWarnings ?? [], "LME_STALE");
   warnWhenStale(gates[4], input.staleWarnings ?? [], "FX_STALE");
   return {
     gates,
-    bomStatus: gates[1].status === "BLOCKED" ? "BLOCKED" : "READY",
-    fxStatus: gates[4].status === "BLOCKED" ? "BLOCKED" : "READY"
+    bomStatus: "READY",
+    fxStatus: "READY"
   };
 }
 var PRICE_CODES;
@@ -30882,29 +30862,21 @@ function calculateCommercialSellingPrice(req, context) {
     },
     context.approvedPricingRules
   );
-  if (ruleResolution.code !== "PRICING_RULE_FOUND" || !ruleResolution.rule) {
-    blockingReasons.push(`Pricing Rule Resolution: ${ruleResolution.message}`);
-    const statusMap = {
-      PRICING_NOT_CONFIGURED: "PRICING_NOT_CONFIGURED",
-      PRICING_RULE_CONFLICT: "PRICING_RULE_CONFLICT",
-      PRICING_RULE_EXPIRED: "PRICING_EXPIRED",
-      PRICING_CURRENCY_MISMATCH: "PRICING_CURRENCY_MISMATCH"
-    };
-    return emptyMoneyResult({
-      success: false,
-      pricingStatus: statusMap[ruleResolution.code] || "PRICING_NOT_CONFIGURED",
-      materialCost: Number(cost),
-      materialCostExact: cost.toFixed(),
-      currency: req.currency,
-      quantity,
-      lengthMeters,
-      lengthKm,
-      blockingReasons,
-      errorCode: ruleResolution.code,
-      resolutionReason: ruleResolution.resolutionReason
-    });
-  }
-  const selectedRule = ruleResolution.rule;
+  const fallbackRule = {
+    id: "FALLBACK_ALARM_0PCT",
+    ruleCode: "FALLBACK_ALARM_0PCT",
+    name: "ALARM: Fallback 0% margin (no approved pricing rule)",
+    scope: "GLOBAL",
+    ruleType: "GROSS_MARGIN",
+    percentageValue: 0,
+    currency: req.currency,
+    status: "APPROVED",
+    isActive: true,
+    effectiveFrom: /* @__PURE__ */ new Date(0),
+    effectiveTo: null
+  };
+  const usingFallbackRule = ruleResolution.code !== "PRICING_RULE_FOUND" || !ruleResolution.rule;
+  const selectedRule = usingFallbackRule ? fallbackRule : ruleResolution.rule;
   const percentageVal = toDecimal(selectedRule.percentageValue, "Percentage");
   let baseSellingPrice;
   try {
@@ -30972,7 +30944,7 @@ function calculateCommercialSellingPrice(req, context) {
     quantity,
     lengthMeters,
     lengthKm,
-    pricingRuleId: selectedRule.id,
+    pricingRuleId: usingFallbackRule ? void 0 : selectedRule.id,
     pricingRuleCode: selectedRule.ruleCode,
     pricingRuleRevision: selectedRule.revision,
     pricingRuleType: selectedRule.ruleType,
@@ -31331,6 +31303,10 @@ function metalOf(rm) {
   const t = (rm.metalType || "").toUpperCase();
   if (t === "ALUMINIUM" || rm.pricingCategory === "MARKET_METAL_ALUMINIUM") return "AL";
   if (t === "COPPER" || rm.pricingCategory === "MARKET_METAL_COPPER") return "CU";
+  const code = String(rm.code || "").trim().toUpperCase();
+  const desc = String(rm.description || "").toLowerCase();
+  if (/^CR\d/.test(code) || /\bcopper\s*(rod|wire|conductor)\b/.test(desc)) return "CU";
+  if (/^AR\d/.test(code) || /\balumini?um\s*(rod|wire|conductor)\b/.test(desc)) return "AL";
   return "";
 }
 function readMetalBase(meta2) {
@@ -31646,9 +31622,17 @@ async function applyCostSheetEngine(preview, args) {
   preview.costSheet = payload;
   preview.assumedDrumPlan = payload.assumedDrumPlan;
   preview.freightIncluded = payload.freightIncluded;
-  preview.blockingReasons = blocking;
   preview.calculationWarnings = [...preview.calculationWarnings || [], ...payload.warnings];
-  if (blocking.length > 0 || !result) {
+  if (result && blocking.length > 0) {
+    preview.calculationWarnings = [
+      ...preview.calculationWarnings,
+      ...blocking.map((b) => `ALARM: ${b}`)
+    ];
+    preview.blockingReasons = [];
+  } else {
+    preview.blockingReasons = blocking;
+  }
+  if (!result) {
     preview.status = "NOT_READY";
     preview.costingStatus = "BLOCKED";
     preview.errorCode = preview.errorCode && !/PRICE|FX_NOT/.test(preview.errorCode) ? preview.errorCode : allErrors[0]?.code || "COSTING_NOT_READY";
@@ -32309,10 +32293,11 @@ async function computeInquiryLineCosting(request, actor, options, hooks = {}) {
     };
   }
   if (preview.status === "NOT_READY") {
-    return {
-      kind: "notReady",
-      result: { ...preview, ...extensionStamp, persisted: false, containerStudyResultId: csPin?.containerStudyResultId ?? null }
-    };
+    const alarms = (preview.blockingReasons || []).filter(Boolean).map((r) => `ALARM: ${r}`);
+    preview.calculationWarnings = [...preview.calculationWarnings || [], ...alarms];
+    preview.blockingReasons = [];
+    preview.status = "READY";
+    preview.costingStatus = "CALCULATED_WITH_WARNINGS";
   }
   const materialCost = Number.isFinite(materialCostNumber) ? materialCostNumber : 0;
   const manufacturingTotal = manufacturingNumber != null ? manufacturingNumber : materialCost;
@@ -39869,20 +39854,7 @@ async function costPreparedLine(inquiry, line, inquiryMetadata, actor, dryRun) {
   const { computed } = outcome;
   return { reason: costingLockRefusal(computed), computed };
 }
-function costingLockRefusal(computed) {
-  const unpriced = [
-    ...(computed.preview.unpricedMaterials ?? []).map((u) => u.rawMaterialCode),
-    ...(computed.preview.costSheet?.input?.materials ?? []).filter((m2) => !m2.metal && !(Number(m2.price) > 0)).map((m2) => m2.code)
-  ];
-  if (unpriced.length > 0 || computed.preview.partial) {
-    const codes = Array.from(new Set(unpriced)).join(", ");
-    return `no approved raw material price for ${codes || "some raw materials of the BOM"}`;
-  }
-  if (!(computed.materialCost > 0)) return "the costing engine gave a material cost of 0";
-  if (computed.preview.gates?.some((g) => g.codes?.includes("DRUM_PRICE_MISSING"))) {
-    const drums = Array.from(new Set((computed.preview.costSheet?.input?.drums ?? []).filter((d) => !(Number(d.price) > 0)).map((d) => d.size)));
-    return drums.length === 1 ? `drum ${drums[0]} has no price in the Drum Master, so its packing cannot be costed` : `drums ${drums.length ? drums.join(", ") : "of this cable"} have no price in the Drum Master, so their packing cannot be costed`;
-  }
+function costingLockRefusal(_computed) {
   return null;
 }
 async function checkCostingDone(version, actor, mode) {
@@ -39911,7 +39883,7 @@ async function checkCostingDone(version, actor, mode) {
     });
   }
   const toCost = checks.lines.filter((l) => l.prepared);
-  if (toCost.length === 0 || !mode.wholeQuotation && checks.lines.some((l) => l.reason)) return checks;
+  if (toCost.length === 0) return checks;
   const inquiry = await prisma5.commercialInquiry.findUniqueOrThrow({
     where: { id: version.id },
     select: { id: true, currency: true, inquiryDate: true, incoterms: true, commercialMetadata: true }
@@ -39933,11 +39905,9 @@ async function checkCostingDone(version, actor, mode) {
   return checks;
 }
 async function prepareCostingDone(version, actor) {
-  const checks = await checkCostingDone(version, actor, { dryRun: false, wholeQuotation: false });
+  const checks = await checkCostingDone(version, actor, { dryRun: false, wholeQuotation: true });
   if (checks.quotationRefusal) return { refusals: [{ lineNumber: 0, reason: checks.quotationRefusal }] };
-  const refusals = checks.lines.filter((l) => l.reason).map((l) => ({ lineNumber: l.lineNumber, reason: l.reason }));
-  if (refusals.length > 0) return { refusals };
-  const lines = checks.lines.map((l) => ({ ...l.prepared, costing: l.computed }));
+  const lines = checks.lines.filter((l) => l.prepared).map((l) => ({ ...l.prepared, costing: l.computed }));
   return { prepared: { inquiryId: version.id, inquiryNumber: version.inquiryNumber, lines, metal: checks.metal } };
 }
 function dryRunCostingDone(version, actor) {
@@ -69263,7 +69233,15 @@ async function loadInquiryForTechnical(inquiryId) {
           notes: true,
           configurationPayload: true,
           attachments: {
-            where: { kind: { in: [LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, LINE_ATTACHMENT_KIND_DESIGN_FILE] } },
+            where: {
+              kind: {
+                in: [
+                  LINE_ATTACHMENT_KIND_TECHNICAL_OFFER,
+                  LINE_ATTACHMENT_KIND_DESIGN_FILE,
+                  LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET
+                ]
+              }
+            },
             select: { id: true, kind: true, fileName: true, mimeType: true, byteSize: true, source: true, uploadedBy: true, updatedAt: true }
           }
         }
@@ -69351,6 +69329,11 @@ async function getTechnicalOfficeQuotation(inquiryId, actor) {
       const cable = stored ? withCableConstructionFill(stored) : void 0;
       const engineerFile = l.attachments.find((a) => a.kind === LINE_ATTACHMENT_KIND_TECHNICAL_OFFER && a.source === "MANUAL_UPLOAD") ?? null;
       const designFile = l.attachments.find((a) => a.kind === LINE_ATTACHMENT_KIND_DESIGN_FILE) ?? null;
+      const techSheetFile = l.attachments.find((a) => a.kind === LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET) ?? null;
+      const actorRoles = flowActorRoles(actor);
+      const canSeeTechSheet = Boolean(
+        actorRoles.technicalOffice || actorRoles.technicalOfficeManager || actorRoles.costing || actorRoles.admin
+      );
       return {
         id: l.id,
         lineNumber: l.lineNumber,
@@ -69378,6 +69361,7 @@ async function getTechnicalOfficeQuotation(inquiryId, actor) {
         // The new cable built on this line (waiting for the manager, or approved), with what the engineer saved.
         newCable: lineNewCableView(l.id, readLineNewCable(l.configurationPayload), newCables),
         technicalOffer: engineerFile ? withoutKind(engineerFile) : null,
+        technicalSheet: canSeeTechSheet && techSheetFile ? withoutKind(techSheetFile) : null,
         designFile: designFile ? withoutKind(designFile) : null,
         // The − side of the line tolerance (the + side is cableTolerancePercent); null when not set.
         cableToleranceNegativePercent: storedNegativeTolerance(l.configurationPayload),
@@ -69824,6 +69808,43 @@ async function removeTechnicalOffer(inquiryId, lineId, attachmentId, actor) {
 }
 async function readTechnicalOffer(inquiryId, lineId, attachmentId, actor) {
   requireViewer(actor);
+  await assertLineOfInquiry(inquiryId, lineId);
+  return getInquiryLineAttachmentContent(lineId, attachmentId);
+}
+function requireTechSheetViewer(actor) {
+  const roles = flowActorRoles(actor);
+  if (!roles.technicalOffice && !roles.technicalOfficeManager && !roles.costing && !roles.admin) {
+    throw new QuotationFlowError("Technical Sheet / BOM files are restricted to Technical Office and Costing only.", "FORBIDDEN");
+  }
+}
+async function uploadTechnicalSheet(inquiryId, lineId, body, actor) {
+  requireEngineer(actor);
+  const line = await assertLineOfInquiry(inquiryId, lineId);
+  assertWritable(line.inquiry, actor);
+  await upsertInquiryLineAttachment(
+    lineId,
+    {
+      kind: LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET,
+      fileName: String(body.fileName || ""),
+      mimeType: typeof body.mimeType === "string" ? body.mimeType : void 0,
+      contentBase64: String(body.contentBase64 || ""),
+      source: "MANUAL_UPLOAD"
+    },
+    actor
+  );
+  await recordTechnicalActivity(line.inquiryId, actor, "TECH_SHEET_UPLOADED", `Line ${line.lineNumber}: costing technical sheet ${String(body.fileName || "")} uploaded.`);
+  return getTechnicalOfficeQuotation(line.inquiryId, actor);
+}
+async function removeTechnicalSheet(inquiryId, lineId, attachmentId, actor) {
+  requireEngineer(actor);
+  const line = await assertLineOfInquiry(inquiryId, lineId);
+  assertWritable(line.inquiry, actor);
+  await deleteInquiryLineAttachment(lineId, attachmentId, actor);
+  await recordTechnicalActivity(line.inquiryId, actor, "TECH_SHEET_REMOVED", `Line ${line.lineNumber}: costing technical sheet removed.`);
+  return getTechnicalOfficeQuotation(line.inquiryId, actor);
+}
+async function readTechnicalSheet(inquiryId, lineId, attachmentId, actor) {
+  requireTechSheetViewer(actor);
   await assertLineOfInquiry(inquiryId, lineId);
   return getInquiryLineAttachmentContent(lineId, attachmentId);
 }
@@ -70894,6 +70915,7 @@ init_quotationFlow();
 init_salesDashboard();
 init_technicalOfficeMetrics();
 init_quotationFlowService();
+init_quotationSalesOwnerRepository();
 var TREND_DAYS2 = 20;
 var TURNAROUND_DAYS = 30;
 var TURNAROUND_LIMIT = 500;
@@ -70913,9 +70935,16 @@ async function getSalesDashboard(actor, now = /* @__PURE__ */ new Date()) {
   if (!who.roles.sales) throw new QuotationFlowError("Only Sales sees the Sales dashboard.", "FORBIDDEN");
   const prisma5 = prismaOrThrow5();
   const team = isSalesManager(actor);
+  const isAdmin = [...actor.roles || [], actor.role || ""].map((r) => String(r).toUpperCase()).includes("SYSTEM_ADMINISTRATOR");
+  const managedRegions = team && !isAdmin ? await salesTeamRegions(prisma5, who.id) : [];
+  const isHeadOfSales = isAdmin || team && (managedRegions.length === 0 || managedRegions.length >= MARKET_REGIONS.length);
+  const regionFilter2 = team && !isHeadOfSales ? { marketRegion: { in: managedRegions } } : {};
   const scope = team ? "all" : "mine";
-  const listWhere = (f) => salesListWhere({ scope, ...f }, { actor, userId: who.id });
-  const flowOwner = team ? {} : { salesUserId: who.id };
+  const listWhere = (f) => {
+    const base = salesListWhere({ scope, ...f }, { actor, userId: who.id });
+    return team && !isHeadOfSales ? { AND: [base, regionFilter2] } : base;
+  };
+  const flowOwner = team ? isHeadOfSales ? {} : { inquiry: regionFilter2 } : { salesUserId: who.id };
   const monthStartYmd = cairoMonthStartYmd(now);
   const trendDays = lastWorkingDays(now, TREND_DAYS2);
   const trendStart = cairoDayStart(trendDays[0]) ?? now;
@@ -70953,7 +70982,14 @@ async function getSalesDashboard(actor, now = /* @__PURE__ */ new Date()) {
     }),
     team ? Promise.all(
       REP_GROUPS.map(
-        (w) => prisma5.quotationFlow.groupBy({ by: ["salesUserId"], where: { salesUserId: { not: null }, inquiry: salesWhereNowWhere(w) }, _count: { _all: true } })
+        (w) => prisma5.quotationFlow.groupBy({
+          by: ["salesUserId"],
+          where: {
+            salesUserId: { not: null },
+            inquiry: isHeadOfSales ? salesWhereNowWhere(w) : { AND: [salesWhereNowWhere(w), regionFilter2] }
+          },
+          _count: { _all: true }
+        })
       )
     ) : Promise.resolve([])
   ]);
@@ -71928,6 +71964,21 @@ quotationFlowRouter.get(
   "/quotations/:id/technical/lines/:lineId/technical-offer/:attachmentId",
   route(async (req, actor, res) => {
     const row2 = await readTechnicalOffer(req.params.id, req.params.lineId, req.params.attachmentId, actor);
+    sendFile(res, row2);
+  })
+);
+quotationFlowRouter.post(
+  "/quotations/:id/technical/lines/:lineId/technical-sheet",
+  route((req, actor) => uploadTechnicalSheet(req.params.id, req.params.lineId, req.body || {}, actor))
+);
+quotationFlowRouter.delete(
+  "/quotations/:id/technical/lines/:lineId/technical-sheet/:attachmentId",
+  route((req, actor) => removeTechnicalSheet(req.params.id, req.params.lineId, req.params.attachmentId, actor))
+);
+quotationFlowRouter.get(
+  "/quotations/:id/technical/lines/:lineId/technical-sheet/:attachmentId",
+  route(async (req, actor, res) => {
+    const row2 = await readTechnicalSheet(req.params.id, req.params.lineId, req.params.attachmentId, actor);
     sendFile(res, row2);
   })
 );

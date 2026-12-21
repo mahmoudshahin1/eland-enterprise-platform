@@ -163,10 +163,18 @@ export async function applyCostSheetEngine(
   preview.costSheet = payload;
   preview.assumedDrumPlan = payload.assumedDrumPlan;
   preview.freightIncluded = payload.freightIncluded;
-  preview.blockingReasons = blocking;
   preview.calculationWarnings = [...(preview.calculationWarnings || []), ...payload.warnings];
+  if (result && blocking.length > 0) {
+    preview.calculationWarnings = [
+      ...preview.calculationWarnings,
+      ...blocking.map((b) => `ALARM: ${b}`),
+    ];
+    preview.blockingReasons = [];
+  } else {
+    preview.blockingReasons = blocking;
+  }
 
-  if (blocking.length > 0 || !result) {
+  if (!result) {
     preview.status = 'NOT_READY';
     preview.costingStatus = 'BLOCKED';
     preview.errorCode = preview.errorCode && !/PRICE|FX_NOT/.test(preview.errorCode) ? preview.errorCode : allErrors[0]?.code || 'COSTING_NOT_READY';

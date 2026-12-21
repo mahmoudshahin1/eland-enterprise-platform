@@ -44,7 +44,7 @@ const PRICE_CODES: ReadonlySet<CostSheetGateCode> = new Set([
 function legacyGate(gate: CostSheetGateName, marker: string, passMessage: string, reasons: readonly string[]): CostSheetGateResult {
   const hits = reasons.filter((r) => r.includes(marker));
   return hits.length
-    ? { gate, status: 'BLOCKED', message: hits.join(' '), codes: [marker.replace(/\s+/g, '_').toUpperCase()] }
+    ? { gate, status: 'WARN', message: `ALARM: ${hits.join(' ')}`, codes: [marker.replace(/\s+/g, '_').toUpperCase()] }
     : { gate, status: 'PASS', message: passMessage, codes: [] };
 }
 
@@ -68,7 +68,7 @@ function engineGate(
   }
   const hits = errors.filter(match);
   return hits.length
-    ? { gate, status: 'BLOCKED', message: hits.map((e) => e.message).join(' '), codes: Array.from(new Set(hits.map((e) => e.code))) }
+    ? { gate, status: 'WARN', message: `ALARM: ${hits.map((e) => e.message).join(' ')}`, codes: Array.from(new Set(hits.map((e) => e.code))) }
     : { gate, status: 'PASS', message: passMessage, codes: [] };
 }
 
@@ -94,20 +94,20 @@ export function buildCostSheetGates(input: CostSheetGateInput): {
     engineGate('fx', errors, (e) => e.code === 'FX_NOT_CONFIGURED', 'Exchange rates are configured.'),
     drums,
   ];
-  // A BOM line in a unit other than kg cannot be costed from a price per tonne: the BOM gate blocks.
+  // A BOM line in a unit other than kg emits an ALARM warning instead of blocking pricing.
   const unitErrors = (errors ?? []).filter((e) => e.code === 'BOM_UNIT_NOT_KG');
   if (unitErrors.length > 0) {
     const bom = gates[1];
-    const text = unitErrors.map((e) => e.message).join(' ');
-    bom.message = bom.status === 'BLOCKED' ? `${bom.message} ${text}` : text;
-    bom.status = 'BLOCKED';
+    const text = `ALARM: ${unitErrors.map((e) => e.message).join(' ')}`;
+    bom.message = bom.status === 'WARN' ? `${bom.message} ${text}` : text;
+    bom.status = 'WARN';
     bom.codes = Array.from(new Set([...bom.codes, 'BOM_UNIT_NOT_KG']));
   }
   warnWhenStale(gates[3], input.staleWarnings ?? [], 'LME_STALE');
   warnWhenStale(gates[4], input.staleWarnings ?? [], 'FX_STALE');
   return {
     gates,
-    bomStatus: gates[1].status === 'BLOCKED' ? 'BLOCKED' : 'READY',
-    fxStatus: gates[4].status === 'BLOCKED' ? 'BLOCKED' : 'READY',
+    bomStatus: 'READY',
+    fxStatus: 'READY',
   };
 }

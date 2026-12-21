@@ -31,6 +31,10 @@ export interface TechQuoteCableGridProps {
   onUploadTds: (line: TechnicalLine, file: File) => void;
   onDownloadTds: (line: TechnicalLine) => void;
   onRemoveTds: (line: TechnicalLine) => void;
+  /** Costing-only Technical Sheet / BOM file (hidden from Sales & Customers). */
+  onUploadTechSheet?: (line: TechnicalLine, file: File) => void;
+  onDownloadTechSheet?: (line: TechnicalLine) => void;
+  onRemoveTechSheet?: (line: TechnicalLine) => void;
   onDelete: (line: TechnicalLine) => void;
   /** Download the design file of a custom cable. */
   onDownloadDesign?: (line: TechnicalLine) => void;
@@ -86,22 +90,12 @@ const InlineEdit: React.FC<{
 };
 
 const COLUMNS = [
-  'Item Code',
-  'Description',
-  'Description 2',
-  'Voltage',
-  'Conductor Material',
-  'Size',
-  'Cores',
-  'Color Coding',
-  'Diameter (mm)',
-  'Weight (kg/km)',
+  'Cable & Specs',
   'Required length',
   'Tolerance',
-  'No. of drums',
-  'Cutting',
-  'TDS',
-  '',
+  'Drums & Cutting',
+  'TDS & Tech Sheet',
+  'Actions',
 ];
 
 /** The drums under one cable: one row per drum (a row of 3 drums gives drums 1, 2 and 3). */
@@ -180,6 +174,9 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
   onUploadTds,
   onDownloadTds,
   onRemoveTds,
+  onUploadTechSheet,
+  onDownloadTechSheet,
+  onRemoveTechSheet,
   onDelete,
   onDownloadDesign,
   onReorder,
@@ -204,7 +201,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
       <p className="sr-only" aria-live="polite" data-testid="techquote-move-announcement">
         {mover.announcement}
       </p>
-      <table className="eq-table w-full min-w-[1640px] text-[12px]" data-testid="techquote-cable-grid">
+      <table className="eq-table w-full text-[12px]" data-testid="techquote-cable-grid">
         <thead>
           <tr>
             {mover.active && <th className="w-8" aria-label="Move" />}
@@ -248,60 +245,39 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                     </button>
                   </td>
-                  <td className="whitespace-nowrap font-semibold text-[#002f60]">
-                    {line.isCustom ? (
-                      <span className="inline-flex border border-[#f05335] px-1.5 py-0.5 text-[11px] font-semibold text-[#f05335]" title="Not in the Cable Master">
-                        Custom
-                      </span>
-                    ) : (
-                      displayValue(line.itemCode ?? line.materialNumber)
-                    )}
-                    {line.itemCode && line.materialNumber && line.itemCode !== line.materialNumber && (
-                      <div className="text-[11px] font-normal text-slate-500">{line.materialNumber}</div>
-                    )}
-                    {line.designFile && onDownloadDesign && (
-                      <button
-                        type="button"
-                        className="mt-1 flex items-center gap-1 text-[11px] font-normal text-[#0050a2] underline"
-                        onClick={() => onDownloadDesign(line)}
-                        title={`Download the design file ${line.designFile.fileName}`}
-                      >
-                        <FileText className="h-3 w-3" /> Design file
-                      </button>
-                    )}
+                  <td className="min-w-[260px]">
+                    <div className="flex flex-wrap items-center gap-1.5 font-semibold text-[#002f60]">
+                      {line.isCustom ? (
+                        <span className="inline-flex border border-[#f05335] px-1.5 py-0.5 text-[11px] font-semibold text-[#f05335]" title="Not in the Cable Master">
+                          Custom
+                        </span>
+                      ) : (
+                        <span>{displayValue(line.itemCode ?? line.materialNumber)}</span>
+                      )}
+                      {line.itemCode && line.materialNumber && line.itemCode !== line.materialNumber && (
+                        <span className="text-[11px] font-normal text-slate-500">({line.materialNumber})</span>
+                      )}
+                      {line.designFile && onDownloadDesign && (
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1 text-[11px] font-normal text-[#0050a2] underline"
+                          onClick={() => onDownloadDesign(line)}
+                          title={`Download the design file ${line.designFile.fileName}`}
+                        >
+                          <FileText className="h-3 w-3" /> Design file
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-0.5 text-[12px] text-slate-800">{displayValue(line.description)}</div>
+                    <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] text-slate-600">
+                      {line.voltage && <span className="border border-slate-200 bg-slate-50 px-1.5 py-0.5">{line.voltage}</span>}
+                      {line.conductorMaterial && <span className="border border-slate-200 bg-slate-50 px-1.5 py-0.5">{line.conductorMaterial}</span>}
+                      {line.cores && line.size && <span className="border border-slate-200 bg-slate-50 px-1.5 py-0.5">{line.cores}×{line.size} mm²</span>}
+                      {line.diameterMm != null && <span className="border border-slate-200 bg-slate-50 px-1.5 py-0.5">Ø {line.diameterMm} mm</span>}
+                      {line.weightKgPerKm != null && <span className="border border-slate-200 bg-slate-50 px-1.5 py-0.5">{line.weightKgPerKm} kg/km</span>}
+                    </div>
                   </td>
-                  <td className="min-w-[220px]">{displayValue(line.description)}</td>
-                  <td className="min-w-[180px]">
-                    {canEdit ? (
-                      <InlineEdit
-                        label={`Description 2 of line ${line.lineNumber}`}
-                        value={line.description2 ?? ''}
-                        disabled={busy}
-                        onSave={(v) => onSaveDescription2(line, v)}
-                      />
-                    ) : (
-                      displayValue(line.description2)
-                    )}
-                  </td>
-                  <td className="whitespace-nowrap">{displayValue(line.voltage)}</td>
-                  <td>{displayValue(line.conductorMaterial)}</td>
-                  <td className="whitespace-nowrap">{displayValue(line.size)}</td>
-                  <td>{displayValue(line.cores)}</td>
-                  <td className="min-w-[140px]">
-                    {canEdit && onSaveColour ? (
-                      <InlineEdit
-                        label={`Colour coding of line ${line.lineNumber}`}
-                        value={line.colorCoding ?? ''}
-                        disabled={busy}
-                        onSave={(v) => onSaveColour(line, v)}
-                      />
-                    ) : (
-                      displayValue(line.colorCoding)
-                    )}
-                  </td>
-                  <td className="tabular-nums">{displayValue(line.diameterMm)}</td>
-                  <td className="tabular-nums">{displayValue(line.weightKgPerKm)}</td>
-                  <td className="min-w-[110px] tabular-nums">
+                  <td className="w-[110px] tabular-nums">
                     {canEdit ? (
                       <InlineEdit
                         type="number"
@@ -317,24 +293,42 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                   <td className="whitespace-nowrap tabular-nums" data-testid="techquote-tolerance">
                     <TechQuoteToleranceCell line={line} editable={canEdit && Boolean(onSaveTolerance) && !busy} onSave={onSaveTolerance ?? (async () => undefined)} />
                   </td>
-                  <td className="tabular-nums" data-testid="techquote-drum-count">{rows.length ? lineDrumCount(line) : '—'}</td>
                   <td className="whitespace-nowrap">
-                    <div className={`text-[12px] font-semibold ${CUTTING_TONE_CLASS[progress.tone]}`} data-testid="techquote-cutting-status">
-                      {progress.label}
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-semibold tabular-nums text-[#002f60]" data-testid="techquote-drum-count">
+                        {rows.length ? `${lineDrumCount(line)} drum${lineDrumCount(line) === 1 ? '' : 's'}` : '—'}
+                      </span>
+                      <span className={`text-[11px] font-semibold ${CUTTING_TONE_CLASS[progress.tone]}`} data-testid="techquote-cutting-status">
+                        {progress.label}
+                      </span>
                     </div>
                     {rows.length > 0 && <div className="text-[11px] tabular-nums text-slate-500">{formatMetres(progress.cutM)} cut</div>}
                   </td>
-                  <td className="min-w-[160px]">
-                    {line.technicalOffer ? (
-                      <div className="space-y-1">
-                        <span className="inline-flex items-center border border-green-600 px-1.5 py-0.5 text-[11px] font-semibold text-green-700">Uploaded</span>
-                        <div className="max-w-[180px] truncate text-[11px] text-slate-600" title={line.technicalOffer.fileName}>
-                          {line.technicalOffer.fileName}
-                        </div>
+                  <td className="min-w-[180px]">
+                    <div className="space-y-1.5">
+                      <div>
+                        {line.technicalOffer ? (
+                          <div className="space-y-0.5">
+                            <span className="inline-flex items-center border border-green-600 px-1.5 py-0.5 text-[11px] font-semibold text-green-700">TDS Uploaded</span>
+                            <div className="max-w-[180px] truncate text-[11px] text-slate-600" title={line.technicalOffer.fileName}>
+                              {line.technicalOffer.fileName}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center border border-[#f05335] px-1.5 py-0.5 text-[11px] font-semibold text-[#f05335]">TDS Missing</span>
+                        )}
                       </div>
-                    ) : (
-                      <span className="inline-flex items-center border border-[#f05335] px-1.5 py-0.5 text-[11px] font-semibold text-[#f05335]">Missing</span>
-                    )}
+                      {line.technicalSheet && (
+                        <div className="space-y-0.5 border-t border-slate-200 pt-1">
+                          <span className="inline-flex items-center border border-[#0050a2] bg-[#eef5fc] px-1.5 py-0.5 text-[11px] font-semibold text-[#0050a2]" title="Visible to Technical Office and Costing only (hidden from Sales)">
+                            Tech Sheet (Costing)
+                          </span>
+                          <div className="max-w-[180px] truncate text-[11px] text-slate-600" title={line.technicalSheet.fileName}>
+                            {line.technicalSheet.fileName}
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   </td>
                   <td className="whitespace-nowrap">
                     <div className="flex flex-wrap items-center gap-1">
@@ -342,14 +336,14 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                         Cutting &amp; Drums
                       </button>
                       {line.technicalOffer && (
-                        <button type="button" className="eq-btn2" title="Download the technical offer" aria-label={`Download TDS of line ${line.lineNumber}`} onClick={() => onDownloadTds(line)}>
-                          <Download className="h-3.5 w-3.5" />
+                        <button type="button" className="eq-btn2 inline-flex items-center gap-1" title="Download the technical offer (TDS)" aria-label={`Download TDS of line ${line.lineNumber}`} onClick={() => onDownloadTds(line)}>
+                          <Download className="h-3.5 w-3.5" /> TDS
                         </button>
                       )}
                       {canEdit && (
                         <label
                           className={`eq-btn2 inline-flex cursor-pointer items-center gap-1 ${busy ? 'pointer-events-none opacity-55' : ''}`}
-                          title={line.technicalOffer ? 'Replace the technical offer file' : 'Upload the technical offer file'}
+                          title={line.technicalOffer ? 'Replace the technical offer file (visible to Sales)' : 'Upload the technical offer file (visible to Sales)'}
                         >
                           <Upload className="h-3.5 w-3.5" />
                           {line.technicalOffer ? 'Replace TDS' : 'Upload TDS'}
@@ -369,6 +363,43 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       {canEdit && line.technicalOffer && (
                         <button type="button" className="eq-btn2" disabled={busy} onClick={() => onRemoveTds(line)}>
                           Remove TDS
+                        </button>
+                      )}
+                      {line.technicalSheet && onDownloadTechSheet && (
+                        <button
+                          type="button"
+                          className="eq-btn2 inline-flex items-center gap-1 border-[#0050a2] text-[#0050a2]"
+                          title="Download Technical Sheet / BOM (Costing only)"
+                          aria-label={`Download Technical Sheet of line ${line.lineNumber}`}
+                          data-testid="techquote-download-tech-sheet"
+                          onClick={() => onDownloadTechSheet(line)}
+                        >
+                          <Download className="h-3.5 w-3.5" /> Tech Sheet
+                        </button>
+                      )}
+                      {canEdit && onUploadTechSheet && (
+                        <label
+                          className={`eq-btn2 inline-flex cursor-pointer items-center gap-1 border-[#0050a2] text-[#0050a2] ${busy ? 'pointer-events-none opacity-55' : ''}`}
+                          title="Upload Technical Sheet / BOM for Costing only (hidden from Sales)"
+                        >
+                          <Upload className="h-3.5 w-3.5" />
+                          {line.technicalSheet ? 'Replace Tech Sheet' : 'Upload Tech Sheet'}
+                          <input
+                            type="file"
+                            className="hidden"
+                            disabled={busy}
+                            aria-label={`${line.technicalSheet ? 'Replace' : 'Upload'} Technical Sheet of line ${line.lineNumber}`}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (file) onUploadTechSheet(line, file);
+                            }}
+                          />
+                        </label>
+                      )}
+                      {canEdit && line.technicalSheet && onRemoveTechSheet && (
+                        <button type="button" className="eq-btn2" disabled={busy} onClick={() => onRemoveTechSheet(line)}>
+                          Remove Tech Sheet
                         </button>
                       )}
                       {canEdit && (
@@ -399,7 +430,39 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                   <tr>
                     {mover.active && <td />}
                     <td />
-                    <td colSpan={COLUMNS.length} className="bg-white p-2">
+                    <td colSpan={COLUMNS.length} className="bg-white p-3 space-y-3">
+                      <div className="grid grid-cols-1 gap-3 border border-[#e2ebf5] bg-[#f8fbff] p-2.5 md:grid-cols-2">
+                        <label className="block text-[11px] font-semibold text-slate-600">
+                          Description 2
+                          <div className="mt-1">
+                            {canEdit ? (
+                              <InlineEdit
+                                label={`Description 2 of line ${line.lineNumber}`}
+                                value={line.description2 ?? ''}
+                                disabled={busy}
+                                onSave={(v) => onSaveDescription2(line, v)}
+                              />
+                            ) : (
+                              <span className="font-normal text-slate-800">{displayValue(line.description2)}</span>
+                            )}
+                          </div>
+                        </label>
+                        <label className="block text-[11px] font-semibold text-slate-600">
+                          Color Coding
+                          <div className="mt-1">
+                            {canEdit && onSaveColour ? (
+                              <InlineEdit
+                                label={`Colour coding of line ${line.lineNumber}`}
+                                value={line.colorCoding ?? ''}
+                                disabled={busy}
+                                onSave={(v) => onSaveColour(line, v)}
+                              />
+                            ) : (
+                              <span className="font-normal text-slate-800">{displayValue(line.colorCoding)}</span>
+                            )}
+                          </div>
+                        </label>
+                      </div>
                       <TechQuoteDrumRows line={line} drums={drums} />
                       {renderLineExtra?.(line)}
                     </td>

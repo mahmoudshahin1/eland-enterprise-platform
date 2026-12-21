@@ -20,6 +20,7 @@ import {
   userNames,
   type SalesListFilter,
 } from './quotationFlowService';
+import { salesTeamRegions } from './quotationSalesOwnerRepository';
 
 const TREND_DAYS = 20;
 const TURNAROUND_DAYS = 30;
@@ -46,10 +47,20 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
   if (!who.roles.sales) throw new QuotationFlowError('Only Sales sees the Sales dashboard.', 'FORBIDDEN');
   const prisma = prismaOrThrow();
   const team = isSalesManager(actor);
+  const isAdmin = [...(actor.roles || []), actor.role || ''].map((r) => String(r).toUpperCase()).includes('SYSTEM_ADMINISTRATOR');
+  const managedRegions = team && !isAdmin ? await salesTeamRegions(prisma, who.id) : [];
+  const isHeadOfSales = isAdmin || (team && (managedRegions.length === 0 || managedRegions.length >= MARKET_REGIONS.length));
+  const regionFilter: Prisma.CommercialInquiryWhereInput =
+    team && !isHeadOfSales ? { marketRegion: { in: managedRegions } } : {};
   const scope = team ? 'all' : 'mine';
   // Every count below uses the Sales list's own condition, so the list a card opens shows its number.
-  const listWhere = (f: SalesListFilter) => salesListWhere({ scope, ...f }, { actor, userId: who.id });
-  const flowOwner: Prisma.QuotationFlowWhereInput = team ? {} : { salesUserId: who.id };
+  const listWhere = (f: SalesListFilter): Prisma.CommercialInquiryWhereInput => {
+    const base = salesListWhere({ scope, ...f }, { actor, userId: who.id });
+    return team && !isHeadOfSales ? { AND: [base, regionFilter] } : base;
+  };
+  const flowOwner: Prisma.QuotationFlowWhereInput = team
+    ? (isHeadOfSales ? {} : { inquiry: regionFilter })
+    : { salesUserId: who.id };
   const monthStartYmd = cairoMonthStartYmd(now);
   const trendDays = lastWorkingDays(now, TREND_DAYS);
   const trendStart = cairoDayStart(trendDays[0]) ?? now;
@@ -90,7 +101,14 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
     team
       ? Promise.all(
           REP_GROUPS.map((w) =>
-            prisma.quotationFlow.groupBy({ by: ['salesUserId'], where: { salesUserId: { not: null }, inquiry: salesWhereNowWhere(w) }, _count: { _all: true } })
+            prisma.quotationFlow.groupBy({
+              by: ['salesUserId'],
+              where: {
+                salesUserId: { not: null },
+                inquiry: isHeadOfSales ? salesWhereNowWhere(w) : { AND: [salesWhereNowWhere(w), regionFilter] },
+              },
+              _count: { _all: true },
+            })
           )
         )
       : Promise.resolve([] as Array<Array<{ salesUserId: string | null; _count: { _all: number } }>>),

@@ -294,16 +294,22 @@ export const DashboardPanel: React.FC<CostingPanelProps> = ({ token, data, loadi
               <CostingTable>
                 <thead>
                   <tr>
-                    <CostingTh>Cable</CostingTh>
+                    <CostingTh>Record</CostingTh>
                     <CostingTh>User</CostingTh>
                     <CostingTh>Calculated On</CostingTh>
                     <CostingTh>Status</CostingTh>
                   </tr>
                 </thead>
                 <tbody>
-                  {costingAuditRows.slice(0, 6).map((row) => (
+                  {costingAuditRows.slice(0, 6).map((row) => {
+                    const rawId = String(row.entityId || '—');
+                    const isCuid = /^c[a-z0-9]{20,}$/i.test(rawId);
+                    const displayLabel = isCuid
+                      ? String(row.entity || 'Costing Event').replace(/([a-z])([A-Z])/g, '$1 $2')
+                      : rawId;
+                    return (
                     <tr key={String(row.id)} className="hover:bg-slate-50">
-                      <CostingTd className="font-mono text-xs">{String(row.entityId || '—')}</CostingTd>
+                      <CostingTd className="font-mono text-xs" title={rawId}>{displayLabel}</CostingTd>
                       <CostingTd>{String(row.actorName || '—')}</CostingTd>
                       <CostingTd className="text-xs text-slate-500">
                         {row.at ? new Date(String(row.at)).toLocaleString() : '—'}
@@ -312,7 +318,8 @@ export const DashboardPanel: React.FC<CostingPanelProps> = ({ token, data, loadi
                         <CostingBadge tone={statusTone(String(row.action))}>{String(row.action || '—')}</CostingBadge>
                       </CostingTd>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </CostingTable>
             </div>

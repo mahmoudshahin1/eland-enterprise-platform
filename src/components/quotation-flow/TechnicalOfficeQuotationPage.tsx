@@ -468,6 +468,28 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
                   const offer = line.technicalOffer;
                   if (offer) download(() => quotationFlowApi.downloadTechnicalOffer(token, detail.inquiryId, line.id, offer));
                 }}
+                onUploadTechSheet={(line, file) =>
+                  void lineOp(
+                    line,
+                    () => quotationFlowApi.uploadTechnicalSheet(token, detail.inquiryId, line.id, file),
+                    `Technical sheet (Costing only) uploaded for line ${line.lineNumber}.`
+                  )
+                }
+                onDownloadTechSheet={(line) => {
+                  const sheet = line.technicalSheet;
+                  if (sheet) download(() => quotationFlowApi.downloadTechnicalSheet(token, detail.inquiryId, line.id, sheet));
+                }}
+                onRemoveTechSheet={(line) => {
+                  const sheet = line.technicalSheet;
+                  if (!sheet) return;
+                  setConfirm({
+                    title: 'Remove the technical sheet?',
+                    message: `The Costing technical sheet “${sheet.fileName}” is removed from line ${line.lineNumber}.`,
+                    confirmLabel: 'Remove Tech Sheet',
+                    danger: true,
+                    run: () => lineOp(line, () => quotationFlowApi.removeTechnicalSheet(token, detail.inquiryId, line.id, sheet.id), 'Technical sheet removed.'),
+                  });
+                }}
                 onDownloadDesign={(line) => {
                   const f = line.designFile;
                   if (f) download(() => quotationFlowApi.downloadLineFile(token, detail.inquiryId, line.id, f));

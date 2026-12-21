@@ -8,7 +8,10 @@ import { getPrisma } from './db';
 import { liveHub } from './live/liveHub';
 import type { RequestActor } from './auth';
 import { containerStudyShownByDefault, flowActorRoles, flowWriteLockedReason, readFlowLockMeta } from '../domain/quotationFlow';
-import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER } from '../domain/inquiryLineAttachments';
+import {
+  LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET,
+  LINE_ATTACHMENT_KIND_TECHNICAL_OFFER,
+} from '../domain/inquiryLineAttachments';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import {
   addInquiryLine,
@@ -168,7 +171,15 @@ async function loadInquiryForTechnical(inquiryId: string) {
           notes: true,
           configurationPayload: true,
           attachments: {
-            where: { kind: { in: [LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, LINE_ATTACHMENT_KIND_DESIGN_FILE] } },
+            where: {
+              kind: {
+                in: [
+                  LINE_ATTACHMENT_KIND_TECHNICAL_OFFER,
+                  LINE_ATTACHMENT_KIND_DESIGN_FILE,
+                  LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET,
+                ],
+              },
+            },
             select: { id: true, kind: true, fileName: true, mimeType: true, byteSize: true, source: true, uploadedBy: true, updatedAt: true },
           },
         },
@@ -271,6 +282,11 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
       const engineerFile =
         l.attachments.find((a) => a.kind === LINE_ATTACHMENT_KIND_TECHNICAL_OFFER && a.source === 'MANUAL_UPLOAD') ?? null;
       const designFile = l.attachments.find((a) => a.kind === LINE_ATTACHMENT_KIND_DESIGN_FILE) ?? null;
+      const techSheetFile = l.attachments.find((a) => a.kind === LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET) ?? null;
+      const actorRoles = flowActorRoles(actor);
+      const canSeeTechSheet = Boolean(
+        actorRoles.technicalOffice || actorRoles.technicalOfficeManager || actorRoles.costing || actorRoles.admin
+      );
       return {
         id: l.id,
         lineNumber: l.lineNumber,
@@ -298,6 +314,7 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
         // The new cable built on this line (waiting for the manager, or approved), with what the engineer saved.
         newCable: lineNewCableView(l.id, readLineNewCable(l.configurationPayload), newCables),
         technicalOffer: engineerFile ? withoutKind(engineerFile) : null,
+        technicalSheet: canSeeTechSheet && techSheetFile ? withoutKind(techSheetFile) : null,
         designFile: designFile ? withoutKind(designFile) : null,
         // The − side of the line tolerance (the + side is cableTolerancePercent); null when not set.
         cableToleranceNegativePercent: storedNegativeTolerance(l.configurationPayload),
@@ -892,6 +909,48 @@ export async function removeTechnicalOffer(inquiryId: string, lineId: string, at
 
 export async function readTechnicalOffer(inquiryId: string, lineId: string, attachmentId: string, actor: RequestActor) {
   requireViewer(actor);
+  await assertLineOfInquiry(inquiryId, lineId);
+  return getInquiryLineAttachmentContent(lineId, attachmentId);
+}
+
+/** Costing-only Technical Sheet / BOM uploaded by the Technical Office (hidden from Sales). */
+function requireTechSheetViewer(actor: RequestActor) {
+  const roles = flowActorRoles(actor);
+  if (!roles.technicalOffice && !roles.technicalOfficeManager && !roles.costing && !roles.admin) {
+    throw new QuotationFlowError('Technical Sheet / BOM files are restricted to Technical Office and Costing only.', 'FORBIDDEN');
+  }
+}
+
+export async function uploadTechnicalSheet(inquiryId: string, lineId: string, body: Record<string, unknown>, actor: RequestActor) {
+  requireEngineer(actor);
+  const line = await assertLineOfInquiry(inquiryId, lineId);
+  assertWritable(line.inquiry, actor);
+  await upsertInquiryLineAttachment(
+    lineId,
+    {
+      kind: LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET,
+      fileName: String(body.fileName || ''),
+      mimeType: typeof body.mimeType === 'string' ? body.mimeType : undefined,
+      contentBase64: String(body.contentBase64 || ''),
+      source: 'MANUAL_UPLOAD',
+    },
+    actor
+  );
+  await recordTechnicalActivity(line.inquiryId, actor, 'TECH_SHEET_UPLOADED', `Line ${line.lineNumber}: costing technical sheet ${String(body.fileName || '')} uploaded.`);
+  return getTechnicalOfficeQuotation(line.inquiryId, actor);
+}
+
+export async function removeTechnicalSheet(inquiryId: string, lineId: string, attachmentId: string, actor: RequestActor) {
+  requireEngineer(actor);
+  const line = await assertLineOfInquiry(inquiryId, lineId);
+  assertWritable(line.inquiry, actor);
+  await deleteInquiryLineAttachment(lineId, attachmentId, actor);
+  await recordTechnicalActivity(line.inquiryId, actor, 'TECH_SHEET_REMOVED', `Line ${line.lineNumber}: costing technical sheet removed.`);
+  return getTechnicalOfficeQuotation(line.inquiryId, actor);
+}
+
+export async function readTechnicalSheet(inquiryId: string, lineId: string, attachmentId: string, actor: RequestActor) {
+  requireTechSheetViewer(actor);
   await assertLineOfInquiry(inquiryId, lineId);
   return getInquiryLineAttachmentContent(lineId, attachmentId);
 }

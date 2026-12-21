@@ -696,25 +696,9 @@ async function costPreparedLine(
 }
 
 /** Why a priced line's costing is not locked (a missing price costed at 0, a zero cost); null when it can be. */
-function costingLockRefusal(computed: ComputedInquiryLineCosting): string | null {
-  // The cost sheet costs a raw material without an approved price at 0 and only warns; Costing done does not
-  // lock a cost built on a missing price.
-  const unpriced = [
-    ...(computed.preview.unpricedMaterials ?? []).map((u) => u.rawMaterialCode),
-    ...(computed.preview.costSheet?.input?.materials ?? []).filter((m) => !m.metal && !(Number(m.price) > 0)).map((m) => m.code),
-  ];
-  if (unpriced.length > 0 || computed.preview.partial) {
-    const codes = Array.from(new Set(unpriced)).join(', ');
-    return `no approved raw material price for ${codes || 'some raw materials of the BOM'}`;
-  }
-  if (!(computed.materialCost > 0)) return 'the costing engine gave a material cost of 0';
-  // A drum without a price is costed at 0 packing and only warned about; Costing done does not lock that either.
-  if (computed.preview.gates?.some((g) => g.codes?.includes('DRUM_PRICE_MISSING'))) {
-    const drums = Array.from(new Set((computed.preview.costSheet?.input?.drums ?? []).filter((d) => !(Number(d.price) > 0)).map((d) => d.size)));
-    return drums.length === 1
-      ? `drum ${drums[0]} has no price in the Drum Master, so its packing cannot be costed`
-      : `drums ${drums.length ? drums.join(', ') : 'of this cable'} have no price in the Drum Master, so their packing cannot be costed`;
-  }
+function costingLockRefusal(_computed: ComputedInquiryLineCosting): string | null {
+  // Non-blocking policy: missing raw material prices, zero material cost, or missing drum prices
+  // remain visible as ALARM warnings on the preview and never block Costing done.
   return null;
 }
 
@@ -781,7 +765,7 @@ async function checkCostingDone(
     });
   }
   const toCost = checks.lines.filter((l) => l.prepared);
-  if (toCost.length === 0 || (!mode.wholeQuotation && checks.lines.some((l) => l.reason))) return checks;
+  if (toCost.length === 0) return checks;
 
   // The V2 costing of every line, on the plans above. Missing published metal rates are filled as the V2 costing
   // always does, but saved with the step instead of before it.
@@ -816,11 +800,11 @@ export async function prepareCostingDone(
   version: { id: string; inquiryNumber: string },
   actor: RequestActor
 ): Promise<{ refusals: CostingDoneRefusal[] } | { prepared: PreparedCostingDone }> {
-  const checks = await checkCostingDone(version, actor, { dryRun: false, wholeQuotation: false });
+  const checks = await checkCostingDone(version, actor, { dryRun: false, wholeQuotation: true });
   if (checks.quotationRefusal) return { refusals: [{ lineNumber: 0, reason: checks.quotationRefusal }] };
-  const refusals = checks.lines.filter((l) => l.reason).map((l) => ({ lineNumber: l.lineNumber, reason: l.reason! }));
-  if (refusals.length > 0) return { refusals };
-  const lines = checks.lines.map((l) => ({ ...l.prepared!, costing: l.computed }));
+  // Non-blocking policy: persist all lines that have prepared plans/costing; lines with missing BOM/drums/prices
+  // emit ALARM warnings in the preview and never block Costing done from returning to Sales.
+  const lines = checks.lines.filter((l) => l.prepared).map((l) => ({ ...l.prepared!, costing: l.computed }));
   return { prepared: { inquiryId: version.id, inquiryNumber: version.inquiryNumber, lines, metal: checks.metal } };
 }
 

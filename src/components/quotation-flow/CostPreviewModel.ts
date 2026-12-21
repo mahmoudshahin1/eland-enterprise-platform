@@ -82,7 +82,10 @@ export function warningItems(preview: CostPreview): PreviewProblem[] {
  */
 export function costingDoneState(preview: CostPreview | null): { disabled: boolean; note: string } {
   if (preview && !preview.costingDoneWouldPass) {
-    return { disabled: true, note: 'Costing done is off: the preview found problems that stop it. Fix them, then run the preview again.' };
+    return {
+      disabled: false,
+      note: 'ALARM: Some items are missing (e.g. drums, BOM, raw material prices, or freight) and were treated as 0. You can still press Costing done to proceed.',
+    };
   }
   return { disabled: false, note: 'Costing done builds the cutting and drum plans, locks this costing and sends the quotation back to Sales.' };
 }

@@ -33,14 +33,17 @@ import {
   reorderTechnicalOfficeLines,
   readTechnicalLineFile,
   readTechnicalOffer,
+  readTechnicalSheet,
   recalculateTechnicalOfficeLine,
   recalculateTechnicalOfficeQuotation,
   removeTechnicalOffer,
+  removeTechnicalSheet,
   searchTechnicalCables,
   stampTechnicalContainerStudy,
   suggestTechnicalOfficeDrums,
   updateTechnicalOfficeLine,
   uploadTechnicalOffer,
+  uploadTechnicalSheet,
 } from './quotationFlowTechnicalRepository';
 import { getTechnicalOfficeAssignSummary, listTechnicalOfficeAssignQueue } from './technicalOfficeAssignService';
 import { getTechnicalOfficeFollowUp } from './technicalOfficeFollowUpService';
@@ -196,6 +199,21 @@ quotationFlowRouter.get(
   '/quotations/:id/technical/lines/:lineId/technical-offer/:attachmentId',
   route(async (req, actor, res) => {
     const row = await readTechnicalOffer(req.params.id, req.params.lineId, req.params.attachmentId, actor);
+    sendFile(res, row as { mimeType: string; fileName: string; content: Uint8Array | null });
+  })
+);
+quotationFlowRouter.post(
+  '/quotations/:id/technical/lines/:lineId/technical-sheet',
+  route((req, actor) => uploadTechnicalSheet(req.params.id, req.params.lineId, req.body || {}, actor))
+);
+quotationFlowRouter.delete(
+  '/quotations/:id/technical/lines/:lineId/technical-sheet/:attachmentId',
+  route((req, actor) => removeTechnicalSheet(req.params.id, req.params.lineId, req.params.attachmentId, actor))
+);
+quotationFlowRouter.get(
+  '/quotations/:id/technical/lines/:lineId/technical-sheet/:attachmentId',
+  route(async (req, actor, res) => {
+    const row = await readTechnicalSheet(req.params.id, req.params.lineId, req.params.attachmentId, actor);
     sendFile(res, row as { mimeType: string; fileName: string; content: Uint8Array | null });
   })
 );

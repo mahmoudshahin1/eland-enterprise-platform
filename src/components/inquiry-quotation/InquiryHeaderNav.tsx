@@ -3,7 +3,7 @@ import { ChevronDown, History } from 'lucide-react';
 import { VersionLabel } from '../ui/VersionLabel';
 import { inquiryVersionState, inquiryVersionStateLabel } from '../../domain/inquiryVersioning';
 import type { CommercialInquiryDto } from '../../services/commercialInquiryApiService';
-import { inquiryHeaderNavLinks, inquiryVersionMenuEntries, versionMenuPlacement } from './inquiryHeaderNav';
+import { inquiryHeaderNavLinks, inquiryVersionMenuEntries, versionMenuPlacement } from './inquiryHeaderNavModel';
 import type { InquiryWorkspaceTab } from './inquiryWorkspaceTabs';
 
 function versionDate(version: CommercialInquiryDto): string {

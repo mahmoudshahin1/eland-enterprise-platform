@@ -21,6 +21,7 @@ export interface CostingTechnicalPanelProps {
   loading?: boolean;
   error?: string | null;
   onDownloadTds?: (line: TechnicalLine) => void;
+  onDownloadTechSheet?: (line: TechnicalLine) => void;
   onDownloadFile?: (file: QuotationFile) => void;
 }
 
@@ -35,7 +36,7 @@ const fileSize = (bytes: number | null | undefined) => {
  * why it is here), the engineer's release comment, the drums and containers handed over, the cables with
  * their drums, and the files. Read-only; no prices are added here.
  */
-export const CostingTechnicalPanel: React.FC<CostingTechnicalPanelProps> = ({ flow, technical, files, loading, error, onDownloadTds, onDownloadFile }) => {
+export const CostingTechnicalPanel: React.FC<CostingTechnicalPanelProps> = ({ flow, technical, files, loading, error, onDownloadTds, onDownloadTechSheet, onDownloadFile }) => {
   const [drumLine, setDrumLine] = useState<TechnicalLine | null>(null);
   const question = flow.stage === 'COSTING_QUESTION' ? latestEvent(flow.events, 'send_to_costing') : null;
   const release = latestEvent(flow.events, 'release');
@@ -105,6 +106,7 @@ export const CostingTechnicalPanel: React.FC<CostingTechnicalPanelProps> = ({ fl
             onOpenCutting={(line) => setDrumLine(line)}
             onUploadTds={noop}
             onDownloadTds={onDownloadTds ?? noop}
+            onDownloadTechSheet={onDownloadTechSheet}
             onRemoveTds={noop}
             onDelete={noop}
           />
@@ -189,6 +191,10 @@ export const CostingTechnicalView: React.FC<{ token: string; flow: QuotationFlow
       onDownloadTds={(line) => {
         const file = line.technicalOffer;
         if (file) download(() => quotationFlowApi.downloadTechnicalOffer(token, inquiryId, line.id, file));
+      }}
+      onDownloadTechSheet={(line) => {
+        const sheet = line.technicalSheet;
+        if (sheet) download(() => quotationFlowApi.downloadTechnicalSheet(token, inquiryId, line.id, sheet));
       }}
       onDownloadFile={(file) => download(() => quotationFlowApi.downloadFile(token, inquiryId, file))}
     />

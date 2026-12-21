@@ -971,10 +971,11 @@ export async function computeInquiryLineCosting(
   }
 
   if (preview.status === 'NOT_READY') {
-    return {
-      kind: 'notReady',
-      result: { ...preview, ...extensionStamp, persisted: false, containerStudyResultId: csPin?.containerStudyResultId ?? null },
-    };
+    const alarms = (preview.blockingReasons || []).filter(Boolean).map((r) => `ALARM: ${r}`);
+    preview.calculationWarnings = [...(preview.calculationWarnings || []), ...alarms];
+    preview.blockingReasons = [];
+    preview.status = 'READY';
+    preview.costingStatus = 'CALCULATED_WITH_WARNINGS';
   }
 
   const materialCost = Number.isFinite(materialCostNumber) ? materialCostNumber : 0;
