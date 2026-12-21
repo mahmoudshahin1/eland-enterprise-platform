@@ -10,7 +10,6 @@ ALTER TABLE "CommercialPricingSnapshot" ADD COLUMN IF NOT EXISTS "alarmCodes" JS
 
 ALTER TABLE "CommercialQuotation"
   ADD COLUMN IF NOT EXISTS "pricingAlarmApprovalReason" TEXT,
-  ADD COLUMN IF NOT EXISTS "pricingAlarmApprovedLineIds" JSONB,
   ADD COLUMN IF NOT EXISTS "pricingAlarmApprovedCodes" JSONB;
 
 ALTER TABLE "UserAccount" ADD COLUMN IF NOT EXISTS "isHeadOfSales" BOOLEAN NOT NULL DEFAULT false;

@@ -1046,8 +1046,6 @@ export async function approveV2Quotation(
     if (lockedAlarmSnapshot.length > 0 && alarmApprovalReason.length < 10) {
       throwCode('A reason of at least 10 characters is required to approve pricing with alarms.', 'BUSINESS_RULE_REQUIRED');
     }
-    const lockedAlarmLineIds = lockedAlarmSnapshot.map((l) => l.lineId);
-    const lockedAlarmCodes = mergeAlarmCodes(...lockedAlarmSnapshot.map((l) => l.codes));
     for (const line of locked.lines) {
       if (line.pricingSnapshot) {
         await tx.commercialPricingSnapshot.update({
@@ -1074,8 +1072,9 @@ export async function approveV2Quotation(
         technicalOfferStatus: 'READY',
         commercialOfferStatus: 'READY',
         pricingAlarmApprovalReason: lockedAlarmSnapshot.length > 0 ? alarmApprovalReason : null,
-        pricingAlarmApprovedLineIds: asJson(lockedAlarmLineIds),
-        pricingAlarmApprovedCodes: asJson(lockedAlarmCodes),
+        // One { lineId, codes } entry per line that needs approval — matched line by line at Issue, never as one
+        // merged set of codes (see alarmApprovalMatches).
+        pricingAlarmApprovedCodes: asJson(lockedAlarmSnapshot),
       },
       include: { lines: { include: { pricingSnapshot: true } } },
     });
@@ -1452,30 +1451,6 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
     throwCode('Quotation must be approved before issue.', 'BUSINESS_RULE_REQUIRED');
   }
 
-  // D12: pricing-alarm hard blocks and approval, on internal/Sales quotations only. Eland (VIP) issues are not covered.
-  if (salesPricingApprovalApplies(inquiry)) {
-    const liveAlarmCodes = quotation.lines.flatMap((l) => asAlarmCodeArray((l as { alarmCodes?: unknown }).alarmCodes));
-    if (hasHardBlockAlarm(liveAlarmCodes)) {
-      const labels = Array.from(new Set(liveAlarmCodes.filter(isPricingAlarmHardBlock).map(pricingAlarmLabel)));
-      throwCode(`Quotation is not ready to issue: ${labels.join(' ')}`, 'QUOTATION_NOT_READY');
-    }
-    const approvalRequiredSnapshot = approvalRequiredLineSnapshot(
-      quotation.lines.map((l) => ({ id: l.id, alarmCodes: (l as { alarmCodes?: unknown }).alarmCodes }))
-    );
-    if (approvalRequiredSnapshot.length > 0) {
-      const stored = {
-        lineIds: (quotation as { pricingAlarmApprovedLineIds?: unknown }).pricingAlarmApprovedLineIds,
-        codes: (quotation as { pricingAlarmApprovedCodes?: unknown }).pricingAlarmApprovedCodes,
-      };
-      if (!alarmApprovalMatches(stored, approvalRequiredSnapshot)) {
-        throwCode(
-          'Quotation pricing has alarms that need approval by a Sales manager of this region or an Admin before issue. Approve the pricing again.',
-          'QUOTATION_NOT_READY'
-        );
-      }
-    }
-  }
-
   await attachMissingLineTds(inquiryId, actor).catch(() => []);
   const { lines: readinessLines } = await loadLineReadinessInputs(inquiryId, actor);
   const decision5Signed = (await loadDecision5SignOff()).signed;
@@ -1573,7 +1548,31 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
   const updated = await prisma.$transaction(async (tx) => {
     if (salesIssue) {
       // B3: the Sales owner again, through this transaction (a Change owner meanwhile wins).
-      await lockQuotationForSalesIssue(tx, quotation, { inquiry, actor });
+      const locked = await lockQuotationForSalesIssue(tx, quotation, { inquiry, actor });
+
+      // D12: pricing-alarm hard blocks and approval, re-read on the locked row so nothing committed after Approve
+      // (a re-cost, a changed line) slips through between the read above and this write.
+      const liveAlarmCodes = locked.lines.flatMap((l) => asAlarmCodeArray((l as { alarmCodes?: unknown }).alarmCodes));
+      if (hasHardBlockAlarm(liveAlarmCodes)) {
+        const labels = Array.from(new Set(liveAlarmCodes.filter(isPricingAlarmHardBlock).map(pricingAlarmLabel)));
+        throwCode(`Quotation is not ready to issue: ${labels.join(' ')}`, 'QUOTATION_NOT_READY');
+      }
+      const approvalRequiredSnapshot = approvalRequiredLineSnapshot(
+        locked.lines.map((l) => ({ id: l.id, alarmCodes: (l as { alarmCodes?: unknown }).alarmCodes }))
+      );
+      if (
+        approvalRequiredSnapshot.length > 0 &&
+        !alarmApprovalMatches(
+          (locked as { pricingAlarmApprovedCodes?: unknown }).pricingAlarmApprovedCodes,
+          approvalRequiredSnapshot
+        )
+      ) {
+        throwCode(
+          'Quotation pricing has alarms that need approval by a Sales manager of this region or an Admin before issue. Approve the pricing again.',
+          'QUOTATION_NOT_READY'
+        );
+      }
+
       for (const u of lineUpdates) await tx.commercialQuotationLine.update({ where: { id: u.id }, data: u.data });
     }
     const q = await tx.commercialQuotation.update({

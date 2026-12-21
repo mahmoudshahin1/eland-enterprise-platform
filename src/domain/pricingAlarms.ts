@@ -158,11 +158,23 @@ export interface PricingAlarmView {
   approved: boolean;
 }
 
+/** A Json-typed field (CommercialQuotation.pricingAlarmApprovedCodes) read back as { lineId, codes }[]. */
+export function asAlarmApprovalLineCodes(value: unknown): AlarmApprovalLineCodes[] {
+  if (!Array.isArray(value)) return [];
+  const result: AlarmApprovalLineCodes[] = [];
+  for (const entry of value) {
+    if (entry && typeof entry === 'object' && typeof (entry as { lineId?: unknown }).lineId === 'string') {
+      result.push({ lineId: (entry as { lineId: string }).lineId, codes: asAlarmCodeArray((entry as { codes?: unknown }).codes) });
+    }
+  }
+  return result;
+}
+
 /** The Approve pricing screen's view (rule 6): each line's alarm codes, and whether a stored approval still covers them. */
 export function buildPricingAlarmView(
   applies: boolean,
   lines: ReadonlyArray<{ id: string; lineNumber: number; alarmCodes?: unknown }>,
-  stored: { lineIds: unknown; codes: unknown } | null | undefined
+  stored: unknown
 ): PricingAlarmView {
   if (!applies) return { applies: false, hardBlockedLines: [], approvalRequiredLines: [], approved: true };
   const hardBlockedLines = lines
@@ -175,20 +187,20 @@ export function buildPricingAlarmView(
   return { applies, hardBlockedLines, approvalRequiredLines, approved: alarmApprovalMatches(stored, snapshot) };
 }
 
+/** Sorted by lineId, each line's own codes sorted — so two equal sets compare equal regardless of storage order. */
+function normalizeAlarmApprovalLines(list: readonly AlarmApprovalLineCodes[]): AlarmApprovalLineCodes[] {
+  return list
+    .map((l) => ({ lineId: l.lineId, codes: [...l.codes].sort() }))
+    .sort((a, b) => a.lineId.localeCompare(b.lineId));
+}
+
 /**
- * Whether a stored D12 alarm approval (CommercialQuotation.pricingAlarmApprovedLineIds/Codes) still matches the
- * quotation's live set of approval-required alarms. A re-cost that adds, removes or changes any line's alarm set
- * makes this false: the approval is stale and Issue is refused again until a Sales manager/Admin approves anew.
+ * Whether a stored D12 alarm approval (CommercialQuotation.pricingAlarmApprovedCodes, a { lineId, codes }[]) still
+ * matches the quotation's live, per-line set of approval-required alarms. Compared line by line, not as one merged
+ * set of codes: a re-cost that moves a code from one line to another, or otherwise changes any line's own alarm set,
+ * makes this false even when the aggregate set of codes across all lines looks unchanged — the approval is stale and
+ * Issue is refused again until a Sales manager/Admin approves anew.
  */
-export function alarmApprovalMatches(
-  stored: { lineIds: unknown; codes: unknown } | null | undefined,
-  current: readonly AlarmApprovalLineCodes[]
-): boolean {
-  const currentLineIds = current.map((c) => c.lineId).sort();
-  if (!stored) return currentLineIds.length === 0;
-  const storedLineIds = asAlarmCodeArray(stored.lineIds).slice().sort();
-  if (JSON.stringify(storedLineIds) !== JSON.stringify(currentLineIds)) return false;
-  const storedCodes = asAlarmCodeArray(stored.codes).slice().sort();
-  const currentCodes = mergeAlarmCodes(...current.map((c) => c.codes)).sort();
-  return JSON.stringify(storedCodes) === JSON.stringify(currentCodes);
+export function alarmApprovalMatches(stored: unknown, current: readonly AlarmApprovalLineCodes[]): boolean {
+  return JSON.stringify(normalizeAlarmApprovalLines(asAlarmApprovalLineCodes(stored))) === JSON.stringify(normalizeAlarmApprovalLines(current));
 }

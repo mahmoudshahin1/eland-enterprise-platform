@@ -17,6 +17,7 @@ import {
   alarmApprovalMatches,
   approvalRequiredAlarms,
   approvalRequiredLineSnapshot,
+  asAlarmApprovalLineCodes,
   asAlarmCodeArray,
   buildPricingAlarmView,
   hasHardBlockAlarm,
@@ -125,28 +126,63 @@ test('approvalRequiredLineSnapshot: only lines with approval-required codes, sor
   assert.deepEqual(snapshot, [{ lineId: 'line-b', codes: [ALARM_FX_NOT_CONFIGURED, ALARM_LME_NOT_PUBLISHED].sort() }]);
 });
 
-test('alarmApprovalMatches: no alarms needs no stored approval', () => {
-  assert.equal(alarmApprovalMatches(null, []), true);
-  assert.equal(alarmApprovalMatches({ lineIds: [], codes: [] }, []), true);
+test('asAlarmApprovalLineCodes reads back a { lineId, codes }[] Json value, dropping malformed entries', () => {
+  assert.deepEqual(asAlarmApprovalLineCodes(null), []);
+  assert.deepEqual(asAlarmApprovalLineCodes('not-an-array'), []);
+  assert.deepEqual(
+    asAlarmApprovalLineCodes([
+      { lineId: 'l1', codes: [ALARM_FX_NOT_CONFIGURED, 1, null] },
+      { codes: [ALARM_LME_NOT_PUBLISHED] }, // no lineId — dropped
+      'not-an-object',
+    ]),
+    [{ lineId: 'l1', codes: [ALARM_FX_NOT_CONFIGURED] }]
+  );
 });
 
-test('alarmApprovalMatches: stored approval must match the current line-ids and codes exactly', () => {
+test('alarmApprovalMatches: no alarms needs no stored approval', () => {
+  assert.equal(alarmApprovalMatches(null, []), true);
+  assert.equal(alarmApprovalMatches([], []), true);
+});
+
+test('alarmApprovalMatches: stored approval must match the current per-line codes exactly', () => {
   const current = [{ lineId: 'l1', codes: [ALARM_FX_NOT_CONFIGURED] }];
   assert.equal(alarmApprovalMatches(null, current), false, 'no stored approval at all');
   assert.equal(
-    alarmApprovalMatches({ lineIds: ['l1'], codes: [ALARM_FX_NOT_CONFIGURED] }, current),
+    alarmApprovalMatches([{ lineId: 'l1', codes: [ALARM_FX_NOT_CONFIGURED] }], current),
     true,
     'exact match approves'
   );
   assert.equal(
-    alarmApprovalMatches({ lineIds: ['l1', 'l2'], codes: [ALARM_FX_NOT_CONFIGURED] }, current),
+    alarmApprovalMatches([{ lineId: 'l1', codes: [ALARM_FX_NOT_CONFIGURED] }, { lineId: 'l2', codes: [ALARM_LME_NOT_PUBLISHED] }], current),
     false,
-    'extra approved line no longer matches (a re-cost that changed the line set clears the approval)'
+    'an extra approved line no longer matches (a re-cost that changed the line set clears the approval)'
   );
   assert.equal(
-    alarmApprovalMatches({ lineIds: ['l1'], codes: [ALARM_LME_NOT_PUBLISHED] }, current),
+    alarmApprovalMatches([{ lineId: 'l1', codes: [ALARM_LME_NOT_PUBLISHED] }], current),
     false,
     'a different alarm code on the same line no longer matches (a re-cost that changed the alarm set clears it)'
+  );
+  assert.equal(
+    alarmApprovalMatches(
+      [
+        { lineId: 'l1', codes: [ALARM_FX_NOT_CONFIGURED] },
+        { lineId: 'l2', codes: [ALARM_LME_NOT_PUBLISHED] },
+      ],
+      [
+        { lineId: 'l2', codes: [ALARM_LME_NOT_PUBLISHED] },
+        { lineId: 'l1', codes: [ALARM_FX_NOT_CONFIGURED] },
+      ]
+    ),
+    true,
+    'storage/current order does not matter — both are normalized before comparing'
+  );
+  assert.equal(
+    alarmApprovalMatches(
+      [{ lineId: 'l1', codes: [ALARM_FX_NOT_CONFIGURED] }],
+      [{ lineId: 'l2', codes: [ALARM_FX_NOT_CONFIGURED] }]
+    ),
+    false,
+    'the same code moved to a different line is not a match — matched per line, never as one merged set'
   );
 });
 
@@ -172,8 +208,8 @@ test('buildPricingAlarmView: separates hard-blocked lines from approval-required
 
 test('buildPricingAlarmView: approved reflects a matching stored approval', () => {
   const lines = [{ id: 'l2', lineNumber: 2, alarmCodes: [ALARM_FX_NOT_CONFIGURED] }];
-  const matching = buildPricingAlarmView(true, lines, { lineIds: ['l2'], codes: [ALARM_FX_NOT_CONFIGURED] });
+  const matching = buildPricingAlarmView(true, lines, [{ lineId: 'l2', codes: [ALARM_FX_NOT_CONFIGURED] }]);
   assert.equal(matching.approved, true);
-  const stale = buildPricingAlarmView(true, lines, { lineIds: ['l2'], codes: [ALARM_LME_NOT_PUBLISHED] });
+  const stale = buildPricingAlarmView(true, lines, [{ lineId: 'l2', codes: [ALARM_LME_NOT_PUBLISHED] }]);
   assert.equal(stale.approved, false);
 });

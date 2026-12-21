@@ -662,10 +662,7 @@ export function v2QuotationReadHandler(deps: V2QuotationReadDeps) {
         ? buildPricingAlarmView(
             pricingApproval?.applies === true,
             quotation.lines.map((l) => ({ id: l.id, lineNumber: l.lineNumber, alarmCodes: (l as { alarmCodes?: unknown }).alarmCodes })),
-            {
-              lineIds: (quotation as { pricingAlarmApprovedLineIds?: unknown }).pricingAlarmApprovedLineIds,
-              codes: (quotation as { pricingAlarmApprovedCodes?: unknown }).pricingAlarmApprovedCodes,
-            }
+            (quotation as { pricingAlarmApprovedCodes?: unknown }).pricingAlarmApprovedCodes
           )
         : null;
       // B3: who may press Create draft, Price, Issue and Create Sales Order (the server checks again on each step).

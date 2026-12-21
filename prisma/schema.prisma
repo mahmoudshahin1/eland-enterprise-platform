@@ -2157,11 +2157,12 @@ model CommercialQuotation {
   quotationApprovedAt     DateTime?
 
   /// D12: the pricing-alarm approval recorded with the same Approve pricing action (quotationApprovedBy/At above are
-  /// its approver/time). Null fields mean no alarms were approval-required when it was given. A re-cost that changes
-  /// any line's live alarm set makes this stale (src/domain/pricingAlarms.ts#alarmApprovalMatches): Issue is refused
-  /// again until a Sales manager (of the quotation's region) or an Admin approves the new alarm set.
+  /// its approver/time). pricingAlarmApprovedCodes holds one { lineId, codes }[] entry per line that had an
+  /// approval-required alarm; null means no alarms were approval-required when it was given. A re-cost that changes
+  /// any line's live alarm set (added, removed, or moved to a different line) makes this stale
+  /// (src/domain/pricingAlarms.ts#alarmApprovalMatches): Issue is refused again until a Sales manager (of the
+  /// quotation's region) or an Admin approves the new alarm set.
   pricingAlarmApprovalReason   String?
-  pricingAlarmApprovedLineIds  Json?
   pricingAlarmApprovedCodes    Json?
 
   /// STANDARD_WORKFLOW customer decision (Accept / Reject / Clarification). Additive — does not replace commitment.
