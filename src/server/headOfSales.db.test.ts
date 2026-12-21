@@ -17,8 +17,11 @@ const hasDb = Boolean(process.env.DATABASE_URL);
 
 function actorFor(key: string, role: string): RequestActor {
   const def = INITIAL_ROLES.find((r) => r.code === role);
-  assert.ok(def?.permissionFilter, `${role} is in the role catalog`);
-  const codes = PERMISSION_CATALOG.filter(def.permissionFilter).map(permissionCode);
+  assert.ok(def, `${role} is in the role catalog`);
+  // SYSTEM_ADMINISTRATOR has no permissionFilter: it is granted every permission directly (see identityService.ts).
+  const codes = role === 'SYSTEM_ADMINISTRATOR'
+    ? PERMISSION_CATALOG.map(permissionCode)
+    : PERMISSION_CATALOG.filter(def!.permissionFilter!).map(permissionCode);
   return {
     id: `u-hos-${key}`,
     name: `HOS ${key}`,

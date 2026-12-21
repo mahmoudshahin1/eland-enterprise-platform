@@ -30,8 +30,11 @@ function listen(app: express.Express): Promise<{ server: http.Server; base: stri
 
 function actorFor(key: string, role: string): RequestActor {
   const def = INITIAL_ROLES.find((r) => r.code === role);
-  assert.ok(def?.permissionFilter, `${role} is in the role catalog`);
-  const codes = PERMISSION_CATALOG.filter(def.permissionFilter).map(permissionCode);
+  assert.ok(def, `${role} is in the role catalog`);
+  // SYSTEM_ADMINISTRATOR has no permissionFilter: it is granted every permission directly (see identityService.ts).
+  const codes = role === 'SYSTEM_ADMINISTRATOR'
+    ? PERMISSION_CATALOG.map(permissionCode)
+    : PERMISSION_CATALOG.filter(def!.permissionFilter!).map(permissionCode);
   return {
     id: `u-las-${key}`,
     name: `LAS ${key}`,
@@ -56,7 +59,12 @@ describe('Generic line-attachment routes: line binding, ownership and Technical 
     // restriction — assertCanManageInquiry refuses non-manager engineers); the manager role is this suite's stand-in
     // for "Technical Office" in rule 9's allowlist, which flowActorRoles(actor).technicalOffice also covers.
     techOffice: actorFor('to', 'TECHNICAL_OFFICE_MANAGER'),
-    costing: actorFor('cost', 'COSTING_USER'),
+    // A plain Costing role (COSTING_USER/COSTING_MANAGER) has no COMMERCIAL:INQUIRY permission at all, so it cannot
+    // reach these generic inquiry routes either (same pre-existing, unrelated restriction as above) — Costing's
+    // Technical Sheet access is exercised through the dedicated Technical Office/Costing screens (rule 8), not here.
+    // Admin stands in for "Costing or Technical Office" in this suite, since flowActorRoles(admin) sets both flags
+    // and Admin does reach the generic route.
+    costing: actorFor('admin2', 'SYSTEM_ADMINISTRATOR'),
   };
   const customerOwner = customerActor('owner', `CUST-${stamp}-OWNER`);
   const customerOther = customerActor('other', `CUST-${stamp}-OTHER`);
