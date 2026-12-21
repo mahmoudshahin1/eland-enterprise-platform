@@ -17,9 +17,10 @@ import {
   upsertPlatformFieldDefinition,
 } from './platformConfigurationRepository';
 import { getPlatformKpis } from './dashboardKpiService';
-import { getCompanyOverview } from './companyOverviewService';
+import { getCompanyOverview, getMyDepartmentOverview } from './companyOverviewService';
 import { runWhitelistedReport } from './reportRuntimeService';
 import { ADMIN_SETTING_DEFINITIONS, listAdminSettings, setAdminSetting, type AdminSettingKey } from './platform/settingsRegistry';
+import { getUiPilotR13ForActor, setUiPilotR13ForActor } from './uiPilotService';
 import { listBackgroundJobs, requestJobCancellation, retryFailedJob } from './jobs/jobQueue';
 import { appendServerAudit } from './serverAudit';
 
@@ -148,11 +149,43 @@ platformAdminRouter.get('/dashboard/kpis', async (req, res) => {
   }
 });
 
-// Item 30: the read-only company overview, one section per department, for every internal user.
+// Item 30: the read-only, whole-company overview, every department's numbers. R13-1: management only
+// (SYSTEM_ADMINISTRATOR, AUDITOR, REPORT_VIEWER); every other internal role reads /dashboard/my-department instead.
 platformAdminRouter.get('/dashboard/overview', async (req, res) => {
   const actor = await actorFromRequest(req);
   try {
     res.json({ overview: await getCompanyOverview(actor) });
+  } catch (err: unknown) {
+    return handleAuthError(err, res);
+  }
+});
+
+// R13-1: every internal user's own department section (and only its own), for the Home page's department panel.
+platformAdminRouter.get('/dashboard/my-department', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  try {
+    res.json(await getMyDepartmentOverview(actor));
+  } catch (err: unknown) {
+    return handleAuthError(err, res);
+  }
+});
+
+// R13-2 (D9): the UI_PILOT_R13 pilot look — every signed-in internal user reads and sets their own switch; the
+// admin-wide kill switch is the existing 'ui.pilotR13Enabled' admin setting (GET/PUT /settings above).
+platformAdminRouter.get('/ui-pilot-r13', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  try {
+    res.json(await getUiPilotR13ForActor(actor));
+  } catch (err: unknown) {
+    return handleAuthError(err, res);
+  }
+});
+
+platformAdminRouter.put('/ui-pilot-r13/mine', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  try {
+    const mine = req.body?.mine;
+    res.json(await setUiPilotR13ForActor(actor, mine === null ? null : Boolean(mine)));
   } catch (err: unknown) {
     return handleAuthError(err, res);
   }

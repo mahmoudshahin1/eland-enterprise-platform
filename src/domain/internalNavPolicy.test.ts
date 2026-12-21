@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   allowedInternalTabs,
+  canViewCompanyOverview,
   focusedHomeTab,
   isFocusedWorkspaceUser,
   isInternalTabAllowed,
@@ -144,5 +145,28 @@ describe('internalNavPolicy: per-role landing and one home page that puts the ro
     assert.equal(orderReleaseStageForRoles(['PROCUREMENT_MANAGER']), 'TECHNICAL_RELEASE');
     assert.equal(orderReleaseStageForRoles(['SALES_MANAGER']), null);
     assert.equal(orderReleaseStageForRoles(['FINANCE_USER', 'SYSTEM_ADMINISTRATOR']), null);
+  });
+
+  it('R13-1: the whole-company overview is for management only, an explicit allowlist', () => {
+    for (const roles of [['SYSTEM_ADMINISTRATOR'], ['AUDITOR'], ['REPORT_VIEWER'], ['SALES_REPRESENTATIVE', 'AUDITOR']]) {
+      assert.equal(canViewCompanyOverview(roles), true, roles.join('+'));
+    }
+    for (const roles of [
+      ['SALES_REPRESENTATIVE'],
+      ['SALES_MANAGER'],
+      ['TECHNICAL_OFFICE_ENGINEER'],
+      ['TECHNICAL_OFFICE_MANAGER'],
+      ['COSTING_USER'],
+      ['COSTING_MANAGER'],
+      ['PROCUREMENT_USER'],
+      ['PROCUREMENT_MANAGER'],
+      ['PLANNING_USER'],
+      ['FINANCE_USER'],
+      ['FINANCE_MANAGER'],
+      ['SOME_UNLISTED_CUSTOM_ROLE'],
+      [],
+    ]) {
+      assert.equal(canViewCompanyOverview(roles), false, roles.join('+') || '(none)');
+    }
   });
 });

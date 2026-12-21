@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronDown, ChevronRight, FilePlus2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { homeGreeting, homePlanFor, type HomePlan } from '../../domain/homePage';
+import { canViewCompanyOverview } from '../../domain/internalNavPolicy';
 import { INTERNAL_NEW_INQUIRY_PATH, internalPathForTab } from '../../app/shellRoutes';
 import { AccessRestricted } from '../common/AccessRestricted';
 import { PageHeader } from '../ui/PageHeader';
@@ -26,7 +27,8 @@ export const HomePage: React.FC = () => {
   const roles = [...(currentUser?.roles || []), currentUser?.role || ''];
   const plan = homePlanFor(roles);
   const workPath = plan.workPage ? `${internalPathForTab(plan.workPage.page.tab)}${plan.workPage.page.search}` : null;
-  const canSeeOverview = hasPermission('overview');
+  // R13-1: the whole-company fold/page is for management only; every other role sees only its own work above.
+  const canSeeOverview = canViewCompanyOverview(roles);
   const work = workPanel(plan, workPath, hasPermission);
 
   // The TO manager's follow-up pages (an engineer, a team, the whole office) open in place of his home.

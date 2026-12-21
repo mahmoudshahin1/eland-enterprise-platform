@@ -1,7 +1,9 @@
 /**
- * The read-only company overview at /internal (item 30): one section per department, counts only (no
- * prices, no names of customers), readable by every signed-in internal user. Each department's own
- * dashboard stays with that department; a card here opens that department's list for those who may.
+ * The read-only company overview at /internal (item 30), one section per department, counts only (no prices, no
+ * names of customers). R13-1: the whole-company view (every department's numbers) is for management only
+ * (`getCompanyOverview`); every other internal user reads only its own department's own section
+ * (`getMyDepartmentOverview`) — same counts, computed the same way, but every other department's numbers never
+ * leave the server for that reader.
  */
 import type { RequestActor } from './auth';
 import { getPrisma } from './db';
@@ -10,6 +12,8 @@ import { VIP_TO_STATES } from '../domain/technicalOfficeAssign';
 import type { SalesWhereNow } from '../domain/salesDashboard';
 import { FINISH_ACTIONS, cairoYmd } from '../domain/technicalOfficeMetrics';
 import { LIVE_INQUIRY, cairoStartOfToday, openRoundCounters, salesListWhere, type SalesListFilter } from './quotationFlowService';
+import { canViewCompanyOverview } from '../domain/internalNavPolicy';
+import { homePlanFor } from '../domain/homePage';
 
 const CACHE_MS = 15_000;
 let cache: { at: number; value: Awaited<ReturnType<typeof buildOverview>> } | null = null;
@@ -18,10 +22,26 @@ export function resetCompanyOverviewCache() {
   cache = null;
 }
 
-/** Any signed-in internal user; customers never. */
-export function assertCanViewCompanyOverview(actor: RequestActor) {
+function actorRoles(actor: RequestActor): string[] {
+  return [...(actor.roles || []), actor.role || ''].filter(Boolean);
+}
+
+function assertSignedInInternal(actor: RequestActor, message: string) {
   if (!actor.id && !actor.email) throw issue('UNAUTHORIZED', 'Sign in is required to view the overview.');
-  if (actor.userType === 'customer') throw issue('UNAUTHORIZED', 'Customer users cannot view the internal overview.');
+  if (actor.userType === 'customer') throw issue('UNAUTHORIZED', message);
+}
+
+/** The whole-company view: the system administrator, the Auditor and the Report viewer only (R13-1). */
+export function assertCanViewCompanyOverview(actor: RequestActor) {
+  assertSignedInInternal(actor, 'Customer users cannot view the internal overview.');
+  if (!canViewCompanyOverview(actorRoles(actor))) {
+    throw issue('UNAUTHORIZED', 'Your role is not authorized to view the whole-company overview.');
+  }
+}
+
+/** Any signed-in internal user, reading only its own department's section; customers never. */
+export function assertCanViewOwnDepartmentOverview(actor: RequestActor) {
+  assertSignedInInternal(actor, 'Customer users cannot view department counts.');
 }
 
 function count(groups: Array<{ stage: string; toStatus: string; _count: { _all: number } }>, match: (g: { stage: string; toStatus: string }) => boolean) {
@@ -145,10 +165,31 @@ async function buildOverview(now: Date) {
   };
 }
 
-export async function getCompanyOverview(actor: RequestActor, now = new Date()) {
-  assertCanViewCompanyOverview(actor);
+async function cachedOverview(now: Date) {
   if (cache && now.getTime() - cache.at < CACHE_MS) return cache.value;
   const value = await buildOverview(now);
   cache = { at: now.getTime(), value };
   return value;
+}
+
+export async function getCompanyOverview(actor: RequestActor, now = new Date()) {
+  assertCanViewCompanyOverview(actor);
+  return cachedOverview(now);
+}
+
+/**
+ * R13-1: one caller, its own department's section only — the same numbers `getCompanyOverview` computes, but every
+ * other department's section and every attention item that is not its own are stripped on the server before the
+ * response leaves, not only hidden by the client. A role with no overview section (e.g. a Sales Rep, who reads the
+ * Sales dashboard instead, or Planning, whose home is its box) gets `section: null` and no attention items.
+ */
+export async function getMyDepartmentOverview(actor: RequestActor, now = new Date()) {
+  assertCanViewOwnDepartmentOverview(actor);
+  const sectionKey = homePlanFor(actorRoles(actor)).overviewSection;
+  const full = await cachedOverview(now);
+  return {
+    generatedAt: full.generatedAt,
+    section: sectionKey ? (full.sections.find((s) => s.key === sectionKey) ?? null) : null,
+    attention: sectionKey ? full.attention.filter((a) => a.section === sectionKey) : [],
+  };
 }

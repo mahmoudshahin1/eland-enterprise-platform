@@ -13,6 +13,9 @@ export const ADMIN_SETTING_DEFINITIONS = {
   'workflow.engine.vip': { defaultValue: false, validate: (v: unknown) => typeof v === 'boolean' },
   'workflow.engine.customCable': { defaultValue: false, validate: (v: unknown) => typeof v === 'boolean' },
   'workflow.engine.orderRelease': { defaultValue: false, validate: (v: unknown) => typeof v === 'boolean' },
+  // R13-2 (D9): the UI_PILOT_R13 pilot look's admin-wide kill switch. On by default; turned off here, it is off
+  // for every internal user with no exception, whatever their own per-user switch says.
+  'ui.pilotR13Enabled': { defaultValue: true, validate: (v: unknown) => typeof v === 'boolean' },
 } as const;
 
 export type AdminSettingKey = keyof typeof ADMIN_SETTING_DEFINITIONS;

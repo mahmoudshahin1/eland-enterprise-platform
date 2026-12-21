@@ -1,0 +1,93 @@
+/**
+ * R13-2 (D9): UI_PILOT_R13 pilot tokens and primitives, scoped entirely under [data-ui-pilot] so the rest of the
+ * app is untouched. Two accent options, picked with [data-ui-pilot-accent]: "energya" (the existing brand blue,
+ * the default) and "candidate" (a green accent) — both read the same token names, so a component never checks
+ * which accent is active.
+ */
+[data-ui-pilot] {
+  --pilot-surface: #ffffff;
+  --pilot-surface-sunken: var(--brand-surface, #f4f7fb);
+  --pilot-border: var(--brand-line, #ccdcec);
+  --pilot-fg: var(--brand-navy, #002f60);
+  --pilot-fg-muted: var(--brand-muted, #3373b5);
+  --pilot-fg-subtle: #64748b;
+  --pilot-radius: 10px;
+  --pilot-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 1px rgba(15, 23, 42, 0.04);
+  --pilot-shadow-raised: 0 4px 16px rgba(15, 23, 42, 0.08);
+  --pilot-motion-fast: 160ms;
+  --pilot-motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --pilot-critical: #c93a20;
+  --pilot-warning: #b45309;
+  --pilot-success: #0f7a4d;
+  --pilot-info: var(--brand-muted, #3373b5);
+
+  font-family: var(--font-sans, 'Segoe UI', Arial, sans-serif);
+  color: var(--pilot-fg);
+}
+
+[data-ui-pilot][data-ui-pilot-accent='energya'] {
+  --pilot-accent: var(--brand-primary, #0050a2);
+  --pilot-accent-dark: var(--brand-deep, #003d7c);
+  --pilot-accent-tint: var(--brand-tint, #eef4fa);
+}
+
+[data-ui-pilot][data-ui-pilot-accent='candidate'] {
+  --pilot-accent: #0f7a4d;
+  --pilot-accent-dark: #0b5c3a;
+  --pilot-accent-tint: #ecf8f2;
+}
+
+[data-ui-pilot] .pilot-card {
+  background: var(--pilot-surface);
+  border: 1px solid var(--pilot-border);
+  border-radius: var(--pilot-radius);
+  box-shadow: var(--pilot-shadow);
+}
+
+[data-ui-pilot] .pilot-card--solid {
+  background: var(--pilot-accent-tint);
+  border-color: transparent;
+}
+
+[data-ui-pilot] .pilot-pressable {
+  transition: box-shadow var(--pilot-motion-fast) var(--pilot-motion-ease), transform var(--pilot-motion-fast) var(--pilot-motion-ease);
+}
+[data-ui-pilot] .pilot-pressable:hover {
+  box-shadow: var(--pilot-shadow-raised);
+  transform: translateY(-1px);
+}
+
+[data-ui-pilot] .pilot-accent-text {
+  color: var(--pilot-accent);
+}
+[data-ui-pilot] .pilot-accent-bg {
+  background: var(--pilot-accent);
+}
+[data-ui-pilot] .pilot-accent-tint-bg {
+  background: var(--pilot-accent-tint);
+}
+
+[data-ui-pilot] .pilot-status-neutral { background: var(--pilot-surface-sunken); color: var(--pilot-fg-subtle); }
+[data-ui-pilot] .pilot-status-info { background: var(--pilot-accent-tint); color: var(--pilot-info); }
+[data-ui-pilot] .pilot-status-success { background: #eafaf2; color: var(--pilot-success); }
+[data-ui-pilot] .pilot-status-warning { background: #fef6e7; color: var(--pilot-warning); }
+[data-ui-pilot] .pilot-status-critical { background: #fdecea; color: var(--pilot-critical); }
+
+[data-ui-pilot] .pilot-skeleton {
+  background: linear-gradient(90deg, var(--pilot-surface-sunken) 25%, var(--pilot-border) 37%, var(--pilot-surface-sunken) 63%);
+  background-size: 400% 100%;
+  animation: pilot-shimmer 1.4s ease infinite;
+  border-radius: var(--pilot-radius);
+}
+@keyframes pilot-shimmer {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ui-pilot] .pilot-pressable,
+  [data-ui-pilot] .pilot-skeleton {
+    transition: none !important;
+    animation: none !important;
+  }
+}
