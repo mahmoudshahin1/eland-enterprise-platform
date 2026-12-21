@@ -8902,6 +8902,7 @@ function toSafeUser(user) {
     company: user.company || void 0,
     reportToUserId: user.reportToUserId || null,
     isTechnicalOfficeDepartmentHead: Boolean(user.isTechnicalOfficeDepartmentHead),
+    isHeadOfSales: Boolean(user.isHeadOfSales),
     customerId: user.customerId || void 0,
     customerCode: user.customerId || void 0,
     userType: user.userType,
@@ -10729,12 +10730,13 @@ function assertCanViewCostingAudit(actor) {
     throw issue("UNAUTHORIZED", "Your role is not authorized to view costing audit history.");
   }
 }
-function assertCanViewMasterDataCatalog(actor) {
+function assertCanViewMasterDataCatalog(actor, resource) {
   if (!actor.id && !actor.email && !actor.name) {
     throw issue("UNAUTHORIZED", "Sign in is required to view master data.");
   }
   if (actor.userType === "customer") {
-    return;
+    if (resource === "DRUMS" || resource === "CABLES") return;
+    throw issue("UNAUTHORIZED", "Customer users cannot view this master data.");
   }
   if (denyIfMissingGranular(actor, [
     ["CABLE", "CABLE_MASTER", "VIEW"],
@@ -10752,7 +10754,7 @@ function assertCanViewMasterDataCatalog(actor) {
   }
 }
 function assertCanUseDrumOptimization(actor) {
-  assertCanViewMasterDataCatalog(actor);
+  assertCanViewMasterDataCatalog(actor, "DRUMS");
 }
 function denyIfMissingWorkflow(actor, action) {
   return denyIfMissingGranular(actor, [["WORKFLOW", "WORKFLOW", action]]);
@@ -13126,12 +13128,12 @@ async function attachStoredFileToInquiryLine(inquiryLineId, input, actor) {
   const row2 = existing ? await prisma5.commercialInquiryLineAttachment.update({ where: { id: existing.id }, data }) : await prisma5.commercialInquiryLineAttachment.create({ data: { inquiryLineId, kind: input.kind, ...data } });
   return attachmentSummary(row2);
 }
-async function getInquiryLineAttachmentContent(inquiryLineId, attachmentId) {
+async function getInquiryLineAttachmentContent(inquiryLineId, attachmentId, kindFilter) {
   const prisma5 = requirePrisma7();
   const row2 = await prisma5.commercialInquiryLineAttachment.findFirst({
-    where: { id: attachmentId, inquiryLineId }
+    where: { id: attachmentId, inquiryLineId, ...kindFilter?.only ? { kind: kindFilter.only } : {} }
   });
-  if (!row2) {
+  if (!row2 || kindFilter?.exclude && row2.kind === kindFilter.exclude) {
     const err = new Error("Attachment not found.");
     err.code = "NOT_FOUND";
     throw err;
@@ -13139,12 +13141,12 @@ async function getInquiryLineAttachmentContent(inquiryLineId, attachmentId) {
   if (row2.storedFileId) return { ...row2, content: (await readStoredFile(storageReader, row2.storedFileId)).content };
   return row2;
 }
-async function deleteInquiryLineAttachment(inquiryLineId, attachmentId, actor) {
+async function deleteInquiryLineAttachment(inquiryLineId, attachmentId, actor, expectedKind) {
   assertCanProcessTechnicalOffice(actor);
   await assertLineVersionWritable(inquiryLineId, actor);
   const prisma5 = requirePrisma7();
   const existing = await prisma5.commercialInquiryLineAttachment.findFirst({
-    where: { id: attachmentId, inquiryLineId }
+    where: { id: attachmentId, inquiryLineId, ...expectedKind ? { kind: expectedKind } : {} }
   });
   if (!existing) {
     const err = new Error("Attachment not found.");
@@ -30557,6 +30559,133 @@ var init_costSheetBomScrap = __esm({
   }
 });
 
+// src/domain/pricingAlarms.ts
+function isPricingAlarmHardBlock(code) {
+  return HARD_BLOCK_SET.has(code);
+}
+function isPricingAlarmApprovalRequired(code) {
+  return APPROVAL_REQUIRED_SET.has(code);
+}
+function hasHardBlockAlarm(codes) {
+  return Boolean(codes?.some(isPricingAlarmHardBlock));
+}
+function approvalRequiredAlarms(codes) {
+  const seen = /* @__PURE__ */ new Set();
+  const result = [];
+  for (const code of codes || []) {
+    if (isPricingAlarmApprovalRequired(code) && !seen.has(code)) {
+      seen.add(code);
+      result.push(code);
+    }
+  }
+  return result;
+}
+function pricingAlarmLabel(code) {
+  return ALARM_LABELS[code] || code;
+}
+function mergeAlarmCodes(...lists) {
+  const seen = /* @__PURE__ */ new Set();
+  const result = [];
+  for (const list of lists) {
+    for (const code of list || []) {
+      if (!seen.has(code)) {
+        seen.add(code);
+        result.push(code);
+      }
+    }
+  }
+  return result;
+}
+function pricingAlarmsFromCostGates(gates) {
+  const seen = /* @__PURE__ */ new Set();
+  const result = [];
+  for (const gate of gates || []) {
+    for (const code of gate.codes || []) {
+      const alarm = COST_GATE_CODE_TO_ALARM[code];
+      if (alarm && !seen.has(alarm)) {
+        seen.add(alarm);
+        result.push(alarm);
+      }
+    }
+  }
+  return result;
+}
+function asAlarmCodeArray(value) {
+  return Array.isArray(value) ? value.filter((v) => typeof v === "string") : [];
+}
+function approvalRequiredLineSnapshot(lines) {
+  const result = [];
+  for (const line of lines) {
+    const codes = approvalRequiredAlarms(asAlarmCodeArray(line.alarmCodes));
+    if (codes.length) result.push({ lineId: line.id, codes: [...codes].sort() });
+  }
+  return result.sort((a, b) => a.lineId.localeCompare(b.lineId));
+}
+function asAlarmApprovalLineCodes(value) {
+  if (!Array.isArray(value)) return [];
+  const result = [];
+  for (const entry of value) {
+    if (entry && typeof entry === "object" && typeof entry.lineId === "string") {
+      result.push({ lineId: entry.lineId, codes: asAlarmCodeArray(entry.codes) });
+    }
+  }
+  return result;
+}
+function buildPricingAlarmView(applies, lines, stored) {
+  if (!applies) return { applies: false, hardBlockedLines: [], approvalRequiredLines: [], approved: true };
+  const hardBlockedLines = lines.map((l) => ({ lineNumber: l.lineNumber, codes: asAlarmCodeArray(l.alarmCodes).filter(isPricingAlarmHardBlock) })).filter((l) => l.codes.length > 0);
+  const approvalRequiredLines = lines.map((l) => ({ lineNumber: l.lineNumber, codes: approvalRequiredAlarms(asAlarmCodeArray(l.alarmCodes)) })).filter((l) => l.codes.length > 0);
+  const snapshot = approvalRequiredLineSnapshot(lines.map((l) => ({ id: l.id, alarmCodes: l.alarmCodes })));
+  return { applies, hardBlockedLines, approvalRequiredLines, approved: alarmApprovalMatches(stored, snapshot) };
+}
+function normalizeAlarmApprovalLines(list) {
+  return list.map((l) => ({ lineId: l.lineId, codes: [...l.codes].sort() })).sort((a, b) => a.lineId.localeCompare(b.lineId));
+}
+function alarmApprovalMatches(stored, current) {
+  return JSON.stringify(normalizeAlarmApprovalLines(asAlarmApprovalLineCodes(stored))) === JSON.stringify(normalizeAlarmApprovalLines(current));
+}
+var ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE, ALARM_FALLBACK_0PCT_MARGIN, ALARM_UNPRICED_RAW_MATERIAL, ALARM_DRUM_PRICE_MISSING, ALARM_BOM_UNIT_NOT_KG, ALARM_FX_NOT_CONFIGURED, ALARM_LME_NOT_PUBLISHED, PRICING_ALARM_HARD_BLOCK_CODES, PRICING_ALARM_APPROVAL_REQUIRED_CODES, HARD_BLOCK_SET, APPROVAL_REQUIRED_SET, ALARM_LABELS, COST_GATE_CODE_TO_ALARM;
+var init_pricingAlarms = __esm({
+  "src/domain/pricingAlarms.ts"() {
+    ALARM_ZERO_MATERIAL_COST = "ZERO_MATERIAL_COST";
+    ALARM_ZERO_SELLING_PRICE = "ZERO_SELLING_PRICE";
+    ALARM_FALLBACK_0PCT_MARGIN = "FALLBACK_0PCT_MARGIN";
+    ALARM_UNPRICED_RAW_MATERIAL = "UNPRICED_RAW_MATERIAL";
+    ALARM_DRUM_PRICE_MISSING = "DRUM_PRICE_MISSING";
+    ALARM_BOM_UNIT_NOT_KG = "BOM_UNIT_NOT_KG";
+    ALARM_FX_NOT_CONFIGURED = "FX_NOT_CONFIGURED";
+    ALARM_LME_NOT_PUBLISHED = "LME_NOT_PUBLISHED";
+    PRICING_ALARM_HARD_BLOCK_CODES = [ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE];
+    PRICING_ALARM_APPROVAL_REQUIRED_CODES = [
+      ALARM_FALLBACK_0PCT_MARGIN,
+      ALARM_UNPRICED_RAW_MATERIAL,
+      ALARM_DRUM_PRICE_MISSING,
+      ALARM_BOM_UNIT_NOT_KG,
+      ALARM_FX_NOT_CONFIGURED,
+      ALARM_LME_NOT_PUBLISHED
+    ];
+    HARD_BLOCK_SET = new Set(PRICING_ALARM_HARD_BLOCK_CODES);
+    APPROVAL_REQUIRED_SET = new Set(PRICING_ALARM_APPROVAL_REQUIRED_CODES);
+    ALARM_LABELS = {
+      [ALARM_ZERO_MATERIAL_COST]: "Material cost is zero.",
+      [ALARM_ZERO_SELLING_PRICE]: "Selling price is zero.",
+      [ALARM_FALLBACK_0PCT_MARGIN]: "No approved pricing rule matched; a 0% margin fallback was used.",
+      [ALARM_UNPRICED_RAW_MATERIAL]: "A raw material in the BOM has no price.",
+      [ALARM_DRUM_PRICE_MISSING]: "The chosen drum has no price.",
+      [ALARM_BOM_UNIT_NOT_KG]: "A BOM line is not in kilograms.",
+      [ALARM_FX_NOT_CONFIGURED]: "The exchange rate is not configured.",
+      [ALARM_LME_NOT_PUBLISHED]: "The LME metal price has not been published."
+    };
+    COST_GATE_CODE_TO_ALARM = {
+      MISSING_PRICE: ALARM_UNPRICED_RAW_MATERIAL,
+      MISSING_LME: ALARM_LME_NOT_PUBLISHED,
+      FX_NOT_CONFIGURED: ALARM_FX_NOT_CONFIGURED,
+      DRUM_PRICE_MISSING: ALARM_DRUM_PRICE_MISSING,
+      BOM_UNIT_NOT_KG: ALARM_BOM_UNIT_NOT_KG
+    };
+  }
+});
+
 // src/domain/commercialPricingEngine.ts
 function normalizePricingFamily(value) {
   const trimmed = String(value ?? "").trim();
@@ -30809,6 +30938,7 @@ function emptyMoneyResult(extras) {
     finalSellingPriceExact: null,
     unitSellingPrice: null,
     approvalRequired: false,
+    alarms: [],
     ...extras
   };
 }
@@ -30935,6 +31065,10 @@ function calculateCommercialSellingPrice(req, context) {
   }
   const totalKm = lengthKm > 0 ? lengthMeters >= 1e3 && quantity > 1 ? lengthKm : lengthKm * Math.max(1, quantity) : 1;
   const unitSellingPrice = lengthKm > 0 ? moneyDecimal(finalSellingPrice.div(new import_client11.Prisma.Decimal(totalKm))) : finalSellingPrice;
+  const alarms = [];
+  if (cost.isZero()) alarms.push(ALARM_ZERO_MATERIAL_COST);
+  if (finalSellingPrice.isZero()) alarms.push(ALARM_ZERO_SELLING_PRICE);
+  if (usingFallbackRule) alarms.push(ALARM_FALLBACK_0PCT_MARGIN);
   return {
     success: true,
     pricingStatus: approvalRequired ? "PRICING_APPROVAL_REQUIRED" : "PRICING_CALCULATED",
@@ -30962,7 +31096,8 @@ function calculateCommercialSellingPrice(req, context) {
     unitSellingPrice: Number(unitSellingPrice),
     approvalRequired,
     approvalReason,
-    blockingReasons: []
+    blockingReasons: [],
+    alarms
   };
 }
 var import_client11, PRICING_MONEY_DECIMAL_PLACES;
@@ -30970,6 +31105,7 @@ var init_commercialPricingEngine = __esm({
   "src/domain/commercialPricingEngine.ts"() {
     import_client11 = require("@prisma/client");
     init_shippingCostCanonical();
+    init_pricingAlarms();
     PRICING_MONEY_DECIMAL_PLACES = 2;
   }
 });
@@ -32493,7 +32629,9 @@ async function persistInquiryLineCostingTx(tx, computed, actor, persistOptions =
         costingCalculationId: calculation.id,
         materialCost: lineTotalFinal,
         materialCostCurrency: request.currency,
-        status: "COSTING_READY"
+        status: "COSTING_READY",
+        // D12: the line's cost-side pricing-alarm codes (src/domain/pricingAlarms.ts), written as Prisma.JsonValue.
+        alarmCodes: pricingAlarmsFromCostGates(preview.gates)
       }
     });
   }
@@ -32601,6 +32739,7 @@ var init_costingOrchestrationService = __esm({
     init_v2CostingRequestService();
     init_costingContainerStudyPinService();
     init_costSheetCostingService();
+    init_pricingAlarms();
     SCRAP_SCOPE_SPECIFICITY = {
       BOM_LINE: 5,
       CABLE: 4,
@@ -38090,6 +38229,10 @@ async function salesTeamRegions(db7, userId) {
   });
   return [...new Set(rows.map((r) => r.team.marketRegion).filter((r) => Boolean(r)))];
 }
+async function isUserHeadOfSales(db7, userId) {
+  const row2 = await db7.userAccount.findUnique({ where: { id: userId }, select: { isHeadOfSales: true } });
+  return Boolean(row2?.isHeadOfSales);
+}
 async function syncFamilyFlowSalesUser(db7, familyIds, userId) {
   if (!familyIds.length) return;
   await db7.quotationFlow.updateMany({ where: { inquiryId: { in: familyIds } }, data: { salesUserId: userId } });
@@ -39907,7 +40050,9 @@ async function checkCostingDone(version, actor, mode) {
 async function prepareCostingDone(version, actor) {
   const checks = await checkCostingDone(version, actor, { dryRun: false, wholeQuotation: true });
   if (checks.quotationRefusal) return { refusals: [{ lineNumber: 0, reason: checks.quotationRefusal }] };
-  const lines = checks.lines.filter((l) => l.prepared).map((l) => ({ ...l.prepared, costing: l.computed }));
+  const refusals = checks.lines.filter((l) => l.reason).map((l) => ({ lineNumber: l.lineNumber, reason: l.reason }));
+  if (refusals.length > 0) return { refusals };
+  const lines = checks.lines.map((l) => ({ ...l.prepared, costing: l.computed }));
   return { prepared: { inquiryId: version.id, inquiryNumber: version.inquiryNumber, lines, metal: checks.metal } };
 }
 function dryRunCostingDone(version, actor) {
@@ -48995,6 +49140,11 @@ async function persistV2QuotationPricing(inquiryId, actor, options) {
     }
     if (result.approvalRequired) hasApprovalRequired = true;
     totalSelling += result.finalSellingPrice;
+    const inqLine = line.inquiryLineId ? await prisma5.commercialInquiryLine.findUnique({
+      where: { id: line.inquiryLineId },
+      select: { drumType: true, cuttingLengthMeters: true, requestedQuantity: true, alarmCodes: true }
+    }) : null;
+    const lineAlarmCodes = mergeAlarmCodes(asAlarmCodeArray(inqLine?.alarmCodes), result.alarms);
     await write4((db7) => db7.commercialPricingSnapshot.upsert({
       where: { quotationLineId: line.id },
       create: {
@@ -49022,6 +49172,7 @@ async function persistV2QuotationPricing(inquiryId, actor, options) {
         pricingStatus: result.approvalRequired ? "PRICING_APPROVAL_REQUIRED" : "PRICING_CALCULATED",
         approvalRequired: result.approvalRequired,
         approvalReason: result.approvalReason,
+        alarmCodes: lineAlarmCodes,
         ...pricingSnapshotFreightAtCostData(freightAtCost)
       },
       update: {
@@ -49043,14 +49194,11 @@ async function persistV2QuotationPricing(inquiryId, actor, options) {
         pricingStatus: result.approvalRequired ? "PRICING_APPROVAL_REQUIRED" : "PRICING_CALCULATED",
         approvalRequired: result.approvalRequired,
         approvalReason: result.approvalReason,
+        alarmCodes: lineAlarmCodes,
         ...pricingSnapshotFreightAtCostData(freightAtCost),
         ...repriceClears.lineSnapshot
       }
     }));
-    const inqLine = line.inquiryLineId ? await prisma5.commercialInquiryLine.findUnique({
-      where: { id: line.inquiryLineId },
-      select: { drumType: true, cuttingLengthMeters: true, requestedQuantity: true }
-    }) : null;
     await write4((db7) => db7.commercialQuotationLine.update({
       where: { id: line.id },
       data: {
@@ -49059,6 +49207,7 @@ async function persistV2QuotationPricing(inquiryId, actor, options) {
         costingCalculationId: readinessLine?.costingCalculation?.id || line.costingCalculationId,
         sellingPrice: result.finalSellingPrice,
         commercialStatus: result.approvalRequired ? "PRICING_APPROVAL_REQUIRED" : "PRICING_CALCULATED",
+        alarmCodes: lineAlarmCodes,
         ...inqLine?.drumType ? { drumType: inqLine.drumType } : {},
         ...inqLine?.cuttingLengthMeters ? { cuttingLengthMeters: inqLine.cuttingLengthMeters } : {},
         ...inqLine?.requestedQuantity ? { drumQuantity: inqLine.requestedQuantity } : {}
@@ -49128,7 +49277,7 @@ function assertSalesRequestNotCancelledByCustomer(inquiry) {
     );
   }
 }
-async function approveV2Quotation(inquiryId, actor) {
+async function approveV2Quotation(inquiryId, actor, options) {
   assertCanApproveQuotation(actor);
   const scoped = await loadV2InquiryScoped(inquiryId, actor);
   assertSalesRequestNotCancelledByCustomer(scoped);
@@ -49143,6 +49292,11 @@ async function approveV2Quotation(inquiryId, actor) {
   if (!readiness.ready) {
     throwCode2(readiness.blockingReasons.join("; "), "QUOTATION_NOT_READY");
   }
+  const approvalRequiredSnapshot = pricingRule.applies ? approvalRequiredLineSnapshot(quotation.lines.map((l) => ({ id: l.id, alarmCodes: l.alarmCodes }))) : [];
+  const alarmApprovalReason = options?.alarmApprovalReason?.trim() || "";
+  if (approvalRequiredSnapshot.length > 0 && alarmApprovalReason.length < 10) {
+    throwCode2("A reason of at least 10 characters is required to approve pricing with alarms.", "BUSINESS_RULE_REQUIRED");
+  }
   const prisma5 = requirePrisma38();
   const approvedAt = /* @__PURE__ */ new Date();
   const updated = await prisma5.$transaction(async (tx) => {
@@ -49153,6 +49307,10 @@ async function approveV2Quotation(inquiryId, actor) {
       throwCode2("The pricing changed while you were approving. Reload and check the new price.", "CONFLICT");
     }
     if (pricingRule.applies) await assertCanApproveSalesPricing(scoped.id, locked, actor, tx);
+    const lockedAlarmSnapshot = pricingRule.applies ? approvalRequiredLineSnapshot(locked.lines.map((l) => ({ id: l.id, alarmCodes: l.alarmCodes }))) : [];
+    if (lockedAlarmSnapshot.length > 0 && alarmApprovalReason.length < 10) {
+      throwCode2("A reason of at least 10 characters is required to approve pricing with alarms.", "BUSINESS_RULE_REQUIRED");
+    }
     for (const line of locked.lines) {
       if (line.pricingSnapshot) {
         await tx.commercialPricingSnapshot.update({
@@ -49177,7 +49335,11 @@ async function approveV2Quotation(inquiryId, actor) {
         quotationApprovedBy: actor.name || actor.email || "approver",
         quotationApprovedAt: approvedAt,
         technicalOfferStatus: "READY",
-        commercialOfferStatus: "READY"
+        commercialOfferStatus: "READY",
+        pricingAlarmApprovalReason: lockedAlarmSnapshot.length > 0 ? alarmApprovalReason : null,
+        // One { lineId, codes } entry per line that needs approval — matched line by line at Issue, never as one
+        // merged set of codes (see alarmApprovalMatches).
+        pricingAlarmApprovedCodes: asJson(lockedAlarmSnapshot)
       },
       include: { lines: { include: { pricingSnapshot: true } } }
     });
@@ -49496,7 +49658,24 @@ async function issueV2Quotation(inquiryId, actor) {
   }
   const updated = await prisma5.$transaction(async (tx) => {
     if (salesIssue) {
-      await lockQuotationForSalesIssue(tx, quotation, { inquiry, actor });
+      const locked = await lockQuotationForSalesIssue(tx, quotation, { inquiry, actor });
+      const liveAlarmCodes = locked.lines.flatMap((l) => asAlarmCodeArray(l.alarmCodes));
+      if (hasHardBlockAlarm(liveAlarmCodes)) {
+        const labels = Array.from(new Set(liveAlarmCodes.filter(isPricingAlarmHardBlock).map(pricingAlarmLabel)));
+        throwCode2(`Quotation is not ready to issue: ${labels.join(" ")}`, "QUOTATION_NOT_READY");
+      }
+      const approvalRequiredSnapshot = approvalRequiredLineSnapshot(
+        locked.lines.map((l) => ({ id: l.id, alarmCodes: l.alarmCodes }))
+      );
+      if (approvalRequiredSnapshot.length > 0 && !alarmApprovalMatches(
+        locked.pricingAlarmApprovedCodes,
+        approvalRequiredSnapshot
+      )) {
+        throwCode2(
+          "Quotation pricing has alarms that need approval by a Sales manager of this region or an Admin before issue. Approve the pricing again.",
+          "QUOTATION_NOT_READY"
+        );
+      }
       for (const u of lineUpdates) await tx.commercialQuotationLine.update({ where: { id: u.id }, data: u.data });
     }
     const q = await tx.commercialQuotation.update({
@@ -50213,6 +50392,7 @@ var init_v2QuotationRepository = __esm({
     init_decision5SignOff();
     init_v2QuotationService();
     init_commercialPricingEngine();
+    init_pricingAlarms();
     init_commercialPricingRepository();
     init_v2CostingRequestService();
     init_importedCableCalculationAuthority();
@@ -55470,14 +55650,14 @@ async function requireWriteAuth(req, res) {
   }
   return actor;
 }
-async function requireMasterReadAuth(req, res, message = "Sign in is required to view master data.") {
+async function requireMasterReadAuth(req, res, message = "Sign in is required to view master data.", resource) {
   const actor = await actorFromRequest(req);
   if (!actor.id && !actor.email && !actor.name) {
     res.status(401).json({ error: message, code: "UNAUTHORIZED" });
     return null;
   }
   try {
-    assertCanViewMasterDataCatalog(actor);
+    assertCanViewMasterDataCatalog(actor, resource);
   } catch (err) {
     if (err instanceof DomainError) {
       const status = /sign in/i.test(err.message) ? 401 : 403;
@@ -55601,7 +55781,7 @@ masterDataRouter.get("/cables", async (req, res) => {
   }
 });
 masterDataRouter.get("/cables/:materialNumber", async (req, res) => {
-  const actor = await requireMasterReadAuth(req, res, "Sign in is required to view Cable Master.");
+  const actor = await requireMasterReadAuth(req, res, "Sign in is required to view Cable Master.", "CABLES");
   if (!actor) return;
   try {
     const cable = await getCable(req.params.materialNumber, {
@@ -55662,7 +55842,13 @@ masterDataRouter.put("/cables/:materialNumber", async (req, res) => {
   }
 });
 masterDataRouter.get("/cables/:materialNumber/attachments", async (req, res) => {
+  const actor = await requireMasterReadAuth(req, res, "Sign in is required to view Cable Master.", "CABLES");
+  if (!actor) return;
   try {
+    const cable = await getCable(req.params.materialNumber, {
+      customerMasterIds: actor.userType === "customer" ? actor.customerMasterIds ?? [] : null
+    });
+    if (!cable) return res.status(404).json({ error: "Cable not found." });
     const attachments = await listCableMasterAttachments(req.params.materialNumber);
     res.json({ attachments });
   } catch (err) {
@@ -55683,7 +55869,13 @@ masterDataRouter.post("/cables/:materialNumber/attachments", async (req, res) =>
   }
 });
 masterDataRouter.get("/cables/:materialNumber/attachments/:attachmentId", async (req, res) => {
+  const actor = await requireMasterReadAuth(req, res, "Sign in is required to view Cable Master.", "CABLES");
+  if (!actor) return;
   try {
+    const cable = await getCable(req.params.materialNumber, {
+      customerMasterIds: actor.userType === "customer" ? actor.customerMasterIds ?? [] : null
+    });
+    if (!cable) return res.status(404).json({ error: "Cable not found." });
     const row2 = await getCableMasterAttachmentContent(req.params.materialNumber, req.params.attachmentId);
     res.setHeader("Content-Type", row2.mimeType);
     res.setHeader("Content-Disposition", `attachment; filename="${row2.fileName.replace(/"/g, "")}"`);
@@ -56108,7 +56300,7 @@ masterDataRouter.post("/raw-material-prices/import/commit", async (req, res) => 
   }
 });
 masterDataRouter.get("/drums", async (req, res) => {
-  const actor = await requireMasterReadAuth(req, res, "Sign in is required to view drums.");
+  const actor = await requireMasterReadAuth(req, res, "Sign in is required to view drums.", "DRUMS");
   if (!actor) return;
   try {
     res.json({ drums: await listDrums() });
@@ -61381,14 +61573,14 @@ async function requireCableWrite(req, res) {
   }
   return actor;
 }
-async function requireMasterRead(req, res) {
+async function requireMasterRead(req, res, resource) {
   const actor = await resolveRequestActor(req.headers.authorization);
   if (!actor.id && !actor.email && !actor.name) {
     res.status(401).json({ error: "Sign in is required.", code: "UNAUTHORIZED" });
     return null;
   }
   try {
-    assertCanViewMasterDataCatalog(actor);
+    assertCanViewMasterDataCatalog(actor, resource);
   } catch (err) {
     if (err instanceof DomainError) {
       const status = /sign in/i.test(err.message) ? 401 : 403;
@@ -61482,7 +61674,7 @@ masterDataCutoverRouter.delete("/drums/:drumCode", async (req, res) => {
   }
 });
 masterDataCutoverRouter.get("/drums/:drumCode", async (req, res) => {
-  const actor = await requireMasterRead(req, res);
+  const actor = await requireMasterRead(req, res, "DRUMS");
   if (!actor) return;
   try {
     const drum = await getDrum(req.params.drumCode);
@@ -69802,14 +69994,14 @@ async function removeTechnicalOffer(inquiryId, lineId, attachmentId, actor) {
   requireEngineer(actor);
   const line = await assertLineOfInquiry(inquiryId, lineId);
   assertWritable(line.inquiry, actor);
-  await deleteInquiryLineAttachment(lineId, attachmentId, actor);
+  await deleteInquiryLineAttachment(lineId, attachmentId, actor, LINE_ATTACHMENT_KIND_TECHNICAL_OFFER);
   await recordTechnicalActivity(line.inquiryId, actor, "TDS_REMOVED", `Line ${line.lineNumber}: technical offer removed.`);
   return getTechnicalOfficeQuotation(line.inquiryId, actor);
 }
 async function readTechnicalOffer(inquiryId, lineId, attachmentId, actor) {
   requireViewer(actor);
   await assertLineOfInquiry(inquiryId, lineId);
-  return getInquiryLineAttachmentContent(lineId, attachmentId);
+  return getInquiryLineAttachmentContent(lineId, attachmentId, { exclude: LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET });
 }
 function requireTechSheetViewer(actor) {
   const roles = flowActorRoles(actor);
@@ -69839,14 +70031,14 @@ async function removeTechnicalSheet(inquiryId, lineId, attachmentId, actor) {
   requireEngineer(actor);
   const line = await assertLineOfInquiry(inquiryId, lineId);
   assertWritable(line.inquiry, actor);
-  await deleteInquiryLineAttachment(lineId, attachmentId, actor);
+  await deleteInquiryLineAttachment(lineId, attachmentId, actor, LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET);
   await recordTechnicalActivity(line.inquiryId, actor, "TECH_SHEET_REMOVED", `Line ${line.lineNumber}: costing technical sheet removed.`);
   return getTechnicalOfficeQuotation(line.inquiryId, actor);
 }
 async function readTechnicalSheet(inquiryId, lineId, attachmentId, actor) {
   requireTechSheetViewer(actor);
   await assertLineOfInquiry(inquiryId, lineId);
-  return getInquiryLineAttachmentContent(lineId, attachmentId);
+  return getInquiryLineAttachmentContent(lineId, attachmentId, { only: LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET });
 }
 async function listQuotationFiles(inquiryId, actor) {
   requireViewer(actor);
@@ -70937,7 +71129,7 @@ async function getSalesDashboard(actor, now = /* @__PURE__ */ new Date()) {
   const team = isSalesManager(actor);
   const isAdmin = [...actor.roles || [], actor.role || ""].map((r) => String(r).toUpperCase()).includes("SYSTEM_ADMINISTRATOR");
   const managedRegions = team && !isAdmin ? await salesTeamRegions(prisma5, who.id) : [];
-  const isHeadOfSales = isAdmin || team && (managedRegions.length === 0 || managedRegions.length >= MARKET_REGIONS.length);
+  const isHeadOfSales = isAdmin || team && await isUserHeadOfSales(prisma5, who.id);
   const regionFilter2 = team && !isHeadOfSales ? { marketRegion: { in: managedRegions } } : {};
   const scope = team ? "all" : "mine";
   const listWhere = (f) => {
@@ -82966,6 +83158,7 @@ v2PlatformRouter.get("/ia/service-boundaries", async (req, res) => {
 // src/server/v2InquiryConfigurationRoutes.ts
 var import_express22 = require("express");
 init_salesPricingApproval2();
+init_pricingAlarms();
 init_salesOfferOwnerGuard();
 init_inquiryProcessCommands();
 init_quotationDraftNumber();
@@ -89389,9 +89582,14 @@ function v2QuotationReadHandler(deps) {
         return res.json({ quotation: projectCustomerQuotation(quotation) });
       }
       const pricingApproval = quotation ? await deps.pricingApprovalFor(req.params.id, quotation, actor) : null;
+      const pricingAlarm = quotation ? buildPricingAlarmView(
+        pricingApproval?.applies === true,
+        quotation.lines.map((l) => ({ id: l.id, lineNumber: l.lineNumber, alarmCodes: l.alarmCodes })),
+        quotation.pricingAlarmApprovedCodes
+      ) : null;
       const offerOwner = await deps.offerOwnerFor(req.params.id, actor);
       const view = quotation ? withLinesFreightAtCost(quotation) : quotation;
-      res.json({ quotation: view, pricingApproval, offerOwner });
+      res.json({ quotation: view, pricingApproval, pricingAlarm, offerOwner });
     } catch (err) {
       handleErr2(err, res);
     }
@@ -89455,7 +89653,8 @@ v2InquiryConfigurationRouter.post("/:id/quotation/approve", async (req, res) => 
   if (!actor) return;
   try {
     assertCanMutateV2Quotation(actor);
-    const quotation = await approveV2Quotation(req.params.id, actor);
+    const body = req.body || {};
+    const quotation = await approveV2Quotation(req.params.id, actor, { alarmApprovalReason: body.alarmApprovalReason });
     res.json({ quotation });
   } catch (err) {
     handleErr2(err, res);
@@ -93351,6 +93550,8 @@ init_customerCompanyStatus();
 init_customerPortalPermissions();
 init_attachmentRepository();
 init_legacyInquiryNumber();
+init_inquiryLineAttachments();
+init_quotationFlow();
 function isWriteMethod(method) {
   return Boolean(method) && method !== "GET" && method !== "HEAD" && method !== "OPTIONS";
 }
@@ -93807,12 +94008,41 @@ inquiriesRouter.post("/:id/lines/:lineId/duplicate", async (req, res) => {
     res.status(500).json({ error: err.message, code: err.code });
   }
 });
+async function requireInquiryLineOwnership(req, res, actor) {
+  const inquiry = await getInquiryById(req.params.id);
+  if (!inquiry) {
+    res.status(404).json({ error: "Inquiry not found." });
+    return null;
+  }
+  try {
+    assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
+  } catch (err) {
+    if (err instanceof DomainError) {
+      res.status(403).json({ error: err.message, code: err.code });
+      return null;
+    }
+    throw err;
+  }
+  try {
+    await assertLineOfInquiry(req.params.id, req.params.lineId);
+  } catch (err) {
+    res.status(404).json({ error: err.message || "Inquiry line not found." });
+    return null;
+  }
+  return inquiry;
+}
+function actorMaySeeCostingTechnicalSheet(actor) {
+  const roles = flowActorRoles(actor);
+  return roles.technicalOffice || roles.costing;
+}
 inquiriesRouter.get("/:id/lines/:lineId/attachments", async (req, res) => {
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
+    if (!await requireInquiryLineOwnership(req, res, actor)) return;
     const attachments = await listInquiryLineAttachments(req.params.lineId);
-    res.json({ attachments });
+    const visible = actorMaySeeCostingTechnicalSheet(actor) ? attachments : attachments.filter((a) => a.kind !== LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET);
+    res.json({ attachments: visible });
   } catch (err) {
     if (err.code === "NOT_FOUND") return res.status(404).json({ error: err.message });
     if (err.code === "UNAUTHORIZED") return res.status(403).json({ error: err.message, code: err.code });
@@ -93823,7 +94053,12 @@ inquiriesRouter.post("/:id/lines/:lineId/attachments", async (req, res) => {
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    const attachment = await upsertInquiryLineAttachment(req.params.lineId, req.body || {}, actor);
+    if (!await requireInquiryLineOwnership(req, res, actor)) return;
+    const body = req.body || {};
+    if (body.kind === LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET && !flowActorRoles(actor).technicalOffice) {
+      return res.status(403).json({ error: "Only Technical Office may upload the Technical Sheet.", code: "UNAUTHORIZED" });
+    }
+    const attachment = await upsertInquiryLineAttachment(req.params.lineId, body, actor);
     res.status(201).json({ attachment });
   } catch (err) {
     if (err.code === "NOT_FOUND") return res.status(404).json({ error: err.message });
@@ -93837,7 +94072,9 @@ inquiriesRouter.get("/:id/lines/:lineId/attachments/:attachmentId", async (req, 
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    const row2 = await getInquiryLineAttachmentContent(req.params.lineId, req.params.attachmentId);
+    if (!await requireInquiryLineOwnership(req, res, actor)) return;
+    const kindFilter = actorMaySeeCostingTechnicalSheet(actor) ? void 0 : { exclude: LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET };
+    const row2 = await getInquiryLineAttachmentContent(req.params.lineId, req.params.attachmentId, kindFilter);
     res.setHeader("Content-Type", row2.mimeType);
     res.setHeader("Content-Disposition", `attachment; filename="${row2.fileName.replace(/"/g, "")}"`);
     res.send(row2.content);
@@ -93851,6 +94088,14 @@ inquiriesRouter.delete("/:id/lines/:lineId/attachments/:attachmentId", async (re
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
+    if (!await requireInquiryLineOwnership(req, res, actor)) return;
+    if (!actorMaySeeCostingTechnicalSheet(actor)) {
+      const existing = await listInquiryLineAttachments(req.params.lineId);
+      const target = existing.find((a) => a.id === req.params.attachmentId);
+      if (target?.kind === LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET) {
+        return res.status(404).json({ error: "Attachment not found." });
+      }
+    }
     const result = await deleteInquiryLineAttachment(req.params.lineId, req.params.attachmentId, actor);
     res.json(result);
   } catch (err) {
@@ -95899,6 +96144,7 @@ async function updateUser(id, input, actor) {
         company: input.company !== void 0 ? input.company : prev.company,
         reportToUserId: nextReportTo,
         isTechnicalOfficeDepartmentHead: input.isTechnicalOfficeDepartmentHead !== void 0 ? Boolean(input.isTechnicalOfficeDepartmentHead) : prev.isTechnicalOfficeDepartmentHead,
+        isHeadOfSales: input.isHeadOfSales !== void 0 ? Boolean(input.isHeadOfSales) : prev.isHeadOfSales,
         customerId: input.customerId !== void 0 ? input.customerId : prev.customerId
       }
     });
@@ -95915,7 +96161,8 @@ async function updateUser(id, input, actor) {
       section: previous.section,
       company: previous.company,
       reportToUserId: previous.reportToUserId,
-      isTechnicalOfficeDepartmentHead: previous.isTechnicalOfficeDepartmentHead
+      isTechnicalOfficeDepartmentHead: previous.isTechnicalOfficeDepartmentHead,
+      isHeadOfSales: previous.isHeadOfSales
     },
     newValue: {
       fullName: updated.fullName,
@@ -95923,7 +96170,8 @@ async function updateUser(id, input, actor) {
       section: updated.section,
       company: updated.company,
       reportToUserId: updated.reportToUserId,
-      isTechnicalOfficeDepartmentHead: updated.isTechnicalOfficeDepartmentHead
+      isTechnicalOfficeDepartmentHead: updated.isTechnicalOfficeDepartmentHead,
+      isHeadOfSales: updated.isHeadOfSales
     }
   });
   return getUserById(id);
@@ -101489,7 +101737,9 @@ var liveRouter = createLiveRouter();
 var import_genai = require("@google/genai");
 init_auth();
 var aiInstance = null;
+var testClient = null;
 function getGenAI() {
+  if (testClient) return testClient;
   if (!aiInstance) {
     const apiKey = process.env.GEMINI_API_KEY || "";
     aiInstance = new import_genai.GoogleGenAI({
@@ -101504,12 +101754,18 @@ function getGenAI() {
   return aiInstance;
 }
 async function postAiAssistant(req, res) {
+  if (process.env.ENABLE_AI_QUOTATION_ASSISTANT !== "true") {
+    return res.status(404).json({ error: "Not found." });
+  }
   const actor = await resolveRequestActor(req.headers.authorization);
   if (!actor.id && !actor.email && !actor.name) {
     return res.status(401).json({ error: "Sign in is required.", code: "UNAUTHORIZED" });
   }
+  if (actor.userType === "customer") {
+    return res.status(403).json({ error: "Customer users cannot use the AI Assistant.", code: "UNAUTHORIZED" });
+  }
   try {
-    const { prompt, context } = req.body;
+    const { prompt } = req.body;
     if (!prompt) {
       return res.status(400).json({ error: "Prompt is required" });
     }
@@ -101517,21 +101773,18 @@ async function postAiAssistant(req, res) {
     const systemInstruction = `
 You are the AI Engineering & Quotation Assistant for Energya Connect Platform (Energya Cables / Elsewedy Helal).
 You are a senior cable manufacturing engineer and pricing specialist.
-You assist B2B customers and internal teams with:
+You assist internal teams with:
 - Cable configuration & selection (MV 11kV-33kV, LV 1kV, HV 66kV-220kV, Control Cables)
 - Automatic Cable Code generation according to IEC 60502 standards (e.g., MV-33KV-CU-3C-240-XLPE-PVC-SWA-PVC)
 - Drum size optimization and waste minimization advice
-- Metal commodity price impact (Copper LME $9,250/MT, Aluminum LME $2,480/MT)
 - Technical data sheet (TDS) recommendations for soil, duct, or tray installations
 - Direct B2B quotation budgetary suggestions
 
-Keep your responses structured, concise, professional, and formatted in clear markdown. Provide exact cable code recommendations where relevant.
+Keep your responses structured, concise, professional, and formatted in clear markdown. Provide exact cable code recommendations where relevant. You are not given current metal commodity prices: do not state or estimate a Copper or Aluminum LME price.
 `;
     const response = await ai.models.generateContent({
       model: "gemini-3.6-flash",
-      contents: `Context: ${JSON.stringify(context || {})}
-
-User Question: ${prompt}`,
+      contents: `User Question: ${prompt}`,
       config: {
         systemInstruction,
         temperature: 0.7
