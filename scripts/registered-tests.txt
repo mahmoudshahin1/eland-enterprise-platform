@@ -592,3 +592,4 @@ src/server/costing/metalDetection.test.ts
 src/domain/pricingAlarms.test.ts
 src/server/commercialRoutes.lineAttachmentScope.db.test.ts
 src/server/headOfSales.db.test.ts
+src/server/technicalSheetKindIsolation.db.test.ts

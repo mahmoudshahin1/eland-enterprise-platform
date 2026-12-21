@@ -55,16 +55,13 @@ describe('Generic line-attachment routes: line binding, ownership and Technical 
   const stamp = `LAS${Date.now().toString(36)}`;
   const people = {
     rep: actorFor('rep', 'SALES_REPRESENTATIVE'),
-    // A plain Technical Office engineer cannot reach the generic inquiry routes at all (a pre-existing, unrelated
-    // restriction — assertCanManageInquiry refuses non-manager engineers); the manager role is this suite's stand-in
-    // for "Technical Office" in rule 9's allowlist, which flowActorRoles(actor).technicalOffice also covers.
-    techOffice: actorFor('to', 'TECHNICAL_OFFICE_MANAGER'),
-    // A plain Costing role (COSTING_USER/COSTING_MANAGER) has no COMMERCIAL:INQUIRY permission at all, so it cannot
-    // reach these generic inquiry routes either (same pre-existing, unrelated restriction as above) — Costing's
-    // Technical Sheet access is exercised through the dedicated Technical Office/Costing screens (rule 8), not here.
-    // Admin stands in for "Costing or Technical Office" in this suite, since flowActorRoles(admin) sets both flags
-    // and Admin does reach the generic route.
-    costing: actorFor('admin2', 'SYSTEM_ADMINISTRATOR'),
+    // Neither a plain Technical Office role (engineer or manager) nor a plain Costing role has the
+    // COMMERCIAL:INQUIRY permission these generic /api/inquiries/* routes require (a pre-existing, unrelated
+    // restriction — assertCanManageInquiry denies both); only Sales and Admin reach this route family at all.
+    // Technical Office/Costing's real access to the Technical Sheet is through the dedicated Technical Office
+    // routes instead (rule 8, see technicalSheetKindIsolation.db.test.ts). Admin stands in here for "an actor
+    // flowActorRoles() flags as technicalOffice and costing, who can also reach this route".
+    admin: actorFor('admin', 'SYSTEM_ADMINISTRATOR'),
   };
   const customerOwner = customerActor('owner', `CUST-${stamp}-OWNER`);
   const customerOther = customerActor('other', `CUST-${stamp}-OTHER`);
@@ -175,32 +172,28 @@ describe('Generic line-attachment routes: line binding, ownership and Technical 
     assert.ok(!kinds.includes('COSTING_TECHNICAL_SHEET'));
   });
 
-  it('a Sales representative never sees the Technical Sheet in the list, Technical Office and Costing do', async () => {
+  it('a Sales representative never sees the Technical Sheet in the list; an actor who may (Admin) does', async () => {
     const repList = await request(`/api/inquiries/${inquiry.id}/lines/${inquiry.lineId}/attachments`, people.rep);
     assert.equal(repList.status, 200);
     assert.ok(!repList.body.attachments.map((a: { kind: string }) => a.kind).includes('COSTING_TECHNICAL_SHEET'));
 
-    for (const privileged of [people.techOffice, people.costing]) {
-      const res = await request(`/api/inquiries/${inquiry.id}/lines/${inquiry.lineId}/attachments`, privileged);
-      assert.equal(res.status, 200);
-      assert.ok(res.body.attachments.map((a: { kind: string }) => a.kind).includes('COSTING_TECHNICAL_SHEET'));
-    }
+    const res = await request(`/api/inquiries/${inquiry.id}/lines/${inquiry.lineId}/attachments`, people.admin);
+    assert.equal(res.status, 200);
+    assert.ok(res.body.attachments.map((a: { kind: string }) => a.kind).includes('COSTING_TECHNICAL_SHEET'));
   });
 
-  it('a Sales representative gets 404 downloading the Technical Sheet by id; Technical Office and Costing can', async () => {
+  it('a Sales representative gets 404 downloading the Technical Sheet by id; an actor who may (Admin) can', async () => {
     const repDownload = await request(
       `/api/inquiries/${inquiry.id}/lines/${inquiry.lineId}/attachments/${techSheetAttachmentId}`,
       people.rep
     );
     assert.equal(repDownload.status, 404);
 
-    for (const privileged of [people.techOffice, people.costing]) {
-      const res = await fetch(
-        `${listening.base}/api/inquiries/${inquiry.id}/lines/${inquiry.lineId}/attachments/${techSheetAttachmentId}`,
-        { headers: { Authorization: `Bearer ${signTestToken(privileged)}` } }
-      );
-      assert.equal(res.status, 200);
-    }
+    const res = await fetch(
+      `${listening.base}/api/inquiries/${inquiry.id}/lines/${inquiry.lineId}/attachments/${techSheetAttachmentId}`,
+      { headers: { Authorization: `Bearer ${signTestToken(people.admin)}` } }
+    );
+    assert.equal(res.status, 200);
   });
 
   it('every actor may download the Technical Offer by id (not the Costing-only kind)', async () => {
