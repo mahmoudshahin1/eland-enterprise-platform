@@ -9936,6 +9936,9 @@ var init_rbacEngine = __esm({
 function normalizeRoleCodes(roles) {
   return roles.map((r) => String(r).trim().toUpperCase().replace(/[\s-]+/g, "_")).filter(Boolean);
 }
+function isSystemAdministrator2(roles) {
+  return normalizeRoleCodes(roles).includes("SYSTEM_ADMINISTRATOR");
+}
 function focusedRoles(roles) {
   const codes = normalizeRoleCodes(roles);
   if (codes.includes("SYSTEM_ADMINISTRATOR")) return [];
@@ -9954,7 +9957,18 @@ function isInternalTabAllowed(tab, roles) {
   const allowed = allowedInternalTabs(roles);
   return allowed === null || allowed.includes(tab);
 }
-var RETIRED_INTERNAL_TABS, SALES, TO_ENGINEER, TO_MANAGER, COSTING, ROLE_TABS;
+function canViewCompanyOverview(roles) {
+  const codes = normalizeRoleCodes(roles);
+  return codes.includes("SYSTEM_ADMINISTRATOR") || codes.includes("AUDITOR") || codes.includes("REPORT_VIEWER");
+}
+function roleWork(roles) {
+  const focused = focusedRoles(roles);
+  for (const [role, work, page] of ROLE_WORK) {
+    if (focused.includes(role)) return { work, page };
+  }
+  return null;
+}
+var RETIRED_INTERNAL_TABS, SALES, TO_ENGINEER, TO_MANAGER, COSTING, ROLE_TABS, ROLE_WORK;
 var init_internalNavPolicy = __esm({
   "src/domain/internalNavPolicy.ts"() {
     RETIRED_INTERNAL_TABS = [
@@ -9985,6 +9999,19 @@ var init_internalNavPolicy = __esm({
       REPORT_VIEWER: ["overview"],
       AUDITOR: ["overview", "audit_trail", "user_management"]
     };
+    ROLE_WORK = [
+      ["TECHNICAL_OFFICE_MANAGER", "technical_office_manager", { tab: "technical_office", search: "?tab=incoming" }],
+      ["TECHNICAL_OFFICE_ENGINEER", "technical_office_engineer", { tab: "technical_office", search: "?tab=quotations" }],
+      ["SALES_MANAGER", "sales", { tab: "sales_quotations", search: "?tab=quotations" }],
+      ["SALES_REPRESENTATIVE", "sales", { tab: "sales_quotations", search: "?tab=quotations" }],
+      ["COSTING_MANAGER", "costing", { tab: "costing_pricing", search: "?tab=quotation_box" }],
+      ["COSTING_USER", "costing", { tab: "costing_pricing", search: "?tab=quotation_box" }],
+      ["PROCUREMENT_MANAGER", "procurement", { tab: "procurement_box", search: "" }],
+      ["PROCUREMENT_USER", "procurement", { tab: "procurement_box", search: "" }],
+      ["PLANNING_USER", "planning", { tab: "planning_box", search: "" }],
+      ["FINANCE_MANAGER", "finance", { tab: "order_release", search: "?stage=FINANCIAL_RELEASE" }],
+      ["FINANCE_USER", "finance", { tab: "order_release", search: "?stage=FINANCIAL_RELEASE" }]
+    ];
   }
 });
 
@@ -12098,6 +12125,7 @@ function flowActorRoles(actor) {
     admin,
     sales: admin || roles.has("SALES_REPRESENTATIVE") || roles.has("SALES_MANAGER"),
     technicalOfficeManager,
+    technicalOfficeManagerRole: roles.has("TECHNICAL_OFFICE_MANAGER"),
     technicalOffice: technicalOfficeManager || roles.has("TECHNICAL_OFFICE_ENGINEER"),
     procurement: admin || roles.has("PROCUREMENT_USER") || roles.has("PROCUREMENT_MANAGER"),
     costing: admin || roles.has("COSTING_USER") || roles.has("COSTING_MANAGER"),
@@ -12140,7 +12168,7 @@ function planFlowTransition(state, input) {
       if (refused) throw new FlowRuleError(refused, "FORBIDDEN");
       requireStage(state, ["SALES"], "Sending to the Technical Office");
       requireStatus(state, ["NOT_SENT", "RETURNED_TO_SALES"], "Sending to the Technical Office");
-      const engineer = input.previousEngineerId ?? null;
+      const engineer = state.toStatus === "RETURNED_TO_SALES" ? null : input.previousEngineerId ?? null;
       return {
         department: "SALES",
         startsRound: true,
@@ -12268,10 +12296,10 @@ function planFlowTransition(state, input) {
       };
     }
     case "reject": {
-      if (!roles.technicalOffice) throw new FlowRuleError("Only the Technical Office rejects a quotation.", "FORBIDDEN");
+      if (!roles.technicalOfficeManagerRole) throw new FlowRuleError("Only a Technical Office manager rejects a quotation.", "FORBIDDEN");
       requireStage(state, ["TECHNICAL_OFFICE"], "Reject");
       requireStatus(state, TO_ACTIVE, "Reject");
-      requireHolder(state, input, "Reject");
+      if (!String(input.rejectReasonCode ?? "").trim()) throw new FlowRuleError("Choose the reason for rejecting.", "REASON_REQUIRED");
       requireComment(input, "Rejecting");
       return {
         department: "TECHNICAL_OFFICE",
@@ -12290,6 +12318,16 @@ function planFlowTransition(state, input) {
         next: { stage: "COSTING", toStatus: "RELEASED", holderUserId: null, lastHolderUserId: state.holderUserId ?? state.lastHolderUserId ?? null, roundNo: round4 }
       };
     }
+    case "costing_return_to_technical_office": {
+      if (!roles.costing) throw new FlowRuleError("Only Costing returns a quotation to the Technical Office.", "FORBIDDEN");
+      requireStage(state, ["COSTING"], "Return to the Technical Office");
+      requireComment(input, "Returning to the Technical Office");
+      return {
+        department: "COSTING",
+        startsRound: false,
+        next: { stage: "TECHNICAL_OFFICE", toStatus: "IN_BOX", holderUserId: null, lastHolderUserId: state.lastHolderUserId ?? null, roundNo: round4 }
+      };
+    }
     case "costing_complete": {
       if (!roles.costing) throw new FlowRuleError("Only Costing finishes the costing of a quotation.", "FORBIDDEN");
       requireStage(state, ["COSTING"], "Finishing the costing");
@@ -12301,6 +12339,7 @@ function availableFlowActions(state, actorUserId, roles, context = {}) {
   const probe2 = {
     assign: { targetUserId: "__probe__" },
     delegate: { targetUserId: "__probe__" },
+    reject: { rejectReasonCode: "__probe__" },
     procurement_reply: { answer: "AVAILABLE" },
     send_to_technical_office: { salesOwner: context.salesOwner }
   };
@@ -12348,10 +12387,15 @@ function copyOnPathRefusedReason(actor, owner) {
 function isSentOnTechnicalOfficePath(row2) {
   return readFlowLockMeta(row2.commercialMetadata, row2.id)?.sentOnce === true;
 }
+function isViewOnlyPlanning(roles) {
+  return roles.planning && !roles.admin && !roles.sales && !roles.technicalOffice && !roles.procurement && !roles.costing;
+}
 function flowWriteLockedReason(lock, actor) {
-  if (!lock || !actor) return null;
+  if (!actor) return null;
   const roles = flowActorRoles(actor);
   if (roles.admin) return null;
+  if (isViewOnlyPlanning(roles)) return PLANNING_VIEW_ONLY;
+  if (!lock) return null;
   switch (lock.stage) {
     case "TECHNICAL_OFFICE":
       if (roles.technicalOffice && lock.holderUserId && lock.holderUserId === actor.id) return null;
@@ -12371,6 +12415,31 @@ function flowWriteLockedReason(lock, actor) {
       if (lock.sentOnce) return "This version was already sent to the Technical Office. Copy it to a new version to change anything.";
       return null;
   }
+}
+function flowOwnerOf(state) {
+  switch (state.stage) {
+    case "SALES":
+      return { department: "SALES", label: "Sales" };
+    case "TECHNICAL_OFFICE":
+      return { department: "TECHNICAL_OFFICE", label: "Technical Office", userId: state.holderUserId ?? null };
+    case "PROCUREMENT":
+      return { department: "PROCUREMENT", label: "Procurement" };
+    case "COSTING":
+    case "COSTING_QUESTION":
+      return { department: "COSTING", label: "Costing" };
+    case "CLOSED":
+      return { department: null, label: "Nobody" };
+  }
+}
+function readOnlyBanner(owner, viewerDepartments2) {
+  if (!owner.department) return null;
+  return viewerDepartments2.includes(owner.department) ? null : `Read only \u2014 owned by ${owner.label}`;
+}
+function regionClassification(region) {
+  if (region === "LOCAL") return { classification: "Local", subLabel: null };
+  if (region === "EXPORT_EUROPE") return { classification: "Export", subLabel: "Europe" };
+  if (region === "EXPORT_AFRICA") return { classification: "Export", subLabel: "Africa" };
+  return { classification: "Region not set", subLabel: null };
 }
 function readCairoOffsetMs(at2) {
   const part = offsetFormatter.formatToParts(at2).find((p) => p.type === "timeZoneName")?.value || "GMT+2";
@@ -12465,6 +12534,12 @@ function computeFlowCountersDetailed(input) {
     if (e.action === "release" || e.action === "reject") {
       roundDone = true;
     }
+    if (e.action === "costing_return_to_technical_office") {
+      roundTo = 0;
+      roundHold = 0;
+      roundOpen = true;
+      roundDone = false;
+    }
     if (e.action === "return_to_sales" || e.action === "new_version") {
       roundOpen = false;
     }
@@ -12499,7 +12574,7 @@ function computeFlowCountersDetailed(input) {
     technicalOfficeWorkingMs: roundTo
   };
 }
-function currentDepartmentCounter(input) {
+function currentDepartmentCounterDetailed(input) {
   const events = [...input.events].map((e) => ({ at: new Date(e.createdAt), toStage: e.toStage, toStatus: e.toStatus })).sort((a, b) => a.at.getTime() - b.at.getTime());
   const segments = [];
   let start = new Date(input.createdAt);
@@ -12517,14 +12592,16 @@ function currentDepartmentCounter(input) {
     return d === "HOLD" ? "TECHNICAL_OFFICE" : d;
   };
   const department = departmentOf(segments[segments.length - 1]);
-  if (!department) return { department: null, workingDays: 0 };
+  if (!department) return { department: null, workingDays: 0, clockHours: 0 };
   let ms2 = 0;
+  let clockMs = 0;
   for (let i = segments.length - 1; i >= 0 && departmentOf(segments[i]) === department; i -= 1) {
     const s2 = segments[i];
     if (departmentOfState(s2.stage, s2.status) === "HOLD" || s2.to.getTime() <= s2.from.getTime()) continue;
     ms2 += workingMsBetween(s2.from, s2.to);
+    clockMs += s2.to.getTime() - s2.from.getTime();
   }
-  return { department, workingDays: Math.round(ms2 / DAY_MS2 * 100) / 100 };
+  return { department, workingDays: Math.round(ms2 / DAY_MS2 * 100) / 100, clockHours: Math.round(clockMs / HOUR_MS * 10) / 10 };
 }
 function commercialWhereNowLabel(inquiryStatus) {
   switch (inquiryStatus) {
@@ -12555,7 +12632,7 @@ function whereNowLabel(state, holderName, inquiryStatus) {
   }
   return STAGE_LABEL[state.stage];
 }
-var MARKET_REGIONS, PRIORITIES, FLOW_ACTIONS, REGION_LABEL, STAGE_LABEL, TO_STATUS_LABEL, ACTION_LABEL, TECHNICAL_OFFICE_DUE_WORKING_DAYS, SEND_TO_TECHNICAL_OFFICE_OWNER_ONLY, FlowRuleError, TO_ACTIVE, FLOW_LOCK_META_KEY, DAY_MS2, HOUR_MS, CAIRO, offsetFormatter, offsetByHour, OFFSET_CACHE_LIMIT, COUNTER_DEPARTMENT_LABEL;
+var MARKET_REGIONS, PRIORITIES, FLOW_ACTIONS, REGION_LABEL, STAGE_LABEL, TO_STATUS_LABEL, ACTION_LABEL, TECHNICAL_OFFICE_DUE_WORKING_DAYS, SEND_TO_TECHNICAL_OFFICE_OWNER_ONLY, FlowRuleError, TO_ACTIVE, FLOW_LOCK_META_KEY, FLOW_COSTING_STALE_META_KEY, PLANNING_VIEW_ONLY, DAY_MS2, HOUR_MS, CAIRO, offsetFormatter, offsetByHour, OFFSET_CACHE_LIMIT, COUNTER_DEPARTMENT_LABEL;
 var init_quotationFlow = __esm({
   "src/domain/quotationFlow.ts"() {
     MARKET_REGIONS = ["LOCAL", "EXPORT_EUROPE", "EXPORT_AFRICA"];
@@ -12575,7 +12652,8 @@ var init_quotationFlow = __esm({
       "reject",
       "release",
       "costing_reply",
-      "costing_complete"
+      "costing_complete",
+      "costing_return_to_technical_office"
     ];
     REGION_LABEL = {
       LOCAL: "Local",
@@ -12615,7 +12693,8 @@ var init_quotationFlow = __esm({
       reject: "Rejected",
       release: "Released",
       costing_reply: "Costing replied",
-      costing_complete: "Costing finished"
+      costing_complete: "Costing finished",
+      costing_return_to_technical_office: "Returned to the Technical Office by Costing"
     };
     TECHNICAL_OFFICE_DUE_WORKING_DAYS = 3;
     SEND_TO_TECHNICAL_OFFICE_OWNER_ONLY = "Only the quotation's Sales owner sends it to the Technical Office.";
@@ -12628,6 +12707,8 @@ var init_quotationFlow = __esm({
     };
     TO_ACTIVE = ["IN_BOX", "IN_PROGRESS", "ON_HOLD"];
     FLOW_LOCK_META_KEY = "quotationFlowLock";
+    FLOW_COSTING_STALE_META_KEY = "quotationFlowCostingStale";
+    PLANNING_VIEW_ONLY = "Planning has view-only access to quotations. It can read and comment, not change them.";
     DAY_MS2 = 24 * 60 * 60 * 1e3;
     HOUR_MS = 60 * 60 * 1e3;
     CAIRO = "Africa/Cairo";
@@ -18491,6 +18572,24 @@ var init_notificationRecipients = __esm({
   }
 });
 
+// src/server/notificationEventChannels.ts
+function isNotificationChannel(value) {
+  return typeof value === "string" && NOTIFICATION_CHANNELS.includes(value);
+}
+async function disabledChannelsFor(eventCode) {
+  const prisma5 = getPrisma();
+  if (!prisma5) return /* @__PURE__ */ new Set();
+  const rows = await prisma5.notificationEventSetting.findMany({ where: { eventCode, enabled: false }, select: { channel: true } });
+  return new Set(rows.map((r) => r.channel).filter(isNotificationChannel));
+}
+var NOTIFICATION_CHANNELS;
+var init_notificationEventChannels = __esm({
+  "src/server/notificationEventChannels.ts"() {
+    init_db();
+    NOTIFICATION_CHANNELS = ["EMAIL", "WHATSAPP", "BELL"];
+  }
+});
+
 // src/domain/workflowNotificationPlan.ts
 function ref(ctx) {
   return ctx.inquiryNumber || ctx.inquiryId || "the inquiry";
@@ -18580,6 +18679,17 @@ function planWorkflowNotification(event, ctx) {
           "Status: Confirmed",
           "Next step: production planning. You can follow the order in the portal."
         ].filter(Boolean).join("\n")
+      );
+    }
+    case "SALES_ORDER_CREATED_TO_PLANNING": {
+      const so = ctx.salesOrderNumber || "a Sales Order";
+      const quotation = ctx.quotationNumber ? `${ctx.quotationNumber}${ctx.quotationVersion ? ` V${ctx.quotationVersion}` : ""}` : "";
+      return build2(
+        { kind: "roles", roleCodes: PLANNING_ROLE_CODES },
+        `Sales Order ${so} created${quotation ? ` \u2014 ${quotation}` : ""}`,
+        `Sales created Sales Order ${so}${quotation ? ` from quotation ${quotation}` : ""} for ${customer}.`,
+        ctx.salesOrderId ? { path: notificationPaths.orderRelease(ctx.salesOrderId), entityType: "EpcSalesOrder", entityId: ctx.salesOrderId } : inquiryTarget(inquiryId ? `/internal/order-release?inquiry=${encodeURIComponent(inquiryId)}` : "/internal/order-release"),
+        [`Sales Order No.: ${so}`, quotation ? `Quotation: ${quotation}` : "", `Customer: ${customer}`].filter(Boolean).join("\n")
       );
     }
     case "SALES_ORDER_DOCUMENT_APPROVED": {
@@ -18914,13 +19024,14 @@ function distinctEmailAddresses(addresses) {
   }
   return [...seen];
 }
-var SALES_ROLE_CODES, TECHNICAL_OFFICE_ROLE_CODES, COSTING_ROLE_CODES, ENGINEER_ASSIGNMENT_EVENTS, OUTCOME_DEPARTMENTS;
+var SALES_ROLE_CODES, TECHNICAL_OFFICE_ROLE_CODES, COSTING_ROLE_CODES, PLANNING_ROLE_CODES, ENGINEER_ASSIGNMENT_EVENTS, OUTCOME_DEPARTMENTS;
 var init_workflowNotificationPlan = __esm({
   "src/domain/workflowNotificationPlan.ts"() {
     init_notificationTargets();
     SALES_ROLE_CODES = ["SALES_REPRESENTATIVE", "SALES_MANAGER"];
     TECHNICAL_OFFICE_ROLE_CODES = ["TECHNICAL_OFFICE_ENGINEER", "TECHNICAL_OFFICE_MANAGER"];
     COSTING_ROLE_CODES = ["COSTING_USER", "COSTING_MANAGER"];
+    PLANNING_ROLE_CODES = ["PLANNING_USER"];
     ENGINEER_ASSIGNMENT_EVENTS = /* @__PURE__ */ new Set([
       "TO_ASSIGNED_TO_ENGINEER",
       "TO_REASSIGNED_FROM_ENGINEER"
@@ -19047,6 +19158,12 @@ async function notifySalesOwnersCopy(event, context, overrides = {}) {
 }
 async function deliverPlan(event, plan, context, deps, result) {
   if (customerNeverNotifiedOf(event) && plan.audience.kind === "customer") return result;
+  let off = /* @__PURE__ */ new Set();
+  try {
+    off = await disabledChannelsFor(event);
+  } catch (err) {
+    console.warn("[workflow-notification] notification settings unreadable, sending as usual", event, err);
+  }
   let recipients = { userIds: [], emails: [] };
   try {
     recipients = await resolveRecipients(plan, deps);
@@ -19055,7 +19172,8 @@ async function deliverPlan(event, plan, context, deps, result) {
     console.warn("[workflow-notification] recipient lookup failed (business not rolled back)", event, err);
   }
   try {
-    if (recipients.userIds.length > 0) {
+    if (off.has("BELL")) {
+    } else if (recipients.userIds.length > 0) {
       for (const userAccountId of recipients.userIds) {
         await deps.createUserNotification({
           userAccountId,
@@ -19086,7 +19204,7 @@ async function deliverPlan(event, plan, context, deps, result) {
     result.warnings.push(`in-app failed: ${err instanceof Error ? err.message : String(err)}`);
     console.warn("[workflow-notification] in-app delivery failed (business not rolled back)", event, err);
   }
-  const addresses = deps.teamEmails(recipients.emails);
+  const addresses = off.has("EMAIL") ? [] : deps.teamEmails(recipients.emails);
   for (const toAddress of addresses) {
     try {
       await deps.enqueueEmail({
@@ -19104,7 +19222,7 @@ async function deliverPlan(event, plan, context, deps, result) {
       console.warn("[workflow-notification] email enqueue failed (business not rolled back)", event, err);
     }
   }
-  if (addresses.length === 0) {
+  if (addresses.length === 0 && !off.has("EMAIL")) {
     result.warnings.push("no email recipient resolved");
   }
   if (plan.customerNotice && !customerNeverNotifiedOf(event)) await deliverCustomerNotice(event, context, plan.customerNotice, deps, result);
@@ -19159,6 +19277,7 @@ var init_workflowNotificationService = __esm({
     init_emailOutboxService();
     init_customerCompanyStatus();
     init_notificationRecipients();
+    init_notificationEventChannels();
     init_workflowNotificationPlan();
     defaultDeps3 = {
       getPrisma,
@@ -23973,7 +24092,10 @@ var init_settingsRegistry = __esm({
       "workflow.engine.standard": { defaultValue: true, validate: (v) => typeof v === "boolean" },
       "workflow.engine.vip": { defaultValue: false, validate: (v) => typeof v === "boolean" },
       "workflow.engine.customCable": { defaultValue: false, validate: (v) => typeof v === "boolean" },
-      "workflow.engine.orderRelease": { defaultValue: false, validate: (v) => typeof v === "boolean" }
+      "workflow.engine.orderRelease": { defaultValue: false, validate: (v) => typeof v === "boolean" },
+      // R13-2 (D9): the UI_PILOT_R13 pilot look's admin-wide kill switch. On by default; turned off here, it is off
+      // for every internal user with no exception, whatever their own per-user switch says.
+      "ui.pilotR13Enabled": { defaultValue: true, validate: (v) => typeof v === "boolean" }
     };
   }
 });
@@ -33469,6 +33591,7 @@ var init_notificationCatalog = __esm({
       { code: "CUSTOMER_TO_SALES", checklist: "handoff", description: "Customer sent an inquiry to Sales." },
       { code: "CUSTOMER_ACCEPTED_TO_SALES", checklist: "handoff", description: "Customer accepted a quotation; Sales can create the Sales Order." },
       { code: "SALES_ORDER_CREATED", checklist: "handoff", description: "Sales created and confirmed the Sales Order; the customer is told." },
+      { code: "SALES_ORDER_CREATED_TO_PLANNING", checklist: "handoff", description: "Sales created a Sales Order; Planning (view-only) is told with the order number and quotation version." },
       { code: "SALES_ORDER_DOCUMENT_APPROVED", checklist: "handoff", description: "Sales approved the Sales Order document; the customer receives the PDF by e-mail." },
       { code: "CUSTOMER_TO_TO", checklist: "handoff", description: "Customer requested a custom cable; Technical Office review required." },
       { code: "TO_TO_COSTING", checklist: "handoff", description: "Technical Office manager approved a custom cable; Costing required." },
@@ -38998,17 +39121,30 @@ ${n2.actorName}: ${n2.comment}` : text15;
     case "costing_reply":
       return [{ users: sales, roles: [], link: salesQuotationLink(n2.inquiryId), title: `Costing answered on ${label}`, message: withComment(`Costing answered your question on ${label}.`), email: true }];
     case "assign":
-    case "delegate":
-      return n2.targetUserId ? [
-        {
+    case "delegate": {
+      const out = [];
+      if (n2.targetUserId) {
+        out.push({
           users: [n2.targetUserId],
           roles: [],
           link: technicalOfficeQuotationLink(n2.inquiryId),
           title: `${urgent}${label} is assigned to you`,
           message: withComment(`${n2.actorName} ${n2.action === "assign" ? "assigned" : "delegated"} ${label} for ${n2.customerName} to you.`),
           email: true
-        }
-      ] : [];
+        });
+      }
+      if (n2.previousHolderUserId && n2.previousHolderUserId !== n2.targetUserId) {
+        out.push({
+          users: [n2.previousHolderUserId],
+          roles: [],
+          link: technicalOfficeQuotationLink(n2.inquiryId),
+          title: `${label} was moved to another engineer`,
+          message: withComment(`${n2.actorName} reassigned ${label} for ${n2.customerName}. It is no longer yours to change.`),
+          email: true
+        });
+      }
+      return out;
+    }
     case "hold":
       return [
         { users: sales, roles: [], link: salesQuotationLink(n2.inquiryId), title: `${label} is on hold at the Technical Office`, message: withComment(`${n2.actorName} put ${label} on hold.`), email: true },
@@ -39053,18 +39189,29 @@ ${n2.actorName}: ${n2.comment}` : text15;
       ] : [{ users: [], roles: TECHNICAL_OFFICE_ROLES2, link: technicalOfficeQuotationLink(n2.inquiryId), title: `Procurement answered on ${label}`, message: withComment(`Procurement answered on ${label}.`), email: true }];
     case "return_to_sales":
       return [{ users: sales, roles: [], link: salesQuotationLink(n2.inquiryId), title: `${label} was returned to Sales`, message: withComment(`${n2.actorName} returned ${label} to Sales.`), email: true }];
-    case "reject":
+    case "reject": {
+      const why = n2.rejectReasonLabel ? ` Reason: ${n2.rejectReasonLabel}.` : "";
       return [
-        { users: sales, roles: [], link: salesQuotationLink(n2.inquiryId), title: `${label} was rejected by the Technical Office`, message: withComment(`${n2.actorName} rejected ${label}.`), email: true },
+        { users: sales, roles: [], link: salesQuotationLink(n2.inquiryId), title: `${label} was rejected by the Technical Office`, message: withComment(`${n2.actorName} rejected ${label}.${why}`), email: true },
         {
           users: [],
           roles: TECHNICAL_OFFICE_MANAGER_ROLES,
           link: technicalOfficeQuotationLink(n2.inquiryId),
           title: `${label} was rejected`,
-          message: withComment(`${n2.actorName} rejected ${label} for ${n2.customerName}${region}.`),
+          message: withComment(`${n2.actorName} rejected ${label} for ${n2.customerName}${region}.${why}`),
           email: true
         }
       ];
+    }
+    case "costing_return_to_technical_office": {
+      const last = n2.lastHolderUserId ? [n2.lastHolderUserId] : [];
+      const say = `Costing returned ${label} for ${n2.customerName}${region} to the Technical Office. It is in the box, owned by the Technical Office.`;
+      return [
+        { users: last, roles: [], link: technicalOfficeQuotationLink(n2.inquiryId), title: `${urgent}${label} came back from Costing`, message: withComment(say), email: true },
+        { users: [], roles: TECHNICAL_OFFICE_MANAGER_ROLES, link: technicalOfficeQuotationLink(n2.inquiryId), title: `${urgent}${label} came back from Costing`, message: withComment(`${say} Reassign it if needed.`), email: true },
+        { users: sales, roles: [], link: salesQuotationLink(n2.inquiryId), title: `${label} is back at the Technical Office`, message: withComment(`Costing returned ${label} to the Technical Office.`), email: true }
+      ];
+    }
     case "release": {
       const handed = technicalSummaryLine(n2.technicalSummary);
       const what = handed ? ` ${handed}` : "";
@@ -39078,6 +39225,8 @@ ${n2.actorName}: ${n2.comment}` : text15;
       return [{ users: sales, roles: [], link: salesQuotationLink(n2.inquiryId), title: `Costing finished ${label}`, message: withComment(`Costing finished ${label}. It is back with you.`), email: true }];
     case "return_to_box":
       return [
+        // A manager's Release to box tells the engineer who held it; the holder's own Return to box tells nobody extra.
+        ...n2.previousHolderUserId && n2.previousHolderUserId !== n2.actorUserId ? [{ users: [n2.previousHolderUserId], roles: [], link: technicalOfficeQuotationLink(n2.inquiryId), title: `${label} was released to the box`, message: withComment(`${n2.actorName} released ${label} to the box. It is no longer yours to change.`), email: true }] : [],
         {
           users: [],
           roles: TECHNICAL_OFFICE_MANAGER_ROLES,
@@ -39133,6 +39282,7 @@ async function notifyQuotationFlow(notice) {
   const prisma5 = getPrisma();
   if (!prisma5) return;
   const eventCode = `QUOTATION_FLOW_${notice.action.toUpperCase()}`;
+  const off = await disabledChannelsFor(eventCode).catch(() => /* @__PURE__ */ new Set());
   const told = /* @__PURE__ */ new Set();
   for (const r of planQuotationFlowNotice(notice)) {
     try {
@@ -39140,14 +39290,15 @@ async function notifyQuotationFlow(notice) {
       for (const u of fresh) told.add(u.id);
       const userIds = fresh.map((u) => u.id);
       const emails = fresh.map((u) => u.email).filter((e) => Boolean(e));
-      if (userIds.length === 1) {
+      if (off.has("BELL")) {
+      } else if (userIds.length === 1) {
         await createUserNotification({ userAccountId: userIds[0], title: r.title, message: r.message, eventCode, entityType: "CommercialInquiry", entityId: notice.inquiryId, link: r.link });
       } else if (userIds.length > 1) {
         await prisma5.userNotification.createMany({
           data: userIds.map((userAccountId) => ({ userAccountId, title: r.title, message: r.message, eventCode, entityType: "CommercialInquiry", entityId: notice.inquiryId, link: r.link }))
         });
       }
-      if (r.email) {
+      if (r.email && !off.has("EMAIL")) {
         const addresses = resolveNotificationEmailRecipients(process.env, emails);
         for (let i = 0; i < addresses.length; i += EMAIL_ENQUEUE_PARALLEL) {
           await Promise.all(
@@ -39166,7 +39317,7 @@ Open in Energya Quotation: ${absolute(r.link, process.env.APP_BASE_URL ?? proces
           );
         }
       }
-      for (const userAccountId of userIds) {
+      for (const userAccountId of off.has("WHATSAPP") ? [] : userIds) {
         await sendWhatsAppMessage({ userAccountId, text: `${r.title}
 ${r.message}`, link: r.link });
       }
@@ -39187,12 +39338,63 @@ var init_quotationFlowNotifications = __esm({
     init_quotationFlow();
     init_quotationFlowReleaseSummary();
     init_notificationTargets();
+    init_notificationEventChannels();
     TECHNICAL_OFFICE_ROLES2 = [...TECHNICAL_OFFICE_ROLE_CODES];
     COSTING_ROLES2 = [...COSTING_ROLE_CODES];
     PROCUREMENT_ROLES = ["PROCUREMENT_USER", "PROCUREMENT_MANAGER"];
     PLANNING_ROLES = ["PLANNING_USER"];
     TECHNICAL_OFFICE_MANAGER_ROLES = ["TECHNICAL_OFFICE_MANAGER"];
     EMAIL_ENQUEUE_PARALLEL = 4;
+  }
+});
+
+// src/server/rejectReasonService.ts
+function toView2(r) {
+  return { code: r.code, label: r.label, requiresComment: r.requiresComment, sortOrder: r.sortOrder, isActive: r.isActive };
+}
+function requireInternal(actor) {
+  if (!actor.id) throw new QuotationFlowError("Sign in is required.", "UNAUTHORIZED");
+  if (actor.userType === "customer") throw new QuotationFlowError("Customers cannot read the reject reasons.", "FORBIDDEN");
+}
+function requireAdmin(actor) {
+  requireInternal(actor);
+  if (!flowActorRoles(actor).admin) throw new QuotationFlowError("Only the system administrator maintains the reject reasons.", "FORBIDDEN");
+}
+async function listRejectReasons(actor, options = {}) {
+  requireInternal(actor);
+  const roles = flowActorRoles(actor);
+  if (!roles.technicalOfficeManager) throw new QuotationFlowError("Only Technical Office managers and Admin read the reject reasons.", "FORBIDDEN");
+  const all = Boolean(options.includeInactive) && roles.admin;
+  const rows = await prismaOrThrow4().rejectReason.findMany({ where: all ? {} : { isActive: true }, orderBy: [{ sortOrder: "asc" }, { label: "asc" }] });
+  return rows.map(toView2);
+}
+async function resolveRejectReason(code, comment) {
+  const text15 = typeof code === "string" ? code.trim() : "";
+  if (!text15) throw new QuotationFlowError("Choose the reason for rejecting.", "REASON_REQUIRED");
+  const row2 = await prismaOrThrow4().rejectReason.findUnique({ where: { code: text15 } });
+  if (!row2 || !row2.isActive) throw new QuotationFlowError("That reject reason is not on the list.", "VALIDATION_FAILED");
+  if (row2.requiresComment && !comment.trim()) throw new QuotationFlowError(`"${row2.label}" needs a comment.`, "REASON_REQUIRED");
+  return toView2(row2);
+}
+async function saveRejectReason(input, actor) {
+  requireAdmin(actor);
+  const code = typeof input.code === "string" ? input.code.trim().toUpperCase().replace(/[^A-Z0-9_]+/g, "_") : "";
+  const label = typeof input.label === "string" ? input.label.trim() : "";
+  if (!code) throw new QuotationFlowError("A reason needs a code.", "VALIDATION_FAILED");
+  if (!label) throw new QuotationFlowError("A reason needs a label.", "VALIDATION_FAILED");
+  const data = {
+    label,
+    ...typeof input.requiresComment === "boolean" ? { requiresComment: input.requiresComment } : {},
+    ...Number.isFinite(Number(input.sortOrder)) && input.sortOrder !== void 0 && input.sortOrder !== null ? { sortOrder: Math.trunc(Number(input.sortOrder)) } : {},
+    ...typeof input.isActive === "boolean" ? { isActive: input.isActive } : {}
+  };
+  const row2 = await prismaOrThrow4().rejectReason.upsert({ where: { code }, create: { code, ...data }, update: data });
+  return toView2(row2);
+}
+var init_rejectReasonService = __esm({
+  "src/server/rejectReasonService.ts"() {
+    init_quotationFlow();
+    init_quotationFlowService();
   }
 });
 
@@ -39587,7 +39789,7 @@ var init_costingDonePlan = __esm({
 function drumStandardLengthData(value) {
   return value == null ? {} : { standardProductionLengthM: new import_client13.Prisma.Decimal(String(value)) };
 }
-function prismaOrThrow4() {
+function prismaOrThrow5() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma5;
@@ -39685,7 +39887,7 @@ function mergeDrumPlans(parts) {
   };
 }
 async function prepareLine(inquiryNumber, line, actor) {
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const fingerprint = await lineFingerprint(prisma5, line);
   const materialNumber = String(line.materialNumber ?? "").trim();
   if (!materialNumber) {
@@ -40035,7 +40237,7 @@ function costingLockRefusal(_computed) {
   return null;
 }
 async function checkCostingDone(version, actor, mode) {
-  const prisma5 = prismaOrThrow4();
+  const prisma5 = prismaOrThrow5();
   const lines = await loadCostingLines(prisma5, version.id);
   const checks = {
     inquiryId: version.id,
@@ -40356,7 +40558,7 @@ __export(quotationFlowService_exports, {
   listTechnicalOfficeQuotations: () => listTechnicalOfficeQuotations,
   loadVersion: () => loadVersion,
   openRoundCounters: () => openRoundCounters,
-  prismaOrThrow: () => prismaOrThrow5,
+  prismaOrThrow: () => prismaOrThrow4,
   regionOfInquiries: () => regionOfInquiries,
   requireActor: () => requireActor,
   resetTechnicalOfficeDashboardCache: () => resetTechnicalOfficeDashboardCache,
@@ -40380,7 +40582,7 @@ function isConcurrentChangeAbort(err) {
   if (e.meta && (e.meta.code === "40P01" || e.meta.code === "40001")) return true;
   return typeof e.message === "string" && /\b40P01\b|deadlock detected/i.test(e.message);
 }
-function prismaOrThrow5() {
+function prismaOrThrow4() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new QuotationFlowError("Database is not configured.", "DB_UNAVAILABLE");
   return prisma5;
@@ -40401,6 +40603,14 @@ function visibleComment(roles, action, comment) {
 function isVipInquiry(version) {
   return canCalculateInquiry(version);
 }
+function viewerDepartments(roles) {
+  const out = [];
+  if (roles.sales) out.push("SALES");
+  if (roles.technicalOffice) out.push("TECHNICAL_OFFICE");
+  if (roles.procurement) out.push("PROCUREMENT");
+  if (roles.costing) out.push("COSTING");
+  return out;
+}
 function anyFlowRole(roles) {
   return roles.sales || roles.technicalOffice || roles.procurement || roles.costing || roles.planning;
 }
@@ -40417,14 +40627,14 @@ function cairoStartOfToday(now = /* @__PURE__ */ new Date()) {
   return cairoDayStart(today) ?? /* @__PURE__ */ new Date(`${today}T00:00:00+02:00`);
 }
 async function userNames(ids) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const unique3 = [...new Set(ids.filter((v) => Boolean(v)))];
   if (unique3.length === 0) return /* @__PURE__ */ new Map();
   const rows = await prisma5.userAccount.findMany({ where: { id: { in: unique3 } }, select: { id: true, fullName: true, email: true } });
   return new Map(rows.map((r) => [r.id, r.fullName || r.email || r.id]));
 }
 async function isActiveTechnicalOfficeUser(userId) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const n2 = await prisma5.userRole.count({
     where: { userId, role: { code: { in: ENGINEER_ROLES } }, user: { isActive: true, isLocked: false } }
   });
@@ -40433,7 +40643,7 @@ async function isActiveTechnicalOfficeUser(userId) {
 async function listTechnicalOfficeEngineers(actor) {
   const who = requireActor(actor);
   if (!who.roles.technicalOffice) throw new QuotationFlowError("Only the Technical Office sees the engineer list.", "FORBIDDEN");
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const rows = await prisma5.userAccount.findMany({
     where: { isActive: true, isLocked: false, roles: { some: { role: { code: { in: ENGINEER_ROLES } } } } },
     select: {
@@ -40457,7 +40667,7 @@ async function listTechnicalOfficeEngineers(actor) {
   });
 }
 async function loadVersion(inquiryId) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const inquiry = await prisma5.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
     select: {
@@ -40484,7 +40694,7 @@ async function loadVersion(inquiryId) {
   return inquiry;
 }
 async function salesOwnersOf(version) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const group = version.inquiryGroupKey || version.inquiryNumber;
   const family = await prisma5.commercialInquiry.findMany({
     where: { OR: [{ inquiryGroupKey: group, customerId: version.customerId }, { id: version.id }] },
@@ -40508,7 +40718,7 @@ function stateOf(version) {
   };
 }
 async function previousEngineer(version) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   let candidate = version.quotationFlow?.lastHolderUserId ?? null;
   if (!candidate && !version.quotationFlow?.sentToTechnicalOfficeAt && version.inquiryGroupKey) {
     const earlier = await prisma5.quotationFlow.findFirst({
@@ -40521,7 +40731,7 @@ async function previousEngineer(version) {
   if (!candidate) return null;
   return await isActiveTechnicalOfficeUser(candidate) ? candidate : null;
 }
-async function linesWithNewCableAwaitingApproval(inquiryId, db7 = prismaOrThrow5()) {
+async function linesWithNewCableAwaitingApproval(inquiryId, db7 = prismaOrThrow4()) {
   const lines = await db7.commercialInquiryLine.findMany({
     where: { inquiryId },
     orderBy: { lineNumber: "asc" },
@@ -40550,7 +40760,7 @@ function unapprovedCablesError(waiting) {
   });
 }
 async function linesMissingEngineerTechnicalOffer(inquiryId) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const lines = await prisma5.commercialInquiryLine.findMany({
     where: { inquiryId },
     orderBy: { lineNumber: "asc" },
@@ -40608,7 +40818,7 @@ function lockMetaFor(inquiryId, next, sentOnce) {
 function departmentOfAction(action) {
   if (action === "send_to_technical_office" || action === "send_to_costing") return "SALES";
   if (action === "procurement_reply") return "PROCUREMENT";
-  if (action === "costing_reply" || action === "costing_complete") return "COSTING";
+  if (action === "costing_reply" || action === "costing_complete" || action === "costing_return_to_technical_office") return "COSTING";
   return "TECHNICAL_OFFICE";
 }
 function canJoinPath(version) {
@@ -40627,7 +40837,7 @@ async function runQuotationFlowAction(inquiryId, request, actor) {
   const who = requireActor(actor);
   if (!isFlowAction(request.action)) throw new QuotationFlowError("Unknown step.", "VALIDATION_FAILED");
   const action = request.action;
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const version = await loadVersion(inquiryId);
   if (!version.isCurrent) {
     throw new QuotationFlowError(`V${version.versionNo} is an earlier version. Open the current version.`, "INVALID_STATE");
@@ -40667,6 +40877,10 @@ async function runQuotationFlowAction(inquiryId, request, actor) {
   if ((action === "assign" || action === "delegate") && targetUserId && !await isActiveTechnicalOfficeUser(targetUserId)) {
     throw new QuotationFlowError("That person is not an active Technical Office engineer.", "VALIDATION_FAILED");
   }
+  let rejectReason = null;
+  if (action === "reject" && who.roles.technicalOfficeManagerRole) {
+    rejectReason = await resolveRejectReason(request.rejectReasonCode, comment);
+  }
   const state = stateOf(version);
   let transition;
   try {
@@ -40677,6 +40891,7 @@ async function runQuotationFlowAction(inquiryId, request, actor) {
       comment,
       targetUserId,
       answer,
+      rejectReasonCode: rejectReason?.code ?? (typeof request.rejectReasonCode === "string" ? request.rejectReasonCode : null),
       previousEngineerId: action === "send_to_technical_office" ? await previousEngineer(version) : null,
       salesOwner: action === "send_to_technical_office" ? await salesOwnerForSend(version, who) : void 0
     });
@@ -40778,13 +40993,18 @@ async function runQuotationFlowAction(inquiryId, request, actor) {
         actorUserId: who.id,
         actorName: who.name,
         targetUserId: action === "assign" || action === "delegate" ? targetUserId : next.holderUserId !== state.holderUserId ? next.holderUserId : null,
+        // Who held it before this step: Release to box, Reassign, and Costing's return keep them in the history.
+        fromUserId: state.holderUserId ?? (action === "costing_return_to_technical_office" ? state.lastHolderUserId ?? null : null),
         comment: comment || null,
-        answer
+        answer,
+        rejectReasonCode: rejectReason?.code ?? null
       }
     });
     const fresh = await tx.commercialInquiry.findUnique({ where: { id: version.id }, select: { commercialMetadata: true } });
     const metadata = metadataRecord4(fresh?.commercialMetadata);
     if (costingDone) Object.assign(metadata, costingDoneMetadataPatch(costingDone, metadata));
+    if (action === "costing_return_to_technical_office") metadata[FLOW_COSTING_STALE_META_KEY] = { at: now.toISOString(), byUserId: who.id };
+    if (action === "costing_complete") delete metadata[FLOW_COSTING_STALE_META_KEY];
     metadata[FLOW_LOCK_META_KEY] = lockMetaFor(version.id, next, sentOnce);
     await tx.commercialInquiry.update({
       where: { id: version.id },
@@ -40820,13 +41040,15 @@ async function runQuotationFlowAction(inquiryId, request, actor) {
     salesUserId: (version.quotationFlow?.salesUserId ?? (who.roles.sales ? who.id : null)) || version.salesAssigneeUserId,
     holderUserId: next.holderUserId,
     previousHolderUserId: state.holderUserId,
+    lastHolderUserId: state.lastHolderUserId ?? null,
     targetUserId,
+    rejectReasonLabel: rejectReason?.label ?? null,
     technicalSummary
   });
   return getQuotationFlow(version.id, actor);
 }
 async function trackerContacts(actorIds, createdBy) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const ids = [...new Set(actorIds.filter((v) => Boolean(v)))];
   const [actors, creators] = await Promise.all([
     ids.length ? prisma5.userAccount.findMany({ where: { id: { in: ids } }, select: { id: true, email: true } }) : Promise.resolve([]),
@@ -40840,7 +41062,7 @@ async function trackerContacts(actorIds, createdBy) {
 async function getQuotationFlow(inquiryId, actor) {
   const who = requireActor(actor);
   if (!anyFlowRole(who.roles)) throw new QuotationFlowError("Your role does not take part in the quotation path.", "FORBIDDEN");
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const version = await loadVersion(inquiryId);
   const state = stateOf(version);
   const groupWhere = version.inquiryGroupKey ? { inquiryGroupKey: version.inquiryGroupKey } : { inquiryId: version.id };
@@ -40867,11 +41089,15 @@ async function getQuotationFlow(inquiryId, actor) {
   const createdAt = first ? first.createdAt : version.createdAt;
   const createdBy = (first ? first.createdBy : version.createdBy) || null;
   const [names, contacts, technicalSummary] = await Promise.all([
-    userNames([state.holderUserId, version.quotationFlow?.salesUserId, ...events.map((e) => e.targetUserId)]),
+    userNames([state.holderUserId, version.quotationFlow?.salesUserId, ...events.map((e) => e.targetUserId), ...events.map((e) => e.fromUserId)]),
     trackerContacts(events.map((e) => e.actorUserId), createdBy),
     getQuotationTechnicalSummary(version.id).catch(() => null)
   ]);
   const counters = computeFlowCounters({ createdAt, events, now: /* @__PURE__ */ new Date() });
+  const rejectCodes = [...new Set(events.map((e) => e.rejectReasonCode).filter((c) => Boolean(c)))];
+  const rejectLabels = new Map(
+    rejectCodes.length ? (await prisma5.rejectReason.findMany({ where: { code: { in: rejectCodes } }, select: { code: true, label: true } })).map((r) => [r.code, r.label]) : []
+  );
   const onPath = !isVipInquiry(version);
   const access = await flowVersionAccess(version, versions, actor, { onPath });
   const canAct = version.isCurrent && onPath && canJoinPath(version) && version.status !== "CANCELLED" && version.status !== "CLOSED";
@@ -40912,6 +41138,9 @@ async function getQuotationFlow(inquiryId, actor) {
     toStatus: state.toStatus,
     toStatusLabel: TO_STATUS_LABEL[state.toStatus],
     whereNow: whereNowLabel(state, state.holderUserId ? names.get(state.holderUserId) : null, version.status),
+    /** D4: the one department that owns the quotation now, and the banner a non-owner reads (null for the owner). */
+    owner: flowOwnerOf(state),
+    readOnlyBanner: readOnlyBanner(flowOwnerOf(state), viewerDepartments(who.roles)),
     holderUserId: state.holderUserId,
     holderName: state.holderUserId ? names.get(state.holderUserId) ?? null : null,
     salesUserName: version.quotationFlow?.salesUserId ? names.get(version.quotationFlow.salesUserId) ?? null : null,
@@ -40959,6 +41188,11 @@ async function getQuotationFlow(inquiryId, actor) {
       actorName: e.actorName,
       actorEmail: e.actorUserId ? contacts.emails.get(e.actorUserId) ?? null : null,
       targetName: e.targetUserId ? names.get(e.targetUserId) ?? null : null,
+      fromName: e.fromUserId ? names.get(e.fromUserId) ?? null : null,
+      /** Owner before and after the step (derived from the stages), so the history shows every ownership change. */
+      ownerFrom: e.fromStage ? flowOwnerOf({ stage: e.fromStage }).label : null,
+      ownerTo: flowOwnerOf({ stage: e.toStage }).label,
+      rejectReason: e.rejectReasonCode ? rejectLabels.get(e.rejectReasonCode) ?? e.rejectReasonCode : null,
       comment: visibleComment(who.roles, e.action, e.comment),
       answer: e.answer,
       createdAt: e.createdAt
@@ -40986,12 +41220,12 @@ async function setQuotationRouting(inquiryId, input, actor) {
     if (!isPriority(input.priority)) throw new QuotationFlowError("Choose Normal or Urgent.", "VALIDATION_FAILED");
     data.priority = input.priority;
   }
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   await prisma5.commercialInquiry.update({ where: { id: version.id }, data });
   return getQuotationFlow(version.id, actor);
 }
 async function inquiryCounts(inquiryIds) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const ids = [...new Set(inquiryIds)];
   if (ids.length === 0) return { lines: /* @__PURE__ */ new Map(), attachments: /* @__PURE__ */ new Map() };
   const [lines, attachments] = await Promise.all([
@@ -41004,7 +41238,7 @@ async function inquiryCounts(inquiryIds) {
   };
 }
 async function decorateRows(rows, roles) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const names = await userNames(rows.flatMap((r) => [r.holderUserId, r.lastHolderUserId, r.salesUserId]));
   const groupKeys = [...new Set(rows.map((r) => r.inquiryGroupKey).filter((v) => Boolean(v)))];
   const inquiryIds = rows.filter((r) => !r.inquiryGroupKey).map((r) => r.inquiryId);
@@ -41032,6 +41266,7 @@ async function decorateRows(rows, roles) {
     const own = eventsByKey.get(r.inquiryGroupKey ? `g:${r.inquiryGroupKey}` : `i:${r.inquiryId}`) ?? [];
     const createdAt = (r.inquiryGroupKey ? firstCreated.get(r.inquiryGroupKey) : null) ?? r.inquiry.createdAt;
     const counters = computeFlowCountersDetailed({ createdAt, events: own, now });
+    const inStage = currentDepartmentCounterDetailed({ createdAt, events: own, now });
     const state = { stage: r.stage, toStatus: r.toStatus };
     const holderName = r.holderUserId ? names.get(r.holderUserId) ?? null : null;
     const lastHolderName = r.lastHolderUserId ? names.get(r.lastHolderUserId) ?? null : null;
@@ -41048,7 +41283,11 @@ async function decorateRows(rows, roles) {
       lineCount: counts.lines.get(r.inquiryId) ?? 0,
       marketRegion: r.inquiry.marketRegion,
       marketRegionLabel: r.inquiry.marketRegion ? REGION_LABEL[r.inquiry.marketRegion] : null,
+      ...classificationFields(r.inquiry.marketRegion),
       priority: r.inquiry.priority,
+      owner: flowOwnerOf({ stage: state.stage, holderUserId: r.holderUserId }),
+      /** What a Technical Office user reads on a row someone else owns (null on its own rows). */
+      readOnlyBanner: readOnlyBanner(flowOwnerOf({ stage: state.stage }), ["TECHNICAL_OFFICE"]),
       stage: state.stage,
       stageLabel: STAGE_LABEL[state.stage],
       toStatus: state.toStatus,
@@ -41066,9 +41305,34 @@ async function decorateRows(rows, roles) {
       lastAction: r.lastAction,
       lastActionAt: r.lastActionAt,
       releasedAt: r.releasedAt,
-      counters
+      counters,
+      timeInStage: { workingDays: inStage.workingDays, clockHours: inStage.clockHours }
     };
   });
+}
+function classificationWhere(value) {
+  if (value === "LOCAL") return { inquiry: { marketRegion: "LOCAL" } };
+  if (value === "EXPORT") return { inquiry: { marketRegion: { in: ["EXPORT_EUROPE", "EXPORT_AFRICA"] } } };
+  if (value === "NOT_SET") return { inquiry: { marketRegion: null } };
+  return null;
+}
+function owningDepartmentWhere(value) {
+  switch (value) {
+    case "SALES":
+      return { stage: "SALES" };
+    case "TECHNICAL_OFFICE":
+      return { stage: "TECHNICAL_OFFICE" };
+    case "PROCUREMENT":
+      return { stage: "PROCUREMENT" };
+    case "COSTING":
+      return { stage: { in: ["COSTING", "COSTING_QUESTION"] } };
+    default:
+      return null;
+  }
+}
+function classificationFields(region) {
+  const c = regionClassification(region);
+  return { classification: c.classification, classificationSubLabel: c.subLabel };
 }
 function regionFilter(value) {
   return isMarketRegion(value) ? value : void 0;
@@ -41109,7 +41373,7 @@ function cairoDayStart(ymd) {
   return null;
 }
 async function finishedTodayInquiryIds(since, actions, actor) {
-  const rows = await prismaOrThrow5().quotationFlowEvent.findMany({
+  const rows = await prismaOrThrow4().quotationFlowEvent.findMany({
     where: { createdAt: { gte: since }, action: { in: [...actions] }, ...Array.isArray(actor) ? { actorUserId: { in: actor } } : actor ? { actorUserId: actor } : {} },
     distinct: ["inquiryId"],
     select: { inquiryId: true }
@@ -41117,7 +41381,7 @@ async function finishedTodayInquiryIds(since, actions, actor) {
   return rows.map((r) => r.inquiryId);
 }
 async function roundCounters(rows, now = /* @__PURE__ */ new Date()) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const out = /* @__PURE__ */ new Map();
   const sent = rows.filter((r) => r.sentToTechnicalOfficeAt);
   for (const r of rows) if (!r.sentToTechnicalOfficeAt) out.set(r.id, { days: 0, workingMs: 0, tone: "NOT_STARTED", late: false });
@@ -41166,6 +41430,8 @@ function technicalOfficeScope(scope, who) {
     case "done_today":
     case "done_since":
       return { where: {}, order: DONE_ORDER, finished: true };
+    case "tracking":
+      return { where: { sentToTechnicalOfficeAt: { not: null } }, order: BOX_ORDER, finished: false };
     case "returned":
       return { where: { stage: "SALES", toStatus: "RETURNED_TO_SALES" }, order: DONE_ORDER, finished: true };
     case "received_today_open":
@@ -41184,7 +41450,7 @@ async function listTechnicalOfficeQuotations(filter, actor) {
   return { page, pageSize, ...result };
 }
 async function technicalOfficeListWindow(filter, who, skip, take) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const scopeName = typeof filter.scope === "string" ? filter.scope : "all";
   const now = /* @__PURE__ */ new Date();
   const since = cairoStartOfToday(now);
@@ -41210,6 +41476,13 @@ async function technicalOfficeListWindow(filter, who, skip, take) {
   }
   const region = regionFilter(filter.region);
   if (region) and.push({ inquiry: { marketRegion: region } });
+  const classification = classificationWhere(filter.classification);
+  if (classification) and.push(classification);
+  const owning = owningDepartmentWhere(filter.owningDepartment);
+  if (owning) and.push(owning);
+  if (scopeName === "tracking" && !flag(filter.includeClosed)) {
+    and.push({ toStatus: { not: "REJECTED" }, inquiry: { status: { not: "QUOTED" } } });
+  }
   if (isPriority(filter.priority)) and.push({ inquiry: { priority: filter.priority } });
   if (!doneToday && TO_LIST_STATUSES.includes(statusFilter)) and.push({ toStatus: statusFilter });
   const search = searchFilter(filter.search);
@@ -41272,7 +41545,7 @@ async function technicalOfficeListWindow(filter, who, skip, take) {
 async function listTechnicalOfficeFilterOptions(actor) {
   const who = requireActor(actor);
   if (!who.roles.technicalOffice) throw new QuotationFlowError("Only the Technical Office sees this box.", "FORBIDDEN");
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const [salesUsers, salesGroups, engineers] = await Promise.all([
     prisma5.userAccount.findMany({
       where: { isActive: true, roles: { some: { role: { code: { in: [...SALES_ROLES3] } } } } },
@@ -41414,7 +41687,7 @@ async function listSalesQuotationFlows(filter, actor) {
   if (!who.roles.sales) throw new QuotationFlowError("Only Sales sees this list.", "FORBIDDEN");
   const refused = salesListParamsRefusal(filter, canChangeSalesOwner(actor));
   if (refused) throw new QuotationFlowError(refused.message, refused.code);
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const { page, pageSize, skip, take } = pageArgs(filter);
   const ownerWhere = await salesOwnerFilterWhere(filter.owner);
   const listWhere = salesListWhere(filter, { actor, userId: who.id });
@@ -41448,13 +41721,13 @@ async function listSalesQuotationFlows(filter, actor) {
 async function salesOwnerFilterWhere(owner) {
   const userId = typeof owner === "string" ? owner.trim() : "";
   if (!userId) return null;
-  const user = await prismaOrThrow5().userAccount.findUnique({ where: { id: userId }, select: { id: true, fullName: true, email: true } });
+  const user = await prismaOrThrow4().userAccount.findUnique({ where: { id: userId }, select: { id: true, fullName: true, email: true } });
   if (!user) return { id: { in: [] } };
   return salesOwnerWhere({ id: user.id, name: user.fullName, email: user.email, userType: "internal", roles: [] }, user.id);
 }
 async function takeableSalesRows(rows, actor, userId) {
   if (!isSalesRepresentative(actor) || canChangeSalesOwner(actor)) return /* @__PURE__ */ new Set();
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const regions = await salesTeamRegions(prisma5, userId);
   if (!regions.length) return /* @__PURE__ */ new Set();
   const candidates = rows.filter(
@@ -41485,7 +41758,7 @@ async function takeableSalesRows(rows, actor, userId) {
   return out;
 }
 async function salesRowExtras(rows) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const groupKeys = [...new Set(rows.map((r) => r.inquiryGroupKey).filter((v) => Boolean(v)))];
   const loneIds = rows.filter((r) => !r.inquiryGroupKey).map((r) => r.inquiryId);
   const or = [
@@ -41523,13 +41796,14 @@ async function salesRowExtras(rows) {
     const own = versions.filter((v) => r.inquiryGroupKey ? v.inquiryGroupKey === r.inquiryGroupKey : v.id === r.inquiryId);
     const ownEvents = events.filter((e) => r.inquiryGroupKey ? e.inquiryGroupKey === r.inquiryGroupKey : e.inquiryId === r.inquiryId);
     const firstCreated = own.reduce((min, v) => v.createdAt < min ? v.createdAt : min, r.inquiry.createdAt);
-    const departmentNow = currentDepartmentCounter({ createdAt: firstCreated, events: ownEvents, now });
+    const departmentNow = currentDepartmentCounterDetailed({ createdAt: firstCreated, events: ownEvents, now });
     return {
       versionCreatedAt: r.inquiry.createdAt,
       departmentNow: {
         department: departmentNow.department,
         label: departmentNow.department ? COUNTER_DEPARTMENT_LABEL[departmentNow.department] : null,
-        workingDays: departmentNow.workingDays
+        workingDays: departmentNow.workingDays,
+        clockHours: departmentNow.clockHours
       },
       versions: own.map((v) => {
         const state = {
@@ -41553,7 +41827,7 @@ async function salesRowExtras(rows) {
 }
 async function listDepartmentQuotations(department, filter, actor) {
   const who = requireActor(actor);
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const { page, pageSize, skip, take } = pageArgs(filter);
   let where;
   let order = BOX_ORDER;
@@ -41583,13 +41857,13 @@ async function listDepartmentQuotations(department, filter, actor) {
   return { page, pageSize, total, rows: await decorateRows(rows, who.roles) };
 }
 async function regionOfInquiries(ids) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   if (ids.length === 0) return /* @__PURE__ */ new Map();
   const rows = await prisma5.commercialInquiry.findMany({ where: { id: { in: ids } }, select: { id: true, marketRegion: true } });
   return new Map(rows.map((r) => [r.id, r.marketRegion]));
 }
 async function openRoundCounters(now, extra = {}) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const rows = await prisma5.quotationFlow.findMany({
     where: { AND: [{ inquiry: LIVE_INQUIRY, stage: { in: OPEN_STAGES } }, { sentToTechnicalOfficeAt: { lte: new Date(now.getTime() - LATE_MIN_WALL_MS) } }, extra] },
     select: { ...ROUND_REF_SELECT, holderUserId: true }
@@ -41602,7 +41876,7 @@ function countBy(groups, match) {
 async function getTechnicalOfficeEngineerDashboard(actor) {
   const who = requireActor(actor);
   if (!who.roles.technicalOffice) throw new QuotationFlowError("Only the Technical Office sees this dashboard.", "FORBIDDEN");
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const now = /* @__PURE__ */ new Date();
   const since = cairoStartOfToday(now);
   const live = { inquiry: LIVE_INQUIRY };
@@ -41672,7 +41946,7 @@ function resetTechnicalOfficeDashboardCache() {
 async function getTechnicalOfficeManagerDashboard(actor) {
   const who = requireActor(actor);
   if (!who.roles.technicalOfficeManager) throw new QuotationFlowError("Only the Technical Office manager sees this dashboard.", "FORBIDDEN");
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const nowMs = Date.now();
   const sig = await prisma5.quotationFlow.aggregate({ _max: { updatedAt: true }, _count: { _all: true } });
   const signature = `${cairoStartOfToday(new Date(nowMs)).getTime()}:${sig._max.updatedAt?.getTime() ?? 0}:${sig._count._all}`;
@@ -41682,7 +41956,7 @@ async function getTechnicalOfficeManagerDashboard(actor) {
   return value;
 }
 async function buildManagerDashboard(actor) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const now = /* @__PURE__ */ new Date();
   const since = cairoStartOfToday(now);
   const live = { inquiry: LIVE_INQUIRY };
@@ -41922,6 +42196,7 @@ var init_quotationFlowService = __esm({
     init_inquiryLineAttachments();
     init_technicalOfficeLine();
     init_quotationFlowNotifications();
+    init_rejectReasonService();
     init_quotationFlowReleaseSummary();
     init_legacyInquiryNumber();
     init_salesQuotationNumber();
@@ -43602,6 +43877,25 @@ async function createSalesOrderFromApprovedQuotation(quotationRevisionId, input,
   }
   const created = await createSalesOrderFromCommitment(commitment.id, input, actor);
   await supersedeEarlierSalesOrders(quotation, created.id, actor);
+  try {
+    const inquiry = await prisma5.commercialInquiry.findUnique({
+      where: { id: quotation.inquiryId },
+      select: { id: true, inquiryNumber: true, versionNo: true, customerName: true, customerMasterId: true }
+    });
+    await notifyWorkflowTransition("SALES_ORDER_CREATED_TO_PLANNING", {
+      inquiryId: quotation.inquiryId,
+      inquiryNumber: inquiry?.inquiryNumber ?? null,
+      inquiryVersion: inquiry?.versionNo ?? null,
+      customerName: inquiry?.customerName ?? null,
+      customerMasterId: inquiry?.customerMasterId ?? null,
+      quotationNumber: quotation.quotationNumber,
+      quotationVersion: quotation.versionNo,
+      salesOrderNumber: created.salesOrderNumber,
+      salesOrderId: created.id
+    });
+  } catch (err) {
+    console.warn("[sales-order] planning notice failed (order kept)", err);
+  }
   return created;
 }
 async function supersedeEarlierSalesOrders(quotation, newOrderId, actor) {
@@ -43984,6 +44278,7 @@ var init_commercialCommitmentRepository = __esm({
     init_serverAudit();
     init_salesOfferOwnerGuard();
     init_salesOrderNumbering();
+    init_workflowNotificationService();
     init_numberSequenceService();
     init_customerScopeGuard();
     createReleaseFromSalesAgreement = createAgreementRelease;
@@ -48356,6 +48651,7 @@ async function priceQuotation(quotationId, options, actor) {
     throw err;
   }
   await assertSalesOfferOwner(quotation.inquiry, actor, "PRICE");
+  assertVersionPriceable(quotation.inquiry);
   if (quotation.commercialApprovalStatus === "APPROVED") {
     const err = new Error(
       `Commercially approved quotation ${quotation.quotationNumber} V${quotation.versionNo} is immutable. Create a new revision to reprice.`
@@ -48559,8 +48855,9 @@ async function priceQuotation(quotationId, options, actor) {
 async function submitQuotationForApproval(quotationId, actor) {
   const prisma5 = requirePrisma37();
   const resolvedSubmitId = await resolveCommercialQuotationId(quotationId);
-  const current = resolvedSubmitId ? await prisma5.commercialQuotation.findUnique({ where: { id: resolvedSubmitId } }) : null;
+  const current = resolvedSubmitId ? await prisma5.commercialQuotation.findUnique({ where: { id: resolvedSubmitId }, include: { inquiry: true } }) : null;
   if (!current) throw Object.assign(new Error("Quotation not found"), { code: "NOT_FOUND" });
+  assertVersionPriceable(current.inquiry);
   if (current.commercialApprovalStatus === "APPROVED") {
     throw Object.assign(
       new Error(
@@ -48647,6 +48944,7 @@ var init_commercialPricingRepository = __esm({
     init_salesPricingApproval2();
     init_salesPricingApproval();
     init_salesOfferOwnerGuard();
+    init_inquiryVersionGuard();
     init_v2QuotationService();
     init_salesPriceCostBase();
     init_v2QuotationFreightAtCost();
@@ -51845,7 +52143,7 @@ __export(customerServiceRepository_exports, {
   resolveCaseReferences: () => resolveCaseReferences,
   summarizeCustomerServiceCases: () => summarizeCustomerServiceCases
 });
-function requirePrisma70() {
+function requirePrisma71() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma5;
@@ -51864,7 +52162,7 @@ function ownedByScope(scope, recordCustomerId, recordMasterId) {
   return keys.has(recordCustomerId);
 }
 async function ensureCustomerServiceMasters() {
-  const prisma5 = requirePrisma70();
+  const prisma5 = requirePrisma71();
   const existingSeq = await prisma5.numberSequence.findUnique({
     where: { code: CUSTOMER_SERVICE_CASE_SEQUENCE.code }
   });
@@ -51924,7 +52222,7 @@ async function requireCustomerMasterId(actor, scope) {
   return id || "";
 }
 async function loadOwnedInquiry(inquiryId, actor, scope) {
-  const prisma5 = requirePrisma70();
+  const prisma5 = requirePrisma71();
   const inquiry = await prisma5.commercialInquiry.findUnique({
     where: { id: inquiryId },
     select: {
@@ -51943,7 +52241,7 @@ async function loadOwnedInquiry(inquiryId, actor, scope) {
   return inquiry;
 }
 async function resolveRelatedRefs(input, actor, scope) {
-  const prisma5 = requirePrisma70();
+  const prisma5 = requirePrisma71();
   const inquiry = await loadOwnedInquiry(input.inquiryId, actor, scope);
   let inquiryLineId = null;
   let cableMaterialNumber = null;
@@ -52065,7 +52363,7 @@ async function resolveRelatedRefs(input, actor, scope) {
 async function listCaseReferenceInquiries(actor) {
   assertCanViewServiceCase(actor);
   const scope = await resolveCustomerScope(actor);
-  const prisma5 = requirePrisma70();
+  const prisma5 = requirePrisma71();
   const where = actor.userType === "customer" ? {
     OR: [
       ...scope.masterIds.length ? [{ customerMasterId: { in: scope.masterIds } }] : [],
@@ -52093,7 +52391,7 @@ async function listCaseReferenceLines(inquiryId, actor) {
   assertCanViewServiceCase(actor);
   const scope = await resolveCustomerScope(actor);
   await loadOwnedInquiry(inquiryId, actor, scope);
-  const prisma5 = requirePrisma70();
+  const prisma5 = requirePrisma71();
   return prisma5.commercialInquiryLine.findMany({
     where: { inquiryId },
     orderBy: { lineNumber: "asc" },
@@ -52113,7 +52411,7 @@ async function resolveCaseReferences(input, actor) {
   assertCanViewServiceCase(actor);
   const scope = await resolveCustomerScope(actor);
   const refs = await resolveRelatedRefs(input, actor, scope);
-  const prisma5 = requirePrisma70();
+  const prisma5 = requirePrisma71();
   const [line, quotation, order, shipment, drum, cable] = await Promise.all([
     refs.inquiryLineId ? prisma5.commercialInquiryLine.findUnique({
       where: { id: refs.inquiryLineId },
@@ -52302,7 +52600,7 @@ async function listCustomerServiceCases(actor, query) {
 async function summarizeCustomerServiceCases(actor) {
   assertCanViewServiceCase(actor);
   const scope = await resolveCustomerScope(actor);
-  const prisma5 = requirePrisma70();
+  const prisma5 = requirePrisma71();
   const base = actor.userType === "customer" ? customerWhere2(scope) : {};
   const [open, inProgress, resolved, awaitingCustomer, closed] = await Promise.all([
     prisma5.customerServiceCase.count({ where: { ...base, status: "OPEN" } }),
@@ -52321,7 +52619,7 @@ async function summarizeCustomerServiceCases(actor) {
   };
 }
 async function loadCaseOrThrow(idOrNumber) {
-  const prisma5 = requirePrisma70();
+  const prisma5 = requirePrisma71();
   const row2 = await prisma5.customerServiceCase.findFirst({
     where: { OR: [{ id: idOrNumber }, { caseNumber: idOrNumber }] },
     include: caseInclude
@@ -52347,7 +52645,7 @@ async function createCustomerServiceCase(input, actor) {
   }
   const priority = input.priority && isCustomerServiceCasePriority(input.priority) ? input.priority : "MEDIUM";
   const caseType = input.caseType && isCustomerServiceCaseType(input.caseType) ? input.caseType : null;
-  const prisma5 = requirePrisma70();
+  const prisma5 = requirePrisma71();
   const category = await prisma5.complaintCategory.findFirst({
     where: { id: input.categoryId, active: true }
   });
@@ -52485,7 +52783,7 @@ async function addCaseComment(idOrNumber, input, actor) {
   assertCanAccessServiceCaseOwnership(actor, existing.customerId);
   if (!input.body?.trim()) throw issue("VALIDATION_FAILED", "Comment text is required.");
   const visibility = resolveCommentVisibilityForActor(actor.userType, input.visibility);
-  const prisma5 = requirePrisma70();
+  const prisma5 = requirePrisma71();
   const nextStatus = actor.userType === "customer" ? nextStatusAfterCustomerComment(existing.status) : null;
   await prisma5.$transaction(async (tx) => {
     await tx.caseComment.create({
@@ -52535,7 +52833,7 @@ async function addCaseAttachment(idOrNumber, input, actor) {
     throw issue("VALIDATION_FAILED", "Attachment exceeds 8 MB.");
   }
   const visibility = resolveCommentVisibilityForActor(actor.userType, input.visibility);
-  const prisma5 = requirePrisma70();
+  const prisma5 = requirePrisma71();
   const stored = await writeStoredFile(actor, { fileName: input.fileName || "attachment", mimeType: input.mimeType || "application/octet-stream", content, ownerCustomerId: existing.customerId });
   await prisma5.caseAttachment.create({
     data: {
@@ -52564,7 +52862,7 @@ async function getCaseAttachmentContent(idOrNumber, attachmentId, actor) {
   assertCanViewServiceCase(actor);
   const existing = await loadCaseOrThrow(idOrNumber);
   assertCanAccessServiceCaseOwnership(actor, existing.customerId);
-  const prisma5 = requirePrisma70();
+  const prisma5 = requirePrisma71();
   const attachment = await prisma5.caseAttachment.findFirst({
     where: { id: attachmentId, caseId: existing.id }
   });
@@ -52585,7 +52883,7 @@ async function changeCaseStatus(idOrNumber, input, actor) {
     throw issue("VALIDATION_FAILED", "A valid status is required.");
   }
   if (input.status === existing.status) return projectCase(existing, actor);
-  const prisma5 = requirePrisma70();
+  const prisma5 = requirePrisma71();
   await prisma5.$transaction(async (tx) => {
     await tx.customerServiceCase.update({ where: { id: existing.id }, data: { status: input.status } });
     await appendStatusHistory(tx, existing.id, existing.status, input.status, actor, input.note);
@@ -52608,7 +52906,7 @@ async function assignCase(idOrNumber, input, actor) {
   if (!input.department || !isCaseAssignmentDepartment(input.department)) {
     throw issue("VALIDATION_FAILED", "A valid assignment department is required.");
   }
-  const prisma5 = requirePrisma70();
+  const prisma5 = requirePrisma71();
   await prisma5.$transaction(async (tx) => {
     await tx.caseAssignment.create({
       data: {
@@ -52652,7 +52950,7 @@ async function resolveCase(idOrNumber, input, actor) {
   }
   if (!input.resolutionSummary?.trim()) throw issue("VALIDATION_FAILED", "A customer-facing resolution summary is required.");
   const existing = await loadCaseOrThrow(idOrNumber);
-  const prisma5 = requirePrisma70();
+  const prisma5 = requirePrisma71();
   await prisma5.$transaction(async (tx) => {
     await tx.caseResolution.upsert({
       where: { caseId: existing.id },
@@ -52696,7 +52994,7 @@ async function confirmCaseResolution(idOrNumber, accepted, actor) {
   if (!existing.resolution) {
     throw issue("BUSINESS_RULE_REQUIRED", "No customer-facing resolution is available to confirm.");
   }
-  const prisma5 = requirePrisma70();
+  const prisma5 = requirePrisma71();
   if (accepted) {
     await prisma5.$transaction(async (tx) => {
       await tx.caseResolution.update({
@@ -52742,7 +53040,7 @@ async function requestCaseReopen(idOrNumber, actor, note) {
   if (!customerCanRequestReopen(existing.status)) {
     throw issue("BUSINESS_RULE_REQUIRED", "Only a resolved or closed case can be reopened.");
   }
-  const prisma5 = requirePrisma70();
+  const prisma5 = requirePrisma71();
   await prisma5.$transaction(async (tx) => {
     if (existing.resolution) {
       await tx.caseResolution.update({
@@ -64532,7 +64830,7 @@ var requestInclude = {
   },
   assignedTo: { select: { fullName: true } }
 };
-function toView2(row2) {
+function toView3(row2) {
   return {
     id: row2.id,
     requestNumber: row2.requestNumber,
@@ -64612,7 +64910,7 @@ async function listCustomCableRequests(actor, filter = {}) {
     orderBy: { createdAt: "desc" },
     take: 200
   });
-  return rows.reverse().map(toView2);
+  return rows.reverse().map(toView3);
 }
 var TECHNICAL_OFFICE_FOLLOW_UP_STATES = [
   "COSTING_IN_PROGRESS",
@@ -64705,7 +65003,7 @@ async function getCustomCableRequest(requestId, actor) {
     visible = state === "SALES_READY" || state === "CUSTOMER_NOTIFIED" || row2.customerId !== null && (await findSalesCustomerIds(capabilities.userId)).includes(row2.customerId);
   }
   if (!visible) fail12("NOT_FOUND", `Custom cable request ${row2.requestNumber} not found.`);
-  return toView2(row2);
+  return toView3(row2);
 }
 function selectionsOf(row2) {
   const config = row2.configuration || {};
@@ -64863,7 +65161,7 @@ async function createCustomCableMaster(requestId, input, actor) {
   });
   const identical = await findCablesWithIdenticalBom(materialNumber).catch(() => []);
   const warnings = identical.map((other) => ({ code: "IDENTICAL_BOM", materialNumber: other }));
-  return { request: toView2(await loadRequest(row2.id)), warnings };
+  return { request: toView3(await loadRequest(row2.id)), warnings };
 }
 function buildAssignmentEventMetadata(params) {
   return {
@@ -65164,7 +65462,7 @@ async function transitionCustomCableRequest(requestId, action, input, actor) {
       }
     }
   }
-  return toView2(await loadRequest(row2.id));
+  return toView3(await loadRequest(row2.id));
 }
 async function reviseQuotationWithReadyCustomCables(inquiryId, actor) {
   const capabilities = customCableActorFrom(actor);
@@ -66125,6 +66423,21 @@ async function createSalesOrderForInquiry(actor, inquiryId, deps, options = {}) 
     });
   } catch (err) {
     warnings.push(`notification failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
+    await deps.notify("SALES_ORDER_CREATED_TO_PLANNING", {
+      inquiryId: target.inquiryId,
+      inquiryNumber: target.inquiryNumber,
+      inquiryVersion: target.versionNo,
+      customerName: target.customerName,
+      customerMasterId: target.customerMasterId,
+      quotationNumber: quotation.quotationNumber,
+      quotationVersion: quotation.versionNo,
+      salesOrderNumber: order.salesOrderNumber,
+      salesOrderId: order.salesOrderId
+    });
+  } catch (err) {
+    warnings.push(`planning notification failed: ${err instanceof Error ? err.message : String(err)}`);
   }
   return { ...order, warnings };
 }
@@ -70299,7 +70612,7 @@ function vipRef(r) {
   };
 }
 async function readVipOpenRows(now) {
-  const open = await prismaOrThrow5().technicalOfficeRequest.findMany({
+  const open = await prismaOrThrow4().technicalOfficeRequest.findMany({
     where: { customCableState: { in: [...VIP_TO_STATES] }, cancelledAt: null },
     select: VIP_SELECT,
     orderBy: { createdAt: "asc" },
@@ -70317,7 +70630,7 @@ async function readVipAssignRowsLimited(now, since) {
 var vipSentOnSince = (since) => ({ createdAt: { gte: since }, metadata: { path: ["action"], equals: VIP_SENT_ON_ACTION } });
 var ID_CHUNK = 5e3;
 async function countVipDoneRows(since) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const sentOn = await prisma5.technicalOfficeRequestEvent.groupBy({ by: ["requestId"], where: vipSentOnSince(since) });
   const ids = sentOn.map((g) => g.requestId);
   const keys = /* @__PURE__ */ new Set();
@@ -70331,7 +70644,7 @@ async function countVipDoneRows(since) {
   return keys.size;
 }
 async function readVipDoneRows(now, since) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const read5 = await prisma5.technicalOfficeRequestEvent.findMany({
     where: vipSentOnSince(since),
     orderBy: { createdAt: "desc" },
@@ -70404,7 +70717,7 @@ function vipFilterOf(filter) {
   };
 }
 async function releasedVersionsSince(since) {
-  const rows = await prismaOrThrow5().quotationFlowEvent.findMany({ where: { createdAt: { gte: since }, action: "release" }, distinct: ["inquiryId"], select: { inquiryId: true } });
+  const rows = await prismaOrThrow4().quotationFlowEvent.findMany({ where: { createdAt: { gte: since }, action: "release" }, distinct: ["inquiryId"], select: { inquiryId: true } });
   return rows.length;
 }
 async function listTechnicalOfficeAssignQueue(filter, actor) {
@@ -70454,7 +70767,7 @@ async function listTechnicalOfficeAssignQueue(filter, actor) {
 async function getTechnicalOfficeAssignSummary(actor) {
   const who = requireActor(actor);
   if (!who.roles.technicalOfficeManager) throw new QuotationFlowError("Only the Technical Office manager assigns work.", "FORBIDDEN");
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const now = /* @__PURE__ */ new Date();
   const weekStart = doneSinceOf("released_week", now);
   const monthStart = doneSinceOf("released_month", now);
@@ -70531,7 +70844,7 @@ var EVENT_SELECT = {
   createdAt: true
 };
 async function stepsOfQuotations(refs, since) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const keys = [...new Set(refs.map((r) => r.inquiryGroupKey).filter((v) => Boolean(v)))];
   const loneIds = [...new Set(refs.filter((r) => !r.inquiryGroupKey).map((r) => r.inquiryId))];
   const out = /* @__PURE__ */ new Map();
@@ -70553,7 +70866,7 @@ async function stepsOfQuotations(refs, since) {
   return out;
 }
 async function cableCounts(inquiryIds) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const ids = [...new Set(inquiryIds)];
   const total = /* @__PURE__ */ new Map();
   let matched = 0;
@@ -70625,7 +70938,7 @@ async function buildFollowUp(scope, id, actor, now) {
   const peopleIds = new Set(people.map((p) => p.id));
   const region = scope === "team" ? id : null;
   const label = scope === "office" ? "Whole office" : scope === "team" ? REGION_LABEL[region] : people[0].name;
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const today = cairoYmd(now);
   const weekStart = startOfYmd(cairoWeekStartYmd(now));
   const monthStart = startOfYmd(cairoMonthStartYmd(now));
@@ -70813,7 +71126,7 @@ function departmentOfStage(stage, toStatus) {
   return null;
 }
 async function buildBottleneck(now) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const since = new Date(now.getTime() - BOTTLENECK_DAYS * DAY_MS5);
   const [openRows, completed] = await Promise.all([
     prisma5.quotationFlow.findMany({
@@ -70884,7 +71197,7 @@ async function bottleneck(now) {
 async function getTechnicalOfficeManagerInsights(actor, now = /* @__PURE__ */ new Date()) {
   const who = requireActor(actor);
   if (!who.roles.technicalOfficeManager) throw new QuotationFlowError("Only the Technical Office manager sees this dashboard.", "FORBIDDEN");
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const [dashboard, vip, waitingSinceYesterday, neck] = await Promise.all([
     getTechnicalOfficeManagerDashboard(actor),
     readVipAssignRows(now),
@@ -71066,7 +71379,7 @@ function startOf(ymd) {
   return cairoDayStart(ymd) ?? /* @__PURE__ */ new Date(`${ymd}T00:00:00+02:00`);
 }
 async function buildOverview(period, actor, now) {
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const startYmd = period === "today" ? cairoYmd(now) : period === "week" ? cairoWeekStartYmd(now) : cairoMonthStartYmd(now);
   const since = startOf(startYmd);
   const inPeriod = { gte: since, lte: now };
@@ -71157,7 +71470,7 @@ function emptyCounts() {
 async function getSalesDashboard(actor, now = /* @__PURE__ */ new Date()) {
   const who = requireActor(actor);
   if (!who.roles.sales) throw new QuotationFlowError("Only Sales sees the Sales dashboard.", "FORBIDDEN");
-  const prisma5 = prismaOrThrow5();
+  const prisma5 = prismaOrThrow4();
   const team = isSalesManager(actor);
   const isAdmin = [...actor.roles || [], actor.role || ""].map((r) => String(r).toUpperCase()).includes("SYSTEM_ADMINISTRATOR");
   const managedRegions = team && !isAdmin ? await salesTeamRegions(prisma5, who.id) : [];
@@ -72067,6 +72380,39 @@ async function setCostingBomScrapChoice(inquiryId, lineId, body, actor) {
 }
 
 // src/server/quotationFlowRoutes.ts
+init_rejectReasonService();
+
+// src/server/notificationEventSettingService.ts
+init_quotationFlow();
+init_quotationFlowService();
+init_notificationEventChannels();
+init_notificationEventChannels();
+async function listNotificationEventSettings(actor) {
+  requireAdmin2(actor);
+  const rows = await prismaOrThrow4().notificationEventSetting.findMany({ orderBy: [{ eventCode: "asc" }, { channel: "asc" }] });
+  return rows.map((r) => ({ eventCode: r.eventCode, channel: r.channel, enabled: r.enabled }));
+}
+async function setNotificationEventSetting(input, actor) {
+  requireAdmin2(actor);
+  const eventCode = typeof input.eventCode === "string" ? input.eventCode.trim() : "";
+  if (!/^[A-Z0-9_]{3,80}$/.test(eventCode)) throw new QuotationFlowError("Name the notification event.", "VALIDATION_FAILED");
+  if (!isNotificationChannel(input.channel)) throw new QuotationFlowError("Choose Email, WhatsApp or Bell.", "VALIDATION_FAILED");
+  if (typeof input.enabled !== "boolean") throw new QuotationFlowError("Say whether the channel is on or off.", "VALIDATION_FAILED");
+  const row2 = await prismaOrThrow4().notificationEventSetting.upsert({
+    where: { eventCode_channel: { eventCode, channel: input.channel } },
+    create: { eventCode, channel: input.channel, enabled: input.enabled, updatedBy: actor.id ?? null },
+    update: { enabled: input.enabled, updatedBy: actor.id ?? null }
+  });
+  return { eventCode: row2.eventCode, channel: row2.channel, enabled: row2.enabled };
+}
+function requireAdmin2(actor) {
+  if (!actor.id) throw new QuotationFlowError("Sign in is required.", "UNAUTHORIZED");
+  if (actor.userType === "customer" || !flowActorRoles(actor).admin) {
+    throw new QuotationFlowError("Only the system administrator changes notification settings.", "FORBIDDEN");
+  }
+}
+
+// src/server/quotationFlowRoutes.ts
 var quotationFlowRouter = (0, import_express12.Router)();
 quotationFlowRouter.param("id", resolveLegacyInquiryParam);
 var STATUS = {
@@ -72125,6 +72471,10 @@ function sendFile(res, row2) {
   res.setHeader("Content-Disposition", `attachment; filename="${row2.fileName.replace(/["\r\n]/g, "")}"`);
   res.send(row2.content ? Buffer.from(row2.content) : Buffer.alloc(0));
 }
+quotationFlowRouter.get("/reject-reasons", route((req, actor) => listRejectReasons(actor, { includeInactive: req.query.all === "true" }).then((reasons) => ({ reasons }))));
+quotationFlowRouter.put("/reject-reasons", route((req, actor) => saveRejectReason(req.body || {}, actor).then((reason) => ({ reason }))));
+quotationFlowRouter.get("/notification-settings", route((_req, actor) => listNotificationEventSettings(actor).then((settings) => ({ settings }))));
+quotationFlowRouter.put("/notification-settings", route((req, actor) => setNotificationEventSetting(req.body || {}, actor)));
 quotationFlowRouter.get("/engineers", route((_req, actor) => listTechnicalOfficeEngineers(actor).then((engineers) => ({ engineers }))));
 quotationFlowRouter.get("/cables", route((req, actor) => searchTechnicalCables(req.query.search, actor)));
 quotationFlowRouter.get("/technical-office/quotations", route((req, actor) => listTechnicalOfficeQuotations(req.query, actor)));
@@ -74832,7 +75182,7 @@ init_domainError();
 init_orgStructure();
 init_orgStructureRepository();
 var orgStructureRouter = (0, import_express16.Router)();
-async function requireInternal(authorization, res) {
+async function requireInternal2(authorization, res) {
   const actor = await resolveRequestActor(authorization);
   if (!actor.id && !actor.email && !actor.name) {
     res.status(401).json({ error: "Sign in is required.", code: "UNAUTHORIZED" });
@@ -74844,8 +75194,8 @@ async function requireInternal(authorization, res) {
   }
   return actor;
 }
-async function requireAdmin(authorization, res) {
-  const actor = await requireInternal(authorization, res);
+async function requireAdmin3(authorization, res) {
+  const actor = await requireInternal2(authorization, res);
   if (!actor) return null;
   if (!isSystemAdministrator(actorRoleCodes(actor))) {
     res.status(403).json({ error: "Only a system administrator can change the organization structure.", code: "UNAUTHORIZED" });
@@ -74868,7 +75218,7 @@ function sendError5(res, err) {
   }
 }
 orgStructureRouter.get("/me", async (req, res) => {
-  const actor = await requireInternal(req.headers.authorization, res);
+  const actor = await requireInternal2(req.headers.authorization, res);
   if (!actor) return;
   try {
     res.json(await getOrgMe(actor));
@@ -74877,7 +75227,7 @@ orgStructureRouter.get("/me", async (req, res) => {
   }
 });
 orgStructureRouter.get("/team-engineers", async (req, res) => {
-  const actor = await requireInternal(req.headers.authorization, res);
+  const actor = await requireInternal2(req.headers.authorization, res);
   if (!actor) return;
   try {
     res.json({ engineers: await listAssignableEngineers(actor) });
@@ -74886,7 +75236,7 @@ orgStructureRouter.get("/team-engineers", async (req, res) => {
   }
 });
 orgStructureRouter.get("/structure", async (req, res) => {
-  const actor = await requireAdmin(req.headers.authorization, res);
+  const actor = await requireAdmin3(req.headers.authorization, res);
   if (!actor) return;
   try {
     res.json(await getOrgStructure());
@@ -74895,7 +75245,7 @@ orgStructureRouter.get("/structure", async (req, res) => {
   }
 });
 orgStructureRouter.post("/teams", async (req, res) => {
-  const actor = await requireAdmin(req.headers.authorization, res);
+  const actor = await requireAdmin3(req.headers.authorization, res);
   if (!actor) return;
   try {
     res.status(201).json(await createOrgTeam(req.body || {}, actor));
@@ -74904,7 +75254,7 @@ orgStructureRouter.post("/teams", async (req, res) => {
   }
 });
 orgStructureRouter.put("/teams/:teamId/members", async (req, res) => {
-  const actor = await requireAdmin(req.headers.authorization, res);
+  const actor = await requireAdmin3(req.headers.authorization, res);
   if (!actor) return;
   try {
     await setOrgTeamMember(req.params.teamId, req.body || {}, actor);
@@ -74914,7 +75264,7 @@ orgStructureRouter.put("/teams/:teamId/members", async (req, res) => {
   }
 });
 orgStructureRouter.delete("/teams/:teamId/members/:userId", async (req, res) => {
-  const actor = await requireAdmin(req.headers.authorization, res);
+  const actor = await requireAdmin3(req.headers.authorization, res);
   if (!actor) return;
   try {
     await removeOrgTeamMember(req.params.teamId, req.params.userId, actor);
@@ -74924,7 +75274,7 @@ orgStructureRouter.delete("/teams/:teamId/members/:userId", async (req, res) => 
   }
 });
 orgStructureRouter.put("/teams/:teamId/customers", async (req, res) => {
-  const actor = await requireAdmin(req.headers.authorization, res);
+  const actor = await requireAdmin3(req.headers.authorization, res);
   if (!actor) return;
   try {
     await linkOrgTeamCustomer(req.params.teamId, String(req.body?.customerId || ""), actor);
@@ -74934,7 +75284,7 @@ orgStructureRouter.put("/teams/:teamId/customers", async (req, res) => {
   }
 });
 orgStructureRouter.delete("/teams/:teamId/customers/:customerId", async (req, res) => {
-  const actor = await requireAdmin(req.headers.authorization, res);
+  const actor = await requireAdmin3(req.headers.authorization, res);
   if (!actor) return;
   try {
     await unlinkOrgTeamCustomer(req.params.teamId, req.params.customerId, actor);
@@ -80500,11 +80850,96 @@ init_domainError();
 init_technicalOfficeAssign();
 init_technicalOfficeMetrics();
 init_quotationFlowService();
+init_internalNavPolicy();
+
+// src/domain/homePage.ts
+init_internalNavPolicy();
+var WORK = {
+  technical_office_manager: {
+    label: "Open Incoming",
+    intro: "Your office today: what needs you first, what came in, and what each engineer is working on.",
+    overviewSection: null,
+    boxDepartment: null
+  },
+  technical_office_engineer: {
+    label: "Open my box",
+    intro: "Your box and your own work. Each card opens the list it counts.",
+    overviewSection: null,
+    boxDepartment: null
+  },
+  sales: { label: "Open quotations", intro: "", overviewSection: null, boxDepartment: null },
+  costing: {
+    label: "Open the Costing box",
+    intro: "What waits for Costing: releases from the Technical Office and questions from Sales.",
+    overviewSection: "costing",
+    boxDepartment: "costing"
+  },
+  procurement: {
+    label: "Open the Procurement box",
+    intro: "Questions from Technical Office engineers waiting for Procurement.",
+    overviewSection: "procurement",
+    boxDepartment: "procurement"
+  },
+  planning: {
+    label: "Open Planning",
+    intro: "The quotations the Technical Office released, newest first.",
+    overviewSection: null,
+    boxDepartment: "planning"
+  },
+  finance: {
+    label: "Open Order Release",
+    intro: "Orders at each release stage. Each card opens its stage.",
+    overviewSection: "orders",
+    boxDepartment: null
+  }
+};
+function homePlanFor(roles) {
+  const found = roleWork(roles);
+  if (!found) {
+    return {
+      work: null,
+      workPage: null,
+      intro: "Where the work stands in every department today.",
+      newQuotation: false,
+      overview: "page",
+      overviewSection: null,
+      boxDepartment: null,
+      salesFold: isSystemAdministrator2(roles)
+    };
+  }
+  const w = WORK[found.work];
+  const salesManager = normalizeRoleCodes(roles).includes("SALES_MANAGER");
+  const intro = found.work === "sales" ? salesManager ? "Your team\u2019s quotations and where each one is now." : "Your quotations and where each one is now." : w.intro;
+  return {
+    work: found.work,
+    workPage: { page: found.page, label: w.label },
+    intro,
+    newQuotation: found.work === "sales",
+    overview: "folded",
+    overviewSection: w.overviewSection,
+    boxDepartment: w.boxDepartment,
+    salesFold: false
+  };
+}
+
+// src/server/companyOverviewService.ts
 var CACHE_MS2 = 15e3;
 var cache2 = null;
-function assertCanViewCompanyOverview(actor) {
+function actorRoles(actor) {
+  return [...actor.roles || [], actor.role || ""].filter(Boolean);
+}
+function assertSignedInInternal(actor, message) {
   if (!actor.id && !actor.email) throw issue("UNAUTHORIZED", "Sign in is required to view the overview.");
-  if (actor.userType === "customer") throw issue("UNAUTHORIZED", "Customer users cannot view the internal overview.");
+  if (actor.userType === "customer") throw issue("UNAUTHORIZED", message);
+}
+function assertCanViewCompanyOverview(actor) {
+  assertSignedInInternal(actor, "Customer users cannot view the internal overview.");
+  if (!canViewCompanyOverview(actorRoles(actor))) {
+    throw issue("UNAUTHORIZED", "Your role is not authorized to view the whole-company overview.");
+  }
+}
+function assertCanViewOwnDepartmentOverview(actor) {
+  assertSignedInInternal(actor, "Customer users cannot view department counts.");
 }
 function count(groups, match) {
   return groups.filter(match).reduce((n2, g) => n2 + g._count._all, 0);
@@ -80621,12 +81056,25 @@ async function buildOverview2(now) {
     ]
   };
 }
-async function getCompanyOverview(actor, now = /* @__PURE__ */ new Date()) {
-  assertCanViewCompanyOverview(actor);
+async function cachedOverview(now) {
   if (cache2 && now.getTime() - cache2.at < CACHE_MS2) return cache2.value;
   const value = await buildOverview2(now);
   cache2 = { at: now.getTime(), value };
   return value;
+}
+async function getCompanyOverview(actor, now = /* @__PURE__ */ new Date()) {
+  assertCanViewCompanyOverview(actor);
+  return cachedOverview(now);
+}
+async function getMyDepartmentOverview(actor, now = /* @__PURE__ */ new Date()) {
+  assertCanViewOwnDepartmentOverview(actor);
+  const sectionKey = homePlanFor(actorRoles(actor)).overviewSection;
+  const full = await cachedOverview(now);
+  return {
+    generatedAt: full.generatedAt,
+    section: sectionKey ? full.sections.find((s2) => s2.key === sectionKey) ?? null : null,
+    attention: sectionKey ? full.attention.filter((a) => a.section === sectionKey) : []
+  };
 }
 
 // src/server/reportRuntimeService.ts
@@ -80724,6 +81172,47 @@ async function executeAggregation(entityCode, aggregation) {
 
 // src/server/platformAdminRoutes.ts
 init_settingsRegistry();
+
+// src/server/uiPilotService.ts
+init_domainError();
+init_db();
+init_settingsRegistry();
+
+// src/domain/uiPilot.ts
+function resolveUiPilotR13Enabled(adminDefault, ownOverride) {
+  if (!adminDefault) return false;
+  return ownOverride ?? true;
+}
+
+// src/server/uiPilotService.ts
+function requirePrisma57() {
+  const prisma5 = getPrisma();
+  if (!prisma5) throw issue("DB_UNAVAILABLE", "PostgreSQL is not configured or not reachable.");
+  return prisma5;
+}
+function assertSignedInInternal2(actor) {
+  if (!actor.id) throw issue("UNAUTHORIZED", "Sign in is required.");
+  if (actor.userType === "customer") throw issue("UNAUTHORIZED", "Customer users do not use the internal pilot look.");
+}
+async function getUiPilotR13ForActor(actor) {
+  assertSignedInInternal2(actor);
+  const prisma5 = requirePrisma57();
+  const user = await prisma5.userAccount.findUnique({ where: { id: actor.id }, select: { uiPilotR13Enabled: true } });
+  const adminDefault = await getAdminSetting("ui.pilotR13Enabled");
+  const mine = user?.uiPilotR13Enabled ?? null;
+  return { enabled: resolveUiPilotR13Enabled(adminDefault, mine), mine, default: adminDefault };
+}
+async function setUiPilotR13ForActor(actor, mine) {
+  assertSignedInInternal2(actor);
+  if (mine !== null && typeof mine !== "boolean") {
+    throw issue("VALIDATION_FAILED", "mine must be true, false or null.");
+  }
+  const prisma5 = requirePrisma57();
+  await prisma5.userAccount.update({ where: { id: actor.id }, data: { uiPilotR13Enabled: mine } });
+  return getUiPilotR13ForActor(actor);
+}
+
+// src/server/platformAdminRoutes.ts
 init_jobQueue();
 init_serverAudit();
 var platformAdminRouter = (0, import_express20.Router)();
@@ -80834,6 +81323,31 @@ platformAdminRouter.get("/dashboard/overview", async (req, res) => {
   const actor = await actorFromRequest4(req);
   try {
     res.json({ overview: await getCompanyOverview(actor) });
+  } catch (err) {
+    return handleAuthError2(err, res);
+  }
+});
+platformAdminRouter.get("/dashboard/my-department", async (req, res) => {
+  const actor = await actorFromRequest4(req);
+  try {
+    res.json(await getMyDepartmentOverview(actor));
+  } catch (err) {
+    return handleAuthError2(err, res);
+  }
+});
+platformAdminRouter.get("/ui-pilot-r13", async (req, res) => {
+  const actor = await actorFromRequest4(req);
+  try {
+    res.json(await getUiPilotR13ForActor(actor));
+  } catch (err) {
+    return handleAuthError2(err, res);
+  }
+});
+platformAdminRouter.put("/ui-pilot-r13/mine", async (req, res) => {
+  const actor = await actorFromRequest4(req);
+  try {
+    const mine = req.body?.mine;
+    res.json(await setUiPilotR13ForActor(actor, mine === null ? null : Boolean(mine)));
   } catch (err) {
     return handleAuthError2(err, res);
   }
@@ -83215,7 +83729,7 @@ init_lineScopedRecordId();
 init_v2CuttingLengthService();
 init_cuttingLengthTolerance();
 init_v2InquiryConfigurationRepository();
-function requirePrisma57() {
+function requirePrisma58() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma5;
@@ -83263,7 +83777,7 @@ async function loadLineSnapshotForCutting(inquiryId, lineId, input, actor) {
     err.code = "SNAPSHOT_REQUIRED";
     throw err;
   }
-  const prisma5 = requirePrisma57();
+  const prisma5 = requirePrisma58();
   const snapshot = await prisma5.v2ConfigurationSnapshot.findFirst({
     where: { id: snapshotId, inquiryLineId: line.id }
   });
@@ -83357,7 +83871,7 @@ async function persistV2CuttingLengthPlan(inquiryId, lineId, input, actor) {
     err.code = "SNAPSHOT_REQUIRED";
     throw err;
   }
-  const prisma5 = requirePrisma57();
+  const prisma5 = requirePrisma58();
   const snapshot = await prisma5.v2ConfigurationSnapshot.findFirst({
     where: { id: snapshotId, inquiryLineId: line.id }
   });
@@ -83584,7 +84098,7 @@ async function listV2LineCuttingPlans(inquiryId, lineId, actor) {
     err.code = "NOT_FOUND";
     throw err;
   }
-  const prisma5 = requirePrisma57();
+  const prisma5 = requirePrisma58();
   const rows = await prisma5.v2CuttingLengthPlan.findMany({
     where: { inquiryLineId: line.id },
     orderBy: { versionNo: "desc" }
@@ -83602,7 +84116,7 @@ async function getV2CurrentCuttingPlan(inquiryId, lineId, actor) {
   if (!line.v2CurrentCuttingPlanId) {
     return null;
   }
-  const prisma5 = requirePrisma57();
+  const prisma5 = requirePrisma58();
   const row2 = await prisma5.v2CuttingLengthPlan.findUnique({
     where: { id: line.v2CurrentCuttingPlanId }
   });
@@ -83616,7 +84130,7 @@ async function getV2CuttingPlanHandoff(inquiryId, lineId, planId, actor) {
     err.code = "NOT_FOUND";
     throw err;
   }
-  const prisma5 = requirePrisma57();
+  const prisma5 = requirePrisma58();
   const row2 = await prisma5.v2CuttingLengthPlan.findFirst({
     where: {
       inquiryLineId: line.id,
@@ -83668,7 +84182,7 @@ async function listV2LineCuttingRequirements(inquiryId, lineId, actor) {
     err.code = "NOT_FOUND";
     throw err;
   }
-  const prisma5 = requirePrisma57();
+  const prisma5 = requirePrisma58();
   const rows = await prisma5.v2CuttingLengthRequirement.findMany({
     where: { inquiryLineId: line.id },
     orderBy: { sequenceNo: "asc" }
@@ -83688,7 +84202,7 @@ init_v2InquiryConfigurationRepository();
 init_v2CostingRunRepository();
 init_commercialPricingEngine();
 init_v2CostingRequestService();
-function requirePrisma58() {
+function requirePrisma59() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma5;
@@ -83701,7 +84215,7 @@ async function previewV2CommercialPricing(inquiryId, lineId, actor, options) {
     err.code = "NOT_FOUND";
     throw err;
   }
-  const prisma5 = requirePrisma58();
+  const prisma5 = requirePrisma59();
   const calculation = await prisma5.costingCalculation.findFirst({
     where: {
       inquiryLineId: line.id,
@@ -83966,7 +84480,7 @@ init_costSheetFreightPolicy();
 init_financialOfferSnapshotAggregation();
 init_financialOfferCustomerProjection();
 var OFFER_ENTITY = "FinancialOfferSnapshot";
-function requirePrisma59() {
+function requirePrisma60() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma5;
@@ -84125,7 +84639,7 @@ function pickConfirmedSnapshot(group) {
   return null;
 }
 async function createFinancialOfferSnapshot(input, actor) {
-  const prisma5 = requirePrisma59();
+  const prisma5 = requirePrisma60();
   const inquiryId = String(input.inquiryId ?? "").trim();
   if (!inquiryId) fail18("INQUIRY_NOT_FOUND", "inquiryId is required.");
   try {
@@ -84482,7 +84996,7 @@ async function createFinancialOfferSnapshot(input, actor) {
   }
 }
 async function getFinancialOfferSnapshot(id, actor) {
-  const prisma5 = requirePrisma59();
+  const prisma5 = requirePrisma60();
   const row2 = await prisma5.financialOfferSnapshot.findUnique({
     where: { id },
     include: {
@@ -84495,7 +85009,7 @@ async function getFinancialOfferSnapshot(id, actor) {
   return serializeOffer(row2);
 }
 async function getCurrentFinancialOfferSnapshot(inquiryId, actor) {
-  const prisma5 = requirePrisma59();
+  const prisma5 = requirePrisma60();
   const inquiry = await prisma5.commercialInquiry.findUnique({
     where: { id: inquiryId },
     select: { customerId: true, customerMasterId: true }
@@ -84510,7 +85024,7 @@ async function getCurrentFinancialOfferSnapshot(inquiryId, actor) {
   return serializeOffer(row2);
 }
 async function drumsByPinnedPricing(view) {
-  const prisma5 = requirePrisma59();
+  const prisma5 = requirePrisma60();
   if (!view.pricingSnapshotIds.length) return {};
   const snapshots = await prisma5.commercialPricingSnapshot.findMany({
     where: { id: { in: view.pricingSnapshotIds } },
@@ -84561,7 +85075,7 @@ async function getCurrentCustomerFinancialOfferSnapshot(inquiryId, actor) {
   return projectCustomerFinancialOffer(view, await drumsByPinnedPricing(view));
 }
 async function getCustomerContainerStudyVisibility(inquiryId, actor) {
-  const prisma5 = requirePrisma59();
+  const prisma5 = requirePrisma60();
   const inquiry = await prisma5.commercialInquiry.findUnique({
     where: { id: inquiryId },
     select: {
@@ -85239,7 +85753,7 @@ function projectCalculateResultForActor(result, actor) {
 // src/server/vipCalculateService.ts
 init_inquiryDrumSchedule();
 init_inquiryPortalLifecycleRepository();
-function requirePrisma60() {
+function requirePrisma61() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma5;
@@ -85255,7 +85769,7 @@ function projectCalculateResultForActor2(result, actor) {
 }
 async function loadVipLineReadinessInputs(inquiryId, actor) {
   const inquiry = await loadV2InquiryScoped(inquiryId, actor);
-  const prisma5 = requirePrisma60();
+  const prisma5 = requirePrisma61();
   const lines = [];
   const materialNumbers = [
     ...new Set(inquiry.lines.map((line) => line.materialNumber).filter((value) => Boolean(value)))
@@ -85305,7 +85819,7 @@ async function loadVipLineReadinessInputs(inquiryId, actor) {
   return { inquiry, lines };
 }
 async function ensureVipConfigurationChannel(inquiryId, actor) {
-  const prisma5 = requirePrisma60();
+  const prisma5 = requirePrisma61();
   const row2 = await prisma5.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
     select: { id: true, commercialMetadata: true, customerId: true, customerMasterId: true }
@@ -85445,7 +85959,7 @@ async function calculateInquiryOnTarget(inquiryId, actor, options) {
   const lineOutcomes = [];
   const unpricedMaterials = [];
   let anyCostingFailed = false;
-  const prisma5 = requirePrisma60();
+  const prisma5 = requirePrisma61();
   for (const line of inquiry.lines) {
     const readinessLine = readinessLines.find((l) => l.lineId === line.id);
     if (!readinessLine) continue;
@@ -85971,7 +86485,7 @@ init_customerDecisionOnBehalf();
 var fail19 = (code, message) => {
   throw Object.assign(new Error(message), { code });
 };
-function requirePrisma61() {
+function requirePrisma62() {
   const prisma5 = getPrisma();
   if (!prisma5) return fail19("DB_UNAVAILABLE", "Database is not configured.");
   return prisma5;
@@ -85980,7 +86494,7 @@ async function loadContext(inquiryId, actor) {
   if (actor.userType === "customer") fail19("UNAUTHORIZED", "Customers record their decision themselves.");
   if (!actor.id) fail19("UNAUTHORIZED", "Sign in is required.");
   if (!flowActorRoles(actor).sales) fail19("UNAUTHORIZED", "Only Sales can record the customer's reply.");
-  const prisma5 = requirePrisma61();
+  const prisma5 = requirePrisma62();
   const inquiry = await prisma5.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
     select: {
@@ -86110,7 +86624,7 @@ async function closeSalesQuotationAsLost(inquiryId, body, actor) {
   const lost = lostReasonFor(body?.reason, ctx.quotation?.customerDecisionReason);
   if (lost.ok === false) return fail19("VALIDATION", lost.message);
   const reason = lost.reason;
-  const prisma5 = requirePrisma61();
+  const prisma5 = requirePrisma62();
   const { count: count2 } = await prisma5.commercialInquiry.updateMany({
     where: { id: ctx.inquiry.id, salesOutcome: null },
     data: { salesOutcome: "LOST", salesOutcomeReason: reason, salesClosedAt: /* @__PURE__ */ new Date() }
@@ -86160,7 +86674,7 @@ init_rbac();
 init_inquiryDrumSchedule();
 init_versionADrumScheduleConfirm();
 init_inquiryContainerStudyPresentation();
-function requirePrisma62() {
+function requirePrisma63() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma5;
@@ -86180,7 +86694,7 @@ var containerStudyInquiryInclude = {
   }
 };
 async function loadContainerStudyInquiryScoped(id, actor) {
-  const prisma5 = requirePrisma62();
+  const prisma5 = requirePrisma63();
   const inquiry = await prisma5.commercialInquiry.findFirst({
     where: { OR: [{ id }, { inquiryNumber: id }] },
     include: containerStudyInquiryInclude
@@ -86197,7 +86711,7 @@ function hasCuttingLength(line) {
   return Number.isFinite(cutting) && cutting > 0 || Number.isFinite(requested) && requested > 0;
 }
 async function resolveContainerStudyPhysicalDrums(inquiryId) {
-  const prisma5 = requirePrisma62();
+  const prisma5 = requirePrisma63();
   const requirements = await prisma5.v2CuttingLengthRequirement.findMany({
     where: { inquiryLine: { inquiryId } },
     orderBy: [{ sequenceNo: "asc" }],
@@ -86962,24 +87476,24 @@ function mapSnapshotToCalculationInput(snapshot) {
 init_db();
 init_serverAudit();
 init_domainError();
-function requirePrisma63() {
+function requirePrisma64() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma5;
 }
 async function listAlgorithmVersions() {
-  const prisma5 = requirePrisma63();
+  const prisma5 = requirePrisma64();
   return prisma5.algorithmVersionRegistry.findMany({ orderBy: { code: "asc" } });
 }
 async function listAlgorithmConfigurations() {
-  const prisma5 = requirePrisma63();
+  const prisma5 = requirePrisma64();
   return prisma5.algorithmConfiguration.findMany({
     include: { parameters: true, algorithmVersion: true },
     orderBy: { configurationVersion: "asc" }
   });
 }
 async function getAlgorithmConfiguration(idOrVersion) {
-  const prisma5 = requirePrisma63();
+  const prisma5 = requirePrisma64();
   const row2 = await prisma5.algorithmConfiguration.findFirst({
     where: { OR: [{ id: idOrVersion }, { configurationVersion: idOrVersion }] },
     include: { parameters: true, algorithmVersion: true }
@@ -86988,7 +87502,7 @@ async function getAlgorithmConfiguration(idOrVersion) {
   return row2;
 }
 async function activateAlgorithmConfiguration(idOrVersion, actor) {
-  const prisma5 = requirePrisma63();
+  const prisma5 = requirePrisma64();
   const current = await getAlgorithmConfiguration(idOrVersion);
   if (current.status === "ACTIVE") return current;
   const now = /* @__PURE__ */ new Date();
@@ -87799,7 +88313,7 @@ function assertShipmentGroupDeliveryComplete(input) {
 }
 
 // src/server/containerStudyRepository.ts
-function requirePrisma64() {
+function requirePrisma65() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma5;
@@ -87842,7 +88356,7 @@ var studyInclude = {
   currentResult: { include: { containers: true, allocations: true, unallocated: true } }
 };
 async function loadAuthoritativeMemberLineIds(group, allInquiryLineIds) {
-  const prisma5 = requirePrisma64();
+  const prisma5 = requirePrisma65();
   const rows = await prisma5.containerShipmentGroupLine.findMany({
     where: { shipmentGroupId: group.id },
     select: { inquiryLineId: true }
@@ -87856,7 +88370,7 @@ async function loadAuthoritativeMemberLineIds(group, allInquiryLineIds) {
 }
 async function assertMemberLinesUnoccupied(inquiryId, memberLineIds, exceptGroupId) {
   if (memberLineIds.length === 0) return;
-  const prisma5 = requirePrisma64();
+  const prisma5 = requirePrisma65();
   const occupied = await prisma5.containerShipmentGroupLine.findMany({
     where: {
       inquiryLineId: { in: memberLineIds },
@@ -87891,7 +88405,7 @@ async function assertMemberLinesUnoccupied(inquiryId, memberLineIds, exceptGroup
   }
 }
 async function assertNoSecondEntireInquiry(inquiryId, exceptGroupId) {
-  const prisma5 = requirePrisma64();
+  const prisma5 = requirePrisma65();
   const existing = await prisma5.containerShipmentGroup.findFirst({
     where: {
       inquiryId,
@@ -87909,7 +88423,7 @@ async function assertNoSecondEntireInquiry(inquiryId, exceptGroupId) {
   }
 }
 async function loadStudyScoped(id, actor) {
-  const prisma5 = requirePrisma64();
+  const prisma5 = requirePrisma65();
   const study = await prisma5.containerStudy.findFirst({
     where: { OR: [{ id }, { studyNumber: id }] },
     include: studyInclude
@@ -87956,7 +88470,7 @@ async function createShipmentGroup(inquiryId, input, actor) {
   );
   if (mode === "ENTIRE_INQUIRY") await assertNoSecondEntireInquiry(inquiry.id);
   await assertMemberLinesUnoccupied(inquiry.id, memberLineIds);
-  const prisma5 = requirePrisma64();
+  const prisma5 = requirePrisma65();
   const preference = input.containerTypePreferenceCode?.trim() || null;
   if (preference) {
     const type = await prisma5.containerType.findUnique({ where: { code: preference } });
@@ -88002,7 +88516,7 @@ async function createShipmentGroup(inquiryId, input, actor) {
 }
 async function listShipmentGroupsForInquiry(inquiryId, actor) {
   const inquiry = await loadContainerStudyInquiryScoped(inquiryId, actor);
-  const prisma5 = requirePrisma64();
+  const prisma5 = requirePrisma65();
   return prisma5.containerShipmentGroup.findMany({
     where: { inquiryId: inquiry.id },
     include: shipmentGroupInclude,
@@ -88010,7 +88524,7 @@ async function listShipmentGroupsForInquiry(inquiryId, actor) {
   });
 }
 async function updateShipmentGroup(groupId, input, actor) {
-  const prisma5 = requirePrisma64();
+  const prisma5 = requirePrisma65();
   const existing = await prisma5.containerShipmentGroup.findUnique({
     where: { id: groupId },
     include: { inquiry: true, memberLines: true }
@@ -88106,7 +88620,7 @@ async function updateShipmentGroup(groupId, input, actor) {
   return updated;
 }
 async function validateShipmentGroup(groupId, actor) {
-  const prisma5 = requirePrisma64();
+  const prisma5 = requirePrisma65();
   const existing = await prisma5.containerShipmentGroup.findUnique({
     where: { id: groupId },
     include: { inquiry: true, memberLines: true }
@@ -88173,7 +88687,7 @@ async function confirmShipmentGroup(groupId, actor) {
     });
     throw err;
   }
-  const prisma5 = requirePrisma64();
+  const prisma5 = requirePrisma65();
   const confirmed = await prisma5.containerShipmentGroup.update({
     where: { id: validated.id },
     data: { status: "LOCKED" },
@@ -88191,7 +88705,7 @@ async function confirmShipmentGroup(groupId, actor) {
   return confirmed;
 }
 async function supersedeShipmentGroup(groupId, input, actor) {
-  const prisma5 = requirePrisma64();
+  const prisma5 = requirePrisma65();
   const existing = await prisma5.containerShipmentGroup.findUnique({
     where: { id: groupId },
     include: { inquiry: true, memberLines: true }
@@ -88258,7 +88772,7 @@ async function createContainerStudy(inquiryId, input, actor) {
   if (input.stuffingMethod !== "Rolling" && input.stuffingMethod !== "Forklifting") {
     throw issue("VALIDATION_FAILED", "stuffingMethod must be Rolling or Forklifting.");
   }
-  const prisma5 = requirePrisma64();
+  const prisma5 = requirePrisma65();
   const group = await prisma5.containerShipmentGroup.findUnique({ where: { id: input.shipmentGroupId } });
   if (!group || group.inquiryId !== inquiry.id) {
     throw issue("VALIDATION_FAILED", "Shipment group does not belong to this inquiry.");
@@ -88322,7 +88836,7 @@ async function getContainerStudy(id, actor) {
 }
 async function listContainerStudyResults(studyId, actor) {
   const study = await loadStudyScoped(studyId, actor);
-  const prisma5 = requirePrisma64();
+  const prisma5 = requirePrisma65();
   const results = await prisma5.containerStudyResult.findMany({
     where: { studyId: study.id },
     include: { containers: true, allocations: true, unallocated: true, inputSnapshot: { include: { drums: true } } },
@@ -88339,7 +88853,7 @@ async function listContainerStudyResults(studyId, actor) {
 }
 async function getContainerStudyResult(studyId, resultId, actor) {
   const study = await loadStudyScoped(studyId, actor);
-  const prisma5 = requirePrisma64();
+  const prisma5 = requirePrisma65();
   const result = await prisma5.containerStudyResult.findFirst({
     where: {
       studyId: study.id,
@@ -88359,7 +88873,7 @@ async function getContainerStudyResult(studyId, resultId, actor) {
 }
 async function listContainerStudiesForInquiry(inquiryId, actor) {
   const inquiry = await loadContainerStudyInquiryScoped(inquiryId, actor);
-  const prisma5 = requirePrisma64();
+  const prisma5 = requirePrisma65();
   return prisma5.containerStudy.findMany({
     where: { inquiryId: inquiry.id },
     include: studyInclude,
@@ -88396,7 +88910,7 @@ async function captureInputSnapshot(studyId, input, actor) {
   if (!hardening.ok) {
     throwIssues("Container Study input snapshot is not valid.", hardening.issues);
   }
-  const prisma5 = requirePrisma64();
+  const prisma5 = requirePrisma65();
   const configuration = await getAlgorithmConfiguration(input.configurationId);
   const versionIds = input.containerTypeVersionIds && input.containerTypeVersionIds.length ? input.containerTypeVersionIds : (await prisma5.containerTypeVersion.findMany({
     where: { isCurrent: true, status: "ACTIVE" }
@@ -88533,7 +89047,7 @@ async function assertSnapshotDrumPlansCurrent(study, snapshot) {
       { code: "MISSING_LINEAGE", message: "Cannot confirm without authoritative drum-plan lineage." }
     ]);
   }
-  const prisma5 = requirePrisma64();
+  const prisma5 = requirePrisma65();
   const group = await prisma5.containerShipmentGroup.findUnique({ where: { id: study.shipmentGroupId } });
   if (!group) {
     throwIssues("Shipment group is missing.", [{ code: "MISSING_SHIPMENT_GROUP", message: "Shipment group not found." }]);
@@ -88611,7 +89125,7 @@ async function validateContainerStudy(studyId, actor) {
   if (isConfirmedImmutable(study.status) && study.status === "CONFIRMED") {
     throw issue("CONFLICT", "CONFIRMED studies are immutable.");
   }
-  const prisma5 = requirePrisma64();
+  const prisma5 = requirePrisma65();
   const snapshot = study.currentSnapshot;
   if (!snapshot) {
     throw issue("VALIDATION_FAILED", "Capture an input snapshot before VALIDATED.", {
@@ -88772,7 +89286,7 @@ async function confirmContainerStudy(studyId, actor) {
     }
     throw err;
   }
-  const prisma5 = requirePrisma64();
+  const prisma5 = requirePrisma65();
   const updated = await prisma5.$transaction(async (tx) => {
     await tx.containerShipmentGroup.update({
       where: { id: study.shipmentGroupId },
@@ -88819,7 +89333,7 @@ async function confirmContainerStudy(studyId, actor) {
 async function supersedeContainerStudy(studyId, actor) {
   const study = await loadStudyScoped(studyId, actor);
   assertContainerStudyTransition(study.status, "SUPERSEDED");
-  const prisma5 = requirePrisma64();
+  const prisma5 = requirePrisma65();
   const successor = await prisma5.$transaction(async (tx) => {
     await tx.containerStudy.update({
       where: { id: study.id },
@@ -89013,7 +89527,7 @@ async function calculateContainerStudy2(studyId, actor) {
       selectedTypeCodes: output.containers.map((c) => c.typeCode)
     }
   };
-  const prisma5 = requirePrisma64();
+  const prisma5 = requirePrisma65();
   const priorResultCount = await prisma5.containerStudyResult.count({ where: { studyId: study.id } });
   const resultId = `csr-${study.studyNumber}-v${study.versionNo}-r${priorResultCount + 1}`;
   const persisted = await prisma5.$transaction(async (tx) => {
@@ -90284,13 +90798,13 @@ init_versionADrumScheduleConfirm();
 init_drumMasterService();
 init_drumCapacityCalculator();
 init_inquiryContainerStudyPresentation();
-function requirePrisma65() {
+function requirePrisma66() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma5;
 }
 async function getShipmentGroup(groupId, actor) {
-  const prisma5 = requirePrisma65();
+  const prisma5 = requirePrisma66();
   const group = await prisma5.containerShipmentGroup.findUnique({
     where: { id: groupId },
     include: { inquiry: true, memberLines: { orderBy: { createdAt: "asc" } } }
@@ -90300,7 +90814,7 @@ async function getShipmentGroup(groupId, actor) {
   return group;
 }
 async function resolvePackingForDrum(drumCode, drumMasterId) {
-  const prisma5 = requirePrisma65();
+  const prisma5 = requirePrisma66();
   const profile = await prisma5.drumPackingProfile.findFirst({
     where: drumMasterId ? { drumMasterId } : { drumCode: { equals: drumCode, mode: "insensitive" } },
     include: { versions: { where: { isCurrent: true }, take: 1 } }
@@ -90315,7 +90829,7 @@ async function resolvePackingForDrum(drumCode, drumMasterId) {
   };
 }
 async function resolveMasterPin(drumMasterId, drumCode) {
-  const prisma5 = requirePrisma65();
+  const prisma5 = requirePrisma66();
   const row2 = drumMasterId ? await prisma5.drumMaster.findUnique({ where: { id: drumMasterId } }) : await prisma5.drumMaster.findFirst({
     where: { drumCode: { equals: drumCode, mode: "insensitive" } }
   });
@@ -90348,7 +90862,7 @@ async function captureInputSnapshotFromConfirmedDrumPlan(studyId, input, actor) 
   if (study.status !== "DRAFT" && study.status !== "VALIDATED") {
     throw issue("VALIDATION_FAILED", "Input snapshot may only be captured on DRAFT or VALIDATED studies.");
   }
-  const prisma5 = requirePrisma65();
+  const prisma5 = requirePrisma66();
   const group = await prisma5.containerShipmentGroup.findUnique({ where: { id: study.shipmentGroupId } });
   if (!group || group.inquiryId !== study.inquiryId) {
     throw issue("VALIDATION_FAILED", "Shipment group does not belong to this inquiry.");
@@ -90603,7 +91117,7 @@ async function captureInputSnapshotFromConfirmedVersionASchedule(studyId, input,
   if (study.status !== "DRAFT" && study.status !== "VALIDATED") {
     throw issue("VALIDATION_FAILED", "Input snapshot may only be captured on DRAFT or VALIDATED studies.");
   }
-  const prisma5 = requirePrisma65();
+  const prisma5 = requirePrisma66();
   const group = await prisma5.containerShipmentGroup.findUnique({ where: { id: study.shipmentGroupId } });
   if (!group || group.inquiryId !== study.inquiryId) {
     throw issue("VALIDATION_FAILED", "Shipment group does not belong to this inquiry.");
@@ -90808,20 +91322,20 @@ async function createContainerStudyInputSnapshot(studyId, input, actor) {
 init_db();
 init_serverAudit();
 init_domainError();
-function requirePrisma66() {
+function requirePrisma67() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma5;
 }
 async function listContainerTypes() {
-  const prisma5 = requirePrisma66();
+  const prisma5 = requirePrisma67();
   return prisma5.containerType.findMany({
     include: { versions: { orderBy: { versionNo: "desc" } } },
     orderBy: { code: "asc" }
   });
 }
 async function getContainerType(idOrCode) {
-  const prisma5 = requirePrisma66();
+  const prisma5 = requirePrisma67();
   const row2 = await prisma5.containerType.findFirst({
     where: { OR: [{ id: idOrCode }, { code: idOrCode }] },
     include: { versions: { orderBy: { versionNo: "desc" } } }
@@ -90830,7 +91344,7 @@ async function getContainerType(idOrCode) {
   return row2;
 }
 async function createContainerTypeVersion(containerTypeId, input, actor) {
-  const prisma5 = requirePrisma66();
+  const prisma5 = requirePrisma67();
   const type = await getContainerType(containerTypeId);
   const max = await prisma5.containerTypeVersion.aggregate({
     where: { containerTypeId: type.id },
@@ -90876,13 +91390,13 @@ async function createContainerTypeVersion(containerTypeId, input, actor) {
 init_db();
 init_serverAudit();
 init_domainError();
-function requirePrisma67() {
+function requirePrisma68() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma5;
 }
 async function createPackingProfile(input, actor) {
-  const prisma5 = requirePrisma67();
+  const prisma5 = requirePrisma68();
   if (input.drumMasterId) {
     const drum = await prisma5.drumMaster.findUnique({ where: { id: input.drumMasterId } });
     if (!drum) throw issue("NOT_FOUND", "Drum master not found for packing profile.");
@@ -90916,7 +91430,7 @@ async function createPackingProfile(input, actor) {
   return profile;
 }
 async function createPackingProfileVersion(profileId, input, actor) {
-  const prisma5 = requirePrisma67();
+  const prisma5 = requirePrisma68();
   const profile = await prisma5.drumPackingProfile.findUnique({ where: { id: profileId } });
   if (!profile) throw issue("NOT_FOUND", "Packing profile not found.");
   const max = await prisma5.drumPackingProfileVersion.aggregate({
@@ -90953,7 +91467,7 @@ async function createPackingProfileVersion(profileId, input, actor) {
   return version;
 }
 async function getPackingProfile(id) {
-  const prisma5 = requirePrisma67();
+  const prisma5 = requirePrisma68();
   const row2 = await prisma5.drumPackingProfile.findUnique({
     where: { id },
     include: { versions: { orderBy: { versionNo: "desc" } } }
@@ -90972,7 +91486,7 @@ init_shippingCostCanonical();
 init_customerShippingCost();
 init_customerShippingCostRepository();
 init_inquiryContainerStudyPresentation();
-function requirePrisma68() {
+function requirePrisma69() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma5;
@@ -90981,7 +91495,7 @@ async function syncEntireInquiryMembership(input) {
   if (input.deliveryAllocationMode !== "ENTIRE_INQUIRY" || input.status !== "ACTIVE") return;
   const all = [...new Set(input.allInquiryLineIds.map((id) => id.trim()).filter(Boolean))];
   if (!all.length) return;
-  const prisma5 = requirePrisma68();
+  const prisma5 = requirePrisma69();
   const existing = await prisma5.containerShipmentGroupLine.findMany({
     where: { shipmentGroupId: input.shipmentGroupId },
     select: { inquiryLineId: true }
@@ -91104,7 +91618,7 @@ async function getInquiryContainerStudyWorkspace(inquiryId, actor, input = {}) {
   );
   const identity = await resolveShipmentIdentity(inquiry, activeGroup);
   if (activeGroup && activeGroup.status === "ACTIVE" && !currentStudy?.currentSnapshotId && identity.incotermCode && activeGroup.incotermCode !== identity.incotermCode) {
-    await requirePrisma68().containerShipmentGroup.update({
+    await requirePrisma69().containerShipmentGroup.update({
       where: { id: activeGroup.id },
       data: { incotermCode: identity.incotermCode }
     });
@@ -91276,7 +91790,7 @@ async function calculateInquiryContainerOptions(inquiryId, actor, input = {}) {
   }
   const allInquiryLineIds = (inquiry.lines || []).map((line) => line.id);
   if (groupId) {
-    const groupRow = await requirePrisma68().containerShipmentGroup.findUnique({
+    const groupRow = await requirePrisma69().containerShipmentGroup.findUnique({
       where: { id: groupId },
       select: { deliveryAllocationMode: true, status: true }
     });
@@ -92082,7 +92596,7 @@ init_shippingCostCanonical();
 init_shipmentCostSnapshotQuantities();
 init_shippingCostRepository();
 var SNAPSHOT_ENTITY = "ShipmentCostSnapshot";
-function requirePrisma69() {
+function requirePrisma70() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma5;
@@ -92174,7 +92688,7 @@ async function recordCreateFailed2(input) {
   });
 }
 async function createShipmentCostSnapshot(input, actor) {
-  const prisma5 = requirePrisma69();
+  const prisma5 = requirePrisma70();
   const requestedResultId = String(input.containerStudyResultId ?? "").trim();
   if (!requestedResultId) fail20("RESULT_NOT_FOUND", "containerStudyResultId is required.");
   const requestedGroupId = String(input.shipmentGroupId ?? "").trim() || null;
@@ -92367,7 +92881,7 @@ async function createShipmentCostSnapshot(input, actor) {
   }
 }
 async function getShipmentCostSnapshot(id, actor) {
-  const prisma5 = requirePrisma69();
+  const prisma5 = requirePrisma70();
   const row2 = await prisma5.shipmentCostSnapshot.findUnique({
     where: { id },
     include: {
@@ -92380,7 +92894,7 @@ async function getShipmentCostSnapshot(id, actor) {
   return serializeSnapshot(row2);
 }
 async function getShipmentCostSnapshotByResult(containerStudyResultId, actor) {
-  const prisma5 = requirePrisma69();
+  const prisma5 = requirePrisma70();
   const result = await prisma5.containerStudyResult.findFirst({
     where: { OR: [{ id: containerStudyResultId }, { resultId: containerStudyResultId }] },
     include: {
@@ -94684,7 +95198,7 @@ init_customerScope();
 init_supportChat();
 init_customerServiceCase();
 init_customerServiceRepository();
-function requirePrisma71() {
+function requirePrisma72() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma5;
@@ -94739,7 +95253,7 @@ async function getOrCreateSupportChatSession(actor, channelRaw) {
   const requested = channelRaw || "AI_ASSISTANT";
   const channel = isSupportChatChannel(requested) ? requested : "AI_ASSISTANT";
   const customerId = await requireCustomerId(actor);
-  const prisma5 = requirePrisma71();
+  const prisma5 = requirePrisma72();
   const existing = await prisma5.supportChatSession.findUnique({
     where: { customerId_channel: { customerId, channel } },
     include: sessionInclude
@@ -94794,7 +95308,7 @@ async function postSupportChatMessage(actor, input) {
   const body = String(input.body || "").trim();
   if (!body) throw issue("VALIDATION_FAILED", "Message is required.");
   const session = await getOrCreateSupportChatSession(actor, channel);
-  const prisma5 = requirePrisma71();
+  const prisma5 = requirePrisma72();
   await prisma5.supportChatMessage.create({
     data: {
       sessionId: session.id,
@@ -94857,7 +95371,7 @@ async function requestEngineerSupport(actor, input) {
   if (session.caseId && (session.engineerStatus === "WAITING" || session.engineerStatus === "ASSIGNED")) {
     return projectSession(
       filterSessionForActor(
-        await requirePrisma71().supportChatSession.findUniqueOrThrow({
+        await requirePrisma72().supportChatSession.findUniqueOrThrow({
           where: { id: session.id },
           include: sessionInclude
         }),
@@ -94892,7 +95406,7 @@ ${recent}` : ""
     },
     actor
   );
-  const prisma5 = requirePrisma71();
+  const prisma5 = requirePrisma72();
   await prisma5.supportChatSession.update({
     where: { id: session.id },
     data: {
@@ -96985,13 +97499,13 @@ init_rbac();
 init_db();
 init_domainError();
 init_serverAudit();
-function requirePrisma72() {
+function requirePrisma73() {
   const prisma5 = getPrisma();
   if (!prisma5) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
   return prisma5;
 }
 async function listCustomerCableAssignments(customerId) {
-  const prisma5 = requirePrisma72();
+  const prisma5 = requirePrisma73();
   return prisma5.customerCableAssignment.findMany({
     where: { customerId },
     orderBy: [{ preferred: "desc" }, { cableMaterialNumber: "asc" }],
@@ -96999,7 +97513,7 @@ async function listCustomerCableAssignments(customerId) {
   });
 }
 async function upsertCustomerCableAssignment(actor, input) {
-  const prisma5 = requirePrisma72();
+  const prisma5 = requirePrisma73();
   const customerId = String(input.customerId || "").trim();
   const cableMaterialNumber = String(input.cableMaterialNumber || "").trim();
   if (!customerId || !cableMaterialNumber) throw issue("VALIDATION_FAILED", "customerId and cableMaterialNumber are required.");
@@ -97042,7 +97556,7 @@ async function upsertCustomerCableAssignment(actor, input) {
   return assignment;
 }
 async function removeCustomerCableAssignment(actor, customerId, cableMaterialNumber) {
-  const prisma5 = requirePrisma72();
+  const prisma5 = requirePrisma73();
   const previous = await prisma5.customerCableAssignment.findUnique({ where: { customerId_cableMaterialNumber: { customerId, cableMaterialNumber } } });
   if (!previous) throw issue("NOT_FOUND", "Customer cable assignment not found.");
   await prisma5.customerCableAssignment.delete({ where: { id: previous.id } });
@@ -97050,11 +97564,11 @@ async function removeCustomerCableAssignment(actor, customerId, cableMaterialNum
   return { removed: true };
 }
 async function listCustomerDrumAssignments(customerId) {
-  const prisma5 = requirePrisma72();
+  const prisma5 = requirePrisma73();
   return prisma5.customerDrumAssignment.findMany({ where: { customerId }, orderBy: [{ preferred: "desc" }, { drumCode: "asc" }], include: { drum: true } });
 }
 async function upsertCustomerDrumAssignment(actor, input) {
-  const prisma5 = requirePrisma72();
+  const prisma5 = requirePrisma73();
   const customerId = String(input.customerId || "").trim();
   const drumCode = String(input.drumCode || "").trim();
   if (!customerId || !drumCode) throw issue("VALIDATION_FAILED", "customerId and drumCode are required.");
@@ -97075,7 +97589,7 @@ async function upsertCustomerDrumAssignment(actor, input) {
   return assignment;
 }
 async function removeCustomerDrumAssignment(actor, customerId, drumCode) {
-  const prisma5 = requirePrisma72();
+  const prisma5 = requirePrisma73();
   const previous = await prisma5.customerDrumAssignment.findUnique({ where: { customerId_drumCode: { customerId, drumCode } } });
   if (!previous) throw issue("NOT_FOUND", "Customer drum assignment not found.");
   await prisma5.customerDrumAssignment.delete({ where: { id: previous.id } });
@@ -97087,17 +97601,17 @@ async function removeCustomerDrumAssignment(actor, customerId, drumCode) {
 init_db();
 init_domainError();
 init_serverAudit();
-function requirePrisma73() {
+function requirePrisma74() {
   const prisma5 = getPrisma();
   if (!prisma5) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
   return prisma5;
 }
 async function listAccessories(active) {
-  const prisma5 = requirePrisma73();
+  const prisma5 = requirePrisma74();
   return prisma5.accessory.findMany({ where: active === void 0 ? void 0 : { active }, orderBy: { code: "asc" } });
 }
 async function upsertAccessory(actor, input) {
-  const prisma5 = requirePrisma73();
+  const prisma5 = requirePrisma74();
   const code = String(input.code || "").trim().toUpperCase();
   const name = String(input.name || "").trim();
   const category = String(input.category || "").trim().toUpperCase();
@@ -97113,11 +97627,11 @@ async function upsertAccessory(actor, input) {
   return accessory;
 }
 async function listCustomerAccessoryAssignments(customerId) {
-  const prisma5 = requirePrisma73();
+  const prisma5 = requirePrisma74();
   return prisma5.customerAccessoryAssignment.findMany({ where: { customerId }, orderBy: [{ preferred: "desc" }, { accessoryCode: "asc" }], include: { accessory: true } });
 }
 async function upsertCustomerAccessoryAssignment(actor, input) {
-  const prisma5 = requirePrisma73();
+  const prisma5 = requirePrisma74();
   const customerId = String(input.customerId || "").trim();
   const accessoryCode = String(input.accessoryCode || "").trim().toUpperCase();
   if (!customerId || !accessoryCode) throw issue("VALIDATION_FAILED", "customerId and accessoryCode are required.");
@@ -97138,7 +97652,7 @@ async function upsertCustomerAccessoryAssignment(actor, input) {
   return assignment;
 }
 async function removeCustomerAccessoryAssignment(actor, customerId, accessoryCode) {
-  const prisma5 = requirePrisma73();
+  const prisma5 = requirePrisma74();
   const previous = await prisma5.customerAccessoryAssignment.findUnique({ where: { customerId_accessoryCode: { customerId, accessoryCode } } });
   if (!previous) throw issue("NOT_FOUND", "Customer accessory assignment not found.");
   await prisma5.customerAccessoryAssignment.delete({ where: { id: previous.id } });
@@ -97150,13 +97664,13 @@ async function removeCustomerAccessoryAssignment(actor, customerId, accessoryCod
 init_db();
 init_domainError();
 init_serverAudit();
-function requirePrisma74() {
+function requirePrisma75() {
   const prisma5 = getPrisma();
   if (!prisma5) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
   return prisma5;
 }
 async function listCustomerDocuments(customerId, visibleOnly = false) {
-  const prisma5 = requirePrisma74();
+  const prisma5 = requirePrisma75();
   return prisma5.customerDocument.findMany({
     where: { customerId, ...visibleOnly ? { visibleToCustomer: true } : {} },
     orderBy: [{ category: "asc" }, { title: "asc" }],
@@ -97164,7 +97678,7 @@ async function listCustomerDocuments(customerId, visibleOnly = false) {
   });
 }
 async function createCustomerDocument(actor, input) {
-  const prisma5 = requirePrisma74();
+  const prisma5 = requirePrisma75();
   const customerId = String(input.customerId || "").trim();
   const storedFileId = String(input.storedFileId || "").trim();
   const category = String(input.category || "").trim().toUpperCase();
@@ -97182,7 +97696,7 @@ async function createCustomerDocument(actor, input) {
   return document2;
 }
 async function deleteCustomerDocument(actor, id) {
-  const prisma5 = requirePrisma74();
+  const prisma5 = requirePrisma75();
   const previous = await prisma5.customerDocument.findUnique({ where: { id } });
   if (!previous) throw issue("NOT_FOUND", "Customer document not found.");
   await prisma5.customerDocument.delete({ where: { id } });
@@ -97732,7 +98246,7 @@ async function searchIntakeCustomerOptions(prisma5, query) {
 var rfqIntakeRouter = (0, import_express40.Router)();
 var MAX_FILES = 5;
 var MAX_LINES = 500;
-function requirePrisma75() {
+function requirePrisma76() {
   const prisma5 = getPrisma();
   if (!prisma5) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
   return prisma5;
@@ -97758,7 +98272,7 @@ function send2(res, err) {
 rfqIntakeRouter.get("/customers", async (req, res) => {
   try {
     await requireInternalSales(req);
-    const prisma5 = requirePrisma75();
+    const prisma5 = requirePrisma76();
     const q = typeof req.query.q === "string" ? req.query.q : "";
     res.json({ customers: await searchIntakeCustomerOptions(prisma5, q) });
   } catch (err) {
@@ -97767,7 +98281,7 @@ rfqIntakeRouter.get("/customers", async (req, res) => {
 });
 var readFileLines = (file, warnings) => readIntakeFileLines(file, warnings);
 async function loadCatalogue() {
-  const prisma5 = requirePrisma75();
+  const prisma5 = requirePrisma76();
   return prisma5.cableMaster.findMany({
     where: { status: "ACTIVE" },
     select: {
@@ -97814,7 +98328,7 @@ rfqIntakeRouter.post("/preview", async (req, res) => {
 rfqIntakeRouter.post("/inquiries/:id/commit", async (req, res) => {
   try {
     const actor = await requireInternalSales(req);
-    const prisma5 = requirePrisma75();
+    const prisma5 = requirePrisma76();
     const inquiry = await prisma5.commercialInquiry.findFirst({
       where: { OR: [{ id: req.params.id }, { inquiryNumber: req.params.id }] },
       select: { id: true, inquiryNumber: true, customerName: true, customerMasterId: true }
@@ -98330,7 +98844,7 @@ function creditStatus(s2) {
 
 // src/server/crmModuleRoutes.ts
 var crmModuleRouter = (0, import_express41.Router)();
-function requirePrisma76() {
+function requirePrisma77() {
   const prisma5 = getPrisma();
   if (!prisma5) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
   return prisma5;
@@ -98341,7 +98855,7 @@ async function requireSignedInInternal(req) {
   if (actor.userType === "customer") throw issue("UNAUTHORIZED", "The CRM is for internal users.");
   return actor;
 }
-async function requireInternal2(req) {
+async function requireInternal3(req) {
   const actor = await requireSignedInInternal(req);
   assertCanManageInquiry(actor);
   return actor;
@@ -98423,8 +98937,8 @@ function opportunityExtraFields(body) {
 }
 crmModuleRouter.get("/settings", async (req, res) => {
   try {
-    await requireInternal2(req);
-    const prisma5 = requirePrisma76();
+    await requireInternal3(req);
+    const prisma5 = requirePrisma77();
     res.json({ settings: await loadCrmSettings(prisma5), automationRules: CRM_AUTOMATION_RULES });
   } catch (err) {
     send3(res, err);
@@ -98432,8 +98946,8 @@ crmModuleRouter.get("/settings", async (req, res) => {
 });
 crmModuleRouter.put("/settings", async (req, res) => {
   try {
-    const actor = await requireInternal2(req);
-    const prisma5 = requirePrisma76();
+    const actor = await requireInternal3(req);
+    const prisma5 = requirePrisma77();
     const before = await loadCrmSettings(prisma5);
     const next = mergeCrmSettings({ ...before, ...req.body || {} });
     await prisma5.crmSetting.upsert({
@@ -98470,8 +98984,8 @@ async function opportunitiesWithActivity(prisma5, where) {
 }
 crmModuleRouter.get("/opportunities", async (req, res) => {
   try {
-    await requireInternal2(req);
-    const prisma5 = requirePrisma76();
+    await requireInternal3(req);
+    const prisma5 = requirePrisma77();
     const settings = await loadCrmSettings(prisma5);
     const where = {};
     const pipeline2 = qs(req.query.pipeline).toUpperCase();
@@ -98494,8 +99008,8 @@ crmModuleRouter.get("/opportunities", async (req, res) => {
 });
 crmModuleRouter.get("/opportunities/:id", async (req, res) => {
   try {
-    await requireInternal2(req);
-    const prisma5 = requirePrisma76();
+    await requireInternal3(req);
+    const prisma5 = requirePrisma77();
     const settings = await loadCrmSettings(prisma5);
     const o = await prisma5.crmOpportunity.findFirst({
       where: { OR: [{ id: req.params.id }, { number: req.params.id }] },
@@ -98526,8 +99040,8 @@ crmModuleRouter.get("/opportunities/:id", async (req, res) => {
 });
 crmModuleRouter.get("/dashboard", async (req, res) => {
   try {
-    const actor = await requireInternal2(req);
-    const prisma5 = requirePrisma76();
+    const actor = await requireInternal3(req);
+    const prisma5 = requirePrisma77();
     const settings = await loadCrmSettings(prisma5);
     const mine = qs(req.query.scope) === "me";
     const period = qs(req.query.period) || quarterOf(/* @__PURE__ */ new Date());
@@ -98598,8 +99112,8 @@ crmModuleRouter.get("/dashboard", async (req, res) => {
 });
 crmModuleRouter.get("/leads", async (req, res) => {
   try {
-    await requireInternal2(req);
-    const prisma5 = requirePrisma76();
+    await requireInternal3(req);
+    const prisma5 = requirePrisma77();
     const where = {};
     const status = qs(req.query.status).toUpperCase();
     if (status) where.status = status;
@@ -98634,8 +99148,8 @@ async function findDuplicates(prisma5, company2, email) {
 }
 crmModuleRouter.post("/leads", async (req, res) => {
   try {
-    const actor = await requireInternal2(req);
-    const prisma5 = requirePrisma76();
+    const actor = await requireInternal3(req);
+    const prisma5 = requirePrisma77();
     const v = validateLeadInput(req.body || {});
     const dup = await findDuplicates(prisma5, v.company, v.email);
     if ((dup.customers.length || dup.leads.length) && req.body?.allowDuplicate !== true) {
@@ -98661,8 +99175,8 @@ crmModuleRouter.post("/leads", async (req, res) => {
 });
 crmModuleRouter.patch("/leads/:id", async (req, res) => {
   try {
-    const actor = await requireInternal2(req);
-    const prisma5 = requirePrisma76();
+    const actor = await requireInternal3(req);
+    const prisma5 = requirePrisma77();
     const cur = await prisma5.crmLead.findUnique({ where: { id: req.params.id } });
     if (!cur) throw issue("NOT_FOUND", "Lead not found.");
     if (cur.status === "CONVERTED") throw issue("VALIDATION_FAILED", "This lead is already converted; work on its opportunity instead.");
@@ -98687,8 +99201,8 @@ crmModuleRouter.patch("/leads/:id", async (req, res) => {
 });
 crmModuleRouter.post("/leads/:id/convert", async (req, res) => {
   try {
-    const actor = await requireInternal2(req);
-    const prisma5 = requirePrisma76();
+    const actor = await requireInternal3(req);
+    const prisma5 = requirePrisma77();
     const lead = await prisma5.crmLead.findUnique({ where: { id: req.params.id } });
     if (!lead) throw issue("NOT_FOUND", "Lead not found.");
     if (lead.status === "CONVERTED") throw issue("VALIDATION_FAILED", "This lead is already converted.");
@@ -98757,8 +99271,8 @@ crmModuleRouter.post("/leads/:id/convert", async (req, res) => {
 });
 crmModuleRouter.get("/activities", async (req, res) => {
   try {
-    const actor = await requireInternal2(req);
-    const prisma5 = requirePrisma76();
+    const actor = await requireInternal3(req);
+    const prisma5 = requirePrisma77();
     const where = {};
     const from = optDate2(req.query.from);
     const to = optDate2(req.query.to);
@@ -98809,8 +99323,8 @@ function projectData(body, partial) {
 }
 crmModuleRouter.get("/projects", async (req, res) => {
   try {
-    await requireInternal2(req);
-    const prisma5 = requirePrisma76();
+    await requireInternal3(req);
+    const prisma5 = requirePrisma77();
     const phase = qs(req.query.phase).toUpperCase();
     const rows = await prisma5.crmProject.findMany({
       where: phase ? { phase } : {},
@@ -98825,8 +99339,8 @@ crmModuleRouter.get("/projects", async (req, res) => {
 });
 crmModuleRouter.post("/projects", async (req, res) => {
   try {
-    const actor = await requireInternal2(req);
-    const prisma5 = requirePrisma76();
+    const actor = await requireInternal3(req);
+    const prisma5 = requirePrisma77();
     const data = projectData(req.body || {}, false);
     const created = await prisma5.crmProject.create({ data: { ...data, number: nextCrmNumber("PRJ"), createdBy: actorName3(actor), ownerName: data.ownerName || actorName3(actor) } });
     res.status(201).json({ project: created });
@@ -98836,8 +99350,8 @@ crmModuleRouter.post("/projects", async (req, res) => {
 });
 crmModuleRouter.patch("/projects/:id", async (req, res) => {
   try {
-    await requireInternal2(req);
-    const prisma5 = requirePrisma76();
+    await requireInternal3(req);
+    const prisma5 = requirePrisma77();
     const cur = await prisma5.crmProject.findUnique({ where: { id: req.params.id } });
     if (!cur) throw issue("NOT_FOUND", "Project not found.");
     const updated = await prisma5.crmProject.update({ where: { id: cur.id }, data: projectData(req.body || {}, true) });
@@ -98879,8 +99393,8 @@ function campaignData(body, partial) {
 }
 crmModuleRouter.get("/campaigns", async (req, res) => {
   try {
-    await requireInternal2(req);
-    const prisma5 = requirePrisma76();
+    await requireInternal3(req);
+    const prisma5 = requirePrisma77();
     const rows = await prisma5.crmCampaign.findMany({ orderBy: [{ startDate: "desc" }, { createdAt: "desc" }], include: { leads: { select: { id: true, convertedOpportunityId: true } } } });
     const oppIds = rows.flatMap((c) => c.leads.map((l) => l.convertedOpportunityId).filter(Boolean));
     const opps = oppIds.length ? await prisma5.crmOpportunity.findMany({ where: { id: { in: oppIds } }, select: { id: true, stage: true, estimatedValue: true } }) : [];
@@ -98904,8 +99418,8 @@ crmModuleRouter.get("/campaigns", async (req, res) => {
 });
 crmModuleRouter.post("/campaigns", async (req, res) => {
   try {
-    const actor = await requireInternal2(req);
-    const prisma5 = requirePrisma76();
+    const actor = await requireInternal3(req);
+    const prisma5 = requirePrisma77();
     const created = await prisma5.crmCampaign.create({ data: { ...campaignData(req.body || {}, false), createdBy: actorName3(actor) } });
     res.status(201).json({ campaign: created });
   } catch (err) {
@@ -98914,8 +99428,8 @@ crmModuleRouter.post("/campaigns", async (req, res) => {
 });
 crmModuleRouter.patch("/campaigns/:id", async (req, res) => {
   try {
-    await requireInternal2(req);
-    const prisma5 = requirePrisma76();
+    await requireInternal3(req);
+    const prisma5 = requirePrisma77();
     const cur = await prisma5.crmCampaign.findUnique({ where: { id: req.params.id } });
     if (!cur) throw issue("NOT_FOUND", "Campaign not found.");
     res.json({ campaign: await prisma5.crmCampaign.update({ where: { id: cur.id }, data: campaignData(req.body || {}, true) }) });
@@ -98925,8 +99439,8 @@ crmModuleRouter.patch("/campaigns/:id", async (req, res) => {
 });
 crmModuleRouter.get("/quotas", async (req, res) => {
   try {
-    await requireInternal2(req);
-    const prisma5 = requirePrisma76();
+    await requireInternal3(req);
+    const prisma5 = requirePrisma77();
     const period = qs(req.query.period) || quarterOf(/* @__PURE__ */ new Date());
     const rows = await prisma5.crmQuota.findMany({ where: { period }, orderBy: { ownerName: "asc" } });
     res.json({ period, quotas: rows.map((q) => ({ ...q, amount: Number(q.amount) })) });
@@ -98936,8 +99450,8 @@ crmModuleRouter.get("/quotas", async (req, res) => {
 });
 crmModuleRouter.put("/quotas", async (req, res) => {
   try {
-    const actor = await requireInternal2(req);
-    const prisma5 = requirePrisma76();
+    const actor = await requireInternal3(req);
+    const prisma5 = requirePrisma77();
     const period = qs(req.body?.period) || quarterOf(/* @__PURE__ */ new Date());
     if (!/^\d{4}-Q[1-4]$/.test(period)) throw issue("VALIDATION_FAILED", "Period must look like 2026-Q4.");
     const list = Array.isArray(req.body?.quotas) ? req.body.quotas : [];
@@ -98960,8 +99474,8 @@ crmModuleRouter.put("/quotas", async (req, res) => {
 });
 crmModuleRouter.get("/reports", async (req, res) => {
   try {
-    await requireInternal2(req);
-    const prisma5 = requirePrisma76();
+    await requireInternal3(req);
+    const prisma5 = requirePrisma77();
     const settings = await loadCrmSettings(prisma5);
     const period = qs(req.query.period) || quarterOf(/* @__PURE__ */ new Date());
     const opps = await opportunitiesWithActivity(prisma5, {});
@@ -98997,8 +99511,8 @@ crmModuleRouter.get("/reports", async (req, res) => {
 });
 crmModuleRouter.post("/sync", async (req, res) => {
   try {
-    const actor = await requireInternal2(req);
-    const prisma5 = requirePrisma76();
+    const actor = await requireInternal3(req);
+    const prisma5 = requirePrisma77();
     const settings = await loadCrmSettings(prisma5);
     const changes = [];
     const rank = (s2) => CRM_OPEN_STAGES.indexOf(s2);
@@ -99063,7 +99577,7 @@ function financeView(s2) {
 crmModuleRouter.get("/finance", async (req, res) => {
   try {
     await requireFinanceReader(req);
-    const prisma5 = requirePrisma76();
+    const prisma5 = requirePrisma77();
     const q = qs(req.query.q);
     const customers = await prisma5.customer.findMany({
       where: q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { code: { contains: q, mode: "insensitive" } }] } : {},
@@ -99082,7 +99596,7 @@ crmModuleRouter.get("/finance", async (req, res) => {
 crmModuleRouter.get("/finance/:customerId", async (req, res) => {
   try {
     await requireFinanceReader(req);
-    const prisma5 = requirePrisma76();
+    const prisma5 = requirePrisma77();
     const rows = await prisma5.customerFinanceSnapshot.findMany({ where: { customerId: req.params.customerId }, orderBy: [{ asOfDate: "desc" }, { createdAt: "desc" }], take: 50 });
     res.json({ history: rows.map(financeView) });
   } catch (err) {
@@ -99130,7 +99644,7 @@ async function saveFinanceRows(prisma5, actor, inputs, source, dryRun) {
 crmModuleRouter.post("/finance", async (req, res) => {
   try {
     const actor = await requireFinanceWriter(req);
-    const prisma5 = requirePrisma76();
+    const prisma5 = requirePrisma77();
     const out = await saveFinanceRows(prisma5, actor, [req.body || {}], "MANUAL", false);
     if (!out.saved) return res.status(400).json({ error: out.results[0]?.errors.join(" ") || "Not saved.", code: "VALIDATION_FAILED", ...out });
     res.status(201).json(out);
@@ -99141,7 +99655,7 @@ crmModuleRouter.post("/finance", async (req, res) => {
 crmModuleRouter.post("/finance/import", async (req, res) => {
   try {
     const actor = await requireFinanceWriter(req);
-    const prisma5 = requirePrisma76();
+    const prisma5 = requirePrisma77();
     const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
     if (!rows.length) throw issue("VALIDATION_FAILED", "The file has no data rows.");
     if (rows.length > 5e3) throw issue("VALIDATION_FAILED", "Upload at most 5,000 rows at a time.");
@@ -99154,12 +99668,12 @@ crmModuleRouter.post("/finance/import", async (req, res) => {
 // src/server/crmRoutes.ts
 init_customerCompanyStatus();
 var crmRouter = (0, import_express42.Router)();
-function requirePrisma77() {
+function requirePrisma78() {
   const prisma5 = getPrisma();
   if (!prisma5) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
   return prisma5;
 }
-async function requireInternal3(req) {
+async function requireInternal4(req) {
   const actor = await resolveRequestActor(req.headers.authorization);
   if (!actor.id && !actor.email && !actor.name) throw issue("UNAUTHORIZED", "Sign in is required.");
   if (actor.userType === "customer") throw issue("UNAUTHORIZED", "The CRM is for internal users.");
@@ -99178,7 +99692,7 @@ var toNum4 = (v) => v == null ? null : Number(v);
 var actorName4 = (a) => a.name || a.email || a.id || "user";
 crmRouter.get("/meta", async (req, res) => {
   try {
-    await requireInternal3(req);
+    await requireInternal4(req);
     const prisma5 = getPrisma();
     const settings = prisma5 ? await loadCrmSettings(prisma5) : null;
     res.json({ lossReasons: settings?.lossReasons || CRM_LOSS_REASONS, competitors: settings?.competitors || [] });
@@ -99188,8 +99702,8 @@ crmRouter.get("/meta", async (req, res) => {
 });
 crmRouter.get("/accounts", async (req, res) => {
   try {
-    await requireInternal3(req);
-    const prisma5 = requirePrisma77();
+    await requireInternal4(req);
+    const prisma5 = requirePrisma78();
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
     const customers = await prisma5.customer.findMany({
       where: q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { code: { contains: q, mode: "insensitive" } }] } : {},
@@ -99226,8 +99740,8 @@ crmRouter.get("/accounts", async (req, res) => {
 });
 crmRouter.get("/accounts/:customerId", async (req, res) => {
   try {
-    await requireInternal3(req);
-    const prisma5 = requirePrisma77();
+    await requireInternal4(req);
+    const prisma5 = requirePrisma78();
     const c = await prisma5.customer.findUnique({
       where: { id: req.params.customerId },
       include: {
@@ -99267,8 +99781,8 @@ crmRouter.get("/accounts/:customerId", async (req, res) => {
 });
 crmRouter.post("/opportunities", async (req, res) => {
   try {
-    const actor = await requireInternal3(req);
-    const prisma5 = requirePrisma77();
+    const actor = await requireInternal4(req);
+    const prisma5 = requirePrisma78();
     const v = validateOpportunityCreate(req.body || {});
     const customer = await prisma5.customer.findUnique({ where: { id: v.customerId }, select: { id: true } });
     if (!customer) throw issue("NOT_FOUND", "Customer not found.");
@@ -99283,9 +99797,9 @@ crmRouter.post("/opportunities", async (req, res) => {
 });
 crmRouter.post("/opportunities/:id/create-inquiry", async (req, res) => {
   try {
-    const actor = await requireInternal3(req);
+    const actor = await requireInternal4(req);
     assertCanManageInquiry(actor);
-    const prisma5 = requirePrisma77();
+    const prisma5 = requirePrisma78();
     const opp = await prisma5.crmOpportunity.findUnique({ where: { id: req.params.id } });
     if (!opp) throw issue("NOT_FOUND", "Opportunity not found.");
     if (opp.inquiryId) {
@@ -99318,8 +99832,8 @@ crmRouter.post("/opportunities/:id/create-inquiry", async (req, res) => {
 });
 crmRouter.patch("/opportunities/:id", async (req, res) => {
   try {
-    const actor = await requireInternal3(req);
-    const prisma5 = requirePrisma77();
+    const actor = await requireInternal4(req);
+    const prisma5 = requirePrisma78();
     const current = await prisma5.crmOpportunity.findUnique({ where: { id: req.params.id } });
     if (!current) throw issue("NOT_FOUND", "Opportunity not found.");
     const body = req.body || {};
@@ -99364,8 +99878,8 @@ crmRouter.patch("/opportunities/:id", async (req, res) => {
 });
 crmRouter.post("/activities", async (req, res) => {
   try {
-    const actor = await requireInternal3(req);
-    const prisma5 = requirePrisma77();
+    const actor = await requireInternal4(req);
+    const prisma5 = requirePrisma78();
     const v = validateActivityCreate(req.body || {});
     const customer = await prisma5.customer.findUnique({ where: { id: v.customerId }, select: { id: true } });
     if (!customer) throw issue("NOT_FOUND", "Customer not found.");
@@ -99383,8 +99897,8 @@ crmRouter.post("/activities", async (req, res) => {
 });
 crmRouter.patch("/activities/:id/complete", async (req, res) => {
   try {
-    await requireInternal3(req);
-    const prisma5 = requirePrisma77();
+    await requireInternal4(req);
+    const prisma5 = requirePrisma78();
     const current = await prisma5.crmActivity.findUnique({ where: { id: req.params.id } });
     if (!current) throw issue("NOT_FOUND", "Activity not found.");
     const updated = await prisma5.crmActivity.update({ where: { id: current.id }, data: { completedAt: current.completedAt ?? /* @__PURE__ */ new Date() } });
