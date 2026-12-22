@@ -1388,6 +1388,28 @@ model TechnicalClarificationMessage {
   @@index([createdAt])
 }
 
+/// R13-5 (D7): the Sales owner asks for Urgent; the region's Sales Manager approves or rejects. Urgent never skips the
+/// Technical Office; it only lets the engineer release without the TDS once every line passes the Costing checks.
+model InquiryUrgentRequest {
+  id                String    @id @default(cuid())
+  inquiryId         String
+  /// The market region when it was asked (null: the inquiry had none, so nobody could decide it yet).
+  region            String?
+  requestedByUserId String
+  reason            String
+  /// PENDING | APPROVED | REJECTED
+  status            String    @default("PENDING")
+  decidedByUserId   String?
+  decidedAt         DateTime?
+  /// REGION_MANAGER | ADMIN_REGION_WITHOUT_MANAGER
+  decisionBasis     String?
+  rejectionReason   String?
+  createdAt         DateTime  @default(now())
+
+  @@index([inquiryId, status])
+  @@index([status, region])
+}
+
 /// A department asks the owning department to formally return the quotation. It never changes owner, stage,
 /// holder or edit rights; only the owner's formal transition does, which the request then links to.
 model QuotationReturnRequest {
@@ -1791,6 +1813,11 @@ model QuotationFlowEvent {
 }
 
 model CommercialInquiryAttachment {
+  /// R13-5: INTERNAL (staff only) or SALES_AND_CUSTOMER (Sales, and the customer once Sales issued the quotation).
+  /// Rows written before this step keep SALES_AND_CUSTOMER, which is how they were read before.
+  visibility   String            @default("SALES_AND_CUSTOMER")
+  /// Department of the uploader (SALES, TECHNICAL_OFFICE, COSTING); null for older rows and customer uploads.
+  uploadedByDepartment String?
   id           String            @id @default(cuid())
   inquiryId    String
   inquiry      CommercialInquiry @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
