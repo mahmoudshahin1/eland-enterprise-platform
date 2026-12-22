@@ -623,3 +623,4 @@ src/components/quotation-flow/TechQuoteCuttingRow.dom.test.tsx
 src/components/quotation-flow/TechnicalOfficeQuotationPilot.dom.test.tsx
 src/components/quotation-flow/techQuotePilotModel.test.ts
 src/components/ui/useUnsavedChangesGuard.dom.test.tsx
+src/components/internal/admin/UserRolesList.dom.test.tsx

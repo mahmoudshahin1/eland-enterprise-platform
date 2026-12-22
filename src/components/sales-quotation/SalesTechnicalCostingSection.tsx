@@ -9,6 +9,9 @@ import { TechQuoteChat } from '../quotation-flow/TechQuotePanels';
 import { ClarificationPanel } from '../quotation-flow/ClarificationPanel';
 import { cairoDateTime } from '../../domain/cairoDateTime';
 
+/** Who added a file on the quotation (the server only sends Sales the files marked for Sales and the customer). */
+const FILE_SOURCE_LABEL: Record<string, string> = { TECHNICAL_OFFICE: 'the Technical Office', COSTING: 'Costing', ADMIN: 'the Administrator' };
+
 const when = (iso: string | null | undefined) => cairoDateTime(iso);
 
 const RESULT_TONE: Record<string, string> = {
@@ -121,10 +124,13 @@ export const SalesTechnicalCostingSection: React.FC<{
             {files && files.length > 0 && (
               <ul className="divide-y divide-[#ccdcec] text-[13px]">
                 {files.map((f) => (
-                  <li key={f.id} className="flex items-center gap-3 py-1.5">
+                  <li key={f.id} className="flex items-center gap-3 py-1.5" data-testid="sales-file-row">
                     <span className="flex-1 break-all">{f.fileName}</span>
+                    {f.uploadedByDepartment && FILE_SOURCE_LABEL[f.uploadedByDepartment] && (
+                      <span className="text-[12px] text-slate-500" data-testid="sales-file-source">Added by {FILE_SOURCE_LABEL[f.uploadedByDepartment]}</span>
+                    )}
                     {f.createdAt && <span className="text-[12px] text-slate-500">{when(f.createdAt)}</span>}
-                    <button type="button" className="eq-btn2" onClick={() => void download(f)}>Download</button>
+                    <button type="button" className="eq-btn2" onClick={() => void download(f)} data-testid="sales-file-download" aria-label={`Download ${f.fileName}`}>Download</button>
                   </li>
                 ))}
               </ul>
