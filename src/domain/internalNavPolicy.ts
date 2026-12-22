@@ -149,6 +149,18 @@ export function isV2PlatformAllowed(roles: readonly string[]): boolean {
   return isSystemAdministrator(roles);
 }
 
+/**
+ * R13-1: the whole-company "Across the company" view (every department's numbers, not only the reader's own) is
+ * for management only — the system administrator, the Auditor and the Report viewer. Every other internal role
+ * (Sales, Technical Office, Costing, Procurement, Planning, Finance) reads only its own department's own numbers,
+ * from the my-department endpoint, never this one. An explicit allowlist, not "has no role-driven work of its
+ * own", so a role this file does not yet list never falls into the company-wide view by default.
+ */
+export function canViewCompanyOverview(roles: readonly string[]): boolean {
+  const codes = normalizeRoleCodes(roles);
+  return codes.includes('SYSTEM_ADMINISTRATOR') || codes.includes('AUDITOR') || codes.includes('REPORT_VIEWER');
+}
+
 /** The roles whose landing is the home page itself: their dashboard lives there since R5 (Sales, the TO manager). */
 const LANDS_ON_HOME: ReadonlySet<RoleWork> = new Set<RoleWork>(['sales', 'technical_office_manager']);
 

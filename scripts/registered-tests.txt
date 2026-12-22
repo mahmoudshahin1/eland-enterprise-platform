@@ -436,6 +436,9 @@ src/components/quotation-flow/TechQuoteLineCablePanel.dom.test.tsx
 src/components/technical-office/vip-cables/VipCableBuildPage.dom.test.tsx
 src/domain/technicalOfficeDashboards.test.ts
 src/server/technicalOfficeDashboards.db.test.ts
+src/server/uiPilotService.db.test.ts
+src/domain/uiPilot.test.ts
+src/components/ui/pilot/DesignPreviewPage.dom.test.tsx
 src/server/technicalOfficeNearLimit.db.test.ts
 src/components/dashboard/dashboardModels.test.ts
 src/components/dashboard/dashboards.dom.test.tsx

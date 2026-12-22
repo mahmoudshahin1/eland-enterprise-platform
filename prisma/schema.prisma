@@ -2720,6 +2720,9 @@ model UserAccount {
   /// D8: Admin-only flag, audited (src/server/identityAdminRepository.ts). Head-of-Sales scope = Admin or this flag;
   /// no managedRegions-count heuristic, no name/email comparison. Additive migration leaves it false for everyone.
   isHeadOfSales                   Boolean @default(false)
+  /// R13-2 (D9): this user's own override of the UI_PILOT_R13 pilot switch for the three pilot screens. Null = no
+  /// override, follow the admin-wide 'ui.pilotR13Enabled' setting (on by default); true/false = the user's own choice.
+  uiPilotR13Enabled               Boolean?
   /// Legacy/denormalized customer key. Canonical scope is CustomerUser → Customer (B2).
   customerId                      String?
   passwordHash        String

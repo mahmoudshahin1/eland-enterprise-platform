@@ -1,7 +1,8 @@
 /**
  * R5, pressed in a real DOM (jsdom) with a mocked server: each role's one home page (/internal) puts its own work
- * first and every card, row and button opens the list or page it names; the company overview folds under the work
- * (the administrator, the Auditor and the Report viewer read it as the page).
+ * first and every card, row and button opens the list or page it names. R13-1: the whole-company overview is for
+ * management only (the system administrator, the Auditor and the Report viewer read it as the page, with no fold
+ * for anyone else); every other role with a department section reads its own section from /dashboard/my-department.
  */
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -72,12 +73,21 @@ const row = (id: string, number: string, stageLabel: string) => ({
 });
 const box = (total: number, rows: ReturnType<typeof row>[]) => ({ page: 1, pageSize: 5, total, rows });
 
-function route(call: FetchCall) {
+/** R13-1: /dashboard/my-department gives each caller only its own section — the server, not the client, picks it. */
+function myDepartmentFor(who: TestUser) {
+  const sectionKey = who.roles.includes('COSTING_USER') ? 'costing' : who.roles.includes('PROCUREMENT_USER') ? 'procurement' : who.roles.includes('FINANCE_USER') ? 'orders' : null;
+  const section = sectionKey ? (overview.sections.find((s) => s.key === sectionKey) ?? null) : null;
+  const attention = sectionKey ? overview.attention.filter((a) => a.section === sectionKey) : [];
+  return { generatedAt: NOW, section, attention };
+}
+
+function route(call: FetchCall, who: TestUser) {
   const u = new URL(call.url, 'http://localhost');
   const p = u.pathname;
   if (p === '/api/quotation-flow/sales/dashboard') return { body: salesDashboard(call.url.includes('team') ? 'team' : 'mine') };
   if (p === '/api/quotation-flow/technical-office/dashboard') return { body: engineerStats };
   if (p === '/api/admin/platform/dashboard/overview') return { body: { overview } };
+  if (p === '/api/admin/platform/dashboard/my-department') return { body: myDepartmentFor(who) };
   if (p === '/api/quotation-flow/departments/costing/quotations') return { body: box(7, [row('inq-c1', 'Q26-00101', 'Costing'), row('inq-c2', 'Q26-00102', 'Question from Sales')]) };
   if (p === '/api/quotation-flow/departments/procurement/quotations') return { body: box(1, [row('inq-p1', 'Q26-00201', 'Procurement')]) };
   if (p === '/api/quotation-flow/departments/planning/quotations') return { body: box(0, []) };
@@ -91,7 +101,7 @@ describe('R5 one home page per user, in a real DOM', { skip }, () => {
   let env: ReturnType<typeof installDom> | null = null;
   let ui: Awaited<ReturnType<typeof mount>> | null = null;
   const start = async (who: TestUser, url = '/internal') => {
-    env = installDom(who, route);
+    env = installDom(who, (call) => route(call, who));
     ui = await mount(<HomePage />, url);
     return { ui, calls: env.calls };
   };
@@ -139,19 +149,12 @@ describe('R5 one home page per user, in a real DOM', { skip }, () => {
     assert.equal(query(ui.where.search).whereNow, 'RETURNED');
   });
 
-  it('Sales manager: the team line; the company overview folds under the work and loads only when opened', async () => {
+  it('R13-1: Sales manager has no "Across the company" fold — the whole-company overview is for management only', async () => {
     const { ui, calls } = await start(salesManager);
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-cards"]')), 'the Sales dashboard');
     assert.match(ui.text(), /Your team’s quotations/);
-    const fold = ui.byTestId('home-company-overview');
-    assert.equal(gets(calls, '/api/admin/platform/dashboard/overview').length, 0, 'folded: not loaded');
-    assert.equal(ui.host.querySelector('[data-testid="company-overview"]'), null);
-    await ui.click(ui.button('Across the company', fold));
-    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="overview-costing"]')), 'the company overview');
-    assert.equal(ui.button('Across the company', fold).getAttribute('aria-expanded'), 'true');
-    assert.equal(gets(calls, '/api/admin/platform/dashboard/overview').length, 1);
-    await ui.click(ui.button('Across the company', fold));
-    assert.equal(ui.host.querySelector('[data-testid="company-overview"]'), null, 'folded again');
+    assert.equal(ui.host.querySelector('[data-testid="home-company-overview"]'), null);
+    assert.equal(gets(calls, '/api/admin/platform/dashboard/overview').length, 0, 'never requested');
   });
 
   it('TO engineer: the box cards each open the box on that card; the strip, my oldest, VIP, follow-up and Open my box open their pages', async () => {
@@ -264,10 +267,16 @@ describe('R5 one home page per user, in a real DOM', { skip }, () => {
     assert.match(ui.text(), /Where the work stands in every department today\./);
   });
 
-  it('without the overview permission and no work of its own, the page says access is restricted', async () => {
-    const { ui } = await start({ id: 'x1', fullName: 'No One', roles: ['REPORT_VIEWER'], permissions: {} });
+  it('a role with no work of its own and not on the R13-1 management allowlist sees access restricted', async () => {
+    const { ui } = await start({ id: 'x1', fullName: 'No One', roles: ['SOME_UNLISTED_ROLE'], permissions: {} });
     assert.equal(ui.host.querySelector('[data-testid="home-page"]'), null);
     assert.match(ui.text(), /Home/);
+  });
+
+  it('R13-1: the Report viewer sees the whole-company overview by role alone — the generic "overview" permission flag no longer gates it', async () => {
+    const { ui } = await start({ id: 'x2', fullName: 'Rana Reports', roles: ['REPORT_VIEWER'], permissions: {} });
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="overview-costing"]')), 'the company overview');
+    assert.equal(ui.byTestId('home-page').getAttribute('data-work'), 'overview');
   });
 
   it('Administrator: the company overview is the page and the Sales dashboard folds under "Sales", loaded only when opened (R5 review)', async () => {
@@ -303,7 +312,7 @@ describe('R5 one home page per user, in a real DOM', { skip }, () => {
     let fail = true;
     env = installDom(engineer, (call) => {
       if (new URL(call.url, 'http://localhost').pathname === '/api/quotation-flow/technical-office/dashboard' && fail) return { status: 500, body: { error: 'The server is busy.' } };
-      return route(call);
+      return route(call, engineer);
     });
     ui = await mount(<HomePage />, '/internal');
     const u = ui;

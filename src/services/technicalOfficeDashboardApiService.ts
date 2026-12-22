@@ -282,6 +282,13 @@ export interface CompanyOverview {
   flow: Array<{ key: string; label: string; value: number; groups: SalesWhereNow[] }>;
 }
 
+/** R13-1: one caller's own department section, from /dashboard/my-department — never another department's. */
+export interface MyDepartmentOverview {
+  generatedAt: string;
+  section: CompanyOverview['sections'][number] | null;
+  attention: CompanyOverview['attention'];
+}
+
 export const technicalOfficeDashboardApi = {
   assignList: (token: string, query: AssignQuery) => httpClient.get<AssignPage>(`${BASE}/technical-office/assign${qs(query)}`, { token }),
   managerOverview: (token: string, period: OverviewPeriod) => httpClient.get<ManagerOverview>(`${BASE}/technical-office/manager-overview${qs({ period })}`, { token }),
@@ -292,4 +299,5 @@ export const technicalOfficeDashboardApi = {
   salesDashboard: (token: string) => httpClient.get<SalesDashboard>(`${BASE}/sales/dashboard`, { token }),
   companyOverview: (token: string) =>
     httpClient.get<{ overview: CompanyOverview }>('/api/admin/platform/dashboard/overview', { token }).then((r) => r.overview),
+  myDepartmentOverview: (token: string) => httpClient.get<MyDepartmentOverview>('/api/admin/platform/dashboard/my-department', { token }),
 };

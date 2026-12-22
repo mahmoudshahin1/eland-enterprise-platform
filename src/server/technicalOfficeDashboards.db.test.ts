@@ -20,7 +20,7 @@ import { getTechnicalOfficeFollowUp, resetTechnicalOfficeFollowUpCache } from '.
 import { getTechnicalOfficeAssignSummary, listTechnicalOfficeAssignQueue } from './technicalOfficeAssignService';
 import { getTechnicalOfficeManagerInsights, resetTechnicalOfficeInsightsCache } from './technicalOfficeInsightsService';
 import { getSalesDashboard } from './salesDashboardService';
-import { getCompanyOverview, resetCompanyOverviewCache } from './companyOverviewService';
+import { getCompanyOverview, getMyDepartmentOverview, resetCompanyOverviewCache } from './companyOverviewService';
 import { otherErrorStatus } from './platformAdminRoutes';
 
 dotenv.config();
@@ -125,6 +125,9 @@ describe('Technical Office dashboards, Assign screen and team follow-up', { skip
     people.eng2 = await person('eng2', 'TECHNICAL_OFFICE_ENGINEER', teamId);
     people.manager = await person('mgr', 'TECHNICAL_OFFICE_MANAGER');
     people.customer = { id: 'customer-x', userType: 'customer', roles: ['CUSTOMER_USER'] };
+    // R13-1: the whole-company overview is for management only; this actor is not a DB row, like `customer` above.
+    people.admin = { id: 'admin-x', userType: 'internal', roles: ['SYSTEM_ADMINISTRATOR'] };
+    people.auditor = { id: 'auditor-x', userType: 'internal', roles: ['AUDITOR'] };
     const e1 = people.eng1.id as string;
     const SEND = 'send_to_technical_office';
 
@@ -510,18 +513,38 @@ describe('Technical Office dashboards, Assign screen and team follow-up', { skip
     });
   });
 
-  describe('company overview (item 30)', () => {
-    it('every internal user reads the same overview; customers are refused', async () => {
+  describe('company overview (item 30, restricted to management by R13-1)', () => {
+    it('the system administrator and the Auditor read the same whole-company overview; customers are refused', async () => {
       resetCompanyOverviewCache();
-      const forEngineer = await getCompanyOverview(people.eng1);
-      const forSales = await getCompanyOverview(people.sales);
-      assert.deepEqual(forEngineer.sections.map((s) => s.key), ['sales', 'technicalOffice', 'procurement', 'costing', 'orders', 'masterData']);
-      assert.deepEqual(forSales.sections, forEngineer.sections);
-      const to = forEngineer.sections.find((s) => s.key === 'technicalOffice')!;
+      const forAdmin = await getCompanyOverview(people.admin);
+      const forAuditor = await getCompanyOverview(people.auditor);
+      assert.deepEqual(forAdmin.sections.map((s) => s.key), ['sales', 'technicalOffice', 'procurement', 'costing', 'orders', 'masterData']);
+      assert.deepEqual(forAuditor.sections, forAdmin.sections);
+      const to = forAdmin.sections.find((s) => s.key === 'technicalOffice')!;
       // VIP requests count once per inquiry (the fixture's two requests share one inquiry).
       assert.ok((to.cards.find((c) => c.key === 'vip')?.value ?? 0) >= 1);
       assert.ok((to.cards.find((c) => c.key === 'late')?.value ?? 0) >= 1);
       await assert.rejects(getCompanyOverview(people.customer), /Customer users/);
+    });
+
+    it('R13-1: every other internal role is refused the whole-company overview', async () => {
+      for (const actor of [people.sales, people.salesMgr, people.eng1, people.manager, people.costing]) {
+        await assert.rejects(getCompanyOverview(actor), /not authorized to view the whole-company overview/);
+      }
+    });
+
+    it('R13-1: /dashboard/my-department gives each role only its own section, computed from the same numbers', async () => {
+      resetCompanyOverviewCache();
+      const forAdmin = await getCompanyOverview(people.admin);
+      const costingSection = forAdmin.sections.find((s) => s.key === 'costing')!;
+      const forCosting = await getMyDepartmentOverview(people.costing);
+      assert.deepEqual(forCosting.section, costingSection);
+      assert.deepEqual(Object.keys(forCosting).sort(), ['attention', 'generatedAt', 'section'], 'own section only, never the whole-company payload');
+      // Sales reads its own dashboard instead (no overviewSection): my-department gives it nothing to show.
+      const forSales = await getMyDepartmentOverview(people.sales);
+      assert.equal(forSales.section, null);
+      assert.deepEqual(forSales.attention, []);
+      await assert.rejects(getMyDepartmentOverview(people.customer), /Customer users/);
     });
   });
   /**
@@ -602,7 +625,7 @@ describe('Technical Office dashboards, Assign screen and team follow-up', { skip
 
     it('company overview: the Sales cards and the flow bars equal the Sales list they open', async () => {
       resetCompanyOverviewCache();
-      const o = await getCompanyOverview(people.salesMgr);
+      const o = await getCompanyOverview(people.admin);
       const total = async (f: Record<string, unknown>) => (await listSalesQuotationFlows({ scope: 'all', pageSize: 1, ...f }, people.salesMgr)).total;
       const sales = o.sections.find((x) => x.key === 'sales')!;
       const card = (k: string) => sales.cards.find((c) => c.key === k)!.value;

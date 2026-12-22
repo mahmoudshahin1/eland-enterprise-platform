@@ -1,7 +1,7 @@
 import { CustomerPortalTab, InternalPortalTab, ModulePermissions, UserAccount } from '../types';
 import { UNIFIED_LOGIN_PATH, isLoginPath, platformModeForUser } from '../auth/loginRoutes';
 import { CUSTOMER_PORTAL_VISIBLE_TABS } from './customerPortalNav';
-import { isV2PlatformAllowed, roleHome } from '../domain/internalNavPolicy';
+import { isSystemAdministrator, isV2PlatformAllowed, roleHome } from '../domain/internalNavPolicy';
 
 export const CUSTOMER_HOME_PATH = '/customer';
 export const INTERNAL_HOME_PATH = '/internal';
@@ -34,6 +34,12 @@ export function isInternalNewInquiryPath(pathname: string): boolean {
 
 export const CUSTOMER_PROFILE_PATH = '/customer/profile';
 export const INTERNAL_PROFILE_PATH = '/internal/profile';
+/** R13-2 (D9): the system administrator's own preview of the UI_PILOT_R13 pilot component library. */
+export const INTERNAL_DESIGN_PREVIEW_PATH = '/internal/design-preview';
+
+export function isDesignPreviewPath(pathname: string): boolean {
+  return normalizeAppPath(pathname) === INTERNAL_DESIGN_PREVIEW_PATH;
+}
 export const CUSTOMER_INQUIRIES_PATH = '/customer/inquiries';
 export const CUSTOMER_QUOTATIONS_PATH = '/customer/quotations';
 export const CUSTOMER_PRODUCTS_PATH = '/customer/products';
@@ -418,6 +424,9 @@ export function resolveShellNavigation(args: {
   }
   if (path === INTERNAL_PROFILE_PATH) {
     return { action: 'allow' };
+  }
+  if (path === INTERNAL_DESIGN_PREVIEW_PATH) {
+    return isSystemAdministrator(internalRoles) ? { action: 'allow' } : { action: 'redirect', to: dest.path };
   }
   const tab = internalTabFromPath(path);
   if (!tab) {

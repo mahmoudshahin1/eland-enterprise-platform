@@ -20,14 +20,12 @@ export const DepartmentHomePanel: React.FC<{ plan: HomePlan; workPath: string }>
   const home = useDepartmentHome(plan.boxDepartment, HOME_WAITING_ROWS);
   const data = home.data;
   const can = overviewLinkAccess([...(currentUser?.roles || []), currentUser?.role || ''], hasPermission);
-  const section = plan.overviewSection ? data?.overview.sections.find((s) => s.key === plan.overviewSection) ?? null : null;
+  const section = data?.overview.section ?? null;
   const attention = data
-    ? data.overview.attention
-        .filter((a) => a.section === plan.overviewSection)
-        .map((a) => {
-          const link = overviewCardLink(a.section, a.card, can);
-          return { key: a.key, label: a.label, detail: a.detail, count: a.count, tone: a.tone, ...(link ? { onPick: () => navigate(link) } : {}) };
-        })
+    ? data.overview.attention.map((a) => {
+        const link = overviewCardLink(a.section, a.card, can);
+        return { key: a.key, label: a.label, detail: a.detail, count: a.count, tone: a.tone, ...(link ? { onPick: () => navigate(link) } : {}) };
+      })
     : null;
 
   return (

@@ -27,6 +27,7 @@ import {
   internalHomePathForRoles,
   internalPathForTab,
   internalTabFromPath,
+  isDesignPreviewPath,
   isProfilePath,
   resolveAuthenticatedShellKind,
   resolveShellNavigation,
@@ -61,6 +62,7 @@ import { InternalPortalPages } from './app/InternalPortalPages';
 import { AiAssistantWidget } from './components/ai/AiAssistantWidget';
 import { ENABLE_AI_QUOTATION_ASSISTANT } from './config/featureFlags';
 const UserProfilePage = lazy(() => import('./components/profile/UserProfilePage').then((m) => ({ default: m.UserProfilePage })));
+const DesignPreviewPage = lazy(() => import('./components/ui/pilot/DesignPreviewPage').then((m) => ({ default: m.DesignPreviewPage })));
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { resolveCustomerBranding, type CustomerBranding } from './app/customerBranding';
 
@@ -195,6 +197,7 @@ function AuthenticatedShell() {
 
   const shellMode: PlatformMode = platformModeForUser(currentUser!);
   const onProfile = isProfilePath(location.pathname);
+  const onDesignPreview = isDesignPreviewPath(location.pathname);
   const customerTab = customerTabFromPath(location.pathname) ?? 'dashboard';
   const internalTab = internalTabFromPath(location.pathname) ?? 'overview';
 
@@ -217,7 +220,7 @@ function AuthenticatedShell() {
 
   useEffect(() => {
     if (!currentUser || currentUser.userType !== 'internal') return;
-    if (isProfilePath(location.pathname)) return;
+    if (isProfilePath(location.pathname) || isDesignPreviewPath(location.pathname)) return;
     const targetPerm = INTERNAL_TAB_PERMISSION[internalTab];
     if (targetPerm && !hasPermission(targetPerm)) {
       const roles = [...(currentUser.roles || []), currentUser.role || ''];
@@ -357,6 +360,8 @@ function AuthenticatedShell() {
         <Suspense fallback={<RouteFallback />}>
         {onProfile ? (
           <UserProfilePage />
+        ) : onDesignPreview ? (
+          <DesignPreviewPage />
         ) : shellMode === 'customer' ? (
           <CustomerPortalPages
             selectedCableCode={selectedCableCode}

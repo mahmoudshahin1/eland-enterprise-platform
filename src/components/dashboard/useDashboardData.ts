@@ -13,6 +13,7 @@ import {
   type FollowUpScope,
   type ManagerInsights,
   type ManagerOverview,
+  type MyDepartmentOverview,
   type OverviewPeriod,
   type SalesDashboard,
 } from '../../services/technicalOfficeDashboardApiService';
@@ -116,14 +117,15 @@ export function useCompanyOverview() {
 }
 
 /**
- * A department's home page (R5): the company overview (its own section's cards) and, for a box department, the first
- * quotations waiting in its box (the box's own list, first page).
+ * A department's home page (R5): the caller's own department section (R13-1: /dashboard/my-department, never the
+ * whole-company view) and, for a box department, the first quotations waiting in its box (the box's own list, first
+ * page).
  */
 export function useDepartmentHome(department: 'costing' | 'procurement' | 'planning' | null, rows: number) {
-  return useDashboardData<{ overview: CompanyOverview; waiting: FlowPage | null }>(
+  return useDashboardData<{ overview: MyDepartmentOverview; waiting: FlowPage | null }>(
     async (token) => {
       const [overview, waiting] = await Promise.all([
-        technicalOfficeDashboardApi.companyOverview(token),
+        technicalOfficeDashboardApi.myDepartmentOverview(token),
         department ? quotationFlowApi.departmentList(token, department, { page: 1, pageSize: rows }) : Promise.resolve(null),
       ]);
       return { overview, waiting };
