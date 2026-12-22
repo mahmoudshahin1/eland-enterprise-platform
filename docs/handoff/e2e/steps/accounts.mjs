@@ -8,7 +8,7 @@ export async function allAccountsSignIn(ctx, report) {
   for (const account of E2E_ACCOUNTS) {
     let s;
     try {
-      s = await loginAs(account.username);
+      s = await loginAs(account.username, '/login', { design: 'as-is' });
       await s.settle(1500);
       const main = s.document.querySelector('main') || s.document.body;
       const text = s.text(main);

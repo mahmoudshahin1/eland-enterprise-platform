@@ -1,13 +1,8 @@
-import React, { useState } from 'react';
-import {
-  ACTION_LABEL,
-  flowErrorMessage,
-  quotationFlowApi,
-  type FlowAction,
-  type QuotationFlowDetail,
-} from '../../services/quotationFlowApiService';
+import React from 'react';
+import { ACTION_LABEL, type FlowAction, type QuotationFlowDetail } from '../../services/quotationFlowApiService';
 import { FlowActionDialog } from './FlowActionDialog';
-import { ONE_CLICK_ACTIONS, groupDecisions, releaseBlockedReason, type TdsProgress } from './TechQuoteHelpers';
+import type { TdsProgress } from './TechQuoteHelpers';
+import { useTechQuoteDecisions } from './useTechQuoteDecisions';
 
 export interface TechQuoteDecisionsProps {
   token: string;
@@ -26,35 +21,7 @@ export interface TechQuoteDecisionsProps {
  * with one click; the others open the shared action dialog. Release waits until every cable has its TDS.
  */
 export const TechQuoteDecisions: React.FC<TechQuoteDecisionsProps> = ({ token, detail, tds, cablesAwaitingApproval = null, urgentApproved = false, onChanged }) => {
-  const [dialogAction, setDialogAction] = useState<FlowAction | null>(null);
-  const [running, setRunning] = useState<FlowAction | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const groups = groupDecisions(detail.availableActions);
-  const releaseBlocked = releaseBlockedReason(tds, urgentApproved) ?? cablesAwaitingApproval;
-  const urgentDeferral = urgentApproved && !tds.complete && tds.total > 0;
-
-  const run = async (action: FlowAction) => {
-    setError(null);
-    if (action === 'release' && releaseBlocked) {
-      setError(releaseBlocked);
-      return;
-    }
-    if (!ONE_CLICK_ACTIONS.has(action)) {
-      setDialogAction(action);
-      return;
-    }
-    setRunning(action);
-    try {
-      await quotationFlowApi.runAction(token, detail.inquiryId, { action });
-      onChanged(action);
-    } catch (e) {
-      // A 409 means someone else changed it first (for example took it): show their message and reload.
-      setError(flowErrorMessage(e, 'That step did not go through.'));
-      onChanged(null);
-    } finally {
-      setRunning(null);
-    }
-  };
+  const { groups, run, running, error, releaseBlocked, urgentDeferral, dialogProps } = useTechQuoteDecisions({ token, detail, tds, cablesAwaitingApproval, urgentApproved, onChanged });
 
   const button = (action: FlowAction, primary: boolean) => {
     const blocked = action === 'release' ? releaseBlocked : null;
@@ -122,25 +89,7 @@ export const TechQuoteDecisions: React.FC<TechQuoteDecisionsProps> = ({ token, d
           {error}
         </p>
       )}
-      <FlowActionDialog
-        token={token}
-        inquiryId={detail.inquiryId}
-        action={dialogAction}
-        marketRegion={detail.marketRegion}
-        priority={detail.priority}
-        holderUserId={detail.holderUserId}
-        releaseWithoutTds={urgentDeferral}
-        onClose={() => {
-          setDialogAction(null);
-          // The step may have been refused because someone else moved the quotation; show the latest.
-          onChanged(null);
-        }}
-        onDone={(action) => {
-          setDialogAction(null);
-          setError(null);
-          onChanged(action);
-        }}
-      />
+      <FlowActionDialog {...dialogProps} />
     </div>
   );
 };

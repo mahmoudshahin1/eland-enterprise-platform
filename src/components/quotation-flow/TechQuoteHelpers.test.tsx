@@ -24,7 +24,7 @@ import { TechQuoteCableGrid } from './TechQuoteCableGrid';
 import { TechQuoteDecisions } from './TechQuoteDecisions';
 import { TechQuoteContainerStudy } from './TechQuoteContainerStudy';
 import { TechQuoteDrumRows } from './TechQuoteCableGrid';
-import { TechQuoteCuttingProgress } from './TechQuoteCuttingDialog';
+import { TechQuoteCuttingProgress } from './TechQuoteCuttingProgress';
 import { TechQuoteAddCable } from './TechQuoteAddCable';
 import { TechQuoteStageStrip, activityRows } from './TechQuotePanels';
 import { attachmentCount } from './TechnicalOfficeQuotationPage';
@@ -275,14 +275,14 @@ describe('TechQuote components', () => {
     assert.ok(!/freight|shipping cost|\$/i.test(exportHtml), 'no freight or prices for the Technical Office');
   });
 
-  it('saves only from the popup buttons, and only through the Technical Office path', () => {
+  it('saves only from the cutting row\'s Save button, and only through the Technical Office path', () => {
     const dir = 'src/components/quotation-flow/';
-    for (const file of ['TechnicalOfficeQuotationPage.tsx', 'TechQuoteCableGrid.tsx', 'TechQuoteCuttingDialog.tsx', 'TechQuoteAddCable.tsx', 'TechQuoteDecisions.tsx', 'TechQuoteContainerStudy.tsx']) {
+    for (const file of ['TechnicalOfficeQuotationPage.tsx', 'TechQuoteCableGrid.tsx', 'TechQuoteCuttingRow.tsx', 'TechQuoteAddCable.tsx', 'TechQuoteDecisions.tsx', 'TechQuoteContainerStudy.tsx']) {
       const src = readFileSync(dir + file, 'utf8');
       assert.ok(!/commercialInquiryApiService|autoOptimize|\/api\/commercial|\/api\/inquiries/.test(src), file);
     }
-    const dialog = readFileSync(`${dir}TechQuoteCuttingDialog.tsx`, 'utf8');
-    assert.equal((dialog.match(/recalculateLine\(/g) || []).length, 0, 'the popup never saves an optimizer result by itself');
+    const dialog = readFileSync(`${dir}TechQuoteCuttingRow.tsx`, 'utf8');
+    assert.equal((dialog.match(/recalculateLine\(/g) || []).length, 0, 'the row never saves an optimizer result by itself');
     assert.equal((dialog.match(/updateLine\(/g) || []).length, 1, 'one Save call');
     assert.ok(!/inquiryId=\{|lineId=\{/.test(dialog.slice(dialog.indexOf('<DrumSelectionWorkflowPanel'))), 'the drum panel is an editor only: it saves nothing itself');
     for (const effect of dialog.match(/useEffect\(\(\) => \{[\s\S]*?\}, \[/g) ?? []) {

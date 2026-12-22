@@ -73,7 +73,7 @@ export async function r13UrgentSales(ctx, report) {
 export async function r13UrgentManager(ctx, report) {
   const { a, b, c } = ctx.state.urgent || {};
   if (!a) { report.check('R13-5 manager: seeded quotations are there', false, 'r13UrgentSales did not run'); return; }
-  const m = await loginAs('sales.local.manager');
+  const m = await loginAs('sales.local.manager', '/login', { design: 'default' });
   ctx.sessions.push(m);
   await m.go('/internal');
   const chip = await m.waitFor(() => { const c = q(m, 'pilot-sales-chip-APPROVAL'); return c && /Waiting for my approval/.test(m.text(c)) ? c : null; }, { what: 'Waiting for my approval chip', timeout: 25000 }).catch(() => null);

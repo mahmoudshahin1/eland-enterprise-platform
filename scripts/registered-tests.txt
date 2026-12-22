@@ -619,3 +619,7 @@ src/domain/inquiryFileVisibility.test.ts
 src/server/urgentRequest.db.test.ts
 src/server/urgentRoutes.db.test.ts
 src/components/quotation-flow/UrgentAndFiles.dom.test.tsx
+src/components/quotation-flow/TechQuoteCuttingRow.dom.test.tsx
+src/components/quotation-flow/TechnicalOfficeQuotationPilot.dom.test.tsx
+src/components/quotation-flow/techQuotePilotModel.test.ts
+src/components/ui/useUnsavedChangesGuard.dom.test.tsx

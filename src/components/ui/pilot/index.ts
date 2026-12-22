@@ -12,6 +12,8 @@ export { PageHeader } from './PageHeader';
 export { StatusPill } from './StatusPill';
 export type { StatusTone } from './StatusPill';
 export { SkeletonCard } from './SkeletonCard';
+export { PilotTabs } from './PilotTabs';
+export type { PilotTabItem } from './PilotTabs';
 export { ReadOnlyBanner } from './ReadOnlyBanner';
 export { useUiPilotR13 } from './useUiPilotR13';
 export type { UiPilotR13State } from './useUiPilotR13';

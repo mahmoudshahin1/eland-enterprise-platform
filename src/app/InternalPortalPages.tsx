@@ -12,7 +12,8 @@ const HomePage = lazy(() => import('../components/home/HomePage').then((m) => ({
 const TechnicalOffice = lazy(() => import('../components/internal/TechnicalOffice').then((m) => ({ default: m.TechnicalOffice })));
 const TechnicalOfficeRequestDetailS3 = lazy(() => import('../components/technical-office/TechnicalOfficeRequestDetailS3').then((m) => ({ default: m.TechnicalOfficeRequestDetailS3 })));
 const VipCustomCablesRoute = lazy(() => import('../components/technical-office/vip-cables/VipCustomCablesRoute').then((m) => ({ default: m.VipCustomCablesRoute })));
-const TechnicalOfficeQuotationPage = lazy(() => import('../components/quotation-flow/TechnicalOfficeQuotationPage').then((m) => ({ default: m.TechnicalOfficeQuotationPage })));
+// R13-11: the entry picks the pilot design or the classic page from the user's New design switch.
+const TechnicalOfficeQuotationPage = lazy(() => import('../components/quotation-flow/TechnicalOfficeQuotationEntry').then((m) => ({ default: m.TechnicalOfficeQuotationEntry })));
 const CostingHub = lazy(() => import('../components/internal/CostingHub').then((m) => ({ default: m.CostingHub })));
 const SalesQuotations = lazy(() => import('../components/internal/SalesQuotations').then((m) => ({ default: m.SalesQuotations })));
 const AdministrationHub = lazy(() => import('../components/internal/AdministrationHub').then((m) => ({ default: m.AdministrationHub })));

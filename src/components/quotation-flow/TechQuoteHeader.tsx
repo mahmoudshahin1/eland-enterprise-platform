@@ -1,14 +1,11 @@
 import React from 'react';
 import { Paperclip } from 'lucide-react';
 import { PageHeader } from '../ui/PageHeader';
-import { KeyFacts, type KeyFact } from '../ui/KeyFacts';
+import { KeyFacts } from '../ui/KeyFacts';
 import type { QuotationFlowDetail, TechnicalQuotation } from '../../services/quotationFlowApiService';
-import { FlowCountersPanel, PriorityBadge, StatusText, toStatusTone } from './FlowBits';
+import { FlowCountersPanel, StatusText, toStatusTone } from './FlowBits';
 import { TechQuoteStageStrip } from './TechQuotePanels';
-import { techQuoteHeaderFacts } from './TechQuoteHeaderModel';
-
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : null);
-const day = (isoDate: string) => new Date(`${isoDate}T12:00:00Z`).toLocaleDateString(undefined, { dateStyle: 'medium' });
+import { techQuoteFactRows } from './TechQuoteFactRows';
 
 /**
  * Item 35: the top of every Sales quotation the Technical Office opens. Who in Sales sent it and when, the
@@ -26,37 +23,7 @@ export const TechQuoteHeader: React.FC<{
   extraActions?: React.ReactNode;
   now?: Date;
 }> = ({ detail, technical, attachments, onOpenAttachments, onOpenBox, extraActions, now = new Date() }) => {
-  const facts = techQuoteHeaderFacts(detail, technical, now);
-  const sentAt = when(facts.sent.at);
-  const rows: KeyFact[] = [
-    {
-      label: 'Sent by Sales',
-      value: facts.sent.byName ?? '—',
-      hint: sentAt ? `on ${sentAt}` : 'Not sent yet',
-      testId: 'techquote-fact-sent',
-    },
-    {
-      label: 'Customer',
-      value: facts.customer ?? '—',
-      hint: facts.contactPerson ? `Contact: ${facts.contactPerson}` : undefined,
-      testId: 'techquote-fact-customer',
-    },
-    { label: 'Destination', value: facts.destination ?? '—', testId: 'techquote-fact-destination' },
-    {
-      label: 'Needed by',
-      value: facts.neededBy ? day(facts.neededBy.date) : 'No date given',
-      hint: facts.neededBy?.hint,
-      tone: facts.neededBy?.tone,
-      testId: 'techquote-fact-needed-by',
-    },
-    { label: 'Priority', value: <PriorityBadge priority={facts.priority} />, testId: 'techquote-fact-priority' },
-    { label: 'Customer reference', value: facts.customerReference ?? '—', testId: 'techquote-fact-reference' },
-    { label: 'Project', value: facts.project ?? '—', testId: 'techquote-fact-project' },
-    { label: 'Version', value: facts.version, testId: 'techquote-fact-version' },
-    { label: 'Cables', value: String(facts.cables), testId: 'techquote-fact-cables' },
-    { label: 'Engineer', value: facts.engineer ?? 'Not taken yet', testId: 'techquote-fact-engineer' },
-    { label: 'Where now', value: facts.whereNow, testId: 'techquote-fact-where' },
-  ];
+  const { facts, rows } = techQuoteFactRows(detail, technical, now);
 
   return (
     <>

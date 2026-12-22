@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Download, FileText, Trash2, Upload } from 'lucide-react';
-import type { TechnicalDrumInfo, TechnicalLine } from '../../services/quotationFlowApiService';
+import type { TechnicalDrumInfo, TechnicalLine, TechnicalQuotation } from '../../services/quotationFlowApiService';
+import type { DrumMasterRecord } from '../../types';
+import { Modal } from '../ui/Modal';
 import {
   CUTTING_TONE_CLASS,
   DIFFERENCE_CLASS,
@@ -17,6 +19,21 @@ import {
 import { TechQuoteMoveHandle, useLineMove } from './TechQuoteLineMove';
 import { TechQuoteToleranceCell } from './TechQuoteToleranceCell';
 import { TechQuoteDrumSummary } from './TechQuoteDrumSummary';
+import { TechQuoteCuttingRow } from './TechQuoteCuttingRow';
+
+/** R13-6: with this the cutting lengths and drums of a cable are edited in a row under it, on the same screen. */
+export interface TechQuoteCableGridCutting {
+  token: string;
+  inquiryId: string;
+  /** The Drum Master the rows choose drums from (loaded once by the page). */
+  drumMaster: DrumMasterRecord[];
+  /** The server's words for why the rows are read-only (the owner banner or the lock), or null. */
+  readOnlyReason?: string | null;
+  /** The server's new technical view after one cable's Save; the other rows keep what they hold. */
+  onUpdated: (next: TechnicalQuotation) => void;
+  /** True while any row holds changes nobody saved. */
+  onUnsavedChange?: (unsaved: boolean) => void;
+}
 
 export interface TechQuoteCableGridProps {
   lines: TechnicalLine[];
@@ -29,7 +46,10 @@ export interface TechQuoteCableGridProps {
   busyLineId: string | null;
   onSaveDescription2: (line: TechnicalLine, value: string) => void;
   onSaveRequiredLength: (line: TechnicalLine, metres: number) => void;
-  onOpenCutting: (line: TechnicalLine) => void;
+  /** Without `cutting`: opens a read-only view of the cable's drums (Costing). */
+  onOpenCutting?: (line: TechnicalLine) => void;
+  /** The cutting row under each cable (Technical Office page). The first cable's row is open when the page opens. */
+  cutting?: TechQuoteCableGridCutting;
   onUploadTds: (line: TechnicalLine, file: File) => void;
   onDownloadTds: (line: TechnicalLine) => void;
   onRemoveTds: (line: TechnicalLine) => void;
@@ -174,6 +194,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
   onSaveDescription2,
   onSaveRequiredLength,
   onOpenCutting,
+  cutting,
   onUploadTds,
   onDownloadTds,
   onRemoveTds,
@@ -187,9 +208,36 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
   onSaveColour,
   renderLineExtra,
 }) => {
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const toggle = (id: string) => setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
+  // One row is open by default (the first cable's) wherever the cutting is edited on the page.
+  const [expanded, setExpanded] = useState<Record<string, boolean>>(() => (cutting && lines[0] ? { [lines[0].id]: true } : {}));
   const mover = useLineMove(lines, onReorder, canEdit);
+  const [unsaved, setUnsaved] = useState<Record<string, boolean>>({});
+  const [discardId, setDiscardId] = useState<string | null>(null);
+  const anyUnsaved = Object.values(unsaved).some(Boolean);
+  const reportUnsaved = cutting?.onUnsavedChange;
+  useEffect(() => {
+    reportUnsaved?.(anyUnsaved);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anyUnsaved]);
+  // Read straight from a ref, so a click right after an edit still sees that the row holds unsaved changes.
+  const unsavedRef = useRef<Record<string, boolean>>({});
+  const setLineUnsaved = useCallback((id: string, value: boolean) => {
+    if (Boolean(unsavedRef.current[id]) === value) return;
+    unsavedRef.current = { ...unsavedRef.current, [id]: value };
+    setUnsaved(unsavedRef.current);
+  }, []);
+  /** Closing a row that holds unsaved changes asks first. */
+  const closeRow = (id: string) => (unsavedRef.current[id] ? setDiscardId(id) : setExpanded((prev) => ({ ...prev, [id]: false })));
+  const toggle = (id: string) => (expanded[id] ? closeRow(id) : setExpanded((prev) => ({ ...prev, [id]: true })));
+  /** The "Cutting & Drums" button: opens the cable's row and puts the cursor in its required length. */
+  const openCuttingRow = (line: TechnicalLine) => {
+    setExpanded((prev) => ({ ...prev, [line.id]: true }));
+    window.setTimeout(() => {
+      const box = document.querySelector<HTMLInputElement>(`[data-testid="techquote-cutting-row"][data-line-id="${line.id}"] [data-testid="techquote-cutting-required"]`);
+      box?.scrollIntoView?.({ block: 'nearest' });
+      box?.focus?.();
+    }, 0);
+  };
 
   if (lines.length === 0) {
     return (
@@ -200,6 +248,9 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
   }
 
   return (
+    <>
+    {/* The wrapper is the size container the open rows measure their width against (cqw); the discard question below sits outside it. */}
+    <div className="[container-type:inline-size]">
     <div className="overflow-x-auto border border-[#ccdcec]">
       <p className="sr-only" aria-live="polite" data-testid="techquote-move-announcement">
         {mover.announcement}
@@ -210,7 +261,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
             {mover.active && <th className="w-8" aria-label="Move" />}
             <th className="w-8" aria-label="Expand" />
             {COLUMNS.map((c, i) => (
-              <th key={`${c}-${i}`} className="whitespace-nowrap text-left">{c}</th>
+              <th key={`${c}-${i}`} className="text-left">{c}</th>
             ))}
           </tr>
         </thead>
@@ -248,7 +299,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                     </button>
                   </td>
-                  <td className="min-w-[260px]">
+                  <td className="min-w-[180px]">
                     <div className="flex flex-wrap items-center gap-1.5 font-semibold text-[#002f60]">
                       {line.isCustom ? (
                         <span className="inline-flex border border-[#f05335] px-1.5 py-0.5 text-[11px] font-semibold text-[#f05335]" title="Not in the Cable Master">
@@ -280,7 +331,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       {line.weightKgPerKm != null && <span className="border border-slate-200 bg-slate-50 px-1.5 py-0.5">{line.weightKgPerKm} kg/km</span>}
                     </div>
                   </td>
-                  <td className="w-[110px] tabular-nums">
+                  <td className="w-[96px] tabular-nums">
                     {canEdit ? (
                       <InlineEdit
                         type="number"
@@ -307,13 +358,13 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                     </div>
                     {rows.length > 0 && <div className="text-[11px] tabular-nums text-slate-500">{formatMetres(progress.cutM)} cut</div>}
                   </td>
-                  <td className="min-w-[180px]">
+                  <td className="min-w-[130px]">
                     <div className="space-y-1.5">
                       <div>
                         {line.technicalOffer ? (
                           <div className="space-y-0.5">
                             <span className="inline-flex items-center border border-green-600 px-1.5 py-0.5 text-[11px] font-semibold text-green-700">TDS Uploaded</span>
-                            <div className="max-w-[180px] truncate text-[11px] text-slate-600" title={line.technicalOffer.fileName}>
+                            <div className="max-w-[140px] truncate text-[11px] text-slate-600" title={line.technicalOffer.fileName}>
                               {line.technicalOffer.fileName}
                             </div>
                           </div>
@@ -326,18 +377,27 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                           <span className="inline-flex items-center border border-[#0050a2] bg-[#eef5fc] px-1.5 py-0.5 text-[11px] font-semibold text-[#0050a2]" title="Visible to Technical Office and Costing only (hidden from Sales)">
                             Tech Sheet (Costing)
                           </span>
-                          <div className="max-w-[180px] truncate text-[11px] text-slate-600" title={line.technicalSheet.fileName}>
+                          <div className="max-w-[140px] truncate text-[11px] text-slate-600" title={line.technicalSheet.fileName}>
                             {line.technicalSheet.fileName}
                           </div>
                         </div>
                       )}
                     </div>
                   </td>
-                  <td className="whitespace-nowrap">
-                    <div className="flex flex-wrap items-center gap-1">
-                      <button type="button" className="eq-btn2 font-semibold" onClick={() => onOpenCutting(line)} disabled={busy} data-testid="techquote-open-cutting">
-                        Cutting &amp; Drums
-                      </button>
+                  <td>
+                    <div className="flex flex-wrap items-center gap-1 [&_.eq-btn2]:!whitespace-normal [&_.eq-btn2]:!px-2 [&_.eq-btn2]:text-left">
+                      {(cutting || onOpenCutting) && (
+                        <button
+                          type="button"
+                          className="eq-btn2 font-semibold"
+                          onClick={() => (cutting ? openCuttingRow(line) : onOpenCutting?.(line))}
+                          disabled={busy}
+                          title={cutting ? 'Open the cutting lengths and drums of this cable under it' : undefined}
+                          data-testid="techquote-open-cutting"
+                        >
+                          Cutting &amp; Drums
+                        </button>
+                      )}
                       {line.technicalOffer && (
                         <button type="button" className="eq-btn2 inline-flex items-center gap-1" title="Download the technical offer (TDS)" aria-label={`Download TDS of line ${line.lineNumber}`} onClick={() => onDownloadTds(line)}>
                           <Download className="h-3.5 w-3.5" /> TDS
@@ -433,7 +493,9 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                   <tr>
                     {mover.active && <td />}
                     <td />
-                    <td colSpan={COLUMNS.length} className="bg-white p-3 space-y-3">
+                    <td colSpan={COLUMNS.length} className="bg-white p-3">
+                      {/* One block as wide as the visible grid: a wide drum table scrolls inside it, and the row's Save and Cancel stay in view. */}
+                      <div className="space-y-3 overflow-x-auto" style={{ width: 'calc(100cqw - 8rem)' }} data-testid="techquote-open-row-body">
                       <div className="grid grid-cols-1 gap-3 border border-[#e2ebf5] bg-[#f8fbff] p-2.5 md:grid-cols-2">
                         <label className="block text-[11px] font-semibold text-slate-600">
                           Description 2
@@ -466,8 +528,23 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                           </div>
                         </label>
                       </div>
+                      {cutting && (
+                        <TechQuoteCuttingRow
+                          token={cutting.token}
+                          inquiryId={cutting.inquiryId}
+                          line={line}
+                          drumMaster={cutting.drumMaster}
+                          canEdit={canEdit}
+                          busy={busy}
+                          readOnlyReason={cutting.readOnlyReason}
+                          onUpdated={cutting.onUpdated}
+                          onDirtyChange={setLineUnsaved}
+                          onRequestClose={() => closeRow(line.id)}
+                        />
+                      )}
                       <TechQuoteDrumRows line={line} drums={drums} />
                       {renderLineExtra?.(line)}
+                      </div>
                     </td>
                   </tr>
                 )}
@@ -477,5 +554,36 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
         </tbody>
       </table>
     </div>
+    </div>
+      {discardId && (
+        <Modal
+          open
+          onClose={() => setDiscardId(null)}
+          title="Discard the unsaved changes?"
+          footer={
+            <>
+              <button type="button" className="eq-btn2" onClick={() => setDiscardId(null)} data-testid="techquote-discard-keep">
+                Keep editing
+              </button>
+              <button
+                type="button"
+                className="eq-btn border-red-700 bg-red-700 hover:bg-red-800"
+                onClick={() => {
+                  setExpanded((prev) => ({ ...prev, [discardId]: false }));
+                  setDiscardId(null);
+                }}
+                data-testid="techquote-discard-confirm"
+              >
+                Discard changes
+              </button>
+            </>
+          }
+        >
+          <p className="text-[13px] text-slate-700" data-testid="techquote-discard-message">
+            Line {lines.find((l) => l.id === discardId)?.lineNumber ?? ''} has cutting lengths or drums that are not saved. Closing the row loses them.
+          </p>
+        </Modal>
+      )}
+    </>
   );
 };
