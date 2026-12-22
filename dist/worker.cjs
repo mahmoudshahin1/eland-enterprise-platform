@@ -562,12 +562,6 @@ var init_jobQueue = __esm({
   }
 });
 
-// src/domain/v2AdvancedCableSearch.ts
-var init_v2AdvancedCableSearch = __esm({
-  "src/domain/v2AdvancedCableSearch.ts"() {
-  }
-});
-
 // src/platform/audit/auditLogService.ts
 function readStore() {
   if (typeof window === "undefined") return memoryStore;
@@ -610,6 +604,12 @@ var init_auditLogService = __esm({
     AUDIT_LOCAL_IS_AUTHORITATIVE = false;
     STORAGE_KEY = AUDIT_STORAGE_KEY;
     memoryStore = [];
+  }
+});
+
+// src/domain/v2AdvancedCableSearch.ts
+var init_v2AdvancedCableSearch = __esm({
+  "src/domain/v2AdvancedCableSearch.ts"() {
   }
 });
 
@@ -938,7 +938,7 @@ var init_customCableBom = __esm({
 });
 
 // src/server/bomConflictGovernanceService.ts
-function requirePrisma4() {
+function requirePrisma5() {
   const prisma2 = getPrisma();
   if (!prisma2) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma2;
@@ -1137,7 +1137,7 @@ function mapObservationToInventoryRow(obs, sourceCableBomLineCount, governedBomL
   };
 }
 async function buildBomConflictGovernanceRegister(options) {
-  const prisma2 = requirePrisma4();
+  const prisma2 = requirePrisma5();
   const assessedAt = (/* @__PURE__ */ new Date()).toISOString();
   const observations = await prisma2.bomDuplicateObservation.findMany({
     where: { conflictId: { startsWith: OFFICIAL_BOM_CONFLICT_ID_PREFIX } },
@@ -1823,13 +1823,13 @@ __export(governanceRepository_exports, {
   validateBomImportConflictPreservation: () => validateBomImportConflictPreservation,
   validateBulkEngineeringMappings: () => validateBulkEngineeringMappings
 });
-function requirePrisma5() {
+function requirePrisma6() {
   const prisma2 = getPrisma();
   if (!prisma2) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma2;
 }
 async function upsertEngineeringMappingsForAllCables() {
-  const prisma2 = requirePrisma5();
+  const prisma2 = requirePrisma6();
   const cables = await prisma2.cableMaster.findMany({ orderBy: { materialNumber: "asc" } });
   let complete = 0;
   let partial = 0;
@@ -1869,7 +1869,7 @@ async function upsertEngineeringMappingsForAllCables() {
   return { total: cables.length, complete, partial, missing };
 }
 async function stampOfficialImportedMasterValidation(input) {
-  const prisma2 = requirePrisma5();
+  const prisma2 = requirePrisma6();
   const officialSource = isOfficialEnergyaCableMasterSource(input.sourceFile);
   const identities = [
     ...new Set(input.materialNumbers.map((m2) => m2.trim()).filter((m2) => isOfficialImportedCableIdentity(m2)))
@@ -1877,7 +1877,7 @@ async function stampOfficialImportedMasterValidation(input) {
   if (!identities.length) return { stamped: 0, skipped: 0 };
   let stamped = 0;
   let skipped = 0;
-  const actorName2 = actorLabel(input.actor);
+  const actorName2 = actorLabel2(input.actor);
   const sourceRef2 = `APPROVED_MD_IMPORT:${input.batchNumber || input.sourceFile || "Energya Cable Master Data.xlsx"}`;
   for (const materialNumber of identities) {
     const cable = await prisma2.cableMaster.findUnique({ where: { materialNumber } });
@@ -1996,7 +1996,7 @@ async function stampOfficialImportedMasterValidation(input) {
   return { stamped, skipped };
 }
 async function stampExistingOfficialImportedCables(actor) {
-  const prisma2 = requirePrisma5();
+  const prisma2 = requirePrisma6();
   const cables = await prisma2.cableMaster.findMany({
     where: { status: "ACTIVE" },
     select: { materialNumber: true }
@@ -2009,7 +2009,7 @@ async function stampExistingOfficialImportedCables(actor) {
   });
 }
 async function listEngineeringMappings(filter) {
-  const prisma2 = requirePrisma5();
+  const prisma2 = requirePrisma6();
   const andList = [{ isCurrent: true }];
   if (filter?.status) andList.push({ mappingStatus: filter.status });
   if (filter?.workflowStatus) andList.push({ status: filter.workflowStatus });
@@ -2052,7 +2052,7 @@ async function listEngineeringMappings(filter) {
   return rows.map(mappingReportRow);
 }
 async function getEngineeringMappingDetail(materialNumber) {
-  const prisma2 = requirePrisma5();
+  const prisma2 = requirePrisma6();
   const current = await prisma2.cableEngineeringMapping.findFirst({
     where: { materialNumber, isCurrent: true },
     include: { cable: true }
@@ -2070,7 +2070,7 @@ async function getEngineeringMappingDetail(materialNumber) {
   };
 }
 async function updateEngineeringMappingDraft(materialNumber, input, actor) {
-  const prisma2 = requirePrisma5();
+  const prisma2 = requirePrisma6();
   const current = await prisma2.cableEngineeringMapping.findFirst({
     where: { materialNumber, isCurrent: true },
     include: { cable: true }
@@ -2198,7 +2198,7 @@ async function updateEngineeringMappingDraft(materialNumber, input, actor) {
   return mappingReportRow(resultRecord);
 }
 async function processMappingWorkflowAction(materialNumber, action, options, actor) {
-  const prisma2 = requirePrisma5();
+  const prisma2 = requirePrisma6();
   const current = await prisma2.cableEngineeringMapping.findFirst({
     where: { materialNumber, isCurrent: true },
     include: { cable: true }
@@ -2297,7 +2297,7 @@ async function processMappingWorkflowAction(materialNumber, action, options, act
   }
   return mappingReportRow(updated);
 }
-function actorLabel(actor) {
+function actorLabel2(actor) {
   return actor.name || actor.email || actor.id || "SYSTEM_COSTING";
 }
 function promoteSourceAttributesToApproved(attributes) {
@@ -2307,7 +2307,7 @@ function promoteSourceAttributesToApproved(attributes) {
 async function writeMappingAudit(input) {
   appendAudit({
     actorId: input.actor.id,
-    actorName: actorLabel(input.actor),
+    actorName: actorLabel2(input.actor),
     entity: "CableEngineeringMapping",
     entityId: `${input.materialNumber}-V${input.revision}`,
     action: input.action,
@@ -2320,7 +2320,7 @@ async function writeMappingAudit(input) {
     await prismaAudit.auditEvent.create({
       data: {
         actorId: input.actor.id,
-        actorName: actorLabel(input.actor),
+        actorName: actorLabel2(input.actor),
         entity: "CableEngineeringMapping",
         entityId: `${input.materialNumber}-V${input.revision}`,
         action: input.action,
@@ -2344,7 +2344,7 @@ function engineeringMappingCostingSteps(status) {
   return { create, alreadyApproved: false, submit, approve: validateWorkflowTransition(beforeApproval, "APPROVED").valid };
 }
 async function ensureEngineeringMappingApprovedForCosting(materialNumber, actor, options = {}) {
-  const prisma2 = requirePrisma5();
+  const prisma2 = requirePrisma6();
   const cable = await prisma2.cableMaster.findUnique({ where: { materialNumber } });
   if (!cable) {
     return { status: "SKIPPED", reason: "CABLE_NOT_FOUND", autoApproved: false, created: false };
@@ -2395,7 +2395,7 @@ async function ensureEngineeringMappingApprovedForCosting(materialNumber, actor,
         specialAdditives: cable.specialAdditives,
         attributes,
         suggested,
-        createdBy: actorLabel(actor)
+        createdBy: actorLabel2(actor)
       }
     });
     created = true;
@@ -2418,7 +2418,7 @@ async function ensureEngineeringMappingApprovedForCosting(materialNumber, actor,
       where: { id: current.id },
       data: {
         status: "SUBMITTED",
-        submittedBy: actorLabel(actor),
+        submittedBy: actorLabel2(actor),
         submittedAt: /* @__PURE__ */ new Date()
       }
     });
@@ -2441,7 +2441,7 @@ async function ensureEngineeringMappingApprovedForCosting(materialNumber, actor,
     where: { id: current.id },
     data: {
       status: "APPROVED",
-      approvedBy: actorLabel(actor),
+      approvedBy: actorLabel2(actor),
       approvedAt: /* @__PURE__ */ new Date(),
       family: current.family ?? cable.family,
       voltage: current.voltage ?? cable.voltage,
@@ -2474,7 +2474,7 @@ ${autoComment}` : autoComment,
   return { status: "READY", mappingId: current.id, autoApproved: true, created };
 }
 async function upsertGovernedBomFromSource(materialNumber, actorName2, decisionReference) {
-  const prisma2 = requirePrisma5();
+  const prisma2 = requirePrisma6();
   const unresolved = await prisma2.bomDuplicateObservation.count({
     where: { cableMaterialNumber: materialNumber, investigationStatus: { not: "APPROVED" } }
   });
@@ -2514,7 +2514,7 @@ async function upsertGovernedBomFromSource(materialNumber, actorName2, decisionR
 }
 async function approveCustomCableForCosting(materialNumber, actor, requestNumber) {
   const mapping = await ensureEngineeringMappingApprovedForCosting(materialNumber, actor);
-  const governedBomLines = await upsertGovernedBomFromSource(materialNumber, actorLabel(actor), `Custom cable request ${requestNumber}`);
+  const governedBomLines = await upsertGovernedBomFromSource(materialNumber, actorLabel2(actor), `Custom cable request ${requestNumber}`);
   return { mappingStatus: mapping.status, governedBomLines };
 }
 function attrMap(attributes) {
@@ -2571,7 +2571,7 @@ function mappingReportRow(row) {
   };
 }
 async function engineeringMappingCounts() {
-  const prisma2 = requirePrisma5();
+  const prisma2 = requirePrisma6();
   const official = { dataSource: { contains: "Cable List" }, isCurrent: true };
   const [total, complete, partial, missing, bdr, approved, draft, underReview, rejected] = await Promise.all([
     prisma2.cableEngineeringMapping.count({ where: official }),
@@ -2597,7 +2597,7 @@ async function engineeringMappingCounts() {
   };
 }
 async function seedBomConflictRegister() {
-  const prisma2 = requirePrisma5();
+  const prisma2 = requirePrisma6();
   const observations = await prisma2.bomDuplicateObservation.findMany({
     orderBy: [{ cableMaterialNumber: "asc" }, { rawMaterialCode: "asc" }]
   });
@@ -2643,7 +2643,7 @@ async function seedBomConflictRegister() {
   return { registerRows: observations.length };
 }
 async function listBomConflictRegister(filter) {
-  const prisma2 = requirePrisma5();
+  const prisma2 = requirePrisma6();
   const andList = [{ conflictId: { startsWith: "BOM-CONF-" } }];
   if (filter?.investigationStatus) andList.push({ investigationStatus: filter.investigationStatus });
   if (filter?.classification) andList.push({ classification: filter.classification });
@@ -2704,7 +2704,7 @@ async function listBomConflictRegister(filter) {
   }));
 }
 async function processBomGovernanceWorkflowAction(conflictId, action, input, actor) {
-  const prisma2 = requirePrisma5();
+  const prisma2 = requirePrisma6();
   const current = await prisma2.bomDuplicateObservation.findUnique({ where: { conflictId } });
   if (!current) {
     const err = new Error(`BOM Conflict ${conflictId} not found.`);
@@ -2894,7 +2894,7 @@ async function classifyBomConflict(conflictId, input) {
   );
 }
 async function bomConflictCounts() {
-  const prisma2 = requirePrisma5();
+  const prisma2 = requirePrisma6();
   const official = { conflictId: { startsWith: "BOM-CONF-" } };
   const [
     totalSourceRows,
@@ -2936,7 +2936,7 @@ async function bomConflictCounts() {
   };
 }
 async function evaluateCableCostingReadiness(materialNumber, costingDate = /* @__PURE__ */ new Date()) {
-  const prisma2 = requirePrisma5();
+  const prisma2 = requirePrisma6();
   const cables = await prisma2.cableMaster.findMany({
     where: materialNumber ? { materialNumber } : { status: "ACTIVE" },
     select: { materialNumber: true, description: true, family: true },
@@ -3083,7 +3083,7 @@ async function evaluateCableCostingReadiness(materialNumber, costingDate = /* @_
   return readinessList;
 }
 async function validateBulkEngineeringMappings(materialNumbers) {
-  const prisma2 = requirePrisma5();
+  const prisma2 = requirePrisma6();
   const [parameters, compatibility, mappings] = await Promise.all([
     prisma2.cableParameter.findMany({ where: { status: "ACTIVE" } }),
     prisma2.parameterCompatibility.findMany(),
@@ -3186,7 +3186,7 @@ async function processBulkWorkflowAction(materialNumbers, action, options, actor
   };
 }
 async function importEngineeringMappingsFromRows(rows, sourceFile, actor) {
-  const prisma2 = requirePrisma5();
+  const prisma2 = requirePrisma6();
   const [cables, parameters, compatibility] = await Promise.all([
     prisma2.cableMaster.findMany({ select: { materialNumber: true, description: true } }),
     prisma2.cableParameter.findMany({ where: { status: "ACTIVE" } }),
@@ -3230,7 +3230,7 @@ function isSyntheticCostingRawMaterialCode(code) {
   return /^I\d+-RM-/.test(normalized) || /^I\d+_TEST/.test(normalized) || normalized.startsWith("TEST-") || normalized.startsWith("TEST_");
 }
 async function listGovernedRawMaterialPrices(filter) {
-  const prisma2 = requirePrisma5();
+  const prisma2 = requirePrisma6();
   const where = {};
   if (filter?.rawMaterialCode) where.rawMaterialCode = filter.rawMaterialCode.toUpperCase();
   if (filter?.workflowStatus) where.workflowStatus = filter.workflowStatus;
@@ -3272,7 +3272,7 @@ async function listGovernedRawMaterialPrices(filter) {
   }));
 }
 async function createRawMaterialPriceDraft(input, actor) {
-  const prisma2 = requirePrisma5();
+  const prisma2 = requirePrisma6();
   const [rms, existingPrices] = await Promise.all([
     prisma2.rawMaterial.findMany({ select: { code: true } }),
     prisma2.rawMaterialPrice.findMany()
@@ -3326,7 +3326,7 @@ async function createRawMaterialPriceDraft(input, actor) {
   return created;
 }
 async function processPriceWorkflowAction(priceId, action, options, actor) {
-  const prisma2 = requirePrisma5();
+  const prisma2 = requirePrisma6();
   const current = await prisma2.rawMaterialPrice.findUnique({
     where: { id: priceId },
     include: { rawMaterial: true }
@@ -3443,7 +3443,7 @@ async function processBulkPriceApprove(ids, actor) {
   const approved = [];
   const skipped = [];
   const failed = [];
-  const prisma2 = requirePrisma5();
+  const prisma2 = requirePrisma6();
   for (const id of unique3) {
     const current = await prisma2.rawMaterialPrice.findUnique({ where: { id } });
     if (!current) {
@@ -3476,7 +3476,7 @@ async function processBulkPriceApprove(ids, actor) {
   };
 }
 async function rawMaterialPriceReadiness(costingDate = /* @__PURE__ */ new Date()) {
-  const prisma2 = requirePrisma5();
+  const prisma2 = requirePrisma6();
   const [rms, approvedPrices] = await Promise.all([
     prisma2.rawMaterial.findMany({
       include: { prices: { orderBy: { createdAt: "desc" } } },
@@ -5163,6 +5163,54 @@ init_db();
 // src/services/drumMasterService.ts
 var XLSX = __toESM(require("xlsx"), 1);
 
+// src/server/serverAudit.ts
+init_db();
+init_auditLogService();
+function auditEventData(input) {
+  return {
+    actorId: input.actorId ?? null,
+    actorName: input.actorName ?? null,
+    entity: input.entity,
+    entityId: input.entityId,
+    action: input.action,
+    oldValue: input.oldValue === void 0 ? void 0 : input.oldValue,
+    newValue: input.newValue === void 0 ? void 0 : input.newValue,
+    message: input.message ?? null
+  };
+}
+async function appendServerAuditTx(tx, input) {
+  if (!tx?.auditEvent?.create) {
+    throw new Error("appendServerAuditTx requires a Prisma client or transaction.");
+  }
+  await tx.auditEvent.create({ data: auditEventData(input) });
+}
+var AUDIT_MIGRATION_NOTE = {
+  authoritative: "AuditEvent (PostgreSQL) \u2014 AUTHORITATIVE_SERVER_AUDIT",
+  compatibility: `${AUDIT_STORAGE_KEY} (${AUDIT_LS_CLASS})`,
+  localIsAuthoritative: AUDIT_LOCAL_IS_AUTHORITATIVE,
+  migratePath: [
+    "1. All server mutations call appendServerAudit / appendServerAuditTx (same AuditEvent construction)",
+    "2. Admin/UI reads use /api/v2/audit/events or domain audit APIs \u2014 never LS as authority",
+    "3. Empty PostgreSQL audit history does not resurrect legacy telemetry",
+    "4. Retire client appendAudit for domain events only after explicit cleanup decision"
+  ]
+};
+
+// src/server/packing/packingAuth.ts
+init_db();
+
+// src/server/packing/packingCatalogRepository.ts
+var NO_PALLET_SETTING = {
+  versionNo: 0,
+  maxStackHeightMm: Number.POSITIVE_INFINITY,
+  footprintLengthMm: null,
+  footprintWidthMm: null,
+  footprintStatus: "PENDING_APPROVAL",
+  emptyWeightKg: null,
+  ownHeightMm: null,
+  maxPayloadKg: null
+};
+
 // src/domain/customerCableCatalog.ts
 init_v2AdvancedCableSearch();
 var CONDUCTOR_TOKEN = {
@@ -5519,18 +5567,6 @@ function normaliseColourList(value) {
 
 // src/domain/cableLibrary/cableParameters.ts
 var PAIR = String.raw`(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)`;
-
-// src/server/packing/packingCatalogRepository.ts
-var NO_PALLET_SETTING = {
-  versionNo: 0,
-  maxStackHeightMm: Number.POSITIVE_INFINITY,
-  footprintLengthMm: null,
-  footprintWidthMm: null,
-  footprintStatus: "PENDING_APPROVAL",
-  emptyWeightKg: null,
-  ownHeightMm: null,
-  maxPayloadKg: null
-};
 
 // src/server/quotationFlowNotifications.ts
 var TECHNICAL_OFFICE_ROLES = [...TECHNICAL_OFFICE_ROLE_CODES];
@@ -6046,7 +6082,7 @@ var PersistenceUnavailableError = class extends Error {
     this.name = "PersistenceUnavailableError";
   }
 };
-function requirePrisma6() {
+function requirePrisma7() {
   const prisma2 = getPrisma();
   if (!prisma2) throw new PersistenceUnavailableError();
   return prisma2;
@@ -6054,7 +6090,7 @@ function requirePrisma6() {
 var BACKFILL_FIELDS = [...CABLE_CONSTRUCTION_FILL_KEYS, "coreColour", "sheathColour"];
 var DERIVED_FIELDS = BACKFILL_FIELDS;
 async function backfillCableConstructionFromDescriptions(options = {}) {
-  const prisma2 = requirePrisma6();
+  const prisma2 = requirePrisma7();
   const rows = await prisma2.cableMaster.findMany({
     select: {
       materialNumber: true,
@@ -6155,7 +6191,7 @@ function cableSheetWriteData(input) {
   };
 }
 async function persistImportTransaction(args) {
-  const prisma2 = requirePrisma6();
+  const prisma2 = requirePrisma7();
   const existingCommit = args.batch.idempotencyKey ? await prisma2.importBatch.findUnique({ where: { idempotencyKey: args.batch.idempotencyKey }, select: { status: true } }) : await prisma2.importBatch.findUnique({ where: { batchNumber: args.batch.batchNumber }, select: { status: true } });
   if (existingCommit?.status === "COMMITTED") return;
   if (args.batch.errorCount > 0 || args.batch.status === "REJECTED") {
@@ -7019,7 +7055,7 @@ init_db();
 var COSTING_SCRAP_SEQUENCE_PREFIX = "SC";
 var COSTING_FORMULA_SEQUENCE_PREFIX = "FM";
 var COSTING_FX_SEQUENCE_PREFIX = "FX";
-function requirePrisma7() {
+function requirePrisma8() {
   const prisma2 = getPrisma();
   if (!prisma2) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma2;
@@ -7067,7 +7103,7 @@ async function maxExistingSerial(tx, prefix, yearFull) {
   return max;
 }
 async function allocateNextCostingDocumentCode(prefix, now = /* @__PURE__ */ new Date()) {
-  const prisma2 = requirePrisma7();
+  const prisma2 = requirePrisma8();
   const year = now.getFullYear();
   const p = prefix.toUpperCase();
   return prisma2.$transaction(async (tx) => {
@@ -7088,7 +7124,7 @@ async function allocateNextCostingDocumentCode(prefix, now = /* @__PURE__ */ new
 async function noteIssuedCostingDocumentCode(code) {
   const parsed = parseCostingDocumentCode(code);
   if (!parsed) return;
-  const prisma2 = requirePrisma7();
+  const prisma2 = requirePrisma8();
   const current = await prisma2.costingDocumentSequence.findUnique({
     where: { prefix_year: { prefix: parsed.prefix, year: parsed.year } }
   });
@@ -7160,20 +7196,20 @@ function buyRateData(value) {
   if (value === void 0) return {};
   return { buyRate: value === null ? null : new import_client3.Prisma.Decimal(String(value)) };
 }
-function requirePrisma8() {
+function requirePrisma9() {
   const prisma2 = getPrisma();
   if (!prisma2) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma2;
 }
-function actorLabel2(actor) {
+function actorLabel3(actor) {
   return actor.name || actor.email || actor.id || "system";
 }
 async function appendFxAudit(entityId, action, actor, oldValue, newValue, message) {
-  const prisma2 = requirePrisma8();
+  const prisma2 = requirePrisma9();
   await prisma2.auditEvent.create({
     data: {
       actorId: actor.id,
-      actorName: actorLabel2(actor),
+      actorName: actorLabel3(actor),
       entity: "CostingExchangeRate",
       entityId,
       action,
@@ -7184,7 +7220,7 @@ async function appendFxAudit(entityId, action, actor, oldValue, newValue, messag
   });
 }
 async function createCostingExchangeRate(data, actor) {
-  const prisma2 = requirePrisma8();
+  const prisma2 = requirePrisma9();
   const buyRate = buyRateOrThrow(data.buyRate);
   const fromCurrency = normalizeCostingCurrency(data.fromCurrency);
   const toCurrency = normalizeCostingCurrency(data.toCurrency);
@@ -7224,7 +7260,7 @@ async function createCostingExchangeRate(data, actor) {
           sourceReference: data.sourceReference,
           changeNotes: data.changeNotes,
           workflowStatus: "DRAFT",
-          createdBy: actorLabel2(actor)
+          createdBy: actorLabel3(actor)
         }
       });
       await appendFxAudit(created.id, "COSTING_EXCHANGE_RATE_CREATED", actor, void 0, { code });
@@ -7239,7 +7275,7 @@ async function createCostingExchangeRate(data, actor) {
   throw lastError;
 }
 async function transitionExchangeRate(id, from, to, actor) {
-  const prisma2 = requirePrisma8();
+  const prisma2 = requirePrisma9();
   const existing = await prisma2.costingExchangeRate.findUnique({ where: { id } });
   if (!existing) {
     const err = new Error("Exchange rate not found.");
@@ -7254,18 +7290,18 @@ async function transitionExchangeRate(id, from, to, actor) {
   const workflowStatus = to === "VALIDATED" ? "VALIDATION" : to;
   const stamp = {
     workflowStatus,
-    updatedBy: actorLabel2(actor)
+    updatedBy: actorLabel3(actor)
   };
   if (to === "SUBMITTED") {
-    stamp.submittedBy = actorLabel2(actor);
+    stamp.submittedBy = actorLabel3(actor);
     stamp.submittedAt = /* @__PURE__ */ new Date();
   }
   if (to === "VALIDATED") {
-    stamp.validatedBy = actorLabel2(actor);
+    stamp.validatedBy = actorLabel3(actor);
     stamp.validatedAt = /* @__PURE__ */ new Date();
   }
   if (to === "APPROVED") {
-    stamp.approvedBy = actorLabel2(actor);
+    stamp.approvedBy = actorLabel3(actor);
     stamp.approvedAt = /* @__PURE__ */ new Date();
   }
   if (to === "ACTIVE") {
@@ -7423,16 +7459,16 @@ function parseLmeOfficialPriceTable(text) {
 }
 
 // src/server/marketMetalImportRepository.ts
-function requirePrisma9() {
+function requirePrisma10() {
   const prisma2 = getPrisma();
   if (!prisma2) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma2;
 }
-function actorLabel3(actor) {
+function actorLabel4(actor) {
   return actor.name || actor.email || actor.id || "system";
 }
 async function createMarketMetalImport(input, actor) {
-  const prisma2 = requirePrisma9();
+  const prisma2 = requirePrisma10();
   const extracted = input.tableText?.trim() ? parseLmeOfficialPriceTable(input.tableText) : { sheetDate: null, confidence: "LOW", rows: [] };
   const image = input.imageBase64 ? Buffer.from(input.imageBase64, "base64") : null;
   const stored = image ? await writeStoredFile(actor, { fileName: input.sourceFileName || "market-metal-import.bin", mimeType: input.mimeType || "application/octet-stream", content: image }) : null;
@@ -7446,7 +7482,7 @@ async function createMarketMetalImport(input, actor) {
       extractedJson: extracted,
       quoteDate: extracted.sheetDate ? new Date(extracted.sheetDate) : null,
       confidence: extracted.confidence,
-      createdBy: actorLabel3(actor),
+      createdBy: actorLabel4(actor),
       rows: {
         create: await rowsForExtract(extracted.rows)
       }
@@ -7456,7 +7492,7 @@ async function createMarketMetalImport(input, actor) {
   return batch;
 }
 async function rowsForExtract(rows) {
-  const prisma2 = requirePrisma9();
+  const prisma2 = requirePrisma10();
   const instruments = await prisma2.marketMetalInstrument.findMany();
   const byCode = new Map(instruments.map((row) => [row.code, row]));
   return rows.flatMap((row) => {
@@ -7476,14 +7512,14 @@ async function rowsForExtract(rows) {
 }
 
 // src/server/market/marketPriceStore.ts
-function requirePrisma10() {
+function requirePrisma11() {
   const prisma2 = getPrisma();
   if (!prisma2) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma2;
 }
 var utcDay = (day) => /* @__PURE__ */ new Date(`${day}T00:00:00Z`);
 async function changeStatus(change) {
-  const prisma2 = requirePrisma10();
+  const prisma2 = requirePrisma11();
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const row = await prisma2.adminSetting.findUnique({ where: { key: MARKET_PRICE_STATUS_KEY } });
     const next = change(readMarketPriceStatus(row?.valueJson));
@@ -7508,7 +7544,7 @@ async function changeStatus(change) {
 }
 var prismaMarketPriceStore = {
   async readStatus() {
-    const row = await requirePrisma10().adminSetting.findUnique({ where: { key: MARKET_PRICE_STATUS_KEY } });
+    const row = await requirePrisma11().adminSetting.findUnique({ where: { key: MARKET_PRICE_STATUS_KEY } });
     return readMarketPriceStatus(row?.valueJson);
   },
   claimRun(kind, now, leaseMs) {
@@ -7525,7 +7561,7 @@ var prismaMarketPriceStore = {
   // is not fetched again as a new draft. The rate table has no REJECTED state; a rate a Costing manager takes out of
   // use stays stored, so its value is not drafted again either (as a rejected LME import below).
   async fxRateStored(draft) {
-    const rows = await requirePrisma10().costingExchangeRate.findMany({
+    const rows = await requirePrisma11().costingExchangeRate.findMany({
       where: { fromCurrency: draft.fromCurrency, toCurrency: draft.toCurrency, effectiveFrom: utcDay(draft.effectiveFrom) }
     });
     return fxDraftAlreadyStored(rows.map((r) => ({ rate: r.rate, buyRate: storedBuyRate(r) })), draft);
@@ -7549,14 +7585,14 @@ var prismaMarketPriceStore = {
   // Any state of the import and its rows, REJECTED included, as for rates: a rejected LME import is not fetched again
   // as a new draft for the same date and prices, so a Costing manager's rejection sticks.
   async metalPricesStored(draft) {
-    const rows = await requirePrisma10().marketMetalPrice.findMany({
+    const rows = await requirePrisma11().marketMetalPrice.findMany({
       where: { quoteDate: utcDay(draft.date), instrument: { code: { in: ["COPPER", "ALUMINIUM"] } } },
       select: { importBatchId: true, cashAsk: true, instrument: { select: { code: true } } }
     });
     return metalDraftAlreadyStored(rows.map((r) => ({ importBatchId: r.importBatchId, instrumentCode: r.instrument.code, cashAsk: r.cashAsk })), draft);
   },
   async createMetalDraft(draft, actor) {
-    const instruments = await requirePrisma10().marketMetalInstrument.count({ where: { code: { in: ["COPPER", "ALUMINIUM"] } } });
+    const instruments = await requirePrisma11().marketMetalInstrument.count({ where: { code: { in: ["COPPER", "ALUMINIUM"] } } });
     if (instruments < 2) throw new Error("The LME instruments Copper and Aluminium are not set up in Master Data.");
     const batch = await createMarketMetalImport({ sourceFileName: draft.sourceName, mimeType: "text/plain", tableText: lmeTableText(draft) }, actor);
     return { id: batch.id };
@@ -8783,39 +8819,6 @@ async function buildRelations(batchId) {
 
 // src/server/importCenter/jobs.ts
 init_jobQueue();
-
-// src/server/serverAudit.ts
-init_db();
-init_auditLogService();
-function auditEventData(input) {
-  return {
-    actorId: input.actorId ?? null,
-    actorName: input.actorName ?? null,
-    entity: input.entity,
-    entityId: input.entityId,
-    action: input.action,
-    oldValue: input.oldValue === void 0 ? void 0 : input.oldValue,
-    newValue: input.newValue === void 0 ? void 0 : input.newValue,
-    message: input.message ?? null
-  };
-}
-async function appendServerAuditTx(tx, input) {
-  if (!tx?.auditEvent?.create) {
-    throw new Error("appendServerAuditTx requires a Prisma client or transaction.");
-  }
-  await tx.auditEvent.create({ data: auditEventData(input) });
-}
-var AUDIT_MIGRATION_NOTE = {
-  authoritative: "AuditEvent (PostgreSQL) \u2014 AUTHORITATIVE_SERVER_AUDIT",
-  compatibility: `${AUDIT_STORAGE_KEY} (${AUDIT_LS_CLASS})`,
-  localIsAuthoritative: AUDIT_LOCAL_IS_AUTHORITATIVE,
-  migratePath: [
-    "1. All server mutations call appendServerAudit / appendServerAuditTx (same AuditEvent construction)",
-    "2. Admin/UI reads use /api/v2/audit/events or domain audit APIs \u2014 never LS as authority",
-    "3. Empty PostgreSQL audit history does not resurrect legacy telemetry",
-    "4. Retire client appendAudit for domain events only after explicit cleanup decision"
-  ]
-};
 
 // src/server/importCenter/batchService.ts
 var import_node_crypto5 = __toESM(require("node:crypto"), 1);
