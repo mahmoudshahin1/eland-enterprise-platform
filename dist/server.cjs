@@ -29062,7 +29062,7 @@ function normalizeAlarmApprovalLines(list) {
 function alarmApprovalMatches(stored, current) {
   return JSON.stringify(normalizeAlarmApprovalLines(asAlarmApprovalLineCodes(stored))) === JSON.stringify(normalizeAlarmApprovalLines(current));
 }
-var ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE, ALARM_FALLBACK_0PCT_MARGIN, ALARM_UNPRICED_RAW_MATERIAL, ALARM_DRUM_PRICE_MISSING, ALARM_BOM_UNIT_NOT_KG, ALARM_FX_NOT_CONFIGURED, ALARM_LME_NOT_PUBLISHED, ALARM_PACKING_NOT_PRICED, PRICING_ALARM_HARD_BLOCK_CODES, PRICING_ALARM_APPROVAL_REQUIRED_CODES, HARD_BLOCK_SET, APPROVAL_REQUIRED_SET, ALARM_LABELS, COST_GATE_CODE_TO_ALARM;
+var ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE, ALARM_FALLBACK_0PCT_MARGIN, ALARM_UNPRICED_RAW_MATERIAL, ALARM_DRUM_PRICE_MISSING, ALARM_BOM_UNIT_NOT_KG, ALARM_FX_NOT_CONFIGURED, ALARM_LME_NOT_PUBLISHED, ALARM_PACKING_NOT_PRICED, ALARM_PACKING_DRUM_NOT_PRICED, PRICING_ALARM_HARD_BLOCK_CODES, PRICING_ALARM_APPROVAL_REQUIRED_CODES, HARD_BLOCK_SET, APPROVAL_REQUIRED_SET, ALARM_LABELS, COST_GATE_CODE_TO_ALARM;
 var init_pricingAlarms = __esm({
   "src/domain/pricingAlarms.ts"() {
     ALARM_ZERO_MATERIAL_COST = "ZERO_MATERIAL_COST";
@@ -29074,6 +29074,7 @@ var init_pricingAlarms = __esm({
     ALARM_FX_NOT_CONFIGURED = "FX_NOT_CONFIGURED";
     ALARM_LME_NOT_PUBLISHED = "LME_NOT_PUBLISHED";
     ALARM_PACKING_NOT_PRICED = "PACKING_NOT_PRICED";
+    ALARM_PACKING_DRUM_NOT_PRICED = "PACKING_DRUM_NOT_PRICED";
     PRICING_ALARM_HARD_BLOCK_CODES = [ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE];
     PRICING_ALARM_APPROVAL_REQUIRED_CODES = [
       ALARM_FALLBACK_0PCT_MARGIN,
@@ -29094,7 +29095,8 @@ var init_pricingAlarms = __esm({
       [ALARM_BOM_UNIT_NOT_KG]: "A BOM line is not in kilograms.",
       [ALARM_FX_NOT_CONFIGURED]: "The exchange rate is not configured.",
       [ALARM_LME_NOT_PUBLISHED]: "The LME metal price has not been published.",
-      [ALARM_PACKING_NOT_PRICED]: "The chosen packing (spool or coil) has no price."
+      [ALARM_PACKING_NOT_PRICED]: "The chosen packing (spool or coil) has no price.",
+      [ALARM_PACKING_DRUM_NOT_PRICED]: "A drum chosen in the packing could not be priced: its number or length is not given."
     };
     COST_GATE_CODE_TO_ALARM = {
       MISSING_PRICE: ALARM_UNPRICED_RAW_MATERIAL,
@@ -35013,16 +35015,23 @@ var init_packingAlarms = __esm({
 });
 
 // src/domain/packing/packingCosting.ts
-function packingDrumPricingRows(planDrums, schedule) {
-  const out = [];
+function packingDrumPricing(planDrums, schedule) {
+  const rows = [];
+  const skipped = [];
   for (const d of planDrums) {
     const match = schedule.find((s2) => s2.drumCode === d.drumCode);
     const numberOfDrums = d.pieces ?? match?.numberOfDrums ?? null;
     const cuttingLengthM = d.pieceLengthM ?? match?.cuttingLengthM ?? null;
-    if (numberOfDrums === null || cuttingLengthM === null || !(numberOfDrums > 0) || !(cuttingLengthM > 0)) continue;
-    out.push({ drumCode: d.drumCode, numberOfDrums, cuttingLengthM, standardProductionLengthM: match?.standardProductionLengthM ?? null });
+    if (numberOfDrums === null || cuttingLengthM === null || !(numberOfDrums > 0) || !(cuttingLengthM > 0)) {
+      skipped.push(d.drumCode);
+      continue;
+    }
+    rows.push({ drumCode: d.drumCode, numberOfDrums, cuttingLengthM, standardProductionLengthM: match?.standardProductionLengthM ?? null });
   }
-  return out;
+  return { rows, skipped };
+}
+function packingDrumPricingRows(planDrums, schedule) {
+  return packingDrumPricing(planDrums, schedule).rows;
 }
 var init_packingCosting = __esm({
   "src/domain/packing/packingCosting.ts"() {
@@ -35764,7 +35773,8 @@ function matchPackingRules(rules, cable, at2 = /* @__PURE__ */ new Date()) {
       const sizeOnSheet = sizeLabel !== null && sheetRules.some((r) => r.sizeLabel === sizeLabel);
       if (matched.length === 0 && sizeOnSheet) alarms.push(packingAlarm(PACKING_ALARM.CONSTRUCTION_UNKNOWN));
     } else if (sizeLabel !== null && cores !== null) {
-      const table2 = cores === 1 ? klass === "SHEET_COMMON" ? 3 : 1 : klass === "SHEET_COMMON" ? 2 : null;
+      const screenedOrArmoured = !isBlankOrNone(cable.screen) || !isBlankOrNone(cable.armour);
+      const table2 = cores === 1 ? klass === "SHEET_COMMON" ? 3 : screenedOrArmoured ? null : 1 : klass === "SHEET_COMMON" ? 2 : null;
       if (table2 !== null) matched.push(...sheetRules.filter((r) => r.sourceTable === table2 && r.sizeLabel === sizeLabel));
     }
   }
@@ -36162,38 +36172,56 @@ var init_linePackingResolve = __esm({
 });
 
 // src/server/packing/linePackingCosting.ts
-async function packingCostingFacts(db7, lineId, now = /* @__PURE__ */ new Date()) {
-  const line = await db7.commercialInquiryLine.findUnique({
-    where: { id: lineId },
-    select: { id: true, materialNumber: true, configurationPayload: true, packingEnabled: true, packingPlan: true, requestedLengthMeters: true, cuttingLengthMeters: true }
-  });
-  if (!line?.packingEnabled) return null;
-  const [catalog, cableRow] = await Promise.all([
+async function packingCostingFactsMany(db7, lineIds, now = /* @__PURE__ */ new Date()) {
+  const out = /* @__PURE__ */ new Map();
+  if (lineIds.length === 0) return out;
+  const lines = (await db7.commercialInquiryLine.findMany({ where: { id: { in: [...lineIds] } }, select: LINE_SELECT })).filter((l) => l.packingEnabled);
+  if (lines.length === 0) return out;
+  const materials = [...new Set(lines.map((l) => l.materialNumber).filter((v) => Boolean(v)))];
+  const [catalog, cables] = await Promise.all([
     loadPackingCatalog(db7, { now }),
-    line.materialNumber ? db7.cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: CABLE_PACKING_SELECT }) : Promise.resolve(null)
+    materials.length ? db7.cableMaster.findMany({ where: { materialNumber: { in: materials } }, select: { materialNumber: true, ...CABLE_PACKING_SELECT } }) : Promise.resolve([])
   ]);
-  const plan = planForLine({ id: line.id, packingEnabled: true, packingPlan: line.packingPlan, requestedLengthMeters: line.requestedLengthMeters, cuttingLengthMeters: line.cuttingLengthMeters, cable: packingCableForLine(line, cableRow) }, catalog, now);
-  const alarmCodes = costingPackingAlarmCodes(plan);
-  return {
-    hasCoil: alarmCodes.length > 0,
-    alarmCodes,
-    drumRows: plan.rows.filter((r) => r.packingKind === "DRUM").map((r) => ({ drumCode: r.code, pieces: r.pieces, pieceLengthM: r.pieceLengthM }))
-  };
+  const byMaterial = new Map(cables.map((c) => [c.materialNumber, c]));
+  for (const line of lines) {
+    const plan = planForLine(
+      { id: line.id, packingEnabled: true, packingPlan: line.packingPlan, requestedLengthMeters: line.requestedLengthMeters, cuttingLengthMeters: line.cuttingLengthMeters, cable: packingCableForLine(line, line.materialNumber ? byMaterial.get(line.materialNumber) ?? null : null) },
+      catalog,
+      now
+    );
+    const drumRows = plan.rows.filter((r) => r.packingKind === "DRUM").map((r) => ({ drumCode: r.code, pieces: r.pieces, pieceLengthM: r.pieceLengthM }));
+    const schedule = (parseInquiryDrumSchedule(line.drumSchedule)?.rows ?? []).map((r) => ({ drumCode: r.drumCode, numberOfDrums: Number(r.noOfDrums), cuttingLengthM: Number(r.cuttingLengthM) }));
+    const skipped = plan.rows.length > 0 ? packingDrumPricing(drumRows, schedule).skipped : [];
+    const coil = costingPackingAlarmCodes(plan);
+    out.set(line.id, {
+      hasRows: plan.rows.length > 0,
+      hasCoil: coil.length > 0,
+      alarmCodes: [...coil, ...skipped.length ? [ALARM_PACKING_DRUM_NOT_PRICED] : []],
+      drumRows
+    });
+  }
+  return out;
+}
+async function packingCostingFacts(db7, lineId, now = /* @__PURE__ */ new Date()) {
+  return (await packingCostingFactsMany(db7, [lineId], now)).get(lineId) ?? null;
 }
 function drumRowsForCosting(facts, schedule) {
-  return facts?.hasCoil ? packingDrumPricingRows(facts.drumRows, schedule) : [...schedule];
+  return facts?.hasRows ? packingDrumPricingRows(facts.drumRows, schedule) : [...schedule];
 }
-async function packingPreviewWarnings(db7, lineId) {
-  const facts = await packingCostingFacts(db7, lineId);
-  return (facts?.alarmCodes ?? []).map(pricingAlarmLabel);
+async function packingPreviewWarnings(db7, lineIds) {
+  const facts = await packingCostingFactsMany(db7, lineIds);
+  return new Map([...facts].map(([id, f]) => [id, f.alarmCodes.map(pricingAlarmLabel)]));
 }
+var LINE_SELECT;
 var init_linePackingCosting = __esm({
   "src/server/packing/linePackingCosting.ts"() {
+    init_inquiryDrumSchedule();
     init_pricingAlarms();
     init_packingAlarms();
     init_packingCosting();
     init_packingCatalogRepository();
     init_linePackingResolve();
+    LINE_SELECT = { id: true, materialNumber: true, configurationPayload: true, packingEnabled: true, packingPlan: true, requestedLengthMeters: true, cuttingLengthMeters: true, drumSchedule: true };
   }
 });
 
@@ -74622,10 +74650,10 @@ async function getCostingPreview(inquiryId, actor) {
   const lines = checks.lines.map((l) => previewLine(l, checks.inquiryMetadata ?? version.commercialMetadata));
   const prisma5 = getPrisma();
   if (prisma5) {
+    const packingNotes = await packingPreviewWarnings(prisma5, lines.map((l) => l.lineId).filter((id) => Boolean(id)));
     for (const line of lines) {
-      if (!line.lineId) continue;
-      const notes = await packingPreviewWarnings(prisma5, line.lineId);
-      if (notes.length) line.warnings = Array.from(/* @__PURE__ */ new Set([...line.warnings, ...notes]));
+      const notes = line.lineId ? packingNotes.get(line.lineId) : void 0;
+      if (notes?.length) line.warnings = Array.from(/* @__PURE__ */ new Set([...line.warnings, ...notes]));
     }
   }
   const costed = checks.lines.filter((l) => l.computed && !l.reason).map((l) => l.computed);
