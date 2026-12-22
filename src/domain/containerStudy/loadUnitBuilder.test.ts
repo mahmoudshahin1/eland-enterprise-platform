@@ -7,7 +7,7 @@ const drums = new Map<string, DrumMasterFacts>([
   ['EWD1000', { code: 'EWD1000', flangeMm: 1000, outerWidthMm: 860, emptyWeightKg: 135 }],
   ['NOSIZE', { code: 'NOSIZE', flangeMm: null, outerWidthMm: null, emptyWeightKg: null }],
 ]);
-const pallet: PalletFacts = { footprintLengthMm: 1200, footprintWidthMm: 800, footprintApproved: true, emptyWeightKg: 25 };
+const pallet: PalletFacts = { footprintLengthMm: 1200, footprintWidthMm: 800, footprintApproved: true, emptyWeightKg: 25, ownHeightMm: 144 };
 const line = (over: Partial<LineFacts> = {}): LineFacts => ({
   id: 'L1',
   lineNumber: 1,
@@ -56,6 +56,7 @@ describe('R13-8A drums as load units', () => {
   it('a line with no drums is listed and adds no unit', () => {
     const r = buildLoadUnits([line({ scheduleRows: [] })], drums, pallet);
     assert.deepEqual([r.units.length, r.linesWithoutDrums], [0, [1]]);
+    assert.deepEqual(r.notes, ['Line 1: it has no drums or packing yet, so it is not in the containers.'], 'it is also a note, so every plan that leaves the cable out stays PRELIMINARY');
   });
 });
 
@@ -116,3 +117,17 @@ describe('R13-8A pallets as load units', () => {
     assert.equal(r.units.filter((u) => u.kind === 'PALLET').length, 2);
   });
 });
+
+describe('R13-8A review fix 2: a pallet with no own height is listed', () => {
+  it('an approved footprint and known weights are not enough: the pallet\'s own height missing is listed on every pallet', () => {
+    const full = buildLoadUnits([line({ packing: { rows: [coilRow()] } })], drums, pallet);
+    assert.ok(full.units.filter((u) => u.kind === 'PALLET').every((u) => !u.missing.some((m) => /own height/.test(m))), 'with the height entered nothing about it is listed');
+    for (const noHeight of [{ ...pallet, ownHeightMm: undefined }, { ...pallet, ownHeightMm: null }, { ...pallet, ownHeightMm: 0 }]) {
+      const r = buildLoadUnits([line({ packing: { rows: [coilRow()] } })], drums, noHeight);
+      const pallets = r.units.filter((u) => u.kind === 'PALLET');
+      assert.ok(pallets.length > 0);
+      assert.ok(pallets.every((u) => u.missing.includes("The pallet's own height is not entered (the load height counts the spools only).")), JSON.stringify(noHeight));
+    }
+  });
+});
+

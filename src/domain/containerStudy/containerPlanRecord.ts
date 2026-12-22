@@ -40,7 +40,7 @@ export interface ContainerPlanRecord {
    * The hash of the Drum Master values the plan was worked out from (empty weights, sizes, lagged values of the drums used). When it
    * differs from today's, the plan is out of date. A plan saved before this field existed has none, and is judged by the drums alone.
    */
-  drumDataHash?: string;
+  inputsHash?: string;
 }
 
 /** How the saved plan reads to the old readers (the release summary, the notices): the dominant type and the total count. */

@@ -1,5 +1,6 @@
 import { buildStudyPlans, type StudyPlan } from '../../domain/containerStudy/containerPlanBuilder';
 import { evaluateArrangement } from '../../domain/containerStudy/containerPlanEvaluation';
+import { isRecommendedArrangement } from '../../domain/containerStudy/recommendedChoice';
 import { CONTAINER_PLAN_VERSION, planMixWords, summaryPlanOf, type ContainerPlanRecord } from '../../domain/containerStudy/containerPlanRecord';
 import type { Arrangement, ArrangedContainer, ArrangedUnit, StuffingMode } from '../../domain/containerStudy/containerStudyTypes';
 import {
@@ -14,7 +15,7 @@ import { CONTAINER_TYPE_CODES, type ContainerTypeCode } from '../../domain/stack
 import type { RequestActor } from '../auth';
 import { liveHub } from '../live/liveHub';
 import { prismaOrThrow, QuotationFlowError } from '../quotationFlowService';
-import { loadWritableInquiry, recordTechnicalActivity, requireContentViewer, requireEngineer } from '../quotationFlowTechnicalRepository';
+import { englishText, loadWritableInquiry, recordTechnicalActivity, requireContentViewer, requireEngineer } from '../quotationFlowTechnicalRepository';
 import { CONTAINER_STUDY_STAMP_KEY, readContainerStudyStamp, stampIsStale, type ContainerStudyStamp } from '../technicalContainerStamp';
 import { loadContainerStudyInputs, type ContainerStudyInputs } from './containerStudyLoader';
 
@@ -43,9 +44,9 @@ function typeCounts(containers: ReadonlyArray<{ typeCode: ContainerTypeCode }>):
   return planMixWords(containers);
 }
 
-function savedView(stamp: ContainerStudyStamp | null, fingerprint: string, drumDataHash: string): SavedPlanView | null {
+function savedView(stamp: ContainerStudyStamp | null, fingerprint: string, inputsHash: string): SavedPlanView | null {
   if (!stamp) return null;
-  const stale = stampIsStale(stamp, fingerprint, drumDataHash);
+  const stale = stampIsStale(stamp, fingerprint, inputsHash);
   const rec = stamp.record ?? null;
   if (!rec) {
     return {
@@ -117,7 +118,7 @@ function study(inputs: ContainerStudyInputs, stuffing: StuffingMode, canEdit: bo
       recommendedKey: plans.recommendedKey,
       unavailable: plans.unavailable,
       rejected: plans.rejected,
-      saved: savedView(stamp, inputs.fingerprint, inputs.drumDataHash),
+      saved: savedView(stamp, inputs.fingerprint, inputs.inputsHash),
       history,
       canEdit,
       stackingBasisNote: STACKING_BASIS_NOTE,
@@ -165,11 +166,6 @@ export function parseArrangement(raw: unknown): Arrangement {
   return { containers, stuffing: stuffingOf(r.stuffing) };
 }
 
-function matchesPlan(arr: Arrangement, plan: StudyPlan | null): boolean {
-  if (!plan) return false;
-  return typeCounts(arr.containers) === typeCounts(plan.arrangement.containers);
-}
-
 export interface SaveContainerPlanBody {
   arrangement?: unknown;
   confirmStacking?: unknown;
@@ -184,7 +180,8 @@ export async function saveTechnicalContainerPlan(inquiryId: string, actor: Reque
   const arrangement = parseArrangement(body.arrangement);
   const confirmed = body.confirmStacking === true;
   const requested = body.requestedState === 'FINAL' ? 'FINAL' : 'PRELIMINARY';
-  const rationale = typeof body.rationale === 'string' ? body.rationale.trim() : '';
+  // The reason is free text kept in the quotation and in every history entry: English only and at most 500 characters.
+  const rationale = typeof body.rationale === 'string' && body.rationale.trim() ? englishText(body.rationale, 'Reason', 500) : '';
 
   const inputs = await loadContainerStudyInputs(prisma, writable.id);
   const { built, specs } = inputs;
@@ -202,7 +199,7 @@ export async function saveTechnicalContainerPlan(inquiryId: string, actor: Reque
   const plans = buildStudyPlans(built.units, specs, arrangement.stuffing, new Date());
   const recommended = plans.plans.find((p) => p.key === plans.recommendedKey) ?? null;
   // The recommended plan, or its stacked variant: the same containers by type (a different distribution of the same containers is still the recommended plan).
-  const isRecommended = matchesPlan(arrangement, recommended) || matchesPlan(arrangement, recommended?.stacked ?? null);
+  const isRecommended = isRecommendedArrangement(arrangement, recommended);
   if (!isRecommended && rationale.length < 10) {
     return fail('This is not the recommended plan: give the reason for choosing it (at least 10 characters).', { rationaleRequired: true });
   }
@@ -231,7 +228,7 @@ export async function saveTechnicalContainerPlan(inquiryId: string, actor: Reque
     rationale: isRecommended && !rationale ? null : rationale || null,
     warnings: evaluation.pairs.filter((p) => p.result === 'NOT_CHECKED').map((p) => `Stacking not checked: ${p.missing.join('; ')}`),
     missingData,
-    drumDataHash: inputs.drumDataHash,
+    inputsHash: inputs.inputsHash,
     stacking: stacked
       ? {
           confirmedBy: actor.name || actor.email || 'Unknown',
@@ -249,23 +246,26 @@ export async function saveTechnicalContainerPlan(inquiryId: string, actor: Reque
     plan: summaryPlanOf(arrangement.containers, !isRecommended),
     record,
   };
-  // One key only, written in place, so a flow action saving the lock at the same moment is not lost.
-  await prisma.$executeRaw`
-    UPDATE "CommercialInquiry"
-    SET "commercialMetadata" = jsonb_set(COALESCE("commercialMetadata", '{}'::jsonb), ${[CONTAINER_STUDY_STAMP_KEY]}::text[], ${JSON.stringify(stamp)}::jsonb, true)
-    WHERE id = ${inputs.inquiry.id}`;
   const words = `${typeCounts(arrangement.containers)}${stacked ? ', stacked two high' : ''} (${state.toLowerCase()})`;
-  // The history only grows: every save is its own entry, with the full record.
-  await prisma.auditEvent.create({
-    data: {
-      actorId: actor.id ?? null,
-      actorName: actor.name || actor.email || null,
-      entity: PLAN_AUDIT_ENTITY,
-      entityId: inputs.inquiry.id,
-      action: PLAN_AUDIT_ACTION,
-      message: `Container plan saved: ${words}.`,
-      newValue: record as unknown as object,
-    },
+  // The stamp and its history entry are written together (all or nothing): a plan never exists without its history. One key only,
+  // written in place, so a flow action saving the lock at the same moment is not lost.
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`
+      UPDATE "CommercialInquiry"
+      SET "commercialMetadata" = jsonb_set(COALESCE("commercialMetadata", '{}'::jsonb), ${[CONTAINER_STUDY_STAMP_KEY]}::text[], ${JSON.stringify(stamp)}::jsonb, true)
+      WHERE id = ${inputs.inquiry.id}`;
+    // The history only grows: every save is its own entry, with the full record.
+    await tx.auditEvent.create({
+      data: {
+        actorId: actor.id ?? null,
+        actorName: actor.name || actor.email || null,
+        entity: PLAN_AUDIT_ENTITY,
+        entityId: inputs.inquiry.id,
+        action: PLAN_AUDIT_ACTION,
+        message: `Container plan saved: ${words}.`,
+        newValue: record as unknown as object,
+      },
+    });
   });
   liveHub.publish([{ kind: 'quotation', scope: { kind: 'internal' }, inquiryIds: [inputs.inquiry.id] }]);
   await recordTechnicalActivity(inputs.inquiry.id, actor, 'CONTAINERS_CALCULATED', `Containers saved: ${words}.`);

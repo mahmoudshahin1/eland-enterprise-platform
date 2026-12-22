@@ -67,7 +67,8 @@ export function useContainerStudy(token: string, inquiryId: string, enabled: boo
 
   const option = useMemo(() => view?.options.find((o) => o.key === optionKey) ?? null, [view, optionKey]);
   const plan = option ? (stackedOn && option.stacked ? option.stacked : option.plan) : null;
-  const rationaleNeeded = Boolean(option && !option.recommended && !(view?.options.find((o) => o.recommended)?.plan.mix === option.plan.mix));
+  // The server decides whether a reason is needed (rationaleRequired); the screen only asks for it.
+  const rationaleNeeded = Boolean(option?.rationaleRequired);
 
   const choose = (key: string) => {
     setOptionKey(key);

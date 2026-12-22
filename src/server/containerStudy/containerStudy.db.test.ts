@@ -6,6 +6,8 @@ import { cleanupCostableMasters, deleteTestInquiries, quotationWithCosting, seed
 import { disconnectPrisma, getPrisma } from '../db';
 import { ensureIdentitySeed } from '../identityService';
 import { addContainerSafetyVersion, listContainerSafety, retireContainerSafetyVersion, verifyContainerSafetyVersion } from '../packing/containerSafetyService';
+import { addDrumSafetyVersion, retireDrumSafetyVersion, verifyDrumSafetyVersion } from '../packing/drumSafetyService';
+import { savePalletSetting } from '../packing/packingMasterService';
 import { setTechnicalLinePacking } from '../packing/linePackingService';
 import { setTechnicalLagging } from '../lagging/laggingService';
 import { getTechnicalOfficeQuotation } from '../quotationFlowTechnicalRepository';
@@ -71,12 +73,18 @@ describe('R13-8A the container study (database)', { skip: !hasDb && 'DATABASE_UR
     const ids = Object.values(people).map((p) => p.id!);
     await prisma.containerSafetySpecVersion.deleteMany({ where: { createdBy: { in: ids } } });
     await prisma.packingPalletSetting.deleteMany({ where: { createdBy: { in: ids } } });
+    // A pallet version this file saved closed the one before it: that one is open again (the seeded setting is back in force).
+    const latestPallet = await prisma.packingPalletSetting.findFirst({ orderBy: { versionNo: 'desc' } });
+    if (latestPallet && latestPallet.validTo) await prisma.packingPalletSetting.update({ where: { id: latestPallet.id }, data: { validTo: null } });
     await deleteTestInquiries(`INQ-${stamp}`);
     await prisma.auditEvent.deleteMany({ where: { actorId: { in: ids } } });
     await prisma.userNotification.deleteMany({ where: { userAccountId: { in: ids } } });
     await prisma.userSession.deleteMany({ where: { userId: { in: ids } } });
     await prisma.userRole.deleteMany({ where: { userId: { in: ids } } });
     await prisma.userAccount.deleteMany({ where: { id: { in: ids } } });
+    // The manufacturer versions the stale test entered for its own drum (retired is not deleted): its rows go with it.
+    await prisma.drumSafetyProfileVersion.deleteMany({ where: { profile: { drumCode: { in: Object.values(stackDrums) } } } });
+    await prisma.drumSafetyProfile.deleteMany({ where: { drumCode: { in: Object.values(stackDrums) } } });
     await prisma.drumMaster.deleteMany({ where: { drumCode: { in: Object.values(stackDrums) } } });
     await cleanupCostableMasters(stamp, masters);
     await disconnectPrisma();
@@ -417,4 +425,107 @@ describe('R13-8A the container study (database)', { skip: !hasDb && 'DATABASE_UR
       await retireContainerSafetyVersion('40HQ', v.versionNo, people.manager);
     }
   });
+
+  it('review fix 1: a cable with no drums keeps every plan PRELIMINARY, FINAL is refused, and the line is listed', async () => {
+    const prisma = getPrisma()!;
+    const full = { payloadKg: 26000, internalLengthMm: 12000, internalWidthMm: 2350, internalHeightMm: 2700, doorWidthMm: 2340, doorHeightMm: 2580, loadingClearanceMm: 50, floorUniformLoadRating: 5000, floorUniformLoadUnit: 'KG_PER_M2', floorConcentratedLoadRating: 20000, floorConcentratedLoadUnit: 'KG_PER_CONTACT', loadTestBasis: 'test basis', concentratedLoadMethodRef: 'TEST-METHOD-1', sourceRef: 'TEST-SPEC' };
+    const v = await addContainerSafetyVersion('40HQ', full, people.manager);
+    await verifyContainerSafetyVersion('40HQ', v.versionNo, people.manager);
+    const line = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineIds[1] }, select: { drumSchedule: true } });
+    try {
+      const withDrums = await study();
+      assert.equal(withDrums.options.find((o) => o.key === 'SINGLE-40HQ')!.plan.state, 'FINAL', 'with every cable on drums the 40HQ plan is FINAL');
+      await prisma.commercialInquiryLine.update({ where: { id: lineIds[1] }, data: { drumSchedule: { cableTolerancePercent: 1, source: 'MANUAL', rows: [] } } });
+      const s = await study();
+      const hq = s.options.find((o) => o.key === 'SINGLE-40HQ')!;
+      assert.deepEqual(s.linesWithoutDrums, [2]);
+      assert.equal(hq.plan.state, 'PRELIMINARY', 'a plan that leaves a whole cable out is never FINAL');
+      assert.ok(hq.plan.missingData.some((m) => /Line 2: it has no drums or packing yet, so it is not in the containers\./.test(m)), hq.plan.missingData.join(' | '));
+      const claim = await refusal(saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: hq.plan.arrangement, requestedState: 'FINAL', rationale: 'Claiming FINAL with a cable left out.' }));
+      assert.match(claim.message, /A FINAL plan needs every value/);
+      assert.match(((claim.details?.missingData ?? []) as string[]).join(' | '), /Line 2: it has no drums or packing yet/);
+    } finally {
+      await prisma.commercialInquiryLine.update({ where: { id: lineIds[1] }, data: { drumSchedule: line.drumSchedule as never } });
+      await retireContainerSafetyVersion('40HQ', v.versionNo, people.manager);
+    }
+  });
+
+  it('review fix 5: the reason is English only and at most 500 characters; a plain English reason is saved', async () => {
+    const s = await study();
+    const other = s.options.find((o) => o.rationaleRequired)!;
+    assert.ok(other, 'an option that is not the recommended one exists');
+    assert.match((await refusal(saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: other.plan.arrangement, rationale: 'هذا السبب غير إنجليزي تماما ولا يقبل' }))).message, /English/i);
+    assert.match((await refusal(saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: other.plan.arrangement, rationale: 'x'.repeat(501) }))).message, /at most 500 characters/);
+    const ok = await saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: other.plan.arrangement, rationale: 'The customer asked for this container type.' });
+    assert.equal(ok.saved?.rationale, 'The customer asked for this container type.');
+  });
+
+  it('review fix 6: the server says which options need the reason, and saving without it is refused exactly for those', async () => {
+    const s = await study();
+    const rec = s.options.find((o) => o.recommended)!;
+    assert.equal(rec.rationaleRequired, false);
+    const required = s.options.filter((o) => o.rationaleRequired);
+    assert.ok(required.length > 0);
+    for (const o of required) assert.equal((await refusal(saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: o.plan.arrangement }))).details?.rationaleRequired, true, o.key);
+    for (const o of s.options.filter((x) => !x.rationaleRequired)) await saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: o.plan.arrangement });
+  });
+
+  describe('review fix 4: the saved plan reads as out of date when ANY input it was worked out from changes, and is current again when the change is put back', () => {
+    const stale = async () => {
+      const technical = (await getTechnicalOfficeQuotation(inquiryId, people.engineer)).containerStudy?.stale;
+      const study_ = (await study()).saved?.stale;
+      assert.equal(technical, study_, 'the technical view and the study agree');
+      return study_;
+    };
+    const freshPlan = async () => {
+      const rec = (await study()).options.find((o) => o.recommended)!;
+      await saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: rec.plan.arrangement });
+      assert.equal(await stale(), false, 'a fresh save is current');
+    };
+    it('turning Packing on and off', async () => {
+      await freshPlan();
+      await setTechnicalLinePacking(inquiryId, lineIds[1], { enabled: true }, people.engineer);
+      assert.equal(await stale(), true, 'Packing on: the units are not the ones the plan names');
+      await setTechnicalLinePacking(inquiryId, lineIds[1], { enabled: false }, people.engineer);
+      assert.equal(await stale(), false, 'Packing off again: current again');
+    });
+    it('the rows of a hand-chosen packing (a drum, the number of pieces)', async () => {
+      await setTechnicalLinePacking(inquiryId, lineIds[0], { enabled: true, rows: [{ packingKind: 'DRUM', code: stackDrums.small, pieceLengthM: 100, pieces: 2 }] }, people.engineer);
+      await freshPlan();
+      await setTechnicalLinePacking(inquiryId, lineIds[0], { enabled: true, rows: [{ packingKind: 'DRUM', code: stackDrums.small, pieceLengthM: 100, pieces: 3 }] }, people.engineer);
+      assert.equal(await stale(), true, 'one more piece');
+      await setTechnicalLinePacking(inquiryId, lineIds[0], { enabled: true, rows: [{ packingKind: 'DRUM', code: stackDrums.small, pieceLengthM: 100, pieces: 2 }] }, people.engineer);
+      assert.equal(await stale(), false, 'the same pieces again');
+      await setTechnicalLinePacking(inquiryId, lineIds[0], { enabled: false }, people.engineer);
+      assert.equal(await stale(), true, 'Packing off: back to the schedule\'s drums');
+      await freshPlan();
+    });
+    it('the pallet setting', async () => {
+      await freshPlan();
+      const original = { maxStackHeightMm: 1000, footprintLengthMm: 1200, footprintWidthMm: 800 };
+      await savePalletSetting({ ...original, emptyWeightKg: 25, ownHeightMm: 144 }, people.manager);
+      assert.equal(await stale(), true, 'a pallet weight and height were entered');
+      await savePalletSetting(original, people.manager);
+      assert.equal(await stale(), false, 'the values put back');
+    });
+    it('a new verified container specification', async () => {
+      await freshPlan();
+      const v = await addContainerSafetyVersion('20STD', { payloadKg: 24000, internalLengthMm: 5900, internalWidthMm: 2350, internalHeightMm: 2390, sourceRef: 'TEST-STALE' }, people.manager);
+      assert.equal(await stale(), false, 'a draft does not count');
+      await verifyContainerSafetyVersion('20STD', v.versionNo, people.manager);
+      assert.equal(await stale(), true, 'it counts now');
+      await retireContainerSafetyVersion('20STD', v.versionNo, people.manager);
+      assert.equal(await stale(), false, 'retired: the earlier specification counts again');
+    });
+    it('a new verified manufacturer version of a drum the quotation uses', async () => {
+      await freshPlan();
+      const v = await addDrumSafetyVersion(stackDrums.medium, { manufacturer: 'Stale Maker', stackingInstructionRef: 'STALE-1', stackingPermitted: true, maxVerticalLoadKg: 1000, maxTiers: 2, permittedOrientations: ['UPRIGHT'], canBeStackedOn: [] }, people.manager);
+      assert.equal(await stale(), false, 'a draft does not count');
+      await verifyDrumSafetyVersion(stackDrums.medium, v.versionNo, people.manager);
+      assert.equal(await stale(), true, 'verified: it can only make the answer stricter, so the saved plan is out of date');
+      await retireDrumSafetyVersion(stackDrums.medium, v.versionNo, people.manager);
+      assert.equal(await stale(), false);
+    });
+  });
 });
+

@@ -233,4 +233,30 @@ describe('R13-8A Technical Office: the container study screen', { skip }, () => 
     assert.equal(q(page, 'techquote-container-save-plan'), null);
     assert.match(page.text(), /Lines 1, 2 have no drums yet/);
   });
+
+  it('review fix 3: drums exist but no plan passes the checks: the refused plans are listed with their reasons, and "No drums yet" is not said', async () => {
+    served = study([drumUnit('wide', 'EWD-WIDE', 1000, 3000, 500)]);
+    assert.equal(served.options.length, 0, 'no plan is valid: the drum is wider than any container');
+    const page = await open();
+    await page.click(q(page, 'techquote-show-container')!);
+    await page.waitFor(() => Boolean(q(page, 'techquote-container-rejected')), 'the refused plans');
+    assert.equal(q(page, 'techquote-container-empty'), null, 'not "No drums yet": there is a drum');
+    assert.match(q(page, 'techquote-container-no-plan')!.textContent ?? '', /No plan passes the checks/);
+    const reasons = qa(page, 'techquote-container-rejected-plan').map((x) => x.textContent ?? '');
+    assert.ok(reasons.length >= 4, `every plan the engine made is listed: ${reasons.length}`);
+    assert.ok(reasons.every((r) => /wider than the container|roof opening/.test(r)), reasons.join(' | '));
+    assert.equal(q(page, 'techquote-container-save-plan'), null, 'nothing to save');
+  });
+
+  it('review fix 3: a plan is on offer and another was refused: the refused one is still listed with its reason', async () => {
+    served = study([drumUnit('tall', 'EWD2600', 2600, 1000, 1200)], fullSpecs());
+    assert.ok(served.options.length > 0 && served.rejected.length > 0);
+    const page = await open();
+    await page.click(q(page, 'techquote-show-container')!);
+    await page.waitFor(() => Boolean(q(page, 'techquote-container-rejected')), 'the refused plans');
+    assert.ok(q(page, 'techquote-container-totals'), 'the 40OT plan is on offer');
+    assert.equal(q(page, 'techquote-container-no-plan'), null);
+    assert.match(q(page, 'techquote-container-rejected')!.textContent ?? '', /higher than the container/);
+  });
 });
+
