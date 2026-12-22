@@ -79,6 +79,20 @@ export async function r13CuttingRow(ctx, report) {
   s.window.confirm = confirmBefore;
   report.check('R13-6 engineer: leaving the page with unsaved changes asks, and No keeps the engineer here', Boolean(link) && answers.length === 1 && /unsaved/i.test(answers[0]) && s.path() === here, `${link ? 'link' : 'no link'}; asked=${answers.length}; path=${s.path()}`);
 
+  // Another tab asks the same question (review of step 6): No stays on Cables with the edit; Yes leaves, and Cables shows what is saved.
+  const tabAnswers = [];
+  s.window.confirm = (m) => { tabAnswers.push(String(m)); return false; };
+  const otherTab = s.all('[role="tab"]').find((t) => !/^Cables/.test(s.text(t)));
+  if (otherTab) await s.click(otherTab, { settle: 500 });
+  report.check('R13-6 engineer: another tab with unsaved changes asks, and No keeps the Cables tab, the row and its edit', Boolean(otherTab) && tabAnswers.length === 1 && /Discard the unsaved cutting changes/.test(tabAnswers[0]) && Boolean(cuttingRowOf(s, 0)) && Boolean(q(s, 'techquote-cutting-unsaved')), `asked=${tabAnswers.length} ${tabAnswers[0] || ''}`);
+  s.window.confirm = confirmBefore;
+  if (otherTab) await s.click(otherTab, { settle: 600 });
+  report.check('R13-6 engineer: with Yes the other tab opens and the Cables row is gone', !cuttingRowOf(s, 0), mainText(s).slice(0, 100));
+  const cablesTab = s.all('[role="tab"]').find((t) => /^Cables/.test(s.text(t)));
+  if (cablesTab) await s.click(cablesTab, { settle: 600 });
+  const backRow = await s.waitFor(() => cuttingRowOf(s, 0), { what: 'the cutting row after coming back', timeout: 8000 }).catch(() => null);
+  report.check('R13-6 engineer: coming back to Cables shows what is saved, nothing flagged unsaved', Boolean(backRow) && !q(s, 'techquote-cutting-unsaved') && q(s, 'techquote-cutting-required')?.value === '450', q(s, 'techquote-cutting-required')?.value);
+
   // The drums no longer match the required length: the existing question, and nothing is sent.
   await s.type(s.document.querySelector('input[aria-label="Number of drums for row 1"]'), '9');
   await s.click(q(s, 'techquote-save-cutting'), { settle: 600 });
@@ -171,8 +185,8 @@ export async function r13ToPilotManager(ctx, report) {
   report.check('R13-11 manager: the bar does not offer Take (the quotation is already held) and has no Decisions side panel', !q(s, 'techquote-action-take') && s.all('aside', main(s)).length === 0, buttons.join(' | '));
   const pilotActions = actionIds(s);
   const row = await s.waitFor(() => cuttingRowOf(s, 0), { what: 'the cutting row (manager)', timeout: 15000 }).catch(() => null);
-  // The row follows what the server allows this user (canEdit): Save is offered exactly when there is no read-only banner.
-  report.check('R13-11 manager: the first cutting row follows the server (Save is offered exactly when the row is not read-only)', Boolean(row) && Boolean(q(s, 'techquote-cutting-readonly')) !== Boolean(q(s, 'techquote-save-cutting')), `readonly=${Boolean(q(s, 'techquote-cutting-readonly'))} save=${Boolean(q(s, 'techquote-save-cutting'))}`);
+  // A Technical Office manager may edit a quotation an engineer holds (the ownership rule of R13-3): Save is offered and the row has no read-only text.
+  report.check('R13-11 manager: a TO manager may edit the cutting row of a quotation the engineer holds (Save offered, no read-only text)', Boolean(row) && Boolean(q(s, 'techquote-save-cutting')) && !q(s, 'techquote-cutting-readonly'), `readonly=${Boolean(q(s, 'techquote-cutting-readonly'))} save=${Boolean(q(s, 'techquote-save-cutting'))}`);
   await chooseNewDesign(s, 'off');
   await openTo(s, a.id);
   report.check('R13-11 manager: with Off the classic page offers the same action buttons', Boolean(q(s, 'techquote-decisions')) && !s.document.querySelector('[data-ui-pilot]') && JSON.stringify(actionIds(s)) === JSON.stringify(pilotActions), `${actionIds(s).join(',')} vs ${pilotActions.join(',')}`);

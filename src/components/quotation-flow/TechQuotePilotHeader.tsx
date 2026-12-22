@@ -65,6 +65,7 @@ export const TechQuotePilotHeader: React.FC<{ page: TechQuotationPage; onOpenBox
             cablesAwaitingApproval={page.cablesAwaitingApproval}
             urgentApproved={page.urgentApproved}
             onChanged={page.onDecision}
+            confirmDiscard={page.confirmDiscard}
           />
           <div className="flex flex-wrap items-center justify-end gap-2">
             <button type="button" className="pilot-btn pilot-btn--secondary" onClick={onOpenFiles} title="Open the files" data-testid="techquote-attachment-count">
