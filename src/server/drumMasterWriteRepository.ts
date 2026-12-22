@@ -43,6 +43,23 @@ function validateDrumGeometry(input: {
   }
 }
 
+/** R13-7B: a lagged value, when entered, is a number above zero (an empty one stays "not entered"; nothing is estimated). */
+function validateLaggedValues(drum: Pick<DrumMasterRecord, 'laggedEmptyDrumNetWeightKg' | 'laggedOuterDiameterMm' | 'laggedOuterWidthMm'>) {
+  const fields: Array<[string, number | null | undefined]> = [
+    ['Lagged empty weight', drum.laggedEmptyDrumNetWeightKg],
+    ['Lagged outer diameter', drum.laggedOuterDiameterMm],
+    ['Lagged outer width', drum.laggedOuterWidthMm],
+  ];
+  for (const [label, value] of fields) {
+    if (value === null || value === undefined) continue;
+    if (!Number.isFinite(value) || value <= 0) {
+      const err = new Error(`${label} must be a number above zero, or left empty.`);
+      (err as Error & { code: string }).code = 'VALIDATION';
+      throw err;
+    }
+  }
+}
+
 function drumWriteData(drum: DrumMasterRecord) {
   return {
     drumType: drum.drumType || null,
@@ -57,6 +74,9 @@ function drumWriteData(drum: DrumMasterRecord) {
     maxWeight: drum.maxWeight ?? null,
     clearanceMm: drum.clearanceMm ?? null,
     emptyDrumNetWeightKg: drum.emptyDrumNetWeightKg ?? null,
+    laggedEmptyDrumNetWeightKg: drum.laggedEmptyDrumNetWeightKg ?? null,
+    laggedOuterDiameterMm: drum.laggedOuterDiameterMm ?? null,
+    laggedOuterWidthMm: drum.laggedOuterWidthMm ?? null,
     capacityUom: 'CONFIGURATION_REQUIRED',
     dimensionUnitNote: 'SOURCE_UNIT_NOT_IN_FILE',
     status: drum.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
@@ -118,6 +138,7 @@ export async function createDrum(
     throw err;
   }
   validateDrumGeometry(input);
+  validateLaggedValues(input);
   const engineering = resolveDrumEngineeringFields(input.capacity, {
     clearanceMm: input.clearanceMm,
     maxLoadKg: input.maxWeight,
@@ -169,6 +190,7 @@ export async function updateDrum(
     capacity: input.capacity ?? merged.capacity,
   };
   validateDrumGeometry(next);
+  validateLaggedValues(next);
   const engineering = resolveDrumEngineeringFields(next.capacity, {
     clearanceMm: input.clearanceMm !== undefined ? input.clearanceMm : next.clearanceMm,
     maxLoadKg: input.maxWeight !== undefined ? input.maxWeight : next.maxWeight,

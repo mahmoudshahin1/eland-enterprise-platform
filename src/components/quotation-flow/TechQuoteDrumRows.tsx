@@ -37,13 +37,23 @@ export const TechQuoteDrumRows: React.FC<{ line: TechnicalLine; drums?: Record<s
         {rows.map((r) => (
           <tr key={r.drumNo} data-testid="techquote-drum-row">
             <td className="tabular-nums">{r.drumNo}</td>
-            <td className="font-semibold text-[#002f60]">{r.drumCode}</td>
+            <td className="font-semibold text-[#002f60]">
+              {r.drumCode}
+              {r.lagged && (
+                <span className="ml-1 border border-[#0050a2] px-1 text-[10px] font-bold uppercase text-[#0050a2]" data-testid="techquote-drum-lagged" title="This drum is lagged">
+                  lagged
+                </span>
+              )}
+            </td>
             <td>{displayValue(r.drumType)}</td>
             <td className="text-right tabular-nums">{formatMetres(r.lengthM)}</td>
             <td className="text-right tabular-nums">{r.tolerancePercent == null ? '—' : `${r.tolerancePercent} %`}</td>
-            <td className="text-right tabular-nums" title={r.weightPartial ? 'Drum or cable weight is missing in the master data' : undefined}>
+            <td
+              className="text-right tabular-nums"
+              title={r.understatedBy?.length ? `Understated: ${r.understatedBy.join('; ')}` : r.weightPartial ? 'Drum or cable weight is missing in the master data' : undefined}
+            >
               {formatKg(r.weightKg)}
-              {r.weightPartial ? ' *' : ''}
+              {r.weightPartial || r.understatedBy?.length ? ' *' : ''}
             </td>
           </tr>
         ))}

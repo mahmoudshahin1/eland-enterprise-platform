@@ -63,6 +63,11 @@ const EMPTY_WEIGHT_KEYS = [
   'Tare Weight',
 ];
 const DESCRIPTION_KEYS = ['Description', 'Drum Description'];
+/** R13-7B: optional columns of the drum with its lagging, matched by drum code. A blank cell leaves what is stored. */
+export const OPTIONAL_DRUM_TEMPLATE_HEADERS = ['Lagged Empty Drum Net Weight Kg', 'Lagged Outer Diameter Mm', 'Lagged Outer Width Mm'] as const;
+const LAGGED_WEIGHT_KEYS = ['Lagged Empty Drum Net Weight Kg', 'Lagged Empty Drum Net Weight', 'Lagged Empty Weight', 'Lagging Empty Weight'];
+const LAGGED_DIAMETER_KEYS = ['Lagged Outer Diameter Mm', 'Lagged Outer Diameter', 'Lagged Flange', 'Lagged Flange Diameter'];
+const LAGGED_WIDTH_KEYS = ['Lagged Outer Width Mm', 'Lagged Outer Width', 'Lagged Overall Width'];
 
 const COMPARE_FIELDS: Array<{ key: keyof DrumMasterRecord; label: string }> = [
   { key: 'drumCode', label: 'Drum Code' },
@@ -74,6 +79,9 @@ const COMPARE_FIELDS: Array<{ key: keyof DrumMasterRecord; label: string }> = [
   { key: 'clearanceMm', label: 'Clearance Mm' },
   { key: 'maxWeight', label: 'Max Load Kg' },
   { key: 'emptyDrumNetWeightKg', label: 'Empty Drum Net Weight Kg' },
+  { key: 'laggedEmptyDrumNetWeightKg', label: 'Lagged Empty Drum Net Weight Kg' },
+  { key: 'laggedOuterDiameterMm', label: 'Lagged Outer Diameter Mm' },
+  { key: 'laggedOuterWidthMm', label: 'Lagged Outer Width Mm' },
   { key: 'description', label: 'Description' },
 ];
 
@@ -149,6 +157,9 @@ export function classifyDrumExcelRows(input: {
     const maxLoadRaw = parseOptionalNumber(getExcelVal(row, MAX_LOAD_KEYS));
     const emptyWeightRaw = parseOptionalNumber(getExcelVal(row, EMPTY_WEIGHT_KEYS));
     const descriptionRaw = asTrimmedString(getExcelVal(row, DESCRIPTION_KEYS));
+    const laggedWeightRaw = parseOptionalNumber(getExcelVal(row, LAGGED_WEIGHT_KEYS));
+    const laggedDiameterRaw = parseOptionalNumber(getExcelVal(row, LAGGED_DIAMETER_KEYS));
+    const laggedWidthRaw = parseOptionalNumber(getExcelVal(row, LAGGED_WIDTH_KEYS));
 
     const existing = drumCode ? findExisting(drumCode, input.existing) : null;
     const requireGeometry = !existing;
@@ -196,6 +207,9 @@ export function classifyDrumExcelRows(input: {
     checkOptional('Clearance Mm', clearanceRaw, false);
     checkOptional('Max Load Kg', maxLoadRaw, false);
     checkOptional('Empty Drum Net Weight Kg', emptyWeightRaw, true);
+    checkOptional('Lagged Empty Drum Net Weight Kg', laggedWeightRaw, false);
+    checkOptional('Lagged Outer Diameter Mm', laggedDiameterRaw, false);
+    checkOptional('Lagged Outer Width Mm', laggedWidthRaw, false);
 
     if (errors.length || !drumCode) {
       return {
@@ -274,6 +288,10 @@ export function classifyDrumExcelRows(input: {
       clearanceMm: engineering.clearanceMm,
       maxWeight: engineering.maxWeight,
       emptyDrumNetWeightKg: engineering.emptyDrumNetWeightKg,
+      // A blank lagged cell keeps what the drum already has; nothing is estimated.
+      laggedEmptyDrumNetWeightKg: laggedWeightRaw.value ?? existing?.laggedEmptyDrumNetWeightKg ?? null,
+      laggedOuterDiameterMm: laggedDiameterRaw.value ?? existing?.laggedOuterDiameterMm ?? null,
+      laggedOuterWidthMm: laggedWidthRaw.value ?? existing?.laggedOuterWidthMm ?? null,
       dimensionUnitNote: 'SOURCE_UNIT_NOT_IN_FILE',
       capacityUom: 'CONFIGURATION_REQUIRED',
       status: existing?.status || 'ACTIVE',

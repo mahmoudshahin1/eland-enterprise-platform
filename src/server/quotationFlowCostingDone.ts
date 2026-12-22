@@ -25,6 +25,7 @@ import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
 import { freeLineScopedId } from './lineScopedRecordId';
 import { loadActiveDrums } from './v2DrumPlanRepository';
+import { applyLaggingToPlanLines } from './lagging/laggingPlan';
 import { loadImportedCableCalculationEvidence } from './importedCableCalculationEvidence';
 import {
   assessBomGovernanceBoundary,
@@ -208,6 +209,7 @@ async function loadCostingLines(db: Db, inquiryId: string) {
       v2CurrentCuttingPlanId: true,
       v2CurrentDrumPlanId: true,
       updatedAt: true,
+      inquiry: { select: { commercialMetadata: true } },
     },
   });
   return lines.filter((line) => !isLineAwaitingTechnicalOffice(line));
@@ -571,6 +573,8 @@ async function prepareLine(
     parts.push({ group, plan, mapped });
   }
   const merged = mergeDrumPlans(parts);
+  // R13-7B: a lagged drum row keeps its lagged empty and gross weight in the saved plan (the container study reads it from there).
+  merged.mapped.lines = await applyLaggingToPlanLines(prisma, line, merged.mapped.lines);
   const drumVersion = (latestDrum?.versionNo ?? 0) + 1;
   const drumPlanId = await freeLineScopedId(`v2drum-${inquiryNumber}-L${line.lineNumber}-v${drumVersion}`, line.id, async (id) =>
     Boolean(await prisma.v2DrumPlan.findUnique({ where: { planId: id }, select: { id: true } }))
@@ -991,6 +995,8 @@ export async function writeCostingDone(tx: Tx, prepared: PreparedCostingDone, ac
             cableWeightKg: l.cableWeightKg,
             emptyDrumNetWeightKg: l.emptyDrumNetWeightKg,
             grossLoadedDrumWeightKg: l.grossLoadedDrumWeightKg,
+            lagged: l.lagged === true,
+            ...(l.laggingIssues ? { laggingIssues: l.laggingIssues as unknown as Prisma.InputJsonValue } : {}),
             lengthUtilizationPercent: l.lengthUtilizationPercent,
             loadUtilizationPercent: l.loadUtilizationPercent,
             validationStatus: l.validationStatus,

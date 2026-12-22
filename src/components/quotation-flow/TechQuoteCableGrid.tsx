@@ -17,6 +17,8 @@ import { InlineEdit } from './TechQuoteInlineEdit';
 import { TechQuoteLineActions } from './TechQuoteLineActions';
 import { TechQuoteOpenRowBody } from './TechQuoteOpenRowBody';
 import { useLinePacking } from './useLinePacking';
+import { useLagging } from './useLagging';
+import { TechQuoteLaggingToggle } from './TechQuoteLaggingToggle';
 import { TechQuoteDiscardDialog } from './TechQuoteDiscardDialog';
 import { useCuttingRows } from './useCuttingRows';
 
@@ -112,6 +114,8 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
   const rowsState = useCuttingRows(lines, Boolean(cutting), cutting?.onUnsavedChange);
   // R13-7A: the Packing button of each cable (Technical Office page only).
   const packing = useLinePacking(cutting ? { token: cutting.token, inquiryId: cutting.inquiryId, onUpdated: cutting.onUpdated } : null);
+  // R13-7B: the Lagging switch of each cable and of each of its drum rows (Technical Office page only).
+  const lagging = useLagging(cutting ? { token: cutting.token, inquiryId: cutting.inquiryId, onUpdated: cutting.onUpdated } : null);
   const { expanded, discardId, setLineUnsaved, closeRow, toggle, openCuttingRow } = rowsState;
 
   if (lines.length === 0) {
@@ -268,6 +272,20 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       cuttingInPlace={Boolean(cutting)}
                       onOpenCutting={cutting || onOpenCutting ? () => (cutting ? openCuttingRow(line) : onOpenCutting?.(line)) : undefined}
                       onTogglePacking={cutting && canEdit ? () => void packing.set(line, !line.packing?.enabled) : undefined}
+                      laggingToggle={
+                        cutting && line.lagging && line.lagging.rows.length > 0 ? (
+                          <TechQuoteLaggingToggle
+                            subject={`cable ${line.lineNumber}`}
+                            lagged={line.lagging.lagged}
+                            changedHere={line.lagging.changedHere}
+                            disabled={!canEdit || busy || lagging.busy !== null}
+                            disabledReason="The quotation is read-only."
+                            onToggle={() => void lagging.set({ level: 'LINE', lineId: line.id }, line.lagging!.lagged ? 'OFF' : 'ON')}
+                            onReset={() => void lagging.set({ level: 'LINE', lineId: line.id }, 'INHERIT')}
+                            testId="techquote-lagging-line"
+                          />
+                        ) : undefined
+                      }
                       onUploadTds={onUploadTds}
                       onDownloadTds={onDownloadTds}
                       onRemoveTds={onRemoveTds}
@@ -283,7 +301,20 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                     {mover.active && <td />}
                     <td />
                     <td colSpan={COLUMNS.length} className="px-2 py-1">
-                      <TechQuoteDrumSummary line={line} open={open} onToggle={() => toggle(line.id)} />
+                      <TechQuoteDrumSummary
+                        line={line}
+                        open={open}
+                        onToggle={() => toggle(line.id)}
+                        lagging={
+                          cutting
+                            ? {
+                                disabled: !canEdit || busy || lagging.busy !== null,
+                                onToggle: (row) => void lagging.set({ level: 'DRUM', lineId: line.id, drumKey: row.key }, row.lagged ? 'OFF' : 'ON'),
+                                onReset: (row) => void lagging.set({ level: 'DRUM', lineId: line.id, drumKey: row.key }, 'INHERIT'),
+                              }
+                            : undefined
+                        }
+                      />
                     </td>
                   </tr>
                 )}
@@ -315,6 +346,11 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
       </table>
     </div>
     </div>
+      {lagging.error && (
+        <p className="mt-1 text-[12px] font-semibold text-[#f05335]" role="alert" data-testid="techquote-lagging-grid-error">
+          {lagging.error}
+        </p>
+      )}
       {discardId && (
         <TechQuoteDiscardDialog lineNumber={lines.find((l) => l.id === discardId)?.lineNumber ?? ''} onKeep={rowsState.keepEditing} onDiscard={rowsState.discardRow} />
       )}

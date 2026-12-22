@@ -123,6 +123,9 @@ export interface MappedDrumPlanPersistData {
     validationStatus: string;
     validationReasons: string[];
     engineering: AuthoritativeDrumPlanLine['engineering'];
+    /** R13-7B: this drum row was lagged when the plan was saved (its weights are then the lagged ones, or the plain ones with the issue named). */
+    lagged?: boolean;
+    laggingIssues?: Array<{ code: string; drumCode: string; message: string }> | null;
   }>;
 }
 

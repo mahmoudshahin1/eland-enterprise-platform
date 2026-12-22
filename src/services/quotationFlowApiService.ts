@@ -5,6 +5,7 @@
 import { HttpError, httpClient } from '../api/httpClient';
 import { fileToBase64 } from './rfqIntakeApiService';
 import type { CostPreview } from '../domain/costing/costPreview';
+import type { LineLaggingView, QuotationLaggingView } from '../domain/lagging/lineLaggingView';
 
 export type {
   CostPreview,
@@ -439,6 +440,8 @@ export interface TechnicalLine {
   drumSchedule: DrumScheduleValue | null;
   /** R13-7A: the Packing button of the cable. Off by default. */
   packing?: LinePacking;
+  /** R13-7B: the lagging of the cable and of each drum row, resolved by the server. */
+  lagging?: LineLaggingView | null;
   notes: string | null;
   /** True for a cable built from parameters or designed by the engineer (not in the Cable Master). */
   isCustom?: boolean;
@@ -534,6 +537,8 @@ export interface TechnicalQuotation {
   containerStudyHiddenReason?: 'LOCAL' | 'EX_WORKS' | null;
   containerStudy?: TechnicalContainerStudyStamp | null;
   drums?: Record<string, TechnicalDrumInfo>;
+  /** R13-7B: the lagging of the quotation as a whole (the switch, the alarms, the gross weight). */
+  lagging?: QuotationLaggingView;
 }
 
 export interface RecalculateLineResult {
@@ -974,6 +979,9 @@ export const quotationFlowApi = {
       },
       { token }
     ),
+  /** R13-7B: the Lagging switch of the quotation, a cable or a drum row; the reply is the new technical view. */
+  setLagging: (token: string, inquiryId: string, body: { level: 'QUOTATION' | 'LINE' | 'DRUM'; choice: 'ON' | 'OFF' | 'INHERIT'; lineId?: string; drumKey?: string }) =>
+    httpClient.put<{ technical: TechnicalQuotation }>(`${BASE}/quotations/${id(inquiryId)}/technical/lagging`, body, { token }),
   /** R13-7A: the Packing button of a cable: on (automatic, or the rows chosen by hand) or off. */
   setLinePacking: (token: string, inquiryId: string, lineId: string, input: { enabled: boolean; rows?: ManualPackingRowBody[] }) =>
     httpClient.put<{ packing: LinePacking; technical: TechnicalQuotation }>(`${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/packing`, input, { token }),

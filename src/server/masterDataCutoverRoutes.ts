@@ -210,6 +210,9 @@ masterDataCutoverRouter.post('/drums', async (req, res) => {
         maxWeight: body.maxWeight != null ? Number(body.maxWeight) : null,
         emptyDrumNetWeightKg:
           body.emptyDrumNetWeightKg != null ? Number(body.emptyDrumNetWeightKg) : null,
+        laggedEmptyDrumNetWeightKg: body.laggedEmptyDrumNetWeightKg != null && body.laggedEmptyDrumNetWeightKg !== '' ? Number(body.laggedEmptyDrumNetWeightKg) : null,
+        laggedOuterDiameterMm: body.laggedOuterDiameterMm != null && body.laggedOuterDiameterMm !== '' ? Number(body.laggedOuterDiameterMm) : null,
+        laggedOuterWidthMm: body.laggedOuterWidthMm != null && body.laggedOuterWidthMm !== '' ? Number(body.laggedOuterWidthMm) : null,
         dimensionUnitNote: 'SOURCE_UNIT_NOT_IN_FILE',
         capacityUom: 'CONFIGURATION_REQUIRED',
         status: body.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
@@ -237,11 +240,24 @@ masterDataCutoverRouter.put('/drums/:drumCode', async (req, res) => {
     body.clearanceMm != null ||
     body.maxWeight != null ||
     body.emptyDrumNetWeightKg != null ||
+    body.laggedEmptyDrumNetWeightKg !== undefined ||
+    body.laggedOuterDiameterMm !== undefined ||
+    body.laggedOuterWidthMm !== undefined ||
     body.description != null ||
     body.drumType != null;
   try {
     if (hasDimensions) {
-      const drum = await updateDrum(req.params.drumCode, body, actor);
+      const laggedOf = (v: unknown) => (v === undefined ? undefined : v === null || v === '' ? null : Number(v));
+      const drum = await updateDrum(
+        req.params.drumCode,
+        {
+          ...body,
+          ...(body.laggedEmptyDrumNetWeightKg !== undefined ? { laggedEmptyDrumNetWeightKg: laggedOf(body.laggedEmptyDrumNetWeightKg) } : {}),
+          ...(body.laggedOuterDiameterMm !== undefined ? { laggedOuterDiameterMm: laggedOf(body.laggedOuterDiameterMm) } : {}),
+          ...(body.laggedOuterWidthMm !== undefined ? { laggedOuterWidthMm: laggedOf(body.laggedOuterWidthMm) } : {}),
+        },
+        actor
+      );
       if (!drum) return res.status(404).json({ error: 'Drum not found.' });
       return res.json({ drum });
     }

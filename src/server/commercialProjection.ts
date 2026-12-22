@@ -1,3 +1,4 @@
+import { withoutLaggingState } from '../domain/lagging/laggingStorage';
 import { presentCustomerCostingFromLine } from '../domain/calculationCompleteness';
 import { readCancelRequest } from '../domain/inquiryCancelRequest';
 import type { RequestActor } from './auth';
@@ -232,6 +233,8 @@ export function projectInquiryForActor<T extends InquiryRecord>(
       });
       next.costingCalculated = customerCosting.calculated;
       next.customerCostingStatus = customerCosting.status;
+      // R13-7B: the lagging choices of a cable are internal (the customer pages are unchanged).
+      if ('configurationPayload' in next) next.configurationPayload = withoutLaggingState(next.configurationPayload);
       if (Array.isArray(next.attachments)) {
         next.attachments = visibleLineAttachments(actor, next.attachments as Array<{ kind: string }>);
       }

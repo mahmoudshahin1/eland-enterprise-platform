@@ -324,6 +324,10 @@ function drumApiPayload(item: Partial<DrumMasterRecord> & { drumCode: string }):
     clearanceMm: item.clearanceMm,
     maxWeight: item.maxWeight,
     emptyDrumNetWeightKg: item.emptyDrumNetWeightKg,
+    // R13-7B: undefined leaves what is stored; null clears it (empty = not entered).
+    laggedEmptyDrumNetWeightKg: item.laggedEmptyDrumNetWeightKg,
+    laggedOuterDiameterMm: item.laggedOuterDiameterMm,
+    laggedOuterWidthMm: item.laggedOuterWidthMm,
     status: item.status || 'ACTIVE',
   };
 }

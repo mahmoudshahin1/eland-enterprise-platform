@@ -14,6 +14,7 @@ import { UrgentPanel } from './UrgentPanel';
 import { QuotationFilesPanel } from './QuotationFilesPanel';
 import { ClarificationPanel } from './ClarificationPanel';
 import { TechQuoteHeader } from './TechQuoteHeader';
+import { TechQuoteLaggingSwitch } from './TechQuoteLaggingSwitch';
 import { OlderVersionBanner } from './OlderVersionBanner';
 import { WorkflowButton } from './WorkflowButton';
 import { TechQuoteCablesTab } from './TechQuoteCablesTab';
@@ -61,7 +62,12 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
         attachments={files === null ? null : attachments}
         onOpenAttachments={() => setTab('attachments')}
         onOpenBox={() => page.go('/internal/technical-office')}
-        extraActions={<WorkflowButton inquiryId={detail.inquiryId} />}
+        extraActions={
+          <>
+            <TechQuoteLaggingSwitch page={page} />
+            <WorkflowButton inquiryId={detail.inquiryId} />
+          </>
+        }
       />
 
       <OlderVersionBanner

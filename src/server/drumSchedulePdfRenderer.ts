@@ -277,13 +277,14 @@ export function renderDrumSchedulePdf(input: DrumSchedulePdfInput): Promise<Buff
     const cableOf = (s: DrumScheduleSection) => input.cables?.[s.lineNumber] || null;
 
     /** Per-row engineering: cable kg on the drum, gross kg, and fill (cut ÷ max usable length). */
-    const rowFacts = (s: DrumScheduleSection, drumCode: string, cut: number) => {
+    const rowFacts = (s: DrumScheduleSection, drumCode: string, cut: number, laggedEmpty?: number | null) => {
       const cable = cableOf(s);
       const spec = specFor(drumCode);
       const w = positive(cable?.weightKgKm);
       const od = positive(cable?.outerDiameterMm);
       const cableKg = w ? (cut * w) / 1000 : null;
-      const empty = positive(spec?.emptyDrumNetWeightKg);
+      // R13-7B: a lagged drum weighs what its lagged weight says (or the plain weight when that is missing).
+      const empty = positive(laggedEmpty ?? spec?.emptyDrumNetWeightKg);
       const gross = cableKg != null ? cableKg + (empty ?? 0) : null;
       let fill: number | null = null;
       if (spec && w && od && positive(spec.flange) && positive(spec.barrel) && positive(spec.innerWidth)) {
@@ -295,7 +296,7 @@ export function renderDrumSchedulePdf(input: DrumSchedulePdfInput): Promise<Buff
             innerWidth: Number(spec.innerWidth),
             clearanceMm: spec.clearanceMm ?? null,
             maxLoadKg: spec.maxWeight ?? null,
-            emptyDrumNetWeightKg: spec.emptyDrumNetWeightKg ?? null,
+            emptyDrumNetWeightKg: laggedEmpty ?? spec.emptyDrumNetWeightKg ?? null,
           },
           { cableDiameterMm: od, approxWeightKgKm: w }
         ).maximumUsableLengthMeters;
@@ -517,17 +518,17 @@ export function renderDrumSchedulePdf(input: DrumSchedulePdfInput): Promise<Buff
       section.rows.forEach((row, idx) => {
         if (ensureRoom(ROW_H)) drawColumnHeader();
         const spec = specFor(row.drumCode);
-        const f = rowFacts(section, row.drumCode, row.cuttingLengthM);
+        const f = rowFacts(section, row.drumCode, row.cuttingLengthM, row.lagged ? row.emptyWeightKg ?? null : undefined);
         if (idx % 2 === 1) doc.rect(tableLeft, y - 3, tableWidth, ROW_H).fill('#F8FAFD');
         const values: Record<string, string> = {
-          code: row.drumCode,
+          code: row.lagged ? `${row.drumCode}*` : row.drumCode,
           type: spec ? drumTypeLabelFromCode(row.drumCode, spec.drumType) || 'n/a' : 'not in drum master',
           drums: String(row.noOfDrums),
           cut: fmtNum(row.cuttingLengthM),
           total: fmtNum(row.totalLengthM),
           tol: row.toleranceLabel,
           maxLoad: spec ? fmtNum(spec.maxWeight) : '',
-          empty: spec ? fmtNum(spec.emptyDrumNetWeightKg) : '',
+          empty: spec ? fmtNum(row.lagged && row.emptyWeightKg != null ? row.emptyWeightKg : spec.emptyDrumNetWeightKg) : '',
           cableKg: f.cableKg != null ? fmtNum(f.cableKg, 0) : 'n/a',
           gross: f.gross != null ? `${fmtNum(f.gross, 0)}${f.grossKnown ? '' : ' +drum'}` : 'n/a',
           fill: '',
@@ -562,6 +563,11 @@ export function renderDrumSchedulePdf(input: DrumSchedulePdfInput): Promise<Buff
       const tw = doc.widthOfString(totalText) + 18;
       doc.roundedRect(tableRight - tw, y - 2, tw, 13, 6.5).fill(NAVY);
       doc.fillColor('#ffffff').text(totalText, tableRight - tw + 9, y + 1.2, { width: tw - 18, align: 'right', lineBreak: false });
+      // R13-7B: which drums are lagged, said on the cable's own card.
+      if (section.rows.some((r) => r.lagged)) {
+        const note = `* Lagged drum: the weights include the lagging.${section.rows.some((r) => r.lagged && r.understated) ? ' Where a lagged weight is not available the weight without lagging is shown.' : ''}`;
+        doc.fillColor(MUTED).font('Helvetica').fontSize(6.5).text(note, tableLeft, y + 1.5, { width: Math.max(60, tableWidth - tw - 10), lineBreak: false, ellipsis: true });
+      }
       y = fitsOnePage ? top + CARD_HEAD + bodyH + 10 : Math.max(y + 22, blockTop + MIN_BODY);
     });
 

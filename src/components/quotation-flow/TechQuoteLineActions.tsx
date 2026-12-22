@@ -15,6 +15,8 @@ export interface TechQuoteLineActionsProps {
   onOpenCutting?: () => void;
   /** R13-7A: the Packing button of the cable; leave out for no button (Costing's read-only view). */
   onTogglePacking?: () => void;
+  /** R13-7B: the cable's Lagging toggle (Technical Office page only). */
+  laggingToggle?: React.ReactNode;
   onUploadTds: (line: TechnicalLine, file: File) => void;
   onDownloadTds: (line: TechnicalLine) => void;
   onRemoveTds: (line: TechnicalLine) => void;
@@ -33,6 +35,7 @@ export const TechQuoteLineActions: React.FC<TechQuoteLineActionsProps> = ({
   cuttingInPlace,
   onOpenCutting,
   onTogglePacking,
+  laggingToggle,
   onUploadTds,
   onDownloadTds,
   onRemoveTds,
@@ -55,6 +58,7 @@ export const TechQuoteLineActions: React.FC<TechQuoteLineActionsProps> = ({
       </button>
     )}
     {onTogglePacking && <TechQuotePackingButton line={line} disabled={busy} onToggle={onTogglePacking} />}
+    {laggingToggle}
     {line.technicalOffer && (
       <button type="button" className="eq-btn2 inline-flex items-center gap-1" title="Download the technical offer (TDS)" aria-label={`Download TDS of line ${line.lineNumber}`} onClick={() => onDownloadTds(line)}>
         <Download className="h-3.5 w-3.5" /> TDS

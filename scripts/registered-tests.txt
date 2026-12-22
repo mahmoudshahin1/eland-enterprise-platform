@@ -646,3 +646,13 @@ src/components/internal/packing/PackingMasterPanels.dom.test.tsx
 src/server/packing/packingCostingAlarm.db.test.ts
 src/server/quotationLate/lateReader.test.ts
 src/components/quotation-flow/LateScreens.dom.test.tsx
+src/domain/lagging/laggingChoice.test.ts
+src/domain/lagging/laggedDrum.test.ts
+src/domain/lagging/laggingStorage.test.ts
+src/domain/lagging/lineLaggingView.test.ts
+src/domain/lagging/drumMasterLaggedImport.test.ts
+src/domain/lagging/laggingAlarmCodes.test.ts
+src/server/lagging/lagging.db.test.ts
+src/server/lagging/drumMasterLagged.db.test.ts
+src/components/quotation-flow/TechQuoteLagging.dom.test.tsx
+src/components/internal/DrumMasterLagged.dom.test.tsx
