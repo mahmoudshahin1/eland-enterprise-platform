@@ -261,7 +261,7 @@ export function planQuotationFlowNotice(n: QuotationFlowNotice): Recipients[] {
   }
 }
 
-async function recipientsFor(users: string[], roles: string[], exceptUserId: string): Promise<Array<{ id: string; email: string | null }>> {
+export async function recipientsFor(users: string[], roles: string[], exceptUserId: string): Promise<Array<{ id: string; email: string | null }>> {
   const prisma = getPrisma();
   if (!prisma) return [];
   const rows = await prisma.userAccount.findMany({

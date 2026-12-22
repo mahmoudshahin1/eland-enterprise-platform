@@ -36,7 +36,6 @@ import { cableSearchWhere, listDrums } from './masterDataRepository';
 import { formatCableColourCoding, withCableConstructionFill } from '../domain/cableConstructionFill';
 import { parseAutoOptimizeTotalLength } from '../domain/inquiryAutoDrumSchedule';
 import { inquiryDrumScheduleHasPhysicalPopulation, inquiryDrumSchedulePlanSource, parseInquiryDrumSchedule } from '../domain/inquiryDrumSchedule';
-import { primaryStaffRole } from '../domain/staffRoleLabel';
 import { validateEnglishOnlyText } from '../domain/englishOnlyValidation';
 import { cableVisibilityWhere } from '../domain/cableVisibility';
 import type { Prisma } from '@prisma/client';
@@ -1017,25 +1016,7 @@ export async function readTechnicalLineFile(inquiryId: string, lineId: string, a
   return readTechnicalOffer(inquiryId, lineId, attachmentId, actor);
 }
 
-// -------------------------------------------------------------------------------------------------
-// Inquiry chat: one internal thread per quotation (all its versions), for Sales, the Technical Office
-// and the other departments on the path. It reuses the clarification thread tables with visibility
-// INTERNAL, so the customer-facing clarification endpoints never list it.
-
-const CHAT_TOPIC = 'QUOTATION_CHAT';
-const CHAT_VISIBILITY = 'INTERNAL';
-export const CHAT_MAX_LENGTH = 2000;
-
-export interface QuotationChatMessage {
-  id: string;
-  authorName: string;
-  authorRole: string;
-  versionNo: number | null;
-  content: string;
-  createdAt: string;
-  mine: boolean;
-}
-
+// The quotation's versions (the activity list reads every version). The chat itself lives in quotationChatService.ts.
 async function chatScope(inquiryId: string) {
   const prisma = prismaOrThrow();
   const inquiry = await prisma.commercialInquiry.findFirst({
@@ -1049,91 +1030,6 @@ async function chatScope(inquiryId: string) {
   return { inquiry, versions };
 }
 
-export async function listQuotationChat(inquiryId: string, actor: RequestActor): Promise<{ messages: QuotationChatMessage[]; available: boolean; reason: string | null }> {
-  requireViewer(actor);
-  const prisma = prismaOrThrow();
-  const { inquiry, versions } = await chatScope(inquiryId);
-  const versionOf = new Map(versions.map((v) => [v.id, v.versionNo]));
-  const threads = await prisma.technicalClarificationThread.findMany({
-    where: { inquiryId: { in: versions.map((v) => v.id) }, visibility: CHAT_VISIBILITY, topic: CHAT_TOPIC },
-    select: {
-      inquiryId: true,
-      messages: {
-        orderBy: { createdAt: 'asc' },
-        take: 500,
-        select: { id: true, authorUserId: true, authorRole: true, content: true, metadata: true, createdAt: true, authorUser: { select: { fullName: true } } },
-      },
-    },
-  });
-  const messages = threads
-    .flatMap((t) =>
-      t.messages.map((m) => {
-        const meta = (m.metadata && typeof m.metadata === 'object' ? m.metadata : {}) as { versionNo?: unknown };
-        return {
-          id: m.id,
-          authorName: m.authorUser?.fullName || 'Unknown',
-          authorRole: m.authorRole,
-          versionNo: typeof meta.versionNo === 'number' ? meta.versionNo : (t.inquiryId ? versionOf.get(t.inquiryId) ?? null : null),
-          content: m.content,
-          createdAt: m.createdAt.toISOString(),
-          mine: Boolean(actor.id) && m.authorUserId === actor.id,
-        };
-      })
-    )
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const customerId = await chatCustomerId(inquiry);
-  return { messages, available: Boolean(customerId), reason: customerId ? null : 'This quotation has no Customer Master customer, so the chat is off.' };
-}
-
-async function chatCustomerId(inquiry: { customerId: string; customerMasterId: string | null }): Promise<string | null> {
-  const ids = [inquiry.customerMasterId, inquiry.customerId].filter((v): v is string => Boolean(v));
-  if (!ids.length) return null;
-  const rows = await prismaOrThrow().customer.findMany({ where: { id: { in: ids } }, select: { id: true } });
-  return ids.find((id) => rows.some((r) => r.id === id)) ?? null;
-}
-
-export async function postQuotationChat(inquiryId: string, body: Record<string, unknown>, actor: RequestActor): Promise<QuotationChatMessage> {
-  requireViewer(actor);
-  if (!actor.id) throw new QuotationFlowError('Sign in is required.', 'UNAUTHORIZED');
-  const content = englishText(body.content, 'The message', CHAT_MAX_LENGTH);
-  if (!content) throw new QuotationFlowError('Write a message first.', 'VALIDATION_FAILED');
-  const prisma = prismaOrThrow();
-  const { inquiry, versions } = await chatScope(inquiryId);
-  const customerId = await chatCustomerId(inquiry);
-  if (!customerId) throw new QuotationFlowError('This quotation has no Customer Master customer, so the chat is off.', 'INVALID_STATE');
-  // One thread per quotation: the first version that has one keeps it for every later version.
-  let thread = await prisma.technicalClarificationThread.findFirst({
-    where: { inquiryId: { in: versions.map((v) => v.id) }, visibility: CHAT_VISIBILITY, topic: CHAT_TOPIC },
-    orderBy: { createdAt: 'asc' },
-    select: { id: true },
-  });
-  if (!thread) {
-    thread = await prisma.technicalClarificationThread.create({
-      data: { inquiryId: inquiry.id, customerId, topic: CHAT_TOPIC, createdByUserId: actor.id, visibility: CHAT_VISIBILITY },
-      select: { id: true },
-    });
-  }
-  const message = await prisma.technicalClarificationMessage.create({
-    data: {
-      threadId: thread.id,
-      authorUserId: actor.id,
-      authorRole: primaryStaffRole([...(actor.roles || []), actor.role || ''].filter(Boolean)),
-      content,
-      metadata: { versionNo: inquiry.versionNo, inquiryId: inquiry.id },
-    },
-    select: { id: true, authorRole: true, content: true, createdAt: true, authorUser: { select: { fullName: true } } },
-  });
-  await prisma.technicalClarificationThread.update({ where: { id: thread.id }, data: { updatedAt: new Date() } });
-  return {
-    id: message.id,
-    authorName: message.authorUser?.fullName || actor.name || 'Unknown',
-    authorRole: message.authorRole,
-    versionNo: inquiry.versionNo,
-    content: message.content,
-    createdAt: message.createdAt.toISOString(),
-    mine: true,
-  };
-}
 
 // -------------------------------------------------------------------------------------------------
 // Activity: the technical changes made on the quotation (cables, drums, TDS, containers), every version.

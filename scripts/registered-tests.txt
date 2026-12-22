@@ -602,3 +602,5 @@ src/server/noCaseOnlyDuplicateFilenames.test.ts
 src/server/lineAttachmentVisibility.db.test.ts
 src/domain/quotationFlowOwnership.test.ts
 src/server/quotationFlowOwnership.db.test.ts
+src/domain/quotationComments.test.ts
+src/server/quotationChat.db.test.ts

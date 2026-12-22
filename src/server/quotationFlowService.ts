@@ -60,6 +60,7 @@ import { resolveRejectReason } from './rejectReasonService';
 import { getQuotationTechnicalSummary } from './quotationFlowReleaseSummary';
 import { legacyNumberWhere } from './legacyInquiryNumber';
 import { recordNoun } from '../domain/salesQuotationNumber';
+import { counterInquiryIds, isCounterKey, technicalOfficeCounterWhere } from './quotationCounterQueries';
 import { SALES_PRICED_DONE_STATUSES, parseSalesWhereNow, type SalesWhereNow } from '../domain/salesDashboard';
 import { NEAR_LIMIT_WORKING_DAYS, isNearTechnicalOfficeLimit } from '../domain/technicalOfficeAssign';
 import { costingDoneRefusalMessage } from '../domain/costingDonePlan';
@@ -943,6 +944,8 @@ export interface FlowListFilter {
   owningDepartment?: unknown;
   /** Tracking tab: include rejected and issued quotations. */
   includeClosed?: unknown;
+  /** R13-4 counters: new, updates, clarifications or returnRequests (see quotationFlowCounters.ts). */
+  counter?: unknown;
   /** Only quotations whose Technical Office round passed the due working days. */
   lateOnly?: unknown;
   /** Only open rounds within one working day of the limit (not late, not on hold). */
@@ -1369,6 +1372,11 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
   if (classification) and.push(classification);
   const owning = owningDepartmentWhere(filter.owningDepartment);
   if (owning) and.push(owning);
+  if (isCounterKey(filter.counter)) {
+    const ids = filter.counter === 'clarifications' || filter.counter === 'returnRequests' ? await counterInquiryIds(filter.counter, 'TECHNICAL_OFFICE') : null;
+    const counter = technicalOfficeCounterWhere(filter.counter, ids);
+    if (counter) and.push(counter);
+  }
   if (scopeName === 'tracking' && !flag(filter.includeClosed)) {
     // Rejected and issued quotations are out of the tracking view unless asked for.
     and.push({ toStatus: { not: 'REJECTED' }, inquiry: { status: { not: 'QUOTED' } } });
@@ -1692,7 +1700,9 @@ export async function listSalesQuotationFlows(filter: FlowListFilter & SalesList
   const { page, pageSize, skip, take } = pageArgs(filter);
   const ownerWhere = await salesOwnerFilterWhere(filter.owner);
   const listWhere = salesListWhere(filter, { actor, userId: who.id });
-  const where: Prisma.CommercialInquiryWhereInput = ownerWhere ? { AND: [listWhere, ownerWhere] } : listWhere;
+  const counterIds = filter.counter === 'clarifications' || filter.counter === 'returnRequests' ? await counterInquiryIds(filter.counter, 'SALES') : null;
+  const scoped: Prisma.CommercialInquiryWhereInput = counterIds ? { AND: [listWhere, { id: { in: counterIds } }] } : listWhere;
+  const where: Prisma.CommercialInquiryWhereInput = ownerWhere ? { AND: [scoped, ownerWhere] } : scoped;
   // Every path step and every new version touches the version, so the newest activity comes first.
   const [total, inquiries] = await Promise.all([
     prisma.commercialInquiry.count({ where }),

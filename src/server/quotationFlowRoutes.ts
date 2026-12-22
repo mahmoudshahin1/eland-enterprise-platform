@@ -21,14 +21,16 @@ import {
   CONCURRENT_CHANGE_MESSAGE,
   isConcurrentChangeAbort,
 } from './quotationFlowService';
+import { getFlowCounters } from './quotationFlowCounters';
+import { listQuotationChat, postQuotationChat } from './quotationChatService';
+import { acceptReturnRequest, declineReturnRequest } from './quotationReturnRequestService';
+import { draftQuestionForCustomer, listQuotationClarifications, openCustomerClarification, replyCustomerClarification } from './quotationClarificationService';
 import {
   addTechnicalOfficeLine,
   deleteTechnicalOfficeLine,
   getTechnicalOfficeQuotation,
-  listQuotationChat,
   listQuotationFiles,
   listTechnicalActivity,
-  postQuotationChat,
   readQuotationFile,
   reorderTechnicalOfficeLines,
   readTechnicalLineFile,
@@ -187,8 +189,15 @@ quotationFlowRouter.post(
 quotationFlowRouter.post('/quotations/:id/technical/recalculate', route((req, actor) => recalculateTechnicalOfficeQuotation(req.params.id, actor)));
 quotationFlowRouter.post('/quotations/:id/technical/container-study/calculated', route((req, actor) => stampTechnicalContainerStudy(req.params.id, actor, req.body || {})));
 quotationFlowRouter.get('/quotations/:id/technical/activity', route((req, actor) => listTechnicalActivity(req.params.id, actor)));
+quotationFlowRouter.get('/counters', route((req, actor) => getFlowCounters(actor, req.query.audience)));
 quotationFlowRouter.get('/quotations/:id/chat', route((req, actor) => listQuotationChat(req.params.id, actor)));
 quotationFlowRouter.post('/quotations/:id/chat', route((req, actor) => postQuotationChat(req.params.id, req.body || {}, actor)));
+quotationFlowRouter.post('/quotations/:id/return-requests/:requestId/accept', route((req, actor) => acceptReturnRequest(req.params.id, req.params.requestId, req.body || {}, actor)));
+quotationFlowRouter.post('/quotations/:id/return-requests/:requestId/decline', route((req, actor) => declineReturnRequest(req.params.id, req.params.requestId, req.body || {}, actor)));
+quotationFlowRouter.get('/quotations/:id/clarifications', route((req, actor) => listQuotationClarifications(req.params.id, actor)));
+quotationFlowRouter.post('/quotations/:id/clarifications', route((req, actor) => openCustomerClarification(req.params.id, req.body || {}, actor)));
+quotationFlowRouter.post('/quotations/:id/clarifications/:threadId/messages', route((req, actor) => replyCustomerClarification(req.params.id, req.params.threadId, req.body || {}, actor)));
+quotationFlowRouter.post('/quotations/:id/clarification-drafts', route((req, actor) => draftQuestionForCustomer(req.params.id, req.body || {}, actor)));
 quotationFlowRouter.get(
   '/quotations/:id/technical/lines/:lineId/files/:attachmentId',
   route(async (req, actor, res) => {
