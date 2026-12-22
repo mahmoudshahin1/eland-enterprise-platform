@@ -896,7 +896,9 @@ v2InquiryConfigurationRouter.get('/:id/drum-schedule/pdf', async (req, res) => {
       drums: drumFactsFromMasterRows(masters),
       lines: lines.map((l, i) => ({ id: l.id, configurationPayload: l.configurationPayload, drumSchedule: scheduleInputs[i].drumSchedule, cableWeightKgPerKm: null })),
     });
-    const document = buildDrumScheduleDocument(scheduleInputs.map((s, i) => ({ ...s, lagging: laggingOf.byLine.get(lines[i].id) ?? null })));
+    // A customer's drum schedule is built without lagging (what the document shows of it is the owner's open question); internal readers see it.
+    const { laggingForScheduleDocument } = await import('./lagging/laggingPlan');
+    const document = buildDrumScheduleDocument(scheduleInputs.map((s, i) => ({ ...s, lagging: laggingForScheduleDocument(actor, laggingOf.byLine.get(lines[i].id)) })));
     const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
     const drumSpecs = masters.map((m) => ({
       ...m,

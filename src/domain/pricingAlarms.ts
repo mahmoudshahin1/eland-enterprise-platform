@@ -18,6 +18,8 @@ export const ALARM_PACKING_NOT_PRICED = 'PACKING_NOT_PRICED';
 export const ALARM_LAGGING_NOT_PRICED = 'LAGGING_NOT_PRICED';
 export const ALARM_LAGGING_WEIGHT_MISSING = 'LAGGING_WEIGHT_MISSING';
 export const ALARM_LAGGING_SIZE_MISSING = 'LAGGING_SIZE_MISSING';
+/** R13-7A: a drum chosen in the packing could not be priced (its number or length is not given and the drum schedule has no row of that drum). Recorded; it neither blocks nor needs approval. */
+export const ALARM_PACKING_DRUM_NOT_PRICED = 'PACKING_DRUM_NOT_PRICED';
 
 /** Issue is refused for these, on every line, with no override by any role. */
 export const PRICING_ALARM_HARD_BLOCK_CODES = [ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE] as const;
@@ -79,6 +81,7 @@ const ALARM_LABELS: Readonly<Record<string, string>> = {
   [ALARM_LAGGING_NOT_PRICED]: 'Lagging is not priced.',
   [ALARM_LAGGING_WEIGHT_MISSING]: 'The lagged weight of a lagged drum is missing; its weight without lagging was used.',
   [ALARM_LAGGING_SIZE_MISSING]: 'The lagged size of a lagged drum is missing; its size without lagging was used.',
+  [ALARM_PACKING_DRUM_NOT_PRICED]: 'A drum chosen in the packing could not be priced: its number or length is not given.',
 };
 
 export function pricingAlarmLabel(code: string): string {

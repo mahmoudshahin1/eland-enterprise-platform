@@ -3,7 +3,7 @@
  * worked out once here (pure). Every lagged drum row carries its effective weight and size; a missing lagged value is an issue
  * and an understated mark, never a silent old value.
  */
-import { drumValuesWithLagging, laggingAlarmCodes, uniqueIssues, type DrumLaggingFacts, type LaggingIssue } from './laggedDrum';
+import { drumValuesWithLagging, laggingAlarmCodes, uniqueIssues, unknownDrumFacts, type DrumLaggingFacts, type LaggingIssue } from './laggedDrum';
 import { resolveLineLagging, type LaggingChoice, type LaggingSource, type QuotationLagging } from './laggingChoice';
 import type { LineLaggingState } from './laggingStorage';
 
@@ -77,8 +77,7 @@ export function buildLineLaggingView(input: {
   const rows = resolved.rows.map((r): LaggingRowView => {
     const row = input.rows[r.index];
     const drum = facts(row.drumCode);
-    const known: DrumLaggingFacts =
-      drum ?? { drumCode: row.drumCode, emptyWeightKg: null, outerDiameterMm: null, outerWidthMm: null, laggedEmptyWeightKg: null, laggedOuterDiameterMm: null, laggedOuterWidthMm: null };
+    const known: DrumLaggingFacts = drum ?? unknownDrumFacts(row.drumCode);
     const values = drumValuesWithLagging(known, r.lagged);
     if (r.lagged) anyLagged = true;
     if (values.understated) understated = true;

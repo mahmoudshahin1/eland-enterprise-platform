@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { parseInquiryDrumSchedule } from '../../domain/inquiryDrumSchedule';
-import { drumRowKey, isLaggingChoice, type LaggingChoice } from '../../domain/lagging/laggingChoice';
+import { drumRowKey, isLaggingChoice, normalizedChoice, resolveLagging, type LaggingChoice } from '../../domain/lagging/laggingChoice';
 import { QUOTATION_LAGGING_KEY, readLineLaggingState, readQuotationLaggingMode, withLineLaggingState, withQuotationLaggingMode } from '../../domain/lagging/laggingStorage';
 import type { RequestActor } from '../auth';
 import { getPrisma } from '../db';
@@ -54,12 +54,14 @@ export async function setTechnicalLagging(inquiryId: string, body: Record<string
 
   if (level === 'LINE') {
     const before = readLineLaggingState(line.configurationPayload);
+    // A choice equal to what the cable inherits from the quotation is not pinned: it is stored as INHERIT (no hidden choices, L1).
+    const stored = normalizedChoice(choice, readQuotationLaggingMode(inquiry.commercialMetadata) === 'ON');
     await prisma.$transaction(async (tx) => {
       const fresh = await tx.commercialInquiryLine.findUniqueOrThrow({ where: { id: line.id }, select: { configurationPayload: true } });
       const state = readLineLaggingState(fresh.configurationPayload);
-      await tx.commercialInquiryLine.update({ where: { id: line.id }, data: { configurationPayload: withLineLaggingState(fresh.configurationPayload, { ...state, choice }) as Prisma.InputJsonValue } });
+      await tx.commercialInquiryLine.update({ where: { id: line.id }, data: { configurationPayload: withLineLaggingState(fresh.configurationPayload, { ...state, choice: stored }) as Prisma.InputJsonValue } });
     });
-    await recordTechnicalActivity(inquiry.id, actor, 'LAGGING_SET', `Lagging for cable ${line.lineNumber} set ${word(choice)} (it was ${before.choice === 'INHERIT' ? 'inheriting' : before.choice === 'ON' ? 'on' : 'off'}).`);
+    await recordTechnicalActivity(inquiry.id, actor, 'LAGGING_SET', `Lagging for cable ${line.lineNumber} set ${word(stored)} (it was ${before.choice === 'INHERIT' ? 'inheriting' : before.choice === 'ON' ? 'on' : 'off'}).`);
     return;
   }
 
@@ -68,16 +70,19 @@ export async function setTechnicalLagging(inquiryId: string, body: Record<string
   const rows = parseInquiryDrumSchedule(line.drumSchedule)?.rows ?? [];
   const row = rows.find((r) => drumRowKey(r.drumCode, Number(r.cuttingLengthM)) === key);
   if (!key || !row) return fail(`That drum is not in the drum schedule of cable ${line.lineNumber}.`, 'NOT_FOUND');
-  const beforeDrum = readLineLaggingState(line.configurationPayload).drumChoices[key] ?? 'INHERIT';
+  const beforeState = readLineLaggingState(line.configurationPayload);
+  const beforeDrum = beforeState.drumChoices[key] ?? 'INHERIT';
+  // A choice equal to what the drum inherits from its cable is not pinned either (stored as INHERIT).
+  const stored = normalizedChoice(choice, resolveLagging({ quotation: readQuotationLaggingMode(inquiry.commercialMetadata), line: beforeState.choice, drum: null }).lagged);
   await prisma.$transaction(async (tx) => {
     const fresh = await tx.commercialInquiryLine.findUniqueOrThrow({ where: { id: line.id }, select: { configurationPayload: true } });
     const state = readLineLaggingState(fresh.configurationPayload);
     const drumChoices = { ...state.drumChoices };
-    if (choice === 'INHERIT') delete drumChoices[key];
-    else drumChoices[key] = choice;
+    if (stored === 'INHERIT') delete drumChoices[key];
+    else drumChoices[key] = stored;
     await tx.commercialInquiryLine.update({ where: { id: line.id }, data: { configurationPayload: withLineLaggingState(fresh.configurationPayload, { ...state, drumChoices }) as Prisma.InputJsonValue } });
   });
-  await recordTechnicalActivity(inquiry.id, actor, 'LAGGING_SET', `Lagging for drum ${row.drumCode} (${Number(row.cuttingLengthM)} m) of cable ${line.lineNumber} set ${word(choice)} (it was ${beforeDrum === 'INHERIT' ? 'inheriting' : beforeDrum === 'ON' ? 'on' : 'off'}).`);
+  await recordTechnicalActivity(inquiry.id, actor, 'LAGGING_SET', `Lagging for drum ${row.drumCode} (${Number(row.cuttingLengthM)} m) of cable ${line.lineNumber} set ${word(stored)} (it was ${beforeDrum === 'INHERIT' ? 'inheriting' : beforeDrum === 'ON' ? 'on' : 'off'}).`);
 }
 
 export { QUOTATION_LAGGING_KEY };

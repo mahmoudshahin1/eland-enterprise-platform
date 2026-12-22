@@ -1,5 +1,3 @@
-import { getPrisma } from './db';
-import { packingPreviewWarnings } from './packing/linePackingCosting';
 /**
  * Costing's cost preview: before Costing done, Costing sees what Costing done would lock for each cable (cost per
  * metre, line total and its parts, the metal prices and exchange rates with their dates) and what would stop it.
@@ -8,6 +6,9 @@ import { packingPreviewWarnings } from './packing/linePackingCosting';
  * (dryRunCostingDone), as a dry run: it saves nothing, locks nothing, and changes no status, version or audit trail.
  */
 import type { RequestActor } from './auth';
+import { getPrisma } from './db';
+import { laggingPreviewWarnings } from './lagging/laggingPlan';
+import { packingPreviewWarnings } from './packing/linePackingCosting';
 import { availableFlowActions } from '../domain/quotationFlow';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import { resolveFxRate } from '../domain/currencyConversion';
@@ -146,9 +147,12 @@ export async function getCostingPreview(inquiryId: string, actor: RequestActor):
   // R13-7A: the packing alarm of a line ("the chosen packing has no price") is a warning on its preview row; it does not stop Costing done.
   const prisma = getPrisma();
   if (prisma) {
+    const lineIds = lines.map((l) => l.lineId).filter((id): id is string => Boolean(id));
+    const packingNotes = await packingPreviewWarnings(prisma, lineIds);
+    // R13-7B: the lagging alarms of a line (a missing lagged weight or size, and "Lagging is not priced") are warnings on its row too.
+    const laggingNotes = await laggingPreviewWarnings(prisma, lineIds);
     for (const line of lines) {
-      if (!line.lineId) continue;
-      const notes = await packingPreviewWarnings(prisma, line.lineId);
+      const notes = line.lineId ? [...(packingNotes.get(line.lineId) ?? []), ...(laggingNotes.get(line.lineId) ?? [])] : [];
       if (notes.length) line.warnings = Array.from(new Set([...line.warnings, ...notes]));
     }
   }

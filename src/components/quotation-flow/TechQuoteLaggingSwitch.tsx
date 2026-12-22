@@ -1,12 +1,10 @@
 import React from 'react';
 import { TechQuoteLaggingToggle } from './TechQuoteLaggingToggle';
-import { useLagging } from './useLagging';
 import type { TechQuotationPage } from './useTechQuotationPage';
 
 /** R13-7B: the quotation's Lagging switch, in the page header (classic and pilot). Drums only; a cable or a drum can differ below it. */
-export const TechQuoteLaggingSwitch: React.FC<{ page: Pick<TechQuotationPage, 'token' | 'detail' | 'technical' | 'setTechnical'> }> = ({ page }) => {
-  const { token, detail, technical, setTechnical } = page;
-  const lagging = useLagging({ token, inquiryId: detail.inquiryId, onUpdated: setTechnical });
+export const TechQuoteLaggingSwitch: React.FC<{ page: Pick<TechQuotationPage, 'detail' | 'technical' | 'lagging'> }> = ({ page }) => {
+  const { technical, lagging } = page;
   const view = technical.lagging;
   if (!view) return null;
   const on = view.mode === 'ON';

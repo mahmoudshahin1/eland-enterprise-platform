@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { buildDrumScheduleDocument } from '../../domain/drumScheduleDocument';
+import { laggingForScheduleDocument } from './laggingPlan';
 import { buildLineLaggingView } from '../../domain/lagging/lineLaggingView';
 import { disconnectPrisma, getPrisma } from '../db';
 import { commitDrumExcel, createDrum, getDrum, updateDrum } from '../drumMasterWriteRepository';
@@ -90,4 +91,23 @@ describe('R13-7B Drum Master: lagged weight and size (database)', { skip: !hasDb
     assert.equal(pdf.subarray(0, 4).toString(), '%PDF');
     assert.ok(pdf.length > 1500);
   });
+
+  it('a customer\'s drum schedule is built without lagging (no starred row, no lagged weight, no note); internal readers see it', async () => {
+    const drum = (await getDrum(code))!;
+    const facts = new Map([[code, { drumCode: code, emptyWeightKg: 180, outerDiameterMm: 1400, outerWidthMm: 1050, laggedEmptyWeightKg: null, laggedOuterDiameterMm: null, laggedOuterWidthMm: null }]]);
+    const rows = [{ drumCode: code, noOfDrums: 2, cuttingLengthM: 500 }];
+    const lagging = buildLineLaggingView({ quotation: 'ON', state: { choice: 'INHERIT', drumChoices: {} }, rows, drums: facts, cableWeightKgPerKm: 200 });
+    assert.equal(lagging.understated, true, 'the internal view is understated: the lagged weight is not entered');
+    const schedule = { cableTolerancePercent: 1, rows: [{ drumCode: code, noOfDrums: 2, cuttingLengthM: 500, drumTolerancePercent: 1 }] };
+    const documentFor = (actor: { userType?: string }) => buildDrumScheduleDocument([{ lineNumber: 1, cableDescription: 'Cable 1', drumSchedule: schedule, lagging: laggingForScheduleDocument(actor, lagging) }]);
+    const internal = documentFor({ userType: 'internal' });
+    assert.equal(internal.sections[0].rows[0].lagged, true);
+    assert.equal(internal.sections[0].rows[0].understated, true);
+    const customer = documentFor({ userType: 'customer' });
+    assert.equal(customer.sections[0].rows[0].lagged, undefined, 'no lagged row for a customer');
+    assert.equal(customer.sections[0].rows[0].understated, undefined);
+    assert.deepEqual(customer, buildDrumScheduleDocument([{ lineNumber: 1, cableDescription: 'Cable 1', drumSchedule: schedule }]), 'the customer\'s document is the one made with no lagging at all');
+    void drum;
+  });
 });
+

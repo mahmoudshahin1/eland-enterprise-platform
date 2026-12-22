@@ -18,6 +18,7 @@ import {
   type TechnicalQuotation,
 } from '../../services/quotationFlowApiService';
 import { newCablesAwaitingApproval, tdsProgress, type TdsProgress } from './TechQuoteHelpers';
+import { useLagging, type LaggingControl } from './useLagging';
 
 /** Asked before a tab, a page or a workflow step would drop cutting changes nobody saved. */
 export const DISCARD_CUTTING_QUESTION = 'Discard the unsaved cutting changes?';
@@ -94,6 +95,8 @@ export interface TechQuotationPage {
   saveTolerance: (line: TechnicalLine, plusPercent: number | null, minusPercent: number | null) => Promise<void>;
   /** R13-8A: a container plan was saved by the study: read the quotation again (its stamp, its activity). */
   onContainerPlanSaved: () => Promise<void>;
+  /** R13-7B: the Lagging switches of the page (the header's and every cable's and drum's) share this one control. */
+  lagging: LaggingControl;
 }
 
 export type TechQuotationPageState =
@@ -134,6 +137,8 @@ export function useTechQuotationPage(inquiryId: string): TechQuotationPageState 
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const loadSeq = useRef(0);
+  // R13-7B: ONE lagging control for the header switch and the cable grid, so no two lagging requests run together.
+  const lagging = useLagging(jwtToken && detail ? { token: jwtToken, inquiryId: detail.inquiryId, onUpdated: setTechnical } : null);
   const reorderChain = useRef<Promise<void>>(Promise.resolve());
   const reorderSeq = useRef(0);
   // Cable moves still being saved. Counted in a ref (read by the save chain) and mirrored in state, so the
@@ -395,6 +400,7 @@ export function useTechQuotationPage(inquiryId: string): TechQuotationPageState 
       reorderLines,
       saveTolerance,
       onContainerPlanSaved,
+      lagging,
     },
   };
 }

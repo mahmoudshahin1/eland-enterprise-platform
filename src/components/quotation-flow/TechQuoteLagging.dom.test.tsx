@@ -33,6 +33,7 @@ let metadata: Record<string, unknown> = {};
 let payloads: Record<string, Record<string, unknown>> = { l1: {}, l2: {} };
 let canEdit = true;
 let refuse: string | null = null;
+let slow = 0;
 
 function lagging() {
   return laggingForQuotation({
@@ -92,7 +93,7 @@ function route(call: FetchCall) {
         payloads[b.lineId] = withLineLaggingState(payloads[b.lineId], { ...state, drumChoices });
       }
     }
-    return { body: { technical: technical() } };
+    return { body: { technical: technical() }, delayMs: slow || undefined };
   }
   if (p === '/api/master/drums') return { body: { drums: [] } };
   if (/\/drums\/optimize$/.test(p)) return { status: 503, body: { error: 'Not available in this test.' } };
@@ -116,6 +117,7 @@ describe('R13-7B the Lagging switch: quotation, cable and drum (classic and pilo
     payloads = { l1: {}, l2: {} };
     canEdit = true;
     refuse = null;
+    slow = 0;
   });
 
   const open = async (element: React.ReactElement) => {
@@ -148,7 +150,7 @@ describe('R13-7B the Lagging switch: quotation, cable and drum (classic and pilo
       const strip = alarms(page);
       assert.ok(strip, 'the alarm strip appears');
       assert.match(strip.textContent ?? '', /Alarm: Lagging weight missing for drum EWD800/);
-      assert.match(strip.textContent ?? '', /Alarm: Lagging size missing/);
+      assert.match(strip.textContent ?? '', /Alarm: Lagging size missing for drum EWD800/);
       assert.match(page.byTestId('techquote-lagging-understated').textContent ?? '', /understated/);
       assert.match(page.byTestId('techquote-lagging-notpriced').textContent ?? '', /Lagging is not priced/);
       assert.match(page.byTestId('techquote-lagging-gross').textContent ?? '', /\(understated\)/);
@@ -182,6 +184,41 @@ describe('R13-7B the Lagging switch: quotation, cable and drum (classic and pilo
       await page.waitFor(() => page.all('[data-testid="techquote-lagging-line-changed"]').length === 0, 'cable reset');
       assert.deepEqual(puts().at(-1)!.body, { level: 'LINE', lineId: 'l2', choice: 'INHERIT' });
       assert.equal(box(page, 'techquote-lagging-line')[1].checked, true, 'back to inheriting the quotation');
+    });
+
+    it(`${screen.name}: pressing a cable or a drum back to what it inherits stores no hidden choice: the request says INHERIT, and turning the quotation off later turns it off`, async () => {
+      const page = await open(screen.element);
+      await page.click(box(page, 'techquote-lagging-quotation')[0]);
+      await page.waitFor(() => box(page, 'techquote-lagging-line').every((b) => b.checked), 'lagged');
+      // Cable 1 off, then on again: the second press is what the cable inherits, so nothing is pinned.
+      await page.click(box(page, 'techquote-lagging-line')[0]);
+      await page.waitFor(() => box(page, 'techquote-lagging-line')[0].checked === false, 'cable 1 off');
+      assert.deepEqual(puts().at(-1)!.body, { level: 'LINE', lineId: 'l1', choice: 'OFF' });
+      await page.click(box(page, 'techquote-lagging-line')[0]);
+      await page.waitFor(() => box(page, 'techquote-lagging-line')[0].checked === true, 'cable 1 on again');
+      assert.deepEqual(puts().at(-1)!.body, { level: 'LINE', lineId: 'l1', choice: 'INHERIT' });
+      assert.equal(page.all('[data-testid="techquote-lagging-line-changed"]').length, 0);
+      // The same for a drum inside the lagged cable.
+      await page.click(box(page, 'techquote-lagging-drum')[0]);
+      await page.waitFor(() => box(page, 'techquote-lagging-drum')[0].checked === false, 'the drum off');
+      assert.deepEqual(puts().at(-1)!.body, { level: 'DRUM', lineId: 'l1', drumKey: drumRowKey('EWD630', 500), choice: 'OFF' });
+      await page.click(box(page, 'techquote-lagging-drum')[0]);
+      await page.waitFor(() => box(page, 'techquote-lagging-drum')[0].checked === true, 'the drum on again');
+      assert.deepEqual(puts().at(-1)!.body, { level: 'DRUM', lineId: 'l1', drumKey: drumRowKey('EWD630', 500), choice: 'INHERIT' });
+      // Quotation off: nothing stays lagged by a choice nobody made.
+      await page.click(box(page, 'techquote-lagging-quotation')[0]);
+      await page.waitFor(() => box(page, 'techquote-lagging-line').every((b) => !b.checked) && box(page, 'techquote-lagging-drum').every((b) => !b.checked), 'everything off');
+    });
+
+    it(`${screen.name}: while one lagging request runs, every Lagging switch (the header's, the cables', the drums') waits`, async () => {
+      const page = await open(screen.element);
+      slow = 500;
+      await page.click(box(page, 'techquote-lagging-line')[0]);
+      assert.equal(box(page, 'techquote-lagging-quotation')[0].disabled, true, 'the header switch waits for the cable request');
+      assert.ok(box(page, 'techquote-lagging-line').every((b) => b.disabled), 'the other cable waits');
+      assert.ok(box(page, 'techquote-lagging-drum').every((b) => b.disabled), 'the drums wait');
+      await page.waitFor(() => box(page, 'techquote-lagging-quotation')[0].disabled === false, 'the request to finish');
+      assert.equal(puts().length, 1, 'one request, not two');
     });
 
     it(`${screen.name}: the open cable's drum rows say "lagged" and weigh the lagged weight; the one with a missing value is starred`, async () => {
