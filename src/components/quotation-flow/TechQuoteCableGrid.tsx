@@ -271,7 +271,8 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       canEditTds={canEditTds}
                       cuttingInPlace={Boolean(cutting)}
                       onOpenCutting={cutting || onOpenCutting ? () => (cutting ? openCuttingRow(line) : onOpenCutting?.(line)) : undefined}
-                      onTogglePacking={cutting && canEdit ? () => void packing.set(line, !line.packing?.enabled) : undefined}
+                      onTogglePacking={cutting && canEdit ? () => void packing.set(line, !line.packing?.enabled, undefined, 'button') : undefined}
+                      packingError={cutting && canEdit ? packing.errorOf(line.id, 'button') : null}
                       laggingToggle={
                         cutting && line.lagging && line.lagging.rows.length > 0 ? (
                           <TechQuoteLaggingToggle

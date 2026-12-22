@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { issue } from '../../platform/errors/domainError';
 import { drumVersionVerifyErrors, validateDrumSafetyData, type DrumSafetyData } from '../../domain/stackingSafety/safetyDataValidation';
 import type { DrumOrientation, DrumSafetyVersionView, SafetyStatus } from '../../domain/stackingSafety/safetyTypes';
@@ -57,9 +57,10 @@ function versionData(data: DrumSafetyData) {
     stackingPermitted: data.stackingPermitted,
     maxVerticalLoadKg: data.maxVerticalLoadKg,
     supportArrangement: data.supportArrangement,
-    permittedOrientations: data.permittedOrientations ?? undefined,
+    // Empty = not entered: stored as a database null, so a draft edit can clear a list it had.
+    permittedOrientations: data.permittedOrientations ?? Prisma.DbNull,
     maxTiers: data.maxTiers,
-    canBeStackedOn: data.canBeStackedOn ?? undefined,
+    canBeStackedOn: data.canBeStackedOn ?? Prisma.DbNull,
     approvedSecuringMethod: data.approvedSecuringMethod,
     validFrom: data.validFrom ? new Date(data.validFrom) : null,
     validTo: data.validTo ? new Date(data.validTo) : null,

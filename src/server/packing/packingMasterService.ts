@@ -133,7 +133,7 @@ export async function closePackingOption(id: string, actor: RequestActor) {
   });
 }
 
-/** Adds a spool or coil, or changes the one with this code (its empty weight above all). The type cannot change while a rule uses it. */
+/** Adds a spool or coil, or changes the one with this code (its empty weight above all). Its type and its size cannot change while a rule uses it. */
 export async function savePackingItem(raw: Record<string, unknown>, actor: RequestActor) {
   requirePackingEdit(actor);
   const parsed = validatePackingItem(raw);
@@ -142,9 +142,15 @@ export async function savePackingItem(raw: Record<string, unknown>, actor: Reque
   const prisma = requirePrisma();
   return prisma.$transaction(async (tx) => {
     const existing = await tx.packingItem.findUnique({ where: { code: v.code } });
-    if (existing && existing.itemType !== v.itemType) {
-      const used = await tx.packingOption.count({ where: { packingItemId: existing.id } });
-      if (used > 0) throw issue('CONFLICT', `${v.code} is used by packing rules: its type cannot change.`);
+    if (existing) {
+      const sameNumber = (a: unknown, b: number | null) => (a === null || a === undefined ? b === null : b !== null && Math.abs(Number(a) - b) < 1e-9);
+      const typeChanged = existing.itemType !== v.itemType;
+      const sizeChanged = !sameNumber(existing.outerDiameterMm, v.outerDiameterMm) || !sameNumber(existing.barrelMm, v.barrelMm) || !sameNumber(existing.heightMm, v.heightMm);
+      if (typeChanged || sizeChanged) {
+        const used = await tx.packingOption.count({ where: { packingItemId: existing.id } });
+        // The sizes were confirmed by the owner and pallets are counted from them: a size in use is not overwritten (its label and empty weight can change).
+        if (used > 0) throw issue('CONFLICT', `${v.code} is used by packing rules: its ${typeChanged ? 'type' : 'size (outer diameter, barrel and height)'} cannot change. Its label and empty weight can.`);
+      }
     }
     const data = { itemType: v.itemType, label: v.label, outerDiameterMm: v.outerDiameterMm, barrelMm: v.barrelMm, heightMm: v.heightMm, emptyWeightKg: v.emptyWeightKg };
     const row = existing

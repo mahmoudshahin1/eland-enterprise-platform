@@ -64,10 +64,11 @@ export function pushUnique(list: PackingAlarm[], alarm: PackingAlarm): void {
 }
 
 /**
- * Costing: the alarm codes the packing of a line adds to its cost record. A line packed in spools or coils has no packing
- * price (no such price exists yet), so Costing computes the line without it and records "the chosen packing has no price".
- * It is only a record: it never refuses Costing and needs no approval. A drum is priced as before (the drum price alarm).
+ * Costing: the alarm codes the packing of a line adds to its cost record, decided from the RESOLVED plan (the one the Technical
+ * Office page shows), never from the columns stored on the line. A line packed in spools or coils (any coil row, by rule or by
+ * hand) has no packing price yet, so Costing computes the line without it and records "the chosen packing has no price". It is
+ * only a record: it never refuses Costing and needs no approval. A drum is priced as before (the drum price alarm).
  */
-export function costingPackingAlarmCodes(line: { packingEnabled?: boolean | null; packingType?: string | null }): string[] {
-  return line.packingEnabled && line.packingType === 'COIL' ? [PACKING_ALARM.NOT_PRICED] : [];
+export function costingPackingAlarmCodes(plan: { rows: ReadonlyArray<{ packingKind: string }> } | null | undefined): string[] {
+  return plan?.rows.some((r) => r.packingKind === 'COIL') ? [PACKING_ALARM.NOT_PRICED] : [];
 }

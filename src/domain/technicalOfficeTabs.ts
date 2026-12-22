@@ -10,9 +10,12 @@
  *   the VIP Custom Cables build page instead.
  * - Engineers keep My Work and the Quotation box, and open their VIP Custom Cables workspace from a tab;
  *   administrators and team supervisors keep the rest.
+ * - R13-7A: "Packing data" shows the packing list (rules, spools and coils, pallet) and the drum and container safety
+ *   data to every Technical Office user except the manager (who works on them in Master Data). An engineer cannot change
+ *   them there: the server decides who may, the panels show no change button to a reader.
  */
 
-export type TechnicalOfficeTabId = 'dashboard' | 'queue' | 'overview' | 'my-work' | 'quotations' | 'manager-dashboard' | 'incoming' | 'vip-cables' | 'home';
+export type TechnicalOfficeTabId = 'dashboard' | 'queue' | 'overview' | 'my-work' | 'quotations' | 'manager-dashboard' | 'incoming' | 'packing-data' | 'vip-cables' | 'home';
 
 /** Every internal user's home page (R5). */
 export const INTERNAL_HOME_PAGE = '/internal';
@@ -83,6 +86,8 @@ export function technicalOfficeTabs(v: TechnicalOfficeViewer): TechnicalOfficeTa
     // The manager's pages (an administrator) replace the shared box; everyone else keeps the box.
     ...(v.canSeeQuotationBox && !v.canSeeLiveDashboard ? [{ id: 'quotations' as const, label: 'Quotation box' }] : []),
     ...(v.canSeeLiveDashboard ? [{ id: 'incoming' as const, label: 'Incoming' }, { id: 'manager-dashboard' as const, label: 'Manager dashboard' }] : []),
+    // R13-7A: the packing list and the drum and container safety data, to read.
+    { id: 'packing-data' as const, label: 'Packing data' },
     // The engineer's own VIP cables to build (item 33; the Design Workbench tab was removed).
     ...(v.engineerOnly ? [{ id: 'vip-cables' as const, label: 'VIP Custom Cables' }] : []),
   ];

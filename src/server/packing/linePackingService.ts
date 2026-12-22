@@ -6,7 +6,7 @@ import { requireContentViewer, requireEngineer, loadWritableInquiry, recordTechn
 import { QuotationFlowError } from '../quotationFlowService';
 import { requirePrisma } from './packingAuth';
 import { loadPackingCatalog } from './packingCatalogRepository';
-import { CABLE_PACKING_SELECT, packingCableFromMaster, planForLine, viewFromPlan, PACKING_OFF, type LinePackingView } from './linePackingResolve';
+import { CABLE_PACKING_SELECT, packingCableForLine, planForLine, viewFromPlan, PACKING_OFF, type LinePackingView } from './linePackingResolve';
 
 /**
  * R13-7A: the Packing button of a cable line on the Technical Office page.
@@ -23,7 +23,7 @@ async function loadLine(inquiryId: string, lineId: string) {
   const prisma = requirePrisma();
   const line = await prisma.commercialInquiryLine.findFirst({
     where: { id: lineId, inquiry: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] } },
-    select: { id: true, inquiryId: true, lineNumber: true, materialNumber: true, packingEnabled: true, packingPlan: true, requestedLengthMeters: true, cuttingLengthMeters: true },
+    select: { id: true, inquiryId: true, lineNumber: true, materialNumber: true, configurationPayload: true, packingEnabled: true, packingPlan: true, requestedLengthMeters: true, cuttingLengthMeters: true },
   });
   if (!line) throw new QuotationFlowError('That cable line is not on this quotation.', 'NOT_FOUND');
   return line;
@@ -34,6 +34,7 @@ async function checkedManualRows(raw: unknown): Promise<ManualPackingRowInput[]>
   if (!Array.isArray(raw)) return fail('Packing rows must be a list.');
   const prisma = requirePrisma();
   const rows: ManualPackingRowInput[] = [];
+  const several = raw.length > 1;
   for (const [i, r] of raw.entries()) {
     const at = `Packing row ${i + 1}`;
     const row = (r && typeof r === 'object' ? r : {}) as Record<string, unknown>;
@@ -43,6 +44,8 @@ async function checkedManualRows(raw: unknown): Promise<ManualPackingRowInput[]>
     if (!code) return fail(`${at}: choose a ${kind === 'DRUM' ? 'drum' : 'spool or coil'}.`);
     const pieces = row.pieces === undefined || row.pieces === null || row.pieces === '' ? null : Number(row.pieces);
     if (pieces !== null && (!Number.isInteger(pieces) || pieces <= 0)) return fail(`${at}: the number of pieces must be a whole number above zero.`);
+    // One coil row may take the whole ordered length; with several rows each coil row says how many pieces it holds (the length is never counted twice).
+    if (several && kind === 'COIL' && pieces === null) return fail(`${at}: when the packing has more than one row, say how many pieces this spool or coil row holds.`);
     const pieceLength = row.pieceLengthM === undefined || row.pieceLengthM === null || row.pieceLengthM === '' ? null : Number(row.pieceLengthM);
     if (pieceLength !== null && !(Number.isFinite(pieceLength) && pieceLength > 0)) return fail(`${at}: the piece length must be a number above zero.`);
     if (kind === 'DRUM') {
@@ -81,7 +84,7 @@ export async function setTechnicalLinePacking(inquiryId: string, lineId: string,
     loadPackingCatalog(prisma),
     line.materialNumber ? prisma.cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: CABLE_PACKING_SELECT }) : Promise.resolve(null),
   ]);
-  const plan = planForLine({ id: line.id, packingEnabled: true, packingPlan: stored, requestedLengthMeters: line.requestedLengthMeters, cuttingLengthMeters: line.cuttingLengthMeters, cable: packingCableFromMaster(cableRow) }, catalog, new Date());
+  const plan = planForLine({ id: line.id, packingEnabled: true, packingPlan: stored, requestedLengthMeters: line.requestedLengthMeters, cuttingLengthMeters: line.cuttingLengthMeters, cable: packingCableForLine(line, cableRow) }, catalog, new Date());
   // A pallet that would be overloaded is refused; a missing weight, price or rule never is.
   if (plan.refusals.length) throw new QuotationFlowError(plan.refusals.join(' '), 'VALIDATION_FAILED');
   const view = viewFromPlan(plan);

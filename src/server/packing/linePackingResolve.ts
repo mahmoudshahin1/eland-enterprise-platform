@@ -64,6 +64,15 @@ export function packingCableFromCustomLine(configurationPayload: unknown): Packi
   };
 }
 
+/**
+ * The cable of one line as the packing rules read it, whichever path asks (saving the button, showing the page, Costing): a
+ * Cable Master cable from its row, a cable that is not in the Cable Master from what its line states. One helper, so the payload
+ * refusal on save and the alarm on read see the same weight.
+ */
+export function packingCableForLine(line: { materialNumber: string | null; configurationPayload: unknown }, cableRow: Partial<CableRow> | null | undefined): PackingCable {
+  return line.materialNumber ? packingCableFromMaster(cableRow) : packingCableFromCustomLine(line.configurationPayload);
+}
+
 export interface StoredLinePacking {
   source: 'AUTO' | 'MANUAL';
   rows: ManualPackingRowInput[];
@@ -116,7 +125,7 @@ export function planForLine(line: LineForPacking, catalog: PackingCatalog, now: 
   const input = { totalLengthM: num(line.requestedLengthMeters), cuttingLengthM: num(line.cuttingLengthMeters), cable: line.cable };
   const stored = readStoredPacking(line.packingPlan);
   return stored.source === 'MANUAL'
-    ? manualPackingPlan(input, stored.rows, { rules: catalog.rules, items: catalog.items }, catalog.pallet)
+    ? manualPackingPlan(input, stored.rows, { rules: catalog.rules, items: catalog.items }, catalog.pallet, now)
     : distributePacking(input, catalog.rules, catalog.pallet, now);
 }
 
@@ -144,9 +153,9 @@ export async function resolveLinePackings(
  * Packing toggle is on and such a rule exists. Null = no restriction (toggle off, or no drum rule): today's suggestion.
  */
 export async function allowedDrumCodesForLine(prisma: PrismaClient, lineId: string): Promise<string[] | null> {
-  const line = await prisma.commercialInquiryLine.findUnique({ where: { id: lineId }, select: { packingEnabled: true, materialNumber: true } });
-  if (!line?.packingEnabled || !line.materialNumber) return null;
-  const cable = packingCableFromMaster(await prisma.cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: CABLE_PACKING_SELECT }));
+  const line = await prisma.commercialInquiryLine.findUnique({ where: { id: lineId }, select: { packingEnabled: true, materialNumber: true, configurationPayload: true } });
+  if (!line?.packingEnabled) return null;
+  const cable = packingCableForLine(line, line.materialNumber ? await prisma.cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: CABLE_PACKING_SELECT }) : null);
   const catalog = await loadPackingCatalog(prisma);
   const codes = matchPackingRules(catalog.rules, cable)
     .rules.filter((r) => r.packingKind === 'DRUM' && r.drumCode)

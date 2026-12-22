@@ -46,7 +46,7 @@ import { applyCostSheetEngine } from './costing/costSheetCostingService';
 import type { CostSheetBreakdownPayload } from './costing/costSheetCostingService';
 import type { CostSheetGateResult } from '../domain/costing/costSheetGates';
 import { ALARM_ZERO_MATERIAL_COST, mergeAlarmCodes, pricingAlarmsFromCostGates } from '../domain/pricingAlarms';
-import { costingPackingAlarmCodes } from '../domain/packing/packingAlarms';
+import { packingCostingFacts } from './packing/linePackingCosting';
 import { laggingAlarmCodesOfLine } from './lagging/laggingPlan';
 import type { CostSheetPlanDrumRow } from '../domain/costing/costSheetDrumStandardLength';
 
@@ -1210,7 +1210,7 @@ export async function persistInquiryLineCostingTx(
 
   if (options.inquiryLineId) {
     // R13-7A: a line packed in spools or coils is costed without a packing price and the alarm says so (never a refusal).
-    const packed = await tx.commercialInquiryLine.findUnique({ where: { id: options.inquiryLineId }, select: { packingEnabled: true, packingType: true } });
+    const packed = await packingCostingFacts(tx, options.inquiryLineId);
     await tx.commercialInquiryLine.update({
       where: { id: options.inquiryLineId },
       data: {
@@ -1227,7 +1227,7 @@ export async function persistInquiryLineCostingTx(
         alarmCodes: mergeAlarmCodes(
           pricingAlarmsFromCostGates(preview.gates),
           materialCost === 0 ? [ALARM_ZERO_MATERIAL_COST] : [],
-          packed ? costingPackingAlarmCodes(packed) : [],
+          packed?.alarmCodes ?? [],
           // R13-7B: a lagged drum with a missing lagged weight or size, and "Lagging not priced" (the price is not given).
           await laggingAlarmCodesOfLine(tx, options.inquiryLineId)
         ) as unknown as Prisma.InputJsonValue,

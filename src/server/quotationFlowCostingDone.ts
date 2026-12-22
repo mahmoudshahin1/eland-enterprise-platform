@@ -26,6 +26,7 @@ import { appendServerAudit } from './serverAudit';
 import { freeLineScopedId } from './lineScopedRecordId';
 import { loadActiveDrums } from './v2DrumPlanRepository';
 import { applyLaggingToPlanLines } from './lagging/laggingPlan';
+import { drumRowsForCosting, packingCostingFacts } from './packing/linePackingCosting';
 import { loadImportedCableCalculationEvidence } from './importedCableCalculationEvidence';
 import {
   assessBomGovernanceBoundary,
@@ -673,18 +674,23 @@ async function costPreparedLine(
     { previewOnly: false, inquiryLineId: line.lineId }
   );
   if ('error' in request) return { reason: `costing cannot start: ${request.error}`, computed: null };
+  // R13-7A: a line packed in spools or coils is priced for the drum rows of its packing plan only (none for coils alone).
+  const packing = await packingCostingFacts(prismaOrThrow(), line.lineId);
   const outcome = await computeInquiryLineCosting(
     request,
     actor,
     { persist: true, inquiryId: inquiry.id, inquiryLineId: line.lineId, v2Lineage: buildV2LineageStamp(line.handoff) },
     {
       inquiryMetadata,
-      drumPlanRows: line.handoff.lines.map((l, i) => ({
-        drumCode: l.drumCode,
-        numberOfDrums: l.numberOfDrums,
-        cuttingLengthM: l.cuttingLengthM,
-        standardProductionLengthM: line.drumPlan.standardLengthsM?.[i] ?? null,
-      })),
+      drumPlanRows: drumRowsForCosting(
+        packing,
+        line.handoff.lines.map((l, i) => ({
+          drumCode: l.drumCode,
+          numberOfDrums: l.numberOfDrums,
+          cuttingLengthM: l.cuttingLengthM,
+          standardProductionLengthM: line.drumPlan.standardLengthsM?.[i] ?? null,
+        }))
+      ),
       dryRun,
     }
   );

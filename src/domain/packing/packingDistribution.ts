@@ -237,9 +237,15 @@ function finishPlan(plan: PackingPlan, line: PackingLineInput, pallet: PalletSet
   if (positive(pallet.maxPayloadKg) && positive(perKm)) {
     for (const r of coilRows) {
       if (!positive(r.piecesPerPallet) || !positive(r.pieceLengthM)) continue;
-      const load = r.piecesPerPallet * ((perKm * r.pieceLengthM) / 1000 + (r.itemEmptyWeightKg ?? 0));
+      // The heaviest pallet that really exists: a full one when the order fills one, otherwise the one partly loaded pallet.
+      const hasFull = (r.fullPallets ?? 0) > 0;
+      const heaviest = hasFull ? r.piecesPerPallet : r.lastPalletPieces ?? 0;
+      if (heaviest <= 0) continue;
+      const load = heaviest * ((perKm * r.pieceLengthM) / 1000 + (r.itemEmptyWeightKg ?? 0));
       if (load > pallet.maxPayloadKg + EPS) {
-        plan.refusals.push(`A full pallet of ${r.code} would carry ${round(load, 1)} kg, over the pallet payload of ${pallet.maxPayloadKg} kg.`);
+        plan.refusals.push(
+          `${hasFull ? 'A full pallet' : `The pallet of ${heaviest} piece${heaviest === 1 ? '' : 's'}`} of ${r.code} would carry ${round(load, 1)} kg, over the pallet payload of ${pallet.maxPayloadKg} kg.`
+        );
       }
     }
   }
@@ -311,10 +317,15 @@ export function manualPackingPlan(
   line: PackingLineInput,
   chosen: readonly ManualPackingRowInput[],
   catalog: { rules: readonly PackingRule[]; items: ReadonlyArray<NonNullable<PackingRule['item']>> },
-  pallet: PalletSettingView
+  pallet: PalletSettingView,
+  at: Date = new Date()
 ): PackingPlan {
   const alarms: PackingAlarm[] = [];
   const plan = emptyPlan('MANUAL', alarms);
+  // Pieces per pallet are listed per cable size: only the rules of THIS cable are read, never another size's count for the same spool.
+  const cableRules = matchPackingRules(catalog.rules, line.cable, at).rules;
+  // With more than one row the engineer says how many pieces each coil row has; only a single coil row may take the whole length.
+  const wholeLengthFor = chosen.length === 1 ? line.totalLengthM : null;
   for (const input of chosen) {
     if (input.packingKind === 'DRUM') {
       plan.rows.push({
@@ -338,7 +349,7 @@ export function manualPackingPlan(
     }
     const item = catalog.items.find((i) => i.code === input.code) ?? null;
     const pieceLength = positive(input.pieceLengthM) ? input.pieceLengthM : positive(line.cuttingLengthM) ? line.cuttingLengthM : null;
-    const listed = catalog.rules.find(
+    const listed = cableRules.find(
       (r) => r.packingKind === 'COIL' && r.item?.code === input.code && positive(r.piecesPerPallet) && pieceLength !== null && r.pieceLengthM === pieceLength
     );
     plan.rows.push(
@@ -353,17 +364,19 @@ export function manualPackingPlan(
           piecesPerPallet: listed?.piecesPerPallet ?? null,
           item,
         },
-        line.totalLengthM,
+        wholeLengthFor,
         pallet,
         alarms
       )
     );
   }
+  // What the rows cover (coils and drums that say their pieces and length) against the ordered length. A list with a coil row
+  // that does not add up to the order, drums included, is a notice; the order itself is never changed.
   const covered = plan.rows
-    .filter((r) => r.packingKind === 'COIL' && r.pieces !== null && r.pieceLengthM !== null)
+    .filter((r) => r.pieces !== null && r.pieceLengthM !== null)
     .reduce((s, r) => s + (r.pieces as number) * (r.pieceLengthM as number), 0);
-  const onlyCoils = plan.rows.length > 0 && plan.rows.every((r) => r.packingKind === 'COIL');
-  if (onlyCoils && positive(line.totalLengthM) && Math.abs(covered - line.totalLengthM) > 1e-6) {
+  const hasCoil = plan.rows.some((r) => r.packingKind === 'COIL');
+  if (hasCoil && positive(line.totalLengthM) && Math.abs(covered - line.totalLengthM) > 1e-6) {
     pushUnique(alarms, packingAlarm(PACKING_ALARM.LENGTH_DIFFERS));
   }
   return finishPlan(plan, line, pallet);

@@ -9,7 +9,8 @@ import { useLoaded } from './usePackingMaster';
 
 /**
  * R13-7A: Master Data > Packing Options. The packing rules, the spools and coils they use and the pallet setting.
- * Technical Office managers and the Master Data roles change them; Technical Office engineers read them on the quotation page.
+ * Technical Office managers and the Master Data roles change them; Technical Office engineers read them on the Technical Office
+ * page, tab "Packing data" (and see each cable's own packing under it on the quotation page).
  */
 export const PackingOptionsPanel: React.FC = () => {
   const { jwtToken } = useAuth();

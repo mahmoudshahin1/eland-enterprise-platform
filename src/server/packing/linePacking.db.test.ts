@@ -184,4 +184,71 @@ describe('R13-7A the Packing button of a cable (database)', { skip: !hasDb && 'D
     await savePalletSetting({ maxStackHeightMm: 1000, footprintLengthMm: 1200, footprintWidthMm: 800 }, people.manager);
     assert.equal((await setTechnicalLinePacking(inquiryId, lineId, { enabled: true }, people.engineer)).enabled, true);
   });
+
+  it('by hand: pieces per pallet come from the rules of THIS cable (1x16 with PWD04 at 100 m is 56 a pallet)', async () => {
+    const prisma = getPrisma()!;
+    await prisma.cableMaster.update({ where: { materialNumber: masters!.material }, data: { conductorSize: '16' } });
+    await prisma.commercialInquiryLine.update({ where: { id: lineId }, data: { requestedLengthMeters: 5600, cuttingLengthMeters: 100 } });
+    try {
+      const view = await setTechnicalLinePacking(inquiryId, lineId, { enabled: true, rows: [{ packingKind: 'COIL', code: 'PWD04', pieceLengthM: 100, pieces: 56 }] }, people.engineer);
+      assert.equal(view.plan?.rows[0].piecesPerPallet, 56, 'the 1x16 row, not the 72 of the 1x10 row');
+      assert.equal(view.plan?.rows[0].pallets, 1);
+      // PWD04 at 500 m is listed for 1x1.5, not for 1x16: no count and the existing alarm.
+      const other = await setTechnicalLinePacking(inquiryId, lineId, { enabled: true, rows: [{ packingKind: 'COIL', code: 'PWD04', pieceLengthM: 500, pieces: 11 }] }, people.engineer);
+      assert.equal(other.plan?.rows[0].piecesPerPallet, null);
+      assert.ok(codes(other.plan).includes(PACKING_ALARM.PIECES_PER_PALLET_MISSING));
+    } finally {
+      await prisma.cableMaster.update({ where: { materialNumber: masters!.material }, data: { conductorSize: '2.5' } });
+      await prisma.commercialInquiryLine.update({ where: { id: lineId }, data: { requestedLengthMeters: 5000, cuttingLengthMeters: 500 } });
+      await setTechnicalLinePacking(inquiryId, lineId, { enabled: true }, people.engineer);
+    }
+  });
+
+  it('by hand with several rows: each spool or coil row says its pieces, and the covered length is compared with the order', async () => {
+    const drum = masters!.drums.large;
+    const send = (rows: unknown) => setTechnicalLinePacking(inquiryId, lineId, { enabled: true, rows }, people.engineer);
+    // A drum, then a spool with no pieces: refused (the spool would be given the whole order a second time).
+    assert.match((await refusal(send([{ packingKind: 'DRUM', code: drum }, { packingKind: 'COIL', code: 'PWD02', pieceLengthM: 500 }]))).message, /how many pieces/);
+    // The same spool alone may still leave its pieces to the order.
+    assert.equal((await send([{ packingKind: 'COIL', code: 'PWD02', pieceLengthM: 500 }])).plan?.rows[0].pieces, 10);
+    // 8 spools of 500 m and a drum with no figures cover 4000 of 5000 m.
+    const short = await send([{ packingKind: 'COIL', code: 'PWD02', pieceLengthM: 500, pieces: 8 }, { packingKind: 'DRUM', code: drum }]);
+    assert.ok(codes(short.plan).includes(PACKING_ALARM.LENGTH_DIFFERS));
+    // With a drum that holds the 1000 m left, the order is covered.
+    const whole = await send([{ packingKind: 'COIL', code: 'PWD02', pieceLengthM: 500, pieces: 8 }, { packingKind: 'DRUM', code: drum, pieceLengthM: 1000, pieces: 1 }]);
+    assert.ok(!codes(whole.plan).includes(PACKING_ALARM.LENGTH_DIFFERS));
+    await setTechnicalLinePacking(inquiryId, lineId, { enabled: true }, people.engineer);
+  });
+
+  it('a cable that is not in the Cable Master is read the same way on save and on the page: its weight refuses an over-payload hand choice', async () => {
+    const prisma = getPrisma()!;
+    // A custom cable: copper, 1 core, 2.5 mm2, 4000 kg/km (a spool of 500 m carries 2000 kg of cable).
+    const custom = await prisma.commercialInquiryLine.create({
+      data: {
+        inquiryId,
+        lineNumber: 2,
+        cableDescription: `Custom cable ${stamp}`,
+        requestedLengthMeters: 1000,
+        cuttingLengthMeters: 500,
+        requestedQuantity: 1,
+        status: 'CABLE_VALIDATED',
+        configurationPayload: { cableSpec: { params: { conductor: 'Copper', cores: 1, sizeMm2: 2.5 }, origin: 'MANUAL' }, outerDiameterMm: 20, approxWeightKgKm: 4000 },
+      },
+    });
+    await createPackingOption({ packingKind: 'COIL', coilType: 'PLYWOOD_SPOOL', itemCode: 'PWD02', sizeLabel: '1x2.5', pieceLengthM: 500, piecesPerPallet: 48 }, people.manager);
+    try {
+      await savePalletSetting({ maxStackHeightMm: 1000, footprintLengthMm: 1200, footprintWidthMm: 800, maxPayloadKg: 1000 }, people.manager);
+      const err = await refusal(setTechnicalLinePacking(inquiryId, custom.id, { enabled: true, rows: [{ packingKind: 'COIL', code: 'PWD02', pieceLengthM: 500, pieces: 2 }] }, people.engineer));
+      assert.equal(err.code, 'VALIDATION_FAILED');
+      assert.match(err.message, /over the pallet payload/);
+      // One spool (2000 kg) is over the payload too; under a larger payload the same choice is saved and the page shows the weights.
+      await savePalletSetting({ maxStackHeightMm: 1000, footprintLengthMm: 1200, footprintWidthMm: 800, maxPayloadKg: 5000 }, people.manager);
+      const saved = await setTechnicalLinePacking(inquiryId, custom.id, { enabled: true, rows: [{ packingKind: 'COIL', code: 'PWD02', pieceLengthM: 500, pieces: 2 }] }, people.engineer);
+      assert.equal(saved.plan?.rows[0].piecesPerPallet, 48);
+      const shown = (await getTechnicalOfficeQuotation(inquiryId, people.engineer)).lines.find((l) => l.id === custom.id)!;
+      assert.equal(shown.packing?.plan?.cableWeightKg, 4000, 'the page reads the same cable weight as the save');
+    } finally {
+      await savePalletSetting({ maxStackHeightMm: 1000, footprintLengthMm: 1200, footprintWidthMm: 800 }, people.manager);
+    }
+  });
 });

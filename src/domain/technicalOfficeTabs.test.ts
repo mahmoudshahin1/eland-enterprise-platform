@@ -58,7 +58,7 @@ describe('Technical Office tabs', () => {
   });
 
   it('engineers keep My Work and the Quotation box, open VIP Custom Cables from a tab, and land on the box', () => {
-    assert.deepEqual(technicalOfficeTabs(engineer).map((t) => t.label), ['My Work', 'Quotation box', 'VIP Custom Cables']);
+    assert.deepEqual(technicalOfficeTabs(engineer).map((t) => t.label), ['My Work', 'Quotation box', 'Packing data', 'VIP Custom Cables']);
     assert.equal(technicalOfficeTabPage('vip-cables'), '/internal/technical-office/vip-cables');
     assert.equal(technicalOfficeTabPage('my-work'), null);
     // A page tab never opens as a section of the Technical Office page.
@@ -71,10 +71,28 @@ describe('Technical Office tabs', () => {
   });
 
   it('the administrator keeps every working tab, has the manager\'s two pages, and opens on the Dashboard; Dispatch Queue is VIP Custom Cables (item 20; R3)', () => {
-    assert.deepEqual(ids(admin), ['dashboard', 'queue', 'overview', 'my-work', 'incoming', 'manager-dashboard']);
+    assert.deepEqual(ids(admin), ['dashboard', 'queue', 'overview', 'my-work', 'incoming', 'manager-dashboard', 'packing-data']);
     assert.equal(technicalOfficeTabs(admin).find((t) => t.id === 'manager-dashboard')?.label, 'Manager dashboard');
     assert.equal(technicalOfficeTabs(admin).find((t) => t.id === 'queue')?.label, 'VIP assign');
     assert.equal(technicalOfficeTabs(admin).some((t) => t.label === 'Dispatch Queue'), false);
     assert.equal(initialTechnicalOfficeTab('', admin), 'dashboard');
   });
 });
+
+describe('R13-7A Technical Office tab "Packing data"', () => {
+  it('every Technical Office user but the manager has it (the manager works on the data in Master Data)', () => {
+    assert.equal(canOpenTechnicalOfficeTab('packing-data', engineer), true);
+    assert.equal(canOpenTechnicalOfficeTab('packing-data', admin), true);
+    assert.equal(canOpenTechnicalOfficeTab('packing-data', manager), false);
+    assert.equal(technicalOfficeTabs(engineer).find((t) => t.id === 'packing-data')?.label, 'Packing data');
+  });
+  it('it is a section of the Technical Office page (not a page of its own), and ?tab=packing-data opens it for an engineer', () => {
+    assert.equal(technicalOfficeTabPage('packing-data'), null);
+    assert.equal(initialTechnicalOfficeTab('packing-data', engineer), 'packing-data');
+    assert.equal(initialTechnicalOfficeTab('packing-data', admin), 'packing-data');
+  });
+  it('a manager asking for it opens Incoming, as for his other retired links', () => {
+    assert.equal(initialTechnicalOfficeTab('packing-data', manager), 'incoming');
+  });
+});
+

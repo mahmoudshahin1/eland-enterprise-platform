@@ -67,7 +67,7 @@ import { QUOTABLE_CABLE_APPROVAL_STATUSES, isQuotableCableApproval, readLineNewC
 import { quotationBoundLines, type QuotationOfCable } from './cableLibrary/quotationNewCableBinding';
 import { drumFactsFromMasterRows, laggingForQuotation } from '../domain/lagging/quotationLagging';
 import { readQuotationLaggingMode } from '../domain/lagging/laggingStorage';
-import { allowedDrumCodesForLine, packingCableFromCustomLine, packingCableFromMaster, PACKING_OFF, resolveLinePackings } from './packing/linePackingResolve';
+import { allowedDrumCodesForLine, packingCableForLine, PACKING_OFF, resolveLinePackings } from './packing/linePackingResolve';
 
 function prismaOrThrow() {
   const prisma = getPrisma();
@@ -257,7 +257,7 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
       packingPlan: l.packingPlan,
       requestedLengthMeters: l.requestedLengthMeters,
       cuttingLengthMeters: l.cuttingLengthMeters,
-      cable: l.materialNumber ? packingCableFromMaster(byMaterial.get(l.materialNumber)) : packingCableFromCustomLine(l.configurationPayload),
+      cable: packingCableForLine(l, l.materialNumber ? byMaterial.get(l.materialNumber) : null),
     }))
   );
   const newCables = await loadPendingNewCables(inquiry, inquiry.lines.map((l) => ({ lineId: l.id, record: readLineNewCable(l.configurationPayload) })));
