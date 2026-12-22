@@ -152,16 +152,7 @@ describe('R13-7A Master Data: Packing Options, Drum Safety Data, Container Safet
       assert.deepEqual(writes()[0].body, { maxStackHeightMm: '1000', footprintLengthMm: '1200', footprintWidthMm: '800', footprintStatus: 'APPROVED', emptyWeightKg: '25', ownHeightMm: '144', maxPayloadKg: null });
     });
 
-    it('someone who may not approve is told a manager does, and is not offered the approve box', async () => {
-      canApprove = false;
-      const page = await open(<PackingOptionsPanel />, 'packing-options-panel');
-      await page.click(page.byTestId('packing-pallet-edit'));
-      assert.equal(page.all('[data-testid="packing-pallet-approve"]').length, 0);
-      assert.match(page.byTestId('packing-pallet-form').textContent ?? '', /A Technical Office manager approves the footprint/);
-    });
-
-    it('someone who may not approve can still save the height of a pallet whose footprint is approved: the save never asks for approval', async () => {
-      canApprove = false;
+    it('an approved footprint says so; saving the pallet again never asks for approval and the server keeps it approved while it is unchanged', async () => {
       footprintApproved = true;
       const page = await open(<PackingOptionsPanel />, 'packing-options-panel');
       await page.click(page.byTestId('packing-pallet-edit'));

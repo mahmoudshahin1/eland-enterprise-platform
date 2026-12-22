@@ -9,14 +9,11 @@ describe('R13-7A who may read and change packing and safety data', () => {
     assert.deepEqual(who('TECHNICAL_OFFICE_MANAGER'), { canRead: true, canEdit: true });
     assert.deepEqual(who('SYSTEM_ADMINISTRATOR'), { canRead: true, canEdit: true });
   });
-  it('the roles whose menu holds Master Data change it', () => {
-    for (const role of ['COSTING_USER', 'COSTING_MANAGER', 'PROCUREMENT_MANAGER']) assert.equal(who(role).canEdit, true, role);
-  });
   it('a Technical Office engineer reads and cannot change it', () => {
     assert.deepEqual(who('TECHNICAL_OFFICE_ENGINEER'), { canRead: true, canEdit: false });
   });
-  it('Sales, Planning, Finance, Procurement users, an unknown role and a customer neither read nor change it', () => {
-    for (const role of ['SALES_REPRESENTATIVE', 'SALES_MANAGER', 'PLANNING_USER', 'FINANCE_USER', 'PROCUREMENT_USER', 'AUDITOR', 'SOMETHING_ELSE']) {
+  it('Costing, Procurement, Sales, Planning, Finance, an unknown role and a customer neither read nor change it', () => {
+    for (const role of ['COSTING_USER', 'COSTING_MANAGER', 'PROCUREMENT_MANAGER', 'PROCUREMENT_USER', 'SALES_REPRESENTATIVE', 'SALES_MANAGER', 'PLANNING_USER', 'FINANCE_USER', 'AUDITOR', 'SOMETHING_ELSE']) {
       assert.deepEqual(who(role), { canRead: false, canEdit: false }, role);
     }
     assert.deepEqual(packingAccess({ roles: ['SYSTEM_ADMINISTRATOR'], userType: 'customer' }), { canRead: false, canEdit: false });

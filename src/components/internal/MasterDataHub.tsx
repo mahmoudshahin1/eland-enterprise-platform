@@ -42,6 +42,7 @@ import { TechnicalOfficeMappingQueue } from '../cable-configurator/v2/components
 import { TechnicalOfficeBomGovernanceQueue } from '../cable-configurator/v2/components/TechnicalOfficeBomGovernanceQueue';
 import { isTechnicalOfficeTabHidden } from '../../domain/technicalOfficeHiddenModules';
 import { MarketMetalImportPanel } from './MarketMetalImportPanel';
+import { packingAccess } from '../../domain/packing/packingAccess';
 import { PackingOptionsPanel } from './packing/PackingOptionsPanel';
 import { DrumSafetyPanel } from './packing/DrumSafetyPanel';
 import { ContainerSafetyPanel } from './packing/ContainerSafetyPanel';
@@ -136,6 +137,7 @@ export const MasterDataHub: React.FC = () => {
   const tick = useMasterTick();
   const roleCodes = [...(currentUser?.roles || []), currentUser?.role || ''];
   const paramsHidden = isTechnicalOfficeTabHidden('params', roleCodes);
+  const packingVisible = packingAccess({ roles: roleCodes.filter(Boolean), userType: currentUser?.userType }).canRead;
   const governanceHidden =
     roleCodes.some((r) => String(r).toUpperCase() === 'TECHNICAL_OFFICE_ENGINEER') &&
     !roleCodes.some((r) => ['SYSTEM_ADMINISTRATOR', 'TECHNICAL_OFFICE_MANAGER'].includes(String(r).toUpperCase()));
@@ -253,10 +255,14 @@ export const MasterDataHub: React.FC = () => {
     { id: 'boms', label: 'Cable BOM', icon: Layers3 },
     { id: 'raw', label: 'Raw Materials', icon: Layers3 },
     { id: 'drums', label: 'Drum Master', icon: WoodenDrumIcon },
-    // R13-7A: packing rules and the verified drum and container safety data.
-    { id: 'packing', label: 'Packing Options', icon: Layers3 },
-    { id: 'drum-safety', label: 'Drum Safety Data', icon: ShieldAlert },
-    { id: 'container-safety', label: 'Container Safety Data', icon: Ship },
+    // R13-7A: packing rules and the verified drum and container safety data: Technical Office manager level and the administrator.
+    ...(packingVisible
+      ? [
+          { id: 'packing' as HubTab, label: 'Packing Options', icon: Layers3 },
+          { id: 'drum-safety' as HubTab, label: 'Drum Safety Data', icon: ShieldAlert },
+          { id: 'container-safety' as HubTab, label: 'Container Safety Data', icon: Ship },
+        ]
+      : []),
     { id: 'import', label: 'Import Center', icon: CheckCircle2 },
     { id: 'metals', label: 'LME Prices', icon: Coins },
     { id: 'shipping', label: 'Shipping Cost', icon: Ship },
@@ -337,9 +343,9 @@ export const MasterDataHub: React.FC = () => {
       {tab === 'params' && !paramsHidden && <TechnicalOfficeMasterParams />}
       {tab === 'metals' && <MarketMetalImportPanel />}
       {tab === 'shipping' && <ShippingCostMasterPanel />}
-      {tab === 'packing' && <PackingOptionsPanel />}
-      {tab === 'drum-safety' && <DrumSafetyPanel />}
-      {tab === 'container-safety' && <ContainerSafetyPanel />}
+      {tab === 'packing' && packingVisible && <PackingOptionsPanel />}
+      {tab === 'drum-safety' && packingVisible && <DrumSafetyPanel />}
+      {tab === 'container-safety' && packingVisible && <ContainerSafetyPanel />}
       {tab === 'engineering-mapping' && !governanceHidden && <TechnicalOfficeMappingQueue />}
       {tab === 'bom-governance' && !governanceHidden && <TechnicalOfficeBomGovernanceQueue />}
 
