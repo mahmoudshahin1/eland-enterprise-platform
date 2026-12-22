@@ -1,6 +1,7 @@
 // Roles not covered well by the main run: Sales manager, Finance, System administrator, Costing / Procurement
 // managers, TO manager extras, customer portal (Eland VIP) and notifications. Read results with run.mjs.
 import { elandPassword, loginAs, Session } from '../harness.mjs';
+import { chooseNewDesign } from './newDesignChoice.mjs';
 import { headerTitle, nextStepText, offerNote, offerStatus, offerText, openFromList, openList, openOffer, openSection, pathRow, pathRows, pathTable, pressOfferStep, stepButton, stepLabels, waitPage, waitStep } from '../salesPage.mjs';
 
 const main = (s) => s.document.querySelector('main') || s.document.body;
@@ -47,6 +48,9 @@ export async function r2SalesManager(ctx, report) {
   const q = ctx.state.q;
   const m = await loginAs('sales.local.manager');
   ctx.sessions.push(m);
+  // This step checks the classic Sales dashboard; the new design (the default) is checked by r13ManagerPilots.
+  await chooseNewDesign(m, 'off');
+  await m.go('/internal');
   // R5: one home page per user (/internal); the Sales dashboard is its first part.
   report.check('SM1. Sales manager lands on the home page, the Sales dashboard first', m.path() === '/internal' && Boolean(m.document.querySelector('[data-testid="home-page"][data-work="sales"]')), m.path());
   await m.waitFor(() => m.document.querySelector('[data-testid="sales-cards"]'), { what: 'sales cards', timeout: 20000 });

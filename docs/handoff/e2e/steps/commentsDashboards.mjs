@@ -2,6 +2,7 @@
 // switch on My profile for every internal role, the counters on the Technical Office page, and the manager pilots.
 // Run on the isolated _e2e database (docs/handoff/e2e/README.md); results are in docs/handoff/R13-04.md.
 import { loginAs } from '../harness.mjs';
+import { chooseNewDesign } from './newDesignChoice.mjs';
 
 export async function r13PlanningFollow(ctx, report) {
   const s = await loginAs('planning.flow.1');
@@ -26,7 +27,8 @@ export async function r13ProfileSwitch(ctx, report) {
     const s = await loginAs(name);
     ctx.sessions.push(s);
     await s.go('/internal/profile');
-    const sw = await s.waitFor(() => s.document.querySelector('[data-testid="new-design-switch"]'), { what: `${name}: New design switch`, timeout: 15000 }).catch(() => null);
+    // the switch box shows at once; its three buttons appear when the saved choice has loaded
+    const sw = await s.waitFor(() => (s.document.querySelector('[data-testid="new-design-off"]') ? s.document.querySelector('[data-testid="new-design-switch"]') : null), { what: `${name}: New design switch`, timeout: 15000 }).catch(() => null);
     report.check(`${name}: My profile has the New design switch`, Boolean(sw));
     if (!sw) continue;
     await s.click(s.document.querySelector('[data-testid="new-design-off"]'), { settle: 800 });
@@ -48,7 +50,10 @@ export async function r13ManagerPilots(ctx, report) {
   }
   const sales = await loginAs('sales.local.manager');
   ctx.sessions.push(sales);
-  const home = await sales.waitFor(() => sales.document.querySelector('[data-testid="sales-manager-pilot"], [data-testid="sales-dashboard"]'), { what: 'Sales manager dashboard', timeout: 20000 }).catch(() => null);
+  // r2SalesManager chose Off for this account to test the classic dashboard: give the choice back (follow the default).
+  await chooseNewDesign(sales, 'default');
+  await sales.go('/internal');
+  const home = await sales.waitFor(() => { const h = sales.document.querySelector('[data-testid="sales-manager-pilot"], [data-testid="sales-dashboard"]'); return h && /Open quotations in my regions|Your team/.test(sales.text(h)) ? h : null; }, { what: 'Sales manager dashboard', timeout: 25000 }).catch(() => null);
   report.check('Sales manager: the pilot dashboard shows "Open quotations in my regions"', Boolean(home) && /Open quotations in my regions/.test(sales.text(home)), home ? sales.text(home).slice(0, 80) : '');
   const chips = sales.all('[data-testid^="pilot-sales-chip-"][data-testid$="-select"]');
   report.check('Sales manager: four chips', chips.length === 4, String(chips.length));
