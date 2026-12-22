@@ -1,11 +1,16 @@
 import { buildStudyPlans, type StudyPlan } from '../../domain/containerStudy/containerPlanBuilder';
+import { checkArrangementMove, isManualLayout } from '../../domain/containerStudy/arrangementMoves';
 import { evaluateArrangement } from '../../domain/containerStudy/containerPlanEvaluation';
 import { CONTAINER_PLAN_VERSION, planMixWords, summaryPlanOf, type ContainerPlanRecord } from '../../domain/containerStudy/containerPlanRecord';
 import type { Arrangement, ArrangedContainer, ArrangedUnit, StuffingMode } from '../../domain/containerStudy/containerStudyTypes';
 import {
+  containerFloorsView,
+  evaluationContainers,
+  evaluationPairs,
   optionViews,
   STACKING_BASIS_NOTE,
   unitView,
+  type ArrangementCheckView,
   type ContainerStudyView,
   type PlanHistoryItem,
   type SavedPlanView,
@@ -57,6 +62,7 @@ function savedView(stamp: ContainerStudyStamp | null, fingerprint: string, drumD
       savedBy: stamp.calculatedBy,
       stale,
       isRecommended: null,
+      source: null,
       rationale: null,
       missingData: [],
       stacking: null,
@@ -72,6 +78,7 @@ function savedView(stamp: ContainerStudyStamp | null, fingerprint: string, drumD
     savedBy: stamp.calculatedBy,
     stale,
     isRecommended: rec.isRecommended,
+    source: rec.source ?? 'CALCULATED',
     rationale: rec.rationale,
     missingData: rec.missingData,
     stacking: rec.stacking ? { confirmedBy: rec.stacking.confirmedBy, confirmedAt: rec.stacking.confirmedAt, notChecked: rec.stacking.notChecked } : null,
@@ -121,6 +128,7 @@ function study(inputs: ContainerStudyInputs, stuffing: StuffingMode, canEdit: bo
       history,
       canEdit,
       stackingBasisNote: STACKING_BASIS_NOTE,
+      containerFloors: containerFloorsView(specs.versions),
     },
   };
 }
@@ -158,7 +166,17 @@ export function parseArrangement(raw: unknown): Arrangement {
       const uu = (u && typeof u === 'object' ? u : {}) as Record<string, unknown>;
       if (typeof uu.unitId !== 'string' || !uu.unitId) return fail(`Container ${i + 1}, item ${j + 1}: it has no drum or pallet id.`);
       if (uu.layer !== 1 && uu.layer !== 2) return fail(`Container ${i + 1}, item ${j + 1}: the layer must be 1 or 2.`);
-      return { unitId: uu.unitId, layer: uu.layer, ...(typeof uu.onUnitId === 'string' && uu.onUnitId ? { onUnitId: uu.onUnitId } : {}) };
+      const placed: Pick<ArrangedUnit, 'xMm' | 'yMm' | 'rotated'> = {};
+      for (const axis of ['xMm', 'yMm'] as const) {
+        if (uu[axis] === undefined || uu[axis] === null) continue;
+        const n = uu[axis];
+        if (typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > 100000) return fail(`Container ${i + 1}, item ${j + 1}: ${axis === 'xMm' ? 'the position along the container' : 'the position across the container'} must be a number of millimetres.`);
+        placed[axis] = Math.round(n);
+      }
+      if ((placed.xMm === undefined) !== (placed.yMm === undefined)) return fail(`Container ${i + 1}, item ${j + 1}: give both positions (along and across) or neither.`);
+      if (placed.xMm !== undefined && uu.layer !== 1) return fail(`Container ${i + 1}, item ${j + 1}: a drum on the second layer has no position of its own (it stands on the drum under it).`);
+      if (uu.rotated === true) placed.rotated = true;
+      return { unitId: uu.unitId, layer: uu.layer, ...(typeof uu.onUnitId === 'string' && uu.onUnitId ? { onUnitId: uu.onUnitId } : {}), ...placed };
     });
     return { typeCode: typeCode as ContainerTypeCode, units };
   });
@@ -175,6 +193,8 @@ export interface SaveContainerPlanBody {
   confirmStacking?: unknown;
   rationale?: unknown;
   requestedState?: unknown;
+  /** R13-8B: the engineer agrees that this calculated plan replaces the arrangement they placed by hand. */
+  replaceManual?: unknown;
 }
 
 export async function saveTechnicalContainerPlan(inquiryId: string, actor: RequestActor, body: SaveContainerPlanBody): Promise<ContainerStudyView> {
@@ -199,10 +219,18 @@ export async function saveTechnicalContainerPlan(inquiryId: string, actor: Reque
     return fail(`A FINAL plan needs every value and every check: ${missingData.length} item${missingData.length === 1 ? ' is' : 's are'} missing.`, { missingData });
   }
 
+  const manual = isManualLayout(arrangement);
+  // A plan the system calculated never replaces one the engineer placed by hand unless the engineer says so.
+  const savedBefore = readContainerStudyStamp(inputs.inquiry.commercialMetadata, inputs.inquiry.id);
+  if (!manual && savedBefore?.record?.source === 'MANUAL' && body.replaceManual !== true) {
+    return fail('An arrangement placed by hand is saved on this quotation. A calculated plan replaces it only if you say so.', { replaceManualRequired: true });
+  }
+
   const plans = buildStudyPlans(built.units, specs, arrangement.stuffing, new Date());
   const recommended = plans.plans.find((p) => p.key === plans.recommendedKey) ?? null;
   // The recommended plan, or its stacked variant: the same containers by type (a different distribution of the same containers is still the recommended plan).
-  const isRecommended = matchesPlan(arrangement, recommended) || matchesPlan(arrangement, recommended?.stacked ?? null);
+  // An arrangement placed by hand is never the recommended plan: it needs the engineer's reason.
+  const isRecommended = !manual && (matchesPlan(arrangement, recommended) || matchesPlan(arrangement, recommended?.stacked ?? null));
   if (!isRecommended && rationale.length < 10) {
     return fail('This is not the recommended plan: give the reason for choosing it (at least 10 characters).', { rationaleRequired: true });
   }
@@ -232,6 +260,7 @@ export async function saveTechnicalContainerPlan(inquiryId: string, actor: Reque
     warnings: evaluation.pairs.filter((p) => p.result === 'NOT_CHECKED').map((p) => `Stacking not checked: ${p.missing.join('; ')}`),
     missingData,
     drumDataHash: inputs.drumDataHash,
+    source: manual ? 'MANUAL' : 'CALCULATED',
     stacking: stacked
       ? {
           confirmedBy: actor.name || actor.email || 'Unknown',
@@ -254,7 +283,7 @@ export async function saveTechnicalContainerPlan(inquiryId: string, actor: Reque
     UPDATE "CommercialInquiry"
     SET "commercialMetadata" = jsonb_set(COALESCE("commercialMetadata", '{}'::jsonb), ${[CONTAINER_STUDY_STAMP_KEY]}::text[], ${JSON.stringify(stamp)}::jsonb, true)
     WHERE id = ${inputs.inquiry.id}`;
-  const words = `${typeCounts(arrangement.containers)}${stacked ? ', stacked two high' : ''} (${state.toLowerCase()})`;
+  const words = `${manual ? 'arranged by hand: ' : ''}${typeCounts(arrangement.containers)}${stacked ? ', stacked two high' : ''} (${state.toLowerCase()})`;
   // The history only grows: every save is its own entry, with the full record.
   await prisma.auditEvent.create({
     data: {
@@ -274,3 +303,26 @@ export async function saveTechnicalContainerPlan(inquiryId: string, actor: Reque
   return study(fresh, arrangement.stuffing, true, await planHistory(inputs.inquiry.id)).view;
 }
 
+
+export interface CheckArrangementBody {
+  arrangement?: unknown;
+  /** The arrangement before the move: only the rules the move newly breaks are its reasons. Without it every rule broken is a reason. */
+  before?: unknown;
+}
+
+/**
+ * Is this arrangement allowed? The same plan evaluation the save runs, on the quotation's own data, for one move (nothing is saved).
+ * The screen calls it when the engineer drops a unit; a refused move snaps back with `reasons`.
+ */
+export async function checkTechnicalContainerArrangement(inquiryId: string, actor: RequestActor, body: CheckArrangementBody): Promise<ArrangementCheckView> {
+  await requireContentViewer(actor, inquiryId);
+  const prisma = prismaOrThrow();
+  const after = parseArrangement(body.arrangement);
+  const before = body.before === undefined || body.before === null ? null : parseArrangement(body.before);
+  const { built, specs } = await loadContainerStudyInputs(prisma, inquiryId);
+  const empty: Arrangement = { stuffing: after.stuffing, containers: [] };
+  const check = checkArrangementMove(before ?? empty, after, built.units, specs, new Date());
+  const byId = new Map(built.units.map((u) => [u.id, u]));
+  const ev = check.evaluation;
+  return { ok: check.ok, reasons: check.reasons, state: ev.state, violations: ev.violations, missingData: ev.missingData, containers: evaluationContainers(after, ev, byId), pairs: evaluationPairs(ev, byId) };
+}

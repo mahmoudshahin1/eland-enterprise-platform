@@ -12,6 +12,7 @@ import type {
   PairEvaluation,
   PlanEvaluation,
 } from './containerStudyTypes';
+import { geometryViolations, layoutState, rectOf } from './arrangementGeometry';
 import { engineItemOf, fitsOneContainer } from './engineAdapter';
 import { calculatedStack, withManufacturerRating } from './stackingCalculation';
 
@@ -102,10 +103,25 @@ export function evaluateArrangement(arr: Arrangement, units: readonly LoadUnit[]
     const weightKg = weightKnown ? placed.reduce((s, x) => s + (grossOf(x.unit) as number), 0) : null;
     const estimatedWeight = placed.reduce((s, x) => s + (grossOf(x.unit) ?? x.unit.fallback?.grossWeightKg ?? 0), 0);
 
-    // Do the first-layer stacks go into one container of this type? (the same packing rule that made the plan)
-    const items = layer1.map((x) => engineItemOf(x.unit, upperOf.get(x.unit.id)?.grossWeightKg ?? upperOf.get(x.unit.id)?.fallback?.grossWeightKg ?? 0));
-    const fit = structurallySound ? fitsOneContainer(items, arr.stuffing, c.typeCode, dims) : { fits: true, usedLengthMm: 0, usableLengthMm: dims.lengthMm ?? 0 };
-    if (!fit.fits) violations.push(`${label}: the drums and pallets do not fit inside it by the packing rule.`);
+    if (placed.length === 0) violations.push(`${label} is empty: remove it.`);
+
+    // Where the units stand. A layout placed by hand (a position for every unit on the floor) is checked by geometry: no wall crossed,
+    // no floor space shared. Without positions the stacks go into one container of this type by the packing rule that made the plan.
+    const layout = layoutState(c);
+    let fit: { fits: boolean; usedLengthMm: number; usableLengthMm: number };
+    if (layout === 'PARTIAL') {
+      violations.push(`${label}: give every drum and pallet on the floor a position, or none (the packing rule then places them).`);
+      fit = { fits: true, usedLengthMm: 0, usableLengthMm: dims.lengthMm ?? 0 };
+    } else if (layout === 'FULL' && structurallySound) {
+      const geometry = geometryViolations(label, { length: dims.lengthMm as number, width: dims.widthMm as number }, layer1);
+      violations.push(...geometry);
+      const used = Math.max(0, ...layer1.map((x) => rectOf(x.au, x.unit)?.x1 ?? 0));
+      fit = { fits: geometry.length === 0, usedLengthMm: Math.round(used), usableLengthMm: dims.lengthMm ?? 0 };
+    } else {
+      const items = layer1.map((x) => engineItemOf(x.unit, upperOf.get(x.unit.id)?.grossWeightKg ?? upperOf.get(x.unit.id)?.fallback?.grossWeightKg ?? 0));
+      fit = structurallySound ? fitsOneContainer(items, arr.stuffing, c.typeCode, dims) : { fits: true, usedLengthMm: 0, usableLengthMm: dims.lengthMm ?? 0 };
+      if (!fit.fits) violations.push(`${label}: the drums and pallets do not fit inside it by the packing rule.`);
+    }
 
     // Stacking, pair by pair: calculated from size and weight, then the manufacturer's data (stricter only).
     for (const x of layer1) {
