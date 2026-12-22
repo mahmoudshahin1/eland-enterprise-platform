@@ -562,6 +562,12 @@ var init_jobQueue = __esm({
   }
 });
 
+// src/domain/v2AdvancedCableSearch.ts
+var init_v2AdvancedCableSearch = __esm({
+  "src/domain/v2AdvancedCableSearch.ts"() {
+  }
+});
+
 // src/platform/audit/auditLogService.ts
 function readStore() {
   if (typeof window === "undefined") return memoryStore;
@@ -604,12 +610,6 @@ var init_auditLogService = __esm({
     AUDIT_LOCAL_IS_AUTHORITATIVE = false;
     STORAGE_KEY = AUDIT_STORAGE_KEY;
     memoryStore = [];
-  }
-});
-
-// src/domain/v2AdvancedCableSearch.ts
-var init_v2AdvancedCableSearch = __esm({
-  "src/domain/v2AdvancedCableSearch.ts"() {
   }
 });
 
@@ -5163,6 +5163,375 @@ init_db();
 // src/services/drumMasterService.ts
 var XLSX = __toESM(require("xlsx"), 1);
 
+// src/domain/customerCableCatalog.ts
+init_v2AdvancedCableSearch();
+var CONDUCTOR_TOKEN = {
+  cu: "Copper",
+  copper: "Copper",
+  tcu: "Tinned Copper",
+  "tinned copper": "Tinned Copper",
+  al: "Aluminium",
+  aluminum: "Aluminium",
+  aluminium: "Aluminium",
+  aluminuim: "Aluminium"
+};
+function parseCableDescriptionConstruction(description) {
+  const result = {
+    conductor: null,
+    conductorSize: null,
+    cores: null,
+    insulation: null,
+    screen: null,
+    armour: null,
+    sheath: null,
+    standard: null
+  };
+  const text = String(description || "").replace(/\s+/g, " ").trim();
+  if (!text) return result;
+  const words = text.split(" ");
+  const firstNumeric = words.findIndex((w) => /^\(?\d/.test(w));
+  const prefix = (firstNumeric < 0 ? words : words.slice(0, firstNumeric)).join(" ");
+  const layers = prefix.split("/").map((layer) => layer.trim().split(" ")[0] || "").filter(Boolean);
+  let rest = layers;
+  const firstConductor = layers.length ? CONDUCTOR_TOKEN[layers[0].toLowerCase()] : void 0;
+  if (firstConductor) {
+    result.conductor = firstConductor;
+    rest = layers.slice(1);
+  } else {
+    result.conductor = conductorFromLooseText(text, layers.length === 1 ? layers[0] : "");
+  }
+  const layered = layers.length >= 2;
+  if (layered && rest.length) {
+    const insulation = INSULATION_TOKEN[rest[0].toUpperCase()];
+    if (insulation) result.insulation = insulation;
+    for (const layer of rest.slice(1)) {
+      const armour = ARMOUR_TOKEN[layer.toUpperCase()];
+      if (armour) result.armour = armour;
+    }
+    const last = rest[rest.length - 1].toUpperCase();
+    if (rest.length >= 2 && SHEATH_TOKEN[last]) result.sheath = SHEATH_TOKEN[last];
+    if (!result.armour && result.conductor && result.insulation && result.sheath) result.armour = "Unarmoured";
+  }
+  const screen = text.match(/(?:^|[\s/])(CTS\s*\+\s*CWS|CWS\s*\+\s*CTS|CWS|CTS|AWS|AF)(?=[\s/]|$)/i);
+  if (screen) result.screen = SCREEN_TOKEN[screen[1].replace(/\s+/g, "").toUpperCase()] ?? screen[1].toUpperCase();
+  else if (/\b(?:Al|Alumini?um)\s*foil\b/i.test(text)) result.screen = "AF";
+  const coresAndSize = parseCoresAndSize(text);
+  result.cores = coresAndSize.cores;
+  result.conductorSize = coresAndSize.size;
+  const standard = text.match(
+    /(?:^|[\s(])((?:IEC|BS|EN|HD|VDE|DIN|NFC|NF C|ICEA|AS\/NZS|SANS|UL|SASO|GSO)\s*\d[\dA-Za-z.\-]*(?:\s*(?:Pt|Part)\.?\s*[\dA-Za-z.\-]+)?)/i
+  );
+  if (standard) result.standard = standard[1].replace(/\s+/g, " ").trim();
+  return result;
+}
+function parseCableDescriptionVoltage(description) {
+  const text = String(description || "");
+  const kv = text.match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)(?:\s*\(\s*\d+(?:\.\d+)?\s*\))?\s*kV\b/i);
+  if (kv) return `${kv[1]}/${kv[2]} kV`;
+  const volts = text.match(/(?<![\d.])(\d{3,})\s*\/\s*(\d{3,})\s*V\b/);
+  if (volts) return `${volts[1]}/${volts[2]} V`;
+  return null;
+}
+var INSULATION_TOKEN = {
+  XLPE: "XLPE",
+  PVC: "PVC",
+  EPR: "EPR",
+  HEPR: "HEPR",
+  PE: "PE",
+  EPDM: "EPDM",
+  SIR: "SIR"
+};
+var ARMOUR_TOKEN = {
+  SWA: "SWA",
+  AWA: "AWA",
+  STA: "STA",
+  DSTA: "STA",
+  GSTA: "GSTA",
+  GDSTA: "GSTA",
+  ATA: "ATA",
+  DATA: "ATA",
+  SWB: "SWB"
+};
+var SHEATH_TOKEN = {
+  PVC: "PVC",
+  MDPE: "MDPE",
+  HDPE: "HDPE",
+  LLDPE: "LLDPE",
+  PE: "PE",
+  LSHF: "LSHF",
+  LSZH: "LSZH",
+  LSOH: "LSOH",
+  PCP: "PCP",
+  CSP: "CSP",
+  PUR: "PUR"
+};
+var SCREEN_TOKEN = {
+  CWS: "CWS",
+  CTS: "CTS",
+  AWS: "AWS",
+  AF: "AF",
+  "CTS+CWS": "CTS+CWS",
+  "CWS+CTS": "CTS+CWS"
+};
+function conductorFromLooseText(text, designation) {
+  const metal = text.match(/(?:^|[\s(/])(TCu|Cu|Al|Copper|Tinned Copper|Alumini?u?i?m|Aluminum)(?![\w])(?!\s*foil)/i);
+  if (metal) return CONDUCTOR_TOKEN[metal[1].toLowerCase()] ?? null;
+  const vde = designation.match(/^\(?N(A)?\)?(?:2X|Y)/);
+  if (vde) return vde[1] ? "Aluminium" : "Copper";
+  return null;
+}
+var NUM = "\\d+(?:\\.\\d+)?";
+function parseCoresAndSize(text) {
+  const pairs = text.match(new RegExp(`(?<![\\w.])(\\d+)\\s*[xX\xD7]\\s*(\\d+)\\s*[xX\xD7]\\s*(${NUM})`));
+  if (pairs) return { cores: String(Number(pairs[1]) * Number(pairs[2])), size: pairs[3] };
+  const main2 = text.match(
+    new RegExp(`(?<![\\w.])(${NUM})\\s*[xX\xD7]\\s*(${NUM})(?:\\s*\\/\\s*${NUM})?(?:\\s*\\+\\s*(?:(\\d+)\\s*[xX\xD7]\\s*)?(${NUM})(?:\\s*\\/\\s*${NUM})?)?`)
+  );
+  if (main2) {
+    const [, cores, size, extraCores, extraSize] = main2;
+    if (extraSize) return { cores: String(Number(cores) + Number(extraCores || 1)), size: `${size}+${extraSize}` };
+    return { cores, size };
+  }
+  const coreWord = text.match(/(?<![\w.])(\d+)\s*(?:C|cores?)(?![a-wyz])/i) ?? (/\bsingle[\s-]?core\b/i.test(text) ? [null, "1"] : null);
+  const coreSize = text.match(new RegExp(`(?<![\\w.])\\d+\\s*C\\s*[xX\xD7]\\s*(${NUM})`, "i"));
+  const plainSize = text.match(new RegExp(`(?<![\\w.])(${NUM})\\s*(?:mm2|mm\xB2|sq\\.?\\s*mm|sqmm)`, "i"));
+  return {
+    cores: coreWord ? String(coreWord[1]) : null,
+    size: coreSize ? coreSize[1] : plainSize ? plainSize[1] : null
+  };
+}
+
+// src/domain/customerCatalogFacetFilter.ts
+var clean = (raw) => String(raw ?? "").replace(/\s+/g, " ").trim();
+function canonicalVoltage(raw) {
+  const v = clean(raw);
+  if (!v) return null;
+  if (/^(L\.?V|M\.?V|H\.?V|LOW VOLTAGE|MEDIUM VOLTAGE|HIGH VOLTAGE)$/i.test(v)) return null;
+  const volts = v.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*V$/i);
+  if (volts) {
+    const kv2 = (n) => String(Number(n) / 1e3);
+    return `${kv2(volts[1])}/${kv2(volts[2])} kV`;
+  }
+  const kv = v.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*kV$/i);
+  if (kv) return `${Number(kv[1])}/${Number(kv[2])} kV`;
+  return v;
+}
+function voltageFromDescription(description) {
+  const text = clean(description);
+  const kv = text.match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*kV\b/i);
+  if (kv) return canonicalVoltage(`${kv[1]}/${kv[2]} kV`);
+  const volts = text.match(/(\d{3,})\s*\/\s*(\d{3,})\s*V\b/i);
+  if (volts) return canonicalVoltage(`${volts[1]}/${volts[2]}V`);
+  return null;
+}
+function catalogVoltageClass(voltage, family, rawVoltage) {
+  const rating = voltage?.match(/\/\s*(\d+(?:\.\d+)?)\s*kV$/i);
+  if (rating) {
+    const u = Number(rating[1]);
+    if (u <= 1) return "LV";
+    if (u <= 36) return "MV";
+    return "HV";
+  }
+  const words = `${clean(family)} ${clean(rawVoltage)}`.toUpperCase();
+  if (/\bL\.?V\b|LOW VOLTAGE/.test(words)) return "LV";
+  if (/\bM\.?V\b|MEDIUM VOLTAGE/.test(words)) return "MV";
+  if (/\bH\.?V\b|HIGH VOLTAGE/.test(words)) return "HV";
+  return null;
+}
+function canonicalCatalogValue(key, raw) {
+  const v = clean(raw);
+  if (!v) return null;
+  const k = v.toLowerCase();
+  switch (key) {
+    case "voltageClass": {
+      const upper = v.toUpperCase().replace(/\./g, "");
+      if (upper.startsWith("LV") || upper.startsWith("LOW")) return "LV";
+      if (upper.startsWith("MV") || upper.startsWith("MEDIUM")) return "MV";
+      if (upper.startsWith("HV") || upper.startsWith("HIGH")) return "HV";
+      return upper;
+    }
+    case "voltage":
+      return canonicalVoltage(v);
+    case "conductor":
+      if (k === "cu" || k === "copper") return "Copper";
+      if (k === "al" || k.startsWith("alumin")) return "Aluminium";
+      return v;
+    case "cores":
+    case "conductorSize": {
+      const n = v.match(/^(\d+(?:\.\d+)?)/);
+      return n ? String(Number(n[1])) : v;
+    }
+    case "screen":
+      if (k === "none" || k === "unscreened" || k === "no screen") return "Unscreened";
+      if (k === "cws" || k === "copper wire" || k === "copper wire screen") return "CWS";
+      if (k === "cts" || k === "copper tape" || k === "copper tape screen") return "CTS";
+      return v;
+    case "armour":
+      if (k === "none" || k === "unarmoured" || k === "unarmored" || k === "no armour") return "Unarmoured";
+      return v.toUpperCase();
+    case "sheath":
+    case "insulation":
+      return v.toUpperCase();
+    case "standard":
+      return v.toUpperCase().replace(/^IEC\s*/, "IEC ");
+    case "sheathColour":
+      if (k === "blk" || k === "black") return "Black";
+      return v;
+    default:
+      return v;
+  }
+}
+
+// src/domain/cableConstructionFill.ts
+var CABLE_CONSTRUCTION_FILL_KEYS = [
+  "voltage",
+  "conductor",
+  "conductorSize",
+  "cores",
+  "insulation",
+  "screen",
+  "armour",
+  "sheath",
+  "standard"
+];
+function isBlankCableValue(value) {
+  return value == null || String(value).trim() === "";
+}
+function cableConstructionFillFromDescription(row) {
+  const parsed = parseCableDescriptionConstruction(row.description);
+  const fromDescription = {
+    voltage: parseCableDescriptionVoltage(row.description),
+    conductor: parsed.conductor,
+    conductorSize: parsed.conductorSize,
+    cores: parsed.cores,
+    insulation: parsed.insulation,
+    screen: parsed.screen,
+    armour: parsed.armour,
+    sheath: parsed.sheath,
+    standard: parsed.standard
+  };
+  const fill = {};
+  for (const key of CABLE_CONSTRUCTION_FILL_KEYS) {
+    const value = fromDescription[key];
+    if (value && isBlankCableValue(row[key])) fill[key] = value;
+  }
+  return fill;
+}
+function withCableConstructionFill(row) {
+  return { ...row, ...cableConstructionFillFromDescription(row) };
+}
+var DERIVED_KEYS = [...CABLE_CONSTRUCTION_FILL_KEYS, "coreColour", "sheathColour"];
+function readCableDerivedRecord(json) {
+  if (!json || typeof json !== "object" || Array.isArray(json)) return null;
+  const raw = json;
+  const fields = {};
+  const src = raw.fields && typeof raw.fields === "object" ? raw.fields : {};
+  for (const key of DERIVED_KEYS) if (typeof src[key] === "string" && String(src[key]).trim()) fields[key] = String(src[key]);
+  return { description: typeof raw.description === "string" ? raw.description : null, fields };
+}
+var sameText = (a, b) => !isBlankCableValue(a) && !isBlankCableValue(b) && String(a).trim() === String(b).trim();
+var sameDescription = (a, b) => String(a ?? "").replace(/\s+/g, " ").trim() === String(b ?? "").replace(/\s+/g, " ").trim();
+function rederiveCableConstruction(row, previous, authoritative = /* @__PURE__ */ new Set()) {
+  const working = { ...row };
+  const values = {};
+  const carried = {};
+  const stale = Boolean(previous) && !sameDescription(previous?.description, row.description);
+  const stillDerived = (key) => {
+    const derived = previous?.fields[key];
+    return derived && !authoritative.has(key) && sameText(working[key], derived) ? derived : null;
+  };
+  for (const key of CABLE_CONSTRUCTION_FILL_KEYS) {
+    const derived = stillDerived(key);
+    if (!derived) continue;
+    if (stale) {
+      working[key] = null;
+      values[key] = null;
+    } else {
+      carried[key] = derived;
+    }
+  }
+  const fill = cableConstructionFillFromDescription(working);
+  for (const [key, value] of Object.entries(fill)) {
+    working[key] = value;
+    if (values[key] === null && sameText(row[key], value)) delete values[key];
+    else values[key] = value;
+  }
+  const constructionChanged = CABLE_CONSTRUCTION_FILL_KEYS.some((k) => !(isBlankCableValue(working[k]) && isBlankCableValue(row[k])) && !sameText(working[k], row[k]));
+  for (const key of ["coreColour", "sheathColour"]) {
+    const derived = stillDerived(key);
+    if (!derived) continue;
+    if (stale && constructionChanged) values[key] = null;
+    else carried[key] = derived;
+  }
+  return { values, record: { description: row.description ?? null, fields: { ...carried, ...fill } } };
+}
+function sameCableDerivedRecord(a, b) {
+  if (!a || !b) return a === b;
+  if (!sameDescription(a.description, b.description)) return false;
+  return DERIVED_KEYS.every((k) => (a.fields[k] ?? null) === (b.fields[k] ?? null));
+}
+function cableColourFamilyKey(row) {
+  const filled = withCableConstructionFill(row);
+  const conductor = canonicalCatalogValue("conductor", filled.conductor);
+  const insulation = canonicalCatalogValue("insulation", filled.insulation);
+  const sheath = canonicalCatalogValue("sheath", filled.sheath);
+  const cores = canonicalCatalogValue("cores", filled.cores);
+  const voltage = canonicalVoltage(filled.voltage) ?? voltageFromDescription(filled.description);
+  const voltageClass = catalogVoltageClass(voltage, filled.family, filled.voltage);
+  if (!conductor || !insulation || !sheath || !cores || !voltageClass) return null;
+  const screen = canonicalCatalogValue("screen", filled.screen) ?? "Unscreened";
+  const armour = canonicalCatalogValue("armour", filled.armour) ?? "Unarmoured";
+  const standard = canonicalCatalogValue("standard", filled.standard) ?? "";
+  return [conductor, insulation, screen, armour, sheath, standard, voltageClass, cores].join("|").toLowerCase();
+}
+function inferCableColoursFromSiblings(rows) {
+  const keyOf = /* @__PURE__ */ new Map();
+  const known = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    const key = cableColourFamilyKey(row);
+    keyOf.set(row, key);
+    if (!key) continue;
+    const entry = known.get(key) ?? { coreColour: /* @__PURE__ */ new Map(), sheathColour: /* @__PURE__ */ new Map() };
+    for (const colour of ["coreColour", "sheathColour"]) {
+      const value = normaliseColourList(row[colour]);
+      if (value && !entry[colour].has(value.toLowerCase())) entry[colour].set(value.toLowerCase(), String(row[colour]).trim());
+    }
+    known.set(key, entry);
+  }
+  const out = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    const key = keyOf.get(row);
+    if (!key || !row.materialNumber) continue;
+    const entry = known.get(key);
+    if (!entry) continue;
+    const patch = {};
+    for (const colour of ["coreColour", "sheathColour"]) {
+      if (isBlankCableValue(row[colour]) && entry[colour].size === 1) patch[colour] = [...entry[colour].values()][0];
+    }
+    if (Object.keys(patch).length) out.set(row.materialNumber, patch);
+  }
+  return out;
+}
+function normaliseColourList(value) {
+  const parts = String(value ?? "").split(",").map((p) => p.trim()).filter(Boolean).map((p) => /^[a-z]/.test(p) ? p.charAt(0).toUpperCase() + p.slice(1) : p);
+  return parts.length ? parts.join(", ") : null;
+}
+
+// src/domain/cableLibrary/cableParameters.ts
+var PAIR = String.raw`(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)`;
+
+// src/server/packing/packingCatalogRepository.ts
+var NO_PALLET_SETTING = {
+  versionNo: 0,
+  maxStackHeightMm: Number.POSITIVE_INFINITY,
+  footprintLengthMm: null,
+  footprintWidthMm: null,
+  footprintStatus: "PENDING_APPROVAL",
+  emptyWeightKg: null,
+  ownHeightMm: null,
+  maxPayloadKg: null
+};
+
 // src/server/quotationFlowNotifications.ts
 var TECHNICAL_OFFICE_ROLES = [...TECHNICAL_OFFICE_ROLE_CODES];
 var COSTING_ROLES = [...COSTING_ROLE_CODES];
@@ -5638,364 +6007,8 @@ async function writeImportedBomLines(args) {
 
 // src/server/masterDataRepository.ts
 init_auditLogService();
-
-// src/domain/customerCableCatalog.ts
-init_v2AdvancedCableSearch();
-var CONDUCTOR_TOKEN = {
-  cu: "Copper",
-  copper: "Copper",
-  tcu: "Tinned Copper",
-  "tinned copper": "Tinned Copper",
-  al: "Aluminium",
-  aluminum: "Aluminium",
-  aluminium: "Aluminium",
-  aluminuim: "Aluminium"
-};
-function parseCableDescriptionConstruction(description) {
-  const result = {
-    conductor: null,
-    conductorSize: null,
-    cores: null,
-    insulation: null,
-    screen: null,
-    armour: null,
-    sheath: null,
-    standard: null
-  };
-  const text = String(description || "").replace(/\s+/g, " ").trim();
-  if (!text) return result;
-  const words = text.split(" ");
-  const firstNumeric = words.findIndex((w) => /^\(?\d/.test(w));
-  const prefix = (firstNumeric < 0 ? words : words.slice(0, firstNumeric)).join(" ");
-  const layers = prefix.split("/").map((layer) => layer.trim().split(" ")[0] || "").filter(Boolean);
-  let rest = layers;
-  const firstConductor = layers.length ? CONDUCTOR_TOKEN[layers[0].toLowerCase()] : void 0;
-  if (firstConductor) {
-    result.conductor = firstConductor;
-    rest = layers.slice(1);
-  } else {
-    result.conductor = conductorFromLooseText(text, layers.length === 1 ? layers[0] : "");
-  }
-  const layered = layers.length >= 2;
-  if (layered && rest.length) {
-    const insulation = INSULATION_TOKEN[rest[0].toUpperCase()];
-    if (insulation) result.insulation = insulation;
-    for (const layer of rest.slice(1)) {
-      const armour = ARMOUR_TOKEN[layer.toUpperCase()];
-      if (armour) result.armour = armour;
-    }
-    const last = rest[rest.length - 1].toUpperCase();
-    if (rest.length >= 2 && SHEATH_TOKEN[last]) result.sheath = SHEATH_TOKEN[last];
-    if (!result.armour && result.conductor && result.insulation && result.sheath) result.armour = "Unarmoured";
-  }
-  const screen = text.match(/(?:^|[\s/])(CTS\s*\+\s*CWS|CWS\s*\+\s*CTS|CWS|CTS|AWS|AF)(?=[\s/]|$)/i);
-  if (screen) result.screen = SCREEN_TOKEN[screen[1].replace(/\s+/g, "").toUpperCase()] ?? screen[1].toUpperCase();
-  else if (/\b(?:Al|Alumini?um)\s*foil\b/i.test(text)) result.screen = "AF";
-  const coresAndSize = parseCoresAndSize(text);
-  result.cores = coresAndSize.cores;
-  result.conductorSize = coresAndSize.size;
-  const standard = text.match(
-    /(?:^|[\s(])((?:IEC|BS|EN|HD|VDE|DIN|NFC|NF C|ICEA|AS\/NZS|SANS|UL|SASO|GSO)\s*\d[\dA-Za-z.\-]*(?:\s*(?:Pt|Part)\.?\s*[\dA-Za-z.\-]+)?)/i
-  );
-  if (standard) result.standard = standard[1].replace(/\s+/g, " ").trim();
-  return result;
-}
-function parseCableDescriptionVoltage(description) {
-  const text = String(description || "");
-  const kv = text.match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)(?:\s*\(\s*\d+(?:\.\d+)?\s*\))?\s*kV\b/i);
-  if (kv) return `${kv[1]}/${kv[2]} kV`;
-  const volts = text.match(/(?<![\d.])(\d{3,})\s*\/\s*(\d{3,})\s*V\b/);
-  if (volts) return `${volts[1]}/${volts[2]} V`;
-  return null;
-}
-var INSULATION_TOKEN = {
-  XLPE: "XLPE",
-  PVC: "PVC",
-  EPR: "EPR",
-  HEPR: "HEPR",
-  PE: "PE",
-  EPDM: "EPDM",
-  SIR: "SIR"
-};
-var ARMOUR_TOKEN = {
-  SWA: "SWA",
-  AWA: "AWA",
-  STA: "STA",
-  DSTA: "STA",
-  GSTA: "GSTA",
-  GDSTA: "GSTA",
-  ATA: "ATA",
-  DATA: "ATA",
-  SWB: "SWB"
-};
-var SHEATH_TOKEN = {
-  PVC: "PVC",
-  MDPE: "MDPE",
-  HDPE: "HDPE",
-  LLDPE: "LLDPE",
-  PE: "PE",
-  LSHF: "LSHF",
-  LSZH: "LSZH",
-  LSOH: "LSOH",
-  PCP: "PCP",
-  CSP: "CSP",
-  PUR: "PUR"
-};
-var SCREEN_TOKEN = {
-  CWS: "CWS",
-  CTS: "CTS",
-  AWS: "AWS",
-  AF: "AF",
-  "CTS+CWS": "CTS+CWS",
-  "CWS+CTS": "CTS+CWS"
-};
-function conductorFromLooseText(text, designation) {
-  const metal = text.match(/(?:^|[\s(/])(TCu|Cu|Al|Copper|Tinned Copper|Alumini?u?i?m|Aluminum)(?![\w])(?!\s*foil)/i);
-  if (metal) return CONDUCTOR_TOKEN[metal[1].toLowerCase()] ?? null;
-  const vde = designation.match(/^\(?N(A)?\)?(?:2X|Y)/);
-  if (vde) return vde[1] ? "Aluminium" : "Copper";
-  return null;
-}
-var NUM = "\\d+(?:\\.\\d+)?";
-function parseCoresAndSize(text) {
-  const pairs = text.match(new RegExp(`(?<![\\w.])(\\d+)\\s*[xX\xD7]\\s*(\\d+)\\s*[xX\xD7]\\s*(${NUM})`));
-  if (pairs) return { cores: String(Number(pairs[1]) * Number(pairs[2])), size: pairs[3] };
-  const main2 = text.match(
-    new RegExp(`(?<![\\w.])(${NUM})\\s*[xX\xD7]\\s*(${NUM})(?:\\s*\\/\\s*${NUM})?(?:\\s*\\+\\s*(?:(\\d+)\\s*[xX\xD7]\\s*)?(${NUM})(?:\\s*\\/\\s*${NUM})?)?`)
-  );
-  if (main2) {
-    const [, cores, size, extraCores, extraSize] = main2;
-    if (extraSize) return { cores: String(Number(cores) + Number(extraCores || 1)), size: `${size}+${extraSize}` };
-    return { cores, size };
-  }
-  const coreWord = text.match(/(?<![\w.])(\d+)\s*(?:C|cores?)(?![a-wyz])/i) ?? (/\bsingle[\s-]?core\b/i.test(text) ? [null, "1"] : null);
-  const coreSize = text.match(new RegExp(`(?<![\\w.])\\d+\\s*C\\s*[xX\xD7]\\s*(${NUM})`, "i"));
-  const plainSize = text.match(new RegExp(`(?<![\\w.])(${NUM})\\s*(?:mm2|mm\xB2|sq\\.?\\s*mm|sqmm)`, "i"));
-  return {
-    cores: coreWord ? String(coreWord[1]) : null,
-    size: coreSize ? coreSize[1] : plainSize ? plainSize[1] : null
-  };
-}
-
-// src/domain/customerCatalogFacetFilter.ts
-var clean = (raw) => String(raw ?? "").replace(/\s+/g, " ").trim();
-function canonicalVoltage(raw) {
-  const v = clean(raw);
-  if (!v) return null;
-  if (/^(L\.?V|M\.?V|H\.?V|LOW VOLTAGE|MEDIUM VOLTAGE|HIGH VOLTAGE)$/i.test(v)) return null;
-  const volts = v.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*V$/i);
-  if (volts) {
-    const kv2 = (n) => String(Number(n) / 1e3);
-    return `${kv2(volts[1])}/${kv2(volts[2])} kV`;
-  }
-  const kv = v.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*kV$/i);
-  if (kv) return `${Number(kv[1])}/${Number(kv[2])} kV`;
-  return v;
-}
-function voltageFromDescription(description) {
-  const text = clean(description);
-  const kv = text.match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*kV\b/i);
-  if (kv) return canonicalVoltage(`${kv[1]}/${kv[2]} kV`);
-  const volts = text.match(/(\d{3,})\s*\/\s*(\d{3,})\s*V\b/i);
-  if (volts) return canonicalVoltage(`${volts[1]}/${volts[2]}V`);
-  return null;
-}
-function catalogVoltageClass(voltage, family, rawVoltage) {
-  const rating = voltage?.match(/\/\s*(\d+(?:\.\d+)?)\s*kV$/i);
-  if (rating) {
-    const u = Number(rating[1]);
-    if (u <= 1) return "LV";
-    if (u <= 36) return "MV";
-    return "HV";
-  }
-  const words = `${clean(family)} ${clean(rawVoltage)}`.toUpperCase();
-  if (/\bL\.?V\b|LOW VOLTAGE/.test(words)) return "LV";
-  if (/\bM\.?V\b|MEDIUM VOLTAGE/.test(words)) return "MV";
-  if (/\bH\.?V\b|HIGH VOLTAGE/.test(words)) return "HV";
-  return null;
-}
-function canonicalCatalogValue(key, raw) {
-  const v = clean(raw);
-  if (!v) return null;
-  const k = v.toLowerCase();
-  switch (key) {
-    case "voltageClass": {
-      const upper = v.toUpperCase().replace(/\./g, "");
-      if (upper.startsWith("LV") || upper.startsWith("LOW")) return "LV";
-      if (upper.startsWith("MV") || upper.startsWith("MEDIUM")) return "MV";
-      if (upper.startsWith("HV") || upper.startsWith("HIGH")) return "HV";
-      return upper;
-    }
-    case "voltage":
-      return canonicalVoltage(v);
-    case "conductor":
-      if (k === "cu" || k === "copper") return "Copper";
-      if (k === "al" || k.startsWith("alumin")) return "Aluminium";
-      return v;
-    case "cores":
-    case "conductorSize": {
-      const n = v.match(/^(\d+(?:\.\d+)?)/);
-      return n ? String(Number(n[1])) : v;
-    }
-    case "screen":
-      if (k === "none" || k === "unscreened" || k === "no screen") return "Unscreened";
-      if (k === "cws" || k === "copper wire" || k === "copper wire screen") return "CWS";
-      if (k === "cts" || k === "copper tape" || k === "copper tape screen") return "CTS";
-      return v;
-    case "armour":
-      if (k === "none" || k === "unarmoured" || k === "unarmored" || k === "no armour") return "Unarmoured";
-      return v.toUpperCase();
-    case "sheath":
-    case "insulation":
-      return v.toUpperCase();
-    case "standard":
-      return v.toUpperCase().replace(/^IEC\s*/, "IEC ");
-    case "sheathColour":
-      if (k === "blk" || k === "black") return "Black";
-      return v;
-    default:
-      return v;
-  }
-}
-
-// src/server/masterDataRepository.ts
 init_db();
 init_importedCableCalculationAuthority();
-
-// src/domain/cableConstructionFill.ts
-var CABLE_CONSTRUCTION_FILL_KEYS = [
-  "voltage",
-  "conductor",
-  "conductorSize",
-  "cores",
-  "insulation",
-  "screen",
-  "armour",
-  "sheath",
-  "standard"
-];
-function isBlankCableValue(value) {
-  return value == null || String(value).trim() === "";
-}
-function cableConstructionFillFromDescription(row) {
-  const parsed = parseCableDescriptionConstruction(row.description);
-  const fromDescription = {
-    voltage: parseCableDescriptionVoltage(row.description),
-    conductor: parsed.conductor,
-    conductorSize: parsed.conductorSize,
-    cores: parsed.cores,
-    insulation: parsed.insulation,
-    screen: parsed.screen,
-    armour: parsed.armour,
-    sheath: parsed.sheath,
-    standard: parsed.standard
-  };
-  const fill = {};
-  for (const key of CABLE_CONSTRUCTION_FILL_KEYS) {
-    const value = fromDescription[key];
-    if (value && isBlankCableValue(row[key])) fill[key] = value;
-  }
-  return fill;
-}
-function withCableConstructionFill(row) {
-  return { ...row, ...cableConstructionFillFromDescription(row) };
-}
-var DERIVED_KEYS = [...CABLE_CONSTRUCTION_FILL_KEYS, "coreColour", "sheathColour"];
-function readCableDerivedRecord(json) {
-  if (!json || typeof json !== "object" || Array.isArray(json)) return null;
-  const raw = json;
-  const fields = {};
-  const src = raw.fields && typeof raw.fields === "object" ? raw.fields : {};
-  for (const key of DERIVED_KEYS) if (typeof src[key] === "string" && String(src[key]).trim()) fields[key] = String(src[key]);
-  return { description: typeof raw.description === "string" ? raw.description : null, fields };
-}
-var sameText = (a, b) => !isBlankCableValue(a) && !isBlankCableValue(b) && String(a).trim() === String(b).trim();
-var sameDescription = (a, b) => String(a ?? "").replace(/\s+/g, " ").trim() === String(b ?? "").replace(/\s+/g, " ").trim();
-function rederiveCableConstruction(row, previous, authoritative = /* @__PURE__ */ new Set()) {
-  const working = { ...row };
-  const values = {};
-  const carried = {};
-  const stale = Boolean(previous) && !sameDescription(previous?.description, row.description);
-  const stillDerived = (key) => {
-    const derived = previous?.fields[key];
-    return derived && !authoritative.has(key) && sameText(working[key], derived) ? derived : null;
-  };
-  for (const key of CABLE_CONSTRUCTION_FILL_KEYS) {
-    const derived = stillDerived(key);
-    if (!derived) continue;
-    if (stale) {
-      working[key] = null;
-      values[key] = null;
-    } else {
-      carried[key] = derived;
-    }
-  }
-  const fill = cableConstructionFillFromDescription(working);
-  for (const [key, value] of Object.entries(fill)) {
-    working[key] = value;
-    if (values[key] === null && sameText(row[key], value)) delete values[key];
-    else values[key] = value;
-  }
-  const constructionChanged = CABLE_CONSTRUCTION_FILL_KEYS.some((k) => !(isBlankCableValue(working[k]) && isBlankCableValue(row[k])) && !sameText(working[k], row[k]));
-  for (const key of ["coreColour", "sheathColour"]) {
-    const derived = stillDerived(key);
-    if (!derived) continue;
-    if (stale && constructionChanged) values[key] = null;
-    else carried[key] = derived;
-  }
-  return { values, record: { description: row.description ?? null, fields: { ...carried, ...fill } } };
-}
-function sameCableDerivedRecord(a, b) {
-  if (!a || !b) return a === b;
-  if (!sameDescription(a.description, b.description)) return false;
-  return DERIVED_KEYS.every((k) => (a.fields[k] ?? null) === (b.fields[k] ?? null));
-}
-function cableColourFamilyKey(row) {
-  const filled = withCableConstructionFill(row);
-  const conductor = canonicalCatalogValue("conductor", filled.conductor);
-  const insulation = canonicalCatalogValue("insulation", filled.insulation);
-  const sheath = canonicalCatalogValue("sheath", filled.sheath);
-  const cores = canonicalCatalogValue("cores", filled.cores);
-  const voltage = canonicalVoltage(filled.voltage) ?? voltageFromDescription(filled.description);
-  const voltageClass = catalogVoltageClass(voltage, filled.family, filled.voltage);
-  if (!conductor || !insulation || !sheath || !cores || !voltageClass) return null;
-  const screen = canonicalCatalogValue("screen", filled.screen) ?? "Unscreened";
-  const armour = canonicalCatalogValue("armour", filled.armour) ?? "Unarmoured";
-  const standard = canonicalCatalogValue("standard", filled.standard) ?? "";
-  return [conductor, insulation, screen, armour, sheath, standard, voltageClass, cores].join("|").toLowerCase();
-}
-function inferCableColoursFromSiblings(rows) {
-  const keyOf = /* @__PURE__ */ new Map();
-  const known = /* @__PURE__ */ new Map();
-  for (const row of rows) {
-    const key = cableColourFamilyKey(row);
-    keyOf.set(row, key);
-    if (!key) continue;
-    const entry = known.get(key) ?? { coreColour: /* @__PURE__ */ new Map(), sheathColour: /* @__PURE__ */ new Map() };
-    for (const colour of ["coreColour", "sheathColour"]) {
-      const value = normaliseColourList(row[colour]);
-      if (value && !entry[colour].has(value.toLowerCase())) entry[colour].set(value.toLowerCase(), String(row[colour]).trim());
-    }
-    known.set(key, entry);
-  }
-  const out = /* @__PURE__ */ new Map();
-  for (const row of rows) {
-    const key = keyOf.get(row);
-    if (!key || !row.materialNumber) continue;
-    const entry = known.get(key);
-    if (!entry) continue;
-    const patch = {};
-    for (const colour of ["coreColour", "sheathColour"]) {
-      if (isBlankCableValue(row[colour]) && entry[colour].size === 1) patch[colour] = [...entry[colour].values()][0];
-    }
-    if (Object.keys(patch).length) out.set(row.materialNumber, patch);
-  }
-  return out;
-}
-function normaliseColourList(value) {
-  const parts = String(value ?? "").split(",").map((p) => p.trim()).filter(Boolean).map((p) => /^[a-z]/.test(p) ? p.charAt(0).toUpperCase() + p.slice(1) : p);
-  return parts.length ? parts.join(", ") : null;
-}
 
 // src/server/cableDerivedFields.ts
 var CABLE_DERIVED_ENTITY_TYPE = "CableMasterDerivedFields";
@@ -6758,13 +6771,13 @@ function parseLme(html) {
   const dm = /(\d{1,2})\.\s*([A-Za-zäÄ]+)\s+(\d{4})/.exec(part);
   if (!dm || !MONTHS[dm[2].toLowerCase()]) throw new Error("The price date was not found.");
   const date = `${dm[3]}-${p2(MONTHS[dm[2].toLowerCase()])}-${p2(+dm[1])}`;
-  const num2 = (name) => {
+  const num3 = (name) => {
     const m2 = new RegExp(name + "\\s+([\\d,]+(?:\\.\\d+)?)", "i").exec(part);
     const v = m2 ? +m2[1].replace(/,/g, "") : NaN;
     if (!(v > 0)) throw new Error(name + " cash price was not found.");
     return v;
   };
-  return { date, AL: num2("Aluminium"), CU: num2("Copper") };
+  return { date, AL: num3("Aluminium"), CU: num3("Copper") };
 }
 var defaultFetch = (url, init) => fetch(url, init);
 var MAX_PAGE_BYTES = 2 * 1024 * 1024;
@@ -9145,7 +9158,7 @@ async function loadMasters() {
   }
   return { cables, drums };
 }
-var num = (v) => v === null || v === void 0 ? "" : String(Number(v));
+var num2 = (v) => v === null || v === void 0 ? "" : String(Number(v));
 async function computeMasterContentHash() {
   const prisma2 = getPrisma();
   const [cables, drums, raws] = await Promise.all([
@@ -9170,10 +9183,10 @@ async function computeMasterContentHash() {
   ]);
   const h = import_node_crypto4.default.createHash("sha256");
   const byKey = (rows, key) => [...rows].sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
-  for (const c of byKey(cables, (r) => r.materialNumber)) h.update(`C|${c.materialNumber}|${c.description ?? ""}|${num(c.diameter)}|${num(c.weight)}
+  for (const c of byKey(cables, (r) => r.materialNumber)) h.update(`C|${c.materialNumber}|${c.description ?? ""}|${num2(c.diameter)}|${num2(c.weight)}
 `);
   for (const d of byKey(drums, (r) => r.drumCode)) {
-    h.update(`D|${d.drumCode}|${d.description ?? ""}|${d.drumType ?? ""}|${num(d.flange)}|${num(d.barrel)}|${num(d.innerWidth)}|${num(d.outerWidth)}|${num(d.usableWidth)}|${num(d.capacity)}|${num(d.maxWeight)}|${num(d.emptyDrumNetWeightKg)}
+    h.update(`D|${d.drumCode}|${d.description ?? ""}|${d.drumType ?? ""}|${num2(d.flange)}|${num2(d.barrel)}|${num2(d.innerWidth)}|${num2(d.outerWidth)}|${num2(d.usableWidth)}|${num2(d.capacity)}|${num2(d.maxWeight)}|${num2(d.emptyDrumNetWeightKg)}
 `);
   }
   for (const r of byKey(raws, (x) => x.code)) h.update(`R|${r.code}
