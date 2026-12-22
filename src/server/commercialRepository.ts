@@ -814,7 +814,7 @@ export async function submitInquiry(
   if (isV2InquiryMetadata(inquiry.commercialMetadata)) {
     const { submitV2Inquiry } = await import('./v2InquiryConfigurationRepository');
     await submitV2Inquiry(inquiry.id, actor as RequestActor);
-    return getInquiryById(inquiry.id);
+    return getInquiryById(inquiry.id, inquiryFileViewerOf(actor));
   }
 
   if (inquiry.lines.length === 0) {
@@ -956,7 +956,7 @@ export async function sendInquiryToSales(
   const fulfillmentType = input.fulfillmentType === 'SALES_AGREEMENT' ? 'SALES_AGREEMENT' : 'DIRECT_ORDER';
   const existingMeta = (found.commercialMetadata || {}) as Record<string, unknown>;
   if (existingMeta.submittedToSales === true) {
-    return { inquiry: await getInquiryById(found.id), alreadySent: true };
+    return { inquiry: await getInquiryById(found.id, inquiryFileViewerOf(actor)), alreadySent: true };
   }
   if (found.lines.length === 0) {
     const err = new Error('Add at least one cable line before sending the inquiry to Sales.') as Error & { code: string };
@@ -1050,7 +1050,7 @@ export async function sendInquiryToSales(
     customerMasterId: found.customerMasterId,
   });
 
-  return { inquiry: await getInquiryById(found.id), alreadySent: false, notification };
+  return { inquiry: await getInquiryById(found.id, inquiryFileViewerOf(actor)), alreadySent: false, notification };
 }
 
 async function loadMutableInquiry(inquiryId: string, actor: RequestActor) {
@@ -2285,7 +2285,7 @@ export async function reorderInquiryLines(
       })
     )
   );
-  return getInquiryById(inquiry.id);
+  return getInquiryById(inquiry.id, inquiryFileViewerOf(actor));
 }
 
 // ==========================================
@@ -2965,7 +2965,7 @@ export async function calculateInquiryCost(
     }
   }
 
-  const refreshed = await getInquiryById(inquiry.id);
+  const refreshed = await getInquiryById(inquiry.id, inquiryFileViewerOf(actor));
 
   if (getInquiryProcessCode(inquiry) === 'VIP_FAST_TRACK') {
     await noteVipFastTrackWorkflowBoundary(
