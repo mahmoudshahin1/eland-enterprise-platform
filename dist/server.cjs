@@ -34365,6 +34365,9 @@ async function loadDrumPlan(args) {
     const d = byCode.get(code.toUpperCase());
     return d?.unitPrice != null ? { price: Number(d.unitPrice), currency: d.priceCurrency || void 0 } : null;
   };
+  if (args.rows !== void 0 && args.rows.length === 0) {
+    return { rows: [], assumedDrumPlan: false, priceMissing: false, warnings: [], source: "V2_DRUM_PLAN" };
+  }
   if (args.rows?.length || args.drumPlanId) {
     const lines = args.rows?.length ? args.rows : (
       // standardProductionLengthM: column of migration 20261219130000, read untyped until the client is generated again.
@@ -34966,8 +34969,8 @@ function packingAlarm(code, message) {
 function pushUnique(list, alarm) {
   if (!list.some((a) => a.code === alarm.code)) list.push(alarm);
 }
-function costingPackingAlarmCodes(line) {
-  return line.packingEnabled && line.packingType === "COIL" ? [PACKING_ALARM.NOT_PRICED] : [];
+function costingPackingAlarmCodes(plan) {
+  return plan?.rows.some((r) => r.packingKind === "COIL") ? [PACKING_ALARM.NOT_PRICED] : [];
 }
 var PACKING_ALARM, LABELS;
 var init_packingAlarms = __esm({
@@ -35006,6 +35009,1191 @@ var init_packingAlarms = __esm({
       PACKING_PIECES_PER_PALLET_MISSING: { level: "ALARM", message: "The packing rule has no pieces per pallet, so pallets cannot be counted." },
       PACKING_NOT_PRICED: { level: "ALARM", message: "The chosen packing has no price." }
     };
+  }
+});
+
+// src/domain/packing/packingCosting.ts
+function packingDrumPricingRows(planDrums, schedule) {
+  const out = [];
+  for (const d of planDrums) {
+    const match = schedule.find((s2) => s2.drumCode === d.drumCode);
+    const numberOfDrums = d.pieces ?? match?.numberOfDrums ?? null;
+    const cuttingLengthM = d.pieceLengthM ?? match?.cuttingLengthM ?? null;
+    if (numberOfDrums === null || cuttingLengthM === null || !(numberOfDrums > 0) || !(cuttingLengthM > 0)) continue;
+    out.push({ drumCode: d.drumCode, numberOfDrums, cuttingLengthM, standardProductionLengthM: match?.standardProductionLengthM ?? null });
+  }
+  return out;
+}
+var init_packingCosting = __esm({
+  "src/domain/packing/packingCosting.ts"() {
+  }
+});
+
+// src/server/packing/packingCatalogRepository.ts
+function num6(value) {
+  if (value === null || value === void 0) return null;
+  const n2 = Number(value);
+  return Number.isFinite(n2) ? n2 : null;
+}
+function itemView(row2) {
+  return {
+    id: row2.id,
+    code: row2.code,
+    itemType: row2.itemType,
+    label: row2.label,
+    outerDiameterMm: Number(row2.outerDiameterMm),
+    barrelMm: num6(row2.barrelMm),
+    heightMm: Number(row2.heightMm),
+    emptyWeightKg: num6(row2.emptyWeightKg)
+  };
+}
+function ruleView(row2) {
+  return {
+    id: row2.id,
+    sourceTable: row2.sourceTable,
+    sequence: row2.sequence,
+    family: row2.family,
+    construction: row2.construction,
+    sizeLabel: row2.sizeLabel,
+    minConductorSizeMm2: num6(row2.minConductorSizeMm2),
+    maxConductorSizeMm2: num6(row2.maxConductorSizeMm2),
+    minDiameterMm: num6(row2.minDiameterMm),
+    maxDiameterMm: num6(row2.maxDiameterMm),
+    packingKind: row2.packingKind,
+    coilType: row2.coilType ?? null,
+    drumCode: row2.drumCode,
+    item: row2.packingItem ? itemView(row2.packingItem) : null,
+    pieceLengthM: num6(row2.pieceLengthM),
+    piecesPerPallet: row2.piecesPerPallet,
+    maxLengthM: num6(row2.maxLengthM),
+    maxWeightKg: num6(row2.maxWeightKg),
+    isDefault: row2.isDefault,
+    validFrom: row2.validFrom.toISOString(),
+    validTo: row2.validTo ? row2.validTo.toISOString() : null
+  };
+}
+function palletView(row2) {
+  return {
+    versionNo: row2.versionNo,
+    maxStackHeightMm: Number(row2.maxStackHeightMm),
+    footprintLengthMm: num6(row2.footprintLengthMm),
+    footprintWidthMm: num6(row2.footprintWidthMm),
+    footprintStatus: row2.footprintStatus,
+    emptyWeightKg: num6(row2.emptyWeightKg),
+    ownHeightMm: num6(row2.ownHeightMm),
+    maxPayloadKg: num6(row2.maxPayloadKg)
+  };
+}
+async function loadPackingCatalog(prisma5, options = {}) {
+  const now = options.now ?? /* @__PURE__ */ new Date();
+  const validNow = { validFrom: { lte: now }, OR: [{ validTo: null }, { validTo: { gt: now } }] };
+  const [options_, items, pallet] = await Promise.all([
+    prisma5.packingOption.findMany({
+      where: options.includeClosed ? {} : validNow,
+      include: { packingItem: true },
+      orderBy: [{ sequence: "asc" }, { createdAt: "asc" }]
+    }),
+    prisma5.packingItem.findMany({ where: options.includeClosed ? {} : validNow, orderBy: [{ itemType: "asc" }, { code: "asc" }] }),
+    prisma5.packingPalletSetting.findFirst({ where: { validTo: null }, orderBy: { versionNo: "desc" } })
+  ]);
+  return { rules: options_.map(ruleView), items: items.map(itemView), pallet: pallet ? palletView(pallet) : NO_PALLET_SETTING };
+}
+var NO_PALLET_SETTING;
+var init_packingCatalogRepository = __esm({
+  "src/server/packing/packingCatalogRepository.ts"() {
+    NO_PALLET_SETTING = {
+      versionNo: 0,
+      maxStackHeightMm: Number.POSITIVE_INFINITY,
+      footprintLengthMm: null,
+      footprintWidthMm: null,
+      footprintStatus: "PENDING_APPROVAL",
+      emptyWeightKg: null,
+      ownHeightMm: null,
+      maxPayloadKg: null
+    };
+  }
+});
+
+// src/domain/rfqIntakeAgent.ts
+function num7(s2) {
+  return Number(s2.replace(",", "."));
+}
+function firstMatch(text18, table2) {
+  for (const [re, value] of table2) if (re.test(text18)) return value;
+  return void 0;
+}
+function normaliseVoltage(text18) {
+  const m2 = text18.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:\(\s*\d+(?:[.,]\d+)?\s*\)\s*)?k\s*v/i) || text18.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:v\b)?(?=\s|$|,)/i);
+  if (m2) {
+    const uo = num7(m2[1]);
+    const u = num7(m2[2]);
+    if (uo > 0 && u > uo && u <= 800) return `${trimNum(uo)}/${trimNum(u)}`;
+  }
+  const single = text18.match(/\b(\d+(?:[.,]\d+)?)\s*k\s*v\b/i);
+  if (single) {
+    const u = num7(single[1]);
+    const pairs = { "1": "0.6/1", "11": "6.35/11", "10": "6/10", "20": "12/20", "33": "19/33", "30": "18/30", "132": "76/132", "220": "127/220" };
+    return pairs[trimNum(u)] || void 0;
+  }
+  return void 0;
+}
+function trimNum(n2) {
+  return String(Number(n2.toFixed(3)));
+}
+function parseCableRequest(raw) {
+  const text18 = ` ${String(raw || "").replace(/×/g, "x").replace(/\s+/g, " ").trim()} `;
+  const out = {};
+  if (/\b(CU|COPPER)\b/i.test(text18) || /^\s*N(?!A)\d?/.test(text18)) out.conductor = "CU";
+  if (/\b(AL|ALU|ALUMINIUM|ALUMINUM)\b/i.test(text18) || /\bNA2X/i.test(text18)) out.conductor = "AL";
+  const csa = text18.match(/(\d{1,2})\s*x\s*(\d{1,4}(?:[.,]\d+)?)(?:\s*\/\s*(\d{1,3}(?:[.,]\d+)?))?\s*(?:mm2|mm²|sqmm|mm)?/i) || text18.match(/(\d{1,2})\s*(?:c|core|cores)\s*(?:x\s*)?(\d{1,4}(?:[.,]\d+)?)\s*(?:mm2|mm²|sqmm)?/i);
+  if (csa) {
+    out.cores = Number(csa[1]);
+    out.sizeMm2 = num7(csa[2]);
+    if (csa[3]) out.screenMm2 = num7(csa[3]);
+  }
+  out.insulation = firstMatch(text18, INSULATIONS);
+  out.armour = firstMatch(text18, ARMOURS);
+  out.screen = firstMatch(text18, SCREENS);
+  const sheathHits = SHEATHS.flatMap(([re, value]) => {
+    const g = new RegExp(re.source, "gi");
+    const hits = [];
+    let m2;
+    while (m2 = g.exec(text18)) hits.push({ at: m2.index, value });
+    return hits;
+  }).sort((a, b) => a.at - b.at);
+  const lastSheath = sheathHits[sheathHits.length - 1];
+  if (lastSheath && !(lastSheath.value === "PVC" && out.insulation === "PVC" && sheathHits.length === 1)) {
+    out.sheath = lastSheath.value;
+  }
+  out.voltage = normaliseVoltage(text18);
+  const std = text18.match(/\b(IEC|BS|SASO|VDE|NFC|IEEE)\s*-?\s*(\d{3,5}(?:-\d+)?)/i);
+  if (std) out.standard = `${std[1].toUpperCase()} ${std[2]}`;
+  const colour = COLOURS.find((c) => new RegExp(`\\b${c}\\b`, "i").test(text18));
+  if (colour) out.colour = colour === "GRAY" ? "GREY" : colour;
+  for (const k of Object.keys(out)) {
+    if (out[k] === void 0) delete out[k];
+  }
+  return out;
+}
+function candidateParams(c) {
+  const fromText = parseCableRequest(c.description);
+  const fromCols = parseCableRequest(
+    [c.conductor, c.cores && c.conductorSize ? `${c.cores}x${c.conductorSize}` : "", c.insulation, c.screen, c.armour, c.sheath, c.voltage ? `${c.voltage} kV` : "", c.standard, c.sheathColour].filter(Boolean).join(" ")
+  );
+  return { ...fromText, ...fromCols };
+}
+function sameValue(key2, a, b) {
+  if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) < 1e-6;
+  if (key2 === "standard") return String(a).replace(/\s/g, "").toUpperCase() === String(b).replace(/\s/g, "").toUpperCase();
+  return String(a).toUpperCase() === String(b).toUpperCase();
+}
+function compareWithCandidate(req, c) {
+  const cand = candidateParams(c);
+  const matched = [];
+  const differs = [];
+  let stated = 0;
+  let coreMatch = true;
+  for (const key2 of [...CORE_PARAMS, ...SECONDARY_PARAMS]) {
+    const r = req[key2];
+    if (r === void 0) continue;
+    stated += 1;
+    const o = cand[key2];
+    if (o === void 0) {
+      if (CORE_PARAMS.includes(key2)) coreMatch = false;
+      continue;
+    }
+    if (sameValue(key2, r, o)) matched.push(PARAM_LABEL[key2]);
+    else {
+      differs.push({ param: PARAM_LABEL[key2], requested: String(r), offered: String(o) });
+      if (CORE_PARAMS.includes(key2)) coreMatch = false;
+    }
+  }
+  return {
+    materialNumber: c.materialNumber,
+    description: c.description,
+    coreMatch,
+    matched,
+    differs,
+    score: stated === 0 ? 0 : matched.length / stated
+  };
+}
+function normaliseUom(raw) {
+  if (!raw) return null;
+  return UOM_ALIASES[String(raw).trim().toUpperCase().replace(/\./g, "")] || null;
+}
+function intakeLineSourceNote(source) {
+  const s2 = String(source || "").trim();
+  if (!s2) return null;
+  return s2 === CATALOG_LINE_SOURCE ? "From the cable catalog" : `From ${s2}`;
+}
+function intakeLineLengthMeters(quantity, uom) {
+  return String(uom || "KM").toUpperCase() === "M" ? quantity : quantity * 1e3;
+}
+function proposeLine(input, catalogue) {
+  const parsed3 = parseCableRequest(input.text);
+  const quantity = typeof input.quantity === "number" && Number.isFinite(input.quantity) && input.quantity > 0 ? input.quantity : null;
+  const uom = normaliseUom(input.uom);
+  const questions = [];
+  if (quantity === null) questions.push(`Line ${input.lineNo}: the quantity is missing. Please confirm the length required.`);
+  else if (!uom) questions.push(`Line ${input.lineNo}: please confirm the unit (km or m) for quantity ${quantity}.`);
+  const base = { lineNo: input.lineNo, text: input.text, source: input.source, parsed: parsed3, quantity, uom };
+  const missingCore = CORE_PARAMS.filter((k) => parsed3[k] === void 0);
+  if (missingCore.includes("cores") || missingCore.includes("sizeMm2") || missingCore.includes("conductor")) {
+    const names = missingCore.map((k) => PARAM_LABEL[k]).join(", ");
+    questions.push(`Line ${input.lineNo}: please confirm the ${names}.`);
+    return { ...base, outcome: "NEEDS_INFO", confidence: 0, reason: `Not enough detail to match: ${names} missing.`, alternatives: [], questions };
+  }
+  const ranked = catalogue.map((c) => compareWithCandidate(parsed3, c)).sort((a, b) => Number(b.coreMatch) - Number(a.coreMatch) || b.score - a.score || a.differs.length - b.differs.length);
+  const best = ranked[0];
+  const alternatives = ranked.slice(1, 4).filter((c) => c.score > 0);
+  if (!parsed3.voltage) {
+    questions.push(`Line ${input.lineNo}: please confirm the rated voltage (Uo/U).`);
+  }
+  if (best && best.coreMatch && parsed3.voltage && best.differs.length === 0) {
+    return { ...base, outcome: "EXISTS", confidence: Math.round(100 * Math.max(0.8, best.score)), reason: `Matches all ${best.matched.length} stated parameters.`, best, alternatives, questions };
+  }
+  if (best && best.coreMatch && parsed3.voltage) {
+    const diff = best.differs.map((d) => `${d.param} ${d.requested} vs ${d.offered}`).join("; ");
+    return { ...base, outcome: "CLOSE", confidence: Math.round(100 * best.score), reason: `Core matches; differs in ${diff}.`, best, alternatives, questions };
+  }
+  if (!parsed3.voltage) {
+    return { ...base, outcome: "NEEDS_INFO", confidence: best ? Math.round(100 * best.score) : 0, reason: "Voltage not stated, so the cable cannot be confirmed.", best, alternatives, questions };
+  }
+  const nearest = best && best.score > 0 ? ` Nearest released cable: ${best.materialNumber} (${best.description}).` : "";
+  return { ...base, outcome: "NEW_DESIGN", confidence: best ? Math.round(100 * (1 - best.score / 2)) : 90, reason: `No released cable matches conductor, cores, size and voltage.${nearest}`, best, alternatives, questions };
+}
+function proposeLines(lines, catalogue) {
+  const proposals = lines.map((l) => proposeLine(l, catalogue));
+  const count3 = (o) => proposals.filter((p) => p.outcome === o).length;
+  return {
+    proposals,
+    summary: {
+      total: proposals.length,
+      exists: count3("EXISTS"),
+      close: count3("CLOSE"),
+      newDesign: count3("NEW_DESIGN"),
+      needsInfo: count3("NEEDS_INFO"),
+      missingQuantity: proposals.filter((p) => p.quantity === null).length
+    },
+    questions: proposals.flatMap((p) => p.questions)
+  };
+}
+function extractBoqLines(rows, sourceName) {
+  const warnings = [];
+  const cell3 = (v) => v == null ? "" : String(v).trim();
+  let headerRow = null;
+  let descCol = -1;
+  let qtyCol = -1;
+  let uomCol = -1;
+  for (let r = 0; r < Math.min(rows.length, 30); r += 1) {
+    const cells = (rows[r] || []).map(cell3);
+    const d = cells.findIndex((c) => DESC_HEADERS.test(c));
+    if (d >= 0) {
+      headerRow = r;
+      descCol = d;
+      qtyCol = cells.findIndex((c) => QTY_HEADERS.test(c));
+      uomCol = cells.findIndex((c) => UOM_HEADERS.test(c));
+      break;
+    }
+  }
+  if (headerRow === null) {
+    warnings.push("No header row with a description column was found; each non-empty row was read as a description.");
+  }
+  const lines = [];
+  const start = headerRow === null ? 0 : headerRow + 1;
+  for (let r = start; r < rows.length; r += 1) {
+    const cells = (rows[r] || []).map(cell3);
+    const text18 = descCol >= 0 ? cells[descCol] : cells.filter(Boolean).sort((a, b) => b.length - a.length)[0] || "";
+    if (!text18 || !/\d/.test(text18)) continue;
+    const qtyRaw = qtyCol >= 0 ? cells[qtyCol] : "";
+    const qty = qtyRaw ? Number(qtyRaw.replace(/,/g, "")) : NaN;
+    let uom = uomCol >= 0 ? cells[uomCol] : "";
+    if (!uom && qtyRaw) {
+      const m2 = qtyRaw.match(/[a-z]+/i);
+      if (m2) uom = m2[0];
+    }
+    lines.push({
+      lineNo: lines.length + 1,
+      text: text18,
+      quantity: Number.isFinite(qty) && qty > 0 ? qty : null,
+      uom: uom || null,
+      source: `${sourceName} \xB7 row ${r + 1}`
+    });
+  }
+  if (lines.length === 0) warnings.push("No cable lines were found in this file.");
+  return { lines, headerRow, warnings };
+}
+function extractTextLines(text18, sourceName = "Pasted text") {
+  const lines = [];
+  for (const [i, rawLine] of String(text18 || "").split(/\r?\n/).entries()) {
+    const line = rawLine.trim();
+    if (!line || !/\d/.test(line)) continue;
+    const q = line.match(/[-–,;]\s*(\d+(?:[.,]\d+)?)\s*(km|kms|m|mtr|mtrs|meters?|metres?)\s*$/i);
+    lines.push({
+      lineNo: lines.length + 1,
+      text: q ? line.slice(0, q.index).trim() : line,
+      quantity: q ? num7(q[1]) : null,
+      uom: q ? q[2] : null,
+      source: `${sourceName} \xB7 line ${i + 1}`
+    });
+  }
+  return { lines, headerRow: null, warnings: lines.length ? [] : ["No cable lines were found in the text."] };
+}
+var CORE_PARAMS, SECONDARY_PARAMS, PARAM_LABEL, INSULATIONS, ARMOURS, SCREENS, SHEATHS, COLOURS, UOM_ALIASES, CATALOG_LINE_SOURCE, DESC_HEADERS, QTY_HEADERS, UOM_HEADERS;
+var init_rfqIntakeAgent = __esm({
+  "src/domain/rfqIntakeAgent.ts"() {
+    CORE_PARAMS = ["conductor", "cores", "sizeMm2", "voltage"];
+    SECONDARY_PARAMS = ["insulation", "screen", "armour", "sheath", "screenMm2", "standard", "colour"];
+    PARAM_LABEL = {
+      conductor: "conductor",
+      cores: "cores",
+      sizeMm2: "size",
+      voltage: "voltage",
+      insulation: "insulation",
+      screen: "screen",
+      armour: "armour",
+      sheath: "sheath",
+      screenMm2: "screen size",
+      standard: "standard",
+      colour: "colour"
+    };
+    INSULATIONS = [
+      [/\bXLPE\b|\b2X\b/i, "XLPE"],
+      [/\bEPR\b/i, "EPR"],
+      [/\bPVC\b/i, "PVC"]
+    ];
+    ARMOURS = [
+      [/\bSWA\b/i, "SWA"],
+      [/\bAWA\b/i, "AWA"],
+      [/\bSTA\b/i, "STA"],
+      [/\bDSTA\b/i, "DSTA"],
+      [/\bUNARMOU?RED\b/i, "NONE"]
+    ];
+    SCREENS = [
+      [/\bCTS\b|COPPER TAPE/i, "CTS"],
+      [/\bCWS\b|COPPER WIRE SCREEN/i, "CWS"]
+    ];
+    SHEATHS = [
+      [/\bLSHF\b|\bLSZH\b|\bLS0H\b/i, "LSHF"],
+      [/\bHDPE\b/i, "HDPE"],
+      [/\bMDPE\b/i, "MDPE"],
+      [/\bPVC\b/i, "PVC"]
+    ];
+    COLOURS = ["BLACK", "RED", "BLUE", "GREY", "GRAY", "ORANGE", "YELLOW", "GREEN", "WHITE", "BROWN"];
+    UOM_ALIASES = { KM: "KM", KMS: "KM", M: "M", MTR: "M", MTRS: "M", METER: "M", METERS: "M", METRE: "M", METRES: "M", LM: "M" };
+    CATALOG_LINE_SOURCE = "Picked from the catalog";
+    DESC_HEADERS = /^(description|cable|cable description|item description|specification|size\s*&?\s*type|material|item)$/i;
+    QTY_HEADERS = /^(qty|quantity|qnty|length|total length|req\.?\s*qty|required quantity)$/i;
+    UOM_HEADERS = /^(unit|uom|u\.?o\.?m\.?|units)$/i;
+  }
+});
+
+// src/domain/cableLibrary/cableParameters.ts
+function kvFigure(n2) {
+  return String(Number(n2.toFixed(4)));
+}
+function kvFromVolts(uo, u) {
+  const a = Number(uo.replace(",", "."));
+  const b = Number(u.replace(",", "."));
+  if (!(a > 0 && b >= a)) return void 0;
+  return `${kvFigure(a / 1e3)}/${kvFigure(b / 1e3)}`;
+}
+function cableVoltageKv(raw) {
+  const text18 = String(raw ?? "");
+  if (!text18.trim()) return void 0;
+  const kvPair = text18.match(new RegExp(`${PAIR}\\s*(?:\\(\\s*\\d+(?:[.,]\\d+)?\\s*\\)\\s*)?k\\s*v`, "i"));
+  if (kvPair) return normaliseVoltage(kvPair[0]);
+  const voltPair = text18.match(new RegExp(`${PAIR}\\s*v\\b`, "i"));
+  if (voltPair) return kvFromVolts(voltPair[1], voltPair[2]);
+  for (const m2 of text18.matchAll(new RegExp(`(?<![\\dx\xD7.,/])${PAIR}(?![\\d.,/])`, "gi"))) {
+    if (VOLT_RATINGS.has(`${Number(m2[1])}/${Number(m2[2])}`)) return kvFromVolts(m2[1], m2[2]);
+  }
+  return normaliseVoltage(text18);
+}
+function cableVoltageLabel(raw) {
+  const kv = cableVoltageKv(raw);
+  return kv ? `${kv} kV` : String(raw ?? "").trim();
+}
+function num8(text18) {
+  const t = String(text18).trim();
+  if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return Number(t.replace(/,/g, ""));
+  return Number(t.replace(",", "."));
+}
+function positive6(value) {
+  if (value === null || value === void 0 || value === "") return void 0;
+  const n2 = typeof value === "number" ? value : num8(String(value).trim().replace(/\s+/g, ""));
+  return Number.isFinite(n2) && n2 > 0 ? n2 : void 0;
+}
+function readCableFigures(raw) {
+  const text18 = ` ${String(raw || "").replace(/\s+/g, " ")} `;
+  const out = {};
+  const dia = text18.match(new RegExp(`(?:diameter|dia\\.?|\\bO\\.?D\\.?)[^0-9]{0,24}?${NUMBER}\\s*mm\\b`, "i")) || text18.match(new RegExp(`${NUMBER}\\s*mm\\s*(?:O\\.?D\\b|diameter|dia\\b)`, "i"));
+  if (dia) out.outerDiameterMm = positive6(dia[1]);
+  const weight = text18.match(new RegExp(`${NUMBER}\\s*kg\\s*/\\s*km\\b`, "i"));
+  if (weight) out.approxWeightKgKm = positive6(weight[1]);
+  const tolerance2 = text18.match(/tolerance[^0-9]{0,12}?(\d+(?:[.,]\d+)?)\s*%/i);
+  if (tolerance2) out.tolerancePercent = positive6(tolerance2[1]);
+  const length = text18.match(new RegExp(`(?<![/\\w.])${NUMBER}\\s*(km|kms|m|mtr|mtrs|meters?|metres?|lm)\\b(?!\\s*(?:m|2|\xB2))`, "i"));
+  if (length) {
+    const value = positive6(length[1]);
+    if (value) out.lengthMeters = /^km/i.test(length[2]) ? value * 1e3 : value;
+  }
+  return out;
+}
+function readCableParameters(text18) {
+  const parsed3 = parseCableRequest(text18);
+  const figures2 = readCableFigures(text18);
+  const out = { ...parsed3 };
+  const voltage = cableVoltageKv(text18);
+  if (voltage) out.voltage = voltage;
+  if (figures2.outerDiameterMm) out.outerDiameterMm = figures2.outerDiameterMm;
+  if (figures2.approxWeightKgKm) out.approxWeightKgKm = figures2.approxWeightKgKm;
+  return out;
+}
+function cableFieldOf(label) {
+  const text18 = String(label || "").trim().replace(/[:：]$/, "").trim();
+  if (!text18 || text18.length > 60) return null;
+  for (const [re, field2] of FIELD_NAMES) if (re.test(text18)) return field2;
+  return null;
+}
+function headerUnit(label) {
+  const m2 = String(label || "").match(/\(\s*(km|m|mtr|meters?|metres?)\s*\)/i);
+  if (!m2) return null;
+  return /^km/i.test(m2[1]) ? "KM" : "M";
+}
+function applyCableField(params, field2, rawValue) {
+  const value = String(rawValue ?? "").trim();
+  if (!value || value === "-" || value === "\u2014") return false;
+  const word = ` ${value} `;
+  switch (field2) {
+    case "conductor": {
+      const c = parseCableRequest(word).conductor ?? (/^\s*(cu|copper)\s*$/i.test(value) ? "CU" : /^\s*(al|alu|aluminium|aluminum)\s*$/i.test(value) ? "AL" : void 0);
+      if (c) params.conductor = c;
+      return Boolean(c);
+    }
+    case "cores": {
+      const n2 = positive6(value.match(/\d+/)?.[0]);
+      if (n2) params.cores = n2;
+      return Boolean(n2);
+    }
+    case "sizeMm2": {
+      const csa = parseCableRequest(word);
+      if (csa.cores && csa.sizeMm2) {
+        params.cores = params.cores ?? csa.cores;
+        params.sizeMm2 = csa.sizeMm2;
+        if (csa.screenMm2) params.screenMm2 = csa.screenMm2;
+        return true;
+      }
+      const n2 = positive6(value.match(/\d+(?:[.,]\d+)?/)?.[0]);
+      if (n2) params.sizeMm2 = n2;
+      return Boolean(n2);
+    }
+    case "insulation": {
+      const v = firstMatch(word, INSULATIONS);
+      if (v) params.insulation = v;
+      return Boolean(v);
+    }
+    case "armour": {
+      const v = firstMatch(word, ARMOURS) ?? (/^\s*(none|no|unarmou?red)\s*$/i.test(value) ? "NONE" : void 0);
+      if (v) params.armour = v;
+      return Boolean(v);
+    }
+    case "sheath": {
+      const v = firstMatch(word, SHEATHS);
+      if (v) params.sheath = v;
+      return Boolean(v);
+    }
+    case "screen": {
+      const v = firstMatch(word, SCREENS);
+      if (v) params.screen = v;
+      return Boolean(v);
+    }
+    case "voltage": {
+      const v = cableVoltageKv(/k\s*v|\/|v\b/i.test(value) ? value : `${value} kV`);
+      if (v) params.voltage = v;
+      return Boolean(v);
+    }
+    case "standard": {
+      const v = parseCableRequest(word).standard ?? value.toUpperCase().slice(0, 40);
+      params.standard = v;
+      return true;
+    }
+    case "colour": {
+      params.colour = value.toUpperCase().replace("GRAY", "GREY").slice(0, 30);
+      return true;
+    }
+    case "outerDiameterMm":
+    case "approxWeightKgKm":
+    case "screenMm2": {
+      const n2 = positive6(value.match(/\d[\d,]*(?:\.\d+)?/)?.[0]);
+      if (n2) params[field2] = n2;
+      return Boolean(n2);
+    }
+    default:
+      return false;
+  }
+}
+function describeCableParams(p) {
+  const layers = [p.conductor === "CU" ? "Cu" : p.conductor === "AL" ? "Al" : null, p.insulation, p.screen, p.armour && p.armour !== "NONE" ? p.armour : null, p.sheath].filter(Boolean).join(" / ");
+  const voltage = p.voltage ? cableVoltageLabel(p.voltage) : "";
+  const csa = p.cores && p.sizeMm2 ? `${p.cores}x${p.sizeMm2}${p.screenMm2 ? `/${p.screenMm2}` : ""} mm2` : "";
+  return [layers, voltage, csa, p.standard].filter(Boolean).join(" ").trim();
+}
+function cleanCableParams(input) {
+  const out = {};
+  if (!input || typeof input !== "object") return out;
+  const src = input;
+  for (const f of CABLE_PARAM_FIELDS) {
+    const v = src[f.key];
+    if (v === null || v === void 0 || v === "") continue;
+    if (f.kind === "number") {
+      const n2 = positive6(v);
+      if (n2 !== void 0) out[f.key] = n2;
+    } else {
+      const text18 = String(v).trim().slice(0, 60);
+      if (!text18) continue;
+      if (f.key === "voltage") out[f.key] = cableVoltageKv(text18) ?? text18;
+      else out[f.key] = f.key === "conductor" ? text18.toUpperCase() : text18;
+    }
+  }
+  return out;
+}
+function cableParamsFromAttributes(bag, description) {
+  const fromText = readCableParameters(description || "");
+  const out = { ...fromText };
+  if (!bag) return out;
+  const aliases = [
+    ["conductor", ["conductor", "conductorMaterial", "conductor_material"]],
+    ["cores", ["cores", "coreCount", "numberOfCores"]],
+    ["sizeMm2", ["conductorSize", "size", "sizeMm2", "crossSection", "coresXSize"]],
+    ["voltage", ["voltage", "ratedVoltage", "voltageRating"]],
+    ["insulation", ["insulation", "insulationMaterial"]],
+    ["armour", ["armour", "armor", "armourType"]],
+    ["sheath", ["sheath", "sheathing", "outerSheath", "sheathMaterial"]],
+    ["screen", ["screen", "screenType"]],
+    ["standard", ["standard"]],
+    ["colour", ["sheathColour", "colour", "color"]],
+    ["outerDiameterMm", ["outerDiameterMm", "diameterMm", "diameter", "overallDiameter"]],
+    ["approxWeightKgKm", ["approxWeightKgKm", "weightKgKm", "weight"]]
+  ];
+  for (const [key2, names] of aliases) {
+    for (const name of names) {
+      if (bag[name] !== void 0 && bag[name] !== null && bag[name] !== "" && typeof bag[name] !== "object") {
+        if (applyCableField(out, key2, bag[name])) break;
+      }
+    }
+  }
+  return out;
+}
+function isEmptyCableParams(p) {
+  return Object.keys(cleanCableParams(p)).length === 0;
+}
+var CABLE_PARAM_FIELDS, VOLT_RATINGS, PAIR, CORE_PARAM_KEYS, NUMBER, FIELD_NAMES;
+var init_cableParameters = __esm({
+  "src/domain/cableLibrary/cableParameters.ts"() {
+    init_rfqIntakeAgent();
+    CABLE_PARAM_FIELDS = [
+      { key: "conductor", label: "Conductor", kind: "text", weight: 3 },
+      { key: "cores", label: "Cores", kind: "number", weight: 3 },
+      { key: "sizeMm2", label: "Size", kind: "number", weight: 3, unit: "mm\xB2" },
+      { key: "voltage", label: "Voltage", kind: "text", weight: 3, unit: "kV" },
+      { key: "insulation", label: "Insulation", kind: "text", weight: 2 },
+      { key: "armour", label: "Armour", kind: "text", weight: 2 },
+      { key: "sheath", label: "Sheath", kind: "text", weight: 2 },
+      { key: "screen", label: "Screen", kind: "text", weight: 1 },
+      { key: "screenMm2", label: "Screen size", kind: "number", weight: 1, unit: "mm\xB2" },
+      { key: "standard", label: "Standard", kind: "text", weight: 1 },
+      { key: "colour", label: "Colour", kind: "text", weight: 0.5 },
+      { key: "outerDiameterMm", label: "Diameter", kind: "number", weight: 1, unit: "mm" },
+      { key: "approxWeightKgKm", label: "Weight", kind: "number", weight: 1, unit: "kg/km" }
+    ];
+    VOLT_RATINGS = /* @__PURE__ */ new Set(["300/300", "300/500", "450/750", "600/1000", "1800/3000", "3600/6000"]);
+    PAIR = String.raw`(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)`;
+    CORE_PARAM_KEYS = ["conductor", "cores", "sizeMm2", "voltage"];
+    NUMBER = "(\\d[\\d,]*(?:\\.\\d+)?)";
+    FIELD_NAMES = [
+      [/^(description|cable|cable description|item description|specification|cable type|type|size\s*&?\s*type|designation|material|item)$/i, "description"],
+      [/^(no\.?\s*of\s*)?cores?$|^core count$|^number of cores$/i, "cores"],
+      [/^(conductor\s*)?(size|cross[-\s]?section(al area)?|csa|nominal (cross[-\s]?)?section|mm2|mm²)(\s*\(.*\))?$/i, "sizeMm2"],
+      [/^conductor(\s*material)?$|^material of conductor$/i, "conductor"],
+      [/^insulation(\s*material)?$/i, "insulation"],
+      [/^armou?r(ing)?(\s*type)?$/i, "armour"],
+      [/^(outer\s*)?(sheath|jacket)(ing)?(\s*material)?$/i, "sheath"],
+      [/^(metallic\s*)?screen(\s*type)?$/i, "screen"],
+      [/^(rated\s*)?voltage(\s*\(.*\))?$|^uo\s*\/\s*u$/i, "voltage"],
+      [/^standard$|^specification standard$/i, "standard"],
+      [/^(sheath\s*)?colou?r$/i, "colour"],
+      [/(outer|overall|approx\.?)?\s*(diameter|o\.?d\.?)(\s*\(.*\))?$/i, "outerDiameterMm"],
+      [/^(approx\.?\s*)?(cable\s*)?(net\s*)?weight(\s*\(.*\))?$/i, "approxWeightKgKm"],
+      [/^(required\s*|total\s*)?length(\s*\(.*\))?$/i, "length"],
+      [/^(qty|quantity|qnty|req\.?\s*qty|required quantity)(\s*\(.*\))?$/i, "quantity"],
+      [/^(unit|uom|u\.?o\.?m\.?|units)$/i, "unit"],
+      [/^(length\s*)?tolerance(\s*\(.*\))?$/i, "tolerance"]
+    ];
+  }
+});
+
+// src/domain/cableLibrary/lineCableSpec.ts
+function asRecord2(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+}
+function readLineCableSpec(configurationPayload) {
+  const payload = asRecord2(configurationPayload);
+  if (!payload) return null;
+  const spec = asRecord2(payload[LINE_SPEC_KEY]);
+  const params = cleanCableParams({
+    ...spec?.params && typeof spec.params === "object" ? spec.params : {},
+    outerDiameterMm: payload.outerDiameterMm,
+    approxWeightKgKm: payload.approxWeightKgKm
+  });
+  if (!spec && Object.keys(params).length === 0) return null;
+  const origin = String(spec?.origin || "MANUAL");
+  return {
+    params,
+    origin,
+    fileName: typeof spec?.fileName === "string" ? spec.fileName : null,
+    matchedFrom: asRecord2(spec?.matchedFrom) ?? null,
+    updatedAt: typeof spec?.updatedAt === "string" ? spec.updatedAt : void 0,
+    updatedBy: typeof spec?.updatedBy === "string" ? spec.updatedBy : null
+  };
+}
+function writeLineCableSpec(configurationPayload, spec) {
+  const payload = { ...asRecord2(configurationPayload) ?? {} };
+  const params = cleanCableParams(spec.params);
+  const { outerDiameterMm, approxWeightKgKm, ...rest } = params;
+  if (outerDiameterMm) payload.outerDiameterMm = outerDiameterMm;
+  else delete payload.outerDiameterMm;
+  if (approxWeightKgKm) payload.approxWeightKgKm = approxWeightKgKm;
+  else delete payload.approxWeightKgKm;
+  payload[LINE_SPEC_KEY] = {
+    params: rest,
+    origin: spec.origin,
+    fileName: spec.fileName ?? null,
+    matchedFrom: spec.matchedFrom ?? null,
+    updatedAt: spec.updatedAt ?? (/* @__PURE__ */ new Date()).toISOString(),
+    updatedBy: spec.updatedBy ?? null
+  };
+  return payload;
+}
+var LINE_SPEC_KEY;
+var init_lineCableSpec = __esm({
+  "src/domain/cableLibrary/lineCableSpec.ts"() {
+    init_cableParameters();
+    LINE_SPEC_KEY = "cableSpec";
+  }
+});
+
+// src/domain/packing/packingRuleMatch.ts
+function clean3(value) {
+  return String(value ?? "").trim();
+}
+function isBlankOrNone(value) {
+  const v = clean3(value).toLowerCase();
+  return v === "" || v === "none" || v === "unscreened" || v === "unarmoured" || v === "unarmored" || v === "no screen" || v === "no armour";
+}
+function canonicalConductor(value) {
+  const v = clean3(value).toLowerCase();
+  if (!v) return null;
+  if (v === "cu" || v === "copper") return "CU";
+  if (v === "al" || v.startsWith("alumin")) return "AL";
+  return v.toUpperCase();
+}
+function leadingNumber(value) {
+  const m2 = clean3(value).match(/^(\d+(?:\.\d+)?)/);
+  return m2 ? String(Number(m2[1])) : null;
+}
+function coresOf(cable) {
+  const n2 = leadingNumber(cable.cores);
+  return n2 === null ? null : Number(n2);
+}
+function cableSizeLabel(cable) {
+  const cores = leadingNumber(cable.cores);
+  const size = leadingNumber(cable.conductorSize);
+  return cores !== null && size !== null ? `${cores}x${size}` : null;
+}
+function cableConstructionLabel(cable) {
+  const conductor = canonicalConductor(cable.conductor);
+  const insulation = clean3(cable.insulation).toUpperCase();
+  const sheath = clean3(cable.sheath).toUpperCase();
+  if (!conductor || !insulation) return null;
+  return sheath && !isBlankOrNone(sheath) ? `${conductor}/${insulation}/${sheath}` : `${conductor}/${insulation}`;
+}
+function constructionClass(cable) {
+  const label = cableConstructionLabel(cable);
+  if (!label || coresOf(cable) === null) return "UNKNOWN";
+  const bare = isBlankOrNone(cable.screen) && isBlankOrNone(cable.armour);
+  return bare && SHEET_COMMON_CONSTRUCTIONS.has(label) ? "SHEET_COMMON" : "OTHER";
+}
+function ruleIsValidAt(rule, at2) {
+  const from = Date.parse(rule.validFrom);
+  if (Number.isFinite(from) && from > at2.getTime()) return false;
+  if (rule.validTo) {
+    const to = Date.parse(rule.validTo);
+    if (Number.isFinite(to) && to <= at2.getTime()) return false;
+  }
+  return true;
+}
+function inRange(value, min, max) {
+  if (min === null && max === null) return true;
+  if (value === null || value === void 0 || !Number.isFinite(value)) return false;
+  return (min === null || value >= min) && (max === null || value <= max);
+}
+function userRuleFits(rule, cable, sizeLabel, construction) {
+  if (rule.family && clean3(rule.family).toLowerCase() !== clean3(cable.family).toLowerCase()) return false;
+  if (rule.construction && clean3(rule.construction).toUpperCase() !== (construction ?? "")) return false;
+  if (rule.sizeLabel && rule.sizeLabel !== sizeLabel) return false;
+  const size = Number(leadingNumber(cable.conductorSize));
+  if (!inRange(Number.isFinite(size) ? size : null, rule.minConductorSizeMm2, rule.maxConductorSizeMm2)) return false;
+  if (!inRange(cable.diameterMm ?? null, rule.minDiameterMm, rule.maxDiameterMm)) return false;
+  return Boolean(rule.sizeLabel || rule.family || rule.construction || rule.minConductorSizeMm2 !== null || rule.maxConductorSizeMm2 !== null || rule.minDiameterMm !== null || rule.maxDiameterMm !== null);
+}
+function matchPackingRules(rules, cable, at2 = /* @__PURE__ */ new Date()) {
+  const alarms = [];
+  const valid = rules.filter((r) => ruleIsValidAt(r, at2)).sort((a, b) => a.sequence - b.sequence);
+  const sizeLabel = cableSizeLabel(cable);
+  const construction = cableConstructionLabel(cable);
+  const klass = constructionClass(cable);
+  const cores = coresOf(cable);
+  const matched = [];
+  for (const rule of valid.filter((r) => r.sourceTable === null)) {
+    if (userRuleFits(rule, cable, sizeLabel, construction)) matched.push(rule);
+  }
+  const sheetRules = valid.filter((r) => r.sourceTable !== null);
+  if (sheetRules.length) {
+    if (klass === "UNKNOWN") {
+      const sizeOnSheet = sizeLabel !== null && sheetRules.some((r) => r.sizeLabel === sizeLabel);
+      if (matched.length === 0 && sizeOnSheet) alarms.push(packingAlarm(PACKING_ALARM.CONSTRUCTION_UNKNOWN));
+    } else if (sizeLabel !== null && cores !== null) {
+      const table2 = cores === 1 ? klass === "SHEET_COMMON" ? 3 : 1 : klass === "SHEET_COMMON" ? 2 : null;
+      if (table2 !== null) matched.push(...sheetRules.filter((r) => r.sourceTable === table2 && r.sizeLabel === sizeLabel));
+    }
+  }
+  matched.sort((a, b) => a.sequence - b.sequence);
+  if (matched.length === 0 && !alarms.some((a) => a.code === PACKING_ALARM.CONSTRUCTION_UNKNOWN)) alarms.push(packingAlarm(PACKING_ALARM.NO_RULE));
+  return { rules: matched, alarms };
+}
+var SHEET_COMMON_CONSTRUCTIONS;
+var init_packingRuleMatch = __esm({
+  "src/domain/packing/packingRuleMatch.ts"() {
+    init_packingAlarms();
+    SHEET_COMMON_CONSTRUCTIONS = /* @__PURE__ */ new Set(["CU/PVC/PVC", "CU/XLPE/PVC"]);
+  }
+});
+
+// src/domain/packing/packingDistribution.ts
+function positive7(value) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+function divides(whole, part) {
+  if (!positive7(whole) || !positive7(part) || part > whole + EPS) return false;
+  const q = whole / part;
+  return Math.abs(q - Math.round(q)) < 1e-7;
+}
+function round4(value, digits = 3) {
+  const f = 10 ** digits;
+  return Math.round(value * f) / f;
+}
+function piecesPerLayer(pallet, outerDiameterMm) {
+  if (!positive7(pallet.footprintLengthMm) || !positive7(pallet.footprintWidthMm) || !positive7(outerDiameterMm)) return null;
+  const n2 = Math.floor(pallet.footprintLengthMm / outerDiameterMm) * Math.floor(pallet.footprintWidthMm / outerDiameterMm);
+  return n2 > 0 ? n2 : null;
+}
+function emptyPlan(source, alarms) {
+  return {
+    source,
+    rows: [],
+    allowedDrumCodes: [],
+    totalPieces: null,
+    totalPallets: null,
+    cableWeightKg: null,
+    packingWeightKg: null,
+    palletWeightKg: null,
+    totalWeightKg: null,
+    weightComplete: false,
+    alarms,
+    refusals: [],
+    finality: "PROVISIONAL"
+  };
+}
+function buildRow(spec, totalLengthM, pallet, alarms) {
+  const { item, pieceLengthM } = spec;
+  let pieces = spec.pieces;
+  let lastPieceLengthM = null;
+  if (pieces === null && positive7(totalLengthM) && positive7(pieceLengthM)) {
+    const full = Math.floor(totalLengthM / pieceLengthM + EPS);
+    const rest = totalLengthM - full * pieceLengthM;
+    if (rest > 1e-6) {
+      pieces = full + 1;
+      lastPieceLengthM = round4(rest);
+      pushUnique(alarms, packingAlarm(PACKING_ALARM.LAST_PIECE_SHORT));
+    } else {
+      pieces = full;
+    }
+  }
+  const ppp = spec.piecesPerPallet;
+  let pallets = null;
+  let fullPallets = null;
+  let lastPalletPieces = null;
+  if (spec.packingKind === "COIL" && pieces !== null) {
+    if (positive7(ppp)) {
+      pallets = Math.ceil(pieces / ppp);
+      fullPallets = Math.floor(pieces / ppp);
+      lastPalletPieces = pieces - fullPallets * ppp;
+    } else {
+      pushUnique(alarms, packingAlarm(PACKING_ALARM.PIECES_PER_PALLET_MISSING));
+    }
+  }
+  let perLayer = null;
+  let heightFull = null;
+  let heightLast = null;
+  if (spec.packingKind === "COIL" && item && positive7(ppp)) {
+    perLayer = piecesPerLayer(pallet, item.outerDiameterMm);
+    if (perLayer === null) {
+      pushUnique(alarms, packingAlarm(PACKING_ALARM.FOOTPRINT_MISSING));
+    } else {
+      const own = pallet.ownHeightMm ?? 0;
+      if (pallet.ownHeightMm === null) pushUnique(alarms, packingAlarm(PACKING_ALARM.PALLET_HEIGHT_MISSING));
+      const height = (n2) => Math.ceil(n2 / perLayer) * item.heightMm + own;
+      if (fullPallets && fullPallets > 0) heightFull = height(ppp);
+      if (lastPalletPieces && lastPalletPieces > 0) heightLast = height(lastPalletPieces);
+      const worst = Math.max(heightFull, heightLast ?? 0);
+      if (worst > pallet.maxStackHeightMm + EPS) pushUnique(alarms, packingAlarm(PACKING_ALARM.PALLET_OVER_HEIGHT));
+    }
+  }
+  return {
+    packingKind: spec.packingKind,
+    coilType: spec.coilType,
+    code: spec.code,
+    label: spec.label,
+    pieceLengthM: pieceLengthM ?? null,
+    pieces,
+    lastPieceLengthM,
+    piecesPerPallet: positive7(ppp) ? ppp : null,
+    pallets,
+    fullPallets,
+    lastPalletPieces,
+    piecesPerLayer: perLayer,
+    loadedHeightFullMm: heightFull,
+    loadedHeightLastMm: heightLast,
+    itemEmptyWeightKg: item?.emptyWeightKg ?? null
+  };
+}
+function finishPlan(plan, line, pallet) {
+  if (plan.rows.length === 0) return plan;
+  const coilRows = plan.rows.filter((r) => r.packingKind === "COIL");
+  const alarms = plan.alarms;
+  const pieces = coilRows.reduce((sum, r) => sum + (r.pieces ?? 0), 0);
+  plan.totalPieces = coilRows.length ? pieces : null;
+  plan.totalPallets = coilRows.length && coilRows.every((r) => r.pallets !== null) ? coilRows.reduce((s2, r) => s2 + (r.pallets ?? 0), 0) : null;
+  let complete = true;
+  let cableWeight = null;
+  const perKm = line.cable.weightKgPerKm;
+  if (positive7(perKm) && positive7(line.totalLengthM)) cableWeight = round4(perKm * line.totalLengthM / 1e3);
+  else {
+    complete = false;
+    pushUnique(alarms, packingAlarm(PACKING_ALARM.CABLE_WEIGHT_MISSING));
+  }
+  let packingWeight = 0;
+  for (const r of coilRows) {
+    if (r.itemEmptyWeightKg !== null && r.pieces !== null) packingWeight += r.itemEmptyWeightKg * r.pieces;
+    else {
+      complete = false;
+      pushUnique(alarms, packingAlarm(PACKING_ALARM.ITEM_WEIGHT_MISSING));
+    }
+  }
+  let palletWeight = null;
+  if (coilRows.length) {
+    if (pallet.emptyWeightKg !== null && plan.totalPallets !== null) palletWeight = round4(pallet.emptyWeightKg * plan.totalPallets);
+    else {
+      complete = false;
+      pushUnique(alarms, packingAlarm(PACKING_ALARM.PALLET_WEIGHT_MISSING));
+    }
+  }
+  plan.cableWeightKg = cableWeight;
+  plan.packingWeightKg = coilRows.length ? round4(packingWeight) : null;
+  plan.palletWeightKg = palletWeight;
+  plan.weightComplete = complete && plan.rows.length > 0;
+  plan.totalWeightKg = plan.rows.length ? round4((cableWeight ?? 0) + (coilRows.length ? packingWeight : 0) + (palletWeight ?? 0)) : null;
+  if (positive7(pallet.maxPayloadKg) && positive7(perKm)) {
+    for (const r of coilRows) {
+      if (!positive7(r.piecesPerPallet) || !positive7(r.pieceLengthM)) continue;
+      const hasFull = (r.fullPallets ?? 0) > 0;
+      const heaviest = hasFull ? r.piecesPerPallet : r.lastPalletPieces ?? 0;
+      if (heaviest <= 0) continue;
+      const load = heaviest * (perKm * r.pieceLengthM / 1e3 + (r.itemEmptyWeightKg ?? 0));
+      if (load > pallet.maxPayloadKg + EPS) {
+        plan.refusals.push(
+          `${hasFull ? "A full pallet" : `The pallet of ${heaviest} piece${heaviest === 1 ? "" : "s"}`} of ${r.code} would carry ${round4(load, 1)} kg, over the pallet payload of ${pallet.maxPayloadKg} kg.`
+        );
+      }
+    }
+  }
+  if (coilRows.length) {
+    if (pallet.footprintStatus === "PENDING_APPROVAL") pushUnique(alarms, packingAlarm(PACKING_ALARM.FOOTPRINT_PENDING));
+    if (!positive7(pallet.footprintLengthMm) || !positive7(pallet.footprintWidthMm)) pushUnique(alarms, packingAlarm(PACKING_ALARM.FOOTPRINT_MISSING));
+  }
+  const open = alarms.some((a) => a.level === "ALARM") || plan.refusals.length > 0;
+  plan.finality = plan.rows.length > 0 && !open && pallet.footprintStatus === "APPROVED" ? "FINAL" : "PROVISIONAL";
+  return plan;
+}
+function specFromRule(rule, pieceLengthM) {
+  const item = rule.item;
+  return {
+    packingKind: rule.packingKind,
+    coilType: rule.coilType ?? item?.itemType ?? null,
+    code: rule.packingKind === "DRUM" ? rule.drumCode ?? "" : item?.code ?? "",
+    label: rule.packingKind === "DRUM" ? `Drum ${rule.drumCode ?? ""}`.trim() : item?.label ?? "",
+    pieceLengthM,
+    pieces: null,
+    piecesPerPallet: rule.piecesPerPallet,
+    item
+  };
+}
+function distributePacking(line, rules, pallet, at2 = /* @__PURE__ */ new Date()) {
+  const match = matchPackingRules(rules, line.cable, at2);
+  const alarms = [...match.alarms];
+  const plan = emptyPlan("AUTO", alarms);
+  plan.allowedDrumCodes = [...new Set(match.rules.filter((r) => r.packingKind === "DRUM" && r.drumCode).map((r) => r.drumCode))];
+  const coilRules = match.rules.filter((r) => r.packingKind === "COIL" && r.item && positive7(r.pieceLengthM));
+  if (match.rules.length === 0) return plan;
+  if (coilRules.length === 0) return plan;
+  if (!positive7(line.cuttingLengthM)) {
+    pushUnique(alarms, packingAlarm(PACKING_ALARM.NO_CUTTING_LENGTH));
+    return plan;
+  }
+  const cut = line.cuttingLengthM;
+  let chosen = coilRules.find((r) => Math.abs(r.pieceLengthM - cut) < 1e-7);
+  if (!chosen) {
+    const fitting = coilRules.filter((r) => divides(cut, r.pieceLengthM));
+    if (fitting.length) {
+      const longest = Math.max(...fitting.map((r) => r.pieceLengthM));
+      chosen = fitting.find((r) => r.pieceLengthM === longest);
+    }
+  }
+  if (!chosen) {
+    pushUnique(alarms, packingAlarm(PACKING_ALARM.NO_PIECE_LENGTH));
+    return plan;
+  }
+  plan.rows.push(buildRow(specFromRule(chosen, chosen.pieceLengthM), line.totalLengthM, pallet, alarms));
+  return finishPlan(plan, line, pallet);
+}
+function manualPackingPlan(line, chosen, catalog, pallet, at2 = /* @__PURE__ */ new Date()) {
+  const alarms = [];
+  const plan = emptyPlan("MANUAL", alarms);
+  const cableRules = matchPackingRules(catalog.rules, line.cable, at2).rules;
+  const wholeLengthFor = chosen.length === 1 ? line.totalLengthM : null;
+  for (const input of chosen) {
+    if (input.packingKind === "DRUM") {
+      plan.rows.push({
+        packingKind: "DRUM",
+        coilType: null,
+        code: input.code,
+        label: input.label || `Drum ${input.code}`,
+        pieceLengthM: input.pieceLengthM ?? null,
+        pieces: input.pieces ?? null,
+        lastPieceLengthM: null,
+        piecesPerPallet: null,
+        pallets: null,
+        fullPallets: null,
+        lastPalletPieces: null,
+        piecesPerLayer: null,
+        loadedHeightFullMm: null,
+        loadedHeightLastMm: null,
+        itemEmptyWeightKg: null
+      });
+      continue;
+    }
+    const item = catalog.items.find((i) => i.code === input.code) ?? null;
+    const pieceLength = positive7(input.pieceLengthM) ? input.pieceLengthM : positive7(line.cuttingLengthM) ? line.cuttingLengthM : null;
+    const listed = cableRules.find(
+      (r) => r.packingKind === "COIL" && r.item?.code === input.code && positive7(r.piecesPerPallet) && pieceLength !== null && r.pieceLengthM === pieceLength
+    );
+    plan.rows.push(
+      buildRow(
+        {
+          packingKind: "COIL",
+          coilType: item?.itemType ?? input.coilType ?? null,
+          code: input.code,
+          label: item?.label ?? input.label ?? input.code,
+          pieceLengthM: pieceLength,
+          pieces: positive7(input.pieces) ? input.pieces : null,
+          piecesPerPallet: listed?.piecesPerPallet ?? null,
+          item
+        },
+        wholeLengthFor,
+        pallet,
+        alarms
+      )
+    );
+  }
+  const covered = plan.rows.filter((r) => r.pieces !== null && r.pieceLengthM !== null).reduce((s2, r) => s2 + r.pieces * r.pieceLengthM, 0);
+  const hasCoil = plan.rows.some((r) => r.packingKind === "COIL");
+  if (hasCoil && positive7(line.totalLengthM) && Math.abs(covered - line.totalLengthM) > 1e-6) {
+    pushUnique(alarms, packingAlarm(PACKING_ALARM.LENGTH_DIFFERS));
+  }
+  return finishPlan(plan, line, pallet);
+}
+var EPS;
+var init_packingDistribution = __esm({
+  "src/domain/packing/packingDistribution.ts"() {
+    init_packingAlarms();
+    init_packingRuleMatch();
+    EPS = 1e-9;
+  }
+});
+
+// src/domain/packing/packingTypes.ts
+function isPackingKind(value) {
+  return typeof value === "string" && PACKING_KINDS.includes(value);
+}
+function isCoilType(value) {
+  return typeof value === "string" && COIL_TYPES.includes(value);
+}
+var PACKING_KINDS, COIL_TYPES;
+var init_packingTypes = __esm({
+  "src/domain/packing/packingTypes.ts"() {
+    PACKING_KINDS = ["DRUM", "COIL"];
+    COIL_TYPES = ["AIR_COIL", "PLASTIC_SPOOL", "CARTON_SPOOL", "PLYWOOD_SPOOL"];
+  }
+});
+
+// src/server/packing/linePackingResolve.ts
+function packingCableFromMaster(row2) {
+  if (!row2) return {};
+  const filled = withCableConstructionFill({ ...row2, description: row2.description ?? null });
+  return {
+    family: filled.family ?? null,
+    conductor: filled.conductor ?? null,
+    conductorSize: filled.conductorSize ?? null,
+    cores: filled.cores ?? null,
+    insulation: filled.insulation ?? null,
+    sheath: filled.sheath ?? null,
+    screen: filled.screen ?? null,
+    armour: filled.armour ?? null,
+    diameterMm: num6(row2.diameter),
+    weightKgPerKm: num6(row2.weight)
+  };
+}
+function packingCableFromCustomLine(configurationPayload) {
+  const spec = readLineCableSpec(configurationPayload);
+  if (!spec) return {};
+  const p = spec.params;
+  const payload = configurationPayload && typeof configurationPayload === "object" ? configurationPayload : {};
+  return {
+    conductor: p.conductor ?? null,
+    cores: p.cores !== void 0 && p.cores !== null ? String(p.cores) : null,
+    conductorSize: p.sizeMm2 !== void 0 && p.sizeMm2 !== null ? String(p.sizeMm2) : null,
+    diameterMm: num6(p.outerDiameterMm ?? payload.outerDiameterMm),
+    weightKgPerKm: num6(p.approxWeightKgKm ?? payload.approxWeightKgKm)
+  };
+}
+function packingCableForLine(line, cableRow) {
+  return line.materialNumber ? packingCableFromMaster(cableRow) : packingCableFromCustomLine(line.configurationPayload);
+}
+function readStoredPacking(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { source: "AUTO", rows: [] };
+  const v = value;
+  if (v.source !== "MANUAL" || !Array.isArray(v.rows)) return { source: "AUTO", rows: [] };
+  const rows = [];
+  for (const r of v.rows) {
+    if (!r || typeof r !== "object") continue;
+    const row2 = r;
+    if (!isPackingKind(row2.packingKind) || typeof row2.code !== "string") continue;
+    rows.push({
+      packingKind: row2.packingKind,
+      coilType: isCoilType(row2.coilType) ? row2.coilType : null,
+      code: row2.code,
+      label: typeof row2.label === "string" ? row2.label : null,
+      pieceLengthM: num6(row2.pieceLengthM),
+      pieces: num6(row2.pieces)
+    });
+  }
+  return rows.length ? { source: "MANUAL", rows } : { source: "AUTO", rows: [] };
+}
+function planForLine(line, catalog, now) {
+  const input = { totalLengthM: num6(line.requestedLengthMeters), cuttingLengthM: num6(line.cuttingLengthMeters), cable: line.cable };
+  const stored = readStoredPacking(line.packingPlan);
+  return stored.source === "MANUAL" ? manualPackingPlan(input, stored.rows, { rules: catalog.rules, items: catalog.items }, catalog.pallet, now) : distributePacking(input, catalog.rules, catalog.pallet, now);
+}
+function viewFromPlan(plan) {
+  const first = plan.rows[0] ?? null;
+  return { enabled: true, source: plan.source, plan, packingType: first?.packingKind ?? null, coilType: first?.coilType ?? null, reelCode: first?.code ?? null };
+}
+async function resolveLinePackings(prisma5, lines, now = /* @__PURE__ */ new Date()) {
+  const enabled = lines.filter((l) => l.packingEnabled);
+  const out = /* @__PURE__ */ new Map();
+  if (enabled.length === 0) return out;
+  const catalog = await loadPackingCatalog(prisma5, { now });
+  for (const line of enabled) out.set(line.id, viewFromPlan(planForLine(line, catalog, now)));
+  return out;
+}
+async function allowedDrumCodesForLine(prisma5, lineId) {
+  const line = await prisma5.commercialInquiryLine.findUnique({ where: { id: lineId }, select: { packingEnabled: true, materialNumber: true, configurationPayload: true } });
+  if (!line?.packingEnabled) return null;
+  const cable = packingCableForLine(line, line.materialNumber ? await prisma5.cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: CABLE_PACKING_SELECT }) : null);
+  const catalog = await loadPackingCatalog(prisma5);
+  const codes = matchPackingRules(catalog.rules, cable).rules.filter((r) => r.packingKind === "DRUM" && r.drumCode).map((r) => r.drumCode);
+  return codes.length ? [...new Set(codes)] : null;
+}
+var CABLE_PACKING_SELECT, PACKING_OFF;
+var init_linePackingResolve = __esm({
+  "src/server/packing/linePackingResolve.ts"() {
+    init_cableConstructionFill();
+    init_lineCableSpec();
+    init_packingDistribution();
+    init_packingRuleMatch();
+    init_packingTypes();
+    init_packingCatalogRepository();
+    CABLE_PACKING_SELECT = {
+      description: true,
+      family: true,
+      conductor: true,
+      conductorSize: true,
+      cores: true,
+      insulation: true,
+      sheath: true,
+      screen: true,
+      armour: true,
+      diameter: true,
+      weight: true
+    };
+    PACKING_OFF = { enabled: false, source: null, plan: null, packingType: null, coilType: null, reelCode: null };
+  }
+});
+
+// src/server/packing/linePackingCosting.ts
+async function packingCostingFacts(db7, lineId, now = /* @__PURE__ */ new Date()) {
+  const line = await db7.commercialInquiryLine.findUnique({
+    where: { id: lineId },
+    select: { id: true, materialNumber: true, configurationPayload: true, packingEnabled: true, packingPlan: true, requestedLengthMeters: true, cuttingLengthMeters: true }
+  });
+  if (!line?.packingEnabled) return null;
+  const [catalog, cableRow] = await Promise.all([
+    loadPackingCatalog(db7, { now }),
+    line.materialNumber ? db7.cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: CABLE_PACKING_SELECT }) : Promise.resolve(null)
+  ]);
+  const plan = planForLine({ id: line.id, packingEnabled: true, packingPlan: line.packingPlan, requestedLengthMeters: line.requestedLengthMeters, cuttingLengthMeters: line.cuttingLengthMeters, cable: packingCableForLine(line, cableRow) }, catalog, now);
+  const alarmCodes = costingPackingAlarmCodes(plan);
+  return {
+    hasCoil: alarmCodes.length > 0,
+    alarmCodes,
+    drumRows: plan.rows.filter((r) => r.packingKind === "DRUM").map((r) => ({ drumCode: r.code, pieces: r.pieces, pieceLengthM: r.pieceLengthM }))
+  };
+}
+function drumRowsForCosting(facts, schedule) {
+  return facts?.hasCoil ? packingDrumPricingRows(facts.drumRows, schedule) : [...schedule];
+}
+async function packingPreviewWarnings(db7, lineId) {
+  const facts = await packingCostingFacts(db7, lineId);
+  return (facts?.alarmCodes ?? []).map(pricingAlarmLabel);
+}
+var init_linePackingCosting = __esm({
+  "src/server/packing/linePackingCosting.ts"() {
+    init_pricingAlarms();
+    init_packingAlarms();
+    init_packingCosting();
+    init_packingCatalogRepository();
+    init_linePackingResolve();
   }
 });
 
@@ -35784,7 +36972,7 @@ async function persistInquiryLineCostingTx(tx, computed, actor, persistOptions =
     }
   });
   if (options.inquiryLineId) {
-    const packed2 = await tx.commercialInquiryLine.findUnique({ where: { id: options.inquiryLineId }, select: { packingEnabled: true, packingType: true } });
+    const packed2 = await packingCostingFacts(tx, options.inquiryLineId);
     await tx.commercialInquiryLine.update({
       where: { id: options.inquiryLineId },
       data: {
@@ -35798,7 +36986,7 @@ async function persistInquiryLineCostingTx(tx, computed, actor, persistOptions =
         alarmCodes: mergeAlarmCodes(
           pricingAlarmsFromCostGates(preview.gates),
           materialCost === 0 ? [ALARM_ZERO_MATERIAL_COST] : [],
-          packed2 ? costingPackingAlarmCodes(packed2) : []
+          packed2?.alarmCodes ?? []
         )
       }
     });
@@ -35908,7 +37096,7 @@ var init_costingOrchestrationService = __esm({
     init_costingContainerStudyPinService();
     init_costSheetCostingService();
     init_pricingAlarms();
-    init_packingAlarms();
+    init_linePackingCosting();
     SCRAP_SCOPE_SPECIFICITY = {
       BOM_LINE: 5,
       CABLE: 4,
@@ -37694,1128 +38882,6 @@ var init_quotationNewCableBinding = __esm({
       customerId: true,
       customerMasterId: true
     };
-  }
-});
-
-// src/domain/rfqIntakeAgent.ts
-function num6(s2) {
-  return Number(s2.replace(",", "."));
-}
-function firstMatch(text18, table2) {
-  for (const [re, value] of table2) if (re.test(text18)) return value;
-  return void 0;
-}
-function normaliseVoltage(text18) {
-  const m2 = text18.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:\(\s*\d+(?:[.,]\d+)?\s*\)\s*)?k\s*v/i) || text18.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:v\b)?(?=\s|$|,)/i);
-  if (m2) {
-    const uo = num6(m2[1]);
-    const u = num6(m2[2]);
-    if (uo > 0 && u > uo && u <= 800) return `${trimNum(uo)}/${trimNum(u)}`;
-  }
-  const single = text18.match(/\b(\d+(?:[.,]\d+)?)\s*k\s*v\b/i);
-  if (single) {
-    const u = num6(single[1]);
-    const pairs = { "1": "0.6/1", "11": "6.35/11", "10": "6/10", "20": "12/20", "33": "19/33", "30": "18/30", "132": "76/132", "220": "127/220" };
-    return pairs[trimNum(u)] || void 0;
-  }
-  return void 0;
-}
-function trimNum(n2) {
-  return String(Number(n2.toFixed(3)));
-}
-function parseCableRequest(raw) {
-  const text18 = ` ${String(raw || "").replace(/×/g, "x").replace(/\s+/g, " ").trim()} `;
-  const out = {};
-  if (/\b(CU|COPPER)\b/i.test(text18) || /^\s*N(?!A)\d?/.test(text18)) out.conductor = "CU";
-  if (/\b(AL|ALU|ALUMINIUM|ALUMINUM)\b/i.test(text18) || /\bNA2X/i.test(text18)) out.conductor = "AL";
-  const csa = text18.match(/(\d{1,2})\s*x\s*(\d{1,4}(?:[.,]\d+)?)(?:\s*\/\s*(\d{1,3}(?:[.,]\d+)?))?\s*(?:mm2|mm²|sqmm|mm)?/i) || text18.match(/(\d{1,2})\s*(?:c|core|cores)\s*(?:x\s*)?(\d{1,4}(?:[.,]\d+)?)\s*(?:mm2|mm²|sqmm)?/i);
-  if (csa) {
-    out.cores = Number(csa[1]);
-    out.sizeMm2 = num6(csa[2]);
-    if (csa[3]) out.screenMm2 = num6(csa[3]);
-  }
-  out.insulation = firstMatch(text18, INSULATIONS);
-  out.armour = firstMatch(text18, ARMOURS);
-  out.screen = firstMatch(text18, SCREENS);
-  const sheathHits = SHEATHS.flatMap(([re, value]) => {
-    const g = new RegExp(re.source, "gi");
-    const hits = [];
-    let m2;
-    while (m2 = g.exec(text18)) hits.push({ at: m2.index, value });
-    return hits;
-  }).sort((a, b) => a.at - b.at);
-  const lastSheath = sheathHits[sheathHits.length - 1];
-  if (lastSheath && !(lastSheath.value === "PVC" && out.insulation === "PVC" && sheathHits.length === 1)) {
-    out.sheath = lastSheath.value;
-  }
-  out.voltage = normaliseVoltage(text18);
-  const std = text18.match(/\b(IEC|BS|SASO|VDE|NFC|IEEE)\s*-?\s*(\d{3,5}(?:-\d+)?)/i);
-  if (std) out.standard = `${std[1].toUpperCase()} ${std[2]}`;
-  const colour = COLOURS.find((c) => new RegExp(`\\b${c}\\b`, "i").test(text18));
-  if (colour) out.colour = colour === "GRAY" ? "GREY" : colour;
-  for (const k of Object.keys(out)) {
-    if (out[k] === void 0) delete out[k];
-  }
-  return out;
-}
-function candidateParams(c) {
-  const fromText = parseCableRequest(c.description);
-  const fromCols = parseCableRequest(
-    [c.conductor, c.cores && c.conductorSize ? `${c.cores}x${c.conductorSize}` : "", c.insulation, c.screen, c.armour, c.sheath, c.voltage ? `${c.voltage} kV` : "", c.standard, c.sheathColour].filter(Boolean).join(" ")
-  );
-  return { ...fromText, ...fromCols };
-}
-function sameValue(key2, a, b) {
-  if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) < 1e-6;
-  if (key2 === "standard") return String(a).replace(/\s/g, "").toUpperCase() === String(b).replace(/\s/g, "").toUpperCase();
-  return String(a).toUpperCase() === String(b).toUpperCase();
-}
-function compareWithCandidate(req, c) {
-  const cand = candidateParams(c);
-  const matched = [];
-  const differs = [];
-  let stated = 0;
-  let coreMatch = true;
-  for (const key2 of [...CORE_PARAMS, ...SECONDARY_PARAMS]) {
-    const r = req[key2];
-    if (r === void 0) continue;
-    stated += 1;
-    const o = cand[key2];
-    if (o === void 0) {
-      if (CORE_PARAMS.includes(key2)) coreMatch = false;
-      continue;
-    }
-    if (sameValue(key2, r, o)) matched.push(PARAM_LABEL[key2]);
-    else {
-      differs.push({ param: PARAM_LABEL[key2], requested: String(r), offered: String(o) });
-      if (CORE_PARAMS.includes(key2)) coreMatch = false;
-    }
-  }
-  return {
-    materialNumber: c.materialNumber,
-    description: c.description,
-    coreMatch,
-    matched,
-    differs,
-    score: stated === 0 ? 0 : matched.length / stated
-  };
-}
-function normaliseUom(raw) {
-  if (!raw) return null;
-  return UOM_ALIASES[String(raw).trim().toUpperCase().replace(/\./g, "")] || null;
-}
-function intakeLineSourceNote(source) {
-  const s2 = String(source || "").trim();
-  if (!s2) return null;
-  return s2 === CATALOG_LINE_SOURCE ? "From the cable catalog" : `From ${s2}`;
-}
-function intakeLineLengthMeters(quantity, uom) {
-  return String(uom || "KM").toUpperCase() === "M" ? quantity : quantity * 1e3;
-}
-function proposeLine(input, catalogue) {
-  const parsed3 = parseCableRequest(input.text);
-  const quantity = typeof input.quantity === "number" && Number.isFinite(input.quantity) && input.quantity > 0 ? input.quantity : null;
-  const uom = normaliseUom(input.uom);
-  const questions = [];
-  if (quantity === null) questions.push(`Line ${input.lineNo}: the quantity is missing. Please confirm the length required.`);
-  else if (!uom) questions.push(`Line ${input.lineNo}: please confirm the unit (km or m) for quantity ${quantity}.`);
-  const base = { lineNo: input.lineNo, text: input.text, source: input.source, parsed: parsed3, quantity, uom };
-  const missingCore = CORE_PARAMS.filter((k) => parsed3[k] === void 0);
-  if (missingCore.includes("cores") || missingCore.includes("sizeMm2") || missingCore.includes("conductor")) {
-    const names = missingCore.map((k) => PARAM_LABEL[k]).join(", ");
-    questions.push(`Line ${input.lineNo}: please confirm the ${names}.`);
-    return { ...base, outcome: "NEEDS_INFO", confidence: 0, reason: `Not enough detail to match: ${names} missing.`, alternatives: [], questions };
-  }
-  const ranked = catalogue.map((c) => compareWithCandidate(parsed3, c)).sort((a, b) => Number(b.coreMatch) - Number(a.coreMatch) || b.score - a.score || a.differs.length - b.differs.length);
-  const best = ranked[0];
-  const alternatives = ranked.slice(1, 4).filter((c) => c.score > 0);
-  if (!parsed3.voltage) {
-    questions.push(`Line ${input.lineNo}: please confirm the rated voltage (Uo/U).`);
-  }
-  if (best && best.coreMatch && parsed3.voltage && best.differs.length === 0) {
-    return { ...base, outcome: "EXISTS", confidence: Math.round(100 * Math.max(0.8, best.score)), reason: `Matches all ${best.matched.length} stated parameters.`, best, alternatives, questions };
-  }
-  if (best && best.coreMatch && parsed3.voltage) {
-    const diff = best.differs.map((d) => `${d.param} ${d.requested} vs ${d.offered}`).join("; ");
-    return { ...base, outcome: "CLOSE", confidence: Math.round(100 * best.score), reason: `Core matches; differs in ${diff}.`, best, alternatives, questions };
-  }
-  if (!parsed3.voltage) {
-    return { ...base, outcome: "NEEDS_INFO", confidence: best ? Math.round(100 * best.score) : 0, reason: "Voltage not stated, so the cable cannot be confirmed.", best, alternatives, questions };
-  }
-  const nearest = best && best.score > 0 ? ` Nearest released cable: ${best.materialNumber} (${best.description}).` : "";
-  return { ...base, outcome: "NEW_DESIGN", confidence: best ? Math.round(100 * (1 - best.score / 2)) : 90, reason: `No released cable matches conductor, cores, size and voltage.${nearest}`, best, alternatives, questions };
-}
-function proposeLines(lines, catalogue) {
-  const proposals = lines.map((l) => proposeLine(l, catalogue));
-  const count3 = (o) => proposals.filter((p) => p.outcome === o).length;
-  return {
-    proposals,
-    summary: {
-      total: proposals.length,
-      exists: count3("EXISTS"),
-      close: count3("CLOSE"),
-      newDesign: count3("NEW_DESIGN"),
-      needsInfo: count3("NEEDS_INFO"),
-      missingQuantity: proposals.filter((p) => p.quantity === null).length
-    },
-    questions: proposals.flatMap((p) => p.questions)
-  };
-}
-function extractBoqLines(rows, sourceName) {
-  const warnings = [];
-  const cell3 = (v) => v == null ? "" : String(v).trim();
-  let headerRow = null;
-  let descCol = -1;
-  let qtyCol = -1;
-  let uomCol = -1;
-  for (let r = 0; r < Math.min(rows.length, 30); r += 1) {
-    const cells = (rows[r] || []).map(cell3);
-    const d = cells.findIndex((c) => DESC_HEADERS.test(c));
-    if (d >= 0) {
-      headerRow = r;
-      descCol = d;
-      qtyCol = cells.findIndex((c) => QTY_HEADERS.test(c));
-      uomCol = cells.findIndex((c) => UOM_HEADERS.test(c));
-      break;
-    }
-  }
-  if (headerRow === null) {
-    warnings.push("No header row with a description column was found; each non-empty row was read as a description.");
-  }
-  const lines = [];
-  const start = headerRow === null ? 0 : headerRow + 1;
-  for (let r = start; r < rows.length; r += 1) {
-    const cells = (rows[r] || []).map(cell3);
-    const text18 = descCol >= 0 ? cells[descCol] : cells.filter(Boolean).sort((a, b) => b.length - a.length)[0] || "";
-    if (!text18 || !/\d/.test(text18)) continue;
-    const qtyRaw = qtyCol >= 0 ? cells[qtyCol] : "";
-    const qty = qtyRaw ? Number(qtyRaw.replace(/,/g, "")) : NaN;
-    let uom = uomCol >= 0 ? cells[uomCol] : "";
-    if (!uom && qtyRaw) {
-      const m2 = qtyRaw.match(/[a-z]+/i);
-      if (m2) uom = m2[0];
-    }
-    lines.push({
-      lineNo: lines.length + 1,
-      text: text18,
-      quantity: Number.isFinite(qty) && qty > 0 ? qty : null,
-      uom: uom || null,
-      source: `${sourceName} \xB7 row ${r + 1}`
-    });
-  }
-  if (lines.length === 0) warnings.push("No cable lines were found in this file.");
-  return { lines, headerRow, warnings };
-}
-function extractTextLines(text18, sourceName = "Pasted text") {
-  const lines = [];
-  for (const [i, rawLine] of String(text18 || "").split(/\r?\n/).entries()) {
-    const line = rawLine.trim();
-    if (!line || !/\d/.test(line)) continue;
-    const q = line.match(/[-–,;]\s*(\d+(?:[.,]\d+)?)\s*(km|kms|m|mtr|mtrs|meters?|metres?)\s*$/i);
-    lines.push({
-      lineNo: lines.length + 1,
-      text: q ? line.slice(0, q.index).trim() : line,
-      quantity: q ? num6(q[1]) : null,
-      uom: q ? q[2] : null,
-      source: `${sourceName} \xB7 line ${i + 1}`
-    });
-  }
-  return { lines, headerRow: null, warnings: lines.length ? [] : ["No cable lines were found in the text."] };
-}
-var CORE_PARAMS, SECONDARY_PARAMS, PARAM_LABEL, INSULATIONS, ARMOURS, SCREENS, SHEATHS, COLOURS, UOM_ALIASES, CATALOG_LINE_SOURCE, DESC_HEADERS, QTY_HEADERS, UOM_HEADERS;
-var init_rfqIntakeAgent = __esm({
-  "src/domain/rfqIntakeAgent.ts"() {
-    CORE_PARAMS = ["conductor", "cores", "sizeMm2", "voltage"];
-    SECONDARY_PARAMS = ["insulation", "screen", "armour", "sheath", "screenMm2", "standard", "colour"];
-    PARAM_LABEL = {
-      conductor: "conductor",
-      cores: "cores",
-      sizeMm2: "size",
-      voltage: "voltage",
-      insulation: "insulation",
-      screen: "screen",
-      armour: "armour",
-      sheath: "sheath",
-      screenMm2: "screen size",
-      standard: "standard",
-      colour: "colour"
-    };
-    INSULATIONS = [
-      [/\bXLPE\b|\b2X\b/i, "XLPE"],
-      [/\bEPR\b/i, "EPR"],
-      [/\bPVC\b/i, "PVC"]
-    ];
-    ARMOURS = [
-      [/\bSWA\b/i, "SWA"],
-      [/\bAWA\b/i, "AWA"],
-      [/\bSTA\b/i, "STA"],
-      [/\bDSTA\b/i, "DSTA"],
-      [/\bUNARMOU?RED\b/i, "NONE"]
-    ];
-    SCREENS = [
-      [/\bCTS\b|COPPER TAPE/i, "CTS"],
-      [/\bCWS\b|COPPER WIRE SCREEN/i, "CWS"]
-    ];
-    SHEATHS = [
-      [/\bLSHF\b|\bLSZH\b|\bLS0H\b/i, "LSHF"],
-      [/\bHDPE\b/i, "HDPE"],
-      [/\bMDPE\b/i, "MDPE"],
-      [/\bPVC\b/i, "PVC"]
-    ];
-    COLOURS = ["BLACK", "RED", "BLUE", "GREY", "GRAY", "ORANGE", "YELLOW", "GREEN", "WHITE", "BROWN"];
-    UOM_ALIASES = { KM: "KM", KMS: "KM", M: "M", MTR: "M", MTRS: "M", METER: "M", METERS: "M", METRE: "M", METRES: "M", LM: "M" };
-    CATALOG_LINE_SOURCE = "Picked from the catalog";
-    DESC_HEADERS = /^(description|cable|cable description|item description|specification|size\s*&?\s*type|material|item)$/i;
-    QTY_HEADERS = /^(qty|quantity|qnty|length|total length|req\.?\s*qty|required quantity)$/i;
-    UOM_HEADERS = /^(unit|uom|u\.?o\.?m\.?|units)$/i;
-  }
-});
-
-// src/domain/cableLibrary/cableParameters.ts
-function kvFigure(n2) {
-  return String(Number(n2.toFixed(4)));
-}
-function kvFromVolts(uo, u) {
-  const a = Number(uo.replace(",", "."));
-  const b = Number(u.replace(",", "."));
-  if (!(a > 0 && b >= a)) return void 0;
-  return `${kvFigure(a / 1e3)}/${kvFigure(b / 1e3)}`;
-}
-function cableVoltageKv(raw) {
-  const text18 = String(raw ?? "");
-  if (!text18.trim()) return void 0;
-  const kvPair = text18.match(new RegExp(`${PAIR}\\s*(?:\\(\\s*\\d+(?:[.,]\\d+)?\\s*\\)\\s*)?k\\s*v`, "i"));
-  if (kvPair) return normaliseVoltage(kvPair[0]);
-  const voltPair = text18.match(new RegExp(`${PAIR}\\s*v\\b`, "i"));
-  if (voltPair) return kvFromVolts(voltPair[1], voltPair[2]);
-  for (const m2 of text18.matchAll(new RegExp(`(?<![\\dx\xD7.,/])${PAIR}(?![\\d.,/])`, "gi"))) {
-    if (VOLT_RATINGS.has(`${Number(m2[1])}/${Number(m2[2])}`)) return kvFromVolts(m2[1], m2[2]);
-  }
-  return normaliseVoltage(text18);
-}
-function cableVoltageLabel(raw) {
-  const kv = cableVoltageKv(raw);
-  return kv ? `${kv} kV` : String(raw ?? "").trim();
-}
-function num7(text18) {
-  const t = String(text18).trim();
-  if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return Number(t.replace(/,/g, ""));
-  return Number(t.replace(",", "."));
-}
-function positive6(value) {
-  if (value === null || value === void 0 || value === "") return void 0;
-  const n2 = typeof value === "number" ? value : num7(String(value).trim().replace(/\s+/g, ""));
-  return Number.isFinite(n2) && n2 > 0 ? n2 : void 0;
-}
-function readCableFigures(raw) {
-  const text18 = ` ${String(raw || "").replace(/\s+/g, " ")} `;
-  const out = {};
-  const dia = text18.match(new RegExp(`(?:diameter|dia\\.?|\\bO\\.?D\\.?)[^0-9]{0,24}?${NUMBER}\\s*mm\\b`, "i")) || text18.match(new RegExp(`${NUMBER}\\s*mm\\s*(?:O\\.?D\\b|diameter|dia\\b)`, "i"));
-  if (dia) out.outerDiameterMm = positive6(dia[1]);
-  const weight = text18.match(new RegExp(`${NUMBER}\\s*kg\\s*/\\s*km\\b`, "i"));
-  if (weight) out.approxWeightKgKm = positive6(weight[1]);
-  const tolerance2 = text18.match(/tolerance[^0-9]{0,12}?(\d+(?:[.,]\d+)?)\s*%/i);
-  if (tolerance2) out.tolerancePercent = positive6(tolerance2[1]);
-  const length = text18.match(new RegExp(`(?<![/\\w.])${NUMBER}\\s*(km|kms|m|mtr|mtrs|meters?|metres?|lm)\\b(?!\\s*(?:m|2|\xB2))`, "i"));
-  if (length) {
-    const value = positive6(length[1]);
-    if (value) out.lengthMeters = /^km/i.test(length[2]) ? value * 1e3 : value;
-  }
-  return out;
-}
-function readCableParameters(text18) {
-  const parsed3 = parseCableRequest(text18);
-  const figures2 = readCableFigures(text18);
-  const out = { ...parsed3 };
-  const voltage = cableVoltageKv(text18);
-  if (voltage) out.voltage = voltage;
-  if (figures2.outerDiameterMm) out.outerDiameterMm = figures2.outerDiameterMm;
-  if (figures2.approxWeightKgKm) out.approxWeightKgKm = figures2.approxWeightKgKm;
-  return out;
-}
-function cableFieldOf(label) {
-  const text18 = String(label || "").trim().replace(/[:：]$/, "").trim();
-  if (!text18 || text18.length > 60) return null;
-  for (const [re, field2] of FIELD_NAMES) if (re.test(text18)) return field2;
-  return null;
-}
-function headerUnit(label) {
-  const m2 = String(label || "").match(/\(\s*(km|m|mtr|meters?|metres?)\s*\)/i);
-  if (!m2) return null;
-  return /^km/i.test(m2[1]) ? "KM" : "M";
-}
-function applyCableField(params, field2, rawValue) {
-  const value = String(rawValue ?? "").trim();
-  if (!value || value === "-" || value === "\u2014") return false;
-  const word = ` ${value} `;
-  switch (field2) {
-    case "conductor": {
-      const c = parseCableRequest(word).conductor ?? (/^\s*(cu|copper)\s*$/i.test(value) ? "CU" : /^\s*(al|alu|aluminium|aluminum)\s*$/i.test(value) ? "AL" : void 0);
-      if (c) params.conductor = c;
-      return Boolean(c);
-    }
-    case "cores": {
-      const n2 = positive6(value.match(/\d+/)?.[0]);
-      if (n2) params.cores = n2;
-      return Boolean(n2);
-    }
-    case "sizeMm2": {
-      const csa = parseCableRequest(word);
-      if (csa.cores && csa.sizeMm2) {
-        params.cores = params.cores ?? csa.cores;
-        params.sizeMm2 = csa.sizeMm2;
-        if (csa.screenMm2) params.screenMm2 = csa.screenMm2;
-        return true;
-      }
-      const n2 = positive6(value.match(/\d+(?:[.,]\d+)?/)?.[0]);
-      if (n2) params.sizeMm2 = n2;
-      return Boolean(n2);
-    }
-    case "insulation": {
-      const v = firstMatch(word, INSULATIONS);
-      if (v) params.insulation = v;
-      return Boolean(v);
-    }
-    case "armour": {
-      const v = firstMatch(word, ARMOURS) ?? (/^\s*(none|no|unarmou?red)\s*$/i.test(value) ? "NONE" : void 0);
-      if (v) params.armour = v;
-      return Boolean(v);
-    }
-    case "sheath": {
-      const v = firstMatch(word, SHEATHS);
-      if (v) params.sheath = v;
-      return Boolean(v);
-    }
-    case "screen": {
-      const v = firstMatch(word, SCREENS);
-      if (v) params.screen = v;
-      return Boolean(v);
-    }
-    case "voltage": {
-      const v = cableVoltageKv(/k\s*v|\/|v\b/i.test(value) ? value : `${value} kV`);
-      if (v) params.voltage = v;
-      return Boolean(v);
-    }
-    case "standard": {
-      const v = parseCableRequest(word).standard ?? value.toUpperCase().slice(0, 40);
-      params.standard = v;
-      return true;
-    }
-    case "colour": {
-      params.colour = value.toUpperCase().replace("GRAY", "GREY").slice(0, 30);
-      return true;
-    }
-    case "outerDiameterMm":
-    case "approxWeightKgKm":
-    case "screenMm2": {
-      const n2 = positive6(value.match(/\d[\d,]*(?:\.\d+)?/)?.[0]);
-      if (n2) params[field2] = n2;
-      return Boolean(n2);
-    }
-    default:
-      return false;
-  }
-}
-function describeCableParams(p) {
-  const layers = [p.conductor === "CU" ? "Cu" : p.conductor === "AL" ? "Al" : null, p.insulation, p.screen, p.armour && p.armour !== "NONE" ? p.armour : null, p.sheath].filter(Boolean).join(" / ");
-  const voltage = p.voltage ? cableVoltageLabel(p.voltage) : "";
-  const csa = p.cores && p.sizeMm2 ? `${p.cores}x${p.sizeMm2}${p.screenMm2 ? `/${p.screenMm2}` : ""} mm2` : "";
-  return [layers, voltage, csa, p.standard].filter(Boolean).join(" ").trim();
-}
-function cleanCableParams(input) {
-  const out = {};
-  if (!input || typeof input !== "object") return out;
-  const src = input;
-  for (const f of CABLE_PARAM_FIELDS) {
-    const v = src[f.key];
-    if (v === null || v === void 0 || v === "") continue;
-    if (f.kind === "number") {
-      const n2 = positive6(v);
-      if (n2 !== void 0) out[f.key] = n2;
-    } else {
-      const text18 = String(v).trim().slice(0, 60);
-      if (!text18) continue;
-      if (f.key === "voltage") out[f.key] = cableVoltageKv(text18) ?? text18;
-      else out[f.key] = f.key === "conductor" ? text18.toUpperCase() : text18;
-    }
-  }
-  return out;
-}
-function cableParamsFromAttributes(bag, description) {
-  const fromText = readCableParameters(description || "");
-  const out = { ...fromText };
-  if (!bag) return out;
-  const aliases = [
-    ["conductor", ["conductor", "conductorMaterial", "conductor_material"]],
-    ["cores", ["cores", "coreCount", "numberOfCores"]],
-    ["sizeMm2", ["conductorSize", "size", "sizeMm2", "crossSection", "coresXSize"]],
-    ["voltage", ["voltage", "ratedVoltage", "voltageRating"]],
-    ["insulation", ["insulation", "insulationMaterial"]],
-    ["armour", ["armour", "armor", "armourType"]],
-    ["sheath", ["sheath", "sheathing", "outerSheath", "sheathMaterial"]],
-    ["screen", ["screen", "screenType"]],
-    ["standard", ["standard"]],
-    ["colour", ["sheathColour", "colour", "color"]],
-    ["outerDiameterMm", ["outerDiameterMm", "diameterMm", "diameter", "overallDiameter"]],
-    ["approxWeightKgKm", ["approxWeightKgKm", "weightKgKm", "weight"]]
-  ];
-  for (const [key2, names] of aliases) {
-    for (const name of names) {
-      if (bag[name] !== void 0 && bag[name] !== null && bag[name] !== "" && typeof bag[name] !== "object") {
-        if (applyCableField(out, key2, bag[name])) break;
-      }
-    }
-  }
-  return out;
-}
-function isEmptyCableParams(p) {
-  return Object.keys(cleanCableParams(p)).length === 0;
-}
-var CABLE_PARAM_FIELDS, VOLT_RATINGS, PAIR, CORE_PARAM_KEYS, NUMBER, FIELD_NAMES;
-var init_cableParameters = __esm({
-  "src/domain/cableLibrary/cableParameters.ts"() {
-    init_rfqIntakeAgent();
-    CABLE_PARAM_FIELDS = [
-      { key: "conductor", label: "Conductor", kind: "text", weight: 3 },
-      { key: "cores", label: "Cores", kind: "number", weight: 3 },
-      { key: "sizeMm2", label: "Size", kind: "number", weight: 3, unit: "mm\xB2" },
-      { key: "voltage", label: "Voltage", kind: "text", weight: 3, unit: "kV" },
-      { key: "insulation", label: "Insulation", kind: "text", weight: 2 },
-      { key: "armour", label: "Armour", kind: "text", weight: 2 },
-      { key: "sheath", label: "Sheath", kind: "text", weight: 2 },
-      { key: "screen", label: "Screen", kind: "text", weight: 1 },
-      { key: "screenMm2", label: "Screen size", kind: "number", weight: 1, unit: "mm\xB2" },
-      { key: "standard", label: "Standard", kind: "text", weight: 1 },
-      { key: "colour", label: "Colour", kind: "text", weight: 0.5 },
-      { key: "outerDiameterMm", label: "Diameter", kind: "number", weight: 1, unit: "mm" },
-      { key: "approxWeightKgKm", label: "Weight", kind: "number", weight: 1, unit: "kg/km" }
-    ];
-    VOLT_RATINGS = /* @__PURE__ */ new Set(["300/300", "300/500", "450/750", "600/1000", "1800/3000", "3600/6000"]);
-    PAIR = String.raw`(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)`;
-    CORE_PARAM_KEYS = ["conductor", "cores", "sizeMm2", "voltage"];
-    NUMBER = "(\\d[\\d,]*(?:\\.\\d+)?)";
-    FIELD_NAMES = [
-      [/^(description|cable|cable description|item description|specification|cable type|type|size\s*&?\s*type|designation|material|item)$/i, "description"],
-      [/^(no\.?\s*of\s*)?cores?$|^core count$|^number of cores$/i, "cores"],
-      [/^(conductor\s*)?(size|cross[-\s]?section(al area)?|csa|nominal (cross[-\s]?)?section|mm2|mm²)(\s*\(.*\))?$/i, "sizeMm2"],
-      [/^conductor(\s*material)?$|^material of conductor$/i, "conductor"],
-      [/^insulation(\s*material)?$/i, "insulation"],
-      [/^armou?r(ing)?(\s*type)?$/i, "armour"],
-      [/^(outer\s*)?(sheath|jacket)(ing)?(\s*material)?$/i, "sheath"],
-      [/^(metallic\s*)?screen(\s*type)?$/i, "screen"],
-      [/^(rated\s*)?voltage(\s*\(.*\))?$|^uo\s*\/\s*u$/i, "voltage"],
-      [/^standard$|^specification standard$/i, "standard"],
-      [/^(sheath\s*)?colou?r$/i, "colour"],
-      [/(outer|overall|approx\.?)?\s*(diameter|o\.?d\.?)(\s*\(.*\))?$/i, "outerDiameterMm"],
-      [/^(approx\.?\s*)?(cable\s*)?(net\s*)?weight(\s*\(.*\))?$/i, "approxWeightKgKm"],
-      [/^(required\s*|total\s*)?length(\s*\(.*\))?$/i, "length"],
-      [/^(qty|quantity|qnty|req\.?\s*qty|required quantity)(\s*\(.*\))?$/i, "quantity"],
-      [/^(unit|uom|u\.?o\.?m\.?|units)$/i, "unit"],
-      [/^(length\s*)?tolerance(\s*\(.*\))?$/i, "tolerance"]
-    ];
-  }
-});
-
-// src/domain/cableLibrary/lineCableSpec.ts
-function asRecord2(value) {
-  return value && typeof value === "object" && !Array.isArray(value) ? value : null;
-}
-function readLineCableSpec(configurationPayload) {
-  const payload = asRecord2(configurationPayload);
-  if (!payload) return null;
-  const spec = asRecord2(payload[LINE_SPEC_KEY]);
-  const params = cleanCableParams({
-    ...spec?.params && typeof spec.params === "object" ? spec.params : {},
-    outerDiameterMm: payload.outerDiameterMm,
-    approxWeightKgKm: payload.approxWeightKgKm
-  });
-  if (!spec && Object.keys(params).length === 0) return null;
-  const origin = String(spec?.origin || "MANUAL");
-  return {
-    params,
-    origin,
-    fileName: typeof spec?.fileName === "string" ? spec.fileName : null,
-    matchedFrom: asRecord2(spec?.matchedFrom) ?? null,
-    updatedAt: typeof spec?.updatedAt === "string" ? spec.updatedAt : void 0,
-    updatedBy: typeof spec?.updatedBy === "string" ? spec.updatedBy : null
-  };
-}
-function writeLineCableSpec(configurationPayload, spec) {
-  const payload = { ...asRecord2(configurationPayload) ?? {} };
-  const params = cleanCableParams(spec.params);
-  const { outerDiameterMm, approxWeightKgKm, ...rest } = params;
-  if (outerDiameterMm) payload.outerDiameterMm = outerDiameterMm;
-  else delete payload.outerDiameterMm;
-  if (approxWeightKgKm) payload.approxWeightKgKm = approxWeightKgKm;
-  else delete payload.approxWeightKgKm;
-  payload[LINE_SPEC_KEY] = {
-    params: rest,
-    origin: spec.origin,
-    fileName: spec.fileName ?? null,
-    matchedFrom: spec.matchedFrom ?? null,
-    updatedAt: spec.updatedAt ?? (/* @__PURE__ */ new Date()).toISOString(),
-    updatedBy: spec.updatedBy ?? null
-  };
-  return payload;
-}
-var LINE_SPEC_KEY;
-var init_lineCableSpec = __esm({
-  "src/domain/cableLibrary/lineCableSpec.ts"() {
-    init_cableParameters();
-    LINE_SPEC_KEY = "cableSpec";
-  }
-});
-
-// src/domain/packing/packingRuleMatch.ts
-function clean3(value) {
-  return String(value ?? "").trim();
-}
-function isBlankOrNone(value) {
-  const v = clean3(value).toLowerCase();
-  return v === "" || v === "none" || v === "unscreened" || v === "unarmoured" || v === "unarmored" || v === "no screen" || v === "no armour";
-}
-function canonicalConductor(value) {
-  const v = clean3(value).toLowerCase();
-  if (!v) return null;
-  if (v === "cu" || v === "copper") return "CU";
-  if (v === "al" || v.startsWith("alumin")) return "AL";
-  return v.toUpperCase();
-}
-function leadingNumber(value) {
-  const m2 = clean3(value).match(/^(\d+(?:\.\d+)?)/);
-  return m2 ? String(Number(m2[1])) : null;
-}
-function coresOf(cable) {
-  const n2 = leadingNumber(cable.cores);
-  return n2 === null ? null : Number(n2);
-}
-function cableSizeLabel(cable) {
-  const cores = leadingNumber(cable.cores);
-  const size = leadingNumber(cable.conductorSize);
-  return cores !== null && size !== null ? `${cores}x${size}` : null;
-}
-function cableConstructionLabel(cable) {
-  const conductor = canonicalConductor(cable.conductor);
-  const insulation = clean3(cable.insulation).toUpperCase();
-  const sheath = clean3(cable.sheath).toUpperCase();
-  if (!conductor || !insulation) return null;
-  return sheath && !isBlankOrNone(sheath) ? `${conductor}/${insulation}/${sheath}` : `${conductor}/${insulation}`;
-}
-function constructionClass(cable) {
-  const label = cableConstructionLabel(cable);
-  if (!label || coresOf(cable) === null) return "UNKNOWN";
-  const bare = isBlankOrNone(cable.screen) && isBlankOrNone(cable.armour);
-  return bare && SHEET_COMMON_CONSTRUCTIONS.has(label) ? "SHEET_COMMON" : "OTHER";
-}
-function ruleIsValidAt(rule, at2) {
-  const from = Date.parse(rule.validFrom);
-  if (Number.isFinite(from) && from > at2.getTime()) return false;
-  if (rule.validTo) {
-    const to = Date.parse(rule.validTo);
-    if (Number.isFinite(to) && to <= at2.getTime()) return false;
-  }
-  return true;
-}
-function inRange(value, min, max) {
-  if (min === null && max === null) return true;
-  if (value === null || value === void 0 || !Number.isFinite(value)) return false;
-  return (min === null || value >= min) && (max === null || value <= max);
-}
-function userRuleFits(rule, cable, sizeLabel, construction) {
-  if (rule.family && clean3(rule.family).toLowerCase() !== clean3(cable.family).toLowerCase()) return false;
-  if (rule.construction && clean3(rule.construction).toUpperCase() !== (construction ?? "")) return false;
-  if (rule.sizeLabel && rule.sizeLabel !== sizeLabel) return false;
-  const size = Number(leadingNumber(cable.conductorSize));
-  if (!inRange(Number.isFinite(size) ? size : null, rule.minConductorSizeMm2, rule.maxConductorSizeMm2)) return false;
-  if (!inRange(cable.diameterMm ?? null, rule.minDiameterMm, rule.maxDiameterMm)) return false;
-  return Boolean(rule.sizeLabel || rule.family || rule.construction || rule.minConductorSizeMm2 !== null || rule.maxConductorSizeMm2 !== null || rule.minDiameterMm !== null || rule.maxDiameterMm !== null);
-}
-function matchPackingRules(rules, cable, at2 = /* @__PURE__ */ new Date()) {
-  const alarms = [];
-  const valid = rules.filter((r) => ruleIsValidAt(r, at2)).sort((a, b) => a.sequence - b.sequence);
-  const sizeLabel = cableSizeLabel(cable);
-  const construction = cableConstructionLabel(cable);
-  const klass = constructionClass(cable);
-  const cores = coresOf(cable);
-  const matched = [];
-  for (const rule of valid.filter((r) => r.sourceTable === null)) {
-    if (userRuleFits(rule, cable, sizeLabel, construction)) matched.push(rule);
-  }
-  const sheetRules = valid.filter((r) => r.sourceTable !== null);
-  if (sheetRules.length) {
-    if (klass === "UNKNOWN") {
-      const sizeOnSheet = sizeLabel !== null && sheetRules.some((r) => r.sizeLabel === sizeLabel);
-      if (matched.length === 0 && sizeOnSheet) alarms.push(packingAlarm(PACKING_ALARM.CONSTRUCTION_UNKNOWN));
-    } else if (sizeLabel !== null && cores !== null) {
-      const table2 = cores === 1 ? klass === "SHEET_COMMON" ? 3 : 1 : klass === "SHEET_COMMON" ? 2 : null;
-      if (table2 !== null) matched.push(...sheetRules.filter((r) => r.sourceTable === table2 && r.sizeLabel === sizeLabel));
-    }
-  }
-  matched.sort((a, b) => a.sequence - b.sequence);
-  if (matched.length === 0 && !alarms.some((a) => a.code === PACKING_ALARM.CONSTRUCTION_UNKNOWN)) alarms.push(packingAlarm(PACKING_ALARM.NO_RULE));
-  return { rules: matched, alarms };
-}
-var SHEET_COMMON_CONSTRUCTIONS;
-var init_packingRuleMatch = __esm({
-  "src/domain/packing/packingRuleMatch.ts"() {
-    init_packingAlarms();
-    SHEET_COMMON_CONSTRUCTIONS = /* @__PURE__ */ new Set(["CU/PVC/PVC", "CU/XLPE/PVC"]);
-  }
-});
-
-// src/domain/packing/packingDistribution.ts
-function positive7(value) {
-  return typeof value === "number" && Number.isFinite(value) && value > 0;
-}
-function divides(whole, part) {
-  if (!positive7(whole) || !positive7(part) || part > whole + EPS) return false;
-  const q = whole / part;
-  return Math.abs(q - Math.round(q)) < 1e-7;
-}
-function round4(value, digits = 3) {
-  const f = 10 ** digits;
-  return Math.round(value * f) / f;
-}
-function piecesPerLayer(pallet, outerDiameterMm) {
-  if (!positive7(pallet.footprintLengthMm) || !positive7(pallet.footprintWidthMm) || !positive7(outerDiameterMm)) return null;
-  const n2 = Math.floor(pallet.footprintLengthMm / outerDiameterMm) * Math.floor(pallet.footprintWidthMm / outerDiameterMm);
-  return n2 > 0 ? n2 : null;
-}
-function emptyPlan(source, alarms) {
-  return {
-    source,
-    rows: [],
-    allowedDrumCodes: [],
-    totalPieces: null,
-    totalPallets: null,
-    cableWeightKg: null,
-    packingWeightKg: null,
-    palletWeightKg: null,
-    totalWeightKg: null,
-    weightComplete: false,
-    alarms,
-    refusals: [],
-    finality: "PROVISIONAL"
-  };
-}
-function buildRow(spec, totalLengthM, pallet, alarms) {
-  const { item, pieceLengthM } = spec;
-  let pieces = spec.pieces;
-  let lastPieceLengthM = null;
-  if (pieces === null && positive7(totalLengthM) && positive7(pieceLengthM)) {
-    const full = Math.floor(totalLengthM / pieceLengthM + EPS);
-    const rest = totalLengthM - full * pieceLengthM;
-    if (rest > 1e-6) {
-      pieces = full + 1;
-      lastPieceLengthM = round4(rest);
-      pushUnique(alarms, packingAlarm(PACKING_ALARM.LAST_PIECE_SHORT));
-    } else {
-      pieces = full;
-    }
-  }
-  const ppp = spec.piecesPerPallet;
-  let pallets = null;
-  let fullPallets = null;
-  let lastPalletPieces = null;
-  if (spec.packingKind === "COIL" && pieces !== null) {
-    if (positive7(ppp)) {
-      pallets = Math.ceil(pieces / ppp);
-      fullPallets = Math.floor(pieces / ppp);
-      lastPalletPieces = pieces - fullPallets * ppp;
-    } else {
-      pushUnique(alarms, packingAlarm(PACKING_ALARM.PIECES_PER_PALLET_MISSING));
-    }
-  }
-  let perLayer = null;
-  let heightFull = null;
-  let heightLast = null;
-  if (spec.packingKind === "COIL" && item && positive7(ppp)) {
-    perLayer = piecesPerLayer(pallet, item.outerDiameterMm);
-    if (perLayer === null) {
-      pushUnique(alarms, packingAlarm(PACKING_ALARM.FOOTPRINT_MISSING));
-    } else {
-      const own = pallet.ownHeightMm ?? 0;
-      if (pallet.ownHeightMm === null) pushUnique(alarms, packingAlarm(PACKING_ALARM.PALLET_HEIGHT_MISSING));
-      const height = (n2) => Math.ceil(n2 / perLayer) * item.heightMm + own;
-      if (fullPallets && fullPallets > 0) heightFull = height(ppp);
-      if (lastPalletPieces && lastPalletPieces > 0) heightLast = height(lastPalletPieces);
-      const worst = Math.max(heightFull, heightLast ?? 0);
-      if (worst > pallet.maxStackHeightMm + EPS) pushUnique(alarms, packingAlarm(PACKING_ALARM.PALLET_OVER_HEIGHT));
-    }
-  }
-  return {
-    packingKind: spec.packingKind,
-    coilType: spec.coilType,
-    code: spec.code,
-    label: spec.label,
-    pieceLengthM: pieceLengthM ?? null,
-    pieces,
-    lastPieceLengthM,
-    piecesPerPallet: positive7(ppp) ? ppp : null,
-    pallets,
-    fullPallets,
-    lastPalletPieces,
-    piecesPerLayer: perLayer,
-    loadedHeightFullMm: heightFull,
-    loadedHeightLastMm: heightLast,
-    itemEmptyWeightKg: item?.emptyWeightKg ?? null
-  };
-}
-function finishPlan(plan, line, pallet) {
-  if (plan.rows.length === 0) return plan;
-  const coilRows = plan.rows.filter((r) => r.packingKind === "COIL");
-  const alarms = plan.alarms;
-  const pieces = coilRows.reduce((sum, r) => sum + (r.pieces ?? 0), 0);
-  plan.totalPieces = coilRows.length ? pieces : null;
-  plan.totalPallets = coilRows.length && coilRows.every((r) => r.pallets !== null) ? coilRows.reduce((s2, r) => s2 + (r.pallets ?? 0), 0) : null;
-  let complete = true;
-  let cableWeight = null;
-  const perKm = line.cable.weightKgPerKm;
-  if (positive7(perKm) && positive7(line.totalLengthM)) cableWeight = round4(perKm * line.totalLengthM / 1e3);
-  else {
-    complete = false;
-    pushUnique(alarms, packingAlarm(PACKING_ALARM.CABLE_WEIGHT_MISSING));
-  }
-  let packingWeight = 0;
-  for (const r of coilRows) {
-    if (r.itemEmptyWeightKg !== null && r.pieces !== null) packingWeight += r.itemEmptyWeightKg * r.pieces;
-    else {
-      complete = false;
-      pushUnique(alarms, packingAlarm(PACKING_ALARM.ITEM_WEIGHT_MISSING));
-    }
-  }
-  let palletWeight = null;
-  if (coilRows.length) {
-    if (pallet.emptyWeightKg !== null && plan.totalPallets !== null) palletWeight = round4(pallet.emptyWeightKg * plan.totalPallets);
-    else {
-      complete = false;
-      pushUnique(alarms, packingAlarm(PACKING_ALARM.PALLET_WEIGHT_MISSING));
-    }
-  }
-  plan.cableWeightKg = cableWeight;
-  plan.packingWeightKg = coilRows.length ? round4(packingWeight) : null;
-  plan.palletWeightKg = palletWeight;
-  plan.weightComplete = complete && plan.rows.length > 0;
-  plan.totalWeightKg = plan.rows.length ? round4((cableWeight ?? 0) + (coilRows.length ? packingWeight : 0) + (palletWeight ?? 0)) : null;
-  if (positive7(pallet.maxPayloadKg) && positive7(perKm)) {
-    for (const r of coilRows) {
-      if (!positive7(r.piecesPerPallet) || !positive7(r.pieceLengthM)) continue;
-      const load = r.piecesPerPallet * (perKm * r.pieceLengthM / 1e3 + (r.itemEmptyWeightKg ?? 0));
-      if (load > pallet.maxPayloadKg + EPS) {
-        plan.refusals.push(`A full pallet of ${r.code} would carry ${round4(load, 1)} kg, over the pallet payload of ${pallet.maxPayloadKg} kg.`);
-      }
-    }
-  }
-  if (coilRows.length) {
-    if (pallet.footprintStatus === "PENDING_APPROVAL") pushUnique(alarms, packingAlarm(PACKING_ALARM.FOOTPRINT_PENDING));
-    if (!positive7(pallet.footprintLengthMm) || !positive7(pallet.footprintWidthMm)) pushUnique(alarms, packingAlarm(PACKING_ALARM.FOOTPRINT_MISSING));
-  }
-  const open = alarms.some((a) => a.level === "ALARM") || plan.refusals.length > 0;
-  plan.finality = plan.rows.length > 0 && !open && pallet.footprintStatus === "APPROVED" ? "FINAL" : "PROVISIONAL";
-  return plan;
-}
-function specFromRule(rule, pieceLengthM) {
-  const item = rule.item;
-  return {
-    packingKind: rule.packingKind,
-    coilType: rule.coilType ?? item?.itemType ?? null,
-    code: rule.packingKind === "DRUM" ? rule.drumCode ?? "" : item?.code ?? "",
-    label: rule.packingKind === "DRUM" ? `Drum ${rule.drumCode ?? ""}`.trim() : item?.label ?? "",
-    pieceLengthM,
-    pieces: null,
-    piecesPerPallet: rule.piecesPerPallet,
-    item
-  };
-}
-function distributePacking(line, rules, pallet, at2 = /* @__PURE__ */ new Date()) {
-  const match = matchPackingRules(rules, line.cable, at2);
-  const alarms = [...match.alarms];
-  const plan = emptyPlan("AUTO", alarms);
-  plan.allowedDrumCodes = [...new Set(match.rules.filter((r) => r.packingKind === "DRUM" && r.drumCode).map((r) => r.drumCode))];
-  const coilRules = match.rules.filter((r) => r.packingKind === "COIL" && r.item && positive7(r.pieceLengthM));
-  if (match.rules.length === 0) return plan;
-  if (coilRules.length === 0) return plan;
-  if (!positive7(line.cuttingLengthM)) {
-    pushUnique(alarms, packingAlarm(PACKING_ALARM.NO_CUTTING_LENGTH));
-    return plan;
-  }
-  const cut = line.cuttingLengthM;
-  let chosen = coilRules.find((r) => Math.abs(r.pieceLengthM - cut) < 1e-7);
-  if (!chosen) {
-    const fitting = coilRules.filter((r) => divides(cut, r.pieceLengthM));
-    if (fitting.length) {
-      const longest = Math.max(...fitting.map((r) => r.pieceLengthM));
-      chosen = fitting.find((r) => r.pieceLengthM === longest);
-    }
-  }
-  if (!chosen) {
-    pushUnique(alarms, packingAlarm(PACKING_ALARM.NO_PIECE_LENGTH));
-    return plan;
-  }
-  plan.rows.push(buildRow(specFromRule(chosen, chosen.pieceLengthM), line.totalLengthM, pallet, alarms));
-  return finishPlan(plan, line, pallet);
-}
-function manualPackingPlan(line, chosen, catalog, pallet) {
-  const alarms = [];
-  const plan = emptyPlan("MANUAL", alarms);
-  for (const input of chosen) {
-    if (input.packingKind === "DRUM") {
-      plan.rows.push({
-        packingKind: "DRUM",
-        coilType: null,
-        code: input.code,
-        label: input.label || `Drum ${input.code}`,
-        pieceLengthM: input.pieceLengthM ?? null,
-        pieces: input.pieces ?? null,
-        lastPieceLengthM: null,
-        piecesPerPallet: null,
-        pallets: null,
-        fullPallets: null,
-        lastPalletPieces: null,
-        piecesPerLayer: null,
-        loadedHeightFullMm: null,
-        loadedHeightLastMm: null,
-        itemEmptyWeightKg: null
-      });
-      continue;
-    }
-    const item = catalog.items.find((i) => i.code === input.code) ?? null;
-    const pieceLength = positive7(input.pieceLengthM) ? input.pieceLengthM : positive7(line.cuttingLengthM) ? line.cuttingLengthM : null;
-    const listed = catalog.rules.find(
-      (r) => r.packingKind === "COIL" && r.item?.code === input.code && positive7(r.piecesPerPallet) && pieceLength !== null && r.pieceLengthM === pieceLength
-    );
-    plan.rows.push(
-      buildRow(
-        {
-          packingKind: "COIL",
-          coilType: item?.itemType ?? input.coilType ?? null,
-          code: input.code,
-          label: item?.label ?? input.label ?? input.code,
-          pieceLengthM: pieceLength,
-          pieces: positive7(input.pieces) ? input.pieces : null,
-          piecesPerPallet: listed?.piecesPerPallet ?? null,
-          item
-        },
-        line.totalLengthM,
-        pallet,
-        alarms
-      )
-    );
-  }
-  const covered = plan.rows.filter((r) => r.packingKind === "COIL" && r.pieces !== null && r.pieceLengthM !== null).reduce((s2, r) => s2 + r.pieces * r.pieceLengthM, 0);
-  const onlyCoils = plan.rows.length > 0 && plan.rows.every((r) => r.packingKind === "COIL");
-  if (onlyCoils && positive7(line.totalLengthM) && Math.abs(covered - line.totalLengthM) > 1e-6) {
-    pushUnique(alarms, packingAlarm(PACKING_ALARM.LENGTH_DIFFERS));
-  }
-  return finishPlan(plan, line, pallet);
-}
-var EPS;
-var init_packingDistribution = __esm({
-  "src/domain/packing/packingDistribution.ts"() {
-    init_packingAlarms();
-    init_packingRuleMatch();
-    EPS = 1e-9;
-  }
-});
-
-// src/domain/packing/packingTypes.ts
-function isPackingKind(value) {
-  return typeof value === "string" && PACKING_KINDS.includes(value);
-}
-function isCoilType(value) {
-  return typeof value === "string" && COIL_TYPES.includes(value);
-}
-var PACKING_KINDS, COIL_TYPES;
-var init_packingTypes = __esm({
-  "src/domain/packing/packingTypes.ts"() {
-    PACKING_KINDS = ["DRUM", "COIL"];
-    COIL_TYPES = ["AIR_COIL", "PLASTIC_SPOOL", "CARTON_SPOOL", "PLYWOOD_SPOOL"];
-  }
-});
-
-// src/server/packing/packingCatalogRepository.ts
-function num8(value) {
-  if (value === null || value === void 0) return null;
-  const n2 = Number(value);
-  return Number.isFinite(n2) ? n2 : null;
-}
-function itemView(row2) {
-  return {
-    id: row2.id,
-    code: row2.code,
-    itemType: row2.itemType,
-    label: row2.label,
-    outerDiameterMm: Number(row2.outerDiameterMm),
-    barrelMm: num8(row2.barrelMm),
-    heightMm: Number(row2.heightMm),
-    emptyWeightKg: num8(row2.emptyWeightKg)
-  };
-}
-function ruleView(row2) {
-  return {
-    id: row2.id,
-    sourceTable: row2.sourceTable,
-    sequence: row2.sequence,
-    family: row2.family,
-    construction: row2.construction,
-    sizeLabel: row2.sizeLabel,
-    minConductorSizeMm2: num8(row2.minConductorSizeMm2),
-    maxConductorSizeMm2: num8(row2.maxConductorSizeMm2),
-    minDiameterMm: num8(row2.minDiameterMm),
-    maxDiameterMm: num8(row2.maxDiameterMm),
-    packingKind: row2.packingKind,
-    coilType: row2.coilType ?? null,
-    drumCode: row2.drumCode,
-    item: row2.packingItem ? itemView(row2.packingItem) : null,
-    pieceLengthM: num8(row2.pieceLengthM),
-    piecesPerPallet: row2.piecesPerPallet,
-    maxLengthM: num8(row2.maxLengthM),
-    maxWeightKg: num8(row2.maxWeightKg),
-    isDefault: row2.isDefault,
-    validFrom: row2.validFrom.toISOString(),
-    validTo: row2.validTo ? row2.validTo.toISOString() : null
-  };
-}
-function palletView(row2) {
-  return {
-    versionNo: row2.versionNo,
-    maxStackHeightMm: Number(row2.maxStackHeightMm),
-    footprintLengthMm: num8(row2.footprintLengthMm),
-    footprintWidthMm: num8(row2.footprintWidthMm),
-    footprintStatus: row2.footprintStatus,
-    emptyWeightKg: num8(row2.emptyWeightKg),
-    ownHeightMm: num8(row2.ownHeightMm),
-    maxPayloadKg: num8(row2.maxPayloadKg)
-  };
-}
-async function loadPackingCatalog(prisma5, options = {}) {
-  const now = options.now ?? /* @__PURE__ */ new Date();
-  const validNow = { validFrom: { lte: now }, OR: [{ validTo: null }, { validTo: { gt: now } }] };
-  const [options_, items, pallet] = await Promise.all([
-    prisma5.packingOption.findMany({
-      where: options.includeClosed ? {} : validNow,
-      include: { packingItem: true },
-      orderBy: [{ sequence: "asc" }, { createdAt: "asc" }]
-    }),
-    prisma5.packingItem.findMany({ where: options.includeClosed ? {} : validNow, orderBy: [{ itemType: "asc" }, { code: "asc" }] }),
-    prisma5.packingPalletSetting.findFirst({ where: { validTo: null }, orderBy: { versionNo: "desc" } })
-  ]);
-  return { rules: options_.map(ruleView), items: items.map(itemView), pallet: pallet ? palletView(pallet) : NO_PALLET_SETTING };
-}
-var NO_PALLET_SETTING;
-var init_packingCatalogRepository = __esm({
-  "src/server/packing/packingCatalogRepository.ts"() {
-    NO_PALLET_SETTING = {
-      versionNo: 0,
-      maxStackHeightMm: Number.POSITIVE_INFINITY,
-      footprintLengthMm: null,
-      footprintWidthMm: null,
-      footprintStatus: "PENDING_APPROVAL",
-      emptyWeightKg: null,
-      ownHeightMm: null,
-      maxPayloadKg: null
-    };
-  }
-});
-
-// src/server/packing/linePackingResolve.ts
-function packingCableFromMaster(row2) {
-  if (!row2) return {};
-  const filled = withCableConstructionFill({ ...row2, description: row2.description ?? null });
-  return {
-    family: filled.family ?? null,
-    conductor: filled.conductor ?? null,
-    conductorSize: filled.conductorSize ?? null,
-    cores: filled.cores ?? null,
-    insulation: filled.insulation ?? null,
-    sheath: filled.sheath ?? null,
-    screen: filled.screen ?? null,
-    armour: filled.armour ?? null,
-    diameterMm: num8(row2.diameter),
-    weightKgPerKm: num8(row2.weight)
-  };
-}
-function packingCableFromCustomLine(configurationPayload) {
-  const spec = readLineCableSpec(configurationPayload);
-  if (!spec) return {};
-  const p = spec.params;
-  const payload = configurationPayload && typeof configurationPayload === "object" ? configurationPayload : {};
-  return {
-    conductor: p.conductor ?? null,
-    cores: p.cores !== void 0 && p.cores !== null ? String(p.cores) : null,
-    conductorSize: p.sizeMm2 !== void 0 && p.sizeMm2 !== null ? String(p.sizeMm2) : null,
-    diameterMm: num8(p.outerDiameterMm ?? payload.outerDiameterMm),
-    weightKgPerKm: num8(p.approxWeightKgKm ?? payload.approxWeightKgKm)
-  };
-}
-function readStoredPacking(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return { source: "AUTO", rows: [] };
-  const v = value;
-  if (v.source !== "MANUAL" || !Array.isArray(v.rows)) return { source: "AUTO", rows: [] };
-  const rows = [];
-  for (const r of v.rows) {
-    if (!r || typeof r !== "object") continue;
-    const row2 = r;
-    if (!isPackingKind(row2.packingKind) || typeof row2.code !== "string") continue;
-    rows.push({
-      packingKind: row2.packingKind,
-      coilType: isCoilType(row2.coilType) ? row2.coilType : null,
-      code: row2.code,
-      label: typeof row2.label === "string" ? row2.label : null,
-      pieceLengthM: num8(row2.pieceLengthM),
-      pieces: num8(row2.pieces)
-    });
-  }
-  return rows.length ? { source: "MANUAL", rows } : { source: "AUTO", rows: [] };
-}
-function planForLine(line, catalog, now) {
-  const input = { totalLengthM: num8(line.requestedLengthMeters), cuttingLengthM: num8(line.cuttingLengthMeters), cable: line.cable };
-  const stored = readStoredPacking(line.packingPlan);
-  return stored.source === "MANUAL" ? manualPackingPlan(input, stored.rows, { rules: catalog.rules, items: catalog.items }, catalog.pallet) : distributePacking(input, catalog.rules, catalog.pallet, now);
-}
-function viewFromPlan(plan) {
-  const first = plan.rows[0] ?? null;
-  return { enabled: true, source: plan.source, plan, packingType: first?.packingKind ?? null, coilType: first?.coilType ?? null, reelCode: first?.code ?? null };
-}
-async function resolveLinePackings(prisma5, lines, now = /* @__PURE__ */ new Date()) {
-  const enabled = lines.filter((l) => l.packingEnabled);
-  const out = /* @__PURE__ */ new Map();
-  if (enabled.length === 0) return out;
-  const catalog = await loadPackingCatalog(prisma5, { now });
-  for (const line of enabled) out.set(line.id, viewFromPlan(planForLine(line, catalog, now)));
-  return out;
-}
-async function allowedDrumCodesForLine(prisma5, lineId) {
-  const line = await prisma5.commercialInquiryLine.findUnique({ where: { id: lineId }, select: { packingEnabled: true, materialNumber: true } });
-  if (!line?.packingEnabled || !line.materialNumber) return null;
-  const cable = packingCableFromMaster(await prisma5.cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: CABLE_PACKING_SELECT }));
-  const catalog = await loadPackingCatalog(prisma5);
-  const codes = matchPackingRules(catalog.rules, cable).rules.filter((r) => r.packingKind === "DRUM" && r.drumCode).map((r) => r.drumCode);
-  return codes.length ? [...new Set(codes)] : null;
-}
-var CABLE_PACKING_SELECT, PACKING_OFF;
-var init_linePackingResolve = __esm({
-  "src/server/packing/linePackingResolve.ts"() {
-    init_cableConstructionFill();
-    init_lineCableSpec();
-    init_packingDistribution();
-    init_packingRuleMatch();
-    init_packingTypes();
-    init_packingCatalogRepository();
-    CABLE_PACKING_SELECT = {
-      description: true,
-      family: true,
-      conductor: true,
-      conductorSize: true,
-      cores: true,
-      insulation: true,
-      sheath: true,
-      screen: true,
-      armour: true,
-      diameter: true,
-      weight: true
-    };
-    PACKING_OFF = { enabled: false, source: null, plan: null, packingType: null, coilType: null, reelCode: null };
   }
 });
 
@@ -46027,7 +46093,7 @@ async function getTechnicalOfficeQuotation(inquiryId, actor) {
       packingPlan: l.packingPlan,
       requestedLengthMeters: l.requestedLengthMeters,
       cuttingLengthMeters: l.cuttingLengthMeters,
-      cable: l.materialNumber ? packingCableFromMaster(byMaterial.get(l.materialNumber)) : packingCableFromCustomLine(l.configurationPayload)
+      cable: packingCableForLine(l, l.materialNumber ? byMaterial.get(l.materialNumber) : null)
     }))
   );
   const newCables = await loadPendingNewCables(inquiry, inquiry.lines.map((l) => ({ lineId: l.id, record: readLineNewCable(l.configurationPayload) })));
@@ -48103,18 +48169,22 @@ async function costPreparedLine(inquiry, line, inquiryMetadata, actor, dryRun) {
     { previewOnly: false, inquiryLineId: line.lineId }
   );
   if ("error" in request) return { reason: `costing cannot start: ${request.error}`, computed: null };
+  const packing = await packingCostingFacts(prismaOrThrow7(), line.lineId);
   const outcome = await computeInquiryLineCosting(
     request,
     actor,
     { persist: true, inquiryId: inquiry.id, inquiryLineId: line.lineId, v2Lineage: buildV2LineageStamp(line.handoff) },
     {
       inquiryMetadata,
-      drumPlanRows: line.handoff.lines.map((l, i) => ({
-        drumCode: l.drumCode,
-        numberOfDrums: l.numberOfDrums,
-        cuttingLengthM: l.cuttingLengthM,
-        standardProductionLengthM: line.drumPlan.standardLengthsM?.[i] ?? null
-      })),
+      drumPlanRows: drumRowsForCosting(
+        packing,
+        line.handoff.lines.map((l, i) => ({
+          drumCode: l.drumCode,
+          numberOfDrums: l.numberOfDrums,
+          cuttingLengthM: l.cuttingLengthM,
+          standardProductionLengthM: line.drumPlan.standardLengthsM?.[i] ?? null
+        }))
+      ),
       dryRun
     }
   );
@@ -48401,6 +48471,7 @@ var init_quotationFlowCostingDone = __esm({
     init_serverAudit();
     init_lineScopedRecordId();
     init_v2DrumPlanRepository();
+    init_linePackingCosting();
     init_importedCableCalculationEvidence();
     init_v2CableConfigurationService();
     init_v2CuttingLengthService();
@@ -74342,6 +74413,8 @@ async function takeQuotationSalesOwnership(inquiryId, actor) {
 init_legacyInquiryNumber();
 
 // src/server/costingPreviewService.ts
+init_db();
+init_linePackingCosting();
 init_quotationFlow();
 init_v2InquiryWorkflow();
 init_currencyConversion();
@@ -74547,6 +74620,14 @@ async function getCostingPreview(inquiryId, actor) {
   const version = await loadVersionWithCosting(inquiryId, actor);
   const checks = await dryRunCostingDone({ id: version.id, inquiryNumber: version.inquiryNumber }, actor);
   const lines = checks.lines.map((l) => previewLine(l, checks.inquiryMetadata ?? version.commercialMetadata));
+  const prisma5 = getPrisma();
+  if (prisma5) {
+    for (const line of lines) {
+      if (!line.lineId) continue;
+      const notes = await packingPreviewWarnings(prisma5, line.lineId);
+      if (notes.length) line.warnings = Array.from(/* @__PURE__ */ new Set([...line.warnings, ...notes]));
+    }
+  }
   const costed = checks.lines.filter((l) => l.computed && !l.reason).map((l) => l.computed);
   const { total, complete } = costPreviewTotal(lines, checks.quotationRefusal);
   return {
@@ -74936,7 +75017,7 @@ async function loadLine(inquiryId, lineId) {
   const prisma5 = requirePrisma47();
   const line = await prisma5.commercialInquiryLine.findFirst({
     where: { id: lineId, inquiry: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] } },
-    select: { id: true, inquiryId: true, lineNumber: true, materialNumber: true, packingEnabled: true, packingPlan: true, requestedLengthMeters: true, cuttingLengthMeters: true }
+    select: { id: true, inquiryId: true, lineNumber: true, materialNumber: true, configurationPayload: true, packingEnabled: true, packingPlan: true, requestedLengthMeters: true, cuttingLengthMeters: true }
   });
   if (!line) throw new QuotationFlowError("That cable line is not on this quotation.", "NOT_FOUND");
   return line;
@@ -74945,6 +75026,7 @@ async function checkedManualRows(raw) {
   if (!Array.isArray(raw)) return fail14("Packing rows must be a list.");
   const prisma5 = requirePrisma47();
   const rows = [];
+  const several = raw.length > 1;
   for (const [i, r] of raw.entries()) {
     const at2 = `Packing row ${i + 1}`;
     const row2 = r && typeof r === "object" ? r : {};
@@ -74954,6 +75036,7 @@ async function checkedManualRows(raw) {
     if (!code) return fail14(`${at2}: choose a ${kind === "DRUM" ? "drum" : "spool or coil"}.`);
     const pieces = row2.pieces === void 0 || row2.pieces === null || row2.pieces === "" ? null : Number(row2.pieces);
     if (pieces !== null && (!Number.isInteger(pieces) || pieces <= 0)) return fail14(`${at2}: the number of pieces must be a whole number above zero.`);
+    if (several && kind === "COIL" && pieces === null) return fail14(`${at2}: when the packing has more than one row, say how many pieces this spool or coil row holds.`);
     const pieceLength = row2.pieceLengthM === void 0 || row2.pieceLengthM === null || row2.pieceLengthM === "" ? null : Number(row2.pieceLengthM);
     if (pieceLength !== null && !(Number.isFinite(pieceLength) && pieceLength > 0)) return fail14(`${at2}: the piece length must be a number above zero.`);
     if (kind === "DRUM") {
@@ -74988,7 +75071,7 @@ async function setTechnicalLinePacking(inquiryId, lineId, body2, actor) {
     loadPackingCatalog(prisma5),
     line.materialNumber ? prisma5.cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: CABLE_PACKING_SELECT }) : Promise.resolve(null)
   ]);
-  const plan = planForLine({ id: line.id, packingEnabled: true, packingPlan: stored, requestedLengthMeters: line.requestedLengthMeters, cuttingLengthMeters: line.cuttingLengthMeters, cable: packingCableFromMaster(cableRow) }, catalog, /* @__PURE__ */ new Date());
+  const plan = planForLine({ id: line.id, packingEnabled: true, packingPlan: stored, requestedLengthMeters: line.requestedLengthMeters, cuttingLengthMeters: line.cuttingLengthMeters, cable: packingCableForLine(line, cableRow) }, catalog, /* @__PURE__ */ new Date());
   if (plan.refusals.length) throw new QuotationFlowError(plan.refusals.join(" "), "VALIDATION_FAILED");
   const view = viewFromPlan(plan);
   await prisma5.commercialInquiryLine.update({
@@ -105120,16 +105203,16 @@ function containerVersionView(row2) {
     status: row2.status,
     validFrom: row2.validFrom ? row2.validFrom.toISOString() : null,
     validTo: row2.validTo ? row2.validTo.toISOString() : null,
-    payloadKg: num8(row2.payloadKg),
-    internalLengthMm: num8(row2.internalLengthMm),
-    internalWidthMm: num8(row2.internalWidthMm),
-    internalHeightMm: num8(row2.internalHeightMm),
-    doorWidthMm: num8(row2.doorWidthMm),
-    doorHeightMm: num8(row2.doorHeightMm),
-    loadingClearanceMm: num8(row2.loadingClearanceMm),
-    floorUniformLoadRating: num8(row2.floorUniformLoadRating),
+    payloadKg: num6(row2.payloadKg),
+    internalLengthMm: num6(row2.internalLengthMm),
+    internalWidthMm: num6(row2.internalWidthMm),
+    internalHeightMm: num6(row2.internalHeightMm),
+    doorWidthMm: num6(row2.doorWidthMm),
+    doorHeightMm: num6(row2.doorHeightMm),
+    loadingClearanceMm: num6(row2.loadingClearanceMm),
+    floorUniformLoadRating: num6(row2.floorUniformLoadRating),
     floorUniformLoadUnit: row2.floorUniformLoadUnit,
-    floorConcentratedLoadRating: num8(row2.floorConcentratedLoadRating),
+    floorConcentratedLoadRating: num6(row2.floorConcentratedLoadRating),
     floorConcentratedLoadUnit: row2.floorConcentratedLoadUnit,
     loadTestBasis: row2.loadTestBasis,
     concentratedLoadMethodRef: row2.concentratedLoadMethodRef,
@@ -105224,6 +105307,7 @@ async function retireContainerSafetyVersion(typeCode, versionNo2, actor) {
 }
 
 // src/server/packing/drumSafetyService.ts
+var import_client29 = require("@prisma/client");
 init_domainError();
 init_serverAudit();
 init_packingCatalogRepository();
@@ -105239,7 +105323,7 @@ function drumVersionView(row2) {
     manufacturerModel: row2.manufacturerModel,
     stackingInstructionRef: row2.stackingInstructionRef,
     stackingPermitted: row2.stackingPermitted,
-    maxVerticalLoadKg: num8(row2.maxVerticalLoadKg),
+    maxVerticalLoadKg: num6(row2.maxVerticalLoadKg),
     supportArrangement: row2.supportArrangement,
     permittedOrientations: Array.isArray(row2.permittedOrientations) ? row2.permittedOrientations : null,
     maxTiers: row2.maxTiers,
@@ -105259,9 +105343,10 @@ function versionData2(data) {
     stackingPermitted: data.stackingPermitted,
     maxVerticalLoadKg: data.maxVerticalLoadKg,
     supportArrangement: data.supportArrangement,
-    permittedOrientations: data.permittedOrientations ?? void 0,
+    // Empty = not entered: stored as a database null, so a draft edit can clear a list it had.
+    permittedOrientations: data.permittedOrientations ?? import_client29.Prisma.DbNull,
     maxTiers: data.maxTiers,
-    canBeStackedOn: data.canBeStackedOn ?? void 0,
+    canBeStackedOn: data.canBeStackedOn ?? import_client29.Prisma.DbNull,
     approvedSecuringMethod: data.approvedSecuringMethod,
     validFrom: data.validFrom ? new Date(data.validFrom) : null,
     validTo: data.validTo ? new Date(data.validTo) : null
@@ -105286,8 +105371,8 @@ async function listDrumSafety(actor) {
       drumCode: d.drumCode,
       drumType: d.drumType,
       description: d.description,
-      flangeMm: num8(d.flange),
-      outerWidthMm: num8(d.outerWidth),
+      flangeMm: num6(d.flange),
+      outerWidthMm: num6(d.outerWidth),
       versions: (byCode.get(d.drumCode)?.versions ?? []).map(drumVersionView)
     }))
   };
@@ -105586,9 +105671,14 @@ async function savePackingItem(raw, actor) {
   const prisma5 = requirePrisma47();
   return prisma5.$transaction(async (tx) => {
     const existing = await tx.packingItem.findUnique({ where: { code: v.code } });
-    if (existing && existing.itemType !== v.itemType) {
-      const used = await tx.packingOption.count({ where: { packingItemId: existing.id } });
-      if (used > 0) throw issue("CONFLICT", `${v.code} is used by packing rules: its type cannot change.`);
+    if (existing) {
+      const sameNumber = (a, b) => a === null || a === void 0 ? b === null : b !== null && Math.abs(Number(a) - b) < 1e-9;
+      const typeChanged = existing.itemType !== v.itemType;
+      const sizeChanged = !sameNumber(existing.outerDiameterMm, v.outerDiameterMm) || !sameNumber(existing.barrelMm, v.barrelMm) || !sameNumber(existing.heightMm, v.heightMm);
+      if (typeChanged || sizeChanged) {
+        const used = await tx.packingOption.count({ where: { packingItemId: existing.id } });
+        if (used > 0) throw issue("CONFLICT", `${v.code} is used by packing rules: its ${typeChanged ? "type" : "size (outer diameter, barrel and height)"} cannot change. Its label and empty weight can.`);
+      }
     }
     const data = { itemType: v.itemType, label: v.label, outerDiameterMm: v.outerDiameterMm, barrelMm: v.barrelMm, heightMm: v.heightMm, emptyWeightKg: v.emptyWeightKg };
     const row2 = existing ? await tx.packingItem.update({ where: { code: v.code }, data }) : await tx.packingItem.create({ data: { code: v.code, ...data, createdBy: actor.id ?? null } });
