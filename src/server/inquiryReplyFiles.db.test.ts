@@ -11,7 +11,7 @@ import { inquiryFileViewerOf } from '../domain/inquiryFileVisibility';
 import { INITIAL_ROLES, PERMISSION_CATALOG, permissionCode } from '../domain/permissionCatalog';
 import { deriveLegacyPermissions } from '../domain/rbacCompatibility';
 import { signTestToken, type RequestActor } from './auth';
-import { getInquiryById, listInquiryAttachments } from './commercialRepository';
+import { calculateInquiryCost, getInquiryById, listInquiryAttachments, reorderInquiryLines } from './commercialRepository';
 import { inquiriesRouter } from './commercialRoutes';
 import { customerPortalRouter } from './customerPortalRoutes';
 import { getPrisma } from './db';
@@ -131,6 +131,20 @@ describe('R13-5: the inquiry reply lists files by the same rule as the file list
     assert.ok(!names(after).includes(FILES.internal));
     assert.deepEqual(ids(after), ids(await listFiles(customer)));
     await prisma.commercialQuotation.deleteMany({ where: { inquiryId } });
+  });
+
+  it('the other replies that go back to the Sales screen carry the same files as the file list: reorder the cables and Calculate', async () => {
+    const lineId = (await getPrisma()!.commercialInquiryLine.findFirstOrThrow({ where: { inquiryId } })).id;
+    const reordered = (await reorderInquiryLines(inquiryId, [lineId], rep)) as { attachments: Array<{ id: string; fileName: string }> };
+    assert.deepEqual(names(reordered.attachments), [FILES.salesShared, FILES.toShared].sort(), 'not an empty list, and not the Internal file');
+    assert.deepEqual(ids(reordered.attachments), ids(await listFiles(rep)));
+    const calculated = await calculateInquiryCost(inquiryId, rep).then((r) => r, (e: Error) => e);
+    if (calculated instanceof Error) {
+      // The fixture cable has no costing data; the reply of a refused calculation carries no inquiry. Say so rather than pass quietly.
+      assert.fail(`calculateInquiryCost refused the fixture: ${calculated.message}`);
+    }
+    const inquiry = (calculated as { inquiry?: { attachments: Array<{ id: string; fileName: string }> } }).inquiry ?? (calculated as unknown as { attachments: Array<{ id: string; fileName: string }> });
+    assert.deepEqual(ids(inquiry.attachments), ids(await listFiles(rep)));
   });
 
   it('negative: a reader who is given no viewer gets no files at all (it fails closed), and the viewer comes from the actor', async () => {

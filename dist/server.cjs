@@ -42485,7 +42485,7 @@ async function submitInquiry(inquiryId, actor) {
   if (isV2InquiryMetadata(inquiry.commercialMetadata)) {
     const { submitV2Inquiry: submitV2Inquiry2 } = await Promise.resolve().then(() => (init_v2InquiryConfigurationRepository(), v2InquiryConfigurationRepository_exports));
     await submitV2Inquiry2(inquiry.id, actor);
-    return getInquiryById(inquiry.id);
+    return getInquiryById(inquiry.id, inquiryFileViewerOf(actor));
   }
   if (inquiry.lines.length === 0) {
     const err = new Error("Cannot submit an inquiry with zero line items.");
@@ -42601,7 +42601,7 @@ async function sendInquiryToSales(inquiryId, input, actor) {
   const fulfillmentType = input.fulfillmentType === "SALES_AGREEMENT" ? "SALES_AGREEMENT" : "DIRECT_ORDER";
   const existingMeta = found.commercialMetadata || {};
   if (existingMeta.submittedToSales === true) {
-    return { inquiry: await getInquiryById(found.id), alreadySent: true };
+    return { inquiry: await getInquiryById(found.id, inquiryFileViewerOf(actor)), alreadySent: true };
   }
   if (found.lines.length === 0) {
     const err = new Error("Add at least one cable line before sending the inquiry to Sales.");
@@ -42679,7 +42679,7 @@ async function sendInquiryToSales(inquiryId, input, actor) {
     customerName: found.customerName,
     customerMasterId: found.customerMasterId
   });
-  return { inquiry: await getInquiryById(found.id), alreadySent: false, notification };
+  return { inquiry: await getInquiryById(found.id, inquiryFileViewerOf(actor)), alreadySent: false, notification };
 }
 async function loadMutableInquiry(inquiryId, actor) {
   const prisma5 = requirePrisma35();
@@ -43617,7 +43617,7 @@ async function reorderInquiryLines(inquiryId, lineIdsInOrder, actor) {
       })
     )
   );
-  return getInquiryById(inquiry.id);
+  return getInquiryById(inquiry.id, inquiryFileViewerOf(actor));
 }
 async function createQuotationFromInquiry(input, actor) {
   const prisma5 = requirePrisma35();
@@ -44135,7 +44135,7 @@ async function calculateInquiryCost(inquiryId, actor, options) {
       });
     }
   }
-  const refreshed = await getInquiryById(inquiry.id);
+  const refreshed = await getInquiryById(inquiry.id, inquiryFileViewerOf(actor));
   if (getInquiryProcessCode(inquiry) === "VIP_FAST_TRACK") {
     await noteVipFastTrackWorkflowBoundary(
       { id: inquiry.id, inquiryNumber: inquiry.inquiryNumber },
