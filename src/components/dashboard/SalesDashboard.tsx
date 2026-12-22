@@ -60,6 +60,11 @@ export const SalesDashboard: React.FC = () => {
       note={dashboardNote}
       attention={d ? d.attention.map((a) => ({ ...a, onPick: () => go(a.key) })) : null}
     >
+      {d?.regionCoverageWarning && (
+        <p role="alert" className="border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-900" data-testid="region-coverage-warning">
+          {d.regionCoverageWarning}
+        </p>
+      )}
       {d && d.noRegionAssigned && (
         <section className="eq-panel p-4" aria-label="No region assigned" data-testid="sales-no-region">
           <p className="text-[13px] text-slate-700">No region is assigned to you yet.</p>

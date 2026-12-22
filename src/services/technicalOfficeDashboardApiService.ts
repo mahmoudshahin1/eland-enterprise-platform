@@ -249,6 +249,8 @@ export interface SalesDashboard {
   scope: 'mine' | 'team';
   /** D8: a Sales manager with no team/region membership and no Head of Sales flag — nothing to show. */
   noRegionAssigned: boolean;
+  /** R13-5: set for an administrator when a region has no active Sales Manager; null otherwise. */
+  regionCoverageWarning?: string | null;
   totals: {
     open: number;
     drafts: number;

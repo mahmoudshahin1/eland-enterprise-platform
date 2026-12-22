@@ -51,3 +51,16 @@ describe('inquiryLineAttachments', () => {
     );
   });
 });
+
+import { lineHasEngineerTechnicalOffer, ATTACHMENT_SOURCE_CABLE_MASTER, ATTACHMENT_SOURCE_MANUAL } from './inquiryLineAttachments';
+
+describe('R13-5 coverage', () => {
+  it('an uploaded technical offer covers the cable; the system sheet does not', () => {
+  assert.equal(lineHasEngineerTechnicalOffer([{ kind: 'TECHNICAL_OFFER', source: ATTACHMENT_SOURCE_MANUAL }]), true);
+  assert.equal(lineHasEngineerTechnicalOffer([{ kind: 'TECHNICAL_OFFER', source: 'SYSTEM_TDS' }]), false);
+  assert.equal(lineHasEngineerTechnicalOffer([{ kind: 'TECHNICAL_OFFER', source: ATTACHMENT_SOURCE_CABLE_MASTER }]), false);
+  assert.equal(lineHasEngineerTechnicalOffer([{ kind: 'COSTING_TECHNICAL_SHEET', source: ATTACHMENT_SOURCE_MANUAL }]), false);
+  assert.equal(lineHasEngineerTechnicalOffer([]), false);
+  assert.equal(lineHasEngineerTechnicalOffer(null), false);
+});
+});

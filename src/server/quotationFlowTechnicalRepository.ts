@@ -41,6 +41,7 @@ import { cableVisibilityWhere } from '../domain/cableVisibility';
 import type { Prisma } from '@prisma/client';
 import { lookupAdverseCable, adverseCableSourceEnabled } from './integrations/adverseCableSource';
 import type { UpdateInquiryLineInput } from '../domain/commercialDomain';
+import { precheckTechnicalOfferRole, requireTechnicalOfferWriter } from './technicalOfferAccess';
 import {
   CONTAINER_STUDY_STAMP_KEY,
   fingerprintLine,
@@ -894,8 +895,10 @@ export async function recalculateTechnicalOfficeQuotation(inquiryId: string, act
 }
 
 export async function uploadTechnicalOffer(inquiryId: string, lineId: string, body: Record<string, unknown>, actor: RequestActor) {
-  requireEngineer(actor);
+  precheckTechnicalOfferRole(actor);
   const line = await assertLineOfInquiry(inquiryId, lineId);
+  // The Technical Office, or Costing when an approved Urgent request deferred the upload; either way the owner only.
+  const writer = await requireTechnicalOfferWriter(actor, line.inquiryId);
   assertWritable(line.inquiry, actor);
   await upsertInquiryLineAttachment(
     lineId,
@@ -906,17 +909,19 @@ export async function uploadTechnicalOffer(inquiryId: string, lineId: string, bo
       contentBase64: String(body.contentBase64 || ''),
       source: 'MANUAL_UPLOAD',
     },
-    actor
+    actor,
+    { roleChecked: writer === 'COSTING_FOR_URGENT' }
   );
   await recordTechnicalActivity(line.inquiryId, actor, 'TDS_UPLOADED', `Line ${line.lineNumber}: technical offer ${String(body.fileName || '')} uploaded.`);
   return getTechnicalOfficeQuotation(line.inquiryId, actor);
 }
 
 export async function removeTechnicalOffer(inquiryId: string, lineId: string, attachmentId: string, actor: RequestActor) {
-  requireEngineer(actor);
+  precheckTechnicalOfferRole(actor);
   const line = await assertLineOfInquiry(inquiryId, lineId);
+  const writer = await requireTechnicalOfferWriter(actor, line.inquiryId);
   assertWritable(line.inquiry, actor);
-  await deleteInquiryLineAttachment(lineId, attachmentId, actor, LINE_ATTACHMENT_KIND_TECHNICAL_OFFER);
+  await deleteInquiryLineAttachment(lineId, attachmentId, actor, LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, { roleChecked: writer === 'COSTING_FOR_URGENT' });
   await recordTechnicalActivity(line.inquiryId, actor, 'TDS_REMOVED', `Line ${line.lineNumber}: technical offer removed.`);
   return getTechnicalOfficeQuotation(line.inquiryId, actor);
 }

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { RegionCoverageBanner } from './RegionCoverageBanner';
 import { useAuth } from '../../context/AuthContext';
 import { readAccessToken } from '../../auth/tokenStorage';
 import {
@@ -433,6 +434,7 @@ export const AdministrationHub: React.FC = () => {
 
       {tab === 'users' && (
         <div className="space-y-4">
+          <RegionCoverageBanner token={token} reloadKey={users.filter((u) => (u as { isActive?: boolean }).isActive !== false).length} />
           <div className="bg-white rounded-none border border-slate-200 p-4 flex flex-wrap gap-2 items-center">
             <div className="relative">
               <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />

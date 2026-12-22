@@ -614,3 +614,8 @@ src/server/salesScopeBothRouteSets.db.test.ts
 src/server/salesApprovalQueue.db.test.ts
 src/server/planningWriteRoutes.db.test.ts
 src/components/quotation-flow/WorkflowScreens.dom.test.tsx
+src/domain/urgentRequest.test.ts
+src/domain/inquiryFileVisibility.test.ts
+src/server/urgentRequest.db.test.ts
+src/server/urgentRoutes.db.test.ts
+src/components/quotation-flow/UrgentAndFiles.dom.test.tsx

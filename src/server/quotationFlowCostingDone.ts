@@ -702,6 +702,21 @@ function costingLockRefusal(_computed: ComputedInquiryLineCosting): string | nul
   return null;
 }
 
+/**
+ * R13-5: the existing per-line Costing check (prepareLine), run on its own and writing nothing, for the Urgent release
+ * rule. No criterion is added: a line is named here exactly when Costing done would refuse it with the same text.
+ */
+export async function costingReadinessRefusals(version: { id: string; inquiryNumber: string }, actor: RequestActor): Promise<CostingDoneRefusal[]> {
+  const lines = await loadCostingLines(prismaOrThrow(), version.id);
+  if (lines.length === 0) return [{ lineNumber: 0, reason: NO_CABLES_TO_COST }];
+  const refusals: CostingDoneRefusal[] = [];
+  for (const line of lines) {
+    const outcome = await prepareLine(version.inquiryNumber, line, actor);
+    if ('refusal' in outcome) refusals.push({ lineNumber: line.lineNumber, reason: outcome.refusal });
+  }
+  return refusals;
+}
+
 /** One line as the Costing done checks saw it. */
 export interface CheckedCostingDoneLine {
   lineId: string;

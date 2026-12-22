@@ -42,7 +42,7 @@ export function attachmentSummary(row: {
   };
 }
 
-export function decodeAttachmentContent(contentBase64: string): Buffer {
+export function decodeAttachmentContent(contentBase64: string, maxBytes: number = MAX_ATTACHMENT_BYTES): Buffer {
   const raw = (contentBase64 || '').replace(/^data:[^;]+;base64,/, '');
   const content = Buffer.from(raw, 'base64');
   if (!content.length) {
@@ -50,8 +50,8 @@ export function decodeAttachmentContent(contentBase64: string): Buffer {
     (err as Error & { code: string }).code = 'INVALID_REQUEST_INPUTS';
     throw err;
   }
-  if (content.length > MAX_ATTACHMENT_BYTES) {
-    const err = new Error('Attachment exceeds 8 MB.');
+  if (content.length > maxBytes) {
+    const err = new Error(`Attachment exceeds ${Math.round(maxBytes / (1024 * 1024))} MB.`);
     (err as Error & { code: string }).code = 'INVALID_REQUEST_INPUTS';
     throw err;
   }
@@ -249,12 +249,18 @@ async function assertLineVersionWritable(inquiryLineId: string, actor?: RequestA
   if (line?.inquiry) assertInquiryVersionWritable(line.inquiry, actor);
 }
 
+/** `roleChecked`: the caller already decided this actor may write (Costing for an approved Urgent request); the ownership lock below still applies. */
+export interface AttachmentWriteOptions {
+  roleChecked?: boolean;
+}
+
 export async function upsertInquiryLineAttachment(
   inquiryLineId: string,
   input: { kind: string; fileName: string; mimeType?: string; contentBase64: string; source?: string },
-  actor: RequestActor
+  actor: RequestActor,
+  options: AttachmentWriteOptions = {}
 ) {
-  assertCanProcessTechnicalOffice(actor);
+  if (!options.roleChecked) assertCanProcessTechnicalOffice(actor);
   await assertLineVersionWritable(inquiryLineId, actor);
   const prisma = requirePrisma();
   const kind = (input.kind || LINE_ATTACHMENT_KIND_TECHNICAL_OFFER).trim();
@@ -302,8 +308,12 @@ export async function upsertInquiryLineAttachment(
  * Stores an uploaded file once and returns a reference several lines can point at (one customer file that
  * holds many cables), so its bytes are not copied onto every line.
  */
-export async function storeInquiryLineFile(input: { fileName: string; mimeType?: string; contentBase64: string }, actor: RequestActor) {
-  assertCanProcessTechnicalOffice(actor);
+export async function storeInquiryLineFile(
+  input: { fileName: string; mimeType?: string; contentBase64: string },
+  actor: RequestActor,
+  options: AttachmentWriteOptions & { maxBytes?: number } = {}
+) {
+  if (!options.roleChecked) assertCanProcessTechnicalOffice(actor);
   const fileName = (input.fileName || '').trim();
   if (!fileName) {
     const err = new Error('fileName is required.');
@@ -311,7 +321,7 @@ export async function storeInquiryLineFile(input: { fileName: string; mimeType?:
     throw err;
   }
   const mimeType = input.mimeType?.trim() || 'application/octet-stream';
-  const content = decodeAttachmentContent(input.contentBase64);
+  const content = decodeAttachmentContent(input.contentBase64, options.maxBytes);
   const stored = await writeStoredFile(actor, { fileName, mimeType, content });
   return { storedFileId: stored.id, fileName, mimeType, byteSize: content.length };
 }
@@ -320,9 +330,10 @@ export async function storeInquiryLineFile(input: { fileName: string; mimeType?:
 export async function attachStoredFileToInquiryLine(
   inquiryLineId: string,
   input: { kind: string; storedFileId: string; fileName: string; mimeType: string; byteSize: number; source?: string },
-  actor: RequestActor
+  actor: RequestActor,
+  options: AttachmentWriteOptions = {}
 ) {
-  assertCanProcessTechnicalOffice(actor);
+  if (!options.roleChecked) assertCanProcessTechnicalOffice(actor);
   await assertLineVersionWritable(inquiryLineId, actor);
   const prisma = requirePrisma();
   const data = {
@@ -370,9 +381,10 @@ export async function deleteInquiryLineAttachment(
   inquiryLineId: string,
   attachmentId: string,
   actor: RequestActor,
-  expectedKind?: string
+  expectedKind?: string,
+  options: AttachmentWriteOptions = {}
 ) {
-  assertCanProcessTechnicalOffice(actor);
+  if (!options.roleChecked) assertCanProcessTechnicalOffice(actor);
   await assertLineVersionWritable(inquiryLineId, actor);
   const prisma = requirePrisma();
   const existing = await prisma.commercialInquiryLineAttachment.findFirst({

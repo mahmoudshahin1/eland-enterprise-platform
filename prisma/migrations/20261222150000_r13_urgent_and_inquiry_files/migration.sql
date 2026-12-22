@@ -2,6 +2,7 @@
 -- Additive. ROLLBACK (manual; nothing reads these before this step's code):
 --   DROP TABLE "InquiryUrgentRequest";
 --   ALTER TABLE "CommercialInquiryAttachment" DROP COLUMN "visibility", DROP COLUMN "uploadedByDepartment";
+--   ALTER TABLE "CommercialInquiryLineAttachment" DROP COLUMN "pageFrom", DROP COLUMN "pageTo";
 
 CREATE TABLE "InquiryUrgentRequest" (
   "id" TEXT NOT NULL,
@@ -23,3 +24,8 @@ CREATE INDEX "InquiryUrgentRequest_status_region_idx" ON "InquiryUrgentRequest"(
 ALTER TABLE "CommercialInquiryAttachment"
   ADD COLUMN "visibility" TEXT NOT NULL DEFAULT 'SALES_AND_CUSTOMER',
   ADD COLUMN "uploadedByDepartment" TEXT;
+
+-- One combined Technical Offer PDF is stored once and linked to each chosen cable; these keep the cable's pages in it.
+ALTER TABLE "CommercialInquiryLineAttachment"
+  ADD COLUMN "pageFrom" INTEGER,
+  ADD COLUMN "pageTo" INTEGER;

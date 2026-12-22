@@ -62,6 +62,16 @@ import {
 } from '../domain/inquiryPortalLifecycle';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
 import { assertInquiryVersionWritable, assertVersionPriceable, quotationFlowLockedReason } from './inquiryVersionGuard';
+import {
+  DEFAULT_INQUIRY_FILE_VISIBILITY,
+  inquiryFileDepartmentOf,
+  inquiryFileViewerOf,
+  inquiryFileVisibleTo,
+  isInquiryFileVisibilityValue,
+  mayChooseFileVisibility,
+  mayRemoveInquiryFile,
+  type InquiryFileVisibilityValue,
+} from '../domain/inquiryFileVisibility';
 import { FLOW_LOCK_META_KEY } from '../domain/quotationFlow';
 import { INQUIRY_LOCKED_LINE, inquiryEditBlockedReason } from '../domain/inquiryVersioning';
 import { lookupCustomerMasterId, resolveCustomerMasterIdForActor, assertCustomerBusinessScope } from './customerScope';
@@ -3141,16 +3151,25 @@ export async function listInquiryAttachments(inquiryId: string, actor: RequestAc
     throw err;
   }
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
-  return prisma.commercialInquiryAttachment.findMany({
+  const rows = await prisma.commercialInquiryAttachment.findMany({
     where: { inquiryId: inquiry.id },
     orderBy: { createdAt: 'desc' },
-    select: { id: true, fileName: true, mimeType: true, byteSize: true, uploadedBy: true, createdAt: true },
+    select: { id: true, fileName: true, mimeType: true, byteSize: true, uploadedBy: true, createdAt: true, visibility: true, uploadedByDepartment: true },
   });
+  // R13-5: INTERNAL files stay on the technical path; a customer sees Technical Office / Costing files after Sales issued.
+  const viewer = inquiryFileViewerOf(actor);
+  if (viewer === 'STAFF') return rows;
+  const context = { salesIssued: await inquiryIssuedBySales(inquiry.id) };
+  return rows.filter((row) => inquiryFileVisibleTo(row, viewer, context));
+}
+
+async function inquiryIssuedBySales(inquiryId: string): Promise<boolean> {
+  return (await requirePrisma().commercialQuotation.count({ where: { inquiryId, issuedAt: { not: null } } })) > 0;
 }
 
 export async function addInquiryAttachment(
   inquiryId: string,
-  input: { fileName: string; mimeType?: string; contentBase64: string },
+  input: { fileName: string; mimeType?: string; contentBase64: string; visibility?: unknown },
   actor: RequestActor
 ) {
   const prisma = requirePrisma();
@@ -3169,6 +3188,22 @@ export async function addInquiryAttachment(
     const err = new Error('fileName is required.');
     (err as Error & { code: string }).code = 'INVALID_REQUEST_INPUTS';
     throw err;
+  }
+  // R13-5: the Technical Office and Costing choose who sees a file; Sales and the customer's files are visible as before.
+  const department = inquiryFileDepartmentOf(actor);
+  let visibility: InquiryFileVisibilityValue = DEFAULT_INQUIRY_FILE_VISIBILITY;
+  if (input.visibility !== undefined && input.visibility !== null && input.visibility !== '') {
+    if (!isInquiryFileVisibilityValue(input.visibility)) {
+      const err = new Error('Visibility must be INTERNAL or SALES_AND_CUSTOMER.');
+      (err as Error & { code: string }).code = 'INVALID_REQUEST_INPUTS';
+      throw err;
+    }
+    if (!mayChooseFileVisibility(department) && input.visibility !== DEFAULT_INQUIRY_FILE_VISIBILITY) {
+      const err = new Error('Only the Technical Office and Costing choose who sees a file.');
+      (err as Error & { code: string }).code = 'UNAUTHORIZED';
+      throw err;
+    }
+    visibility = input.visibility;
   }
   const raw = (input.contentBase64 || '').replace(/^data:[^;]+;base64,/, '');
   const content = Buffer.from(raw, 'base64');
@@ -3197,6 +3232,8 @@ export async function addInquiryAttachment(
       content: null,
       storedFileId: stored.id,
       uploadedBy: actor.name || actor.email || actor.id,
+      visibility,
+      uploadedByDepartment: department,
     },
   });
   appendAudit({
@@ -3214,6 +3251,8 @@ export async function addInquiryAttachment(
     byteSize: row.byteSize,
     uploadedBy: row.uploadedBy,
     createdAt: row.createdAt,
+    visibility: row.visibility,
+    uploadedByDepartment: row.uploadedByDepartment,
   };
 }
 
@@ -3231,7 +3270,9 @@ export async function getInquiryAttachmentContent(inquiryId: string, attachmentI
   const row = await prisma.commercialInquiryAttachment.findFirst({
     where: { id: attachmentId, inquiryId: inquiry.id },
   });
-  if (!row) {
+  // A file this actor may not see answers exactly like a file that is not there.
+  const viewer = inquiryFileViewerOf(actor);
+  if (!row || (viewer !== 'STAFF' && !inquiryFileVisibleTo(row, viewer, { salesIssued: await inquiryIssuedBySales(inquiry.id) }))) {
     const err = new Error('Attachment not found.');
     (err as Error & { code: string }).code = 'NOT_FOUND';
     throw err;
@@ -3252,17 +3293,32 @@ export async function deleteInquiryAttachment(inquiryId: string, attachmentId: s
   }
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
   assertInquiryVersionWritable(inquiry, actor);
-  if (inquiry.status !== 'DRAFT' && inquiry.status !== 'UNDER_REVIEW') {
-    const err = new Error('Attachments can only be deleted while the inquiry is editable.');
-    (err as Error & { code: string }).code = 'INVALID_STATE';
-    throw err;
-  }
   const existing = await prisma.commercialInquiryAttachment.findFirst({
     where: { id: attachmentId, inquiryId: inquiry.id },
   });
   if (!existing) {
     const err = new Error('Attachment not found.');
     (err as Error & { code: string }).code = 'NOT_FOUND';
+    throw err;
+  }
+  const viewer = inquiryFileViewerOf(actor);
+  if (viewer !== 'STAFF' && !inquiryFileVisibleTo(existing, viewer, { salesIssued: await inquiryIssuedBySales(inquiry.id) })) {
+    const err = new Error('Attachment not found.');
+    (err as Error & { code: string }).code = 'NOT_FOUND';
+    throw err;
+  }
+  const department = inquiryFileDepartmentOf(actor);
+  const staffFile = existing.uploadedByDepartment === 'TECHNICAL_OFFICE' || existing.uploadedByDepartment === 'COSTING' || existing.uploadedByDepartment === 'ADMIN';
+  if (!mayRemoveInquiryFile(existing, department)) {
+    const err = new Error('Only the department that uploaded this file can remove it.');
+    (err as Error & { code: string }).code = 'UNAUTHORIZED';
+    throw err;
+  }
+  // A file the Technical Office or Costing added is taken down while that department owns the quotation (the ownership
+  // check above); Sales and customer files keep the rule that they go while the inquiry is still editable.
+  if (!staffFile && inquiry.status !== 'DRAFT' && inquiry.status !== 'UNDER_REVIEW') {
+    const err = new Error('Attachments can only be deleted while the inquiry is editable.');
+    (err as Error & { code: string }).code = 'INVALID_STATE';
     throw err;
   }
   await prisma.commercialInquiryAttachment.delete({ where: { id: attachmentId } });

@@ -6,7 +6,7 @@
  * (alarmApprovalMatches) and this reader may approve its pricing by the same rule the Approve pricing button uses
  * (salesPricingApprovalFor: not the owner, not who priced it, a Sales manager of the quotation's region or an
  * administrator). The count and the list come from this one function, so the number a chip shows is the number of rows
- * its list opens.
+ * its list opens. R13-5 adds the pending Urgent requests this reader decides (same ids, same list).
  */
 
 import type { RequestActor } from './auth';
@@ -15,6 +15,7 @@ import { PRICING_ALARM_APPROVAL_REQUIRED_CODES, alarmApprovalMatches, approvalRe
 import { LIVE_INQUIRY, prismaOrThrow } from './quotationFlowService';
 import { salesScopeWhere } from './quotationChatAccess';
 import { salesPricingApprovalFor } from './salesPricingApproval';
+import { listUrgentRequests } from './urgentRequestService';
 
 /** The most draft quotations with an approval-required alarm looked at in one read (newest activity first). */
 const CANDIDATE_LIMIT = 300;
@@ -55,5 +56,9 @@ export async function approvalWaitingInquiryIds(actor: RequestActor): Promise<st
     const view = await salesPricingApprovalFor(q.inquiryId, q, actor);
     if (view.applies && view.canApprove) waiting.push(q.inquiryId);
   }
+  // R13-5: an Urgent request waiting for this manager (or, with no Sales Manager for its region, for an administrator)
+  // is a thing waiting for their approval too. Added here and nowhere else, so the chip, the list and the dashboard
+  // count stay one number.
+  for (const request of (await listUrgentRequests(actor)).requests) waiting.push(request.inquiryId);
   return [...new Set(waiting)];
 }

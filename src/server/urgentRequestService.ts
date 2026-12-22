@@ -116,7 +116,7 @@ export async function getUrgentState(inquiryId: string, actor: RequestActor): Pr
   const facts = await requestFacts(inquiry, actor, row, '');
   const violation = requestViolation({ ...facts, reason: 'x' });
   const decide = request && request.status === 'PENDING' ? await decideVerdict(actor, row!, inquiry, true, '') : null;
-  return { request, canRequest: !violation && roles.sales, cannotRequestReason: roles.sales ? violation : null, canDecide: Boolean(decide && 'basis' in decide) };
+  return { request, canRequest: !violation && roles.sales, cannotRequestReason: roles.sales ? violation : null, canDecide: decide?.ok === true };
 }
 
 async function requestFacts(inquiry: Awaited<ReturnType<typeof loadVersion>>, actor: RequestActor, row: RequestRow | null, reason: string) {
@@ -146,6 +146,12 @@ async function decideVerdict(actor: RequestActor, row: RequestRow, inquiry: { ma
   });
 }
 
+/** Reasons are kept in English like every other free text on the quotation path. */
+function assertEnglishReason(text: string, label: string): void {
+  const result = validateEnglishOnlyText(text, label);
+  if (result.ok === false) throw new QuotationFlowError(result.message, 'VALIDATION_FAILED');
+}
+
 export async function requestUrgent(inquiryId: string, reasonInput: unknown, actor: RequestActor): Promise<UrgentState> {
   const who = requireActor(actor);
   if (!who.roles.sales) throw new QuotationFlowError('Only Sales asks for Urgent.', 'FORBIDDEN');
@@ -154,8 +160,7 @@ export async function requestUrgent(inquiryId: string, reasonInput: unknown, act
   const row = await latestRow(inquiry.id);
   const violation = requestViolation(await requestFacts(inquiry, actor, row, reason));
   if (violation) throw new QuotationFlowError(violation, violation.startsWith('Say why') ? 'VALIDATION_FAILED' : 'FORBIDDEN');
-  const english = validateEnglishOnlyText(reason);
-  if (english) throw new QuotationFlowError(typeof english === 'string' ? english : 'Write the reason in English.', 'VALIDATION_FAILED');
+  assertEnglishReason(reason, 'The reason');
   const prisma = prismaOrThrow();
   const created = await prisma.$transaction(async (tx) => {
     // One live request per version: a second press while the first is being saved is refused.
@@ -196,9 +201,10 @@ export async function decideUrgent(inquiryId: string, requestId: string, input: 
   const outcome = await prisma.$transaction(async (tx) => {
     const row = await tx.inquiryUrgentRequest.findFirst({ where: { id: requestId, inquiryId: inquiry.id } });
     if (!row) throw new QuotationFlowError('The Urgent request was not found.', 'NOT_FOUND');
+    if (!input.approve && rejectionReason) assertEnglishReason(rejectionReason, 'The rejection reason');
     const verdict = await decideVerdict(actor, row, inquiry, input.approve, rejectionReason);
-    if ('message' in verdict) {
-      const message = verdict.message;
+    if (!verdict.ok) {
+      const message = verdict.message ?? 'This Urgent request cannot be decided.';
       throw new QuotationFlowError(message, message.startsWith('Say why') ? 'VALIDATION_FAILED' : message.includes('already') ? 'INVALID_STATE' : 'FORBIDDEN');
     }
     // Claim it first so two managers pressing at once decide it once.

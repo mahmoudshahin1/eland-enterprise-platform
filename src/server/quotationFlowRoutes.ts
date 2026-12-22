@@ -22,6 +22,7 @@ import {
   isConcurrentChangeAbort,
 } from './quotationFlowService';
 import { getFlowCounters } from './quotationFlowCounters';
+import { flowActorRoles } from '../domain/quotationFlow';
 import { getTechnicalOfficeManagerPilot } from './technicalOfficeManagerPilot';
 import { listQuotationChat, postQuotationChat } from './quotationChatService';
 import { acceptReturnRequest, declineReturnRequest } from './quotationReturnRequestService';
@@ -60,6 +61,10 @@ import { getCostingPreview } from './costingPreviewService';
 import { setCostingBomScrapChoice } from './costing/costSheetBomScrapService';
 import { setCostingDrumStandardLength } from './costing/costSheetDrumStandardLengthService';
 import { listRejectReasons, saveRejectReason } from './rejectReasonService';
+import { removeQuotationFile, uploadQuotationFile } from './quotationFilesService';
+import { regionCoverage } from './salesRegionCoverage';
+import { decideUrgent, getUrgentState, listUrgentRequests, requestUrgent } from './urgentRequestService';
+import { getCombinedTechnicalOffer, previewCombinedTechnicalOffer, uploadCombinedTechnicalOffer } from './technicalOfferCombinedService';
 import { listNotificationEventSettings, setNotificationEventSetting } from './notificationEventSettingService';
 
 export const quotationFlowRouter = Router();
@@ -91,6 +96,8 @@ export function flowErrorStatus(err: unknown): { status: number; body: Record<st
   if (typeof code === 'string' && code === 'INVALID_STATE') return { status: 409, body: { error: (err as Error).message, code } };
   if (typeof code === 'string' && code === 'NOT_FOUND') return { status: 404, body: { error: (err as Error).message, code } };
   if (typeof code === 'string' && code === 'INVALID_REQUEST_INPUTS') return { status: 400, body: { error: (err as Error).message, code } };
+  // The inquiry repository says UNAUTHORIZED for "signed in, but not yours to do" (403).
+  if (typeof code === 'string' && code === 'UNAUTHORIZED') return { status: 403, body: { error: (err as Error).message, code: 'FORBIDDEN' } };
   return null;
 }
 
@@ -239,6 +246,31 @@ quotationFlowRouter.get(
 );
 
 quotationFlowRouter.get('/quotations/:id/files', route((req, actor) => listQuotationFiles(req.params.id, actor).then((files) => ({ files }))));
+// R13-5: the Technical Office and Costing add (and take down) files on the quotation, INTERNAL or SALES_AND_CUSTOMER.
+quotationFlowRouter.post('/quotations/:id/files', route((req, actor, res) => uploadQuotationFile(req.params.id, req.body || {}, actor).then((file) => res.status(201).json({ file }))));
+quotationFlowRouter.delete('/quotations/:id/files/:attachmentId', route((req, actor) => removeQuotationFile(req.params.id, req.params.attachmentId, actor)));
+
+// R13-5: Urgent requests (D7). The state and the request/decision of one quotation, and the manager's waiting list.
+quotationFlowRouter.get('/quotations/:id/urgent', route((req, actor) => getUrgentState(req.params.id, actor)));
+quotationFlowRouter.post('/quotations/:id/urgent', route((req, actor) => requestUrgent(req.params.id, (req.body || {}).reason, actor)));
+quotationFlowRouter.post(
+  '/quotations/:id/urgent/:requestId/decision',
+  route((req, actor) => decideUrgent(req.params.id, req.params.requestId, { approve: (req.body || {}).approve === true, reason: (req.body || {}).reason }, actor))
+);
+quotationFlowRouter.get('/urgent-requests', route((_req, actor) => listUrgentRequests(actor)));
+// R13-5: regions without an active Sales Manager (administrators only; the Users page and the Sales dashboard warn).
+quotationFlowRouter.get(
+  '/region-coverage',
+  route(async (_req, actor) => {
+    if (!flowActorRoles(actor).admin) throw new QuotationFlowError('Only administrators see the region coverage.', 'FORBIDDEN');
+    return regionCoverage();
+  })
+);
+
+// R13-5: one combined Technical Offer PDF for several cables (Technical Office, or Costing for an approved Urgent request).
+quotationFlowRouter.get('/quotations/:id/technical-offer/combined', route((req, actor) => getCombinedTechnicalOffer(req.params.id, actor)));
+quotationFlowRouter.post('/quotations/:id/technical-offer/combined/preview', route((req, actor) => previewCombinedTechnicalOffer(req.params.id, req.body || {}, actor)));
+quotationFlowRouter.post('/quotations/:id/technical-offer/combined', route((req, actor) => uploadCombinedTechnicalOffer(req.params.id, req.body || {}, actor)));
 quotationFlowRouter.get(
   '/quotations/:id/files/:attachmentId',
   route(async (req, actor, res) => {

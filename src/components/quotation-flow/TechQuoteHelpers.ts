@@ -103,9 +103,13 @@ export function tdsProgress(lines: Array<Pick<TechnicalLine, 'technicalOffer'>>)
   return { done, total, complete: total > 0 && done === total };
 }
 
-export function releaseBlockedReason(progress: TdsProgress): string | null {
+/**
+ * Why Release waits, or null. With an approved Urgent request (R13-5) the technical offer may follow from Costing, so a missing
+ * TDS no longer blocks the button; the server still refuses, naming the cable, when a cable would fail the Costing check.
+ */
+export function releaseBlockedReason(progress: TdsProgress, urgentApproved = false): string | null {
   if (progress.total === 0) return 'Add at least one cable before you release.';
-  if (!progress.complete) return `Upload the technical offer (TDS) for every cable first: ${progress.done} of ${progress.total} done.`;
+  if (!progress.complete && !urgentApproved) return `Upload the technical offer (TDS) for every cable first: ${progress.done} of ${progress.total} done.`;
   return null;
 }
 

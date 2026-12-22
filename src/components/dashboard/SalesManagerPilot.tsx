@@ -50,6 +50,11 @@ export const SalesManagerPilot: React.FC<{ dash: ReturnType<typeof useSalesDashb
     <div className="space-y-4" data-testid="sales-manager-pilot">
       <PageHeader title={greeting} subtitle="Open quotations in the regions you manage" />
       {dash.error && <p role="alert" className="text-[13px] text-red-700">{dash.error}</p>}
+      {d?.regionCoverageWarning && (
+        <p role="alert" className="border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-900" data-testid="region-coverage-warning">
+          {d.regionCoverageWarning}
+        </p>
+      )}
       {d?.noRegionAssigned && <p className="text-[13px]" data-testid="sales-no-region">No region is assigned to you yet.</p>}
       {d && !d.noRegionAssigned && (
         <>

@@ -23,6 +23,8 @@ export interface TechQuoteCableGridProps {
   /** Drum type and empty weight by drum code, for the drum rows (from the technical view). */
   drums?: Record<string, TechnicalDrumInfo>;
   canEdit: boolean;
+  /** R13-5: Costing uploads the technical offer (TDS) of a cable, and only that, while an approved Urgent request deferred it. Defaults to canEdit. */
+  canEditTds?: boolean;
   /** The line a request is running for; its buttons wait. */
   busyLineId: string | null;
   onSaveDescription2: (line: TechnicalLine, value: string) => void;
@@ -167,6 +169,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
   lines,
   drums,
   canEdit,
+  canEditTds,
   busyLineId,
   onSaveDescription2,
   onSaveRequiredLength,
@@ -340,7 +343,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                           <Download className="h-3.5 w-3.5" /> TDS
                         </button>
                       )}
-                      {canEdit && (
+                      {(canEditTds ?? canEdit) && (
                         <label
                           className={`eq-btn2 inline-flex cursor-pointer items-center gap-1 ${busy ? 'pointer-events-none opacity-55' : ''}`}
                           title={line.technicalOffer ? 'Replace the technical offer file (visible to Sales)' : 'Upload the technical offer file (visible to Sales)'}
@@ -360,7 +363,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                           />
                         </label>
                       )}
-                      {canEdit && line.technicalOffer && (
+                      {(canEditTds ?? canEdit) && line.technicalOffer && (
                         <button type="button" className="eq-btn2" disabled={busy} onClick={() => onRemoveTds(line)}>
                           Remove TDS
                         </button>

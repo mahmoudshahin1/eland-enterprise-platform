@@ -1,5 +1,6 @@
 /** Org structure administration and read models (teams, members, customer links). Writes are audited. */
 
+import { lastRegionManagerRefusal } from './salesRegionCoverage';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
@@ -158,6 +159,9 @@ export async function setOrgTeamMember(teamId: string, input: { userId: string; 
 }
 
 export async function removeOrgTeamMember(teamId: string, userId: string, actor: RequestActor) {
+  // R13-5: the last active Sales Manager of a region stays until another one is in the team.
+  const refusal = await lastRegionManagerRefusal(userId, { kind: 'LEAVE_TEAM', teamId });
+  if (refusal) fail('VALIDATION_FAILED', refusal);
   const result = await prisma().orgTeamMember.updateMany({ where: { teamId, userId }, data: { isActive: false } });
   if (result.count === 0) fail('NOT_FOUND', 'Member not found in this team.');
   await audit(actor, 'ORG_MEMBER_REMOVE', teamId, { userId }, `Removed member ${userId} from team ${teamId}`);

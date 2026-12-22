@@ -193,6 +193,17 @@ describe('TechQuote components', () => {
     assert.equal(named.length, 6);
   });
 
+  it('R13-5: Costing (an approved Urgent request deferred the TDS) can upload and remove the TDS and nothing else on the cable', () => {
+    const withOffer = line({ technicalOffer: { id: 'a1', fileName: 'tds.pdf', mimeType: 'application/pdf', byteSize: 10, createdAt: '2026-12-22T09:00:00.000Z', uploadedBy: 'x' } as unknown as TechnicalLine['technicalOffer'] });
+    const costing = renderToStaticMarkup(<TechQuoteCableGrid lines={[withOffer]} canEdit={false} canEditTds {...gridProps} />);
+    assert.ok(costing.includes('Replace TDS'), 'Costing replaces the TDS');
+    assert.ok(costing.includes('Remove TDS'), 'Costing removes it');
+    assert.ok(!costing.includes('aria-label="Description 2 of line 1"'), 'Costing cannot edit the cable itself');
+    assert.ok(!costing.includes('<input type="text"'), 'no inline cable editing');
+    const none = renderToStaticMarkup(<TechQuoteCableGrid lines={[line()]} canEdit={false} canEditTds={false} {...gridProps} />);
+    assert.ok(!none.includes('Upload TDS') && !none.includes('Remove TDS'), 'no TDS buttons without the right');
+  });
+
   it('lets the holder edit Description 2 and upload the TDS', () => {
     const html = renderToStaticMarkup(<TechQuoteCableGrid lines={[line()]} canEdit {...gridProps} />);
     assert.ok(html.includes('aria-label="Description 2 of line 1"'));
@@ -221,6 +232,24 @@ describe('TechQuote components', () => {
     assert.ok(html.includes('TDS 1 of 2'));
     assert.ok(html.includes('techquote-action-reject'));
     assert.ok(!html.includes('techquote-action-take'));
+  });
+
+  it('R13-5: an approved Urgent request opens Release without the TDS, says so, and still needs a cable; without it nothing changes', () => {
+    const missing = { done: 0, total: 2, complete: false };
+    assert.match(releaseBlockedReason(missing) ?? '', /Upload the technical offer \(TDS\) for every cable first/);
+    assert.match(releaseBlockedReason(missing, false) ?? '', /Upload the technical offer/);
+    assert.equal(releaseBlockedReason(missing, true), null, 'approved Urgent: the TDS may follow from Costing');
+    assert.match(releaseBlockedReason({ done: 0, total: 0, complete: false }, true) ?? '', /Add at least one cable/, 'a cable is still needed');
+    const open = renderToStaticMarkup(
+      <TechQuoteDecisions token="t" detail={detail({ availableActions: ['release', 'hold', 'reject'] })} tds={missing} urgentApproved onChanged={noop} />
+    );
+    assert.doesNotMatch(open, /<button[^>]*disabled=""[^>]*data-testid="techquote-action-release"/, 'Release is pressable');
+    assert.ok(open.includes('techquote-urgent-release-note'), 'the page says why');
+    const closed = renderToStaticMarkup(
+      <TechQuoteDecisions token="t" detail={detail({ availableActions: ['release', 'hold', 'reject'] })} tds={missing} onChanged={noop} />
+    );
+    assert.match(closed, /<button[^>]*disabled=""[^>]*data-testid="techquote-action-release"/);
+    assert.ok(!closed.includes('techquote-urgent-release-note'));
   });
 
   it('shows the container study only when the button is pressed, with no freight', () => {

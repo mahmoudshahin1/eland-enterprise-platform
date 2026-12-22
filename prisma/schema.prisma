@@ -1869,6 +1869,9 @@ model CommercialInquiryLineAttachment {
   cableMasterAttachmentId String?
   cableMasterAttachment   CableMasterAttachment? @relation(fields: [cableMasterAttachmentId], references: [id], onDelete: SetNull)
   uploadedBy              String?
+  /// R13-5: the cable's pages when one combined PDF is linked to several cables (1-based, inclusive); null otherwise.
+  pageFrom                Int?
+  pageTo                  Int?
   createdAt               DateTime               @default(now())
   updatedAt               DateTime               @updatedAt
 

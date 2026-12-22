@@ -54,7 +54,12 @@ export interface UrgentDecisionFacts {
   rejectionReason: string;
 }
 
-export type UrgentDecision = { ok: true; basis: UrgentDecisionBasis } | { ok: false; message: string };
+/** One shape rather than a union: this project does not run strict null checks, which a union on `ok` needs to narrow. `basis` is set when ok, `message` when not. */
+export interface UrgentDecision {
+  ok: boolean;
+  basis?: UrgentDecisionBasis;
+  message?: string;
+}
 
 export function decisionOf(f: UrgentDecisionFacts): UrgentDecision {
   if (f.status !== 'PENDING') return { ok: false, message: 'This Urgent request has already been decided.' };
@@ -82,7 +87,7 @@ export function pendingNote(hasRegion: boolean, regionHasManager: boolean): stri
 export function releaseWithoutTdsViolation(urgent: UrgentStatus | null, linesFailingCostingChecks: Array<{ lineNumber: number; reason: string }>): string | null {
   if (urgent !== 'APPROVED') return 'not_urgent';
   if (linesFailingCostingChecks.length === 0) return null;
-  return linesFailingCostingChecks.map((l) => `Line ${l.lineNumber}: ${l.reason}`).join(' ');
+  return linesFailingCostingChecks.map((l) => (l.lineNumber > 0 ? `Line ${l.lineNumber}: ${l.reason}.` : `${l.reason}.`)).join(' ');
 }
 
 /** The sentinel `releaseWithoutTdsViolation` returns when Urgent is not approved (the caller keeps today's TDS message). */
@@ -100,10 +105,16 @@ export interface PageRange {
   to: number;
 }
 
-/** Default ranges: two pages per cable in line order; the last cable takes whatever pages remain. */
+/**
+ * Default ranges: two pages per cable in line order; the last cable takes whatever pages remain. When the page count cannot
+ * be read (0) the same two-pages-per-cable proposal is made without the end of the file, and the engineer checks it.
+ */
 export function defaultPageRanges(lines: Array<{ lineId: string; lineNumber: number }>, pageCount: number, pagesPerCable = DEFAULT_PAGES_PER_CABLE): PageRange[] {
   const ordered = [...lines].sort((a, b) => a.lineNumber - b.lineNumber);
-  if (pageCount <= 0 || ordered.length === 0) return [];
+  if (ordered.length === 0) return [];
+  if (pageCount <= 0) {
+    return ordered.map((l, i) => ({ lineId: l.lineId, lineNumber: l.lineNumber, from: i * pagesPerCable + 1, to: (i + 1) * pagesPerCable }));
+  }
   return ordered.map((l, i) => {
     const from = i * pagesPerCable + 1;
     const to = i === ordered.length - 1 ? Math.max(from, pageCount) : from + pagesPerCable - 1;
@@ -128,14 +139,17 @@ export function isPdf(bytes: Uint8Array): boolean {
   return bytes.length >= 5 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d;
 }
 
-/** Best-effort page count (counts `/Type /Page` objects, not `/Pages`); 0 when it cannot be read. */
+/**
+ * Best-effort page count: the larger of the `/Type /Page` objects and the `/Count` of a `/Type /Pages` node. A PDF that
+ * keeps its page tree inside a compressed object stream cannot be read this way and gives 0 (unknown); the caller then
+ * skips the range-against-pages check instead of refusing a good file.
+ */
 export function pdfPageCount(bytes: Uint8Array): number {
   const text = Buffer.from(bytes).toString('latin1');
-  const matches = text.match(/\/Type\s*\/Page(?![s\w])/g);
-  return matches ? matches.length : 0;
-}
-
-export type InquiryFileVisibility = 'INTERNAL' | 'SALES_AND_CUSTOMER';
-export function isInquiryFileVisibility(v: unknown): v is InquiryFileVisibility {
-  return v === 'INTERNAL' || v === 'SALES_AND_CUSTOMER';
+  const objects = text.match(/\/Type\s*\/Page(?![s\w])/g)?.length ?? 0;
+  let counted = 0;
+  for (const m of text.matchAll(/\/Type\s*\/Pages\b[^>]*?\/Count\s+(\d+)|\/Count\s+(\d+)[^>]*?\/Type\s*\/Pages\b/g)) {
+    counted = Math.max(counted, Number(m[1] ?? m[2]));
+  }
+  return Math.max(objects, counted);
 }
