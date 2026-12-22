@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { roleDisplayName, visibleProfileFields } from '../../domain/userProfileView';
 import { CUSTOMER_HOME_PATH } from '../../app/shellRoutes';
 import { CustomerPageHero } from '../customer/CustomerPageHero';
+import { NewDesignSwitch } from './NewDesignSwitch';
 
 export const UserProfilePage: React.FC = () => {
   const { currentUser, changePassword } = useAuth();
@@ -97,6 +98,7 @@ export const UserProfilePage: React.FC = () => {
         </dl>
       </div>
 
+      {!isCustomer && <NewDesignSwitch />}
       <div className="bg-white rounded-none border border-slate-200 shadow-sm p-6 sm:p-8">
         <div className="flex items-center gap-2 mb-4">
           <KeyRound className="h-4 w-4 text-accent-600" />

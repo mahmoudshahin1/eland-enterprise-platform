@@ -17,6 +17,8 @@ import { FlowTracker } from './FlowTracker';
 import { FlowHistory } from './FlowHistory';
 import { ReadOnlyBanner } from './ReadOnlyBanner';
 import { OlderVersionBanner } from './OlderVersionBanner';
+import { TechQuoteChat } from './QuotationChat';
+import { PlanningFilters, EMPTY_PLANNING_FILTER, type PlanningFilterValue } from './PlanningFilters';
 import { WorkflowButton } from './WorkflowButton';
 import { ToFlowFilters, ToFlowTable, useFlowPage, type ToFlowColumn } from './ToFlowParts';
 import { EMPTY_FILTER, type FlowFilterValue } from './ToFlowModel';
@@ -29,7 +31,7 @@ const PAGE_SIZE = 20;
 const COLUMNS: Record<DeptBoxDepartment, ToFlowColumn[]> = {
   procurement: ['quotation', 'customer', 'region', 'priority', 'holder', 'lastAction', 'lastComment'],
   costing: ['quotation', 'customer', 'region', 'priority', 'from', 'deptDays', 'sales', 'lastAction', 'lastComment'],
-  planning: ['quotation', 'customer', 'region', 'priority', 'released', 'where'],
+  planning: ['quotation', 'customer', 'region', 'priority', 'status', 'owner', 'engineer', 'arrived', 'released', 'salesOrder'],
 };
 
 /**
@@ -51,6 +53,7 @@ export const DepartmentQuotationBox: React.FC<{
   const text = DEPT_BOX_TEXT[department];
   const [filter, setFilter] = useState<FlowFilterValue>(EMPTY_FILTER);
   const [scope, setScope] = useState<CostingScope>(initialScope);
+  const [planning, setPlanning] = useState<PlanningFilterValue>(EMPTY_PLANNING_FILTER);
   const [detail, setDetail] = useState<QuotationFlowDetail | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -89,8 +92,15 @@ export const DepartmentQuotationBox: React.FC<{
         region: filter.region,
         search: filter.search,
         scope: department === 'costing' && scope !== 'all' ? scope : undefined,
+        ...(department === 'planning'
+          ? {
+              status: planning.status || undefined,
+              owningDepartment: planning.owningDepartment || undefined,
+              hasSalesOrder: planning.hasSalesOrder === '' ? undefined : planning.hasSalesOrder === 'yes',
+            }
+          : {}),
       }),
-    [token, department, filter.region, filter.search, scope]
+    [token, department, filter.region, filter.search, scope, planning.status, planning.owningDepartment, planning.hasSalesOrder]
   );
 
   // Every detail request takes a number: only the newest one, for the quotation still open, may fill the panel
@@ -156,6 +166,7 @@ export const DepartmentQuotationBox: React.FC<{
     { fallbackMs: 30_000, enabled: Boolean(token), paused: Boolean(action) }
   );
 
+  const selectedOrder = department === 'planning' ? list.data?.rows.find((r) => r.inquiryId === selectedId)?.salesOrder ?? null : null;
   const { top: buttons, afterPreview } = detail ? splitDeptActions(department, detail.availableActions) : { top: [], afterPreview: [] };
 
   const onDone = async (done: FlowAction) => {
@@ -196,6 +207,7 @@ export const DepartmentQuotationBox: React.FC<{
                 </div>
               )}
             </div>
+            {department === 'planning' && <PlanningFilters value={planning} onChange={setPlanning} />}
             <ToFlowFilters
               value={filter}
               onChange={setFilter}
@@ -266,6 +278,11 @@ export const DepartmentQuotationBox: React.FC<{
                 ) : (
                   <span className="text-[13px] text-slate-600">{afterPreview.length > 0 ? COSTING_DONE_BELOW_HINT : text.readOnly}</span>
                 )}
+                {department === 'planning' && selectedOrder && (
+                  <a className="eq-btn2" href={`/internal/order-release?order=${encodeURIComponent(selectedOrder.id)}`} data-testid="planning-open-order">
+                    Open order
+                  </a>
+                )}
                 <WorkflowButton inquiryId={detail.inquiryId} className="eq-btn2 ml-auto" />
                 <button type="button" className="eq-btn2" onClick={() => onSelect(null)}>
                   Close
@@ -283,6 +300,18 @@ export const DepartmentQuotationBox: React.FC<{
         </aside>
       </div>
 
+      {detail && (
+        <TechQuoteChat
+          token={token}
+          inquiryId={detail.inquiryId}
+          title="Comments"
+          placeholder={department === 'planning' ? 'Ask a department a question…' : 'Write to another department…'}
+          onChanged={() => {
+            setReloadKey((k) => k + 1);
+            void Promise.all([list.reload(), loadDetail(selectedId)]);
+          }}
+        />
+      )}
       {detail && DEPT_SHOWS_TECHNICAL_VIEW[department] && <CostingTechnicalView token={token} flow={detail} reloadKey={reloadKey} />}
       {detail && afterPreview.length > 0 && (
         <CostPreviewAndFinish token={token} inquiryId={detail.inquiryId} reloadKey={reloadKey} actions={afterPreview} onAction={setAction} />

@@ -107,7 +107,9 @@ export type ToFlowColumn =
   | 'status'
   | 'days'
   | 'statusDate'
-  | 'files';
+  | 'files'
+  | 'owner'
+  | 'salesOrder';
 
 const COLUMN_HEAD: Record<ToFlowColumn, string> = {
   quotation: 'Quotation',
@@ -131,6 +133,8 @@ const COLUMN_HEAD: Record<ToFlowColumn, string> = {
   days: 'TO days / total',
   statusDate: 'Status updated',
   files: 'Files',
+  owner: 'Owning department',
+  salesOrder: 'Sales Order',
 };
 
 export interface ToTakeColumn {
@@ -222,6 +226,17 @@ function cell(row: FlowListRow, column: ToFlowColumn): React.ReactNode {
       );
     case 'status':
       return <StatusDot toStatus={row.toStatus} label={row.toStatusLabel} />;
+    case 'owner':
+      return <span className="whitespace-nowrap">{row.owner?.label ?? '—'}</span>;
+    case 'salesOrder':
+      return row.salesOrder ? (
+        <span className="whitespace-nowrap" data-testid="planning-sales-order">
+          {row.salesOrder.salesOrderNumber}
+          <span className="block text-[11px] text-slate-500">{row.salesOrder.status.toLowerCase()}</span>
+        </span>
+      ) : (
+        <span className="whitespace-nowrap text-slate-500">No order yet</span>
+      );
     case 'days':
       return (
         <span className="inline-flex flex-col items-start gap-0.5">

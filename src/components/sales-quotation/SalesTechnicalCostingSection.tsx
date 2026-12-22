@@ -4,6 +4,7 @@ import { flowErrorMessage, quotationFlowApi, type QuotationFile, type QuotationF
 import { FlowTracker } from '../quotation-flow/FlowTracker';
 import { DEPARTMENT_LABEL } from '../quotation-flow/FlowTrackerModel';
 import { TechQuoteChat } from '../quotation-flow/TechQuotePanels';
+import { ClarificationPanel } from '../quotation-flow/ClarificationPanel';
 import { cairoDateTime } from '../../domain/cairoDateTime';
 
 const when = (iso: string | null | undefined) => cairoDateTime(iso);
@@ -128,6 +129,7 @@ export const SalesTechnicalCostingSection: React.FC<{
           </section>
         </div>
         <TechQuoteChat token={token} inquiryId={flow.inquiryId} placeholder="Ask the Technical Office or Costing…" />
+        <ClarificationPanel token={token} inquiryId={flow.inquiryId} mode="sales" />
       </div>
       <FlowTracker flow={flow} onOpenVersion={onOpenVersion} />
     </div>

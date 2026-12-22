@@ -151,6 +151,8 @@ export interface FlowListRow {
   classificationSubLabel?: 'Europe' | 'Africa' | null;
   /** R13-3: the one department that owns the quotation now. */
   owner?: FlowOwner;
+  /** Planning list (R13-4): the quotation's newest Sales Order, or null. */
+  salesOrder?: { id: string; salesOrderNumber: string; status: string; revisionNo: number } | null;
   /** R13-3: "Read only — owned by {department}" when the viewer's department is not the owner. */
   readOnlyBanner?: string | null;
   /** Who holds it, or for a finished or returned one who worked on it last; null in the box. */
@@ -454,20 +456,92 @@ export interface RecalculateLineResult {
   message: string;
 }
 
+/** R13-4: the departments a comment can be directed to. */
+export type CommentDepartment = 'SALES' | 'TECHNICAL_OFFICE' | 'COSTING' | 'PROCUREMENT' | 'PLANNING';
+export type ReturnRequestStatus = 'OPEN' | 'ACCEPTED' | 'DECLINED';
+
+export interface ReturnRequestView {
+  id: string;
+  status: ReturnRequestStatus;
+  toDepartment: CommentDepartment;
+  requestedByName: string | null;
+  requestedByDepartment: string;
+  reason: string;
+  resolvedByName: string | null;
+  resolvedAt: string | null;
+  resolutionReason: string | null;
+  linkedAction: string | null;
+  linkedFlowEventId: string | null;
+}
+
 export interface QuotationChatMessage {
   id: string;
   authorName: string;
   authorRole: string;
+  authorDepartment: CommentDepartment | null;
   versionNo: number | null;
-  content: string;
+  /** Null when the reader may not read it (Costing's own talk, for Planning). */
+  content: string | null;
+  contentHidden: boolean;
   createdAt: string;
   mine: boolean;
+  type: 'COMMENT' | 'RETURN_REQUEST';
+  toDepartment: CommentDepartment | null;
+  returnRequest: ReturnRequestView | null;
 }
 
 export interface QuotationChat {
   messages: QuotationChatMessage[];
   available: boolean;
   reason: string | null;
+  ownerDepartment: CommentDepartment | null;
+  /** The reader may send a return request to the owner now. */
+  canRequestReturn: boolean;
+  /** The reader's department owns the quotation: open requests show Accept and Decline. */
+  canResolve: boolean;
+}
+
+export interface PostChatInput {
+  content?: string;
+  toDepartment?: CommentDepartment | null;
+  type?: 'COMMENT' | 'RETURN_REQUEST';
+  reason?: string;
+}
+
+export interface ClarificationMessageView {
+  id: string;
+  authorName: string;
+  authorRole: string;
+  content: string;
+  createdAt: string;
+}
+export interface ClarificationThreadView {
+  id: string;
+  kind: 'CUSTOMER' | 'TO_DRAFT';
+  topic: string;
+  status: string;
+  versionNo: number | null;
+  createdAt: string;
+  updatedAt: string;
+  waitingForSales: boolean;
+  messages: ClarificationMessageView[];
+}
+export interface QuotationClarifications {
+  threads: ClarificationThreadView[];
+  canSend: boolean;
+  canDraft: boolean;
+}
+
+export type FlowCounterKey = 'new' | 'updates' | 'clarifications' | 'returnRequests';
+export interface FlowCounter {
+  key: FlowCounterKey;
+  label: string;
+  count: number;
+  open: { list: 'technical-office' | 'sales'; query: Record<string, string> };
+}
+export interface FlowCountCards {
+  audience: 'SALES' | 'TECHNICAL_OFFICE';
+  counters: FlowCounter[];
 }
 
 export interface TechnicalActivityItem {
@@ -618,9 +692,13 @@ export interface FlowListQuery {
   /** Sales list only: the transaction type. */
   transactionType?: string;
   /** Tracking tab (R13-3). */
-  classification?: 'LOCAL' | 'EXPORT' | 'NOT_SET' | '';
+  classification?: 'LOCAL' | 'EXPORT' | 'EXPORT_EUROPE' | 'EXPORT_AFRICA' | 'NOT_SET' | '';
   owningDepartment?: 'SALES' | 'TECHNICAL_OFFICE' | 'PROCUREMENT' | 'COSTING' | '';
   includeClosed?: boolean;
+  /** Counter lists (R13-4): the filter a counter opens. */
+  counter?: FlowCounterKey;
+  /** Planning list: with or without a Sales Order. */
+  hasSalesOrder?: boolean;
   lateOnly?: boolean;
   nearOnly?: boolean;
 }
@@ -669,7 +747,17 @@ async function download(token: string, url: string, fileName: string) {
   URL.revokeObjectURL(href);
 }
 
+export interface PilotCount {
+  count: number;
+  open: { list: 'technical-office'; query: Record<string, string> };
+}
+export interface TechnicalOfficeManagerPilot {
+  classifications: Array<{ key: string; label: string; total: PilotCount; byStatus: Array<PilotCount & { key: string; label: string }> }>;
+  owners: Array<PilotCount & { key: string; label: string }>;
+}
+
 export const quotationFlowApi = {
+  managerPilot: (token: string) => httpClient.get<TechnicalOfficeManagerPilot>(`${BASE}/technical-office/manager-pilot`, { token }),
   /** R13-3: the listed reasons for Reject (manager or administrator). */
   rejectReasons: (token: string) => httpClient.get<{ reasons: RejectReasonOption[] }>(`${BASE}/reject-reasons`, { token }).then((r) => r.reasons),
   engineers: (token: string) => httpClient.get<{ engineers: TechnicalOfficeEngineer[] }>(`${BASE}/engineers`, { token }).then((r) => r.engineers),
@@ -751,8 +839,22 @@ export const quotationFlowApi = {
   activity: (token: string, inquiryId: string) =>
     httpClient.get<{ items: TechnicalActivityItem[] }>(`${BASE}/quotations/${id(inquiryId)}/technical/activity`, { token }).then((r) => r.items),
   chat: (token: string, inquiryId: string) => httpClient.get<QuotationChat>(`${BASE}/quotations/${id(inquiryId)}/chat`, { token }),
-  postChat: (token: string, inquiryId: string, content: string) =>
-    httpClient.post<QuotationChatMessage>(`${BASE}/quotations/${id(inquiryId)}/chat`, { content }, { token }),
+  postChat: (token: string, inquiryId: string, input: string | PostChatInput) =>
+    httpClient.post<QuotationChatMessage>(`${BASE}/quotations/${id(inquiryId)}/chat`, typeof input === 'string' ? { content: input } : input, { token }),
+  acceptReturnRequest: (token: string, inquiryId: string, requestId: string, comment?: string) =>
+    httpClient.post<{ id: string; status: ReturnRequestStatus }>(`${BASE}/quotations/${id(inquiryId)}/return-requests/${id(requestId)}/accept`, comment ? { comment } : {}, { token }),
+  declineReturnRequest: (token: string, inquiryId: string, requestId: string, reason: string) =>
+    httpClient.post<{ id: string; status: ReturnRequestStatus }>(`${BASE}/quotations/${id(inquiryId)}/return-requests/${id(requestId)}/decline`, { reason }, { token }),
+  clarifications: (token: string, inquiryId: string) =>
+    httpClient.get<QuotationClarifications>(`${BASE}/quotations/${id(inquiryId)}/clarifications`, { token }),
+  openClarification: (token: string, inquiryId: string, input: { topic: string; message: string; draftId?: string }) =>
+    httpClient.post<ClarificationThreadView>(`${BASE}/quotations/${id(inquiryId)}/clarifications`, input, { token }),
+  replyClarification: (token: string, inquiryId: string, threadId: string, content: string) =>
+    httpClient.post<ClarificationThreadView>(`${BASE}/quotations/${id(inquiryId)}/clarifications/${id(threadId)}/messages`, { content }, { token }),
+  draftClarification: (token: string, inquiryId: string, question: string) =>
+    httpClient.post<ClarificationThreadView>(`${BASE}/quotations/${id(inquiryId)}/clarification-drafts`, { question }, { token }),
+  counters: (token: string, audience?: 'SALES' | 'TECHNICAL_OFFICE') =>
+    httpClient.get<FlowCountCards>(`${BASE}/counters${audience ? `?audience=${audience}` : ''}`, { token }),
   downloadLineFile: (token: string, inquiryId: string, lineId: string, file: TechnicalOfferFile) =>
     download(token, `${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/files/${id(file.id)}`, file.fileName),
   removeTechnicalOffer: (token: string, inquiryId: string, lineId: string, attachmentId: string) =>

@@ -6,6 +6,7 @@ import { EngineerQuotationBox } from './EngineerQuotationBox';
 import { TechnicalOfficeIncomingPage } from './TechnicalOfficeIncomingPage';
 import { TeamFollowUpPage } from '../dashboard/TeamFollowUpPage';
 import { SharedBoxTracking } from './SharedBoxTracking';
+import { FlowCountersPanel } from './FlowCounters';
 
 export { BOX_REFRESH_MS, boxColumns } from './EngineerQuotationBox';
 
@@ -15,12 +16,13 @@ export { BOX_REFRESH_MS, boxColumns } from './EngineerQuotationBox';
  * glance (items 15, 17). `?follow=me` opens the engineer's own follow-up page (item 32).
  */
 export const TechnicalOfficeQuotationBox: React.FC = () => {
-  const { currentUser } = useAuth();
+  const { currentUser, jwtToken } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const roles = flowRolesOf(currentUser);
   if (roles.technicalOfficeManager) {
     return (
       <div className="space-y-4">
+        <FlowCountersPanel token={jwtToken || ''} audience="TECHNICAL_OFFICE" />
         <TechnicalOfficeIncomingPage />
         <SharedBoxTracking />
       </div>
@@ -38,6 +40,7 @@ export const TechnicalOfficeQuotationBox: React.FC = () => {
   }
   return (
     <div className="space-y-4">
+      <FlowCountersPanel token={jwtToken || ''} audience="TECHNICAL_OFFICE" />
       <EngineerQuotationBox onOpenFollowUp={() => setFollow('me')} />
       <SharedBoxTracking />
     </div>

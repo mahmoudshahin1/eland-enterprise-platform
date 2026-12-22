@@ -7,7 +7,7 @@
 import { getPrisma } from './db';
 import { liveHub } from './live/liveHub';
 import type { RequestActor } from './auth';
-import { containerStudyShownByDefault, flowActorRoles, flowWriteLockedReason, readFlowLockMeta } from '../domain/quotationFlow';
+import { containerStudyShownByDefault, flowActorRoles, flowWriteLockedReason, isViewOnlyPlanning, readFlowLockMeta } from '../domain/quotationFlow';
 import { actorMaySeeCostingTechnicalSheet } from './lineAttachmentVisibility';
 import {
   LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET,
@@ -77,6 +77,23 @@ export function requireViewer(actor: RequestActor) {
   const roles = flowActorRoles(actor);
   if (!(roles.technicalOffice || roles.procurement || roles.costing || roles.planning || roles.sales)) {
     throw new QuotationFlowError('Your role does not take part in the quotation path.', 'FORBIDDEN');
+  }
+  return roles;
+}
+
+/**
+ * R13-4: the cables, drums, files and offer of a quotation. Planning reads them only after release (until then it
+ * follows the status, the owner and the history); everyone else who may view the quotation reads them as before.
+ */
+export async function requireContentViewer(actor: RequestActor, inquiryId: string) {
+  const roles = requireViewer(actor);
+  if (!isViewOnlyPlanning(roles)) return roles;
+  const flow = await prismaOrThrow().quotationFlow.findFirst({
+    where: { OR: [{ inquiryId }, { inquiry: { inquiryNumber: inquiryId } }] },
+    select: { releasedAt: true },
+  });
+  if (!flow?.releasedAt) {
+    throw new QuotationFlowError('Planning reads the technical content after release. Until then it follows the status and the history.', 'FORBIDDEN');
   }
   return roles;
 }
@@ -197,7 +214,7 @@ function withoutKind<T extends { kind: string }>(file: T): Omit<T, 'kind'> {
 
 /** The technical view: no price, cost, currency, payment or delivery terms. */
 export async function getTechnicalOfficeQuotation(inquiryId: string, actor: RequestActor) {
-  requireViewer(actor);
+  await requireContentViewer(actor, inquiryId);
   const prisma = prismaOrThrow();
   const inquiry = await loadInquiryForTechnical(inquiryId);
   const materialNumbers = [...new Set(inquiry.lines.map((l) => l.materialNumber).filter((v): v is string => Boolean(v)))];
@@ -905,7 +922,7 @@ export async function removeTechnicalOffer(inquiryId: string, lineId: string, at
 }
 
 export async function readTechnicalOffer(inquiryId: string, lineId: string, attachmentId: string, actor: RequestActor) {
-  requireViewer(actor);
+  await requireContentViewer(actor, inquiryId);
   await assertLineOfInquiry(inquiryId, lineId);
   // The technical offer, or any other file of the line (a design file), but never the Costing-only Technical Sheet.
   return getInquiryLineAttachmentContent(lineId, attachmentId, { exclude: LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET });
@@ -954,12 +971,12 @@ export async function readTechnicalSheet(inquiryId: string, lineId: string, atta
 
 /** The files Sales attached (the customer's request), read-only for the Technical Office. */
 export async function listQuotationFiles(inquiryId: string, actor: RequestActor) {
-  requireViewer(actor);
+  await requireContentViewer(actor, inquiryId);
   return listInquiryAttachments(inquiryId, actor);
 }
 
 export async function readQuotationFile(inquiryId: string, attachmentId: string, actor: RequestActor) {
-  requireViewer(actor);
+  await requireContentViewer(actor, inquiryId);
   return getInquiryAttachmentContent(inquiryId, attachmentId, actor);
 }
 

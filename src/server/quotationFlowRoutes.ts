@@ -22,6 +22,7 @@ import {
   isConcurrentChangeAbort,
 } from './quotationFlowService';
 import { getFlowCounters } from './quotationFlowCounters';
+import { getTechnicalOfficeManagerPilot } from './technicalOfficeManagerPilot';
 import { listQuotationChat, postQuotationChat } from './quotationChatService';
 import { acceptReturnRequest, declineReturnRequest } from './quotationReturnRequestService';
 import { draftQuestionForCustomer, listQuotationClarifications, openCustomerClarification, replyCustomerClarification } from './quotationClarificationService';
@@ -189,6 +190,7 @@ quotationFlowRouter.post(
 quotationFlowRouter.post('/quotations/:id/technical/recalculate', route((req, actor) => recalculateTechnicalOfficeQuotation(req.params.id, actor)));
 quotationFlowRouter.post('/quotations/:id/technical/container-study/calculated', route((req, actor) => stampTechnicalContainerStudy(req.params.id, actor, req.body || {})));
 quotationFlowRouter.get('/quotations/:id/technical/activity', route((req, actor) => listTechnicalActivity(req.params.id, actor)));
+quotationFlowRouter.get('/technical-office/manager-pilot', route((_req, actor) => getTechnicalOfficeManagerPilot(actor)));
 quotationFlowRouter.get('/counters', route((req, actor) => getFlowCounters(actor, req.query.audience)));
 quotationFlowRouter.get('/quotations/:id/chat', route((req, actor) => listQuotationChat(req.params.id, actor)));
 quotationFlowRouter.post('/quotations/:id/chat', route((req, actor) => postQuotationChat(req.params.id, req.body || {}, actor)));
