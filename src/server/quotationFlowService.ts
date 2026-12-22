@@ -61,6 +61,7 @@ import { getQuotationTechnicalSummary } from './quotationFlowReleaseSummary';
 import { legacyNumberWhere } from './legacyInquiryNumber';
 import { recordNoun } from '../domain/salesQuotationNumber';
 import { counterInquiryIds, isCounterKey, technicalOfficeCounterWhere } from './quotationCounterQueries';
+import { approvalWaitingInquiryIds } from './salesApprovalQueue';
 import { SALES_PRICED_DONE_STATUSES, parseSalesWhereNow, type SalesWhereNow } from '../domain/salesDashboard';
 import { NEAR_LIMIT_WORKING_DAYS, isNearTechnicalOfficeLimit } from '../domain/technicalOfficeAssign';
 import { costingDoneRefusalMessage } from '../domain/costingDonePlan';
@@ -946,7 +947,7 @@ export interface FlowListFilter {
   includeClosed?: unknown;
   /** Planning list: only quotations with (true) or without (false) a Sales Order. */
   hasSalesOrder?: unknown;
-  /** R13-4 counters: new, updates, clarifications or returnRequests (see quotationFlowCounters.ts). */
+  /** R13-4 counters: new, updates, clarifications or returnRequests (see quotationFlowCounters.ts); the Sales list also takes 'approval' (salesApprovalQueue.ts). */
   counter?: unknown;
   /** Only quotations whose Technical Office round passed the due working days. */
   lateOnly?: unknown;
@@ -1704,7 +1705,13 @@ export async function listSalesQuotationFlows(filter: FlowListFilter & SalesList
   const { page, pageSize, skip, take } = pageArgs(filter);
   const ownerWhere = await salesOwnerFilterWhere(filter.owner);
   const listWhere = salesListWhere(filter, { actor, userId: who.id });
-  const counterIds = filter.counter === 'clarifications' || filter.counter === 'returnRequests' ? await counterInquiryIds(filter.counter, 'SALES') : null;
+  // R13-4: 'approval' is the Sales manager's "Waiting for my approval" list (salesApprovalQueue.ts).
+  const counterIds =
+    filter.counter === 'clarifications' || filter.counter === 'returnRequests'
+      ? await counterInquiryIds(filter.counter, 'SALES')
+      : filter.counter === 'approval'
+        ? await approvalWaitingInquiryIds(actor)
+        : null;
   const scoped: Prisma.CommercialInquiryWhereInput = counterIds ? { AND: [listWhere, { id: { in: counterIds } }] } : listWhere;
   const where: Prisma.CommercialInquiryWhereInput = ownerWhere ? { AND: [scoped, ownerWhere] } : scoped;
   // Every path step and every new version touches the version, so the newest activity comes first.

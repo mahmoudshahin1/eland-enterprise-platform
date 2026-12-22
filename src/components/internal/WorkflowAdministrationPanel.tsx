@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { WorkflowRejectReasonsAdmin } from './WorkflowRejectReasonsAdmin';
+import { WorkflowNotificationSwitches } from './WorkflowNotificationSwitches';
 
 type WorkflowStep = {
   stepCode: string;
@@ -113,6 +115,7 @@ export const WorkflowAdministrationPanel: React.FC<{ token: string | null }> = (
   if (!token) return <div className="bg-white border border-slate-200 p-4 text-sm text-slate-600">Sign in to manage workflow templates.</div>;
 
   return (
+    <div className="space-y-4">
     <div className="grid lg:grid-cols-3 gap-4">
       <section className="bg-white border border-slate-200 p-4 lg:col-span-1">
         <div className="flex items-center justify-between mb-3">
@@ -153,6 +156,9 @@ export const WorkflowAdministrationPanel: React.FC<{ token: string | null }> = (
           </div>
         </>}
       </section>
+    </div>
+    <WorkflowRejectReasonsAdmin token={token} />
+    <WorkflowNotificationSwitches token={token} />
     </div>
   );
 };

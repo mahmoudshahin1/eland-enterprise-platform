@@ -5,7 +5,7 @@
  * Head of Sales and administrators. Customers never.
  */
 
-import { Prisma } from '@prisma/client';
+import { Prisma, type QuotationMarketRegion } from '@prisma/client';
 import type { RequestActor } from './auth';
 import { getPrisma } from './db';
 import { flowActorRoles, type FlowActorRoles } from '../domain/quotationFlow';
@@ -49,4 +49,23 @@ export async function assertSalesScope(actor: RequestActor, roles: FlowActorRole
   }
   const own = await prisma.commercialInquiry.count({ where: { AND: [{ id: inquiry.id }, salesOwnerWhere(actor, actor.id)] } satisfies Prisma.CommercialInquiryWhereInput });
   if (!own) throw new QuotationFlowError('This quotation belongs to another Sales owner or region.', 'FORBIDDEN');
+}
+
+/**
+ * The same rule as assertSalesScope, as a filter on CommercialInquiry: null means every quotation (administrator, Head of
+ * Sales); a Sales manager gets his regions plus his own; a rep gets his own; anyone who is not Sales gets a filter that
+ * matches nothing. One access rule for both route sets; a test checks that the two forms agree.
+ */
+export async function salesScopeWhere(actor: RequestActor, roles: FlowActorRoles): Promise<Prisma.CommercialInquiryWhereInput | null> {
+  if (roles.admin) return null;
+  if (!roles.sales || !actor.id) return { id: { in: [] } };
+  const prisma = getPrisma();
+  if (!prisma) throw new QuotationFlowError('Database is not configured.', 'INVALID_STATE');
+  const own = salesOwnerWhere(actor, actor.id);
+  if (hasRole(actor, 'SALES_MANAGER')) {
+    if (await isUserHeadOfSales(prisma, actor.id)) return null;
+    const regions = await salesTeamRegions(prisma, actor.id);
+    if (regions.length) return { OR: [{ marketRegion: { in: regions as QuotationMarketRegion[] } }, own] };
+  }
+  return own;
 }

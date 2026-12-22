@@ -29042,7 +29042,7 @@ function previewFormula(input) {
   }
 }
 function assertSafeExpression(expression) {
-  const forbidden = [
+  const forbidden2 = [
     /\beval\b/i,
     /\bFunction\b/,
     /\bnew\s+Function/i,
@@ -29060,7 +29060,7 @@ function assertSafeExpression(expression) {
     /\{/,
     /\}/
   ];
-  for (const pattern of forbidden) {
+  for (const pattern of forbidden2) {
     if (pattern.test(expression)) {
       throw new FormulaError("INVALID_SYNTAX", "Expression contains forbidden syntax.");
     }
@@ -39442,6 +39442,539 @@ var init_quotationCounterQueries = __esm({
   }
 });
 
+// src/server/quotationChatAccess.ts
+function hasRole(actor, code) {
+  return [...actor.roles || [], actor.role || ""].map((r) => String(r).trim().toUpperCase().replace(/[\s-]+/g, "_")).includes(code);
+}
+function requireChatReader(actor) {
+  if (!actor.id) throw new QuotationFlowError("Sign in is required.", "UNAUTHORIZED");
+  if (actor.userType === "customer") throw new QuotationFlowError("Customers cannot open the quotation chat.", "FORBIDDEN");
+  const roles = flowActorRoles(actor);
+  if (!(roles.technicalOffice || roles.procurement || roles.costing || roles.planning || roles.sales)) {
+    throw new QuotationFlowError("Your role does not take part in the quotation path.", "FORBIDDEN");
+  }
+  return roles;
+}
+async function assertChatScope(actor, roles, inquiry) {
+  if (roles.admin || roles.technicalOffice || roles.costing || roles.procurement || roles.planning) return;
+  await assertSalesScope(actor, roles, inquiry);
+}
+async function assertSalesScope(actor, roles, inquiry) {
+  if (roles.admin) return;
+  if (!roles.sales) throw new QuotationFlowError("Only Sales does this.", "FORBIDDEN");
+  const prisma5 = getPrisma();
+  if (!prisma5 || !actor.id) throw new QuotationFlowError("Database is not configured.", "INVALID_STATE");
+  if (hasRole(actor, "SALES_MANAGER")) {
+    if (await isUserHeadOfSales(prisma5, actor.id)) return;
+    const regions = await salesTeamRegions(prisma5, actor.id);
+    if (inquiry.marketRegion && regions.includes(inquiry.marketRegion)) return;
+  }
+  const own = await prisma5.commercialInquiry.count({ where: { AND: [{ id: inquiry.id }, salesOwnerWhere(actor, actor.id)] } });
+  if (!own) throw new QuotationFlowError("This quotation belongs to another Sales owner or region.", "FORBIDDEN");
+}
+async function salesScopeWhere(actor, roles) {
+  if (roles.admin) return null;
+  if (!roles.sales || !actor.id) return { id: { in: [] } };
+  const prisma5 = getPrisma();
+  if (!prisma5) throw new QuotationFlowError("Database is not configured.", "INVALID_STATE");
+  const own = salesOwnerWhere(actor, actor.id);
+  if (hasRole(actor, "SALES_MANAGER")) {
+    if (await isUserHeadOfSales(prisma5, actor.id)) return null;
+    const regions = await salesTeamRegions(prisma5, actor.id);
+    if (regions.length) return { OR: [{ marketRegion: { in: regions } }, own] };
+  }
+  return own;
+}
+var init_quotationChatAccess = __esm({
+  "src/server/quotationChatAccess.ts"() {
+    init_db();
+    init_quotationFlow();
+    init_quotationFlowService();
+    init_quotationSalesOwnerRepository();
+  }
+});
+
+// src/domain/salesPricingApproval.ts
+function record2(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+function salesPricingApprovalApplies(inquiry) {
+  return isSalesQuotationRecord(inquiry.commercialMetadata) || isSentOnTechnicalOfficePath(inquiry);
+}
+function readSalesPricedBy(commercialOfferSnapshot) {
+  const v = record2(record2(commercialOfferSnapshot)[SALES_PRICED_BY_KEY]);
+  if (typeof v.userId !== "string" || !v.userId) return null;
+  return { userId: v.userId, name: typeof v.name === "string" ? v.name : null, at: typeof v.at === "string" ? v.at : "" };
+}
+function decideSalesPricingApproval(facts) {
+  const roles = new Set(normalizeRoleCodes([...facts.actor.roles || [], facts.actor.role || ""]));
+  const admin = roles.has("SYSTEM_ADMINISTRATOR");
+  const salesManager = roles.has("SALES_MANAGER");
+  const id = facts.actor.id || null;
+  const refuse = (refusedCode, refusedReason) => ({
+    canApprove: false,
+    refusedReason,
+    refusedCode
+  });
+  const who = salesManager || admin ? "Another Sales manager or an administrator" : "A Sales manager";
+  if (!id) return refuse("UNKNOWN_ACTOR", "We could not tell who you are. Sign in again to approve the pricing.");
+  if (facts.priced && !facts.pricedByUserId) {
+    return refuse("NEEDS_PRICE", `${UNKNOWN_PRICER_TEXT} Price it again before approval.`);
+  }
+  if (facts.ownerUserIds.includes(id)) {
+    return refuse("OWNER", `You own this quotation, so you cannot approve its pricing. ${who} approves it.`);
+  }
+  if (facts.pricedByUserId === id) {
+    return refuse("PRICER", `You priced this quotation, so you cannot approve its pricing. ${who} approves it.`);
+  }
+  if (!admin && !salesManager) return refuse("NOT_SALES_MANAGER", "Only a Sales manager approves the pricing of a Sales quotation.");
+  return { canApprove: true, refusedReason: null };
+}
+function salesPricingRegionApplies(actor) {
+  const roles = new Set(normalizeRoleCodes([...actor.roles || [], actor.role || ""]));
+  return roles.has("SALES_MANAGER") && !roles.has("SYSTEM_ADMINISTRATOR");
+}
+function salesPricingRegionRefusal(input) {
+  if (!salesPricingRegionApplies(input.actor)) return null;
+  if (!isMarketRegion(input.region)) {
+    return {
+      refusedCode: "REGION_UNKNOWN",
+      refusedReason: "This quotation has no market region, so a Sales manager cannot approve its pricing. An administrator approves it."
+    };
+  }
+  const label = REGION_LABEL[input.region];
+  if (input.regionApproverIds.length === 0) {
+    return {
+      refusedCode: "REGION_NO_MANAGER",
+      refusedReason: `No Sales manager of the ${label} region is set up. An administrator approves it.`
+    };
+  }
+  const id = input.actor.id || null;
+  if (id && input.regionApproverIds.includes(id)) return null;
+  return {
+    refusedCode: "OTHER_REGION",
+    refusedReason: `This is a ${label} quotation. Only a Sales manager of the ${label} region approves its pricing.`
+  };
+}
+function quotationIsPriced(quotation) {
+  if (!quotation) return false;
+  const status = String(quotation.commercialPricingStatus || "");
+  return quotation.sellingPrice != null || WAITING_PRICING_STATUSES.has(status) || status === "PRICING_APPROVED";
+}
+function pricingStartsWaitingForApproval(previousStatus, nextStatus) {
+  return WAITING_PRICING_STATUSES.has(String(nextStatus || "")) && !WAITING_PRICING_STATUSES.has(String(previousStatus || ""));
+}
+function approvalClearedOnReprice(inquiry) {
+  if (!salesPricingApprovalApplies(inquiry)) return { quotation: {}, lineSnapshot: {} };
+  return {
+    quotation: { quotationApprovedAt: null, quotationApprovedBy: null },
+    lineSnapshot: { approvedBy: null, approvedAt: null }
+  };
+}
+function commerciallyApprovedImmutableMessage(quotation) {
+  return `Commercially approved quotation ${quotation.quotationNumber} V${quotation.versionNo} is immutable. Create a new revision to reprice.`;
+}
+function salesPriceRefusal(row2) {
+  if (row2.commercialApprovalStatus === "APPROVED") return { code: "BUSINESS_RULE_REQUIRED", message: commerciallyApprovedImmutableMessage(row2) };
+  if (row2.issuedAt != null) return { code: "BUSINESS_RULE_REQUIRED", message: "Issued quotations are immutable." };
+  return null;
+}
+function pricingApprovalState(row2) {
+  const at2 = row2.quotationApprovedAt == null ? "" : new Date(row2.quotationApprovedAt).toISOString();
+  return [row2.commercialPricingStatus || "", at2, row2.quotationApprovedBy || ""].join("|");
+}
+function salesPriceWriteRefusal(read5, locked) {
+  if (!locked) return { code: "NOT_FOUND", message: "Quotation not found." };
+  const frozen = salesPriceRefusal(locked);
+  if (frozen) return { code: "CONFLICT", message: frozen.message };
+  if (pricingApprovalState(read5) !== pricingApprovalState(locked)) {
+    return { code: "CONFLICT", message: "The quotation changed while you were pricing. Reload and price again." };
+  }
+  return null;
+}
+function salesIssueWriteRefusal(read5, locked) {
+  if (!locked) return { code: "NOT_FOUND", message: "Quotation not found." };
+  if (locked.issuedAt != null) return { code: "CONFLICT", message: "Quotation already issued." };
+  if (issueStateText(read5) !== issueStateText(locked)) {
+    return { code: "CONFLICT", message: "The quotation changed while you were issuing it. Reload and check it before issuing." };
+  }
+  return null;
+}
+var SALES_PRICED_BY_KEY, UNKNOWN_PRICER_TEXT, WAITING_PRICING_STATUSES, issueStateText;
+var init_salesPricingApproval = __esm({
+  "src/domain/salesPricingApproval.ts"() {
+    init_internalNavPolicy();
+    init_quotationFlow();
+    init_salesQuotationNumber();
+    SALES_PRICED_BY_KEY = "salesPricedBy";
+    UNKNOWN_PRICER_TEXT = "We do not know who priced this quotation.";
+    WAITING_PRICING_STATUSES = /* @__PURE__ */ new Set(["PRICING_CALCULATED", "PRICING_APPROVAL_REQUIRED"]);
+    issueStateText = (row2) => [
+      row2.sellingPrice == null ? "" : String(row2.sellingPrice),
+      row2.quotationApprovedAt == null ? "" : new Date(row2.quotationApprovedAt).toISOString(),
+      row2.commercialPricingStatus || ""
+    ].join("|");
+  }
+});
+
+// src/domain/salesOfferOwnerRule.ts
+function salesOfferOwnerExempt(actor) {
+  if (!actor) return false;
+  const roles = new Set(normalizeRoleCodes([...actor.roles || [], actor.role || ""]));
+  return roles.has("SALES_MANAGER") || roles.has("SYSTEM_ADMINISTRATOR");
+}
+function salesOfferOwnerRefusal(input) {
+  const id = input.actor?.id || null;
+  const words = STEP_WORDS[input.step];
+  if (!id) return `We could not tell who you are. Sign in again to ${words}.`;
+  if (salesOfferOwnerExempt(input.actor)) return null;
+  if (input.ownerUserIds.includes(id)) return null;
+  return `Only the quotation's Sales owner or a Sales manager can ${words}.`;
+}
+var STEP_WORDS, SALES_OFFER_OWNER_ONLY, SALES_OFFER_OWNER_NOT_COVERED;
+var init_salesOfferOwnerRule = __esm({
+  "src/domain/salesOfferOwnerRule.ts"() {
+    init_internalNavPolicy();
+    STEP_WORDS = {
+      CREATE_DRAFT: "create the offer draft",
+      PRICE: "price the offer",
+      ISSUE: "issue the offer",
+      CREATE_SALES_ORDER: "create the Sales Order"
+    };
+    SALES_OFFER_OWNER_ONLY = "Only the quotation's Sales owner or a Sales manager creates, prices and issues this offer and creates its Sales Order.";
+    SALES_OFFER_OWNER_NOT_COVERED = { applies: false, canAct: true, refusedReason: null };
+  }
+});
+
+// src/server/salesOfferOwnerGuard.ts
+async function familyOwnerIds(db7, inquiry) {
+  const keys = inquiry.inquiryNumber && inquiry.customerId !== void 0 ? { inquiryNumber: inquiry.inquiryNumber, inquiryGroupKey: inquiry.inquiryGroupKey ?? null, customerId: inquiry.customerId } : await db7.commercialInquiry.findUnique({
+    where: { id: inquiry.id },
+    select: { inquiryNumber: true, inquiryGroupKey: true, customerId: true }
+  });
+  if (!keys) return [];
+  const group = keys.inquiryGroupKey || keys.inquiryNumber;
+  const family = await db7.commercialInquiry.findMany({
+    where: { OR: [{ inquiryGroupKey: group, customerId: keys.customerId }, { id: inquiry.id }] },
+    select: { id: true, versionNo: true, salesAssigneeUserId: true, createdBy: true, commercialMetadata: true }
+  });
+  return (await loadQuotationSalesOwners(db7, family)).ownerUserIds;
+}
+async function salesOfferOwnerRefusalFor(inquiry, actor, step, loadOwners = prismaSalesOwnerIds) {
+  if (!salesPricingApprovalApplies(inquiry)) return null;
+  if (!actor.id || salesOfferOwnerExempt(actor)) return salesOfferOwnerRefusal({ step, actor, ownerUserIds: [] });
+  return salesOfferOwnerRefusal({ step, actor, ownerUserIds: await loadOwners(inquiry) });
+}
+async function assertSalesOfferOwner(inquiry, actor, step, loadOwners) {
+  const refused = await salesOfferOwnerRefusalFor(inquiry, actor, step, loadOwners);
+  if (refused) throw new SalesOfferOwnerError(refused);
+}
+async function assertSalesOfferOwnerDomain(inquiry, actor, step, loadOwners) {
+  const refused = await salesOfferOwnerRefusalFor(inquiry, actor, step, loadOwners);
+  if (refused) throw new DomainError("UNAUTHORIZED", refused, { reason: "NOT_SALES_OWNER" });
+}
+async function salesOfferOwnerRefusalInTx(tx, check) {
+  const { inquiry, actor, step } = check;
+  if (!salesPricingApprovalApplies(inquiry)) return null;
+  if (!actor.id || salesOfferOwnerExempt(actor)) return salesOfferOwnerRefusal({ step, actor, ownerUserIds: [] });
+  const keys = await tx.commercialInquiry.findUnique({
+    where: { id: inquiry.id },
+    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true }
+  });
+  if (!keys) return salesOfferOwnerRefusal({ step, actor, ownerUserIds: [] });
+  const group = keys.inquiryGroupKey || keys.inquiryNumber;
+  await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${keys.id} OR ("inquiryGroupKey" = ${group} AND "customerId" = ${keys.customerId}) ORDER BY id FOR UPDATE`;
+  return salesOfferOwnerRefusal({ step, actor, ownerUserIds: await familyOwnerIds(tx, { ...inquiry, ...keys }) });
+}
+async function assertSalesOfferOwnerInTx(tx, check) {
+  const refused = await salesOfferOwnerRefusalInTx(tx, check);
+  if (refused) throw new SalesOfferOwnerError(refused);
+}
+async function assertSalesOfferOwnerDomainInTx(tx, check) {
+  const refused = await salesOfferOwnerRefusalInTx(tx, check);
+  if (refused) throw new DomainError("UNAUTHORIZED", refused, { reason: "NOT_SALES_OWNER" });
+}
+async function assertSalesOfferOwnerOfInquiryDomainInTx(tx, inquiryId, actor, step) {
+  const inquiry = await tx.commercialInquiry.findUnique({
+    where: { id: inquiryId },
+    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true }
+  });
+  if (inquiry) await assertSalesOfferOwnerDomainInTx(tx, { inquiry, actor, step });
+}
+function salesOrderOwnerCheck(loadOwners) {
+  return (actor, target) => assertSalesOfferOwnerDomain({ id: target.inquiryId, commercialMetadata: target.metadata }, actor, "CREATE_SALES_ORDER", loadOwners);
+}
+async function assertSalesOfferOwnerOfInquiryDomain(inquiryId, actor, step) {
+  const prisma5 = getPrisma();
+  const inquiry = prisma5 ? await prisma5.commercialInquiry.findUnique({
+    where: { id: inquiryId },
+    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true }
+  }) : null;
+  if (inquiry) await assertSalesOfferOwnerDomain(inquiry, actor, step);
+}
+async function salesOfferOwnerView(inquiry, actor, loadOwners = prismaSalesOwnerIds) {
+  if (!inquiry || !salesPricingApprovalApplies(inquiry)) return SALES_OFFER_OWNER_NOT_COVERED;
+  const refused = await salesOfferOwnerRefusalFor(inquiry, actor, "CREATE_DRAFT", loadOwners);
+  if (refused === null) return { applies: true, canAct: true, refusedReason: null };
+  return { applies: true, canAct: false, refusedReason: actor.id ? SALES_OFFER_OWNER_ONLY : refused };
+}
+async function findSalesOfferInquiry(db7, inquiryIdOrNumber) {
+  const exact = await db7.commercialInquiry.findUnique({ where: { id: inquiryIdOrNumber }, select: VIEW_INQUIRY_SELECT });
+  if (exact) return exact;
+  return db7.commercialInquiry.findFirst({
+    where: { inquiryNumber: inquiryIdOrNumber },
+    orderBy: { versionNo: "desc" },
+    select: VIEW_INQUIRY_SELECT
+  });
+}
+async function salesOfferOwnerViewFor(inquiryId, actor, db7 = getPrisma(), loadOwners = prismaSalesOwnerIds) {
+  if (!db7) return SALES_OFFER_OWNER_NOT_COVERED;
+  return salesOfferOwnerView(await findSalesOfferInquiry(db7, inquiryId), actor, loadOwners);
+}
+var SalesOfferOwnerError, prismaSalesOwnerIds, VIEW_INQUIRY_SELECT;
+var init_salesOfferOwnerGuard = __esm({
+  "src/server/salesOfferOwnerGuard.ts"() {
+    init_domainError();
+    init_salesPricingApproval();
+    init_salesOfferOwnerRule();
+    init_db();
+    init_quotationSalesOwnerRepository();
+    SalesOfferOwnerError = class extends Error {
+      constructor() {
+        super(...arguments);
+        this.code = "FORBIDDEN";
+        this.statusCode = 403;
+      }
+    };
+    prismaSalesOwnerIds = async (inquiry) => {
+      const prisma5 = getPrisma();
+      return prisma5 ? familyOwnerIds(prisma5, inquiry) : [];
+    };
+    VIEW_INQUIRY_SELECT = { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true };
+  }
+});
+
+// src/server/salesPricingApproval.ts
+async function loadInquiry(inquiryId, db7) {
+  if (!db7) return null;
+  return db7.commercialInquiry.findFirst({
+    where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
+    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true, marketRegion: true }
+  });
+}
+async function resolveSalesPricedByUserId(quotation, db7 = getPrisma()) {
+  const recorded = readSalesPricedBy(quotation?.commercialOfferSnapshot)?.userId;
+  if (recorded) return recorded;
+  if (!db7 || !quotation?.id) return null;
+  const entityIds = [quotation.id];
+  if (quotation.quotationNumber && quotation.versionNo != null) entityIds.push(`${quotation.quotationNumber}-V${quotation.versionNo}`);
+  const last = await db7.auditEvent.findFirst({
+    where: { entity: "CommercialQuotation", action: "PRICE", entityId: { in: entityIds } },
+    orderBy: { at: "desc" },
+    select: { actorId: true }
+  });
+  return last?.actorId || null;
+}
+async function salesPricingApprovalFor(inquiryId, quotation, actor, db7) {
+  const prisma5 = db7 ?? getPrisma();
+  const inquiry = await loadInquiry(inquiryId, prisma5);
+  if (!inquiry || !prisma5 || !salesPricingApprovalApplies(inquiry)) return NOT_COVERED;
+  const group = inquiry.inquiryGroupKey || inquiry.inquiryNumber;
+  const family = await prisma5.commercialInquiry.findMany({
+    where: { OR: [{ inquiryGroupKey: group, customerId: inquiry.customerId }, { id: inquiry.id }] },
+    select: { id: true, versionNo: true, salesAssigneeUserId: true, createdBy: true, commercialMetadata: true }
+  });
+  const owners = await loadQuotationSalesOwners(prisma5, family);
+  const decision = decideSalesPricingApproval({
+    actor,
+    ownerUserIds: owners.ownerUserIds,
+    pricedByUserId: await resolveSalesPricedByUserId(quotation, prisma5),
+    priced: quotationIsPriced(quotation)
+  });
+  if (!decision.canApprove) return { applies: true, ...decision };
+  const region = await salesPricingRegionRefusalFor(actor, inquiry.marketRegion, prisma5);
+  return region ? { applies: true, canApprove: false, ...region } : { applies: true, ...decision };
+}
+async function salesPricingRegionRefusalFor(actor, region, db7 = getPrisma()) {
+  if (!salesPricingRegionApplies(actor)) return null;
+  const known = isMarketRegion(region) ? region : null;
+  const regionApproverIds = known ? (await salesManagersInRegion(known, db7)).map((u) => u.id) : [];
+  return salesPricingRegionRefusal({ actor, region: known, regionApproverIds });
+}
+async function assertCanApproveSalesPricing(inquiryId, quotation, actor, db7) {
+  const view = await salesPricingApprovalFor(inquiryId, quotation, actor, db7);
+  if (!view.canApprove) throw new SalesPricingApprovalError(view.refusedReason || "You cannot approve this pricing.");
+  return view;
+}
+function withSalesPricedBy(inquiry, snapshot, actor, at2 = /* @__PURE__ */ new Date()) {
+  if (!salesPricingApprovalApplies(inquiry)) return null;
+  const base = snapshot && typeof snapshot === "object" && !Array.isArray(snapshot) ? { ...snapshot } : {};
+  if (!actor.id) {
+    delete base[SALES_PRICED_BY_KEY];
+    return base;
+  }
+  const pricedBy = { userId: actor.id, name: actor.name || actor.email || null, at: at2.toISOString() };
+  return { ...base, [SALES_PRICED_BY_KEY]: pricedBy };
+}
+async function lockQuotationForApproval(tx, quotationId) {
+  await tx.$queryRaw`SELECT id FROM "CommercialQuotation" WHERE id = ${quotationId} FOR UPDATE`;
+  return tx.commercialQuotation.findUnique({
+    where: { id: quotationId },
+    include: { lines: { include: { pricingSnapshot: true } } }
+  });
+}
+async function lockQuotationForSalesPrice(tx, read5, owner) {
+  const locked = await lockQuotationForApproval(tx, read5.id);
+  const refusal = salesPriceWriteRefusal(read5, locked);
+  if (refusal || !locked) {
+    const r = refusal ?? { code: "NOT_FOUND", message: "Quotation not found." };
+    throw Object.assign(new Error(r.message), { code: r.code });
+  }
+  if (owner) await assertSalesOfferOwnerInTx(tx, { ...owner, step: "PRICE" });
+  return locked;
+}
+async function lockQuotationForSalesIssue(tx, read5, owner) {
+  const locked = await lockQuotationForApproval(tx, read5.id);
+  const refusal = salesIssueWriteRefusal(read5, locked);
+  if (refusal || !locked) {
+    const r = refusal ?? { code: "NOT_FOUND", message: "Quotation not found." };
+    throw Object.assign(new Error(r.message), { code: r.code });
+  }
+  if (owner) await assertSalesOfferOwnerInTx(tx, { ...owner, step: "ISSUE" });
+  return locked;
+}
+function sameSellingPrice(a, b) {
+  const text16 = (v) => v == null ? "" : String(v);
+  return text16(a) === text16(b);
+}
+async function salesManagersInRegion(region, db7 = getPrisma()) {
+  if (!db7) return [];
+  return db7.userAccount.findMany({
+    where: {
+      ...ACTIVE_SALES_MANAGER,
+      orgTeamMemberships: { some: { isActive: true, team: { isActive: true, marketRegion: region, department: { code: "SALES" } } } }
+    },
+    select: { id: true, email: true }
+  });
+}
+async function salesManagersForRegion(region, db7 = getPrisma()) {
+  if (!db7) return [];
+  if (region) {
+    const inRegion = await salesManagersInRegion(region, db7);
+    if (inRegion.length) return inRegion;
+  }
+  return db7.userAccount.findMany({ where: ACTIVE_SALES_MANAGER, select: { id: true, email: true } });
+}
+async function notifySalesPricingWaiting(input) {
+  const prisma5 = getPrisma();
+  if (!prisma5) return;
+  try {
+    const inquiry = await prisma5.commercialInquiry.findUnique({
+      where: { id: input.inquiryId },
+      select: { id: true, marketRegion: true, commercialMetadata: true }
+    });
+    if (!inquiry || !salesPricingApprovalApplies(inquiry)) return;
+    const managers = (await salesManagersForRegion(inquiry.marketRegion)).filter((u) => u.id !== input.actor.id);
+    const link = notificationPaths.salesQuotation(inquiry.id);
+    const region = inquiry.marketRegion ? ` (${REGION_LABEL[inquiry.marketRegion]})` : "";
+    const title = `Pricing waits for your approval: ${input.label}`;
+    const message = `${input.actor.name || input.actor.email || "Sales"} priced ${input.label} for ${input.customerName}${region}. A Sales manager approves the pricing before the offer is issued.`;
+    const eventCode = "SALES_PRICING_APPROVAL_WAITING";
+    for (const u of managers) {
+      await createUserNotification({ userAccountId: u.id, title, message, eventCode, entityType: "CommercialInquiry", entityId: inquiry.id, link });
+    }
+    const emails = managers.map((u) => u.email).filter((e) => Boolean(e));
+    for (const toAddress of resolveNotificationEmailRecipients(process.env, emails)) {
+      await enqueueEmail({
+        toAddress,
+        subject: title,
+        bodyText: `${message}
+
+Open in Energya Quotation: ${absolute(link, process.env.APP_BASE_URL ?? process.env.PUBLIC_APP_URL ?? null)}`,
+        eventCode,
+        entityType: "CommercialInquiry",
+        entityId: inquiry.id
+      }).catch((err) => console.warn("[sales-pricing] email enqueue failed (pricing kept)", err));
+    }
+  } catch (err) {
+    console.warn("[sales-pricing] notification failed (pricing kept)", err);
+  }
+}
+var SalesPricingApprovalError, NOT_COVERED, ACTIVE_SALES_MANAGER;
+var init_salesPricingApproval2 = __esm({
+  "src/server/salesPricingApproval.ts"() {
+    init_salesPricingApproval();
+    init_quotationFlow();
+    init_notificationTargets();
+    init_workflowNotificationPlan();
+    init_db();
+    init_userNotificationService();
+    init_emailOutboxService();
+    init_notificationRecipients();
+    init_quotationSalesOwnerRepository();
+    init_salesOfferOwnerGuard();
+    SalesPricingApprovalError = class extends Error {
+      constructor() {
+        super(...arguments);
+        this.code = "FORBIDDEN";
+        this.statusCode = 403;
+      }
+    };
+    NOT_COVERED = { applies: false, canApprove: true, refusedReason: null, refusedCode: null };
+    ACTIVE_SALES_MANAGER = { isActive: true, isLocked: false, roles: { some: { role: { code: "SALES_MANAGER" } } } };
+  }
+});
+
+// src/server/salesApprovalQueue.ts
+async function approvalWaitingInquiryIds(actor) {
+  const roles = flowActorRoles(actor);
+  const manager = [...actor.roles || [], actor.role || ""].map((r) => String(r).trim().toUpperCase()).includes("SALES_MANAGER");
+  if (!actor.id || !roles.sales || !(manager || roles.admin)) return [];
+  const prisma5 = prismaOrThrow4();
+  const scope = await salesScopeWhere(actor, roles);
+  const candidates = await prisma5.commercialQuotation.findMany({
+    where: {
+      isCurrent: true,
+      issuedAt: null,
+      status: { in: ["DRAFT", "OPEN"] },
+      inquiry: { AND: [LIVE_INQUIRY, ...scope ? [scope] : []] },
+      lines: { some: { OR: PRICING_ALARM_APPROVAL_REQUIRED_CODES.map((code) => ({ alarmCodes: { array_contains: [code] } })) } }
+    },
+    orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+    take: CANDIDATE_LIMIT,
+    select: {
+      id: true,
+      inquiryId: true,
+      quotationNumber: true,
+      versionNo: true,
+      sellingPrice: true,
+      commercialPricingStatus: true,
+      commercialOfferSnapshot: true,
+      pricingAlarmApprovedCodes: true,
+      lines: { select: { id: true, alarmCodes: true } }
+    }
+  });
+  const waiting = [];
+  for (const q of candidates) {
+    const snapshot = approvalRequiredLineSnapshot(q.lines);
+    if (!snapshot.length || alarmApprovalMatches(q.pricingAlarmApprovedCodes, snapshot)) continue;
+    const view = await salesPricingApprovalFor(q.inquiryId, q, actor);
+    if (view.applies && view.canApprove) waiting.push(q.inquiryId);
+  }
+  return [...new Set(waiting)];
+}
+var CANDIDATE_LIMIT;
+var init_salesApprovalQueue = __esm({
+  "src/server/salesApprovalQueue.ts"() {
+    init_quotationFlow();
+    init_pricingAlarms();
+    init_quotationFlowService();
+    init_quotationChatAccess();
+    init_salesPricingApproval2();
+    CANDIDATE_LIMIT = 300;
+  }
+});
+
 // src/domain/salesDashboard.ts
 function parseSalesWhereNow(value) {
   if (typeof value !== "string" || !value) return null;
@@ -41742,7 +42275,7 @@ async function listSalesQuotationFlows(filter, actor) {
   const { page, pageSize, skip, take } = pageArgs(filter);
   const ownerWhere = await salesOwnerFilterWhere(filter.owner);
   const listWhere = salesListWhere(filter, { actor, userId: who.id });
-  const counterIds = filter.counter === "clarifications" || filter.counter === "returnRequests" ? await counterInquiryIds(filter.counter, "SALES") : null;
+  const counterIds = filter.counter === "clarifications" || filter.counter === "returnRequests" ? await counterInquiryIds(filter.counter, "SALES") : filter.counter === "approval" ? await approvalWaitingInquiryIds(actor) : null;
   const scoped = counterIds ? { AND: [listWhere, { id: { in: counterIds } }] } : listWhere;
   const where = ownerWhere ? { AND: [scoped, ownerWhere] } : scoped;
   const [total, inquiries] = await Promise.all([
@@ -42291,6 +42824,7 @@ var init_quotationFlowService = __esm({
     init_legacyInquiryNumber();
     init_salesQuotationNumber();
     init_quotationCounterQueries();
+    init_salesApprovalQueue();
     init_salesDashboard();
     init_technicalOfficeAssign();
     init_costingDonePlan();
@@ -42398,437 +42932,6 @@ function vipSalesReleaseAcceptsCalculatedPrice(input) {
 var init_vipCommercialRelease = __esm({
   "src/domain/vipCommercialRelease.ts"() {
     init_v2InquiryWorkflow();
-  }
-});
-
-// src/domain/salesPricingApproval.ts
-function record2(value) {
-  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-}
-function salesPricingApprovalApplies(inquiry) {
-  return isSalesQuotationRecord(inquiry.commercialMetadata) || isSentOnTechnicalOfficePath(inquiry);
-}
-function readSalesPricedBy(commercialOfferSnapshot) {
-  const v = record2(record2(commercialOfferSnapshot)[SALES_PRICED_BY_KEY]);
-  if (typeof v.userId !== "string" || !v.userId) return null;
-  return { userId: v.userId, name: typeof v.name === "string" ? v.name : null, at: typeof v.at === "string" ? v.at : "" };
-}
-function decideSalesPricingApproval(facts) {
-  const roles = new Set(normalizeRoleCodes([...facts.actor.roles || [], facts.actor.role || ""]));
-  const admin = roles.has("SYSTEM_ADMINISTRATOR");
-  const salesManager = roles.has("SALES_MANAGER");
-  const id = facts.actor.id || null;
-  const refuse = (refusedCode, refusedReason) => ({
-    canApprove: false,
-    refusedReason,
-    refusedCode
-  });
-  const who = salesManager || admin ? "Another Sales manager or an administrator" : "A Sales manager";
-  if (!id) return refuse("UNKNOWN_ACTOR", "We could not tell who you are. Sign in again to approve the pricing.");
-  if (facts.priced && !facts.pricedByUserId) {
-    return refuse("NEEDS_PRICE", `${UNKNOWN_PRICER_TEXT} Price it again before approval.`);
-  }
-  if (facts.ownerUserIds.includes(id)) {
-    return refuse("OWNER", `You own this quotation, so you cannot approve its pricing. ${who} approves it.`);
-  }
-  if (facts.pricedByUserId === id) {
-    return refuse("PRICER", `You priced this quotation, so you cannot approve its pricing. ${who} approves it.`);
-  }
-  if (!admin && !salesManager) return refuse("NOT_SALES_MANAGER", "Only a Sales manager approves the pricing of a Sales quotation.");
-  return { canApprove: true, refusedReason: null };
-}
-function salesPricingRegionApplies(actor) {
-  const roles = new Set(normalizeRoleCodes([...actor.roles || [], actor.role || ""]));
-  return roles.has("SALES_MANAGER") && !roles.has("SYSTEM_ADMINISTRATOR");
-}
-function salesPricingRegionRefusal(input) {
-  if (!salesPricingRegionApplies(input.actor)) return null;
-  if (!isMarketRegion(input.region)) {
-    return {
-      refusedCode: "REGION_UNKNOWN",
-      refusedReason: "This quotation has no market region, so a Sales manager cannot approve its pricing. An administrator approves it."
-    };
-  }
-  const label = REGION_LABEL[input.region];
-  if (input.regionApproverIds.length === 0) {
-    return {
-      refusedCode: "REGION_NO_MANAGER",
-      refusedReason: `No Sales manager of the ${label} region is set up. An administrator approves it.`
-    };
-  }
-  const id = input.actor.id || null;
-  if (id && input.regionApproverIds.includes(id)) return null;
-  return {
-    refusedCode: "OTHER_REGION",
-    refusedReason: `This is a ${label} quotation. Only a Sales manager of the ${label} region approves its pricing.`
-  };
-}
-function quotationIsPriced(quotation) {
-  if (!quotation) return false;
-  const status = String(quotation.commercialPricingStatus || "");
-  return quotation.sellingPrice != null || WAITING_PRICING_STATUSES.has(status) || status === "PRICING_APPROVED";
-}
-function pricingStartsWaitingForApproval(previousStatus, nextStatus) {
-  return WAITING_PRICING_STATUSES.has(String(nextStatus || "")) && !WAITING_PRICING_STATUSES.has(String(previousStatus || ""));
-}
-function approvalClearedOnReprice(inquiry) {
-  if (!salesPricingApprovalApplies(inquiry)) return { quotation: {}, lineSnapshot: {} };
-  return {
-    quotation: { quotationApprovedAt: null, quotationApprovedBy: null },
-    lineSnapshot: { approvedBy: null, approvedAt: null }
-  };
-}
-function commerciallyApprovedImmutableMessage(quotation) {
-  return `Commercially approved quotation ${quotation.quotationNumber} V${quotation.versionNo} is immutable. Create a new revision to reprice.`;
-}
-function salesPriceRefusal(row2) {
-  if (row2.commercialApprovalStatus === "APPROVED") return { code: "BUSINESS_RULE_REQUIRED", message: commerciallyApprovedImmutableMessage(row2) };
-  if (row2.issuedAt != null) return { code: "BUSINESS_RULE_REQUIRED", message: "Issued quotations are immutable." };
-  return null;
-}
-function pricingApprovalState(row2) {
-  const at2 = row2.quotationApprovedAt == null ? "" : new Date(row2.quotationApprovedAt).toISOString();
-  return [row2.commercialPricingStatus || "", at2, row2.quotationApprovedBy || ""].join("|");
-}
-function salesPriceWriteRefusal(read5, locked) {
-  if (!locked) return { code: "NOT_FOUND", message: "Quotation not found." };
-  const frozen = salesPriceRefusal(locked);
-  if (frozen) return { code: "CONFLICT", message: frozen.message };
-  if (pricingApprovalState(read5) !== pricingApprovalState(locked)) {
-    return { code: "CONFLICT", message: "The quotation changed while you were pricing. Reload and price again." };
-  }
-  return null;
-}
-function salesIssueWriteRefusal(read5, locked) {
-  if (!locked) return { code: "NOT_FOUND", message: "Quotation not found." };
-  if (locked.issuedAt != null) return { code: "CONFLICT", message: "Quotation already issued." };
-  if (issueStateText(read5) !== issueStateText(locked)) {
-    return { code: "CONFLICT", message: "The quotation changed while you were issuing it. Reload and check it before issuing." };
-  }
-  return null;
-}
-var SALES_PRICED_BY_KEY, UNKNOWN_PRICER_TEXT, WAITING_PRICING_STATUSES, issueStateText;
-var init_salesPricingApproval = __esm({
-  "src/domain/salesPricingApproval.ts"() {
-    init_internalNavPolicy();
-    init_quotationFlow();
-    init_salesQuotationNumber();
-    SALES_PRICED_BY_KEY = "salesPricedBy";
-    UNKNOWN_PRICER_TEXT = "We do not know who priced this quotation.";
-    WAITING_PRICING_STATUSES = /* @__PURE__ */ new Set(["PRICING_CALCULATED", "PRICING_APPROVAL_REQUIRED"]);
-    issueStateText = (row2) => [
-      row2.sellingPrice == null ? "" : String(row2.sellingPrice),
-      row2.quotationApprovedAt == null ? "" : new Date(row2.quotationApprovedAt).toISOString(),
-      row2.commercialPricingStatus || ""
-    ].join("|");
-  }
-});
-
-// src/domain/salesOfferOwnerRule.ts
-function salesOfferOwnerExempt(actor) {
-  if (!actor) return false;
-  const roles = new Set(normalizeRoleCodes([...actor.roles || [], actor.role || ""]));
-  return roles.has("SALES_MANAGER") || roles.has("SYSTEM_ADMINISTRATOR");
-}
-function salesOfferOwnerRefusal(input) {
-  const id = input.actor?.id || null;
-  const words = STEP_WORDS[input.step];
-  if (!id) return `We could not tell who you are. Sign in again to ${words}.`;
-  if (salesOfferOwnerExempt(input.actor)) return null;
-  if (input.ownerUserIds.includes(id)) return null;
-  return `Only the quotation's Sales owner or a Sales manager can ${words}.`;
-}
-var STEP_WORDS, SALES_OFFER_OWNER_ONLY, SALES_OFFER_OWNER_NOT_COVERED;
-var init_salesOfferOwnerRule = __esm({
-  "src/domain/salesOfferOwnerRule.ts"() {
-    init_internalNavPolicy();
-    STEP_WORDS = {
-      CREATE_DRAFT: "create the offer draft",
-      PRICE: "price the offer",
-      ISSUE: "issue the offer",
-      CREATE_SALES_ORDER: "create the Sales Order"
-    };
-    SALES_OFFER_OWNER_ONLY = "Only the quotation's Sales owner or a Sales manager creates, prices and issues this offer and creates its Sales Order.";
-    SALES_OFFER_OWNER_NOT_COVERED = { applies: false, canAct: true, refusedReason: null };
-  }
-});
-
-// src/server/salesOfferOwnerGuard.ts
-async function familyOwnerIds(db7, inquiry) {
-  const keys = inquiry.inquiryNumber && inquiry.customerId !== void 0 ? { inquiryNumber: inquiry.inquiryNumber, inquiryGroupKey: inquiry.inquiryGroupKey ?? null, customerId: inquiry.customerId } : await db7.commercialInquiry.findUnique({
-    where: { id: inquiry.id },
-    select: { inquiryNumber: true, inquiryGroupKey: true, customerId: true }
-  });
-  if (!keys) return [];
-  const group = keys.inquiryGroupKey || keys.inquiryNumber;
-  const family = await db7.commercialInquiry.findMany({
-    where: { OR: [{ inquiryGroupKey: group, customerId: keys.customerId }, { id: inquiry.id }] },
-    select: { id: true, versionNo: true, salesAssigneeUserId: true, createdBy: true, commercialMetadata: true }
-  });
-  return (await loadQuotationSalesOwners(db7, family)).ownerUserIds;
-}
-async function salesOfferOwnerRefusalFor(inquiry, actor, step, loadOwners = prismaSalesOwnerIds) {
-  if (!salesPricingApprovalApplies(inquiry)) return null;
-  if (!actor.id || salesOfferOwnerExempt(actor)) return salesOfferOwnerRefusal({ step, actor, ownerUserIds: [] });
-  return salesOfferOwnerRefusal({ step, actor, ownerUserIds: await loadOwners(inquiry) });
-}
-async function assertSalesOfferOwner(inquiry, actor, step, loadOwners) {
-  const refused = await salesOfferOwnerRefusalFor(inquiry, actor, step, loadOwners);
-  if (refused) throw new SalesOfferOwnerError(refused);
-}
-async function assertSalesOfferOwnerDomain(inquiry, actor, step, loadOwners) {
-  const refused = await salesOfferOwnerRefusalFor(inquiry, actor, step, loadOwners);
-  if (refused) throw new DomainError("UNAUTHORIZED", refused, { reason: "NOT_SALES_OWNER" });
-}
-async function salesOfferOwnerRefusalInTx(tx, check) {
-  const { inquiry, actor, step } = check;
-  if (!salesPricingApprovalApplies(inquiry)) return null;
-  if (!actor.id || salesOfferOwnerExempt(actor)) return salesOfferOwnerRefusal({ step, actor, ownerUserIds: [] });
-  const keys = await tx.commercialInquiry.findUnique({
-    where: { id: inquiry.id },
-    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true }
-  });
-  if (!keys) return salesOfferOwnerRefusal({ step, actor, ownerUserIds: [] });
-  const group = keys.inquiryGroupKey || keys.inquiryNumber;
-  await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${keys.id} OR ("inquiryGroupKey" = ${group} AND "customerId" = ${keys.customerId}) ORDER BY id FOR UPDATE`;
-  return salesOfferOwnerRefusal({ step, actor, ownerUserIds: await familyOwnerIds(tx, { ...inquiry, ...keys }) });
-}
-async function assertSalesOfferOwnerInTx(tx, check) {
-  const refused = await salesOfferOwnerRefusalInTx(tx, check);
-  if (refused) throw new SalesOfferOwnerError(refused);
-}
-async function assertSalesOfferOwnerDomainInTx(tx, check) {
-  const refused = await salesOfferOwnerRefusalInTx(tx, check);
-  if (refused) throw new DomainError("UNAUTHORIZED", refused, { reason: "NOT_SALES_OWNER" });
-}
-async function assertSalesOfferOwnerOfInquiryDomainInTx(tx, inquiryId, actor, step) {
-  const inquiry = await tx.commercialInquiry.findUnique({
-    where: { id: inquiryId },
-    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true }
-  });
-  if (inquiry) await assertSalesOfferOwnerDomainInTx(tx, { inquiry, actor, step });
-}
-function salesOrderOwnerCheck(loadOwners) {
-  return (actor, target) => assertSalesOfferOwnerDomain({ id: target.inquiryId, commercialMetadata: target.metadata }, actor, "CREATE_SALES_ORDER", loadOwners);
-}
-async function assertSalesOfferOwnerOfInquiryDomain(inquiryId, actor, step) {
-  const prisma5 = getPrisma();
-  const inquiry = prisma5 ? await prisma5.commercialInquiry.findUnique({
-    where: { id: inquiryId },
-    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true }
-  }) : null;
-  if (inquiry) await assertSalesOfferOwnerDomain(inquiry, actor, step);
-}
-async function salesOfferOwnerView(inquiry, actor, loadOwners = prismaSalesOwnerIds) {
-  if (!inquiry || !salesPricingApprovalApplies(inquiry)) return SALES_OFFER_OWNER_NOT_COVERED;
-  const refused = await salesOfferOwnerRefusalFor(inquiry, actor, "CREATE_DRAFT", loadOwners);
-  if (refused === null) return { applies: true, canAct: true, refusedReason: null };
-  return { applies: true, canAct: false, refusedReason: actor.id ? SALES_OFFER_OWNER_ONLY : refused };
-}
-async function findSalesOfferInquiry(db7, inquiryIdOrNumber) {
-  const exact = await db7.commercialInquiry.findUnique({ where: { id: inquiryIdOrNumber }, select: VIEW_INQUIRY_SELECT });
-  if (exact) return exact;
-  return db7.commercialInquiry.findFirst({
-    where: { inquiryNumber: inquiryIdOrNumber },
-    orderBy: { versionNo: "desc" },
-    select: VIEW_INQUIRY_SELECT
-  });
-}
-async function salesOfferOwnerViewFor(inquiryId, actor, db7 = getPrisma(), loadOwners = prismaSalesOwnerIds) {
-  if (!db7) return SALES_OFFER_OWNER_NOT_COVERED;
-  return salesOfferOwnerView(await findSalesOfferInquiry(db7, inquiryId), actor, loadOwners);
-}
-var SalesOfferOwnerError, prismaSalesOwnerIds, VIEW_INQUIRY_SELECT;
-var init_salesOfferOwnerGuard = __esm({
-  "src/server/salesOfferOwnerGuard.ts"() {
-    init_domainError();
-    init_salesPricingApproval();
-    init_salesOfferOwnerRule();
-    init_db();
-    init_quotationSalesOwnerRepository();
-    SalesOfferOwnerError = class extends Error {
-      constructor() {
-        super(...arguments);
-        this.code = "FORBIDDEN";
-        this.statusCode = 403;
-      }
-    };
-    prismaSalesOwnerIds = async (inquiry) => {
-      const prisma5 = getPrisma();
-      return prisma5 ? familyOwnerIds(prisma5, inquiry) : [];
-    };
-    VIEW_INQUIRY_SELECT = { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true };
-  }
-});
-
-// src/server/salesPricingApproval.ts
-async function loadInquiry(inquiryId, db7) {
-  if (!db7) return null;
-  return db7.commercialInquiry.findFirst({
-    where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
-    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true, marketRegion: true }
-  });
-}
-async function resolveSalesPricedByUserId(quotation, db7 = getPrisma()) {
-  const recorded = readSalesPricedBy(quotation?.commercialOfferSnapshot)?.userId;
-  if (recorded) return recorded;
-  if (!db7 || !quotation?.id) return null;
-  const entityIds = [quotation.id];
-  if (quotation.quotationNumber && quotation.versionNo != null) entityIds.push(`${quotation.quotationNumber}-V${quotation.versionNo}`);
-  const last = await db7.auditEvent.findFirst({
-    where: { entity: "CommercialQuotation", action: "PRICE", entityId: { in: entityIds } },
-    orderBy: { at: "desc" },
-    select: { actorId: true }
-  });
-  return last?.actorId || null;
-}
-async function salesPricingApprovalFor(inquiryId, quotation, actor, db7) {
-  const prisma5 = db7 ?? getPrisma();
-  const inquiry = await loadInquiry(inquiryId, prisma5);
-  if (!inquiry || !prisma5 || !salesPricingApprovalApplies(inquiry)) return NOT_COVERED;
-  const group = inquiry.inquiryGroupKey || inquiry.inquiryNumber;
-  const family = await prisma5.commercialInquiry.findMany({
-    where: { OR: [{ inquiryGroupKey: group, customerId: inquiry.customerId }, { id: inquiry.id }] },
-    select: { id: true, versionNo: true, salesAssigneeUserId: true, createdBy: true, commercialMetadata: true }
-  });
-  const owners = await loadQuotationSalesOwners(prisma5, family);
-  const decision = decideSalesPricingApproval({
-    actor,
-    ownerUserIds: owners.ownerUserIds,
-    pricedByUserId: await resolveSalesPricedByUserId(quotation, prisma5),
-    priced: quotationIsPriced(quotation)
-  });
-  if (!decision.canApprove) return { applies: true, ...decision };
-  const region = await salesPricingRegionRefusalFor(actor, inquiry.marketRegion, prisma5);
-  return region ? { applies: true, canApprove: false, ...region } : { applies: true, ...decision };
-}
-async function salesPricingRegionRefusalFor(actor, region, db7 = getPrisma()) {
-  if (!salesPricingRegionApplies(actor)) return null;
-  const known = isMarketRegion(region) ? region : null;
-  const regionApproverIds = known ? (await salesManagersInRegion(known, db7)).map((u) => u.id) : [];
-  return salesPricingRegionRefusal({ actor, region: known, regionApproverIds });
-}
-async function assertCanApproveSalesPricing(inquiryId, quotation, actor, db7) {
-  const view = await salesPricingApprovalFor(inquiryId, quotation, actor, db7);
-  if (!view.canApprove) throw new SalesPricingApprovalError(view.refusedReason || "You cannot approve this pricing.");
-  return view;
-}
-function withSalesPricedBy(inquiry, snapshot, actor, at2 = /* @__PURE__ */ new Date()) {
-  if (!salesPricingApprovalApplies(inquiry)) return null;
-  const base = snapshot && typeof snapshot === "object" && !Array.isArray(snapshot) ? { ...snapshot } : {};
-  if (!actor.id) {
-    delete base[SALES_PRICED_BY_KEY];
-    return base;
-  }
-  const pricedBy = { userId: actor.id, name: actor.name || actor.email || null, at: at2.toISOString() };
-  return { ...base, [SALES_PRICED_BY_KEY]: pricedBy };
-}
-async function lockQuotationForApproval(tx, quotationId) {
-  await tx.$queryRaw`SELECT id FROM "CommercialQuotation" WHERE id = ${quotationId} FOR UPDATE`;
-  return tx.commercialQuotation.findUnique({
-    where: { id: quotationId },
-    include: { lines: { include: { pricingSnapshot: true } } }
-  });
-}
-async function lockQuotationForSalesPrice(tx, read5, owner) {
-  const locked = await lockQuotationForApproval(tx, read5.id);
-  const refusal = salesPriceWriteRefusal(read5, locked);
-  if (refusal || !locked) {
-    const r = refusal ?? { code: "NOT_FOUND", message: "Quotation not found." };
-    throw Object.assign(new Error(r.message), { code: r.code });
-  }
-  if (owner) await assertSalesOfferOwnerInTx(tx, { ...owner, step: "PRICE" });
-  return locked;
-}
-async function lockQuotationForSalesIssue(tx, read5, owner) {
-  const locked = await lockQuotationForApproval(tx, read5.id);
-  const refusal = salesIssueWriteRefusal(read5, locked);
-  if (refusal || !locked) {
-    const r = refusal ?? { code: "NOT_FOUND", message: "Quotation not found." };
-    throw Object.assign(new Error(r.message), { code: r.code });
-  }
-  if (owner) await assertSalesOfferOwnerInTx(tx, { ...owner, step: "ISSUE" });
-  return locked;
-}
-function sameSellingPrice(a, b) {
-  const text16 = (v) => v == null ? "" : String(v);
-  return text16(a) === text16(b);
-}
-async function salesManagersInRegion(region, db7 = getPrisma()) {
-  if (!db7) return [];
-  return db7.userAccount.findMany({
-    where: {
-      ...ACTIVE_SALES_MANAGER,
-      orgTeamMemberships: { some: { isActive: true, team: { isActive: true, marketRegion: region, department: { code: "SALES" } } } }
-    },
-    select: { id: true, email: true }
-  });
-}
-async function salesManagersForRegion(region, db7 = getPrisma()) {
-  if (!db7) return [];
-  if (region) {
-    const inRegion = await salesManagersInRegion(region, db7);
-    if (inRegion.length) return inRegion;
-  }
-  return db7.userAccount.findMany({ where: ACTIVE_SALES_MANAGER, select: { id: true, email: true } });
-}
-async function notifySalesPricingWaiting(input) {
-  const prisma5 = getPrisma();
-  if (!prisma5) return;
-  try {
-    const inquiry = await prisma5.commercialInquiry.findUnique({
-      where: { id: input.inquiryId },
-      select: { id: true, marketRegion: true, commercialMetadata: true }
-    });
-    if (!inquiry || !salesPricingApprovalApplies(inquiry)) return;
-    const managers = (await salesManagersForRegion(inquiry.marketRegion)).filter((u) => u.id !== input.actor.id);
-    const link = notificationPaths.salesQuotation(inquiry.id);
-    const region = inquiry.marketRegion ? ` (${REGION_LABEL[inquiry.marketRegion]})` : "";
-    const title = `Pricing waits for your approval: ${input.label}`;
-    const message = `${input.actor.name || input.actor.email || "Sales"} priced ${input.label} for ${input.customerName}${region}. A Sales manager approves the pricing before the offer is issued.`;
-    const eventCode = "SALES_PRICING_APPROVAL_WAITING";
-    for (const u of managers) {
-      await createUserNotification({ userAccountId: u.id, title, message, eventCode, entityType: "CommercialInquiry", entityId: inquiry.id, link });
-    }
-    const emails = managers.map((u) => u.email).filter((e) => Boolean(e));
-    for (const toAddress of resolveNotificationEmailRecipients(process.env, emails)) {
-      await enqueueEmail({
-        toAddress,
-        subject: title,
-        bodyText: `${message}
-
-Open in Energya Quotation: ${absolute(link, process.env.APP_BASE_URL ?? process.env.PUBLIC_APP_URL ?? null)}`,
-        eventCode,
-        entityType: "CommercialInquiry",
-        entityId: inquiry.id
-      }).catch((err) => console.warn("[sales-pricing] email enqueue failed (pricing kept)", err));
-    }
-  } catch (err) {
-    console.warn("[sales-pricing] notification failed (pricing kept)", err);
-  }
-}
-var SalesPricingApprovalError, NOT_COVERED, ACTIVE_SALES_MANAGER;
-var init_salesPricingApproval2 = __esm({
-  "src/server/salesPricingApproval.ts"() {
-    init_salesPricingApproval();
-    init_quotationFlow();
-    init_notificationTargets();
-    init_workflowNotificationPlan();
-    init_db();
-    init_userNotificationService();
-    init_emailOutboxService();
-    init_notificationRecipients();
-    init_quotationSalesOwnerRepository();
-    init_salesOfferOwnerGuard();
-    SalesPricingApprovalError = class extends Error {
-      constructor() {
-        super(...arguments);
-        this.code = "FORBIDDEN";
-        this.statusCode = 403;
-      }
-    };
-    NOT_COVERED = { applies: false, canApprove: true, refusedReason: null, refusedCode: null };
-    ACTIVE_SALES_MANAGER = { isActive: true, isLocked: false, roles: { some: { role: { code: "SALES_MANAGER" } } } };
   }
 });
 
@@ -69197,41 +69300,7 @@ async function getTechnicalOfficeManagerPilot(actor) {
 // src/server/quotationChatService.ts
 init_db();
 init_quotationFlowService();
-
-// src/server/quotationChatAccess.ts
-init_db();
-init_quotationFlow();
-init_quotationFlowService();
-init_quotationSalesOwnerRepository();
-function hasRole(actor, code) {
-  return [...actor.roles || [], actor.role || ""].map((r) => String(r).trim().toUpperCase().replace(/[\s-]+/g, "_")).includes(code);
-}
-function requireChatReader(actor) {
-  if (!actor.id) throw new QuotationFlowError("Sign in is required.", "UNAUTHORIZED");
-  if (actor.userType === "customer") throw new QuotationFlowError("Customers cannot open the quotation chat.", "FORBIDDEN");
-  const roles = flowActorRoles(actor);
-  if (!(roles.technicalOffice || roles.procurement || roles.costing || roles.planning || roles.sales)) {
-    throw new QuotationFlowError("Your role does not take part in the quotation path.", "FORBIDDEN");
-  }
-  return roles;
-}
-async function assertChatScope(actor, roles, inquiry) {
-  if (roles.admin || roles.technicalOffice || roles.costing || roles.procurement || roles.planning) return;
-  await assertSalesScope(actor, roles, inquiry);
-}
-async function assertSalesScope(actor, roles, inquiry) {
-  if (roles.admin) return;
-  if (!roles.sales) throw new QuotationFlowError("Only Sales does this.", "FORBIDDEN");
-  const prisma5 = getPrisma();
-  if (!prisma5 || !actor.id) throw new QuotationFlowError("Database is not configured.", "INVALID_STATE");
-  if (hasRole(actor, "SALES_MANAGER")) {
-    if (await isUserHeadOfSales(prisma5, actor.id)) return;
-    const regions = await salesTeamRegions(prisma5, actor.id);
-    if (inquiry.marketRegion && regions.includes(inquiry.marketRegion)) return;
-  }
-  const own = await prisma5.commercialInquiry.count({ where: { AND: [{ id: inquiry.id }, salesOwnerWhere(actor, actor.id)] } });
-  if (!own) throw new QuotationFlowError("This quotation belongs to another Sales owner or region.", "FORBIDDEN");
-}
+init_quotationChatAccess();
 
 // src/server/quotationChatNotifications.ts
 init_db();
@@ -71076,6 +71145,7 @@ async function salesOwnerId(inquiry) {
 // src/server/quotationReturnRequestService.ts
 init_db();
 init_quotationFlowService();
+init_quotationChatAccess();
 init_inquiryPortalLifecycleRepository();
 init_quotationFlow();
 function prismaOrThrow8() {
@@ -71186,6 +71256,7 @@ async function declineReturnRequest(inquiryId, requestId, body, actor) {
 // src/server/quotationClarificationService.ts
 init_db();
 init_quotationFlowService();
+init_quotationChatAccess();
 var TO_QUESTION_TOPIC = "TO_QUESTION_FOR_CUSTOMER";
 var MAX_LENGTH = 2e3;
 function prismaOrThrow9() {
@@ -72241,6 +72312,7 @@ init_salesDashboard();
 init_technicalOfficeMetrics();
 init_quotationFlowService();
 init_quotationSalesOwnerRepository();
+init_salesApprovalQueue();
 var TREND_DAYS2 = 20;
 var TURNAROUND_DAYS = 30;
 var TURNAROUND_LIMIT = 500;
@@ -72375,6 +72447,8 @@ async function getSalesDashboard(actor, now = /* @__PURE__ */ new Date()) {
       open,
       drafts: byWhereNow.DRAFT,
       waitingOnSales: byWhereNow.RETURNED,
+      /** R13-4: priced drafts with an approval-required pricing alarm that this manager may approve and has not (the "Waiting for my approval" chip; the list is counter=approval). */
+      waitingForMyApproval: team ? (await approvalWaitingInquiryIds(actor)).length : 0,
       priced: byWhereNow.PRICED,
       atTechnicalOffice: byWhereNow.TECHNICAL_OFFICE,
       atCosting: byWhereNow.COSTING,
@@ -102833,11 +102907,66 @@ async function resolveNewThreadBinding(actor, body, lookups) {
   };
 }
 
+// src/server/technicalClarificationSalesScope.ts
+init_db();
+init_quotationFlow();
+init_quotationChatAccess();
+init_quotationFlowService();
+init_quotationSalesOwnerRepository();
+var forbidden = (error) => ({ status: 403, code: "FORBIDDEN", error });
+function clarificationNeedsSalesScope(actor, need) {
+  if (isCustomerActor2(actor)) return false;
+  const roles = flowActorRoles(actor);
+  if (roles.admin) return false;
+  if (need === "write") return true;
+  return roles.sales && !(roles.technicalOffice || roles.costing || roles.procurement || roles.planning);
+}
+function asDenial(err) {
+  if (err instanceof QuotationFlowError && (err.code === "FORBIDDEN" || err.code === "UNAUTHORIZED")) return forbidden(err.message);
+  throw err;
+}
+async function isHead(actor) {
+  const prisma5 = getPrisma();
+  if (!prisma5 || !actor.id) return false;
+  if (!(actor.roles || []).concat(actor.role || "").some((r) => String(r).trim().toUpperCase().replace(/[\s-]+/g, "_") === "SALES_MANAGER")) return false;
+  return isUserHeadOfSales(prisma5, actor.id);
+}
+async function salesScopeDenialForInquiry(actor, inquiryId, threadOwnerUserId) {
+  const roles = flowActorRoles(actor);
+  if (roles.admin) return null;
+  if (!inquiryId) {
+    if (!roles.sales) return forbidden("Only Sales does this.");
+    if (threadOwnerUserId === null || threadOwnerUserId === actor.id) return null;
+    return await isHead(actor) ? null : forbidden("This clarification belongs to another Sales owner.");
+  }
+  const prisma5 = getPrisma();
+  if (!prisma5) throw new QuotationFlowError("Database is not configured.", "INVALID_STATE");
+  const inquiry = await prisma5.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { id: true, marketRegion: true } });
+  if (!inquiry) return ANCHOR_NOT_FOUND;
+  try {
+    await assertSalesScope(actor, roles, inquiry);
+    return null;
+  } catch (err) {
+    return asDenial(err);
+  }
+}
+async function salesScopeThreadWhere(actor) {
+  const roles = flowActorRoles(actor);
+  const filter = await salesScopeWhere(actor, roles);
+  if (!filter) return null;
+  return { OR: [{ inquiry: { is: filter } }, { inquiryId: null, createdByUserId: actor.id ?? "" }] };
+}
+
 // src/server/technicalClarificationRoutes.ts
 var defaultDeps6 = {
   resolveActor: resolveRequestActor,
   getPrisma,
   customerPortalPermissions: resolveCustomerPortalPermissions
+};
+var realSalesScope = {
+  needsScope: clarificationNeedsSalesScope,
+  denialForInquiry: salesScopeDenialForInquiry,
+  threadWhere: salesScopeThreadWhere
 };
 var sendDenial = (res, denial) => res.status(denial.status).json({ error: denial.error, code: denial.code });
 function sendErr5(res, err) {
@@ -102847,6 +102976,7 @@ function sendErr5(res, err) {
 var authorSelect = (actor) => isCustomerActor2(actor) ? { id: true, fullName: true } : { id: true, fullName: true, email: true };
 var inquiryOwnerSelect = { select: { customerId: true, customerMasterId: true } };
 function createTechnicalClarificationRouter(deps = defaultDeps6) {
+  const salesScope = deps.salesScope ?? realSalesScope;
   const technicalClarificationRouter2 = (0, import_express49.Router)();
   async function authorize(req, res, need) {
     const actor = await deps.resolveActor(req.headers.authorization);
@@ -102904,6 +103034,10 @@ function createTechnicalClarificationRouter(deps = defaultDeps6) {
         existingCustomerIds: async (ids) => ids.length ? (await prisma5.customer.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((row2) => row2.id) : []
       });
       if (isDenial(binding)) return sendDenial(res, binding);
+      if (salesScope.needsScope(actor, "write")) {
+        const scope = await salesScope.denialForInquiry(actor, binding.inquiryId, null);
+        if (scope) return sendDenial(res, scope);
+      }
       const text16 = typeof message === "string" ? message.trim() : "";
       const thread = await prisma5.technicalClarificationThread.create({
         data: {
@@ -102935,8 +103069,18 @@ function createTechnicalClarificationRouter(deps = defaultDeps6) {
     try {
       const actor = await authorize(req, res, "read");
       if (!actor) return;
-      const where = threadListWhere(actor, req.query);
-      if (isDenial(where)) return sendDenial(res, where);
+      const baseWhere = threadListWhere(actor, req.query);
+      if (isDenial(baseWhere)) return sendDenial(res, baseWhere);
+      let where = baseWhere;
+      if (salesScope.needsScope(actor, "read")) {
+        const named = typeof req.query.inquiryId === "string" && req.query.inquiryId ? req.query.inquiryId : null;
+        if (named) {
+          const scope = await salesScope.denialForInquiry(actor, named, null);
+          if (scope) return sendDenial(res, scope);
+        }
+        const scoped = await salesScope.threadWhere(actor);
+        if (scoped) where = { AND: [baseWhere, scoped] };
+      }
       const prisma5 = deps.getPrisma();
       if (!prisma5) return res.json({ threads: [] });
       const rows = await prisma5.technicalClarificationThread.findMany({
@@ -102969,6 +103113,10 @@ function createTechnicalClarificationRouter(deps = defaultDeps6) {
       }
       const loaded = await loadAccessibleThread(prisma5, req.params.id, actor);
       if (!loaded.thread) return sendDenial(res, loaded.denial);
+      if (salesScope.needsScope(actor, "write")) {
+        const scope = await salesScope.denialForInquiry(actor, loaded.thread.inquiryId, loaded.thread.createdByUserId);
+        if (scope) return sendDenial(res, scope);
+      }
       const threadId = loaded.thread.id;
       const msg = await prisma5.technicalClarificationMessage.create({
         data: {
@@ -103002,6 +103150,10 @@ function createTechnicalClarificationRouter(deps = defaultDeps6) {
       if (!prisma5) return res.status(503).json({ error: "Database unavailable" });
       const loaded = await loadAccessibleThread(prisma5, req.params.id, actor);
       if (!loaded.thread) return sendDenial(res, loaded.denial);
+      if (salesScope.needsScope(actor, "write")) {
+        const scope = await salesScope.denialForInquiry(actor, loaded.thread.inquiryId, loaded.thread.createdByUserId);
+        if (scope) return sendDenial(res, scope);
+      }
       const thread = await prisma5.technicalClarificationThread.update({
         where: { id: loaded.thread.id },
         data: { status, updatedAt: /* @__PURE__ */ new Date() },

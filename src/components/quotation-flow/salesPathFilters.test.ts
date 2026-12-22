@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { salesCreatedDay, salesDateRangeProblem, salesListAddress, salesListQuery, salesPathFiltersFrom, type SalesPathFilters } from './salesPathFilters';
+import { salesCreatedDay, salesDateRangeProblem, salesLinkFilterText, salesListAddress, salesListQuery, salesPathFiltersFrom, type SalesPathFilters } from './salesPathFilters';
 import { cairoYmd } from '../../domain/technicalOfficeMetrics';
 import { salesFiltersFromSearch } from '../dashboard/dashboardLinks';
 import { salesListSearch } from '../../app/salesWorkspaceRoute';
@@ -40,7 +40,7 @@ describe('Sales list filters in the address (B1)', () => {
     const filters: SalesPathFilters = { ...base, status: 'SALES', customer: 'Delta Grid', dateFrom: '2026-12-01', dateTo: '2026-12-31', owner: 'u7', transactionType: 'Sales Quotation', hasAttachments: true, pageSize: 100, search: 'sub' };
     const read = salesFiltersFromSearch(salesListAddress('?tab=quotations', filters, 2, 'mine'));
     const again = salesPathFiltersFrom(read, 'mine');
-    assert.deepEqual({ ...again, whereNow: undefined, sentFrom: undefined }, { ...filters, whereNow: undefined, sentFrom: undefined, region: '', scope: 'mine' });
+    assert.deepEqual({ ...again, whereNow: undefined, sentFrom: undefined }, { ...filters, whereNow: undefined, sentFrom: undefined, approval: undefined, region: '', scope: 'mine' });
     assert.equal(read.page, 2);
   });
 
@@ -63,6 +63,18 @@ describe('Sales list filters in the address (B1)', () => {
     assert.equal(q.hasAttachments, true);
     assert.equal('owner' in salesListQuery(base, 1), false);
     assert.equal(salesListQuery({ ...base, pageSize: 40 }, 1).pageSize, 25);
+  });
+
+  it('the approval queue link: carried in the address, sent as counter=approval, named over the list, kept on reload', () => {
+    const link = salesFiltersFromSearch('?tab=technical_path&approval=1&scope=all');
+    assert.equal(link.approval, true);
+    const filters = salesPathFiltersFrom(link, 'all');
+    assert.equal(filters.approval, true);
+    assert.equal(salesListQuery(filters, 1).counter, 'approval');
+    assert.equal('counter' in salesListQuery({ ...filters, approval: undefined }, 1), false);
+    assert.match(salesLinkFilterText({ approval: true }), /waiting for your approval/);
+    assert.equal(new URLSearchParams(salesListAddress('?tab=technical_path', filters, 1, 'all')).get('approval'), '1');
+    assert.equal(salesFiltersFromSearch('?approval=yes').approval, undefined, 'only 1 is a valid value');
   });
 
   it('says when Created from is after Created to', () => {

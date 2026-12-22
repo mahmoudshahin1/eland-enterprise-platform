@@ -2,6 +2,7 @@
 // engineers, follow-up pages), the Incoming page (Home and Incoming tabs; filters from a link, Assign), and an
 // engineer's Delegate.
 import { loginAs } from '../harness.mjs';
+import { chooseNewDesign } from './newDesignChoice.mjs';
 import { openBox, pickCard, boxRows } from './to.mjs';
 
 function lastDialog(s) { const d = s.all('[role="dialog"]'); return d[d.length - 1] || null; }
@@ -41,6 +42,9 @@ export async function managerDashboard(ctx, report) {
   const q = ctx.state.q;
   const s = await loginAs('to.mohamed.abdelsattar');
   ctx.sessions.push(s);
+  // This step checks the classic manager dashboard; the new design (the default) is checked by r13ManagerPilots.
+  await chooseNewDesign(s, 'off');
+  await s.go('/internal');
   await waitDashboard(s);
   await s.waitForText(/Updated (just now|\d+ (s|sec|min))/, { timeout: 20000 });
   const main = () => s.text(s.document.querySelector('main'));
@@ -83,7 +87,9 @@ export async function managerDashboard(ctx, report) {
   );
 
   // Follow-up pages: an engineer's name, a team's name and Whole office; Back returns to the Dashboard.
-  const tabs = s.all('[role="tab"]').map((t) => s.text(t));
+  // The page's own tab bar (the first tablist). Shared Box and Tracking (R13-3) are two more tabs, in their own list below Incoming.
+  const pageTabs = s.all('[role="tablist"]')[0];
+  const tabs = pageTabs ? s.all('[role="tab"]', pageTabs).map((t) => s.text(t)) : [];
   report.check('Manager: the Technical Office page has the Home and Incoming tabs only', tabs.length === 2 && tabs[0] === 'Home' && tabs[1] === 'Incoming', tabs.join(' | '));
   await managerTab(s, 'Home');
   await waitDashboard(s);

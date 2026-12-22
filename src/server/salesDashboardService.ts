@@ -21,6 +21,7 @@ import {
   type SalesListFilter,
 } from './quotationFlowService';
 import { isUserHeadOfSales, salesTeamRegions } from './quotationSalesOwnerRepository';
+import { approvalWaitingInquiryIds } from './salesApprovalQueue';
 
 const TREND_DAYS = 20;
 const TURNAROUND_DAYS = 30;
@@ -185,6 +186,8 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
       open,
       drafts: byWhereNow.DRAFT,
       waitingOnSales: byWhereNow.RETURNED,
+      /** R13-4: priced drafts with an approval-required pricing alarm that this manager may approve and has not (the "Waiting for my approval" chip; the list is counter=approval). */
+      waitingForMyApproval: team ? (await approvalWaitingInquiryIds(actor)).length : 0,
       priced: byWhereNow.PRICED,
       atTechnicalOffice: byWhereNow.TECHNICAL_OFFICE,
       atCosting: byWhereNow.COSTING,

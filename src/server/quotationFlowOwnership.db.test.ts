@@ -145,6 +145,11 @@ describe('R13-3 workflow ownership', { skip: !hasDb && 'DATABASE_URL not set' },
         await assert.rejects(runQuotationFlowAction(row.id, body, who), (err: unknown) => (err as { code?: string }).code === 'FORBIDDEN', who.name || '');
       }
       assert.equal((await getQuotationFlow(row.id, people.manager)).toStatus, 'IN_PROGRESS');
+      // The screens build their buttons from availableActions: Reject is offered to the manager only.
+      for (const who of [people.admin, people.eng1, people.eng2, people.sales, people.costing, people.planning]) {
+        assert.equal((await getQuotationFlow(row.id, who)).availableActions.includes('reject'), false, `${who.name} is not offered Reject`);
+      }
+      assert.ok((await getQuotationFlow(row.id, people.manager)).availableActions.includes('reject'), 'the manager is offered Reject');
     });
 
     it('negative: no reason, an unknown reason, an inactive reason, and "Other" with no comment are refused', async () => {

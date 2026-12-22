@@ -152,7 +152,8 @@ export function managerFollowLink(scope: FollowUpScope, id: string | null = null
   return withParams(TO, { tab: 'manager-dashboard', follow });
 }
 
-const LEGACY_KEPT = ['view', 'source', 'engineer', 'region', 'holder', 'sentBefore', 'due', 'priority'];
+// classification, status and owningDepartment are the Shared Box and Tracking filters (R13-3), kept for the manager's links.
+const LEGACY_KEPT = ['view', 'source', 'engineer', 'region', 'holder', 'sentBefore', 'due', 'priority', 'classification', 'status', 'owningDepartment'];
 
 /**
  * Old links of the manager's retired screens, opened by the manager: the Assign tab
@@ -242,6 +243,8 @@ export interface SalesListLinkOptions {
   dateFrom?: string | null;
   /** Last sent to the Technical Office on or after this day (YYYY-MM-DD). */
   sentFrom?: string | null;
+  /** The quotations whose pricing waits for the reader's approval (the Sales manager's "Waiting for my approval"). */
+  approval?: boolean;
 }
 
 /** The Sales list, filtered with the same rule the dashboard counted with (the server's salesListWhere). */
@@ -256,6 +259,7 @@ export function salesListLink(opts: SalesListLinkOptions = {}): string {
     customer: opts.customer || null,
     dateFrom: opts.dateFrom || null,
     sentFrom: opts.sentFrom || null,
+    approval: opts.approval ? '1' : null,
   });
 }
 
@@ -273,6 +277,8 @@ export interface SalesLinkFilters {
   owner?: string;
   transactionType?: string;
   hasAttachments?: boolean;
+  /** Only the quotations whose pricing waits for the reader's approval. */
+  approval?: boolean;
   search?: string;
   pageSize?: number;
   page?: number;
@@ -303,6 +309,7 @@ export function salesFiltersFromSearch(search: string): SalesLinkFilters {
   const type = p.get('type');
   if (isTransactionType(type)) out.transactionType = type;
   if (p.get('attachments') === '1') out.hasAttachments = true;
+  if (p.get('approval') === '1') out.approval = true;
   const q = p.get('q')?.trim();
   if (q) out.search = q;
   const pageSize = Number(p.get('pageSize'));
