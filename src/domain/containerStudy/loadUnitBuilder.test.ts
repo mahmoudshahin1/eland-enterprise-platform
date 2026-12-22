@@ -91,6 +91,25 @@ describe('R13-8A pallets as load units', () => {
     const r = buildLoadUnits([packed(coilRow({ pieces: 8, pallets: 1, fullPallets: 1, lastPalletPieces: 0 }), [drumRow])], drums, pallet);
     assert.deepEqual(r.units.map((u) => u.kind), ['PALLET', 'DRUM', 'DRUM']);
   });
+  it('Packing on with a plan of drums only: the containers hold the plan\'s drums, not the schedule\'s (a drum chosen by hand wins)', () => {
+    const drumsPlus = new Map(drums).set('EWD800', { code: 'EWD800', flangeMm: 800, outerWidthMm: 700, emptyWeightKg: 90 });
+    const chosen: PackingRow = { ...coilRow(), packingKind: 'DRUM', coilType: null, code: 'EWD800', label: 'Drum EWD800', pieces: 3, pieceLengthM: 400, pallets: null, fullPallets: null, lastPalletPieces: null, piecesPerPallet: null };
+    const r = buildLoadUnits([line({ packing: { rows: [chosen] } })], drumsPlus, pallet);
+    assert.deepEqual(r.units.map((u) => [u.kind, u.id]), [['DRUM', 'L1:EWD800@400#1'], ['DRUM', 'L1:EWD800@400#2'], ['DRUM', 'L1:EWD800@400#3']], 'three drums of the plan, none of the schedule\'s EWD1000');
+    assert.deepEqual([r.units[0].heightMm, r.units[0].grossWeightKg], [800, 102], 'the size from the Drum Master, 90 kg empty + 400 m x 30 kg/km');
+    assert.deepEqual(r.notes, []);
+  });
+  it('Packing off (no plan): the schedule\'s drums, as before', () => {
+    const r = buildLoadUnits([line({ packing: { rows: [] } })], drums, pallet);
+    assert.deepEqual(r.units.map((u) => u.id), ['L1:EWD1000@500#1', 'L1:EWD1000@500#2']);
+  });
+  it('a drum of the plan with no number or length (and none in the schedule) is not placed and is named in the notes', () => {
+    const lost: PackingRow = { ...coilRow(), packingKind: 'DRUM', coilType: null, code: 'EWD800', label: 'Drum EWD800', pieces: null, pieceLengthM: null, pallets: null, fullPallets: null, lastPalletPieces: null, piecesPerPallet: null };
+    const r = buildLoadUnits([line({ packing: { rows: [lost] } })], drums, pallet);
+    assert.equal(r.units.length, 0, 'nothing is guessed');
+    assert.match(r.notes.join(' '), /Line 1: the drum EWD800 chosen in the packing has no number or length/);
+    assert.deepEqual(r.linesWithoutDrums, [], 'the line is explained by the note, not listed as "without drums"');
+  });
   it('drums and pallets of different lines can share a plan', () => {
     const r = buildLoadUnits([line(), packed(coilRow(), []) as LineFacts].map((l, i) => ({ ...l, id: `L${i + 1}`, lineNumber: i + 1 })), drums, pallet);
     assert.equal(r.units.filter((u) => u.kind === 'DRUM').length, 2);

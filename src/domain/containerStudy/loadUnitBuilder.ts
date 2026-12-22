@@ -1,6 +1,6 @@
 import { resolveDrumMasterPhysicalDimensions } from '../energyaCertifiedContainerStudyEngine';
 import type { PackingRow } from '../packing/packingDistribution';
-import { packingDrumPricingRows } from '../packing/packingCosting';
+import { packingDrumPricing } from '../packing/packingCosting';
 import type { DrumSafetyVersionView } from '../stackingSafety/safetyTypes';
 import type { LoadUnit } from './containerStudyTypes';
 
@@ -178,14 +178,15 @@ export function buildLoadUnits(
   for (const line of lines) {
     if (!positive(line.kgPerKm)) linesWithoutWeight.add(line.lineNumber);
     const planRows = line.packing?.rows ?? [];
-    const spools = planRows.some((r) => r.packingKind === 'COIL');
     const before = units.length;
-    if (spools) {
-      // Packed in spools or coils: its pallets, and only the drums the packing plan names (the same rule Costing prices).
+    if (planRows.length > 0) {
+      // Packing is on and the plan has rows: the containers hold what the plan names (the same rule Costing prices): its pallets of
+      // spools or coils, and the drums the plan chose (which may differ from the drum schedule when they were picked by hand).
       units.push(...palletUnits(line, planRows, pallet, notes));
       const planDrums = planRows.filter((r) => r.packingKind === 'DRUM').map((r) => ({ drumCode: r.code, pieces: r.pieces, pieceLengthM: r.pieceLengthM }));
-      const rows = packingDrumPricingRows(planDrums, line.scheduleRows.map((r) => ({ drumCode: r.drumCode, numberOfDrums: r.noOfDrums, cuttingLengthM: r.cuttingLengthM })));
-      units.push(...drumUnits(line, drums, safety, rows.map((r) => ({ drumCode: r.drumCode, noOfDrums: r.numberOfDrums, cuttingLengthM: r.cuttingLengthM }))));
+      const priced = packingDrumPricing(planDrums, line.scheduleRows.map((r) => ({ drumCode: r.drumCode, numberOfDrums: r.noOfDrums, cuttingLengthM: r.cuttingLengthM })));
+      units.push(...drumUnits(line, drums, safety, priced.rows.map((r) => ({ drumCode: r.drumCode, noOfDrums: r.numberOfDrums, cuttingLengthM: r.cuttingLengthM }))));
+      for (const code of priced.skipped) notes.push(`Line ${line.lineNumber}: the drum ${code} chosen in the packing has no number or length, so it is not in the containers.`);
     } else {
       units.push(...drumUnits(line, drums, safety, line.scheduleRows));
     }

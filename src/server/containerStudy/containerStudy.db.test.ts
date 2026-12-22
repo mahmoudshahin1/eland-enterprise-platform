@@ -258,6 +258,71 @@ describe('R13-8A the container study (database)', { skip: !hasDb && 'DATABASE_UR
     assert.match(technicalSummaryLine(summary), /legacy plan, not verified/);
   });
 
+  it('a saved plan goes out of date when the Drum Master changes a value of a drum it uses (weight or size; lagged values while lagged) and is current again when the value is back', async () => {
+    const prisma = getPrisma()!;
+    const rec = (await study()).options.find((o) => o.recommended)!;
+    const saved = await saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: rec.plan.arrangement });
+    const read = async () => ({
+      study: (await study()).saved?.stale,
+      view: (await getTechnicalOfficeQuotation(inquiryId, people.engineer)).containerStudy?.stale,
+      summary: (await getQuotationTechnicalSummary(inquiryId))?.containers ?? null,
+    });
+    assert.deepEqual(await read(), { study: false, view: false, summary: saved.saved?.containers ?? null }, 'a fresh save is current everywhere');
+    const where = { drumCode: stackDrums.medium };
+    const original = await prisma.drumMaster.findUniqueOrThrow({ where });
+    // The empty weight and the flange of a drum the quotation uses.
+    for (const change of [{ emptyDrumNetWeightKg: Number(original.emptyDrumNetWeightKg) + 5 }, { flange: Number(original.flange) + 50 }]) {
+      await prisma.drumMaster.update({ where, data: change });
+      try {
+        const r = await read();
+        assert.deepEqual([r.study, r.view], [true, true], `${JSON.stringify(change)} makes the plan out of date on the study and on the technical view`);
+        assert.equal(r.summary, null, 'an out-of-date plan does not reach the release summary');
+      } finally {
+        await prisma.drumMaster.update({ where, data: { emptyDrumNetWeightKg: original.emptyDrumNetWeightKg, flange: original.flange } });
+      }
+      assert.deepEqual(await read(), { study: false, view: false, summary: saved.saved?.containers ?? null }, 'the value is back: the plan is current again');
+    }
+    // A drum the quotation does not use changes nothing (the test makes its own drum for this and removes it).
+    const unused = `ST-U-${stamp}`;
+    await prisma.drumMaster.create({ data: { drumCode: unused, drumType: 'Wooden', description: 'Unused', flange: 900, barrel: 400, innerWidth: 660, outerWidth: 700, capacity: 1000, maxWeight: 2000, emptyDrumNetWeightKg: 60, clearanceMm: 50, capacityUom: 'M', status: 'ACTIVE', sourceBatch: stamp } });
+    try {
+      await prisma.drumMaster.update({ where: { drumCode: unused }, data: { emptyDrumNetWeightKg: 99, flange: 1200 } });
+      assert.equal((await read()).study, false, 'a drum of no cable of this quotation does not matter');
+    } finally {
+      await prisma.drumMaster.delete({ where: { drumCode: unused } });
+    }
+    // Lagged values: while lagging is off they change nothing in the plan, so they do not make it out of date.
+    await prisma.drumMaster.update({ where, data: { laggedEmptyDrumNetWeightKg: 20, laggedOuterDiameterMm: 1100, laggedOuterWidthMm: 900 } });
+    try {
+      assert.equal((await read()).study, false, 'lagging off: the owner uploading lagged values is not a change of this plan');
+      // Lagging on: the plan is worked out again with them, and a later change of a lagged value makes it out of date.
+      await setTechnicalLagging(inquiryId, { level: 'QUOTATION', choice: 'ON' }, people.engineer);
+      const laggedRec = (await study()).options.find((o) => o.recommended)!;
+      await saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: laggedRec.plan.arrangement });
+      assert.equal((await read()).study, false);
+      await prisma.drumMaster.update({ where, data: { laggedEmptyDrumNetWeightKg: 25 } });
+      assert.equal((await read()).study, true, 'lagging on: a changed lagged weight makes the plan out of date');
+      assert.equal((await read()).view, true);
+    } finally {
+      await setTechnicalLagging(inquiryId, { level: 'QUOTATION', choice: 'OFF' }, people.engineer);
+      await prisma.drumMaster.update({ where, data: { laggedEmptyDrumNetWeightKg: null, laggedOuterDiameterMm: null, laggedOuterWidthMm: null } });
+    }
+  });
+
+  it('Packing on with drums chosen by hand: the containers hold the plan\'s drums, not the drum schedule\'s; Packing off brings the schedule back', async () => {
+    const countOf = async () => (await study()).units.filter((u) => u.kind === 'DRUM' && u.lineNumber === 1);
+    assert.equal((await countOf()).length, 8, 'the schedule: 4 + 4 drums');
+    await setTechnicalLinePacking(inquiryId, lineIds[0], { enabled: true, rows: [{ packingKind: 'DRUM', code: stackDrums.small, pieceLengthM: 100, pieces: 2 }] }, people.engineer);
+    try {
+      const units = await countOf();
+      assert.equal(units.length, 2, 'two drums of the plan');
+      assert.ok(units.every((u) => u.id.includes(stackDrums.small)), units.map((u) => u.id).join(','));
+    } finally {
+      await setTechnicalLinePacking(inquiryId, lineIds[0], { enabled: false }, people.engineer);
+    }
+    assert.equal((await countOf()).length, 8, 'Packing off: the schedule again');
+  });
+
   it('lagged drums use the lagged size and weight; a lagged value nobody entered keeps the plan PRELIMINARY and is listed', async () => {
     await setTechnicalLagging(inquiryId, { level: 'QUOTATION', choice: 'ON' }, people.engineer);
     try {

@@ -47,8 +47,10 @@ import {
   CONTAINER_STUDY_STAMP_KEY,
   fingerprintLine,
   readContainerStudyStamp,
+  stampIsStale,
   technicalDrumFingerprint,
 } from './technicalContainerStamp';
+import { currentDrumDataHash } from './containerStudy/drumDataHash';
 
 export { CONTAINER_STUDY_STAMP_KEY, technicalDrumFingerprint } from './technicalContainerStamp';
 import {
@@ -283,6 +285,8 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
     };
   }
   const stamp = readContainerStudyStamp(inquiry.commercialMetadata, inquiry.id);
+  // A plan saved with the Drum Master hash is also out of date when those values changed (only then is the hash worked out).
+  const drumDataHashNow = stamp?.record?.drumDataHash ? await currentDrumDataHash(prisma, inquiry.id) : null;
   const fingerprint = technicalDrumFingerprint(inquiry.lines.map((l) => fingerprintLine(l, l.materialNumber ? byMaterial.get(l.materialNumber) : null, readQuotationLaggingMode(inquiry.commercialMetadata))));
   const lock = readFlowLockMeta(inquiry.commercialMetadata, inquiry.id);
   const lockedReason = inquiry.isCurrent ? closedReason(inquiry.status) ?? flowWriteLockedReason(lock, actor) : 'This is an earlier version and is read-only.';
@@ -317,7 +321,7 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
       ? {
           calculatedAt: stamp.calculatedAt,
           calculatedBy: stamp.calculatedBy,
-          stale: stamp.fingerprint !== fingerprint,
+          stale: stampIsStale(stamp, fingerprint, drumDataHashNow),
           plan: stamp.plan,
           // R13-8A: PRELIMINARY or FINAL (the server's own answer); legacy = saved before the checks existed ("not verified").
           state: stamp.record?.state ?? null,

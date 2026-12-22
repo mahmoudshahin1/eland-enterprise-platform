@@ -5,7 +5,8 @@
  */
 
 import { getPrisma } from './db';
-import { loadFingerprintLines, readContainerStudyStamp, technicalDrumFingerprint } from './technicalContainerStamp';
+import { loadFingerprintLines, readContainerStudyStamp, stampIsStale, technicalDrumFingerprint } from './technicalContainerStamp';
+import { currentDrumDataHash } from './containerStudy/drumDataHash';
 import { planMixWords } from '../domain/containerStudy/containerPlanRecord';
 
 export interface QuotationTechnicalSummary {
@@ -118,7 +119,8 @@ export async function getQuotationTechnicalSummary(inquiryId: string): Promise<Q
   // No server study: the plan the engineer built on the quotation page (the Eland way, in the browser),
   // as long as the drums did not change after it.
   const stamp = counted.containers === null ? readContainerStudyStamp(inquiry?.commercialMetadata, inquiryId) : null;
-  const browserPlan = stamp?.plan && stamp.fingerprint === technicalDrumFingerprint(lines) ? stamp.plan : null;
+  const drumDataHashNow = stamp?.record?.drumDataHash ? await currentDrumDataHash(prisma, inquiryId) : null;
+  const browserPlan = stamp?.plan && !stampIsStale(stamp, technicalDrumFingerprint(lines), drumDataHashNow) ? stamp.plan : null;
   let containerState: QuotationTechnicalSummary['containerState'] = null;
   let containerMix: string | null = null;
   if (browserPlan) {

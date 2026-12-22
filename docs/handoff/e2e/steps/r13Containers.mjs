@@ -9,6 +9,9 @@
 //   r13ContainersManager        Technical Office manager: Master Data > Container Safety Data: a full verified version for the 40HQ
 //                               (door, floor, method).
 //   r13ContainersEngineerFinal  The engineer again: the 40HQ plan is now "Final: verified"; Save plan saves it as FINAL.
+//   r13ContainersDrumChange     Technical Office manager changes the empty weight of drum E2E-D1000 in Master Data > Drum Master; the engineer
+//                               opens the quotation: the saved plan says "Out of date" (the drums it was worked out from changed); the
+//                               manager puts the weight back and the plan is current again.
 // They run after r13Lagging* (fresh.sh). Each step reads ctx.state.containers made by r13ContainersEngineer.
 import { loginAs } from '../harness.mjs';
 import { spawnSync } from 'node:child_process';
@@ -140,3 +143,43 @@ export async function r13ContainersEngineerFinal(ctx, report) {
   const savedLine = q(s, 'techquote-container-saved-line');
   report.check('R13-8A engineer (final): the page shows "Final: verified" for the saved plan', Boolean(savedLine) && /Final: verified/.test(s.text(savedLine)), savedLine ? s.text(savedLine) : '');
 }
+
+export async function r13ContainersDrumChange(ctx, report) {
+  const made = ctx.state.containers;
+  if (!made) { report.check('R13-8A drum change: the quotation was made by r13ContainersEngineer', false, 'no state'); return; }
+  const weightOfE2eD1000 = async (m, set) => {
+    await m.go('/internal/master-data?tab=drums');
+    await m.waitFor(() => m.all('tbody tr').some((r) => m.has('E2E-D1000', r)), { what: 'the Drum Master list', timeout: 25000 }).catch(() => {});
+    await m.settle(500);
+    const row = m.all('tbody tr').find((r) => m.has('E2E-D1000', r));
+    if (!row) return null;
+    await m.click(m.findClickable('Edit', { root: row }), { settle: 500 });
+    const input = m.input('Empty Drum Net Weight Kg', 'input');
+    const was = Number(input.value);
+    await m.type(input, String(set(was)));
+    await m.click(m.findClickable(/^Update Drum$/), { settle: 1500 });
+    return was;
+  };
+  const manager = await loginAs('to.manager');
+  ctx.sessions.push(manager);
+  const was = await weightOfE2eD1000(manager, (w) => w + 2);
+  report.check('R13-8A drum change: the manager changes the empty weight of E2E-D1000 in the Drum Master', was !== null && Number.isFinite(was), `was ${was}`);
+  if (was === null || !Number.isFinite(was)) return;
+  const engineer = await loginAs('to.local.1');
+  ctx.sessions.push(engineer);
+  await engineer.go(`/internal/technical-office/quotations/${made.id}`);
+  await engineer.waitFor(() => q(engineer, 'techquote-show-container') || /could not be opened/.test(mainText(engineer)), { what: 'the quotation page', timeout: 30000 }).catch(() => {});
+  await engineer.settle(500);
+  report.check('R13-8A drum change: the saved plan reads "Out of date" now that a drum it uses weighs differently', Boolean(q(engineer, 'techquote-container-stale')) && !q(engineer, 'techquote-container-saved-line'), q(engineer, 'techquote-container-stale') ? '' : mainText(engineer).slice(0, 160));
+  const back = await weightOfE2eD1000(manager, () => was);
+  report.check('R13-8A drum change: the manager puts the weight back', back === was + 2, `read ${back}`);
+  // Leave the page and come back: the same address would keep the page that is already open (the live refresh brings changes of the
+  // quotation itself, not of the Drum Master).
+  await engineer.go('/internal/technical-office');
+  await engineer.settle(800);
+  await engineer.go(`/internal/technical-office/quotations/${made.id}`);
+  await engineer.waitFor(() => q(engineer, 'techquote-show-container'), { what: 'the quotation page again', timeout: 30000 }).catch(() => {});
+  await engineer.settle(500);
+  report.check('R13-8A drum change: with the weight back, the saved plan is current again', !q(engineer, 'techquote-container-stale') && Boolean(q(engineer, 'techquote-container-saved-line')), q(engineer, 'techquote-container-stale') ? 'still out of date' : mainText(engineer).slice(0, 120));
+}
+

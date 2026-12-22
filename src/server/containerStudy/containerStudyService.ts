@@ -15,7 +15,7 @@ import type { RequestActor } from '../auth';
 import { liveHub } from '../live/liveHub';
 import { prismaOrThrow, QuotationFlowError } from '../quotationFlowService';
 import { loadWritableInquiry, recordTechnicalActivity, requireContentViewer, requireEngineer } from '../quotationFlowTechnicalRepository';
-import { CONTAINER_STUDY_STAMP_KEY, readContainerStudyStamp, type ContainerStudyStamp } from '../technicalContainerStamp';
+import { CONTAINER_STUDY_STAMP_KEY, readContainerStudyStamp, stampIsStale, type ContainerStudyStamp } from '../technicalContainerStamp';
 import { loadContainerStudyInputs, type ContainerStudyInputs } from './containerStudyLoader';
 
 /**
@@ -43,9 +43,9 @@ function typeCounts(containers: ReadonlyArray<{ typeCode: ContainerTypeCode }>):
   return planMixWords(containers);
 }
 
-function savedView(stamp: ContainerStudyStamp | null, fingerprint: string): SavedPlanView | null {
+function savedView(stamp: ContainerStudyStamp | null, fingerprint: string, drumDataHash: string): SavedPlanView | null {
   if (!stamp) return null;
-  const stale = stamp.fingerprint !== fingerprint;
+  const stale = stampIsStale(stamp, fingerprint, drumDataHash);
   const rec = stamp.record ?? null;
   if (!rec) {
     return {
@@ -117,7 +117,7 @@ function study(inputs: ContainerStudyInputs, stuffing: StuffingMode, canEdit: bo
       recommendedKey: plans.recommendedKey,
       unavailable: plans.unavailable,
       rejected: plans.rejected,
-      saved: savedView(stamp, inputs.fingerprint),
+      saved: savedView(stamp, inputs.fingerprint, inputs.drumDataHash),
       history,
       canEdit,
       stackingBasisNote: STACKING_BASIS_NOTE,
@@ -231,6 +231,7 @@ export async function saveTechnicalContainerPlan(inquiryId: string, actor: Reque
     rationale: isRecommended && !rationale ? null : rationale || null,
     warnings: evaluation.pairs.filter((p) => p.result === 'NOT_CHECKED').map((p) => `Stacking not checked: ${p.missing.join('; ')}`),
     missingData,
+    drumDataHash: inputs.drumDataHash,
     stacking: stacked
       ? {
           confirmedBy: actor.name || actor.email || 'Unknown',

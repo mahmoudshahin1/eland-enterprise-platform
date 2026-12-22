@@ -1,3 +1,4 @@
+import { currentDrumDataHash } from './drumDataHash';
 import type { PrismaClient } from '@prisma/client';
 import { drumFactsFromMasterRows, laggingForQuotation } from '../../domain/lagging/quotationLagging';
 import { parseInquiryDrumSchedule } from '../../domain/inquiryDrumSchedule';
@@ -23,6 +24,8 @@ export interface ContainerStudyInputs {
   built: BuiltLoadUnits;
   specs: ContainerSpecs;
   fingerprint: string;
+  /** The hash of the Drum Master values read for this quotation's drums (saved with the plan; see drumDataHash.ts). */
+  drumDataHash: string;
 }
 
 const num = (v: unknown): number | null => {
@@ -150,5 +153,5 @@ export async function loadContainerStudyInputs(prisma: PrismaClient, inquiryId: 
   for (const code of CONTAINER_TYPE_CODES) versions[code] = (specByCode.get(code)?.versions ?? []).map(containerVersionView);
 
   const fingerprint = technicalDrumFingerprint(await loadFingerprintLines(prisma, inquiry.id));
-  return { inquiry, built, specs: { versions }, fingerprint };
+  return { inquiry, built, specs: { versions }, fingerprint, drumDataHash: await currentDrumDataHash(prisma, inquiry.id) };
 }
