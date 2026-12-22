@@ -42305,7 +42305,7 @@ async function listInquiries(filter) {
   ]);
   return { total, page, pageSize, inquiries: rows };
 }
-async function getInquiryById(id) {
+async function getInquiryById(id, viewer) {
   const prisma5 = requirePrisma35();
   const inquiry = await prisma5.commercialInquiry.findFirst({
     where: { OR: [{ id }, { inquiryNumber: id }] },
@@ -42315,10 +42315,11 @@ async function getInquiryById(id) {
         include: inquiryLineAttachmentsInclude
       },
       quotations: { orderBy: [{ quotationNumber: "asc" }, { versionNo: "desc" }] },
-      attachments: { orderBy: { createdAt: "desc" }, select: { id: true, fileName: true, mimeType: true, byteSize: true, uploadedBy: true, createdAt: true } }
+      attachments: { orderBy: { createdAt: "desc" }, select: inquiryFileListSelect }
     }
   });
   if (!inquiry) return inquiry;
+  inquiry.attachments = viewer ? await inquiryFilesVisibleTo(inquiry.id, inquiry.attachments, viewer) : [];
   const { settleStaleInquiryCalculation: settleStaleInquiryCalculation2 } = await Promise.resolve().then(() => (init_inquiryPortalLifecycleRepository(), inquiryPortalLifecycleRepository_exports));
   const settled = await settleStaleInquiryCalculation2(inquiry);
   if (settled !== inquiry) inquiry.commercialMetadata = settled.commercialMetadata;
@@ -44285,6 +44286,11 @@ async function listInquiryActivity(inquiryId, actor) {
     return leftAt.localeCompare(rightAt);
   });
 }
+async function inquiryFilesVisibleTo(inquiryId, rows, viewer) {
+  if (viewer === "STAFF") return [...rows];
+  const context = { salesIssued: await inquiryIssuedBySales(inquiryId) };
+  return rows.filter((row2) => inquiryFileVisibleTo(row2, viewer, context));
+}
 async function listInquiryAttachments(inquiryId, actor) {
   const prisma5 = requirePrisma35();
   const inquiry = await prisma5.commercialInquiry.findFirst({
@@ -44299,12 +44305,9 @@ async function listInquiryAttachments(inquiryId, actor) {
   const rows = await prisma5.commercialInquiryAttachment.findMany({
     where: { inquiryId: inquiry.id },
     orderBy: { createdAt: "desc" },
-    select: { id: true, fileName: true, mimeType: true, byteSize: true, uploadedBy: true, createdAt: true, visibility: true, uploadedByDepartment: true }
+    select: inquiryFileListSelect
   });
-  const viewer = inquiryFileViewerOf(actor);
-  if (viewer === "STAFF") return rows;
-  const context = { salesIssued: await inquiryIssuedBySales(inquiry.id) };
-  return rows.filter((row2) => inquiryFileVisibleTo(row2, viewer, context));
+  return inquiryFilesVisibleTo(inquiry.id, rows, inquiryFileViewerOf(actor));
 }
 async function inquiryIssuedBySales(inquiryId) {
   return await requirePrisma35().commercialQuotation.count({ where: { inquiryId, issuedAt: { not: null } } }) > 0;
@@ -44456,7 +44459,7 @@ async function deleteInquiryAttachment(inquiryId, attachmentId, actor) {
   await prisma5.commercialInquiryAttachment.delete({ where: { id: attachmentId } });
   return { deleted: true, id: attachmentId };
 }
-var import_client13, inquiryLineAttachmentSelect, inquiryLineAttachmentsInclude, PORTAL_LIFECYCLE_FILTERS, MAX_INQUIRY_ATTACHMENT_BYTES;
+var import_client13, inquiryLineAttachmentSelect, inquiryLineAttachmentsInclude, PORTAL_LIFECYCLE_FILTERS, MAX_INQUIRY_ATTACHMENT_BYTES, inquiryFileListSelect;
 var init_commercialRepository = __esm({
   "src/server/commercialRepository.ts"() {
     init_inquiryProcessRepository();
@@ -44534,6 +44537,16 @@ var init_commercialRepository = __esm({
     };
     PORTAL_LIFECYCLE_FILTERS = /* @__PURE__ */ new Set(["OPEN", "NOT_SUBMITTED", "CANCELED", "ACCEPTED"]);
     MAX_INQUIRY_ATTACHMENT_BYTES = 8 * 1024 * 1024;
+    inquiryFileListSelect = {
+      id: true,
+      fileName: true,
+      mimeType: true,
+      byteSize: true,
+      uploadedBy: true,
+      createdAt: true,
+      visibility: true,
+      uploadedByDepartment: true
+    };
   }
 });
 
@@ -95383,6 +95396,7 @@ notificationRouter.post("/emails/:id/retry", async (req, res) => {
 // src/server/commercialRoutes.ts
 init_lineTdsAttachment();
 init_inquiryCancelRequest();
+init_inquiryFileVisibility();
 
 // src/domain/customerRequestStage.ts
 init_customCableWorkflow();
@@ -96296,7 +96310,7 @@ inquiriesRouter.get("/:id", async (req, res) => {
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    const inquiry = await getInquiryById(req.params.id);
+    const inquiry = await getInquiryById(req.params.id, inquiryFileViewerOf(actor));
     if (!inquiry) return res.status(404).json({ error: "Inquiry not found." });
     try {
       assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
@@ -96385,7 +96399,7 @@ inquiriesRouter.post("/:id/lines", async (req, res) => {
     const line = await addInquiryLine(req.params.id, req.body || {}, actor);
     const targetInquiryId = line.inquiryId || req.params.id;
     await attachMissingLineTds(targetInquiryId, actor).catch(() => []);
-    const inquiry = await getInquiryById(targetInquiryId);
+    const inquiry = await getInquiryById(targetInquiryId, inquiryFileViewerOf(actor));
     res.status(201).json({
       line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0] || line,
       inquiry: inquiry ? projectInquiryForActor(inquiry, actor) : void 0,
@@ -96606,7 +96620,7 @@ inquiriesRouter.post("/:id/lines/:lineId/calculate-cost", async (req, res) => {
   try {
     await assertMayViewLineCostBreakdown(actor, req.params.id);
     const { result, line } = await calculateInquiryLineCost(req.params.id, req.params.lineId, actor, { overrides: parsed.overrides });
-    const inquiry = canManageInquiryToo(actor) ? await getInquiryById(req.params.id) : null;
+    const inquiry = canManageInquiryToo(actor) ? await getInquiryById(req.params.id, inquiryFileViewerOf(actor)) : null;
     res.json({
       result: projectLineCostingForActor(result, actor),
       line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0] || line,
@@ -103249,6 +103263,7 @@ inquiryLifecycleRouter.get("/:inquiryId", async (req, res) => {
 // src/server/customerPortalRoutes.ts
 var import_express46 = require("express");
 init_quotationDraftNumber();
+init_inquiryFileVisibility();
 init_auth();
 init_commercialRepository();
 init_db();
@@ -103542,7 +103557,7 @@ customerPortalRouter.get("/inquiries/:id", async (req, res) => {
   const actor = await requireCustomerActor(req.headers.authorization, res);
   if (!actor) return;
   try {
-    const inquiry = await getInquiryById(req.params.id);
+    const inquiry = await getInquiryById(req.params.id, inquiryFileViewerOf(actor));
     if (!inquiry) {
       res.status(404).json({ error: "Inquiry not found." });
       return;
