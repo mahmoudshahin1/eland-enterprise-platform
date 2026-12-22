@@ -5,8 +5,8 @@ import { disconnectPrisma, getPrisma } from '../db';
 import { ensureIdentitySeed } from '../identityService';
 import { joinSalesTeam, deleteSalesTeams, testPerson } from '../costingDoneTestFixture';
 import type { RequestActor } from '../auth';
-import { runLateScan } from './lateNoticeScan';
-import { lateCountsByDepartment, readLateStates } from './lateReader';
+import { DEFAULT_LATE_SCAN_DEPS as defaultDeps, lateStaysNow, runLateScan, type LateScanDeps } from './lateNoticeScan';
+import { lateCountsByDepartment } from './lateReader';
 import { lateScanSlotKey, tickLateScan } from './lateScanJob';
 
 dotenv.config();
@@ -23,6 +23,7 @@ const DAY = 24 * 60 * 60 * 1000;
 describe('R13 step 6L: the late scan tells once per stay', { skip: !hasDb && 'DATABASE_URL not set' }, () => {
   const stamp = `LT${Date.now().toString(36)}`;
   const baselineKey = `BASELINE-${stamp}`;
+  const raceKey = `BASELINE-${stamp}-RACE`;
   const people: Record<string, RequestActor> = {};
   const created: string[] = [];
   const now = new Date();
@@ -77,6 +78,7 @@ describe('R13 step 6L: the late scan tells once per stay', { skip: !hasDb && 'DA
 
   const bellsFor = (userId: string, inquiryId?: string) =>
     getPrisma()!.userNotification.findMany({ where: { userAccountId: userId, eventCode: 'QUOTATION_LATE', ...(inquiryId ? { entityId: inquiryId } : {}) } });
+  const mailsFor = (inquiryId: string) => getPrisma()!.emailOutbox.count({ where: { eventCode: 'QUOTATION_LATE', entityId: inquiryId } });
   const noticeRows = (groupKey: string) => getPrisma()!.quotationLateNotice.findMany({ where: { inquiryKey: groupKey } });
 
   before(async () => {
@@ -94,7 +96,7 @@ describe('R13 step 6L: the late scan tells once per stay', { skip: !hasDb && 'DA
 
   after(async () => {
     const prisma = getPrisma()!;
-    await prisma.quotationLateNotice.deleteMany({ where: { OR: [{ inquiryKey: { contains: stamp } }, { stayKey: baselineKey }] } });
+    await prisma.quotationLateNotice.deleteMany({ where: { OR: [{ inquiryKey: { contains: stamp } }, { stayKey: { in: [baselineKey, raceKey] } }] } });
     await prisma.userNotification.deleteMany({ where: { userAccountId: { in: Object.values(people).map((p) => p.id!) } } });
     await prisma.emailOutbox.deleteMany({ where: { entityId: { in: created } } }).catch(() => undefined);
     await prisma.notificationEventSetting.deleteMany({ where: { eventCode: 'QUOTATION_LATE', updatedBy: people.toManager?.id ?? 'none' } });
@@ -207,34 +209,96 @@ describe('R13 step 6L: the late scan tells once per stay', { skip: !hasDb && 'DA
     assert.equal(ownerBells[0].title, `INQ-${stamp}-sales1 V1 is late at Sales`);
   });
 
-  it('the Bell switch in Workflow notifications stops the bell for this event only', async () => {
+  /** Puts the switch row back the way it was (or removes the one this test made). */
+  async function withSwitch(channel: 'BELL' | 'EMAIL', enabled: boolean, run: () => Promise<void>) {
     const prisma = getPrisma()!;
+    const where = { eventCode_channel: { eventCode: 'QUOTATION_LATE', channel } };
+    const before = await prisma.notificationEventSetting.findUnique({ where });
     await prisma.notificationEventSetting.upsert({
-      where: { eventCode_channel: { eventCode: 'QUOTATION_LATE', channel: 'BELL' } },
-      create: { eventCode: 'QUOTATION_LATE', channel: 'BELL', enabled: false, updatedBy: people.toManager.id! },
-      update: { enabled: false, updatedBy: people.toManager.id! },
+      where,
+      create: { eventCode: 'QUOTATION_LATE', channel, enabled, updatedBy: people.toManager.id! },
+      update: { enabled, updatedBy: people.toManager.id! },
     });
     try {
-      const quiet = await quotation('to4', { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_PROGRESS', holder: people.engineer1, steps: [{ action: 'send_to_technical_office', toStage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', at: ago(14) }] });
+      await run();
+    } finally {
+      if (before) await prisma.notificationEventSetting.update({ where, data: { enabled: before.enabled, updatedBy: before.updatedBy } });
+      else await prisma.notificationEventSetting.delete({ where });
+    }
+  }
+
+  it('the Bell switch in Workflow notifications stops the bell for this event only', async () => {
+    await withSwitch('BELL', false, async () => {
+      const quiet = await quotation('to4', { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_PROGRESS', holder: people.engineer1, steps: [{ action: 'send_to_technical_office', toStage: 'TECHNICAL_OFFICE', toStatus: 'IN_PROGRESS', at: ago(14) }] });
       const result = await runLateScan({ now, inquiryIds: created.slice(), baselineKey });
       assert.equal(result.noticed, 1, 'the stay is still marked');
       assert.equal((await noticeRows(quiet.groupKey)).length, 1);
       assert.equal((await bellsFor(people.engineer1.id!, quiet.inquiryId)).length, 0, 'no bell while the switch is off');
-    } finally {
-      await prisma.notificationEventSetting.update({ where: { eventCode_channel: { eventCode: 'QUOTATION_LATE', channel: 'BELL' } }, data: { enabled: true, updatedBy: people.toManager.id! } });
-    }
+      assert.ok((await mailsFor(quiet.inquiryId)) >= 1, 'the mail still goes: the Bell switch is not the Email switch');
+    });
   });
 
-  it('every reader agrees: lateState and the department counts see the same quotations', async () => {
-    const states = await readLateStates(
-      created.map((id) => ({ inquiryId: id, inquiryGroupKey: null, createdAt: ago(30), issued: false })),
-      now
-    );
-    assert.ok(states.size > 0);
-    const counts = await lateCountsByDepartment(now);
-    assert.ok(counts.TECHNICAL_OFFICE >= 3, 'at least this run\'s three late at the Technical Office');
-    assert.ok(counts.COSTING >= 1);
-    assert.ok(counts.SALES >= 1);
+  it('the Email switch stops the mail for this event only: the bell is still created, no mail is queued', async () => {
+    await withSwitch('EMAIL', false, async () => {
+      const quiet = await quotation('to5', { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_PROGRESS', holder: people.engineer1, steps: [{ action: 'send_to_technical_office', toStage: 'TECHNICAL_OFFICE', toStatus: 'IN_PROGRESS', at: ago(14) }] });
+      const result = await runLateScan({ now, inquiryIds: created.slice(), baselineKey });
+      assert.equal(result.noticed, 1);
+      assert.equal((await bellsFor(people.engineer1.id!, quiet.inquiryId)).length, 1, 'the bell is created');
+      assert.equal(await mailsFor(quiet.inquiryId), 0, 'no mail while the switch is off');
+    });
+  });
+
+  it('with both switches on, the stay is told by bell and by mail', async () => {
+    const loud = await quotation('to6', { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_PROGRESS', holder: people.engineer1, steps: [{ action: 'send_to_technical_office', toStage: 'TECHNICAL_OFFICE', toStatus: 'IN_PROGRESS', at: ago(14) }] });
+    await runLateScan({ now, inquiryIds: created.slice(), baselineKey });
+    assert.equal((await bellsFor(people.engineer1.id!, loud.inquiryId)).length, 1);
+    assert.ok((await mailsFor(loud.inquiryId)) >= 1);
+  });
+
+  it('every reader agrees, exactly: the department counts of this run\'s quotations are the ones the fixtures say', async () => {
+    const scope = created.slice();
+    const counts = await lateCountsByDepartment(now, scope);
+    // Late at the Technical Office: to1, to2, to3, trip (back again), to4, to5, to6. At Costing: cost1. With Sales: sales1.
+    assert.deepEqual(counts, { TECHNICAL_OFFICE: 7, PROCUREMENT: 0, COSTING: 1, SALES: 1 });
+    const { stays } = await lateStaysNow({ now, inquiryIds: scope });
+    const byDepartment = { TECHNICAL_OFFICE: 0, PROCUREMENT: 0, COSTING: 0, SALES: 0 } as Record<string, number>;
+    for (const stay of stays) byDepartment[stay.department] += 1;
+    assert.deepEqual(byDepartment, counts, 'the scan finds the same stays the counts do');
+  });
+
+  it('two first runs at once: one of them is the first run, and each person hears ONE summary in all', async () => {
+    const racer = await testPerson(stamp, 'racer', 'TECHNICAL_OFFICE_ENGINEER');
+    people.racer = racer;
+    const r1 = await quotation('race1', { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_PROGRESS', holder: racer, steps: [{ action: 'send_to_technical_office', toStage: 'TECHNICAL_OFFICE', toStatus: 'IN_PROGRESS', at: ago(14) }] });
+    const r2 = await quotation('race2', { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', steps: [{ action: 'send_to_technical_office', toStage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', at: ago(14) }] });
+    const scope = [r1.inquiryId, r2.inquiryId];
+    const managerBefore = (await bellsFor(people.toManager.id!)).length;
+    const [a, b] = await Promise.all([runLateScan({ now, inquiryIds: scope, baselineKey: raceKey }), runLateScan({ now, inquiryIds: scope, baselineKey: raceKey })]);
+    assert.equal([a, b].filter((r) => r.baselineRun).length, 1, 'only one is the first run');
+    assert.equal(a.noticed + b.noticed, 0, 'the loser does not tell the stays one by one either');
+    assert.equal((await bellsFor(racer.id!)).length, 1, 'the engineer: one summary');
+    assert.equal((await bellsFor(people.toManager.id!)).length - managerBefore, 1, 'the manager: one summary, not two');
+    assert.equal((await noticeRows(r1.groupKey)).length, 1);
+    assert.equal((await noticeRows(r2.groupKey)).length, 1);
+  });
+
+  it('a stay that was told already costs no lookup of owners, managers or names on the next scan', async () => {
+    const calls = { names: 0, owners: 0, managers: 0 };
+    const counting: LateScanDeps = {
+      holderNames: async (ids) => (calls.names++, defaultDeps.holderNames(ids)),
+      salesOwnersFor: async (rows) => (calls.owners++, defaultDeps.salesOwnersFor(rows)),
+      regionManagersFor: async (regions) => (calls.managers++, defaultDeps.regionManagersFor(regions)),
+    };
+    const scope = created.slice();
+    const quiet = await runLateScan({ now, inquiryIds: scope, baselineKey }, counting);
+    assert.equal(quiet.noticed, 0, 'every late stay of this run was told already');
+    assert.ok(quiet.late > 0, 'and they are still late');
+    assert.deepEqual(calls, { names: 0, owners: 0, managers: 0 }, 'no lookup at all for stays that were told');
+    // A new late stay does cost the lookups, for itself only.
+    await quotation('to7', { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_PROGRESS', holder: people.engineer1, steps: [{ action: 'send_to_technical_office', toStage: 'TECHNICAL_OFFICE', toStatus: 'IN_PROGRESS', at: ago(14) }] });
+    const fresh = await runLateScan({ now, inquiryIds: created.slice(), baselineKey }, counting);
+    assert.equal(fresh.noticed, 1);
+    assert.equal(calls.names, 1);
   });
 
   it('the scan only reads quotations: it changes no flow row and no step', async () => {

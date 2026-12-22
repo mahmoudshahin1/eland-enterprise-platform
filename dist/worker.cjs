@@ -3733,6 +3733,9 @@ init_jobQueue();
 // src/server/quotationLate/lateNoticeScan.ts
 init_db();
 
+// src/server/quotationNoticeDelivery.ts
+init_db();
+
 // src/server/userNotificationService.ts
 init_db();
 
@@ -4895,6 +4898,37 @@ function distinctEmailAddresses(addresses) {
   return [...seen];
 }
 
+// src/server/quotationNoticeDelivery.ts
+var EMAIL_PARALLEL = 4;
+async function deliverQuotationNotice(people, notice, off, options) {
+  const prisma2 = getPrisma();
+  if (!prisma2) return;
+  if (!off.has("BELL") && people.length) {
+    const base = { title: notice.title, message: notice.message, eventCode: notice.eventCode, entityType: "CommercialInquiry", entityId: notice.entityId ?? void 0, link: notice.link };
+    if (people.length === 1) await createUserNotification({ userAccountId: people[0].id, ...base });
+    else await prisma2.userNotification.createMany({ data: people.map((p) => ({ userAccountId: p.id, ...base })) });
+  }
+  if (options.email && !off.has("EMAIL")) {
+    const addresses = resolveNotificationEmailRecipients(process.env, people.map((p) => p.email).filter((e) => Boolean(e)));
+    for (let i = 0; i < addresses.length; i += EMAIL_PARALLEL) {
+      await Promise.all(
+        addresses.slice(i, i + EMAIL_PARALLEL).map(
+          (toAddress) => enqueueEmail({
+            toAddress,
+            subject: notice.title,
+            bodyText: `${notice.message}
+
+Open in Energya Quotation: ${absolute(notice.link, process.env.APP_BASE_URL ?? process.env.PUBLIC_APP_URL ?? null)}`,
+            eventCode: notice.eventCode,
+            entityType: "CommercialInquiry",
+            entityId: notice.entityId ?? void 0
+          }).catch((err) => console.warn(options.emailFailure, err))
+        )
+      );
+    }
+  }
+}
+
 // src/domain/quotationFlow.ts
 var MARKET_REGIONS = ["LOCAL", "EXPORT_EUROPE", "EXPORT_AFRICA"];
 var TECHNICAL_OFFICE_DUE_WORKING_DAYS = 3;
@@ -5330,9 +5364,19 @@ async function readLateStates(refs, now = /* @__PURE__ */ new Date()) {
   }
   return out;
 }
+var DAY_MS2 = 24 * 60 * 60 * 1e3;
+var SMALLEST_DUE_WORKING_DAYS = Math.min(...Object.values(DEPARTMENT_DUE_WORKING_DAYS));
+var LATE_MIN_WALL_MS = SMALLEST_DUE_WORKING_DAYS * DAY_MS2;
+var NEAR_MIN_WALL_MS = Math.max(0, SMALLEST_DUE_WORKING_DAYS - NEAR_LIMIT_WORKING_DAYS) * DAY_MS2;
+var WALL_PREFILTER_SLACK_MS = 10 * 60 * 1e3;
+function stayWallPrefilter(now, minWallMs = LATE_MIN_WALL_MS) {
+  const cutoff = new Date(now.getTime() - minWallMs + WALL_PREFILTER_SLACK_MS);
+  return { OR: [{ sentToTechnicalOfficeAt: { lte: cutoff } }, { sentToTechnicalOfficeAt: null, stageEnteredAt: { lte: cutoff } }] };
+}
 var LATE_CANDIDATE_WHERE = {
   stage: { in: ["SALES", "TECHNICAL_OFFICE", "PROCUREMENT", "COSTING", "COSTING_QUESTION"] },
-  toStatus: { notIn: ["NOT_SENT", "REJECTED"] },
+  toStatus: { not: "REJECTED" },
+  NOT: { stage: "SALES", toStatus: "NOT_SENT" },
   inquiry: { isCurrent: true, status: { notIn: ["CANCELLED", "CLOSED", "QUOTED"] } }
 };
 var CANDIDATE_SELECT = {
@@ -5349,7 +5393,7 @@ async function readLateCandidates(opts = {}) {
   if (!prisma2) throw new Error("The database is not available.");
   const now = opts.now ?? /* @__PURE__ */ new Date();
   const rows = await prisma2.quotationFlow.findMany({
-    where: { ...LATE_CANDIDATE_WHERE, ...opts.inquiryIds ? { inquiryId: { in: opts.inquiryIds } } : {} },
+    where: { AND: [LATE_CANDIDATE_WHERE, stayWallPrefilter(now), ...opts.inquiryIds ? [{ inquiryId: { in: opts.inquiryIds } }] : []] },
     select: CANDIDATE_SELECT
   });
   const states = await readLateStates(
@@ -5358,7 +5402,6 @@ async function readLateCandidates(opts = {}) {
   );
   return { rows, states };
 }
-var DAY_MS2 = 24 * 60 * 60 * 1e3;
 
 // src/server/quotationLate/lateNoticeScan.ts
 var LATE_BASELINE_KEY = "BASELINE";
@@ -5396,16 +5439,27 @@ async function regionManagersFor(regions) {
   }
   return out;
 }
-async function lateStaysNow(opts = {}) {
+var DEFAULT_LATE_SCAN_DEPS = { holderNames, salesOwnersFor, regionManagersFor };
+var DEFAULT_DEPS = DEFAULT_LATE_SCAN_DEPS;
+async function lateStayRefs(opts) {
   const now = opts.now ?? /* @__PURE__ */ new Date();
   const { rows, states } = await readLateCandidates({ now, inquiryIds: opts.inquiryIds });
-  const late = rows.filter((r) => states.get(r.inquiryId)?.late);
-  const names = await holderNames([...new Set(late.map((r) => r.holderUserId).filter((v) => Boolean(v)))]);
-  const salesRows = late.filter((r) => states.get(r.inquiryId)?.department === "SALES");
-  const [owners, managers] = await Promise.all([salesOwnersFor(salesRows), regionManagersFor(salesRows.map((r) => r.inquiry.marketRegion))]);
-  const stays = late.map((r) => {
-    const state = states.get(r.inquiryId);
-    const inquiryKey = r.inquiryGroupKey ?? r.inquiryId;
+  const refs = [];
+  for (const row of rows) {
+    const state = states.get(row.inquiryId);
+    if (!state?.late) continue;
+    const inquiryKey = row.inquiryGroupKey ?? row.inquiryId;
+    refs.push({ row, state, inquiryKey, noticeKey: `${inquiryKey}|${state.stayKey}` });
+  }
+  return { checked: rows.length, refs };
+}
+async function resolveStays(refs, deps) {
+  if (!refs.length) return [];
+  const late = refs.map((r) => r.row);
+  const names = await deps.holderNames([...new Set(late.map((r) => r.holderUserId).filter((v) => Boolean(v)))]);
+  const salesRows = refs.filter((r) => r.state.department === "SALES").map((r) => r.row);
+  const [owners, managers] = await Promise.all([deps.salesOwnersFor(salesRows), deps.regionManagersFor(salesRows.map((r) => r.inquiry.marketRegion))]);
+  return refs.map(({ row: r, state, inquiryKey, noticeKey }) => {
     const facts = {
       inquiryNumber: r.inquiry.inquiryNumber,
       versionNo: r.inquiry.versionNo,
@@ -5418,9 +5472,16 @@ async function lateStaysNow(opts = {}) {
       salesOwnerUserIds: owners.get(r.inquiryId) ?? [],
       regionSalesManagerIds: r.inquiry.marketRegion ? managers.get(r.inquiry.marketRegion) ?? [] : []
     };
-    return { inquiryId: r.inquiryId, inquiryKey, noticeKey: `${inquiryKey}|${state.stayKey}`, department: state.department, facts, plan: planLateNotice(facts) };
+    return { inquiryId: r.inquiryId, inquiryKey, noticeKey, department: state.department, facts, plan: planLateNotice(facts) };
   });
-  return { checked: rows.length, stays };
+}
+async function toldStayKeys(keys) {
+  const told = /* @__PURE__ */ new Set();
+  for (let i = 0; i < keys.length; i += 500) {
+    const found = await prismaOrThrow().quotationLateNotice.findMany({ where: { stayKey: { in: keys.slice(i, i + 500) } }, select: { stayKey: true } });
+    for (const f of found) told.add(f.stayKey);
+  }
+  return told;
 }
 function isUniqueViolation(error) {
   return typeof error === "object" && error !== null && error.code === "P2002";
@@ -5455,45 +5516,8 @@ async function claimBaseline(stays, baselineKey) {
 async function resolveRecipients(plan) {
   return recipientsFor(plan.users.filter(Boolean), plan.roles, "");
 }
-var EMAIL_PARALLEL = 4;
 async function deliver(people, notice, off) {
-  const prisma2 = prismaOrThrow();
-  if (!off.has("BELL") && people.length) {
-    if (people.length === 1) {
-      await createUserNotification({
-        userAccountId: people[0].id,
-        title: notice.title,
-        message: notice.message,
-        eventCode: QUOTATION_LATE_EVENT,
-        entityType: "CommercialInquiry",
-        entityId: notice.entityId ?? void 0,
-        link: notice.link
-      });
-    } else {
-      await prisma2.userNotification.createMany({
-        data: people.map((p) => ({ userAccountId: p.id, title: notice.title, message: notice.message, eventCode: QUOTATION_LATE_EVENT, entityType: "CommercialInquiry", entityId: notice.entityId, link: notice.link }))
-      });
-    }
-  }
-  if (!off.has("EMAIL")) {
-    const addresses = resolveNotificationEmailRecipients(process.env, people.map((p) => p.email).filter((e) => Boolean(e)));
-    for (let i = 0; i < addresses.length; i += EMAIL_PARALLEL) {
-      await Promise.all(
-        addresses.slice(i, i + EMAIL_PARALLEL).map(
-          (toAddress) => enqueueEmail({
-            toAddress,
-            subject: notice.title,
-            bodyText: `${notice.message}
-
-Open in Energya Quotation: ${absolute(notice.link, process.env.APP_BASE_URL ?? process.env.PUBLIC_APP_URL ?? null)}`,
-            eventCode: QUOTATION_LATE_EVENT,
-            entityType: "CommercialInquiry",
-            entityId: notice.entityId ?? void 0
-          }).catch((err) => console.warn("[late-notice] email enqueue failed", err))
-        )
-      );
-    }
-  }
+  await deliverQuotationNotice(people, { ...notice, eventCode: QUOTATION_LATE_EVENT }, off, { email: true, emailFailure: "[late-notice] email enqueue failed" });
 }
 async function noticeStay(stay, off) {
   const people = await resolveRecipients(stay.plan);
@@ -5518,27 +5542,32 @@ async function summarize(stays, off) {
   }
   return told;
 }
-async function runLateScan(opts = {}) {
+async function runLateScan(opts = {}, deps = DEFAULT_DEPS) {
   const prisma2 = prismaOrThrow();
   const baselineKey = opts.baselineKey ?? LATE_BASELINE_KEY;
-  const { checked, stays } = await lateStaysNow(opts);
+  const { checked, refs } = await lateStayRefs(opts);
   const off = await disabledChannelsFor(QUOTATION_LATE_EVENT).catch(() => /* @__PURE__ */ new Set());
   const baselineExists = await prisma2.quotationLateNotice.findUnique({ where: { stayKey: baselineKey }, select: { id: true } }) !== null;
-  if (!baselineExists && await claimBaseline(stays, baselineKey)) {
-    const summaries = await summarize(stays, off);
-    return { checked, late: stays.length, noticed: 0, baselineRun: true, summaries };
+  if (!baselineExists) {
+    const stays2 = await resolveStays(refs, deps);
+    if (await claimBaseline(stays2, baselineKey)) {
+      const summaries = await summarize(stays2, off);
+      return { checked, late: refs.length, noticed: 0, baselineRun: true, summaries };
+    }
   }
+  const told = await toldStayKeys(refs.map((r) => r.noticeKey));
+  const stays = await resolveStays(refs.filter((r) => !told.has(r.noticeKey)), deps);
   let noticed = 0;
   for (const stay of stays) {
     if (!await claimStay(stay)) continue;
     try {
       await noticeStay(stay, off);
+      noticed += 1;
     } catch (error) {
       console.warn("[late-notice] sending failed for one quotation", error instanceof Error ? error.message : error);
     }
-    noticed += 1;
   }
-  return { checked, late: stays.length, noticed, baselineRun: false, summaries: 0 };
+  return { checked, late: refs.length, noticed, baselineRun: false, summaries: 0 };
 }
 
 // src/server/quotationLate/lateScanJob.ts
@@ -5559,7 +5588,11 @@ var defaultTickDeps = () => ({
 async function tickLateScan(deps = defaultTickDeps()) {
   if (!deps.enabled) return null;
   const key = lateScanSlotKey(deps.now());
-  await deps.enqueue(key);
+  try {
+    await deps.enqueue(key);
+  } catch (error) {
+    if (!(typeof error === "object" && error !== null && error.code === "P2002")) throw error;
+  }
   return key;
 }
 async function runLateScanJob() {

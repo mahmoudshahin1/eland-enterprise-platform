@@ -644,3 +644,5 @@ src/server/packing/linePacking.db.test.ts
 src/components/quotation-flow/TechQuotePacking.dom.test.tsx
 src/components/internal/packing/PackingMasterPanels.dom.test.tsx
 src/server/packing/packingCostingAlarm.db.test.ts
+src/server/quotationLate/lateReader.test.ts
+src/components/quotation-flow/LateScreens.dom.test.tsx

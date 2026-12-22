@@ -15,10 +15,7 @@
 
 import type { Prisma, QuotationMarketRegion } from '@prisma/client';
 import { getPrisma } from '../db';
-import { createUserNotification } from '../userNotificationService';
-import { enqueueEmail } from '../emailOutboxService';
-import { resolveNotificationEmailRecipients } from '../email/notificationRecipients';
-import { absolute } from '../../domain/workflowNotificationPlan';
+import { deliverQuotationNotice, type NoticePerson } from '../quotationNoticeDelivery';
 import { isMarketRegion, type CounterDepartment, type LateState } from '../../domain/quotationFlow';
 import {
   QUOTATION_LATE_EVENT,
@@ -48,7 +45,7 @@ export interface LateScanOptions {
 export interface LateScanResult {
   checked: number;
   late: number;
-  /** Stays told one by one in this scan. */
+  /** Stays told one by one in this scan (a send that failed is not counted: that stay stays marked and is not told again). */
   noticed: number;
   /** True when this scan was the first run and told summaries instead. */
   baselineRun: boolean;
@@ -104,17 +101,45 @@ async function regionManagersFor(regions: Array<QuotationMarketRegion | null>): 
   return out;
 }
 
-/** Every stay that is late now, with who is told. */
-export async function lateStaysNow(opts: Pick<LateScanOptions, 'now' | 'inquiryIds'> = {}): Promise<{ checked: number; stays: LateStay[] }> {
+/** Who a late stay needs to look up: injected so a test can prove a stay that was told already costs no lookup. */
+export interface LateScanDeps {
+  holderNames: typeof holderNames;
+  salesOwnersFor: typeof salesOwnersFor;
+  regionManagersFor: typeof regionManagersFor;
+}
+
+export const DEFAULT_LATE_SCAN_DEPS: LateScanDeps = { holderNames, salesOwnersFor, regionManagersFor };
+const DEFAULT_DEPS = DEFAULT_LATE_SCAN_DEPS;
+
+interface StayRef {
+  row: LateCandidate;
+  state: LateState & { department: CounterDepartment; stayKey: string };
+  inquiryKey: string;
+  noticeKey: string;
+}
+
+/** The stays that are late now: only the rule, no lookups of people (cheap). */
+async function lateStayRefs(opts: Pick<LateScanOptions, 'now' | 'inquiryIds'>): Promise<{ checked: number; refs: StayRef[] }> {
   const now = opts.now ?? new Date();
   const { rows, states } = await readLateCandidates({ now, inquiryIds: opts.inquiryIds });
-  const late = rows.filter((r) => states.get(r.inquiryId)?.late);
-  const names = await holderNames([...new Set(late.map((r) => r.holderUserId).filter((v): v is string => Boolean(v)))]);
-  const salesRows = late.filter((r) => states.get(r.inquiryId)?.department === 'SALES');
-  const [owners, managers] = await Promise.all([salesOwnersFor(salesRows), regionManagersFor(salesRows.map((r) => r.inquiry.marketRegion))]);
-  const stays: LateStay[] = late.map((r) => {
-    const state = states.get(r.inquiryId) as LateState & { department: CounterDepartment; stayKey: string };
-    const inquiryKey = r.inquiryGroupKey ?? r.inquiryId;
+  const refs: StayRef[] = [];
+  for (const row of rows) {
+    const state = states.get(row.inquiryId);
+    if (!state?.late) continue;
+    const inquiryKey = row.inquiryGroupKey ?? row.inquiryId;
+    refs.push({ row, state: state as StayRef['state'], inquiryKey, noticeKey: `${inquiryKey}|${(state as StayRef['state']).stayKey}` });
+  }
+  return { checked: rows.length, refs };
+}
+
+/** Who is told for each of these stays (the lookups of owners, managers and the holder's name run only for them). */
+async function resolveStays(refs: StayRef[], deps: LateScanDeps): Promise<LateStay[]> {
+  if (!refs.length) return [];
+  const late = refs.map((r) => r.row);
+  const names = await deps.holderNames([...new Set(late.map((r) => r.holderUserId).filter((v): v is string => Boolean(v)))]);
+  const salesRows = refs.filter((r) => r.state.department === 'SALES').map((r) => r.row);
+  const [owners, managers] = await Promise.all([deps.salesOwnersFor(salesRows), deps.regionManagersFor(salesRows.map((r) => r.inquiry.marketRegion))]);
+  return refs.map(({ row: r, state, inquiryKey, noticeKey }) => {
     const facts: LateNoticeFacts = {
       inquiryNumber: r.inquiry.inquiryNumber,
       versionNo: r.inquiry.versionNo,
@@ -127,9 +152,24 @@ export async function lateStaysNow(opts: Pick<LateScanOptions, 'now' | 'inquiryI
       salesOwnerUserIds: owners.get(r.inquiryId) ?? [],
       regionSalesManagerIds: r.inquiry.marketRegion ? managers.get(r.inquiry.marketRegion) ?? [] : [],
     };
-    return { inquiryId: r.inquiryId, inquiryKey, noticeKey: `${inquiryKey}|${state.stayKey}`, department: state.department, facts, plan: planLateNotice(facts) };
+    return { inquiryId: r.inquiryId, inquiryKey, noticeKey, department: state.department, facts, plan: planLateNotice(facts) };
   });
-  return { checked: rows.length, stays };
+}
+
+/** Every stay that is late now, with who is told. */
+export async function lateStaysNow(opts: Pick<LateScanOptions, 'now' | 'inquiryIds'> = {}, deps: LateScanDeps = DEFAULT_DEPS): Promise<{ checked: number; stays: LateStay[] }> {
+  const { checked, refs } = await lateStayRefs(opts);
+  return { checked, stays: await resolveStays(refs, deps) };
+}
+
+/** Which of these stays were already told (one read). */
+async function toldStayKeys(keys: string[]): Promise<Set<string>> {
+  const told = new Set<string>();
+  for (let i = 0; i < keys.length; i += 500) {
+    const found = await prismaOrThrow().quotationLateNotice.findMany({ where: { stayKey: { in: keys.slice(i, i + 500) } }, select: { stayKey: true } });
+    for (const f of found) told.add(f.stayKey);
+  }
+  return told;
 }
 
 function isUniqueViolation(error: unknown): boolean {
@@ -167,54 +207,15 @@ async function claimBaseline(stays: LateStay[], baselineKey: string): Promise<bo
   }
 }
 
-interface Heard {
-  id: string;
-  email: string | null;
-}
+type Heard = NoticePerson;
 
 async function resolveRecipients(plan: LateNoticePlan): Promise<Heard[]> {
   return recipientsFor(plan.users.filter(Boolean), plan.roles, '');
 }
 
-const EMAIL_PARALLEL = 4;
-
-/** Bell and email for the people given; WhatsApp is not used for this notice (LR7). */
+/** Bell and email for the people given (WhatsApp is not used for this notice, LR7), through the one delivery the flow notices use. */
 async function deliver(people: Heard[], notice: { title: string; message: string; link: string; entityId: string | null }, off: Set<NotificationChannel>): Promise<void> {
-  const prisma = prismaOrThrow();
-  if (!off.has('BELL') && people.length) {
-    if (people.length === 1) {
-      await createUserNotification({
-        userAccountId: people[0].id,
-        title: notice.title,
-        message: notice.message,
-        eventCode: QUOTATION_LATE_EVENT,
-        entityType: 'CommercialInquiry',
-        entityId: notice.entityId ?? undefined,
-        link: notice.link,
-      });
-    } else {
-      await prisma.userNotification.createMany({
-        data: people.map((p) => ({ userAccountId: p.id, title: notice.title, message: notice.message, eventCode: QUOTATION_LATE_EVENT, entityType: 'CommercialInquiry', entityId: notice.entityId, link: notice.link })),
-      });
-    }
-  }
-  if (!off.has('EMAIL')) {
-    const addresses = resolveNotificationEmailRecipients(process.env, people.map((p) => p.email).filter((e): e is string => Boolean(e)));
-    for (let i = 0; i < addresses.length; i += EMAIL_PARALLEL) {
-      await Promise.all(
-        addresses.slice(i, i + EMAIL_PARALLEL).map((toAddress) =>
-          enqueueEmail({
-            toAddress,
-            subject: notice.title,
-            bodyText: `${notice.message}\n\nOpen in Energya Quotation: ${absolute(notice.link, process.env.APP_BASE_URL ?? process.env.PUBLIC_APP_URL ?? null)}`,
-            eventCode: QUOTATION_LATE_EVENT,
-            entityType: 'CommercialInquiry',
-            entityId: notice.entityId ?? undefined,
-          }).catch((err) => console.warn('[late-notice] email enqueue failed', err))
-        )
-      );
-    }
-  }
+  await deliverQuotationNotice(people, { ...notice, eventCode: QUOTATION_LATE_EVENT }, off, { email: true, emailFailure: '[late-notice] email enqueue failed' });
 }
 
 async function noticeStay(stay: LateStay, off: Set<NotificationChannel>): Promise<void> {
@@ -243,26 +244,33 @@ async function summarize(stays: LateStay[], off: Set<NotificationChannel>): Prom
   return told;
 }
 
-export async function runLateScan(opts: LateScanOptions = {}): Promise<LateScanResult> {
+export async function runLateScan(opts: LateScanOptions = {}, deps: LateScanDeps = DEFAULT_DEPS): Promise<LateScanResult> {
   const prisma = prismaOrThrow();
   const baselineKey = opts.baselineKey ?? LATE_BASELINE_KEY;
-  const { checked, stays } = await lateStaysNow(opts);
+  const { checked, refs } = await lateStayRefs(opts);
   const off = await disabledChannelsFor(QUOTATION_LATE_EVENT).catch(() => new Set<NotificationChannel>());
   const baselineExists = (await prisma.quotationLateNotice.findUnique({ where: { stayKey: baselineKey }, select: { id: true } })) !== null;
-  if (!baselineExists && (await claimBaseline(stays, baselineKey))) {
-    const summaries = await summarize(stays, off);
-    return { checked, late: stays.length, noticed: 0, baselineRun: true, summaries };
+  if (!baselineExists) {
+    // The first run (LR10): every late stay is written with the BASELINE row, and each person gets one summary.
+    const stays = await resolveStays(refs, deps);
+    if (await claimBaseline(stays, baselineKey)) {
+      const summaries = await summarize(stays, off);
+      return { checked, late: refs.length, noticed: 0, baselineRun: true, summaries };
+    }
   }
+  // Every later scan: only the stays nobody was told about yet are looked up (owners, managers, names) and claimed.
+  const told = await toldStayKeys(refs.map((r) => r.noticeKey));
+  const stays = await resolveStays(refs.filter((r) => !told.has(r.noticeKey)), deps);
   let noticed = 0;
   for (const stay of stays) {
     if (!(await claimStay(stay))) continue;
     try {
       await noticeStay(stay, off);
+      noticed += 1;
     } catch (error) {
       // The stay stays marked as told: a second notice later would be worse than a missed one, and the page still shows Late.
       console.warn('[late-notice] sending failed for one quotation', error instanceof Error ? error.message : error);
     }
-    noticed += 1;
   }
-  return { checked, late: stays.length, noticed, baselineRun: false, summaries: 0 };
+  return { checked, late: refs.length, noticed, baselineRun: false, summaries: 0 };
 }

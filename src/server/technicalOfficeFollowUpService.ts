@@ -10,7 +10,7 @@
 import type { RequestActor } from './auth';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import { REGION_LABEL, TECHNICAL_OFFICE_DUE_WORKING_DAYS, TO_STATUS_LABEL, isMarketRegion, type FlowToStatus, type QuotationMarketRegion } from '../domain/quotationFlow';
-import { VIP_TO_STATES, isNearTechnicalOfficeLimit } from '../domain/technicalOfficeAssign';
+import { VIP_TO_STATES } from '../domain/technicalOfficeAssign';
 import {
   FINISH_ACTIONS,
   HOUR_MS,
@@ -29,7 +29,6 @@ import {
   type MetricEvent,
 } from '../domain/technicalOfficeMetrics';
 import {
-  LATE_MIN_WALL_MS,
   LIVE_INQUIRY,
   OPEN_STAGES,
   QuotationFlowError,
@@ -38,7 +37,7 @@ import {
   prismaOrThrow,
   requireActor,
 } from './quotationFlowService';
-import { liveCounters } from './quotationLate/lateReader';
+import { LATE_MIN_WALL_MS, technicalOfficeCounters } from './quotationLate/lateReader';
 
 export type FollowUpScope = 'engineer' | 'team' | 'office';
 /** Most finishing steps read for one page (the office finishes about 120 a day). */
@@ -244,7 +243,7 @@ async function buildFollowUp(scope: FollowUpScope, id: string, actor: RequestAct
     }),
   ]);
   const limited = finishSteps.length > FINISH_LIMIT;
-  const counters = await liveCounters(held, now);
+  const counters = await technicalOfficeCounters(held, now);
   // R13 step 6L (LR11): on the office page a late quotation nobody has yet (still in the box) counts under Late, once, so
   // this page, the overview card and the Incoming "Late" list give one number. The box card stays the whole box.
   const unheldBox =
@@ -260,7 +259,7 @@ async function buildFollowUp(scope: FollowUpScope, id: string, actor: RequestAct
           select: { id: true, inquiryId: true, inquiryGroupKey: true, toStatus: true },
         })
       : [];
-  const boxCounters = await liveCounters(unheldBox, now);
+  const boxCounters = await technicalOfficeCounters(unheldBox, now);
   const lateInBox = unheldBox.filter((r) => boxCounters.get(r.id)?.late).length;
 
   // --- Finished rounds this month and in the trend window, from the whole history of those quotations.
@@ -289,9 +288,8 @@ async function buildFollowUp(scope: FollowUpScope, id: string, actor: RequestAct
     holdMs += holdMsBetween(list, weekStart, now, scope === 'office' ? null : peopleIds);
   }
 
-  const held2 = held.map((r) => ({ ...r, counter: counters.get(r.id) ?? { days: 0, workingMs: 0, tone: 'NOT_STARTED' as const, late: false } }));
+  const held2 = held.map((r) => ({ ...r, counter: counters.get(r.id) ?? { days: 0, workingMs: 0, tone: 'NOT_STARTED' as const, late: false, closeToLimit: false } }));
   const nameOf = new Map(engineers.map((e) => [e.id, e.name]));
-  const isNear = (c: { workingMs: number; late: boolean }, toStatus: string) => isNearTechnicalOfficeLimit(c, toStatus);
   const vipOf = (userId: string) => vipOpen.find((g) => g.assignedToUserId === userId)?._count._all ?? 0;
 
   const now0 = {
@@ -300,10 +298,8 @@ async function buildFollowUp(scope: FollowUpScope, id: string, actor: RequestAct
     onHold: held2.filter((r) => r.stage === 'TECHNICAL_OFFICE' && r.toStatus === 'ON_HOLD').length,
     atProcurement: held2.filter((r) => r.stage === 'PROCUREMENT').length,
     inBox: box,
-    /** Late quotations still in the box (office page only): they are inside `late`, and the Needs-you list shows them once. */
-    lateInBox,
     late: held2.filter((r) => r.counter.late).length + lateInBox,
-    nearLimit: held2.filter((r) => isNear(r.counter, r.toStatus)).length,
+    nearLimit: held2.filter((r) => r.counter.closeToLimit).length,
     vipOpen: new Set(vipHeld.map((r) => r.inquiryId ?? `request:${r.id}`)).size,
     oldest: [...held2]
       .sort((a, b) => b.counter.days - a.counter.days)
@@ -331,7 +327,7 @@ async function buildFollowUp(scope: FollowUpScope, id: string, actor: RequestAct
       marketRegion: p.marketRegion,
       open: theirs.length + vipOf(p.id),
       late: theirs.filter((r) => r.counter.late).length,
-      nearLimit: theirs.filter((r) => isNear(r.counter, r.toStatus)).length,
+      nearLimit: theirs.filter((r) => r.counter.closeToLimit).length,
       finishedWeek: rounds.filter((r) => r.engineerId === p.id && r.finishedAt >= weekStart).length,
       finishedMonth: s.output.total,
       avgWorkingDays: s.avgWorkingDaysPerQuotation,
