@@ -204,7 +204,9 @@ export async function toQcReject(ctx, report) {
   report.check('Reject: the holder engineer is not offered Reject', !decisionButton(s, 'Reject'), s.all('button').map((b) => s.text(b)).filter((t) => /Reject|Release|Hold/.test(t)).join('|'));
   const m = await loginAs('to.mohamed.abdelsattar');
   ctx.sessions.push(m);
-  await openQuotation(m, q);
+  // The manager has no box to pick it from (his Technical Office page is Incoming): open it by its link.
+  await m.go(`/internal/technical-office/quotations/${q.id}`);
+  await m.waitFor(() => m.document.querySelector('[data-testid="techquote-decisions"]'), { what: 'the quotation page', timeout: 25000 });
   await m.waitFor(() => decisionButton(m, 'Reject'), { what: 'reject button for the manager' });
   const page = await decide(m, report, 'Reject', { comment: 'H07RN-F is not produced on our lines; outside our range.', requireComment: true, rejectReason: 'Cable outside our manufacturing range' });
   report.check('Reject: quotation rejected and closed', /Rejected|Closed/.test(where(m)) && /Rejected/.test(headText(m)), `${where(m)} :: ${headText(m).slice(0, 300)}`);

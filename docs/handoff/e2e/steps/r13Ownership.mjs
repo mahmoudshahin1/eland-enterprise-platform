@@ -56,7 +56,9 @@ export async function r13OwnEngineer(ctx, report) {
   // A quotation another engineer or another department owns opens read-only with its banner.
   const rows = s.all('[data-testid="shared-box-row"]', box);
   report.note(`Tracking shows ${rows.length} rows to the engineer`);
-  const other = rows.find((r) => !/Unassigned/.test(s.text(r)) && !/to\.local\.1|Local One/i.test(s.text(r)));
+  // Owning department is the 4th cell: a row Costing, Procurement or Sales owns is read-only for an engineer.
+  const other = rows.find((r) => /Costing|Procurement|Sales/.test(s.text(s.all('td', r)[3] || r)));
+  report.check('R13-3 engineer: Tracking lists a quotation another department owns', Boolean(other), rows.map((r) => s.text(r).slice(0, 70)).join(' || ').slice(0, 300));
   if (other) {
     await s.click(other, { settle: 2500 });
     await s.waitFor(() => q(s, 'techquote-decisions') || q(s, 'flow-readonly-banner'), { what: 'the opened quotation', timeout: 20000 }).catch(() => {});
@@ -64,7 +66,7 @@ export async function r13OwnEngineer(ctx, report) {
     report.check('R13-3 engineer: Decisions never offer Reject', offered.length === 0, offered.join(','));
     const banner = q(s, 'flow-readonly-banner');
     const decisions = q(s, 'techquote-decisions');
-    report.check('R13-3 engineer: a quotation someone else owns shows its read-only banner or no step open', Boolean(banner) || /No step is open to you/.test(decisions ? s.text(decisions) : ''), `${banner ? s.text(banner) : 'no banner'} :: ${decisions ? s.text(decisions).slice(0, 160) : 'no decisions'}`);
+    report.check('R13-3 engineer: a quotation another department owns shows its read-only banner', Boolean(banner) && /read only/i.test(s.text(banner)), `${banner ? s.text(banner) : 'no banner'} :: ${decisions ? s.text(decisions).slice(0, 160) : 'no decisions'}`);
   }
 }
 
