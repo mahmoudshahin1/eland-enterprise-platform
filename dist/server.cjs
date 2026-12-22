@@ -12575,33 +12575,66 @@ function computeFlowCountersDetailed(input) {
   };
 }
 function currentDepartmentCounterDetailed(input) {
-  const events = [...input.events].map((e) => ({ at: new Date(e.createdAt), toStage: e.toStage, toStatus: e.toStatus })).sort((a, b) => a.at.getTime() - b.at.getTime());
+  const events = [...input.events].map((e) => ({ at: new Date(e.createdAt), toStage: e.toStage, toStatus: e.toStatus, key: e.id ?? new Date(e.createdAt).toISOString() })).sort((a, b) => a.at.getTime() - b.at.getTime());
   const segments = [];
   let start = new Date(input.createdAt);
   let stage = "SALES";
   let status = "NOT_SENT";
+  let startKey = "created";
   for (const e of events) {
-    segments.push({ from: start, to: e.at, stage, status });
+    segments.push({ from: start, to: e.at, stage, status, startKey });
     start = e.at;
     stage = e.toStage;
     status = e.toStatus;
+    startKey = e.key;
   }
-  segments.push({ from: start, to: input.now, stage, status });
+  segments.push({ from: start, to: input.now, stage, status, startKey });
   const departmentOf = (s2) => {
     const d = departmentOfState(s2.stage, s2.status);
     return d === "HOLD" ? "TECHNICAL_OFFICE" : d;
   };
   const department = departmentOf(segments[segments.length - 1]);
-  if (!department) return { department: null, workingDays: 0, clockHours: 0 };
+  if (!department) return { department: null, workingDays: 0, clockHours: 0, workingMs: 0, stayStartedAt: null, stayStartKey: null };
   let ms2 = 0;
   let clockMs = 0;
+  let first = segments.length - 1;
   for (let i = segments.length - 1; i >= 0 && departmentOf(segments[i]) === department; i -= 1) {
+    first = i;
     const s2 = segments[i];
     if (departmentOfState(s2.stage, s2.status) === "HOLD" || s2.to.getTime() <= s2.from.getTime()) continue;
     ms2 += workingMsBetween(s2.from, s2.to);
     clockMs += s2.to.getTime() - s2.from.getTime();
   }
-  return { department, workingDays: Math.round(ms2 / DAY_MS2 * 100) / 100, clockHours: Math.round(clockMs / HOUR_MS * 10) / 10 };
+  return {
+    department,
+    workingDays: Math.round(ms2 / DAY_MS2 * 100) / 100,
+    clockHours: Math.round(clockMs / HOUR_MS * 10) / 10,
+    workingMs: ms2,
+    stayStartedAt: segments[first].from,
+    stayStartKey: segments[first].startKey
+  };
+}
+function lateState(input) {
+  const stay = currentDepartmentCounterDetailed(input);
+  const dept = stay.department;
+  const due = dept ? DEPARTMENT_DUE_WORKING_DAYS[dept] : 0;
+  const last = [...input.events].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()).pop();
+  const stage = last ? last.toStage : "SALES";
+  const status = last ? last.toStatus : "NOT_SENT";
+  const neverSentDraft = stage === "SALES" && status === "NOT_SENT";
+  const counts = dept !== null && !input.issued && !neverSentDraft;
+  const late = counts && stay.workingMs > due * DAY_MS2;
+  const onHold = stage === "TECHNICAL_OFFICE" && status === "ON_HOLD";
+  const closeToLimit = counts && !late && !onHold && stay.workingMs >= (due - NEAR_LIMIT_WORKING_DAYS) * DAY_MS2;
+  return {
+    department: dept,
+    stayStartedAt: stay.stayStartedAt,
+    stayKey: dept && stay.stayStartKey ? `${dept}:${stay.stayStartKey}` : null,
+    workingMs: counts ? stay.workingMs : 0,
+    dueWorkingDays: due,
+    late,
+    closeToLimit
+  };
 }
 function commercialWhereNowLabel(inquiryStatus) {
   switch (inquiryStatus) {
@@ -12632,7 +12665,7 @@ function whereNowLabel(state, holderName, inquiryStatus) {
   }
   return STAGE_LABEL[state.stage];
 }
-var MARKET_REGIONS, PRIORITIES, FLOW_ACTIONS, REGION_LABEL, STAGE_LABEL, TO_STATUS_LABEL, ACTION_LABEL, TECHNICAL_OFFICE_DUE_WORKING_DAYS, SEND_TO_TECHNICAL_OFFICE_OWNER_ONLY, FlowRuleError, TO_ACTIVE, FLOW_LOCK_META_KEY, FLOW_COSTING_STALE_META_KEY, PLANNING_VIEW_ONLY, DAY_MS2, HOUR_MS, CAIRO, offsetFormatter, offsetByHour, OFFSET_CACHE_LIMIT, COUNTER_DEPARTMENT_LABEL;
+var MARKET_REGIONS, PRIORITIES, FLOW_ACTIONS, REGION_LABEL, STAGE_LABEL, TO_STATUS_LABEL, ACTION_LABEL, TECHNICAL_OFFICE_DUE_WORKING_DAYS, SEND_TO_TECHNICAL_OFFICE_OWNER_ONLY, FlowRuleError, TO_ACTIVE, FLOW_LOCK_META_KEY, FLOW_COSTING_STALE_META_KEY, PLANNING_VIEW_ONLY, DAY_MS2, HOUR_MS, CAIRO, offsetFormatter, offsetByHour, OFFSET_CACHE_LIMIT, COUNTER_DEPARTMENT_LABEL, NEAR_LIMIT_WORKING_DAYS, DEPARTMENT_DUE_WORKING_DAYS;
 var init_quotationFlow = __esm({
   "src/domain/quotationFlow.ts"() {
     MARKET_REGIONS = ["LOCAL", "EXPORT_EUROPE", "EXPORT_AFRICA"];
@@ -12720,6 +12753,13 @@ var init_quotationFlow = __esm({
       TECHNICAL_OFFICE: "Technical Office",
       PROCUREMENT: "Procurement",
       COSTING: "Costing"
+    };
+    NEAR_LIMIT_WORKING_DAYS = 1;
+    DEPARTMENT_DUE_WORKING_DAYS = {
+      TECHNICAL_OFFICE: TECHNICAL_OFFICE_DUE_WORKING_DAYS,
+      PROCUREMENT: 3,
+      COSTING: 3,
+      SALES: 3
     };
   }
 });
@@ -17920,7 +17960,7 @@ function viewerDepartment(roles) {
   return "sales";
 }
 function internalInquiryPath(department, eventCode, inquiryId) {
-  const flowStep = eventCode.startsWith(QUOTATION_FLOW_EVENT_PREFIX);
+  const flowStep = eventCode.startsWith(QUOTATION_FLOW_EVENT_PREFIX) || eventCode === "QUOTATION_LATE";
   switch (department) {
     case "technical_office":
       return flowStep ? notificationPaths.toQuotation(inquiryId) : notificationPaths.vipBuildForInquiry(inquiryId);
@@ -18073,6 +18113,8 @@ var init_notificationTargets = __esm({
       QUOTATION_URGENT_REQUESTED: "sales",
       QUOTATION_URGENT_APPROVED: "viewer",
       QUOTATION_URGENT_REJECTED: "sales",
+      // R13 step 6L: told to four departments with one event code; the notice carries the department's own page as its link.
+      QUOTATION_LATE: "viewer",
       ORDER_RELEASE_PO_VALIDATED: "orders",
       ORDER_RELEASE_FINANCE_RELEASED: "orders",
       ORDER_RELEASE_RELEASED_TO_PRODUCTION: "orders",
@@ -46898,9 +46940,15 @@ function salesArgsOfView(view) {
 function isNearTechnicalOfficeLimit(counter, toStatus) {
   return !counter.late && toStatus !== "ON_HOLD" && counter.workingMs >= (TECHNICAL_OFFICE_DUE_WORKING_DAYS - NEAR_LIMIT_WORKING_DAYS) * WORKING_DAY_MS;
 }
-function salesTimer(counters, toStatus) {
-  const days = counters.technicalOfficeWorkingDays;
+function salesTimer(counters, toStatus, live) {
   const due = TECHNICAL_OFFICE_DUE_WORKING_DAYS;
+  if (live && counters.technicalOfficeTone !== "DONE" && counters.technicalOfficeTone !== "DONE_LATE") {
+    const liveText = `${live.workingDays.toFixed(1)} of ${due} working days`;
+    if (live.late) return { tone: "LATE", label: `Late: ${liveText}` };
+    if (toStatus === "ON_HOLD") return { tone: "PAUSED", label: `Paused: ${liveText}` };
+    return { tone: live.nearLimit ? "NEAR" : "ON_TIME", label: liveText };
+  }
+  const days = counters.technicalOfficeWorkingDays;
   const text16 = `${days.toFixed(1)} of ${due} working days`;
   switch (counters.technicalOfficeTone) {
     case "LATE":
@@ -47030,14 +47078,13 @@ function vipRowMatchesFilter(row2, f) {
   if (f.sentBefore && (!row2.sentAt || new Date(row2.sentAt) >= f.sentBefore)) return false;
   return true;
 }
-var ASSIGN_VIEWS, DONE_VIEWS, NEAR_LIMIT_WORKING_DAYS, WORKING_DAY_MS, VIP_TO_STATES, VIP_ASSIGNABLE_STATES, VIP_AFTER_TO_STATES, VIP_STATE_LABEL;
+var ASSIGN_VIEWS, DONE_VIEWS, WORKING_DAY_MS, VIP_TO_STATES, VIP_ASSIGNABLE_STATES, VIP_AFTER_TO_STATES, VIP_STATE_LABEL;
 var init_technicalOfficeAssign = __esm({
   "src/domain/technicalOfficeAssign.ts"() {
     init_stageTargets();
     init_quotationFlow();
     ASSIGN_VIEWS = ["open", "unassigned", "in_progress", "on_hold", "at_procurement", "near_limit", "late", "done_today", "released_week", "released_month"];
     DONE_VIEWS = ["done_today", "released_week", "released_month"];
-    NEAR_LIMIT_WORKING_DAYS = 1;
     WORKING_DAY_MS = 24 * 60 * 60 * 1e3;
     VIP_TO_STATES = ["SUBMITTED_TO_TO", "TO_IN_REVIEW", "CABLE_CREATED", "RETURNED_TO_TO"];
     VIP_ASSIGNABLE_STATES = ["SUBMITTED_TO_TO", "RETURNED_TO_TO", "TO_IN_REVIEW"];
@@ -47052,6 +47099,118 @@ var init_technicalOfficeAssign = __esm({
       SALES_READY: "Ready for Sales",
       CUSTOMER_NOTIFIED: "Customer notified"
     };
+  }
+});
+
+// src/server/quotationLate/lateReader.ts
+function lateStatesFromEvents(refs, events, now) {
+  const byKey = /* @__PURE__ */ new Map();
+  for (const e of events) {
+    for (const key2 of [groupKeyOf(e), `i:${e.inquiryId}`]) {
+      const list = byKey.get(key2);
+      if (list) list.push(e);
+      else byKey.set(key2, [e]);
+    }
+  }
+  const out = /* @__PURE__ */ new Map();
+  for (const r of refs) {
+    const own = byKey.get(groupKeyOf(r)) ?? [];
+    out.set(r.inquiryId, lateState({ createdAt: r.createdAt, events: own, now, issued: r.issued }));
+  }
+  return out;
+}
+async function readLateStates(refs, now = /* @__PURE__ */ new Date()) {
+  const prisma5 = getPrisma();
+  if (!prisma5) throw new Error("The database is not available.");
+  const out = /* @__PURE__ */ new Map();
+  for (let i = 0; i < refs.length; i += READ_CHUNK) {
+    const chunk = refs.slice(i, i + READ_CHUNK);
+    const keys = [...new Set(chunk.map((r) => r.inquiryGroupKey).filter((v) => Boolean(v)))];
+    const ids = chunk.filter((r) => !r.inquiryGroupKey).map((r) => r.inquiryId);
+    if (!keys.length && !ids.length) continue;
+    const events = await prisma5.quotationFlowEvent.findMany({
+      where: { OR: [...keys.length ? [{ inquiryGroupKey: { in: keys } }] : [], ...ids.length ? [{ inquiryId: { in: ids } }] : []] },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, inquiryId: true, inquiryGroupKey: true, action: true, toStage: true, toStatus: true, createdAt: true }
+    });
+    for (const [id, state] of lateStatesFromEvents(chunk, events, now)) out.set(id, state);
+  }
+  return out;
+}
+function lateRowFields(state) {
+  return { late: state.late, lateDepartment: state.department, nearLimit: state.closeToLimit };
+}
+async function readLateCandidates(opts = {}) {
+  const prisma5 = getPrisma();
+  if (!prisma5) throw new Error("The database is not available.");
+  const now = opts.now ?? /* @__PURE__ */ new Date();
+  const rows = await prisma5.quotationFlow.findMany({
+    where: { ...LATE_CANDIDATE_WHERE, ...opts.inquiryIds ? { inquiryId: { in: opts.inquiryIds } } : {} },
+    select: CANDIDATE_SELECT
+  });
+  const states = await readLateStates(
+    rows.map((r) => ({ inquiryId: r.inquiryId, inquiryGroupKey: r.inquiryGroupKey, createdAt: r.inquiry.createdAt, issued: r.inquiry.status === "QUOTED" })),
+    now
+  );
+  return { rows, states };
+}
+async function lateCountsByDepartment(now = /* @__PURE__ */ new Date()) {
+  const { states } = await readLateCandidates({ now });
+  const out = { TECHNICAL_OFFICE: 0, PROCUREMENT: 0, COSTING: 0, SALES: 0 };
+  for (const state of states.values()) if (state.late && state.department) out[state.department] += 1;
+  return out;
+}
+async function liveCounters(rows, now = /* @__PURE__ */ new Date()) {
+  const out = /* @__PURE__ */ new Map();
+  if (!rows.length) return out;
+  const prisma5 = getPrisma();
+  if (!prisma5) throw new Error("The database is not available.");
+  const inquiries = /* @__PURE__ */ new Map();
+  const ids = [...new Set(rows.map((r) => r.inquiryId))];
+  for (let i = 0; i < ids.length; i += READ_CHUNK) {
+    const found = await prisma5.commercialInquiry.findMany({ where: { id: { in: ids.slice(i, i + READ_CHUNK) } }, select: { id: true, createdAt: true, status: true } });
+    for (const f of found) inquiries.set(f.id, { createdAt: f.createdAt, status: f.status });
+  }
+  const states = await readLateStates(
+    rows.map((r) => ({ inquiryId: r.inquiryId, inquiryGroupKey: r.inquiryGroupKey, createdAt: inquiries.get(r.inquiryId)?.createdAt ?? now, issued: inquiries.get(r.inquiryId)?.status === "QUOTED" })),
+    now
+  );
+  for (const r of rows) {
+    const s2 = states.get(r.inquiryId);
+    if (!s2) continue;
+    out.set(r.id, {
+      days: Math.round(s2.workingMs / DAY_MS6 * 100) / 100,
+      workingMs: s2.workingMs,
+      tone: s2.late ? "LATE" : r.toStatus === "ON_HOLD" ? "PAUSED" : s2.department ? "ON_TIME" : "NOT_STARTED",
+      late: s2.late,
+      department: s2.department,
+      closeToLimit: s2.closeToLimit
+    });
+  }
+  return out;
+}
+var groupKeyOf, READ_CHUNK, LATE_CANDIDATE_WHERE, CANDIDATE_SELECT, DAY_MS6;
+var init_lateReader = __esm({
+  "src/server/quotationLate/lateReader.ts"() {
+    init_db();
+    init_quotationFlow();
+    groupKeyOf = (r) => r.inquiryGroupKey ? `g:${r.inquiryGroupKey}` : `i:${r.inquiryId}`;
+    READ_CHUNK = 200;
+    LATE_CANDIDATE_WHERE = {
+      stage: { in: ["SALES", "TECHNICAL_OFFICE", "PROCUREMENT", "COSTING", "COSTING_QUESTION"] },
+      toStatus: { notIn: ["NOT_SENT", "REJECTED"] },
+      inquiry: { isCurrent: true, status: { notIn: ["CANCELLED", "CLOSED", "QUOTED"] } }
+    };
+    CANDIDATE_SELECT = {
+      id: true,
+      inquiryId: true,
+      inquiryGroupKey: true,
+      stage: true,
+      toStatus: true,
+      holderUserId: true,
+      inquiry: { select: { inquiryNumber: true, versionNo: true, createdAt: true, status: true, marketRegion: true, customerId: true } }
+    };
+    DAY_MS6 = 24 * 60 * 60 * 1e3;
   }
 });
 
@@ -48455,7 +48614,9 @@ async function getQuotationFlow(inquiryId, actor) {
     trackerContacts(events.map((e) => e.actorUserId), createdBy),
     getQuotationTechnicalSummary(version.id).catch(() => null)
   ]);
-  const counters = computeFlowCounters({ createdAt, events, now: /* @__PURE__ */ new Date() });
+  const detailNow = /* @__PURE__ */ new Date();
+  const counters = computeFlowCounters({ createdAt, events, now: detailNow });
+  const live = lateState({ createdAt, events, now: detailNow, issued: version.status === "QUOTED" });
   const rejectCodes = [...new Set(events.map((e) => e.rejectReasonCode).filter((c) => Boolean(c)))];
   const rejectLabels = new Map(
     rejectCodes.length ? (await prisma5.rejectReason.findMany({ where: { code: { in: rejectCodes } }, select: { code: true, label: true } })).map((r) => [r.code, r.label]) : []
@@ -48520,6 +48681,7 @@ async function getQuotationFlow(inquiryId, actor) {
     /** Item 6: how screens name the record: "Quotation" for a Sales quotation, "Inquiry" for a customer's inquiry. */
     recordNoun: recordNoun(version.commercialMetadata),
     counters,
+    ...lateRowFields(live),
     availableActions: actions,
     /** Why a Sales user cannot send this version to the Technical Office (not its Sales owner), or null. */
     sendToTechnicalOfficeBlockedReason: who.roles.sales ? sendBlockedReason : null,
@@ -48608,7 +48770,7 @@ async function decorateRows(rows, roles) {
     prisma5.quotationFlowEvent.findMany({
       where: { OR: [...groupKeys.length ? [{ inquiryGroupKey: { in: groupKeys } }] : [], ...inquiryIds.length ? [{ inquiryId: { in: inquiryIds } }] : []] },
       orderBy: { createdAt: "asc" },
-      select: { inquiryGroupKey: true, inquiryId: true, action: true, toStage: true, toStatus: true, createdAt: true }
+      select: { id: true, inquiryGroupKey: true, inquiryId: true, action: true, toStage: true, toStatus: true, createdAt: true }
     }),
     groupKeys.length ? prisma5.commercialInquiry.groupBy({ by: ["inquiryGroupKey"], where: { inquiryGroupKey: { in: groupKeys } }, _min: { createdAt: true } }) : Promise.resolve([]),
     inquiryCounts(rows.map((r) => r.inquiryId))
@@ -48629,6 +48791,7 @@ async function decorateRows(rows, roles) {
     const createdAt = (r.inquiryGroupKey ? firstCreated.get(r.inquiryGroupKey) : null) ?? r.inquiry.createdAt;
     const counters = computeFlowCountersDetailed({ createdAt, events: own, now });
     const inStage = currentDepartmentCounterDetailed({ createdAt, events: own, now });
+    const live = lateState({ createdAt, events: own, now, issued: r.inquiry.status === "QUOTED" });
     const state = { stage: r.stage, toStatus: r.toStatus };
     const holderName = r.holderUserId ? names.get(r.holderUserId) ?? null : null;
     const lastHolderName = r.lastHolderUserId ? names.get(r.lastHolderUserId) ?? null : null;
@@ -48668,6 +48831,7 @@ async function decorateRows(rows, roles) {
       lastActionAt: r.lastActionAt,
       releasedAt: r.releasedAt,
       counters,
+      ...lateRowFields(live),
       timeInStage: { workingDays: inStage.workingDays, clockHours: inStage.clockHours }
     };
   });
@@ -48878,38 +49042,40 @@ async function technicalOfficeListWindow(filter, who, skip, take) {
   const finalWhere = { AND: and };
   const nearOnly = !flag(filter.lateOnly) && flag(filter.nearOnly);
   if (!flag(filter.lateOnly) && !nearOnly) {
-    const [total, rows2] = await Promise.all([
+    const [total, rows] = await Promise.all([
       prisma5.quotationFlow.count({ where: finalWhere }),
       prisma5.quotationFlow.findMany({ where: finalWhere, orderBy: scope.order, skip, take, select: LIST_SELECT })
     ]);
-    return { total, rows: await decorateRows(rows2, who.roles) };
+    return { total, rows: await decorateRows(rows, who.roles) };
   }
+  return lateOnlyPage({ where: finalWhere, order: scope.order, now, skip, take, roles: who.roles, nearOnly });
+}
+async function lateOnlyPage(args) {
+  const { where: finalWhere, order: listOrder, now, skip, take, roles, nearOnly } = args;
+  const prisma5 = prismaOrThrow();
   const minWall = nearOnly ? NEAR_MIN_WALL_MS : LATE_MIN_WALL_MS;
   const candidates = await prisma5.quotationFlow.findMany({
     where: {
       AND: [
         finalWhere,
         { sentToTechnicalOfficeAt: { lte: new Date(now.getTime() - minWall + WALL_PREFILTER_SLACK_MS) } },
-        ...nearOnly ? [{ stage: { in: OPEN_STAGES }, toStatus: { not: "ON_HOLD" } }] : []
+        { stage: { not: "CLOSED" }, toStatus: { notIn: ["REJECTED", "NOT_SENT"] } },
+        ...nearOnly ? [{ toStatus: { not: "ON_HOLD" } }] : []
       ]
     },
-    orderBy: scope.order,
+    orderBy: listOrder,
     take: LATE_SCAN_LIMIT + 1,
     select: { ...ROUND_REF_SELECT, stage: true, toStatus: true, lastActionAt: true }
   });
   const lateScanLimited = candidates.length > LATE_SCAN_LIMIT;
-  const checked = candidates.slice(0, LATE_SCAN_LIMIT).filter((c) => {
-    const end = OPEN_STAGES.includes(c.stage) ? now : c.lastActionAt ?? now;
-    return end.getTime() - c.sentToTechnicalOfficeAt.getTime() >= minWall - WALL_PREFILTER_SLACK_MS;
-  });
-  const counters = await roundCounters(checked, now);
-  const isNear = (c, toStatus) => Boolean(c && isNearTechnicalOfficeLimit(c, toStatus));
-  const lateIds = checked.filter((c) => nearOnly ? isNear(counters.get(c.id), c.toStatus) : counters.get(c.id)?.late).map((c) => c.id);
+  const checked = candidates.slice(0, LATE_SCAN_LIMIT).filter((c) => now.getTime() - c.sentToTechnicalOfficeAt.getTime() >= minWall - WALL_PREFILTER_SLACK_MS);
+  const counters = await liveCounters(checked, now);
+  const lateIds = checked.filter((c) => nearOnly ? counters.get(c.id)?.closeToLimit : counters.get(c.id)?.late).map((c) => c.id);
   const pageIds = lateIds.slice(skip, skip + take);
   const rows = pageIds.length ? await prisma5.quotationFlow.findMany({ where: { id: { in: pageIds } }, select: LIST_SELECT }) : [];
   const order = new Map(pageIds.map((id, i) => [id, i]));
   rows.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
-  return { total: lateIds.length, rows: await decorateRows(rows, who.roles), ...lateScanLimited ? { lateScanLimited: true } : {} };
+  return { total: lateIds.length, rows: await decorateRows(rows, roles), ...lateScanLimited ? { lateScanLimited: true } : {} };
 }
 async function listTechnicalOfficeFilterOptions(actor) {
   const who = requireActor(actor);
@@ -49231,6 +49397,10 @@ async function listDepartmentQuotations(department, filter, actor) {
     }
   }
   const finalWhere = { AND: and };
+  if (department !== "planning" && flag(filter.lateOnly)) {
+    const late = await lateOnlyPage({ where: finalWhere, order, now: /* @__PURE__ */ new Date(), skip, take, roles: who.roles, nearOnly: false });
+    return { page, pageSize, total: late.total, rows: late.rows.map((r) => ({ ...r, salesOrder: null })), ...late.lateScanLimited ? { lateScanLimited: true } : {} };
+  }
   const [total, rows] = await Promise.all([
     prisma5.quotationFlow.count({ where: finalWhere }),
     prisma5.quotationFlow.findMany({ where: finalWhere, orderBy: order, skip, take, select: LIST_SELECT })
@@ -49274,9 +49444,9 @@ async function openRoundCounters(now, extra = {}) {
   const prisma5 = prismaOrThrow();
   const rows = await prisma5.quotationFlow.findMany({
     where: { AND: [{ inquiry: LIVE_INQUIRY, stage: { in: OPEN_STAGES } }, { sentToTechnicalOfficeAt: { lte: new Date(now.getTime() - LATE_MIN_WALL_MS) } }, extra] },
-    select: { ...ROUND_REF_SELECT, holderUserId: true }
+    select: { ...ROUND_REF_SELECT, holderUserId: true, toStatus: true }
   });
-  return { rows, counters: await roundCounters(rows, now) };
+  return { rows, counters: await liveCounters(rows, now) };
 }
 function countBy(groups, match) {
   return groups.filter(match).reduce((n2, g) => n2 + g._count._all, 0);
@@ -49314,7 +49484,7 @@ async function getTechnicalOfficeEngineerDashboard(actor) {
     })
   ]);
   const done = (a) => myDoneToday.filter((e) => e.action === a).length;
-  const myCounters = await roundCounters(myHeld, now);
+  const myCounters = await liveCounters(myHeld, now);
   const myNear = myHeld.filter((r) => {
     const c = myCounters.get(r.id);
     return Boolean(c && isNearTechnicalOfficeLimit(c, r.toStatus));
@@ -49395,7 +49565,7 @@ async function buildManagerDashboard(actor) {
     }),
     listTechnicalOfficeEngineers(actor)
   ]);
-  const counters = await roundCounters([...held, ...oldUnheld], now);
+  const counters = await liveCounters([...held, ...oldUnheld], now);
   const sends = todayEvents.filter((x) => x.action === "send_to_technical_office").sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   const sendGroups = [...new Set(sends.map((e) => e.inquiryGroupKey).filter((v) => Boolean(v)))];
   const [regions, earlierRounds] = await Promise.all([
@@ -49614,6 +49784,7 @@ var init_quotationFlowService = __esm({
     init_salesApprovalQueue();
     init_salesDashboard();
     init_technicalOfficeAssign();
+    init_lateReader();
     init_costingDonePlan();
     init_v2InquiryWorkflow();
     init_quotationFlowCostingDone();
@@ -72170,7 +72341,9 @@ function salesAssignRow(r) {
     assigneeId: r.holderUserId,
     assigneeName: r.engineerName,
     assigneeIds: r.holderUserId ? [r.holderUserId] : [],
-    timer: salesTimer(r.counters, r.toStatus),
+    timer: salesTimer(r.counters, r.toStatus, { late: r.late, nearLimit: r.nearLimit, workingDays: r.timeInStage.workingDays }),
+    late: r.late,
+    lateDepartment: r.lateDepartment,
     attachmentCount: r.attachmentCount,
     lastActionAt: r.lastActionAt ? new Date(r.lastActionAt).toISOString() : null,
     // The Technical Office list's database order: stage entry time, then the path row id.
@@ -72305,6 +72478,7 @@ init_quotationFlow();
 init_technicalOfficeAssign();
 init_technicalOfficeMetrics();
 init_quotationFlowService();
+init_lateReader();
 var FINISH_LIMIT = 6e3;
 var CHUNK = 500;
 var TREND_DAYS = 20;
@@ -72459,7 +72633,19 @@ async function buildFollowUp(scope, id, actor, now) {
     })
   ]);
   const limited = finishSteps.length > FINISH_LIMIT;
-  const counters = await roundCounters(held, now);
+  const counters = await liveCounters(held, now);
+  const unheldBox = scope === "office" ? await prisma5.quotationFlow.findMany({
+    where: {
+      inquiry: LIVE_INQUIRY,
+      stage: "TECHNICAL_OFFICE",
+      toStatus: "IN_BOX",
+      holderUserId: null,
+      sentToTechnicalOfficeAt: { lte: new Date(now.getTime() - LATE_MIN_WALL_MS) }
+    },
+    select: { id: true, inquiryId: true, inquiryGroupKey: true, toStatus: true }
+  }) : [];
+  const boxCounters = await liveCounters(unheldBox, now);
+  const lateInBox = unheldBox.filter((r) => boxCounters.get(r.id)?.late).length;
   const [steps, heldSteps] = await Promise.all([
     stepsOfQuotations(finishSteps.slice(0, FINISH_LIMIT)),
     stepsOfQuotations(held, new Date(weekStart.getTime() - 60 * 24 * HOUR_MS2))
@@ -72492,7 +72678,9 @@ async function buildFollowUp(scope, id, actor, now) {
     onHold: held2.filter((r) => r.stage === "TECHNICAL_OFFICE" && r.toStatus === "ON_HOLD").length,
     atProcurement: held2.filter((r) => r.stage === "PROCUREMENT").length,
     inBox: box,
-    late: held2.filter((r) => r.counter.late).length,
+    /** Late quotations still in the box (office page only): they are inside `late`, and the Needs-you list shows them once. */
+    lateInBox,
+    late: held2.filter((r) => r.counter.late).length + lateInBox,
     nearLimit: held2.filter((r) => isNear(r.counter, r.toStatus)).length,
     vipOpen: new Set(vipHeld.map((r) => r.inquiryId ?? `request:${r.id}`)).size,
     oldest: [...held2].sort((a, b) => b.counter.days - a.counter.days).slice(0, OLDEST_LISTED).map((r) => ({
@@ -72837,6 +73025,7 @@ function engineerOverview(input) {
 
 // src/server/technicalOfficeManagerOverviewService.ts
 init_quotationFlowService();
+init_lateReader();
 var FINISH_LIMIT2 = 6e3;
 var CACHE_MS = 3e4;
 var cache = /* @__PURE__ */ new Map();
@@ -72897,7 +73086,7 @@ async function buildOverview(period, actor, now) {
   const regions = await regionOfInquiries([.../* @__PURE__ */ new Set([...sends.map((s2) => s2.inquiryId), ...rounds.map((r) => r.inquiryId)])]);
   const regionOf = (inquiryId) => regions.get(inquiryId) ?? null;
   const heldRows = open.filter((r) => r.holderUserId);
-  const counters = await roundCounters(heldRows, now);
+  const counters = await liveCounters(heldRows, now);
   const held = heldRows.map((r) => {
     const c = counters.get(r.id);
     return {
@@ -82552,6 +82741,7 @@ init_domainError();
 init_technicalOfficeAssign();
 init_technicalOfficeMetrics();
 init_quotationFlowService();
+init_lateReader();
 init_internalNavPolicy();
 
 // src/domain/homePage.ts
@@ -82652,7 +82842,7 @@ async function buildOverview2(now) {
   const since = cairoStartOfToday(now);
   const salesCount = (f) => prisma5.commercialInquiry.count({ where: salesListWhere(f, null) });
   const groups = ["DRAFT", "RETURNED", "PRICED", "TECHNICAL_OFFICE", "PROCUREMENT", "COSTING"];
-  const [paths, salesGroups, sentToday, finishedToday, todaySteps, late, vip, releases, bomConflicts, unpriced, customers] = await Promise.all([
+  const [paths, salesGroups, sentToday, finishedToday, todaySteps, late, lateByDepartment, vip, releases, bomConflicts, unpriced, customers] = await Promise.all([
     prisma5.quotationFlow.groupBy({ by: ["stage", "toStatus"], where: { inquiry: LIVE_INQUIRY }, _count: { _all: true } }),
     Promise.all(groups.map((g) => salesCount({ whereNow: g }))),
     salesCount({ sentFrom: cairoYmd(now) }),
@@ -82660,6 +82850,8 @@ async function buildOverview2(now) {
     prisma5.quotationFlowEvent.findMany({ where: { createdAt: { gte: since }, action: { in: [...FINISH_ACTIONS] } }, distinct: ["inquiryId"], select: { inquiryId: true } }).then((rows) => rows.length),
     prisma5.quotationFlowEvent.groupBy({ by: ["action"], where: { createdAt: { gte: since } }, _count: { _all: true } }),
     openRoundCounters(now),
+    // R13 step 6L: late now in each department, from the same rule (lateState) every list and notice uses.
+    lateCountsByDepartment(now),
     // VIP requests with the office, one per inquiry (the Assign screen lists them that way).
     prisma5.technicalOfficeRequest.findMany({ where: { customCableState: { in: [...VIP_TO_STATES] }, cancelledAt: null }, select: { id: true, inquiryId: true, assignedToUserId: true } }),
     prisma5.salesOrderRelease.groupBy({ by: ["stage"], _count: { _all: true } }),
@@ -82705,6 +82897,7 @@ async function buildOverview2(now) {
         label: "Procurement",
         cards: [
           { key: "atProcurement", label: "Waiting for an answer", value: count2(paths, (g) => g.stage === "PROCUREMENT") },
+          { key: "late", label: "Late (over 3 working days)", value: lateByDepartment.PROCUREMENT, tone: lateByDepartment.PROCUREMENT > 0 ? "critical" : void 0 },
           { key: "answeredToday", label: "Answered today", value: step("procurement_reply") }
         ]
       },
@@ -82714,6 +82907,7 @@ async function buildOverview2(now) {
         cards: [
           { key: "toPrice", label: "To price", value: count2(paths, (g) => g.stage === "COSTING") },
           { key: "questions", label: "Questions from Sales", value: count2(paths, (g) => g.stage === "COSTING_QUESTION") },
+          { key: "late", label: "Late (over 3 working days)", value: lateByDepartment.COSTING, tone: lateByDepartment.COSTING > 0 ? "critical" : void 0 },
           { key: "pricedToday", label: "Priced today", value: step("costing_complete") }
         ]
       },
