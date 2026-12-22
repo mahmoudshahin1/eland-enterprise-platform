@@ -2630,23 +2630,23 @@ function cableColourFamilyKey(row2) {
 }
 function inferCableColoursFromSiblings(rows) {
   const keyOf = /* @__PURE__ */ new Map();
-  const known4 = /* @__PURE__ */ new Map();
+  const known5 = /* @__PURE__ */ new Map();
   for (const row2 of rows) {
     const key2 = cableColourFamilyKey(row2);
     keyOf.set(row2, key2);
     if (!key2) continue;
-    const entry = known4.get(key2) ?? { coreColour: /* @__PURE__ */ new Map(), sheathColour: /* @__PURE__ */ new Map() };
+    const entry = known5.get(key2) ?? { coreColour: /* @__PURE__ */ new Map(), sheathColour: /* @__PURE__ */ new Map() };
     for (const colour of ["coreColour", "sheathColour"]) {
       const value = normaliseColourList(row2[colour]);
       if (value && !entry[colour].has(value.toLowerCase())) entry[colour].set(value.toLowerCase(), String(row2[colour]).trim());
     }
-    known4.set(key2, entry);
+    known5.set(key2, entry);
   }
   const out = /* @__PURE__ */ new Map();
   for (const row2 of rows) {
     const key2 = keyOf.get(row2);
     if (!key2 || !row2.materialNumber) continue;
-    const entry = known4.get(key2);
+    const entry = known5.get(key2);
     if (!entry) continue;
     const patch = {};
     for (const colour of ["coreColour", "sheathColour"]) {
@@ -19563,9 +19563,9 @@ async function salesPricingApprovalFor(inquiryId, quotation, actor, db7) {
 }
 async function salesPricingRegionRefusalFor(actor, region, db7 = getPrisma()) {
   if (!salesPricingRegionApplies(actor)) return null;
-  const known4 = isMarketRegion(region) ? region : null;
-  const regionApproverIds = known4 ? (await salesManagersInRegion(known4, db7)).map((u) => u.id) : [];
-  return salesPricingRegionRefusal({ actor, region: known4, regionApproverIds });
+  const known5 = isMarketRegion(region) ? region : null;
+  const regionApproverIds = known5 ? (await salesManagersInRegion(known5, db7)).map((u) => u.id) : [];
+  return salesPricingRegionRefusal({ actor, region: known5, regionApproverIds });
 }
 async function assertCanApproveSalesPricing(inquiryId, quotation, actor, db7) {
   const view = await salesPricingApprovalFor(inquiryId, quotation, actor, db7);
@@ -21260,14 +21260,14 @@ var init_commercialOfferTemplate = __esm({
 // src/domain/energyaCertifiedContainerStudyEngine.ts
 function resolveDrumMasterPhysicalDimensions(drumCode, cuttingLengthM = 500, approxWeightKgKm = 6532) {
   const normalized2 = (drumCode || "").trim().toUpperCase();
-  const known4 = ENERGYA_DRUM_SPECS_LOOKUP[normalized2];
+  const known5 = ENERGYA_DRUM_SPECS_LOOKUP[normalized2];
   let flangeMm = 1700;
   let widthMm = 1080;
   let tareWeightKg = 260;
-  if (known4) {
-    flangeMm = known4.flange;
-    widthMm = known4.width;
-    tareWeightKg = known4.tareKg;
+  if (known5) {
+    flangeMm = known5.flange;
+    widthMm = known5.width;
+    tareWeightKg = known5.tareKg;
   } else {
     const match = normalized2.match(/EWD(\d+)/i) || normalized2.match(/(\d{3,4})/);
     if (match) {
@@ -23381,13 +23381,13 @@ function pathData(segments, x, y, k) {
     return `${seg[0]}${px(seg[1])} ${py(seg[2])}`;
   }).join(" ");
 }
-function setWord(word3, x, y, k, tracking, strokeWidth, accentBars) {
+function setWord(word4, x, y, k, tracking, strokeWidth, accentBars) {
   const shapes = [];
   let cursor = x;
-  [...word3].forEach((letter, index) => {
+  [...word4].forEach((letter, index) => {
     const glyph = GLYPHS[letter];
     if (!glyph) return;
-    if (index > 0) cursor += (tracking + (KERNING[word3[index - 1] + letter] ?? 0)) * k;
+    if (index > 0) cursor += (tracking + (KERNING[word4[index - 1] + letter] ?? 0)) * k;
     glyph.strokes.forEach((stroke) => {
       shapes.push({ kind: "stroke", d: pathData(stroke.segments, cursor, y, k), tone: accentBars && stroke.accent ? "accent" : "primary", width: strokeWidth });
     });
@@ -23395,8 +23395,8 @@ function setWord(word3, x, y, k, tracking, strokeWidth, accentBars) {
   });
   return { shapes, width: cursor - x };
 }
-function wordWidth(word3, k, tracking) {
-  const letters = [...word3].filter((l) => GLYPHS[l]);
+function wordWidth(word4, k, tracking) {
+  const letters = [...word4].filter((l) => GLYPHS[l]);
   const gaps = letters.slice(1).reduce((sum, l, i) => sum + tracking + (KERNING[letters[i] + l] ?? 0), 0);
   return letters.reduce((sum, l) => sum + GLYPHS[l].width * k, 0) + gaps * k;
 }
@@ -24080,7 +24080,7 @@ function tableBlock(c, s2, columns, rows) {
   const headSize = (row2, w) => {
     for (let size = s2.th; size > MIN_HEAD_SIZE; size -= 0.05) {
       const fits = row2.cells.every(
-        (text18, i) => text18.split(" ").every((word3) => c.textWidth(word3, { size, bold: true }) <= colWidth(i, w) - 2 * padOf(row2))
+        (text18, i) => text18.split(" ").every((word4) => c.textWidth(word4, { size, bold: true }) <= colWidth(i, w) - 2 * padOf(row2))
       );
       if (fits) return size;
     }
@@ -25724,7 +25724,7 @@ var init_offerFreightCoverage = __esm({
       return v === null || v === void 0 || v === "" || !Number.isFinite(n2) ? 0 : n2;
     };
     containersOf = (typeLines) => (typeLines ?? []).reduce((s2, t) => s2 + Math.max(0, Math.floor(finite(t.containerQuantity))), 0);
-    estimatedCount = (known4) => Math.max(1, Math.floor(known4 ?? 0) || 0);
+    estimatedCount = (known5) => Math.max(1, Math.floor(known5 ?? 0) || 0);
   }
 });
 
@@ -29403,10 +29403,10 @@ function headerUnit(label) {
 function applyCableField(params, field2, rawValue) {
   const value = String(rawValue ?? "").trim();
   if (!value || value === "-" || value === "\u2014") return false;
-  const word3 = ` ${value} `;
+  const word4 = ` ${value} `;
   switch (field2) {
     case "conductor": {
-      const c = parseCableRequest(word3).conductor ?? (/^\s*(cu|copper)\s*$/i.test(value) ? "CU" : /^\s*(al|alu|aluminium|aluminum)\s*$/i.test(value) ? "AL" : void 0);
+      const c = parseCableRequest(word4).conductor ?? (/^\s*(cu|copper)\s*$/i.test(value) ? "CU" : /^\s*(al|alu|aluminium|aluminum)\s*$/i.test(value) ? "AL" : void 0);
       if (c) params.conductor = c;
       return Boolean(c);
     }
@@ -29416,7 +29416,7 @@ function applyCableField(params, field2, rawValue) {
       return Boolean(n2);
     }
     case "sizeMm2": {
-      const csa = parseCableRequest(word3);
+      const csa = parseCableRequest(word4);
       if (csa.cores && csa.sizeMm2) {
         params.cores = params.cores ?? csa.cores;
         params.sizeMm2 = csa.sizeMm2;
@@ -29428,22 +29428,22 @@ function applyCableField(params, field2, rawValue) {
       return Boolean(n2);
     }
     case "insulation": {
-      const v = firstMatch(word3, INSULATIONS);
+      const v = firstMatch(word4, INSULATIONS);
       if (v) params.insulation = v;
       return Boolean(v);
     }
     case "armour": {
-      const v = firstMatch(word3, ARMOURS) ?? (/^\s*(none|no|unarmou?red)\s*$/i.test(value) ? "NONE" : void 0);
+      const v = firstMatch(word4, ARMOURS) ?? (/^\s*(none|no|unarmou?red)\s*$/i.test(value) ? "NONE" : void 0);
       if (v) params.armour = v;
       return Boolean(v);
     }
     case "sheath": {
-      const v = firstMatch(word3, SHEATHS);
+      const v = firstMatch(word4, SHEATHS);
       if (v) params.sheath = v;
       return Boolean(v);
     }
     case "screen": {
-      const v = firstMatch(word3, SCREENS);
+      const v = firstMatch(word4, SCREENS);
       if (v) params.screen = v;
       return Boolean(v);
     }
@@ -29453,7 +29453,7 @@ function applyCableField(params, field2, rawValue) {
       return Boolean(v);
     }
     case "standard": {
-      const v = parseCableRequest(word3).standard ?? value.toUpperCase().slice(0, 40);
+      const v = parseCableRequest(word4).standard ?? value.toUpperCase().slice(0, 40);
       params.standard = v;
       return true;
     }
@@ -36907,8 +36907,8 @@ function buildLineLaggingView(input) {
   const rows = resolved.rows.map((r) => {
     const row2 = input.rows[r.index];
     const drum = facts(row2.drumCode);
-    const known4 = drum ?? unknownDrumFacts(row2.drumCode);
-    const values = drumValuesWithLagging(known4, r.lagged);
+    const known5 = drum ?? unknownDrumFacts(row2.drumCode);
+    const values = drumValuesWithLagging(known5, r.lagged);
     if (r.lagged) anyLagged = true;
     if (values.understated) understated = true;
     issues.push(...values.issues);
@@ -47359,11 +47359,11 @@ async function addTechnicalOfficeLineTo(inquiry, body2, actor) {
     select: { id: true }
   }) : null;
   if (!cable) {
-    const known4 = materialNumber ? await prisma5.cableMaster.findFirst({
+    const known5 = materialNumber ? await prisma5.cableMaster.findFirst({
       where: { AND: [{ materialNumber }, ...visibility ? [visibility] : []] },
       select: { approvalStatus: true }
     }) : null;
-    const unapproved = known4 && !isQuotableCableApproval(known4.approvalStatus) ? known4 : null;
+    const unapproved = known5 && !isQuotableCableApproval(known5.approvalStatus) ? known5 : null;
     if (unapproved) {
       throw new QuotationFlowError(
         `Cable ${materialNumber} is ${unapproved.approvalStatus === "REJECTED" ? "rejected" : "not approved yet"} in the Cable Master, so it cannot be added to a quotation.`,
@@ -67881,8 +67881,8 @@ async function evaluateConfiguratorSelections(selections, scope, deps) {
   const partialMatchTotal = snapshots ? snapshots.filter(({ snapshot }) => cableMatchesConfig(snapshot, filter)).length : void 0;
   if (snapshots && isCatalogSearchable(filter)) {
     const enriched = snapshots.filter(({ snapshot, match }) => match && cableMatchesConfig(snapshot, filter)).map(({ match }) => match);
-    const known4 = new Set(matches.map((m2) => m2.materialNumber));
-    for (const m2 of enriched) if (!known4.has(m2.materialNumber)) matches.push(m2);
+    const known5 = new Set(matches.map((m2) => m2.materialNumber));
+    for (const m2 of enriched) if (!known5.has(m2.materialNumber)) matches.push(m2);
   }
   return {
     validation: { ok: validation.ok, errors: validation.errors, warnings: validation.warnings },
@@ -69250,8 +69250,8 @@ async function createCustomCableMaster(requestId, input, actor) {
     where: { code: { in: bom.map((l) => String(l.rawMaterialCode).trim()) } },
     select: { code: true }
   });
-  const known4 = new Set(rawMaterials.map((r) => r.code.toUpperCase()));
-  const unknown = bom.filter((l) => !known4.has(String(l.rawMaterialCode).trim().toUpperCase())).map((l) => l.rawMaterialCode);
+  const known5 = new Set(rawMaterials.map((r) => r.code.toUpperCase()));
+  const unknown = bom.filter((l) => !known5.has(String(l.rawMaterialCode).trim().toUpperCase())).map((l) => l.rawMaterialCode);
   if (unknown.length > 0) fail12("VALIDATION_FAILED", `Raw material not in master data: ${unknown.join(", ")}.`);
   const existing = await prisma5.cableMaster.findUnique({ where: { materialNumber } });
   if (existing && existing.materialNumber !== row2.createdMaterialNumber) {
@@ -73576,8 +73576,8 @@ async function openCustomerClarification(inquiryId, body2, actor) {
   if (!inquiry.isCurrent) throw new QuotationFlowError(`V${inquiry.versionNo} is an earlier version. Ask on the current version.`, "INVALID_STATE");
   const full = await prisma5.commercialInquiry.findUniqueOrThrow({ where: { id: inquiry.id }, select: { customerId: true, customerMasterId: true } });
   const ids = [full.customerMasterId, full.customerId].filter((v) => Boolean(v));
-  const known4 = ids.length ? await prisma5.customer.findMany({ where: { id: { in: ids } }, select: { id: true } }) : [];
-  const customerId = ids.find((id) => known4.some((k) => k.id === id));
+  const known5 = ids.length ? await prisma5.customer.findMany({ where: { id: { in: ids } }, select: { id: true } }) : [];
+  const customerId = ids.find((id) => known5.some((k) => k.id === id));
   if (!customerId) throw new QuotationFlowError("This quotation has no Customer Master customer, so it cannot be sent to the customer.", "INVALID_STATE");
   const draftId = typeof body2.draftId === "string" && body2.draftId.trim() ? body2.draftId.trim() : null;
   const thread = await prisma5.$transaction(async (tx) => {
@@ -75814,9 +75814,9 @@ function coverable(lines) {
 }
 function planRanges(lines, choices, pageCount) {
   const chosen = choices && choices.length > 0 ? choices : lines.map((l) => ({ lineId: l.id }));
-  const known4 = new Map(lines.map((l) => [l.id, l]));
-  for (const c of chosen) if (!known4.has(c.lineId)) fail13("A chosen cable is not on this quotation.");
-  const defaults = defaultPageRanges(chosen.map((c) => ({ lineId: c.lineId, lineNumber: known4.get(c.lineId).lineNumber })), pageCount);
+  const known5 = new Map(lines.map((l) => [l.id, l]));
+  for (const c of chosen) if (!known5.has(c.lineId)) fail13("A chosen cable is not on this quotation.");
+  const defaults = defaultPageRanges(chosen.map((c) => ({ lineId: c.lineId, lineNumber: known5.get(c.lineId).lineNumber })), pageCount);
   return defaults.map((d) => {
     const choice = chosen.find((c) => c.lineId === d.lineId);
     const edited = choice.from !== void 0 && choice.to !== void 0;
@@ -76316,6 +76316,83 @@ function drumStackingEligibility(lower, upper2, container, options = {}) {
 // src/domain/containerStudy/containerPlanEvaluation.ts
 init_safetyTypes();
 
+// src/domain/containerStudy/arrangementGeometry.ts
+var GEOMETRY_TOLERANCE_MM = 1;
+var known = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
+function footprintOf(unit, rotated = false) {
+  const along = known(unit.lengthMm) ? unit.lengthMm : unit.fallback?.lengthMm;
+  const across = known(unit.widthMm) ? unit.widthMm : unit.fallback?.widthMm;
+  if (!known(along) || !known(across)) return null;
+  return rotated && unit.kind === "PALLET" ? { alongMm: across, acrossMm: along } : { alongMm: along, acrossMm: across };
+}
+var hasPosition = (au) => typeof au.xMm === "number" && Number.isFinite(au.xMm) && typeof au.yMm === "number" && Number.isFinite(au.yMm);
+function layoutState(c) {
+  const floor = c.units.filter((u) => u.layer === 1);
+  if (floor.length === 0) return "NONE";
+  const placed = floor.filter(hasPosition).length;
+  return placed === 0 ? "NONE" : placed === floor.length ? "FULL" : "PARTIAL";
+}
+function rectOf(au, unit) {
+  const fp = footprintOf(unit, au.rotated === true);
+  if (!fp || !hasPosition(au)) return null;
+  const x = au.xMm;
+  const y = au.yMm;
+  return { x0: x - fp.alongMm / 2, x1: x + fp.alongMm / 2, y0: y - fp.acrossMm / 2, y1: y + fp.acrossMm / 2 };
+}
+function rectsOverlap(a, b, tolerance2 = GEOMETRY_TOLERANCE_MM) {
+  return a.x0 < b.x1 - tolerance2 && b.x0 < a.x1 - tolerance2 && a.y0 < b.y1 - tolerance2 && b.y0 < a.y1 - tolerance2;
+}
+var word2 = (u) => u.kind === "DRUM" ? `drum ${u.code}` : `pallet ${u.code}`;
+function wallsHit(r, box, tolerance2 = GEOMETRY_TOLERANCE_MM) {
+  const out = [];
+  if (r.x0 < -tolerance2) out.push("front");
+  if (r.x1 > box.length + tolerance2) out.push("door end");
+  if (r.y0 < -tolerance2) out.push("port side");
+  if (r.y1 > box.width + tolerance2) out.push("starboard side");
+  return out;
+}
+function geometryViolations(label, box, floor) {
+  const out = [];
+  const rects = floor.map((f) => ({ f, rect: rectOf(f.au, f.unit) }));
+  for (const { f, rect } of rects) {
+    if (!rect) {
+      out.push(`${label}: ${word2(f.unit)} has no size, so it cannot be placed.`);
+      continue;
+    }
+    const walls = wallsHit(rect, box);
+    if (walls.length) out.push(`${label}: ${word2(f.unit)} goes through the ${walls.join(" and ")} wall.`);
+  }
+  for (let i = 0; i < rects.length; i++) {
+    for (let j = i + 1; j < rects.length; j++) {
+      const a = rects[i];
+      const b = rects[j];
+      if (a.rect && b.rect && rectsOverlap(a.rect, b.rect)) out.push(`${label}: ${word2(a.f.unit)} and ${word2(b.f.unit)} are on the same floor space.`);
+    }
+  }
+  return out;
+}
+function layoutFromSummary(summary) {
+  const out = /* @__PURE__ */ new Map();
+  summary.containers.forEach((c, containerIndex) => {
+    const rows = /* @__PURE__ */ new Map();
+    for (const d of c.placedDrums) {
+      if (d.isSecondLayer) continue;
+      rows.set(d.rowIdx, [...rows.get(d.rowIdx) ?? [], d]);
+    }
+    for (const members of rows.values()) {
+      const ordered = [...members].sort((a, b) => a.lineIdx - b.lineIdx);
+      const total = ordered.reduce((sum, d) => sum + d.widthMm, 0);
+      const gap = Math.max(0, (c.internalWidthMm - total) / (ordered.length + 1));
+      let cursor = gap;
+      for (const d of ordered) {
+        out.set(d.drumId, { containerIndex, xMm: d.xMm, yMm: cursor + d.widthMm / 2 });
+        cursor += d.widthMm + gap;
+      }
+    }
+  });
+  return out;
+}
+
 // src/domain/containerStudy/engineAdapter.ts
 init_energyaCertifiedContainerStudyEngine();
 function engineItemOf(unit, extraWeightKg = 0) {
@@ -76352,15 +76429,15 @@ function fitsOneContainer(items, stuffing, typeCode, dims) {
 }
 
 // src/domain/containerStudy/stackingCalculation.ts
-var known = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
-var word2 = (u) => `drum ${u.code}`;
+var known2 = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
+var word3 = (u) => `drum ${u.code}`;
 function pairRuleViolations(lower, upper2) {
   const out = [];
-  if (known(lower.lengthMm) && known(upper2.lengthMm) && upper2.lengthMm > lower.lengthMm) {
-    out.push(`The flange of ${word2(upper2)} (${Math.round(upper2.lengthMm)} mm) is larger than the flange of ${word2(lower)} (${Math.round(lower.lengthMm)} mm).`);
+  if (known2(lower.lengthMm) && known2(upper2.lengthMm) && upper2.lengthMm > lower.lengthMm) {
+    out.push(`The flange of ${word3(upper2)} (${Math.round(upper2.lengthMm)} mm) is larger than the flange of ${word3(lower)} (${Math.round(lower.lengthMm)} mm).`);
   }
-  if (known(lower.grossWeightKg) && known(upper2.grossWeightKg) && upper2.grossWeightKg > lower.grossWeightKg) {
-    out.push(`${word2(upper2)} (${Math.round(upper2.grossWeightKg)} kg) is heavier than ${word2(lower)} (${Math.round(lower.grossWeightKg)} kg).`);
+  if (known2(lower.grossWeightKg) && known2(upper2.grossWeightKg) && upper2.grossWeightKg > lower.grossWeightKg) {
+    out.push(`${word3(upper2)} (${Math.round(upper2.grossWeightKg)} kg) is heavier than ${word3(lower)} (${Math.round(lower.grossWeightKg)} kg).`);
   }
   return out;
 }
@@ -76372,9 +76449,9 @@ function calculatedStack(lower, upper2, container, containerLoadKg) {
   }
   reasons.push(...pairRuleViolations(lower, upper2));
   for (const u of [lower, upper2]) {
-    if (!known(u.lengthMm)) missing.push(`Flange of ${word2(u)}`);
-    if (!known(u.widthMm)) missing.push(`Outer width of ${word2(u)}`);
-    if (!known(u.grossWeightKg)) missing.push(`Gross weight of ${word2(u)}`);
+    if (!known2(u.lengthMm)) missing.push(`Flange of ${word3(u)}`);
+    if (!known2(u.widthMm)) missing.push(`Outer width of ${word3(u)}`);
+    if (!known2(u.grossWeightKg)) missing.push(`Gross weight of ${word3(u)}`);
     for (const m2 of u.missing) missing.push(m2);
   }
   if (!container) {
@@ -76382,25 +76459,25 @@ function calculatedStack(lower, upper2, container, containerLoadKg) {
   } else {
     const type = container.typeCode;
     for (const u of [lower, upper2]) {
-      if (known(u.widthMm)) {
-        if (!known(container.widthMm)) missing.push(`Internal width (container ${type})`);
-        else if (u.widthMm > container.widthMm) reasons.push(`${word2(u)} is wider than the container (${Math.round(u.widthMm)} mm over ${container.widthMm} mm).`);
+      if (known2(u.widthMm)) {
+        if (!known2(container.widthMm)) missing.push(`Internal width (container ${type})`);
+        else if (u.widthMm > container.widthMm) reasons.push(`${word3(u)} is wider than the container (${Math.round(u.widthMm)} mm over ${container.widthMm} mm).`);
       }
-      if (known(u.lengthMm)) {
-        if (!known(container.lengthMm)) missing.push(`Internal length (container ${type})`);
-        else if (u.lengthMm > container.lengthMm) reasons.push(`${word2(u)} is longer than the container (${Math.round(u.lengthMm)} mm over ${container.lengthMm} mm).`);
+      if (known2(u.lengthMm)) {
+        if (!known2(container.lengthMm)) missing.push(`Internal length (container ${type})`);
+        else if (u.lengthMm > container.lengthMm) reasons.push(`${word3(u)} is longer than the container (${Math.round(u.lengthMm)} mm over ${container.lengthMm} mm).`);
       }
     }
-    if (known(lower.heightMm) && known(upper2.heightMm)) {
-      if (!known(container.heightMm)) missing.push(`Internal height (container ${type})`);
+    if (known2(lower.heightMm) && known2(upper2.heightMm)) {
+      if (!known2(container.heightMm)) missing.push(`Internal height (container ${type})`);
       else if (lower.heightMm + upper2.heightMm > container.heightMm) {
         reasons.push(`Two layers would be ${Math.round(lower.heightMm + upper2.heightMm)} mm high; the container ${type} is ${container.heightMm} mm high inside.`);
       }
     } else {
-      missing.push(`Height of the two layers (${word2(lower)} and ${word2(upper2)})`);
+      missing.push(`Height of the two layers (${word3(lower)} and ${word3(upper2)})`);
     }
     if (containerLoadKg !== null) {
-      if (!known(container.payloadKg)) missing.push(`Payload (container ${type})`);
+      if (!known2(container.payloadKg)) missing.push(`Payload (container ${type})`);
       else if (containerLoadKg > container.payloadKg) reasons.push(`The container would carry ${Math.round(containerLoadKg)} kg, over the payload of ${container.payloadKg} kg.`);
     } else {
       missing.push("The gross weight of everything in the container");
@@ -76454,7 +76531,7 @@ function structureViolations(arr, byId) {
   }
   return out;
 }
-var known2 = (v) => typeof v === "number" && Number.isFinite(v);
+var known3 = (v) => typeof v === "number" && Number.isFinite(v);
 function evaluateArrangement(arr, units, specs, options = {}) {
   const at2 = options.at ?? /* @__PURE__ */ new Date();
   const byId = new Map(units.map((u) => [u.id, u]));
@@ -76476,12 +76553,25 @@ function evaluateArrangement(arr, units, specs, options = {}) {
       return;
     }
     const grossOf = (u) => u.grossWeightKg;
-    const weightKnown = placed.every((x) => known2(grossOf(x.unit)));
+    const weightKnown = placed.every((x) => known3(grossOf(x.unit)));
     const weightKg = weightKnown ? placed.reduce((s2, x) => s2 + grossOf(x.unit), 0) : null;
     const estimatedWeight = placed.reduce((s2, x) => s2 + (grossOf(x.unit) ?? x.unit.fallback?.grossWeightKg ?? 0), 0);
-    const items = layer1.map((x) => engineItemOf(x.unit, upperOf.get(x.unit.id)?.grossWeightKg ?? upperOf.get(x.unit.id)?.fallback?.grossWeightKg ?? 0));
-    const fit = structurallySound ? fitsOneContainer(items, arr.stuffing, c.typeCode, dims) : { fits: true, usedLengthMm: 0, usableLengthMm: dims.lengthMm ?? 0 };
-    if (!fit.fits) violations.push(`${label}: the drums and pallets do not fit inside it by the packing rule.`);
+    if (placed.length === 0) violations.push(`${label} is empty: remove it.`);
+    const layout = layoutState(c);
+    let fit;
+    if (layout === "PARTIAL") {
+      violations.push(`${label}: give every drum and pallet on the floor a position, or none (the packing rule then places them).`);
+      fit = { fits: true, usedLengthMm: 0, usableLengthMm: dims.lengthMm ?? 0 };
+    } else if (layout === "FULL" && structurallySound) {
+      const geometry = geometryViolations(label, { length: dims.lengthMm, width: dims.widthMm }, layer1);
+      violations.push(...geometry);
+      const used = Math.max(0, ...layer1.map((x) => rectOf(x.au, x.unit)?.x1 ?? 0));
+      fit = { fits: geometry.length === 0, usedLengthMm: Math.round(used), usableLengthMm: dims.lengthMm ?? 0 };
+    } else {
+      const items = layer1.map((x) => engineItemOf(x.unit, upperOf.get(x.unit.id)?.grossWeightKg ?? upperOf.get(x.unit.id)?.fallback?.grossWeightKg ?? 0));
+      fit = structurallySound ? fitsOneContainer(items, arr.stuffing, c.typeCode, dims) : { fits: true, usedLengthMm: 0, usableLengthMm: dims.lengthMm ?? 0 };
+      if (!fit.fits) violations.push(`${label}: the drums and pallets do not fit inside it by the packing rule.`);
+    }
     for (const x of layer1) {
       const upper2 = upperOf.get(x.unit.id);
       if (!upper2) continue;
@@ -76500,8 +76590,8 @@ function evaluateArrangement(arr, units, specs, options = {}) {
     if (upperOf.size > 0 && !options.stackingConfirmed) violations.push(`${label}: the stacking has not been confirmed by the engineer.`);
     const placements = layer1.map((x) => {
       const upper2 = upperOf.get(x.unit.id);
-      const stackKg = known2(x.unit.grossWeightKg) && (!upper2 || known2(upper2.grossWeightKg)) ? x.unit.grossWeightKg + (upper2?.grossWeightKg ?? 0) : null;
-      const heightKnown = known2(x.unit.heightMm) && (!upper2 || known2(upper2.heightMm));
+      const stackKg = known3(x.unit.grossWeightKg) && (!upper2 || known3(upper2.grossWeightKg)) ? x.unit.grossWeightKg + (upper2?.grossWeightKg ?? 0) : null;
+      const heightKnown = known3(x.unit.heightMm) && (!upper2 || known3(upper2.heightMm));
       const stackHeight = heightKnown ? x.unit.heightMm + (upper2?.heightMm ?? 0) : null;
       return {
         drumCode: x.unit.code,
@@ -76513,7 +76603,7 @@ function evaluateArrangement(arr, units, specs, options = {}) {
         // The method for a point or line load comes with the container's source document. Until it is entered, the safe reading is
         // that the whole stack bears on one contact patch, and on a line as wide as the unit.
         perContactLoadKg: stackKg,
-        linearLoadKgPerM: stackKg !== null && known2(x.unit.widthMm) && x.unit.widthMm > 0 ? stackKg / (x.unit.widthMm / 1e3) : null
+        linearLoadKgPerM: stackKg !== null && known3(x.unit.widthMm) && x.unit.widthMm > 0 ? stackKg / (x.unit.widthMm / 1e3) : null
       };
     });
     const load = containerLoadCheck({ typeCode: c.typeCode, versions: specs.versions[c.typeCode] ?? [] }, placements, at2);
@@ -76539,7 +76629,7 @@ function evaluateArrangement(arr, units, specs, options = {}) {
 }
 
 // src/domain/containerStudy/containerPlanBuilder.ts
-var known3 = (v) => typeof v === "number" && Number.isFinite(v);
+var known4 = (v) => typeof v === "number" && Number.isFinite(v);
 function proposeStacks(units, minInternalHeightMm) {
   const drums = units.filter((u) => u.kind === "DRUM").map((u) => ({ u, flange: u.lengthMm ?? u.fallback?.lengthMm ?? 0, kg: u.grossWeightKg ?? u.fallback?.grossWeightKg ?? 0 })).sort((a, b) => b.flange - a.flange || b.kg - a.kg || a.u.id.localeCompare(b.u.id));
   const used = /* @__PURE__ */ new Set();
@@ -76550,7 +76640,7 @@ function proposeStacks(units, minInternalHeightMm) {
     for (let j = i + 1; j < drums.length; j++) {
       const upper2 = drums[j].u;
       if (used.has(upper2.id) || pairRuleViolations(lower, upper2).length) continue;
-      if (minInternalHeightMm !== null && known3(lower.heightMm) && known3(upper2.heightMm) && lower.heightMm + upper2.heightMm > minInternalHeightMm) continue;
+      if (minInternalHeightMm !== null && known4(lower.heightMm) && known4(upper2.heightMm) && lower.heightMm + upper2.heightMm > minInternalHeightMm) continue;
       used.add(lower.id);
       used.add(upper2.id);
       out.push({ lowerId: lower.id, upperId: upper2.id });
@@ -76633,7 +76723,7 @@ function buildStudyPlans(units, specs, stuffing, at2 = /* @__PURE__ */ new Date(
   const unavailable = CONTAINER_TYPE_CODES.filter((t) => !isPlannable(dims[t])).map((typeCode) => ({ typeCode, reasons: dims[typeCode].unplannable }));
   const plannable = CONTAINER_TYPE_CODES.filter((t) => isPlannable(dims[t]));
   if (units.length === 0 || plannable.length === 0) return { plans: [], recommendedKey: null, unavailable, rejected: [] };
-  const minHeight = plannable.map((t) => dims[t].heightMm).filter(known3).reduce((m2, h) => m2 === null ? h : Math.min(m2, h), null);
+  const minHeight = plannable.map((t) => dims[t].heightMm).filter(known4).reduce((m2, h) => m2 === null ? h : Math.min(m2, h), null);
   const candidates = [];
   if (isPlannable(dims["40STD"])) {
     candidates.push(build2("RECOMMENDED-MIXED", "Mixed container types (the study\u2019s own plan)", true, units, specs, dims, stuffing, void 0, [], at2));
@@ -76648,6 +76738,18 @@ function buildStudyPlans(units, specs, stuffing, at2 = /* @__PURE__ */ new Date(
     p.stacked = stackedVariant(p, units, specs, dims, stuffing, forced, minHeight, at2);
   }
   return { plans: valid, recommendedKey: valid[0]?.key ?? null, unavailable, rejected };
+}
+
+// src/domain/containerStudy/arrangementMoves.ts
+function isManualLayout(arr) {
+  return arr.containers.some((c) => c.units.some((u) => u.layer === 1 && hasPosition(u)));
+}
+function checkArrangementMove(before, after, units, specs, at2 = /* @__PURE__ */ new Date()) {
+  const was = evaluateArrangement(before, units, specs, { at: at2, stackingConfirmed: true });
+  const now = evaluateArrangement(after, units, specs, { at: at2, stackingConfirmed: true });
+  const old = new Set(was.violations);
+  const reasons = now.violations.filter((v) => !old.has(v));
+  return { ok: reasons.length === 0, reasons, state: now.state, evaluation: now };
 }
 
 // src/server/containerStudy/containerStudyService.ts
@@ -76666,8 +76768,8 @@ function stackingOutlook(arr, units, specs, at2 = /* @__PURE__ */ new Date()) {
   for (const c of arr.containers) {
     const dims = dimsByType[c.typeCode];
     const placed = c.units.map((au) => ({ au, unit: byId.get(au.unitId) })).filter((x) => Boolean(x.unit));
-    const known4 = placed.every((x) => typeof x.unit.grossWeightKg === "number");
-    const load = known4 ? placed.reduce((s2, x) => s2 + x.unit.grossWeightKg, 0) : null;
+    const known5 = placed.every((x) => typeof x.unit.grossWeightKg === "number");
+    const load = known5 ? placed.reduce((s2, x) => s2 + x.unit.grossWeightKg, 0) : null;
     const carried = new Map(placed.filter((x) => x.au.layer === 2 && x.au.onUnitId).map((x) => [x.au.onUnitId, x.unit]));
     const standing = new Map(placed.filter((x) => x.au.layer === 2 && x.au.onUnitId).map((x) => [x.unit.id, x.au.onUnitId]));
     const verdict = (lower, upper2) => {
@@ -76707,6 +76809,15 @@ function stackingOutlook(arr, units, specs, at2 = /* @__PURE__ */ new Date()) {
 }
 
 // src/domain/containerStudy/containerStudyView.ts
+function containerFloorsView(specsVersions, at2 = /* @__PURE__ */ new Date()) {
+  const dims = allContainerDims(specsVersions, at2);
+  const out = {};
+  for (const code of Object.keys(dims)) {
+    const d = dims[code];
+    out[code] = { lengthMm: d.lengthMm, widthMm: d.widthMm, heightMm: d.heightMm, payloadKg: d.payloadKg, usable: d.unplannable.length === 0 };
+  }
+  return out;
+}
 var sceneSummary = (summary, palletIds) => ({
   ...summary,
   containers: summary.containers.map((c) => {
@@ -76729,6 +76840,23 @@ var pairView = (p, byId) => ({
   reasons: p.reasons,
   missing: p.missing
 });
+function evaluationContainers(arr, ev, byId) {
+  return arr.containers.map((c, i) => {
+    const e = ev.containers[i];
+    return {
+      index: i + 1,
+      typeCode: c.typeCode,
+      drums: c.units.filter((u) => byId.get(u.unitId)?.kind === "DRUM").length,
+      pallets: c.units.filter((u) => byId.get(u.unitId)?.kind === "PALLET").length,
+      layers: c.units.some((u) => u.layer === 2) ? 2 : 1,
+      weightKg: e?.weightKg ?? null,
+      payloadKg: e?.payloadKg ?? null,
+      weightLoadPct: e?.weightLoadPct ?? null,
+      lengthLoadPct: e?.lengthLoadPct ?? null
+    };
+  });
+}
+var evaluationPairs = (ev, byId) => ev.pairs.map((p) => pairView(p, byId));
 function planView(plan, units, stacked, extraMissing, specs, at2 = /* @__PURE__ */ new Date()) {
   const byId = new Map(units.map((u) => [u.id, u]));
   const palletIds = new Set(units.filter((u) => u.kind === "PALLET").map((u) => u.id));
@@ -76743,30 +76871,18 @@ function planView(plan, units, stacked, extraMissing, specs, at2 = /* @__PURE__ 
     state: ev.state === "FINAL" && extraMissing.length > 0 ? "PRELIMINARY" : ev.state,
     containerCount: plan.arrangement.containers.length,
     mix: planMixWords(plan.arrangement.containers),
-    containers: plan.arrangement.containers.map((c, i) => {
-      const e = ev.containers[i];
-      return {
-        index: i + 1,
-        typeCode: c.typeCode,
-        drums: c.units.filter((u) => byId.get(u.unitId)?.kind === "DRUM").length,
-        pallets: c.units.filter((u) => byId.get(u.unitId)?.kind === "PALLET").length,
-        layers: c.units.some((u) => u.layer === 2) ? 2 : 1,
-        weightKg: e?.weightKg ?? null,
-        payloadKg: e?.payloadKg ?? null,
-        weightLoadPct: e?.weightLoadPct ?? null,
-        lengthLoadPct: e?.lengthLoadPct ?? null
-      };
-    }),
-    pairs: ev.pairs.map((p) => pairView(p, byId)),
+    containers: evaluationContainers(plan.arrangement, ev, byId),
+    pairs: evaluationPairs(ev, byId),
     unitStacking: stackingOutlook(plan.arrangement, units, specs, at2),
     missingData,
     arrangement: plan.arrangement,
+    layout: [...layoutFromSummary(plan.summary).entries()].map(([unitId, p]) => ({ unitId, containerIndex: p.containerIndex, xMm: Math.round(p.xMm), yMm: Math.round(p.yMm) })),
     summary: sceneSummary(plan.summary, palletIds),
     needsStackingConfirmation: stacked && ev.pairs.length > 0
   };
 }
 function unitView(u) {
-  return { id: u.id, kind: u.kind, code: u.code, label: u.label, lineNumber: u.lineNumber, lengthMm: u.lengthMm, widthMm: u.widthMm, heightMm: u.heightMm, grossWeightKg: u.grossWeightKg, lagged: u.lagged, missing: u.missing };
+  return { id: u.id, kind: u.kind, code: u.code, label: u.label, lineNumber: u.lineNumber, lengthMm: u.lengthMm, widthMm: u.widthMm, heightMm: u.heightMm, grossWeightKg: u.grossWeightKg, lagged: u.lagged, missing: u.missing, fallback: u.fallback, cuttingLengthM: u.display?.cuttingLengthM ?? null };
 }
 function optionViews(plans, units, extraMissing, specs) {
   return plans.plans.map((p) => ({
@@ -77414,6 +77530,7 @@ function savedView(stamp2, fingerprint, drumDataHash) {
       savedBy: stamp2.calculatedBy,
       stale,
       isRecommended: null,
+      source: null,
       rationale: null,
       missingData: [],
       stacking: null,
@@ -77429,6 +77546,7 @@ function savedView(stamp2, fingerprint, drumDataHash) {
     savedBy: stamp2.calculatedBy,
     stale,
     isRecommended: rec.isRecommended,
+    source: rec.source ?? "CALCULATED",
     rationale: rec.rationale,
     missingData: rec.missingData,
     stacking: rec.stacking ? { confirmedBy: rec.stacking.confirmedBy, confirmedAt: rec.stacking.confirmedAt, notChecked: rec.stacking.notChecked } : null,
@@ -77475,7 +77593,8 @@ function study(inputs, stuffing, canEdit, history) {
       saved: savedView(stamp2, inputs.fingerprint, inputs.drumDataHash),
       history,
       canEdit,
-      stackingBasisNote: STACKING_BASIS_NOTE
+      stackingBasisNote: STACKING_BASIS_NOTE,
+      containerFloors: containerFloorsView(specs.versions)
     }
   };
 }
@@ -77508,7 +77627,17 @@ function parseArrangement(raw) {
       const uu = u && typeof u === "object" ? u : {};
       if (typeof uu.unitId !== "string" || !uu.unitId) return fail16(`Container ${i + 1}, item ${j + 1}: it has no drum or pallet id.`);
       if (uu.layer !== 1 && uu.layer !== 2) return fail16(`Container ${i + 1}, item ${j + 1}: the layer must be 1 or 2.`);
-      return { unitId: uu.unitId, layer: uu.layer, ...typeof uu.onUnitId === "string" && uu.onUnitId ? { onUnitId: uu.onUnitId } : {} };
+      const placed = {};
+      for (const axis of ["xMm", "yMm"]) {
+        if (uu[axis] === void 0 || uu[axis] === null) continue;
+        const n2 = uu[axis];
+        if (typeof n2 !== "number" || !Number.isFinite(n2) || Math.abs(n2) > 1e5) return fail16(`Container ${i + 1}, item ${j + 1}: ${axis === "xMm" ? "the position along the container" : "the position across the container"} must be a number of millimetres.`);
+        placed[axis] = Math.round(n2);
+      }
+      if (placed.xMm === void 0 !== (placed.yMm === void 0)) return fail16(`Container ${i + 1}, item ${j + 1}: give both positions (along and across) or neither.`);
+      if (placed.xMm !== void 0 && uu.layer !== 1) return fail16(`Container ${i + 1}, item ${j + 1}: a drum on the second layer has no position of its own (it stands on the drum under it).`);
+      if (uu.rotated === true) placed.rotated = true;
+      return { unitId: uu.unitId, layer: uu.layer, ...typeof uu.onUnitId === "string" && uu.onUnitId ? { onUnitId: uu.onUnitId } : {}, ...placed };
     });
     return { typeCode, units };
   });
@@ -77537,9 +77666,14 @@ async function saveTechnicalContainerPlan(inquiryId, actor, body2) {
   if (requested === "FINAL" && state !== "FINAL") {
     return fail16(`A FINAL plan needs every value and every check: ${missingData.length} item${missingData.length === 1 ? " is" : "s are"} missing.`, { missingData });
   }
+  const manual = isManualLayout(arrangement);
+  const savedBefore = readContainerStudyStamp(inputs.inquiry.commercialMetadata, inputs.inquiry.id);
+  if (!manual && savedBefore?.record?.source === "MANUAL" && body2.replaceManual !== true) {
+    return fail16("An arrangement placed by hand is saved on this quotation. A calculated plan replaces it only if you say so.", { replaceManualRequired: true });
+  }
   const plans = buildStudyPlans(built.units, specs, arrangement.stuffing, /* @__PURE__ */ new Date());
   const recommended = plans.plans.find((p) => p.key === plans.recommendedKey) ?? null;
-  const isRecommended = matchesPlan(arrangement, recommended) || matchesPlan(arrangement, recommended?.stacked ?? null);
+  const isRecommended = !manual && (matchesPlan(arrangement, recommended) || matchesPlan(arrangement, recommended?.stacked ?? null));
   if (!isRecommended && rationale.length < 10) {
     return fail16("This is not the recommended plan: give the reason for choosing it (at least 10 characters).", { rationaleRequired: true });
   }
@@ -77568,6 +77702,7 @@ async function saveTechnicalContainerPlan(inquiryId, actor, body2) {
     warnings: evaluation.pairs.filter((p) => p.result === "NOT_CHECKED").map((p) => `Stacking not checked: ${p.missing.join("; ")}`),
     missingData,
     drumDataHash: inputs.drumDataHash,
+    source: manual ? "MANUAL" : "CALCULATED",
     stacking: stacked ? {
       confirmedBy: actor.name || actor.email || "Unknown",
       confirmedAt: now,
@@ -77587,7 +77722,7 @@ async function saveTechnicalContainerPlan(inquiryId, actor, body2) {
     UPDATE "CommercialInquiry"
     SET "commercialMetadata" = jsonb_set(COALESCE("commercialMetadata", '{}'::jsonb), ${[CONTAINER_STUDY_STAMP_KEY]}::text[], ${JSON.stringify(stamp2)}::jsonb, true)
     WHERE id = ${inputs.inquiry.id}`;
-  const words = `${typeCounts(arrangement.containers)}${stacked ? ", stacked two high" : ""} (${state.toLowerCase()})`;
+  const words = `${manual ? "arranged by hand: " : ""}${typeCounts(arrangement.containers)}${stacked ? ", stacked two high" : ""} (${state.toLowerCase()})`;
   await prisma5.auditEvent.create({
     data: {
       actorId: actor.id ?? null,
@@ -77603,6 +77738,18 @@ async function saveTechnicalContainerPlan(inquiryId, actor, body2) {
   await recordTechnicalActivity(inputs.inquiry.id, actor, "CONTAINERS_CALCULATED", `Containers saved: ${words}.`);
   const fresh = await loadContainerStudyInputs(prisma5, inputs.inquiry.id);
   return study(fresh, arrangement.stuffing, true, await planHistory(inputs.inquiry.id)).view;
+}
+async function checkTechnicalContainerArrangement(inquiryId, actor, body2) {
+  await requireContentViewer(actor, inquiryId);
+  const prisma5 = prismaOrThrow();
+  const after = parseArrangement(body2.arrangement);
+  const before = body2.before === void 0 || body2.before === null ? null : parseArrangement(body2.before);
+  const { built, specs } = await loadContainerStudyInputs(prisma5, inquiryId);
+  const empty = { stuffing: after.stuffing, containers: [] };
+  const check = checkArrangementMove(before ?? empty, after, built.units, specs, /* @__PURE__ */ new Date());
+  const byId = new Map(built.units.map((u) => [u.id, u]));
+  const ev = check.evaluation;
+  return { ok: check.ok, reasons: check.reasons, state: ev.state, violations: ev.violations, missingData: ev.missingData, containers: evaluationContainers(after, ev, byId), pairs: evaluationPairs(ev, byId) };
 }
 
 // src/server/quotationFlowRoutes.ts
@@ -77728,6 +77875,7 @@ quotationFlowRouter.get("/quotations/:id/technical/lines/:lineId/packing/choices
 quotationFlowRouter.post("/quotations/:id/technical/recalculate", route((req, actor) => recalculateTechnicalOfficeQuotation(req.params.id, actor)));
 quotationFlowRouter.get("/quotations/:id/technical/container-study", route((req, actor) => getTechnicalContainerStudy(req.params.id, actor, { stuffing: req.query.stuffing })));
 quotationFlowRouter.put("/quotations/:id/technical/container-plan", route((req, actor) => saveTechnicalContainerPlan(req.params.id, actor, req.body || {})));
+quotationFlowRouter.post("/quotations/:id/technical/container-plan/check", route((req, actor) => checkTechnicalContainerArrangement(req.params.id, actor, req.body || {})));
 quotationFlowRouter.get("/quotations/:id/technical/activity", route((req, actor) => listTechnicalActivity(req.params.id, actor)));
 quotationFlowRouter.get("/technical-office/manager-pilot", route((_req, actor) => getTechnicalOfficeManagerPilot(actor)));
 quotationFlowRouter.get("/counters", route((req, actor) => getFlowCounters(actor, req.query.audience)));
@@ -78706,11 +78854,11 @@ async function useCableMatchOnLine(inquiryId, lineId, body2, actor) {
   const picked = await findLibraryCable(source, id, ctx);
   if (!picked) {
     const visibility = cableVisibilityWhere(ctx.customerMasterIds ?? []);
-    const known4 = source === "CABLE_MASTER" ? await db().cableMaster.findFirst({
+    const known5 = source === "CABLE_MASTER" ? await db().cableMaster.findFirst({
       where: { AND: [{ materialNumber: id }, ...visibility ? [visibility] : []] },
       select: { approvalStatus: true }
     }) : null;
-    const unapproved = known4 && !isQuotableCableApproval(known4.approvalStatus) ? known4 : null;
+    const unapproved = known5 && !isQuotableCableApproval(known5.approvalStatus) ? known5 : null;
     if (unapproved) {
       throw issue("VALIDATION_FAILED", `Cable ${id} is ${unapproved.approvalStatus === "REJECTED" ? "rejected" : "not approved yet"} in the Cable Master, so it cannot be used on a quotation.`);
     }
@@ -78990,8 +79138,8 @@ async function readBuildInput(body2) {
   const bomCheck = validateCustomCableBom(bom);
   if (bomCheck.ok === false) throw issue("VALIDATION_FAILED", bomCheck.message);
   const codes = bom.map((l) => String(l.rawMaterialCode).trim());
-  const known4 = new Set((await db3().rawMaterial.findMany({ where: { code: { in: codes } }, select: { code: true } })).map((r) => r.code.toUpperCase()));
-  const unknown = codes.filter((c) => !known4.has(c.toUpperCase()));
+  const known5 = new Set((await db3().rawMaterial.findMany({ where: { code: { in: codes } }, select: { code: true } })).map((r) => r.code.toUpperCase()));
+  const unknown = codes.filter((c) => !known5.has(c.toUpperCase()));
   if (unknown.length > 0) throw issue("VALIDATION_FAILED", `Raw material not in master data: ${unknown.join(", ")}.`);
   return {
     materialNumber,
@@ -98029,8 +98177,8 @@ async function createShipmentCostSnapshot(input, actor) {
         where: { code: { in: typeCodes } },
         select: { code: true }
       });
-      const known4 = new Set(knownTypes.map((row2) => row2.code));
-      const unknown = typeCodes.filter((code) => !known4.has(code));
+      const known5 = new Set(knownTypes.map((row2) => row2.code));
+      const unknown = typeCodes.filter((code) => !known5.has(code));
       if (unknown.length) {
         fail24("CONTAINER_TYPE_NOT_FOUND", `Unknown container type code(s): ${unknown.join(", ")}.`, {
           containerTypeCodes: unknown
@@ -105630,12 +105778,12 @@ async function latestFinance(customerMasterId) {
 async function technicalChecksFor(order) {
   const materials = [...new Set(order.lines.map((l) => (l.materialNumber || "").trim()).filter(Boolean))];
   const cables = materials.length ? await db6().cableMaster.findMany({ where: { materialNumber: { in: materials } }, select: { materialNumber: true } }) : [];
-  const known4 = new Set(cables.map((c) => c.materialNumber));
+  const known5 = new Set(cables.map((c) => c.materialNumber));
   const bomCounts = /* @__PURE__ */ new Map();
-  if (known4.size) {
+  if (known5.size) {
     const grouped = await db6().cableBomLine.groupBy({
       by: ["cableMaterialNumber"],
-      where: { cableMaterialNumber: { in: [...known4] } },
+      where: { cableMaterialNumber: { in: [...known5] } },
       _count: { _all: true }
     });
     for (const g of grouped) bomCounts.set(g.cableMaterialNumber, g._count._all);
@@ -105648,7 +105796,7 @@ async function technicalChecksFor(order) {
         description: l.itemDescription,
         materialNumber: mat || null,
         quantityKm: num18(l.quantity),
-        inCableMaster: known4.has(mat),
+        inCableMaster: known5.has(mat),
         bomLineCount: bomCounts.get(mat) ?? 0
       };
     })
