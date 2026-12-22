@@ -13,6 +13,8 @@ export const E2E_ACCOUNTS = [
   { username: 'sales.africa.1', role: 'SALES_REPRESENTATIVE' },
   { username: 'sales.africa.2', role: 'SALES_REPRESENTATIVE' },
   { username: 'to.mohamed.abdelsattar', role: 'TECHNICAL_OFFICE_MANAGER' },
+  { username: 'to.musab', role: 'TECHNICAL_OFFICE_MANAGER' },
+  { username: 'to.aya', role: 'TECHNICAL_OFFICE_MANAGER' },
   { username: 'to.local.1', role: 'TECHNICAL_OFFICE_ENGINEER' },
   { username: 'to.local.2', role: 'TECHNICAL_OFFICE_ENGINEER' },
   { username: 'to.local.supervisor', role: 'TECHNICAL_OFFICE_ENGINEER' },

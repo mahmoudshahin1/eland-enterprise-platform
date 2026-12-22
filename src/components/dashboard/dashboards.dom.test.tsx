@@ -304,7 +304,9 @@ describe('WP-F dashboards in a real DOM', { skip }, () => {
   it('engineer box: the cards are the filter, Done today is a card, and the at-a-glance line opens my follow-up (items 15, 17)', async () => {
     const { ui, calls } = await start(engineer, <TechnicalOfficeQuotationBox />, '/internal/technical-office?tab=quotations');
     await ui.waitFor(() => ui.text().includes('Done this week'), 'the engineer counts');
-    assert.equal(ui.all('[role="tablist"]').length, 0, 'no Box / My work / All / Done tabs');
+    // R13-3 added the Shared Box / Tracking tabs; the old Box / My work / All / Done tabs stay gone.
+    const tabNames = ui.all('[role="tab"]').map((t) => t.textContent?.trim());
+    assert.deepEqual(tabNames.filter((n) => n && !['Shared Box', 'Tracking'].includes(n)), [], 'no Box / My work / All / Done tabs');
     assert.match(ui.byTestId('to-at-a-glance').textContent || '', /Done this week: 5/);
     assert.match(ui.byTestId('to-at-a-glance').textContent || '', /Q26-00007/);
 
@@ -331,7 +333,7 @@ describe('WP-F dashboards in a real DOM', { skip }, () => {
   it('manager Incoming page: Sales and VIP rows together, Status and Due filter, rows open, Assign from the row (items 1, 19, 34; R3)', async () => {
     const { ui, calls } = await start(manager, <TechnicalOfficeQuotationBox />, '/internal/technical-office?tab=quotations');
     await ui.waitFor(() => ui.all('[data-testid="assign-row"]').length === 2, 'the Incoming rows');
-    assert.equal(ui.all('[role="tablist"]').length, 0);
+    assert.deepEqual(ui.all('[role="tab"]').map((t) => t.textContent?.trim()).filter((n) => n && !['Shared Box', 'Tracking'].includes(n)), []);
     assert.equal(lastGet(calls, '/api/quotation-flow/technical-office/assign?')!.get('view'), 'open');
 
     await ui.change(ui.byTestId('incoming-due') as HTMLSelectElement, 'late');
