@@ -75948,8 +75948,8 @@ function packingAccess(actor) {
   const roleList = [...actor.roles || [], actor.role || ""].filter(Boolean);
   const flow = flowActorRoles(actor);
   const masterDataRole = allowedInternalTabs(roleList)?.includes("master_data") === true;
-  const canEdit = flow.technicalOfficeManager || masterDataRole;
-  return { canRead: canEdit || flow.technicalOffice, canEdit };
+  const canEdit = flow.technicalOfficeManager;
+  return { canRead: canEdit || flow.technicalOffice || masterDataRole, canEdit };
 }
 
 // src/server/packing/packingAuth.ts
@@ -75972,7 +75972,7 @@ function requirePackingEdit(actor) {
   signedIn3(actor);
   const access = packingAccess(actor);
   if (!access.canRead) throw issue("FORBIDDEN", "Your role cannot read the packing and safety data.");
-  if (!access.canEdit) throw issue("FORBIDDEN", "Only Technical Office managers and the Master Data roles change the packing and safety data.");
+  if (!access.canEdit) throw issue("FORBIDDEN", "Only Technical Office managers (the Section Heads included) and the administrator change the packing and safety data.");
   return access;
 }
 function actorMayApproveFootprint(actor) {
@@ -76181,6 +76181,17 @@ var isPlannable = (d) => d.unplannable.length === 0;
 
 // src/domain/stackingSafety/containerLoadCheck.ts
 init_safetyTypes();
+
+// src/domain/stackingSafety/openTopRules.ts
+var OPEN_TOP_TYPE = "40OT";
+var OPEN_TOP_ROOF_OPENING = {
+  widthMm: 2230,
+  lengthMm: 11552,
+  sourceRef: "Hapag-Lloyd published specification, example values, not verified by Energya"
+};
+var OVER_HEIGHT_WORDS = "Over height: needs the shipping line's approval";
+
+// src/domain/stackingSafety/containerLoadCheck.ts
 var positive11 = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
 function containerLoadCheck(container, placements, at2 = /* @__PURE__ */ new Date()) {
   const violations = [];
@@ -76196,6 +76207,19 @@ function containerLoadCheck(container, placements, at2 = /* @__PURE__ */ new Dat
   const total = weights.reduce((s2, w) => s2 + (w ?? 0), 0);
   if (spec.payloadKg === null) missing.push(`Payload (container ${type})`);
   else if (total > spec.payloadKg) violations.push(`The load weighs ${total} kg, over the payload of ${spec.payloadKg} kg.`);
+  const openTop = type === OPEN_TOP_TYPE;
+  const door = openTop ? null : doorOf(spec, container.versions);
+  const clearance = spec.loadingClearanceMm ?? 0;
+  if (!openTop) {
+    if (spec.loadingClearanceMm === null) missing.push(`Loading clearance (container ${type})`);
+    for (const [word4, value] of [["width", door?.widthMm ?? null], ["height", door?.heightMm ?? null]]) {
+      const verified = word4 === "width" ? spec.doorWidthMm !== null : spec.doorHeightMm !== null;
+      if (value === null) missing.push(`Door ${word4} (container ${type})`);
+      else if (!verified) missing.push(`Door ${word4} (container ${type}): ${value} mm from a published specification is used as a limit; it is not verified`);
+    }
+  } else if (placements.length > 0) {
+    missing.push(`Roof opening of the 40OT: ${OPEN_TOP_ROOF_OPENING.widthMm} x ${OPEN_TOP_ROOF_OPENING.lengthMm} mm from a published specification is used as a limit; it is not verified`);
+  }
   for (const p of placements) {
     if (p.lengthMm === null || p.widthMm === null || p.heightMm === null) {
       missing.push(`Length, width and height of drum ${p.drumCode}`);
@@ -76206,12 +76230,17 @@ function containerLoadCheck(container, placements, at2 = /* @__PURE__ */ new Dat
     if (spec.internalWidthMm === null) missing.push(`Internal width (container ${type})`);
     else if (p.widthMm > spec.internalWidthMm) violations.push(`Drum ${p.drumCode} is wider than the container.`);
     if (spec.internalHeightMm === null) missing.push(`Internal height (container ${type})`);
-    else if (p.heightMm > spec.internalHeightMm) violations.push(`The stack of drum ${p.drumCode} is higher than the container.`);
-    if (spec.loadingClearanceMm === null) missing.push(`Loading clearance (container ${type})`);
-    if (spec.doorWidthMm === null) missing.push(`Door width (container ${type})`);
-    else if (spec.loadingClearanceMm !== null && p.widthMm > spec.doorWidthMm - spec.loadingClearanceMm) violations.push(`Drum ${p.drumCode} does not pass the door width with the loading clearance.`);
-    if (spec.doorHeightMm === null) missing.push(`Door height (container ${type})`);
-    else if (spec.loadingClearanceMm !== null && p.heightMm > spec.doorHeightMm - spec.loadingClearanceMm) violations.push(`The stack of drum ${p.drumCode} does not pass the door height with the loading clearance.`);
+    else if (p.heightMm > spec.internalHeightMm) {
+      if (openTop && (p.tiers ?? 1) === 1) missing.push(`${OVER_HEIGHT_WORDS} (drum ${p.drumCode} is ${Math.round(p.heightMm)} mm high; the 40OT is ${spec.internalHeightMm} mm inside)`);
+      else violations.push(`The stack of drum ${p.drumCode} is higher than the container.`);
+    }
+    if (openTop) {
+      if (p.widthMm > OPEN_TOP_ROOF_OPENING.widthMm) violations.push(`Drum ${p.drumCode} does not fit through the roof opening (${OPEN_TOP_ROOF_OPENING.widthMm} mm wide).`);
+      if (p.lengthMm > OPEN_TOP_ROOF_OPENING.lengthMm) violations.push(`Drum ${p.drumCode} does not fit through the roof opening (${OPEN_TOP_ROOF_OPENING.lengthMm} mm long).`);
+    } else if (door) {
+      if (door.widthMm !== null && p.widthMm > door.widthMm - clearance) violations.push(`Drum ${p.drumCode} does not pass the door width${spec.loadingClearanceMm !== null ? " with the loading clearance" : " (no loading clearance is entered yet, so none is taken off)"}.`);
+      if (door.heightMm !== null && (p.unitHeightMm ?? p.heightMm) > door.heightMm - clearance) violations.push(`Drum ${p.drumCode} does not pass the door height${spec.loadingClearanceMm !== null ? " with the loading clearance" : " (no loading clearance is entered yet, so none is taken off)"}.`);
+    }
   }
   if (spec.floorUniformLoadRating === null) missing.push(`Floor uniform load rating (container ${type})`);
   else if (spec.floorUniformLoadUnit !== FLOOR_UNIFORM_UNIT) missing.push(`Unit of the floor uniform load rating (container ${type}): ${FLOOR_UNIFORM_UNIT} expected`);
@@ -76241,6 +76270,12 @@ function containerLoadCheck(container, placements, at2 = /* @__PURE__ */ new Dat
 }
 function blank2(value) {
   return value === null || value === void 0 || String(value).trim() === "";
+}
+function doorOf(spec, versions) {
+  const drafts = [...versions].filter((v) => v.status === "DRAFT").sort((x, y) => y.versionNo - x.versionNo);
+  const draftWidth = drafts.find((v) => positive11(v.doorWidthMm))?.doorWidthMm ?? null;
+  const draftHeight = drafts.find((v) => positive11(v.doorHeightMm))?.doorHeightMm ?? null;
+  return { widthMm: spec.doorWidthMm ?? draftWidth, heightMm: spec.doorHeightMm ?? draftHeight };
 }
 
 // src/domain/stackingSafety/drumStacking.ts
@@ -76600,6 +76635,8 @@ function evaluateArrangement(arr, units, specs, options = {}) {
         lengthMm: x.unit.lengthMm,
         widthMm: x.unit.widthMm,
         heightMm: stackHeight,
+        tiers: upper2 ? 2 : 1,
+        unitHeightMm: heightKnown ? Math.max(x.unit.heightMm, upper2?.heightMm ?? 0) : null,
         // The method for a point or line load comes with the container's source document. Until it is entered, the safe reading is
         // that the whole stack bears on one contact patch, and on a line as wide as the unit.
         perContactLoadKg: stackKg,
