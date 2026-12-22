@@ -8,7 +8,8 @@ import type { PackingCable, PackingRule } from './packingTypes';
  * no screen, no armour):
  *   - single core  -> table 3,
  *   - 2 to 4 cores -> table 2.
- * Any other single-core cable uses table 1. Any other multi-core cable has no sheet rule.
+ * Any other single-core BUILDING WIRE (not screened, not armoured) uses table 1. A screened or armoured single core, and any other
+ * multi-core cable, has no sheet rule (the sheet does not name them): the alarm "No packing rule for this cable size", the engineer chooses.
  * A cable whose conductor or insulation is not known gets no sheet rule and an alarm; the engineer chooses by hand.
  * Rules an authorised user added (no source table) match by size label, or by conductor-size and diameter range.
  */
@@ -126,7 +127,10 @@ export function matchPackingRules(rules: readonly PackingRule[], cable: PackingC
       const sizeOnSheet = sizeLabel !== null && sheetRules.some((r) => r.sizeLabel === sizeLabel);
       if (matched.length === 0 && sizeOnSheet) alarms.push(packingAlarm(PACKING_ALARM.CONSTRUCTION_UNKNOWN));
     } else if (sizeLabel !== null && cores !== null) {
-      const table = cores === 1 ? (klass === 'SHEET_COMMON' ? 3 : 1) : klass === 'SHEET_COMMON' ? 2 : null;
+      // Table 3: a single core of CU/PVC/PVC or CU/XLPE/PVC. Table 1: any other single-core BUILDING WIRE. A screened or armoured single
+      // core is not building wire: the sheet does not name it, so it gets no sheet rule and the alarm, and the engineer chooses by hand.
+      const screenedOrArmoured = !isBlankOrNone(cable.screen) || !isBlankOrNone(cable.armour);
+      const table = cores === 1 ? (klass === 'SHEET_COMMON' ? 3 : screenedOrArmoured ? null : 1) : klass === 'SHEET_COMMON' ? 2 : null;
       if (table !== null) matched.push(...sheetRules.filter((r) => r.sourceTable === table && r.sizeLabel === sizeLabel));
     }
   }

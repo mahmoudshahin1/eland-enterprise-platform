@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { packingDrumPricingRows } from './packingCosting';
+import { packingDrumPricing, packingDrumPricingRows } from './packingCosting';
 
 const schedule = [
   { drumCode: 'D18', numberOfDrums: 2, cuttingLengthM: 500, standardProductionLengthM: 520 },
@@ -21,4 +21,11 @@ describe('R13-7A the drums Costing prices on a line packed in spools or coils', 
     assert.deepEqual(packingDrumPricingRows([{ drumCode: 'D99', pieces: null, pieceLengthM: null }], schedule), []);
     assert.deepEqual(packingDrumPricingRows([{ drumCode: 'D99', pieces: 2, pieceLengthM: 400 }], schedule), [{ drumCode: 'D99', numberOfDrums: 2, cuttingLengthM: 400, standardProductionLengthM: null }]);
   });
+  it('a drum row that cannot be priced is named in skipped (so Costing records an alarm), the others are priced', () => {
+    const r = packingDrumPricing([{ drumCode: 'D99', pieces: null, pieceLengthM: null }, { drumCode: 'D18', pieces: null, pieceLengthM: null }], schedule);
+    assert.deepEqual(r.skipped, ['D99']);
+    assert.deepEqual(r.rows.map((x) => x.drumCode), ['D18']);
+    assert.deepEqual(packingDrumPricing([], schedule), { rows: [], skipped: [] });
+  });
 });
+
