@@ -140,6 +140,8 @@ export function evaluateArrangement(arr: Arrangement, units: readonly LoadUnit[]
         lengthMm: x.unit.lengthMm,
         widthMm: x.unit.widthMm,
         heightMm: stackHeight,
+        tiers: upper ? 2 : 1,
+        unitHeightMm: heightKnown ? Math.max(x.unit.heightMm as number, upper?.heightMm ?? 0) : null,
         // The method for a point or line load comes with the container's source document. Until it is entered, the safe reading is
         // that the whole stack bears on one contact patch, and on a line as wide as the unit.
         perContactLoadKg: stackKg,

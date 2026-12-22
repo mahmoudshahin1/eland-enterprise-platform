@@ -315,10 +315,10 @@ describe('R13-7A packing and safety master data (database)', { skip: !hasDb && '
   describe('container safety data', () => {
     it('each type has its own spec: a 40OT version does not touch 40STD, and the list shows all four types', async () => {
       const ot = await addContainerSafetyVersion('40OT', { payloadKg: 25000, sourceRef: 'TEST-SPEC' }, people.manager);
-      assert.equal(ot.versionNo, 2, 'after the seeded version 1');
+      assert.equal(ot.versionNo, 3, 'after the seeded verified version 1 and the door draft, version 2');
       const std = await listContainerSafety(people.manager);
       assert.deepEqual(std.containers.map((c) => c.typeCode), ['20STD', '40STD', '40HQ', '40OT']);
-      assert.equal(std.containers.find((c) => c.typeCode === '40STD')?.versions.length, 1, '40OT never borrows or writes 40STD: it keeps its one seeded version');
+      assert.equal(std.containers.find((c) => c.typeCode === '40STD')?.versions.length, 2, '40OT never borrows or writes 40STD: it keeps its two seeded versions (the verified one and the door draft)');
       const verified = await verifyContainerSafetyVersion('40OT', ot.versionNo, people.manager);
       assert.equal(verified.status, 'VERIFIED');
       assert.equal((await refusal(updateContainerSafetyDraft('40OT', ot.versionNo, { payloadKg: 1 }, people.manager))).code, 'CONFLICT');

@@ -5,7 +5,7 @@ import type { RequestActor } from '../auth';
 import { cleanupCostableMasters, deleteTestInquiries, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters } from '../costingDoneTestFixture';
 import { disconnectPrisma, getPrisma } from '../db';
 import { ensureIdentitySeed } from '../identityService';
-import { addContainerSafetyVersion, retireContainerSafetyVersion, verifyContainerSafetyVersion } from '../packing/containerSafetyService';
+import { addContainerSafetyVersion, listContainerSafety, retireContainerSafetyVersion, verifyContainerSafetyVersion } from '../packing/containerSafetyService';
 import { setTechnicalLinePacking } from '../packing/linePackingService';
 import { setTechnicalLagging } from '../lagging/laggingService';
 import { getTechnicalOfficeQuotation } from '../quotationFlowTechnicalRepository';
@@ -103,6 +103,24 @@ describe('R13-8A the container study (database)', { skip: !hasDb && 'DATABASE_UR
     assert.equal(await history(), 0, 'reading wrote nothing');
     assert.equal((await study(people.sales)).canEdit, false, 'Sales reads the study but cannot save');
     assert.equal((await study(people.engineer, 'Forklifting')).stuffing, 'Forklifting');
+  });
+
+  it('O32: the four types carry a published door opening as an unverified draft (version 2) beside their verified size (version 1); the study uses it as a limit and lists it as not verified, so no plan is FINAL', async () => {
+    const list = await listContainerSafety(people.manager);
+    const doors: Record<string, [number, number]> = { '20STD': [2340, 2292], '40STD': [2340, 2292], '40HQ': [2340, 2597], '40OT': [2340, 2276] };
+    for (const c of list.containers) {
+      const v1 = c.versions.find((v) => v.versionNo === 1)!;
+      const v2 = c.versions.find((v) => v.versionNo === 2)!;
+      assert.equal(v1.status, 'VERIFIED', `${c.typeCode}: the verified size is untouched`);
+      assert.equal(v1.doorWidthMm, null, `${c.typeCode}: nothing was put on the verified version`);
+      assert.deepEqual([v2.status, v2.doorWidthMm, v2.doorHeightMm, v2.sourceRef], ['DRAFT', doors[c.typeCode][0], doors[c.typeCode][1], 'Hapag-Lloyd published specification, example values, not verified by Energya'], c.typeCode);
+      assert.deepEqual([v2.payloadKg, v2.internalLengthMm, v2.internalWidthMm, v2.internalHeightMm], [v1.payloadKg, v1.internalLengthMm, v1.internalWidthMm, v1.internalHeightMm], `${c.typeCode}: the draft copies the verified size`);
+    }
+    const s = await study();
+    const missing = s.options[0].plan.missingData.join(' | ');
+    assert.match(missing, /Door width \(container [0-9A-Z]+\): 2340 mm from a published specification is used as a limit; it is not verified/);
+    assert.match(missing, /Door height \(container [0-9A-Z]+\): (2292|2597) mm from a published specification/);
+    assert.ok(s.options.every((o) => o.plan.state === 'PRELIMINARY'), 'with the door unverified and the floor ratings missing no plan is FINAL');
   });
 
   it('saves the recommended plan as PRELIMINARY with the state the server worked out; the history and the release summary follow', async () => {
