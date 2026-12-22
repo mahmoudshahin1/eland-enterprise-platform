@@ -5980,7 +5980,7 @@ model ContainerSafetySpecVersion {
 /// Spools, coils and air coils (not drums, which stay in DrumMaster). Edited in place with an audit entry; retired by validTo, never deleted.
 model PackingItem {
   id              String          @id @default(cuid())
-  /// Our own stable id: the factory code (CSP04, PWD02) or "AIR-230x40" for an air coil, which has no factory code.
+  /// Our own stable id: the factory code of a spool, or the id built from the size for an air coil (outer diameter and height), which has no factory code.
   code            String          @unique
   itemType        CoilType
   factoryCode     String?

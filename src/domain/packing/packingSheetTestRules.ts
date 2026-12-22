@@ -44,9 +44,14 @@ export function readSheetRows(): SheetRow[] {
   });
 }
 
-/** The item code the seed gives a row: the factory code, or AIR-<outer>x<height> for an air coil. */
+/** The id of an air coil, built from its size (it has no factory code). */
+export function airCoilCode(outerDiameterMm: number, heightMm: number): string {
+  return `AIR-${outerDiameterMm}x${heightMm}`;
+}
+
+/** The item code the seed gives a row: the factory code, or the air coil id for an air coil. */
 export function sheetItemCode(row: SheetRow): string {
-  return row.packingType === 'AIR_COIL' ? `AIR-${row.outerDiameterMm}x${row.heightMm}` : row.code;
+  return row.packingType === 'AIR_COIL' ? airCoilCode(row.outerDiameterMm, row.heightMm) : row.code;
 }
 
 export function sheetRules(emptyWeights: Readonly<Record<string, number>> = {}): PackingRule[] {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { PACKING_ALARM } from './packingAlarms';
 import { cableConstructionLabel, cableSizeLabel, constructionClass, matchPackingRules } from './packingRuleMatch';
-import { readSheetRows, sheetRules } from './packingSheetTestRules';
+import { airCoilCode, readSheetRows, sheetRules } from './packingSheetTestRules';
 import type { PackingCable, PackingRule } from './packingTypes';
 
 const singleUnsheathed: PackingCable = { conductor: 'Copper', insulation: 'PVC', sheath: null, cores: '1', conductorSize: '2.5' };
@@ -45,7 +45,7 @@ describe('R13-7A matching a cable to the sheet (positive)', () => {
   const rules = sheetRules();
   it('an unsheathed single core takes table 1: spools and an air coil, in sheet order', () => {
     const m = matchPackingRules(rules, singleUnsheathed);
-    assert.deepEqual(m.rules.map((r) => r.item?.code), ['CSP03', 'PWD04', 'PWD02', 'AIR-230x60']);
+    assert.deepEqual(m.rules.map((r) => r.item?.code), ['CSP03', 'PWD04', 'PWD02', airCoilCode(230, 60)]);
     assert.deepEqual(m.rules.map((r) => r.pieceLengthM), [100, 200, 500, 100]);
     assert.equal(m.alarms.length, 0);
   });
