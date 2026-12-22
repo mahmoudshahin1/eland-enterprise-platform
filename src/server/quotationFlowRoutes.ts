@@ -66,6 +66,7 @@ import { regionCoverage } from './salesRegionCoverage';
 import { decideUrgent, getUrgentState, listUrgentRequests, requestUrgent } from './urgentRequestService';
 import { getCombinedTechnicalOffer, previewCombinedTechnicalOffer, uploadCombinedTechnicalOffer } from './technicalOfferCombinedService';
 import { listNotificationEventSettings, setNotificationEventSetting } from './notificationEventSettingService';
+import { listLinePackingChoices, setTechnicalLinePacking } from './packing/linePackingService';
 
 export const quotationFlowRouter = Router();
 // Item 6: an old INQ number of a renumbered Sales quotation still opens it.
@@ -194,6 +195,15 @@ quotationFlowRouter.post(
   '/quotations/:id/technical/lines/:lineId/suggest',
   route((req, actor) => suggestTechnicalOfficeDrums(req.params.id, req.params.lineId, req.body || {}, actor))
 );
+// R13-7A: the Packing button of a cable (on / off, automatic or chosen by hand) and the list it chooses from.
+quotationFlowRouter.put(
+  '/quotations/:id/technical/lines/:lineId/packing',
+  route(async (req, actor) => {
+    const packing = await setTechnicalLinePacking(req.params.id, req.params.lineId, req.body || {}, actor);
+    return { packing, technical: await getTechnicalOfficeQuotation(req.params.id, actor) };
+  })
+);
+quotationFlowRouter.get('/quotations/:id/technical/lines/:lineId/packing/choices', route((req, actor) => listLinePackingChoices(req.params.id, req.params.lineId, actor)));
 quotationFlowRouter.post('/quotations/:id/technical/recalculate', route((req, actor) => recalculateTechnicalOfficeQuotation(req.params.id, actor)));
 quotationFlowRouter.post('/quotations/:id/technical/container-study/calculated', route((req, actor) => stampTechnicalContainerStudy(req.params.id, actor, req.body || {})));
 quotationFlowRouter.get('/quotations/:id/technical/activity', route((req, actor) => listTechnicalActivity(req.params.id, actor)));

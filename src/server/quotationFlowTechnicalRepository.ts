@@ -65,6 +65,7 @@ import { assertAddedLineSpec, technicalLineSpecView, writeAddedLineSpec } from '
 import { canUseCableLibrary } from './cableLibrary/cableLibraryAccess';
 import { QUOTABLE_CABLE_APPROVAL_STATUSES, isQuotableCableApproval, readLineNewCable } from '../domain/cableLibrary/lineNewCable';
 import { quotationBoundLines, type QuotationOfCable } from './cableLibrary/quotationNewCableBinding';
+import { allowedDrumCodesForLine, packingCableFromCustomLine, packingCableFromMaster, PACKING_OFF, resolveLinePackings } from './packing/linePackingResolve';
 
 function prismaOrThrow() {
   const prisma = getPrisma();
@@ -188,6 +189,8 @@ async function loadInquiryForTechnical(inquiryId: string) {
           drumSchedule: true,
           notes: true,
           configurationPayload: true,
+          packingEnabled: true,
+          packingPlan: true,
           attachments: {
             where: {
               kind: {
@@ -234,10 +237,27 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
           sheathColour: true,
           diameter: true,
           weight: true,
+          family: true,
+          insulation: true,
+          sheath: true,
+          screen: true,
+          armour: true,
         },
       })
     : [];
   const byMaterial = new Map(cables.map((c) => [c.materialNumber, c]));
+  // R13-7A: the packing of each cable whose Packing button is on (lines with it off cost no query).
+  const packings = await resolveLinePackings(
+    prisma,
+    inquiry.lines.map((l) => ({
+      id: l.id,
+      packingEnabled: l.packingEnabled,
+      packingPlan: l.packingPlan,
+      requestedLengthMeters: l.requestedLengthMeters,
+      cuttingLengthMeters: l.cuttingLengthMeters,
+      cable: l.materialNumber ? packingCableFromMaster(byMaterial.get(l.materialNumber)) : packingCableFromCustomLine(l.configurationPayload),
+    }))
+  );
   const newCables = await loadPendingNewCables(inquiry, inquiry.lines.map((l) => ({ lineId: l.id, record: readLineNewCable(l.configurationPayload) })));
   const drumCodes = [
     ...new Set(inquiry.lines.flatMap((l) => (parseInquiryDrumSchedule(l.drumSchedule)?.rows ?? []).map((r) => r.drumCode)).filter(Boolean)),
@@ -324,6 +344,8 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
         drumType: l.drumType,
         cableTolerancePercent: num(l.cableTolerancePercent),
         drumSchedule: l.drumSchedule,
+        /** The Packing button of the cable (R13-7A): off by default; on = packing distributed by the packing rules or chosen by hand. */
+        packing: packings.get(l.id) ?? PACKING_OFF,
         notes: l.notes,
         isCustom: !l.materialNumber,
         // The new cable built on this line (waiting for the manager, or approved), with what the engineer saved.
@@ -790,8 +812,10 @@ async function proposeDrums(line: DrumLine, totalLengthInput: unknown, tolerance
   if (totalLengthM == null) throw new QuotationFlowError('Enter a required length above zero first.', 'VALIDATION_FAILED');
   const engineering = await knownLineEngineering(line);
   if (!engineering) throw new QuotationFlowError(NO_ENGINEERING_MESSAGE, 'VALIDATION_FAILED');
+  const allowedDrumCodes = await allowedDrumCodesForLine(prismaOrThrow(), line.id);
   const { cableTolerancePercent, built } = buildAutoDrumProposal({
     drums: await listDrums(),
+    allowedDrumCodes,
     diameterMm: engineering.diameterMm,
     weightKgKm: engineering.weightKgPerKm,
     totalLengthM,

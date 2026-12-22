@@ -5,6 +5,8 @@ import { InlineEdit } from './TechQuoteInlineEdit';
 import { TechQuoteDrumRows } from './TechQuoteDrumRows';
 import { TechQuoteCuttingRow } from './TechQuoteCuttingRow';
 import type { TechQuoteCableGridCutting } from './TechQuoteCableGrid';
+import { TechQuotePackingPanel } from './TechQuotePackingPanel';
+import type { LinePackingControl } from './useLinePacking';
 
 export interface TechQuoteOpenRowBodyProps {
   line: TechnicalLine;
@@ -18,6 +20,8 @@ export interface TechQuoteOpenRowBodyProps {
   onSaveDescription2: (line: TechnicalLine, value: string) => void;
   onSaveColour?: (line: TechnicalLine, value: string) => void;
   renderLineExtra?: (line: TechnicalLine) => React.ReactNode;
+  /** R13-7A: the Packing of the cable (Technical Office page only). */
+  packing?: LinePackingControl;
 }
 
 /** What shows under an opened cable: Description 2, Colour coding, the cutting row (R13-6), the drums and the cable's own panel. */
@@ -32,6 +36,7 @@ export const TechQuoteOpenRowBody: React.FC<TechQuoteOpenRowBodyProps> = ({
   onSaveDescription2,
   onSaveColour,
   renderLineExtra,
+  packing,
 }) => (
   <>
     {/* One block as wide as the visible grid: a wide drum table scrolls inside it, and the row's Save and Cancel stay in view. */}
@@ -82,6 +87,7 @@ export const TechQuoteOpenRowBody: React.FC<TechQuoteOpenRowBodyProps> = ({
           onRequestClose={onRequestClose}
         />
       )}
+      {packing && cutting && <TechQuotePackingPanel line={line} token={cutting.token} inquiryId={cutting.inquiryId} canEdit={canEdit} control={packing} />}
       <TechQuoteDrumRows line={line} drums={drums} />
       {renderLineExtra?.(line)}
     </div>

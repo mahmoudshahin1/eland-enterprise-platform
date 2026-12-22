@@ -353,6 +353,68 @@ export interface DrumScheduleValue {
   [key: string]: unknown;
 }
 
+/** R13-7A: one row of a cable's packing (a spool or coil type with its pieces and pallets, or a drum). */
+export interface PackingRowView {
+  packingKind: 'DRUM' | 'COIL';
+  coilType: 'AIR_COIL' | 'PLASTIC_SPOOL' | 'CARTON_SPOOL' | 'PLYWOOD_SPOOL' | null;
+  code: string;
+  label: string;
+  pieceLengthM: number | null;
+  pieces: number | null;
+  lastPieceLengthM: number | null;
+  piecesPerPallet: number | null;
+  pallets: number | null;
+  fullPallets: number | null;
+  lastPalletPieces: number | null;
+  piecesPerLayer: number | null;
+  loadedHeightFullMm: number | null;
+  loadedHeightLastMm: number | null;
+}
+
+export interface PackingAlarmView {
+  code: string;
+  level: 'ALARM' | 'NOTICE';
+  message: string;
+}
+
+export interface PackingPlanView {
+  source: 'AUTO' | 'MANUAL';
+  rows: PackingRowView[];
+  allowedDrumCodes: string[];
+  totalPieces: number | null;
+  totalPallets: number | null;
+  cableWeightKg: number | null;
+  packingWeightKg: number | null;
+  palletWeightKg: number | null;
+  totalWeightKg: number | null;
+  weightComplete: boolean;
+  alarms: PackingAlarmView[];
+  refusals: string[];
+  finality: 'PROVISIONAL' | 'FINAL';
+}
+
+export interface LinePacking {
+  enabled: boolean;
+  source: 'AUTO' | 'MANUAL' | null;
+  plan: PackingPlanView | null;
+  packingType: 'DRUM' | 'COIL' | null;
+  coilType: PackingRowView['coilType'];
+  reelCode: string | null;
+}
+
+export interface LinePackingChoices {
+  drums: Array<{ code: string; type: string | null; description: string | null }>;
+  packings: Array<{ code: string; coilType: NonNullable<PackingRowView['coilType']>; label: string; outerDiameterMm: number; heightMm: number }>;
+}
+
+export interface ManualPackingRowBody {
+  packingKind: 'DRUM' | 'COIL';
+  coilType?: PackingRowView['coilType'];
+  code: string;
+  pieceLengthM?: number | null;
+  pieces?: number | null;
+}
+
 export interface TechnicalLine {
   id: string;
   lineNumber: number;
@@ -375,6 +437,8 @@ export interface TechnicalLine {
   drumType: string | null;
   cableTolerancePercent: number | null;
   drumSchedule: DrumScheduleValue | null;
+  /** R13-7A: the Packing button of the cable. Off by default. */
+  packing?: LinePacking;
   notes: string | null;
   /** True for a cable built from parameters or designed by the engineer (not in the Cable Master). */
   isCustom?: boolean;
@@ -910,6 +974,11 @@ export const quotationFlowApi = {
       },
       { token }
     ),
+  /** R13-7A: the Packing button of a cable: on (automatic, or the rows chosen by hand) or off. */
+  setLinePacking: (token: string, inquiryId: string, lineId: string, input: { enabled: boolean; rows?: ManualPackingRowBody[] }) =>
+    httpClient.put<{ packing: LinePacking; technical: TechnicalQuotation }>(`${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/packing`, input, { token }),
+  linePackingChoices: (token: string, inquiryId: string, lineId: string) =>
+    httpClient.get<LinePackingChoices>(`${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/packing/choices`, { token }),
   recalculateQuotation: (token: string, inquiryId: string) =>
     httpClient.post<{ results: RecalculateLineResult[]; technical: TechnicalQuotation }>(`${BASE}/quotations/${id(inquiryId)}/technical/recalculate`, {}, { token }),
   stampContainerStudy: (token: string, inquiryId: string, plan?: TechnicalContainerPlan | null) =>
