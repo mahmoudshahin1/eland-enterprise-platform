@@ -696,7 +696,7 @@ export interface FlowListQuery {
   owningDepartment?: 'SALES' | 'TECHNICAL_OFFICE' | 'PROCUREMENT' | 'COSTING' | '';
   includeClosed?: boolean;
   /** Counter lists (R13-4): the filter a counter opens. */
-  counter?: FlowCounterKey;
+  counter?: FlowCounterKey | 'approval';
   /** Planning list: with or without a Sales Order. */
   hasSalesOrder?: boolean;
   lateOnly?: boolean;

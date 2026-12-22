@@ -60,7 +60,7 @@ const salesDashboard = {
   generatedAt: NOW,
   scope: 'team',
   noRegionAssigned: false,
-  totals: { open: 6, drafts: 1, waitingOnSales: 1, priced: 2, atTechnicalOffice: 3, atCosting: 1, sentMonth: 7, sentMonthFrom: NOW.slice(0, 10), avgTurnaroundDays: 2, turnaroundMeasured: 5 },
+  totals: { open: 6, drafts: 1, waitingOnSales: 1, waitingForMyApproval: 2, priced: 2, atTechnicalOffice: 3, atCosting: 1, sentMonth: 7, sentMonthFrom: NOW.slice(0, 10), avgTurnaroundDays: 2, turnaroundMeasured: 5 },
   byWhereNow: [where('TECHNICAL_OFFICE', 'Technical Office', 3), where('COSTING', 'Costing', 1), where('RETURNED', 'Returned to Sales', 1), where('PRICED', 'Priced', 2)],
   byRegion: [{ region: 'LOCAL', label: 'Local', counts: { DRAFT: 1, TECHNICAL_OFFICE: 3, PROCUREMENT: 0, COSTING: 1, RETURNED: 1, PRICED: 2, REJECTED: 0 }, open: 5 }],
   trend: [],
@@ -157,6 +157,20 @@ describe('R13-12 manager pilot dashboards, pressed in a real DOM', { skip }, () 
     await page.click(page.byTestId('pilot-sales-chip-COSTING-open'));
     assert.equal(page.where.path, '/internal/quotations');
     assert.match(page.where.search, /whereNow=COSTING/);
+  });
+
+  it('Sales manager: the fourth chip is "Waiting for my approval" and opens that list', async () => {
+    const page = await start(salesManager, <SalesDashboard />, '/internal/home');
+    await page.waitFor(() => page.all('[data-testid="pilot-sales-chip-APPROVAL"]').length === 1, 'the approval chip');
+    assert.equal(page.all('[data-testid^="pilot-sales-chip-"][data-testid$="-select"]').length, 4, 'four chips');
+    assert.match(page.byTestId('pilot-sales-chip-APPROVAL').textContent || '', /Waiting for my approval\s*2/);
+    assert.equal(page.all('[data-testid="pilot-sales-chip-RETURNED"]').length, 0, 'the returned chip is not one of the four');
+    await page.click(page.byTestId('pilot-sales-chip-APPROVAL-open'));
+    assert.equal(page.where.path, '/internal/quotations');
+    const params = Object.fromEntries(new URLSearchParams(page.where.search));
+    assert.equal(params.approval, '1');
+    assert.equal(params.scope, 'all');
+    assert.equal(params.whereNow, undefined, 'the list is the approval queue, not a where-now group');
   });
 
   it('negative: the Sales dashboard with the switch off is the classic one', async () => {

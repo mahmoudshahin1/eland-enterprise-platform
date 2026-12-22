@@ -52,6 +52,8 @@ export interface SalesPathFilters {
   owner?: string;
   transactionType?: string;
   hasAttachments?: boolean;
+  /** Only the quotations whose pricing waits for the reader's approval (a link from the Sales manager's dashboard sets it). */
+  approval?: boolean;
   /** Rows per page (25, 50 or 100); the default when not set. */
   pageSize?: number;
 }
@@ -73,12 +75,14 @@ export function salesListQuery(filters: SalesPathFilters, page: number) {
     ...(filters.owner ? { owner: filters.owner } : {}),
     ...(filters.transactionType ? { transactionType: filters.transactionType } : {}),
     ...(filters.hasAttachments ? { hasAttachments: true } : {}),
+    ...(filters.approval ? { counter: 'approval' as const } : {}),
   };
 }
 
 /** The dashboard-link filters in plain words, for the line over the list; empty when there are none. */
-export function salesLinkFilterText(filters: Pick<SalesPathFilters, 'whereNow' | 'customer' | 'dateFrom' | 'sentFrom'>): string {
+export function salesLinkFilterText(filters: Pick<SalesPathFilters, 'whereNow' | 'customer' | 'dateFrom' | 'sentFrom'> & { approval?: boolean }): string {
   const parts: string[] = [];
+  if (filters.approval) parts.push('waiting for your approval');
   const groups = parseSalesWhereNow(filters.whereNow);
   if (groups) parts.push(salesWhereNowText(groups));
   if (filters.customer) parts.push(`customer ${filters.customer}`);
@@ -105,6 +109,7 @@ export function salesPathFiltersFrom(start: SalesLinkFilters | undefined, defaul
     owner: start?.owner,
     transactionType: start?.transactionType,
     hasAttachments: start?.hasAttachments,
+    approval: start?.approval,
     pageSize: start?.pageSize,
   };
 }
@@ -134,6 +139,7 @@ export function salesListAddress(search: string, filters: SalesPathFilters, page
   set('owner', filters.owner);
   if (filters.transactionType && isTransactionType(filters.transactionType)) p.set('type', filters.transactionType);
   if (filters.hasAttachments) p.set('attachments', '1');
+  if (filters.approval) p.set('approval', '1');
   set('q', filters.search.trim());
   if (filters.pageSize && filters.pageSize !== SALES_PATH_PAGE_SIZE && isSalesListPageSize(filters.pageSize)) p.set('pageSize', String(filters.pageSize));
   if (page > 1) p.set('page', String(page));

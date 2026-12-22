@@ -1,6 +1,6 @@
 // R13-4 + R13-12: Planning follows every quotation (no action buttons, Comment yes, Request return no), the New design
 // switch on My profile for every internal role, the counters on the Technical Office page, and the manager pilots.
-// Written against the harness API; NOT RUN yet on the isolated _e2e database (see docs/handoff/R13-04.md).
+// Run on the isolated _e2e database (docs/handoff/e2e/README.md); results are in docs/handoff/R13-04.md.
 import { loginAs } from '../harness.mjs';
 
 export async function r13PlanningFollow(ctx, report) {
@@ -46,8 +46,25 @@ export async function r13ManagerPilots(ctx, report) {
     const local = to.document.querySelector('[data-testid="pilot-workload-LOCAL"] button');
     if (local) { await to.click(local, { settle: 1500 }); report.check('TO manager: a workload number opens Tracking with its filter', /view=tracking/.test(to.path()) && /classification=LOCAL/.test(to.path()), to.path()); }
   }
-  const sales = await loginAs('sales.manager');
+  const sales = await loginAs('sales.local.manager');
   ctx.sessions.push(sales);
   const home = await sales.waitFor(() => sales.document.querySelector('[data-testid="sales-manager-pilot"], [data-testid="sales-dashboard"]'), { what: 'Sales manager dashboard', timeout: 20000 }).catch(() => null);
   report.check('Sales manager: the pilot dashboard shows "Open quotations in my regions"', Boolean(home) && /Open quotations in my regions/.test(sales.text(home)), home ? sales.text(home).slice(0, 80) : '');
+  const chips = sales.all('[data-testid^="pilot-sales-chip-"][data-testid$="-select"]');
+  report.check('Sales manager: four chips', chips.length === 4, String(chips.length));
+  const approval = sales.document.querySelector('[data-testid="pilot-sales-chip-APPROVAL"]');
+  report.check('Sales manager: the fourth chip is "Waiting for my approval"', Boolean(approval) && /Waiting for my approval/.test(sales.text(approval)), approval ? sales.text(approval) : 'no chip');
+  report.check('Sales manager: no "Returned, waiting on Sales" chip', !/Returned, waiting on Sales/.test(sales.text(home)));
+  const shown = approval ? Number((sales.text(approval).match(/(\d+)\s*$/) || [])[1]) : NaN;
+  const show = sales.document.querySelector('[data-testid="pilot-sales-chip-APPROVAL-open"]');
+  if (show) {
+    await sales.click(show, { settle: 1500 });
+    report.check('Sales manager: the chip opens the Sales list with the approval filter', /\/internal\/quotations/.test(sales.path()) && /approval=1/.test(sales.path()), sales.path());
+    const line = await sales.waitFor(() => sales.document.querySelector('[data-testid="sales-link-filter"]'), { what: 'the filter line over the list', timeout: 15000 }).catch(() => null);
+    report.check('Sales manager: the list names the filter ("waiting for your approval") and can clear it', Boolean(line) && /waiting for your approval/.test(sales.text(line)) && /Clear/.test(sales.text(line)), line ? sales.text(line) : 'no line');
+    await sales.waitFor(() => !/Loading/i.test(sales.text(sales.document.querySelector('[data-testid="sales-technical-path"]') || sales.document.body)), { what: 'the list to load', timeout: 15000 }).catch(() => null);
+    const rows = sales.all('[data-testid="sales-technical-path"] tbody tr').filter((tr) => !/No quotation|No quotations/.test(sales.text(tr)));
+    report.check('Sales manager: the list has as many rows as the chip counted', Number.isFinite(shown) && rows.length === shown, `chip ${shown}, rows ${rows.length}`);
+    report.note('The e2e database has no quotation with an approval-required pricing alarm, so the chip shows 0 here; the positive count is covered by salesApprovalQueue.db.test.ts and ManagerPilot.dom.test.tsx.');
+  }
 }

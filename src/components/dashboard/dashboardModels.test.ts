@@ -118,6 +118,7 @@ describe('dashboard links (item 31)', () => {
   it('Sales links carry the exact "where now" group the dashboard counted; filters are read back (review fx-4 #1)', () => {
     assert.deepEqual(params(salesListLink({ whereNow: 'COSTING', region: 'LOCAL', team: true })), { tab: 'technical_path', whereNow: 'COSTING', region: 'LOCAL', scope: 'all' });
     assert.equal(params(salesListLink({ whereNow: 'RETURNED' })).whereNow, 'RETURNED');
+    assert.deepEqual(params(salesListLink({ approval: true, team: true })), { tab: 'technical_path', scope: 'all', approval: '1' });
     assert.equal(params(salesListLink({ whereNow: ['DRAFT', 'RETURNED'] })).whereNow, 'DRAFT,RETURNED');
     assert.equal(params(salesListLink({ whereNow: 'OPEN' })).whereNow, 'OPEN');
     assert.equal(params(salesListLink({ region: 'NONE' })).region, 'NONE');

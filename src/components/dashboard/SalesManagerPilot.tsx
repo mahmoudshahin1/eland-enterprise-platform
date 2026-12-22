@@ -6,15 +6,17 @@ import type { SalesDashboard as SalesDashboardData, SalesWhereNow } from '../../
 import { useSalesDashboard } from './useDashboardData';
 import { salesListLink } from './dashboardLinks';
 
-type ChipKey = 'TECHNICAL_OFFICE' | 'COSTING' | 'PRICED' | 'RETURNED';
+type ChipKey = 'TECHNICAL_OFFICE' | 'COSTING' | 'PRICED' | 'APPROVAL';
+// The fourth chip is the manager's own queue: priced drafts whose approval-required pricing alarms wait for his approval.
+// "Returned, waiting on Sales" stays on the classic dashboard and in the per-rep table.
 const CHIPS: Array<{ key: ChipKey; label: string }> = [
   { key: 'TECHNICAL_OFFICE', label: 'At the Technical Office' },
   { key: 'COSTING', label: 'At Costing' },
   { key: 'PRICED', label: 'Ready to issue' },
-  // The pricing-approval queue has no list of its own to open yet, so this chip counts what waits on Sales instead.
-  { key: 'RETURNED', label: 'Returned, waiting on Sales' },
+  { key: 'APPROVAL', label: 'Waiting for my approval' },
 ];
-const countOf = (d: SalesDashboardData, key: ChipKey) => d.byWhereNow.find((w) => w.key === key)?.count ?? 0;
+const countOf = (d: SalesDashboardData, key: ChipKey) =>
+  key === 'APPROVAL' ? d.totals.waitingForMyApproval : d.byWhereNow.find((w) => w.key === key)?.count ?? 0;
 
 /**
  * R13-12 pilot 3 (UI_PILOT_R13): the Sales manager's dashboard. Same server summary and the same links as the classic
@@ -26,6 +28,7 @@ export const SalesManagerPilot: React.FC<{ dash: ReturnType<typeof useSalesDashb
   const d = dash.data;
   const [chip, setChip] = useState<ChipKey | null>(null);
   const go = (whereNow?: SalesWhereNow | 'OPEN' | null, region?: string | null) => navigate(salesListLink({ whereNow, region, team: true }));
+  const open = (key: ChipKey) => navigate(key === 'APPROVAL' ? salesListLink({ approval: true, team: true }) : salesListLink({ whereNow: key, team: true }));
 
   const hour = new Date().getHours();
   const greeting = `Good ${hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'}, ${(currentUser?.fullName || '').split(' ')[0] || 'there'}`;
@@ -33,7 +36,6 @@ export const SalesManagerPilot: React.FC<{ dash: ReturnType<typeof useSalesDashb
 
   const reps = (d?.reps ?? []).filter((r) => {
     if (chip === 'PRICED') return r.priced > 0;
-    if (chip === 'RETURNED') return r.waitingOnSales > 0;
     return true;
   });
   const columns: Array<DataTableColumn<SalesDashboardData['reps'][number]>> = [
@@ -60,7 +62,7 @@ export const SalesManagerPilot: React.FC<{ dash: ReturnType<typeof useSalesDashb
             </div>
             <div className="lg:col-span-2 grid grid-cols-2 gap-3" data-testid="pilot-sales-chips">
               {CHIPS.map((c) => (
-                <KpiChip key={c.key} testId={`pilot-sales-chip-${c.key}`} label={c.label} value={countOf(d, c.key)} selected={chip === c.key} onSelect={() => setChip(chip === c.key ? null : c.key)} onOpen={() => go(c.key)} />
+                <KpiChip key={c.key} testId={`pilot-sales-chip-${c.key}`} label={c.label} value={countOf(d, c.key)} selected={chip === c.key} onSelect={() => setChip(chip === c.key ? null : c.key)} onOpen={() => open(c.key)} />
               ))}
             </div>
           </div>
