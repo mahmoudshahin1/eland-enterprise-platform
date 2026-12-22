@@ -395,12 +395,15 @@ export function overviewCardLink(section: string, card: string, can: OverviewLin
       return technicalOfficeCardLink(card, Boolean(can.technicalOfficeManager));
     case 'procurement':
       // Today's answers have no list of their own.
-      return can.procurement && card === 'atProcurement' ? '/internal/procurement' : null;
+      if (!can.procurement) return null;
+      // R13 step 6L: the late card opens the Procurement box on its "Late only" list.
+      return card === 'late' ? withParams('/internal/procurement', { late: '1' }) : card === 'atProcurement' ? '/internal/procurement' : null;
     case 'planning':
       return can.planning ? '/internal/planning' : null;
     case 'costing':
       // "To price" opens the box's Technical Office releases, "Questions from Sales" its questions (R5).
       if (!can.costing || card === 'pricedToday') return null;
+      if (card === 'late') return withParams('/internal/costing', { tab: 'quotation_box', late: '1' });
       return costingBoxLink(card === 'toPrice' ? 'released' : card === 'questions' ? 'questions' : null);
     case 'orders':
       return can.orders ? withParams('/internal/order-release', { stage: ORDER_STAGE_OF[card] ?? null }) : null;

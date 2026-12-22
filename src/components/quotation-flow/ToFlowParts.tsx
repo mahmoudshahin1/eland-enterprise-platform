@@ -313,7 +313,9 @@ export const ToFlowTable: React.FC<{
   testId?: string;
   /** Needed when the columns include 'take'. */
   take?: ToTakeColumn;
-}> = ({ caption, columns, rows, loading, emptyText, onOpen, selectedId, renderActions, page, testId, take }) => (
+  /** R13 step 6L: off for Planning's list (it is not in the flow and has no late rule), so no Late word or tint there. */
+  showLate?: boolean;
+}> = ({ caption, columns, rows, loading, emptyText, onOpen, selectedId, renderActions, page, testId, take, showLate = true }) => (
   <div data-testid={testId}>
     <div className="overflow-x-auto">
       <table className="eq-table w-full">
@@ -334,7 +336,9 @@ export const ToFlowTable: React.FC<{
               </td>
             </tr>
           ) : (
-            rows.map((row) => (
+            rows.map((listed) => {
+              const row = showLate ? listed : { ...listed, late: undefined, lateDepartment: undefined };
+              return (
               <tr
                 key={row.inquiryId}
                 tabIndex={0}
@@ -360,7 +364,8 @@ export const ToFlowTable: React.FC<{
                   </td>
                 )}
               </tr>
-            ))
+              );
+            })
           )}
         </tbody>
       </table>

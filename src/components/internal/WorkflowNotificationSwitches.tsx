@@ -80,13 +80,18 @@ export const WorkflowNotificationSwitches: React.FC<{ token: string | null }> = 
             <td className="py-1.5">{LATE_NOTIFICATION_EVENT.label}</td>
             {NOTIFICATION_CHANNEL_ORDER.map((channel) => (
               <td key={channel}>
-                <input
-                  type="checkbox"
-                  aria-label={`${LATE_NOTIFICATION_EVENT.label}: ${NOTIFICATION_CHANNEL_LABEL[channel]}`}
-                  checked={isOn(LATE_NOTIFICATION_EVENT.eventCode, channel)}
-                  disabled={busy}
-                  onChange={(e) => void toggle(LATE_NOTIFICATION_EVENT.eventCode, channel, e.target.checked)}
-                />
+                {channel === 'WHATSAPP' ? (
+                  // A late notice goes to the bell and by email only, so there is no WhatsApp switch to turn.
+                  <span className="text-slate-400" title="Late notices are not sent by WhatsApp" data-testid="late-whatsapp-none">—</span>
+                ) : (
+                  <input
+                    type="checkbox"
+                    aria-label={`${LATE_NOTIFICATION_EVENT.label}: ${NOTIFICATION_CHANNEL_LABEL[channel]}`}
+                    checked={isOn(LATE_NOTIFICATION_EVENT.eventCode, channel)}
+                    disabled={busy}
+                    onChange={(e) => void toggle(LATE_NOTIFICATION_EVENT.eventCode, channel, e.target.checked)}
+                  />
+                )}
               </td>
             ))}
           </tr>

@@ -1454,7 +1454,26 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
     return { total, rows: await decorateRows(rows, who.roles) };
   }
 
-  // Near the limit or late now (lateState, per department): rows whose stay began at least (due - 1) days of clock time ago.
+  return lateOnlyPage({ where: finalWhere, order: scope.order, now, skip, take, roles: who.roles, nearOnly });
+}
+
+/**
+ * The "late now" (or "near the limit") page of a list: the rows whose stay in their department began long enough ago are
+ * checked one by one with lateState, and the page is cut from the ones that are. The Technical Office list and the
+ * Procurement and Costing boxes use this one function, so a late filter and a late count are the same rows.
+ */
+async function lateOnlyPage(args: {
+  where: Prisma.QuotationFlowWhereInput;
+  order: Prisma.QuotationFlowOrderByWithRelationInput[];
+  now: Date;
+  skip: number;
+  take: number;
+  roles: Parameters<typeof decorateRows>[1];
+  nearOnly: boolean;
+}) {
+  const { where: finalWhere, order: listOrder, now, skip, take, roles, nearOnly } = args;
+  const prisma = prismaOrThrow();
+  // Rows whose stay began at least (due - 1) days of clock time ago can be near the limit or late.
   const minWall = nearOnly ? NEAR_MIN_WALL_MS : LATE_MIN_WALL_MS;
   const candidates = await prisma.quotationFlow.findMany({
     where: {
@@ -1465,7 +1484,7 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
         ...(nearOnly ? [{ toStatus: { not: 'ON_HOLD' } } as Prisma.QuotationFlowWhereInput] : []),
       ],
     },
-    orderBy: scope.order,
+    orderBy: listOrder,
     take: LATE_SCAN_LIMIT + 1,
     select: { ...ROUND_REF_SELECT, stage: true, toStatus: true, lastActionAt: true },
   });
@@ -1477,7 +1496,7 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
   const rows = pageIds.length ? await prisma.quotationFlow.findMany({ where: { id: { in: pageIds } }, select: LIST_SELECT }) : [];
   const order = new Map(pageIds.map((id, i) => [id, i]));
   rows.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
-  return { total: lateIds.length, rows: await decorateRows(rows, who.roles), ...(lateScanLimited ? { lateScanLimited: true } : {}) };
+  return { total: lateIds.length, rows: await decorateRows(rows, roles), ...(lateScanLimited ? { lateScanLimited: true } : {}) };
 }
 
 /** People to pick from in the box filters: the Sales agents with quotations on the path, and the engineers. */
@@ -1941,6 +1960,12 @@ export async function listDepartmentQuotations(department: unknown, filter: Flow
     }
   }
   const finalWhere: Prisma.QuotationFlowWhereInput = { AND: and };
+  // R13 step 6L: "Late only" in the Procurement and Costing boxes lists the quotations that are late there now, the same rows
+  // the overview's late card counts (Planning has no late rule of its own, so its list ignores the filter).
+  if (department !== 'planning' && flag(filter.lateOnly)) {
+    const late = await lateOnlyPage({ where: finalWhere, order, now: new Date(), skip, take, roles: who.roles, nearOnly: false });
+    return { page, pageSize, total: late.total, rows: late.rows.map((r) => ({ ...r, salesOrder: null })), ...(late.lateScanLimited ? { lateScanLimited: true } : {}) };
+  }
   const [total, rows] = await Promise.all([
     prisma.quotationFlow.count({ where: finalWhere }),
     prisma.quotationFlow.findMany({ where: finalWhere, orderBy: order, skip, take, select: LIST_SELECT }),
