@@ -141,6 +141,8 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
           token,
           inquiryId: detail.inquiryId,
           drumMaster,
+          lagging: page.lagging,
+          quotationLagged: technical.lagging?.mode === 'ON',
           readOnlyReason: detail.readOnlyBanner ?? technical.lockedReason ?? null,
           onUpdated: (next) => {
             setTechnical(next);

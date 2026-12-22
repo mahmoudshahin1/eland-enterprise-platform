@@ -59,6 +59,21 @@ export interface LineLaggingInput {
   rows: ReadonlyArray<{ drumCode: string; cuttingLengthM: number }>;
 }
 
+/**
+ * The choice to store after a toggle is pressed: when the new value is what the level inherits anyway, nothing is pinned
+ * (INHERIT), so turning the quotation off later still turns this cable and drum off (L1: no hidden choices).
+ */
+export function choiceAfterToggle(currentlyLagged: boolean, inheritedLagged: boolean): LaggingChoice {
+  const next = !currentlyLagged;
+  return next === inheritedLagged ? 'INHERIT' : next ? 'ON' : 'OFF';
+}
+
+/** The same rule for a choice that arrives from outside (the server never stores a choice equal to what the level inherits). */
+export function normalizedChoice(choice: LaggingChoice, inheritedLagged: boolean): LaggingChoice {
+  if (choice === 'INHERIT') return 'INHERIT';
+  return (choice === 'ON') === inheritedLagged ? 'INHERIT' : choice;
+}
+
 export interface RowLagging {
   index: number;
   key: string;

@@ -1,6 +1,6 @@
 /**
  * R13-7B (L4, L5): a lagged drum uses its lagged values everywhere. Where a lagged value is missing the plain value is used, the
- * issue is named ("Lagging weight missing for drum X", "Lagging size missing") and the total is marked understated. The plain
+ * issue is named ("Lagging weight missing for drum X", "Lagging size missing for drum X") and the total is marked understated. The plain
  * value is never used silently, and no lagged value is ever estimated.
  */
 
@@ -43,8 +43,13 @@ const positive = (v: number | null | undefined): v is number => typeof v === 'nu
 
 export function laggingIssueMessage(code: LaggingAlarmCode, drumCode: string): string {
   if (code === LAGGING_ALARM.WEIGHT_MISSING) return `Lagging weight missing for drum ${drumCode}`;
-  if (code === LAGGING_ALARM.SIZE_MISSING) return 'Lagging size missing';
+  if (code === LAGGING_ALARM.SIZE_MISSING) return `Lagging size missing for drum ${drumCode}`;
   return 'Lagging not priced';
+}
+
+/** A drum that is not in the Drum Master: nothing is known about it, so a lagged row of it raises both alarms (nothing is estimated). */
+export function unknownDrumFacts(drumCode: string): DrumLaggingFacts {
+  return { drumCode, emptyWeightKg: null, outerDiameterMm: null, outerWidthMm: null, laggedEmptyWeightKg: null, laggedOuterDiameterMm: null, laggedOuterWidthMm: null };
 }
 
 export function drumValuesWithLagging(drum: DrumLaggingFacts, lagged: boolean): DrumValues {

@@ -33,7 +33,7 @@ export interface FetchCall {
   body: unknown;
 }
 
-export type FetchRoute = (call: FetchCall) => { status?: number; body: unknown } | undefined;
+export type FetchRoute = (call: FetchCall) => { status?: number; body: unknown; /** Answer after this many milliseconds (a request still running while the test looks at the screen). */ delayMs?: number } | undefined;
 
 export interface TestUser {
   id: string;
@@ -76,11 +76,12 @@ export function installDom(user: TestUser, route: FetchRoute): { calls: FetchCal
   const fetchMock = async (input: string, init: { method?: string; body?: unknown } = {}) => {
     const call: FetchCall = { method: init.method || 'GET', url: String(input), body: typeof init.body === 'string' ? JSON.parse(init.body) : init.body ?? null };
     calls.push(call);
-    let answer: { status?: number; body: unknown } | undefined;
+    let answer: { status?: number; body: unknown; delayMs?: number } | undefined;
     if (call.url === '/api/auth/me') answer = { body: { user: { ...user, userType: user.userType ?? 'internal', email: `${user.id}@test.local`, isActive: true }, claims: {} } };
     else if (call.url === '/api/auth/roles') answer = { body: { roles: [] } };
     else answer = route(call);
     answer ??= { status: 404, body: { error: `No mock for ${call.method} ${call.url}` } };
+    if (answer.delayMs) await new Promise((resolve) => setTimeout(resolve, answer!.delayMs));
     return new Response(JSON.stringify(answer.body), { status: answer.status ?? 200, headers: { 'content-type': 'application/json' } });
   };
   Object.defineProperty(globalThis, 'fetch', { value: fetchMock, configurable: true, writable: true });

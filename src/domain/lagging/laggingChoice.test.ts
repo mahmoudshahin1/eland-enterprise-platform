@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { drumRowKey, readDrumChoices, readQuotationLagging, readStoredChoice, resolveLagging, resolveLineLagging } from './laggingChoice';
+import { choiceAfterToggle, drumRowKey, normalizedChoice, readDrumChoices, readQuotationLagging, readStoredChoice, resolveLagging, resolveLineLagging } from './laggingChoice';
 
 describe('R13-7B lagging precedence: quotation, cable line, drum row (nearest explicit choice wins)', () => {
   it('a new quotation is off and everything inherits it', () => {
@@ -52,4 +52,21 @@ describe('R13-7B lagging precedence: quotation, cable line, drum row (nearest ex
     assert.notEqual(drumRowKey('D1', 500), drumRowKey('D1', 400));
     assert.equal(drumRowKey(' D1 ', 500), 'D1@500');
   });
+  it('a toggle that lands on what the level inherits is "inherit", not a choice (no hidden choice)', () => {
+    // The quotation is on: a cable that is lagged and is pressed goes off (a real choice); pressed again it is lagged as the quotation says.
+    assert.equal(choiceAfterToggle(true, true), 'OFF');
+    assert.equal(choiceAfterToggle(false, true), 'INHERIT');
+    // The quotation is off: a cable that is not lagged and is pressed goes on (a real choice); pressed again it is off as the quotation says.
+    assert.equal(choiceAfterToggle(false, false), 'ON');
+    assert.equal(choiceAfterToggle(true, false), 'INHERIT');
+  });
+  it('a choice that arrives equal to what the level inherits is stored as inherit; one that differs is kept; inherit stays inherit', () => {
+    assert.equal(normalizedChoice('ON', true), 'INHERIT');
+    assert.equal(normalizedChoice('OFF', false), 'INHERIT');
+    assert.equal(normalizedChoice('ON', false), 'ON');
+    assert.equal(normalizedChoice('OFF', true), 'OFF');
+    assert.equal(normalizedChoice('INHERIT', true), 'INHERIT');
+    assert.equal(normalizedChoice('INHERIT', false), 'INHERIT');
+  });
 });
+

@@ -17,7 +17,8 @@ import { InlineEdit } from './TechQuoteInlineEdit';
 import { TechQuoteLineActions } from './TechQuoteLineActions';
 import { TechQuoteOpenRowBody } from './TechQuoteOpenRowBody';
 import { useLinePacking } from './useLinePacking';
-import { useLagging } from './useLagging';
+import { useLagging, type LaggingControl } from './useLagging';
+import { choiceAfterToggle } from '../../domain/lagging/laggingChoice';
 import { TechQuoteLaggingToggle } from './TechQuoteLaggingToggle';
 import { TechQuoteDiscardDialog } from './TechQuoteDiscardDialog';
 import { useCuttingRows } from './useCuttingRows';
@@ -31,6 +32,10 @@ export interface TechQuoteCableGridCutting {
   inquiryId: string;
   /** The Drum Master the rows choose drums from (loaded once by the page). */
   drumMaster: DrumMasterRecord[];
+  /** R13-7B: the page's one lagging control (the header's switch uses it too); without it the grid makes its own. */
+  lagging?: LaggingControl;
+  /** R13-7B: the quotation's lagging is on (what a cable inherits). */
+  quotationLagged?: boolean;
   /** The server's words for why the rows are read-only (the owner banner or the lock), or null. */
   readOnlyReason?: string | null;
   /** The server's new technical view after one cable's Save; the other rows keep what they hold. */
@@ -115,7 +120,8 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
   // R13-7A: the Packing button of each cable (Technical Office page only).
   const packing = useLinePacking(cutting ? { token: cutting.token, inquiryId: cutting.inquiryId, onUpdated: cutting.onUpdated } : null);
   // R13-7B: the Lagging switch of each cable and of each of its drum rows (Technical Office page only).
-  const lagging = useLagging(cutting ? { token: cutting.token, inquiryId: cutting.inquiryId, onUpdated: cutting.onUpdated } : null);
+  const ownLagging = useLagging(cutting && !cutting.lagging ? { token: cutting.token, inquiryId: cutting.inquiryId, onUpdated: cutting.onUpdated } : null);
+  const lagging = cutting?.lagging ?? ownLagging;
   const { expanded, discardId, setLineUnsaved, closeRow, toggle, openCuttingRow } = rowsState;
 
   if (lines.length === 0) {
@@ -281,7 +287,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                             changedHere={line.lagging.changedHere}
                             disabled={!canEdit || busy || lagging.busy !== null}
                             disabledReason="The quotation is read-only."
-                            onToggle={() => void lagging.set({ level: 'LINE', lineId: line.id }, line.lagging!.lagged ? 'OFF' : 'ON')}
+                            onToggle={() => void lagging.set({ level: 'LINE', lineId: line.id }, choiceAfterToggle(line.lagging!.lagged, Boolean(cutting.quotationLagged)))}
                             onReset={() => void lagging.set({ level: 'LINE', lineId: line.id }, 'INHERIT')}
                             testId="techquote-lagging-line"
                           />
@@ -310,7 +316,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                           cutting
                             ? {
                                 disabled: !canEdit || busy || lagging.busy !== null,
-                                onToggle: (row) => void lagging.set({ level: 'DRUM', lineId: line.id, drumKey: row.key }, row.lagged ? 'OFF' : 'ON'),
+                                onToggle: (row) => void lagging.set({ level: 'DRUM', lineId: line.id, drumKey: row.key }, choiceAfterToggle(row.lagged, line.lagging!.lagged)),
                                 onReset: (row) => void lagging.set({ level: 'DRUM', lineId: line.id, drumKey: row.key }, 'INHERIT'),
                               }
                             : undefined

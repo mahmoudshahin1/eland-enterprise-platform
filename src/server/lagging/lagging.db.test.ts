@@ -8,7 +8,10 @@ import { disconnectPrisma, getPrisma } from '../db';
 import { ensureIdentitySeed } from '../identityService';
 import { getTechnicalOfficeQuotation, uploadTechnicalOffer } from '../quotationFlowTechnicalRepository';
 import { runQuotationFlowAction } from '../quotationFlowService';
+import { pricingAlarmLabel } from '../../domain/pricingAlarms';
 import { copyInquiryToNewVersion } from '../inquiryPortalLifecycleRepository';
+import { readLineLaggingState } from '../../domain/lagging/laggingStorage';
+import { getCostingPreview } from '../costingPreviewService';
 import { setTechnicalLagging } from './laggingService';
 
 dotenv.config();
@@ -106,7 +109,7 @@ describe('R13-7B lagging (database)', { skip: !hasDb && 'DATABASE_URL not set' }
     assert.equal(small.lagged, true);
     assert.equal(small.emptyWeightKg, 180, 'the plain weight stands in, never silently: it is flagged');
     assert.equal(small.understated, true);
-    assert.deepEqual(cable2.issues.map((i) => i.message).sort(), ['Lagging size missing', `Lagging weight missing for drum ${masters!.drums.small}`].sort());
+    assert.deepEqual(cable2.issues.map((i) => i.message).sort(), [`Lagging size missing for drum ${masters!.drums.small}`, `Lagging weight missing for drum ${masters!.drums.small}`].sort());
     assert.equal(t.lagging?.understated, true);
     assert.deepEqual([...(t.lagging?.alarmCodes ?? [])].sort(), ['LAGGING_NOT_PRICED', 'LAGGING_SIZE_MISSING', 'LAGGING_WEIGHT_MISSING']);
     assert.equal(cable2.rows.find((r) => r.drumCode === masters!.drums.large)!.understated, false);
@@ -149,6 +152,37 @@ describe('R13-7B lagging (database)', { skip: !hasDb && 'DATABASE_URL not set' }
     assert.equal(technicalDrumFingerprint(await loadFingerprintLines(prisma, inquiryId)), before, 'off again: the fingerprint is what it was');
   });
 
+  it('a choice equal to what the level inherits is not stored (no hidden choice): turning the quotation off later turns the cable and the drum off', async () => {
+    const prisma = getPrisma()!;
+    const payloadOf = async (i: number) => ((await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineIds[i] } })).configurationPayload as Record<string, unknown> | null) ?? {};
+    const large = keyOf(masters!.drums.large, 400);
+    await setTechnicalLagging(inquiryId, { level: 'QUOTATION', choice: 'ON' }, people.engineer);
+    // Cable 1 off (a real choice), then "on" again: the same as the quotation, so it is stored as inherit.
+    await setTechnicalLagging(inquiryId, { level: 'LINE', lineId: lineIds[0], choice: 'OFF' }, people.engineer);
+    assert.deepEqual(readLineLaggingState(await payloadOf(0)).choice, 'OFF');
+    await setTechnicalLagging(inquiryId, { level: 'LINE', lineId: lineIds[0], choice: 'ON' }, people.engineer);
+    assert.equal(readLineLaggingState(await payloadOf(0)).choice, 'INHERIT', 'on equals what the quotation says: nothing pinned');
+    // The same for a drum row: off is a choice, on again is not.
+    await setTechnicalLagging(inquiryId, { level: 'DRUM', lineId: lineIds[0], drumKey: large, choice: 'OFF' }, people.engineer);
+    assert.equal(readLineLaggingState(await payloadOf(0)).drumChoices[large], 'OFF');
+    await setTechnicalLagging(inquiryId, { level: 'DRUM', lineId: lineIds[0], drumKey: large, choice: 'ON' }, people.engineer);
+    assert.deepEqual(readLineLaggingState(await payloadOf(0)).drumChoices, {}, 'the drum is back to inheriting');
+    // Quotation off: nothing stays lagged by a choice nobody meant to keep, and nothing is marked "changed here".
+    await setTechnicalLagging(inquiryId, { level: 'QUOTATION', choice: 'OFF' }, people.engineer);
+    const t = await view();
+    assert.deepEqual([t.lines[0].lagging?.lagged, t.lines[0].lagging?.changedHere, t.lines[0].lagging?.rows.map((r) => [r.lagged, r.changedHere])], [false, false, [[false, false]]]);
+    assert.equal('lagging' in (await payloadOf(0)), false, 'nothing is stored on the cable');
+    // With the quotation off, "off" is what it inherits (stored as inherit) and "on" is a real choice.
+    await setTechnicalLagging(inquiryId, { level: 'LINE', lineId: lineIds[0], choice: 'OFF' }, people.engineer);
+    assert.equal(readLineLaggingState(await payloadOf(0)).choice, 'INHERIT');
+    await setTechnicalLagging(inquiryId, { level: 'LINE', lineId: lineIds[0], choice: 'ON' }, people.engineer);
+    assert.equal(readLineLaggingState(await payloadOf(0)).choice, 'ON');
+    await setTechnicalLagging(inquiryId, { level: 'LINE', lineId: lineIds[0], choice: 'INHERIT' }, people.engineer);
+    assert.equal('lagging' in (await payloadOf(0)), false, 'back to nothing stored');
+    const words = (await history()).map((h) => h.message ?? '');
+    assert.ok(words.some((w) => /back to what it inherits/.test(w)), 'the history says it went back to inheriting');
+  });
+
   it('negative: Sales, Costing, an engineer who does not hold the quotation and a missing quotation cannot change it; a manager can', async () => {
     const body = { level: 'QUOTATION', choice: 'ON' };
     assert.equal((await refusal(setTechnicalLagging(inquiryId, body, people.sales))).code, 'FORBIDDEN');
@@ -177,6 +211,15 @@ describe('R13-7B lagging (database)', { skip: !hasDb && 'DATABASE_URL not set' }
       await uploadTechnicalOffer(inquiryId, lineId, { fileName: `tds-${i + 1}.pdf`, mimeType: 'application/pdf', contentBase64: Buffer.from('%PDF-1 test').toString('base64') }, people.engineer);
     }
     await runQuotationFlowAction(inquiryId, { action: 'release' }, people.engineer);
+    // Costing's cost preview shows the same alarms as warnings on the cable rows, each naming its drum; none of them stops Costing done.
+    const preview = await getCostingPreview(inquiryId, people.costing);
+    const notPriced = pricingAlarmLabel('LAGGING_NOT_PRICED');
+    assert.deepEqual(preview.lines[0].warnings.filter((w) => /agging/.test(w)), [notPriced], 'cable 1: its lagged drum has its values, so only the missing price');
+    const second = preview.lines[1].warnings.filter((w) => /agging/.test(w));
+    assert.ok(second.includes(notPriced));
+    assert.ok(second.includes(`Lagging weight missing for drum ${masters!.drums.small}`), JSON.stringify(second));
+    assert.ok(second.includes(`Lagging size missing for drum ${masters!.drums.small}`), JSON.stringify(second));
+    assert.ok(!second.some((w) => w.includes(masters!.drums.large) && /missing/.test(w)), 'the drum that has its lagged values is not named');
     const done = await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
     assert.equal(done.stage, 'SALES', 'Costing finished: a missing lagged value or the missing lagging price never refuses it');
     const lines = await prisma.commercialInquiryLine.findMany({ where: { id: { in: lineIds } }, orderBy: { lineNumber: 'asc' } });
