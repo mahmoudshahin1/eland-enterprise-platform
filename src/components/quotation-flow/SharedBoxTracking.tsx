@@ -43,7 +43,7 @@ export function sharedBoxQuery(view: SharedBoxView, filters: SharedBoxFilters): 
 }
 
 export interface SharedBoxFilters {
-  classification: '' | 'LOCAL' | 'EXPORT' | 'NOT_SET';
+  classification: '' | 'LOCAL' | 'EXPORT' | 'EXPORT_EUROPE' | 'EXPORT_AFRICA' | 'NOT_SET';
   status: string;
   owningDepartment: '' | 'SALES' | 'TECHNICAL_OFFICE' | 'PROCUREMENT' | 'COSTING';
   engineerId: string;
@@ -89,6 +89,8 @@ export const SharedBoxTracking: React.FC = () => {
             <option value="">All</option>
             <option value="LOCAL">Local</option>
             <option value="EXPORT">Export</option>
+            <option value="EXPORT_EUROPE">Export Europe</option>
+            <option value="EXPORT_AFRICA">Export Africa</option>
             <option value="NOT_SET">Region not set</option>
           </select>
         </label>
