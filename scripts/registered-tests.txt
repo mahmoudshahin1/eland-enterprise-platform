@@ -618,6 +618,7 @@ src/domain/urgentRequest.test.ts
 src/domain/inquiryFileVisibility.test.ts
 src/server/urgentRequest.db.test.ts
 src/server/urgentRoutes.db.test.ts
+src/server/inquiryReplyFiles.db.test.ts
 src/components/quotation-flow/UrgentAndFiles.dom.test.tsx
 src/components/quotation-flow/TechQuoteCuttingRow.dom.test.tsx
 src/components/quotation-flow/TechQuoteUnsavedGuard.dom.test.tsx
