@@ -5,6 +5,7 @@
 //                     Reject needs a reason (quotation page); the Europe manager is not offered them.
 //   r13UrgentTO       Technical Office engineer: files with visibility, combined technical offer PDF, Release refused
 //                     without the TDS when Urgent was rejected, Release allowed without it when Urgent was approved.
+//   r13UrgentSalesFiles Sales representative: the Files list of the quotation shows the file the Technical Office shared (who added it, Download) and not the Internal one.
 //   r13UrgentCosting  Costing: uploads the TDS of one cable the Technical Office deferred (approved Urgent only).
 //   r13UrgentAdmin    Administrator: the region coverage banner is quiet when every region has a manager, and
 //                     Deactivate of the only Export Africa manager is refused with the reason (nothing changes).
@@ -15,6 +16,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { APP_ROOT, SCRIPTS } from '../e2eEnv.mjs';
 import { PDF, tab } from './to.mjs';
+import { multiPagePdf } from './pdfFiles.mjs';
 
 const q = (s, id) => s.document.querySelector(`[data-testid="${id}"]`);
 const main = (s) => s.document.querySelector('main') || s.document.body;
@@ -157,6 +159,11 @@ export async function r13UrgentTO(ctx, report) {
       await s.click(remove, { settle: 1500 });
       report.check('R13-5 engineer: Remove takes the file out of the list', !s.all('[data-testid="quotation-file-row"]').some((r) => /internal-note/.test(s.text(r))));
     }
+    // One more Internal file stays on B, for the Sales click-through (r13UrgentSalesFiles): Sales must not see it.
+    await s.select(vis, 'INTERNAL');
+    await s.upload(q(s, 'quotation-file-input'), `internal-keep-${ctx.stamp}.txt`, 'technical path only', 'text/plain');
+    await s.waitFor(() => s.all('[data-testid="quotation-file-row"]').some((r) => /internal-keep/.test(s.text(r))), { what: 'the kept internal file', timeout: 10000 }).catch(() => {});
+    ctx.state.urgentFiles = { shared: `drawing-${ctx.stamp}.txt`, internal: `internal-keep-${ctx.stamp}.txt`, quotationId: b.id };
   }
 
   // B: combined technical offer PDF (Cables tab): the page ranges are proposed, Save covers both cables.
@@ -164,15 +171,27 @@ export async function r13UrgentTO(ctx, report) {
   const combined = await s.waitFor(() => q(s, 'combined-offer-panel'), { what: 'the combined offer panel', timeout: 15000 }).catch(() => null);
   report.check('R13-5 engineer: the Cables tab has the combined technical offer panel', Boolean(combined), mainText(s).slice(0, 120));
   if (combined) {
-    await s.upload(q(s, 'combined-offer-file'), `combined-${ctx.stamp}.pdf`, PDF);
+    // A real PDF with four pages (a valid page tree), so the page count is read from the file as it is for a real offer.
+    await s.upload(q(s, 'combined-offer-file'), `combined-${ctx.stamp}.pdf`, multiPagePdf(4, 'E2E combined technical offer'), 'application/pdf');
     const plan = await s.waitFor(() => q(s, 'combined-offer-plan'), { what: 'the proposed pages', timeout: 15000 }).catch(() => null);
     report.check('R13-5 engineer: two pages per cable are proposed, one row for each cable', Boolean(plan) && s.all('[data-testid="combined-offer-range"]').length === 2, plan ? s.text(plan).slice(0, 200) : mainText(s).slice(0, 200));
     if (plan) {
-      const from2 = s.all('[data-testid="combined-offer-range"]')[1].querySelector('input[aria-label^="Line 2 from"]');
-      report.check('R13-5 engineer: line 2 starts on page 3', from2 && from2.value === '3', from2 ? from2.value : 'no input');
+      report.check('R13-5 engineer: the page count is read from the real PDF (4 pages), not guessed', /The PDF has 4 pages/.test(s.text(plan)), s.text(plan).slice(0, 160));
+      const range = (line) => s.all('[data-testid="combined-offer-range"]')[line - 1];
+      const from = (line) => range(line).querySelector(`input[aria-label^="Line ${line} from"]`);
+      const to = (line) => range(line).querySelector(`input[aria-label^="Line ${line} to"]`);
+      report.check('R13-5 engineer: the proposed ranges are pages 1-2 and 3-4', from(1).value === '1' && to(1).value === '2' && from(2).value === '3' && to(2).value === '4', `${from(1).value}-${to(1).value}, ${from(2).value}-${to(2).value}`);
+      // A range past the end of the file is refused with a reason and nothing is stored.
+      await s.type(to(2), '9');
+      await s.click(q(s, 'combined-offer-save'), { settle: 2000 });
+      const refused = await s.waitFor(() => q(s, 'combined-offer-error'), { what: 'the refusal of a range past the end', timeout: 10000 }).catch(() => null);
+      report.check('R13-5 engineer: a range past the last page is refused with the reason', Boolean(refused) && /page/i.test(s.text(refused)), refused ? s.text(refused).slice(0, 200) : 'no error shown');
+      report.check('R13-5 engineer: after the refusal nothing is stored (no combined summary)', !q(s, 'combined-offer-summary'));
+      await s.type(to(2), '4');
       await s.click(q(s, 'combined-offer-save'), { settle: 2500 });
       const sum = await s.waitFor(() => q(s, 'combined-offer-summary'), { what: 'the combined summary', timeout: 15000 }).catch(() => null);
       report.check('R13-5 engineer: Save stores it once and each cable points at its pages', Boolean(sum) && /line 1/.test(s.text(sum)) && /line 2/.test(s.text(sum)), sum ? s.text(sum) : 'no summary');
+      report.check('R13-5 engineer: the summary names the pages of each cable (1-2 and 3-4)', Boolean(sum) && /pages 1-2/.test(s.text(sum)) && /pages 3-4/.test(s.text(sum)), sum ? s.text(sum) : 'no summary');
       report.check('R13-5 engineer: the technical offer of both cables is now covered (TDS buttons)', s.all('button').filter((x) => /Download TDS of line/.test(x.getAttribute('aria-label') || '')).length >= 2);
     }
   }
@@ -216,6 +235,27 @@ export async function r13UrgentTO(ctx, report) {
       await openTo(s, c.id);
       report.check('R13-5 engineer: C stays with the Technical Office after the refusal', /Technical Office/.test(where(s)) && !/Costing/.test(where(s)), where(s));
     } else report.check('R13-5 engineer: the Release dialog opens on C', false, 'no dialog');
+  }
+}
+
+export async function r13UrgentSalesFiles(ctx, report) {
+  const f = ctx.state.urgentFiles;
+  if (!f) { report.check('R13-5 Sales files: the Technical Office added the files first', false, 'r13UrgentTO did not run'); return; }
+  const s = await loginAs('sales.local.1');
+  ctx.sessions.push(s);
+  await s.go(`/internal/quotations?inquiry=${f.quotationId}&section=technical`);
+  await s.waitFor(() => q(s, 'sales-quotation-page'), { what: 'Sales quotation page', timeout: 25000 }).catch(() => {});
+  const row = await s.waitFor(() => s.all('[data-testid="sales-file-row"]').find((r) => s.text(r).includes(f.shared)), { what: 'the shared file in the Files list', timeout: 20000 }).catch(() => null);
+  report.check('R13-5 Sales: the Files list of the quotation shows the file the Technical Office shared', Boolean(row), mainText(s).slice(0, 200));
+  report.check('R13-5 Sales: the shared file says who added it', Boolean(row) && /Added by the Technical Office/.test(s.text(row)), row ? s.text(row) : 'no row');
+  report.check('R13-5 Sales: the Internal file is not listed for Sales', !s.all('[data-testid="sales-file-row"]').some((r) => s.text(r).includes(f.internal)) && !mainText(s).includes(f.internal));
+  const button = row && row.querySelector('[data-testid="sales-file-download"]');
+  report.check('R13-5 Sales: the shared file has a Download button', Boolean(button), row ? s.text(row) : 'no row');
+  if (button) {
+    const before = s.requests.length;
+    await s.click(button, { settle: 1500 });
+    const got = s.requests.slice(before).find((r) => r.method === 'GET' && /\/quotations\/[^/]+\/files\/[^/?]+$/.test(r.url.split('?')[0]));
+    report.check('R13-5 Sales: pressing Download fetches the file (the server answers 200)', Boolean(got) && got.status === 200, got ? `${got.url} ${got.status}` : 'no request');
   }
 }
 
@@ -272,4 +312,52 @@ export async function r13UrgentAdmin(ctx, report) {
   report.check('R13-5 Admin: deactivating the only Export Africa Sales Manager is refused with the reason', /last active Sales Manager for Export Africa/.test(text), text.slice(0, 240));
   const still = s.all('tr').find((r) => s.has('Wael Tawfik', r));
   report.check('R13-5 Admin: the manager is still active (nothing changed)', Boolean(still) && Boolean(s.findClickable('Deactivate', { root: still, exact: true })), still ? s.text(still).slice(0, 120) : 'row gone');
+
+  // The same guard through the other buttons. Each refusal names the region, and the manager keeps the role, the team and the account.
+  const REASON = /last active Sales Manager for Export Africa/;
+  const managerRow = () => s.all('tr').find((r) => s.has('Wael Tawfik', r));
+  const closeModal = async () => {
+    const cancel = s.all('button').find((b) => s.text(b) === 'Cancel');
+    if (cancel) await s.click(cancel, { settle: 400 });
+  };
+  await closeModal();
+
+  // Lock
+  const lock = managerRow() && s.findClickable('Lock', { root: managerRow(), exact: true });
+  report.check('R13-5 Admin: Lock is offered on the Export Africa Sales Manager', Boolean(lock), managerRow() ? s.text(managerRow()).slice(0, 120) : 'row gone');
+  if (lock) {
+    await s.click(lock, { settle: 500 });
+    const confirmLock = s.all('button').find((b) => s.text(b) === 'Confirm');
+    if (confirmLock) await s.click(confirmLock, { settle: 2000 });
+    report.check('R13-5 Admin: Lock of the only Export Africa Sales Manager is refused with the reason', REASON.test(mainText(s)), mainText(s).slice(0, 240));
+    await closeModal();
+    report.check('R13-5 Admin: the manager is still not locked (the button still says Lock)', Boolean(managerRow()) && Boolean(s.findClickable('Lock', { root: managerRow(), exact: true })) && !s.findClickable('Unlock', { root: managerRow(), exact: true }));
+  }
+
+  // Remove role (Edit user)
+  const edit = managerRow() && s.findClickable('Edit', { root: managerRow(), exact: true });
+  if (edit) {
+    await s.click(edit, { settle: 600 });
+    const removeRole = await s.waitFor(() => s.document.querySelector('button[aria-label="Remove role SALES_MANAGER"]'), { what: 'the Remove role button of SALES_MANAGER', timeout: 10000 }).catch(() => null);
+    report.check('R13-5 Admin: the Edit dialog lists the roles, each with a Remove button', Boolean(removeRole) && s.all('[data-testid="user-role"]').length >= 1, mainText(s).slice(0, 160));
+    if (removeRole) {
+      const before = s.all('[data-testid="user-role"]').length;
+      await s.click(removeRole, { settle: 2000 });
+      const error = await s.waitFor(() => q(s, 'user-role-error'), { what: 'the role refusal', timeout: 10000 }).catch(() => null);
+      report.check('R13-5 Admin: removing the Sales Manager role of the only Export Africa Sales Manager is refused with the reason', Boolean(error) && REASON.test(s.text(error)), error ? s.text(error) : 'no error shown');
+      report.check('R13-5 Admin: the role is still on the list (nothing changed)', s.all('[data-testid="user-role"]').length === before && Boolean(s.document.querySelector('button[aria-label="Remove role SALES_MANAGER"]')));
+    }
+    const x = s.all('button').find((b) => s.text(b) === '\u2715');
+    if (x) await s.click(x, { settle: 400 });
+  } else report.check('R13-5 Admin: Edit is offered on the manager row', false, 'no Edit button');
+
+  // Remove from team (Organization tab)
+  await s.click(s.findClickable('Organization', { exact: true }), { settle: 2000 });
+  const removeFromTeam = await s.waitFor(() => s.document.querySelector('button[aria-label="Remove Wael Tawfik"]'), { what: 'Remove Wael Tawfik in a team', timeout: 15000 }).catch(() => null);
+  report.check('R13-5 Admin: the Export Africa Sales team lists the manager with a Remove button', Boolean(removeFromTeam), mainText(s).slice(0, 160));
+  if (removeFromTeam) {
+    await s.click(removeFromTeam, { settle: 2000 });
+    report.check('R13-5 Admin: removing the only Export Africa Sales Manager from the team is refused with the reason', REASON.test(mainText(s)), mainText(s).slice(0, 240));
+    report.check('R13-5 Admin: the manager is still a member of the team (nothing changed)', Boolean(s.document.querySelector('button[aria-label="Remove Wael Tawfik"]')));
+  }
 }

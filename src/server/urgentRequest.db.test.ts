@@ -169,6 +169,29 @@ describe('R13-5 Urgent request and technical offer rules', { skip: !hasDb && 'DA
       assert.equal((await getUrgentState(inquiryId, people.admin)).canDecide, false);
     });
 
+    it('negative: the Head of Sales flag does not let anyone decide Urgent unless they are the Sales Manager of the quotation\u2019s region', async () => {
+      const prisma = getPrisma()!;
+      // A manager of another region and a plain rep, each carrying the Head of Sales flag (the flag is Admin-only to set).
+      const flaggedRep = await testPerson(stamp, 'hosrep', 'SALES_REPRESENTATIVE');
+      await prisma.userAccount.updateMany({ where: { id: { in: [flaggedRep.id!, people.mgrEurope.id!] } }, data: { isHeadOfSales: true } });
+      try {
+        const { inquiryId } = await atTechnicalOffice('HOSFLAG', ['ok']);
+        const request = (await requestUrgent(inquiryId, 'rush', people.sales)).request!;
+        for (const who of [flaggedRep, people.mgrEurope]) {
+          assert.ok(await refusal(decideUrgent(inquiryId, request.id, { approve: true }, who)), 'a Head of Sales flag alone must not decide');
+          // Either the state is out of their reach altogether, or it says they cannot decide.
+          const state = await getUrgentState(inquiryId, who).catch(() => null);
+          assert.ok(state === null || state.canDecide === false);
+        }
+        assert.equal((await getUrgentState(inquiryId, people.sales)).request?.status, 'PENDING');
+        // The region's own Sales Manager still decides.
+        assert.equal((await getUrgentState(inquiryId, people.mgrLocal)).canDecide, true);
+        assert.equal((await decideUrgent(inquiryId, request.id, { approve: true }, people.mgrLocal)).request?.status, 'APPROVED');
+      } finally {
+        await prisma.userAccount.updateMany({ where: { id: { in: [flaggedRep.id!, people.mgrEurope.id!] } }, data: { isHeadOfSales: false } });
+      }
+    });
+
     it('negative: a rejection needs a reason; a decided request cannot be decided again', async () => {
       const { inquiryId } = await atTechnicalOffice('REJ', ['ok']);
       const request = (await requestUrgent(inquiryId, 'rush', people.sales)).request!;

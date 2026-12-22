@@ -21,6 +21,9 @@ for (const model of ['financialOfferSnapshot', 'shipmentCostSnapshot', 'containe
 }
 await step('groupLines', () => p.containerShipmentGroupLine.deleteMany({ where: { shipmentGroupId: { in: groupIds } } }));
 await step('groups', () => p.containerShipmentGroup.deleteMany({ where: { id: { in: groupIds } } }));
+// A Sales Order made from a quotation by an earlier full run holds the quotation with a Restrict key (its lines go with it).
+const quotationIds = (await p.commercialQuotation.findMany({ where: { inquiryId: { in: ids } }, select: { id: true } })).map((r: any) => r.id);
+await step('salesOrders', () => p.epcSalesOrder.deleteMany({ where: { quotationId: { in: quotationIds } } }));
 await step('commercialQuotation', () => p.commercialQuotation.deleteMany({ where: { inquiryId: { in: ids } } }));
 // Costing done locks a V2 costing calculation on each line's plans; it holds the plans with Restrict keys.
 const lineIds = (await prisma.commercialInquiryLine.findMany({ where: { inquiryId: { in: ids } }, select: { id: true } })).map((r) => r.id);

@@ -431,6 +431,33 @@ describe('R13-3 Sales quotation page: read-only banner and history', { skip }, (
     await ui.unmount();
   });
 
+  it('Sales lists the files the Technical Office shared, with who added them and a Download button for each', async () => {
+    const dom = server();
+    restore = dom.restore;
+    const files = [
+      { id: 'f1', fileName: 'Drum-layout.pdf', visibility: 'SALES_AND_CUSTOMER', uploadedByDepartment: 'TECHNICAL_OFFICE', createdAt: '2026-12-22T08:00:00.000Z' },
+      { id: 'f2', fileName: 'Costing-note.pdf', visibility: 'SALES_AND_CUSTOMER', uploadedByDepartment: 'COSTING', createdAt: '2026-12-22T09:00:00.000Z' },
+    ];
+    const ui = await mount(<SalesTechnicalCostingSection token="tok" flow={detail([], { stage: 'SALES', readOnlyBanner: null, events: [] })} files={files} filesError={null} onOpenVersion={() => undefined} />, '/internal/quotations/inq-7');
+    const rows = Array.from(document.querySelectorAll('[data-testid="sales-file-row"]'));
+    assert.equal(rows.length, 2);
+    assert.match(rows[0].textContent ?? '', /Drum-layout\.pdf/);
+    assert.match(rows[0].textContent ?? '', /Added by the Technical Office/);
+    assert.match(rows[1].textContent ?? '', /Added by Costing/);
+    await ui.click(rows[0].querySelector('[data-testid="sales-file-download"]') as HTMLElement);
+    await ui.waitFor(() => dom.calls.some((c) => c.method === 'GET' && pathOf(c.url) === `${API}/quotations/inq-7/files/f1`));
+    await ui.unmount();
+  });
+
+  it('with no shared file the Sales page says so, and offers no Download', async () => {
+    const dom = server();
+    restore = dom.restore;
+    const ui = await mount(<SalesTechnicalCostingSection token="tok" flow={detail([], { stage: 'SALES', readOnlyBanner: null, events: [] })} files={[]} filesError={null} onOpenVersion={() => undefined} />, '/internal/quotations/inq-7');
+    assert.match(document.body.textContent ?? '', /No files are saved on this quotation/);
+    assert.equal(document.querySelectorAll('[data-testid="sales-file-download"]').length, 0);
+    await ui.unmount();
+  });
+
   it('no banner when Sales owns the quotation (the server sends none)', async () => {
     const dom = server();
     restore = dom.restore;
