@@ -11,6 +11,7 @@ import { createUserNotification } from './userNotificationService';
 import { enqueueEmail } from './emailOutboxService';
 import { ACTIVE_COMPANY_LINK, CUSTOMER_OF_INACTIVE_COMPANY } from './customerCompanyStatus';
 import { resolveNotificationEmailRecipients } from './email/notificationRecipients';
+import { disabledChannelsFor } from './notificationEventChannels';
 import {
   customerNeverNotifiedOf,
   distinctEmailAddresses,
@@ -200,6 +201,14 @@ async function deliverPlan(
   // D3: whatever addressed it, an engineer (re)assignment is never delivered to the customer.
   if (customerNeverNotifiedOf(event) && plan.audience.kind === 'customer') return result;
 
+  // R13-3 (rule 13): the Admin's per-event switches. A missing row keeps today's behaviour; a read failure never blocks.
+  let off = new Set<string>();
+  try {
+    off = await disabledChannelsFor(event);
+  } catch (err) {
+    console.warn('[workflow-notification] notification settings unreadable, sending as usual', event, err);
+  }
+
   let recipients: ResolvedRecipients = { userIds: [], emails: [] };
   try {
     recipients = await resolveRecipients(plan, deps);
@@ -210,7 +219,9 @@ async function deliverPlan(
 
   // Channel 1 — in-app notification (bell)
   try {
-    if (recipients.userIds.length > 0) {
+    if (off.has('BELL')) {
+      // Switched off for this event: no bell notice.
+    } else if (recipients.userIds.length > 0) {
       for (const userAccountId of recipients.userIds) {
         await deps.createUserNotification({
           userAccountId,
@@ -246,7 +257,7 @@ async function deliverPlan(
   // Channel 2 — email (queued durably; a send failure is recorded on the outbox row, never rolled back)
   // rc7: the e-mail goes to exactly the people who got the bell (role members, the assignee or the customer's users),
   // plus the optional monitoring copy (NOTIFICATION_EMAIL_CC). No fixed team list.
-  const addresses = deps.teamEmails(recipients.emails);
+  const addresses = off.has('EMAIL') ? [] : deps.teamEmails(recipients.emails);
   for (const toAddress of addresses) {
     try {
       await deps.enqueueEmail({
@@ -264,7 +275,7 @@ async function deliverPlan(
       console.warn('[workflow-notification] email enqueue failed (business not rolled back)', event, err);
     }
   }
-  if (addresses.length === 0) {
+  if (addresses.length === 0 && !off.has('EMAIL')) {
     result.warnings.push('no email recipient resolved');
   }
 

@@ -14,6 +14,8 @@ import {
 } from '../../services/quotationFlowApiService';
 import { FlowActionDialog } from './FlowActionDialog';
 import { FlowTracker } from './FlowTracker';
+import { FlowHistory } from './FlowHistory';
+import { ReadOnlyBanner } from './ReadOnlyBanner';
 import { OlderVersionBanner } from './OlderVersionBanner';
 import { WorkflowButton } from './WorkflowButton';
 import { ToFlowFilters, ToFlowTable, useFlowPage, type ToFlowColumn } from './ToFlowParts';
@@ -269,8 +271,13 @@ export const DepartmentQuotationBox: React.FC<{
                   Close
                 </button>
               </div>
+              <ReadOnlyBanner text={detail.readOnlyBanner} />
               <OlderVersionBanner detail={detail} onOpenVersion={(id) => onSelect(id)} />
               <FlowTracker flow={detail} onOpenVersion={(id) => onSelect(id)} />
+              <div className="eq-panel space-y-2 px-4 py-3">
+                <h3 className="font-bold text-[#002f60]">History</h3>
+                <FlowHistory events={detail.events} />
+              </div>
             </>
           )}
         </aside>

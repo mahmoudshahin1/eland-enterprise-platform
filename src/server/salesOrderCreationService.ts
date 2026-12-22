@@ -130,6 +130,22 @@ export async function createSalesOrderForInquiry(
   } catch (err) {
     warnings.push(`notification failed: ${err instanceof Error ? err.message : String(err)}`);
   }
+  // R13-3 (rule 11): Planning is view-only and is told of every new Sales Order. A failure never undoes the order.
+  try {
+    await deps.notify('SALES_ORDER_CREATED_TO_PLANNING', {
+      inquiryId: target.inquiryId,
+      inquiryNumber: target.inquiryNumber,
+      inquiryVersion: target.versionNo,
+      customerName: target.customerName,
+      customerMasterId: target.customerMasterId,
+      quotationNumber: quotation.quotationNumber,
+      quotationVersion: quotation.versionNo,
+      salesOrderNumber: order.salesOrderNumber,
+      salesOrderId: order.salesOrderId,
+    });
+  } catch (err) {
+    warnings.push(`planning notification failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
   return { ...order, warnings };
 }
 

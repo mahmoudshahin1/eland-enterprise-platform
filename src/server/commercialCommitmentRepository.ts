@@ -30,6 +30,7 @@ import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import { appendServerAudit } from './serverAudit';
 import { assertSalesOfferOwnerOfInquiryDomain, assertSalesOfferOwnerOfInquiryDomainInTx } from './salesOfferOwnerGuard';
 import { allocateSalesOrderNumber } from './salesOrderNumbering';
+import { notifyWorkflowTransition } from './workflowNotificationService';
 import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
 import { customerOwnershipKeys } from './customerScopeGuard';
 
@@ -1450,6 +1451,26 @@ export async function createSalesOrderFromApprovedQuotation(
   }
   const created = await createSalesOrderFromCommitment(commitment.id, input, actor);
   await supersedeEarlierSalesOrders(quotation, created.id, actor);
+  // R13-3 (rule 11): Planning (view-only) is told of every new Sales Order. A failure never undoes the order.
+  try {
+    const inquiry = await prisma.commercialInquiry.findUnique({
+      where: { id: quotation.inquiryId },
+      select: { id: true, inquiryNumber: true, versionNo: true, customerName: true, customerMasterId: true },
+    });
+    await notifyWorkflowTransition('SALES_ORDER_CREATED_TO_PLANNING', {
+      inquiryId: quotation.inquiryId,
+      inquiryNumber: inquiry?.inquiryNumber ?? null,
+      inquiryVersion: inquiry?.versionNo ?? null,
+      customerName: inquiry?.customerName ?? null,
+      customerMasterId: inquiry?.customerMasterId ?? null,
+      quotationNumber: quotation.quotationNumber,
+      quotationVersion: quotation.versionNo,
+      salesOrderNumber: created.salesOrderNumber,
+      salesOrderId: created.id,
+    });
+  } catch (err) {
+    console.warn('[sales-order] planning notice failed (order kept)', err);
+  }
   return created;
 }
 

@@ -77,6 +77,7 @@ describe('Technical Office path: notices and tracker', { skip: !hasDb && 'DATABA
     people.sales = await person('sales', ['SALES_REPRESENTATIVE']);
     people.eng1 = await person('eng1', ['TECHNICAL_OFFICE_ENGINEER']);
     people.manager = await person('mgr', ['TECHNICAL_OFFICE_MANAGER']);
+    people.manager2 = await person('mgr2', ['TECHNICAL_OFFICE_MANAGER']);
     people.costing = await person('cost', ['COSTING_USER']);
     people.planning = await person('plan', ['PLANNING_USER']);
     people.procurement = await person('proc', ['PROCUREMENT_USER']);
@@ -112,8 +113,10 @@ describe('Technical Office path: notices and tracker', { skip: !hasDb && 'DATABA
     assert.equal((await bells(people.procurement, a.id, 'QUOTATION_FLOW_SEND_TO_PROCUREMENT')).length, 1);
     const b = await inquiry();
     await taken(b);
-    await runQuotationFlowAction(b.id, { action: 'reject', comment: 'We do not make it' }, people.eng1);
-    assert.equal((await bells(people.manager, b.id, 'QUOTATION_FLOW_REJECT')).length, 1);
+    await runQuotationFlowAction(b.id, { action: 'reject', comment: 'We do not make it', rejectReasonCode: 'MISSING_TECHNICAL_DATA' }, people.manager);
+    // R13-3: a manager rejects; the other manager is told (the acting manager is never told of their own step).
+    assert.equal((await bells(people.manager2, b.id, 'QUOTATION_FLOW_REJECT')).length, 1);
+    assert.equal((await bells(people.manager, b.id, 'QUOTATION_FLOW_REJECT')).length, 0);
     assert.equal((await bells(people.sales, b.id, 'QUOTATION_FLOW_REJECT')).length, 1);
   });
 

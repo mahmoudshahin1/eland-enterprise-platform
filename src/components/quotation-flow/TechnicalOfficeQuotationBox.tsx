@@ -5,6 +5,7 @@ import { flowRolesOf } from './ToFlowModel';
 import { EngineerQuotationBox } from './EngineerQuotationBox';
 import { TechnicalOfficeIncomingPage } from './TechnicalOfficeIncomingPage';
 import { TeamFollowUpPage } from '../dashboard/TeamFollowUpPage';
+import { SharedBoxTracking } from './SharedBoxTracking';
 
 export { BOX_REFRESH_MS, boxColumns } from './EngineerQuotationBox';
 
@@ -17,7 +18,14 @@ export const TechnicalOfficeQuotationBox: React.FC = () => {
   const { currentUser } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const roles = flowRolesOf(currentUser);
-  if (roles.technicalOfficeManager) return <TechnicalOfficeIncomingPage />;
+  if (roles.technicalOfficeManager) {
+    return (
+      <div className="space-y-4">
+        <TechnicalOfficeIncomingPage />
+        <SharedBoxTracking />
+      </div>
+    );
+  }
   const follow = searchParams.get('follow');
   const setFollow = (value: string | null) => {
     const next = new URLSearchParams(searchParams);
@@ -28,5 +36,10 @@ export const TechnicalOfficeQuotationBox: React.FC = () => {
   if (follow === 'me' && currentUser?.id) {
     return <TeamFollowUpPage scope="engineer" id={currentUser.id} onBack={() => setFollow(null)} />;
   }
-  return <EngineerQuotationBox onOpenFollowUp={() => setFollow('me')} />;
+  return (
+    <div className="space-y-4">
+      <EngineerQuotationBox onOpenFollowUp={() => setFollow('me')} />
+      <SharedBoxTracking />
+    </div>
+  );
 };

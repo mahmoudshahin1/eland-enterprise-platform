@@ -11,6 +11,7 @@ import { TechnicalOfficeMyWorkS6 } from '../technical-office/TechnicalOfficeMyWo
 import { TechnicalOfficeQuotationBox } from '../quotation-flow/TechnicalOfficeQuotationBox';
 import { TechnicalOfficeManagerDashboard } from '../quotation-flow/TechnicalOfficeManagerDashboard';
 import { TechnicalOfficeIncomingPage } from '../quotation-flow/TechnicalOfficeIncomingPage';
+import { SharedBoxTracking } from '../quotation-flow/SharedBoxTracking';
 import { managerLegacyLink, overviewLinkAccess } from '../dashboard/dashboardLinks';
 import { flowActorRoles } from '../../domain/quotationFlow';
 import {
@@ -153,7 +154,13 @@ export const TechnicalOffice: React.FC = () => {
       {activeTab === 'quotations' && can('quotations') && <TechnicalOfficeQuotationBox />}
       {activeTab === 'manager-dashboard' && can('manager-dashboard') && <TechnicalOfficeManagerDashboard />}
       {/* A link to other filters opens the page afresh (it reads its filters from the link once). */}
-      {activeTab === 'incoming' && can('incoming') && <TechnicalOfficeIncomingPage key={searchParams.toString()} />}
+      {activeTab === 'incoming' && can('incoming') && (
+        <div className="space-y-4">
+          <TechnicalOfficeIncomingPage key={searchParams.toString()} />
+          {/* R13-3 rule 4: the manager's old Quotations link opens Incoming, so Shared Box and Tracking sit under it. */}
+          {canSeeLiveDashboard && <SharedBoxTracking />}
+        </div>
+      )}
     </div>
   );
 };

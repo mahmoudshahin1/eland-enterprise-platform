@@ -40,7 +40,8 @@ export type FlowAction =
   | 'reject'
   | 'release'
   | 'costing_reply'
-  | 'costing_complete';
+  | 'costing_complete'
+  | 'costing_return_to_technical_office';
 
 export const FLOW_ACTIONS: readonly FlowAction[] = [
   'send_to_technical_office',
@@ -58,6 +59,7 @@ export const FLOW_ACTIONS: readonly FlowAction[] = [
   'release',
   'costing_reply',
   'costing_complete',
+  'costing_return_to_technical_office',
 ];
 
 export type FlowDepartment = 'SALES' | 'TECHNICAL_OFFICE' | 'PROCUREMENT' | 'COSTING' | 'PLANNING';
@@ -104,6 +106,7 @@ export const ACTION_LABEL: Record<FlowAction, string> = {
   release: 'Released',
   costing_reply: 'Costing replied',
   costing_complete: 'Costing finished',
+  costing_return_to_technical_office: 'Returned to the Technical Office by Costing',
 };
 
 /** Days the Technical Office has for one round, in working days. */
@@ -133,6 +136,8 @@ export interface FlowActorRoles {
   sales: boolean;
   technicalOffice: boolean;
   technicalOfficeManager: boolean;
+  /** The TECHNICAL_OFFICE_MANAGER role itself (an administrator's override does not count). Only this role rejects. */
+  technicalOfficeManagerRole: boolean;
   procurement: boolean;
   costing: boolean;
   planning: boolean;
@@ -151,6 +156,7 @@ export function flowActorRoles(actor: { roles?: readonly string[]; role?: string
     admin,
     sales: admin || roles.has('SALES_REPRESENTATIVE') || roles.has('SALES_MANAGER'),
     technicalOfficeManager,
+    technicalOfficeManagerRole: roles.has('TECHNICAL_OFFICE_MANAGER'),
     technicalOffice: technicalOfficeManager || roles.has('TECHNICAL_OFFICE_ENGINEER'),
     procurement: admin || roles.has('PROCUREMENT_USER') || roles.has('PROCUREMENT_MANAGER'),
     costing: admin || roles.has('COSTING_USER') || roles.has('COSTING_MANAGER'),
@@ -178,8 +184,10 @@ export interface FlowActionInput {
   targetUserId?: string | null;
   /** procurement_reply */
   answer?: 'AVAILABLE' | 'NOT_AVAILABLE' | null;
-  /** send_to_technical_office: the engineer who held the earlier round, if still active. */
+  /** send_to_technical_office: the engineer who held the earlier round, if still active. Used for a new version only. */
   previousEngineerId?: string | null;
+  /** reject: the code of the listed reason (the service checks it against the Admin-kept list). */
+  rejectReasonCode?: string | null;
   /**
    * send_to_technical_office: whether the actor is the quotation's Sales owner (assigned to it, sent a version
    * of it, or created its first version). Left out when the caller does not know it.
@@ -259,7 +267,9 @@ export function planFlowTransition(state: FlowState, input: FlowActionInput): Fl
       if (refused) throw new FlowRuleError(refused, 'FORBIDDEN');
       requireStage(state, ['SALES'], 'Sending to the Technical Office');
       requireStatus(state, ['NOT_SENT', 'RETURNED_TO_SALES'], 'Sending to the Technical Office');
-      const engineer = input.previousEngineerId ?? null;
+      // D1: a quotation Sales sends back after Return to Sales lands in the Shared Box, unassigned; the earlier
+      // engineer stays in history only. A new version keeps the earlier routing.
+      const engineer = state.toStatus === 'RETURNED_TO_SALES' ? null : input.previousEngineerId ?? null;
       return {
         department: 'SALES',
         startsRound: true,
@@ -387,10 +397,11 @@ export function planFlowTransition(state: FlowState, input: FlowActionInput): Fl
       };
     }
     case 'reject': {
-      if (!roles.technicalOffice) throw new FlowRuleError('Only the Technical Office rejects a quotation.', 'FORBIDDEN');
+      // D1: only the Technical Office manager role rejects, not the holder engineer and not an administrator.
+      if (!roles.technicalOfficeManagerRole) throw new FlowRuleError('Only a Technical Office manager rejects a quotation.', 'FORBIDDEN');
       requireStage(state, ['TECHNICAL_OFFICE'], 'Reject');
       requireStatus(state, TO_ACTIVE, 'Reject');
-      requireHolder(state, input, 'Reject');
+      if (!String(input.rejectReasonCode ?? '').trim()) throw new FlowRuleError('Choose the reason for rejecting.', 'REASON_REQUIRED');
       requireComment(input, 'Rejecting');
       return {
         department: 'TECHNICAL_OFFICE',
@@ -407,6 +418,17 @@ export function planFlowTransition(state: FlowState, input: FlowActionInput): Fl
         department: 'TECHNICAL_OFFICE',
         startsRound: false,
         next: { stage: 'COSTING', toStatus: 'RELEASED', holderUserId: null, lastHolderUserId: state.holderUserId ?? state.lastHolderUserId ?? null, roundNo: round },
+      };
+    }
+    case 'costing_return_to_technical_office': {
+      if (!roles.costing) throw new FlowRuleError('Only Costing returns a quotation to the Technical Office.', 'FORBIDDEN');
+      requireStage(state, ['COSTING'], 'Return to the Technical Office');
+      requireComment(input, 'Returning to the Technical Office');
+      // D4 / O19: the Technical Office owns it again, in the Shared Box and unassigned; who held it stays in history.
+      return {
+        department: 'COSTING',
+        startsRound: false,
+        next: { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', holderUserId: null, lastHolderUserId: state.lastHolderUserId ?? null, roundNo: round },
       };
     }
     case 'costing_complete': {
@@ -427,6 +449,7 @@ export function availableFlowActions(
   const probe: Partial<Record<FlowAction, Partial<FlowActionInput>>> = {
     assign: { targetUserId: '__probe__' },
     delegate: { targetUserId: '__probe__' },
+    reject: { rejectReasonCode: '__probe__' },
     procurement_reply: { answer: 'AVAILABLE' },
     send_to_technical_office: { salesOwner: context.salesOwner },
   };
@@ -453,6 +476,8 @@ export interface FlowLockMeta {
 }
 
 export const FLOW_LOCK_META_KEY = 'quotationFlowLock';
+/** Set when Costing returns a quotation to the Technical Office: Costing's kept work is out of date until Costing done. */
+export const FLOW_COSTING_STALE_META_KEY = 'quotationFlowCostingStale';
 
 /**
  * A version on the path that the Technical Office released and Costing finished (Costing done): the path is back
@@ -515,6 +540,13 @@ export function isSentOnTechnicalOfficePath(row: { id?: string | null; commercia
   return readFlowLockMeta(row.commercialMetadata, row.id)?.sentOnce === true;
 }
 
+export const PLANNING_VIEW_ONLY = 'Planning has view-only access to quotations. It can read and comment, not change them.';
+
+/** A user whose only workflow role is Planning (an administrator keeps the platform override). */
+export function isViewOnlyPlanning(roles: FlowActorRoles): boolean {
+  return roles.planning && !roles.admin && !roles.sales && !roles.technicalOffice && !roles.procurement && !roles.costing;
+}
+
 /**
  * Plain reason a change to the quotation version is refused, or null.
  * - With the Technical Office: only the engineer holding it (or the manager) may change it.
@@ -526,9 +558,12 @@ export function flowWriteLockedReason(
   lock: FlowLockMeta | null,
   actor: { id?: string | null; roles?: readonly string[]; role?: string | null } | null | undefined
 ): string | null {
-  if (!lock || !actor) return null;
+  if (!actor) return null;
   const roles = flowActorRoles(actor);
   if (roles.admin) return null;
+  // D4: Planning never changes a quotation, at any stage and whether or not the version is on the path.
+  if (isViewOnlyPlanning(roles)) return PLANNING_VIEW_ONLY;
+  if (!lock) return null;
   switch (lock.stage) {
     case 'TECHNICAL_OFFICE':
       if (roles.technicalOffice && lock.holderUserId && lock.holderUserId === actor.id) return null;
@@ -548,6 +583,48 @@ export function flowWriteLockedReason(
       if (lock.sentOnce) return 'This version was already sent to the Technical Office. Copy it to a new version to change anything.';
       return null;
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ownership (D4): exactly one department owns the quotation at a time
+
+export interface FlowOwner {
+  department: FlowDepartment | null;
+  /** Plain name for banners and lists; "Nobody" once the quotation is closed. */
+  label: string;
+  /** The engineer holding it while the Technical Office owns it. */
+  userId?: string | null;
+}
+
+/** Owner by stage. Derived, never stored: only a formal transition changes the stage, so only it changes the owner. */
+export function flowOwnerOf(state: { stage: FlowStage; holderUserId?: string | null }): FlowOwner {
+  switch (state.stage) {
+    case 'SALES':
+      return { department: 'SALES', label: 'Sales' };
+    case 'TECHNICAL_OFFICE':
+      return { department: 'TECHNICAL_OFFICE', label: 'Technical Office', userId: state.holderUserId ?? null };
+    case 'PROCUREMENT':
+      return { department: 'PROCUREMENT', label: 'Procurement' };
+    case 'COSTING':
+    case 'COSTING_QUESTION':
+      return { department: 'COSTING', label: 'Costing' };
+    case 'CLOSED':
+      return { department: null, label: 'Nobody' };
+  }
+}
+
+/** The banner a non-owner reads, or null for the owner (or when nobody owns it, which has its own message). */
+export function readOnlyBanner(owner: FlowOwner, viewerDepartments: readonly FlowDepartment[]): string | null {
+  if (!owner.department) return null;
+  return viewerDepartments.includes(owner.department) ? null : `Read only — owned by ${owner.label}`;
+}
+
+/** Market classification for Shared Box and Tracking rows. It comes only from the region Sales set; null is never inferred. */
+export function regionClassification(region: QuotationMarketRegion | null | undefined): { classification: 'Local' | 'Export' | 'Region not set'; subLabel: 'Europe' | 'Africa' | null } {
+  if (region === 'LOCAL') return { classification: 'Local', subLabel: null };
+  if (region === 'EXPORT_EUROPE') return { classification: 'Export', subLabel: 'Europe' };
+  if (region === 'EXPORT_AFRICA') return { classification: 'Export', subLabel: 'Africa' };
+  return { classification: 'Region not set', subLabel: null };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -707,6 +784,13 @@ export function computeFlowCountersDetailed(input: { createdAt: Date | string; e
     if (e.action === 'release' || e.action === 'reject') {
       roundDone = true;
     }
+    if (e.action === 'costing_return_to_technical_office') {
+      // The Technical Office owns the quotation again: a new round of its own work starts.
+      roundTo = 0;
+      roundHold = 0;
+      roundOpen = true;
+      roundDone = false;
+    }
     if (e.action === 'return_to_sales' || e.action === 'new_version') {
       roundOpen = false;
     }
@@ -760,11 +844,22 @@ export interface DepartmentNowCounter {
   workingDays: number;
 }
 
+export interface DepartmentNowCounterDetailed extends DepartmentNowCounter {
+  /** Clock hours (every hour, weekends included) in that department this time, hold time left out. */
+  clockHours: number;
+}
+
 /**
  * The counter of the department the quotation is in now. It starts when the quotation reaches the
  * department and restarts each time it comes back. Time on hold is not counted, like the other counters.
  */
 export function currentDepartmentCounter(input: { createdAt: Date | string; events: FlowEventLike[]; now: Date }): DepartmentNowCounter {
+  const { clockHours: _hours, ...counter } = currentDepartmentCounterDetailed(input);
+  return counter;
+}
+
+/** currentDepartmentCounter plus the clock hours in the stage (R13-3: hours beside working days; the SLA is unchanged). */
+export function currentDepartmentCounterDetailed(input: { createdAt: Date | string; events: FlowEventLike[]; now: Date }): DepartmentNowCounterDetailed {
   const events = [...input.events]
     .map((e) => ({ at: new Date(e.createdAt), toStage: e.toStage, toStatus: e.toStatus }))
     .sort((a, b) => a.at.getTime() - b.at.getTime());
@@ -784,14 +879,16 @@ export function currentDepartmentCounter(input: { createdAt: Date | string; even
     return d === 'HOLD' ? 'TECHNICAL_OFFICE' : d;
   };
   const department = departmentOf(segments[segments.length - 1]);
-  if (!department) return { department: null, workingDays: 0 };
+  if (!department) return { department: null, workingDays: 0, clockHours: 0 };
   let ms = 0;
+  let clockMs = 0;
   for (let i = segments.length - 1; i >= 0 && departmentOf(segments[i]) === department; i -= 1) {
     const s = segments[i];
     if (departmentOfState(s.stage, s.status) === 'HOLD' || s.to.getTime() <= s.from.getTime()) continue;
     ms += workingMsBetween(s.from, s.to);
+    clockMs += s.to.getTime() - s.from.getTime();
   }
-  return { department, workingDays: Math.round((ms / DAY_MS) * 100) / 100 };
+  return { department, workingDays: Math.round((ms / DAY_MS) * 100) / 100, clockHours: Math.round((clockMs / HOUR_MS) * 10) / 10 };
 }
 
 /** Box order: urgent first, then the oldest arrival first. */

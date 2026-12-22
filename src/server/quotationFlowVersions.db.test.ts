@@ -152,7 +152,7 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
       return row;
     }
     if (stage === 'rejected') {
-      await act(row.id, 'reject', people.eng1, { comment: 'We do not make it' });
+      await act(row.id, 'reject', people.manager, { comment: 'We do not make it', rejectReasonCode: 'MISSING_TECHNICAL_DATA' });
       return row;
     }
     await release(row.id);
@@ -463,7 +463,7 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
       ['hold', people.eng1, { comment: 'x' }],
       ['return_to_box', people.eng1, { comment: 'x' }],
       ['return_to_sales', people.eng1, { comment: 'x' }],
-      ['reject', people.eng1, { comment: 'x' }],
+      ['reject', people.manager, { comment: 'x', rejectReasonCode: 'MISSING_TECHNICAL_DATA' }],
       ['release', people.eng1, {}],
       ['send_to_procurement', people.eng1, { comment: 'x' }],
       ['procurement_reply', people.procurement, { answer: 'AVAILABLE', comment: 'x' }],

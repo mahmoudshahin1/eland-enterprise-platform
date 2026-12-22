@@ -16,6 +16,8 @@ export type WorkflowNotificationEvent =
   | 'CUSTOMER_TO_SALES'
   | 'CUSTOMER_ACCEPTED_TO_SALES'
   | 'SALES_ORDER_CREATED'
+  /** R13-3: Planning (view-only) is told when a Sales Order is created, with the order number and quotation version. */
+  | 'SALES_ORDER_CREATED_TO_PLANNING'
   /** Sales approved the printed Sales Order; the customer gets the PDF by e-mail and a portal notice. */
   | 'SALES_ORDER_DOCUMENT_APPROVED'
   | 'CUSTOMER_TO_TO_SALES_OWNER'
@@ -50,6 +52,7 @@ export type WorkflowNotificationEvent =
 export const SALES_ROLE_CODES = ['SALES_REPRESENTATIVE', 'SALES_MANAGER'] as const;
 export const TECHNICAL_OFFICE_ROLE_CODES = ['TECHNICAL_OFFICE_ENGINEER', 'TECHNICAL_OFFICE_MANAGER'] as const;
 export const COSTING_ROLE_CODES = ['COSTING_USER', 'COSTING_MANAGER'] as const;
+export const PLANNING_ROLE_CODES = ['PLANNING_USER'] as const;
 export interface WorkflowNotificationContext {
   inquiryId?: string | null;
   inquiryNumber?: string | null;
@@ -282,6 +285,19 @@ export function planWorkflowNotification(
           'Status: Confirmed',
           'Next step: production planning. You can follow the order in the portal.',
         ].filter(Boolean).join('\n')
+      );
+    }
+    case 'SALES_ORDER_CREATED_TO_PLANNING': {
+      const so = ctx.salesOrderNumber || 'a Sales Order';
+      const quotation = ctx.quotationNumber ? `${ctx.quotationNumber}${ctx.quotationVersion ? ` V${ctx.quotationVersion}` : ''}` : '';
+      return build(
+        { kind: 'roles', roleCodes: PLANNING_ROLE_CODES },
+        `Sales Order ${so} created${quotation ? ` — ${quotation}` : ''}`,
+        `Sales created Sales Order ${so}${quotation ? ` from quotation ${quotation}` : ''} for ${customer}.`,
+        ctx.salesOrderId
+          ? { path: notificationPaths.orderRelease(ctx.salesOrderId), entityType: 'EpcSalesOrder', entityId: ctx.salesOrderId }
+          : inquiryTarget(inquiryId ? `/internal/order-release?inquiry=${encodeURIComponent(inquiryId)}` : '/internal/order-release'),
+        [`Sales Order No.: ${so}`, quotation ? `Quotation: ${quotation}` : '', `Customer: ${customer}`].filter(Boolean).join('\n')
       );
     }
     case 'SALES_ORDER_DOCUMENT_APPROVED': {

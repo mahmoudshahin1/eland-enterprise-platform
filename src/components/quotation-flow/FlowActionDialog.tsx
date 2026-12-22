@@ -9,6 +9,7 @@ import {
   type FlowAction,
   type FlowActionInput,
   type MarketRegion,
+  type RejectReasonOption,
   type QuotationPriority,
   type TechnicalOfficeEngineer,
 } from '../../services/quotationFlowApiService';
@@ -18,7 +19,9 @@ const NEEDS_PERSON: Partial<Record<FlowAction, true>> = { assign: true, delegate
 const HINT: Partial<Record<FlowAction, string>> = {
   hold: 'Say why it is on hold. The Technical Office counter pauses. Sales and the manager are told.',
   return_to_sales: 'Say what Sales needs to change. The Technical Office counter stops until Sales sends it back.',
-  reject: 'Say why the Technical Office rejects this quotation. Sales and the manager see the reason.',
+  reject: 'Choose the reason and say why the Technical Office rejects this quotation. Sales and the managers see both. The version closes as Rejected.',
+  costing_return_to_technical_office:
+    'Say what the Technical Office must fix. It goes back to the Shared Box with no engineer. Your costing work is kept but marked out of date, and the quotation becomes read-only for Costing.',
   send_to_procurement: 'Ask Procurement your question. They answer available or not available, with a comment. The manager is told.',
   procurement_reply: 'Answer the Technical Office: available or not available, with a comment.',
   send_to_costing: 'Ask Costing your question. Costing answers you, and the quotation still goes through the Technical Office before pricing.',
@@ -88,6 +91,8 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
   const [region, setRegion] = useState<MarketRegion | ''>(marketRegion ?? '');
   const [prio, setPrio] = useState<QuotationPriority>(priority ?? 'NORMAL');
   const [engineers, setEngineers] = useState<TechnicalOfficeEngineer[]>([]);
+  const [rejectReasons, setRejectReasons] = useState<RejectReasonOption[]>([]);
+  const [rejectReasonCode, setRejectReasonCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -97,7 +102,11 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
     setAnswer('');
     setRegion(marketRegion ?? '');
     setPrio(priority ?? 'NORMAL');
+    setRejectReasonCode('');
     setError(null);
+    if (action === 'reject') {
+      quotationFlowApi.rejectReasons(token).then(setRejectReasons).catch((e) => setError(flowErrorMessage(e)));
+    }
     if (action && NEEDS_PERSON[action]) {
       quotationFlowApi.engineers(token).then(setEngineers).catch((e) => setError(flowErrorMessage(e)));
     }
@@ -108,7 +117,9 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
   const needsPerson = Boolean(NEEDS_PERSON[action]);
   const needsAnswer = action === 'procurement_reply';
   const isSend = action === 'send_to_technical_office';
+  const isReject = action === 'reject';
   const ready =
+    (!isReject || rejectReasonCode) &&
     (!needsComment || comment.trim().length > 0) && (!needsPerson || targetUserId) && (!needsAnswer || answer) && (!isSend || region);
 
   const submit = async () => {
@@ -117,6 +128,7 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
     const input: FlowActionInput = { action };
     if (comment.trim()) input.comment = comment.trim();
     if (needsPerson) input.targetUserId = targetUserId;
+    if (isReject) input.rejectReasonCode = rejectReasonCode;
     if (needsAnswer && answer) input.answer = answer;
     if (isSend && region) {
       input.marketRegion = region;
@@ -192,6 +204,17 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
                   </option>
                 ))}
               </optgroup>
+            ))}
+          </select>
+        </label>
+      )}
+      {isReject && (
+        <label className="block text-[13px]">
+          <span className="mb-1 block font-semibold">Reason (required)</span>
+          <select className="w-full border border-[#ccdcec] px-2 py-1.5" value={rejectReasonCode} onChange={(e) => setRejectReasonCode(e.target.value)} data-testid="flow-reject-reason">
+            <option value="">Choose…</option>
+            {rejectReasons.map((r) => (
+              <option key={r.code} value={r.code}>{r.label}</option>
             ))}
           </select>
         </label>

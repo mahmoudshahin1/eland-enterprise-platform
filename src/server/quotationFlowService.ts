@@ -25,8 +25,12 @@ import {
   computeFlowCounters,
   computeFlowCountersDetailed,
   COUNTER_DEPARTMENT_LABEL,
-  currentDepartmentCounter,
+  currentDepartmentCounterDetailed,
   containerStudyShownByDefault,
+  FLOW_COSTING_STALE_META_KEY,
+  flowOwnerOf,
+  readOnlyBanner,
+  regionClassification,
   FLOW_LOCK_META_KEY,
   flowActorRoles,
   FlowRuleError,
@@ -43,6 +47,7 @@ import {
   type CounterTone,
   type FlowAction,
   type FlowActorRoles,
+  type FlowDepartment,
   type FlowLockMeta,
   type FlowStage,
   type FlowState,
@@ -51,6 +56,7 @@ import {
 import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER } from '../domain/inquiryLineAttachments';
 import { pairLinesWithPreviousVersion } from '../domain/technicalOfficeLine';
 import { TECHNICAL_OFFICE_ROLES, notifyQuotationFlow } from './quotationFlowNotifications';
+import { resolveRejectReason } from './rejectReasonService';
 import { getQuotationTechnicalSummary } from './quotationFlowReleaseSummary';
 import { legacyNumberWhere } from './legacyInquiryNumber';
 import { recordNoun } from '../domain/salesQuotationNumber';
@@ -122,6 +128,16 @@ function visibleComment(roles: FlowActorRoles, action: string | null | undefined
 export const VIP_NOT_ON_PATH = 'This is a VIP Fast Track (Eland) inquiry. It keeps its own flow and does not go through the Technical Office path.';
 export function isVipInquiry(version: { commercialMetadata: unknown }): boolean {
   return canCalculateInquiry(version);
+}
+
+/** The departments whose quotations this viewer may edit: used only to word the read-only banner. */
+function viewerDepartments(roles: FlowActorRoles): FlowDepartment[] {
+  const out: FlowDepartment[] = [];
+  if (roles.sales) out.push('SALES');
+  if (roles.technicalOffice) out.push('TECHNICAL_OFFICE');
+  if (roles.procurement) out.push('PROCUREMENT');
+  if (roles.costing) out.push('COSTING');
+  return out;
 }
 
 function anyFlowRole(roles: FlowActorRoles) {
@@ -407,6 +423,8 @@ export interface FlowActionRequest {
   comment?: unknown;
   targetUserId?: unknown;
   answer?: unknown;
+  /** reject: the code of the listed reason. */
+  rejectReasonCode?: unknown;
   marketRegion?: unknown;
   priority?: unknown;
 }
@@ -414,7 +432,7 @@ export interface FlowActionRequest {
 function departmentOfAction(action: FlowAction): string {
   if (action === 'send_to_technical_office' || action === 'send_to_costing') return 'SALES';
   if (action === 'procurement_reply') return 'PROCUREMENT';
-  if (action === 'costing_reply' || action === 'costing_complete') return 'COSTING';
+  if (action === 'costing_reply' || action === 'costing_complete' || action === 'costing_return_to_technical_office') return 'COSTING';
   return 'TECHNICAL_OFFICE';
 }
 
@@ -488,6 +506,12 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
   if ((action === 'assign' || action === 'delegate') && targetUserId && !(await isActiveTechnicalOfficeUser(targetUserId))) {
     throw new QuotationFlowError('That person is not an active Technical Office engineer.', 'VALIDATION_FAILED');
   }
+  // Reject: the role is checked by the transition below; the reason is checked against the Admin-kept list here,
+  // only for someone who may reject, so a refused user learns nothing about the list.
+  let rejectReason: Awaited<ReturnType<typeof resolveRejectReason>> | null = null;
+  if (action === 'reject' && who.roles.technicalOfficeManagerRole) {
+    rejectReason = await resolveRejectReason(request.rejectReasonCode, comment);
+  }
 
   const state = stateOf(version);
   let transition;
@@ -499,6 +523,7 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
       comment,
       targetUserId,
       answer,
+      rejectReasonCode: rejectReason?.code ?? (typeof request.rejectReasonCode === 'string' ? request.rejectReasonCode : null),
       previousEngineerId: action === 'send_to_technical_office' ? await previousEngineer(version) : null,
       salesOwner: action === 'send_to_technical_office' ? await salesOwnerForSend(version, who) : undefined,
     });
@@ -617,8 +642,11 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
         actorUserId: who.id,
         actorName: who.name,
         targetUserId: action === 'assign' || action === 'delegate' ? targetUserId : next.holderUserId !== state.holderUserId ? next.holderUserId : null,
+        // Who held it before this step: Release to box, Reassign, and Costing's return keep them in the history.
+        fromUserId: state.holderUserId ?? (action === 'costing_return_to_technical_office' ? state.lastHolderUserId ?? null : null),
         comment: comment || null,
         answer,
+        rejectReasonCode: rejectReason?.code ?? null,
       },
     });
     // Change only the lock key, on the metadata as it is now (read under the row lock taken above), so nothing
@@ -626,6 +654,9 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     const fresh = await tx.commercialInquiry.findUnique({ where: { id: version.id }, select: { commercialMetadata: true } });
     const metadata = metadataRecord(fresh?.commercialMetadata);
     if (costingDone) Object.assign(metadata, costingDoneMetadataPatch(costingDone, metadata));
+    // D4: Costing's work is kept when the Technical Office takes the quotation back, and marked stale until Costing re-costs.
+    if (action === 'costing_return_to_technical_office') metadata[FLOW_COSTING_STALE_META_KEY] = { at: now.toISOString(), byUserId: who.id };
+    if (action === 'costing_complete') delete metadata[FLOW_COSTING_STALE_META_KEY];
     metadata[FLOW_LOCK_META_KEY] = lockMetaFor(version.id, next, sentOnce);
     await tx.commercialInquiry.update({
       where: { id: version.id },
@@ -667,7 +698,9 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     salesUserId: (version.quotationFlow?.salesUserId ?? (who.roles.sales ? who.id : null)) || version.salesAssigneeUserId,
     holderUserId: next.holderUserId,
     previousHolderUserId: state.holderUserId,
+    lastHolderUserId: state.lastHolderUserId ?? null,
     targetUserId,
+    rejectReasonLabel: rejectReason?.label ?? null,
     technicalSummary,
   });
 
@@ -729,11 +762,15 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
   const createdAt = first ? first.createdAt : version.createdAt;
   const createdBy = (first ? first.createdBy : version.createdBy) || null;
   const [names, contacts, technicalSummary] = await Promise.all([
-    userNames([state.holderUserId, version.quotationFlow?.salesUserId, ...events.map((e) => e.targetUserId)]),
+    userNames([state.holderUserId, version.quotationFlow?.salesUserId, ...events.map((e) => e.targetUserId), ...events.map((e) => e.fromUserId)]),
     trackerContacts(events.map((e) => e.actorUserId), createdBy),
     getQuotationTechnicalSummary(version.id).catch(() => null),
   ]);
   const counters = computeFlowCounters({ createdAt, events, now: new Date() });
+  const rejectCodes = [...new Set(events.map((e) => e.rejectReasonCode).filter((c): c is string => Boolean(c)))];
+  const rejectLabels = new Map(
+    rejectCodes.length ? (await prisma.rejectReason.findMany({ where: { code: { in: rejectCodes } }, select: { code: true, label: true } })).map((r) => [r.code, r.label] as const) : []
+  );
   const onPath = !isVipInquiry(version);
   const access = await flowVersionAccess(version, versions, actor, { onPath });
   const canAct = version.isCurrent && onPath && canJoinPath(version) && version.status !== 'CANCELLED' && version.status !== 'CLOSED';
@@ -782,6 +819,9 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
     toStatus: state.toStatus,
     toStatusLabel: TO_STATUS_LABEL[state.toStatus],
     whereNow: whereNowLabel(state, state.holderUserId ? names.get(state.holderUserId) : null, version.status),
+    /** D4: the one department that owns the quotation now, and the banner a non-owner reads (null for the owner). */
+    owner: flowOwnerOf(state),
+    readOnlyBanner: readOnlyBanner(flowOwnerOf(state), viewerDepartments(who.roles)),
     holderUserId: state.holderUserId,
     holderName: state.holderUserId ? names.get(state.holderUserId) ?? null : null,
     salesUserName: version.quotationFlow?.salesUserId ? names.get(version.quotationFlow.salesUserId) ?? null : null,
@@ -834,6 +874,11 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
         actorName: e.actorName,
         actorEmail: e.actorUserId ? contacts.emails.get(e.actorUserId) ?? null : null,
         targetName: e.targetUserId ? names.get(e.targetUserId) ?? null : null,
+        fromName: e.fromUserId ? names.get(e.fromUserId) ?? null : null,
+        /** Owner before and after the step (derived from the stages), so the history shows every ownership change. */
+        ownerFrom: e.fromStage ? flowOwnerOf({ stage: e.fromStage as FlowStage }).label : null,
+        ownerTo: flowOwnerOf({ stage: e.toStage as FlowStage }).label,
+        rejectReason: e.rejectReasonCode ? rejectLabels.get(e.rejectReasonCode) ?? e.rejectReasonCode : null,
         comment: visibleComment(who.roles, e.action, e.comment),
         answer: e.answer,
         createdAt: e.createdAt,
@@ -892,6 +937,12 @@ export interface FlowListFilter {
   /** The engineer holding it ('none' for nobody); on the done lists, the engineer who finished it. */
   engineerId?: unknown;
   hasAttachments?: unknown;
+  /** Tracking tab: Local, Export or Region not set (from the region Sales set only). */
+  classification?: unknown;
+  /** Tracking tab: SALES, TECHNICAL_OFFICE, PROCUREMENT or COSTING (the owner by stage). */
+  owningDepartment?: unknown;
+  /** Tracking tab: include rejected and issued quotations. */
+  includeClosed?: unknown;
   /** Only quotations whose Technical Office round passed the due working days. */
   lateOnly?: unknown;
   /** Only open rounds within one working day of the limit (not late, not on hold). */
@@ -993,6 +1044,8 @@ async function decorateRows(rows: ListRow[], roles: FlowActorRoles) {
     const createdAt = (r.inquiryGroupKey ? firstCreated.get(r.inquiryGroupKey) : null) ?? r.inquiry.createdAt;
     // With the unrounded round time too: the Assign screen's badge compares it with the limit (isNearTechnicalOfficeLimit).
     const counters = computeFlowCountersDetailed({ createdAt, events: own, now });
+    // R13-3 (rule 12): the time in the department it is in now, in working days and in clock hours (hold left out).
+    const inStage = currentDepartmentCounterDetailed({ createdAt, events: own, now });
     const state = { stage: r.stage as FlowStage, toStatus: r.toStatus as FlowToStatus };
     const holderName = r.holderUserId ? names.get(r.holderUserId) ?? null : null;
     // Done and returned rows have no holder: show who worked on it last. In the box shows nobody.
@@ -1010,7 +1063,11 @@ async function decorateRows(rows: ListRow[], roles: FlowActorRoles) {
       lineCount: counts.lines.get(r.inquiryId) ?? 0,
       marketRegion: r.inquiry.marketRegion,
       marketRegionLabel: r.inquiry.marketRegion ? REGION_LABEL[r.inquiry.marketRegion] : null,
+      ...classificationFields(r.inquiry.marketRegion),
       priority: r.inquiry.priority,
+      owner: flowOwnerOf({ stage: state.stage, holderUserId: r.holderUserId }),
+      /** What a Technical Office user reads on a row someone else owns (null on its own rows). */
+      readOnlyBanner: readOnlyBanner(flowOwnerOf({ stage: state.stage }), ['TECHNICAL_OFFICE']),
       stage: state.stage,
       stageLabel: STAGE_LABEL[state.stage],
       toStatus: state.toStatus,
@@ -1029,8 +1086,40 @@ async function decorateRows(rows: ListRow[], roles: FlowActorRoles) {
       lastActionAt: r.lastActionAt,
       releasedAt: r.releasedAt,
       counters,
+      timeInStage: { workingDays: inStage.workingDays, clockHours: inStage.clockHours },
     };
   });
+}
+
+/** Classification filter (Local, Export, or region not set) from the region Sales set; never inferred. */
+function classificationWhere(value: unknown): Prisma.QuotationFlowWhereInput | null {
+  if (value === 'LOCAL') return { inquiry: { marketRegion: 'LOCAL' } };
+  if (value === 'EXPORT') return { inquiry: { marketRegion: { in: ['EXPORT_EUROPE', 'EXPORT_AFRICA'] } } };
+  if (value === 'EXPORT_EUROPE') return { inquiry: { marketRegion: 'EXPORT_EUROPE' } };
+  if (value === 'EXPORT_AFRICA') return { inquiry: { marketRegion: 'EXPORT_AFRICA' } };
+  if (value === 'NOT_SET') return { inquiry: { marketRegion: null } };
+  return null;
+}
+
+/** Owning-department filter, from the stage (the same mapping as flowOwnerOf). */
+function owningDepartmentWhere(value: unknown): Prisma.QuotationFlowWhereInput | null {
+  switch (value) {
+    case 'SALES':
+      return { stage: 'SALES' };
+    case 'TECHNICAL_OFFICE':
+      return { stage: 'TECHNICAL_OFFICE' };
+    case 'PROCUREMENT':
+      return { stage: 'PROCUREMENT' };
+    case 'COSTING':
+      return { stage: { in: ['COSTING', 'COSTING_QUESTION'] } };
+    default:
+      return null;
+  }
+}
+
+function classificationFields(region: QuotationMarketRegion | null) {
+  const c = regionClassification(region);
+  return { classification: c.classification, classificationSubLabel: c.subLabel };
 }
 
 function regionFilter(value: unknown): QuotationMarketRegion | undefined {
@@ -1200,6 +1289,10 @@ function technicalOfficeScope(scope: string, who: { id: string; roles: FlowActor
     case 'done_since':
       // The versions themselves are picked from the period's steps in technicalOfficeListWindow.
       return { where: {} as Prisma.QuotationFlowWhereInput, order: DONE_ORDER, finished: true };
+    case 'tracking':
+      // R13-3 (D3): every quotation that went to the Technical Office, wherever it is now. Rejected and issued ones are
+      // hidden unless the filter asks for them (applied in technicalOfficeListWindow).
+      return { where: { sentToTechnicalOfficeAt: { not: null } } as Prisma.QuotationFlowWhereInput, order: BOX_ORDER, finished: false };
     case 'returned':
       return { where: { stage: 'SALES', toStatus: 'RETURNED_TO_SALES' } as Prisma.QuotationFlowWhereInput, order: DONE_ORDER, finished: true };
     case 'received_today_open':
@@ -1274,6 +1367,14 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
   }
   const region = regionFilter(filter.region);
   if (region) and.push({ inquiry: { marketRegion: region } });
+  const classification = classificationWhere(filter.classification);
+  if (classification) and.push(classification);
+  const owning = owningDepartmentWhere(filter.owningDepartment);
+  if (owning) and.push(owning);
+  if (scopeName === 'tracking' && !flag(filter.includeClosed)) {
+    // Rejected and issued quotations are out of the tracking view unless asked for.
+    and.push({ toStatus: { not: 'REJECTED' }, inquiry: { status: { not: 'QUOTED' } } });
+  }
   if (isPriority(filter.priority)) and.push({ inquiry: { priority: filter.priority } });
   if (!doneToday && (TO_LIST_STATUSES as string[]).includes(statusFilter)) and.push({ toStatus: statusFilter as FlowToStatus });
   const search = searchFilter(filter.search);
@@ -1722,13 +1823,14 @@ async function salesRowExtras(rows: ListRow[]) {
     const own = versions.filter((v) => (r.inquiryGroupKey ? v.inquiryGroupKey === r.inquiryGroupKey : v.id === r.inquiryId));
     const ownEvents = events.filter((e) => (r.inquiryGroupKey ? e.inquiryGroupKey === r.inquiryGroupKey : e.inquiryId === r.inquiryId));
     const firstCreated = own.reduce<Date>((min, v) => (v.createdAt < min ? v.createdAt : min), r.inquiry.createdAt);
-    const departmentNow = currentDepartmentCounter({ createdAt: firstCreated, events: ownEvents, now });
+    const departmentNow = currentDepartmentCounterDetailed({ createdAt: firstCreated, events: ownEvents, now });
     return {
       versionCreatedAt: r.inquiry.createdAt,
       departmentNow: {
         department: departmentNow.department,
         label: departmentNow.department ? COUNTER_DEPARTMENT_LABEL[departmentNow.department] : null,
         workingDays: departmentNow.workingDays,
+        clockHours: departmentNow.clockHours,
       },
       versions: own.map((v) => {
         const state = {

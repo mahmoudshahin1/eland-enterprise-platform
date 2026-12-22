@@ -1736,9 +1736,13 @@ model QuotationFlowEvent {
   actorUserId     String?
   actorName       String?
   targetUserId    String?
+  /// The engineer who held the quotation before this step (Release to box, Reassign, delegate).
+  fromUserId      String?
   comment         String?
   /// Procurement reply: AVAILABLE | NOT_AVAILABLE
   answer          String?
+  /// Reject: the code of the listed reason (RejectReason.code) kept with the event.
+  rejectReasonCode String?
   createdAt       DateTime      @default(now())
 
   @@index([flowId, createdAt])
@@ -5742,4 +5746,29 @@ model AdminSetting {
   version     Int      @default(1)
   updatedById String?
   updatedAt   DateTime @updatedAt
+}
+
+/// R13-3 (D1): the controlled list of reasons a Technical Office manager picks when rejecting a quotation.
+/// Admin maintains it; the first values come from the migration and Admin may change them.
+model RejectReason {
+  id              String   @id @default(cuid())
+  code            String   @unique
+  label           String
+  requiresComment Boolean  @default(false)
+  sortOrder       Int      @default(0)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+/// R13-3: per-event, per-channel switch for workflow notifications. A missing row means "as before" (on).
+model NotificationEventSetting {
+  id        String   @id @default(cuid())
+  eventCode String
+  channel   String
+  enabled   Boolean  @default(true)
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+
+  @@unique([eventCode, channel])
 }

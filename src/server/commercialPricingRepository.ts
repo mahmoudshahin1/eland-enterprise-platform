@@ -26,6 +26,7 @@ import {
 } from './salesPricingApproval';
 import { approvalClearedOnReprice, pricingStartsWaitingForApproval, salesPricingApprovalApplies } from '../domain/salesPricingApproval';
 import { assertSalesOfferOwner } from './salesOfferOwnerGuard';
+import { assertVersionPriceable } from './inquiryVersionGuard';
 import { isQuotationIssued } from '../domain/v2QuotationService';
 import { freightForPrice, priceWithFreightOnTop, quotationLineCostBase } from '../domain/costing/salesPriceCostBase';
 import { pricingSnapshotFreightAtCostData } from './v2QuotationFreightAtCost';
@@ -648,6 +649,8 @@ export async function priceQuotation(
   }
   // B3: as the V2 Price, a Sales quotation is priced only by its Sales owner (or a Sales manager / administrator).
   await assertSalesOfferOwner(quotation.inquiry, actor, 'PRICE');
+  // R13-3: a version still with the Technical Office or Costing is not priced here either (the same rule as the V2 Price).
+  assertVersionPriceable(quotation.inquiry as never);
 
   if ((quotation as { commercialApprovalStatus?: string }).commercialApprovalStatus === 'APPROVED') {
     const err = new Error(
@@ -902,9 +905,11 @@ export async function submitQuotationForApproval(
   const prisma = requirePrisma();
   const resolvedSubmitId = await resolveCommercialQuotationId(quotationId);
   const current = resolvedSubmitId
-    ? await prisma.commercialQuotation.findUnique({ where: { id: resolvedSubmitId } })
+    ? await prisma.commercialQuotation.findUnique({ where: { id: resolvedSubmitId }, include: { inquiry: true } })
     : null;
   if (!current) throw Object.assign(new Error('Quotation not found'), { code: 'NOT_FOUND' });
+  // R13-3: the same pricing lock as Price: nothing is submitted while the Technical Office or Costing owns the version.
+  assertVersionPriceable(current.inquiry as never);
 
   if ((current as { commercialApprovalStatus?: string }).commercialApprovalStatus === 'APPROVED') {
     throw Object.assign(

@@ -8878,10 +8878,24 @@ function resolveNotificationEmailRecipients(env, audience = []) {
   return result;
 }
 
+// src/server/notificationEventChannels.ts
+init_db();
+var NOTIFICATION_CHANNELS = ["EMAIL", "WHATSAPP", "BELL"];
+function isNotificationChannel(value) {
+  return typeof value === "string" && NOTIFICATION_CHANNELS.includes(value);
+}
+async function disabledChannelsFor(eventCode) {
+  const prisma2 = getPrisma();
+  if (!prisma2) return /* @__PURE__ */ new Set();
+  const rows = await prisma2.notificationEventSetting.findMany({ where: { eventCode, enabled: false }, select: { channel: true } });
+  return new Set(rows.map((r) => r.channel).filter(isNotificationChannel));
+}
+
 // src/domain/workflowNotificationPlan.ts
 var SALES_ROLE_CODES = ["SALES_REPRESENTATIVE", "SALES_MANAGER"];
 var TECHNICAL_OFFICE_ROLE_CODES = ["TECHNICAL_OFFICE_ENGINEER", "TECHNICAL_OFFICE_MANAGER"];
 var COSTING_ROLE_CODES = ["COSTING_USER", "COSTING_MANAGER"];
+var PLANNING_ROLE_CODES = ["PLANNING_USER"];
 function ref(ctx) {
   return ctx.inquiryNumber || ctx.inquiryId || "the inquiry";
 }
@@ -8974,6 +8988,17 @@ function planWorkflowNotification(event, ctx) {
           "Status: Confirmed",
           "Next step: production planning. You can follow the order in the portal."
         ].filter(Boolean).join("\n")
+      );
+    }
+    case "SALES_ORDER_CREATED_TO_PLANNING": {
+      const so = ctx.salesOrderNumber || "a Sales Order";
+      const quotation = ctx.quotationNumber ? `${ctx.quotationNumber}${ctx.quotationVersion ? ` V${ctx.quotationVersion}` : ""}` : "";
+      return build(
+        { kind: "roles", roleCodes: PLANNING_ROLE_CODES },
+        `Sales Order ${so} created${quotation ? ` \u2014 ${quotation}` : ""}`,
+        `Sales created Sales Order ${so}${quotation ? ` from quotation ${quotation}` : ""} for ${customer}.`,
+        ctx.salesOrderId ? { path: notificationPaths.orderRelease(ctx.salesOrderId), entityType: "EpcSalesOrder", entityId: ctx.salesOrderId } : inquiryTarget(inquiryId ? `/internal/order-release?inquiry=${encodeURIComponent(inquiryId)}` : "/internal/order-release"),
+        [`Sales Order No.: ${so}`, quotation ? `Quotation: ${quotation}` : "", `Customer: ${customer}`].filter(Boolean).join("\n")
       );
     }
     case "SALES_ORDER_DOCUMENT_APPROVED": {
@@ -9413,6 +9438,12 @@ async function applyConfiguredNotificationRules(event, plan, context, deps, resu
 }
 async function deliverPlan(event, plan, context, deps, result) {
   if (customerNeverNotifiedOf(event) && plan.audience.kind === "customer") return result;
+  let off = /* @__PURE__ */ new Set();
+  try {
+    off = await disabledChannelsFor(event);
+  } catch (err) {
+    console.warn("[workflow-notification] notification settings unreadable, sending as usual", event, err);
+  }
   let recipients = { userIds: [], emails: [] };
   try {
     recipients = await resolveRecipients(plan, deps);
@@ -9421,7 +9452,8 @@ async function deliverPlan(event, plan, context, deps, result) {
     console.warn("[workflow-notification] recipient lookup failed (business not rolled back)", event, err);
   }
   try {
-    if (recipients.userIds.length > 0) {
+    if (off.has("BELL")) {
+    } else if (recipients.userIds.length > 0) {
       for (const userAccountId of recipients.userIds) {
         await deps.createUserNotification({
           userAccountId,
@@ -9452,7 +9484,7 @@ async function deliverPlan(event, plan, context, deps, result) {
     result.warnings.push(`in-app failed: ${err instanceof Error ? err.message : String(err)}`);
     console.warn("[workflow-notification] in-app delivery failed (business not rolled back)", event, err);
   }
-  const addresses = deps.teamEmails(recipients.emails);
+  const addresses = off.has("EMAIL") ? [] : deps.teamEmails(recipients.emails);
   for (const toAddress of addresses) {
     try {
       await deps.enqueueEmail({
@@ -9470,7 +9502,7 @@ async function deliverPlan(event, plan, context, deps, result) {
       console.warn("[workflow-notification] email enqueue failed (business not rolled back)", event, err);
     }
   }
-  if (addresses.length === 0) {
+  if (addresses.length === 0 && !off.has("EMAIL")) {
     result.warnings.push("no email recipient resolved");
   }
   if (plan.customerNotice && !customerNeverNotifiedOf(event)) await deliverCustomerNotice(event, context, plan.customerNotice, deps, result);

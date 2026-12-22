@@ -37,7 +37,7 @@ function rejects(fn: () => unknown, code: string) {
 }
 
 describe('quotation flow transitions', () => {
-  it('Sales sends to the box; a returning engineer gets it straight back', () => {
+  it('Sales sends to the box; after Return to Sales the resend lands in the box unassigned, a new version keeps the earlier routing (R13-3, D1)', () => {
     const t = planFlowTransition(notSent, { action: 'send_to_technical_office', actorUserId: 's1', roles: sales });
     assert.deepEqual(t.next, { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', holderUserId: null, lastHolderUserId: null, roundNo: 1 });
     assert.equal(t.startsRound, true);
@@ -45,9 +45,15 @@ describe('quotation flow transitions', () => {
       { stage: 'SALES', toStatus: 'RETURNED_TO_SALES', holderUserId: null, lastHolderUserId: 'eng1', roundNo: 1 },
       { action: 'send_to_technical_office', actorUserId: 's1', roles: sales, previousEngineerId: 'eng1' }
     );
-    assert.equal(back.next.toStatus, 'IN_PROGRESS');
-    assert.equal(back.next.holderUserId, 'eng1');
+    // D1: the resubmission goes to the Shared Box, unassigned; the engineer who returned it stays in history only.
+    assert.equal(back.next.toStatus, 'IN_BOX');
+    assert.equal(back.next.holderUserId, null);
+    assert.equal(back.next.lastHolderUserId, 'eng1');
     assert.equal(back.next.roundNo, 2);
+    // A new version (nothing returned) keeps today's routing to the earlier engineer.
+    const newVersion = planFlowTransition(notSent, { action: 'send_to_technical_office', actorUserId: 's1', roles: sales, previousEngineerId: 'eng1' });
+    assert.equal(newVersion.next.toStatus, 'IN_PROGRESS');
+    assert.equal(newVersion.next.holderUserId, 'eng1');
   });
 
   it('only Sales sends; an engineer cannot', () => {
@@ -72,7 +78,7 @@ describe('quotation flow transitions', () => {
   });
 
   it('Hold, Return to Sales, Reject, Procurement and Return to box need a comment', () => {
-    for (const action of ['hold', 'return_to_sales', 'reject', 'send_to_procurement', 'return_to_box'] as const) {
+    for (const action of ['hold', 'return_to_sales', 'send_to_procurement', 'return_to_box'] as const) {
       rejects(() => planFlowTransition(working, { action, actorUserId: 'eng1', roles: engineer, comment: '  ' }), 'REASON_REQUIRED');
     }
     const back = planFlowTransition(working, { action: 'return_to_box', actorUserId: 'eng1', roles: engineer, comment: 'Out sick' });
