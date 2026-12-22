@@ -79,7 +79,7 @@ export const DrumSafetyPanel: React.FC = () => {
       <Notice>
         Stacking data comes from the manufacturer's document and starts empty. A version counts in the stacking checks only after it is verified; where a value is missing the result is "unknown", never "can stack".
       </Notice>
-      {!canEdit && <Notice>You can read this data. Technical Office managers and the Master Data roles change it.</Notice>}
+      {!canEdit && <Notice>You can read this data. Technical Office managers (the Section Heads included) and the administrator change it.</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
       <div className="grid gap-3 md:grid-cols-[18rem_1fr]">
         <section className="space-y-1 border border-[#ccdcec] bg-white p-2" aria-label="Drums">

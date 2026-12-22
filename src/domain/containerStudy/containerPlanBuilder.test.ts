@@ -98,4 +98,26 @@ describe('R13-8A the stacked proposal', () => {
   it('the flange alone never decides: a drum under 1050 mm that is heavier than the one below is not stacked', () => {
     assert.deepEqual(proposeStacks([drumUnit('a', 'A', 1000, 860, 300), drumUnit('b', 'B', 800, 700, 500)], 2390), []);
   });
+  it('O44: a drum higher than every closed box (2600 mm) is planned on the 40OT only: not refused, marked over height, PRELIMINARY; the closed boxes reject it', () => {
+    const tall = drumUnit('t', 'EWD2600', 2600, 1000, 1200);
+    const r = buildStudyPlans([tall], fullSpecs(), 'Rolling', at);
+    assert.ok(kinds(r).includes('SINGLE-40OT'));
+    assert.ok(r.plans.every((p) => p.arrangement.containers.every((c) => c.typeCode === '40OT')), 'every plan on offer puts the drum in a 40OT (the engine\'s mixed plan labels it 40OT too)');
+    const plan = r.plans.find((p) => p.key === 'SINGLE-40OT')!;
+    assert.equal(plan.evaluation.state, 'PRELIMINARY', 'over height keeps the plan PRELIMINARY even with every other value present');
+    assert.ok(plan.evaluation.missingData.some((m) => m.includes("Over height: needs the shipping line's approval") && m.includes('2600 mm')), plan.evaluation.missingData.join(' | '));
+    assert.ok(r.recommendedKey === 'SINGLE-40OT' || r.recommendedKey === 'RECOMMENDED-MIXED');
+    assert.deepEqual(r.rejected.map((x) => x.key).sort(), ['SINGLE-20STD', 'SINGLE-40HQ', 'SINGLE-40STD'], 'the closed boxes are rejected');
+    for (const x of r.rejected) assert.match(x.violations.join(' '), x.key === 'SINGLE-40HQ' ? /door height/ : /higher than the container/, x.key + ': the 2700 mm 40HQ holds it but its door does not let it in');
+  });
+  it('O44: a drum of 2600 mm cannot go on a second layer anywhere, 40OT included: no stacked variant above the inside height', () => {
+    const r = buildStudyPlans([drumUnit('t', 'EWD2600', 2600, 1000, 1200), drumUnit('u', 'EWD1000', 1000, 800, 300)], fullSpecs(), 'Rolling', at);
+    for (const p of r.plans) {
+      for (const stackedPlan of p.stacked ? [p.stacked] : []) assert.ok(stackedPlan.evaluation.pairs.every((x) => x.result !== 'CANNOT_STACK'));
+    }
+    const ot = r.plans.find((p) => p.key === 'SINGLE-40OT');
+    assert.ok(ot, 'the 40OT plan exists');
+    assert.ok(!ot!.stacked || !ot!.stacked.arrangement.containers.some((c) => c.units.some((u) => u.layer === 2 && u.unitId === 't')), 'the 2600 mm drum is never the one on top');
+  });
 });
+

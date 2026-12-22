@@ -61,6 +61,7 @@ export async function r13ContainersEngineer(ctx, report) {
   const otNote = q(s, 'techquote-container-unavailable');
   report.check('R13-8A engineer: 40OT is planned with its own values, or listed as not planned with the reason when its specification is incomplete', Boolean(ot) || (Boolean(otNote) && /40OT is not planned/.test(s.text(otNote))), otNote ? s.text(otNote) : 'card present');
   const missing = q(s, 'techquote-container-missing');
+  report.check('R13-8A engineer (O32): the door size of a published specification is used as a limit and listed as not verified, so the plan stays preliminary', /Door width \(container [0-9A-Z]+\): 2340 mm from a published specification is used as a limit; it is not verified/.test(s.text(missing || main(s))), missing ? s.text(missing).slice(0, 220) : '');
   report.check('R13-8A engineer: the door and floor data are listed as missing (they are not in the code)', Boolean(missing) && /Door width/.test(s.text(missing)) && /Floor uniform load rating/.test(s.text(missing)), missing ? s.text(missing).slice(0, 200) : 'no list');
   const answers = qa(s, 'techquote-container-unit-stacking').map((c) => s.text(c));
   report.check('R13-8A engineer: each drum shows its stacking answer: the 1000 mm drums CAN STACK, the 1400 mm drums CANNOT STACK', answers.some((a) => /CAN STACK/.test(a)) && answers.some((a) => /CANNOT STACK/.test(a)) && answers.length === 9, answers.join(' | ').slice(0, 300));
@@ -114,13 +115,15 @@ export async function r13ContainersManager(ctx, report) {
   await s.settle(500);
   const hq = qa(s, 'container-safety-type').find((b) => /^40HQ/.test(s.text(b)));
   await s.click(hq, { settle: 400 });
+  const seeded = qa(s, 'container-safety-version');
+  report.check('R13-8A manager (O32): the 40HQ shows its verified size (version 1) and the published door opening as a draft (version 2, not verified, 2340 x 2597 mm)', seeded.length === 2 && seeded.some((v) => /Verified/.test(s.text(v))) && seeded.some((v) => /Draft/i.test(s.text(v))) && /2597/.test(mainText(s)), seeded.map((v) => s.text(v).slice(0, 80)).join(' | '));
   await s.click(q(s, 'container-safety-add'), { settle: 400 });
   const values = { 'Payload (kg)': '26000', 'Internal length (mm)': '12000', 'Internal width (mm)': '2350', 'Internal height (mm)': '2700', 'Door width (mm)': '2340', 'Door height (mm)': '2580', 'Loading clearance (mm)': '50', 'Floor uniform load rating (kg per m2)': '5000', 'Floor concentrated load rating': '20000', 'Test basis the source states': 'E2E test basis', 'Method for the concentrated floor load (reference)': 'E2E-METHOD-1', 'Source (document and revision)': 'E2E-FULL rev 1' };
   for (const [label, value] of Object.entries(values)) await s.type(field(s, label), value);
   const unit = s.all('select', q(s, 'container-safety-form')).find((e) => /Unit of the concentrated floor rating/.test(e.getAttribute('aria-label') || ''));
   await s.select(unit, 'kg per contact patch');
   await s.click(q(s, 'container-safety-save'), { settle: 1200 });
-  await s.waitFor(() => qa(s, 'container-safety-version').length >= 2, { what: 'the draft version', timeout: 15000 }).catch(() => {});
+  await s.waitFor(() => qa(s, 'container-safety-version').length >= 3, { what: 'the new draft version', timeout: 15000 }).catch(() => {});
   const versionNo = qa(s, 'container-safety-version').length;
   await s.click(s.findClickable(new RegExp(`^Verify version ${versionNo} of container 40HQ`)), { settle: 1200 });
   await s.waitFor(() => /Verified/.test(s.text(qa(s, 'container-safety-version')[0] || main(s))), { what: 'verified', timeout: 15000 }).catch(() => {});

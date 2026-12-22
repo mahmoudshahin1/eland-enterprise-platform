@@ -1,6 +1,6 @@
 /**
  * /api/packing: the packing and safety master data (R13-7A). Routes only read the request and call one service; each service
- * checks the role itself (read: Technical Office and the Master Data roles; change: manager level and the Master Data roles).
+ * checks the role itself (read: Technical Office and the Master Data roles; change: Technical Office manager level only (O41)).
  * There is no delete route: records are closed, retired or replaced, never removed.
  */
 
