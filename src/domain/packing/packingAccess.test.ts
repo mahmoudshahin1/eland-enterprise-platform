@@ -9,8 +9,11 @@ describe('R13-7A who may read and change packing and safety data', () => {
     assert.deepEqual(who('TECHNICAL_OFFICE_MANAGER'), { canRead: true, canEdit: true });
     assert.deepEqual(who('SYSTEM_ADMINISTRATOR'), { canRead: true, canEdit: true });
   });
-  it('the roles whose menu holds Master Data change it', () => {
-    for (const role of ['COSTING_USER', 'COSTING_MANAGER', 'PROCUREMENT_MANAGER']) assert.equal(who(role).canEdit, true, role);
+  it('O41: Costing and the Procurement manager read it (Costing prices a line) and do not change or verify it', () => {
+    for (const role of ['COSTING_USER', 'COSTING_MANAGER', 'PROCUREMENT_MANAGER']) assert.deepEqual(who(role), { canRead: true, canEdit: false }, role);
+  });
+  it('a Costing or Procurement user who also holds a Technical Office manager role changes it (the manager role is what counts)', () => {
+    assert.equal(who('COSTING_MANAGER', 'TECHNICAL_OFFICE_MANAGER').canEdit, true);
   });
   it('a Technical Office engineer reads and cannot change it', () => {
     assert.deepEqual(who('TECHNICAL_OFFICE_ENGINEER'), { canRead: true, canEdit: false });
