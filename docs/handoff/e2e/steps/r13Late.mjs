@@ -30,8 +30,13 @@ function seed() {
 }
 
 /** The bell's rows that say a quotation is late (waits for the bell to have loaded them). */
-async function lateNotices(s, expectNumber) {
+async function lateNotices(s, expectNumber, { allTab = false } = {}) {
   const panel = await s.openNotifications();
+  // The bell opens on "Action required" when anything waits, so a notice that was read has left that list: look on "All" to see it as read.
+  if (allTab) {
+    const all = s.all('[role="tab"]', panel).find((t) => /^All\b/.test(s.text(t)));
+    if (all) await s.click(all, { settle: 400 });
+  }
   await s.waitFor(() => !expectNumber || s.has(expectNumber, panel), { what: `the late notice of ${expectNumber}`, timeout: 15000 }).catch(() => {});
   return s.all('[data-testid="notification-row"]', panel).filter((r) => / is late at /.test(s.text(r)));
 }
@@ -65,7 +70,7 @@ export async function r13LateEngineer(ctx, report) {
     await s.click(mine.querySelector('[data-testid="notification-open"]'), { settle: 1500 });
     await s.waitFor(() => s.path().includes(made.TO.id), { what: 'the quotation from the notice', timeout: 15000 }).catch(() => {});
     report.check('R13-6L engineer: Open & Act lands on that quotation at the Technical Office page', s.path() === `/internal/technical-office/quotations/${made.TO.id}`, s.path());
-    const again = await lateNotices(s, made.TO.number);
+    const again = await lateNotices(s, made.TO.number, { allTab: true });
     const same = again.find((r) => s.has(made.TO.number, r));
     report.check('R13-6L engineer: after opening it, the notice is read (no longer Action required)', Boolean(same) && !/Action required/.test(s.text(same)), same ? s.text(same).slice(0, 120) : 'gone');
   }
