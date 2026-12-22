@@ -1,6 +1,7 @@
 import { attachMissingLineTds } from './lineTdsAttachment';
 import { isCancelRequestPending } from '../domain/inquiryCancelRequest';
 import { inquiryStage } from '../domain/inquiryStage';
+import { inquiryFileViewerOf } from '../domain/inquiryFileVisibility';
 import { withCustomerRequestStages } from './customerRequestStageService';
 import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
@@ -377,7 +378,7 @@ inquiriesRouter.get('/:id', async (req, res) => {
   if (!actor) return;
 
   try {
-    const inquiry = await getInquiryById(req.params.id);
+    const inquiry = await getInquiryById(req.params.id, inquiryFileViewerOf(actor));
     if (!inquiry) return res.status(404).json({ error: 'Inquiry not found.' });
 
     try {
@@ -481,7 +482,7 @@ inquiriesRouter.post('/:id/lines', async (req, res) => {
     const targetInquiryId = line.inquiryId || req.params.id;
     // rc7: a released cable's Cable Master TDS becomes the line's technical offer at once.
     await attachMissingLineTds(targetInquiryId, actor).catch(() => []);
-    const inquiry = await getInquiryById(targetInquiryId);
+    const inquiry = await getInquiryById(targetInquiryId, inquiryFileViewerOf(actor));
     res.status(201).json({
       line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0] || line,
       inquiry: inquiry ? projectInquiryForActor(inquiry, actor) : undefined,
@@ -726,7 +727,7 @@ inquiriesRouter.post('/:id/lines/:lineId/calculate-cost', async (req, res) => {
     await assertMayViewLineCostBreakdown(actor, req.params.id);
     const { result, line } = await calculateInquiryLineCost(req.params.id, req.params.lineId, actor, { overrides: parsed.overrides });
     // The inquiry itself is only returned to users who may manage inquiries (costing users get the costing result only).
-    const inquiry = canManageInquiryToo(actor) ? await getInquiryById(req.params.id) : null;
+    const inquiry = canManageInquiryToo(actor) ? await getInquiryById(req.params.id, inquiryFileViewerOf(actor)) : null;
     res.json({
       result: projectLineCostingForActor(result, actor),
       line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0] || line,

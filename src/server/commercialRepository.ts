@@ -67,6 +67,7 @@ import {
   inquiryFileDepartmentOf,
   inquiryFileViewerOf,
   inquiryFileVisibleTo,
+  type InquiryFileViewer,
   isInquiryFileVisibilityValue,
   mayChooseFileVisibility,
   mayRemoveInquiryFile,
@@ -589,7 +590,11 @@ export async function listInquiries(filter?: InquiryListFilter) {
   return { total, page, pageSize, inquiries: rows };
 }
 
-export async function getInquiryById(id: string) {
+/**
+ * One inquiry with its cables, quotations and files. `viewer` is who the reply is for (inquiryFileViewerOf(actor)): the
+ * file list follows the same rule as the file list endpoint. A caller that gives no viewer gets no files at all.
+ */
+export async function getInquiryById(id: string, viewer?: InquiryFileViewer) {
   const prisma = requirePrisma();
   const inquiry = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id }, { inquiryNumber: id }] },
@@ -599,10 +604,11 @@ export async function getInquiryById(id: string) {
         include: inquiryLineAttachmentsInclude,
       },
       quotations: { orderBy: [{ quotationNumber: 'asc' }, { versionNo: 'desc' }] },
-      attachments: { orderBy: { createdAt: 'desc' }, select: { id: true, fileName: true, mimeType: true, byteSize: true, uploadedBy: true, createdAt: true } },
+      attachments: { orderBy: { createdAt: 'desc' }, select: inquiryFileListSelect },
     },
   });
   if (!inquiry) return inquiry;
+  inquiry.attachments = viewer ? await inquiryFilesVisibleTo(inquiry.id, inquiry.attachments, viewer) : [];
   // A calculated draft whose cables, drums or priced header changed goes back to Draft before anyone reads it.
   const { settleStaleInquiryCalculation } = await import('./inquiryPortalLifecycleRepository');
   const settled = await settleStaleInquiryCalculation(inquiry);
@@ -3145,6 +3151,32 @@ export async function listInquiryActivity(inquiryId: string, actor: RequestActor
 
 const MAX_INQUIRY_ATTACHMENT_BYTES = 8 * 1024 * 1024;
 
+/** The columns of a file in a file list; the inquiry reply carries the same ones, so the two lists match. */
+const inquiryFileListSelect = {
+  id: true,
+  fileName: true,
+  mimeType: true,
+  byteSize: true,
+  uploadedBy: true,
+  createdAt: true,
+  visibility: true,
+  uploadedByDepartment: true,
+} as const;
+
+/**
+ * R13-5: the one rule for which files a reader sees (INTERNAL files stay on the technical path; a customer sees
+ * Technical Office and Costing files after Sales issued). The file list and every inquiry reply use this one function.
+ */
+async function inquiryFilesVisibleTo<T extends { visibility: string | null; uploadedByDepartment: string | null }>(
+  inquiryId: string,
+  rows: readonly T[],
+  viewer: InquiryFileViewer
+): Promise<T[]> {
+  if (viewer === 'STAFF') return [...rows];
+  const context = { salesIssued: await inquiryIssuedBySales(inquiryId) };
+  return rows.filter((row) => inquiryFileVisibleTo(row, viewer, context));
+}
+
 export async function listInquiryAttachments(inquiryId: string, actor: RequestActor) {
   const prisma = requirePrisma();
   const inquiry = await prisma.commercialInquiry.findFirst({
@@ -3159,13 +3191,9 @@ export async function listInquiryAttachments(inquiryId: string, actor: RequestAc
   const rows = await prisma.commercialInquiryAttachment.findMany({
     where: { inquiryId: inquiry.id },
     orderBy: { createdAt: 'desc' },
-    select: { id: true, fileName: true, mimeType: true, byteSize: true, uploadedBy: true, createdAt: true, visibility: true, uploadedByDepartment: true },
+    select: inquiryFileListSelect,
   });
-  // R13-5: INTERNAL files stay on the technical path; a customer sees Technical Office / Costing files after Sales issued.
-  const viewer = inquiryFileViewerOf(actor);
-  if (viewer === 'STAFF') return rows;
-  const context = { salesIssued: await inquiryIssuedBySales(inquiry.id) };
-  return rows.filter((row) => inquiryFileVisibleTo(row, viewer, context));
+  return inquiryFilesVisibleTo(inquiry.id, rows, inquiryFileViewerOf(actor));
 }
 
 async function inquiryIssuedBySales(inquiryId: string): Promise<boolean> {
