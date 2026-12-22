@@ -41313,6 +41313,8 @@ async function decorateRows(rows, roles) {
 function classificationWhere(value) {
   if (value === "LOCAL") return { inquiry: { marketRegion: "LOCAL" } };
   if (value === "EXPORT") return { inquiry: { marketRegion: { in: ["EXPORT_EUROPE", "EXPORT_AFRICA"] } } };
+  if (value === "EXPORT_EUROPE") return { inquiry: { marketRegion: "EXPORT_EUROPE" } };
+  if (value === "EXPORT_AFRICA") return { inquiry: { marketRegion: "EXPORT_AFRICA" } };
   if (value === "NOT_SET") return { inquiry: { marketRegion: null } };
   return null;
 }
