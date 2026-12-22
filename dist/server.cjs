@@ -75001,8 +75001,8 @@ function packingAccess(actor) {
   const roleList = [...actor.roles || [], actor.role || ""].filter(Boolean);
   const flow = flowActorRoles(actor);
   const masterDataRole = allowedInternalTabs(roleList)?.includes("master_data") === true;
-  const canEdit = flow.technicalOfficeManager || masterDataRole;
-  return { canRead: canEdit || flow.technicalOffice, canEdit };
+  const canEdit = flow.technicalOfficeManager;
+  return { canRead: canEdit || flow.technicalOffice || masterDataRole, canEdit };
 }
 
 // src/server/packing/packingAuth.ts
@@ -75025,7 +75025,7 @@ function requirePackingEdit(actor) {
   signedIn3(actor);
   const access = packingAccess(actor);
   if (!access.canRead) throw issue("FORBIDDEN", "Your role cannot read the packing and safety data.");
-  if (!access.canEdit) throw issue("FORBIDDEN", "Only Technical Office managers and the Master Data roles change the packing and safety data.");
+  if (!access.canEdit) throw issue("FORBIDDEN", "Only Technical Office managers (the Section Heads included) and the administrator change the packing and safety data.");
   return access;
 }
 function actorMayApproveFootprint(actor) {
